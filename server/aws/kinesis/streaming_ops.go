@@ -7,22 +7,14 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream"
-	"github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream/eventstreamapi"
-
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/awseventstream"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
 const (
-	contentTypeEventStream = "application/vnd.amazon.eventstream"
-	contentTypeJSON        = "application/json"
-	eventTypeSubscribe     = "SubscribeToShardEvent"
-	// eventTypeInitial is the first frame Kinesis sends on a SubscribeToShard
-	// connection. The SDK blocks its SubscribeToShard call until it arrives, so it
-	// must precede any data event.
-	eventTypeInitial = "initial-response"
+	eventTypeSubscribe = "SubscribeToShardEvent"
 
 	// defaultSubscriptionLifetime is how long one SubscribeToShard connection
 	// stays open: real Kinesis pushes events "for up to 5 minutes, after which
@@ -97,7 +89,7 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 	}
 
 	es := startEventStream(w)
-	if es.writeSubscribeEvent(res) != nil || res.ContinuationSequenceNumber == "" {
+	if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
 		return
 	}
 
@@ -111,7 +103,7 @@ func (h *Handler) subscribeToShard(w http.ResponseWriter, r *http.Request) {
 // goes away (ctx), the server begins shutting down, the lifetime elapses, the
 // shard ends, the write fails, or the shard/consumer disappears (pushed as an
 // in-stream exception).
-func (h *Handler) pushSubscription(ctx context.Context, es *eventStream, consumerARN, shardID, cont string) {
+func (h *Handler) pushSubscription(ctx context.Context, es *awseventstream.Writer, consumerARN, shardID, cont string) {
 	lifetime := time.NewTimer(h.subscriptionLifetime)
 	defer lifetime.Stop()
 
@@ -129,7 +121,7 @@ func (h *Handler) pushSubscription(ctx context.Context, es *eventStream, consume
 			StartingSequenceNumber: cont,
 		})
 		if err != nil {
-			es.writeException(err)
+			writeException(es, err)
 
 			return
 		}
@@ -141,7 +133,7 @@ func (h *Handler) pushSubscription(ctx context.Context, es *eventStream, consume
 			continue
 		}
 
-		if es.writeSubscribeEvent(res) != nil || res.ContinuationSequenceNumber == "" {
+		if writeSubscribeEvent(es, res) != nil || res.ContinuationSequenceNumber == "" {
 			return
 		}
 
@@ -173,38 +165,27 @@ func idleWithinHeartbeat(res *kinesisdriver.SubscribeToShardResult, lastEvent ti
 	return len(res.Records) == 0 && res.ContinuationSequenceNumber != "" && time.Since(lastEvent) < heartbeat
 }
 
-// eventStream is an open application/vnd.amazon.eventstream response.
-type eventStream struct {
-	w       http.ResponseWriter
-	enc     *eventstream.Encoder
-	flusher http.Flusher
-}
-
 // startEventStream writes the eventstream response headers and the
 // initial-response frame the SDK's SubscribeToShard call blocks on.
-func startEventStream(w http.ResponseWriter) *eventStream {
-	w.Header().Set("Content-Type", contentTypeEventStream)
+func startEventStream(w http.ResponseWriter) *awseventstream.Writer {
 	// Deliberately do NOT force "Connection: close" here. Closing the connection
 	// as the handler returns races the client's in-flight read of the final
 	// frame, intermittently dropping it under CI load; normal keep-alive chunked
 	// termination delivers every frame first. Any later teardown of the pooled
 	// connection surfaces as a benign "use of closed network connection" that the
 	// stream tests tolerate, never as lost data.
-	w.WriteHeader(http.StatusOK)
-
-	flusher, _ := w.(http.Flusher)
-	es := &eventStream{w: w, enc: eventstream.NewEncoder(), flusher: flusher}
+	es := awseventstream.Start(w)
 
 	// The SDK's SubscribeToShard call blocks until it reads the initial-response
 	// event, so emit it (empty SubscribeToShardOutput body) before any data.
-	_ = es.writeEvent(eventTypeInitial, []byte("{}"))
+	_ = es.Event(awseventstream.InitialResponse, []byte("{}"))
 
 	return es
 }
 
 // writeSubscribeEvent frames res as one SubscribeToShardEvent. An empty
 // continuation (shard end) is omitted on the wire, i.e. null, with ChildShards.
-func (es *eventStream) writeSubscribeEvent(res *kinesisdriver.SubscribeToShardResult) error {
+func writeSubscribeEvent(es *awseventstream.Writer, res *kinesisdriver.SubscribeToShardResult) error {
 	ev := subscribeToShardEventJSON{
 		Records:            recordsToWire(res.Records),
 		MillisBehindLatest: res.MillisBehindLatest,
@@ -220,24 +201,13 @@ func (es *eventStream) writeSubscribeEvent(res *kinesisdriver.SubscribeToShardRe
 		return err
 	}
 
-	return es.writeEvent(eventTypeSubscribe, payload)
-}
-
-// writeEvent frames one JSON event of the given type and flushes it.
-func (es *eventStream) writeEvent(eventType string, payload []byte) error {
-	var hdr eventstream.Headers
-
-	hdr.Set(eventstreamapi.MessageTypeHeader, eventstream.StringValue(eventstreamapi.EventMessageType))
-	hdr.Set(eventstreamapi.EventTypeHeader, eventstream.StringValue(eventType))
-	hdr.Set(eventstreamapi.ContentTypeHeader, eventstream.StringValue(contentTypeJSON))
-
-	return es.encode(eventstream.Message{Headers: hdr, Payload: payload})
+	return es.Event(eventTypeSubscribe, payload)
 }
 
 // writeException pushes err as an in-stream exception event (the
 // SubscribeToShardEventStream carries ResourceNotFoundException,
 // ResourceInUseException, ... members), which the SDK surfaces from Err().
-func (es *eventStream) writeException(err error) {
+func writeException(es *awseventstream.Writer, err error) {
 	exType := "InternalFailureException"
 
 	var apiErr *kinesisdriver.APIError
@@ -256,23 +226,5 @@ func (es *eventStream) writeException(err error) {
 		return
 	}
 
-	var hdr eventstream.Headers
-
-	hdr.Set(eventstreamapi.MessageTypeHeader, eventstream.StringValue(eventstreamapi.ExceptionMessageType))
-	hdr.Set(eventstreamapi.ExceptionTypeHeader, eventstream.StringValue(exType))
-	hdr.Set(eventstreamapi.ContentTypeHeader, eventstream.StringValue(contentTypeJSON))
-
-	_ = es.encode(eventstream.Message{Headers: hdr, Payload: payload})
-}
-
-func (es *eventStream) encode(msg eventstream.Message) error {
-	if err := es.enc.Encode(es.w, msg); err != nil {
-		return err
-	}
-
-	if es.flusher != nil {
-		es.flusher.Flush()
-	}
-
-	return nil
+	_ = es.Exception(exType, payload)
 }
