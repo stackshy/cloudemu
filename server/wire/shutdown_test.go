@@ -1,31 +1,32 @@
-package wire
+package wire_test
 
 import (
 	"context"
 	"testing"
+
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
-func TestStreamContextEndsOnShutdown(t *testing.T) {
-	shutdown, stop := context.WithCancel(context.Background())
-	req := WithShutdown(context.Background(), shutdown)
-
-	ctx, cancel := StreamContext(req)
-	defer cancel()
-
-	if ctx.Err() != nil {
-		t.Fatal("stream context ended before shutdown")
+func TestShutdownSignal(t *testing.T) {
+	if ch := wire.ShutdownSignal(context.Background()); ch != nil {
+		t.Fatalf("ShutdownSignal without a notifier = %v, want nil", ch)
 	}
 
-	stop()
-	<-ctx.Done()
-}
+	n := wire.NewShutdownNotifier()
+	ch := wire.ShutdownSignal(n.Context(context.Background()))
 
-func TestStreamContextEndsWithRequest(t *testing.T) {
-	req, end := context.WithCancel(context.Background())
+	select {
+	case <-ch:
+		t.Fatal("signal fired before Notify")
+	default:
+	}
 
-	ctx, cancel := StreamContext(req)
-	defer cancel()
+	n.Notify()
+	n.Notify() // idempotent
 
-	end()
-	<-ctx.Done()
+	select {
+	case <-ch:
+	default:
+		t.Fatal("signal did not fire after Notify")
+	}
 }

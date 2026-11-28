@@ -25,6 +25,7 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 const liveTailSDKWait = 5 * time.Second
@@ -37,6 +38,8 @@ type liveTailEnv struct {
 	clock     *config.FakeClock
 	url       string
 	cfg       aws.Config
+	// shutdown is stamped onto every request, like cloudemu serve does.
+	shutdown *wire.ShutdownNotifier
 
 	mu    sync.Mutex
 	hosts []string
@@ -45,16 +48,18 @@ type liveTailEnv struct {
 func newLiveTailEnv(t *testing.T) *liveTailEnv {
 	t.Helper()
 
-	env := &liveTailEnv{clock: config.NewFakeClock(time.Now())}
+	env := &liveTailEnv{clock: config.NewFakeClock(time.Now()), shutdown: wire.NewShutdownNotifier()}
 	cloud := cloudemu.NewAWS(config.WithClock(env.clock))
 	srv := awsserver.New(awsserver.Drivers{CloudWatchLogs: cloud.CloudWatchLogs})
 
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	ts := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		env.mu.Lock()
 		env.hosts = append(env.hosts, r.Host)
 		env.mu.Unlock()
 		srv.ServeHTTP(w, r)
 	}))
+	ts.Config.BaseContext = func(net.Listener) context.Context { return env.shutdown.Context(context.Background()) }
+	ts.Start()
 	t.Cleanup(ts.Close)
 
 	env.url = ts.URL
@@ -251,6 +256,40 @@ func TestSDKStartLiveTailTimeout(t *testing.T) {
 			return
 		case <-deadline:
 			t.Fatal("session did not time out")
+		}
+	}
+}
+
+// TestSDKStartLiveTailEndsOnServerShutdown: a graceful shutdown ends an open
+// session promptly instead of holding the shutdown open until its timeout.
+func TestSDKStartLiveTailEndsOnServerShutdown(t *testing.T) {
+	env := newLiveTailEnv(t)
+	arn := env.groupARN(t, "/lt/shutdown", "s")
+
+	out, err := env.client.StartLiveTail(context.Background(), &cwl.StartLiveTailInput{LogGroupIdentifiers: []string{arn}})
+	if err != nil {
+		t.Fatalf("StartLiveTail: %v", err)
+	}
+
+	stream := out.GetStream()
+	defer stream.Close()
+
+	if _, ok := nextEvent(t, stream.Events()).(*cwltypes.StartLiveTailResponseStreamMemberSessionStart); !ok {
+		t.Fatal("expected sessionStart first")
+	}
+
+	env.shutdown.Notify()
+
+	deadline := time.After(liveTailSDKWait)
+
+	for {
+		select {
+		case _, ok := <-stream.Events():
+			if !ok {
+				return
+			}
+		case <-deadline:
+			t.Fatal("stream did not end on server shutdown")
 		}
 	}
 }

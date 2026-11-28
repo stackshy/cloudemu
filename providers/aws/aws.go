@@ -464,6 +464,10 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// EFS mount targets derive their VpcId and AZ from the subnet, so all mount
 	// targets of a file system share a VpcId and each reflects its subnet's zone.
 	p.EFS.SetSubnetResolver(p.VPC)
+	// A firewall's subnets sit in the zones the subnets really are in, and a firewall
+	// takes at most one subnet per zone.
+	p.NetworkFirewall.SetSubnetResolver(p.VPC)
+	p.EFS.SetMonitoring(p.CloudWatch)
 	// An IamInstanceProfile passed to RunInstances resolves through IAM so the
 	// role->profile->instance chain reads back on DescribeInstances.
 	p.EC2.SetInstanceProfileResolver(p.IAM)
@@ -499,6 +503,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// matching real EKS (which auto-creates the cluster SG and infers the VPC).
 	p.EKS.SetSubnetResolver(p.VPC)
 	p.SageMaker.SetMonitoring(p.CloudWatch)
+	// MSK publishes DEFAULT-level AWS/Kafka metrics for each ACTIVE provisioned
+	// cluster once a minute, from the serve scheduler (see Tickables).
+	p.Kafka.SetMonitoring(p.CloudWatch)
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS)
@@ -597,6 +604,7 @@ func wireLifecycleEvents(p *Provider) {
 	p.Glue.SetEventPublisher(p.EventBridge)
 	p.CloudWatch.SetEventPublisher(p.EventBridge)
 	p.SageMaker.SetEventPublisher(p.EventBridge)
+	p.Batch.SetEventPublisher(p.EventBridge)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's
@@ -636,7 +644,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	return []config.Tickable{p.CloudWatch, p.SSM, p.CloudFormation}
+	// SQS, EFS and Kafka run before CloudWatch so the alarms evaluated in the
+	// same tick see the queue gauges and AWS/EFS and AWS/Kafka metrics they just
+	// published.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via
