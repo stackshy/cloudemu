@@ -186,6 +186,9 @@ const (
 	originPolicyAllViewerMsg = "Policy to forward all parameters in viewer requests"
 )
 
+// Header names in the origin request policies are served lowercase: CloudFront
+// lowercases origin request policy header names when it stores them, while the
+// docs print them capitalized.
 func managedOriginRequestPolicies() []driver.Policy {
 	specs := []managedOrigin{
 		{
@@ -226,7 +229,7 @@ func managedOriginRequestPolicies() []driver.Policy {
 		},
 		{
 			id: "acba4595-bd28-49b8-b9fe-13317c0390fa", name: "Managed-UserAgentRefererHeaders",
-			comment:        "Policy for sending the CloudFront-Viewer-Country header to origin",
+			comment:        "Policy that includes only the User-Agent and Referer headers, and no query strings or cookies",
 			headerBehavior: behaviorWhitelist, headers: []string{hdrUserAgent, "referer"}, cookies: behaviorNone, queries: behaviorNone,
 		},
 	}
