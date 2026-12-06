@@ -15,6 +15,11 @@ const (
 	managedIP         = "IpAddress"
 	managedSecretKey  = "AwsSecretKey"
 	managedCreditCard = "CreditCardNumber"
+	managedOpenSSHKey = "OpenSshPrivateKey"
+	managedPGPKey     = "PgpPrivateKey"
+	managedPKCSKey    = "PkcsPrivateKey"
+	managedPuTTYKey   = "PuttyPrivateKey"
+	managedPostalCA   = "PostalCode-CA"
 )
 
 var (
@@ -26,6 +31,15 @@ var (
 	secretKeyRE = regexp.MustCompile(
 		`(?i)(?:aws_?)?secret_?(?:access_?)?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`)
 	creditCardRE = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
+	// Private keys are masked as the whole armored block.
+	openSSHKeyRE = regexp.MustCompile(`-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?-----END OPENSSH PRIVATE KEY-----`)
+	pgpKeyRE     = regexp.MustCompile(`-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----`)
+	pkcsKeyRE    = regexp.MustCompile(
+		`-----BEGIN ((?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY)-----[\s\S]*?-----END ((?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY)-----`)
+	puttyKeyRE = regexp.MustCompile(`PuTTY-User-Key-File-[23]:[\s\S]*?Private-MAC: [0-9A-Fa-f]+`)
+	// A Canadian postal code: letter digit letter, optional space, digit letter
+	// digit, using only the letters Canada Post assigns.
+	postalCARE = regexp.MustCompile(`\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d\b`)
 )
 
 // detector finds one kind of sensitive data. group selects the submatch to
@@ -37,8 +51,7 @@ type detector struct {
 }
 
 func isManagedName(name string) bool {
-	_, ok := managedDetector(name)
-	return ok
+	return managedIdentifiers[name]
 }
 
 func managedDetector(name string) (detector, bool) {
@@ -51,9 +64,29 @@ func managedDetector(name string) (detector, bool) {
 		return detector{re: creditCardRE, valid: luhn}, true
 	case managedIP:
 		return detector{re: ipv4RE}, true
+	case managedOpenSSHKey:
+		return detector{re: openSSHKeyRE}, true
+	case managedPGPKey:
+		return detector{re: pgpKeyRE}, true
+	case managedPKCSKey:
+		return detector{re: pkcsKeyRE, valid: samePKCSLabel}, true
+	case managedPuTTYKey:
+		return detector{re: puttyKeyRE}, true
+	case managedPostalCA:
+		return detector{re: postalCARE}, true
 	default:
 		return detector{}, false
 	}
+}
+
+// pkcsLabelGroups is the whole match plus the BEGIN and END labels.
+const pkcsLabelGroups = 3
+
+// samePKCSLabel confirms a PKCS block ends with the label it began with. RE2
+// has no backreferences, so the regex captures both labels.
+func samePKCSLabel(block string) bool {
+	m := pkcsKeyRE.FindStringSubmatch(block)
+	return len(m) == pkcsLabelGroups && m[1] == m[2]
 }
 
 // ipv6Detector backs IpAddress alongside ipv4RE: the candidate must parse as

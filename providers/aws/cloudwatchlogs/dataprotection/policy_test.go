@@ -45,6 +45,11 @@ func TestParseRejectsInvalidPolicies(t *testing.T) {
 		{"empty identifiers", doc("", "")},
 		{"undefined custom identifier", doc(`"EmployeeId"`, "")},
 		{"bad managed ARN", doc(`"`+arn+`Email Address"`, "")},
+		{"misspelled managed identifier", doc(`"`+arn+`EmailAdress"`, "")},
+		{"managed identifier in the wrong case", doc(`"`+arn+`OpenSSHPrivateKey"`, "")},
+		{"managed identifier without its country", doc(`"`+arn+`DriversLicense"`, "")},
+		{"custom named like an undetected managed identifier", doc(`"Name"`,
+			`{"CustomDataIdentifier":[{"Name":"Name","Regex":"x"}]}`)},
 		{"custom named like a managed identifier", doc(`"EmailAddress"`,
 			`{"CustomDataIdentifier":[{"Name":"EmailAddress","Regex":"x"}]}`)},
 		{"custom regex too long", doc(`"Emp"`,
@@ -179,5 +184,51 @@ func TestMaskLinearOnHostileInput(t *testing.T) {
 	in := strings.Repeat("a", 100000) + "!"
 	if _, masked := Mask(in, p); masked {
 		t.Fatal("(a+)+b must not match a run of a's")
+	}
+}
+
+// TestParseAcceptsEveryManagedIdentifier checks each catalogued identifier,
+// detected here or not, parses.
+func TestParseAcceptsEveryManagedIdentifier(t *testing.T) {
+	for name := range managedIdentifiers {
+		if _, err := Parse(doc(`"`+arn+name+`"`, "")); err != nil {
+			t.Errorf("Parse(%s) = %v", name, err)
+		}
+	}
+}
+
+func TestMaskPrivateKeysAndPostalCode(t *testing.T) {
+	p, err := Parse(doc(`"`+arn+`OpenSshPrivateKey","`+arn+`PgpPrivateKey","`+arn+`PkcsPrivateKey","`+
+		arn+`PuttyPrivateKey","`+arn+`PostalCode-CA"`, ""))
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+
+	tests := []struct {
+		name, in string
+		masked   bool
+	}{
+		{"openssh", "k=-----BEGIN OPENSSH PRIVATE KEY-----\nb3Bl\n-----END OPENSSH PRIVATE KEY----- x", true},
+		{"pgp", "-----BEGIN PGP PRIVATE KEY BLOCK-----\nlQ\n-----END PGP PRIVATE KEY BLOCK-----", true},
+		{"pkcs rsa", "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", true},
+		{"pkcs8", "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----", true},
+		{"pkcs mismatched labels", "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END EC PRIVATE KEY-----", false},
+		{"public key", "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----", false},
+		{"putty", "PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\nAAAA\nPrivate-MAC: 0a1b2c", true},
+		{"postal code", "ship to K1A 0B1 now", true},
+		{"not a postal code", "ship to D1A 0B1 now", false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, masked := Mask(tt.in, p)
+			if masked != tt.masked {
+				t.Fatalf("Mask(%q) = %q, %v; want masked %v", tt.in, got, masked, tt.masked)
+			}
+
+			if masked && (strings.Contains(got, "MIIE") || strings.Contains(got, "K1A")) {
+				t.Fatalf("Mask(%q) = %q left sensitive data", tt.in, got)
+			}
+		})
 	}
 }
