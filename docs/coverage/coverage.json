@@ -16445,6 +16445,24 @@
     }
   },
   {
+    "service": "s3control",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "TagResource"
+      },
+      {
+        "name": "UntagResource"
+      }
+    ],
+    "providers": {
+      "aws": "S3Control"
+    }
+  },
+  {
     "service": "sagemaker",
     "interface": "Service",
     "operations": [

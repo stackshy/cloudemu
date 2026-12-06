@@ -127,6 +127,7 @@ var wrapperEndpointKeys = map[string][]string{ //nolint:gochecknoglobals // stat
 	"route53":                  {"route53"},
 	"route53resolver":          {"route53resolver"},
 	"s3":                       {"s3"},
+	"s3control":                {"s3control"},
 	"sagemaker":                {"sagemaker"},
 	"savingsplans":             {}, // no provider key
 	"secretsmanager":           {"secretsmanager"},

@@ -65,6 +65,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |
 | [S3](./s3.md) | `storage` | 35 |
+| [S3Control](./s3control.md) | (provider-native) | 3 |
 | [SESV2](./sesv2.md) | `sesv2` | 113 |
 | [SFN](./sfn.md) | `sfn` | 37 |
 | [SNS](./sns.md) | `notification` | 9 |
