@@ -2,6 +2,12 @@ package main
 
 import "sort"
 
+const (
+	opListTagsForResource = "ListTagsForResource"
+	opTagResource         = "TagResource"
+	opUntagResource       = "UntagResource"
+)
+
 // nativeWireOperations supplies the operation surface for provider-native
 // services whose handler is wire-only. It has no backing provider mock package
 // under providers/<prov>/<pkg>, so nativeOperations() (which reads a mock's
@@ -31,7 +37,8 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetResources", "GetTagKeys", "GetTagValues", "TagResources", "UntagResources",
 	},
 	"aws/resourceexplorer2": {
-		"CreateIndex", "CreateView", "DeleteView", "GetDefaultView", "GetIndex",
+		"AssociateDefaultView", "CreateIndex", "CreateView", "DeleteIndex", "DeleteView", "DisassociateDefaultView",
+		"GetDefaultView", "GetIndex", opListTagsForResource, opTagResource, opUntagResource, "UpdateView",
 		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
 	},
 	"aws/costexplorer": {
@@ -53,13 +60,13 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"SetVisibleToAllUsers", "TerminateJobFlows",
 	},
 	"aws/s3control": {
-		"ListTagsForResource", "TagResource", "UntagResource",
+		opListTagsForResource, opTagResource, opUntagResource,
 	},
 	"aws/savingsplans": {
 		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
 		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
-		"DescribeSavingsPlansOfferings", "ListTagsForResource", "TagResource",
-		"UntagResource",
+		"DescribeSavingsPlansOfferings", opListTagsForResource, opTagResource,
+		opUntagResource,
 	},
 
 	// Azure: ARM handlers, routed on HTTP method + resource path shape.

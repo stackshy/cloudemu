@@ -19,6 +19,7 @@ package resourceexplorer2
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -71,6 +72,9 @@ const (
 	portableServiceRedshift     = "redshift"
 )
 
+// viewNamePattern is the documented CreateView ViewName constraint.
+var viewNamePattern = regexp.MustCompile(`^[a-zA-Z0-9-]{1,64}$`)
+
 // ResourceLister is the query surface the handler needs from its inventory. A
 // single-region *resourcediscovery.Engine satisfies it, and so does a
 // cross-region aggregator that fans List out over every live region's engine.
@@ -91,21 +95,24 @@ type Handler struct {
 	views          map[string]*view  // keyed by ViewArn
 	viewsByName    map[string]string // ViewName → ViewArn, for collision detection
 	indexes        map[string]*index // keyed by region
-	defaultViewARN string            // account default view (first created), for GetDefaultView
+	defaultViewARN string            // default view, set by AssociateDefaultView; empty when none
 }
 
 type view struct {
 	ARN         string
 	Name        string
 	QueryString string
+	Included    []string // IncludedProperties names
 	Tags        map[string]string
 	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 type index struct {
 	ARN       string
 	Region    string
 	Type      string // "LOCAL" or "AGGREGATOR"
+	Tags      map[string]string
 	CreatedAt time.Time
 }
 
@@ -147,11 +154,20 @@ var knownPaths = map[string]struct{}{
 	"/GetIndex":       {},
 	"/CreateIndex":    {},
 	"/GetDefaultView": {},
+	pathDeleteIndex:   {},
+
+	pathAssociateDefaultView:    {},
+	pathDisassociateDefaultView: {},
+	pathUpdateView:              {},
 }
 
 // Matches returns true for POST requests whose path is one of the known
 // Resource Explorer 2 operations.
 func (*Handler) Matches(r *http.Request) bool {
+	if isTagsRequest(r) {
+		return true
+	}
+
 	if r.Method != http.MethodPost {
 		return false
 	}
@@ -162,6 +178,11 @@ func (*Handler) Matches(r *http.Request) bool {
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isTagsRequest(r) {
+		h.serveTags(w, r)
+		return
+	}
+
 	switch r.URL.Path {
 	case "/CreateView":
 		h.createView(w, r)
@@ -181,8 +202,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.getIndex(w, r)
 	case "/CreateIndex":
 		h.createIndex(w, r)
+	case pathDeleteIndex:
+		h.deleteIndex(w, r)
 	case "/GetDefaultView":
 		h.getDefaultView(w, r)
+	case pathAssociateDefaultView:
+		h.associateDefaultView(w, r)
+	case pathDisassociateDefaultView:
+		h.disassociateDefaultView(w, r)
+	case pathUpdateView:
+		h.updateView(w, r)
 	default:
 		wire.WriteJSONError(w, http.StatusNotFound, "ResourceNotFoundException", "unknown path: "+r.URL.Path)
 	}
@@ -196,14 +225,20 @@ func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 		Filters     struct {
 			FilterString string `json:"FilterString"`
 		} `json:"Filters"`
+		IncludedProperties []includedProperty `json:"IncludedProperties"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.ViewName == "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "ViewName is required")
+	if msg := validateTags(req.Tags); msg != "" {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		return
+	}
+
+	if !viewNamePattern.MatchString(req.ViewName) {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", "ViewName must match [a-zA-Z0-9-]{1,64}")
 		return
 	}
 
@@ -223,16 +258,13 @@ func (h *Handler) createView(w http.ResponseWriter, r *http.Request) {
 		ARN:         arn,
 		Name:        req.ViewName,
 		QueryString: req.Filters.FilterString,
+		Included:    propertyNames(req.IncludedProperties),
 		Tags:        copyStringMap(req.Tags),
 		CreatedAt:   time.Now().UTC(),
 	}
+	v.UpdatedAt = v.CreatedAt
 	h.views[arn] = v
 	h.viewsByName[req.ViewName] = arn
-
-	// AWS auto-associates the first view in an account as its default view.
-	if h.defaultViewARN == "" {
-		h.defaultViewARN = arn
-	}
 
 	wire.WriteJSON(w, map[string]any{
 		"View": viewToWire(v, h.accountID),
@@ -259,6 +291,13 @@ func (h *Handler) deleteView(w http.ResponseWriter, r *http.Request) {
 
 	delete(h.views, req.ViewArn)
 	delete(h.viewsByName, v.Name)
+
+	// Deleting the default view leaves the Region without a default until
+	// AssociateDefaultView is called again.
+	if h.defaultViewARN == req.ViewArn {
+		h.defaultViewARN = ""
+	}
+
 	wire.WriteJSON(w, map[string]any{"ViewArn": req.ViewArn})
 }
 
@@ -422,13 +461,27 @@ func (h *Handler) getIndex(w http.ResponseWriter, _ *http.Request) {
 		"State":       "ACTIVE",
 		"CreatedAt":   idx.CreatedAt.Format(time.RFC3339),
 		"LastUpdated": idx.CreatedAt.Format(time.RFC3339),
+		"Tags":        idx.Tags,
 	})
 }
 
 // createIndex creates the LOCAL index for the calling region. Real Resource
 // Explorer requires this before Search; the emulator bootstraps one at New(),
 // so this is idempotent: it returns the existing index rather than erroring.
-func (h *Handler) createIndex(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) createIndex(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Tags map[string]string `json:"Tags"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if msg := validateTags(req.Tags); msg != "" {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
+		return
+	}
+
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -436,6 +489,10 @@ func (h *Handler) createIndex(w http.ResponseWriter, _ *http.Request) {
 	if !ok {
 		idx = &index{ARN: h.indexARN(h.region), Region: h.region, Type: "LOCAL", CreatedAt: time.Now().UTC()}
 		h.indexes[h.region] = idx
+	}
+
+	if len(req.Tags) > 0 {
+		idx.Tags = copyStringMap(req.Tags)
 	}
 
 	wire.WriteJSON(w, map[string]any{
@@ -456,18 +513,26 @@ func (h *Handler) getDefaultView(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h *Handler) viewARN(name string) string {
-	return idgen.AWSARN("resource-explorer-2", h.region, h.accountID, "view/"+name+"/"+idgen.GenerateID(""))
+	return idgen.AWSARN("resource-explorer-2", h.region, h.accountID, "view/"+name+"/"+idgen.UUID())
 }
 
 func (h *Handler) indexARN(region string) string {
-	return idgen.AWSARN("resource-explorer-2", region, h.accountID, "index/"+idgen.GenerateID(""))
+	return idgen.AWSARN("resource-explorer-2", region, h.accountID, "index/"+idgen.UUID())
 }
 
 func viewToWire(v *view, owner string) map[string]any {
+	props := make([]map[string]any, 0, len(v.Included))
+	for _, n := range v.Included {
+		props = append(props, map[string]any{"Name": n})
+	}
+
 	return map[string]any{
-		"ViewArn": v.ARN,
-		"Filters": map[string]any{"FilterString": v.QueryString},
-		"Owner":   owner,
+		"ViewArn":            v.ARN,
+		"Filters":            map[string]any{"FilterString": v.QueryString},
+		"IncludedProperties": props,
+		"LastUpdatedAt":      v.UpdatedAt.Format(time.RFC3339),
+		"Owner":              owner,
+		"Scope":              "arn:aws:iam::" + owner + ":root",
 	}
 }
 
