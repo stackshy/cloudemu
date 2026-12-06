@@ -3,6 +3,7 @@ package elbv2_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -77,8 +78,7 @@ func TestSDKSetIpAddressTypeErrors(t *testing.T) {
 		elbtypes.LoadBalancerSchemeEnumInternetFacing)
 	nlb := createIPTypeLB(t, client, "ip-err-nlb", elbtypes.LoadBalancerTypeEnumNetwork,
 		elbtypes.LoadBalancerSchemeEnumInternetFacing)
-	internal := createIPTypeLB(t, client, "ip-err-int", elbtypes.LoadBalancerTypeEnumApplication,
-		elbtypes.LoadBalancerSchemeEnumInternal)
+	gwlb := createIPTypeLB(t, client, "ip-err-gw", elbtypes.LoadBalancerTypeEnumGateway, "")
 
 	cases := []struct {
 		name string
@@ -90,7 +90,7 @@ func TestSDKSetIpAddressTypeErrors(t *testing.T) {
 			elbtypes.IpAddressTypeDualstack, "LoadBalancerNotFound"},
 		{"bogus value", alb, "bogus", "ValidationError"},
 		{"nlb without public ipv4", nlb, elbtypes.IpAddressTypeDualstackWithoutPublicIpv4, "InvalidConfigurationRequest"},
-		{"internal dualstack", internal, elbtypes.IpAddressTypeDualstack, "InvalidConfigurationRequest"},
+		{"gwlb without public ipv4", gwlb, elbtypes.IpAddressTypeDualstackWithoutPublicIpv4, "InvalidConfigurationRequest"},
 	}
 
 	for _, tc := range cases {
@@ -107,14 +107,65 @@ func TestSDKSetIpAddressTypeErrors(t *testing.T) {
 	}
 }
 
+func TestSDKInternalLoadBalancerIpAddressTypes(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+
+	for _, typ := range []elbtypes.LoadBalancerTypeEnum{
+		elbtypes.LoadBalancerTypeEnumApplication, elbtypes.LoadBalancerTypeEnumNetwork,
+	} {
+		arn := createIPTypeLB(t, client, "ip-int-"+string(typ), typ, elbtypes.LoadBalancerSchemeEnumInternal)
+
+		if _, err := client.SetIpAddressType(ctx, &elb.SetIpAddressTypeInput{
+			LoadBalancerArn: arn, IpAddressType: elbtypes.IpAddressTypeDualstack,
+		}); err != nil {
+			t.Errorf("internal %s dualstack: %v", typ, err)
+		}
+	}
+}
+
 func TestSDKCreateLoadBalancerIpAddressTypeValidation(t *testing.T) {
 	client := newSDKClient(t)
 
-	_, err := client.CreateLoadBalancer(context.Background(), &elb.CreateLoadBalancerInput{
-		Name:          aws.String("ip-create-int"),
-		Scheme:        elbtypes.LoadBalancerSchemeEnumInternal,
-		IpAddressType: elbtypes.IpAddressTypeDualstack,
-		Subnets:       []string{"subnet-a", "subnet-b"},
-	})
-	requireAPICode(t, err, "InvalidConfigurationRequest")
+	cases := []struct {
+		name   string
+		typ    elbtypes.LoadBalancerTypeEnum
+		scheme elbtypes.LoadBalancerSchemeEnum
+		ip     elbtypes.IpAddressType
+		code   string
+	}{
+		{"internal alb dualstack", elbtypes.LoadBalancerTypeEnumApplication, elbtypes.LoadBalancerSchemeEnumInternal,
+			elbtypes.IpAddressTypeDualstack, ""},
+		{"internal nlb dualstack", elbtypes.LoadBalancerTypeEnumNetwork, elbtypes.LoadBalancerSchemeEnumInternal,
+			elbtypes.IpAddressTypeDualstack, ""},
+		{"alb no public ipv4", elbtypes.LoadBalancerTypeEnumApplication, elbtypes.LoadBalancerSchemeEnumInternetFacing,
+			elbtypes.IpAddressTypeDualstackWithoutPublicIpv4, ""},
+		{"gwlb dualstack", elbtypes.LoadBalancerTypeEnumGateway, "", elbtypes.IpAddressTypeDualstack, ""},
+		{"nlb no public ipv4", elbtypes.LoadBalancerTypeEnumNetwork, elbtypes.LoadBalancerSchemeEnumInternetFacing,
+			elbtypes.IpAddressTypeDualstackWithoutPublicIpv4, "InvalidConfigurationRequest"},
+		{"gwlb no public ipv4", elbtypes.LoadBalancerTypeEnumGateway, "",
+			elbtypes.IpAddressTypeDualstackWithoutPublicIpv4, "InvalidConfigurationRequest"},
+		{"bogus", elbtypes.LoadBalancerTypeEnumApplication, "", "bogus", "ValidationError"},
+	}
+
+	for i, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := client.CreateLoadBalancer(context.Background(), &elb.CreateLoadBalancerInput{
+				Name:          aws.String(fmt.Sprintf("ip-create-%d", i)),
+				Type:          tc.typ,
+				Scheme:        tc.scheme,
+				IpAddressType: tc.ip,
+				Subnets:       []string{"subnet-a", "subnet-b"},
+			})
+			if tc.code == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+
+				return
+			}
+
+			requireAPICode(t, err, tc.code)
+		})
+	}
 }

@@ -194,7 +194,7 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 		ipType = ipTypeIPv4
 	}
 
-	if err := validateIPAddressType(cfg.Type, cfg.Scheme, ipType); err != nil {
+	if err := validateIPAddressType(cfg.Type, ipType); err != nil {
 		return nil, err
 	}
 
@@ -1262,7 +1262,7 @@ func (m *Mock) SetIPAddressType(_ context.Context, lbARN, ipAddressType string) 
 		return "", errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
 	}
 
-	if err := validateIPAddressType(lb.Type, lb.Scheme, ipAddressType); err != nil {
+	if err := validateIPAddressType(lb.Type, ipAddressType); err != nil {
 		return "", err
 	}
 

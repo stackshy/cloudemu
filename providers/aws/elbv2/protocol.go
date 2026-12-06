@@ -143,11 +143,14 @@ const (
 )
 
 // validateIPAddressType checks an IP address type against the load balancer
-// type and scheme. An unknown value is a validation error. Dual-stack without
-// a public IPv4 address is application-only, and an internal load balancer
-// must use ipv4. Those two are InvalidConfigurationRequest, which the server
-// recognizes by the "IpAddressType" marker in the message.
-func validateIPAddressType(lbType, scheme, ipType string) error {
+// type. An unknown value is a validation error. Dual-stack without a public
+// IPv4 address is application-only (network and gateway load balancers take
+// ipv4 or dualstack); that is InvalidConfigurationRequest, which the server
+// recognizes by the "IpAddressType" marker in the message. Internal load
+// balancers may be dualstack: the user guides document internal dualstack
+// ALBs and NLBs (ipv6.deny_all_igw_traffic), despite the API reference
+// saying "internal load balancers must use ipv4".
+func validateIPAddressType(lbType, ipType string) error {
 	switch ipType {
 	case ipTypeIPv4, ipTypeDualstack, ipTypeDualstackNoV4:
 	default:
@@ -159,10 +162,6 @@ func validateIPAddressType(lbType, scheme, ipType string) error {
 	if ipType == ipTypeDualstackNoV4 && lbType != "" && lbType != "application" {
 		return errors.Newf(errors.FailedPrecondition,
 			"IpAddressType '%s' is only supported for application load balancers", ipType)
-	}
-
-	if scheme == "internal" && ipType != ipTypeIPv4 {
-		return errors.New(errors.FailedPrecondition, "Internal load balancers must use IpAddressType 'ipv4'")
 	}
 
 	return nil
