@@ -429,6 +429,7 @@ func (m *Mock) DeleteBucket(_ context.Context, name string) error {
 	}
 
 	m.containers.Delete(name)
+	m.endLegacy(name)
 
 	return nil
 }
@@ -501,6 +502,11 @@ func (m *Mock) putBlockBlobInternal(
 		return nil, err
 	}
 
+	if props != nil && props.AccessTier != "" && !validAccessTier(props.AccessTier) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", props.AccessTier)
+	}
+
 	size := int64(len(data))
 	meta := maps.Clone(metadata)
 
@@ -518,6 +524,7 @@ func (m *Mock) putBlockBlobInternal(
 		obj.ContentLanguage = props.ContentLanguage
 		obj.ContentDisposition = props.ContentDisposition
 		obj.CacheControl = props.CacheControl
+		obj.AccessTier = props.AccessTier
 	}
 
 	if m.opts.StorageEngine != nil {

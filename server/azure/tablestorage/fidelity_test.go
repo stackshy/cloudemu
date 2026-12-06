@@ -175,7 +175,7 @@ func equalStrings(a, b []string) bool {
 // TestGetEntitySingleKeyPredicateRejected covers #266: a key predicate that
 // names only one of the two keys is malformed → 400, not a 404 not-found.
 func TestGetEntitySingleKeyPredicateRejected(t *testing.T) {
-	client, ts := newTableClient(t, "kp")
+	client, ts := newTableClient(t, "kpt")
 	addEntity(t, client, "org", "alice", nil)
 
 	status := func(path string) int {
@@ -192,10 +192,10 @@ func TestGetEntitySingleKeyPredicateRejected(t *testing.T) {
 		return resp.StatusCode
 	}
 
-	if code := status("/kp(PartitionKey='org')"); code != http.StatusBadRequest {
+	if code := status("/kpt(PartitionKey='org')"); code != http.StatusBadRequest {
 		t.Fatalf("single-key predicate status = %d, want 400", code)
 	}
-	if code := status("/kp(PartitionKey='org',RowKey='alice')"); code != http.StatusOK {
+	if code := status("/kpt(PartitionKey='org',RowKey='alice')"); code != http.StatusOK {
 		t.Fatalf("both-keys predicate status = %d, want 200", code)
 	}
 }

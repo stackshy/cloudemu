@@ -17,11 +17,11 @@ func TestSDKSetTagsPreservesContent(t *testing.T) {
 	ctx := context.Background()
 
 	body := []byte("original-value")
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", body, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", body, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	if _, err := bc.SetTags(ctx, map[string]string{"env": "prod", "team": "payments"}, nil); err != nil {
 		t.Fatalf("SetTags: %v", err)
@@ -37,11 +37,11 @@ func TestSDKSetAndGetTagsRoundTrip(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("payload"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("payload"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	want := map[string]string{"env": "prod", "team": "payments"}
 	if _, err := bc.SetTags(ctx, want, nil); err != nil {
@@ -77,11 +77,11 @@ func TestSetTagsEmptyClearsTags(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("keep-me"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("keep-me"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	if _, err := bc.SetTags(ctx, map[string]string{"env": "prod"}, nil); err != nil {
 		t.Fatalf("SetTags: %v", err)
@@ -112,12 +112,12 @@ func TestUnknownCompFailsClosed(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("do-not-corrupt"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("do-not-corrupt"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut,
-		e.base+"/c1/k1?comp=totallybogus", bytes.NewReader([]byte("<Bogus/>")))
+		e.base+"/ctr1/k1?comp=totallybogus", bytes.NewReader([]byte("<Bogus/>")))
 	if err != nil {
 		t.Fatalf("NewRequest: %v", err)
 	}
@@ -146,7 +146,7 @@ func TestPageBlobCreateSucceeds(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	pc, err := pageblob.NewClientWithNoCredential(e.base+"/c1/page1", &pageblob.ClientOptions{ClientOptions: e.clientOpts()})
+	pc, err := pageblob.NewClientWithNoCredential(e.base+"/ctr1/page1", &pageblob.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("pageblob.NewClient: %v", err)
 	}

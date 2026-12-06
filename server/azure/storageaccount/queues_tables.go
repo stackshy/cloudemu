@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -444,24 +443,13 @@ func inAccount(key, account string) (string, bool) {
 	return name, strings.EqualFold(acct, account)
 }
 
-// queueNamePattern and tableNamePattern are the Azure naming rules: a queue
-// is lowercase letters, digits and single hyphens, starting and ending with a
-// letter or digit; a table is letters and digits starting with a letter.
-// Both are 3-63 characters (checked separately for queues).
-var (
-	queueNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9]|-[a-z0-9])+$`)
-	tableNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{2,62}$`)
-)
-
 // validStorageName checks a queue name (queue true) or a table name.
 func validStorageName(name string, queue bool) bool {
-	const minLen, maxLen = 3, 63
-
-	if !queue {
-		return tableNamePattern.MatchString(name)
+	if queue {
+		return storagedriver.ValidAzureQueueName(name)
 	}
 
-	return len(name) >= minLen && len(name) <= maxLen && queueNamePattern.MatchString(name)
+	return storagedriver.ValidAzureTableName(name)
 }
 
 // armValueList is the {"value":[…]} envelope of an ARM list.

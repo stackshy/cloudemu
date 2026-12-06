@@ -441,6 +441,32 @@ func accountNameError(name string) (msg string, ok bool) {
 	return "", true
 }
 
+// skuStandardLRS is the default storage account SKU.
+const skuStandardLRS = "Standard_LRS"
+
+// validSKUNames are the storage account SKU names Azure accepts.
+var validSKUNames = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
+	skuStandardLRS: true, "Standard_GRS": true, "Standard_RAGRS": true, "Standard_ZRS": true,
+	"Standard_GZRS": true, "Standard_RAGZRS": true, "Premium_LRS": true, "Premium_ZRS": true,
+	"StandardV2_LRS": true, "StandardV2_GRS": true, "StandardV2_ZRS": true, "StandardV2_GZRS": true,
+	"PremiumV2_LRS": true, "PremiumV2_ZRS": true,
+}
+
+// skuError validates the sku of a storage account create-or-update: the sku
+// is required, and its name must be one Azure knows. It returns an empty code
+// when the sku is acceptable.
+func skuError(sku *armSKU) (code, msg string) {
+	if sku == nil || sku.Name == "" {
+		return "MissingRequiredParameter", "Required parameter sku is missing (null)."
+	}
+
+	if !validSKUNames[sku.Name] {
+		return "InvalidSkuName", "The sku name '" + sku.Name + "' is not a valid storage account sku."
+	}
+
+	return "", ""
+}
+
 // isLowerAlnum reports whether s consists only of lower-case ASCII letters and
 // digits: the character set real Azure enforces for a storage account name.
 func isLowerAlnum(s string) bool {
@@ -518,6 +544,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 
 	if msg, ok := accountNameError(name); !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "AccountNameInvalid", msg)
+		return
+	}
+
+	if code, msg := skuError(body.SKU); code != "" {
+		azurearm.WriteError(w, http.StatusBadRequest, code, msg)
 		return
 	}
 
@@ -599,6 +630,13 @@ func (h *Handler) update(w http.ResponseWriter, r *http.Request, rp *azurearm.Re
 	var body armAccountUpdate
 	if !azurearm.DecodeJSON(w, r, &body) {
 		return
+	}
+
+	if body.SKU != nil && body.SKU.Name != "" {
+		if code, msg := skuError(body.SKU); code != "" {
+			azurearm.WriteError(w, http.StatusBadRequest, code, msg)
+			return
+		}
 	}
 
 	if h.attrs != nil {
@@ -938,7 +976,7 @@ func (h *Handler) accountNameTaken(ctx context.Context, name string) bool {
 // attributes (SKU / kind / access tier / location / tags) back through the
 // driver.
 func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) armAccount {
-	attrs := storagedriver.AccountAttributes{SKU: "Standard_LRS", Kind: "StorageV2", AccessTier: "Hot"}
+	attrs := storagedriver.AccountAttributes{SKU: skuStandardLRS, Kind: "StorageV2", AccessTier: "Hot"}
 	if h.attrs != nil {
 		if a, err := h.attrs.BucketAttributes(ctx, rp.ResourceName); err == nil {
 			attrs = a
