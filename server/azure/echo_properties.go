@@ -125,7 +125,8 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
+		isAPIManagement(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}
@@ -180,6 +181,15 @@ func isDeployment(path string) bool {
 	rest := lower[i+len(segment):]
 
 	return rest == "" || rest[0] == '/'
+}
+
+// isAPIManagement reports whether path targets Microsoft.ApiManagement. That
+// handler models its whole resource shape, including the secrets it
+// deliberately leaves out of responses (a secret named value, a subscription's
+// keys, a logger's credentials); echoing the request properties back would
+// leak them into every response and read.
+func isAPIManagement(path string) bool {
+	return strings.Contains(strings.ToLower(path), "/providers/microsoft.apimanagement/")
 }
 
 // deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or
