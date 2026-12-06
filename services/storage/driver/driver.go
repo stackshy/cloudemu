@@ -1298,6 +1298,11 @@ type GCSObjectAttrs struct {
 	ContentDisposition string
 	ContentLanguage    string
 	StorageClass       string
+	// PredefinedACL is the objects.insert predefinedAcl query value; ACLJSON is
+	// the request body's `acl` array verbatim. Both empty keeps the bucket's
+	// default object ACL.
+	PredefinedACL string
+	ACLJSON       []byte
 }
 
 // GCSRetentionPolicy is a bucket retention policy (WORM). RetentionPeriod is in

@@ -127,6 +127,10 @@ type Handler struct {
 	// keys; nil makes the /projects/{p}/hmacKeys endpoints report not-implemented.
 	hmac hmacKeyStore
 
+	// acl is the optional capability persisting bucket, default object and object
+	// ACLs; nil makes those endpoints report not-implemented.
+	acl aclStore
+
 	// retention is the optional capability persisting a bucket's retention policy
 	// (WORM); nil makes retentionPolicy absent and unsettable.
 	retention retentionStore
@@ -178,6 +182,7 @@ func New(b storagedriver.Bucket) *Handler {
 	iamCfg, _ := b.(iamConfigStore)
 	hmac, _ := b.(hmacKeyStore)
 	retention, _ := b.(retentionStore)
+	acl, _ := b.(aclStore)
 	owner, _ := b.(bucketOwner)
 
 	return &Handler{
@@ -187,6 +192,7 @@ func New(b storagedriver.Bucket) *Handler {
 		iamCfg:    iamCfg,
 		hmac:      hmac,
 		retention: retention,
+		acl:       acl,
 		owner:     owner,
 		resumable: make(map[string]*resumableSession),
 	}
@@ -306,6 +312,10 @@ func (h *Handler) serveBucketSubcollection(w http.ResponseWriter, r *http.Reques
 		h.notificationCollection(w, r, parts[1])
 	case subresAnywhereCaches:
 		h.listAnywhereCaches(w, r, parts[1])
+	case subresACL:
+		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeBucket})
+	case subresDefaultObjectACL:
+		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeDefaultObject})
 	case "lockRetentionPolicy":
 		h.lockRetentionPolicy(w, r, parts[1])
 	default:
@@ -328,6 +338,10 @@ func (h *Handler) serveBucketSubresource(w http.ResponseWriter, r *http.Request,
 		h.listAnywhereCaches(w, r, parts[1])
 	case parts[2] == subresNotificationConfigs:
 		h.notificationResourceOp(w, r, parts[1], parts[3])
+	case parts[2] == subresACL && len(parts) == pathACLEntity:
+		h.aclEntity(w, r, aclTarget{bucket: parts[1], scope: aclScopeBucket}, parts[3])
+	case parts[2] == subresDefaultObjectACL && len(parts) == pathACLEntity:
+		h.aclEntity(w, r, aclTarget{bucket: parts[1], scope: aclScopeDefaultObject}, parts[3])
 	default:
 		writeError(w, http.StatusNotFound, "notFound", "unknown sub-collection")
 	}
@@ -401,6 +415,16 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 
 	_ = h.applyIAMConfig(r.Context(), body.Name, body.IamConfiguration)
 	_ = h.applyRetention(r.Context(), body.Name, body.RetentionPolicy)
+
+	// A rejected ACL (bad predefinedAcl, or any ACL on a UBLA bucket) fails the
+	// whole insert, so the half-created bucket is removed.
+	if err := h.applyBucketACLs(r, body.Name, &body); err != nil {
+		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
+
+		writeErr(w, err)
+
+		return
+	}
 
 	writeJSON(w, http.StatusOK, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
 }
@@ -501,6 +525,8 @@ func (h *Handler) bucketView(r *http.Request, name, created string) bucketResour
 		Updated:          updated,
 		IamConfiguration: h.iamConfigView(r.Context(), name),
 	}
+
+	h.withBucketACLs(r, &res)
 
 	if v := h.versioningView(r.Context(), name); v != nil {
 		res.Versioning = v
@@ -622,6 +648,11 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 
 	if err := h.applyBucketConfig(r.Context(), name, &body); err != nil {
 		writePreconditionOrErr(w, err)
+		return
+	}
+
+	if err := h.applyBucketACLs(r, name, &body); err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -1030,13 +1061,13 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 		name:        name,
 		contentType: contentType,
 		metadata:    meta.Metadata,
-		attrs: &storagedriver.GCSObjectAttrs{
+		attrs: objectACLAttrs(&storagedriver.GCSObjectAttrs{
 			CacheControl:       meta.CacheControl,
 			ContentEncoding:    meta.ContentEncoding,
 			ContentDisposition: meta.ContentDisposition,
 			ContentLanguage:    meta.ContentLanguage,
 			StorageClass:       meta.StorageClass,
-		},
+		}, r.URL.Query().Get("predefinedAcl"), meta.ACL),
 	}
 	h.resumableMu.Unlock()
 
@@ -1394,6 +1425,7 @@ func (h *Handler) storeObject(
 	}
 
 	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
 	writeJSON(w, http.StatusOK, resource)
 
 	// A successful create/overwrite is an OBJECT_FINALIZE event; emit it to any
@@ -1420,7 +1452,8 @@ func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, na
 		contentType = contentTypeBinary
 	}
 
-	h.storeObject(w, r, bucket, name, contentType, data, nil, nil)
+	h.storeObject(w, r, bucket, name, contentType, data, nil,
+		objectACLAttrs(nil, r.URL.Query().Get("predefinedAcl"), nil))
 }
 
 // uploadMultipart parses a multipart/related body where the first part is a
@@ -1465,13 +1498,16 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 		payloadCT = contentTypeBinary
 	}
 
-	h.storeObject(w, r, bucket, name, payloadCT, payload, meta.Metadata, &storagedriver.GCSObjectAttrs{
+	attrs := &storagedriver.GCSObjectAttrs{
 		CacheControl:       meta.CacheControl,
 		ContentEncoding:    meta.ContentEncoding,
 		ContentDisposition: meta.ContentDisposition,
 		ContentLanguage:    meta.ContentLanguage,
 		StorageClass:       meta.StorageClass,
-	})
+	}
+
+	h.storeObject(w, r, bucket, name, payloadCT, payload, meta.Metadata,
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL))
 }
 
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
@@ -1526,6 +1562,11 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAndRest string) {
 	// Detect rewriteTo / copyTo / compose sub-resources, e.g.
 	// "k1/rewriteTo/b/dstb/o/dstk" or "dst/compose".
+	if object, entity, ok := objectACLRoute(r, objAndRest); ok {
+		h.serveObjectACL(w, r, bucket, object, entity)
+		return
+	}
+
 	parts := strings.Split(objAndRest, "/")
 
 	for i, p := range parts {
@@ -1588,7 +1629,15 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toObjectResource(info, bucket, r))
+	t := aclTarget{bucket: bucket, scope: aclScopeObject, object: key}
+	if aclErr := h.applyACLRequest(r.Context(), t, r.URL.Query().Get("predefinedAcl"), body.ACL); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
+	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
+	writeJSON(w, http.StatusOK, resource)
 }
 
 // composeObject handles POST /b/{bucket}/o/{dst}/compose, concatenating the
@@ -1627,6 +1676,11 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		contentType = body.Destination.ContentType
 	}
 
+	if aclErr := h.checkDestinationACL(r, bucket); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
 	info, err := h.ext.ComposeObjectGCS(
 		r.Context(), bucket, dstKey, srcs, contentType, destinationMetadata(body.Destination), parsePrecondition(r.URL.Query()),
 	)
@@ -1635,7 +1689,15 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toObjectResource(info, bucket, r))
+	if aclErr := h.applyACLRequest(r.Context(), aclTarget{bucket: bucket, scope: aclScopeObject, object: dstKey},
+		r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
+	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
+	writeJSON(w, http.StatusOK, resource)
 }
 
 func destinationMetadata(dst *objectResource) map[string]string {
@@ -1660,7 +1722,9 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toObjectResource(info, bucket, r))
+	resource := toObjectResource(info, bucket, r)
+	h.withObjectACL(r, &resource)
+	writeJSON(w, http.StatusOK, resource)
 }
 
 func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1902,6 +1966,11 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, srcBucket, 
 	dstBucket := tail[1]
 	dstKey := strings.Join(tail[3:], "/")
 
+	if aclErr := h.checkDestinationACL(r, dstBucket); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
 	if err := h.bucket.CopyObject(r.Context(), dstBucket, dstKey, storagedriver.CopySource{
 		Bucket: srcBucket, Key: srcKey,
 	}); err != nil {
@@ -1915,7 +1984,14 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, srcBucket, 
 		return
 	}
 
+	if aclErr := h.applyACLRequest(r.Context(), aclTarget{bucket: dstBucket, scope: aclScopeObject, object: dstKey},
+		r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
 	resource := toObjectResource(info, dstBucket, r)
+	h.withObjectACL(r, &resource)
 
 	// rewriteTo response shape includes a "done" flag and the resource.
 	if strings.Contains(r.URL.Path, "/rewriteTo/") {
@@ -2074,6 +2150,7 @@ type uploadMetadata struct {
 	ContentLanguage    string            `json:"contentLanguage,omitempty"`
 	StorageClass       string            `json:"storageClass,omitempty"`
 	Metadata           map[string]string `json:"metadata,omitempty"`
+	ACL                []aclResource     `json:"acl,omitempty"`
 }
 
 // parseMultipart extracts metadata, payload, and payload content-type from a
