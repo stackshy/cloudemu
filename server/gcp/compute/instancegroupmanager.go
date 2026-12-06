@@ -83,25 +83,50 @@ func parseTemplateRef(defaultProject, ref string) templateRef {
 	return out
 }
 
-// checkTemplates rejects a request that references an instance template that
-// does not exist, with GCP's 404. It writes the error and returns false.
-func (h *Handler) checkTemplates(w http.ResponseWriter, project string, req *migRequest) bool {
+// resolveTemplates resolves every template the request references (top-level
+// and versions[]) by name or numeric id, global or regional, and rewrites the
+// refs in req and spec to the canonical project-relative path. A missing
+// template gets GCP's 404; the error is written and ok is false.
+func (h *Handler) resolveTemplates(w http.ResponseWriter, project string, req *migRequest,
+	spec json.RawMessage) (json.RawMessage, bool) {
 	backend, ok := h.compute.(templateBackend)
 	if !ok {
-		return true
+		return spec, true
 	}
+
+	canon := map[string]string{}
 
 	for _, ref := range req.templates() {
 		tr := parseTemplateRef(project, ref)
-		if _, found := backend.GetInstanceTemplateGCP(tr.project, tr.region, tr.name); !found {
+
+		t, found := findTemplate(backend, tr.project, tr.region, tr.name)
+		if !found {
 			gcprest.WriteError(w, http.StatusNotFound, "notFound",
 				"The resource '"+templatePath(tr.project, tr.region, tr.name)+"' was not found")
 
-			return false
+			return spec, false
+		}
+
+		canon[ref] = templatePath(t.Project, t.Region, t.Name)
+	}
+
+	if req.InstanceTemplate != "" {
+		req.InstanceTemplate = canon[req.InstanceTemplate]
+	}
+
+	for i := range req.Versions {
+		if ref := req.Versions[i].InstanceTemplate; ref != "" {
+			req.Versions[i].InstanceTemplate = canon[ref]
 		}
 	}
 
-	return true
+	return mapTemplateRefs(spec, func(ref string) string {
+		if c, found := canon[ref]; found {
+			return c
+		}
+
+		return ref
+	}), true
 }
 
 // storedTemplate is the key a MIG keeps for its template: the bare name for a
@@ -133,32 +158,40 @@ func templateLink(host, project, stored string) string {
 // linkVersionTemplates rewrites the instanceTemplate of the stored spec and of
 // each version to a self-link, as GCP returns them whatever form was sent.
 func linkVersionTemplates(spec json.RawMessage, host, project string) json.RawMessage {
+	return mapTemplateRefs(spec, func(ref string) string {
+		tr := parseTemplateRef(project, ref)
+		return templateSelfLink(host, tr.project, tr.region, tr.name)
+	})
+}
+
+// mapTemplateRefs applies fn to the instanceTemplate of the spec and of each
+// version, leaving the rest of the spec untouched.
+func mapTemplateRefs(spec json.RawMessage, fn func(string) string) json.RawMessage {
 	var body map[string]json.RawMessage
 	if len(spec) == 0 || json.Unmarshal(spec, &body) != nil {
 		return spec
 	}
 
-	link := func(raw json.RawMessage) json.RawMessage {
+	mapRaw := func(raw json.RawMessage) json.RawMessage {
 		var ref string
 		if json.Unmarshal(raw, &ref) != nil || ref == "" {
 			return raw
 		}
 
-		tr := parseTemplateRef(project, ref)
-		out, _ := json.Marshal(templateSelfLink(host, tr.project, tr.region, tr.name))
+		out, _ := json.Marshal(fn(ref))
 
 		return out
 	}
 
 	if raw, ok := body["instanceTemplate"]; ok {
-		body["instanceTemplate"] = link(raw)
+		body["instanceTemplate"] = mapRaw(raw)
 	}
 
 	var versions []map[string]json.RawMessage
 	if json.Unmarshal(body["versions"], &versions) == nil {
 		for _, v := range versions {
 			if raw, ok := v["instanceTemplate"]; ok {
-				v["instanceTemplate"] = link(raw)
+				v["instanceTemplate"] = mapRaw(raw)
 			}
 		}
 
@@ -291,6 +324,9 @@ func (h *Handler) serveInstanceGroupManagersRoute(w http.ResponseWriter, r *http
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	h.tmplMu.Lock()
+	defer h.tmplMu.Unlock()
+
 	var patch map[string]json.RawMessage
 	if !gcprest.DecodeJSON(w, r, &patch) {
 		return
@@ -324,7 +360,8 @@ func (h *Handler) patchMIG(w http.ResponseWriter, r *http.Request, rp gcprest.Re
 		igm.BaseInstanceName = req.BaseInstanceName
 	}
 
-	if !h.checkTemplates(w, rp.Project, &req) {
+	spec, ok = h.resolveTemplates(w, rp.Project, &req, spec)
+	if !ok {
 		return
 	}
 
@@ -382,6 +419,9 @@ func (h *Handler) serveMIGAction(w http.ResponseWriter, r *http.Request, rp gcpr
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
+	h.tmplMu.Lock()
+	defer h.tmplMu.Unlock()
+
 	if rp.Scope != gcprest.ScopeZones && rp.Scope != gcprest.ScopeRegions {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group managers must be created in a zone or region")
 		return
@@ -410,7 +450,8 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	if !h.checkTemplates(w, rp.Project, &req) {
+	spec, ok := h.resolveTemplates(w, rp.Project, &req, spec)
+	if !ok {
 		return
 	}
 

@@ -221,7 +221,15 @@ func (h *Handler) insertTemplate(w http.ResponseWriter, r *http.Request, rp gcpr
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteTemplate(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend templateBackend) {
-	if err := backend.DeleteInstanceTemplateGCP(rp.Project, templateRegion(&rp), rp.ResourceName); err != nil {
+	h.tmplMu.Lock()
+	defer h.tmplMu.Unlock()
+
+	name := rp.ResourceName
+	if t, found := findTemplate(backend, rp.Project, templateRegion(&rp), name); found {
+		name = t.Name
+	}
+
+	if err := backend.DeleteInstanceTemplateGCP(rp.Project, templateRegion(&rp), name); err != nil {
 		if cerrors.IsFailedPrecondition(err) {
 			gcprest.WriteError(w, http.StatusBadRequest, "resourceInUseByAnotherResource", cerrors.Message(err))
 			return

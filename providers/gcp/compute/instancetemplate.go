@@ -3,6 +3,7 @@ package compute
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
@@ -130,7 +131,7 @@ func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
 	migs := m.migs.All()
 	for k := range migs {
 		igm := migs[k]
-		if igm.Project == project && igm.InstanceTemplate == ref {
+		if igm.Project == project && migUsesTemplate(&igm, project, region, name) {
 			return cerrors.Newf(cerrors.FailedPrecondition,
 				"The instance_template resource 'projects/%s/%s' is already being used by '%s'",
 				project, templateScopeLabel(region, name), migUsageLabel(project, &igm))
@@ -149,4 +150,56 @@ func migUsageLabel(project string, igm *InstanceGroupManager) string {
 	}
 
 	return "projects/" + project + "/" + scope + "/instanceGroupManagers/" + igm.Name
+}
+
+// migUsesTemplate reports whether the group references the template: through
+// its top-level template or any versions[] entry (a canary included). Refs
+// are bare names, partial paths or full URLs; the wire layer has already
+// resolved numeric ids to names, so a ref matches on project, region and name.
+func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bool {
+	refs := []string{igm.InstanceTemplate}
+
+	var spec struct {
+		InstanceTemplate string `json:"instanceTemplate"`
+		Versions         []struct {
+			InstanceTemplate string `json:"instanceTemplate"`
+		} `json:"versions"`
+	}
+
+	if json.Unmarshal(igm.Spec, &spec) == nil {
+		refs = append(refs, spec.InstanceTemplate)
+
+		for _, v := range spec.Versions {
+			refs = append(refs, v.InstanceTemplate)
+		}
+	}
+
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+
+		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
+		if refProject == project && refRegion == region && refName == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+func parseTemplateRefParts(defaultProject, ref string) (project, region, name string) {
+	parts := strings.Split(strings.Trim(ref, "/"), "/")
+	project, name = defaultProject, parts[len(parts)-1]
+
+	for i := 0; i+1 < len(parts); i++ {
+		switch parts[i] {
+		case "projects":
+			project = parts[i+1]
+		case "regions":
+			region = parts[i+1]
+		}
+	}
+
+	return project, region, name
 }
