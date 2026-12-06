@@ -10,6 +10,7 @@ import (
 	"google.golang.org/api/googleapi"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -94,7 +95,7 @@ func (h *Handler) doneOperation(p *alloyPath, verb, typeURL string, response any
 	metaVerb, _, _ := strings.Cut(verb, "-")
 	meta := opmeta.Metadata(opMetaTypeURL, now, p.target(), metaVerb)
 
-	h.ops.RegisterWithMetadata(name, resp, meta)
+	h.registry().RegisterWithMetadata(name, resp, meta)
 
 	return &alloydb.Operation{Name: name, Done: true, Response: googleapi.RawMessage(resp), Metadata: googleapi.RawMessage(meta)}
 }
@@ -237,4 +238,15 @@ func toWireUser(p *alloyPath, u *rdsdriver.User) *alloydb.User {
 		Name:     name,
 		UserType: "ALLOYDB_BUILT_IN",
 	}
+}
+
+// registry is the shared poller's registry in an assembled server, or the
+// handler's own in a standalone one, so a polled operation always replays the
+// typed response and metadata it was created with.
+func (h *Handler) registry() *lro.Registry {
+	if h.ops != nil {
+		return h.ops
+	}
+
+	return h.local
 }

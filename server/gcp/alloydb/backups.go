@@ -5,6 +5,7 @@ import (
 
 	alloydb "google.golang.org/api/alloydb/v1"
 
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -92,12 +93,12 @@ func (h *Handler) deleteBackup(w http.ResponseWriter, r *http.Request, p *alloyP
 	writeJSON(w, http.StatusOK, h.doneOperation(p, "delete-backup", "", nil))
 }
 
-func (*Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *alloyPath) {
+func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *alloyPath) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", r.Method)
 		return
 	}
 
 	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + p.operationID
-	writeJSON(w, http.StatusOK, &alloydb.Operation{Name: name, Done: true})
+	lro.ServeGet(w, h.registry(), name)
 }
