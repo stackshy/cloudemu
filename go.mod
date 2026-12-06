@@ -156,6 +156,7 @@ require (
 	github.com/databricks/databricks-sdk-go v0.144.0
 	github.com/fxamacker/cbor/v2 v2.9.1
 	github.com/google/gnostic-models v0.6.8
+	github.com/googleapis/gax-go/v2 v2.23.0
 	github.com/oracle/oci-go-sdk/v65 v65.106.1
 	github.com/stretchr/testify v1.11.1
 	golang.org/x/crypto v0.54.0
@@ -221,7 +222,6 @@ require (
 	github.com/google/s2a-go v0.1.9 // indirect
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/googleapis/enterprise-certificate-proxy v0.3.19 // indirect
-	github.com/googleapis/gax-go/v2 v2.23.0 // indirect
 	github.com/jmespath/go-jmespath v0.4.0 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
