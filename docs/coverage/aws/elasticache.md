@@ -60,6 +60,7 @@ SubnetGroups is an OPTIONAL capability, discovered by type assertion. Cache
 | `CreateCacheSubnetGroup` |  |
 | `DeleteCacheSubnetGroup` |  |
 | `DescribeCacheSubnetGroups` |  |
+| `ModifyCacheSubnetGroup` | ModifyCacheSubnetGroup replaces the group's subnets and description. An |
 
 ## Not in scope
 

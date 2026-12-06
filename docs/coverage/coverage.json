@@ -3885,6 +3885,10 @@
           },
           {
             "name": "DescribeCacheSubnetGroups"
+          },
+          {
+            "name": "ModifyCacheSubnetGroup",
+            "doc": "ModifyCacheSubnetGroup replaces the group's subnets and description. An"
           }
         ]
       }

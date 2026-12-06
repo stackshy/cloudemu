@@ -262,6 +262,9 @@ type SubnetGroups interface {
 	CreateCacheSubnetGroup(ctx context.Context, cfg SubnetGroupConfig) (*SubnetGroup, error)
 	DescribeCacheSubnetGroups(ctx context.Context, names []string) ([]SubnetGroup, error)
 	DeleteCacheSubnetGroup(ctx context.Context, name string) error
+	// ModifyCacheSubnetGroup replaces the group's subnets and description. An
+	// empty SubnetIDs or Description leaves that field unchanged.
+	ModifyCacheSubnetGroup(ctx context.Context, cfg SubnetGroupConfig) (*SubnetGroup, error)
 }
 
 // ReplicationGroup is a primary cache node plus its replicas, addressed
