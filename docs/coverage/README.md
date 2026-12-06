@@ -84,7 +84,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `efs` | [EFS](./aws/efs.md) | - | - | - | 28 |
 | `eks` | [EKS](./aws/eks.md) | - | - | - | 40 |
 | `elasticsan` | - | [ElasticSan](./azure/elasticsan.md) | - | - | 8 |
-| `emr` | [EMR](./aws/emr.md) | - | - | - | 22 |
+| `emr` | [EMR](./aws/emr.md) | - | - | - | 26 |
 | `eventbridgescheduler` | [Scheduler](./aws/scheduler.md) | - | - | - | 12 |
 | `eventbus` | [EventBridge](./aws/eventbridge.md) | [EventGrid](./azure/eventgrid.md) | [Eventarc](./gcp/eventarc.md) | - | 16 |
 | `eventhub` | - | [Eventhub](./azure/eventhub.md) | - | - | 14 |

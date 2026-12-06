@@ -49,7 +49,8 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"ListBootstrapActions", "ListClusters", "ListInstanceGroups", "ListInstances",
 		"ListSecurityConfigurations", "ListSteps", "ModifyInstanceGroups",
 		"PutAutoTerminationPolicy", "RemoveAutoTerminationPolicy", "RemoveTags", "RunJobFlow",
-		"TerminateJobFlows",
+		"SetKeepJobFlowAliveWhenNoSteps", "SetTerminationProtection", "SetUnhealthyNodeReplacement",
+		"SetVisibleToAllUsers", "TerminateJobFlows",
 	},
 	"aws/s3control": {
 		"ListTagsForResource", "TagResource", "UntagResource",
