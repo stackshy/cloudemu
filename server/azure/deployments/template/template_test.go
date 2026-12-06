@@ -368,3 +368,40 @@ func TestTemplateHashIsStable(t *testing.T) {
 		t.Errorf("hash equal for different templates")
 	}
 }
+
+func TestPlanAddsImplicitDependencyForReference(t *testing.T) {
+	s := mustSession(t, `{"$schema":"s","contentVersion":"1","resources":[
+		{"type":"Microsoft.Network/virtualNetworks","apiVersion":"2023-04-01","name":"vnet",
+			"tags":{"blob":"[reference('sa1').primaryEndpoints.blob]"}},
+		{"type":"Microsoft.Network/networkInterfaces","apiVersion":"2023-04-01","name":"nic",
+			"properties":{"k":"[listKeys(resourceId('Microsoft.Storage/storageAccounts','sa1'), '2023-01-01').keys[0].value]"}},
+		{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"sa1"}]}`, nil)
+
+	plan, err := s.Plan()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := planNames(plan); !reflect.DeepEqual(got, []string{"sa1", "vnet", "nic"}) {
+		t.Errorf("order = %v, want sa1 first", got)
+	}
+}
+
+func TestPlanImplicitDependencyCycleIsRejected(t *testing.T) {
+	s := mustSession(t, `{"$schema":"s","contentVersion":"1","resources":[
+		{"type":"A.B/c","apiVersion":"1","name":"x","tags":{"t":"[reference('y').p]"}},
+		{"type":"A.B/c","apiVersion":"1","name":"y","tags":{"t":"[reference('x').p]"}}]}`, nil)
+
+	if _, err := s.Plan(); err == nil || !strings.Contains(err.Error(), "Circular") {
+		t.Errorf("Plan = %v, want a circular dependency error", err)
+	}
+}
+
+func TestPlanIgnoresReferenceToResourceOutsideTemplate(t *testing.T) {
+	s := mustSession(t, `{"$schema":"s","contentVersion":"1","resources":[
+		{"type":"A.B/c","apiVersion":"1","name":"x","tags":{"t":"[reference(resourceId('A.B/c','elsewhere'), '1').p]"}}]}`, nil)
+
+	if plan, err := s.Plan(); err != nil || len(plan) != 1 {
+		t.Errorf("Plan = %v, %v", plan, err)
+	}
+}

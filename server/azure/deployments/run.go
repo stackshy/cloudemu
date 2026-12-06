@@ -264,7 +264,6 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		Name:               rt.name,
 		Tags:               p.req.Tags,
 		Template:           p.req.Properties.Template,
-		Parameters:         marshalParams(p.req.Properties.Parameters),
 		ResolvedParameters: map[string]armdeployments.Parameter{},
 		Mode:               p.req.Properties.Mode,
 		Timestamp:          start.UTC(),
@@ -273,7 +272,12 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 	}
 
 	for name, prm := range p.session.Parameters() {
-		d.ResolvedParameters[name] = armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
+		stored := armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}
+		if prm.Secure {
+			stored.Value = nil // a secure value is never persisted
+		}
+
+		d.ResolvedParameters[name] = stored
 	}
 
 	failed := map[string]bool{}

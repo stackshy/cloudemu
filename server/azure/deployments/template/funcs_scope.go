@@ -278,8 +278,9 @@ const (
 	uuidBytes       = 16
 )
 
-// uniqueString hashes its arguments to a deterministic 13 character string of
-// lowercase letters and digits, the same shape real ARM produces.
+// uniqueString hashes its arguments to a stable 13 character string of
+// lowercase letters and digits. It has the shape of ARM's uniqueString but not
+// its algorithm, so the values differ from real Azure.
 func uniqueString(a []any) string {
 	parts := make([]string, len(a))
 	for i, v := range a {

@@ -788,3 +788,28 @@ func TestDeploymentIntoMissingResourceGroupIs404(t *testing.T) {
 		t.Errorf("deploy into a missing group = %v, want 404 ResourceGroupNotFound", err)
 	}
 }
+
+func TestReferenceToLaterResourceIsAnImplicitDependency(t *testing.T) {
+	e := newEnv(t)
+
+	_, err := e.deploy(t, "implicit", incremental(`{
+	  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+	  "contentVersion": "1.0.0.0",
+	  "resources": [
+	    {"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-04-01", "name": "tagged", "location": "eastus",
+	     "tags": {"blob": "[reference('sa1000x').primaryEndpoints.blob]"},
+	     "properties": {"addressSpace": {"addressPrefixes": ["10.0.0.0/16"]}}},
+	    {"type": "Microsoft.Storage/storageAccounts", "apiVersion": "2023-01-01", "name": "sa1000x", "location": "eastus",
+	     "sku": {"name": "Standard_LRS"}, "kind": "StorageV2", "properties": {}}
+	  ]}`, nil))
+	if err != nil {
+		t.Fatalf("deploy: %v", err)
+	}
+
+	vn, _ := armnetwork.NewVirtualNetworksClient(testSub, fakeCred{}, e.opts)
+
+	got, err := vn.Get(e.ctx, testRG, "tagged", nil)
+	if err != nil || !strings.Contains(*got.Tags["blob"], "sa1000x") {
+		t.Errorf("vnet = %+v, %v, want its blob tag filled from the storage account", got.Tags, err)
+	}
+}

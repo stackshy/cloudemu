@@ -218,3 +218,42 @@ func TestAzureDeploymentSurvivesRestore(t *testing.T) {
 		t.Fatalf("exportTemplate after restore = %d %s", code, got)
 	}
 }
+
+// TestAzureDeploymentSnapshotHoldsNoSecureParameter checks that a securestring
+// parameter's value is not written to a snapshot.
+func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ad/resourceGroups/rg1"
+		dep    = rg + "/providers/Microsoft.Resources/deployments/d1"
+		apiVer = "?api-version=2021-04-01"
+		secret = "s3cr3t-value-xyz"
+		body   = `{"properties":{"mode":"Incremental","parameters":{"pw":{"value":"` + secret + `"}},` +
+			`"template":{"$schema":"s","contentVersion":"1.0.0.0","parameters":{"pw":{"type":"securestring"}},"resources":[]}}}`
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		{http.MethodPut, rg + apiVer, `{"location":"eastus"}`},
+		{http.MethodPut, dep + apiVer, body},
+	})
+
+	snap, err := persist.ExportAll(context.Background(), map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := json.Marshal(snap)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(raw), secret) {
+		t.Fatalf("snapshot contains the securestring parameter value")
+	}
+
+	if code, got := doWire(t, srcSrv, wireCall{method: http.MethodGet, path: dep + apiVer}); code != http.StatusOK || strings.Contains(got, secret) {
+		t.Fatalf("GET deployment = %d %s, want no secret", code, got)
+	}
+}

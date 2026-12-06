@@ -24,6 +24,8 @@ const (
 	keyID         = "id"
 	keyName       = "name"
 	keyType       = "type"
+	keyResources  = "resources"
+	keyDependsOn  = "dependsOn"
 
 	keyProvisioningState = "provisioningState"
 )

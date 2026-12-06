@@ -15,8 +15,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 )
 
-// Parameter is one resolved deployment parameter. Secure values are kept so a
-// redeploy can reuse them but are never echoed in a response.
+// Parameter is one resolved deployment parameter. A secure parameter keeps its
+// type but never its value.
 type Parameter struct {
 	Type   string
 	Value  any
@@ -66,9 +66,9 @@ type Deployment struct {
 	Name          string
 	Tags          map[string]string
 
-	// Template and Parameters are the documents exactly as submitted.
-	Template   json.RawMessage
-	Parameters json.RawMessage
+	// Template is the document exactly as submitted. Parameters are kept only
+	// as resolved values, with secure values left out.
+	Template json.RawMessage
 
 	ResolvedParameters map[string]Parameter
 	Mode               string

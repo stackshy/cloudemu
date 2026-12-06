@@ -31,7 +31,7 @@ type Resource struct {
 // resource provider.
 var skippedKeys = map[string]bool{ //nolint:gochecknoglobals // read-only lookup table
 	"name": true, "type": true, "apiversion": true, "dependson": true, "condition": true, keyCopy: true,
-	"comments": true, "resources": true, "scope": true, "resourcegroup": true, "subscriptionid": true,
+	"comments": true, keyResources: true, "scope": true, "resourcegroup": true, "subscriptionid": true,
 }
 
 // Plan expands copy loops and conditions into resource instances and orders
@@ -72,13 +72,26 @@ func (s *Session) Plan() ([]*Resource, error) {
 		return "", "", false
 	}
 
-	for _, r := range all {
-		if err := resolveDeps(r, all); err != nil {
-			return nil, err
-		}
+	if err := linkDeps(s, all); err != nil {
+		return nil, err
 	}
 
 	return orderResources(all)
+}
+
+// linkDeps resolves every resource's declared and implicit dependencies.
+func linkDeps(s *Session, all []*Resource) error {
+	for _, r := range all {
+		s.addImplicitDeps(r, all)
+	}
+
+	for _, r := range all {
+		if err := resolveDeps(r, all); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *Session) expand(raw any, parent *Resource, frames []copyFrame) ([]*Resource, error) {
@@ -147,7 +160,7 @@ func (s *Session) instantiate(m map[string]any, parent *Resource, frames []copyF
 
 	out := []*Resource{r}
 
-	children, _ := m["resources"].([]any)
+	children, _ := m[keyResources].([]any)
 	for _, child := range children {
 		got, err := s.expand(child, r, frames)
 		if err != nil {
@@ -162,7 +175,7 @@ func (s *Session) instantiate(m map[string]any, parent *Resource, frames []copyF
 
 // dependsOn evaluates a resource's dependsOn entries.
 func (s *Session) dependsOn(m map[string]any) ([]string, error) {
-	entries, _ := m["dependsOn"].([]any)
+	entries, _ := m[keyDependsOn].([]any)
 	out := make([]string, 0, len(entries))
 
 	for _, d := range entries {

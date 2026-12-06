@@ -168,7 +168,18 @@ func isTagsAtScope(path string) bool {
 // request properties (template, parameters, mode) are inputs rather than
 // stored properties, so the overlay would wrongly echo them back on reads.
 func isDeployment(path string) bool {
-	return strings.Contains(strings.ToLower(path), "/providers/microsoft.resources/deployments")
+	lower := strings.ToLower(path)
+
+	const segment = "/providers/microsoft.resources/deployments"
+
+	i := strings.Index(lower, segment)
+	if i < 0 {
+		return false
+	}
+
+	rest := lower[i+len(segment):]
+
+	return rest == "" || rest[0] == '/'
 }
 
 // deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or

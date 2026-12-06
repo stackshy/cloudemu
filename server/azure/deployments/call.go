@@ -108,19 +108,6 @@ func (h *Handler) resourceGroupInfo(r *http.Request, rt *route) *groupInfo {
 	return info
 }
 
-func marshalParams(raw map[string]json.RawMessage) json.RawMessage {
-	if raw == nil {
-		return nil
-	}
-
-	b, err := json.Marshal(raw)
-	if err != nil {
-		return nil
-	}
-
-	return b
-}
-
 func newGUID() string {
 	b := make([]byte, uuidBytes)
 	_, _ = rand.Read(b)
