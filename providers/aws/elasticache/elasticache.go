@@ -227,6 +227,7 @@ type Mock struct {
 	parameterGroups   *memstore.Store[ParameterGroup]
 	snapshots         *memstore.Store[driver.Snapshot]
 	subnetResolver    SubnetResolver
+	sgResolver        SecurityGroupResolver
 	opts              *config.Options
 	monitoring        mondriver.Monitoring
 
@@ -312,6 +313,10 @@ func (m *Mock) settleRGStatus(id, final string) string {
 //
 //nolint:gocritic // cfg is passed by value to match the driver.Cache signature.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
+	}
+
 	info, err := m.reserveCache(ctx, &cfg)
 	if err != nil {
 		return nil, err
@@ -433,6 +438,11 @@ func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (dri
 		return driver.CacheInfo{}, err
 	}
 
+	if err := validateClusterSettings(engine, &cfg.SnapshotRetentionLimit, &cfg.SnapshotWindow,
+		&cfg.PreferredMaintenanceWindow); err != nil {
+		return driver.CacheInfo{}, err
+	}
+
 	if err := m.requireSubnetGroup(cfg.SubnetGroupName); err != nil {
 		return driver.CacheInfo{}, err
 	}
@@ -468,6 +478,11 @@ func (m *Mock) buildCacheInfo(ctx context.Context, cfg *driver.CacheConfig) (dri
 		SubnetGroupName:         cfg.SubnetGroupName,
 		ParameterGroupName:      cfg.ParameterGroupName,
 		AutoMinorVersionUpgrade: boolOrDefault(cfg.AutoMinorVersionUpgrade, true),
+
+		SecurityGroupIDs:           slices.Clone(cfg.SecurityGroupIDs),
+		SnapshotRetentionLimit:     cfg.SnapshotRetentionLimit,
+		SnapshotWindow:             clusterSnapshotWindow(engine, cfg.SnapshotWindow),
+		PreferredMaintenanceWindow: normalizeMaintenanceWindow(cfg.PreferredMaintenanceWindow),
 	}, nil
 }
 
@@ -492,7 +507,13 @@ func (m *Mock) mutableCache(name string) (*cacheData, error) {
 // zero fields leave the corresponding attribute unchanged. A NumCacheNodes
 // change is re-validated against the cluster's engine (Memcached scales 1-40;
 // Redis/Valkey stays at 1).
-func (m *Mock) ModifyCache(_ context.Context, cfg driver.ModifyCacheConfig) (*driver.CacheInfo, error) {
+//
+//nolint:gocritic // cfg is passed by value to match the cacheModifier interface.
+func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*driver.CacheInfo, error) {
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -505,6 +526,11 @@ func (m *Mock) ModifyCache(_ context.Context, cfg driver.ModifyCacheConfig) (*dr
 		if err := validateNodeCount(cd.info.Engine, cfg.NumCacheNodes); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := validateClusterSettings(cd.info.Engine, cfg.SnapshotRetentionLimit, cfg.SnapshotWindow,
+		cfg.PreferredMaintenanceWindow); err != nil {
+		return nil, err
 	}
 
 	applyCacheModify(&cd.info, &cfg)
@@ -538,6 +564,22 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 
 	if cfg.AutoMinorVersionUpgrade != nil {
 		info.AutoMinorVersionUpgrade = *cfg.AutoMinorVersionUpgrade
+	}
+
+	if len(cfg.SecurityGroupIDs) > 0 {
+		info.SecurityGroupIDs = slices.Clone(cfg.SecurityGroupIDs)
+	}
+
+	if cfg.SnapshotRetentionLimit != nil {
+		info.SnapshotRetentionLimit = *cfg.SnapshotRetentionLimit
+	}
+
+	if cfg.SnapshotWindow != nil && *cfg.SnapshotWindow != "" {
+		info.SnapshotWindow = *cfg.SnapshotWindow
+	}
+
+	if cfg.PreferredMaintenanceWindow != nil && *cfg.PreferredMaintenanceWindow != "" {
+		info.PreferredMaintenanceWindow = normalizeMaintenanceWindow(*cfg.PreferredMaintenanceWindow)
 	}
 }
 
@@ -694,6 +736,10 @@ func (m *Mock) memberCacheInfo(rg *driver.ReplicationGroup, memberID string) dri
 		AtRestEncryptionEnabled:  rg.AtRestEncryptionEnabled,
 		TransitEncryptionEnabled: rg.TransitEncryptionEnabled,
 		AuthTokenEnabled:         rg.AuthTokenEnabled,
+
+		SnapshotRetentionLimit:     rg.SnapshotRetentionLimit,
+		SnapshotWindow:             clusterSnapshotWindow(engine, rg.SnapshotWindow),
+		PreferredMaintenanceWindow: defaultMaintenanceWindow,
 	}
 }
 
