@@ -51,6 +51,7 @@ type apiData struct {
 	api          driver.API
 	routes       map[string]*driver.Route
 	integrations map[string]*driver.Integration
+	authorizers  map[string]*driver.Authorizer
 	stages       map[string]*driver.Stage
 	deployments  map[string]*deploymentRecord
 }
@@ -137,6 +138,7 @@ func (m *Mock) CreateAPI(_ context.Context, in *driver.CreateAPIInput) (*driver.
 		api:          api,
 		routes:       map[string]*driver.Route{},
 		integrations: map[string]*driver.Integration{},
+		authorizers:  map[string]*driver.Authorizer{},
 		stages:       map[string]*driver.Stage{},
 		deployments:  map[string]*deploymentRecord{},
 	}

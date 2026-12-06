@@ -30,6 +30,26 @@ func optionalBool(form url.Values, key string) *bool {
 	return &b
 }
 
+// optionalString reads a form value, returning nil when the caller omitted it
+// so a modify leaves the stored value unchanged.
+func optionalString(form url.Values, key string) *string {
+	if !form.Has(key) {
+		return nil
+	}
+
+	v := form.Get(key)
+
+	return &v
+}
+
+func intOrZero(n *int) int {
+	if n == nil {
+		return 0
+	}
+
+	return *n
+}
+
 // parseTags parses ElastiCache-style Tags.Tag.N.{Key,Value} entries.
 func parseTags(form url.Values) map[string]string {
 	indices := awsquery.CollectIndices(form, "Tags.Tag")
@@ -64,6 +84,12 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	retention, err := parseOptionalInt(form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := cachedriver.CacheConfig{
 		Name:                    form.Get("CacheClusterId"),
 		NodeType:                form.Get("CacheNodeType"),
@@ -77,6 +103,11 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 		SnapshotName:            form.Get("SnapshotName"),
 		SnapshotArns:            awsquery.ListStrings(form, "SnapshotArns.SnapshotArn"),
 		AutoMinorVersionUpgrade: optionalBool(form, "AutoMinorVersionUpgrade"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     intOrZero(retention),
+		SnapshotWindow:             form.Get("SnapshotWindow"),
+		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 	}
 
 	info, err := h.cache.CreateCache(r.Context(), cfg)
@@ -111,12 +142,23 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	retention, err := parseOptionalInt(r.Form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	info, err := mod.ModifyCache(r.Context(), cachedriver.ModifyCacheConfig{
 		Name:                    r.Form.Get("CacheClusterId"),
 		NodeType:                r.Form.Get("CacheNodeType"),
 		EngineVersion:           r.Form.Get("EngineVersion"),
 		NumCacheNodes:           nodes,
 		AutoMinorVersionUpgrade: optionalBool(r.Form, "AutoMinorVersionUpgrade"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(r.Form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     retention,
+		SnapshotWindow:             optionalString(r.Form, "SnapshotWindow"),
+		PreferredMaintenanceWindow: optionalString(r.Form, "PreferredMaintenanceWindow"),
 	})
 	if err != nil {
 		writeErr(w, err)

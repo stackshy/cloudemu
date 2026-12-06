@@ -77,6 +77,13 @@ type CacheInfo struct {
 	// (config true vs. an absent/false read). AWS-only.
 	AutoMinorVersionUpgrade bool
 
+	// AtRestEncryptionEnabled, TransitEncryptionEnabled and AuthTokenEnabled
+	// are the AWS ElastiCache encryption flags. A replication group member
+	// reports its group's settings. AWS-only.
+	AtRestEncryptionEnabled  bool
+	TransitEncryptionEnabled bool
+	AuthTokenEnabled         bool
+
 	// ParameterGroupName is the custom AWS ElastiCache cache parameter group
 	// attached to the cluster, echoed back on Describe so IaC that references a
 	// custom group converges. Empty means the backend reports the engine's
@@ -104,6 +111,15 @@ type CacheInfo struct {
 	// (`redisVersion`), echoed back instead of a hardcoded default. Empty for
 	// providers that do not model it.
 	RedisVersion string
+
+	// SecurityGroupIDs, SnapshotRetentionLimit, SnapshotWindow and
+	// PreferredMaintenanceWindow are the AWS ElastiCache cluster settings echoed
+	// on Describe so IaC converges after apply. A replication group member
+	// reports its group's snapshot settings. AWS-only.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     int
+	SnapshotWindow             string
+	PreferredMaintenanceWindow string
 }
 
 // CacheConfig describes a cache instance to create.
@@ -182,6 +198,16 @@ type CacheConfig struct {
 	// AWS-only and left empty by other callers.
 	SnapshotName string
 	SnapshotArns []string
+
+	// SecurityGroupIDs are the VPC security groups attached to the cluster.
+	// SnapshotRetentionLimit (0-35 days) and SnapshotWindow (hh24:mi-hh24:mi)
+	// configure automatic backups and are Redis/Valkey only.
+	// PreferredMaintenanceWindow is ddd:hh24:mi-ddd:hh24:mi; empty lets the
+	// backend assign one. All are AWS-only and left empty by other callers.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     int
+	SnapshotWindow             string
+	PreferredMaintenanceWindow string
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache
@@ -200,6 +226,13 @@ type ModifyCacheConfig struct {
 	// AutoMinorVersionUpgrade updates the automatic-minor-upgrade flag; nil
 	// leaves the stored value unchanged.
 	AutoMinorVersionUpgrade *bool
+
+	// SecurityGroupIDs, when non-empty, replaces the attached security groups.
+	// The other three are nil to leave the stored value unchanged.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     *int
+	SnapshotWindow             *string
+	PreferredMaintenanceWindow *string
 }
 
 // Cache is the interface that cache provider implementations must satisfy.
@@ -255,6 +288,9 @@ type SubnetGroups interface {
 	CreateCacheSubnetGroup(ctx context.Context, cfg SubnetGroupConfig) (*SubnetGroup, error)
 	DescribeCacheSubnetGroups(ctx context.Context, names []string) ([]SubnetGroup, error)
 	DeleteCacheSubnetGroup(ctx context.Context, name string) error
+	// ModifyCacheSubnetGroup replaces the group's subnets and description. An
+	// empty SubnetIDs or Description leaves that field unchanged.
+	ModifyCacheSubnetGroup(ctx context.Context, cfg SubnetGroupConfig) (*SubnetGroup, error)
 }
 
 // ReplicationGroup is a primary cache node plus its replicas, addressed
@@ -288,6 +324,49 @@ type ReplicationGroup struct {
 	// AutomaticFailover is the failover status ("enabled" / "disabled") IaC
 	// reads back to confirm the requested setting took effect.
 	AutomaticFailover string
+
+	// Encryption, backup and log delivery settings, echoed on Describe so IaC
+	// sees what it requested. AWS-only.
+	AtRestEncryptionEnabled   bool
+	TransitEncryptionEnabled  bool
+	AuthTokenEnabled          bool
+	KmsKeyID                  string
+	SnapshotRetentionLimit    int
+	SnapshotWindow            string
+	LogDeliveryConfigurations []LogDeliveryConfiguration
+
+	// SecurityGroupIDs are the VPC security groups attached to the group; its
+	// member clusters report them as active SecurityGroups. AWS-only.
+	SecurityGroupIDs []string
+}
+
+// LogDeliveryConfiguration is one engine log stream (slow-log or engine-log) a
+// replication group delivers to CloudWatch Logs or Kinesis Data Firehose.
+// Destination is the log group or delivery stream name. AWS-only.
+type LogDeliveryConfiguration struct {
+	LogType         string
+	DestinationType string
+	Destination     string
+	LogFormat       string
+	Status          string
+}
+
+// LogDeliveryRequest adds or replaces (Enabled) or removes (!Enabled) the log
+// delivery for one LogType.
+type LogDeliveryRequest struct {
+	LogDeliveryConfiguration
+	Enabled bool
+}
+
+// ReplicationGroupSettings is a ModifyReplicationGroup change to the backup and
+// log delivery settings. A nil field is left unchanged. AWS-only.
+type ReplicationGroupSettings struct {
+	SnapshotRetentionLimit *int
+	SnapshotWindow         *string
+	LogDelivery            []LogDeliveryRequest
+
+	// SecurityGroupIDs, when non-empty, replaces the group's security groups.
+	SecurityGroupIDs []string
 }
 
 // ReplicationGroupConfig describes a replication group to create.
@@ -308,6 +387,16 @@ type ReplicationGroupConfig struct {
 	// AutomaticFailoverEnabled requests automatic failover for the group,
 	// reflected as AutomaticFailover ("enabled"/"disabled") on Describe.
 	AutomaticFailoverEnabled bool
+
+	// Encryption, backup and log delivery settings. AuthTokenEnabled records
+	// that an AUTH token was given; the token itself is not kept. AWS-only.
+	AtRestEncryptionEnabled  bool
+	TransitEncryptionEnabled bool
+	AuthTokenEnabled         bool
+	KmsKeyID                 string
+	SnapshotRetentionLimit   int
+	SnapshotWindow           string
+	LogDelivery              []LogDeliveryRequest
 
 	// SnapshotName restores the new replication group from an existing
 	// ElastiCache snapshot: the group's engine, engine version, node type, and

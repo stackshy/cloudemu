@@ -12,8 +12,6 @@ import (
 const (
 	subAccessPolicies   = "accessPolicies"
 	accessPolicyType    = vaultProviderName + "/vaults/accessPolicies"
-	typeDeletedVaults   = "deletedVaults"
-	resourceLocations   = "locations"
 	accessPolicyMaxPath = 3 // vaults/{v}/accessPolicies/{kind}
 )
 
@@ -79,25 +77,4 @@ func (h *VaultARMHandler) serveAccessPolicy(w http.ResponseWriter, r *http.Reque
 	out.Properties.AccessPolicies = accessPoliciesToJSON(list)
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
-}
-
-// isDeletedVaultsPath reports whether rp is the deleted-vault surface:
-// locations/{l}/deletedVaults[/{n}[/purge]] or the subscription deletedVaults list.
-func isDeletedVaultsPath(rp *azurearm.ResourcePath) bool {
-	return rp.ResourceType == typeDeletedVaults ||
-		(rp.ResourceType == resourceLocations && rp.SubResource == typeDeletedVaults)
-}
-
-// serveDeletedVaults answers the deleted-vault surface. cloudemu does not
-// soft-delete vaults, so there is never a deleted vault: lists are empty and
-// a get or purge of one is 404. azurerm_key_vault create checks this first.
-func serveDeletedVaults(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	isList := rp.ResourceType == typeDeletedVaults || rp.SubResourceName == ""
-	if isList && r.Method == http.MethodGet {
-		azurearm.WriteJSON(w, http.StatusOK, vaultListResult{Value: []vaultJSON{}})
-		return
-	}
-
-	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
-		"The deleted vault '"+rp.SubResourceName+"' was not found.")
 }

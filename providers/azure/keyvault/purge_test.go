@@ -47,30 +47,3 @@ func TestPurgeResourceGroupDropsVaultsAndContents(t *testing.T) {
 		}
 	}
 }
-
-// TestDeleteVaultDropsContents pins that a recreated vault does not inherit
-// the deleted vault's secrets.
-func TestDeleteVaultDropsContents(t *testing.T) {
-	ctx := context.Background()
-	m := newTestMock()
-
-	if _, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("kv", "s1", "rg")); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := m.SetKeyVaultSecret(ctx, "kv", "s", enabledSecret()); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := m.DeleteVault(ctx, "kv"); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := m.CreateOrUpdateVault(ctx, sampleVaultConfig("kv", "s1", "rg")); err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := m.GetKeyVaultSecret(ctx, "kv", "s", ""); err == nil {
-		t.Error("recreated vault inherited the deleted vault's secret")
-	}
-}

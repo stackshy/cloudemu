@@ -8,7 +8,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [ACM](./acm.md) | `acm` | 17 |
 | [AOSS](./aoss.md) | `aoss` | 18 |
 | [APIGateway](./apigateway.md) | `apigateway` | 58 |
-| [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 28 |
+| [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 33 |
 | [APS](./aps.md) | `aps` | 21 |
 | [AppFlow](./appflow.md) | `appflow` | 14 |
 | [AppRunner](./apprunner.md) | `apprunner` | 27 |
@@ -20,7 +20,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [BedrockAgent](./bedrockagent.md) | `bedrockagent` | 32 |
 | [BedrockAgentRuntime](./bedrockagentruntime.md) | `bedrockagentruntime` | 3 |
 | [CloudFormation](./cloudformation.md) | (provider-native) | 26 |
-| [CloudFront](./cloudfront.md) | `cloudfront` | 11 |
+| [CloudFront](./cloudfront.md) | `cloudfront` | 31 |
 | [CloudTrail](./cloudtrail.md) | `cloudtrail` | 60 |
 | [CloudWatch](./cloudwatch.md) | `monitoring` | 12 |
 | [CloudWatchLogs](./cloudwatchlogs.md) | `logging` | 17 |
@@ -65,6 +65,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |
 | [S3](./s3.md) | `storage` | 35 |
+| [S3Control](./s3control.md) | (provider-native) | 3 |
 | [SESV2](./sesv2.md) | `sesv2` | 113 |
 | [SFN](./sfn.md) | `sfn` | 37 |
 | [SNS](./sns.md) | `notification` | 9 |

@@ -127,6 +127,7 @@ var wrapperEndpointKeys = map[string][]string{ //nolint:gochecknoglobals // stat
 	"route53":                  {"route53"},
 	"route53resolver":          {"route53resolver"},
 	"s3":                       {"s3"},
+	"s3control":                {"s3control"},
 	"sagemaker":                {"sagemaker"},
 	"savingsplans":             {}, // no provider key
 	"secretsmanager":           {"secretsmanager"},
@@ -168,6 +169,17 @@ func TestCloudemuTfWrapperRequestsAccountID(t *testing.T) {
 	require.NotContains(t, generateOverride(t), "skip_requesting_account_id")
 }
 
+// TestCloudemuTfWrapperS3ControlOnlyWhenResolvable checks S3 Control is left
+// to the provider's fallback when the account-prefixed host does not resolve
+// (cloudemu.test never does) or routing is turned off.
+func TestCloudemuTfWrapperS3ControlOnlyWhenResolvable(t *testing.T) {
+	for _, mode := range []string{"auto", "off"} {
+		require.NotContains(t, generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL="+mode), "s3control", "mode %s", mode)
+	}
+
+	require.Contains(t, generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL=on"), "s3control")
+}
+
 // registeredAWSHandlers lists the server/aws/<pkg> handler packages that
 // server/aws/aws.go imports.
 func registeredAWSHandlers(t *testing.T) []string {
@@ -196,8 +208,15 @@ func registeredAWSHandlers(t *testing.T) []string {
 }
 
 // generateOverride runs the wrapper with a no-op binary so it only writes the
-// provider override, and returns that file.
+// provider override, and returns that file. S3 Control routing is forced on so
+// the endpoints block lists every key.
 func generateOverride(t *testing.T) string {
+	t.Helper()
+
+	return generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL=on")
+}
+
+func generateOverrideWith(t *testing.T, env ...string) string {
 	t.Helper()
 
 	noop, err := exec.LookPath("true")
@@ -205,7 +224,7 @@ func generateOverride(t *testing.T) string {
 
 	dir := t.TempDir()
 	cmd := exec.Command("sh", wrapperPath(t), "-chdir="+dir, "init") //nolint:gosec // test-controlled args
-	cmd.Env = append(os.Environ(), "CLOUDEMU_TF_BIN="+noop, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566")
+	cmd.Env = append(append(os.Environ(), "CLOUDEMU_TF_BIN="+noop, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566"), env...)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "wrapper failed:\n%s", out)
 

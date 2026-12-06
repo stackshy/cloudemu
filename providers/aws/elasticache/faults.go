@@ -17,10 +17,12 @@ const (
 	FaultCacheSubnetGroupNotFound         = "CacheSubnetGroupNotFoundFault"
 	FaultCacheSubnetGroupAlreadyExists    = "CacheSubnetGroupAlreadyExists"
 	FaultCacheSubnetGroupInUse            = "CacheSubnetGroupInUse"
+	FaultInvalidSubnet                    = "InvalidSubnet"
 	FaultCacheParameterGroupNotFound      = "CacheParameterGroupNotFound"
 	FaultCacheParameterGroupAlreadyExists = "CacheParameterGroupAlreadyExists"
 	FaultInvalidCacheParameterGroupState  = "InvalidCacheParameterGroupState"
 	FaultSnapshotNotFound                 = "SnapshotNotFoundFault"
+	FaultInvalidParameterCombination      = "InvalidParameterCombination"
 	FaultSnapshotAlreadyExists            = "SnapshotAlreadyExistsFault"
 	FaultSnapshotFeatureNotSupported      = "SnapshotFeatureNotSupportedFault"
 )

@@ -392,6 +392,8 @@ func displayName(pkg string) string {
 		return "EMR"
 	case "savingsplans":
 		return "SavingsPlans"
+	case "s3control":
+		return "S3Control"
 	}
 
 	if pkg == "" {

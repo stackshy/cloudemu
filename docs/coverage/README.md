@@ -17,7 +17,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `aoss` | [AOSS](./aws/aoss.md) | - | - | - | 18 |
 | `apigateway` | [APIGateway](./aws/apigateway.md) | - | - | - | 58 |
 | `apigatewaygcp` | - | - | [APIGateway](./gcp/apigateway.md) | - | 16 |
-| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 28 |
+| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 33 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 30 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 14 |
@@ -48,7 +48,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
-| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 11 |
+| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 31 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
 | `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
@@ -152,6 +152,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |
 | `resourcemanager` | - | - | [Resourcemanager](./gcp/resourcemanager.md) | - | 3 |
 | `route53resolver` | [Route53Resolver](./aws/route53resolver.md) | - | - | - | 72 |
+| `s3control` | [S3Control](./aws/s3control.md) | - | - | - | 3 |
 | `sagemaker` | [SageMaker](./aws/sagemaker.md) | - | - | - | 207 |
 | `savingsplans` | [SavingsPlans](./aws/savingsplans.md) | - | - | - | 9 |
 | `scheduler` | - | - | [Scheduler](./gcp/scheduler.md) | - | 8 |

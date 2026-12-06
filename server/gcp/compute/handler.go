@@ -21,6 +21,7 @@ package compute
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
@@ -66,6 +67,10 @@ type Handler struct {
 	ops *gcprest.OperationRegistry
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
+	// tmplMu serializes template delete against MIG insert/patch so the
+	// template-exists and template-in-use checks cannot interleave with the
+	// write they guard. It is always taken before any store lock.
+	tmplMu sync.Mutex
 }
 
 // New returns a Compute handler backed by c. net (may be nil) lets insert
@@ -84,6 +89,10 @@ func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops =
 // or operations resources. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
 func (*Handler) Matches(r *http.Request) bool {
+	if _, _, ok := isScopeList(r.URL.Path); ok {
+		return true
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -115,6 +124,11 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, scope, ok := isScopeList(r.URL.Path); ok {
+		serveScopeList(w, r, project, scope)
+		return
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
@@ -170,6 +184,11 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceOperations:
 			h.aggregatedListOperations(w, r, rp)
 			return
+		case resourceTemplates:
+			if backend, ok := h.compute.(templateBackend); ok {
+				aggregatedListTemplates(w, r, rp, backend)
+				return
+			}
 		}
 	}
 
@@ -358,7 +377,10 @@ func (h *Handler) serveInstanceAction(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	if r.Method != http.MethodPost {
+	// updateShieldedInstanceConfig is the one instance verb the compute API
+	// exposes as PATCH; every other verb is POST.
+	isShieldedPatch := r.Method == http.MethodPatch && strings.EqualFold(rp.Action, "updateShieldedInstanceConfig")
+	if r.Method != http.MethodPost && !isShieldedPatch {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
@@ -413,6 +435,10 @@ func (h *Handler) dispatchInstanceMutationVerb(w http.ResponseWriter, r *http.Re
 		h.deleteAccessConfig(w, r, rp)
 	case "setdeletionprotection":
 		h.setDeletionProtection(w, r, rp)
+	case "setscheduling":
+		h.setScheduling(w, r, rp)
+	case "updateshieldedinstanceconfig":
+		h.updateShieldedInstanceConfig(w, r, rp)
 	default:
 		writeNotImplemented(w, "action: "+rp.Action)
 	}

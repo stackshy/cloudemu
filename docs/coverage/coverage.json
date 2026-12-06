@@ -773,6 +773,9 @@
         "name": "CreateAPI"
       },
       {
+        "name": "CreateAuthorizer"
+      },
+      {
         "name": "CreateDeployment"
       },
       {
@@ -786,6 +789,9 @@
       },
       {
         "name": "DeleteAPI"
+      },
+      {
+        "name": "DeleteAuthorizer"
       },
       {
         "name": "DeleteDeployment"
@@ -804,6 +810,12 @@
       },
       {
         "name": "GetAPIs"
+      },
+      {
+        "name": "GetAuthorizer"
+      },
+      {
+        "name": "GetAuthorizers"
       },
       {
         "name": "GetDeployment"
@@ -840,6 +852,9 @@
       },
       {
         "name": "UpdateAPI"
+      },
+      {
+        "name": "UpdateAuthorizer"
       },
       {
         "name": "UpdateDeployment"
@@ -3885,6 +3900,10 @@
           },
           {
             "name": "DescribeCacheSubnetGroups"
+          },
+          {
+            "name": "ModifyCacheSubnetGroup",
+            "doc": "ModifyCacheSubnetGroup replaces the group's subnets and description. An"
           }
         ]
       }
@@ -4214,6 +4233,10 @@
     "interface": "CloudFront",
     "operations": [
       {
+        "name": "CreateCachePolicy",
+        "doc": "Cache, origin request and response headers policies. Update and delete are"
+      },
+      {
         "name": "CreateDistribution",
         "doc": "Distributions."
       },
@@ -4222,7 +4245,32 @@
         "doc": "Invalidations (synchronous: every invalidation is Completed immediately)."
       },
       {
+        "name": "CreateOriginAccessControl",
+        "doc": "Origin access controls. Update and delete are guarded by an If-Match ETag;"
+      },
+      {
+        "name": "CreateOriginRequestPolicy"
+      },
+      {
+        "name": "CreateResponseHeadersPolicy"
+      },
+      {
+        "name": "DeleteCachePolicy"
+      },
+      {
         "name": "DeleteDistribution"
+      },
+      {
+        "name": "DeleteOriginAccessControl"
+      },
+      {
+        "name": "DeleteOriginRequestPolicy"
+      },
+      {
+        "name": "DeleteResponseHeadersPolicy"
+      },
+      {
+        "name": "GetCachePolicy"
       },
       {
         "name": "GetDistribution"
@@ -4231,10 +4279,32 @@
         "name": "GetInvalidation"
       },
       {
+        "name": "GetOriginAccessControl"
+      },
+      {
+        "name": "GetOriginRequestPolicy"
+      },
+      {
+        "name": "GetResponseHeadersPolicy"
+      },
+      {
+        "name": "ListCachePolicies"
+      },
+      {
         "name": "ListDistributions"
       },
       {
         "name": "ListInvalidations"
+      },
+      {
+        "name": "ListOriginAccessControls",
+        "doc": "ListOriginAccessControls returns up to maxItems controls after the one"
+      },
+      {
+        "name": "ListOriginRequestPolicies"
+      },
+      {
+        "name": "ListResponseHeadersPolicies"
       },
       {
         "name": "ListTagsForResource",
@@ -4247,7 +4317,19 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateCachePolicy"
+      },
+      {
         "name": "UpdateDistribution"
+      },
+      {
+        "name": "UpdateOriginAccessControl"
+      },
+      {
+        "name": "UpdateOriginRequestPolicy"
+      },
+      {
+        "name": "UpdateResponseHeadersPolicy"
       }
     ],
     "providers": {
@@ -5209,12 +5291,52 @@
         ]
       },
       {
+        "name": "AzureDiskEncryptionSets",
+        "doc": "AzureDiskEncryptionSets is an optional Azure-only capability for disk",
+        "operations": [
+          {
+            "name": "DeleteDiskEncryptionSet"
+          },
+          {
+            "name": "GetDiskEncryptionSet"
+          },
+          {
+            "name": "ListDiskEncryptionSets",
+            "doc": "ListDiskEncryptionSets lists the sets of a subscription, narrowed to one"
+          },
+          {
+            "name": "PutDiskEncryptionSet",
+            "doc": "PutDiskEncryptionSet creates or replaces the set and resolves its"
+          }
+        ]
+      },
+      {
         "name": "AzureDiskUpdater",
         "doc": "AzureDiskUpdater is an optional Azure-only capability for an in-place managed",
         "operations": [
           {
             "name": "UpdateVolume",
             "doc": "UpdateVolume mutates the existing volume id in place from cfg (size, sku/"
+          }
+        ]
+      },
+      {
+        "name": "AzureProximityPlacementGroups",
+        "doc": "AzureProximityPlacementGroups is an optional Azure-only capability for",
+        "operations": [
+          {
+            "name": "DeleteProximityPlacementGroup"
+          },
+          {
+            "name": "GetProximityPlacementGroup"
+          },
+          {
+            "name": "ListProximityPlacementGroups",
+            "doc": "ListProximityPlacementGroups lists the groups of a subscription,"
+          },
+          {
+            "name": "PutProximityPlacementGroup",
+            "doc": "PutProximityPlacementGroup creates or replaces the group. An unknown"
           }
         ]
       },
@@ -11390,6 +11512,21 @@
         ]
       },
       {
+        "name": "ListenerCertificateStore",
+        "doc": "ListenerCertificateStore is implemented by drivers that keep a listener's",
+        "operations": [
+          {
+            "name": "AddListenerCertificates"
+          },
+          {
+            "name": "ListListenerCertificates"
+          },
+          {
+            "name": "RemoveListenerCertificates"
+          }
+        ]
+      },
+      {
         "name": "ListenerGetter",
         "doc": "ListenerGetter is implemented by drivers that can fetch a single listener by",
         "operations": [
@@ -11734,6 +11871,10 @@
             "name": "PutRetentionPolicy"
           },
           {
+            "name": "StartLiveTail",
+            "doc": "StartLiveTail opens a Live Tail session over events ingested from now"
+          },
+          {
             "name": "StartQuery",
             "doc": "Logs Insights. A query is Running until its first GetQueryResults,"
           },
@@ -11794,6 +11935,24 @@
           },
           {
             "name": "UpdateSink"
+          }
+        ]
+      },
+      {
+        "name": "LiveTailSession",
+        "doc": "LiveTailSession is a running Live Tail session. Updates delivers one update",
+        "operations": [
+          {
+            "name": "Close"
+          },
+          {
+            "name": "SessionID"
+          },
+          {
+            "name": "TimedOut"
+          },
+          {
+            "name": "Updates"
           }
         ]
       }
@@ -16423,6 +16582,24 @@
     }
   },
   {
+    "service": "s3control",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "TagResource"
+      },
+      {
+        "name": "UntagResource"
+      }
+    ],
+    "providers": {
+      "aws": "S3Control"
+    }
+  },
+  {
     "service": "sagemaker",
     "interface": "Service",
     "operations": [
@@ -17980,15 +18157,31 @@
           },
           {
             "name": "DeleteVault",
-            "doc": "DeleteVault removes a vault by name."
+            "doc": "DeleteVault soft-deletes a vault by name: it leaves the live set and"
+          },
+          {
+            "name": "GetDeletedVault",
+            "doc": "GetDeletedVault returns the soft-deleted vault in the subscription and"
           },
           {
             "name": "GetVault",
             "doc": "GetVault returns the vault by name, regardless of scope. Scope enforcement"
           },
           {
+            "name": "IsVaultSoftDeleted",
+            "doc": "IsVaultSoftDeleted reports whether the vault name is soft-deleted, so"
+          },
+          {
+            "name": "ListDeletedVaults",
+            "doc": "ListDeletedVaults returns the subscription's soft-deleted vaults, ordered"
+          },
+          {
             "name": "ListVaults",
             "doc": "ListVaults returns the vaults visible under the given scope filter (a zero"
+          },
+          {
+            "name": "PurgeDeletedVault",
+            "doc": "PurgeDeletedVault permanently removes a soft-deleted vault and its"
           },
           {
             "name": "UpdateVault",

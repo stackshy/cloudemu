@@ -5,7 +5,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
@@ -14,17 +16,11 @@ import (
 // request and records it. It runs as the server's post-dispatch observer, so
 // LookupEvents reflects real API activity. Requests whose operation cannot be
 // determined (e.g. an unrecognized shape) are skipped rather than logged blank.
-func recordManagementEvent(rec cloudtraildriver.EventRecorder, r *http.Request) {
+func recordManagementEvent(rec cloudtraildriver.EventRecorder, h server.Handler, r *http.Request) {
 	auth := r.Header.Get("Authorization")
 	svc := awsquery.CredentialScopeService(auth)
 
-	name := requestEventName(r)
-	// VPC Lattice is REST-JSON: no X-Amz-Target or Action, so its operation is
-	// derived from the method and path.
-	if name == "" && svc == vpclatticesrv.SigningName {
-		name = vpclatticesrv.OperationName(r.Method, r.URL.Path)
-	}
-
+	name := eventName(h, r, svc)
 	if name == "" {
 		return
 	}
@@ -39,10 +35,7 @@ func recordManagementEvent(rec cloudtraildriver.EventRecorder, r *http.Request) 
 		return
 	}
 
-	source := ""
-	if svc != "" {
-		source = svc + ".amazonaws.com"
-	}
+	source := eventSource(h, svc)
 
 	rec.RecordEvent(&cloudtraildriver.Event{
 		EventName:   name,
@@ -50,6 +43,42 @@ func recordManagementEvent(rec cloudtraildriver.EventRecorder, r *http.Request) 
 		AccessKeyID: credentialAccessKeyID(auth),
 		ReadOnly:    strconv.FormatBool(readOnly),
 	})
+}
+
+// eventName resolves the operation of a request. Query and JSON-RPC requests
+// carry it in the request; VPC Lattice and the other REST handlers derive it
+// from the method and path. A REST handler returns "" for data events (S3
+// object operations, Lambda Invoke), which management event history excludes.
+func eventName(h server.Handler, r *http.Request, svc string) string {
+	if name := requestEventName(r); name != "" {
+		return name
+	}
+
+	if svc == vpclatticesrv.SigningName {
+		return vpclatticesrv.OperationName(r.Method, r.URL.Path)
+	}
+
+	if namer, ok := h.(awsauthz.OperationNamer); ok {
+		return namer.OperationName(r)
+	}
+
+	return ""
+}
+
+// eventSource returns the CloudTrail eventSource for a request: the service the
+// caller signed for, else the IAM service of the handler that served it.
+func eventSource(h server.Handler, svc string) string {
+	if svc == "" {
+		if sn, ok := h.(awsauthz.ServiceNamer); ok {
+			svc = sn.IAMService()
+		}
+	}
+
+	if svc == "" {
+		return ""
+	}
+
+	return svc + ".amazonaws.com"
 }
 
 // requestEventName extracts the API operation name (the CloudTrail EventName)

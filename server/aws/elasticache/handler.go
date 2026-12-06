@@ -42,6 +42,7 @@ var elastiCacheActions = map[string]struct{}{ //nolint:gochecknoglobals // stati
 	"CreateCacheSubnetGroup":       {},
 	"DescribeCacheSubnetGroups":    {},
 	"DeleteCacheSubnetGroup":       {},
+	"ModifyCacheSubnetGroup":       {},
 	"CreateCacheCluster":           {},
 	"DescribeCacheClusters":        {},
 	"ModifyCacheCluster":           {},
@@ -181,6 +182,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeCacheSubnetGroups(w, r)
 	case "DeleteCacheSubnetGroup":
 		h.deleteCacheSubnetGroup(w, r)
+	case "ModifyCacheSubnetGroup":
+		h.modifyCacheSubnetGroup(w, r)
 	case "CreateCacheCluster":
 		h.createCacheCluster(w, r)
 	case "ModifyCacheCluster":

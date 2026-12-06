@@ -16,9 +16,11 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // ConfigXML, tags, and identity), the per-distribution invalidations, and the
 // creation counter so restored distributions keep their list order.
 type cloudfrontSnapshot struct {
-	Distributions json.RawMessage                           `json:"distributions,omitempty"`
-	Invalidations map[string]map[string]driver.Invalidation `json:"invalidations,omitempty"`
-	Seq           int64                                     `json:"seq,omitempty"`
+	Distributions        json.RawMessage                           `json:"distributions,omitempty"`
+	OriginAccessControls json.RawMessage                           `json:"originAccessControls,omitempty"`
+	Policies             json.RawMessage                           `json:"policies,omitempty"`
+	Invalidations        map[string]map[string]driver.Invalidation `json:"invalidations,omitempty"`
+	Seq                  int64                                     `json:"seq,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. CloudFront holds no
@@ -29,10 +31,22 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("cloudfront: snapshot distributions: %w", err)
 	}
 
+	oacs, err := m.oacs.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("cloudfront: snapshot origin access controls: %w", err)
+	}
+
+	policies, err := m.policies.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("cloudfront: snapshot policies: %w", err)
+	}
+
 	snap := cloudfrontSnapshot{
-		Distributions: dists,
-		Invalidations: m.snapshotInvalidations(),
-		Seq:           m.snapshotSeq(),
+		Policies:             policies,
+		Distributions:        dists,
+		OriginAccessControls: oacs,
+		Invalidations:        m.snapshotInvalidations(),
+		Seq:                  m.snapshotSeq(),
 	}
 
 	return json.Marshal(snap)
@@ -78,6 +92,18 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if len(snap.Distributions) != 0 {
 		if err := m.dists.LoadSnapshot(snap.Distributions); err != nil {
 			return fmt.Errorf("cloudfront: restore distributions: %w", err)
+		}
+	}
+
+	if len(snap.OriginAccessControls) != 0 {
+		if err := m.oacs.LoadSnapshot(snap.OriginAccessControls); err != nil {
+			return fmt.Errorf("cloudfront: restore origin access controls: %w", err)
+		}
+	}
+
+	if len(snap.Policies) != 0 {
+		if err := m.policies.LoadSnapshot(snap.Policies); err != nil {
+			return fmt.Errorf("cloudfront: restore policies: %w", err)
 		}
 	}
 

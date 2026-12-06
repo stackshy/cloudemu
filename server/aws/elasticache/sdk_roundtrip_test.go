@@ -15,10 +15,21 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newSDKClient(t *testing.T) *awselasticache.Client {
+	t.Helper()
+
+	client, _ := newSDKClientAndCloud(t)
+
+	return client
+}
+
+// newSDKClientAndCloud also returns the backing provider, for tests that seed
+// resources of other services (such as VPC subnets).
+func newSDKClientAndCloud(t *testing.T) (*awselasticache.Client, *awsprovider.Provider) {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
@@ -44,7 +55,7 @@ func newSDKClient(t *testing.T) *awselasticache.Client {
 
 	return awselasticache.NewFromConfig(cfg, func(o *awselasticache.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
-	})
+	}), cloud
 }
 
 // TestSDKModifyCacheCluster is a regression guard for issue #319:

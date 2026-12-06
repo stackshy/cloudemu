@@ -272,3 +272,32 @@ func TestDataProtectionSnapshotRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"****** ********", "****** ********"}, messages(events))
 }
+
+// TestDataProtectionRestoreKeepsLegacyIdentifiers checks state saved before
+// managed identifiers were checked against the catalog still loads: a
+// policy naming an unknown managed identifier restores, while a new put of
+// the same document is rejected.
+func TestDataProtectionRestoreKeepsLegacyIdentifiers(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+	setupGroupAndStream(t, src)
+
+	_, err := src.PutDataProtectionPolicy(ctx, "test-group", dpPolicy("EmailAddress"))
+	require.NoError(t, err)
+
+	raw, err := src.Snapshot(ctx, true)
+	require.NoError(t, err)
+
+	legacy := strings.ReplaceAll(string(raw), "EmailAddress", "EmailAdress")
+	require.NotEqual(t, string(raw), legacy)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, []byte(legacy)))
+
+	got, err := dst.GetDataProtectionPolicy(ctx, "test-group")
+	require.NoError(t, err)
+	assert.Contains(t, got.Document, "EmailAdress")
+
+	_, err = dst.PutDataProtectionPolicy(ctx, "test-group", got.Document)
+	assert.True(t, errors.IsInvalidArgument(err), "put of an unknown managed identifier = %v", err)
+}

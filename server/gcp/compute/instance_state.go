@@ -26,6 +26,8 @@ const (
 	keyServiceAccts       = "cloudemu:gcp:serviceaccounts"
 	keyDeletionProtection = "cloudemu:gcp:deletionprotection"
 	keyProject            = "cloudemu:gcp:project"
+	keyScheduling         = "cloudemu:gcp:scheduling"
+	keyShielded           = "cloudemu:gcp:shielded"
 )
 
 // tagValueTrue is the tag-map encoding of a boolean-true internal flag
@@ -41,7 +43,7 @@ const kvStride = 2
 
 // internalTagCap is the number of internal keys insertTags may add, used only
 // as a map preallocation hint.
-const internalTagCap = 8
+const internalTagCap = 10
 
 func isInternalTag(key string) bool {
 	return strings.HasPrefix(key, internalTagPrefix)

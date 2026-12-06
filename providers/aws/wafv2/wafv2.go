@@ -20,6 +20,12 @@ const maxTags = 200
 
 // Mock is an in-memory implementation of AWS WAFv2. Resources are keyed by the
 // composite (scope,id) so REGIONAL and CLOUDFRONT namespaces never collide.
+//
+// Lock order: an item lock (rule group, IP set, regex set) may be held while
+// briefly read-locking web ACLs (deleteGuarded checks references that way), so a
+// web ACL lock must never be held while taking any item lock. Anything that
+// reads items to compute capacity (webACLCapacity, checkRuleGroupFits) therefore
+// runs before the write lock is taken, never under it.
 type Mock struct {
 	webACLs  *memstore.Store[*webACLData]
 	ipSets   *memstore.Store[*ipSetData]

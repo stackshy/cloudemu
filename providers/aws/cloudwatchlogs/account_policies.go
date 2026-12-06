@@ -157,7 +157,7 @@ func (m *Mock) parseAccountDocument(ap *accountPolicy, checkRefs bool) error {
 		if checkRefs {
 			ap.dp, err = m.parseDataProtection(doc)
 		} else {
-			ap.dp, err = dataprotection.Parse(doc)
+			ap.dp, err = dataprotection.ParseStored(doc)
 		}
 
 		return err

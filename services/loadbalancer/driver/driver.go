@@ -413,3 +413,20 @@ type ListenerAttributeStore interface {
 		ctx context.Context, listenerARN string, updates map[string]string,
 	) (map[string]string, error)
 }
+
+// ListenerCertificateStore is implemented by drivers that keep a listener's
+// additional (SNI) certificate list apart from its default certificate (ELBv2
+// AddListenerCertificates / RemoveListenerCertificates /
+// DescribeListenerCertificates). ListenerInfo.Certificates holds only the
+// default certificate; ModifyListener never touches this list.
+//
+// AddListenerCertificates is idempotent for an ARN already in the list and
+// reports a ResourceExhausted error past the per-listener quota. Removing the
+// default certificate is a FailedPrecondition. ListListenerCertificates returns
+// the default certificate first (IsDefault set) followed by the list entries,
+// so a certificate that is both appears twice, as on real ELBv2.
+type ListenerCertificateStore interface {
+	AddListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) ([]Certificate, error)
+	RemoveListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) error
+	ListListenerCertificates(ctx context.Context, listenerARN string) ([]Certificate, error)
+}

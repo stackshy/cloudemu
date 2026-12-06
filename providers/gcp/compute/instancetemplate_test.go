@@ -33,7 +33,7 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 		t.Fatalf("Restore: %v", err)
 	}
 
-	got, ok := restored.GetInstanceTemplateGCP("", "it1")
+	got, ok := restored.GetInstanceTemplateGCP("", "", "it1")
 	if !ok || string(got.Spec) != string(spec) {
 		t.Fatalf("template after restore: ok=%v spec=%s", ok, got.Spec)
 	}
@@ -43,7 +43,7 @@ func TestInstanceTemplatesAndRegionalMIGSurviveSnapshot(t *testing.T) {
 		t.Fatalf("regional MIG after restore: ok=%v %+v", ok, igm)
 	}
 
-	if err := restored.DeleteInstanceTemplateGCP("", "it1"); err == nil {
+	if err := restored.DeleteInstanceTemplateGCP("", "", "it1"); err == nil {
 		t.Fatal("delete template in use: want error")
 	}
 }

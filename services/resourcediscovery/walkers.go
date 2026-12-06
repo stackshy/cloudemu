@@ -192,6 +192,14 @@ const TypeUserAssignedIdentity = "UserAssignedIdentity"
 // the cloudemu:sqlvm tag, so it needs no stored state and no driver capability.
 const TypeSQLVirtualMachine = "SqlVirtualMachine"
 
+// Azure compute placement and encryption resources
+// (Microsoft.Compute/proximityPlacementGroups and diskEncryptionSets), emitted
+// under ServiceCompute by the provider adapter.
+const (
+	TypeProximityPlacementGroup = "ProximityPlacementGroup"
+	TypeDiskEncryptionSet       = "DiskEncryptionSet"
+)
+
 // Container Apps portable types (ServiceContainerApps). ManagedEnvironment is the
 // isolation boundary; ContainerApp is the workload. Both are Azure-only, so they
 // live in their own block rather than reflowing the shared type table above.

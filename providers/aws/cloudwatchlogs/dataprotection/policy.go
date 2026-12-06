@@ -88,6 +88,18 @@ func invalid(format string, args ...any) error {
 // identifiers. Identifiers are managed identifier ARNs or the names of custom
 // identifiers declared under Configuration.
 func Parse(doc string) (*Policy, error) {
+	return parse(doc, true)
+}
+
+// ParseStored parses a policy that was accepted earlier, such as one restored
+// from a snapshot. It applies the same checks as Parse except that a managed
+// identifier missing from the catalog resolves to no detector instead of an
+// error, so state saved before the catalog check still loads.
+func ParseStored(doc string) (*Policy, error) {
+	return parse(doc, false)
+}
+
+func parse(doc string, strict bool) (*Policy, error) {
 	if utf8.RuneCountInString(doc) > MaxDocumentLength {
 		return nil, errors.Newf(errors.InvalidArgument,
 			"1 validation error detected: Value at 'policyDocument' failed to satisfy constraint: "+
@@ -115,7 +127,7 @@ func Parse(doc string) (*Policy, error) {
 		return nil, err
 	}
 
-	if err := p.resolveDetectors(custom); err != nil {
+	if err := p.resolveDetectors(custom, strict); err != nil {
 		return nil, err
 	}
 
@@ -123,9 +135,9 @@ func Parse(doc string) (*Policy, error) {
 }
 
 // resolveDetectors builds the detectors for the policy's identifiers.
-func (p *Policy) resolveDetectors(custom map[string]*regexp.Regexp) error {
+func (p *Policy) resolveDetectors(custom map[string]*regexp.Regexp, strict bool) error {
 	for _, id := range p.identifiers {
-		det, err := resolveIdentifier(id, custom)
+		det, err := resolveIdentifier(id, custom, strict)
 		if err != nil {
 			return err
 		}
@@ -274,15 +286,20 @@ func compileCustom(c customIdentifier) (*regexp.Regexp, error) {
 	return re, nil
 }
 
-// resolveIdentifier maps a DataIdentifier entry to its detector. A managed
-// identifier this emulator does not detect resolves to nil.
-func resolveIdentifier(id string, custom map[string]*regexp.Regexp) (*detector, error) {
+// resolveIdentifier maps a DataIdentifier entry to its detector. An unknown
+// managed identifier is rejected when strict; a managed identifier this
+// emulator does not detect resolves to nil.
+func resolveIdentifier(id string, custom map[string]*regexp.Regexp, strict bool) (*detector, error) {
 	if name, ok := strings.CutPrefix(id, managedARNPrefix); ok {
 		if !managedNameRE.MatchString(name) {
 			return nil, invalid("%q is not a valid managed data identifier ARN", id)
 		}
 
-		if det, known := managedDetector(name); known {
+		if strict && !managedIdentifiers[name] {
+			return nil, invalid("%q is not a managed data identifier", id)
+		}
+
+		if det, detected := managedDetector(name); detected {
 			return &det, nil
 		}
 

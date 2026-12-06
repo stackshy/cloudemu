@@ -11,6 +11,7 @@ package gke
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"sort"
@@ -116,6 +117,18 @@ type Cluster struct {
 	MasterVersion     string
 	NodeVersion       string
 	CreatedAt         time.Time
+
+	// Cluster-level blocks a create request carries, stored with the values GKE
+	// computes (ip ranges, private endpoints, default addons) filled in.
+	IPAllocationPolicy             *IPAllocationPolicy
+	PrivateClusterConfig           *PrivateClusterConfig
+	ReleaseChannel                 *ReleaseChannel
+	WorkloadIdentityConfig         *WorkloadIdentityConfig
+	Autopilot                      *Autopilot
+	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
+	AddonsConfig                   map[string]json.RawMessage
+	NetworkConfigExtra             map[string]json.RawMessage
+	Extra                          map[string]json.RawMessage
 }
 
 // NodePool is the in-memory representation of a GKE node pool.
@@ -368,6 +381,10 @@ type CreateClusterInput struct {
 	ResourceLabels    map[string]string
 	NodeConfig        *NodeConfigSpec
 	NodePools         []NodePoolSpec
+	// InitialClusterVersion is the requested master (and node) version: exact,
+	// a prefix like "1.30", or "latest". Empty uses the release channel default.
+	InitialClusterVersion string
+	Features              *ClusterFeatures
 }
 
 // NodeConfigSpec captures the cluster-level nodeConfig that seeds the
@@ -453,12 +470,33 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 		CreatedAt:         now,
 	}
 
+	channel := ""
+	if input.Features != nil && input.Features.ReleaseChannel != nil {
+		channel = input.Features.ReleaseChannel.Channel
+	}
+
+	version, err := resolveVersion(input.InitialClusterVersion, channel)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cluster.MasterVersion = version
+	cluster.NodeVersion = version
+
+	if err := applyFeatures(&cluster, input.Features); err != nil {
+		return nil, nil, err
+	}
+
 	// Bootstrap default node pool when none specified. This matches real GKE. The
 	// cluster-level nodeConfig (when present) configures that pool; absent
 	// fields fall back to defaults via nodePoolFromSpec.
-	pools := input.NodePools
+	pools := append([]NodePoolSpec(nil), input.NodePools...)
 	if len(pools) == 0 {
 		pools = []NodePoolSpec{defaultPoolSpec(input)}
+	}
+
+	for i := range pools {
+		pools[i].Version = defaultIfEmpty(pools[i].Version, version)
 	}
 
 	// The bootstrap/explicit node pools provision alongside the cluster in real
@@ -526,7 +564,6 @@ func defaultPoolSpec(input *CreateClusterInput) NodePoolSpec {
 	spec := NodePoolSpec{
 		Name:             "default-pool",
 		InitialNodeCount: input.InitialNodeCount,
-		Version:          stubNodeVersion,
 	}
 
 	if nc := input.NodeConfig; nc != nil {
@@ -636,6 +673,15 @@ type UpdateClusterInput struct {
 	NodeVersion       string
 	MasterVersion     string
 	ResourceLabels    map[string]string
+	// Blocks changed in place (ClusterUpdate desired* fields); nil leaves the
+	// current value.
+	ReleaseChannel                 *ReleaseChannel
+	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
+	WorkloadIdentityConfig         *WorkloadIdentityConfig
+	AddonsConfig                   map[string]json.RawMessage
+	// ControlPlaneEndpointsConfig is the raw desiredControlPlaneEndpointsConfig
+	// (newer providers send authorized networks through it).
+	ControlPlaneEndpointsConfig json.RawMessage
 	// NodePoolID scopes a desiredNodeVersion roll to a single pool; empty
 	// rolls every pool in the cluster (real GKE ClusterUpdate semantics).
 	NodePoolID string
@@ -647,7 +693,25 @@ type UpdateClusterInput struct {
 func (m *Mock) UpdateCluster(
 	_ context.Context, location, name string, input UpdateClusterInput,
 ) (*Operation, error) {
+	if input.ReleaseChannel != nil && !validChannel(input.ReleaseChannel.Channel) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
+	}
+
+	masterVersion, err := resolveUpdateVersion(input.MasterVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.MasterVersion, input.NodeVersion = masterVersion, nodeVersion
+
 	op, err := m.mutateCluster(location, name, func(c *Cluster) {
+		applyClusterBlockUpdates(c, &input)
+
 		if input.LoggingService != "" {
 			c.LoggingService = input.LoggingService
 		}
@@ -678,6 +742,30 @@ func (m *Mock) UpdateCluster(
 	}
 
 	return op, nil
+}
+
+// applyClusterBlockUpdates applies the in-place block changes of a ClusterUpdate.
+func applyClusterBlockUpdates(c *Cluster, in *UpdateClusterInput) {
+	if in.ReleaseChannel != nil {
+		c.ReleaseChannel = in.ReleaseChannel
+	}
+
+	if in.MasterAuthorizedNetworksConfig != nil {
+		c.MasterAuthorizedNetworksConfig = in.MasterAuthorizedNetworksConfig
+		mirrorAuthorizedNetworks(c)
+	}
+
+	if in.WorkloadIdentityConfig != nil {
+		c.WorkloadIdentityConfig = in.WorkloadIdentityConfig
+	}
+
+	if len(in.AddonsConfig) > 0 {
+		c.AddonsConfig = mergeAddons(c.AddonsConfig, in.AddonsConfig)
+	}
+
+	if len(in.ControlPlaneEndpointsConfig) > 0 {
+		setControlPlaneEndpoints(c, in.ControlPlaneEndpointsConfig)
+	}
 }
 
 // rollNodePoolVersions applies version to the cluster's node pools. When
@@ -892,7 +980,10 @@ func (m *Mock) CreateNodePool(
 
 	now := m.opts.Clock.Now().UTC()
 
-	np := nodePoolFromSpec(spec, clusterName, location, now)
+	poolSpec := *spec
+	poolSpec.Version = defaultIfEmpty(poolSpec.Version, cluster.NodeVersion)
+
+	np := nodePoolFromSpec(&poolSpec, clusterName, location, now)
 	m.nodePools.Set(npKey, np)
 
 	settleDur := m.opts.SettleDuration(settle.DefaultGKENodePoolSettle)
@@ -978,6 +1069,13 @@ type UpdateNodePoolInput struct {
 func (m *Mock) UpdateNodePool(
 	_ context.Context, location, clusterName, name string, input UpdateNodePoolInput,
 ) (*Operation, error) {
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.NodeVersion = nodeVersion
+
 	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *NodePool) {
 		if input.NodeVersion != "" {
 			np.Version = input.NodeVersion

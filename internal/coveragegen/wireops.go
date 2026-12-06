@@ -51,6 +51,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"PutAutoTerminationPolicy", "RemoveAutoTerminationPolicy", "RemoveTags", "RunJobFlow",
 		"TerminateJobFlows",
 	},
+	"aws/s3control": {
+		"ListTagsForResource", "TagResource", "UntagResource",
+	},
 	"aws/savingsplans": {
 		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
 		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
