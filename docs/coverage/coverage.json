@@ -773,6 +773,9 @@
         "name": "CreateAPI"
       },
       {
+        "name": "CreateAuthorizer"
+      },
+      {
         "name": "CreateDeployment"
       },
       {
@@ -786,6 +789,9 @@
       },
       {
         "name": "DeleteAPI"
+      },
+      {
+        "name": "DeleteAuthorizer"
       },
       {
         "name": "DeleteDeployment"
@@ -804,6 +810,12 @@
       },
       {
         "name": "GetAPIs"
+      },
+      {
+        "name": "GetAuthorizer"
+      },
+      {
+        "name": "GetAuthorizers"
       },
       {
         "name": "GetDeployment"
@@ -840,6 +852,9 @@
       },
       {
         "name": "UpdateAPI"
+      },
+      {
+        "name": "UpdateAuthorizer"
       },
       {
         "name": "UpdateDeployment"

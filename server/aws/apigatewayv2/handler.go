@@ -29,6 +29,7 @@ const (
 const (
 	subRoutes       = "routes"
 	subIntegrations = "integrations"
+	subAuthorizers  = "authorizers"
 	subStages       = "stages"
 	subDeployments  = "deployments"
 )
@@ -177,6 +178,8 @@ func (h *Handler) serveSubCollection(w http.ResponseWriter, r *http.Request, api
 		h.serveRoutes(w, r, apiID)
 	case subIntegrations:
 		h.serveIntegrations(w, r, apiID)
+	case subAuthorizers:
+		h.serveAuthorizers(w, r, apiID)
 	case subStages:
 		h.serveStages(w, r, apiID)
 	case subDeployments:
@@ -193,6 +196,8 @@ func (h *Handler) serveSubItem(w http.ResponseWriter, r *http.Request, apiID, su
 		h.serveRouteItem(w, r, apiID, item)
 	case subIntegrations:
 		h.serveIntegrationItem(w, r, apiID, item)
+	case subAuthorizers:
+		h.serveAuthorizerItem(w, r, apiID, item)
 	case subStages:
 		h.serveStageItem(w, r, apiID, item)
 	case subDeployments:
