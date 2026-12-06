@@ -84,6 +84,10 @@ func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops =
 // or operations resources. Other resource types fall through so future
 // handlers (disks, networks) can register independently.
 func (*Handler) Matches(r *http.Request) bool {
+	if _, _, ok := isScopeList(r.URL.Path); ok {
+		return true
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -115,6 +119,11 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 
 // ServeHTTP routes the parsed path to the matching operation.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if project, scope, ok := isScopeList(r.URL.Path); ok {
+		serveScopeList(w, r, project, scope)
+		return
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
