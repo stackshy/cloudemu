@@ -10,8 +10,8 @@ import (
 )
 
 // taggableResource reports whether an ElastiCache ARN names a resource this
-// mock knows about (a cache cluster, replication group, parameter group, or
-// subnet group), returning the resource's not-found fault when it does not.
+// mock knows about (a cache cluster, replication group, parameter group,
+// subnet group or snapshot), returning the resource's not-found fault when it does not.
 // A cluster or replication group whose real engine is still being provisioned
 // or torn down exists in AWS, so a tag write on it reports the invalid-state
 // fault, while a tag read is allowed. The caller holds mu.
@@ -40,9 +40,14 @@ func (m *Mock) taggableResource(arn string, write bool) error {
 		}
 
 		return subnetGroupNotFound(name)
+	case strings.Contains(arn, ":snapshot:"):
+		// Snapshot names are stored lowercased, as ElastiCache folds them.
+		if m.snapshots.Has(strings.ToLower(name)) {
+			return nil
+		}
+
+		return snapshotNotFound(name)
 	default:
-		// Snapshot ARNs are not taggable yet (#1695); an unknown type keeps
-		// answering not-found as before.
 		return newFault(cerrors.NotFound, FaultCacheClusterNotFound, "cache resource %q not found", arn)
 	}
 }
