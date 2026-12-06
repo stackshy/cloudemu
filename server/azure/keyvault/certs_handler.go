@@ -71,6 +71,7 @@ func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, kvPath, _ := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault certificates backend unavailable", dataPlaneRoutes{
+		softDeleted:   softDeletedFunc(h.kv),
 		deletedPrefix: deletedCertsPrefix,
 		mainPrefix:    certsPrefix,
 		routeDeleted:  func(tail string) { h.routeDeleted(w, r, tail) },

@@ -18052,6 +18052,10 @@
             "doc": "GetVault returns the vault by name, regardless of scope. Scope enforcement"
           },
           {
+            "name": "IsVaultSoftDeleted",
+            "doc": "IsVaultSoftDeleted reports whether the vault name is soft-deleted, so"
+          },
+          {
             "name": "ListDeletedVaults",
             "doc": "ListDeletedVaults returns the subscription's soft-deleted vaults, ordered"
           },

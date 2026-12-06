@@ -91,6 +91,7 @@ KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 | `DeleteVault` | DeleteVault soft-deletes a vault by name: it leaves the live set and |
 | `GetDeletedVault` | GetDeletedVault returns the soft-deleted vault in the subscription and |
 | `GetVault` | GetVault returns the vault by name, regardless of scope. Scope enforcement |
+| `IsVaultSoftDeleted` | IsVaultSoftDeleted reports whether the vault name is soft-deleted, so |
 | `ListDeletedVaults` | ListDeletedVaults returns the subscription's soft-deleted vaults, ordered |
 | `ListVaults` | ListVaults returns the vaults visible under the given scope filter (a zero |
 | `PurgeDeletedVault` | PurgeDeletedVault permanently removes a soft-deleted vault and its |

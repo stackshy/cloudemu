@@ -39,7 +39,7 @@ func (m *Mock) expireDeletedVaults() {
 
 	for name, dv := range m.deletedVaults.All() {
 		if !now.Before(dv.ScheduledPurgeDate) {
-			m.deletedVaults.Delete(name)
+			m.discardDeleted(name)
 		}
 	}
 }
@@ -70,6 +70,25 @@ func (m *Mock) takeDeletedForCreate(cfg *driver.KVVaultConfig) (*vaultSnapshot, 
 	m.deletedVaults.Delete(cfg.Name)
 
 	return dv.Contents, nil
+}
+
+// discardDeleted removes a deleted vault for good and clears the name's live
+// data-plane store, so nothing written to it after the delete survives into a
+// later vault of the same name.
+func (m *Mock) discardDeleted(name string) {
+	m.deletedVaults.Delete(name)
+
+	if name != defaultVault {
+		m.vaults.Delete(name)
+	}
+}
+
+// IsVaultSoftDeleted reports whether name is a soft-deleted vault, whose
+// data plane no longer exists.
+func (m *Mock) IsVaultSoftDeleted(name string) bool {
+	m.expireDeletedVaults()
+
+	return m.deletedVaults.Has(name)
 }
 
 func (m *Mock) findDeleted(subscription, location, name string) (*deletedVault, error) {
@@ -135,7 +154,7 @@ func (m *Mock) PurgeDeletedVault(_ context.Context, subscription, location, name
 			name, dv.ScheduledPurgeDate.Format(time.RFC3339))
 	}
 
-	m.deletedVaults.Delete(name)
+	m.discardDeleted(name)
 
 	return nil
 }

@@ -128,6 +128,9 @@ type KeyVaultVaults interface {
 	// ListDeletedVaults returns the subscription's soft-deleted vaults, ordered
 	// by name.
 	ListDeletedVaults(ctx context.Context, subscription string) ([]KVDeletedVault, error)
+	// IsVaultSoftDeleted reports whether the vault name is soft-deleted, so
+	// its data plane must answer as a vault that does not exist.
+	IsVaultSoftDeleted(name string) bool
 	// PurgeDeletedVault permanently removes a soft-deleted vault and its
 	// contents. A vault with purge protection fails with FailedPrecondition
 	// until its scheduled purge date.

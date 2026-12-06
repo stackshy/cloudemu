@@ -30,6 +30,65 @@ type keyvaultSnapshot struct {
 type vaultSnapshot struct {
 	Secrets map[string]*secretDataSnapshot `json:"secrets,omitempty"`
 	Keys    map[string]*keyDataSnapshot    `json:"keys,omitempty"`
+	Certs   map[string]*certDataSnapshot   `json:"certs,omitempty"`
+}
+
+type certDataSnapshot struct {
+	Name           string                `json:"name"`
+	Versions       []certVersionSnapshot `json:"versions,omitempty"`
+	DeletedAt      time.Time             `json:"deletedAt,omitempty"`
+	ScheduledPurge time.Time             `json:"scheduledPurge,omitempty"`
+}
+
+// certVersionSnapshot mirrors the unexported certVersion.
+type certVersionSnapshot struct {
+	VersionID   string            `json:"versionId"`
+	CER         []byte            `json:"cer,omitempty"`
+	Thumbprint  []byte            `json:"thumbprint,omitempty"`
+	ContentType string            `json:"contentType,omitempty"`
+	PolicyRaw   []byte            `json:"policyRaw,omitempty"`
+	Tags        map[string]string `json:"tags,omitempty"`
+	Enabled     bool              `json:"enabled,omitempty"`
+	Expires     int64             `json:"expires,omitempty"`
+	NotBefore   int64             `json:"notBefore,omitempty"`
+	Created     time.Time         `json:"created,omitempty"`
+	Updated     time.Time         `json:"updated,omitempty"`
+	Current     bool              `json:"current,omitempty"`
+}
+
+func snapshotCert(cd *certData) *certDataSnapshot {
+	cd.mu.RLock()
+	defer cd.mu.RUnlock()
+
+	cs := &certDataSnapshot{Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge}
+
+	for i := range cd.versions {
+		v := &cd.versions[i]
+		cs.Versions = append(cs.Versions, certVersionSnapshot{
+			VersionID: v.versionID, CER: copyBytes(v.cer), Thumbprint: copyBytes(v.thumbprint),
+			ContentType: v.contentType, PolicyRaw: copyBytes(v.policyRaw), Tags: copyTags(v.tags),
+			Enabled: v.enabled, Expires: v.expires, NotBefore: v.notBefore,
+			Created: v.created, Updated: v.updated, Current: v.current,
+		})
+	}
+
+	return cs
+}
+
+func restoreCert(cs *certDataSnapshot) *certData {
+	cd := &certData{name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge}
+
+	for i := range cs.Versions {
+		v := &cs.Versions[i]
+		cd.versions = append(cd.versions, certVersion{
+			versionID: v.VersionID, cer: copyBytes(v.CER), thumbprint: copyBytes(v.Thumbprint),
+			contentType: v.ContentType, policyRaw: copyBytes(v.PolicyRaw), tags: copyTags(v.Tags),
+			enabled: v.Enabled, expires: v.Expires, notBefore: v.NotBefore,
+			created: v.Created, updated: v.Updated, current: v.Current,
+		})
+	}
+
+	return cd
 }
 
 type secretDataSnapshot struct {
@@ -121,6 +180,11 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 	vs := &vaultSnapshot{
 		Secrets: make(map[string]*secretDataSnapshot, vd.secrets.Len()),
 		Keys:    make(map[string]*keyDataSnapshot, vd.keys.Len()),
+		Certs:   make(map[string]*certDataSnapshot, vd.certs.Len()),
+	}
+
+	for cName, cd := range vd.certs.All() {
+		vs.Certs[cName] = snapshotCert(cd)
 	}
 
 	for sName, sd := range vd.secrets.All() {
@@ -141,6 +205,10 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 
 // restoreVaultData loads a captured vault's secrets and keys into vd.
 func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
+	for name, cs := range vs.Certs {
+		vd.certs.Set(name, restoreCert(cs))
+	}
+
 	for name, ss := range vs.Secrets {
 		vd.secrets.Set(name, restoreSecret(ss))
 	}

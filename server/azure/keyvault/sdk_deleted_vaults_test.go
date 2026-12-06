@@ -2,6 +2,7 @@ package keyvault_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,12 @@ func delARMOptions(ts *httptest.Server) *arm.ClientOptions {
 }
 
 func newDeletedVaultsClient(t *testing.T) *armkeyvault.VaultsClient {
+	c, _ := newDeletedVaultsEnv(t)
+
+	return c
+}
+
+func newDeletedVaultsEnv(t *testing.T) (*armkeyvault.VaultsClient, *httptest.Server) {
 	t.Helper()
 
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.DriversFrom(cloudemu.NewAzure())))
@@ -60,7 +67,7 @@ func newDeletedVaultsClient(t *testing.T) *armkeyvault.VaultsClient {
 		t.Fatalf("vaults client: %v", err)
 	}
 
-	return c
+	return c, ts
 }
 
 func createVault(ctx context.Context, c *armkeyvault.VaultsClient, name string, mode *armkeyvault.CreateMode,
@@ -224,5 +231,56 @@ func TestSDKPurgeProtectionBlocksPurge(t *testing.T) {
 
 	if pp := got.Properties.PurgeProtectionEnabled; pp == nil || !*pp {
 		t.Errorf("purgeProtectionEnabled = %v, want true", pp)
+	}
+}
+
+// secretGetCode GETs a secret from the vault's data plane and returns the
+// status and Key Vault error code.
+func secretGetCode(t *testing.T, ts *httptest.Server, vault string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodGet, ts.URL+"/"+vault+"/secrets/x?api-version=7.4", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Authorization", "Bearer test")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer resp.Body.Close()
+
+	var body struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+
+	_ = json.NewDecoder(resp.Body).Decode(&body)
+
+	return resp.StatusCode, body.Error.Code
+}
+
+func TestSDKDataPlaneOfDeletedVaultIsGone(t *testing.T) {
+	c, ts := newDeletedVaultsEnv(t)
+	ctx := context.Background()
+
+	if err := createVault(ctx, c, "kv-dp", nil, nil); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if status, code := secretGetCode(t, ts, "kv-dp"); status != http.StatusNotFound || code != "SecretNotFound" {
+		t.Fatalf("live vault, missing secret = %d %s, want 404 SecretNotFound", status, code)
+	}
+
+	if _, err := c.Delete(ctx, delRG, "kv-dp", nil); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if status, code := secretGetCode(t, ts, "kv-dp"); status != http.StatusNotFound || code != "VaultNotFound" {
+		t.Errorf("deleted vault data plane = %d %s, want 404 VaultNotFound", status, code)
 	}
 }

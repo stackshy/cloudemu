@@ -43,6 +43,8 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	m.armVaults.Set(cfg.Name, info)
 
 	if recovered != nil && cfg.Name != defaultVault {
+		m.vaults.Delete(cfg.Name)
+
 		if err := restoreVaultData(m.vault(cfg.Name), recovered); err != nil {
 			return nil, err
 		}
@@ -134,6 +136,10 @@ func (m *Mock) ListVaults(_ context.Context, filter scope.Scope) ([]driver.KVVau
 // they stay until the vault is recovered or purged. The name stays reserved
 // meanwhile.
 func (m *Mock) DeleteVault(_ context.Context, name string) error {
+	return m.softDelete(name)
+}
+
+func (m *Mock) softDelete(name string) error {
 	info, ok := m.armVaults.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "vault %q not found", name)
@@ -171,13 +177,15 @@ func (m *Mock) DeleteVault(_ context.Context, name string) error {
 	return nil
 }
 
-// PurgeResourceGroup drops every vault recorded under the resource group, with
+// PurgeResourceGroup soft-deletes every vault recorded under the resource group, with
 // its access policies and data-plane contents. It backs the ARM resource-group
 // delete cascade. An unscoped vault is never selected.
 func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	for name, info := range m.armVaults.All() {
 		if info.Scope.InResourceGroup(subscription, resourceGroup) {
-			m.dropVault(name)
+			if err := m.softDelete(name); err != nil {
+				return err
+			}
 		}
 	}
 
