@@ -2,6 +2,7 @@ package wafv2
 
 import (
 	"context"
+	"net/netip"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -13,6 +14,37 @@ func copyIPSet(s *driver.IPSet) driver.IPSet {
 	out.Addresses = copyStrings(s.Addresses)
 
 	return out
+}
+
+const (
+	maxIPSetAddresses = 10000
+	ipv4Version       = "IPV4"
+	ipv6Version       = "IPV6"
+)
+
+// validateAddresses checks every entry is a CIDR of the IP set's address
+// version (IPV4 entries must be IPv4, IPV6 entries IPv6), like real WAFv2.
+func validateAddresses(version string, addrs []string) error {
+	if version != ipv4Version && version != ipv6Version {
+		return invalidParameter("IPAddressVersion must be IPV4 or IPV6, got %q", version)
+	}
+
+	if len(addrs) > maxIPSetAddresses {
+		return limitsExceeded("an IP set can hold at most %d addresses", maxIPSetAddresses)
+	}
+
+	for _, a := range addrs {
+		pfx, err := netip.ParsePrefix(a)
+		if err != nil {
+			return invalidParameter("%q is not a valid CIDR", a)
+		}
+
+		if (version == ipv4Version) != pfx.Addr().Is4() {
+			return invalidParameter("%q is not an %s address", a, version)
+		}
+	}
+
+	return nil
 }
 
 func (m *Mock) ipSetByName(scope, name string) bool {
@@ -42,6 +74,14 @@ func (m *Mock) CreateIPSet(_ context.Context, in driver.CreateIPSetInput) (*driv
 	}
 
 	if err := validateScope(in.Scope); err != nil {
+		return nil, err
+	}
+
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
+	if err := validateAddresses(in.IPAddressVersion, in.Addresses); err != nil {
 		return nil, err
 	}
 
@@ -110,6 +150,10 @@ func (m *Mock) UpdateIPSet(_ context.Context, in driver.UpdateIPSetInput) (strin
 
 	if sd.set.LockToken != in.LockToken {
 		return "", staleLock("stale lock token for IP set %q", in.ID)
+	}
+
+	if err = validateAddresses(sd.set.IPAddressVersion, in.Addresses); err != nil {
+		return "", err
 	}
 
 	sd.set.Description = in.Description
