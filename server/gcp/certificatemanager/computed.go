@@ -96,9 +96,9 @@ func seedDNSAuthorization(fields map[string]json.RawMessage) {
 	}
 
 	record := map[string]string{
-		"name": acmeChallengePrefix + domain,
-		"type": "CNAME",
-		"data": challengeData(domain),
+		fieldName: acmeChallengePrefix + domain,
+		fieldType: "CNAME",
+		"data":    challengeData(domain),
 	}
 
 	if raw, err := json.Marshal(record); err == nil {
