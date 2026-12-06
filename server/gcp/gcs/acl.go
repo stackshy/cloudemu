@@ -47,6 +47,7 @@ type aclStore interface {
 	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
 	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
 	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
+	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
 }
 
 // aclResource is a storage#bucketAccessControl / storage#objectAccessControl.
@@ -267,6 +268,17 @@ func (h *Handler) applyACLRequest(ctx context.Context, t aclTarget, predefined s
 	}
 
 	return nil
+}
+
+// checkDestinationACL rejects a bad destinationPredefinedAcl before copy,
+// rewrite or compose writes anything, so a 400 never leaves an object behind.
+func (h *Handler) checkDestinationACL(r *http.Request, bucket string) error {
+	predefined := r.URL.Query().Get("destinationPredefinedAcl")
+	if h.acl == nil || predefined == "" {
+		return nil
+	}
+
+	return h.acl.ValidatePredefinedACLGCS(r.Context(), bucket, aclScopeObject, predefined)
 }
 
 // applyBucketACLs applies the acl / defaultObjectAcl body fields and the

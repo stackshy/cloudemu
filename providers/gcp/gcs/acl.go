@@ -67,6 +67,7 @@ var _ interface {
 	ReplaceACLGCS(ctx context.Context, bucket, scope, object string, entries []byte) error
 	DeleteACLGCS(ctx context.Context, bucket, scope, object, entity string) error
 	ApplyPredefinedACLGCS(ctx context.Context, bucket, scope, object, predefined string) error
+	ValidatePredefinedACLGCS(ctx context.Context, bucket, scope, predefined string) error
 } = (*Mock)(nil)
 
 func projectEntity(team string) string {
@@ -457,6 +458,28 @@ func (m *Mock) DeleteACLGCS(_ context.Context, bucket, scope, object, entity str
 	}
 
 	putACL(bkt, scope, obj, out)
+
+	return nil
+}
+
+// ValidatePredefinedACLGCS checks, without writing anything, that predefined is a
+// known value for the scope and that the bucket exists and accepts legacy ACLs.
+func (m *Mock) ValidatePredefinedACLGCS(_ context.Context, bucket, scope, predefined string) error {
+	if _, ok := predefinedACL(scope, predefined); !ok {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid Value: %s", predefined)
+	}
+
+	bkt, ok := m.buckets.Get(bucket)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	bkt.mu.Lock()
+	defer bkt.mu.Unlock()
+
+	if bkt.ublaEnabled {
+		return ublaACLError("insert", scope)
+	}
 
 	return nil
 }

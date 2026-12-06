@@ -1676,6 +1676,11 @@ func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, 
 		contentType = body.Destination.ContentType
 	}
 
+	if aclErr := h.checkDestinationACL(r, bucket); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
+
 	info, err := h.ext.ComposeObjectGCS(
 		r.Context(), bucket, dstKey, srcs, contentType, destinationMetadata(body.Destination), parsePrecondition(r.URL.Query()),
 	)
@@ -1960,6 +1965,11 @@ func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, srcBucket, 
 
 	dstBucket := tail[1]
 	dstKey := strings.Join(tail[3:], "/")
+
+	if aclErr := h.checkDestinationACL(r, dstBucket); aclErr != nil {
+		writeErr(w, aclErr)
+		return
+	}
 
 	if err := h.bucket.CopyObject(r.Context(), dstBucket, dstKey, storagedriver.CopySource{
 		Bucket: srcBucket, Key: srcKey,
