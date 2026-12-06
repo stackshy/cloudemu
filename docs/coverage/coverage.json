@@ -4631,15 +4631,23 @@
   },
   {
     "service": "cloudtasks",
-    "interface": "Queues",
+    "interface": "Service",
     "operations": [
       {
         "name": "CreateQueue",
         "doc": "CreateQueue stores a queue. cfg.Name is the full resource name; the queue"
       },
       {
+        "name": "CreateTask",
+        "doc": "CreateTask stores a task on a queue. An empty cfg.Name gets a generated id."
+      },
+      {
         "name": "DeleteQueue",
         "doc": "DeleteQueue removes a queue by its full resource name."
+      },
+      {
+        "name": "DeleteTask",
+        "doc": "DeleteTask removes a task."
       },
       {
         "name": "GetIamPolicy",
@@ -4650,8 +4658,16 @@
         "doc": "GetQueue returns a queue by its full resource name."
       },
       {
+        "name": "GetTask",
+        "doc": "GetTask returns a task by its full resource name."
+      },
+      {
         "name": "ListQueues",
         "doc": "ListQueues returns every queue under the given parent"
+      },
+      {
+        "name": "ListTasks",
+        "doc": "ListTasks returns every task on a queue in name order."
       },
       {
         "name": "PatchQueue",
@@ -4670,12 +4686,94 @@
         "doc": "ResumeQueue transitions a queue to RUNNING and returns it."
       },
       {
+        "name": "RunTask",
+        "doc": "RunTask forces a dispatch attempt now and returns the task."
+      },
+      {
         "name": "SetIamPolicy",
         "doc": "SetIamPolicy stores the queue's IAM policy and returns it with a refreshed"
       },
       {
         "name": "TestIamPermissions",
         "doc": "TestIamPermissions echoes back the requested permissions (CloudEmu does not"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Queues",
+        "doc": "Queues is the control-plane surface for Cloud Tasks queues. Names are",
+        "operations": [
+          {
+            "name": "CreateQueue",
+            "doc": "CreateQueue stores a queue. cfg.Name is the full resource name; the queue"
+          },
+          {
+            "name": "DeleteQueue",
+            "doc": "DeleteQueue removes a queue by its full resource name."
+          },
+          {
+            "name": "GetIamPolicy",
+            "doc": "GetIamPolicy returns the queue's stored IAM policy (an empty, versioned"
+          },
+          {
+            "name": "GetQueue",
+            "doc": "GetQueue returns a queue by its full resource name."
+          },
+          {
+            "name": "ListQueues",
+            "doc": "ListQueues returns every queue under the given parent"
+          },
+          {
+            "name": "PatchQueue",
+            "doc": "PatchQueue applies a field-mask update to an existing queue and returns it."
+          },
+          {
+            "name": "PauseQueue",
+            "doc": "PauseQueue transitions a queue to PAUSED and returns it."
+          },
+          {
+            "name": "PurgeQueue",
+            "doc": "PurgeQueue purges a queue's tasks. Tasks are out of scope, so this records"
+          },
+          {
+            "name": "ResumeQueue",
+            "doc": "ResumeQueue transitions a queue to RUNNING and returns it."
+          },
+          {
+            "name": "SetIamPolicy",
+            "doc": "SetIamPolicy stores the queue's IAM policy and returns it with a refreshed"
+          },
+          {
+            "name": "TestIamPermissions",
+            "doc": "TestIamPermissions echoes back the requested permissions (CloudEmu does not"
+          }
+        ]
+      },
+      {
+        "name": "Tasks",
+        "doc": "Tasks is the task surface of a queue. Task names are fully-qualified",
+        "operations": [
+          {
+            "name": "CreateTask",
+            "doc": "CreateTask stores a task on a queue. An empty cfg.Name gets a generated id."
+          },
+          {
+            "name": "DeleteTask",
+            "doc": "DeleteTask removes a task."
+          },
+          {
+            "name": "GetTask",
+            "doc": "GetTask returns a task by its full resource name."
+          },
+          {
+            "name": "ListTasks",
+            "doc": "ListTasks returns every task on a queue in name order."
+          },
+          {
+            "name": "RunTask",
+            "doc": "RunTask forces a dispatch attempt now and returns the task."
+          }
+        ]
       }
     ],
     "providers": {

@@ -52,7 +52,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
 | `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
-| `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 11 |
+| `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 16 |
 | `cloudtrail` | [CloudTrail](./aws/cloudtrail.md) | - | - | - | 60 |
 | `codeartifact` | [CodeArtifact](./aws/codeartifact.md) | - | - | - | 15 |
 | `cognito` | [Cognito](./aws/cognito.md) | - | - | - | 50 |

@@ -53,6 +53,14 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
+	// A name carrying a different project or location than the request path is
+	// an error, not something to rewrite silently.
+	if strings.Contains(body.Name, "/") && body.Name != rt.parent()+"/queues/"+id {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			"Queue name "+body.Name+" must be under the parent "+rt.parent())
+		return
+	}
+
 	rt.queue = id
 
 	q, err := h.queues.CreateQueue(r.Context(), body.toDriverConfig(rt.fullName()))
