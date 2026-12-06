@@ -7140,6 +7140,48 @@
     }
   },
   {
+    "service": "deployments",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "Cancel"
+      },
+      {
+        "name": "CheckExistence"
+      },
+      {
+        "name": "CreateOrUpdate"
+      },
+      {
+        "name": "Delete"
+      },
+      {
+        "name": "ExportTemplate"
+      },
+      {
+        "name": "Get"
+      },
+      {
+        "name": "GetDeploymentOperation"
+      },
+      {
+        "name": "List"
+      },
+      {
+        "name": "ListDeploymentOperations"
+      },
+      {
+        "name": "Validate"
+      },
+      {
+        "name": "WhatIf"
+      }
+    ],
+    "providers": {
+      "azure": "Deployments"
+    }
+  },
+  {
     "service": "devcenter",
     "interface": "provider-native",
     "operations": [

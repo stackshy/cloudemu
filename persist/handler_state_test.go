@@ -184,3 +184,37 @@ func TestAzureHandlerStateSurvivesRestore(t *testing.T) {
 		t.Fatalf("DELETE locked group after restore = %d %s, want 409 ScopeLocked", code, body)
 	}
 }
+
+// TestAzureDeploymentSurvivesRestore covers the ARM deployments store: a
+// deployment's outputs, operations and template used to live nowhere durable.
+func TestAzureDeploymentSurvivesRestore(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ac/resourceGroups/rg1"
+		dep    = rg + "/providers/Microsoft.Resources/deployments/d1"
+		apiVer = "?api-version=2021-04-01"
+		body   = `{"properties":{"mode":"Incremental","template":{"$schema":"s","contentVersion":"1.0.0.0",` +
+			`"resources":[],"outputs":{"greeting":{"type":"string","value":"hello"}}}}}`
+	)
+
+	putRG := wireCall{http.MethodPut, rg + apiVer, `{"location":"eastus"}`}
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{putRG, {http.MethodPut, dep + apiVer, body}})
+
+	dst := cloudemu.NewAzure()
+	dstSrv := azureserver.NewFromProvider(dst)
+	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+	mustWire(t, dstSrv, []wireCall{putRG})
+
+	code, got := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: dep + apiVer})
+	if code != http.StatusOK || !strings.Contains(got, `"greeting"`) || !strings.Contains(got, `"hello"`) {
+		t.Fatalf("GET deployment after restore = %d %s, want its outputs", code, got)
+	}
+
+	if code, got = doWire(t, dstSrv, wireCall{method: http.MethodPost, path: dep + "/exportTemplate" + apiVer}); code != http.StatusOK ||
+		!strings.Contains(got, `"contentVersion"`) {
+		t.Fatalf("exportTemplate after restore = %d %s", code, got)
+	}
+}

@@ -76,6 +76,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `dataplex` | - | - | [Dataplex](./gcp/dataplex.md) | - | 16 |
 | `dataproc` | - | - | [Dataproc](./gcp/dataproc.md) | - | 6 |
 | `datastream` | - | - | [Datastream](./gcp/datastream.md) | - | 11 |
+| `deployments` | - | [Deployments](./azure/deployments.md) | - | - | 11 |
 | `devcenter` | - | [DevCenter](./azure/devcenter.md) | - | - | 8 |
 | `digitaltwins` | - | [DigitalTwins](./azure/digitaltwins.md) | - | - | 8 |
 | `disks` | - | [Disks](./azure/disks.md) | - | - | 7 |

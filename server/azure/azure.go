@@ -11,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
@@ -51,6 +52,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/unitycatalog"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/wsfs"
 	datafactorysrv "github.com/stackshy/cloudemu/v2/server/azure/datafactory"
+	deploymentssrv "github.com/stackshy/cloudemu/v2/server/azure/deployments"
 	devcentersrv "github.com/stackshy/cloudemu/v2/server/azure/devcenter"
 	digitaltwinssrv "github.com/stackshy/cloudemu/v2/server/azure/digitaltwins"
 	"github.com/stackshy/cloudemu/v2/server/azure/disks"
@@ -196,6 +198,9 @@ type Drivers struct {
 	AppInsights     *aiprov.Mock
 	ManagementLocks *lockprov.Mock
 	ScopeTags       *tagsatscope.Mock
+	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
+	// deployments handler a private, unpersisted store.
+	ARMDeployments *armdeployprov.Mock
 	// DevCenter serves Microsoft.DevCenter/devcenters.
 	DevCenter devcentersrv.Store
 	// Purview serves Microsoft.Purview/accounts.
@@ -743,6 +748,13 @@ func New(d Drivers) http.Handler {
 
 	tagsHandler := tagssrv.New(scopeTags)
 	srv.Register(tagsHandler)
+
+	// ARM deployments (Microsoft.Resources/deployments) at resource-group scope.
+	// The path is disjoint from every other handler's; deployed resources are
+	// created through the router (wired at the end), and the handler joins the
+	// purge cascade so a group delete drops its deployment history.
+	deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID)
+	srv.Register(deploymentsHandler)
 
 	// microsoft.insights extension resources (metrics, metricDefinitions,
 	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
@@ -1318,6 +1330,7 @@ func New(d Drivers) http.Handler {
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
+	deploymentsHandler.SetRouter(router)
 
 	return router
 }

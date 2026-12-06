@@ -109,6 +109,10 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/locks": {
 		"CreateOrUpdate", "Delete", "Get", "List",
 	},
+	"azure/deployments": {
+		"Cancel", "CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get",
+		"GetDeploymentOperation", "List", "ListDeploymentOperations", "Validate", "WhatIf",
+	},
 	"azure/appinsights": {
 		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "UpdateTags",
 	},
