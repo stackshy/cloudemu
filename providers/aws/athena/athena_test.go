@@ -346,6 +346,8 @@ func TestTagsLifecycle(t *testing.T) {
 
 	const arn = "arn:aws:athena:us-east-1:000000000000:workgroup/wg"
 
+	requireNoError(t, m.CreateWorkGroup(ctx, driver.WorkGroup{Name: "wg"}), "CreateWorkGroup")
+
 	// No tags yet.
 	got, err := m.ListTagsForResource(ctx, arn)
 	requireNoError(t, err, "ListTagsForResource empty")
