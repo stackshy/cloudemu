@@ -125,13 +125,19 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
-		isAPIManagement(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}
 
-	reqProps := readRequestProperties(r)
+	// API Management models its whole resource shape, so its responses are
+	// never rewritten, but a delete still clears the overlay and scope tags.
+	echo := !isAPIManagement(r.URL.Path)
+
+	var reqProps map[string]any
+	if echo {
+		reqProps = readRequestProperties(r)
+	}
 
 	rec := &captureWriter{ResponseWriter: w}
 	h.next.ServeHTTP(rec, r)
@@ -145,7 +151,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !rec.rewrite(w, r, reqProps, h.overlay) {
+	if !echo || !rec.rewrite(w, r, reqProps, h.overlay) {
 		rec.flush(w)
 	}
 }
