@@ -48,6 +48,7 @@ var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lo
 	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
 	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
 	"versionDestroyTtl": true, "version_destroy_ttl": true,
+	"customerManagedEncryption": true, "customer_managed_encryption": true,
 }
 
 // checkUpdateMask validates a secrets.patch update mask: it is required and may
@@ -58,7 +59,10 @@ func checkUpdateMask(mask string) string {
 	}
 
 	for _, f := range strings.Split(mask, ",") {
-		if f = strings.TrimSpace(f); !patchableFields[f] {
+		// A nested path such as rotation.next_rotation_time is mutable when its
+		// top-level field is.
+		f = strings.TrimSpace(f)
+		if top, _, _ := strings.Cut(f, "."); !patchableFields[top] {
 			return "invalid update mask: field \"" + f + "\" cannot be updated"
 		}
 	}
