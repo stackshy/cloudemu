@@ -278,7 +278,7 @@ func goldenRows() []goldenRow {
 
 		// Non-/v1 roots.
 		{e, g, "/v2/projects/demo/locations/us-central1/services", "", "", "*cloudrun.Handler"},
-		{e, g, "/v3/projects/demo", "", "", "<nil>"},
+		{e, g, "/v3/projects/demo", "", "", "*resourcemanager.Handler"},
 		{e, g, "/v3/projects/demo/timeSeries", "", "", "*monitoring.Handler"},
 		{e, g, "/bigquery/v2/projects/demo/datasets", "", "", "*bigquery.Handler"},
 		{e, g, "/sql/v1beta4/projects/demo/instances", "", "", "*cloudsql.Handler"},
