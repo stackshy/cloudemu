@@ -179,6 +179,11 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceOperations:
 			h.aggregatedListOperations(w, r, rp)
 			return
+		case resourceTemplates:
+			if backend, ok := h.compute.(templateBackend); ok {
+				aggregatedListTemplates(w, r, rp, backend)
+				return
+			}
 		}
 	}
 

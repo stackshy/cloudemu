@@ -179,7 +179,7 @@ func isScopeList(urlPath string) (project, scope string, ok bool) {
 	}
 
 	parts := strings.Split(strings.TrimPrefix(urlPath, gcprest.BasePrefix), "/")
-	if len(parts) != listPathSegments || parts[0] != "projects" {
+	if len(parts) != listPathSegments || parts[0] != segProjects {
 		return "", "", false
 	}
 
