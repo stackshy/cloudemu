@@ -5,11 +5,14 @@ import (
 	"encoding/json"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
 const (
 	maxResourceIDLen = 255
+	maxPublishCount  = 1000
+	maxPublishBytes  = 10 * 1000 * 1000
 	reservedIDPrefix = "goog"
 )
 
@@ -51,7 +54,19 @@ func validatePublish(msgs []pubsubMessage) string {
 		return "The value for message_count is too small. You passed 0 in the request, but the minimum value is 1."
 	}
 
+	if len(msgs) > maxPublishCount {
+		return "The value for message_count is too large. You passed " + strconv.Itoa(len(msgs)) +
+			" in the request, but the maximum value is 1000."
+	}
+
+	total := 0
+
 	for i := range msgs {
+		total += len(msgs[i].Data) * 3 / 4
+		if total > maxPublishBytes {
+			return "Request payload size exceeds the limit: 10485760 bytes."
+		}
+
 		if msgs[i].Data == "" && len(msgs[i].Attributes) == 0 {
 			return "One or more messages is empty: a message must contain data or at least one attribute."
 		}
