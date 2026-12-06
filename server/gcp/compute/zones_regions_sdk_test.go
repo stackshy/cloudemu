@@ -149,6 +149,13 @@ func TestSDKZonesGetKnownAndUnknown(t *testing.T) {
 		t.Errorf("zone = %v", z)
 	}
 
+	// Regions launched more recently are in the catalog too.
+	for _, name := range []string{"northamerica-south1-a", "europe-north2-b", "asia-southeast3-c"} {
+		if _, err = zones.Get(ctx, &computepb.GetZoneRequest{Project: testProject, Zone: name}); err != nil {
+			t.Errorf("Zones.Get(%s): %v", name, err)
+		}
+	}
+
 	_, err = zones.Get(ctx, &computepb.GetZoneRequest{Project: testProject, Zone: "mars-1"})
 	requireHTTPStatus(t, err, http.StatusNotFound)
 
