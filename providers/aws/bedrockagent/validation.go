@@ -62,8 +62,53 @@ func isNull(raw json.RawMessage) bool {
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
 }
 
+// typedConfig describes one variant of a union-style config: the member that
+// carries its settings and the members that member must contain.
+type typedConfig struct {
+	member   string
+	required []string
+}
+
+// Member names shared by several storage configurations.
+const (
+	fieldFieldMapping = "fieldMapping"
+	fieldSecretArn    = "credentialsSecretArn"
+	fieldEndpoint     = "endpoint"
+	fieldDatabaseName = "databaseName"
+	fieldVectorIndex  = "vectorIndexName"
+)
+
+// storageTypes maps each storageConfiguration.type to its settings member.
+var storageTypes = map[string]typedConfig{ //nolint:gochecknoglobals // immutable lookup table
+	"OPENSEARCH_SERVERLESS": {"opensearchServerlessConfiguration", []string{"collectionArn", fieldVectorIndex, fieldFieldMapping}},
+	"PINECONE":              {"pineconeConfiguration", []string{"connectionString", fieldSecretArn, fieldFieldMapping}},
+	"REDIS_ENTERPRISE_CLOUD": {
+		"redisEnterpriseCloudConfiguration", []string{fieldSecretArn, fieldEndpoint, fieldVectorIndex, fieldFieldMapping},
+	},
+	"RDS": {"rdsConfiguration", []string{fieldSecretArn, fieldDatabaseName, "resourceArn", "tableName", fieldFieldMapping}},
+	"MONGO_DB_ATLAS": {
+		"mongoDbAtlasConfiguration",
+		[]string{"collectionName", fieldSecretArn, fieldDatabaseName, fieldEndpoint, fieldVectorIndex, fieldFieldMapping},
+	},
+	"NEPTUNE_ANALYTICS": {"neptuneAnalyticsConfiguration", []string{"graphArn", fieldFieldMapping}},
+	"OPENSEARCH_MANAGED_CLUSTER": {
+		"opensearchManagedClusterConfiguration", []string{"domainArn", "domainEndpoint", fieldVectorIndex, fieldFieldMapping},
+	},
+	"S3_VECTORS": {"s3VectorsConfiguration", nil},
+}
+
+// knowledgeBaseTypes maps each knowledgeBaseConfiguration.type to its settings member.
+var knowledgeBaseTypes = map[string]typedConfig{ //nolint:gochecknoglobals // immutable lookup table
+	"VECTOR":  {"vectorKnowledgeBaseConfiguration", []string{"embeddingModelArn"}},
+	"KENDRA":  {"kendraKnowledgeBaseConfiguration", []string{"kendraIndexArn"}},
+	"SQL":     {"sqlKnowledgeBaseConfiguration", []string{"type"}},
+	"MANAGED": {"managedKnowledgeBaseConfiguration", nil},
+}
+
 // validateKnowledgeBase checks the members CreateKnowledgeBase and
-// UpdateKnowledgeBase require, plus the vector store a VECTOR base needs.
+// UpdateKnowledgeBase require, that knowledgeBaseConfiguration and
+// storageConfiguration each carry the settings their type calls for, and that
+// a VECTOR base has a vector store.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
 func validateKnowledgeBase(cfg driver.KnowledgeBaseConfig) error {
@@ -77,20 +122,100 @@ func validateKnowledgeBase(cfg driver.KnowledgeBaseConfig) error {
 		return err
 	}
 
-	var kbc struct {
-		Type string `json:"type"`
+	kbType, err := validateTypedConfig("knowledgeBaseConfiguration", cfg.KnowledgeBaseConfiguration, knowledgeBaseTypes)
+	if err != nil {
+		return err
 	}
 
-	if err := json.Unmarshal(cfg.KnowledgeBaseConfiguration, &kbc); err != nil {
-		return errors.New(errors.InvalidArgument, "knowledgeBaseConfiguration is not a valid object")
+	if isNull(cfg.StorageConfiguration) {
+		if kbType == knowledgeBaseTypeVector {
+			return errors.New(errors.InvalidArgument,
+				"storageConfiguration is required for a knowledge base of type VECTOR")
+		}
+
+		return nil
 	}
 
-	if kbc.Type == knowledgeBaseTypeVector && isNull(cfg.StorageConfiguration) {
-		return errors.New(errors.InvalidArgument,
-			"storageConfiguration is required for a knowledge base of type VECTOR")
+	_, err = validateTypedConfig("storageConfiguration", cfg.StorageConfiguration, storageTypes)
+
+	return err
+}
+
+// validateTypedConfig checks a union-style config object: its "type" must be
+// one of table's keys, the member that type names must be present with its
+// required fields, and no member belonging to another type may be set. It
+// returns the type.
+func validateTypedConfig(field string, raw json.RawMessage, table map[string]typedConfig) (string, error) {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &obj); err != nil {
+		return "", errors.Newf(errors.InvalidArgument, "%s is not a valid object", field)
 	}
 
-	return nil
+	var typ string
+	if t, ok := obj["type"]; ok && !isNull(t) {
+		if err := json.Unmarshal(t, &typ); err != nil {
+			return "", errors.Newf(errors.InvalidArgument, "%s.type must be a string", field)
+		}
+	}
+
+	var v violations
+
+	v.required(field+".type", typ == "")
+
+	if err := v.err(); err != nil {
+		return "", err
+	}
+
+	entry, ok := table[typ]
+	if !ok {
+		v.addf("Value '%s' at '%s.type' failed to satisfy constraint: Member must satisfy enum value set: [%s]",
+			typ, field, strings.Join(sortedKeys(table), ", "))
+
+		return "", v.err()
+	}
+
+	for _, other := range sortedKeys(table) {
+		if e := table[other]; other != typ && !isNull(obj[e.member]) {
+			return "", errors.Newf(errors.InvalidArgument,
+				"%s.%s does not match %s.type %s", field, e.member, field, typ)
+		}
+	}
+
+	return typ, validateTypedMember(field, typ, entry, obj[entry.member])
+}
+
+// validateTypedMember checks that sub, the settings member for a config's
+// type, is present and holds the members that type requires.
+func validateTypedMember(field, typ string, entry typedConfig, sub json.RawMessage) error {
+	if isNull(sub) {
+		return errors.Newf(errors.InvalidArgument,
+			"%s.%s is required when %s.type is %s", field, entry.member, field, typ)
+	}
+
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(sub, &members); err != nil {
+		return errors.Newf(errors.InvalidArgument, "%s.%s is not a valid object", field, entry.member)
+	}
+
+	var v violations
+
+	for _, name := range entry.required {
+		v.required(field+"."+entry.member+"."+name, isNull(members[name]))
+	}
+
+	return v.err()
+}
+
+// sortedKeys returns the map keys in order, for stable error messages.
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+
+	slices.Sort(keys)
+
+	return keys
 }
 
 // paginate slices one page of items (already in a stable order) per the

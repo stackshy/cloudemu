@@ -78,8 +78,8 @@ func TestServiceKnowledgeBaseLifecycle(t *testing.T) {
 	kb, err := svc.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "svc-kb",
 		RoleArn:                    "arn:aws:iam::123456789012:role/r",
-		KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR"}`),
-		StorageConfiguration:       []byte(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       []byte(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	if err != nil {
 		t.Fatalf("CreateKnowledgeBase: %v", err)
@@ -148,8 +148,8 @@ func TestServiceTagging(t *testing.T) {
 // resources created up front, returning each call's error by operation.
 func baseCalls(ctx context.Context, svc *BedrockAgent, ids map[string]string) map[string]error {
 	kbCfg := driver.KnowledgeBaseConfig{
-		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR"}`),
-		StorageConfiguration: []byte(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration: []byte(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	}
 	dsCfg := driver.DataSourceConfig{KnowledgeBaseID: ids["kb"], Name: "ds2", DataSourceConfiguration: []byte(`{"type":"S3"}`)}
 	out := map[string]error{}
@@ -200,8 +200,8 @@ func seed(t *testing.T, svc *BedrockAgent) map[string]string {
 	}
 
 	kb, err := svc.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
-		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR"}`),
-		StorageConfiguration: []byte(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration: []byte(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	if err != nil {
 		t.Fatalf("CreateKnowledgeBase: %v", err)
