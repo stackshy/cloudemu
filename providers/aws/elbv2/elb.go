@@ -120,6 +120,9 @@ type Mock struct {
 	// ELBv2 infers VpcId rather than taking it as input; without the resolver
 	// wired in the field is simply left empty.
 	subnetResolver SubnetResolver
+
+	// sampler publishes the AWS/ApplicationELB and AWS/NetworkELB metrics.
+	sampler metricsSampler
 }
 
 // New creates a new ELB mock with the given configuration options.
@@ -139,7 +142,16 @@ func New(opts *config.Options) *Mock {
 		tgAttrs:       make(map[string]map[string]string),
 		listenerAttrs: make(map[string]map[string]string),
 		listenerCerts: make(map[string][]string),
+		sampler:       metricsSampler{lastSample: make(map[string]time.Time)},
 	}
+}
+
+// arnIDLen is the length of the hex id that ends a load balancer or target group ARN.
+const arnIDLen = 16
+
+// arnID returns the 16-hex-digit id that ends a load balancer or target group ARN.
+func arnID() string {
+	return strings.ReplaceAll(idgen.UUID(), "-", "")[:arnIDLen]
 }
 
 // CreateLoadBalancer creates a new load balancer.
@@ -160,7 +172,10 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	}
 
 	id := idgen.GenerateID("lb-")
-	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "loadbalancer/"+cfg.Name)
+	// Real ARNs carry the type and a 16-hex id: loadbalancer/app/<name>/<id>.
+	// CloudWatch dimensions and Terraform's arn_suffix come from that suffix.
+	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID,
+		"loadbalancer/"+lbTypeSegment(cfg.Type)+"/"+cfg.Name+"/"+arnID())
 	dnsName := fmt.Sprintf("%s.%s.elb.amazonaws.com", cfg.Name, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
@@ -207,6 +222,8 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	window := settle.Pending(lbStateProvisioning, now, m.opts.SettleDuration(settle.DefaultLBSettle))
 	m.lbSettle.Set(arn, window)
 
+	m.emitLBCreated(ctx, &lb, now)
+
 	result := lb
 	result.State = window.Observe(now, result.State)
 
@@ -252,7 +269,7 @@ func canonicalHostedZoneID(region string) string {
 // ELBv2 rejects the call with OperationNotPermitted. This is the exact scenario
 // deletion protection exists to prevent, so honoring it stops an errant delete
 // (or a terraform destroy) from wiping a load balancer the user protected.
-func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
+func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 	// Only an existing load balancer can be protected; a missing ARN stays
 	// idempotent (no error), matching the API reference.
 	if _, ok := m.lbs.Get(arn); ok {
@@ -266,8 +283,15 @@ func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
 		}
 	}
 
+	deleted, existed := m.lbs.Get(arn)
+	deletedTGs := m.lbTargetGroups(arn)
+
 	m.lbs.Delete(arn)
 	m.lbSettle.Delete(arn)
+
+	if existed {
+		defer m.emitLBDeleted(ctx, &deleted, deletedTGs, m.opts.Clock.Now())
+	}
 
 	// Delete listeners for this load balancer and, with them, the rules under
 	// those listeners. Leaving the rules behind would leak them for the life of
@@ -355,7 +379,7 @@ func (m *Mock) CreateTargetGroup(_ context.Context, cfg driver.TargetGroupConfig
 	}
 
 	id := idgen.GenerateID("tg-")
-	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "targetgroup/"+cfg.Name)
+	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "targetgroup/"+cfg.Name+"/"+arnID())
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -722,7 +746,7 @@ func filterToSlice[T any](store *memstore.Store[T], pred func(string, T) bool) [
 // CreateListener creates a new listener on a load balancer.
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
-func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
+func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*driver.ListenerInfo, error) {
 	lb, ok := m.lbs.Get(cfg.LBARN)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", cfg.LBARN)
@@ -757,6 +781,10 @@ func (m *Mock) CreateListener(_ context.Context, cfg driver.ListenerConfig) (*dr
 	}
 
 	m.listeners.Set(arn, li)
+
+	// The listener attaches its target groups to the balancer, which is when
+	// their host-count metrics start.
+	m.emitLB(ctx, cfg.LBARN)
 
 	result := li
 
@@ -1478,7 +1506,7 @@ func mergedListenerAttributes(lbType string, overrides map[string]string) map[st
 // back in before its drain window elapsed) cancels the drain and restarts
 // registration, including the arm bit, matching real ELBv2: RegisterTargets
 // on an in-service target resets its health tracking.
-func (m *Mock) RegisterTargets(_ context.Context, targetGroupARN string, targets []driver.Target) error {
+func (m *Mock) registerTargets(targetGroupARN string, targets []driver.Target) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
@@ -1522,7 +1550,7 @@ func (m *Mock) RegisterTargets(_ context.Context, targetGroupARN string, targets
 // window; when async settling is off the window elapses instantly, so the
 // target disappears from this call's Describe onward, the historical
 // synchronous behavior.
-func (m *Mock) DeregisterTargets(_ context.Context, targetGroupARN string, targets []driver.Target) error {
+func (m *Mock) deregisterTargets(targetGroupARN string, targets []driver.Target) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
@@ -1713,7 +1741,7 @@ func (m *Mock) observeTargetHealth(
 // group, taking it out of the automatic register/deregister lifecycle: its
 // state no longer advances via the initial->healthy or draining->removed
 // settle windows until the target is re-registered or deregistered again.
-func (m *Mock) SetTargetHealth(_ context.Context, targetGroupARN, targetID, state string) error {
+func (m *Mock) setTargetHealth(targetGroupARN, targetID, state string) error {
 	if _, ok := m.tgs.Get(targetGroupARN); !ok {
 		return errors.Newf(errors.NotFound, "target group %q not found", targetGroupARN)
 	}
