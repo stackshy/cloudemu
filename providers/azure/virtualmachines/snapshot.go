@@ -31,6 +31,8 @@ type vmSnapshot struct {
 	DiskAccess   json.RawMessage              `json:"diskAccess,omitempty"`
 	VMExtensions json.RawMessage              `json:"vmExtensions,omitempty"`
 	AvailSets    json.RawMessage              `json:"availabilitySets,omitempty"`
+	PPGs         json.RawMessage              `json:"proximityPlacementGroups,omitempty"`
+	DESs         json.RawMessage              `json:"diskEncryptionSets,omitempty"`
 	ASGs         map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	Counters     countersSnapshot             `json:"counters"`
 }
@@ -131,6 +133,8 @@ func (m *Mock) snapshotStores(snap *vmSnapshot) error {
 		{&snap.DiskAccess, m.diskAccess.Snapshot},
 		{&snap.VMExtensions, m.vmExtensions.Snapshot},
 		{&snap.AvailSets, m.availabilitySets.Snapshot},
+		{&snap.PPGs, m.proximityPlacementGroups.Snapshot},
+		{&snap.DESs, m.diskEncryptionSets.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -235,6 +239,8 @@ func (m *Mock) restoreStores(snap *vmSnapshot) error {
 		{snap.DiskAccess, m.diskAccess.LoadSnapshot},
 		{snap.VMExtensions, m.vmExtensions.LoadSnapshot},
 		{snap.AvailSets, m.availabilitySets.LoadSnapshot},
+		{snap.PPGs, m.proximityPlacementGroups.LoadSnapshot},
+		{snap.DESs, m.diskEncryptionSets.LoadSnapshot},
 	}
 
 	for _, l := range loads {

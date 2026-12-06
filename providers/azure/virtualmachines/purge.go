@@ -106,6 +106,18 @@ func (m *Mock) PurgeComputeResourceGroup(ctx context.Context, subscription, reso
 		}
 	}
 
+	for key, ppg := range m.proximityPlacementGroups.All() {
+		if inGroup(ppg.Subscription, ppg.ResourceGroup, subscription, resourceGroup) {
+			m.proximityPlacementGroups.Delete(key)
+		}
+	}
+
+	for key, des := range m.diskEncryptionSets.All() {
+		if inGroup(des.Subscription, des.ResourceGroup, subscription, resourceGroup) {
+			m.diskEncryptionSets.Delete(key)
+		}
+	}
+
 	return errors.Join(errs...)
 }
 

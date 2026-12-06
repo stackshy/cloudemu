@@ -30,7 +30,8 @@ const (
 	diskRGTag           = "cloudemu:azureRG"
 	subTag              = "cloudemu:azureSub" // the subscription a resource was created in
 	diskCreateOptionTag = "cloudemu:createOption"
-	availabilitySetTag  = "cloudemu:availabilitySet" // the availability set a VM was placed in
+	availabilitySetTag  = "cloudemu:availabilitySet"         // the availability set a VM was placed in
+	ppgTag              = "cloudemu:proximityPlacementGroup" // the proximity placement group a VM was placed in
 )
 
 // osDiskDevice is the driver Device marker a materialized OS disk is attached
@@ -113,6 +114,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
+	if ae := h.checkProximityPlacementGroup(r.Context(), req.Properties.ProximityPlacementGroup, req.Location); ae != nil {
+		azurearm.WriteError(w, ae.status, ae.code, ae.message)
+		return
+	}
+
 	cfg := computedriver.InstanceConfig{
 		ImageID:           imageRefToID(req.Properties.StorageProfile),
 		InstanceType:      hardwareSize(req.Properties.HardwareProfile),
@@ -133,6 +139,10 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 
 	if as := req.Properties.AvailabilitySet; as != nil && as.ID != "" {
 		cfg.Tags[availabilitySetTag] = as.ID
+	}
+
+	if ppg := req.Properties.ProximityPlacementGroup; ppg != nil && ppg.ID != "" {
+		cfg.Tags[ppgTag] = ppg.ID
 	}
 
 	// ARM CreateOrUpdate is idempotent: a repeated PUT to the same {rg,name}
@@ -1586,7 +1596,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag || k == subTag || k == availabilitySetTag {
+		if k == armNameTag || k == subTag || k == availabilitySetTag || k == ppgTag {
 			continue
 		}
 

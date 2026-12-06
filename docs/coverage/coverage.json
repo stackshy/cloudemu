@@ -5291,12 +5291,52 @@
         ]
       },
       {
+        "name": "AzureDiskEncryptionSets",
+        "doc": "AzureDiskEncryptionSets is an optional Azure-only capability for disk",
+        "operations": [
+          {
+            "name": "DeleteDiskEncryptionSet"
+          },
+          {
+            "name": "GetDiskEncryptionSet"
+          },
+          {
+            "name": "ListDiskEncryptionSets",
+            "doc": "ListDiskEncryptionSets lists the sets of a subscription, narrowed to one"
+          },
+          {
+            "name": "PutDiskEncryptionSet",
+            "doc": "PutDiskEncryptionSet creates or replaces the set and resolves its"
+          }
+        ]
+      },
+      {
         "name": "AzureDiskUpdater",
         "doc": "AzureDiskUpdater is an optional Azure-only capability for an in-place managed",
         "operations": [
           {
             "name": "UpdateVolume",
             "doc": "UpdateVolume mutates the existing volume id in place from cfg (size, sku/"
+          }
+        ]
+      },
+      {
+        "name": "AzureProximityPlacementGroups",
+        "doc": "AzureProximityPlacementGroups is an optional Azure-only capability for",
+        "operations": [
+          {
+            "name": "DeleteProximityPlacementGroup"
+          },
+          {
+            "name": "GetProximityPlacementGroup"
+          },
+          {
+            "name": "ListProximityPlacementGroups",
+            "doc": "ListProximityPlacementGroups lists the groups of a subscription,"
+          },
+          {
+            "name": "PutProximityPlacementGroup",
+            "doc": "PutProximityPlacementGroup creates or replaces the group. An unknown"
           }
         ]
       },

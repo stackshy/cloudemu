@@ -344,6 +344,7 @@ func New(opts ...config.Option) *Provider {
 				azureMLDiscovery{p.AI},
 				managedIdentityDiscovery{p.ManagedIdentity},
 				sqlVirtualMachineDiscovery{p.SQLVirtualMachine},
+				computePlacementDiscovery{p.VirtualMachines},
 				containerAppsDiscovery{p.ContainerApps},
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},

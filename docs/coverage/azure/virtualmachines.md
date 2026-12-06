@@ -77,6 +77,17 @@ AzureDiskDeleteOptioner is an optional Azure-only capability that records a
 | --- | --- |
 | `SetDiskDeleteOnTermination` | SetDiskDeleteOnTermination records whether the volume is deleted (true) or |
 
+### AzureDiskEncryptionSets
+
+AzureDiskEncryptionSets is an optional Azure-only capability for disk
+
+| Operation | Description |
+| --- | --- |
+| `DeleteDiskEncryptionSet` |  |
+| `GetDiskEncryptionSet` |  |
+| `ListDiskEncryptionSets` | ListDiskEncryptionSets lists the sets of a subscription, narrowed to one |
+| `PutDiskEncryptionSet` | PutDiskEncryptionSet creates or replaces the set and resolves its |
+
 ### AzureDiskUpdater
 
 AzureDiskUpdater is an optional Azure-only capability for an in-place managed
@@ -84,6 +95,17 @@ AzureDiskUpdater is an optional Azure-only capability for an in-place managed
 | Operation | Description |
 | --- | --- |
 | `UpdateVolume` | UpdateVolume mutates the existing volume id in place from cfg (size, sku/ |
+
+### AzureProximityPlacementGroups
+
+AzureProximityPlacementGroups is an optional Azure-only capability for
+
+| Operation | Description |
+| --- | --- |
+| `DeleteProximityPlacementGroup` |  |
+| `GetProximityPlacementGroup` |  |
+| `ListProximityPlacementGroups` | ListProximityPlacementGroups lists the groups of a subscription, |
+| `PutProximityPlacementGroup` | PutProximityPlacementGroup creates or replaces the group. An unknown |
 
 ### AzureResourceGroupPurger
 
