@@ -23,12 +23,19 @@ func (m *Mock) CreateFlow(_ context.Context, in *driver.CreateFlowInput) (*drive
 	src, dst, trigger := summarizeConnectorTypes(in.Extra)
 	now := m.now()
 
+	// A scheduled or event-triggered flow stays Draft until StartFlow activates
+	// it; an on-demand flow is Active from creation.
+	status := driver.FlowStatusActive
+	if trigger != driver.TriggerOnDemand {
+		status = driver.FlowStatusDraft
+	}
+
 	flow := driver.Flow{
 		FlowName:                 in.FlowName,
 		FlowArn:                  m.flowARN(in.FlowName),
 		Description:              in.Description,
 		KmsArn:                   in.KmsArn,
-		FlowStatus:               driver.FlowStatusActive,
+		FlowStatus:               status,
 		SourceConnectorType:      src,
 		DestinationConnectorType: dst,
 		TriggerType:              trigger,
@@ -182,7 +189,7 @@ func (m *Mock) StopFlow(_ context.Context, flowName string) (*driver.Flow, error
 func (m *Mock) recordExecution(flowName string) string {
 	now := m.now()
 	exec := driver.FlowExecution{
-		ExecutionID:     idgen.GenerateID(""),
+		ExecutionID:     idgen.UUID(),
 		ExecutionStatus: driver.ExecutionStatusSuccessful,
 		StartedAt:       now,
 		LastUpdatedAt:   now,

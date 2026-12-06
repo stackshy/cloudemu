@@ -120,6 +120,20 @@ func TestSDKDeleteActiveScheduledFlow(t *testing.T) {
 		t.Fatalf("CreateFlow: %v", err)
 	}
 
+	// A freshly created scheduled flow is Draft, so a plain delete succeeds
+	// (this is the path terraform destroy takes).
+	if _, err = c.CreateFlow(ctx, scheduledFlowInput("draft")); err != nil {
+		t.Fatalf("CreateFlow: %v", err)
+	}
+
+	if _, err = c.DeleteFlow(ctx, &awsappflow.DeleteFlowInput{FlowName: aws.String("draft")}); err != nil {
+		t.Fatalf("DeleteFlow on Draft scheduled flow: %v", err)
+	}
+
+	if _, err = c.StartFlow(ctx, &awsappflow.StartFlowInput{FlowName: aws.String("sch2")}); err != nil {
+		t.Fatalf("StartFlow: %v", err)
+	}
+
 	if _, err = c.DeleteFlow(ctx, &awsappflow.DeleteFlowInput{
 		FlowName: aws.String("sch2"), ForceDelete: true,
 	}); err != nil {
