@@ -106,9 +106,11 @@ func dbSDKCode(err error) codes.Code {
 		case http.StatusConflict:
 			return codes.AlreadyExists
 		case http.StatusBadRequest:
+			if strings.Contains(gerr.Body, "FAILED_PRECONDITION") {
+				return codes.FailedPrecondition
+			}
+
 			return codes.InvalidArgument
-		case http.StatusPreconditionFailed:
-			return codes.FailedPrecondition
 		}
 	}
 
