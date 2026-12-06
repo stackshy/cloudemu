@@ -8,8 +8,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
 
-// maxListenerCertificates is the per-listener quota for additional
-// certificates, not counting the default certificate.
+// maxListenerCertificates is the per-load-balancer quota for additional
+// certificates, not counting default certificates.
 const maxListenerCertificates = 25
 
 // AddListenerCertificates adds certificates to the listener's additional list.
@@ -18,22 +18,28 @@ const maxListenerCertificates = 25
 func (m *Mock) AddListenerCertificates(
 	_ context.Context, listenerARN string, certificateARNs []string,
 ) ([]driver.Certificate, error) {
-	if _, ok := m.listeners.Get(listenerARN); !ok {
-		return nil, errors.Newf(errors.NotFound, "listener %q not found", listenerARN)
-	}
-
 	m.listenerCertsMu.Lock()
 	defer m.listenerCertsMu.Unlock()
 
+	// Checked under the lock so a concurrent DeleteListener, whose cleanup waits
+	// on this lock, cannot leave an orphan entry behind.
+	li, ok := m.listeners.Get(listenerARN)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "listener %q not found", listenerARN)
+	}
+
 	next := slices.Clone(m.listenerCerts[listenerARN])
+
+	added := 0
 
 	for _, arn := range certificateARNs {
 		if !slices.Contains(next, arn) {
 			next = append(next, arn)
+			added++
 		}
 	}
 
-	if len(next) > maxListenerCertificates {
+	if m.lbCertificateCount(li.LBARN)+added > maxListenerCertificates {
 		return nil, errors.Newf(errors.ResourceExhausted,
 			"you cannot have more than %d certificates on a listener", maxListenerCertificates)
 	}
@@ -52,6 +58,9 @@ func (m *Mock) AddListenerCertificates(
 // list. Removing the default certificate is not permitted; a certificate that is
 // not in the list is ignored.
 func (m *Mock) RemoveListenerCertificates(_ context.Context, listenerARN string, certificateARNs []string) error {
+	m.listenerCertsMu.Lock()
+	defer m.listenerCertsMu.Unlock()
+
 	li, ok := m.listeners.Get(listenerARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "listener %q not found", listenerARN)
@@ -62,9 +71,6 @@ func (m *Mock) RemoveListenerCertificates(_ context.Context, listenerARN string,
 			return errors.New(errors.FailedPrecondition, "you cannot remove the default certificate from a listener")
 		}
 	}
-
-	m.listenerCertsMu.Lock()
-	defer m.listenerCertsMu.Unlock()
 
 	kept := make([]string, 0, len(m.listenerCerts[listenerARN]))
 
@@ -109,6 +115,20 @@ func (m *Mock) ListListenerCertificates(_ context.Context, listenerARN string) (
 	}
 
 	return out, nil
+}
+
+// lbCertificateCount sums the additional certificates of every listener on the
+// load balancer. The caller holds listenerCertsMu.
+func (m *Mock) lbCertificateCount(lbARN string) int {
+	total := 0
+
+	for arn, li := range m.listeners.All() { //nolint:gocritic // rangeValCopy: ListenerInfo is a small value in a map
+		if li.LBARN == lbARN {
+			total += len(m.listenerCerts[arn])
+		}
+	}
+
+	return total
 }
 
 // dropListenerCerts forgets a deleted listener's additional certificates so a

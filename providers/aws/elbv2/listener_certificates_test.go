@@ -2,6 +2,7 @@ package elbv2
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -77,5 +78,43 @@ func TestListenerCertificatesSnapshotAndDelete(t *testing.T) {
 
 	if len(m.listenerCerts) != 0 {
 		t.Fatalf("listener delete left certificates behind: %v", m.listenerCerts)
+	}
+}
+
+func TestListenerCertificatesQuotaIsPerLoadBalancer(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	first := mkHTTPSListener(t, m)
+
+	lbARN := m.listeners.All()[first].LBARN
+
+	second, err := m.CreateListener(ctx, driver.ListenerConfig{
+		LBARN: lbARN, Protocol: "HTTPS", Port: 8443,
+		Certificates: []driver.Certificate{{CertificateArn: "cert-default-2", IsDefault: true}},
+	})
+	requireNoError(t, err)
+
+	batch := func(prefix string, n int) []string {
+		out := make([]string, 0, n)
+		for i := range n {
+			out = append(out, fmt.Sprintf("%s-%d", prefix, i))
+		}
+
+		return out
+	}
+
+	_, err = m.AddListenerCertificates(ctx, first, batch("a", 20))
+	requireNoError(t, err)
+
+	_, err = m.AddListenerCertificates(ctx, second.ARN, batch("b", 5))
+	requireNoError(t, err)
+
+	if _, err = m.AddListenerCertificates(ctx, second.ARN, []string{"one-too-many"}); err == nil {
+		t.Fatal("26th certificate across the load balancer must be rejected")
+	}
+
+	// Re-adding an existing entry does not count against the quota.
+	if _, err = m.AddListenerCertificates(ctx, second.ARN, []string{"b-0"}); err != nil {
+		t.Fatalf("idempotent re-add at the limit: %v", err)
 	}
 }

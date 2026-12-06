@@ -34,39 +34,39 @@ const (
 // elbActions is the set of Action values this handler recognizes. Matches uses
 // it to decide whether to claim a request.
 var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	"CreateLoadBalancer":               {},
-	"ModifyLoadBalancerAttributes":     {},
-	"DescribeLoadBalancerAttributes":   {},
-	"DescribeTags":                     {},
-	"AddTags":                          {},
-	"RemoveTags":                       {},
-	"DescribeLoadBalancers":            {},
-	"DeleteLoadBalancer":               {},
-	"CreateTargetGroup":                {},
-	"DescribeTargetGroups":             {},
-	"DeleteTargetGroup":                {},
-	"ModifyTargetGroup":                {},
-	"DescribeTargetGroupAttributes":    {},
-	"ModifyTargetGroupAttributes":      {},
-	"CreateListener":                   {},
-	"DescribeListeners":                {},
-	"DeleteListener":                   {},
-	"ModifyListener":                   {},
-	"DescribeListenerAttributes":       {},
-	"ModifyListenerAttributes":         {},
-	actionAddListenerCertificates:      {},
-	actionRemoveListenerCertificates:   {},
-	actionDescribeListenerCertificates: {},
-	"CreateRule":                       {},
-	"DescribeRules":                    {},
-	"DeleteRule":                       {},
-	"ModifyRule":                       {},
-	"SetRulePriorities":                {},
-	"SetSecurityGroups":                {},
-	"SetSubnets":                       {},
-	"RegisterTargets":                  {},
-	"DeregisterTargets":                {},
-	"DescribeTargetHealth":             {},
+	"CreateLoadBalancer":             {},
+	"ModifyLoadBalancerAttributes":   {},
+	"DescribeLoadBalancerAttributes": {},
+	"DescribeTags":                   {},
+	"AddTags":                        {},
+	"RemoveTags":                     {},
+	"DescribeLoadBalancers":          {},
+	"DeleteLoadBalancer":             {},
+	"CreateTargetGroup":              {},
+	"DescribeTargetGroups":           {},
+	"DeleteTargetGroup":              {},
+	"ModifyTargetGroup":              {},
+	"DescribeTargetGroupAttributes":  {},
+	"ModifyTargetGroupAttributes":    {},
+	"CreateListener":                 {},
+	"DescribeListeners":              {},
+	"DeleteListener":                 {},
+	"ModifyListener":                 {},
+	"DescribeListenerAttributes":     {},
+	"ModifyListenerAttributes":       {},
+	opAddListenerCerts:               {},
+	opRemoveListenerCerts:            {},
+	opDescribeListenerCerts:          {},
+	"CreateRule":                     {},
+	"DescribeRules":                  {},
+	"DeleteRule":                     {},
+	"ModifyRule":                     {},
+	"SetRulePriorities":              {},
+	"SetSecurityGroups":              {},
+	"SetSubnets":                     {},
+	"RegisterTargets":                {},
+	"DeregisterTargets":              {},
+	"DescribeTargetHealth":           {},
 }
 
 // Handler serves ELBv2 query-protocol requests.
@@ -166,11 +166,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeListenerAttributes(w, r)
 	case "ModifyListenerAttributes":
 		h.modifyListenerAttributes(w, r)
-	case actionAddListenerCertificates:
+	case opAddListenerCerts:
 		h.addListenerCertificates(w, r)
-	case actionRemoveListenerCertificates:
+	case opRemoveListenerCerts:
 		h.removeListenerCertificates(w, r)
-	case actionDescribeListenerCertificates:
+	case opDescribeListenerCerts:
 		h.describeListenerCertificates(w, r)
 	case "CreateRule":
 		h.createRule(w, r)

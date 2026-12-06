@@ -10,9 +10,9 @@ import (
 )
 
 const (
-	actionAddListenerCertificates      = "AddListenerCertificates"
-	actionRemoveListenerCertificates   = "RemoveListenerCertificates"
-	actionDescribeListenerCertificates = "DescribeListenerCertificates"
+	opAddListenerCerts      = "AddListenerCertificates"
+	opRemoveListenerCerts   = "RemoveListenerCertificates"
+	opDescribeListenerCerts = "DescribeListenerCertificates"
 )
 
 // maxCertificatePageSize is the largest PageSize DescribeListenerCertificates
@@ -71,7 +71,7 @@ func certificateMembers(certs []lbdriver.Certificate) certificatesXML {
 func (h *Handler) addListenerCertificates(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.lb.(lbdriver.ListenerCertificateStore)
 	if !ok {
-		writeUnsupported(w, actionAddListenerCertificates)
+		writeUnsupported(w, opAddListenerCerts)
 		return
 	}
 
@@ -93,7 +93,7 @@ func (h *Handler) addListenerCertificates(w http.ResponseWriter, r *http.Request
 func (h *Handler) removeListenerCertificates(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.lb.(lbdriver.ListenerCertificateStore)
 	if !ok {
-		writeUnsupported(w, actionRemoveListenerCertificates)
+		writeUnsupported(w, opRemoveListenerCerts)
 		return
 	}
 
@@ -113,7 +113,7 @@ func (h *Handler) removeListenerCertificates(w http.ResponseWriter, r *http.Requ
 func (h *Handler) describeListenerCertificates(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.lb.(lbdriver.ListenerCertificateStore)
 	if !ok {
-		writeUnsupported(w, actionDescribeListenerCertificates)
+		writeUnsupported(w, opDescribeListenerCerts)
 		return
 	}
 
