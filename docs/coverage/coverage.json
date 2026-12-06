@@ -18621,7 +18621,7 @@
       },
       {
         "name": "DeleteInstance",
-        "doc": "DeleteInstance removes an instance and returns its completed LRO."
+        "doc": "DeleteInstance removes an instance and returns its completed LRO. While"
       },
       {
         "name": "DeleteRepository",

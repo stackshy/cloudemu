@@ -880,6 +880,7 @@ func New(d Drivers) *server.Server {
 	if d.SecureSourceManager != nil {
 		ssmH := securesourcemanagersrv.New(d.SecureSourceManager)
 		ssmH.SetOperationRegistry(opsReg)
+		ssmH.SetIAMStore(iamStore)
 		srv.Register(ssmH)
 	}
 
