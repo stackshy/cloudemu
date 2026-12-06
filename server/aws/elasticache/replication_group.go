@@ -190,6 +190,12 @@ func (h *Handler) modifyRGParameterGroup(w http.ResponseWriter, r *http.Request,
 	return true
 }
 
+// rgDescriptionModifier is the AWS-only call that changes a replication
+// group's description. The portable driver doesn't carry it.
+type rgDescriptionModifier interface {
+	ModifyReplicationGroupDescription(ctx context.Context, id, description string) (*cachedriver.ReplicationGroup, error)
+}
+
 func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.replicationGroups()
 	if !ok {
@@ -215,6 +221,21 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+
+	// Applied after the count change is validated, so a rejected request
+	// leaves the description as it was.
+	if desc := r.Form.Get("ReplicationGroupDescription"); desc != "" {
+		mod, supported := h.cache.(rgDescriptionModifier)
+		if !supported {
+			writeUnsupported(w, "replication group descriptions")
+			return
+		}
+
+		if rg, err = mod.ModifyReplicationGroupDescription(r.Context(), id, desc); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	awsquery.WriteXMLResponse(w, modifyReplicationGroupResponse{

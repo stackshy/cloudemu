@@ -369,6 +369,28 @@ func (m *Mock) ModifyReplicationGroup(
 	return &result, nil
 }
 
+// ModifyReplicationGroupDescription replaces a replication group's
+// description. AWS-only; the wire handler reaches it by type assertion.
+func (m *Mock) ModifyReplicationGroupDescription(
+	_ context.Context, id, description string,
+) (*cachedriver.ReplicationGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rg, err := m.mutableReplicationGroup(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rg.Description = description
+	m.replicationGroups.Set(id, rg)
+
+	result := cloneReplicationGroup(&rg)
+	result.Status = m.settleRGStatus(id, result.Status)
+
+	return &result, nil
+}
+
 // ModifyReplicationGroupParameterGroup points a replication group at another
 // cache parameter group, which must exist. AWS-only; the wire handler reaches it
 // by type assertion.
