@@ -345,3 +345,77 @@ type tagsBody struct {
 func isoTime(sec int64) string {
 	return time.Unix(sec, 0).UTC().Format(time.RFC3339)
 }
+
+// jwtWire is the JWT authorizer configuration wire object.
+type jwtWire struct {
+	Audience []string `json:"audience,omitempty"`
+	Issuer   string   `json:"issuer,omitempty"`
+}
+
+func jwtToDriver(c *jwtWire) *driver.JWTConfiguration {
+	if c == nil {
+		return nil
+	}
+
+	return &driver.JWTConfiguration{Audience: c.Audience, Issuer: c.Issuer}
+}
+
+// authorizerRequest is the CreateAuthorizer request body.
+type authorizerRequest struct {
+	Name                           string   `json:"name"`
+	AuthorizerType                 string   `json:"authorizerType"`
+	AuthorizerURI                  string   `json:"authorizerUri"`
+	AuthorizerCredentialsArn       string   `json:"authorizerCredentialsArn"`
+	IdentitySource                 []string `json:"identitySource"`
+	IdentityValidationExpression   string   `json:"identityValidationExpression"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration"`
+	AuthorizerPayloadFormatVersion string   `json:"authorizerPayloadFormatVersion"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses"`
+}
+
+// updateAuthorizerRequest is the UpdateAuthorizer (PATCH) request body.
+type updateAuthorizerRequest struct {
+	Name                           *string  `json:"name"`
+	AuthorizerType                 *string  `json:"authorizerType"`
+	AuthorizerURI                  *string  `json:"authorizerUri"`
+	AuthorizerCredentialsArn       *string  `json:"authorizerCredentialsArn"`
+	IdentitySource                 []string `json:"identitySource"`
+	IdentityValidationExpression   *string  `json:"identityValidationExpression"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration"`
+	AuthorizerPayloadFormatVersion *string  `json:"authorizerPayloadFormatVersion"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses"`
+}
+
+// authorizerResponse is the Authorizer wire object.
+type authorizerResponse struct {
+	AuthorizerID                   string   `json:"authorizerId"`
+	Name                           string   `json:"name"`
+	AuthorizerType                 string   `json:"authorizerType"`
+	AuthorizerURI                  string   `json:"authorizerUri,omitempty"`
+	AuthorizerCredentialsArn       string   `json:"authorizerCredentialsArn,omitempty"`
+	IdentitySource                 []string `json:"identitySource,omitempty"`
+	IdentityValidationExpression   string   `json:"identityValidationExpression,omitempty"`
+	AuthorizerResultTTLInSeconds   *int     `json:"authorizerResultTtlInSeconds,omitempty"`
+	JWTConfiguration               *jwtWire `json:"jwtConfiguration,omitempty"`
+	AuthorizerPayloadFormatVersion string   `json:"authorizerPayloadFormatVersion,omitempty"`
+	EnableSimpleResponses          *bool    `json:"enableSimpleResponses,omitempty"`
+}
+
+func toAuthorizerResponse(a *driver.Authorizer) authorizerResponse {
+	var jwt *jwtWire
+	if a.JWTConfiguration != nil {
+		jwt = &jwtWire{Audience: a.JWTConfiguration.Audience, Issuer: a.JWTConfiguration.Issuer}
+	}
+
+	return authorizerResponse{
+		AuthorizerID: a.AuthorizerID, Name: a.Name, AuthorizerType: a.AuthorizerType,
+		AuthorizerURI: a.AuthorizerURI, AuthorizerCredentialsArn: a.AuthorizerCredentialsArn,
+		IdentitySource:               a.IdentitySource,
+		IdentityValidationExpression: a.IdentityValidationExpression,
+		AuthorizerResultTTLInSeconds: a.AuthorizerResultTTLInSeconds,
+		JWTConfiguration:             jwt, AuthorizerPayloadFormatVersion: a.AuthorizerPayloadFormatVersion,
+		EnableSimpleResponses: a.EnableSimpleResponses,
+	}
+}

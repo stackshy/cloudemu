@@ -3,22 +3,26 @@
 
 AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS index](./README.md)
 
-## Operations (28)
+## Operations (33)
 
 | Operation | Description |
 | --- | --- |
 | `CreateAPI` |  |
+| `CreateAuthorizer` |  |
 | `CreateDeployment` |  |
 | `CreateIntegration` |  |
 | `CreateRoute` |  |
 | `CreateStage` |  |
 | `DeleteAPI` |  |
+| `DeleteAuthorizer` |  |
 | `DeleteDeployment` |  |
 | `DeleteIntegration` |  |
 | `DeleteRoute` |  |
 | `DeleteStage` |  |
 | `GetAPI` |  |
 | `GetAPIs` |  |
+| `GetAuthorizer` |  |
+| `GetAuthorizers` |  |
 | `GetDeployment` |  |
 | `GetDeployments` |  |
 | `GetIntegration` |  |
@@ -31,6 +35,7 @@ AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateAPI` |  |
+| `UpdateAuthorizer` |  |
 | `UpdateDeployment` |  |
 | `UpdateIntegration` |  |
 | `UpdateRoute` |  |
