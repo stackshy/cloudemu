@@ -1307,7 +1307,7 @@ func New(d Drivers) http.Handler {
 	// reflects real API activity. This is the Azure analog of the AWS
 	// CloudTrail observer.
 	if rec, ok := d.Monitor.(mondriver.ActivityLogRecorder); ok {
-		srv.SetObserver(func(r *http.Request) { recordActivityLogEvent(rec, r) })
+		srv.SetObserver(func(_ server.Handler, r *http.Request) { recordActivityLogEvent(rec, r) })
 	}
 
 	// Every handler is registered now, so collect the resource-group purgers.
