@@ -52,6 +52,8 @@ type Mock struct {
 	// ETag validation on update/delete) that span more than one store call.
 	mu    sync.Mutex
 	dists *memstore.Store[driver.Distribution]
+	// oacs holds origin access controls by id, guarded by mu like dists.
+	oacs *memstore.Store[driver.OriginAccessControl]
 
 	// invMu guards the per-distribution invalidation maps.
 	invMu sync.Mutex
@@ -68,6 +70,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		opts:          opts,
 		dists:         memstore.New[driver.Distribution](),
+		oacs:          memstore.New[driver.OriginAccessControl](),
 		invalidations: map[string]map[string]driver.Invalidation{},
 	}
 }
