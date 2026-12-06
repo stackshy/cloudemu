@@ -90,7 +90,7 @@ func (h *Handler) v1Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rec := opRecord{kind: kindV1Create, project: p}
+	rec := opRecord{Kind: kindV1Create, Project: p}
 	name := h.st.record(rec)
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON(name, rec))
 }

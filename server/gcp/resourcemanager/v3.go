@@ -100,7 +100,7 @@ func (h *Handler) v3Item(w http.ResponseWriter, r *http.Request, id string) {
 }
 
 func (h *Handler) writeOp(w http.ResponseWriter, kind string, p *project) {
-	rec := opRecord{kind: kind, project: p}
+	rec := opRecord{Kind: kind, Project: p}
 	gcprest.WriteJSON(w, http.StatusOK, operationJSON(h.st.record(rec), rec))
 }
 

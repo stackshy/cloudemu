@@ -68,6 +68,7 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		AlloyDB:           p.AlloyDB,
 		ResourceDiscovery: p.ResourceDiscovery,
 		ResourceIAM:       p.ResourceIAM,
+		ResourceManager:   p.ResourceManager,
 		ProjectID:         p.ProjectID,
 		Clock:             p.Clock,
 	}

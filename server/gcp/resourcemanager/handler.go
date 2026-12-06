@@ -10,8 +10,8 @@
 //	IAM: POST /v{1,3}/projects/{p}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //	     POST /v1/organizations/{org}:{getIamPolicy|setIamPolicy|testIamPermissions}
 //
-// Created projects live in the handler's own store (no portable driver, like
-// cloudbilling). Deleting a project moves it to DELETE_REQUESTED and keeps its
+// Created projects live in the provider's resourcemanager store (no portable
+// driver), which persist snapshots. Deleting a project moves it to DELETE_REQUESTED and keeps its
 // id reserved. A project id nobody created is still reported ACTIVE by get,
 // because every other GCP service in the emulator accepts any project id.
 //
@@ -33,6 +33,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -41,11 +42,6 @@ const (
 	projectsColl = "projects"
 	orgsColl     = "organizations"
 	orgsPrefix   = "/v1/" + orgsColl + "/"
-
-	// projectNumber is the number every project reports. GCS reports the same
-	// one on its buckets, so a client that resolves the number (as Terraform's
-	// google_service_networking_connection does) sees a consistent value.
-	projectNumber = "123456789012"
 )
 
 // Handler serves the project lifecycle and the project and organization IAM verbs.
@@ -57,13 +53,16 @@ type Handler struct {
 // New returns a handler with its own policy store. The assembled server swaps
 // in the shared store with SetIAMStore.
 func New() *Handler {
-	return &Handler{iam: resourceiam.New(), st: newStore()}
+	return &Handler{iam: resourceiam.New(), st: &store{m: rm.New()}}
 }
 
 // SetClock makes project timestamps follow clk (a FakeClock in tests).
-func (h *Handler) SetClock(clk config.Clock) {
-	if clk != nil {
-		h.st.now = clk.Now
+func (h *Handler) SetClock(clk config.Clock) { h.st.m.SetClock(clk) }
+
+// SetProjects wires the provider-level project store, which persist snapshots.
+func (h *Handler) SetProjects(m *rm.Mock) {
+	if m != nil {
+		h.st = &store{m: m}
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -161,6 +162,9 @@ type Drivers struct {
 	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
 	// in-memory store.
 	ResourceIAM gcpiam.Store
+	// ResourceManager keeps the Cloud Resource Manager projects, so persist can
+	// snapshot them. Nil gets a fresh in-memory store.
+	ResourceManager *resourcemanagerprov.Mock
 	// Dataproc serves the dataproc.googleapis.com v1 cluster control plane against
 	// the dataproc driver. Its paths live under /v1/projects/{p}/regions/{r}/
 	// {clusters|operations}; the handler's Matches narrows on the regions keyword
@@ -424,6 +428,7 @@ func New(d Drivers) *server.Server {
 	// always registered.
 	crmH := resourcemanager.New()
 	crmH.SetIAMStore(iamStore)
+	crmH.SetProjects(d.ResourceManager)
 	crmH.SetClock(d.Clock)
 	srv.Register(crmH)
 

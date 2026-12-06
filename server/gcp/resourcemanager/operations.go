@@ -41,9 +41,9 @@ var v3MetaTypes = map[string]string{ //nolint:gochecknoglobals // read-only look
 // finishes synchronously, so a poll always sees done=true with the project.
 func operationJSON(name string, rec opRecord) map[string]any {
 	op := map[string]any{keyName: name, "done": true}
-	p := rec.project
+	p := rec.Project
 
-	if rec.kind == kindV1Create {
+	if rec.Kind == kindV1Create {
 		op["metadata"] = map[string]any{
 			keyType: v1CreationType, "createTime": gcprest.FormatTime(p.Created), "gettable": true, "ready": true,
 		}
@@ -52,8 +52,8 @@ func operationJSON(name string, rec opRecord) map[string]any {
 		return op
 	}
 
-	meta := map[string]any{keyType: v3MetaPrefix + v3MetaTypes[rec.kind]}
-	if rec.kind == kindCreate {
+	meta := map[string]any{keyType: v3MetaPrefix + v3MetaTypes[rec.Kind]}
+	if rec.Kind == kindCreate {
 		meta["createTime"] = gcprest.FormatTime(p.Created)
 		meta["gettable"] = true
 		meta["ready"] = true

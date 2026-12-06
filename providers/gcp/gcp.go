@@ -51,6 +51,7 @@ import (
 	privatecaprov "github.com/stackshy/cloudemu/v2/providers/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/scheduler"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/secretmanager"
 	securesourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
@@ -145,6 +146,9 @@ type Provider struct {
 	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
 	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
 	ResourceIAM *resourceiam.Mock
+	// ResourceManager holds Cloud Resource Manager projects and their
+	// operations.
+	ResourceManager *resourcemanagerprov.Mock
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -219,6 +223,7 @@ func New(opts ...config.Option) *Provider {
 		GKEHub:               gkehubprov.New(o),
 		DataFusion:           datafusionprov.New(o),
 		ResourceIAM:          resourceiam.New(),
+		ResourceManager:      resourcemanagerprov.New(),
 		ProjectID:            o.ProjectID,
 		Region:               o.Region,
 		Clock:                o.Clock,

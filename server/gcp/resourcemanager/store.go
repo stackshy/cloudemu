@@ -1,17 +1,18 @@
 package resourcemanager
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
-	"sort"
-	"sync"
-	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	rm "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 )
 
 const (
-	stateActive          = "ACTIVE"
-	stateDeleteRequested = "DELETE_REQUESTED"
+	stateActive          = rm.StateActive
+	stateDeleteRequested = rm.StateDeleteRequested
 
 	minProjectIDLen = 6
 	maxProjectIDLen = 30
@@ -19,56 +20,20 @@ const (
 	maxNameLen      = 30
 	maxLabels       = 64
 
-	// numberBase seeds generated project numbers so they look like real
-	// 12-digit numbers and never collide with the implicit project's number.
-	numberBase = 549260000000
-
-	opIDBase = 1000000000
-
 	reasonCondition = "conditionNotMet"
 )
 
 var projectIDRe = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
 
-// parentRef is a project's parent resource: an organization or a folder.
-type parentRef struct {
-	Type string `json:"type"`
-	ID   string `json:"id"`
-}
+type (
+	parentRef = rm.Parent
+	project   = rm.Project
+	opRecord  = rm.Op
+)
 
-// project is one project record the handler owns.
-type project struct {
-	ID      string
-	Number  string
-	Name    string
-	Parent  *parentRef
-	Labels  map[string]string
-	State   string
-	Created time.Time
-	Updated time.Time
-	Deleted time.Time
-}
-
-// opRecord is a completed long-running operation and the project it produced.
-type opRecord struct {
-	kind    string // operation name prefix: pc (v1 create), cp, up, dp, ud, mp (v3)
-	project *project
-}
-
-// store holds the projects and operations. Projects not in the map are
-// implicit: every other GCP service in the emulator accepts any project id,
-// so projects.get keeps reporting an unknown id as ACTIVE.
-type store struct {
-	mu       sync.RWMutex
-	projects map[string]*project
-	ops      map[string]opRecord
-	seq      int64
-	now      func() time.Time
-}
-
-func newStore() *store {
-	return &store{projects: map[string]*project{}, ops: map[string]opRecord{}, now: time.Now}
-}
+// store adapts the provider-level project store (which persist snapshots) to
+// wire errors. A project id it does not hold is implicit and reads ACTIVE.
+type store struct{ m *rm.Mock }
 
 // apiError carries an HTTP status and canonical reason to the wire.
 type apiError struct {
@@ -118,158 +83,48 @@ func validateName(n string) *apiError {
 	return nil
 }
 
-func (s *store) implicit(id string) *project {
-	t := s.now()
+func (s *store) get(id string) *project { return s.m.Get(id) }
 
-	return &project{ID: id, Number: projectNumber, Name: id, State: stateActive, Created: t, Updated: t}
-}
-
-// get returns the project, synthesizing an ACTIVE one for an unknown id.
-func (s *store) get(id string) *project {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	p := *s.lookup(id)
-
-	return &p
-}
-
-// lookup resolves an id or a project number. Caller holds the lock.
-func (s *store) lookup(idOrNumber string) *project {
-	if p, ok := s.projects[idOrNumber]; ok {
-		return p
-	}
-
-	for _, p := range s.projects {
-		if p.Number == idOrNumber {
-			return p
-		}
-	}
-
-	return s.implicit(idOrNumber)
-}
-
-// create registers a new ACTIVE project. The id stays reserved after deletion.
 func (s *store) create(in *project) (*project, *apiError) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	p, err := s.m.Create(in)
 
-	if _, ok := s.projects[in.ID]; ok {
-		return nil, &apiError{http.StatusConflict, "alreadyExists", "project " + in.ID + " already exists"}
-	}
-
-	s.seq++
-	t := s.now()
-
-	if in.Name == "" {
-		in.Name = in.ID
-	}
-
-	in.Number = fmt.Sprintf("%d", numberBase+s.seq)
-	in.State, in.Created, in.Updated = stateActive, t, t
-	s.projects[in.ID] = in
-	out := *in
-
-	return &out, nil
+	return p, wireErr(err)
 }
 
-// materialize stores the implicit project so a lifecycle change can stick.
-func (s *store) materialize(id string) *project {
-	p := s.lookup(id)
-	if _, ok := s.projects[p.ID]; !ok {
-		s.projects[p.ID] = p
-	}
-
-	return p
-}
-
-// update applies a change to an ACTIVE project.
 func (s *store) update(id string, apply func(*project)) (*project, *apiError) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	p, err := s.m.Update(id, apply)
 
-	p := s.materialize(id)
-	if p.State != stateActive {
-		return nil, &apiError{http.StatusBadRequest, reasonCondition, "project " + p.ID + " is not ACTIVE: " + p.State}
-	}
-
-	apply(p)
-	p.Updated = s.now()
-	out := *p
-
-	return &out, nil
+	return p, wireErr(err)
 }
 
-// remove moves the project to DELETE_REQUESTED. It is idempotent.
-func (s *store) remove(id string) *project {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+func (s *store) remove(id string) *project { return s.m.Remove(id) }
 
-	p := s.materialize(id)
-	if p.State == stateActive {
-		p.State = stateDeleteRequested
-		p.Deleted = s.now()
-		p.Updated = p.Deleted
-	}
-
-	out := *p
-
-	return &out
-}
-
-// undelete restores a DELETE_REQUESTED project to ACTIVE.
 func (s *store) undelete(id string) (*project, *apiError) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	p, err := s.m.Undelete(id)
 
-	p := s.materialize(id)
-	if p.State != stateDeleteRequested {
-		return nil, &apiError{http.StatusBadRequest, reasonCondition, "project " + p.ID + " is not in DELETE_REQUESTED state"}
+	return p, wireErr(err)
+}
+
+func (s *store) list(keep func(*project) bool) []*project { return s.m.List(keep) }
+
+func (s *store) record(rec opRecord) string { return s.m.Record(rec) }
+
+func (s *store) operation(name string) (opRecord, bool) { return s.m.Operation(name) }
+
+// wireErr maps a provider error to its HTTP status and canonical reason.
+func wireErr(err error) *apiError {
+	if err == nil {
+		return nil
 	}
 
-	p.State, p.Deleted = stateActive, time.Time{}
-	p.Updated = s.now()
-	out := *p
-
-	return &out, nil
-}
-
-// list returns the stored projects that keep() accepts, in id order.
-func (s *store) list(keep func(*project) bool) []*project {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	out := make([]*project, 0, len(s.projects))
-
-	for _, p := range s.projects {
-		if keep(p) {
-			cp := *p
-			out = append(out, &cp)
-		}
+	var ce *cerrors.Error
+	if !errors.As(err, &ce) {
+		return &apiError{http.StatusInternalServerError, "internal", err.Error()}
 	}
 
-	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	if ce.Code == cerrors.AlreadyExists {
+		return &apiError{http.StatusConflict, "alreadyExists", ce.Message}
+	}
 
-	return out
-}
-
-// record stores a completed operation and returns its resource name.
-func (s *store) record(rec opRecord) string {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.seq++
-	name := fmt.Sprintf("operations/%s.%d", rec.kind, opIDBase+s.seq)
-	s.ops[name] = rec
-
-	return name
-}
-
-func (s *store) operation(name string) (opRecord, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	rec, ok := s.ops[name]
-
-	return rec, ok
+	return &apiError{http.StatusBadRequest, reasonCondition, ce.Message}
 }
