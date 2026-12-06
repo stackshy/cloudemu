@@ -21,6 +21,7 @@ type certificatemanagerSnapshot struct {
 	Certificates json.RawMessage `json:"certificates,omitempty"`
 	Maps         json.RawMessage `json:"maps,omitempty"`
 	DNSAuths     json.RawMessage `json:"dnsAuths,omitempty"`
+	Entries      json.RawMessage `json:"entries,omitempty"`
 	Operations   json.RawMessage `json:"operations,omitempty"`
 	OpSeq        uint64          `json:"opSeq,omitempty"`
 }
@@ -41,6 +42,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Certificates, m.certificates.Snapshot},
 		{&snap.Maps, m.maps.Snapshot},
 		{&snap.DNSAuths, m.dnsAuths.Snapshot},
+		{&snap.Entries, m.entries.Snapshot},
 		{&snap.Operations, m.operations.Snapshot},
 	}
 
@@ -76,6 +78,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Certificates, m.certificates.LoadSnapshot},
 		{snap.Maps, m.maps.LoadSnapshot},
 		{snap.DNSAuths, m.dnsAuths.LoadSnapshot},
+		{snap.Entries, m.entries.LoadSnapshot},
 		{snap.Operations, m.operations.LoadSnapshot},
 	}
 

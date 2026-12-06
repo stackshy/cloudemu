@@ -7,13 +7,14 @@
 //	projects/{p}/locations/{loc}/certificates/{id}
 //	projects/{p}/locations/{loc}/certificateMaps/{id}
 //	projects/{p}/locations/{loc}/dnsAuthorizations/{id}
+//	projects/{p}/locations/{loc}/certificateMaps/{map}/certificateMapEntries/{id}
 //
 // and the long-running operations their mutating RPCs return, which are
 // location-scoped and share the operations space the shared GCP LRO poller owns:
 //
 //	projects/{p}/locations/{loc}/operations/{op}
 //
-// certificateMapEntries, certificateIssuanceConfigs, trustConfigs, IAM policy
+// certificateIssuanceConfigs, trustConfigs, IAM policy
 // verbs, and any real certificate issuance (the data plane) are out of scope
 // (see BUILDOUT_BACKLOG.md).
 //
@@ -43,9 +44,12 @@ import (
 // authorization's dnsResourceRecord, a managed certificate's state), which then
 // round-trips as a stable passthrough value.
 type Resource struct {
-	Project    string
-	Location   string
-	ID         string
+	Project  string
+	Location string
+	ID       string
+	// Parent is the owning certificate map id for a certificate map entry; empty
+	// for every other resource.
+	Parent     string
 	CreateTime time.Time
 	UpdateTime time.Time
 	Fields     map[string]json.RawMessage
@@ -58,7 +62,9 @@ type Config struct {
 	Project  string
 	Location string
 	ID       string
-	Fields   map[string]json.RawMessage
+	// Parent is the owning certificate map id for a certificate map entry.
+	Parent string
+	Fields map[string]json.RawMessage
 }
 
 // Operation is a completed long-running operation. Every CloudEmu mutation
@@ -91,6 +97,15 @@ type CertificateManager interface {
 	ListDNSAuthorizations(ctx context.Context, project, location string) ([]Resource, error)
 	PatchDNSAuthorization(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	DeleteDNSAuthorization(ctx context.Context, project, location, id string) (*Operation, error)
+
+	// Certificate map entries are children of a certificate map:
+	// projects/{p}/locations/{loc}/certificateMaps/{map}/certificateMapEntries/{id}.
+	// cfg.Parent (create/patch) or mapID names the owning map.
+	CreateCertificateMapEntry(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
+	GetCertificateMapEntry(ctx context.Context, project, location, mapID, id string) (*Resource, error)
+	ListCertificateMapEntries(ctx context.Context, project, location, mapID string) ([]Resource, error)
+	PatchCertificateMapEntry(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
+	DeleteCertificateMapEntry(ctx context.Context, project, location, mapID, id string) (*Operation, error)
 
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.

@@ -86,7 +86,7 @@ func (c *collection) toResourceJSON(r *cmdriver.Resource) (json.RawMessage, erro
 		c.stripOutput(m)
 	}
 
-	if err := putJSON(m, "name", resourceName(c.seg, r.Project, r.Location, r.ID)); err != nil {
+	if err := putJSON(m, "name", c.nameFor(r)); err != nil {
 		return nil, err
 	}
 

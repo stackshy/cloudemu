@@ -4017,6 +4017,10 @@
         "name": "CreateCertificateMap"
       },
       {
+        "name": "CreateCertificateMapEntry",
+        "doc": "Certificate map entries are children of a certificate map:"
+      },
+      {
         "name": "CreateDNSAuthorization"
       },
       {
@@ -4024,6 +4028,9 @@
       },
       {
         "name": "DeleteCertificateMap"
+      },
+      {
+        "name": "DeleteCertificateMapEntry"
       },
       {
         "name": "DeleteDNSAuthorization"
@@ -4035,11 +4042,17 @@
         "name": "GetCertificateMap"
       },
       {
+        "name": "GetCertificateMapEntry"
+      },
+      {
         "name": "GetDNSAuthorization"
       },
       {
         "name": "GetOperation",
         "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+      },
+      {
+        "name": "ListCertificateMapEntries"
       },
       {
         "name": "ListCertificateMaps"
@@ -4055,6 +4068,9 @@
       },
       {
         "name": "PatchCertificateMap"
+      },
+      {
+        "name": "PatchCertificateMapEntry"
       },
       {
         "name": "PatchDNSAuthorization"
