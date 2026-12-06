@@ -47,6 +47,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		ManagedGrafana:     p.ManagedGrafana,
 		AppInsights:        p.AppInsights,
 		ManagementLocks:    p.ManagementLocks,
+		ARMDeployments:     p.ARMDeployments,
 		ScopeTags:          p.ScopeTags,
 		DevCenter:          p.DevCenter,
 		Purview:            p.Purview,

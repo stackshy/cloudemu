@@ -125,7 +125,7 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}
@@ -161,6 +161,25 @@ func isTagsAtScope(path string) bool {
 
 	return len(trimmed) > len(suffix) &&
 		strings.EqualFold(trimmed[len(trimmed)-len(suffix):], suffix)
+}
+
+// isDeployment reports whether path targets Microsoft.Resources/deployments.
+// The deployments handler models its whole resource shape, and a deployment's
+// request properties (template, parameters, mode) are inputs rather than
+// stored properties, so the overlay would wrongly echo them back on reads.
+func isDeployment(path string) bool {
+	lower := strings.ToLower(path)
+
+	const segment = "/providers/microsoft.resources/deployments"
+
+	i := strings.Index(lower, segment)
+	if i < 0 {
+		return false
+	}
+
+	rest := lower[i+len(segment):]
+
+	return rest == "" || rest[0] == '/'
 }
 
 // deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or
