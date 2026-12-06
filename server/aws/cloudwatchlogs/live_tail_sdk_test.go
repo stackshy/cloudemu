@@ -342,7 +342,7 @@ func TestSDKStartLiveTailWithoutHostPrefix(t *testing.T) {
 	// A plain 127.0.0.1 endpoint with the default transport, as a user would
 	// configure it.
 	cfg := env.cfg.Copy()
-	cfg.HTTPClient = http.DefaultClient
+	cfg.HTTPClient = &http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}}
 	client := cwl.NewFromConfig(cfg, func(o *cwl.Options) {
 		o.BaseEndpoint = aws.String(env.url)
 		o.APIOptions = append(o.APIOptions, noHostPrefix)

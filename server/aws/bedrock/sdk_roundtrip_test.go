@@ -220,7 +220,7 @@ func newRuntimeClient(t *testing.T) *awsruntime.Client {
 		// connection" instead of a clean EOF once the stream is fully
 		// consumed, flaking under CI load. A fresh, server-closed connection
 		// per request makes the stream end deterministically.
-		o.HTTPClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+		o.HTTPClient = &http.Client{Transport: readOnlyBodyTransport{&http.Transport{DisableKeepAlives: true}}}
 	})
 }
 
