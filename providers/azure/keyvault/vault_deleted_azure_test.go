@@ -1,0 +1,233 @@
+package keyvault
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newClockedMock() (*Mock, *config.FakeClock) {
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	return New(config.NewOptions(config.WithClock(fc))), fc
+}
+
+func plainVault(name string) driver.KVVaultConfig {
+	cfg := sampleVaultConfig(name, "s1", "rg")
+	cfg.Properties.EnablePurgeProtection = nil
+	cfg.Properties.SoftDeleteRetentionInDays = 7
+
+	return cfg
+}
+
+func TestDeleteVaultSoftDeletesAndReservesName(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	_, err = m.GetVault(ctx, "kv")
+	assert.True(t, errors.IsNotFound(err))
+
+	dv, err := m.GetDeletedVault(ctx, "s1", "West US 2", "kv")
+	require.NoError(t, err)
+	assert.Equal(t, dv.DeletionDate.AddDate(0, 0, 7), dv.ScheduledPurgeDate)
+
+	_, err = m.GetDeletedVault(ctx, "other-sub", "westus2", "kv")
+	assert.True(t, errors.IsNotFound(err))
+
+	_, err = m.GetDeletedVault(ctx, "s1", "eastus", "kv")
+	assert.True(t, errors.IsNotFound(err), "wrong location")
+
+	_, err = m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	assert.True(t, errors.IsAlreadyExists(err))
+}
+
+func TestPurgeThenRecreateDoesNotInheritContents(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	_, err = m.SetKeyVaultSecret(ctx, "kv", "s", enabledSecret())
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	_, err = m.GetKeyVaultSecret(ctx, "kv", "s", "")
+	assert.Error(t, err, "a deleted vault serves no data")
+
+	require.NoError(t, m.PurgeDeletedVault(ctx, "s1", "westus2", "kv"))
+
+	list, err := m.ListDeletedVaults(ctx, "s1")
+	require.NoError(t, err)
+	assert.Empty(t, list)
+
+	_, err = m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+
+	_, err = m.GetKeyVaultSecret(ctx, "kv", "s", "")
+	assert.Error(t, err, "recreated vault inherited the purged vault's secret")
+}
+
+func TestRecoverRestoresContents(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	_, err = m.SetKeyVaultSecret(ctx, "kv", "s", enabledSecret())
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	cfg := plainVault("kv")
+	cfg.Properties.CreateMode = driver.KVCreateModeRecover
+	info, err := m.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+	assert.Empty(t, info.Properties.CreateMode, "createMode is create-time only")
+
+	_, err = m.GetKeyVaultSecret(ctx, "kv", "s", "")
+	require.NoError(t, err, "recover must bring the secret back")
+
+	_, err = m.GetDeletedVault(ctx, "s1", "westus2", "kv")
+	assert.True(t, errors.IsNotFound(err))
+
+	cfg.Name = "never-deleted"
+	_, err = m.CreateOrUpdateVault(ctx, cfg)
+	assert.True(t, errors.IsNotFound(err))
+}
+
+func TestPurgeProtectionHoldsUntilRetentionElapses(t *testing.T) {
+	ctx := context.Background()
+	m, fc := newClockedMock()
+
+	cfg := plainVault("kv")
+	cfg.Properties.EnablePurgeProtection = boolPtr(true)
+	_, err := m.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	err = m.PurgeDeletedVault(ctx, "s1", "westus2", "kv")
+	assert.True(t, errors.IsFailedPrecondition(err))
+
+	fc.Advance(6 * 24 * time.Hour)
+	assert.True(t, errors.IsFailedPrecondition(m.PurgeDeletedVault(ctx, "s1", "westus2", "kv")))
+
+	fc.Advance(2 * 24 * time.Hour)
+
+	_, err = m.GetDeletedVault(ctx, "s1", "westus2", "kv")
+	assert.True(t, errors.IsNotFound(err), "retention elapsed: the vault is gone")
+
+	_, err = m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	assert.NoError(t, err)
+}
+
+func TestDeletedVaultsSurviveSnapshot(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	_, err = m.SetKeyVaultSecret(ctx, "kv", "s", enabledSecret())
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	data, err := m.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	m2, _ := newClockedMock()
+	require.NoError(t, m2.Restore(ctx, data))
+
+	cfg := plainVault("kv")
+	cfg.Properties.CreateMode = driver.KVCreateModeRecover
+	_, err = m2.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+
+	_, err = m2.GetKeyVaultSecret(ctx, "kv", "s", "")
+	assert.NoError(t, err)
+}
+
+func TestRecoverRestoresCertificates(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	created, err := m.CreateCertificate(ctx, "kv", "cert", createParams())
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+
+	cfg := plainVault("kv")
+	cfg.Properties.CreateMode = driver.KVCreateModeRecover
+	_, err = m.CreateOrUpdateVault(ctx, cfg)
+	require.NoError(t, err)
+
+	got, err := m.GetCertificate(ctx, "kv", "cert", "")
+	require.NoError(t, err, "recover must bring the certificate back")
+	assert.Equal(t, created.Version, got.Version)
+	assert.Equal(t, created.CER, got.CER)
+}
+
+func TestSnapshotKeepsCertificates(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	created, err := m.CreateCertificate(ctx, "kv", "cert", createParams())
+	require.NoError(t, err)
+
+	data, err := m.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	m2, _ := newClockedMock()
+	require.NoError(t, m2.Restore(ctx, data))
+
+	got, err := m2.GetCertificate(ctx, "kv", "cert", "")
+	require.NoError(t, err)
+	assert.Equal(t, created.Version, got.Version)
+}
+
+func TestWriteAfterDeleteDoesNotSurvivePurge(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteVault(ctx, "kv"))
+	assert.True(t, m.IsVaultSoftDeleted("kv"))
+
+	_, err = m.SetKeyVaultSecret(ctx, "kv", "late", enabledSecret())
+	require.NoError(t, err)
+
+	require.NoError(t, m.PurgeDeletedVault(ctx, "s1", "westus2", "kv"))
+	assert.False(t, m.IsVaultSoftDeleted("kv"))
+
+	_, err = m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+
+	_, err = m.GetKeyVaultSecret(ctx, "kv", "late", "")
+	assert.Error(t, err, "a secret written after delete leaked into the re-created vault")
+}
+
+func TestPurgeResourceGroupSoftDeletesVaults(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newClockedMock()
+
+	_, err := m.CreateOrUpdateVault(ctx, plainVault("kv"))
+	require.NoError(t, err)
+	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg"))
+
+	_, err = m.GetVault(ctx, "kv")
+	assert.True(t, errors.IsNotFound(err))
+
+	_, err = m.GetDeletedVault(ctx, "s1", "westus2", "kv")
+	assert.NoError(t, err, "a resource-group delete soft-deletes its vaults")
+}

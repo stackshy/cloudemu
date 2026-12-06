@@ -95,7 +95,10 @@ type Mock struct {
 	// resource-manager record of a vault (location, scope, SKU, access policies),
 	// separate from the per-vault data-plane object stores in vaults above.
 	armVaults *memstore.Store[*driver.KVVaultInfo]
-	opts      *config.Options
+	// deletedVaults holds soft-deleted vaults (Microsoft.KeyVault/deletedVaults)
+	// keyed by name until they are recovered or purged.
+	deletedVaults *memstore.Store[*deletedVault]
+	opts          *config.Options
 }
 
 // New creates a new Key Vault mock with the given configuration options.
@@ -107,11 +110,12 @@ func New(opts *config.Options) *Mock {
 	vaults.Set(defaultVault, &vaultData{secrets: secrets, keys: keys, certs: memstore.New[*certData]()})
 
 	return &Mock{
-		secrets:   secrets,
-		keys:      keys,
-		vaults:    vaults,
-		armVaults: memstore.New[*driver.KVVaultInfo](),
-		opts:      opts,
+		secrets:       secrets,
+		keys:          keys,
+		vaults:        vaults,
+		armVaults:     memstore.New[*driver.KVVaultInfo](),
+		deletedVaults: memstore.New[*deletedVault](),
+		opts:          opts,
 	}
 }
 
