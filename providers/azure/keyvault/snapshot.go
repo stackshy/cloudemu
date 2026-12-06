@@ -22,6 +22,9 @@ type keyvaultSnapshot struct {
 	// ARMVaults is the control-plane (Microsoft.KeyVault/vaults) record of each
 	// vault. KVVaultInfo is fully exported, so it serializes directly.
 	ARMVaults map[string]*driver.KVVaultInfo `json:"armVaults,omitempty"`
+	// DeletedVaults are the soft-deleted vaults awaiting recover or purge, with
+	// their captured secrets and keys.
+	DeletedVaults map[string]*deletedVault `json:"deletedVaults,omitempty"`
 }
 
 type vaultSnapshot struct {
@@ -88,22 +91,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap := keyvaultSnapshot{Vaults: make(map[string]*vaultSnapshot, m.vaults.Len())}
 
 	for name, vd := range m.vaults.All() {
-		vs := &vaultSnapshot{
-			Secrets: make(map[string]*secretDataSnapshot, vd.secrets.Len()),
-			Keys:    make(map[string]*keyDataSnapshot, vd.keys.Len()),
-		}
-
-		for sName, sd := range vd.secrets.All() {
-			vs.Secrets[sName] = snapshotSecret(sd)
-		}
-
-		for kName, kd := range vd.keys.All() {
-			ks, err := snapshotKey(kd)
-			if err != nil {
-				return nil, err
-			}
-
-			vs.Keys[kName] = ks
+		vs, err := snapshotVaultData(vd)
+		if err != nil {
+			return nil, err
 		}
 
 		snap.Vaults[name] = vs
@@ -116,7 +106,55 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 	}
 
+	if m.deletedVaults.Len() > 0 {
+		snap.DeletedVaults = make(map[string]*deletedVault, m.deletedVaults.Len())
+		for name, dv := range m.deletedVaults.All() {
+			snap.DeletedVaults[name] = cloneDeletedVault(dv)
+		}
+	}
+
 	return json.Marshal(snap)
+}
+
+// snapshotVaultData captures one vault's secrets and keys.
+func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
+	vs := &vaultSnapshot{
+		Secrets: make(map[string]*secretDataSnapshot, vd.secrets.Len()),
+		Keys:    make(map[string]*keyDataSnapshot, vd.keys.Len()),
+	}
+
+	for sName, sd := range vd.secrets.All() {
+		vs.Secrets[sName] = snapshotSecret(sd)
+	}
+
+	for kName, kd := range vd.keys.All() {
+		ks, err := snapshotKey(kd)
+		if err != nil {
+			return nil, err
+		}
+
+		vs.Keys[kName] = ks
+	}
+
+	return vs, nil
+}
+
+// restoreVaultData loads a captured vault's secrets and keys into vd.
+func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
+	for name, ss := range vs.Secrets {
+		vd.secrets.Set(name, restoreSecret(ss))
+	}
+
+	for name, ks := range vs.Keys {
+		kd, err := restoreKey(ks)
+		if err != nil {
+			return err
+		}
+
+		vd.keys.Set(name, kd)
+	}
+
+	return nil
 }
 
 func snapshotSecret(sd *secretData) *secretDataSnapshot {
@@ -188,24 +226,17 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	for vaultName, vs := range snap.Vaults {
-		vd := m.vault(vaultName)
-
-		for name, ss := range vs.Secrets {
-			vd.secrets.Set(name, restoreSecret(ss))
-		}
-
-		for name, ks := range vs.Keys {
-			kd, err := restoreKey(ks)
-			if err != nil {
-				return err
-			}
-
-			vd.keys.Set(name, kd)
+		if err := restoreVaultData(m.vault(vaultName), vs); err != nil {
+			return err
 		}
 	}
 
 	for name, info := range snap.ARMVaults {
 		m.armVaults.Set(name, cloneVaultInfo(info))
+	}
+
+	for name, dv := range snap.DeletedVaults {
+		m.deletedVaults.Set(name, cloneDeletedVault(dv))
 	}
 
 	return nil

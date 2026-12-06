@@ -18041,15 +18041,27 @@
           },
           {
             "name": "DeleteVault",
-            "doc": "DeleteVault removes a vault by name."
+            "doc": "DeleteVault soft-deletes a vault by name: it leaves the live set and"
+          },
+          {
+            "name": "GetDeletedVault",
+            "doc": "GetDeletedVault returns the soft-deleted vault in the subscription and"
           },
           {
             "name": "GetVault",
             "doc": "GetVault returns the vault by name, regardless of scope. Scope enforcement"
           },
           {
+            "name": "ListDeletedVaults",
+            "doc": "ListDeletedVaults returns the subscription's soft-deleted vaults, ordered"
+          },
+          {
             "name": "ListVaults",
             "doc": "ListVaults returns the vaults visible under the given scope filter (a zero"
+          },
+          {
+            "name": "PurgeDeletedVault",
+            "doc": "PurgeDeletedVault permanently removes a soft-deleted vault and its"
           },
           {
             "name": "UpdateVault",

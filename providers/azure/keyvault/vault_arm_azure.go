@@ -18,6 +18,13 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 		return nil, errors.New(errors.InvalidArgument, "vault name is required")
 	}
 
+	m.expireDeletedVaults()
+
+	recovered, err := m.takeDeletedForCreate(&cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	info := &driver.KVVaultInfo{
 		Name:       cfg.Name,
 		Location:   cfg.Location,
@@ -31,8 +38,15 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 	}
 
 	applyVaultPropertyDefaults(&info.Properties)
+	info.Properties.CreateMode = ""
 
 	m.armVaults.Set(cfg.Name, info)
+
+	if recovered != nil && cfg.Name != defaultVault {
+		if err := restoreVaultData(m.vault(cfg.Name), recovered); err != nil {
+			return nil, err
+		}
+	}
 
 	return cloneVaultInfo(info), nil
 }
@@ -115,14 +129,44 @@ func (m *Mock) ListVaults(_ context.Context, filter scope.Scope) ([]driver.KVVau
 	return out, nil
 }
 
-// DeleteVault removes a vault by name, together with its secrets, keys and
-// certificates. Real Azure soft-deletes a vault with its contents, so a
-// same-name recreate never inherits them. Until deletedVaults is modeled the
-// vault and its contents are dropped outright.
+// DeleteVault soft-deletes a vault: the ARM record and its secrets, keys and
+// certificates move to the deleted-vault set (see vault_deleted_azure.go), where
+// they stay until the vault is recovered or purged. The name stays reserved
+// meanwhile.
 func (m *Mock) DeleteVault(_ context.Context, name string) error {
-	if !m.dropVault(name) {
+	info, ok := m.armVaults.Get(name)
+	if !ok {
 		return errors.Newf(errors.NotFound, "vault %q not found", name)
 	}
+
+	var contents *vaultSnapshot
+
+	if name != defaultVault {
+		if vd, found := m.vaults.Get(name); found {
+			vs, err := snapshotVaultData(vd)
+			if err != nil {
+				return err
+			}
+
+			contents = vs
+		}
+	}
+
+	now := m.opts.Clock.Now().UTC()
+	retention := info.Properties.SoftDeleteRetentionInDays
+
+	if retention == 0 {
+		retention = defaultSoftDeleteRetentionDays
+	}
+
+	m.deletedVaults.Set(name, &deletedVault{
+		Info:               cloneVaultInfo(info),
+		DeletionDate:       now,
+		ScheduledPurgeDate: now.AddDate(0, 0, retention),
+		Contents:           contents,
+	})
+
+	m.dropVault(name)
 
 	return nil
 }

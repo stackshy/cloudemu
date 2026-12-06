@@ -88,9 +88,12 @@ KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 | Operation | Description |
 | --- | --- |
 | `CreateOrUpdateVault` | CreateOrUpdateVault creates a vault, or replaces the properties/tags of an |
-| `DeleteVault` | DeleteVault removes a vault by name. |
+| `DeleteVault` | DeleteVault soft-deletes a vault by name: it leaves the live set and |
+| `GetDeletedVault` | GetDeletedVault returns the soft-deleted vault in the subscription and |
 | `GetVault` | GetVault returns the vault by name, regardless of scope. Scope enforcement |
+| `ListDeletedVaults` | ListDeletedVaults returns the subscription's soft-deleted vaults, ordered |
 | `ListVaults` | ListVaults returns the vaults visible under the given scope filter (a zero |
+| `PurgeDeletedVault` | PurgeDeletedVault permanently removes a soft-deleted vault and its |
 | `UpdateVault` | UpdateVault atomically applies mutate to a copy of the stored vault |
 | `UpdateVaultAccessPolicies` | UpdateVaultAccessPolicies atomically adds, replaces or removes access |
 
