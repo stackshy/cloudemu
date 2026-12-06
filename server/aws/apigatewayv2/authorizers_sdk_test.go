@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2"
 	"github.com/aws/aws-sdk-go-v2/service/apigatewayv2/types"
+	"github.com/aws/smithy-go"
 )
 
 const (
@@ -343,10 +344,12 @@ func TestSDKRouteAuthorizerBinding(t *testing.T) {
 		t.Fatalf("custom route: %v", err)
 	}
 
-	var conflict *types.ConflictException
+	// DeleteAuthorizer does not model ConflictException in this SDK version, so
+	// the error surfaces as a generic API error carrying the code.
+	var conflict smithy.APIError
 
 	_, err = c.DeleteAuthorizer(ctx, &apigatewayv2.DeleteAuthorizerInput{ApiId: aws.String(apiID), AuthorizerId: jwt.AuthorizerId})
-	if !errors.As(err, &conflict) {
+	if !errors.As(err, &conflict) || conflict.ErrorCode() != "ConflictException" {
 		t.Fatalf("delete in-use authorizer = %v, want ConflictException", err)
 	}
 
