@@ -805,18 +805,18 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
 	}
 
-	// Rotate the master password on the backing engine (if one is wired) before
-	// persisting anything else, so a failed rotation leaves the cluster row
+	if err := m.validateModifyIdentity(&cluster, &input); err != nil {
+		return nil, err
+	}
+
+	// Rotate the master password on the backing engine (if one is wired) after validation
+	// and before persisting anything else, so a failed rotation leaves the cluster row
 	// untouched.
 	if input.MasterUserPassword != "" {
 		inst := rdbdriver.Instance{ID: cluster.ID, Engine: cluster.Engine, DBName: cluster.DatabaseName, MasterUsername: cluster.MasterUsername}
 		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
 			return nil, err
 		}
-	}
-
-	if err := m.validateModifyIdentity(&cluster, &input); err != nil {
-		return nil, err
 	}
 
 	applyClusterModify(&cluster, &input)
