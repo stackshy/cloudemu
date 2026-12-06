@@ -2,6 +2,7 @@ package securesourcemanager
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -129,8 +130,15 @@ func TestMatchesRepositoriesDisambiguation(t *testing.T) {
 		t.Fatalf("claimed a bare LIST with no owned repository in scope")
 	}
 
+	if _, _, err := mock.CreateInstance(context.Background(), &ssmdriver.Config{
+		Project: "p", Location: "us-central1", ID: "inst",
+	}); err != nil {
+		t.Fatalf("seed instance: %v", err)
+	}
+
 	if _, _, err := mock.CreateRepository(context.Background(), &ssmdriver.Config{
 		Project: "p", Location: "us-central1", ID: "repo",
+		Fields: map[string]json.RawMessage{"instance": json.RawMessage(`"projects/p/locations/us-central1/instances/inst"`)},
 	}); err != nil {
 		t.Fatalf("seed repository: %v", err)
 	}

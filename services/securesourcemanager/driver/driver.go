@@ -12,8 +12,8 @@
 //	projects/{p}/locations/{loc}/operations/{op}
 //
 // Repositories are a top-level location-scoped collection that reference an
-// instance by its full resource name (the `instance` body field), not a nested
-// sub-collection of instances. IAM policy verbs, branch rules, hooks, and any
+// instance by its full resource name (the `instance` body field, which must name an existing instance), not a nested
+// sub-collection of instances. Branch rules, hooks, and any
 // real git hosting (the data plane) are out of scope (see BUILDOUT_BACKLOG.md).
 //
 // The identity + computed fields (name, createTime, updateTime) are derived at
@@ -82,8 +82,10 @@ type SecureSourceManager interface {
 	GetInstance(ctx context.Context, project, location, id string) (*Resource, error)
 	// ListInstances returns every instance in a project+location.
 	ListInstances(ctx context.Context, project, location string) ([]Resource, error)
-	// DeleteInstance removes an instance and returns its completed LRO.
-	DeleteInstance(ctx context.Context, project, location, id string) (*Operation, error)
+	// DeleteInstance removes an instance and returns its completed LRO. While
+	// the instance hosts repositories it fails with FailedPrecondition unless
+	// force is set, in which case the repositories are deleted with it.
+	DeleteInstance(ctx context.Context, project, location, id string, force bool) (*Operation, error)
 
 	// CreateRepository provisions a new repository and returns its completed LRO.
 	CreateRepository(ctx context.Context, cfg *Config) (*Resource, *Operation, error)

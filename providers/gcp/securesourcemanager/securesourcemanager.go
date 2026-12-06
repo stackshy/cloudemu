@@ -1,8 +1,9 @@
 // Package securesourcemanager provides an in-memory mock of the Google Secure
 // Source Manager control plane (securesourcemanager.googleapis.com/v1). It
 // models instances and repositories and the long-running operations their
-// mutating RPCs return. It is control-plane only: IAM verbs, branch rules,
-// hooks, and any real git hosting (the data plane) are out of scope.
+// mutating RPCs return. It is control-plane only: branch rules, hooks, and any
+// real git hosting (the data plane) are out of scope. IAM policies are served
+// by the wire layer's shared resource IAM store.
 package securesourcemanager
 
 import (
@@ -25,6 +26,8 @@ var _ ssmdriver.SecureSourceManager = (*Mock)(nil)
 const (
 	instancesColl    = "instances"
 	repositoriesColl = "repositories"
+
+	instanceRefParts = 6 // projects/{p}/locations/{l}/instances/{id}
 )
 
 // Mock is the in-memory Secure Source Manager control-plane implementation. Each
@@ -89,6 +92,12 @@ func (m *Mock) create(store *memstore.Store[ssmdriver.Resource], coll string, cf
 	key := resourceName(coll, cfg.Project, cfg.Location, cfg.ID)
 	if store.Has(key) {
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", coll, cfg.ID)
+	}
+
+	if coll == repositoriesColl {
+		if err := m.checkInstanceExists(cfg.Fields); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -206,9 +215,30 @@ func (m *Mock) ListInstances(_ context.Context, project, location string) ([]ssm
 	return m.list(m.instances, instancesColl, project, location)
 }
 
-// DeleteInstance removes an instance.
-func (m *Mock) DeleteInstance(_ context.Context, project, location, id string) (*ssmdriver.Operation, error) {
-	return m.del(m.instances, instancesColl, project, location, id)
+// DeleteInstance removes an instance. An instance that still hosts repositories
+// fails with FAILED_PRECONDITION unless force is set, which also deletes them.
+func (m *Mock) DeleteInstance(_ context.Context, project, location, id string, force bool) (*ssmdriver.Operation, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := resourceName(instancesColl, project, location, id)
+	if !m.instances.Has(key) {
+		return nil, notFoundErr(instancesColl, project, location, id)
+	}
+
+	hosted := m.hostedRepositories(project, location, id)
+	if len(hosted) > 0 && !force {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"instance %q still hosts repositories; delete them first or set force", key)
+	}
+
+	for _, k := range hosted {
+		m.repositories.Delete(k)
+	}
+
+	m.instances.Delete(key)
+
+	return m.newOp(project, location, "delete", key), nil
 }
 
 // CreateRepository provisions a new repository.
@@ -293,4 +323,88 @@ func applyMask(r *ssmdriver.Resource, desired map[string]json.RawMessage, mask [
 
 		delete(r.Fields, field)
 	}
+}
+
+// instanceRef is a parsed `instance` reference of a repository.
+type instanceRef struct {
+	project  string
+	location string
+	id       string
+}
+
+// parseInstanceRef parses "projects/{p}/locations/{l}/instances/{id}" out of a
+// repository's `instance` field. ok is false for any other shape.
+func parseInstanceRef(fields map[string]json.RawMessage) (instanceRef, bool) {
+	var ref string
+	if json.Unmarshal(fields["instance"], &ref) != nil {
+		return instanceRef{}, false
+	}
+
+	parts := strings.Split(strings.Trim(ref, "/"), "/")
+	if len(parts) != instanceRefParts || parts[0] != "projects" || parts[2] != "locations" || parts[4] != instancesColl {
+		return instanceRef{}, false
+	}
+
+	return instanceRef{project: parts[1], location: parts[3], id: parts[5]}, true
+}
+
+// hosts reports whether the reference names the instance at project/location/id.
+// Real clients may address the project by number while the store is keyed by
+// project id, so a numeric project in the reference matches any project.
+func (r instanceRef) hosts(project, location, id string) bool {
+	if location != r.location || id != r.id {
+		return false
+	}
+
+	return project == r.project || isDigits(r.project)
+}
+
+func isDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+// checkInstanceExists fails with NOT_FOUND when a repository references an
+// instance that does not exist, as the real API does. The caller holds the lock.
+func (m *Mock) checkInstanceExists(fields map[string]json.RawMessage) error {
+	ref, ok := parseInstanceRef(fields)
+	if !ok {
+		return cerrors.New(cerrors.InvalidArgument,
+			"instance must be projects/{project}/locations/{location}/instances/{instance}")
+	}
+
+	all := m.instances.SortedValues()
+	for i := range all {
+		if ref.hosts(all[i].Project, all[i].Location, all[i].ID) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "instance %q not found",
+		resourceName(instancesColl, ref.project, ref.location, ref.id))
+}
+
+// hostedRepositories returns the store keys of the repositories hosted in the
+// instance. The caller holds the lock.
+func (m *Mock) hostedRepositories(project, location, id string) []string {
+	var keys []string
+
+	all := m.repositories.SortedValues()
+	for i := range all {
+		ref, ok := parseInstanceRef(all[i].Fields)
+		if ok && ref.hosts(project, location, id) {
+			keys = append(keys, resourceName(repositoriesColl, all[i].Project, all[i].Location, all[i].ID))
+		}
+	}
+
+	return keys
 }

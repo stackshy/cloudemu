@@ -9,7 +9,7 @@ GCP's `securesourcemanager` service · portable interface `driver.SecureSourceMa
 | --- | --- |
 | `CreateInstance` | CreateInstance provisions a new instance and returns its completed LRO. |
 | `CreateRepository` | CreateRepository provisions a new repository and returns its completed LRO. |
-| `DeleteInstance` | DeleteInstance removes an instance and returns its completed LRO. |
+| `DeleteInstance` | DeleteInstance removes an instance and returns its completed LRO. While |
 | `DeleteRepository` | DeleteRepository removes a repository and returns its completed LRO. |
 | `GetInstance` | GetInstance returns an instance by identity. |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
