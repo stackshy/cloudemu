@@ -228,6 +228,7 @@ func New(opts ...config.Option) *Provider {
 		Region:               o.Region,
 		Clock:                o.Clock,
 	}
+	p.ResourceManager.SetClock(o.Clock)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)
