@@ -4218,6 +4218,10 @@
     "interface": "CloudFront",
     "operations": [
       {
+        "name": "CreateCachePolicy",
+        "doc": "Cache, origin request and response headers policies. Update and delete are"
+      },
+      {
         "name": "CreateDistribution",
         "doc": "Distributions."
       },
@@ -4230,10 +4234,28 @@
         "doc": "Origin access controls. Update and delete are guarded by an If-Match ETag;"
       },
       {
+        "name": "CreateOriginRequestPolicy"
+      },
+      {
+        "name": "CreateResponseHeadersPolicy"
+      },
+      {
+        "name": "DeleteCachePolicy"
+      },
+      {
         "name": "DeleteDistribution"
       },
       {
         "name": "DeleteOriginAccessControl"
+      },
+      {
+        "name": "DeleteOriginRequestPolicy"
+      },
+      {
+        "name": "DeleteResponseHeadersPolicy"
+      },
+      {
+        "name": "GetCachePolicy"
       },
       {
         "name": "GetDistribution"
@@ -4243,6 +4265,15 @@
       },
       {
         "name": "GetOriginAccessControl"
+      },
+      {
+        "name": "GetOriginRequestPolicy"
+      },
+      {
+        "name": "GetResponseHeadersPolicy"
+      },
+      {
+        "name": "ListCachePolicies"
       },
       {
         "name": "ListDistributions"
@@ -4255,6 +4286,12 @@
         "doc": "ListOriginAccessControls returns up to maxItems controls after the one"
       },
       {
+        "name": "ListOriginRequestPolicies"
+      },
+      {
+        "name": "ListResponseHeadersPolicies"
+      },
+      {
         "name": "ListTagsForResource",
         "doc": "Tags (ARN-keyed)."
       },
@@ -4265,10 +4302,19 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateCachePolicy"
+      },
+      {
         "name": "UpdateDistribution"
       },
       {
         "name": "UpdateOriginAccessControl"
+      },
+      {
+        "name": "UpdateOriginRequestPolicy"
+      },
+      {
+        "name": "UpdateResponseHeadersPolicy"
       }
     ],
     "providers": {

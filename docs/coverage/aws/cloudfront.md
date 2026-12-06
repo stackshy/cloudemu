@@ -3,26 +3,41 @@
 
 AWS's `cloudfront` service · portable interface `driver.CloudFront` · [AWS index](./README.md)
 
-## Operations (16)
+## Operations (31)
 
 | Operation | Description |
 | --- | --- |
+| `CreateCachePolicy` | Cache, origin request and response headers policies. Update and delete are |
 | `CreateDistribution` | Distributions. |
 | `CreateInvalidation` | Invalidations (synchronous: every invalidation is Completed immediately). |
 | `CreateOriginAccessControl` | Origin access controls. Update and delete are guarded by an If-Match ETag; |
+| `CreateOriginRequestPolicy` |  |
+| `CreateResponseHeadersPolicy` |  |
+| `DeleteCachePolicy` |  |
 | `DeleteDistribution` |  |
 | `DeleteOriginAccessControl` |  |
+| `DeleteOriginRequestPolicy` |  |
+| `DeleteResponseHeadersPolicy` |  |
+| `GetCachePolicy` |  |
 | `GetDistribution` |  |
 | `GetInvalidation` |  |
 | `GetOriginAccessControl` |  |
+| `GetOriginRequestPolicy` |  |
+| `GetResponseHeadersPolicy` |  |
+| `ListCachePolicies` |  |
 | `ListDistributions` |  |
 | `ListInvalidations` |  |
 | `ListOriginAccessControls` | ListOriginAccessControls returns up to maxItems controls after the one |
+| `ListOriginRequestPolicies` |  |
+| `ListResponseHeadersPolicies` |  |
 | `ListTagsForResource` | Tags (ARN-keyed). |
 | `TagResource` |  |
 | `UntagResource` |  |
+| `UpdateCachePolicy` |  |
 | `UpdateDistribution` |  |
 | `UpdateOriginAccessControl` |  |
+| `UpdateOriginRequestPolicy` |  |
+| `UpdateResponseHeadersPolicy` |  |
 
 ## Not in scope
 
