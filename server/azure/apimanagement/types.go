@@ -218,12 +218,41 @@ func toDeletedServiceResponse(d *apimanagement.DeletedService) deletedServiceRes
 	}
 }
 
-// toChildResponse projects a child resource under serviceID/segment.
-func toChildResponse(serviceID, segment string, c *apimanagement.ChildResource) childResponse {
+// canonicalSegments gives each child collection the casing ARM ids and types
+// use.
+//
+//nolint:gochecknoglobals // static lookup table
+var canonicalSegments = map[string]string{
+	"namedvalues": "namedValues", actListValue: "listValue", actListSecrets: "listSecrets",
+}
+
+// canonicalSegment returns seg in ARM's casing.
+func canonicalSegment(seg string) string {
+	if c, ok := canonicalSegments[strings.ToLower(seg)]; ok {
+		return c
+	}
+
+	return strings.ToLower(seg)
+}
+
+// toChildResponse projects a child resource under serviceID/path. path is the
+// collection path below the service ("apis", "apis/{id}/operations"); the
+// type drops the parent's id segment.
+func toChildResponse(serviceID, path string, c *apimanagement.ChildResource) childResponse {
+	segs := strings.Split(path, "/")
+	typ := canonicalSegment(segs[0])
+
+	segs[0] = canonicalSegment(segs[0])
+
+	if len(segs) == nestedListSegs {
+		segs[2] = canonicalSegment(segs[2])
+		typ += "/" + segs[2]
+	}
+
 	return childResponse{
-		ID:         serviceID + "/" + segment + "/" + c.Name,
+		ID:         serviceID + "/" + strings.Join(segs, "/") + "/" + c.Name,
 		Name:       c.Name,
-		Type:       serviceArmType + "/" + segment,
+		Type:       serviceArmType + "/" + typ,
 		Properties: c.Properties,
 	}
 }

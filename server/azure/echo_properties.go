@@ -130,7 +130,14 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	reqProps := readRequestProperties(r)
+	// API Management models its whole resource shape, so its responses are
+	// never rewritten, but a delete still clears the overlay and scope tags.
+	echo := !isAPIManagement(r.URL.Path)
+
+	var reqProps map[string]any
+	if echo {
+		reqProps = readRequestProperties(r)
+	}
 
 	rec := &captureWriter{ResponseWriter: w}
 	h.next.ServeHTTP(rec, r)
@@ -144,7 +151,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !rec.rewrite(w, r, reqProps, h.overlay) {
+	if !echo || !rec.rewrite(w, r, reqProps, h.overlay) {
 		rec.flush(w)
 	}
 }
@@ -180,6 +187,15 @@ func isDeployment(path string) bool {
 	rest := lower[i+len(segment):]
 
 	return rest == "" || rest[0] == '/'
+}
+
+// isAPIManagement reports whether path targets Microsoft.ApiManagement. That
+// handler models its whole resource shape, including the secrets it
+// deliberately leaves out of responses (a secret named value, a subscription's
+// keys, a logger's credentials); echoing the request properties back would
+// leak them into every response and read.
+func isAPIManagement(path string) bool {
+	return strings.Contains(strings.ToLower(path), "/providers/microsoft.apimanagement/")
 }
 
 // deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or

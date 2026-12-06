@@ -932,6 +932,9 @@
         "name": "DeleteProduct"
       },
       {
+        "name": "DeleteResource"
+      },
+      {
         "name": "DeleteService"
       },
       {
@@ -959,6 +962,9 @@
         "name": "GetProduct"
       },
       {
+        "name": "GetResource"
+      },
+      {
         "name": "GetService"
       },
       {
@@ -972,6 +978,9 @@
       },
       {
         "name": "ListProducts"
+      },
+      {
+        "name": "ListResources"
       },
       {
         "name": "ListServicesByResourceGroup"
@@ -992,7 +1001,13 @@
         "name": "PutPortalSetting"
       },
       {
+        "name": "PutResource"
+      },
+      {
         "name": "RegionalGatewayURL"
+      },
+      {
+        "name": "ResourceSecrets"
       },
       {
         "name": "UpdateService"
