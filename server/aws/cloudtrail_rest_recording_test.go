@@ -18,6 +18,7 @@ import (
 	awslambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	awsr53 "github.com/aws/aws-sdk-go-v2/service/route53"
 	awss3 "github.com/aws/aws-sdk-go-v2/service/s3"
+	awss3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 
 	"github.com/stackshy/cloudemu/v2"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -60,6 +61,21 @@ func TestRecordsRESTManagementEvents(t *testing.T) {
 		Policy: aws.String(`{"Version":"2012-10-17","Statement":[]}`),
 	})
 	must("PutBucketPolicy", err)
+	_, err = s3c.PutBucketCors(ctx, &awss3.PutBucketCorsInput{
+		Bucket: aws.String("audited"),
+		CORSConfiguration: &awss3types.CORSConfiguration{CORSRules: []awss3types.CORSRule{{
+			AllowedMethods: []string{"GET"}, AllowedOrigins: []string{"*"},
+		}}},
+	})
+	must("PutBucketCors", err)
+	_, err = s3c.DeleteBucketCors(ctx, &awss3.DeleteBucketCorsInput{Bucket: aws.String("audited")})
+	must("DeleteBucketCors", err)
+	_, err = s3c.HeadBucket(ctx, &awss3.HeadBucketInput{Bucket: aws.String("audited")})
+	must("HeadBucket", err)
+	_, err = s3c.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{Bucket: aws.String("audited")})
+	must("ListObjectsV2", err)
+	_, err = s3c.ListObjectVersions(ctx, &awss3.ListObjectVersionsInput{Bucket: aws.String("audited")})
+	must("ListObjectVersions", err)
 	_, err = s3c.PutObject(ctx, &awss3.PutObjectInput{
 		Bucket: aws.String("audited"), Key: aws.String("k"), Body: bytes.NewReader([]byte("x")),
 	})
@@ -111,6 +127,8 @@ func TestRecordsRESTManagementEvents(t *testing.T) {
 	want := map[string]recordedEvent{
 		"CreateBucket":      {"s3.amazonaws.com", "false"},
 		"PutBucketPolicy":   {"s3.amazonaws.com", "false"},
+		"PutBucketCors":     {"s3.amazonaws.com", "false"},
+		"DeleteBucketCors":  {"s3.amazonaws.com", "false"},
 		"CreateFunction":    {"lambda.amazonaws.com", "false"},
 		"GetFunction":       {"lambda.amazonaws.com", "true"},
 		"CreateHostedZone":  {"route53.amazonaws.com", "false"},
@@ -125,7 +143,7 @@ func TestRecordsRESTManagementEvents(t *testing.T) {
 		}
 	}
 
-	for _, data := range []string{"PutObject", "GetObject", "Invoke"} {
+	for _, data := range []string{"PutObject", "GetObject", "Invoke", "HeadBucket", "ListObjects", "ListObjectsV2", "ListObjectVersions"} {
 		if _, ok := got[data]; ok {
 			t.Errorf("data event %s must not appear in management event history", data)
 		}

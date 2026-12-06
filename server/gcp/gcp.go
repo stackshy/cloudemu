@@ -1199,5 +1199,5 @@ func installAuditObserver(srv *server.Server, logs logdriver.Logging, clock conf
 		clock = config.RealClock{}
 	}
 
-	srv.SetObserver(func(_ server.Handler, r *http.Request) { recordAuditLogEvent(logs, r, clock) })
+	srv.SetObserver(func(r *http.Request) { recordAuditLogEvent(logs, r, clock) })
 }

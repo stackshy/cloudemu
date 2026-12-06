@@ -1,9 +1,6 @@
 package s3
 
-import (
-	"net/http"
-	"strings"
-)
+import "net/http"
 
 // dataEventOps are the object-level operations. CloudTrail records them only
 // as data events, which management event history (LookupEvents) excludes.
@@ -17,6 +14,8 @@ var dataEventOps = map[opID]bool{
 	opPutObjectLegalHold: true, opGetObjectACL: true, opPutObjectACL: true,
 	opCreateMultipartUpload: true, opUploadPart: true, opUploadPartCopy: true,
 	opCompleteMultipart: true, opAbortMultipartUpload: true, opListParts: true,
+	// CloudTrail also logs these bucket-addressed reads as AWS::S3::Object data events.
+	opHeadBucket: true, opListObjects: true, opListObjectVersions: true,
 }
 
 // eventNames maps the operations whose handler name differs from the API name.
@@ -48,25 +47,46 @@ func (*Handler) OperationName(r *http.Request) string {
 	return string(op)
 }
 
+// Bucket configuration sub-resource keys used by the event name table.
+const (
+	subPolicy            = "policy"
+	subPublicAccessBlock = "publicAccessBlock"
+	subWebsite           = "website"
+	subCORS              = "cors"
+	subReplication       = "replication"
+	subOwnershipControls = "ownershipControls"
+)
+
+// configEventNames maps a bucket configuration sub-resource to the noun in its
+// CloudTrail event names (Get/Put/Delete + noun), where it differs from the
+// IAM action: PutBucketCors, PutBucketLifecycle, PutBucketEncryption,
+// PutBucketReplication, PutObjectLockConfiguration.
+//
+//nolint:gochecknoglobals // static lookup table
+var configEventNames = map[string]string{
+	subPolicy: "BucketPolicy", subCORS: "BucketCors", subWebsite: "BucketWebsite",
+	subLifecycle: "BucketLifecycle", subReplication: "BucketReplication",
+	subEncryption: "BucketEncryption", subObjectLock: "ObjectLockConfiguration",
+	subPublicAccessBlock: "BucketPublicAccessBlock", subOwnershipControls: "BucketOwnershipControls",
+	subRequestPayment: "BucketRequestPayment", subAccelerate: "BucketAccelerateConfiguration",
+	subLogging: "BucketLogging", subLocation: "BucketLocation", subPolicyStatus: "BucketPolicyStatus",
+}
+
 // configEventName names a bucket configuration sub-resource operation, such as
-// PutBucketPolicy.
+// PutBucketPolicy or DeleteBucketCors.
 func configEventName(op opID, sub string) string {
-	s, ok := findConfigSubresource(func(c *configSubresource) bool { return c.key == sub })
+	noun, ok := configEventNames[sub]
 	if !ok {
 		return ""
 	}
 
 	if op == opGetBucketConfig {
-		return s.get
+		return "Get" + noun
 	}
 
 	if op == opPutBucketConfig {
-		return s.put
+		return "Put" + noun
 	}
 
-	if s.del != "" {
-		return s.del
-	}
-
-	return "Delete" + strings.TrimPrefix(s.put, "Put")
+	return "Delete" + noun
 }

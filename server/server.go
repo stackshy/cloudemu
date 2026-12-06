@@ -34,11 +34,13 @@ type PublicRequester interface {
 // implements http.Handler, so httptest.NewServer(srv) works.
 type Server struct {
 	handlers []Handler
-	// observer, when set, is called after a handler serves a request, with the
-	// handler that served it. It is a generic post-dispatch hook
-	// (protocol-agnostic) used, for example, to record API activity for
-	// CloudTrail. Nil by default, so it adds no behavior.
-	observer func(Handler, *http.Request)
+	// observer, when set, is called after a handler serves a request. It is a
+	// generic post-dispatch hook (protocol-agnostic) used, for example, to record
+	// API activity for CloudTrail. Nil by default, so it adds no behavior.
+	observer func(*http.Request)
+	// handlerObserver is like observer but also receives the handler that
+	// served the request, so a hook can ask it about the operation it ran.
+	handlerObserver func(Handler, *http.Request)
 	// preDispatch, when set, runs before handler matching. It may authenticate
 	// the request, replace it (e.g. attaching a resolved principal to the
 	// context), and report whether dispatch should proceed. When it returns
@@ -74,8 +76,15 @@ func (s *Server) Handlers() []Handler {
 
 // SetObserver installs a post-dispatch hook called with each request a handler
 // served. It is generic and optional; passing nil disables it.
-func (s *Server) SetObserver(fn func(Handler, *http.Request)) {
+func (s *Server) SetObserver(fn func(*http.Request)) {
 	s.observer = fn
+}
+
+// SetHandlerObserver installs a post-dispatch hook called, after any observer
+// set with SetObserver, with the handler that served each request and the
+// request. It is generic and optional; passing nil disables it.
+func (s *Server) SetHandlerObserver(fn func(Handler, *http.Request)) {
+	s.handlerObserver = fn
 }
 
 // SetPreDispatch installs a hook that runs before handler matching. It may
@@ -107,7 +116,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
 
 		if s.observer != nil {
-			s.observer(h, r)
+			s.observer(r)
+		}
+
+		if s.handlerObserver != nil {
+			s.handlerObserver(h, r)
 		}
 
 		return

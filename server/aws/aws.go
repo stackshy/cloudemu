@@ -1313,7 +1313,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// request and log a management event so LookupEvents reflects real API
 	// activity. This is the one cross-service hook CloudTrail needs.
 	if rec, ok := d.CloudTrail.(cloudtraildriver.EventRecorder); ok {
-		srv.SetObserver(func(h server.Handler, r *http.Request) { recordManagementEvent(rec, h, r) })
+		srv.SetHandlerObserver(func(h server.Handler, r *http.Request) { recordManagementEvent(rec, h, r) })
 	}
 
 	// Region awareness always runs; SigV4 authentication is opt-in. Both are
