@@ -213,6 +213,8 @@ func TestMaskPrivateKeysAndPostalCode(t *testing.T) {
 		{"pkcs rsa", "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", true},
 		{"pkcs8", "-----BEGIN PRIVATE KEY-----\nMIIE\n-----END PRIVATE KEY-----", true},
 		{"pkcs mismatched labels", "-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END EC PRIVATE KEY-----", false},
+		{"truncated block before a full one", "-----BEGIN PRIVATE KEY-----\nTRUNC\n" +
+			"-----BEGIN RSA PRIVATE KEY-----\nMIIE\n-----END RSA PRIVATE KEY-----", true},
 		{"public key", "-----BEGIN PUBLIC KEY-----\nMIIB\n-----END PUBLIC KEY-----", false},
 		{"putty", "PuTTY-User-Key-File-3: ssh-ed25519\nPrivate-Lines: 1\nAAAA\nPrivate-MAC: 0a1b2c", true},
 		{"postal code", "ship to K1A 0B1 now", true},

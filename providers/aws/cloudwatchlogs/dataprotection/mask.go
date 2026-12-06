@@ -34,12 +34,17 @@ var (
 	// Private keys are masked as the whole armored block.
 	openSSHKeyRE = regexp.MustCompile(`-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?-----END OPENSSH PRIVATE KEY-----`)
 	pgpKeyRE     = regexp.MustCompile(`-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----`)
-	pkcsKeyRE    = regexp.MustCompile(
-		`-----BEGIN ((?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY)-----[\s\S]*?-----END ((?:RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY)-----`)
+	// One alternative per label, each closed by its own END line, so a block
+	// left open by a different label cannot swallow the key that follows it.
+	pkcsKeyRE = regexp.MustCompile(`-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----|` +
+		`-----BEGIN RSA PRIVATE KEY-----[\s\S]*?-----END RSA PRIVATE KEY-----|` +
+		`-----BEGIN EC PRIVATE KEY-----[\s\S]*?-----END EC PRIVATE KEY-----|` +
+		`-----BEGIN DSA PRIVATE KEY-----[\s\S]*?-----END DSA PRIVATE KEY-----|` +
+		`-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]*?-----END ENCRYPTED PRIVATE KEY-----`)
 	puttyKeyRE = regexp.MustCompile(`PuTTY-User-Key-File-[23]:[\s\S]*?Private-MAC: [0-9A-Fa-f]+`)
 	// A Canadian postal code: letter digit letter, optional space, digit letter
 	// digit, using only the letters Canada Post assigns.
-	postalCARE = regexp.MustCompile(`\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z][ -]?\d[ABCEGHJ-NPRSTV-Z]\d\b`)
+	postalCARE = regexp.MustCompile(`\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d\b`)
 )
 
 // detector finds one kind of sensitive data. group selects the submatch to
@@ -69,7 +74,7 @@ func managedDetector(name string) (detector, bool) {
 	case managedPGPKey:
 		return detector{re: pgpKeyRE}, true
 	case managedPKCSKey:
-		return detector{re: pkcsKeyRE, valid: samePKCSLabel}, true
+		return detector{re: pkcsKeyRE}, true
 	case managedPuTTYKey:
 		return detector{re: puttyKeyRE}, true
 	case managedPostalCA:
@@ -77,16 +82,6 @@ func managedDetector(name string) (detector, bool) {
 	default:
 		return detector{}, false
 	}
-}
-
-// pkcsLabelGroups is the whole match plus the BEGIN and END labels.
-const pkcsLabelGroups = 3
-
-// samePKCSLabel confirms a PKCS block ends with the label it began with. RE2
-// has no backreferences, so the regex captures both labels.
-func samePKCSLabel(block string) bool {
-	m := pkcsKeyRE.FindStringSubmatch(block)
-	return len(m) == pkcsLabelGroups && m[1] == m[2]
 }
 
 // ipv6Detector backs IpAddress alongside ipv4RE: the candidate must parse as
