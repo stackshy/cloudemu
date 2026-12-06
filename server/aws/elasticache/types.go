@@ -67,6 +67,7 @@ type cacheClusterXML struct {
 	CacheClusterID           string                        `xml:"CacheClusterId"`
 	CacheClusterStatus       string                        `xml:"CacheClusterStatus"`
 	ReplicationGroupID       string                        `xml:"ReplicationGroupId,omitempty"`
+	CacheSubnetGroupName     string                        `xml:"CacheSubnetGroupName,omitempty"`
 	AutoMinorVersionUpgrade  bool                          `xml:"AutoMinorVersionUpgrade"`
 	AtRestEncryptionEnabled  bool                          `xml:"AtRestEncryptionEnabled"`
 	TransitEncryptionEnabled bool                          `xml:"TransitEncryptionEnabled"`
@@ -292,6 +293,7 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		CacheClusterID:           info.Name,
 		CacheClusterStatus:       info.Status,
 		ReplicationGroupID:       info.ReplicationGroupID,
+		CacheSubnetGroupName:     info.SubnetGroupName,
 		AutoMinorVersionUpgrade:  info.AutoMinorVersionUpgrade,
 		AtRestEncryptionEnabled:  info.AtRestEncryptionEnabled,
 		TransitEncryptionEnabled: info.TransitEncryptionEnabled,
