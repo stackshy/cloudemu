@@ -102,9 +102,19 @@ func TestSDKResourceExplorer2DeleteIndex(t *testing.T) {
 	idx, err := client.GetIndex(ctx, &rex.GetIndexInput{})
 	require.NoError(t, err)
 
+	v, err := client.CreateView(ctx, &rex.CreateViewInput{ViewName: aws.String("goes-with-index")})
+	require.NoError(t, err)
+
+	got, err := client.GetView(ctx, &rex.GetViewInput{ViewArn: v.View.ViewArn})
+	require.NoError(t, err)
+	assert.Equal(t, "goes-with-index", aws.ToString(got.View.ViewName), "GetView must return ViewName (hashicorp/aws 6.x reads it)")
+
 	out, err := client.DeleteIndex(ctx, &rex.DeleteIndexInput{Arn: idx.Arn})
 	require.NoError(t, err)
 	assert.Equal(t, rextypes.IndexStateDeleting, out.State)
+
+	_, err = client.GetView(ctx, &rex.GetViewInput{ViewArn: v.View.ViewArn})
+	require.Error(t, err, "DeleteIndex deletes every view in the Region")
 
 	_, err = client.GetIndex(ctx, &rex.GetIndexInput{})
 	require.Error(t, err)

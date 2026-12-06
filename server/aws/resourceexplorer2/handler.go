@@ -528,6 +528,7 @@ func viewToWire(v *view, owner string) map[string]any {
 
 	return map[string]any{
 		"ViewArn":            v.ARN,
+		"ViewName":           v.Name,
 		"Filters":            map[string]any{"FilterString": v.QueryString},
 		"IncludedProperties": props,
 		"LastUpdatedAt":      v.UpdatedAt.Format(time.RFC3339),

@@ -215,6 +215,8 @@ func (h *Handler) deleteIndex(w http.ResponseWriter, r *http.Request) {
 		}
 
 		delete(h.indexes, region)
+		h.deleteViewsInRegion(region)
+
 		wire.WriteJSON(w, deleteIndexOutput{
 			Arn:         idx.ARN,
 			State:       "DELETING",
@@ -274,4 +276,23 @@ func (h *Handler) updateView(w http.ResponseWriter, r *http.Request) {
 	v.UpdatedAt = time.Now().UTC()
 
 	wire.WriteJSON(w, map[string]any{keyView: viewToWire(v, h.accountID)})
+}
+
+// deleteViewsInRegion drops every view of a Region, as DeleteIndex does in AWS,
+// clearing the default view when it was one of them.
+func (h *Handler) deleteViewsInRegion(region string) {
+	marker := ":" + region + ":"
+
+	for arn, v := range h.views {
+		if !strings.Contains(arn, marker) {
+			continue
+		}
+
+		delete(h.views, arn)
+		delete(h.viewsByName, v.Name)
+
+		if h.defaultViewARN == arn {
+			h.defaultViewARN = ""
+		}
+	}
 }
