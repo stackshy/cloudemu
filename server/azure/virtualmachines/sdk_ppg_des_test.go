@@ -207,6 +207,14 @@ func TestSDKProximityPlacementGroupMembership(t *testing.T) {
 	_, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-west", vmWith(west.ID), nil)
 	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
 
+	// ARM compares regions ignoring case and spaces: "West Europe" is westeurope.
+	spaced := vmWith(west.ID)
+	spaced.Location = to.Ptr("West Europe")
+
+	if _, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-spaced", spaced, nil); err != nil {
+		t.Fatalf("VM in 'West Europe' with a westeurope group: %v", err)
+	}
+
 	_, err = sets.CreateOrUpdate(ctx, "rg-1", "as-missing", armcompute.AvailabilitySet{
 		Location:   to.Ptr("eastus"),
 		Properties: &armcompute.AvailabilitySetProperties{ProximityPlacementGroup: &armcompute.SubResource{ID: &missing}},

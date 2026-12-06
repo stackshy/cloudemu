@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
@@ -316,7 +317,7 @@ func (h *Handler) checkProximityPlacementGroup(ctx context.Context, ref *subReso
 				"' under resource group '" + pp.ResourceGroup + "' was not found."}
 	}
 
-	if location != "" && !strings.EqualFold(ppg.Location, location) {
+	if location != "" && subscriptions.NormalizeLocation(ppg.Location) != subscriptions.NormalizeLocation(location) {
 		return &armError{http.StatusBadRequest, codeInvalidParameter,
 			"Proximity placement group '" + ref.ID + "' is in location '" + ppg.Location +
 				"', which differs from the resource location '" + location + "'."}
