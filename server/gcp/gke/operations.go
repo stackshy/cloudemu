@@ -22,15 +22,17 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 	}
 
 	in := gke.CreateClusterInput{
-		Name:              body.Cluster.Name,
-		Location:          p.location,
-		Description:       body.Cluster.Description,
-		Network:           body.Cluster.Network,
-		Subnetwork:        body.Cluster.Subnetwork,
-		InitialNodeCount:  body.Cluster.InitialNodeCount,
-		LoggingService:    body.Cluster.LoggingService,
-		MonitoringService: body.Cluster.MonitoringService,
-		ResourceLabels:    body.Cluster.ResourceLabels,
+		InitialClusterVersion: body.Cluster.InitialClusterVersion,
+		Features:              clusterFeaturesFromWire(body.Cluster, p.project),
+		Name:                  body.Cluster.Name,
+		Location:              p.location,
+		Description:           body.Cluster.Description,
+		Network:               body.Cluster.Network,
+		Subnetwork:            body.Cluster.Subnetwork,
+		InitialNodeCount:      body.Cluster.InitialNodeCount,
+		LoggingService:        body.Cluster.LoggingService,
+		MonitoringService:     body.Cluster.MonitoringService,
+		ResourceLabels:        body.Cluster.ResourceLabels,
 	}
 
 	if nc := body.Cluster.NodeConfig; nc != nil {
@@ -62,6 +64,38 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 	h.reconcileClusterMIGs(r.Context(), p.project, p.location, body.Cluster.Name)
 
 	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+}
+
+// clusterFeaturesFromWire gathers the cluster-level blocks of a create request.
+// An Autopilot cluster defaults to the REGULAR channel and the project workload
+// pool, as GKE does.
+func clusterFeaturesFromWire(c *gkeCluster, project string) *gke.ClusterFeatures {
+	f := &gke.ClusterFeatures{
+		IPAllocationPolicy:             c.IPAllocationPolicy,
+		PrivateClusterConfig:           c.PrivateClusterConfig,
+		ReleaseChannel:                 c.ReleaseChannel,
+		WorkloadIdentityConfig:         c.WorkloadIdentityConfig,
+		Autopilot:                      c.Autopilot,
+		MasterAuthorizedNetworksConfig: c.MasterAuthorizedNetworksConfig,
+		AddonsConfig:                   c.AddonsConfig,
+		Extra:                          c.Extra,
+	}
+
+	if c.NetworkConfig != nil {
+		f.NetworkConfig = c.NetworkConfig.Extra
+	}
+
+	if c.Autopilot != nil && c.Autopilot.Enabled {
+		if f.ReleaseChannel == nil {
+			f.ReleaseChannel = &gke.ReleaseChannel{Channel: gke.ChannelRegular}
+		}
+
+		if f.WorkloadIdentityConfig == nil {
+			f.WorkloadIdentityConfig = &gke.WorkloadIdentityConfig{WorkloadPool: project + ".svc.id.goog"}
+		}
+	}
+
+	return f
 }
 
 func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
@@ -145,6 +179,11 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.LoggingService = body.Update.DesiredLoggingService
 		in.MonitoringService = body.Update.DesiredMonitoringService
 		in.ResourceLabels = body.Update.DesiredResourceLabels
+		in.ReleaseChannel = body.Update.DesiredReleaseChannel
+		in.MasterAuthorizedNetworksConfig = body.Update.DesiredMasterAuthorizedNetworksConfig
+		in.WorkloadIdentityConfig = body.Update.DesiredWorkloadIdentityConfig
+		in.AddonsConfig = body.Update.DesiredAddonsConfig
+		in.ControlPlaneEndpointsConfig = body.Update.DesiredControlPlaneEndpointsConfig
 	}
 
 	op, err := h.gke.UpdateCluster(r.Context(), p.location, p.name, in)

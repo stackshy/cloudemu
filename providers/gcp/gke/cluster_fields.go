@@ -1,0 +1,376 @@
+package gke
+
+import (
+	"encoding/json"
+	"net/netip"
+	"regexp"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+// Release channel names accepted by cluster.releaseChannel.channel.
+const (
+	ChannelUnspecified = "UNSPECIFIED"
+	ChannelRapid       = "RAPID"
+	ChannelRegular     = "REGULAR"
+	ChannelStable      = "STABLE"
+	ChannelExtended    = "EXTENDED"
+)
+
+// validVersions lists the master/node versions the emulator offers, newest
+// first. getServerConfig advertises them and create validates against them.
+const (
+	versionRapid    = "1.31.0-gke.0"
+	versionStable   = "1.29.0-gke.0"
+	versionExtended = "1.28.0-gke.0"
+)
+
+//nolint:gochecknoglobals // read-only table.
+var validVersions = []string{"1.31.1-gke.0", versionRapid, StubMasterVer, versionStable, versionExtended}
+
+// channelDefaults maps a release channel to the version a cluster created on it
+// receives when the request names none.
+var channelDefaults = map[string]string{ //nolint:gochecknoglobals // read-only table.
+	ChannelRapid:    versionRapid,
+	ChannelRegular:  StubMasterVer,
+	ChannelStable:   versionStable,
+	ChannelExtended: versionExtended,
+}
+
+var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|3\d)\.\d+-gke\.\d+$`)
+
+// ValidVersions returns the versions getServerConfig advertises, newest first.
+func ValidVersions() []string { return append([]string(nil), validVersions...) }
+
+// ChannelDefaultVersion returns the default version of a release channel.
+func ChannelDefaultVersion(channel string) string { return channelDefaults[channel] }
+
+// IPAllocationPolicy mirrors container/v1.IPAllocationPolicy.
+type IPAllocationPolicy struct {
+	UseIPAliases               bool            `json:"useIpAliases,omitempty"`
+	UseRoutes                  bool            `json:"useRoutes,omitempty"`
+	CreateSubnetwork           bool            `json:"createSubnetwork,omitempty"`
+	SubnetworkName             string          `json:"subnetworkName,omitempty"`
+	ClusterSecondaryRangeName  string          `json:"clusterSecondaryRangeName,omitempty"`
+	ServicesSecondaryRangeName string          `json:"servicesSecondaryRangeName,omitempty"`
+	ClusterIPv4CIDRBlock       string          `json:"clusterIpv4CidrBlock,omitempty"`
+	ServicesIPv4CIDRBlock      string          `json:"servicesIpv4CidrBlock,omitempty"`
+	ClusterIPv4CIDR            string          `json:"clusterIpv4Cidr,omitempty"`
+	ServicesIPv4CIDR           string          `json:"servicesIpv4Cidr,omitempty"`
+	NodeIPv4CIDRBlock          string          `json:"nodeIpv4CidrBlock,omitempty"`
+	NodeIPv4CIDR               string          `json:"nodeIpv4Cidr,omitempty"`
+	StackType                  string          `json:"stackType,omitempty"`
+	IPv6AccessType             string          `json:"ipv6AccessType,omitempty"`
+	PodCIDROverprovisionConfig json.RawMessage `json:"podCidrOverprovisionConfig,omitempty"`
+}
+
+// PrivateClusterConfig mirrors container/v1.PrivateClusterConfig. PrivateEndpoint,
+// PublicEndpoint and PeeringName are server-computed.
+type PrivateClusterConfig struct {
+	EnablePrivateNodes       bool            `json:"enablePrivateNodes,omitempty"`
+	EnablePrivateEndpoint    bool            `json:"enablePrivateEndpoint,omitempty"`
+	MasterIPv4CIDRBlock      string          `json:"masterIpv4CidrBlock,omitempty"`
+	PrivateEndpoint          string          `json:"privateEndpoint,omitempty"`
+	PublicEndpoint           string          `json:"publicEndpoint,omitempty"`
+	PeeringName              string          `json:"peeringName,omitempty"`
+	MasterGlobalAccessConfig json.RawMessage `json:"masterGlobalAccessConfig,omitempty"`
+}
+
+// ReleaseChannel mirrors container/v1.ReleaseChannel.
+type ReleaseChannel struct {
+	Channel string `json:"channel,omitempty"`
+}
+
+// WorkloadIdentityConfig mirrors container/v1.WorkloadIdentityConfig.
+type WorkloadIdentityConfig struct {
+	WorkloadPool string `json:"workloadPool,omitempty"`
+}
+
+// Autopilot mirrors container/v1.Autopilot.
+type Autopilot struct {
+	Enabled bool `json:"enabled"`
+}
+
+// MasterAuthorizedNetworksConfig mirrors container/v1.MasterAuthorizedNetworksConfig.
+type MasterAuthorizedNetworksConfig struct {
+	Enabled                     bool            `json:"enabled"`
+	CIDRBlocks                  []CIDRBlock     `json:"cidrBlocks,omitempty"`
+	GCPPublicCIDRsAccessEnabled *bool           `json:"gcpPublicCidrsAccessEnabled,omitempty"`
+	PrivateEndpointEnforcement  json.RawMessage `json:"privateEndpointEnforcementEnabled,omitempty"`
+}
+
+// CIDRBlock mirrors container/v1.CidrBlock.
+type CIDRBlock struct {
+	CIDRBlock   string `json:"cidrBlock,omitempty"`
+	DisplayName string `json:"displayName,omitempty"`
+}
+
+// ClusterFeatures groups the cluster-level blocks a create request may carry
+// and an update may change. Nil means the request omitted the block.
+type ClusterFeatures struct {
+	IPAllocationPolicy             *IPAllocationPolicy
+	PrivateClusterConfig           *PrivateClusterConfig
+	ReleaseChannel                 *ReleaseChannel
+	WorkloadIdentityConfig         *WorkloadIdentityConfig
+	Autopilot                      *Autopilot
+	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
+	// AddonsConfig is keyed by addon name (httpLoadBalancing, ...), each value
+	// the raw addon object.
+	AddonsConfig map[string]json.RawMessage
+	// NetworkConfig carries the requested networkConfig sub-fields except the
+	// computed network/subnetwork.
+	NetworkConfig map[string]json.RawMessage
+	// Extra holds other top-level cluster blocks round-tripped verbatim.
+	Extra map[string]json.RawMessage
+}
+
+// defaultAddons are the addons real GKE reports on a fresh cluster.
+func defaultAddons() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"httpLoadBalancing":                json.RawMessage(`{}`),
+		"horizontalPodAutoscaling":         json.RawMessage(`{}`),
+		"networkPolicyConfig":              json.RawMessage(`{"disabled":true}`),
+		"gcePersistentDiskCsiDriverConfig": json.RawMessage(`{"enabled":true}`),
+	}
+}
+
+func mergeAddons(base, over map[string]json.RawMessage) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage)
+	for k, v := range base {
+		out[k] = v
+	}
+
+	for k, v := range over {
+		out[k] = v
+	}
+
+	return out
+}
+
+// resolveVersion maps a requested version (exact, a prefix such as "1.30", or
+// "latest"/empty) to a concrete offered version, as GKE does for
+// initialClusterVersion.
+func resolveVersion(requested, channel string) (string, error) {
+	if requested == "" || requested == "latest" {
+		if v := channelDefaults[channel]; v != "" {
+			return v, nil
+		}
+
+		return StubMasterVer, nil
+	}
+
+	for _, v := range validVersions {
+		if v == requested || strings.HasPrefix(v, requested+".") || strings.HasPrefix(v, requested+"-") {
+			return v, nil
+		}
+	}
+
+	// Any real-shaped GKE patch version (1.31.4-gke.1256000) is accepted as given.
+	if patchVersionRE.MatchString(requested) {
+		return requested, nil
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument, "Master version %q is unsupported.", requested)
+}
+
+func validChannel(c string) bool {
+	switch c {
+	case "", ChannelUnspecified, ChannelRapid, ChannelRegular, ChannelStable, ChannelExtended:
+		return true
+	}
+
+	return false
+}
+
+// applyFeatures validates the requested blocks and stores them on the cluster
+// with the values GKE computes filled in.
+func applyFeatures(c *Cluster, f *ClusterFeatures) error {
+	if f == nil {
+		return nil
+	}
+
+	if f.ReleaseChannel != nil && !validChannel(f.ReleaseChannel.Channel) {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", f.ReleaseChannel.Channel)
+	}
+
+	c.ReleaseChannel = f.ReleaseChannel
+	c.WorkloadIdentityConfig = f.WorkloadIdentityConfig
+	c.Autopilot = f.Autopilot
+	c.MasterAuthorizedNetworksConfig = f.MasterAuthorizedNetworksConfig
+	c.AddonsConfig = mergeAddons(defaultAddons(), f.AddonsConfig)
+	c.NetworkConfigExtra = f.NetworkConfig
+	c.Extra = f.Extra
+
+	if c.MasterAuthorizedNetworksConfig == nil {
+		syncAuthorizedNetworks(c)
+	}
+
+	if err := applyIPAllocation(c, f.IPAllocationPolicy); err != nil {
+		return err
+	}
+
+	return applyPrivateConfig(c, f.PrivateClusterConfig)
+}
+
+func applyIPAllocation(c *Cluster, in *IPAllocationPolicy) error {
+	if in == nil {
+		return nil
+	}
+
+	p := *in
+
+	// A policy that names secondary ranges or asks for a subnetwork is a
+	// VPC-native request even when useIpAliases was left off.
+	if p.ClusterSecondaryRangeName != "" || p.ServicesSecondaryRangeName != "" || p.CreateSubnetwork ||
+		p.ClusterIPv4CIDRBlock != "" || p.ServicesIPv4CIDRBlock != "" {
+		p.UseIPAliases = true
+	}
+
+	if p.UseIPAliases {
+		p.ClusterIPv4CIDRBlock = defaultIfEmpty(p.ClusterIPv4CIDRBlock, defaultIfEmpty(p.ClusterIPv4CIDR, defaultClusterCIDR))
+		p.ServicesIPv4CIDRBlock = defaultIfEmpty(p.ServicesIPv4CIDRBlock, defaultIfEmpty(p.ServicesIPv4CIDR, defaultServicesCIDR))
+		p.ClusterIPv4CIDR = p.ClusterIPv4CIDRBlock
+		p.ServicesIPv4CIDR = p.ServicesIPv4CIDRBlock
+		p.StackType = defaultIfEmpty(p.StackType, "IPV4")
+
+		if p.CreateSubnetwork && p.SubnetworkName == "" {
+			p.SubnetworkName = "gke-" + c.Name + "-subnet"
+		}
+
+		c.ClusterIPv4CIDR = p.ClusterIPv4CIDRBlock
+		c.ServicesIPv4CIDR = p.ServicesIPv4CIDRBlock
+	}
+
+	c.IPAllocationPolicy = &p
+
+	return nil
+}
+
+func applyPrivateConfig(c *Cluster, in *PrivateClusterConfig) error {
+	if in == nil {
+		return nil
+	}
+
+	p := *in
+
+	if p.MasterIPv4CIDRBlock != "" {
+		prefix, err := netip.ParsePrefix(p.MasterIPv4CIDRBlock)
+		if err != nil || !prefix.Addr().Is4() {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid masterIpv4CidrBlock %q.", p.MasterIPv4CIDRBlock)
+		}
+
+		// GKE reserves the first usable address of the control-plane range for
+		// the private endpoint (base+2 in a /28 peered range).
+		p.PrivateEndpoint = prefix.Masked().Addr().Next().Next().String()
+	}
+
+	if p.EnablePrivateNodes || p.MasterIPv4CIDRBlock != "" {
+		p.PeeringName = "gke-" + c.ID + "-peer"
+	}
+
+	if !p.EnablePrivateEndpoint {
+		p.PublicEndpoint = c.ControlPlaneIP
+	}
+
+	c.PrivateClusterConfig = &p
+
+	return nil
+}
+
+const controlPlaneEndpointsKey = "controlPlaneEndpointsConfig"
+
+// syncAuthorizedNetworks mirrors the authorizedNetworksConfig nested in
+// controlPlaneEndpointsConfig (the form newer Terraform providers send) into
+// the top-level masterAuthorizedNetworksConfig GKE also reports.
+func syncAuthorizedNetworks(c *Cluster) {
+	raw, ok := c.Extra[controlPlaneEndpointsKey]
+	if !ok {
+		return
+	}
+
+	var cp struct {
+		IPEndpointsConfig struct {
+			AuthorizedNetworksConfig *MasterAuthorizedNetworksConfig `json:"authorizedNetworksConfig"`
+		} `json:"ipEndpointsConfig"`
+	}
+
+	if json.Unmarshal(raw, &cp) == nil && cp.IPEndpointsConfig.AuthorizedNetworksConfig != nil {
+		c.MasterAuthorizedNetworksConfig = cp.IPEndpointsConfig.AuthorizedNetworksConfig
+	}
+}
+
+// setControlPlaneEndpoints replaces the stored controlPlaneEndpointsConfig.
+func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
+	extra := make(map[string]json.RawMessage)
+	for k, v := range c.Extra {
+		extra[k] = v
+	}
+
+	extra[controlPlaneEndpointsKey] = raw
+	c.Extra = extra
+
+	syncAuthorizedNetworks(c)
+}
+
+// resolveUpdateVersion resolves a desired master/node version of an update; an
+// empty value means no change.
+func resolveUpdateVersion(requested string) (string, error) {
+	if requested == "" {
+		return "", nil
+	}
+
+	return resolveVersion(requested, "")
+}
+
+// mirrorAuthorizedNetworks writes the top-level masterAuthorizedNetworksConfig
+// back into controlPlaneEndpointsConfig.ipEndpointsConfig.authorizedNetworksConfig
+// so the two representations stay in sync. It is a no-op when the cluster has no
+// controlPlaneEndpointsConfig.
+func mirrorAuthorizedNetworks(c *Cluster) {
+	raw, ok := c.Extra[controlPlaneEndpointsKey]
+	if !ok || c.MasterAuthorizedNetworksConfig == nil {
+		return
+	}
+
+	var cp map[string]json.RawMessage
+	if json.Unmarshal(raw, &cp) != nil {
+		return
+	}
+
+	var ip map[string]json.RawMessage
+	if b := cp["ipEndpointsConfig"]; len(b) > 0 {
+		_ = json.Unmarshal(b, &ip)
+	}
+
+	if ip == nil {
+		ip = map[string]json.RawMessage{}
+	}
+
+	an, err := json.Marshal(c.MasterAuthorizedNetworksConfig)
+	if err != nil {
+		return
+	}
+
+	ip["authorizedNetworksConfig"] = an
+
+	ipb, err := json.Marshal(ip)
+	if err != nil {
+		return
+	}
+
+	cp["ipEndpointsConfig"] = ipb
+
+	out, err := json.Marshal(cp)
+	if err != nil {
+		return
+	}
+
+	extra := make(map[string]json.RawMessage, len(c.Extra))
+	for k, v := range c.Extra {
+		extra[k] = v
+	}
+
+	extra[controlPlaneEndpointsKey] = out
+	c.Extra = extra
+}
