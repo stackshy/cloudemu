@@ -47,6 +47,10 @@ func (h *Handler) IAMChecksWithContext(r *http.Request, s awsauthz.Scope) ([]aws
 
 	rule, ok := iamRules[op]
 	if !ok {
+		rule, ok = policyRule(op)
+	}
+
+	if !ok {
 		return nil, nil, false
 	}
 
@@ -142,6 +146,29 @@ func onDistribution(c *checkSet, op opID) bool {
 func onOAC(c *checkSet, op opID) bool {
 	c.add(action(op), c.oacARN())
 	return true
+}
+
+// onPolicy: the operation's own action on the policy.
+func onPolicy(c *checkSet, op opID) bool {
+	spec, _, _ := policyOp(op)
+	c.add(action(op), c.scope.GlobalARN(serviceName, spec.arnPrefix+c.args.id))
+
+	return true
+}
+
+// policyRule returns the checks of a policy operation: Create and List take no
+// resource, the others act on the policy.
+func policyRule(op opID) (iamRule, bool) {
+	_, verb, ok := policyOp(op)
+	if !ok {
+		return nil, false
+	}
+
+	if verb == verbCreate || verb == verbList {
+		return onAny, true
+	}
+
+	return onPolicy, true
 }
 
 // iamRules maps every operation the handler runs to its checks. Operations
