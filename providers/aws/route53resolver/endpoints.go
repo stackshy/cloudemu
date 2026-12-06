@@ -63,6 +63,10 @@ func ipMatches(cur, want *driver.IPAddress) bool {
 func (m *Mock) CreateResolverEndpoint(
 	_ context.Context, in *driver.CreateResolverEndpointInput,
 ) (*driver.ResolverEndpoint, error) {
+	if err := validateEndpointInput(in); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

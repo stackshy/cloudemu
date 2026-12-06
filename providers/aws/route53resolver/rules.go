@@ -34,6 +34,10 @@ func (m *Mock) CreateResolverRule(
 		}
 	}
 
+	if err := m.validateRuleInput(in); err != nil {
+		return nil, err
+	}
+
 	id := idgen.GenerateID("rslvr-rr-")
 	now := m.now()
 
@@ -122,8 +126,7 @@ func (m *Mock) DeleteResolverRule(_ context.Context, id string) (*driver.Resolve
 
 	for _, a := range m.ruleAssocs.All() {
 		if a.ResolverRuleID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"resolver rule %q still has VPC associations", id)
+			return nil, inUse("resolver rule %q still has VPC associations", id)
 		}
 	}
 

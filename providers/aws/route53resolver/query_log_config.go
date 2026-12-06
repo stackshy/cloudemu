@@ -39,6 +39,10 @@ func (m *Mock) countQLCAssocs(configID string) int32 {
 func (m *Mock) CreateResolverQueryLogConfig(
 	_ context.Context, in *driver.CreateQueryLogConfigInput,
 ) (*driver.QueryLogConfig, error) {
+	if err := validateQLCDestination(in.DestinationARN); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
