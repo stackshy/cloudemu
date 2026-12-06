@@ -41,8 +41,8 @@ func (m *Mock) taggableResource(arn string, write bool) error {
 
 		return subnetGroupNotFound(name)
 	case strings.Contains(arn, ":snapshot:"):
-		// Snapshot names are stored lowercased, as ElastiCache folds them.
-		if m.snapshots.Has(strings.ToLower(name)) {
+		// The caller has folded the name with canonicalTagARN.
+		if m.snapshots.Has(name) {
 			return nil
 		}
 
@@ -50,6 +50,18 @@ func (m *Mock) taggableResource(arn string, write bool) error {
 	default:
 		return newFault(cerrors.NotFound, FaultCacheClusterNotFound, "cache resource %q not found", arn)
 	}
+}
+
+// canonicalTagARN folds the name in a snapshot ARN to lowercase, as
+// ElastiCache stores snapshot names, so every spelling of one snapshot's ARN
+// reaches the same tag set.
+func canonicalTagARN(arn string) string {
+	if i := strings.LastIndex(arn, ":snapshot:"); i >= 0 {
+		head := i + len(":snapshot:")
+		return arn[:head] + strings.ToLower(arn[head:])
+	}
+
+	return arn
 }
 
 // reservedOr resolves a tag target that may be stored or reserved: stored is
@@ -85,6 +97,8 @@ func (m *Mock) seedTags(arn string, tags map[string]string) {
 
 // AddTags adds or overwrites tags on an ElastiCache resource by ARN.
 func (m *Mock) AddTags(_ context.Context, arn string, tags map[string]string) error {
+	arn = canonicalTagARN(arn)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -107,6 +121,8 @@ func (m *Mock) AddTags(_ context.Context, arn string, tags map[string]string) er
 
 // ListTags returns the tags on an ElastiCache resource by ARN.
 func (m *Mock) ListTags(_ context.Context, arn string) (map[string]string, error) {
+	arn = canonicalTagARN(arn)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -124,6 +140,8 @@ func (m *Mock) ListTags(_ context.Context, arn string) (map[string]string, error
 
 // RemoveTags deletes the named tag keys from an ElastiCache resource by ARN.
 func (m *Mock) RemoveTags(_ context.Context, arn string, keys []string) error {
+	arn = canonicalTagARN(arn)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

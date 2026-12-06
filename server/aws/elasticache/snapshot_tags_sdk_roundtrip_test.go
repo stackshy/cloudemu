@@ -3,6 +3,7 @@ package elasticache_test
 import (
 	"context"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -44,12 +45,19 @@ func TestSDKSnapshotTags(t *testing.T) {
 	}
 
 	arn := aws.ToString(snap.Snapshot.ARN)
+
+	// The name in a snapshot ARN is case-insensitive, like the snapshot name.
+	mixed := strings.Replace(arn, ":snapshot:snap1", ":snapshot:Snap1", 1)
+	if got := snapshotTags(t, c, mixed); !reflect.DeepEqual(got, map[string]string{"env": "dev"}) {
+		t.Fatalf("tags via mixed-case ARN = %v", got)
+	}
+
 	if got := snapshotTags(t, c, arn); !reflect.DeepEqual(got, map[string]string{"env": "dev"}) {
 		t.Fatalf("create-time tags = %v", got)
 	}
 
 	if _, err = c.AddTagsToResource(ctx, &awselasticache.AddTagsToResourceInput{
-		ResourceName: aws.String(arn), Tags: []ectypes.Tag{{Key: aws.String("team"), Value: aws.String("core")}},
+		ResourceName: aws.String(mixed), Tags: []ectypes.Tag{{Key: aws.String("team"), Value: aws.String("core")}},
 	}); err != nil {
 		t.Fatalf("AddTagsToResource: %v", err)
 	}
