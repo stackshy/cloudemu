@@ -147,7 +147,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `recoveryservices` | - | [RecoveryServices](./azure/recoveryservices.md) | - | - | 18 |
 | `redisenterprise` | - | [RedisEnterprise](./azure/redisenterprise.md) | - | - | 12 |
 | `relationaldb` | [Redshift](./aws/redshift.md) | [MySQLFlex](./azure/mysqlflex.md) | [AlloyDB](./gcp/alloydb.md) | - | 21 |
-| `resourceexplorer2` | [Resourceexplorer2](./aws/resourceexplorer2.md) | - | - | - | 10 |
+| `resourceexplorer2` | [Resourceexplorer2](./aws/resourceexplorer2.md) | - | - | - | 17 |
 | `resourcegraph` | - | [Resourcegraph](./azure/resourcegraph.md) | - | - | 3 |
 | `resourcegroups` | - | [Resourcegroups](./azure/resourcegroups.md) | - | - | 7 |
 | `resourcegroupstaggingapi` | [Resourcegroupstaggingapi](./aws/resourcegroupstaggingapi.md) | - | - | - | 5 |

@@ -1237,6 +1237,21 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(bedrockagent.New(d.BedrockAgent))
 	}
 
+	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
+	// (/CreateView, /Search, etc.) plus the shared /tags/{ResourceArn} path for
+	// its own ARNs. Must register before S3's catch-all and before EKS, whose
+	// Matches claims every /tags request.
+	if d.ResourceDiscovery != nil {
+		// Prefer the cross-region aggregator when the mux injected one (so Search
+		// spans every live region); otherwise query the per-region engine.
+		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
+		if d.ResourceExplorerLister != nil {
+			rxLister = d.ResourceExplorerLister
+		}
+
+		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
+	}
+
 	// before S3 because S3 is the permissive REST fallback that would
 	// otherwise claim the same path. EKS's Matches predicate is rooted
 	// at /clusters specifically so it doesn't shadow other REST URLs.
@@ -1271,19 +1286,6 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(d.K8sAPI)
 
 		authnOnly[d.K8sAPI] = true
-	}
-
-	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
-	// (/CreateView, /Search, etc.). Must register before S3's catch-all.
-	if d.ResourceDiscovery != nil {
-		// Prefer the cross-region aggregator when the mux injected one (so Search
-		// spans every live region); otherwise query the per-region engine.
-		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
-		if d.ResourceExplorerLister != nil {
-			rxLister = d.ResourceExplorerLister
-		}
-
-		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
 	}
 
 	// Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone, its own

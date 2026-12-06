@@ -16129,13 +16129,22 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "AssociateDefaultView"
+      },
+      {
         "name": "CreateIndex"
       },
       {
         "name": "CreateView"
       },
       {
+        "name": "DeleteIndex"
+      },
+      {
         "name": "DeleteView"
+      },
+      {
+        "name": "DisassociateDefaultView"
       },
       {
         "name": "GetDefaultView"
@@ -16153,10 +16162,22 @@
         "name": "ListResources"
       },
       {
+        "name": "ListTagsForResource"
+      },
+      {
         "name": "ListViews"
       },
       {
         "name": "Search"
+      },
+      {
+        "name": "TagResource"
+      },
+      {
+        "name": "UntagResource"
+      },
+      {
+        "name": "UpdateView"
       }
     ],
     "providers": {

@@ -201,8 +201,15 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		assert.NotEmpty(t, aws.ToString(out.Arn))
 	})
 
-	t.Run("GetDefaultView returns the first created view", func(t *testing.T) {
+	t.Run("GetDefaultView returns the associated view", func(t *testing.T) {
 		created, err := client.CreateView(ctx, &rex.CreateViewInput{ViewName: aws.String("default-probe")})
+		require.NoError(t, err)
+
+		empty, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})
+		require.NoError(t, err)
+		assert.Empty(t, aws.ToString(empty.ViewArn), "CreateView must not auto-associate a default view")
+
+		_, err = client.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: created.View.ViewArn})
 		require.NoError(t, err)
 
 		got, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})

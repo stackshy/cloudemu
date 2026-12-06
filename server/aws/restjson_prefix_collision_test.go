@@ -67,7 +67,8 @@ var restJSONTopLevelPrefixes = map[string][]string{
 	},
 	"resourceexplorer2": {
 		"CreateView", "DeleteView", "ListViews", "GetView", "Search", "ListResources",
-		"ListIndexes", "GetIndex", "CreateIndex", "GetDefaultView",
+		"ListIndexes", "GetIndex", "CreateIndex", "GetDefaultView", "AssociateDefaultView",
+		"DisassociateDefaultView", "UpdateView", "DeleteIndex", "tags",
 	},
 }
 
@@ -80,7 +81,7 @@ var sharedTopLevelPrefixes = map[string]map[string]bool{
 	// The generic /tags/{ResourceArn} REST surface is shared: each handler
 	// claims it only for ARNs it owns, so tag requests fall through to the
 	// owning service.
-	"tags": {"eks": true, "guardduty": true, "vpclattice": true, "bedrockagent": true, "bedrockagentruntime": true},
+	"tags": {"eks": true, "guardduty": true, "vpclattice": true, "resourceexplorer2": true, "bedrockagent": true, "bedrockagentruntime": true},
 	// bedrock-agent-runtime shares the /agents and /knowledgebases roots with
 	// the bedrock-agent control plane, matching only the runtime suffixes; it
 	// registers first so its more-specific Matches wins.
