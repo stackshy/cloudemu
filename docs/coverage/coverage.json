@@ -7903,6 +7903,18 @@
         "name": "RunJobFlow"
       },
       {
+        "name": "SetKeepJobFlowAliveWhenNoSteps"
+      },
+      {
+        "name": "SetTerminationProtection"
+      },
+      {
+        "name": "SetUnhealthyNodeReplacement"
+      },
+      {
+        "name": "SetVisibleToAllUsers"
+      },
+      {
         "name": "TerminateJobFlows"
       }
     ],
