@@ -137,6 +137,25 @@ func TestALBMetricsEmitted(t *testing.T) {
 	}
 }
 
+func TestEmptyTypePublishesApplicationMetrics(t *testing.T) {
+	e := newMetricsEnv()
+
+	lb, err := e.m.CreateLoadBalancer(context.Background(), driver.LBConfig{Name: "untyped-lb", Scheme: "internet-facing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	lbDims := map[string]string{"LoadBalancer": arnSuffix(lb.ARN, "loadbalancer/", false)}
+
+	if got := len(e.points(t, "AWS/ApplicationELB", "RequestCount", lbDims)); got != backfillPoints {
+		t.Errorf("RequestCount points = %d, want %d", got, backfillPoints)
+	}
+
+	if len(e.points(t, "AWS/NetworkELB", "ActiveFlowCount", lbDims)) != 0 {
+		t.Error("an untyped LB must not publish under AWS/NetworkELB")
+	}
+}
+
 func TestNLBMetricsEmitted(t *testing.T) {
 	e := newMetricsEnv()
 	lb, tg := e.setup(t, "network", "TCP")

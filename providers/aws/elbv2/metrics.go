@@ -116,7 +116,7 @@ func (m *Mock) markSampled(lbARN string, at time.Time) {
 // a load balancer type, or "" for a type that publishes none.
 func lbMetricsNamespace(lbType string) (string, []lbMetric) {
 	switch lbType {
-	case lbTypeApplication:
+	case lbTypeApplication, "":
 		return namespaceALB, albMetrics
 	case lbTypeNetwork:
 		return namespaceNLB, nlbMetrics
