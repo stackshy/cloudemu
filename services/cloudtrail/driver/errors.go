@@ -6,6 +6,7 @@ package driver
 const (
 	ExTrailNotFound            = "TrailNotFoundException"
 	ExTrailAlreadyExists       = "TrailAlreadyExistsException"
+	ExS3BucketDoesNotExist     = "S3BucketDoesNotExistException"
 	ExInvalidTrailName         = "InvalidTrailNameException"
 	ExEventDataStoreNotFound   = "EventDataStoreNotFoundException"
 	ExEventDataStoreAlreadyEx  = "EventDataStoreAlreadyExistsException"

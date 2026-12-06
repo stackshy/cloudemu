@@ -562,6 +562,8 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	// S3 event notifications deliver to their configured targets: SQS queues,
 	// SNS topics, and Lambda functions.
 	p.S3.SetSQSDeliverer(p.SQS)
+	// CreateTrail checks that its delivery bucket exists.
+	p.CloudTrail.SetBucketLookup(p.S3)
 	p.S3.SetSNSPublisher(p.SNS)
 	p.S3.SetLambdaInvoker(p.Lambda)
 	// DynamoDB Streams -> Lambda: writes to a stream-enabled table invoke the

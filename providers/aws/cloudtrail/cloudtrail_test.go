@@ -473,7 +473,10 @@ func TestQueryLifecycle(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	id, err := m.StartQuery(ctx, "eds", "", "", "SELECT * FROM x")
+	eds, err := m.CreateEventDataStore(ctx, driver.CreateEventDataStoreInput{Name: "q-eds"})
+	require.NoError(t, err)
+
+	id, err := m.StartQuery(ctx, eds.ARN, "", "", "SELECT * FROM x")
 	require.NoError(t, err)
 
 	q, err := m.DescribeQuery(ctx, "eds", id, "")
@@ -512,7 +515,10 @@ func TestConcurrentCancelQueryAndRead(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
 
-	id, err := m.StartQuery(ctx, "eds-1", "SELECT 1", "", "")
+	eds, err := m.CreateEventDataStore(ctx, driver.CreateEventDataStoreInput{Name: "q-eds"})
+	require.NoError(t, err)
+
+	id, err := m.StartQuery(ctx, eds.ARN, "SELECT 1", "", "")
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup

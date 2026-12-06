@@ -70,6 +70,10 @@ func TestRecordsRESTManagementEvents(t *testing.T) {
 	must("PutBucketCors", err)
 	_, err = s3c.DeleteBucketCors(ctx, &awss3.DeleteBucketCorsInput{Bucket: aws.String("audited")})
 	must("DeleteBucketCors", err)
+	_, err = s3c.PutBucketAccelerateConfiguration(ctx, &awss3.PutBucketAccelerateConfigurationInput{
+		Bucket: aws.String("audited"), AccelerateConfiguration: &awss3types.AccelerateConfiguration{Status: awss3types.BucketAccelerateStatusEnabled},
+	})
+	must("PutBucketAccelerateConfiguration", err)
 	_, err = s3c.HeadBucket(ctx, &awss3.HeadBucketInput{Bucket: aws.String("audited")})
 	must("HeadBucket", err)
 	_, err = s3c.ListObjectsV2(ctx, &awss3.ListObjectsV2Input{Bucket: aws.String("audited")})
@@ -125,16 +129,17 @@ func TestRecordsRESTManagementEvents(t *testing.T) {
 	}
 
 	want := map[string]recordedEvent{
-		"CreateBucket":      {"s3.amazonaws.com", "false"},
-		"PutBucketPolicy":   {"s3.amazonaws.com", "false"},
-		"PutBucketCors":     {"s3.amazonaws.com", "false"},
-		"DeleteBucketCors":  {"s3.amazonaws.com", "false"},
-		"CreateFunction":    {"lambda.amazonaws.com", "false"},
-		"GetFunction":       {"lambda.amazonaws.com", "true"},
-		"CreateHostedZone":  {"route53.amazonaws.com", "false"},
-		"CreateCluster":     {"eks.amazonaws.com", "false"},
-		"CreateRestApi":     {"apigateway.amazonaws.com", "false"},
-		"ListDistributions": {"cloudfront.amazonaws.com", "true"},
+		"CreateBucket":               {"s3.amazonaws.com", "false"},
+		"PutBucketPolicy":            {"s3.amazonaws.com", "false"},
+		"PutBucketCors":              {"s3.amazonaws.com", "false"},
+		"DeleteBucketCors":           {"s3.amazonaws.com", "false"},
+		"PutAccelerateConfiguration": {"s3.amazonaws.com", "false"},
+		"CreateFunction":             {"lambda.amazonaws.com", "false"},
+		"GetFunction":                {"lambda.amazonaws.com", "true"},
+		"CreateHostedZone":           {"route53.amazonaws.com", "false"},
+		"CreateCluster":              {"eks.amazonaws.com", "false"},
+		"CreateRestApi":              {"apigateway.amazonaws.com", "false"},
+		"ListDistributions":          {"cloudfront.amazonaws.com", "true"},
 	}
 
 	for name, w := range want {

@@ -2570,3 +2570,10 @@ func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
 
 	return nil
 }
+
+// BucketExists reports whether a bucket with this name exists.
+func (m *Mock) BucketExists(name string) bool {
+	_, ok := m.buckets.Get(name)
+
+	return ok
+}

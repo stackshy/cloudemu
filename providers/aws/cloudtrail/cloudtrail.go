@@ -101,7 +101,19 @@ type Mock struct {
 	eventsMu sync.RWMutex
 	events   []driver.Event
 
+	buckets BucketLookup
+
 	opts *config.Options
+}
+
+// BucketLookup lets CreateTrail check that the delivery bucket exists.
+type BucketLookup interface {
+	BucketExists(name string) bool
+}
+
+// SetBucketLookup wires S3 in. Without it the bucket name is not checked.
+func (m *Mock) SetBucketLookup(b BucketLookup) {
+	m.buckets = b
 }
 
 // New creates a new CloudTrail mock with the given configuration options.
