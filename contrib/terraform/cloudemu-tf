@@ -136,6 +136,7 @@ provider "aws" {
     route53                  = "$endpoint"
     route53resolver          = "$endpoint"
     s3                       = "$endpoint"
+    s3control                = "$endpoint"
     sagemaker                = "$endpoint"
     scheduler                = "$endpoint"
     secretsmanager           = "$endpoint"

@@ -75,6 +75,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/aws/route53"
 	route53resolversrv "github.com/stackshy/cloudemu/v2/server/aws/route53resolver"
 	"github.com/stackshy/cloudemu/v2/server/aws/s3"
+	"github.com/stackshy/cloudemu/v2/server/aws/s3control"
 	sagemakersrv "github.com/stackshy/cloudemu/v2/server/aws/sagemaker"
 	savingsplanssrv "github.com/stackshy/cloudemu/v2/server/aws/savingsplans"
 	secretsmanagersrv "github.com/stackshy/cloudemu/v2/server/aws/secretsmanager"
@@ -1302,6 +1303,9 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	if d.S3 != nil {
+		// S3 Control tagging shares the bucket driver. Its /v20180820/tags/
+		// paths would otherwise be read by the S3 fallback as a bucket.
+		srv.Register(s3control.New(d.S3))
 		srv.Register(s3.New(d.S3))
 	}
 
