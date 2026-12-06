@@ -18,6 +18,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type cloudfrontSnapshot struct {
 	Distributions        json.RawMessage                           `json:"distributions,omitempty"`
 	OriginAccessControls json.RawMessage                           `json:"originAccessControls,omitempty"`
+	Policies             json.RawMessage                           `json:"policies,omitempty"`
 	Invalidations        map[string]map[string]driver.Invalidation `json:"invalidations,omitempty"`
 	Seq                  int64                                     `json:"seq,omitempty"`
 }
@@ -35,7 +36,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("cloudfront: snapshot origin access controls: %w", err)
 	}
 
+	policies, err := m.policies.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("cloudfront: snapshot policies: %w", err)
+	}
+
 	snap := cloudfrontSnapshot{
+		Policies:             policies,
 		Distributions:        dists,
 		OriginAccessControls: oacs,
 		Invalidations:        m.snapshotInvalidations(),
@@ -91,6 +98,12 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if len(snap.OriginAccessControls) != 0 {
 		if err := m.oacs.LoadSnapshot(snap.OriginAccessControls); err != nil {
 			return fmt.Errorf("cloudfront: restore origin access controls: %w", err)
+		}
+	}
+
+	if len(snap.Policies) != 0 {
+		if err := m.policies.LoadSnapshot(snap.Policies); err != nil {
+			return fmt.Errorf("cloudfront: restore policies: %w", err)
 		}
 	}
 

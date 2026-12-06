@@ -54,6 +54,10 @@ type Mock struct {
 	dists *memstore.Store[driver.Distribution]
 	// oacs holds origin access controls by id, guarded by mu like dists.
 	oacs *memstore.Store[driver.OriginAccessControl]
+	// policies holds custom cache, origin request and response headers policies
+	// by id, guarded by mu. managed holds the read-only AWS managed policies.
+	policies *memstore.Store[driver.Policy]
+	managed  []driver.Policy
 
 	// invMu guards the per-distribution invalidation maps.
 	invMu sync.Mutex
@@ -71,6 +75,8 @@ func New(opts *config.Options) *Mock {
 		opts:          opts,
 		dists:         memstore.New[driver.Distribution](),
 		oacs:          memstore.New[driver.OriginAccessControl](),
+		policies:      memstore.New[driver.Policy](),
+		managed:       managedPolicies(),
 		invalidations: map[string]map[string]driver.Invalidation{},
 	}
 }
@@ -150,7 +156,7 @@ func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributi
 		}
 	}
 
-	if err := m.checkOACRefs(in.ConfigXML); err != nil {
+	if err := m.checkConfigRefs(in.ConfigXML); err != nil {
 		return nil, err
 	}
 
@@ -175,6 +181,16 @@ func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributi
 	m.dists.Set(id, dist)
 
 	return distPtr(&dist), nil
+}
+
+// checkConfigRefs validates the origin access control and policy ids a
+// distribution config names. The caller holds m.mu.
+func (m *Mock) checkConfigRefs(configXML []byte) error {
+	if err := m.checkOACRefs(configXML); err != nil {
+		return err
+	}
+
+	return m.checkPolicyRefs(configXML)
 }
 
 // GetDistribution returns a distribution by id.
@@ -210,7 +226,7 @@ func (m *Mock) UpdateDistribution(_ context.Context, in *driver.UpdateDistributi
 		return nil, driver.ErrCallerReferenceImmutable
 	}
 
-	if err := m.checkOACRefs(in.ConfigXML); err != nil {
+	if err := m.checkConfigRefs(in.ConfigXML); err != nil {
 		return nil, err
 	}
 

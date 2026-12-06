@@ -26,6 +26,16 @@
 //	DELETE /2020-05-31/origin-access-control/{Id}       DeleteOriginAccessControl (If-Match)
 //	GET    /2020-05-31/origin-access-control/{Id}/config   GetOriginAccessControlConfig
 //	PUT    /2020-05-31/origin-access-control/{Id}/config   UpdateOriginAccessControl (If-Match)
+//	POST   /2020-05-31/cache-policy                     CreateCachePolicy
+//	GET    /2020-05-31/cache-policy                     ListCachePolicies (Marker, MaxItems, Type)
+//	GET    /2020-05-31/cache-policy/{Id}                GetCachePolicy
+//	DELETE /2020-05-31/cache-policy/{Id}                DeleteCachePolicy (If-Match)
+//	GET    /2020-05-31/cache-policy/{Id}/config         GetCachePolicyConfig
+//	PUT    /2020-05-31/cache-policy/{Id}                UpdateCachePolicy (If-Match)
+//
+// The origin-request-policy and response-headers-policy paths serve the same
+// six operations for OriginRequestPolicy and ResponseHeadersPolicy.
+//
 //	GET    /2020-05-31/tagging?Resource=<arn>           ListTagsForResource
 //	POST   /2020-05-31/tagging?Operation=Tag&Resource=<arn>     TagResource
 //	POST   /2020-05-31/tagging?Operation=Untag&Resource=<arn>   UntagResource
@@ -37,6 +47,9 @@ import (
 
 	cfdriver "github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
+
+// apiPrefix roots the CloudFront 2020-05-31 REST API.
+const apiPrefix = "/2020-05-31"
 
 // distPrefix roots every CloudFront distribution REST URL.
 const distPrefix = "/2020-05-31/distribution"
@@ -82,6 +95,10 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 // swallowed by the catch-all.
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
+
+	if _, _, ok := policySpecFor(p); ok {
+		return true
+	}
 
 	return p == distPrefix || p == oacPrefix || strings.HasPrefix(p, oacPrefix+"/") ||
 		strings.HasPrefix(p, distPrefix+"/") ||
@@ -150,7 +167,7 @@ func (h *Handler) serveOAC(w http.ResponseWriter, r *http.Request, op opID, id s
 	case opDeleteOriginAccessControl:
 		h.deleteOriginAccessControl(w, r, id)
 	default:
-		return false
+		return h.servePolicy(w, r, op, id)
 	}
 
 	return true

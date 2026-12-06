@@ -83,6 +83,10 @@ func classify(r *http.Request) (opID, opArgs) {
 		return classifyTagging(r)
 	}
 
+	if spec, tail, ok := policySpecFor(p); ok {
+		return classifyPolicy(spec, r.Method, tail)
+	}
+
 	if p == oacPrefix || strings.HasPrefix(p, oacPrefix+"/") {
 		return classifyOAC(r.Method, strings.Trim(strings.TrimPrefix(p, oacPrefix), "/"))
 	}
