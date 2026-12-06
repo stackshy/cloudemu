@@ -29,6 +29,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // providerName is the ARM provider this handler serves.
@@ -64,7 +65,14 @@ type Handler struct {
 	// references an existing NIC. It is optional: a nil net (or one that does
 	// not implement AzureNetworkInterfaces) skips the existence check.
 	net netdriver.Networking
+	// keyVault validates a disk encryption set's key vault and key. It is
+	// optional: nil skips the check.
+	keyVault secretsdriver.Secrets
 }
+
+// SetKeyVault wires the Key Vault driver a disk encryption set's activeKey is
+// validated against. Without it the key reference is stored unchecked.
+func (h *Handler) SetKeyVault(kv secretsdriver.Secrets) { h.keyVault = kv }
 
 // New returns a virtualMachines handler backed by c. net is the networking
 // driver used to validate networkProfile NIC references; pass nil to disable
@@ -86,7 +94,8 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets:
+	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
+		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets:
 		return true
 	}
 
@@ -113,8 +122,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rp.ResourceType == resourceTypeAvailabilitySets {
+	switch rp.ResourceType {
+	case resourceTypeAvailabilitySets:
 		h.serveAvailabilitySet(w, r, rp)
+		return
+	case resourceTypeProximityPlacementGroups:
+		h.serveProximityPlacementGroup(w, r, rp)
+		return
+	case resourceTypeDiskEncryptionSets:
+		h.serveDiskEncryptionSet(w, r, rp)
 		return
 	}
 

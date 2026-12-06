@@ -461,6 +461,8 @@ func New(d Drivers) http.Handler {
 	// blocked by the attached-NIC guard.
 	if d.VirtualMachines != nil {
 		vmHandler = virtualmachines.New(d.VirtualMachines, d.Network)
+		// A disk encryption set's activeKey is validated against Key Vault.
+		vmHandler.SetKeyVault(d.KeyVault)
 	}
 
 	if d.Network != nil {

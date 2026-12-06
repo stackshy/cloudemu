@@ -928,6 +928,81 @@ type AzureAvailabilitySets interface {
 	DeleteAvailabilitySet(ctx context.Context, subscription, resourceGroup, name string) error
 }
 
+// AzureProximityPlacementGroup is a Microsoft.Compute/proximityPlacementGroups
+// resource.
+type AzureProximityPlacementGroup struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	Zones         []string
+	// Type is "Standard" or "Ultra".
+	Type string
+	// VMSizes is the intent.vmSizes list the group was created for.
+	VMSizes []string
+}
+
+// AzureProximityPlacementGroups is an optional Azure-only capability for
+// proximity placement groups. Only the Azure VM mock implements it.
+type AzureProximityPlacementGroups interface {
+	// PutProximityPlacementGroup creates or replaces the group. An unknown
+	// group type is InvalidArgument.
+	PutProximityPlacementGroup(
+		ctx context.Context, ppg AzureProximityPlacementGroup,
+	) (*AzureProximityPlacementGroup, error)
+	GetProximityPlacementGroup(
+		ctx context.Context, subscription, resourceGroup, name string,
+	) (*AzureProximityPlacementGroup, error)
+	// ListProximityPlacementGroups lists the groups of a subscription,
+	// narrowed to one resource group when resourceGroup is set.
+	ListProximityPlacementGroups(
+		ctx context.Context, subscription, resourceGroup string,
+	) ([]AzureProximityPlacementGroup, error)
+	DeleteProximityPlacementGroup(ctx context.Context, subscription, resourceGroup, name string) error
+}
+
+// AzureDiskEncryptionKey is a Key Vault key reference of a disk encryption set.
+type AzureDiskEncryptionKey struct {
+	KeyURL        string
+	SourceVaultID string
+}
+
+// AzureDiskEncryptionSet is a Microsoft.Compute/diskEncryptionSets resource.
+type AzureDiskEncryptionSet struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	// Identity is the resolved managed identity (system-assigned ids are
+	// minted by the provider); nil when the set has none.
+	Identity       *ManagedIdentity
+	EncryptionType string
+	ActiveKey      AzureDiskEncryptionKey
+	// RotationToLatestKeyVersionEnabled makes the set follow the key's latest
+	// version.
+	RotationToLatestKeyVersionEnabled bool
+	FederatedClientID                 string
+}
+
+// AzureDiskEncryptionSets is an optional Azure-only capability for disk
+// encryption sets. Only the Azure VM mock implements it.
+type AzureDiskEncryptionSets interface {
+	// PutDiskEncryptionSet creates or replaces the set and resolves its
+	// identity. An unknown encryption type is InvalidArgument.
+	PutDiskEncryptionSet(ctx context.Context, des AzureDiskEncryptionSet) (*AzureDiskEncryptionSet, error)
+	GetDiskEncryptionSet(
+		ctx context.Context, subscription, resourceGroup, name string,
+	) (*AzureDiskEncryptionSet, error)
+	// ListDiskEncryptionSets lists the sets of a subscription, narrowed to one
+	// resource group when resourceGroup is set.
+	ListDiskEncryptionSets(
+		ctx context.Context, subscription, resourceGroup string,
+	) ([]AzureDiskEncryptionSet, error)
+	DeleteDiskEncryptionSet(ctx context.Context, subscription, resourceGroup, name string) error
+}
+
 // KeyPairGenerator is an optional Azure-only capability for the ARM
 // sshPublicKeys generateKeyPair action, which generates a fresh RSA key pair
 // server-side, stores the public key on the resource, and returns both the
