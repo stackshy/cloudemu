@@ -358,7 +358,10 @@ func (h *Handler) serveInstanceAction(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	if r.Method != http.MethodPost {
+	// updateShieldedInstanceConfig is the one instance verb the compute API
+	// exposes as PATCH; every other verb is POST.
+	isShieldedPatch := r.Method == http.MethodPatch && strings.EqualFold(rp.Action, "updateShieldedInstanceConfig")
+	if r.Method != http.MethodPost && !isShieldedPatch {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
@@ -413,6 +416,10 @@ func (h *Handler) dispatchInstanceMutationVerb(w http.ResponseWriter, r *http.Re
 		h.deleteAccessConfig(w, r, rp)
 	case "setdeletionprotection":
 		h.setDeletionProtection(w, r, rp)
+	case "setscheduling":
+		h.setScheduling(w, r, rp)
+	case "updateshieldedinstanceconfig":
+		h.updateShieldedInstanceConfig(w, r, rp)
 	default:
 		writeNotImplemented(w, "action: "+rp.Action)
 	}
