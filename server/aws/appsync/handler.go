@@ -2,7 +2,7 @@
 // awsRestjson1) as a server.Handler. Point the real
 // aws-sdk-go-v2/service/appsync client (or the `aws appsync` CLI, or the
 // aws_appsync_* Terraform resources) at a Server registered with this handler
-// and the GraphQL-API, data-source, and API-key operations work end-to-end
+// and the GraphQL-API, data-source, API-key, schema, type, and resolver operations work end-to-end
 // against an in-memory driver.
 //
 // AppSync routes by HTTP verb + path under the /v1/ prefix (e.g.
@@ -34,6 +34,21 @@ const (
 const (
 	segDataSources = "datasources"
 	segAPIKeys     = "apikeys"
+	segSchemaMake  = "schemacreation"
+	segSchema      = "schema"
+	segTypes       = "types"
+	segFunctions   = "functions"
+	segResolvers   = "resolvers"
+)
+
+// Response object keys shared by the schema and resolver handlers.
+const (
+	keyStatus    = "status"
+	keyType      = "type"
+	keyName      = "name"
+	keyResolver  = "resolver"
+	keyResolvers = "resolvers"
+	keyTypeName  = "typeName"
 )
 
 // Handler serves AWS AppSync requests against a driver.
@@ -109,6 +124,14 @@ func (h *Handler) serveAPIs(w http.ResponseWriter, r *http.Request, rest []strin
 		h.serveDataSources(w, r, apiID, rest[2:])
 	case segAPIKeys:
 		h.serveAPIKeys(w, r, apiID, rest[2:])
+	case segSchemaMake:
+		h.serveSchemaCreation(w, r, apiID)
+	case segSchema:
+		h.serveIntrospection(w, r, apiID)
+	case segTypes:
+		h.serveTypes(w, r, apiID, rest[2:])
+	case segFunctions:
+		h.serveFunctions(w, r, apiID, rest[2:])
 	default:
 		notFoundPath(w, r.URL.Path)
 	}

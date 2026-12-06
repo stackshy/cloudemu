@@ -1265,6 +1265,12 @@
         "name": "CreateGraphqlAPI"
       },
       {
+        "name": "CreateResolver"
+      },
+      {
+        "name": "CreateType"
+      },
+      {
         "name": "DeleteAPIKey"
       },
       {
@@ -1274,10 +1280,28 @@
         "name": "DeleteGraphqlAPI"
       },
       {
+        "name": "DeleteResolver"
+      },
+      {
+        "name": "DeleteType"
+      },
+      {
         "name": "GetDataSource"
       },
       {
         "name": "GetGraphqlAPI"
+      },
+      {
+        "name": "GetIntrospectionSchema"
+      },
+      {
+        "name": "GetResolver"
+      },
+      {
+        "name": "GetSchemaCreationStatus"
+      },
+      {
+        "name": "GetType"
       },
       {
         "name": "ListAPIKeys"
@@ -1289,7 +1313,19 @@
         "name": "ListGraphqlAPIs"
       },
       {
+        "name": "ListResolvers"
+      },
+      {
+        "name": "ListResolversByFunction"
+      },
+      {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ListTypes"
+      },
+      {
+        "name": "StartSchemaCreation"
       },
       {
         "name": "TagResource"
@@ -1305,6 +1341,62 @@
       },
       {
         "name": "UpdateGraphqlAPI"
+      },
+      {
+        "name": "UpdateResolver"
+      },
+      {
+        "name": "UpdateType"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "SchemaAndResolvers",
+        "doc": "SchemaAndResolvers is the GraphQL schema and resolver surface of AppSync.",
+        "operations": [
+          {
+            "name": "CreateResolver"
+          },
+          {
+            "name": "CreateType"
+          },
+          {
+            "name": "DeleteResolver"
+          },
+          {
+            "name": "DeleteType"
+          },
+          {
+            "name": "GetIntrospectionSchema"
+          },
+          {
+            "name": "GetResolver"
+          },
+          {
+            "name": "GetSchemaCreationStatus"
+          },
+          {
+            "name": "GetType"
+          },
+          {
+            "name": "ListResolvers"
+          },
+          {
+            "name": "ListResolversByFunction"
+          },
+          {
+            "name": "ListTypes"
+          },
+          {
+            "name": "StartSchemaCreation"
+          },
+          {
+            "name": "UpdateResolver"
+          },
+          {
+            "name": "UpdateType"
+          }
+        ]
       }
     ],
     "providers": {
