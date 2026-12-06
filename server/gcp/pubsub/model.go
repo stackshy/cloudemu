@@ -115,6 +115,7 @@ type Handler struct {
 	topics    map[string]*topicState
 	subs      map[string]*subState
 	snapshots map[string]*snapState
+	schemas   map[string]*schemaState
 
 	// pushDeliverer POSTs the push envelope to a push subscription's endpoint on
 	// publish; defaulted to a real-HTTP deliverer so push works in production.
@@ -138,6 +139,7 @@ func New(mq mqdriver.MessageQueue, defaultProject string) *Handler {
 		topics:         make(map[string]*topicState),
 		subs:           make(map[string]*subState),
 		snapshots:      make(map[string]*snapState),
+		schemas:        make(map[string]*schemaState),
 		pushDeliverer:  newHTTPPushDeliverer(),
 	}
 

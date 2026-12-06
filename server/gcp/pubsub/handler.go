@@ -40,6 +40,7 @@ const (
 	resTopics        = "topics"
 	resSubscriptions = "subscriptions"
 	resSnapshots     = "snapshots"
+	resSchemas       = "schemas"
 
 	verbGetIamPolicy       = "getIamPolicy"
 	verbSetIamPolicy       = "setIamPolicy"
@@ -73,7 +74,7 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	t, _ := splitColon(parts[1])
 
-	return t == resTopics || t == resSubscriptions || t == resSnapshots
+	return t == resTopics || t == resSubscriptions || t == resSnapshots || t == resSchemas
 }
 
 // ServeHTTP routes by URL shape.
@@ -87,6 +88,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	project := parts[0]
 	r = r.WithContext(projectctx.WithProject(r.Context(), project))
 	bareType, typeAction := splitColon(parts[1])
+
+	if bareType == resSchemas {
+		h.serveSchemas(w, r, project, parts, typeAction)
+		return
+	}
 
 	if len(parts) == partsTypeOnly {
 		if typeAction != "" {
@@ -186,6 +192,10 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, project, n
 	var body topic
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
+		return
+	}
+
+	if rejectBadID(w, "topic", name) {
 		return
 	}
 
@@ -335,6 +345,11 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 
 	if _, err := h.findQueueByName(r, name); err != nil {
 		writeErr(w, err)
+		return
+	}
+
+	if msg := validatePublish(req.Messages); msg != "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
 		return
 	}
 
