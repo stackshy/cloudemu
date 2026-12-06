@@ -45,12 +45,12 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 		t.Fatalf("after create: gitVersion %q minor %q, want v%s / 30+", git, minor, StubMasterVer)
 	}
 
-	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{MasterVersion: "1.31.1-gke.0"}); err != nil {
+	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{MasterVersion: "1.31.4-gke.1256000"}); err != nil {
 		t.Fatalf("UpdateCluster: %v", err)
 	}
 
-	if git, minor := dataPlaneVersion(t, api, uid); git != "v1.31.1-gke.0" || minor != "31+" {
-		t.Fatalf("after upgrade: gitVersion %q minor %q, want v1.31.1-gke.0 / 31+", git, minor)
+	if git, minor := dataPlaneVersion(t, api, uid); git != "v1.31.4-gke.1256000" || minor != "31+" {
+		t.Fatalf("after upgrade: gitVersion %q minor %q, want v1.31.4-gke.1256000 / 31+", git, minor)
 	}
 
 	// An update that leaves the master alone keeps /version.
@@ -58,7 +58,7 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 		t.Fatalf("UpdateCluster logging: %v", err)
 	}
 
-	if git, _ := dataPlaneVersion(t, api, uid); git != "v1.31.1-gke.0" {
+	if git, _ := dataPlaneVersion(t, api, uid); git != "v1.31.4-gke.1256000" {
 		t.Fatalf("after unrelated update: gitVersion %q", git)
 	}
 }

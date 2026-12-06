@@ -3,6 +3,7 @@ package gke
 import (
 	"encoding/json"
 	"net/netip"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -36,6 +37,8 @@ var channelDefaults = map[string]string{ //nolint:gochecknoglobals // read-only 
 	ChannelStable:   versionStable,
 	ChannelExtended: versionExtended,
 }
+
+var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|3\d)\.\d+-gke\.\d+$`)
 
 // ValidVersions returns the versions getServerConfig advertises, newest first.
 func ValidVersions() []string { return append([]string(nil), validVersions...) }
@@ -161,6 +164,11 @@ func resolveVersion(requested, channel string) (string, error) {
 		if v == requested || strings.HasPrefix(v, requested+".") || strings.HasPrefix(v, requested+"-") {
 			return v, nil
 		}
+	}
+
+	// Any real-shaped GKE patch version (1.31.4-gke.1256000) is accepted as given.
+	if patchVersionRE.MatchString(requested) {
+		return requested, nil
 	}
 
 	return "", cerrors.Newf(cerrors.InvalidArgument, "Master version %q is unsupported.", requested)
