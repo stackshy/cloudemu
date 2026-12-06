@@ -48,7 +48,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
-| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 11 |
+| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 16 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
 | `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |

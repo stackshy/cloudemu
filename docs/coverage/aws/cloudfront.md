@@ -3,21 +3,26 @@
 
 AWS's `cloudfront` service · portable interface `driver.CloudFront` · [AWS index](./README.md)
 
-## Operations (11)
+## Operations (16)
 
 | Operation | Description |
 | --- | --- |
 | `CreateDistribution` | Distributions. |
 | `CreateInvalidation` | Invalidations (synchronous: every invalidation is Completed immediately). |
+| `CreateOriginAccessControl` | Origin access controls. Update and delete are guarded by an If-Match ETag; |
 | `DeleteDistribution` |  |
+| `DeleteOriginAccessControl` |  |
 | `GetDistribution` |  |
 | `GetInvalidation` |  |
+| `GetOriginAccessControl` |  |
 | `ListDistributions` |  |
 | `ListInvalidations` |  |
+| `ListOriginAccessControls` | ListOriginAccessControls returns up to maxItems controls after the one |
 | `ListTagsForResource` | Tags (ARN-keyed). |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateDistribution` |  |
+| `UpdateOriginAccessControl` |  |
 
 ## Not in scope
 

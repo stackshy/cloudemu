@@ -237,6 +237,16 @@ func codeFor(err error) errCode {
 		return errCode{http.StatusConflict, "DistributionNotDisabled"}
 	case errors.Is(err, cfdriver.ErrCallerReferenceImmutable):
 		return errCode{http.StatusBadRequest, "IllegalUpdate"}
+	case errors.Is(err, cfdriver.ErrNoSuchOriginAccessControl):
+		return errCode{http.StatusNotFound, "NoSuchOriginAccessControl"}
+	case errors.Is(err, cfdriver.ErrOriginAccessControlAlreadyExists):
+		return errCode{http.StatusConflict, "OriginAccessControlAlreadyExists"}
+	case errors.Is(err, cfdriver.ErrOriginAccessControlInUse):
+		return errCode{http.StatusConflict, "OriginAccessControlInUse"}
+	case errors.Is(err, cfdriver.ErrInvalidOriginAccessControl):
+		return errCode{http.StatusBadRequest, "InvalidOriginAccessControl"}
+	case errors.Is(err, cfdriver.ErrInvalidArgument):
+		return errCode{http.StatusBadRequest, "InvalidArgument"}
 	case errors.Is(err, cfdriver.ErrNoSuchResource):
 		return errCode{http.StatusNotFound, "NoSuchResource"}
 	default:

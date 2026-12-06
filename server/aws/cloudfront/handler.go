@@ -20,6 +20,12 @@
 //	POST   /2020-05-31/distribution/{Id}/invalidation   CreateInvalidation
 //	GET    /2020-05-31/distribution/{Id}/invalidation   ListInvalidations
 //	GET    /2020-05-31/distribution/{Id}/invalidation/{InvId}   GetInvalidation
+//	POST   /2020-05-31/origin-access-control            CreateOriginAccessControl
+//	GET    /2020-05-31/origin-access-control            ListOriginAccessControls (Marker, MaxItems)
+//	GET    /2020-05-31/origin-access-control/{Id}       GetOriginAccessControl
+//	DELETE /2020-05-31/origin-access-control/{Id}       DeleteOriginAccessControl (If-Match)
+//	GET    /2020-05-31/origin-access-control/{Id}/config   GetOriginAccessControlConfig
+//	PUT    /2020-05-31/origin-access-control/{Id}/config   UpdateOriginAccessControl (If-Match)
 //	GET    /2020-05-31/tagging?Resource=<arn>           ListTagsForResource
 //	POST   /2020-05-31/tagging?Operation=Tag&Resource=<arn>     TagResource
 //	POST   /2020-05-31/tagging?Operation=Untag&Resource=<arn>   UntagResource
@@ -77,7 +83,7 @@ func New(d cfdriver.CloudFront, opts ...Option) *Handler {
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
-	return p == distPrefix ||
+	return p == distPrefix || p == oacPrefix || strings.HasPrefix(p, oacPrefix+"/") ||
 		strings.HasPrefix(p, distPrefix+"/") ||
 		p == taggingPrefix ||
 		strings.HasPrefix(p, taggingPrefix+"/")
@@ -121,6 +127,28 @@ func (h *Handler) serveSubOp(w http.ResponseWriter, r *http.Request, op opID, a 
 		h.getInvalidation(w, r, a.id, a.invalidationID)
 	case opListTagsForResource, opTagResource, opUntagResource:
 		h.serveTagging(w, r, op, a)
+	default:
+		return h.serveOAC(w, r, op, a.id)
+	}
+
+	return true
+}
+
+// serveOAC runs op when it is an origin access control operation.
+func (h *Handler) serveOAC(w http.ResponseWriter, r *http.Request, op opID, id string) bool {
+	switch op {
+	case opCreateOriginAccessControl:
+		h.createOriginAccessControl(w, r)
+	case opListOriginAccessControls:
+		h.listOriginAccessControls(w, r)
+	case opGetOriginAccessControl:
+		h.getOriginAccessControl(w, r, id)
+	case opGetOriginAccessControlConfig:
+		h.getOriginAccessControlConfig(w, r, id)
+	case opUpdateOriginAccessControl:
+		h.updateOriginAccessControl(w, r, id)
+	case opDeleteOriginAccessControl:
+		h.deleteOriginAccessControl(w, r, id)
 	default:
 		return false
 	}

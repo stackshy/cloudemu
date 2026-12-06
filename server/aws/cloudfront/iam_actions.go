@@ -112,6 +112,12 @@ func (c *checkSet) resourceTags() {
 	}
 }
 
+// oacARN is the ARN of the origin access control the request names, in this
+// account.
+func (c *checkSet) oacARN() string {
+	return c.scope.GlobalARN(serviceName, arnOACPrefix+c.args.id)
+}
+
 // iamRule adds the checks of one operation. It returns false when the
 // handler will reject the request without side effects.
 type iamRule func(c *checkSet, op opID) bool
@@ -132,24 +138,36 @@ func onDistribution(c *checkSet, op opID) bool {
 	return true
 }
 
+// onOAC: the operation's own action on the origin access control.
+func onOAC(c *checkSet, op opID) bool {
+	c.add(action(op), c.oacARN())
+	return true
+}
+
 // iamRules maps every operation the handler runs to its checks. Operations
 // absent here are the error paths, reported as unknown.
 //
 //nolint:gochecknoglobals // static lookup table
 var iamRules = map[opID]iamRule{
-	opCreateDistribution:         onAny,
-	opCreateDistributionWithTags: createWithTagsChecks,
-	opListDistributions:          onAny,
-	opGetDistribution:            onDistribution,
-	opDeleteDistribution:         onDistribution,
-	opGetDistributionConfig:      onDistribution,
-	opUpdateDistribution:         onDistribution,
-	opCreateInvalidation:         onDistribution,
-	opListInvalidations:          onDistribution,
-	opGetInvalidation:            onDistribution,
-	opListTagsForResource:        taggingChecks,
-	opTagResource:                taggingChecks,
-	opUntagResource:              taggingChecks,
+	opCreateDistribution:           onAny,
+	opCreateDistributionWithTags:   createWithTagsChecks,
+	opListDistributions:            onAny,
+	opGetDistribution:              onDistribution,
+	opDeleteDistribution:           onDistribution,
+	opGetDistributionConfig:        onDistribution,
+	opUpdateDistribution:           onDistribution,
+	opCreateInvalidation:           onDistribution,
+	opListInvalidations:            onDistribution,
+	opGetInvalidation:              onDistribution,
+	opCreateOriginAccessControl:    onAny,
+	opListOriginAccessControls:     onAny,
+	opGetOriginAccessControl:       onOAC,
+	opGetOriginAccessControlConfig: onOAC,
+	opUpdateOriginAccessControl:    onOAC,
+	opDeleteOriginAccessControl:    onOAC,
+	opListTagsForResource:          taggingChecks,
+	opTagResource:                  taggingChecks,
+	opUntagResource:                taggingChecks,
 }
 
 // createWithTagsChecks: cloudfront:CreateDistribution on "*" and

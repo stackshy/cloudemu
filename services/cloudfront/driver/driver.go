@@ -69,6 +69,36 @@ var (
 	// NoSuchResource rather than the distribution-specific NoSuchDistribution
 	// (HTTP 404).
 	ErrNoSuchResource = errors.New("the specified resource does not exist")
+	// ErrNoSuchOriginAccessControl means the origin access control id does not exist (HTTP 404).
+	ErrNoSuchOriginAccessControl = errors.New("the specified origin access control does not exist")
+	// ErrOriginAccessControlAlreadyExists means an origin access control with the
+	// same name already exists in the account (HTTP 409).
+	ErrOriginAccessControlAlreadyExists = errors.New("an origin access control with the same name already exists")
+	// ErrOriginAccessControlInUse means a distribution origin still references the
+	// origin access control (HTTP 409).
+	ErrOriginAccessControlInUse = errors.New("the origin access control is associated with one or more distributions")
+	// ErrInvalidOriginAccessControl means a distribution origin names an origin
+	// access control that does not exist (HTTP 400).
+	ErrInvalidOriginAccessControl = errors.New("the origin access control is not valid")
+	// ErrInvalidArgument means a request field is missing or holds an unsupported
+	// value (HTTP 400). It is wrapped with the offending field.
+	ErrInvalidArgument = errors.New("invalid argument")
+)
+
+// Allowed OriginAccessControlConfig values.
+const (
+	SigningProtocolSigV4  = "sigv4"
+	SigningProtocolSigV4A = "sigv4a"
+
+	SigningBehaviorNever      = "never"
+	SigningBehaviorAlways     = "always"
+	SigningBehaviorNoOverride = "no-override"
+	SigningBehaviorAlwaysAmz  = "always-amz-auth"
+
+	OriginTypeS3           = "s3"
+	OriginTypeMediaStore   = "mediastore"
+	OriginTypeLambda       = "lambda"
+	OriginTypeMediaPackage = "mediapackagev2"
 )
 
 // Distribution is a CloudFront distribution: its server-assigned identity and
@@ -122,6 +152,26 @@ type UpdateDistributionInput struct {
 	ConfigXML       []byte
 }
 
+// OriginAccessControlConfig is the caller-supplied part of an origin access control.
+type OriginAccessControlConfig struct {
+	Name            string
+	Description     string
+	SigningProtocol string
+	SigningBehavior string
+	OriginType      string
+}
+
+// OriginAccessControl is a stored origin access control. Its ID has the same
+// 14-character shape as a distribution id.
+type OriginAccessControl struct {
+	ID     string
+	ARN    string
+	ETag   string
+	Config OriginAccessControlConfig
+	// Seq orders ListOriginAccessControls by creation.
+	Seq int64
+}
+
 // Invalidation is a synchronous cache-invalidation request against a distribution.
 type Invalidation struct {
 	ID              string
@@ -147,6 +197,16 @@ type CloudFront interface {
 	UpdateDistribution(ctx context.Context, in *UpdateDistributionInput) (*Distribution, error)
 	DeleteDistribution(ctx context.Context, id, ifMatch string) error
 	ListDistributions(ctx context.Context) ([]Distribution, error)
+
+	// Origin access controls. Update and delete are guarded by an If-Match ETag;
+	// delete is refused while a distribution origin references the control.
+	CreateOriginAccessControl(ctx context.Context, cfg *OriginAccessControlConfig) (*OriginAccessControl, error)
+	GetOriginAccessControl(ctx context.Context, id string) (*OriginAccessControl, error)
+	UpdateOriginAccessControl(ctx context.Context, id, ifMatch string, cfg *OriginAccessControlConfig) (*OriginAccessControl, error)
+	DeleteOriginAccessControl(ctx context.Context, id, ifMatch string) error
+	// ListOriginAccessControls returns up to maxItems controls after the one
+	// whose id is marker, and the marker of the next page ("" on the last).
+	ListOriginAccessControls(ctx context.Context, marker string, maxItems int) ([]OriginAccessControl, string, error)
 
 	// Invalidations (synchronous: every invalidation is Completed immediately).
 	CreateInvalidation(ctx context.Context, distributionID string, in *CreateInvalidationInput) (*Invalidation, error)

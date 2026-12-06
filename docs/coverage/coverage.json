@@ -4226,7 +4226,14 @@
         "doc": "Invalidations (synchronous: every invalidation is Completed immediately)."
       },
       {
+        "name": "CreateOriginAccessControl",
+        "doc": "Origin access controls. Update and delete are guarded by an If-Match ETag;"
+      },
+      {
         "name": "DeleteDistribution"
+      },
+      {
+        "name": "DeleteOriginAccessControl"
       },
       {
         "name": "GetDistribution"
@@ -4235,10 +4242,17 @@
         "name": "GetInvalidation"
       },
       {
+        "name": "GetOriginAccessControl"
+      },
+      {
         "name": "ListDistributions"
       },
       {
         "name": "ListInvalidations"
+      },
+      {
+        "name": "ListOriginAccessControls",
+        "doc": "ListOriginAccessControls returns up to maxItems controls after the one"
       },
       {
         "name": "ListTagsForResource",
@@ -4252,6 +4266,9 @@
       },
       {
         "name": "UpdateDistribution"
+      },
+      {
+        "name": "UpdateOriginAccessControl"
       }
     ],
     "providers": {

@@ -10,6 +10,7 @@ func TestClassify(t *testing.T) {
 	const (
 		dist = "/2020-05-31/distribution"
 		tag  = "/2020-05-31/tagging"
+		oac  = "/2020-05-31/origin-access-control"
 		arn  = "arn:aws:cloudfront::123456789012:distribution/E1"
 	)
 
@@ -35,6 +36,16 @@ func TestClassify(t *testing.T) {
 		{method: "DELETE", target: dist + "/E1/invalidation/I1", op: opUnknown, id: "E1", inv: "I1", fail: failMethod},
 		{method: "GET", target: dist + "/E1/other", op: opUnknown, id: "E1", fail: failPath},
 		{method: "GET", target: dist + "/E1/config/x", op: opUnknown, id: "E1", fail: failPath},
+
+		{method: "POST", target: oac, op: opCreateOriginAccessControl},
+		{method: "GET", target: oac, op: opListOriginAccessControls},
+		{method: "PUT", target: oac, op: opUnknown, fail: failMethod},
+		{method: "GET", target: oac + "/O1", op: opGetOriginAccessControl, id: "O1"},
+		{method: "DELETE", target: oac + "/O1", op: opDeleteOriginAccessControl, id: "O1"},
+		{method: "GET", target: oac + "/O1/config", op: opGetOriginAccessControlConfig, id: "O1"},
+		{method: "PUT", target: oac + "/O1/config", op: opUpdateOriginAccessControl, id: "O1"},
+		{method: "POST", target: oac + "/O1/config", op: opUnknown, id: "O1", fail: failMethod},
+		{method: "GET", target: oac + "/O1/other", op: opUnknown, id: "O1", fail: failPath},
 
 		{method: "GET", target: tag + "?Resource=" + arn, op: opListTagsForResource, id: "E1", res: arn},
 		{method: "POST", target: tag + "?Operation=Tag&Resource=" + arn, op: opTagResource, id: "E1", res: arn},
