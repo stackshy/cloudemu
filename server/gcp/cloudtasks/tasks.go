@@ -167,7 +167,7 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, rt route) {
 
 	t, err := h.queues.CreateTask(r.Context(), rt.fullName(), cfg)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -177,7 +177,7 @@ func (h *Handler) createTask(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, rt route) {
 	t, err := h.queues.GetTask(r.Context(), rt.fullTaskName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -187,7 +187,7 @@ func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, rt route) {
 	tasks, err := h.queues.ListTasks(r.Context(), rt.fullName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -211,7 +211,7 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, rt route) {
 
 func (h *Handler) deleteTask(w http.ResponseWriter, rt route, r *http.Request) {
 	if err := h.queues.DeleteTask(r.Context(), rt.fullTaskName()); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -229,7 +229,7 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request, rt route) {
 
 	t, err := h.queues.RunTask(r.Context(), rt.fullTaskName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 

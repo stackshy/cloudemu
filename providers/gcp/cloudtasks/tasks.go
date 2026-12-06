@@ -13,7 +13,7 @@ import (
 
 const (
 	queueNameReuseWindow = 7 * 24 * time.Hour
-	taskNameReuseWindow  = time.Hour
+	taskNameReuseWindow  = 24 * time.Hour
 	maxScheduleAhead     = 30 * 24 * time.Hour
 
 	minDispatchDeadline = 15.0
@@ -66,7 +66,7 @@ func (m *Mock) CreateTask(_ context.Context, queue string, cfg *driver.TaskConfi
 
 	if at, ok := m.taskTombs[name]; ok && now.Before(at.Add(taskNameReuseWindow)) {
 		return nil, cerrors.New(cerrors.AlreadyExists,
-			"The task cannot be created because a task with this name existed too recently. Task names can be reused after about an hour.")
+			"The task cannot be created because a task with this name existed too recently. Task names can be reused after up to 24 hours.")
 	}
 
 	m.tasks.Set(name, t)

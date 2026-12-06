@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ctdriver "github.com/stackshy/cloudemu/v2/services/cloudtasks/driver"
@@ -65,7 +66,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 
 	q, err := h.queues.CreateQueue(r.Context(), body.toDriverConfig(rt.fullName()))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -75,7 +76,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, rt route) 
 func (h *Handler) getQueue(w http.ResponseWriter, r *http.Request, rt route) {
 	q, err := h.queues.GetQueue(r.Context(), rt.fullName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -85,7 +86,7 @@ func (h *Handler) getQueue(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, rt route) {
 	queues, err := h.queues.ListQueues(r.Context(), rt.parent())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -115,7 +116,7 @@ func (h *Handler) patchQueue(w http.ResponseWriter, r *http.Request, rt route) {
 
 	q, err := h.queues.PatchQueue(r.Context(), body.toDriverConfig(rt.fullName()), mask)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -124,7 +125,7 @@ func (h *Handler) patchQueue(w http.ResponseWriter, r *http.Request, rt route) {
 
 func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, rt route) {
 	if err := h.queues.DeleteQueue(r.Context(), rt.fullName()); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -150,7 +151,7 @@ func (h *Handler) purgeQueue(w http.ResponseWriter, r *http.Request, rt route) {
 func (h *Handler) getIamPolicy(w http.ResponseWriter, r *http.Request, rt route) {
 	pol, err := h.queues.GetIamPolicy(r.Context(), rt.fullName())
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -165,7 +166,7 @@ func (h *Handler) setIamPolicy(w http.ResponseWriter, r *http.Request, rt route)
 
 	pol, err := h.queues.SetIamPolicy(r.Context(), rt.fullName(), fromPolicyJSON(req.Policy))
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -180,7 +181,7 @@ func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt 
 
 	granted, err := h.queues.TestIamPermissions(r.Context(), rt.fullName(), req.Permissions)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -191,7 +192,7 @@ func (h *Handler) testIamPermissions(w http.ResponseWriter, r *http.Request, rt 
 // pause/resume/purge verbs.
 func writeQueueOrErr(w http.ResponseWriter, q *ctdriver.Queue, err error) {
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -243,4 +244,15 @@ func pageSize(r *http.Request) int {
 // pageToken reads the opaque ?pageToken continuation cursor.
 func pageToken(r *http.Request) string {
 	return r.URL.Query().Get("pageToken")
+}
+
+// writeCErr maps a canonical error to a GCP error response. Cloud Tasks
+// reports FAILED_PRECONDITION as HTTP 400, whereas the shared mapper uses 409.
+func writeCErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }

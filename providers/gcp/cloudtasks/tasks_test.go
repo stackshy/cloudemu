@@ -39,7 +39,7 @@ func TestTaskNameAndQueueNameReuseWindows(t *testing.T) {
 		t.Fatalf("recreate within window: want AlreadyExists, got %v", err)
 	}
 
-	clock.Advance(2 * time.Hour)
+	clock.Advance(25 * time.Hour)
 
 	if _, err := m.CreateTask(ctx, queue, httpCfg(name)); err != nil {
 		t.Fatalf("recreate after window: %v", err)

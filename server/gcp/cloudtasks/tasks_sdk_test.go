@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	tasks "google.golang.org/api/cloudtasks/v2"
@@ -153,5 +154,10 @@ func TestSDKQueueValidationAndRecreate(t *testing.T) {
 	}
 
 	_, err = q.Create(testParent, &tasks.Queue{Name: name}).Context(ctx).Do()
-	wantHTTPCode(t, err, http.StatusConflict)
+	wantHTTPCode(t, err, http.StatusBadRequest)
+
+	var ge *googleapi.Error
+	if !errors.As(err, &ge) || !strings.Contains(ge.Body, "FAILED_PRECONDITION") {
+		t.Fatalf("want FAILED_PRECONDITION status in body, got %v", err)
+	}
 }

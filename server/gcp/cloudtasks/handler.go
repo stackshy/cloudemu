@@ -71,8 +71,8 @@ func New(q ctdriver.Service) *Handler {
 type route struct {
 	project  string
 	location string
-	queue    string // queue id; empty for the collection
-	verb     string // pause|resume|purge|*IamPolicy|testIamPermissions, if any
+	queue    string     // queue id; empty for the collection
+	verb     string     // pause|resume|purge|*IamPolicy|testIamPermissions, if any
 	task     *taskRoute // non-nil when the path is under /tasks
 }
 

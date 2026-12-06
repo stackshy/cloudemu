@@ -38,7 +38,7 @@ type Mock struct {
 
 	// queueTombs and taskTombs record when a queue/task name was deleted (or a
 	// task was purged), so the name cannot be reused within the real cloud's
-	// grace period (7 days for queues, 1 hour for tasks).
+	// grace period (7 days for queues, 24 hours for tasks).
 	queueTombs map[string]time.Time
 	taskTombs  map[string]time.Time
 }
