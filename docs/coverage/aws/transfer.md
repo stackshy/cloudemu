@@ -3,25 +3,34 @@
 
 AWS's `transfer` service · portable interface `driver.Transfer` · [AWS index](./README.md)
 
-## Operations (17)
+## Operations (26)
 
 | Operation | Description |
 | --- | --- |
+| `CreateAccess` | CreateAccess creates an access on a server. ExternalID is unique per server. |
 | `CreateServer` | CreateServer creates a server, materializing the real Transfer defaults |
 | `CreateUser` | CreateUser creates a user on a server and increments the server's |
+| `CreateWorkflow` | CreateWorkflow creates a workflow and returns its generated WorkflowID |
+| `DeleteAccess` | DeleteAccess removes an access from a server. |
 | `DeleteSSHPublicKey` | DeleteSSHPublicKey removes a key from a user by its SSHPublicKeyID. |
-| `DeleteServer` | DeleteServer removes a server and every user hosted on it. |
+| `DeleteServer` | DeleteServer removes a server and every user and access hosted on it. |
 | `DeleteUser` | DeleteUser removes a user and decrements the server's UserCount. |
+| `DeleteWorkflow` | DeleteWorkflow removes a workflow and its tags. |
+| `DescribeAccess` | DescribeAccess returns a deep copy of an access, or a |
 | `DescribeServer` | DescribeServer returns a deep copy of a server, or a |
 | `DescribeUser` | DescribeUser returns a deep copy of a user (including its imported SSH |
+| `DescribeWorkflow` | DescribeWorkflow returns a deep copy of a workflow. |
 | `ImportSSHPublicKey` | ImportSSHPublicKey appends a key to a user and returns its generated |
+| `ListAccesses` | ListAccesses returns access summaries for a server in ExternalID order. |
 | `ListServers` | ListServers returns server summaries in a deterministic (ServerID) order. |
 | `ListTagsForResource` |  |
 | `ListUsers` | ListUsers returns user summaries for a server in a deterministic |
+| `ListWorkflows` | ListWorkflows returns workflow summaries in WorkflowID order. |
 | `StartServer` | StartServer transitions a server to State ONLINE. |
 | `StopServer` | StopServer transitions a server to State OFFLINE. |
 | `TagResource` |  |
 | `UntagResource` |  |
+| `UpdateAccess` | UpdateAccess applies the mutable-field delta to an access. |
 | `UpdateServer` | UpdateServer applies the mutable-field delta to a server. A nil field is |
 | `UpdateUser` | UpdateUser applies the mutable-field delta to a user. |
 

@@ -146,6 +146,7 @@ func serverToWire(s *driver.Server) describedServerJSON {
 		Protocols:               s.Protocols,
 		SecurityPolicyName:      s.SecurityPolicyName,
 		Certificate:             s.Certificate,
+		WorkflowDetails:         workflowDetailsToWire(s.WorkflowDetails),
 		State:                   s.State,
 		UserCount:               s.UserCount,
 		Tags:                    mapToTags(s.Tags),

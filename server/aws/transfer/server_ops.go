@@ -18,6 +18,7 @@ type createServerRequest struct {
 	Protocols               []string             `json:"Protocols"`
 	SecurityPolicyName      string               `json:"SecurityPolicyName"`
 	Certificate             string               `json:"Certificate"`
+	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails"`
 	Tags                    []tagJSON            `json:"Tags"`
 }
 
@@ -37,6 +38,7 @@ func (h *Handler) createServer(w http.ResponseWriter, r *http.Request) {
 			Protocols:               req.Protocols,
 			SecurityPolicyName:      req.SecurityPolicyName,
 			Certificate:             req.Certificate,
+			WorkflowDetails:         workflowDetailsFromWire(req.WorkflowDetails),
 			Tags:                    tagsToMap(req.Tags),
 		}
 
@@ -77,6 +79,7 @@ type updateServerRequest struct {
 	Protocols               []string             `json:"Protocols"`
 	SecurityPolicyName      *string              `json:"SecurityPolicyName"`
 	Certificate             *string              `json:"Certificate"`
+	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails"`
 }
 
 type updateServerResponse struct {
@@ -93,6 +96,7 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request) {
 			Protocols:               req.Protocols,
 			SecurityPolicyName:      req.SecurityPolicyName,
 			Certificate:             req.Certificate,
+			WorkflowDetails:         workflowDetailsFromWire(req.WorkflowDetails),
 		}
 		if err := h.transfer.UpdateServer(ctx, req.ServerID, upd); err != nil {
 			return nil, err
