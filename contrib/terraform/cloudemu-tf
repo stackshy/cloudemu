@@ -15,7 +15,9 @@
 #   AWS_REGION          region to report           (default us-east-1)
 #   CLOUDEMU_TF_BIN     force a specific binary     (default: tofu, then terraform)
 #   CLOUDEMU_ACCOUNT_ID account the server reports  (default 000000000000)
-#   CLOUDEMU_TF_S3CONTROL  on|off|auto: route S3 Control to CloudEmu (default auto)
+#   CLOUDEMU_TF_S3CONTROL  on|off|auto: route S3 Control to CloudEmu (default auto;
+#                       auto checks with the system resolver, so use off if the
+#                       provider still cannot resolve <account>.<host>)
 set -eu
 
 endpoint="${CLOUDEMU_ENDPOINT:-http://localhost:4566}"
@@ -200,7 +202,8 @@ export AWS_REGION="$region"
 export AWS_DEFAULT_REGION="$region"
 
 # Keep the account-prefixed localhost names off any proxy.
-export NO_PROXY="${NO_PROXY:+$NO_PROXY,}localhost,.localhost,127.0.0.1"
+no_proxy_list="${NO_PROXY:-${no_proxy:-}}"
+export NO_PROXY="${no_proxy_list:+$no_proxy_list,}localhost,.localhost,127.0.0.1"
 export no_proxy="$NO_PROXY"
 
 exec "$bin" "$@"
