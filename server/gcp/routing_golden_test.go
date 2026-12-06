@@ -175,6 +175,11 @@ func goldenRows() []goldenRow {
 		{s, p, goldenLoc + "/instances/nope:restart", "", `{}`, "*datafusion.Handler"},
 		{s, p, goldenLoc + "/instances/r1:failover", "", `{}`, "*memorystore.Handler"},
 		{s, g, goldenLoc + "/instances/s1:getIamPolicy", "", "", "*securesourcemanager.Handler"},
+		{s, p, goldenLoc + "/instances/s1:setIamPolicy", "", `{"policy":{}}`, "*securesourcemanager.Handler"},
+		{s, g, goldenLoc + "/instances/r1:getIamPolicy", "", "", "*memorystore.Handler"},
+		{s, g, goldenLoc + "/instances/nope:getIamPolicy", "", "", "*memorystore.Handler"},
+		{e, g, goldenLoc + "/repositories/nope:getIamPolicy", "", "", "*artifactregistry.Handler"},
+		{s, p, goldenLoc + "/repositories/nope:setIamPolicy", "", `{"policy":{}}`, "*artifactregistry.Handler"},
 
 		// repositories group: Secure Source Manager, Dataform, Artifact Registry.
 		{e, g, goldenLoc + "/repositories", "", "", "*artifactregistry.Handler"},
