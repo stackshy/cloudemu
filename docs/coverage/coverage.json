@@ -210,13 +210,28 @@
         "name": "BatchGetCollection"
       },
       {
+        "name": "BatchGetEffectiveLifecyclePolicy"
+      },
+      {
+        "name": "BatchGetLifecyclePolicy"
+      },
+      {
+        "name": "BatchGetVpcEndpoint"
+      },
+      {
         "name": "CreateAccessPolicy"
       },
       {
         "name": "CreateCollection"
       },
       {
+        "name": "CreateLifecyclePolicy"
+      },
+      {
         "name": "CreateSecurityPolicy"
+      },
+      {
+        "name": "CreateVpcEndpoint"
       },
       {
         "name": "DeleteAccessPolicy"
@@ -225,7 +240,13 @@
         "name": "DeleteCollection"
       },
       {
+        "name": "DeleteLifecyclePolicy"
+      },
+      {
         "name": "DeleteSecurityPolicy"
+      },
+      {
+        "name": "DeleteVpcEndpoint"
       },
       {
         "name": "GetAccessPolicy"
@@ -240,10 +261,16 @@
         "name": "ListCollections"
       },
       {
+        "name": "ListLifecyclePolicies"
+      },
+      {
         "name": "ListSecurityPolicies"
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ListVpcEndpoints"
       },
       {
         "name": "TagResource"
@@ -258,7 +285,13 @@
         "name": "UpdateCollection"
       },
       {
+        "name": "UpdateLifecyclePolicy"
+      },
+      {
         "name": "UpdateSecurityPolicy"
+      },
+      {
+        "name": "UpdateVpcEndpoint"
       }
     ],
     "providers": {

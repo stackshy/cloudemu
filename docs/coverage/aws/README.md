@@ -6,7 +6,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | AWS service | Portable service | Operations |
 | --- | --- | --- |
 | [ACM](./acm.md) | `acm` | 17 |
-| [AOSS](./aoss.md) | `aoss` | 18 |
+| [AOSS](./aoss.md) | `aoss` | 29 |
 | [APIGateway](./apigateway.md) | `apigateway` | 58 |
 | [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 33 |
 | [APS](./aps.md) | `aps` | 21 |

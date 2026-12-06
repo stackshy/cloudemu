@@ -48,19 +48,24 @@ const policyVersionBytes = 16
 
 // Mock is an in-memory implementation of the OpenSearch Serverless control plane.
 type Mock struct {
-	collections      *memstore.Store[driver.Collection]
-	securityPolicies *memstore.Store[driver.Policy]
-	accessPolicies   *memstore.Store[driver.Policy]
-	opts             *config.Options
+	collections       *memstore.Store[driver.Collection]
+	securityPolicies  *memstore.Store[driver.Policy]
+	accessPolicies    *memstore.Store[driver.Policy]
+	lifecyclePolicies *memstore.Store[driver.Policy]
+	vpcEndpoints      *memstore.Store[driver.VpcEndpoint]
+	network           NetworkResolver
+	opts              *config.Options
 }
 
 // New creates a new OpenSearch Serverless mock with the given options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		collections:      memstore.New[driver.Collection](),
-		securityPolicies: memstore.New[driver.Policy](),
-		accessPolicies:   memstore.New[driver.Policy](),
-		opts:             opts,
+		collections:       memstore.New[driver.Collection](),
+		securityPolicies:  memstore.New[driver.Policy](),
+		accessPolicies:    memstore.New[driver.Policy](),
+		lifecyclePolicies: memstore.New[driver.Policy](),
+		vpcEndpoints:      memstore.New[driver.VpcEndpoint](),
+		opts:              opts,
 	}
 }
 
