@@ -4,6 +4,7 @@
 package ipalloc
 
 import (
+	"context"
 	"encoding/binary"
 	"net"
 	"sync"
@@ -95,4 +96,11 @@ func hostRange(cidr string) (first, last uint32, ok bool) {
 	}
 
 	return netInt + reservedLowAddrs, broadcast - 1, true
+}
+
+// Reserver reports subnet IPs held by resources outside the handler doing an
+// allocation (an internal forwarding rule, for one), so an allocator never
+// hands out an IP another service already holds.
+type Reserver interface {
+	ReservedSubnetIPs(ctx context.Context, project, region, subnet string) []string
 }
