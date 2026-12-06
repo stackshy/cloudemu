@@ -35,9 +35,8 @@ const (
 	// path-style S3 request for a bucket named "v20180820" on the S3 handler.
 	accountHeader = "X-Amz-Account-Id"
 
-	// bucketARNPrefix starts a general purpose bucket ARN, which has no region
-	// or account: arn:aws:s3:::bucket.
-	bucketARNPrefix = ":s3:::"
+	// arnParts is the number of colon-separated fields in an ARN.
+	arnParts = 6
 
 	opListTags = "ListTagsForResource"
 	opTag      = "TagResource"
@@ -124,14 +123,17 @@ func resourceARN(r *http.Request) string {
 	return strings.TrimPrefix(r.URL.Path, tagsPrefix)
 }
 
-// bucketName extracts the bucket from a general purpose bucket ARN.
+// bucketName extracts the bucket from a general purpose bucket ARN,
+// arn:<partition>:s3:::<bucket>.
 func bucketName(arn string) (string, bool) {
-	if !strings.HasPrefix(arn, "arn:") {
+	parts := strings.SplitN(arn, ":", arnParts)
+	if len(parts) != arnParts || parts[0] != "arn" || parts[1] == "" || parts[2] != serviceName ||
+		parts[3] != "" || parts[4] != "" {
 		return "", false
 	}
 
-	_, bucket, ok := strings.Cut(arn, bucketARNPrefix)
-	if !ok || bucket == "" || strings.Contains(bucket, "/") {
+	bucket := parts[5]
+	if bucket == "" || strings.Contains(bucket, "/") {
 		return "", false
 	}
 

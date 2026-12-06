@@ -189,6 +189,8 @@ func TestSDKBucketTagErrors(t *testing.T) {
 		{name: "missing bucket", arn: "arn:aws:s3:::no-such-bucket", code: "NoSuchBucket"},
 		{name: "object ARN", arn: "arn:aws:s3:::bucket/key", code: "InvalidRequest"},
 		{name: "not an ARN", arn: "bucket", code: "InvalidRequest"},
+		{name: "other service", arn: "arn:aws:iam:s3:::bucket", code: "InvalidRequest"},
+		{name: "regional ARN", arn: "arn:aws:s3:us-east-1:000000000000:bucket", code: "InvalidRequest"},
 	}
 
 	for _, tc := range tests {
