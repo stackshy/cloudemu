@@ -36,7 +36,6 @@ func (m *Mock) CreateGraphqlAPI(_ context.Context, in *driver.CreateGraphqlAPIIn
 		return nil, err
 	}
 
-
 	api := driver.GraphqlAPI{
 		APIID:              apiID,
 		Name:               in.Name,
@@ -52,9 +51,10 @@ func (m *Mock) CreateGraphqlAPI(_ context.Context, in *driver.CreateGraphqlAPIIn
 	}
 
 	m.apis.Set(apiID, &apiData{
-		api:      api,
-		dataSrcs: map[string]driver.DataSource{},
-		apiKeys:  map[string]driver.APIKey{},
+		api:       api,
+		dataSrcs:  map[string]driver.DataSource{},
+		apiKeys:   map[string]driver.APIKey{},
+		resolvers: map[string]driver.Resolver{},
 	})
 
 	return m.snapshotAPI(apiID), nil

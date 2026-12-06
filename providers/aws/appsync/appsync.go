@@ -1,9 +1,9 @@
 // Package appsync provides an in-memory mock implementation of the AWS AppSync
 // control plane: GraphQL APIs, their data sources, and their API keys, plus
 // resource tagging. APIs are created immediately with a stable apiId, the two
-// endpoint URIs (GRAPHQL + REALTIME), and an ARN; data sources and API keys are
-// nested under their owning API. Real GraphQL schema, resolvers, and query
-// execution are out of scope for this control-plane surface.
+// endpoint URIs (GRAPHQL + REALTIME), and an ARN; data sources, API keys, the
+// GraphQL schema (with its types) and resolvers are nested under their owning
+// API. Query execution is out of scope for this control-plane surface.
 package appsync
 
 import (
@@ -27,7 +27,13 @@ type apiData struct {
 	api      driver.GraphqlAPI
 	dataSrcs map[string]driver.DataSource
 	apiKeys  map[string]driver.APIKey
-	mu       sync.RWMutex
+	// schemaSDL is the stored GraphQL schema; schemaSet is false until a
+	// schema is created. resolvers is keyed by TypeName.FieldName.
+	schemaSDL    string
+	schemaSet    bool
+	schemaStatus driver.SchemaStatus
+	resolvers    map[string]driver.Resolver
+	mu           sync.RWMutex
 }
 
 // Mock is an in-memory implementation of the AWS AppSync control plane.

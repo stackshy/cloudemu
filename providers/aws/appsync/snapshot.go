@@ -24,6 +24,11 @@ type apiSnapshot struct {
 	API      driver.GraphqlAPI            `json:"api"`
 	DataSrcs map[string]driver.DataSource `json:"dataSources,omitempty"`
 	APIKeys  map[string]driver.APIKey     `json:"apiKeys,omitempty"`
+
+	SchemaSDL    string                     `json:"schemaSdl,omitempty"`
+	SchemaSet    bool                       `json:"schemaSet,omitempty"`
+	SchemaStatus driver.SchemaStatus        `json:"schemaStatus,omitempty"`
+	Resolvers    map[string]driver.Resolver `json:"resolvers,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppSync is
@@ -41,6 +46,11 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 			API:      ad.api,
 			DataSrcs: ad.dataSrcs,
 			APIKeys:  ad.apiKeys,
+
+			SchemaSDL:    ad.schemaSDL,
+			SchemaSet:    ad.schemaSet,
+			SchemaStatus: ad.schemaStatus,
+			Resolvers:    ad.resolvers,
 		}
 		ad.mu.RUnlock()
 	}
@@ -67,7 +77,17 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			api:      as.API,
 			dataSrcs: as.DataSrcs,
 			apiKeys:  as.APIKeys,
+
+			schemaSDL:    as.SchemaSDL,
+			schemaSet:    as.SchemaSet,
+			schemaStatus: as.SchemaStatus,
+			resolvers:    as.Resolvers,
 		}
+
+		if ad.resolvers == nil {
+			ad.resolvers = map[string]driver.Resolver{}
+		}
+
 		if ad.dataSrcs == nil {
 			ad.dataSrcs = map[string]driver.DataSource{}
 		}

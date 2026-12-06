@@ -3,27 +3,66 @@
 
 AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./README.md)
 
-## Operations (17)
+## Operations (31)
 
 | Operation | Description |
 | --- | --- |
 | `CreateAPIKey` |  |
 | `CreateDataSource` |  |
 | `CreateGraphqlAPI` |  |
+| `CreateResolver` |  |
+| `CreateType` |  |
 | `DeleteAPIKey` |  |
 | `DeleteDataSource` |  |
 | `DeleteGraphqlAPI` |  |
+| `DeleteResolver` |  |
+| `DeleteType` |  |
 | `GetDataSource` |  |
 | `GetGraphqlAPI` |  |
+| `GetIntrospectionSchema` |  |
+| `GetResolver` |  |
+| `GetSchemaCreationStatus` |  |
+| `GetType` |  |
 | `ListAPIKeys` |  |
 | `ListDataSources` |  |
 | `ListGraphqlAPIs` |  |
+| `ListResolvers` |  |
+| `ListResolversByFunction` |  |
 | `ListTagsForResource` |  |
+| `ListTypes` |  |
+| `StartSchemaCreation` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateAPIKey` |  |
 | `UpdateDataSource` |  |
 | `UpdateGraphqlAPI` |  |
+| `UpdateResolver` |  |
+| `UpdateType` |  |
+
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### SchemaAndResolvers
+
+SchemaAndResolvers is the GraphQL schema and resolver surface of AppSync.
+
+| Operation | Description |
+| --- | --- |
+| `CreateResolver` |  |
+| `CreateType` |  |
+| `DeleteResolver` |  |
+| `DeleteType` |  |
+| `GetIntrospectionSchema` |  |
+| `GetResolver` |  |
+| `GetSchemaCreationStatus` |  |
+| `GetType` |  |
+| `ListResolvers` |  |
+| `ListResolversByFunction` |  |
+| `ListTypes` |  |
+| `StartSchemaCreation` |  |
+| `UpdateResolver` |  |
+| `UpdateType` |  |
 
 ## Not in scope
 
