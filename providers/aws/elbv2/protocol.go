@@ -134,3 +134,36 @@ func invalidProtocol(protocol string) error {
 		"1 validation error detected: Value '%s' at 'protocol' failed to satisfy constraint: "+
 			"Member must satisfy enum value set: [HTTP, HTTPS, TCP, TLS, UDP, TCP_UDP, GENEVE, QUIC, TCP_QUIC]", protocol)
 }
+
+// IP address types a load balancer accepts.
+const (
+	ipTypeIPv4          = "ipv4"
+	ipTypeDualstack     = "dualstack"
+	ipTypeDualstackNoV4 = "dualstack-without-public-ipv4"
+)
+
+// validateIPAddressType checks an IP address type against the load balancer
+// type and scheme. An unknown value is a validation error. Dual-stack without
+// a public IPv4 address is application-only, and an internal load balancer
+// must use ipv4. Those two are InvalidConfigurationRequest, which the server
+// recognizes by the "IpAddressType" marker in the message.
+func validateIPAddressType(lbType, scheme, ipType string) error {
+	switch ipType {
+	case ipTypeIPv4, ipTypeDualstack, ipTypeDualstackNoV4:
+	default:
+		return errors.Newf(errors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'ipAddressType' failed to satisfy constraint: "+
+				"Member must satisfy enum value set: [ipv4, dualstack, dualstack-without-public-ipv4]", ipType)
+	}
+
+	if ipType == ipTypeDualstackNoV4 && lbType != "" && lbType != "application" {
+		return errors.Newf(errors.FailedPrecondition,
+			"IpAddressType '%s' is only supported for application load balancers", ipType)
+	}
+
+	if scheme == "internal" && ipType != ipTypeIPv4 {
+		return errors.New(errors.FailedPrecondition, "Internal load balancers must use IpAddressType 'ipv4'")
+	}
+
+	return nil
+}

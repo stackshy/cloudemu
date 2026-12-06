@@ -30,7 +30,8 @@ type LBInfo struct {
 	// SecurityGroups are the security-group IDs attached to an application
 	// load balancer. Network load balancers have none.
 	SecurityGroups []string
-	// IPAddressType is "ipv4" or "dualstack"; defaults to "ipv4".
+	// IPAddressType is "ipv4", "dualstack" or (application only)
+	// "dualstack-without-public-ipv4"; defaults to "ipv4".
 	IPAddressType string
 	// CanonicalHostedZoneID is the Route 53 hosted-zone id an alias record must
 	// target to point at this load balancer. Route 53 alias records break
@@ -387,6 +388,13 @@ type RuleGetter interface {
 type LBNetworkModifier interface {
 	SetSecurityGroups(ctx context.Context, lbARN string, securityGroups []string) error
 	SetSubnets(ctx context.Context, lbARN string, subnets []string) ([]string, error)
+}
+
+// IPAddressTypeSetter is implemented by drivers that can change the IP address
+// type of an existing load balancer (ELBv2 SetIpAddressType). It returns the
+// resulting type.
+type IPAddressTypeSetter interface {
+	SetIPAddressType(ctx context.Context, lbARN, ipAddressType string) (string, error)
 }
 
 // TargetGroupAttributeStore is implemented by drivers that store per-target-group

@@ -64,6 +64,7 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"SetRulePriorities":              {},
 	"SetSecurityGroups":              {},
 	"SetSubnets":                     {},
+	opSetIPAddressType:               {},
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
@@ -186,6 +187,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.setSecurityGroups(w, r)
 	case "SetSubnets":
 		h.setSubnets(w, r)
+	case opSetIPAddressType:
+		h.setIPAddressType(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
@@ -229,6 +232,8 @@ func failedPreconditionCode(err error) string {
 	msg := err.Error()
 
 	switch {
+	case strings.Contains(msg, "IpAddressType"):
+		return "InvalidConfigurationRequest"
 	case strings.Contains(msg, "deletion protection"), strings.Contains(msg, "default certificate"):
 		return "OperationNotPermitted"
 	case strings.Contains(msg, "priority"):
