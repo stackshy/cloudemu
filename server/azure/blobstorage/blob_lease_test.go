@@ -25,11 +25,11 @@ func TestSDKAcquireLeaseDoesNotCorruptContent(t *testing.T) {
 	ctx := context.Background()
 
 	body := []byte("do not lose me")
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", body, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", body, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	leaseClient, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -65,11 +65,11 @@ func TestSDKLeaseGatesWrites(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	leaseClient, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -80,7 +80,7 @@ func TestSDKLeaseGatesWrites(t *testing.T) {
 		t.Fatalf("AcquireLease: %v", err)
 	}
 
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 
 	// No lease id: 412 LeaseIdMissing.
 	_, err = bb.Upload(ctx, streaming.NopCloser(bytes.NewReader([]byte("no-id"))), nil)
@@ -123,11 +123,11 @@ func TestSDKLeasedWritePreservesLease(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	lc, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -139,7 +139,7 @@ func TestSDKLeasedWritePreservesLease(t *testing.T) {
 	}
 
 	// Authorized write with the correct lease id.
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 	rightCond := &blockblob.UploadOptions{
 		AccessConditions: &blob.AccessConditions{LeaseAccessConditions: &blob.LeaseAccessConditions{LeaseID: lc.LeaseID()}},
 	}
@@ -153,7 +153,7 @@ func TestSDKLeasedWritePreservesLease(t *testing.T) {
 	}
 
 	// And the blob is still protected: a no-lease write is rejected.
-	_, err = e.svc.UploadBuffer(ctx, "c1", "k1", []byte("no-lease-overwrite"), nil)
+	_, err = e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("no-lease-overwrite"), nil)
 	if !bloberror.HasCode(err, bloberror.LeaseIDMissing) {
 		t.Fatalf("no-lease write after authorized write: err = %v, want LeaseIdMissing (blob left unleased)", err)
 	}
@@ -170,11 +170,11 @@ func TestSDKLeaseAcquireAlreadyPresentConflicts(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	first, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -203,11 +203,11 @@ func TestSDKLeaseRenewChangeRelease(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	lc, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -235,7 +235,7 @@ func TestSDKLeaseRenewChangeRelease(t *testing.T) {
 	}
 
 	// The blob is unleased again: a plain write with no lease id succeeds.
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v2"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v2"), nil); err != nil {
 		t.Fatalf("UploadBuffer after release: %v", err)
 	}
 
@@ -250,11 +250,11 @@ func TestSDKLeaseBreak(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	lc, err := lease.NewBlobClient(bc, nil)
 	if err != nil {
@@ -277,7 +277,7 @@ func TestSDKLeaseBreak(t *testing.T) {
 	rightCond := &blockblob.UploadOptions{
 		AccessConditions: &blob.AccessConditions{LeaseAccessConditions: &blob.LeaseAccessConditions{LeaseID: lc.LeaseID()}},
 	}
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 
 	if _, err := bb.Upload(ctx, streaming.NopCloser(bytes.NewReader([]byte("v2"))), rightCond); err != nil {
 		t.Fatalf("Upload while breaking with correct lease id: %v", err)
@@ -292,7 +292,7 @@ func TestSDKGetBlockList(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 
 	blockID := base64.StdEncoding.EncodeToString([]byte("block-a"))
 	if _, err := bb.StageBlock(ctx, blockID, streaming.NopCloser(bytes.NewReader([]byte("hello"))), nil); err != nil {
@@ -338,16 +338,16 @@ func TestSDKListBlobsIncludesMetadataAndAccessTier(t *testing.T) {
 	ctx := context.Background()
 
 	uploadOpts := &azblob.UploadBufferOptions{Metadata: map[string]*string{"team": to.Ptr("platform")}}
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), uploadOpts); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), uploadOpts); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 	if _, err := bc.SetTier(ctx, blob.AccessTierCool, nil); err != nil {
 		t.Fatalf("SetTier: %v", err)
 	}
 
-	cc, err := container.NewClientWithNoCredential(e.base+"/c1", &container.ClientOptions{ClientOptions: e.clientOpts()})
+	cc, err := container.NewClientWithNoCredential(e.base+"/ctr1", &container.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("container.NewClient: %v", err)
 	}
@@ -387,17 +387,17 @@ func TestSDKCopyBlobPreservesBlobTypeAndTier(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "src", []byte("copy me"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "src", []byte("copy me"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	srcClient := e.blob(t, "/c1/src")
+	srcClient := e.blob(t, "/ctr1/src")
 	if _, err := srcClient.SetTier(ctx, blob.AccessTierCool, nil); err != nil {
 		t.Fatalf("SetTier: %v", err)
 	}
 
-	dstClient := e.blob(t, "/c1/dst")
-	if _, err := dstClient.StartCopyFromURL(ctx, e.base+"/c1/src", nil); err != nil {
+	dstClient := e.blob(t, "/ctr1/dst")
+	if _, err := dstClient.StartCopyFromURL(ctx, e.base+"/ctr1/src", nil); err != nil {
 		t.Fatalf("StartCopyFromURL: %v", err)
 	}
 
@@ -422,21 +422,21 @@ func TestSDKDeleteBlobWithSnapshotsConflict(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 	if _, err := bc.CreateSnapshot(ctx, nil); err != nil {
 		t.Fatalf("CreateSnapshot: %v", err)
 	}
 
-	_, err := e.svc.DeleteBlob(ctx, "c1", "k1", nil)
+	_, err := e.svc.DeleteBlob(ctx, "ctr1", "k1", nil)
 	if !bloberror.HasCode(err, bloberror.SnapshotsPresent) {
 		t.Errorf("DeleteBlob with snapshots and no directive: err = %v, want SnapshotsPresent", err)
 	}
 
-	_, err = e.svc.DeleteBlob(ctx, "c1", "k1", &blob.DeleteOptions{
+	_, err = e.svc.DeleteBlob(ctx, "ctr1", "k1", &blob.DeleteOptions{
 		DeleteSnapshots: to.Ptr(blob.DeleteSnapshotsOptionTypeInclude),
 	})
 	if err != nil {
@@ -451,11 +451,11 @@ func TestSDKArchiveTierBlocksDownload(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("cold storage"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("cold storage"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 	if _, err := bc.SetTier(ctx, blob.AccessTierArchive, nil); err != nil {
 		t.Fatalf("SetTier(Archive): %v", err)
 	}
@@ -469,7 +469,7 @@ func TestSDKArchiveTierBlocksDownload(t *testing.T) {
 		t.Errorf("access tier = %v, want Archive", props.AccessTier)
 	}
 
-	_, err = e.svc.DownloadStream(ctx, "c1", "k1", nil)
+	_, err = e.svc.DownloadStream(ctx, "ctr1", "k1", nil)
 	if !bloberror.HasCode(err, bloberror.BlobArchived) {
 		t.Errorf("DownloadStream on archived blob: err = %v, want BlobArchived", err)
 	}
@@ -490,11 +490,11 @@ func TestSDKSetTierRejectsInvalidValue(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 	if _, err := bc.SetTier(ctx, blob.AccessTier("NotATier"), nil); err == nil {
 		t.Fatal("SetTier with an invalid tier value succeeded, want an error")
 	}
@@ -507,7 +507,7 @@ func TestSDKContainerListPagination(t *testing.T) {
 	ctx := context.Background()
 
 	// c1 already exists (created by newBlobEnv); add two more.
-	for _, name := range []string{"c2", "c3"} {
+	for _, name := range []string{"ctr2", "ctr3"} {
 		if _, err := e.svc.CreateContainer(ctx, name, nil); err != nil {
 			t.Fatalf("CreateContainer %s: %v", name, err)
 		}
@@ -549,7 +549,7 @@ func TestSDKContainerACLRoundTrip(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	cc, err := container.NewClientWithNoCredential(e.base+"/c1", &container.ClientOptions{ClientOptions: e.clientOpts()})
+	cc, err := container.NewClientWithNoCredential(e.base+"/ctr1", &container.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("container.NewClient: %v", err)
 	}

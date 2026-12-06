@@ -295,6 +295,9 @@ type BlobProperties struct {
 	ContentLanguage    string
 	ContentDisposition string
 	CacheControl       string
+	// AccessTier is the x-ms-access-tier requested on upload (Hot/Cool/Cold/
+	// Archive); empty leaves the blob untiered.
+	AccessTier string
 }
 
 // BlobOpError reports an Azure Blob operation failure that carries an exact

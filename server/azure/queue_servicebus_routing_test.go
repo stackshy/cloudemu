@@ -147,8 +147,8 @@ func TestQueueStoragePlaneAliveOnFullServer(t *testing.T) {
 	ts := newFullAzureServer(t)
 	ctx := context.Background()
 
-	createStorageQueue(t, ts, "sq")
-	qc := newStorageQueueClient(t, ts, "sq")
+	createStorageQueue(t, ts, "sqq")
+	qc := newStorageQueueClient(t, ts, "sqq")
 
 	const payload = "hello-queue-storage"
 
@@ -330,15 +330,15 @@ func TestBlobTableRoutingUnaffected(t *testing.T) {
 		t.Fatalf("new blob client: %v", err)
 	}
 
-	if _, err := blobSvc.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := blobSvc.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
-	if _, err := blobSvc.UploadBuffer(ctx, "c1", "k1", []byte("blob-body"), nil); err != nil {
+	if _, err := blobSvc.UploadBuffer(ctx, "ctr1", "k1", []byte("blob-body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	dl, err := blobSvc.DownloadStream(ctx, "c1", "k1", nil)
+	dl, err := blobSvc.DownloadStream(ctx, "ctr1", "k1", nil)
 	if err != nil {
 		t.Fatalf("DownloadStream: %v", err)
 	}

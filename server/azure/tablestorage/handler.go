@@ -195,6 +195,11 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request, account st
 		return
 	}
 
+	if !storagedriver.ValidAzureTableName(body.TableName) {
+		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+		return
+	}
+
 	if err := h.ts.CreateTable(r.Context(), tableKey(account, body.TableName)); err != nil {
 		// A duplicate table is TableAlreadyExists, distinct from the generic
 		// EntityAlreadyExists that a duplicate entity insert reports.

@@ -49,7 +49,7 @@ func TestAzureBlobStoreE2E(t *testing.T) {
 	ctx := context.Background()
 
 	const (
-		container   = "c1"
+		container   = "cont1"
 		key         = "k1"
 		copyKey     = "k1-copy"
 		contentType = "text/plain"

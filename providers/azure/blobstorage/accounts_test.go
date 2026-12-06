@@ -360,3 +360,31 @@ func TestSnapshotRoundTripsAccountsAndEncryptionScope(t *testing.T) {
 		t.Fatalf("restored scope = %+v, %v", gotScope, err)
 	}
 }
+
+// A legacy account's migrated container is the account's data only until it is
+// deleted; one recreated under the same name afterwards survives deleting the
+// account.
+func TestDeleteLegacyAccountKeepsRecreatedContainer(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	if err := m.Restore(ctx, legacySnapshot(t)); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if err := m.ForceDeleteContainer(ctx, "legacyacct"); err != nil {
+		t.Fatalf("delete legacy container: %v", err)
+	}
+
+	if err := m.CreateBucket(ctx, "legacyacct"); err != nil {
+		t.Fatalf("recreate container: %v", err)
+	}
+
+	if err := m.DeleteStorageAccount(ctx, "legacyacct"); err != nil {
+		t.Fatalf("DeleteStorageAccount: %v", err)
+	}
+
+	if _, err := m.ListObjects(ctx, "legacyacct", driver.ListOptions{}); err != nil {
+		t.Fatalf("recreated container was dropped with the account: %v", err)
+	}
+}

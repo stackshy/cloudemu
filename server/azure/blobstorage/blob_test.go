@@ -44,13 +44,13 @@ func TestSDKBlobRoundTrip(t *testing.T) {
 	}
 
 	// Create container.
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
 	// Upload blob.
 	body := []byte("hello, azure blob")
-	if _, err := svcClient.UploadBuffer(ctx, "c1", "k1", body, &azblob.UploadBufferOptions{
+	if _, err := svcClient.UploadBuffer(ctx, "ctr1", "k1", body, &azblob.UploadBufferOptions{
 		Metadata: map[string]*string{
 			"author": ptrStr("cloudemu"),
 		},
@@ -59,7 +59,7 @@ func TestSDKBlobRoundTrip(t *testing.T) {
 	}
 
 	// Download blob and verify content.
-	dl, err := svcClient.DownloadStream(ctx, "c1", "k1", nil)
+	dl, err := svcClient.DownloadStream(ctx, "ctr1", "k1", nil)
 	if err != nil {
 		t.Fatalf("DownloadStream: %v", err)
 	}
@@ -98,14 +98,14 @@ func TestSDKBlobRoundTrip(t *testing.T) {
 			}
 		}
 
-		if !seen["c1"] {
+		if !seen["ctr1"] {
 			t.Errorf("c1 not in container list: %v", seen)
 		}
 	}
 
 	// List blobs in the container via container client.
 	{
-		cClient, err := container.NewClientWithNoCredential(ts.URL+"/c1", &container.ClientOptions{
+		cClient, err := container.NewClientWithNoCredential(ts.URL+"/ctr1", &container.ClientOptions{
 			ClientOptions: policy.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 		})
 		if err != nil {
@@ -135,7 +135,7 @@ func TestSDKBlobRoundTrip(t *testing.T) {
 
 	// Head blob via blockblob client.
 	{
-		bbClient, err := blockblob.NewClientWithNoCredential(ts.URL+"/c1/k1", &blockblob.ClientOptions{
+		bbClient, err := blockblob.NewClientWithNoCredential(ts.URL+"/ctr1/k1", &blockblob.ClientOptions{
 			ClientOptions: policy.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
 		})
 		if err != nil {
@@ -153,18 +153,18 @@ func TestSDKBlobRoundTrip(t *testing.T) {
 	}
 
 	// Delete blob and container.
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "k1", nil); err != nil {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "k1", nil); err != nil {
 		t.Errorf("DeleteBlob: %v", err)
 	}
 
-	if _, err := svcClient.DeleteContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.DeleteContainer(ctx, "ctr1", nil); err != nil {
 		t.Errorf("DeleteContainer: %v", err)
 	}
 
 	// Confirm 404 after delete.
-	if _, err := svcClient.DownloadStream(ctx, "c1", "k1", nil); err == nil ||
-		!strings.Contains(err.Error(), "BlobNotFound") {
-		t.Errorf("expected BlobNotFound after delete, got %v", err)
+	if _, err := svcClient.DownloadStream(ctx, "ctr1", "k1", nil); err == nil ||
+		!strings.Contains(err.Error(), "ContainerNotFound") {
+		t.Errorf("expected ContainerNotFound after container delete, got %v", err)
 	}
 }
 

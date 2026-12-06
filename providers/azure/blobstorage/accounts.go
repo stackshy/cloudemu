@@ -110,8 +110,13 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 		m.dropContainer(ctx, key)
 	}
 
+	// The legacy container is only the account's data while it is the same
+	// container the snapshot migrated; one deleted and recreated under the same
+	// name afterwards is the user's own and survives.
 	if ref.Legacy {
-		m.dropContainer(ctx, name)
+		if ctr, ok := m.containers.Get(name); ok && ctr.CreatedAt == ref.CreatedAt {
+			m.dropContainer(ctx, name)
+		}
 	}
 
 	m.accountKeys.Delete(name)
@@ -177,8 +182,26 @@ func (m *Mock) ForceDeleteContainer(ctx context.Context, container string) error
 	}
 
 	m.dropContainer(ctx, container)
+	m.endLegacy(container)
 
 	return nil
+}
+
+// endLegacy clears the Legacy mark of the account whose migrated container was
+// just deleted: a container later created under the same name is the user's
+// own, not the account's data, and must survive deleting the account.
+func (m *Mock) endLegacy(container string) {
+	if strings.Contains(container, "/") {
+		return
+	}
+
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+
+	if ref, ok := m.accounts.Get(container); ok && ref.Legacy {
+		ref.Legacy = false
+		m.accounts.Set(container, ref)
+	}
 }
 
 // SetContainerEncryptionScope stores the container's ARM encryption scope
