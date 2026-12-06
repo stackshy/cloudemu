@@ -14,6 +14,7 @@
 //	GET    /compute/v1/projects/{p}/regions/{r}/subnetworks/{name}        : get
 //	GET    /compute/v1/projects/{p}/regions/{r}/subnetworks               : list
 //	DELETE /compute/v1/projects/{p}/regions/{r}/subnetworks/{name}        : delete
+//	POST   /compute/v1/projects/{p}/regions/{r}/subnetworks/{name}/setPrivateIpGoogleAccess : toggle PGA
 //
 //	POST   /compute/v1/projects/{p}/global/firewalls                      : insert firewall
 //	GET    /compute/v1/projects/{p}/global/firewalls/{name}               : get
@@ -73,6 +74,7 @@ const (
 	trueValue           = "true"
 
 	expandAction       = "expandIpCidrRange"
+	setPGAAction       = "setPrivateIpGoogleAccess"
 	noResultsOnPageStr = "NO_RESULTS_ON_PAGE"
 
 	defaultSubnetPurpose = "PRIVATE"
@@ -267,6 +269,17 @@ func (h *Handler) routeSubnetworks(w http.ResponseWriter, r *http.Request, rp gc
 	if rp.Action == expandAction {
 		if r.Method == http.MethodPost {
 			h.expandSubnetIPCIDR(w, r, rp)
+		} else {
+			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		}
+
+		return
+	}
+
+	// POST .../subnetworks/{name}/setPrivateIpGoogleAccess toggles the flag.
+	if rp.Action == setPGAAction {
+		if r.Method == http.MethodPost {
+			h.setSubnetPrivateIPGoogleAccess(w, r, rp)
 		} else {
 			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 		}
@@ -766,6 +779,41 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
 		"subnetworks", rp.ResourceName, "patch")
+
+	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// setSubnetPrivateIPGoogleAccess serves subnetworks.setPrivateIpGoogleAccess,
+// the verb Terraform and gcloud use to flip private_ip_google_access. The
+// body is SubnetworksSetPrivateIpGoogleAccessRequest.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) setSubnetPrivateIPGoogleAccess(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	s, err := findSubnetByName(r.Context(), h.net, rp.ResourceName, rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	var req setPrivateIPGoogleAccessRequest
+
+	if !gcprest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.PrivateIPGoogleAccess {
+		err = h.net.UpdateSubnetTags(r.Context(), s.ID, map[string]string{subnetPGATag: trueValue})
+	} else {
+		err = h.net.RemoveSubnetTags(r.Context(), s.ID, []string{subnetPGATag})
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
+		"subnetworks", rp.ResourceName, setPGAAction)
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
