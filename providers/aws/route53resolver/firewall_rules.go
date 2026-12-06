@@ -3,6 +3,7 @@ package route53resolver
 import (
 	"context"
 	"sort"
+	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
@@ -17,13 +18,18 @@ func cloneFWRule(r *driver.FirewallRule) driver.FirewallRule { return *r }
 
 // ruleFromInput materializes a stored rule from an input, stamping timestamps.
 func (m *Mock) ruleFromInput(in *driver.FirewallRuleInput) *driver.FirewallRule {
+	blockResponse := in.BlockResponse
+	if in.Action == actionBlock && blockResponse == "" {
+		blockResponse = blockRespNoData
+	}
+
 	return &driver.FirewallRule{
 		FirewallRuleGroupID:             in.FirewallRuleGroupID,
 		FirewallDomainListID:            in.FirewallDomainListID,
 		Name:                            in.Name,
 		Priority:                        in.Priority,
 		Action:                          in.Action,
-		BlockResponse:                   in.BlockResponse,
+		BlockResponse:                   blockResponse,
 		BlockOverrideDomain:             in.BlockOverrideDomain,
 		BlockOverrideDNSType:            in.BlockOverrideDNSType,
 		BlockOverrideTTL:                in.BlockOverrideTTL,
@@ -66,6 +72,10 @@ func (m *Mock) createRuleLocked(in *driver.FirewallRuleInput) (*driver.FirewallR
 		return nil, errors.Newf(errors.AlreadyExists,
 			"firewall rule already exists in group %q for domain-list %q qtype %q",
 			in.FirewallRuleGroupID, in.FirewallDomainListID, in.Qtype)
+	}
+
+	if err := m.validateFirewallRule(in, ""); err != nil {
+		return nil, err
 	}
 
 	r := m.ruleFromInput(in)
@@ -127,6 +137,13 @@ func (m *Mock) UpdateFirewallRule(_ context.Context, in *driver.FirewallRuleInpu
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// A missing rule is reported as NotFound before any priority check.
+	if key := fwRuleKey(in.FirewallRuleGroupID, in.FirewallDomainListID, in.Qtype); m.fwRules.Has(key) {
+		if err := m.validateFirewallRule(in, key); err != nil {
+			return nil, err
+		}
+	}
+
 	r, err := m.updateRuleLocked(in)
 	if err != nil {
 		return nil, err
@@ -185,6 +202,7 @@ func (m *Mock) BatchCreateFirewallRules(
 	defer m.mu.Unlock()
 
 	seen := make(map[string]struct{}, len(in))
+	seenPrio := make(map[string]struct{}, len(in))
 
 	for i := range in {
 		if !m.fwRuleGroups.Has(in[i].FirewallRuleGroupID) {
@@ -196,6 +214,18 @@ func (m *Mock) BatchCreateFirewallRules(
 			return nil, errors.Newf(errors.AlreadyExists,
 				"duplicate firewall rule in group %q for domain-list %q qtype %q",
 				in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype)
+		}
+
+		prio := in[i].FirewallRuleGroupID + "|" + strconv.Itoa(int(in[i].Priority))
+		if _, dup := seenPrio[prio]; dup {
+			return nil, validationErr("duplicate Priority %d in batch for firewall rule group %q",
+				in[i].Priority, in[i].FirewallRuleGroupID)
+		}
+
+		seenPrio[prio] = struct{}{}
+
+		if err := m.validateFirewallRule(&in[i], ""); err != nil {
+			return nil, err
 		}
 
 		seen[key] = struct{}{}
@@ -237,6 +267,10 @@ func (m *Mock) BatchUpdateFirewallRules(
 		}
 	}
 
+	if err := m.validateBatchPriorities(in); err != nil {
+		return nil, err
+	}
+
 	out := make([]driver.FirewallRule, 0, len(in))
 
 	for i := range in {
@@ -270,4 +304,40 @@ func (m *Mock) BatchDeleteFirewallRules(
 	}
 
 	return out, nil
+}
+
+// validateBatchPriorities checks that applying every update leaves each rule
+// group with unique, positive priorities. Priorities are checked against the
+// final state so a batch may swap two rules' priorities.
+func (m *Mock) validateBatchPriorities(in []driver.FirewallRuleInput) error {
+	type slot struct {
+		group string
+		prio  int32
+	}
+
+	final := make(map[string]slot)
+	for key, r := range m.fwRules.All() {
+		final[key] = slot{r.FirewallRuleGroupID, r.Priority}
+	}
+
+	for i := range in {
+		if in[i].Priority < minFirewallRulePriority {
+			return validationErr("Priority must be a positive integer, got %d", in[i].Priority)
+		}
+
+		final[fwRuleKey(in[i].FirewallRuleGroupID, in[i].FirewallDomainListID, in[i].Qtype)] =
+			slot{in[i].FirewallRuleGroupID, in[i].Priority}
+	}
+
+	seen := make(map[slot]struct{}, len(final))
+
+	for _, sl := range final {
+		if _, dup := seen[sl]; dup {
+			return validationErr("Priority %d is used by more than one rule in firewall rule group %q", sl.prio, sl.group)
+		}
+
+		seen[sl] = struct{}{}
+	}
+
+	return nil
 }

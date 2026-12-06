@@ -87,8 +87,7 @@ func (m *Mock) DeleteFirewallDomainList(_ context.Context, id string) (*driver.F
 
 	for _, r := range m.fwRules.All() {
 		if r.FirewallDomainListID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"firewall domain list %q is still referenced by firewall rules", id)
+			return nil, inUse("firewall domain list %q is still referenced by firewall rules", id)
 		}
 	}
 

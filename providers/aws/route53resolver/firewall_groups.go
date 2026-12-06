@@ -93,8 +93,7 @@ func (m *Mock) DeleteFirewallRuleGroup(_ context.Context, id string) (*driver.Fi
 
 	for _, a := range m.fwAssocs.All() {
 		if a.FirewallRuleGroupID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"firewall rule group %q still has VPC associations", id)
+			return nil, inUse("firewall rule group %q still has VPC associations", id)
 		}
 	}
 

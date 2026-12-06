@@ -63,6 +63,10 @@ func ipMatches(cur, want *driver.IPAddress) bool {
 func (m *Mock) CreateResolverEndpoint(
 	_ context.Context, in *driver.CreateResolverEndpointInput,
 ) (*driver.ResolverEndpoint, error) {
+	if err := validateEndpointInput(in); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -197,8 +201,7 @@ func (m *Mock) DeleteResolverEndpoint(_ context.Context, id string) (*driver.Res
 
 	for _, r := range m.rules.All() {
 		if r.ResolverEndpointID == id {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"resolver endpoint %q still has associated resolver rules", id)
+			return nil, inUse("resolver endpoint %q still has associated resolver rules", id)
 		}
 	}
 

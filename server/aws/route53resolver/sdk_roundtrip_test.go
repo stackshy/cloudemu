@@ -169,7 +169,7 @@ func TestSDKResolverRuleLifecycle(t *testing.T) {
 		Name:               aws.String("fwd-example"),
 		RuleType:           r53rtypes.RuleTypeOptionForward,
 		DomainName:         aws.String("example.com"),
-		ResolverEndpointId: aws.String("rslvr-out-abc"),
+		ResolverEndpointId: aws.String(newOutboundEndpoint(t, client)),
 		TargetIps:          []r53rtypes.TargetAddress{{Ip: aws.String("10.0.0.2"), Port: aws.Int32(53)}},
 	})
 	if err != nil {
@@ -730,7 +730,7 @@ func TestSDKTaggingAndPolicies(t *testing.T) {
 	rule, err := client.CreateResolverRule(ctx, &awsr53r.CreateResolverRuleInput{
 		CreatorRequestId: aws.String("r"), Name: aws.String("rule"),
 		RuleType: r53rtypes.RuleTypeOptionForward, DomainName: aws.String("example.com"),
-		ResolverEndpointId: aws.String("rslvr-out-1"),
+		ResolverEndpointId: aws.String(newOutboundEndpoint(t, client)),
 		TargetIps:          []r53rtypes.TargetAddress{{Ip: aws.String("10.0.0.2")}},
 	})
 	require(t, err, "CreateResolverRule")

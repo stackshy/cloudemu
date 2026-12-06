@@ -108,7 +108,7 @@ func TestEndpointListSortedAndCloneIsolation(t *testing.T) {
 	for _, name := range []string{"a", "b", "c"} {
 		_, err := m.CreateResolverEndpoint(ctx, &driver.CreateResolverEndpointInput{
 			Name: name, Direction: directionInbound,
-			IPAddresses: []driver.IPAddress{{SubnetID: "s"}},
+			SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s9"}},
 		})
 		require.NoError(t, err)
 	}
@@ -521,7 +521,7 @@ func TestTaggingMergeAndUntag(t *testing.T) {
 	// Tagging targets a real, live resource. A bogus ARN is rejected.
 	ep, err := m.CreateResolverEndpoint(ctx, &driver.CreateResolverEndpointInput{
 		Name: "ep", Direction: directionInbound,
-		IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
+		SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
 	})
 	require.NoError(t, err)
 
@@ -560,10 +560,10 @@ func TestDeleteBlockedByDependents(t *testing.T) {
 
 	// Endpoint referenced by a rule cannot be deleted.
 	ep, _ := m.CreateResolverEndpoint(ctx, &driver.CreateResolverEndpointInput{
-		Direction: "OUTBOUND", IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
+		Direction: "OUTBOUND", SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
 	})
 	rule, _ := m.CreateResolverRule(ctx, &driver.CreateResolverRuleInput{
-		Name: "r", RuleType: "FORWARD", DomainName: "x.com", ResolverEndpointID: ep.ID,
+		Name: "r", RuleType: "FORWARD", DomainName: "x.com", ResolverEndpointID: ep.ID, TargetIPs: []driver.TargetAddress{{IP: "10.0.0.2"}},
 	})
 	_, err := m.DeleteResolverEndpoint(ctx, ep.ID)
 	assert.True(t, cerrors.IsFailedPrecondition(err))
@@ -629,13 +629,13 @@ func TestAssociationDedupe(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	rule, _ := m.CreateResolverRule(ctx, &driver.CreateResolverRuleInput{Name: "r", RuleType: "FORWARD", DomainName: "x"})
+	rule, _ := m.CreateResolverRule(ctx, &driver.CreateResolverRuleInput{Name: "r", RuleType: "FORWARD", DomainName: "x", TargetIPs: []driver.TargetAddress{{IP: "10.0.0.2"}}})
 	_, err := m.AssociateResolverRule(ctx, rule.ID, "vpc-1", "a")
 	require.NoError(t, err)
 	_, err = m.AssociateResolverRule(ctx, rule.ID, "vpc-1", "a")
 	assert.True(t, cerrors.IsAlreadyExists(err))
 
-	qlc, _ := m.CreateResolverQueryLogConfig(ctx, &driver.CreateQueryLogConfigInput{Name: "q"})
+	qlc, _ := m.CreateResolverQueryLogConfig(ctx, &driver.CreateQueryLogConfigInput{Name: "q", DestinationARN: "arn:aws:s3:::logs"})
 	_, err = m.AssociateResolverQueryLogConfig(ctx, qlc.ID, "vpc-1")
 	require.NoError(t, err)
 	_, err = m.AssociateResolverQueryLogConfig(ctx, qlc.ID, "vpc-1")
@@ -654,7 +654,7 @@ func TestCreatorRequestIDIdempotency(t *testing.T) {
 
 	in := &driver.CreateResolverEndpointInput{
 		CreatorRequestID: "tok-1", Name: "ep", Direction: directionInbound,
-		IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
+		SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
 	}
 	first, _ := m.CreateResolverEndpoint(ctx, in)
 	second, _ := m.CreateResolverEndpoint(ctx, in)
@@ -669,7 +669,7 @@ func TestDisassociateIPMinimumTwo(t *testing.T) {
 	ctx := context.Background()
 
 	ep, _ := m.CreateResolverEndpoint(ctx, &driver.CreateResolverEndpointInput{
-		Direction: directionInbound, IPAddresses: []driver.IPAddress{{SubnetID: "s1"}, {SubnetID: "s2"}},
+		Direction: directionInbound, SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s1"}, {SubnetID: "s2"}},
 	})
 
 	// At exactly two IPs, a disassociate is rejected.
@@ -683,7 +683,7 @@ func TestPointerUpdateAppliesExplicitEmpty(t *testing.T) {
 
 	ep, _ := m.CreateResolverEndpoint(ctx, &driver.CreateResolverEndpointInput{
 		Name: "named", Direction: directionInbound,
-		IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
+		SecurityGroupIDs: []string{"sg-1"}, IPAddresses: []driver.IPAddress{{SubnetID: "s"}, {SubnetID: "s2"}},
 	})
 
 	// nil pointer leaves the name unchanged...
