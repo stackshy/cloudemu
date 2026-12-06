@@ -7,10 +7,6 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/wafv2/driver"
 )
 
-// defaultWebACLCapacity is the notional WCU capacity reported for an emulated
-// web ACL; the emulator does not compute real rule capacity.
-const defaultWebACLCapacity = 10
-
 func copyWebACL(a *driver.WebACL) driver.WebACL {
 	out := *a
 	out.Tags = copyTags(a.Tags)
@@ -58,6 +54,11 @@ func (m *Mock) CreateWebACL(_ context.Context, in driver.CreateWebACLInput) (*dr
 		return nil, duplicate("web ACL %q already exists in scope %s", in.Name, in.Scope)
 	}
 
+	capacity, err := m.webACLCapacity(in.Scope, in.Rules)
+	if err != nil {
+		return nil, err
+	}
+
 	id := idgen.GenerateID("")
 	acl := driver.WebACL{
 		ID:               id,
@@ -66,7 +67,7 @@ func (m *Mock) CreateWebACL(_ context.Context, in driver.CreateWebACLInput) (*dr
 		Scope:            in.Scope,
 		Description:      in.Description,
 		LockToken:        newLockToken(),
-		Capacity:         defaultWebACLCapacity,
+		Capacity:         capacity,
 		LabelNamespace:   "awswaf:" + m.opts.AccountID + ":webacl:" + in.Name + ":",
 		DefaultAction:    in.DefaultAction,
 		VisibilityConfig: in.VisibilityConfig,
@@ -126,6 +127,12 @@ func (m *Mock) UpdateWebACL(_ context.Context, in driver.UpdateWebACLInput) (str
 		return "", staleLock("stale lock token for web ACL %q", in.ID)
 	}
 
+	capacity, err := m.webACLCapacity(in.Scope, in.Rules)
+	if err != nil {
+		return "", err
+	}
+
+	wd.acl.Capacity = capacity
 	wd.acl.Description = in.Description
 	wd.acl.DefaultAction = in.DefaultAction
 	wd.acl.VisibilityConfig = in.VisibilityConfig
