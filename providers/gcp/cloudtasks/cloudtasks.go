@@ -14,6 +14,7 @@ import (
 	"context"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -22,25 +23,45 @@ import (
 )
 
 // Compile-time check that Mock implements driver.Queues.
-var _ driver.Queues = (*Mock)(nil)
+var (
+	_ driver.Queues  = (*Mock)(nil)
+	_ driver.Service = (*Mock)(nil)
+)
 
 // Mock is an in-memory Cloud Tasks backend. Queues are keyed by their full
 // resource name (projects/{p}/locations/{l}/queues/{q}).
 type Mock struct {
 	mu     sync.Mutex
 	queues *memstore.Store[*driver.Queue]
+	tasks  *memstore.Store[*driver.Task]
 	opts   *config.Options
+
+	// queueTombs and taskTombs record when a queue/task name was deleted (or a
+	// task was purged), so the name cannot be reused within the real cloud's
+	// grace period (7 days for queues, 24 hours for tasks).
+	queueTombs map[string]time.Time
+	taskTombs  map[string]time.Time
 }
 
 // New creates a Cloud Tasks mock with the given options.
 func New(opts *config.Options) *Mock {
-	return &Mock{queues: memstore.New[*driver.Queue](), opts: opts}
+	return &Mock{
+		queues:     memstore.New[*driver.Queue](),
+		tasks:      memstore.New[*driver.Task](),
+		opts:       opts,
+		queueTombs: map[string]time.Time{},
+		taskTombs:  map[string]time.Time{},
+	}
 }
 
 // CreateQueue stores a new queue, RUNNING, with rateLimits/retryConfig defaults.
 func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Queue, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "queue name is required")
+	}
+
+	if err := validateQueueID(cfg.Name); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()
@@ -50,9 +71,20 @@ func (m *Mock) CreateQueue(_ context.Context, cfg driver.QueueConfig) (*driver.Q
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "queue %q already exists", cfg.Name)
 	}
 
+	if at, ok := m.queueTombs[cfg.Name]; ok && m.opts.Clock.Now().Before(at.Add(queueNameReuseWindow)) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"The queue cannot be created because a queue with this name existed in the last 7 days")
+	}
+
 	q := queueFromConfig(cfg)
 	q.State = driver.StateRunning
 	applyDefaults(q)
+
+	if err := validateQueue(q); err != nil {
+		return nil, err
+	}
+
+	delete(m.queueTombs, cfg.Name)
 
 	m.queues.Set(cfg.Name, q)
 
@@ -102,8 +134,13 @@ func (m *Mock) PatchQueue(_ context.Context, cfg driver.QueueConfig, mask []stri
 		return nil, cerrors.Newf(cerrors.NotFound, "queue %q not found", cfg.Name)
 	}
 
+	q = cloneQueue(q)
 	applyMask(q, cfg, mask)
 	applyDefaults(q)
+
+	if err := validateQueue(q); err != nil {
+		return nil, err
+	}
 
 	m.queues.Set(cfg.Name, q)
 
@@ -120,6 +157,8 @@ func (m *Mock) DeleteQueue(_ context.Context, name string) error {
 	}
 
 	m.queues.Delete(name)
+	m.dropQueueTasks(name)
+	m.queueTombs[name] = m.opts.Clock.Now()
 
 	return nil
 }
@@ -162,6 +201,7 @@ func (m *Mock) PurgeQueue(_ context.Context, name string) (*driver.Queue, error)
 	}
 
 	q.PurgeTime = m.opts.Clock.Now()
+	m.dropQueueTasks(name)
 	m.queues.Set(name, q)
 
 	return cloneQueue(q), nil

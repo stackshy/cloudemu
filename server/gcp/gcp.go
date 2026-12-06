@@ -363,7 +363,7 @@ type Drivers struct {
 	Scheduler scheddriver.Scheduler
 	// CloudTasks serves the cloudtasks.googleapis.com v2 REST API (queue control
 	// plane) against the cloudtasks driver.
-	CloudTasks ctdriver.Queues
+	CloudTasks ctdriver.Service
 	// BinaryAuthorization serves the binaryauthorization.googleapis.com v1 REST
 	// API (the per-project policy singleton + attestor control plane) against the
 	// binaryauthorization driver.
