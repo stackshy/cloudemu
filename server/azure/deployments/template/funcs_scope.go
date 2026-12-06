@@ -107,7 +107,7 @@ func fnCopyIndex(c *Context, a []any) (any, error) {
 	if loop != "" {
 		f, found := c.frameNamed(loop)
 		if !found {
-			return nil, invalid("The template function 'copyIndex' references copy loop '" + loop + "', which is not active.")
+			return nil, invalid("The template function 'copyIndex' references copy loop " + quote(loop) + ", which is not active.")
 		}
 
 		frame = f
@@ -166,7 +166,7 @@ func resourceID(c *Context, name string, a []any, subscriptionScope bool) (any, 
 	names := args[typeAt+1:]
 
 	if len(names) != len(typ)-1 {
-		return nil, fnError(name, "the resource type '"+args[typeAt]+"' needs "+strconv.Itoa(len(typ)-1)+" name segment(s)")
+		return nil, fnError(name, "the resource type "+quote(args[typeAt])+" needs "+strconv.Itoa(len(typ)-1)+" name segment(s)")
 	}
 
 	prefix := "/subscriptions/" + sub
@@ -262,12 +262,12 @@ func (c *Context) resolveReference(ref, apiVersion string) (id, version string, 
 				version = ver
 			}
 		case !strings.HasPrefix(ref, "/"):
-			return "", "", &Error{Code: CodeResourceNotFound, Message: "The resource '" + ref + "' is not defined in the template."}
+			return "", "", &Error{Code: CodeResourceNotFound, Message: "The resource " + quote(ref) + " is not defined in the template."}
 		}
 	}
 
 	if version == "" {
-		return "", "", fnError("reference", "the apiVersion of '"+ref+"' could not be determined; pass it as the second argument")
+		return "", "", fnError("reference", "the apiVersion of "+quote(ref)+" could not be determined; pass it as the second argument")
 	}
 
 	return id, version, nil

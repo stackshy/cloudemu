@@ -3,9 +3,9 @@ package deployments
 import (
 	"bytes"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"hash/fnv"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,7 +18,6 @@ import (
 
 const (
 	uuidBytes       = 16
-	opIDBytes       = 8
 	groupAPIVersion = "2021-04-01"
 )
 
@@ -123,8 +122,10 @@ func newGUID() string {
 // operationID derives the id of a deployment operation from the deployment and
 // the resource, shaped like the 16 character ids ARM issues.
 func operationID(rt *route, resourceID string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(rt.sub + "/" + rt.rg + "/" + rt.name + "/" + resourceID)))
-	return strings.ToUpper(hex.EncodeToString(sum[:opIDBytes]))
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(strings.ToLower(rt.sub + "/" + rt.rg + "/" + rt.name + "/" + resourceID)))
+
+	return strings.ToUpper(hex.EncodeToString(h.Sum(nil)))
 }
 
 // absoluteURL returns scheme://host for the request.

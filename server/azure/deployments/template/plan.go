@@ -288,7 +288,7 @@ func buildID(sub, rg, typ, name string) (string, error) {
 	nameParts := strings.Split(name, "/")
 
 	if len(typeParts) < pair || len(nameParts) != len(typeParts)-1 {
-		return "", invalid("The template resource '" + name + "' for type '" + typ + "' has incorrect segment lengths. " +
+		return "", invalid("The template resource " + quote(name) + " for type " + quote(typ) + " has incorrect segment lengths. " +
 			"A nested resource type must have identical number of segments as its resource name. A root resource type must have " +
 			"segment length one greater than its resource name.")
 	}
@@ -321,7 +321,7 @@ func resolveDeps(r *Resource, all []*Resource) error {
 				continue // an existing resource outside the template
 			}
 
-			return invalid("The resource '" + dep + "' is not defined in the template. " +
+			return invalid("The resource " + quote(dep) + " is not defined in the template. " +
 				"Please see https://aka.ms/arm-syntax-resources for usage details.")
 		}
 
@@ -382,7 +382,7 @@ func orderResources(all []*Resource) ([]*Resource, error) {
 		}
 
 		if !progressed {
-			return nil, invalid("Circular dependency detected on resource '" + next[0].ID + "'. " +
+			return nil, invalid("Circular dependency detected on resource " + quote(next[0].ID) + ". " +
 				"Please see https://aka.ms/arm-syntax-resources for usage details.")
 		}
 
