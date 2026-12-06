@@ -437,6 +437,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.SNS.SetMonitoring(p.CloudWatch)
 	p.ECR.SetMonitoring(p.CloudWatch)
 	p.ECS.SetMonitoring(p.CloudWatch)
+	p.ELB.SetMonitoring(p.CloudWatch)
 	p.EventBridge.SetMonitoring(p.CloudWatch)
 	p.RDS.SetMonitoring(p.CloudWatch)
 	p.Kinesis.SetMonitoring(p.CloudWatch)
@@ -645,10 +646,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS and Kafka run before CloudWatch so the alarms evaluated in the
-	// same tick see the queue gauges and AWS/EFS and AWS/Kafka metrics they just
+	// SQS, EFS, Kafka and ELB run before CloudWatch so the alarms evaluated in the
+	// same tick see the queue gauges and AWS/EFS, AWS/Kafka and ELB metrics they just
 	// published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via
