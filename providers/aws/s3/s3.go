@@ -2570,3 +2570,14 @@ func (m *Mock) DeleteBucketTagging(_ context.Context, bucket string) error {
 
 	return nil
 }
+
+// BucketExists reports whether a bucket with this name exists in this region or,
+// when the shared name namespace is wired, in any region (a CloudTrail trail can
+// deliver to a bucket in another region).
+func (m *Mock) BucketExists(name string) bool {
+	if _, ok := m.buckets.Get(name); ok {
+		return true
+	}
+
+	return m.bucketNames.has(name)
+}

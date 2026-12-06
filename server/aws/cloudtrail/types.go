@@ -53,8 +53,8 @@ type dataResourceJSON struct {
 type eventSelectorJSON struct {
 	ReadWriteType                 string             `json:"ReadWriteType,omitempty"`
 	IncludeManagementEvents       *bool              `json:"IncludeManagementEvents,omitempty"`
-	DataResources                 []dataResourceJSON `json:"DataResources,omitempty"`
-	ExcludeManagementEventSources []string           `json:"ExcludeManagementEventSources,omitempty"`
+	DataResources                 []dataResourceJSON `json:"DataResources"`
+	ExcludeManagementEventSources []string           `json:"ExcludeManagementEventSources"`
 }
 
 type advancedFieldSelectorJSON struct {
@@ -82,9 +82,14 @@ func eventSelectorsToWire(in []ctdriver.EventSelector) []eventSelectorJSON {
 	for i := range in {
 		s := in[i]
 		j := eventSelectorJSON{
+			DataResources:                 []dataResourceJSON{},
 			ReadWriteType:                 s.ReadWriteType,
 			IncludeManagementEvents:       s.IncludeManagementEvents,
 			ExcludeManagementEventSources: s.ExcludeManagementEventSources,
+		}
+
+		if j.ExcludeManagementEventSources == nil {
+			j.ExcludeManagementEventSources = []string{}
 		}
 
 		for _, dr := range s.DataResources {

@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
 )
@@ -61,6 +62,11 @@ func (m *Mock) CreateTrail(_ context.Context, in driver.CreateTrailInput) (*driv
 
 	if in.S3BucketName == "" {
 		return nil, errInvalidParameter("S3BucketName is required")
+	}
+
+	if m.buckets != nil && !m.buckets.BucketExists(in.S3BucketName) {
+		return nil, apiErr(driver.ExS3BucketDoesNotExist, errors.InvalidArgument,
+			"S3 bucket %q does not exist", in.S3BucketName)
 	}
 
 	globalEvents := true
@@ -305,7 +311,6 @@ func (m *Mock) setLogging(nameOrARN string, on bool) error {
 	td.status.IsLogging = on
 	if on {
 		td.status.StartLoggingTime = m.now()
-		td.status.LatestDeliveryTime = m.now()
 	} else {
 		td.status.StopLoggingTime = m.now()
 	}
