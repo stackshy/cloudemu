@@ -52,7 +52,7 @@ func (h *Handler) iamResourceExists(ctx context.Context, rp gcprest.ResourcePath
 		return func() error {
 			backend, ok := h.compute.(templateBackend)
 			if ok {
-				if _, found := findTemplate(backend, rp.Project, rp.ResourceName); found {
+				if _, found := findTemplate(backend, rp.Project, templateRegion(&rp), rp.ResourceName); found {
 					return nil
 				}
 			}

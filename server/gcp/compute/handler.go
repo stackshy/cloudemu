@@ -21,6 +21,7 @@ package compute
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
@@ -66,6 +67,10 @@ type Handler struct {
 	ops *gcprest.OperationRegistry
 	// iam keeps resource policies keyed by full resource name.
 	iam gcpiam.Store
+	// tmplMu serializes template delete against MIG insert/patch so the
+	// template-exists and template-in-use checks cannot interleave with the
+	// write they guard. It is always taken before any store lock.
+	tmplMu sync.Mutex
 }
 
 // New returns a Compute handler backed by c. net (may be nil) lets insert
@@ -179,6 +184,11 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceOperations:
 			h.aggregatedListOperations(w, r, rp)
 			return
+		case resourceTemplates:
+			if backend, ok := h.compute.(templateBackend); ok {
+				aggregatedListTemplates(w, r, rp, backend)
+				return
+			}
 		}
 	}
 
