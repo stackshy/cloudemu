@@ -26,6 +26,18 @@ func TestCreateInstanceValidatesFields(t *testing.T) {
 		}
 	}
 
+	for i, cfg := range []rdsdriver.InstanceConfig{
+		{Engine: "MYSQL_8_0_36", InstanceClass: "db-perf-optimized-N-2"},
+		{Engine: "POSTGRES_18", InstanceClass: "db-f1-micro"},
+		{Engine: "SQLSERVER_2022_WEB", InstanceClass: "db-custom-4-26624"},
+		{Engine: "MYSQL_8_4", InstanceClass: "db-n1-highmem-8"},
+	} {
+		cfg.ID = "perm-" + string(rune('a'+i))
+		if _, err := m.CreateInstance(ctx, cfg); err != nil {
+			t.Errorf("CreateInstance(%+v) = %v, want ok", cfg, err)
+		}
+	}
+
 	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "ok-1", Engine: "MYSQL_8_0", InstanceClass: "db-custom-2-7680"}); err != nil {
 		t.Fatalf("valid create: %v", err)
 	}

@@ -21,12 +21,11 @@ var (
 	// databaseVersionRE covers the Cloud SQL databaseVersion enum families:
 	// MYSQL_5_6/5_7/8_0/8_4, POSTGRES_9_6..17 and SQLSERVER_<year>_<edition>.
 	databaseVersionRE = regexp.MustCompile(
-		`^(MYSQL_\d+_\d+|POSTGRES_\d+(_\d+)?|SQLSERVER_\d{4}_(STANDARD|ENTERPRISE|EXPRESS|WEB))$`)
+		`^(MYSQL_\d+_\d+(_\d+)?|POSTGRES_\d+(_\d+)?|SQLSERVER_\d{4}_(STANDARD|ENTERPRISE|EXPRESS|WEB))$`)
 
-	// tierRE covers the machine type families: shared-core, custom, the
-	// predefined standard/highmem/highcpu/perf-optimized and legacy n1 shapes.
-	tierRE = regexp.MustCompile(
-		`^db-(f1-micro|g1-small|custom-\d+-\d+|(standard|highmem|highcpu)-\d+|perf-optimized-N-\d+|n1-(standard|highmem|highcpu)-\d+)$`)
+	// tierRE is deliberately permissive: any db-<segment>(-<segment>)* shape, so
+	// new machine families (perf-optimized-N-*, custom-*, future ones) are accepted.
+	tierRE = regexp.MustCompile(`^db-[a-zA-Z0-9]+(-[a-zA-Z0-9]+)*$`)
 )
 
 func validDatabaseVersion(v string) bool { return databaseVersionRE.MatchString(v) }
