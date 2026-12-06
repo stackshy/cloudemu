@@ -365,7 +365,16 @@ func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
+	unlock, err := h.assignForwardingRuleIP(r.Context(), rp, &req)
+	defer unlock()
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	tags := forwardingRuleTags(&req)
+	tags[frProjectTag] = rp.Project
 	tags[frNameTag] = req.Name
 	tags[frScopeTag] = scopeKeyOf(rp)
 
@@ -1193,7 +1202,7 @@ func forwardingRuleIP(lb *lbdriver.LBInfo) string {
 		return ip
 	}
 
-	if isPSCTarget(lb.Tags[frTargetTag]) {
+	if isPSCTarget(lb.Tags[frTargetTag]) || isInternalScheme(lb.Tags[frSchemeTag]) {
 		return pscInternalIP(lb)
 	}
 

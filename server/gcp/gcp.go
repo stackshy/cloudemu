@@ -485,10 +485,14 @@ func New(d Drivers) *server.Server {
 	// three handlers.
 	computeOps := gcprest.NewOperationRegistry()
 
+	var computeH *compute.Handler
+
+	var netH *vpc.Handler
+
 	if d.Compute != nil {
 		// d.Networking (may be nil) lets insert allocate the instance's private
 		// networkIP from the referenced subnetwork's CIDR.
-		computeH := compute.New(d.Compute, d.Networking)
+		computeH = compute.New(d.Compute, d.Networking)
 		computeH.SetOperationRegistry(computeOps)
 		computeH.SetIAMStore(iamStore)
 		srv.Register(computeH)
@@ -497,7 +501,7 @@ func New(d Drivers) *server.Server {
 	if d.Networking != nil {
 		// d.Compute (may be nil) lets the subnetwork delete guard reject removing a
 		// subnet that still has instances.
-		netH := vpc.New(d.Networking, d.Compute)
+		netH = vpc.New(d.Networking, d.Compute)
 		netH.SetOperationRegistry(computeOps)
 		netH.SetIAMStore(iamStore)
 		srv.Register(netH)
@@ -522,6 +526,15 @@ func New(d Drivers) *server.Server {
 		lbH := lbsrv.New(d.LB)
 		lbH.SetOperationRegistry(computeOps)
 		lbH.SetIAMStore(iamStore)
+		lbH.SetNetworking(d.Networking, d.Compute)
+
+		if computeH != nil {
+			computeH.SetIPReserver(lbH)
+		}
+
+		if netH != nil {
+			netH.SetIPReserver(lbH)
+		}
 
 		if d.Storage != nil {
 			// backendBuckets reject a bucketName naming no existing GCS bucket.
