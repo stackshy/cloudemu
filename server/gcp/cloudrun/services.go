@@ -46,6 +46,9 @@ type revisionTemplate struct {
 	ServiceAccount       string            `json:"serviceAccount,omitempty"`
 	Containers           []container       `json:"containers,omitempty"`
 	ExecutionEnvironment string            `json:"executionEnvironment,omitempty"`
+
+	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
+	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
 }
 
 type revisionScaling struct {
@@ -84,8 +87,12 @@ type revisionResource struct {
 	ServiceAccount       string           `json:"serviceAccount,omitempty"`
 	Containers           []container      `json:"containers,omitempty"`
 	ExecutionEnvironment string           `json:"executionEnvironment,omitempty"`
-	Conditions           []condition      `json:"conditions,omitempty"`
-	Etag                 string           `json:"etag,omitempty"`
+
+	MaxInstanceRequestConcurrency int  `json:"maxInstanceRequestConcurrency,omitempty"`
+	SessionAffinity               bool `json:"sessionAffinity,omitempty"`
+
+	Conditions []condition `json:"conditions,omitempty"`
+	Etag       string      `json:"etag,omitempty"`
 }
 
 type listServicesResponse struct {
@@ -165,7 +172,10 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	svc, err := h.cr.CreateService(r.Context(), serviceConfigFromWire(name, p.location, &body))
+	cfg := serviceConfigFromWire(name, p.location, &body)
+	cfg.ValidateOnly = validateOnly(r)
+
+	svc, err := h.cr.CreateService(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -182,6 +192,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 
 	cfg := serviceConfigFromWire(p.name, p.location, &body)
 	cfg.UpdateMask = maskPaths(r.URL.Query().Get("updateMask"))
+	cfg.ValidateOnly = validateOnly(r)
 
 	svc, err := h.cr.UpdateService(r.Context(), cfg)
 	if err != nil {
@@ -190,6 +201,13 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 	}
 
 	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))
+}
+
+// validateOnly reports whether the request carries validateOnly=true.
+func validateOnly(r *http.Request) bool {
+	v, _ := strconv.ParseBool(r.URL.Query().Get("validateOnly"))
+
+	return v
 }
 
 func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) {
@@ -286,13 +304,17 @@ func serviceConfigFromWire(name, location string, body *serviceResource) driver.
 		ServiceAccount:       t.ServiceAccount,
 		Timeout:              t.Timeout,
 		ExecutionEnvironment: t.ExecutionEnvironment,
-		VPCAccess:            toDriverVPC(t.VPCAccess),
-		Scaling:              toDriverScaling(t.Scaling),
-		Traffic:              toDriverTraffic(body.Traffic),
-		Labels:               body.Labels,
-		Annotations:          body.Annotations,
-		TemplateLabels:       t.Labels,
-		TemplateAnnotations:  t.Annotations,
+
+		MaxInstanceRequestConcurrency: t.MaxInstanceRequestConcurrency,
+		SessionAffinity:               t.SessionAffinity,
+
+		VPCAccess:           toDriverVPC(t.VPCAccess),
+		Scaling:             toDriverScaling(t.Scaling),
+		Traffic:             toDriverTraffic(body.Traffic),
+		Labels:              body.Labels,
+		Annotations:         body.Annotations,
+		TemplateLabels:      t.Labels,
+		TemplateAnnotations: t.Annotations,
 	}
 }
 
@@ -403,6 +425,9 @@ func toServiceResource(s *driver.Service, p *crPath) serviceResource {
 			ServiceAccount:       s.ServiceAccount,
 			Containers:           toContainers(s.Containers),
 			ExecutionEnvironment: s.ExecutionEnvironment,
+
+			MaxInstanceRequestConcurrency: s.MaxInstanceRequestConcurrency,
+			SessionAffinity:               s.SessionAffinity,
 		},
 	}
 }
@@ -422,8 +447,12 @@ func toRevisionResource(r *driver.Revision, p *crPath) revisionResource {
 		ServiceAccount:       r.ServiceAccount,
 		Containers:           toContainers(r.Containers),
 		ExecutionEnvironment: r.ExecutionEnvironment,
-		Conditions:           toConditions(r.Conditions),
-		Etag:                 r.Etag,
+
+		MaxInstanceRequestConcurrency: r.MaxInstanceRequestConcurrency,
+		SessionAffinity:               r.SessionAffinity,
+
+		Conditions: toConditions(r.Conditions),
+		Etag:       r.Etag,
 	}
 }
 
