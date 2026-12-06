@@ -34,36 +34,39 @@ const (
 // elbActions is the set of Action values this handler recognizes. Matches uses
 // it to decide whether to claim a request.
 var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup table
-	"CreateLoadBalancer":             {},
-	"ModifyLoadBalancerAttributes":   {},
-	"DescribeLoadBalancerAttributes": {},
-	"DescribeTags":                   {},
-	"AddTags":                        {},
-	"RemoveTags":                     {},
-	"DescribeLoadBalancers":          {},
-	"DeleteLoadBalancer":             {},
-	"CreateTargetGroup":              {},
-	"DescribeTargetGroups":           {},
-	"DeleteTargetGroup":              {},
-	"ModifyTargetGroup":              {},
-	"DescribeTargetGroupAttributes":  {},
-	"ModifyTargetGroupAttributes":    {},
-	"CreateListener":                 {},
-	"DescribeListeners":              {},
-	"DeleteListener":                 {},
-	"ModifyListener":                 {},
-	"DescribeListenerAttributes":     {},
-	"ModifyListenerAttributes":       {},
-	"CreateRule":                     {},
-	"DescribeRules":                  {},
-	"DeleteRule":                     {},
-	"ModifyRule":                     {},
-	"SetRulePriorities":              {},
-	"SetSecurityGroups":              {},
-	"SetSubnets":                     {},
-	"RegisterTargets":                {},
-	"DeregisterTargets":              {},
-	"DescribeTargetHealth":           {},
+	"CreateLoadBalancer":               {},
+	"ModifyLoadBalancerAttributes":     {},
+	"DescribeLoadBalancerAttributes":   {},
+	"DescribeTags":                     {},
+	"AddTags":                          {},
+	"RemoveTags":                       {},
+	"DescribeLoadBalancers":            {},
+	"DeleteLoadBalancer":               {},
+	"CreateTargetGroup":                {},
+	"DescribeTargetGroups":             {},
+	"DeleteTargetGroup":                {},
+	"ModifyTargetGroup":                {},
+	"DescribeTargetGroupAttributes":    {},
+	"ModifyTargetGroupAttributes":      {},
+	"CreateListener":                   {},
+	"DescribeListeners":                {},
+	"DeleteListener":                   {},
+	"ModifyListener":                   {},
+	"DescribeListenerAttributes":       {},
+	"ModifyListenerAttributes":         {},
+	actionAddListenerCertificates:      {},
+	actionRemoveListenerCertificates:   {},
+	actionDescribeListenerCertificates: {},
+	"CreateRule":                       {},
+	"DescribeRules":                    {},
+	"DeleteRule":                       {},
+	"ModifyRule":                       {},
+	"SetRulePriorities":                {},
+	"SetSecurityGroups":                {},
+	"SetSubnets":                       {},
+	"RegisterTargets":                  {},
+	"DeregisterTargets":                {},
+	"DescribeTargetHealth":             {},
 }
 
 // Handler serves ELBv2 query-protocol requests.
@@ -163,6 +166,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeListenerAttributes(w, r)
 	case "ModifyListenerAttributes":
 		h.modifyListenerAttributes(w, r)
+	case actionAddListenerCertificates:
+		h.addListenerCertificates(w, r)
+	case actionRemoveListenerCertificates:
+		h.removeListenerCertificates(w, r)
+	case actionDescribeListenerCertificates:
+		h.describeListenerCertificates(w, r)
 	case "CreateRule":
 		h.createRule(w, r)
 	case "DescribeRules":
@@ -205,6 +214,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
 	case cerrors.IsFailedPrecondition(err):
 		awsquery.WriteXMLError(w, http.StatusBadRequest, failedPreconditionCode(err), msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "TooManyCertificates", msg)
 	default:
 		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
@@ -218,7 +229,7 @@ func failedPreconditionCode(err error) string {
 	msg := err.Error()
 
 	switch {
-	case strings.Contains(msg, "deletion protection"):
+	case strings.Contains(msg, "deletion protection"), strings.Contains(msg, "default certificate"):
 		return "OperationNotPermitted"
 	case strings.Contains(msg, "priority"):
 		return "PriorityInUse"

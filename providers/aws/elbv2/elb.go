@@ -28,6 +28,7 @@ var (
 	_ driver.RuleGetter                = (*Mock)(nil)
 	_ driver.TargetGroupAttributeStore = (*Mock)(nil)
 	_ driver.ListenerAttributeStore    = (*Mock)(nil)
+	_ driver.ListenerCertificateStore  = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
@@ -112,6 +113,9 @@ type Mock struct {
 	listenerAttrsMu sync.RWMutex
 	listenerAttrs   map[string]map[string]string // listenerARN -> attribute overrides
 
+	listenerCertsMu sync.RWMutex
+	listenerCerts   map[string][]string // listenerARN -> additional certificate ARNs
+
 	// subnetResolver derives a load balancer's VpcId from its subnets. Real
 	// ELBv2 infers VpcId rather than taking it as input; without the resolver
 	// wired in the field is simply left empty.
@@ -134,6 +138,7 @@ func New(opts *config.Options) *Mock {
 		attrs:         make(map[string]driver.LBAttributes),
 		tgAttrs:       make(map[string]map[string]string),
 		listenerAttrs: make(map[string]map[string]string),
+		listenerCerts: make(map[string][]string),
 	}
 }
 
@@ -287,6 +292,8 @@ func (m *Mock) DeleteLoadBalancer(_ context.Context, arn string) error {
 		m.listenerAttrsMu.Lock()
 		delete(m.listenerAttrs, listenerARN)
 		m.listenerAttrsMu.Unlock()
+
+		m.dropListenerCerts(listenerARN)
 	}
 
 	// Drop the stored load-balancer attributes so a recreated ARN does not
@@ -845,6 +852,8 @@ func (m *Mock) DeleteListener(_ context.Context, arn string) error {
 	m.listenerAttrsMu.Lock()
 	delete(m.listenerAttrs, arn)
 	m.listenerAttrsMu.Unlock()
+
+	m.dropListenerCerts(arn)
 
 	return nil
 }
