@@ -47,6 +47,14 @@ func (m *Mock) CreateWebACL(_ context.Context, in driver.CreateWebACLInput) (*dr
 		return nil, err
 	}
 
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
 	m.createMu.Lock()
 	defer m.createMu.Unlock()
 

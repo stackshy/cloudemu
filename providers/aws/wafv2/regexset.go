@@ -43,6 +43,14 @@ func (m *Mock) CreateRegexPatternSet(
 		return nil, err
 	}
 
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
 	m.createMu.Lock()
 	defer m.createMu.Unlock()
 

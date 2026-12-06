@@ -41,6 +41,10 @@ func listOp[T any, R any](
 			}
 		}
 
+		if page.Items == nil {
+			page.Items = []summaryJSON{}
+		}
+
 		return resp(page.Items, page.NextPageToken), nil
 	})
 }

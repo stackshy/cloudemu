@@ -66,8 +66,17 @@ func (m *Mock) AssociateWebACL(_ context.Context, webACLARN, resourceARN string)
 		return invalidParameter("WebACLArn and ResourceArn are required")
 	}
 
-	if _, ok := m.webACLByARN(webACLARN); !ok {
+	wd, ok := m.webACLByARN(webACLARN)
+	if !ok {
 		return nonexistent("web ACL %q not found", webACLARN)
+	}
+
+	wd.mu.RLock()
+	scope := wd.acl.Scope
+	wd.mu.RUnlock()
+
+	if scope != driver.ScopeRegional {
+		return invalidParameter("only REGIONAL web ACLs can be associated with a resource")
 	}
 
 	m.assocMu.Lock()
