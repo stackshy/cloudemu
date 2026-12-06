@@ -10,13 +10,13 @@ import (
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// netcfgInvalidSubnetCode is the real ARM error code for both classes of
-// subnet CIDR violation this file rejects: a prefix outside the vnet's
-// address space, and a prefix overlapping a sibling subnet. Verified against
-// reports of the real error (azure-cli #10917; Azure/azure-service-operator
-// #997): the wire code is NetcfgInvalidSubnet, HTTP 400, with message
-// "Subnet '{name}' is not valid in virtual network '{vnet}'", quoted verbatim.
-const netcfgInvalidSubnetCode = "NetcfgInvalidSubnet"
+// Real ARM error codes for the two classes of subnet CIDR violation: a prefix
+// outside the vnet's address space, and a prefix overlapping a sibling subnet.
+// Both answer HTTP 400.
+const (
+	netcfgSubnetRangeOutsideVnetCode = "NetcfgSubnetRangeOutsideVnet"
+	netcfgSubnetRangesOverlapCode    = "NetcfgSubnetRangesOverlap"
+)
 
 // validateSubnetCIDR checks a candidate subnet prefix the way real ARM does
 // before ever storing it: it must parse as a valid CIDR, fall entirely within
@@ -31,8 +31,8 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if !cidrWithinAny(candidate, h.vnetAddressPrefixesByID(ctx, vpcID)) {
-		return azurearmSubnetError(subnetName,
-			"subnet '"+subnetName+"' address range does not fall within the virtual network's address space")
+		return azurearmSubnetError(netcfgSubnetRangeOutsideVnetCode,
+			"Subnet '"+subnetName+"' is not valid because its IP address range is outside the IP address range of the virtual network.")
 	}
 
 	subs, err := h.net.DescribeSubnets(ctx, nil)
@@ -41,8 +41,8 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if overlapsSiblingSubnet(candidate, subs, vpcID, subnetName) {
-		return azurearmSubnetError(subnetName,
-			"subnet '"+subnetName+"' address range overlaps an existing subnet in the same virtual network")
+		return azurearmSubnetError(netcfgSubnetRangesOverlapCode,
+			"Subnet '"+subnetName+"' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.")
 	}
 
 	return nil
@@ -87,27 +87,27 @@ func overlapsSiblingSubnet(candidate *net.IPNet, subs []netdriver.SubnetInfo, vp
 	return false
 }
 
-// azurearmSubnetError is a plain error carrying the NetcfgInvalidSubnet
-// message; the server layer maps it to the wire response via
+// azurearmSubnetErr is a plain error carrying the ARM code and message of a
+// subnet CIDR violation; the server layer maps it to the wire response via
 // writeSubnetValidationError since cerrors has no ARM-code-carrying variant.
 type azurearmSubnetErr struct {
-	subnetName string
-	msg        string
+	code string
+	msg  string
 }
 
 func (e *azurearmSubnetErr) Error() string { return e.msg }
 
-func azurearmSubnetError(subnetName, msg string) error {
-	return &azurearmSubnetErr{subnetName: subnetName, msg: msg}
+func azurearmSubnetError(code, msg string) error {
+	return &azurearmSubnetErr{code: code, msg: msg}
 }
 
 // writeSubnetValidationError renders a subnet-CIDR validation failure as the
-// real ARM 400 NetcfgInvalidSubnet, falling back to the generic canonical-error
-// mapping for anything else (so callers can pass any error from
+// real ARM 400 with its specific code, falling back to the generic
+// canonical-error mapping for anything else (so callers can pass any error from
 // validateSubnetCIDR straight through).
 func writeSubnetValidationError(w http.ResponseWriter, err error) {
-	if _, ok := err.(*azurearmSubnetErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
-		azurearm.WriteError(w, http.StatusBadRequest, netcfgInvalidSubnetCode, err.Error())
+	if se, ok := err.(*azurearmSubnetErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
+		azurearm.WriteError(w, http.StatusBadRequest, se.code, se.msg)
 		return
 	}
 

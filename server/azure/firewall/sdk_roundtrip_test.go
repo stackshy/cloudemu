@@ -2,6 +2,7 @@ package firewall_test
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -465,4 +466,53 @@ func deref(s *string) string {
 	}
 
 	return *s
+}
+
+// TestFirewallPolicyDeleteBlockedWhileReferenced proves a policy still
+// referenced by an azureFirewall cannot be deleted, and can once the firewall
+// is gone.
+func TestFirewallPolicyDeleteBlockedWhileReferenced(t *testing.T) {
+	ts := newServer(t)
+	fws := firewallClient(t, ts)
+	pols := policyClient(t, ts)
+	ctx := context.Background()
+
+	pp, err := pols.BeginCreateOrUpdate(ctx, testRG, polName, armnetwork.FirewallPolicy{Location: to.Ptr("eastus")}, nil)
+	if err != nil {
+		t.Fatalf("create policy: %v", err)
+	}
+
+	if _, err = pp.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll policy: %v", err)
+	}
+
+	createFirewall(t, fws, sampleFirewall(policyID(polName)))
+
+	_, err = pols.BeginDelete(ctx, testRG, polName, nil)
+	if err == nil {
+		t.Fatal("delete referenced policy: want error, got nil")
+	}
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest || re.ErrorCode != "FirewallPolicyInUse" {
+		t.Fatalf("want 400 FirewallPolicyInUse, got %v", err)
+	}
+
+	dp, err := fws.BeginDelete(ctx, testRG, fwName, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = dp.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	pd, err := pols.BeginDelete(ctx, testRG, polName, nil)
+	if err != nil {
+		t.Fatalf("delete unreferenced policy: %v", err)
+	}
+
+	if _, err = pd.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
 }
