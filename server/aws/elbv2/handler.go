@@ -54,6 +54,9 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"ModifyListener":                 {},
 	"DescribeListenerAttributes":     {},
 	"ModifyListenerAttributes":       {},
+	opAddListenerCerts:               {},
+	opRemoveListenerCerts:            {},
+	opDescribeListenerCerts:          {},
 	"CreateRule":                     {},
 	"DescribeRules":                  {},
 	"DeleteRule":                     {},
@@ -163,6 +166,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeListenerAttributes(w, r)
 	case "ModifyListenerAttributes":
 		h.modifyListenerAttributes(w, r)
+	case opAddListenerCerts:
+		h.addListenerCertificates(w, r)
+	case opRemoveListenerCerts:
+		h.removeListenerCertificates(w, r)
+	case opDescribeListenerCerts:
+		h.describeListenerCertificates(w, r)
 	case "CreateRule":
 		h.createRule(w, r)
 	case "DescribeRules":
@@ -205,6 +214,8 @@ func writeErr(w http.ResponseWriter, err error) {
 		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
 	case cerrors.IsFailedPrecondition(err):
 		awsquery.WriteXMLError(w, http.StatusBadRequest, failedPreconditionCode(err), msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "TooManyCertificates", msg)
 	default:
 		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
@@ -218,7 +229,7 @@ func failedPreconditionCode(err error) string {
 	msg := err.Error()
 
 	switch {
-	case strings.Contains(msg, "deletion protection"):
+	case strings.Contains(msg, "deletion protection"), strings.Contains(msg, "default certificate"):
 		return "OperationNotPermitted"
 	case strings.Contains(msg, "priority"):
 		return "PriorityInUse"

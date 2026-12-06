@@ -11411,6 +11411,21 @@
         ]
       },
       {
+        "name": "ListenerCertificateStore",
+        "doc": "ListenerCertificateStore is implemented by drivers that keep a listener's",
+        "operations": [
+          {
+            "name": "AddListenerCertificates"
+          },
+          {
+            "name": "ListListenerCertificates"
+          },
+          {
+            "name": "RemoveListenerCertificates"
+          }
+        ]
+      },
+      {
         "name": "ListenerGetter",
         "doc": "ListenerGetter is implemented by drivers that can fetch a single listener by",
         "operations": [

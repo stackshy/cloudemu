@@ -57,6 +57,16 @@ ListenerAttributeStore is implemented by drivers that store per-listener
 | `GetListenerAttributes` |  |
 | `ModifyListenerAttributes` |  |
 
+### ListenerCertificateStore
+
+ListenerCertificateStore is implemented by drivers that keep a listener's
+
+| Operation | Description |
+| --- | --- |
+| `AddListenerCertificates` |  |
+| `ListListenerCertificates` |  |
+| `RemoveListenerCertificates` |  |
+
 ### ListenerGetter
 
 ListenerGetter is implemented by drivers that can fetch a single listener by
