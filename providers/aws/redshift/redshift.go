@@ -644,7 +644,14 @@ func (m *Mock) reserveCluster(cfg rdbdriver.ClusterConfig) (rdbdriver.Cluster, e
 		allowVersionUpgrade = *cfg.AllowVersionUpgrade
 	}
 
+	iamRoles, err := normalizeCreateRoles(cfg.IAMRoles, cfg.DefaultIAMRoleARN)
+	if err != nil {
+		return rdbdriver.Cluster{}, err
+	}
+
 	cluster := rdbdriver.Cluster{
+		IAMRoles:                         iamRoles,
+		DefaultIAMRoleARN:                cfg.DefaultIAMRoleARN,
 		ID:                               cfg.ID,
 		ARN:                              clusterARN(m.opts.Region, m.opts.AccountID, cfg.ID),
 		Engine:                           engine,
@@ -808,7 +815,20 @@ func (m *Mock) ModifyCluster(
 		}
 	}
 
+	if err := m.validateModifyIdentity(&cluster, &input); err != nil {
+		return nil, err
+	}
+
 	applyClusterModify(&cluster, &input)
+
+	if input.Port != 0 {
+		cluster.Port = input.Port
+	}
+
+	if input.NewClusterID != "" && input.NewClusterID != id {
+		m.renameClusterLocked(&cluster, input.NewClusterID)
+		id = cluster.ID
+	}
 
 	m.clusters.Set(id, cluster)
 

@@ -27,6 +27,8 @@ import (
 // Namespace is the XML namespace for AWS Redshift responses.
 const Namespace = "http://redshift.amazonaws.com/doc/2012-12-01/"
 
+const actionModifyClusterIamRoles = "ModifyClusterIamRoles"
+
 const (
 	formContentType  = "application/x-www-form-urlencoded"
 	maxFormBodyBytes = 1 << 20
@@ -38,6 +40,7 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 	"CreateCluster":                  {},
 	"DescribeClusters":               {},
 	"ModifyCluster":                  {},
+	actionModifyClusterIamRoles:      {},
 	"DeleteCluster":                  {},
 	"RebootCluster":                  {},
 	"CreateClusterSnapshot":          {},
@@ -97,6 +100,13 @@ type clusterGroupManager interface {
 type clusterPauser interface {
 	PauseCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error)
 	ResumeCluster(ctx context.Context, id string) (*rdbdriver.Cluster, error)
+}
+
+// clusterIAMRoleModifier is the AWS-only ModifyClusterIamRoles surface.
+type clusterIAMRoleModifier interface {
+	ModifyClusterIamRoles(
+		ctx context.Context, id string, add, remove []string, defaultRole *string,
+	) (*rdbdriver.Cluster, error)
 }
 
 // snapshotModifier is the AWS-only ModifyClusterSnapshot surface.
@@ -196,6 +206,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeClusters(w, r)
 	case "ModifyCluster":
 		h.modifyCluster(w, r)
+	case actionModifyClusterIamRoles:
+		h.modifyClusterIamRoles(w, r)
 	case "DeleteCluster":
 		h.deleteCluster(w, r)
 	case "RebootCluster":
@@ -292,6 +304,8 @@ func invalidArgumentCode(err error) string {
 	switch {
 	case strings.Contains(msg, "snapshot retention period"):
 		return "InvalidRetentionPeriodFault"
+	case strings.Contains(msg, "IAM role quota"):
+		return "IamRoleQuotaExceededFault"
 	case strings.Contains(msg, "invalid tag"):
 		return "InvalidTagFault"
 	}

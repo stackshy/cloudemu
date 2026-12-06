@@ -321,6 +321,11 @@ type ModifyInstanceInput struct {
 	NodeType      string
 	NumberOfNodes int
 	ClusterType   string
+	// Port changes the Redshift cluster endpoint port and NewClusterID renames the
+	// cluster (ModifyCluster Port / NewClusterIdentifier); zero / empty means "no
+	// change". RDS/Aurora ignore them.
+	Port         int
+	NewClusterID string
 	// AutomatedSnapshotRetentionPeriod is the Redshift ModifyCluster retention
 	// input; nil means "no change". A pointer (not a plain int) because 0 is a
 	// valid value that disables automated snapshots, distinct from "not sent".
@@ -468,6 +473,10 @@ type ClusterConfig struct {
 	AllowVersionUpgrade   *bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// IAMRoles / DefaultIAMRoleARN are the Redshift CreateCluster IamRoles and
+	// DefaultIamRoleArn inputs; empty for RDS/Aurora/Azure/GCP.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
 	// Location is the Azure region an Azure SQL logical server lives in (ARM
 	// top-level "location"). Empty for AWS/GCP.
 	Location string
@@ -548,6 +557,11 @@ type Cluster struct {
 	AllowVersionUpgrade   bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// IAMRoles are the IAM role ARNs associated with a Redshift cluster
+	// (ClusterIamRoles on describe) and DefaultIAMRoleARN is the one of them
+	// marked as the cluster default. Empty for non-Redshift engines.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
 	// Location is the Azure region an Azure SQL logical server lives in (ARM
 	// top-level "location"), echoed on read. Empty for AWS/GCP.
 	Location  string
