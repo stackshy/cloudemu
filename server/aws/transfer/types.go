@@ -61,6 +61,7 @@ type describedServerJSON struct {
 	Protocols               []string             `json:"Protocols,omitempty"`
 	SecurityPolicyName      string               `json:"SecurityPolicyName,omitempty"`
 	Certificate             string               `json:"Certificate,omitempty"`
+	WorkflowDetails         *workflowDetailsJSON `json:"WorkflowDetails,omitempty"`
 	State                   string               `json:"State,omitempty"`
 	UserCount               int32                `json:"UserCount"`
 	Tags                    []tagJSON            `json:"Tags,omitempty"`

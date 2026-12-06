@@ -20534,6 +20534,10 @@
     "interface": "Transfer",
     "operations": [
       {
+        "name": "CreateAccess",
+        "doc": "CreateAccess creates an access on a server. ExternalID is unique per server."
+      },
+      {
         "name": "CreateServer",
         "doc": "CreateServer creates a server, materializing the real Transfer defaults"
       },
@@ -20542,16 +20546,32 @@
         "doc": "CreateUser creates a user on a server and increments the server's"
       },
       {
+        "name": "CreateWorkflow",
+        "doc": "CreateWorkflow creates a workflow and returns its generated WorkflowID"
+      },
+      {
+        "name": "DeleteAccess",
+        "doc": "DeleteAccess removes an access from a server."
+      },
+      {
         "name": "DeleteSSHPublicKey",
         "doc": "DeleteSSHPublicKey removes a key from a user by its SSHPublicKeyID."
       },
       {
         "name": "DeleteServer",
-        "doc": "DeleteServer removes a server and every user hosted on it."
+        "doc": "DeleteServer removes a server and every user and access hosted on it."
       },
       {
         "name": "DeleteUser",
         "doc": "DeleteUser removes a user and decrements the server's UserCount."
+      },
+      {
+        "name": "DeleteWorkflow",
+        "doc": "DeleteWorkflow removes a workflow and its tags."
+      },
+      {
+        "name": "DescribeAccess",
+        "doc": "DescribeAccess returns a deep copy of an access, or a"
       },
       {
         "name": "DescribeServer",
@@ -20562,8 +20582,16 @@
         "doc": "DescribeUser returns a deep copy of a user (including its imported SSH"
       },
       {
+        "name": "DescribeWorkflow",
+        "doc": "DescribeWorkflow returns a deep copy of a workflow."
+      },
+      {
         "name": "ImportSSHPublicKey",
         "doc": "ImportSSHPublicKey appends a key to a user and returns its generated"
+      },
+      {
+        "name": "ListAccesses",
+        "doc": "ListAccesses returns access summaries for a server in ExternalID order."
       },
       {
         "name": "ListServers",
@@ -20575,6 +20603,10 @@
       {
         "name": "ListUsers",
         "doc": "ListUsers returns user summaries for a server in a deterministic"
+      },
+      {
+        "name": "ListWorkflows",
+        "doc": "ListWorkflows returns workflow summaries in WorkflowID order."
       },
       {
         "name": "StartServer",
@@ -20589,6 +20621,10 @@
       },
       {
         "name": "UntagResource"
+      },
+      {
+        "name": "UpdateAccess",
+        "doc": "UpdateAccess applies the mutable-field delta to an access."
       },
       {
         "name": "UpdateServer",

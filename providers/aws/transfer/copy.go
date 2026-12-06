@@ -108,6 +108,7 @@ func copyServer(in driver.Server) driver.Server {
 	out.IdentityProviderDetails = copyStringMap(in.IdentityProviderDetails)
 	out.Protocols = copyStringSlice(in.Protocols)
 	out.Tags = copyStringMap(in.Tags)
+	out.WorkflowDetails = copyWorkflowDetails(in.WorkflowDetails)
 
 	return out
 }
@@ -122,6 +123,114 @@ func copyUser(in driver.User) driver.User {
 	out.PosixProfile = copyPosixProfile(in.PosixProfile)
 	out.SSHPublicKeys = copySSHKeys(in.SSHPublicKeys)
 	out.Tags = copyStringMap(in.Tags)
+
+	return out
+}
+
+func copyWorkflowDetails(in *driver.WorkflowDetails) *driver.WorkflowDetails {
+	if in == nil {
+		return nil
+	}
+
+	return &driver.WorkflowDetails{
+		OnUpload:        append([]driver.WorkflowDetail(nil), in.OnUpload...),
+		OnPartialUpload: append([]driver.WorkflowDetail(nil), in.OnPartialUpload...),
+	}
+}
+
+func copyFileLocation(in *driver.InputFileLocation) *driver.InputFileLocation {
+	if in == nil {
+		return nil
+	}
+
+	out := &driver.InputFileLocation{}
+
+	if in.S3 != nil {
+		s3 := *in.S3
+		out.S3 = &s3
+	}
+
+	if in.EFS != nil {
+		efs := *in.EFS
+		out.EFS = &efs
+	}
+
+	return out
+}
+
+func copyStep(in *driver.WorkflowStep) driver.WorkflowStep {
+	out := driver.WorkflowStep{Type: in.Type}
+
+	if in.Copy != nil {
+		c := *in.Copy
+		c.DestinationFileLocation = copyFileLocation(in.Copy.DestinationFileLocation)
+		out.Copy = &c
+	}
+
+	if in.Custom != nil {
+		c := *in.Custom
+
+		if in.Custom.TimeoutSeconds != nil {
+			v := *in.Custom.TimeoutSeconds
+			c.TimeoutSeconds = &v
+		}
+
+		out.Custom = &c
+	}
+
+	if in.Decrypt != nil {
+		d := *in.Decrypt
+		d.DestinationFileLocation = copyFileLocation(in.Decrypt.DestinationFileLocation)
+		out.Decrypt = &d
+	}
+
+	if in.Delete != nil {
+		d := *in.Delete
+		out.Delete = &d
+	}
+
+	if in.Tag != nil {
+		t := *in.Tag
+		t.Tags = copyStringMap(in.Tag.Tags)
+		out.Tag = &t
+	}
+
+	return out
+}
+
+func copySteps(in []driver.WorkflowStep) []driver.WorkflowStep {
+	if in == nil {
+		return nil
+	}
+
+	out := make([]driver.WorkflowStep, len(in))
+	for i := range in {
+		out[i] = copyStep(&in[i])
+	}
+
+	return out
+}
+
+// copyWorkflow deep-copies a workflow (value signature for the copy callbacks).
+//
+//nolint:gocritic // hugeParam: value signature required by the func(V) V copy callback
+func copyWorkflow(in driver.Workflow) driver.Workflow {
+	out := in
+	out.Steps = copySteps(in.Steps)
+	out.OnExceptionSteps = copySteps(in.OnExceptionSteps)
+	out.StructuredLogDestinations = copyStringSlice(in.StructuredLogDestinations)
+	out.Tags = copyStringMap(in.Tags)
+
+	return out
+}
+
+// copyAccess deep-copies an access (value signature for the copy callbacks).
+//
+//nolint:gocritic // hugeParam: value signature required by the func(V) V copy callback
+func copyAccess(in driver.Access) driver.Access {
+	out := in
+	out.HomeDirectoryMappings = copyHomeDirMappings(in.HomeDirectoryMappings)
+	out.PosixProfile = copyPosixProfile(in.PosixProfile)
 
 	return out
 }
