@@ -1981,6 +1981,9 @@ type AlloyDB interface {
 	CreateAlloyDBCluster(ctx context.Context, cfg AlloyDBClusterConfig) (*Cluster, error)
 	CreateSecondaryCluster(ctx context.Context, cfg SecondaryClusterConfig) (*Cluster, error)
 	PromoteCluster(ctx context.Context, id string) (*Cluster, error)
+	// DeleteAlloyDBCluster deletes a cluster; without force it fails with
+	// FailedPrecondition while the cluster still has instances.
+	DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error
 
 	CreateAlloyDBInstance(ctx context.Context, cfg AlloyDBInstanceConfig) (*Instance, error)
 	FailoverInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)

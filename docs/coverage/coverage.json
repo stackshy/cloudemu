@@ -15345,6 +15345,10 @@
             "name": "CreateSecondaryCluster"
           },
           {
+            "name": "DeleteAlloyDBCluster",
+            "doc": "DeleteAlloyDBCluster deletes a cluster; without force it fails with"
+          },
+          {
             "name": "FailoverInstance"
           },
           {

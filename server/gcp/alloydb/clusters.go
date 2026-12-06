@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	alloydb "google.golang.org/api/alloydb/v1"
@@ -186,7 +187,16 @@ func (h *Handler) patchCluster(w http.ResponseWriter, r *http.Request, p *alloyP
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *alloyPath) {
-	if err := h.db.DeleteCluster(r.Context(), p.clusterID); err != nil {
+	force, _ := strconv.ParseBool(r.URL.Query().Get("force"))
+
+	var err error
+	if adb, ok := h.alloyCap(); ok {
+		err = adb.DeleteAlloyDBCluster(r.Context(), p.clusterID, force)
+	} else {
+		err = h.db.DeleteCluster(r.Context(), p.clusterID)
+	}
+
+	if err != nil {
 		writeCErr(w, err)
 		return
 	}
