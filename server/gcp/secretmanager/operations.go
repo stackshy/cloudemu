@@ -47,6 +47,7 @@ func maskHas(mask string, fields ...string) bool {
 var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
 	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
 	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
+	"versionDestroyTtl": true, "version_destroy_ttl": true,
 }
 
 // checkUpdateMask validates a secrets.patch update mask: it is required and may
