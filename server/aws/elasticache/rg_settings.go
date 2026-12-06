@@ -147,22 +147,11 @@ func toLogDeliveryXML(in []cachedriver.LogDeliveryConfiguration) []logDeliveryXM
 	return out
 }
 
-// modifyRGSettings applies the snapshot and log delivery changes of a
-// ModifyReplicationGroup request and returns the updated group (rg when the
-// request changes none). It writes the error and returns false on failure.
+// modifyRGSettings applies an already validated snapshot and log delivery
+// change. It writes the error and returns false on failure.
 func (h *Handler) modifyRGSettings(
-	w http.ResponseWriter, r *http.Request, id string, rg *cachedriver.ReplicationGroup,
+	w http.ResponseWriter, r *http.Request, id string, change cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, bool) {
-	change, changed, err := parseRGSettingsChange(r.Form)
-	if err != nil {
-		writeErr(w, err)
-		return nil, false
-	}
-
-	if !changed {
-		return rg, true
-	}
-
 	mod, supported := h.cache.(rgSettingsModifier)
 	if !supported {
 		writeUnsupported(w, "replication group snapshot and log delivery settings")

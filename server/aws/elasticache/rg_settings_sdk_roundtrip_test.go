@@ -98,7 +98,7 @@ func TestSDKReplicationGroupSettingsValidation(t *testing.T) {
 	}
 
 	requireCode(t, create(awselasticache.CreateReplicationGroupInput{AuthToken: aws.String("abcdefghijklmnop1234")}),
-		"InvalidParameterValue")
+		"InvalidParameterCombination")
 	requireCode(t, create(awselasticache.CreateReplicationGroupInput{SnapshotRetentionLimit: aws.Int32(36)}),
 		"InvalidParameterValue")
 	requireCode(t, create(awselasticache.CreateReplicationGroupInput{SnapshotWindow: aws.String("3am")}),
@@ -126,4 +126,17 @@ func TestSDKReplicationGroupSettingsValidation(t *testing.T) {
 	if rg := describeRG(t, client, "rg2"); aws.ToString(rg.Description) != "first" || aws.ToInt32(rg.SnapshotRetentionLimit) != 0 {
 		t.Fatalf("rejected modify changed the group: %+v", rg)
 	}
+
+	// A parameter group change in the same rejected call is not applied either.
+	if _, err = client.CreateCacheParameterGroup(ctx, &awselasticache.CreateCacheParameterGroupInput{
+		CacheParameterGroupName: aws.String("pg2"), CacheParameterGroupFamily: aws.String("redis7"), Description: aws.String("x"),
+	}); err != nil {
+		t.Fatalf("CreateCacheParameterGroup: %v", err)
+	}
+
+	_, err = client.ModifyReplicationGroup(ctx, &awselasticache.ModifyReplicationGroupInput{
+		ReplicationGroupId: aws.String("rg2"), CacheParameterGroupName: aws.String("pg2"), SnapshotWindow: aws.String("3am"),
+	})
+	requireCode(t, err, "InvalidParameterValue")
+	requireMemberGroup(t, client, "rg2-001", "default.redis7")
 }

@@ -23,7 +23,7 @@ var snapshotWindowRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d-([01]\d|2[0-
 // of a replication group create.
 func validateRGSettings(cfg *cachedriver.ReplicationGroupConfig) error {
 	if cfg.AuthTokenEnabled && !cfg.TransitEncryptionEnabled {
-		return cerrors.New(cerrors.InvalidArgument,
+		return newFault(cerrors.InvalidArgument, FaultInvalidParameterCombination,
 			"The AUTH token is only supported when encryption-in-transit is enabled")
 	}
 
@@ -111,17 +111,24 @@ func slicesDeleteLogType(in []cachedriver.LogDeliveryConfiguration, logType stri
 	return out
 }
 
+// ValidateReplicationGroupSettings checks a settings change without applying
+// it, so the wire handler can reject a ModifyReplicationGroup before any of
+// its other changes are made.
+func ValidateReplicationGroupSettings(s cachedriver.ReplicationGroupSettings) error {
+	if err := validateSnapshotSettings(s.SnapshotRetentionLimit, s.SnapshotWindow); err != nil {
+		return err
+	}
+
+	return validateLogDelivery(s.LogDelivery)
+}
+
 // ModifyReplicationGroupSettings changes a replication group's snapshot
 // retention, snapshot window and log delivery. AWS-only; the wire handler
 // reaches it by type assertion.
 func (m *Mock) ModifyReplicationGroupSettings(
 	_ context.Context, id string, s cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, error) {
-	if err := validateSnapshotSettings(s.SnapshotRetentionLimit, s.SnapshotWindow); err != nil {
-		return nil, err
-	}
-
-	if err := validateLogDelivery(s.LogDelivery); err != nil {
+	if err := ValidateReplicationGroupSettings(s); err != nil {
 		return nil, err
 	}
 

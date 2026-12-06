@@ -21,6 +21,7 @@ const (
 	FaultCacheParameterGroupAlreadyExists = "CacheParameterGroupAlreadyExists"
 	FaultInvalidCacheParameterGroupState  = "InvalidCacheParameterGroupState"
 	FaultSnapshotNotFound                 = "SnapshotNotFoundFault"
+	FaultInvalidParameterCombination      = "InvalidParameterCombination"
 	FaultSnapshotAlreadyExists            = "SnapshotAlreadyExistsFault"
 	FaultSnapshotFeatureNotSupported      = "SnapshotFeatureNotSupportedFault"
 )
