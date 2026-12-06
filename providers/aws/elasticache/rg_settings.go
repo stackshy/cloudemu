@@ -123,6 +123,13 @@ func ValidateReplicationGroupSettings(s cachedriver.ReplicationGroupSettings) er
 	return validateLogDelivery(s.LogDelivery)
 }
 
+// CheckSecurityGroups reports whether every security group id exists, so the
+// wire handler can reject a ModifyReplicationGroup before it applies anything.
+// It calls the networking mock, so the caller must hold no lock.
+func (m *Mock) CheckSecurityGroups(ctx context.Context, ids []string) error {
+	return m.checkSecurityGroups(ctx, ids)
+}
+
 // ModifyReplicationGroupSettings changes a replication group's snapshot
 // retention, snapshot window and log delivery. AWS-only; the wire handler
 // reaches it by type assertion.

@@ -65,6 +65,8 @@ func TestSDKReplicationGroupSecurityGroups(t *testing.T) {
 	requireCode(t, err, "InvalidParameterValue")
 	check(sgB)
 
+	testInvalidSGAppliesNothing(t, client)
+
 	// A modify that names no security groups leaves them alone.
 	if _, err = client.ModifyReplicationGroup(ctx, &awselasticache.ModifyReplicationGroupInput{
 		ReplicationGroupId: aws.String("rg1"), ReplicationGroupDescription: aws.String("y"),
@@ -73,4 +75,39 @@ func TestSDKReplicationGroupSecurityGroups(t *testing.T) {
 	}
 
 	check(sgB)
+}
+
+// testInvalidSGAppliesNothing checks a modify naming an unknown security group is
+// rejected whole: the parameter group, snapshot settings and description stay put.
+func testInvalidSGAppliesNothing(t *testing.T, client *awselasticache.Client) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	createRedis7ParamGroup(t, client, "pg-other")
+
+	_, err := client.ModifyReplicationGroup(ctx, &awselasticache.ModifyReplicationGroupInput{
+		ReplicationGroupId: aws.String("rg1"), SecurityGroupIds: []string{"sg-doesnotexist"},
+		CacheParameterGroupName: aws.String("pg-other"), SnapshotRetentionLimit: aws.Int32(7),
+		ReplicationGroupDescription: aws.String("changed"),
+	})
+	requireCode(t, err, "InvalidParameterValue")
+
+	out, err := client.DescribeReplicationGroups(ctx, &awselasticache.DescribeReplicationGroupsInput{
+		ReplicationGroupId: aws.String("rg1"),
+	})
+	if err != nil || len(out.ReplicationGroups) != 1 {
+		t.Fatalf("DescribeReplicationGroups = %+v, %v", out, err)
+	}
+
+	rg := out.ReplicationGroups[0]
+	if aws.ToString(rg.Description) != "x" || aws.ToInt32(rg.SnapshotRetentionLimit) != 0 {
+		t.Errorf("rejected modify changed the group: desc=%q retention=%d",
+			aws.ToString(rg.Description), aws.ToInt32(rg.SnapshotRetentionLimit))
+	}
+
+	c := describeCluster(t, client, "rg1-001").CacheClusters[0]
+	if c.CacheParameterGroup != nil && aws.ToString(c.CacheParameterGroup.CacheParameterGroupName) == "pg-other" {
+		t.Error("rejected modify changed the parameter group")
+	}
 }

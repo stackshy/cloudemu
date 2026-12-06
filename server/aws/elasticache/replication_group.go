@@ -234,6 +234,10 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 		err = ecprovider.ValidateReplicationGroupSettings(change)
 	}
 
+	if chk, can := h.cache.(rgSecurityGroupChecker); err == nil && can {
+		err = chk.CheckSecurityGroups(r.Context(), change.SecurityGroupIDs)
+	}
+
 	if err != nil {
 		writeErr(w, err)
 		return

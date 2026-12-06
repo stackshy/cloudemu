@@ -24,6 +24,12 @@ type rgSettingsModifier interface {
 	) (*cachedriver.ReplicationGroup, error)
 }
 
+// rgSecurityGroupChecker validates security group ids up front, so a modify
+// with an unknown one is rejected before any of its changes are applied.
+type rgSecurityGroupChecker interface {
+	CheckSecurityGroups(ctx context.Context, ids []string) error
+}
+
 type logDeliveryXML struct {
 	LogType            string            `xml:"LogType"`
 	DestinationType    string            `xml:"DestinationType"`
