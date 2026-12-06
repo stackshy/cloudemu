@@ -136,7 +136,7 @@ func defaultAddons() map[string]json.RawMessage {
 }
 
 func mergeAddons(base, over map[string]json.RawMessage) map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage, len(base)+len(over))
+	out := make(map[string]json.RawMessage)
 	for k, v := range base {
 		out[k] = v
 	}
@@ -302,7 +302,7 @@ func syncAuthorizedNetworks(c *Cluster) {
 
 // setControlPlaneEndpoints replaces the stored controlPlaneEndpointsConfig.
 func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
-	extra := make(map[string]json.RawMessage, len(c.Extra)+1)
+	extra := make(map[string]json.RawMessage)
 	for k, v := range c.Extra {
 		extra[k] = v
 	}

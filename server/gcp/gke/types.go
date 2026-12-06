@@ -103,7 +103,7 @@ func (n *gkeNetworkConfig) UnmarshalJSON(b []byte) error {
 
 // MarshalJSON emits the resolved network/subnetwork plus the stored extras.
 func (n gkeNetworkConfig) MarshalJSON() ([]byte, error) {
-	out := make(map[string]json.RawMessage, len(n.Extra)+networkConfigOwnFields)
+	out := make(map[string]json.RawMessage)
 	for k, v := range n.Extra {
 		out[k] = v
 	}
@@ -138,9 +138,6 @@ var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
 }
 
 type gkeClusterAlias gkeCluster
-
-// networkConfigOwnFields counts the network and subnetwork keys networkConfig emits itself.
-const networkConfigOwnFields = 2
 
 //nolint:gochecknoglobals // read-only table.
 var releaseChannels = []string{gke.ChannelRapid, gke.ChannelRegular, gke.ChannelStable, gke.ChannelExtended}
