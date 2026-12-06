@@ -14,6 +14,7 @@ import (
 	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	gcpmon "github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/gcp/accesscontextmanager"
 	alloydbsrv "github.com/stackshy/cloudemu/v2/server/gcp/alloydb"
@@ -161,6 +162,9 @@ type Drivers struct {
 	// Compute, VPC and load-balancing handlers serve. Nil gets a fresh
 	// in-memory store.
 	ResourceIAM gcpiam.Store
+	// ResourceManager keeps the Cloud Resource Manager projects, so persist can
+	// snapshot them. Nil gets a fresh in-memory store.
+	ResourceManager *resourcemanagerprov.Mock
 	// Dataproc serves the dataproc.googleapis.com v1 cluster control plane against
 	// the dataproc driver. Its paths live under /v1/projects/{p}/regions/{r}/
 	// {clusters|operations}; the handler's Matches narrows on the regions keyword
@@ -414,6 +418,19 @@ func New(d Drivers) *server.Server {
 	if iamStore == nil {
 		iamStore = resourceiam.New()
 	}
+
+	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
+	// project lifecycle plus project/organization IAM policy. It registers
+	// first because it claims /v1/operations/pc.* by prefix, ahead of Cloud
+	// Functions and Access Context Manager, which claim /v1/operations/ too, and
+	// because its single-segment /v1/projects/{p} claim must precede Firestore.
+	// It has no driver (a self-contained store, like cloudbilling), so it is
+	// always registered.
+	crmH := resourcemanager.New()
+	crmH.SetIAMStore(iamStore)
+	crmH.SetProjects(d.ResourceManager)
+	crmH.SetClock(d.Clock)
+	srv.Register(crmH)
 
 	// Managed Kafka shares the exact /v1/projects/{p}/locations/{l}/clusters[/…]
 	// grammar with GKE and AlloyDB (all greedy on that collection), so it
@@ -1128,10 +1145,6 @@ func New(d Drivers) *server.Server {
 	// wire-only store) so it is always registered, like cloudbilling above; the
 	// colon-verb single-segment guard keeps it disjoint from every other
 	// /v1/projects/ handler, but it must precede Firestore's permissive prefix.
-	crmH := resourcemanager.New()
-	crmH.SetIAMStore(iamStore)
-	srv.Register(crmH)
-
 	// Cloud KMS (cloudkms.googleapis.com) matches /v1/projects/{p}/locations/{l}/
 	// keyRings[/…]. Its keyRings resource-type guard is disjoint from every other
 	// /v1/projects/ handler (Memorystore's instances, GKE's clusters, Cloud

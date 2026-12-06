@@ -16426,17 +16426,47 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "CreateProject"
+      },
+      {
+        "name": "DeleteProject"
+      },
+      {
+        "name": "GetAncestry"
+      },
+      {
         "name": "GetIamPolicy"
+      },
+      {
+        "name": "GetOperation"
+      },
+      {
+        "name": "GetProject"
+      },
+      {
+        "name": "ListProjects"
+      },
+      {
+        "name": "MoveProject"
+      },
+      {
+        "name": "SearchProjects"
       },
       {
         "name": "SetIamPolicy"
       },
       {
         "name": "TestIamPermissions"
+      },
+      {
+        "name": "UndeleteProject"
+      },
+      {
+        "name": "UpdateProject"
       }
     ],
     "providers": {
-      "gcp": "Resourcemanager"
+      "gcp": "ResourceManager"
     }
   },
   {

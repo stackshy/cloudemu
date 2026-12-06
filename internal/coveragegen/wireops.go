@@ -159,7 +159,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"CreateConnection", "DeleteConnection", "ListConnections",
 	},
 	"gcp/resourcemanager": {
-		"GetIamPolicy", "SetIamPolicy", "TestIamPermissions",
+		"CreateProject", "DeleteProject", "GetAncestry", "GetIamPolicy", "GetOperation", "GetProject",
+		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
+		"UndeleteProject", "UpdateProject",
 	},
 	"gcp/cloudbilling": {
 		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",
