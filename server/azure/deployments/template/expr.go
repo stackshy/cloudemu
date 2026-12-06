@@ -447,6 +447,10 @@ func (c *Context) expandCopy(out map[string]any, loops []any) error {
 	return nil
 }
 
+// maxCopyCount is ARM's limit on a copy loop's count for resources,
+// properties, variables and outputs.
+const maxCopyCount = 800
+
 // copyCount evaluates a copy loop's count expression.
 func (c *Context) copyCount(raw any) (int, error) {
 	v, err := c.evalValue(raw)
@@ -461,6 +465,10 @@ func (c *Context) copyCount(raw any) (int, error) {
 
 	if n < 0 {
 		return 0, invalid("the copy count must not be negative")
+	}
+
+	if n > maxCopyCount {
+		return 0, invalid("the copy count must not exceed " + strconv.Itoa(maxCopyCount))
 	}
 
 	return int(n), nil

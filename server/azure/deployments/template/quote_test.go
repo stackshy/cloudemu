@@ -40,3 +40,15 @@ func TestUniqueStringAndGuidPinnedOutputs(t *testing.T) {
 		t.Errorf("guid = %q", got)
 	}
 }
+
+func TestCopyCountLimit(t *testing.T) {
+	c := &Context{params: map[string]any{}, vars: map[string]any{}, resolving: map[string]bool{}}
+
+	if _, err := c.copyCount(int64(maxCopyCount)); err != nil {
+		t.Fatalf("count %d should be allowed: %v", maxCopyCount, err)
+	}
+
+	if _, err := c.copyCount(int64(maxCopyCount + 1)); err == nil {
+		t.Fatalf("count %d should be rejected", maxCopyCount+1)
+	}
+}
