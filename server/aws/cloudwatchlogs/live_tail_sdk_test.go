@@ -74,7 +74,7 @@ func newLiveTailEnv(t *testing.T) *liveTailEnv {
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
 		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
-		awsconfig.WithHTTPClient(&http.Client{Transport: env.transport}),
+		awsconfig.WithHTTPClient(&http.Client{Transport: readOnlyBodyTransport{env.transport}}),
 	)
 	if err != nil {
 		t.Fatalf("aws config: %v", err)
