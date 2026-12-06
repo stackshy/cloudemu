@@ -17,7 +17,7 @@ func canonicalRequest(r *http.Request, body []byte, in *signInputs) string {
 
 	return strings.Join([]string{
 		r.Method,
-		canonicalURI(r, in),
+		canonicalURI(r, in.service),
 		canonicalQuery(r, in.presigned),
 		headers,
 		signed,
@@ -28,38 +28,18 @@ func canonicalRequest(r *http.Request, body []byte, in *signInputs) string {
 // canonicalURI is the URI-encoded path. S3 signs the raw escaped path;
 // every other service URI-encodes it a second time (matching aws-sdk-go-v2's
 // EscapePath, which the SDK applies unless DisableURIPathEscaping is set, and
-// it is set only for S3). S3 Control also signs as "s3" but does escape the
-// path a second time.
-func canonicalURI(r *http.Request, in *signInputs) string {
+// it is set only for S3).
+func canonicalURI(r *http.Request, service string) string {
 	path := r.URL.EscapedPath()
 	if path == "" {
 		path = "/"
 	}
 
-	if in.service == s3Service && !isS3Control(r, in) {
+	if service == s3Service {
 		return path
 	}
 
 	return uriEncode(path, false)
-}
-
-// isS3Control reports whether an s3-signed request is an S3 Control call: its
-// path is in the S3 Control API and it signs the account header every S3
-// Control request carries. Requiring the header to be signed keeps the choice
-// of encoding bound to the signature, so stripping or adding the header
-// cannot move a signature between the two forms.
-func isS3Control(r *http.Request, in *signInputs) bool {
-	if !strings.HasPrefix(r.URL.Path, s3ControlPrefix) {
-		return false
-	}
-
-	for _, h := range in.signedHeaders {
-		if strings.EqualFold(h, s3ControlAccountHeader) {
-			return true
-		}
-	}
-
-	return false
 }
 
 // canonicalQuery is the sorted, URI-encoded query string. For the presigned

@@ -14,11 +14,6 @@ const (
 	codeAccessDenied   = "AccessDenied"
 	// s3Service is the S3 signing service name.
 	s3Service = "s3"
-	// s3ControlPrefix roots every S3 Control API path, and
-	// s3ControlAccountHeader is the account header each S3 Control request
-	// signs.
-	s3ControlPrefix        = "/v20180820/"
-	s3ControlAccountHeader = "x-amz-account-id"
 )
 
 // presignExpires validates the X-Amz-Expires of a presigned URL and returns
