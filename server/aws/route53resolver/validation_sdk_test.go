@@ -118,7 +118,7 @@ func TestSDKQueryLogConfigDestinationMustBeARN(t *testing.T) {
 	wantErrCode(t, err, "InvalidParameterException")
 }
 
-func TestSDKDeleteInUseIsResourceInUse(t *testing.T) {
+func TestSDKDeleteInUseExceptions(t *testing.T) {
 	client := newClient(t)
 	ctx := context.Background()
 	ep := newOutboundEndpoint(t, client)
@@ -130,7 +130,7 @@ func TestSDKDeleteInUseIsResourceInUse(t *testing.T) {
 	require(t, err, "CreateResolverRule")
 
 	_, err = client.DeleteResolverEndpoint(ctx, &awsr53r.DeleteResolverEndpointInput{ResolverEndpointId: &ep})
-	wantErrCode(t, err, "ResourceInUseException")
+	wantErrCode(t, err, "InvalidRequestException")
 
 	_, err = client.AssociateResolverRule(ctx, &awsr53r.AssociateResolverRuleInput{
 		ResolverRuleId: rule.ResolverRule.Id, VPCId: aws.String("vpc-1"),
@@ -152,7 +152,7 @@ func TestSDKDeleteInUseIsResourceInUse(t *testing.T) {
 	require(t, err, "AssociateFirewallRuleGroup")
 
 	_, err = client.DeleteFirewallRuleGroup(ctx, &awsr53r.DeleteFirewallRuleGroupInput{FirewallRuleGroupId: rg.FirewallRuleGroup.Id})
-	wantErrCode(t, err, "ResourceInUseException")
+	wantErrCode(t, err, "ConflictException")
 }
 
 func TestSDKFirewallRulePriorityAndBlockResponse(t *testing.T) {

@@ -7,6 +7,7 @@ import cerrors "github.com/stackshy/cloudemu/v2/errors"
 // exception while the error still answers to its canonical code.
 const (
 	ExceptionResourceInUse = "ResourceInUseException"
+	ExceptionConflict      = "ConflictException"
 	ExceptionValidation    = "ValidationException"
 )
 

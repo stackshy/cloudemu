@@ -34,6 +34,12 @@ func inUse(format string, args ...any) error {
 	return driver.NewTypedError(driver.ExceptionResourceInUse, errors.FailedPrecondition, fmt.Sprintf(format, args...))
 }
 
+// conflict reports a delete blocked by a dependent resource on operations whose
+// API reference lists ConflictException rather than ResourceInUseException.
+func conflict(format string, args ...any) error {
+	return driver.NewTypedError(driver.ExceptionConflict, errors.FailedPrecondition, fmt.Sprintf(format, args...))
+}
+
 func validationErr(format string, args ...any) error {
 	return driver.NewTypedError(driver.ExceptionValidation, errors.InvalidArgument, fmt.Sprintf(format, args...))
 }
