@@ -39,6 +39,14 @@ type replicationGroupXML struct {
 	MemberClusters     []string       `xml:"MemberClusters>ClusterId,omitempty"`
 	ARN                string         `xml:"ARN,omitempty"`
 	NodeGroups         []nodeGroupXML `xml:"NodeGroups>NodeGroup,omitempty"`
+
+	AtRestEncryptionEnabled   bool             `xml:"AtRestEncryptionEnabled"`
+	TransitEncryptionEnabled  bool             `xml:"TransitEncryptionEnabled"`
+	AuthTokenEnabled          bool             `xml:"AuthTokenEnabled"`
+	KmsKeyID                  string           `xml:"KmsKeyId,omitempty"`
+	SnapshotRetentionLimit    int              `xml:"SnapshotRetentionLimit"`
+	SnapshotWindow            string           `xml:"SnapshotWindow,omitempty"`
+	LogDeliveryConfigurations []logDeliveryXML `xml:"LogDeliveryConfigurations>LogDeliveryConfiguration"`
 }
 
 type replicationGroupResult struct {
@@ -110,7 +118,7 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	rg, err := store.CreateReplicationGroup(r.Context(), cachedriver.ReplicationGroupConfig{
+	cfg := cachedriver.ReplicationGroupConfig{
 		ID:                       r.Form.Get("ReplicationGroupId"),
 		Description:              r.Form.Get("ReplicationGroupDescription"),
 		Engine:                   r.Form.Get("Engine"),
@@ -123,7 +131,14 @@ func (h *Handler) createReplicationGroup(w http.ResponseWriter, r *http.Request)
 		AutomaticFailoverEnabled: r.Form.Get("AutomaticFailoverEnabled") == formTrue,
 		SnapshotName:             r.Form.Get("SnapshotName"),
 		SnapshotArns:             awsquery.ListStrings(r.Form, "SnapshotArns.SnapshotArn"),
-	})
+	}
+
+	if err = parseRGSettings(r.Form, &cfg); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	rg, err := store.CreateReplicationGroup(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -223,8 +238,12 @@ func (h *Handler) modifyReplicationGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	// Applied after the count change is validated, so a rejected request
-	// leaves the description as it was.
+	if rg, ok = h.modifyRGSettings(w, r, id, rg); !ok {
+		return
+	}
+
+	// Applied last: the earlier changes are the ones that can be rejected, so a
+	// rejected request leaves the description as it was.
 	if desc := r.Form.Get("ReplicationGroupDescription"); desc != "" {
 		mod, supported := h.cache.(rgDescriptionModifier)
 		if !supported {
@@ -391,6 +410,14 @@ func toReplicationGroupXML(rg *cachedriver.ReplicationGroup) replicationGroupXML
 		AutomaticFailover:  rg.AutomaticFailover,
 		MemberClusters:     rg.MemberClusters,
 		ARN:                rg.ARN,
+
+		AtRestEncryptionEnabled:   rg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled:  rg.TransitEncryptionEnabled,
+		AuthTokenEnabled:          rg.AuthTokenEnabled,
+		KmsKeyID:                  rg.KmsKeyID,
+		SnapshotRetentionLimit:    rg.SnapshotRetentionLimit,
+		SnapshotWindow:            rg.SnapshotWindow,
+		LogDeliveryConfigurations: toLogDeliveryXML(rg.LogDeliveryConfigurations),
 	}
 
 	// The primary endpoint is how a caller reaches the cache at all. It reads
