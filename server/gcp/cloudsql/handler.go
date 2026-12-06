@@ -17,7 +17,9 @@
 //	GET    /v1/projects/{p}/instances/{i}/backupRuns             : List backup runs
 //	GET    /v1/projects/{p}/instances/{i}/backupRuns/{id}        : Get backup run
 //	DELETE /v1/projects/{p}/instances/{i}/backupRuns/{id}        : Delete backup run
-//	GET    /v1/projects/{p}/operations/{op}                      : Poll operation (recorded record, 404 if unknown)
+//	GET    /v1/projects/{p}/instances/{i}/connectSettings       : Connect settings
+//	GET    /v1/projects/{p}/instances/{i}/listServerCas         : List server CAs
+//	GET    /v1/projects/{p}/operations/{op}                   : Poll operation (recorded record, 404 if unknown)
 //
 // All mutating endpoints return Operation envelopes with status=DONE so SDK
 // pollers terminate on the first response. Start/Stop are emulated via
@@ -331,6 +333,15 @@ func (h *Handler) serveInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 }
 
 func (h *Handler) serveInstanceAction(w http.ResponseWriter, r *http.Request, p *sqlPath) {
+	switch p.action {
+	case "connectSettings":
+		h.getConnectSettings(w, r, p)
+		return
+	case "listServerCas":
+		h.listServerCas(w, r, p)
+		return
+	}
+
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w)
 		return

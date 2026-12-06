@@ -259,6 +259,10 @@ type Instance struct {
 	// read. It is resolved to a concrete value on create (defaulting to true),
 	// so a Get always reports it. False/unused for AWS RDS / Redshift.
 	GCPStorageAutoResize bool
+	// GCPSettingsVersion is Cloud SQL's server-managed settings.settingsVersion:
+	// 1 on create, incremented by every successful settings update. Zero for
+	// AWS RDS / Redshift (and for state persisted before the field existed).
+	GCPSettingsVersion int64
 	// AzureFlex echoes the Azure Flexible Server storage and backup toggles,
 	// resolved to concrete values on create. Zero for other engines.
 	AzureFlex AzureFlexOptions
