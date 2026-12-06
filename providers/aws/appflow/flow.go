@@ -23,12 +23,19 @@ func (m *Mock) CreateFlow(_ context.Context, in *driver.CreateFlowInput) (*drive
 	src, dst, trigger := summarizeConnectorTypes(in.Extra)
 	now := m.now()
 
+	// A scheduled or event-triggered flow stays Draft until StartFlow activates
+	// it; an on-demand flow is Active from creation.
+	status := driver.FlowStatusActive
+	if trigger != driver.TriggerOnDemand {
+		status = driver.FlowStatusDraft
+	}
+
 	flow := driver.Flow{
 		FlowName:                 in.FlowName,
 		FlowArn:                  m.flowARN(in.FlowName),
 		Description:              in.Description,
 		KmsArn:                   in.KmsArn,
-		FlowStatus:               driver.FlowStatusActive,
+		FlowStatus:               status,
 		SourceConnectorType:      src,
 		DestinationConnectorType: dst,
 		TriggerType:              trigger,
@@ -90,12 +97,21 @@ func (m *Mock) UpdateFlow(_ context.Context, in *driver.UpdateFlowInput) (*drive
 	return &out, nil
 }
 
-// DeleteFlow removes a flow. forceDelete is accepted for wire compatibility; the
-// emulator deletes unconditionally.
-func (m *Mock) DeleteFlow(_ context.Context, flowName string, _ bool) error {
-	if !m.flows.Delete(flowName) {
+// DeleteFlow removes a flow. An Active scheduled or event-triggered flow is in
+// use and yields a ConflictException unless forceDelete is set; an on-demand
+// flow is never running between executions, so it deletes freely.
+func (m *Mock) DeleteFlow(_ context.Context, flowName string, forceDelete bool) error {
+	f, ok := m.flows.Get(flowName)
+	if !ok {
 		return notFound("flow %s not found", flowName)
 	}
+
+	if !forceDelete && f.FlowStatus == driver.FlowStatusActive && f.TriggerType != driver.TriggerOnDemand {
+		return conflict("flow %s is Active; stop it or set forceDelete", flowName)
+	}
+
+	m.flows.Delete(flowName)
+	m.executions.Delete(flowName)
 
 	return nil
 }
@@ -114,8 +130,9 @@ func (m *Mock) ListFlows(_ context.Context, page driver.Page) ([]driver.Flow, st
 	return all[start:end], next, nil
 }
 
-// StartFlow moves a flow to Active and returns a fresh execution id. No data is
-// transferred: this is a control-plane-only surface.
+// StartFlow runs an on-demand flow, recording an execution and returning its id,
+// or activates a scheduled/event flow, which has no execution id until its
+// trigger fires. No data is transferred: this is a control-plane-only surface.
 func (m *Mock) StartFlow(_ context.Context, flowName string) (*driver.Flow, string, error) {
 	var started driver.Flow
 
@@ -131,12 +148,25 @@ func (m *Mock) StartFlow(_ context.Context, flowName string) (*driver.Flow, stri
 
 	out := copyFlow(&started)
 
-	return &out, idgen.GenerateID(""), nil
+	if started.TriggerType != driver.TriggerOnDemand {
+		return &out, "", nil
+	}
+
+	return &out, m.recordExecution(flowName), nil
 }
 
-// StopFlow suspends a flow. Only OnDemand flows cannot be stopped in real
-// AppFlow; the emulator suspends any flow so the status transition round-trips.
+// StopFlow suspends a scheduled or event-triggered flow. On-demand flows have
+// nothing to stop and yield an UnsupportedOperationException.
 func (m *Mock) StopFlow(_ context.Context, flowName string) (*driver.Flow, error) {
+	cur, found := m.flows.Get(flowName)
+	if !found {
+		return nil, notFound("flow %s not found", flowName)
+	}
+
+	if cur.TriggerType == driver.TriggerOnDemand {
+		return nil, unsupported("flow %s is OnDemand and cannot be stopped", flowName)
+	}
+
 	var stopped driver.Flow
 
 	ok := m.flows.Update(flowName, func(f driver.Flow) driver.Flow {
@@ -152,4 +182,43 @@ func (m *Mock) StopFlow(_ context.Context, flowName string) (*driver.Flow, error
 	out := copyFlow(&stopped)
 
 	return &out, nil
+}
+
+// recordExecution appends a completed run to the flow's history and returns its
+// execution id.
+func (m *Mock) recordExecution(flowName string) string {
+	now := m.now()
+	exec := driver.FlowExecution{
+		ExecutionID:     idgen.UUID(),
+		ExecutionStatus: driver.ExecutionStatusSuccessful,
+		StartedAt:       now,
+		LastUpdatedAt:   now,
+	}
+
+	m.execMu.Lock()
+	defer m.execMu.Unlock()
+
+	hist, _ := m.executions.Get(flowName)
+	m.executions.Set(flowName, append(hist, exec))
+
+	return exec.ExecutionID
+}
+
+// DescribeFlowExecutionRecords lists a flow's runs, newest first.
+func (m *Mock) DescribeFlowExecutionRecords(_ context.Context, flowName string,
+	page driver.Page) ([]driver.FlowExecution, string, error) {
+	if !m.flows.Has(flowName) {
+		return nil, "", notFound("flow %s not found", flowName)
+	}
+
+	hist, _ := m.executions.Get(flowName)
+
+	all := make([]driver.FlowExecution, len(hist))
+	for i := range hist {
+		all[len(hist)-1-i] = hist[i]
+	}
+
+	start, end, next := paginate(len(all), page)
+
+	return all[start:end], next, nil
 }

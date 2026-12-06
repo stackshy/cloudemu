@@ -10,8 +10,8 @@
 // metadataCatalogConfig, and the connector-profile config/credentials) verbatim
 // as map[string]json.RawMessage, so a round-tripped resource reflects
 // everything the caller sent. Actually running a flow and transferring data are
-// out of scope for this control-plane surface: StartFlow/StopFlow only move the
-// flow's status, they do not move any data.
+// out of scope for this control-plane surface: StartFlow/StopFlow move the flow's
+// status and an on-demand StartFlow records an execution, but no data is moved.
 package driver
 
 import (
@@ -115,6 +115,25 @@ type UpdateConnectorProfileInput struct {
 	Extra                map[string]json.RawMessage
 }
 
+// Execution status values reported by DescribeFlowExecutionRecords.
+const (
+	ExecutionStatusInProgress = "InProgress"
+	ExecutionStatusSuccessful = "Successful"
+	ExecutionStatusError      = "Error"
+)
+
+// FlowExecution is one run of a flow, as listed by DescribeFlowExecutionRecords.
+// The emulator moves no data, so a run completes immediately with zero counts.
+type FlowExecution struct {
+	ExecutionID      string
+	ExecutionStatus  string
+	StartedAt        time.Time
+	LastUpdatedAt    time.Time
+	BytesProcessed   int64
+	BytesWritten     int64
+	RecordsProcessed int64
+}
+
 // AppFlow is the AWS AppFlow control-plane surface: flows, connector profiles,
 // and resource tags.
 type AppFlow interface {
@@ -125,6 +144,8 @@ type AppFlow interface {
 	ListFlows(ctx context.Context, page Page) (flows []Flow, nextToken string, err error)
 	StartFlow(ctx context.Context, flowName string) (flow *Flow, executionID string, err error)
 	StopFlow(ctx context.Context, flowName string) (*Flow, error)
+	DescribeFlowExecutionRecords(ctx context.Context, flowName string,
+		page Page) (executions []FlowExecution, nextToken string, err error)
 
 	CreateConnectorProfile(ctx context.Context, in *CreateConnectorProfileInput) (*ConnectorProfile, error)
 	UpdateConnectorProfile(ctx context.Context, in *UpdateConnectorProfileInput) (*ConnectorProfile, error)

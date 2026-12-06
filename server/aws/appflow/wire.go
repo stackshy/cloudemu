@@ -179,3 +179,18 @@ func connectorProfileToWire(p *driver.ConnectorProfile) map[string]any {
 
 	return out
 }
+
+// executionToWire renders a flow run as an ExecutionRecord restJson1 object.
+func executionToWire(e *driver.FlowExecution) map[string]any {
+	return map[string]any{
+		"executionId":     e.ExecutionID,
+		"executionStatus": e.ExecutionStatus,
+		"startedAt":       epochOrNil(e.StartedAt),
+		"lastUpdatedAt":   epochOrNil(e.LastUpdatedAt),
+		"executionResult": map[string]any{
+			"bytesProcessed":   e.BytesProcessed,
+			"bytesWritten":     e.BytesWritten,
+			"recordsProcessed": e.RecordsProcessed,
+		},
+	}
+}

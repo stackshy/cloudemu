@@ -3,7 +3,7 @@
 
 AWS's `appflow` service · portable interface `driver.AppFlow` · [AWS index](./README.md)
 
-## Operations (14)
+## Operations (15)
 
 | Operation | Description |
 | --- | --- |
@@ -13,6 +13,7 @@ AWS's `appflow` service · portable interface `driver.AppFlow` · [AWS index](./
 | `DeleteFlow` |  |
 | `DescribeConnectorProfiles` |  |
 | `DescribeFlow` |  |
+| `DescribeFlowExecutionRecords` |  |
 | `ListFlows` |  |
 | `ListTagsForResource` |  |
 | `StartFlow` |  |

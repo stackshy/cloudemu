@@ -8,6 +8,7 @@ const (
 	ExConflict         = "ConflictException"
 	ExValidation       = "ValidationException"
 	ExInternalServer   = "InternalServerException"
+	ExUnsupportedOp    = "UnsupportedOperationException"
 )
 
 // APIError tags a canonical cloudemu error with the AppFlow exception name it
