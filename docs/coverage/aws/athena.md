@@ -3,19 +3,25 @@
 
 AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./README.md)
 
-## Operations (26)
+## Operations (35)
 
 | Operation | Description |
 | --- | --- |
+| `BatchGetNamedQuery` | BatchGetNamedQuery returns the named queries found, and lists every id it |
+| `BatchGetPreparedStatement` | BatchGetPreparedStatement returns the statements found and lists each |
+| `BatchGetQueryExecution` | BatchGetQueryExecution returns the executions found, and lists every id it |
 | `CreateDataCatalog` | CreateDataCatalog registers a LAMBDA, GLUE, HIVE or FEDERATED catalog |
 | `CreateNamedQuery` | CreateNamedQuery saves a query and returns its generated id. The |
+| `CreatePreparedStatement` | CreatePreparedStatement stores a statement. A duplicate name in the |
 | `CreateWorkGroup` | CreateWorkGroup creates a workgroup, materializing the effective engine |
 | `DeleteDataCatalog` | DeleteDataCatalog removes a catalog and returns it. AwsDataCatalog cannot |
 | `DeleteNamedQuery` |  |
+| `DeletePreparedStatement` |  |
 | `DeleteWorkGroup` | DeleteWorkGroup removes a workgroup. recursive deletes its named queries |
 | `GetDataCatalog` | GetDataCatalog returns a data catalog, or an InvalidRequestException |
 | `GetDatabase` | GetDatabase returns a database in a data catalog, or an error tagged |
 | `GetNamedQuery` |  |
+| `GetPreparedStatement` | GetPreparedStatement returns a statement, or a ResourceNotFoundException. |
 | `GetQueryExecution` |  |
 | `GetQueryResults` | GetQueryResults returns the result rows for a SUCCEEDED execution. DDL and |
 | `GetTableMetadata` | GetTableMetadata returns a table's metadata, or an error tagged |
@@ -23,6 +29,7 @@ AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./RE
 | `ListDataCatalogs` | ListDataCatalogs lists every catalog, AwsDataCatalog included, by name. |
 | `ListDatabases` |  |
 | `ListNamedQueries` | ListNamedQueries returns the ids of saved queries in the given workgroup |
+| `ListPreparedStatements` | ListPreparedStatements lists a workgroup's statements by name. |
 | `ListQueryExecutions` | ListQueryExecutions returns execution ids in the given workgroup |
 | `ListTableMetadata` | ListTableMetadata lists the tables of a database. expression is a regex |
 | `ListTagsForResource` |  |
@@ -32,6 +39,8 @@ AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./RE
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateDataCatalog` | UpdateDataCatalog changes a catalog's type, description or parameters. |
+| `UpdateNamedQuery` | UpdateNamedQuery replaces a saved query's name, description and query |
+| `UpdatePreparedStatement` |  |
 | `UpdateWorkGroup` | UpdateWorkGroup applies a delta: the top-level Description/State plus the |
 
 ## Not in scope

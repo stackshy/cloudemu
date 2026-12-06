@@ -1513,12 +1513,28 @@
     "interface": "Athena",
     "operations": [
       {
+        "name": "BatchGetNamedQuery",
+        "doc": "BatchGetNamedQuery returns the named queries found, and lists every id it"
+      },
+      {
+        "name": "BatchGetPreparedStatement",
+        "doc": "BatchGetPreparedStatement returns the statements found and lists each"
+      },
+      {
+        "name": "BatchGetQueryExecution",
+        "doc": "BatchGetQueryExecution returns the executions found, and lists every id it"
+      },
+      {
         "name": "CreateDataCatalog",
         "doc": "CreateDataCatalog registers a LAMBDA, GLUE, HIVE or FEDERATED catalog"
       },
       {
         "name": "CreateNamedQuery",
         "doc": "CreateNamedQuery saves a query and returns its generated id. The"
+      },
+      {
+        "name": "CreatePreparedStatement",
+        "doc": "CreatePreparedStatement stores a statement. A duplicate name in the"
       },
       {
         "name": "CreateWorkGroup",
@@ -1530,6 +1546,9 @@
       },
       {
         "name": "DeleteNamedQuery"
+      },
+      {
+        "name": "DeletePreparedStatement"
       },
       {
         "name": "DeleteWorkGroup",
@@ -1545,6 +1564,10 @@
       },
       {
         "name": "GetNamedQuery"
+      },
+      {
+        "name": "GetPreparedStatement",
+        "doc": "GetPreparedStatement returns a statement, or a ResourceNotFoundException."
       },
       {
         "name": "GetQueryExecution"
@@ -1571,6 +1594,10 @@
       {
         "name": "ListNamedQueries",
         "doc": "ListNamedQueries returns the ids of saved queries in the given workgroup"
+      },
+      {
+        "name": "ListPreparedStatements",
+        "doc": "ListPreparedStatements lists a workgroup's statements by name."
       },
       {
         "name": "ListQueryExecutions",
@@ -1604,6 +1631,13 @@
       {
         "name": "UpdateDataCatalog",
         "doc": "UpdateDataCatalog changes a catalog's type, description or parameters."
+      },
+      {
+        "name": "UpdateNamedQuery",
+        "doc": "UpdateNamedQuery replaces a saved query's name, description and query"
+      },
+      {
+        "name": "UpdatePreparedStatement"
       },
       {
         "name": "UpdateWorkGroup",

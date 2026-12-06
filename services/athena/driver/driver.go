@@ -19,6 +19,7 @@ import "context"
 type Athena interface {
 	workGroupAPI
 	namedQueryAPI
+	preparedStatementAPI
 	queryExecutionAPI
 	catalogAPI
 	tagAPI
@@ -53,6 +54,28 @@ type namedQueryAPI interface {
 	// ListNamedQueries returns the ids of saved queries in the given workgroup
 	// (default "primary") in a deterministic order.
 	ListNamedQueries(ctx context.Context, workGroup string, page Pagination) ([]string, string, error)
+	// UpdateNamedQuery replaces a saved query's name, description and query
+	// string. The workgroup and database cannot be changed.
+	UpdateNamedQuery(ctx context.Context, in UpdateNamedQueryInput) error
+	// BatchGetNamedQuery returns the named queries found, and lists every id it
+	// could not return in the unprocessed slice (1-50 ids).
+	BatchGetNamedQuery(ctx context.Context, ids []string) ([]NamedQuery, []UnprocessedID, error)
+}
+
+// preparedStatementAPI covers prepared statements, which live in a workgroup.
+type preparedStatementAPI interface {
+	// CreatePreparedStatement stores a statement. A duplicate name in the
+	// workgroup is an InvalidRequestException.
+	CreatePreparedStatement(ctx context.Context, ps PreparedStatement) error
+	// GetPreparedStatement returns a statement, or a ResourceNotFoundException.
+	GetPreparedStatement(ctx context.Context, workGroup, name string) (*PreparedStatement, error)
+	UpdatePreparedStatement(ctx context.Context, ps PreparedStatement) error
+	DeletePreparedStatement(ctx context.Context, workGroup, name string) error
+	// ListPreparedStatements lists a workgroup's statements by name.
+	ListPreparedStatements(ctx context.Context, workGroup string, page Pagination) ([]PreparedStatement, string, error)
+	// BatchGetPreparedStatement returns the statements found and lists each
+	// missing name in the unprocessed slice (1-256 names).
+	BatchGetPreparedStatement(ctx context.Context, workGroup string, names []string) ([]PreparedStatement, []UnprocessedID, error)
 }
 
 // queryExecutionAPI covers query executions. Executions settle to SUCCEEDED
@@ -66,6 +89,9 @@ type queryExecutionAPI interface {
 	// most emulated statements have no rows, so the result set is empty; a FAILED
 	// execution is rejected.
 	GetQueryResults(ctx context.Context, id string, page Pagination) (*QueryResults, error)
+	// BatchGetQueryExecution returns the executions found, and lists every id it
+	// could not return in the unprocessed slice (1-50 ids).
+	BatchGetQueryExecution(ctx context.Context, ids []string) ([]QueryExecution, []UnprocessedID, error)
 	// StopQueryExecution is a no-op on an already-terminal execution; it errors
 	// only when the id is unknown.
 	StopQueryExecution(ctx context.Context, id string) error

@@ -36,10 +36,12 @@ const minBytesScannedCutoff = 10_000_000
 
 // Mock is an in-memory implementation of AWS Athena.
 type Mock struct {
-	workGroups      *memstore.Store[driver.WorkGroup]
-	namedQueries    *memstore.Store[driver.NamedQuery]
-	queryExecutions *memstore.Store[driver.QueryExecution]
-	dataCatalogs    *memstore.Store[driver.DataCatalog]
+	workGroups   *memstore.Store[driver.WorkGroup]
+	namedQueries *memstore.Store[driver.NamedQuery]
+	// preparedStatements is keyed "workgroup/name".
+	preparedStatements *memstore.Store[driver.PreparedStatement]
+	queryExecutions    *memstore.Store[driver.QueryExecution]
+	dataCatalogs       *memstore.Store[driver.DataCatalog]
 
 	// catalog backs AwsDataCatalog. It is the wired Glue catalog, or local when
 	// nothing is wired.
@@ -82,14 +84,16 @@ type Mock struct {
 // the default "AwsDataCatalog" data catalog.
 func New(opts *config.Options) *Mock {
 	m := &Mock{
-		workGroups:      memstore.New[driver.WorkGroup](),
-		namedQueries:    memstore.New[driver.NamedQuery](),
-		queryExecutions: memstore.New[driver.QueryExecution](),
-		dataCatalogs:    memstore.New[driver.DataCatalog](),
-		local:           newLocalCatalog(opts.AccountID),
-		tokens:          map[string]string{},
-		tags:            map[string]map[string]string{},
-		opts:            opts,
+		workGroups:   memstore.New[driver.WorkGroup](),
+		namedQueries: memstore.New[driver.NamedQuery](),
+
+		preparedStatements: memstore.New[driver.PreparedStatement](),
+		queryExecutions:    memstore.New[driver.QueryExecution](),
+		dataCatalogs:       memstore.New[driver.DataCatalog](),
+		local:              newLocalCatalog(opts.AccountID),
+		tokens:             map[string]string{},
+		tags:               map[string]map[string]string{},
+		opts:               opts,
 	}
 	m.catalog = m.local
 	m.seed()

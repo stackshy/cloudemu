@@ -312,6 +312,10 @@ func (m *Mock) GetQueryResults(_ context.Context, id string, _ driver.Pagination
 		return nil, invalidRequest("Query did not finish successfully. Final query state: FAILED")
 	}
 
+	if res, ok := literalSelectResults(qe.Query); ok {
+		return res, nil
+	}
+
 	return &driver.QueryResults{}, nil
 }
 
@@ -358,4 +362,30 @@ func (m *Mock) ListQueryExecutions(_ context.Context, workGroup string, page dri
 	}
 
 	return paginate(ids, page)
+}
+
+// BatchGetQueryExecution returns the executions found and the ids it could not.
+func (m *Mock) BatchGetQueryExecution(_ context.Context, ids []string) ([]driver.QueryExecution, []driver.UnprocessedID, error) {
+	if len(ids) == 0 || len(ids) > maxBatchGet {
+		return nil, nil, invalidRequest("QueryExecutionIds must contain between 1 and %d ids", maxBatchGet)
+	}
+
+	found := make([]driver.QueryExecution, 0, len(ids))
+	missing := make([]driver.UnprocessedID, 0)
+
+	for _, id := range ids {
+		if qe, ok := m.queryExecutions.Get(id); ok {
+			found = append(found, copyQueryExecution(qe))
+
+			continue
+		}
+
+		missing = append(missing, driver.UnprocessedID{
+			ID:           id,
+			ErrorCode:    driver.UnprocessedResourceNotFound,
+			ErrorMessage: "QueryExecution " + id + " is not found",
+		})
+	}
+
+	return found, missing, nil
 }

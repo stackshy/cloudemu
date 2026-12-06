@@ -145,6 +145,35 @@ type NamedQuery struct {
 	WorkGroup    string
 }
 
+// UpdateNamedQueryInput is the input to UpdateNamedQuery.
+type UpdateNamedQueryInput struct {
+	NamedQueryID string
+	Name         string
+	Description  string
+	QueryString  string
+}
+
+// PreparedStatement is a saved parameterised statement, scoped to a workgroup.
+type PreparedStatement struct {
+	StatementName    string
+	WorkGroup        string
+	QueryStatement   string
+	Description      string
+	LastModifiedTime time.Time
+}
+
+// Error codes reported for an item a batch operation could not return.
+const (
+	UnprocessedResourceNotFound = "RESOURCE_NOT_FOUND"
+)
+
+// UnprocessedID is an id (or name) a BatchGet operation could not return.
+type UnprocessedID struct {
+	ID           string
+	ErrorCode    string
+	ErrorMessage string
+}
+
 // StartQueryExecutionInput is the input to StartQueryExecution.
 type StartQueryExecutionInput struct {
 	QueryString           string
