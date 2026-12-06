@@ -120,8 +120,15 @@ func (m *Mock) UpdateRuleGroup(_ context.Context, in driver.UpdateRuleGroupInput
 
 	gd.mu.RLock()
 	capacity := gd.grp.Capacity
+	stale := gd.grp.LockToken != in.LockToken
 	gd.mu.RUnlock()
 
+	if stale {
+		return "", staleLock("stale lock token for rule group %q", in.ID)
+	}
+
+	// Rule lookups lock other rule groups, so they run before gd.mu.Lock (see the
+	// lock-order rule on Mock).
 	if err = m.checkRuleGroupFits(in.Scope, capacity, in.Rules); err != nil {
 		return "", err
 	}

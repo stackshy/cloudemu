@@ -120,16 +120,22 @@ func (m *Mock) UpdateWebACL(_ context.Context, in driver.UpdateWebACLInput) (str
 		return "", err
 	}
 
+	if err = checkWebACLToken(wd, in.ID, in.LockToken); err != nil {
+		return "", err
+	}
+
+	// Capacity reads rule groups, so it is computed before taking wd.mu (see the
+	// lock-order rule on Mock).
+	capacity, err := m.webACLCapacity(in.Scope, in.Rules)
+	if err != nil {
+		return "", err
+	}
+
 	wd.mu.Lock()
 	defer wd.mu.Unlock()
 
 	if wd.acl.LockToken != in.LockToken {
 		return "", staleLock("stale lock token for web ACL %q", in.ID)
-	}
-
-	capacity, err := m.webACLCapacity(in.Scope, in.Rules)
-	if err != nil {
-		return "", err
 	}
 
 	wd.acl.Capacity = capacity
@@ -172,4 +178,17 @@ func (m *Mock) ListWebACLs(_ context.Context, scope string) ([]driver.WebACL, er
 	}
 
 	return out, nil
+}
+
+// checkWebACLToken fails with a stale-lock error when token is not the web ACL's
+// current one. The caller re-checks under the write lock before mutating.
+func checkWebACLToken(wd *webACLData, id, token string) error {
+	wd.mu.RLock()
+	defer wd.mu.RUnlock()
+
+	if wd.acl.LockToken != token {
+		return staleLock("stale lock token for web ACL %q", id)
+	}
+
+	return nil
 }
