@@ -83,6 +83,12 @@ type listTopicSubscriptionsResponse struct {
 	NextPageToken string   `json:"nextPageToken,omitempty"`
 }
 
+// listTopicSnapshotsResponse is topics.snapshots.list: snapshot resource names.
+type listTopicSnapshotsResponse struct {
+	Snapshots     []string `json:"snapshots"`
+	NextPageToken string   `json:"nextPageToken,omitempty"`
+}
+
 // publishRequest is POST topics/{name}:publish.
 type publishRequest struct {
 	Messages []pubsubMessage `json:"messages"`

@@ -67,6 +67,15 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 		return
 	}
 
+	if rejectBadID(w, "subscription", name) {
+		return
+	}
+
+	if deliveryConfigCount(&body) > 1 {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, deliveryConflictMsg)
+		return
+	}
+
 	// The topic may live in another project: a full topic name resolves there.
 	topicShort := shortName(body.Topic)
 
@@ -352,7 +361,8 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 	}
 
 	if req.MaxMessages <= 0 {
-		req.MaxMessages = 1
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "max_messages must be a positive number")
+		return
 	}
 
 	h.mu.Lock()
