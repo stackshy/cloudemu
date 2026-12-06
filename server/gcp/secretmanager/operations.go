@@ -42,6 +42,29 @@ func maskHas(mask string, fields ...string) bool {
 	return false
 }
 
+// patchableFields are the secret fields secrets.patch may change. replication
+// is immutable once a secret exists.
+var patchableFields = map[string]bool{ //nolint:gochecknoglobals // immutable lookup table
+	"labels": true, "annotations": true, "topics": true, "rotation": true, "ttl": true,
+	"expireTime": true, "expire_time": true, "versionAliases": true, "version_aliases": true,
+}
+
+// checkUpdateMask validates a secrets.patch update mask: it is required and may
+// only name mutable fields. It returns the INVALID_ARGUMENT message, or "".
+func checkUpdateMask(mask string) string {
+	if strings.TrimSpace(mask) == "" {
+		return "update mask is required"
+	}
+
+	for _, f := range strings.Split(mask, ",") {
+		if f = strings.TrimSpace(f); !patchableFields[f] {
+			return "invalid update mask: field \"" + f + "\" cannot be updated"
+		}
+	}
+
+	return ""
+}
+
 // filterSecrets applies a GCP list filter of the form "labels.<k>=<v>" (the
 // common case); an empty or unrecognized filter passes everything through.
 func filterSecrets(secrets []secretsdriver.SecretInfo, filter string) []secretsdriver.SecretInfo {
@@ -149,24 +172,11 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
-	// Real GCP requires a replication policy on create and rejects an empty
-	// user-managed replica list with INVALID_ARGUMENT.
-	if req.Replication == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "replication is required")
-		return
-	}
-
-	// The replication field is a required oneof: a Replication object present but
-	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
-	// real Secret Manager (rather than silently defaulting to automatic).
-	if req.Replication.Automatic == nil && req.Replication.UserManaged == nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
-			"replication must specify automatic or userManaged")
-		return
-	}
-
-	if req.Replication.UserManaged != nil && len(req.Replication.UserManaged.Replicas) == 0 {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "userManaged replication requires at least one replica")
+	// Regional secrets have no replication policy (the location is the
+	// replica); global secrets must carry one.
+	if isRegional(rt.project) {
+		req.Replication = nil
+	} else if !validReplication(w, req.Replication) {
 		return
 	}
 
@@ -189,6 +199,31 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt route)
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
+}
+
+// validReplication enforces the create-time replication rules, writing the
+// INVALID_ARGUMENT reply and returning false when they are broken.
+func validReplication(w http.ResponseWriter, rep *replicationJSON) bool {
+	if rep == nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "replication is required")
+		return false
+	}
+
+	// The replication field is a required oneof: a Replication object present but
+	// with neither automatic nor userManaged set is rejected INVALID_ARGUMENT by
+	// real Secret Manager (rather than silently defaulting to automatic).
+	if rep.Automatic == nil && rep.UserManaged == nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument",
+			"replication must specify automatic or userManaged")
+		return false
+	}
+
+	if rep.UserManaged != nil && len(rep.UserManaged.Replicas) == 0 {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", "userManaged replication requires at least one replica")
+		return false
+	}
+
+	return true
 }
 
 // rotationFromJSON decodes a wire rotation policy into the driver model.
@@ -350,6 +385,11 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) 
 	// The update mask names the fields to change. GCP masks name JSON fields in
 	// camelCase; a few clients emit snake_case, so accept both.
 	mask := r.URL.Query().Get("updateMask")
+	if msg := checkUpdateMask(mask); msg != "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalidArgument", msg)
+		return
+	}
+
 	patch := secretsdriver.GCPSecretPatch{}
 
 	if maskHas(mask, "labels") {

@@ -47,6 +47,33 @@ func resolveExpiry(now time.Time, ttl, expireTime string) (string, error) {
 	return expireTime, nil
 }
 
+const maxSecretIDLen = 255
+
+// validSecretID reports whether id is a legal Secret Manager secret id:
+// 1-255 characters from [A-Za-z0-9_-].
+func validSecretID(id string) bool {
+	if id == "" || len(id) > maxSecretIDLen {
+		return false
+	}
+
+	for _, c := range id {
+		if !isIDChar(c) {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isIDChar(c rune) bool {
+	switch {
+	case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9':
+		return true
+	default:
+		return c == '-' || c == '_'
+	}
+}
+
 func copyMap(m map[string]string) map[string]string {
 	if m == nil {
 		return nil
@@ -140,6 +167,11 @@ func (m *Mock) key(ctx context.Context, name string) string {
 func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "secret name is required")
+	}
+
+	if !validSecretID(cfg.Name) {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"invalid secret id %q: use 1-255 letters, digits, hyphens and underscores", cfg.Name)
 	}
 
 	if m.secrets.Has(m.key(ctx, cfg.Name)) {

@@ -1,6 +1,8 @@
 package secretmanager
 
 import (
+	"strings"
+
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -55,7 +57,7 @@ type topicJSON struct {
 
 type secretJSON struct {
 	Name           string            `json:"name"`
-	Replication    replicationJSON   `json:"replication"`
+	Replication    *replicationJSON  `json:"replication,omitempty"`
 	CreateTime     string            `json:"createTime,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
 	Annotations    map[string]string `json:"annotations,omitempty"`
@@ -281,10 +283,22 @@ func topicsToJSON(topics []string) []topicJSON {
 	return out
 }
 
+// isRegional reports whether a name scope is a regional one ("{p}/locations/{l}").
+func isRegional(scope string) bool {
+	return strings.Contains(scope, "/"+locationsSeg+"/")
+}
+
 func toSecretJSON(project string, info *secretsdriver.SecretInfo) secretJSON {
+	var rep *replicationJSON
+
+	if !isRegional(project) {
+		r := replicationToJSON(info.Replication)
+		rep = &r
+	}
+
 	return secretJSON{
 		Name:           secretName(project, info.Name),
-		Replication:    replicationToJSON(info.Replication),
+		Replication:    rep,
 		CreateTime:     info.CreatedAt,
 		Labels:         info.Tags,
 		Annotations:    info.Annotations,
@@ -302,14 +316,19 @@ func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *se
 		state = secretsdriver.VersionEnabled
 	}
 
-	return versionResourceJSON{
-		Name:              versionName(project, id, ver.VersionID),
-		CreateTime:        ver.CreatedAt,
-		DestroyTime:       ver.DestroyTime,
-		State:             state,
-		ReplicationStatus: replicationStatusFor(rep),
-		Etag:              ver.Etag,
+	out := versionResourceJSON{
+		Name:        versionName(project, id, ver.VersionID),
+		CreateTime:  ver.CreatedAt,
+		DestroyTime: ver.DestroyTime,
+		State:       state,
+		Etag:        ver.Etag,
 	}
+
+	if !isRegional(project) {
+		out.ReplicationStatus = replicationStatusFor(rep)
+	}
+
+	return out
 }
 
 func toPolicyJSON(pol *secretsdriver.GCPIAMPolicy) iamPolicyJSON {
