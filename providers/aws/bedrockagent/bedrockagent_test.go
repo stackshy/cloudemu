@@ -75,8 +75,8 @@ func TestKnowledgeBaseAndDataSource(t *testing.T) {
 	kb, err := m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "kb1",
 		RoleArn:                    "role",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	require.NoError(t, err)
 	assert.Equal(t, driver.KnowledgeBaseActive, kb.Status)
@@ -112,8 +112,8 @@ func TestDeleteKnowledgeBaseCascade(t *testing.T) {
 	kb, err := m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "kb1",
 		RoleArn:                    "role",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	require.NoError(t, err)
 
@@ -146,8 +146,8 @@ func TestDeleteDataSourceCascadesJobs(t *testing.T) {
 	kb, err := m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "kb1",
 		RoleArn:                    "role",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	require.NoError(t, err)
 
@@ -193,8 +193,8 @@ func TestDataSourceCopyOutImmutable(t *testing.T) {
 	kb, err := m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "kb1",
 		RoleArn:                    "role",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 	})
 	require.NoError(t, err)
 

@@ -73,13 +73,13 @@ func TestVectorKnowledgeBaseNeedsStorage(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
-		Name: "kb", RoleArn: "role", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
+		Name: "kb", RoleArn: "role", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
 	})
 	assert.True(t, cerrors.IsInvalidArgument(err))
 
 	// A non-vector base (Kendra, SQL) carries no vector store.
 	_, err = m.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
-		Name: "kendra", RoleArn: "role", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"KENDRA"}`),
+		Name: "kendra", RoleArn: "role", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"KENDRA","kendraKnowledgeBaseConfiguration":{"kendraIndexArn":"arn:aws:kendra:us-east-1:123456789012:index/0123456789abcdef0123456789abcdef0123"}}`),
 	})
 	require.NoError(t, err)
 }

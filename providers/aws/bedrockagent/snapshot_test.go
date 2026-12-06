@@ -22,8 +22,8 @@ func TestSnapshotRoundTripBedrockAgent(t *testing.T) {
 	kb, err := src.CreateKnowledgeBase(ctx, driver.KnowledgeBaseConfig{
 		Name:                       "kb1",
 		RoleArn:                    "arn:aws:iam::000000000000:role/kb",
-		KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR"}`),
-		StorageConfiguration:       []byte(`{"type":"OPENSEARCH_SERVERLESS"}`),
+		KnowledgeBaseConfiguration: []byte(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       []byte(`{"type":"OPENSEARCH_SERVERLESS","opensearchServerlessConfiguration":{"collectionArn":"arn:aws:aoss:us-east-1:123456789012:collection/abc123","vectorIndexName":"idx","fieldMapping":{"metadataField":"m","textField":"t","vectorField":"v"}}}`),
 		Tags:                       map[string]string{"env": "test"},
 	})
 	require.NoError(t, err)

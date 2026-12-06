@@ -28,8 +28,8 @@ func (l *linked) kb(t *testing.T, docs map[string]string) (kbID, dsID string) {
 
 	kb, err := l.cp.CreateKnowledgeBase(ctx, badriver.KnowledgeBaseConfig{
 		Name: "kb", RoleArn: "arn:aws:iam::123456789012:role/r",
-		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR"}`),
-		StorageConfiguration:       json.RawMessage(`{"type":"PINECONE"}`),
+		KnowledgeBaseConfiguration: json.RawMessage(`{"type":"VECTOR","vectorKnowledgeBaseConfiguration":{"embeddingModelArn":"arn:aws:bedrock:us-east-1::foundation-model/amazon.titan-embed-text-v1"}}`),
+		StorageConfiguration:       json.RawMessage(`{"type":"PINECONE","pineconeConfiguration":{"connectionString":"https://x.pinecone.io","credentialsSecretArn":"arn:aws:secretsmanager:us-east-1:123456789012:secret:s-AbCdEf","fieldMapping":{"metadataField":"m","textField":"t"}}}`),
 	})
 	require.NoError(t, err)
 
@@ -316,7 +316,7 @@ func TestRetrievalFeatures(t *testing.T) {
 	assert.True(t, cerrors.IsNotFound(err))
 
 	sqlKB, err := l.cp.CreateKnowledgeBase(ctx, badriver.KnowledgeBaseConfig{
-		Name: "sales", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"SQL"}`),
+		Name: "sales", RoleArn: "arn:aws:iam::123456789012:role/r", KnowledgeBaseConfiguration: json.RawMessage(`{"type":"SQL","sqlKnowledgeBaseConfiguration":{"type":"REDSHIFT"}}`),
 	})
 	require.NoError(t, err)
 
