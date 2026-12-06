@@ -81,10 +81,6 @@ func (m *Mock) CreateIPSet(_ context.Context, in driver.CreateIPSetInput) (*driv
 		return nil, err
 	}
 
-	if err := validateName(in.Name); err != nil {
-		return nil, err
-	}
-
 	if err := validateAddresses(in.IPAddressVersion, in.Addresses); err != nil {
 		return nil, err
 	}
