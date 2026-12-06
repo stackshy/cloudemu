@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	certificatemanager "google.golang.org/api/certificatemanager/v1"
@@ -17,6 +18,15 @@ func apiCode(err error) int {
 	}
 
 	return 0
+}
+
+func requireFailedPrecondition(t *testing.T, err error, what string) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Body, "FAILED_PRECONDITION") {
+		t.Fatalf("%s = %v, want 400 FAILED_PRECONDITION", what, err)
+	}
 }
 
 func setupMapWithCert(t *testing.T, svc *certificatemanager.Service, parent string) {
@@ -88,13 +98,11 @@ func TestSDKCertificateMapEntryLifecycle(t *testing.T) {
 	}
 
 	// A map with entries and a referenced certificate cannot be deleted.
-	if _, err = svc.Projects.Locations.CertificateMaps.Delete(mapName).Do(); err == nil {
-		t.Fatalf("deleting a map with entries must fail")
-	}
+	_, err = svc.Projects.Locations.CertificateMaps.Delete(mapName).Do()
+	requireFailedPrecondition(t, err, "map delete")
 
-	if _, err = svc.Projects.Locations.Certificates.Delete(certName).Do(); err == nil {
-		t.Fatalf("deleting a referenced certificate must fail")
-	}
+	_, err = svc.Projects.Locations.Certificates.Delete(certName).Do()
+	requireFailedPrecondition(t, err, "certificate delete")
 
 	for _, id := range []string{"e1", "primary"} {
 		if _, err = entries.Delete(mapName + "/certificateMapEntries/" + id).Do(); err != nil {
