@@ -17,6 +17,7 @@ const (
 	FaultCacheSubnetGroupNotFound         = "CacheSubnetGroupNotFoundFault"
 	FaultCacheSubnetGroupAlreadyExists    = "CacheSubnetGroupAlreadyExists"
 	FaultCacheSubnetGroupInUse            = "CacheSubnetGroupInUse"
+	FaultInvalidSubnet                    = "InvalidSubnet"
 	FaultCacheParameterGroupNotFound      = "CacheParameterGroupNotFound"
 	FaultCacheParameterGroupAlreadyExists = "CacheParameterGroupAlreadyExists"
 	FaultInvalidCacheParameterGroupState  = "InvalidCacheParameterGroupState"

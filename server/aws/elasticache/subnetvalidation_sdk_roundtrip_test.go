@@ -14,7 +14,7 @@ import (
 // against a non-existent cache subnet group is rejected with
 // CacheSubnetGroupNotFoundFault, while an existing group succeeds.
 func TestSDKCreateCacheClusterMissingSubnetGroup(t *testing.T) {
-	client := newSDKClient(t)
+	client, cloud := newSDKClientAndCloud(t)
 	ctx := context.Background()
 
 	_, err := client.CreateCacheCluster(ctx, &awselasticache.CreateCacheClusterInput{
@@ -35,7 +35,7 @@ func TestSDKCreateCacheClusterMissingSubnetGroup(t *testing.T) {
 	if _, err := client.CreateCacheSubnetGroup(ctx, &awselasticache.CreateCacheSubnetGroupInput{
 		CacheSubnetGroupName:        aws.String("sg1"),
 		CacheSubnetGroupDescription: aws.String("test"),
-		SubnetIds:                   []string{"subnet-123"},
+		SubnetIds:                   []string{mustSubnet(t, cloud, mustVPC(t, cloud), "10.0.1.0/24")},
 	}); err != nil {
 		t.Fatalf("CreateCacheSubnetGroup: %v", err)
 	}
