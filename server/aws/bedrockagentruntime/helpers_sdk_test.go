@@ -54,6 +54,7 @@ func newStack(t *testing.T, opts ...config.Option) *stack {
 	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
 		awsconfig.WithRegion("us-east-1"),
 		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+		awsconfig.WithHTTPClient(&http.Client{Transport: readOnlyBodyTransport{http.DefaultTransport}}),
 	)
 	require.NoError(t, err)
 
