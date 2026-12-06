@@ -28,6 +28,10 @@ import (
 func (m *Mock) CreateReplicationGroup(
 	ctx context.Context, cfg cachedriver.ReplicationGroupConfig,
 ) (*cachedriver.ReplicationGroup, error) {
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
+	}
+
 	rg, err := m.reserveReplicationGroup(ctx, &cfg)
 	if err != nil {
 		return nil, err
@@ -106,6 +110,7 @@ func cloneReplicationGroup(rg *cachedriver.ReplicationGroup) cachedriver.Replica
 	out := *rg
 	out.MemberClusters = append([]string(nil), rg.MemberClusters...)
 	out.LogDeliveryConfigurations = append([]cachedriver.LogDeliveryConfiguration(nil), rg.LogDeliveryConfigurations...)
+	out.SecurityGroupIDs = slices.Clone(rg.SecurityGroupIDs)
 
 	return out
 }
@@ -184,6 +189,7 @@ func (m *Mock) buildReplicationGroup(
 		SnapshotRetentionLimit:    cfg.SnapshotRetentionLimit,
 		SnapshotWindow:            cfg.SnapshotWindow,
 		LogDeliveryConfigurations: applyLogDelivery(nil, cfg.LogDelivery),
+		SecurityGroupIDs:          slices.Clone(cfg.SecurityGroupIDs),
 	}, nil
 }
 

@@ -3,6 +3,7 @@ package elasticache
 import (
 	"context"
 	"regexp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -126,9 +127,14 @@ func ValidateReplicationGroupSettings(s cachedriver.ReplicationGroupSettings) er
 // retention, snapshot window and log delivery. AWS-only; the wire handler
 // reaches it by type assertion.
 func (m *Mock) ModifyReplicationGroupSettings(
-	_ context.Context, id string, s cachedriver.ReplicationGroupSettings,
+	ctx context.Context, id string, s cachedriver.ReplicationGroupSettings,
 ) (*cachedriver.ReplicationGroup, error) {
 	if err := ValidateReplicationGroupSettings(s); err != nil {
+		return nil, err
+	}
+
+	// Resolved before taking mu: the networking mock has its own lock.
+	if err := m.checkSecurityGroups(ctx, s.SecurityGroupIDs); err != nil {
 		return nil, err
 	}
 
@@ -146,6 +152,10 @@ func (m *Mock) ModifyReplicationGroupSettings(
 
 	if s.SnapshotWindow != nil {
 		rg.SnapshotWindow = *s.SnapshotWindow
+	}
+
+	if len(s.SecurityGroupIDs) > 0 {
+		rg.SecurityGroupIDs = slices.Clone(s.SecurityGroupIDs)
 	}
 
 	rg.LogDeliveryConfigurations = applyLogDelivery(rg.LogDeliveryConfigurations, s.LogDelivery)

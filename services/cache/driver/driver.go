@@ -334,6 +334,10 @@ type ReplicationGroup struct {
 	SnapshotRetentionLimit    int
 	SnapshotWindow            string
 	LogDeliveryConfigurations []LogDeliveryConfiguration
+
+	// SecurityGroupIDs are the VPC security groups attached to the group; its
+	// member clusters report them as active SecurityGroups. AWS-only.
+	SecurityGroupIDs []string
 }
 
 // LogDeliveryConfiguration is one engine log stream (slow-log or engine-log) a
@@ -360,6 +364,9 @@ type ReplicationGroupSettings struct {
 	SnapshotRetentionLimit *int
 	SnapshotWindow         *string
 	LogDelivery            []LogDeliveryRequest
+
+	// SecurityGroupIDs, when non-empty, replaces the group's security groups.
+	SecurityGroupIDs []string
 }
 
 // ReplicationGroupConfig describes a replication group to create.

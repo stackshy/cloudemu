@@ -81,8 +81,10 @@ func parseRGSettingsChange(form url.Values) (cachedriver.ReplicationGroupSetting
 	}
 
 	s.LogDelivery = parseLogDelivery(form)
+	s.SecurityGroupIDs = awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId")
 
-	return s, s.SnapshotRetentionLimit != nil || s.SnapshotWindow != nil || len(s.LogDelivery) > 0, nil
+	return s, s.SnapshotRetentionLimit != nil || s.SnapshotWindow != nil || len(s.LogDelivery) > 0 ||
+		len(s.SecurityGroupIDs) > 0, nil
 }
 
 func parseOptionalInt(form url.Values, key string) (*int, error) {
