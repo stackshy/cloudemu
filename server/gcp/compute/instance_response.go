@@ -46,13 +46,13 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 			Fingerprint: fingerprint(strings.Join(netTags, ",")),
 		},
 		Metadata:   metadataResponse(metaItems),
-		Scheduling: defaultScheduling(),
+		Scheduling: decodeScheduling(inst.Tags),
 		// The client's serviceAccounts[] round-trip exactly. An instance inserted
 		// without them has none: the compute API attaches no default account
 		// (gcloud and the console add one client-side), so Terraform with no
 		// service_account block must read back an empty list.
 		ServiceAccounts:        decodeServiceAccounts(inst.Tags),
-		ShieldedInstanceConfig: defaultShieldedConfig(),
+		ShieldedInstanceConfig: decodeShieldedConfig(inst.Tags),
 	}
 
 	if resp.Status == statusRunning {
@@ -239,22 +239,5 @@ func metadataResponse(items []metadataItem) *metadataBlock {
 		Kind:        "compute#metadata",
 		Items:       items,
 		Fingerprint: fingerprint(joined...),
-	}
-}
-
-func defaultScheduling() *scheduling {
-	return &scheduling{
-		AutomaticRestart:  true,
-		OnHostMaintenance: "MIGRATE",
-		Preemptible:       false,
-		ProvisioningModel: "STANDARD",
-	}
-}
-
-func defaultShieldedConfig() *shieldedInstanceConfig {
-	return &shieldedInstanceConfig{
-		EnableSecureBoot:          false,
-		EnableVtpm:                true,
-		EnableIntegrityMonitoring: true,
 	}
 }
