@@ -306,3 +306,15 @@ func TestOriginAccessControlInUse(t *testing.T) {
 		t.Fatalf("delete after distribution removed: %v", err)
 	}
 }
+
+func TestDistributionWithUnknownOriginAccessControl(t *testing.T) {
+	c := newCloudFrontClient(t)
+
+	cfg := sampleDistConfig("oac-missing", "bad oac", true)
+	cfg.Origins.Items[0].OriginAccessControlId = aws.String("ENOPE000000000")
+
+	_, err := c.CreateDistribution(context.Background(), &awscf.CreateDistributionInput{DistributionConfig: cfg})
+	if code := apiErrorCode(t, err); code != "InvalidOriginAccessControl" {
+		t.Errorf("create with unknown OAC = %q, want InvalidOriginAccessControl", code)
+	}
+}

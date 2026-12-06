@@ -150,6 +150,10 @@ func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributi
 		}
 	}
 
+	if err := m.checkOACRefs(in.ConfigXML); err != nil {
+		return nil, err
+	}
+
 	id := newDistributionID()
 	now := m.now()
 
@@ -204,6 +208,10 @@ func (m *Mock) UpdateDistribution(_ context.Context, in *driver.UpdateDistributi
 
 	if in.CallerReference != dist.CallerReference {
 		return nil, driver.ErrCallerReferenceImmutable
+	}
+
+	if err := m.checkOACRefs(in.ConfigXML); err != nil {
+		return nil, err
 	}
 
 	dist.Enabled = in.Enabled

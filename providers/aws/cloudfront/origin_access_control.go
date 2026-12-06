@@ -2,8 +2,8 @@ package cloudfront
 
 import (
 	"context"
+	"encoding/xml"
 	"fmt"
-	"regexp"
 	"sort"
 	"strings"
 
@@ -17,23 +17,24 @@ const arnOACPrefix = "origin-access-control/"
 // maxOACNameLen is the longest origin access control name CloudFront accepts.
 const maxOACNameLen = 64
 
-// oacRefRe finds the origin access control an origin of a stored distribution
-// config points at.
-var oacRefRe = regexp.MustCompile(`<OriginAccessControlId>([^<]*)</OriginAccessControlId>`)
+// originsDoc picks the origin access control ids out of a distribution config.
+type originsDoc struct {
+	Origins []string `xml:"Origins>Items>Origin>OriginAccessControlId"`
+}
 
 func validateOACConfig(cfg *driver.OriginAccessControlConfig) error {
 	if cfg.Name == "" || len(cfg.Name) > maxOACNameLen {
 		return fmt.Errorf("%w: Name must be 1 to %d characters", driver.ErrInvalidArgument, maxOACNameLen)
 	}
 
-	if cfg.SigningProtocol != driver.SigningProtocolSigV4 {
-		return fmt.Errorf("%w: SigningProtocol must be %s", driver.ErrInvalidArgument, driver.SigningProtocolSigV4)
+	if cfg.SigningProtocol != driver.SigningProtocolSigV4 && cfg.SigningProtocol != driver.SigningProtocolSigV4A {
+		return fmt.Errorf("%w: SigningProtocol must be sigv4 or sigv4a", driver.ErrInvalidArgument)
 	}
 
 	switch cfg.SigningBehavior {
-	case driver.SigningBehaviorNever, driver.SigningBehaviorAlways, driver.SigningBehaviorNoOverride:
+	case driver.SigningBehaviorNever, driver.SigningBehaviorAlways, driver.SigningBehaviorNoOverride, driver.SigningBehaviorAlwaysAmz:
 	default:
-		return fmt.Errorf("%w: SigningBehavior must be never, always or no-override", driver.ErrInvalidArgument)
+		return fmt.Errorf("%w: SigningBehavior must be never, always, no-override or always-amz-auth", driver.ErrInvalidArgument)
 	}
 
 	switch cfg.OriginType {
@@ -165,8 +166,8 @@ func (m *Mock) DeleteOriginAccessControl(_ context.Context, id, ifMatch string) 
 func (m *Mock) oacInUse(id string) bool {
 	all := m.dists.All()
 	for k := range all {
-		for _, ref := range oacRefRe.FindAllSubmatch(all[k].ConfigXML, -1) {
-			if string(ref[1]) == id {
+		for _, ref := range oacRefs(all[k].ConfigXML) {
+			if ref == id {
 				return true
 			}
 		}
@@ -208,4 +209,37 @@ func (m *Mock) ListOriginAccessControls(_ context.Context, marker string, maxIte
 	}
 
 	return items, next, nil
+}
+
+// oacRefs returns the trimmed, non-empty origin access control ids the origins
+// of a distribution config reference. Comments and other elements are ignored.
+func oacRefs(configXML []byte) []string {
+	var doc originsDoc
+
+	wrapped := append(append([]byte("<c>"), configXML...), "</c>"...)
+	if err := xml.Unmarshal(wrapped, &doc); err != nil {
+		return nil
+	}
+
+	refs := make([]string, 0, len(doc.Origins))
+
+	for _, r := range doc.Origins {
+		if r = strings.TrimSpace(r); r != "" {
+			refs = append(refs, r)
+		}
+	}
+
+	return refs
+}
+
+// checkOACRefs fails with ErrInvalidOriginAccessControl when an origin names a
+// control that does not exist. The caller holds m.mu.
+func (m *Mock) checkOACRefs(configXML []byte) error {
+	for _, id := range oacRefs(configXML) {
+		if _, ok := m.oacs.Get(id); !ok {
+			return driver.ErrInvalidOriginAccessControl
+		}
+	}
+
+	return nil
 }

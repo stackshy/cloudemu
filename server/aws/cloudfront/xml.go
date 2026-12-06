@@ -243,6 +243,8 @@ func codeFor(err error) errCode {
 		return errCode{http.StatusConflict, "OriginAccessControlAlreadyExists"}
 	case errors.Is(err, cfdriver.ErrOriginAccessControlInUse):
 		return errCode{http.StatusConflict, "OriginAccessControlInUse"}
+	case errors.Is(err, cfdriver.ErrInvalidOriginAccessControl):
+		return errCode{http.StatusBadRequest, "InvalidOriginAccessControl"}
 	case errors.Is(err, cfdriver.ErrInvalidArgument):
 		return errCode{http.StatusBadRequest, "InvalidArgument"}
 	case errors.Is(err, cfdriver.ErrNoSuchResource):

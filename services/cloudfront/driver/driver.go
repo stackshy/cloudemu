@@ -77,6 +77,9 @@ var (
 	// ErrOriginAccessControlInUse means a distribution origin still references the
 	// origin access control (HTTP 409).
 	ErrOriginAccessControlInUse = errors.New("the origin access control is associated with one or more distributions")
+	// ErrInvalidOriginAccessControl means a distribution origin names an origin
+	// access control that does not exist (HTTP 400).
+	ErrInvalidOriginAccessControl = errors.New("the origin access control is not valid")
 	// ErrInvalidArgument means a request field is missing or holds an unsupported
 	// value (HTTP 400). It is wrapped with the offending field.
 	ErrInvalidArgument = errors.New("invalid argument")
@@ -84,11 +87,13 @@ var (
 
 // Allowed OriginAccessControlConfig values.
 const (
-	SigningProtocolSigV4 = "sigv4"
+	SigningProtocolSigV4  = "sigv4"
+	SigningProtocolSigV4A = "sigv4a"
 
 	SigningBehaviorNever      = "never"
 	SigningBehaviorAlways     = "always"
 	SigningBehaviorNoOverride = "no-override"
+	SigningBehaviorAlwaysAmz  = "always-amz-auth"
 
 	OriginTypeS3           = "s3"
 	OriginTypeMediaStore   = "mediastore"
