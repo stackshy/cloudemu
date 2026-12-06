@@ -11625,6 +11625,15 @@
         ]
       },
       {
+        "name": "IPAddressTypeSetter",
+        "doc": "IPAddressTypeSetter is implemented by drivers that can change the IP address",
+        "operations": [
+          {
+            "name": "SetIPAddressType"
+          }
+        ]
+      },
+      {
         "name": "LBAttributeUpdater",
         "doc": "LBAttributeUpdater is implemented by drivers that can apply a partial",
         "operations": [

@@ -31,6 +31,14 @@ AWS's `loadbalancer` service · portable interface `driver.LoadBalancer` · [AWS
 
 Discovered by type assertion; only some providers implement these.
 
+### IPAddressTypeSetter
+
+IPAddressTypeSetter is implemented by drivers that can change the IP address
+
+| Operation | Description |
+| --- | --- |
+| `SetIPAddressType` |  |
+
 ### LBAttributeUpdater
 
 LBAttributeUpdater is implemented by drivers that can apply a partial

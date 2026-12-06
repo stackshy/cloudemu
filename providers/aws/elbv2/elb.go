@@ -191,7 +191,11 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 
 	ipType := cfg.IPAddressType
 	if ipType == "" {
-		ipType = "ipv4"
+		ipType = ipTypeIPv4
+	}
+
+	if err := validateIPAddressType(cfg.Type, ipType); err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -1249,6 +1253,23 @@ func (m *Mock) SetSubnets(ctx context.Context, lbARN string, subnets []string) (
 	m.lbs.Set(lbARN, lb)
 
 	return lb.Subnets, nil
+}
+
+// SetIPAddressType changes the IP address type of a load balancer and returns it.
+func (m *Mock) SetIPAddressType(_ context.Context, lbARN, ipAddressType string) (string, error) {
+	lb, ok := m.lbs.Get(lbARN)
+	if !ok {
+		return "", errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
+	}
+
+	if err := validateIPAddressType(lb.Type, ipAddressType); err != nil {
+		return "", err
+	}
+
+	lb.IPAddressType = ipAddressType
+	m.lbs.Set(lbARN, lb)
+
+	return ipAddressType, nil
 }
 
 // GetLBAttributes returns the attributes for a load balancer.
