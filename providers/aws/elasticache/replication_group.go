@@ -105,6 +105,7 @@ func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedr
 func cloneReplicationGroup(rg *cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
 	out := *rg
 	out.MemberClusters = append([]string(nil), rg.MemberClusters...)
+	out.LogDeliveryConfigurations = append([]cachedriver.LogDeliveryConfiguration(nil), rg.LogDeliveryConfigurations...)
 
 	return out
 }
@@ -134,6 +135,10 @@ func (m *Mock) buildReplicationGroup(
 	}
 
 	if err := m.requireParameterGroup(cfg.ParameterGroupName); err != nil {
+		return cachedriver.ReplicationGroup{}, err
+	}
+
+	if err := validateRGSettings(cfg); err != nil {
 		return cachedriver.ReplicationGroup{}, err
 	}
 
@@ -171,6 +176,14 @@ func (m *Mock) buildReplicationGroup(
 		SubnetGroupName:    cfg.SubnetGroupName,
 		ParameterGroupName: cfg.ParameterGroupName,
 		ARN:                "arn:aws:elasticache:" + region + ":" + m.opts.AccountID + ":replicationgroup:" + cfg.ID,
+
+		AtRestEncryptionEnabled:   cfg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled:  cfg.TransitEncryptionEnabled,
+		AuthTokenEnabled:          cfg.AuthTokenEnabled,
+		KmsKeyID:                  cfg.KmsKeyID,
+		SnapshotRetentionLimit:    cfg.SnapshotRetentionLimit,
+		SnapshotWindow:            cfg.SnapshotWindow,
+		LogDeliveryConfigurations: applyLogDelivery(nil, cfg.LogDelivery),
 	}, nil
 }
 

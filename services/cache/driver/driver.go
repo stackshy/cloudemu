@@ -77,6 +77,13 @@ type CacheInfo struct {
 	// (config true vs. an absent/false read). AWS-only.
 	AutoMinorVersionUpgrade bool
 
+	// AtRestEncryptionEnabled, TransitEncryptionEnabled and AuthTokenEnabled
+	// are the AWS ElastiCache encryption flags. A replication group member
+	// reports its group's settings. AWS-only.
+	AtRestEncryptionEnabled  bool
+	TransitEncryptionEnabled bool
+	AuthTokenEnabled         bool
+
 	// ParameterGroupName is the custom AWS ElastiCache cache parameter group
 	// attached to the cluster, echoed back on Describe so IaC that references a
 	// custom group converges. Empty means the backend reports the engine's
@@ -288,6 +295,42 @@ type ReplicationGroup struct {
 	// AutomaticFailover is the failover status ("enabled" / "disabled") IaC
 	// reads back to confirm the requested setting took effect.
 	AutomaticFailover string
+
+	// Encryption, backup and log delivery settings, echoed on Describe so IaC
+	// sees what it requested. AWS-only.
+	AtRestEncryptionEnabled   bool
+	TransitEncryptionEnabled  bool
+	AuthTokenEnabled          bool
+	KmsKeyID                  string
+	SnapshotRetentionLimit    int
+	SnapshotWindow            string
+	LogDeliveryConfigurations []LogDeliveryConfiguration
+}
+
+// LogDeliveryConfiguration is one engine log stream (slow-log or engine-log) a
+// replication group delivers to CloudWatch Logs or Kinesis Data Firehose.
+// Destination is the log group or delivery stream name. AWS-only.
+type LogDeliveryConfiguration struct {
+	LogType         string
+	DestinationType string
+	Destination     string
+	LogFormat       string
+	Status          string
+}
+
+// LogDeliveryRequest adds or replaces (Enabled) or removes (!Enabled) the log
+// delivery for one LogType.
+type LogDeliveryRequest struct {
+	LogDeliveryConfiguration
+	Enabled bool
+}
+
+// ReplicationGroupSettings is a ModifyReplicationGroup change to the backup and
+// log delivery settings. A nil field is left unchanged. AWS-only.
+type ReplicationGroupSettings struct {
+	SnapshotRetentionLimit *int
+	SnapshotWindow         *string
+	LogDelivery            []LogDeliveryRequest
 }
 
 // ReplicationGroupConfig describes a replication group to create.
@@ -308,6 +351,16 @@ type ReplicationGroupConfig struct {
 	// AutomaticFailoverEnabled requests automatic failover for the group,
 	// reflected as AutomaticFailover ("enabled"/"disabled") on Describe.
 	AutomaticFailoverEnabled bool
+
+	// Encryption, backup and log delivery settings. AuthTokenEnabled records
+	// that an AUTH token was given; the token itself is not kept. AWS-only.
+	AtRestEncryptionEnabled  bool
+	TransitEncryptionEnabled bool
+	AuthTokenEnabled         bool
+	KmsKeyID                 string
+	SnapshotRetentionLimit   int
+	SnapshotWindow           string
+	LogDelivery              []LogDeliveryRequest
 
 	// SnapshotName restores the new replication group from an existing
 	// ElastiCache snapshot: the group's engine, engine version, node type, and

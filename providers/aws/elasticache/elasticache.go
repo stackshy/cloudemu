@@ -690,6 +690,10 @@ func (m *Mock) memberCacheInfo(rg *driver.ReplicationGroup, memberID string) dri
 		ParameterGroupName:      rg.ParameterGroupName,
 		ReplicationGroupID:      rg.ID,
 		AutoMinorVersionUpgrade: true,
+
+		AtRestEncryptionEnabled:  rg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled: rg.TransitEncryptionEnabled,
+		AuthTokenEnabled:         rg.AuthTokenEnabled,
 	}
 }
 

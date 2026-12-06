@@ -64,19 +64,22 @@ type cacheParameterGroupStatusXML struct {
 }
 
 type cacheClusterXML struct {
-	CacheClusterID          string                        `xml:"CacheClusterId"`
-	CacheClusterStatus      string                        `xml:"CacheClusterStatus"`
-	ReplicationGroupID      string                        `xml:"ReplicationGroupId,omitempty"`
-	AutoMinorVersionUpgrade bool                          `xml:"AutoMinorVersionUpgrade"`
-	CacheNodeType           string                        `xml:"CacheNodeType,omitempty"`
-	Engine                  string                        `xml:"Engine,omitempty"`
-	EngineVersion           string                        `xml:"EngineVersion,omitempty"`
-	NumCacheNodes           int                           `xml:"NumCacheNodes,omitempty"`
-	CacheClusterCreateAt    string                        `xml:"CacheClusterCreateTime,omitempty"`
-	ARN                     string                        `xml:"ARN,omitempty"`
-	CacheParameterGroup     *cacheParameterGroupStatusXML `xml:"CacheParameterGroup,omitempty"`
-	ConfigurationEndpt      *endpointXML                  `xml:"ConfigurationEndpoint,omitempty"`
-	CacheNodes              *cacheNodesXML                `xml:"CacheNodes,omitempty"`
+	CacheClusterID           string                        `xml:"CacheClusterId"`
+	CacheClusterStatus       string                        `xml:"CacheClusterStatus"`
+	ReplicationGroupID       string                        `xml:"ReplicationGroupId,omitempty"`
+	AutoMinorVersionUpgrade  bool                          `xml:"AutoMinorVersionUpgrade"`
+	AtRestEncryptionEnabled  bool                          `xml:"AtRestEncryptionEnabled"`
+	TransitEncryptionEnabled bool                          `xml:"TransitEncryptionEnabled"`
+	AuthTokenEnabled         bool                          `xml:"AuthTokenEnabled"`
+	CacheNodeType            string                        `xml:"CacheNodeType,omitempty"`
+	Engine                   string                        `xml:"Engine,omitempty"`
+	EngineVersion            string                        `xml:"EngineVersion,omitempty"`
+	NumCacheNodes            int                           `xml:"NumCacheNodes,omitempty"`
+	CacheClusterCreateAt     string                        `xml:"CacheClusterCreateTime,omitempty"`
+	ARN                      string                        `xml:"ARN,omitempty"`
+	CacheParameterGroup      *cacheParameterGroupStatusXML `xml:"CacheParameterGroup,omitempty"`
+	ConfigurationEndpt       *endpointXML                  `xml:"ConfigurationEndpoint,omitempty"`
+	CacheNodes               *cacheNodesXML                `xml:"CacheNodes,omitempty"`
 }
 
 // --- response envelopes, one per Action ---
@@ -286,16 +289,19 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 	}
 
 	out := cacheClusterXML{
-		CacheClusterID:          info.Name,
-		CacheClusterStatus:      info.Status,
-		ReplicationGroupID:      info.ReplicationGroupID,
-		AutoMinorVersionUpgrade: info.AutoMinorVersionUpgrade,
-		CacheNodeType:           info.NodeType,
-		Engine:                  info.Engine,
-		EngineVersion:           info.EngineVersion,
-		NumCacheNodes:           numNodes,
-		CacheClusterCreateAt:    info.CreatedAt,
-		ARN:                     info.ARN,
+		CacheClusterID:           info.Name,
+		CacheClusterStatus:       info.Status,
+		ReplicationGroupID:       info.ReplicationGroupID,
+		AutoMinorVersionUpgrade:  info.AutoMinorVersionUpgrade,
+		AtRestEncryptionEnabled:  info.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled: info.TransitEncryptionEnabled,
+		AuthTokenEnabled:         info.AuthTokenEnabled,
+		CacheNodeType:            info.NodeType,
+		Engine:                   info.Engine,
+		EngineVersion:            info.EngineVersion,
+		NumCacheNodes:            numNodes,
+		CacheClusterCreateAt:     info.CreatedAt,
+		ARN:                      info.ARN,
 	}
 
 	if info.Engine != "" {
