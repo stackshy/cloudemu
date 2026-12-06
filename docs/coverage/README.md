@@ -20,7 +20,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 33 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
-| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 14 |
+| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 4 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |

@@ -17,6 +17,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type appflowSnapshot struct {
 	Flows    map[string]driver.Flow             `json:"flows,omitempty"`
 	Profiles map[string]driver.ConnectorProfile `json:"connectorProfiles,omitempty"`
+	// Executions is keyed by flow name; absent in older snapshots.
+	Executions map[string][]driver.FlowExecution `json:"executions,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppFlow is
@@ -30,6 +32,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	if m.profiles.Len() > 0 {
 		snap.Profiles = m.profiles.All()
+	}
+
+	if m.executions.Len() > 0 {
+		snap.Executions = m.executions.All()
 	}
 
 	b, err := json.Marshal(snap)
@@ -55,6 +61,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for name := range snap.Profiles {
 		m.profiles.Set(name, snap.Profiles[name])
+	}
+
+	for name := range snap.Executions {
+		m.executions.Set(name, snap.Executions[name])
 	}
 
 	return nil
