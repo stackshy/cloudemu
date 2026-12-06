@@ -98,6 +98,91 @@ type Policy struct {
 	LastModifiedDate time.Time
 }
 
+// VPC endpoint status values. A new endpoint is PENDING and becomes ACTIVE on
+// the first read, mirroring the short provisioning window of the real service.
+const (
+	VpcEndpointPending  = "PENDING"
+	VpcEndpointActive   = "ACTIVE"
+	VpcEndpointDeleting = "DELETING"
+	VpcEndpointFailed   = "FAILED"
+)
+
+// LifecyclePolicyRetention is the only valid lifecycle policy type.
+const LifecyclePolicyRetention = "retention"
+
+// VpcEndpoint is an OpenSearch Serverless-managed interface VPC endpoint.
+type VpcEndpoint struct {
+	ID               string
+	Name             string
+	VpcID            string
+	Status           string
+	SubnetIDs        []string
+	SecurityGroupIDs []string
+	FailureCode      string
+	FailureMessage   string
+	CreatedDate      time.Time
+	LastModifiedDate time.Time
+}
+
+// VpcEndpointError is a per-id failure entry returned by BatchGetVpcEndpoint.
+type VpcEndpointError struct {
+	ID           string
+	ErrorCode    string
+	ErrorMessage string
+}
+
+// CreateVpcEndpointInput is the input to CreateVpcEndpoint.
+type CreateVpcEndpointInput struct {
+	Name             string
+	VpcID            string
+	SubnetIDs        []string
+	SecurityGroupIDs []string
+}
+
+// UpdateVpcEndpointInput is the input to UpdateVpcEndpoint.
+type UpdateVpcEndpointInput struct {
+	ID                     string
+	AddSubnetIDs           []string
+	RemoveSubnetIDs        []string
+	AddSecurityGroupIDs    []string
+	RemoveSecurityGroupIDs []string
+}
+
+// LifecyclePolicyError is a per-identifier failure entry returned by
+// BatchGetLifecyclePolicy.
+type LifecyclePolicyError struct {
+	Type         string
+	Name         string
+	ErrorCode    string
+	ErrorMessage string
+}
+
+// LifecyclePolicyIdentifier names a lifecycle policy.
+type LifecyclePolicyIdentifier struct {
+	Type string
+	Name string
+}
+
+// EffectiveLifecyclePolicy is the retention that applies to one index resource.
+// RetentionPeriod is empty when NoMinRetentionPeriod is true.
+type EffectiveLifecyclePolicy struct {
+	Resource             string
+	ResourceType         string
+	Type                 string
+	PolicyName           string
+	RetentionPeriod      string
+	NoMinRetentionPeriod bool
+}
+
+// EffectiveLifecyclePolicyError is a failure entry returned by
+// BatchGetEffectiveLifecyclePolicy for a resource no policy covers.
+type EffectiveLifecyclePolicyError struct {
+	Type         string
+	Resource     string
+	ErrorCode    string
+	ErrorMessage string
+}
+
 // Page is the pagination cursor shared by the list operations.
 type Page struct {
 	NextToken  string
@@ -141,7 +226,8 @@ type UpdatePolicyInput struct {
 }
 
 // AOSS is the Amazon OpenSearch Serverless control-plane surface: collections,
-// security policies (encryption/network), data access policies, and tags.
+// security policies (encryption/network), data access policies, lifecycle
+// policies, VPC endpoints, and tags.
 type AOSS interface {
 	CreateCollection(ctx context.Context, in *CreateCollectionInput) (*Collection, error)
 	BatchGetCollection(ctx context.Context, ids, names []string) (details []Collection, errs []CollectionError, err error)
@@ -160,6 +246,22 @@ type AOSS interface {
 	ListAccessPolicies(ctx context.Context, policyType string, page Page) (policies []Policy, nextToken string, err error)
 	UpdateAccessPolicy(ctx context.Context, in *UpdatePolicyInput) (*Policy, error)
 	DeleteAccessPolicy(ctx context.Context, policyType, name string) error
+
+	CreateVpcEndpoint(ctx context.Context, in *CreateVpcEndpointInput) (*VpcEndpoint, error)
+	BatchGetVpcEndpoint(ctx context.Context, ids []string) (details []VpcEndpoint, errs []VpcEndpointError, err error)
+	ListVpcEndpoints(ctx context.Context, filterStatus string, page Page) (eps []VpcEndpoint, nextToken string, err error)
+	UpdateVpcEndpoint(ctx context.Context, in *UpdateVpcEndpointInput) (*VpcEndpoint, error)
+	DeleteVpcEndpoint(ctx context.Context, id string) (*VpcEndpoint, error)
+
+	CreateLifecyclePolicy(ctx context.Context, in *CreatePolicyInput) (*Policy, error)
+	BatchGetLifecyclePolicy(ctx context.Context, ids []LifecyclePolicyIdentifier) (details []Policy, errs []LifecyclePolicyError, err error)
+	ListLifecyclePolicies(
+		ctx context.Context, policyType string, resources []string, page Page,
+	) (policies []Policy, nextToken string, err error)
+	UpdateLifecyclePolicy(ctx context.Context, in *UpdatePolicyInput) (*Policy, error)
+	DeleteLifecyclePolicy(ctx context.Context, policyType, name string) error
+	BatchGetEffectiveLifecyclePolicy(ctx context.Context, resources []string) (
+		details []EffectiveLifecyclePolicy, errs []EffectiveLifecyclePolicyError, err error)
 
 	TagResource(ctx context.Context, resourceArn string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error

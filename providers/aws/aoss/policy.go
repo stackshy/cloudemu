@@ -98,14 +98,24 @@ func (*Mock) listPolicies(
 }
 
 // updatePolicy is the shared update path. A nil Description or Policy leaves the
-// stored value unchanged; the policyVersion is always re-minted so IaC can
-// detect the change, and lastModifiedDate is bumped.
+// stored value unchanged. The supplied policyVersion must match the stored one
+// (ConflictException otherwise); on success it is re-minted so IaC can detect the
+// change, and lastModifiedDate is bumped.
 func (m *Mock) updatePolicy(
 	store *memstore.Store[driver.Policy], in *driver.UpdatePolicyInput,
 ) (*driver.Policy, error) {
-	var updated driver.Policy
+	var (
+		updated  driver.Policy
+		mismatch bool
+	)
 
 	ok := store.Update(policyKey(in.Type, in.Name), func(p driver.Policy) driver.Policy {
+		if in.PolicyVersion != p.PolicyVersion {
+			mismatch = true
+
+			return p
+		}
+
 		if in.Description != nil {
 			p.Description = *in.Description
 		}
@@ -122,6 +132,10 @@ func (m *Mock) updatePolicy(
 	})
 	if !ok {
 		return nil, notFound("policy %q of type %q not found", in.Name, in.Type)
+	}
+
+	if mismatch {
+		return nil, conflict("policy %q of type %q has been modified; the supplied policyVersion is stale", in.Name, in.Type)
 	}
 
 	out := copyPolicy(&updated)
