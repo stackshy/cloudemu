@@ -740,6 +740,7 @@ func (m *Mock) memberCacheInfo(rg *driver.ReplicationGroup, memberID string) dri
 		SnapshotRetentionLimit:     rg.SnapshotRetentionLimit,
 		SnapshotWindow:             clusterSnapshotWindow(engine, rg.SnapshotWindow),
 		PreferredMaintenanceWindow: defaultMaintenanceWindow,
+		SecurityGroupIDs:           slices.Clone(rg.SecurityGroupIDs),
 	}
 }
 
