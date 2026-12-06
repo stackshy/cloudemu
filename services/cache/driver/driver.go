@@ -111,6 +111,15 @@ type CacheInfo struct {
 	// (`redisVersion`), echoed back instead of a hardcoded default. Empty for
 	// providers that do not model it.
 	RedisVersion string
+
+	// SecurityGroupIDs, SnapshotRetentionLimit, SnapshotWindow and
+	// PreferredMaintenanceWindow are the AWS ElastiCache cluster settings echoed
+	// on Describe so IaC converges after apply. A replication group member
+	// reports its group's snapshot settings. AWS-only.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     int
+	SnapshotWindow             string
+	PreferredMaintenanceWindow string
 }
 
 // CacheConfig describes a cache instance to create.
@@ -189,6 +198,16 @@ type CacheConfig struct {
 	// AWS-only and left empty by other callers.
 	SnapshotName string
 	SnapshotArns []string
+
+	// SecurityGroupIDs are the VPC security groups attached to the cluster.
+	// SnapshotRetentionLimit (0-35 days) and SnapshotWindow (hh24:mi-hh24:mi)
+	// configure automatic backups and are Redis/Valkey only.
+	// PreferredMaintenanceWindow is ddd:hh24:mi-ddd:hh24:mi; empty lets the
+	// backend assign one. All are AWS-only and left empty by other callers.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     int
+	SnapshotWindow             string
+	PreferredMaintenanceWindow string
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache
@@ -207,6 +226,13 @@ type ModifyCacheConfig struct {
 	// AutoMinorVersionUpgrade updates the automatic-minor-upgrade flag; nil
 	// leaves the stored value unchanged.
 	AutoMinorVersionUpgrade *bool
+
+	// SecurityGroupIDs, when non-empty, replaces the attached security groups.
+	// The other three are nil to leave the stored value unchanged.
+	SecurityGroupIDs           []string
+	SnapshotRetentionLimit     *int
+	SnapshotWindow             *string
+	PreferredMaintenanceWindow *string
 }
 
 // Cache is the interface that cache provider implementations must satisfy.

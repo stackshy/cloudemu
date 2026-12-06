@@ -452,6 +452,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
+	p.ElastiCache.SetSecurityGroupResolver(p.VPC)
 	p.EC2.SetSubnetResolver(p.VPC)
 	// RunInstances materializes the instance's primary (eth0) ENI in the VPC, and
 	// TerminateInstances releases it. That's why a running instance's interface

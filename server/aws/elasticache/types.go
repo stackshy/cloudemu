@@ -81,6 +81,17 @@ type cacheClusterXML struct {
 	CacheParameterGroup      *cacheParameterGroupStatusXML `xml:"CacheParameterGroup,omitempty"`
 	ConfigurationEndpt       *endpointXML                  `xml:"ConfigurationEndpoint,omitempty"`
 	CacheNodes               *cacheNodesXML                `xml:"CacheNodes,omitempty"`
+
+	SecurityGroups             []securityGroupMembershipXML `xml:"SecurityGroups>member,omitempty"`
+	SnapshotRetentionLimit     int                          `xml:"SnapshotRetentionLimit"`
+	SnapshotWindow             string                       `xml:"SnapshotWindow,omitempty"`
+	PreferredMaintenanceWindow string                       `xml:"PreferredMaintenanceWindow,omitempty"`
+}
+
+// securityGroupMembershipXML mirrors AWS's SecurityGroupMembership.
+type securityGroupMembershipXML struct {
+	SecurityGroupID string `xml:"SecurityGroupId"`
+	Status          string `xml:"Status"`
 }
 
 // --- response envelopes, one per Action ---
@@ -304,6 +315,14 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		NumCacheNodes:            numNodes,
 		CacheClusterCreateAt:     info.CreatedAt,
 		ARN:                      info.ARN,
+
+		SnapshotRetentionLimit:     info.SnapshotRetentionLimit,
+		SnapshotWindow:             info.SnapshotWindow,
+		PreferredMaintenanceWindow: info.PreferredMaintenanceWindow,
+	}
+
+	for _, id := range info.SecurityGroupIDs {
+		out.SecurityGroups = append(out.SecurityGroups, securityGroupMembershipXML{SecurityGroupID: id, Status: "active"})
 	}
 
 	if info.Engine != "" {
