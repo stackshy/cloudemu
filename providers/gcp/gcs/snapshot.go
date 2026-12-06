@@ -52,6 +52,8 @@ type bucketSnapshot struct {
 	Objects                map[string]*objectSnapshot              `json:"objects,omitempty"`
 	Versions               map[string][]*objectSnapshot            `json:"versions,omitempty"`
 	Notifications          map[string]driver.GCSNotificationConfig `json:"notifications,omitempty"`
+	ACL                    []aclEntry                              `json:"acl"`
+	DefaultObjectACL       []aclEntry                              `json:"defaultObjectAcl"`
 }
 
 // objectSnapshot mirrors gcsObject (all exported already), but Data is dropped
@@ -79,6 +81,7 @@ type objectSnapshot struct {
 	TemporaryHold      bool              `json:"temporaryHold,omitempty"`
 	EventBasedHold     bool              `json:"eventBasedHold,omitempty"`
 	RetentionRef       string            `json:"retentionRef,omitempty"`
+	ACL                []aclEntry        `json:"acl,omitempty"`
 }
 
 // Snapshot captures every bucket's state as JSON. When includeAssets is false
@@ -151,6 +154,9 @@ func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot,
 		}
 	}
 
+	bs.ACL = bkt.acl
+	bs.DefaultObjectACL = bkt.defaultObjectACL
+
 	if len(bkt.notifications) > 0 {
 		bs.Notifications = make(map[string]driver.GCSNotificationConfig, len(bkt.notifications))
 		for id, cfg := range bkt.notifications {
@@ -172,7 +178,7 @@ func objectToSnapshot(obj *gcsObject, includeAssets bool) *objectSnapshot {
 		ContentEncoding: obj.ContentEncoding, ContentDisposition: obj.ContentDisposition,
 		ContentLanguage: obj.ContentLanguage, StorageClass: obj.StorageClass,
 		TemporaryHold: obj.TemporaryHold, EventBasedHold: obj.EventBasedHold,
-		RetentionRef: obj.RetentionRef,
+		RetentionRef: obj.RetentionRef, ACL: obj.ACL,
 	}
 }
 
@@ -242,6 +248,8 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		retentionLocked:        bs.RetentionLocked,
 		versions:               restoreVersions(bs.Versions),
 		notifications:          bs.Notifications,
+		acl:                    bs.ACL,
+		defaultObjectACL:       bs.DefaultObjectACL,
 	}
 
 	for key, os := range bs.Objects {
@@ -280,6 +288,6 @@ func snapshotToObject(os *objectSnapshot) *gcsObject {
 		ContentEncoding: os.ContentEncoding, ContentDisposition: os.ContentDisposition,
 		ContentLanguage: os.ContentLanguage, StorageClass: os.StorageClass,
 		TemporaryHold: os.TemporaryHold, EventBasedHold: os.EventBasedHold,
-		RetentionRef: os.RetentionRef,
+		RetentionRef: os.RetentionRef, ACL: os.ACL,
 	}
 }
