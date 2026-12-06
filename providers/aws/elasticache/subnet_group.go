@@ -196,6 +196,17 @@ func (m *Mock) resolveVPCID(ctx context.Context, subnetIDs []string) (string, er
 func (m *Mock) ModifyCacheSubnetGroup(
 	ctx context.Context, cfg cachedriver.SubnetGroupConfig,
 ) (*cachedriver.SubnetGroup, error) {
+	// An unknown group is reported before its new subnets are checked, as on
+	// AWS. The subnet lookup calls into the networking mock, so it runs
+	// without mu and the group is looked up again before the write.
+	m.mu.Lock()
+	exists := m.subnetGroups.Has(cfg.Name)
+	m.mu.Unlock()
+
+	if !exists {
+		return nil, subnetGroupNotFound(cfg.Name)
+	}
+
 	var vpcID string
 
 	if len(cfg.SubnetIDs) > 0 {

@@ -1304,6 +1304,7 @@ a fixed struct would silently drop whatever it had not been taught.
 | `CreateCacheSubnetGroup` | `(ctx, SubnetGroupConfig) (*SubnetGroup, error)` |
 | `DescribeCacheSubnetGroups` | `(ctx, names) ([]SubnetGroup, error)` |
 | `DeleteCacheSubnetGroup` | `(ctx, name) error` |
+| `ModifyCacheSubnetGroup` | `(ctx, SubnetGroupConfig) (*SubnetGroup, error)` |
 
 ### Replication Groups (optional capability)
 

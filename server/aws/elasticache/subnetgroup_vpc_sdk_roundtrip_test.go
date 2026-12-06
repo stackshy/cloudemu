@@ -95,4 +95,10 @@ func TestSDKCacheSubnetGroupSubnetChecks(t *testing.T) {
 		CacheSubnetGroupName: aws.String("nope"), SubnetIds: []string{a1},
 	})
 	requireCode(t, err, "CacheSubnetGroupNotFoundFault")
+
+	// A missing group is reported ahead of a bad subnet.
+	_, err = client.ModifyCacheSubnetGroup(ctx, &awselasticache.ModifyCacheSubnetGroupInput{
+		CacheSubnetGroupName: aws.String("nope"), SubnetIds: []string{"subnet-doesnotexist"},
+	})
+	requireCode(t, err, "CacheSubnetGroupNotFoundFault")
 }
