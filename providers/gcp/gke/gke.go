@@ -697,6 +697,18 @@ func (m *Mock) UpdateCluster(
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
 	}
 
+	masterVersion, err := resolveUpdateVersion(input.MasterVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.MasterVersion, input.NodeVersion = masterVersion, nodeVersion
+
 	op, err := m.mutateCluster(location, name, func(c *Cluster) {
 		applyClusterBlockUpdates(c, &input)
 
@@ -740,6 +752,7 @@ func applyClusterBlockUpdates(c *Cluster, in *UpdateClusterInput) {
 
 	if in.MasterAuthorizedNetworksConfig != nil {
 		c.MasterAuthorizedNetworksConfig = in.MasterAuthorizedNetworksConfig
+		mirrorAuthorizedNetworks(c)
 	}
 
 	if in.WorkloadIdentityConfig != nil {
@@ -1056,6 +1069,13 @@ type UpdateNodePoolInput struct {
 func (m *Mock) UpdateNodePool(
 	_ context.Context, location, clusterName, name string, input UpdateNodePoolInput,
 ) (*Operation, error) {
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.NodeVersion = nodeVersion
+
 	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *NodePool) {
 		if input.NodeVersion != "" {
 			np.Version = input.NodeVersion

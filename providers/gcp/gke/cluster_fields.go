@@ -25,7 +25,8 @@ const (
 	versionExtended = "1.28.0-gke.0"
 )
 
-var validVersions = []string{versionRapid, StubMasterVer, versionStable, versionExtended} //nolint:gochecknoglobals // read-only table.
+//nolint:gochecknoglobals // read-only table.
+var validVersions = []string{"1.31.1-gke.0", versionRapid, StubMasterVer, versionStable, versionExtended}
 
 // channelDefaults maps a release channel to the version a cluster created on it
 // receives when the request names none.
@@ -302,4 +303,66 @@ func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
 	c.Extra = extra
 
 	syncAuthorizedNetworks(c)
+}
+
+// resolveUpdateVersion resolves a desired master/node version of an update; an
+// empty value means no change.
+func resolveUpdateVersion(requested string) (string, error) {
+	if requested == "" {
+		return "", nil
+	}
+
+	return resolveVersion(requested, "")
+}
+
+// mirrorAuthorizedNetworks writes the top-level masterAuthorizedNetworksConfig
+// back into controlPlaneEndpointsConfig.ipEndpointsConfig.authorizedNetworksConfig
+// so the two representations stay in sync. It is a no-op when the cluster has no
+// controlPlaneEndpointsConfig.
+func mirrorAuthorizedNetworks(c *Cluster) {
+	raw, ok := c.Extra[controlPlaneEndpointsKey]
+	if !ok || c.MasterAuthorizedNetworksConfig == nil {
+		return
+	}
+
+	var cp map[string]json.RawMessage
+	if json.Unmarshal(raw, &cp) != nil {
+		return
+	}
+
+	var ip map[string]json.RawMessage
+	if b := cp["ipEndpointsConfig"]; len(b) > 0 {
+		_ = json.Unmarshal(b, &ip)
+	}
+
+	if ip == nil {
+		ip = map[string]json.RawMessage{}
+	}
+
+	an, err := json.Marshal(c.MasterAuthorizedNetworksConfig)
+	if err != nil {
+		return
+	}
+
+	ip["authorizedNetworksConfig"] = an
+
+	ipb, err := json.Marshal(ip)
+	if err != nil {
+		return
+	}
+
+	cp["ipEndpointsConfig"] = ipb
+
+	out, err := json.Marshal(cp)
+	if err != nil {
+		return
+	}
+
+	extra := make(map[string]json.RawMessage, len(c.Extra))
+	for k, v := range c.Extra {
+		extra[k] = v
+	}
+
+	extra[controlPlaneEndpointsKey] = out
+	c.Extra = extra
 }
