@@ -226,6 +226,12 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
+	// settingsVersion is Cloud SQL's optimistic-concurrency token: an update
+	// carrying a stale value is rejected, an absent one is applied unconditionally.
+	if !h.checkSettingsVersion(w, r, p, &body) {
+		return
+	}
+
 	// Cloud SQL emulates start/stop by patching settings.activationPolicy.
 	if body.Settings != nil && body.Settings.ActivationPolicy != "" {
 		switch body.Settings.ActivationPolicy {
@@ -250,6 +256,33 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 	h.completeOp(w,
 		p.project, "patch-"+p.name, "UPDATE", "instances", p.name,
 	)
+}
+
+// checkSettingsVersion enforces settings.settingsVersion on an update, writing
+// the 412 Precondition Failed response and returning false on a mismatch.
+func (h *Handler) checkSettingsVersion(w http.ResponseWriter, r *http.Request, p *sqlPath, body *sqlInstance) bool {
+	if body.Settings == nil || body.Settings.SettingsVersion == 0 {
+		return true
+	}
+
+	insts, err := h.db.DescribeInstances(r.Context(), []string{p.name})
+	if err != nil {
+		writeErr(w, err)
+		return false
+	}
+
+	if len(insts) == 0 {
+		writeErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
+		return false
+	}
+
+	if body.Settings.SettingsVersion != currentSettingsVersion(&insts[0]) {
+		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION",
+			"Precondition check failed.")
+		return false
+	}
+
+	return true
 }
 
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
