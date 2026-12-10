@@ -272,3 +272,7 @@ require (
 	sigs.k8s.io/structured-merge-diff/v4 v4.4.2 // indirect
 	sigs.k8s.io/yaml v1.4.0 // indirect
 )
+
+// gax-go v2.24.1 plus the Go 1.27 ProtoJSONStream fix from v2.27.0 (proto_json_stream_go127.go).
+// v2.25+ require go 1.26, so the fix is vendored to keep this module on go 1.25. Replace is ignored by consumers.
+replace github.com/googleapis/gax-go/v2 => ./third_party/gax-go
