@@ -2,6 +2,7 @@ package securesourcemanager
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 
@@ -51,10 +52,8 @@ func (h *Handler) serveBranchRule(w http.ResponseWriter, r *http.Request, rt *ro
 
 // branchRuleJSON renders a branch rule as wire JSON.
 func branchRuleJSON(res *ssmdriver.Resource) (json.RawMessage, error) {
-	m := make(map[string]json.RawMessage, len(res.Fields)+minComputedFields)
-	for k, v := range res.Fields {
-		m[k] = v
-	}
+	m := make(map[string]json.RawMessage)
+	maps.Copy(m, res.Fields)
 
 	if err := putJSON(m, "name", resourceName(repositoriesColl, res.Project, res.Location, res.Repository)+
 		"/"+branchRulesColl+"/"+res.ID); err != nil {
