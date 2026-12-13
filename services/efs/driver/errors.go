@@ -15,6 +15,10 @@ const (
 	// KindFileSystemState marks an operation rejected because the file system
 	// is not in the "available" lifecycle state (IncorrectFileSystemLifeCycleState).
 	KindFileSystemState = "FileSystemState"
+	// KindValidation marks a request rejected as ValidationException (HTTP 400).
+	KindValidation = "Validation"
+	// KindConflict marks a request rejected as ConflictException (HTTP 409).
+	KindConflict = "Conflict"
 )
 
 // ResourceError tags a canonical cloudemu error with the EFS resource kind it

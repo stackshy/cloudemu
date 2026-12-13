@@ -2,6 +2,7 @@ package efs
 
 import (
 	"context"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -94,10 +95,27 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, errors.New(errors.InvalidArgument, "at least one destination is required")
 	}
 
+	if len(dests) > maxReplicationDestinations {
+		return nil, validation("a replication configuration takes exactly %d destination", maxReplicationDestinations)
+	}
+
 	fd, ok := m.getFS(sourceFileSystemID)
 	if !ok {
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", sourceFileSystemID)
 	}
+
+	localDest, rerr := m.resolveDestination(&dests[0])
+	if rerr != nil {
+		return nil, rerr
+	}
+
+	if localDest == sourceFileSystemID {
+		return nil, validation("file system %q cannot be its own replication destination", sourceFileSystemID)
+	}
+
+	// Checked before taking any file system lock: it reads every file system's
+	// replication.
+	destBusy := localDest != "" && m.inReplication(localDest)
 
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
@@ -107,8 +125,18 @@ func (m *Mock) CreateReplicationConfiguration(
 	}
 
 	if fd.replication != nil {
-		return nil, conflict(driver.KindReplication,
-			"file system %q already has a replication configuration", sourceFileSystemID)
+		return nil, conflictErr("file system %q already has a replication configuration", sourceFileSystemID)
+	}
+
+	// Lock order is always source, then destination; a destination is never
+	// itself a replication source, so the reverse order cannot occur.
+	if localDest != "" {
+		unlock, derr := m.claimDestinationLocked(localDest, destBusy)
+		if derr != nil {
+			return nil, derr
+		}
+
+		defer unlock()
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -129,6 +157,10 @@ func (m *Mock) CreateReplicationConfiguration(
 		}
 
 		destFSID := dests[i].FileSystemID
+		if localDest != "" {
+			destFSID = localDest
+		}
+
 		if destFSID == "" {
 			destFSID = "fs-" + idgen.GenerateID("")
 		}
@@ -165,6 +197,8 @@ func (m *Mock) DeleteReplicationConfiguration(_ context.Context, sourceFileSyste
 	if fd.replication == nil {
 		return notFound(driver.KindReplication, "no replication configuration for file system %q", sourceFileSystemID)
 	}
+
+	m.releaseDestinationsLocked(fd.replication)
 
 	fd.replication = nil
 
@@ -250,4 +284,107 @@ func (m *Mock) DescribeAccountPreferences(_ context.Context) (string, error) {
 	}
 
 	return m.accountPref, nil
+}
+
+// maxReplicationDestinations is the number of destinations a replication
+// configuration takes (the CreateReplicationConfiguration Destinations member
+// holds at most one item).
+const (
+	maxReplicationDestinations = 1
+	arnFieldCount              = 6
+)
+
+// resolveDestination returns the id of the local file system a destination
+// names, or "" when the destination is created by the replication (no id) or
+// lives outside this account and region (nothing local to update). A
+// destination may be given as a file system id or an ARN.
+func (m *Mock) resolveDestination(d *driver.DestinationToCreate) (string, error) {
+	ref := d.FileSystemID
+	if ref == "" {
+		return "", nil
+	}
+
+	if !strings.HasPrefix(ref, "arn:") {
+		if _, ok := m.getFS(ref); !ok {
+			return "", notFound(driver.KindFileSystem, "file system %q not found", ref)
+		}
+
+		return ref, nil
+	}
+
+	// arn:aws:elasticfilesystem:<region>:<account>:file-system/<id>
+	parts := strings.SplitN(ref, ":", arnFieldCount)
+	if len(parts) != arnFieldCount || !strings.HasPrefix(parts[5], "file-system/") {
+		return "", validation("invalid destination file system ARN %q", ref)
+	}
+
+	if parts[3] != m.opts.Region || parts[4] != m.opts.AccountID {
+		return "", nil
+	}
+
+	id := strings.TrimPrefix(parts[5], "file-system/")
+	if _, ok := m.getFS(id); !ok {
+		return "", notFound(driver.KindFileSystem, "file system %q not found", id)
+	}
+
+	return id, nil
+}
+
+// claimDestinationLocked checks that an existing destination file system can
+// take part in replication and moves it to REPLICATING. It returns the unlock
+// func for the destination's lock; the caller holds the source's lock. The
+// destination must be available, not already in a replication, and have
+// replication overwrite protection DISABLED.
+func (m *Mock) claimDestinationLocked(destID string, busy bool) (unlock func(), err error) {
+	dd, ok := m.getFS(destID)
+	if !ok {
+		return nil, notFound(driver.KindFileSystem, "file system %q not found", destID)
+	}
+
+	dd.mu.Lock()
+
+	if err = m.requireAvailableLocked(dd); err != nil {
+		dd.mu.Unlock()
+
+		return nil, err
+	}
+
+	if busy {
+		dd.mu.Unlock()
+
+		return nil, conflictErr("file system %q is already included in a replication configuration", destID)
+	}
+
+	if dd.fs.Protection.ReplicationOverwriteProtection != driver.ProtectionDisabled {
+		dd.mu.Unlock()
+
+		return nil, validation(
+			"destination file system %q must have replication overwrite protection DISABLED (it is %s)",
+			destID, dd.fs.Protection.ReplicationOverwriteProtection)
+	}
+
+	dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionReplicating
+
+	return dd.mu.Unlock, nil
+}
+
+// releaseDestinationsLocked returns the local destinations of a deleted
+// replication to ENABLED protection ("the destination file system becomes
+// Writeable and its replication overwrite protection is re-enabled"). The
+// caller holds the source's lock.
+func (m *Mock) releaseDestinationsLocked(rc *driver.ReplicationConfiguration) {
+	for i := range rc.Destinations {
+		dd, ok := m.getFS(rc.Destinations[i].FileSystemID)
+		if !ok {
+			continue
+		}
+
+		dd.mu.Lock()
+
+		if dd.fs.Protection.ReplicationOverwriteProtection == driver.ProtectionReplicating {
+			dd.fs.Protection.ReplicationOverwriteProtection = driver.ProtectionEnabled
+		}
+
+		dd.mu.Unlock()
+	}
 }
