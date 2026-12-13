@@ -115,7 +115,13 @@ func (h *Handler) deleteResolverEndpoint(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) listResolverEndpoints(w http.ResponseWriter, r *http.Request) {
-	eps, err := h.r53r.ListResolverEndpoints(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	eps, next, err := h.r53r.ListResolverEndpoints(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -127,7 +133,7 @@ func (h *Handler) listResolverEndpoints(w http.ResponseWriter, r *http.Request) 
 		out = append(out, endpointToWire(&eps[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverEndpoints": out})
+	writeList(w, "ResolverEndpoints", out, next)
 }
 
 func (h *Handler) associateResolverEndpointIP(w http.ResponseWriter, r *http.Request) {
@@ -181,6 +187,7 @@ func (h *Handler) disassociateResolverEndpointIP(w http.ResponseWriter, r *http.
 
 func (h *Handler) listResolverEndpointIPs(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		listParams
 		ResolverEndpointID string `json:"ResolverEndpointId"`
 	}
 
@@ -188,12 +195,12 @@ func (h *Handler) listResolverEndpointIPs(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	ips, err := h.r53r.ListResolverEndpointIPAddresses(r.Context(), req.ResolverEndpointID)
+	ips, next, err := h.r53r.ListResolverEndpointIPAddresses(r.Context(), req.ResolverEndpointID, req.options())
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"IpAddresses": ipsToWire(ips)})
+	writeList(w, "IpAddresses", ipsToWire(ips), next)
 }

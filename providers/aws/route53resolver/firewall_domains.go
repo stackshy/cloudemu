@@ -101,11 +101,11 @@ func (m *Mock) DeleteFirewallDomainList(_ context.Context, id string) (*driver.F
 	return &out, nil
 }
 
-func (m *Mock) ListFirewallDomainLists(_ context.Context) ([]driver.FirewallDomainList, error) {
+func (m *Mock) ListFirewallDomainLists(_ context.Context, o driver.ListOptions) ([]driver.FirewallDomainList, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwDomLists.All(), cloneFWDomainList), nil
+	return paginate(sortedValues(m.fwDomLists.All(), cloneFWDomainList), o, boundsDefault)
 }
 
 func (m *Mock) UpdateFirewallDomains(
@@ -190,15 +190,15 @@ func (m *Mock) ImportFirewallDomains(
 	return &out, nil
 }
 
-func (m *Mock) ListFirewallDomains(_ context.Context, id string) ([]string, error) {
+func (m *Mock) ListFirewallDomains(_ context.Context, id string, o driver.ListOptions) (domains []string, next string, err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if !m.fwDomLists.Has(id) {
-		return nil, fwDomainListNotFound(id)
+		return nil, "", fwDomainListNotFound(id)
 	}
 
 	cur, _ := m.fwDomains.Get(id)
 
-	return append([]string(nil), cur...), nil
+	return paginate(append([]string(nil), cur...), o, boundsDomains)
 }

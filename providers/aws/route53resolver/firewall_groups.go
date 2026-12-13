@@ -14,6 +14,7 @@ const (
 	failOpenLocal    = "USE_LOCAL_RESOURCE_SETTING"
 
 	mutationProtectionDisabled = "DISABLED"
+	mutationProtectionEnabled  = "ENABLED"
 )
 
 func fwRuleGroupNotFound(id string) error {
@@ -113,11 +114,11 @@ func (m *Mock) DeleteFirewallRuleGroup(_ context.Context, id string) (*driver.Fi
 	return &out, nil
 }
 
-func (m *Mock) ListFirewallRuleGroups(_ context.Context) ([]driver.FirewallRuleGroup, error) {
+func (m *Mock) ListFirewallRuleGroups(_ context.Context, o driver.ListOptions) ([]driver.FirewallRuleGroup, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwRuleGroups.All(), cloneFWRuleGroup), nil
+	return paginate(sortedValues(m.fwRuleGroups.All(), cloneFWRuleGroup), o, boundsDefault)
 }
 
 func (m *Mock) PutFirewallRuleGroupPolicy(_ context.Context, arn, policy string) error {
@@ -199,6 +200,10 @@ func (m *Mock) DisassociateFirewallRuleGroup(
 		return nil, fwAssocNotFound(assocID)
 	}
 
+	if a.MutationProtection == mutationProtectionEnabled {
+		return nil, mutationProtected(assocID)
+	}
+
 	m.fwAssocs.Delete(assocID)
 	m.tags.Delete(a.ARN)
 
@@ -225,12 +230,12 @@ func (m *Mock) GetFirewallRuleGroupAssociation(
 }
 
 func (m *Mock) ListFirewallRuleGroupAssociations(
-	_ context.Context,
-) ([]driver.FirewallRuleGroupAssociation, error) {
+	_ context.Context, o driver.ListOptions,
+) ([]driver.FirewallRuleGroupAssociation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwAssocs.All(), cloneFWAssoc), nil
+	return paginate(sortedValues(m.fwAssocs.All(), cloneFWAssoc), o, boundsDefault)
 }
 
 func (m *Mock) UpdateFirewallRuleGroupAssociation(
@@ -242,6 +247,10 @@ func (m *Mock) UpdateFirewallRuleGroupAssociation(
 	a, ok := m.fwAssocs.Get(in.ID)
 	if !ok {
 		return nil, fwAssocNotFound(in.ID)
+	}
+
+	if err := checkAssocMutable(a, in); err != nil {
+		return nil, err
 	}
 
 	if in.Name != nil {
@@ -332,13 +341,26 @@ func failOpenValue(v string) string {
 	}
 }
 
-func (m *Mock) ListFirewallConfigs(_ context.Context) ([]driver.FirewallConfig, error) {
+func (m *Mock) ListFirewallConfigs(_ context.Context, o driver.ListOptions) ([]driver.FirewallConfig, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.fwConfigs.All(), cloneFWConfig), nil
+	return paginate(sortedValues(m.fwConfigs.All(), cloneFWConfig), o, boundsFirewallConfig)
 }
 
-func (*Mock) ListFirewallRuleTypes(_ context.Context) ([]driver.FirewallRuleType, error) {
-	return []driver.FirewallRuleType{}, nil
+func (*Mock) ListFirewallRuleTypes(_ context.Context, o driver.ListOptions) ([]driver.FirewallRuleType, string, error) {
+	kept, err := applyFilters(firewallRuleTypeCatalog(), o.Filters, ruleTypeFilters)
+	if err != nil {
+		return nil, "", err
+	}
+
+	for _, f := range o.Filters {
+		for _, v := range f.Values {
+			if !validRuleTypeVariant(v) {
+				return nil, "", errors.Newf(errors.InvalidArgument, "RuleType %q is not a supported rule type", v)
+			}
+		}
+	}
+
+	return paginate(kept, o, boundsDefault)
 }
