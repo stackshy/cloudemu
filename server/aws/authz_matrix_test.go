@@ -448,11 +448,11 @@ func TestAuthzMatrixREST(t *testing.T) {
 		}
 	})
 
-	t.Run("unknown REST path is 501", func(t *testing.T) {
+	t.Run("unknown operation is an UnknownOperationException", func(t *testing.T) {
 		status, body := doSigned(t, ts, dyn, sreq{method: http.MethodGet, path: "/", service: "dynamodb",
 			header: map[string]string{"X-Amz-Target": "NoSuchService_2020.Op"}})
-		if status != http.StatusNotImplemented {
-			t.Fatalf("status %d %s, want 501", status, body)
+		if status != http.StatusBadRequest || !strings.Contains(body, "UnknownOperationException") {
+			t.Fatalf("status %d %s, want 400 UnknownOperationException", status, body)
 		}
 	})
 
