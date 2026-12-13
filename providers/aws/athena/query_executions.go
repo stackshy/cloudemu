@@ -12,8 +12,9 @@ import (
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
-// StartQueryExecution runs a query synchronously (there is no real compute
-// plane) and returns its id. Re-issuing with the same non-empty
+// StartQueryExecution runs a query (there is no real compute plane) and returns
+// its id. The execution settles at once, or through QUEUED and RUNNING when
+// async settling is on. Re-issuing with the same non-empty
 // ClientRequestToken returns the original id.
 func (m *Mock) StartQueryExecution(ctx context.Context, in driver.StartQueryExecutionInput) (string, error) {
 	if in.QueryString == "" {
@@ -42,9 +43,17 @@ func (m *Mock) StartQueryExecution(ctx context.Context, in driver.StartQueryExec
 	qe := m.buildExecution(in, workGroup, wg, rc)
 	m.executeStatement(ctx, &qe)
 
+	window := m.opts.SettleDuration(settleQuery)
+	if window > 0 {
+		beginSettle(&qe, window)
+	}
+
 	m.queryExecutions.Set(qe.QueryExecutionID, copyQueryExecution(qe))
 	m.recordToken(in.ClientRequestToken, qe.QueryExecutionID)
-	m.emitQueryMetrics(ctx, &qe, wg)
+
+	if window == 0 {
+		m.emitQueryMetrics(ctx, &qe, wg)
+	}
 
 	return qe.QueryExecutionID, nil
 }
@@ -288,13 +297,11 @@ func (m *Mock) recordToken(token, id string) {
 }
 
 // GetQueryExecution returns a query execution by id.
-func (m *Mock) GetQueryExecution(_ context.Context, id string) (*driver.QueryExecution, error) {
-	qe, ok := m.queryExecutions.Get(id)
+func (m *Mock) GetQueryExecution(ctx context.Context, id string) (*driver.QueryExecution, error) {
+	out, ok := m.observe(ctx, id, m.now())
 	if !ok {
 		return nil, notFoundRequest("QueryExecution %s is not found", id)
 	}
-
-	out := copyQueryExecution(qe)
 
 	return &out, nil
 }
@@ -302,14 +309,17 @@ func (m *Mock) GetQueryExecution(_ context.Context, id string) (*driver.QueryExe
 // GetQueryResults returns the rows a SUCCEEDED execution produced. Emulated
 // executions (DDL, and any statement with no compute plane) have no rows, so the
 // result set is empty; a FAILED execution is rejected as real Athena does.
-func (m *Mock) GetQueryResults(_ context.Context, id string, _ driver.Pagination) (*driver.QueryResults, error) {
-	qe, ok := m.queryExecutions.Get(id)
+func (m *Mock) GetQueryResults(ctx context.Context, id string, _ driver.Pagination) (*driver.QueryResults, error) {
+	qe, ok := m.observe(ctx, id, m.now())
 	if !ok {
 		return nil, notFoundRequest("QueryExecution %s is not found", id)
 	}
 
-	if qe.Status.State == driver.QueryStateFailed {
-		return nil, invalidRequest("Query did not finish successfully. Final query state: FAILED")
+	switch qe.Status.State {
+	case driver.QueryStateQueued, driver.QueryStateRunning:
+		return nil, invalidRequest("Query has not yet finished. Current state: %s", qe.Status.State)
+	case driver.QueryStateFailed, driver.QueryStateCancelled:
+		return nil, invalidRequest("Query did not finish successfully. Final query state: %s", qe.Status.State)
 	}
 
 	if res, ok := literalSelectResults(qe.Query); ok {
@@ -317,16 +327,6 @@ func (m *Mock) GetQueryResults(_ context.Context, id string, _ driver.Pagination
 	}
 
 	return &driver.QueryResults{}, nil
-}
-
-// StopQueryExecution is a no-op on an already-terminal execution; it errors only
-// when the id is unknown.
-func (m *Mock) StopQueryExecution(_ context.Context, id string) error {
-	if _, ok := m.queryExecutions.Get(id); !ok {
-		return notFoundRequest("QueryExecution %s is not found", id)
-	}
-
-	return nil
 }
 
 // ListQueryExecutions returns execution ids in a workgroup (default "primary"),
@@ -365,7 +365,7 @@ func (m *Mock) ListQueryExecutions(_ context.Context, workGroup string, page dri
 }
 
 // BatchGetQueryExecution returns the executions found and the ids it could not.
-func (m *Mock) BatchGetQueryExecution(_ context.Context, ids []string) ([]driver.QueryExecution, []driver.UnprocessedID, error) {
+func (m *Mock) BatchGetQueryExecution(ctx context.Context, ids []string) ([]driver.QueryExecution, []driver.UnprocessedID, error) {
 	if len(ids) == 0 || len(ids) > maxBatchGet {
 		return nil, nil, invalidRequest("QueryExecutionIds must contain between 1 and %d ids", maxBatchGet)
 	}
@@ -374,8 +374,8 @@ func (m *Mock) BatchGetQueryExecution(_ context.Context, ids []string) ([]driver
 	missing := make([]driver.UnprocessedID, 0)
 
 	for _, id := range ids {
-		if qe, ok := m.queryExecutions.Get(id); ok {
-			found = append(found, copyQueryExecution(qe))
+		if qe, ok := m.observe(ctx, id, m.now()); ok {
+			found = append(found, qe)
 
 			continue
 		}

@@ -56,6 +56,11 @@ func New(d athenadriver.Athena) *Handler {
 		"GetQueryResults":     h.getQueryResults,
 		"StopQueryExecution":  h.stopQueryExecution,
 		"ListQueryExecutions": h.listQueryExecutions,
+
+		"GetQueryRuntimeStatistics": h.getQueryRuntimeStatistics,
+		"ListEngineVersions":        h.listEngineVersions,
+		"ListExecutors":             h.listExecutors,
+
 		"GetDatabase":         h.getDatabase,
 		"ListDatabases":       h.listDatabases,
 		"GetTableMetadata":    h.getTableMetadata,
