@@ -243,7 +243,7 @@ func subscribeFixture(t *testing.T, ctx context.Context, m *kinesis.Mock) string
 		t.Fatalf("DescribeStreamSummary: %v", err)
 	}
 
-	c, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "efo")
+	c, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "efo", nil)
 	if err != nil {
 		t.Fatalf("RegisterStreamConsumer: %v", err)
 	}
@@ -256,7 +256,7 @@ func subscribeFixture(t *testing.T, ctx context.Context, m *kinesis.Mock) string
 // LATEST subscription resumed with AFTER_SEQUENCE_NUMBER sees only new records.
 func TestSubscribeToShardContinuationResumesWithoutReplay(t *testing.T) {
 	ctx := context.Background()
-	m := newMock(t)
+	m, clk := newMockClock(t)
 
 	shardID := seedShard(t, ctx, m, 2)
 	consumer := subscribeFixture(t, ctx, m)
@@ -275,6 +275,8 @@ func TestSubscribeToShardContinuationResumesWithoutReplay(t *testing.T) {
 	if _, err := m.PutRecord(ctx, driver.PutRecordInput{StreamName: "s", PartitionKey: "k", Data: []byte("new")}); err != nil {
 		t.Fatalf("PutRecord: %v", err)
 	}
+
+	clk.Advance(5 * time.Second)
 
 	next, err := m.SubscribeToShard(ctx, driver.SubscribeToShardInput{
 		ConsumerARN: consumer, ShardID: shardID,
@@ -295,7 +297,7 @@ func TestSubscribeToShardContinuationResumesWithoutReplay(t *testing.T) {
 // as AFTER_SEQUENCE_NUMBER (it precedes every record).
 func TestSubscribeToShardContinuationOnEmptyShard(t *testing.T) {
 	ctx := context.Background()
-	m := newMock(t)
+	m, clk := newMockClock(t)
 
 	shardID := seedShard(t, ctx, m, 0)
 	consumer := subscribeFixture(t, ctx, m)
@@ -310,6 +312,8 @@ func TestSubscribeToShardContinuationOnEmptyShard(t *testing.T) {
 	if _, err := m.PutRecord(ctx, driver.PutRecordInput{StreamName: "s", PartitionKey: "k", Data: []byte("x")}); err != nil {
 		t.Fatalf("PutRecord: %v", err)
 	}
+
+	clk.Advance(5 * time.Second)
 
 	next, err := m.SubscribeToShard(ctx, driver.SubscribeToShardInput{
 		ConsumerARN: consumer, ShardID: shardID,
@@ -486,6 +490,9 @@ func TestControlPlaneOpsRequireActiveUnderAsyncSettle(t *testing.T) {
 				t.Fatalf("%s while ACTIVE: %v", name, err)
 			}
 
+			// Reshard and encryption ops leave the stream UPDATING; let it settle.
+			clk.Advance(2 * time.Second)
+
 			if err := m.DeleteStream(ctx, "s", "", false); err != nil {
 				t.Fatalf("DeleteStream: %v", err)
 			}
@@ -537,5 +544,167 @@ func TestSnapshotOmitsArnIndexOfDeletingStream(t *testing.T) {
 
 	if _, err := restored.DescribeStreamSummary(ctx, "", sum.StreamARN); err != nil {
 		t.Fatalf("restored stream not resolvable by ARN: %v", err)
+	}
+}
+
+func TestSubscribeToShardSecondWithinFiveSecondsRejected(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newMockClock(t)
+
+	shardID := seedShard(t, ctx, m, 0)
+	consumer := subscribeFixture(t, ctx, m)
+	in := driver.SubscribeToShardInput{ConsumerARN: consumer, ShardID: shardID, StartingPositionType: driver.IteratorLatest}
+
+	if _, err := m.SubscribeToShard(ctx, in); err != nil {
+		t.Fatalf("first SubscribeToShard: %v", err)
+	}
+
+	clk.Advance(4 * time.Second)
+
+	if _, err := m.SubscribeToShard(ctx, in); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("second SubscribeToShard within 5s = %v, want ResourceInUse", err)
+	}
+
+	renewal := in
+	renewal.Renewal = true
+
+	if _, err := m.SubscribeToShard(ctx, renewal); err != nil {
+		t.Fatalf("renewal SubscribeToShard: %v", err)
+	}
+
+	clk.Advance(time.Second)
+
+	if _, err := m.SubscribeToShard(ctx, in); err != nil {
+		t.Fatalf("SubscribeToShard after 5s: %v", err)
+	}
+
+	// Deregistering clears the window for a re-registered consumer.
+	if err := m.DeregisterStreamConsumer(ctx, "", "", consumer); err != nil {
+		t.Fatalf("Deregister: %v", err)
+	}
+}
+
+func TestConsumerTagsLifecycle(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMockClock(t)
+
+	_ = seedShard(t, ctx, m, 0)
+	consumer := subscribeFixture(t, ctx, m)
+
+	if err := m.TagResource(ctx, consumer, map[string]string{"a": "1", "b": "2"}); err != nil {
+		t.Fatalf("TagResource consumer: %v", err)
+	}
+
+	if err := m.UntagResource(ctx, consumer, []string{"b"}); err != nil {
+		t.Fatalf("UntagResource consumer: %v", err)
+	}
+
+	tags, err := m.ListTagsForResource(ctx, consumer)
+	if err != nil || len(tags) != 1 || tags["a"] != "1" {
+		t.Fatalf("consumer tags = %v, %v; want a=1", tags, err)
+	}
+
+	raw, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	m2, _ := newMockClock(t)
+	if err := m2.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if tags, err = m2.ListTagsForResource(ctx, consumer); err != nil || tags["a"] != "1" {
+		t.Fatalf("restored consumer tags = %v, %v; want a=1", tags, err)
+	}
+
+	if err := m.DeregisterStreamConsumer(ctx, "", "", consumer); err != nil {
+		t.Fatalf("Deregister: %v", err)
+	}
+
+	if _, err := m.ListTagsForResource(ctx, consumer); !cerrors.IsNotFound(err) {
+		t.Fatalf("tags of deregistered consumer = %v, want NotFound", err)
+	}
+}
+
+func TestTagLimitAndActiveGatingUnderAsyncSettle(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newSettleMock(t)
+
+	if err := m.CreateStream(ctx, driver.CreateStreamInput{StreamName: "s", ShardCount: 1}); err != nil {
+		t.Fatalf("CreateStream: %v", err)
+	}
+
+	ops := map[string]func() error{
+		"AddTagsToStream":      func() error { return m.AddTagsToStream(ctx, "s", "", map[string]string{"k": "v"}) },
+		"RemoveTagsFromStream": func() error { return m.RemoveTagsFromStream(ctx, "s", "", []string{"k"}) },
+		"EnableEnhancedMonitoring": func() error {
+			_, _, err := m.EnableEnhancedMonitoring(ctx, "s", "", []string{"ALL"})
+			return err
+		},
+		"DisableEnhancedMonitoring": func() error {
+			_, _, err := m.DisableEnhancedMonitoring(ctx, "s", "", []string{"ALL"})
+			return err
+		},
+		"UpdateMaxRecordSize":        func() error { return m.UpdateMaxRecordSize(ctx, "s", "", 2048) },
+		"UpdateStreamWarmThroughput": func() error { return m.UpdateStreamWarmThroughput(ctx, "s", "", 10) },
+	}
+
+	for name, op := range ops {
+		if err := op(); !cerrors.IsFailedPrecondition(err) {
+			t.Fatalf("%s while CREATING = %v, want ResourceInUse", name, err)
+		}
+	}
+
+	clk.Advance(2 * time.Second)
+
+	for name, op := range ops {
+		if err := op(); err != nil {
+			t.Fatalf("%s while ACTIVE: %v", name, err)
+		}
+
+		// Warm throughput change leaves the stream UPDATING; let it settle.
+		clk.Advance(2 * time.Second)
+	}
+
+	tags := map[string]string{}
+	for i := range 51 {
+		tags[string(rune('a'+i/26))+string(rune('a'+i%26))] = "v"
+	}
+
+	err := m.AddTagsToStream(ctx, "s", "", tags)
+
+	var apiErr *driver.APIError
+	if !errors.As(err, &apiErr) || apiErr.Exception != driver.ExLimitExceeded {
+		t.Fatalf("51 tags = %v, want LimitExceededException", err)
+	}
+}
+
+func TestStreamUpdatingAfterReshardUnderAsyncSettle(t *testing.T) {
+	ctx := context.Background()
+	m, clk := newSettleMock(t)
+
+	if err := m.CreateStream(ctx, driver.CreateStreamInput{StreamName: "s", ShardCount: 1}); err != nil {
+		t.Fatalf("CreateStream: %v", err)
+	}
+
+	clk.Advance(2 * time.Second)
+
+	if err := m.StartStreamEncryption(ctx, "s", "", driver.EncryptionKMS, "alias/aws/kinesis"); err != nil {
+		t.Fatalf("StartStreamEncryption: %v", err)
+	}
+
+	if got := streamStatus(t, m, "s"); got != driver.StatusUpdating {
+		t.Fatalf("status = %s, want UPDATING", got)
+	}
+
+	if err := m.AddTagsToStream(ctx, "s", "", map[string]string{"k": "v"}); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("AddTagsToStream while UPDATING = %v, want ResourceInUse", err)
+	}
+
+	clk.Advance(2 * time.Second)
+
+	if got := streamStatus(t, m, "s"); got != driver.StatusActive {
+		t.Fatalf("status = %s, want ACTIVE", got)
 	}
 }

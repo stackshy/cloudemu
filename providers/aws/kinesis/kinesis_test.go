@@ -381,7 +381,7 @@ func TestConsumerARNCarriesCreationTimestamp(t *testing.T) {
 
 	arnPattern := regexp.MustCompile(`^arn:aws:kinesis:.*:\d{12}:stream/s/consumer/c:[0-9]+$`)
 
-	c1, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c")
+	c1, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c", nil)
 	if err != nil {
 		t.Fatalf("RegisterStreamConsumer: %v", err)
 	}
@@ -403,7 +403,7 @@ func TestConsumerARNCarriesCreationTimestamp(t *testing.T) {
 
 	clk.Advance(time.Minute)
 
-	c2, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c")
+	c2, err := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c", nil)
 	if err != nil {
 		t.Fatalf("re-RegisterStreamConsumer: %v", err)
 	}
@@ -440,7 +440,7 @@ func TestConsumerARNUniqueSameSecond(t *testing.T) {
 	var prevSuffix int64
 
 	for i := 0; i < cycles; i++ {
-		c, regErr := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c")
+		c, regErr := m.RegisterStreamConsumer(ctx, sum.StreamARN, "c", nil)
 		if regErr != nil {
 			t.Fatalf("RegisterStreamConsumer (cycle %d): %v", i, regErr)
 		}

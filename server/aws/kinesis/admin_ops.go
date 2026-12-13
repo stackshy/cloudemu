@@ -8,13 +8,14 @@ import (
 // --- Enhanced fan-out consumers ---
 
 type registerConsumerRequest struct {
-	StreamARN    string `json:"StreamARN"`
-	ConsumerName string `json:"ConsumerName"`
+	StreamARN    string            `json:"StreamARN"`
+	ConsumerName string            `json:"ConsumerName"`
+	Tags         map[string]string `json:"Tags"`
 }
 
 func (h *Handler) registerConsumer(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *registerConsumerRequest) (any, error) {
-		c, err := h.kinesis.RegisterStreamConsumer(ctx, req.StreamARN, req.ConsumerName)
+		c, err := h.kinesis.RegisterStreamConsumer(ctx, req.StreamARN, req.ConsumerName, req.Tags)
 		if err != nil {
 			return nil, err
 		}

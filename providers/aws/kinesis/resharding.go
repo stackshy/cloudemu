@@ -62,6 +62,7 @@ func (m *Mock) SplitShard(_ context.Context, name, arn, shardToSplit, newStartin
 		new(big.Int).Sub(newStart, big.NewInt(1)).String(), startSeq, shardToSplit, "", now)
 	right := m.childShard(len(sd.shards)+1, newStart.String(), end.String(), startSeq, shardToSplit, "", now)
 	sd.shards = append(sd.shards, left, right)
+	m.beginUpdate(sd)
 
 	return nil
 }
@@ -106,6 +107,7 @@ func (m *Mock) MergeShards(_ context.Context, name, arn, shardToMerge, adjacentS
 	child := m.childShard(len(sd.shards), a.shard.HashKeyRange.StartingHashKey,
 		b.shard.HashKeyRange.EndingHashKey, sd.nextSeq(), shardToMerge, adjacentShardToMerge, now)
 	sd.shards = append(sd.shards, child)
+	m.beginUpdate(sd)
 
 	return nil
 }
