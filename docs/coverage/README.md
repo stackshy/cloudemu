@@ -17,7 +17,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `aoss` | [AOSS](./aws/aoss.md) | - | - | - | 29 |
 | `apigateway` | [APIGateway](./aws/apigateway.md) | - | - | - | 58 |
 | `apigatewaygcp` | - | - | [APIGateway](./gcp/apigateway.md) | - | 16 |
-| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 33 |
+| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 34 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |

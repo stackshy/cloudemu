@@ -47,22 +47,16 @@ func assertWireError(t *testing.T, method, url, body string, wantStatus int, wan
 	}
 }
 
-// TestExecuteAPIHostForV2APIServedByV1UntilV2DataPlane pins today's behaviour
-// for an HTTP API id on an execute-api host: the v1 handler owns the host, does
-// not know the id and answers 403 Missing Authentication Token. The v2 data
-// plane replaces this test when it lands.
-func TestExecuteAPIHostForV2APIServedByV1UntilV2DataPlane(t *testing.T) {
+// TestExecuteAPIHostForUnknownIDStaysWithV1 pins that an execute-api host whose
+// id belongs to no HTTP API keeps v1's 403 Missing Authentication Token: the v2
+// data plane claims only ids of its own APIs.
+func TestExecuteAPIHostForUnknownIDStaysWithV1(t *testing.T) {
 	srv := newE2E(t)
 
-	api := doJSON(t, http.MethodPost, srv.URL+"/v2/apis", `{"name":"http","protocolType":"HTTP"}`)
-
-	v2ID, _ := api["apiId"].(string)
-	if v2ID == "" {
-		t.Fatalf("CreateApi gave no apiId: %v", api)
-	}
+	const unknownID = "nosuchapi00"
 
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, srv.URL+"/$default/x", nil)
-	req.Host = v2ID + ".execute-api.localhost"
+	req.Host = unknownID + ".execute-api.localhost"
 
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -74,7 +68,7 @@ func TestExecuteAPIHostForV2APIServedByV1UntilV2DataPlane(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 
 	if resp.StatusCode != http.StatusForbidden || string(body) != `{"message":"Missing Authentication Token"}` {
-		t.Fatalf("v2 id on execute-api host = %d %s, want 403 Missing Authentication Token", resp.StatusCode, body)
+		t.Fatalf("unknown id on execute-api host = %d %s, want 403 Missing Authentication Token", resp.StatusCode, body)
 	}
 }
 

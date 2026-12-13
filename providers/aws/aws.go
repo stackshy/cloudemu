@@ -550,6 +550,11 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// the same recursion-guarded InvokeSync seam, returning the function's
 	// {statusCode,headers,body} as the HTTP response.
 	p.APIGateway.SetLambdaInvoker(p.Lambda)
+	// API Gateway v2 (HTTP APIs) invokes Lambda the same way, and the two flavors
+	// share the execute-api host namespace, so neither may mint an id the other uses.
+	p.APIGatewayV2.SetLambdaInvoker(p.Lambda)
+	p.APIGateway.SetIDReserved(p.APIGatewayV2.HasAPI)
+	p.APIGatewayV2.SetIDReserved(p.APIGateway.HasRestAPI)
 	wirePostBuildServices(o, p)
 
 	p.ResourceDiscovery = resourcediscovery.New(

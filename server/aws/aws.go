@@ -642,6 +642,13 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		return h
 	}
 
+	// HTTP API invocations come before the REST data plane: the v2 handler claims
+	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
+	// API invocations and unknown ids still reach the v1 handler below.
+	if d.APIGatewayV2 != nil {
+		srv.Register(apigatewayv2srv.NewDataPlane(d.APIGatewayV2))
+	}
+
 	// API Gateway invocations (an execute-api Host, a /_user_request_/ path or a
 	// registered custom domain) go first: their request bodies are the caller's own
 	// (often application/x-www-form-urlencoded), which the query-protocol handlers
