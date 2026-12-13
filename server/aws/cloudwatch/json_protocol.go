@@ -61,6 +61,37 @@ var jsonErrorShapes = map[string]string{
 	"InvalidParameterInput":       "DashboardInvalidInputError",
 }
 
+// Body members of an error response: the error shape and its message.
+const (
+	errTypeKey    = "__type"
+	errMessageKey = "message"
+)
+
+// errInternal is the query code of an unexpected server failure. Its model
+// shape is InternalServiceFault.
+const errInternal = "InternalServiceError"
+
+// errorShape returns the model error shape for a query error code. A code
+// without a modeled shape of its own is sent as is.
+func errorShape(code string) string {
+	if s, ok := jsonErrorShapes[code]; ok {
+		return s
+	}
+
+	return code
+}
+
+// queryErrorValue is the X-Amzn-Query-Error value: the query code and the
+// fault, "Code;Sender" or "Code;Receiver" for a 5xx.
+func queryErrorValue(code string, status int) string {
+	fault := "Sender"
+	if status >= http.StatusInternalServerError {
+		fault = "Receiver"
+	}
+
+	return code + ";" + fault
+}
+
 // isJSONRequest reports whether r is a CloudWatch awsJson1_0 request.
 func isJSONRequest(r *http.Request) bool {
 	return r.Method == http.MethodPost && jsonOperation(r) != ""
@@ -85,13 +116,13 @@ func (h *Handler) serveJSON(w http.ResponseWriter, r *http.Request, op string) {
 
 	raw, err := io.ReadAll(r.Body)
 	if err != nil {
-		jw.writeError(http.StatusBadRequest, errSerialization, err.Error())
+		jw.writeError(http.StatusBadRequest, errSerialization, errSerialization, err.Error())
 		return
 	}
 
 	body, err := jsonToCBOR(raw)
 	if err != nil {
-		jw.writeError(http.StatusBadRequest, errSerialization, err.Error())
+		jw.writeError(http.StatusBadRequest, errSerialization, errSerialization, err.Error())
 		return
 	}
 
@@ -142,7 +173,7 @@ func (j *jsonWriter) WriteHeader(status int) {
 func (j *jsonWriter) writeResult(payload any) {
 	body, err := cborPayloadToJSON(payload)
 	if err != nil {
-		j.writeError(http.StatusInternalServerError, "InternalError", err.Error())
+		j.writeError(http.StatusInternalServerError, errInternal, errorShape(errInternal), err.Error())
 		return
 	}
 
@@ -152,22 +183,12 @@ func (j *jsonWriter) writeResult(payload any) {
 
 // writeError writes an awsJson1_0 error: the model shape name in __type and
 // X-Amzn-Errortype, and the query code in X-Amzn-Query-Error.
-func (j *jsonWriter) writeError(status int, code, msg string) {
-	shape := code
-	if s, ok := jsonErrorShapes[code]; ok {
-		shape = s
-	}
-
-	fault := "Sender"
-	if status >= http.StatusInternalServerError {
-		fault = "Receiver"
-	}
-
-	body, _ := json.Marshal(map[string]string{"__type": shape, "message": msg})
+func (j *jsonWriter) writeError(status int, code, shape, msg string) {
+	body, _ := json.Marshal(map[string]string{errTypeKey: shape, errMessageKey: msg})
 
 	hdr := j.w.Header()
 	hdr.Set(errTypeHeader, shape)
-	hdr.Set(queryErrorHeader, code+";"+fault)
+	hdr.Set(queryErrorHeader, queryErrorValue(code, status))
 	j.WriteHeader(status)
 	_, _ = j.Write(body)
 }

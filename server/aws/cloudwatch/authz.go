@@ -32,7 +32,7 @@ func (*Handler) WriteAccessDenied(w http.ResponseWriter, r *http.Request, msg st
 	case protoQuery:
 		writeQueryError(w, http.StatusForbidden, "AccessDenied", msg)
 	case protoJSON:
-		(&jsonWriter{w: w}).writeError(http.StatusForbidden, "AccessDeniedException", msg)
+		(&jsonWriter{w: w}).writeError(http.StatusForbidden, "AccessDeniedException", "AccessDeniedException", msg)
 	case protoCBOR:
 		writeCBORError(w, http.StatusForbidden, "AccessDeniedException", msg)
 	}
