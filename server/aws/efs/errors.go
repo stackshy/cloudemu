@@ -54,6 +54,15 @@ func writeErrorBody(w http.ResponseWriter, status int, errType string, body erro
 // kind via driver.ResourceError; untagged errors fall back to the file-system
 // exception.
 func exceptionFor(kind string, err error) (status int, errType string) {
+	// ValidationException and ConflictException are chosen by kind alone, so the
+	// canonical class they were built from cannot route them to another exception.
+	switch kind {
+	case driver.KindValidation:
+		return http.StatusBadRequest, "ValidationException"
+	case driver.KindConflict:
+		return http.StatusConflict, "ConflictException"
+	}
+
 	switch {
 	case cerrors.IsNotFound(err):
 		byKind := map[string]string{
