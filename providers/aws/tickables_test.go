@@ -8,7 +8,7 @@ import (
 )
 
 // TestTickablesRegistersTimeDrivenServices checks the serve ticker reaches the
-// region's own SQS, EFS, Kafka, ELB, CloudWatch, SSM, CloudFormation and Batch, so
+// region's own SQS, EFS, Kafka, ELB, RDS, CloudWatch, SSM, CloudFormation and Batch, so
 // queue gauges, EFS and Kafka metrics, due alarms, parameter policies, settling
 // stack operations and Batch job state-change events run without a read. SQS,
 // EFS, Kafka and ELB come before CloudWatch so alarms see the metrics published in
@@ -17,9 +17,9 @@ func TestTickablesRegistersTimeDrivenServices(t *testing.T) {
 	p := aws.New()
 
 	got := p.Tickables()
-	want := []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	want := []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 	if len(got) != len(want) {
-		t.Fatalf("Tickables() = %v, want this provider's SQS, EFS, Kafka, ELB, CloudWatch, SSM, CloudFormation and Batch", got)
+		t.Fatalf("Tickables() = %v, want this provider's SQS, EFS, Kafka, ELB, RDS, CloudWatch, SSM, CloudFormation and Batch", got)
 	}
 
 	for i := range want {

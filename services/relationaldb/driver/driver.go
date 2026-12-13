@@ -1773,9 +1773,26 @@ type ModifyEventSubscriptionInput struct {
 type Event struct {
 	SourceIdentifier string
 	SourceType       string
+	SourceARN        string
 	Message          string
 	EventCategories  []string
 	Date             time.Time
+}
+
+// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
+// supplied": with no StartTime/EndTime/Duration the window is the past 60
+// minutes, MaxRecords defaults to 100, and an empty Marker starts at the first
+// record.
+type DescribeEventsInput struct {
+	SourceType       string
+	SourceIdentifier string
+	EventCategories  []string
+	StartTime        time.Time
+	EndTime          time.Time
+	// Duration is the window length in minutes ending at EndTime (or now).
+	Duration   int
+	MaxRecords int
+	Marker     string
 }
 
 // EventCategoryGroup lists the event categories available for a source type.
@@ -1791,7 +1808,8 @@ type EventSubscriptions interface {
 	DescribeEventSubscriptions(ctx context.Context, names []string) ([]EventSubscription, error)
 	ModifyEventSubscription(ctx context.Context, name string, input ModifyEventSubscriptionInput) (*EventSubscription, error)
 	DeleteEventSubscription(ctx context.Context, name string) (*EventSubscription, error)
-	DescribeEvents(ctx context.Context, sourceType, sourceIdentifier string, categories []string) ([]Event, error)
+	// DescribeEvents returns matching events oldest first plus the next-page Marker.
+	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
 	DescribeEventCategories(ctx context.Context, sourceType string) ([]EventCategoryGroup, error)
 }
 
