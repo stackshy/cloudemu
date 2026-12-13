@@ -23,6 +23,7 @@ const (
 	arnKindClusterParamGroup = "cluster-pg"
 	arnKindOptionGroup       = "og"
 	arnKindSubnetGroup       = "subgrp"
+	arnKindEventSub          = "es"
 	arnFieldCount            = 7
 )
 
@@ -230,7 +231,7 @@ func (m *Mock) recordTags(kind, id string) (map[string]string, bool) {
 // isGroupKind reports whether an ARN kind is a parameter/option/subnet group.
 func isGroupKind(kind string) bool {
 	switch kind {
-	case arnKindParamGroup, arnKindClusterParamGroup, arnKindOptionGroup, arnKindSubnetGroup:
+	case arnKindParamGroup, arnKindClusterParamGroup, arnKindOptionGroup, arnKindSubnetGroup, arnKindEventSub:
 		return true
 	default:
 		return false
@@ -248,6 +249,8 @@ func (m *Mock) groupExists(kind, id string) bool {
 		return m.optionGroups.Has(id)
 	case arnKindSubnetGroup:
 		return m.subnetGroups.Has(id)
+	case arnKindEventSub:
+		return m.eventSubs.Has(id)
 	default:
 		return false
 	}
@@ -330,5 +333,9 @@ func (m *Mock) setGroupTags(arn string, tags map[string]string) {
 }
 
 func errUntaggable(arn string) error {
+	if kind, id := arnResourceKindID(arn); kind == arnKindEventSub {
+		return errEventSubscriptionNotFound(id)
+	}
+
 	return cerrors.Newf(cerrors.NotFound, "DB instance resource %q not found", arn)
 }

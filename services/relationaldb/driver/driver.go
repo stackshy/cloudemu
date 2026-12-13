@@ -7,6 +7,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -381,6 +382,32 @@ type ModifyInstanceInput struct {
 	// are recorded in Instance.PendingModifiedValues and the current values stay
 	// unchanged until the next maintenance window. Non-AWS engines ignore it.
 	ApplyImmediately bool
+	// AllowMajorVersionUpgrade (AWS RDS ModifyDBInstance / ModifyDBCluster)
+	// permits an EngineVersion change to a different major version. Without it
+	// a major upgrade is rejected with ErrInvalidParameterCombination.
+	AllowMajorVersionUpgrade bool
+}
+
+// ErrInvalidParameterCombination marks a request whose parameters are valid
+// individually but not together (AWS InvalidParameterCombination, HTTP 400).
+// Use errors.Is to detect it.
+var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
+
+// ParameterCombinationError carries the human-readable message of an
+// ErrInvalidParameterCombination failure.
+type ParameterCombinationError struct{ Message string }
+
+// NewParameterCombinationError returns an error matching
+// ErrInvalidParameterCombination under errors.Is.
+func NewParameterCombinationError(msg string) error {
+	return &ParameterCombinationError{Message: msg}
+}
+
+func (e *ParameterCombinationError) Error() string { return e.Message }
+
+// Is reports whether target is ErrInvalidParameterCombination.
+func (*ParameterCombinationError) Is(target error) bool {
+	return target == ErrInvalidParameterCombination
 }
 
 // MaskedPassword is the placeholder RDS echoes for a pending master-password

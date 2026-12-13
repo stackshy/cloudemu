@@ -309,6 +309,7 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		StorageType:                form.Get("StorageType"),
 		Iops:                       formInt(form.Get("Iops")),
 		ApplyImmediately:           formBool(form.Get("ApplyImmediately")),
+		AllowMajorVersionUpgrade:   formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                       parseRDSTags(form),
 	}
 
@@ -558,6 +559,7 @@ func (h *Handler) modifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		BackupRetentionPeriod:       formInt(form.Get("BackupRetentionPeriod")),
 		PreferredBackupWindow:       form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
+		AllowMajorVersionUpgrade:    formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                        parseRDSTags(form),
 	}
 
