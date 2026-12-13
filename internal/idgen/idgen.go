@@ -262,6 +262,15 @@ const appSyncAPIIDLen = 26
 // the legacy 8-char id breaks TagResource/ListTagsForResource client-side.
 func AppSyncAPIID() (string, error) { return randString(appSyncAPIIDLen, lowerAlphaNum) }
 
+// appSyncDomainLabelLen is the hex length of an AppSync custom-domain CloudFront label.
+const appSyncDomainLabelLen = 13
+
+// AppSyncDomainLabel returns the hex body of an AppSync custom-domain
+// CloudFront name (d<label>.cloudfront.net).
+func AppSyncDomainLabel() (string, error) {
+	return randString(appSyncDomainLabelLen, "0123456789abcdef")
+}
+
 // bedrockProfileIDLen is the length of a Bedrock application inference profile id.
 const bedrockProfileIDLen = 12
 

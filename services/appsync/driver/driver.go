@@ -35,8 +35,9 @@ const (
 
 // Defaults applied to a GraphQL API at creation.
 const (
-	VisibilityGlobal = "GLOBAL"
-	APITypeGraphQL   = "GRAPHQL"
+	VisibilityGlobal  = "GLOBAL"
+	VisibilityPrivate = "PRIVATE"
+	APITypeGraphQL    = "GRAPHQL"
 )
 
 // URI keys always populated in a GraphQL API's uris map.
@@ -162,6 +163,7 @@ type UpdateAPIKeyInput struct {
 type AppSync interface {
 	SchemaAndResolvers
 	FunctionsAndCache
+	Domains
 
 	CreateGraphqlAPI(ctx context.Context, in *CreateGraphqlAPIInput) (*GraphqlAPI, error)
 	GetGraphqlAPI(ctx context.Context, apiID string) (*GraphqlAPI, error)

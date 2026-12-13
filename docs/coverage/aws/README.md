@@ -12,7 +12,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [APS](./aps.md) | `aps` | 21 |
 | [AppFlow](./appflow.md) | `appflow` | 15 |
 | [AppRunner](./apprunner.md) | `apprunner` | 27 |
-| [AppSync](./appsync.md) | `appsync` | 41 |
+| [AppSync](./appsync.md) | `appsync` | 49 |
 | [Athena](./athena.md) | `athena` | 38 |
 | [Backup](./backup.md) | `backup` | 25 |
 | [Batch](./batch.md) | `batch` | 24 |

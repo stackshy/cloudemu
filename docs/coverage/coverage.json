@@ -1307,6 +1307,9 @@
     "interface": "AppSync",
     "operations": [
       {
+        "name": "AssociateAPI"
+      },
+      {
         "name": "CreateAPICache"
       },
       {
@@ -1314,6 +1317,9 @@
       },
       {
         "name": "CreateDataSource"
+      },
+      {
+        "name": "CreateDomainName"
       },
       {
         "name": "CreateFunction"
@@ -1337,6 +1343,9 @@
         "name": "DeleteDataSource"
       },
       {
+        "name": "DeleteDomainName"
+      },
+      {
         "name": "DeleteFunction"
       },
       {
@@ -1349,13 +1358,22 @@
         "name": "DeleteType"
       },
       {
+        "name": "DisassociateAPI"
+      },
+      {
         "name": "FlushAPICache"
+      },
+      {
+        "name": "GetAPIAssociation"
       },
       {
         "name": "GetAPICache"
       },
       {
         "name": "GetDataSource"
+      },
+      {
+        "name": "GetDomainName"
       },
       {
         "name": "GetFunction"
@@ -1380,6 +1398,9 @@
       },
       {
         "name": "ListDataSources"
+      },
+      {
+        "name": "ListDomainNames"
       },
       {
         "name": "ListFunctions"
@@ -1418,6 +1439,9 @@
         "name": "UpdateDataSource"
       },
       {
+        "name": "UpdateDomainName"
+      },
+      {
         "name": "UpdateFunction"
       },
       {
@@ -1431,6 +1455,36 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "Domains",
+        "doc": "Domains is the custom-domain-name surface of AppSync.",
+        "operations": [
+          {
+            "name": "AssociateAPI"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "DisassociateAPI"
+          },
+          {
+            "name": "GetAPIAssociation"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "ListDomainNames"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
       {
         "name": "FunctionsAndCache",
         "doc": "FunctionsAndCache is the pipeline-function and API-cache surface of AppSync.",

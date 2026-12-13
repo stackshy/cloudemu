@@ -3,13 +3,15 @@
 
 AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./README.md)
 
-## Operations (41)
+## Operations (49)
 
 | Operation | Description |
 | --- | --- |
+| `AssociateAPI` |  |
 | `CreateAPICache` |  |
 | `CreateAPIKey` |  |
 | `CreateDataSource` |  |
+| `CreateDomainName` |  |
 | `CreateFunction` |  |
 | `CreateGraphqlAPI` |  |
 | `CreateResolver` |  |
@@ -17,13 +19,17 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `DeleteAPICache` |  |
 | `DeleteAPIKey` |  |
 | `DeleteDataSource` |  |
+| `DeleteDomainName` |  |
 | `DeleteFunction` |  |
 | `DeleteGraphqlAPI` |  |
 | `DeleteResolver` |  |
 | `DeleteType` |  |
+| `DisassociateAPI` |  |
 | `FlushAPICache` |  |
+| `GetAPIAssociation` |  |
 | `GetAPICache` |  |
 | `GetDataSource` |  |
+| `GetDomainName` |  |
 | `GetFunction` |  |
 | `GetGraphqlAPI` |  |
 | `GetIntrospectionSchema` |  |
@@ -32,6 +38,7 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `GetType` |  |
 | `ListAPIKeys` |  |
 | `ListDataSources` |  |
+| `ListDomainNames` |  |
 | `ListFunctions` |  |
 | `ListGraphqlAPIs` |  |
 | `ListResolvers` |  |
@@ -44,6 +51,7 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `UpdateAPICache` |  |
 | `UpdateAPIKey` |  |
 | `UpdateDataSource` |  |
+| `UpdateDomainName` |  |
 | `UpdateFunction` |  |
 | `UpdateGraphqlAPI` |  |
 | `UpdateResolver` |  |
@@ -52,6 +60,21 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 ## Optional capabilities
 
 Discovered by type assertion; only some providers implement these.
+
+### Domains
+
+Domains is the custom-domain-name surface of AppSync.
+
+| Operation | Description |
+| --- | --- |
+| `AssociateAPI` |  |
+| `CreateDomainName` |  |
+| `DeleteDomainName` |  |
+| `DisassociateAPI` |  |
+| `GetAPIAssociation` |  |
+| `GetDomainName` |  |
+| `ListDomainNames` |  |
+| `UpdateDomainName` |  |
 
 ### FunctionsAndCache
 
