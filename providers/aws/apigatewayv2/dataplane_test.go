@@ -330,7 +330,7 @@ func TestPayloadV2Event(t *testing.T) {
 	e.stage("$default", map[string]string{"v": "1"})
 
 	e.doQ("GET", "/items/7", "a=1&a=2&b=x%20y", map[string]string{
-		"X-Custom": "A", "Cookie": "c1=v1; c2=v2",
+		"X-Custom": "A", "Cookie": "c1=v1; c2=v2", "Host": "h.example",
 	}, []byte("hello"))
 
 	ev := e.lambda.event(t)
@@ -352,7 +352,7 @@ func TestPayloadV2Event(t *testing.T) {
 		t.Errorf("queryStringParameters = %v", qs)
 	}
 
-	if hs := ev["headers"].(map[string]any); hs["x-custom"] != "A" || hs["cookie"] != nil {
+	if hs := ev["headers"].(map[string]any); hs["x-custom"] != "A" || hs["host"] != "h.example" || hs["cookie"] != nil {
 		t.Errorf("headers = %v, want lowercased names and no cookie header", hs)
 	}
 
@@ -387,7 +387,7 @@ func TestPayloadV1Event(t *testing.T) {
 	e := newDP(t, "1.0", "GET /items/{id}")
 	e.stage("$default", nil)
 
-	e.doQ("GET", "/items/7", "a=1&a=2", map[string]string{"X-Custom": "A"}, nil)
+	e.doQ("GET", "/items/7", "a=1&a=2", map[string]string{"X-Custom": "A", "Host": "h.example"}, nil)
 
 	ev := e.lambda.event(t)
 	rc := ev["requestContext"].(map[string]any)
@@ -400,7 +400,8 @@ func TestPayloadV1Event(t *testing.T) {
 		t.Errorf("multiValueQueryStringParameters = %v", mv)
 	}
 
-	if ev["headers"].(map[string]any)["x-custom"] != "A" || ev["multiValueHeaders"].(map[string]any)["x-custom"] == nil {
+	if ev["headers"].(map[string]any)["X-Custom"] != "A" || ev["multiValueHeaders"].(map[string]any)["X-Custom"] == nil ||
+		ev["headers"].(map[string]any)["Host"] != "h.example" || ev["multiValueHeaders"].(map[string]any)["Host"] == nil {
 		t.Errorf("headers = %v / %v", ev["headers"], ev["multiValueHeaders"])
 	}
 

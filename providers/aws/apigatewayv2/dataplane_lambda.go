@@ -105,7 +105,7 @@ func (m *Mock) buildEvent(in *driver.InvokeInput, t *target, format string, jwt 
 	if format == payloadFormatV1 {
 		return json.Marshal(eventV1{
 			Version: payloadFormatV1, Resource: routeResource(t), Path: in.Path, HTTPMethod: in.Method,
-			Headers: firstValues(lowerKeys(in.Headers)), MultiValueHeaders: lowerKeys(in.Headers),
+			Headers: firstValues(in.Headers), MultiValueHeaders: in.Headers,
 			QueryStringParameters: firstValues(query), MultiValueQueryStringParameters: map[string][]string(query),
 			PathParameters: pathParams, StageVariables: stageVars, Body: body, IsBase64Encoded: b64,
 			RequestContext: contextV1{
@@ -399,13 +399,4 @@ func explicitResponse(lr *lambdaResponse, status int, format string) *driver.Inv
 	}
 
 	return resp
-}
-
-func lowerKeys(h map[string][]string) map[string][]string {
-	out := make(map[string][]string, len(h))
-	for k, v := range h {
-		out[strings.ToLower(k)] = v
-	}
-
-	return out
 }

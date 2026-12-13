@@ -67,13 +67,14 @@ func newDataPlaneServer(t *testing.T, enforce bool) *httptest.Server {
 			RawPath        string            `json:"rawPath"`
 			PathParameters map[string]string `json:"pathParameters"`
 			Body           string            `json:"body"`
+			Headers        map[string]string `json:"headers"`
 		}
 
 		_ = json.Unmarshal(payload, &ev)
 
 		out, _ := json.Marshal(map[string]any{
 			"statusCode": 201,
-			"headers":    map[string]string{"X-Route": ev.RouteKey, "Content-Type": "text/plain"},
+			"headers":    map[string]string{"X-Route": ev.RouteKey, "Content-Type": "text/plain", "Host": ev.Headers["host"]},
 			"cookies":    []string{"s=1"},
 			"body":       "path=" + ev.RawPath + " id=" + ev.PathParameters["id"] + " body=" + ev.Body,
 		})
@@ -118,6 +119,10 @@ func TestDataPlaneInvokesRealLambdaHandler(t *testing.T) {
 	status, hdr, body := invoke(t, srv, apiID, http.MethodGet, "/items/9?x=1", nil, "")
 	if status != http.StatusCreated || body != "path=/items/9 id=9 body=" {
 		t.Fatalf("GET = %d %q", status, body)
+	}
+
+	if body2 := hdr.Get("Host"); body2 != apiID+".execute-api.us-east-1.amazonaws.com" {
+		t.Fatalf("event host header = %q", body2)
 	}
 
 	if hdr.Get("X-Route") != "GET /items/{id}" || hdr.Get("Content-Type") != "text/plain" || hdr.Get("Set-Cookie") != "s=1" {

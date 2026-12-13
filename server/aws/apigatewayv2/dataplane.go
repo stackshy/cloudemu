@@ -68,7 +68,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	out, err := d.ag.InvokeAPI(r.Context(), &driver.InvokeInput{
 		APIID: id, Method: r.Method, Path: r.URL.EscapedPath(), RawQuery: r.URL.RawQuery,
-		Headers: map[string][]string(r.Header), Body: body, SourceIP: clientIP(r.RemoteAddr),
+		Headers: withHost(r), Body: body, SourceIP: clientIP(r.RemoteAddr),
 		Host: r.Host, Protocol: r.Proto, UserAgent: r.UserAgent(),
 	})
 	if err != nil {
@@ -98,4 +98,17 @@ func clientIP(remoteAddr string) string {
 	}
 
 	return remoteAddr
+}
+
+// withHost returns the request headers plus Host, which net/http moves out of
+// r.Header but API Gateway includes in the proxy event.
+func withHost(r *http.Request) map[string][]string {
+	h := make(map[string][]string, len(r.Header)+1)
+	for k, v := range r.Header {
+		h[k] = v
+	}
+
+	h["Host"] = []string{r.Host}
+
+	return h
 }
