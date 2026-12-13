@@ -3,10 +3,11 @@
 // "Timestream_20181101."). It models Timestream databases and the tables that
 // belong to them, plus resource tags.
 //
-// This is a control-plane-only surface: the emulator never ingests time-series
-// records and never runs a query engine (WriteRecords and the Query API are out
-// of scope). A database and a table are created directly in a stable, active
-// shape so an IaC apply completes without a provisioning wait.
+// Besides the control plane it models the ingest path: WriteRecords and the
+// batch load task family (CSV from S3). Records are kept per table so a future
+// query engine can read them; the Query API itself is out of scope. A database
+// and a table are created directly in a stable, active shape so an IaC apply
+// completes without a provisioning wait.
 //
 // The computed fields clients and IaC read back are minted once at create and
 // stored, so repeated Describe/List reads and a later Update never drift: a
@@ -118,8 +119,8 @@ type UpdateTableInput struct {
 	Schema                       json.RawMessage
 }
 
-// Timestream is the Amazon Timestream Write control-plane surface: databases,
-// the tables that belong to them, and resource tags.
+// Timestream is the Amazon Timestream Write surface: databases, the tables
+// that belong to them, record ingestion, batch load tasks and resource tags.
 type Timestream interface {
 	CreateDatabase(ctx context.Context, in *CreateDatabaseInput) (*Database, error)
 	DescribeDatabase(ctx context.Context, name string) (*Database, error)
@@ -132,6 +133,13 @@ type Timestream interface {
 	UpdateTable(ctx context.Context, in *UpdateTableInput) (*Table, error)
 	DeleteTable(ctx context.Context, databaseName, tableName string) error
 	ListTables(ctx context.Context, databaseName string, page Page) (tables []Table, nextToken string, err error)
+
+	WriteRecords(ctx context.Context, in *WriteRecordsInput) (*RecordsIngested, error)
+
+	CreateBatchLoadTask(ctx context.Context, in *CreateBatchLoadTaskInput) (taskID string, err error)
+	DescribeBatchLoadTask(ctx context.Context, taskID string) (*BatchLoadTaskDescription, error)
+	ListBatchLoadTasks(ctx context.Context, status string, page Page) (tasks []BatchLoadTask, nextToken string, err error)
+	ResumeBatchLoadTask(ctx context.Context, taskID string) error
 
 	TagResource(ctx context.Context, resourceARN string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error

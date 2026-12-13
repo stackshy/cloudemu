@@ -49,6 +49,7 @@ func New(d tsdriver.Timestream) *Handler {
 	h.registerDatabaseRoutes()
 	h.registerTableRoutes()
 	h.registerTagRoutes()
+	h.registerRecordRoutes()
 
 	return h
 }
@@ -101,6 +102,15 @@ func dispatch[Req any](
 // as themselves.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
+
+	var rejected *tsdriver.RejectedRecordsError
+	if errors.As(err, &rejected) {
+		wire.WriteJSONErrorFields(w, http.StatusBadRequest, tsdriver.ExRejectedRecords,
+			"One or more records have been rejected. See RejectedRecords for details.",
+			map[string]any{"RejectedRecords": rejectedToWire(rejected.Records)})
+
+		return
+	}
 
 	var apiErr *tsdriver.APIError
 	if errors.As(err, &apiErr) {
