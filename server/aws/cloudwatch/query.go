@@ -867,7 +867,7 @@ func writeQueryDriverErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		code, status = "ResourceNotFound", http.StatusNotFound
+		code, status = errResourceNotFound, http.StatusNotFound
 	case cerrors.IsInvalidArgument(err):
 		code, status = "InvalidParameterValue", http.StatusBadRequest
 	}

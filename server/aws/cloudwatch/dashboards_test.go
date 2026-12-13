@@ -1,10 +1,12 @@
 package cloudwatch_test
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awscw "github.com/aws/aws-sdk-go-v2/service/cloudwatch"
+	"github.com/aws/aws-sdk-go-v2/service/cloudwatch/types"
 )
 
 // TestSDKDashboardLifecycle drives the aws-sdk-go-v2 client through the
@@ -69,8 +71,11 @@ func TestSDKDashboardLifecycle(t *testing.T) {
 		t.Fatalf("DeleteDashboards: %v", err)
 	}
 
-	if _, err := client.GetDashboard(ctx, &awscw.GetDashboardInput{DashboardName: aws.String("ops")}); err == nil {
-		t.Fatal("GetDashboard after delete: expected error, got nil")
+	_, err = client.GetDashboard(ctx, &awscw.GetDashboardInput{DashboardName: aws.String("ops")})
+
+	var notFound *types.DashboardNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Fatalf("GetDashboard after delete: want DashboardNotFoundError, got %v", err)
 	}
 }
 
@@ -83,18 +88,23 @@ func TestSDKPutDashboardInvalidJSON(t *testing.T) {
 		DashboardName: aws.String("bad"),
 		DashboardBody: aws.String("this is not json"),
 	})
-	if err == nil {
-		t.Fatal("PutDashboard with invalid JSON: expected error, got nil")
+	var invalid *types.DashboardInvalidInputError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("PutDashboard with invalid JSON: want DashboardInvalidInputError, got %v", err)
 	}
 }
 
-// TestSDKGetDashboardNotFound confirms an unknown dashboard is a client error.
+// TestSDKGetDashboardNotFound confirms an unknown dashboard is the typed
+// DashboardNotFoundError.
 func TestSDKGetDashboardNotFound(t *testing.T) {
 	client, ctx := newCWClient(t)
 
-	if _, err := client.GetDashboard(ctx, &awscw.GetDashboardInput{
+	_, err := client.GetDashboard(ctx, &awscw.GetDashboardInput{
 		DashboardName: aws.String("missing"),
-	}); err == nil {
-		t.Fatal("GetDashboard for unknown name: expected error, got nil")
+	})
+
+	var notFound *types.DashboardNotFoundError
+	if !errors.As(err, &notFound) {
+		t.Fatalf("GetDashboard for unknown name: want DashboardNotFoundError, got %v", err)
 	}
 }
