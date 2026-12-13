@@ -199,6 +199,10 @@ func (s *ClusterState) processNoExecuteLocked() bool {
 
 	for _, key := range s.sortedPodKeysLocked() {
 		pod := s.pods[key]
+		// An earlier eviction's owner reconcile may have removed this Pod already.
+		if pod == nil {
+			continue
+		}
 
 		taints := byNode[pod.Spec.NodeName]
 		if len(taints) == 0 || pod.DeletionTimestamp != nil || podTerminal(pod) {
