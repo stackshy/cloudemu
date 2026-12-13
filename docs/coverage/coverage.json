@@ -6672,6 +6672,15 @@
         "name": "GetDimensionValues"
       },
       {
+        "name": "GetSavingsPlansCoverage"
+      },
+      {
+        "name": "GetSavingsPlansUtilization"
+      },
+      {
+        "name": "GetSavingsPlansUtilizationDetails"
+      },
+      {
         "name": "GetTags"
       }
     ],

@@ -3,7 +3,10 @@ package cost
 import (
 	"context"
 	"sort"
+	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // Commitment kinds. Every provider's prepaid-discount instrument maps onto one
@@ -42,12 +45,47 @@ type Commitment struct {
 	HourlyCommitmentUSD float64
 	Start               time.Time
 	End                 time.Time
+	// InstanceFamily and Region, when set, restrict the commitment to EC2
+	// instance usage of that family in that region (an EC2 Instance Savings
+	// Plan). A commitment with neither set applies to all usage in the pool.
+	InstanceFamily string
+	Region         string
+	// Attributes carries optional provider-specific descriptors (plan ARN, plan
+	// type, payment option, ...) under the Attr* keys, for consumers that filter
+	// or break down commitments.
+	Attributes map[string]string
 }
+
+// Attribute keys a Commitment may carry in Attributes.
+const (
+	AttrARN            = "arn"
+	AttrPlanType       = "planType"       // Cost Explorer SAVINGS_PLANS_TYPE form, e.g. COMPUTE_SP
+	AttrPaymentOption  = "paymentOption"  // Cost Explorer PAYMENT_OPTION form, e.g. NO_UPFRONT
+	AttrInstanceFamily = "instanceFamily" // EC2 Instance plans only
+	AttrUpfrontUSD     = "upfrontUSD"     // total upfront payment, when the buyer supplied one
+)
 
 // activeAt reports whether the commitment is in force at instant t. Start is
 // inclusive and End exclusive, matching how a per-bucket sample is attributed.
 func (c *Commitment) activeAt(t time.Time) bool {
 	return !t.Before(c.Start) && t.Before(c.End)
+}
+
+// appliesTo reports whether the commitment can cover the priced line: an
+// instance-family-scoped commitment covers only EC2 instances of that family in
+// its region; an unrestricted one covers every line.
+func (c *Commitment) appliesTo(l *Line) bool {
+	if c.InstanceFamily == "" {
+		return true
+	}
+
+	if l.Service != resourcediscovery.ServiceCompute || l.Type != resourcediscovery.TypeInstance {
+		return false
+	}
+
+	fam, _, _ := strings.Cut(l.SKU, ".")
+
+	return fam == c.InstanceFamily && (c.Region == "" || c.Region == l.Region)
 }
 
 // pricingModel maps a commitment kind to the pricing model a covered usage line
@@ -71,6 +109,20 @@ func pricingModel(kind string) string {
 // at instant at.
 type Commitments interface {
 	ListActive(ctx context.Context, at time.Time) ([]Commitment, error)
+}
+
+// RangeCommitments is a Commitments source that can also list every commitment
+// whose term overlaps a time window, so a report over a past period sees plans
+// that started or expired inside it.
+type RangeCommitments interface {
+	ListOverlapping(ctx context.Context, start, end time.Time) ([]Commitment, error)
+}
+
+// AvailableCommitment is the dollar commitment the given commitments offer over
+// [start,end): the hourly commitment of every one active at start, scaled by the
+// window length in hours.
+func AvailableCommitment(start, end time.Time, commitments []Commitment) float64 {
+	return availableCommitmentUSD(start, end, commitments)
 }
 
 // CoverageBucket is the coverage of one time bucket: how much on-demand spend
