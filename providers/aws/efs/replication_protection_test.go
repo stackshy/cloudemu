@@ -321,3 +321,90 @@ func TestReplicationOppositeDirectionCreatesDoNotDeadlock(t *testing.T) {
 		t.Fatal("opposite-direction CreateReplicationConfiguration calls deadlocked")
 	}
 }
+
+func TestDeleteFileSystemBlockedForReplicationDestination(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	src, dst := mkFS(t, m, "s"), mkFS(t, m, "d")
+	disable(t, m, dst)
+
+	if _, err := m.CreateReplicationConfiguration(ctx, src, []driver.DestinationToCreate{{FileSystemID: dst}}); err != nil {
+		t.Fatal(err)
+	}
+
+	err := m.DeleteFileSystem(ctx, dst)
+	wantKind(t, err, driver.KindFileSystem, errors.IsFailedPrecondition)
+
+	if got := protectionOf(t, m, dst); got != driver.ProtectionReplicating {
+		t.Fatalf("blocked delete changed destination protection to %s", got)
+	}
+
+	if err = m.DeleteReplicationConfiguration(ctx, src); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = m.DeleteFileSystem(ctx, dst); err != nil {
+		t.Fatalf("delete after replication removed: %v", err)
+	}
+}
+
+func TestUpdateProtectionRacingCreateStaysConsistent(t *testing.T) {
+	const iterations = 300
+
+	ctx := context.Background()
+	m := newMock(t)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for i := 0; i < iterations; i++ {
+			src, dst := mkFS(t, m, "s"+strconv.Itoa(i)), mkFS(t, m, "d"+strconv.Itoa(i))
+			disable(t, m, dst)
+
+			var (
+				wg        sync.WaitGroup
+				createErr error
+			)
+
+			wg.Add(2)
+
+			go func() {
+				defer wg.Done()
+
+				_, createErr = m.CreateReplicationConfiguration(ctx, src, []driver.DestinationToCreate{{FileSystemID: dst}})
+			}()
+
+			go func() {
+				defer wg.Done()
+
+				_, _ = m.UpdateFileSystemProtection(ctx, dst, driver.ProtectionEnabled)
+			}()
+
+			wg.Wait()
+
+			got := protectionOf(t, m, dst)
+
+			if createErr == nil {
+				if got != driver.ProtectionReplicating {
+					t.Errorf("iteration %d: replication exists but destination protection is %s", i, got)
+				}
+
+				continue
+			}
+
+			wantKind(t, createErr, driver.KindValidation, errors.IsInvalidArgument)
+
+			if got != driver.ProtectionEnabled {
+				t.Errorf("iteration %d: create failed but destination protection is %s", i, got)
+			}
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("update/create race hung")
+	}
+}

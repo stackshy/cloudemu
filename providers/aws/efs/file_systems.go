@@ -123,11 +123,24 @@ func (m *Mock) DeleteFileSystem(_ context.Context, fileSystemID string) error {
 		return notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
+	// "You cannot delete a file system that is part of an EFS replication
+	// configuration" (DeleteFileSystem API reference), as source or destination.
+	// replMu keeps the check atomic against CreateReplicationConfiguration.
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
+
+	inReplication := m.inReplication(fileSystemID)
+
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 
 	if !fd.deleteAt.IsZero() {
 		return nil
+	}
+
+	if inReplication {
+		return inUse(driver.KindFileSystem,
+			"file system %q is part of a replication configuration; delete the replication configuration first", fileSystemID)
 	}
 
 	if n := len(fd.mountTgts); n > 0 {
@@ -138,11 +151,6 @@ func (m *Mock) DeleteFileSystem(_ context.Context, fileSystemID string) error {
 	if n := len(fd.accessPts); n > 0 {
 		return inUse(driver.KindFileSystem,
 			"file system %q has %d access point(s); delete them first", fileSystemID, n)
-	}
-
-	if fd.replication != nil {
-		return inUse(driver.KindFileSystem,
-			"file system %q has a replication configuration; delete it first", fileSystemID)
 	}
 
 	if at := m.settleDeadline(fileSystemDeleteSettle); !at.IsZero() {
@@ -259,7 +267,12 @@ func (m *Mock) UpdateFileSystemProtection(
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
 	}
 
-	// Checked before taking fd.mu: it reads every file system's replication.
+	// replMu makes the in-replication check and the write atomic against a
+	// concurrent CreateReplicationConfiguration; it is taken before fd.mu, and
+	// the scan reads every file system's replication.
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
+
 	inReplication := m.inReplication(fileSystemID)
 
 	fd.mu.Lock()
