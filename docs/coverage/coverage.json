@@ -1595,6 +1595,10 @@
         "doc": "GetQueryResults returns the result rows for a SUCCEEDED execution. DDL and"
       },
       {
+        "name": "GetQueryRuntimeStatistics",
+        "doc": "GetQueryRuntimeStatistics returns the timeline, row counts and output stage"
+      },
+      {
         "name": "GetTableMetadata",
         "doc": "GetTableMetadata returns a table's metadata, or an error tagged"
       },
@@ -1608,6 +1612,14 @@
       },
       {
         "name": "ListDatabases"
+      },
+      {
+        "name": "ListEngineVersions",
+        "doc": "ListEngineVersions lists the engine versions a workgroup can select."
+      },
+      {
+        "name": "ListExecutors",
+        "doc": "ListExecutors lists a Spark session's executors. Sessions are not emulated,"
       },
       {
         "name": "ListNamedQueries",
@@ -1638,7 +1650,7 @@
       },
       {
         "name": "StopQueryExecution",
-        "doc": "StopQueryExecution is a no-op on an already-terminal execution; it errors"
+        "doc": "StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is"
       },
       {
         "name": "TagResource"

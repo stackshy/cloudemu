@@ -42,7 +42,11 @@ func (m *Mock) emitQueryMetrics(ctx context.Context, qe *driver.QueryExecution, 
 		"QueryType":  qe.StatementType,
 		"WorkGroup":  qe.WorkGroup,
 	}
-	now := m.now()
+	now := qe.Status.CompletionDateTime
+
+	if now.IsZero() {
+		now = m.now()
+	}
 
 	st := &qe.Statistics
 	data := []mondriver.MetricDatum{

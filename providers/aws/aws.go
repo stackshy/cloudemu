@@ -653,10 +653,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB and RDS run before CloudWatch so the alarms evaluated in
-	// the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB and AWS/RDS
-	// metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// SQS, EFS, Kafka, ELB, RDS and Athena run before CloudWatch so the alarms
+	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
+	// AWS/RDS and AWS/Athena metrics they just published.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via
