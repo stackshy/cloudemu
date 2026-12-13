@@ -1,0 +1,168 @@
+package elbv2
+
+import (
+	"context"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+)
+
+func mustListener(t *testing.T, m *Mock, lbARN string, ma *driver.MutualAuth) *driver.ListenerInfo {
+	t.Helper()
+
+	li, err := m.CreateListener(context.Background(), driver.ListenerConfig{
+		LBARN: lbARN, Protocol: "HTTPS", Port: 443, Certificates: testCerts, MutualAuth: ma,
+	})
+	requireNoError(t, err)
+
+	return li
+}
+
+func TestListenerMutualAuthentication(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "mtls", bundleSrc, nil)
+	requireNoError(t, err)
+
+	lb := createTestLB(m)
+
+	create := func(proto string, ma *driver.MutualAuth) error {
+		cfg := driver.ListenerConfig{LBARN: lb.ARN, Protocol: proto, Port: 443, MutualAuth: ma}
+		if proto == "HTTPS" {
+			cfg.Certificates = testCerts
+		} else {
+			cfg.DefaultActions = []driver.RuleAction{{Type: "fixed-response"}}
+		}
+
+		_, err := m.CreateListener(ctx, cfg)
+
+		return err
+	}
+
+	tests := []struct {
+		name  string
+		proto string
+		ma    *driver.MutualAuth
+		code  string // "" success; "invalid" InvalidArgument
+	}{
+		{"off", "HTTPS", &driver.MutualAuth{Mode: "off"}, ""},
+		{"default mode is off", "HTTPS", &driver.MutualAuth{}, ""},
+		{"passthrough", "HTTPS", &driver.MutualAuth{Mode: "passthrough"}, ""},
+		{"passthrough with store", "HTTPS", &driver.MutualAuth{Mode: "passthrough", TrustStoreARN: ts.ARN}, "invalid"},
+		{"verify", "HTTPS", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN}, ""},
+		{"verify without store", "HTTPS", &driver.MutualAuth{Mode: "verify"}, "invalid"},
+		{"verify unknown store", "HTTPS", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN + "x"}, driver.ErrCodeTrustStoreNotFound},
+		{"bad mode", "HTTPS", &driver.MutualAuth{Mode: "strict"}, "invalid"},
+		{"http listener verify", "HTTP", &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN}, "invalid"},
+		{"http listener off", "HTTP", &driver.MutualAuth{Mode: "off"}, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := create(tc.proto, tc.ma)
+
+			switch tc.code {
+			case "":
+				requireNoError(t, err)
+			case "invalid":
+				if !errors.IsInvalidArgument(err) {
+					t.Fatalf("err = %v, want InvalidArgument", err)
+				}
+			default:
+				if codeOf(err) != tc.code {
+					t.Fatalf("err = %v, want %s", err, tc.code)
+				}
+			}
+		})
+	}
+}
+
+func TestListenerMutualAuthEchoAndModify(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "mtls", bundleSrc, nil)
+	requireNoError(t, err)
+
+	lb := createTestLB(m)
+	li := mustListener(t, m, lb.ARN, &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN, AdvertiseCANames: "on"})
+
+	if li.MutualAuth == nil || li.MutualAuth.Mode != "verify" || li.MutualAuth.AssociationStatus != "active" ||
+		li.MutualAuth.AdvertiseCANames != "on" {
+		t.Fatalf("created mutual auth = %+v", li.MutualAuth)
+	}
+
+	// A modify that does not mention mutual auth keeps it.
+	requireNoError(t, m.ModifyListener(ctx, driver.ModifyListenerInput{ListenerARN: li.ARN, Port: 8443}))
+
+	got, _ := m.GetListener(ctx, li.ARN)
+	if got.MutualAuth == nil || got.MutualAuth.TrustStoreARN != ts.ARN || got.Port != 8443 {
+		t.Fatalf("after unrelated modify = %+v", got)
+	}
+
+	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+		t.Fatalf("delete while in use: %v", err)
+	}
+
+	// Mode off clears the store, which can then be deleted.
+	requireNoError(t, m.ModifyListener(ctx, driver.ModifyListenerInput{
+		ListenerARN: li.ARN, MutualAuth: &driver.MutualAuth{Mode: "off", TrustStoreARN: ts.ARN},
+	}))
+
+	got, _ = m.GetListener(ctx, li.ARN)
+	if got.MutualAuth.Mode != "off" || got.MutualAuth.TrustStoreARN != "" {
+		t.Fatalf("after off = %+v", got.MutualAuth)
+	}
+
+	requireNoError(t, m.DeleteTrustStore(ctx, ts.ARN))
+}
+
+func TestListenerMutualAuthVerifyQuota(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "mtls", bundleSrc, nil)
+	requireNoError(t, err)
+
+	lb := createTestLB(m)
+
+	for i := 0; i < maxVerifyListeners; i++ {
+		_, err = m.CreateListener(ctx, driver.ListenerConfig{
+			LBARN: lb.ARN, Protocol: "HTTPS", Port: 443 + i, Certificates: testCerts,
+			MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
+		})
+		requireNoError(t, err)
+	}
+
+	_, err = m.CreateListener(ctx, driver.ListenerConfig{
+		LBARN: lb.ARN, Protocol: "HTTPS", Port: 9443, Certificates: testCerts,
+		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
+	})
+	if codeOf(err) != driver.ErrCodeInvalidConfigurationRequest {
+		t.Fatalf("third verify listener err = %v", err)
+	}
+}
+
+func TestListenerMutualAuthTrustStoreNotReady(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	m.trustSettle.Begin("x", "CREATING", m.opts.Clock.Now(), 0) // no-op, zero window
+
+	ts, err := m.CreateTrustStore(ctx, "mtls", bundleSrc, nil)
+	requireNoError(t, err)
+
+	m.trustSettle.Begin(ts.ARN, driver.TrustStoreCreating, m.opts.Clock.Now(), 1<<40)
+
+	lb := createTestLB(m)
+
+	_, err = m.CreateListener(ctx, driver.ListenerConfig{
+		LBARN: lb.ARN, Protocol: "HTTPS", Port: 443, Certificates: testCerts,
+		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
+	})
+	if codeOf(err) != driver.ErrCodeTrustStoreNotReady {
+		t.Fatalf("err = %v, want TrustStoreNotReady", err)
+	}
+}

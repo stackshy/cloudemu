@@ -11745,6 +11745,18 @@
         ]
       },
       {
+        "name": "CapacityReservationManager",
+        "doc": "CapacityReservationManager is implemented by drivers that support ELBv2",
+        "operations": [
+          {
+            "name": "DescribeCapacityReservation"
+          },
+          {
+            "name": "ModifyCapacityReservation"
+          }
+        ]
+      },
+      {
         "name": "GCPBackendBucketStore",
         "doc": "GCPBackendBucketStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -11967,6 +11979,48 @@
         "operations": [
           {
             "name": "ModifyTargetGroup"
+          }
+        ]
+      },
+      {
+        "name": "TrustStoreManager",
+        "doc": "TrustStoreManager is implemented by drivers that support ELBv2 trust stores",
+        "operations": [
+          {
+            "name": "AddTrustStoreRevocations"
+          },
+          {
+            "name": "CreateTrustStore"
+          },
+          {
+            "name": "DeleteSharedTrustStoreAssociation"
+          },
+          {
+            "name": "DeleteTrustStore"
+          },
+          {
+            "name": "DescribeTrustStoreAssociations"
+          },
+          {
+            "name": "DescribeTrustStoreRevocations"
+          },
+          {
+            "name": "DescribeTrustStores"
+          },
+          {
+            "name": "GetResourcePolicy"
+          },
+          {
+            "name": "GetTrustStoreBundle"
+          },
+          {
+            "name": "GetTrustStoreRevocationContent"
+          },
+          {
+            "name": "ModifyTrustStore"
+          },
+          {
+            "name": "RemoveTrustStoreRevocations"
           }
         ]
       }
