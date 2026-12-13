@@ -113,8 +113,12 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, validation("file system %q cannot be its own replication destination", sourceFileSystemID)
 	}
 
-	// Checked before taking any file system lock: it reads every file system's
-	// replication.
+	// replMu is held until return, before any file system lock, so the
+	// in-replication scan below (which reads every file system's replication)
+	// and the claim are atomic.
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
+
 	destBusy := localDest != "" && m.inReplication(localDest)
 
 	fd.mu.Lock()
@@ -128,8 +132,8 @@ func (m *Mock) CreateReplicationConfiguration(
 		return nil, conflictErr("file system %q already has a replication configuration", sourceFileSystemID)
 	}
 
-	// Lock order is always source, then destination; a destination is never
-	// itself a replication source, so the reverse order cannot occur.
+	// Source lock, then destination lock. replMu serializes every operation
+	// that holds both, so the two locks are never taken in opposite orders.
 	if localDest != "" {
 		unlock, derr := m.claimDestinationLocked(localDest, destBusy)
 		if derr != nil {
@@ -186,6 +190,9 @@ func (m *Mock) CreateReplicationConfiguration(
 
 // DeleteReplicationConfiguration removes a source file system's replication.
 func (m *Mock) DeleteReplicationConfiguration(_ context.Context, sourceFileSystemID string) error {
+	m.replMu.Lock()
+	defer m.replMu.Unlock()
+
 	fd, ok := m.getFS(sourceFileSystemID)
 	if !ok {
 		return notFound(driver.KindFileSystem, "file system %q not found", sourceFileSystemID)

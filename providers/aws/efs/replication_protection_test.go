@@ -3,6 +3,8 @@ package efs_test
 import (
 	"context"
 	stderrors "errors"
+	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -256,5 +258,66 @@ func TestPermittedThroughputModel(t *testing.T) {
 				t.Fatalf("PermittedThroughput = %+v, %v; want %v", res, err, tc.want)
 			}
 		})
+	}
+}
+
+func TestReplicationOppositeDirectionCreatesDoNotDeadlock(t *testing.T) {
+	const pairs = 300
+
+	ctx := context.Background()
+	m := newMock(t)
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for i := 0; i < pairs; i++ {
+			a, b := mkFS(t, m, "a"+strconv.Itoa(i)), mkFS(t, m, "b"+strconv.Itoa(i))
+			disable(t, m, a)
+			disable(t, m, b)
+
+			errs := make([]error, 2)
+
+			var wg sync.WaitGroup
+
+			wg.Add(2)
+
+			go func() {
+				defer wg.Done()
+
+				_, errs[0] = m.CreateReplicationConfiguration(ctx, a, []driver.DestinationToCreate{{FileSystemID: b}})
+			}()
+
+			go func() {
+				defer wg.Done()
+
+				_, errs[1] = m.CreateReplicationConfiguration(ctx, b, []driver.DestinationToCreate{{FileSystemID: a}})
+			}()
+
+			wg.Wait()
+
+			okCount := 0
+
+			for _, err := range errs {
+				if err == nil {
+					okCount++
+
+					continue
+				}
+
+				wantKind(t, err, driver.KindConflict, errors.IsAlreadyExists)
+			}
+
+			if okCount != 1 {
+				t.Errorf("pair %d: %d creates succeeded, want exactly 1 (%v)", i, okCount, errs)
+			}
+		}
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("opposite-direction CreateReplicationConfiguration calls deadlocked")
 	}
 }
