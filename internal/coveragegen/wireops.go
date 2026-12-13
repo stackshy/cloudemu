@@ -42,7 +42,8 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
 	},
 	"aws/costexplorer": {
-		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetTags",
+		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
+		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
 	"aws/servicequotas": {
 		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",

@@ -840,8 +840,20 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 	// Cost Explorer matches the X-Amz-Target prefix "AWSInsightsIndexService.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
+	// The Savings Plans handler is built first so Cost Explorer's Savings Plans
+	// coverage/utilization operations can read the plans it holds.
+	var spHandler *savingsplanssrv.Handler
+	if d.SavingsPlans {
+		spHandler = savingsplanssrv.New(d.AccountID, d.Region, d.Clock)
+	}
+
 	if d.CostExplorer != nil {
-		srv.Register(rpc(costexplorersrv.New(d.CostExplorer)))
+		var ceOpts []costexplorersrv.Option
+		if spHandler != nil {
+			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(spHandler.RangeCommitments(), d.AccountID, d.Clock))
+		}
+
+		srv.Register(rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
 	}
 
 	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
@@ -886,8 +898,8 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// its operation paths aren't swallowed. The handler carries its own in-memory
 	// plan store (no backing driver); its store also feeds purchased commitments
 	// to the billing engine via cost.Commitments.
-	if d.SavingsPlans {
-		srv.Register(savingsplanssrv.New(d.AccountID, d.Region, d.Clock))
+	if spHandler != nil {
+		srv.Register(spHandler)
 	}
 
 	// ECS matches the X-Amz-Target prefix "AmazonEC2ContainerServiceV20141113.",
