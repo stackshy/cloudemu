@@ -204,7 +204,9 @@ func (m *Mock) DeleteDBClusterEndpoint(_ context.Context, endpointID string) (*r
 
 // ---- failover ----
 
-func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+func (m *Mock) FailoverDBCluster(ctx context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -236,6 +238,7 @@ func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID 
 	}
 
 	m.clusters.Set(clusterID, cluster)
+	m.recordEvent(ctx, evClusterFailover, clusterID, cluster.ARN, cluster.Members[0])
 
 	out := cluster
 
