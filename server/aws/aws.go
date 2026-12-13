@@ -1349,6 +1349,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		})
 	}
 
+	srv.SetNotImplemented(writeUnknownOperation)
 	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
 
 	return srv, authzSets{jsonRPC: jsonRPC, authnOnly: authnOnly}
