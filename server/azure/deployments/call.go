@@ -140,8 +140,7 @@ func absoluteURL(r *http.Request) string {
 
 // statusURL is the poll URL for operation opID on a deployment.
 func statusURL(r *http.Request, rt *route, opID string) string {
-	return absoluteURL(r) + "/subscriptions/" + rt.sub + "/resourcegroups/" + rt.rg +
-		"/providers/Microsoft.Resources/deployments/" + rt.name + "/operationStatuses/" + opID +
+	return absoluteURL(r) + rt.base("resourcegroups") + "/operationStatuses/" + opID +
 		"?api-version=" + apiVersion(r)
 }
 

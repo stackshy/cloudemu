@@ -67,8 +67,7 @@ func (h *Handler) startWhatIf(w http.ResponseWriter, r *http.Request, rt *route)
 	id := newGUID()
 	h.keepWhatIf(id, res)
 
-	w.Header().Set("Location", absoluteURL(r)+"/subscriptions/"+rt.sub+"/resourcegroups/"+rt.rg+
-		"/providers/Microsoft.Resources/deployments/"+rt.name+"/whatIfOperationResults/"+id+"?api-version="+apiVersion(r))
+	w.Header().Set("Location", absoluteURL(r)+rt.base("resourcegroups")+"/whatIfOperationResults/"+id+"?api-version="+apiVersion(r))
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
 }

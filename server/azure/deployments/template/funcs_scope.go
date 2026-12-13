@@ -42,7 +42,11 @@ func addScope(t map[string]fn) {
 	})
 }
 
-func fnResourceGroup(c *Context, _ []any) (any, error) {
+func fnResourceGroup(c *Context, a []any) (any, error) {
+	if c.env.ResourceGroup == "" {
+		return subscriptionScopeGroup(c, a)
+	}
+
 	tags := map[string]any{}
 	for k, v := range c.env.Tags {
 		tags[k] = v
@@ -58,6 +62,28 @@ func fnResourceGroup(c *Context, _ []any) (any, error) {
 	}, nil
 }
 
+// subscriptionScopeGroup evaluates resourceGroup() at subscription scope, where
+// there is no current group: only resourceGroup(name) is valid.
+func subscriptionScopeGroup(c *Context, a []any) (any, error) {
+	if len(a) == 0 {
+		return nil, fnError("resourceGroup", "the function is not valid at subscription scope without a resource group name")
+	}
+
+	name := toStr(a[len(a)-1])
+	sub := c.env.Subscription
+
+	if len(a) == pair {
+		sub = toStr(a[0])
+	}
+
+	return map[string]any{
+		keyID:         "/subscriptions/" + sub + "/resourceGroups/" + name,
+		keyName:       name,
+		keyType:       typeResourceGroups,
+		keyProperties: map[string]any{keyProvisioningState: "Succeeded"},
+	}, nil
+}
+
 func fnSubscription(c *Context, _ []any) (any, error) {
 	return map[string]any{
 		keyID:            "/subscriptions/" + c.env.Subscription,
@@ -68,14 +94,20 @@ func fnSubscription(c *Context, _ []any) (any, error) {
 }
 
 func fnDeployment(c *Context, _ []any) (any, error) {
-	return map[string]any{
+	d := map[string]any{
 		keyName: c.env.DeploymentName,
-		keyType: "Microsoft.Resources/deployments",
+		keyType: typeDeployments,
 		keyProperties: map[string]any{
 			"mode":               c.env.Mode,
 			keyProvisioningState: "Running",
 		},
-	}, nil
+	}
+
+	if c.env.ResourceGroup == "" {
+		d["location"] = c.env.Location
+	}
+
+	return d, nil
 }
 
 // fnCopyIndex implements copyIndex([loopName], [offset]).
@@ -157,13 +189,22 @@ func resourceID(c *Context, name string, a []any, subscriptionScope bool) (any, 
 		return nil, fnError(name, "a resource type of the form 'Namespace/type' is required")
 	}
 
+	typ := strings.Split(args[typeAt], "/")
+	names := args[typeAt+1:]
+
+	if strings.EqualFold(args[typeAt], typeResourceGroups) {
+		return groupResourceID(c, name, args[:typeAt], names)
+	}
+
 	sub, rg, err := scopeOf(c, name, args[:typeAt], subscriptionScope)
 	if err != nil {
 		return nil, err
 	}
 
-	typ := strings.Split(args[typeAt], "/")
-	names := args[typeAt+1:]
+	if rg == "" && !subscriptionScope {
+		return nil, fnError(name, "there is no resource group in scope at subscription scope; "+
+			"use subscriptionResourceId or pass the resource group name before the resource type")
+	}
 
 	if len(names) != len(typ)-1 {
 		return nil, fnError(name, "the resource type "+quote(args[typeAt])+" needs "+strconv.Itoa(len(typ)-1)+" name segment(s)")
@@ -183,6 +224,22 @@ func resourceID(c *Context, name string, a []any, subscriptionScope bool) (any, 
 	}
 
 	return b.String(), nil
+}
+
+// groupResourceID builds the id of a resource group, which lives directly under
+// a subscription: resourceId('Microsoft.Resources/resourceGroups', name) with an
+// optional leading subscription id.
+func groupResourceID(c *Context, name string, scope, names []string) (any, error) {
+	if len(scope) > 1 || len(names) != 1 {
+		return nil, fnError(name, "a resource group id takes an optional subscription id and exactly one resource group name")
+	}
+
+	sub := c.env.Subscription
+	if len(scope) == 1 {
+		sub = scope[0]
+	}
+
+	return "/subscriptions/" + sub + "/resourceGroups/" + names[0], nil
 }
 
 // scopeOf resolves the subscription and resource group a resource id is built

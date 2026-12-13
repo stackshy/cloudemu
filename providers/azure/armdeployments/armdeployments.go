@@ -59,12 +59,16 @@ type ErrorDetail struct {
 	Target  string
 }
 
-// Deployment is one deployment record at resource-group scope.
+// Deployment is one deployment record, at resource-group scope or, with an
+// empty ResourceGroup, at subscription scope.
 type Deployment struct {
 	Subscription  string
 	ResourceGroup string
 	Name          string
-	Tags          map[string]string
+	// Location is where a subscription-scope deployment stores its data; empty
+	// at resource-group scope.
+	Location string
+	Tags     map[string]string
 
 	// Template is the document exactly as submitted. Parameters are kept only
 	// as resolved values, with secure values left out.

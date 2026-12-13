@@ -36,9 +36,10 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, resourceBody{
-		ID:   "/subscriptions/" + rt.sub + "/resourceGroups/" + rt.rg + "/providers/Microsoft.Resources/deployments/" + rt.name,
-		Name: rt.name,
-		Type: deploymentType,
+		ID:       rt.base("resourceGroups"),
+		Name:     rt.name,
+		Location: p.location,
+		Type:     deploymentType,
 		Properties: propertiesBody{
 			TemplateHash:       p.template.Hash(),
 			Parameters:         renderParameters(params),
