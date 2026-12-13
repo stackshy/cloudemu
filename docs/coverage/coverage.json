@@ -21954,6 +21954,9 @@
         "name": "GetRuleGroup"
       },
       {
+        "name": "GetSampledRequests"
+      },
+      {
         "name": "GetWebACL"
       },
       {

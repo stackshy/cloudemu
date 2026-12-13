@@ -185,7 +185,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `vertexai` | - | - | [VertexAI](./gcp/vertexai.md) | - | 127 |
 | `vpcaccess` | - | - | [VPCAccess](./gcp/vpcaccess.md) | - | 6 |
 | `vpclattice` | [VPCLattice](./aws/vpclattice.md) | - | - | - | 73 |
-| `wafv2` | [WAFv2](./aws/wafv2.md) | - | - | - | 39 |
+| `wafv2` | [WAFv2](./aws/wafv2.md) | - | - | - | 40 |
 | `webpubsub` | - | [WebPubSub](./azure/webpubsub.md) | - | - | 10 |
 | `workflows` | - | - | [Workflows](./gcp/workflows.md) | - | 6 |
 | `workrequest` | - | - | - | [Workrequest](./oci/workrequest.md) | 4 |

@@ -81,4 +81,4 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [Transfer](./transfer.md) | `transfer` | 26 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCLattice](./vpclattice.md) | `vpclattice` | 73 |
-| [WAFv2](./wafv2.md) | `wafv2` | 39 |
+| [WAFv2](./wafv2.md) | `wafv2` | 40 |
