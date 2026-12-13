@@ -19,9 +19,8 @@ const (
 
 // revocationRec is one revocation list of a trust store.
 type revocationRec struct {
-	Info    driver.TrustStoreRevocation `json:"info"`
-	Content []byte                      `json:"content,omitempty"`
-	Obj     driver.StoredObject         `json:"obj"`
+	Info driver.TrustStoreRevocation `json:"info"`
+	Obj  driver.StoredObject         `json:"obj"`
 }
 
 // parseCRL reads a PEM or DER certificate revocation list and returns the
@@ -59,7 +58,6 @@ func (m *Mock) AddTrustStoreRevocations(
 
 	type pending struct {
 		src     driver.BundleSource
-		data    []byte
 		version string
 		entries int64
 	}
@@ -87,7 +85,7 @@ func (m *Mock) AddTrustStoreRevocations(
 
 		total += n
 
-		batch = append(batch, pending{src, data, version, n})
+		batch = append(batch, pending{src, version, n})
 	}
 
 	if len(rec.Revocations)+len(batch) > maxRevocationLists || total > maxRevocationEntries {
@@ -107,8 +105,8 @@ func (m *Mock) AddTrustStoreRevocations(
 			ID: id, Type: revocationTypeCRL, TrustStoreARN: arn, NumberOfRevokedEntries: p.entries,
 		}
 		rec.Revocations[id] = &revocationRec{
-			Info: info, Content: p.data,
-			Obj: driver.StoredObject{Bucket: p.src.Bucket, Key: p.src.Key, Version: p.version},
+			Info: info,
+			Obj:  driver.StoredObject{Bucket: p.src.Bucket, Key: p.src.Key, Version: p.version},
 		}
 
 		out = append(out, info)
@@ -181,7 +179,7 @@ func (m *Mock) DescribeTrustStoreRevocations(_ context.Context, arn string, ids 
 	return out, nil
 }
 
-// GetTrustStoreRevocationContent locates the revocation list ELBv2 copied.
+// GetTrustStoreRevocationContent locates the revocation list object read when it was added.
 func (m *Mock) GetTrustStoreRevocationContent(_ context.Context, arn string, id int64) (*driver.StoredObject, error) {
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()

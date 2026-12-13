@@ -38,11 +38,10 @@ const msgInvalidCACert = "The CA certificates bundle contains an invalid certifi
 
 var trustStoreNameRE = regexp.MustCompile(`^([a-zA-Z0-9]+-)*[a-zA-Z0-9]+$`)
 
-// trustStoreRec is a trust store with the bundle ELBv2 copied when it was
-// created or last modified, and its revocation lists.
+// trustStoreRec is a trust store, the S3 object its CA bundle was read from
+// and its revocation lists.
 type trustStoreRec struct {
 	Info        driver.TrustStore        `json:"info"`
-	Bundle      []byte                   `json:"bundle,omitempty"`
 	BundleObj   driver.StoredObject      `json:"bundleObj"`
 	Revocations map[int64]*revocationRec `json:"revocations,omitempty"`
 	NextRevID   int64                    `json:"nextRevId"`
@@ -215,11 +214,12 @@ func checkCACertificate(lines []string) error {
 	return nil
 }
 
-// loadBundle reads and validates a CA bundle from S3.
-func (m *Mock) loadBundle(ctx context.Context, src driver.BundleSource) (data []byte, version string, certs int, err error) {
-	data, version, err = m.readS3(ctx, src)
+// loadBundle reads and validates a CA bundle from S3 and returns the version
+// read, which pins the Location URL.
+func (m *Mock) loadBundle(ctx context.Context, src driver.BundleSource) (version string, certs int, err error) {
+	data, version, err := m.readS3(ctx, src)
 	if err != nil {
-		return nil, "", 0, &driver.CodedError{
+		return "", 0, &driver.CodedError{
 			Code:    driver.ErrCodeCaBundleNotFound,
 			Message: fmt.Sprintf("The CA certificates bundle s3://%s/%s does not exist", src.Bucket, src.Key),
 		}
@@ -227,10 +227,10 @@ func (m *Mock) loadBundle(ctx context.Context, src driver.BundleSource) (data []
 
 	n, err := parseCABundle(data)
 	if err != nil {
-		return nil, "", 0, err
+		return "", 0, err
 	}
 
-	return data, version, n, nil
+	return version, n, nil
 }
 
 func validateTrustStoreName(name string) error {
@@ -244,7 +244,7 @@ func validateTrustStoreName(name string) error {
 }
 
 // CreateTrustStore creates a trust store from a CA bundle in S3. The bundle is
-// copied at this point, so later changes to the S3 object do not alter it.
+// read and validated at this point; its S3 location and version are recorded.
 func (m *Mock) CreateTrustStore(
 	ctx context.Context, name string, src driver.BundleSource, tags map[string]string,
 ) (*driver.TrustStore, error) {
@@ -271,7 +271,7 @@ func (m *Mock) CreateTrustStore(
 		}
 	}
 
-	data, version, n, err := m.loadBundle(ctx, src)
+	version, n, err := m.loadBundle(ctx, src)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +282,6 @@ func (m *Mock) CreateTrustStore(
 			Name: name, ARN: arn, Status: driver.TrustStoreActive,
 			NumberOfCACertificates: n, Tags: copyStringMap(tags),
 		},
-		Bundle:      data,
 		BundleObj:   driver.StoredObject{Bucket: src.Bucket, Key: src.Key, Version: version},
 		Revocations: map[int64]*revocationRec{},
 		NextRevID:   1,
@@ -370,12 +369,11 @@ func (m *Mock) ModifyTrustStore(ctx context.Context, arn string, src driver.Bund
 		return nil, err
 	}
 
-	data, version, n, err := m.loadBundle(ctx, src)
+	version, n, err := m.loadBundle(ctx, src)
 	if err != nil {
 		return nil, err
 	}
 
-	rec.Bundle = data
 	rec.BundleObj = driver.StoredObject{Bucket: src.Bucket, Key: src.Key, Version: version}
 	rec.Info.NumberOfCACertificates = n
 
@@ -428,7 +426,7 @@ func (m *Mock) DeleteTrustStore(_ context.Context, arn string) error {
 	return nil
 }
 
-// GetTrustStoreBundle locates the CA bundle ELBv2 copied for the trust store.
+// GetTrustStoreBundle locates the CA bundle object read for the trust store.
 func (m *Mock) GetTrustStoreBundle(_ context.Context, arn string) (*driver.StoredObject, error) {
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
