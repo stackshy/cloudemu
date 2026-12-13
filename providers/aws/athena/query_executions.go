@@ -41,11 +41,13 @@ func (m *Mock) StartQueryExecution(ctx context.Context, in driver.StartQueryExec
 	}
 
 	qe := m.buildExecution(in, workGroup, wg, rc)
-	m.executeStatement(ctx, &qe)
-
+	// Under async settling the statement runs when the window elapses, so a
+	// QUEUED or stopped query leaves the catalog untouched.
 	window := m.opts.SettleDuration(settleQuery)
 	if window > 0 {
 		beginSettle(&qe, window)
+	} else {
+		m.executeStatement(ctx, &qe)
 	}
 
 	m.queryExecutions.Set(qe.QueryExecutionID, copyQueryExecution(qe))

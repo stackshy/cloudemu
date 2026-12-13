@@ -1650,7 +1650,7 @@
       },
       {
         "name": "StopQueryExecution",
-        "doc": "StopQueryExecution moves a QUEUED or RUNNING execution to the cancelled state. It is"
+        "doc": "StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is"
       },
       {
         "name": "TagResource"

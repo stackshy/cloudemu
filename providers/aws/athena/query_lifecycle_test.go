@@ -327,3 +327,35 @@ func TestLambdaCatalogRequiresFunctionARNShape(t *testing.T) {
 	})
 	requireNoError(t, err, "well-formed ARN")
 }
+
+func TestDDLAppliesAtSucceededTransitionNotBefore(t *testing.T) {
+	m, clk := newSettleMock(t)
+	ctx := context.Background()
+	hasDB := func(name string) bool {
+		_, err := m.GetDatabase(ctx, driver.DefaultDataCatalog, name)
+
+		return err == nil
+	}
+
+	queued := startQuery(t, m, "CREATE DATABASE later")
+	if hasDB("later") {
+		t.Fatal("database exists while the CREATE DATABASE query is still QUEUED")
+	}
+
+	cancelled := startQuery(t, m, "CREATE DATABASE never")
+	requireNoError(t, m.StopQueryExecution(ctx, cancelled), "stop")
+
+	clk.Advance(settleQuery)
+
+	if got := stateOf(t, m, queued).Status.State; got != driver.QueryStateSucceeded {
+		t.Fatalf("state %q, want SUCCEEDED", got)
+	}
+
+	if !hasDB("later") {
+		t.Fatal("database missing after the query succeeded")
+	}
+
+	if hasDB("never") {
+		t.Fatal("a cancelled CREATE DATABASE query created the database")
+	}
+}

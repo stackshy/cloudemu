@@ -213,15 +213,9 @@ type QueryExecution struct {
 }
 
 // QuerySettle records how an execution settles. Window is the total time from
-// submission to the planned outcome, zero when the execution settled at start.
-// Outcome and OutcomeReason are the terminal state and StateChangeReason it
-// reaches when the window elapses. MetricsEmitted marks that the AWS/Athena
-// metrics for the terminal state have been published.
+// submission to its outcome, zero when the execution settled at start.
 type QuerySettle struct {
-	Window         time.Duration
-	Outcome        string
-	OutcomeReason  string
-	MetricsEmitted bool
+	Window time.Duration
 }
 
 // QueryExecutionStatus is the lifecycle status of a query execution.

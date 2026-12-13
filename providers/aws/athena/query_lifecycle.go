@@ -2,6 +2,7 @@ package athena
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/athena/driver"
@@ -38,22 +39,20 @@ func isTerminal(state string) bool {
 	}
 }
 
-// beginSettle turns a freshly executed statement into a QUEUED one that reaches
-// its outcome after window.
+// beginSettle makes a new execution QUEUED. Its statement runs, and its outcome
+// is decided, when the window elapses.
 func beginSettle(qe *driver.QueryExecution, window time.Duration) {
-	qe.Settle = driver.QuerySettle{
-		Window:        window,
-		Outcome:       qe.Status.State,
-		OutcomeReason: qe.Status.StateChangeReason,
-	}
+	qe.Settle = driver.QuerySettle{Window: window}
 	qe.Status.State = driver.QueryStateQueued
 	qe.Status.StateChangeReason = ""
 	qe.Status.CompletionDateTime = time.Time{}
 }
 
 // advance moves an execution along the clock and reports whether it just
-// reached a terminal state. The caller holds m.mu and stores the result.
-func advance(qe *driver.QueryExecution, now time.Time) bool {
+// reached a terminal state. When the window has elapsed it runs the statement
+// through run, which may turn the outcome into FAILED; a stopped execution
+// never runs it. The caller holds m.mu and stores the result.
+func advance(qe *driver.QueryExecution, now time.Time, run func(*driver.QueryExecution)) bool {
 	if isTerminal(qe.Status.State) {
 		return false
 	}
@@ -63,11 +62,13 @@ func advance(qe *driver.QueryExecution, now time.Time) bool {
 
 	switch {
 	case elapsed >= window:
-		qe.Status.State = qe.Settle.Outcome
-		qe.Status.StateChangeReason = qe.Settle.OutcomeReason
+		qe.Status.State = driver.QueryStateSucceeded
+		qe.Status.StateChangeReason = ""
+
+		run(qe)
+
 		qe.Status.CompletionDateTime = qe.Status.SubmissionDateTime.Add(window)
 		qe.Statistics = executionTimings(window)
-		qe.Settle.MetricsEmitted = true
 
 		return true
 	case elapsed >= window/queueShare:
@@ -92,33 +93,63 @@ func cancel(qe *driver.QueryExecution, now time.Time) {
 		EngineExecutionTimeInMillis: (elapsed - queue).Milliseconds(),
 		TotalExecutionTimeInMillis:  elapsed.Milliseconds(),
 	}
-	qe.Settle.MetricsEmitted = true
 }
 
-// observe returns an execution as of now. It advances the execution under m.mu,
-// stores the new state, and publishes the terminal-state metrics once, after the
-// lock is released. The second result is false for an unknown id.
+// settleDueLocked advances every active execution whose window has elapsed, in
+// submission order so statements run in the order they were submitted (a second
+// CREATE DATABASE sees the first). It returns the executions that just reached a
+// terminal state, for the caller to publish metrics for once m.mu is released.
+// The caller holds m.mu.
+func (m *Mock) settleDueLocked(ctx context.Context, now time.Time) []driver.QueryExecution {
+	var active []driver.QueryExecution
+
+	for _, id := range m.queryExecutions.Keys() {
+		if qe, ok := m.queryExecutions.Get(id); ok && !isTerminal(qe.Status.State) {
+			active = append(active, copyQueryExecution(qe))
+		}
+	}
+
+	sort.Slice(active, func(i, j int) bool { return active[i].Seq < active[j].Seq })
+
+	run := func(q *driver.QueryExecution) { m.executeStatement(ctx, q) }
+
+	var done []driver.QueryExecution
+
+	for i := range active {
+		before := active[i].Status.State
+		finished := advance(&active[i], now, run)
+
+		if finished || active[i].Status.State != before {
+			m.queryExecutions.Set(active[i].QueryExecutionID, copyQueryExecution(active[i]))
+		}
+
+		if finished {
+			done = append(done, active[i])
+		}
+	}
+
+	return done
+}
+
+// observe returns an execution as of now. It settles due executions under m.mu
+// and publishes their terminal-state metrics once, after the lock is released.
+// The second result is false for an unknown id.
 func (m *Mock) observe(ctx context.Context, id string, now time.Time) (driver.QueryExecution, bool) {
 	m.mu.Lock()
-
+	done := m.settleDueLocked(ctx, now)
 	qe, ok := m.queryExecutions.Get(id)
-	if !ok {
-		m.mu.Unlock()
-
-		return driver.QueryExecution{}, false
-	}
-
-	qe = copyQueryExecution(qe)
-	done := advance(&qe, now)
-
-	m.queryExecutions.Set(id, copyQueryExecution(qe))
+	out := copyQueryExecution(qe)
 	m.mu.Unlock()
 
-	if done {
-		m.publishTerminalMetrics(ctx, &qe)
-	}
+	m.publishAll(ctx, done)
 
-	return qe, true
+	return out, ok
+}
+
+func (m *Mock) publishAll(ctx context.Context, done []driver.QueryExecution) {
+	for i := range done {
+		m.publishTerminalMetrics(ctx, &done[i])
+	}
 }
 
 // publishTerminalMetrics emits the AWS/Athena metrics of an execution that just
@@ -130,35 +161,32 @@ func (m *Mock) publishTerminalMetrics(ctx context.Context, qe *driver.QueryExecu
 }
 
 // StopQueryExecution moves a QUEUED or RUNNING execution to its stopped state. An
-// execution that already finished is left as it is, without an error.
+// execution that already finished is left as it is, without an error. A stopped
+// query never runs its statement.
 func (m *Mock) StopQueryExecution(ctx context.Context, id string) error {
 	now := m.now()
 
 	m.mu.Lock()
+	done := m.settleDueLocked(ctx, now)
 
 	qe, ok := m.queryExecutions.Get(id)
 	if !ok {
 		m.mu.Unlock()
+		m.publishAll(ctx, done)
 
 		return notFoundRequest("QueryExecution %s is not found", id)
 	}
 
-	qe = copyQueryExecution(qe)
-	settled := advance(&qe, now)
-	stopped := false
-
-	if !settled && !isTerminal(qe.Status.State) {
+	if !isTerminal(qe.Status.State) {
+		qe = copyQueryExecution(qe)
 		cancel(&qe, now)
+		m.queryExecutions.Set(id, copyQueryExecution(qe))
 
-		stopped = true
+		done = append(done, qe)
 	}
 
-	m.queryExecutions.Set(id, copyQueryExecution(qe))
 	m.mu.Unlock()
-
-	if settled || stopped {
-		m.publishTerminalMetrics(ctx, &qe)
-	}
+	m.publishAll(ctx, done)
 
 	return nil
 }
@@ -210,20 +238,14 @@ func (m *Mock) GetQueryRuntimeStatistics(ctx context.Context, id string) (*drive
 // config.Tickable signature and reports whether anything changed.
 func (m *Mock) Tick(now time.Time) bool {
 	ctx := context.Background()
-	changed := false
 
-	for _, id := range m.queryExecutions.Keys() {
-		qe, ok := m.queryExecutions.Get(id)
-		if !ok || isTerminal(qe.Status.State) {
-			continue
-		}
+	m.mu.Lock()
+	done := m.settleDueLocked(ctx, now)
+	m.mu.Unlock()
 
-		before := qe.Status.State
+	m.publishAll(ctx, done)
 
-		if got, ok := m.observe(ctx, id, now); ok && got.Status.State != before {
-			changed = true
-		}
-	}
+	changed := len(done) > 0
 
 	if m.settleCatalogs(now) {
 		changed = true

@@ -38,7 +38,7 @@ AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./RE
 | `ListTagsForResource` |  |
 | `ListWorkGroups` | ListWorkGroups returns workgroup summaries in a deterministic order. |
 | `StartQueryExecution` | StartQueryExecution runs a query and returns its id. Re-issuing with the |
-| `StopQueryExecution` | StopQueryExecution moves a QUEUED or RUNNING execution to the cancelled state. It is |
+| `StopQueryExecution` | StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateDataCatalog` | UpdateDataCatalog changes a catalog's type, description or parameters. |
