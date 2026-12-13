@@ -172,7 +172,21 @@ func (h *Handler) metricDataEvaluator(
 		cfg.Excluded = src.BandExclusions
 	}
 
-	search := func() ([]mondriver.MetricIdentifier, error) { return h.allMetricRows(ctx, searchActiveWindow) }
+	// Several SEARCH expressions in one request list the metrics once.
+	var (
+		listed []mondriver.MetricIdentifier
+		lerr   error
+		done   bool
+	)
+
+	search := func() ([]mondriver.MetricIdentifier, error) {
+		if !done {
+			listed, lerr = h.allMetricRows(ctx, searchActiveWindow)
+			done = true
+		}
+
+		return listed, lerr
+	}
 
 	return metricmath.New(queries, h.metricFetcher(ctx, start, end)).
 		WithBand(cfg).

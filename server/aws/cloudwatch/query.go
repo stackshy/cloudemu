@@ -60,6 +60,8 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action stri
 		h.queryGetMetricStatistics(w, r)
 	case opGetMetricData:
 		h.queryGetMetricData(w, r)
+	case opGetMetricWidgetImage:
+		h.queryGetMetricWidgetImage(w, r)
 	case opDescribeAlarmsForMetric:
 		h.queryDescribeAlarmsForMetric(w, r)
 	case opPutMetricAlarm:

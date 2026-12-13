@@ -62,6 +62,7 @@ const (
 	opEnableAlarmActions       = "EnableAlarmActions"
 	opDisableAlarmActions      = "DisableAlarmActions"
 	opGetMetricData            = "GetMetricData"
+	opGetMetricWidgetImage     = "GetMetricWidgetImage"
 	opDescribeAlarmsForMetric  = "DescribeAlarmsForMetric"
 	opPutAnomalyDetector       = "PutAnomalyDetector"
 	opDescribeAnomalyDetectors = "DescribeAnomalyDetectors"
@@ -179,6 +180,8 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, bo
 		h.getMetricStatistics(w, r, body)
 	case opGetMetricData:
 		h.getMetricData(w, r, body)
+	case opGetMetricWidgetImage:
+		h.getMetricWidgetImage(w, r, body)
 	case opListMetrics:
 		h.listMetrics(w, r, body)
 	case opPutMetricAlarm:
