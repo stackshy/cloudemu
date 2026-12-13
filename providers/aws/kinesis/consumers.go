@@ -3,12 +3,16 @@ package kinesis
 import (
 	"context"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
 // RegisterStreamConsumer registers an enhanced fan-out consumer on a stream.
-func (m *Mock) RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string) (*driver.Consumer, error) {
+func (m *Mock) RegisterStreamConsumer(
+	ctx context.Context, streamARN, consumerName string, tags map[string]string,
+) (*driver.Consumer, error) {
 	if consumerName == "" {
 		return nil, invalidArg("ConsumerName is required")
 	}
@@ -25,6 +29,10 @@ func (m *Mock) RegisterStreamConsumer(ctx context.Context, streamARN, consumerNa
 		return nil, errInUse("consumer %q already exists on the stream", consumerName)
 	}
 
+	if len(tags) > maxTagsPerResource {
+		return nil, limitExceeded("a resource can have at most %d tags, got %d", maxTagsPerResource, len(tags))
+	}
+
 	createdAt := m.nextConsumerCreation()
 	c := &driver.Consumer{
 		ConsumerName:              consumerName,
@@ -34,6 +42,14 @@ func (m *Mock) RegisterStreamConsumer(ctx context.Context, streamARN, consumerNa
 		StreamARN:                 sd.desc.StreamARN,
 	}
 	sd.consumers[consumerName] = c
+
+	if len(tags) > 0 {
+		if sd.consumerTags == nil {
+			sd.consumerTags = map[string]map[string]string{}
+		}
+
+		sd.consumerTags[consumerName] = copyTags(tags)
+	}
 
 	out := *c
 
@@ -50,11 +66,14 @@ func (m *Mock) DeregisterStreamConsumer(_ context.Context, streamARN, consumerNa
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
-	if _, ok := sd.consumers[name]; !ok {
+	c, ok := sd.consumers[name]
+	if !ok {
 		return errNotFound("consumer %q not found", name)
 	}
 
 	delete(sd.consumers, name)
+	delete(sd.consumerTags, name)
+	forgetSubscriptions(sd, c.ConsumerARN)
 
 	return nil
 }
@@ -151,8 +170,8 @@ func (m *Mock) SubscribeToShard(
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
+	sd.mu.Lock()
+	defer sd.mu.Unlock()
 
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
@@ -166,6 +185,12 @@ func (m *Mock) SubscribeToShard(
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	if !in.Renewal {
+		if err := m.armSubscription(sd, in.ConsumerARN, in.ShardID); err != nil {
+			return nil, err
+		}
 	}
 
 	start = min(start, len(shard.records))
@@ -187,6 +212,43 @@ func (m *Mock) SubscribeToShard(
 	}
 
 	return res, nil
+}
+
+// subscribeCooldown is how long a fresh SubscribeToShard for the same consumer
+// and shard is rejected after a successful one (SubscribeToShard API reference:
+// "within 5 seconds of a successful call, you'll get a ResourceInUseException").
+const subscribeCooldown = 5 * time.Second
+
+// armSubscription enforces the 5-second rule and records this subscription.
+// Caller holds sd.mu for writing.
+func (m *Mock) armSubscription(sd *streamData, consumerARN, shardID string) error {
+	key := consumerARN + "|" + shardID
+	now := m.now()
+
+	if last, ok := sd.lastSubscribe[key]; ok && now.Sub(last) < subscribeCooldown {
+		return errInUse("consumer %s already has a subscription to shard %s opened within the last %s",
+			consumerARN, shardID, subscribeCooldown)
+	}
+
+	if sd.lastSubscribe == nil {
+		sd.lastSubscribe = map[string]time.Time{}
+	}
+
+	sd.lastSubscribe[key] = now
+
+	return nil
+}
+
+// forgetSubscriptions drops the subscription timestamps of a deregistered
+// consumer so a re-registered consumer starts clean. Caller holds sd.mu.
+func forgetSubscriptions(sd *streamData, consumerARN string) {
+	prefix := consumerARN + "|"
+
+	for k := range sd.lastSubscribe {
+		if strings.HasPrefix(k, prefix) {
+			delete(sd.lastSubscribe, k)
+		}
+	}
 }
 
 // continuationSeq is the cursor a client passes back as AFTER_SEQUENCE_NUMBER to
