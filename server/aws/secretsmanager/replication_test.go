@@ -413,3 +413,83 @@ func TestSDKReplicationUpdatesLastChangedDate(t *testing.T) {
 		t.Fatalf("LastChangedDate after remove = %v, want %v", got, fc.Now().UTC())
 	}
 }
+
+// TestSDKReplicaRegionMustExist checks a well-formed but nonexistent Region is
+// rejected, while real Regions are accepted.
+func TestSDKReplicaRegionMustExist(t *testing.T) {
+	client, _ := newClockedSecretsClient(t)
+	ctx := context.Background()
+
+	var ipe *smtypes.InvalidParameterException
+	if _, err := client.CreateSecret(ctx, &awssm.CreateSecretInput{
+		Name: aws.String("bad"), SecretString: aws.String("x"),
+		AddReplicaRegions: []smtypes.ReplicaRegionType{{Region: aws.String("xx-fake-1")}},
+	}); !errors.As(err, &ipe) {
+		t.Fatalf("CreateSecret xx-fake-1 err = %v, want InvalidParameterException", err)
+	}
+
+	if _, err := client.CreateSecret(ctx, &awssm.CreateSecretInput{
+		Name: aws.String("good"), SecretString: aws.String("x"),
+		AddReplicaRegions: []smtypes.ReplicaRegionType{{Region: aws.String("eu-central-2")}},
+	}); err != nil {
+		t.Fatalf("CreateSecret eu-central-2: %v", err)
+	}
+}
+
+// TestSDKTagAndPolicyUpdateLastChangedDate checks TagResource, UntagResource
+// and the resource-policy calls move LastChangedDate, which AWS defines as the
+// last time the secret was modified in any way.
+func TestSDKTagAndPolicyUpdateLastChangedDate(t *testing.T) {
+	client, fc := newClockedSecretsClient(t)
+	ctx := context.Background()
+
+	mustCreate(t, client, &awssm.CreateSecretInput{Name: aws.String("lc"), SecretString: aws.String("x")})
+
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},` +
+		`"Action":"secretsmanager:GetSecretValue","Resource":"*"}]}`
+
+	steps := map[string]func() error{
+		"TagResource": func() error {
+			_, err := client.TagResource(ctx, &awssm.TagResourceInput{
+				SecretId: aws.String("lc"), Tags: []smtypes.Tag{{Key: aws.String("a"), Value: aws.String("b")}},
+			})
+			return err
+		},
+		"UntagResource": func() error {
+			_, err := client.UntagResource(ctx, &awssm.UntagResourceInput{SecretId: aws.String("lc"), TagKeys: []string{"a"}})
+			return err
+		},
+		"PutResourcePolicy": func() error {
+			_, err := client.PutResourcePolicy(ctx, &awssm.PutResourcePolicyInput{
+				SecretId: aws.String("lc"), ResourcePolicy: aws.String(policy),
+			})
+			return err
+		},
+		"DeleteResourcePolicy": func() error {
+			_, err := client.DeleteResourcePolicy(ctx, &awssm.DeleteResourcePolicyInput{SecretId: aws.String("lc")})
+			return err
+		},
+	}
+
+	for _, name := range []string{"TagResource", "UntagResource", "PutResourcePolicy", "DeleteResourcePolicy"} {
+		before, err := client.DescribeSecret(ctx, &awssm.DescribeSecretInput{SecretId: aws.String("lc")})
+		if err != nil {
+			t.Fatalf("DescribeSecret: %v", err)
+		}
+
+		fc.Advance(time.Hour)
+
+		if err := steps[name](); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+
+		after, err := client.DescribeSecret(ctx, &awssm.DescribeSecretInput{SecretId: aws.String("lc")})
+		if err != nil {
+			t.Fatalf("DescribeSecret: %v", err)
+		}
+
+		if !aws.ToTime(after.LastChangedDate).After(aws.ToTime(before.LastChangedDate)) {
+			t.Errorf("%s did not advance LastChangedDate (%v -> %v)", name, before.LastChangedDate, after.LastChangedDate)
+		}
+	}
+}

@@ -2,11 +2,11 @@ package secretsmanager
 
 import (
 	"context"
-	"regexp"
 	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/awsregions"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -30,23 +30,18 @@ const (
 	replicaStatusMessageInSync = "Replication succeeded"
 )
 
-// regionNamePattern and maxRegionNameLen are the RegionType constraints from
-// the Secrets Manager API model. cloudemu has no authoritative list of AWS
-// Regions, so a replica Region is checked against the Region-code shape:
-// that catches typos such as "not-a-region" or "eu-west", but a well-formed
-// code that isn't a real Region is still accepted.
-var regionNamePattern = regexp.MustCompile(`^([a-z]+-)+\d+$`)
-
+// maxRegionNameLen is the RegionType length constraint from the Secrets
+// Manager API model.
 const maxRegionNameLen = 128
 
-// validateReplicaRegion rejects a replica Region that is empty or isn't shaped
-// like a Region code, as InvalidParameterException.
+// validateReplicaRegion rejects a replica Region that is empty or isn't a real
+// AWS Region code (internal/awsregions), as InvalidParameterException.
 func validateReplicaRegion(region string) error {
 	if region == "" {
 		return errors.New(errors.InvalidArgument, "a replica Region is required")
 	}
 
-	if len(region) > maxRegionNameLen || !regionNamePattern.MatchString(region) {
+	if len(region) > maxRegionNameLen || !awsregions.Known(region) {
 		return errors.Newf(errors.InvalidArgument, "Invalid Region: %s is not a valid Region code", region)
 	}
 

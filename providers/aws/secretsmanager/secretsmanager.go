@@ -437,6 +437,7 @@ func (m *Mock) DeleteSecretWithOptions(
 
 	sd.deletedAt = now
 	sd.recoveryWindow = window
+	m.touch(sd)
 	info := sd.info
 
 	return &info, now.AddDate(0, 0, window).Format(time.RFC3339), nil

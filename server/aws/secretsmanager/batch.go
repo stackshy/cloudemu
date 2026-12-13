@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // batchGetSecretValue retrieves the AWSCURRENT value of up to a page of secrets
@@ -24,14 +25,18 @@ func (h *Handler) batchGetSecretValue(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ids := req.SecretIDList
-	if len(ids) == 0 && len(req.Filters) > 0 {
+
+	if len(req.Filters) > 0 {
+		// Filters are always validated, even when SecretIdList takes precedence.
 		matched, err := h.filteredSecretIDs(r, req.Filters)
 		if err != nil {
-			writeErr(w, err)
+			writeListErr(w, err)
 			return
 		}
 
-		ids = matched
+		if len(ids) == 0 {
+			ids = matched
+		}
 	}
 
 	start, end, next, err := pageWindow(req.NextToken, req.MaxResults, len(ids))
@@ -68,28 +73,21 @@ func validateBatchRequest(w http.ResponseWriter, req *batchGetSecretValueRequest
 		return false
 	}
 
-	if err := validateFilters(req.Filters); err != nil {
-		writeValidation(w, err)
-		return false
-	}
-
 	return true
 }
 
 // filteredSecretIDs returns the names of secrets matching the BatchGetSecretValue
 // filters, in the stable (by-name) order the offset NextToken relies on.
 func (h *Handler) filteredSecretIDs(r *http.Request, filters []secretFilter) ([]string, error) {
-	infos, err := h.secrets.ListSecrets(r.Context())
+	res, err := h.listPage(r, &secretsdriver.ListSecretsOptions{Filters: driverFilters(filters)})
 	if err != nil {
 		return nil, err
 	}
 
-	ids := make([]string, 0, len(infos))
+	ids := make([]string, 0, len(res.Secrets))
 
-	for i := range infos {
-		if matchesSecretFilters(&infos[i], filters) {
-			ids = append(ids, infos[i].Name)
-		}
+	for i := range res.Secrets {
+		ids = append(ids, res.Secrets[i].Name)
 	}
 
 	sort.Strings(ids)
