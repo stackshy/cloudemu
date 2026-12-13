@@ -756,7 +756,9 @@ func parseTargets(form url.Values, prefix string) []lbdriver.Target {
 			continue
 		}
 
-		out = append(out, lbdriver.Target{ID: id, Port: formInt(form.Get(base + ".Port"))})
+		out = append(out, lbdriver.Target{
+			ID: id, Port: formInt(form.Get(base + ".Port")), AvailabilityZone: form.Get(base + ".AvailabilityZone"),
+		})
 	}
 
 	return out

@@ -14,6 +14,7 @@
 package elbv2
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -65,6 +66,8 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"SetSecurityGroups":              {},
 	"SetSubnets":                     {},
 	opSetIPAddressType:               {},
+	opDescribeSSLPolicies:            {},
+	opDescribeAccountLimits:          {},
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
@@ -189,6 +192,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.setSubnets(w, r)
 	case opSetIPAddressType:
 		h.setIPAddressType(w, r)
+	case opDescribeSSLPolicies:
+		h.describeSSLPolicies(w, r)
+	case opDescribeAccountLimits:
+		h.describeAccountLimits(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
@@ -206,6 +213,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // name into it, so cerrors.Message strips the canonical code prefix that
 // err.Error() would otherwise prepend (e.g. "NotFound: load balancer ...").
 func writeErr(w http.ResponseWriter, err error) {
+	var coded *lbdriver.CodedError
+	if errors.As(err, &coded) {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, coded.Code, coded.Message)
+		return
+	}
+
 	msg := cerrors.Message(err)
 
 	switch {

@@ -11690,6 +11690,15 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountLimitsDescriber",
+        "doc": "AccountLimitsDescriber is implemented by drivers that report the account",
+        "operations": [
+          {
+            "name": "DescribeAccountLimits"
+          }
+        ]
+      },
+      {
         "name": "AzureLoadBalancers",
         "doc": "AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure",
         "operations": [
@@ -11916,6 +11925,15 @@
           },
           {
             "name": "SetRulePriorities"
+          }
+        ]
+      },
+      {
+        "name": "SSLPolicyDescriber",
+        "doc": "SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2",
+        "operations": [
+          {
+            "name": "DescribeSSLPolicies"
           }
         ]
       },
