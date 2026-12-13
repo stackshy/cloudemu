@@ -15,6 +15,7 @@
 //	DELETE /v1/…/instances/{id}               : DeleteInstance (LRO)
 //	POST   /v1/…/repositories?repositoryId=   : CreateRepository (LRO)
 //	…                                          : Get/List/Patch/Delete (as above)
+//	…/repositories/{r}/branchRules[/{id}]      : branch rule Create/Get/List/Patch/Delete (as above)
 //	POST   /v1/…/{instances|repositories}/{id}:{get,set}IamPolicy / :testIamPermissions : IAM
 //	GET    /v1/…/operations/{op}              : Operations.Get (shared poller)
 //
@@ -81,8 +82,10 @@ const (
 	operationsSeg    = "operations"
 	instancesColl    = "instances"
 	repositoriesColl = "repositories"
+	branchRulesColl  = "branchRules"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	itemParts        = 2 // [resource, {name}]
+	branchRuleParts  = 3 // [repositories, {repo}, branchRules] (+ {id} for an item)
 
 	// maxProbeBytes caps the request body read to sniff an instance-create's
 	// shape (Redis vs Filestore vs Secure Source Manager) before the body is
@@ -177,7 +180,8 @@ func (h *Handler) deleteRepository(ctx context.Context, project, location, id st
 type route struct {
 	project  string
 	location string
-	resource string // "instances" | "repositories" | "operations"
+	resource string // "instances" | "repositories" | "operations" | "branchRules"
+	repo     string // parent repository id; branchRules only
 	name     string // resource id or operation id; empty for the collection
 	verb     string // IAM colon verb on the resource (getIamPolicy, ...)
 }
@@ -196,6 +200,10 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	rest := parts[minResourceParts:]
+	if len(rest) >= branchRuleParts && rest[0] == repositoriesColl && rest[2] == branchRulesColl {
+		return parseBranchRuleRoute(parts[1], parts[3], rest)
+	}
+
 	if len(rest) == 0 || len(rest) > itemParts || !knownResource(rest[0]) {
 		return route{}, false
 	}
@@ -203,6 +211,21 @@ func parseRoute(urlPath string) (route, bool) {
 	rt := route{project: parts[1], location: parts[3], resource: rest[0]}
 	if len(rest) == itemParts {
 		rt.name, rt.verb = gcpiam.SplitVerb(rest[1])
+	}
+
+	return rt, true
+}
+
+// parseBranchRuleRoute parses repositories/{repo}/branchRules[/{id}]. Branch
+// rules have no IAM verbs, so the id is taken verbatim.
+func parseBranchRuleRoute(project, location string, rest []string) (route, bool) {
+	if len(rest) > branchRuleParts+1 || rest[1] == "" {
+		return route{}, false
+	}
+
+	rt := route{project: project, location: location, resource: branchRulesColl, repo: rest[1]}
+	if len(rest) == branchRuleParts+1 {
+		rt.name = rest[3]
 	}
 
 	return rt, true
@@ -229,6 +252,8 @@ func (h *Handler) Matches(r *http.Request) bool {
 	switch rt.resource {
 	case operationsSeg:
 		return h.ops == nil
+	case branchRulesColl:
+		return !sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform)
 	case repositoriesColl:
 		if sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform) {
 			return false
@@ -387,6 +412,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rt.resource == operationsSeg {
 		h.serveOperation(w, r)
+		return
+	}
+
+	if rt.resource == branchRulesColl {
+		h.serveBranchRule(w, r, &rt)
 		return
 	}
 

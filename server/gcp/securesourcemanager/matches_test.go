@@ -186,3 +186,28 @@ func TestMatchesOperationsYieldToPoller(t *testing.T) {
 		t.Fatalf("handler with shared registry must yield operation polls to the poller")
 	}
 }
+
+// TestMatchesBranchRulesClaimedEvenForMissingRepo: branchRules exist only in
+// Secure Source Manager, so every such path is claimed and a missing repository
+// yields this handler's 404 rather than an Artifact Registry error.
+func TestMatchesBranchRulesClaimedEvenForMissingRepo(t *testing.T) {
+	h, _ := newHandler(t)
+
+	for _, p := range []string{
+		scope + "/repositories/ghost/branchRules",
+		scope + "/repositories/ghost/branchRules/b",
+	} {
+		if !h.Matches(request(t, http.MethodGet, p, "")) {
+			t.Fatalf("not claimed: %s", p)
+		}
+	}
+
+	for _, p := range []string{
+		scope + "/repositories/r/branchRules/b/extra",
+		scope + "/repositories/r/other/b",
+	} {
+		if h.Matches(request(t, http.MethodGet, p, "")) {
+			t.Fatalf("wrongly claimed: %s", p)
+		}
+	}
+}

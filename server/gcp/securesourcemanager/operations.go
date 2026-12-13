@@ -2,6 +2,7 @@ package securesourcemanager
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -103,8 +104,8 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
-		col.seg:         items,
-		"nextPageToken": page.NextPageToken,
+		col.seg:          items,
+		nextPageTokenKey: page.NextPageToken,
 	})
 }
 
@@ -132,7 +133,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
 // inline with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	op, err := col.del(r.Context(), rt.project, rt.location, rt.name, r.URL.Query().Get("force") == "true")
+	op, err := col.del(r.Context(), rt.project, rt.location, rt.name, r.URL.Query().Get("force") == queryTrue)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -294,6 +295,11 @@ func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, co
 // Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
 // renders it as 409), so that one code is handled here.
 func writeCErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
+		gcprest.WriteError(w, http.StatusConflict, "aborted", err.Error())
+		return
+	}
+
 	if cerrors.IsFailedPrecondition(err) {
 		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
 		return

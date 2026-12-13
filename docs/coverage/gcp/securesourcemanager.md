@@ -3,19 +3,24 @@
 
 GCP's `securesourcemanager` service · portable interface `driver.SecureSourceManager` · [GCP index](./README.md)
 
-## Operations (10)
+## Operations (15)
 
 | Operation | Description |
 | --- | --- |
+| `CreateBranchRule` | CreateBranchRule creates a branch rule under an existing repository |
 | `CreateInstance` | CreateInstance provisions a new instance and returns its completed LRO. |
 | `CreateRepository` | CreateRepository provisions a new repository and returns its completed LRO. |
+| `DeleteBranchRule` | DeleteBranchRule removes a branch rule; a missing one is NotFound unless |
 | `DeleteInstance` | DeleteInstance removes an instance and returns its completed LRO. While |
 | `DeleteRepository` | DeleteRepository removes a repository and returns its completed LRO. |
+| `GetBranchRule` | GetBranchRule returns a branch rule by identity. |
 | `GetInstance` | GetInstance returns an instance by identity. |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
 | `GetRepository` | GetRepository returns a repository by identity. |
+| `ListBranchRules` | ListBranchRules returns the branch rules of one repository. |
 | `ListInstances` | ListInstances returns every instance in a project+location. |
 | `ListRepositories` | ListRepositories returns every repository in a project+location. |
+| `PatchBranchRule` | PatchBranchRule applies a masked update. A body etag that differs from the |
 | `PatchRepository` | PatchRepository applies a masked update to a repository (the one real |
 
 ## Not in scope
