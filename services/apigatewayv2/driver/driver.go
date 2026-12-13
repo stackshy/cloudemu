@@ -317,9 +317,33 @@ type UpdateStageInput struct {
 	DefaultRouteSettings *RouteSettings
 }
 
-// APIGatewayV2 is the apigatewayv2 control-plane contract: API CRUD plus its
+// InvokeInput is one request to an API's execute-api endpoint. Path is the raw
+// request path as sent by the client (including any stage prefix) and
+// RawQuery the undecoded query string.
+type InvokeInput struct {
+	APIID     string
+	Method    string
+	Path      string
+	RawQuery  string
+	Headers   map[string][]string
+	Body      []byte
+	SourceIP  string
+	Host      string
+	Protocol  string
+	UserAgent string
+}
+
+// InvokeOutput is the HTTP response API Gateway returns to the caller.
+type InvokeOutput struct {
+	StatusCode int
+	Headers    map[string][]string
+	Body       []byte
+}
+
+// APIGatewayV2 is the apigatewayv2 contract: the control plane (API CRUD plus its
 // Route, Integration, Authorizer, Stage and Deployment sub-collections, and resource
-// tagging. Every list returns one page plus the next token ("" on the last).
+// tagging; every list returns one page plus the next token, "" on the last) and the
+// InvokeAPI data-plane entry point for HTTP APIs.
 type APIGatewayV2 interface {
 	CreateAPI(ctx context.Context, in *CreateAPIInput) (*API, error)
 	GetAPI(ctx context.Context, apiID string) (*API, error)
@@ -360,4 +384,9 @@ type APIGatewayV2 interface {
 	TagResource(ctx context.Context, resourceARN string, tags map[string]string) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
 	GetTags(ctx context.Context, resourceARN string) (map[string]string, error)
+
+	// InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and
+	// route selection, CORS, authorization and the integration. Data-plane
+	// failures are returned as HTTP responses, not Go errors.
+	InvokeAPI(ctx context.Context, in *InvokeInput) (*InvokeOutput, error)
 }

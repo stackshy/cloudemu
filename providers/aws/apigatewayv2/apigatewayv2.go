@@ -61,6 +61,12 @@ type Mock struct {
 	apis   *memstore.Store[*apiData]
 	opts   *config.Options
 	region string
+
+	// lambda is the AWS_PROXY invoke seam; nil until SetLambdaInvoker wires it.
+	lambda LambdaInvoker
+	// idReserved, when set, reports ids another API Gateway flavor already uses so a
+	// new API never shares an execute-api host label with a REST API.
+	idReserved func(id string) bool
 }
 
 // New creates a new API Gateway v2 mock.
@@ -109,7 +115,7 @@ func (m *Mock) CreateAPI(_ context.Context, in *driver.CreateAPIInput) (*driver.
 		return nil, badRequest("RouteSelectionExpression is required for WEBSOCKET protocol")
 	}
 
-	apiID := genID()
+	apiID := m.newAPIID()
 	api := driver.API{
 		APIID: apiID, Name: in.Name, ProtocolType: in.ProtocolType,
 		Description: in.Description, Version: in.Version,
@@ -298,4 +304,34 @@ func copyAPI(a *driver.API) driver.API {
 	out.CorsConfiguration = copyCors(a.CorsConfiguration)
 
 	return out
+}
+
+// SetIDReserved wires the check CreateAPI uses to avoid ids already taken by
+// API Gateway REST (v1) APIs: both flavors share the execute-api host namespace.
+func (m *Mock) SetIDReserved(f func(id string) bool) { m.idReserved = f }
+
+// maxIDAttempts bounds the regenerate-on-collision loop.
+const maxIDAttempts = 16
+
+// newAPIID returns a fresh API id that is neither stored here nor reserved.
+func (m *Mock) newAPIID() string {
+	id := genID()
+
+	for i := 0; i < maxIDAttempts; i++ {
+		_, taken := m.apis.Get(id)
+		if !taken && (m.idReserved == nil || !m.idReserved(id)) {
+			return id
+		}
+
+		id = genID()
+	}
+
+	return id
+}
+
+// HasAPI reports whether an API with this id exists.
+func (m *Mock) HasAPI(id string) bool {
+	_, ok := m.apis.Get(id)
+
+	return ok
 }

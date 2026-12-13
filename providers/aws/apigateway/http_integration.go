@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/internal/apigwcommon"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
@@ -138,7 +139,7 @@ func paramSource(src string, req *driver.ProxyRequest, route *resolvedRoute) (st
 }
 
 func buildBackendURL(route *resolvedRoute, req *driver.ProxyRequest, params integrationParams) (*url.URL, error) {
-	uri, missing := expandStageVariables(route.integration.URI, route.stageVariables)
+	uri, missing := apigwcommon.ExpandStageVariables(route.integration.URI, route.stageVariables)
 	if missing != "" {
 		return nil, fmt.Errorf("%w: stage variable %s is not defined", errBackendConfig, missing)
 	}
