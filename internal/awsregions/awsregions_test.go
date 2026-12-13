@@ -6,7 +6,7 @@ import (
 )
 
 func TestKnown(t *testing.T) {
-	for _, r := range []string{"us-east-1", "eu-central-2", "ap-southeast-7", "us-gov-west-1", "cn-north-1"} {
+	for _, r := range []string{"us-east-1", "eu-central-2", "ap-southeast-7", "us-gov-west-1", "cn-north-1", "eusc-de-east-1", "us-isof-south-1", "us-isof-east-1"} {
 		if !Known(r) {
 			t.Errorf("Known(%q) = false, want true", r)
 		}
@@ -20,7 +20,7 @@ func TestKnown(t *testing.T) {
 }
 
 func TestCatalogSortedUniqueAndPinned(t *testing.T) {
-	all := All()
+	all := regions
 
 	if !sort.StringsAreSorted(all) {
 		t.Error("region list must stay sorted")
@@ -33,7 +33,7 @@ func TestCatalogSortedUniqueAndPinned(t *testing.T) {
 	}
 
 	// Bump AsOf (and this pin) together with any change to the list.
-	if AsOf != "2026-12-13" || len(all) != 41 {
+	if AsOf != "2026-12-13" || len(all) != 44 {
 		t.Errorf("catalog changed: AsOf=%s len=%d; update the pin deliberately", AsOf, len(all))
 	}
 }

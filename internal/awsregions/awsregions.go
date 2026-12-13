@@ -1,6 +1,8 @@
 // Package awsregions is the catalog of AWS Region codes the emulator accepts
 // where a request names a Region (for example a Secrets Manager replica).
 // Real AWS rejects a well-formed code that is not a Region, so the list is strict.
+// It covers the aws, aws-cn, aws-us-gov, aws-iso, aws-iso-b, aws-iso-f and
+// aws-eusc (European Sovereign Cloud) partitions.
 package awsregions
 
 // AsOf is the date the list below was last checked against
@@ -23,13 +25,14 @@ var regions = []string{
 	"eu-north-1",
 	"eu-south-1", "eu-south-2",
 	"eu-west-1", "eu-west-2", "eu-west-3",
+	"eusc-de-east-1",
 	"il-central-1",
 	"me-central-1", "me-south-1",
 	"mx-central-1",
 	"sa-east-1",
 	"us-east-1", "us-east-2",
 	"us-gov-east-1", "us-gov-west-1",
-	"us-iso-east-1", "us-iso-west-1", "us-isob-east-1",
+	"us-iso-east-1", "us-iso-west-1", "us-isob-east-1", "us-isof-east-1", "us-isof-south-1",
 	"us-west-1", "us-west-2",
 }
 
@@ -42,9 +45,4 @@ func Known(region string) bool {
 	}
 
 	return false
-}
-
-// All returns a copy of the Region codes in sorted order.
-func All() []string {
-	return append([]string(nil), regions...)
 }
