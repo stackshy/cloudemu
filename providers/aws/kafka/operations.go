@@ -92,7 +92,7 @@ func (m *Mock) recordOperation(
 // missing cluster returns NotFoundException: use it for update ops that model
 // NotFoundException.
 func (m *Mock) mutateCluster(
-	arn, currentVersion, opType string, fn func(c *driver.Cluster),
+	arn, currentVersion, opType string, fn func(c *driver.Cluster) error,
 ) (*driver.ClusterOperation, error) {
 	return m.mutateClusterErr(arn, currentVersion, opType, notFound, fn)
 }
@@ -101,13 +101,13 @@ func (m *Mock) mutateCluster(
 // NotFoundException (UpdateBrokerCount/Storage, UpdateMonitoring), a missing
 // cluster is a BadRequestException there.
 func (m *Mock) mutateClusterBR(
-	arn, currentVersion, opType string, fn func(c *driver.Cluster),
+	arn, currentVersion, opType string, fn func(c *driver.Cluster) error,
 ) (*driver.ClusterOperation, error) {
 	return m.mutateClusterErr(arn, currentVersion, opType, badRequest, fn)
 }
 
 func (m *Mock) mutateClusterErr(
-	arn, currentVersion, opType string, mkMissing func(string, ...any) error, fn func(c *driver.Cluster),
+	arn, currentVersion, opType string, mkMissing func(string, ...any) error, fn func(c *driver.Cluster) error,
 ) (*driver.ClusterOperation, error) {
 	cd, err := m.getClusterErr(arn, mkMissing)
 	if err != nil {
@@ -131,8 +131,12 @@ func (m *Mock) mutateClusterErr(
 	// operation carries the source/target delta real MSK reports.
 	source := mutableSnapshot(&cd.cluster)
 
+	// fn validates against the current state and mutates under the same write
+	// lock, so a rejected request leaves the cluster and its version untouched.
 	if fn != nil {
-		fn(&cd.cluster)
+		if err := fn(&cd.cluster); err != nil {
+			return nil, err
+		}
 	}
 
 	cd.cluster.CurrentVersion = bumpVersion()
