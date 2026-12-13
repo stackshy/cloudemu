@@ -16,6 +16,11 @@ type Searcher func() ([]driver.MetricIdentifier, error)
 // maxSearchLen is the longest search expression CloudWatch accepts.
 const maxSearchLen = 1024
 
+// maxSearchSeries is the most time series one SEARCH returns. CloudWatch
+// says a graph displays as many as 500 time series. The ones past that are
+// left out and the call still succeeds.
+const maxSearchSeries = 500
+
 // defaultSearchPeriod is the period of SEARCH() results when neither the
 // call nor the request gives one.
 const defaultSearchPeriod = 300
@@ -128,6 +133,7 @@ func (e *Evaluator) searchResults(q *searchQuery, ids []driver.MetricIdentifier,
 
 	sort.SliceStable(matched, func(i, j int) bool { return identityKey(matched[i]) < identityKey(matched[j]) })
 
+	matched = matched[:min(len(matched), maxSearchSeries)]
 	items := make([]LabeledSeries, 0, len(matched))
 
 	for _, id := range matched {
