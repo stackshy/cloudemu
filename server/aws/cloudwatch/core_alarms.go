@@ -181,6 +181,10 @@ func validateQueryLinks(cfg *mondriver.AlarmConfig, ids map[string]bool) error {
 		return newWireError(errValidation, "Error in expression '"+id+"': Circular dependency in the metrics list.")
 	}
 
+	if err := metricmath.Validate(cfg.Metrics, metricmath.ValidateOptions{Alarm: true, ThresholdID: cfg.ThresholdMetricID}); err != nil {
+		return newWireError(errValidation, err.Error())
+	}
+
 	return nil
 }
 

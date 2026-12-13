@@ -103,18 +103,21 @@ func (e *Evaluator) BandAt(id string, period int) (Band, bool, error) {
 		}
 	}
 
-	target, err := e.resolve(n.input, period)
+	targetRes, err := e.resolve(n.input, period)
 	if err != nil {
 		return Band{}, true, err
 	}
 
+	target := targetRes.first()
 	history := target
 
 	if e.band.History != nil {
-		history, err = e.historyEvaluator().resolve(n.input, period)
-		if err != nil {
-			return Band{}, true, err
+		historyRes, herr := e.historyEvaluator().resolve(n.input, period)
+		if herr != nil {
+			return Band{}, true, herr
 		}
+
+		history = historyRes.first()
 	}
 
 	var excluded []driver.TimeRange

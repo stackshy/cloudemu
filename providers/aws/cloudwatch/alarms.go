@@ -27,6 +27,10 @@ func (m *Mock) CreateAlarm(ctx context.Context, cfg driver.AlarmConfig) error {
 		return errors.Newf(errors.InvalidArgument, "alarm name is required")
 	}
 
+	if err := validateMetricMath(cfg.Metrics, metricmath.ValidateOptions{Alarm: true, ThresholdID: cfg.ThresholdMetricID}); err != nil {
+		return err
+	}
+
 	now := m.opts.Clock.Now()
 	alarm := m.newAlarmData(&cfg, now)
 
