@@ -15968,7 +15968,8 @@
             "name": "DescribeEventSubscriptions"
           },
           {
-            "name": "DescribeEvents"
+            "name": "DescribeEvents",
+            "doc": "DescribeEvents returns matching events oldest first plus the next-page Marker."
           },
           {
             "name": "ModifyEventSubscription"

@@ -127,7 +127,13 @@ func (h *Handler) deleteOutpostResolver(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) listOutpostResolvers(w http.ResponseWriter, r *http.Request) {
-	os, err := h.r53r.ListOutpostResolvers(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	os, next, err := h.r53r.ListOutpostResolvers(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -139,5 +145,5 @@ func (h *Handler) listOutpostResolvers(w http.ResponseWriter, r *http.Request) {
 		out = append(out, outpostToWire(&os[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"OutpostResolvers": out})
+	writeList(w, "OutpostResolvers", out, next)
 }

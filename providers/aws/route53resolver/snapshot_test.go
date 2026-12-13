@@ -52,7 +52,7 @@ func TestSnapshotRoundTripRoute53Resolver(t *testing.T) {
 	assert.Equal(t, "10.0.0.2", gotRule.TargetIPs[0].IP)
 
 	// Tags (stored in the ARN-keyed tag store) survived the round-trip.
-	tags, err := dst.ListTagsForResource(ctx, ep.ARN)
+	tags, _, err := dst.ListTagsForResource(ctx, ep.ARN, driver.ListOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, []driver.Tag{{Key: "env", Value: "test"}}, tags)
 }

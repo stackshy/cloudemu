@@ -129,7 +129,13 @@ func (h *Handler) deleteQueryLogConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listQueryLogConfigs(w http.ResponseWriter, r *http.Request) {
-	cs, err := h.r53r.ListResolverQueryLogConfigs(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	cs, next, err := h.r53r.ListResolverQueryLogConfigs(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -141,7 +147,7 @@ func (h *Handler) listQueryLogConfigs(w http.ResponseWriter, r *http.Request) {
 		out = append(out, qlcToWire(&cs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverQueryLogConfigs": out})
+	writeList(w, "ResolverQueryLogConfigs", out, next)
 }
 
 func (h *Handler) associateQueryLogConfig(w http.ResponseWriter, r *http.Request) {
@@ -204,7 +210,13 @@ func (h *Handler) getQueryLogConfigAssociation(w http.ResponseWriter, r *http.Re
 }
 
 func (h *Handler) listQueryLogConfigAssociations(w http.ResponseWriter, r *http.Request) {
-	as, err := h.r53r.ListResolverQueryLogConfigAssociations(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	as, next, err := h.r53r.ListResolverQueryLogConfigAssociations(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -216,7 +228,7 @@ func (h *Handler) listQueryLogConfigAssociations(w http.ResponseWriter, r *http.
 		out = append(out, qlcAssocToWire(&as[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverQueryLogConfigAssociations": out})
+	writeList(w, "ResolverQueryLogConfigAssociations", out, next)
 }
 
 func (h *Handler) putQueryLogConfigPolicy(w http.ResponseWriter, r *http.Request) {

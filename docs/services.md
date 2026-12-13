@@ -2393,7 +2393,7 @@ A proxy has a single implicit `default` target group; targets are RDS instances
 | Operation | Signature |
 |-----------|-----------|
 | `CreateEventSubscription` / `DescribeEventSubscriptions` / `ModifyEventSubscription` / `DeleteEventSubscription` | subscription CRUD (4) |
-| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)`: returns empty, since no event timeline is retained |
+| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)`: returns the recorded event timeline (filtered by window, source and category) and a Marker |
 | `DescribeEventCategories` | `(ctx, sourceType) ([]EventCategoryGroup, error)` |
 
 ### Aurora Cluster Endpoints, Failover & Global Clusters
