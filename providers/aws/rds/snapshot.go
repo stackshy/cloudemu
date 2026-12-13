@@ -106,9 +106,7 @@ func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
 
-	m.events.mu.Lock()
-	snap.Events = append([]eventRecord(nil), m.events.log...)
-	m.events.mu.Unlock()
+	snap.Events = m.events.log.Entries()
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -185,8 +183,6 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 	}
 
 	if snap.Events != nil {
-		m.events.mu.Lock()
-		m.events.log = append([]eventRecord(nil), snap.Events...)
-		m.events.mu.Unlock()
+		m.events.log.Replace(snap.Events)
 	}
 }

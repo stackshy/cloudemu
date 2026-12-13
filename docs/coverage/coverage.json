@@ -4072,6 +4072,16 @@
         ]
       },
       {
+        "name": "Events",
+        "doc": "Events is an OPTIONAL capability, discovered by type assertion. ElastiCache",
+        "operations": [
+          {
+            "name": "DescribeEvents",
+            "doc": "DescribeEvents returns matching events oldest first plus the next-page Marker."
+          }
+        ]
+      },
+      {
         "name": "RedisChildren",
         "doc": "RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure",
         "operations": [

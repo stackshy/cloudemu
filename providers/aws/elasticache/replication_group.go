@@ -48,7 +48,10 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	return m.commitReplicationGroup(&rg), nil
+	res := m.commitReplicationGroup(&rg)
+	m.recordMemberCreateEvents(res)
+
+	return res, nil
 }
 
 // reserveReplicationGroup validates a create under mu, builds the group, and

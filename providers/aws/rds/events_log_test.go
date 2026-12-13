@@ -291,11 +291,10 @@ func TestEventLogCapDropsOldest(t *testing.T) {
 		m.recordEvent(ctx, evInstanceCreated, "db"+itoa(i), "arn")
 	}
 
-	m.events.mu.Lock()
-	defer m.events.mu.Unlock()
+	entries := m.events.log.Entries()
 
-	assertEqual(t, maxEventLog, len(m.events.log))
-	assertEqual(t, "db5", m.events.log[0].SourceIdentifier)
+	assertEqual(t, maxEventLog, len(entries))
+	assertEqual(t, "db5", entries[0].SourceIdentifier)
 }
 
 func itoa(i int) string {

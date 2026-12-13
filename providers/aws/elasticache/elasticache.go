@@ -14,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/eventlog"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
@@ -242,6 +243,9 @@ type Mock struct {
 
 	// tagsByARN is guarded by mu like the stores above.
 	tagsByARN map[string]map[string]string
+
+	// events is the DescribeEvents timeline (own lock; see events.go).
+	events *eventlog.Log[driver.Event]
 }
 
 // ParameterGroup is an ElastiCache cache parameter group, a named, engine-family
@@ -288,6 +292,7 @@ func New(opts *config.Options) *Mock {
 		cacheRes:          make(map[string]*reservation[driver.CacheInfo]),
 		rgRes:             make(map[string]*reservation[driver.ReplicationGroup]),
 		tagsByARN:         make(map[string]map[string]string),
+		events:            newEventLog(),
 		opts:              opts,
 	}
 }
@@ -332,7 +337,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, err
 	}
 
-	return m.commitCache(&info), nil
+	res := m.commitCache(&info)
+	m.recordCreateEvents(res)
+
+	return res, nil
 }
 
 // cacheIDTaken reports whether name is already used by a cluster, a pending
@@ -533,7 +541,11 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
+	oldNodes := cd.info.NumCacheNodes
+
 	applyCacheModify(&cd.info, &cfg)
+
+	defer m.recordModifyEvents(cfg.Name, cd.info.ARN, cd.info.Engine, oldNodes, cd.info.NumCacheNodes)
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
 	// settling back to available (ModifyCacheCluster → modifying → available); a
@@ -601,6 +613,7 @@ func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, e
 	result.Tags = cloneTags(cd.info.Tags)
 	m.mu.Unlock()
 
+	m.recordRebootEvents(&result)
 	m.emitMetric("Reboots", 1, map[string]string{"CacheClusterId": name})
 
 	return &result, nil

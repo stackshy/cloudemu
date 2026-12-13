@@ -29,6 +29,14 @@ AWS's `cache` service · portable interface `driver.Cache` · [AWS index](./READ
 
 Discovered by type assertion; only some providers implement these.
 
+### Events
+
+Events is an OPTIONAL capability, discovered by type assertion. ElastiCache
+
+| Operation | Description |
+| --- | --- |
+| `DescribeEvents` | DescribeEvents returns matching events oldest first plus the next-page Marker. |
+
 ### ReplicationGroups
 
 ReplicationGroups is an OPTIONAL capability, discovered by type assertion.
