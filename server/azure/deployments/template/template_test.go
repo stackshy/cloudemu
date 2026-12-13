@@ -405,3 +405,83 @@ func TestPlanIgnoresReferenceToResourceOutsideTemplate(t *testing.T) {
 		t.Errorf("Plan = %v, %v", plan, err)
 	}
 }
+
+func subscriptionScopeContext(t *testing.T) *Context {
+	t.Helper()
+
+	tpl, err := Parse([]byte(`{"$schema":"s","contentVersion":"1.0.0.0","resources":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := tpl.NewSession(&Env{Subscription: testSub, Location: "westus", DeploymentName: "d", Mode: "Incremental"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s.c
+}
+
+func TestScopeFunctionsAtSubscriptionScope(t *testing.T) {
+	c := subscriptionScopeContext(t)
+	sub := "/subscriptions/" + testSub
+
+	for expr, want := range map[string]any{
+		"[resourceId('Microsoft.Resources/resourceGroups', 'g')]":                    sub + "/resourceGroups/g",
+		"[resourceId('" + testSub + "', 'Microsoft.Resources/resourceGroups', 'g')]": sub + "/resourceGroups/g",
+		"[resourceId('g', 'Microsoft.Storage/storageAccounts', 'sa')]":               sub + "/resourceGroups/g/providers/Microsoft.Storage/storageAccounts/sa",
+		"[subscriptionResourceId('Microsoft.Authorization/roleAssignments', 'a')]":   sub + "/providers/Microsoft.Authorization/roleAssignments/a",
+		"[resourceGroup('g').id]": sub + "/resourceGroups/g",
+		"[deployment().location]": "westus",
+	} {
+		got, err := evalString(t, c, expr)
+		if err != nil || got != want {
+			t.Errorf("%s = %v, %v; want %v", expr, got, err, want)
+		}
+	}
+
+	for _, expr := range []string{
+		"[resourceGroup()]",
+		"[resourceGroup().name]",
+		"[resourceId('Microsoft.Storage/storageAccounts', 'sa')]",
+		"[resourceId('a', 'b', 'Microsoft.Resources/resourceGroups', 'g')]",
+	} {
+		if _, err := evalString(t, c, expr); err == nil {
+			t.Errorf("%s was accepted at subscription scope", expr)
+		}
+	}
+}
+
+func TestSubscriptionScopeResourceTypes(t *testing.T) {
+	plan := func(res string) error {
+		tpl, err := Parse([]byte(`{"$schema":"s","contentVersion":"1.0.0.0","resources":[` + res + `]}`))
+		if err != nil {
+			return err
+		}
+
+		s, err := tpl.NewSession(&Env{Subscription: testSub, Location: "eastus", DeploymentName: "d", Mode: "Incremental"}, nil)
+		if err != nil {
+			return err
+		}
+
+		_, err = s.Plan()
+
+		return err
+	}
+
+	ok := []string{
+		`{"type":"Microsoft.Resources/resourceGroups","apiVersion":"2021-04-01","name":"g","location":"eastus"}`,
+		`{"type":"Microsoft.Authorization/roleAssignments","apiVersion":"2022-04-01","name":"a"}`,
+		`{"type":"Microsoft.Resources/deployments","apiVersion":"2022-09-01","name":"n","properties":{}}`,
+		`{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"sa","resourceGroup":"g"}`,
+	}
+	for _, r := range ok {
+		if err := plan(r); err != nil {
+			t.Errorf("%s: %v", r, err)
+		}
+	}
+
+	if err := plan(`{"type":"Microsoft.Storage/storageAccounts","apiVersion":"2023-01-01","name":"sa"}`); err == nil {
+		t.Error("a storage account without a resource group was accepted at subscription scope")
+	}
+}

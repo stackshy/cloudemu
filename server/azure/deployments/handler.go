@@ -1,7 +1,8 @@
 // Package deployments serves the Azure Resource Manager deployments API
-// (Microsoft.Resources/deployments) at resource-group scope, the surface behind
-// az deployment group, Bicep, azurerm_resource_group_template_deployment and
-// armresources.DeploymentsClient.
+// (Microsoft.Resources/deployments) at resource-group and subscription scope,
+// the surface behind az deployment group/sub, Bicep,
+// azurerm_resource_group_template_deployment, azurerm_subscription_template_deployment
+// and armresources.DeploymentsClient.
 //
 // Coverage (api-version 2019-10-01 and later):
 //
@@ -82,62 +83,108 @@ func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGr
 	return nil
 }
 
-// route is a parsed deployments request path.
+// route is a parsed deployments request path. rg is empty for a deployment at
+// subscription scope.
 type route struct {
 	sub, rg, name, action, id string
-	// segments is the number of path segments in the normalized form, which
-	// tells a collection, a deployment, an action and an action-with-id apart.
-	segments int
+	// depth is the number of path segments from the "deployments" segment on,
+	// which tells a collection, a deployment, an action and an action-with-id
+	// apart at either scope.
+	depth int
 }
 
-// Normalized path positions: /subscriptions/{sub}/resourcegroups/{rg}/providers/
-// Microsoft.Resources/deployments[/{name}[/{action}[/{id}]]].
 const (
-	segCollection = 7
-	segItem       = 8
-	segAction     = 9
-	segActionID   = 10
+	depthCollection = 1
+	depthItem       = 2
+	depthAction     = 3
+	depthActionID   = 4
 )
 
-// parseRoute recognizes a resource-group deployments path. The operations API
-// addresses a deployment without the provider segment
-// (.../resourcegroups/{rg}/deployments/{name}/operations); that form is
-// normalized to the provider form first.
+// Path positions of the "deployments" segment in the provider form:
+// /subscriptions/{sub}/providers/Microsoft.Resources/deployments and
+// /subscriptions/{sub}/resourcegroups/{rg}/providers/Microsoft.Resources/deployments.
+const (
+	subCollectionIdx = 4
+	rgCollectionIdx  = 6
+)
+
+// parseRoute recognizes a deployments path at resource-group or subscription
+// scope. The operations API addresses a deployment without the provider
+// segment (.../resourcegroups/{rg}/deployments/{name}/operations and
+// /subscriptions/{sub}/deployments/{name}/operations); that form is normalized
+// to the provider form first.
 func parseRoute(urlPath string) (*route, bool) {
 	p := strings.Split(strings.Trim(urlPath, "/"), "/")
 
-	const withoutProvider = 5
-	if len(p) >= withoutProvider && strings.EqualFold(p[4], "deployments") {
+	const (
+		rgWithoutProvider  = 5
+		subWithoutProvider = 3
+	)
+
+	switch {
+	case len(p) >= rgWithoutProvider && strings.EqualFold(p[4], "deployments") && strings.EqualFold(p[2], "resourcegroups"):
 		p = append(p[:4:4], append([]string{providersSegment, providerNamespace}, p[4:]...)...)
+	case len(p) >= subWithoutProvider && strings.EqualFold(p[2], "deployments"):
+		p = append(p[:2:2], append([]string{providersSegment, providerNamespace}, p[2:]...)...)
 	}
 
-	if len(p) < segCollection || len(p) > segActionID || !isDeploymentsPrefix(p) {
+	if len(p) <= subCollectionIdx || !strings.EqualFold(p[0], "subscriptions") {
 		return nil, false
 	}
 
-	rt := &route{sub: p[1], rg: p[3], segments: len(p)}
+	rt := &route{sub: p[1]}
+	idx := subCollectionIdx
+
+	switch {
+	case isSubscriptionPrefix(p):
+	case len(p) > rgCollectionIdx && isResourceGroupPrefix(p):
+		rt.rg, idx = p[3], rgCollectionIdx
+	default:
+		return nil, false
+	}
+
+	rt.depth = len(p) - idx
+	if rt.depth > depthActionID {
+		return nil, false
+	}
 
 	segs := [...]*string{&rt.name, &rt.action, &rt.id}
-	for i, s := range p[segCollection:] {
+	for i, s := range p[idx+1:] {
 		*segs[i] = s
 	}
 
 	return rt, true
 }
 
-func isDeploymentsPrefix(p []string) bool {
-	want := [...]string{"subscriptions", "", "resourcegroups", "", providersSegment, providerNamespace, "deployments"}
-
-	for i, w := range want {
-		if w != "" && !strings.EqualFold(p[i], w) {
-			return false
-		}
-	}
-
-	return true
+func isSubscriptionPrefix(p []string) bool {
+	return strings.EqualFold(p[2], providersSegment) && strings.EqualFold(p[3], providerNamespace) &&
+		strings.EqualFold(p[4], "deployments")
 }
 
-// Matches claims resource-group deployments requests.
+func isResourceGroupPrefix(p []string) bool {
+	return strings.EqualFold(p[2], "resourcegroups") && strings.EqualFold(p[4], providersSegment) &&
+		strings.EqualFold(p[5], providerNamespace) && strings.EqualFold(p[6], "deployments")
+}
+
+// subscriptionScope reports a deployment at subscription scope.
+func (rt *route) subscriptionScope() bool { return rt.rg == "" }
+
+// scopePath is the path up to /providers for the scope, spelling the resource
+// group segment as groupWord (ARM echoes both cases in different places).
+func scopePath(sub, rg, groupWord string) string {
+	if rg == "" {
+		return "/subscriptions/" + sub
+	}
+
+	return "/subscriptions/" + sub + "/" + groupWord + "/" + rg
+}
+
+// base is the path of the deployment itself.
+func (rt *route) base(groupWord string) string {
+	return scopePath(rt.sub, rt.rg, groupWord) + "/providers/" + deploymentType + "/" + rt.name
+}
+
+// Matches claims deployments requests at resource-group and subscription scope.
 func (*Handler) Matches(r *http.Request) bool {
 	_, ok := parseRoute(r.URL.Path)
 	return ok
@@ -150,15 +197,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	switch rt.segments {
-	case segCollection:
+	switch rt.depth {
+	case depthCollection:
 		if r.Method != http.MethodGet {
 			methodNotAllowed(w)
 			return
 		}
 
 		h.list(w, r, rt)
-	case segItem:
+	case depthItem:
 		h.serveItem(w, r, rt)
 	default:
 		h.serveAction(w, r, rt)
@@ -187,22 +234,22 @@ func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, rt *route) {
 // action is one sub-operation of a deployment: the HTTP method and path depth
 // it answers (0 for any depth), and its handler.
 type action struct {
-	method   string
-	segments int
-	serve    func(h *Handler, w http.ResponseWriter, r *http.Request, rt *route)
+	method string
+	depth  int
+	serve  func(h *Handler, w http.ResponseWriter, r *http.Request, rt *route)
 }
 
 // actions maps a lower-case action segment to its handler.
 //
 //nolint:gochecknoglobals // read-only routing table
 var actions = map[string]action{
-	"validate":               {http.MethodPost, segAction, (*Handler).validate},
-	"whatif":                 {http.MethodPost, segAction, (*Handler).startWhatIf},
-	"exporttemplate":         {http.MethodPost, segAction, (*Handler).exportTemplate},
-	"cancel":                 {http.MethodPost, segAction, (*Handler).cancel},
+	"validate":               {http.MethodPost, depthAction, (*Handler).validate},
+	"whatif":                 {http.MethodPost, depthAction, (*Handler).startWhatIf},
+	"exporttemplate":         {http.MethodPost, depthAction, (*Handler).exportTemplate},
+	"cancel":                 {http.MethodPost, depthAction, (*Handler).cancel},
 	"operations":             {http.MethodGet, 0, (*Handler).operations},
-	"operationstatuses":      {http.MethodGet, segActionID, (*Handler).operationStatus},
-	"whatifoperationresults": {http.MethodGet, segActionID, (*Handler).whatIfPoll},
+	"operationstatuses":      {http.MethodGet, depthActionID, (*Handler).operationStatus},
+	"whatifoperationresults": {http.MethodGet, depthActionID, (*Handler).whatIfPoll},
 }
 
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route) {
@@ -214,7 +261,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
-	if r.Method != a.method || (a.segments != 0 && rt.segments != a.segments) {
+	if r.Method != a.method || (a.depth != 0 && rt.depth != a.depth) {
 		methodNotAllowed(w)
 		return
 	}

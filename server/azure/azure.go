@@ -751,7 +751,7 @@ func New(d Drivers) http.Handler {
 	tagsHandler := tagssrv.New(scopeTags)
 	srv.Register(tagsHandler)
 
-	// ARM deployments (Microsoft.Resources/deployments) at resource-group scope.
+	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
 	// The path is disjoint from every other handler's; deployed resources are
 	// created through the router (wired at the end), and the handler joins the
 	// purge cascade so a group delete drops its deployment history.
