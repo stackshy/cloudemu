@@ -39,6 +39,7 @@ const (
 
 	DefaultCacheSettle       = 2 * time.Second // ElastiCache/Redis/Memorystore creating->available
 	DefaultCacheModifySettle = 1 * time.Second // cache modifying->available
+	DefaultAssociationSettle = 2 * time.Second // AppSync domain API association PROCESSING->SUCCESS
 	DefaultClusterSettle     = 3 * time.Second // Redshift/MemoryDB/Bigtable creating->available
 	DefaultWarehouseResize   = 2 * time.Second // Redshift resizing->available
 	DefaultCloudSQLSettle    = 3 * time.Second // Cloud SQL PENDING_CREATE->RUNNABLE

@@ -409,6 +409,7 @@ func wireBedrockAgentRuntime(p *Provider) {
 	p.BedrockAgentRuntime.SetObjectStore(p.S3)
 	p.TimestreamWrite.SetObjectStore(p.S3)
 	p.Route53Resolver.SetObjectStore(p.S3)
+	p.AppSync.SetCertificateResolver(p.ACM)
 }
 
 // newProvider builds a provider, using the supplied shared global services when

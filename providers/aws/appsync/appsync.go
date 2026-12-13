@@ -46,6 +46,11 @@ type Mock struct {
 	// cacheSettle holds the transient CREATING/MODIFYING/DELETING window of an
 	// API cache under AsyncSettle, keyed by apiId.
 	cacheSettle *settle.Set
+	// domains are the custom domain names; assocSettle holds the PROCESSING
+	// window of a domain API association, keyed by domain name.
+	domains     *memstore.Store[*domainData]
+	assocSettle *settle.Set
+	certs       CertificateResolver
 }
 
 // New creates a new AppSync mock with the given configuration options.
@@ -54,6 +59,8 @@ func New(opts *config.Options) *Mock {
 		apis:        memstore.New[*apiData](),
 		opts:        opts,
 		cacheSettle: settle.NewSet(),
+		domains:     memstore.New[*domainData](),
+		assocSettle: settle.NewSet(),
 	}
 }
 
