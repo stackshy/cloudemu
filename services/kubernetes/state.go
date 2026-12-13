@@ -5,12 +5,14 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -135,6 +137,13 @@ type ClusterState struct {
 	// string->string map so it snapshots cleanly for #868.
 	eventIndex map[string]string
 
+	// taintEvictions holds, per bound Pod UID, the cluster-clock time its
+	// NoExecute toleration expires (tolerationSeconds), the stand-in for the
+	// taint-eviction controller's in-memory timers. Entries drop when the taint
+	// is removed, the Pod leaves the node, or the Pod is evicted. Not persisted:
+	// after a restore the timers restart.
+	taintEvictions map[types.UID]time.Time
+
 	// admissionEnabled and admissionClient configure the opt-in admission
 	// webhook chain (see APIServer.SetAdmissionEnabled and admission.go).
 	// Set once at registration; admissionClient is never nil.
@@ -193,6 +202,7 @@ func newClusterState(
 		pdbs:                 make(map[string]*policyv1.PodDisruptionBudget),
 		endpoints:            make(map[string]*corev1.Endpoints),
 		eventIndex:           make(map[string]string),
+		taintEvictions:       make(map[types.UID]time.Time),
 		nextClusterIP:        firstClusterIPOffset,
 		nextPodIP:            1,
 		reg:                  newRegistry(registeredResources()),

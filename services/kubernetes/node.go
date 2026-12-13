@@ -26,8 +26,7 @@ import (
 // onto a remaining fitting node, falling back to Pending). Node/inter-pod
 // affinity, topology spread, and preferred-affinity scoring extend the filter/
 // score path in scheduling.go; tolerationSeconds and live NoExecute taint-based
-// eviction (evicting a running Pod after its toleration expires) still need a
-// background controller loop and remain a deferred follow-up.
+// eviction (the taint-eviction controller) live in taint_eviction.go.
 
 const (
 	// nodeKubeletVersion is the Kubernetes version the synthetic nodes report;
@@ -461,7 +460,9 @@ func podRequests(pod *corev1.Pod) (cpu, mem resource.Quantity) {
 // node-pinned Pods claim capacity before the Pending resweep fills the rest.
 // Seeded nodes are inserted directly and never reach this hook, so the
 // fixed-at-seed multi-node path is unchanged.
-func reconcileNode(s *ClusterState, _ *unstructured.Unstructured) {
+func reconcileNode(s *ClusterState, obj *unstructured.Unstructured) {
+	stampNoExecuteTimeAdded(obj, s.now())
+	s.processNoExecuteLocked()
 	s.refanDaemonSetsLocked()
 	s.reschedulePendingPodsLocked()
 }
