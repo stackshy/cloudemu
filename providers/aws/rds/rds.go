@@ -712,6 +712,10 @@ func (m *Mock) ModifyInstance(
 		return nil, err
 	}
 
+	if err := m.validateInstanceVersion(&inst, &input); err != nil {
+		return nil, err
+	}
+
 	// ApplyImmediately (default false) governs the deferrable resize/version/
 	// password/storage changes. When set they take effect now and clear any
 	// pending changes; otherwise they are recorded in PendingModifiedValues and
@@ -746,6 +750,27 @@ func (m *Mock) ModifyInstance(
 	return &out, nil
 }
 
+// validateInstanceVersion applies the engine-version change rules. A member of
+// a cluster takes its version from the cluster, so changing it here is rejected.
+func (m *Mock) validateInstanceVersion(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+	if input.EngineVersion == "" || input.EngineVersion == inst.EngineVersion {
+		return nil
+	}
+
+	if inst.ClusterID != "" {
+		return rdsdriver.NewParameterCombinationError("Cannot modify the engine version of DB instance " + inst.ID +
+			" because it is a member of DB cluster " + inst.ClusterID + "; modify the DB cluster instead.")
+	}
+
+	check := upgradeCheck{
+		engine: inst.Engine, current: inst.EngineVersion, next: input.EngineVersion,
+		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: inst.DBParameterGroupName,
+		newGroup: input.DBParameterGroupName, lookupFamily: m.instanceGroupFamily, kind: "DB instance",
+	}
+
+	return check.validate()
+}
+
 // renameRequested reports whether the input asks to rename the instance to a
 // different identifier.
 func renameRequested(id string, input *rdsdriver.ModifyInstanceInput) bool {
@@ -764,6 +789,10 @@ func applyDeferrableMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstan
 	}
 
 	if input.EngineVersion != "" {
+		if g := upgradedDefaultGroup(inst.Engine, inst.EngineVersion, input.EngineVersion, inst.DBParameterGroupName); g != "" {
+			inst.DBParameterGroupName = g
+		}
+
 		inst.EngineVersion = input.EngineVersion
 	}
 
@@ -1182,6 +1211,11 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 //nolint:gocritic // input matches the driver interface signature.
 func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstanceInput) {
 	if input.EngineVersion != "" {
+		if g := upgradedDefaultGroup(cluster.Engine, cluster.EngineVersion, input.EngineVersion,
+			cluster.DBClusterParameterGroupName); g != "" && input.DBClusterParameterGroupName == "" {
+			cluster.DBClusterParameterGroupName = g
+		}
+
 		cluster.EngineVersion = input.EngineVersion
 	}
 
@@ -1228,6 +1262,17 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
 	}
 
+	oldVersion := cluster.EngineVersion
+
+	check := upgradeCheck{
+		engine: cluster.Engine, current: oldVersion, next: input.EngineVersion,
+		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: cluster.DBClusterParameterGroupName,
+		newGroup: input.DBClusterParameterGroupName, lookupFamily: m.clusterGroupFamily, kind: "DB cluster",
+	}
+	if err := check.validate(); err != nil {
+		return nil, err
+	}
+
 	// An Aurora cluster owns the shared database, so its master password is
 	// rotated at the cluster scope (instance-level rotation skips members). Rotate
 	// the shared engine role so the new credential AWS reports authenticates.
@@ -1236,12 +1281,35 @@ func (m *Mock) ModifyCluster(
 	}
 
 	applyClusterModify(&cluster, input)
+	m.propagateClusterVersion(&cluster, oldVersion, input.EngineVersion)
 
 	m.clusters.Set(id, cluster)
 
 	out := cluster
 
 	return &out, nil
+}
+
+// propagateClusterVersion moves every member instance to the cluster's new
+// engine version (and its default parameter group when the family changes).
+func (m *Mock) propagateClusterVersion(cluster *rdsdriver.Cluster, oldVersion, newVersion string) {
+	if newVersion == "" || newVersion == oldVersion {
+		return
+	}
+
+	for _, memberID := range cluster.Members {
+		inst, ok := m.instances.Get(memberID)
+		if !ok {
+			continue
+		}
+
+		if g := upgradedDefaultGroup(inst.Engine, oldVersion, newVersion, inst.DBParameterGroupName); g != "" {
+			inst.DBParameterGroupName = g
+		}
+
+		inst.EngineVersion = newVersion
+		m.instances.Set(memberID, inst)
+	}
 }
 
 // rotateClusterPassword re-runs the shared engine role upsert for an Aurora

@@ -128,7 +128,7 @@ func TestModifyInstance(t *testing.T) {
 	updated, err := m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{
 		InstanceClass:    "db.t3.large",
 		AllocatedStorage: 100,
-		EngineVersion:    "8.0.32",
+		EngineVersion:    "8.0.36",
 		MultiAZ:          &multi,
 		Tags:             map[string]string{"env": "prod"},
 		ApplyImmediately: true,
@@ -137,7 +137,7 @@ func TestModifyInstance(t *testing.T) {
 
 	assertEqual(t, "db.t3.large", updated.InstanceClass)
 	assertEqual(t, 100, updated.AllocatedStorage)
-	assertEqual(t, "8.0.32", updated.EngineVersion)
+	assertEqual(t, "8.0.36", updated.EngineVersion)
 	assertTrue(t, updated.MultiAZ, "MultiAZ flag should be set")
 	assertEqual(t, "prod", updated.Tags["env"])
 }

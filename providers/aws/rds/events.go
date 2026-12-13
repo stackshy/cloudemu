@@ -67,6 +67,10 @@ func (m *Mock) CreateEventSubscription(ctx context.Context, cfg rdsdriver.EventS
 	}
 	m.eventSubs.Set(cfg.Name, sub)
 
+	if len(cfg.Tags) > 0 {
+		m.groupTags[sub.ARN] = copyTags(cfg.Tags)
+	}
+
 	out := sub
 
 	return &out, nil
@@ -155,6 +159,7 @@ func (m *Mock) DeleteEventSubscription(_ context.Context, name string) (*rdsdriv
 	}
 
 	m.eventSubs.Delete(name)
+	delete(m.groupTags, sub.ARN)
 
 	out := sub
 
