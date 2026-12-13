@@ -111,10 +111,12 @@ func (m *Mock) CreatePullThroughCacheRule(
 	return stored, nil
 }
 
-// UpdatePullThroughCacheRule updates the credential ARN of an existing rule.
-// A missing prefix is PullThroughCacheRuleNotFound.
+// UpdatePullThroughCacheRule updates the credential ARN of an existing rule and
+// sets its custom role ARN when one is given; an empty customRoleARN keeps the
+// stored role so credential-only updates do not clear it. A missing prefix is
+// PullThroughCacheRuleNotFound.
 func (m *Mock) UpdatePullThroughCacheRule(
-	_ context.Context, prefix, credentialARN string,
+	_ context.Context, prefix, credentialARN, customRoleARN string,
 ) (driver.PullThroughCacheRule, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -126,6 +128,12 @@ func (m *Mock) UpdatePullThroughCacheRule(
 	}
 
 	rule.CredentialARN = credentialARN
+
+	if customRoleARN != "" {
+		rule.CustomRoleARN = customRoleARN
+	}
+
+	rule.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 	rule.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 
 	return *rule, nil
