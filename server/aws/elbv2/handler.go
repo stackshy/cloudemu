@@ -14,6 +14,7 @@
 package elbv2
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -65,6 +66,8 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"SetSecurityGroups":              {},
 	"SetSubnets":                     {},
 	opSetIPAddressType:               {},
+	opDescribeSSLPolicies:            {},
+	opDescribeAccountLimits:          {},
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
@@ -78,6 +81,15 @@ type Handler struct {
 // New returns an ELBv2 handler backed by lb.
 func New(lb lbdriver.LoadBalancer) *Handler {
 	return &Handler{lb: lb}
+}
+
+// sharedQueryActions are ELBv2 query actions whose names other query-protocol
+// services also use.
+//
+//nolint:gochecknoglobals // read-only lookup table
+var sharedQueryActions = map[string]struct{}{
+	"DescribeTags":          {},
+	opDescribeAccountLimits: {},
 }
 
 // Matches returns true if the request looks like an AWS ELBv2 query-protocol
@@ -109,11 +121,11 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// DescribeTags is a generic tag verb elbv2 shares with EC2 (the query
-	// catch-all, registered after elbv2). Claim it only when the SigV4 credential
-	// scope names elbv2; otherwise let EC2's DescribeTags handle it. Without this
-	// gate elbv2 swallows every service's DescribeTags and returns empty.
-	if action == "DescribeTags" {
+	// DescribeTags (shared with EC2) and DescribeAccountLimits (shared with
+	// CloudFormation) are query verbs other services use too. Claim them only when
+	// the SigV4 credential scope names elbv2, so the other service's handler gets
+	// its own calls.
+	if _, shared := sharedQueryActions[action]; shared {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
 	}
 
@@ -189,6 +201,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.setSubnets(w, r)
 	case opSetIPAddressType:
 		h.setIPAddressType(w, r)
+	case opDescribeSSLPolicies:
+		h.describeSSLPolicies(w, r)
+	case opDescribeAccountLimits:
+		h.describeAccountLimits(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
@@ -206,6 +222,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // name into it, so cerrors.Message strips the canonical code prefix that
 // err.Error() would otherwise prepend (e.g. "NotFound: load balancer ...").
 func writeErr(w http.ResponseWriter, err error) {
+	var coded *lbdriver.CodedError
+	if errors.As(err, &coded) {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, coded.Code, coded.Message)
+		return
+	}
+
 	msg := cerrors.Message(err)
 
 	switch {

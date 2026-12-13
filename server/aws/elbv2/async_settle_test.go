@@ -51,6 +51,9 @@ func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 	ctx := context.Background()
 	client, fc := newAsyncELBv2(t)
 
+	ids := launchInstances(t, client, 2)
+	fc.Advance(5 * time.Minute)
+
 	lbOut, err := client.CreateLoadBalancer(ctx, &elb.CreateLoadBalancerInput{
 		Name: aws.String("async-alb"), Type: elbtypes.LoadBalancerTypeEnumApplication,
 		Subnets: []string{"subnet-a"},
@@ -81,7 +84,7 @@ func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}
@@ -119,7 +122,7 @@ func TestAsyncSettleWireELBv2TargetHealth(t *testing.T) {
 	// Deregister: the target must drain, not vanish immediately.
 	if _, err := client.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("DeregisterTargets: %v", err)
 	}

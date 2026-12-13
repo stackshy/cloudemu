@@ -300,6 +300,9 @@ type LBAttributes struct {
 type Target struct {
 	ID   string
 	Port int
+	// AvailabilityZone is the optional AZ of an ip target; "all" lets an
+	// address outside the target group's VPC and the private ranges register.
+	AvailabilityZone string
 }
 
 // TargetHealth describes the health status of a target.
@@ -437,4 +440,56 @@ type ListenerCertificateStore interface {
 	AddListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) ([]Certificate, error)
 	RemoveListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) error
 	ListListenerCertificates(ctx context.Context, listenerARN string) ([]Certificate, error)
+}
+
+// CodedError is an error that carries the ELBv2 error code it must surface as
+// (InvalidTarget, TooManyTargets, SSLPolicyNotFound). The wire handler reads it
+// with errors.As before the generic canonical-code mapping.
+type CodedError struct {
+	Code    string
+	Message string
+}
+
+// Error implements the error interface.
+func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
+
+// ELBv2 error codes carried by CodedError.
+const (
+	ErrCodeInvalidTarget     = "InvalidTarget"
+	ErrCodeTooManyTargets    = "TooManyTargets"
+	ErrCodeSSLPolicyNotFound = "SSLPolicyNotFound"
+)
+
+// SSLCipher is one cipher of an SSL policy; Priority starts at 1.
+type SSLCipher struct {
+	Name     string
+	Priority int
+}
+
+// SSLPolicy is a predefined ELBv2 TLS security policy.
+type SSLPolicy struct {
+	Name                   string
+	Protocols              []string
+	Ciphers                []SSLCipher
+	SupportedLoadBalancers []string
+}
+
+// SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
+// security-policy catalog (DescribeSSLPolicies). An empty names slice returns
+// every policy; an empty lbType matches every load balancer type. An unknown
+// name is a CodedError with ErrCodeSSLPolicyNotFound.
+type SSLPolicyDescriber interface {
+	DescribeSSLPolicies(ctx context.Context, names []string, lbType string) ([]SSLPolicy, error)
+}
+
+// AccountLimit is one ELBv2 account quota; Max is a string, as on the wire.
+type AccountLimit struct {
+	Name string
+	Max  string
+}
+
+// AccountLimitsDescriber is implemented by drivers that report the account
+// quotas (DescribeAccountLimits).
+type AccountLimitsDescriber interface {
+	DescribeAccountLimits(ctx context.Context) ([]AccountLimit, error)
 }

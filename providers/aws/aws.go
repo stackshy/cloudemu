@@ -468,6 +468,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.VPCLattice.SetNetworking(p.VPC)
 	// A load balancer's VpcId is derived from its subnets, matching ELBv2.
 	p.ELB.SetSubnetResolver(p.VPC)
+	// RegisterTargets checks instance and lambda targets exist, as ELBv2 does.
+	p.ELB.SetInstanceResolver(p.EC2)
+	p.ELB.SetFunctionResolver(p.Lambda)
 	// EFS mount targets derive their VpcId and AZ from the subnet, so all mount
 	// targets of a file system share a VpcId and each reflects its subnet's zone.
 	p.EFS.SetSubnetResolver(p.VPC)
