@@ -436,3 +436,37 @@ func TestTaintEviction_ConcurrentWritesAndTicks(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestTaintEviction_ProgressionMarksTerminatingAtDeadline(t *testing.T) {
+	f := newEvictFixture(t, true)
+	f.createPod(t, "timed", []any{tol("dedicated", "NoExecute", i64(5))}, nil)
+
+	deleting := func() bool {
+		resp := do(t, http.MethodGet, f.base+"/api/v1/namespaces/default/pods/timed", nil)
+		defer resp.Body.Close()
+
+		if resp.StatusCode == http.StatusNotFound {
+			return true
+		}
+
+		meta, _ := decodeMap(t, resp.Body)["metadata"].(map[string]any)
+
+		return meta["deletionTimestamp"] != nil
+	}
+
+	f.taint(t, noExec("dedicated", "x"))
+
+	for i := 0; i < 4; i++ {
+		f.advance(time.Second)
+
+		if deleting() {
+			t.Fatalf("pod marked for deletion at +%ds, before the 5s deadline", i+1)
+		}
+	}
+
+	f.advance(time.Second)
+
+	if !deleting() {
+		t.Fatal("pod not marked for deletion at the 5s deadline under progression")
+	}
+}
