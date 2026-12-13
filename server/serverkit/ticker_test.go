@@ -158,7 +158,8 @@ func TestStopWithoutStart(t *testing.T) {
 }
 
 // TestNewTickerEntries checks which entries the App registers: the services
-// entry follows TickInterval, the Kubernetes one needs progression.
+// entry follows TickInterval, the Kubernetes one follows the data plane (taint
+// eviction ticks without progression).
 func TestNewTickerEntries(t *testing.T) {
 	cases := []struct {
 		name string
@@ -167,6 +168,7 @@ func TestNewTickerEntries(t *testing.T) {
 	}{
 		{"off by default", Config{}, 0},
 		{"services tick", Config{TickInterval: time.Second}, 1},
+		{"k8s without progression", Config{K8sPort: "0"}, 1},
 		{"k8s progression", Config{K8sProgression: true, K8sPort: "0"}, 1},
 		{"both", Config{TickInterval: time.Second, K8sProgression: true, K8sPort: "0"}, 2},
 	}

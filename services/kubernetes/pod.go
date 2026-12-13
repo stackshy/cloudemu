@@ -161,12 +161,14 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 	}
 
 	pod := in
+	addDefaultTolerationSeconds(&pod.Spec)
 	s.materializeNewPodLocked(&pod)
 
 	s.pods[key] = &pod
 	// A new Pod may satisfy a Service selector, so refresh endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
+	s.processNoExecuteLocked()
 	writeJSON(w, http.StatusCreated, &pod)
 }
 
@@ -476,33 +478,39 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	// Finalizer-gated deletion: a Pod with finalizers goes Terminating and is
-	// removed only when the last finalizer is dropped via update/patch.
+	s.deletePodLocked(pod)
+	writeJSON(w, http.StatusOK, pod.DeepCopy())
+}
+
+// deletePodLocked is the one Pod deletion path shared by the API delete and the
+// taint-eviction controller. A Pod with finalizers goes Terminating and is
+// removed only when the last finalizer is dropped; with lifecycle progression
+// on, a delete puts the Pod into a staged Terminating state reaped by a later
+// Tick(); otherwise it is removed at once, releasing its quota and refreshing
+// Service endpoints. Callers hold s.mu.
+func (s *ClusterState) deletePodLocked(pod *corev1.Pod) {
+	namespace := pod.Namespace
+
 	if s.markForDeletion(&pod.ObjectMeta) {
 		pod.ResourceVersion = s.nextClusterRVLocked()
 		s.wPods.publish(EventModified, namespace, *pod.DeepCopy())
-		writeJSON(w, http.StatusOK, pod.DeepCopy())
 
 		return
 	}
 
-	// With lifecycle progression on, a delete puts the Pod into a staged
-	// Terminating state reaped by a later Tick(), rather than vanishing at once.
 	if s.lifecycleProgression && pod.DeletionTimestamp == nil {
 		s.beginTerminatingLocked(pod)
 		s.resyncEndpointsForNamespaceLocked(namespace)
-		writeJSON(w, http.StatusOK, pod.DeepCopy())
 
 		return
 	}
 
-	delete(s.pods, key)
+	delete(s.pods, podKey(namespace, pod.Name))
 	// A quota-counted Pod going away must drop status.used back to the live count.
 	s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 	// A Service may have been pointing at this Pod, so refresh its endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
-	writeJSON(w, http.StatusOK, pod.DeepCopy())
 }
 
 func podKey(namespace, name string) string {

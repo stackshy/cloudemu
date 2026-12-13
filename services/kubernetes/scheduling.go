@@ -13,10 +13,9 @@ package kubernetes
 //     minimization pick the best node deterministically (stable tie-break by
 //     node name), replacing naive first-fit with score-then-lowest-name.
 //
-// tolerationSeconds and live NoExecute taint-based eviction (evicting an
-// already-running Pod after its toleration expires) need a background eviction
-// controller loop and remain a deferred follow-up; only schedule-time taint
-// admission (podToleratesTaints, in node.go) is modeled here.
+// Schedule-time taint admission is podToleratesTaints (node.go); live NoExecute
+// eviction of already-running Pods and tolerationSeconds are in
+// taint_eviction.go.
 
 import (
 	"math"
