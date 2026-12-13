@@ -177,3 +177,22 @@ func TestEventsPersistRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Cache cluster created", evs[0].Message)
 }
+
+func TestDescribeEventsScaleDownRecordsNothing(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "mc", Engine: "memcached", NumCacheNodes: 3})
+	require.NoError(t, err)
+
+	before, _, err := m.DescribeEvents(ctx, driver.DescribeEventsInput{SourceType: "cache-cluster", SourceIdentifier: "mc"})
+	require.NoError(t, err)
+
+	_, err = m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "mc", NumCacheNodes: 1})
+	require.NoError(t, err)
+
+	after, _, err := m.DescribeEvents(ctx, driver.DescribeEventsInput{SourceType: "cache-cluster", SourceIdentifier: "mc"})
+	require.NoError(t, err)
+	assert.Equal(t, messages(before), messages(after))
+	assert.NotContains(t, messages(after), "Increasing number of requested nodes")
+}

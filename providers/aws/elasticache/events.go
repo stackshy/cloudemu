@@ -92,9 +92,10 @@ func (m *Mock) recordClusterCreated(name, arn string, nodes int) {
 	}
 }
 
-// recordModifyEvents records a node-count change (Memcached scaling).
+// recordModifyEvents records a Memcached node-count increase. A decrease has no
+// documented message, so it records nothing.
 func (m *Mock) recordModifyEvents(name, arn, engine string, before, after int) {
-	if engine != engineMemcached || before == after {
+	if engine != engineMemcached || after <= before {
 		return
 	}
 
