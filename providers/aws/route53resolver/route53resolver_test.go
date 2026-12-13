@@ -348,8 +348,9 @@ func TestFirewallDomainOps(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), got.DomainCount)
 
-	_, err = m.ImportFirewallDomains(ctx, dl.ID, domainOpReplace, "s3://x")
+	imp, err := m.ImportFirewallDomains(ctx, dl.ID, domainOpReplace, "s3://x/y")
 	require.NoError(t, err)
+	assert.Equal(t, fwStatusImportFailed, imp.Status)
 
 	del, err := m.DeleteFirewallDomainList(ctx, dl.ID)
 	require.NoError(t, err)
