@@ -177,8 +177,9 @@ func TestReferences(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"m1"}, ids)
 
-	_, ok = metricmath.References("FILL(m1, 0)")
-	assert.False(t, ok)
+	ids, ok = metricmath.References("FILL(m1, 0) + SUM([m2, m3])")
+	require.True(t, ok)
+	assert.Equal(t, []string{"m1", "m2", "m3"}, ids)
 
 	_, ok = metricmath.References("m1 +")
 	assert.False(t, ok)
