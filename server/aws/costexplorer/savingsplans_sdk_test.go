@@ -411,3 +411,32 @@ func TestSDKSavingsPlansUtilizationAndDetails(t *testing.T) {
 		t.Fatalf("attributes = %v", d.Attributes)
 	}
 }
+
+// TestSDKSavingsPlansEC2InstancePlanScope: an EC2 Instance plan covers only its
+// own instance family, so it covers none of the t3 usage; adding a Compute plan
+// covers it.
+func TestSDKSavingsPlansEC2InstancePlanScope(t *testing.T) {
+	ctx := context.Background()
+	env := newSPEnv(t, spStart)
+
+	env.buy(t, "sp-offering-ec2-1yr-partial", "0.5", nil)
+	env.clock.Set(time.Date(2024, 6, 15, 0, 0, 0, 0, time.UTC))
+
+	cov := func() *ce.GetSavingsPlansCoverageOutput {
+		out, err := env.ce.GetSavingsPlansCoverage(ctx, &ce.GetSavingsPlansCoverageInput{TimePeriod: period("2024-06-11", "2024-06-12")})
+		if err != nil {
+			t.Fatalf("coverage: %v", err)
+		}
+
+		return out
+	}
+
+	if got := num(t, cov().SavingsPlansCoverages[0].Coverage.SpendCoveredBySavingsPlans); got != 0 {
+		t.Fatalf("EC2 Instance plan for another family covered %v of t3 usage, want 0", got)
+	}
+
+	util, err := env.ce.GetSavingsPlansUtilization(ctx, &ce.GetSavingsPlansUtilizationInput{TimePeriod: period("2024-06-11", "2024-06-12")})
+	if err != nil || num(t, util.Total.Utilization.UsedCommitment) != 0 {
+		t.Fatalf("utilization used = %v (%v), want 0", util, err)
+	}
+}

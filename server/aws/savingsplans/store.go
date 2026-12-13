@@ -478,8 +478,13 @@ func (p *savingsPlan) commitment() (cost.Commitment, bool) {
 		cost.AttrPaymentOption: cePaymentOption(p.PaymentOption),
 	}
 
+	var family, region string
+
 	if p.EC2Family != "" {
 		attrs[cost.AttrInstanceFamily] = p.EC2Family
+		// An EC2 Instance plan only covers its family in its region; Compute
+		// plans are unrestricted.
+		family, region = p.EC2Family, p.Region
 	}
 
 	if p.Upfront != "" {
@@ -494,6 +499,8 @@ func (p *savingsPlan) commitment() (cost.Commitment, bool) {
 		HourlyCommitmentUSD: hourly,
 		Start:               p.Start,
 		End:                 p.End,
+		InstanceFamily:      family,
+		Region:              region,
 		Attributes:          attrs,
 	}, true
 }
