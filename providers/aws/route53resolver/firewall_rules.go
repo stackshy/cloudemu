@@ -163,7 +163,9 @@ func (m *Mock) DeleteFirewallRule(
 	return m.deleteRuleLocked(groupID, domainListID, qtype)
 }
 
-func (m *Mock) ListFirewallRules(_ context.Context, groupID string) ([]driver.FirewallRule, error) {
+func (m *Mock) ListFirewallRules(
+	_ context.Context, groupID string, o driver.ListOptions,
+) ([]driver.FirewallRule, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -189,7 +191,7 @@ func (m *Mock) ListFirewallRules(_ context.Context, groupID string) ([]driver.Fi
 		return out[i].Qtype < out[j].Qtype
 	})
 
-	return out, nil
+	return paginate(out, o, boundsDefault)
 }
 
 // BatchCreateFirewallRules is atomic: it validates every entry (group exists,
