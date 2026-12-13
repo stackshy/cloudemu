@@ -97,7 +97,10 @@ func (m *Mock) DeleteDatabase(_ context.Context, name string) error {
 func (m *Mock) ListDatabases(_ context.Context, page driver.Page) (databases []driver.Database, nextToken string, err error) {
 	stored := m.databases.SortedValues()
 
-	start, end, next := paginate(len(stored), page)
+	start, end, next, perr := paginate(len(stored), page)
+	if perr != nil {
+		return nil, "", perr
+	}
 
 	out := make([]driver.Database, 0, end-start)
 	for i := start; i < end; i++ {

@@ -20816,6 +20816,9 @@
     "interface": "Timestream",
     "operations": [
       {
+        "name": "CreateBatchLoadTask"
+      },
+      {
         "name": "CreateDatabase"
       },
       {
@@ -20828,10 +20831,16 @@
         "name": "DeleteTable"
       },
       {
+        "name": "DescribeBatchLoadTask"
+      },
+      {
         "name": "DescribeDatabase"
       },
       {
         "name": "DescribeTable"
+      },
+      {
+        "name": "ListBatchLoadTasks"
       },
       {
         "name": "ListDatabases"
@@ -20841,6 +20850,9 @@
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ResumeBatchLoadTask"
       },
       {
         "name": "TagResource"
@@ -20853,6 +20865,9 @@
       },
       {
         "name": "UpdateTable"
+      },
+      {
+        "name": "WriteRecords"
       }
     ],
     "providers": {
