@@ -18615,6 +18615,10 @@
     "interface": "SecureSourceManager",
     "operations": [
       {
+        "name": "CreateBranchRule",
+        "doc": "CreateBranchRule creates a branch rule under an existing repository"
+      },
+      {
         "name": "CreateInstance",
         "doc": "CreateInstance provisions a new instance and returns its completed LRO."
       },
@@ -18623,12 +18627,20 @@
         "doc": "CreateRepository provisions a new repository and returns its completed LRO."
       },
       {
+        "name": "DeleteBranchRule",
+        "doc": "DeleteBranchRule removes a branch rule; a missing one is NotFound unless"
+      },
+      {
         "name": "DeleteInstance",
         "doc": "DeleteInstance removes an instance and returns its completed LRO. While"
       },
       {
         "name": "DeleteRepository",
         "doc": "DeleteRepository removes a repository and returns its completed LRO."
+      },
+      {
+        "name": "GetBranchRule",
+        "doc": "GetBranchRule returns a branch rule by identity."
       },
       {
         "name": "GetInstance",
@@ -18643,12 +18655,20 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "ListBranchRules",
+        "doc": "ListBranchRules returns the branch rules of one repository."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project+location."
       },
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "PatchBranchRule",
+        "doc": "PatchBranchRule applies a masked update. A body etag that differs from the"
       },
       {
         "name": "PatchRepository",

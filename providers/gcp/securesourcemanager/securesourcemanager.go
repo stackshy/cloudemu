@@ -1,7 +1,7 @@
 // Package securesourcemanager provides an in-memory mock of the Google Secure
 // Source Manager control plane (securesourcemanager.googleapis.com/v1). It
-// models instances and repositories and the long-running operations their
-// mutating RPCs return. It is control-plane only: branch rules, hooks, and any
+// models instances, repositories, branch rules and the long-running operations their
+// mutating RPCs return. It is control-plane only: hooks and any
 // real git hosting (the data plane) are out of scope. IAM policies are served
 // by the wire layer's shared resource IAM store.
 package securesourcemanager
@@ -37,6 +37,7 @@ type Mock struct {
 
 	instances    *memstore.Store[ssmdriver.Resource]
 	repositories *memstore.Store[ssmdriver.Resource]
+	branchRules  *memstore.Store[ssmdriver.Resource]
 	operations   *memstore.Store[ssmdriver.Operation]
 
 	opSeq atomic.Uint64
@@ -48,6 +49,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		instances:    memstore.New[ssmdriver.Resource](),
 		repositories: memstore.New[ssmdriver.Resource](),
+		branchRules:  memstore.New[ssmdriver.Resource](),
 		operations:   memstore.New[ssmdriver.Operation](),
 		opts:         opts,
 	}
@@ -234,6 +236,7 @@ func (m *Mock) DeleteInstance(_ context.Context, project, location, id string, f
 
 	for _, k := range hosted {
 		m.repositories.Delete(k)
+		m.deleteRulesUnder(k)
 	}
 
 	m.instances.Delete(key)
@@ -265,9 +268,20 @@ func (m *Mock) PatchRepository(_ context.Context, cfg *ssmdriver.Config, mask []
 	return m.patch(m.repositories, repositoriesColl, cfg, mask)
 }
 
-// DeleteRepository removes a repository.
+// DeleteRepository removes a repository and its branch rules.
 func (m *Mock) DeleteRepository(_ context.Context, project, location, id string) (*ssmdriver.Operation, error) {
-	return m.del(m.repositories, repositoriesColl, project, location, id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := resourceName(repositoriesColl, project, location, id)
+	if !m.repositories.Has(key) {
+		return nil, notFoundErr(repositoriesColl, project, location, id)
+	}
+
+	m.repositories.Delete(key)
+	m.deleteRulesUnder(key)
+
+	return m.newOp(project, location, "delete", key), nil
 }
 
 // GetOperation returns a (done) long-running operation by name. An unknown name
