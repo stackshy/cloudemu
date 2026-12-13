@@ -408,3 +408,33 @@ func TestUpdateProtectionRacingCreateStaysConsistent(t *testing.T) {
 		t.Fatal("update/create race hung")
 	}
 }
+
+func TestDeleteReplicationConfigurationByDestinationID(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	src, dst, other := mkFS(t, m, "s"), mkFS(t, m, "d"), mkFS(t, m, "o")
+	disable(t, m, dst)
+
+	if _, err := m.CreateReplicationConfiguration(ctx, src, []driver.DestinationToCreate{{FileSystemID: dst}}); err != nil {
+		t.Fatal(err)
+	}
+
+	err := m.DeleteReplicationConfiguration(ctx, other)
+	wantKind(t, err, driver.KindReplication, errors.IsNotFound)
+
+	err = m.DeleteReplicationConfiguration(ctx, "fs-missing")
+	wantKind(t, err, driver.KindFileSystem, errors.IsNotFound)
+
+	if err = m.DeleteReplicationConfiguration(ctx, dst); err != nil {
+		t.Fatalf("delete via destination id: %v", err)
+	}
+
+	assertNoReplication(t, m, src)
+
+	if got := protectionOf(t, m, dst); got != driver.ProtectionEnabled {
+		t.Fatalf("destination protection = %s, want ENABLED", got)
+	}
+
+	err = m.DeleteReplicationConfiguration(ctx, dst)
+	wantKind(t, err, driver.KindReplication, errors.IsNotFound)
+}

@@ -188,26 +188,63 @@ func (m *Mock) CreateReplicationConfiguration(
 	return &out, nil
 }
 
-// DeleteReplicationConfiguration removes a source file system's replication.
-func (m *Mock) DeleteReplicationConfiguration(_ context.Context, sourceFileSystemID string) error {
+// DeleteReplicationConfiguration removes a replication configuration and returns
+// its destination to ENABLED protection. The API member is the source file
+// system id, but the EFS user guide says the configuration can be deleted "from
+// either the source or the destination file system"
+// (https://docs.aws.amazon.com/efs/latest/ug/delete-replications.html), so the id
+// of a local destination is resolved to the replication it belongs to.
+func (m *Mock) DeleteReplicationConfiguration(_ context.Context, fileSystemID string) error {
 	m.replMu.Lock()
 	defer m.replMu.Unlock()
 
-	fd, ok := m.getFS(sourceFileSystemID)
-	if !ok {
-		return notFound(driver.KindFileSystem, "file system %q not found", sourceFileSystemID)
+	if _, ok := m.getFS(fileSystemID); !ok {
+		return notFound(driver.KindFileSystem, "file system %q not found", fileSystemID)
+	}
+
+	fd := m.replicationOwner(fileSystemID)
+	if fd == nil {
+		return notFound(driver.KindReplication, "no replication configuration for file system %q", fileSystemID)
 	}
 
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 
 	if fd.replication == nil {
-		return notFound(driver.KindReplication, "no replication configuration for file system %q", sourceFileSystemID)
+		return notFound(driver.KindReplication, "no replication configuration for file system %q", fileSystemID)
 	}
 
 	m.releaseDestinationsLocked(fd.replication)
 
 	fd.replication = nil
+
+	return nil
+}
+
+// replicationOwner returns the source file system whose replication configuration
+// has fileSystemID as its source or as a destination, or nil. Callers hold
+// replMu and no file system lock.
+func (m *Mock) replicationOwner(fileSystemID string) *fsData {
+	for _, fd := range m.fileSystems.All() {
+		fd.mu.RLock()
+		rc := fd.replication
+		owns := rc != nil && rc.SourceFileSystemID == fileSystemID
+
+		if rc != nil && !owns {
+			for i := range rc.Destinations {
+				if rc.Destinations[i].FileSystemID == fileSystemID {
+					owns = true
+
+					break
+				}
+			}
+		}
+		fd.mu.RUnlock()
+
+		if owns {
+			return fd
+		}
+	}
 
 	return nil
 }

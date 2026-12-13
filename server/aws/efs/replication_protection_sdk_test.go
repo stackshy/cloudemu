@@ -122,3 +122,38 @@ func TestSDKReplicationSourceAsDestinationAndMultiDestination(t *testing.T) {
 		t.Fatalf("2 destinations: want ValidationException 400, got %v", err)
 	}
 }
+
+func TestSDKDeleteReplicationConfigurationByDestination(t *testing.T) {
+	ctx := context.Background()
+	c := newEFSClient(t)
+	src, dst, other := sdkFS(t, c, "dd-src"), sdkFS(t, c, "dd-dst"), sdkFS(t, c, "dd-other")
+
+	if _, err := c.UpdateFileSystemProtection(ctx, &awsefs.UpdateFileSystemProtectionInput{
+		FileSystemId: dst, ReplicationOverwriteProtection: efstypes.ReplicationOverwriteProtectionDisabled,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := sdkCreateRepl(c, src, dst); err != nil {
+		t.Fatal(err)
+	}
+
+	var nf *efstypes.ReplicationNotFound
+
+	_, err := c.DeleteReplicationConfiguration(ctx, &awsefs.DeleteReplicationConfigurationInput{SourceFileSystemId: other})
+	if !errors.As(err, &nf) || sdkStatus(err) != http.StatusNotFound {
+		t.Fatalf("not in replication: want ReplicationNotFound 404, got %v", err)
+	}
+
+	if _, err = c.DeleteReplicationConfiguration(ctx, &awsefs.DeleteReplicationConfigurationInput{SourceFileSystemId: dst}); err != nil {
+		t.Fatalf("delete via destination id: %v", err)
+	}
+
+	if got := sdkProtection(t, c, dst); got != efstypes.ReplicationOverwriteProtectionEnabled {
+		t.Fatalf("destination protection = %s, want ENABLED", got)
+	}
+
+	if _, err = c.DescribeReplicationConfigurations(ctx, &awsefs.DescribeReplicationConfigurationsInput{FileSystemId: src}); !errors.As(err, &nf) {
+		t.Fatalf("source still has a replication: %v", err)
+	}
+}
