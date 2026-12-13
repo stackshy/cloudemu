@@ -29,6 +29,8 @@ type apiSnapshot struct {
 	SchemaSet    bool                       `json:"schemaSet,omitempty"`
 	SchemaStatus driver.SchemaStatus        `json:"schemaStatus,omitempty"`
 	Resolvers    map[string]driver.Resolver `json:"resolvers,omitempty"`
+	Functions    map[string]driver.Function `json:"functions,omitempty"`
+	Cache        *driver.APICache           `json:"cache,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppSync is
@@ -51,6 +53,8 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 			SchemaSet:    ad.schemaSet,
 			SchemaStatus: ad.schemaStatus,
 			Resolvers:    ad.resolvers,
+			Functions:    ad.functions,
+			Cache:        ad.cache,
 		}
 		ad.mu.RUnlock()
 	}
@@ -82,10 +86,16 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			schemaSet:    as.SchemaSet,
 			schemaStatus: as.SchemaStatus,
 			resolvers:    as.Resolvers,
+			functions:    as.Functions,
+			cache:        as.Cache,
 		}
 
 		if ad.resolvers == nil {
 			ad.resolvers = map[string]driver.Resolver{}
+		}
+
+		if ad.functions == nil {
+			ad.functions = map[string]driver.Function{}
 		}
 
 		if ad.dataSrcs == nil {

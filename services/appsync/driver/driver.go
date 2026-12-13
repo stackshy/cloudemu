@@ -161,6 +161,7 @@ type UpdateAPIKeyInput struct {
 // API keys, and resource tags.
 type AppSync interface {
 	SchemaAndResolvers
+	FunctionsAndCache
 
 	CreateGraphqlAPI(ctx context.Context, in *CreateGraphqlAPIInput) (*GraphqlAPI, error)
 	GetGraphqlAPI(ctx context.Context, apiID string) (*GraphqlAPI, error)

@@ -418,6 +418,8 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 	apiID := newAPIWithSchema(t, c, blogSchema)
 	addNoneSource(t, c, apiID, "none")
 
+	fn1, fn2, fn3 := newFunction(t, c, apiID, "f1"), newFunction(t, c, apiID, "f2"), newFunction(t, c, apiID, "f3")
+
 	code := "export function request(ctx) { return {}; }\nexport function response(ctx) { return ctx.prev.result; }"
 	rt := &astypes.AppSyncRuntime{Name: astypes.RuntimeNameAppsyncJs, RuntimeVersion: aws.String("1.0.0")}
 
@@ -425,7 +427,7 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 		_, err := c.CreateResolver(ctx, &awsappsync.CreateResolverInput{
 			ApiId: aws.String(apiID), TypeName: aws.String("Query"), FieldName: aws.String(f),
 			Kind: astypes.ResolverKindPipeline, Code: aws.String(code), Runtime: rt,
-			PipelineConfig: &astypes.PipelineConfig{Functions: []string{"fn-1", "fn-2"}},
+			PipelineConfig: &astypes.PipelineConfig{Functions: []string{fn1, fn2}},
 		})
 		if err != nil {
 			t.Fatalf("CreateResolver pipeline %s: %v", f, err)
@@ -435,7 +437,7 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 	_, err := c.CreateResolver(ctx, &awsappsync.CreateResolverInput{
 		ApiId: aws.String(apiID), TypeName: aws.String("Mutation"), FieldName: aws.String("putPost"),
 		Kind: astypes.ResolverKindPipeline, Code: aws.String(code), Runtime: rt,
-		PipelineConfig: &astypes.PipelineConfig{Functions: []string{"fn-2"}},
+		PipelineConfig: &astypes.PipelineConfig{Functions: []string{fn2}},
 	})
 	if err != nil {
 		t.Fatalf("CreateResolver pipeline: %v", err)
@@ -445,14 +447,14 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 		ApiId: aws.String(apiID), TypeName: aws.String("Query"), FieldName: aws.String("getPost"),
 	})
 	if err != nil || got.Resolver.Kind != astypes.ResolverKindPipeline ||
-		len(got.Resolver.PipelineConfig.Functions) != 2 || got.Resolver.PipelineConfig.Functions[0] != "fn-1" {
+		len(got.Resolver.PipelineConfig.Functions) != 2 || got.Resolver.PipelineConfig.Functions[0] != fn1 {
 		t.Fatalf("pipeline resolver = %+v, %v", got, err)
 	}
 
 	for _, tc := range []struct {
 		fn   string
 		want int
-	}{{"fn-1", 2}, {"fn-2", 3}, {"fn-3", 0}} {
+	}{{fn1, 2}, {fn2, 3}, {fn3, 0}} {
 		out, lerr := c.ListResolversByFunction(ctx, &awsappsync.ListResolversByFunctionInput{
 			ApiId: aws.String(apiID), FunctionId: aws.String(tc.fn),
 		})
@@ -462,14 +464,14 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 	}
 
 	page, err := c.ListResolversByFunction(ctx, &awsappsync.ListResolversByFunctionInput{
-		ApiId: aws.String(apiID), FunctionId: aws.String("fn-2"), MaxResults: 2,
+		ApiId: aws.String(apiID), FunctionId: aws.String(fn2), MaxResults: 2,
 	})
 	if err != nil || len(page.Resolvers) != 2 || page.NextToken == nil {
 		t.Fatalf("page 1 = %+v, %v", page, err)
 	}
 
 	rest, err := c.ListResolversByFunction(ctx, &awsappsync.ListResolversByFunctionInput{
-		ApiId: aws.String(apiID), FunctionId: aws.String("fn-2"), MaxResults: 2, NextToken: page.NextToken,
+		ApiId: aws.String(apiID), FunctionId: aws.String(fn2), MaxResults: 2, NextToken: page.NextToken,
 	})
 	if err != nil || len(rest.Resolvers) != 1 || rest.NextToken != nil {
 		t.Fatalf("page 2 = %+v, %v", rest, err)
@@ -486,4 +488,18 @@ func TestSDKResolversPipelineAndByFunction(t *testing.T) {
 		ApiId: aws.String("nope"), FunctionId: aws.String("fn-1"),
 	})
 	wantCode(t, err, "NotFoundException")
+}
+
+func newFunction(t *testing.T, c *awsappsync.Client, apiID, name string) string {
+	t.Helper()
+
+	out, err := c.CreateFunction(context.Background(), &awsappsync.CreateFunctionInput{
+		ApiId: aws.String(apiID), Name: aws.String(name), DataSourceName: aws.String("none"),
+		RequestMappingTemplate: aws.String("{}"), ResponseMappingTemplate: aws.String("$util.toJson($ctx.result)"),
+	})
+	if err != nil {
+		t.Fatalf("CreateFunction %s: %v", name, err)
+	}
+
+	return aws.ToString(out.FunctionConfiguration.FunctionId)
 }
