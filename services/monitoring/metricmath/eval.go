@@ -1,6 +1,10 @@
 package metricmath
 
-import "time"
+import (
+	"math"
+	"sort"
+	"time"
+)
 
 // result is either a scalar constant or a resolved time series.
 type result struct {
@@ -16,6 +20,10 @@ func (r result) asSeries() Series {
 		return r.series
 	}
 
+	if math.IsNaN(r.scalar) {
+		return Series{Timestamps: []time.Time{}, Values: []float64{}}
+	}
+
 	return Series{Timestamps: []time.Time{{}}, Values: []float64{r.scalar}}
 }
 
@@ -23,7 +31,12 @@ func (r result) asSeries() Series {
 // against every point of the other operand.
 func combine(op byte, left, right result) result {
 	if left.isScalar && right.isScalar {
-		return result{isScalar: true, scalar: applyOp(op, left.scalar, right.scalar)}
+		v, ok := applyOp(op, left.scalar, right.scalar)
+		if !ok {
+			v = math.NaN()
+		}
+
+		return result{isScalar: true, scalar: v}
 	}
 
 	if left.isScalar {
@@ -38,58 +51,83 @@ func combine(op byte, left, right result) result {
 }
 
 func scalarSeries(op byte, scalar float64, s Series, scalarLeft bool) result {
-	values := make([]float64, len(s.Values))
+	out := Series{Timestamps: make([]time.Time, 0, len(s.Values)), Values: make([]float64, 0, len(s.Values))}
 
 	for i, v := range s.Values {
+		var nv float64
+
+		var ok bool
+
 		if scalarLeft {
-			values[i] = applyOp(op, scalar, v)
+			nv, ok = applyOp(op, scalar, v)
 		} else {
-			values[i] = applyOp(op, v, scalar)
-		}
-	}
-
-	return result{series: Series{Timestamps: s.Timestamps, Values: values}}
-}
-
-// seriesSeries combines the points two series share a timestamp at. A point
-// with no partner is dropped, so a gap in one input never shifts the other.
-func seriesSeries(op byte, left, right Series) result {
-	rightAt := make(map[int64]float64, len(right.Timestamps))
-	for i, ts := range right.Timestamps {
-		rightAt[ts.UnixNano()] = right.Values[i]
-	}
-
-	out := Series{Timestamps: []time.Time{}, Values: []float64{}}
-
-	for i, ts := range left.Timestamps {
-		rv, ok := rightAt[ts.UnixNano()]
-		if !ok {
-			continue
+			nv, ok = applyOp(op, v, scalar)
 		}
 
-		out.Timestamps = append(out.Timestamps, ts)
-		out.Values = append(out.Values, applyOp(op, left.Values[i], rv))
+		if ok {
+			out.Timestamps = append(out.Timestamps, s.Timestamps[i])
+			out.Values = append(out.Values, nv)
+		}
 	}
 
 	return result{series: out}
 }
 
-func applyOp(op byte, a, b float64) float64 {
+// seriesSeries combines two series at every timestamp either has. A point
+// one of them lacks counts as 0, as the metric math reference says. A point
+// whose divisor is 0 is dropped.
+func seriesSeries(op byte, left, right Series) result {
+	leftAt := make(map[int64]float64, len(left.Timestamps))
+	for i, ts := range left.Timestamps {
+		leftAt[ts.UnixNano()] = left.Values[i]
+	}
+
+	rightAt := make(map[int64]float64, len(right.Timestamps))
+	for i, ts := range right.Timestamps {
+		rightAt[ts.UnixNano()] = right.Values[i]
+	}
+
+	seen := make(map[int64]bool, len(left.Timestamps)+len(right.Timestamps))
+	times := make([]time.Time, 0, len(seen))
+
+	for _, ts := range append(append([]time.Time{}, left.Timestamps...), right.Timestamps...) {
+		if !seen[ts.UnixNano()] {
+			seen[ts.UnixNano()] = true
+
+			times = append(times, ts)
+		}
+	}
+
+	sort.Slice(times, func(i, j int) bool { return times[i].Before(times[j]) })
+
+	out := Series{Timestamps: []time.Time{}, Values: []float64{}}
+
+	for _, ts := range times {
+		if v, ok := applyOp(op, leftAt[ts.UnixNano()], rightAt[ts.UnixNano()]); ok {
+			out.Timestamps = append(out.Timestamps, ts)
+			out.Values = append(out.Values, v)
+		}
+	}
+
+	return result{series: out}
+}
+
+func applyOp(op byte, a, b float64) (float64, bool) {
 	switch op {
 	case '+':
-		return a + b
+		return a + b, true
 	case '-':
-		return a - b
+		return a - b, true
 	case '*':
-		return a * b
+		return a * b, true
 	case '/':
 		if b == 0 {
-			return 0
+			return 0, false
 		}
 
-		return a / b
+		return a / b, true
 	default:
-		return 0
+		return 0, false
 	}
 }
 

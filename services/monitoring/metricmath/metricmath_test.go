@@ -62,7 +62,7 @@ func TestEvaluateExpressions(t *testing.T) {
 		{"ratio percent", "m1/m2*100", []float64{500, 500, 600}},
 		{"unary minus", "-m1", []float64{-10, -20, -30}},
 		{"scalar left", "100-m1", []float64{90, 80, 70}},
-		{"divide by zero", "m1/0", []float64{0, 0, 0}},
+		{"divide by zero drops the point", "m1/0", []float64{}},
 	}
 
 	for _, tc := range tests {
@@ -76,13 +76,17 @@ func TestEvaluateExpressions(t *testing.T) {
 			s, err := metricmath.New(queries, f.fetch).Resolve("e1")
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, s.Values)
-			assert.Equal(t, at(0, 1, 2), s.Timestamps)
+
+			if len(tc.want) > 0 {
+				assert.Equal(t, at(0, 1, 2), s.Timestamps)
+			}
 		})
 	}
 }
 
-// TestSeriesAlignByTimestamp: a gap in one input drops that point and does
-// not shift the later points onto the wrong partner.
+// TestSeriesAlignByTimestamp: a gap in one input does not shift the later
+// points onto the wrong partner. A missing point counts as 0, as in the
+// CloudWatch metric math reference.
 func TestSeriesAlignByTimestamp(t *testing.T) {
 	f := &fixedFetcher{series: map[string]metricmath.Series{
 		"Errors":   {Timestamps: at(0, 2), Values: []float64{5, 9}},
@@ -97,8 +101,8 @@ func TestSeriesAlignByTimestamp(t *testing.T) {
 
 	s, err := metricmath.New(queries, f.fetch).Resolve("rate")
 	require.NoError(t, err)
-	assert.Equal(t, at(0, 2), s.Timestamps)
-	assert.Equal(t, []float64{50, 30}, s.Values)
+	assert.Equal(t, at(0, 1, 2), s.Timestamps)
+	assert.Equal(t, []float64{50, 0, 30}, s.Values)
 }
 
 func TestEmptyResults(t *testing.T) {
