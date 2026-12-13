@@ -37,6 +37,7 @@ const (
 	messageStructureJSON  = "json"
 	defaultProtocolKey    = "default"
 	protocolSQS           = "sqs"
+	snsServicePrincipal   = "sns.amazonaws.com"
 	protocolLambda        = "lambda"
 	messageAttrTypeString = "String"
 )
@@ -108,6 +109,9 @@ func isValidProtocol(protocol string) bool {
 type SQSDeliverer interface {
 	DeliverExternal(ctx context.Context, queueARN, body string) error
 	DeliverExternalFIFO(ctx context.Context, queueARN, body, groupID, dedupID string) error
+	// DeliverFromService is DeliverExternalFIFO on behalf of an AWS service
+	// principal; the queue's resource policy is enforced under EnforceAuth.
+	DeliverFromService(ctx context.Context, queueARN, body, groupID, dedupID, service, sourceARN string) error
 }
 
 // LambdaInvoker asynchronously invokes a Lambda function by ARN with an SNS event
@@ -460,7 +464,13 @@ func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*dri
 
 	if requiresConfirmation(cfg.Protocol) {
 		sub.Status = statusPending
-		sub.ConfirmationToken = idgen.GenerateID("")
+
+		token, err := idgen.SNSConfirmationToken()
+		if err != nil {
+			return nil, errors.Newf(errors.Internal, "generate confirmation token: %v", err)
+		}
+
+		sub.ConfirmationToken = token
 	}
 
 	td.subscriptions.Set(arn, sub)
@@ -724,7 +734,7 @@ func (m *Mock) fanOutToSQS(ctx context.Context, td *topicData, msgID string, inp
 			body = envelope
 		}
 
-		m.deliverToSQS(ctx, sub.Endpoint, body, input)
+		m.deliverToSQS(ctx, sub.Endpoint, body, td.info.ResourceID, input)
 	}
 }
 
@@ -786,8 +796,9 @@ func (m *Mock) deliverToLambda(ctx context.Context, functionARN string, payload 
 // publish's FIFO group/dedup ids so a FIFO queue accepts it. A delivery failure
 // is recorded as an SNS metric rather than swallowed, so a real misconfiguration
 // (e.g. a FIFO target without a group id) is observable instead of a silent drop.
-func (m *Mock) deliverToSQS(ctx context.Context, queueARN, body string, input *driver.PublishInput) {
-	err := m.sqs.DeliverExternalFIFO(ctx, queueARN, body, input.MessageGroupID, input.MessageDeduplicationID)
+func (m *Mock) deliverToSQS(ctx context.Context, queueARN, body, topicARN string, input *driver.PublishInput) {
+	err := m.sqs.DeliverFromService(
+		ctx, queueARN, body, input.MessageGroupID, input.MessageDeduplicationID, snsServicePrincipal, topicARN)
 
 	metric := metricNotificationsDelivered
 	if err != nil {

@@ -117,6 +117,26 @@ type Mock struct {
 	mu         sync.RWMutex
 	esmInvoker EventSourceInvoker
 	monitoring mondriver.Monitoring
+	policyEval atomic.Pointer[PolicyEvaluator]
+}
+
+// accountARNPart is the 1-based index of the account id in a colon-split ARN
+// (arn:aws:sns:region:account:name).
+const accountARNPart = 5
+
+// PolicyEvaluator evaluates a resource-based policy for a call made by an AWS
+// service principal. The IAM mock satisfies it.
+type PolicyEvaluator interface {
+	EvaluateServicePolicy(
+		ctx context.Context, policy, service, action, resource string, cctx map[string]string,
+	) (allow, deny bool)
+}
+
+// SetPolicyEvaluator wires the evaluator used to enforce queue policies on
+// service deliveries under EnforceAuth. With EnforceAuth on and no evaluator
+// set, service deliveries are denied (fail closed).
+func (m *Mock) SetPolicyEvaluator(e PolicyEvaluator) {
+	m.policyEval.Store(&e)
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -166,19 +186,75 @@ func (m *Mock) DeliverExternal(ctx context.Context, queueARN, body string) error
 // so an SNS FIFO topic fanning out to a FIFO SQS queue must pass the group id
 // through; groupID/dedupID are empty for standard delivery.
 func (m *Mock) DeliverExternalFIFO(ctx context.Context, queueARN, body, groupID, dedupID string) error {
-	var url string
+	url, _, err := m.queueByARN(queueARN)
+	if err != nil {
+		return err
+	}
 
-	for _, qd := range m.queues.SortedValues() {
-		if qd.info.ARN == queueARN {
-			url = qd.info.URL
-			break
+	return m.sendExternal(ctx, url, body, groupID, dedupID)
+}
+
+// DeliverFromService is DeliverExternalFIFO for a message an AWS service
+// (service, e.g. "sns.amazonaws.com") sends on behalf of sourceARN. Under
+// EnforceAuth the queue's resource policy must allow sqs:SendMessage for that
+// service principal, as in real SQS, otherwise the message is dropped with
+// PermissionDenied. Without EnforceAuth no policy is consulted.
+func (m *Mock) DeliverFromService(
+	ctx context.Context, queueARN, body, groupID, dedupID, service, sourceARN string,
+) error {
+	url, policy, err := m.queueByARN(queueARN)
+	if err != nil {
+		return err
+	}
+
+	if m.opts.EnforceAuth {
+		if err := m.authorizeService(ctx, queueARN, policy, service, sourceARN); err != nil {
+			return err
 		}
 	}
 
-	if url == "" {
-		return errors.Newf(errors.NotFound, "no queue found for arn %q", queueARN)
+	return m.sendExternal(ctx, url, body, groupID, dedupID)
+}
+
+// authorizeService checks the queue policy for a service-principal send. A
+// missing evaluator fails closed.
+func (m *Mock) authorizeService(ctx context.Context, queueARN, policy, service, sourceARN string) error {
+	denied := errors.Newf(errors.PermissionDenied, "%s is not authorized to perform sqs:SendMessage on %s", service, queueARN)
+
+	ev := m.policyEval.Load()
+	if ev == nil || policy == "" {
+		return denied
 	}
 
+	cctx := map[string]string{"aws:SourceArn": sourceARN}
+	if parts := strings.Split(sourceARN, ":"); len(parts) > accountARNPart {
+		cctx["aws:SourceAccount"] = parts[accountARNPart-1]
+	}
+
+	allow, deny := (*ev).EvaluateServicePolicy(ctx, policy, service, "sqs:SendMessage", queueARN, cctx)
+	if deny || !allow {
+		return denied
+	}
+
+	return nil
+}
+
+// queueByARN returns the queue URL and stored resource policy for an ARN.
+func (m *Mock) queueByARN(queueARN string) (url, policy string, err error) {
+	for _, qd := range m.queues.SortedValues() {
+		if qd.info.ARN == queueARN {
+			qd.mu.Lock()
+			policy = qd.policy
+			qd.mu.Unlock()
+
+			return qd.info.URL, policy, nil
+		}
+	}
+
+	return "", "", errors.Newf(errors.NotFound, "no queue found for arn %q", queueARN)
+}
+
+func (m *Mock) sendExternal(ctx context.Context, url, body, groupID, dedupID string) error {
 	_, err := m.SendMessage(ctx, driver.SendMessageInput{
 		QueueURL:        url,
 		Body:            body,

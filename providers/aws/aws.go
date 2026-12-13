@@ -518,6 +518,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.CloudWatch.SetSNSPublisher(p.SNS)
 	// SNS -> SQS fan-out: publishes deliver to SQS-protocol subscriptions.
 	p.SNS.SetSQSDeliverer(p.SQS)
+	p.SQS.SetPolicyEvaluator(p.IAM)
 	// SNS -> Lambda fan-out: publishes invoke lambda-protocol subscriptions with
 	// the SNS Records event (reuses the shared InvokeExternal choke point).
 	p.SNS.SetLambdaInvoker(p.Lambda)
