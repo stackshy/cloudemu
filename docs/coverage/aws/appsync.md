@@ -3,21 +3,28 @@
 
 AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./README.md)
 
-## Operations (31)
+## Operations (41)
 
 | Operation | Description |
 | --- | --- |
+| `CreateAPICache` |  |
 | `CreateAPIKey` |  |
 | `CreateDataSource` |  |
+| `CreateFunction` |  |
 | `CreateGraphqlAPI` |  |
 | `CreateResolver` |  |
 | `CreateType` |  |
+| `DeleteAPICache` |  |
 | `DeleteAPIKey` |  |
 | `DeleteDataSource` |  |
+| `DeleteFunction` |  |
 | `DeleteGraphqlAPI` |  |
 | `DeleteResolver` |  |
 | `DeleteType` |  |
+| `FlushAPICache` |  |
+| `GetAPICache` |  |
 | `GetDataSource` |  |
+| `GetFunction` |  |
 | `GetGraphqlAPI` |  |
 | `GetIntrospectionSchema` |  |
 | `GetResolver` |  |
@@ -25,6 +32,7 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `GetType` |  |
 | `ListAPIKeys` |  |
 | `ListDataSources` |  |
+| `ListFunctions` |  |
 | `ListGraphqlAPIs` |  |
 | `ListResolvers` |  |
 | `ListResolversByFunction` |  |
@@ -33,8 +41,10 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `StartSchemaCreation` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
+| `UpdateAPICache` |  |
 | `UpdateAPIKey` |  |
 | `UpdateDataSource` |  |
+| `UpdateFunction` |  |
 | `UpdateGraphqlAPI` |  |
 | `UpdateResolver` |  |
 | `UpdateType` |  |
@@ -42,6 +52,23 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 ## Optional capabilities
 
 Discovered by type assertion; only some providers implement these.
+
+### FunctionsAndCache
+
+FunctionsAndCache is the pipeline-function and API-cache surface of AppSync.
+
+| Operation | Description |
+| --- | --- |
+| `CreateAPICache` |  |
+| `CreateFunction` |  |
+| `DeleteAPICache` |  |
+| `DeleteFunction` |  |
+| `FlushAPICache` |  |
+| `GetAPICache` |  |
+| `GetFunction` |  |
+| `ListFunctions` |  |
+| `UpdateAPICache` |  |
+| `UpdateFunction` |  |
 
 ### SchemaAndResolvers
 

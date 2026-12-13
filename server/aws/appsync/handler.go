@@ -39,6 +39,8 @@ const (
 	segTypes       = "types"
 	segFunctions   = "functions"
 	segResolvers   = "resolvers"
+	segAPICaches   = "ApiCaches"
+	segFlushCache  = "FlushCache"
 )
 
 // Response object keys shared by the schema and resolver handlers.
@@ -49,6 +51,11 @@ const (
 	keyResolver  = "resolver"
 	keyResolvers = "resolvers"
 	keyTypeName  = "typeName"
+	keyDataSrc   = "dataSourceName"
+	keyCode      = "code"
+	keyRuntime   = "runtime"
+	keyReqTmpl   = "requestMappingTemplate"
+	keyRespTmpl  = "responseMappingTemplate"
 )
 
 // Handler serves AWS AppSync requests against a driver.
@@ -132,6 +139,10 @@ func (h *Handler) serveAPIs(w http.ResponseWriter, r *http.Request, rest []strin
 		h.serveTypes(w, r, apiID, rest[2:])
 	case segFunctions:
 		h.serveFunctions(w, r, apiID, rest[2:])
+	case segAPICaches:
+		h.serveAPICache(w, r, apiID, rest[2:])
+	case segFlushCache:
+		h.flushAPICache(w, r, apiID)
 	default:
 		notFoundPath(w, r.URL.Path)
 	}
