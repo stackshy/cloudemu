@@ -30,6 +30,6 @@ CloudEmu is an in-memory testing library and does not handle production traffic,
 
 ## Best Practices for Users
 
-- Never use CloudEmu in production environments — it is designed for testing only
+- Never use CloudEmu in production environments — it is designed for local development and testing only
 - Do not commit real cloud credentials in test files
 - Keep your Go dependencies up to date with `go get -u ./...`
