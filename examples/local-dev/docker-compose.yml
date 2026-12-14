@@ -11,6 +11,8 @@ services:
     build: ./python
     depends_on:
       - cloudemu
+    # depends_on waits for the container, not the listener; retry until cloudemu is up.
+    restart: on-failure
     environment:
       AWS_ENDPOINT_URL: http://cloudemu:4566
       AWS_ACCESS_KEY_ID: test
