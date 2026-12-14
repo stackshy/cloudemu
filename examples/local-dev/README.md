@@ -39,6 +39,7 @@ See `local.env.example` and `production.env.example`. Recent AWS SDKs and the Te
 
 Notes from the examples:
 
+- S3 addressing: with `http://127.0.0.1:4566` every SDK works as is. With a hostname (`localhost`, or `cloudemu` inside compose) the Go and JS SDKs default to `bucket.host` names that do not resolve, so the Node app switches to path-style when `AWS_ENDPOINT_URL` is set. boto3 uses path-style for custom endpoints on its own.
 - Node: S3 uses `forcePathStyle` when an endpoint is set, because a local endpoint has no per-bucket DNS names. The SQS client sets `useQueueUrlAsEndpoint: false` so it keeps using `AWS_ENDPOINT_URL` rather than the host inside the returned queue URL.
 - Terraform: the three `skip_*` settings in `terraform/main.tf` are only needed locally, since there is no real STS or metadata service. Remove them for production.
 
@@ -55,5 +56,5 @@ Notes from the examples:
 ## Don't
 
 - Don't write a `_test.go` file to integrate with cloudemu. Run the server and use your real code.
-- Don't import the cloudemu Go module into the application. It is only needed to embed cloudemu in Go tests.
+- Don't import the cloudemu Go module into the application. It is only for Go code that embeds cloudemu in-process (Go unit tests).
 - Don't mock the SDK clients. Point them at the endpoint instead.
