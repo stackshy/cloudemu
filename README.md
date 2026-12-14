@@ -5,14 +5,14 @@
   </picture>
 </p>
 
-<p align="center">In-memory emulator for the AWS, Azure and GCP APIs. Run it as a local server or embed it in Go tests.</p>
+<p align="center">A local emulator for the AWS, Azure, GCP, OCI and Kubernetes APIs. Run one container, point your app, SDK, CLI or Terraform at it.</p>
 
 <p align="center">
   <a href="https://github.com/stackshy/cloudemu/pkgs/container/cloudemu"><img src="https://img.shields.io/badge/docker-ghcr.io%2Fstackshy%2Fcloudemu-2496ED?logo=docker&logoColor=white" alt="Docker Image"></a>
   <a href="https://pkg.go.dev/github.com/stackshy/cloudemu/v2"><img src="https://pkg.go.dev/badge/github.com/stackshy/cloudemu/v2.svg" alt="Go Reference"></a>
   <a href="https://goreportcard.com/report/github.com/stackshy/cloudemu/v2"><img src="https://goreportcard.com/badge/github.com/stackshy/cloudemu/v2" alt="Go Report Card"></a>
   <a href="https://github.com/stackshy/cloudemu/blob/development/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue.svg" alt="MIT License"></a>
-  <img src="https://img.shields.io/badge/providers-AWS_|_Azure_|_GCP-orange" alt="Providers">
+  <img src="https://img.shields.io/badge/providers-AWS_|_Azure_|_GCP_|_OCI_|_Kubernetes-orange" alt="Providers">
 </p>
 
 <p align="center">
@@ -21,9 +21,18 @@
 
 ---
 
-cloudemu serves the AWS, Azure and GCP APIs from memory. You point the normal SDK or CLI (any language) at a local endpoint and your code runs unchanged. You don't need a cloud account or network access, and nothing is billed. State is deterministic and can be reset between tests.
+cloudemu is a local cloud for development. It serves the AWS, Azure, GCP, OCI and Kubernetes APIs from memory, in one process. You run it once (`docker run` or `cloudemu serve`), point your normal SDK, CLI or Terraform (any language) at its endpoint, and your app runs unchanged. You don't need a cloud account or network access, and nothing is billed. State is deterministic and can be reset at any time.
 
 It emulates the API surface your code calls. It does not create real infrastructure.
+
+Coming from LocalStack? cloudemu serves AWS on the same port, 4566, and also covers Azure, GCP, OCI and Kubernetes.
+
+> **For AI agents and integrators.** Using cloudemu in an app means running it as a server and changing only configuration:
+> 1. Start it: `docker run -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:latest` (or `cloudemu serve`). AWS is on 4566, Azure 4568, GCP 4569 and Kubernetes 4570. OCI is opt-in: add `-p 4571:4571` and `serve --host 0.0.0.0 --providers aws,azure,gcp,oci`.
+> 2. Point the app's existing SDK clients at it through config or env vars, for example `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with dummy credentials (`AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`). In production the same variables are unset or point at the real cloud, so the code path does not change.
+> 3. Run the app the way it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
+>
+> Do not add a `_test.go` file, import the cloudemu Go module, or mock clients to integrate an app. The Go library mode below is only for Go unit tests written inside code that already imports cloudemu. A runnable example is in [examples/local-dev](examples/local-dev).
 
 ## Ways to run it
 
@@ -103,9 +112,9 @@ out, _ := client.GetObject(ctx, &s3.GetObjectInput{
 
 `kubectl apply -f deployment.yaml` works against the in-memory cluster. `curl -X POST http://127.0.0.1:4566/_cloudemu/reset` clears all state between tests. Flags and per-SDK setup are in [docs/standalone-server.md](docs/standalone-server.md).
 
-### Library mode (Go unit tests)
+### Library mode (optional, Go unit tests only)
 
-For Go unit tests, you can skip the server and run cloudemu in-process:
+If you are writing Go unit tests inside code that already imports cloudemu, you can skip the server and run it in-process. To integrate an existing app, use the server mode above instead.
 
 ```go
 cloud := cloudemu.NewAWS()
@@ -124,7 +133,7 @@ client.PutObject(ctx, &s3.PutObjectInput{ /* … */ }) // hits the in-memory bac
 
 ## Coverage
 
-76 AWS, 75 Azure and 55 GCP services (173 service interfaces, 3,700+ operations), plus an in-memory Kubernetes data plane. The full list is generated from the code and lives in [docs/coverage](docs/coverage/README.md). Some of what's there:
+77 AWS, 78 Azure, 57 GCP and 10 OCI services (179 service interfaces, 4,200+ operations), plus an in-memory Kubernetes data plane. The full list is generated from the code and lives in [docs/coverage](docs/coverage/README.md). Some of what's there:
 
 - Storage, compute, databases: S3/Blob/GCS, EC2/VMs/GCE, DynamoDB/Cosmos/Firestore, RDS/Aurora, Cloud SQL, Spanner, Bigtable
 - Serverless and containers: Lambda/Functions, App Runner, Cloud Run, ECS, Container Apps, and EKS/AKS/GKE with a Kubernetes API
