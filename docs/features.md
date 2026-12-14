@@ -6,7 +6,7 @@ Besides plain CRUD, CloudEmu reproduces a number of cloud behaviors so integrati
 
 ## 1. Auto-Metric Generation
 
-When you launch an instance with `RunInstances`, the compute mock pushes 5 metrics to the provider's monitoring service. The provider factory sets this up by connecting compute to monitoring with `SetMonitoring()`.
+When you launch an instance with `RunInstances`, the compute backend pushes 5 metrics to the provider's monitoring service. The provider factory sets this up by connecting compute to monitoring with `SetMonitoring()`.
 
 ### Metrics Pushed on RunInstances
 
@@ -53,7 +53,7 @@ On AWS, these follow the real CloudWatch taxonomy (namespace, metric name, dimen
 
 ## 2. Alarm Auto-Evaluation
 
-Each call to `PutMetricData` makes the monitoring mock evaluate every alarm that matches the affected namespace and metric name. The logic is in `evaluateAlarms()` in each monitoring mock.
+Each call to `PutMetricData` makes the monitoring backend evaluate every alarm that matches the affected namespace and metric name. The logic is in `evaluateAlarms()` in each monitoring backend.
 
 ### Evaluation Process
 
@@ -191,7 +191,7 @@ You can add GSIs to a table with a different partition key and an optional sort 
 
 ### Numeric-Aware Comparisons
 
-The `compareValues(a, b string)` helper in each database mock tries `strconv.ParseFloat` on both values. If both parse as numbers, it compares them numerically; otherwise it compares them as strings. All comparison operators in scan filters and query sort conditions use it.
+The `compareValues(a, b string)` helper in each database backend tries `strconv.ParseFloat` on both values. If both parse as numbers, it compares them numerically; otherwise it compares them as strings. All comparison operators in scan filters and query sort conditions use it.
 
 ### Query & Expression Grammar
 
@@ -571,7 +571,7 @@ Two properties matter:
   original: a restored EC2 instance keeps its `i-…` ID.
 
 Services are found by reflection (`internal/snapshot.Discover`, exposed per
-provider as `SnapshotServices()`), and each mock saves and restores itself via
+provider as `SnapshotServices()`), and each service backend saves and restores itself via
 the `internal/snapshot.Snapshottable` interface. The file on disk is a single
 readable JSON document covering every provider, which diffs cleanly in version
 control (schema version 5).
