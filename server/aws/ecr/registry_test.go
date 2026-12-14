@@ -231,6 +231,25 @@ func TestSDKECRPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
 	if aws.ToString(withRole.CustomRoleArn) != newRole {
 		t.Fatalf("UpdatePullThroughCacheRule did not store custom role, got %q", aws.ToString(withRole.CustomRoleArn))
 	}
+
+	// A role-only update must keep the stored credential.
+	const thirdRole = "arn:aws:iam::123456789012:role/ptc-3"
+
+	roleOnly, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CustomRoleArn:       aws.String(thirdRole),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (role only): %v", err)
+	}
+
+	if aws.ToString(roleOnly.CustomRoleArn) != thirdRole {
+		t.Fatalf("UpdatePullThroughCacheRule role-only did not store custom role, got %q", aws.ToString(roleOnly.CustomRoleArn))
+	}
+
+	if aws.ToString(roleOnly.CredentialArn) != "arn:aws:secretsmanager:us-east-1:123456789012:secret:x" {
+		t.Fatalf("UpdatePullThroughCacheRule role-only cleared credential, got %q", aws.ToString(roleOnly.CredentialArn))
+	}
 }
 
 // TestSDKECRRegistryScanningConfiguration exercises the
