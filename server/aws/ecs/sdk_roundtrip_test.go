@@ -526,6 +526,11 @@ func TestSDKEC2Placement(t *testing.T) {
 	if got := remainingResource(ci.ContainerInstances[0].RemainingResources, "CPU"); got != 1024-256 {
 		t.Fatalf("remaining CPU = %d, want %d", got, 1024-256)
 	}
+
+	// The placement is a change to the instance: seeded at version 1, now 2.
+	if ci.ContainerInstances[0].Version != 2 {
+		t.Fatalf("container instance version after placement = %d, want 2", ci.ContainerInstances[0].Version)
+	}
 }
 
 // remainingResource returns the integerValue of the named INTEGER resource.
@@ -853,6 +858,96 @@ func TestSDKTagRoundtrip(t *testing.T) {
 	}
 }
 
+// TestSDKRunTaskTagsRoundtrip guards that tags supplied to RunTask are
+// reflected both on DescribeTasks (which reads the task's own Tags field) and
+// ListTagsForResource (which reads the separate ARN-keyed tag store every
+// other ECS resource's TagResource/UntagResource/ListTagsForResource use).
+// RunTask storing tags only on the Task struct, without also registering
+// them in that store, left ListTagsForResource silently reporting no tags
+// for a task launched with --tags.
+func TestSDKRunTaskTagsRoundtrip(t *testing.T) {
+	client, cloud := newECSServer(t)
+	ctx := context.Background()
+
+	if _, err := client.CreateCluster(ctx, &awsecs.CreateClusterInput{ClusterName: aws.String("prod")}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	registerNginx(t, client, ctx)
+	cloud.ECS.SeedContainerInstance("prod", "i-0tags")
+
+	run, err := client.RunTask(ctx, &awsecs.RunTaskInput{
+		Cluster:        aws.String("prod"),
+		TaskDefinition: aws.String("web"),
+		Tags:           []ecstypes.Tag{{Key: aws.String("env"), Value: aws.String("prod")}},
+	})
+	if err != nil {
+		t.Fatalf("RunTask: %v", err)
+	}
+
+	if len(run.Tasks) != 1 {
+		t.Fatalf("RunTask = %d tasks, want 1", len(run.Tasks))
+	}
+
+	taskArn := aws.ToString(run.Tasks[0].TaskArn)
+
+	if len(run.Tasks[0].Tags) != 1 || aws.ToString(run.Tasks[0].Tags[0].Key) != "env" {
+		t.Fatalf("RunTask response tags = %+v, want [env=prod]", run.Tasks[0].Tags)
+	}
+
+	// ECS returns a task's tags only when the caller opts in via include=TAGS.
+	bare, err := client.DescribeTasks(ctx, &awsecs.DescribeTasksInput{
+		Cluster: aws.String("prod"),
+		Tasks:   []string{taskArn},
+	})
+	if err != nil {
+		t.Fatalf("DescribeTasks without include: %v", err)
+	}
+
+	if len(bare.Tasks) != 1 || len(bare.Tasks[0].Tags) != 0 {
+		t.Fatalf("DescribeTasks without include tags = %+v, want none", bare.Tasks)
+	}
+
+	desc, err := client.DescribeTasks(ctx, &awsecs.DescribeTasksInput{
+		Cluster: aws.String("prod"),
+		Tasks:   []string{taskArn},
+		Include: []ecstypes.TaskField{ecstypes.TaskFieldTags},
+	})
+	if err != nil {
+		t.Fatalf("DescribeTasks: %v", err)
+	}
+
+	if len(desc.Tasks) != 1 || len(desc.Tasks[0].Tags) != 1 || aws.ToString(desc.Tasks[0].Tags[0].Key) != "env" {
+		t.Fatalf("DescribeTasks tags = %+v, want [env=prod]", desc.Tasks[0].Tags)
+	}
+
+	list, err := client.ListTagsForResource(ctx, &awsecs.ListTagsForResourceInput{ResourceArn: aws.String(taskArn)})
+	if err != nil {
+		t.Fatalf("ListTagsForResource: %v", err)
+	}
+
+	if len(list.Tags) != 1 || aws.ToString(list.Tags[0].Key) != "env" || aws.ToString(list.Tags[0].Value) != "prod" {
+		t.Fatalf("ListTagsForResource(task) = %+v, want [env=prod]", list.Tags)
+	}
+
+	// TagResource must also reach the task, same as any other ECS resource.
+	if _, err = client.TagResource(ctx, &awsecs.TagResourceInput{
+		ResourceArn: aws.String(taskArn),
+		Tags:        []ecstypes.Tag{{Key: aws.String("team"), Value: aws.String("platform")}},
+	}); err != nil {
+		t.Fatalf("TagResource(task): %v", err)
+	}
+
+	list, err = client.ListTagsForResource(ctx, &awsecs.ListTagsForResourceInput{ResourceArn: aws.String(taskArn)})
+	if err != nil {
+		t.Fatalf("ListTagsForResource after TagResource: %v", err)
+	}
+
+	if len(list.Tags) != 2 {
+		t.Fatalf("ListTagsForResource(task) after TagResource = %d tags, want 2", len(list.Tags))
+	}
+}
+
 func TestSDKAccountSettingsRoundtrip(t *testing.T) {
 	client := newECSClient(t)
 	ctx := context.Background()
@@ -925,6 +1020,10 @@ func TestSDKContainerInstanceRoundtrip(t *testing.T) {
 
 	ciARN := aws.ToString(reg.ContainerInstance.ContainerInstanceArn)
 
+	if reg.ContainerInstance.Version != 1 {
+		t.Fatalf("Register version = %d, want 1", reg.ContainerInstance.Version)
+	}
+
 	listCI, err := client.ListContainerInstances(ctx, &awsecs.ListContainerInstancesInput{Cluster: aws.String("prod")})
 	if err != nil {
 		t.Fatalf("ListContainerInstances: %v", err)
@@ -946,6 +1045,10 @@ func TestSDKContainerInstanceRoundtrip(t *testing.T) {
 		t.Fatalf("DescribeContainerInstances = %d, want 1", len(descCI.ContainerInstances))
 	}
 
+	if descCI.ContainerInstances[0].Version != 1 {
+		t.Fatalf("Describe version = %d, want 1", descCI.ContainerInstances[0].Version)
+	}
+
 	upd, err := client.UpdateContainerInstancesState(ctx, &awsecs.UpdateContainerInstancesStateInput{
 		Cluster:            aws.String("prod"),
 		ContainerInstances: []string{ciARN, "i-missing"},
@@ -957,6 +1060,10 @@ func TestSDKContainerInstanceRoundtrip(t *testing.T) {
 
 	if len(upd.ContainerInstances) != 1 || aws.ToString(upd.ContainerInstances[0].Status) != "DRAINING" {
 		t.Fatalf("UpdateContainerInstancesState instances = %+v", upd.ContainerInstances)
+	}
+
+	if upd.ContainerInstances[0].Version != 2 {
+		t.Fatalf("Update version = %d, want 2", upd.ContainerInstances[0].Version)
 	}
 
 	if len(upd.Failures) != 1 {
@@ -1132,6 +1239,7 @@ func TestSDKExecuteCommand(t *testing.T) {
 
 	run, err := client.RunTask(ctx, &awsecs.RunTaskInput{
 		Cluster: aws.String("prod"), TaskDefinition: aws.String("web"), Count: aws.Int32(1),
+		EnableExecuteCommand: true,
 	})
 	if err != nil {
 		t.Fatalf("RunTask: %v", err)

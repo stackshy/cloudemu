@@ -8,13 +8,14 @@ import (
 // --- Enhanced fan-out consumers ---
 
 type registerConsumerRequest struct {
-	StreamARN    string `json:"StreamARN"`
-	ConsumerName string `json:"ConsumerName"`
+	StreamARN    string            `json:"StreamARN"`
+	ConsumerName string            `json:"ConsumerName"`
+	Tags         map[string]string `json:"Tags"`
 }
 
 func (h *Handler) registerConsumer(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *registerConsumerRequest) (any, error) {
-		c, err := h.kinesis.RegisterStreamConsumer(ctx, req.StreamARN, req.ConsumerName)
+		c, err := h.kinesis.RegisterStreamConsumer(ctx, req.StreamARN, req.ConsumerName, req.Tags)
 		if err != nil {
 			return nil, err
 		}
@@ -82,33 +83,62 @@ type monitoringRequest struct {
 
 func (h *Handler) enableMonitoring(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *monitoringRequest) (any, error) {
-		before, after, err := h.kinesis.EnableEnhancedMonitoring(ctx, req.StreamName, req.StreamARN, req.ShardLevelMetrics)
-		if err != nil {
-			return nil, err
-		}
-
-		return monitoringResponse(req.StreamName, req.StreamARN, before, after), nil
+		return h.setMonitoring(ctx, req, true)
 	})
 }
 
 func (h *Handler) disableMonitoring(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *monitoringRequest) (any, error) {
-		before, after, err := h.kinesis.DisableEnhancedMonitoring(ctx, req.StreamName, req.StreamARN, req.ShardLevelMetrics)
-		if err != nil {
-			return nil, err
-		}
-
-		return monitoringResponse(req.StreamName, req.StreamARN, before, after), nil
+		return h.setMonitoring(ctx, req, false)
 	})
 }
 
+// setMonitoring enables/disables shard-level metrics and builds the response,
+// resolving both StreamName and StreamARN from the stream itself so either
+// field is populated regardless of which identifier the request supplied.
+func (h *Handler) setMonitoring(ctx context.Context, req *monitoringRequest, enable bool) (any, error) {
+	var (
+		before, after []string
+		err           error
+	)
+
+	if enable {
+		before, after, err = h.kinesis.EnableEnhancedMonitoring(ctx, req.StreamName, req.StreamARN, req.ShardLevelMetrics)
+	} else {
+		before, after, err = h.kinesis.DisableEnhancedMonitoring(ctx, req.StreamName, req.StreamARN, req.ShardLevelMetrics)
+	}
+
+	if err != nil {
+		return nil, err
+	}
+
+	name, arn, err := h.resolveStreamIdentity(ctx, req.StreamName, req.StreamARN)
+	if err != nil {
+		return nil, err
+	}
+
+	return monitoringResponse(name, arn, before, after), nil
+}
+
 func monitoringResponse(name, arn string, before, after []string) map[string]any {
+	// Kinesis models both metric fields as a ShardLevelMetricsList, always
+	// serialized as an array (empty when no metrics), never null.
 	return map[string]any{
 		"StreamName":               name,
-		"CurrentShardLevelMetrics": before,
-		"DesiredShardLevelMetrics": after,
+		"CurrentShardLevelMetrics": nonNilMetrics(before),
+		"DesiredShardLevelMetrics": nonNilMetrics(after),
 		"StreamARN":                arn,
 	}
+}
+
+// nonNilMetrics coerces a nil metric slice to an empty slice so the wire emits
+// a JSON array ([]) rather than null.
+func nonNilMetrics(m []string) []string {
+	if m == nil {
+		return []string{}
+	}
+
+	return m
 }
 
 // --- Tags ---

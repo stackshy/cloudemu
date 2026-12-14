@@ -2,10 +2,13 @@ package loadbalancer
 
 import (
 	"context"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -580,4 +583,165 @@ func TestDeleteLBCascadesListeners(t *testing.T) {
 	listeners, err := m.DescribeListeners(ctx, newLBARN)
 	require.NoError(t, err)
 	assert.Empty(t, listeners)
+}
+
+// TestUpsertAzureLBBackendPoolConcurrent guards the sub-resource CRUD path
+// against lost updates: N goroutines each add a distinct pool to the SAME load
+// balancer. With a non-atomic Get()+Set() read-modify-write all but a handful
+// silently vanish; the store.Update path keeps every one. Run with -race.
+func TestUpsertAzureLBBackendPoolConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const rg, name = "rg1", "lb-concurrent-pools"
+
+	_, err := m.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, driver.AzureLoadBalancer{
+		Location: "eastus", SKUName: "Standard",
+	})
+	require.NoError(t, err)
+
+	const n = 50
+
+	var wg sync.WaitGroup
+
+	wg.Add(n)
+
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			defer wg.Done()
+
+			_, upErr := m.UpsertAzureLBBackendPool(ctx, rg, name, fmt.Sprintf("pool-%d", i))
+			assert.NoError(t, upErr)
+		}(i)
+	}
+
+	wg.Wait()
+
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	require.NoError(t, err)
+	assert.Len(t, lb.BackendPools, n, "every concurrently-added backend pool must survive")
+}
+
+// TestUpsertAzureLBNatRuleConcurrent is the NAT-rule twin of the backend-pool
+// concurrency guard above.
+func TestUpsertAzureLBNatRuleConcurrent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const rg, name, frontend = "rg1", "lb-concurrent-nat", "fe1"
+
+	_, err := m.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, driver.AzureLoadBalancer{
+		Location:  "eastus",
+		SKUName:   "Standard",
+		Frontends: []driver.AzureLBFrontend{{Name: frontend, PrivateIPAddress: "10.0.0.4"}},
+	})
+	require.NoError(t, err)
+
+	const n = 50
+
+	var wg sync.WaitGroup
+
+	wg.Add(n)
+
+	for i := 0; i < n; i++ {
+		go func(i int) {
+			defer wg.Done()
+
+			_, upErr := m.UpsertAzureLBNatRule(ctx, rg, name, fmt.Sprintf("nat-%d", i), driver.AzureLBNatRule{
+				Protocol:     "Tcp",
+				FrontendPort: 1000 + i,
+				BackendPort:  22,
+				FrontendName: frontend,
+			})
+			assert.NoError(t, upErr)
+		}(i)
+	}
+
+	wg.Wait()
+
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	require.NoError(t, err)
+	assert.Len(t, lb.NatRules, n, "every concurrently-added inbound NAT rule must survive")
+}
+
+// TestDeleteAzureLBBackendPoolInUseByRule proves the standalone backend-pool
+// DELETE rejects a pool still referenced by a load balancing rule instead of
+// silently leaving the rule pointing at a pool that no longer exists. The
+// whole-LB PUT path rejects this via validateAzureLB, but a standalone DELETE
+// bypasses that validation entirely, so the driver itself must guard it.
+func TestDeleteAzureLBBackendPoolInUseByRule(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const rg, name = "rg1", "lb-pool-inuse"
+
+	_, err := m.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, driver.AzureLoadBalancer{
+		Location:     "eastus",
+		SKUName:      "Standard",
+		Frontends:    []driver.AzureLBFrontend{{Name: "fe1", PrivateIPAddress: "10.0.0.4"}},
+		BackendPools: []string{"pool-a"},
+		Rules: []driver.AzureLBRule{{
+			Name: "rule-1", Protocol: "Tcp", FrontendPort: 80, BackendPort: 80,
+			FrontendName: "fe1", BackendPoolName: "pool-a",
+		}},
+	})
+	require.NoError(t, err)
+
+	err = m.DeleteAzureLBBackendPool(ctx, rg, name, "pool-a")
+	require.Error(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v", err)
+
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	require.NoError(t, err)
+	assert.Contains(t, lb.BackendPools, "pool-a", "pool referenced by a rule must survive the rejected delete")
+}
+
+// TestDeleteAzureLBBackendPoolInUseByOutboundRule is the outbound-rule twin of
+// the load-balancing-rule guard above.
+func TestDeleteAzureLBBackendPoolInUseByOutboundRule(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const rg, name = "rg1", "lb-pool-inuse-outbound"
+
+	_, err := m.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, driver.AzureLoadBalancer{
+		Location:     "eastus",
+		SKUName:      "Standard",
+		Frontends:    []driver.AzureLBFrontend{{Name: "fe1", PrivateIPAddress: "10.0.0.4"}},
+		BackendPools: []string{"pool-a"},
+		OutboundRules: []driver.AzureLBOutboundRule{{
+			Name: "out-1", Protocol: "All", BackendPoolName: "pool-a", FrontendNames: []string{"fe1"},
+		}},
+	})
+	require.NoError(t, err)
+
+	err = m.DeleteAzureLBBackendPool(ctx, rg, name, "pool-a")
+	require.Error(t, err)
+	assert.True(t, cerrors.IsFailedPrecondition(err), "got %v", err)
+
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	require.NoError(t, err)
+	assert.Contains(t, lb.BackendPools, "pool-a", "pool referenced by an outbound rule must survive the rejected delete")
+}
+
+// TestDeleteAzureLBBackendPoolUnreferencedSucceeds proves the guard does not
+// false-positive: a pool with no rule or outbound rule pointing at it deletes
+// cleanly.
+func TestDeleteAzureLBBackendPoolUnreferencedSucceeds(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	const rg, name = "rg1", "lb-pool-free"
+
+	_, err := m.CreateOrUpdateAzureLoadBalancer(ctx, rg, name, driver.AzureLoadBalancer{
+		Location: "eastus", SKUName: "Standard", BackendPools: []string{"pool-a", "pool-b"},
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, m.DeleteAzureLBBackendPool(ctx, rg, name, "pool-a"))
+
+	lb, err := m.GetAzureLoadBalancer(ctx, rg, name)
+	require.NoError(t, err)
+	assert.NotContains(t, lb.BackendPools, "pool-a")
+	assert.Contains(t, lb.BackendPools, "pool-b")
 }

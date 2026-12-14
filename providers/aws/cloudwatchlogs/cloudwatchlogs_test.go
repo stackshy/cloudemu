@@ -7,13 +7,26 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
+// testClockStart is the FakeClock start every provider test mock uses.
+func testClockStart() time.Time {
+	return time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+}
+
+// testEventTime is a base timestamp for test events: three hours before the
+// mock clock, so offsets of up to a few hours stay inside the PutLogEvents
+// ingest window (no more than 14 days old, no more than 2 hours ahead).
+func testEventTime() time.Time {
+	return testClockStart().Add(-3 * time.Hour)
+}
+
 func newTestMock() *Mock {
-	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	fc := config.NewFakeClock(testClockStart())
 	opts := config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"))
 
 	return New(opts)
@@ -48,7 +61,7 @@ func TestCreateLogGroup(t *testing.T) {
 		assert.Equal(t, int64(0), info.StoredBytes)
 	})
 
-	t.Run("default retention 30 days", func(t *testing.T) {
+	t.Run("no retention policy means never-expire (unset)", func(t *testing.T) {
 		m := newTestMock()
 
 		info, err := m.CreateLogGroup(ctx, driver.LogGroupConfig{
@@ -56,7 +69,8 @@ func TestCreateLogGroup(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		assert.Equal(t, 30, info.RetentionDays)
+		// AWS leaves retentionInDays unset (never expire) when no policy is set.
+		assert.Equal(t, 0, info.RetentionDays)
 	})
 
 	t.Run("custom retention", func(t *testing.T) {
@@ -285,7 +299,7 @@ func TestListLogStreams(t *testing.T) {
 
 func TestPutLogEvents(t *testing.T) {
 	ctx := context.Background()
-	baseTime := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+	baseTime := testEventTime()
 
 	t.Run("success", func(t *testing.T) {
 		m := newTestMock()
@@ -352,11 +366,71 @@ func TestPutLogEvents(t *testing.T) {
 		err = m.PutLogEvents(ctx, "grp", "no-stream", nil)
 		require.Error(t, err)
 	})
+
+	t.Run("empty batch rejected", func(t *testing.T) {
+		m := newTestMock()
+		setupGroupAndStream(t, m)
+
+		err := m.PutLogEvents(ctx, "test-group", "test-stream", []driver.LogEvent{})
+		require.Error(t, err)
+		assert.True(t, errors.IsInvalidArgument(err))
+	})
+
+	t.Run("out of order batch rejected", func(t *testing.T) {
+		m := newTestMock()
+		setupGroupAndStream(t, m)
+
+		err := m.PutLogEvents(ctx, "test-group", "test-stream", []driver.LogEvent{
+			{Timestamp: baseTime.Add(time.Second), Message: "second"},
+			{Timestamp: baseTime, Message: "first"},
+		})
+		require.Error(t, err)
+		assert.True(t, errors.IsInvalidArgument(err))
+
+		// Nothing from the rejected batch was ingested.
+		got, gerr := m.GetLogEvents(ctx, &driver.LogQueryInput{LogGroup: "test-group", LogStream: "test-stream"})
+		require.NoError(t, gerr)
+		assert.Empty(t, got)
+	})
+
+	t.Run("batch spanning more than 24 hours rejected", func(t *testing.T) {
+		m := newTestMock()
+		setupGroupAndStream(t, m)
+
+		err := m.PutLogEvents(ctx, "test-group", "test-stream", []driver.LogEvent{
+			{Timestamp: baseTime.Add(-25 * time.Hour), Message: "early"},
+			{Timestamp: baseTime, Message: "too late"},
+		})
+		require.Error(t, err)
+		assert.True(t, errors.IsInvalidArgument(err))
+	})
+
+	t.Run("batch spanning exactly 24 hours accepted", func(t *testing.T) {
+		m := newTestMock()
+		setupGroupAndStream(t, m)
+
+		err := m.PutLogEvents(ctx, "test-group", "test-stream", []driver.LogEvent{
+			{Timestamp: baseTime.Add(-24 * time.Hour), Message: "early"},
+			{Timestamp: baseTime, Message: "late"},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("equal timestamps within a batch accepted", func(t *testing.T) {
+		m := newTestMock()
+		setupGroupAndStream(t, m)
+
+		err := m.PutLogEvents(ctx, "test-group", "test-stream", []driver.LogEvent{
+			{Timestamp: baseTime, Message: "one"},
+			{Timestamp: baseTime, Message: "two"},
+		})
+		require.NoError(t, err)
+	})
 }
 
 func TestGetLogEvents(t *testing.T) {
 	ctx := context.Background()
-	baseTime := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+	baseTime := testEventTime()
 
 	t.Run("all events from all streams", func(t *testing.T) {
 		m := newTestMock()
@@ -485,19 +559,20 @@ func TestGetLogEvents(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	t.Run("nonexistent stream returns empty", func(t *testing.T) {
+	t.Run("nonexistent stream is not found", func(t *testing.T) {
 		m := newTestMock()
 
 		_, err := m.CreateLogGroup(ctx, driver.LogGroupConfig{Name: "grp"})
 		require.NoError(t, err)
 
-		events, err := m.GetLogEvents(ctx, &driver.LogQueryInput{
+		// AWS returns ResourceNotFoundException for GetLogEvents on a missing
+		// stream, not an empty page.
+		_, err = m.GetLogEvents(ctx, &driver.LogQueryInput{
 			LogGroup:  "grp",
 			LogStream: "no-stream",
 		})
-		require.NoError(t, err)
-
-		assert.Equal(t, 0, len(events))
+		require.Error(t, err)
+		assert.True(t, errors.IsNotFound(err))
 	})
 
 	t.Run("default limit 100", func(t *testing.T) {
@@ -540,7 +615,7 @@ func TestGetLogEvents(t *testing.T) {
 
 func TestFilterLogEvents(t *testing.T) {
 	ctx := context.Background()
-	baseTime := time.Date(2025, 6, 1, 12, 0, 0, 0, time.UTC)
+	baseTime := testEventTime()
 
 	t.Run("filter by pattern", func(t *testing.T) {
 		m := newTestMock()
@@ -731,10 +806,12 @@ func TestDeleteMetricFilter(t *testing.T) {
 		require.NoError(t, err)
 
 		err = m.PutMetricFilter(ctx, &driver.MetricFilterConfig{
-			Name:          "del-filter",
-			LogGroup:      "grp",
-			FilterPattern: "ERROR",
-			MetricName:    "ErrorCount",
+			Name:            "del-filter",
+			LogGroup:        "grp",
+			FilterPattern:   "ERROR",
+			MetricName:      "ErrorCount",
+			MetricNamespace: "App",
+			MetricValue:     "1",
 		})
 		require.NoError(t, err)
 
@@ -775,18 +852,22 @@ func TestDescribeMetricFilters(t *testing.T) {
 		require.NoError(t, err)
 
 		err = m.PutMetricFilter(ctx, &driver.MetricFilterConfig{
-			Name:          "filter-1",
-			LogGroup:      "grp",
-			FilterPattern: "ERROR",
-			MetricName:    "ErrorCount",
+			Name:            "filter-1",
+			LogGroup:        "grp",
+			FilterPattern:   "ERROR",
+			MetricName:      "ErrorCount",
+			MetricNamespace: "App",
+			MetricValue:     "1",
 		})
 		require.NoError(t, err)
 
 		err = m.PutMetricFilter(ctx, &driver.MetricFilterConfig{
-			Name:          "filter-2",
-			LogGroup:      "grp",
-			FilterPattern: "WARN",
-			MetricName:    "WarnCount",
+			Name:            "filter-2",
+			LogGroup:        "grp",
+			FilterPattern:   "WARN",
+			MetricName:      "WarnCount",
+			MetricNamespace: "App",
+			MetricValue:     "1",
 		})
 		require.NoError(t, err)
 

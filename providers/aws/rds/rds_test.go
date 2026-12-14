@@ -128,15 +128,16 @@ func TestModifyInstance(t *testing.T) {
 	updated, err := m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{
 		InstanceClass:    "db.t3.large",
 		AllocatedStorage: 100,
-		EngineVersion:    "8.0.32",
+		EngineVersion:    "8.0.36",
 		MultiAZ:          &multi,
 		Tags:             map[string]string{"env": "prod"},
+		ApplyImmediately: true,
 	})
 	requireNoError(t, err)
 
 	assertEqual(t, "db.t3.large", updated.InstanceClass)
 	assertEqual(t, 100, updated.AllocatedStorage)
-	assertEqual(t, "8.0.32", updated.EngineVersion)
+	assertEqual(t, "8.0.36", updated.EngineVersion)
 	assertTrue(t, updated.MultiAZ, "MultiAZ flag should be set")
 	assertEqual(t, "prod", updated.Tags["env"])
 }
@@ -217,6 +218,156 @@ func TestSnapshotAndRestore(t *testing.T) {
 
 	// Delete snapshot.
 	requireNoError(t, m.DeleteSnapshot(ctx, "snap-1"))
+}
+
+// TestRestoreFromSnapshotAfterSourceDeleted verifies that RestoreDBInstanceFromDBSnapshot
+// restores DBName, MasterUsername, and Port from the snapshot's own captured metadata, not
+// a live lookup of the source instance. Snapshots are meant to outlive their source instance
+// (a normal, common scenario), so the source being deleted before restore must not lose or
+// default these attributes. See AWS API docs for RestoreDBInstanceFromDBSnapshot: "The target
+// database is created from the source database restore point with most of the source's
+// original configuration" and Port "Default: The same port as the original DB instance".
+func TestRestoreFromSnapshotAfterSourceDeleted(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const nonDefaultPort = 5555
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID:             "src2",
+		Engine:         "mysql",
+		MasterUsername: "appadmin",
+		DBName:         "appdb",
+		Port:           nonDefaultPort,
+	})
+	requireNoError(t, err)
+
+	_, err = m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{
+		ID:         "snap-2",
+		InstanceID: "src2",
+	})
+	requireNoError(t, err)
+
+	// Snapshots outlive their source instance; delete it before restoring.
+	requireNoError(t, m.DeleteInstance(ctx, "src2"))
+
+	restored, err := m.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{
+		NewInstanceID: "restored2",
+		SnapshotID:    "snap-2",
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, "appdb", restored.DBName)
+	assertEqual(t, "appadmin", restored.MasterUsername)
+	assertEqual(t, nonDefaultPort, restored.Port)
+}
+
+// TestRestoreFromSnapshotReproducesCapturedInstanceShape guards that
+// RestoreDBInstanceFromDBSnapshot reproduces the source instance's
+// DBInstanceClass, StorageType, and Iops from the snapshot rather than
+// falling back to the emulator's generic defaults. Per the AWS API docs,
+// DBInstanceClass "Default: The same DBInstanceClass as the original DB
+// instance" and Iops "If this parameter isn't specified, the IOPS value is
+// taken from the backup." Before this fix, a restore always reported
+// defaultInstanceClass/defaultStorageType/zero Iops regardless of what the
+// source instance actually had.
+func TestRestoreFromSnapshotReproducesCapturedInstanceShape(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const nonDefaultIops = 3000
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID:               "shape-src",
+		Engine:           "mysql",
+		InstanceClass:    "db.m5.large", // deliberately NOT the emulator default (db.t3.micro)
+		AllocatedStorage: 200,
+		StorageType:      "io1",
+	})
+	requireNoError(t, err)
+
+	// Iops is a ModifyDBInstance-only attribute (CreateDBInstance's own path
+	// doesn't model it separately from StorageType).
+	_, err = m.ModifyInstance(ctx, "shape-src", rdsdriver.ModifyInstanceInput{Iops: nonDefaultIops, ApplyImmediately: true})
+	requireNoError(t, err)
+
+	_, err = m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{
+		ID:         "shape-snap",
+		InstanceID: "shape-src",
+	})
+	requireNoError(t, err)
+
+	// The source instance being deleted first pins that the snapshot itself
+	// (not a live source lookup) captured the shape.
+	requireNoError(t, m.DeleteInstance(ctx, "shape-src"))
+
+	restored, err := m.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{
+		NewInstanceID: "shape-restored",
+		SnapshotID:    "shape-snap",
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, "db.m5.large", restored.InstanceClass)
+	assertEqual(t, "io1", restored.StorageType)
+	assertEqual(t, nonDefaultIops, restored.Iops)
+	assertEqual(t, 200, restored.AllocatedStorage)
+
+	// An explicit restore-request override still wins over the snapshot.
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID:               "shape-src2",
+		Engine:           "mysql",
+		InstanceClass:    "db.m5.large",
+		AllocatedStorage: 200,
+	})
+	requireNoError(t, err)
+
+	_, err = m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: "shape-snap2", InstanceID: "shape-src2"})
+	requireNoError(t, err)
+
+	overridden, err := m.RestoreInstanceFromSnapshot(ctx, rdsdriver.RestoreInstanceInput{
+		NewInstanceID: "shape-restored2",
+		SnapshotID:    "shape-snap2",
+		InstanceClass: "db.r5.xlarge",
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, "db.r5.xlarge", overridden.InstanceClass)
+}
+
+// TestClusterRestoreFromSnapshotReproducesCapturedShape guards that
+// RestoreDBClusterFromSnapshot reproduces the source cluster's
+// AllocatedStorage and EngineMode from the snapshot instead of leaving the
+// restored cluster with the Go zero value.
+func TestClusterRestoreFromSnapshotReproducesCapturedShape(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const nonDefaultStorage = 123
+
+	_, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID:               "shape-src-cluster",
+		Engine:           "aurora-postgresql",
+		EngineMode:       "serverless",
+		AllocatedStorage: nonDefaultStorage,
+	})
+	requireNoError(t, err)
+
+	_, err = m.CreateClusterSnapshot(ctx, rdsdriver.ClusterSnapshotConfig{
+		ID:        "shape-csnap",
+		ClusterID: "shape-src-cluster",
+	})
+	requireNoError(t, err)
+
+	requireNoError(t, m.DeleteCluster(ctx, "shape-src-cluster"))
+
+	restored, err := m.RestoreClusterFromSnapshot(ctx, rdsdriver.RestoreClusterInput{
+		NewClusterID: "shape-restored-cluster",
+		SnapshotID:   "shape-csnap",
+	})
+	requireNoError(t, err)
+
+	assertEqual(t, nonDefaultStorage, restored.AllocatedStorage)
+	assertEqual(t, "serverless", restored.EngineMode)
 }
 
 func TestClusterSnapshotAndRestore(t *testing.T) {
@@ -338,5 +489,72 @@ func assertTrue(t *testing.T, val bool, msg string) {
 
 	if !val {
 		t.Errorf("expected true: %s", msg)
+	}
+}
+
+// TestAsyncSettleInstanceSnapshotReboot pins the AsyncSettle transitions:
+// instance creating->available, snapshot creating->available, and the
+// reboot available->rebooting->available transient dip, all driven by the
+// FakeClock. Default (settle off) behavior is covered by the other tests.
+func TestAsyncSettleInstanceSnapshotReboot(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := New(config.NewOptions(config.WithClock(fc), config.WithRegion("us-east-1"),
+		config.WithAccountID("123456789012"), config.WithAsyncSettle()))
+	ctx := context.Background()
+
+	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db1", Engine: "mysql", MasterUsername: "admin"})
+	if err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+	if created.State != rdsdriver.StateCreating {
+		t.Fatalf("create response State = %q, want creating", created.State)
+	}
+
+	got, err := m.DescribeInstances(ctx, []string{"db1"})
+	if err != nil || got[0].State != rdsdriver.StateCreating {
+		t.Fatalf("describe before settle = %q (err %v), want creating", got[0].State, err)
+	}
+
+	fc.Advance(4 * time.Second) // past DefaultDBInstanceSettle (3s)
+	got, _ = m.DescribeInstances(ctx, []string{"db1"})
+	if got[0].State != rdsdriver.StateAvailable {
+		t.Fatalf("describe after settle = %q, want available", got[0].State)
+	}
+
+	snap, err := m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: "snap1", InstanceID: "db1"})
+	if err != nil || snap.State != rdsdriver.SnapshotCreating {
+		t.Fatalf("snapshot create State = %q (err %v), want creating", snap.State, err)
+	}
+	fc.Advance(3 * time.Second) // past DefaultDBSnapshotSettle (2s)
+	snaps, _ := m.DescribeSnapshots(ctx, []string{"snap1"}, "")
+	if snaps[0].State != rdsdriver.SnapshotAvailable {
+		t.Fatalf("snapshot after settle = %q, want available", snaps[0].State)
+	}
+
+	if err := m.RebootInstance(ctx, "db1"); err != nil {
+		t.Fatalf("RebootInstance: %v", err)
+	}
+	got, _ = m.DescribeInstances(ctx, []string{"db1"})
+	if got[0].State != rdsdriver.StateRebooting {
+		t.Fatalf("describe during reboot = %q, want rebooting", got[0].State)
+	}
+	fc.Advance(2 * time.Second) // past DefaultDBRebootSettle (1s)
+	got, _ = m.DescribeInstances(ctx, []string{"db1"})
+	if got[0].State != rdsdriver.StateAvailable {
+		t.Fatalf("describe after reboot = %q, want available", got[0].State)
+	}
+
+	// A lifecycle stop must clear the create window: a fresh instance stopped
+	// mid-settle reports stopped, not a stale creating.
+	fresh, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "db2", Engine: "mysql", MasterUsername: "admin"})
+	if err != nil || fresh.State != rdsdriver.StateCreating {
+		t.Fatalf("CreateInstance db2 = %q (err %v), want creating", fresh.State, err)
+	}
+	if err := m.StopInstance(ctx, "db2"); err != nil {
+		t.Fatalf("StopInstance: %v", err)
+	}
+	got, _ = m.DescribeInstances(ctx, []string{"db2"})
+	if got[0].State != rdsdriver.StateStopped {
+		t.Fatalf("stopped db2 = %q, want stopped (window must be cleared)", got[0].State)
 	}
 }

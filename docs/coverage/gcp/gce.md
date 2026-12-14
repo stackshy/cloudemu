@@ -28,7 +28,7 @@ GCP's `compute` service · portable interface `driver.Compute` · [GCP index](./
 | `DescribeSnapshots` |  |
 | `DescribeSpotRequests` |  |
 | `DescribeVolumes` |  |
-| `DetachVolume` |  |
+| `DetachVolume` | DetachVolume detaches a volume. When instanceID or device is non-empty it |
 | `ExecuteScalingPolicy` |  |
 | `GetAutoScalingGroup` |  |
 | `GetLaunchTemplate` |  |
@@ -44,6 +44,18 @@ GCP's `compute` service · portable interface `driver.Compute` · [GCP index](./
 | `StopInstances` |  |
 | `TerminateInstances` |  |
 | `UpdateAutoScalingGroup` |  |
+
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### ConsoleReader
+
+ConsoleReader is an optional capability a Compute implementation may provide
+
+| Operation | Description |
+| --- | --- |
+| `GetConsoleOutput` |  |
 
 ## Not in scope
 

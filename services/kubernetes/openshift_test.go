@@ -568,8 +568,10 @@ func TestOpenShift_NewProject(t *testing.T) {
 }
 
 // TestOpenShift_ProjectRequestsGET asserts the projectrequests collection
-// answers GET with an empty list — the probe `oc new-project` issues before it
-// POSTs. Without it the GET 404s and the CLI command aborts.
+// answers GET with a metav1.Status(Success) — the "may I request projects?"
+// pre-flight `oc new-project` issues. It must be a kind oc's scheme can decode
+// (Status is universal; ProjectRequestList is NOT registered in oc), else the
+// CLI aborts before POSTing.
 func TestOpenShift_ProjectRequestsGET(t *testing.T) {
 	base := openshiftBase(t)
 
@@ -580,15 +582,48 @@ func TestOpenShift_ProjectRequestsGET(t *testing.T) {
 		t.Fatalf("GET projectrequests: status %d, want 200", resp.StatusCode)
 	}
 
-	var list struct {
-		Kind  string `json:"kind"`
-		Items []any  `json:"items"`
+	var status struct {
+		Kind   string `json:"kind"`
+		Status string `json:"status"`
 	}
 
-	mustDecode(t, resp.Body, &list)
+	mustDecode(t, resp.Body, &status)
 
-	if list.Kind != "ProjectRequestList" {
-		t.Errorf("kind: got %q, want ProjectRequestList", list.Kind)
+	if status.Kind != "Status" || status.Status != "Success" {
+		t.Errorf("got kind=%q status=%q, want Status/Success", status.Kind, status.Status)
+	}
+}
+
+// TestOpenShift_ConfigGroupOmitsShadowingKinds asserts the config.openshift.io
+// group does NOT register the plurals that would shadow a primary resource
+// (projects/builds/images/nodes/ingresses), so `oc get project` etc. resolve to
+// the tenancy/primary group.
+func TestOpenShift_ConfigGroupOmitsShadowingKinds(t *testing.T) {
+	base := openshiftBase(t)
+
+	resp := mustDo(t, http.MethodGet, base+"/apis/config.openshift.io/v1", nil)
+	defer resp.Body.Close()
+
+	var rl struct {
+		Resources []struct {
+			Name string `json:"name"`
+			Kind string `json:"kind"`
+		} `json:"resources"`
+	}
+
+	mustDecode(t, resp.Body, &rl)
+
+	for _, shadow := range []string{"projects", "builds", "images", "nodes", "ingresses"} {
+		if hasResource(rl.Resources, shadow) {
+			t.Errorf("config.openshift.io must not register %q (shadows the primary resource)", shadow)
+		}
+	}
+
+	// The identity singletons it DOES own must still be there.
+	for _, want := range []string{"clusterversions", "infrastructures"} {
+		if !hasResource(rl.Resources, want) {
+			t.Errorf("config.openshift.io missing %q", want)
+		}
 	}
 }
 
@@ -657,6 +692,40 @@ func TestOpenShift_ProcessTemplate(t *testing.T) {
 	if processed.Objects[0].Data.Token != secret {
 		t.Errorf("${SECRET} substitution mismatch: object=%q param=%q",
 			processed.Objects[0].Data.Token, secret)
+	}
+}
+
+// TestOpenShift_ProcessTemplateCountCapped asserts a huge {n} quantifier in a
+// generated parameter is clamped (1024 characters), so `oc process` on a hostile
+// template cannot drive an unbounded allocation.
+func TestOpenShift_ProcessTemplateCountCapped(t *testing.T) {
+	base := openshiftBase(t)
+
+	body := []byte(`{
+		"apiVersion":"template.openshift.io/v1","kind":"Template","metadata":{"name":"big"},
+		"parameters":[{"name":"HUGE","generate":"expression","from":"[a-z]{999999999}"}],
+		"objects":[]
+	}`)
+
+	resp := mustDo(t, http.MethodPost,
+		base+"/apis/template.openshift.io/v1/namespaces/default/processedtemplates", body)
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("processedtemplates: status %d, want 200", resp.StatusCode)
+	}
+
+	var processed struct {
+		Parameters []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"parameters"`
+	}
+
+	mustDecode(t, resp.Body, &processed)
+
+	if len(processed.Parameters) != 1 || len(processed.Parameters[0].Value) != 1024 {
+		t.Fatalf("generated HUGE length: got %v, want one value of 1024 characters", processed.Parameters)
 	}
 }
 
@@ -758,6 +827,40 @@ func TestOpenShift_OAuthRejectsCrossHostRedirect(t *testing.T) {
 
 	if loc := resp.Header.Get("Location"); strings.Contains(loc, "evil.example.com") {
 		t.Errorf("server redirected to attacker host: %q", loc)
+	}
+}
+
+// TestOpenShift_OAuthTokenBodyCapped asserts the unauthenticated token endpoint
+// caps its form body: an oversized POST is a 400 invalid_request, never fully
+// buffered, while a normal-size token request still gets a Bearer token.
+func TestOpenShift_OAuthTokenBodyCapped(t *testing.T) {
+	base := openshiftBase(t)
+
+	post := func(body string) (int, map[string]any) {
+		t.Helper()
+
+		resp, err := http.Post(base+"/oauth/token", "application/x-www-form-urlencoded", //nolint:noctx // test.
+			strings.NewReader(body))
+		if err != nil {
+			t.Fatalf("POST /oauth/token: %v", err)
+		}
+		defer resp.Body.Close()
+
+		var out map[string]any
+
+		mustDecode(t, resp.Body, &out)
+
+		return resp.StatusCode, out
+	}
+
+	code, out := post("grant_type=authorization_code&code=" + strings.Repeat("a", 2<<20))
+	if code != http.StatusBadRequest || out["error"] != "invalid_request" {
+		t.Errorf("oversized token body: status %d body %v, want 400 invalid_request", code, out)
+	}
+
+	code, out = post("grant_type=authorization_code&code=unknown")
+	if code != http.StatusOK || out["token_type"] != "Bearer" || out["access_token"] == "" {
+		t.Errorf("normal token body: status %d body %v, want 200 with a Bearer token", code, out)
 	}
 }
 

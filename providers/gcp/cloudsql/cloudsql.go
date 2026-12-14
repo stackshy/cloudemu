@@ -2,7 +2,7 @@
 // implements relationaldb/driver.RelationalDB so the same backend serves both
 // the portable API (relationaldb.DB) and the SDK-compat HTTP layer.
 //
-// Cloud SQL has no Aurora-style cluster concept — the cluster methods on the
+// Cloud SQL has no Aurora-style cluster concept: the cluster methods on the
 // driver interface return InvalidArgument. Instances and snapshots (a.k.a.
 // "backup runs" in Cloud SQL terminology) are fully supported, as is
 // restore-from-backup.
@@ -10,6 +10,7 @@ package cloudsql
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -18,7 +19,9 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -29,9 +32,14 @@ const (
 	defaultStorage       = 10
 	defaultStorageType   = "PD_SSD"
 	defaultTier          = "db-f1-micro"
-	cpuMetricRunning     = 0.25 // GCP reports CPU as 0.0–1.0 fraction.
+	cpuMetricRunning     = 0.25 // GCP reports CPU as a fraction between 0.0 and 1.0.
 	cpuMetricStopped     = 0.0
 	connRunning          = 5.0
+	// syntheticPrivateIP is the ipAddresses[].ipAddress reported when no real
+	// database engine backs the instance, preserving the historical behavior of
+	// always surfacing an IP. When an engine is wired in, dbengine.Provision
+	// overrides Endpoint with the real reachable host.
+	syntheticPrivateIP = "10.0.0.1"
 )
 
 var _ rdsdriver.RelationalDB = (*Mock)(nil)
@@ -54,6 +62,19 @@ type Mock struct {
 	// collision-free suffix (guarded by mu).
 	backupSeq int64
 
+	// instSettle overlays a transient PENDING_CREATE / MAINTENANCE window over an
+	// instance's stored RUNNABLE state so create/modify/restart report the real
+	// GCP intermediate state before settling. It is a no-op unless
+	// config.Options.AsyncSettle is set (SettleDuration returns 0 → inactive
+	// window → the historical synchronous behavior). The Set carries its own lock.
+	instSettle *settle.Set
+
+	// rootPasswords remembers each instance's master password (guarded by mu) so
+	// a clone can re-provision its own database against a configured
+	// DatabaseEngine. The emulator enforces no auth, so this is local state, not
+	// a secret store; it is never logged.
+	rootPasswords map[string]string
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 }
@@ -61,13 +82,22 @@ type Mock struct {
 // New creates a new Cloud SQL mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		instances: memstore.New[rdsdriver.Instance](),
-		snapshots: memstore.New[rdsdriver.Snapshot](),
-		databases: memstore.New[rdsdriver.Database](),
-		users:     memstore.New[rdsdriver.User](),
-		sslCerts:  memstore.New[rdsdriver.SslCert](),
-		opts:      opts,
+		instances:     memstore.New[rdsdriver.Instance](),
+		snapshots:     memstore.New[rdsdriver.Snapshot](),
+		databases:     memstore.New[rdsdriver.Database](),
+		users:         memstore.New[rdsdriver.User](),
+		sslCerts:      memstore.New[rdsdriver.SslCert](),
+		rootPasswords: map[string]string{},
+		instSettle:    settle.NewSet(),
+		opts:          opts,
 	}
+}
+
+// settleState overlays the instance's settle window (if any) onto its stored
+// terminal state: the transient state while the window is active and unelapsed,
+// otherwise final. Absent window → final.
+func (m *Mock) settleState(id, final string) string {
+	return m.instSettle.State(id, m.opts.Clock.Now(), final)
 }
 
 // SetMonitoring wires a Cloud Monitoring backend for auto-metric emission.
@@ -137,11 +167,11 @@ func cloneStrings(s []string) []string {
 }
 
 // cloneInstance / cloneSnapshot deep-copy the slice/map fields so a returned
-// value never aliases the memstore — a caller mutating its result (or a
+// value never aliases the memstore: a caller mutating its result (or a
 // concurrent reader) can't corrupt the store or trigger a concurrent-map
 // read/write panic. Callers own the returned copy.
 //
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	inst.Tags = copyTags(inst.Tags)
 	inst.VPCSecurityGroups = cloneStrings(inst.VPCSecurityGroups)
@@ -150,17 +180,20 @@ func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	return inst
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 	s.Tags = copyTags(s.Tags)
 
 	return s
 }
 
-// CreateInstance creates a new Cloud SQL instance.
+// CreateInstance creates a new Cloud SQL instance. The in-memory row is reserved
+// under the provider lock, then the (potentially slow, cold-start) engine
+// provisioning runs WITHOUT the lock so concurrent reads are never blocked, and
+// only the resulting reachable host:port is written back under the lock.
 //
-//nolint:gocritic,gocyclo // cfg matches the driver signature; linear field-defaulting plus optional replica linking.
-func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+//nolint:gocritic // cfg matches the driver signature.
+func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "instance name is required")
 	}
@@ -169,13 +202,63 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "databaseVersion is required")
 	}
 
+	inst, err := m.reserveInstance(cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &cfg); err != nil {
+		m.rollbackReserved(&inst)
+		return nil, err
+	}
+
+	out := m.finalizeInstance(cfg.ID, inst)
+
+	// Under AsyncSettle a fresh instance reports PENDING_CREATE until the window
+	// elapses, matching real Cloud SQL (instances.insert → PENDING_CREATE →
+	// RUNNABLE). With the default (AsyncSettle off) SettleDuration is 0 → the
+	// window is inactive → the returned/observed state stays RUNNABLE immediately.
+	m.instSettle.Begin(cfg.ID, rdsdriver.StateCreating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultCloudSQLSettle))
+
+	out.State = m.settleState(cfg.ID, out.State)
+
+	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connRunning)
+
+	return &out, nil
+}
+
+// reserveInstance builds the instance with its synthetic IP, links any replica
+// relationship, and stores it under the lock, returning a copy for provisioning.
+//
+//nolint:gocritic // cfg matches the driver signature.
+func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if _, ok := m.instances.Get(cfg.ID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", cfg.ID)
+		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Cloud SQL instance %q already exists", cfg.ID)
 	}
 
+	inst := m.newInstance(cfg)
+
+	if cfg.MasterInstanceName != "" {
+		if err := m.linkReplica(&inst, cfg.MasterInstanceName); err != nil {
+			return rdsdriver.Instance{}, err
+		}
+	}
+
+	m.instances.Set(cfg.ID, inst)
+	m.rootPasswords[cfg.ID] = cfg.MasterUserPassword
+
+	return inst, nil
+}
+
+// newInstance builds the instance record with defaulted fields and the synthetic
+// IP. The caller holds the lock.
+//
+//nolint:gocritic // cfg matches the driver signature.
+func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 	port := cfg.Port
 	if port == 0 {
 		port = defaultPortFor(cfg.Engine)
@@ -201,41 +284,74 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		region = m.opts.Region
 	}
 
-	inst := rdsdriver.Instance{
-		ID:                 cfg.ID,
-		ARN:                idgen.GCPID(m.opts.ProjectID, "instances", cfg.ID),
-		Engine:             cfg.Engine,
-		EngineVersion:      cfg.EngineVersion,
-		InstanceClass:      tier,
-		AllocatedStorage:   storage,
-		StorageType:        storageType,
-		MasterUsername:     cfg.MasterUsername,
-		DBName:             cfg.DBName,
-		Endpoint:           instanceConnectionName(m.opts.ProjectID, region, cfg.ID),
-		Port:               port,
-		State:              rdsdriver.StateAvailable,
-		MultiAZ:            cfg.MultiAZ,
-		PubliclyAccessible: cfg.PubliclyAccessible,
-		VPCSecurityGroups:  append([]string(nil), cfg.VPCSecurityGroups...),
-		SubnetGroupName:    cfg.SubnetGroupName,
-		AvailabilityZone:   region,
-		CreatedAt:          m.opts.Clock.Now().UTC(),
-		Tags:               copyTags(cfg.Tags),
+	// storageAutoResize defaults to true on a real Cloud SQL instance; an omitted
+	// (nil) request field resolves to that default so a Get always reports it.
+	autoResize := true
+	if cfg.GCPStorageAutoResize != nil {
+		autoResize = *cfg.GCPStorageAutoResize
 	}
 
-	if cfg.MasterInstanceName != "" {
-		if err := m.linkReplica(&inst, cfg.MasterInstanceName); err != nil {
-			return nil, err
-		}
+	return rdsdriver.Instance{
+		ID:               cfg.ID,
+		ARN:              idgen.GCPID(m.opts.ProjectID, "instances", cfg.ID),
+		Engine:           cfg.Engine,
+		EngineVersion:    cfg.EngineVersion,
+		InstanceClass:    tier,
+		AllocatedStorage: storage,
+		StorageType:      storageType,
+		MasterUsername:   cfg.MasterUsername,
+		DBName:           cfg.DBName,
+		// ConnectionName carries the "project:region:id" identifier; Endpoint
+		// carries the reachable host reported as the PRIMARY ipAddress. Without a
+		// real engine this is a synthetic IP; dbengine.Provision overrides it with
+		// the real host:port when one is wired in.
+		ConnectionName:       instanceConnectionName(m.opts.ProjectID, region, cfg.ID),
+		Endpoint:             syntheticPrivateIP,
+		Port:                 port,
+		State:                rdsdriver.StateAvailable,
+		MultiAZ:              cfg.MultiAZ,
+		DeletionProtection:   cfg.DeletionProtection,
+		PubliclyAccessible:   cfg.PubliclyAccessible,
+		VPCSecurityGroups:    append([]string(nil), cfg.VPCSecurityGroups...),
+		SubnetGroupName:      cfg.SubnetGroupName,
+		AvailabilityZone:     region,
+		CreatedAt:            m.opts.Clock.Now().UTC(),
+		Tags:                 copyTags(cfg.Tags),
+		GCPDatabaseFlags:     cfg.GCPDatabaseFlags,
+		GCPBackupConfig:      cfg.GCPBackupConfig,
+		GCPIPConfig:          cfg.GCPIPConfig,
+		GCPSettingsExtra:     cfg.GCPSettingsExtra,
+		GCPStorageAutoResize: autoResize,
+	}
+}
+
+// finalizeInstance writes the engine's reachable host:port back onto the reserved
+// row under the lock and returns the finalized instance copy.
+//
+//nolint:gocritic // inst is finalized and returned by value on purpose.
+func (m *Mock) finalizeInstance(id string, inst rdsdriver.Instance) rdsdriver.Instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if stored, ok := m.instances.Get(id); ok {
+		stored.Endpoint = inst.Endpoint
+		stored.Port = inst.Port
+		m.instances.Set(id, stored)
+		inst = stored
 	}
 
-	m.instances.Set(cfg.ID, inst)
+	return cloneInstance(inst)
+}
 
-	m.emitInstanceMetrics(cfg.ID, cpuMetricRunning, connRunning)
+// rollbackReserved undoes reserveInstance when provisioning fails: it removes the
+// reserved row, its remembered password, and any replica links it created.
+func (m *Mock) rollbackReserved(inst *rdsdriver.Instance) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	out := cloneInstance(inst)
-
-	return &out, nil
+	m.instances.Delete(inst.ID)
+	delete(m.rootPasswords, inst.ID)
+	m.unlinkReplicas(inst)
 }
 
 // linkReplica marks inst as a read replica of masterName and records it on the
@@ -264,7 +380,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 		//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 		for _, v := range all {
-			out = append(out, cloneInstance(v))
+			c := cloneInstance(v)
+			c.State = m.settleState(c.ID, c.State)
+			out = append(out, c)
 		}
 
 		return out, nil
@@ -278,7 +396,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 			return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
 		}
 
-		out = append(out, cloneInstance(inst))
+		c := cloneInstance(inst)
+		c.State = m.settleState(c.ID, c.State)
+		out = append(out, c)
 	}
 
 	return out, nil
@@ -288,7 +408,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -296,6 +416,16 @@ func (m *Mock) ModifyInstance(
 	inst, ok := m.instances.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+	}
+
+	// Rotate the master password on the backing engine so the new credential
+	// actually authenticates.
+	if input.MasterUserPassword != "" {
+		if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+			return nil, err
+		}
+
+		m.rootPasswords[id] = input.MasterUserPassword
 	}
 
 	if input.InstanceClass != "" {
@@ -306,13 +436,26 @@ func (m *Mock) ModifyInstance(
 		inst.AllocatedStorage = input.AllocatedStorage
 	}
 
+	if input.StorageType != "" {
+		inst.StorageType = input.StorageType
+	}
+
+	if input.DeletionProtection != nil {
+		inst.DeletionProtection = *input.DeletionProtection
+	}
+
 	if input.EngineVersion != "" {
-		inst.EngineVersion = input.EngineVersion
+		// Cloud SQL's databaseVersion is stored in Engine (that is the field
+		// toSQLInstance renders as databaseVersion), so a patched databaseVersion
+		// must land there to be visible on the next Get.
+		inst.Engine = input.EngineVersion
 	}
 
 	if input.MultiAZ != nil {
 		inst.MultiAZ = *input.MultiAZ
 	}
+
+	applyGCPSettings(&inst, &input)
 
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)
@@ -320,14 +463,82 @@ func (m *Mock) ModifyInstance(
 
 	m.instances.Set(id, inst)
 
+	// Under AsyncSettle a patched instance briefly reports MAINTENANCE (via the
+	// StateModifying → MAINTENANCE wire mapping) before settling back to RUNNABLE.
+	// Default off → SettleDuration 0 → inactive window → RUNNABLE immediately.
+	m.instSettle.Begin(id, rdsdriver.StateModifying, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultCloudSQLSettle))
+
 	out := cloneInstance(inst)
+	out.State = m.settleState(id, out.State)
 
 	return &out, nil
 }
 
+// applyGCPSettings merges the Cloud SQL settings sub-object blobs from a Patch
+// onto the instance; an empty blob means "no change" (patch merges).
+func applyGCPSettings(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) {
+	if input.GCPDatabaseFlags != "" {
+		inst.GCPDatabaseFlags = input.GCPDatabaseFlags
+	}
+
+	if input.GCPBackupConfig != "" {
+		inst.GCPBackupConfig = input.GCPBackupConfig
+	}
+
+	if input.GCPIPConfig != "" {
+		inst.GCPIPConfig = input.GCPIPConfig
+	}
+
+	if input.GCPSettingsExtra != "" {
+		if input.GCPSettingsExtraMerge {
+			inst.GCPSettingsExtra = mergeSettingsExtra(inst.GCPSettingsExtra, input.GCPSettingsExtra)
+		} else {
+			inst.GCPSettingsExtra = input.GCPSettingsExtra
+		}
+	}
+
+	if input.GCPStorageAutoResize != nil {
+		inst.GCPStorageAutoResize = *input.GCPStorageAutoResize
+	}
+}
+
+// mergeSettingsExtra overlays the incoming Cloud SQL settings extra-blob onto the
+// stored one so a PATCH naming one unmodeled sub-field leaves the siblings it
+// omits intact (incoming keys win per-key). Both blobs are already stripped of
+// modeled and server-managed keys by the wire layer, so no such key is
+// reintroduced. The result is serialized with sorted keys (json.Marshal of a
+// map) for determinism; a missing stored blob or a malformed blob falls back to
+// the incoming value.
+func mergeSettingsExtra(stored, incoming string) string {
+	if stored == "" {
+		return incoming
+	}
+
+	var base, patch map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(stored), &base); err != nil {
+		return incoming
+	}
+
+	if err := json.Unmarshal([]byte(incoming), &patch); err != nil {
+		return incoming
+	}
+
+	for k, v := range patch {
+		base[k] = v
+	}
+
+	out, err := json.Marshal(base)
+	if err != nil {
+		return incoming
+	}
+
+	return string(out)
+}
+
 // DeleteInstance removes an instance, unlinks it from any replica relationship,
 // and cascades to its children.
-func (m *Mock) DeleteInstance(_ context.Context, id string) error {
+func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -336,7 +547,29 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
 	}
 
+	// Deletion protection blocks the delete until the guard is cleared, matching
+	// real Cloud SQL (settings.deletionProtectionEnabled).
+	if inst.DeletionProtection {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q has deletion protection enabled", id)
+	}
+
+	// A primary with live read replicas cannot be deleted; real Cloud SQL rejects
+	// the delete until every replica is promoted or removed first, rather than
+	// silently orphaning them.
+	if reps := m.liveReplicas(&inst); len(reps) > 0 {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q cannot be deleted because it has read replicas %v; delete or promote them first", id, reps)
+	}
+
+	// Tear down the real database backing the instance, if any.
+	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
+		return err
+	}
+
 	m.instances.Delete(id)
+	delete(m.rootPasswords, id)
+	m.instSettle.Clear(id)
 	m.unlinkReplicas(&inst)
 	m.deleteChildren(id)
 
@@ -345,7 +578,7 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 
 // unlinkReplicas keeps the replica graph consistent when inst is removed: a
 // deleted replica is dropped from its master's target list, and a deleted
-// master's replicas have their source pointer cleared — so no surviving
+// master's replicas have their source pointer cleared, so no surviving
 // instance advertises a link to one that no longer exists. The caller holds the
 // write lock.
 func (m *Mock) unlinkReplicas(inst *rdsdriver.Instance) {
@@ -391,13 +624,57 @@ func (m *Mock) deleteChildren(instance string) {
 // StartInstance moves a stopped instance back to runnable. In Cloud SQL this
 // corresponds to setting settings.activationPolicy=ALWAYS.
 func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.transitionInstanceLocked(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connRunning, "start")
 }
 
 // StopInstance moves a runnable instance to stopped. In Cloud SQL this
-// corresponds to setting settings.activationPolicy=NEVER.
+// corresponds to setting settings.activationPolicy=NEVER. Real Cloud SQL refuses
+// to stop an instance that is a read replica, or a primary that still has read
+// replicas: the guard and transition run under one lock so a replica cannot be
+// attached in the window between the check and the state change.
 func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+	}
+
+	if inst.ReadReplicaSource != "" {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead", id)
+	}
+
+	if reps := m.liveReplicas(&inst); len(reps) > 0 {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first", id, reps)
+	}
+
+	return m.transitionInstanceLocked(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+}
+
+// liveReplicas returns the ids of inst's read replicas that still exist in the
+// store. The caller holds the lock. ReadReplicaTargets is kept in sync by
+// linkReplica / unlinkReplicas / PromoteReplica, but filtering to rows that are
+// still present keeps the guard correct even if a stale id ever lingered.
+func (m *Mock) liveReplicas(inst *rdsdriver.Instance) []string {
+	if len(inst.ReadReplicaTargets) == 0 {
+		return nil
+	}
+
+	live := make([]string, 0, len(inst.ReadReplicaTargets))
+
+	for _, replicaID := range inst.ReadReplicaTargets {
+		if _, ok := m.instances.Get(replicaID); ok {
+			live = append(live, replicaID)
+		}
+	}
+
+	return live
 }
 
 // RebootInstance cycles an instance through rebooting. In Cloud SQL this
@@ -418,15 +695,19 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 
 	m.instances.Set(id, inst)
 
+	// A restart briefly reports MAINTENANCE (StateRebooting → MAINTENANCE) before
+	// settling back to RUNNABLE under AsyncSettle; a no-op when settle is off.
+	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
+
 	m.emitInstanceMetrics(id, cpuMetricRunning, connRunning)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
+// transitionInstanceLocked performs a guarded state transition (idempotent when
+// the instance is already in the target state). The caller holds the write lock.
+func (m *Mock) transitionInstanceLocked(id, from, to string, cpu, conns float64, verb string) error {
 	inst, ok := m.instances.Get(id)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
@@ -444,12 +725,16 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb 
 	inst.State = to
 	m.instances.Set(id, inst)
 
+	// A start/stop transition supersedes any post-create settle window, so the
+	// new terminal state (RUNNABLE / SUSPENDED) is observed immediately.
+	m.instSettle.Clear(id)
+
 	m.emitInstanceMetrics(id, cpu, conns)
 
 	return nil
 }
 
-// CreateCluster is unsupported on Cloud SQL — it has no Aurora-style cluster.
+// CreateCluster is unsupported on Cloud SQL: it has no Aurora-style cluster.
 //
 //nolint:gocritic // signature matches the driver interface.
 func (*Mock) CreateCluster(_ context.Context, _ rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
@@ -457,7 +742,7 @@ func (*Mock) CreateCluster(_ context.Context, _ rdsdriver.ClusterConfig) (*rdsdr
 		"Cloud SQL does not support Aurora-style clusters; use replicas instead")
 }
 
-// DescribeClusters returns an empty list — Cloud SQL has no clusters.
+// DescribeClusters returns an empty list: Cloud SQL has no clusters.
 func (*Mock) DescribeClusters(_ context.Context, _ []string) ([]rdsdriver.Cluster, error) {
 	return []rdsdriver.Cluster{}, nil
 }
@@ -536,12 +821,14 @@ func (m *Mock) DescribeSnapshots(
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	all := m.snapshots.All()
+	// SortedValues, not All: map iteration order is random, and BackupRuns.list
+	// must return a deterministic order like every other Cloud SQL list verb.
+	all := m.snapshots.SortedValues()
 	idSet := stringSet(ids)
 
 	out := make([]rdsdriver.Snapshot, 0, len(all))
 
-	//nolint:gocritic // map values are sized for accuracy; copy is unavoidable when materializing the result slice.
+	//nolint:gocritic // materializing the result slice requires copying each value; pointers/indexing would leak store internals.
 	for _, snap := range all {
 		if instanceID != "" && snap.InstanceID != instanceID {
 			continue
@@ -571,9 +858,11 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	return nil
 }
 
-// RestoreInstanceFromSnapshot creates a new instance from a backup run.
+// RestoreInstanceFromSnapshot creates a new instance from a backup run and backs
+// it with a real database (when an engine is wired in) so the restored instance's
+// reported IP is reachable, not a synthetic host that resolves to nothing.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "new instance id is required")
@@ -596,25 +885,49 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		tier = defaultTier
 	}
 
-	now := m.opts.Clock.Now().UTC()
+	// Inherit the source instance's master login so the restored database is
+	// reachable with the same credentials; fall back to engine defaults when the
+	// source is gone.
+	var username string
+	if src, ok := m.instances.Get(snap.InstanceID); ok {
+		username = src.MasterUsername
+	}
+
+	password := m.rootPasswords[snap.InstanceID]
 
 	inst := rdsdriver.Instance{
-		ID:               input.NewInstanceID,
-		ARN:              idgen.GCPID(m.opts.ProjectID, "instances", input.NewInstanceID),
-		Engine:           snap.Engine,
-		EngineVersion:    snap.EngineVersion,
-		InstanceClass:    tier,
-		AllocatedStorage: snap.AllocatedStorage,
-		StorageType:      defaultStorageType,
-		Endpoint:         instanceConnectionName(m.opts.ProjectID, m.opts.Region, input.NewInstanceID),
-		Port:             defaultPortFor(snap.Engine),
-		State:            rdsdriver.StateAvailable,
-		AvailabilityZone: m.opts.Region,
-		CreatedAt:        now,
-		Tags:             copyTags(input.Tags),
+		ID:                   input.NewInstanceID,
+		ARN:                  idgen.GCPID(m.opts.ProjectID, "instances", input.NewInstanceID),
+		Engine:               snap.Engine,
+		EngineVersion:        snap.EngineVersion,
+		InstanceClass:        tier,
+		AllocatedStorage:     snap.AllocatedStorage,
+		StorageType:          defaultStorageType,
+		MasterUsername:       username,
+		ConnectionName:       instanceConnectionName(m.opts.ProjectID, m.opts.Region, input.NewInstanceID),
+		Endpoint:             syntheticPrivateIP,
+		Port:                 defaultPortFor(snap.Engine),
+		State:                rdsdriver.StateAvailable,
+		AvailabilityZone:     m.opts.Region,
+		CreatedAt:            m.opts.Clock.Now().UTC(),
+		Tags:                 copyTags(input.Tags),
+		GCPStorageAutoResize: true,
+	}
+
+	// Provision the restored instance's OWN database (keyed by the new id, so it
+	// never aliases the source) through the same engine path CreateInstance uses.
+	restoreCfg := rdsdriver.InstanceConfig{
+		ID:                 input.NewInstanceID,
+		Engine:             snap.Engine,
+		MasterUsername:     username,
+		MasterUserPassword: password,
+	}
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
+		return nil, err
 	}
 
 	m.instances.Set(input.NewInstanceID, inst)
+	m.rootPasswords[input.NewInstanceID] = password
 
 	m.emitInstanceMetrics(input.NewInstanceID, cpuMetricRunning, connRunning)
 
@@ -664,7 +977,7 @@ func (*Mock) CreateClusterSnapshot(
 	return nil, cerrors.New(cerrors.InvalidArgument, "Cloud SQL does not support cluster snapshots")
 }
 
-// DescribeClusterSnapshots returns an empty list — Cloud SQL has no clusters.
+// DescribeClusterSnapshots returns an empty list: Cloud SQL has no clusters.
 func (*Mock) DescribeClusterSnapshots(
 	_ context.Context, _ []string, _ string,
 ) ([]rdsdriver.ClusterSnapshot, error) {

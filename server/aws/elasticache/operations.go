@@ -12,6 +12,44 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// optionalBool reads a boolean form flag, returning nil when the caller omitted
+// it entirely so the backend can apply the real ElastiCache default rather than
+// coercing an absent flag to false. A present but unparseable value is treated
+// as false, matching how the query protocol coerces malformed booleans.
+func optionalBool(form url.Values, key string) *bool {
+	raw := form.Get(key)
+	if raw == "" {
+		return nil
+	}
+
+	b, err := strconv.ParseBool(raw)
+	if err != nil {
+		b = false
+	}
+
+	return &b
+}
+
+// optionalString reads a form value, returning nil when the caller omitted it
+// so a modify leaves the stored value unchanged.
+func optionalString(form url.Values, key string) *string {
+	if !form.Has(key) {
+		return nil
+	}
+
+	v := form.Get(key)
+
+	return &v
+}
+
+func intOrZero(n *int) int {
+	if n == nil {
+		return 0
+	}
+
+	return *n
+}
+
 // parseTags parses ElastiCache-style Tags.Tag.N.{Key,Value} entries.
 func parseTags(form url.Values) map[string]string {
 	indices := awsquery.CollectIndices(form, "Tags.Tag")
@@ -34,11 +72,42 @@ func parseTags(form url.Values) map[string]string {
 func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	nodes, err := parsePositiveCount("NumCacheNodes", form.Get("NumCacheNodes"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	port, err := parseNodeCount("Port", form.Get("Port"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	retention, err := parseOptionalInt(form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := cachedriver.CacheConfig{
-		Name:     form.Get("CacheClusterId"),
-		NodeType: form.Get("CacheNodeType"),
-		Engine:   form.Get("Engine"),
-		Tags:     parseTags(form),
+		Name:                    form.Get("CacheClusterId"),
+		NodeType:                form.Get("CacheNodeType"),
+		Engine:                  form.Get("Engine"),
+		EngineVersion:           form.Get("EngineVersion"),
+		NumCacheNodes:           nodes,
+		Port:                    port,
+		SubnetGroupName:         form.Get("CacheSubnetGroupName"),
+		ParameterGroupName:      form.Get("CacheParameterGroupName"),
+		Tags:                    parseTags(form),
+		SnapshotName:            form.Get("SnapshotName"),
+		SnapshotArns:            awsquery.ListStrings(form, "SnapshotArns.SnapshotArn"),
+		AutoMinorVersionUpgrade: optionalBool(form, "AutoMinorVersionUpgrade"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     intOrZero(retention),
+		SnapshotWindow:             form.Get("SnapshotWindow"),
+		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 	}
 
 	info, err := h.cache.CreateCache(r.Context(), cfg)
@@ -55,10 +124,9 @@ func (h *Handler) createCacheCluster(w http.ResponseWriter, r *http.Request) {
 }
 
 // cacheModifier is the AWS-specific ModifyCacheCluster surface. It's not part
-// of the portable Cache driver (Azure Cache and GCP Memorystore also implement
-// it), so the handler type-asserts for it.
+// of the portable Cache driver, so the handler type-asserts for it.
 type cacheModifier interface {
-	ModifyCache(ctx context.Context, name, nodeType, engine string) (*cachedriver.CacheInfo, error)
+	ModifyCache(ctx context.Context, cfg cachedriver.ModifyCacheConfig) (*cachedriver.CacheInfo, error)
 }
 
 func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
@@ -68,8 +136,30 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := mod.ModifyCache(r.Context(),
-		r.Form.Get("CacheClusterId"), r.Form.Get("CacheNodeType"), r.Form.Get("Engine"))
+	nodes, err := parsePositiveCount("NumCacheNodes", r.Form.Get("NumCacheNodes"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	retention, err := parseOptionalInt(r.Form, "SnapshotRetentionLimit")
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	info, err := mod.ModifyCache(r.Context(), cachedriver.ModifyCacheConfig{
+		Name:                    r.Form.Get("CacheClusterId"),
+		NodeType:                r.Form.Get("CacheNodeType"),
+		EngineVersion:           r.Form.Get("EngineVersion"),
+		NumCacheNodes:           nodes,
+		AutoMinorVersionUpgrade: optionalBool(r.Form, "AutoMinorVersionUpgrade"),
+
+		SecurityGroupIDs:           awsquery.ListStrings(r.Form, "SecurityGroupIds.SecurityGroupId"),
+		SnapshotRetentionLimit:     retention,
+		SnapshotWindow:             optionalString(r.Form, "SnapshotWindow"),
+		PreferredMaintenanceWindow: optionalString(r.Form, "PreferredMaintenanceWindow"),
+	})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -78,6 +168,37 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 	awsquery.WriteXMLResponse(w, modifyCacheClusterResponse{
 		Xmlns:    Namespace,
 		Result:   cacheClusterResult{CacheCluster: toCacheClusterXML(info)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// cacheRebooter is the AWS-specific RebootCacheCluster surface. Like
+// ModifyCache it is not part of the portable Cache driver, so the handler
+// type-asserts for it.
+type cacheRebooter interface {
+	RebootCache(ctx context.Context, name string) (*cachedriver.CacheInfo, error)
+}
+
+func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
+	rebooter, ok := h.cache.(cacheRebooter)
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "RebootCacheCluster not supported"))
+		return
+	}
+
+	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	// Real ElastiCache reports the cluster as rebooting until the nodes cycle.
+	rebooting := *info
+	rebooting.Status = "rebooting cache cluster nodes"
+
+	awsquery.WriteXMLResponse(w, rebootCacheClusterResponse{
+		Xmlns:    Namespace,
+		Result:   cacheClusterResult{CacheCluster: toCacheClusterXML(&rebooting)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

@@ -7,6 +7,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
+// kubeadminPassword is the fixed kubeadmin password listAdminCredentials
+// returns. The emulator does not check it.
+const kubeadminPassword = "cloudemu-kubeadmin" //nolint:gosec // G101 false positive: a static emulator placeholder
+
 func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	var body armOpenShiftCluster
 	if !azurearm.DecodeJSON(w, r, &body) {
@@ -97,6 +101,6 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, rp *az
 
 	azurearm.WriteJSON(w, http.StatusOK, armCredentials{
 		KubeadminUsername: "kubeadmin",
-		KubeadminPassword: "cloudemu-kubeadmin",
+		KubeadminPassword: kubeadminPassword,
 	})
 }

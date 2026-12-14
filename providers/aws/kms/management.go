@@ -42,12 +42,29 @@ func (m *Mock) CreateGrant(_ context.Context, in driver.CreateGrantInput) (strin
 		return "", "", errors.New(errors.InvalidArgument, "GranteePrincipal is required")
 	}
 
+	if err := validateGrantPrincipal("GranteePrincipal", in.GranteePrincipal); err != nil {
+		return "", "", err
+	}
+
+	if in.RetiringPrincipal != "" {
+		if err := validateGrantPrincipal("RetiringPrincipal", in.RetiringPrincipal); err != nil {
+			return "", "", err
+		}
+	}
+
 	if len(in.Operations) == 0 {
 		return "", "", errors.New(errors.InvalidArgument, "at least one grant operation is required")
 	}
 
-	grantID := idgen.GenerateID("")
-	token := "grant-token-" + idgen.GenerateID("")
+	grantID, err := idgen.KMSGrantID()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant id: %v", err)
+	}
+
+	token, err := idgen.KMSGrantToken()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant token: %v", err)
+	}
 
 	kd.mu.RLock()
 	keyID := kd.meta.KeyID
@@ -165,8 +182,16 @@ func (m *Mock) EnableKeyRotation(_ context.Context, keyID string, rotationPeriod
 	}
 
 	return m.mutateKey(keyID, func(kd *keyData) error {
-		if kd.meta.KeySpec != driver.SpecSymmetricDefault {
-			return errors.New(errors.InvalidArgument, "only symmetric keys support rotation")
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
+			return driver.ErrUnsupportedOperation
+		}
+
+		// A rotatable (symmetric, AWS_KMS-origin) key still must be in a usable
+		// state: a disabled key reports DisabledException and a pending-deletion
+		// key reports KMSInvalidStateException, matching real KMS's key-state
+		// table. Real KMS silently no-ops none of these. It rejects them.
+		if err := m.requireUsable(kd); err != nil {
+			return err
 		}
 
 		kd.rotationEnabled = true
@@ -179,6 +204,14 @@ func (m *Mock) EnableKeyRotation(_ context.Context, keyID string, rotationPeriod
 // DisableKeyRotation turns off automatic rotation.
 func (m *Mock) DisableKeyRotation(_ context.Context, keyID string) error {
 	return m.mutateKey(keyID, func(kd *keyData) error {
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
+			return driver.ErrUnsupportedOperation
+		}
+
+		if err := m.requireUsable(kd); err != nil {
+			return err
+		}
+
 		kd.rotationEnabled = false
 
 		return nil
@@ -230,12 +263,12 @@ func (m *Mock) ListKeyRotations(_ context.Context, keyID string) ([]driver.Rotat
 // RotateKeyOnDemand rotates the key material now and records the rotation.
 func (m *Mock) RotateKeyOnDemand(_ context.Context, keyID string) error {
 	return m.mutateKey(keyID, func(kd *keyData) error {
-		if kd.meta.KeySpec != driver.SpecSymmetricDefault {
-			return errors.New(errors.InvalidArgument, "only symmetric keys support on-demand rotation")
+		if kd.meta.KeySpec != driver.SpecSymmetricDefault || kd.meta.Origin != driver.OriginAWSKMS {
+			return driver.ErrUnsupportedOperation
 		}
 
-		if kd.meta.Origin == driver.OriginExternal {
-			return errors.New(errors.InvalidArgument, "keys with imported material cannot be rotated")
+		if err := m.requireUsable(kd); err != nil {
+			return err
 		}
 
 		mat, err := generateMaterial(kd.meta.KeySpec)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -39,6 +40,13 @@ type Mock struct {
 	topics     *memstore.Store[*topicData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	// Azure-only state (AzureNotificationHubs optional capability): namespace
+	// SKU, Shared Access authorization rules and data-plane registrations.
+	nsMeta        *memstore.Store[driver.AzureNamespaceMeta]
+	sasRules      *memstore.Store[driver.AzureSASRule]
+	registrations *memstore.Store[driver.AzureRegistration]
+	pnsCreds      *memstore.Store[string]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -59,7 +67,7 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 			Namespace:  "Microsoft.NotificationHubs/namespaces",
 			MetricName: name,
 			Value:      value,
-			Unit:       "None",
+			Unit:       "Count", // every metric here is a Count in Azure Monitor
 			Dimensions: map[string]string{"topicName": topicName},
 			Timestamp:  now,
 		})
@@ -71,8 +79,12 @@ func (m *Mock) emitMetric(topicName string, metrics map[string]float64) {
 // New creates a new Notification Hubs mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		topics: memstore.New[*topicData](),
-		opts:   opts,
+		topics:        memstore.New[*topicData](),
+		opts:          opts,
+		nsMeta:        memstore.New[driver.AzureNamespaceMeta](),
+		sasRules:      memstore.New[driver.AzureSASRule](),
+		registrations: memstore.New[driver.AzureRegistration](),
+		pnsCreds:      memstore.New[string](),
 	}
 }
 
@@ -109,6 +121,7 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 		DisplayName:       cfg.DisplayName,
 		SubscriptionCount: 0,
 		Tags:              tags,
+		Region:            cfg.Region,
 	}
 
 	td := &topicData{
@@ -127,6 +140,37 @@ func (m *Mock) CreateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 func (m *Mock) DeleteTopic(_ context.Context, id string) error {
 	if !m.topics.Delete(id) {
 		return errors.Newf(errors.NotFound, "topic %q not found", id)
+	}
+
+	return nil
+}
+
+// PurgeResourceGroup deletes every namespace and hub created in
+// subscription/resourceGroup, with their namespace metadata, authorization
+// rules, PNS credentials and device registrations. It backs the ARM
+// resource-group delete cascade; an unscoped topic is never selected.
+func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+	for name, td := range m.topics.All() {
+		if !td.info.Scope.InResourceGroup(subscription, resourceGroup) {
+			continue
+		}
+
+		m.topics.Delete(name)
+		m.nsMeta.Delete(name)
+		m.pnsCreds.Delete(name)
+
+		prefix := name + sasCompositeSep
+		for _, k := range m.sasRules.Keys() {
+			if strings.HasPrefix(k, prefix) {
+				m.sasRules.Delete(k)
+			}
+		}
+
+		for _, k := range m.registrations.Keys() {
+			if strings.HasPrefix(k, prefix) {
+				m.registrations.Delete(k)
+			}
+		}
 	}
 
 	return nil
@@ -164,7 +208,7 @@ func (m *Mock) ListTopics(_ context.Context, filter scope.Scope) ([]driver.Topic
 	return topics, nil
 }
 
-// UpdateTopic replaces the mutable fields of an existing topic — ARM
+// UpdateTopic replaces the mutable fields of an existing topic, using ARM
 // CreateOrUpdate-on-existing semantics (display name and tags come from the
 // request; identity is preserved).
 func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
@@ -181,6 +225,9 @@ func (m *Mock) UpdateTopic(_ context.Context, cfg driver.TopicConfig) (*driver.T
 	}
 	if !cfg.Scope.IsZero() {
 		td.info.Scope = cfg.Scope
+	}
+	if cfg.Region != "" {
+		td.info.Region = cfg.Region
 	}
 
 	m.topics.Set(cfg.Name, td)

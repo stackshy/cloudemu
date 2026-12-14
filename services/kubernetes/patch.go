@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"strconv"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
@@ -30,7 +29,7 @@ const (
 // JSON-merge-patch (RFC 7396), strategic-merge-patch (real strategic merge
 // against T's struct tags, so `kubectl set image` merges the container list by
 // name rather than replacing it), JSONPatch (RFC 6902), and server-side apply
-// (treated as a merge — the mock has no field managers).
+// (treated as a merge; the mock has no field managers).
 //
 // On any wire-level failure (bad content-type, body read error, patch error,
 // or final unmarshal mismatch), the function writes a metav1.Status-shaped 400
@@ -164,17 +163,4 @@ func mergeRFC7396(target, patch any) any {
 	}
 
 	return targetObj
-}
-
-// bumpResourceVersion increments cur as an integer. Real apiserver uses
-// etcd's modification index; for our in-memory backend a monotonic counter
-// per object is enough to give client-go a non-zero, ever-increasing
-// resourceVersion to track.
-func bumpResourceVersion(cur string) string {
-	n, err := strconv.Atoi(cur)
-	if err != nil {
-		return "1"
-	}
-
-	return strconv.Itoa(n + 1)
 }

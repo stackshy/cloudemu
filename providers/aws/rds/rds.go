@@ -9,14 +9,21 @@ package rds
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
+	dbengine "github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -31,6 +38,21 @@ const (
 	cpuMetricRunning     = 25.0
 	connectionsRunning   = 5.0
 	cpuMetricStopped     = 0.0
+)
+
+// Defaults RDS applies to a new DBInstance/DBCluster that real AWS reports on
+// read even when the caller did not set them.
+const (
+	defaultBackupRetention   = 1
+	defaultCACertIdentifier  = "rds-ca-rsa2048-g1"
+	defaultBackupWindow      = "07:00-07:30" //nolint:gosec // a maintenance-window time range, not a credential.
+	defaultMaintenanceWindow = "sun:05:00-sun:05:30"
+	defaultEngineMode        = "provisioned"
+	auroraAllocatedStorage   = 1
+	resourceIDLen            = 20
+	// defaultKMSKeyAlias is the account-default RDS KMS key real AWS fills in
+	// when StorageEncrypted is set but no KmsKeyId is supplied.
+	defaultKMSKeyAlias = "alias/aws/rds"
 )
 
 // Metric namespaces for engines that share the RDS wire protocol but emit
@@ -52,6 +74,15 @@ const (
 
 var _ rdsdriver.RelationalDB = (*Mock)(nil)
 
+// clusterCred remembers an Aurora cluster's master credentials so a member
+// instance (which carries none of its own) can be backed by the cluster's
+// shared real database. The emulator enforces no auth, so this is local state,
+// not a secret store; it is never logged.
+type clusterCred struct {
+	user string
+	pass string
+}
+
 // Mock is the in-memory AWS RDS implementation.
 type Mock struct {
 	mu sync.RWMutex
@@ -68,6 +99,42 @@ type Mock struct {
 	eventSubs          *memstore.Store[rdsdriver.EventSubscription]
 	clusterEndpoints   *memstore.Store[rdsdriver.ClusterEndpoint]
 	globalClusters     *memstore.Store[rdsdriver.GlobalCluster]
+
+	// clusterCreds remembers each Aurora cluster's master credentials (guarded by
+	// mu) so its member instances can provision the cluster's shared database.
+	clusterCreds map[string]clusterCred
+
+	// groupTags holds the tags for parameter/option/subnet groups, keyed by ARN
+	// (guarded by mu). Those resources are taggable in real AWS but carry no tag
+	// field on their records, so the tagging layer tracks them here rather than
+	// answering 404 for a valid group ARN.
+	groupTags map[string]map[string]string
+
+	// rootPasswords remembers each standalone instance's master password (guarded
+	// by mu) so a snapshot restore can re-provision a reachable database with the
+	// original credentials, and a password rotation can be replayed. The emulator
+	// enforces no auth, so this is local state, not a secret store; it is never
+	// logged.
+	rootPasswords map[string]string
+
+	// instSettle / snapSettle overlay a "creating"/"rebooting" window over an
+	// instance's or snapshot's stored (available) State on the Describe surface,
+	// keyed by id. They live beside the stores rather than on the shared
+	// rdsdriver structs (which Azure flexible-server/SQL also use), keeping
+	// settling AWS-internal. Each settle.Set carries its own lock; absent =
+	// report the stored State directly.
+	instSettle *settle.Set
+	snapSettle *settle.Set
+
+	// events is the RDS event timeline and its pending subscription
+	// notifications (own lock; see events_log.go).
+	events eventState
+
+	// lastSample is when each instance last published its AWS/RDS metrics, so
+	// Tick does not double-count a lifecycle emission (guarded by sampleMu,
+	// transient and not persisted: the first Tick after a restore re-samples).
+	sampleMu   sync.Mutex
+	lastSample map[string]time.Time
 
 	opts           *config.Options
 	subnetResolver SubnetResolver
@@ -89,8 +156,26 @@ func New(opts *config.Options) *Mock {
 		eventSubs:          memstore.New[rdsdriver.EventSubscription](),
 		clusterEndpoints:   memstore.New[rdsdriver.ClusterEndpoint](),
 		globalClusters:     memstore.New[rdsdriver.GlobalCluster](),
+		clusterCreds:       map[string]clusterCred{},
+		groupTags:          map[string]map[string]string{},
+		rootPasswords:      map[string]string{},
+		instSettle:         settle.NewSet(),
+		snapSettle:         settle.NewSet(),
+		lastSample:         map[string]time.Time{},
 		opts:               opts,
 	}
+}
+
+// settleInstanceState overlays the instance's settle window (if any) onto its
+// stored final state.
+func (m *Mock) settleInstanceState(id, final string) string {
+	return m.instSettle.State(id, m.opts.Clock.Now(), final)
+}
+
+// settleSnapshotState overlays the snapshot's settle window (if any) onto its
+// stored final state.
+func (m *Mock) settleSnapshotState(id, final string) string {
+	return m.snapSettle.State(id, m.opts.Clock.Now(), final)
 }
 
 // SetMonitoring wires a CloudWatch-style backend for auto-metric emission.
@@ -104,6 +189,17 @@ func (m *Mock) emitInstanceMetrics(instanceID, engine string, cpu, connections f
 	}
 
 	now := m.opts.Clock.Now()
+
+	m.sampleMu.Lock()
+	m.lastSample[instanceID] = now
+	m.sampleMu.Unlock()
+
+	_ = m.monitoring.PutMetricData(context.Background(), instanceMetricData(instanceID, engine, cpu, connections, now))
+}
+
+// instanceMetricData builds the documented AWS/RDS instance metrics for one
+// sample at now.
+func instanceMetricData(instanceID, engine string, cpu, connections float64, now time.Time) []mondriver.MetricDatum {
 	dims := map[string]string{"DBInstanceIdentifier": instanceID}
 	ns := namespaceFor(engine)
 
@@ -117,7 +213,7 @@ func (m *Mock) emitInstanceMetrics(instanceID, engine string, cpu, connections f
 		rxThroughput, txThroughput = 1<<20, 1<<19
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+	return []mondriver.MetricDatum{
 		{Namespace: ns, MetricName: "CPUUtilization", Value: cpu, Unit: "Percent", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "DatabaseConnections", Value: connections, Unit: "Count", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "FreeableMemory", Value: 1 << 30, Unit: "Bytes", Dimensions: dims, Timestamp: now},
@@ -128,7 +224,7 @@ func (m *Mock) emitInstanceMetrics(instanceID, engine string, cpu, connections f
 		{Namespace: ns, MetricName: "WriteLatency", Value: writeLatency, Unit: "Seconds", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "NetworkReceiveThroughput", Value: rxThroughput, Unit: "Bytes/Second", Dimensions: dims, Timestamp: now},
 		{Namespace: ns, MetricName: "NetworkTransmitThroughput", Value: txThroughput, Unit: "Bytes/Second", Dimensions: dims, Timestamp: now},
-	})
+	}
 }
 
 func defaultPortFor(engine string) int {
@@ -166,8 +262,44 @@ func instanceARN(region, accountID, id string) string {
 	return idgen.AWSARN("rds", region, accountID, "db:"+id)
 }
 
+// arnRegion returns the region field of an RDS ARN
+// (arn:aws:rds:<region>:<account>:<type>:<id>), or fallback when the ARN is
+// malformed. A source resource's stored ARN is the source of truth for the
+// region of a resource derived from it (a snapshot, a renamed instance), so the
+// two always share a region.
+func arnRegion(arn, fallback string) string {
+	const regionField, minFields = 3, 6
+
+	parts := strings.Split(arn, ":")
+	if len(parts) < minFields || parts[regionField] == "" {
+		return fallback
+	}
+
+	return parts[regionField]
+}
+
+// resourceID derives a stable, region-unique RDS resource id (e.g.
+// "db-ABCDEF...", "cluster-ABCDEF...") from a prefix and the resource id. Real
+// AWS assigns an opaque immutable id; a deterministic hash keeps it stable
+// across Describe calls without persisting a random value.
+func resourceID(prefix, id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return prefix + strings.ToUpper(hex.EncodeToString(sum[:])[:resourceIDLen])
+}
+
 func clusterARN(region, accountID, id string) string {
 	return idgen.AWSARN("rds", region, accountID, "cluster:"+id)
+}
+
+// availabilityZones synthesizes the three AZ names AWS spreads an Aurora
+// cluster across (region + a/b/c), matching the DBCluster AvailabilityZones
+// array real RDS returns.
+func availabilityZones(region string) []string {
+	if region == "" {
+		return nil
+	}
+
+	return []string{region + "a", region + "b", region + "c"}
 }
 
 func snapshotARN(region, accountID, id string) string {
@@ -179,7 +311,7 @@ func clusterSnapshotARN(region, accountID, id string) string {
 }
 
 // cloneSlice returns a shallow copy of s (nil for empty), so a slice returned
-// by a Describe call never aliases the store's backing array — a caller
+// by a Describe call never aliases the store's backing array. A caller
 // mutating the result can't corrupt internal state.
 func cloneSlice[T any](s []T) []T {
 	if len(s) == 0 {
@@ -206,6 +338,8 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.Tags = copyTags(c.Tags)
 	c.Members = cloneSlice(c.Members)
 	c.VPCSecurityGroups = cloneSlice(c.VPCSecurityGroups)
+	c.AvailabilityZones = cloneSlice(c.AvailabilityZones)
+	c.AssociatedRoles = cloneSlice(c.AssociatedRoles)
 
 	return c
 }
@@ -223,10 +357,27 @@ func copyTags(src map[string]string) map[string]string {
 	return out
 }
 
-// CreateInstance creates a new database instance.
+// createPlan carries what the engine provision needs after the provider lock is
+// released. For a cluster member it holds the cluster's shared engine key and
+// credentials (a member carries none of its own); for a standalone instance it
+// is the zero value and the instance's own cfg is used.
+type createPlan struct {
+	clusterMember bool
+	engine        string
+	dbName        string
+	username      string
+	password      string
+}
+
+// CreateInstance creates a new database instance. The in-memory row is reserved
+// under the provider lock, then the (potentially slow, cold-start) engine
+// provisioning runs WITHOUT the lock so concurrent reads are never blocked, and
+// only the resulting reachable host:port is written back under the lock.
 //
-//nolint:gocritic,gocyclo // cfg matches the driver interface signature; complexity comes from sequential field defaulting.
-func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+//nolint:gocritic // cfg matches the driver interface signature.
+func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+	defer m.flushEvents(ctx)
+
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBInstanceIdentifier is required")
 	}
@@ -235,19 +386,81 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
+	if err := validateEngine(cfg.Engine); err != nil {
+		return nil, err
+	}
+
+	if err := validateInstanceClass(cfg.InstanceClass); err != nil {
+		return nil, err
+	}
+
+	inst, plan, err := m.reserveInstance(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := m.runCreateProvision(ctx, &inst, &cfg, plan); err != nil {
+		m.rollbackReserved(cfg.ID, cfg.ClusterID)
+		return nil, err
+	}
+
+	out := m.finalizeInstance(cfg.ID, cfg.ClusterID, inst, plan)
+
+	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
+
+	m.recordEvent(ctx, evInstanceCreated, out.ID, out.ARN)
+
+	if out.BackupRetentionPeriod > 0 {
+		m.recordEvent(ctx, evBackupStarted, out.ID, out.ARN)
+		m.recordEvent(ctx, evBackupFinished, out.ID, out.ARN)
+	}
+
+	m.mu.RLock()
+	out.State = m.settleInstanceState(cfg.ID, out.State)
+	m.mu.RUnlock()
+
+	return &out, nil
+}
+
+// reserveInstance validates, builds the instance with its synthetic endpoint,
+// stores it (and, for a member, joins the cluster) under the lock, and returns
+// the provisioning plan snapshotted while the lock is held.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
+func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (rdsdriver.Instance, createPlan, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if _, ok := m.instances.Get(cfg.ID); ok {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", cfg.ID)
+		return rdsdriver.Instance{}, createPlan{}, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", cfg.ID)
 	}
 
 	if cfg.ClusterID != "" {
 		if _, ok := m.clusters.Get(cfg.ClusterID); !ok {
-			return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", cfg.ClusterID)
+			return rdsdriver.Instance{}, createPlan{}, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", cfg.ClusterID)
 		}
 	}
 
+	inst := m.newInstance(ctx, cfg)
+	m.instances.Set(cfg.ID, inst)
+	m.rootPasswords[cfg.ID] = cfg.MasterUserPassword
+	m.instSettle.Begin(cfg.ID, rdsdriver.StateCreating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultDBInstanceSettle))
+
+	if cfg.ClusterID != "" {
+		cluster, _ := m.clusters.Get(cfg.ClusterID)
+		cluster.Members = append(cluster.Members, cfg.ID)
+		m.clusters.Set(cfg.ClusterID, cluster)
+	}
+
+	return inst, m.planProvision(cfg), nil
+}
+
+// newInstance builds the instance record with defaulted fields and the synthetic
+// endpoint. The caller holds the lock.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
+func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 	port := cfg.Port
 	if port == 0 {
 		port = defaultPortFor(cfg.Engine)
@@ -268,49 +481,220 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		instanceClass = defaultInstanceClass
 	}
 
-	inst := rdsdriver.Instance{
-		ID:                   cfg.ID,
-		ARN:                  instanceARN(m.opts.Region, m.opts.AccountID, cfg.ID),
-		Engine:               cfg.Engine,
-		EngineVersion:        cfg.EngineVersion,
-		InstanceClass:        instanceClass,
-		AllocatedStorage:     storage,
-		StorageType:          storageType,
-		MasterUsername:       cfg.MasterUsername,
-		DBName:               cfg.DBName,
-		Endpoint:             endpointFor(cfg.ID, m.opts.Region, "abcd1234"),
-		Port:                 port,
-		State:                rdsdriver.StateAvailable,
-		MultiAZ:              cfg.MultiAZ,
-		PubliclyAccessible:   cfg.PubliclyAccessible,
-		VPCSecurityGroups:    append([]string(nil), cfg.VPCSecurityGroups...),
-		SubnetGroupName:      cfg.SubnetGroupName,
-		DBParameterGroupName: cfg.DBParameterGroupName,
-		OptionGroupName:      cfg.OptionGroupName,
-		ClusterID:            cfg.ClusterID,
-		AvailabilityZone:     cfg.AvailabilityZone,
-		CreatedAt:            m.opts.Clock.Now().UTC(),
-		Tags:                 copyTags(cfg.Tags),
+	engineVersion := cfg.EngineVersion
+	if engineVersion == "" {
+		engineVersion = defaultEngineVersion(cfg.Engine)
 	}
 
-	m.instances.Set(cfg.ID, inst)
-
-	if cfg.ClusterID != "" {
-		cluster, _ := m.clusters.Get(cfg.ClusterID)
-		cluster.Members = append(cluster.Members, cfg.ID)
-		m.clusters.Set(cfg.ClusterID, cluster)
+	// Real RDS assigns the account-default DB parameter group ("default.<family>")
+	// and places the instance in an Availability Zone when the caller supplies
+	// neither, and reports both back on every Describe. Default them here so an
+	// SDK/CLI caller reading DBParameterGroups / AvailabilityZone sees what real
+	// RDS returns rather than an empty element.
+	paramGroup := cfg.DBParameterGroupName
+	if paramGroup == "" {
+		paramGroup = defaultParameterGroupName(cfg.Engine, engineVersion)
 	}
 
-	m.emitInstanceMetrics(cfg.ID, cfg.Engine, cpuMetricRunning, connectionsRunning)
+	// BackupRetentionPeriod is NOT defaulted here: unlike AllocatedStorage/
+	// StorageType/InstanceClass above, 0 is a meaningful explicit value (it
+	// disables automated backups). The wire layer, which can see whether the
+	// caller supplied the parameter at all, applies the AWS default (1) before
+	// this field is set, mirroring AutoMinorVersionUpgrade below. A direct Go
+	// library caller who wants the default must set it explicitly.
+	backupWindow := cfg.PreferredBackupWindow
+	if backupWindow == "" {
+		backupWindow = defaultBackupWindow
+	}
 
-	out := inst
+	maintenanceWindow := cfg.PreferredMaintenanceWindow
+	if maintenanceWindow == "" {
+		maintenanceWindow = defaultMaintenanceWindow
+	}
 
-	return &out, nil
+	region := regionctx.RegionOr(ctx, m.opts.Region)
+
+	return rdsdriver.Instance{
+		ID:                         cfg.ID,
+		ARN:                        instanceARN(region, m.opts.AccountID, cfg.ID),
+		Engine:                     cfg.Engine,
+		EngineVersion:              engineVersion,
+		InstanceClass:              instanceClass,
+		AllocatedStorage:           storage,
+		StorageType:                storageType,
+		MasterUsername:             cfg.MasterUsername,
+		DBName:                     cfg.DBName,
+		Endpoint:                   endpointFor(cfg.ID, region, "abcd1234"),
+		Port:                       port,
+		State:                      rdsdriver.StateAvailable,
+		MultiAZ:                    cfg.MultiAZ,
+		PubliclyAccessible:         cfg.PubliclyAccessible,
+		VPCSecurityGroups:          append([]string(nil), cfg.VPCSecurityGroups...),
+		SubnetGroupName:            cfg.SubnetGroupName,
+		DBParameterGroupName:       paramGroup,
+		OptionGroupName:            cfg.OptionGroupName,
+		ClusterID:                  cfg.ClusterID,
+		AvailabilityZone:           defaultAvailabilityZone(cfg.AvailabilityZone, cfg.MultiAZ, region),
+		DbiResourceID:              resourceID("db-", cfg.ID),
+		BackupRetentionPeriod:      cfg.BackupRetentionPeriod,
+		PreferredBackupWindow:      backupWindow,
+		PreferredMaintenanceWindow: maintenanceWindow,
+		CACertificateIdentifier:    defaultCACertIdentifier,
+		AutoMinorVersionUpgrade:    cfg.AutoMinorVersionUpgrade,
+		StorageEncrypted:           cfg.StorageEncrypted,
+		KmsKeyID:                   resolveKMSKeyID(cfg.StorageEncrypted, cfg.KmsKeyID),
+		DeletionProtection:         cfg.DeletionProtection,
+		CreatedAt:                  m.opts.Clock.Now().UTC(),
+		Tags:                       copyTags(cfg.Tags),
+	}
+}
+
+// defaultParameterGroupName returns the DB parameter group real RDS assigns to
+// an instance whose caller supplied none: "default." + the parameter-group
+// family of the engine VERSION (e.g. postgres 15.4 -> "default.postgres15"). When
+// the version is unknown or unparseable it falls back to the engine's modeled
+// family; an unknown engine has no default group, matching real RDS which only
+// auto-assigns one for a recognized engine.
+func defaultParameterGroupName(engine, version string) string {
+	if family := familyForVersion(engine, version); family != "" {
+		return defaultGroupPrefix + family
+	}
+
+	family := engineFamily[engine]
+	if family == "" {
+		return ""
+	}
+
+	return defaultGroupPrefix + family
+}
+
+// defaultAvailabilityZone returns the AZ real RDS reports for an instance. A
+// single-AZ instance is placed in one AZ (the caller's choice, else the first
+// AZ in the region); a Multi-AZ instance spans AZs with an RDS-chosen primary,
+// which is left unset here. region+"a" mirrors the AZ naming availabilityZones()
+// uses for Aurora clusters.
+func defaultAvailabilityZone(az string, multiAZ bool, region string) string {
+	if az != "" {
+		return az
+	}
+
+	if multiAZ || region == "" {
+		return ""
+	}
+
+	return region + "a"
+}
+
+// resolveKMSKeyID mirrors real RDS: when storage is encrypted and the caller
+// supplied no KmsKeyId, the account's default RDS key is filled in; an explicit
+// key always wins, and an unencrypted resource carries no key.
+func resolveKMSKeyID(encrypted bool, kmsKeyID string) string {
+	if !encrypted {
+		return ""
+	}
+
+	if kmsKeyID == "" {
+		return defaultKMSKeyAlias
+	}
+
+	return kmsKeyID
+}
+
+// planProvision snapshots, under the caller's lock, what runCreateProvision needs
+// once the lock is released. An Aurora cluster member is backed by the cluster's
+// shared database (keyed and named by the cluster ID) using the cluster's own
+// credentials; a member whose cluster has no engine-backable family, or when no
+// engine is wired in, provisions nothing and keeps its synthetic endpoint.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
+func (m *Mock) planProvision(cfg rdsdriver.InstanceConfig) createPlan {
+	if cfg.ClusterID == "" {
+		return createPlan{}
+	}
+
+	cluster, ok := m.clusters.Get(cfg.ClusterID)
+	if !ok || m.opts.DatabaseEngine == nil ||
+		(!dbengine.IsPostgresFamily(cluster.Engine) && !dbengine.IsMySQLFamily(cluster.Engine)) {
+		return createPlan{}
+	}
+
+	creds := m.clusterCreds[cfg.ClusterID]
+
+	return createPlan{
+		clusterMember: true,
+		engine:        cluster.Engine,
+		dbName:        cfg.ClusterID,
+		username:      creds.user,
+		password:      creds.pass,
+	}
+}
+
+// runCreateProvision backs the instance with the real engine WITHOUT holding the
+// provider lock, mutating the caller's local copy's endpoint/port.
+func (m *Mock) runCreateProvision(
+	ctx context.Context, inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig, plan createPlan,
+) error {
+	if plan.clusterMember {
+		memberCfg := rdsdriver.InstanceConfig{
+			ID:                 plan.dbName,
+			Engine:             plan.engine,
+			DBName:             plan.dbName,
+			MasterUsername:     plan.username,
+			MasterUserPassword: plan.password,
+		}
+
+		return dbengine.Provision(ctx, m.opts.DatabaseEngine, inst, &memberCfg)
+	}
+
+	return dbengine.Provision(ctx, m.opts.DatabaseEngine, inst, cfg)
+}
+
+// finalizeInstance writes the engine's reachable host:port back onto the reserved
+// row (and, for a provisioned member, points the cluster endpoints at it) under
+// the lock, returning the finalized instance.
+//
+//nolint:gocritic // inst is finalized and returned by value on purpose.
+func (m *Mock) finalizeInstance(id, clusterID string, inst rdsdriver.Instance, plan createPlan) rdsdriver.Instance {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if stored, ok := m.instances.Get(id); ok {
+		stored.Endpoint = inst.Endpoint
+		stored.Port = inst.Port
+		m.instances.Set(id, stored)
+		inst = stored
+	}
+
+	if plan.clusterMember {
+		if cluster, ok := m.clusters.Get(clusterID); ok {
+			cluster.Endpoint = inst.Endpoint
+			cluster.ReaderEndpoint = inst.Endpoint
+			cluster.Port = inst.Port
+			m.clusters.Set(clusterID, cluster)
+		}
+	}
+
+	return inst
+}
+
+// rollbackReserved undoes reserveInstance when provisioning fails: it removes the
+// reserved row, its remembered password, and any cluster membership.
+func (m *Mock) rollbackReserved(id, clusterID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.instances.Delete(id)
+	delete(m.rootPasswords, id)
+
+	if clusterID != "" {
+		if cluster, ok := m.clusters.Get(clusterID); ok {
+			cluster.Members = removeString(cluster.Members, id)
+			m.clusters.Set(clusterID, cluster)
+		}
+	}
 }
 
 // DescribeInstances returns all instances if ids is empty, else only matching ones.
-//
-//nolint:dupl // structurally similar to DescribeClusters but operates on a different store/type.
 func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.Instance, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -321,7 +705,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 		//nolint:gocritic // map values are large structs but we need a flat slice for the API.
 		for _, v := range all {
-			out = append(out, cloneInstance(v))
+			c := cloneInstance(v)
+			c.State = m.settleInstanceState(c.ID, c.State)
+			out = append(out, c)
 		}
 
 		return out, nil
@@ -335,7 +721,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 			return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
 		}
 
-		out = append(out, cloneInstance(inst))
+		c := cloneInstance(inst)
+		c.State = m.settleInstanceState(c.ID, c.State)
+		out = append(out, c)
 	}
 
 	return out, nil
@@ -345,8 +733,10 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyInstance(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -355,6 +745,88 @@ func (m *Mock) ModifyInstance(
 		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
 	}
 
+	before := inst
+
+	// Reject an invalid DBInstanceClass before applying it, mirroring
+	// CreateInstance. An empty class leaves the current one untouched.
+	if err := validateInstanceClass(input.InstanceClass); err != nil {
+		return nil, err
+	}
+
+	if err := m.validateInstanceVersion(&inst, &input); err != nil {
+		return nil, err
+	}
+
+	// ApplyImmediately (default false) governs the deferrable resize/version/
+	// password/storage changes. When set they take effect now and clear any
+	// pending changes; otherwise they are recorded in PendingModifiedValues and
+	// the instance keeps its current values until the maintenance window.
+	if input.ApplyImmediately {
+		// Rotate the master password on the backing engine so the new credential
+		// actually authenticates.
+		if err := m.rotateEnginePassword(ctx, &inst, input.MasterUserPassword); err != nil {
+			return nil, err
+		}
+
+		applyDeferrableMods(&inst, &input)
+		inst.PendingModifiedValues = nil
+	} else {
+		inst.PendingModifiedValues = pendingModifiedValues(&inst, &input)
+	}
+
+	// Parameter/option groups, tags, backup/maintenance windows and deletion
+	// protection always apply immediately in real RDS, regardless of the flag.
+	applyImmediateMods(&inst, &input)
+
+	// A rename re-keys the store and rewrites the ARN + any replica references.
+	// Apply the scalar changes first so the renamed row carries them.
+	if renameRequested(id, &input) {
+		renamed, err := m.renameInstance(id, input.NewInstanceID, inst)
+		if err == nil {
+			m.recordModifyEvents(ctx, &before, renamed, &input)
+		}
+
+		return renamed, err
+	}
+
+	m.instances.Set(id, inst)
+	m.recordModifyEvents(ctx, &before, &inst, &input)
+
+	out := inst
+
+	return &out, nil
+}
+
+// validateInstanceVersion applies the engine-version change rules. A member of
+// a cluster takes its version from the cluster, so changing it here is rejected.
+func (m *Mock) validateInstanceVersion(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+	if input.EngineVersion == "" || input.EngineVersion == inst.EngineVersion {
+		return nil
+	}
+
+	if inst.ClusterID != "" {
+		return rdsdriver.NewParameterCombinationError("Cannot modify the engine version of DB instance " + inst.ID +
+			" because it is a member of DB cluster " + inst.ClusterID + "; modify the DB cluster instead.")
+	}
+
+	check := upgradeCheck{
+		engine: inst.Engine, current: inst.EngineVersion, next: input.EngineVersion,
+		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: inst.DBParameterGroupName,
+		newGroup: input.DBParameterGroupName, lookupFamily: m.instanceGroupFamily, kind: "DB instance",
+	}
+
+	return check.validate()
+}
+
+// renameRequested reports whether the input asks to rename the instance to a
+// different identifier.
+func renameRequested(id string, input *rdsdriver.ModifyInstanceInput) bool {
+	return input.NewInstanceID != "" && input.NewInstanceID != id
+}
+
+// applyDeferrableMods applies the class/storage/version/MultiAZ changes real RDS
+// defers to the maintenance window unless ApplyImmediately is set.
+func applyDeferrableMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) {
 	if input.InstanceClass != "" {
 		inst.InstanceClass = input.InstanceClass
 	}
@@ -364,6 +836,10 @@ func (m *Mock) ModifyInstance(
 	}
 
 	if input.EngineVersion != "" {
+		if g := upgradedDefaultGroup(inst.Engine, inst.EngineVersion, input.EngineVersion, inst.DBParameterGroupName); g != "" {
+			inst.DBParameterGroupName = g
+		}
+
 		inst.EngineVersion = input.EngineVersion
 	}
 
@@ -371,6 +847,23 @@ func (m *Mock) ModifyInstance(
 		inst.MultiAZ = *input.MultiAZ
 	}
 
+	if input.StorageType != "" {
+		inst.StorageType = input.StorageType
+	}
+
+	if input.BackupRetentionPeriod > 0 {
+		inst.BackupRetentionPeriod = input.BackupRetentionPeriod
+	}
+
+	if input.Iops > 0 {
+		inst.Iops = input.Iops
+	}
+}
+
+// applyImmediateMods applies the attributes real RDS honors right away on
+// ModifyDBInstance regardless of ApplyImmediately: parameter/option groups,
+// backup/maintenance windows, deletion protection and tags.
+func applyImmediateMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) {
 	if input.DBParameterGroupName != "" {
 		inst.DBParameterGroupName = input.DBParameterGroupName
 	}
@@ -379,19 +872,154 @@ func (m *Mock) ModifyInstance(
 		inst.OptionGroupName = input.OptionGroupName
 	}
 
+	if input.PreferredBackupWindow != "" {
+		inst.PreferredBackupWindow = input.PreferredBackupWindow
+	}
+
+	if input.PreferredMaintenanceWindow != "" {
+		inst.PreferredMaintenanceWindow = input.PreferredMaintenanceWindow
+	}
+
+	if input.DeletionProtection != nil {
+		inst.DeletionProtection = *input.DeletionProtection
+	}
+
+	if input.AutoMinorVersionUpgrade != nil {
+		inst.AutoMinorVersionUpgrade = *input.AutoMinorVersionUpgrade
+	}
+
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)
 	}
+}
 
-	m.instances.Set(id, inst)
+// pendingModifiedValues computes the deferrable changes that differ from the
+// instance's current values, returning nil when nothing is pending. A pending
+// password change is recorded masked. The plaintext is never stored here.
+func pendingModifiedValues(
+	inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+) *rdsdriver.PendingModifiedValues {
+	p := &rdsdriver.PendingModifiedValues{
+		InstanceClass:         pendingStr(inst.InstanceClass, input.InstanceClass),
+		AllocatedStorage:      pendingInt(inst.AllocatedStorage, input.AllocatedStorage),
+		EngineVersion:         pendingStr(inst.EngineVersion, input.EngineVersion),
+		BackupRetentionPeriod: pendingInt(inst.BackupRetentionPeriod, input.BackupRetentionPeriod),
+		MultiAZ:               pendingBool(inst.MultiAZ, input.MultiAZ),
+		Iops:                  pendingInt(inst.Iops, input.Iops),
+		StorageType:           pendingStr(inst.StorageType, input.StorageType),
+	}
+
+	if input.MasterUserPassword != "" {
+		p.MasterUserPassword = rdsdriver.MaskedPassword
+	}
+
+	if p.IsEmpty() {
+		return nil
+	}
+
+	return p
+}
+
+// pendingStr/pendingInt/pendingBool return the requested value only when it is
+// set and differs from the current one, so a no-op change is omitted from
+// PendingModifiedValues (matching real RDS).
+func pendingStr(cur, req string) string {
+	if req != "" && req != cur {
+		return req
+	}
+
+	return ""
+}
+
+func pendingInt(cur, req int) int {
+	if req > 0 && req != cur {
+		return req
+	}
+
+	return 0
+}
+
+func pendingBool(cur bool, req *bool) *bool {
+	if req != nil && *req != cur {
+		v := *req
+
+		return &v
+	}
+
+	return nil
+}
+
+// renameInstance re-keys an instance to newID under the caller's write lock:
+// it rewrites the ARN, moves the remembered root password, updates the
+// membership in any owning cluster, and fixes any replica source/target
+// back-references so nothing dangles. It returns AlreadyExists if newID is
+// taken.
+//
+//nolint:gocritic // inst is finalized and returned by value on purpose.
+func (m *Mock) renameInstance(oldID, newID string, inst rdsdriver.Instance) (*rdsdriver.Instance, error) {
+	if _, ok := m.instances.Get(newID); ok {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", newID)
+	}
+
+	inst.ID = newID
+	inst.ARN = instanceARN(arnRegion(inst.ARN, m.opts.Region), m.opts.AccountID, newID)
+
+	m.instances.Delete(oldID)
+	m.instances.Set(newID, inst)
+
+	if pw, ok := m.rootPasswords[oldID]; ok {
+		delete(m.rootPasswords, oldID)
+		m.rootPasswords[newID] = pw
+	}
+
+	if inst.ClusterID != "" {
+		if cluster, ok := m.clusters.Get(inst.ClusterID); ok {
+			cluster.Members = renameString(cluster.Members, oldID, newID)
+			m.clusters.Set(inst.ClusterID, cluster)
+		}
+	}
+
+	if inst.ReadReplicaSource != "" {
+		if src, ok := m.instances.Get(inst.ReadReplicaSource); ok {
+			src.ReadReplicaTargets = renameString(src.ReadReplicaTargets, oldID, newID)
+			m.instances.Set(src.ID, src)
+		}
+	}
+
+	for _, target := range inst.ReadReplicaTargets {
+		if rep, ok := m.instances.Get(target); ok {
+			rep.ReadReplicaSource = newID
+			m.instances.Set(target, rep)
+		}
+	}
 
 	out := inst
 
 	return &out, nil
 }
 
+// rotateEnginePassword re-runs the engine role upsert so a new master password
+// authenticates. A cluster member shares the cluster-owned database whose
+// password is managed at the cluster scope, so instance-level rotation applies
+// only to standalone instances; an empty password is a no-op.
+func (m *Mock) rotateEnginePassword(ctx context.Context, inst *rdsdriver.Instance, newPassword string) error {
+	if newPassword == "" || inst.ClusterID != "" {
+		return nil
+	}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, inst, newPassword); err != nil {
+		return err
+	}
+
+	m.rootPasswords[inst.ID] = newPassword
+
+	return nil
+}
+
 // DeleteInstance removes an instance.
-func (m *Mock) DeleteInstance(_ context.Context, id string) error {
+func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -424,23 +1052,39 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 		}
 	}
 
+	// Tear down the real database backing the instance, if any. A cluster member
+	// shares the cluster-owned database (keyed by the cluster, not the member), so
+	// it is left for DeleteCluster to tear down once. Deleting one member must
+	// not drop a database its siblings still use.
+	if inst.ClusterID == "" {
+		if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
+			return err
+		}
+	}
+
 	m.instances.Delete(id)
+	delete(m.rootPasswords, id)
+	m.instSettle.Clear(id)
+	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
 
 	return nil
 }
 
 // StartInstance moves a stopped instance back to available.
-func (m *Mock) StartInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateStopped, rdsdriver.StateAvailable, cpuMetricRunning, connectionsRunning, "start")
+func (m *Mock) StartInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateStopped, rdsdriver.StateAvailable,
+		cpuMetricRunning, connectionsRunning, "start", evInstanceStarted)
 }
 
 // StopInstance moves an available instance to stopped.
-func (m *Mock) StopInstance(_ context.Context, id string) error {
-	return m.transitionInstance(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
+func (m *Mock) StopInstance(ctx context.Context, id string) error {
+	return m.transitionInstance(ctx, id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop", evInstanceStopped)
 }
 
 // RebootInstance cycles an instance through rebooting → available.
-func (m *Mock) RebootInstance(_ context.Context, id string) error {
+func (m *Mock) RebootInstance(ctx context.Context, id string) error {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -456,13 +1100,20 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 
 	inst.State = rdsdriver.StateAvailable
 	m.instances.Set(id, inst)
+	// The logical state stays available; a fresh "rebooting" window makes Describe
+	// report the available->rebooting->available transient dip under AsyncSettle.
+	m.instSettle.Begin(id, rdsdriver.StateRebooting, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultDBRebootSettle))
 
 	m.emitInstanceMetrics(id, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evInstanceRestarted, id, inst.ARN)
 
 	return nil
 }
 
-func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb string) error {
+func (m *Mock) transitionInstance(ctx context.Context, id, from, to string, cpu, conns float64, verb, eventID string) error {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -482,8 +1133,12 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb 
 
 	inst.State = to
 	m.instances.Set(id, inst)
+	// A lifecycle transition (start/stop) supersedes any post-create settle
+	// window so the instance reports its new state, not a stale "creating".
+	m.instSettle.Clear(id)
 
 	m.emitInstanceMetrics(id, inst.Engine, cpu, conns)
+	m.recordEvent(ctx, eventID, id, inst.ARN)
 
 	return nil
 }
@@ -491,7 +1146,9 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb 
 // CreateCluster creates an Aurora-style cluster.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
+func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (*rdsdriver.Cluster, error) {
+	defer m.flushEvents(ctx)
+
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
 	}
@@ -512,25 +1169,74 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		port = defaultPortFor(cfg.Engine)
 	}
 
+	engineMode := cfg.EngineMode
+	if engineMode == "" {
+		engineMode = defaultEngineMode
+	}
+
+	allocatedStorage := cfg.AllocatedStorage
+	if allocatedStorage == 0 {
+		allocatedStorage = auroraAllocatedStorage
+	}
+
+	backupRetention := cfg.BackupRetentionPeriod
+	if backupRetention == 0 {
+		backupRetention = defaultBackupRetention
+	}
+
+	backupWindow := cfg.PreferredBackupWindow
+	if backupWindow == "" {
+		backupWindow = defaultBackupWindow
+	}
+
+	maintenanceWindow := cfg.PreferredMaintenanceWindow
+	if maintenanceWindow == "" {
+		maintenanceWindow = defaultMaintenanceWindow
+	}
+
+	clusterGroup := cfg.DBClusterParameterGroupName
+	if clusterGroup == "" {
+		famVersion := cfg.EngineVersion
+		if famVersion == "" {
+			famVersion = defaultEngineVersion(cfg.Engine)
+		}
+
+		clusterGroup = defaultParameterGroupName(cfg.Engine, famVersion)
+	}
+
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	cluster := rdsdriver.Cluster{
-		ID:                          cfg.ID,
-		ARN:                         clusterARN(m.opts.Region, m.opts.AccountID, cfg.ID),
-		Engine:                      cfg.Engine,
-		EngineVersion:               cfg.EngineVersion,
-		MasterUsername:              cfg.MasterUsername,
-		DatabaseName:                cfg.DatabaseName,
-		Endpoint:                    endpointFor(cfg.ID, m.opts.Region, "cluster"),
-		ReaderEndpoint:              endpointFor(cfg.ID, m.opts.Region, "cluster-ro"),
-		Port:                        port,
-		State:                       rdsdriver.StateAvailable,
-		VPCSecurityGroups:           append([]string(nil), cfg.VPCSecurityGroups...),
-		SubnetGroupName:             cfg.SubnetGroupName,
-		DBClusterParameterGroupName: cfg.DBClusterParameterGroupName,
-		CreatedAt:                   m.opts.Clock.Now().UTC(),
-		Tags:                        copyTags(cfg.Tags),
+		ID:                               cfg.ID,
+		ARN:                              clusterARN(region, m.opts.AccountID, cfg.ID),
+		Engine:                           cfg.Engine,
+		EngineVersion:                    cfg.EngineVersion,
+		MasterUsername:                   cfg.MasterUsername,
+		DatabaseName:                     cfg.DatabaseName,
+		Endpoint:                         endpointFor(cfg.ID, region, "cluster"),
+		ReaderEndpoint:                   endpointFor(cfg.ID, region, "cluster-ro"),
+		Port:                             port,
+		State:                            rdsdriver.StateAvailable,
+		VPCSecurityGroups:                append([]string(nil), cfg.VPCSecurityGroups...),
+		SubnetGroupName:                  cfg.SubnetGroupName,
+		DBClusterParameterGroupName:      clusterGroup,
+		BackupRetentionPeriod:            backupRetention,
+		PreferredBackupWindow:            backupWindow,
+		PreferredMaintenanceWindow:       maintenanceWindow,
+		EngineMode:                       engineMode,
+		DBClusterResourceID:              resourceID("cluster-", cfg.ID),
+		AllocatedStorage:                 allocatedStorage,
+		StorageEncrypted:                 cfg.StorageEncrypted,
+		KmsKeyID:                         resolveKMSKeyID(cfg.StorageEncrypted, cfg.KmsKeyID),
+		DeletionProtection:               cfg.DeletionProtection,
+		IAMDatabaseAuthenticationEnabled: cfg.IAMDatabaseAuthenticationEnabled,
+		AvailabilityZones:                availabilityZones(region),
+		CreatedAt:                        m.opts.Clock.Now().UTC(),
+		Tags:                             copyTags(cfg.Tags),
 	}
 
 	m.clusters.Set(cfg.ID, cluster)
+	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
+	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
 
 	out := cluster
 
@@ -538,8 +1244,6 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 }
 
 // DescribeClusters returns all clusters if ids is empty, else only matching ones.
-//
-//nolint:dupl // structurally similar to DescribeInstances but operates on a different store/type.
 func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cluster, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -570,11 +1274,55 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 	return out, nil
 }
 
+// applyClusterModify overlays the non-empty ModifyDBCluster fields onto the
+// stored cluster. Split out of ModifyCluster to keep that method's branching
+// under the cyclomatic-complexity limit.
+//
+//nolint:gocritic // input matches the driver interface signature.
+func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstanceInput) {
+	if input.EngineVersion != "" {
+		if g := upgradedDefaultGroup(cluster.Engine, cluster.EngineVersion, input.EngineVersion,
+			cluster.DBClusterParameterGroupName); g != "" && input.DBClusterParameterGroupName == "" {
+			cluster.DBClusterParameterGroupName = g
+		}
+
+		cluster.EngineVersion = input.EngineVersion
+	}
+
+	if input.DBClusterParameterGroupName != "" {
+		cluster.DBClusterParameterGroupName = input.DBClusterParameterGroupName
+	}
+
+	if input.BackupRetentionPeriod > 0 {
+		cluster.BackupRetentionPeriod = input.BackupRetentionPeriod
+	}
+
+	if input.PreferredBackupWindow != "" {
+		cluster.PreferredBackupWindow = input.PreferredBackupWindow
+	}
+
+	if input.PreferredMaintenanceWindow != "" {
+		cluster.PreferredMaintenanceWindow = input.PreferredMaintenanceWindow
+	}
+
+	if input.DeletionProtection != nil {
+		cluster.DeletionProtection = *input.DeletionProtection
+	}
+
+	if input.IAMDatabaseAuthenticationEnabled != nil {
+		cluster.IAMDatabaseAuthenticationEnabled = *input.IAMDatabaseAuthenticationEnabled
+	}
+
+	if input.Tags != nil {
+		cluster.Tags = copyTags(input.Tags)
+	}
+}
+
 // ModifyCluster applies changes.
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) ModifyCluster(
-	_ context.Context, id string, input rdsdriver.ModifyInstanceInput,
+	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -584,17 +1332,26 @@ func (m *Mock) ModifyCluster(
 		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", id)
 	}
 
-	if input.EngineVersion != "" {
-		cluster.EngineVersion = input.EngineVersion
+	oldVersion := cluster.EngineVersion
+
+	check := upgradeCheck{
+		engine: cluster.Engine, current: oldVersion, next: input.EngineVersion,
+		allowMajor: input.AllowMajorVersionUpgrade, currentGroup: cluster.DBClusterParameterGroupName,
+		newGroup: input.DBClusterParameterGroupName, lookupFamily: m.clusterGroupFamily, kind: "DB cluster",
+	}
+	if err := check.validate(); err != nil {
+		return nil, err
 	}
 
-	if input.DBClusterParameterGroupName != "" {
-		cluster.DBClusterParameterGroupName = input.DBClusterParameterGroupName
+	// An Aurora cluster owns the shared database, so its master password is
+	// rotated at the cluster scope (instance-level rotation skips members). Rotate
+	// the shared engine role so the new credential AWS reports authenticates.
+	if err := m.rotateClusterPassword(ctx, id, cluster.Engine, input.MasterUserPassword); err != nil {
+		return nil, err
 	}
 
-	if input.Tags != nil {
-		cluster.Tags = copyTags(input.Tags)
-	}
+	applyClusterModify(&cluster, input)
+	m.propagateClusterVersion(&cluster, oldVersion, input.EngineVersion)
 
 	m.clusters.Set(id, cluster)
 
@@ -603,8 +1360,50 @@ func (m *Mock) ModifyCluster(
 	return &out, nil
 }
 
+// propagateClusterVersion moves every member instance to the cluster's new
+// engine version (and its default parameter group when the family changes).
+func (m *Mock) propagateClusterVersion(cluster *rdsdriver.Cluster, oldVersion, newVersion string) {
+	if newVersion == "" || newVersion == oldVersion {
+		return
+	}
+
+	for _, memberID := range cluster.Members {
+		inst, ok := m.instances.Get(memberID)
+		if !ok {
+			continue
+		}
+
+		if g := upgradedDefaultGroup(inst.Engine, oldVersion, newVersion, inst.DBParameterGroupName); g != "" {
+			inst.DBParameterGroupName = g
+		}
+
+		inst.EngineVersion = newVersion
+		m.instances.Set(memberID, inst)
+	}
+}
+
+// rotateClusterPassword re-runs the shared engine role upsert for an Aurora
+// cluster's cluster-scoped master password. An empty password is a no-op.
+func (m *Mock) rotateClusterPassword(ctx context.Context, id, engine, newPassword string) error {
+	if newPassword == "" {
+		return nil
+	}
+
+	creds := m.clusterCreds[id]
+	shared := rdsdriver.Instance{ID: id, Engine: engine, MasterUsername: creds.user}
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &shared, newPassword); err != nil {
+		return err
+	}
+
+	creds.pass = newPassword
+	m.clusterCreds[id] = creds
+
+	return nil
+}
+
 // DeleteCluster removes a cluster (only if it has no members).
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -618,7 +1417,15 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 			"DB cluster %q still has %d member instance(s); delete them first", id, len(cluster.Members))
 	}
 
+	// Tear down the cluster's shared real database (provisioned by its members
+	// under the cluster's own engine key), if any.
+	shared := rdsdriver.Instance{ID: id, Engine: cluster.Engine}
+	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &shared); err != nil {
+		return err
+	}
+
 	m.clusters.Delete(id)
+	delete(m.clusterCreds, id)
 
 	return nil
 }
@@ -658,7 +1465,9 @@ func (m *Mock) transitionCluster(id, from, to, verb string) error {
 }
 
 // CreateSnapshot snapshots an instance.
-func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
+func (m *Mock) CreateSnapshot(ctx context.Context, cfg rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
+	defer m.flushEvents(ctx)
+
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBSnapshotIdentifier is required")
 	}
@@ -677,7 +1486,7 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (
 
 	snap := rdsdriver.Snapshot{
 		ID:               cfg.ID,
-		ARN:              snapshotARN(m.opts.Region, m.opts.AccountID, cfg.ID),
+		ARN:              snapshotARN(arnRegion(inst.ARN, m.opts.Region), m.opts.AccountID, cfg.ID),
 		InstanceID:       cfg.InstanceID,
 		Engine:           inst.Engine,
 		EngineVersion:    inst.EngineVersion,
@@ -685,18 +1494,34 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (
 		State:            rdsdriver.SnapshotAvailable,
 		CreatedAt:        m.opts.Clock.Now().UTC(),
 		Tags:             copyTags(cfg.Tags),
+		// Captured so the snapshot is a self-contained restore point that
+		// survives the source instance being deleted.
+		MasterUsername: inst.MasterUsername,
+		DBName:         inst.DBName,
+		Port:           inst.Port,
+		InstanceClass:  inst.InstanceClass,
+		StorageType:    inst.StorageType,
+		Iops:           inst.Iops,
 	}
 
+	now := m.opts.Clock.Now()
 	m.snapshots.Set(cfg.ID, snap)
+	m.snapSettle.Begin(cfg.ID, rdsdriver.SnapshotCreating, now,
+		m.opts.SettleDuration(settle.DefaultDBSnapshotSettle))
+	// The source instance briefly reports "backing-up" while the snapshot settles,
+	// matching real RDS; its logical state stays available.
+	m.instSettle.Begin(cfg.InstanceID, rdsdriver.StateBackingUp, now,
+		m.opts.SettleDuration(settle.DefaultDBSnapshotSettle))
+	m.recordEvent(ctx, evSnapshotCreating, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
+	out.State = m.settleSnapshotState(cfg.ID, out.State)
 
 	return &out, nil
 }
 
 // DescribeSnapshots returns snapshots filtered by ids and/or instance.
-//
-//nolint:dupl // structurally similar to DescribeClusterSnapshots but operates on a different store/type.
 func (m *Mock) DescribeSnapshots(
 	_ context.Context, ids []string, instanceID string,
 ) ([]rdsdriver.Snapshot, error) {
@@ -721,6 +1546,7 @@ func (m *Mock) DescribeSnapshots(
 		}
 
 		snap.Tags = copyTags(snap.Tags)
+		snap.State = m.settleSnapshotState(snap.ID, snap.State)
 		out = append(out, snap)
 	}
 
@@ -728,21 +1554,34 @@ func (m *Mock) DescribeSnapshots(
 }
 
 // DeleteSnapshot removes an instance snapshot.
-func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
+func (m *Mock) DeleteSnapshot(ctx context.Context, id string) error {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.snapshots.Delete(id) {
+	snap, ok := m.snapshots.Get(id)
+	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "DB snapshot %q not found", id)
 	}
+
+	m.snapshots.Delete(id)
+	m.snapSettle.Clear(id)
+	m.recordEvent(ctx, evSnapshotDeleted, id, snap.ARN)
 
 	return nil
 }
 
-// RestoreInstanceFromSnapshot creates a new instance from a snapshot.
+// RestoreInstanceFromSnapshot creates a new instance from a snapshot and backs
+// it with a real database (when an engine is wired in) so the restored endpoint
+// is reachable, not a synthetic host that resolves to nothing.
+//
+//nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreInstanceFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreInstanceInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	defer m.flushEvents(ctx)
+
 	if input.NewInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBInstanceIdentifier is required")
 	}
@@ -759,41 +1598,182 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
 	}
 
-	instanceClass := input.InstanceClass
-	if instanceClass == "" {
-		instanceClass = defaultInstanceClass
+	defaults := m.restoreAttrsFromSnapshot(&snap, &input)
+
+	password := m.rootPasswords[snap.InstanceID]
+
+	region := regionctx.RegionOr(ctx, m.opts.Region)
+	inst := rdsdriver.Instance{
+		ID:                         input.NewInstanceID,
+		ARN:                        instanceARN(region, m.opts.AccountID, input.NewInstanceID),
+		Engine:                     snap.Engine,
+		EngineVersion:              snap.EngineVersion,
+		InstanceClass:              defaults.instanceClass,
+		AllocatedStorage:           snap.AllocatedStorage,
+		StorageType:                defaults.storageType,
+		Iops:                       defaults.iops,
+		MasterUsername:             defaults.username,
+		DBName:                     defaults.dbName,
+		Endpoint:                   endpointFor(input.NewInstanceID, region, "abcd1234"),
+		Port:                       defaults.port,
+		State:                      rdsdriver.StateAvailable,
+		DbiResourceID:              resourceID("db-", input.NewInstanceID),
+		BackupRetentionPeriod:      defaultBackupRetention,
+		PreferredBackupWindow:      defaultBackupWindow,
+		PreferredMaintenanceWindow: defaultMaintenanceWindow,
+		CACertificateIdentifier:    defaultCACertIdentifier,
+		AutoMinorVersionUpgrade:    input.AutoMinorVersionUpgrade,
+		MultiAZ:                    input.MultiAZ,
+		PubliclyAccessible:         input.PubliclyAccessible,
+		DeletionProtection:         input.DeletionProtection,
+		SubnetGroupName:            input.SubnetGroupName,
+		DBParameterGroupName:       defaultParameterGroupName(snap.Engine, snap.EngineVersion),
+		AvailabilityZone:           defaultAvailabilityZone("", input.MultiAZ, region),
+		CreatedAt:                  m.opts.Clock.Now().UTC(),
+		Tags:                       copyTags(input.Tags),
 	}
 
-	now := m.opts.Clock.Now().UTC()
-
-	inst := rdsdriver.Instance{
-		ID:               input.NewInstanceID,
-		ARN:              instanceARN(m.opts.Region, m.opts.AccountID, input.NewInstanceID),
-		Engine:           snap.Engine,
-		EngineVersion:    snap.EngineVersion,
-		InstanceClass:    instanceClass,
-		AllocatedStorage: snap.AllocatedStorage,
-		StorageType:      defaultStorageType,
-		Endpoint:         endpointFor(input.NewInstanceID, m.opts.Region, "abcd1234"),
-		Port:             defaultPortFor(snap.Engine),
-		State:            rdsdriver.StateAvailable,
-		CreatedAt:        now,
-		Tags:             copyTags(input.Tags),
+	// Provision the restored instance's OWN database (keyed by the new id, so it
+	// never aliases the source) through the same engine path CreateInstance uses.
+	restoreCfg := rdsdriver.InstanceConfig{
+		ID:                 input.NewInstanceID,
+		Engine:             snap.Engine,
+		MasterUsername:     defaults.username,
+		MasterUserPassword: password,
+	}
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
+		return nil, err
 	}
 
 	m.instances.Set(input.NewInstanceID, inst)
+	m.rootPasswords[input.NewInstanceID] = password
 
 	m.emitInstanceMetrics(input.NewInstanceID, snap.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromSnapshot, input.NewInstanceID, inst.ARN, input.SnapshotID)
 
 	out := inst
 
 	return &out, nil
 }
 
+// restoreDefaults holds the per-instance attributes a snapshot restore
+// resolves: the caller's request override wins, else the snapshot's own
+// captured value, else (for snapshots predating that capture) a live
+// source-instance lookup, else an engine/global default.
+type restoreDefaults struct {
+	username      string
+	dbName        string
+	port          int
+	instanceClass string
+	storageType   string
+	iops          int
+}
+
+// restoreAttrsFromSnapshot resolves the master login, DBName, port,
+// instance class, storage type, and IOPS for an instance being restored from
+// snap, preferring the snapshot's own captured metadata over a live
+// source-instance lookup. This matches real RDS: a snapshot is a
+// self-contained point-in-time image, so a restore reflects the source's
+// shape AT SNAPSHOT TIME even if the source instance has since been deleted
+// or modified, e.g. the RestoreDBInstanceFromDBSnapshot docs default
+// DBInstanceClass to "the same DBInstanceClass as the original DB instance"
+// and Iops to "the IOPS value ... taken from the backup" when omitted. Older
+// snapshots taken before these fields were captured fall back to a live
+// source-instance lookup, then engine/global defaults. Fields explicitly set
+// on input always win.
+func (m *Mock) restoreAttrsFromSnapshot(snap *rdsdriver.Snapshot, input *rdsdriver.RestoreInstanceInput) restoreDefaults {
+	d := restoreDefaults{
+		username:      snap.MasterUsername,
+		dbName:        snap.DBName,
+		port:          input.Port,
+		instanceClass: input.InstanceClass,
+		storageType:   input.StorageType,
+		iops:          input.Iops,
+	}
+
+	d.fillFromSnapshot(snap)
+
+	if d.username == "" || d.dbName == "" || d.port == 0 || d.instanceClass == "" {
+		m.fallbackRestoreAttrsFromSource(snap.InstanceID, &d)
+	}
+
+	d.fillDefaults(snap.Engine)
+
+	return d
+}
+
+// fillFromSnapshot backfills any still-zero-valued field from the snapshot's
+// own captured metadata.
+func (d *restoreDefaults) fillFromSnapshot(snap *rdsdriver.Snapshot) {
+	if d.port == 0 {
+		d.port = snap.Port
+	}
+
+	if d.instanceClass == "" {
+		d.instanceClass = snap.InstanceClass
+	}
+
+	if d.storageType == "" {
+		d.storageType = snap.StorageType
+	}
+
+	if d.iops == 0 {
+		d.iops = snap.Iops
+	}
+}
+
+// fillDefaults backfills any still-zero-valued field with the emulator's
+// engine/global defaults, the last resort after the snapshot capture and the
+// live-source fallback have both been tried.
+func (d *restoreDefaults) fillDefaults(engine string) {
+	if d.port == 0 {
+		d.port = defaultPortFor(engine)
+	}
+
+	if d.instanceClass == "" {
+		d.instanceClass = defaultInstanceClass
+	}
+
+	if d.storageType == "" {
+		d.storageType = defaultStorageType
+	}
+}
+
+// fallbackRestoreAttrsFromSource fills in any still-missing
+// username/dbName/port/instanceClass from a live lookup of the snapshot's
+// source instance, for snapshots taken before that metadata was captured on
+// the snapshot itself. storageType/iops are NOT backfilled from a live
+// source lookup: real RDS ties both to the backup captured AT SNAPSHOT TIME,
+// and a since-modified live source is not that backup.
+func (m *Mock) fallbackRestoreAttrsFromSource(sourceID string, d *restoreDefaults) {
+	src, ok := m.instances.Get(sourceID)
+	if !ok {
+		return
+	}
+
+	if d.username == "" {
+		d.username = src.MasterUsername
+	}
+
+	if d.dbName == "" {
+		d.dbName = src.DBName
+	}
+
+	if d.port == 0 {
+		d.port = src.Port
+	}
+
+	if d.instanceClass == "" {
+		d.instanceClass = src.InstanceClass
+	}
+}
+
 // CreateClusterSnapshot snapshots a cluster.
 func (m *Mock) CreateClusterSnapshot(
-	_ context.Context, cfg rdsdriver.ClusterSnapshotConfig,
+	ctx context.Context, cfg rdsdriver.ClusterSnapshotConfig,
 ) (*rdsdriver.ClusterSnapshot, error) {
+	defer m.flushEvents(ctx)
+
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterSnapshotIdentifier is required")
 	}
@@ -812,16 +1792,23 @@ func (m *Mock) CreateClusterSnapshot(
 
 	snap := rdsdriver.ClusterSnapshot{
 		ID:            cfg.ID,
-		ARN:           clusterSnapshotARN(m.opts.Region, m.opts.AccountID, cfg.ID),
+		ARN:           clusterSnapshotARN(arnRegion(cluster.ARN, m.opts.Region), m.opts.AccountID, cfg.ID),
 		ClusterID:     cfg.ClusterID,
 		Engine:        cluster.Engine,
 		EngineVersion: cluster.EngineVersion,
 		State:         rdsdriver.SnapshotAvailable,
 		CreatedAt:     m.opts.Clock.Now().UTC(),
 		Tags:          copyTags(cfg.Tags),
+		// Captured so the snapshot is a self-contained restore point: without
+		// it, RestoreClusterFromSnapshot would leave the restored cluster with
+		// the Go zero value instead of the source's actual shape.
+		AllocatedStorage: cluster.AllocatedStorage,
+		EngineMode:       cluster.EngineMode,
 	}
 
 	m.clusterSnapshots.Set(cfg.ID, snap)
+	m.recordEvent(ctx, evClusterSnapshotCreate, cfg.ID, snap.ARN)
+	m.recordEvent(ctx, evClusterSnapshotCreated, cfg.ID, snap.ARN)
 
 	out := snap
 
@@ -829,8 +1816,6 @@ func (m *Mock) CreateClusterSnapshot(
 }
 
 // DescribeClusterSnapshots returns cluster snapshots filtered by ids and/or cluster.
-//
-//nolint:dupl // structurally similar to DescribeSnapshots but operates on a different store/type.
 func (m *Mock) DescribeClusterSnapshots(
 	_ context.Context, ids []string, clusterID string,
 ) ([]rdsdriver.ClusterSnapshot, error) {
@@ -873,9 +1858,11 @@ func (m *Mock) DeleteClusterSnapshot(_ context.Context, id string) error {
 	return nil
 }
 
-// RestoreClusterFromSnapshot creates a new cluster from a cluster snapshot.
+// RestoreClusterFromSnapshot creates a new cluster from a cluster snapshot and
+// provisions its shared real database (when an engine is wired in) so the
+// reported endpoints, and any members added later, reach a real database.
 func (m *Mock) RestoreClusterFromSnapshot(
-	_ context.Context, input rdsdriver.RestoreClusterInput,
+	ctx context.Context, input rdsdriver.RestoreClusterInput,
 ) (*rdsdriver.Cluster, error) {
 	if input.NewClusterID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
@@ -893,22 +1880,67 @@ func (m *Mock) RestoreClusterFromSnapshot(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.NewClusterID)
 	}
 
-	now := m.opts.Clock.Now().UTC()
+	// Inherit the source cluster's master credentials so the restored shared
+	// database is reachable and future members provision consistently.
+	creds := m.clusterCreds[snap.ClusterID]
 
+	// AllocatedStorage/EngineMode fall back to CreateCluster's own defaults for
+	// snapshots taken before these fields were captured, rather than leaving
+	// the restored cluster with the Go zero value.
+	allocatedStorage := snap.AllocatedStorage
+	if allocatedStorage == 0 {
+		allocatedStorage = auroraAllocatedStorage
+	}
+
+	engineMode := snap.EngineMode
+	if engineMode == "" {
+		engineMode = defaultEngineMode
+	}
+
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	cluster := rdsdriver.Cluster{
-		ID:             input.NewClusterID,
-		ARN:            clusterARN(m.opts.Region, m.opts.AccountID, input.NewClusterID),
-		Engine:         snap.Engine,
-		EngineVersion:  snap.EngineVersion,
-		Endpoint:       endpointFor(input.NewClusterID, m.opts.Region, "cluster"),
-		ReaderEndpoint: endpointFor(input.NewClusterID, m.opts.Region, "cluster-ro"),
-		Port:           defaultPortFor(snap.Engine),
-		State:          rdsdriver.StateAvailable,
-		CreatedAt:      now,
-		Tags:           copyTags(input.Tags),
+		ID:                  input.NewClusterID,
+		ARN:                 clusterARN(region, m.opts.AccountID, input.NewClusterID),
+		Engine:              snap.Engine,
+		EngineVersion:       snap.EngineVersion,
+		MasterUsername:      creds.user,
+		Endpoint:            endpointFor(input.NewClusterID, region, "cluster"),
+		ReaderEndpoint:      endpointFor(input.NewClusterID, region, "cluster-ro"),
+		Port:                defaultPortFor(snap.Engine),
+		State:               rdsdriver.StateAvailable,
+		AllocatedStorage:    allocatedStorage,
+		EngineMode:          engineMode,
+		DBClusterResourceID: resourceID("cluster-", input.NewClusterID),
+		AvailabilityZones:   availabilityZones(region),
+		CreatedAt:           m.opts.Clock.Now().UTC(),
+		Tags:                copyTags(input.Tags),
+	}
+
+	// Provision the shared database keyed and named by the new cluster id (an
+	// Aurora cluster's members share ONE database), through the same engine path
+	// CreateInstance uses. A no-engine or non-backable family keeps the synthetic
+	// endpoints untouched.
+	shared := rdsdriver.Instance{ID: input.NewClusterID, Engine: snap.Engine}
+	sharedCfg := rdsdriver.InstanceConfig{
+		ID:                 input.NewClusterID,
+		Engine:             snap.Engine,
+		DBName:             input.NewClusterID,
+		MasterUsername:     creds.user,
+		MasterUserPassword: creds.pass,
+	}
+
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &shared, &sharedCfg); err != nil {
+		return nil, err
+	}
+
+	if shared.Endpoint != "" {
+		cluster.Endpoint = shared.Endpoint
+		cluster.ReaderEndpoint = shared.Endpoint
+		cluster.Port = shared.Port
 	}
 
 	m.clusters.Set(input.NewClusterID, cluster)
+	m.clusterCreds[input.NewClusterID] = clusterCred{user: creds.user, pass: creds.pass}
 
 	out := cluster
 
@@ -924,6 +1956,22 @@ func removeString(slice []string, target string) []string {
 	for _, v := range slice {
 		if v != target {
 			out = append(out, v)
+		}
+	}
+
+	return out
+}
+
+// renameString returns a NEW slice with every occurrence of oldVal replaced by
+// newVal, never mutating the input's backing array.
+func renameString(slice []string, oldVal, newVal string) []string {
+	out := make([]string, len(slice))
+
+	for i, v := range slice {
+		if v == oldVal {
+			out[i] = newVal
+		} else {
+			out[i] = v
 		}
 	}
 

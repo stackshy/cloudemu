@@ -50,9 +50,13 @@ type ocmCredentials struct {
 type ocmError struct {
 	Kind   string `json:"kind"`
 	ID     string `json:"id"`
+	Href   string `json:"href"`
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
 }
+
+// ocmErrorsPath is the collection real OCM links an error's href under.
+const ocmErrorsPath = "/api/clusters_mgmt/v1/errors/"
 
 // tokenResponse is the SSO token endpoint response.
 type tokenResponse struct {

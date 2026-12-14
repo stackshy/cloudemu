@@ -18,6 +18,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -245,6 +246,33 @@ func (m *Mock) DeleteCluster(_ context.Context, subscription, rg, name string) e
 	}
 
 	m.clusters.Delete(key)
+
+	return nil
+}
+
+// PurgeResourceGroup deletes every ARO cluster in the resource group and
+// deregisters its data plane. It backs the ARM resource-group delete cascade.
+// A cluster matches on its subscription and resource group,
+// case-insensitively, so a same-named group in another subscription keeps its
+// clusters.
+func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, c := range m.clusters.SortedValues() { //nolint:gocritic // rangeValCopy: read-only filter, copy is fine.
+		if !(scope.Scope{Subscription: c.Subscription, ResourceGroup: c.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+			continue
+		}
+
+		key := clusterKey(c.Subscription, c.ResourceGroup, c.Name)
+
+		if uid, ok := m.k8sUIDs[key]; ok && m.k8sAPI != nil {
+			m.k8sAPI.DeregisterCluster(uid)
+			delete(m.k8sUIDs, key)
+		}
+
+		m.clusters.Delete(key)
+	}
 
 	return nil
 }

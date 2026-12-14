@@ -3,6 +3,7 @@ package sfn
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	sfndriver "github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
@@ -12,6 +13,9 @@ func (h *Handler) createStateMachine(w http.ResponseWriter, r *http.Request) {
 		arn, versionArn, created, err := h.sfn.CreateStateMachine(ctx, sfndriver.CreateStateMachineInput{
 			Name: req.Name, Definition: req.Definition, RoleArn: req.RoleArn, Type: req.Type,
 			Description: req.Description, Publish: req.Publish, Tags: tagsToMap(req.Tags),
+			LoggingConfigJSON: rawJSON(req.LoggingConfiguration),
+			TracingConfigJSON: rawJSON(req.TracingConfiguration),
+			EncryptionCfgJSON: rawJSON(req.EncryptionConfiguration),
 		})
 		if err != nil {
 			return nil, err
@@ -34,6 +38,9 @@ func (h *Handler) describeStateMachine(w http.ResponseWriter, r *http.Request) {
 			StateMachineArn: sm.ARN, Name: sm.Name, Definition: sm.Definition, RoleArn: sm.RoleArn,
 			Type: sm.Type, Status: sm.Status, Description: sm.Description, RevisionID: sm.RevisionID,
 			CreationDate: epoch(sm.CreationDate), Label: sm.Label,
+			LoggingConfiguration:    loggingConfigOrDefault(sm.LoggingConfigJSON),
+			TracingConfiguration:    tracingConfigOrDefault(sm.TracingConfigJSON),
+			EncryptionConfiguration: encryptionConfigOrDefault(sm.EncryptionCfgJSON),
 		}, nil
 	})
 }
@@ -43,6 +50,9 @@ func (h *Handler) updateStateMachine(w http.ResponseWriter, r *http.Request) {
 		res, err := h.sfn.UpdateStateMachine(ctx, sfndriver.UpdateStateMachineInput{
 			ARN: req.StateMachineArn, Definition: req.Definition, RoleArn: req.RoleArn,
 			Publish: req.Publish, VersionDesc: req.VersionDescription,
+			LoggingConfigJSON: rawJSON(req.LoggingConfiguration),
+			TracingConfigJSON: rawJSON(req.TracingConfiguration),
+			EncryptionCfgJSON: rawJSON(req.EncryptionConfiguration),
 		})
 		if err != nil {
 			return nil, err
@@ -66,11 +76,14 @@ func (h *Handler) deleteStateMachine(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listStateMachines(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, _ *struct{}) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *listStateMachinesRequest) (any, error) {
 		machines, err := h.sfn.ListStateMachines(ctx)
 		if err != nil {
 			return nil, err
 		}
+
+		start, end, next := pageWindow(len(machines), req.NextToken, req.MaxResults)
+		machines = machines[start:end]
 
 		items := make([]stateMachineListItem, 0, len(machines))
 
@@ -81,7 +94,7 @@ func (h *Handler) listStateMachines(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-		return listStateMachinesResponse{StateMachines: items}, nil
+		return listStateMachinesResponse{StateMachines: items, NextToken: next}, nil
 	})
 }
 
@@ -122,10 +135,15 @@ func (h *Handler) describeExecution(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
+		redriveCount := exec.RedriveCount
+		redriveStatus, reason := sfndriver.ExecutionRedriveStatus(exec.Status)
+
 		return describeExecutionResponse{
 			ExecutionArn: exec.ARN, StateMachineArn: exec.StateMachineArn, Name: exec.Name,
 			Status: exec.Status, StartDate: epoch(exec.StartDate), StopDate: epoch(exec.StopDate),
 			Input: exec.Input, Output: exec.Output, Error: exec.Error, Cause: exec.Cause,
+			RedriveCount: &redriveCount, RedriveDate: epoch(exec.RedriveDate),
+			RedriveStatus: redriveStatus, RedriveStatusReason: reason,
 		}, nil
 	})
 }
@@ -148,6 +166,9 @@ func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
+		start, end, next := pageWindow(len(execs), req.NextToken, req.MaxResults)
+		execs = execs[start:end]
+
 		items := make([]executionListItem, 0, len(execs))
 
 		for i := range execs {
@@ -158,7 +179,7 @@ func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request) {
 			})
 		}
 
-		return listExecutionsResponse{Executions: items}, nil
+		return listExecutionsResponse{Executions: items, NextToken: next}, nil
 	})
 }
 
@@ -182,18 +203,55 @@ func eventsToWire(events []sfndriver.HistoryEvent) []historyEvent {
 			ID: e.ID, PreviousEventID: e.PreviousEventID, Type: e.Type, Timestamp: epoch(e.Timestamp),
 		}
 
-		if e.Type == "ExecutionStarted" {
-			he.ExecutionStartedDetails = &executionStartedDetails{Input: e.Input}
-		}
-
-		if e.Type == "ExecutionSucceeded" {
-			he.ExecutionSucceededDetails = &executionSucceededDetails{Output: e.Output}
-		}
+		populateEventDetails(&he, e)
 
 		out = append(out, he)
 	}
 
 	return out
+}
+
+// populateEventDetails fills the type-specific detail struct on a wire history
+// event. The *StateEntered/*StateExited suffixes generalize across state types
+// (Pass/Choice/Wait/Succeed/Task), while the execution- and Lambda-specific
+// events map by exact Type.
+func populateEventDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
+	populateExecutionDetails(he, e)
+	populateLambdaDetails(he, e)
+
+	if strings.HasSuffix(e.Type, "StateEntered") {
+		he.StateEnteredDetails = &stateEnteredDetails{Name: e.StateName, Input: e.Input}
+	}
+
+	if strings.HasSuffix(e.Type, "StateExited") {
+		he.StateExitedDetails = &stateExitedDetails{Name: e.StateName, Output: e.Output}
+	}
+}
+
+func populateExecutionDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
+	switch e.Type {
+	case "ExecutionStarted":
+		he.ExecutionStartedDetails = &executionStartedDetails{Input: e.Input}
+	case "ExecutionSucceeded":
+		he.ExecutionSucceededDetails = &executionSucceededDetails{Output: e.Output}
+	case "ExecutionFailed":
+		he.ExecutionFailedDetails = &executionFailedDetails{Error: e.Error, Cause: e.Cause}
+	case "ExecutionAborted":
+		he.ExecutionAbortedDetails = &executionAbortedDetails{Error: e.Error, Cause: e.Cause}
+	}
+}
+
+func populateLambdaDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
+	switch e.Type {
+	case "LambdaFunctionScheduled":
+		he.LambdaFunctionScheduledDetails = &lambdaFunctionScheduledDetails{Resource: e.Resource, Parameters: e.Input}
+	case "LambdaFunctionStarted":
+		he.LambdaFunctionStartedDetails = &lambdaFunctionStartedDetails{}
+	case "LambdaFunctionSucceeded":
+		he.LambdaFunctionSucceededDetails = &lambdaFunctionSucceededDetails{Output: e.Output}
+	case "LambdaFunctionFailed":
+		he.LambdaFunctionFailedDetails = &lambdaFunctionFailedDetails{Error: e.Error, Cause: e.Cause}
+	}
 }
 
 func (h *Handler) describeStateMachineForExecution(w http.ResponseWriter, r *http.Request) {

@@ -39,6 +39,10 @@ func (m *Mock) countQLCAssocs(configID string) int32 {
 func (m *Mock) CreateResolverQueryLogConfig(
 	_ context.Context, in *driver.CreateQueryLogConfigInput,
 ) (*driver.QueryLogConfig, error) {
+	if err := validateQLCDestination(in.DestinationARN); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -108,7 +112,7 @@ func (m *Mock) DeleteResolverQueryLogConfig(_ context.Context, id string) (*driv
 	return &out, nil
 }
 
-func (m *Mock) ListResolverQueryLogConfigs(_ context.Context) ([]driver.QueryLogConfig, error) {
+func (m *Mock) ListResolverQueryLogConfigs(_ context.Context, o driver.ListOptions) ([]driver.QueryLogConfig, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -117,7 +121,7 @@ func (m *Mock) ListResolverQueryLogConfigs(_ context.Context) ([]driver.QueryLog
 		out[i].AssociationCount = m.countQLCAssocs(out[i].ID)
 	}
 
-	return out, nil
+	return listPage(out, o, boundsDefault, qlcFilters)
 }
 
 func (m *Mock) AssociateResolverQueryLogConfig(
@@ -198,12 +202,12 @@ func (m *Mock) GetResolverQueryLogConfigAssociation(
 }
 
 func (m *Mock) ListResolverQueryLogConfigAssociations(
-	_ context.Context,
-) ([]driver.QueryLogConfigAssociation, error) {
+	_ context.Context, o driver.ListOptions,
+) ([]driver.QueryLogConfigAssociation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.qlcAssocs.All(), cloneQLCAssoc), nil
+	return listPage(sortedValues(m.qlcAssocs.All(), cloneQLCAssoc), o, boundsDefault, qlcAssocFilters)
 }
 
 func (m *Mock) PutResolverQueryLogConfigPolicy(_ context.Context, arn, policy string) error {

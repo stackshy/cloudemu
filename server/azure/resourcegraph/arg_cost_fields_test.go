@@ -34,7 +34,7 @@ import (
 
 // argCostClient wires an Azure Resource Graph handler over the provider's
 // discovery engine and returns a real armresourcegraph client pointed at it.
-// It supplies every driver the cost-field tests need — the blob/cosmos drivers
+// It supplies every driver the cost-field tests need: the blob/cosmos drivers
 // for the storage tests and ResourceDiscovery for everything else.
 func argCostClient(t *testing.T, cloudP *azureprovider.Provider) *armresourcegraph.Client {
 	t.Helper()
@@ -143,7 +143,7 @@ func TestARGCostFields_Compute(t *testing.T) {
 		props := rowProps(t, row)
 		sku := rowSKU(t, row)
 
-		// JSON numbers decode as float64 — assert with EqualValues.
+		// JSON numbers decode as float64; assert with EqualValues.
 		assert.EqualValues(t, 5000, props["diskIOPSReadWrite"])
 		assert.EqualValues(t, 200, props["diskMBpsReadWrite"])
 		assert.Equal(t, "P10", props["tier"])
@@ -253,6 +253,28 @@ func TestARGCostFields_ManagedInstance(t *testing.T) {
 // TestARGCostFields_MySQLFlex proves the MySQL Flexible Server projects its
 // compute SKU (with a derived Burstable tier), engine version, storage size and
 // HA mode through the same generic sku/properties slots.
+// TestARGVMLocationResourceGroup pins the fidelity fix for issue #409 item #1:
+// a VM created with an explicit region and resource group must surface both in
+// the ARG row (and in the resource id) rather than falling back to the engine
+// default region and a "default" resource group.
+func TestARGVMLocationResourceGroup(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewAzure()
+
+	_, err := cloudP.VirtualMachines.RunInstances(ctx, computedriver.InstanceConfig{
+		InstanceType:  "Standard_D2s_v5",
+		Region:        "westeurope",
+		ResourceGroup: "rg-prod",
+	}, 1)
+	require.NoError(t, err)
+
+	row := queryOne(t, argCostClient(t, cloudP), "microsoft.compute/virtualmachines")
+
+	assert.Equal(t, "westeurope", row["location"])
+	assert.Equal(t, "rg-prod", row["resourceGroup"])
+	assert.Contains(t, row["id"], "/resourceGroups/rg-prod/")
+}
+
 func TestARGCostFields_MySQLFlex(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewAzure()
@@ -278,6 +300,29 @@ func TestARGCostFields_MySQLFlex(t *testing.T) {
 	assert.Equal(t, "8.0.21", props["version"])
 	assert.EqualValues(t, 64, rowObj(t, props, "storage")["storageSizeGB"])
 	assert.Equal(t, "ZoneRedundant", rowObj(t, props, "highAvailability")["mode"])
+}
+
+// TestARGCostFields_MySQLFlex_ExplicitHAMode pins the HA fidelity that MultiAZ
+// alone cannot express: an explicit SameZone mode (distinct from ZoneRedundant)
+// and the standby zone must survive into the ARG projection verbatim.
+func TestARGCostFields_MySQLFlex_ExplicitHAMode(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewAzure()
+
+	_, err := cloudP.MySQLFlex.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID:                      "mysql-ha",
+		InstanceClass:           "Standard_D2ds_v4",
+		HighAvailabilityMode:    rdsdriver.HAModeSameZone,
+		StandbyAvailabilityZone: "3",
+	})
+	require.NoError(t, err)
+
+	client := argCostClient(t, cloudP)
+
+	row := queryOne(t, client, "microsoft.dbformysql/flexibleservers")
+	ha := rowObj(t, rowProps(t, row), "highAvailability")
+	assert.Equal(t, "SameZone", ha["mode"])
+	assert.Equal(t, "3", ha["standbyAvailabilityZone"])
 }
 
 // TestARGCostFields_PostgresFlex mirrors TestARGCostFields_MySQLFlex for the
@@ -326,7 +371,7 @@ func TestARGCostFields_AKS(t *testing.T) {
 		AgentPools: []aks.AgentPoolInput{
 			{
 				Name:             "spotpool",
-				Count:            2,
+				Count:            to.Ptr[int32](2),
 				VMSize:           "Standard_DS2_v2",
 				ScaleSetPriority: "Spot",
 			},

@@ -3,6 +3,7 @@ package clouddns_test
 import (
 	"context"
 	"errors"
+	"math"
 	"net/http/httptest"
 	"strconv"
 	"testing"
@@ -137,11 +138,14 @@ func TestSDKCloudDNSRecordChanges(t *testing.T) {
 		t.Fatalf("ResourceRecordSets.List: %v", err)
 	}
 
-	if len(rrsets.Rrsets) != 1 {
-		t.Fatalf("got %d rrsets, want 1: %+v", len(rrsets.Rrsets), rrsets.Rrsets)
+	// The zone also carries the auto-created apex SOA + NS records, so filter to
+	// the user-added record set before asserting.
+	user := userRrsets(rrsets.Rrsets)
+	if len(user) != 1 {
+		t.Fatalf("got %d user rrsets, want 1: %+v", len(user), user)
 	}
 
-	got := rrsets.Rrsets[0]
+	got := user[0]
 	if got.Name != "www.records.com." || got.Type != "A" || got.Ttl != 300 {
 		t.Fatalf("rrset = %+v, want www.records.com. A 300", got)
 	}
@@ -162,9 +166,22 @@ func TestSDKCloudDNSRecordChanges(t *testing.T) {
 		t.Fatalf("ResourceRecordSets.List after delete: %v", err)
 	}
 
-	if len(after.Rrsets) != 0 {
-		t.Fatalf("got %d rrsets after delete, want 0: %+v", len(after.Rrsets), after.Rrsets)
+	if got := userRrsets(after.Rrsets); len(got) != 0 {
+		t.Fatalf("got %d user rrsets after delete, want 0: %+v", len(got), got)
 	}
+}
+
+// userRrsets drops the apex SOA and NS record sets Cloud DNS auto-creates so a
+// test can assert on just the record sets it added.
+func userRrsets(in []*dns.ResourceRecordSet) []*dns.ResourceRecordSet {
+	out := make([]*dns.ResourceRecordSet, 0, len(in))
+	for _, r := range in {
+		if r.Type == "SOA" || r.Type == "NS" {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // TestSDKCloudDNSUpdateRecord guards the #321 fix: the canonical record update
@@ -214,8 +231,45 @@ func TestSDKCloudDNSUpdateRecord(t *testing.T) {
 		t.Fatalf("List: %v", err)
 	}
 
-	if len(rrsets.Rrsets) != 1 || rrsets.Rrsets[0].Ttl != 600 || rrsets.Rrsets[0].Rrdatas[0] != "192.0.2.2" {
-		t.Fatalf("after update rrsets=%+v want single 600/192.0.2.2", rrsets.Rrsets)
+	user := userRrsets(rrsets.Rrsets)
+	if len(user) != 1 || user[0].Ttl != 600 || user[0].Rrdatas[0] != "192.0.2.2" {
+		t.Fatalf("after update rrsets=%+v want single 600/192.0.2.2", user)
+	}
+}
+
+// TestSDKCloudDNSZoneIDFitsInt64 guards against the managed-zone id overflowing
+// a signed int64. Real Cloud DNS ids fit in int64, and Terraform's google
+// provider reads managed_zone_id as an int (its flatten runs
+// strconv.ParseInt(id, 10, 64)); a fold that produced a full-range uint64
+// broke the managed-zone read with "expected type 'int', got unconvertible
+// type 'string'". The id must stay a non-zero value within [1, math.MaxInt64].
+func TestSDKCloudDNSZoneIDFitsInt64(t *testing.T) {
+	svc := newDNSService(t)
+	ctx := context.Background()
+
+	// Several distinct zones so a range of folded ids is exercised, not one.
+	for _, name := range []string{"id-zone-a", "id-zone-b", "id-zone-c", "id-zone-d"} {
+		zone, err := svc.ManagedZones.Create(testProject, &dns.ManagedZone{
+			Name:    name,
+			DnsName: name + ".example.com.",
+		}).Context(ctx).Do()
+		if err != nil {
+			t.Fatalf("ManagedZones.Create(%s): %v", name, err)
+		}
+
+		if zone.Id == 0 {
+			t.Fatalf("zone %s: id is 0, want a non-zero managed-zone id", name)
+		}
+
+		if zone.Id > math.MaxInt64 {
+			t.Fatalf("zone %s: id %d exceeds math.MaxInt64 (%d) — Terraform reads it as int64 and would fail",
+				name, zone.Id, int64(math.MaxInt64))
+		}
+
+		// Mirror the provider's parse to prove the wire string round-trips to int64.
+		if _, perr := strconv.ParseInt(strconv.FormatUint(zone.Id, 10), 10, 64); perr != nil {
+			t.Fatalf("zone %s: id %d does not parse as int64: %v", name, zone.Id, perr)
+		}
 	}
 }
 

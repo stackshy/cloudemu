@@ -5,11 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
-// A real AKS managed cluster and agent pool must appear in Resource Graph —
+// A real AKS managed cluster and agent pool must appear in Resource Graph: this
 // exercises the aksDiscovery adapter end to end.
 func TestResourceDiscoverySurfacesAKS(t *testing.T) {
 	ctx := context.Background()
@@ -23,7 +25,7 @@ func TestResourceDiscoverySurfacesAKS(t *testing.T) {
 	}
 
 	if _, err := p.AKS.CreateOrUpdateAgentPool(ctx, "rg-1", "prod", aks.AgentPoolInput{
-		Name: "ap-1", Count: 1,
+		Name: "ap-1", Count: to.Ptr[int32](1),
 	}); err != nil {
 		t.Fatalf("CreateOrUpdateAgentPool: %v", err)
 	}
@@ -59,7 +61,7 @@ func TestResourceDiscoverySurfacesAKS(t *testing.T) {
 }
 
 // Two clusters with the same name in different resource groups must get
-// distinct canonical ARNs — each embedding its own resource group, not the
+// distinct canonical ARNs, each embedding its own resource group, not the
 // discovery default. The AKS mock keys on rg+name, so this is a real case.
 func TestResourceDiscoveryAKSSameNameDistinctARNs(t *testing.T) {
 	ctx := context.Background()

@@ -32,6 +32,7 @@ func (h *Handler) registerContainerInstance(w http.ResponseWriter, r *http.Reque
 		InstanceIdentityDocument string          `json:"instanceIdentityDocument"`
 		TotalResources           []wireResource  `json:"totalResources"`
 		Attributes               []wireAttribute `json:"attributes"`
+		Tags                     []wireTag       `json:"tags"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -43,6 +44,7 @@ func (h *Handler) registerContainerInstance(w http.ResponseWriter, r *http.Reque
 		InstanceIdentityDocument: req.InstanceIdentityDocument,
 		TotalResources:           toResources(req.TotalResources),
 		Attributes:               toAttributes(req.Attributes),
+		Tags:                     toTags(req.Tags),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -98,13 +100,14 @@ func (h *Handler) updateContainerInstancesState(w http.ResponseWriter, r *http.R
 		out = append(out, instanceToWire(&instances[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"containerInstances": out, "failures": fromFailures(failures)})
+	wire.WriteJSON(w, map[string]any{"containerInstances": out, keyFailures: fromFailures(failures)})
 }
 
-//nolint:dupl // decode-cluster/list-arns and decode-ids/describe shapes recur per resource family; typing them apart is intentional.
 func (h *Handler) listContainerInstances(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Cluster string `json:"cluster"`
+		Cluster    string `json:"cluster"`
+		MaxResults int    `json:"maxResults"`
+		NextToken  string `json:"nextToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -123,13 +126,20 @@ func (h *Handler) listContainerInstances(w http.ResponseWriter, r *http.Request)
 		arns = append(arns, instances[i].ARN)
 	}
 
-	wire.WriteJSON(w, map[string]any{"containerInstanceArns": arns})
+	items, next, ok := paginateARNs(w, arns, req.MaxResults, req.NextToken)
+	if !ok {
+		return
+	}
+
+	wire.WriteJSON(w, listResponse("containerInstanceArns", items, next))
 }
 
+//nolint:dupl // decode-ids/describe shapes recur per resource family; typing them apart is intentional.
 func (h *Handler) describeContainerInstances(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ContainerInstances []string `json:"containerInstances"`
 		Cluster            string   `json:"cluster"`
+		Include            []string `json:"include"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -143,10 +153,19 @@ func (h *Handler) describeContainerInstances(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	// Tags are only returned when the caller opts in via include=TAGS.
+	wantTags := includes(req.Include, "TAGS")
+
 	out := make([]wireContainerInstance, 0, len(instances))
+
 	for i := range instances {
-		out = append(out, instanceToWire(&instances[i]))
+		wci := instanceToWire(&instances[i])
+		if !wantTags {
+			wci.Tags = nil
+		}
+
+		out = append(out, wci)
 	}
 
-	wire.WriteJSON(w, map[string]any{"containerInstances": out, "failures": fromFailures(failures)})
+	wire.WriteJSON(w, map[string]any{"containerInstances": out, keyFailures: fromFailures(failures)})
 }

@@ -75,12 +75,31 @@ func TestSDKResourceExplorer2(t *testing.T) {
 		assert.GreaterOrEqual(t, len(out.Resources), 4, "expect 2 buckets + 1 table + 1 vpc")
 	})
 
+	t.Run("ResourceType uses AWS service:type form", func(t *testing.T) {
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("")})
+		require.NoError(t, err)
+
+		// Real Resource Explorer reports ResourceType as "s3:bucket",
+		// "dynamodb:table", not CloudEmu's internal "storage:bucket" /
+		// "database:table" category.
+		assert.True(t, rexHasResourceType(out.Resources, "s3:bucket"),
+			"S3 bucket must surface as s3:bucket")
+		assert.True(t, rexHasResourceType(out.Resources, "dynamodb:table"),
+			"DynamoDB table must surface as dynamodb:table")
+
+		for _, r := range out.Resources {
+			rt := aws.ToString(r.ResourceType)
+			assert.NotContains(t, rt, "storage:", "internal category leaked into ResourceType: %s", rt)
+			assert.NotContains(t, rt, "database:", "internal category leaked into ResourceType: %s", rt)
+		}
+	})
+
 	t.Run("Search filters by tag", func(t *testing.T) {
 		out, err := client.Search(ctx, &rex.SearchInput{
 			QueryString: aws.String("tag.env:prod"),
 		})
 		require.NoError(t, err)
-		// prod-bucket, events table, vpc — 3 prod resources
+		// prod-bucket, events table, vpc: 3 prod resources
 		assert.Len(t, out.Resources, 3)
 	})
 
@@ -182,8 +201,15 @@ func TestSDKResourceExplorer2_BugFixes(t *testing.T) {
 		assert.NotEmpty(t, aws.ToString(out.Arn))
 	})
 
-	t.Run("GetDefaultView returns the first created view", func(t *testing.T) {
+	t.Run("GetDefaultView returns the associated view", func(t *testing.T) {
 		created, err := client.CreateView(ctx, &rex.CreateViewInput{ViewName: aws.String("default-probe")})
+		require.NoError(t, err)
+
+		empty, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})
+		require.NoError(t, err)
+		assert.Empty(t, aws.ToString(empty.ViewArn), "CreateView must not auto-associate a default view")
+
+		_, err = client.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: created.View.ViewArn})
 		require.NoError(t, err)
 
 		got, err := client.GetDefaultView(ctx, &rex.GetDefaultViewInput{})

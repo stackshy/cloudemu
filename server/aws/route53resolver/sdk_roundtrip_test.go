@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsr53r "github.com/aws/aws-sdk-go-v2/service/route53resolver"
 	r53rtypes "github.com/aws/aws-sdk-go-v2/service/route53resolver/types"
+	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -71,8 +72,14 @@ func TestSDKResolverEndpointLifecycle(t *testing.T) {
 		t.Errorf("ip count = %d, want 2", aws.ToInt32(ep.IpAddressCount))
 	}
 
-	if ep.Status != r53rtypes.ResolverEndpointStatusOperational {
-		t.Errorf("status = %v, want OPERATIONAL", ep.Status)
+	// Real Route 53 Resolver returns a new endpoint as CREATING, not OPERATIONAL.
+	if ep.Status != r53rtypes.ResolverEndpointStatusCreating {
+		t.Errorf("status = %v, want CREATING", ep.Status)
+	}
+
+	// HostVPCId (the VPC the endpoint's subnets belong to) is populated.
+	if aws.ToString(ep.HostVPCId) == "" {
+		t.Errorf("HostVPCId is empty, want a vpc- id")
 	}
 
 	id := aws.ToString(ep.Id)
@@ -81,6 +88,16 @@ func TestSDKResolverEndpointLifecycle(t *testing.T) {
 	got, err := client.GetResolverEndpoint(ctx, &awsr53r.GetResolverEndpointInput{ResolverEndpointId: aws.String(id)})
 	if err != nil || aws.ToString(got.ResolverEndpoint.Name) != "inbound-1" {
 		t.Fatalf("GetResolverEndpoint: %v %+v", err, got)
+	}
+
+	// Reading the endpoint advances it to OPERATIONAL (the create waiter's exit).
+	if got.ResolverEndpoint.Status != r53rtypes.ResolverEndpointStatusOperational {
+		t.Errorf("status after get = %v, want OPERATIONAL", got.ResolverEndpoint.Status)
+	}
+
+	if aws.ToString(got.ResolverEndpoint.HostVPCId) != aws.ToString(ep.HostVPCId) {
+		t.Errorf("HostVPCId changed on get: %q -> %q",
+			aws.ToString(ep.HostVPCId), aws.ToString(got.ResolverEndpoint.HostVPCId))
 	}
 
 	list, err := client.ListResolverEndpoints(ctx, &awsr53r.ListResolverEndpointsInput{})
@@ -153,7 +170,7 @@ func TestSDKResolverRuleLifecycle(t *testing.T) {
 		Name:               aws.String("fwd-example"),
 		RuleType:           r53rtypes.RuleTypeOptionForward,
 		DomainName:         aws.String("example.com"),
-		ResolverEndpointId: aws.String("rslvr-out-abc"),
+		ResolverEndpointId: aws.String(newOutboundEndpoint(t, client)),
 		TargetIps:          []r53rtypes.TargetAddress{{Ip: aws.String("10.0.0.2"), Port: aws.Int32(53)}},
 	})
 	if err != nil {
@@ -677,7 +694,7 @@ func TestSDKFirewallFullSurface(t *testing.T) {
 		t.Fatalf("BatchDeleteFirewallRule: %v %+v", err, bd.DeletedFirewallRules)
 	}
 
-	// A rule group with live VPC associations cannot be deleted — disassociate
+	// A rule group with live VPC associations cannot be deleted. Disassociate
 	// first, matching real AWS.
 	if _, err = client.DisassociateFirewallRuleGroup(ctx, &awsr53r.DisassociateFirewallRuleGroupInput{
 		FirewallRuleGroupAssociationId: aws.String(assocID),
@@ -714,7 +731,7 @@ func TestSDKTaggingAndPolicies(t *testing.T) {
 	rule, err := client.CreateResolverRule(ctx, &awsr53r.CreateResolverRuleInput{
 		CreatorRequestId: aws.String("r"), Name: aws.String("rule"),
 		RuleType: r53rtypes.RuleTypeOptionForward, DomainName: aws.String("example.com"),
-		ResolverEndpointId: aws.String("rslvr-out-1"),
+		ResolverEndpointId: aws.String(newOutboundEndpoint(t, client)),
 		TargetIps:          []r53rtypes.TargetAddress{{Ip: aws.String("10.0.0.2")}},
 	})
 	require(t, err, "CreateResolverRule")
@@ -753,5 +770,76 @@ func require(t *testing.T, err error, op string) {
 
 	if err != nil {
 		t.Fatalf("%s: %v", op, err)
+	}
+}
+
+func TestSDKImportFirewallDomains(t *testing.T) {
+	cloud := cloudemu.NewAWS()
+	ctx := context.Background()
+
+	if err := cloud.S3.CreateBucket(ctx, "dom"); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	if err := cloud.S3.PutObject(ctx, "dom", "list.txt", []byte("a.example.com\n*.b.example.com\n"), "text/plain", nil); err != nil {
+		t.Fatalf("PutObject: %v", err)
+	}
+
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{Route53Resolver: cloud.Route53Resolver}))
+	t.Cleanup(ts.Close)
+
+	cfg, err := awsconfig.LoadDefaultConfig(ctx,
+		awsconfig.WithRegion("us-east-1"),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+	)
+	if err != nil {
+		t.Fatalf("aws config: %v", err)
+	}
+
+	client := awsr53r.NewFromConfig(cfg, func(o *awsr53r.Options) { o.BaseEndpoint = aws.String(ts.URL) })
+
+	dl, err := client.CreateFirewallDomainList(ctx, &awsr53r.CreateFirewallDomainListInput{Name: aws.String("dl")})
+	if err != nil {
+		t.Fatalf("CreateFirewallDomainList: %v", err)
+	}
+
+	id := dl.FirewallDomainList.Id
+
+	out, err := client.ImportFirewallDomains(ctx, &awsr53r.ImportFirewallDomainsInput{
+		FirewallDomainListId: id,
+		Operation:            r53rtypes.FirewallDomainImportOperationReplace,
+		DomainFileUrl:        aws.String("s3://dom/list.txt"),
+	})
+	if err != nil || out.Status != r53rtypes.FirewallDomainListStatusComplete {
+		t.Fatalf("ImportFirewallDomains: %v %v", out, err)
+	}
+
+	got, err := client.GetFirewallDomainList(ctx, &awsr53r.GetFirewallDomainListInput{FirewallDomainListId: id})
+	if err != nil || aws.ToInt32(got.FirewallDomainList.DomainCount) != 2 {
+		t.Fatalf("GetFirewallDomainList: %v %v", got, err)
+	}
+
+	listed, err := client.ListFirewallDomains(ctx, &awsr53r.ListFirewallDomainsInput{FirewallDomainListId: id})
+	if err != nil || len(listed.Domains) != 2 {
+		t.Fatalf("ListFirewallDomains: %v %v", listed, err)
+	}
+
+	missing, err := client.ImportFirewallDomains(ctx, &awsr53r.ImportFirewallDomainsInput{
+		FirewallDomainListId: id,
+		Operation:            r53rtypes.FirewallDomainImportOperationReplace,
+		DomainFileUrl:        aws.String("s3://dom/nope.txt"),
+	})
+	if err != nil || missing.Status != r53rtypes.FirewallDomainListStatusCompleteImportFailed || aws.ToString(missing.StatusMessage) == "" {
+		t.Fatalf("missing object import: %v %v", missing, err)
+	}
+
+	_, err = client.ImportFirewallDomains(ctx, &awsr53r.ImportFirewallDomainsInput{
+		FirewallDomainListId: id,
+		Operation:            "ADD",
+		DomainFileUrl:        aws.String("s3://dom/list.txt"),
+	})
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "ValidationException" {
+		t.Fatalf("bad operation: want ValidationException, got %v", err)
 	}
 }

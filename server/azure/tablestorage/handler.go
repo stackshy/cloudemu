@@ -5,19 +5,21 @@
 //
 // Supported operations:
 //
-//	POST   /Tables                                        — create table
-//	GET    /Tables                                        — list tables
-//	DELETE /Tables('name')                                — delete table
-//	POST   /{table}                                       — insert entity
-//	GET    /{table}(PartitionKey='p',RowKey='r')          — get entity
-//	PUT    /{table}(PartitionKey='p',RowKey='r')          — replace entity
-//	MERGE|PATCH /{table}(PartitionKey='p',RowKey='r')     — merge entity
-//	DELETE /{table}(PartitionKey='p',RowKey='r')          — delete entity
-//	GET    /{table}()?$filter=…                           — query entities
+//	POST   /Tables                                        : create table
+//	GET    /Tables                                        : list tables
+//	GET    /Tables('name')                                : get table
+//	DELETE /Tables('name')                                : delete table
+//	POST   /{table}                                       : insert entity
+//	GET    /{table}(PartitionKey='p',RowKey='r')          : get entity
+//	PUT    /{table}(PartitionKey='p',RowKey='r')          : replace entity
+//	MERGE|PATCH /{table}(PartitionKey='p',RowKey='r')     : merge entity
+//	DELETE /{table}(PartitionKey='p',RowKey='r')          : delete entity
+//	GET    /{table}()?$filter=…                           : query entities
+//	POST   /$batch                                        : entity group transaction
 //
-// Access policies and transactional batches are out of scope. Upsert (a PUT or
-// MERGE with no If-Match header against a missing row) is supported as an
-// insert-or-replace/merge, matching aztables UpsertEntity.
+// Access policies are out of scope. Upsert (a PUT or MERGE with no If-Match
+// header against a missing row) is supported as an insert-or-replace/merge,
+// matching aztables UpsertEntity.
 package tablestorage
 
 import (
@@ -28,6 +30,8 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 	driver "github.com/stackshy/cloudemu/v2/services/tablestorage/driver"
 )
 
@@ -39,12 +43,22 @@ const (
 
 	// maxBodyBytes caps request bodies (entities / table-create payloads).
 	maxBodyBytes = 1 << 20
+
+	// etagProp is the system property carrying an entity's ETag on read.
+	etagProp = "odata.etag"
+
+	// pathBatch is the entity-group-transaction endpoint path segment.
+	pathBatch = "$batch"
+
+	// pathTables is the table lifecycle collection path.
+	pathTables = "Tables"
 )
 
 // Handler serves Azure Table Storage REST requests against a TableStorage
 // driver.
 type Handler struct {
-	ts driver.TableStorage
+	ts       driver.TableStorage
+	accounts storagedriver.AzureStorageAccounts
 }
 
 // New returns a Table handler backed by ts.
@@ -55,27 +69,58 @@ func New(ts driver.TableStorage) *Handler {
 // Matches returns true for Azure Table Storage data-plane requests. The
 // detection signals are disjoint from every other Azure handler:
 //
-//   - The path is /Tables or /Tables('name') — the table lifecycle surface,
+//   - The path is /Tables or /Tables('name'): the table lifecycle surface,
 //     which no other service uses.
+//
 //   - The path's first segment carries an OData key predicate: it contains a
-//     "(" — either "()" (query entities) or
+//     "(": either "()" (query entities) or
 //     "(PartitionKey='…',RowKey='…')" (entity CRUD). Blob/Queue paths never
 //     contain parentheses, and ARM paths start with /subscriptions/, so this
 //     is unambiguous.
+//
 //   - POST /{table} (insert entity) is a bare single segment with a JSON body.
 //     Blob and Queue never use a bare POST on a single path segment, so the
 //     method+content-type discriminates it from their PUT/DELETE ops.
 //
+//   - The account-level service calls (?restype=service|account) on the root,
+//     on an {account}.table host or, on a bare host, from a Table client.
+//
+// A path-style /{account}/ prefix naming an existing storage account is
+// peeled before the shape checks (see resolve).
+//
 // Registered before the permissive Blob fallback so these shapes win.
-func (*Handler) Matches(r *http.Request) bool {
+func (h *Handler) Matches(r *http.Request) bool {
 	if strings.HasPrefix(r.URL.Path, "/subscriptions/") {
 		return false
 	}
 
-	path := strings.TrimPrefix(r.URL.Path, "/")
+	// A storage host names its service, so a request to another service's
+	// host (such as {account}.blob.core.windows.net) is never a Table call.
+	_, svc, storageHost := azurearm.StorageHost(r.Host)
+	if storageHost && svc != azurearm.StorageServiceTable {
+		return false
+	}
 
-	// /Tables and /Tables('name').
-	if path == "Tables" || strings.HasPrefix(path, "Tables(") {
+	_, resolved := h.resolve(r)
+	path := strings.TrimPrefix(resolved, "/")
+
+	if path == "" {
+		return azurearm.IsStorageServiceOp(r.URL.Query()) && (storageHost || isTableClient(r))
+	}
+
+	// Get/Set Table ACL, /{table}?comp=acl: Queue ACL has the same shape, so a
+	// bare host needs a Table client.
+	if isTableACL(r, path) {
+		return storageHost || isTableClient(r)
+	}
+
+	return matchesTablePath(r, path)
+}
+
+// matchesTablePath reports whether a path below the account is a Table call.
+func matchesTablePath(r *http.Request, path string) bool {
+	// /$batch (entity group transactions), /Tables and /Tables('name').
+	if path == pathBatch || path == pathTables || strings.HasPrefix(path, "Tables(") {
 		return true
 	}
 
@@ -106,34 +151,41 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
 	w.Header().Set("Dataserviceversion", "3.0")
 
-	path := strings.TrimPrefix(r.URL.Path, "/")
+	account, resolved := h.resolve(r)
+	path := strings.TrimPrefix(resolved, "/")
 
 	switch {
-	case path == "Tables":
-		h.tablesCollectionOp(w, r)
+	case path == "" && azurearm.IsStorageServiceOp(r.URL.Query()):
+		azurearm.ServeStorageServiceOp(w, r)
+	case isTableACL(r, path):
+		h.tableACL(w, r, account, path)
+	case path == pathBatch:
+		h.batch(w, r, account)
+	case path == pathTables:
+		h.tablesCollectionOp(w, r, account)
 	case strings.HasPrefix(path, "Tables("):
-		h.deleteTable(w, r, tableNameFromDelete(path))
+		h.tableOp(w, r, tableKey(account, tableNameFromDelete(path)))
 	case r.Method == http.MethodPost && !strings.ContainsRune(path, '('):
-		// POST /{table} — insert entity into a bare table path.
-		h.insertEntity(w, r, path)
+		// POST /{table}: insert entity into a bare table path.
+		h.insertEntity(w, r, tableKey(account, path))
 	default:
-		h.entityOp(w, r, path)
+		h.entityOp(w, r, account, path)
 	}
 }
 
 // tablesCollectionOp handles POST (create) and GET (list) on /Tables.
-func (h *Handler) tablesCollectionOp(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) tablesCollectionOp(w http.ResponseWriter, r *http.Request, account string) {
 	switch r.Method {
 	case http.MethodPost:
-		h.createTable(w, r)
+		h.createTable(w, r, account)
 	case http.MethodGet:
-		h.listTables(w, r)
+		h.listTables(w, r, account)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
-func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) createTable(w http.ResponseWriter, r *http.Request, account string) {
 	var body struct {
 		TableName string `json:"TableName"`
 	}
@@ -143,8 +195,29 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.ts.CreateTable(r.Context(), body.TableName); err != nil {
+	if !storagedriver.ValidAzureTableName(body.TableName) {
+		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+		return
+	}
+
+	if err := h.ts.CreateTable(r.Context(), tableKey(account, body.TableName)); err != nil {
+		// A duplicate table is TableAlreadyExists, distinct from the generic
+		// EntityAlreadyExists that a duplicate entity insert reports.
+		if cerrors.IsAlreadyExists(err) {
+			writeError(w, http.StatusConflict, "TableAlreadyExists", cerrors.Message(err))
+			return
+		}
+
 		writeErr(w, err)
+
+		return
+	}
+
+	// Prefer: return-no-content asks for 204 with no body, as for Insert Entity.
+	if strings.EqualFold(r.Header.Get("Prefer"), "return-no-content") {
+		w.Header().Set("Preference-Applied", "return-no-content")
+		w.WriteHeader(http.StatusNoContent)
+
 		return
 	}
 
@@ -156,7 +229,7 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, resp)
 }
 
-func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listTables(w http.ResponseWriter, r *http.Request, account string) {
 	names, err := h.ts.ListTables(r.Context())
 	if err != nil {
 		writeErr(w, err)
@@ -164,8 +237,11 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	}
 
 	value := make([]map[string]any, 0, len(names))
+
 	for _, n := range names {
-		value = append(value, map[string]any{"TableName": n})
+		if acct, name := storagedriver.SplitAzureContainerKey(n); acct == account {
+			value = append(value, map[string]any{"TableName": name})
+		}
 	}
 
 	resp := map[string]any{
@@ -176,7 +252,13 @@ func (h *Handler) listTables(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, name string) {
+// tableOp serves /Tables('name'): GET reads the table, DELETE deletes it.
+func (h *Handler) tableOp(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method == http.MethodGet {
+		h.getTable(w, r, name)
+		return
+	}
+
 	if r.Method != http.MethodDelete {
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 		return
@@ -187,17 +269,35 @@ func (h *Handler) deleteTable(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
+	h.dropTableACL(r, name)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// getTable serves Query Tables for one table, GET /Tables('name'): 200 with
+// the table, or 404 TableNotFound. azurerm uses it to check that a table
+// exists.
+func (h *Handler) getTable(w http.ResponseWriter, r *http.Request, key string) {
+	if !h.tableExists(r, key) {
+		writeErr(w, driver.ErrTableNotFound)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"odata.metadata": fmt.Sprintf("%s://%s/$metadata#Tables/@Element", scheme(r), r.Host),
+		"TableName":      tableName(key),
+	})
 }
 
 // entityOp routes entity-level requests: /{table}() (query) and
 // /{table}(PartitionKey='p',RowKey='r') (CRUD).
-func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, path string) {
+func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, account, path string) {
 	table, predicate, ok := splitEntityPath(path)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "InvalidUri", "unrecognized table path")
 		return
 	}
+
+	table = tableKey(account, table)
 
 	// Query: /{table}() with an empty predicate.
 	if strings.TrimSpace(predicate) == "" {
@@ -216,7 +316,7 @@ func (h *Handler) entityOp(w http.ResponseWriter, r *http.Request, path string) 
 		h.getEntity(w, r, table, pk, rk)
 	case http.MethodPut:
 		h.updateEntity(w, r, table, pk, rk, driver.UpdateModeReplace)
-	case http.MethodPatch, "MERGE":
+	case http.MethodPatch, methodMerge:
 		h.updateEntity(w, r, table, pk, rk, driver.UpdateModeMerge)
 	case http.MethodDelete:
 		h.deleteEntity(w, r, table, pk, rk)
@@ -231,21 +331,34 @@ func (h *Handler) queryEntities(w http.ResponseWriter, r *http.Request, table st
 		return
 	}
 
-	entities, err := h.ts.QueryEntities(r.Context(), table, driver.QueryOptions{
-		Filter: r.URL.Query().Get("$filter"),
+	q := r.URL.Query()
+
+	res, err := h.ts.QueryEntities(r.Context(), table, driver.QueryOptions{
+		Filter:           q.Get("$filter"),
+		Top:              atoiDefault(q.Get("$top"), 0),
+		Select:           q.Get("$select"),
+		NextPartitionKey: q.Get("NextPartitionKey"),
+		NextRowKey:       q.Get("NextRowKey"),
 	})
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	value := make([]map[string]any, 0, len(entities))
-	for _, e := range entities {
+	value := make([]map[string]any, 0, len(res.Entities))
+	for _, e := range res.Entities {
 		value = append(value, entityToJSON(e))
 	}
 
+	// Continuation tokens travel as response headers, mirroring the real
+	// service; aztables' pager reads them to fetch the next page.
+	if res.NextPartitionKey != "" || res.NextRowKey != "" {
+		w.Header().Set("X-Ms-Continuation-Nextpartitionkey", res.NextPartitionKey)
+		w.Header().Set("X-Ms-Continuation-Nextrowkey", res.NextRowKey)
+	}
+
 	resp := map[string]any{
-		"odata.metadata": fmt.Sprintf("%s://%s/$metadata#%s", scheme(r), r.Host, table),
+		"odata.metadata": fmt.Sprintf("%s://%s/$metadata#%s", scheme(r), r.Host, tableName(table)),
 		"value":          value,
 	}
 
@@ -260,9 +373,12 @@ func (h *Handler) getEntity(w http.ResponseWriter, r *http.Request, table, pk, r
 	}
 
 	out := entityToJSON(ent)
-	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, table)
+	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
 
-	w.Header().Set("ETag", entityETag())
+	if etag := asString(ent[etagProp]); etag != "" {
+		w.Header().Set("ETag", etag)
+	}
+
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -276,16 +392,18 @@ func (h *Handler) insertEntity(w http.ResponseWriter, r *http.Request, table str
 	pk := asString(ent["PartitionKey"])
 	rk := asString(ent["RowKey"])
 
-	if err := h.ts.InsertEntity(r.Context(), table, pk, rk, driver.Entity(ent)); err != nil {
+	etag, err := h.ts.InsertEntity(r.Context(), table, pk, rk, driver.Entity(ent))
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	// Default (no Prefer header): return-content — echo the entity with 201.
+	// Default (no Prefer header): return-content, echoing the entity with 201.
 	out := entityToJSON(ent)
-	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, table)
+	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
+	out[etagProp] = etag
 
-	w.Header().Set("ETag", entityETag())
+	w.Header().Set("ETag", etag)
 
 	if strings.EqualFold(r.Header.Get("Prefer"), "return-no-content") {
 		w.Header().Set("Preference-Applied", "return-no-content")
@@ -311,32 +429,37 @@ func (h *Handler) updateEntity(
 	ent["PartitionKey"] = pk
 	ent["RowKey"] = rk
 
-	if err := h.ts.UpdateEntity(r.Context(), table, pk, rk, driver.Entity(ent), mode); err != nil {
+	ifMatch := r.Header.Get("If-Match")
+
+	etag, err := h.ts.UpdateEntity(r.Context(), table, pk, rk, driver.Entity(ent), mode, ifMatch)
+	if err != nil {
 		// aztables UpdateEntity sends an If-Match header; UpsertEntity does not.
 		// With no If-Match, a PUT/MERGE against a missing row is an insert
 		// (insert-or-replace/merge), so create it instead of returning 404.
-		if cerrors.IsNotFound(err) && r.Header.Get("If-Match") == "" {
-			if ierr := h.ts.InsertEntity(r.Context(), table, pk, rk, driver.Entity(ent)); ierr != nil {
+		if cerrors.IsNotFound(err) && ifMatch == "" {
+			ietag, ierr := h.ts.InsertEntity(r.Context(), table, pk, rk, driver.Entity(ent))
+			if ierr != nil {
 				writeErr(w, ierr)
 				return
 			}
 
-			w.Header().Set("ETag", entityETag())
+			w.Header().Set("ETag", ietag)
 			w.WriteHeader(http.StatusNoContent)
 
 			return
 		}
 
 		writeErr(w, err)
+
 		return
 	}
 
-	w.Header().Set("ETag", entityETag())
+	w.Header().Set("ETag", etag)
 	w.WriteHeader(http.StatusNoContent)
 }
 
 func (h *Handler) deleteEntity(w http.ResponseWriter, r *http.Request, table, pk, rk string) {
-	if err := h.ts.DeleteEntity(r.Context(), table, pk, rk); err != nil {
+	if err := h.ts.DeleteEntity(r.Context(), table, pk, rk, r.Header.Get("If-Match")); err != nil {
 		writeErr(w, err)
 		return
 	}

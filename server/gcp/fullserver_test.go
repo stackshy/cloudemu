@@ -1,6 +1,7 @@
 package gcp_test
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +14,7 @@ import (
 
 // fullServer boots the complete GCP server with EVERY handler registered (as
 // the `cloudemu serve --providers gcp` binary does), so cross-handler dispatch
-// collisions surface — the kind single-driver package tests can't catch.
+// collisions surface, the kind single-driver package tests can't catch.
 func fullServer(t *testing.T) *httptest.Server {
 	t.Helper()
 
@@ -48,6 +49,20 @@ func do(t *testing.T, ts *httptest.Server, method, path, body string) (int, stri
 	return resp.StatusCode, string(b)
 }
 
+// opNameOf reads the operation name from a create response body.
+func opNameOf(t *testing.T, body string) string {
+	t.Helper()
+
+	var op struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(body), &op); err != nil || op.Name == "" {
+		t.Fatalf("no operation name in %.300s (err=%v)", body, err)
+	}
+
+	return op.Name
+}
+
 // TestFullServerLROOperationPolling guards the #321 E2E fix: in the full server
 // (alloydb/gke register before artifactregistry/eventarc/memorystore and used
 // to shadow location operations), a shared LRO handler must resolve every
@@ -55,35 +70,61 @@ func do(t *testing.T, ts *httptest.Server, method, path, body string) (int, stri
 func TestFullServerLROOperationPolling(t *testing.T) {
 	ts := fullServer(t)
 
-	// artifactregistry: create returns an op named .../operations/op-r1.
-	if code, _ := do(t, ts, http.MethodPost,
-		"/v1/projects/demo/locations/us/repositories?repositoryId=r1", `{"format":"MAVEN"}`); code != http.StatusOK {
+	// artifactregistry: poll the operation name the create returned.
+	code, arBody := do(t, ts, http.MethodPost,
+		"/v1/projects/demo/locations/us/repositories?repositoryId=r1", `{"format":"MAVEN"}`)
+	if code != http.StatusOK {
 		t.Fatalf("AR create: %d", code)
 	}
 
-	if code, body := do(t, ts, http.MethodGet,
-		"/v1/projects/demo/locations/us/operations/op-r1", ""); code != http.StatusOK || !strings.Contains(body, `"done":true`) {
-		t.Fatalf("AR op poll: code=%d body=%s (want 200 done:true)", code, body)
+	if code, body := do(t, ts, http.MethodGet, "/v1/"+opNameOf(t, arBody), ""); code != http.StatusOK ||
+		!strings.Contains(body, `"done":true`) || !strings.Contains(body, `"response"`) ||
+		!strings.Contains(body, "MAVEN") {
+		t.Fatalf("AR op poll: code=%d body=%s (want 200 done:true with the repository response)", code, body)
 	}
 
-	// eventarc.
-	do(t, ts, http.MethodPost,
-		"/v1/projects/demo/locations/us-central1/triggers?triggerId=t1",
-		`{"eventFilters":[{"attribute":"type","value":"x"}],"destination":{"cloudRun":{"service":"s","region":"us-central1"}}}`)
-
+	// An operation name that was never created is 404 NOT_FOUND, not a masked
+	// done (real GCP returns 404 for an unknown operation id).
 	if code, body := do(t, ts, http.MethodGet,
-		"/v1/projects/demo/locations/us-central1/operations/op-t1", ""); code != http.StatusOK || !strings.Contains(body, `"done":true`) {
+		"/v1/projects/demo/locations/us/operations/does-not-exist-123", ""); code != http.StatusNotFound {
+		t.Fatalf("unknown op poll: code=%d body=%s (want 404)", code, body)
+	}
+
+	// eventarc: the trigger below routes to Cloud Run service "s", which
+	// destination validation resolves against, so create it first.
+	if code, _ := do(t, ts, http.MethodPost,
+		"/v2/projects/demo/locations/us-central1/services?serviceId=s", `{}`); code != http.StatusOK {
+		t.Fatalf("Cloud Run service create: %d", code)
+	}
+
+	code, eaBody := do(t, ts, http.MethodPost,
+		"/v1/projects/demo/locations/us-central1/triggers?triggerId=t1",
+		`{"eventFilters":[{"attribute":"type","value":"google.cloud.storage.object.v1.finalized"}],`+
+			`"destination":{"cloudRun":{"service":"s","region":"us-central1"}}}`)
+	if code != http.StatusOK {
+		t.Fatalf("eventarc create: code=%d body=%s", code, eaBody)
+	}
+
+	if code, body := do(t, ts, http.MethodGet, "/v1/"+opNameOf(t, eaBody), ""); code != http.StatusOK || !strings.Contains(body, `"done":true`) {
 		t.Fatalf("eventarc op poll: code=%d body=%s", code, body)
 	}
 
-	// gke (a legitimate location-operations owner) must still resolve.
-	do(t, ts, http.MethodPost, "/v1/projects/demo/locations/us-central1/clusters",
+	// gke owns its operations: it registers ahead of the shared poller and
+	// claims a named operation poll only for the ops its mock recorded, so its
+	// richer container.Operation shape (a `status` field, not the longrunning
+	// `done` bool) is returned. Poll the name the create actually returned.
+	_, createBody := do(t, ts, http.MethodPost, "/v1/projects/demo/locations/us-central1/clusters",
 		`{"cluster":{"name":"k1","initialNodeCount":1}}`)
 
-	// GKE's container.Operation uses a `status` field, not the longrunning
-	// `done` bool — the shared handler must satisfy both.
+	var createOp struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(createBody), &createOp); err != nil || createOp.Name == "" {
+		t.Fatalf("gke create: cannot read operation name from %s (err=%v)", createBody, err)
+	}
+
 	if code, body := do(t, ts, http.MethodGet,
-		"/v1/projects/demo/locations/us-central1/operations/operation-00000001", ""); code != http.StatusOK ||
+		"/v1/projects/demo/locations/us-central1/operations/"+createOp.Name, ""); code != http.StatusOK ||
 		!strings.Contains(body, `"status":"DONE"`) {
 		t.Fatalf("gke op poll: code=%d body=%s (want status DONE)", code, body)
 	}

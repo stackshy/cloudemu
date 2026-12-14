@@ -11,7 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/labels"
 )
 
-// clusterIPNone is the sentinel value a client sets on a headless Service —
+// clusterIPNone is the sentinel value a client sets on a headless Service;
 // real apiserver leaves the ClusterIP empty in that case.
 const clusterIPNone = "None"
 
@@ -81,7 +81,7 @@ func (s *ClusterState) serveServiceCollection(w http.ResponseWriter, r *http.Req
 
 func (s *ClusterState) watchServices(w http.ResponseWriter, r *http.Request, namespace string) {
 	sel, fields := parseListSelectors(r)
-	serveWatch(s, w, r, s.wServices, namespace,
+	serveWatch(s, w, r, s.wServices, namespace, "v1", "Service",
 		func() []corev1.Service { return s.collectServicesLocked(namespace) },
 		func(svc corev1.Service) bool {
 			return sel.Matches(labels.Set(svc.Labels)) && metaFieldsMatch(svc.Name, svc.Namespace, fields)
@@ -91,7 +91,7 @@ func (s *ClusterState) watchServices(w http.ResponseWriter, r *http.Request, nam
 func (s *ClusterState) serveServiceItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	switch r.Method {
 	case http.MethodGet:
-		s.getService(w, namespace, name)
+		s.getService(w, r, namespace, name)
 	case http.MethodPut:
 		s.updateService(w, r, namespace, name)
 	case http.MethodPatch:
@@ -109,6 +109,15 @@ func (s *ClusterState) createService(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.createServiceLocked(w, r, namespace, &in)
+}
+
+// createServiceLocked persists a new Service (ClusterIP allocation + paired
+// Endpoints). The caller holds s.mu. Shared by POST create and apply-create.
+func (s *ClusterState) createServiceLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Service) {
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: service: metadata.name is required")
 
@@ -119,16 +128,13 @@ func (s *ClusterState) createService(w http.ResponseWriter, r *http.Request, nam
 
 	key := serviceKey(namespace, in.Name)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if _, ok := s.services[key]; ok {
 		writeAlreadyExists(w, "k8s api: service already exists: "+key)
 
 		return
 	}
 
-	s.stamp(&in.ObjectMeta)
+	s.stamp(&in.ObjectMeta, r)
 	in.TypeMeta = metav1.TypeMeta{Kind: "Service", APIVersion: "v1"}
 
 	if in.Spec.Type == "" {
@@ -148,12 +154,12 @@ func (s *ClusterState) createService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, &in)
+		writeJSON(w, http.StatusCreated, in)
 
 		return
 	}
 
-	svc := in
+	svc := *in
 	s.services[key] = &svc
 
 	// Auto-create the Endpoints object, then let the endpoints controller fill
@@ -177,7 +183,7 @@ func (s *ClusterState) listServices(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.ServiceList{
+	s.writeList(w, r, &corev1.ServiceList{
 		TypeMeta: metav1.TypeMeta{Kind: "ServiceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -193,7 +199,7 @@ func (s *ClusterState) listServicesAllNamespaces(w http.ResponseWriter, r *http.
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.ServiceList{
+	s.writeList(w, r, &corev1.ServiceList{
 		TypeMeta: metav1.TypeMeta{Kind: "ServiceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -219,7 +225,7 @@ func (s *ClusterState) collectServicesLocked(namespace string) []corev1.Service 
 	return items
 }
 
-func (s *ClusterState) getService(w http.ResponseWriter, namespace, name string) {
+func (s *ClusterState) getService(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -230,7 +236,7 @@ func (s *ClusterState) getService(w http.ResponseWriter, namespace, name string)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, svc.DeepCopy())
+	s.writeObject(w, r, svc.DeepCopy())
 }
 
 func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -260,7 +266,7 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 
 	// ClusterIP is immutable after Create (kubernetes apiserver semantics).
@@ -295,22 +301,45 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 
 	cur, ok := s.services[key]
 	if !ok {
+		// Server-side apply to a missing object creates it (upstream SSA).
+		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.Service{})
+			if !aok {
+				return
+			}
+
+			in.Name = name
+			s.createServiceLocked(w, r, namespace, in)
+
+			return
+		}
+
 		writeNotFound(w, "k8s api: service not found: "+key)
 
 		return
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
+	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
 		return
 	}
 
-	patched.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, patched)
+
+		return
+	}
+
+	// A patch that drops the last finalizer from a Terminating object completes
+	// the delete (the patch was merged onto cur, so it inherits deletionTimestamp).
+	if finalizersDrained(&patched.ObjectMeta) {
+		delete(s.services, key)
+		s.wServices.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -335,6 +364,16 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, svc.DeepCopy())
+
+		return
+	}
+
+	// Finalizer-gated deletion: a Service with finalizers goes Terminating and is
+	// removed only when the last finalizer is dropped via update/patch.
+	if s.markForDeletion(&svc.ObjectMeta) {
+		svc.ResourceVersion = s.nextClusterRVLocked()
+		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
 		writeJSON(w, http.StatusOK, svc.DeepCopy())
 
 		return
@@ -374,7 +413,7 @@ func (s *ClusterState) allocateClusterIPLocked() string {
 	const (
 		baseAddr        uint32 = 10<<24 | 96<<16
 		octetMask       uint32 = 0xFF
-		serviceCIDRMask uint32 = 0x000FFFFF // /12 — host bits below the network
+		serviceCIDRMask uint32 = 0x000FFFFF // /12: host bits below the network
 		shift1                 = 24
 		shift2                 = 16
 		shift3                 = 8

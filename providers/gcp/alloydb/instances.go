@@ -14,7 +14,7 @@ import (
 // cfg.ID is the instance name; cfg.InstanceClass carries the machine size.
 //
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
 	if err := validName("instance", cfg.ID); err != nil {
 		return nil, err
 	}
@@ -63,12 +63,26 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		Tags:             copyTags(cfg.Tags),
 	}
 
+	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
+	// with the real reachable host a client connects to.
+	ip := syntheticInstanceIP
+
+	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if host != "" {
+		ip = host
+		inst.Endpoint = host
+	}
+
 	m.instances.Set(key, inst)
 	m.instanceExtra[key] = instanceExtra{
 		InstanceType:     instanceTypePrimary,
 		CPUCount:         defaultCPUCount,
 		AvailabilityType: "REGIONAL",
-		IPAddress:        "10.0.0.2",
+		IPAddress:        ip,
 		GceZone:          zone,
 	}
 
@@ -175,6 +189,10 @@ func (m *Mock) ModifyInstance(
 		inst.Tags = copyTags(input.Tags)
 	}
 
+	extra := m.instanceExtra[key]
+	extra.UpdatedAt = m.opts.Clock.Now().UTC()
+	m.instanceExtra[key] = extra
+
 	m.instances.Set(key, inst)
 
 	out := cloneInstance(inst)
@@ -182,8 +200,9 @@ func (m *Mock) ModifyInstance(
 	return &out, nil
 }
 
-// DeleteInstance removes an instance and detaches it from its cluster.
-func (m *Mock) DeleteInstance(_ context.Context, id string) error {
+// DeleteInstance removes an instance and detaches it from its cluster, tearing
+// down its real database if one backs it.
+func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -193,6 +212,11 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 	}
 
 	inst, _ := m.instances.Get(key)
+
+	if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
+		return err
+	}
+
 	m.instances.Delete(key)
 	delete(m.instanceExtra, key)
 
@@ -228,32 +252,32 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	return nil
 }
 
-// StartInstance is unsupported — AlloyDB instances cannot be stopped/started.
+// StartInstance is unsupported: AlloyDB instances cannot be stopped/started.
 func (*Mock) StartInstance(_ context.Context, _ string) error {
 	return cerrors.New(cerrors.InvalidArgument, "AlloyDB does not support starting instances")
 }
 
-// StopInstance is unsupported — AlloyDB instances cannot be stopped/started.
+// StopInstance is unsupported: AlloyDB instances cannot be stopped/started.
 func (*Mock) StopInstance(_ context.Context, _ string) error {
 	return cerrors.New(cerrors.InvalidArgument, "AlloyDB does not support stopping instances")
 }
 
-// CreateSnapshot is unsupported — AlloyDB backups are cluster-scoped.
+// CreateSnapshot is unsupported: AlloyDB backups are cluster-scoped.
 func (*Mock) CreateSnapshot(_ context.Context, _ rdsdriver.SnapshotConfig) (*rdsdriver.Snapshot, error) {
 	return nil, cerrors.New(cerrors.InvalidArgument, "AlloyDB has no instance-level snapshots; use cluster backups")
 }
 
-// DescribeSnapshots returns an empty list — AlloyDB has no instance snapshots.
+// DescribeSnapshots returns an empty list: AlloyDB has no instance snapshots.
 func (*Mock) DescribeSnapshots(_ context.Context, _ []string, _ string) ([]rdsdriver.Snapshot, error) {
 	return []rdsdriver.Snapshot{}, nil
 }
 
-// DeleteSnapshot is unsupported — AlloyDB has no instance-level snapshots.
+// DeleteSnapshot is unsupported: AlloyDB has no instance-level snapshots.
 func (*Mock) DeleteSnapshot(_ context.Context, _ string) error {
 	return cerrors.New(cerrors.InvalidArgument, "AlloyDB has no instance-level snapshots; use cluster backups")
 }
 
-// RestoreInstanceFromSnapshot is unsupported — restore is cluster-scoped.
+// RestoreInstanceFromSnapshot is unsupported: restore is cluster-scoped.
 func (*Mock) RestoreInstanceFromSnapshot(
 	_ context.Context, _ rdsdriver.RestoreInstanceInput,
 ) (*rdsdriver.Instance, error) {

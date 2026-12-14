@@ -8,16 +8,23 @@ const (
 	ExStateMachineAlreadyExists = "StateMachineAlreadyExists"
 	ExExecutionDoesNotExist     = "ExecutionDoesNotExist"
 	ExExecutionAlreadyExists    = "ExecutionAlreadyExists"
+	ExExecutionNotRedrivable    = "ExecutionNotRedrivable"
 	ExActivityDoesNotExist      = "ActivityDoesNotExist"
 	ExActivityAlreadyExists     = "ActivityAlreadyExists"
 	ExResourceNotFound          = "ResourceNotFound"
 	ExInvalidArn                = "InvalidArn"
 	ExInvalidName               = "InvalidName"
+	ExInvalidExecutionInput     = "InvalidExecutionInput"
+	ExInvalidDefinition         = "InvalidDefinition"
 	ExInvalidToken              = "InvalidToken"
 	ExTaskDoesNotExist          = "TaskDoesNotExist"
 	ExTooManyTags               = "TooManyTags"
 	ExConflict                  = "ConflictException"
 	ExValidation                = "ValidationException"
+	ExMissingRequiredParameter  = "MissingRequiredParameter"
+	// ExStateMachineTypeNotSupported is returned when an operation does not
+	// support the state machine's type, e.g. StartSyncExecution on STANDARD.
+	ExStateMachineTypeNotSupported = "StateMachineTypeNotSupported"
 )
 
 // APIError tags a canonical cloudemu error with the SFN exception name it

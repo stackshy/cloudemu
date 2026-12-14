@@ -4,6 +4,7 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -106,13 +107,15 @@ func (m *Mock) CreateAlloyDBCluster(
 		version = defaultDatabaseVersion
 	}
 
+	location := m.locationOr(cfg.Location)
+
 	cluster := rdsdriver.Cluster{
 		ID:              cfg.ID,
-		ARN:             m.clusterName(cfg.ID),
+		ARN:             m.clusterNameIn(location, cfg.ID),
 		Engine:          "alloydb-postgresql",
 		EngineVersion:   version,
 		MasterUsername:  cfg.InitialUser,
-		Endpoint:        m.clusterName(cfg.ID) + ".alloydb",
+		Endpoint:        m.clusterNameIn(location, cfg.ID) + ".alloydb",
 		Port:            defaultPort,
 		State:           rdsdriver.StateAvailable,
 		SubnetGroupName: cfg.Network,
@@ -128,12 +131,17 @@ func (m *Mock) CreateAlloyDBCluster(
 		AutomatedBackupEnabled: cfg.AutomatedBackupEnabled,
 		ContinuousBackup:       cfg.ContinuousBackup,
 		MaintenanceDay:         cfg.MaintenanceDay,
+		DisplayName:            cfg.DisplayName,
+		Location:               cfg.Location,
+		AllocatedIPRange:       cfg.AllocatedIPRange,
 	}
 
 	if cfg.InitialUser != "" {
 		key := childKey(cfg.ID, cfg.InitialUser)
 		m.users.Set(key, rdsdriver.User{Instance: cfg.ID, Name: cfg.InitialUser, Host: "%"})
 	}
+
+	m.initialPasswords[cfg.ID] = cfg.InitialPassword
 
 	out := cloneCluster(cluster)
 
@@ -165,12 +173,14 @@ func (m *Mock) CreateSecondaryCluster(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "AlloyDB cluster %q already exists", cfg.ID)
 	}
 
+	location := m.locationOr(cfg.Location)
+
 	cluster := rdsdriver.Cluster{
 		ID:            cfg.ID,
-		ARN:           m.clusterName(cfg.ID),
+		ARN:           m.clusterNameIn(location, cfg.ID),
 		Engine:        primary.Engine,
 		EngineVersion: primary.EngineVersion,
-		Endpoint:      m.clusterName(cfg.ID) + ".alloydb",
+		Endpoint:      m.clusterNameIn(location, cfg.ID) + ".alloydb",
 		Port:          defaultPort,
 		State:         rdsdriver.StateAvailable,
 		CreatedAt:     m.opts.Clock.Now().UTC(),
@@ -182,6 +192,7 @@ func (m *Mock) CreateSecondaryCluster(
 		ClusterType:     clusterTypeSecondary,
 		DatabaseVersion: primary.EngineVersion,
 		PrimaryCluster:  cfg.PrimaryCluster,
+		Location:        cfg.Location,
 	}
 
 	out := cloneCluster(cluster)
@@ -206,6 +217,7 @@ func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster,
 
 	extra.ClusterType = clusterTypePrimary
 	extra.PrimaryCluster = ""
+	extra.UpdatedAt = m.opts.Clock.Now().UTC()
 	m.clusterExtra[id] = extra
 
 	out := cloneCluster(cluster)
@@ -217,7 +229,7 @@ func (m *Mock) PromoteCluster(_ context.Context, id string) (*rdsdriver.Cluster,
 //
 //nolint:gocritic // cfg matches the AlloyDB capability signature.
 func (m *Mock) CreateAlloyDBInstance(
-	_ context.Context, cfg rdsdriver.AlloyDBInstanceConfig,
+	ctx context.Context, cfg rdsdriver.AlloyDBInstanceConfig,
 ) (*rdsdriver.Instance, error) {
 	instType := cfg.InstanceType
 	if instType == "" {
@@ -246,6 +258,8 @@ func (m *Mock) CreateAlloyDBInstance(
 		availability = "REGIONAL"
 	}
 
+	zone := m.instanceZone(cfg.ClusterID, availability, cfg.GceZone)
+
 	inst := rdsdriver.Instance{
 		ID:               cfg.ID,
 		ARN:              m.instanceName(cfg.ClusterID, cfg.ID),
@@ -255,9 +269,23 @@ func (m *Mock) CreateAlloyDBInstance(
 		Port:             defaultPort,
 		State:            rdsdriver.StateAvailable,
 		ClusterID:        cfg.ClusterID,
-		AvailabilityZone: m.opts.Region,
+		AvailabilityZone: zone,
 		CreatedAt:        m.opts.Clock.Now().UTC(),
 		Tags:             copyTags(cfg.Tags),
+	}
+
+	// Opt-in: back the instance with a real Postgres, replacing the synthetic IP
+	// with the real reachable host a client connects to.
+	ip := syntheticInstanceIP
+
+	host, err := m.provisionInstanceEngine(ctx, &cluster, cfg.ID)
+	if err != nil {
+		return nil, err
+	}
+
+	if host != "" {
+		ip = host
+		inst.Endpoint = host
 	}
 
 	key := instanceKey(cfg.ClusterID, cfg.ID)
@@ -267,8 +295,8 @@ func (m *Mock) CreateAlloyDBInstance(
 		CPUCount:         cpu,
 		NodeCount:        cfg.NodeCount,
 		AvailabilityType: availability,
-		IPAddress:        "10.0.0.2",
-		GceZone:          m.opts.Region,
+		IPAddress:        ip,
+		GceZone:          zone,
 	}
 
 	cluster.Members = append(cluster.Members, cfg.ID)
@@ -279,6 +307,22 @@ func (m *Mock) CreateAlloyDBInstance(
 	out := cloneInstance(inst)
 
 	return &out, nil
+}
+
+// instanceZone is the zone an instance serves from: the requested gceZone,
+// else for a ZONAL instance the first zone of its cluster's region (real
+// AlloyDB picks a zone with capacity), else the region itself. Caller holds m.mu.
+func (m *Mock) instanceZone(clusterID, availability, requested string) string {
+	if requested != "" {
+		return requested
+	}
+
+	region := m.clusterLocation(clusterID)
+	if availability == availabilityZonal {
+		return region + "-a"
+	}
+
+	return region
 }
 
 // FailoverInstance triggers a failover of the cluster's PRIMARY instance. Real
@@ -320,11 +364,19 @@ func (m *Mock) AlloyDBClusterInfo(_ context.Context, id string) (*rdsdriver.Allo
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	if !m.clusters.Has(id) {
+	c, ok := m.clusters.Get(id)
+	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
 	}
 
 	e := m.clusterExtra[id]
+
+	// A cluster not yet modified reports its creation time as the update time,
+	// matching real AlloyDB where updateTime == createTime on a fresh resource.
+	updated := e.UpdatedAt
+	if updated.IsZero() {
+		updated = c.CreatedAt
+	}
 
 	return &rdsdriver.AlloyDBClusterInfo{
 		ClusterType:            e.ClusterType,
@@ -334,6 +386,11 @@ func (m *Mock) AlloyDBClusterInfo(_ context.Context, id string) (*rdsdriver.Allo
 		ContinuousBackup:       e.ContinuousBackup,
 		MaintenanceDay:         e.MaintenanceDay,
 		PrimaryCluster:         e.PrimaryCluster,
+		AllocatedIPRange:       e.AllocatedIPRange,
+		UID:                    idgen.SyntheticGUID(c.ARN),
+		DisplayName:            e.DisplayName,
+		CreateTime:             c.CreatedAt,
+		UpdateTime:             updated,
 	}, nil
 }
 
@@ -345,11 +402,18 @@ func (m *Mock) AlloyDBInstanceInfo(
 	defer m.mu.RUnlock()
 
 	key := instanceKey(clusterID, instanceID)
-	if !m.instances.Has(key) {
+
+	inst, ok := m.instances.Get(key)
+	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "AlloyDB instance %q not found in cluster %q", instanceID, clusterID)
 	}
 
 	e := m.instanceExtra[key]
+
+	updated := e.UpdatedAt
+	if updated.IsZero() {
+		updated = inst.CreatedAt
+	}
 
 	return &rdsdriver.AlloyDBInstanceInfo{
 		InstanceType:     e.InstanceType,
@@ -358,5 +422,7 @@ func (m *Mock) AlloyDBInstanceInfo(
 		AvailabilityType: e.AvailabilityType,
 		IPAddress:        e.IPAddress,
 		GceZone:          e.GceZone,
+		CreateTime:       inst.CreatedAt,
+		UpdateTime:       updated,
 	}, nil
 }

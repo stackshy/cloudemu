@@ -35,6 +35,9 @@ var _ driver.ContainerRegistry = (*Mock)(nil)
 type imageData struct {
 	detail driver.ImageDetail
 	layers []driver.LayerInfo
+	// attrs is the manifest's changeableAttributes (deleteEnabled/writeEnabled/
+	// listEnabled/readEnabled), set via PATCH /acr/v1/{name}/_manifests/{digest}.
+	attrs changeableAttrs
 }
 
 type repoData struct {
@@ -44,6 +47,12 @@ type repoData struct {
 	policy        *driver.LifecyclePolicy
 	scanOnPush    bool
 	tagMutability string
+	// attrs is the repository's changeableAttributes, set via PATCH
+	// /acr/v1/{name}.
+	attrs changeableAttrs
+	// tagAttrs holds each tag's changeableAttributes, set via PATCH
+	// /acr/v1/{name}/_tags/{tag}. A tag absent from this map is fully enabled.
+	tagAttrs map[string]changeableAttrs
 }
 
 // Mock is an in-memory mock implementation of the Azure Container Registry service.
@@ -52,6 +61,12 @@ type Mock struct {
 	repos      *memstore.Store[*repoData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+
+	// registries holds the ARM management-plane registry resources, keyed by
+	// "{rg}/{name}". Distinct from repos (the data-plane catalog).
+	registries   *memstore.Store[*registryData]
+	webhooks     *memstore.Store[*driver.AzureWebhook]
+	replications *memstore.Store[*driver.AzureReplication]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -72,7 +87,7 @@ func (m *Mock) emitMetric(repoName string, metrics map[string]float64) {
 			Namespace:  "Microsoft.ContainerRegistry/registries",
 			MetricName: name,
 			Value:      value,
-			Unit:       "None",
+			Unit:       "Count", // every metric here is a Count in Azure Monitor
 			Dimensions: map[string]string{"repositoryName": repoName},
 			Timestamp:  now,
 		})
@@ -84,8 +99,11 @@ func (m *Mock) emitMetric(repoName string, metrics map[string]float64) {
 // New creates a new ACR mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		repos: memstore.New[*repoData](),
-		opts:  opts,
+		repos:        memstore.New[*repoData](),
+		opts:         opts,
+		registries:   memstore.New[*registryData](),
+		webhooks:     memstore.New[*driver.AzureWebhook](),
+		replications: memstore.New[*driver.AzureReplication](),
 	}
 }
 
@@ -122,6 +140,7 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 		scans:         memstore.New[*driver.ScanResult](),
 		scanOnPush:    cfg.ImageScanOnPush,
 		tagMutability: mutability,
+		attrs:         defaultChangeableAttrs(),
 	}
 
 	m.repos.Set(cfg.Name, rd)
@@ -133,9 +152,16 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 
 // DeleteRepository deletes an ACR repository.
 func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "repository %q not found", name)
+	}
+
+	if err := checkRepoDeletable(rd, name); err != nil {
+		return err
 	}
 
 	if !force && rd.images.Len() > 0 {
@@ -160,16 +186,28 @@ func (m *Mock) GetRepository(_ context.Context, name string) (*driver.Repository
 	return &result, nil
 }
 
-// ListRepositories lists all ACR repositories.
+// ListRepositories lists all ACR repositories whose listEnabled attribute is
+// not locked, sorted by name for a stable, deterministic list order across
+// calls. A read-locked or write-locked repository still appears here; only
+// listEnabled hides a repository from the catalog.
 func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	all := m.repos.All()
 	repos := make([]driver.Repository, 0, len(all))
 
 	for _, rd := range all {
+		if !rd.attrs.listEnabled {
+			continue
+		}
+
 		repo := rd.info
 		repo.ImageCount = rd.images.Len()
 		repos = append(repos, repo)
 	}
+
+	sort.Slice(repos, func(i, j int) bool { return repos[i].Name < repos[j].Name })
 
 	return repos, nil
 }
@@ -186,7 +224,15 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", manifest.Repository)
 	}
 
+	if err := checkRepoWritable(rd, manifest.Repository); err != nil {
+		return nil, err
+	}
+
 	if err := checkTagMutability(rd, manifest.Tag); err != nil {
+		return nil, err
+	}
+
+	if err := checkTagWritable(rd, manifest.Tag); err != nil {
 		return nil, err
 	}
 
@@ -194,17 +240,33 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
 	mediaType := resolveMediaType(manifest.MediaType)
 
+	tags := []string{}
+	if manifest.Tag != "" {
+		tags = append(tags, manifest.Tag)
+	}
+
+	// Content-addressing parity: re-pushing the same digest under a new tag must
+	// preserve the pre-existing tags on that manifest rather than clobbering them,
+	// and a manifest that was already PATCHed keeps its changeableAttributes.
+	attrs := defaultChangeableAttrs()
+
+	if existing, ok := rd.images.Get(digest); ok {
+		tags = unionTags(existing.detail.Tags, manifest.Tag)
+		attrs = existing.attrs
+	}
+
 	detail := driver.ImageDetail{
 		RegistryID: registryName,
 		Repository: manifest.Repository,
 		Digest:     digest,
-		Tags:       []string{manifest.Tag},
+		Tags:       tags,
 		SizeBytes:  manifest.SizeBytes,
 		PushedAt:   now,
 		MediaType:  mediaType,
+		Manifest:   manifest.Manifest,
 	}
 
-	img := &imageData{detail: detail, layers: manifest.Layers}
+	img := &imageData{detail: detail, layers: manifest.Layers, attrs: attrs}
 	rd.images.Set(digest, img)
 
 	if manifest.Tag != "" {
@@ -243,8 +305,14 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 	return &result, nil
 }
 
-// ListImages lists all images in an ACR repository.
+// ListImages lists all images in an ACR repository whose listEnabled
+// attribute is not locked, sorted by digest for a stable, deterministic list
+// order across calls. A read-locked or write-locked manifest still appears
+// here; only listEnabled hides a manifest from the listing.
 func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -254,8 +322,14 @@ func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageD
 	images := make([]driver.ImageDetail, 0, len(all))
 
 	for _, img := range all {
+		if !img.attrs.listEnabled {
+			continue
+		}
+
 		images = append(images, img.detail)
 	}
+
+	sort.Slice(images, func(i, j int) bool { return images[i].Digest < images[j].Digest })
 
 	return images, nil
 }
@@ -275,9 +349,17 @@ func (m *Mock) DeleteImage(_ context.Context, repository, reference string) erro
 		return errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
 	}
 
+	if err := checkManifestDeletable(img); err != nil {
+		return err
+	}
+
 	rd.images.Delete(img.detail.Digest)
 	rd.scans.Delete(img.detail.Digest)
 	rd.info.ImageCount = rd.images.Len()
+
+	for _, tag := range img.detail.Tags {
+		forgetTag(rd, tag)
+	}
 
 	return nil
 }
@@ -305,10 +387,56 @@ func (m *Mock) TagImage(_ context.Context, repository, sourceRef, targetTag stri
 		return err
 	}
 
+	if err := checkTagWritable(rd, targetTag); err != nil {
+		return err
+	}
+
 	updateTagIndex(rd, img.detail.Digest, targetTag)
 	rd.info.ImageCount = rd.images.Len()
 
 	return nil
+}
+
+// DeleteTag removes a single tag from a repository, leaving the underlying
+// manifest and any other tags on it intact. This mirrors ACR's data-plane
+// DELETE /acr/v1/{repo}/_tags/{tag}, which untags rather than deleting the
+// manifest.
+func (m *Mock) DeleteTag(_ context.Context, repository, tag string) error {
+	if tag == "" {
+		return errors.New(errors.InvalidArgument, "tag cannot be empty")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return errors.Newf(errors.NotFound, "repository %q not found", repository)
+	}
+
+	attrs, ok := tagAttrsOf(rd, tag)
+	if !ok {
+		return errors.Newf(errors.NotFound, "tag %q not found in repository %q", tag, repository)
+	}
+
+	if !attrs.deleteEnabled {
+		return errors.Newf(errors.FailedPrecondition, "tag %q is delete-locked (deleteEnabled=false)", tag)
+	}
+
+	all := rd.images.All()
+	for d, img := range all {
+		if !hasTag(img.detail.Tags, tag) {
+			continue
+		}
+
+		img.detail.Tags = removeTag(img.detail.Tags, tag)
+		rd.images.Set(d, img)
+		forgetTag(rd, tag)
+
+		return nil
+	}
+
+	return errors.Newf(errors.NotFound, "tag %q not found in repository %q", tag, repository)
 }
 
 // PutLifecyclePolicy sets a lifecycle policy on an ACR repository.
@@ -336,6 +464,24 @@ func (m *Mock) GetLifecyclePolicy(_ context.Context, repository string) (*driver
 	}
 
 	result := copyLifecyclePolicy(*rd.policy)
+
+	return &result, nil
+}
+
+// DeleteLifecyclePolicy removes the lifecycle policy from an ACR repository and
+// returns the policy that was deleted.
+func (m *Mock) DeleteLifecyclePolicy(_ context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+	}
+
+	if rd.policy == nil {
+		return nil, errors.Newf(errors.NotFound, "no lifecycle policy for repository %q", repository)
+	}
+
+	result := copyLifecyclePolicy(*rd.policy)
+	rd.policy = nil
 
 	return &result, nil
 }
@@ -652,6 +798,19 @@ func removeTag(tags []string, tag string) []string {
 		if t != tag {
 			result = append(result, t)
 		}
+	}
+
+	return result
+}
+
+// unionTags returns existing tags with tag appended if not already present,
+// preserving order and de-duplicating.
+func unionTags(existing []string, tag string) []string {
+	result := make([]string, len(existing))
+	copy(result, existing)
+
+	if tag != "" && !hasTag(result, tag) {
+		result = append(result, tag)
 	}
 
 	return result

@@ -47,62 +47,30 @@ GCP's `storage` service · portable interface `driver.Bucket` · [GCP index](./R
 
 Discovered by type assertion; only some providers implement these.
 
-### BucketAttributes
+### GCSExtensions
 
-BucketAttributes is an OPTIONAL capability, discovered by type assertion (like
-
-| Operation | Description |
-| --- | --- |
-| `BucketAttributes` |  |
-
-### VersionedBucket
-
-VersionedBucket is an optional extension a storage provider implements when
+GCSExtensions is an OPTIONAL GCS-specific capability, discovered by type
 
 | Operation | Description |
 | --- | --- |
-| `AbortMultipartUpload` |  |
-| `CompleteMultipartUpload` |  |
-| `CopyObject` |  |
-| `CreateBucket` |  |
-| `CreateMultipartUpload` | Multipart uploads |
-| `DeleteBucket` |  |
-| `DeleteBucketPolicy` |  |
-| `DeleteBucketTagging` |  |
-| `DeleteCORSConfig` |  |
-| `DeleteObject` |  |
-| `DeleteObjectTagging` |  |
-| `DeleteObjectVersion` | DeleteObjectVersion removes a specific version when versionID != "". |
-| `EvaluateLifecycle` |  |
-| `GeneratePresignedURL` | Presigned URLs |
-| `GetBucketPolicy` |  |
-| `GetBucketTagging` |  |
-| `GetBucketVersioning` |  |
-| `GetCORSConfig` |  |
-| `GetEncryptionConfig` |  |
-| `GetLifecycleConfig` |  |
-| `GetObject` |  |
-| `GetObjectTagging` |  |
-| `GetObjectVersion` | GetObjectVersion / HeadObjectVersion fetch a specific version by ID. A |
-| `HeadObject` |  |
-| `HeadObjectVersion` |  |
-| `ListBuckets` |  |
-| `ListMultipartUploads` |  |
-| `ListObjectVersions` | ListObjectVersions returns the full version history matching opts. |
-| `ListObjects` |  |
-| `ListParts` | ListParts returns the parts buffered so far for an in-progress upload, |
-| `PutBucketPolicy` | Bucket Policy |
-| `PutBucketTagging` | Bucket Tagging |
-| `PutCORSConfig` | CORS |
-| `PutEncryptionConfig` | Encryption |
-| `PutLifecycleConfig` | Lifecycle policies |
-| `PutObject` |  |
-| `PutObjectTagging` | Object Tagging |
-| `SetBucketVersioning` | Versioning |
-| `SetVersioningStatus` | SetVersioningStatus sets the bucket's versioning status: "Enabled" or |
-| `UploadPart` |  |
-| `VersioningStatus` |  |
+| `BucketAttrsGCS` | BucketAttrsGCS returns the bucket's GCS-specific attributes. |
+| `BucketIAMPolicy` | BucketIAMPolicy returns the bucket's IAM policy document verbatim |
+| `CompareAndSetBucketIAMPolicy` | CompareAndSetBucketIAMPolicy atomically applies a setIamPolicy write |
+| `ComposeObjectGCS` | ComposeObjectGCS concatenates the source objects' bytes (in order) into |
+| `CreateNotificationConfig` | CreateNotificationConfig registers a Pub/Sub notification config on a |
+| `DeleteNotificationConfig` | DeleteNotificationConfig removes a bucket's notification config by id |
+| `DeleteObjectGCS` | DeleteObjectGCS deletes an object honoring pre and optional generation |
+| `GetNotificationConfig` | GetNotificationConfig returns a bucket's notification config by id |
+| `GetObjectGCS` | GetObjectGCS returns an object's bytes+info, selecting a specific |
+| `HeadObjectGCS` | HeadObjectGCS returns an object's info, selecting a specific generation |
+| `ListNotificationConfigs` | ListNotificationConfigs returns every notification config on a bucket |
+| `ListObjectGenerations` | ListObjectGenerations returns every generation (current + archived) of the |
+| `PutObjectGCS` | PutObjectGCS writes an object honoring pre (a failed condition returns a |
+| `SetBucketAttrsGCS` | SetBucketAttrsGCS records the bucket's location and default storage class |
+| `TouchBucket` | TouchBucket bumps the bucket's metageneration and updated timestamp, |
+| `UpdateObjectGCS` | UpdateObjectGCS mutates an existing object's system properties and/or |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- Azure: on the bare emulator host (such as `https://127.0.0.1:4568/`), Blob, Queue and Table share one endpoint, and the account-root calls (`GET /?comp=list`, `?restype=service`, `?restype=account`) look the same for each service. They go to Blob unless the User-Agent carries an Azure SDK Queue or Table product token (`azsdk-go-azqueue`, `azsdk-python-storage-queue`, `azsdk-java-azure-storage-queue`, `azsdk-js-storage-queue`, `azsdk-net-Storage.Queues`, and the matching `data-tables` clients). Other Queue and Table clients should use the `{account}.queue.core.windows.net` or `{account}.table.core.windows.net` host, or the path-style `/{account}/` form.
+- Azure: Queue and Table Set Service Properties validate the request and return 202, but do not store logging, metrics or CORS settings. Get Service Stats and Get User Delegation Key are not served.

@@ -3,7 +3,9 @@ package loadbalancer_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -29,7 +31,55 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
-func newLBClient(t *testing.T) *armnetwork.LoadBalancersClient {
+// ensureRG creates a resource group so tests can PUT resources into it. Real
+// Azure requires the group to exist first (the emulator enforces this via a
+// pre-dispatch gate), so tests must provision it before their resource ops.
+func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	ensureRGWith(t, ts.Client(), ts.URL, sub, rg)
+}
+
+// ensureRGWith is ensureRG for a caller that only has a raw *http.Client and
+// base URL (e.g. a bundle of sub-resource clients sharing one server), rather
+// than the *httptest.Server itself.
+func ensureRGWith(t *testing.T, client *http.Client, baseURL, sub, rg string) {
+	t.Helper()
+
+	url := baseURL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url,
+		strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("ensureRG new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("ensureRG PUT %s: %v", url, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("ensureRG %s: unexpected status %d", url, resp.StatusCode)
+	}
+}
+
+// lbServer bundles the emulator's TLS wire server endpoint with the
+// arm.ClientOptions every armnetwork client in a test shares, so a whole-LB
+// client and any sub-resource client (backend pools, NAT rules, probes, ...)
+// address the same in-memory driver instance. Endpoint/HTTPClient let a test
+// issue a raw HTTP request for a method the real armnetwork SDK has no client
+// call for (e.g. a standalone PUT on a Get/List-only sub-resource).
+type lbServer struct {
+	Endpoint   string
+	HTTPClient *http.Client
+	Opts       *arm.ClientOptions
+}
+
+func newLBServer(t *testing.T) lbServer {
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
@@ -44,6 +94,8 @@ func newLBClient(t *testing.T) *armnetwork.LoadBalancersClient {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
+	ensureRG(t, ts, testSub, testRG)
+
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 		Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
@@ -54,15 +106,31 @@ func newLBClient(t *testing.T) *armnetwork.LoadBalancersClient {
 		},
 	}
 
-	opts := &arm.ClientOptions{
-		ClientOptions: azcore.ClientOptions{
-			Cloud:     myCloud,
-			Transport: ts.Client(),
-			Retry:     policy.RetryOptions{MaxRetries: -1},
+	return lbServer{
+		Endpoint:   ts.URL,
+		HTTPClient: ts.Client(),
+		Opts: &arm.ClientOptions{
+			ClientOptions: azcore.ClientOptions{
+				Cloud:     myCloud,
+				Transport: ts.Client(),
+				Retry:     policy.RetryOptions{MaxRetries: -1},
+			},
 		},
 	}
+}
 
-	client, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, opts)
+// newLBServerOpts is the arm.ClientOptions-only convenience wrapper for tests
+// that don't need raw HTTP access.
+func newLBServerOpts(t *testing.T) *arm.ClientOptions {
+	t.Helper()
+
+	return newLBServer(t).Opts
+}
+
+func newLBClient(t *testing.T) *armnetwork.LoadBalancersClient {
+	t.Helper()
+
+	client, err := armnetwork.NewLoadBalancersClient(testSub, fakeCred{}, newLBServerOpts(t))
 	if err != nil {
 		t.Fatalf("armnetwork.NewLoadBalancersClient: %v", err)
 	}

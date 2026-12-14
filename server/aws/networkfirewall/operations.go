@@ -1,11 +1,15 @@
 package networkfirewall
 
 import (
+	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	nfdriver "github.com/stackshy/cloudemu/v2/services/networkfirewall/driver"
 )
+
+const millisPerSecond = 1000
 
 type tag struct {
 	Key   string `json:"Key"`
@@ -13,34 +17,102 @@ type tag struct {
 }
 
 type subnetMapping struct {
-	SubnetID string `json:"SubnetId"`
+	SubnetID      string `json:"SubnetId"`
+	IPAddressType string `json:"IPAddressType,omitempty"`
+}
+
+type zoneMapping struct {
+	AvailabilityZone string `json:"AvailabilityZone"`
+}
+
+// epochSeconds renders a timestamp the way AWS JSON 1.0 does (seconds since the
+// epoch, fractional), which is what the SDK deserializer expects.
+func epochSeconds(t time.Time) float64 {
+	return float64(t.UnixMilli()) / millisPerSecond
 }
 
 // ---- Firewall ----
 
 type firewallJSON struct {
-	FirewallName      string          `json:"FirewallName"`
-	FirewallArn       string          `json:"FirewallArn"`
-	FirewallPolicyArn string          `json:"FirewallPolicyArn,omitempty"`
-	VpcID             string          `json:"VpcId,omitempty"`
-	SubnetMappings    []subnetMapping `json:"SubnetMappings,omitempty"`
-	Description       string          `json:"Description,omitempty"`
-	DeleteProtection  bool            `json:"DeleteProtection"`
-	Tags              []tag           `json:"Tags,omitempty"`
+	FirewallName                     string          `json:"FirewallName"`
+	FirewallArn                      string          `json:"FirewallArn"`
+	FirewallID                       string          `json:"FirewallId,omitempty"`
+	FirewallPolicyArn                string          `json:"FirewallPolicyArn,omitempty"`
+	VpcID                            string          `json:"VpcId,omitempty"`
+	SubnetMappings                   []subnetMapping `json:"SubnetMappings,omitempty"`
+	AvailabilityZoneMappings         []zoneMapping   `json:"AvailabilityZoneMappings,omitempty"`
+	TransitGatewayID                 string          `json:"TransitGatewayId,omitempty"`
+	Description                      string          `json:"Description,omitempty"`
+	DeleteProtection                 bool            `json:"DeleteProtection"`
+	SubnetChangeProtection           bool            `json:"SubnetChangeProtection"`
+	FirewallPolicyChangeProtection   bool            `json:"FirewallPolicyChangeProtection"`
+	AvailabilityZoneChangeProtection bool            `json:"AvailabilityZoneChangeProtection"`
+	EnabledAnalysisTypes             []string        `json:"EnabledAnalysisTypes,omitempty"`
+	NumberOfAssociations             int             `json:"NumberOfAssociations"`
+	Tags                             []tag           `json:"Tags,omitempty"`
+}
+
+type attachmentJSON struct {
+	SubnetID   string `json:"SubnetId,omitempty"`
+	EndpointID string `json:"EndpointId,omitempty"`
+	Status     string `json:"Status,omitempty"`
+}
+
+type syncStateJSON struct {
+	Attachment attachmentJSON `json:"Attachment"`
 }
 
 type firewallStatusJSON struct {
-	Status string `json:"Status"`
+	Status                        string                   `json:"Status"`
+	ConfigurationSyncStateSummary string                   `json:"ConfigurationSyncStateSummary,omitempty"`
+	SyncStates                    map[string]syncStateJSON `json:"SyncStates,omitempty"`
+}
+
+// toFirewallStatusJSON builds the FirewallStatus block. A firewall in the
+// emulator is always fully provisioned, so it reports READY / IN_SYNC with one
+// SyncState per attached subnet, keyed by the Availability Zone and endpoint
+// the firewall assigned that subnet.
+func toFirewallStatusJSON(f *nfdriver.Firewall) firewallStatusJSON {
+	states := make(map[string]syncStateJSON, len(f.SubnetIDs))
+
+	for _, subnet := range f.SubnetIDs {
+		d := f.SubnetDetails[subnet]
+		states[d.AvailabilityZone] = syncStateJSON{Attachment: attachmentJSON{
+			SubnetID:   subnet,
+			EndpointID: d.EndpointID,
+			Status:     "READY",
+		}}
+	}
+
+	for _, az := range f.AvailabilityZones {
+		states[az] = syncStateJSON{Attachment: attachmentJSON{EndpointID: f.ZoneEndpoints[az], Status: "READY"}}
+	}
+
+	if len(states) == 0 {
+		states = nil
+	}
+
+	return firewallStatusJSON{
+		Status:                        f.Status,
+		ConfigurationSyncStateSummary: "IN_SYNC",
+		SyncStates:                    states,
+	}
 }
 
 type createFirewallRequest struct {
-	FirewallName      string          `json:"FirewallName"`
-	FirewallPolicyArn string          `json:"FirewallPolicyArn"`
-	VpcID             string          `json:"VpcId"`
-	SubnetMappings    []subnetMapping `json:"SubnetMappings"`
-	Description       string          `json:"Description"`
-	DeleteProtection  bool            `json:"DeleteProtection"`
-	Tags              []tag           `json:"Tags"`
+	FirewallName                     string          `json:"FirewallName"`
+	FirewallPolicyArn                string          `json:"FirewallPolicyArn"`
+	VpcID                            string          `json:"VpcId"`
+	SubnetMappings                   []subnetMapping `json:"SubnetMappings"`
+	AvailabilityZoneMappings         []zoneMapping   `json:"AvailabilityZoneMappings"`
+	TransitGatewayID                 string          `json:"TransitGatewayId"`
+	Description                      string          `json:"Description"`
+	DeleteProtection                 bool            `json:"DeleteProtection"`
+	SubnetChangeProtection           bool            `json:"SubnetChangeProtection"`
+	FirewallPolicyChangeProtection   bool            `json:"FirewallPolicyChangeProtection"`
+	AvailabilityZoneChangeProtection bool            `json:"AvailabilityZoneChangeProtection"`
+	EnabledAnalysisTypes             []string        `json:"EnabledAnalysisTypes"`
+	Tags                             []tag           `json:"Tags"`
 }
 
 type nameArnRequest struct {
@@ -55,13 +127,20 @@ func (h *Handler) createFirewall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	fw, err := h.db.CreateFirewall(r.Context(), nfdriver.CreateFirewallConfig{
-		Name:             req.FirewallName,
-		PolicyARN:        req.FirewallPolicyArn,
-		VPCID:            req.VpcID,
-		SubnetIDs:        subnetIDs(req.SubnetMappings),
-		Description:      req.Description,
-		DeleteProtection: req.DeleteProtection,
-		Tags:             tagsToMap(req.Tags),
+		Name:                             req.FirewallName,
+		PolicyARN:                        req.FirewallPolicyArn,
+		VPCID:                            req.VpcID,
+		SubnetIDs:                        subnetIDs(req.SubnetMappings),
+		SubnetIPTypes:                    subnetIPTypes(req.SubnetMappings),
+		AvailabilityZones:                zoneNames(req.AvailabilityZoneMappings),
+		TransitGatewayID:                 req.TransitGatewayID,
+		Description:                      req.Description,
+		DeleteProtection:                 req.DeleteProtection,
+		SubnetChangeProtection:           req.SubnetChangeProtection,
+		FirewallPolicyChangeProtection:   req.FirewallPolicyChangeProtection,
+		AvailabilityZoneChangeProtection: req.AvailabilityZoneChangeProtection,
+		EnabledAnalysisTypes:             req.EnabledAnalysisTypes,
+		Tags:                             tagsToMap(req.Tags),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -70,7 +149,7 @@ func (h *Handler) createFirewall(w http.ResponseWriter, r *http.Request) {
 
 	wire.WriteJSON(w, map[string]any{
 		"Firewall":       toFirewallJSON(fw),
-		"FirewallStatus": firewallStatusJSON{Status: fw.Status},
+		"FirewallStatus": toFirewallStatusJSON(fw),
 	})
 }
 
@@ -87,9 +166,9 @@ func (h *Handler) describeFirewall(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, map[string]any{
-		"UpdateToken":    updateToken,
+		"UpdateToken":    fw.UpdateToken,
 		"Firewall":       toFirewallJSON(fw),
-		"FirewallStatus": firewallStatusJSON{Status: fw.Status},
+		"FirewallStatus": toFirewallStatusJSON(fw),
 	})
 }
 
@@ -111,8 +190,19 @@ func (h *Handler) deleteFirewall(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type listFirewallsRequest struct {
+	MaxResults int      `json:"MaxResults"`
+	NextToken  string   `json:"NextToken"`
+	VpcIDs     []string `json:"VpcIds"`
+}
+
 func (h *Handler) listFirewalls(w http.ResponseWriter, r *http.Request) {
-	items, err := h.db.ListFirewalls(r.Context())
+	var req listFirewallsRequest
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	items, next, err := h.db.ListFirewalls(r.Context(), req.VpcIDs, nfdriver.ListOptions{MaxResults: req.MaxResults, NextToken: req.NextToken})
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -123,231 +213,33 @@ func (h *Handler) listFirewalls(w http.ResponseWriter, r *http.Request) {
 		metas = append(metas, map[string]string{"FirewallName": items[i].Name, "FirewallArn": items[i].ARN})
 	}
 
-	wire.WriteJSON(w, map[string]any{"Firewalls": metas})
+	wire.WriteJSON(w, withNextToken(map[string]any{"Firewalls": metas}, next))
+}
+
+// withNextToken adds NextToken to a list response when there is another page.
+func withNextToken(resp map[string]any, next string) map[string]any {
+	if next != "" {
+		resp["NextToken"] = next
+	}
+
+	return resp
 }
 
 func toFirewallJSON(f *nfdriver.Firewall) firewallJSON {
-	mappings := make([]subnetMapping, 0, len(f.SubnetIDs))
-	for _, s := range f.SubnetIDs {
-		mappings = append(mappings, subnetMapping{SubnetID: s})
+	zones := make([]zoneMapping, 0, len(f.AvailabilityZones))
+	for _, z := range f.AvailabilityZones {
+		zones = append(zones, zoneMapping{AvailabilityZone: z})
 	}
 
 	return firewallJSON{
-		FirewallName: f.Name, FirewallArn: f.ARN, FirewallPolicyArn: f.PolicyARN,
-		VpcID: f.VPCID, SubnetMappings: mappings, Description: f.Description,
-		DeleteProtection: f.DeleteProtection, Tags: mapToTags(f.Tags),
-	}
-}
-
-// ---- Firewall Policy ----
-
-type firewallPolicyResponseJSON struct {
-	FirewallPolicyName string `json:"FirewallPolicyName"`
-	FirewallPolicyArn  string `json:"FirewallPolicyArn"`
-	FirewallPolicyID   string `json:"FirewallPolicyId"`
-	Description        string `json:"Description,omitempty"`
-	Tags               []tag  `json:"Tags,omitempty"`
-}
-
-type firewallPolicyDetailJSON struct {
-	StatelessDefaultActions         []string `json:"StatelessDefaultActions,omitempty"`
-	StatelessFragmentDefaultActions []string `json:"StatelessFragmentDefaultActions,omitempty"`
-}
-
-type createFirewallPolicyRequest struct {
-	FirewallPolicyName string                   `json:"FirewallPolicyName"`
-	FirewallPolicy     firewallPolicyDetailJSON `json:"FirewallPolicy"`
-	Description        string                   `json:"Description"`
-	Tags               []tag                    `json:"Tags"`
-}
-
-type policyNameArnRequest struct {
-	FirewallPolicyName string `json:"FirewallPolicyName"`
-	FirewallPolicyArn  string `json:"FirewallPolicyArn"`
-}
-
-func (h *Handler) createFirewallPolicy(w http.ResponseWriter, r *http.Request) {
-	var req createFirewallPolicyRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	p, err := h.db.CreateFirewallPolicy(r.Context(), nfdriver.CreateFirewallPolicyConfig{
-		Name:                            req.FirewallPolicyName,
-		Description:                     req.Description,
-		StatelessDefaultActions:         req.FirewallPolicy.StatelessDefaultActions,
-		StatelessFragmentDefaultActions: req.FirewallPolicy.StatelessFragmentDefaultActions,
-		Tags:                            tagsToMap(req.Tags),
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"UpdateToken":            updateToken,
-		"FirewallPolicyResponse": toPolicyResponseJSON(p),
-	})
-}
-
-func (h *Handler) describeFirewallPolicy(w http.ResponseWriter, r *http.Request) {
-	var req policyNameArnRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	p, err := h.db.DescribeFirewallPolicy(r.Context(), req.FirewallPolicyName, req.FirewallPolicyArn)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"UpdateToken":            updateToken,
-		"FirewallPolicyResponse": toPolicyResponseJSON(p),
-		"FirewallPolicy": firewallPolicyDetailJSON{
-			StatelessDefaultActions:         p.StatelessDefaultActions,
-			StatelessFragmentDefaultActions: p.StatelessFragmentDefaultActions,
-		},
-	})
-}
-
-func (h *Handler) deleteFirewallPolicy(w http.ResponseWriter, r *http.Request) {
-	var req policyNameArnRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	p, err := h.db.DeleteFirewallPolicy(r.Context(), req.FirewallPolicyName, req.FirewallPolicyArn)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{"FirewallPolicyResponse": toPolicyResponseJSON(p)})
-}
-
-func (h *Handler) listFirewallPolicies(w http.ResponseWriter, r *http.Request) {
-	items, err := h.db.ListFirewallPolicies(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	metas := make([]map[string]string, 0, len(items))
-	for i := range items {
-		metas = append(metas, map[string]string{"Name": items[i].Name, "Arn": items[i].ARN})
-	}
-
-	wire.WriteJSON(w, map[string]any{"FirewallPolicies": metas})
-}
-
-func toPolicyResponseJSON(p *nfdriver.FirewallPolicy) firewallPolicyResponseJSON {
-	return firewallPolicyResponseJSON{
-		FirewallPolicyName: p.Name, FirewallPolicyArn: p.ARN, FirewallPolicyID: p.ID,
-		Description: p.Description, Tags: mapToTags(p.Tags),
-	}
-}
-
-// ---- Rule Group ----
-
-type ruleGroupResponseJSON struct {
-	RuleGroupName string `json:"RuleGroupName"`
-	RuleGroupArn  string `json:"RuleGroupArn"`
-	RuleGroupID   string `json:"RuleGroupId"`
-	Type          string `json:"Type"`
-	Capacity      int    `json:"Capacity,omitempty"`
-	Description   string `json:"Description,omitempty"`
-	Tags          []tag  `json:"Tags,omitempty"`
-}
-
-type createRuleGroupRequest struct {
-	RuleGroupName string `json:"RuleGroupName"`
-	Type          string `json:"Type"`
-	Capacity      int    `json:"Capacity"`
-	Description   string `json:"Description"`
-	Tags          []tag  `json:"Tags"`
-}
-
-type ruleGroupNameArnRequest struct {
-	RuleGroupName string `json:"RuleGroupName"`
-	RuleGroupArn  string `json:"RuleGroupArn"`
-	Type          string `json:"Type"`
-}
-
-func (h *Handler) createRuleGroup(w http.ResponseWriter, r *http.Request) {
-	var req createRuleGroupRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	rg, err := h.db.CreateRuleGroup(r.Context(), nfdriver.CreateRuleGroupConfig{
-		Name: req.RuleGroupName, Type: req.Type, Capacity: req.Capacity,
-		Description: req.Description, Tags: tagsToMap(req.Tags),
-	})
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"UpdateToken":       updateToken,
-		"RuleGroupResponse": toRuleGroupResponseJSON(rg),
-	})
-}
-
-func (h *Handler) describeRuleGroup(w http.ResponseWriter, r *http.Request) {
-	var req ruleGroupNameArnRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	rg, err := h.db.DescribeRuleGroup(r.Context(), req.RuleGroupName, req.RuleGroupArn, req.Type)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{
-		"UpdateToken":       updateToken,
-		"RuleGroupResponse": toRuleGroupResponseJSON(rg),
-	})
-}
-
-func (h *Handler) deleteRuleGroup(w http.ResponseWriter, r *http.Request) {
-	var req ruleGroupNameArnRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	rg, err := h.db.DeleteRuleGroup(r.Context(), req.RuleGroupName, req.RuleGroupArn, req.Type)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, map[string]any{"RuleGroupResponse": toRuleGroupResponseJSON(rg)})
-}
-
-func (h *Handler) listRuleGroups(w http.ResponseWriter, r *http.Request) {
-	items, err := h.db.ListRuleGroups(r.Context())
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	metas := make([]map[string]string, 0, len(items))
-	for i := range items {
-		metas = append(metas, map[string]string{"Name": items[i].Name, "Arn": items[i].ARN})
-	}
-
-	wire.WriteJSON(w, map[string]any{"RuleGroups": metas})
-}
-
-func toRuleGroupResponseJSON(rg *nfdriver.RuleGroup) ruleGroupResponseJSON {
-	return ruleGroupResponseJSON{
-		RuleGroupName: rg.Name, RuleGroupArn: rg.ARN, RuleGroupID: rg.ID, Type: rg.Type,
-		Capacity: rg.Capacity, Description: rg.Description, Tags: mapToTags(rg.Tags),
+		FirewallName: f.Name, FirewallArn: f.ARN, FirewallID: f.ID, FirewallPolicyArn: f.PolicyARN,
+		VpcID: f.VPCID, SubnetMappings: subnetMappingsOf(f), AvailabilityZoneMappings: zones,
+		TransitGatewayID: f.TransitGatewayID, Description: f.Description,
+		DeleteProtection: f.DeleteProtection, SubnetChangeProtection: f.SubnetChangeProtection,
+		FirewallPolicyChangeProtection:   f.FirewallPolicyChangeProtection,
+		AvailabilityZoneChangeProtection: f.AvailabilityZoneChangeProtection,
+		EnabledAnalysisTypes:             f.EnabledAnalysisTypes, NumberOfAssociations: f.NumberOfAssociations,
+		Tags: mapToTags(f.Tags),
 	}
 }
 
@@ -361,6 +253,43 @@ func subnetIDs(mappings []subnetMapping) []string {
 	out := make([]string, 0, len(mappings))
 	for _, m := range mappings {
 		out = append(out, m.SubnetID)
+	}
+
+	return out
+}
+
+// subnetIPTypes maps each mapping's subnet id to its IPAddressType, leaving out
+// subnets that did not set one.
+func subnetIPTypes(mappings []subnetMapping) map[string]string {
+	out := map[string]string{}
+
+	for _, m := range mappings {
+		if m.IPAddressType != "" {
+			out[m.SubnetID] = m.IPAddressType
+		}
+	}
+
+	return out
+}
+
+// driverSubnets converts wire subnet mappings to driver ones.
+func driverSubnets(mappings []subnetMapping) []nfdriver.SubnetMapping {
+	out := make([]nfdriver.SubnetMapping, 0, len(mappings))
+	for _, m := range mappings {
+		out = append(out, nfdriver.SubnetMapping{SubnetID: m.SubnetID, IPAddressType: m.IPAddressType})
+	}
+
+	return out
+}
+
+func zoneNames(mappings []zoneMapping) []string {
+	if len(mappings) == 0 {
+		return nil
+	}
+
+	out := make([]string, 0, len(mappings))
+	for _, m := range mappings {
+		out = append(out, m.AvailabilityZone)
 	}
 
 	return out
@@ -390,4 +319,30 @@ func mapToTags(m map[string]string) []tag {
 	}
 
 	return out
+}
+
+// ruleGroupPayload resolves the rules content for Create/UpdateRuleGroup: the
+// modern "RuleGroup" object takes precedence; the deprecated top-level
+// "Rules" Suricata string (used by aws_networkfirewall_rule_group's
+// rules_source_list-free legacy form) is normalized into the equivalent
+// {"RulesSource":{"RulesString":...}} shape so DescribeRuleGroup always
+// returns rules via RuleGroup.RulesSource regardless of which form was used
+// to write them.
+func ruleGroupPayload(ruleGroup json.RawMessage, legacyRules string) json.RawMessage {
+	if len(ruleGroup) > 0 {
+		return ruleGroup
+	}
+
+	if legacyRules == "" {
+		return nil
+	}
+
+	b, err := json.Marshal(map[string]any{
+		"RulesSource": map[string]any{"RulesString": legacyRules},
+	})
+	if err != nil {
+		return nil
+	}
+
+	return b
 }

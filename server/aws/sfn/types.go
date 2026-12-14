@@ -1,10 +1,53 @@
 package sfn
 
 import (
+	"encoding/base64"
+	"encoding/json"
+	"strconv"
 	"time"
 
 	sfndriver "github.com/stackshy/cloudemu/v2/services/sfn/driver"
 )
+
+// pageWindow computes the [start,end) slice bounds and the next-page token for a
+// Step Functions list operation. The token is the base64 of the next start
+// offset; an empty returned token means the last page was reached.
+func pageWindow(total int, token string, maxResults int32) (start, end int, next string) {
+	start = decodeOffset(token)
+	if start > total {
+		start = total
+	}
+
+	end = total
+	if maxResults > 0 && start+int(maxResults) < total {
+		end = start + int(maxResults)
+		next = encodeOffset(end)
+	}
+
+	return start, end, next
+}
+
+func decodeOffset(token string) int {
+	if token == "" {
+		return 0
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(token)
+	if err != nil {
+		return 0
+	}
+
+	n, err := strconv.Atoi(string(raw))
+	if err != nil || n < 0 {
+		return 0
+	}
+
+	return n
+}
+
+func encodeOffset(n int) string {
+	return base64.StdEncoding.EncodeToString([]byte(strconv.Itoa(n)))
+}
 
 // epoch renders a time as AWS JSON 1.0 epoch seconds (fractional). A zero time
 // serializes as nil so optional timestamps are omitted.
@@ -44,15 +87,26 @@ func mapToTags(m map[string]string) []tag {
 // --- request shapes ---
 
 type createStateMachineRequest struct {
-	Name                 string `json:"name"`
-	Definition           string `json:"definition"`
-	RoleArn              string `json:"roleArn"`
-	Type                 string `json:"type"`
-	Description          string `json:"versionDescription"`
-	Publish              bool   `json:"publish"`
-	Tags                 []tag  `json:"tags"`
-	LoggingConfiguration any    `json:"loggingConfiguration"`
-	TracingConfiguration any    `json:"tracingConfiguration"`
+	Name                    string          `json:"name"`
+	Definition              string          `json:"definition"`
+	RoleArn                 string          `json:"roleArn"`
+	Type                    string          `json:"type"`
+	Description             string          `json:"versionDescription"`
+	Publish                 bool            `json:"publish"`
+	Tags                    []tag           `json:"tags"`
+	LoggingConfiguration    json.RawMessage `json:"loggingConfiguration"`
+	TracingConfiguration    json.RawMessage `json:"tracingConfiguration"`
+	EncryptionConfiguration json.RawMessage `json:"encryptionConfiguration"`
+}
+
+// rawJSON renders an optional JSON-object request field as the verbatim string
+// the driver stores, treating an absent field or an explicit null as unset.
+func rawJSON(m json.RawMessage) string {
+	if len(m) == 0 || string(m) == "null" {
+		return ""
+	}
+
+	return string(m)
 }
 
 type stateMachineArnRequest struct {
@@ -60,11 +114,14 @@ type stateMachineArnRequest struct {
 }
 
 type updateStateMachineRequest struct {
-	StateMachineArn    string `json:"stateMachineArn"`
-	Definition         string `json:"definition"`
-	RoleArn            string `json:"roleArn"`
-	Publish            bool   `json:"publish"`
-	VersionDescription string `json:"versionDescription"`
+	StateMachineArn         string          `json:"stateMachineArn"`
+	Definition              string          `json:"definition"`
+	RoleArn                 string          `json:"roleArn"`
+	Publish                 bool            `json:"publish"`
+	VersionDescription      string          `json:"versionDescription"`
+	LoggingConfiguration    json.RawMessage `json:"loggingConfiguration"`
+	TracingConfiguration    json.RawMessage `json:"tracingConfiguration"`
+	EncryptionConfiguration json.RawMessage `json:"encryptionConfiguration"`
 }
 
 type startExecutionRequest struct {
@@ -86,6 +143,18 @@ type stopExecutionRequest struct {
 type listExecutionsRequest struct {
 	StateMachineArn string `json:"stateMachineArn"`
 	StatusFilter    string `json:"statusFilter"`
+	MaxResults      int32  `json:"maxResults"`
+	NextToken       string `json:"nextToken"`
+}
+
+type listStateMachinesRequest struct {
+	MaxResults int32  `json:"maxResults"`
+	NextToken  string `json:"nextToken"`
+}
+
+type listActivitiesRequest struct {
+	MaxResults int32  `json:"maxResults"`
+	NextToken  string `json:"nextToken"`
 }
 
 type getExecutionHistoryRequest struct {
@@ -211,16 +280,48 @@ type createStateMachineResponse struct {
 }
 
 type describeStateMachineResponse struct {
-	StateMachineArn string   `json:"stateMachineArn"`
-	Name            string   `json:"name"`
-	Definition      string   `json:"definition"`
-	RoleArn         string   `json:"roleArn"`
-	Type            string   `json:"type"`
-	Status          string   `json:"status"`
-	Description     string   `json:"description,omitempty"`
-	RevisionID      string   `json:"revisionId,omitempty"`
-	CreationDate    *float64 `json:"creationDate"`
-	Label           string   `json:"label,omitempty"`
+	StateMachineArn         string          `json:"stateMachineArn"`
+	Name                    string          `json:"name"`
+	Definition              string          `json:"definition"`
+	RoleArn                 string          `json:"roleArn"`
+	Type                    string          `json:"type"`
+	Status                  string          `json:"status"`
+	Description             string          `json:"description,omitempty"`
+	RevisionID              string          `json:"revisionId,omitempty"`
+	CreationDate            *float64        `json:"creationDate"`
+	Label                   string          `json:"label,omitempty"`
+	LoggingConfiguration    json.RawMessage `json:"loggingConfiguration"`
+	TracingConfiguration    json.RawMessage `json:"tracingConfiguration"`
+	EncryptionConfiguration json.RawMessage `json:"encryptionConfiguration"`
+}
+
+// defaultLoggingConfig / defaultTracingConfig are the values real
+// DescribeStateMachine returns when none was configured at create time.
+func loggingConfigOrDefault(raw string) json.RawMessage {
+	if raw != "" {
+		return json.RawMessage(raw)
+	}
+
+	return json.RawMessage(`{"level":"OFF","includeExecutionData":false}`)
+}
+
+func tracingConfigOrDefault(raw string) json.RawMessage {
+	if raw != "" {
+		return json.RawMessage(raw)
+	}
+
+	return json.RawMessage(`{"enabled":false}`)
+}
+
+// encryptionConfigOrDefault mirrors real DescribeStateMachine, which returns an
+// AWS_OWNED_KEY encryption configuration for a state machine created without a
+// customer-managed key.
+func encryptionConfigOrDefault(raw string) json.RawMessage {
+	if raw != "" {
+		return json.RawMessage(raw)
+	}
+
+	return json.RawMessage(`{"type":"AWS_OWNED_KEY"}`)
 }
 
 type updateStateMachineResponse struct {
@@ -270,6 +371,13 @@ type describeExecutionResponse struct {
 	Output          string   `json:"output,omitempty"`
 	Error           string   `json:"error,omitempty"`
 	Cause           string   `json:"cause,omitempty"`
+
+	// Redrive fields are DescribeExecution-only (StartSyncExecution, which
+	// shares this shape, leaves them nil/empty and so omits them).
+	RedriveCount        *int32   `json:"redriveCount,omitempty"`
+	RedriveDate         *float64 `json:"redriveDate,omitempty"`
+	RedriveStatus       string   `json:"redriveStatus,omitempty"`
+	RedriveStatusReason string   `json:"redriveStatusReason,omitempty"`
 }
 
 type stopExecutionResponse struct {
@@ -298,13 +406,58 @@ type executionSucceededDetails struct {
 	Output string `json:"output,omitempty"`
 }
 
+type stateEnteredDetails struct {
+	Name  string `json:"name"`
+	Input string `json:"input,omitempty"`
+}
+
+type stateExitedDetails struct {
+	Name   string `json:"name"`
+	Output string `json:"output,omitempty"`
+}
+
+type executionFailedDetails struct {
+	Error string `json:"error,omitempty"`
+	Cause string `json:"cause,omitempty"`
+}
+
+type executionAbortedDetails struct {
+	Error string `json:"error,omitempty"`
+	Cause string `json:"cause,omitempty"`
+}
+
+type lambdaFunctionScheduledDetails struct {
+	Resource   string `json:"resource"`
+	Region     string `json:"region,omitempty"`
+	Parameters string `json:"parameters,omitempty"`
+}
+
+type lambdaFunctionStartedDetails struct{}
+
+type lambdaFunctionSucceededDetails struct {
+	Output string `json:"output,omitempty"`
+}
+
+type lambdaFunctionFailedDetails struct {
+	Error string `json:"error,omitempty"`
+	Cause string `json:"cause,omitempty"`
+}
+
 type historyEvent struct {
-	ID                        int64                      `json:"id"`
-	PreviousEventID           int64                      `json:"previousEventId"`
-	Type                      string                     `json:"type"`
-	Timestamp                 *float64                   `json:"timestamp"`
-	ExecutionStartedDetails   *executionStartedDetails   `json:"executionStartedEventDetails,omitempty"`
-	ExecutionSucceededDetails *executionSucceededDetails `json:"executionSucceededEventDetails,omitempty"`
+	ID                             int64                           `json:"id"`
+	PreviousEventID                int64                           `json:"previousEventId"`
+	Type                           string                          `json:"type"`
+	Timestamp                      *float64                        `json:"timestamp"`
+	ExecutionStartedDetails        *executionStartedDetails        `json:"executionStartedEventDetails,omitempty"`
+	ExecutionSucceededDetails      *executionSucceededDetails      `json:"executionSucceededEventDetails,omitempty"`
+	ExecutionFailedDetails         *executionFailedDetails         `json:"executionFailedEventDetails,omitempty"`
+	ExecutionAbortedDetails        *executionAbortedDetails        `json:"executionAbortedEventDetails,omitempty"`
+	StateEnteredDetails            *stateEnteredDetails            `json:"stateEnteredEventDetails,omitempty"`
+	StateExitedDetails             *stateExitedDetails             `json:"stateExitedEventDetails,omitempty"`
+	LambdaFunctionScheduledDetails *lambdaFunctionScheduledDetails `json:"lambdaFunctionScheduledEventDetails,omitempty"`
+	LambdaFunctionStartedDetails   *lambdaFunctionStartedDetails   `json:"lambdaFunctionStartedEventDetails,omitempty"`
+	LambdaFunctionSucceededDetails *lambdaFunctionSucceededDetails `json:"lambdaFunctionSucceededEventDetails,omitempty"`
+	LambdaFunctionFailedDetails    *lambdaFunctionFailedDetails    `json:"lambdaFunctionFailedEventDetails,omitempty"`
 }
 
 type getExecutionHistoryResponse struct {

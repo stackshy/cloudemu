@@ -34,7 +34,7 @@
 //
 // All mutating endpoints return Operation envelopes with status=DONE so SDK
 // pollers terminate on the first response. Cluster.Endpoint and
-// MasterAuth.ClusterCaCertificate carry stub values — see provider/gcp/gke
+// MasterAuth.ClusterCaCertificate carry stub values: see provider/gcp/gke
 // for the Wave-2 deferral note.
 //
 // The /v1/projects/{p}/locations/{l}/ prefix is shared with Cloud Functions
@@ -47,6 +47,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
 const (
@@ -54,10 +55,20 @@ const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 1 << 20
 
-	resourceClusters   = "clusters"
-	resourceNodePools  = "nodePools"
-	resourceOperations = "operations"
-	locationsSeg       = "locations"
+	resourceClusters     = "clusters"
+	resourceNodePools    = "nodePools"
+	resourceOperations   = "operations"
+	resourceServerConfig = "serverConfig"
+	locationsSeg         = "locations"
+
+	// Cluster sub-resources. Any other segment after clusters/{c} is not a GKE
+	// path, so it fails to parse and falls through.
+	subJWKS      = "jwks"
+	subWellKnown = ".well-known"
+
+	// AlloyDB-only cluster sub-collections.
+	alloySubInstances = "instances"
+	alloySubUsers     = "users"
 
 	// actionResX values tag the resource an action applies to.
 	actionResCluster    = "cluster"
@@ -69,6 +80,12 @@ const (
 // Handler serves GKE container-API REST requests against a gke.Mock backend.
 type Handler struct {
 	gke *gke.Mock
+	// migs (optional) keeps each node pool's backing compute MIG in sync so the
+	// pool's instanceGroupUrls resolve to a targetSize == node count. Nil when no
+	// compute driver is wired.
+	migs InstanceGroupManagerRegistrar
+	// alloy (optional) is AlloyDB's ownership view when both are mounted.
+	alloy ClusterOwner
 }
 
 // New returns a GKE handler backed by m.
@@ -76,35 +93,44 @@ func New(m *gke.Mock) *Handler {
 	return &Handler{gke: m}
 }
 
-// Matches accepts /v1/projects/{p}/locations/{l}/{clusters|operations}/...
-// paths. Anything else (functions, instances, databases) belongs to a
-// different handler and falls through.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches accepts /v1/projects/{p}/locations/{l}/{clusters|operations|
+// serverConfig}/... paths. Anything else (functions, instances, databases)
+// belongs to a different handler and falls through.
+//
+// For a named operation poll it claims ONLY operations this GKE mock recorded,
+// so the shared LRO handler still answers foreign location operations
+// (artifactregistry, eventarc, memorystore, …). This lets the handler register
+// ahead of the LRO poller and return GKE's richer operation shape for its own
+// ops without shadowing everyone else's.
+func (h *Handler) Matches(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
 
-	parts := strings.Split(strings.TrimPrefix(r.URL.Path, pathPrefix), "/")
-
-	const (
-		idxScope    = 1 // "locations"
-		idxResource = 3 // "clusters" | "operations"
-	)
-
-	if len(parts) <= idxResource {
+	p, ok := parsePath(r.URL.Path)
+	if !ok || sharedpath.Yield(r, sharedpath.Container, sharedpath.AlloyDB, sharedpath.ManagedKafka) {
 		return false
 	}
 
-	if parts[idxScope] != locationsSeg {
+	switch p.resource {
+	case resourceClusters:
+		return h.matchesSharedCluster(r, &p)
+	case resourceServerConfig:
+		return true
+	case resourceOperations:
+		// A named operation (a GET poll or a :cancel) is claimed only when
+		// this GKE mock actually recorded it, so a foreign-service operation
+		// (artifactregistry, eventarc, memorystore, …) falls through to the
+		// shared LRO handler instead of being falsely 404'd or canceled here.
+		if p.name != "" {
+			return h.gke.HasOperation(p.name)
+		}
+
+		// Unnamed collection GET (operations.list) stays with GKE.
+		return true
+	default:
 		return false
 	}
-
-	res := parts[idxResource]
-	if i := strings.Index(res, ":"); i >= 0 {
-		res = res[:i]
-	}
-
-	return res == resourceClusters || res == resourceOperations
 }
 
 // gkePath holds the parsed components of a GKE URL.
@@ -162,6 +188,9 @@ func parsePath(urlPath string) (gkePath, bool) {
 
 	if len(parts) > idxSubRes {
 		out.subRes = parts[idxSubRes]
+		if !knownClusterSub(out.resource, out.subRes) {
+			return gkePath{}, false
+		}
 	}
 
 	if len(parts) > idxSubName {
@@ -169,6 +198,21 @@ func parsePath(urlPath string) (gkePath, bool) {
 	}
 
 	return out, true
+}
+
+// knownClusterSub reports whether sub is a GKE sub-resource of a cluster. The
+// AlloyDB sub-collections are accepted so the shared rules can yield them.
+func knownClusterSub(resource, sub string) bool {
+	if resource != resourceClusters {
+		return true
+	}
+
+	switch sub {
+	case resourceNodePools, subJWKS, subWellKnown, alloySubInstances, alloySubUsers:
+		return true
+	default:
+		return false
+	}
 }
 
 func parseNameSegment(out *gkePath, seg string) {
@@ -222,9 +266,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveClusters(w, r, &p)
 	case resourceOperations:
 		h.serveOperations(w, r, &p)
+	case resourceServerConfig:
+		h.serveServerConfig(w, r)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported resource: "+p.resource)
 	}
+}
+
+// serveServerConfig answers GET /v1/projects/{p}/locations/{l}/serverConfig
+// with the default/valid cluster and node versions, so `gcloud container
+// get-server-config` and SDK version validation succeed.
+func (*Handler) serveServerConfig(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, defaultServerConfig())
 }
 
 func (h *Handler) serveClusters(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -233,8 +291,15 @@ func (h *Handler) serveClusters(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	if p.subRes == resourceNodePools {
+	switch p.subRes {
+	case resourceNodePools:
 		h.serveNodePools(w, r, p)
+		return
+	case subJWKS, subWellKnown:
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", p.subRes+" is not implemented")
+		return
+	case alloySubInstances, alloySubUsers:
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported resource: "+p.subRes)
 		return
 	}
 
@@ -258,7 +323,9 @@ func (h *Handler) serveClusters(w http.ResponseWriter, r *http.Request, p *gkePa
 func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request, p *gkePath) {
 	switch r.Method {
 	case http.MethodPost:
-		h.createCluster(w, r, p)
+		if !h.sharedCreateConflict(w, r, p, "") {
+			h.createCluster(w, r, p)
+		}
 	case http.MethodGet:
 		h.listClusters(w, r, p)
 	default:

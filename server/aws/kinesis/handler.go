@@ -12,6 +12,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -24,11 +25,25 @@ const targetPrefix = "Kinesis_20131202."
 type Handler struct {
 	kinesis kinesisdriver.Kinesis
 	routes  map[string]http.HandlerFunc
+
+	// subscriptionLifetime bounds one SubscribeToShard connection and
+	// subscriptionPoll is how often it pushes newly arrived records; see
+	// streaming_ops.go. Tests shorten them so they never wait real minutes.
+	// subscriptionHeartbeat is how long an idle subscription waits before
+	// pushing an empty event.
+	subscriptionLifetime  time.Duration
+	subscriptionPoll      time.Duration
+	subscriptionHeartbeat time.Duration
 }
 
 // New returns a Kinesis handler backed by d.
 func New(d kinesisdriver.Kinesis) *Handler {
-	h := &Handler{kinesis: d}
+	h := &Handler{
+		kinesis:               d,
+		subscriptionLifetime:  defaultSubscriptionLifetime,
+		subscriptionPoll:      defaultSubscriptionPoll,
+		subscriptionHeartbeat: defaultSubscriptionHeartbeat,
+	}
 	h.routes = map[string]http.HandlerFunc{
 		"CreateStream":                  h.createStream,
 		"DeleteStream":                  h.deleteStream,
@@ -94,6 +109,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"unsupported Kinesis operation: "+r.Header.Get("X-Amz-Target"))
 }
 
+// resolveStreamIdentity returns the canonical StreamName and StreamARN for a
+// stream identified by either field. Several Kinesis responses (UpdateShardCount,
+// Enable/DisableEnhancedMonitoring) always carry both identifiers regardless of
+// which one the caller supplied in the request, so callers resolve through the
+// stream itself rather than echoing back whatever the request happened to set.
+func (h *Handler) resolveStreamIdentity(ctx context.Context, name, arn string) (resolvedName, resolvedARN string, err error) {
+	s, err := h.kinesis.DescribeStreamSummary(ctx, name, arn)
+	if err != nil {
+		return "", "", err
+	}
+
+	return s.StreamName, s.StreamARN, nil
+}
+
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
 // returned value as JSON (or maps the error).
 func dispatch[Req any](
@@ -118,21 +147,27 @@ func dispatch[Req any](
 // writeErr maps a driver error to the closest Kinesis JSON error type, honoring
 // a tagged driver.APIError exception when present.
 func writeErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
 	var apiErr *kinesisdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, msg)
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err), cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidArgumentException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "kinesis" }

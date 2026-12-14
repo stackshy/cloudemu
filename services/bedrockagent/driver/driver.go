@@ -19,6 +19,13 @@ const (
 	AgentAliasPrepared = "PREPARED"
 )
 
+// AgentCollaborationDisabled is the agentCollaboration value of an agent that
+// is not a supervisor; it is the default.
+const AgentCollaborationDisabled = "DISABLED"
+
+// OrchestrationTypeDefault is the default orchestrationType of an agent.
+const OrchestrationTypeDefault = "DEFAULT"
+
 // KnowledgeBase status values.
 const (
 	KnowledgeBaseActive = "ACTIVE"
@@ -31,7 +38,10 @@ const (
 
 // IngestionJob status values.
 const (
-	IngestionJobComplete = "COMPLETE"
+	IngestionJobComplete   = "COMPLETE"
+	IngestionJobInProgress = "IN_PROGRESS"
+	IngestionJobStopped    = "STOPPED"
+	IngestionJobFailed     = "FAILED"
 )
 
 // Flow status values (PascalCase, per FlowStatus).
@@ -43,52 +53,92 @@ const (
 // DraftVersion is the working version assigned to freshly created resources.
 const DraftVersion = "DRAFT"
 
-// AgentConfig describes an agent to create.
+// AgentConfig describes an agent to create. The RawMessage members are kept
+// verbatim; an Update that omits one keeps the stored value.
 type AgentConfig struct {
-	Name                    string
-	ResourceRoleArn         string
-	FoundationModel         string
-	Instruction             string
-	Description             string
-	IdleSessionTTLInSeconds int32
-	ClientToken             string
-	Tags                    map[string]string
+	Name                        string
+	ResourceRoleArn             string
+	FoundationModel             string
+	Instruction                 string
+	Description                 string
+	IdleSessionTTLInSeconds     int32
+	ClientToken                 string
+	Tags                        map[string]string
+	AgentCollaboration          string
+	OrchestrationType           string
+	CustomerEncryptionKeyArn    string
+	PromptOverrideConfiguration json.RawMessage
+	GuardrailConfiguration      json.RawMessage
+	MemoryConfiguration         json.RawMessage
+	CustomOrchestration         json.RawMessage
 }
 
-// Agent describes a Bedrock agent.
+// Agent describes a Bedrock agent. Version is DRAFT for the working draft and
+// a number for a version cut from it (see AgentVersions).
 type Agent struct {
-	ID                      string
-	ARN                     string
-	Name                    string
-	ResourceRoleArn         string
-	FoundationModel         string
-	Instruction             string
-	Description             string
-	Status                  string
-	Version                 string
-	IdleSessionTTLInSeconds int32
-	CreatedAt               string
-	UpdatedAt               string
-	PreparedAt              string
+	ID                          string
+	ARN                         string
+	Name                        string
+	ResourceRoleArn             string
+	FoundationModel             string
+	Instruction                 string
+	Description                 string
+	Status                      string
+	Version                     string
+	IdleSessionTTLInSeconds     int32
+	CreatedAt                   string
+	UpdatedAt                   string
+	PreparedAt                  string
+	AgentCollaboration          string
+	OrchestrationType           string
+	CustomerEncryptionKeyArn    string
+	PromptOverrideConfiguration json.RawMessage
+	GuardrailConfiguration      json.RawMessage
+	MemoryConfiguration         json.RawMessage
+	CustomOrchestration         json.RawMessage
 }
 
-// AgentAliasConfig describes an agent alias to create.
+// AgentAliasRoute is one routingConfiguration entry of an agent alias.
+type AgentAliasRoute struct {
+	AgentVersion          string
+	ProvisionedThroughput string
+}
+
+// AgentAliasHistoryEvent records a routing an alias used between two instants.
+// EndDate is empty for the routing in effect.
+type AgentAliasHistoryEvent struct {
+	RoutingConfiguration []AgentAliasRoute
+	StartDate            string
+	EndDate              string
+}
+
+// AgentAliasConfig describes an agent alias to create or update. An empty
+// RoutingConfiguration cuts a new numbered version from the agent's DRAFT and
+// points the alias at it, as real Bedrock does.
 type AgentAliasConfig struct {
-	AgentID     string
-	Name        string
-	Description string
+	AgentID              string
+	Name                 string
+	Description          string
+	ClientToken          string
+	RoutingConfiguration []AgentAliasRoute
+	InvocationState      string
+	Tags                 map[string]string
 }
 
 // AgentAlias describes an alias of an agent.
 type AgentAlias struct {
-	ID          string
-	ARN         string
-	AgentID     string
-	Name        string
-	Description string
-	Status      string
-	CreatedAt   string
-	UpdatedAt   string
+	ID                   string
+	ARN                  string
+	AgentID              string
+	Name                 string
+	Description          string
+	Status               string
+	ClientToken          string
+	RoutingConfiguration []AgentAliasRoute
+	HistoryEvents        []AgentAliasHistoryEvent
+	InvocationState      string
+	CreatedAt            string
+	UpdatedAt            string
 }
 
 // KnowledgeBaseConfig describes a knowledge base to create.
@@ -145,6 +195,8 @@ type IngestionJob struct {
 	DataSourceID    string
 	Description     string
 	Status          string
+	Statistics      IngestionJobStatistics
+	FailureReasons  []string // why a FAILED job failed
 	StartedAt       string
 	UpdatedAt       string
 }
@@ -156,6 +208,7 @@ type FlowConfig struct {
 	Description              string
 	CustomerEncryptionKeyArn string
 	Definition               json.RawMessage
+	Tags                     map[string]string
 }
 
 // Flow describes a Bedrock flow.
@@ -180,6 +233,7 @@ type PromptConfig struct {
 	DefaultVariant           string
 	CustomerEncryptionKeyArn string
 	Variants                 json.RawMessage
+	Tags                     map[string]string
 }
 
 // Prompt describes a Bedrock prompt.
@@ -196,13 +250,20 @@ type Prompt struct {
 	UpdatedAt                string
 }
 
+// Page is the maxResults/nextToken cursor every List operation takes. A nil
+// MaxResults means the caller sent none; a set value must be within 1..1000.
+type Page struct {
+	MaxResults *int32
+	NextToken  string
+}
+
 // BedrockAgent is the interface that Bedrock Agent authoring implementations
 // must satisfy: agents (and aliases), knowledge bases, data sources, ingestion
-// jobs, flows, and prompts.
+// jobs, flows, prompts, and ARN-keyed tagging.
 type BedrockAgent interface {
 	CreateAgent(ctx context.Context, cfg AgentConfig) (*Agent, error)
 	GetAgent(ctx context.Context, agentID string) (*Agent, error)
-	ListAgents(ctx context.Context) ([]Agent, error)
+	ListAgents(ctx context.Context, page Page) ([]Agent, string, error)
 	UpdateAgent(ctx context.Context, agentID string, cfg AgentConfig) (*Agent, error)
 	DeleteAgent(ctx context.Context, agentID string) (string, error)
 	PrepareAgent(ctx context.Context, agentID string) (*Agent, error)
@@ -210,27 +271,31 @@ type BedrockAgent interface {
 
 	CreateKnowledgeBase(ctx context.Context, cfg KnowledgeBaseConfig) (*KnowledgeBase, error)
 	GetKnowledgeBase(ctx context.Context, id string) (*KnowledgeBase, error)
-	ListKnowledgeBases(ctx context.Context) ([]KnowledgeBase, error)
+	ListKnowledgeBases(ctx context.Context, page Page) ([]KnowledgeBase, string, error)
 	UpdateKnowledgeBase(ctx context.Context, id string, cfg KnowledgeBaseConfig) (*KnowledgeBase, error)
 	DeleteKnowledgeBase(ctx context.Context, id string) (string, error)
 
 	CreateDataSource(ctx context.Context, cfg DataSourceConfig) (*DataSource, error)
 	GetDataSource(ctx context.Context, kbID, dsID string) (*DataSource, error)
-	ListDataSources(ctx context.Context, kbID string) ([]DataSource, error)
+	ListDataSources(ctx context.Context, kbID string, page Page) ([]DataSource, string, error)
 	UpdateDataSource(ctx context.Context, cfg DataSourceConfig, dsID string) (*DataSource, error)
 	DeleteDataSource(ctx context.Context, kbID, dsID string) (string, error)
 	StartIngestionJob(ctx context.Context, kbID, dsID, description string) (*IngestionJob, error)
 
 	CreateFlow(ctx context.Context, cfg FlowConfig) (*Flow, error)
 	GetFlow(ctx context.Context, id string) (*Flow, error)
-	ListFlows(ctx context.Context) ([]Flow, error)
+	ListFlows(ctx context.Context, page Page) ([]Flow, string, error)
 	UpdateFlow(ctx context.Context, id string, cfg FlowConfig) (*Flow, error)
 	DeleteFlow(ctx context.Context, id string) (string, error)
 	PrepareFlow(ctx context.Context, id string) (*Flow, error)
 
 	CreatePrompt(ctx context.Context, cfg PromptConfig) (*Prompt, error)
 	GetPrompt(ctx context.Context, id string) (*Prompt, error)
-	ListPrompts(ctx context.Context) ([]Prompt, error)
+	ListPrompts(ctx context.Context, page Page) ([]Prompt, string, error)
 	UpdatePrompt(ctx context.Context, id string, cfg PromptConfig) (*Prompt, error)
 	DeletePrompt(ctx context.Context, id string) (string, error)
+
+	TagResource(ctx context.Context, resourceARN string, tags map[string]string) error
+	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
+	ListTagsForResource(ctx context.Context, resourceARN string) (map[string]string, error)
 }

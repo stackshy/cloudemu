@@ -15,7 +15,7 @@
 //     snapshots). Cluster-snapshot methods return
 //     InvalidArgument.
 //
-// Lifecycle: Azure SQL databases are "always on" — there is no native
+// Lifecycle: Azure SQL databases are "always on": there is no native
 // start/stop API. The mock still tracks state transitions so portable-API
 // users can drive Start/Stop and observe deterministic behavior; the
 // transitions don't affect the ARM-visible state.
@@ -31,6 +31,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -44,9 +45,19 @@ const (
 	cpuMetricRunning   = 0.25
 	cpuMetricStopped   = 0.0
 	dtuRunning         = 50.0
+
+	// Azure SQL logical-server defaults synthesized when a create omits them, so
+	// a read round-trips like real Azure SQL. minimalTlsVersion defaults to "1.2",
+	// public endpoint access is Enabled, and outbound access is unrestricted.
+	defaultMinimalTLSVersion       = "1.2"
+	defaultPublicNetworkAccess     = "Enabled"
+	defaultRestrictOutboundNetwork = "Disabled"
 )
 
-var _ rdsdriver.RelationalDB = (*Mock)(nil)
+var (
+	_ rdsdriver.RelationalDB    = (*Mock)(nil)
+	_ rdsdriver.DatabaseUpdater = (*Mock)(nil)
+)
 
 // Mock is the in-memory Azure SQL implementation.
 type Mock struct {
@@ -73,6 +84,22 @@ type Mock struct {
 
 	// logical databases on a SQL server, key = "server/name"
 	databases *memstore.Store[rdsdriver.Database]
+	// transparent-data-encryption records, key = "server/database"
+	tde *memstore.Store[rdsdriver.TransparentDataEncryption]
+	// retention policies, key = "server/database"; connPolicies key = server
+	str          *memstore.Store[rdsdriver.ShortTermRetentionPolicy]
+	ltr          *memstore.Store[rdsdriver.LongTermRetentionPolicy]
+	connPolicies *memstore.Store[string]
+
+	// instSettle overlays a transient Creating / Updating window over a database
+	// instance's stored available state on the portable relationaldb path
+	// (keyed "server/database"). dbSettle overlays the ARM database status
+	// (Creating / Scaling → Online) on the wire Databases-capability path (keyed
+	// "server/name"). Both are no-ops unless config.Options.AsyncSettle is set
+	// (SettleDuration returns 0 → inactive window → historical synchronous
+	// behavior); each Set carries its own lock.
+	instSettle *settle.Set
+	dbSettle   *settle.Set
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -90,10 +117,23 @@ func New(opts *config.Options) *Mock {
 		failoverGroups:   memstore.New[rdsdriver.FailoverGroup](),
 		aadAdmins:        memstore.New[rdsdriver.AADAdmin](),
 		databases:        memstore.New[rdsdriver.Database](),
+		tde:              memstore.New[rdsdriver.TransparentDataEncryption](),
+		str:              memstore.New[rdsdriver.ShortTermRetentionPolicy](),
+		ltr:              memstore.New[rdsdriver.LongTermRetentionPolicy](),
+		connPolicies:     memstore.New[string](),
 		managedInstances: memstore.New[rdsdriver.ManagedInstance](),
 		managedDatabases: memstore.New[rdsdriver.ManagedDatabase](),
+		instSettle:       settle.NewSet(),
+		dbSettle:         settle.NewSet(),
 		opts:             opts,
 	}
+}
+
+// settleInstState overlays an instance's settle window (if any) onto its stored
+// terminal state: the transient value while the window is active and unelapsed,
+// otherwise final. Absent window → final.
+func (m *Mock) settleInstState(server, database, final string) string {
+	return m.instSettle.State(instanceKey(server, database), m.opts.Clock.Now(), final)
 }
 
 // SetMonitoring wires an Azure-Monitor-style backend for auto-metric emission.
@@ -153,11 +193,11 @@ func copyTags(src map[string]string) map[string]string {
 }
 
 // cloneInstance / cloneCluster / cloneSnapshot deep-copy the slice/map fields so
-// a returned value never aliases the memstore — a caller mutating its result
+// a returned value never aliases the memstore: a caller mutating its result
 // (or a concurrent reader) can't corrupt the store or trigger a concurrent-map
 // read/write panic. Callers own the returned copy.
 //
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	inst.Tags = copyTags(inst.Tags)
 	inst.VPCSecurityGroups = cloneStrings(inst.VPCSecurityGroups)
@@ -166,7 +206,7 @@ func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	return inst
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.Tags = copyTags(c.Tags)
 	c.VPCSecurityGroups = cloneStrings(c.VPCSecurityGroups)
@@ -175,7 +215,7 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	return c
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneSnapshot(s rdsdriver.Snapshot) rdsdriver.Snapshot {
 	s.Tags = copyTags(s.Tags)
 
@@ -241,7 +281,7 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 		State:            rdsdriver.StateAvailable,
 		ClusterID:        cfg.ClusterID,
 		ElasticPoolID:    cfg.ElasticPoolID,
-		AvailabilityZone: server.SubnetGroupName, // re-use as region carrier
+		Location:         server.Location,
 		CreatedAt:        m.opts.Clock.Now().UTC(),
 		Tags:             copyTags(cfg.Tags),
 	}
@@ -251,9 +291,16 @@ func (m *Mock) CreateInstance(_ context.Context, cfg rdsdriver.InstanceConfig) (
 	server.Members = append(server.Members, cfg.ID)
 	m.clusters.Set(cfg.ClusterID, server)
 
+	// Under AsyncSettle a fresh database reports creating until the window
+	// elapses, matching real Azure SQL (status Creating → Online). Default off →
+	// SettleDuration 0 → inactive window → available immediately.
+	m.instSettle.Begin(instanceKey(cfg.ClusterID, cfg.ID), rdsdriver.StateCreating,
+		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
+
 	m.emitDatabaseMetrics(cfg.ClusterID, cfg.ID, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
+	out.State = m.settleInstState(cfg.ClusterID, cfg.ID, out.State)
 
 	return &out, nil
 }
@@ -272,7 +319,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 
 		//nolint:gocritic // map values are large structs; copy is unavoidable when materializing the result slice.
 		for _, v := range all {
-			out = append(out, cloneInstance(v))
+			c := cloneInstance(v)
+			c.State = m.settleInstState(c.ClusterID, c.ID, c.State)
+			out = append(out, c)
 		}
 
 		return out, nil
@@ -286,7 +335,9 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 			return nil, err
 		}
 
-		out = append(out, cloneInstance(inst))
+		c := cloneInstance(inst)
+		c.State = m.settleInstState(c.ClusterID, c.ID, c.State)
+		out = append(out, c)
 	}
 
 	return out, nil
@@ -358,7 +409,13 @@ func (m *Mock) ModifyInstance(
 
 	m.instances.Set(instanceKey(inst.ClusterID, inst.ID), inst)
 
+	// Under AsyncSettle a modified database briefly reports updating before
+	// settling back to available; a no-op when settle is off.
+	m.instSettle.Begin(instanceKey(inst.ClusterID, inst.ID), rdsdriver.StateModifying,
+		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
+
 	out := cloneInstance(inst)
+	out.State = m.settleInstState(inst.ClusterID, inst.ID, out.State)
 
 	return &out, nil
 }
@@ -374,6 +431,7 @@ func (m *Mock) DeleteInstance(_ context.Context, id string) error {
 	}
 
 	m.instances.Delete(instanceKey(inst.ClusterID, inst.ID))
+	m.instSettle.Clear(instanceKey(inst.ClusterID, inst.ID))
 
 	cluster, ok := m.clusters.Get(inst.ClusterID)
 	if ok {
@@ -436,6 +494,10 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, dtu float64, verb st
 	inst.State = to
 	m.instances.Set(instanceKey(inst.ClusterID, inst.ID), inst)
 
+	// A start/stop transition supersedes any post-create settle window, so the
+	// new terminal state is observed immediately.
+	m.instSettle.Clear(instanceKey(inst.ClusterID, inst.ID))
+
 	m.emitDatabaseMetrics(inst.ClusterID, inst.ID, cpu, dtu)
 
 	return nil
@@ -457,19 +519,21 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 	}
 
 	cluster := rdsdriver.Cluster{
-		ID:             cfg.ID,
-		ARN:            idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
-		Engine:         "SQLServer",
-		EngineVersion:  cfg.EngineVersion,
-		MasterUsername: cfg.MasterUsername,
-		Endpoint:       cfg.ID + ".database.windows.net",
-		Port:           defaultPort,
-		State:          rdsdriver.StateAvailable,
-		// Stash region in SubnetGroupName since the field exists; consumers
-		// can read it back from there.
-		SubnetGroupName: m.opts.Region,
-		CreatedAt:       m.opts.Clock.Now().UTC(),
-		Tags:            copyTags(cfg.Tags),
+		ID:                            cfg.ID,
+		ARN:                           idgen.AzureID(m.opts.Region, m.opts.Region, armProvider, "servers", cfg.ID),
+		Engine:                        "SQLServer",
+		EngineVersion:                 cfg.EngineVersion,
+		MasterUsername:                cfg.MasterUsername,
+		Endpoint:                      cfg.ID + ".database.windows.net",
+		Port:                          defaultPort,
+		State:                         rdsdriver.StateAvailable,
+		Location:                      orDefault(cfg.Location, m.opts.Region),
+		CreatedAt:                     m.opts.Clock.Now().UTC(),
+		Tags:                          copyTags(cfg.Tags),
+		Scope:                         cfg.Scope,
+		MinimalTLSVersion:             orDefault(cfg.MinimalTLSVersion, defaultMinimalTLSVersion),
+		PublicNetworkAccess:           orDefault(cfg.PublicNetworkAccess, defaultPublicNetworkAccess),
+		RestrictOutboundNetworkAccess: orDefault(cfg.RestrictOutboundNetworkAccess, defaultRestrictOutboundNetwork),
 	}
 
 	m.clusters.Set(cfg.ID, cluster)
@@ -528,6 +592,18 @@ func (m *Mock) ModifyCluster(
 		cluster.EngineVersion = input.EngineVersion
 	}
 
+	if input.MinimalTLSVersion != "" {
+		cluster.MinimalTLSVersion = input.MinimalTLSVersion
+	}
+
+	if input.PublicNetworkAccess != "" {
+		cluster.PublicNetworkAccess = input.PublicNetworkAccess
+	}
+
+	if input.RestrictOutboundNetworkAccess != "" {
+		cluster.RestrictOutboundNetworkAccess = input.RestrictOutboundNetworkAccess
+	}
+
 	if input.Tags != nil {
 		cluster.Tags = copyTags(input.Tags)
 	}
@@ -550,47 +626,74 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "Azure SQL server %q not found", id)
 	}
 
+	m.deleteClusterLocked(id, &cluster)
+
+	return nil
+}
+
+// PurgeResourceGroup deletes every logical server recorded under the resource
+// group, cascading to its databases, firewall and vnet rules, elastic pools,
+// failover groups, AAD admin, TDE and retention policies and connection
+// policy, and every managed instance with its databases. It backs the ARM
+// resource-group delete cascade. An unscoped server or instance is never
+// selected.
+func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.purgeManagedInstancesLocked(subscription, resourceGroup)
+
+	for _, id := range m.clusters.Keys() {
+		if cluster, ok := m.clusters.Get(id); ok && cluster.Scope.InResourceGroup(subscription, resourceGroup) {
+			m.deleteClusterLocked(id, &cluster)
+		}
+	}
+
+	return nil
+}
+
+// deleteClusterLocked removes a server and everything under it. The caller
+// holds the write lock.
+func (m *Mock) deleteClusterLocked(id string, cluster *rdsdriver.Cluster) {
 	for _, member := range cluster.Members {
 		m.instances.Delete(instanceKey(id, member))
 	}
 
 	m.clusters.Delete(id)
 	m.deleteChildren(id)
-
-	return nil
 }
 
-// deleteChildren removes the firewall rules, vnet rules, elastic pools,
-// failover groups and AAD admin belonging to server id, matching Azure's
-// cascade delete on server removal. The caller already holds the write lock.
+// deleteByPrefix removes every entry of store whose key starts with prefix.
+// Keys in every child store here are "{server}/{name}", so this is the shared
+// cascade primitive deleteChildren applies to each one.
+func deleteByPrefix[V any](store *memstore.Store[V], prefix string) {
+	for key := range store.All() {
+		if strings.HasPrefix(key, prefix) {
+			store.Delete(key)
+		}
+	}
+}
+
+// deleteChildren removes the logical databases, firewall rules, vnet rules,
+// elastic pools, failover groups and AAD admin belonging to server id,
+// matching Azure's cascade delete on server removal ("a logical container
+// with strong lifetime semantics - delete a server and it deletes its
+// databases and elastic pools": learn.microsoft.com/azure/azure-sql/database/
+// logical-servers). The caller already holds the write lock.
 func (m *Mock) deleteChildren(server string) {
 	prefix := server + "/"
 
-	for key := range m.firewallRules.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.firewallRules.Delete(key)
-		}
-	}
-
-	for key := range m.vnetRules.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.vnetRules.Delete(key)
-		}
-	}
-
-	for key := range m.elasticPools.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.elasticPools.Delete(key)
-		}
-	}
-
-	for key := range m.failoverGroups.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.failoverGroups.Delete(key)
-		}
-	}
+	deleteByPrefix(m.databases, prefix)
+	deleteByPrefix(m.tde, prefix)
+	deleteByPrefix(m.str, prefix)
+	deleteByPrefix(m.ltr, prefix)
+	deleteByPrefix(m.firewallRules, prefix)
+	deleteByPrefix(m.vnetRules, prefix)
+	deleteByPrefix(m.elasticPools, prefix)
+	deleteByPrefix(m.failoverGroups, prefix)
 
 	m.aadAdmins.Delete(server)
+	m.connPolicies.Delete(server)
 }
 
 // StartCluster / StopCluster are no-ops on Azure SQL servers. They aren't
@@ -747,9 +850,15 @@ func (m *Mock) RestoreInstanceFromSnapshot(
 		m.clusters.Set(server, cluster)
 	}
 
+	// A restore provisions a fresh database, so it settles creating → available
+	// like a create under AsyncSettle; a no-op when settle is off.
+	m.instSettle.Begin(instanceKey(server, dbName), rdsdriver.StateCreating,
+		m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultAzureDBSettle))
+
 	m.emitDatabaseMetrics(server, dbName, cpuMetricRunning, dtuRunning)
 
 	out := cloneInstance(inst)
+	out.State = m.settleInstState(server, dbName, out.State)
 
 	return &out, nil
 }
@@ -762,7 +871,7 @@ func (*Mock) CreateClusterSnapshot(
 		"Azure SQL does not support server-level snapshots; backups are per-database")
 }
 
-// DescribeClusterSnapshots returns an empty list — Azure SQL has none.
+// DescribeClusterSnapshots returns an empty list: Azure SQL has none.
 func (*Mock) DescribeClusterSnapshots(
 	_ context.Context, _ []string, _ string,
 ) ([]rdsdriver.ClusterSnapshot, error) {

@@ -12,7 +12,9 @@
 package azurearm
 
 import (
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -44,6 +46,14 @@ type ResourcePath struct {
 	SubResource       string // e.g. "start", "powerOff", "operationStatuses"
 	SubResourceName   string // e.g. operation GUID for .../operationStatuses/{id}
 	SubResourceAction string // e.g. "failover" for .../failoverGroups/{name}/failover
+	// Depth is the number of segments after {type}: 1 is {type}/{name}, 2 is
+	// .../{child}, 3 is .../{child}/{childName}, and so on. Zero for a
+	// collection path and for hand-built literals, so guards compare with
+	// Depth > max and never route on Depth == n.
+	Depth int
+	// Rest is the "/"-joined segments after SubResourceAction, which ParsePath
+	// used to drop.
+	Rest string
 }
 
 // ParsePath extracts the ARM path components from urlPath. Returns ok=false
@@ -77,6 +87,7 @@ func ParsePath(urlPath string) (ResourcePath, bool) {
 	rp.Provider = parts[i+1]
 	rp.ResourceType = parts[i+2]
 	i += 3
+	rp.Depth = len(parts) - i
 
 	parseTrailing(parts, i, &rp)
 
@@ -124,6 +135,11 @@ func parseTrailing(parts []string, i int, rp *ResourcePath) {
 
 	if i < len(parts) {
 		rp.SubResourceAction = parts[i]
+		i++
+	}
+
+	if i < len(parts) {
+		rp.Rest = strings.Join(parts[i:], "/")
 	}
 }
 
@@ -149,20 +165,32 @@ func WriteError(w http.ResponseWriter, status int, code, msg string) {
 	WriteJSON(w, status, errorEnvelope{Error: errorBody{Code: code, Message: msg}})
 }
 
+// WriteParentNotFound writes the ARM 404 ParentResourceNotFound response real
+// Azure returns when a child resource (e.g. a database under a server) is
+// created while its parent does not exist.
+func WriteParentNotFound(w http.ResponseWriter, err error) {
+	WriteError(w, http.StatusNotFound, "ParentResourceNotFound", cerrors.Message(err))
+}
+
 // WriteCErr maps a CloudEmu canonical error to the matching ARM HTTP status
 // and code. Used by handlers so error mapping is consistent across services.
 func WriteCErr(w http.ResponseWriter, err error) {
+	msg := cerrors.Message(err)
+
 	switch {
 	case cerrors.IsNotFound(err):
-		WriteError(w, http.StatusNotFound, "ResourceNotFound", err.Error())
+		WriteError(w, http.StatusNotFound, "ResourceNotFound", msg)
 	case cerrors.IsAlreadyExists(err):
-		WriteError(w, http.StatusConflict, "Conflict", err.Error())
+		WriteError(w, http.StatusConflict, "Conflict", msg)
 	case cerrors.IsInvalidArgument(err):
-		WriteError(w, http.StatusBadRequest, "InvalidParameter", err.Error())
+		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
 	case cerrors.IsFailedPrecondition(err):
-		WriteError(w, http.StatusConflict, "PreconditionFailed", err.Error())
+		WriteError(w, http.StatusConflict, "PreconditionFailed", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		// e.g. a subnet with no free private IP: ARM answers 400, not 500.
+		WriteError(w, http.StatusBadRequest, "InvalidParameter", msg)
 	default:
-		WriteError(w, http.StatusInternalServerError, "InternalError", err.Error())
+		WriteError(w, http.StatusInternalServerError, "InternalError", msg)
 	}
 }
 
@@ -187,4 +215,22 @@ func BuildResourceID(subscription, resourceGroup, provider, resourceType, name s
 		"/providers/" + provider +
 		"/" + resourceType +
 		"/" + name
+}
+
+// ETag returns a deterministic GUID-shaped etag derived from parts, so a
+// resource's etag is stable across reads yet distinct per resource. Azure
+// etags are opaque tokens SDKs only compare for equality (If-Match /
+// If-None-Match concurrency), so a stable synthetic value round-trips
+// correctly without a real version counter.
+func ETag(parts ...string) string {
+	h := sha256.Sum256([]byte(strings.Join(parts, "/")))
+
+	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x", h[0:4], h[4:6], h[6:8], h[8:10], h[10:16])
+}
+
+// WeakETag wraps a deterministic ETag in the weak-validator form (W/"...") that
+// the real ARM API emits for Microsoft.Network resources (VNets, NSGs, subnets,
+// load balancers and their child rules/probes/pools).
+func WeakETag(parts ...string) string {
+	return `W/"` + ETag(parts...) + `"`
 }

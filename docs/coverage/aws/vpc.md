@@ -241,6 +241,14 @@ IPAMResources is an OPTIONAL AWS capability exposing IPAM's view of the
 | `GetIpamResourceCidrs` |  |
 | `ModifyIpamResourceCidr` |  |
 
+### NetworkACLAssociator
+
+NetworkACLAssociator is an OPTIONAL capability, discovered by type assertion.
+
+| Operation | Description |
+| --- | --- |
+| `ReplaceNetworkACLAssociation` |  |
+
 ### NetworkInsights
 
 NetworkInsights is an OPTIONAL AWS capability (type-asserted). It covers both
@@ -262,6 +270,14 @@ NetworkInsights is an OPTIONAL AWS capability (type-asserted). It covers both
 | `StartNetworkInsightsAccessScopeAnalysis` |  |
 | `StartNetworkInsightsAnalysis` |  |
 
+### NetworkInterfaceAttacher
+
+NetworkInterfaceAttacher is the AWS-specific ENI attach surface
+
+| Operation | Description |
+| --- | --- |
+| `AttachNetworkInterface` |  |
+
 ### NetworkInterfaceCreator
 
 NetworkInterfaceCreator is the AWS-specific ENI-creation surface. It's kept
@@ -269,6 +285,14 @@ NetworkInterfaceCreator is the AWS-specific ENI-creation surface. It's kept
 | Operation | Description |
 | --- | --- |
 | `CreateNetworkInterface` |  |
+
+### NetworkInterfaceModifier
+
+NetworkInterfaceModifier is the AWS-specific ENI attribute-modify surface
+
+| Operation | Description |
+| --- | --- |
+| `ModifyNetworkInterfaceAttribute` |  |
 
 ### NetworkInterfaces
 
@@ -279,6 +303,15 @@ NetworkInterfaces is an OPTIONAL capability, discovered by type assertion.
 | `DeleteNetworkInterface` |  |
 | `DescribeNetworkInterfaces` |  |
 | `DetachNetworkInterface` |  |
+
+### NetworkResourceTagger
+
+NetworkResourceTagger is an OPTIONAL AWS capability (type-asserted).
+
+| Operation | Description |
+| --- | --- |
+| `RemoveResourceTags` |  |
+| `UpdateResourceTags` |  |
 
 ### PrefixLists
 
@@ -291,6 +324,23 @@ PrefixLists is an OPTIONAL AWS capability (type-asserted).
 | `DescribeManagedPrefixLists` |  |
 | `GetManagedPrefixListEntries` |  |
 | `ModifyManagedPrefixList` |  |
+
+### ServicePrefixLists
+
+ServicePrefixLists is an OPTIONAL AWS capability (type-asserted). The lists
+
+| Operation | Description |
+| --- | --- |
+| `DescribeAWSManagedPrefixLists` | DescribeAWSManagedPrefixLists returns the same lists in the managed prefix |
+| `DescribePrefixLists` | DescribePrefixLists returns the service lists for region, narrowed to ids |
+
+### SubnetAttributes
+
+SubnetAttributes is an OPTIONAL capability, discovered by type assertion.
+
+| Operation | Description |
+| --- | --- |
+| `ModifySubnetAttribute` |  |
 
 ### TrafficMirroring
 
@@ -368,6 +418,14 @@ VPCEndpointServices is an OPTIONAL AWS capability (type-asserted).
 | `DescribeVPCEndpointServiceConfigurations` |  |
 | `DescribeVPCEndpointServicePermissions` |  |
 | `ModifyVPCEndpointServicePermissions` |  |
+
+### VPCEndpointSetModifier
+
+VPCEndpointSetModifier is an OPTIONAL AWS capability (type-asserted). It
+
+| Operation | Description |
+| --- | --- |
+| `ModifyVPCEndpointSets` |  |
 
 ### VPNConnections
 

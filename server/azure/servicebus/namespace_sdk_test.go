@@ -61,6 +61,9 @@ func TestSDKNamespaceTagsAndScopedListing(t *testing.T) {
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
 
+	ensureRG(t, ts, subID, "rg-a")
+	ensureRG(t, ts, subID, "rg-b")
+
 	c := newNamespacesClient(t, ts)
 	ctx := context.Background()
 
@@ -102,7 +105,7 @@ func TestSDKNamespaceTagsAndScopedListing(t *testing.T) {
 		t.Fatalf("rg-b list = %v, want [ns-b]", gotB)
 	}
 
-	// Get from the wrong resource group must 404 — ns-a lives in rg-a.
+	// Get from the wrong resource group must 404: ns-a lives in rg-a.
 	if _, err := c.Get(ctx, "rg-b", "ns-a", nil); err == nil {
 		t.Fatal("Get ns-a via rg-b returned nil error, want NotFound")
 	}

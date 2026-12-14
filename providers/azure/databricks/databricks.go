@@ -6,6 +6,8 @@ import (
 	"context"
 	"fmt"
 	"hash/fnv"
+	"sort"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Compile-time checks that Mock implements both Databricks interfaces.
@@ -28,7 +31,7 @@ const (
 	defaultSKU        = "standard"
 
 	// urlShardModulo bounds the synthetic regional shard in a workspace URL
-	// (adb-{id}.{shard}.azuredatabricks.net), matching Azure's 1–2 digit shard.
+	// (adb-{id}.{shard}.azuredatabricks.net), matching Azure's 1-2 digit shard.
 	urlShardModulo = 100
 )
 
@@ -81,6 +84,18 @@ func key(resourceGroup, name string) string {
 	return resourceGroup + "/" + name
 }
 
+// subOrDefault returns the request subscription, falling back to the emulator's
+// default account when a caller (e.g. the typed Go API) supplies none. ARM
+// resource IDs must reflect the subscription the request targeted, not the
+// default account.
+func (m *Mock) subOrDefault(subscription string) string {
+	if subscription != "" {
+		return subscription
+	}
+
+	return m.opts.AccountID
+}
+
 // CreateWorkspace creates a workspace, completing provisioning synchronously.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
@@ -107,15 +122,20 @@ func (m *Mock) CreateWorkspace(_ context.Context, cfg driver.WorkspaceConfig) (*
 		updated.Tags = copyMap(cfg.Tags)
 		updated.SKUName = skuOrDefault(cfg.SKUName)
 		updated.SKUTier = cfg.SKUTier
+		// ARM PUT replaces the resource: apply the incoming VNet/CMK/network
+		// properties so a re-PUT reflects the new desired state.
+		updated.WorkspaceExtendedProperties = cfg.WorkspaceExtendedProperties
 		m.workspaces.Set(k, &updated)
 
 		return cloneWorkspace(&updated), nil
 	}
 
 	wsID := workspaceID(k)
+	sub := m.subOrDefault(cfg.Subscription)
 	ws := &driver.Workspace{
-		ID:                     idgen.AzureID(m.opts.AccountID, cfg.ResourceGroup, providerNamespace, resourceType, cfg.Name),
+		ID:                     idgen.AzureID(sub, cfg.ResourceGroup, providerNamespace, resourceType, cfg.Name),
 		Name:                   cfg.Name,
+		Subscription:           sub,
 		ResourceGroup:          cfg.ResourceGroup,
 		Location:               cfg.Location,
 		SKUName:                skuOrDefault(cfg.SKUName),
@@ -126,6 +146,8 @@ func (m *Mock) CreateWorkspace(_ context.Context, cfg driver.WorkspaceConfig) (*
 		ProvisioningState:      driver.StateSucceeded,
 		Tags:                   copyMap(cfg.Tags),
 		CreatedAt:              m.opts.Clock.Now().UTC().Format(time.RFC3339),
+
+		WorkspaceExtendedProperties: cfg.WorkspaceExtendedProperties,
 	}
 
 	m.workspaces.Set(k, ws)
@@ -152,6 +174,40 @@ func (m *Mock) DeleteWorkspace(_ context.Context, resourceGroup, name string) er
 	return nil
 }
 
+// PurgeResourceGroup deletes every workspace, with its private endpoint
+// connections and VNet peerings, and every access connector created in
+// subscription/resourceGroup. It backs the ARM resource-group delete cascade.
+func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
+	for k, ws := range m.workspaces.All() {
+		if !(scope.Scope{Subscription: ws.Subscription, ResourceGroup: ws.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+			continue
+		}
+
+		m.workspaces.Delete(k)
+
+		prefix := k + "/"
+		for _, ck := range m.privateEndpoints.Keys() {
+			if strings.HasPrefix(ck, prefix) {
+				m.privateEndpoints.Delete(ck)
+			}
+		}
+
+		for _, ck := range m.vnetPeerings.Keys() {
+			if strings.HasPrefix(ck, prefix) {
+				m.vnetPeerings.Delete(ck)
+			}
+		}
+	}
+
+	for k, ac := range m.accessConnectors.All() {
+		if (scope.Scope{Subscription: ac.Subscription, ResourceGroup: ac.ResourceGroup}).InResourceGroup(subscription, resourceGroup) {
+			m.accessConnectors.Delete(k)
+		}
+	}
+
+	return nil
+}
+
 // UpdateWorkspaceTags replaces a workspace's tags.
 func (m *Mock) UpdateWorkspaceTags(_ context.Context, resourceGroup, name string, tags map[string]string) (*driver.Workspace, error) {
 	k := key(resourceGroup, name)
@@ -162,9 +218,13 @@ func (m *Mock) UpdateWorkspaceTags(_ context.Context, resourceGroup, name string
 	}
 
 	// Mutate a copy and swap it in rather than writing the shared struct in
-	// place, so concurrent readers never observe a torn update.
+	// place, so concurrent readers never observe a torn update. A nil tags map
+	// leaves the field unchanged (PATCH semantics); an explicit empty map clears.
 	updated := *ws
-	updated.Tags = copyMap(tags)
+	if tags != nil {
+		updated.Tags = copyMap(tags)
+	}
+
 	m.workspaces.Set(k, &updated)
 
 	return cloneWorkspace(&updated), nil
@@ -175,10 +235,12 @@ func (m *Mock) ListWorkspacesByResourceGroup(_ context.Context, resourceGroup st
 	out := make([]driver.Workspace, 0)
 
 	for _, ws := range m.workspaces.All() {
-		if ws.ResourceGroup == resourceGroup {
+		if strings.EqualFold(ws.ResourceGroup, resourceGroup) {
 			out = append(out, *cloneWorkspace(ws))
 		}
 	}
+
+	sortWorkspaces(out)
 
 	return out, nil
 }
@@ -192,7 +254,16 @@ func (m *Mock) ListWorkspaces(_ context.Context) ([]driver.Workspace, error) {
 		out = append(out, *cloneWorkspace(ws))
 	}
 
+	sortWorkspaces(out)
+
 	return out, nil
+}
+
+// sortWorkspaces orders workspaces by ARM resource ID so list responses are
+// deterministic (map iteration order is random; real ARM list ordering is
+// stable). Mirrors the sorted access-connector/peering listings.
+func sortWorkspaces(in []driver.Workspace) {
+	sort.SliceStable(in, func(i, j int) bool { return in[i].ID < in[j].ID })
 }
 
 func skuOrDefault(name string) string {

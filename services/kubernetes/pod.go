@@ -76,7 +76,7 @@ func (s *ClusterState) servePodCollection(w http.ResponseWriter, r *http.Request
 
 func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespace string) {
 	sel, fields := parseListSelectors(r)
-	serveWatch(s, w, r, s.wPods, namespace,
+	serveWatch(s, w, r, s.wPods, namespace, "v1", "Pod",
 		func() []corev1.Pod { return s.collectPodsLocked(namespace) },
 		func(p corev1.Pod) bool { return sel.Matches(labels.Set(p.Labels)) && podMatchesFields(&p, fields) })
 }
@@ -84,7 +84,7 @@ func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespa
 func (s *ClusterState) servePodItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	switch r.Method {
 	case http.MethodGet:
-		s.getPod(w, namespace, name)
+		s.getPod(w, r, namespace, name)
 	case http.MethodPut:
 		s.updatePod(w, r, namespace, name)
 	case http.MethodPatch:
@@ -129,8 +129,8 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	s.stamp(&in.ObjectMeta)
-	in.TypeMeta = metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"}
+	s.stamp(&in.ObjectMeta, r)
+	in.TypeMeta = metav1.TypeMeta{Kind: kindPod, APIVersion: "v1"}
 
 	// Admission webhooks (opt-in) validate/mutate before dry-run echoes or the
 	// object is persisted.
@@ -140,7 +140,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	if isDryRun(r) {
 		// A dry-run must still report the 403 a real create would when the
-		// namespace is at its Pod quota — check (without reserving) before echo.
+		// namespace is at its Pod quota: check (without reserving) before echo.
 		if status := s.checkQuotaLocked(namespace, "Pod", resourcePods); status != nil {
 			writeJSON(w, int(status.Code), status)
 
@@ -161,15 +161,31 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 	}
 
 	pod := in
-	// cloudemu has no kubelet; a directly-created Pod is driven Running (with a
-	// synthetic IP and ready containers) so it behaves like a scheduled Pod. A
-	// caller-supplied terminal phase (Succeeded/Failed) is preserved.
-	s.markPodRunningLocked(&pod)
+	addDefaultTolerationSeconds(&pod.Spec)
+	s.materializeNewPodLocked(&pod)
+
 	s.pods[key] = &pod
-	// A new Pod may satisfy a Service selector — refresh endpoints.
+	// A new Pod may satisfy a Service selector, so refresh endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
+	s.processNoExecuteLocked()
 	writeJSON(w, http.StatusCreated, &pod)
+}
+
+// materializeNewPodLocked drives a freshly-created Pod to its initial state.
+// cloudemu has no kubelet: a caller-supplied terminal phase (Succeeded/Failed)
+// is preserved; with opt-in lifecycle progression the Pod starts Pending and
+// advances on Tick(); otherwise it is driven straight to Running (synthetic IP,
+// ready containers) so it behaves like a scheduled Pod.
+func (s *ClusterState) materializeNewPodLocked(pod *corev1.Pod) {
+	switch {
+	case pod.Status.Phase != "":
+		s.markPodRunningLocked(pod)
+	case s.lifecycleProgression:
+		s.initPendingPodLocked(pod)
+	default:
+		s.markPodRunningLocked(pod)
+	}
 }
 
 func (s *ClusterState) listPods(w http.ResponseWriter, r *http.Request, namespace string) {
@@ -183,7 +199,7 @@ func (s *ClusterState) listPods(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.PodList{
+	s.writeList(w, r, &corev1.PodList{
 		TypeMeta: metav1.TypeMeta{Kind: "PodList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -201,7 +217,7 @@ func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.PodList{
+	s.writeList(w, r, &corev1.PodList{
 		TypeMeta: metav1.TypeMeta{Kind: "PodList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -274,7 +290,7 @@ func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
 	return items
 }
 
-func (s *ClusterState) getPod(w http.ResponseWriter, namespace, name string) {
+func (s *ClusterState) getPod(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -285,7 +301,7 @@ func (s *ClusterState) getPod(w http.ResponseWriter, namespace, name string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, pod.DeepCopy())
+	s.writeObject(w, r, pod.DeepCopy())
 }
 
 func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -312,12 +328,16 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
+	if enforcePodNodeNameImmutable(w, cur, &in) {
+		return
+	}
+
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
-	// deletionTimestamp is server-owned — preserve it across a PUT.
+	// deletionTimestamp is server-owned, so preserve it across a PUT.
 	in.DeletionTimestamp = cur.DeletionTimestamp
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
@@ -342,7 +362,7 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	}
 
 	pod := in
-	// A spec-only PUT (no status) must not drop the Pod out of Running — keep it
+	// A spec-only PUT (no status) must not drop the Pod out of Running, so keep it
 	// materialized like createPod does.
 	if pod.Status.Phase == "" {
 		s.markPodRunningLocked(&pod)
@@ -353,6 +373,33 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventModified, namespace, *pod.DeepCopy())
 	writeJSON(w, http.StatusOK, &pod)
+}
+
+// enforcePodNodeNameImmutable applies kubernetes spec.nodeName immutability on a
+// Pod replace. An empty incoming nodeName carries the stored binding forward (a
+// spec-only PUT must not unschedule an already-bound Pod); a non-empty change to
+// a bound Pod is rejected with 422 Invalid, matching the real apiserver. Returns
+// true when it wrote a rejection and the caller must stop.
+func enforcePodNodeNameImmutable(w http.ResponseWriter, cur, in *corev1.Pod) bool {
+	if cur.Spec.NodeName == "" || in.Spec.NodeName == cur.Spec.NodeName {
+		return false
+	}
+
+	if in.Spec.NodeName == "" {
+		in.Spec.NodeName = cur.Spec.NodeName
+
+		return false
+	}
+
+	writeInvalid(w, kindPod, in.Name,
+		fmt.Sprintf("Pod %q is invalid: spec.nodeName: Forbidden: field is immutable", in.Name),
+		[]metav1.StatusCause{{
+			Type:    causeTypeFieldValueForbidden,
+			Message: "field is immutable",
+			Field:   "spec.nodeName",
+		}})
+
+	return true
 }
 
 // Patch flow is identical across namespaced resources; sharing would force a
@@ -375,9 +422,9 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	patched.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
-	// must not resurrect a Terminating Pod — carry it (and uid/creation) forward,
+	// must not resurrect a Terminating Pod, so carry it (and uid/creation) forward,
 	// mirroring updatePod.
 	patched.DeletionTimestamp = cur.DeletionTimestamp
 	patched.UID = cur.UID
@@ -431,23 +478,39 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	// Finalizer-gated deletion: a Pod with finalizers goes Terminating and is
-	// removed only when the last finalizer is dropped via update/patch.
+	s.deletePodLocked(pod)
+	writeJSON(w, http.StatusOK, pod.DeepCopy())
+}
+
+// deletePodLocked is the one Pod deletion path shared by the API delete and the
+// taint-eviction controller. A Pod with finalizers goes Terminating and is
+// removed only when the last finalizer is dropped; with lifecycle progression
+// on, a delete puts the Pod into a staged Terminating state reaped by a later
+// Tick(); otherwise it is removed at once, releasing its quota and refreshing
+// Service endpoints. Callers hold s.mu.
+func (s *ClusterState) deletePodLocked(pod *corev1.Pod) {
+	namespace := pod.Namespace
+
 	if s.markForDeletion(&pod.ObjectMeta) {
-		pod.ResourceVersion = bumpResourceVersion(pod.ResourceVersion)
+		pod.ResourceVersion = s.nextClusterRVLocked()
 		s.wPods.publish(EventModified, namespace, *pod.DeepCopy())
-		writeJSON(w, http.StatusOK, pod.DeepCopy())
 
 		return
 	}
 
-	delete(s.pods, key)
+	if s.lifecycleProgression && pod.DeletionTimestamp == nil {
+		s.beginTerminatingLocked(pod)
+		s.resyncEndpointsForNamespaceLocked(namespace)
+
+		return
+	}
+
+	delete(s.pods, podKey(namespace, pod.Name))
 	// A quota-counted Pod going away must drop status.used back to the live count.
 	s.releaseQuotaLocked(namespace, "Pod", resourcePods)
-	// A Service may have been pointing at this Pod — refresh its endpoints.
+	// A Service may have been pointing at this Pod, so refresh its endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
-	writeJSON(w, http.StatusOK, pod.DeepCopy())
 }
 
 func podKey(namespace, name string) string {
@@ -457,9 +520,10 @@ func podKey(namespace, name string) string {
 // servePodSubresource serves the pod subresources kubectl reaches for. `log`
 // returns synthetic container output (there are no real containers, but a
 // clean 200 with a deterministic line keeps `kubectl logs` and log-scraping
-// clients working). `exec`/`attach`/`portforward` require a streaming protocol
-// upgrade the emulator does not implement and return a typed 501 Status so
-// client-go surfaces a clear error rather than a raw connection failure.
+// clients working). `exec`/`attach` complete a WebSocket upgrade and run a
+// deterministic synthetic session (`kubectl exec` no longer 501s). `portforward`
+// still returns a typed 501 Status (deferred) so client-go surfaces a clear
+// error rather than a raw connection failure.
 func (s *ClusterState) servePodSubresource(w http.ResponseWriter, r *http.Request, route *Route) {
 	s.mu.RLock()
 	pod, ok := s.pods[podKey(route.Namespace, route.Name)]
@@ -479,7 +543,9 @@ func (s *ClusterState) servePodSubresource(w http.ResponseWriter, r *http.Reques
 	switch route.Subresource {
 	case subresourcePodLog:
 		servePodLog(w, r, route, container)
-	case subresourcePodExec, subresourcePodAttach, subresourcePodPortForward:
+	case subresourcePodExec, subresourcePodAttach:
+		serveExecAttach(w, r, route)
+	case subresourcePodPortForward:
 		writeStreamingUnsupported(w, route)
 	case subresourceEviction:
 		s.evictPod(w, r, route.Namespace, route.Name)
@@ -490,7 +556,7 @@ func (s *ClusterState) servePodSubresource(w http.ResponseWriter, r *http.Reques
 
 // servePodLog writes a deterministic synthetic log line for the requested
 // container. Streaming query params (follow, tail, previous) are accepted and
-// ignored — the response is a single flush, which kubectl handles fine.
+// ignored; the response is a single flush, which kubectl handles fine.
 func servePodLog(w http.ResponseWriter, r *http.Request, route *Route, defaultContainer string) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w, "k8s api: pods/log: method not allowed: "+r.Method)
@@ -512,8 +578,8 @@ func servePodLog(w http.ResponseWriter, r *http.Request, route *Route, defaultCo
 		route.Namespace, route.Name, container)
 }
 
-// writeStreamingUnsupported returns a typed 501 for the pod subresources that
-// need a SPDY/WebSocket upgrade cloudemu does not implement.
+// writeStreamingUnsupported returns a typed 501 for pods/portforward, whose
+// streaming upgrade cloudemu does not yet implement (deferred).
 func writeStreamingUnsupported(w http.ResponseWriter, route *Route) {
 	writeStatus(w, http.StatusNotImplemented, metav1.StatusReason("NotImplemented"),
 		"k8s api: pods/"+route.Subresource+" requires a streaming connection upgrade cloudemu does not implement")

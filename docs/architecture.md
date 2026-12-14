@@ -2,255 +2,135 @@
 
 ## Overview
 
-CloudEmu follows a three-layer architecture that separates portable API concerns, driver interfaces, and provider-specific implementations. This design allows each cloud provider to implement the same driver interface while the portable API layer adds cross-cutting concerns such as recording, metrics collection, rate limiting, error injection, and latency simulation. AWS, Azure, and GCP are fully implemented; OCI is an in-progress fourth provider whose foundation is in place and whose services arrive incrementally, with the generated [capability coverage](coverage/README.md) as the source of truth for which exist (see [Fourth provider: OCI](#fourth-provider-oci-in-progress)).
+CloudEmu keeps what a service does separate from which cloud provides it. There are three layers: a provider-agnostic portable API, a small driver interface per service, and an in-memory provider mock per cloud. Every provider implements the same driver interface, so the cross-cutting behaviors (recording, metrics, rate limiting, error injection, latency) and the wire servers work the same way for every cloud.
 
-## Three-Layer Architecture
+AWS, Azure and GCP are fully implemented. OCI is a fourth provider that is still being built (see [below](#fourth-provider-oci-in-progress)). The generated [capability coverage](coverage/README.md) is the source of truth for which services exist.
 
-```
-┌─────────────────────────────────────────────────────┐
-│         Portable API Layer                          │
-│   (storage/, compute/, database/, etc.)             │
-│   Recording, Metrics, Rate Limiting, Error Inject   │
-├─────────────────────────────────────────────────────┤
-│                      ↓                              │
-├─────────────────────────────────────────────────────┤
-│         Driver Interfaces                           │
-│   (*/driver/driver.go)                              │
-│   Minimal Go interfaces per service                 │
-├─────────────────────────────────────────────────────┤
-│                      ↓                              │
-├─────────────────────────────────────────────────────┤
-│         Provider Implementations                    │
-│   (providers/aws/, providers/azure/, providers/gcp/)│
-│   In-memory backends using memstore.Store[V]        │
-├─────────────────────────────────────────────────────┤
-│                      ↓                              │
-├─────────────────────────────────────────────────────┤
-│         In-Memory State                             │
-│   (internal/memstore) Generic Store[V]              │
-└─────────────────────────────────────────────────────┘
+## The three layers
+
+```mermaid
+flowchart TB
+    L1["<b>Layer 1 · Portable API</b> · services/&lt;svc&gt;<br/>optional wrapper: recording · metrics · rate limiting · error injection · latency<br/>provider-agnostic (the same wrapper works over S3, Blob, or GCS)"]
+    L2{{"<b>Layer 2 · Driver interface</b> · services/&lt;svc&gt;/driver<br/>a minimal Go contract per service · no cloud SDK types"}}
+    L3["<b>Layer 3 · Provider mock</b> · providers/&lt;cloud&gt;/&lt;service&gt;<br/>an in-memory backend, one per cloud (aws · azure · gcp · oci)"]
+    S[("State: internal/memstore Store&lt;V&gt;<br/>or an opt-in real engine")]
+
+    L1 -->|delegates to| L2
+    L3 -. implements .-> L2
+    L3 -->|reads / writes| S
 ```
 
-### Layer 1: Portable API
+- Layer 1, portable API (`services/storage`, `services/compute`, `services/database`, …). Each portable type wraps a driver and adds the cross-cutting behaviors above to every call. It doesn't depend on a provider, and it is optional: wrap a driver with it when you want those behaviors. For example, `storage.Bucket` wraps any `driver.Bucket`, whether that is S3, Blob or GCS.
+- Layer 2, driver interface (`services/<svc>/driver/driver.go`). This is the core of the design: a small Go interface listing the operations every provider must implement (`CreateBucket`, `PutObject`, …), using plain Go types. Everything that touches state goes through a driver.
+- Layer 3, provider mock (`providers/{aws,azure,gcp,oci}/<service>`). The implementation for one cloud. It implements the driver interface and keeps state in `internal/memstore.Store[V]`, a generic thread-safe in-memory store, or in a [real engine](#real-data-plane-engines) if you opt in.
 
-The top layer lives in service-specific packages (`services/storage/`, `services/compute/`, `services/database/`, etc.). Each portable API type wraps a driver with cross-cutting concerns. For example, `storage.Bucket` wraps `driver.Bucket` and adds call recording, metrics collection, rate limiting, error injection, and simulated latency to every operation. This layer is provider-agnostic -- the same `storage.Bucket` works with S3, Blob Storage, or GCS.
+## How a call reaches state
 
-### Layer 2: Driver Interfaces
+There are two entry points, and both end at the driver interface:
 
-Each service defines a minimal Go interface in `<service>/driver/driver.go`. These interfaces specify the operations that every provider must implement. For example, `services/storage/driver/driver.go` defines the `Bucket` interface with methods like `CreateBucket`, `PutObject`, `GetObject`, etc. Driver interfaces use plain Go types (no cloud SDK dependencies).
+```mermaid
+flowchart LR
+    SDK["Real SDK / CLI / IaC<br/>(any language)"] -->|"HTTP · native protocol"| WH["Wire handler<br/>server/&lt;cloud&gt;/&lt;service&gt;"]
+    Go["Go code / tests"] -->|typed call| PW["Portable wrapper<br/>services/&lt;svc&gt; · optional"]
+    Go -.->|or straight to the mock| DRV
+    WH --> DRV{{"Driver<br/>interface"}}
+    PW --> DRV
+    DRV -. implemented by .-> MOCK["Provider mock<br/>providers/&lt;cloud&gt;/…"]
+    MOCK -->|default| MEM[("memstore")]
+    MOCK -.->|"opt-in With&lt;X&gt;Engine"| ENG[("real engine")]
+```
 
-### Layer 3: Provider Implementations
+- Standalone / SDK path. A real `aws-sdk-go-v2`, `azure-sdk-for-go` or `cloud.google.com/go` client (or a CLI, or an IaC tool) sends an HTTP request in the cloud's native wire format. The matching wire handler decodes it and calls the driver. You only change the client's endpoint. See [sdk-server.md](sdk-server.md) and [standalone-server.md](standalone-server.md).
+- Typed Go path. `cloudemu.NewAWS().S3.CreateBucket(...)` calls a provider mock (a driver implementation) directly. Wrap it in the portable API first (`storage.New(mock, …)`) if you want recording, metrics, rate limiting, injection or latency on those calls.
 
-The bottom layer contains the actual mock implementations for each cloud provider. These live in `providers/aws/`, `providers/azure/`, `providers/gcp/`, and — for the services built so far — `providers/oci/`. Each implementation uses `internal/memstore.Store[V]` as its backing data structure -- a generic, thread-safe in-memory store. All state lives in process memory with no external dependencies.
+In both cases the request reaches the driver interface, the provider mock handles it, and state lives in `memstore` unless a real engine is wired in.
 
-### Fourth provider: OCI (in progress)
+## Real data-plane engines
 
-A fourth provider, OCI, lives in `providers/oci/`. Its foundation is staged on `development` (identity options, OCID generation in `internal/idgen/ocid.go`, the shared `services/scope` compartment scoping, the `server/wire/ocirest` wire format, and the `server/oci/workrequest` async envelope), and its services land one PR at a time — see [oci-conventions.md](oci-conventions.md). Each one that lands follows the same three-layer shape as the others: a `providers/oci/<service>/` package with a `memstore`-backed mock implementing the shared `services/<service>/driver` interface, plus a `server/oci/<service>/` wire handler.
+Normally the provider mock's data path is `memstore`. Passing a `config.With<X>Engine` option sends that path to an opt-in real engine instead: real Postgres/MySQL, Redis, function runtimes, Docker compute/containers, or filesystem-backed object bytes. Clients then run real workloads against the emulator. If you don't set one (the default), everything stays in memory. Engine code lives in the sibling modules `contrib/realengine` (no Docker) and `contrib/dockerengine` (Docker). `Provider.Close()` shuts down every wired engine via `Options.EngineClosers()`. The full list is in [features.md: Real Data-Plane Engines](features.md#11-real-data-plane-engines-opt-in).
 
-Until every service has landed, OCI diverges from the pattern above in two documented ways:
+## Cross-service engines
 
-- **A partially populated provider.** `providers/oci.Provider` declares each service as a bare driver interface rather than a concrete mock, so a service that has not landed yet reads as `nil` instead of failing to compile. The generated [capability coverage](coverage/README.md) is the source of truth for which OCI services exist and what each one implements — read it rather than any list in prose.
-- **Resource discovery has no OCI branch.** The per-resource ARN/ID formatters in `services/resourcediscovery` switch on AWS/Azure/GCP and fall through to a default for OCI, so OCI resources do not yet get native OCIDs from discovery. This must be filled in alongside the services that produce discoverable resources.
+Some features need to read several drivers at once. They sit next to the portable API and use the Layer 2 interfaces directly (never concrete provider types), which is why they work the same across clouds:
 
-## Cross-Service Engines
+```mermaid
+flowchart LR
+    subgraph drivers["Driver interfaces (Layer 2)"]
+        C["compute"]
+        N["networking"]
+        D["dns"]
+        R["all service drivers"]
+    end
+    T["features/topology<br/>CanConnect · TraceRoute · Resolve"]
+    RD["services/resourcediscovery<br/>one unified inventory view"]
+    SV["server/<br/>SDK-compat wire handlers"]
 
-Sitting above Layer 2 (driver interfaces) are **cross-service engines** that consume driver interfaces directly without going through the portable API. They're peers of each other, not layers in the three-layer stack. Two exist today:
+    C --> T
+    N --> T
+    D --> T
+    R --> RD
+    R --> SV
+```
 
-- `features/topology/` -- reads from compute, networking, and DNS drivers to simulate real network connectivity (`CanConnect`, `TraceRoute`, `Resolve`, security-group and NACL evaluation). See [topology.md](topology.md).
-- `server/` -- exposes driver interfaces over HTTP in each cloud's native SDK wire format, so real `aws-sdk-go-v2`, `azure-sdk-for-go`, and `cloud.google.com/go` clients work against CloudEmu by only changing the endpoint. Covers storage, compute, relational and NoSQL databases (incl. Redis/MemoryDB and Cassandra — Keyspaces and Azure Managed Cassandra), networking, monitoring/logging, serverless, containers (registry + ECS + Kubernetes), messaging, streaming (Kinesis Data Streams), secrets, key management (KMS), certificate management (ACM), web application firewall (WAFv2), workflow orchestration (Step Functions), search/analytics (OpenSearch), audit logging (CloudTrail), configuration management (AWS Config), data integration / ETL and the Data Catalog (Glue), file systems (EFS), email (SES v2), IAM, resource discovery, and AI/ML (Bedrock, SageMaker, Azure AI, Vertex AI) across all 3 providers. Uses a pluggable `Handler` registry so new services drop in as self-contained packages without touching the core. See [sdk-server.md](sdk-server.md) and the full catalog in [services.md](services.md).
+- `features/topology` reads the compute, networking and DNS drivers to work out network reachability. See [topology.md](topology.md).
+- `services/resourcediscovery` walks every driver a provider holds and returns one normalized inventory. It backs AWS Resource Explorer, Azure Resource Graph and GCP Cloud Asset. See [features.md](features.md#10-cross-service-resource-discovery).
+- `server/` exposes drivers over HTTP in each cloud's native wire format. It uses a pluggable `Handler` registry, so each new service is a self-contained package. The billing/FinOps APIs also live here (`server/aws/{costexplorer,savingsplans,servicequotas}`, `server/azure/costmanagement`, `server/gcp/cloudbilling`), all served from the `services/cost`/`services/pricing` model. The shared `server/serverkit` assembly wraps each provider handler with optional middleware (`features/vcr` record/replay) and mounts the `features/timetravel` save/rewind/fork routes under the `/_cloudemu` admin plane. See [sdk-server.md](sdk-server.md).
 
-Both engines depend only on Layer 2 interfaces -- never on concrete provider types -- so they work uniformly across AWS, Azure, and GCP backends.
+## Provider factory and cross-service wiring
 
-## Cross-Service Wiring
-
-Provider factories automatically wire cross-service dependencies using `SetMonitoring()`. When a compute instance is launched, the compute mock pushes metrics directly into the monitoring service. This wiring is established at provider creation time.
+Each provider has a factory (`New()` in `providers/aws/aws.go`, etc.). It reads the `config.Option` values, creates every service mock with the shared options, wires up the cross-service dependencies, and returns a `Provider` struct whose services are public fields.
 
 ```go
-// In providers/aws/aws.go
-p.EC2.SetMonitoring(p.CloudWatch)        // EC2 pushes metrics to CloudWatch
-p.S3.SetMonitoring(p.CloudWatch)         // S3 pushes metrics to CloudWatch
-p.DynamoDB.SetMonitoring(p.CloudWatch)   // DynamoDB pushes metrics to CloudWatch
+aws := cloudemu.NewAWS(config.WithRegion("us-west-2"))
+defer aws.Close()                       // tears down any wired real engines
 
-// In providers/azure/azure.go
-p.VirtualMachines.SetMonitoring(p.Monitor) // VMs push metrics to Azure Monitor
-p.BlobStorage.SetMonitoring(p.Monitor)     // Blob Storage pushes metrics
-
-// In providers/gcp/gcp.go
-p.GCE.SetMonitoring(p.CloudMonitoring)    // GCE pushes metrics to Cloud Monitoring
-p.GCS.SetMonitoring(p.CloudMonitoring)    // GCS pushes metrics
-```
-
-Currently, 10 services per provider are wired to push auto-metrics to their respective monitoring service: Compute, Storage, Database, Serverless, Message Queue, Cache, Logging, Notification, Container Registry, and Event Bus.
-
-## Provider Factory Pattern
-
-Each provider has a factory function (`New()`) in its top-level package (`providers/aws/aws.go`, `providers/azure/azure.go`, `providers/gcp/gcp.go`). The factory:
-
-1. Accepts functional `config.Option` values for configuration (clock, region, account ID, etc.)
-2. Creates `config.Options` from the functional options
-3. Instantiates every service mock, passing the shared options to each
-4. Wires cross-service dependencies (e.g., compute to monitoring)
-5. Returns the `Provider` struct with all services accessible as public fields
-
-```go
-aws := cloudemu.NewAWS(
-    config.WithRegion("us-west-2"),
-    config.WithAccountID("123456789012"),
-)
-
-// All services are ready to use
 aws.S3.CreateBucket(ctx, "my-bucket")
 aws.EC2.RunInstances(ctx, instanceConfig, 1)
-aws.DynamoDB.CreateTable(ctx, tableConfig)
 ```
 
-## Package Structure Overview
+The main piece of wiring is auto-metrics. `SetMonitoring()` connects a service to its monitoring backend at construction time, so a launched VM pushes metrics into CloudWatch, Azure Monitor or Cloud Monitoring.
+
+```go
+p.EC2.SetMonitoring(p.CloudWatch)          // AWS
+p.VirtualMachines.SetMonitoring(p.Monitor) // Azure
+p.GCE.SetMonitoring(p.CloudMonitoring)     // GCP
+```
+
+On every provider, Compute, Storage, Database, Serverless, Message Queue, Cache, Logging, Notification, Container Registry and Event Bus push auto-metrics this way. Some services beyond these are wired too (on AWS, for example, RDS, Redshift, EKS and SageMaker). The factory files have the full list.
+
+## Package map
 
 | Package | Purpose |
 |---------|---------|
-| `config` | Functional options (`WithClock`, `WithRegion`, `WithAccountID`, `WithProjectID`, `WithLatency`), `Clock` interface, `RealClock`, `FakeClock` for deterministic time |
-| `errors` | Canonical error codes: `NotFound`, `AlreadyExists`, `InvalidArgument`, `FailedPrecondition`, `PermissionDenied`, `Throttled`, `Internal`, `Unimplemented`, `ResourceExhausted`, `Unavailable` |
-| `internal/memstore` | Generic thread-safe `Store[V]` -- the backing data structure for all mock implementations |
-| `internal/idgen` | ID generators: AWS ARNs, Azure resource IDs, GCP self-links |
-| `statemachine` | Generic finite state machine for VM lifecycle transitions (pending, running, stopping, stopped, terminated) with callback support |
-| `pagination` | Generic `Paginate[T]` with base64 page tokens for list operations |
-| `recorder` | Call recording for test assertions -- captures service, operation, input, output, error, and duration |
-| `metrics` | In-memory metrics collector with Counter, Gauge, and Histogram types |
-| `ratelimit` | Token bucket rate limiter that returns `Throttled` errors |
-| `inject` | Error injection with policies: `Always`, `NthCall`, `Probabilistic`, `Countdown` |
-| `cost` | Simulated cost tracking with per-operation pricing rates |
+| `config` | Functional options (`WithClock`/`WithRegion`/`WithAccountID`/`WithProjectID`/`WithLatency`, the `With<X>Engine` engine options), the `Clock` interface, and `FakeClock` for deterministic time |
+| `errors` | Canonical error codes: `NotFound`, `AlreadyExists`, `InvalidArgument`, `FailedPrecondition`, `PermissionDenied`, `Throttled`, `Internal`, … |
+| `internal/memstore` | Generic thread-safe `Store[V]`, the backing store for every mock |
+| `internal/idgen` | ID generators: AWS ARNs, Azure resource IDs, GCP self-links, OCIDs |
+| `statemachine` | Generic FSM for VM lifecycle transitions (pending → running → stopping → …) |
+| `pagination` | Generic `Paginate[T]` with base64 page tokens |
+| `features/{recorder,metrics,ratelimit,inject,chaos,topology,vcr,timetravel,quota}` | The cross-cutting behaviors and cross-service engines, including `vcr` (record/replay the wire protocol), `timetravel` (named state save/rewind/fork) and `quota` (per-service quota and increase-request registry) |
+| `services/cost`, `services/pricing` | Cost modeling: a per-operation `cost.Tracker`, a resource-inventory `cost.Estimate`/commitment model, and the `services/pricing` rate tables that feed it |
 
-## File Structure
+The source tree follows the layers: `services/<svc>/` (portable API + `driver/`), `providers/<cloud>/<service>/` (mocks), `server/<cloud>/<service>/` (wire handlers), plus the `contrib/*` sibling modules. See [STRUCTURE.md](STRUCTURE.md) for the full layout, naming rules, and where new code goes.
 
-```
-cloudemu.go                           # Entry point: NewAWS(), NewAzure(), NewGCP()
-cloudemu_test.go                      # All tests
-doc.go                                # Package documentation
-go.mod                                # Module: github.com/stackshy/cloudemu/v2
-config/
-    options.go                        # Options, WithClock, WithRegion, etc.
-    clock.go                          # Clock, RealClock, FakeClock
-errors/
-    errors.go                         # Canonical error codes and helpers
-internal/
-    memstore/                         # Generic Store[V]
-    idgen/                            # ID generators (ARNs, Azure IDs, GCP IDs)
-    statemachine/                     # Generic FSM
-    pagination/                       # Generic Paginate[T]
-services/                             # emulated cloud services (portable API + driver interface)
-    storage/
-        storage.go                    # Portable storage API
-        driver/driver.go              # Bucket interface
-    compute/  database/  relationaldb/  serverless/  networking/  monitoring/
-    iam/  dns/  loadbalancer/  messagequeue/  cache/  secrets/  logging/
-    notification/  eventbus/  containerregistry/  kubernetes/  resourcediscovery/
-    bedrock/  sagemaker/  vertexai/  databricks/  ai/  search/
-    memorydb/  keyspaces/  managedcassandra/  ecs/
-    parameterstore/  tablestorage/  cost/
-                                      # each: <name>.go (portable API) + driver/ (interface)
-features/                             # cross-cutting capabilities you wrap drivers with
-    chaos/                            # fault / latency / throttle injection
-    recorder/                         # call recording for assertions
-    metrics/                          # in-memory metrics collection
-    ratelimit/                        # token-bucket rate limiter
-    inject/                           # error injection (policies + injector)
-    topology/                         # network reachability (CanConnect / TraceRoute / Resolve)
-providers/
-    aws/
-        aws.go                        # AWS factory (wires all services)
-        s3/                           # S3 mock
-        ec2/                          # EC2 mock
-        dynamodb/                     # DynamoDB mock
-        lambda/                       # Lambda mock
-        vpc/                          # VPC mock
-        cloudwatch/                   # CloudWatch mock
-        iam/                       # IAM mock
-        route53/                      # Route 53 mock
-        elb/                          # ELB mock
-        sqs/                          # SQS mock
-        elasticache/                  # ElastiCache mock
-        memorydb/                     # MemoryDB mock (Redis/Valkey control plane)
-        keyspaces/                    # Keyspaces mock (Cassandra control plane)
-        secretsmanager/               # Secrets Manager mock
-        cloudwatchlogs/               # CloudWatch Logs mock
-        sns/                          # SNS mock
-        ecr/                          # ECR mock
-        eventbridge/                  # EventBridge mock
-        rds/                          # RDS mock (Aurora + Neptune + DocumentDB engines)
-        redshift/                     # Redshift mock
-        eks/                          # EKS control-plane mock (clusters, node groups,
-                                      # Fargate profiles, addons)
-    azure/
-        azure.go                      # Azure factory (wires all services)
-        blobstorage/                  # Blob Storage mock
-        virtualmachines/              # Virtual Machines mock
-        cosmosdb/                     # Cosmos DB mock
-        managedcassandra/             # Managed Instance for Apache Cassandra mock
-        functions/                    # Azure Functions mock
-        vnet/                         # VNet mock
-        monitor/                 # Azure Monitor mock
-        iam/                     # Azure IAM mock
-        dns/                     # Azure DNS mock
-        loadbalancer/                      # Azure LB mock
-        servicebus/                   # Service Bus mock
-        cache/                   # Azure Cache mock
-        keyvault/                     # Key Vault mock
-        loganalytics/                 # Log Analytics mock
-        notificationhubs/             # Notification Hubs mock
-        acr/                          # ACR mock
-        eventgrid/                    # Event Grid mock
-        sql/                     # Azure SQL Database mock
-        postgresflex/                 # Azure PostgreSQL Flexible Server mock
-        mysqlflex/                    # Azure MySQL Flexible Server mock
-        aks/                          # AKS control-plane mock (managed clusters,
-                                      # agent pools, maintenance configs)
-    gcp/
-        gcp.go                        # GCP factory (wires all services)
-        gcs/                          # GCS mock
-        compute/                          # GCE mock
-        firestore/                    # Firestore mock
-        cloudfunctions/               # Cloud Functions mock
-        vpc/                       # GCP VPC mock
-        monitoring/              # Cloud Monitoring mock
-        iam/                       # GCP IAM mock
-        clouddns/                     # Cloud DNS mock
-        loadbalancer/                        # GCP LB mock
-        pubsub/                       # Pub/Sub mock
-        memorystore/                  # Memorystore mock
-        secretmanager/                # Secret Manager mock
-        cloudlogging/                 # Cloud Logging mock
-        fcm/                          # FCM mock
-        artifactregistry/             # Artifact Registry mock
-        eventarc/                     # Eventarc mock
-        cloudsql/                     # Cloud SQL mock
-        gke/                          # GKE control-plane mock (clusters, node pools,
-                                      # operations)
-server/                               # SDK-compat HTTP servers (real cloud SDKs work against this)
-    server.go                         # core: Handler interface + dispatcher
-    wire/
-        wire.go                       # shared XML/JSON helpers
-        awsquery/                     # AWS query-protocol helpers
-        azurearm/                     # ARM URL parser + JSON envelope
-        gcprest/                      # GCP REST URL parser + LRO Operation helpers
-    aws/
-        aws.go                        # awsserver.New(Drivers{...})
-        s3/  ec2/  dynamodb/          # S3 REST+XML, EC2 query, DynamoDB JSON-RPC
-        cloudwatch/                   # Smithy rpc-v2-cbor
-        lambda/  sqs/                 # REST + JSON-RPC handlers
-        rds/  redshift/               # query-protocol relational DB handlers
-        memorydb/  keyspaces/         # JSON 1.1 / JSON 1.0 NoSQL DB handlers
-        eks/                          # REST EKS control-plane handler
-    azure/
-        azure.go                      # azureserver.New(Drivers{...})
-        virtualmachines/  disks/  snapshots/  images/  sshpublickeys/
-        blob/  cosmos/  network/  monitor/  functions/  servicebus/
-        sql/  postgresflex/  mysqlflex/   # ARM relational DB handlers
-        managedcassandra/             # ARM Managed Cassandra handler
-        aks/                          # ARM AKS control-plane handler
-    gcp/
-        gcp.go                        # gcpserver.New(Drivers{...})
-        compute/  networks/  gcs/  firestore/  monitoring/
-        cloudfunctions/  pubsub/
-        cloudsql/                     # REST Cloud SQL handler
-        gke/                          # REST GKE control-plane handler
-```
+## Concurrency and thread safety
+
+Mocks get concurrent traffic: the wire server handles requests on many goroutines, and SDK/CLI callers fan out. `internal/memstore.Store[V]` only makes the map operations (`Get`/`Set`/`Delete`/`All`/…) atomic. When a store holds pointers (`Store[*fooData]`), the struct behind the pointer has no synchronization of its own. Two goroutines changing the same entity's fields, or one writing while another reads, is a data race.
+
+For any entity stored as a pointer and changed after it is first put in the store:
+
+- Give the stored struct its own `sync.Mutex` (or `RWMutex`) and hold it around every read and write of its mutable fields. See `providers/aws/sqs.queueData.mu` for an example. `providers/aws/ec2.instanceData.mu` does the same, and also updates the readable `State` field under the lock in step with the authoritative `statemachine.Machine` transition. Fully initialize an entity before you `Set` it into the store, so a concurrent reader never sees a half-written struct.
+- Or make the change through `memstore.Store.Update(key, fn)`, which does the read-modify-write while holding the store lock.
+
+Don't "update" shared state with `v, _ := store.Get(k); mutate(v); store.Set(k, v)`. Besides the field-level race, `Get` followed by `Set` loses updates: two callers read the same value, each changes its copy, and the second `Set` overwrites the first. The `-race` detector doesn't catch this, because there is no conflicting access to the same memory address, so CI won't flag it. Use `Update` or a per-entity lock.
+
+CI has a `Race` job. On pull requests it runs a fast subset under `-race`, and the full `go test -race ./...` sweep runs nightly (#587).
+
+## Fourth provider: OCI (in progress)
+
+OCI (`providers/oci/`) has the same three-layer shape: a `memstore`-backed mock per service that implements the shared driver, plus a `server/oci/<service>/` handler. The foundation is in place: identity options, OCID generation in `internal/idgen/ocid.go`, `services/scope` compartment scoping, the `server/wire/ocirest` format, and the `server/oci/workrequest` async envelope. Services are added one PR at a time; see [oci-conventions.md](oci-conventions.md).
+
+Until every service is in, OCI differs in two documented ways:
+
+- The provider is only partly populated. `providers/oci.Provider` declares each service as a bare driver interface, so a service that hasn't been added yet is `nil` instead of a compile error. The generated [capability coverage](coverage/README.md) is the source of truth for what exists.
+- Resource discovery has no OCI branch. The ARN/ID formatters in `services/resourcediscovery` fall through to a default for OCI, so discovery doesn't return native OCIDs yet. This will be filled in as services that produce discoverable resources are added.

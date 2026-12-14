@@ -3,6 +3,7 @@ package vpc
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -62,7 +63,11 @@ type Mock struct {
 	eips           *memstore.Store[*eipData]
 	rtAssocs       *memstore.Store[*rtAssocData]
 	endpoints      *memstore.Store[*driver.VPCEndpoint]
-	opts           *config.Options
+	// addresses holds compute reserved addresses (driver.GCPAddressStore),
+	// keyed project/scope/name; addressIPSeq is the synthetic IP allocator.
+	addresses    *memstore.Store[*driver.GCPAddress]
+	addressIPSeq atomic.Uint32
+	opts         *config.Options
 }
 
 // New creates a new GCP VPC mock.
@@ -80,18 +85,20 @@ func New(opts *config.Options) *Mock {
 		eips:           memstore.New[*eipData](),
 		rtAssocs:       memstore.New[*rtAssocData](),
 		endpoints:      memstore.New[*driver.VPCEndpoint](),
+		addresses:      memstore.New[*driver.GCPAddress](),
 		opts:           opts,
 	}
 }
 
 // CreateVPC creates a new VPC network.
-func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
+func (m *Mock) CreateVPC(ctx context.Context, cfg driver.VPCConfig) (*driver.VPCInfo, error) {
 	if cfg.CIDRBlock == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "CIDR block is required")
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "networks", idgen.GenerateID("vpc-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, "networks", idgen.GenerateID("vpc-"))
+	tags := stampProject(cfg.Tags, project)
 
 	v := &vpcData{
 		ID:        id,
@@ -106,22 +113,60 @@ func (m *Mock) CreateVPC(_ context.Context, cfg driver.VPCConfig) (*driver.VPCIn
 	return &info, nil
 }
 
-// DeleteVPC deletes the VPC network with the given ID.
+// DeleteVPC deletes the VPC network with the given ID. Real GCP refuses to
+// delete a network that still has child resources (subnetworks or firewall
+// rules) answering resourceInUseByAnotherResource; the children must be removed
+// first. Enforcing this in the driver (not only in the wire handler) means the
+// typed Go API and the in-process library get the same protection an SDK/CLI
+// caller does, matching how the AWS VPC provider guards DeleteVPC.
+//
+// The dependency scan reads the subnets and firewall (security-group) stores
+// while the delete writes the networks store: independent memstores whose
+// per-store locks cannot span all three, so a child inserted in the same instant
+// may slip past the check. Real GCP has the same eventual-consistency window;
+// the emulator does not model a cross-store lock, so the narrow gap is accepted.
 func (m *Mock) DeleteVPC(_ context.Context, id string) error {
-	if !m.vpcs.Delete(id) {
+	if !m.vpcs.Has(id) {
 		return cerrors.Newf(cerrors.NotFound, "VPC %q not found", id)
 	}
+
+	if dep, blocked := m.networkDependency(id); blocked {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"the network %q is already being used by %s", id, dep)
+	}
+
+	m.vpcs.Delete(id)
 
 	return nil
 }
 
+// networkDependency reports the first child resource that blocks deleting the
+// network (a subnetwork or a firewall rule) or ("", false) when none remains.
+// Both persist their parent as the driver VPC id (CreateSubnet / CreateSecurity-
+// Group set VPCID), so a direct id match is sufficient.
+func (m *Mock) networkDependency(id string) (string, bool) {
+	for _, s := range m.subnets.All() {
+		if s.VPCID == id {
+			return "subnetwork " + s.ID, true
+		}
+	}
+
+	for _, sg := range m.securityGroups.All() {
+		if sg.VPCID == id {
+			return "firewall " + sg.ID, true
+		}
+	}
+
+	return "", false
+}
+
 // DescribeVPCs returns VPCs matching the given IDs, or all VPCs if ids is empty.
-func (m *Mock) DescribeVPCs(_ context.Context, ids []string) ([]driver.VPCInfo, error) {
-	return describeResources(m.vpcs, ids, toVPCInfo), nil
+func (m *Mock) DescribeVPCs(ctx context.Context, ids []string) ([]driver.VPCInfo, error) {
+	return describeScoped(ctx, m, m.vpcs, ids, func(v *vpcData) map[string]string { return v.Tags }, toVPCInfo), nil
 }
 
 // CreateSubnet creates a new subnetwork.
-func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
+func (m *Mock) CreateSubnet(ctx context.Context, cfg driver.SubnetConfig) (*driver.SubnetInfo, error) {
 	if cfg.VPCID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "VPC ID is required")
 	}
@@ -134,8 +179,9 @@ func (m *Mock) CreateSubnet(_ context.Context, cfg driver.SubnetConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "VPC %q not found", cfg.VPCID)
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "subnetworks", idgen.GenerateID("subnet-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, "subnetworks", idgen.GenerateID("subnet-"))
+	tags := stampProject(cfg.Tags, project)
 
 	s := &subnetData{
 		ID:               id,
@@ -158,16 +204,38 @@ func (m *Mock) DeleteSubnet(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
 	}
 
+	// A route-table association belongs to the subnet and must not outlive it.
+	for assocID, a := range m.rtAssocs.All() {
+		if a.SubnetID == id {
+			m.rtAssocs.Delete(assocID)
+		}
+	}
+
 	return nil
 }
 
 // DescribeSubnets returns subnets matching the given IDs, or all subnets if ids is empty.
-func (m *Mock) DescribeSubnets(_ context.Context, ids []string) ([]driver.SubnetInfo, error) {
-	return describeResources(m.subnets, ids, toSubnetInfo), nil
+func (m *Mock) DescribeSubnets(ctx context.Context, ids []string) ([]driver.SubnetInfo, error) {
+	return describeScoped(ctx, m, m.subnets, ids, func(s *subnetData) map[string]string { return s.Tags }, toSubnetInfo), nil
+}
+
+// ExpandSubnetCIDR widens a subnetwork's primary IP range, backing GCP's
+// subnetworks.expandIpCidrRange. The wire layer validates that cidr is a
+// superset of the current range before calling; here it just replaces the
+// stored block under the store lock.
+func (m *Mock) ExpandSubnetCIDR(_ context.Context, id, cidr string) error {
+	if !m.subnets.Update(id, func(s *subnetData) *subnetData {
+		s.CIDRBlock = cidr
+		return s
+	}) {
+		return cerrors.Newf(cerrors.NotFound, "subnet %q not found", id)
+	}
+
+	return nil
 }
 
 // CreateSecurityGroup creates a new firewall rule group.
-func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
+func (m *Mock) CreateSecurityGroup(ctx context.Context, cfg driver.SecurityGroupConfig) (*driver.SecurityGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "firewall rule name is required")
 	}
@@ -180,8 +248,9 @@ func (m *Mock) CreateSecurityGroup(_ context.Context, cfg driver.SecurityGroupCo
 		return nil, cerrors.Newf(cerrors.NotFound, "VPC %q not found", cfg.VPCID)
 	}
 
-	id := idgen.GCPID(m.opts.ProjectID, "firewalls", idgen.GenerateID("fw-"))
-	tags := copyTags(cfg.Tags)
+	project := m.project(ctx)
+	id := idgen.GCPID(project, "firewalls", idgen.GenerateID("fw-"))
+	tags := stampProject(cfg.Tags, project)
 
 	sg := &sgData{
 		ID:           id,
@@ -209,8 +278,8 @@ func (m *Mock) DeleteSecurityGroup(_ context.Context, id string) error {
 }
 
 // DescribeSecurityGroups returns firewall rule groups matching the given IDs, or all if ids is empty.
-func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
-	return describeResources(m.securityGroups, ids, toSGInfo), nil
+func (m *Mock) DescribeSecurityGroups(ctx context.Context, ids []string) ([]driver.SecurityGroupInfo, error) {
+	return describeScoped(ctx, m, m.securityGroups, ids, func(s *sgData) map[string]string { return s.Tags }, toSGInfo), nil
 }
 
 // describeResources is a generic helper for Describe* methods that list or filter by IDs.
@@ -242,6 +311,10 @@ func describeResources[T any, R any](store *memstore.Store[T], ids []string, toI
 
 // AddIngressRule adds an ingress rule to the specified firewall rule group.
 func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	if err := driver.ValidateSecurityRule(&rule); err != nil {
+		return err
+	}
+
 	sg, ok := m.securityGroups.Get(groupID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
@@ -254,6 +327,10 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 
 // AddEgressRule adds an egress rule to the specified firewall rule group.
 func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	if err := driver.ValidateSecurityRule(&rule); err != nil {
+		return err
+	}
+
 	sg, ok := m.securityGroups.Get(groupID)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "firewall rule %q not found", groupID)
@@ -272,7 +349,7 @@ func (m *Mock) RemoveIngressRule(_ context.Context, groupID string, rule driver.
 	}
 
 	for i, r := range sg.IngressRules {
-		if r == rule {
+		if r.Equal(&rule) {
 			sg.IngressRules = append(sg.IngressRules[:i], sg.IngressRules[i+1:]...)
 
 			return nil
@@ -290,7 +367,7 @@ func (m *Mock) RemoveEgressRule(_ context.Context, groupID string, rule driver.S
 	}
 
 	for i, r := range sg.EgressRules {
-		if r == rule {
+		if r.Equal(&rule) {
 			sg.EgressRules = append(sg.EgressRules[:i], sg.EgressRules[i+1:]...)
 
 			return nil
@@ -378,7 +455,10 @@ func (m *Mock) RemoveSecurityGroupTags(_ context.Context, id string, keys []stri
 // mergeTagMap returns a fresh map containing existing's keys plus tags's
 // keys (tags wins on overlap). The original existing map is not modified.
 func mergeTagMap(existing, tags map[string]string) map[string]string {
-	out := make(map[string]string, len(existing)+len(tags))
+	// Size the hint from the existing map only; adding len(tags) risks an integer
+	// overflow in the allocation size. The map grows to absorb tags as needed, so
+	// the result is unchanged.
+	out := make(map[string]string, len(existing))
 
 	for k, v := range existing {
 		out[k] = v

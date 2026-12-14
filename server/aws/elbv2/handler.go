@@ -14,10 +14,12 @@
 package elbv2
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -44,12 +46,28 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"CreateTargetGroup":              {},
 	"DescribeTargetGroups":           {},
 	"DeleteTargetGroup":              {},
+	"ModifyTargetGroup":              {},
+	"DescribeTargetGroupAttributes":  {},
+	"ModifyTargetGroupAttributes":    {},
 	"CreateListener":                 {},
 	"DescribeListeners":              {},
 	"DeleteListener":                 {},
+	"ModifyListener":                 {},
+	"DescribeListenerAttributes":     {},
+	"ModifyListenerAttributes":       {},
+	opAddListenerCerts:               {},
+	opRemoveListenerCerts:            {},
+	opDescribeListenerCerts:          {},
 	"CreateRule":                     {},
 	"DescribeRules":                  {},
 	"DeleteRule":                     {},
+	"ModifyRule":                     {},
+	"SetRulePriorities":              {},
+	"SetSecurityGroups":              {},
+	"SetSubnets":                     {},
+	opSetIPAddressType:               {},
+	opDescribeSSLPolicies:            {},
+	opDescribeAccountLimits:          {},
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
@@ -63,6 +81,15 @@ type Handler struct {
 // New returns an ELBv2 handler backed by lb.
 func New(lb lbdriver.LoadBalancer) *Handler {
 	return &Handler{lb: lb}
+}
+
+// sharedQueryActions are ELBv2 query actions whose names other query-protocol
+// services also use.
+//
+//nolint:gochecknoglobals // read-only lookup table
+var sharedQueryActions = map[string]struct{}{
+	"DescribeTags":          {},
+	opDescribeAccountLimits: {},
 }
 
 // Matches returns true if the request looks like an AWS ELBv2 query-protocol
@@ -87,9 +114,22 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	_, ok := elbActions[r.Form.Get("Action")]
+	action := r.Form.Get("Action")
 
-	return ok
+	_, ok := elbActions[action]
+	if !ok {
+		return false
+	}
+
+	// DescribeTags (shared with EC2) and DescribeAccountLimits (shared with
+	// CloudFormation) are query verbs other services use too. Claim them only when
+	// the SigV4 credential scope names elbv2, so the other service's handler gets
+	// its own calls.
+	if _, shared := sharedQueryActions[action]; shared {
+		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
+	}
+
+	return true
 }
 
 // ServeHTTP dispatches on Action. The form has already been parsed by Matches.
@@ -121,18 +161,50 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeTargetGroups(w, r)
 	case "DeleteTargetGroup":
 		h.deleteTargetGroup(w, r)
+	case "ModifyTargetGroup":
+		h.modifyTargetGroup(w, r)
+	case "DescribeTargetGroupAttributes":
+		h.describeTargetGroupAttributes(w, r)
+	case "ModifyTargetGroupAttributes":
+		h.modifyTargetGroupAttributes(w, r)
 	case "CreateListener":
 		h.createListener(w, r)
 	case "DescribeListeners":
 		h.describeListeners(w, r)
 	case "DeleteListener":
 		h.deleteListener(w, r)
+	case "ModifyListener":
+		h.modifyListener(w, r)
+	case "DescribeListenerAttributes":
+		h.describeListenerAttributes(w, r)
+	case "ModifyListenerAttributes":
+		h.modifyListenerAttributes(w, r)
+	case opAddListenerCerts:
+		h.addListenerCertificates(w, r)
+	case opRemoveListenerCerts:
+		h.removeListenerCertificates(w, r)
+	case opDescribeListenerCerts:
+		h.describeListenerCertificates(w, r)
 	case "CreateRule":
 		h.createRule(w, r)
 	case "DescribeRules":
 		h.describeRules(w, r)
 	case "DeleteRule":
 		h.deleteRule(w, r)
+	case "ModifyRule":
+		h.modifyRule(w, r)
+	case "SetRulePriorities":
+		h.setRulePriorities(w, r)
+	case "SetSecurityGroups":
+		h.setSecurityGroups(w, r)
+	case "SetSubnets":
+		h.setSubnets(w, r)
+	case opSetIPAddressType:
+		h.setIPAddressType(w, r)
+	case opDescribeSSLPolicies:
+		h.describeSSLPolicies(w, r)
+	case opDescribeAccountLimits:
+		h.describeAccountLimits(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
@@ -145,20 +217,62 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// writeErr maps cloudemu errors to ELBv2 XML error responses.
+// writeErr maps cloudemu errors to ELBv2 XML error responses. The <Message> is
+// the human-readable text only: real AWS never leaks an internal error-taxonomy
+// name into it, so cerrors.Message strips the canonical code prefix that
+// err.Error() would otherwise prepend (e.g. "NotFound: load balancer ...").
 func writeErr(w http.ResponseWriter, err error) {
+	var coded *lbdriver.CodedError
+	if errors.As(err, &coded) {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, coded.Code, coded.Message)
+		return
+	}
+
+	msg := cerrors.Message(err)
+
 	switch {
 	case cerrors.IsNotFound(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, notFoundCode(err), err.Error())
+		awsquery.WriteXMLError(w, http.StatusBadRequest, notFoundCode(err), msg)
 	case cerrors.IsAlreadyExists(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "DuplicateLoadBalancerName", err.Error())
+		awsquery.WriteXMLError(w, http.StatusBadRequest, duplicateNameCode(err), msg)
 	case cerrors.IsInvalidArgument(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", err.Error())
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "ValidationError", msg)
 	case cerrors.IsFailedPrecondition(err):
-		awsquery.WriteXMLError(w, http.StatusBadRequest, "ResourceInUse", err.Error())
+		awsquery.WriteXMLError(w, http.StatusBadRequest, failedPreconditionCode(err), msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "TooManyCertificates", msg)
 	default:
-		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
 	}
+}
+
+// failedPreconditionCode picks the AWS error code for a FailedPrecondition.
+// Deleting a deletion-protected load balancer is OperationNotPermitted; a
+// listener rule reusing a priority is PriorityInUse; everything else (a target
+// group still referenced by an action) is ResourceInUse.
+func failedPreconditionCode(err error) string {
+	msg := err.Error()
+
+	switch {
+	case strings.Contains(msg, "IpAddressType"):
+		return "InvalidConfigurationRequest"
+	case strings.Contains(msg, "deletion protection"), strings.Contains(msg, "default certificate"):
+		return "OperationNotPermitted"
+	case strings.Contains(msg, "priority"):
+		return "PriorityInUse"
+	default:
+		return "ResourceInUse"
+	}
+}
+
+// duplicateNameCode distinguishes a duplicate target-group name from a
+// duplicate load-balancer name so each maps to its own AWS error code.
+func duplicateNameCode(err error) string {
+	if strings.Contains(err.Error(), "target group") {
+		return "DuplicateTargetGroupName"
+	}
+
+	return "DuplicateLoadBalancerName"
 }
 
 // notFoundCode picks the AWS-shaped error code from the error message. The
@@ -184,4 +298,15 @@ func notFoundCode(err error) string {
 	default:
 		return "ResourceNotFound"
 	}
+}
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "elasticloadbalancing" }
+
+// IAMChecks names the IAM action of a request from the form Action that
+// ServeHTTP dispatches on. An Action the handler does not know is authorized
+// as such and then answered with InvalidAction, so nothing runs.
+func (h *Handler) IAMChecks(r *http.Request, _ awsauthz.Scope) ([]awsauthz.Check, bool) {
+	return awsauthz.QueryChecks(r, h.IAMService())
 }

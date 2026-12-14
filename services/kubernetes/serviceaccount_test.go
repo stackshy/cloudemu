@@ -66,7 +66,7 @@ func TestServiceAccount_LifecycleAndPatch(t *testing.T) {
 
 	resp.Body.Close()
 
-	// List in namespace — should include "default" and "deployer".
+	// List in namespace: should include "default" and "deployer".
 	resp = do(t, http.MethodGet, base+"/api/v1/namespaces/default/serviceaccounts", nil)
 	var list corev1.ServiceAccountList
 	mustDecode(t, resp.Body, &list)
@@ -133,9 +133,10 @@ func TestServiceAccount_AllNamespacesList(t *testing.T) {
 	var list corev1.ServiceAccountList
 	mustDecode(t, resp.Body, &list)
 
-	// 3 bootstrap namespaces × 1 default SA = 3.
-	if len(list.Items) != 3 {
-		t.Fatalf("all-ns list: got %d items, want 3 bootstrap default SAs", len(list.Items))
+	// 4 bootstrap namespaces (default, kube-system, kube-public, kube-node-lease)
+	// × 1 auto-created default SA = 4.
+	if len(list.Items) != 4 {
+		t.Fatalf("all-ns list: got %d items, want 4 bootstrap default SAs", len(list.Items))
 	}
 }
 
@@ -152,7 +153,7 @@ func TestServiceAccount_ErrorPaths(t *testing.T) {
 
 	resp.Body.Close()
 
-	// Duplicate — "default" already exists in "default" namespace.
+	// Duplicate: "default" already exists in "default" namespace.
 	resp = do(t, http.MethodPost, base+"/api/v1/namespaces/default/serviceaccounts",
 		mustJSON(t, &corev1.ServiceAccount{ObjectMeta: metav1.ObjectMeta{Name: "default"}}))
 	if resp.StatusCode != http.StatusConflict {

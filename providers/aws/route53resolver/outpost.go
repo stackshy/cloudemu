@@ -115,9 +115,9 @@ func (m *Mock) DeleteOutpostResolver(_ context.Context, id string) (*driver.Outp
 	return &out, nil
 }
 
-func (m *Mock) ListOutpostResolvers(_ context.Context) ([]driver.OutpostResolver, error) {
+func (m *Mock) ListOutpostResolvers(_ context.Context, o driver.ListOptions) ([]driver.OutpostResolver, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.outposts.All(), cloneOutpost), nil
+	return paginate(sortedValues(m.outposts.All(), cloneOutpost), o, boundsDefault)
 }

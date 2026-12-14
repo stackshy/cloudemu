@@ -1,4 +1,4 @@
-// e2e_suite_storage_test.go — suite cell STORAGE/azure/portable.
+// e2e_suite_storage_test.go: suite cell STORAGE/azure/portable.
 //
 // Real-user-journey  tests that exercise the Azure Blob Storage mock
 // through the portable driver.Bucket API directly.
@@ -345,7 +345,7 @@ func TestPagination(t *testing.T) {
 }
 
 // TestDelimiterRollup verifies survey behavior: common prefixes
-// are rolled up but NOT paginated — the full prefix set is always returned.
+// are rolled up but NOT paginated: the full prefix set is always returned.
 func TestDelimiterRollup(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newMock()
@@ -380,11 +380,44 @@ func TestDelimiterRollup(t *testing.T) {
 		assert.Empty(t, res.Objects)
 	})
 
-	t.Run("prefixes not paginated even with MaxKeys 1", func(t *testing.T) {
+	t.Run("prefixes count toward maxresults and paginate with blobs", func(t *testing.T) {
+		// Merged stream sorted by name: "data/", "logs/", "root.txt". At
+		// MaxKeys=1 the first page is just the "data/" prefix, and the rest
+		// arrive over later pages with no dup or skip.
 		res, err := m.ListObjects(ctx, bucket, driver.ListOptions{Delimiter: "/", MaxKeys: 1})
 		require.NoError(t, err)
-		// full prefix set regardless of page size (documented mock behavior)
-		assert.Equal(t, []string{"data/", "logs/"}, res.CommonPrefixes)
+		assert.Equal(t, []string{"data/"}, res.CommonPrefixes)
+		assert.Empty(t, res.Objects)
+		require.True(t, res.IsTruncated)
+		require.NotEmpty(t, res.NextPageToken)
+
+		var (
+			prefixes []string
+			blobs    []string
+		)
+
+		prefixes = append(prefixes, res.CommonPrefixes...)
+
+		token := res.NextPageToken
+		for range 10 {
+			page, perr := m.ListObjects(ctx, bucket, driver.ListOptions{Delimiter: "/", MaxKeys: 1, PageToken: token})
+			require.NoError(t, perr)
+			prefixes = append(prefixes, page.CommonPrefixes...)
+
+			for _, o := range page.Objects {
+				blobs = append(blobs, o.Key)
+			}
+
+			if !page.IsTruncated {
+				assert.Empty(t, page.NextPageToken)
+				break
+			}
+
+			token = page.NextPageToken
+		}
+
+		assert.Equal(t, []string{"data/", "logs/"}, prefixes)
+		assert.Equal(t, []string{"root.txt"}, blobs)
 	})
 }
 
@@ -613,7 +646,7 @@ func TestVersioning(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, enabled)
 
-	// flag only — overwriting an object keeps exactly one copy (no history)
+	// flag only: overwriting an object keeps exactly one copy (no history)
 	require.NoError(t, m.PutObject(ctx, bucket, "k", []byte("v1"), "text/plain", nil))
 	require.NoError(t, m.PutObject(ctx, bucket, "k", []byte("v2"), "text/plain", nil))
 
@@ -905,14 +938,14 @@ func TestDataIsolation(t *testing.T) {
 	buf := []byte("original")
 	require.NoError(t, m.PutObject(ctx, bucket, "k", buf, "text/plain", nil))
 
-	// mutate the caller's buffer after Put — stored copy must be unaffected
+	// mutate the caller's buffer after Put: stored copy must be unaffected
 	copy(buf, "XXXXXXXX")
 
 	got, err := m.GetObject(ctx, bucket, "k")
 	require.NoError(t, err)
 	assert.Equal(t, []byte("original"), got.Data, "PutObject stores a defensive copy of data")
 
-	// mutate the returned buffer — stored copy must be unaffected
+	// mutate the returned buffer: stored copy must be unaffected
 	copy(got.Data, "YYYYYYYY")
 
 	got2, err := m.GetObject(ctx, bucket, "k")

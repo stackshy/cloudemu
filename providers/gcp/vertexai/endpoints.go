@@ -2,27 +2,65 @@ package vertexai
 
 import (
 	"context"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
+//nolint:gocritic // cfg is passed by value to match the by-value Create* convention across the driver.
 func (m *Mock) CreateEndpoint(_ context.Context, cfg driver.EndpointConfig) (*driver.Operation, *driver.Endpoint, error) {
 	now := m.now()
-	name := m.resName(cfg.Location, "endpoints", m.newID())
+	// Endpoints carry a client-chosen numeric id (endpointId query param); the
+	// server assigns one only when the caller omits it. Terraform reads the
+	// resource back at the id it supplied, so honoring endpointId is required.
+	name := m.projectResName(cfg.Project, cfg.Location, "endpoints", orID(cfg.EndpointID, m.newID()))
 	ep := &driver.Endpoint{
 		Name:         name,
 		DisplayName:  cfg.DisplayName,
 		Description:  cfg.Description,
+		Network:      cfg.Network,
 		TrafficSplit: map[string]int{},
 		Labels:       copyLabels(cfg.Labels),
 		CreateTime:   now,
 		UpdateTime:   now,
+		Etag:         m.newEtag(),
 	}
 	m.endpoints.Set(name, ep)
 	m.emitMetric("endpoint/count", 1, map[string]string{"location": orLocation(cfg.Location)})
 
 	return m.doneOp(cfg.Location, name), cloneEndpoint(ep), nil
+}
+
+func (m *Mock) PatchEndpoint(_ context.Context, name string, upd driver.EndpointUpdate) (*driver.Endpoint, error) {
+	ep, ok := m.endpoints.Get(name)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", name)
+	}
+
+	// Copy-then-Set: only fields the update mask named are touched.
+	updated := cloneEndpoint(ep)
+	if upd.DisplayName != nil {
+		updated.DisplayName = *upd.DisplayName
+	}
+
+	if upd.Description != nil {
+		updated.Description = *upd.Description
+	}
+
+	if upd.Network != nil {
+		updated.Network = *upd.Network
+	}
+
+	if upd.SetLabels {
+		updated.Labels = copyLabels(upd.Labels)
+	}
+
+	updated.UpdateTime = m.now()
+	updated.Etag = m.newEtag()
+	m.endpoints.Set(name, updated)
+
+	return cloneEndpoint(updated), nil
 }
 
 func (m *Mock) GetEndpoint(_ context.Context, name string) (*driver.Endpoint, error) {
@@ -63,8 +101,21 @@ func (m *Mock) DeployModel(_ context.Context, endpoint string, dm driver.Deploye
 		return nil, nil, errors.Newf(errors.NotFound, "endpoint %q not found", endpoint)
 	}
 
+	// The model being deployed must exist. Real Vertex AI rejects an unknown
+	// model resource with NOT_FOUND rather than deploying a dangling reference.
+	if dm.Model != "" {
+		base, _, _ := strings.Cut(dm.Model, "@")
+		if !m.models.Has(base) {
+			return nil, nil, errors.Newf(errors.NotFound, "model %q not found", dm.Model)
+		}
+	}
+
 	if dm.ID == "" {
 		dm.ID = m.newID()
+	}
+
+	if dm.CreateTime == "" {
+		dm.CreateTime = m.now()
 	}
 
 	// Deep-copy working set so the stored endpoint is never mutated in place.
@@ -138,13 +189,20 @@ func (m *Mock) Predict(_ context.Context, req driver.PredictRequest) (*driver.Pr
 		return nil, errors.Newf(errors.NotFound, "endpoint %q not found", req.Endpoint)
 	}
 
+	// Prediction requires at least one deployed model. Real Vertex AI returns
+	// FAILED_PRECONDITION when the endpoint has none.
+	if len(ep.DeployedModels) == 0 {
+		return nil, errors.Newf(errors.FailedPrecondition,
+			"Endpoint %q does not have any deployed models", req.Endpoint)
+	}
+
 	m.emitMetric("prediction/count", float64(len(req.Instances)), map[string]string{"endpoint": req.Endpoint})
 
-	resp := &driver.PredictResponse{Predictions: append([]any{}, req.Instances...)}
-	if len(ep.DeployedModels) > 0 {
-		resp.DeployedModelID = ep.DeployedModels[0].ID
-		resp.Model = ep.DeployedModels[0].Model
-		resp.ModelDisplayName = ep.DeployedModels[0].DisplayName
+	resp := &driver.PredictResponse{
+		Predictions:      append([]any{}, req.Instances...),
+		DeployedModelID:  ep.DeployedModels[0].ID,
+		Model:            ep.DeployedModels[0].Model,
+		ModelDisplayName: ep.DeployedModels[0].DisplayName,
 	}
 
 	return resp, nil

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
@@ -18,7 +19,7 @@ const sortDesc = "DESC"
 // the revision number (starting at 1).
 //
 //nolint:gocritic // in is passed by value to satisfy the driver.ECS interface; the copy is cheap for a mock.
-func (m *Mock) RegisterTaskDefinition(_ context.Context, in driver.RegisterTaskDefinitionInput) (*driver.TaskDefinition, error) {
+func (m *Mock) RegisterTaskDefinition(ctx context.Context, in driver.RegisterTaskDefinitionInput) (*driver.TaskDefinition, error) {
 	if in.Family == "" {
 		return nil, errors.New(errors.InvalidArgument, "family is required")
 	}
@@ -31,8 +32,9 @@ func (m *Mock) RegisterTaskDefinition(_ context.Context, in driver.RegisterTaskD
 	defer m.regMu.Unlock()
 
 	revision := m.nextRevision(in.Family)
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	td := &driver.TaskDefinition{
-		ARN:                     m.arn(fmt.Sprintf("task-definition/%s:%d", in.Family, revision)),
+		ARN:                     m.arnIn(region, fmt.Sprintf("task-definition/%s:%d", in.Family, revision)),
 		Family:                  in.Family,
 		Revision:                revision,
 		Status:                  statusActive,
@@ -143,6 +145,12 @@ func (m *Mock) nextRevision(family string) int {
 func (m *Mock) ListTaskDefinitions(
 	_ context.Context, familyPrefix, status, sortOrder string,
 ) ([]driver.TaskDefinition, error) {
+	// ECS filters to ACTIVE task definitions by default: deregistered (INACTIVE)
+	// revisions are hidden unless the caller explicitly asks for INACTIVE.
+	if status == "" {
+		status = statusActive
+	}
+
 	all := m.taskDefs.SortedValues()
 
 	out := make([]driver.TaskDefinition, 0, len(all))
@@ -233,12 +241,22 @@ func (m *Mock) DescribeTaskDefinition(_ context.Context, id string) (*driver.Tas
 	}
 
 	out := cloneTaskDef(td)
+	out.Tags = m.liveTags(td.ARN, td.Tags)
 
 	return &out, nil
 }
 
-// DeregisterTaskDefinition marks a task-definition revision INACTIVE.
+// DeregisterTaskDefinition marks a task-definition revision INACTIVE. Unlike
+// DescribeTaskDefinition, it requires an explicit revision: AWS rejects a bare
+// family name because it will not pick a revision to deregister on the caller's
+// behalf.
 func (m *Mock) DeregisterTaskDefinition(_ context.Context, id string) (*driver.TaskDefinition, error) {
+	if !taskDefHasRevision(id) {
+		return nil, apiErrf(errors.InvalidArgument, excClient,
+			"Deregister task definition: the task definition must be specified as a family and revision "+
+				"(family:revision) or full ARN. You must specify a revision.")
+	}
+
 	td, ok := m.resolveTaskDef(id)
 	if !ok {
 		return nil, apiErrf(errors.NotFound, excClient, "task definition %q not found", id)
@@ -253,6 +271,18 @@ func (m *Mock) DeregisterTaskDefinition(_ context.Context, id string) (*driver.T
 	out := cloneTaskDef(&updated)
 
 	return &out, nil
+}
+
+// taskDefHasRevision reports whether id names a specific revision, either
+// "family:revision" or an ARN whose "task-definition/family:revision" segment
+// carries a revision. A bare family name has no revision.
+func taskDefHasRevision(id string) bool {
+	key := id
+	if strings.Contains(id, "task-definition/") {
+		key = id[strings.LastIndex(id, "task-definition/")+len("task-definition/"):]
+	}
+
+	return strings.Contains(key, ":")
 }
 
 // resolveTaskDef looks up a task definition by family, family:revision, or ARN.
@@ -274,8 +304,8 @@ func (m *Mock) resolveTaskDef(id string) (*driver.TaskDefinition, bool) {
 // (INACTIVE) definition when referenced by an explicit family:revision or ARN;
 // real ECS refuses to run new tasks from such a definition, so launch paths use
 // this instead. A missing definition is a not-found ClientException; a resolved
-// but INACTIVE one is an InvalidParameter ClientException (it exists, it's just
-// not runnable). Bare-family lookups are unaffected — latestActive already skips
+// but INACTIVE one is an InvalidParameter ClientException (it exists, it's
+// not runnable). Bare-family lookups are unaffected; latestActive already skips
 // INACTIVE revisions.
 func (m *Mock) resolveLaunchableTaskDef(id string) (*driver.TaskDefinition, error) {
 	td, ok := m.resolveTaskDef(id)

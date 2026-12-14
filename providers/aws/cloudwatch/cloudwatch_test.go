@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -245,6 +247,14 @@ func TestSetAlarmState(t *testing.T) {
 		err := m.SetAlarmState(ctx, "nope", "OK", "")
 		assertError(t, err, true)
 	})
+
+	t.Run("invalid state", func(t *testing.T) {
+		err := m.SetAlarmState(ctx, "a1", "BOGUS", "x")
+		assertEqual(t, true, cerrors.IsInvalidArgument(err))
+
+		alarms, _ := m.DescribeAlarms(ctx, []string{"a1"})
+		assertEqual(t, "ALARM", alarms[0].State)
+	})
 }
 
 func TestAlarmAutoEvaluation(t *testing.T) {
@@ -316,7 +326,7 @@ func TestAlarmEvaluationOperators(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			result := evaluateComparison(tc.value, tc.operator, tc.thresh)
+			result := alarmeval.EvaluateComparison(tc.value, tc.operator, tc.thresh)
 			assertEqual(t, tc.expect, result)
 		})
 	}

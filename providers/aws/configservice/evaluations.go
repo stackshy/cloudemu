@@ -44,7 +44,7 @@ func (m *Mock) ResultTokenForRule(ruleName string) (string, bool) {
 // PutEvaluations records evaluations reported by a custom rule and rolls the
 // rule's aggregate compliance up from them. The resultToken is a large opaque
 // token the emulator issued for a rule (at create time or via
-// StartConfigRulesEvaluation) — never the rule name. An unknown or malformed
+// StartConfigRulesEvaluation); it is never the rule name. An unknown or malformed
 // token is an InvalidResultTokenException. Returns any evaluations that failed
 // (always empty here). In testMode nothing is persisted (real Config behavior).
 func (m *Mock) PutEvaluations(
@@ -76,10 +76,18 @@ func (m *Mock) PutEvaluations(
 		return nil, invalidResultToken(resultToken)
 	}
 
+	now := m.now()
+
+	for i := range evals {
+		if evals[i].OrderingTimestamp.IsZero() {
+			evals[i].OrderingTimestamp = now
+		}
+	}
+
 	rd.mu.Lock()
 	rd.evals = append(rd.evals, evals...)
 	rd.rule.Compliance = rollUpCompliance(rd.evals)
-	rd.rule.LastSuccessfulEval = m.now()
+	rd.rule.LastSuccessfulEval = now
 	rd.mu.Unlock()
 
 	return nil, nil
@@ -143,6 +151,10 @@ func (m *Mock) PutExternalEvaluation(_ context.Context, ruleName string, eval dr
 	rd, ok := m.rules.Get(ruleName)
 	if !ok {
 		return noSuchConfigRule(ruleName)
+	}
+
+	if eval.OrderingTimestamp.IsZero() {
+		eval.OrderingTimestamp = m.now()
 	}
 
 	rd.mu.Lock()
@@ -244,7 +256,7 @@ func (m *Mock) GetComplianceSummaryByConfigRule(_ context.Context) (compliant, n
 }
 
 // GetComplianceSummaryByResourceType tallies compliant vs non-compliant
-// resources (synthesized from recorded PutResourceConfig items — all counted as
+// resources (synthesized from recorded PutResourceConfig items; all counted as
 // compliant unless an evaluation marks them otherwise).
 func (m *Mock) GetComplianceSummaryByResourceType(
 	_ context.Context, resourceTypes []string,

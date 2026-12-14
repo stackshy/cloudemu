@@ -1,6 +1,7 @@
 package elasticache
 
 import (
+	"context"
 	"encoding/xml"
 	"net/http"
 
@@ -31,6 +32,13 @@ type createCacheSubnetGroupResponse struct {
 	Metadata responseMetadata       `xml:"ResponseMetadata"`
 }
 
+type modifyCacheSubnetGroupResponse struct {
+	XMLName  xml.Name               `xml:"ModifyCacheSubnetGroupResponse"`
+	Xmlns    string                 `xml:"xmlns,attr"`
+	Result   cacheSubnetGroupResult `xml:"ModifyCacheSubnetGroupResult"`
+	Metadata responseMetadata       `xml:"ResponseMetadata"`
+}
+
 type cacheSubnetGroupsList struct {
 	CacheSubnetGroups []cacheSubnetGroupXML `xml:"CacheSubnetGroups>CacheSubnetGroup"`
 }
@@ -49,7 +57,7 @@ type deleteCacheSubnetGroupResponse struct {
 }
 
 // subnetGroups reports whether the configured driver models cache subnet
-// groups — an AWS-only resource, so a driver for another cloud legitimately
+// groups. They are an AWS-only resource, so a driver for another cloud legitimately
 // does not.
 func (h *Handler) subnetGroups() (cachedriver.SubnetGroups, bool) {
 	sg, ok := h.cache.(cachedriver.SubnetGroups)
@@ -58,13 +66,39 @@ func (h *Handler) subnetGroups() (cachedriver.SubnetGroups, bool) {
 }
 
 func (h *Handler) createCacheSubnetGroup(w http.ResponseWriter, r *http.Request) {
+	h.writeSubnetGroup(w, r, cachedriver.SubnetGroups.CreateCacheSubnetGroup, func(x cacheSubnetGroupXML) any {
+		return createCacheSubnetGroupResponse{
+			Xmlns:    Namespace,
+			Result:   cacheSubnetGroupResult{CacheSubnetGroup: x},
+			Metadata: responseMetadata{RequestID: awsquery.RequestID},
+		}
+	})
+}
+
+func (h *Handler) modifyCacheSubnetGroup(w http.ResponseWriter, r *http.Request) {
+	h.writeSubnetGroup(w, r, cachedriver.SubnetGroups.ModifyCacheSubnetGroup, func(x cacheSubnetGroupXML) any {
+		return modifyCacheSubnetGroupResponse{
+			Xmlns:    Namespace,
+			Result:   cacheSubnetGroupResult{CacheSubnetGroup: x},
+			Metadata: responseMetadata{RequestID: awsquery.RequestID},
+		}
+	})
+}
+
+// writeSubnetGroup runs a create or modify call with the request's subnet
+// group fields and writes the group in the response built by wrap.
+func (h *Handler) writeSubnetGroup(
+	w http.ResponseWriter, r *http.Request,
+	call func(cachedriver.SubnetGroups, context.Context, cachedriver.SubnetGroupConfig) (*cachedriver.SubnetGroup, error),
+	wrap func(cacheSubnetGroupXML) any,
+) {
 	store, ok := h.subnetGroups()
 	if !ok {
 		writeUnsupported(w, "cache subnet groups")
 		return
 	}
 
-	sg, err := store.CreateCacheSubnetGroup(r.Context(), cachedriver.SubnetGroupConfig{
+	sg, err := call(store, r.Context(), cachedriver.SubnetGroupConfig{
 		Name:        r.Form.Get("CacheSubnetGroupName"),
 		Description: r.Form.Get("CacheSubnetGroupDescription"),
 		SubnetIDs:   awsquery.ListStrings(r.Form, "SubnetIds.SubnetIdentifier"),
@@ -74,11 +108,7 @@ func (h *Handler) createCacheSubnetGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	awsquery.WriteXMLResponse(w, createCacheSubnetGroupResponse{
-		Xmlns:    Namespace,
-		Result:   cacheSubnetGroupResult{CacheSubnetGroup: toCacheSubnetGroupXML(sg)},
-		Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
+	awsquery.WriteXMLResponse(w, wrap(toCacheSubnetGroupXML(sg)))
 }
 
 //nolint:dupl // per-resource describe pattern; the sibling reads the other collection
@@ -148,7 +178,7 @@ func toCacheSubnetGroupXML(sg *cachedriver.SubnetGroup) cacheSubnetGroupXML {
 // writeUnsupported reports a capability this driver does not implement.
 //
 // The code is InvalidAction because that is what the service answers for an
-// operation it does not serve — and because a caller matching on the code sees
+// operation it does not serve, and because a caller matching on the code sees
 // this, not the message. Routing it through the generic error mapping would
 // have produced InvalidParameterValue while the message claimed otherwise.
 func writeUnsupported(w http.ResponseWriter, what string) {

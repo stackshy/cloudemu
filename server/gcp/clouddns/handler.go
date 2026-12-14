@@ -10,19 +10,22 @@
 //
 // Coverage (v1 REST):
 //
-//	POST   /dns/v1/projects/{p}/managedZones                        — Create zone
-//	GET    /dns/v1/projects/{p}/managedZones/{z}                    — Get zone
-//	GET    /dns/v1/projects/{p}/managedZones                        — List zones
-//	DELETE /dns/v1/projects/{p}/managedZones/{z}                    — Delete zone
-//	POST   /dns/v1/projects/{p}/managedZones/{z}/changes           — Apply record additions/deletions
-//	GET    /dns/v1/projects/{p}/managedZones/{z}/rrsets            — List record sets
+//	POST   /dns/v1/projects/{p}/managedZones                        : Create zone
+//	GET    /dns/v1/projects/{p}/managedZones/{z}                    : Get zone
+//	GET    /dns/v1/projects/{p}/managedZones                        : List zones
+//	DELETE /dns/v1/projects/{p}/managedZones/{z}                    : Delete zone
+//	POST   /dns/v1/projects/{p}/managedZones/{z}/changes           : Apply record additions/deletions
+//	GET    /dns/v1/projects/{p}/managedZones/{z}/rrsets            : List record sets
 package clouddns
 
 import (
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
@@ -39,23 +42,56 @@ const (
 	minZonesCollectionParts = 3 // [projects, {p}, managedZones]
 	restZoneResource        = 1 // [{zone}]
 	restZoneSubCollection   = 2 // [{zone}, changes|rrsets]
+	restZoneSubResource     = 3 // [{zone}, changes, {changeId}]
 )
 
 // Handler serves dns.googleapis.com v1 requests against a dns driver.
 type Handler struct {
-	dns       dnsdriver.DNS
-	changeSeq atomic.Uint64
+	dns dnsdriver.DNS
+	// opSeq numbers managed-zone Operations (patch/update). It is independent of
+	// per-zone change ids, which are sequential within a zone's change log.
+	opSeq atomic.Uint64
+
+	// changes records applied changes per driver zone id so changes.list/get can
+	// replay them. Cloud DNS keeps this change log itself; the dns driver models
+	// only the end state, so the wire layer owns it. Change ids are the change's
+	// index within this per-zone log. Guarded by mu.
+	mu      sync.Mutex
+	changes map[string][]changeJSON
+
+	// applyMu serializes changes.create's validate-then-apply span and
+	// managedZones.delete's empty-check-then-delete span, both against
+	// concurrent callers and against each other. The dns driver has no
+	// multi-key transaction primitive, so Changes.create's atomic
+	// all-or-nothing semantics, and delete's refusal on a non-empty zone,
+	// only hold if no other wire-layer mutation can land in the window between
+	// a handler's validation read and its apply. Distinct from mu, which only
+	// guards the change-log slice: holding this lock across a call that
+	// (via recordChange) also takes mu would self-deadlock.
+	applyMu sync.Mutex
+
+	iam gcpiam.Store
 }
 
 // New returns a Cloud DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
-	return &Handler{dns: d}
+	return &Handler{dns: d, changes: make(map[string][]changeJSON), iam: resourceiam.New()}
+}
+
+// SetIAMStore makes the handler keep managed zone policies in s, the store
+// shared with the other GCP handlers.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+
+// zoneResource is the IAM resource name of the route's managed zone.
+func zoneResource(rt route) string {
+	return "projects/" + rt.project + "/managedZones/" + rt.zone
 }
 
 type route struct {
-	project string
-	zone    string // managed zone name; empty for the collection
-	sub     string // "changes" or "rrsets"; empty for a bare zone
+	project  string
+	zone     string // managed zone name; empty for the collection
+	sub      string // "changes" or "rrsets"; empty for a bare zone
+	changeID string // change id; only set for [{zone}, changes, {changeId}]
 }
 
 // parseRoute extracts the components of a Cloud DNS v1 path.
@@ -83,12 +119,18 @@ func parseRoute(urlPath string) (route, bool) {
 		rt.sub = rest[1]
 
 		return rt, true
+	case restZoneSubResource:
+		rt.zone = rest[0]
+		rt.sub = rest[1]
+		rt.changeID = rest[2]
+
+		return rt, true
 	default:
 		return route{}, false
 	}
 }
 
-// Matches claims /dns/v1/projects/{p}/managedZones[...] paths — a distinct URL
+// Matches claims /dns/v1/projects/{p}/managedZones[...] paths, a distinct URL
 // space from the /v1/projects/ family (Firestore, IAM, Secret Manager, …), so
 // registration order relative to them is unconstrained. Registered before the
 // GCS fallback for consistency with the other GCP handlers.
@@ -133,24 +175,47 @@ func (h *Handler) serveZoneCollection(w http.ResponseWriter, r *http.Request, rt
 
 // serveZone dispatches /managedZones/{z} resource requests.
 func (h *Handler) serveZone(w http.ResponseWriter, r *http.Request, rt route) {
+	if zone, verb := gcpiam.SplitVerb(rt.zone); verb != "" {
+		rt.zone = zone
+		if _, err := h.resolveZoneID(r.Context(), rt.project, rt.zone); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+
+		gcpiam.Serve(w, r, verb, zoneResource(rt), h.iam)
+
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		h.getZone(w, r, rt)
 	case http.MethodDelete:
 		h.deleteZone(w, r, rt)
+	case http.MethodPatch, http.MethodPut:
+		h.patchZone(w, r, rt)
 	default:
 		writeUnsupported(w)
 	}
 }
 
-// serveChanges dispatches /managedZones/{z}/changes requests.
+// serveChanges dispatches /managedZones/{z}/changes[/{changeId}] requests.
 func (h *Handler) serveChanges(w http.ResponseWriter, r *http.Request, rt route) {
-	if r.Method != http.MethodPost {
-		writeUnsupported(w)
-		return
-	}
+	switch {
+	case rt.changeID != "":
+		if r.Method != http.MethodGet {
+			writeUnsupported(w)
+			return
+		}
 
-	h.createChange(w, r, rt)
+		h.getChange(w, r, rt)
+	case r.Method == http.MethodPost:
+		h.createChange(w, r, rt)
+	case r.Method == http.MethodGet:
+		h.listChanges(w, r, rt)
+	default:
+		writeUnsupported(w)
+	}
 }
 
 // serveRRSets dispatches /managedZones/{z}/rrsets requests.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -192,7 +193,7 @@ func TestRestoreBackupInPlace(t *testing.T) {
 	requireNoError(t, err)
 
 	// Restoring in place keeps the target's identity but adopts the backup's
-	// engine/version/storage — and does NOT create a new instance.
+	// engine/version/storage, and does NOT create a new instance.
 	restored, err := m.RestoreBackup(ctx, "target", "snap1")
 	requireNoError(t, err)
 	assertEqual(t, "target", restored.ID)
@@ -292,6 +293,74 @@ func TestSubResourcesRequireInstance(t *testing.T) {
 	}
 }
 
+func TestUpdateDatabase(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "inst", Engine: "POSTGRES_15"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	if _, err := m.CreateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "inst", Name: "app"}); err != nil {
+		t.Fatalf("CreateDatabase: %v", err)
+	}
+
+	updated, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{
+		Server: "inst", Name: "app", Charset: "LATIN1", Collation: "en_US.ISO8859-1",
+	})
+	requireNoError(t, err)
+	assertEqual(t, "LATIN1", updated.Charset)
+	assertEqual(t, "en_US.ISO8859-1", updated.Collation)
+
+	got, err := m.GetDatabase(ctx, "inst", "app")
+	requireNoError(t, err)
+	assertEqual(t, "LATIN1", got.Charset)
+	assertEqual(t, "en_US.ISO8859-1", got.Collation)
+
+	if _, err := m.UpdateDatabase(ctx, rdsdriver.DatabaseConfig{Server: "inst", Name: "ghost"}); err == nil {
+		t.Error("UpdateDatabase on missing database: expected error")
+	}
+}
+
+func TestInstanceSettingsRoundTrip(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	created, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID:               "s",
+		Engine:           "POSTGRES_15",
+		MultiAZ:          true,
+		GCPDatabaseFlags: `[{"name":"max_connections","value":"100"}]`,
+		GCPBackupConfig:  `{"enabled":true}`,
+		GCPIPConfig:      `{"ipv4Enabled":true}`,
+	})
+	requireNoError(t, err)
+	assertEqual(t, true, created.MultiAZ)
+
+	got, err := m.DescribeInstances(ctx, []string{"s"})
+	requireNoError(t, err)
+	assertEqual(t, true, got[0].MultiAZ)
+	assertEqual(t, `[{"name":"max_connections","value":"100"}]`, got[0].GCPDatabaseFlags)
+	assertEqual(t, `{"enabled":true}`, got[0].GCPBackupConfig)
+	assertEqual(t, `{"ipv4Enabled":true}`, got[0].GCPIPConfig)
+
+	falseVal := false
+
+	if _, err := m.ModifyInstance(ctx, "s", rdsdriver.ModifyInstanceInput{
+		MultiAZ:          &falseVal,
+		GCPDatabaseFlags: `[{"name":"work_mem","value":"64MB"}]`,
+	}); err != nil {
+		t.Fatalf("ModifyInstance: %v", err)
+	}
+
+	after, err := m.DescribeInstances(ctx, []string{"s"})
+	requireNoError(t, err)
+	assertEqual(t, false, after[0].MultiAZ)
+	assertEqual(t, `[{"name":"work_mem","value":"64MB"}]`, after[0].GCPDatabaseFlags)
+	// Untouched blobs are preserved (patch merges).
+	assertEqual(t, `{"enabled":true}`, after[0].GCPBackupConfig)
+}
+
 func TestCloneAndCascade(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -353,7 +422,7 @@ func TestCloudSQLReplicaAndFailoverActions(t *testing.T) {
 		t.Error("PromoteReplica on a non-replica: expected FailedPrecondition")
 	}
 
-	// Create a replica of i, then promote it — it detaches and the primary
+	// Create a replica of i, then promote it: it detaches and the primary
 	// loses it from its replica list.
 	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID: "r", Engine: "POSTGRES_15", MasterInstanceName: "i",
@@ -410,16 +479,75 @@ func TestDeleteInstanceUnlinksReplicas(t *testing.T) {
 		t.Errorf("master still lists a deleted replica: %v", got[0].ReadReplicaTargets)
 	}
 
-	// Deleting the master clears the source pointer on its surviving replica.
+	// A master with a live read replica cannot be deleted; real Cloud SQL requires
+	// the replicas be promoted or removed first rather than orphaning them.
 	mk("replica2", "master")
 
-	if err := m.DeleteInstance(ctx, "master"); err != nil {
-		t.Fatalf("DeleteInstance master: %v", err)
+	err := m.DeleteInstance(ctx, "master")
+	if err == nil {
+		t.Fatal("DeleteInstance master with a live replica: expected FailedPrecondition")
 	}
 
-	got, _ = m.DescribeInstances(ctx, []string{"replica2"})
-	if got[0].ReadReplicaSource != "" {
-		t.Errorf("replica still points at a deleted master: %q", got[0].ReadReplicaSource)
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("DeleteInstance master: got %v, want FailedPrecondition", err)
+	}
+
+	// Promoting the replica detaches it, after which the master deletes cleanly.
+	if err := m.PromoteReplica(ctx, "replica2"); err != nil {
+		t.Fatalf("PromoteReplica replica2: %v", err)
+	}
+
+	if err := m.DeleteInstance(ctx, "master"); err != nil {
+		t.Fatalf("DeleteInstance master after promote: %v", err)
+	}
+}
+
+func TestStopInstanceReplicaGuards(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	mk := func(id, master string) {
+		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: id, Engine: "POSTGRES_15", MasterInstanceName: master,
+		}); err != nil {
+			t.Fatalf("CreateInstance %q: %v", id, err)
+		}
+	}
+
+	mk("primary", "")
+	mk("replica", "primary")
+
+	// A primary that still has a replica cannot be stopped.
+	if err := m.StopInstance(ctx, "primary"); err == nil {
+		t.Fatal("StopInstance on a primary with a replica: expected FailedPrecondition")
+	} else if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("StopInstance primary: got %v, want FailedPrecondition", err)
+	}
+
+	// A read replica cannot be stopped on its own.
+	if err := m.StopInstance(ctx, "replica"); err == nil {
+		t.Fatal("StopInstance on a read replica: expected FailedPrecondition")
+	} else if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("StopInstance replica: got %v, want FailedPrecondition", err)
+	}
+
+	// The primary is still RUNNABLE after the rejected stops.
+	got, _ := m.DescribeInstances(ctx, []string{"primary"})
+	if got[0].State != rdsdriver.StateAvailable {
+		t.Fatalf("primary state = %q, want %q", got[0].State, rdsdriver.StateAvailable)
+	}
+
+	// Promote the replica, then the primary stops and starts cleanly.
+	if err := m.PromoteReplica(ctx, "replica"); err != nil {
+		t.Fatalf("PromoteReplica: %v", err)
+	}
+
+	if err := m.StopInstance(ctx, "primary"); err != nil {
+		t.Fatalf("StopInstance primary after promote: %v", err)
+	}
+
+	if err := m.StartInstance(ctx, "primary"); err != nil {
+		t.Fatalf("StartInstance primary: %v", err)
 	}
 }
 
@@ -449,8 +577,8 @@ func TestSubResourceCRUDCoverage(t *testing.T) {
 		t.Fatalf("CreateUser: %v", err)
 	}
 
-	if got, err := m.GetUser(ctx, "inst", "u1"); err != nil || got.Name != "u1" {
-		t.Fatalf("GetUser: %+v %v", got, err)
+	if got, err := m.GetUser(ctx, "inst", "u1"); err != nil || got.Name != "u1" || got.Password != "p1" {
+		t.Fatalf("GetUser: %+v %v (want password p1)", got, err)
 	}
 
 	if us, err := m.ListUsers(ctx, "inst"); err != nil || len(us) != 1 {
@@ -459,6 +587,12 @@ func TestSubResourceCRUDCoverage(t *testing.T) {
 
 	if _, err := m.UpdateUser(ctx, rdsdriver.UserConfig{Instance: "inst", Name: "u1", Host: "%", Password: "p2"}); err != nil {
 		t.Fatalf("UpdateUser: %v", err)
+	}
+
+	// The password change must actually be applied, not a silent no-op that
+	// returns success while leaving the credential unchanged.
+	if got, err := m.GetUser(ctx, "inst", "u1"); err != nil || got.Password != "p2" {
+		t.Fatalf("after UpdateUser password = %q (%v), want p2", got.Password, err)
 	}
 
 	if _, err := m.UpdateUser(ctx, rdsdriver.UserConfig{Instance: "inst", Name: "ghost", Host: "%"}); err == nil {
@@ -559,6 +693,49 @@ func TestDescribeInstancesResultDoesNotAliasStore(t *testing.T) {
 
 	if _, ok := reread[0].Tags["injected"]; ok {
 		t.Error("store Tags aliased: injected key leaked into store")
+	}
+}
+
+// TestDescribeSnapshotsOrderIsDeterministic guards against DescribeSnapshots
+// iterating the raw memstore map (random Go iteration order) instead of a
+// sorted view. Backup runs are inserted in a non-lexicographic order so a
+// stray return to map iteration would surface intermittently rather than
+// deterministically, but the correct behavior (sorted by id) must hold on
+// every call.
+func TestDescribeSnapshotsOrderIsDeterministic(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "src", Engine: "POSTGRES_15"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	for _, id := range []string{"snap-c", "snap-a", "snap-d", "snap-b"} {
+		if _, err := m.CreateSnapshot(ctx, rdsdriver.SnapshotConfig{ID: id, InstanceID: "src"}); err != nil {
+			t.Fatalf("CreateSnapshot %q: %v", id, err)
+		}
+	}
+
+	want := []string{"snap-a", "snap-b", "snap-c", "snap-d"}
+
+	for attempt := 0; attempt < 5; attempt++ {
+		snaps, err := m.DescribeSnapshots(ctx, nil, "src")
+		requireNoError(t, err)
+
+		if len(snaps) != len(want) {
+			t.Fatalf("attempt %d: got %d snapshots, want %d", attempt, len(snaps), len(want))
+		}
+
+		for i, snap := range snaps {
+			if snap.ID != want[i] {
+				got := make([]string, len(snaps))
+				for j, s := range snaps {
+					got[j] = s.ID
+				}
+
+				t.Fatalf("attempt %d: snapshot order = %v, want %v", attempt, got, want)
+			}
+		}
 	}
 }
 

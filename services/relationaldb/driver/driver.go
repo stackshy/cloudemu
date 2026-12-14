@@ -1,13 +1,18 @@
 // Package driver defines the interface for relational-database service
 // implementations (RDS, Cloud SQL, Azure SQL, …). The shape covers the lifecycle
 // of a managed DB server (instance) plus the Aurora-style cluster grouping and
-// snapshot/restore operations. It does not model the SQL surface itself —
+// snapshot/restore operations. It does not model the SQL surface itself;
 // connection-string consumers are expected to point at a real engine.
 package driver
 
 import (
 	"context"
+	"errors"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Lifecycle states. Mirrors the AWS RDS terminology since RDS is the
@@ -31,12 +36,45 @@ const (
 	SnapshotAvailable = "available"
 )
 
+// Azure Flexible Server high-availability modes. These map directly onto the
+// Azure MySQL/PostgreSQL Flexible Server properties.highAvailability.mode enum.
+const (
+	HAModeDisabled      = "Disabled"
+	HAModeSameZone      = "SameZone"
+	HAModeZoneRedundant = "ZoneRedundant"
+)
+
+// HAEnabled reports whether an HA mode designates an active standby replica
+// (SameZone or ZoneRedundant). It is the single source of truth for deriving
+// MultiAZ and the HA (2x) cost signal from a mode string.
+func HAEnabled(mode string) bool {
+	return mode == HAModeSameZone || mode == HAModeZoneRedundant
+}
+
+// ValidHAMode reports whether mode is an accepted highAvailability.mode value.
+// The empty string is valid: it means "not specified" (no HA change on an
+// update, HA disabled on a create). Any other non-enum value is rejected, so a
+// caller sending a bogus mode gets the same 400 real Azure returns.
+func ValidHAMode(mode string) bool {
+	switch mode {
+	case "", HAModeDisabled, HAModeSameZone, HAModeZoneRedundant:
+		return true
+	default:
+		return false
+	}
+}
+
 // InstanceConfig configures a managed database instance.
 type InstanceConfig struct {
-	ID                   string
-	Engine               string // "mysql", "postgres", "aurora-mysql", "aurora-postgresql", …
-	EngineVersion        string
-	InstanceClass        string // "db.t3.micro", …
+	ID            string
+	Engine        string // "mysql", "postgres", "aurora-mysql", "aurora-postgresql", …
+	EngineVersion string
+	InstanceClass string // "db.t3.micro", …
+	// SKUTier is the Azure Flexible Server compute tier
+	// ("Burstable"/"GeneralPurpose"/"MemoryOptimized") that pairs with
+	// InstanceClass (the compute SKU name) to form the ARM sku object. It is an
+	// Azure Flexible Server concept; empty for AWS/GCP, which have no tier split.
+	SKUTier              string
 	AllocatedStorage     int    // GiB
 	StorageType          string // "gp2", "io1", …
 	MasterUsername       string
@@ -51,6 +89,47 @@ type InstanceConfig struct {
 	OptionGroupName      string
 	ClusterID            string // empty for standalone, set for Aurora cluster members
 	AvailabilityZone     string
+	// Location is the Azure region a managed server lives in (the ARM top-level
+	// "location"). It is distinct from AvailabilityZone, which on Azure Flexible
+	// Servers carries the compute zone id ("1"/"2"/"3"). Empty for AWS/GCP, which
+	// derive region from the endpoint/self-link.
+	Location string
+	// PreferredBackupWindow/PreferredMaintenanceWindow are AWS RDS
+	// CreateDBInstance attributes; empty means "use the provider's default",
+	// mirroring how AllocatedStorage/StorageType/InstanceClass above are
+	// already defaulted. Other engines leave them empty.
+	PreferredBackupWindow      string
+	PreferredMaintenanceWindow string
+	// BackupRetentionPeriod is the AWS RDS CreateDBInstance attribute. Unlike
+	// the two window fields above, 0 is a meaningful explicit value (it
+	// disables automated backups; terraform-provider-aws's schema default is
+	// 0), so it cannot be treated as "unset". Real RDS defaults it to 1 only
+	// when the caller omits the parameter entirely: the wire layer, which can
+	// see whether the parameter was present, applies that default before this
+	// field is set. Other engines leave it zero/unused.
+	BackupRetentionPeriod int
+	// AutoMinorVersionUpgrade is the AWS RDS CreateDBInstance attribute (real RDS
+	// defaults it to true when the caller omits it: the wire layer, which can
+	// see whether the parameter was present, applies that default before this
+	// field is set). Other engines leave it false/unused.
+	AutoMinorVersionUpgrade bool
+	// StorageEncrypted requests encryption-at-rest on the instance's storage
+	// (AWS RDS StorageEncrypted); false for engines with no such flag.
+	StorageEncrypted bool
+	// KmsKeyId is the KMS key protecting an encrypted instance (AWS RDS
+	// KmsKeyId). When StorageEncrypted is set and this is empty, RDS fills in
+	// the account's default key; empty for unencrypted instances / other engines.
+	KmsKeyID string
+	// DeletionProtection guards a standalone instance from deletion while set
+	// (AWS RDS DeletionProtection); defaults to false. For Aurora, protection is
+	// managed at the cluster level, so this stays false on member instances.
+	DeletionProtection bool
+	// HighAvailabilityMode is the Azure Flexible Server HA mode
+	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty for engines with no such
+	// concept. StandbyAvailabilityZone is the zone the standby replica runs in
+	// when HA is enabled. Both drive the HA (2x) cost a discoverer prices on.
+	HighAvailabilityMode    string
+	StandbyAvailabilityZone string
 	// ElasticPoolID is the Azure SQL elastic pool a database belongs to (the
 	// pool's ARM resource ID); empty for standalone databases and non-Azure
 	// engines.
@@ -59,21 +138,64 @@ type InstanceConfig struct {
 	// primary (Cloud SQL creates replicas via a normal insert with this field);
 	// empty for a standalone primary.
 	MasterInstanceName string
-	Tags               map[string]string
+	// GCPDatabaseFlags / GCPBackupConfig / GCPIPConfig carry the Cloud SQL
+	// settings sub-objects (databaseFlags, backupConfiguration, ipConfiguration)
+	// as opaque JSON so they round-trip on Insert->Get. They are a Cloud SQL-only
+	// concern; AWS RDS and Redshift never set or read them.
+	GCPDatabaseFlags string
+	GCPBackupConfig  string
+	GCPIPConfig      string
+	// GCPSettingsExtra carries every other Cloud SQL settings sub-field the wire
+	// layer does not model explicitly (maintenanceWindow, insightsConfig,
+	// locationPreference, connectorEnforcement, passwordValidationPolicy, …) as one
+	// opaque JSON object, so they all round-trip on Insert->Get without the wire
+	// layer modeling each. Cloud SQL-only; AWS RDS / Redshift never set it.
+	GCPSettingsExtra string
+	// GCPStorageAutoResize is the Cloud SQL settings.storageAutoResize flag, which
+	// defaults to true on a real instance. A pointer so an omitted field means
+	// "use the default" (true) rather than false; Cloud SQL-only, ignored by
+	// AWS RDS / Redshift.
+	GCPStorageAutoResize *bool
+	// AzureFlex carries the Azure Flexible Server storage and backup toggles;
+	// an empty field means "use the service default". Other engines ignore it.
+	AzureFlex AzureFlexOptions
+	Tags      map[string]string
+	// Scope records where the resource lives (Azure subscription/resource
+	// group). Zero for AWS/GCP and unscoped portable callers.
+	Scope scope.Scope
+}
+
+// AzureFlexOptions are the Azure Database for MySQL Flexible Server
+// EnableStatusEnum toggles ("Enabled"/"Disabled") under properties.storage
+// (autoGrow, autoIoScaling, logOnDisk) and properties.backup
+// (geoRedundantBackup).
+type AzureFlexOptions struct {
+	StorageAutoGrow      string `json:"storageAutoGrow,omitempty"`
+	StorageAutoIOScaling string `json:"storageAutoIoScaling,omitempty"`
+	StorageLogOnDisk     string `json:"storageLogOnDisk,omitempty"`
+	GeoRedundantBackup   string `json:"geoRedundantBackup,omitempty"`
 }
 
 // Instance describes a managed database instance.
 type Instance struct {
-	ID                   string
-	ARN                  string
-	Engine               string
-	EngineVersion        string
-	InstanceClass        string
-	AllocatedStorage     int
-	StorageType          string
-	MasterUsername       string
-	DBName               string
-	Endpoint             string
+	ID            string
+	ARN           string
+	Engine        string
+	EngineVersion string
+	InstanceClass string
+	// SKUTier echoes the Azure Flexible Server compute tier
+	// ("Burstable"/"GeneralPurpose"/"MemoryOptimized") on read; it pairs with
+	// InstanceClass to reconstruct the ARM sku object. Empty for AWS/GCP.
+	SKUTier          string
+	AllocatedStorage int
+	StorageType      string
+	MasterUsername   string
+	DBName           string
+	Endpoint         string
+	// ConnectionName is the GCP Cloud SQL "project:region:id" identifier used in
+	// connection strings and by the Auth Proxy. It is empty for AWS/Azure, which
+	// have no such concept; those providers carry the reachable host in Endpoint.
+	ConnectionName       string
 	Port                 int
 	State                string
 	MultiAZ              bool
@@ -84,14 +206,68 @@ type Instance struct {
 	OptionGroupName      string
 	ClusterID            string
 	AvailabilityZone     string
-	ElasticPoolID        string
-	CreatedAt            time.Time
-	Tags                 map[string]string
+	// Location is the Azure region the server lives in (ARM top-level "location"),
+	// echoed on read. It is distinct from AvailabilityZone (the Azure Flexible
+	// Server compute zone id). Empty for AWS/GCP.
+	Location string
+	// The fields below echo AWS RDS DBInstance attributes on read. They default
+	// to their zero value for engines (Azure/GCP) that have no such concept.
+	// DbiResourceId is the immutable region-unique resource id (db-XXXX...).
+	// CACertificateIdentifier is the server CA cert id (e.g. rds-ca-rsa2048-g1).
+	DbiResourceID              string
+	BackupRetentionPeriod      int
+	PreferredBackupWindow      string
+	PreferredMaintenanceWindow string
+	CACertificateIdentifier    string
+	Iops                       int
+	// AutoMinorVersionUpgrade echoes the AWS RDS DBInstance attribute; false for
+	// engines with no such concept.
+	AutoMinorVersionUpgrade bool
+	StorageEncrypted        bool
+	// KmsKeyId echoes the KMS key protecting an encrypted instance (AWS RDS
+	// KmsKeyId) on read; empty for unencrypted instances / other engines.
+	KmsKeyID           string
+	DeletionProtection bool
+	// HighAvailabilityMode / StandbyAvailabilityZone echo the Azure Flexible
+	// Server HA configuration on read; empty for engines with no HA concept.
+	HighAvailabilityMode    string
+	StandbyAvailabilityZone string
+	ElasticPoolID           string
+	CreatedAt               time.Time
+	Tags                    map[string]string
 	// ReadReplicaSource is the identifier of the primary this instance
 	// replicates from; empty for a primary. ReadReplicaTargets lists the
 	// replica identifiers reading from this instance.
 	ReadReplicaSource  string
 	ReadReplicaTargets []string
+	// PendingModifiedValues holds the deferrable ModifyDBInstance changes that
+	// have been requested with ApplyImmediately=false but not yet applied. It is
+	// nil when nothing is pending (AWS RDS DBInstance.PendingModifiedValues).
+	PendingModifiedValues *PendingModifiedValues
+	// GCPDatabaseFlags / GCPBackupConfig / GCPIPConfig echo the Cloud SQL
+	// settings sub-objects (databaseFlags, backupConfiguration, ipConfiguration)
+	// as opaque JSON so they round-trip on read. Empty for AWS RDS / Redshift,
+	// which never set or read them.
+	GCPDatabaseFlags string
+	GCPBackupConfig  string
+	GCPIPConfig      string
+	// GCPSettingsExtra echoes every other Cloud SQL settings sub-field the wire
+	// layer does not model explicitly (maintenanceWindow, insightsConfig,
+	// locationPreference, connectorEnforcement, …) as one opaque JSON object so
+	// they round-trip on read. Empty for AWS RDS / Redshift.
+	GCPSettingsExtra string
+	// GCPStorageAutoResize echoes the Cloud SQL settings.storageAutoResize flag on
+	// read. It is resolved to a concrete value on create (defaulting to true),
+	// so a Get always reports it. False/unused for AWS RDS / Redshift.
+	GCPStorageAutoResize bool
+	// AzureFlex echoes the Azure Flexible Server storage and backup toggles,
+	// resolved to concrete values on create. Zero for other engines.
+	AzureFlex AzureFlexOptions
+	// Scope records where the resource lives (Azure subscription/resource
+	// group), echoed from the InstanceConfig it was created with. Zero for
+	// AWS/GCP and unscoped portable callers: Scope.Matches treats a zero
+	// Scope as visible under any filter.
+	Scope scope.Scope
 }
 
 // ModifyInstanceInput holds modifiable instance (and cluster) attributes.
@@ -99,7 +275,11 @@ type Instance struct {
 // apply to instances; DBClusterParameterGroupName applies to clusters (the
 // same input type backs ModifyInstance and ModifyCluster).
 type ModifyInstanceInput struct {
-	InstanceClass               string
+	InstanceClass string
+	// SKUTier updates the Azure Flexible Server compute tier
+	// ("Burstable"/"GeneralPurpose"/"MemoryOptimized"); empty means "no change".
+	// Other engines ignore it.
+	SKUTier                     string
 	AllocatedStorage            int
 	EngineVersion               string
 	MasterUserPassword          string
@@ -108,7 +288,156 @@ type ModifyInstanceInput struct {
 	OptionGroupName             string
 	DBClusterParameterGroupName string
 	ElasticPoolID               string
-	Tags                        map[string]string
+	// MinimalTLSVersion / PublicNetworkAccess / RestrictOutboundNetworkAccess
+	// update the Azure SQL logical-server properties on a PATCH; empty means "no
+	// change". Other engines ignore them.
+	MinimalTLSVersion             string
+	PublicNetworkAccess           string
+	RestrictOutboundNetworkAccess string
+	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
+	// nil means "no change". NewInstanceID renames the instance (and its ARN).
+	NewInstanceID              string
+	BackupRetentionPeriod      int
+	PreferredBackupWindow      string
+	PreferredMaintenanceWindow string
+	StorageType                string
+	Iops                       int
+	DeletionProtection         *bool
+	// IAMDatabaseAuthenticationEnabled toggles the AWS RDS DBCluster IAM database
+	// authentication attribute on ModifyDBCluster; nil means "no change". Cluster
+	// scope only (Aurora/Neptune/DocumentDB); instances ignore it.
+	IAMDatabaseAuthenticationEnabled *bool
+	// AutoMinorVersionUpgrade updates the AWS RDS DBInstance attribute; nil means
+	// "no change". Other engines ignore it.
+	AutoMinorVersionUpgrade *bool
+	// HighAvailabilityMode updates the Azure Flexible Server HA mode
+	// ("Disabled"/"SameZone"/"ZoneRedundant"); empty means "no change".
+	// StandbyAvailabilityZone updates the standby replica's zone when HA is
+	// enabled; it is cleared automatically when HA is disabled.
+	HighAvailabilityMode    string
+	StandbyAvailabilityZone string
+	// NodeType / NumberOfNodes / ClusterType are Redshift resize inputs on
+	// ModifyCluster (empty / zero means "no change"); RDS/Aurora ignore them.
+	// ClusterType is "single-node" | "multi-node"; single-node forces one node.
+	NodeType      string
+	NumberOfNodes int
+	ClusterType   string
+	// Port changes the Redshift cluster endpoint port and NewClusterID renames the
+	// cluster (ModifyCluster Port / NewClusterIdentifier); zero / empty means "no
+	// change". RDS/Aurora ignore them.
+	Port         int
+	NewClusterID string
+	// AutomatedSnapshotRetentionPeriod is the Redshift ModifyCluster retention
+	// input; nil means "no change". A pointer (not a plain int) because 0 is a
+	// valid value that disables automated snapshots, distinct from "not sent".
+	// RDS/Aurora ignore it (they use BackupRetentionPeriod). Redshift's
+	// PreferredMaintenanceWindow reuses the shared field above.
+	AutomatedSnapshotRetentionPeriod *int
+	// VPCSecurityGroups / ClusterSecurityGroups are the Redshift ModifyCluster
+	// VpcSecurityGroupIds / ClusterSecurityGroups inputs; a nil slice means "no
+	// change" so a modify that touches an unrelated field never drops the
+	// cluster's existing security-group associations. RDS/Aurora ignore them
+	// (they use the shared VPCSecurityGroups on ClusterConfig/Cluster directly
+	// at create time). Redshift-only.
+	VPCSecurityGroups     []string
+	ClusterSecurityGroups []string
+	// AllowVersionUpgrade / PubliclyAccessible / Encrypted are Redshift
+	// ModifyCluster inputs; nil means "no change" (false is a valid, distinct
+	// value from "not sent"). Redshift-only.
+	AllowVersionUpgrade *bool
+	PubliclyAccessible  *bool
+	Encrypted           *bool
+	// MaintenanceTrackName / ElasticIP are the Redshift ModifyCluster
+	// MaintenanceTrackName / ElasticIp inputs; empty means "no change".
+	// Redshift-only.
+	MaintenanceTrackName string
+	ElasticIP            string
+	// GCPDatabaseFlags / GCPBackupConfig / GCPIPConfig update the Cloud SQL
+	// settings sub-objects (opaque JSON); empty means "no change". Cloud SQL-only;
+	// RDS/Redshift ignore them.
+	GCPDatabaseFlags string
+	GCPBackupConfig  string
+	GCPIPConfig      string
+	// GCPSettingsExtra updates the opaque JSON object of Cloud SQL settings
+	// sub-fields the wire layer does not model explicitly (maintenanceWindow,
+	// insightsConfig, locationPreference, connectorEnforcement, …); empty means
+	// "no change". Cloud SQL-only; RDS/Redshift ignore it.
+	GCPSettingsExtra string
+	// GCPSettingsExtraMerge selects how GCPSettingsExtra is applied. On a PATCH
+	// (merge=true) the incoming sub-fields are overlaid per-key onto the stored
+	// blob so siblings the patch does not name survive; on a PUT (merge=false)
+	// GCPSettingsExtra wholesale replaces the stored blob (omitted keys drop).
+	GCPSettingsExtraMerge bool
+	// GCPStorageAutoResize updates the Cloud SQL settings.storageAutoResize flag; a
+	// nil pointer means "no change". Cloud SQL-only; RDS/Redshift ignore it.
+	GCPStorageAutoResize *bool
+	// AzureFlex updates the Azure Flexible Server storage and backup toggles;
+	// an empty field means "no change". Other engines ignore it.
+	AzureFlex AzureFlexOptions
+	Tags      map[string]string
+	// ApplyImmediately controls when the deferrable changes above take effect
+	// (AWS RDS ModifyDBInstance ApplyImmediately, default false). When true the
+	// target fields are updated on the instance now and PendingModifiedValues is
+	// cleared; when false the requested-but-not-yet-applied deferrable changes
+	// are recorded in Instance.PendingModifiedValues and the current values stay
+	// unchanged until the next maintenance window. Non-AWS engines ignore it.
+	ApplyImmediately bool
+	// AllowMajorVersionUpgrade (AWS RDS ModifyDBInstance / ModifyDBCluster)
+	// permits an EngineVersion change to a different major version. Without it
+	// a major upgrade is rejected with ErrInvalidParameterCombination.
+	AllowMajorVersionUpgrade bool
+}
+
+// ErrInvalidParameterCombination marks a request whose parameters are valid
+// individually but not together (AWS InvalidParameterCombination, HTTP 400).
+// Use errors.Is to detect it.
+var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
+
+// ParameterCombinationError carries the human-readable message of an
+// ErrInvalidParameterCombination failure.
+type ParameterCombinationError struct{ Message string }
+
+// NewParameterCombinationError returns an error matching
+// ErrInvalidParameterCombination under errors.Is.
+func NewParameterCombinationError(msg string) error {
+	return &ParameterCombinationError{Message: msg}
+}
+
+func (e *ParameterCombinationError) Error() string { return e.Message }
+
+// Is reports whether target is ErrInvalidParameterCombination.
+func (*ParameterCombinationError) Is(target error) bool {
+	return target == ErrInvalidParameterCombination
+}
+
+// MaskedPassword is the placeholder RDS echoes for a pending master-password
+// change; the real password is never surfaced on a read.
+const MaskedPassword = "****"
+
+// PendingModifiedValues records the deferrable ModifyDBInstance changes that are
+// scheduled but not yet applied (ApplyImmediately=false). Each field is set only
+// when the requested value actually differs from the instance's current value,
+// mirroring real AWS which omits no-op changes. It is an AWS RDS concept; other
+// engines leave it nil.
+type PendingModifiedValues struct {
+	InstanceClass    string
+	AllocatedStorage int
+	EngineVersion    string
+	// MasterUserPassword is always MaskedPassword ("****") when a password
+	// change is pending; the plaintext is never echoed.
+	MasterUserPassword    string
+	BackupRetentionPeriod int
+	MultiAZ               *bool
+	Iops                  int
+	StorageType           string
+}
+
+// IsEmpty reports whether no deferrable change is pending, so callers can store
+// a nil PendingModifiedValues (which reads as absent) instead of an empty one.
+func (p *PendingModifiedValues) IsEmpty() bool {
+	return p.InstanceClass == "" && p.AllocatedStorage == 0 && p.EngineVersion == "" &&
+		p.MasterUserPassword == "" && p.BackupRetentionPeriod == 0 && p.MultiAZ == nil &&
+		p.Iops == 0 && p.StorageType == ""
 }
 
 // ClusterConfig configures an Aurora-style cluster. Members are added by
@@ -124,7 +453,70 @@ type ClusterConfig struct {
 	VPCSecurityGroups           []string
 	SubnetGroupName             string
 	DBClusterParameterGroupName string
-	Tags                        map[string]string
+	// BackupRetentionPeriod / PreferredBackupWindow are AWS RDS DBCluster create
+	// inputs shared by Aurora and DocumentDB/Neptune. The provider fills the
+	// documented defaults (retention 1; an assigned backup window) when unset so a
+	// read round-trips like real AWS. Zero/empty for non-AWS engines.
+	BackupRetentionPeriod int
+	PreferredBackupWindow string
+	// EngineMode is the AWS Aurora engine mode ("provisioned"/"serverless");
+	// empty defaults to "provisioned". StorageEncrypted / AllocatedStorage echo
+	// the corresponding create inputs. All default to zero for non-AWS engines.
+	EngineMode       string
+	StorageEncrypted bool
+	// KmsKeyId is the KMS key protecting an encrypted Aurora cluster (AWS RDS
+	// DBCluster KmsKeyId). When StorageEncrypted is set and this is empty, RDS
+	// fills in the account's default key; empty for unencrypted clusters.
+	KmsKeyID         string
+	AllocatedStorage int
+	// DeletionProtection guards an Aurora DB cluster from deletion while set; it
+	// echoes the AWS RDS DBCluster attribute and defaults to false. Zero for
+	// non-AWS engines.
+	DeletionProtection bool
+	// IAMDatabaseAuthenticationEnabled maps to the AWS RDS DBCluster
+	// EnableIAMDatabaseAuthentication create input (Aurora/Neptune/DocumentDB).
+	// Defaults to false; echoed on read so Terraform's
+	// iam_database_authentication_enabled does not drift.
+	IAMDatabaseAuthenticationEnabled bool
+	// Redshift-specific create inputs carried on the shared config (following the
+	// Azure HighAvailabilityMode precedent); zero for RDS/Aurora/Azure/GCP.
+	NodeType           string
+	NumberOfNodes      int
+	Encrypted          bool
+	PubliclyAccessible bool
+	AvailabilityZone   string
+	// AutomatedSnapshotRetentionPeriod is the number of days Redshift retains
+	// automatic snapshots (AWS default 1; 0 disables them). PreferredMaintenanceWindow
+	// is the weekly UTC window Redshift schedules maintenance in (AWS assigns one
+	// when unset). Both are Redshift-specific; zero for RDS/Aurora/Azure/GCP.
+	AutomatedSnapshotRetentionPeriod int
+	PreferredMaintenanceWindow       string
+	// ClusterSecurityGroups / AllowVersionUpgrade / MaintenanceTrackName /
+	// ElasticIP are further Redshift-specific create inputs carried on the
+	// shared config; zero for RDS/Aurora/Azure/GCP. AllowVersionUpgrade is a
+	// pointer only on the create input so the provider can fill the documented
+	// AWS default (true) when the caller omits it.
+	ClusterSecurityGroups []string
+	AllowVersionUpgrade   *bool
+	MaintenanceTrackName  string
+	ElasticIP             string
+	// IAMRoles / DefaultIAMRoleARN are the Redshift CreateCluster IamRoles and
+	// DefaultIamRoleArn inputs; empty for RDS/Aurora/Azure/GCP.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
+	// Location is the Azure region an Azure SQL logical server lives in (ARM
+	// top-level "location"). Empty for AWS/GCP.
+	Location string
+	Tags     map[string]string
+	// Scope records where an Azure SQL logical server lives (subscription/
+	// resource group). Zero for AWS/GCP and unscoped portable callers.
+	Scope scope.Scope
+	// MinimalTLSVersion / PublicNetworkAccess / RestrictOutboundNetworkAccess are
+	// Azure SQL logical-server inputs; empty means the request omitted them, so
+	// the Azure SQL provider fills the documented default. Empty for AWS/GCP.
+	MinimalTLSVersion             string
+	PublicNetworkAccess           string
+	RestrictOutboundNetworkAccess string
 }
 
 // Cluster describes an Aurora-style database cluster.
@@ -143,8 +535,90 @@ type Cluster struct {
 	VPCSecurityGroups           []string
 	SubnetGroupName             string
 	DBClusterParameterGroupName string
-	CreatedAt                   time.Time
-	Tags                        map[string]string
+	// BackupRetentionPeriod / PreferredBackupWindow echo the AWS RDS DBCluster
+	// attributes on read (Aurora and DocumentDB/Neptune). AWS assigns a retention
+	// of 1 and a backup window when the create omits them, so Terraform's matching
+	// schema values (backup_retention_period default 1; a computed backup window)
+	// do not drift. Zero/empty for non-AWS engines.
+	BackupRetentionPeriod int
+	PreferredBackupWindow string
+	// EngineMode / DbClusterResourceId / AllocatedStorage / StorageEncrypted /
+	// AvailabilityZones echo AWS Aurora DBCluster attributes on read; they
+	// default to zero for non-AWS engines.
+	EngineMode          string
+	DBClusterResourceID string
+	AllocatedStorage    int
+	StorageEncrypted    bool
+	// KmsKeyId echoes the KMS key protecting an encrypted Aurora cluster (AWS
+	// RDS DBCluster KmsKeyId) on read; empty for unencrypted clusters.
+	KmsKeyID          string
+	AvailabilityZones []string
+	// DeletionProtection guards the cluster from deletion while set; echoes the
+	// AWS RDS DBCluster attribute and defaults to false for non-AWS engines.
+	DeletionProtection bool
+	// IAMDatabaseAuthenticationEnabled echoes the AWS RDS DBCluster
+	// IAMDatabaseAuthenticationEnabled attribute (Aurora/Neptune/DocumentDB) on
+	// read; defaults to false for non-AWS engines.
+	IAMDatabaseAuthenticationEnabled bool
+	// NodeType / NumberOfNodes / Encrypted / PubliclyAccessible /
+	// AvailabilityZone / VpcID are Redshift-specific cluster attributes carried
+	// on the shared struct (Azure HighAvailabilityMode precedent); zero for
+	// RDS/Aurora/Azure/GCP.
+	NodeType           string
+	NumberOfNodes      int
+	Encrypted          bool
+	PubliclyAccessible bool
+	AvailabilityZone   string
+	VpcID              string
+	// AutomatedSnapshotRetentionPeriod / PreferredMaintenanceWindow echo the
+	// Redshift cluster attributes on read so Terraform's matching schema values
+	// (retention default 1; a computed maintenance window) do not drift. Zero for
+	// RDS/Aurora/Azure/GCP.
+	AutomatedSnapshotRetentionPeriod int
+	PreferredMaintenanceWindow       string
+	// ClusterSecurityGroups / AllowVersionUpgrade / MaintenanceTrackName /
+	// ElasticIP echo the corresponding Redshift cluster attributes on read, so
+	// a value set at create or by ModifyCluster round-trips instead of always
+	// reporting a hardcoded default. Zero for RDS/Aurora/Azure/GCP.
+	ClusterSecurityGroups []string
+	AllowVersionUpgrade   bool
+	MaintenanceTrackName  string
+	ElasticIP             string
+	// IAMRoles are the IAM role ARNs associated with a Redshift cluster
+	// (ClusterIamRoles on describe) and DefaultIAMRoleARN is the one of them
+	// marked as the cluster default. Empty for non-Redshift engines.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
+	// Location is the Azure region an Azure SQL logical server lives in (ARM
+	// top-level "location"), echoed on read. Empty for AWS/GCP.
+	Location  string
+	CreatedAt time.Time
+	Tags      map[string]string
+	// AssociatedRoles are the IAM roles associated with an Aurora DB cluster for
+	// integrations such as S3 import/export, Lambda, or Comprehend (AWS RDS
+	// DBCluster AssociatedRoles). Empty for non-AWS engines and clusters without
+	// role associations.
+	AssociatedRoles []DBClusterRole
+	// Scope records where an Azure SQL logical server lives (subscription/
+	// resource group). Zero for AWS/GCP and unscoped portable callers.
+	Scope scope.Scope
+	// MinimalTLSVersion / PublicNetworkAccess / RestrictOutboundNetworkAccess
+	// echo Azure SQL logical-server properties on read (minimalTlsVersion,
+	// publicNetworkAccess, restrictOutboundNetworkAccess). Azure SQL only; empty
+	// for AWS/GCP. Azure fills documented defaults ("1.2", "Enabled", "Disabled")
+	// on a create that omits them, so a read round-trips like real Azure SQL.
+	MinimalTLSVersion             string
+	PublicNetworkAccess           string
+	RestrictOutboundNetworkAccess string
+}
+
+// DBClusterRole is an IAM role associated with an Aurora DB cluster (AWS RDS
+// DBClusterRole). FeatureName names the integration the role authorizes (e.g.
+// "s3Import"); Status reports the association state (ACTIVE/PENDING/INVALID).
+type DBClusterRole struct {
+	RoleARN     string
+	FeatureName string
+	Status      string
 }
 
 // SnapshotConfig configures an instance snapshot.
@@ -165,6 +639,31 @@ type Snapshot struct {
 	State            string
 	CreatedAt        time.Time
 	Tags             map[string]string
+	// The fields below capture the source instance's shape at snapshot time, so a
+	// restore is a self-contained point-in-time image, matching real RDS ("the
+	// target database is created from the source database restore point with most
+	// of the source's original configuration") rather than a live lookup of a
+	// source instance that may since have been deleted. They are empty on
+	// snapshots created before this capture existed; restore falls back to a live
+	// source-instance lookup in that case.
+	MasterUsername string
+	DBName         string
+	Port           int
+	// SourceDBSnapshotIdentifier is the AWS RDS DBSnapshot attribute that "only
+	// has a value in the case of a cross-account or cross-Region copy" (per the
+	// AWS API docs). cloudemu models only same-account/same-region copies, so
+	// this stays empty on every snapshot, including ones made by CopyDBSnapshot.
+	SourceDBSnapshotIdentifier string
+	// InstanceClass / StorageType / Iops capture the source instance's shape at
+	// snapshot time so RestoreInstanceFromSnapshot can reproduce it, matching the
+	// AWS RestoreDBInstanceFromDBSnapshot docs: DBInstanceClass "Default: The
+	// same DBInstanceClass as the original DB instance" and Iops "If this
+	// parameter isn't specified, the IOPS value is taken from the backup."
+	// Empty/zero on snapshots created before this capture existed; restore falls
+	// back to a live source-instance lookup in that case.
+	InstanceClass string
+	StorageType   string
+	Iops          int
 }
 
 // ClusterSnapshotConfig configures a cluster snapshot.
@@ -172,6 +671,9 @@ type ClusterSnapshotConfig struct {
 	ID        string
 	ClusterID string
 	Tags      map[string]string
+	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
+	// in days (-1 keeps it forever). Nil means omitted, which is -1.
+	ManualSnapshotRetentionPeriod *int
 }
 
 // ClusterSnapshot describes a cluster snapshot.
@@ -182,8 +684,41 @@ type ClusterSnapshot struct {
 	Engine        string
 	EngineVersion string
 	State         string
-	CreatedAt     time.Time
-	Tags          map[string]string
+	// NodeType / NumberOfNodes / Encrypted / TotalBackupSizeInMegaBytes echo the
+	// AWS Redshift snapshot attributes on read (copied from the source cluster);
+	// zero for RDS/Aurora/Azure/GCP cluster snapshots.
+	NodeType      string
+	NumberOfNodes int
+	Encrypted     bool
+	// KmsKeyID is the KMS key protecting an encrypted Redshift snapshot, copied
+	// from the source cluster at snapshot time so a restore preserves the
+	// encryption key (AWS Redshift Snapshot KmsKeyId). Empty for unencrypted
+	// snapshots and for RDS/Aurora/Azure/GCP cluster snapshots.
+	KmsKeyID                   string
+	TotalBackupSizeInMegaBytes float64
+	// MasterUsername / DatabaseName capture the source cluster's admin user and
+	// database at snapshot time so a Redshift restore is a self-contained image
+	// (the restored cluster reads them back). Empty for RDS/Aurora/Azure/GCP.
+	MasterUsername string
+	DatabaseName   string
+	CreatedAt      time.Time
+	Tags           map[string]string
+	// ManualSnapshotRetentionPeriod is the Redshift manual snapshot retention
+	// in days; -1 keeps it forever. Zero is never valid and reads as -1 (rows
+	// saved before the field existed). Unused outside Redshift.
+	ManualSnapshotRetentionPeriod int
+	// ManualSnapshotRemainingDays is the days left before a Redshift manual
+	// snapshot passes its retention period. Worked out on read, never stored,
+	// and nil when the snapshot is kept forever.
+	ManualSnapshotRemainingDays *int `json:"-"`
+	// AllocatedStorage / EngineMode capture the source cluster's shape at
+	// snapshot time so RestoreDBClusterFromSnapshot can reproduce it instead of
+	// leaving the restored cluster with the Go zero value. Zero/empty on
+	// snapshots created before this capture existed; restore falls back to the
+	// same defaults CreateCluster applies. AllocatedStorage is RDS/Aurora-only
+	// (echoes the AWS Aurora DBCluster attribute); zero for Redshift.
+	AllocatedStorage int
+	EngineMode       string
 }
 
 // RestoreInstanceInput configures restoring an instance from a snapshot.
@@ -191,14 +726,42 @@ type RestoreInstanceInput struct {
 	NewInstanceID string
 	SnapshotID    string
 	InstanceClass string
-	Tags          map[string]string
+	// SKUTier is the Azure Flexible Server compute tier for the restored server;
+	// empty falls back to the provider default. Unused by AWS/GCP.
+	SKUTier string
+	// Port overrides the restored instance's connection port. Zero means "no
+	// override": AWS falls back to the same port as the original DB instance
+	// the snapshot was taken from, not the engine default.
+	Port int
+	Tags map[string]string
+	// AutoMinorVersionUpgrade is the AWS RDS RestoreDBInstanceFromDBSnapshot
+	// attribute; real RDS defaults it to true when the caller omits it: the
+	// wire layer, which can see whether the parameter was present, applies
+	// that default before this field is set (mirroring InstanceConfig's field
+	// of the same name).
+	AutoMinorVersionUpgrade bool
+	MultiAZ                 bool
+	PubliclyAccessible      bool
+	DeletionProtection      bool
+	// SubnetGroupName is the AWS RDS RestoreDBInstanceFromDBSnapshot
+	// DBSubnetGroupName attribute; empty means the account/region default VPC.
+	SubnetGroupName string
+	// StorageType / Iops override the snapshot-captured values when set. Real
+	// RDS docs: Iops "If this parameter isn't specified, the IOPS value is
+	// taken from the backup."
+	StorageType string
+	Iops        int
 }
 
 // RestoreClusterInput configures restoring a cluster from a snapshot.
 type RestoreClusterInput struct {
 	NewClusterID string
 	SnapshotID   string
-	Tags         map[string]string
+	// KmsKeyID overrides the encryption key on the restored cluster. When empty,
+	// the restored cluster inherits the snapshot's KmsKeyId (AWS Redshift
+	// RestoreFromClusterSnapshot KmsKeyId). Zero for RDS/Aurora/Azure/GCP.
+	KmsKeyID string
+	Tags     map[string]string
 }
 
 // RelationalDB is the interface that relational-database providers must satisfy.
@@ -248,16 +811,22 @@ type SubnetGroupConfig struct {
 	Name        string
 	Description string
 	SubnetIDs   []string
+	Tags        map[string]string
 }
 
-// SubnetGroups is an OPTIONAL capability. Subnet groups are an AWS concept —
-// Azure and GCP place managed databases with vnet integration instead — so
+// SubnetGroups is an OPTIONAL capability. Subnet groups are an AWS concept;
+// Azure and GCP place managed databases with vnet integration instead, so
 // this is deliberately kept out of the RelationalDB interface and discovered
 // by type assertion. Drivers that do not implement it answer InvalidAction,
 // which is the truthful response for a cloud that has no such resource.
 type SubnetGroups interface {
 	CreateDBSubnetGroup(ctx context.Context, cfg SubnetGroupConfig) (*SubnetGroup, error)
 	DescribeDBSubnetGroups(ctx context.Context, names []string) ([]SubnetGroup, error)
+	// ModifyDBSubnetGroup replaces the group's subnet membership (real RDS
+	// ModifyDBSubnetGroup requires SubnetIds) and optionally its description
+	// (empty means "no change", mirroring real RDS leaving it as-is when
+	// omitted).
+	ModifyDBSubnetGroup(ctx context.Context, name string, subnetIDs []string, description string) (*SubnetGroup, error)
 	DeleteDBSubnetGroup(ctx context.Context, name string) error
 }
 
@@ -267,12 +836,41 @@ type DatabaseConfig struct {
 	Name      string
 	Charset   string
 	Collation string
+	// Location is the Azure region the database lives in (ARM top-level
+	// "location"); Tags are the ARM resource tags. Both round-trip on read.
+	Location string
+	Tags     map[string]string
 	// SKUName / SKUTier are the database compute SKU (e.g. "GP_Gen5_2" /
-	// "GeneralPurpose") and ZoneRedundant is the HA flag — cost inputs a
+	// "GeneralPurpose") and ZoneRedundant is the HA flag: cost inputs a
 	// discoverer reads from an Azure SQL database's sku / properties.
-	SKUName       string
-	SKUTier       string
+	SKUName string
+	SKUTier string
+	// SKUCapacity is the vCore/DTU count on an Azure SQL database SKU
+	// (sku.capacity). Optional: zero means unset, so a request that omits it
+	// carries no capacity. Only the Azure SQL provider populates it.
+	SKUCapacity   int
 	ZoneRedundant bool
+	// ElasticPoolID is the Azure SQL elastic pool this database belongs to (a
+	// bare pool name or a full ARM resource ID); empty for a standalone
+	// database. Set via properties.elasticPoolId on the ARM request body.
+	ElasticPoolID string
+	// CreateMode selects how the database is provisioned (Azure SQL
+	// properties.createMode). Empty / "Default" is a new empty database, while
+	// "Copy" and "PointInTimeRestore" provision a new, independent database
+	// seeded from an existing source database named by SourceDatabaseID. Other
+	// providers leave it empty.
+	CreateMode string
+	// SourceDatabaseID is the source a Copy / PointInTimeRestore create derives
+	// from: a full ARM database resource ID (".../servers/{s}/databases/{d}")
+	// or a bare database name on the same server. Ignored for a Default create.
+	SourceDatabaseID string
+	// MaxSizeBytes / BackupStorageRedundancy / ReadScale are Azure SQL database
+	// inputs (properties.maxSizeBytes, requestedBackupStorageRedundancy,
+	// readScale). Zero/empty means the request omitted them, so the Azure SQL
+	// provider fills the documented default. Other providers leave them zero.
+	MaxSizeBytes            int64
+	BackupStorageRedundancy string
+	ReadScale               string
 }
 
 // Database is a logical database hosted by a managed server (Azure MySQL /
@@ -283,11 +881,29 @@ type Database struct {
 	Charset   string
 	Collation string
 	ARN       string
+	// Location is the Azure region the database lives in (ARM top-level
+	// "location"); Tags are the ARM resource tags. Both echoed on read.
+	Location string
+	Tags     map[string]string
 	// SKUName / SKUTier / ZoneRedundant are echoed on read for cost discovery
 	// (Azure SQL database sku.name + properties.currentSku / zoneRedundant).
-	SKUName       string
-	SKUTier       string
+	SKUName string
+	SKUTier string
+	// SKUCapacity echoes the vCore/DTU count on read (sku.capacity /
+	// properties.currentSku.capacity); zero when unset. Azure SQL only.
+	SKUCapacity   int
 	ZoneRedundant bool
+	// ElasticPoolID echoes the elastic pool this database belongs to on read
+	// (properties.elasticPoolId); empty for a standalone database.
+	ElasticPoolID string
+	// MaxSizeBytes / BackupStorageRedundancy / ReadScale echo Azure SQL database
+	// properties on read (maxSizeBytes, requestedBackupStorageRedundancy /
+	// currentBackupStorageRedundancy, readScale). Azure SQL only; zero/empty for
+	// AWS/GCP. Azure fills documented defaults (32 GB, "Geo", "Disabled") on a
+	// create that omits them, so a read round-trips like real Azure SQL.
+	MaxSizeBytes            int64
+	BackupStorageRedundancy string
+	ReadScale               string
 }
 
 // Databases is an OPTIONAL capability for managing the logical databases inside
@@ -298,6 +914,88 @@ type Databases interface {
 	GetDatabase(ctx context.Context, server, name string) (*Database, error)
 	ListDatabases(ctx context.Context, server string) ([]Database, error)
 	DeleteDatabase(ctx context.Context, server, name string) error
+}
+
+// DatabaseUpdater is an OPTIONAL capability for updating a logical database's
+// charset/collation (Cloud SQL databases.update / databases.patch), discovered
+// by type assertion. Kept separate from Databases so providers that only expose
+// create/get/list/delete are unaffected.
+type DatabaseUpdater interface {
+	UpdateDatabase(ctx context.Context, cfg DatabaseConfig) (*Database, error)
+}
+
+// Transparent-data-encryption states, matching Microsoft.Sql's
+// TransparentDataEncryptionState. Azure SQL databases are encrypted at rest by
+// default, so a freshly created database reports TDEStateEnabled.
+const (
+	TDEStateEnabled  = "Enabled"
+	TDEStateDisabled = "Disabled"
+)
+
+// TransparentDataEncryptionConfig sets a logical database's TDE state.
+type TransparentDataEncryptionConfig struct {
+	Server   string
+	Database string
+	State    string
+}
+
+// TransparentDataEncryption is a logical database's transparent-data-encryption
+// configuration. Azure models it as a single "current" sub-resource of the
+// database, so it is keyed by (server, database) and carries just the state.
+type TransparentDataEncryption struct {
+	Server   string
+	Database string
+	State    string
+}
+
+// TransparentDataEncryptions is an OPTIONAL Azure SQL capability, discovered by
+// type assertion. It exposes the database transparentDataEncryption/current
+// sub-resource (set/get/list). A TDE record is materialized as Enabled when a
+// database is created, so a database always has one. Drivers that do not
+// implement it answer InvalidAction.
+type TransparentDataEncryptions interface {
+	SetTransparentDataEncryption(
+		ctx context.Context, cfg TransparentDataEncryptionConfig,
+	) (*TransparentDataEncryption, error)
+	GetTransparentDataEncryption(ctx context.Context, server, database string) (*TransparentDataEncryption, error)
+	ListTransparentDataEncryption(ctx context.Context, server, database string) ([]TransparentDataEncryption, error)
+}
+
+// ShortTermRetentionPolicy is a database's backupShortTermRetentionPolicies/
+// default: point-in-time restore retention and differential backup interval.
+type ShortTermRetentionPolicy struct {
+	Server                    string
+	Database                  string
+	RetentionDays             int
+	DiffBackupIntervalInHours int
+}
+
+// LongTermRetentionPolicy is a database's backupLongTermRetentionPolicies/
+// default. Retentions are ISO-8601 durations, stored verbatim.
+type LongTermRetentionPolicy struct {
+	Server           string
+	Database         string
+	WeeklyRetention  string
+	MonthlyRetention string
+	YearlyRetention  string
+	WeekOfYear       int
+}
+
+// DatabaseRetentionPolicies is an OPTIONAL Azure SQL capability, discovered by
+// type assertion. Every database has both policies; a database that never set
+// one reports the Azure default.
+type DatabaseRetentionPolicies interface {
+	SetShortTermRetention(ctx context.Context, p *ShortTermRetentionPolicy) (*ShortTermRetentionPolicy, error)
+	GetShortTermRetention(ctx context.Context, server, database string) (*ShortTermRetentionPolicy, error)
+	SetLongTermRetention(ctx context.Context, p *LongTermRetentionPolicy) (*LongTermRetentionPolicy, error)
+	GetLongTermRetention(ctx context.Context, server, database string) (*LongTermRetentionPolicy, error)
+}
+
+// ServerConnectionPolicies is an OPTIONAL Azure SQL capability: a server's
+// connectionPolicies/default connection type (Default, Proxy or Redirect).
+type ServerConnectionPolicies interface {
+	SetConnectionPolicy(ctx context.Context, server, connectionType string) (string, error)
+	GetConnectionPolicy(ctx context.Context, server string) (string, error)
 }
 
 // FirewallRuleConfig describes a server firewall rule to create or replace.
@@ -349,7 +1047,7 @@ type Configuration struct {
 
 // Configurations is an OPTIONAL capability for reading and setting server
 // parameters, discovered by type assertion. Parameters have engine defaults, so
-// there is no create/delete — only set (update), get and list.
+// there is no create/delete: only set (update), get and list.
 type Configurations interface {
 	SetConfiguration(ctx context.Context, cfg ConfigurationConfig) (*Configuration, error)
 	GetConfiguration(ctx context.Context, server, name string) (*Configuration, error)
@@ -368,6 +1066,17 @@ type BatchConfigurations interface {
 // standby, discovered by type assertion.
 type Failover interface {
 	FailoverInstance(ctx context.Context, id string) error
+}
+
+// ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets
+// a scoped provider (Azure MySQL/Postgres Flexible Server) refuse to delete an
+// instance that does not belong to the caller's subscription/resource group:
+// a single atomic check-and-delete, avoiding the fetch-then-delete race a
+// handler-level Scope check on top of the plain DeleteInstance would leave.
+// AWS RDS and GCP Cloud SQL have no resource-group concept and do not
+// implement this interface, so their DeleteInstance is used unscoped.
+type ScopedDelete interface {
+	DeleteInstanceInScope(ctx context.Context, id string, filter scope.Scope) error
 }
 
 // VNetRuleConfig describes a virtual-network rule to create (Azure SQL).
@@ -398,11 +1107,15 @@ type VNetRules interface {
 
 // ElasticPoolConfig describes an elastic pool to create (Azure SQL).
 type ElasticPoolConfig struct {
-	Server       string
-	Name         string
-	Location     string
-	SKUName      string
-	SKUTier      string
+	Server   string
+	Name     string
+	Location string
+	SKUName  string
+	SKUTier  string
+	// SKUCapacity is the vCore/DTU count on the pool SKU (sku.capacity).
+	// Optional: zero means unset, so a request that omits it carries no
+	// capacity. Only the Azure SQL provider populates it.
+	SKUCapacity  int
 	MaxSizeBytes int64
 	MinCapacity  float64
 	MaxCapacity  float64
@@ -410,11 +1123,14 @@ type ElasticPoolConfig struct {
 
 // ElasticPool is a shared-resource pool that databases on a server draw from.
 type ElasticPool struct {
-	Server       string
-	Name         string
-	Location     string
-	SKUName      string
-	SKUTier      string
+	Server   string
+	Name     string
+	Location string
+	SKUName  string
+	SKUTier  string
+	// SKUCapacity echoes the vCore/DTU count on read (sku.capacity); zero
+	// when unset. Azure SQL only.
+	SKUCapacity  int
 	MaxSizeBytes int64
 	MinCapacity  float64
 	MaxCapacity  float64
@@ -429,6 +1145,151 @@ type ElasticPools interface {
 	GetElasticPool(ctx context.Context, server, name string) (*ElasticPool, error)
 	ListElasticPools(ctx context.Context, server string) ([]ElasticPool, error)
 	DeleteElasticPool(ctx context.Context, server, name string) error
+}
+
+// ElasticPoolName extracts the pool name from an elasticPoolId, which may be
+// a bare name or a full ARM resource ID ending in ".../elasticPools/{name}".
+// Shared by the provider (which owns the pool store) and the wire server
+// (which must validate a pool reference before mutating a database), so the
+// two never parse the id differently.
+func ElasticPoolName(id string) string {
+	const marker = "/elasticPools/"
+	if i := strings.LastIndex(id, marker); i >= 0 {
+		return id[i+len(marker):]
+	}
+
+	return id
+}
+
+// SourceDatabaseRef extracts the source server and database name from an Azure
+// SQL sourceDatabaseId, a full ARM resource ID of the form
+// ".../servers/{server}/databases/{database}". Returns ok=false when id is not
+// a database resource ID (e.g. a bare database name), so a caller can fall back
+// to treating it as a same-server reference. Shared by the provider (which owns
+// the database store) and the wire server so both parse the id identically.
+func SourceDatabaseRef(id string) (server, database string, ok bool) {
+	const dbMarker = "/databases/"
+
+	const srvMarker = "/servers/"
+
+	di := strings.LastIndex(id, dbMarker)
+	si := strings.Index(id, srvMarker)
+
+	if di < 0 || si < 0 || si >= di {
+		return "", "", false
+	}
+
+	server = id[si+len(srvMarker) : di]
+	database = id[di+len(dbMarker):]
+
+	if server == "" || database == "" || strings.Contains(server, "/") || strings.Contains(database, "/") {
+		return "", "", false
+	}
+
+	return server, database, true
+}
+
+// ParseAzureSQLSKU derives the tier, hardware family and vCore/DTU capacity that
+// real Azure SQL reports for a database service-objective (SKU) name, so a create
+// that supplies only the name reads back the full sku object real Azure fills in.
+// The service-objective name is authoritative: Azure ignores a mismatched
+// tier/capacity in the request and returns the values the name implies.
+//
+//   - vCore names encode tier_[S_]family_capacity: "GP_Gen5_2" → GeneralPurpose,
+//     Gen5, 2; "GP_S_Gen5_2" (serverless) → GeneralPurpose, Gen5, 2;
+//     "BC_Gen5_4" → BusinessCritical, Gen5, 4; "HS_Gen5_2" → Hyperscale, Gen5, 2.
+//   - DTU names encode only the tier: "S0"/"S3" → Standard, "P1" → Premium,
+//     "Basic" → Basic (their fixed DTU capacity is not encoded in the name and is
+//     left to the caller).
+//
+// Returns zero values for an unrecognized name (e.g. an elastic-pool sku), so a
+// caller derives nothing and keeps whatever it already holds. Shared by the
+// provider (which stores the sku so Resource Graph discovery reports the right
+// tier) and the wire server (which echoes sku.family on read), so the two never
+// derive the sku differently.
+func ParseAzureSQLSKU(name string) (tier, family string, capacity int) {
+	if name == "" {
+		return "", "", 0
+	}
+
+	parts := strings.Split(name, "_")
+
+	switch parts[0] {
+	case "GP":
+		tier = "GeneralPurpose"
+	case "BC":
+		tier = "BusinessCritical"
+	case "HS":
+		tier = "Hyperscale"
+	}
+
+	if tier != "" {
+		family, capacity = vCoreFamilyCapacity(parts)
+		return tier, family, capacity
+	}
+
+	return dtuTier(name), "", 0
+}
+
+// vCorePartsWithFamily is the minimum "_"-split segment count of a vCore sku name
+// that carries a hardware family: tier_family_capacity (e.g. GP_Gen5_2). Fewer
+// segments (e.g. an elastic-pool "GP_Gen5") carry no family.
+const vCorePartsWithFamily = 3
+
+// vCoreFamilyCapacity extracts the hardware family and vCore count from the parts
+// of a vCore sku name split on "_". The capacity is the trailing integer segment;
+// the family is the segment before it (Gen5, Fsv2, DC, …). A name with no numeric
+// tail (e.g. an elastic-pool "GP_Gen5") yields no family/capacity. parts always
+// has at least one element (strings.Split never returns empty), so the trailing
+// index is safe; a name that is only a prefix fails the Atoi and yields nothing.
+func vCoreFamilyCapacity(parts []string) (family string, capacity int) {
+	n := len(parts)
+
+	c, err := strconv.Atoi(parts[n-1])
+	if err != nil {
+		return "", 0
+	}
+
+	capacity = c
+
+	if n >= vCorePartsWithFamily {
+		family = parts[n-2]
+	}
+
+	return family, capacity
+}
+
+// dtuTier maps a DTU service-objective name to its pricing tier. Basic, the
+// Standard series (S0-S12) and the Premium series (P1-P15) are the DTU purchasing
+// model; every other name is a non-DTU sku this helper does not classify.
+func dtuTier(name string) string {
+	const basic = "Basic" // sku name and its pricing tier share the literal
+
+	switch {
+	case name == basic:
+		return basic
+	case strings.HasPrefix(name, "S") && isAllDigits(name[1:]):
+		return "Standard"
+	case strings.HasPrefix(name, "P") && isAllDigits(name[1:]):
+		return "Premium"
+	default:
+		return ""
+	}
+}
+
+// isAllDigits reports whether s is non-empty and every byte is an ASCII digit.
+func isAllDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // FailoverGroupConfig describes a failover group to create (Azure SQL).
@@ -507,9 +1368,12 @@ type ManagedInstanceConfig struct {
 	// GeoRedundant/ZoneRedundant/LocalRedundant), a per-instance cost input.
 	StorageAccountType string
 	Tags               map[string]string
+	// Scope is the subscription and resource group the instance is created
+	// in, so a resource-group delete can find it.
+	Scope scope.Scope
 }
 
-// ManagedInstance is a SQL Managed Instance — a fully-managed instance that
+// ManagedInstance is a SQL Managed Instance: a fully-managed instance that
 // hosts managed databases, distinct from the single-database logical server.
 type ManagedInstance struct {
 	Name        string
@@ -527,6 +1391,7 @@ type ManagedInstance struct {
 	FQDN               string
 	ARN                string
 	Tags               map[string]string
+	Scope              scope.Scope
 }
 
 // ManagedDatabaseConfig describes a database on a managed instance.
@@ -576,6 +1441,11 @@ type User struct {
 	Instance string
 	Name     string
 	Host     string
+	// Password is the user's login credential. It is write-only: set on
+	// CreateUser/UpdateUser and used to authenticate against a real backing
+	// engine, but never surfaced back on the wire (Cloud SQL, like AWS/Azure,
+	// does not echo passwords). RDS/Redshift/Azure-SQL consumers leave it empty.
+	Password string
 }
 
 // Users is an OPTIONAL capability for managing database user accounts,
@@ -746,7 +1616,11 @@ type ReadReplicaConfig struct {
 	AvailabilityZone   string
 	Port               int
 	PubliclyAccessible bool
-	Tags               map[string]string
+	// DBParameterGroupName overrides the replica's parameter group. Empty
+	// means "no override": AWS inherits the source instance's DBParameterGroup
+	// for a same-Region replica.
+	DBParameterGroupName string
+	Tags                 map[string]string
 }
 
 // ReadReplicas is an OPTIONAL capability for creating and promoting read
@@ -899,9 +1773,26 @@ type ModifyEventSubscriptionInput struct {
 type Event struct {
 	SourceIdentifier string
 	SourceType       string
+	SourceARN        string
 	Message          string
 	EventCategories  []string
 	Date             time.Time
+}
+
+// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
+// supplied": with no StartTime/EndTime/Duration the window is the past 60
+// minutes, MaxRecords defaults to 100, and an empty Marker starts at the first
+// record.
+type DescribeEventsInput struct {
+	SourceType       string
+	SourceIdentifier string
+	EventCategories  []string
+	StartTime        time.Time
+	EndTime          time.Time
+	// Duration is the window length in minutes ending at EndTime (or now).
+	Duration   int
+	MaxRecords int
+	Marker     string
 }
 
 // EventCategoryGroup lists the event categories available for a source type.
@@ -917,7 +1808,8 @@ type EventSubscriptions interface {
 	DescribeEventSubscriptions(ctx context.Context, names []string) ([]EventSubscription, error)
 	ModifyEventSubscription(ctx context.Context, name string, input ModifyEventSubscriptionInput) (*EventSubscription, error)
 	DeleteEventSubscription(ctx context.Context, name string) (*EventSubscription, error)
-	DescribeEvents(ctx context.Context, sourceType, sourceIdentifier string, categories []string) ([]Event, error)
+	// DescribeEvents returns matching events oldest first plus the next-page Marker.
+	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
 	DescribeEventCategories(ctx context.Context, sourceType string) ([]EventCategoryGroup, error)
 }
 
@@ -950,15 +1842,17 @@ type ModifyClusterEndpointInput struct {
 	ExcludedMembers []string
 }
 
-// ClusterEndpoint is a custom Aurora cluster endpoint.
+// ClusterEndpoint is an Aurora cluster endpoint: either a built-in WRITER /
+// READER endpoint auto-provisioned at cluster create time, or a user-created
+// CUSTOM endpoint.
 type ClusterEndpoint struct {
 	EndpointID         string
 	ClusterID          string
 	ARN                string
 	Endpoint           string
 	Status             string
-	EndpointType       string // always "CUSTOM" for user-created endpoints
-	CustomEndpointType string // "READER" | "ANY"
+	EndpointType       string // "WRITER" | "READER" (built-in) or "CUSTOM" (user-created)
+	CustomEndpointType string // "READER" | "ANY" (custom endpoints only)
 	StaticMembers      []string
 	ExcludedMembers    []string
 }
@@ -976,6 +1870,15 @@ type ClusterEndpoints interface {
 // specific member, discovered by type assertion.
 type ClusterFailover interface {
 	FailoverDBCluster(ctx context.Context, clusterID, targetInstanceID string) (*Cluster, error)
+}
+
+// ClusterRoles is an OPTIONAL capability to associate and disassociate IAM
+// roles with an Aurora DB cluster (AWS RDS AddRoleToDBCluster /
+// RemoveRoleFromDBCluster), discovered by type assertion. The associations are
+// reported in Cluster.AssociatedRoles.
+type ClusterRoles interface {
+	AddRoleToDBCluster(ctx context.Context, clusterID, roleARN, featureName string) error
+	RemoveRoleFromDBCluster(ctx context.Context, clusterID, roleARN, featureName string) error
 }
 
 // GlobalClusterMember is a cluster participating in an Aurora global cluster.
@@ -1059,6 +1962,7 @@ type Tagging interface {
 // AlloyDBClusterConfig carries AlloyDB-specific cluster-create fields.
 type AlloyDBClusterConfig struct {
 	ID                     string
+	DisplayName            string // user-settable; echoed only when the caller sets it
 	DatabaseVersion        string // "POSTGRES_15", …
 	Network                string
 	InitialUser            string
@@ -1067,6 +1971,11 @@ type AlloyDBClusterConfig struct {
 	ContinuousBackup       bool
 	MaintenanceDay         string // e.g. "SUNDAY"
 	Tags                   map[string]string
+	// Location is the request region the cluster lives in; empty means the
+	// provider's default region.
+	Location string
+	// AllocatedIPRange is networkConfig.allocatedIpRange, echoed back.
+	AllocatedIPRange string
 }
 
 // SecondaryClusterConfig configures a cross-region SECONDARY (read replica)
@@ -1075,6 +1984,7 @@ type SecondaryClusterConfig struct {
 	ID             string
 	PrimaryCluster string // source PRIMARY cluster ID
 	Tags           map[string]string
+	Location       string // request region; empty means the default region
 }
 
 // AlloyDBInstanceConfig carries AlloyDB-specific instance-create fields.
@@ -1085,6 +1995,7 @@ type AlloyDBInstanceConfig struct {
 	CPUCount         int
 	NodeCount        int    // READ_POOL node count
 	AvailabilityType string // "REGIONAL" | "ZONAL"
+	GceZone          string // ZONAL only; empty picks a zone in the cluster's region
 	Tags             map[string]string
 }
 
@@ -1097,6 +2008,15 @@ type AlloyDBClusterInfo struct {
 	ContinuousBackup       bool
 	MaintenanceDay         string
 	PrimaryCluster         string // set for a SECONDARY cluster
+	AllocatedIPRange       string
+	// UID is the server-generated system UID (distinct from the resource id).
+	UID string
+	// DisplayName is the caller-supplied display name, empty when unset.
+	DisplayName string
+	// CreateTime / UpdateTime are the cluster's creation and last-modification
+	// timestamps.
+	CreateTime time.Time
+	UpdateTime time.Time
 }
 
 // AlloyDBInstanceInfo is the AlloyDB-native view of an instance's extra
@@ -1108,6 +2028,10 @@ type AlloyDBInstanceInfo struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	// CreateTime / UpdateTime are the instance's creation and last-modification
+	// timestamps.
+	CreateTime time.Time
+	UpdateTime time.Time
 }
 
 // AlloyDB is an OPTIONAL capability for AlloyDB-specific cluster/instance
@@ -1116,6 +2040,9 @@ type AlloyDB interface {
 	CreateAlloyDBCluster(ctx context.Context, cfg AlloyDBClusterConfig) (*Cluster, error)
 	CreateSecondaryCluster(ctx context.Context, cfg SecondaryClusterConfig) (*Cluster, error)
 	PromoteCluster(ctx context.Context, id string) (*Cluster, error)
+	// DeleteAlloyDBCluster deletes a cluster; without force it fails with
+	// FailedPrecondition while the cluster still has instances.
+	DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error
 
 	CreateAlloyDBInstance(ctx context.Context, cfg AlloyDBInstanceConfig) (*Instance, error)
 	FailoverInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)

@@ -30,6 +30,14 @@ const (
 	adminName        = "Admins"
 )
 
+// Compile-time checks that the OCI Identity mock carries the three optional
+// capabilities the handler discovers by type assertion.
+var (
+	_ identity.Compartments      = (*ociidentity.Mock)(nil)
+	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
+	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
+)
+
 func newHandler(drv iamdriver.IAM) *identity.Handler {
 	opts := config.NewOptions()
 
@@ -244,6 +252,25 @@ func TestErrorResponses(t *testing.T) {
 			assert.Equal(t, tc.code, body.Code)
 			assert.NotEmpty(t, body.Message)
 		})
+	}
+}
+
+// TestEmptyListsAreEmptyArraysNotNull pins the OCI wire contract: a List
+// response with no results is `[]`, never `null`, for every identity
+// collection.
+func TestEmptyListsAreEmptyArraysNotNull(t *testing.T) {
+	ts := newServer(t)
+
+	for _, path := range []string{
+		usersPath + "?compartmentId=" + tenancy,
+		"/20160918/groups?compartmentId=" + tenancy,
+		"/20160918/userGroupMemberships?compartmentId=" + tenancy,
+		"/20160918/policies?compartmentId=" + tenancy,
+		compartmentsPath + "?compartmentId=" + tenancy,
+	} {
+		status, _, raw := call(t, ts, http.MethodGet, path, "")
+		require.Equal(t, http.StatusOK, status, path)
+		assert.Equal(t, "[]", strings.TrimSpace(string(raw)), "expected an empty JSON array for %s, got %q", path, raw)
 	}
 }
 

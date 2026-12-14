@@ -44,7 +44,7 @@ func reconcileBuild(s *ClusterState, obj *unstructured.Unstructured) {
 // be re-run.
 func isTerminalBuildPhase(phase string) bool {
 	switch phase {
-	case buildPhaseComplete, "Failed", "Error", "Canceled": //nolint:goconst // one-off terminal build phases.
+	case buildPhaseComplete, "Failed", "Error", "Canceled":
 		return true
 	default:
 		return false
@@ -118,11 +118,11 @@ func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, b
 	version, _, _ := unstructured.NestedInt64(bc.Object, "status", "lastVersion")
 	version++
 	_ = unstructured.SetNestedField(bc.Object, version, "status", "lastVersion")
-	bcStore.stampRVLocked(bc)
+	s.stampRegistryRVLocked(bc)
 
 	build := newBuildFromConfig(bc, namespace, bcName, version)
 	build.SetCreationTimestamp(s.now())
-	buildStore.stampRVLocked(build)
+	s.stampRegistryRVLocked(build)
 	buildStore.items[objKey(namespace, build.GetName())] = build
 
 	reconcileBuild(s, build)

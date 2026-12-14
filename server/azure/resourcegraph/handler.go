@@ -1,7 +1,9 @@
 package resourcegraph
 
 import (
+	"encoding/base64"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -17,6 +19,12 @@ const (
 	pathOperations       = "/providers/Microsoft.ResourceGraph/operations"
 )
 
+// internalTagPrefix is the marker the Azure wire handlers use for internal ARM
+// bookkeeping tags (resource name, resource group, disk name, …). These are an
+// implementation detail of how the cross-cloud driver models are mapped to ARM
+// and must never appear on a resource row a client reads.
+const internalTagPrefix = "cloudemu:"
+
 // Handler serves Azure Resource Graph ARM-JSON requests.
 type Handler struct {
 	engine         *resourcediscovery.Engine
@@ -27,7 +35,7 @@ type Handler struct {
 // validated against the request's subscriptions list (a request whose
 // subscriptions field is set but does not include this ID returns an empty
 // result rather than an error). If subscriptionID is empty, the engine's
-// own AccountID is used — that's the same value the engine was built with
+// own AccountID is used: that's the same value the engine was built with
 // when it constructed Azure-shaped resource IDs, so the two stay aligned
 // without callers having to pass the ID twice.
 func New(engine *resourcediscovery.Engine, subscriptionID string) *Handler {
@@ -68,8 +76,9 @@ type queryRequest struct {
 	Subscriptions []string `json:"subscriptions"`
 	Query         string   `json:"query"`
 	Options       struct {
-		Top  int `json:"$top"`
-		Skip int `json:"$skip"`
+		Top       int    `json:"$top"`
+		Skip      int    `json:"$skip"`
+		SkipToken string `json:"$skipToken"`
 	} `json:"options"`
 }
 
@@ -84,40 +93,64 @@ func (h *Handler) queryResources(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.subscriptionAllowed(req.Subscriptions) {
-		azurearm.WriteJSON(w, http.StatusOK, emptyResponse())
-		return
-	}
+	// The emulator serves a single estate, and the management plane accepts any
+	// subscription a client uses (it echoes it straight back into the resource
+	// id). So Resource Graph is subscription-transparent: it never rejects a
+	// requested subscription; it reports the estate under whichever one the
+	// caller scoped to, so "create under sub X" then "discover under sub X"
+	// stays consistent for every service.
+	subscription := h.effectiveSubscription(req.Subscriptions)
 
-	parsed := parseKQL(req.Query)
-
-	// Contradiction in chained where-clauses (e.g. two type filters AND-ed
-	// together) — short-circuit before hitting the engine. See parsedKQL.
-	if parsed.ForceEmpty {
-		azurearm.WriteJSON(w, http.StatusOK, emptyResponse())
-		return
-	}
-
-	results, err := h.engine.List(r.Context(), parsed.Query)
+	query, err := parseKQL(req.Query)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "Query is invalid. Please refer to the documentation "+
+			"for the Azure Resource Graph service and fix the error before retrying. "+err.Error())
+
 		return
 	}
 
-	results = applyLimit(results, parsed.Limit, req.Options.Top, req.Options.Skip)
+	// The query runs over the rendered rows, so every filter sees exactly the
+	// columns a client reads. ResourceContainers (groups and subscriptions) is
+	// not modeled yet and reads as an empty table.
+	var rows []row
 
-	data := make([]map[string]any, 0, len(results))
-	for i := range results {
-		data = append(data, h.resourceToWire(&results[i]))
+	if query.table == tableResources {
+		all, err := h.engine.ListAll(r.Context())
+		if err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+
+		rows = make([]row, 0, len(all))
+		for i := range all {
+			rows = append(rows, resourceToWire(&all[i], subscription))
+		}
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{
-		"totalRecords":    len(data),
+	// $top/$skip/$skipToken page over the query result. totalRecords is the size
+	// of that result (not the page), so a paged client can see how many rows
+	// exist beyond the current page.
+	matched := query.run(rows)
+	skip := effectiveSkip(req.Options.Skip, req.Options.SkipToken)
+	data := pageResults(matched, req.Options.Top, skip)
+
+	if data == nil {
+		data = []row{}
+	}
+
+	resp := map[string]any{
+		"totalRecords":    len(matched),
 		"count":           len(data),
 		"data":            data,
 		"facets":          []any{},
 		"resultTruncated": "false",
-	})
+	}
+
+	if next := skip + len(data); next < len(matched) {
+		resp["$skipToken"] = encodeSkipToken(next)
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, resp)
 }
 
 // queryResourcesHistory returns the current inventory as a single point-in-time
@@ -155,101 +188,101 @@ func operationDescriptor(name, resource, op, desc string) map[string]any {
 	}
 }
 
-// subscriptionAllowed returns true if the request's subscription list is
-// empty (caller doesn't care about scoping) or includes this handler's
-// subscription ID. Mismatch returns an empty result rather than an error,
-// matching real Resource Graph behavior when the caller scopes to
-// subscriptions they can't see.
-func (h *Handler) subscriptionAllowed(reqSubs []string) bool {
-	if len(reqSubs) == 0 {
-		return true
+// effectiveSubscription reports the subscription id the estate is rendered
+// under for this query. The emulator is single-tenant, so it does not partition
+// resources by subscription: when the caller scopes to exactly one subscription
+// the estate is reported under that one (so the ids a client sees match the
+// subscription it created resources under, and its own scoped queries match);
+// otherwise it falls back to the handler's configured subscription.
+func (h *Handler) effectiveSubscription(reqSubs []string) string {
+	if len(reqSubs) == 1 && reqSubs[0] != "" {
+		return reqSubs[0]
 	}
 
-	for _, s := range reqSubs {
-		if s == h.subscriptionID {
-			return true
+	return h.subscriptionID
+}
+
+// pageResults returns the $top/$skip page of the matching set. skip past the end
+// yields an empty page; a top of 0 means no page cap.
+func pageResults(matched []row, top, skip int) []row {
+	if skip >= len(matched) {
+		return nil
+	}
+
+	page := matched[skip:]
+
+	if top > 0 && top < len(page) {
+		page = page[:top]
+	}
+
+	return page
+}
+
+// effectiveSkip resolves the paging offset: a $skipToken (an opaque continuation
+// cursor this handler issued) wins over a raw $skip.
+func effectiveSkip(skip int, token string) int {
+	if token != "" {
+		if n, ok := decodeSkipToken(token); ok {
+			return n
 		}
 	}
 
-	return false
-}
-
-func emptyResponse() map[string]any {
-	return map[string]any{
-		"totalRecords":    0,
-		"count":           0,
-		"data":            []any{},
-		"facets":          []any{},
-		"resultTruncated": "false",
-	}
-}
-
-// applyLimit applies the caller-specified $top/$skip and any `| limit N` /
-// `| take N` from the KQL. The smaller of the two limits wins; $skip is
-// applied before slicing.
-func applyLimit(results []resourcediscovery.Resource, kqlLimit, top, skip int) []resourcediscovery.Resource {
 	if skip > 0 {
-		if skip >= len(results) {
-			return nil
-		}
-
-		results = results[skip:]
+		return skip
 	}
 
-	limit := top
-	if kqlLimit > 0 && (limit == 0 || kqlLimit < limit) {
-		limit = kqlLimit
+	return 0
+}
+
+// encodeSkipToken / decodeSkipToken wrap the next-page offset in an opaque
+// base64 cursor, matching how real Resource Graph returns $skipToken.
+func encodeSkipToken(offset int) string {
+	return base64.StdEncoding.EncodeToString([]byte(strconv.Itoa(offset)))
+}
+
+func decodeSkipToken(token string) (int, bool) {
+	raw, err := base64.StdEncoding.DecodeString(token)
+	if err != nil {
+		return 0, false
 	}
 
-	if limit > 0 && limit < len(results) {
-		results = results[:limit]
+	n, err := strconv.Atoi(string(raw))
+	if err != nil || n < 0 {
+		return 0, false
 	}
 
-	return results
+	return n, true
 }
 
 // resourceToWire formats one Resource into the Azure Resource Graph row shape.
 // The fixed columns (id, name, type, location, resourceGroup, subscriptionId,
 // tags) are always present; the resource-shape columns (sku, properties,
 // managedBy, kind, zones) are emitted from the Resource's generic attribute
-// slots only when set — the same rendering for every resource type, with no
+// slots only when set: the same rendering for every resource type, with no
 // per-type branching. id is the ARM resource ID and resourceGroup is derived
 // from it (real Resource Graph consumers parse both).
-func (h *Handler) resourceToWire(r *resourcediscovery.Resource) map[string]any {
-	// The emulator is single-subscription: every resource belongs to the
-	// configured subscription the ARM clients use. Stamp that, rather than
-	// parsing it out of each mock's ARN — those embed inconsistent placeholders
-	// (empty, a region, a zero id), which would make a subscription-scoped ARG
-	// query return nothing. Fall back to the ARN only when unset.
-	subscription := h.subscriptionID
+func resourceToWire(r *resourcediscovery.Resource, subscription string) map[string]any {
+	// The emulator is single-tenant; each mock's ARN embeds an inconsistent
+	// subscription placeholder (empty, a region, a zero id). Render every
+	// resource under the subscription this query is scoped to, so both the id
+	// and subscriptionId match what the caller (and the management plane, which
+	// echoes the client's subscription on create) uses. Fall back to the ARN's
+	// own subscription only when the query carries none.
 	if subscription == "" {
 		subscription = extractSubscription(r.ARN)
 	}
 
 	out := map[string]any{
-		"id":             r.ARN,
-		"name":           r.ID,
-		"type":           portableToAzureType(r.Service, r.Type),
-		"location":       r.Region,
+		"id":             rewriteSubscription(r.ARN, subscription),
+		colName:          r.ID,
+		colType:          portableToAzureType(r.Service, r.Type),
+		colLocation:      r.Region,
 		"resourceGroup":  resourceGroupOrDefault(r.ARN),
 		"subscriptionId": subscription,
 		"tags":           tagsOrEmpty(r.Tags),
 	}
 
-	if r.SKU != "" || r.SKUTier != "" || r.SKUCapacity > 0 {
-		sku := map[string]any{}
-		if r.SKU != "" {
-			sku["name"] = r.SKU
-		}
-
-		if r.SKUTier != "" {
-			sku["tier"] = r.SKUTier
-		}
-
-		if r.SKUCapacity > 0 {
-			sku["capacity"] = r.SKUCapacity
-		}
-
+	if sku := skuMap(r); sku != nil {
 		out["sku"] = sku
 	}
 
@@ -272,6 +305,28 @@ func (h *Handler) resourceToWire(r *resourcediscovery.Resource) map[string]any {
 	return out
 }
 
+// skuMap renders a resource's SKU fields, or nil when none are set.
+func skuMap(r *resourcediscovery.Resource) map[string]any {
+	if r.SKU == "" && r.SKUTier == "" && r.SKUCapacity == 0 {
+		return nil
+	}
+
+	sku := map[string]any{}
+	if r.SKU != "" {
+		sku["name"] = r.SKU
+	}
+
+	if r.SKUTier != "" {
+		sku["tier"] = r.SKUTier
+	}
+
+	if r.SKUCapacity > 0 {
+		sku["capacity"] = r.SKUCapacity
+	}
+
+	return sku
+}
+
 // resourceGroupOrDefault pulls the resource group out of an Azure resource ID
 // (/subscriptions/<id>/resourceGroups/<rg>/...), case-insensitively. Falls back
 // to "default" for IDs that don't carry one.
@@ -291,12 +346,39 @@ func resourceGroupOrDefault(id string) string {
 	return rest
 }
 
+// tagsOrEmpty renders a resource's tags for the ARG row, dropping the internal
+// "cloudemu:"-prefixed tags the Azure wire handlers stamp on resources (e.g. the
+// ARM name and resource-group markers) so they never leak to a client, while
+// preserving every real user tag. A nil/all-internal map renders as {}.
 func tagsOrEmpty(tags map[string]string) map[string]string {
-	if tags == nil {
-		return map[string]string{}
+	if out := StripInternalTags(tags); out != nil {
+		return out
 	}
 
-	return tags
+	return map[string]string{}
+}
+
+// StripInternalTags returns tags with the internal "cloudemu:"-prefixed markers
+// removed, preserving every real user tag; it returns nil when nothing remains.
+// Exported so other Azure handlers that render resourcediscovery.Resource tags
+// (e.g. the resource-group exportTemplate) drop the same internal bookkeeping
+// tags Resource Graph does, rather than leaking them.
+func StripInternalTags(tags map[string]string) map[string]string {
+	var out map[string]string
+
+	for k, v := range tags {
+		if strings.HasPrefix(k, internalTagPrefix) {
+			continue
+		}
+
+		if out == nil {
+			out = make(map[string]string, len(tags))
+		}
+
+		out[k] = v
+	}
+
+	return out
 }
 
 // extractSubscription pulls /subscriptions/<id>/... out of an Azure resource
@@ -315,7 +397,25 @@ func extractSubscription(arn string) string {
 	return rest
 }
 
-// portableToAzureTypeMap is the inverse of mapAzureType's mapping — the engine's
+// rewriteSubscription replaces the subscription segment of an Azure resource id
+// with sub, so the id a Resource Graph client sees is scoped to the subscription
+// it queried. An id that isn't subscription-shaped, or an empty sub, is returned
+// unchanged.
+func rewriteSubscription(arn, sub string) string {
+	const prefix = "/subscriptions/"
+	if sub == "" || !strings.HasPrefix(arn, prefix) {
+		return arn
+	}
+
+	rest := arn[len(prefix):]
+	if i := strings.IndexByte(rest, '/'); i >= 0 {
+		return prefix + sub + rest[i:]
+	}
+
+	return prefix + sub
+}
+
+// portableToAzureTypeMap is the inverse of mapAzureType's mapping: the engine's
 // (service, type) pair back to the dotted Azure type string a real ARG response
 // carries. A map lookup rather than a switch keeps gocyclo under the gate as the
 // pairs grow.
@@ -324,6 +424,7 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"compute/Volume":                      "microsoft.compute/disks",
 	"compute/Snapshot":                    "microsoft.compute/snapshots",
 	"compute/ScaleSet":                    "microsoft.compute/virtualmachinescalesets",
+	"compute/SqlVirtualMachine":           "microsoft.sqlvirtualmachine/sqlvirtualmachines",
 	"networking/VPC":                      "microsoft.network/virtualnetworks",
 	"networking/Subnet":                   "microsoft.network/subnets",
 	"networking/SecurityGroup":            "microsoft.network/networksecuritygroups",
@@ -342,7 +443,8 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"relationaldb/MySqlFlexibleServer":    "microsoft.dbformysql/flexibleservers",
 	"relationaldb/PostgresFlexibleServer": "microsoft.dbforpostgresql/flexibleservers",
 	"secrets/Secret":                      "microsoft.keyvault/vaults/secrets",
-	"containerregistry/Repository":        "microsoft.containerregistry/registries",
+	"secrets/Vault":                       "microsoft.keyvault/vaults",
+	"containerregistry/Registry":          "microsoft.containerregistry/registries",
 	"messagequeue/Queue":                  "microsoft.servicebus/namespaces/queues",
 	"notification/Topic":                  "microsoft.notificationhubs/namespaces/notificationhubs",
 	"dns/Zone":                            "microsoft.network/dnszones",
@@ -350,14 +452,39 @@ var portableToAzureTypeMap = map[string]string{ //nolint:gochecknoglobals // sta
 	"cache/CacheCluster":                  "microsoft.cache/redis",
 	"loadbalancer/LoadBalancer":           "microsoft.network/loadbalancers",
 	"monitoring/Alarm":                    "microsoft.insights/metricalerts",
-	"iam/User":                            "microsoft.managedidentity/userassignedidentities",
+	"iam/UserAssignedIdentity":            "microsoft.managedidentity/userassignedidentities",
 	"iam/Role":                            "microsoft.authorization/roledefinitions",
 	"networking/NatGateway":               "microsoft.network/natgateways",
+	"networking/ApplicationSecurityGroup": "microsoft.network/applicationsecuritygroups",
+	"networking/PublicIPPrefix":           "microsoft.network/publicipprefixes",
 	"networking/RouteTable":               "microsoft.network/routetables",
 	"networking/PeeringConnection":        "microsoft.network/virtualnetworks/virtualnetworkpeerings",
 	"machinelearningservices/Workspace":   "microsoft.machinelearningservices/workspaces",
 	"machinelearningservices/Endpoint":    "microsoft.machinelearningservices/workspaces/onlineendpoints",
 	"cognitiveservices/Account":           "microsoft.cognitiveservices/accounts",
+	"containerapps/ManagedEnvironment":    "microsoft.app/managedenvironments",
+	"containerapps/ContainerApp":          "microsoft.app/containerapps",
+	"loadtesting/LoadTest":                "microsoft.loadtestservice/loadtests",
+	"signalr/SignalR":                     "microsoft.signalrservice/signalr",
+	"webpubsub/WebPubSub":                 "microsoft.signalrservice/webpubsub",
+	"communication/CommunicationService":  "microsoft.communication/communicationservices",
+	"digitaltwins/DigitalTwinsInstance":   "microsoft.digitaltwins/digitaltwinsinstances",
+	"managedgrafana/Grafana":              "microsoft.dashboard/grafana",
+	"devcenter/DevCenter":                 "microsoft.devcenter/devcenters",
+	"purview/Account":                     "microsoft.purview/accounts",
+	"chaosstudio/Experiment":              "microsoft.chaos/experiments",
+	"elasticsan/ElasticSan":               "microsoft.elasticsan/elasticsans",
+	"managedlustre/AmlFilesystem":         "microsoft.storagecache/amlfilesystems",
+	"appconfiguration/ConfigurationStore": "microsoft.appconfiguration/configurationstores",
+	"redisenterprise/RedisEnterprise":     "microsoft.cache/redisenterprise",
+	"healthcareapis/Workspace":            "microsoft.healthcareapis/workspaces",
+	"mongocluster/MongoCluster":           "microsoft.documentdb/mongoclusters",
+	"batch/BatchAccount":                  "microsoft.batch/batchaccounts",
+	"streamanalytics/StreamingJob":        "microsoft.streamanalytics/streamingjobs",
+	"recoveryservices/Vault":              "microsoft.recoveryservices/vaults",
+	"iothub/IotHub":                       "microsoft.devices/iothubs",
+	"apimanagement/Service":               "microsoft.apimanagement/service",
+	"logic/Workflow":                      "microsoft.logic/workflows",
 }
 
 func portableToAzureType(service, typ string) string {
@@ -367,6 +494,25 @@ func portableToAzureType(service, typ string) string {
 	}
 
 	return strings.ToLower(key)
+}
+
+// AzureType translates an engine Resource's (Service, Type) into the ARM type
+// string a real Azure client expects (e.g. "compute"/"Instance" ->
+// "microsoft.compute/virtualmachines"). Exported so other Azure handlers that
+// render resourcediscovery.Resource rows into Azure-shaped output, e.g. the
+// resource-groups exportTemplate, use the same naming Resource Graph does,
+// rather than a second, possibly-diverging mapping.
+func AzureType(service, typ string) string {
+	return portableToAzureType(service, typ)
+}
+
+// ResourceGroupOf reports the resource group embedded in an Azure resource ID,
+// or "default" for an ID that doesn't carry one. Exported for the same reason
+// as AzureType: other Azure handlers that need "which group does this
+// resource belong to" (e.g. exportTemplate) reuse the parsing Resource Graph
+// and the generic-resources listing already rely on.
+func ResourceGroupOf(id string) string {
+	return resourceGroupOrDefault(id)
 }
 
 // Compile-time check that Handler implements the Matches+ServeHTTP pair the

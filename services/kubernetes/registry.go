@@ -6,11 +6,11 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
@@ -35,6 +35,11 @@ type resourceDef struct {
 	// onDelete runs (under s.mu) after a successful delete. Used by the CRD kind
 	// to deregister the custom resource's store and cascade-delete its objects.
 	onDelete func(s *ClusterState, obj *unstructured.Unstructured)
+	// tableColumns, when non-nil, defines this kind's server-side Table
+	// projection (the columns `kubectl get` prints). Declared next to the kind
+	// in registry_defs.go so a new registry kind carries its columns with it;
+	// nil falls back to the generic NAME/AGE table.
+	tableColumns *tableProjector
 }
 
 func (d *resourceDef) apiVersion() string {
@@ -53,12 +58,11 @@ type registryStore struct {
 	def   *resourceDef
 	items map[string]*unstructured.Unstructured // key: "<ns>/<name>" ("" ns for cluster-scoped)
 	watch *broadcaster
-	rv    int // monotonic resourceVersion source, bumped on every mutation
 }
 
 // registry maps a group/version/plural to its store. The stores map is fixed at
 // construction for built-in kinds but grows/shrinks at runtime as CRDs are
-// created/deleted, so all access is guarded by mu. (Store CONTENTS — items/rv —
+// created/deleted, so all access is guarded by mu. (Store CONTENTS, items/rv,
 // remain guarded by the owning ClusterState's mutex; mu guards only the set of
 // stores.)
 type registry struct {
@@ -101,22 +105,28 @@ func (r *registry) getStore(group, version, plural string) *registryStore {
 	return r.stores[regKey(group, version, plural)]
 }
 
-// addStore materializes a store for a (CRD-defined) kind if absent, returning
-// the store. Idempotent — re-applying a CRD keeps the existing store and its
-// objects.
-func (r *registry) addStore(d *resourceDef) *registryStore {
+// storeForKey returns the store registered under a composite group/version/plural
+// key (regKey), or nil. Used by snapshot restore, which carries the composite key
+// rather than the split components.
+func (r *registry) storeForKey(key string) *registryStore {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return r.stores[key]
+}
+
+// addStore materializes a store for a (CRD-defined) kind if absent. Idempotent:
+// re-applying a CRD keeps the existing store and its objects.
+func (r *registry) addStore(d *resourceDef) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
 	key := regKey(d.group, d.version, d.plural)
-	if st, ok := r.stores[key]; ok {
-		return st
+	if _, ok := r.stores[key]; ok {
+		return
 	}
 
-	st := &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: newBroadcaster()}
-	r.stores[key] = st
-
-	return st
+	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: newBroadcaster()}
 }
 
 // removeStore drops a (CRD-defined) kind's store. Idempotent.
@@ -203,7 +213,7 @@ func (s *ClusterState) serveRegistry(w http.ResponseWriter, r *http.Request, rou
 func (s *ClusterState) serveRegistryItem(w http.ResponseWriter, r *http.Request, route *Route, st *registryStore) {
 	switch r.Method {
 	case http.MethodGet:
-		s.registryGet(w, st, route.Namespace, route.Name)
+		s.registryGet(w, r, st, route.Namespace, route.Name)
 	case http.MethodPut:
 		s.registryUpdate(w, r, st, route.Namespace, route.Name)
 	case http.MethodPatch:
@@ -222,15 +232,25 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 			return sel.Matches(labels.Set(u.GetLabels())) && matchesFields(&u, fields)
 		}
 
+		initial := watchSendInitialEvents(r)
+		resume := watchResume(r) && !initial
+
 		s.mu.RLock()
 		sub := st.watch.subscribe(namespace)
 		items := st.snapshotLocked(namespace, r)
-		rv := st.rv
+		rv := s.clusterRVLocked()
+		expired := s.watchExpiredLocked(r, resume)
 		s.mu.RUnlock()
-		streamWatch(r.Context(), w, sub, items, keep, watchOpts{
-			resume:      watchResume(r),
-			bookmarks:   watchBookmarksEnabled(r),
-			bookmarkObj: registryBookmark(st, rv),
+
+		ctx, cancel := watchContext(r)
+		defer cancel()
+
+		streamWatch(ctx, w, sub, items, keep, watchOpts{
+			resume:      resume,
+			expired:     expired,
+			bookmarks:   watchBookmarksEnabled(r) || initial,
+			bookmarkObj: registryBookmark(st, rv, initial),
+			table:       newWatchTable(s, r, st.def.kind, st.def.tableColumns),
 		})
 
 		return
@@ -249,21 +269,28 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 	list := &unstructured.UnstructuredList{}
 	list.SetAPIVersion(st.def.apiVersion())
 	list.SetKind(st.def.listKind)
-	list.SetResourceVersion(strconv.Itoa(st.rv))
 	list.SetContinue(cont)
 	list.Items = items
 
-	writeJSON(w, http.StatusOK, list)
+	// writeList stamps the list-level resourceVersion from the cluster counter
+	// and renders server-side Table when the client's Accept asks for it.
+	s.writeListWithColumns(w, r, list, st.def.tableColumns)
 }
 
 // registryBookmark builds the minimal object a BOOKMARK watch event carries for
-// a registry-backed kind: just the kind's apiVersion/kind and the store's
-// current resourceVersion.
-func registryBookmark(st *registryStore, rv int) *unstructured.Unstructured {
+// a registry-backed kind: just the kind's apiVersion/kind and the current
+// cluster resourceVersion. When initialEvents is set (a WatchList request) it
+// also carries the k8s.io/initial-events-end annotation marking the end of the
+// initial-state replay, without which modern kubectl/informers hang.
+func registryBookmark(st *registryStore, rv string, initialEvents bool) *unstructured.Unstructured {
 	bm := &unstructured.Unstructured{}
 	bm.SetAPIVersion(st.def.apiVersion())
 	bm.SetKind(st.def.kind)
-	bm.SetResourceVersion(strconv.Itoa(rv))
+	bm.SetResourceVersion(rv)
+
+	if initialEvents {
+		bm.SetAnnotations(map[string]string{metav1.InitialEventsAnnotationKey: watchQueryValue})
+	}
 
 	return bm
 }
@@ -336,7 +363,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
-	// Admission (opt-in) is the first gate — before dry-run echoes or quota is
+	// Admission (opt-in) is the first gate, before dry-run echoes or quota is
 	// reserved, so a denied create leaks neither.
 	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
 		return
@@ -344,14 +371,14 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 
 	if isDryRun(r) {
 		// A dry-run must report the same 403 a real create would when the
-		// namespace is at its quota limit — check (without reserving) before echo.
+		// namespace is at its quota limit: check (without reserving) before echo.
 		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural); status != nil {
 			writeJSON(w, int(status.Code), status)
 
 			return
 		}
 
-		obj.SetResourceVersion(strconv.Itoa(st.rv + 1))
+		obj.SetResourceVersion(s.peekClusterRVLocked())
 		writeJSON(w, http.StatusCreated, obj)
 
 		return
@@ -364,7 +391,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	st.stampRVLocked(obj)
+	s.stampRegistryRVLocked(obj)
 
 	st.items[key] = obj
 
@@ -376,7 +403,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	writeJSON(w, http.StatusCreated, obj)
 }
 
-func (s *ClusterState) registryGet(w http.ResponseWriter, st *registryStore, namespace, name string) {
+func (s *ClusterState) registryGet(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -387,7 +414,7 @@ func (s *ClusterState) registryGet(w http.ResponseWriter, st *registryStore, nam
 		return
 	}
 
-	writeJSON(w, http.StatusOK, obj.DeepCopy())
+	s.writeObjectWithColumns(w, r, obj.DeepCopy(), st.def.tableColumns)
 }
 
 func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -420,7 +447,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	// deletionTimestamp is server-owned: a PUT can drop a finalizer but must not
 	// resurrect a Terminating object by omitting the timestamp.
 	in.SetDeletionTimestamp(cur.GetDeletionTimestamp())
-	// Bump generation when the spec changed — controllers compare it against
+	// Bump generation when the spec changed; controllers compare it against
 	// status.observedGeneration.
 	if specChanged(cur, in) {
 		in.SetGeneration(cur.GetGeneration() + 1)
@@ -437,13 +464,13 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateFieldManager(r), st.def.apiVersion(), ownedLeaves(in.Object))
 
 	if isDryRun(r) {
-		in.SetResourceVersion(strconv.Itoa(st.rv + 1))
+		in.SetResourceVersion(s.peekClusterRVLocked())
 		writeJSON(w, http.StatusOK, in)
 
 		return
 	}
 
-	st.stampRVLocked(in)
+	s.stampRegistryRVLocked(in)
 
 	// Last finalizer removed on a Terminating object → complete the delete
 	// (same teardown the immediate-delete path runs: cascade + onDelete + quota).
@@ -471,14 +498,14 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
-		writeNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+		s.registryPatchOnMissingLocked(w, r, st, namespace, name)
 
 		return
 	}
 
 	// Snapshot server-owned metadata before the patch so an RFC-7396 null-delete
 	// (e.g. `{"metadata":{"deletionTimestamp":null}}`) cannot resurrect or
-	// re-identify the object — mirrors the PUT path's guard.
+	// re-identify the object: mirrors the PUT path's guard.
 	prevDeletion := cur.GetDeletionTimestamp()
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
@@ -488,7 +515,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	var patched *unstructured.Unstructured
 
 	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		patched, ok = s.serverSideApply(w, r, st, cur)
+		patched, ok = s.serverSideApply(w, r, st.def.apiVersion(), cur)
 	} else {
 		patched, ok = s.applyUnstructuredPatch(w, r, cur)
 	}
@@ -518,13 +545,13 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	}
 
 	if isDryRun(r) {
-		patched.SetResourceVersion(strconv.Itoa(st.rv + 1))
+		patched.SetResourceVersion(s.peekClusterRVLocked())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
 	}
 
-	st.stampRVLocked(patched)
+	s.stampRegistryRVLocked(patched)
 
 	// A patch that removes the last finalizer from a Terminating object completes
 	// the delete (the patch was applied onto cur, so it inherits its
@@ -545,6 +572,85 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 
 	st.watch.publish(EventModified, patched.GetNamespace(), *patched.DeepCopy())
 	writeJSON(w, http.StatusOK, patched)
+}
+
+// registryPatchOnMissingLocked handles a patch whose target does not exist: a
+// server-side apply creates it (upstream SSA semantics), any other patch 404s.
+// The caller holds s.mu.
+func (s *ClusterState) registryPatchOnMissingLocked(
+	w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string,
+) {
+	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+		s.registryApplyCreateLocked(w, r, st, namespace, name)
+
+		return
+	}
+
+	writeNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+}
+
+// registryApplyCreateLocked creates a registry object from a server-side apply
+// body whose target name doesn't exist yet (upstream SSA creates on apply). It
+// records an Apply managedFields entry and runs the same admission, quota,
+// reconcile, and watch path as a POST create. The caller holds s.mu.
+func (s *ClusterState) registryApplyCreateLocked(
+	w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string,
+) {
+	base := &unstructured.Unstructured{Object: map[string]any{}}
+	base.SetAPIVersion(st.def.apiVersion())
+	base.SetKind(st.def.kind)
+	base.SetName(name)
+
+	if st.def.namespaced {
+		base.SetNamespace(namespace)
+	}
+
+	obj, ok := s.serverSideApply(w, r, st.def.apiVersion(), base)
+	if !ok {
+		return
+	}
+
+	// URL identity and server-owned fields win over anything the apply body set.
+	obj.SetName(name)
+	obj.SetNamespace(base.GetNamespace())
+	obj.SetAPIVersion(st.def.apiVersion())
+	obj.SetKind(st.def.kind)
+	obj.SetUID(types.UID(newUID()))
+	obj.SetCreationTimestamp(s.now())
+	obj.SetGeneration(1)
+
+	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
+		return
+	}
+
+	if isDryRun(r) {
+		if status := s.checkQuotaLocked(namespace, st.def.kind, st.def.plural); status != nil {
+			writeJSON(w, int(status.Code), status)
+
+			return
+		}
+
+		obj.SetResourceVersion(s.peekClusterRVLocked())
+		writeJSON(w, http.StatusCreated, obj)
+
+		return
+	}
+
+	if status := s.checkAndReserveQuota(namespace, st.def.kind, st.def.plural); status != nil {
+		writeJSON(w, int(status.Code), status)
+
+		return
+	}
+
+	s.stampRegistryRVLocked(obj)
+	st.items[objKey(obj.GetNamespace(), name)] = obj
+
+	if st.def.reconcile != nil {
+		st.def.reconcile(s, obj)
+	}
+
+	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
+	writeJSON(w, http.StatusCreated, obj)
 }
 
 func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -570,14 +676,14 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	// (deletionTimestamp stamped) and stays until the last finalizer is removed
 	// via a later update/patch, rather than being deleted now.
 	if s.markForDeletionUnstructured(obj) {
-		st.stampRVLocked(obj)
+		s.stampRegistryRVLocked(obj)
 		st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
 		writeJSON(w, http.StatusOK, obj.DeepCopy())
 
 		return
 	}
 
-	st.bumpRVLocked()
+	s.stampRegistryRVLocked(obj)
 	s.teardownRegistryObjectLocked(st, key, obj)
 
 	st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
@@ -608,15 +714,6 @@ func (s *ClusterState) teardownRegistryObjectLocked(st *registryStore, key strin
 	s.releaseQuotaLocked(obj.GetNamespace(), st.def.kind, st.def.plural)
 }
 
-// stampRVLocked bumps the store's resourceVersion counter and stamps it on obj.
-// bumpRVLocked bumps without an object (for deletes). Callers hold s.mu.
-func (st *registryStore) stampRVLocked(obj *unstructured.Unstructured) {
-	st.rv++
-	obj.SetResourceVersion(strconv.Itoa(st.rv))
-}
-
-func (st *registryStore) bumpRVLocked() { st.rv++ }
-
 // applyUnstructuredPatch merges a JSON-merge-patch body into cur and returns the
 // result. Strategic-merge and apply patches are accepted and treated as a merge
 // (a documented emulation: the mock has no strategic metadata / field managers).
@@ -638,7 +735,7 @@ func (*ClusterState) applyUnstructuredPatch(
 	}
 
 	// JSONPatch (RFC 6902) is op-based; everything else (merge, strategic-merge,
-	// apply) is applied as an RFC 7396 merge — unstructured has no struct tags
+	// apply) is applied as an RFC 7396 merge. unstructured has no struct tags
 	// for real strategic merging, so strategic degrades to merge (documented).
 	var merged []byte
 
@@ -671,8 +768,8 @@ func (*ClusterState) applyUnstructuredPatch(
 // json.Unmarshal into a map): the unstructured scheme preserves whole-number
 // JSON as int64, whereas encoding/json yields float64. unstructured.NestedInt64
 // accepts only int64, so a float64 would make every integer field (notably
-// spec.replicas) read as 0 — a merge-patch to scale up would silently scale the
-// workload to zero.
+// spec.replicas) read as 0, and a merge-patch to scale up would silently scale
+// the workload to zero.
 func decodeUnstructured(w http.ResponseWriter, merged []byte) (*unstructured.Unstructured, bool) {
 	out := &unstructured.Unstructured{}
 	if err := out.UnmarshalJSON(merged); err != nil {
@@ -715,7 +812,7 @@ func specChanged(a, b *unstructured.Unstructured) bool {
 }
 
 // parseFieldSelector parses a comma-separated key=value field selector. Only
-// the metadata.name / metadata.namespace / status.phase fields are honored —
+// the metadata.name / metadata.namespace / status.phase fields are honored,
 // the ones real clients actually select on for the supported kinds.
 func parseFieldSelector(sel string) map[string]string {
 	if sel == "" {
@@ -740,7 +837,7 @@ const (
 	fieldMetadataNamespace = "metadata.namespace"
 	fieldStatusPhase       = "status.phase"
 	fieldSpecNodeName      = "spec.nodeName"
-	// Event field selectors — `kubectl get events --field-selector` and
+	// Event field selectors: `kubectl get events --field-selector` and
 	// controllers filtering their own Events rely on these. Without them the
 	// generic store fell closed (returned nothing) for any Event filter.
 	fieldInvolvedName      = "involvedObject.name"
@@ -762,7 +859,7 @@ func matchesFields(obj *unstructured.Unstructured, fields map[string]string) boo
 }
 
 // matchesField answers a single field-selector clause. Unknown keys fail closed
-// (match nothing) rather than silently returning everything — a data-correctness
+// (match nothing) rather than silently returning everything, a data-correctness
 // hazard for callers that expect the filter to be honored.
 func matchesField(obj *unstructured.Unstructured, key, want string) bool {
 	switch key {

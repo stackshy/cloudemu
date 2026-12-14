@@ -18,6 +18,17 @@ const project = "p1"
 func newSDKClient(t *testing.T) *bt.Service {
 	t.Helper()
 
+	svc, _ := newSDKClientServer(t)
+
+	return svc
+}
+
+// newSDKClientServer returns a real bigtableadmin client and the httptest
+// server it targets, so tests that need the raw endpoint URL (e.g. list
+// paging over a call the SDK exposes no PageSize for) can reach it directly.
+func newSDKClientServer(t *testing.T) (*bt.Service, *httptest.Server) {
+	t.Helper()
+
 	cloud := cloudemu.NewGCP()
 	srv := gcpserver.New(gcpserver.Drivers{Bigtable: cloud.Bigtable})
 
@@ -29,7 +40,7 @@ func newSDKClient(t *testing.T) *bt.Service {
 		t.Fatalf("bigtableadmin.NewService: %v", err)
 	}
 
-	return svc
+	return svc, ts
 }
 
 func instanceParent() string { return "projects/" + project }
@@ -322,6 +333,37 @@ func TestSDKGetListDeleteUpdatePaths(t *testing.T) {
 	// Cluster delete.
 	if _, err := svc.Projects.Instances.Clusters.Delete(cluster).Do(); err != nil {
 		t.Fatalf("Clusters.Delete: %v", err)
+	}
+}
+
+func TestSDKAutoscalingClusterReportsServeNodes(t *testing.T) {
+	svc := newSDKClient(t)
+	inst := createAppInstance(t, svc)
+
+	op, err := svc.Projects.Instances.Clusters.Create(inst, &bt.Cluster{
+		Location: "projects/" + project + "/locations/us-east1-b",
+		ClusterConfig: &bt.ClusterConfig{ClusterAutoscalingConfig: &bt.ClusterAutoscalingConfig{
+			AutoscalingLimits:  &bt.AutoscalingLimits{MinServeNodes: 2, MaxServeNodes: 10},
+			AutoscalingTargets: &bt.AutoscalingTargets{CpuUtilizationPercent: 60},
+		}},
+	}).ClusterId("auto").Do()
+	if err != nil || !op.Done {
+		t.Fatalf("Clusters.Create autoscaling: %v", err)
+	}
+
+	// Real Bigtable returns serveNodes as the current node count (starting at
+	// the minimum) alongside the autoscaling config, never 0.
+	got, err := svc.Projects.Instances.Clusters.Get(inst + "/clusters/auto").Do()
+	if err != nil {
+		t.Fatalf("Clusters.Get: %v", err)
+	}
+
+	if got.ServeNodes != 2 {
+		t.Fatalf("autoscaling serveNodes: got %d, want 2", got.ServeNodes)
+	}
+
+	if got.ClusterConfig == nil || got.ClusterConfig.ClusterAutoscalingConfig == nil {
+		t.Fatalf("autoscaling config missing in response: %+v", got)
 	}
 }
 

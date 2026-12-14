@@ -9,7 +9,21 @@ type imageRequest struct {
 }
 
 type imageRequestProps struct {
-	SourceVirtualMachine *resourceRef `json:"sourceVirtualMachine,omitempty"`
+	SourceVirtualMachine *resourceRef                `json:"sourceVirtualMachine,omitempty"`
+	StorageProfile       *imageRequestStorageProfile `json:"storageProfile,omitempty"`
+}
+
+// imageRequestStorageProfile carries the source OS disk for a managed image
+// created directly from a disk (no VM capture).
+type imageRequestStorageProfile struct {
+	OSDisk *imageRequestOSDisk `json:"osDisk,omitempty"`
+}
+
+type imageRequestOSDisk struct {
+	OSType      string       `json:"osType,omitempty"`
+	OSState     string       `json:"osState,omitempty"`
+	ManagedDisk *resourceRef `json:"managedDisk,omitempty"`
+	DiskSizeGB  int          `json:"diskSizeGB,omitempty"`
 }
 
 type resourceRef struct {
@@ -26,8 +40,23 @@ type imageResponse struct {
 }
 
 type imageResponseProps struct {
-	ProvisioningState    string       `json:"provisioningState"`
-	SourceVirtualMachine *resourceRef `json:"sourceVirtualMachine,omitempty"`
+	ProvisioningState    string               `json:"provisioningState"`
+	SourceVirtualMachine *resourceRef         `json:"sourceVirtualMachine,omitempty"`
+	StorageProfile       *imageStorageProfile `json:"storageProfile,omitempty"`
+}
+
+// imageStorageProfile is the storageProfile of an image resource, carrying the
+// captured OS disk (and, in real Azure, data disks we do not model).
+type imageStorageProfile struct {
+	OSDisk *imageOSDisk `json:"osDisk,omitempty"`
+}
+
+type imageOSDisk struct {
+	OSType             string       `json:"osType,omitempty"`
+	OSState            string       `json:"osState,omitempty"`
+	ManagedDisk        *resourceRef `json:"managedDisk,omitempty"`
+	DiskSizeGB         int          `json:"diskSizeGB,omitempty"`
+	StorageAccountType string       `json:"storageAccountType,omitempty"`
 }
 
 type imageListResponse struct {

@@ -2,11 +2,11 @@ package rds
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -54,34 +54,6 @@ func errClusterParameterGroupNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "DB cluster parameter group %q not found", name)
 }
 
-// paramsToDriver renders a stored parameter map as sorted driver Parameters,
-// tagging each as user-set (the only kind the emulator tracks) and preserving
-// each parameter's apply method.
-func paramsToDriver(params map[string]rdsdriver.Parameter) []rdsdriver.Parameter {
-	names := make([]string, 0, len(params))
-	for name := range params {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	out := make([]rdsdriver.Parameter, 0, len(names))
-
-	for _, name := range names {
-		p := params[name]
-		out = append(out, rdsdriver.Parameter{
-			Name:        name,
-			Value:       p.Value,
-			ApplyMethod: applyMethodOrDefault(p.ApplyMethod),
-			Source:      "user",
-			ApplyType:   "static",
-			DataType:    "string",
-		})
-	}
-
-	return out
-}
-
 func applyMethodOrDefault(m string) string {
 	if m == "" {
 		return "pending-reboot"
@@ -113,7 +85,7 @@ func copyParams(src map[string]rdsdriver.Parameter) map[string]rdsdriver.Paramet
 
 // ---- DB parameter groups ----
 
-func (m *Mock) CreateDBParameterGroup(_ context.Context, cfg rdsdriver.ParameterGroupConfig) (*rdsdriver.ParameterGroup, error) {
+func (m *Mock) CreateDBParameterGroup(ctx context.Context, cfg rdsdriver.ParameterGroupConfig) (*rdsdriver.ParameterGroup, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBParameterGroupName is required")
 	}
@@ -137,10 +109,11 @@ func (m *Mock) CreateDBParameterGroup(_ context.Context, cfg rdsdriver.Parameter
 		Name:        cfg.Name,
 		Family:      cfg.Family,
 		Description: cfg.Description,
-		ARN:         parameterGroupARN(m.opts.Region, m.opts.AccountID, cfg.Name),
+		ARN:         parameterGroupARN(regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, cfg.Name),
 		Parameters:  map[string]rdsdriver.Parameter{},
 	}
 	m.paramGroups.Set(cfg.Name, pg)
+	m.setGroupTags(pg.ARN, copyTags(cfg.Tags))
 
 	out := pg
 
@@ -175,7 +148,9 @@ func (m *Mock) DescribeDBParameterGroups(_ context.Context, names []string) ([]r
 	return out, nil
 }
 
-func (m *Mock) ModifyDBParameterGroup(_ context.Context, name string, params []rdsdriver.Parameter) (*rdsdriver.ParameterGroup, error) {
+func (m *Mock) ModifyDBParameterGroup(ctx context.Context, name string, params []rdsdriver.Parameter) (*rdsdriver.ParameterGroup, error) {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -186,6 +161,15 @@ func (m *Mock) ModifyDBParameterGroup(_ context.Context, name string, params []r
 
 	pg.Parameters = withParams(pg.Parameters, params)
 	m.paramGroups.Set(name, pg)
+
+	for i := range params {
+		method := params[i].ApplyMethod
+		if method == "" {
+			method = "immediate"
+		}
+
+		m.recordEvent(ctx, evParameterUpdated, name, pg.ARN, params[i].Name, params[i].Value, method)
+	}
 
 	out := pg
 
@@ -211,16 +195,37 @@ func (m *Mock) DeleteDBParameterGroup(_ context.Context, name string) error {
 	return nil
 }
 
+// DescribeDBParameters returns the group's full parameter set: the engine
+// defaults for its family overlaid with any user modifications, matching real
+// RDS (which never returns an empty list). A "default.<family>" group name that
+// was never explicitly created is synthesized from the family in its name, so
+// the always-present default parameter groups resolve too.
 func (m *Mock) DescribeDBParameters(_ context.Context, name string) ([]rdsdriver.Parameter, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	pg, ok := m.paramGroups.Get(name)
 	if !ok {
+		if family, isDefault := defaultGroupFamily(name); isDefault {
+			return mergedParameters(family, nil), nil
+		}
+
 		return nil, errParameterGroupNotFound(name)
 	}
 
-	return paramsToDriver(pg.Parameters), nil
+	return mergedParameters(pg.Family, pg.Parameters), nil
+}
+
+// defaultGroupFamily extracts the family from a "default.<family>" group name
+// (e.g. "default.mysql8.0" -> "mysql8.0"). RDS provides one such always-present
+// group per engine family.
+func defaultGroupFamily(name string) (string, bool) {
+	const prefix = "default."
+	if !strings.HasPrefix(name, prefix) {
+		return "", false
+	}
+
+	return strings.TrimPrefix(name, prefix), true
 }
 
 //nolint:dupl // structurally mirrors its sibling per-resource block by design.
@@ -272,7 +277,7 @@ func (m *Mock) CopyDBParameterGroup(_ context.Context, source, target, descripti
 		Name:        target,
 		Family:      src.Family,
 		Description: description,
-		ARN:         parameterGroupARN(m.opts.Region, m.opts.AccountID, target),
+		ARN:         parameterGroupARN(arnRegion(src.ARN, m.opts.Region), m.opts.AccountID, target),
 		Parameters:  copyParams(src.Parameters),
 	}
 	m.paramGroups.Set(target, pg)
@@ -285,7 +290,7 @@ func (m *Mock) CopyDBParameterGroup(_ context.Context, source, target, descripti
 // ---- DB cluster parameter groups ----
 
 func (m *Mock) CreateDBClusterParameterGroup(
-	_ context.Context, cfg rdsdriver.ParameterGroupConfig,
+	ctx context.Context, cfg rdsdriver.ParameterGroupConfig,
 ) (*rdsdriver.ClusterParameterGroup, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterParameterGroupName is required")
@@ -310,10 +315,11 @@ func (m *Mock) CreateDBClusterParameterGroup(
 		Name:        cfg.Name,
 		Family:      cfg.Family,
 		Description: cfg.Description,
-		ARN:         clusterParameterGroupARN(m.opts.Region, m.opts.AccountID, cfg.Name),
+		ARN:         clusterParameterGroupARN(regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, cfg.Name),
 		Parameters:  map[string]rdsdriver.Parameter{},
 	}
 	m.clusterParamGroups.Set(cfg.Name, pg)
+	m.setGroupTags(pg.ARN, copyTags(cfg.Tags))
 
 	out := pg
 
@@ -386,16 +392,23 @@ func (m *Mock) DeleteDBClusterParameterGroup(_ context.Context, name string) err
 	return nil
 }
 
+// DescribeDBClusterParameters mirrors DescribeDBParameters for Aurora cluster
+// parameter groups: the family's engine defaults overlaid with user changes,
+// with "default.<family>" cluster groups synthesized from their name.
 func (m *Mock) DescribeDBClusterParameters(_ context.Context, name string) ([]rdsdriver.Parameter, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	pg, ok := m.clusterParamGroups.Get(name)
 	if !ok {
+		if family, isDefault := defaultGroupFamily(name); isDefault {
+			return mergedParameters(family, nil), nil
+		}
+
 		return nil, errClusterParameterGroupNotFound(name)
 	}
 
-	return paramsToDriver(pg.Parameters), nil
+	return mergedParameters(pg.Family, pg.Parameters), nil
 }
 
 //nolint:dupl // structurally mirrors its sibling per-resource block by design.
@@ -451,7 +464,7 @@ func (m *Mock) CopyDBClusterParameterGroup(
 		Name:        target,
 		Family:      src.Family,
 		Description: description,
-		ARN:         clusterParameterGroupARN(m.opts.Region, m.opts.AccountID, target),
+		ARN:         clusterParameterGroupARN(arnRegion(src.ARN, m.opts.Region), m.opts.AccountID, target),
 		Parameters:  copyParams(src.Parameters),
 	}
 	m.clusterParamGroups.Set(target, pg)

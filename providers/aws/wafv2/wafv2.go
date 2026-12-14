@@ -5,6 +5,7 @@
 package wafv2
 
 import (
+	"regexp"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -20,6 +21,12 @@ const maxTags = 200
 
 // Mock is an in-memory implementation of AWS WAFv2. Resources are keyed by the
 // composite (scope,id) so REGIONAL and CLOUDFRONT namespaces never collide.
+//
+// Lock order: an item lock (rule group, IP set, regex set) may be held while
+// briefly read-locking web ACLs (deleteGuarded checks references that way), so a
+// web ACL lock must never be held while taking any item lock. Anything that
+// reads items to compute capacity (webACLCapacity, checkRuleGroupFits) therefore
+// runs before the write lock is taken, never under it.
 type Mock struct {
 	webACLs  *memstore.Store[*webACLData]
 	ipSets   *memstore.Store[*ipSetData]
@@ -57,6 +64,21 @@ func validateScope(scope string) error {
 	default:
 		return invalidParameter("Scope must be REGIONAL or CLOUDFRONT, got %q", scope)
 	}
+}
+
+const maxNameLen = 128
+
+// namePattern is the WAFv2 Name constraint: word characters and hyphens.
+var namePattern = regexp.MustCompile(`^[\w\-]+$`)
+
+// validateName enforces the WAFv2 Name constraint (1-128 chars of [\w-]) so a
+// raw name can never be spliced into an ARN with path separators or spaces.
+func validateName(name string) error {
+	if len(name) > maxNameLen || !namePattern.MatchString(name) {
+		return invalidParameter("Name %q must be 1-%d characters matching ^[\\w\\-]+$", name, maxNameLen)
+	}
+
+	return nil
 }
 
 type webACLData struct {
@@ -99,21 +121,58 @@ func key(scope, id string) string {
 	return scope + "/" + id
 }
 
+// deleteGuarded enforces the WAFv2 delete preconditions shared by every resource
+// type, holding mu across the whole check: the optimistic-lock token must match
+// (WAFOptimisticLockException otherwise), then the item must not be in use
+// (WAFAssociatedItemException otherwise). Only after both pass does it call del.
+// kind names the resource in error messages; storedToken points at the item's
+// current lock token (read under mu) and arn is its immutable ARN; inUse reports
+// whether the item is still associated with or referenced by another resource.
+func deleteGuarded(
+	mu *sync.RWMutex, id, kind, lockToken string,
+	storedToken *string, arn string,
+	inUse func(string) bool, del func(),
+) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if *storedToken != lockToken {
+		return staleLock("stale lock token for %s %q", kind, id)
+	}
+
+	if inUse(arn) {
+		return associated("%s %q is still in use by another resource", kind, id)
+	}
+
+	del()
+
+	return nil
+}
+
 // newLockToken returns a fresh optimistic-lock token.
 func newLockToken() string {
 	return idgen.GenerateID("")
 }
 
-// arn builds a WAFv2 ARN. WAFv2 uses region "global" for CLOUDFRONT scope and
-// the configured region for REGIONAL scope, with a resource segment of the form
-// <kind>/<name>/<id>.
+// cloudFrontARNRegion is the region segment of a CLOUDFRONT-scope WAFv2 ARN.
+// WAFv2 manages CloudFront-scoped resources in us-east-1, so their ARNs are
+// always anchored there regardless of the client's configured region.
+const cloudFrontARNRegion = "us-east-1"
+
+// arn builds a WAFv2 ARN. The resource segment carries the lowercase scope word
+// ("regional" for REGIONAL, "global" for CLOUDFRONT) followed by <kind>/<name>/
+// <id>. REGIONAL ARNs use the configured region; CLOUDFRONT ARNs are anchored in
+// us-east-1 (where WAFv2 manages CloudFront), never the literal word "global".
 func (m *Mock) arn(scope, kind, name, id string) string {
 	region := m.opts.Region
+	scopePath := "regional"
+
 	if scope == driver.ScopeCloudFront {
-		region = "global"
+		region = cloudFrontARNRegion
+		scopePath = "global"
 	}
 
-	return idgen.AWSARN("wafv2", region, m.opts.AccountID, scope+"/"+kind+"/"+name+"/"+id)
+	return idgen.AWSARN("wafv2", region, m.opts.AccountID, scopePath+"/"+kind+"/"+name+"/"+id)
 }
 
 func copyTags(in map[string]string) map[string]string {

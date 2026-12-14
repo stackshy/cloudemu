@@ -15,12 +15,24 @@ type imageScanningConfigJSON struct {
 	ScanOnPush bool `json:"scanOnPush"`
 }
 
+// encryptionConfigJSON mirrors ECR's EncryptionConfiguration object. Real ECR
+// reports an encryptionConfiguration on every repository (default AES256), and
+// Terraform's aws_ecr_repository reads it back on every refresh. Omitting it
+// makes an explicit encryption_configuration block drift and force replacement.
+type encryptionConfigJSON struct {
+	EncryptionType string `json:"encryptionType"`
+	KmsKey         string `json:"kmsKey,omitempty"`
+}
+
 type repositoryJSON struct {
-	RepositoryName     string  `json:"repositoryName"`
-	RepositoryURI      string  `json:"repositoryUri"`
-	RegistryID         string  `json:"registryId,omitempty"`
-	CreatedAt          float64 `json:"createdAt,omitempty"`
-	ImageTagMutability string  `json:"imageTagMutability,omitempty"`
+	RepositoryArn              string                   `json:"repositoryArn,omitempty"`
+	RepositoryName             string                   `json:"repositoryName"`
+	RepositoryURI              string                   `json:"repositoryUri"`
+	RegistryID                 string                   `json:"registryId,omitempty"`
+	CreatedAt                  float64                  `json:"createdAt,omitempty"`
+	ImageTagMutability         string                   `json:"imageTagMutability,omitempty"`
+	ImageScanningConfiguration *imageScanningConfigJSON `json:"imageScanningConfiguration,omitempty"`
+	EncryptionConfiguration    *encryptionConfigJSON    `json:"encryptionConfiguration,omitempty"`
 }
 
 type imageIDJSON struct {
@@ -37,12 +49,20 @@ type imageJSON struct {
 }
 
 type imageDetailJSON struct {
-	RegistryID       string   `json:"registryId,omitempty"`
-	RepositoryName   string   `json:"repositoryName"`
-	ImageDigest      string   `json:"imageDigest"`
-	ImageTags        []string `json:"imageTags,omitempty"`
-	ImageSizeInBytes int64    `json:"imageSizeInBytes,omitempty"`
-	ImagePushedAt    float64  `json:"imagePushedAt,omitempty"`
+	RegistryID       string               `json:"registryId,omitempty"`
+	RepositoryName   string               `json:"repositoryName"`
+	ImageDigest      string               `json:"imageDigest"`
+	ImageTags        []string             `json:"imageTags,omitempty"`
+	ImageSizeInBytes int64                `json:"imageSizeInBytes,omitempty"`
+	ImagePushedAt    float64              `json:"imagePushedAt,omitempty"`
+	ImageScanStatus  *imageScanStatusJSON `json:"imageScanStatus,omitempty"`
+}
+
+// imageScanStatusJSON mirrors ECR's ImageScanStatus object, echoed on
+// DescribeImages once an image has scan results (from scanOnPush or an
+// explicit StartImageScan). As in real ECR, it is omitted when no scan has run.
+type imageScanStatusJSON struct {
+	Status string `json:"status"`
 }
 
 type imageFailureJSON struct {
@@ -58,10 +78,13 @@ type createRepositoryRequest struct {
 	Tags                       []tagJSON               `json:"tags"`
 	ImageScanningConfiguration imageScanningConfigJSON `json:"imageScanningConfiguration"`
 	ImageTagMutability         string                  `json:"imageTagMutability"`
+	EncryptionConfiguration    *encryptionConfigJSON   `json:"encryptionConfiguration"`
 }
 
 type describeRepositoriesRequest struct {
 	RepositoryNames []string `json:"repositoryNames"`
+	MaxResults      int      `json:"maxResults"`
+	NextToken       string   `json:"nextToken"`
 }
 
 type deleteRepositoryRequest struct {
@@ -77,13 +100,25 @@ type putImageRequest struct {
 	ImageDigest            string `json:"imageDigest"`
 }
 
+// imageFilterJSON is the ECR filter object; tagStatus is TAGGED, UNTAGGED, or
+// ANY (ListImages/DescribeImages).
+type imageFilterJSON struct {
+	TagStatus string `json:"tagStatus"`
+}
+
 type repositoryNameRequest struct {
-	RepositoryName string `json:"repositoryName"`
+	RepositoryName string          `json:"repositoryName"`
+	Filter         imageFilterJSON `json:"filter"`
+	MaxResults     int             `json:"maxResults"`
+	NextToken      string          `json:"nextToken"`
 }
 
 type imageIDsRequest struct {
-	RepositoryName string        `json:"repositoryName"`
-	ImageIDs       []imageIDJSON `json:"imageIds"`
+	RepositoryName string          `json:"repositoryName"`
+	ImageIDs       []imageIDJSON   `json:"imageIds"`
+	Filter         imageFilterJSON `json:"filter"`
+	MaxResults     int             `json:"maxResults"`
+	NextToken      string          `json:"nextToken"`
 }
 
 // --- response envelopes ---
@@ -94,6 +129,7 @@ type createRepositoryResponse struct {
 
 type describeRepositoriesResponse struct {
 	Repositories []repositoryJSON `json:"repositories"`
+	NextToken    string           `json:"nextToken,omitempty"`
 }
 
 type deleteRepositoryResponse struct {
@@ -105,15 +141,22 @@ type putImageResponse struct {
 }
 
 type listImagesResponse struct {
-	ImageIDs []imageIDJSON `json:"imageIds"`
+	ImageIDs  []imageIDJSON `json:"imageIds"`
+	NextToken string        `json:"nextToken,omitempty"`
 }
 
 type describeImagesResponse struct {
 	ImageDetails []imageDetailJSON `json:"imageDetails"`
+	NextToken    string            `json:"nextToken,omitempty"`
 }
 
 type batchDeleteImageResponse struct {
 	ImageIDs []imageIDJSON      `json:"imageIds"`
+	Failures []imageFailureJSON `json:"failures"`
+}
+
+type batchGetImageResponse struct {
+	Images   []imageJSON        `json:"images"`
 	Failures []imageFailureJSON `json:"failures"`
 }
 
@@ -130,10 +173,28 @@ func epochSeconds(iso string) float64 {
 
 func toRepositoryJSON(r *crdriver.Repository) repositoryJSON {
 	return repositoryJSON{
-		RepositoryName: r.Name,
-		RepositoryURI:  r.URI,
-		CreatedAt:      epochSeconds(r.CreatedAt),
+		RepositoryArn:              r.Arn,
+		RepositoryName:             r.Name,
+		RepositoryURI:              r.URI,
+		RegistryID:                 r.RegistryID,
+		CreatedAt:                  epochSeconds(r.CreatedAt),
+		ImageTagMutability:         r.ImageTagMutability,
+		ImageScanningConfiguration: &imageScanningConfigJSON{ScanOnPush: r.ScanOnPush},
+		EncryptionConfiguration:    toEncryptionConfigJSON(r),
 	}
+}
+
+// toEncryptionConfigJSON renders a repository's encryption configuration. Real
+// ECR always reports one, defaulting to AES256 for repositories created before
+// the field was modeled, so a repository with no stored type is reported as
+// AES256 rather than omitted.
+func toEncryptionConfigJSON(r *crdriver.Repository) *encryptionConfigJSON {
+	encType := r.EncryptionType
+	if encType == "" {
+		encType = "AES256"
+	}
+
+	return &encryptionConfigJSON{EncryptionType: encType, KmsKey: r.KmsKey}
 }
 
 func toImageDetailJSON(d *crdriver.ImageDetail) imageDetailJSON {
@@ -147,7 +208,7 @@ func toImageDetailJSON(d *crdriver.ImageDetail) imageDetailJSON {
 	}
 }
 
-// imageReference picks the digest if present, otherwise the tag — the form the
+// imageReference picks the digest if present, otherwise the tag, the form the
 // driver's findImage resolves.
 func imageReference(id imageIDJSON) string {
 	if id.ImageDigest != "" {

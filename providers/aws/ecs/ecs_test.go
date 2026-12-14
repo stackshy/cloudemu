@@ -30,9 +30,10 @@ func TestClusterLifecycle(t *testing.T) {
 	assert.Equal(t, statusActive, c.Status)
 	assert.Contains(t, c.ARN, "cluster/prod")
 
-	// Duplicate name is rejected.
-	_, err = m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
-	assert.True(t, errors.IsAlreadyExists(err))
+	// Re-creating an ACTIVE cluster is idempotent.
+	again, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	assert.Equal(t, c.ARN, again.ARN)
 
 	list, err := m.ListClusters(ctx)
 	require.NoError(t, err)
@@ -218,6 +219,118 @@ func TestListTaskDefinitionsNumericRevisionOrder(t *testing.T) {
 	assert.Equal(t, 1, desc[11].Revision)
 }
 
+// TestListTaskDefinitionsDefaultsToActive verifies ECS's documented default:
+// with no status filter only ACTIVE revisions are listed, hiding deregistered
+// (INACTIVE) ones unless the caller explicitly asks for INACTIVE.
+func TestListTaskDefinitionsDefaultsToActive(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	in := driver.RegisterTaskDefinitionInput{
+		Family:               "web",
+		ContainerDefinitions: []driver.ContainerDefinition{{Name: "c", Image: "img"}},
+	}
+
+	_, err := m.RegisterTaskDefinition(ctx, in)
+	require.NoError(t, err)
+	_, err = m.RegisterTaskDefinition(ctx, in)
+	require.NoError(t, err)
+
+	_, err = m.DeregisterTaskDefinition(ctx, "web:1")
+	require.NoError(t, err)
+
+	// Empty status defaults to ACTIVE: only the live revision 2 is listed.
+	def, err := m.ListTaskDefinitions(ctx, "", "", "")
+	require.NoError(t, err)
+	require.Len(t, def, 1)
+	assert.Equal(t, 2, def[0].Revision)
+	assert.Equal(t, statusActive, def[0].Status)
+
+	// Explicit ACTIVE matches the default.
+	active, err := m.ListTaskDefinitions(ctx, "", statusActive, "")
+	require.NoError(t, err)
+	require.Len(t, active, 1)
+	assert.Equal(t, 2, active[0].Revision)
+
+	// INACTIVE surfaces the deregistered revision.
+	inactive, err := m.ListTaskDefinitions(ctx, "", statusInactive, "")
+	require.NoError(t, err)
+	require.Len(t, inactive, 1)
+	assert.Equal(t, 1, inactive[0].Revision)
+	assert.Equal(t, statusInactive, inactive[0].Status)
+}
+
+// TestCreateServiceDeploymentConfigDefaults verifies the rolling-update defaults
+// ECS reports on a service when the caller omits (or only partially supplies) a
+// deploymentConfiguration: 200/100 for REPLICA, 100/0 for DAEMON, a disabled
+// circuit breaker, and supplied fields preserved.
+func TestCreateServiceDeploymentConfigDefaults(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	registerFargate(t, m, "256", "512")
+
+	netCfg := &driver.NetworkConfiguration{AwsVpcConfiguration: &driver.AwsVpcConfiguration{Subnets: []string{"subnet-1"}}}
+
+	// REPLICA (default) with no deploymentConfiguration -> 200 / 100 + breaker.
+	replica, err := m.CreateService(ctx, driver.CreateServiceInput{
+		ServiceName:          "r",
+		Cluster:              "prod",
+		TaskDefinition:       "fg:1",
+		DesiredCount:         1,
+		LaunchType:           launchFargate,
+		NetworkConfiguration: netCfg,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, replica.DeploymentConfiguration)
+	require.NotNil(t, replica.DeploymentConfiguration.MaximumPercent)
+	require.NotNil(t, replica.DeploymentConfiguration.MinimumHealthyPercent)
+	assert.Equal(t, replicaMaxPercent, *replica.DeploymentConfiguration.MaximumPercent)
+	assert.Equal(t, replicaMinHealthyPercent, *replica.DeploymentConfiguration.MinimumHealthyPercent)
+	require.NotNil(t, replica.DeploymentConfiguration.DeploymentCircuitBreaker)
+	assert.False(t, replica.DeploymentConfiguration.DeploymentCircuitBreaker.Enable)
+	assert.False(t, replica.DeploymentConfiguration.DeploymentCircuitBreaker.Rollback)
+
+	// The default survives a describe round-trip.
+	found, _, err := m.DescribeServices(ctx, "prod", []string{"r"})
+	require.NoError(t, err)
+	require.Len(t, found, 1)
+	require.NotNil(t, found[0].DeploymentConfiguration.MaximumPercent)
+	assert.Equal(t, replicaMaxPercent, *found[0].DeploymentConfiguration.MaximumPercent)
+
+	// DAEMON defaults to 100 / 0.
+	daemon, err := m.CreateService(ctx, driver.CreateServiceInput{
+		ServiceName:          "d",
+		Cluster:              "prod",
+		TaskDefinition:       "fg:1",
+		LaunchType:           launchFargate,
+		SchedulingStrategy:   schedDaemon,
+		NetworkConfiguration: netCfg,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, daemon.DeploymentConfiguration.MaximumPercent)
+	assert.Equal(t, daemonMaxPercent, *daemon.DeploymentConfiguration.MaximumPercent)
+	assert.Equal(t, daemonMinHealthyPercent, *daemon.DeploymentConfiguration.MinimumHealthyPercent)
+
+	// A caller-supplied field is preserved; the omitted field is filled.
+	custom := 150
+	partial, err := m.CreateService(ctx, driver.CreateServiceInput{
+		ServiceName:             "p",
+		Cluster:                 "prod",
+		TaskDefinition:          "fg:1",
+		DesiredCount:            1,
+		LaunchType:              launchFargate,
+		NetworkConfiguration:    netCfg,
+		DeploymentConfiguration: &driver.DeploymentConfiguration{MaximumPercent: &custom},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, custom, *partial.DeploymentConfiguration.MaximumPercent)
+	require.NotNil(t, partial.DeploymentConfiguration.MinimumHealthyPercent)
+	assert.Equal(t, replicaMinHealthyPercent, *partial.DeploymentConfiguration.MinimumHealthyPercent)
+}
+
 func TestRegisterTaskDefinitionRequiresFamily(t *testing.T) {
 	m := newTestMock()
 
@@ -306,7 +419,7 @@ func TestRunTaskCountCappedAtMax(t *testing.T) {
 	require.Error(t, err)
 	assert.True(t, errors.IsInvalidArgument(err))
 
-	// An absurd count does not attempt a huge allocation — it errors first.
+	// An absurd count does not attempt a huge allocation. It errors first.
 	_, _, err = m.RunTask(ctx, driver.RunTaskInput{TaskDefinition: "web", Count: 1 << 30})
 	require.Error(t, err)
 	assert.True(t, errors.IsInvalidArgument(err))
@@ -400,4 +513,136 @@ func TestContainerInstances(t *testing.T) {
 	assert.Len(t, found, 1)
 	assert.Len(t, failures, 1)
 	assert.Equal(t, "i-123", found[0].EC2InstanceID)
+}
+
+// registerFargate registers a FARGATE task definition with the given task-level
+// cpu/memory strings.
+func registerFargate(t *testing.T, m *Mock, cpu, memory string) {
+	t.Helper()
+
+	_, err := m.RegisterTaskDefinition(context.Background(), driver.RegisterTaskDefinitionInput{
+		Family:                  "fg",
+		ContainerDefinitions:    []driver.ContainerDefinition{{Name: "c", Image: "img"}},
+		CPU:                     cpu,
+		Memory:                  memory,
+		NetworkMode:             networkModeAwsvpc,
+		RequiresCompatibilities: []string{launchFargate},
+	})
+	require.NoError(t, err)
+}
+
+func TestRunTaskFargateInvalidCPUMemoryCombo(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+
+	registerFargate(t, m, "512", "512") // 512 vCPU requires >= 1024 MiB
+
+	netCfg := &driver.NetworkConfiguration{
+		AwsVpcConfiguration: &driver.AwsVpcConfiguration{Subnets: []string{"subnet-1"}},
+	}
+
+	_, _, err = m.RunTask(ctx, driver.RunTaskInput{
+		Cluster: "prod", TaskDefinition: "fg", LaunchType: launchFargate, NetworkConfiguration: netCfg,
+	})
+	require.Error(t, err)
+	assert.True(t, errors.IsInvalidArgument(err))
+	assert.Equal(t, excInvalidParameter, ecsException(t, err))
+
+	// A valid pairing still succeeds.
+	registerFargate(t, m, "256", "512")
+
+	tasks, _, err := m.RunTask(ctx, driver.RunTaskInput{
+		Cluster: "prod", TaskDefinition: "fg", LaunchType: launchFargate, NetworkConfiguration: netCfg,
+	})
+	require.NoError(t, err)
+	require.Len(t, tasks, 1)
+}
+
+// A DAEMON service rejects a caller-supplied desiredCount.
+func TestCreateServiceDaemonRejectsDesiredCount(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	registerWeb(t, m, 128, 256)
+
+	_, err = m.CreateService(ctx, driver.CreateServiceInput{
+		Cluster: "prod", ServiceName: "svc", TaskDefinition: "web",
+		SchedulingStrategy: schedDaemon, DesiredCount: 2,
+	})
+	require.Error(t, err)
+	assert.Equal(t, excInvalidParameter, ecsException(t, err))
+}
+
+// Repeated UpdateService does not grow the deployments list.
+func TestUpdateServiceDeploymentsDoNotAccumulate(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	m.SeedContainerInstance("prod", "i-1")
+	registerWeb(t, m, 128, 256)
+
+	_, err = m.CreateService(ctx, driver.CreateServiceInput{
+		Cluster: "prod", ServiceName: "svc", TaskDefinition: "web", DesiredCount: 1,
+	})
+	require.NoError(t, err)
+
+	for range 3 {
+		_, err = m.UpdateService(ctx, driver.UpdateServiceInput{
+			Cluster: "prod", Service: "svc", ForceNewDeployment: true,
+		})
+		require.NoError(t, err)
+	}
+
+	svcs, _, err := m.DescribeServices(ctx, "prod", []string{"svc"})
+	require.NoError(t, err)
+	require.Len(t, svcs, 1)
+	assert.Len(t, svcs[0].Deployments, 1, "deployments must not accumulate across updates")
+	assert.Equal(t, deploymentPrimary, svcs[0].Deployments[0].Status)
+}
+
+// Force-deregistering an instance stops the tasks placed on it.
+func TestForceDeregisterStopsTasks(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	ci := m.SeedContainerInstance("prod", "i-1")
+	registerWeb(t, m, 128, 256)
+
+	tasks, failures, err := m.RunTask(ctx, driver.RunTaskInput{Cluster: "prod", TaskDefinition: "web"})
+	require.NoError(t, err)
+	require.Empty(t, failures)
+	require.Len(t, tasks, 1)
+	require.Equal(t, statusRunning, tasks[0].LastStatus)
+
+	_, err = m.DeregisterContainerInstance(ctx, "prod", ci.ARN, true)
+	require.NoError(t, err)
+
+	got, _, err := m.DescribeTasks(ctx, "prod", []string{tasks[0].ARN})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	assert.Equal(t, statusStopped, got[0].LastStatus, "task on a force-deregistered instance must be stopped")
+}
+
+// RunTask with count <= 0 defaults to a single task.
+func TestRunTaskDefaultsCountToOne(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCluster(ctx, driver.CreateClusterInput{Name: "prod"})
+	require.NoError(t, err)
+	m.SeedContainerInstance("prod", "i-1")
+	registerWeb(t, m, 128, 256)
+
+	tasks, _, err := m.RunTask(ctx, driver.RunTaskInput{Cluster: "prod", TaskDefinition: "web", Count: 0})
+	require.NoError(t, err)
+	assert.Len(t, tasks, 1)
 }

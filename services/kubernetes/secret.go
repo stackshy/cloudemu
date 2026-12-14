@@ -75,7 +75,7 @@ func (s *ClusterState) serveSecretCollection(w http.ResponseWriter, r *http.Requ
 
 func (s *ClusterState) watchSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
 	sel, fields := parseListSelectors(r)
-	serveWatch(s, w, r, s.wSecrets, namespace,
+	serveWatch(s, w, r, s.wSecrets, namespace, "v1", "Secret",
 		func() []corev1.Secret { return s.collectSecretsLocked(namespace) },
 		func(sec corev1.Secret) bool {
 			return sel.Matches(labels.Set(sec.Labels)) && metaFieldsMatch(sec.Name, sec.Namespace, fields)
@@ -85,7 +85,7 @@ func (s *ClusterState) watchSecrets(w http.ResponseWriter, r *http.Request, name
 func (s *ClusterState) serveSecretItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	switch r.Method {
 	case http.MethodGet:
-		s.getSecret(w, namespace, name)
+		s.getSecret(w, r, namespace, name)
 	case http.MethodPut:
 		s.updateSecret(w, r, namespace, name)
 	case http.MethodPatch:
@@ -103,6 +103,15 @@ func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.createSecretLocked(w, r, namespace, &in)
+}
+
+// createSecretLocked persists a new Secret. The caller holds s.mu. Shared by the
+// POST create path and server-side apply-create.
+func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Secret) {
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: secret: metadata.name is required")
 
@@ -111,12 +120,9 @@ func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, name
 
 	in.Namespace = namespace
 
-	mergeStringData(&in)
+	mergeStringData(in)
 
 	key := secretKey(namespace, in.Name)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if _, ok := s.secrets[key]; ok {
 		writeAlreadyExists(w, "k8s api: secret already exists: "+key)
@@ -124,7 +130,7 @@ func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	s.stamp(&in.ObjectMeta)
+	s.stamp(&in.ObjectMeta, r)
 	in.TypeMeta = metav1.TypeMeta{Kind: "Secret", APIVersion: "v1"}
 
 	if in.Type == "" {
@@ -132,12 +138,12 @@ func (s *ClusterState) createSecret(w http.ResponseWriter, r *http.Request, name
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, &in)
+		writeJSON(w, http.StatusCreated, in)
 
 		return
 	}
 
-	sec := in
+	sec := *in
 	s.secrets[key] = &sec
 	s.wSecrets.publish(EventAdded, namespace, *sec.DeepCopy())
 	writeJSON(w, http.StatusCreated, &sec)
@@ -152,7 +158,7 @@ func (s *ClusterState) listSecrets(w http.ResponseWriter, r *http.Request, names
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.SecretList{
+	s.writeList(w, r, &corev1.SecretList{
 		TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -168,7 +174,7 @@ func (s *ClusterState) listSecretsAllNamespaces(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.SecretList{
+	s.writeList(w, r, &corev1.SecretList{
 		TypeMeta: metav1.TypeMeta{Kind: "SecretList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -194,7 +200,7 @@ func (s *ClusterState) collectSecretsLocked(namespace string) []corev1.Secret {
 	return items
 }
 
-func (s *ClusterState) getSecret(w http.ResponseWriter, namespace, name string) {
+func (s *ClusterState) getSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -205,7 +211,7 @@ func (s *ClusterState) getSecret(w http.ResponseWriter, namespace, name string) 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, sec.DeepCopy())
+	s.writeObject(w, r, sec.DeepCopy())
 }
 
 func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -237,7 +243,7 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 
 	if in.Type == "" {
@@ -268,19 +274,42 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 
 	cur, ok := s.secrets[key]
 	if !ok {
+		// Server-side apply to a missing object creates it (upstream SSA).
+		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.Secret{})
+			if !aok {
+				return
+			}
+
+			in.Name = name
+			s.createSecretLocked(w, r, namespace, in)
+
+			return
+		}
+
 		writeNotFound(w, "k8s api: secret not found: "+key)
 
 		return
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
+	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
 		return
 	}
 
-	patched.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	patched.ResourceVersion = s.rvForRequestLocked(r)
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, patched)
+
+		return
+	}
+
+	// A patch that drops the last finalizer from a Terminating object completes
+	// the delete (the patch was merged onto cur, so it inherits deletionTimestamp).
+	if finalizersDrained(&patched.ObjectMeta) {
+		delete(s.secrets, key)
+		s.wSecrets.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -310,6 +339,16 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	// Finalizer-gated deletion: a Secret with finalizers goes Terminating and is
+	// removed only when the last finalizer is dropped via update/patch.
+	if s.markForDeletion(&sec.ObjectMeta) {
+		sec.ResourceVersion = s.nextClusterRVLocked()
+		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
+		writeJSON(w, http.StatusOK, sec.DeepCopy())
+
+		return
+	}
+
 	delete(s.secrets, key)
 	s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
 	writeJSON(w, http.StatusOK, sec.DeepCopy())
@@ -321,7 +360,7 @@ func secretKey(namespace, name string) string {
 
 // mergeStringData implements the apiserver's convenience-field behavior: any
 // keys in StringData are byte-encoded and copied into Data, overwriting on
-// conflict. StringData is then cleared from the persisted object — clients
+// conflict. StringData is then cleared from the persisted object, so clients
 // reading the Secret back see everything in Data, base64-encoded on the
 // wire by encoding/json's default []byte handling.
 func mergeStringData(sec *corev1.Secret) {

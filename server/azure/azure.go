@@ -7,16 +7,36 @@
 package azure
 
 import (
+	"fmt"
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
+	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
+	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/server"
+	"github.com/stackshy/cloudemu/v2/server/azure/aad"
 	"github.com/stackshy/cloudemu/v2/server/azure/acr"
 	azureaiserver "github.com/stackshy/cloudemu/v2/server/azure/ai"
 	aksserver "github.com/stackshy/cloudemu/v2/server/azure/aks"
+	apimanagementsrv "github.com/stackshy/cloudemu/v2/server/azure/apimanagement"
+	appconfigsrv "github.com/stackshy/cloudemu/v2/server/azure/appconfiguration"
+	appinsightssrv "github.com/stackshy/cloudemu/v2/server/azure/appinsights"
+	appgatewaysrv "github.com/stackshy/cloudemu/v2/server/azure/applicationgateway"
 	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
+	bastionsrv "github.com/stackshy/cloudemu/v2/server/azure/bastion"
+	batchsrv "github.com/stackshy/cloudemu/v2/server/azure/batch"
 	"github.com/stackshy/cloudemu/v2/server/azure/blobstorage"
 	cachesrv "github.com/stackshy/cloudemu/v2/server/azure/cache"
+	chaosstudiosrv "github.com/stackshy/cloudemu/v2/server/azure/chaosstudio"
+	communicationsrv "github.com/stackshy/cloudemu/v2/server/azure/communication"
+	containerappssrv "github.com/stackshy/cloudemu/v2/server/azure/containerapps"
+	containerinstancessrv "github.com/stackshy/cloudemu/v2/server/azure/containerinstances"
 	"github.com/stackshy/cloudemu/v2/server/azure/cosmosaccount"
 	"github.com/stackshy/cloudemu/v2/server/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/azure/cosmospostgresql"
+	"github.com/stackshy/cloudemu/v2/server/azure/costmanagement"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/dbfs"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/gitcredentials"
@@ -32,43 +52,80 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/ucstorage"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/unitycatalog"
 	"github.com/stackshy/cloudemu/v2/server/azure/databricks/wsfs"
+	datafactorysrv "github.com/stackshy/cloudemu/v2/server/azure/datafactory"
+	deploymentssrv "github.com/stackshy/cloudemu/v2/server/azure/deployments"
+	devcentersrv "github.com/stackshy/cloudemu/v2/server/azure/devcenter"
+	digitaltwinssrv "github.com/stackshy/cloudemu/v2/server/azure/digitaltwins"
 	"github.com/stackshy/cloudemu/v2/server/azure/disks"
 	dnssrv "github.com/stackshy/cloudemu/v2/server/azure/dns"
+	elasticsansrv "github.com/stackshy/cloudemu/v2/server/azure/elasticsan"
 	eventgridsrv "github.com/stackshy/cloudemu/v2/server/azure/eventgrid"
+	eventhubsrv "github.com/stackshy/cloudemu/v2/server/azure/eventhub"
+	azurefirewallsrv "github.com/stackshy/cloudemu/v2/server/azure/firewall"
+	frontdoorsrv "github.com/stackshy/cloudemu/v2/server/azure/frontdoor"
 	"github.com/stackshy/cloudemu/v2/server/azure/functions"
+	healthcareapissrv "github.com/stackshy/cloudemu/v2/server/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/server/azure/iam"
 	"github.com/stackshy/cloudemu/v2/server/azure/images"
+	iothubsrv "github.com/stackshy/cloudemu/v2/server/azure/iothub"
 	keyvaultsrv "github.com/stackshy/cloudemu/v2/server/azure/keyvault"
+	kustosrv "github.com/stackshy/cloudemu/v2/server/azure/kusto"
 	lbsrv "github.com/stackshy/cloudemu/v2/server/azure/loadbalancer"
+	loadtestingsrv "github.com/stackshy/cloudemu/v2/server/azure/loadtesting"
+	"github.com/stackshy/cloudemu/v2/server/azure/locks"
 	loganalyticssrv "github.com/stackshy/cloudemu/v2/server/azure/loganalytics"
+	logicsrv "github.com/stackshy/cloudemu/v2/server/azure/logic"
 	"github.com/stackshy/cloudemu/v2/server/azure/managedcassandra"
+	managedgrafanasrv "github.com/stackshy/cloudemu/v2/server/azure/managedgrafana"
+	managedidentitysrv "github.com/stackshy/cloudemu/v2/server/azure/managedidentity"
+	managedlustresrv "github.com/stackshy/cloudemu/v2/server/azure/managedlustre"
+	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
 	"github.com/stackshy/cloudemu/v2/server/azure/monitor"
 	"github.com/stackshy/cloudemu/v2/server/azure/mysqlflex"
 	notificationhubssrv "github.com/stackshy/cloudemu/v2/server/azure/notificationhubs"
 	"github.com/stackshy/cloudemu/v2/server/azure/postgresflex"
+	privatednssrv "github.com/stackshy/cloudemu/v2/server/azure/privatedns"
+	providerssrv "github.com/stackshy/cloudemu/v2/server/azure/providers"
+	purviewsrv "github.com/stackshy/cloudemu/v2/server/azure/purview"
 	"github.com/stackshy/cloudemu/v2/server/azure/queue"
+	recoveryservicessrv "github.com/stackshy/cloudemu/v2/server/azure/recoveryservices"
+	redisenterprisesrv "github.com/stackshy/cloudemu/v2/server/azure/redisenterprise"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	azuresearchserver "github.com/stackshy/cloudemu/v2/server/azure/search"
 	"github.com/stackshy/cloudemu/v2/server/azure/servicebus"
+	signalrsrv "github.com/stackshy/cloudemu/v2/server/azure/signalr"
 	"github.com/stackshy/cloudemu/v2/server/azure/snapshots"
 	"github.com/stackshy/cloudemu/v2/server/azure/sql"
+	sqlvirtualmachinesrv "github.com/stackshy/cloudemu/v2/server/azure/sqlvirtualmachine"
 	"github.com/stackshy/cloudemu/v2/server/azure/sshpublickeys"
 	storageaccountsrv "github.com/stackshy/cloudemu/v2/server/azure/storageaccount"
+	streamanalyticssrv "github.com/stackshy/cloudemu/v2/server/azure/streamanalytics"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
+	synapsesrv "github.com/stackshy/cloudemu/v2/server/azure/synapse"
 	tablesrv "github.com/stackshy/cloudemu/v2/server/azure/tablestorage"
+	tagssrv "github.com/stackshy/cloudemu/v2/server/azure/tags"
+	"github.com/stackshy/cloudemu/v2/server/azure/tenants"
 	"github.com/stackshy/cloudemu/v2/server/azure/virtualmachines"
 	"github.com/stackshy/cloudemu/v2/server/azure/vnet"
+	webpubsubsrv "github.com/stackshy/cloudemu/v2/server/azure/webpubsub"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	agdriver "github.com/stackshy/cloudemu/v2/services/applicationgateway/driver"
 	azureaidriver "github.com/stackshy/cloudemu/v2/services/azureai/driver"
+	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
 	azuresearchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
+	bastiondriver "github.com/stackshy/cloudemu/v2/services/bastion/driver"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	acidriver "github.com/stackshy/cloudemu/v2/services/containerinstances/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	cpgdriver "github.com/stackshy/cloudemu/v2/services/cosmospostgresql/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	dbxdriver "github.com/stackshy/cloudemu/v2/services/databricks/driver"
+	dfdriver "github.com/stackshy/cloudemu/v2/services/datafactory/driver"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	fddriver "github.com/stackshy/cloudemu/v2/services/frontdoor/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -78,6 +135,7 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -91,7 +149,7 @@ import (
 // any request that no registered handler matches.
 //
 // VirtualMachines / Disks / Snapshots / Images all delegate to the same
-// compute driver — the driver's Volume*/Snapshot*/Image* methods back the
+// compute driver: the driver's Volume*/Snapshot*/Image* methods back the
 // corresponding resources.
 type Drivers struct {
 	VirtualMachines computedriver.Compute
@@ -121,9 +179,85 @@ type Drivers struct {
 	PostgresFlex     rdbdriver.RelationalDB
 	MySQLFlex        rdbdriver.RelationalDB
 	AKS              aksserver.Backend
-	ARO              aroserver.Backend
-	IAM              iamdriver.IAM
-	ACR              crdriver.ContainerRegistry
+	// ManagedIdentity serves Microsoft.ManagedIdentity/userAssignedIdentities.
+	ManagedIdentity managedidentitysrv.Store
+	// LoadTesting serves Microsoft.LoadTestService/loadTests.
+	LoadTesting loadtestingsrv.Store
+	// SignalR serves Microsoft.SignalRService/signalR.
+	SignalR signalrsrv.Store
+	// WebPubSub serves Microsoft.SignalRService/webPubSub.
+	WebPubSub webpubsubsrv.Store
+	// Communication serves Microsoft.Communication/communicationServices.
+	Communication communicationsrv.Store
+	// DigitalTwins serves Microsoft.DigitalTwins/digitalTwinsInstances.
+	DigitalTwins digitaltwinssrv.Store
+	// ManagedGrafana serves Microsoft.Dashboard/grafana.
+	ManagedGrafana managedgrafanasrv.Store
+	// AppInsights, ManagementLocks and ScopeTags are the persisted stores behind
+	// the always-on components, locks and tags-at-scope handlers. A nil store
+	// gives that handler a private, unpersisted one.
+	AppInsights     *aiprov.Mock
+	ManagementLocks *lockprov.Mock
+	ScopeTags       *tagsatscope.Mock
+	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
+	// deployments handler a private, unpersisted store.
+	ARMDeployments *armdeployprov.Mock
+	// DevCenter serves Microsoft.DevCenter/devcenters.
+	DevCenter devcentersrv.Store
+	// Purview serves Microsoft.Purview/accounts.
+	Purview purviewsrv.Store
+	// ChaosStudio serves Microsoft.Chaos/experiments.
+	ChaosStudio chaosstudiosrv.Store
+	// ElasticSan serves Microsoft.ElasticSan/elasticSans.
+	ElasticSan elasticsansrv.Store
+	// ManagedLustre serves Microsoft.StorageCache/amlFilesystems.
+	ManagedLustre managedlustresrv.Store
+	// AppConfiguration serves Microsoft.AppConfiguration/configurationStores.
+	AppConfiguration appconfigsrv.Store
+	// RedisEnterprise serves Microsoft.Cache/redisEnterprise plus its nested
+	// databases child resource.
+	RedisEnterprise redisenterprisesrv.Store
+	// HealthcareApis serves Microsoft.HealthcareApis/workspaces plus its nested
+	// fhirservices and dicomservices child resources.
+	HealthcareApis healthcareapissrv.Store
+	// MongoCluster serves Microsoft.DocumentDB/mongoClusters (Cosmos DB for
+	// MongoDB, vCore), plus its listConnectionStrings action.
+	MongoCluster mongoclustersrv.Store
+	// Batch serves Microsoft.Batch/batchAccounts plus its nested pools child
+	// resource and the account-key / pool-resize actions.
+	Batch batchsrv.Store
+	// StreamAnalytics serves Microsoft.StreamAnalytics/streamingjobs plus its
+	// nested transformation/inputs/outputs/functions child resources and the
+	// job start/stop/scale actions.
+	StreamAnalytics streamanalyticssrv.Store
+	// RecoveryServices serves Microsoft.RecoveryServices/vaults plus its nested
+	// backupPolicies collection and the backupconfig / backupstorageconfig
+	// singletons.
+	RecoveryServices recoveryservicessrv.Store
+	// IoTHub serves Microsoft.Devices/IotHubs plus its listkeys /
+	// getKeysForKeyName actions and the nested event-hub consumer groups.
+	IoTHub iothubsrv.Store
+	// APIManagement serves Microsoft.ApiManagement: the service control plane,
+	// its soft-deleted services, checkNameAvailability and the child resources
+	// around a service's create, refresh and destroy.
+	APIManagement apimanagementsrv.Store
+	// Logic serves Microsoft.Logic/workflows (Consumption Logic Apps) plus the
+	// enable / disable actions.
+	Logic logicsrv.Store
+	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
+	// the SQL-management overlay on a compute VM.
+	SQLVirtualMachine sqlvirtualmachinesrv.Store
+	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
+	ContainerApps containerappssrv.Store
+	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
+	// OpenShift) on the shared Kubernetes data plane.
+	ARO aroserver.Backend
+	IAM iamdriver.IAM
+	ACR crdriver.ContainerRegistry
+	// ContainerInstances serves the Azure Container Instances
+	// (Microsoft.ContainerInstance/containerGroups) ARM API against the
+	// containerinstances driver.
+	ContainerInstances acidriver.ContainerInstances
 	// KeyVault serves the Key Vault secrets data-plane API (/secrets/…)
 	// against the secrets driver.
 	KeyVault secretsdriver.Secrets
@@ -133,6 +267,25 @@ type Drivers struct {
 	// LB serves the Azure Load Balancer (Microsoft.Network/loadBalancers) ARM
 	// API against the loadbalancer driver.
 	LB lbdriver.LoadBalancer
+	// AppGateway serves the Azure Application Gateway
+	// (Microsoft.Network/applicationGateways) ARM API against the
+	// applicationgateway driver.
+	AppGateway agdriver.AzureApplicationGateways
+	// Firewall serves the Azure Firewall (Microsoft.Network/azureFirewalls) and
+	// Firewall Policy (Microsoft.Network/firewallPolicies) ARM APIs against the
+	// azurefirewall driver.
+	Firewall fwdriver.AzureFirewalls
+	// Bastion serves the Azure Bastion (Microsoft.Network/bastionHosts) ARM API
+	// against the bastion driver.
+	Bastion bastiondriver.BastionHosts
+	// FrontDoor serves the Azure Front Door Standard/Premium
+	// (Microsoft.Cdn/profiles + afdEndpoints + originGroups) ARM API against the
+	// frontdoor driver.
+	FrontDoor fddriver.AzureFrontDoorProfiles
+	// PrivateDNS serves the Azure Private DNS
+	// (Microsoft.Network/privateDnsZones) ARM API (private zones,
+	// virtualNetworkLinks and record sets) against the privatedns driver.
+	PrivateDNS pddriver.PrivateDNS
 	// EventGrid serves the Azure Event Grid (Microsoft.EventGrid/topics) ARM API
 	// against the eventbus driver, mapping topics to event buses.
 	EventGrid ebdriver.EventBus
@@ -149,43 +302,479 @@ type Drivers struct {
 	NotificationHubs    notifdriver.Notification
 	Databricks          dbxdriver.Databricks
 	DatabricksDataPlane dbxdriver.DataPlane
-	CognitiveServices   azureaidriver.CognitiveServices
-	MachineLearning     azureaidriver.MachineLearning
-	AzureAIDataPlane    azureaidriver.DataPlane
-	SearchControl       azuresearchdriver.SearchControl
-	SearchDataPlane     azuresearchdriver.SearchDataPlane
+	// DataFactory serves the Microsoft.DataFactory/factories ARM API against the
+	// datafactory driver.
+	DataFactory       dfdriver.Factories
+	CognitiveServices azureaidriver.CognitiveServices
+	MachineLearning   azureaidriver.MachineLearning
+	AzureAIDataPlane  azureaidriver.DataPlane
+	SearchControl     azuresearchdriver.SearchControl
+	SearchDataPlane   azuresearchdriver.SearchDataPlane
 	// K8sAPI is the shared in-memory Kubernetes data-plane API server. It is
 	// shared with awsserver.Drivers.K8sAPI and gcpserver.Drivers.K8sAPI so a
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI *kubernetes.APIServer
+	// ResourceGroups stores ARM resource groups. Leave nil for a private
+	// in-memory store that is not part of any snapshot.
+	ResourceGroups resourcegroups.Store
+	// PropertyOverlay stores the request properties echoed back although no
+	// handler models them. Leave nil for a private in-memory store that is not
+	// part of any snapshot.
+	PropertyOverlay PropertyStore
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Azure Resource Graph (armresourcegraph) requests. Leave nil to
 	// omit the handler. SubscriptionID is needed for the subscription-scoping
 	// check on incoming queries.
 	ResourceDiscovery *resourcediscovery.Engine
 	SubscriptionID    string
+	// TenantID is the Azure AD tenant reported by the subscriptions Get/List and
+	// the global tenants list. Empty falls back to defaultTenantID.
+	TenantID string
+	// EnforceAuth turns on Azure claims-based bearer authentication: each
+	// incoming request must carry an "Authorization: Bearer <jwt>" whose claims
+	// validate (accepted Azure audience, un-expired "exp", a principal claim),
+	// and the resolved principal is attached to the request context. Missing,
+	// malformed, expired or wrong-audience tokens are rejected with 401
+	// InvalidAuthenticationToken. Off by default, which accepts any credentials
+	// exactly as before.
+	//
+	// Because cloudemu does not hold Azure AD's signing key, the token SIGNATURE
+	// is NOT verified; only its structure and claims are. This is a documented
+	// limitation, distinct from AWS SigV4 where the shared secret lets the
+	// emulator verify signatures. This gate is authentication only; RBAC
+	// authorization is a follow-up.
+	EnforceAuth bool
 }
+
+// defaultTenantID is reported when Drivers.TenantID is unset, so a caller
+// verifying an account always sees a well-formed tenant GUID.
+const defaultTenantID = "11111111-1111-1111-1111-111111111111"
 
 // New returns a server that speaks the Azure ARM JSON wire protocol for every
 // non-nil driver in d. Routing is path-based on
 //
 //	/subscriptions/{sub}/resourceGroups/{rg}/providers/{provider}/{type}/...
 //
-// so handlers can register independently — virtualMachines doesn't conflict
+// so handlers can register independently; virtualMachines doesn't conflict
 // with future blob storage or networking handlers.
 //
+// New returns an http.Handler speaking the Azure ARM JSON wire protocol for
+// every non-nil driver in d. The assembled server is wrapped so unmodeled
+// request properties survive into responses (see echoUnmodeledProperties)
+// rather than being silently dropped.
+//
 //nolint:gocritic,gocyclo,gocognit,funlen // Drivers is all interface fields; one if-per-driver is the simplest expression
-func New(d Drivers) *server.Server {
+func New(d Drivers) http.Handler {
 	srv := server.New()
 
-	// The subscriptions collection has no driver behind it — see the package
-	// doc for why the list is empty rather than invented.
-	srv.Register(subscriptions.New())
+	// Management locks are constructed once and shared: the same instance is
+	// registered as the CRUD handler and handed to the enforcement gate below,
+	// so the gate reads the exact store callers write to.
+	locksHandler := locks.New(d.ManagementLocks)
 
-	// Resource groups have no driver: they are containers, and the emulator
-	// tracks membership by the ids resources already carry.
-	srv.Register(resourcegroups.New())
+	tenantID := d.TenantID
+	if tenantID == "" {
+		tenantID = defaultTenantID
+	}
+
+	// The subscriptions endpoints (list / get / locations) have no driver: the
+	// emulator serves a single estate under one subscription and echoes it back.
+	srv.Register(subscriptions.New(d.SubscriptionID, tenantID))
+
+	// The global tenants list is a non-/subscriptions ARM path; register it
+	// before the permissive blob fallback so it isn't swallowed as a blob call.
+	srv.Register(tenants.New(tenantID))
+
+	// Resource-provider registration (Microsoft.Resources "providers" surface):
+	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and
+	// the register / unregister actions CLIs and IaC tools call at startup. It
+	// has no driver: the emulator holds registration state in memory. Registered
+	// early so its strict path match wins; its Matches never claims the deeper
+	// /providers/{namespace}/{resourceType}/... paths owned by the service
+	// handlers, so it does not shadow them.
+	srv.Register(providerssrv.New())
+
+	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
+	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
+	// the ARM + login endpoints and obtain a bearer token before any ARM call.
+	// Both live outside /subscriptions/: an exact /metadata/endpoints match and a
+	// /{tenant}/oauth2/...token suffix match, disjoint from every ARM and blob
+	// data-plane path. So they are registered here, ahead of the permissive blob
+	// fallback, and shadow nothing.
+	srv.Register(aad.NewMetadata())
+	srv.Register(aad.NewToken(tenantID))
+
+	// Management locks (Microsoft.Authorization/locks) attach at any scope,
+	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
+	// Authorization/locks/{lock} on an individual resource. A resource-scope lock
+	// URL's leading /providers/{ns}/{type} pair is claimed by that resource type's
+	// own handler (whose azurearm.ParsePath match ignores the trailing locks
+	// segment), so the locks handler must register BEFORE the per-resource-type
+	// handlers to win first-match dispatch. Its Matches is a scope-agnostic
+	// substring test on /providers/microsoft.authorization/locks, a path no
+	// resource handler produces, so registering it early shadows nothing. Locks
+	// are a pure management-plane concept with no backing driver, so the handler
+	// is always registered (like subscriptions/tenants). This same instance
+	// backs the always-on enforcement gate wired via SetPreDispatch below.
+	srv.Register(locksHandler)
+
+	// IAM matches /providers/Microsoft.Authorization/role{Definitions,Assignments}
+	// and denyAssignments at any scope, including the extension form under an
+	// individual resource (.../virtualNetworks/vn/providers/Microsoft.
+	// Authorization/roleAssignments/{id}). Like locks it must register before
+	// every per-resource-type handler, whose ParsePath match would otherwise
+	// claim the leading /providers/{ns}/{type} pair and apply the write to the
+	// parent resource. Its Matches is a substring test no resource handler
+	// produces, so registering it early shadows nothing.
+	//
+	// The Drivers.IAM field stays typed as the shared iamdriver.IAM (rather
+	// than iam.Driver) so the docs/coverage generator's registration check
+	// (which recognizes only services/<name>/driver package types) still
+	// links this field to the "iam" service. The handler additionally needs
+	// the Azure-only RoleAssignment surface (see iam.Driver): every real
+	// driver behind this field is *azureiam.Mock (providers/azure/iam),
+	// which implements it, so the assertion below always succeeds in
+	// practice; it fails fast at server construction, not at request time,
+	// if a future caller ever wires in some other iamdriver.IAM.
+	if d.IAM != nil {
+		drv, ok := d.IAM.(iam.Driver)
+		if !ok {
+			panic(fmt.Sprintf("azure: Drivers.IAM (%T) does not implement iam.Driver (role assignments)", d.IAM))
+		}
+
+		srv.Register(iam.New(drv))
+	}
+
+	// Build the per-service handlers that own resource-group-scoped resources up
+	// front; they are registered at their normal positions further below. A
+	// resource group is a pure container, so deleting it must delete the
+	// resources created under it. Every registered handler that implements
+	// ResourceGroupPurger joins that cascade automatically (see SetPurgers at
+	// the end of New), ordered by its PurgePhase.
+	var (
+		vnetHandler      *vnet.Handler
+		vmHandler        *virtualmachines.Handler
+		storageHandler   *storageaccountsrv.Handler
+		lbHandler        *lbsrv.Handler
+		appGwHandler     *appgatewaysrv.Handler
+		firewallHandler  *azurefirewallsrv.Handler
+		bastionHandler   *bastionsrv.Handler
+		frontDoorHandler *frontdoorsrv.Handler
+		privateDNS       *privatednssrv.Handler
+	)
+
+	// Virtual machines are purged before the networking resources they consume
+	// (NICs, subnets), via PhaseCompute: tearing a VM down first clears its NICs'
+	// virtualMachine back-reference, so the vnet purger's NIC delete is not
+	// blocked by the attached-NIC guard.
+	if d.VirtualMachines != nil {
+		vmHandler = virtualmachines.New(d.VirtualMachines, d.Network)
+		// A disk encryption set's activeKey is validated against Key Vault.
+		vmHandler.SetKeyVault(d.KeyVault)
+	}
+
+	if d.Network != nil {
+		vnetHandler = vnet.New(d.Network)
+	}
+
+	if d.LB != nil {
+		lbHandler = lbsrv.New(d.LB)
+
+		if vnetHandler != nil {
+			if az, ok := d.LB.(lbdriver.AzureLoadBalancers); ok {
+				vnetHandler.SetLBResolver(az)
+			}
+		}
+
+		// Project a backend address pool's read-only backendIPConfigurations from
+		// the NIC side of the association, so NIC↔LB pool membership reflects on
+		// both sides. Only wired when the networking driver exposes NICs.
+		if nics, ok := d.Network.(netdriver.AzureNetworkInterfaces); ok {
+			lbHandler.SetNICResolver(nics)
+		}
+
+	}
+
+	// Application Gateway is a resource-group-scoped Microsoft.Network resource,
+	// so its handler joins the purge cascade. Registered further below.
+	if d.AppGateway != nil {
+		appGwHandler = appgatewaysrv.New(d.AppGateway)
+	}
+
+	// Azure Firewall + Firewall Policy are resource-group-scoped
+	// Microsoft.Network resources, so their handler joins the purge cascade.
+	// Registered further below.
+	if d.Firewall != nil {
+		firewallHandler = azurefirewallsrv.New(d.Firewall)
+	}
+
+	// Azure Bastion is a resource-group-scoped Microsoft.Network resource, so its
+	// handler joins the purge cascade. Registered further below.
+	if d.Bastion != nil {
+		bastionHandler = bastionsrv.New(d.Bastion)
+	}
+
+	// Azure Front Door (Microsoft.Cdn/profiles) is a resource-group-scoped
+	// resource whose delete cascades its afdEndpoints and originGroups, so its
+	// handler joins the purge cascade. Registered further below.
+	if d.FrontDoor != nil {
+		frontDoorHandler = frontdoorsrv.New(d.FrontDoor)
+	}
+
+	// Private DNS zones (and their vnet links and records) are resource-group-
+	// scoped Microsoft.Network resources, so their handler joins the purge
+	// cascade. Registered further below.
+	if d.PrivateDNS != nil {
+		privateDNS = privatednssrv.New(d.PrivateDNS)
+
+		if vnetHandler != nil {
+			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
+		}
+	}
+
+	if d.BlobStorage != nil {
+		// ARM queues and tables share the data-plane stores, so either surface
+		// sees what the other created.
+		storageHandler = storageaccountsrv.New(d.BlobStorage).WithQueues(d.QueueStorage).WithTables(d.TableStorage)
+	}
+
+	// User-assigned managed identities: a resource-group-scoped resource, so its
+	// handler joins the purge cascade. Registered further below.
+	var managedIdentityHandler *managedidentitysrv.Handler
+	if d.ManagedIdentity != nil {
+		managedIdentityHandler = managedidentitysrv.New(d.ManagedIdentity)
+	}
+
+	// Load tests: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var loadTestingHandler *loadtestingsrv.Handler
+	if d.LoadTesting != nil {
+		loadTestingHandler = loadtestingsrv.New(d.LoadTesting)
+	}
+
+	// SignalR: a resource-group-scoped resource, so its handler joins the purge
+	// cascade. Registered further below.
+	var signalRHandler *signalrsrv.Handler
+	if d.SignalR != nil {
+		signalRHandler = signalrsrv.New(d.SignalR)
+	}
+
+	// Web PubSub: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var webPubSubHandler *webpubsubsrv.Handler
+	if d.WebPubSub != nil {
+		webPubSubHandler = webpubsubsrv.New(d.WebPubSub)
+	}
+
+	// Communication Services: a resource-group-scoped resource, so its handler
+	// joins the purge cascade. Registered further below.
+	var communicationHandler *communicationsrv.Handler
+	if d.Communication != nil {
+		communicationHandler = communicationsrv.New(d.Communication)
+	}
+
+	// Digital Twins: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var digitalTwinsHandler *digitaltwinssrv.Handler
+	if d.DigitalTwins != nil {
+		digitalTwinsHandler = digitaltwinssrv.New(d.DigitalTwins)
+	}
+
+	// Managed Grafana: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var managedGrafanaHandler *managedgrafanasrv.Handler
+	if d.ManagedGrafana != nil {
+		managedGrafanaHandler = managedgrafanasrv.New(d.ManagedGrafana)
+	}
+
+	// Dev Center: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var devCenterHandler *devcentersrv.Handler
+	if d.DevCenter != nil {
+		devCenterHandler = devcentersrv.New(d.DevCenter)
+	}
+
+	// Purview: a resource-group-scoped resource, so its handler joins the purge
+	// cascade. Registered further below.
+	var purviewHandler *purviewsrv.Handler
+	if d.Purview != nil {
+		purviewHandler = purviewsrv.New(d.Purview)
+	}
+
+	// Chaos Studio: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var chaosStudioHandler *chaosstudiosrv.Handler
+	if d.ChaosStudio != nil {
+		chaosStudioHandler = chaosstudiosrv.New(d.ChaosStudio)
+	}
+
+	// Elastic SAN: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var elasticSanHandler *elasticsansrv.Handler
+	if d.ElasticSan != nil {
+		elasticSanHandler = elasticsansrv.New(d.ElasticSan)
+	}
+
+	// Managed Lustre: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Registered further below.
+	var managedLustreHandler *managedlustresrv.Handler
+	if d.ManagedLustre != nil {
+		managedLustreHandler = managedlustresrv.New(d.ManagedLustre)
+	}
+
+	// App Configuration: a resource-group-scoped resource, so its handler joins
+	// the purge cascade. Registered further below.
+	var appConfigHandler *appconfigsrv.Handler
+	if d.AppConfiguration != nil {
+		appConfigHandler = appconfigsrv.New(d.AppConfiguration)
+	}
+
+	// Redis Enterprise: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Deleting the group tears down every cluster and its databases.
+	// Registered further below.
+	var redisEnterpriseHandler *redisenterprisesrv.Handler
+	if d.RedisEnterprise != nil {
+		redisEnterpriseHandler = redisenterprisesrv.New(d.RedisEnterprise)
+	}
+
+	// Health Data Services: a resource-group-scoped resource, so its handler joins
+	// the purge cascade. Deleting the group tears down every workspace and its
+	// FHIR/DICOM services. Registered further below.
+	var healthcareApisHandler *healthcareapissrv.Handler
+	if d.HealthcareApis != nil {
+		healthcareApisHandler = healthcareapissrv.New(d.HealthcareApis)
+	}
+
+	// Mongo clusters: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Deleting the group tears down every mongo cluster.
+	// Registered further below.
+	var mongoClusterHandler *mongoclustersrv.Handler
+	if d.MongoCluster != nil {
+		mongoClusterHandler = mongoclustersrv.New(d.MongoCluster)
+	}
+
+	// Batch: a resource-group-scoped resource, so its handler joins the purge
+	// cascade. Deleting the group tears down every account and its pools.
+	// Registered further below.
+	var batchHandler *batchsrv.Handler
+	if d.Batch != nil {
+		batchHandler = batchsrv.New(d.Batch)
+	}
+
+	// Stream Analytics: a resource-group-scoped resource, so its handler joins
+	// the purge cascade. Deleting the group tears down every job and its
+	// transformation/inputs/outputs/functions. Registered further below.
+	var streamAnalyticsHandler *streamanalyticssrv.Handler
+	if d.StreamAnalytics != nil {
+		streamAnalyticsHandler = streamanalyticssrv.New(d.StreamAnalytics)
+	}
+
+	// Recovery Services: a resource-group-scoped resource, so its handler joins
+	// the purge cascade. Deleting the group tears down every vault and its backup
+	// policies / configs. Registered further below.
+	var recoveryServicesHandler *recoveryservicessrv.Handler
+	if d.RecoveryServices != nil {
+		recoveryServicesHandler = recoveryservicessrv.New(d.RecoveryServices)
+	}
+
+	// IoT Hub: a resource-group-scoped resource, so its handler joins the purge
+	// cascade. Deleting the group tears down every hub and its consumer groups.
+	// Registered further below.
+	var iotHubHandler *iothubsrv.Handler
+	if d.IoTHub != nil {
+		iotHubHandler = iothubsrv.New(d.IoTHub)
+	}
+
+	// API Management: a resource-group-scoped resource, so its handler joins the
+	// purge cascade. Deleting the group tears down every API Management service.
+	// Registered further below.
+	var apiManagementHandler *apimanagementsrv.Handler
+	if d.APIManagement != nil {
+		apiManagementHandler = apimanagementsrv.New(d.APIManagement)
+	}
+
+	// Logic Apps workflows: a resource-group-scoped resource, so its handler joins
+	// the purge cascade. Deleting the group tears down every workflow. Registered
+	// further below.
+	var logicHandler *logicsrv.Handler
+	if d.Logic != nil {
+		logicHandler = logicsrv.New(d.Logic)
+	}
+
+	// SQL virtual machines: a resource-group-scoped resource, so its handler
+	// joins the purge cascade. Deleting the group tears down the SQL-management
+	// overlay records but never the paired compute VMs. Registered further below.
+	var sqlVMHandler *sqlvirtualmachinesrv.Handler
+	if d.SQLVirtualMachine != nil {
+		sqlVMHandler = sqlvirtualmachinesrv.New(d.SQLVirtualMachine)
+	}
+
+	// Container Apps (managed environments + container apps): resource-group-scoped
+	// resources, so their handler joins the purge cascade. Registered further below.
+	var containerAppsHandler *containerappssrv.Handler
+	if d.ContainerApps != nil {
+		containerAppsHandler = containerappssrv.New(d.ContainerApps)
+	}
+
+	// Synapse workspaces are resource-group-scoped, so the (always-on,
+	// driverless) Synapse handler joins the purge cascade. Registered further below.
+	synapseHandler := synapsesrv.New()
+
+	// Application Insights components (Microsoft.Insights/components) are
+	// resource-group-scoped, so the (always-on, driverless) handler joins the
+	// purge cascade. Registered further below.
+	appInsightsHandler := appinsightssrv.New(d.AppInsights)
+
+	// Data Factory (Microsoft.DataFactory/factories) is a resource-group-scoped
+	// resource, so its handler joins the purge cascade. Registered further below.
+	var dataFactoryHandler *datafactorysrv.Handler
+	if d.DataFactory != nil {
+		dataFactoryHandler = datafactorysrv.New(d.DataFactory)
+	}
+
+	// Resource groups have no driver of their own: they are containers, and the
+	// emulator tracks membership by the ids resources already carry. The
+	// discovery engine (nil-safe) lets exportTemplate enumerate that membership;
+	// the purgers (collected once every handler is registered) cascade a group
+	// delete into its resources.
+	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
+	srv.Register(rgHandler)
+
+	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
+	// and resource scopes read and write the resource's own tags through the
+	// router (wired at the end); the store keeps subscription tag sets. Its path suffix
+	// /providers/Microsoft.Resources/tags/default is disjoint from the
+	// resource-group paths above and the Microsoft.ResourceGraph/generic-resources
+	// listings, so registration order is unconstrained.
+	scopeTags := d.ScopeTags
+	if scopeTags == nil {
+		scopeTags = tagsatscope.New()
+	}
+
+	tagsHandler := tagssrv.New(scopeTags)
+	srv.Register(tagsHandler)
+
+	// ARM deployments (Microsoft.Resources/deployments) at resource-group and subscription scope.
+	// The path is disjoint from every other handler's; deployed resources are
+	// created through the router (wired at the end), and the handler joins the
+	// purge cascade so a group delete drops its deployment history.
+	deploymentsHandler := deploymentssrv.New(d.ARMDeployments, tenantID)
+	srv.Register(deploymentsHandler)
+
+	// microsoft.insights extension resources (metrics, metricDefinitions,
+	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
+	// those paths before the underlying resource's own handler. Registered first.
+	if d.Monitor != nil {
+		srv.Register(monitor.NewMetricsHandler(d.Monitor))
+		srv.Register(monitor.NewDiagnosticSettingsHandler())
+		// Activity Log read API, registered only when the monitoring backend
+		// supports the recorder capability, so its suffix match wins over any
+		// resource handler for .../eventtypes/management/values.
+		if alh := monitor.NewActivityLogHandler(d.Monitor); alh != nil {
+			srv.Register(alh)
+		}
+	}
 
 	// Register more-specific compute resource handlers first so their
 	// resourceType match wins over virtualMachines (which also accepts the
@@ -206,15 +795,32 @@ func New(d Drivers) *server.Server {
 		srv.Register(sshpublickeys.New(d.SSHPublicKeys))
 	}
 
-	// Cosmos DB matches on /dbs/* paths — register before the catch-all
+	// Cosmos DB matches on /dbs/* paths; register before the catch-all
 	// blob handler.
 	if d.CosmosDB != nil {
-		srv.Register(cosmosdb.New(d.CosmosDB))
+		cosmosDataPlane := cosmosdb.New(d.CosmosDB)
+		srv.Register(cosmosDataPlane)
+		// Cosmos SQL-API ARM control plane (sqlDatabases / containers /
+		// throughputSettings). Shares cosmosDataPlane's state so a control-plane
+		// database/container/throughput is visible on the data plane and vice
+		// versa. Registered BEFORE cosmosaccount so it wins the first-match over
+		// the shared databaseAccounts path for the /sqlDatabases sub-tree; the
+		// account handler still serves the account-level path and its actions.
+		srv.Register(cosmosdb.NewARM(cosmosDataPlane))
+		// Cosmos Mongo-API ARM control plane (mongodbDatabases / collections /
+		// throughputSettings). Shares cosmosDataPlane's state like the SQL plane;
+		// its mongodbDatabases sub-tree is disjoint from sqlDatabases, so order
+		// relative to the SQL handler is unconstrained. Registered before
+		// cosmosaccount so it wins the first-match over the shared databaseAccounts
+		// path for the /mongodbDatabases sub-tree.
+		srv.Register(cosmosdb.NewMongoARM(cosmosDataPlane))
 		// Cosmos-account ARM control plane (Microsoft.DocumentDB/databaseAccounts).
 		// Claims only the /providers/Microsoft.DocumentDB/databaseAccounts/
-		// management path — disjoint from the /dbs data plane above and from
-		// managedcassandra (cassandraClusters), so order is unconstrained.
-		srv.Register(cosmosaccount.New(d.CosmosDB))
+		// management path, disjoint from the /dbs data plane above and from
+		// managedcassandra (cassandraClusters), so order is unconstrained. Account
+		// DELETE is delegated to the data-plane handler so the account is torn
+		// down fully (tables, attributes and data-plane bookkeeping).
+		srv.Register(cosmosaccount.New(d.CosmosDB, cosmosDataPlane))
 	}
 
 	// Managed Cassandra matches ARM Microsoft.DocumentDB/cassandraClusters paths
@@ -227,8 +833,8 @@ func New(d Drivers) *server.Server {
 		srv.Register(cosmospostgresql.New(d.CosmosPostgreSQL))
 	}
 
-	if d.Network != nil {
-		srv.Register(vnet.New(d.Network))
+	if vnetHandler != nil {
+		srv.Register(vnetHandler)
 	}
 
 	// Azure DNS shares the Microsoft.Network ARM provider with the network
@@ -245,37 +851,84 @@ func New(d Drivers) *server.Server {
 	// type (loadBalancers vs virtualNetworks / networkSecurityGroups /
 	// locations / dnsZones), so registration order relative to them is
 	// unconstrained. Registered before the BlobStorage fallback.
-	if d.LB != nil {
-		srv.Register(lbsrv.New(d.LB))
+	if lbHandler != nil {
+		srv.Register(lbHandler)
 	}
 
-	// Event Grid claims Microsoft.EventGrid/topics — a distinct ARM provider
+	// Application Gateway shares the Microsoft.Network ARM provider with the
+	// network / DNS / load-balancer handlers above but claims a disjoint resource
+	// type (applicationGateways), so registration order relative to them is
+	// unconstrained. Registered before the BlobStorage fallback.
+	if appGwHandler != nil {
+		srv.Register(appGwHandler)
+	}
+
+	// Azure Firewall shares the Microsoft.Network ARM provider with the network /
+	// DNS / load-balancer / app-gateway handlers above but claims two disjoint
+	// resource types (azureFirewalls, firewallPolicies), so registration order
+	// relative to them is unconstrained. Registered before the BlobStorage
+	// fallback.
+	if firewallHandler != nil {
+		srv.Register(firewallHandler)
+	}
+
+	// Azure Bastion shares the Microsoft.Network ARM provider with the network /
+	// DNS / load-balancer / app-gateway / firewall handlers above but claims a
+	// disjoint resource type (bastionHosts), so registration order relative to
+	// them is unconstrained. Registered before the BlobStorage fallback.
+	if bastionHandler != nil {
+		srv.Register(bastionHandler)
+	}
+
+	// Azure Front Door claims the new Microsoft.Cdn ARM provider namespace,
+	// disjoint from every existing handler, so registration order is
+	// unconstrained. Registered before the BlobStorage fallback.
+	if frontDoorHandler != nil {
+		srv.Register(frontDoorHandler)
+	}
+
+	// Private DNS claims Microsoft.Network/privateDnsZones, disjoint from the
+	// public DNS handler's dnsZones even case-insensitively, and from every other
+	// Microsoft.Network handler, so registration order relative to them is
+	// unconstrained. Registered before the BlobStorage fallback.
+	if privateDNS != nil {
+		srv.Register(privateDNS)
+	}
+
+	// Event Grid claims Microsoft.EventGrid/topics: a distinct ARM provider
 	// name from every other Azure handler, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if d.EventGrid != nil {
 		srv.Register(eventgridsrv.New(d.EventGrid))
+		// Data-plane publish endpoint (POST /api/events, topic taken from the
+		// request Host). Registered before the BlobStorage fallback.
+		srv.Register(eventgridsrv.NewPublishHandler(d.EventGrid))
 	}
 
-	// Log Analytics matches on Microsoft.OperationalInsights/workspaces — a
+	// Log Analytics matches on Microsoft.OperationalInsights/workspaces: a
 	// distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if d.LogAnalytics != nil {
 		srv.Register(loganalyticssrv.New(d.LogAnalytics))
 	}
 
-	// Azure Cache for Redis matches on the Microsoft.Cache ARM provider — a
+	// Azure Cache for Redis matches on the Microsoft.Cache ARM provider: a
 	// unique provider name among Azure handlers, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if d.Cache != nil {
 		srv.Register(cachesrv.New(d.Cache))
 	}
 
-	// Notification Hubs matches on the Microsoft.NotificationHubs provider — a
+	// Notification Hubs matches on the Microsoft.NotificationHubs provider: a
 	// distinct ARM provider name from every other Azure handler, so
 	// registration order is unconstrained. Registered before the BlobStorage
 	// fallback.
 	if d.NotificationHubs != nil {
 		srv.Register(notificationhubssrv.New(d.NotificationHubs))
+		// Data-plane device registration API on
+		// {namespace}.servicebus.windows.net. Registered before the BlobStorage
+		// fallback.
+		srv.Register(notificationhubssrv.NewRegistrationHandler(d.NotificationHubs))
 	}
 
 	if d.Monitor != nil {
@@ -290,7 +943,46 @@ func New(d Drivers) *server.Server {
 		srv.Register(servicebus.New(d.ServiceBus))
 	}
 
-	// Microsoft.Sql provider — distinct ARM provider name from compute and
+	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
+	// consumergroups and authorizationRules): a distinct ARM provider name from
+	// every other Azure handler, so registration order is unconstrained. It is a
+	// self-contained control-plane handler with no backing driver (its state is
+	// namespace-scoped ARM containers, like locks/tags), so it is always
+	// registered. The Event Hubs data plane is AMQP/Kafka only and out of scope.
+	srv.Register(eventhubsrv.New())
+
+	// Kusto (Azure Data Explorer) claims Microsoft.Kusto/clusters (and their
+	// databases): a distinct ARM provider name from every other Azure handler,
+	// so registration order is unconstrained. It is a self-contained control-plane
+	// handler with no backing driver (its state is cluster-scoped ARM containers,
+	// like Event Hubs), so it is always registered.
+	srv.Register(kustosrv.New())
+
+	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
+	// paths clients POST to the cluster host. The paths collide with no other
+	// handler, so registration order is unconstrained; like the control plane it
+	// is driverless, holding the ingested tables in memory. This increment serves
+	// the control commands (.create/.show/.drop table); the KQL query evaluator
+	// arrives in a later increment.
+	srv.Register(kustosrv.NewDataPlane())
+
+	// Synapse claims Microsoft.Synapse/workspaces (and their sqlPools,
+	// bigDataPools and integrationRuntimes): a distinct ARM provider name from
+	// every other Azure handler, so registration order is unconstrained. Like
+	// Event Hubs it is a self-contained control-plane handler with no backing
+	// driver (its state is workspace-scoped ARM containers), so it is always
+	// registered. Created above and joined to the resource-group purge cascade.
+	srv.Register(synapseHandler)
+
+	// Application Insights components share the microsoft.insights ARM provider
+	// with the Azure Monitor handler above but claim the disjoint "components"
+	// resource type, so registration order relative to it is unconstrained.
+	// Driverless and always registered; must precede the BlobStorage fallback so
+	// a components request is not swallowed as a blob call. Created above and
+	// joined to the resource-group purge cascade.
+	srv.Register(appInsightsHandler)
+
+	// Microsoft.Sql provider: distinct ARM provider name from compute and
 	// network so registration order is unconstrained.
 	if d.SQL != nil {
 		srv.Register(sql.New(d.SQL))
@@ -302,26 +994,26 @@ func New(d Drivers) *server.Server {
 		srv.Register(postgresflex.New(d.PostgresFlex))
 	}
 
-	// MySQL Flex matches on Microsoft.DBforMySQL provider — distinct from
+	// MySQL Flex matches on Microsoft.DBforMySQL provider: distinct from
 	// Postgres Flex and SQL, so registration order is unconstrained.
 	if d.MySQLFlex != nil {
 		srv.Register(mysqlflex.New(d.MySQLFlex))
 	}
 
-	// AKS matches on Microsoft.ContainerService provider — distinct ARM
+	// AKS matches on Microsoft.ContainerService provider: distinct ARM
 	// provider name from compute / network / database, so registration order
 	// is unconstrained.
 	if d.AKS != nil {
 		srv.Register(aksserver.New(d.AKS))
 	}
 
-	// ARO matches on Microsoft.RedHatOpenShift — a distinct ARM provider, so
+	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
 	// registration order relative to AKS/compute/etc. is unconstrained.
 	if d.ARO != nil {
 		srv.Register(aroserver.New(d.ARO))
 	}
 
-	// Databricks matches on Microsoft.Databricks/workspaces — a distinct ARM
+	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM
 	// provider name, so registration order is unconstrained.
 	if d.Databricks != nil {
 		srv.Register(databricks.New(d.Databricks))
@@ -329,26 +1021,34 @@ func New(d Drivers) *server.Server {
 
 	registerDatabricksDataPlane(srv, &d)
 
-	// Cognitive Services matches on Microsoft.CognitiveServices/accounts — a
+	// Data Factory matches on Microsoft.DataFactory/factories: a distinct ARM
+	// provider namespace, so registration order is unconstrained. Must precede the
+	// BlobStorage fallback so a factory request is not swallowed as a blob call.
+	// Created above and joined to the resource-group purge cascade.
+	if dataFactoryHandler != nil {
+		srv.Register(dataFactoryHandler)
+	}
+
+	// Cognitive Services matches on Microsoft.CognitiveServices/accounts: a
 	// distinct ARM provider name, so registration order is unconstrained.
 	if d.CognitiveServices != nil {
 		srv.Register(azureaiserver.NewCognitiveServices(d.CognitiveServices))
 	}
 
-	// Azure ML matches on Microsoft.MachineLearningServices — a distinct ARM
+	// Azure ML matches on Microsoft.MachineLearningServices: a distinct ARM
 	// provider name, so registration order is unconstrained.
 	if d.MachineLearning != nil {
 		srv.Register(azureaiserver.NewMachineLearning(d.MachineLearning))
 	}
 
 	// Azure AI data plane (Azure OpenAI inference + Assistants, AML scoring).
-	// Matches on /openai/ and /score — disjoint from the ARM /subscriptions/
+	// Matches on /openai/ and /score, disjoint from the ARM /subscriptions/
 	// prefix, so registration order is unconstrained.
 	if d.AzureAIDataPlane != nil {
 		srv.Register(azureaiserver.NewDataPlane(d.AzureAIDataPlane))
 	}
 
-	// Azure AI Search — ARM control plane on Microsoft.Search, plus the
+	// Azure AI Search: ARM control plane on Microsoft.Search, plus the
 	// host/path-routed search data plane (/indexes, /indexers, …).
 	if d.SearchControl != nil {
 		srv.Register(azuresearchserver.NewControl(d.SearchControl))
@@ -358,50 +1058,228 @@ func New(d Drivers) *server.Server {
 		srv.Register(azuresearchserver.NewDataPlane(d.SearchDataPlane))
 	}
 
-	if d.VirtualMachines != nil {
-		srv.Register(virtualmachines.New(d.VirtualMachines))
+	if vmHandler != nil {
+		srv.Register(vmHandler)
 	}
 
-	// Kubernetes data-plane API. Matches /k8s/{uid}/... — disjoint from every
+	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
 	// other Azure path. Registered before the BlobStorage fallback.
 	if d.K8sAPI != nil {
 		srv.Register(d.K8sAPI)
 	}
 
-	// Resource Graph matches /providers/Microsoft.ResourceGraph/... —
+	// Resource Graph matches /providers/Microsoft.ResourceGraph/...,
 	// distinct from any service-scoped ARM URL, so registration order is
 	// unconstrained relative to the resource handlers above.
 	if d.ResourceDiscovery != nil {
 		srv.Register(resourcegraph.New(d.ResourceDiscovery, d.SubscriptionID))
+		// Generic Microsoft.Resources listing (az resource list) at subscription
+		// and resource-group scope, backed by the same discovery engine. Gate the
+		// RG-scoped variant on group existence so a nonexistent group returns the
+		// real 404 ResourceGroupNotFound (the central RG gate cannot see this path;
+		// it has no /providers/ segment).
+		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
+		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
+		srv.Register(resourcesHandler)
+		// Cost Management query matches any scope ending in
+		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
+		// name from every other handler, so registration order is unconstrained.
+		// Backed by the same discovery engine, priced through services/cost.
+		srv.Register(costmanagement.New(d.ResourceDiscovery))
 	}
 
-	// IAM matches /providers/Microsoft.Authorization/role{Definitions,Assignments}
-	// at any scope — distinct from every other ARM provider name, so
+	// Managed identities claim Microsoft.ManagedIdentity/userAssignedIdentities:
+	// a distinct ARM provider name from every other Azure handler, so
+	// registration order is unconstrained. Registered before the BlobStorage
+	// fallback.
+	if managedIdentityHandler != nil {
+		srv.Register(managedIdentityHandler)
+	}
+
+	if loadTestingHandler != nil {
+		srv.Register(loadTestingHandler)
+	}
+
+	if signalRHandler != nil {
+		srv.Register(signalRHandler)
+	}
+
+	if webPubSubHandler != nil {
+		srv.Register(webPubSubHandler)
+	}
+
+	if communicationHandler != nil {
+		srv.Register(communicationHandler)
+	}
+
+	if digitalTwinsHandler != nil {
+		srv.Register(digitalTwinsHandler)
+	}
+
+	if managedGrafanaHandler != nil {
+		srv.Register(managedGrafanaHandler)
+	}
+
+	if devCenterHandler != nil {
+		srv.Register(devCenterHandler)
+	}
+
+	if purviewHandler != nil {
+		srv.Register(purviewHandler)
+	}
+
+	if chaosStudioHandler != nil {
+		srv.Register(chaosStudioHandler)
+	}
+
+	if elasticSanHandler != nil {
+		srv.Register(elasticSanHandler)
+	}
+
+	if managedLustreHandler != nil {
+		srv.Register(managedLustreHandler)
+	}
+
+	if appConfigHandler != nil {
+		srv.Register(appConfigHandler)
+	}
+
+	// Redis Enterprise claims Microsoft.Cache/redisEnterprise: a distinct resource
+	// type from the standard Azure Cache for Redis (Microsoft.Cache/redis), so
+	// registration order relative to it is unconstrained.
+	if redisEnterpriseHandler != nil {
+		srv.Register(redisEnterpriseHandler)
+	}
+
+	// Health Data Services claims Microsoft.HealthcareApis/workspaces: a distinct
+	// provider namespace, so registration order relative to other services is
+	// unconstrained.
+	if healthcareApisHandler != nil {
+		srv.Register(healthcareApisHandler)
+	}
+
+	// Mongo clusters claim Microsoft.DocumentDB/mongoClusters: a distinct resource
+	// type from the Cosmos DB core (Microsoft.DocumentDB/databaseAccounts), so
+	// registration order relative to it is unconstrained.
+	if mongoClusterHandler != nil {
+		srv.Register(mongoClusterHandler)
+	}
+
+	// Batch claims Microsoft.Batch/batchAccounts: a distinct ARM provider name
+	// from every other Azure handler, so registration order is unconstrained.
+	if batchHandler != nil {
+		srv.Register(batchHandler)
+	}
+
+	// Stream Analytics claims Microsoft.StreamAnalytics/streamingjobs: a distinct
+	// ARM provider name from every other Azure handler, so registration order is
+	// unconstrained.
+	if streamAnalyticsHandler != nil {
+		srv.Register(streamAnalyticsHandler)
+	}
+
+	// Recovery Services claims Microsoft.RecoveryServices/vaults: a distinct ARM
+	// provider name from every other Azure handler, so registration order is
+	// unconstrained.
+	if recoveryServicesHandler != nil {
+		srv.Register(recoveryServicesHandler)
+	}
+
+	// IoT Hub claims Microsoft.Devices/IotHubs: a distinct ARM provider name from
+	// every other Azure handler, so registration order is unconstrained.
+	if iotHubHandler != nil {
+		srv.Register(iotHubHandler)
+	}
+
+	// API Management claims Microsoft.ApiManagement (service, deletedservices,
+	// locations/{l}/deletedservices, checkNameAvailability): a distinct ARM
+	// provider name from every other Azure handler, so registration order is
+	// unconstrained.
+	if apiManagementHandler != nil {
+		srv.Register(apiManagementHandler)
+	}
+
+	// Logic Apps claims Microsoft.Logic/workflows (and only its enable / disable
+	// actions): a distinct ARM provider name from every other Azure handler, so
 	// registration order is unconstrained.
-	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM))
+	if logicHandler != nil {
+		srv.Register(logicHandler)
 	}
 
-	// ACR data-plane catalog API matches /acr/v1/… — disjoint from ARM and
+	// SQL virtual machines claim Microsoft.SqlVirtualMachine/sqlVirtualMachines:
+	// a distinct ARM provider name from every other Azure handler, so registration
+	// order is unconstrained. Registered before the BlobStorage fallback.
+	if sqlVMHandler != nil {
+		srv.Register(sqlVMHandler)
+	}
+
+	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps}: a
+	// distinct ARM provider name from every other Azure handler, so registration
+	// order is unconstrained. Registered before the BlobStorage fallback.
+	if containerAppsHandler != nil {
+		srv.Register(containerAppsHandler)
+	}
+
+	// ACR data-plane catalog API matches /acr/v1/…, disjoint from ARM, and
 	// must register before the permissive BlobStorage fallback below.
 	if d.ACR != nil {
 		srv.Register(acr.New(d.ACR))
+
+		// ACR ARM management plane (Microsoft.ContainerRegistry/registries) is
+		// an Azure-specific optional capability; register it when the driver
+		// implements the manager surface.
+		if mgr, ok := d.ACR.(crdriver.AzureRegistryManager); ok {
+			srv.Register(acr.NewARM(mgr))
+		}
 	}
 
-	// Key Vault secrets data-plane API matches /secrets/… — disjoint from ARM
+	// Azure Container Instances claims a unique ARM provider
+	// (Microsoft.ContainerInstance), so registration order is unconstrained;
+	// registered before the BlobStorage fallback.
+	if d.ContainerInstances != nil {
+		srv.Register(containerinstancessrv.New(d.ContainerInstances))
+	}
+
+	// Key Vault secrets data-plane API matches /secrets/…, disjoint from ARM
 	// and from the Databricks secrets API (/api/{ver}/secrets), and must
 	// register before the permissive BlobStorage fallback below.
 	if d.KeyVault != nil {
 		srv.Register(keyvaultsrv.New(d.KeyVault))
+		// Key Vault ARM control plane (Microsoft.KeyVault/vaults). A unique ARM
+		// provider name among Azure handlers, so registration order is
+		// unconstrained; registered only when the backend implements the
+		// KeyVaultVaults surface. Disjoint from the /secrets, /keys and
+		// /certificates data-plane handlers below.
+		if vaults, ok := d.KeyVault.(secretsdriver.KeyVaultVaults); ok {
+			srv.Register(keyvaultsrv.NewVaultARM(vaults))
+		}
+		// Keys data-plane matches /keys and /deletedkeys, disjoint from the
+		// /secrets surface above and from ARM. Registered only when the backend
+		// implements the KeyVaultKeys surface.
+		if _, ok := d.KeyVault.(secretsdriver.KeyVaultKeys); ok {
+			srv.Register(keyvaultsrv.NewKeys(d.KeyVault))
+		}
+		// Certificates data-plane matches /certificates and /deletedcertificates.
+		// Registering here, before the permissive Table/Blob storage fallbacks
+		// below, is the routing fix: without it certificate requests fall
+		// through to storage and return an odata error instead of a Key Vault
+		// response. Registered only when the backend implements the surface.
+		if _, ok := d.KeyVault.(secretsdriver.KeyVaultCertificates); ok {
+			srv.Register(keyvaultsrv.NewCerts(d.KeyVault))
+		}
 	}
 
 	// Table Storage matches the OData table surface (/Tables, /Tables('name'),
-	// /{table}(…) entity predicates, and POST /{table} inserts) — path shapes
+	// /{table}(…) entity predicates, and POST /{table} inserts): path shapes
 	// that contain parentheses or a bare JSON POST, disjoint from Blob's
 	// container/blob paths and Queue's /messages surface. Registered before the
 	// permissive Blob fallback.
+	// Storage accounts scope the queue and table namespaces the same way they
+	// scope blob containers.
+	storageAccounts, _ := d.BlobStorage.(storagedriver.AzureStorageAccounts)
+
 	if d.TableStorage != nil {
-		srv.Register(tablesrv.New(d.TableStorage))
+		srv.Register(tablesrv.New(d.TableStorage).WithAccounts(storageAccounts))
 	}
 
 	// Queue Storage matches the queue data-plane surface (/{queue}/messages,
@@ -410,15 +1288,15 @@ func New(d Drivers) *server.Server {
 	// carries OData parentheses). Registered before the permissive Blob
 	// fallback.
 	if d.QueueStorage != nil {
-		srv.Register(queue.New(d.QueueStorage))
+		srv.Register(queue.New(d.QueueStorage).WithAccounts(storageAccounts))
 	}
 
 	// Storage-account ARM control plane (Microsoft.Storage/storageAccounts).
 	// Claims only the /providers/Microsoft.Storage/storageAccounts/ management
 	// path (which starts with /subscriptions/), disjoint from the blob
 	// data-plane fallback below, so it must register before that fallback.
-	if d.BlobStorage != nil {
-		srv.Register(storageaccountsrv.New(d.BlobStorage))
+	if storageHandler != nil {
+		srv.Register(storageHandler)
 	}
 
 	// BlobStorage handler is the data-plane fallback for non-ARM URLs. It
@@ -428,7 +1306,45 @@ func New(d Drivers) *server.Server {
 		srv.Register(blobstorage.New(d.BlobStorage))
 	}
 
-	return srv
+	// Pre-dispatch chokepoint. Two hooks share the single slot, composed so both
+	// run before handler matching (and before the unmodeled-property overlay
+	// wraps the response):
+	//   - Opt-in claims-based bearer authentication (nil unless EnforceAuth), so
+	//     the default request path is byte-for-byte unchanged when it is off.
+	//   - Always-on management-lock enforcement, matching real Azure which has no
+	//     enforce toggle. It is inert until a caller creates a lock.
+	// Auth runs first for fidelity (authenticate, then evaluate locks); since
+	// neither mutates the body the order is behaviorally irrelevant.
+	var authGate preDispatch
+	if d.EnforceAuth {
+		authGate = newAuthGate(config.RealClock{})
+	}
+
+	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
+		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
+			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
+	})
+	srv.SetPreDispatch(composePreDispatch(authGate, newResourceGroupGate(rgHandler), newLockGate(locksHandler)))
+
+	// When the monitoring backend can record Activity Log events, observe every
+	// served ARM request and log a management event so the Activity Log API
+	// reflects real API activity. This is the Azure analog of the AWS
+	// CloudTrail observer.
+	if rec, ok := d.Monitor.(mondriver.ActivityLogRecorder); ok {
+		srv.SetObserver(func(r *http.Request) { recordActivityLogEvent(rec, r) })
+	}
+
+	// Every handler is registered now, so collect the resource-group purgers.
+	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
+
+	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+
+	// The Tags API reads and writes resource and resource-group tags on the
+	// resource itself, through the full router so locks and overlays apply.
+	tagsHandler.SetRouter(router)
+	deploymentsHandler.SetRouter(router)
+
+	return router
 }
 
 // registerDatabricksDataPlane registers the Databricks workspace data-plane

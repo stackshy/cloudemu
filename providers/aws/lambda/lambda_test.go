@@ -3,6 +3,7 @@ package lambda
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,15 @@ func defaultFuncConfig() driver.FunctionConfig {
 		Timeout: 30,
 		Tags:    map[string]string{"env": "test"},
 	}
+}
+
+// bumpAndPublish changes the function's code so the following PublishVersion cuts
+// a fresh version. Real Lambda doesn't publish a new version when nothing has
+// changed since the last one, so a test that needs a second distinct version must
+// mutate the function between publishes.
+func bumpAndPublish(ctx context.Context, m *Mock, name, desc string) {
+	_, _ = m.UpdateFunction(ctx, name, driver.FunctionConfig{Code: []byte(desc + "-code")})
+	_, _ = m.PublishVersion(ctx, name, desc)
 }
 
 func TestCreateFunction(t *testing.T) {
@@ -167,7 +177,7 @@ func TestInvokeFunction(t *testing.T) {
 	t.Run("no handler echoes a success stub", func(t *testing.T) {
 		// The emulator can't run an uploaded zip, so with no Go handler it
 		// returns a 200 stub echoing the payload rather than a FunctionError
-		// (issue #319) — invoke stays testable.
+		// (issue #319); invoke stays testable.
 		out, err := m.Invoke(ctx, driver.InvokeInput{
 			FunctionName: "my-func",
 			Payload:      []byte(`{"k":1}`),
@@ -241,7 +251,16 @@ func TestPublishVersion(t *testing.T) {
 		assertNotEmpty(t, ver.CreatedAt)
 	})
 
-	t.Run("publish second version", func(t *testing.T) {
+	t.Run("republish without change returns existing version", func(t *testing.T) {
+		// AWS doesn't cut a new version when nothing changed since the last one.
+		ver, err := m.PublishVersion(ctx, "my-func", "second release")
+		requireNoError(t, err)
+		assertEqual(t, "1", ver.Version)
+	})
+
+	t.Run("publish second version after a change", func(t *testing.T) {
+		_, err := m.UpdateFunction(ctx, "my-func", driver.FunctionConfig{Code: []byte("v2-code")})
+		requireNoError(t, err)
 		ver, err := m.PublishVersion(ctx, "my-func", "second release")
 		requireNoError(t, err)
 		assertEqual(t, "2", ver.Version)
@@ -277,10 +296,12 @@ func TestVersionImmutability(t *testing.T) {
 	requireNoError(t, err)
 	origSHA := ver1.CodeSHA256
 
-	// Update the function config
+	// Update the function code (CodeSha256 tracks the deployment package, not
+	// configuration, matching real Lambda).
 	_, err = m.UpdateFunction(ctx, "my-func", driver.FunctionConfig{
 		Runtime: "python3.9",
 		Handler: "new_handler",
+		Code:    []byte("new-deployment-package"),
 	})
 	requireNoError(t, err)
 
@@ -288,7 +309,7 @@ func TestVersionImmutability(t *testing.T) {
 	ver2, err := m.PublishVersion(ctx, "my-func", "v2")
 	requireNoError(t, err)
 
-	// The two versions should have different code SHAs since config changed
+	// The two versions should have different code SHAs since the code changed
 	assertEqual(t, true, origSHA != ver2.CodeSHA256)
 
 	// Verify that version list still has original version
@@ -363,7 +384,7 @@ func TestUpdateAlias(t *testing.T) {
 	ctx := context.Background()
 	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
 	_, _ = m.PublishVersion(ctx, "my-func", "v1")
-	_, _ = m.PublishVersion(ctx, "my-func", "v2")
+	bumpAndPublish(ctx, m, "my-func", "v2")
 	_, _ = m.CreateAlias(ctx, driver.AliasConfig{
 		FunctionName: "my-func", Name: "prod", FunctionVersion: "1",
 	})
@@ -392,6 +413,32 @@ func TestUpdateAlias(t *testing.T) {
 			FunctionName: "nope", Name: "prod",
 		})
 		assertError(t, err, true)
+	})
+
+	t.Run("atomic: failed routing validation leaves alias unchanged", func(t *testing.T) {
+		_, _ = m.CreateAlias(ctx, driver.AliasConfig{
+			FunctionName: "my-func", Name: "atomic", FunctionVersion: "1",
+		})
+
+		// A valid FunctionVersion change combined with a RoutingConfig that fails
+		// validation ($LATEST additional version) must fail as a whole and leave
+		// the alias completely unchanged: FunctionVersion must stay "1".
+		_, err := m.UpdateAlias(ctx, driver.AliasConfig{
+			FunctionName:    "my-func",
+			Name:            "atomic",
+			FunctionVersion: "2",
+			RoutingConfig: &driver.AliasRoutingConfig{
+				AdditionalVersionWeights: map[string]float64{"$LATEST": 0.1},
+			},
+		})
+		assertError(t, err, true)
+
+		got, err := m.GetAlias(ctx, "my-func", "atomic")
+		requireNoError(t, err)
+		assertEqual(t, "1", got.FunctionVersion)
+		if got.RoutingConfig != nil {
+			t.Fatalf("expected RoutingConfig to remain nil, got %+v", got.RoutingConfig)
+		}
 	})
 }
 
@@ -428,33 +475,229 @@ func TestAliasWeightedRouting(t *testing.T) {
 	ctx := context.Background()
 	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
 	_, _ = m.PublishVersion(ctx, "my-func", "v1")
-	_, _ = m.PublishVersion(ctx, "my-func", "v2")
+	bumpAndPublish(ctx, m, "my-func", "v2")
 
 	alias, err := m.CreateAlias(ctx, driver.AliasConfig{
 		FunctionName:    "my-func",
 		Name:            "canary",
 		FunctionVersion: "1",
 		RoutingConfig: &driver.AliasRoutingConfig{
-			AdditionalVersion: "2",
-			Weight:            0.1,
+			AdditionalVersionWeights: map[string]float64{"2": 0.1},
 		},
 	})
 	requireNoError(t, err)
 	assertEqual(t, "1", alias.FunctionVersion)
-	assertEqual(t, "2", alias.RoutingConfig.AdditionalVersion)
-	assertEqual(t, 0.1, alias.RoutingConfig.Weight)
+	assertEqual(t, 0.1, alias.RoutingConfig.AdditionalVersionWeights["2"])
 
 	// Update routing config
 	updated, err := m.UpdateAlias(ctx, driver.AliasConfig{
 		FunctionName: "my-func",
 		Name:         "canary",
 		RoutingConfig: &driver.AliasRoutingConfig{
-			AdditionalVersion: "2",
-			Weight:            0.5,
+			AdditionalVersionWeights: map[string]float64{"2": 0.5},
 		},
 	})
 	requireNoError(t, err)
-	assertEqual(t, 0.5, updated.RoutingConfig.Weight)
+	assertEqual(t, 0.5, updated.RoutingConfig.AdditionalVersionWeights["2"])
+}
+
+func TestAliasWeightedRoutingRejectsLatest(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+
+	// A weighted alias whose own FunctionVersion is $LATEST is rejected.
+	_, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName:    "my-func",
+		Name:            "bad",
+		FunctionVersion: "$LATEST",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"1": 0.1},
+		},
+	})
+	assertError(t, err, true)
+
+	// A plain alias on $LATEST is allowed; adding routing later that leaves the
+	// effective FunctionVersion at $LATEST is rejected.
+	_, err = m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName:    "my-func",
+		Name:            "plain",
+		FunctionVersion: "$LATEST",
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func",
+		Name:         "plain",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"1": 0.1},
+		},
+	})
+	assertError(t, err, true)
+}
+
+// TestAliasWeightedRoutingRejectsOutOfBoundsWeights proves each additional
+// version weight must lie in [0.0, 1.0] and the additional weights must sum to
+// at most 1.0. Real Lambda rejects violations as InvalidParameterValueException.
+func TestAliasWeightedRoutingRejectsOutOfBoundsWeights(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+	bumpAndPublish(ctx, m, "my-func", "v2")
+
+	// A weight above 1.0 is rejected.
+	_, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func", Name: "over", FunctionVersion: "1",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": 1.5},
+		},
+	})
+	assertError(t, err, true)
+
+	// A negative weight is rejected.
+	_, err = m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func", Name: "neg", FunctionVersion: "1",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": -0.1},
+		},
+	})
+	assertError(t, err, true)
+
+	// Additional weights that sum above 1.0 are rejected on UpdateAlias too.
+	_, err = m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func", Name: "canary", FunctionVersion: "1",
+	})
+	requireNoError(t, err)
+
+	_, err = m.UpdateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func", Name: "canary",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": 0.7, "1": 0.6},
+		},
+	})
+	assertError(t, err, true)
+
+	// A valid in-bounds weight is still accepted.
+	alias, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName: "my-func", Name: "ok", FunctionVersion: "1",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": 0.25},
+		},
+	})
+	requireNoError(t, err)
+	assertEqual(t, 0.25, alias.RoutingConfig.AdditionalVersionWeights["2"])
+}
+
+func TestAliasWeightedRoutingSplitsInvocations(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1") // version "1"
+	bumpAndPublish(ctx, m, "my-func", "v2")       // version "2"
+
+	_, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName:    "my-func",
+		Name:            "canary",
+		FunctionVersion: "1",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": 0.3},
+		},
+	})
+	requireNoError(t, err)
+
+	const n = 2000
+
+	counts := map[string]int{}
+
+	for i := 0; i < n; i++ {
+		out, invokeErr := m.Invoke(ctx, driver.InvokeInput{
+			FunctionName: "my-func",
+			Qualifier:    "canary",
+			Payload:      []byte(fmt.Sprintf("event-%d", i)),
+		})
+		requireNoError(t, invokeErr)
+		counts[out.ExecutedVersion]++
+	}
+
+	// Weighted routing is deterministic in the payload, so this split is stable
+	// across runs: both versions receive traffic and version 2 lands near its
+	// configured 30% weight.
+	if counts["1"] == 0 || counts["2"] == 0 {
+		t.Fatalf("expected both versions to receive traffic, got %+v", counts)
+	}
+
+	frac := float64(counts["2"]) / float64(n)
+	if frac < 0.25 || frac > 0.35 {
+		t.Fatalf("version 2 share = %.3f, want ~0.30 (counts %+v)", frac, counts)
+	}
+}
+
+func TestAliasWeightedRoutingIsDeterministicPerPayload(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+	bumpAndPublish(ctx, m, "my-func", "v2")
+
+	_, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName:    "my-func",
+		Name:            "canary",
+		FunctionVersion: "1",
+		RoutingConfig: &driver.AliasRoutingConfig{
+			AdditionalVersionWeights: map[string]float64{"2": 0.5},
+		},
+	})
+	requireNoError(t, err)
+
+	first, err := m.Invoke(ctx, driver.InvokeInput{
+		FunctionName: "my-func", Qualifier: "canary", Payload: []byte("stable-key"),
+	})
+	requireNoError(t, err)
+
+	for i := 0; i < 20; i++ {
+		out, invokeErr := m.Invoke(ctx, driver.InvokeInput{
+			FunctionName: "my-func", Qualifier: "canary", Payload: []byte("stable-key"),
+		})
+		requireNoError(t, invokeErr)
+
+		if out.ExecutedVersion != first.ExecutedVersion {
+			t.Fatalf("same payload routed to %q then %q; must be deterministic",
+				first.ExecutedVersion, out.ExecutedVersion)
+		}
+	}
+}
+
+func TestInvokeDryRunValidatesQualifier(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+	_, _ = m.CreateAlias(ctx, driver.AliasConfig{FunctionName: "my-func", Name: "prod", FunctionVersion: "1"})
+
+	t.Run("valid alias returns 204 without running", func(t *testing.T) {
+		out, err := m.Invoke(ctx, driver.InvokeInput{
+			FunctionName: "my-func", InvokeType: "DryRun", Qualifier: "prod",
+		})
+		requireNoError(t, err)
+		assertEqual(t, 204, out.StatusCode)
+		assertEqual(t, "1", out.ExecutedVersion)
+	})
+
+	t.Run("unknown alias is ResourceNotFound", func(t *testing.T) {
+		_, err := m.Invoke(ctx, driver.InvokeInput{
+			FunctionName: "my-func", InvokeType: "DryRun", Qualifier: "missing",
+		})
+		assertError(t, err, true)
+	})
+
+	t.Run("unknown version is ResourceNotFound", func(t *testing.T) {
+		_, err := m.Invoke(ctx, driver.InvokeInput{
+			FunctionName: "my-func", InvokeType: "DryRun", Qualifier: "99",
+		})
+		assertError(t, err, true)
+	})
 }
 
 func TestPublishLayerVersion(t *testing.T) {
@@ -544,6 +787,104 @@ func TestDeleteLayerVersion(t *testing.T) {
 		err := m.DeleteLayerVersion(ctx, "layer", 99)
 		assertError(t, err, true)
 	})
+}
+
+// TestDeleteLayerVersionDoesNotRenumber pins that a deleted layer version's
+// number is never reused: the monotonic counter keeps incrementing regardless
+// of deletions, matching real Lambda.
+func TestDeleteLayerVersionDoesNotRenumber(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, _ = m.PublishLayerVersion(ctx, driver.LayerConfig{Name: "layer", Content: []byte("v1")})
+	v2, _ := m.PublishLayerVersion(ctx, driver.LayerConfig{Name: "layer", Content: []byte("v2")})
+	assertEqual(t, 2, v2.Version)
+
+	requireNoError(t, m.DeleteLayerVersion(ctx, "layer", 1))
+
+	versions, err := m.ListLayerVersions(ctx, "layer")
+	requireNoError(t, err)
+	assertEqual(t, 1, len(versions))
+	assertEqual(t, 2, versions[0].Version)
+
+	v3, err := m.PublishLayerVersion(ctx, driver.LayerConfig{Name: "layer", Content: []byte("v3")})
+	requireNoError(t, err)
+	assertEqual(t, 3, v3.Version)
+}
+
+// TestPublishLayerVersionMetadata pins that CompatibleArchitectures and
+// LicenseInfo round-trip through PublishLayerVersion/GetLayerVersion.
+func TestPublishLayerVersionMetadata(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	published, err := m.PublishLayerVersion(ctx, driver.LayerConfig{
+		Name:                    "my-layer",
+		Content:                 []byte("v1"),
+		CompatibleRuntimes:      []string{"python3.9"},
+		CompatibleArchitectures: []string{"arm64"},
+		LicenseInfo:             "MIT",
+	})
+	requireNoError(t, err)
+	assertEqual(t, "MIT", published.LicenseInfo)
+	assertEqual(t, 1, len(published.CompatibleArchitectures))
+	assertEqual(t, "arm64", published.CompatibleArchitectures[0])
+
+	got, err := m.GetLayerVersion(ctx, "my-layer", 1)
+	requireNoError(t, err)
+	assertEqual(t, "MIT", got.LicenseInfo)
+	assertEqual(t, "arm64", got.CompatibleArchitectures[0])
+}
+
+// TestPublishLayerVersionConcurrentRaceFree hammers PublishLayerVersion for a
+// single new layer name from many goroutines. Before the SetIfAbsent +
+// per-layer mutex fix, two goroutines racing the first publish could both see
+// the layer as absent and independently create a *layerData, losing whichever
+// one wrote second and letting the version counter restart; concurrent
+// nextVer++ on the surviving layerData could also duplicate a version number.
+// Every published version must be unique and the count must match the number
+// of successful publishes. Must run clean under `go test -race`.
+func TestPublishLayerVersionConcurrentRaceFree(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	const workers = 20
+
+	var wg sync.WaitGroup
+
+	versions := make([]int, workers)
+
+	wg.Add(workers)
+
+	for i := 0; i < workers; i++ {
+		go func(i int) {
+			defer wg.Done()
+
+			lv, err := m.PublishLayerVersion(ctx, driver.LayerConfig{Name: "shared-layer", Content: []byte("v")})
+			if err != nil {
+				return
+			}
+
+			versions[i] = lv.Version
+		}(i)
+	}
+
+	wg.Wait()
+
+	seen := make(map[int]bool, workers)
+	for _, v := range versions {
+		if seen[v] {
+			t.Fatalf("duplicate published version %d", v)
+		}
+
+		seen[v] = true
+	}
+
+	assertEqual(t, workers, len(seen))
+
+	all, err := m.ListLayerVersions(ctx, "shared-layer")
+	requireNoError(t, err)
+	assertEqual(t, workers, len(all))
 }
 
 func TestListLayers(t *testing.T) {
@@ -674,20 +1015,24 @@ func TestPublishVersionConcurrent(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	// Each goroutine changes the code before publishing so it has a chance to cut a
+	// distinct version (AWS dedups an unchanged publish). Interleaving makes the
+	// exact count nondeterministic; the invariant under -race is that no two
+	// published versions ever share a version number.
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
 
-		go func() {
+		go func(n int) {
 			defer wg.Done()
+			_, _ = m.UpdateFunction(ctx, "my-func", driver.FunctionConfig{Code: []byte(strconv.Itoa(n) + "-code")})
 			_, _ = m.PublishVersion(ctx, "my-func", "concurrent")
-		}()
+		}(i)
 	}
 
 	wg.Wait()
 
 	versions, err := m.ListVersions(ctx, "my-func")
 	requireNoError(t, err)
-	assertEqual(t, 11, len(versions)) // $LATEST + 10 published
 
 	seen := make(map[string]bool)
 	for _, v := range versions {
@@ -701,26 +1046,87 @@ func TestAliasRoutingConfigDeepCopy(t *testing.T) {
 	ctx := context.Background()
 	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
 	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+	bumpAndPublish(ctx, m, "my-func", "v2")
 
 	rc := &driver.AliasRoutingConfig{
-		AdditionalVersion: "1",
-		Weight:            0.5,
+		AdditionalVersionWeights: map[string]float64{"2": 0.5},
 	}
 
 	_, err := m.CreateAlias(ctx, driver.AliasConfig{
 		FunctionName:    "my-func",
 		Name:            "deep-copy",
-		FunctionVersion: "$LATEST",
+		FunctionVersion: "1",
 		RoutingConfig:   rc,
 	})
 	requireNoError(t, err)
 
-	// Mutate the original config
-	rc.Weight = 0.9
+	// Mutate the original config's map: the stored alias must be unaffected.
+	rc.AdditionalVersionWeights["2"] = 0.9
 
 	alias, err := m.GetAlias(ctx, "my-func", "deep-copy")
 	requireNoError(t, err)
-	assertEqual(t, 0.5, alias.RoutingConfig.Weight)
+	assertEqual(t, 0.5, alias.RoutingConfig.AdditionalVersionWeights["2"])
+}
+
+// TestConcurrentAliasRaceFree hammers a single alias with concurrent
+// UpdateAlias/GetAlias/ListAliases calls. Every one of these paths reads or
+// mutates fields on the shared *aliasData, so without per-entity
+// synchronization the -race detector flags a data race on alias.FunctionVersion
+// / Description / RoutingConfig. It must run clean under `go test -race`.
+func TestConcurrentAliasRaceFree(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	_, _ = m.CreateFunction(ctx, defaultFuncConfig())
+	_, _ = m.PublishVersion(ctx, "my-func", "v1")
+	bumpAndPublish(ctx, m, "my-func", "v2")
+
+	_, err := m.CreateAlias(ctx, driver.AliasConfig{
+		FunctionName:    "my-func",
+		Name:            "prod",
+		FunctionVersion: "1",
+	})
+	requireNoError(t, err)
+
+	const (
+		workers    = 8
+		iterations = 40
+	)
+
+	var wg sync.WaitGroup
+
+	run := func(fn func()) {
+		defer wg.Done()
+
+		for i := 0; i < iterations; i++ {
+			fn()
+		}
+	}
+
+	wg.Add(4 * workers)
+
+	for w := 0; w < workers; w++ {
+		go run(func() {
+			_, _ = m.UpdateAlias(ctx, driver.AliasConfig{
+				FunctionName: "my-func", Name: "prod", FunctionVersion: "1", Description: "a",
+			})
+		})
+		go run(func() {
+			_, _ = m.UpdateAlias(ctx, driver.AliasConfig{
+				FunctionName: "my-func", Name: "prod", FunctionVersion: "2", Description: "b",
+			})
+		})
+		go run(func() { _, _ = m.GetAlias(ctx, "my-func", "prod") })
+		go run(func() { _, _ = m.ListAliases(ctx, "my-func") })
+	}
+
+	wg.Wait()
+
+	alias, err := m.GetAlias(ctx, "my-func", "prod")
+	requireNoError(t, err)
+
+	if alias.FunctionVersion != "1" && alias.FunctionVersion != "2" {
+		t.Fatalf("alias left in inconsistent version %q", alias.FunctionVersion)
+	}
 }
 
 func requireNoError(t *testing.T, err error) {

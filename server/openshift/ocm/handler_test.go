@@ -120,8 +120,24 @@ func TestOCMHandler_RosaLifecycle(t *testing.T) {
 		t.Fatalf("delete: status %d, want 204\n%s", d.status, d.body)
 	}
 
-	if g := do(t, http.MethodGet, clusterURL, ""); g.status != http.StatusNotFound {
-		t.Errorf("get after delete: status %d, want 404", g.status)
+	g := do(t, http.MethodGet, clusterURL, "")
+	if g.status != http.StatusNotFound {
+		t.Fatalf("get after delete: status %d, want 404", g.status)
+	}
+
+	// The mapped not-found error uses OCM's numeric envelope, as real OCM does.
+	var oerr struct {
+		Kind string `json:"kind"`
+		ID   string `json:"id"`
+		Href string `json:"href"`
+		Code string `json:"code"`
+	}
+
+	mustJSON(t, g.body, &oerr)
+
+	if oerr.Kind != "Error" || oerr.ID != "404" || oerr.Code != "CLUSTERS-MGMT-404" ||
+		oerr.Href != "/api/clusters_mgmt/v1/errors/404" {
+		t.Errorf("not-found envelope: %s, want id 404, code CLUSTERS-MGMT-404, href .../errors/404", g.body)
 	}
 }
 

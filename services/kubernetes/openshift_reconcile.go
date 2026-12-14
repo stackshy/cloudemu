@@ -68,9 +68,9 @@ func reconcileDeploymentConfig(s *ClusterState, obj *unstructured.Unstructured) 
 	desired := clampPodCount(requested)
 	noteClampUnstructured(obj, requested, desired)
 
-	ready := s.syncScaledPods(obj.GetNamespace(), obj.GetName(), ownerRefOf(obj),
+	total, ready := s.syncScaledPods(obj.GetNamespace(), obj.GetName(), ownerRefOf(obj),
 		podTemplateFromUnstructured(obj), desired)
-	setWorkloadStatus(obj, ready)
+	setWorkloadStatus(obj, total, ready)
 
 	latest := prevLatest
 

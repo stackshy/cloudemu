@@ -26,7 +26,7 @@ func (s *ClusterState) serveConfigMaps(w http.ResponseWriter, r *http.Request, r
 	}
 
 	if route.Namespace == "" {
-		// All-namespaces collection — only GET is meaningful.
+		// All-namespaces collection: only GET is meaningful.
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w, "k8s api: configmaps cluster-wide: method not allowed: "+r.Method)
 
@@ -78,7 +78,7 @@ func (s *ClusterState) serveConfigMapCollection(w http.ResponseWriter, r *http.R
 
 func (s *ClusterState) watchConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
 	sel, fields := parseListSelectors(r)
-	serveWatch(s, w, r, s.wConfigMaps, namespace,
+	serveWatch(s, w, r, s.wConfigMaps, namespace, "v1", "ConfigMap",
 		func() []corev1.ConfigMap { return s.collectConfigMapsLocked(namespace) },
 		func(cm corev1.ConfigMap) bool {
 			return sel.Matches(labels.Set(cm.Labels)) && metaFieldsMatch(cm.Name, cm.Namespace, fields)
@@ -88,7 +88,7 @@ func (s *ClusterState) watchConfigMaps(w http.ResponseWriter, r *http.Request, n
 func (s *ClusterState) serveConfigMapItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	switch r.Method {
 	case http.MethodGet:
-		s.getConfigMap(w, namespace, name)
+		s.getConfigMap(w, r, namespace, name)
 	case http.MethodPut:
 		s.updateConfigMap(w, r, namespace, name)
 	case http.MethodPatch:
@@ -100,13 +100,23 @@ func (s *ClusterState) serveConfigMapItem(w http.ResponseWriter, r *http.Request
 	}
 }
 
-//nolint:dupl // namespaced-create CRUD pattern; copy-paste is clearer than a generic helper.
 func (s *ClusterState) createConfigMap(w http.ResponseWriter, r *http.Request, namespace string) {
 	var in corev1.ConfigMap
 	if !readJSON(w, r, &in) {
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.createConfigMapLocked(w, r, namespace, &in)
+}
+
+// createConfigMapLocked persists a new ConfigMap. The caller holds s.mu. It is
+// shared by the POST create path and server-side apply-create (an apply to a
+// name that doesn't exist yet), which passes an object already carrying its
+// Apply managedFields entry.
+func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.ConfigMap) {
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: configmap: metadata.name is required")
 
@@ -118,25 +128,22 @@ func (s *ClusterState) createConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	key := configMapKey(namespace, in.Name)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if _, ok := s.configMaps[key]; ok {
 		writeAlreadyExists(w, "k8s api: configmap already exists: "+key)
 
 		return
 	}
 
-	s.stamp(&in.ObjectMeta)
+	s.stamp(&in.ObjectMeta, r)
 	in.TypeMeta = metav1.TypeMeta{Kind: "ConfigMap", APIVersion: "v1"}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusCreated, &in)
+		writeJSON(w, http.StatusCreated, in)
 
 		return
 	}
 
-	cm := in
+	cm := *in
 	s.configMaps[key] = &cm
 	s.wConfigMaps.publish(EventAdded, namespace, *cm.DeepCopy())
 	writeJSON(w, http.StatusCreated, &cm)
@@ -151,7 +158,7 @@ func (s *ClusterState) listConfigMaps(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.ConfigMapList{
+	s.writeList(w, r, &corev1.ConfigMapList{
 		TypeMeta: metav1.TypeMeta{Kind: "ConfigMapList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -167,7 +174,7 @@ func (s *ClusterState) listConfigMapsAllNamespaces(w http.ResponseWriter, r *htt
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.ConfigMapList{
+	s.writeList(w, r, &corev1.ConfigMapList{
 		TypeMeta: metav1.TypeMeta{Kind: "ConfigMapList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
@@ -195,7 +202,7 @@ func (s *ClusterState) collectConfigMapsLocked(namespace string) []corev1.Config
 	return items
 }
 
-func (s *ClusterState) getConfigMap(w http.ResponseWriter, namespace, name string) {
+func (s *ClusterState) getConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -206,7 +213,7 @@ func (s *ClusterState) getConfigMap(w http.ResponseWriter, namespace, name strin
 		return
 	}
 
-	writeJSON(w, http.StatusOK, cm.DeepCopy())
+	s.writeObject(w, r, cm.DeepCopy())
 }
 
 func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -239,7 +246,7 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 
 	if isDryRun(r) {
@@ -266,19 +273,42 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 
 	cur, ok := s.configMaps[key]
 	if !ok {
+		// Server-side apply to a missing object creates it (upstream SSA).
+		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.ConfigMap{})
+			if !aok {
+				return
+			}
+
+			in.Name = name
+			s.createConfigMapLocked(w, r, namespace, in)
+
+			return
+		}
+
 		writeNotFound(w, "k8s api: configmap not found: "+key)
 
 		return
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
+	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
 		return
 	}
 
-	patched.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	patched.ResourceVersion = s.rvForRequestLocked(r)
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, patched)
+
+		return
+	}
+
+	// A patch that drops the last finalizer from a Terminating object completes
+	// the delete (the patch was merged onto cur, so it inherits deletionTimestamp).
+	if finalizersDrained(&patched.ObjectMeta) {
+		delete(s.configMaps, key)
+		s.wConfigMaps.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -308,6 +338,16 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	// Finalizer-gated deletion: a ConfigMap with finalizers goes Terminating and
+	// is removed only when the last finalizer is dropped via update/patch.
+	if s.markForDeletion(&cm.ObjectMeta) {
+		cm.ResourceVersion = s.nextClusterRVLocked()
+		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+		writeJSON(w, http.StatusOK, cm.DeepCopy())
+
+		return
+	}
+
 	delete(s.configMaps, key)
 	s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
 	writeJSON(w, http.StatusOK, cm.DeepCopy())
@@ -327,9 +367,11 @@ func configMapKey(namespace, name string) string {
 }
 
 // stamp fills in the implicit fields a real apiserver writes on Create:
-// UID, creationTimestamp (from the cluster clock), resourceVersion.
-func (s *ClusterState) stamp(om *metav1.ObjectMeta) {
+// UID, creationTimestamp (from the cluster clock), resourceVersion. The
+// resourceVersion is peeked (not consumed) for a server dry-run so the create
+// echo has no side effect on the cluster counter.
+func (s *ClusterState) stamp(om *metav1.ObjectMeta, r *http.Request) {
 	om.UID = types.UID(newUID())
 	om.CreationTimestamp = s.now()
-	om.ResourceVersion = "1"
+	om.ResourceVersion = s.rvForRequestLocked(r)
 }

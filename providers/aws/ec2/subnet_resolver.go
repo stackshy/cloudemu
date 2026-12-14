@@ -9,7 +9,7 @@ import (
 // SubnetResolver is the slice of the networking mock EC2 needs to derive an
 // instance's VPC from its subnet at launch. Real EC2 infers VpcId from the
 // subnet rather than taking it as input, and connectivity analysis / VPC
-// teardown match on that field — so it has to be resolved, not left blank.
+// teardown match on that field, so it has to be resolved, not left blank.
 type SubnetResolver interface {
 	DescribeSubnets(ctx context.Context, ids []string) ([]netdriver.SubnetInfo, error)
 }
@@ -20,17 +20,32 @@ func (m *Mock) SetSubnetResolver(r SubnetResolver) {
 	m.subnetResolver = r
 }
 
-// resolveSubnetVPC returns the VPC that owns subnetID, or "" when there is no
-// subnet, no resolver, or the subnet can't be found.
-func (m *Mock) resolveSubnetVPC(ctx context.Context, subnetID string) string {
-	if subnetID == "" || m.subnetResolver == nil {
-		return ""
+// defaultSubnet returns the account/region's default subnet, the one a
+// RunInstances call with no SubnetId lands in, matching real EC2. Real EC2
+// picks a default subnet deterministically (its own internal ordering); this
+// picks the lowest subnet id among the default VPC's default subnets, which is
+// stable across calls for the same seeded state.
+func (m *Mock) defaultSubnet(ctx context.Context) (netdriver.SubnetInfo, bool) {
+	subs, err := m.subnetResolver.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return netdriver.SubnetInfo{}, false
 	}
 
-	subs, err := m.subnetResolver.DescribeSubnets(ctx, []string{subnetID})
-	if err != nil || len(subs) == 0 {
-		return ""
+	var best *netdriver.SubnetInfo
+
+	for i := range subs {
+		if !subs[i].IsDefault {
+			continue
+		}
+
+		if best == nil || subs[i].ID < best.ID {
+			best = &subs[i]
+		}
 	}
 
-	return subs[0].VPCID
+	if best == nil {
+		return netdriver.SubnetInfo{}, false
+	}
+
+	return *best, true
 }

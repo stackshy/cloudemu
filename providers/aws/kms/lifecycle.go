@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -15,7 +16,7 @@ const symmetricKeyBytes = 32 // AES-256
 // CreateKey creates a customer master key, generating its material.
 //
 //nolint:gocritic // in is the public CreateKey input, taken by value to match the driver API
-func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.KeyMetadata, error) {
+func (m *Mock) CreateKey(ctx context.Context, in driver.CreateKeyInput) (*driver.KeyMetadata, error) {
 	usage := in.KeyUsage
 	if usage == "" {
 		usage = driver.UsageEncryptDecrypt
@@ -26,7 +27,15 @@ func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.K
 		spec = driver.SpecSymmetricDefault
 	}
 
+	if err := validateSpec(spec); err != nil {
+		return nil, err
+	}
+
 	if err := validateSpecUsage(spec, usage); err != nil {
+		return nil, err
+	}
+
+	if err := validateTags(in.Tags); err != nil {
 		return nil, err
 	}
 
@@ -35,13 +44,23 @@ func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.K
 		origin = driver.OriginAWSKMS
 	}
 
-	id := newKeyID()
+	// Keys placed in a custom key store are checked (and inserted) under the
+	// store lock, so a concurrent DeleteCustomKeyStore can't miss them.
+	m.cksMu.Lock()
+	defer m.cksMu.Unlock()
+
+	store, err := m.customKeyStoreForNewKey(&in, origin, spec, usage)
+	if err != nil {
+		return nil, err
+	}
+
+	id := newKeyID(in.MultiRegion)
 	now := m.now()
 
 	kd := &keyData{
 		meta: driver.KeyMetadata{
 			KeyID:        id,
-			ARN:          m.keyARN(id),
+			ARN:          m.keyARN(ctx, id),
 			AWSAccountID: m.opts.AccountID,
 			Description:  in.Description,
 			Enabled:      true,
@@ -57,31 +76,15 @@ func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.K
 		policies: map[string]string{driver.DefaultPolicyName: defaultKeyPolicy(in.Policy, m.opts.AccountID)},
 	}
 
+	setDerivedMetadata(&kd.meta, store, in.XksKeyID)
+
 	if in.MultiRegion {
 		kd.meta.MultiRegionKeyType = "PRIMARY"
-		kd.meta.PrimaryRegion = m.opts.Region
+		kd.meta.PrimaryRegion = regionctx.RegionOr(ctx, m.opts.Region)
 	}
 
-	// EXTERNAL-origin keys have no material until it is imported; they start
-	// PendingImport and disabled.
-	switch {
-	case origin == driver.OriginExternal:
-		kd.meta.Enabled = false
-		kd.meta.KeyState = driver.StatePendingImport
-	case isAsymmetricSpec(spec):
-		priv, err := generateAsymmetric(spec)
-		if err != nil {
-			return nil, err
-		}
-
-		kd.privKey = priv
-	default:
-		mat, err := generateMaterial(spec)
-		if err != nil {
-			return nil, err
-		}
-
-		kd.materials = [][]byte{mat}
+	if err := populateKeyMaterial(kd, spec, origin); err != nil {
+		return nil, err
 	}
 
 	m.keys.Set(id, kd)
@@ -89,6 +92,48 @@ func (m *Mock) CreateKey(_ context.Context, in driver.CreateKeyInput) (*driver.K
 	out := kd.meta
 
 	return &out, nil
+}
+
+// setDerivedMetadata fills the algorithm lists KMS advertises for the key's
+// spec+usage and, for a key in a custom key store, its store placement.
+func setDerivedMetadata(md *driver.KeyMetadata, store *driver.CustomKeyStore, xksKeyID string) {
+	md.EncryptionAlgorithms = driver.EncryptionAlgorithmsFor(md.KeySpec, md.KeyUsage)
+	md.SigningAlgorithms = driver.SigningAlgorithmsFor(md.KeySpec, md.KeyUsage)
+	md.MacAlgorithms = driver.MacAlgorithmsFor(md.KeySpec, md.KeyUsage)
+	md.KeyAgreementAlgorithms = driver.KeyAgreementAlgorithmsFor(md.KeySpec, md.KeyUsage)
+
+	if store != nil {
+		md.CustomKeyStoreID = store.CustomKeyStoreID
+		md.CloudHsmClusterID = store.CloudHsmClusterID
+		md.XksKeyID = xksKeyID
+	}
+}
+
+// populateKeyMaterial fills in a new key's material based on its origin and
+// spec. EXTERNAL-origin keys start with no material (PendingImport, disabled);
+// asymmetric specs get a generated private key; everything else gets raw bytes.
+func populateKeyMaterial(kd *keyData, spec, origin string) error {
+	switch {
+	case origin == driver.OriginExternal:
+		kd.meta.Enabled = false
+		kd.meta.KeyState = driver.StatePendingImport
+	case isAsymmetricSpec(spec):
+		priv, err := generateAsymmetric(spec)
+		if err != nil {
+			return err
+		}
+
+		kd.privKey = priv
+	default:
+		mat, err := generateMaterial(spec)
+		if err != nil {
+			return err
+		}
+
+		kd.materials = [][]byte{mat}
+	}
+
+	return nil
 }
 
 // generateMaterial produces raw key bytes for symmetric and HMAC specs.
@@ -99,6 +144,8 @@ func generateMaterial(spec string) ([]byte, error) {
 	switch spec {
 	case driver.SpecSymmetricDefault:
 		size = symmetricKeyBytes
+	case driver.SpecHMAC224:
+		size = 28
 	case driver.SpecHMAC256:
 		size = 32
 	case driver.SpecHMAC384:
@@ -118,7 +165,24 @@ func generateMaterial(spec string) ([]byte, error) {
 	return buf, nil
 }
 
+// validateSpec rejects KeySpec values this backend cannot create, so an
+// unrecognized spec fails at CreateKey with ValidationException rather than
+// producing a key with no usable material (which real KMS never does).
+func validateSpec(spec string) error {
+	switch spec {
+	case driver.SpecSymmetricDefault,
+		driver.SpecRSA2048, driver.SpecRSA3072, driver.SpecRSA4096,
+		driver.SpecECCNISTP256, driver.SpecECCNISTP384, driver.SpecECCNISTP521,
+		driver.SpecHMAC224, driver.SpecHMAC256, driver.SpecHMAC384, driver.SpecHMAC512:
+		return nil
+	default:
+		return errors.Newf(errors.InvalidArgument, "unsupported KeySpec %q", spec)
+	}
+}
+
 // validateSpecUsage rejects spec/usage combinations KMS does not allow.
+//
+//nolint:gocyclo // one case per key-spec family in the KMS key spec reference
 func validateSpecUsage(spec, usage string) error {
 	switch {
 	case spec == driver.SpecSymmetricDefault && usage != driver.UsageEncryptDecrypt:
@@ -130,9 +194,9 @@ func validateSpecUsage(spec, usage string) error {
 	case strings.HasPrefix(spec, "RSA_") && usage != driver.UsageEncryptDecrypt && usage != driver.UsageSignVerify:
 		return errors.Newf(errors.InvalidArgument,
 			"RSA keys support ENCRYPT_DECRYPT or SIGN_VERIFY, got %q", usage)
-	case strings.HasPrefix(spec, "ECC_") && usage != driver.UsageSignVerify:
+	case strings.HasPrefix(spec, "ECC_") && usage != driver.UsageSignVerify && usage != driver.UsageKeyAgreement:
 		return errors.Newf(errors.InvalidArgument,
-			"ECC keys only support SIGN_VERIFY, got %q", usage)
+			"ECC NIST keys support SIGN_VERIFY or KEY_AGREEMENT, got %q", usage)
 	default:
 		return nil
 	}
@@ -148,7 +212,7 @@ func (m *Mock) DescribeKey(_ context.Context, keyID string) (*driver.KeyMetadata
 	kd.mu.RLock()
 	defer kd.mu.RUnlock()
 
-	out := kd.meta
+	out := m.keyMetadata(kd)
 
 	return &out, nil
 }
@@ -160,7 +224,7 @@ func (m *Mock) ListKeys(_ context.Context) ([]driver.KeyMetadata, error) {
 
 	for _, kd := range all {
 		kd.mu.RLock()
-		out = append(out, kd.meta)
+		out = append(out, m.keyMetadata(kd))
 		kd.mu.RUnlock()
 	}
 
@@ -168,7 +232,7 @@ func (m *Mock) ListKeys(_ context.Context) ([]driver.KeyMetadata, error) {
 }
 
 // EnableKey marks a key enabled. A PendingDeletion or PendingImport key can't
-// be enabled — the latter has no material, so enabling it would only make
+// be enabled. The latter has no material, so enabling it would only make
 // subsequent crypto fail with a confusing error.
 func (m *Mock) EnableKey(_ context.Context, keyID string) error {
 	return m.mutateKey(keyID, func(kd *keyData) error {
@@ -237,7 +301,7 @@ func (m *Mock) ScheduleKeyDeletion(
 		kd.meta.Enabled = false
 		kd.meta.KeyState = driver.StatePendingDeletion
 		kd.meta.DeletionDate = m.now().Add(time.Duration(days) * hoursPerDay * time.Hour)
-		out = kd.meta
+		out = m.keyMetadata(kd)
 
 		return nil
 	})
@@ -259,7 +323,7 @@ func (m *Mock) CancelKeyDeletion(_ context.Context, keyID string) (*driver.KeyMe
 
 		kd.meta.KeyState = driver.StateDisabled
 		kd.meta.DeletionDate = time.Time{}
-		out = kd.meta
+		out = m.keyMetadata(kd)
 
 		return nil
 	})

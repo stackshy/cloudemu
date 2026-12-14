@@ -2,6 +2,7 @@ package iam
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -72,7 +73,7 @@ func TestAttachCataloguedAWSManagedPolicies(t *testing.T) {
 }
 
 // AWS publishes a fixed set, so a name outside it is NoSuchEntity in a real
-// account. Accepting anything well-formed would let a typo through — the
+// account. Accepting anything well-formed would let a typo through. The
 // emulator would attach AmazonEKSClusterPolicyy and the caller would only find
 // out in production.
 func TestAttachUnknownAWSManagedPolicyFails(t *testing.T) {
@@ -111,8 +112,8 @@ func TestManagedPolicyPathIsPreserved(t *testing.T) {
 	}
 }
 
-// A customer-managed ARN that was never created must still be NotFound —
-// materializing those on demand would hide a genuine caller bug.
+// A customer-managed ARN that was never created must still be NotFound.
+// Materializing those on demand would hide a genuine caller bug.
 func TestNonManagedPolicyStillNotFound(t *testing.T) {
 	ctx := context.Background()
 	m := newIAM(t)
@@ -121,5 +122,65 @@ func TestNonManagedPolicyStillNotFound(t *testing.T) {
 	err := m.AttachRolePolicy(ctx, "r", "arn:aws:iam::123456789012:policy/NeverCreated")
 	if err == nil {
 		t.Error("attaching an uncreated customer-managed policy should fail")
+	}
+}
+
+// The curated AWS-managed policies used to carry an empty placeholder
+// document, so attaching one granted nothing: CheckPermission read the
+// attached policy's PolicyDocument and an empty Statement list never
+// matched any action. These confirm the real documents now filled in
+// (managed_policy_documents.go) actually authorize what they claim to.
+func TestCheckPermissionHonorsManagedPolicyDocument(t *testing.T) {
+	ctx := context.Background()
+	m := newIAM(t)
+	mkRole(t, m, "r")
+
+	if err := m.AttachRolePolicy(ctx, "r", "arn:aws:iam::aws:policy/AmazonEC2ReadOnlyAccess"); err != nil {
+		t.Fatalf("AttachRolePolicy: %v", err)
+	}
+
+	allowed, err := m.CheckPermission(ctx, "r", "ec2:DescribeInstances", "*")
+	if err != nil {
+		t.Fatalf("CheckPermission: %v", err)
+	}
+
+	if !allowed {
+		t.Error("ec2:DescribeInstances should be allowed by AmazonEC2ReadOnlyAccess")
+	}
+
+	allowed, err = m.CheckPermission(ctx, "r", "ec2:TerminateInstances", "*")
+	if err != nil {
+		t.Fatalf("CheckPermission: %v", err)
+	}
+
+	if allowed {
+		t.Error("ec2:TerminateInstances should not be allowed by AmazonEC2ReadOnlyAccess")
+	}
+}
+
+// Every catalogued name must have a document that actually parses. A
+// catalog entry without one would materialize as an empty-Statement policy
+// again, silently reintroducing the bug this change fixes, and a malformed
+// document would silently evaluate to no grants (evaluatePolicy discards an
+// unparseable doc rather than erroring).
+func TestEveryManagedPolicyHasADocument(t *testing.T) {
+	for name, doc := range awsManagedPolicyDocuments {
+		if doc == "" {
+			t.Errorf("%s: empty policy document", name)
+			continue
+		}
+
+		var parsed struct {
+			Statement []map[string]any
+		}
+
+		if err := json.Unmarshal([]byte(doc), &parsed); err != nil {
+			t.Errorf("%s: policy document does not parse as JSON: %v", name, err)
+			continue
+		}
+
+		if len(parsed.Statement) == 0 {
+			t.Errorf("%s: policy document has no statements", name)
+		}
 	}
 }

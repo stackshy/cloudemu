@@ -1,15 +1,17 @@
-// Package cloudwatch implements AWS CloudWatch's Smithy RPC-v2-CBOR protocol
-// as a server.Handler.
+// Package cloudwatch implements AWS CloudWatch as a server.Handler over the
+// three protocols its clients speak: Smithy RPC-v2-CBOR, awsJson1_0 and query.
 //
-// Modern aws-sdk-go-v2 CloudWatch clients no longer use the AWS query protocol
-// — they send CBOR-encoded request bodies to URLs like
+// Modern aws-sdk-go-v2 CloudWatch clients no longer use the AWS query protocol.
+// They send CBOR-encoded request bodies to URLs like
 // /service/GraniteServiceVersion20100801/operation/<Operation>, with headers:
 //
 //	Smithy-Protocol: rpc-v2-cbor
 //	Content-Type:    application/cbor
 //
 // This handler matches those requests, decodes CBOR, dispatches to the
-// monitoring driver, and writes CBOR responses.
+// monitoring driver, and writes CBOR responses. botocore 1.43+ sends
+// awsJson1_0 instead (json_protocol.go), and the AWS CLI v2 and older SDKs
+// send query (query.go). All three run through the same per-op cores.
 package cloudwatch
 
 import (
@@ -31,6 +33,40 @@ const (
 	pathPrefix      = "/service/"
 	opMarker        = "/operation/"
 	maxBodyBytes    = 1 << 20
+)
+
+// Operation names shared by the rpc-v2-cbor and query dispatch switches.
+const (
+	opPutMetricData            = "PutMetricData"
+	opGetMetricStatistics      = "GetMetricStatistics"
+	opListMetrics              = "ListMetrics"
+	opPutMetricAlarm           = "PutMetricAlarm"
+	opDescribeAlarms           = "DescribeAlarms"
+	opDescribeAlarmHistory     = "DescribeAlarmHistory"
+	opDeleteAlarms             = "DeleteAlarms"
+	opSetAlarmState            = "SetAlarmState"
+	opPutCompositeAlarm        = "PutCompositeAlarm"
+	opPutDashboard             = "PutDashboard"
+	opGetDashboard             = "GetDashboard"
+	opListDashboards           = "ListDashboards"
+	opDeleteDashboards         = "DeleteDashboards"
+	opPutMetricStream          = "PutMetricStream"
+	opGetMetricStream          = "GetMetricStream"
+	opListMetricStreams        = "ListMetricStreams"
+	opDeleteMetricStream       = "DeleteMetricStream"
+	opStartMetricStreams       = "StartMetricStreams"
+	opStopMetricStreams        = "StopMetricStreams"
+	opTagResource              = "TagResource"
+	opUntagResource            = "UntagResource"
+	opListTagsForResource      = "ListTagsForResource"
+	opEnableAlarmActions       = "EnableAlarmActions"
+	opDisableAlarmActions      = "DisableAlarmActions"
+	opGetMetricData            = "GetMetricData"
+	opGetMetricWidgetImage     = "GetMetricWidgetImage"
+	opDescribeAlarmsForMetric  = "DescribeAlarmsForMetric"
+	opPutAnomalyDetector       = "PutAnomalyDetector"
+	opDescribeAnomalyDetectors = "DescribeAnomalyDetectors"
+	opDeleteAnomalyDetector    = "DeleteAnomalyDetector"
 )
 
 // Handler serves CloudWatch rpc-v2-cbor requests against a monitoring driver.
@@ -56,7 +92,8 @@ func (h *Handler) SetIPAMMetrics(ipam netdriver.IPAMMetrics) {
 	h.ipam = ipam
 }
 
-// Matches returns true for Smithy rpc-v2-cbor requests, and for classic
+// Matches returns true for Smithy rpc-v2-cbor requests, for awsJson1_0
+// requests whose X-Amz-Target names the CloudWatch service, and for classic
 // query-protocol CloudWatch requests (used by the AWS CLI and older SDKs),
 // disambiguated from EC2 by the SigV4 "monitoring" credential scope.
 func (*Handler) Matches(r *http.Request) bool {
@@ -64,17 +101,58 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
-	return isQueryRequest(r)
+	return isJSONRequest(r) || isQueryRequest(r)
 }
 
-// ServeHTTP parses the URL path for the operation name and dispatches.
+// ServeHTTP picks the protocol and operation with cloudwatchOp and dispatches.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if isQueryRequest(r) {
-		h.serveQuery(w, r)
-		return
+	decodeRequestBody(r)
+
+	op, proto, err := cloudwatchOp(r)
+
+	switch proto {
+	case protoJSON:
+		h.serveJSON(w, r, op)
+	case protoQuery:
+		h.serveQuery(w, r, op, err)
+	case protoCBOR:
+		h.serveCBOR(w, r, op)
+	}
+}
+
+// protocol is the wire protocol of one CloudWatch request.
+type protocol int
+
+const (
+	protoCBOR protocol = iota
+	protoJSON
+	protoQuery
+)
+
+// cloudwatchOp returns the operation and protocol of r, in the order
+// ServeHTTP has always used: awsJson1_0 (X-Amz-Target) unless the request is
+// rpc-v2-cbor, then the query protocol (form Action), then rpc-v2-cbor (the
+// operation in the URL path). Both dispatch and IAMChecks call it, so the
+// action the gate authorizes is the one that runs. err is the form parse
+// error of a query request. Call it after decodeRequestBody.
+func cloudwatchOp(r *http.Request) (op string, proto protocol, err error) {
+	if r.Header.Get(protocolHeader) != protocolValue && isJSONRequest(r) {
+		return jsonOperation(r), protoJSON, nil
 	}
 
-	op := extractOperation(r.URL.Path)
+	if isQueryRequest(r) {
+		if err := r.ParseForm(); err != nil {
+			return "", protoQuery, err
+		}
+
+		return r.Form.Get("Action"), protoQuery, nil
+	}
+
+	return extractOperation(r.URL.Path), protoCBOR, nil
+}
+
+// serveCBOR handles a CloudWatch rpc-v2-cbor request.
+func (h *Handler) serveCBOR(w http.ResponseWriter, r *http.Request, op string) {
 	if op == "" {
 		writeCBORError(w, http.StatusBadRequest, "InvalidRequest", "missing operation in path")
 		return
@@ -88,19 +166,74 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.dispatch(w, r, op, body)
+}
+
+// dispatch routes a decoded rpc-v2-cbor operation to its handler.
+//
+//nolint:gocyclo // first-match dispatch over many CloudWatch operations.
+func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, body []byte) {
 	switch op {
-	case "PutMetricData":
+	case opPutMetricData:
 		h.putMetricData(w, r, body)
-	case "GetMetricStatistics":
+	case opGetMetricStatistics:
 		h.getMetricStatistics(w, r, body)
-	case "ListMetrics":
+	case opGetMetricData:
+		h.getMetricData(w, r, body)
+	case opGetMetricWidgetImage:
+		h.getMetricWidgetImage(w, r, body)
+	case opListMetrics:
 		h.listMetrics(w, r, body)
-	case "PutMetricAlarm":
+	case opPutMetricAlarm:
 		h.putMetricAlarm(w, r, body)
-	case "DescribeAlarms":
+	case opDescribeAlarms:
 		h.describeAlarms(w, r, body)
-	case "DeleteAlarms":
+	case opDescribeAlarmsForMetric:
+		h.describeAlarmsForMetric(w, r, body)
+	case opDescribeAlarmHistory:
+		h.describeAlarmHistory(w, r, body)
+	case opDeleteAlarms:
 		h.deleteAlarms(w, r, body)
+	case opSetAlarmState:
+		h.setAlarmState(w, r, body)
+	case opPutCompositeAlarm:
+		h.putCompositeAlarm(w, r, body)
+	case opPutDashboard:
+		h.putDashboard(w, r, body)
+	case opGetDashboard:
+		h.getDashboard(w, r, body)
+	case opListDashboards:
+		h.listDashboards(w, r, body)
+	case opDeleteDashboards:
+		h.deleteDashboards(w, r, body)
+	case opPutMetricStream:
+		h.putMetricStream(w, r, body)
+	case opGetMetricStream:
+		h.getMetricStream(w, r, body)
+	case opListMetricStreams:
+		h.listMetricStreams(w, r, body)
+	case opDeleteMetricStream:
+		h.deleteMetricStream(w, r, body)
+	case opStartMetricStreams:
+		h.startMetricStreams(w, r, body)
+	case opStopMetricStreams:
+		h.stopMetricStreams(w, r, body)
+	case opEnableAlarmActions:
+		h.setAlarmActionsEnabled(w, r, body, true)
+	case opDisableAlarmActions:
+		h.setAlarmActionsEnabled(w, r, body, false)
+	case opTagResource:
+		h.tagResource(w, r, body)
+	case opUntagResource:
+		h.untagResource(w, r, body)
+	case opListTagsForResource:
+		h.listTagsForResource(w, r, body)
+	case opPutAnomalyDetector:
+		h.putAnomalyDetector(w, r, body)
+	case opDescribeAnomalyDetectors:
+		h.describeAnomalyDetectors(w, r, body)
+	case opDeleteAnomalyDetector:
+		h.deleteAnomalyDetector(w, r, body)
 	default:
 		writeCBORError(w, http.StatusBadRequest,
 			"UnknownOperationException", "unknown operation: "+op)
@@ -117,15 +250,30 @@ func extractOperation(path string) string {
 	return path[i+len(opMarker):]
 }
 
-// writeCBORError writes an rpc-v2-cbor error response.
-func writeCBORError(w http.ResponseWriter, status int, errType, msg string) {
+// writeCBORError writes an rpc-v2-cbor error response, or the awsJson1_0
+// error when w is the writer of a JSON request. code is the query error code;
+// the model shape goes in __type.
+func writeCBORError(w http.ResponseWriter, status int, code, msg string) {
+	writeErrorShape(w, status, code, errorShape(code), msg)
+}
+
+// writeErrorShape writes an error with an explicit model shape. CloudWatch is
+// awsQueryCompatible: the SDK picks the typed error from the shape in __type
+// and takes ErrorCode() from the X-Amzn-Query-Error header.
+func writeErrorShape(w http.ResponseWriter, status int, code, shape, msg string) {
+	if jw, ok := w.(*jsonWriter); ok {
+		jw.writeError(status, code, shape, msg)
+		return
+	}
+
 	payload := map[string]any{
-		"__type":  errType,
-		"Message": msg,
+		errTypeKey:    shape,
+		errMessageKey: msg,
 	}
 
 	body, _ := cbor.Marshal(payload)
 
+	w.Header().Set(queryErrorHeader, queryErrorValue(code, status))
 	w.Header().Set(protocolHeader, protocolValue)
 	w.Header().Set("Content-Type", cborContentType)
 	w.WriteHeader(status)
@@ -146,11 +294,17 @@ func mustSmithyEncMode() cbor.EncMode {
 	return mode
 }
 
-// writeCBORResponse writes a successful rpc-v2-cbor response body.
+// writeCBORResponse writes a successful rpc-v2-cbor response body, or the
+// awsJson1_0 body when w is the writer of a JSON request.
 func writeCBORResponse(w http.ResponseWriter, payload any) {
+	if jw, ok := w.(*jsonWriter); ok {
+		jw.writeResult(payload)
+		return
+	}
+
 	body, err := smithyEncMode.Marshal(payload)
 	if err != nil {
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeCBORError(w, http.StatusInternalServerError, errInternal, err.Error())
 		return
 	}
 
@@ -162,14 +316,30 @@ func writeCBORResponse(w http.ResponseWriter, payload any) {
 
 // writeDriverErr maps CloudEmu errors to CloudWatch error responses.
 func writeDriverErr(w http.ResponseWriter, err error) {
+	if we, ok := asWireError(err); ok {
+		shape := we.shape
+		if shape == "" {
+			shape = errorShape(we.code)
+		}
+
+		writeErrorShape(w, we.status, we.code, shape, we.msg)
+
+		return
+	}
+
 	switch {
 	case cerrors.IsNotFound(err):
-		writeCBORError(w, http.StatusBadRequest, "ResourceNotFound", err.Error())
+		// ResourceNotFound is a 404 in the CloudWatch API model.
+		writeCBORError(w, http.StatusNotFound, errResourceNotFound, err.Error())
 	case cerrors.IsAlreadyExists(err):
 		writeCBORError(w, http.StatusBadRequest, "ResourceAlreadyExists", err.Error())
 	case cerrors.IsInvalidArgument(err):
 		writeCBORError(w, http.StatusBadRequest, "InvalidParameterValue", err.Error())
 	default:
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeCBORError(w, http.StatusInternalServerError, errInternal, err.Error())
 	}
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "cloudwatch" }

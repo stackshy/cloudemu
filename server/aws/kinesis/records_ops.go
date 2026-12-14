@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	kinesisdriver "github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
@@ -125,13 +126,31 @@ func (h *Handler) getShardIterator(w http.ResponseWriter, r *http.Request) {
 
 type getRecordsRequest struct {
 	ShardIterator string `json:"ShardIterator"`
-	Limit         int32  `json:"Limit"`
+	Limit         *int32 `json:"Limit"`
 	StreamARN     string `json:"StreamARN"`
 }
 
 func (h *Handler) getRecords(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getRecordsRequest) (any, error) {
-		out, err := h.kinesis.GetRecords(ctx, req.ShardIterator, req.Limit)
+		// The driver reads a zero limit as "Limit omitted" (the default) and
+		// enforces the 1..MaxGetRecordsLimit range for every other value, so an
+		// explicitly sent Limit of 0 is the one wire shape it cannot see; reject
+		// just that here with the same InvalidArgumentException and bound.
+		var limit int32
+
+		if req.Limit != nil {
+			if *req.Limit == 0 {
+				return nil, &kinesisdriver.APIError{
+					Exception: kinesisdriver.ExInvalidArgument,
+					Err: cerrors.Newf(cerrors.InvalidArgument,
+						"Limit 0 is invalid: it must be between 1 and %d", kinesisdriver.MaxGetRecordsLimit),
+				}
+			}
+
+			limit = *req.Limit
+		}
+
+		out, err := h.kinesis.GetRecords(ctx, req.ShardIterator, limit)
 		if err != nil {
 			return nil, err
 		}
@@ -152,12 +171,32 @@ func (h *Handler) getRecords(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+type shardFilterJSON struct {
+	Type      string   `json:"Type"`
+	ShardID   string   `json:"ShardId"`
+	Timestamp *float64 `json:"Timestamp"`
+}
+
+func (f *shardFilterJSON) toDriver() *kinesisdriver.ShardFilter {
+	if f == nil {
+		return nil
+	}
+
+	out := &kinesisdriver.ShardFilter{Type: f.Type, ShardID: f.ShardID}
+	if f.Timestamp != nil {
+		out.Timestamp = time.Unix(int64(*f.Timestamp), 0).UTC()
+	}
+
+	return out
+}
+
 type listShardsRequest struct {
-	StreamName            string `json:"StreamName"`
-	StreamARN             string `json:"StreamARN"`
-	NextToken             string `json:"NextToken"`
-	MaxResults            int32  `json:"MaxResults"`
-	ExclusiveStartShardID string `json:"ExclusiveStartShardId"`
+	StreamName            string           `json:"StreamName"`
+	StreamARN             string           `json:"StreamARN"`
+	NextToken             string           `json:"NextToken"`
+	MaxResults            int32            `json:"MaxResults"`
+	ExclusiveStartShardID string           `json:"ExclusiveStartShardId"`
+	ShardFilter           *shardFilterJSON `json:"ShardFilter"`
 }
 
 func (h *Handler) listShards(w http.ResponseWriter, r *http.Request) {
@@ -168,11 +207,17 @@ func (h *Handler) listShards(w http.ResponseWriter, r *http.Request) {
 			NextToken:             req.NextToken,
 			MaxResults:            req.MaxResults,
 			ExclusiveStartShardID: req.ExclusiveStartShardID,
+			ShardFilter:           req.ShardFilter.toDriver(),
 		})
 		if err != nil {
 			return nil, err
 		}
 
-		return map[string]any{"Shards": shardsToWire(out.Shards)}, nil
+		resp := map[string]any{"Shards": shardsToWire(out.Shards)}
+		if out.NextToken != "" {
+			resp["NextToken"] = out.NextToken
+		}
+
+		return resp, nil
 	})
 }

@@ -11,16 +11,21 @@ import (
 // not a stored kind — posting one provisions a namespace and its paired Project.
 const projectRequestPath = "/apis/project.openshift.io/v1/projectrequests"
 
-// serveProjectRequestList answers GET on the projectrequests collection with an
-// empty ProjectRequestList. `oc new-project` issues this GET before its POST to
-// check whether the caller may request projects; on this unauthenticated backend
-// anyone may, so an empty list (HTTP 200) lets the command proceed to the POST.
+// serveProjectRequestList answers GET on the projectrequests collection the way
+// a real cluster does — with a metav1.Status(Success), NOT a list. `oc
+// new-project` issues this GET as a "may I request projects?" pre-flight and
+// decodes the result client-side; its project.openshift.io/v1 scheme registers
+// Project/ProjectList/ProjectRequest but NOT ProjectRequestList, so returning a
+// list kind fails oc's decode and aborts the command. Status is universally
+// registered, so oc decodes it and (Success) proceeds to POST the request. On
+// this unauthenticated backend anyone may request a project.
 func serveProjectRequestList(w http.ResponseWriter) {
 	writeJSON(w, http.StatusOK, map[string]any{
-		"apiVersion": apiGroupOSProject + "/v1",
-		"kind":       "ProjectRequestList",
+		"apiVersion": "v1",
+		"kind":       "Status",
 		"metadata":   map[string]any{},
-		"items":      []any{},
+		"status":     "Success",
+		"message":    "You may request a new project.",
 	})
 }
 
@@ -70,7 +75,7 @@ func (s *ClusterState) serveProjectRequest(w http.ResponseWriter, r *http.Reques
 	proj := newProjectObject(name, req.DisplayName, req.Description)
 	proj.SetCreationTimestamp(s.now())
 	reconcileProject(s, proj)
-	st.stampRVLocked(proj)
+	s.stampRegistryRVLocked(proj)
 	st.items[objKey("", name)] = proj
 	st.watch.publish(EventAdded, "", *proj.DeepCopy())
 

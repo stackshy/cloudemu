@@ -3,6 +3,7 @@ package vpc
 import (
 	"context"
 	"sort"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -11,7 +12,18 @@ import (
 
 // Route target type constants.
 const (
-	RouteTargetLocal = "local"
+	RouteTargetLocal   = "local"
+	RouteTargetGateway = "gateway"
+)
+
+// Route-target not-found markers. A CreateRoute pointing at a gateway / NAT /
+// peering that does not exist carries the matching marker so the wire layer can
+// emit the resource-specific EC2 error code rather than a generic route-table
+// not-found.
+const (
+	routeTargetIGWNotFound     = "InvalidInternetGatewayID.NotFound"
+	routeTargetNATNotFound     = "InvalidNatGatewayID.NotFound"
+	routeTargetPeeringNotFound = "InvalidVpcPeeringConnectionID.NotFound"
 )
 
 type routeTableData struct {
@@ -60,7 +72,7 @@ func (m *Mock) CreateRouteTable(_ context.Context, cfg driver.RouteTableConfig) 
 
 // DeleteRouteTable deletes the route table with the given ID.
 //
-// The VPC's main route table cannot be deleted on its own — real EC2 refuses
+// The VPC's main route table cannot be deleted on its own. Real EC2 refuses
 // it, and a caller sweeping a VPC's route tables must skip it rather than
 // treat the failure as a broken teardown.
 func (m *Mock) DeleteRouteTable(_ context.Context, id string) error {
@@ -70,11 +82,25 @@ func (m *Mock) DeleteRouteTable(_ context.Context, id string) error {
 	}
 
 	if rt.IsMain {
-		return errors.Newf(errors.InvalidArgument,
+		return errors.Newf(errors.FailedPrecondition,
 			"cannot delete the main route table %q of vpc %q", id, rt.VPCID)
 	}
 
+	// Real EC2 refuses to delete a route table still associated with a subnet;
+	// the caller must DisassociateRouteTable first.
+	for _, a := range m.rtAssocs.All() {
+		if a.RouteTableID == id && !a.Main {
+			return errors.Newf(errors.FailedPrecondition,
+				"route table %q has a subnet association %q and cannot be deleted", id, a.ID)
+		}
+	}
+
+	m.mu.Lock()
 	m.routeTables.Delete(id)
+	// A Gateway endpoint that used the table loses it, the same as a
+	// ModifyVpcEndpoint RemoveRouteTableId.
+	m.dropRouteTableFromEndpoints(id)
+	m.mu.Unlock()
 
 	return nil
 }
@@ -84,9 +110,18 @@ func (m *Mock) DeleteRouteTable(_ context.Context, id string) error {
 // Associations are joined in here rather than kept on the route table itself:
 // they live in their own store (a subnet can be re-pointed at another table),
 // and Describe is the only channel through which a caller can learn an
-// association ID — which it must have before it can disassociate.
+// association ID, which it must have before it can disassociate.
 func (m *Mock) DescribeRouteTables(_ context.Context, ids []string) ([]driver.RouteTable, error) {
 	m.mu.RLock()
+
+	for _, id := range ids {
+		if !m.routeTables.Has(id) {
+			m.mu.RUnlock()
+
+			return nil, errors.Newf(errors.NotFound, "route table %q not found", id)
+		}
+	}
+
 	tables := describeResources(m.routeTables, ids, toRouteTableInfo)
 	m.mu.RUnlock()
 
@@ -121,10 +156,14 @@ func (m *Mock) CreateRoute(
 	}
 
 	for _, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
+		if r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR {
 			return errors.Newf(errors.AlreadyExists,
 				"route for %q already exists in route table %q", destinationCIDR, routeTableID)
 		}
+	}
+
+	if err := m.validateRouteTarget(targetID); err != nil {
+		return err
 	}
 
 	rt.Routes = append(rt.Routes, driver.Route{
@@ -133,6 +172,33 @@ func (m *Mock) CreateRoute(
 		TargetType:      targetType,
 		State:           "active",
 	})
+
+	return nil
+}
+
+// validateRouteTarget rejects a route pointing at a gateway / NAT / peering that
+// does not exist, matching real EC2 (silently storing a dangling target is the
+// bug this closes). Targets are keyed by id prefix so the rarer target types
+// (virtual gateways, egress-only IGWs, transit gateways) pass through
+// unvalidated rather than being wrongly rejected. The caller holds m.mu.
+func (m *Mock) validateRouteTarget(targetID string) error {
+	switch {
+	case strings.HasPrefix(targetID, "igw-"):
+		if !m.igws.Has(targetID) {
+			return errors.Newf(errors.NotFound,
+				"%s: internet gateway %q does not exist", routeTargetIGWNotFound, targetID)
+		}
+	case strings.HasPrefix(targetID, "nat-"):
+		if !m.natGateways.Has(targetID) {
+			return errors.Newf(errors.NotFound,
+				"%s: NAT gateway %q does not exist", routeTargetNATNotFound, targetID)
+		}
+	case strings.HasPrefix(targetID, "pcx-"):
+		if !m.peerings.Has(targetID) {
+			return errors.Newf(errors.NotFound,
+				"%s: peering connection %q does not exist", routeTargetPeeringNotFound, targetID)
+		}
+	}
 
 	return nil
 }
@@ -148,7 +214,9 @@ func (m *Mock) DeleteRoute(_ context.Context, routeTableID, destinationCIDR stri
 	}
 
 	for i, r := range rt.Routes {
-		if r.DestinationCIDR == destinationCIDR {
+		// Prefix-list routes carry no CIDR, so an empty destination never
+		// matches one of them.
+		if r.DestinationCIDR != "" && r.DestinationCIDR == destinationCIDR {
 			rt.Routes = append(rt.Routes[:i], rt.Routes[i+1:]...)
 			return nil
 		}

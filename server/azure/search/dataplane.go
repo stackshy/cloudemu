@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	srchdriver "github.com/stackshy/cloudemu/v2/services/azuresearch/driver"
 )
 
@@ -31,8 +32,13 @@ func NewDataPlane(drv srchdriver.SearchDataPlane) *DataPlaneHandler {
 	return &DataPlaneHandler{dp: drv}
 }
 
-// Matches claims the search data-plane roots.
+// Matches claims the search data-plane roots. A storage account host is never
+// a Search request, so a blob container named "indexes" stays with storage.
 func (*DataPlaneHandler) Matches(r *http.Request) bool {
+	if azurearm.IsStorageHost(r.Host) {
+		return false
+	}
+
 	parts := splitPath(r.URL.Path)
 
 	return len(parts) > 0 && dataPlaneRoots[parts[0]]
@@ -280,13 +286,13 @@ func dpMethodNotAllowed(w http.ResponseWriter) {
 func dpCErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.IsNotFound(err):
-		dpErr(w, http.StatusNotFound, err.Error())
+		dpErr(w, http.StatusNotFound, errors.Message(err))
 	case errors.IsInvalidArgument(err):
-		dpErr(w, http.StatusBadRequest, err.Error())
+		dpErr(w, http.StatusBadRequest, errors.Message(err))
 	case errors.IsAlreadyExists(err), errors.IsFailedPrecondition(err):
-		dpErr(w, http.StatusConflict, err.Error())
+		dpErr(w, http.StatusConflict, errors.Message(err))
 	default:
-		dpErr(w, http.StatusInternalServerError, err.Error())
+		dpErr(w, http.StatusInternalServerError, errors.Message(err))
 	}
 }
 

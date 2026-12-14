@@ -31,6 +31,22 @@ AWS's `loadbalancer` service · portable interface `driver.LoadBalancer` · [AWS
 
 Discovered by type assertion; only some providers implement these.
 
+### AccountLimitsDescriber
+
+AccountLimitsDescriber is implemented by drivers that report the account
+
+| Operation | Description |
+| --- | --- |
+| `DescribeAccountLimits` |  |
+
+### IPAddressTypeSetter
+
+IPAddressTypeSetter is implemented by drivers that can change the IP address
+
+| Operation | Description |
+| --- | --- |
+| `SetIPAddressType` |  |
+
 ### LBAttributeUpdater
 
 LBAttributeUpdater is implemented by drivers that can apply a partial
@@ -38,6 +54,84 @@ LBAttributeUpdater is implemented by drivers that can apply a partial
 | Operation | Description |
 | --- | --- |
 | `UpdateLBAttributes` |  |
+
+### LBNetworkModifier
+
+LBNetworkModifier is implemented by drivers that can replace the security
+
+| Operation | Description |
+| --- | --- |
+| `SetSecurityGroups` |  |
+| `SetSubnets` |  |
+
+### ListenerAttributeStore
+
+ListenerAttributeStore is implemented by drivers that store per-listener
+
+| Operation | Description |
+| --- | --- |
+| `GetListenerAttributes` |  |
+| `ModifyListenerAttributes` |  |
+
+### ListenerCertificateStore
+
+ListenerCertificateStore is implemented by drivers that keep a listener's
+
+| Operation | Description |
+| --- | --- |
+| `AddListenerCertificates` |  |
+| `ListListenerCertificates` |  |
+| `RemoveListenerCertificates` |  |
+
+### ListenerGetter
+
+ListenerGetter is implemented by drivers that can fetch a single listener by
+
+| Operation | Description |
+| --- | --- |
+| `GetListener` |  |
+
+### RuleGetter
+
+RuleGetter is implemented by drivers that can fetch a single listener rule
+
+| Operation | Description |
+| --- | --- |
+| `GetRule` |  |
+
+### RuleModifier
+
+RuleModifier is implemented by drivers that can modify a listener rule's
+
+| Operation | Description |
+| --- | --- |
+| `ModifyRule` |  |
+| `SetRulePriorities` |  |
+
+### SSLPolicyDescriber
+
+SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
+
+| Operation | Description |
+| --- | --- |
+| `DescribeSSLPolicies` |  |
+
+### TargetGroupAttributeStore
+
+TargetGroupAttributeStore is implemented by drivers that store per-target-group
+
+| Operation | Description |
+| --- | --- |
+| `GetTargetGroupAttributes` |  |
+| `ModifyTargetGroupAttributes` |  |
+
+### TargetGroupModifier
+
+TargetGroupModifier is implemented by drivers that can apply a partial
+
+| Operation | Description |
+| --- | --- |
+| `ModifyTargetGroup` |  |
 
 ## Not in scope
 

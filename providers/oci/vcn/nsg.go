@@ -85,6 +85,10 @@ func (m *Mock) DescribeSecurityGroups(_ context.Context, ids []string) ([]driver
 
 // AddIngressRule adds an ingress security rule to an NSG.
 func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	if err := driver.ValidateSecurityRule(&rule); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -102,6 +106,10 @@ func (m *Mock) AddIngressRule(_ context.Context, groupID string, rule driver.Sec
 
 // AddEgressRule adds an egress security rule to an NSG.
 func (m *Mock) AddEgressRule(_ context.Context, groupID string, rule driver.SecurityRule) error {
+	if err := driver.ValidateSecurityRule(&rule); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -192,7 +200,7 @@ func addRule(
 	rules []driver.SecurityRule, rule driver.SecurityRule, direction, groupID string,
 ) ([]driver.SecurityRule, error) {
 	for _, r := range rules {
-		if r == rule {
+		if r.Equal(&rule) {
 			return nil, cerrors.Newf(cerrors.AlreadyExists,
 				"%s rule already exists in network security group %q", direction, groupID)
 		}
@@ -204,7 +212,7 @@ func addRule(
 // dropRule removes the first rule equal to want, reporting whether it was there.
 func dropRule(rules []driver.SecurityRule, want driver.SecurityRule) ([]driver.SecurityRule, bool) {
 	for i, r := range rules {
-		if r == want {
+		if r.Equal(&want) {
 			return removeAt(rules, i), true
 		}
 	}

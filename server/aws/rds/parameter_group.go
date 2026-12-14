@@ -62,6 +62,7 @@ type describeDBParameterGroupsResponse struct {
 }
 
 type dbParameterGroupsList struct {
+	Marker            string                `xml:"Marker,omitempty"`
 	DBParameterGroups []dbParameterGroupXML `xml:"DBParameterGroups>DBParameterGroup"`
 }
 
@@ -126,6 +127,7 @@ type describeDBClusterParameterGroupsResponse struct {
 }
 
 type dbClusterParameterGroupsList struct {
+	Marker                   string                       `xml:"Marker,omitempty"`
 	DBClusterParameterGroups []dbClusterParameterGroupXML `xml:"DBClusterParameterGroups>DBClusterParameterGroup"`
 }
 
@@ -206,6 +208,26 @@ func parseParameterNames(form url.Values) []string {
 	}
 
 	return names
+}
+
+// filterParamsBySource honors the DescribeDB(Cluster)Parameters "Source" request
+// filter. Real RDS returns only parameters whose Source matches (e.g. Terraform's
+// aws_neptune_cluster_parameter_group reads with Source="user" and expects the
+// engine-default set to be excluded). An empty filter returns every parameter.
+func filterParamsBySource(params []rdsdriver.Parameter, source string) []rdsdriver.Parameter {
+	if source == "" {
+		return params
+	}
+
+	out := make([]rdsdriver.Parameter, 0, len(params))
+
+	for i := range params {
+		if params[i].Source == source {
+			out = append(out, params[i])
+		}
+	}
+
+	return out
 }
 
 func toParameterGroupXML(pg *rdsdriver.ParameterGroup) dbParameterGroupXML {
@@ -289,14 +311,19 @@ func (h *Handler) describeDBParameterGroups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	out := make([]dbParameterGroupXML, 0, len(groups))
-	for i := range groups {
-		out = append(out, toParameterGroupXML(&groups[i]))
+	page, ok := paginateRDS(w, r, groups, func(g *rdsdriver.ParameterGroup) string { return g.Name })
+	if !ok {
+		return
+	}
+
+	out := make([]dbParameterGroupXML, 0, len(page.Items))
+	for i := range page.Items {
+		out = append(out, toParameterGroupXML(&page.Items[i]))
 	}
 
 	awsquery.WriteXMLResponse(w, describeDBParameterGroupsResponse{
 		Xmlns:    Namespace,
-		Result:   dbParameterGroupsList{DBParameterGroups: out},
+		Result:   dbParameterGroupsList{Marker: page.NextPageToken, DBParameterGroups: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -340,6 +367,7 @@ func (h *Handler) deleteDBParameterGroup(w http.ResponseWriter, r *http.Request)
 	})
 }
 
+//nolint:dupl // structurally mirrors describeDBClusterParameters by design.
 func (h *Handler) describeDBParameters(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.parameterGroupsCap()
 	if !ok {
@@ -353,6 +381,8 @@ func (h *Handler) describeDBParameters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	params = filterParamsBySource(params, r.Form.Get("Source"))
+
 	awsquery.WriteXMLResponse(w, describeDBParametersResponse{
 		Xmlns:    Namespace,
 		Result:   parametersList{Parameters: toParametersXML(params)},
@@ -360,7 +390,6 @@ func (h *Handler) describeDBParameters(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-//nolint:dupl // structurally mirrors its sibling per-resource block by design.
 func (h *Handler) resetDBParameterGroup(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.parameterGroupsCap()
 	if !ok {
@@ -454,14 +483,19 @@ func (h *Handler) describeDBClusterParameterGroups(w http.ResponseWriter, r *htt
 		return
 	}
 
-	out := make([]dbClusterParameterGroupXML, 0, len(groups))
-	for i := range groups {
-		out = append(out, toClusterParameterGroupXML(&groups[i]))
+	page, ok := paginateRDS(w, r, groups, func(g *rdsdriver.ClusterParameterGroup) string { return g.Name })
+	if !ok {
+		return
+	}
+
+	out := make([]dbClusterParameterGroupXML, 0, len(page.Items))
+	for i := range page.Items {
+		out = append(out, toClusterParameterGroupXML(&page.Items[i]))
 	}
 
 	awsquery.WriteXMLResponse(w, describeDBClusterParameterGroupsResponse{
 		Xmlns:    Namespace,
-		Result:   dbClusterParameterGroupsList{DBClusterParameterGroups: out},
+		Result:   dbClusterParameterGroupsList{Marker: page.NextPageToken, DBClusterParameterGroups: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -505,6 +539,7 @@ func (h *Handler) deleteDBClusterParameterGroup(w http.ResponseWriter, r *http.R
 	})
 }
 
+//nolint:dupl // structurally mirrors describeDBParameters by design.
 func (h *Handler) describeDBClusterParameters(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.parameterGroupsCap()
 	if !ok {
@@ -518,6 +553,8 @@ func (h *Handler) describeDBClusterParameters(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	params = filterParamsBySource(params, r.Form.Get("Source"))
+
 	awsquery.WriteXMLResponse(w, describeDBClusterParametersResponse{
 		Xmlns:    Namespace,
 		Result:   parametersList{Parameters: toParametersXML(params)},
@@ -525,7 +562,6 @@ func (h *Handler) describeDBClusterParameters(w http.ResponseWriter, r *http.Req
 	})
 }
 
-//nolint:dupl // structurally mirrors its sibling per-resource block by design.
 func (h *Handler) resetDBClusterParameterGroup(w http.ResponseWriter, r *http.Request) {
 	store, ok := h.parameterGroupsCap()
 	if !ok {

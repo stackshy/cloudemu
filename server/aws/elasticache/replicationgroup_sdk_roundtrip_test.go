@@ -41,7 +41,7 @@ func newReplicationGroupClient(t *testing.T) *awselasticache.Client {
 // A caller builds its Redis connection string from
 // NodeGroups[0].PrimaryEndpoint.Address. If the node group or endpoint is
 // missing the provision "succeeds" and hands back an unusable cache, so the
-// endpoint — not just the 200 — is what this pins.
+// endpoint, not just the 200, is what this pins.
 func TestReplicationGroupSDKRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	c := newReplicationGroupClient(t)
@@ -108,6 +108,133 @@ func TestReplicationGroupSDKRoundTrip(t *testing.T) {
 	}
 }
 
+// TestReplicationGroupMemberAndReaderFields covers that Describe populates
+// MemberClusters, the reader endpoint, per-node membership, and the failover
+// status a caller reads back (Terraform aws_elasticache_replication_group).
+func TestReplicationGroupMemberAndReaderFields(t *testing.T) {
+	ctx := context.Background()
+	c := newReplicationGroupClient(t)
+
+	if _, err := c.CreateReplicationGroup(ctx, &awselasticache.CreateReplicationGroupInput{
+		ReplicationGroupId:          aws.String("rg-fields"),
+		ReplicationGroupDescription: aws.String("with reader + members"),
+		CacheNodeType:               aws.String("cache.t3.micro"),
+		Engine:                      aws.String("redis"),
+		NumCacheClusters:            aws.Int32(2),
+		AutomaticFailoverEnabled:    aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("CreateReplicationGroup: %v", err)
+	}
+
+	desc, err := c.DescribeReplicationGroups(ctx, &awselasticache.DescribeReplicationGroupsInput{
+		ReplicationGroupId: aws.String("rg-fields"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeReplicationGroups: %v", err)
+	}
+
+	rg := desc.ReplicationGroups[0]
+
+	if len(rg.MemberClusters) != 2 {
+		t.Fatalf("MemberClusters = %v, want 2 entries", rg.MemberClusters)
+	}
+
+	if rg.MemberClusters[0] != "rg-fields-001" || rg.MemberClusters[1] != "rg-fields-002" {
+		t.Fatalf("MemberClusters = %v, want rg-fields-001/-002", rg.MemberClusters)
+	}
+
+	if rg.AutomaticFailover != cachetypes.AutomaticFailoverStatusEnabled {
+		t.Fatalf("AutomaticFailover = %q, want enabled", rg.AutomaticFailover)
+	}
+
+	ng := rg.NodeGroups[0]
+	if ng.ReaderEndpoint == nil || aws.ToString(ng.ReaderEndpoint.Address) == "" {
+		t.Fatalf("ReaderEndpoint = %+v, want non-empty", ng.ReaderEndpoint)
+	}
+
+	if len(ng.NodeGroupMembers) != 2 {
+		t.Fatalf("NodeGroupMembers = %d, want 2", len(ng.NodeGroupMembers))
+	}
+
+	if aws.ToString(ng.NodeGroupMembers[0].CurrentRole) != "primary" {
+		t.Fatalf("first member role = %q, want primary", aws.ToString(ng.NodeGroupMembers[0].CurrentRole))
+	}
+}
+
+// TestDeleteReplicationGroupFinalSnapshot guards that DeleteReplicationGroup
+// with FinalSnapshotIdentifier takes a final snapshot before deletion. Real
+// ElastiCache does, and the snapshot then shows up in DescribeSnapshots.
+func TestDeleteReplicationGroupFinalSnapshot(t *testing.T) {
+	ctx := context.Background()
+	c := newReplicationGroupClient(t)
+
+	if _, err := c.CreateReplicationGroup(ctx, &awselasticache.CreateReplicationGroupInput{
+		ReplicationGroupId:          aws.String("drg"),
+		ReplicationGroupDescription: aws.String("group to snapshot on delete"),
+		CacheNodeType:               aws.String("cache.t3.micro"),
+		Engine:                      aws.String("redis"),
+	}); err != nil {
+		t.Fatalf("CreateReplicationGroup: %v", err)
+	}
+
+	if _, err := c.DeleteReplicationGroup(ctx, &awselasticache.DeleteReplicationGroupInput{
+		ReplicationGroupId:      aws.String("drg"),
+		FinalSnapshotIdentifier: aws.String("finalsnap"),
+	}); err != nil {
+		t.Fatalf("DeleteReplicationGroup: %v", err)
+	}
+
+	got, err := c.DescribeSnapshots(ctx, &awselasticache.DescribeSnapshotsInput{
+		SnapshotName: aws.String("finalsnap"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeSnapshots: %v", err)
+	}
+
+	if len(got.Snapshots) != 1 {
+		t.Fatalf("snapshots = %d, want 1 (final snapshot on delete)", len(got.Snapshots))
+	}
+
+	if id := aws.ToString(got.Snapshots[0].ReplicationGroupId); id != "drg" {
+		t.Errorf("snapshot ReplicationGroupId = %q, want drg", id)
+	}
+}
+
+// TestDeleteReplicationGroupRetainPrimary guards that RetainPrimaryCluster keeps
+// the primary node group as a standalone cache cluster instead of tearing it
+// down.
+func TestDeleteReplicationGroupRetainPrimary(t *testing.T) {
+	ctx := context.Background()
+	c := newReplicationGroupClient(t)
+
+	if _, err := c.CreateReplicationGroup(ctx, &awselasticache.CreateReplicationGroupInput{
+		ReplicationGroupId:          aws.String("keeprg"),
+		ReplicationGroupDescription: aws.String("retain primary on delete"),
+		CacheNodeType:               aws.String("cache.t3.micro"),
+		Engine:                      aws.String("redis"),
+	}); err != nil {
+		t.Fatalf("CreateReplicationGroup: %v", err)
+	}
+
+	if _, err := c.DeleteReplicationGroup(ctx, &awselasticache.DeleteReplicationGroupInput{
+		ReplicationGroupId:   aws.String("keeprg"),
+		RetainPrimaryCluster: aws.Bool(true),
+	}); err != nil {
+		t.Fatalf("DeleteReplicationGroup: %v", err)
+	}
+
+	got, err := c.DescribeCacheClusters(ctx, &awselasticache.DescribeCacheClustersInput{
+		CacheClusterId: aws.String("keeprg"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeCacheClusters: %v", err)
+	}
+
+	if len(got.CacheClusters) != 1 {
+		t.Fatalf("retained clusters = %d, want 1", len(got.CacheClusters))
+	}
+}
+
 // Callers string-match these two codes: AlreadyExists to make a re-run
 // idempotent, NotFoundFault to treat an absent group as already deleted.
 // Losing either turns a safe path into a failure.
@@ -160,6 +287,64 @@ func TestModifyReplicationGroup(t *testing.T) {
 		ReplicationGroupId: aws.String("nope"),
 	}); err == nil {
 		t.Error("modifying an unknown group should fail")
+	}
+}
+
+// TestReplicaCountScaling covers the Increase/DecreaseReplicaCount path the
+// Terraform AWS provider uses to change a replication group's num_cache_clusters
+// (it does NOT call ModifyReplicationGroup for node-count changes). NewReplicaCount
+// is replicas-per-node-group, so the resulting member count is the primary plus
+// that many replicas.
+func TestReplicaCountScaling(t *testing.T) {
+	ctx := context.Background()
+	c := newReplicationGroupClient(t)
+
+	if _, err := c.CreateReplicationGroup(ctx, &awselasticache.CreateReplicationGroupInput{
+		ReplicationGroupId:          aws.String("rc-rg"),
+		ReplicationGroupDescription: aws.String("scale replicas"),
+		CacheNodeType:               aws.String("cache.t3.micro"),
+		Engine:                      aws.String("redis"),
+		NumCacheClusters:            aws.Int32(2),
+	}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Increase to 2 replicas -> 3 members (primary + 2).
+	inc, err := c.IncreaseReplicaCount(ctx, &awselasticache.IncreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("rc-rg"),
+		ApplyImmediately:   aws.Bool(true),
+		NewReplicaCount:    aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("IncreaseReplicaCount: %v", err)
+	}
+
+	if got := len(inc.ReplicationGroup.MemberClusters); got != 3 {
+		t.Fatalf("after increase MemberClusters = %d, want 3", got)
+	}
+
+	// Decrease to 1 replica -> 2 members (primary + 1).
+	dec, err := c.DecreaseReplicaCount(ctx, &awselasticache.DecreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("rc-rg"),
+		ApplyImmediately:   aws.Bool(true),
+		NewReplicaCount:    aws.Int32(1),
+	})
+	if err != nil {
+		t.Fatalf("DecreaseReplicaCount: %v", err)
+	}
+
+	if got := len(dec.ReplicationGroup.MemberClusters); got != 2 {
+		t.Fatalf("after decrease MemberClusters = %d, want 2", got)
+	}
+
+	// A count change on an unknown group must surface ReplicationGroupNotFoundFault.
+	var missing *cachetypes.ReplicationGroupNotFoundFault
+	if _, err := c.IncreaseReplicaCount(ctx, &awselasticache.IncreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("nope"),
+		ApplyImmediately:   aws.Bool(true),
+		NewReplicaCount:    aws.Int32(1),
+	}); !errors.As(err, &missing) {
+		t.Errorf("increase on missing group must surface ReplicationGroupNotFoundFault, got %T: %v", err, err)
 	}
 }
 

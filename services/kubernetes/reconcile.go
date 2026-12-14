@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"sort"
 	"strconv"
+	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -39,13 +40,21 @@ func (s *ClusterState) allocatePodIPLocked() string {
 
 // markPodRunningLocked synthesizes the status of a scheduled, running Pod: a Pod
 // IP, ready containers, and the standard conditions. Terminal Pods are left
-// alone. Callers hold s.mu.
+// alone. When scheduling fails (multi-node: no node satisfies the pod's
+// nodeSelector/taints/requests) the pod is left Pending with a PodScheduled=False
+// condition and no Pod IP, matching a real unschedulable pod. Callers hold s.mu.
 func (s *ClusterState) markPodRunningLocked(pod *corev1.Pod) {
 	if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
 		return
 	}
 
 	now := s.now()
+
+	if !s.scheduleNodeLocked(pod) {
+		markPodUnschedulableLocked(pod, now)
+
+		return
+	}
 
 	if pod.Status.PodIP == "" {
 		ip := s.allocatePodIPLocked()
@@ -54,11 +63,7 @@ func (s *ClusterState) markPodRunningLocked(pod *corev1.Pod) {
 	}
 
 	pod.Status.Phase = corev1.PodRunning
-	pod.Status.HostIP = nodeHostIP
-
-	if pod.Spec.NodeName == "" {
-		pod.Spec.NodeName = nodeName
-	}
+	pod.Status.HostIP = s.nodeInternalIPLocked(pod.Spec.NodeName)
 
 	if pod.Status.StartTime == nil {
 		pod.Status.StartTime = &now
@@ -87,6 +92,71 @@ func (s *ClusterState) markPodRunningLocked(pod *corev1.Pod) {
 	}
 
 	pod.Status.ContainerStatuses = statuses
+
+	// kubelet "Started" event (deduped per Pod). The scheduler's "Scheduled"
+	// event is emitted by scheduleNodeLocked on node assignment.
+	s.recordEventLocked(objectReferenceForPod(pod), "Started",
+		"Started container "+firstContainerName(pod))
+}
+
+// markPodUnschedulableLocked leaves a Pod Pending with a PodScheduled=False
+// condition (reason Unschedulable) and no Pod IP: the state a real pod sits in
+// when no node can accept it. The FailedScheduling event is emitted by
+// scheduleNodeLocked. Callers hold s.mu.
+func markPodUnschedulableLocked(pod *corev1.Pod, now metav1.Time) {
+	pod.Status.Phase = corev1.PodPending
+	pod.Status.Conditions = []corev1.PodCondition{
+		{
+			Type: corev1.PodScheduled, Status: corev1.ConditionFalse,
+			Reason: "Unschedulable", Message: "no node is available for scheduling",
+			LastTransitionTime: now,
+		},
+	}
+}
+
+// newControllerPod builds a Pod object from a controller's PodTemplateSpec,
+// owned by that controller, WITHOUT scheduling it. The pod-template-hash is
+// computed from tmpl so a later template change is detected as a rolling update.
+// Callers hold s.mu.
+//
+//nolint:gocritic // hugeParam: k8s template/owner structs, copy is intentional.
+func (s *ClusterState) newControllerPod(
+	namespace, name string, tmpl corev1.PodTemplateSpec, owner metav1.OwnerReference,
+) *corev1.Pod {
+	// Copy the template labels so stamping pod-template-hash can't mutate the
+	// caller's (the controller's) shared template map, and record the hash so a
+	// later template change is detected as a rolling update.
+	// Capacity is a hint; the map grows to fit the extra pod-template-hash key.
+	// (Avoid len()+1 arithmetic; it trips CodeQL's allocation-overflow query.)
+	labels := make(map[string]string, len(tmpl.Labels))
+	for k, v := range tmpl.Labels {
+		labels[k] = v
+	}
+
+	labels[podTemplateHashLabel] = podTemplateHash(tmpl)
+
+	pod := &corev1.Pod{
+		TypeMeta: metav1.TypeMeta{Kind: kindPod, APIVersion: "v1"},
+		ObjectMeta: metav1.ObjectMeta{
+			Name:              name,
+			Namespace:         namespace,
+			UID:               types.UID(newUID()),
+			CreationTimestamp: s.now(),
+			ResourceVersion:   s.nextClusterRVLocked(),
+			Labels:            labels,
+			Annotations:       tmpl.Annotations,
+			OwnerReferences:   []metav1.OwnerReference{owner},
+		},
+		Spec: *tmpl.Spec.DeepCopy(),
+	}
+
+	if owner.Kind == kindDaemonSet {
+		addDaemonSetTolerations(&pod.Spec)
+	}
+
+	addDefaultTolerationSeconds(&pod.Spec)
+
+	return pod
 }
 
 // buildControllerPod builds a Running Pod from a controller's PodTemplateSpec,
@@ -96,32 +166,7 @@ func (s *ClusterState) markPodRunningLocked(pod *corev1.Pod) {
 func (s *ClusterState) buildControllerPod(
 	namespace, name string, tmpl corev1.PodTemplateSpec, owner metav1.OwnerReference,
 ) *corev1.Pod {
-	// Copy the template labels so stamping pod-template-hash can't mutate the
-	// caller's (the controller's) shared template map, and record the hash so a
-	// later template change is detected as a rolling update.
-	// Capacity is a hint; the map grows to fit the extra pod-template-hash key.
-	// (Avoid len()+1 arithmetic — it trips CodeQL's allocation-overflow query.)
-	labels := make(map[string]string, len(tmpl.Labels))
-	for k, v := range tmpl.Labels {
-		labels[k] = v
-	}
-
-	labels[podTemplateHashLabel] = podTemplateHash(tmpl)
-
-	pod := &corev1.Pod{
-		TypeMeta: metav1.TypeMeta{Kind: "Pod", APIVersion: "v1"},
-		ObjectMeta: metav1.ObjectMeta{
-			Name:              name,
-			Namespace:         namespace,
-			UID:               types.UID(newUID()),
-			CreationTimestamp: s.now(),
-			ResourceVersion:   "1",
-			Labels:            labels,
-			Annotations:       tmpl.Annotations,
-			OwnerReferences:   []metav1.OwnerReference{owner},
-		},
-		Spec: *tmpl.Spec.DeepCopy(),
-	}
+	pod := s.newControllerPod(namespace, name, tmpl, owner)
 	s.markPodRunningLocked(pod)
 
 	return pod
@@ -129,7 +174,7 @@ func (s *ClusterState) buildControllerPod(
 
 // podTemplateHashLabel mirrors the upstream label a ReplicaSet stamps on its
 // Pods; a change to the pod template changes the hash, which the reconciler
-// treats as a rolling update — stale-hash Pods are replaced.
+// treats as a rolling update: stale-hash Pods are replaced.
 const podTemplateHashLabel = "pod-template-hash"
 
 //nolint:gocritic // hugeParam: k8s template struct, copy is intentional.
@@ -164,13 +209,29 @@ func (s *ClusterState) podsOwnedByLocked(namespace string, owner types.UID) []*c
 	return owned
 }
 
+// countRunningOwnedLocked returns how many of owner's Pods are actually Running.
+// Workload status uses this (rather than the materialized count) so a Pod left
+// Pending by a failed schedule is not counted as ready. Callers hold s.mu.
+func (s *ClusterState) countRunningOwnedLocked(namespace string, owner types.UID) int {
+	running := 0
+
+	for _, pod := range s.pods {
+		if pod.Namespace == namespace && ownedBy(pod.OwnerReferences, owner) && pod.Status.Phase == corev1.PodRunning {
+			running++
+		}
+	}
+
+	return running
+}
+
 // syncScaledPods brings the owner's Pods to desired count using random-suffixed
-// names (ReplicaSet / Deployment semantics). Returns the live count.
+// names (ReplicaSet / Deployment semantics). Returns the materialized count and
+// how many of those are actually Running.
 //
 //nolint:gocritic // hugeParam: k8s template/owner structs, copy is intentional.
 func (s *ClusterState) syncScaledPods(
 	namespace, baseName string, owner metav1.OwnerReference, tmpl corev1.PodTemplateSpec, desired int,
-) int {
+) (total, ready int) {
 	// Rolling update: drop Pods whose template hash no longer matches the
 	// controller's current template, so the top-up below recreates them on the
 	// new template. cloudemu converges instantly (no surge/unavailable pacing).
@@ -196,19 +257,23 @@ func (s *ClusterState) syncScaledPods(
 		pod := s.buildControllerPod(namespace, baseName+"-"+shortID(), tmpl, owner)
 		s.pods[podKey(namespace, pod.Name)] = pod
 		s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
+		s.recordEventLocked(objectReferenceForOwner(owner, namespace),
+			"SuccessfulCreate", "Created pod: "+pod.Name)
+
 		owned = append(owned, pod)
 	}
 
-	return len(owned)
+	return len(owned), s.countRunningOwnedLocked(namespace, owner.UID)
 }
 
 // syncStablePods reconciles the owner's Pods to exactly the named set (stable
-// identity — StatefulSet / DaemonSet). Returns the live count.
+// identity, StatefulSet). Returns the materialized count and how many of those
+// are actually Running.
 //
 //nolint:gocritic // hugeParam: k8s template/owner structs, copy is intentional.
 func (s *ClusterState) syncStablePods(
 	namespace string, owner metav1.OwnerReference, tmpl corev1.PodTemplateSpec, names []string,
-) int {
+) (total, ready int) {
 	want := make(map[string]bool, len(names))
 	for _, n := range names {
 		want[n] = true
@@ -229,10 +294,12 @@ func (s *ClusterState) syncStablePods(
 			pod := s.buildControllerPod(namespace, n, tmpl, owner)
 			s.pods[podKey(namespace, n)] = pod
 			s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
+			s.recordEventLocked(objectReferenceForOwner(owner, namespace),
+				"SuccessfulCreate", "Created pod: "+pod.Name)
 		}
 	}
 
-	return len(names)
+	return len(names), s.countRunningOwnedLocked(namespace, owner.UID)
 }
 
 // --- Endpoints controller ---------------------------------------------------
@@ -261,7 +328,7 @@ func (s *ClusterState) reconcileServiceEndpointsLocked(svc *corev1.Service) {
 		subsets = []corev1.EndpointSubset{{Addresses: addrs, Ports: endpointPorts(svc)}}
 	}
 
-	// Only touch the stores when the address set actually changed — resync runs
+	// Only touch the stores when the address set actually changed. Resync runs
 	// for every Service on any Pod change, so most calls are no-ops and must not
 	// emit spurious watch events / bump ResourceVersions. The EndpointSlice
 	// mirrors the same addresses, so it only needs updating when Endpoints did.
@@ -282,14 +349,20 @@ func (s *ClusterState) matchingEndpointAddressesLocked(svc *corev1.Service) []co
 			continue
 		}
 
+		// A Pod being torn down (staged Terminating) is removed from Endpoints
+		// before it disappears, matching real endpoint-controller behavior.
+		if pod.DeletionTimestamp != nil {
+			continue
+		}
+
 		if !labelsMatch(svc.Spec.Selector, pod.Labels) {
 			continue
 		}
 
 		addrs = append(addrs, corev1.EndpointAddress{
 			IP:        pod.Status.PodIP,
-			NodeName:  strPtr(nodeName),
-			TargetRef: &corev1.ObjectReference{Kind: "Pod", Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID},
+			NodeName:  strPtr(pod.Spec.NodeName),
+			TargetRef: &corev1.ObjectReference{Kind: kindPod, Namespace: pod.Namespace, Name: pod.Name, UID: pod.UID},
 		})
 	}
 
@@ -315,7 +388,7 @@ func (s *ClusterState) writeEndpointsLocked(svc *corev1.Service, subsets []corev
 	}
 
 	ep.Subsets = subsets
-	ep.ResourceVersion = bumpResourceVersion(ep.ResourceVersion)
+	ep.ResourceVersion = s.nextClusterRVLocked()
 	s.endpoints[key] = ep
 	s.wEndpoints.publish(EventModified, svc.Namespace, *ep.DeepCopy())
 
@@ -336,11 +409,17 @@ func (s *ClusterState) syncEndpointSliceLocked(svc *corev1.Service, addrs []core
 	}
 
 	endpoints := make([]any, 0, len(addrs))
+
 	for _, a := range addrs {
+		node := nodeName
+		if a.NodeName != nil && *a.NodeName != "" {
+			node = *a.NodeName
+		}
+
 		endpoints = append(endpoints, map[string]any{
 			"addresses":  []any{a.IP},
 			"conditions": map[string]any{"ready": true},
-			"nodeName":   nodeName,
+			"nodeName":   node,
 			"targetRef": map[string]any{
 				"kind": "Pod", "namespace": a.TargetRef.Namespace, "name": a.TargetRef.Name, "uid": string(a.TargetRef.UID),
 			},
@@ -372,7 +451,7 @@ func (s *ClusterState) syncEndpointSliceLocked(svc *corev1.Service, addrs []core
 	slice.Object["addressType"] = "IPv4"
 	slice.Object["endpoints"] = endpoints
 	slice.Object["ports"] = ports
-	store.stampRVLocked(slice)
+	s.stampRegistryRVLocked(slice)
 	store.items[key] = slice
 	store.watch.publish(EventModified, svc.Namespace, *slice.DeepCopy())
 }
@@ -412,8 +491,10 @@ func labelsMatch(selector, labels map[string]string) bool {
 // reconcileDeploymentLocked brings the Pods owned by dep to its desired count
 // and refreshes dep.Status, then resyncs Service endpoints. (The intermediate
 // ReplicaSet object is not yet materialized; Pods are owned by the Deployment
-// directly — a documented simplification.) Callers hold s.mu.
+// directly, a documented simplification.) Callers hold s.mu.
 func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
+	defaultDeploymentStrategy(dep)
+
 	requested := 1
 	if dep.Spec.Replicas != nil {
 		requested = int(*dep.Spec.Replicas)
@@ -422,14 +503,31 @@ func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
 	desired := clampPodCount(requested)
 	noteClampMeta(&dep.ObjectMeta, requested, desired)
 
+	// Emit ScalingReplicaSet only on an actual replica-count change. This
+	// reconcile runs on every create/update/patch, so an ungated emit would fire
+	// on a no-op annotation patch (dedup absorbs volume, not the wrong semantics).
+	prevReplicas := dep.Status.Replicas
+
 	// Interpose a ReplicaSet (Deployment→RS→Pod) rather than owning Pods
 	// directly, matching real Deployment topology.
-	ready := s.syncDeploymentReplicaSetLocked(dep, desired)
+	total, ready := s.syncDeploymentReplicaSetLocked(dep, desired)
 
-	dep.Status.Replicas = ready
+	if int32(desired) != prevReplicas { //nolint:gosec // desired is clampPodCount-bounded.
+		verb := "up"
+		if int32(desired) < prevReplicas { //nolint:gosec // bounded.
+			verb = "down"
+		}
+
+		rsName := dep.Name + "-" + podTemplateHash(dep.Spec.Template)
+		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, "Deployment", &dep.ObjectMeta),
+			"ScalingReplicaSet",
+			fmt.Sprintf("Scaled %s replica set %s to %d", verb, rsName, desired))
+	}
+
+	dep.Status.Replicas = total
 	dep.Status.ReadyReplicas = ready
 	dep.Status.AvailableReplicas = ready
-	dep.Status.UpdatedReplicas = ready
+	dep.Status.UpdatedReplicas = total
 	dep.Status.ObservedGeneration = dep.Generation
 	dep.Status.Conditions = []appsv1.DeploymentCondition{
 		{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue, Reason: "MinimumReplicasAvailable"},
@@ -446,13 +544,15 @@ func reconcileReplicaSet(s *ClusterState, obj *unstructured.Unstructured) {
 	desired := clampPodCount(requested)
 	noteClampUnstructured(obj, requested, desired)
 
-	ready := s.syncScaledPods(obj.GetNamespace(), obj.GetName(), ownerRefOf(obj),
+	total, ready := s.syncScaledPods(obj.GetNamespace(), obj.GetName(), ownerRefOf(obj),
 		podTemplateFromUnstructured(obj), desired)
-	setWorkloadStatus(obj, ready)
+	setWorkloadStatus(obj, total, ready)
 	s.resyncEndpointsForNamespaceLocked(obj.GetNamespace())
 }
 
 func reconcileStatefulSet(s *ClusterState, obj *unstructured.Unstructured) {
+	defaultStatefulSetStrategy(obj)
+
 	requested := rawReplicasOf(obj)
 	desired := clampPodCount(requested)
 	noteClampUnstructured(obj, requested, desired)
@@ -463,21 +563,21 @@ func reconcileStatefulSet(s *ClusterState, obj *unstructured.Unstructured) {
 	}
 
 	s.syncStatefulSetPVCsLocked(obj, desired)
-	ready := s.syncStablePods(obj.GetNamespace(), ownerRefOf(obj), podTemplateFromUnstructured(obj), names)
-	setWorkloadStatus(obj, ready)
+	total, ready := s.syncStablePods(obj.GetNamespace(), ownerRefOf(obj), podTemplateFromUnstructured(obj), names)
+	setWorkloadStatus(obj, total, ready)
 	s.resyncEndpointsForNamespaceLocked(obj.GetNamespace())
 }
 
 func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
-	// A DaemonSet runs one Pod per node whose labels satisfy the template's
-	// nodeSelector. With a single synthetic node, a non-matching selector yields
-	// zero Pods (rather than the previous unconditional one).
-	var names []string
-	if s.daemonSetSchedulesToNode(obj) {
-		names = []string{obj.GetName() + "-" + nodeName}
-	}
+	defaultDaemonSetStrategy(obj)
 
-	ready := int64(s.syncStablePods(obj.GetNamespace(), ownerRefOf(obj), podTemplateFromUnstructured(obj), names))
+	// A DaemonSet runs one Pod per node whose labels satisfy the template's
+	// nodeSelector AND whose taints the template tolerates. A non-matching
+	// selector (or an untolerated taint) yields zero Pods for that node.
+	tmpl := podTemplateFromUnstructured(obj)
+	placements := s.daemonSetPlacementsLocked(obj.GetName(), tmpl)
+
+	ready := int64(s.syncDaemonSetPods(obj.GetNamespace(), ownerRefOf(obj), tmpl, placements))
 
 	set := func(field string) { _ = unstructured.SetNestedField(obj.Object, ready, "status", field) }
 	set("desiredNumberScheduled")
@@ -490,42 +590,81 @@ func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 	s.resyncEndpointsForNamespaceLocked(obj.GetNamespace())
 }
 
-// daemonSetSchedulesToNode reports whether the DaemonSet's template nodeSelector
-// matches the single synthetic node's labels (empty selector always matches).
-func (s *ClusterState) daemonSetSchedulesToNode(obj *unstructured.Unstructured) bool {
-	sel, _, _ := unstructured.NestedStringMap(obj.Object, "spec", "template", "spec", "nodeSelector")
-	if len(sel) == 0 {
-		return true
+// dsPlacement pins one DaemonSet Pod ("<ds>-<node>") to a specific node.
+type dsPlacement struct{ podName, nodeName string }
+
+// daemonSetPlacementsLocked returns the per-node DaemonSet Pod placements: one
+// entry per node (sorted by name) whose labels satisfy the template's
+// nodeSelector and whose taints the template tolerates. Callers hold s.mu.
+//
+//nolint:gocritic // hugeParam: k8s template struct, read-only.
+func (s *ClusterState) daemonSetPlacementsLocked(dsName string, tmpl corev1.PodTemplateSpec) []dsPlacement {
+	nodes := s.nodesLocked()
+
+	// The DaemonSet controller adds its standard tolerations to every Pod, so
+	// placement must judge taints against the effective set, not the bare template.
+	effective := tmpl.Spec.DeepCopy()
+	addDaemonSetTolerations(effective)
+
+	var out []dsPlacement
+
+	for i := range nodes {
+		n := &nodes[i]
+		if !labelsMatch(tmpl.Spec.NodeSelector, n.labels) {
+			continue
+		}
+
+		if !podToleratesTaints(effective.Tolerations, n.taints) {
+			continue
+		}
+
+		out = append(out, dsPlacement{podName: dsName + "-" + n.name, nodeName: n.name})
 	}
 
-	labels := s.nodeLabels()
-	for k, v := range sel {
-		if labels[k] != v {
-			return false
+	return out
+}
+
+// syncDaemonSetPods reconciles a DaemonSet's Pods to exactly the pinned
+// placements: it deletes Pods that are no longer wanted or whose template hash is
+// stale, then creates one Pod per placement pinned to its node (spec.nodeName set
+// before scheduling, so the scheduler assigns it directly). Returns the placement
+// count. Callers hold s.mu.
+//
+//nolint:gocritic // hugeParam: k8s template/owner structs, copy is intentional.
+func (s *ClusterState) syncDaemonSetPods(
+	namespace string, owner metav1.OwnerReference, tmpl corev1.PodTemplateSpec, placements []dsPlacement,
+) int {
+	want := make(map[string]bool, len(placements))
+	for _, p := range placements {
+		want[p.podName] = true
+	}
+
+	hash := podTemplateHash(tmpl)
+	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+		if !want[pod.Name] || pod.Labels[podTemplateHashLabel] != hash {
+			delete(s.pods, podKey(namespace, pod.Name))
+			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
 		}
 	}
 
-	return true
-}
+	for _, p := range placements {
+		if _, ok := s.pods[podKey(namespace, p.podName)]; ok {
+			continue
+		}
 
-// nodeLabels returns the synthetic node's labels (nil if the node is absent).
-func (s *ClusterState) nodeLabels() map[string]string {
-	st := s.reg.getStore("", "v1", "nodes")
-	if st == nil {
-		return nil
+		pod := s.newControllerPod(namespace, p.podName, tmpl, owner)
+		pod.Spec.NodeName = p.nodeName // pin before scheduling: scheduleNodeLocked bypasses to this node
+		s.markPodRunningLocked(pod)
+		s.pods[podKey(namespace, p.podName)] = pod
+		s.wPods.publish(EventAdded, namespace, *pod.DeepCopy())
+		s.recordEventLocked(objectReferenceForOwner(owner, namespace),
+			"SuccessfulCreate", "Created pod: "+pod.Name)
 	}
 
-	node := st.items[objKey("", nodeName)]
-	if node == nil {
-		return nil
-	}
-
-	labels, _, _ := unstructured.NestedStringMap(node.Object, "metadata", "labels")
-
-	return labels
+	return len(placements)
 }
 
-// reconcilePVC marks a PersistentVolumeClaim Bound — cloudemu dynamically
+// reconcilePVC marks a PersistentVolumeClaim Bound. cloudemu dynamically
 // "provisions" storage immediately (there is no real volume plugin).
 func reconcilePVC(_ *ClusterState, obj *unstructured.Unstructured) {
 	if phase, _, _ := unstructured.NestedString(obj.Object, "status", "phase"); phase == "" {
@@ -552,9 +691,21 @@ func reconcileIngress(_ *ClusterState, obj *unstructured.Unstructured) {
 		[]any{map[string]any{"ip": ingressLBIP}}, "status", "loadBalancer", "ingress")
 }
 
+// Job-controller Pod labels stamped by reconcileJob. These mirror the real
+// upstream Job controller: the batch.kubernetes.io/* keys are GA (job-name
+// since 1.27), and the bare job-name/controller-uid keys are the legacy
+// aliases kept for compatibility. They are stamped only on Job Pods (not in
+// the shared buildControllerPod, which also serves RS/STS/DS).
+const (
+	jobNameLabel                = "batch.kubernetes.io/job-name"
+	jobNameLegacyLabel          = "job-name"
+	jobControllerUIDLabel       = "batch.kubernetes.io/controller-uid"
+	jobControllerUIDLegacyLabel = "controller-uid"
+)
+
 // reconcileJob runs a Job to completion: it reconciles the Job's owned Pods to
 // exactly `completions` (default 1) Succeeded Pods and marks the Job Complete.
-// Reconciling to the exact count — rather than only topping up — means a lowered
+// Reconciling to the exact count, rather than only topping up, means a lowered
 // completions drops the surplus Pods, so status.succeeded reflects the current
 // spec instead of overstating it with Pods from a previous, larger run.
 func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
@@ -585,26 +736,54 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 	// Top up the rest with Pods driven straight to Succeeded.
 	for len(owned) < completions {
 		pod := s.buildControllerPod(ns, obj.GetName()+"-"+shortID(), tmpl, owner)
+		// Stamp the real Job-controller Pod labels (GA + legacy aliases). Done
+		// here, not in buildControllerPod, so RS/STS/DS Pods are left untouched.
+		jobName := obj.GetName()
+		jobUID := string(owner.UID)
+		pod.Labels[jobNameLabel] = jobName
+		pod.Labels[jobNameLegacyLabel] = jobName
+		pod.Labels[jobControllerUIDLabel] = jobUID
+		pod.Labels[jobControllerUIDLegacyLabel] = jobUID
 		s.markPodSucceededLocked(pod)
 		s.pods[podKey(ns, pod.Name)] = pod
 		s.wPods.publish(EventAdded, ns, *pod.DeepCopy())
 		owned = append(owned, pod)
 	}
 
-	succeeded := int64(len(owned))
-	_ = unstructured.SetNestedField(obj.Object, succeeded, "status", "succeeded")
-	_ = unstructured.SetNestedField(obj.Object, int64(0), "status", "active")
+	// Count Pods that actually reached Succeeded. A Pod left Pending by a failed
+	// schedule (multi-node: infeasible requests) is not a completion, so a Job
+	// that can't place its Pods is not reported Complete.
+	succeeded := 0
 
-	if completions > 0 {
+	for _, p := range owned {
+		if p.Status.Phase == corev1.PodSucceeded {
+			succeeded++
+		}
+	}
+
+	_ = unstructured.SetNestedField(obj.Object, int64(succeeded), "status", "succeeded")
+	_ = unstructured.SetNestedField(obj.Object, int64(len(owned)-succeeded), "status", "active")
+
+	if completions > 0 && succeeded >= completions {
 		_ = unstructured.SetNestedSlice(obj.Object,
 			[]any{map[string]any{"type": "Complete", "status": "True"}}, "status", "conditions")
+
+		s.recordEventLocked(objectReferenceForUnstructured(obj), "Completed",
+			"Job completed")
 	}
 }
 
 // markPodSucceededLocked drives a Pod to the completed (Succeeded) terminal
-// state used by Job pods. Callers hold s.mu.
+// state used by Job pods, but only if it actually scheduled. A Pod that failed
+// to schedule (multi-node: no feasible node) is left Pending/Unschedulable by
+// markPodRunningLocked and must NOT be forced Succeeded, or reconcileJob would
+// falsely report an unschedulable Job complete. Callers hold s.mu.
 func (s *ClusterState) markPodSucceededLocked(pod *corev1.Pod) {
 	s.markPodRunningLocked(pod)
+
+	if pod.Spec.NodeName == "" {
+		return
+	}
 
 	now := s.now()
 	pod.Status.Phase = corev1.PodSucceeded
@@ -619,8 +798,23 @@ func (s *ClusterState) markPodSucceededLocked(pod *corev1.Pod) {
 	}
 }
 
+// PVC retention-policy values (spec.persistentVolumeClaimRetentionPolicy).
+const (
+	pvcRetentionRetain = "Retain"
+	pvcRetentionDelete = "Delete"
+)
+
 // syncStatefulSetPVCsLocked creates a Bound PVC per (volumeClaimTemplate,
-// ordinal) named "<template>-<sts>-<ordinal>", owned by the StatefulSet.
+// ordinal) named "<template>-<sts>-<ordinal>". Ownership and scale-down deletion
+// honor spec.persistentVolumeClaimRetentionPolicy (default Retain/Retain):
+//   - whenDeleted=Delete stamps the StatefulSet as the PVC owner so
+//     garbageCollectLocked reaps the PVCs when the StatefulSet is deleted. The
+//     default (Retain) leaves NO owner ref, so the volumes survive a delete /
+//     helm uninstall, matching real k8s, where data is not lost on uninstall.
+//   - whenScaled=Delete removes the PVCs whose ordinal falls outside the new
+//     replica count. This is an EXPLICIT reap: StatefulSet scale-down deletes
+//     Pods with a bare delete that never invokes garbageCollectLocked, so a Pod
+//     owner ref would be inert here.
 func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured, replicas int) {
 	templates, found, _ := unstructured.NestedSlice(sts.Object, "spec", "volumeClaimTemplates")
 	if !found {
@@ -632,6 +826,8 @@ func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured,
 		return
 	}
 
+	whenDeleted, whenScaled := statefulSetPVCRetentionPolicy(sts)
+
 	for _, raw := range templates {
 		tmpl, ok := raw.(map[string]any)
 		if !ok {
@@ -639,6 +835,10 @@ func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured,
 		}
 
 		tmplName, _, _ := unstructured.NestedString(tmpl, "metadata", "name")
+
+		if whenScaled == pvcRetentionDelete {
+			s.reapScaledStatefulSetPVCsLocked(store, sts.GetNamespace(), tmplName, sts.GetName(), replicas)
+		}
 
 		for i := range replicas {
 			name := fmt.Sprintf("%s-%s-%d", tmplName, sts.GetName(), i)
@@ -648,7 +848,7 @@ func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured,
 				continue
 			}
 
-			// Fresh deep copy per ordinal — NestedMap copies once, so hoisting it
+			// Fresh deep copy per ordinal: NestedMap copies once, so hoisting it
 			// out of the loop would alias one spec map across every PVC.
 			spec, _, _ := unstructured.NestedMap(tmpl, "spec")
 
@@ -664,11 +864,65 @@ func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured,
 			}}
 			pvc.SetUID(types.UID(newUID()))
 			pvc.SetCreationTimestamp(s.now())
-			pvc.SetOwnerReferences([]metav1.OwnerReference{ownerRefOf(sts)})
-			store.stampRVLocked(pvc)
+
+			// Only whenDeleted=Delete stamps the owner ref: the one case where the
+			// STS-delete cascade should reap the PVC. Under the Retain default the
+			// PVC is deliberately ownerless so it outlives the StatefulSet.
+			if whenDeleted == pvcRetentionDelete {
+				pvc.SetOwnerReferences([]metav1.OwnerReference{ownerRefOf(sts)})
+			}
+
+			s.stampRegistryRVLocked(pvc)
 			store.items[key] = pvc
 			store.watch.publish(EventAdded, sts.GetNamespace(), *pvc.DeepCopy())
 		}
+	}
+}
+
+// statefulSetPVCRetentionPolicy reads spec.persistentVolumeClaimRetentionPolicy,
+// defaulting either field to Retain when unset, matching the apiserver default.
+func statefulSetPVCRetentionPolicy(sts *unstructured.Unstructured) (whenDeleted, whenScaled string) {
+	whenDeleted, whenScaled = pvcRetentionRetain, pvcRetentionRetain
+
+	if v, ok, _ := unstructured.NestedString(
+		sts.Object, "spec", "persistentVolumeClaimRetentionPolicy", "whenDeleted"); ok && v != "" {
+		whenDeleted = v
+	}
+
+	if v, ok, _ := unstructured.NestedString(
+		sts.Object, "spec", "persistentVolumeClaimRetentionPolicy", "whenScaled"); ok && v != "" {
+		whenScaled = v
+	}
+
+	return whenDeleted, whenScaled
+}
+
+// reapScaledStatefulSetPVCsLocked deletes the volumeClaimTemplate PVCs whose
+// ordinal is >= replicas (the whenScaled=Delete behavior). It scans the PVC
+// store for "<template>-<sts>-<ordinal>" names in the namespace and reaps the
+// out-of-range ones explicitly, because StatefulSet scale-down never runs the
+// ownerReference garbage collector.
+func (s *ClusterState) reapScaledStatefulSetPVCsLocked(
+	store *registryStore, namespace, tmplName, stsName string, replicas int,
+) {
+	prefix := fmt.Sprintf("%s-%s-", tmplName, stsName)
+
+	for key, pvc := range store.items {
+		if pvc.GetNamespace() != namespace {
+			continue
+		}
+
+		name := pvc.GetName()
+		if !strings.HasPrefix(name, prefix) {
+			continue
+		}
+
+		ordinal, err := strconv.Atoi(name[len(prefix):])
+		if err != nil || ordinal < replicas {
+			continue
+		}
+
+		s.reapRegistryObjectLocked(store, key, pvc)
 	}
 }
 
@@ -684,39 +938,10 @@ func ownerRefOf(obj *unstructured.Unstructured) metav1.OwnerReference {
 	}
 }
 
-// newNodeObject builds the single synthetic Node the emulator schedules every
-// Pod onto. It is marked Ready with an InternalIP so tooling that inspects node
-// health or addresses (kubectl get nodes, scheduler-style field selectors) sees
-// a consistent, healthy node.
-func newNodeObject() *unstructured.Unstructured {
-	node := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "v1",
-		"kind":       "Node",
-		"metadata": map[string]any{
-			"name":              nodeName,
-			"labels":            map[string]any{"kubernetes.io/hostname": nodeName},
-			"creationTimestamp": nil,
-		},
-		"status": map[string]any{
-			"conditions": []any{
-				map[string]any{"type": "Ready", "status": "True", "reason": "KubeletReady"},
-			},
-			"addresses": []any{
-				map[string]any{"type": "InternalIP", "address": nodeHostIP},
-				map[string]any{"type": "Hostname", "address": nodeName},
-			},
-		},
-	}}
-	node.SetUID(types.UID(newUID()))
-	node.SetResourceVersion("1")
-
-	return node
-}
-
 // maxReconciledPods caps how many Pods a single controller materializes. The
 // reconciler runs synchronously under the cluster lock, so an unbounded
 // replicas/completions (a copied prod manifest, a typo, a fuzz input) would
-// otherwise allocate and hang the entire cluster API — a real apiserver just
+// otherwise allocate and hang the entire cluster API; a real apiserver just
 // stores the integer and lets asynchronous controllers catch up. Clamping keeps
 // the emulator responsive; the object's own spec is preserved unchanged.
 const maxReconciledPods = 500
@@ -798,11 +1023,18 @@ func podTemplateFromUnstructured(obj *unstructured.Unstructured) corev1.PodTempl
 	return tmpl
 }
 
-// setWorkloadStatus mirrors the live replica count onto the standard workload
-// status fields (ReplicaSet/StatefulSet share these names).
-func setWorkloadStatus(obj *unstructured.Unstructured, ready int) {
-	r := int64(ready)
-	for _, f := range []string{"replicas", "readyReplicas", "availableReplicas", "currentReplicas", "updatedReplicas"} {
+// setWorkloadStatus mirrors the workload's replica counts onto the standard
+// status fields (ReplicaSet/StatefulSet share these names). total is the
+// materialized Pod count; ready is how many are actually Running. They differ
+// only when a Pod failed to schedule and sits Pending, so readyReplicas/
+// availableReplicas reflect capacity rather than mere existence.
+func setWorkloadStatus(obj *unstructured.Unstructured, total, ready int) {
+	t, r := int64(total), int64(ready)
+	for _, f := range []string{"replicas", "currentReplicas", "updatedReplicas"} {
+		_ = unstructured.SetNestedField(obj.Object, t, "status", f)
+	}
+
+	for _, f := range []string{"readyReplicas", "availableReplicas"} {
 		_ = unstructured.SetNestedField(obj.Object, r, "status", f)
 	}
 

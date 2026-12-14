@@ -5,25 +5,31 @@
 // management.azure.com, driving the shared cache driver's cluster control
 // plane (CreateOrUpdate/Get/List/Delete).
 //
-// Matches claims ONLY the Microsoft.Cache ARM provider — a distinct provider
-// name from every other Azure handler (compute, network, DBforMySQL, …) — so
+// Matches claims ONLY the Microsoft.Cache ARM provider: a distinct provider
+// name from every other Azure handler (compute, network, DBforMySQL, …), so
 // registration order relative to them is unconstrained. It must register before
 // the permissive BlobStorage fallback.
 //
 // Coverage:
 //
-//	PUT    .../providers/Microsoft.Cache/redis/{name}   — Redis.BeginCreate (LRO, completes inline)
-//	GET    .../providers/Microsoft.Cache/redis/{name}   — Redis.Get
-//	DELETE .../providers/Microsoft.Cache/redis/{name}   — Redis.BeginDelete (LRO, completes inline)
-//	GET    .../providers/Microsoft.Cache/redis          — Redis.ListByResourceGroup
-//	GET    .../subscriptions/{sub}/providers/Microsoft.Cache/redis — Redis.ListBySubscription
+//	PUT    .../providers/Microsoft.Cache/redis/{name}   : Redis.BeginCreate (LRO, completes inline)
+//	PATCH  .../providers/Microsoft.Cache/redis/{name}   : Redis.Update
+//	GET    .../providers/Microsoft.Cache/redis/{name}   : Redis.Get
+//	DELETE .../providers/Microsoft.Cache/redis/{name}   : Redis.BeginDelete (LRO, completes inline)
+//	GET    .../providers/Microsoft.Cache/redis          : Redis.ListByResourceGroup
+//	GET    .../subscriptions/{sub}/providers/Microsoft.Cache/redis : Redis.ListBySubscription
+//	PUT/GET/DELETE .../redis/{name}/patchSchedules/default : PatchSchedules
+//	GET    .../redis/{name}/patchSchedules                 : PatchSchedules.ListByRedisResource
+//	PUT/GET/DELETE .../redis/{name}/firewallRules/{rule}   : FirewallRules
+//	GET    .../redis/{name}/firewallRules                  : FirewallRules.List
 //
-// Only the cluster/instance control plane is mapped — the real Azure Cache SDK
+// Only the cluster/instance control plane is mapped: the real Azure Cache SDK
 // manages Redis caches, not the Redis data plane. The driver's data-plane
 // methods (Set/Get/Incr/…) have no cloud-SDK surface and are out of scope.
 package cache
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -43,6 +49,12 @@ type Handler struct {
 // New returns an Azure Cache handler backed by c.
 func New(c cachedriver.Cache) *Handler {
 	return &Handler{cache: c}
+}
+
+// PurgeResourceGroup deletes every Redis cache in the resource group, backing
+// the resource-group cascade.
+func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	return azurearm.PurgeVia(ctx, h.cache, subscription, resourceGroup)
 }
 
 // Matches claims ARM URLs targeting Microsoft.Cache/redis. The provider name is
@@ -77,8 +89,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Children (patchSchedules, firewallRules) and POST actions (listKeys,
+	// regenerateKey) on a named cache.
+	if rp.SubResource != "" {
+		h.serveSubResource(w, r, &rp)
+		return
+	}
+
 	switch r.Method {
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
+		// PUT is Redis.BeginCreate; PATCH is Redis.Update (partial update of a
+		// mutable field set). createOrUpdateCache already updates in place when
+		// the cache exists, so both map to the same create-or-update path.
 		h.createOrUpdateCache(w, r, &rp)
 	case http.MethodGet:
 		h.getCache(w, r, &rp)
@@ -86,6 +108,24 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.deleteCache(w, r, &rp)
 	default:
 		writeMethodNotAllowed(w)
+	}
+}
+
+// serveAction routes the POST sub-resource actions on a named cache. Real Azure
+// exposes listKeys and regenerateKey as POST-only action endpoints.
+func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	switch rp.SubResource {
+	case "listKeys":
+		h.listKeys(w, r, rp)
+	case "regenerateKey":
+		h.regenerateKey(w, r, rp)
+	default:
+		azurearm.WriteError(w, http.StatusNotFound, "InvalidResourceType", "unknown action "+rp.SubResource)
 	}
 }
 

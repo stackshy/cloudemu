@@ -3,29 +3,64 @@ package gcp
 
 import (
 	"context"
+	"errors"
+	"io"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	acmprov "github.com/stackshy/cloudemu/v2/providers/gcp/accesscontextmanager"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/alloydb"
+	apigatewayprov "github.com/stackshy/cloudemu/v2/providers/gcp/apigateway"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/artifactregistry"
+	backupdrprov "github.com/stackshy/cloudemu/v2/providers/gcp/backupdr"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/bigquery"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/bigtable"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/binaryauthorization"
+	certmanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/certificatemanager"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddeploy"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
+	cloudidsprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudids"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudlogging"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudrun"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudsql"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/cloudtasks"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/composer"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/compute"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/datacatalog"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/dataform"
+	datafusionprov "github.com/stackshy/cloudemu/v2/providers/gcp/datafusion"
+	dataplexprov "github.com/stackshy/cloudemu/v2/providers/gcp/dataplex"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/dataproc"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/datastream"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/eventarc"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/fcm"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/firestore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gcs"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
+	gkebackupprov "github.com/stackshy/cloudemu/v2/providers/gcp/gkebackup"
+	gkehubprov "github.com/stackshy/cloudemu/v2/providers/gcp/gkehub"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/iam"
+	kmsprov "github.com/stackshy/cloudemu/v2/providers/gcp/kms"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
+	managedkafkaprov "github.com/stackshy/cloudemu/v2/providers/gcp/managedkafka"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/memorystore"
+	metastoreprov "github.com/stackshy/cloudemu/v2/providers/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/monitoring"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/networkconnectivity"
+	privatecaprov "github.com/stackshy/cloudemu/v2/providers/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/pubsub"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
+	resourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/resourcemanager"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/scheduler"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/secretmanager"
+	securesourcemanagerprov "github.com/stackshy/cloudemu/v2/providers/gcp/securesourcemanager"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/servicedirectory"
+	spannerprov "github.com/stackshy/cloudemu/v2/providers/gcp/spanner"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/vpc"
+	vpcaccessprov "github.com/stackshy/cloudemu/v2/providers/gcp/vpcaccess"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/workflows"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -57,27 +92,63 @@ func (a gkeDiscovery) DiscoverClusters(ctx context.Context) ([]resourcediscovery
 
 // Provider holds all GCP mock services.
 type Provider struct {
-	GCS              *gcs.Mock
-	GCE              *compute.Mock
-	Firestore        *firestore.Mock
-	CloudFunctions   *cloudfunctions.Mock
-	VPC              *vpc.Mock
-	CloudMonitoring  *monitoring.Mock
-	IAM              *iam.Mock
-	CloudDNS         *clouddns.Mock
-	LB               *loadbalancer.Mock
-	PubSub           *pubsub.Mock
-	Memorystore      *memorystore.Mock
-	SecretManager    *secretmanager.Mock
-	CloudLogging     *cloudlogging.Mock
-	FCM              *fcm.Mock
-	ArtifactRegistry *artifactregistry.Mock
-	Eventarc         *eventarc.Mock
-	Bigtable         *bigtable.Mock
-	CloudSQL         *cloudsql.Mock
-	AlloyDB          *alloydb.Mock
-	GKE              *gke.Mock
-	VertexAI         *vertexai.Mock
+	GCS                  *gcs.Mock
+	GCE                  *compute.Mock
+	Firestore            *firestore.Mock
+	CloudFunctions       *cloudfunctions.Mock
+	CloudRun             *cloudrun.Mock
+	VPC                  *vpc.Mock
+	CloudMonitoring      *monitoring.Mock
+	IAM                  *iam.Mock
+	CloudDNS             *clouddns.Mock
+	LB                   *loadbalancer.Mock
+	PubSub               *pubsub.Mock
+	Memorystore          *memorystore.Mock
+	SecretManager        *secretmanager.Mock
+	CloudLogging         *cloudlogging.Mock
+	FCM                  *fcm.Mock
+	ArtifactRegistry     *artifactregistry.Mock
+	Eventarc             *eventarc.Mock
+	Bigtable             *bigtable.Mock
+	BigQuery             *bigquery.Mock
+	CloudSQL             *cloudsql.Mock
+	AlloyDB              *alloydb.Mock
+	GKE                  *gke.Mock
+	VertexAI             *vertexai.Mock
+	Spanner              *spannerprov.Mock
+	Dataproc             *dataproc.Mock
+	Datastream           *datastream.Mock
+	CertificateManager   *certmanagerprov.Mock
+	AccessContextManager *acmprov.Mock
+	PrivateCA            *privatecaprov.Mock
+	KMS                  *kmsprov.Mock
+	Dataplex             *dataplexprov.Mock
+	Metastore            *metastoreprov.Mock
+	VPCAccess            *vpcaccessprov.Mock
+	CloudIDS             *cloudidsprov.Mock
+	ManagedKafka         *managedkafkaprov.Mock
+	BackupDR             *backupdrprov.Mock
+	SecureSourceManager  *securesourcemanagerprov.Mock
+	NetworkConnectivity  *networkconnectivity.Mock
+	Composer             *composer.Mock
+	CloudDeploy          *clouddeploy.Mock
+	Workflows            *workflows.Mock
+	Scheduler            *scheduler.Mock
+	CloudTasks           *cloudtasks.Mock
+	BinaryAuthorization  *binaryauthorization.Mock
+	ServiceDirectory     *servicedirectory.Mock
+	Dataform             *dataform.Mock
+	APIGateway           *apigatewayprov.Mock
+	DataCatalog          *datacatalog.Mock
+	GKEBackup            *gkebackupprov.Mock
+	GKEHub               *gkehubprov.Mock
+	DataFusion           *datafusionprov.Mock
+	// ResourceIAM holds the getIamPolicy/setIamPolicy policies of resources
+	// with no IAM model of their own (BigQuery, Spanner, Cloud DNS, ...).
+	ResourceIAM *resourceiam.Mock
+	// ResourceManager holds Cloud Resource Manager projects and their
+	// operations.
+	ResourceManager *resourcemanagerprov.Mock
 
 	ResourceDiscovery *resourcediscovery.Engine
 
@@ -86,46 +157,96 @@ type Provider struct {
 	// the options.
 	ProjectID string
 	Region    string
+	// Clock is the time source this provider was created with, exposed so a
+	// standalone server can drive time-stamped observers (e.g. the Cloud Audit
+	// Log recorder) off the same clock, deterministic under a FakeClock.
+	Clock config.Clock
+
+	// engineClosers holds any wired real engines that implement io.Closer, so
+	// Close can cascade teardown to them. Empty for the in-memory default.
+	engineClosers []io.Closer
 }
 
 // New creates a new GCP provider with all mock services.
 func New(opts ...config.Option) *Provider {
 	o := config.NewOptions(opts...)
 	p := &Provider{
-		GCS:              gcs.New(o),
-		GCE:              compute.New(o),
-		Firestore:        firestore.New(o),
-		CloudFunctions:   cloudfunctions.New(o),
-		VPC:              vpc.New(o),
-		CloudMonitoring:  monitoring.New(o),
-		IAM:              iam.New(o),
-		CloudDNS:         clouddns.New(o),
-		LB:               loadbalancer.New(o),
-		PubSub:           pubsub.New(o),
-		Memorystore:      memorystore.New(o),
-		SecretManager:    secretmanager.New(o),
-		CloudLogging:     cloudlogging.New(o),
-		FCM:              fcm.New(o),
-		ArtifactRegistry: artifactregistry.New(o),
-		Eventarc:         eventarc.New(o),
-		Bigtable:         bigtable.New(o),
-		CloudSQL:         cloudsql.New(o),
-		AlloyDB:          alloydb.New(o),
-		GKE:              gke.New(o),
-		VertexAI:         vertexai.New(o),
-		ProjectID:        o.ProjectID,
-		Region:           o.Region,
+		GCS:                  gcs.New(o),
+		GCE:                  compute.New(o),
+		Firestore:            firestore.New(o),
+		CloudFunctions:       cloudfunctions.New(o),
+		CloudRun:             cloudrun.New(o),
+		VPC:                  vpc.New(o),
+		CloudMonitoring:      monitoring.New(o),
+		IAM:                  iam.New(o),
+		CloudDNS:             clouddns.New(o),
+		LB:                   loadbalancer.New(o),
+		PubSub:               pubsub.New(o),
+		Memorystore:          memorystore.New(o),
+		SecretManager:        secretmanager.New(o),
+		CloudLogging:         cloudlogging.New(o),
+		FCM:                  fcm.New(o),
+		ArtifactRegistry:     artifactregistry.New(o),
+		Eventarc:             eventarc.New(o),
+		Bigtable:             bigtable.New(o),
+		BigQuery:             bigquery.New(o),
+		CloudSQL:             cloudsql.New(o),
+		AlloyDB:              alloydb.New(o),
+		GKE:                  gke.New(o),
+		VertexAI:             vertexai.New(o),
+		Spanner:              spannerprov.New(o),
+		Dataproc:             dataproc.New(o),
+		Datastream:           datastream.New(o),
+		CertificateManager:   certmanagerprov.New(o),
+		AccessContextManager: acmprov.New(o),
+		PrivateCA:            privatecaprov.New(o),
+		KMS:                  kmsprov.New(o),
+		Dataplex:             dataplexprov.New(o),
+		Metastore:            metastoreprov.New(o),
+		VPCAccess:            vpcaccessprov.New(o),
+		CloudIDS:             cloudidsprov.New(o),
+		ManagedKafka:         managedkafkaprov.New(o),
+		BackupDR:             backupdrprov.New(o),
+		SecureSourceManager:  securesourcemanagerprov.New(o),
+		NetworkConnectivity:  networkconnectivity.New(o),
+		Composer:             composer.New(o),
+		CloudDeploy:          clouddeploy.New(o),
+		Workflows:            workflows.New(o),
+		Scheduler:            scheduler.New(o),
+		CloudTasks:           cloudtasks.New(o),
+		BinaryAuthorization:  binaryauthorization.New(o),
+		ServiceDirectory:     servicedirectory.New(o),
+		Dataform:             dataform.New(o),
+		APIGateway:           apigatewayprov.New(o),
+		DataCatalog:          datacatalog.New(o),
+		GKEBackup:            gkebackupprov.New(o),
+		GKEHub:               gkehubprov.New(o),
+		DataFusion:           datafusionprov.New(o),
+		ResourceIAM:          resourceiam.New(),
+		ResourceManager:      resourcemanagerprov.New(),
+		ProjectID:            o.ProjectID,
+		Region:               o.Region,
+		Clock:                o.Clock,
 	}
+	p.ResourceManager.SetClock(o.Clock)
 	p.GCE.SetMonitoring(p.CloudMonitoring)
 	p.GCS.SetMonitoring(p.CloudMonitoring)
 	p.Firestore.SetMonitoring(p.CloudMonitoring)
 	p.CloudFunctions.SetMonitoring(p.CloudMonitoring)
+	// Cloud Functions invocations write execution logs (and captured stdout/
+	// stderr on the real-engine path) to Cloud Logging.
+	p.CloudFunctions.SetLogSink(p.CloudLogging)
 	p.PubSub.SetMonitoring(p.CloudMonitoring)
 	p.Memorystore.SetMonitoring(p.CloudMonitoring)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring)
 	p.FCM.SetMonitoring(p.CloudMonitoring)
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring)
 	p.Eventarc.SetMonitoring(p.CloudMonitoring)
+	// Eventarc -> destinations: a matching published event fires the trigger's
+	// Cloud Function (in-process Invoke) or Cloud Run service (HTTP delivery at
+	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
+	p.Eventarc.SetFunctionInvoker(p.CloudFunctions)
+	p.Eventarc.SetCloudRunInvoker(p.CloudRun)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
 	p.GKE.SetMonitoring(p.CloudMonitoring)
@@ -157,7 +278,41 @@ func New(opts ...config.Option) *Provider {
 		},
 	)
 
+	p.engineClosers = o.EngineClosers()
+
 	return p
+}
+
+// Tickables returns the services that do time-driven work. The serve
+// background ticker calls each one on its interval. New time-driven services
+// register here.
+func (p *Provider) Tickables() []config.Tickable {
+	return []config.Tickable{p.CloudMonitoring}
+}
+
+// Close tears down any real engines wired into the provider via
+// config.With<X>Engine, stopping the Docker containers or subprocesses they
+// own. It is a no-op when no engine is wired (the in-memory default), and is
+// safe to call more than once, since engine Close is idempotent.
+func (p *Provider) Close() error {
+	var errs []error
+
+	for _, c := range p.engineClosers {
+		if err := c.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	return errors.Join(errs...)
+}
+
+// SnapshotServices returns the provider's services that support identity-
+// preserving snapshotting, keyed by a stable lowercased field-name service key
+// (e.g. "gcs", "firestore", "compute"). persist iterates this map, so the
+// persisted surface automatically tracks whichever services implement
+// snapshot.Snapshottable: no hand-kept registry to drift.
+func (p *Provider) SnapshotServices() map[string]snapshot.Snapshottable {
+	return snapshot.Discover(p)
 }
 
 // gcpRelationalDiscovery fans GCP's relational mocks (Cloud SQL instances and

@@ -40,6 +40,11 @@ const (
 	aes256Bytes      = 32
 	aes128Bytes      = 16
 	maxRandomBytes   = 1024
+	// maxPlaintextBytes is the KMS Encrypt Plaintext length constraint: real
+	// KMS caps a single Encrypt at 4096 bytes (the SYMMETRIC_DEFAULT limit) and
+	// rejects anything larger with ValidationException. Larger payloads must use
+	// envelope encryption via GenerateDataKey.
+	maxPlaintextBytes = 4096
 )
 
 func isAsymmetricSpec(spec string) bool {
@@ -67,7 +72,7 @@ func generateAsymmetric(spec string) (crypto.PrivateKey, error) {
 
 // canonicalContext renders the encryption context as deterministic AEAD
 // additional data. Each key and value is length-prefixed (not delimited by a
-// separator) so distinct contexts can never collide into the same AAD — e.g.
+// separator) so distinct contexts can never collide into the same AAD, e.g.
 // {"a=b":"c"} and {"a":"b=c"} produce different bytes, unlike a naive "k=v;"
 // join.
 func canonicalContext(ctx map[string]string) []byte {
@@ -110,14 +115,14 @@ func encodeBlob(magic byte, keyID string, body []byte) []byte {
 func decodeBlob(blob []byte) (magic byte, keyID string, body []byte, err error) {
 	const header = 3
 	if len(blob) < header {
-		return 0, "", nil, errors.New(errors.InvalidArgument, "malformed ciphertext blob")
+		return 0, "", nil, driver.ErrInvalidCiphertext
 	}
 
 	magic = blob[0]
 	idLen := int(binary.BigEndian.Uint16(blob[1:header]))
 
 	if len(blob) < header+idLen {
-		return 0, "", nil, errors.New(errors.InvalidArgument, "malformed ciphertext blob")
+		return 0, "", nil, driver.ErrInvalidCiphertext
 	}
 
 	keyID = string(blob[header : header+idLen])
@@ -143,12 +148,20 @@ func symmetricGCM(material []byte) (cipher.AEAD, error) {
 // requireUsable reports whether a key may be used for a cryptographic
 // operation, returning the sentinel that maps to the precise KMS exception:
 // Disabled → DisabledException, any other non-Enabled state → KMSInvalidState.
-func requireUsable(kd *keyData) error {
+func (m *Mock) requireUsable(kd *keyData) error {
+	// A key in a custom key store whose store is not CONNECTED is Unavailable
+	// whatever its stored state (bar PendingDeletion), and KMS fails crypto on
+	// it with KMSInvalidStateException "<key ARN> is unavailable".
+	if m.keyUnavailable(kd) {
+		return driver.WithMessage(driver.ErrKeyInvalidState, "%s is unavailable", kd.meta.ARN)
+	}
+
 	switch kd.meta.KeyState {
 	case driver.StateEnabled:
 		return nil
 	case driver.StateDisabled:
-		return driver.ErrKeyDisabled
+		// Real KMS names the key: "<key ARN> is disabled."
+		return driver.WithMessage(driver.ErrKeyDisabled, "%s is disabled.", kd.meta.ARN)
 	default:
 		return driver.ErrKeyInvalidState
 	}
@@ -165,12 +178,20 @@ func (m *Mock) Encrypt(_ context.Context, in driver.EncryptInput) (*driver.Encry
 	kd.mu.RLock()
 	defer kd.mu.RUnlock()
 
-	if uerr := requireUsable(kd); uerr != nil {
+	if uerr := m.requireUsable(kd); uerr != nil {
 		return nil, uerr
 	}
 
 	if kd.meta.KeyUsage != driver.UsageEncryptDecrypt {
 		return nil, driver.ErrInvalidKeyUsage
+	}
+
+	// Real KMS enforces the Plaintext length constraint server-side: a single
+	// Encrypt accepts at most 4096 bytes, rejecting larger input with
+	// ValidationException instead of silently sealing it.
+	if len(in.Plaintext) > maxPlaintextBytes {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"plaintext exceeds the %d-byte Encrypt limit; use GenerateDataKey for larger data", maxPlaintextBytes)
 	}
 
 	if priv, ok := kd.privKey.(*rsa.PrivateKey); ok {
@@ -233,38 +254,91 @@ func rsaAlgOrDefault(alg string) string {
 	return driver.EncRSAOAEPSHA256
 }
 
-// Decrypt decrypts a ciphertext blob. The blob is self-describing, so KeyID is
-// optional for symmetric keys but validated when supplied.
+// Decrypt decrypts a ciphertext blob. A self-describing wrapped blob (the
+// emulator's own symmetric AES-GCM or RSA output) names its own key and
+// decrypts without a KeyId. Raw RSA-OAEP ciphertext produced offline from a
+// downloaded public key (see GetPublicKey) carries no envelope, so it is
+// decrypted via the asymmetric fallback using the explicit KeyId, matching
+// real KMS, where asymmetric Decrypt requires the key identifier.
 func (m *Mock) Decrypt(_ context.Context, in driver.DecryptInput) (*driver.DecryptOutput, error) {
-	magic, keyID, body, err := decodeBlob(in.CiphertextBlob)
-	if err != nil {
-		return nil, err
+	if out, matched, err := m.decryptWrapped(in); matched {
+		return out, err
+	}
+
+	return m.decryptRawAsymmetric(in)
+}
+
+// decryptWrapped handles the self-describing blob format. matched is true when
+// the blob is one of the emulator's recognized wrapped blobs for a known key,
+// in which case the returned error (if any) is authoritative; matched is false
+// when the input is not such a blob, so the caller can try the raw-asymmetric
+// path instead.
+func (m *Mock) decryptWrapped(in driver.DecryptInput) (out *driver.DecryptOutput, matched bool, err error) {
+	magic, keyID, body, derr := decodeBlob(in.CiphertextBlob)
+	if derr != nil || (magic != blobMagicGCM && magic != blobMagicRSAOAEP) {
+		return nil, false, nil
+	}
+
+	kd, ok := m.keys.Get(keyID)
+	if !ok {
+		return nil, false, nil
 	}
 
 	if in.KeyID != "" {
 		resolved, rerr := m.resolveKeyID(in.KeyID)
 		if rerr != nil {
-			return nil, rerr
+			return nil, true, rerr
 		}
 
 		if resolved != keyID {
-			return nil, driver.ErrIncorrectKey
+			return nil, true, driver.ErrIncorrectKey
 		}
-	}
-
-	kd, ok := m.keys.Get(keyID)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "key %q not found", keyID)
 	}
 
 	kd.mu.RLock()
 	defer kd.mu.RUnlock()
 
-	if uerr := requireUsable(kd); uerr != nil {
-		return nil, uerr
+	if uerr := m.requireUsable(kd); uerr != nil {
+		return nil, true, uerr
 	}
 
 	pt, alg, err := decryptBody(kd, magic, body, in.EncryptionContext)
+	if err != nil {
+		return nil, true, err
+	}
+
+	return &driver.DecryptOutput{KeyID: kd.meta.KeyID, Plaintext: pt, EncryptionAlgorithm: alg}, true, nil
+}
+
+// decryptRawAsymmetric decrypts raw RSA-OAEP ciphertext (no envelope) under the
+// asymmetric key named by KeyId. A missing/symmetric/non-RSA key yields the same
+// InvalidCiphertext/InvalidKeyUsage errors real KMS returns.
+func (m *Mock) decryptRawAsymmetric(in driver.DecryptInput) (*driver.DecryptOutput, error) {
+	if in.KeyID == "" {
+		return nil, driver.ErrInvalidCiphertext
+	}
+
+	kd, err := m.getKey(in.KeyID)
+	if err != nil {
+		return nil, err
+	}
+
+	kd.mu.RLock()
+	defer kd.mu.RUnlock()
+
+	if uerr := m.requireUsable(kd); uerr != nil {
+		return nil, uerr
+	}
+
+	if _, ok := kd.privKey.(*rsa.PrivateKey); !ok {
+		return nil, driver.ErrInvalidCiphertext
+	}
+
+	if kd.meta.KeyUsage != driver.UsageEncryptDecrypt {
+		return nil, driver.ErrInvalidKeyUsage
+	}
+
+	pt, alg, err := decryptRSA(kd, in.CiphertextBlob)
 	if err != nil {
 		return nil, err
 	}
@@ -424,8 +498,8 @@ func (m *Mock) GenerateDataKeyWithoutPlaintext(
 
 // GenerateRandom returns cryptographically random bytes.
 func (*Mock) GenerateRandom(_ context.Context, numberOfBytes int32) ([]byte, error) {
-	if numberOfBytes <= 0 || numberOfBytes > maxRandomBytes {
-		return nil, errors.New(errors.InvalidArgument, "NumberOfBytes must be 1-1024")
+	if err := validateRandomBytes(numberOfBytes); err != nil {
+		return nil, err
 	}
 
 	buf := make([]byte, numberOfBytes)
@@ -434,4 +508,12 @@ func (*Mock) GenerateRandom(_ context.Context, numberOfBytes int32) ([]byte, err
 	}
 
 	return buf, nil
+}
+
+func validateRandomBytes(numberOfBytes int32) error {
+	if numberOfBytes <= 0 || numberOfBytes > maxRandomBytes {
+		return errors.New(errors.InvalidArgument, "NumberOfBytes must be 1-1024")
+	}
+
+	return nil
 }

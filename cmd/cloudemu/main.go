@@ -1,7 +1,7 @@
 // Command cloudemu runs the in-memory cloud emulator as a long-lived,
 // out-of-process HTTP server. Point real AWS, Azure, and GCP SDK clients at
 // the printed endpoints and they talk to cloudemu over the network exactly as
-// they would to the real cloud — no code changes, no accounts, no Docker.
+// they would to the real cloud: no code changes, no accounts, no Docker.
 //
 // This is purely additive: the in-process test-double API
 // (cloudemu.NewAWS(), server/*.New(Drivers{...})) is unchanged.
@@ -12,7 +12,7 @@ import (
 	"os"
 )
 
-const usage = `cloudemu — in-memory AWS/Azure/GCP emulator
+const usage = `cloudemu: in-memory AWS/Azure/GCP emulator
 
 Usage:
   cloudemu start [flags]     Start the emulator in the background (accepts serve flags)
@@ -23,6 +23,8 @@ Usage:
   cloudemu snapshot ...      Save/load/list/delete named state snapshots
   cloudemu net ...           Check network reachability (can-connect, trace)
   cloudemu cost              Estimate the monthly cost of the current resources
+  cloudemu env               Print shell exports to point SDKs/CLIs at a running server
+  cloudemu doctor            Preflight check: version, default ports free, docker
   cloudemu serve [flags]     Run the server in the foreground (see: cloudemu serve -h)
   cloudemu version           Print the version
   cloudemu help              Show this message
@@ -42,11 +44,18 @@ const (
 	cmdSnapshot = "snapshot"
 	cmdNet      = "net"
 	cmdCost     = "cost"
+	cmdEnv      = "env"
+	cmdDoctor   = "doctor"
 )
 
-// version is overridable at build time with
-// -ldflags "-X main.version=vX.Y.Z".
-var version = "dev"
+// Build metadata, overridden at release time by GoReleaser ldflags
+// (-X main.version=... etc.); the defaults apply to `go run` and dev builds.
+var (
+	version = "dev"
+	commit  = "none"
+	date    = "unknown"
+	builtBy = "unknown"
+)
 
 func main() {
 	if len(os.Args) < 2 {
@@ -80,8 +89,18 @@ func main() {
 			fmt.Fprintln(os.Stderr, "cloudemu:", err)
 			os.Exit(1)
 		}
+	case cmdEnv:
+		if err := runEnv(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cloudemu:", err)
+			os.Exit(1)
+		}
+	case cmdDoctor:
+		if err := runDoctor(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "cloudemu:", err)
+			os.Exit(1)
+		}
 	case "version", "-v", "--version":
-		fmt.Println("cloudemu", version)
+		fmt.Printf("cloudemu %s (commit %s, built %s by %s)\n", version, commit, date, builtBy)
 	case "help", "-h", "--help":
 		fmt.Print(usage)
 	default:

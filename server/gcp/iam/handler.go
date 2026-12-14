@@ -5,20 +5,22 @@
 //
 // MVP coverage (v1 REST):
 //
-//	POST   /v1/projects/{p}/serviceAccounts                                       — Create SA
-//	GET    /v1/projects/{p}/serviceAccounts/{email}                               — Get SA
-//	GET    /v1/projects/{p}/serviceAccounts                                       — List SAs
-//	DELETE /v1/projects/{p}/serviceAccounts/{email}                               — Delete SA
-//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               — Update SA
-//	POST   /v1/projects/{p}/serviceAccounts/{email}/keys                          — Create key
-//	GET    /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  — Get key
-//	GET    /v1/projects/{p}/serviceAccounts/{email}/keys                          — List keys
-//	DELETE /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  — Delete key
-//	POST   /v1/projects/{p}/roles                                                 — Create role
-//	GET    /v1/projects/{p}/roles/{roleId}                                        — Get role
-//	GET    /v1/projects/{p}/roles                                                 — List roles
-//	DELETE /v1/projects/{p}/roles/{roleId}                                        — Delete role
-//	PATCH  /v1/projects/{p}/roles/{roleId}                                        — Update role
+//	POST   /v1/projects/{p}/serviceAccounts                                       : Create SA
+//	GET    /v1/projects/{p}/serviceAccounts/{email}                               : Get SA
+//	GET    /v1/projects/{p}/serviceAccounts                                       : List SAs
+//	DELETE /v1/projects/{p}/serviceAccounts/{email}                               : Delete SA
+//	PATCH  /v1/projects/{p}/serviceAccounts/{email}                               : Update SA
+//	POST   /v1/projects/{p}/serviceAccounts/{email}/keys                          : Create key
+//	GET    /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  : Get key
+//	GET    /v1/projects/{p}/serviceAccounts/{email}/keys                          : List keys
+//	DELETE /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}                  : Delete key
+//	POST   /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}:disable          : Disable key
+//	POST   /v1/projects/{p}/serviceAccounts/{email}/keys/{keyId}:enable           : Enable key
+//	POST   /v1/projects/{p}/roles                                                 : Create role
+//	GET    /v1/projects/{p}/roles/{roleId}                                        : Get role
+//	GET    /v1/projects/{p}/roles                                                 : List roles
+//	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
+//	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
 // All state lives in the shared iamdriver.IAM:
 //
@@ -29,7 +31,7 @@
 //     AccessKeyID == key id).
 //
 // Resource-level IAM policy bindings (getIamPolicy / setIamPolicy on
-// projects, buckets, etc.) are out of scope — those live on individual
+// projects, buckets, etc.) are out of scope, those live on individual
 // resources, not on iam.googleapis.com itself.
 package iam
 
@@ -38,42 +40,77 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
 	pathPrefix         = "/v1/projects/"
+	orgPathPrefix      = "/v1/organizations/"
 	serviceAccountsSeg = "serviceAccounts"
 	rolesSeg           = "roles"
 	keysSeg            = "keys"
+
+	undeleteVerb = "undelete"
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 //
-// Service-account resource policies and the enabled/disabled bit have no place
-// in the portable IAM driver, so they're tracked here keyed by SA email.
+// Service-account resource policies, the enabled/disabled bit, per-key
+// disabled bit, policy etag versions and soft-deleted resources have no
+// place in the portable IAM driver, so they're tracked here keyed by SA
+// email / role id / key id. The driver hard-deletes, so undelete is served
+// from these local tombstones.
 type Handler struct {
 	iam iamdriver.IAM
 
-	mu       sync.RWMutex
-	saPolicy map[string]*iamPolicy // SA email -> resource policy
-	disabled map[string]bool       // SA email -> disabled
+	mu            sync.RWMutex
+	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
+	policyVersion map[string]int          // SA email -> monotonic policy etag version
+	disabled      map[string]bool         // SA email -> disabled
+	keyDisabled   map[string]bool         // key id -> disabled
+	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
+	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
+}
+
+// deletedSA is a tombstone captured at delete time so undelete can restore the
+// account with the same project, metadata and disabled bit.
+type deletedSA struct {
+	project     string
+	displayName string
+	description string
+	disabled    bool
+}
+
+// deletedRole is a tombstone for a soft-deleted custom role.
+type deletedRole struct {
+	project string
+	props   roleProps
 }
 
 // New returns an IAM handler backed by drv.
 func New(drv iamdriver.IAM) *Handler {
 	return &Handler{
-		iam:      drv,
-		saPolicy: make(map[string]*iamPolicy),
-		disabled: make(map[string]bool),
+		iam:           drv,
+		saPolicy:      make(map[string]*iamPolicy),
+		policyVersion: make(map[string]int),
+		disabled:      make(map[string]bool),
+		keyDisabled:   make(map[string]bool),
+		deletedSA:     make(map[string]*deletedSA),
+		deletedRole:   make(map[string]*deletedRole),
 	}
 }
 
 // Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
 // path. The catch-all match is safe because the GCP server registers more
-// specific handlers (compute, networks, gcs, …) ahead of this one — there's
+// specific handlers (compute, networks, gcs, …) ahead of this one. There's
 // no other IAM handler in the GCP namespace that this would shadow.
 func (*Handler) Matches(r *http.Request) bool {
+	if tail, ok := strings.CutPrefix(r.URL.Path, orgPathPrefix); ok {
+		parts := strings.SplitN(tail, "/", 3) //nolint:mnd // {o}/roles[/…]
+		return len(parts) >= 2 && stripVerb(parts[1]) == rolesSeg
+	}
+
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -102,7 +139,11 @@ type route struct {
 // parseRoute splits the URL after /v1/projects/. Returns ok=false if the
 // shape doesn't match what the IAM v1 SDK emits.
 func parseRoute(urlPath string) (route, bool) {
-	tail := strings.TrimPrefix(urlPath, pathPrefix)
+	tail, org := strings.CutPrefix(urlPath, orgPathPrefix)
+	if !org {
+		tail = strings.TrimPrefix(urlPath, pathPrefix)
+	}
+
 	tail = strings.TrimRight(tail, "/")
 
 	// GCP one-off methods are POSTs to "…/{resource}:method". Split the trailing
@@ -120,6 +161,16 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	r := route{project: parts[0], kind: parts[1], verb: verb}
+
+	// Organization custom roles live in their own scope; an organization has
+	// no service accounts.
+	if org {
+		if r.kind != rolesSeg {
+			return route{}, false
+		}
+
+		r.project = orgScope(parts[0])
+	}
 
 	if len(parts) >= 3 { //nolint:mnd // optional resource name segment
 		r.name = parts[2]
@@ -144,6 +195,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+
 	switch rt.kind {
 	case serviceAccountsSeg:
 		h.routeServiceAccounts(w, r, &rt)
@@ -158,8 +211,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // routeServiceAccounts dispatches the /serviceAccounts/* surface.
 func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, rt *route) {
 	// One-off ":method" calls (getIamPolicy, signBlob, …) are POSTs on a
-	// specific service account.
-	if rt.verb != "" && rt.name != "" {
+	// specific service account. A verb on a keys sub-resource (…/keys/{id}:disable)
+	// parses into the same rt.verb + rt.name shape but must be routed to the
+	// key-level dispatch below instead, so this only fires when there's no
+	// sub-resource in play.
+	if rt.verb != "" && rt.name != "" && rt.subKind == "" {
 		h.routeSAVerb(w, r, rt)
 		return
 	}
@@ -167,28 +223,10 @@ func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, r
 	switch {
 	// Collection: POST create, GET list.
 	case rt.name == "":
-		switch r.Method {
-		case http.MethodPost:
-			h.createServiceAccount(w, r, rt.project)
-		case http.MethodGet:
-			h.listServiceAccounts(w, r, rt.project)
-		default:
-			writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
-				"unsupported verb on serviceAccounts collection: "+r.Method)
-		}
+		h.routeServiceAccountsCollection(w, r, rt.project)
 	// Single SA: GET / DELETE / PATCH.
 	case rt.subKind == "":
-		switch r.Method {
-		case http.MethodGet:
-			h.getServiceAccount(w, r, rt.project, rt.name)
-		case http.MethodDelete:
-			h.deleteServiceAccount(w, r, rt.name)
-		case http.MethodPatch:
-			h.updateServiceAccount(w, r, rt.project, rt.name)
-		default:
-			writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
-				"unsupported verb on serviceAccount: "+r.Method)
-		}
+		h.routeSingleServiceAccount(w, r, rt)
 	// SA keys sub-resource.
 	case rt.subKind == keysSeg:
 		h.routeServiceAccountKeys(w, r, rt)
@@ -198,7 +236,42 @@ func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, r
 	}
 }
 
+// routeServiceAccountsCollection dispatches the /serviceAccounts collection
+// endpoint: POST create, GET list.
+func (h *Handler) routeServiceAccountsCollection(w http.ResponseWriter, r *http.Request, project string) {
+	switch r.Method {
+	case http.MethodPost:
+		h.createServiceAccount(w, r, project)
+	case http.MethodGet:
+		h.listServiceAccounts(w, r, project)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
+			"unsupported verb on serviceAccounts collection: "+r.Method)
+	}
+}
+
+// routeSingleServiceAccount dispatches GET / DELETE / PATCH on one SA.
+func (h *Handler) routeSingleServiceAccount(w http.ResponseWriter, r *http.Request, rt *route) {
+	switch r.Method {
+	case http.MethodGet:
+		h.getServiceAccount(w, r, rt.project, rt.name)
+	case http.MethodDelete:
+		h.deleteServiceAccount(w, r, rt.name)
+	case http.MethodPatch:
+		h.updateServiceAccount(w, r, rt.project, rt.name)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
+			"unsupported verb on serviceAccount: "+r.Method)
+	}
+}
+
 func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request, rt *route) {
+	// One-off ":method" calls (disable, enable) are POSTs on a specific key.
+	if rt.verb != "" && rt.subName != "" {
+		h.routeKeyVerb(w, r, rt)
+		return
+	}
+
 	switch rt.subName {
 	case "":
 		switch r.Method {
@@ -224,6 +297,13 @@ func (h *Handler) routeServiceAccountKeys(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) routeRoles(w http.ResponseWriter, r *http.Request, rt *route) {
+	// One-off ":method" calls on a specific role (undelete) are POSTs. Route
+	// them before the plain method switch, which is otherwise verb-blind.
+	if rt.verb != "" && rt.name != "" {
+		h.routeRoleVerb(w, r, rt)
+		return
+	}
+
 	switch rt.name {
 	case "":
 		switch r.Method {
@@ -248,4 +328,60 @@ func (h *Handler) routeRoles(w http.ResponseWriter, r *http.Request, rt *route) 
 				"unsupported verb on role: "+r.Method)
 		}
 	}
+}
+
+// routeRoleVerb dispatches one-off ":method" calls on a specific role. The
+// only such method is undelete, always a POST.
+func (h *Handler) routeRoleVerb(w http.ResponseWriter, r *http.Request, rt *route) {
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed",
+			"method "+rt.verb+" requires POST")
+
+		return
+	}
+
+	if rt.verb == undeleteVerb {
+		h.undeleteRole(w, r, rt.project, rt.name)
+
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "notFound", "unknown method: "+rt.verb)
+}
+
+// orgScopePrefix marks the role scope of an organization. A colon never occurs
+// in a project id, so an organization scope cannot collide with a project.
+const orgScopePrefix = "organizations:"
+
+// orgScope is the role scope of organization org.
+func orgScope(org string) string { return orgScopePrefix + org }
+
+// roleParent is the resource-name parent of a role scope: "organizations/{o}"
+// for an organization scope, else "projects/{p}".
+func roleParent(scope string) string {
+	if org, ok := strings.CutPrefix(scope, orgScopePrefix); ok {
+		return "organizations/" + org
+	}
+
+	return "projects/" + scope
+}
+
+// roleScopeOf returns the scope a custom role name ("projects/{p}/roles/{id}"
+// or "organizations/{o}/roles/{id}") lives in, or "" for any other name.
+func roleScopeOf(roleName string) string {
+	if rest, ok := strings.CutPrefix(roleName, "organizations/"); ok {
+		if org, _, found := strings.Cut(rest, "/"); found && org != "" {
+			return orgScope(org)
+		}
+
+		return ""
+	}
+
+	return projectctx.FromPath(roleName)
+}
+
+// stripVerb drops a trailing ":method" from a path segment.
+func stripVerb(seg string) string {
+	name, _, _ := strings.Cut(seg, ":")
+	return name
 }

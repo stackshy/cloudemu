@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -39,13 +40,21 @@ const (
 	defaultDatabaseVersion = "POSTGRES_15"
 	defaultCPUCount        = 2
 	metricsNamespace       = "alloydb.googleapis.com"
-	cpuMetricRunning       = 0.25 // GCP reports CPU as a 0.0–1.0 fraction.
+	cpuMetricRunning       = 0.25 // GCP reports CPU as a fraction between 0.0 and 1.0.
 	connRunning            = 5.0
+
+	// syntheticInstanceIP is the ipAddress reported when no real database engine
+	// backs the instance, preserving the historical behavior of always surfacing
+	// an IP. When an engine is wired in, provisionInstanceEngine overrides it with
+	// the real reachable host.
+	syntheticInstanceIP = "10.0.0.2"
 
 	// Instance types.
 	instanceTypePrimary   = "PRIMARY"
 	instanceTypeReadPool  = "READ_POOL"
 	instanceTypeSecondary = "SECONDARY"
+
+	availabilityZonal = "ZONAL"
 
 	// Cluster types.
 	clusterTypePrimary   = "PRIMARY"
@@ -64,6 +73,16 @@ type clusterExtra struct {
 	ContinuousBackup       bool
 	MaintenanceDay         string
 	PrimaryCluster         string // source cluster name, for a SECONDARY cluster
+	// DisplayName is the caller-supplied display name (empty when unset); real
+	// AlloyDB echoes only what the caller sent, never the id.
+	DisplayName string
+	// Location is the region the cluster was created in; empty (a cluster from
+	// the portable API or an older snapshot) means the default region.
+	Location         string
+	AllocatedIPRange string
+	// UpdatedAt is the last-modification time; zero until the first modify, in
+	// which case the cluster's CreatedAt stands in as the update time.
+	UpdatedAt time.Time
 }
 
 // instanceExtra holds AlloyDB instance attributes that don't map onto the
@@ -75,6 +94,9 @@ type instanceExtra struct {
 	AvailabilityType string
 	IPAddress        string
 	GceZone          string
+	// UpdatedAt is the last-modification time; zero until the first modify, in
+	// which case the instance's CreatedAt stands in as the update time.
+	UpdatedAt time.Time
 }
 
 // backupExtra holds AlloyDB backup attributes beyond the portable
@@ -102,6 +124,12 @@ type Mock struct {
 	instanceExtra map[string]instanceExtra
 	backupExtra   map[string]backupExtra
 
+	// initialPasswords remembers each cluster's initial-user password (guarded by
+	// mu) so its instances can provision a real database against a configured
+	// DatabaseEngine. The emulator enforces no auth, so this is local state, not a
+	// secret store; it is never logged.
+	initialPasswords map[string]string
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 }
@@ -109,15 +137,16 @@ type Mock struct {
 // New creates a new AlloyDB mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		clusters:      memstore.New[rdsdriver.Cluster](),
-		instances:     memstore.New[rdsdriver.Instance](),
-		backups:       memstore.New[rdsdriver.ClusterSnapshot](),
-		databases:     memstore.New[rdsdriver.Database](),
-		users:         memstore.New[rdsdriver.User](),
-		clusterExtra:  make(map[string]clusterExtra),
-		instanceExtra: make(map[string]instanceExtra),
-		backupExtra:   make(map[string]backupExtra),
-		opts:          opts,
+		clusters:         memstore.New[rdsdriver.Cluster](),
+		instances:        memstore.New[rdsdriver.Instance](),
+		backups:          memstore.New[rdsdriver.ClusterSnapshot](),
+		databases:        memstore.New[rdsdriver.Database](),
+		users:            memstore.New[rdsdriver.User](),
+		clusterExtra:     make(map[string]clusterExtra),
+		instanceExtra:    make(map[string]instanceExtra),
+		backupExtra:      make(map[string]backupExtra),
+		initialPasswords: make(map[string]string),
+		opts:             opts,
 	}
 }
 
@@ -133,15 +162,33 @@ func (m *Mock) Region() string {
 }
 
 func (m *Mock) clusterName(id string) string {
-	return fmt.Sprintf("projects/%s/locations/%s/clusters/%s", m.opts.ProjectID, m.opts.Region, id)
+	return m.clusterNameIn(m.clusterLocation(id), id)
+}
+
+func (m *Mock) clusterNameIn(location, id string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/clusters/%s", m.opts.ProjectID, location, id)
+}
+
+// clusterLocation is the region cluster id lives in. Caller holds m.mu.
+func (m *Mock) clusterLocation(id string) string {
+	return m.locationOr(m.clusterExtra[id].Location)
+}
+
+// locationOr returns loc, or the default region when loc is empty.
+func (m *Mock) locationOr(loc string) string {
+	if loc == "" {
+		return m.opts.Region
+	}
+
+	return loc
 }
 
 func (m *Mock) instanceName(cluster, instance string) string {
 	return m.clusterName(cluster) + "/instances/" + instance
 }
 
-func (m *Mock) backupName(id string) string {
-	return fmt.Sprintf("projects/%s/locations/%s/backups/%s", m.opts.ProjectID, m.opts.Region, id)
+func (m *Mock) backupName(location, id string) string {
+	return fmt.Sprintf("projects/%s/locations/%s/backups/%s", m.opts.ProjectID, location, id)
 }
 
 func instanceKey(cluster, instance string) string { return cluster + "/" + instance }
@@ -177,7 +224,7 @@ func cloneStrings(s []string) []string {
 	return append([]string(nil), s...)
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.Tags = copyTags(c.Tags)
 	c.VPCSecurityGroups = cloneStrings(c.VPCSecurityGroups)
@@ -186,7 +233,7 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	return c
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	inst.Tags = copyTags(inst.Tags)
 	inst.VPCSecurityGroups = cloneStrings(inst.VPCSecurityGroups)
@@ -195,7 +242,7 @@ func cloneInstance(inst rdsdriver.Instance) rdsdriver.Instance {
 	return inst
 }
 
-//nolint:gocritic // value copy is intentional — the result must not alias the store.
+//nolint:gocritic // value copy is intentional: the result must not alias the store.
 func cloneClusterSnapshot(s rdsdriver.ClusterSnapshot) rdsdriver.ClusterSnapshot {
 	s.Tags = copyTags(s.Tags)
 

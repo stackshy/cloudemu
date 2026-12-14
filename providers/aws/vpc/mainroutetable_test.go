@@ -85,7 +85,7 @@ func TestMainRouteTableCannotBeDeletedDirectly(t *testing.T) {
 	}
 }
 
-// It is implicit in the VPC, so it goes with the VPC — otherwise it would
+// It is implicit in the VPC, so it goes with the VPC; otherwise it would
 // strand a row nothing can address.
 func TestMainRouteTableDiesWithVPC(t *testing.T) {
 	ctx := context.Background()
@@ -144,7 +144,7 @@ func TestNonMainRouteTableIsUnaffected(t *testing.T) {
 
 // The drain a caller performs before deleting a network is only meaningful if
 // skipping it fails. Real EC2 refuses a VPC delete while an interface is still
-// attached, and accepting it here would let a broken drain pass unnoticed —
+// attached, and accepting it here would let a broken drain pass unnoticed,
 // the emulator agreeing with a caller the cloud would reject.
 func TestDeleteRefusedWhileAnInterfaceIsAttached(t *testing.T) {
 	ctx := context.Background()
@@ -156,8 +156,9 @@ func TestDeleteRefusedWhileAnInterfaceIsAttached(t *testing.T) {
 		t.Fatalf("CreateSubnet: %v", err)
 	}
 
-	// A NAT gateway holds an interface for as long as it lives.
-	if _, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: sub.ID}); err != nil {
+	// A NAT gateway holds an interface for as long as it lives. A private one
+	// needs no Elastic IP, keeping this teardown check focused on the ENI it holds.
+	if _, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: sub.ID, ConnectivityType: "private"}); err != nil {
 		t.Fatalf("CreateNATGateway: %v", err)
 	}
 
@@ -169,7 +170,7 @@ func TestDeleteRefusedWhileAnInterfaceIsAttached(t *testing.T) {
 		t.Error("vpc delete should be refused while an interface is attached")
 	}
 
-	// Draining releases the interface, and the deletes then succeed — the
+	// Draining releases the interface, and the deletes then succeed. The
 	// refusal has to be recoverable or it is just a wall.
 	enis, err := m.DescribeNetworkInterfaces(ctx, nil)
 	if err != nil {

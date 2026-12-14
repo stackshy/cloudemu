@@ -35,6 +35,64 @@ type Options struct {
 	TenancyOCID   string
 	CompartmentID string
 	Realm         string
+
+	// DatabaseEngine optionally backs relational-database instances with a real
+	// engine (opt-in). Nil (the default) keeps instances in-memory with
+	// synthetic endpoints.
+	DatabaseEngine DatabaseEngine
+
+	// CacheEngine optionally backs cache instances with a real cache server
+	// (opt-in). Nil (the default) keeps caches in-memory with synthetic
+	// endpoints.
+	CacheEngine CacheEngine
+
+	// FunctionEngine optionally executes real function code on Invoke (opt-in).
+	// Nil (the default) returns a stub payload without running any code.
+	FunctionEngine FunctionEngine
+
+	// ComputeEngine optionally backs virtual-machine instances with a real
+	// backing (opt-in). Nil (the default) keeps instances in-memory with
+	// synthetic state.
+	ComputeEngine ComputeEngine
+
+	// ContainerEngine optionally backs container workloads with real containers
+	// (opt-in). Nil (the default) keeps workloads in-memory with synthetic state.
+	ContainerEngine ContainerEngine
+
+	// StorageEngine optionally persists object-storage bytes to a real backing
+	// (opt-in). Nil (the default) keeps object bytes in-memory.
+	StorageEngine StorageEngine
+
+	// AsyncSettle, when true, makes resources report a realistic intermediate
+	// state (pending/creating/PENDING_VALIDATION/RUNNING) for a short settle
+	// window after creation before their final state. Default false, which keeps
+	// every resource reporting its terminal state immediately (the historical
+	// behavior). See internal/settle.
+	AsyncSettle bool
+
+	// EnforceAuth, when true, turns on request authentication for every provider
+	// wire server. AWS verifies the SigV4 signature on each request against a
+	// registered IAM access key (rejecting bad/missing signatures with 403) and
+	// gates JSON-RPC operations through IAM authorization. Azure validates each
+	// request's Bearer token claims (audience, expiry, principal) and rejects
+	// missing/malformed/expired/wrong-audience tokens with 401. The token
+	// signature is NOT verified, because cloudemu has no Azure AD signing key, so
+	// Azure enforcement is claims-based authentication only. See WithEnforceAuth
+	// for the exact scope and limitations. Default false, which accepts any
+	// credentials as before (the historical behavior).
+	EnforceAuth bool
+}
+
+// SettleDuration returns d when asynchronous state settling is enabled and 0
+// when it is not, so a provider can write `settle.Pending(state, now,
+// o.SettleDuration(settle.DefaultInstanceSettle))` at one call site and have the
+// window be inactive (immediate final state) unless the caller opted in.
+func (o *Options) SettleDuration(d time.Duration) time.Duration {
+	if o.AsyncSettle {
+		return d
+	}
+
+	return 0
 }
 
 // OCIRegion returns the region OCI services should use, substituting an OCI
@@ -73,10 +131,111 @@ func NewOptions(opts ...Option) *Options {
 	return o
 }
 
+// WithDatabaseEngine sets the real database engine backing relational-database
+// instances. Nil (the default) keeps the emulator in-memory.
+func WithDatabaseEngine(e DatabaseEngine) Option {
+	return func(o *Options) {
+		o.DatabaseEngine = e
+	}
+}
+
+// WithCacheEngine sets the real cache engine backing cache instances. Nil (the
+// default) keeps the emulator in-memory.
+func WithCacheEngine(e CacheEngine) Option {
+	return func(o *Options) {
+		o.CacheEngine = e
+	}
+}
+
+// WithFunctionEngine sets the real function engine that executes function code
+// on Invoke. Nil (the default) returns a stub payload without running code.
+func WithFunctionEngine(e FunctionEngine) Option {
+	return func(o *Options) {
+		o.FunctionEngine = e
+	}
+}
+
+// WithComputeEngine sets the real compute engine backing virtual-machine
+// instances. Nil (the default) keeps the emulator in-memory.
+func WithComputeEngine(e ComputeEngine) Option {
+	return func(o *Options) {
+		o.ComputeEngine = e
+	}
+}
+
+// WithContainerEngine sets the real container engine backing container
+// workloads. Nil (the default) keeps the emulator in-memory.
+func WithContainerEngine(e ContainerEngine) Option {
+	return func(o *Options) {
+		o.ContainerEngine = e
+	}
+}
+
+// WithStorageEngine sets the real storage engine that persists object-storage
+// bytes (opt-in). Nil (the default) keeps object bytes in-memory.
+func WithStorageEngine(e StorageEngine) Option {
+	return func(o *Options) {
+		o.StorageEngine = e
+	}
+}
+
 // WithClock sets the clock implementation.
 func WithClock(c Clock) Option {
 	return func(o *Options) {
 		o.Clock = c
+	}
+}
+
+// WithAsyncSettle enables realistic post-creation state settling (resources
+// report an intermediate state for a short window before their final state).
+// Off by default. Pair with a FakeClock to drive the transition deterministically
+// in tests. See internal/settle.
+func WithAsyncSettle() Option {
+	return func(o *Options) {
+		o.AsyncSettle = true
+	}
+}
+
+// WithEnforceAuth turns on request authentication for every provider wire
+// server. Off by default, which accepts any credentials (the historical
+// behavior).
+//
+// AWS: SigV4 authentication and IAM authorization. The wire server verifies
+// each request's signature against a registered IAM access key (rejecting
+// bad/missing signatures with 403) and then checks the caller's IAM policies
+// before dispatch.
+//   - Authentication scope: long-term (AKIA) access-key signatures are verified;
+//     STS temporary (ASIA) credentials are accepted without signature
+//     verification (a follow-up), and request timestamps are not checked for
+//     expiry.
+//   - Authorization scope: enforced for JSON-RPC services (DynamoDB, KMS, SQS,
+//     …), where the operation is bound to the X-Amz-Target header the dispatcher
+//     routes on. Query and REST services are authenticated only: their executed
+//     operation's IAM service cannot be soundly determined before dispatch, so
+//     action+resource authorization for them is a follow-up. Authorization is
+//     action-level (resource "*").
+//   - Foundation limitation: authorization applies only to principals that have
+//     IAM policies defined. A valid IAM user or role with NO policies is left
+//     unrestricted here (real AWS implicit-denies a policy-less principal), and
+//     the account-admin/root and ASIA bootstrap identities are always allowed.
+//
+// Azure: claims-based bearer authentication. The wire server requires an
+// "Authorization: Bearer <jwt>" on each request, validates the token's claims
+// (a well-formed three-part JWT, an accepted Azure audience, an un-expired
+// "exp", and a principal claim: oid, appid/azp or sub), resolves the principal
+// onto the request context, and rejects missing/malformed/expired/wrong-audience
+// tokens with 401 InvalidAuthenticationToken.
+//   - Documented limitation: the token SIGNATURE is NOT verified. Azure tokens
+//     are signed by Azure AD's private key, which the emulator does not hold, so
+//     (unlike AWS SigV4) it cannot cryptographically verify a real Azure token.
+//     Azure enforcement therefore validates token structure and claims only;
+//     signature verification / emulator-issued tokens are a possible later
+//     enhancement.
+//   - This is authentication only. Azure RBAC (role-assignment) authorization is
+//     a follow-up.
+func WithEnforceAuth() Option {
+	return func(o *Options) {
+		o.EnforceAuth = true
 	}
 }
 

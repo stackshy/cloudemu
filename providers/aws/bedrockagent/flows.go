@@ -12,14 +12,19 @@ import (
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
 func (m *Mock) CreateFlow(_ context.Context, cfg driver.FlowConfig) (*driver.Flow, error) {
-	switch {
-	case cfg.Name == "":
-		return nil, errors.New(errors.InvalidArgument, "name is required")
-	case cfg.ExecutionRoleArn == "":
-		return nil, errors.New(errors.InvalidArgument, "executionRoleArn is required")
+	if err := validateFlow(cfg); err != nil {
+		return nil, err
 	}
 
-	id := idgen.GenerateID("FLOW")
+	if err := validateTags(cfg.Tags); err != nil {
+		return nil, err
+	}
+
+	id, err := newID(m.flows)
+	if err != nil {
+		return nil, err
+	}
+
 	now := m.now()
 	flow := &driver.Flow{
 		ID:                       id,
@@ -35,6 +40,7 @@ func (m *Mock) CreateFlow(_ context.Context, cfg driver.FlowConfig) (*driver.Flo
 		UpdatedAt:                now,
 	}
 	m.flows.Set(id, flow)
+	m.putTags(flow.ARN, cfg.Tags)
 
 	result := cloneFlow(flow)
 
@@ -43,6 +49,8 @@ func (m *Mock) CreateFlow(_ context.Context, cfg driver.FlowConfig) (*driver.Flo
 
 // GetFlow returns a flow by identifier.
 func (m *Mock) GetFlow(_ context.Context, id string) (*driver.Flow, error) {
+	id = resourceID(id, "flow/")
+
 	flow, ok := m.flows.Get(id)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "flow %q not found", id)
@@ -53,8 +61,8 @@ func (m *Mock) GetFlow(_ context.Context, id string) (*driver.Flow, error) {
 	return &result, nil
 }
 
-// ListFlows lists all flows.
-func (m *Mock) ListFlows(_ context.Context) ([]driver.Flow, error) {
+// ListFlows lists one page of flows.
+func (m *Mock) ListFlows(_ context.Context, page driver.Page) ([]driver.Flow, string, error) {
 	all := m.flows.SortedValues()
 	out := make([]driver.Flow, 0, len(all))
 
@@ -62,21 +70,30 @@ func (m *Mock) ListFlows(_ context.Context) ([]driver.Flow, error) {
 		out = append(out, cloneFlow(f))
 	}
 
-	return out, nil
+	return paginate(out, page)
 }
 
 // UpdateFlow updates a flow's mutable fields, resetting it to NotPrepared.
 //
 //nolint:gocritic // cfg matches the driver interface signature; copied once on entry.
 func (m *Mock) UpdateFlow(_ context.Context, id string, cfg driver.FlowConfig) (*driver.Flow, error) {
+	id = resourceID(id, "flow/")
+
+	if err := validateFlow(cfg); err != nil {
+		return nil, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	flow, ok := m.flows.Get(id)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "flow %q not found", id)
 	}
 
 	updated := *flow
-	updated.Name = orDefault(cfg.Name, flow.Name)
-	updated.ExecutionRoleArn = orDefault(cfg.ExecutionRoleArn, flow.ExecutionRoleArn)
+	updated.Name = cfg.Name
+	updated.ExecutionRoleArn = cfg.ExecutionRoleArn
 	updated.Description = cfg.Description
 	updated.Status = driver.FlowNotPrepared
 	updated.UpdatedAt = m.now()
@@ -92,19 +109,33 @@ func (m *Mock) UpdateFlow(_ context.Context, id string, cfg driver.FlowConfig) (
 	return &result, nil
 }
 
-// DeleteFlow deletes a flow and returns its identifier.
+// DeleteFlow deletes a flow, its versions and aliases and their tags, and
+// returns its identifier.
 func (m *Mock) DeleteFlow(_ context.Context, id string) (string, error) {
-	if !m.flows.Has(id) {
+	id = resourceID(id, "flow/")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	flow, ok := m.flows.Get(id)
+	if !ok {
 		return "", errors.Newf(errors.NotFound, "flow %q not found", id)
 	}
 
 	m.flows.Delete(id)
+	m.dropTags(flow.ARN)
+	m.deleteFlowChildren(id)
 
 	return id, nil
 }
 
 // PrepareFlow prepares a flow, transitioning it to Prepared.
 func (m *Mock) PrepareFlow(_ context.Context, id string) (*driver.Flow, error) {
+	id = resourceID(id, "flow/")
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	flow, ok := m.flows.Get(id)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "flow %q not found", id)
@@ -118,6 +149,18 @@ func (m *Mock) PrepareFlow(_ context.Context, id string) (*driver.Flow, error) {
 	result := cloneFlow(&updated)
 
 	return &result, nil
+}
+
+// validateFlow checks the members CreateFlow and UpdateFlow require.
+//
+//nolint:gocritic // cfg matches the driver interface signature.
+func validateFlow(cfg driver.FlowConfig) error {
+	var v violations
+
+	v.required("name", cfg.Name == "")
+	v.required("executionRoleArn", cfg.ExecutionRoleArn == "")
+
+	return v.err()
 }
 
 // cloneFlow returns a value copy whose Definition does not alias the stored

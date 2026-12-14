@@ -2,6 +2,7 @@
 package memstore
 
 import (
+	"encoding/json"
 	"sort"
 	"sync"
 )
@@ -109,6 +110,31 @@ func (s *Store[V]) Update(key string, fn func(V) V) bool {
 	return true
 }
 
+// UpdateOrDelete atomically applies fn to the value at key under the store
+// lock, so the decision and the resulting mutation cannot be split by a
+// concurrent writer. fn returns the replacement value and a keep flag: when keep
+// is false the key is removed, otherwise the returned value is stored. Returns
+// false if the key does not exist (fn is not called). This is the compare-and-
+// act primitive for "delete this entry only if it still satisfies a predicate",
+// where a plain Get-then-Delete would race.
+func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	v, ok := s.items[key]
+	if !ok {
+		return false
+	}
+
+	if nv, keep := fn(v); keep {
+		s.items[key] = nv
+	} else {
+		delete(s.items, key)
+	}
+
+	return true
+}
+
 // SetIfAbsent stores a value only if the key does not already exist. Returns true if set.
 func (s *Store[V]) SetIfAbsent(key string, value V) bool {
 	s.mu.Lock()
@@ -145,6 +171,32 @@ func (s *Store[V]) Filter(fn func(key string, value V) bool) map[string]V {
 	}
 
 	return result
+}
+
+// Snapshot serializes the whole store as a JSON object keyed by id
+// (map[string]V), so a restore can reinstate every value under its exact key.
+// Identity is preserved: the keys are the resource ids and round-trip unchanged.
+// V must be JSON-serializable for the dump to be lossless: a value type with
+// unexported data fields needs an exported snapshot form or custom JSON methods.
+func (s *Store[V]) Snapshot() ([]byte, error) {
+	return json.Marshal(s.All())
+}
+
+// LoadSnapshot restores a store from Snapshot's output, Set-ing each value under
+// the same key it was dumped with, so ids and any id-string cross-references
+// survive. It merges onto whatever the store already holds (a fresh store is
+// empty), leaving existing unrelated keys untouched.
+func (s *Store[V]) LoadSnapshot(data []byte) error {
+	var items map[string]V
+	if err := json.Unmarshal(data, &items); err != nil {
+		return err
+	}
+
+	for k, v := range items {
+		s.Set(k, v)
+	}
+
+	return nil
 }
 
 // SortedValues returns the values ordered by their keys. List endpoints

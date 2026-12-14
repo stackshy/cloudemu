@@ -10,6 +10,7 @@
 package eventbridge
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -70,8 +71,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.removeTargets(w, r)
 	case "ListTargetsByRule":
 		h.listTargetsByRule(w, r)
+	case "ListRuleNamesByTarget":
+		h.listRuleNamesByTarget(w, r)
+	case "PutPermission":
+		h.putPermission(w, r)
+	case "RemovePermission":
+		h.removePermission(w, r)
 	case "PutEvents":
 		h.putEvents(w, r)
+	case "TestEventPattern":
+		h.testEventPattern(w, r)
 	case "TagResource":
 		h.tagResource(w, r)
 	case "UntagResource":
@@ -79,27 +88,53 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "ListTagsForResource":
 		h.listTagsForResource(w, r)
 	default:
-		wire.WriteJSONError(w, http.StatusBadRequest,
-			"UnknownOperationException", "unknown EventBridge operation: "+op)
+		h.serveExtendedOp(w, r, op)
 	}
+}
+
+// serveExtendedOp serves the operations outside the main switch (archives,
+// replays, connections, API destinations, global endpoints and partner event
+// sources) and answers
+// UnknownOperationException for anything else.
+func (h *Handler) serveExtendedOp(w http.ResponseWriter, r *http.Request, op string) {
+	if h.serveArchiveOp(w, r, op) || h.serveConnectionOp(w, r, op) || h.serveEndpointOp(w, r, op) ||
+		h.servePartnerSourceOp(w, r, op) {
+		return
+	}
+
+	wire.WriteJSONError(w, http.StatusBadRequest,
+		"UnknownOperationException", "unknown EventBridge operation: "+op)
 }
 
 // writeErr maps canonical cloudemu errors to EventBridge JSON error responses.
 // EventBridge returns errors as HTTP 400 with a "__type" body the SDK maps to a
 // typed exception.
 func writeErr(w http.ResponseWriter, err error) {
+	// Message strips the internal "<Code>: " prefix Error() prepends, so the wire
+	// message carries only the human text. Real AWS never leaks a taxonomy name,
+	// and the deliberately-verbatim DeleteRule wording must arrive intact.
+	msg := cerrors.Message(err)
+
 	switch {
+	case errors.Is(err, ebdriver.ErrInvalidEventPattern):
+		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidEventPatternException", msg)
+	case errors.Is(err, ebdriver.ErrIllegalStatus):
+		wire.WriteJSONError(w, http.StatusBadRequest, "IllegalStatusException", msg)
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", msg)
 	case cerrors.IsAlreadyExists(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceAlreadyExistsException", msg)
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", msg)
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidStateException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidStateException", msg)
 	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
-		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "LimitExceededException", msg)
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalException", err.Error())
+		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalException", msg)
 	}
 }
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*Handler) IAMService() string { return "events" }

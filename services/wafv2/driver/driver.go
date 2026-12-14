@@ -11,6 +11,7 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // Scope values partition the WAFv2 namespace.
@@ -233,6 +234,26 @@ type WAFV2 interface {
 	DeleteAPIKey(ctx context.Context, scope, apiKey string) error
 	ListAPIKeys(ctx context.Context, scope string) ([]APIKeySummary, error)
 	GetDecryptedAPIKey(ctx context.Context, scope, apiKey string) (*APIKeySummary, error)
+
+	GetSampledRequests(ctx context.Context, in GetSampledRequestsInput) (*SampledRequests, error)
+}
+
+// GetSampledRequestsInput selects the web ACL, metric and time window to sample.
+type GetSampledRequestsInput struct {
+	WebACLARN      string
+	RuleMetricName string
+	Scope          string
+	MaxItems       int64
+	StartTime      time.Time
+	EndTime        time.Time
+}
+
+// SampledRequests is the GetSampledRequests result. The emulator evaluates no
+// traffic, so the sample is always empty; the window reflects any clamping.
+type SampledRequests struct {
+	PopulationSize int64
+	StartTime      time.Time
+	EndTime        time.Time
 }
 
 // APIKeySummary is the stored form of a WAFv2 API key. The emulator stores keys

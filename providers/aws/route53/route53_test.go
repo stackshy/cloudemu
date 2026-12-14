@@ -2,6 +2,7 @@ package route53
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,6 +34,13 @@ func TestCreateZone(t *testing.T) {
 		{name: "success", cfg: driver.ZoneConfig{Name: "example.com"}},
 		{name: "private zone", cfg: driver.ZoneConfig{Name: "internal.com", Private: true}},
 		{name: "empty name", cfg: driver.ZoneConfig{}, expectErr: true},
+		{name: "punctuation allowed", cfg: driver.ZoneConfig{Name: "foo!!.com."}},
+		{name: "space in name", cfg: driver.ZoneConfig{Name: "not a domain!!"}, expectErr: true},
+		{name: "empty label", cfg: driver.ZoneConfig{Name: "a..com"}, expectErr: true},
+		{name: "label over 63", cfg: driver.ZoneConfig{Name: strings.Repeat("a", 64) + ".com"}, expectErr: true},
+		{name: "name over 255", cfg: driver.ZoneConfig{Name: strings.Repeat("abcdefghi.", 26) + "com"}, expectErr: true},
+		{name: "leading wildcard", cfg: driver.ZoneConfig{Name: "*.example.com"}, expectErr: true},
+		{name: "non-ASCII", cfg: driver.ZoneConfig{Name: "caf\u00e9.com"}, expectErr: true},
 	}
 
 	for _, tc := range tests {
@@ -328,6 +336,46 @@ func TestWeightedRecords(t *testing.T) {
 	rec, err := m.GetRecord(ctx, z.ID, "www.example.com", "A")
 	requireNoError(t, err)
 	assertNotEmpty(t, rec.Name)
+}
+
+func TestDeleteRecordSetKeepsSiblings(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	z := createTestZone(m)
+
+	w := 10
+	for _, id := range []string{"blue", "green", "red"} {
+		_, err := m.CreateRecord(ctx, driver.RecordConfig{
+			ZoneID: z.ID, Name: "app.example.com", Type: "A",
+			TTL: 60, Values: []string{"1.1.1.1"}, Weight: &w, SetID: id,
+		})
+		requireNoError(t, err)
+	}
+
+	// Deleting one SetIdentifier must leave the other two intact.
+	requireNoError(t, m.DeleteRecordSet(ctx, z.ID, "app.example.com", "A", "green"))
+
+	records, err := m.ListRecords(ctx, z.ID)
+	requireNoError(t, err)
+
+	var setIDs []string
+
+	for i := range records {
+		if records[i].Name == "app.example.com" {
+			setIDs = append(setIDs, records[i].SetID)
+		}
+	}
+
+	assertEqual(t, 2, len(setIDs))
+
+	for _, id := range setIDs {
+		if id == "green" {
+			t.Fatalf("green survived DeleteRecordSet: %v", setIDs)
+		}
+	}
+
+	// Deleting a missing SetIdentifier is a not-found, not a silent no-op.
+	assertError(t, m.DeleteRecordSet(ctx, z.ID, "app.example.com", "A", "green"), true)
 }
 
 func TestDeleteZoneCascadesRecords(t *testing.T) {

@@ -44,8 +44,8 @@ type describeLBAttributesResponse struct {
 // modifyLoadBalancerAttributes merges the supplied attributes into whatever
 // the load balancer already carries.
 //
-// AWS treats this as a partial update — a caller enabling cross-zone must not
-// silently clear an idle timeout it set earlier — so the existing attributes
+// AWS treats this as a partial update (a caller enabling cross-zone must not
+// silently clear an idle timeout it set earlier), so the existing attributes
 // are read first and only the supplied keys are overwritten.
 func (h *Handler) modifyLoadBalancerAttributes(w http.ResponseWriter, r *http.Request) {
 	arn := r.Form.Get("LoadBalancerArn")
@@ -110,6 +110,138 @@ func (h *Handler) describeLoadBalancerAttributes(w http.ResponseWriter, r *http.
 		Result:   lbAttributesResult{Attributes: toAttributeXML(attrs)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
+}
+
+type describeTargetGroupAttributesResponse struct {
+	XMLName  xml.Name           `xml:"DescribeTargetGroupAttributesResponse"`
+	Xmlns    string             `xml:"xmlns,attr"`
+	Result   lbAttributesResult `xml:"DescribeTargetGroupAttributesResult"`
+	Metadata responseMetadata   `xml:"ResponseMetadata"`
+}
+
+type modifyTargetGroupAttributesResponse struct {
+	XMLName  xml.Name           `xml:"ModifyTargetGroupAttributesResponse"`
+	Xmlns    string             `xml:"xmlns,attr"`
+	Result   lbAttributesResult `xml:"ModifyTargetGroupAttributesResult"`
+	Metadata responseMetadata   `xml:"ResponseMetadata"`
+}
+
+// describeTargetGroupAttributes returns the target group's attribute set (ELBv2
+// defaults overlaid with any prior modifications).
+func (h *Handler) describeTargetGroupAttributes(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.lb.(lbdriver.TargetGroupAttributeStore)
+	if !ok {
+		writeUnsupported(w, "DescribeTargetGroupAttributes")
+		return
+	}
+
+	attrs, err := store.GetTargetGroupAttributes(r.Context(), r.Form.Get("TargetGroupArn"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, describeTargetGroupAttributesResponse{
+		Xmlns:    Namespace,
+		Result:   lbAttributesResult{Attributes: attributeMapToXML(attrs)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// modifyTargetGroupAttributes merges the supplied attributes into the target
+// group's set and echoes the merged result, matching ELBv2's partial-update
+// semantics.
+func (h *Handler) modifyTargetGroupAttributes(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.lb.(lbdriver.TargetGroupAttributeStore)
+	if !ok {
+		writeUnsupported(w, "ModifyTargetGroupAttributes")
+		return
+	}
+
+	merged, err := store.ModifyTargetGroupAttributes(
+		r.Context(), r.Form.Get("TargetGroupArn"), parseAttributeMembers(r))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyTargetGroupAttributesResponse{
+		Xmlns:    Namespace,
+		Result:   lbAttributesResult{Attributes: attributeMapToXML(merged)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+type describeListenerAttributesResponse struct {
+	XMLName  xml.Name           `xml:"DescribeListenerAttributesResponse"`
+	Xmlns    string             `xml:"xmlns,attr"`
+	Result   lbAttributesResult `xml:"DescribeListenerAttributesResult"`
+	Metadata responseMetadata   `xml:"ResponseMetadata"`
+}
+
+type modifyListenerAttributesResponse struct {
+	XMLName  xml.Name           `xml:"ModifyListenerAttributesResponse"`
+	Xmlns    string             `xml:"xmlns,attr"`
+	Result   lbAttributesResult `xml:"ModifyListenerAttributesResult"`
+	Metadata responseMetadata   `xml:"ResponseMetadata"`
+}
+
+// describeListenerAttributes returns the listener's attribute set (ELBv2
+// defaults, derived from its load balancer's type, overlaid with any prior
+// modifications).
+func (h *Handler) describeListenerAttributes(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.lb.(lbdriver.ListenerAttributeStore)
+	if !ok {
+		writeUnsupported(w, "DescribeListenerAttributes")
+		return
+	}
+
+	attrs, err := store.GetListenerAttributes(r.Context(), r.Form.Get("ListenerArn"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, describeListenerAttributesResponse{
+		Xmlns:    Namespace,
+		Result:   lbAttributesResult{Attributes: attributeMapToXML(attrs)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// modifyListenerAttributes merges the supplied attributes into the listener's
+// set and echoes the merged result, matching ELBv2's partial-update semantics.
+//
+//nolint:dupl // structurally mirrors modifyTargetGroupAttributes by design.
+func (h *Handler) modifyListenerAttributes(w http.ResponseWriter, r *http.Request) {
+	store, ok := h.lb.(lbdriver.ListenerAttributeStore)
+	if !ok {
+		writeUnsupported(w, "ModifyListenerAttributes")
+		return
+	}
+
+	merged, err := store.ModifyListenerAttributes(
+		r.Context(), r.Form.Get("ListenerArn"), parseAttributeMembers(r))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyListenerAttributesResponse{
+		Xmlns:    Namespace,
+		Result:   lbAttributesResult{Attributes: attributeMapToXML(merged)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// attributeMapToXML renders a flat attribute map as ELBv2 Key/Value members.
+func attributeMapToXML(attrs map[string]string) []lbAttributeXML {
+	out := make([]lbAttributeXML, 0, len(attrs))
+	for k, v := range attrs {
+		out = append(out, lbAttributeXML{Key: k, Value: v})
+	}
+
+	return out
 }
 
 // parseAttributeMembers reads the Attributes.member.N.Key/Value pairs the SDK

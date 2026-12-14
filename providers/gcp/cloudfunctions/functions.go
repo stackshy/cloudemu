@@ -13,8 +13,10 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
 // Compile-time check that Mock implements driver.Serverless.
@@ -47,12 +49,13 @@ type layerData struct {
 }
 
 type funcData struct {
-	info        driver.FunctionInfo
-	handler     driver.HandlerFunc
-	versions    []*versionData
-	nextVersion int
-	aliases     *memstore.Store[*aliasData]
-	concurrency *driver.ConcurrencyConfig
+	info         driver.FunctionInfo
+	handler      driver.HandlerFunc
+	engineBacked bool // real code deployed to the configured FunctionEngine
+	versions     []*versionData
+	nextVersion  int
+	aliases      *memstore.Store[*aliasData]
+	concurrency  *driver.ConcurrencyConfig
 }
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
@@ -64,12 +67,20 @@ type Mock struct {
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	monitoring mondriver.Monitoring
-	mu         sync.Mutex // guards PublishVersion read-modify-write on funcData
+	logs       logdriver.Logging // optional: Cloud Logging sink for invocation logs
+	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
+}
+
+// SetLogSink wires the Cloud Logging target that Invoke writes each
+// invocation's execution log lines (and any captured stdout/stderr) into.
+// Safe to leave unset: invocation-log surfacing is then skipped.
+func (m *Mock) SetLogSink(l logdriver.Logging) {
+	m.logs = l
 }
 
 //nolint:unparam // value kept as parameter for API consistency with other service emitMetric helpers.
@@ -83,11 +94,21 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 			Namespace:  "cloudfunctions.googleapis.com",
 			MetricName: metricName,
 			Value:      value,
-			Unit:       "None",
+			Unit:       metricUnit(metricName),
 			Dimensions: dims,
 			Timestamp:  m.opts.Clock.Now(),
 		},
 	})
+}
+
+// metricUnit is the Cloud Monitoring unit of a function metric.
+// execution_times is in nanoseconds. The counts are unit "1".
+func metricUnit(name string) string {
+	if name == "function/execution_times" {
+		return "ns"
+	}
+
+	return "1"
 }
 
 // New creates a new Cloud Functions mock.
@@ -102,7 +123,11 @@ func New(opts *config.Options) *Mock {
 }
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateFunction(_ context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+	// Fast-path check: avoids the deploy call for the common (non-racing)
+	// duplicate-name case, but does not by itself prevent two concurrent
+	// creates of the same name both passing. That guard is the SetIfAbsent
+	// below, which is the atomic compare-and-set under the store lock.
 	if _, ok := m.funcs.Get(cfg.Name); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
@@ -130,20 +155,60 @@ func (m *Mock) CreateFunction(_ context.Context, cfg driver.FunctionConfig) (*dr
 	h := m.handlers[cfg.Name]
 	m.handlersMu.RUnlock()
 
-	m.funcs.Set(cfg.Name, funcData{
+	fd := funcData{
 		info: info, handler: h,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
-	})
+	}
+
+	// Claim the name atomically BEFORE deploying to the engine. funcengine's
+	// Deploy/Remove are keyed by name only (no per-create handle), so if two
+	// concurrent creates both deployed first and then raced SetIfAbsent, the
+	// losing racer's "cleanup" Remove(name) would tear down whatever is
+	// currently registered under that name, which can be the WINNER's
+	// deployment, leaving it engineBacked but with no live deployment behind
+	// it. Reserving the name first guarantees only the actual owner of the
+	// name ever calls Deploy/Remove for it, so a losing racer touches no
+	// engine state at all.
+	if !m.funcs.SetIfAbsent(cfg.Name, fd) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
+	}
+
+	engineBacked, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &cfg)
+	if err != nil {
+		// We own the name (SetIfAbsent succeeded above): roll back our own
+		// reservation rather than leaving a store entry with no code deployed.
+		m.funcs.Delete(cfg.Name)
+
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
+	}
+
+	if engineBacked && !m.funcs.Update(cfg.Name, func(cur funcData) funcData {
+		cur.engineBacked = true
+
+		return cur
+	}) {
+		// The entry was deleted concurrently (e.g. a racing DeleteFunction) after
+		// we claimed the name but before the deploy landed. We are still the
+		// deploy's owner, so best-effort tear it down rather than leaking it.
+		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, cfg.Name)
+	}
 
 	result := info
 
 	return &result, nil
 }
 
-func (m *Mock) DeleteFunction(_ context.Context, name string) error {
-	if !m.funcs.Has(name) {
+func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
+	fd, ok := m.funcs.Get(name)
+	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+	}
+
+	if fd.engineBacked {
+		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, name); err != nil {
+			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
+		}
 	}
 
 	m.funcs.Delete(name)
@@ -176,7 +241,7 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 }
 
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) UpdateFunction(_ context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
@@ -185,8 +250,51 @@ func (m *Mock) UpdateFunction(_ context.Context, name string, cfg driver.Functio
 	info := fd.info
 	applyConfigUpdates(&info, cfg)
 	info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	fd.info = info
-	m.funcs.Set(name, fd)
+
+	// A code update re-deploys to the engine using the post-merge runtime/handler
+	// so the function runs the new code, not the stale deployment. This external
+	// call happens outside the store lock (Deploy may be slow), based on the fd
+	// snapshot read above; the write-back below is what must be atomic.
+	backed := fd.engineBacked
+	deployed := false
+
+	if len(cfg.Code) > 0 {
+		var err error
+
+		backed, err = funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+			Name: name, Runtime: info.Runtime, Handler: info.Handler, Framework: cfg.Framework,
+			Code: cfg.Code, Environment: info.Environment, Timeout: info.Timeout,
+		})
+		if err != nil {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, err)
+		}
+
+		deployed = true
+	}
+
+	// Update applies the merge under the store's write lock, so a concurrent
+	// DeleteFunction (Get+Delete) can't be interleaved between our read and this
+	// write: either the delete lands first and this reports NotFound (below),
+	// leaving the entry gone, or this write lands first and the delete then
+	// removes it cleanly, never a stale resurrection of a deleted entry.
+	ok = m.funcs.Update(name, func(cur funcData) funcData {
+		cur.info = info
+		if deployed {
+			cur.engineBacked = backed
+		}
+
+		return cur
+	})
+	if !ok {
+		// The entry was deleted concurrently between our read and this write; do
+		// not resurrect it. Best-effort tear down the engine deployment we just
+		// made, mirroring DeleteFunction's own cleanup.
+		if deployed && backed {
+			_ = funcengine.Remove(ctx, m.opts.FunctionEngine, name)
+		}
+
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+	}
 
 	result := info
 
@@ -206,14 +314,19 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		m.handlersMu.RUnlock()
 	}
 
+	if h == nil && fd.engineBacked {
+		return m.invokeEngine(ctx, input)
+	}
+
 	if h == nil {
 		// The emulator can't execute uploaded function code, so with no Go
 		// handler registered we return a successful stub echoing the request
-		// payload rather than a FunctionError — mirroring the AWS Lambda
+		// payload rather than a FunctionError, mirroring the AWS Lambda
 		// provider so identical cross-provider tests behave the same.
 		noHandlerDims := map[string]string{"function_name": input.FunctionName}
 		m.emitMetric(ctx, "function/execution_count", 1, noHandlerDims)
 		m.emitMetric(ctx, "function/execution_times", 1, noHandlerDims)
+		m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
 
 		payload := input.Payload
 		if len(payload) == 0 {
@@ -230,14 +343,40 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		m.emitMetric(ctx, "function/execution_count", 1, dims)
 		m.emitMetric(ctx, "function/execution_times", 1, dims)
 		m.emitMetric(ctx, "function/error_count", 1, dims)
+		m.surfaceInvokeLogs(ctx, input.FunctionName, "", err.Error())
 
 		return &driver.InvokeOutput{StatusCode: 500, Error: err.Error()}, nil
 	}
 
 	m.emitMetric(ctx, "function/execution_count", 1, dims)
 	m.emitMetric(ctx, "function/execution_times", 1, dims)
+	m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
 
 	return &driver.InvokeOutput{StatusCode: 200, Payload: payload}, nil
+}
+
+// invokeEngine runs a function whose code was deployed to the configured
+// FunctionEngine and records the same metrics as a real handler invocation. A
+// handler that raised is reported via out.Error (HTTP stays 200), mirroring the
+// AWS Lambda provider.
+func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
+	dims := map[string]string{"function_name": input.FunctionName}
+
+	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, input.Payload)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
+	}
+
+	m.emitMetric(ctx, "function/execution_count", 1, dims)
+	m.emitMetric(ctx, "function/execution_times", 1, dims)
+
+	if out.Error != "" {
+		m.emitMetric(ctx, "function/error_count", 1, dims)
+	}
+
+	m.surfaceInvokeLogs(ctx, input.FunctionName, out.Logs, out.Error)
+
+	return out, nil
 }
 
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {

@@ -28,6 +28,39 @@ const (
 	maxDimensionLength = 256
 )
 
+// OCIMetric identifies a compartment-scoped metric series. Timestamps and
+// Values are populated only by a summarize query.
+type OCIMetric struct {
+	CompartmentID string
+	Namespace     string
+	ResourceGroup string
+	Name          string
+	Dimensions    map[string]string
+	Resolution    string
+	Timestamps    []time.Time
+	Values        []float64
+}
+
+// OCIMetricFilter narrows a metric listing. Empty fields match anything.
+type OCIMetricFilter struct {
+	Namespace     string
+	ResourceGroup string
+	Name          string
+	Dimensions    map[string]string
+}
+
+// OCIMetricQuery selects the series to aggregate. Query is OCI's metric query
+// language, e.g. CpuUtilization[1m].mean().
+type OCIMetricQuery struct {
+	Namespace     string
+	ResourceGroup string
+	Query         string
+	Resolution    string
+	Dimensions    map[string]string
+	StartTime     time.Time
+	EndTime       time.Time
+}
+
 // metricPoint is one recorded sample.
 type metricPoint struct {
 	timestamp time.Time
@@ -47,6 +80,21 @@ type metricSeries struct {
 
 // PostMetricData records metric data points against a compartment.
 func (m *Mock) PostMetricData(_ context.Context, compartmentID, resourceGroup string, data []driver.MetricDatum) error {
+	return m.postMetricData(compartmentID, resourceGroup, data, false)
+}
+
+// PostServiceMetricData records a sibling OCI service's own metrics against a
+// compartment. Unlike PostMetricData it admits the oci_ namespaces Oracle
+// reserves for service metrics, which only the service itself produces.
+func (m *Mock) PostServiceMetricData(_ context.Context, compartmentID string, data []driver.MetricDatum) error {
+	return m.postMetricData(compartmentID, "", data, true)
+}
+
+// postMetricData records metric data points. allowReserved admits the oci_
+// namespaces; only PostServiceMetricData sets it.
+func (m *Mock) postMetricData(
+	compartmentID, resourceGroup string, data []driver.MetricDatum, allowReserved bool,
+) error {
 	if compartmentID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
@@ -56,7 +104,7 @@ func (m *Mock) PostMetricData(_ context.Context, compartmentID, resourceGroup st
 	}
 
 	for i := range data {
-		if err := validateDatum(&data[i]); err != nil {
+		if err := validateDatum(&data[i], allowReserved); err != nil {
 			return err
 		}
 	}
@@ -72,17 +120,17 @@ func (m *Mock) PostMetricData(_ context.Context, compartmentID, resourceGroup st
 
 // ListOCIMetrics returns the metric identities recorded in a compartment.
 func (m *Mock) ListOCIMetrics(
-	_ context.Context, compartmentID string, filter driver.OCIMetricFilter,
-) ([]driver.OCIMetric, error) {
+	_ context.Context, compartmentID string, filter OCIMetricFilter,
+) ([]OCIMetric, error) {
 	if compartmentID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
 
 	selected := m.selectSeries(compartmentID, filter, nil)
-	out := make([]driver.OCIMetric, 0, len(selected))
+	out := make([]OCIMetric, 0, len(selected))
 
 	for _, s := range selected {
-		out = append(out, driver.OCIMetric{
+		out = append(out, OCIMetric{
 			CompartmentID: compartmentID,
 			Namespace:     s.namespace,
 			ResourceGroup: s.resourceGroup,
@@ -99,8 +147,8 @@ func (m *Mock) ListOCIMetrics(
 //
 //nolint:gocritic // hugeParam: query is the request in full.
 func (m *Mock) SummarizeOCIMetrics(
-	_ context.Context, compartmentID string, query driver.OCIMetricQuery,
-) ([]driver.OCIMetric, error) {
+	_ context.Context, compartmentID string, query OCIMetricQuery,
+) ([]OCIMetric, error) {
 	if compartmentID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
 	}
@@ -115,7 +163,7 @@ func (m *Mock) SummarizeOCIMetrics(
 		return nil, err
 	}
 
-	filter := driver.OCIMetricFilter{
+	filter := OCIMetricFilter{
 		Namespace:     query.Namespace,
 		ResourceGroup: query.ResourceGroup,
 		Name:          sel.metricName,
@@ -124,7 +172,7 @@ func (m *Mock) SummarizeOCIMetrics(
 
 	start, end := m.window(query.StartTime, query.EndTime)
 	selected := m.selectSeries(compartmentID, filter, sel.dimensions)
-	out := make([]driver.OCIMetric, 0, len(selected))
+	out := make([]OCIMetric, 0, len(selected))
 
 	for _, s := range selected {
 		stamps, values := aggregate(m.pointsOf(s), start, end, step, sel.stat)
@@ -132,7 +180,7 @@ func (m *Mock) SummarizeOCIMetrics(
 			continue
 		}
 
-		out = append(out, driver.OCIMetric{
+		out = append(out, OCIMetric{
 			CompartmentID: compartmentID,
 			Namespace:     s.namespace,
 			ResourceGroup: s.resourceGroup,
@@ -177,7 +225,7 @@ func (m *Mock) appendPoint(compartmentID, resourceGroup string, d *driver.Metric
 // selectSeries returns the series in a compartment matching the filter and
 // every dimension predicate a query's selector carried.
 func (m *Mock) selectSeries(
-	compartmentID string, filter driver.OCIMetricFilter, preds []dimensionPredicate,
+	compartmentID string, filter OCIMetricFilter, preds []dimensionPredicate,
 ) []*metricSeries {
 	want := scope.Scope{Compartment: compartmentID}
 
@@ -218,7 +266,7 @@ func (m *Mock) window(start, end time.Time) (from, to time.Time) {
 	return start, end
 }
 
-func (s *metricSeries) matches(filter driver.OCIMetricFilter, preds []dimensionPredicate) bool {
+func (s *metricSeries) matches(filter OCIMetricFilter, preds []dimensionPredicate) bool {
 	switch {
 	case filter.Namespace != "" && s.namespace != filter.Namespace:
 		return false
@@ -287,7 +335,7 @@ func resolutionOf(interval time.Duration, resolution string) (time.Duration, err
 // validateDatum rejects a data point real OCI would reject. Namespace and
 // dimension shapes are checked; the metadata, per-request datapoint cap and
 // ingestion time window are not.
-func validateDatum(d *driver.MetricDatum) error {
+func validateDatum(d *driver.MetricDatum, allowReserved bool) error {
 	switch {
 	case d.Namespace == "":
 		return cerrors.New(cerrors.InvalidArgument, "namespace is required")
@@ -296,7 +344,7 @@ func validateDatum(d *driver.MetricDatum) error {
 	case !validNamespace(d.Namespace):
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"namespace %q must start with a letter and hold only letters, digits and underscores", d.Namespace)
-	case reservedNamespace(d.Namespace):
+	case !allowReserved && reservedNamespace(d.Namespace):
 		return cerrors.Newf(cerrors.InvalidArgument, "namespace %q uses a prefix Oracle reserves", d.Namespace)
 	case d.MetricName == "":
 		return cerrors.New(cerrors.InvalidArgument, "metric name is required")
@@ -393,7 +441,7 @@ func valuesIn(points []metricPoint, from, to time.Time, inclusiveEnd bool) []flo
 }
 
 // mergeSeries flattens summarized series into the portable single result.
-func mergeSeries(metrics []driver.OCIMetric) *driver.MetricDataResult {
+func mergeSeries(metrics []OCIMetric) *driver.MetricDataResult {
 	result := &driver.MetricDataResult{Timestamps: []time.Time{}, Values: []float64{}}
 
 	for i := range metrics {

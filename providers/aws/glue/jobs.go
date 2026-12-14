@@ -8,6 +8,12 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
+// AWS Glue create-time defaults for a job when the caller omits them.
+const (
+	defaultJobTimeoutMinutes = 2880 // 48 hours
+	defaultGlueVersion       = "0.9"
+)
+
 // jobData is a job definition plus its own lock.
 type jobData struct {
 	job driver.Job
@@ -24,18 +30,34 @@ type jobRunData struct {
 // CreateJob creates an ETL job definition, atomically, returning its name.
 //
 //nolint:gocritic // hugeParam: taken by value to match the driver interface / copy semantics
-func (m *Mock) CreateJob(_ context.Context, j driver.Job) (string, error) {
+func (m *Mock) CreateJob(ctx context.Context, j driver.Job) (string, error) {
 	if !validName(j.Name) {
 		return "", invalidInput("job name %q is invalid", j.Name)
+	}
+
+	// Apply AWS Glue create-time defaults when unset.
+	if j.Timeout == 0 {
+		j.Timeout = defaultJobTimeoutMinutes
+	}
+	if j.GlueVersion == "" {
+		j.GlueVersion = defaultGlueVersion
 	}
 
 	now := m.now()
 	j.CreatedOn = now
 	j.LastModifiedOn = now
+	tags := j.Tags
+	j.Tags = nil
 	stored := copyJob(j)
 
 	if !m.jobs.SetIfAbsent(j.Name, &jobData{job: stored}) {
 		return "", alreadyExists("Job already exists: %s", j.Name)
+	}
+
+	if len(tags) > 0 {
+		// Tags on a job live in the tag store under its ARN, so GetTags (what
+		// Terraform reads) returns them; GetJob intentionally omits tags.
+		_ = m.TagResource(ctx, m.arn("job/"+j.Name), tags)
 	}
 
 	return j.Name, nil
@@ -165,7 +187,7 @@ func (m *Mock) BatchGetJobs(_ context.Context, names []string) ([]driver.Job, []
 // StartJobRun starts a run of a job. There is no real Spark compute plane, so
 // the run completes SUCCEEDED synchronously and its ID is returned immediately.
 // This is a deliberate simplification documented in docs/services.md.
-func (m *Mock) StartJobRun(_ context.Context, jobName string, args map[string]string) (string, error) {
+func (m *Mock) StartJobRun(ctx context.Context, jobName string, args map[string]string) (string, error) {
 	jd, err := m.getJobData(jobName)
 	if err != nil {
 		return "", err
@@ -194,6 +216,7 @@ func (m *Mock) StartJobRun(_ context.Context, jobName string, args map[string]st
 	}
 
 	m.jobRuns.Set(nameKey(jobName, runID), &jobRunData{run: run})
+	m.emitJobStateChange(ctx, jobName, runID, run.JobRunState)
 
 	return runID, nil
 }
@@ -261,7 +284,7 @@ func isTerminalJobRun(state string) bool {
 // Errors (not stoppable), not SuccessfulSubmissions. Unknown IDs likewise error.
 // Returns the successful run IDs and the per-run errors.
 func (m *Mock) BatchStopJobRun(
-	_ context.Context, jobName string, runIDs []string,
+	ctx context.Context, jobName string, runIDs []string,
 ) (successful []string, errored []driver.BatchError) {
 	for _, id := range runIDs {
 		rd, ok := m.jobRuns.Get(nameKey(jobName, id))
@@ -290,6 +313,8 @@ func (m *Mock) BatchStopJobRun(
 		rd.mu.Lock()
 		rd.run.JobRunState = driver.JobRunStopped
 		rd.mu.Unlock()
+
+		m.emitJobStateChange(ctx, jobName, id, driver.JobRunStopped)
 
 		successful = append(successful, id)
 	}

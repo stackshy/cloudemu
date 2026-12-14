@@ -61,6 +61,7 @@ func (m *Mock) CreateCluster(_ context.Context, cfg rdsdriver.ClusterConfig) (*r
 		AutomatedBackupEnabled: true,
 		ContinuousBackup:       true,
 	}
+	m.initialPasswords[cfg.ID] = cfg.MasterUserPassword
 
 	out := cloneCluster(cluster)
 
@@ -128,6 +129,10 @@ func (m *Mock) ModifyCluster(
 		c.Tags = copyTags(input.Tags)
 	}
 
+	extra := m.clusterExtra[id]
+	extra.UpdatedAt = m.opts.Clock.Now().UTC()
+	m.clusterExtra[id] = extra
+
 	m.clusters.Set(id, c)
 
 	out := cloneCluster(c)
@@ -136,8 +141,16 @@ func (m *Mock) ModifyCluster(
 }
 
 // DeleteCluster removes a cluster and cascades to its instances, users and
-// databases (matching AlloyDB's force-delete of a cluster's contents).
-func (m *Mock) DeleteCluster(_ context.Context, id string) error {
+// databases. It is the portable RDS-style delete, which has no force notion;
+// the AlloyDB wire path uses DeleteAlloyDBCluster to honor force.
+func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
+	return m.DeleteAlloyDBCluster(ctx, id, true)
+}
+
+// DeleteAlloyDBCluster deletes a cluster. Like AlloyDB's clusters.delete, a
+// cluster that still has instances is rejected with FailedPrecondition unless
+// force is set, in which case the instances, users and databases cascade.
+func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -145,12 +158,35 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
 	}
 
+	if !force && m.clusterHasInstances(id) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"cluster %q contains instances; delete them first or set force=true to delete them with the cluster", id)
+	}
+
+	if err := m.deleteClusterChildren(ctx, id); err != nil {
+		return err
+	}
+
 	m.clusters.Delete(id)
 	delete(m.clusterExtra, id)
-	m.deleteClusterChildren(id)
+	delete(m.initialPasswords, id)
 	m.detachSecondaries(id)
 
 	return nil
+}
+
+// clusterHasInstances reports whether any instance lives under the cluster.
+// The caller holds the lock.
+func (m *Mock) clusterHasInstances(cluster string) bool {
+	prefix := cluster + "/"
+
+	for _, key := range m.instances.Keys() {
+		if hasPrefix(key, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // detachSecondaries clears the primary link on any SECONDARY cluster that
@@ -158,22 +194,30 @@ func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 // ghost primary (the replica-linkage class from #303). The caller holds the
 // write lock.
 func (m *Mock) detachSecondaries(primaryID string) {
-	for cid, extra := range m.clusterExtra {
-		if extra.PrimaryCluster == primaryID {
-			extra.PrimaryCluster = ""
-			m.clusterExtra[cid] = extra
+	for cid := range m.clusterExtra {
+		extra := m.clusterExtra[cid]
+		if extra.PrimaryCluster != primaryID {
+			continue
 		}
+
+		extra.PrimaryCluster = ""
+		m.clusterExtra[cid] = extra
 	}
 }
 
-// deleteClusterChildren removes instances, users and databases under a cluster.
-// The caller holds the write lock. The trailing '/' prefix guard prevents
-// "foo" from sweeping "foo2/…".
-func (m *Mock) deleteClusterChildren(cluster string) {
+// deleteClusterChildren removes instances, users and databases under a cluster,
+// tearing down each instance's real database first. The caller holds the write
+// lock. The trailing '/' prefix guard prevents "foo" from sweeping "foo2/…".
+func (m *Mock) deleteClusterChildren(ctx context.Context, cluster string) error {
 	prefix := cluster + "/"
 
 	for _, key := range m.instances.Keys() {
 		if hasPrefix(key, prefix) {
+			inst, _ := m.instances.Get(key)
+			if err := m.deprovisionInstanceEngine(ctx, key, inst.EngineVersion); err != nil {
+				return err
+			}
+
 			m.instances.Delete(key)
 			delete(m.instanceExtra, key)
 		}
@@ -190,18 +234,20 @@ func (m *Mock) deleteClusterChildren(cluster string) {
 			m.databases.Delete(key)
 		}
 	}
+
+	return nil
 }
 
 func hasPrefix(s, prefix string) bool {
 	return len(s) >= len(prefix) && s[:len(prefix)] == prefix
 }
 
-// StartCluster is unsupported — AlloyDB clusters cannot be stopped or started.
+// StartCluster is unsupported: AlloyDB clusters cannot be stopped or started.
 func (*Mock) StartCluster(_ context.Context, _ string) error {
 	return cerrors.New(cerrors.InvalidArgument, "AlloyDB does not support starting clusters")
 }
 
-// StopCluster is unsupported — AlloyDB clusters cannot be stopped or started.
+// StopCluster is unsupported: AlloyDB clusters cannot be stopped or started.
 func (*Mock) StopCluster(_ context.Context, _ string) error {
 	return cerrors.New(cerrors.InvalidArgument, "AlloyDB does not support stopping clusters")
 }
@@ -228,7 +274,7 @@ func (m *Mock) CreateClusterSnapshot(
 
 	snap := rdsdriver.ClusterSnapshot{
 		ID:            cfg.ID,
-		ARN:           m.backupName(cfg.ID),
+		ARN:           m.backupName(m.clusterLocation(cfg.ClusterID), cfg.ID),
 		ClusterID:     cfg.ClusterID,
 		Engine:        cluster.Engine,
 		EngineVersion: cluster.EngineVersion,

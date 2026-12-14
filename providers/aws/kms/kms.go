@@ -2,6 +2,7 @@
 package kms
 
 import (
+	"context"
 	"crypto"
 	"crypto/rsa"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/kms/driver"
 )
 
@@ -78,10 +80,16 @@ type aliasData struct {
 
 // Mock is an in-memory implementation of AWS KMS.
 type Mock struct {
-	keys    *memstore.Store[*keyData]
-	aliases *memstore.Store[*aliasData]
-	grants  *memstore.Store[*driver.Grant]
-	opts    *config.Options
+	keys            *memstore.Store[*keyData]
+	aliases         *memstore.Store[*aliasData]
+	grants          *memstore.Store[*driver.Grant]
+	customKeyStores *memstore.Store[*driver.CustomKeyStore]
+	opts            *config.Options
+
+	// cksMu serializes custom key store mutations (name/cluster/proxy
+	// uniqueness, connection-state transitions) and the placement of new keys
+	// into a store, so a check-then-act can't race.
+	cksMu sync.Mutex
 }
 
 // New creates a new KMS mock with the given configuration options.
@@ -91,30 +99,55 @@ func New(opts *config.Options) *Mock {
 		aliases: memstore.New[*aliasData](),
 		grants:  memstore.New[*driver.Grant](),
 		opts:    opts,
+
+		customKeyStores: memstore.New[*driver.CustomKeyStore](),
 	}
 }
 
 // newKeyID returns a UUID-shaped key identifier. It is derived from the shared
 // id counter, so it is unique and deterministic under a fake clock/reset.
-func newKeyID() string {
+// Multi-Region keys use real KMS's "mrk-" convention: the same UUID with its
+// dashes removed and an "mrk-" prefix, so callers that branch on the prefix
+// (a common real-world pattern for detecting multi-Region keys) see it.
+func newKeyID(multiRegion bool) string {
 	n := idgen.GenerateID("")
-	return fmt.Sprintf("%s-0000-4000-8000-%012s", n, n)
+	id := fmt.Sprintf("%s-0000-4000-8000-%012s", n, n)
+
+	if multiRegion {
+		return "mrk-" + strings.ReplaceAll(id, "-", "")
+	}
+
+	return id
 }
 
-func (m *Mock) keyARN(keyID string) string {
-	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, "key/"+keyID)
+func (m *Mock) keyARN(ctx context.Context, keyID string) string {
+	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "key/"+keyID)
 }
 
-func (m *Mock) aliasARN(name string) string {
-	return idgen.AWSARN("kms", m.opts.Region, m.opts.AccountID, name)
+func (m *Mock) aliasARN(ctx context.Context, name string) string {
+	return idgen.AWSARN("kms", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, name)
+}
+
+// arnRegion returns the region field of a KMS ARN
+// (arn:aws:kms:<region>:<account>:key/<id>), or fallback when the ARN is
+// malformed. A key's stored ARN is the source of truth for its region.
+func arnRegion(arn, fallback string) string {
+	const regionField, minFields = 3, 6
+
+	parts := strings.Split(arn, ":")
+	if len(parts) < minFields || parts[regionField] == "" {
+		return fallback
+	}
+
+	return parts[regionField]
 }
 
 func (m *Mock) now() time.Time {
 	return m.opts.Clock.Now().UTC()
 }
 
-// resolveKeyID turns any accepted key reference — key ID, key ARN, alias name
-// ("alias/foo"), or alias ARN — into the underlying key ID.
+// resolveKeyID turns any accepted key reference (key ID, key ARN, alias name
+// ("alias/foo"), or alias ARN) into the underlying key ID.
 func (m *Mock) resolveKeyID(ref string) (string, error) {
 	switch {
 	case strings.HasPrefix(ref, "arn:"):

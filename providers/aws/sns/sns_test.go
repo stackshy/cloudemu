@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,15 @@ func TestCreateTopic(t *testing.T) {
 				_, _ = m.CreateTopic(context.Background(), driver.TopicConfig{Name: "dup"})
 			},
 			expectErr: true,
+		},
+		{
+			name:      "fifo topic without .fifo suffix is rejected",
+			cfg:       driver.TopicConfig{Name: "not-fifo-named", FifoTopic: true},
+			expectErr: true,
+		},
+		{
+			name: "fifo topic with .fifo suffix",
+			cfg:  driver.TopicConfig{Name: "properly-named.fifo", FifoTopic: true},
 		},
 	}
 
@@ -124,6 +134,86 @@ func TestUpdateTopicDisplayName(t *testing.T) {
 	info, err := m.GetTopic(ctx, "t")
 	require.NoError(t, err)
 	assert.Equal(t, "My Topic", info.DisplayName)
+}
+
+// TestUpdateTopicFIFOAndDeliveryAttributes guards SetTopicAttributes's other
+// paths through UpdateTopic (DeliveryPolicy, KmsMasterKeyId,
+// ContentBasedDeduplication), which previously never made it past the wire
+// handler and caused a permanent Terraform diff on aws_sns_topic's
+// content_based_deduplication field.
+func TestUpdateTopicFIFOAndDeliveryAttributes(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateTopic(ctx, driver.TopicConfig{Name: "t.fifo", FifoTopic: true})
+	require.NoError(t, err)
+
+	_, err = m.UpdateTopic(ctx, driver.TopicConfig{
+		Name:                         "t.fifo",
+		DeliveryPolicy:               `{"http":{"defaultHealthyRetryPolicy":{"numRetries":5}}}`,
+		KmsMasterKeyID:               "alias/my-key",
+		ContentBasedDeduplication:    true,
+		ContentBasedDeduplicationSet: true,
+	})
+	require.NoError(t, err)
+
+	info, err := m.GetTopic(ctx, "t.fifo")
+	require.NoError(t, err)
+	assert.Contains(t, info.DeliveryPolicy, "numRetries")
+	assert.Equal(t, "alias/my-key", info.KmsMasterKeyID)
+	assert.True(t, info.ContentBasedDeduplication)
+
+	// An explicit false must also stick. This is the bug: a plain
+	// zero-value bool couldn't previously be distinguished from "not set".
+	_, err = m.UpdateTopic(ctx, driver.TopicConfig{
+		Name: "t.fifo", ContentBasedDeduplication: false, ContentBasedDeduplicationSet: true,
+	})
+	require.NoError(t, err)
+
+	info, err = m.GetTopic(ctx, "t.fifo")
+	require.NoError(t, err)
+	assert.False(t, info.ContentBasedDeduplication)
+
+	// UpdateTopic with ContentBasedDeduplicationSet left false (no attribute
+	// named in the request) must leave the existing value untouched.
+	_, err = m.UpdateTopic(ctx, driver.TopicConfig{Name: "t.fifo", DisplayName: "unrelated change"})
+	require.NoError(t, err)
+
+	info, err = m.GetTopic(ctx, "t.fifo")
+	require.NoError(t, err)
+	assert.False(t, info.ContentBasedDeduplication)
+}
+
+// TestUpdateTopicContentBasedDeduplicationRejectedOnStandardTopic guards real
+// AWS's rule that ContentBasedDeduplication is only valid on a FIFO topic: a
+// SetTopicAttributes call naming it on a standard topic must be rejected
+// rather than silently accepted.
+func TestUpdateTopicContentBasedDeduplicationRejectedOnStandardTopic(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateTopic(ctx, driver.TopicConfig{Name: "standard"})
+	require.NoError(t, err)
+
+	_, err = m.UpdateTopic(ctx, driver.TopicConfig{
+		Name: "standard", ContentBasedDeduplication: true, ContentBasedDeduplicationSet: true,
+	})
+	require.Error(t, err)
+
+	// The rejection must not have partially applied the attribute.
+	info, err := m.GetTopic(ctx, "standard")
+	require.NoError(t, err)
+	assert.False(t, info.ContentBasedDeduplication)
+
+	// The FIFO case must keep working: this is a regression guard, not a
+	// blanket rejection of the attribute.
+	_, err = m.CreateTopic(ctx, driver.TopicConfig{Name: "standard2.fifo", FifoTopic: true})
+	require.NoError(t, err)
+
+	_, err = m.UpdateTopic(ctx, driver.TopicConfig{
+		Name: "standard2.fifo", ContentBasedDeduplication: true, ContentBasedDeduplicationSet: true,
+	})
+	require.NoError(t, err)
 }
 
 // TestTagUntagTopic is a regression guard for issue #319: SNS TagResource /
@@ -304,10 +394,11 @@ func TestListTopics(t *testing.T) {
 
 func TestSubscribe(t *testing.T) {
 	tests := []struct {
-		name      string
-		cfg       driver.SubscriptionConfig
-		setup     func(*Mock) driver.SubscriptionConfig
-		expectErr bool
+		name       string
+		cfg        driver.SubscriptionConfig
+		setup      func(*Mock) driver.SubscriptionConfig
+		wantStatus string
+		expectErr  bool
 	}{
 		{
 			name: "email subscription",
@@ -317,6 +408,8 @@ func TestSubscribe(t *testing.T) {
 					TopicID: info.Name, Protocol: "email", Endpoint: "user@example.com",
 				}
 			},
+			// email requires out-of-band confirmation, so it starts pending.
+			wantStatus: "pending",
 		},
 		{
 			name: "sms subscription",
@@ -326,6 +419,8 @@ func TestSubscribe(t *testing.T) {
 					TopicID: info.Name, Protocol: "sms", Endpoint: "+1234567890",
 				}
 			},
+			// SMS auto-confirms.
+			wantStatus: "confirmed",
 		},
 		{
 			name: "nonexistent topic",
@@ -376,7 +471,7 @@ func TestSubscribe(t *testing.T) {
 			assert.NotEmpty(t, sub.ID)
 			assert.Equal(t, cfg.Protocol, sub.Protocol)
 			assert.Equal(t, cfg.Endpoint, sub.Endpoint)
-			assert.Equal(t, "confirmed", sub.Status)
+			assert.Equal(t, tc.wantStatus, sub.Status)
 		})
 	}
 }
@@ -410,6 +505,60 @@ func TestMultipleSubscriptionsSameTopic(t *testing.T) {
 	subs, err := m.ListSubscriptions(ctx, topic.Name)
 	require.NoError(t, err)
 	assert.Equal(t, 3, len(subs))
+}
+
+// TestSubscribeIdempotent guards real SNS's documented Subscribe semantics: a
+// repeat Subscribe call with the same (TopicArn, Protocol, Endpoint) returns
+// the existing subscription instead of creating a duplicate.
+func TestSubscribeIdempotent(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	topic := createTestTopic(t, m, "idempotent-sub")
+
+	first, err := m.Subscribe(ctx, driver.SubscriptionConfig{
+		TopicID: topic.Name, Protocol: "sqs", Endpoint: "arn:aws:sqs:us-east-1:123456789012:q",
+	})
+	require.NoError(t, err)
+
+	second, err := m.Subscribe(ctx, driver.SubscriptionConfig{
+		TopicID: topic.Name, Protocol: "sqs", Endpoint: "arn:aws:sqs:us-east-1:123456789012:q",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, first.ID, second.ID)
+
+	subs, err := m.ListSubscriptions(ctx, topic.Name)
+	require.NoError(t, err)
+	assert.Len(t, subs, 1)
+}
+
+// TestSubscribeIdempotentPending guards the pending-confirmation case: a
+// repeat Subscribe on a protocol that starts pending (e.g. email) returns the
+// same pending subscription rather than minting a second confirmation token.
+func TestSubscribeIdempotentPending(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	topic := createTestTopic(t, m, "idempotent-pending")
+
+	first, err := m.Subscribe(ctx, driver.SubscriptionConfig{
+		TopicID: topic.Name, Protocol: "email", Endpoint: "dev@example.com",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "pending", first.Status)
+
+	second, err := m.Subscribe(ctx, driver.SubscriptionConfig{
+		TopicID: topic.Name, Protocol: "email", Endpoint: "dev@example.com",
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, first.ID, second.ID)
+	assert.Equal(t, first.ConfirmationToken, second.ConfirmationToken)
+
+	subs, err := m.ListSubscriptions(ctx, topic.Name)
+	require.NoError(t, err)
+	assert.Len(t, subs, 1)
 }
 
 func TestUnsubscribe(t *testing.T) {
@@ -550,4 +699,109 @@ func TestPublishReturnsUniqueMessageIDs(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, out1.MessageID, out2.MessageID)
+}
+
+// TestPublishFIFOValidation guards the two real-SNS FIFO Publish requirements:
+// every message needs a MessageGroupId, and needs a MessageDeduplicationId
+// unless the topic has ContentBasedDeduplication enabled. Standard topics are
+// unaffected. MessageGroupId there is optional (forwarded to SQS standard
+// subscriptions for fair-queue routing), never required or rejected.
+func TestPublishFIFOValidation(t *testing.T) {
+	tests := []struct {
+		name      string
+		setup     func(*Mock) driver.PublishInput
+		expectErr bool
+	}{
+		{
+			name: "fifo topic missing MessageGroupId",
+			setup: func(m *Mock) driver.PublishInput {
+				_, err := m.CreateTopic(context.Background(), driver.TopicConfig{
+					Name: "grp.fifo", FifoTopic: true, ContentBasedDeduplication: true,
+				})
+				require.NoError(t, err)
+
+				return driver.PublishInput{TopicID: "grp.fifo", Message: "hi"}
+			},
+			expectErr: true,
+		},
+		{
+			name: "fifo topic missing MessageDeduplicationId without ContentBasedDeduplication",
+			setup: func(m *Mock) driver.PublishInput {
+				_, err := m.CreateTopic(context.Background(), driver.TopicConfig{
+					Name: "dedup.fifo", FifoTopic: true,
+				})
+				require.NoError(t, err)
+
+				return driver.PublishInput{TopicID: "dedup.fifo", Message: "hi", MessageGroupID: "g1"}
+			},
+			expectErr: true,
+		},
+		{
+			name: "fifo topic with group and dedup id succeeds",
+			setup: func(m *Mock) driver.PublishInput {
+				_, err := m.CreateTopic(context.Background(), driver.TopicConfig{
+					Name: "ok.fifo", FifoTopic: true,
+				})
+				require.NoError(t, err)
+
+				return driver.PublishInput{
+					TopicID: "ok.fifo", Message: "hi", MessageGroupID: "g1", MessageDeduplicationID: "d1",
+				}
+			},
+		},
+		{
+			name: "fifo topic with ContentBasedDeduplication skips dedup id requirement",
+			setup: func(m *Mock) driver.PublishInput {
+				_, err := m.CreateTopic(context.Background(), driver.TopicConfig{
+					Name: "cbd.fifo", FifoTopic: true, ContentBasedDeduplication: true,
+				})
+				require.NoError(t, err)
+
+				return driver.PublishInput{TopicID: "cbd.fifo", Message: "hi", MessageGroupID: "g1"}
+			},
+		},
+		{
+			name: "standard topic accepts MessageGroupId without a dedup id",
+			setup: func(m *Mock) driver.PublishInput {
+				info := createTopicHelper(m, "std-with-group")
+				return driver.PublishInput{TopicID: info.Name, Message: "hi", MessageGroupID: "g1"}
+			},
+		},
+		{
+			name: "standard topic requires neither MessageGroupId nor dedup id",
+			setup: func(m *Mock) driver.PublishInput {
+				info := createTopicHelper(m, "std-plain")
+				return driver.PublishInput{TopicID: info.Name, Message: "hi"}
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			input := tc.setup(m)
+
+			_, err := m.Publish(context.Background(), input)
+			if tc.expectErr {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+		})
+	}
+}
+
+func TestPublishRejectsInvalidUTF8(t *testing.T) {
+	m := newTestMock()
+	topic := createTopicHelper(m, "t")
+
+	_, err := m.Publish(context.Background(), driver.PublishInput{TopicID: topic.Name, Message: "bad\xff"})
+	if !errors.IsInvalidArgument(err) {
+		t.Fatalf("Publish with invalid UTF-8: err = %v, want InvalidArgument", err)
+	}
+
+	if _, err = m.Publish(context.Background(), driver.PublishInput{TopicID: topic.Name, Message: "ok"}); err != nil {
+		t.Fatalf("valid Publish: %v", err)
+	}
 }

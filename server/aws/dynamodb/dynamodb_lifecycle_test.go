@@ -1,5 +1,4 @@
-// dynamodb_lifecycle_test.go — //
-// Real-user-journey  tests that drive the genuine aws-sdk-go-v2 DynamoDB
+// dynamodb_lifecycle_test.go holds real-user-journey tests that drive the genuine aws-sdk-go-v2 DynamoDB
 // client against the emulator's HTTP server (httptest). Assertions are made
 // on SDK-decoded responses and SDK-visible typed errors, not raw HTTP.
 //
@@ -31,6 +30,7 @@ import (
 	emuconfig "github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	ddbprovider "github.com/stackshy/cloudemu/v2/providers/aws/dynamodb"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stretchr/testify/assert"
@@ -76,9 +76,9 @@ func newSuiteDDBEnv(t *testing.T, opts ...emuconfig.Option) (*dynamodb.Client, *
 		// httptest servers under parallel CI load occasionally close the TCP
 		// connection while the SDK is still reading a (200) response body,
 		// surfacing as "use of closed network connection". Retry ONLY that
-		// transient transport error — the retryables list is replaced (not
+		// transient transport error. The retryables list is replaced (not
 		// extended), so API errors and the emulator's 500s are still observed on
-		// exactly one attempt, as the negative-path assertions expect.
+		// one attempt, as the negative-path assertions expect.
 		o.Retryer = retry.NewStandard(func(so *retry.StandardOptions) {
 			so.Retryables = []retry.IsErrorRetryable{retryClosedNetConn{}}
 		})
@@ -330,9 +330,8 @@ func TestDDBItemJourney(t *testing.T) {
 }
 
 // TestDDBQueryPartitionAndSort: query by partition key with sort
-// conditions =, >, <=, >= and an ExpressionAttributeNames alias. Note the
-// emulator wire parser only accepts token-form "pk = :v AND sk <op> :v2"
-// (no begins_with()/BETWEEN function syntax).
+// conditions =, >, <=, >=, BETWEEN and begins_with(), plus an
+// ExpressionAttributeNames alias.
 func TestDDBQueryPartitionAndSort(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
@@ -399,6 +398,31 @@ func TestDDBQueryPartitionAndSort(t *testing.T) {
 		map[string]string{"#c": "customer"})
 	require.Equal(t, int32(1), out.Count)
 	assert.Equal(t, "99", attrN(t, out.Items[0], "total"))
+
+	// BETWEEN is inclusive on both bounds.
+	out = query("customer = :c AND orderDate BETWEEN :lo AND :hi", map[string]ddbtypes.AttributeValue{
+		":c": sAttr("alice"), ":lo": sAttr("2024-01-01"), ":hi": sAttr("2024-02-28"),
+	}, nil)
+	assert.Equal(t, int32(2), out.Count, "BETWEEN spans Jan 1 and Feb 15 inclusive, excludes Mar 10")
+
+	// begins_with matches the sort-key prefix.
+	out = query("customer = :c AND begins_with(orderDate, :p)", map[string]ddbtypes.AttributeValue{
+		":c": sAttr("alice"), ":p": sAttr("2024-02"),
+	}, nil)
+	require.Equal(t, int32(1), out.Count)
+	assert.Equal(t, "2024-02-15", attrS(t, out.Items[0], "orderDate"))
+
+	// A wider begins_with prefix matches every alice order.
+	out = query("customer = :c AND begins_with(orderDate, :p)", map[string]ddbtypes.AttributeValue{
+		":c": sAttr("alice"), ":p": sAttr("2024"),
+	}, nil)
+	assert.Equal(t, int32(3), out.Count)
+
+	// The parser tolerates missing spaces around the operators.
+	out = query("customer=:c AND orderDate>:d", map[string]ddbtypes.AttributeValue{
+		":c": sAttr("alice"), ":d": sAttr("2024-01-31"),
+	}, nil)
+	assert.Equal(t, int32(2), out.Count, "space-less operators parse correctly")
 }
 
 // TestDDBTimeToLive is a regression guard for issue #319:
@@ -505,11 +529,15 @@ func TestDDBQueryEdges(t *testing.T) {
 			":v": sAttr("x"),
 		},
 	})
-	require.ErrorAs(t, err, &rnf, "Query with unknown IndexName")
+	// An unknown IndexName is a malformed request (ValidationException), not a
+	// missing resource.
+	var apiErr smithy.APIError
+	require.ErrorAs(t, err, &apiErr, "Query with unknown IndexName")
+	require.Equal(t, "ValidationException", apiErr.ErrorCode(), "Query with unknown IndexName")
 }
 
-// TestDDBScanWithFilters: AND-combined scan filters with =, !=,
-// numeric >, <= and the emulator's infix CONTAINS dialect.
+// TestDDBScanWithFilters: AND-combined scan filters with =, <>,
+// numeric >, <= and the real contains() function form.
 func TestDDBScanWithFilters(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
@@ -552,7 +580,7 @@ func TestDDBScanWithFilters(t *testing.T) {
 	assert.Equal(t, int32(3), scan("category = :c",
 		map[string]ddbtypes.AttributeValue{":c": sAttr("electronics")}).Count)
 
-	assert.Equal(t, int32(2), scan("category != :c",
+	assert.Equal(t, int32(2), scan("category <> :c",
 		map[string]ddbtypes.AttributeValue{":c": sAttr("electronics")}).Count)
 
 	// Numeric comparison: both sides parse as float64.
@@ -564,8 +592,8 @@ func TestDDBScanWithFilters(t *testing.T) {
 	assert.Equal(t, int32(2), scan("price <= :p",
 		map[string]ddbtypes.AttributeValue{":p": nAttr("35")}).Count)
 
-	// Emulator dialect: infix CONTAINS (real DynamoDB uses contains(name, :s)).
-	assert.Equal(t, int32(3), scan("name CONTAINS :s",
+	// Real DynamoDB contains(path, operand) function form.
+	assert.Equal(t, int32(3), scan("contains(name, :s)",
 		map[string]ddbtypes.AttributeValue{":s": sAttr("Widget")}).Count)
 }
 
@@ -607,7 +635,7 @@ func TestDDBScanDefaultReturnsAll(t *testing.T) {
 
 // TestDDBScanPaginationContinuation: a real SDK user pages through
 // 30 items with Limit=10 by following LastEvaluatedKey / ExclusiveStartKey
-// until exhaustion — the standard DynamoDB pagination contract.
+// until exhaustion, the standard DynamoDB pagination contract.
 //
 // NOTE: the emulator's DynamoDB handler never emits LastEvaluatedKey and
 // ignores ExclusiveStartKey (driver-level PageTokens are not wired to the
@@ -857,35 +885,53 @@ func TestDDBTypedErrors(t *testing.T) {
 		require.NoError(t, err, "DeleteItem is idempotent like real DynamoDB")
 	})
 
-	t.Run("UpdateItem on missing item is ResourceNotFoundException", func(t *testing.T) {
-		// Documented emulator divergence: real DynamoDB upserts here.
-		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+	t.Run("UpdateItem on missing item upserts (creates it)", func(t *testing.T) {
+		// Real DynamoDB UpdateItem adds a new item when the key does not exist.
+		if _, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
 			TableName:        aws.String("errs"),
-			Key:              map[string]ddbtypes.AttributeValue{"pk": sAttr("missing")},
+			Key:              map[string]ddbtypes.AttributeValue{"pk": sAttr("upserted")},
 			UpdateExpression: aws.String("SET v = :v"),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
 				":v": nAttr("1"),
 			},
+		}); err != nil {
+			t.Fatalf("UpdateItem upsert: %v", err)
+		}
+
+		got, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName: aws.String("errs"),
+			Key:       map[string]ddbtypes.AttributeValue{"pk": sAttr("upserted")},
+		})
+		if err != nil || got.Item == nil {
+			t.Fatalf("UpdateItem should have created the item, got item=%v err=%v", got.Item, err)
+		}
+	})
+
+	t.Run("GetItem on missing table is ResourceNotFoundException", func(t *testing.T) {
+		// A GetItem against a table that does not exist is a
+		// ResourceNotFoundException in real DynamoDB, distinct from a missing
+		// item (which returns an empty 200). The two must not conflate.
+		_, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName: aws.String("ghost"),
+			Key:       map[string]ddbtypes.AttributeValue{"pk": sAttr("x")},
 		})
 		require.ErrorAs(t, err, &rnf)
 	})
 
-	t.Run("GetItem on missing table flattens to empty response", func(t *testing.T) {
-		// Documented emulator quirk: the handler converts ANY driver NotFound
-		// (missing item OR missing table) into an empty 200, so the SDK sees
-		// Item == nil instead of ResourceNotFoundException.
+	t.Run("GetItem on missing item returns empty response", func(t *testing.T) {
+		// A missing item in an existing table is still an empty 200, not an error.
 		out, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-			TableName: aws.String("ghost"),
-			Key:       map[string]ddbtypes.AttributeValue{"pk": sAttr("x")},
+			TableName: aws.String("errs"),
+			Key:       map[string]ddbtypes.AttributeValue{"pk": sAttr("nope")},
 		})
 		require.NoError(t, err)
 		assert.Nil(t, out.Item)
 	})
 
 	t.Run("unrouted operation is UnknownOperationException", func(t *testing.T) {
-		// DescribeContinuousBackups has no HTTP surface in the emulator.
-		_, err := client.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{
-			TableName: aws.String("errs"),
+		// ExecuteStatement (PartiQL) has no HTTP surface in the emulator.
+		_, err := client.ExecuteStatement(ctx, &dynamodb.ExecuteStatementInput{
+			Statement: aws.String("SELECT * FROM errs"),
 		})
 		require.Error(t, err)
 
@@ -894,15 +940,20 @@ func TestDDBTypedErrors(t *testing.T) {
 		require.True(t, errors.As(err, &apiErr))
 		assert.Equal(t, "UnknownOperationException", apiErr.ErrorCode())
 	})
+
+	t.Run("DescribeLimits reports account and table capacity ceilings", func(t *testing.T) {
+		out, err := client.DescribeLimits(ctx, &dynamodb.DescribeLimitsInput{})
+		require.NoError(t, err)
+		assert.Equal(t, int64(80000), aws.ToInt64(out.AccountMaxReadCapacityUnits))
+		assert.Equal(t, int64(80000), aws.ToInt64(out.AccountMaxWriteCapacityUnits))
+		assert.Equal(t, int64(40000), aws.ToInt64(out.TableMaxReadCapacityUnits))
+		assert.Equal(t, int64(40000), aws.ToInt64(out.TableMaxWriteCapacityUnits))
+	})
 }
 
 // TestDDBConditionalWrites: a conditional put succeeds when the
 // item is absent, and violating the condition must yield
 // ConditionalCheckFailedException like real DynamoDB.
-//
-// NOTE: the emulator does not parse ConditionExpression at all (PutItem is a
-// blind upsert with no ConditionalCheckFailedException path), so the
-// violation subtest is expected to surface that divergence.
 func TestDDBConditionalWrites(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
@@ -1040,7 +1091,7 @@ func TestDDBStreams(t *testing.T) {
 
 	it, err := provider.DynamoDB.GetStreamRecords(ctx, "events", 100, "")
 	require.NoError(t, err)
-	assert.Equal(t, "shard-000", it.ShardID)
+	assert.Equal(t, ddbprovider.StreamShardID, it.ShardID)
 	require.Len(t, it.Records, 4)
 
 	types := make([]string, 0, len(it.Records))
@@ -1058,12 +1109,13 @@ func TestDDBStreams(t *testing.T) {
 	assert.Equal(t, []string{"INSERT", "MODIFY", "MODIFY", "REMOVE"}, types)
 	assert.Equal(t, []string{"1", "2", "3", "4"}, seqs)
 
-	// NEW_AND_OLD_IMAGES captures both sides. Wire N values decode to float64.
+	// NEW_AND_OLD_IMAGES captures both sides. Wire N values are preserved as
+	// their exact decimal string (expr.Number) so large numbers round-trip.
 	assert.Nil(t, it.Records[0].OldImage, "INSERT has no old image")
-	assert.EqualValues(t, 1, it.Records[0].NewImage["v"])
-	assert.EqualValues(t, 1, it.Records[1].OldImage["v"])
-	assert.EqualValues(t, 2, it.Records[1].NewImage["v"])
-	assert.EqualValues(t, 3, it.Records[3].OldImage["v"], "REMOVE carries the old image")
+	assert.Equal(t, "1", fmt.Sprintf("%v", it.Records[0].NewImage["v"]))
+	assert.Equal(t, "1", fmt.Sprintf("%v", it.Records[1].OldImage["v"]))
+	assert.Equal(t, "2", fmt.Sprintf("%v", it.Records[1].NewImage["v"]))
+	assert.Equal(t, "3", fmt.Sprintf("%v", it.Records[3].OldImage["v"]), "REMOVE carries the old image")
 	assert.Nil(t, it.Records[3].NewImage, "REMOVE has no new image")
 
 	// Token-based continuation: limit 2, then resume from the returned token.
@@ -1123,4 +1175,893 @@ func TestDDBQueryGSI(t *testing.T) {
 	}
 
 	assert.True(t, ids["u1"] && ids["u2"], "GSI query returns both matching users")
+}
+
+// lAttr builds a DynamoDB list AttributeValue from element AttributeValues.
+func lAttr(elems ...ddbtypes.AttributeValue) ddbtypes.AttributeValue {
+	return &ddbtypes.AttributeValueMemberL{Value: elems}
+}
+
+// TestDDBScanFilterExpressionGrammar drives the full FilterExpression grammar
+// through a real-SDK Scan: functions (attribute_exists/_not_exists, contains,
+// size), boolean operators (OR, NOT), IN, BETWEEN, and type-aware equality
+// (a numeric literal must not match a value stored as a string).
+func TestDDBScanFilterExpressionGrammar(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "people", "id", "")
+
+	suiteDDBPut(t, client, "people", map[string]ddbtypes.AttributeValue{
+		"id": sAttr("p1"), "email": sAttr("a@x.com"), "name": sAttr("Alice"),
+		"tags": lAttr(sAttr("red"), sAttr("blue")), "n": nAttr("10"), "status": sAttr("active"),
+	})
+	suiteDDBPut(t, client, "people", map[string]ddbtypes.AttributeValue{
+		"id": sAttr("p2"), "email": sAttr("b@x.com"), "name": sAttr("Bob"),
+		"tags": lAttr(sAttr("green")), "n": nAttr("20"), "status": sAttr("inactive"),
+	})
+	suiteDDBPut(t, client, "people", map[string]ddbtypes.AttributeValue{
+		"id": sAttr("p3"), "name": sAttr("Carol"), // no email
+		"tags": lAttr(sAttr("red")), "n": nAttr("30"), "status": sAttr("pending"),
+	})
+	suiteDDBPut(t, client, "people", map[string]ddbtypes.AttributeValue{
+		"id": sAttr("p4"), "email": sAttr("d@x.com"), "name": sAttr("Dave"),
+		"n": sAttr("25"), "status": sAttr("active"), // n stored as a STRING
+	})
+
+	scanF := func(filter string, names map[string]string, vals map[string]ddbtypes.AttributeValue) int32 {
+		in := &dynamodb.ScanInput{
+			TableName:                 aws.String("people"),
+			FilterExpression:          aws.String(filter),
+			ExpressionAttributeValues: vals,
+			ExpressionAttributeNames:  names,
+		}
+
+		out, err := client.Scan(ctx, in)
+		require.NoError(t, err, "Scan filter=%q", filter)
+
+		return out.Count
+	}
+
+	assert.Equal(t, int32(3), scanF("attribute_exists(email)", nil, nil),
+		"attribute_exists selects rows that have the attribute")
+	assert.Equal(t, int32(4), scanF("attribute_not_exists(x)", nil, nil),
+		"attribute_not_exists(x) matches every row (x is never present)")
+	assert.Equal(t, int32(2), scanF("contains(tags, :t)", nil,
+		map[string]ddbtypes.AttributeValue{":t": sAttr("red")}),
+		"contains() tests list membership")
+	assert.Equal(t, int32(2), scanF("size(#nm) > :len",
+		map[string]string{"#nm": "name"},
+		map[string]ddbtypes.AttributeValue{":len": nAttr("4")}),
+		"size() of a string attribute compared numerically")
+	assert.Equal(t, int32(3), scanF("status = :s1 OR n = :n1", nil,
+		map[string]ddbtypes.AttributeValue{":s1": sAttr("active"), ":n1": nAttr("30")}),
+		"OR unions two single-attribute comparisons")
+	assert.Equal(t, int32(2), scanF("NOT status = :s", nil,
+		map[string]ddbtypes.AttributeValue{":s": sAttr("active")}),
+		"NOT negates the inner comparison")
+	assert.Equal(t, int32(3), scanF("status IN (:s1, :s2)", nil,
+		map[string]ddbtypes.AttributeValue{":s1": sAttr("active"), ":s2": sAttr("pending")}),
+		"IN matches any listed value")
+	assert.Equal(t, int32(2), scanF("n BETWEEN :lo AND :hi", nil,
+		map[string]ddbtypes.AttributeValue{":lo": nAttr("15"), ":hi": nAttr("30")}),
+		"BETWEEN is inclusive and numeric (the string-typed n is excluded)")
+
+	// Type-aware equality: :numeric (N 25) must NOT match p4's n stored as the
+	// string "25", but a numeric equality on a numerically-stored value does.
+	assert.Equal(t, int32(0), scanF("n = :numeric", nil,
+		map[string]ddbtypes.AttributeValue{":numeric": nAttr("25")}),
+		"a number literal must not equal a string-typed attribute")
+	assert.Equal(t, int32(1), scanF("n = :ten", nil,
+		map[string]ddbtypes.AttributeValue{":ten": nAttr("10")}),
+		"numeric equality still matches a numerically-stored value")
+}
+
+// TestDDBQueryFilterBeginsWith proves begins_with() works as a Query
+// FilterExpression (post key-condition), distinct from the KeyCondition path.
+func TestDDBQueryFilterBeginsWith(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "logs", "app", "ts")
+
+	for _, ts := range []string{"2023-12-01", "2024-01-01", "2024-02-01"} {
+		suiteDDBPut(t, client, "logs", map[string]ddbtypes.AttributeValue{
+			"app": sAttr("web"), "ts": sAttr(ts),
+		})
+	}
+
+	// The sort key (ts) is filtered with begins_with in the FilterExpression,
+	// separately from the KeyConditionExpression, which only matches the
+	// partition key here.
+	out, err := client.Query(ctx, &dynamodb.QueryInput{
+		TableName:              aws.String("logs"),
+		KeyConditionExpression: aws.String("app = :a"),
+		FilterExpression:       aws.String("begins_with(ts, :p)"),
+		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
+			":a": sAttr("web"), ":p": sAttr("2024"),
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int32(2), out.Count, "begins_with filter keeps only the 2024 rows")
+	for _, item := range out.Items {
+		assert.True(t, strings.HasPrefix(attrS(t, item, "ts"), "2024"))
+	}
+}
+
+// TestDDBConditionExpressionGrammar covers ConditionExpression on PutItem
+// (compound attribute_not_exists + size), UpdateItem and DeleteItem
+// (attribute_exists guards), asserting ConditionalCheckFailedException on
+// violation and success when the condition holds.
+func TestDDBConditionExpressionGrammar(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "cond2", "pk", "")
+
+	var ccf *ddbtypes.ConditionalCheckFailedException
+
+	// Seed an item so the guards below have something to evaluate against.
+	suiteDDBPut(t, client, "cond2", map[string]ddbtypes.AttributeValue{
+		"pk": sAttr("X"), "name": sAttr("hi"),
+	})
+
+	t.Run("PutItem compound condition fails on an existing item", func(t *testing.T) {
+		_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+			TableName:                aws.String("cond2"),
+			Item:                     map[string]ddbtypes.AttributeValue{"pk": sAttr("X"), "name": sAttr("new")},
+			ConditionExpression:      aws.String("attribute_not_exists(pk) AND size(#n) < :m"),
+			ExpressionAttributeNames: map[string]string{"#n": "name"},
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
+				":m": nAttr("10"),
+			},
+		})
+		require.ErrorAs(t, err, &ccf, "attribute_not_exists(pk) must fail when pk exists")
+	})
+
+	t.Run("PutItem compound condition passes when it holds", func(t *testing.T) {
+		_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+			TableName:                aws.String("cond2"),
+			Item:                     map[string]ddbtypes.AttributeValue{"pk": sAttr("X"), "name": sAttr("hey")},
+			ConditionExpression:      aws.String("attribute_exists(pk) AND size(#n) < :m"),
+			ExpressionAttributeNames: map[string]string{"#n": "name"},
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
+				":m": nAttr("10"),
+			},
+		})
+		require.NoError(t, err, "attribute_exists(pk) AND size(name) < 10 holds")
+
+		got := suiteDDBGet(t, client, "cond2", map[string]ddbtypes.AttributeValue{"pk": sAttr("X")})
+		require.NotNil(t, got.Item)
+		assert.Equal(t, "hey", attrS(t, got.Item, "name"))
+	})
+
+	t.Run("UpdateItem guarded by attribute_exists", func(t *testing.T) {
+		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:                 aws.String("cond2"),
+			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("X")},
+			UpdateExpression:          aws.String("SET v = :v"),
+			ConditionExpression:       aws.String("attribute_exists(pk)"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":v": nAttr("1")},
+		})
+		require.NoError(t, err, "guard holds on the existing item")
+
+		_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:                 aws.String("cond2"),
+			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("missing")},
+			UpdateExpression:          aws.String("SET v = :v"),
+			ConditionExpression:       aws.String("attribute_exists(pk)"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":v": nAttr("1")},
+		})
+		require.ErrorAs(t, err, &ccf, "attribute_exists guard fails on a missing item")
+	})
+
+	t.Run("DeleteItem guarded by attribute_exists", func(t *testing.T) {
+		_, err := client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+			TableName:           aws.String("cond2"),
+			Key:                 map[string]ddbtypes.AttributeValue{"pk": sAttr("missing")},
+			ConditionExpression: aws.String("attribute_exists(pk)"),
+		})
+		require.ErrorAs(t, err, &ccf, "delete guard fails on a missing item")
+
+		_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+			TableName:           aws.String("cond2"),
+			Key:                 map[string]ddbtypes.AttributeValue{"pk": sAttr("X")},
+			ConditionExpression: aws.String("attribute_exists(pk)"),
+		})
+		require.NoError(t, err, "delete guard holds on the existing item")
+
+		got := suiteDDBGet(t, client, "cond2", map[string]ddbtypes.AttributeValue{"pk": sAttr("X")})
+		assert.Nil(t, got.Item)
+	})
+}
+
+// TestDDBProjectionExpression covers ProjectionExpression on GetItem, Query
+// and Scan: only the requested paths are returned, nested map sub-paths keep
+// their structure, #aliases resolve, and a projected-but-absent path is
+// omitted.
+func TestDDBProjectionExpression(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "profiles", "id", "")
+
+	suiteDDBPut(t, client, "profiles", map[string]ddbtypes.AttributeValue{
+		"id":   sAttr("u1"),
+		"name": sAttr("alice"),
+		"age":  nAttr("30"),
+		"tags": &ddbtypes.AttributeValueMemberL{Value: []ddbtypes.AttributeValue{
+			sAttr("x"), sAttr("y"), sAttr("z"),
+		}},
+		"address": &ddbtypes.AttributeValueMemberM{Value: map[string]ddbtypes.AttributeValue{
+			"city": sAttr("Paris"),
+			"zip":  sAttr("75001"),
+		}},
+	})
+
+	t.Run("GetItem projects a subset via #alias", func(t *testing.T) {
+		out, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:                aws.String("profiles"),
+			Key:                      map[string]ddbtypes.AttributeValue{"id": sAttr("u1")},
+			ProjectionExpression:     aws.String("id, #n"),
+			ExpressionAttributeNames: map[string]string{"#n": "name"},
+		})
+		require.NoError(t, err)
+		require.Len(t, out.Item, 2, "only id and name are returned")
+		assert.Equal(t, "u1", attrS(t, out.Item, "id"))
+		assert.Equal(t, "alice", attrS(t, out.Item, "name"))
+	})
+
+	t.Run("GetItem projects a nested map path", func(t *testing.T) {
+		out, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:            aws.String("profiles"),
+			Key:                  map[string]ddbtypes.AttributeValue{"id": sAttr("u1")},
+			ProjectionExpression: aws.String("address.city"),
+		})
+		require.NoError(t, err)
+		require.Len(t, out.Item, 1)
+
+		m, ok := out.Item["address"].(*ddbtypes.AttributeValueMemberM)
+		require.True(t, ok, "address should be a map, got %T", out.Item["address"])
+		require.Len(t, m.Value, 1, "only the projected sub-path survives, zip is dropped")
+		assert.Equal(t, "Paris", attrS(t, m.Value, "city"))
+	})
+
+	t.Run("GetItem omits an absent projected path", func(t *testing.T) {
+		out, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:            aws.String("profiles"),
+			Key:                  map[string]ddbtypes.AttributeValue{"id": sAttr("u1")},
+			ProjectionExpression: aws.String("id, missing"),
+		})
+		require.NoError(t, err)
+		require.Len(t, out.Item, 1, "the absent attribute is silently omitted")
+		assert.Equal(t, "u1", attrS(t, out.Item, "id"))
+	})
+
+	t.Run("Query projects each item", func(t *testing.T) {
+		out, err := client.Query(ctx, &dynamodb.QueryInput{
+			TableName:                 aws.String("profiles"),
+			KeyConditionExpression:    aws.String("id = :i"),
+			ProjectionExpression:      aws.String("age"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":i": sAttr("u1")},
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(1), out.Count)
+		require.Len(t, out.Items[0], 1)
+		assert.Equal(t, "30", attrN(t, out.Items[0], "age"))
+	})
+
+	t.Run("Scan projects each item", func(t *testing.T) {
+		out, err := client.Scan(ctx, &dynamodb.ScanInput{
+			TableName:            aws.String("profiles"),
+			ProjectionExpression: aws.String("id, age"),
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(1), out.Count)
+		require.Len(t, out.Items[0], 2)
+		assert.Equal(t, "u1", attrS(t, out.Items[0], "id"))
+		assert.Equal(t, "30", attrN(t, out.Items[0], "age"))
+	})
+
+	t.Run("GetItem projects a list index, compacted", func(t *testing.T) {
+		out, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:            aws.String("profiles"),
+			Key:                  map[string]ddbtypes.AttributeValue{"id": sAttr("u1")},
+			ProjectionExpression: aws.String("tags[1]"),
+		})
+		require.NoError(t, err)
+		require.Len(t, out.Item, 1)
+
+		l, ok := out.Item["tags"].(*ddbtypes.AttributeValueMemberL)
+		require.True(t, ok, "tags should be a list, got %T", out.Item["tags"])
+		require.Len(t, l.Value, 1, "the projected index compacts to a one-element list")
+		assert.Equal(t, "y", attrS(t, map[string]ddbtypes.AttributeValue{"v": l.Value[0]}, "v"))
+	})
+
+	t.Run("Scan composes ProjectionExpression with FilterExpression", func(t *testing.T) {
+		out, err := client.Scan(ctx, &dynamodb.ScanInput{
+			TableName:                 aws.String("profiles"),
+			FilterExpression:          aws.String("age = :a"),
+			ProjectionExpression:      aws.String("id"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":a": nAttr("30")},
+		})
+		require.NoError(t, err)
+		require.Equal(t, int32(1), out.Count, "the filter keeps the matching row")
+		require.Len(t, out.Items[0], 1, "projection trims it to id only")
+		assert.Equal(t, "u1", attrS(t, out.Items[0], "id"))
+
+		out, err = client.Scan(ctx, &dynamodb.ScanInput{
+			TableName:                 aws.String("profiles"),
+			FilterExpression:          aws.String("age = :a"),
+			ProjectionExpression:      aws.String("id"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":a": nAttr("99")},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, int32(0), out.Count, "a non-matching filter yields nothing to project")
+	})
+
+	t.Run("overlapping projected paths are rejected", func(t *testing.T) {
+		_, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+			TableName:            aws.String("profiles"),
+			Key:                  map[string]ddbtypes.AttributeValue{"id": sAttr("u1")},
+			ProjectionExpression: aws.String("address, address.city"),
+		})
+		require.Error(t, err, "overlapping document paths must be a ValidationException")
+	})
+}
+
+// TestDDBUpdateExpressionGrammar drives the real SDK through the rich
+// UpdateExpression grammar: SET arithmetic, if_not_exists and list_append, ADD
+// on a number and on a set (union), and DELETE on a set (difference, then
+// emptying removes the attribute). Results are asserted via ReturnValues=ALL_NEW.
+func TestDDBUpdateExpressionGrammar(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "acct", "id", "")
+	suiteDDBPut(t, client, "acct", map[string]ddbtypes.AttributeValue{
+		"id":      sAttr("a1"),
+		"balance": nAttr("100"),
+		"items":   &ddbtypes.AttributeValueMemberL{Value: []ddbtypes.AttributeValue{sAttr("x")}},
+		"tags":    &ddbtypes.AttributeValueMemberSS{Value: []string{"red", "blue"}},
+	})
+
+	update := func(exprStr string, vals map[string]ddbtypes.AttributeValue) map[string]ddbtypes.AttributeValue {
+		out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:                 aws.String("acct"),
+			Key:                       map[string]ddbtypes.AttributeValue{"id": sAttr("a1")},
+			UpdateExpression:          aws.String(exprStr),
+			ExpressionAttributeValues: vals,
+			ReturnValues:              ddbtypes.ReturnValueAllNew,
+		})
+		require.NoError(t, err, "UpdateItem %q", exprStr)
+
+		return out.Attributes
+	}
+
+	t.Run("SET arithmetic, if_not_exists, list_append and ADD number", func(t *testing.T) {
+		attrs := update(
+			"SET balance = balance + :d, nickname = if_not_exists(nickname, :nn), "+
+				"items = list_append(items, :more) ADD visits :one",
+			map[string]ddbtypes.AttributeValue{
+				":d":    nAttr("50"),
+				":nn":   sAttr("ace"),
+				":more": &ddbtypes.AttributeValueMemberL{Value: []ddbtypes.AttributeValue{sAttr("y")}},
+				":one":  nAttr("1"),
+			})
+
+		assert.Equal(t, "150", attrN(t, attrs, "balance"), "balance + 50")
+		assert.Equal(t, "ace", attrS(t, attrs, "nickname"), "if_not_exists set the default")
+		assert.Equal(t, "1", attrN(t, attrs, "visits"), "ADD created and incremented from zero")
+
+		l, ok := attrs["items"].(*ddbtypes.AttributeValueMemberL)
+		require.True(t, ok)
+		require.Len(t, l.Value, 2, "list_append grew the list")
+	})
+
+	t.Run("ADD unions a string set", func(t *testing.T) {
+		attrs := update("ADD tags :t", map[string]ddbtypes.AttributeValue{
+			":t": &ddbtypes.AttributeValueMemberSS{Value: []string{"green", "blue"}},
+		})
+
+		ss, ok := attrs["tags"].(*ddbtypes.AttributeValueMemberSS)
+		require.True(t, ok, "tags should be a string set, got %T", attrs["tags"])
+		assert.ElementsMatch(t, []string{"red", "blue", "green"}, ss.Value, "union, deduplicated")
+	})
+
+	t.Run("DELETE removes set members then empties the attribute", func(t *testing.T) {
+		attrs := update("DELETE tags :t", map[string]ddbtypes.AttributeValue{
+			":t": &ddbtypes.AttributeValueMemberSS{Value: []string{"red"}},
+		})
+		ss, ok := attrs["tags"].(*ddbtypes.AttributeValueMemberSS)
+		require.True(t, ok)
+		assert.ElementsMatch(t, []string{"blue", "green"}, ss.Value)
+
+		attrs = update("DELETE tags :t", map[string]ddbtypes.AttributeValue{
+			":t": &ddbtypes.AttributeValueMemberSS{Value: []string{"blue", "green"}},
+		})
+		_, has := attrs["tags"]
+		assert.False(t, has, "an emptied set attribute is removed")
+	})
+
+	t.Run("ADD with a mismatched type is rejected", func(t *testing.T) {
+		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:        aws.String("acct"),
+			Key:              map[string]ddbtypes.AttributeValue{"id": sAttr("a1")},
+			UpdateExpression: aws.String("ADD balance :s"), // balance is a number
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
+				":s": &ddbtypes.AttributeValueMemberSS{Value: []string{"x"}},
+			},
+		})
+		require.Error(t, err, "ADD a set to a numeric attribute must be a ValidationException")
+	})
+}
+
+// TestDDBSetTypesRoundTrip proves the wire codec decodes and re-encodes all
+// three DynamoDB set types (SS/NS/BS) plus the binary scalar (B) through the
+// real SDK.
+func TestDDBSetTypesRoundTrip(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+
+	suiteDDBCreateTable(t, client, "sets", "id", "")
+	suiteDDBPut(t, client, "sets", map[string]ddbtypes.AttributeValue{
+		"id":  sAttr("s1"),
+		"ss":  &ddbtypes.AttributeValueMemberSS{Value: []string{"a", "b"}},
+		"ns":  &ddbtypes.AttributeValueMemberNS{Value: []string{"1", "2"}},
+		"bs":  &ddbtypes.AttributeValueMemberBS{Value: [][]byte{{0x01, 0x02}, {0x03}}},
+		"bin": &ddbtypes.AttributeValueMemberB{Value: []byte{0xDE, 0xAD}},
+	})
+
+	out := suiteDDBGet(t, client, "sets", map[string]ddbtypes.AttributeValue{"id": sAttr("s1")})
+	require.NotNil(t, out.Item)
+
+	ss, ok := out.Item["ss"].(*ddbtypes.AttributeValueMemberSS)
+	require.True(t, ok, "ss should round-trip as SS, got %T", out.Item["ss"])
+	assert.ElementsMatch(t, []string{"a", "b"}, ss.Value)
+
+	ns, ok := out.Item["ns"].(*ddbtypes.AttributeValueMemberNS)
+	require.True(t, ok, "ns should round-trip as NS, got %T", out.Item["ns"])
+	assert.ElementsMatch(t, []string{"1", "2"}, ns.Value)
+
+	bs, ok := out.Item["bs"].(*ddbtypes.AttributeValueMemberBS)
+	require.True(t, ok, "bs should round-trip as BS, got %T", out.Item["bs"])
+	require.Len(t, bs.Value, 2)
+
+	bin, ok := out.Item["bin"].(*ddbtypes.AttributeValueMemberB)
+	require.True(t, ok, "binary scalar should round-trip as B, got %T", out.Item["bin"])
+	assert.Equal(t, []byte{0xDE, 0xAD}, bin.Value)
+}
+
+// TestGSIRoundTripAndQuery covers the blocker: a GSI declared at CreateTable is
+// echoed by DescribeTable and is queryable via Query(IndexName=...).
+func TestGSIRoundTripAndQuery(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:   aws.String("gsitab"),
+		BillingMode: ddbtypes.BillingModePayPerRequest,
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{
+			{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			{AttributeName: aws.String("email"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+		},
+		KeySchema: []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+		GlobalSecondaryIndexes: []ddbtypes.GlobalSecondaryIndex{{
+			IndexName:  aws.String("by-email"),
+			KeySchema:  []ddbtypes.KeySchemaElement{{AttributeName: aws.String("email"), KeyType: ddbtypes.KeyTypeHash}},
+			Projection: &ddbtypes.Projection{ProjectionType: ddbtypes.ProjectionTypeAll},
+		}},
+	})
+	require.NoError(t, err)
+
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("gsitab")})
+	require.NoError(t, err)
+	require.Len(t, d.Table.GlobalSecondaryIndexes, 1)
+	require.Equal(t, "by-email", aws.ToString(d.Table.GlobalSecondaryIndexes[0].IndexName))
+
+	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("gsitab"), Item: map[string]ddbtypes.AttributeValue{
+		"id":    &ddbtypes.AttributeValueMemberS{Value: "u1"},
+		"email": &ddbtypes.AttributeValueMemberS{Value: "a@x.com"},
+	}})
+	require.NoError(t, err)
+
+	q, err := client.Query(ctx, &dynamodb.QueryInput{
+		TableName:                 aws.String("gsitab"),
+		IndexName:                 aws.String("by-email"),
+		KeyConditionExpression:    aws.String("email = :e"),
+		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":e": &ddbtypes.AttributeValueMemberS{Value: "a@x.com"}},
+	})
+	require.NoError(t, err)
+	require.Len(t, q.Items, 1)
+}
+
+// TestDDBLocalSecondaryIndexRoundTrip covers finding: a LocalSecondaryIndex
+// declared at CreateTable must be echoed by DescribeTable (previously dropped).
+func TestDDBLocalSecondaryIndexRoundTrip(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:   aws.String("lsitab"),
+		BillingMode: ddbtypes.BillingModePayPerRequest,
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{
+			{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			{AttributeName: aws.String("sk"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			{AttributeName: aws.String("alt"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+		},
+		KeySchema: []ddbtypes.KeySchemaElement{
+			{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
+			{AttributeName: aws.String("sk"), KeyType: ddbtypes.KeyTypeRange},
+		},
+		LocalSecondaryIndexes: []ddbtypes.LocalSecondaryIndex{{
+			IndexName: aws.String("by-alt"),
+			KeySchema: []ddbtypes.KeySchemaElement{
+				{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
+				{AttributeName: aws.String("alt"), KeyType: ddbtypes.KeyTypeRange},
+			},
+			Projection: &ddbtypes.Projection{ProjectionType: ddbtypes.ProjectionTypeAll},
+		}},
+	})
+	require.NoError(t, err)
+
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("lsitab")})
+	require.NoError(t, err)
+	require.Len(t, d.Table.LocalSecondaryIndexes, 1)
+	lsi := d.Table.LocalSecondaryIndexes[0]
+	assert.Equal(t, "by-alt", aws.ToString(lsi.IndexName))
+	require.Len(t, lsi.KeySchema, 2)
+	assert.Equal(t, "alt", aws.ToString(lsi.KeySchema[1].AttributeName))
+}
+
+// TestDDBStreamSpecificationRoundTrip covers finding: a StreamSpecification set
+// at CreateTable must be echoed with a populated LatestStreamArn/Label.
+func TestDDBStreamSpecificationRoundTrip(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:            aws.String("streamtab"),
+		BillingMode:          ddbtypes.BillingModePayPerRequest,
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
+		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+		StreamSpecification: &ddbtypes.StreamSpecification{
+			StreamEnabled:  aws.Bool(true),
+			StreamViewType: ddbtypes.StreamViewTypeNewAndOldImages,
+		},
+	})
+	require.NoError(t, err)
+
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("streamtab")})
+	require.NoError(t, err)
+	require.NotNil(t, d.Table.StreamSpecification)
+	assert.True(t, aws.ToBool(d.Table.StreamSpecification.StreamEnabled))
+	assert.Equal(t, ddbtypes.StreamViewTypeNewAndOldImages, d.Table.StreamSpecification.StreamViewType)
+	assert.NotEmpty(t, aws.ToString(d.Table.LatestStreamArn))
+	assert.NotEmpty(t, aws.ToString(d.Table.LatestStreamLabel))
+}
+
+// TestDDBTagsAtCreate covers finding: Tags supplied at CreateTable must be
+// readable via ListTagsOfResource (previously dropped).
+func TestDDBTagsAtCreate(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	out, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:            aws.String("tagtab"),
+		BillingMode:          ddbtypes.BillingModePayPerRequest,
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
+		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+		Tags: []ddbtypes.Tag{
+			{Key: aws.String("env"), Value: aws.String("prod")},
+			{Key: aws.String("team"), Value: aws.String("core")},
+		},
+	})
+	require.NoError(t, err)
+
+	tags, err := client.ListTagsOfResource(ctx, &dynamodb.ListTagsOfResourceInput{
+		ResourceArn: out.TableDescription.TableArn,
+	})
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, tg := range tags.Tags {
+		got[aws.ToString(tg.Key)] = aws.ToString(tg.Value)
+	}
+	assert.Equal(t, map[string]string{"env": "prod", "team": "core"}, got)
+}
+
+// TestDDBTableIdAssigned covers finding: a table must carry a TableId (UUID).
+func TestDDBTableIdAssigned(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "idtab", "pk", "")
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("idtab")})
+	require.NoError(t, err)
+	id := aws.ToString(d.Table.TableId)
+	assert.Len(t, id, 36, "TableId should be a UUID: %q", id)
+}
+
+// TestDDBUpdateTable covers finding: UpdateTable must be dispatched and apply
+// throughput/billing and stream changes.
+func TestDDBUpdateTable(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:   aws.String("uptab"),
+		BillingMode: ddbtypes.BillingModeProvisioned,
+		ProvisionedThroughput: &ddbtypes.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(1), WriteCapacityUnits: aws.Int64(1),
+		},
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
+		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+	})
+	require.NoError(t, err)
+
+	upd, err := client.UpdateTable(ctx, &dynamodb.UpdateTableInput{
+		TableName: aws.String("uptab"),
+		ProvisionedThroughput: &ddbtypes.ProvisionedThroughput{
+			ReadCapacityUnits: aws.Int64(25), WriteCapacityUnits: aws.Int64(10),
+		},
+		StreamSpecification: &ddbtypes.StreamSpecification{
+			StreamEnabled:  aws.Bool(true),
+			StreamViewType: ddbtypes.StreamViewTypeNewImage,
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, upd.TableDescription)
+
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("uptab")})
+	require.NoError(t, err)
+	require.NotNil(t, d.Table.ProvisionedThroughput)
+	assert.Equal(t, int64(25), aws.ToInt64(d.Table.ProvisionedThroughput.ReadCapacityUnits))
+	assert.Equal(t, int64(10), aws.ToInt64(d.Table.ProvisionedThroughput.WriteCapacityUnits))
+	require.NotNil(t, d.Table.StreamSpecification)
+	assert.True(t, aws.ToBool(d.Table.StreamSpecification.StreamEnabled))
+	assert.NotEmpty(t, aws.ToString(d.Table.LatestStreamArn))
+}
+
+// TestDDBUpdateTableAddGSI covers a GlobalSecondaryIndexUpdates.Create on
+// UpdateTable being applied and then queryable.
+func TestDDBUpdateTableAddGSI(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	// Real AWS rejects an AttributeDefinition not used by any key at CreateTable,
+	// so the GSI key attribute (email) is declared on the UpdateTable request
+	// that adds the index, not up front here.
+	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+		TableName:   aws.String("gsiadd"),
+		BillingMode: ddbtypes.BillingModePayPerRequest,
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{
+			{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+		},
+		KeySchema: []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+	})
+	require.NoError(t, err)
+
+	_, err = client.UpdateTable(ctx, &dynamodb.UpdateTableInput{
+		TableName: aws.String("gsiadd"),
+		AttributeDefinitions: []ddbtypes.AttributeDefinition{
+			{AttributeName: aws.String("email"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+		},
+		GlobalSecondaryIndexUpdates: []ddbtypes.GlobalSecondaryIndexUpdate{{
+			Create: &ddbtypes.CreateGlobalSecondaryIndexAction{
+				IndexName:  aws.String("by-email"),
+				KeySchema:  []ddbtypes.KeySchemaElement{{AttributeName: aws.String("email"), KeyType: ddbtypes.KeyTypeHash}},
+				Projection: &ddbtypes.Projection{ProjectionType: ddbtypes.ProjectionTypeAll},
+			},
+		}},
+	})
+	require.NoError(t, err)
+
+	d, err := client.DescribeTable(ctx, &dynamodb.DescribeTableInput{TableName: aws.String("gsiadd")})
+	require.NoError(t, err)
+	require.Len(t, d.Table.GlobalSecondaryIndexes, 1)
+	assert.Equal(t, "by-email", aws.ToString(d.Table.GlobalSecondaryIndexes[0].IndexName))
+}
+
+// TestDDBTransactGetItems covers finding: TransactGetItems must be dispatched
+// (previously UnknownOperationException) and return items in request order.
+func TestDDBTransactGetItems(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "tg1", "pk", "")
+	suiteDDBCreateTable(t, client, "tg2", "pk", "")
+	suiteDDBPut(t, client, "tg1", map[string]ddbtypes.AttributeValue{"pk": sAttr("a"), "v": nAttr("1")})
+	suiteDDBPut(t, client, "tg2", map[string]ddbtypes.AttributeValue{"pk": sAttr("b"), "v": nAttr("2")})
+
+	out, err := client.TransactGetItems(ctx, &dynamodb.TransactGetItemsInput{
+		TransactItems: []ddbtypes.TransactGetItem{
+			{Get: &ddbtypes.Get{TableName: aws.String("tg1"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("a")}}},
+			{Get: &ddbtypes.Get{TableName: aws.String("tg2"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("b")}}},
+			{Get: &ddbtypes.Get{TableName: aws.String("tg1"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("missing")}}},
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, out.Responses, 3)
+
+	first, ok := out.Responses[0].Item["v"].(*ddbtypes.AttributeValueMemberN)
+	require.True(t, ok)
+	assert.Equal(t, "1", first.Value)
+	second := out.Responses[1].Item["v"].(*ddbtypes.AttributeValueMemberN)
+	assert.Equal(t, "2", second.Value)
+	assert.Nil(t, out.Responses[2].Item, "missing item yields an empty response entry")
+}
+
+// TestDDBReturnValues covers finding: Put/Delete ALL_OLD and Update
+// ALL_OLD/UPDATED_OLD/UPDATED_NEW must return the corresponding Attributes.
+func TestDDBReturnValues(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "rv", "pk", "")
+	suiteDDBPut(t, client, "rv", map[string]ddbtypes.AttributeValue{"pk": sAttr("k"), "n": nAttr("1"), "s": sAttr("old")})
+
+	t.Run("PutItem ALL_OLD returns prior image", func(t *testing.T) {
+		out, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+			TableName:    aws.String("rv"),
+			Item:         map[string]ddbtypes.AttributeValue{"pk": sAttr("k"), "n": nAttr("2")},
+			ReturnValues: ddbtypes.ReturnValueAllOld,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, out.Attributes)
+		assert.Equal(t, "old", out.Attributes["s"].(*ddbtypes.AttributeValueMemberS).Value)
+		assert.Equal(t, "1", out.Attributes["n"].(*ddbtypes.AttributeValueMemberN).Value)
+	})
+
+	t.Run("UpdateItem UPDATED_NEW returns only changed attrs", func(t *testing.T) {
+		out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:                 aws.String("rv"),
+			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
+			UpdateExpression:          aws.String("SET n = :n"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":n": nAttr("9")},
+			ReturnValues:              ddbtypes.ReturnValueUpdatedNew,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, out.Attributes)
+		assert.Equal(t, "9", out.Attributes["n"].(*ddbtypes.AttributeValueMemberN).Value)
+		_, hasPK := out.Attributes["pk"]
+		assert.False(t, hasPK, "UPDATED_NEW returns only changed attributes")
+	})
+
+	t.Run("UpdateItem UPDATED_OLD returns prior value of changed attrs", func(t *testing.T) {
+		out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName:                 aws.String("rv"),
+			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
+			UpdateExpression:          aws.String("SET n = :n"),
+			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":n": nAttr("11")},
+			ReturnValues:              ddbtypes.ReturnValueUpdatedOld,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, out.Attributes)
+		assert.Equal(t, "9", out.Attributes["n"].(*ddbtypes.AttributeValueMemberN).Value)
+	})
+
+	t.Run("DeleteItem ALL_OLD returns deleted image", func(t *testing.T) {
+		out, err := client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
+			TableName:    aws.String("rv"),
+			Key:          map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
+			ReturnValues: ddbtypes.ReturnValueAllOld,
+		})
+		require.NoError(t, err)
+		require.NotNil(t, out.Attributes)
+		assert.Equal(t, "k", out.Attributes["pk"].(*ddbtypes.AttributeValueMemberS).Value)
+	})
+}
+
+// TestDDBScannedCount covers finding: Query must report ScannedCount, and Scan's
+// ScannedCount must count items examined before the filter (not post-filter).
+func TestDDBScannedCount(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "sc", "pk", "sk")
+	for i, sk := range []string{"a", "b", "c"} {
+		suiteDDBPut(t, client, "sc", map[string]ddbtypes.AttributeValue{
+			"pk": sAttr("p"), "sk": sAttr(sk), "n": nAttr(fmt.Sprintf("%d", i)),
+		})
+	}
+
+	q, err := client.Query(ctx, &dynamodb.QueryInput{
+		TableName:                 aws.String("sc"),
+		KeyConditionExpression:    aws.String("pk = :p"),
+		FilterExpression:          aws.String("n > :z"),
+		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":p": sAttr("p"), ":z": nAttr("0")},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), q.Count, "n>0 keeps b,c")
+	assert.Equal(t, int32(3), q.ScannedCount, "all 3 key-matched items were scanned")
+
+	s, err := client.Scan(ctx, &dynamodb.ScanInput{
+		TableName:                 aws.String("sc"),
+		FilterExpression:          aws.String("n > :z"),
+		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":z": nAttr("0")},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), s.Count)
+	assert.Equal(t, int32(3), s.ScannedCount, "Scan examines all items before filtering")
+}
+
+// TestDDBDeleteTableDescription covers finding: DeleteTable must return the full
+// TableDescription (ARN + key schema), not a name-only stub.
+func TestDDBDeleteTableDescription(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "deltab", "pk", "sk")
+	out, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String("deltab")})
+	require.NoError(t, err)
+	require.NotNil(t, out.TableDescription)
+	assert.NotEmpty(t, aws.ToString(out.TableDescription.TableArn))
+	assert.Len(t, out.TableDescription.KeySchema, 2)
+	assert.Equal(t, ddbtypes.TableStatusDeleting, out.TableDescription.TableStatus)
+}
+
+// TestDDBContinuousBackups covers finding: UpdateContinuousBackups must enable
+// PITR and DescribeContinuousBackups must reflect it.
+func TestDDBContinuousBackups(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "pitr", "pk", "")
+
+	d0, err := client.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{TableName: aws.String("pitr")})
+	require.NoError(t, err)
+	assert.Equal(t, ddbtypes.PointInTimeRecoveryStatusDisabled,
+		d0.ContinuousBackupsDescription.PointInTimeRecoveryDescription.PointInTimeRecoveryStatus)
+
+	_, err = client.UpdateContinuousBackups(ctx, &dynamodb.UpdateContinuousBackupsInput{
+		TableName: aws.String("pitr"),
+		PointInTimeRecoverySpecification: &ddbtypes.PointInTimeRecoverySpecification{
+			PointInTimeRecoveryEnabled: aws.Bool(true),
+		},
+	})
+	require.NoError(t, err)
+
+	d1, err := client.DescribeContinuousBackups(ctx, &dynamodb.DescribeContinuousBackupsInput{TableName: aws.String("pitr")})
+	require.NoError(t, err)
+	assert.Equal(t, ddbtypes.PointInTimeRecoveryStatusEnabled,
+		d1.ContinuousBackupsDescription.PointInTimeRecoveryDescription.PointInTimeRecoveryStatus)
+}
+
+// TestDDBConsumedCapacity covers finding: ReturnConsumedCapacity=TOTAL must
+// populate ConsumedCapacity (previously always nil).
+func TestDDBConsumedCapacity(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	suiteDDBCreateTable(t, client, "cc", "pk", "")
+	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName:              aws.String("cc"),
+		Item:                   map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
+		ReturnConsumedCapacity: ddbtypes.ReturnConsumedCapacityTotal,
+	})
+	require.NoError(t, err)
+
+	g, err := client.GetItem(ctx, &dynamodb.GetItemInput{
+		TableName:              aws.String("cc"),
+		Key:                    map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
+		ReturnConsumedCapacity: ddbtypes.ReturnConsumedCapacityTotal,
+	})
+	require.NoError(t, err)
+	require.NotNil(t, g.ConsumedCapacity)
+	assert.Equal(t, "cc", aws.ToString(g.ConsumedCapacity.TableName))
+	assert.Positive(t, aws.ToFloat64(g.ConsumedCapacity.CapacityUnits))
+}
+
+// TestDDBErrorMessageNoInternalPrefix covers finding: error messages must not
+// leak the internal "NotFound: " code prefix.
+func TestDDBErrorMessageNoInternalPrefix(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	_, err := client.DeleteTable(ctx, &dynamodb.DeleteTableInput{TableName: aws.String("ghost")})
+	require.Error(t, err)
+
+	var apiErr smithy.APIError
+	require.True(t, errors.As(err, &apiErr))
+	assert.NotContains(t, apiErr.ErrorMessage(), "NotFound:")
+	assert.Contains(t, apiErr.ErrorMessage(), "ghost")
 }

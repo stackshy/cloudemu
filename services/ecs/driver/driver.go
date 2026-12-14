@@ -263,17 +263,60 @@ type TaskDefinition struct {
 	Tags                    []Tag
 }
 
-// Container is a running container within a task.
+// NetworkBinding is a container port mapping resolved at task launch: the
+// host IP/port bound to a container port. It is populated only for bridge and
+// host network mode; an awsvpc/Fargate task carries no port bindings since
+// traffic reaches the container directly through its ENI address.
+type NetworkBinding struct {
+	BindIP        string
+	ContainerPort int
+	HostPort      int
+	Protocol      string
+}
+
+// Container is a running container within a task. ExitCode, Reason, and
+// RuntimeID are populated only when the task is backed by a real
+// config.ContainerEngine; they stay zero for the default synthetic tasks.
 type Container struct {
-	Name       string
-	Image      string
-	LastStatus string
+	// ARN is the container's own ARN
+	// (arn:aws:ecs:<region>:<account>:container/<cluster>/<task-id>/<id>).
+	ARN             string
+	Name            string
+	Image           string
+	LastStatus      string
+	ExitCode        int
+	Reason          string
+	RuntimeID       string
+	NetworkBindings []NetworkBinding
+	// NetworkInterfaces lists the task ENI addresses of an awsvpc container. Its
+	// AttachmentID equals the ID of the task's ElasticNetworkInterface attachment.
+	NetworkInterfaces []ContainerNetworkInterface
+	// ManagedAgents lists the agents ECS manages in the container. A task started
+	// with enableExecuteCommand reports the ExecuteCommandAgent here.
+	ManagedAgents []ManagedAgent
+}
+
+// ContainerNetworkInterface is one awsvpc network interface of a container.
+type ContainerNetworkInterface struct {
+	AttachmentID       string
+	PrivateIPv4Address string
+	IPv6Address        string
+}
+
+// ManagedAgent is an agent ECS runs inside a container (for example the
+// ExecuteCommandAgent). LastStartedAt is an RFC3339 instant.
+type ManagedAgent struct {
+	Name          string
+	LastStatus    string
+	LastStartedAt string
+	Reason        string
 }
 
 // Attachment is a resource attached to a task, such as the elastic network
 // interface an awsvpc/Fargate task is placed behind. Details carries the
 // attachment-specific key/value pairs (e.g. networkInterfaceId, privateIPv4Address).
 type Attachment struct {
+	ID      string
 	Type    string
 	Status  string
 	Details []KeyValue
@@ -301,6 +344,62 @@ type CapacityProviderStrategyItem struct {
 	Weight           int
 }
 
+// ManagedScaling is the managed-scaling block of an Auto Scaling group
+// capacity provider. Nil integer pointers mean "not set".
+type ManagedScaling struct {
+	Status                 string
+	TargetCapacity         *int
+	MinimumScalingStepSize *int
+	MaximumScalingStepSize *int
+	InstanceWarmupPeriod   *int
+}
+
+// AutoScalingGroupProvider is the Auto Scaling group backing an
+// EC2_AUTOSCALING capacity provider. On update AutoScalingGroupARN is ignored
+// (the group cannot be changed) and empty fields leave the stored value alone.
+type AutoScalingGroupProvider struct {
+	AutoScalingGroupARN          string
+	ManagedScaling               *ManagedScaling
+	ManagedTerminationProtection string
+	ManagedDraining              string
+}
+
+// CapacityProvider is an ECS capacity provider. The predefined FARGATE and
+// FARGATE_SPOT providers are reported with Type FARGATE / FARGATE_SPOT and
+// cannot be tagged. ManagedInstancesProvider is stored and echoed verbatim as
+// raw JSON; the emulator does not launch managed instances from it.
+type CapacityProvider struct {
+	ARN                      string
+	Name                     string
+	Status                   string
+	Type                     string
+	Cluster                  string
+	UpdateStatus             string
+	UpdateStatusReason       string
+	AutoScalingGroupProvider *AutoScalingGroupProvider
+	ManagedInstancesProvider json.RawMessage
+	Tags                     []Tag
+}
+
+// CreateCapacityProviderInput describes a capacity provider to create. Exactly
+// one of AutoScalingGroupProvider and ManagedInstancesProvider must be set.
+type CreateCapacityProviderInput struct {
+	Name                     string
+	Cluster                  string
+	AutoScalingGroupProvider *AutoScalingGroupProvider
+	ManagedInstancesProvider json.RawMessage
+	Tags                     []Tag
+}
+
+// UpdateCapacityProviderInput describes changes to an existing capacity
+// provider. Nil blocks leave the stored configuration unchanged.
+type UpdateCapacityProviderInput struct {
+	Name                     string
+	Cluster                  string
+	AutoScalingGroupProvider *AutoScalingGroupProvider
+	ManagedInstancesProvider json.RawMessage
+}
+
 // Task is a running or stopped ECS task.
 type Task struct {
 	ARN                  string
@@ -314,11 +413,35 @@ type Task struct {
 	Group                string
 	StartedBy            string
 	CreatedAt            string
-	StoppedReason        string
-	StopCode             string
-	Containers           []Container
-	Attachments          []Attachment
-	Tags                 []Tag
+	// StartedAt, StoppingAt and StoppedAt are the RFC3339 instants the task
+	// reached RUNNING, began stopping, and reached STOPPED (empty until then).
+	StartedAt     string
+	StoppingAt    string
+	StoppedAt     string
+	StoppedReason string
+	StopCode      string
+	// EnableExecuteCommand records whether the task was started with ECS Exec
+	// enabled. It is fixed at launch and cannot be changed on a running task.
+	EnableExecuteCommand bool
+	// ProtectionEnabled and ProtectionExpiresAt (RFC3339) are the task's
+	// scale-in protection, set by UpdateTaskProtection. Protection counts as
+	// active only until ProtectionExpiresAt.
+	ProtectionEnabled   bool
+	ProtectionExpiresAt string
+	// EventVersion counts the task state changes published so far for the task,
+	// the detail.version of its last ECS Task State Change event.
+	EventVersion int
+	// CPU and Memory are the task-level size (from the task definition, empty
+	// when it sets none).
+	CPU    string
+	Memory string
+	// AvailabilityZone is the zone the task was placed in.
+	AvailabilityZone string
+	// Connectivity is CONNECTED once the task is running, empty before.
+	Connectivity string
+	Containers   []Container
+	Attachments  []Attachment
+	Tags         []Tag
 }
 
 // Deployment is one rolling-update deployment of a service. In the synchronous
@@ -337,6 +460,9 @@ type Deployment struct {
 	RolloutStateReason string
 	CreatedAt          string
 	UpdatedAt          string
+	// ServiceConnect echoes the service's Service Connect configuration at the
+	// time of the deployment.
+	ServiceConnect *ServiceConnectConfiguration
 }
 
 // ServiceEvent is one entry of a service's event log.
@@ -347,8 +473,10 @@ type ServiceEvent struct {
 }
 
 // LoadBalancer associates a service's container/port with an Elastic Load
-// Balancing target group. It is accepted and echoed but not wired to real
-// target registration or health checks.
+// Balancing target group. The service scheduler registers each RUNNING task it
+// places against TargetGroupARN (when a TargetRegistrar is wired) and
+// deregisters it when the task stops or the service scales down; health-check
+// evaluation itself is the target group's own concern.
 type LoadBalancer struct {
 	TargetGroupARN   string
 	LoadBalancerName string
@@ -387,6 +515,8 @@ type Service struct {
 	Name                          string
 	ClusterARN                    string
 	TaskDefinition                string
+	RoleARN                       string
+	CreatedBy                     string
 	DesiredCount                  int
 	RunningCount                  int
 	PendingCount                  int
@@ -407,6 +537,16 @@ type Service struct {
 	Deployments                   []Deployment
 	Events                        []ServiceEvent
 	Tags                          []Tag
+	// TaskSets is filled by DescribeServices for a service that uses the
+	// EXTERNAL deployment controller; it is not stored on the service.
+	TaskSets []TaskSet
+	// ServiceConnect is the service's Service Connect configuration, if any.
+	ServiceConnect *ServiceConnectConfiguration
+	// AvailabilityZoneRebalancing is "ENABLED" or "DISABLED". Real ECS always
+	// reports this field (defaulting new services to "DISABLED" when the
+	// caller doesn't specify it), so it is never left empty on a stored
+	// service.
+	AvailabilityZoneRebalancing string
 }
 
 // ContainerInstance is an EC2 instance registered into a cluster. It models a
@@ -425,6 +565,10 @@ type ContainerInstance struct {
 	RegisteredMemory  int
 	RemainingCPU      int
 	RemainingMemory   int
+	// Version counts the changes to the instance, the detail.version of its
+	// last ECS Container Instance State Change event.
+	Version int
+	Tags    []Tag
 }
 
 // Failure describes a resource that could not be resolved in a batch
@@ -477,6 +621,7 @@ type RunTaskInput struct {
 	StartedBy                string
 	NetworkConfiguration     *NetworkConfiguration
 	CapacityProviderStrategy []CapacityProviderStrategyItem
+	EnableExecuteCommand     bool
 	Tags                     []Tag
 }
 
@@ -488,6 +633,7 @@ type CreateServiceInput struct {
 	TaskDefinition                string
 	DesiredCount                  int
 	LaunchType                    string
+	Role                          string
 	SchedulingStrategy            string
 	DeploymentController          string
 	PlatformVersion               string
@@ -499,7 +645,11 @@ type CreateServiceInput struct {
 	CapacityProviderStrategy      []CapacityProviderStrategyItem
 	LoadBalancers                 []LoadBalancer
 	ServiceRegistries             []ServiceRegistry
+	ServiceConnect                *ServiceConnectConfiguration
 	Tags                          []Tag
+	// AvailabilityZoneRebalancing is "ENABLED" or "DISABLED"; an empty value
+	// defaults to "DISABLED" (matching real ECS).
+	AvailabilityZoneRebalancing string
 }
 
 // UpdateServiceInput describes mutations to an existing service. Nil pointers
@@ -520,6 +670,10 @@ type UpdateServiceInput struct {
 	CapacityProviderStrategy      []CapacityProviderStrategyItem
 	LoadBalancers                 []LoadBalancer
 	ServiceRegistries             []ServiceRegistry
+	ServiceConnect                *ServiceConnectConfiguration
+	// AvailabilityZoneRebalancing is "ENABLED" or "DISABLED"; an empty value
+	// leaves the service's current setting unchanged.
+	AvailabilityZoneRebalancing string
 }
 
 // RegisterContainerInstanceInput describes an EC2 container instance to register
@@ -530,6 +684,7 @@ type RegisterContainerInstanceInput struct {
 	InstanceIdentityDocument string
 	TotalResources           []Resource
 	Attributes               []Attribute
+	Tags                     []Tag
 }
 
 // UpdateClusterInput describes mutations to a cluster's settings and
@@ -600,6 +755,11 @@ type ECS interface {
 	TagResource(ctx context.Context, resourceARN string, tags []Tag) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
 	ListTagsForResource(ctx context.Context, resourceARN string) ([]Tag, error)
+
+	CreateCapacityProvider(ctx context.Context, in CreateCapacityProviderInput) (*CapacityProvider, error)
+	DescribeCapacityProviders(ctx context.Context, cluster string, ids []string) ([]CapacityProvider, []Failure, error)
+	UpdateCapacityProvider(ctx context.Context, in UpdateCapacityProviderInput) (*CapacityProvider, error)
+	DeleteCapacityProvider(ctx context.Context, cluster, capacityProvider string) (*CapacityProvider, error)
 
 	PutAccountSetting(ctx context.Context, name, value string) (*AccountSetting, error)
 	PutAccountSettingDefault(ctx context.Context, name, value string) (*AccountSetting, error)

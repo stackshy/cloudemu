@@ -1,13 +1,14 @@
 // Package driver defines the interface and types for AWS Step Functions (SFN)
 // implementations. It models state machines (with their ASL definition stored
-// verbatim), executions, execution history, activities, tags, and — where the
-// SDK exposes them — state-machine versions and aliases.
+// verbatim), executions, execution history, activities, tags, and, where the
+// SDK exposes them, state-machine versions and aliases.
 //
-// The emulator does NOT interpret the Amazon States Language: StartExecution
-// completes an execution immediately (RUNNING then SUCCEEDED) with output
-// echoing the input, and GetExecutionHistory synthesizes a minimal but valid
-// event list. This keeps behavior deterministic and dependency-free while
-// preserving the SDK wire shapes.
+// The emulator interprets the Amazon States Language with a real state-graph
+// walker (see providers/aws/sfn/asl): StartExecution walks the definition from
+// StartAt following Next/End, computes the true terminal status and output, and
+// records a per-state event history. Execution completes synchronously; the
+// settle overlay keeps RUNNING->SUCCEEDED/FAILED observable under AsyncSettle.
+// The interpreter is dependency-free and deterministic (driven by config.Clock).
 package driver
 
 import (
@@ -120,6 +121,32 @@ type Execution struct {
 	Cause           string
 	StartDate       time.Time
 	StopDate        time.Time
+	// RedriveCount is how many times the execution was successfully redriven,
+	// and RedriveDate the most recent redrive (zero until the first).
+	RedriveCount int32
+	RedriveDate  time.Time
+	// History is the full per-state event list the interpreter produced, stored
+	// on the execution so it round-trips through snapshot/persist for free.
+	History []HistoryEvent
+}
+
+// Execution redrive statuses (DescribeExecution / status-change event).
+const (
+	RedriveStatusRedrivable    = "REDRIVABLE"
+	RedriveStatusNotRedrivable = "NOT_REDRIVABLE"
+)
+
+// ExecutionRedriveStatus reports whether an execution in the given status can
+// be redriven, and when not, the reason AWS gives: only a FAILED, ABORTED or
+// TIMED_OUT STANDARD execution is redrivable; a RUNNING or SUCCEEDED one is
+// not. reason is empty for a redrivable execution.
+func ExecutionRedriveStatus(status string) (redriveStatus, reason string) {
+	switch status {
+	case ExecStatusFailed, ExecStatusAborted, ExecStatusTimedOut:
+		return RedriveStatusRedrivable, ""
+	default:
+		return RedriveStatusNotRedrivable, "Execution is " + status + " and cannot be redriven"
+	}
 }
 
 // HistoryEvent is one entry in an execution's event history.
@@ -128,9 +155,19 @@ type HistoryEvent struct {
 	PreviousEventID int64
 	Type            string
 	Timestamp       time.Time
-	// Input is set on the ExecutionStarted event; Output on ExecutionSucceeded.
+	// StateName names the state a StateEntered/StateExited event refers to.
+	StateName string
+	// Input is set on the ExecutionStarted and StateEntered events; Output on
+	// ExecutionSucceeded and StateExited events.
 	Input  string
 	Output string
+	// Error and Cause are set on failure/abort events (ExecutionFailed,
+	// FailStateEntered, ExecutionAborted, LambdaFunctionFailed).
+	Error string
+	Cause string
+	// Resource names the integration a task sub-event targets (e.g. the Task
+	// Resource ARN on a LambdaFunctionScheduled event).
+	Resource string
 }
 
 // Activity is a task worker registration.
@@ -272,6 +309,8 @@ type SFN interface {
 	StartExecution(ctx context.Context, in StartExecutionInput) (*Execution, error)
 	StartSyncExecution(ctx context.Context, in StartExecutionInput) (*Execution, error)
 	DescribeExecution(ctx context.Context, arn string) (*Execution, error)
+	// StopExecution aborts a still-settling execution, persisting the caller's
+	// errCode/cause onto the execution's Error/Cause fields.
 	StopExecution(ctx context.Context, arn, errCode, cause string) (time.Time, error)
 	ListExecutions(ctx context.Context, stateMachineArn, statusFilter string) ([]Execution, error)
 	GetExecutionHistory(ctx context.Context, arn string, reverse bool) ([]HistoryEvent, error)

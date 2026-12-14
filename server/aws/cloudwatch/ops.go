@@ -1,14 +1,14 @@
 package cloudwatch
 
 import (
-	"context"
 	"net/http"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/fxamacker/cbor/v2"
 
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
-	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
@@ -16,6 +16,7 @@ const (
 	statMinimum     = "Minimum"
 	statMaximum     = "Maximum"
 	statSampleCount = "SampleCount"
+	statAverage     = "Average"
 )
 
 // putMetricDataInput mirrors the AWS wire shape for the operation. Field
@@ -26,12 +27,22 @@ type putMetricDataInput struct {
 	MetricData []putMetricDatumCBR `cbor:"MetricData"`
 }
 
+type statisticSetCBR struct {
+	SampleCount float64 `cbor:"SampleCount"`
+	Sum         float64 `cbor:"Sum"`
+	Minimum     float64 `cbor:"Minimum"`
+	Maximum     float64 `cbor:"Maximum"`
+}
+
 type putMetricDatumCBR struct {
-	MetricName string         `cbor:"MetricName"`
-	Value      float64        `cbor:"Value"`
-	Unit       string         `cbor:"Unit,omitempty"`
-	Timestamp  *time.Time     `cbor:"Timestamp,omitempty"`
-	Dimensions []dimensionCBR `cbor:"Dimensions,omitempty"`
+	MetricName      string           `cbor:"MetricName"`
+	Value           float64          `cbor:"Value"`
+	Unit            string           `cbor:"Unit,omitempty"`
+	Timestamp       *time.Time       `cbor:"Timestamp,omitempty"`
+	Dimensions      []dimensionCBR   `cbor:"Dimensions,omitempty"`
+	StatisticValues *statisticSetCBR `cbor:"StatisticValues,omitempty"`
+	Values          []float64        `cbor:"Values,omitempty"`
+	Counts          []float64        `cbor:"Counts,omitempty"`
 }
 
 type dimensionCBR struct {
@@ -46,25 +57,7 @@ func (h *Handler) putMetricData(w http.ResponseWriter, r *http.Request, body []b
 		return
 	}
 
-	data := make([]mondriver.MetricDatum, 0, len(in.MetricData))
-
-	for _, d := range in.MetricData {
-		ts := time.Time{}
-		if d.Timestamp != nil {
-			ts = *d.Timestamp
-		}
-
-		data = append(data, mondriver.MetricDatum{
-			Namespace:  in.Namespace,
-			MetricName: d.MetricName,
-			Value:      d.Value,
-			Unit:       d.Unit,
-			Dimensions: toDimensionMap(d.Dimensions),
-			Timestamp:  ts,
-		})
-	}
-
-	if err := h.monitoring.PutMetricData(r.Context(), data); err != nil {
+	if err := h.putMetricDataCore(r.Context(), &in); err != nil {
 		writeDriverErr(w, err)
 		return
 	}
@@ -72,25 +65,18 @@ func (h *Handler) putMetricData(w http.ResponseWriter, r *http.Request, body []b
 	writeCBORResponse(w, struct{}{})
 }
 
-// getMetricStatisticsInput mirrors the SDK's GetMetricStatistics request.
-type getMetricStatisticsInput struct {
-	Namespace  string         `cbor:"Namespace"`
-	MetricName string         `cbor:"MetricName"`
-	StartTime  *time.Time     `cbor:"StartTime,omitempty"`
-	EndTime    *time.Time     `cbor:"EndTime,omitempty"`
-	Period     int            `cbor:"Period"`
-	Statistics []string       `cbor:"Statistics,omitempty"`
-	Dimensions []dimensionCBR `cbor:"Dimensions,omitempty"`
-}
-
+// datapointCBR uses pointers so a requested statistic of 0 is still sent.
+// With a plain float64 and omitempty, the SDK decoded a 0 Sum as nil.
 type datapointCBR struct {
 	Timestamp   time.Time `cbor:"Timestamp"`
-	SampleCount float64   `cbor:"SampleCount,omitempty"`
-	Average     float64   `cbor:"Average,omitempty"`
-	Sum         float64   `cbor:"Sum,omitempty"`
-	Minimum     float64   `cbor:"Minimum,omitempty"`
-	Maximum     float64   `cbor:"Maximum,omitempty"`
+	SampleCount *float64  `cbor:"SampleCount,omitempty"`
+	Average     *float64  `cbor:"Average,omitempty"`
+	Sum         *float64  `cbor:"Sum,omitempty"`
+	Minimum     *float64  `cbor:"Minimum,omitempty"`
+	Maximum     *float64  `cbor:"Maximum,omitempty"`
 	Unit        string    `cbor:"Unit,omitempty"`
+
+	ExtendedStatistics map[string]float64 `cbor:"ExtendedStatistics,omitempty"`
 }
 
 type getMetricStatisticsOutput struct {
@@ -105,95 +91,18 @@ func (h *Handler) getMetricStatistics(w http.ResponseWriter, r *http.Request, bo
 		return
 	}
 
-	stat := "Average"
-	if len(in.Statistics) > 0 {
-		stat = in.Statistics[0]
-	}
-
-	start := time.Time{}
-	if in.StartTime != nil {
-		start = *in.StartTime
-	}
-
-	end := time.Time{}
-	if in.EndTime != nil {
-		end = *in.EndTime
-	}
-
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		h.getIpamMetricStatistics(w, r, in.MetricName, toDimensionMap(in.Dimensions), stat)
-		return
-	}
-
-	input := mondriver.GetMetricInput{
-		Namespace:  in.Namespace,
-		MetricName: in.MetricName,
-		Dimensions: toDimensionMap(in.Dimensions),
-		StartTime:  start,
-		EndTime:    end,
-		Period:     in.Period,
-		Stat:       stat,
-	}
-
-	result, err := h.monitoring.GetMetricData(r.Context(), input)
+	res, err := h.getMetricStatisticsCore(r.Context(), &in)
 	if err != nil {
 		writeDriverErr(w, err)
 		return
 	}
 
-	writeCBORResponse(w, getMetricStatisticsOutput{
-		Label:      in.MetricName,
-		Datapoints: toDatapointsCBR(result, stat),
-	})
-}
-
-// getIpamMetricStatistics returns a single datapoint for a derived AWS/IPAM
-// metric, matched by name and (if supplied) dimensions.
-func (h *Handler) getIpamMetricStatistics(w http.ResponseWriter, r *http.Request, name string, dims map[string]string, stat string) {
-	for _, mtr := range h.ipam.IpamMetrics(r.Context()) {
-		if mtr.MetricName != name || !dimensionsMatch(mtr.Dimensions, dims) {
-			continue
-		}
-
-		dp := datapointCBR{Timestamp: time.Unix(0, 0).UTC(), Unit: mtr.Unit}
-		setDatapointStat(&dp, stat, mtr.Value)
-
-		writeCBORResponse(w, getMetricStatisticsOutput{Label: name, Datapoints: []datapointCBR{dp}})
-
-		return
+	out := getMetricStatisticsOutput{Label: res.Label}
+	for _, dp := range res.Datapoints {
+		out.Datapoints = append(out.Datapoints, datapointCBR(dp))
 	}
 
-	writeCBORResponse(w, getMetricStatisticsOutput{Label: name, Datapoints: nil})
-}
-
-// dimensionsMatch reports whether every requested dimension is present in have.
-func dimensionsMatch(have, want map[string]string) bool {
-	for k, v := range want {
-		if have[k] != v {
-			return false
-		}
-	}
-
-	return true
-}
-
-func setDatapointStat(dp *datapointCBR, stat string, value float64) {
-	switch stat {
-	case statSum:
-		dp.Sum = value
-	case statMinimum:
-		dp.Minimum = value
-	case statMaximum:
-		dp.Maximum = value
-	case statSampleCount:
-		dp.SampleCount = value
-	default:
-		dp.Average = value
-	}
-}
-
-type listMetricsInput struct {
-	Namespace string `cbor:"Namespace,omitempty"`
+	writeCBORResponse(w, out)
 }
 
 type metricCBR struct {
@@ -203,7 +112,8 @@ type metricCBR struct {
 }
 
 type listMetricsOutput struct {
-	Metrics []metricCBR `cbor:"Metrics"`
+	Metrics   []metricCBR `cbor:"Metrics"`
+	NextToken string      `cbor:"NextToken,omitempty"`
 }
 
 func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -213,112 +123,52 @@ func (h *Handler) listMetrics(w http.ResponseWriter, r *http.Request, body []byt
 		return
 	}
 
-	// An exact AWS/IPAM request returns only the synthetic IPAM metrics.
-	if h.ipam != nil && in.Namespace == netdriver.IpamMetricNamespace {
-		writeCBORResponse(w, listMetricsOutput{Metrics: h.ipamMetricRows(r)})
-		return
-	}
-
-	// A namespace-less "list all" request must return every real metric (with
-	// its true namespace) and, when IPAM is wired, the IPAM metrics merged in —
-	// never one set replacing the other.
-	if in.Namespace == "" {
-		out, err := h.allMetricRows(r)
-		if err != nil {
-			writeDriverErr(w, err)
-			return
-		}
-
-		if h.ipam != nil {
-			out = append(out, h.ipamMetricRows(r)...)
-		}
-
-		writeCBORResponse(w, listMetricsOutput{Metrics: out})
-
-		return
-	}
-
-	names, err := h.monitoring.ListMetrics(r.Context(), in.Namespace)
+	res, err := h.listMetricsCore(r.Context(), in)
 	if err != nil {
 		writeDriverErr(w, err)
 		return
 	}
 
-	out := make([]metricCBR, 0, len(names))
-	for _, name := range names {
-		out = append(out, metricCBR{Namespace: in.Namespace, MetricName: name})
+	out := listMetricsOutput{Metrics: make([]metricCBR, 0, len(res.Metrics)), NextToken: res.NextToken}
+	for _, m := range res.Metrics {
+		out.Metrics = append(out.Metrics, metricCBR{
+			Namespace: m.Namespace, MetricName: m.MetricName, Dimensions: dimsToCBR(m.Dimensions),
+		})
 	}
 
-	writeCBORResponse(w, listMetricsOutput{Metrics: out})
+	writeCBORResponse(w, out)
 }
 
-// detailedMetricLister is the AWS-local capability that enumerates every metric
-// with its namespace, backing a namespace-less ListMetrics. The shared
-// Monitoring interface only lists names within a single namespace.
-type detailedMetricLister interface {
-	ListMetricsDetailed(ctx context.Context) ([]mondriver.MetricIdentifier, error)
-}
-
-// allMetricRows lists every real metric tagged with its true namespace, using
-// the detailed lister when available and otherwise degrading to the
-// empty-namespace name list.
-func (h *Handler) allMetricRows(r *http.Request) ([]metricCBR, error) {
-	if dl, ok := h.monitoring.(detailedMetricLister); ok {
-		ids, err := dl.ListMetricsDetailed(r.Context())
-		if err != nil {
-			return nil, err
-		}
-
-		out := make([]metricCBR, 0, len(ids))
-		for _, id := range ids {
-			out = append(out, metricCBR{Namespace: id.Namespace, MetricName: id.MetricName})
-		}
-
-		return out, nil
-	}
-
-	names, err := h.monitoring.ListMetrics(r.Context(), "")
-	if err != nil {
-		return nil, err
-	}
-
-	out := make([]metricCBR, 0, len(names))
-	for _, name := range names {
-		out = append(out, metricCBR{MetricName: name})
-	}
-
-	return out, nil
-}
-
-// ipamMetricRows returns the derived AWS/IPAM metrics with their dimensions.
-func (h *Handler) ipamMetricRows(r *http.Request) []metricCBR {
-	metrics := h.ipam.IpamMetrics(r.Context())
-	out := make([]metricCBR, 0, len(metrics))
-
-	for _, mtr := range metrics {
-		dims := make([]dimensionCBR, 0, len(mtr.Dimensions))
-		for k, v := range mtr.Dimensions {
-			dims = append(dims, dimensionCBR{Name: k, Value: v})
-		}
-
-		out = append(out, metricCBR{Namespace: netdriver.IpamMetricNamespace, MetricName: mtr.MetricName, Dimensions: dims})
-	}
-
-	return out
+type tagCBR struct {
+	Key   string `cbor:"Key"`
+	Value string `cbor:"Value"`
 }
 
 type putMetricAlarmInput struct {
-	AlarmName          string         `cbor:"AlarmName"`
-	Namespace          string         `cbor:"Namespace"`
-	MetricName         string         `cbor:"MetricName"`
-	ComparisonOperator string         `cbor:"ComparisonOperator"`
-	Threshold          float64        `cbor:"Threshold"`
-	Period             int            `cbor:"Period"`
-	EvaluationPeriods  int            `cbor:"EvaluationPeriods"`
-	Statistic          string         `cbor:"Statistic,omitempty"`
-	Dimensions         []dimensionCBR `cbor:"Dimensions,omitempty"`
-	AlarmActions       []string       `cbor:"AlarmActions,omitempty"`
-	OKActions          []string       `cbor:"OKActions,omitempty"`
+	AlarmName               string               `cbor:"AlarmName"`
+	AlarmDescription        string               `cbor:"AlarmDescription,omitempty"`
+	Namespace               string               `cbor:"Namespace"`
+	MetricName              string               `cbor:"MetricName"`
+	ComparisonOperator      string               `cbor:"ComparisonOperator"`
+	Threshold               *float64             `cbor:"Threshold,omitempty"`
+	Period                  int                  `cbor:"Period"`
+	EvaluationPeriods       int                  `cbor:"EvaluationPeriods"`
+	DatapointsToAlarm       int                  `cbor:"DatapointsToAlarm,omitempty"`
+	Statistic               string               `cbor:"Statistic,omitempty"`
+	ExtendedStatistic       string               `cbor:"ExtendedStatistic,omitempty"`
+	Unit                    string               `cbor:"Unit,omitempty"`
+	TreatMissingData        string               `cbor:"TreatMissingData,omitempty"`
+	Dimensions              []dimensionCBR       `cbor:"Dimensions,omitempty"`
+	AlarmActions            []string             `cbor:"AlarmActions,omitempty"`
+	OKActions               []string             `cbor:"OKActions,omitempty"`
+	InsufficientDataActions []string             `cbor:"InsufficientDataActions,omitempty"`
+	ActionsEnabled          *bool                `cbor:"ActionsEnabled,omitempty"`
+	Tags                    []tagCBR             `cbor:"Tags,omitempty"`
+	Metrics                 []metricDataQueryCBR `cbor:"Metrics,omitempty"`
+	ThresholdMetricID       string               `cbor:"ThresholdMetricId,omitempty"`
+
+	EvaluateLowSampleCountPercentile string               `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
+	EvaluationWindow                 *evaluationWindowCBR `cbor:"EvaluationWindow,omitempty"`
 }
 
 func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -329,20 +179,32 @@ func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []
 	}
 
 	cfg := mondriver.AlarmConfig{
-		Name:               in.AlarmName,
-		Namespace:          in.Namespace,
-		MetricName:         in.MetricName,
-		Dimensions:         toDimensionMap(in.Dimensions),
-		ComparisonOperator: in.ComparisonOperator,
-		Threshold:          in.Threshold,
-		Period:             in.Period,
-		EvaluationPeriods:  in.EvaluationPeriods,
-		Stat:               in.Statistic,
-		AlarmActions:       in.AlarmActions,
-		OKActions:          in.OKActions,
+		Name:                    in.AlarmName,
+		Namespace:               in.Namespace,
+		MetricName:              in.MetricName,
+		Dimensions:              toDimensionMap(in.Dimensions),
+		ComparisonOperator:      in.ComparisonOperator,
+		Threshold:               floatOrZero(in.Threshold),
+		Period:                  in.Period,
+		EvaluationPeriods:       in.EvaluationPeriods,
+		DatapointsToAlarm:       in.DatapointsToAlarm,
+		Stat:                    in.Statistic,
+		ExtendedStatistic:       in.ExtendedStatistic,
+		Unit:                    in.Unit,
+		TreatMissingData:        in.TreatMissingData,
+		AlarmActions:            in.AlarmActions,
+		OKActions:               in.OKActions,
+		InsufficientDataActions: in.InsufficientDataActions,
+		AlarmDescription:        in.AlarmDescription,
+		ActionsEnabled:          in.ActionsEnabled,
+		Tags:                    tagsToMap(in.Tags),
+		Metrics:                 toDriverQueries(in.Metrics),
+		ThresholdMetricID:       in.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: in.EvaluateLowSampleCountPercentile,
 	}
 
-	if err := h.monitoring.CreateAlarm(r.Context(), cfg); err != nil {
+	if err := h.putMetricAlarmCore(r.Context(), &cfg, in.Threshold != nil, in.EvaluationWindow.input()); err != nil {
 		writeDriverErr(w, err)
 		return
 	}
@@ -350,21 +212,73 @@ func (h *Handler) putMetricAlarm(w http.ResponseWriter, r *http.Request, body []
 	writeCBORResponse(w, struct{}{})
 }
 
-type describeAlarmsInput struct {
-	AlarmNames []string `cbor:"AlarmNames,omitempty"`
+func tagsToMap(tags []tagCBR) map[string]string {
+	if len(tags) == 0 {
+		return nil
+	}
+
+	out := make(map[string]string, len(tags))
+	for _, t := range tags {
+		out[t.Key] = t.Value
+	}
+
+	return out
 }
 
+type describeAlarmsInput struct {
+	AlarmNames      []string `cbor:"AlarmNames,omitempty"`
+	AlarmNamePrefix string   `cbor:"AlarmNamePrefix,omitempty"`
+	AlarmTypes      []string `cbor:"AlarmTypes,omitempty"`
+	StateValue      string   `cbor:"StateValue,omitempty"`
+	ActionPrefix    string   `cbor:"ActionPrefix,omitempty"`
+	MaxRecords      int      `cbor:"MaxRecords,omitempty"`
+	NextToken       string   `cbor:"NextToken,omitempty"`
+
+	ChildrenOfAlarmName string `cbor:"ChildrenOfAlarmName,omitempty"`
+	ParentsOfAlarmName  string `cbor:"ParentsOfAlarmName,omitempty"`
+}
+
+// maxAlarmPageSize is the AWS cap on DescribeAlarms MaxRecords, used as the page
+// size when a caller pages with a NextToken but omits MaxRecords.
+const maxAlarmPageSize = 100
+
 type metricAlarmCBR struct {
-	AlarmName          string  `cbor:"AlarmName"`
-	Namespace          string  `cbor:"Namespace"`
-	MetricName         string  `cbor:"MetricName"`
-	StateValue         string  `cbor:"StateValue"`
-	ComparisonOperator string  `cbor:"ComparisonOperator"`
-	Threshold          float64 `cbor:"Threshold"`
+	AlarmName                  string               `cbor:"AlarmName"`
+	AlarmArn                   string               `cbor:"AlarmArn,omitempty"`
+	AlarmDescription           string               `cbor:"AlarmDescription,omitempty"`
+	Namespace                  string               `cbor:"Namespace,omitempty"`
+	MetricName                 string               `cbor:"MetricName,omitempty"`
+	Dimensions                 []dimensionCBR       `cbor:"Dimensions,omitempty"`
+	StateValue                 string               `cbor:"StateValue"`
+	StateReason                string               `cbor:"StateReason,omitempty"`
+	StateReasonData            string               `cbor:"StateReasonData,omitempty"`
+	StateUpdatedTimestamp      *time.Time           `cbor:"StateUpdatedTimestamp,omitempty"`
+	StateTransitionedTimestamp *time.Time           `cbor:"StateTransitionedTimestamp,omitempty"`
+	ComparisonOperator         string               `cbor:"ComparisonOperator"`
+	Threshold                  *float64             `cbor:"Threshold,omitempty"`
+	Period                     int                  `cbor:"Period,omitempty"`
+	EvaluationPeriods          int                  `cbor:"EvaluationPeriods,omitempty"`
+	DatapointsToAlarm          int                  `cbor:"DatapointsToAlarm,omitempty"`
+	Statistic                  string               `cbor:"Statistic,omitempty"`
+	ExtendedStatistic          string               `cbor:"ExtendedStatistic,omitempty"`
+	Unit                       string               `cbor:"Unit,omitempty"`
+	TreatMissingData           string               `cbor:"TreatMissingData,omitempty"`
+	ActionsEnabled             bool                 `cbor:"ActionsEnabled"`
+	AlarmActions               []string             `cbor:"AlarmActions,omitempty"`
+	OKActions                  []string             `cbor:"OKActions,omitempty"`
+	InsufficientDataActions    []string             `cbor:"InsufficientDataActions,omitempty"`
+	Metrics                    []metricDataQueryCBR `cbor:"Metrics,omitempty"`
+	ThresholdMetricID          string               `cbor:"ThresholdMetricId,omitempty"`
+
+	EvaluateLowSampleCountPercentile   string               `cbor:"EvaluateLowSampleCountPercentile,omitempty"`
+	EvaluationWindow                   *evaluationWindowCBR `cbor:"EvaluationWindow,omitempty"`
+	AlarmConfigurationUpdatedTimestamp *time.Time           `cbor:"AlarmConfigurationUpdatedTimestamp,omitempty"`
 }
 
 type describeAlarmsOutput struct {
-	MetricAlarms []metricAlarmCBR `cbor:"MetricAlarms"`
+	MetricAlarms    []metricAlarmCBR    `cbor:"MetricAlarms"`
+	CompositeAlarms []compositeAlarmCBR `cbor:"CompositeAlarms,omitempty"`
+	NextToken       string              `cbor:"NextToken,omitempty"`
 }
 
 func (h *Handler) describeAlarms(w http.ResponseWriter, r *http.Request, body []byte) {
@@ -374,25 +288,125 @@ func (h *Handler) describeAlarms(w http.ResponseWriter, r *http.Request, body []
 		return
 	}
 
-	alarms, err := h.monitoring.DescribeAlarms(r.Context(), in.AlarmNames)
+	page, err := h.describeAlarmsPage(r.Context(), &in)
 	if err != nil {
 		writeDriverErr(w, err)
 		return
 	}
 
-	out := make([]metricAlarmCBR, 0, len(alarms))
-	for i := range alarms {
-		out = append(out, metricAlarmCBR{
-			AlarmName:          alarms[i].Name,
-			Namespace:          alarms[i].Namespace,
-			MetricName:         alarms[i].MetricName,
-			StateValue:         alarms[i].State,
-			ComparisonOperator: alarms[i].ComparisonOperator,
-			Threshold:          alarms[i].Threshold,
-		})
+	if familyQuery(&in) {
+		metric, composite := familyRows(page)
+		writeCBORResponse(w, describeFamilyOutput{MetricAlarms: metric, CompositeAlarms: composite, NextToken: page.next})
+
+		return
 	}
 
-	writeCBORResponse(w, describeAlarmsOutput{MetricAlarms: out})
+	resp := describeAlarmsOutput{MetricAlarms: make([]metricAlarmCBR, 0, len(page.metric)), NextToken: page.next}
+	for i := range page.metric {
+		resp.MetricAlarms = append(resp.MetricAlarms, toMetricAlarmCBR(&page.metric[i]))
+	}
+
+	resp.CompositeAlarms = compositeRows(page.composite)
+
+	writeCBORResponse(w, resp)
+}
+
+// alarmMatchesFilters applies the DescribeAlarms filter fields (name prefix,
+// state, action prefix) that AWS honors server-side.
+func alarmMatchesFilters(a *mondriver.AlarmInfo, in *describeAlarmsInput) bool {
+	if in.AlarmNamePrefix != "" && !strings.HasPrefix(a.Name, in.AlarmNamePrefix) {
+		return false
+	}
+
+	if in.StateValue != "" && a.State != in.StateValue {
+		return false
+	}
+
+	if in.ActionPrefix != "" && !anyActionHasPrefix(a, in.ActionPrefix) {
+		return false
+	}
+
+	return true
+}
+
+func anyActionHasPrefix(a *mondriver.AlarmInfo, prefix string) bool {
+	for _, actions := range [][]string{a.AlarmActions, a.OKActions, a.InsufficientDataActions} {
+		for _, act := range actions {
+			if strings.HasPrefix(act, prefix) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+//nolint:dupl // parallel to query.go toAlarmMemberXML but a distinct CBOR wire shape.
+func toMetricAlarmCBR(a *mondriver.AlarmInfo) metricAlarmCBR {
+	m := metricAlarmCBR{
+		AlarmName:               a.Name,
+		AlarmArn:                a.AlarmArn,
+		AlarmDescription:        a.AlarmDescription,
+		Namespace:               a.Namespace,
+		MetricName:              a.MetricName,
+		Dimensions:              dimsToCBR(a.Dimensions),
+		StateValue:              a.State,
+		StateReason:             a.StateReason,
+		StateReasonData:         a.StateReasonData,
+		ComparisonOperator:      a.ComparisonOperator,
+		Threshold:               alarmThreshold(a),
+		Period:                  a.Period,
+		EvaluationPeriods:       a.EvaluationPeriods,
+		DatapointsToAlarm:       a.DatapointsToAlarm,
+		Statistic:               a.Statistic,
+		ExtendedStatistic:       a.ExtendedStatistic,
+		Unit:                    a.Unit,
+		TreatMissingData:        a.TreatMissingData,
+		ActionsEnabled:          a.ActionsEnabled,
+		AlarmActions:            a.AlarmActions,
+		OKActions:               a.OKActions,
+		InsufficientDataActions: a.InsufficientDataActions,
+		Metrics:                 toQueriesCBR(a.Metrics),
+		ThresholdMetricID:       a.ThresholdMetricID,
+
+		EvaluateLowSampleCountPercentile: a.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 toEvaluationWindowCBR(a.EvaluationWindow),
+	}
+
+	if !a.StateUpdatedTimestamp.IsZero() {
+		ts := a.StateUpdatedTimestamp.UTC()
+		m.StateUpdatedTimestamp = &ts
+	}
+
+	if !a.StateTransitionedTimestamp.IsZero() {
+		ts := a.StateTransitionedTimestamp.UTC()
+		m.StateTransitionedTimestamp = &ts
+	}
+
+	m.AlarmConfigurationUpdatedTimestamp = optTime(a.AlarmConfigurationUpdatedTimestamp)
+
+	return m
+}
+
+// dimsToCBR renders a dimension map as sorted wire dimensions for stable output.
+func dimsToCBR(dims map[string]string) []dimensionCBR {
+	if len(dims) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(dims))
+	for k := range dims {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	out := make([]dimensionCBR, 0, len(dims))
+	for _, k := range keys {
+		out = append(out, dimensionCBR{Name: k, Value: dims[k]})
+	}
+
+	return out
 }
 
 type deleteAlarmsInput struct {
@@ -406,11 +420,25 @@ func (h *Handler) deleteAlarms(w http.ResponseWriter, r *http.Request, body []by
 		return
 	}
 
-	for _, name := range in.AlarmNames {
-		if err := h.monitoring.DeleteAlarm(r.Context(), name); err != nil {
-			writeDriverErr(w, err)
-			return
-		}
+	if err := h.deleteAlarmsCore(r.Context(), in.AlarmNames); err != nil {
+		writeDriverErr(w, err)
+		return
+	}
+
+	writeCBORResponse(w, struct{}{})
+}
+
+// setAlarmState is the SDK (rpc-v2-cbor) side of SetAlarmState.
+func (h *Handler) setAlarmState(w http.ResponseWriter, r *http.Request, body []byte) {
+	var in setAlarmStateInput
+	if err := cbor.Unmarshal(body, &in); err != nil {
+		writeCBORError(w, http.StatusBadRequest, "SerializationException", err.Error())
+		return
+	}
+
+	if err := h.setAlarmStateCore(r.Context(), &in); err != nil {
+		writeDriverErr(w, err)
+		return
 	}
 
 	writeCBORResponse(w, struct{}{})
@@ -427,40 +455,6 @@ func toDimensionMap(dims []dimensionCBR) map[string]string {
 		if d.Name != "" {
 			out[d.Name] = d.Value
 		}
-	}
-
-	return out
-}
-
-func toDatapointsCBR(res *mondriver.MetricDataResult, stat string) []datapointCBR {
-	if res == nil {
-		return nil
-	}
-
-	out := make([]datapointCBR, 0, len(res.Timestamps))
-
-	for i := range res.Timestamps {
-		dp := datapointCBR{
-			Timestamp: res.Timestamps[i].UTC(),
-			Unit:      "Count",
-		}
-
-		v := res.Values[i]
-
-		switch stat {
-		case statSum:
-			dp.Sum = v
-		case statMinimum:
-			dp.Minimum = v
-		case statMaximum:
-			dp.Maximum = v
-		case statSampleCount:
-			dp.SampleCount = v
-		default:
-			dp.Average = v
-		}
-
-		out = append(out, dp)
 	}
 
 	return out

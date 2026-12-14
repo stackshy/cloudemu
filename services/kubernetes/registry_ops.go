@@ -8,7 +8,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// garbageCollectLocked deletes every object controlled by owner — the
+// garbageCollectLocked deletes every object controlled by owner, the
 // background-propagation cascade a real apiserver's garbage collector performs
 // when an owner is deleted. It recurses (Deployment -> ReplicaSet -> Pods) and
 // covers both registry-backed children and the typed Pod store. Callers hold
@@ -20,8 +20,8 @@ func (s *ClusterState) garbageCollectLocked(owner types.UID) {
 	// on Go's randomized iteration order; the explicit BFS queue makes the
 	// cascade order-independent. A registry child may own further registry
 	// children, so intermediate owners are enqueued as they're found.
-	// owners accumulates every UID whose direct children must be reaped —
-	// `owner` plus each collected registry object — so Pods owned by an
+	// owners accumulates every UID whose direct children must be reaped:
+	// `owner` plus each collected registry object, so Pods owned by an
 	// intermediate controller (not just the root) are garbage-collected too.
 	owners := map[types.UID]bool{owner: true}
 	queue := []types.UID{owner}
@@ -40,7 +40,7 @@ func (s *ClusterState) garbageCollectLocked(owner types.UID) {
 				// finalizer-gated delete), not hard-reaped. It keeps owning its own
 				// children until drained, so it is not enqueued as a deleted owner.
 				if s.markForDeletionUnstructured(obj) {
-					st.stampRVLocked(obj)
+					s.stampRegistryRVLocked(obj)
 					st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
 
 					continue
@@ -51,8 +51,8 @@ func (s *ClusterState) garbageCollectLocked(owner types.UID) {
 
 				queue = append(queue, uid)
 
+				s.stampRegistryRVLocked(obj)
 				delete(st.items, key)
-				st.bumpRVLocked()
 				st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
 			}
 		}
@@ -68,7 +68,7 @@ func (s *ClusterState) garbageCollectLocked(owner types.UID) {
 		// Same finalizer gating for owned Pods: a Pod with finalizers is marked
 		// Terminating and left in place until its finalizers drain.
 		if s.markForDeletion(&pod.ObjectMeta) {
-			pod.ResourceVersion = bumpResourceVersion(pod.ResourceVersion)
+			pod.ResourceVersion = s.nextClusterRVLocked()
 			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
 
 			continue
@@ -89,6 +89,25 @@ func (s *ClusterState) garbageCollectLocked(owner types.UID) {
 		s.resyncEndpointsForNamespaceLocked(ns)
 		s.releaseQuotaLocked(ns, "Pod", resourcePods)
 	}
+}
+
+// reapRegistryObjectLocked deletes one registry object with the same
+// finalizer-gating and teardown a direct DELETE performs (registryDelete): a
+// finalizer-bearing object goes Terminating (MODIFIED event), otherwise it is
+// torn down (owned-child cascade + quota release) and a DELETED event is
+// published. Used by the StatefulSet whenScaled=Delete PVC reap, where the
+// namespace lives on so quota must stay accurate. Callers hold s.mu.
+func (s *ClusterState) reapRegistryObjectLocked(store *registryStore, key string, obj *unstructured.Unstructured) {
+	if s.markForDeletionUnstructured(obj) {
+		s.stampRegistryRVLocked(obj)
+		store.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
+
+		return
+	}
+
+	s.stampRegistryRVLocked(obj)
+	s.teardownRegistryObjectLocked(store, key, obj)
+	store.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
 }
 
 func ownedBy(refs []metav1.OwnerReference, owner types.UID) bool {
@@ -158,7 +177,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		// Only the status stanza is persisted through /status.
 		status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
-		st.stampRVLocked(cur)
+		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
 		writeJSON(w, http.StatusOK, cur.DeepCopy())
 	case http.MethodPatch:
@@ -169,7 +188,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		// Keep spec/metadata from cur; only status moves through this endpoint.
 		status, _, _ := unstructured.NestedFieldCopy(patched.Object, "status")
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
-		st.stampRVLocked(cur)
+		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
 		writeJSON(w, http.StatusOK, cur.DeepCopy())
 	default:
@@ -200,13 +219,13 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 		prev, _, _ := unstructured.NestedInt64(cur.Object, "spec", "replicas")
 		_ = unstructured.SetNestedField(cur.Object, replicas, "spec", "replicas")
 		// Only bump generation on an actual spec change, matching registryUpdate/
-		// registryPatch — an idempotent scale to the current count must not make
+		// registryPatch. An idempotent scale to the current count must not make
 		// a controller see a spurious generation != observedGeneration.
 		if replicas != prev {
 			cur.SetGeneration(cur.GetGeneration() + 1)
 		}
 
-		st.stampRVLocked(cur)
+		s.stampRegistryRVLocked(cur)
 
 		if st.def.reconcile != nil {
 			st.def.reconcile(s, cur)
@@ -220,7 +239,7 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 }
 
 // scaleFor builds the autoscaling/v1 Scale representation of obj from its
-// spec.replicas — the shape kubectl scale and HPA read/write.
+// spec.replicas, the shape kubectl scale and HPA read/write.
 func scaleFor(obj *unstructured.Unstructured) *unstructured.Unstructured {
 	replicas, _, _ := unstructured.NestedInt64(obj.Object, "spec", "replicas")
 

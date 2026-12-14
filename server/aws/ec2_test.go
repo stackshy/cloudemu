@@ -430,7 +430,7 @@ func TestEC2FullInstanceLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	id := aws.ToString(run.Instances[0].InstanceId)
 
-	// Describe — should show running.
+	// Describe: should show running.
 	desc, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
 		InstanceIds: []string{id},
 	})
@@ -629,7 +629,7 @@ func TestEC2DescribeInstancesFilterMultipleValues(t *testing.T) {
 	_, err = client.StopInstances(ctx, &ec2.StopInstancesInput{InstanceIds: []string{stopID}})
 	require.NoError(t, err)
 
-	// Filter state in [running, pending] — should find the second one.
+	// Filter state in [running, pending]: should find the second one.
 	out, err := client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{
 		Filters: []ec2types.Filter{{
 			Name:   aws.String("instance-state-name"),
@@ -652,7 +652,7 @@ func TestEC2DescribeInstancesFilterMultipleValues(t *testing.T) {
 
 func TestEC2DescribeInstancesMultipleFiltersAnded(t *testing.T) {
 	// All filters must match (AND). Launch with tag Role=api and filter on
-	// both instance-type and tag:Role — should only match our instance.
+	// both instance-type and tag:Role: should only match our instance.
 	client := newEC2Client(t)
 	ctx := context.Background()
 
@@ -868,7 +868,7 @@ func TestEC2DoesNotStealDynamoDBRequests(t *testing.T) {
 }
 
 func TestEC2AndS3AndDDBInterleaved(t *testing.T) {
-	// Drive all three SDK clients in a single sequence on one server —
+	// Drive all three SDK clients in a single sequence on one server: a
 	// realistic multi-service workflow.
 	ec2c, s3c, ddbc := newMultiClient(t)
 	ctx := context.Background()
@@ -1023,7 +1023,7 @@ func collectIDs(out *ec2.DescribeInstancesOutput) []string {
 	return ids
 }
 
-// Phase 2 — VPC, Subnet, Security Group, Internet Gateway, Route Table
+// Phase 2: VPC, Subnet, Security Group, Internet Gateway, Route Table
 func TestEC2CreateAndDescribeVpc(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := context.Background()
@@ -1269,11 +1269,13 @@ func TestEC2AuthorizeEgress(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// A new SG already carries the default allow-all egress rule, so add a
+	// distinct rule (real AWS rejects re-adding the default as a duplicate).
 	_, err = client.AuthorizeSecurityGroupEgress(ctx, &ec2.AuthorizeSecurityGroupEgressInput{
 		GroupId: sg.GroupId,
 		IpPermissions: []ec2types.IpPermission{{
-			IpProtocol: aws.String("-1"), FromPort: aws.Int32(0), ToPort: aws.Int32(0),
-			IpRanges: []ec2types.IpRange{{CidrIp: aws.String("0.0.0.0/0")}},
+			IpProtocol: aws.String("tcp"), FromPort: aws.Int32(443), ToPort: aws.Int32(443),
+			IpRanges: []ec2types.IpRange{{CidrIp: aws.String("10.0.0.0/16")}},
 		}},
 	})
 	require.NoError(t, err)
@@ -1282,7 +1284,7 @@ func TestEC2AuthorizeEgress(t *testing.T) {
 		GroupIds: []string{aws.ToString(sg.GroupId)},
 	})
 	require.NoError(t, err)
-	assert.Len(t, desc.SecurityGroups[0].IpPermissionsEgress, 1)
+	assert.Len(t, desc.SecurityGroups[0].IpPermissionsEgress, 2)
 }
 
 func TestEC2DeleteSecurityGroup(t *testing.T) {
@@ -1594,6 +1596,132 @@ func TestEC2VolumeAttachDetach(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// TestEC2TerminateDetachesAttachedVolume reproduces the HIGH data-loss bug
+// (audit #1): terminating an instance must release its attached EBS volumes
+// back to `available` so they can be deleted, instead of stranding them
+// in-use against a dead instance forever.
+func TestEC2TerminateDetachesAttachedVolume(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := context.Background()
+
+	run, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-term-vol"), InstanceType: ec2types.InstanceTypeT2Micro,
+		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	require.NoError(t, err)
+	instID := aws.ToString(run.Instances[0].InstanceId)
+
+	vol, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String("us-east-1a"), Size: aws.Int32(20),
+	})
+	require.NoError(t, err)
+	volID := aws.ToString(vol.VolumeId)
+
+	_, err = client.AttachVolume(ctx, &ec2.AttachVolumeInput{
+		VolumeId: aws.String(volID), InstanceId: aws.String(instID), Device: aws.String("/dev/sdf"),
+	})
+	require.NoError(t, err)
+
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{
+		InstanceIds: []string{instID},
+	})
+	require.NoError(t, err)
+
+	desc, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{VolumeIds: []string{volID}})
+	require.NoError(t, err)
+	require.Len(t, desc.Volumes, 1)
+	assert.Equal(t, ec2types.VolumeStateAvailable, desc.Volumes[0].State,
+		"terminating the instance must detach the volume back to available")
+	assert.Empty(t, desc.Volumes[0].Attachments, "detached volume must report no attachments")
+
+	// The freed volume must now be deletable (was stuck VolumeInUse forever).
+	_, err = client.DeleteVolume(ctx, &ec2.DeleteVolumeInput{VolumeId: aws.String(volID)})
+	require.NoError(t, err, "detached volume must be deletable after terminate")
+}
+
+// TestEC2AttachVolumeToTerminatedInstanceRejected reproduces audit #2: a volume
+// can only attach to a running or stopped instance; attaching to a terminated
+// instance is IncorrectInstanceState, not a silent success.
+func TestEC2AttachVolumeToTerminatedInstanceRejected(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := context.Background()
+
+	run, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-term"), InstanceType: ec2types.InstanceTypeT2Micro,
+		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	require.NoError(t, err)
+	instID := aws.ToString(run.Instances[0].InstanceId)
+
+	_, err = client.TerminateInstances(ctx, &ec2.TerminateInstancesInput{InstanceIds: []string{instID}})
+	require.NoError(t, err)
+
+	vol, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String("us-east-1a"), Size: aws.Int32(10),
+	})
+	require.NoError(t, err)
+
+	_, err = client.AttachVolume(ctx, &ec2.AttachVolumeInput{
+		VolumeId: vol.VolumeId, InstanceId: aws.String(instID), Device: aws.String("/dev/sdf"),
+	})
+	require.Error(t, err)
+
+	var apiErr smithy.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, "IncorrectInstanceState", apiErr.ErrorCode())
+}
+
+// TestEC2DetachVolumeWrongInstanceRejected reproduces audit #3: detaching a
+// volume while naming an instance it is not attached to must fail with
+// InvalidAttachment.NotFound rather than silently detaching.
+func TestEC2DetachVolumeWrongInstanceRejected(t *testing.T) {
+	client := newEC2Client(t)
+	ctx := context.Background()
+
+	run, err := client.RunInstances(ctx, &ec2.RunInstancesInput{
+		ImageId: aws.String("ami-detach"), InstanceType: ec2types.InstanceTypeT2Micro,
+		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
+	})
+	require.NoError(t, err)
+	instID := aws.ToString(run.Instances[0].InstanceId)
+
+	vol, err := client.CreateVolume(ctx, &ec2.CreateVolumeInput{
+		AvailabilityZone: aws.String("us-east-1a"), Size: aws.Int32(10),
+	})
+	require.NoError(t, err)
+	volID := aws.ToString(vol.VolumeId)
+
+	_, err = client.AttachVolume(ctx, &ec2.AttachVolumeInput{
+		VolumeId: aws.String(volID), InstanceId: aws.String(instID), Device: aws.String("/dev/sdf"),
+	})
+	require.NoError(t, err)
+
+	_, err = client.DetachVolume(ctx, &ec2.DetachVolumeInput{
+		VolumeId: aws.String(volID), InstanceId: aws.String("i-someotherinstance"),
+	})
+	require.Error(t, err)
+
+	var apiErr smithy.APIError
+	require.ErrorAs(t, err, &apiErr)
+	assert.Equal(t, "InvalidAttachment.NotFound", apiErr.ErrorCode())
+
+	// The mismatched detach must not have altered the real attachment.
+	desc, err := client.DescribeVolumes(ctx, &ec2.DescribeVolumesInput{VolumeIds: []string{volID}})
+	require.NoError(t, err)
+	require.Len(t, desc.Volumes, 1)
+	assert.Equal(t, ec2types.VolumeStateInUse, desc.Volumes[0].State)
+	require.Len(t, desc.Volumes[0].Attachments, 1)
+	assert.Equal(t, instID, aws.ToString(desc.Volumes[0].Attachments[0].InstanceId))
+
+	// A correctly-targeted detach still succeeds and echoes the real attachment.
+	detach, err := client.DetachVolume(ctx, &ec2.DetachVolumeInput{
+		VolumeId: aws.String(volID), InstanceId: aws.String(instID), Device: aws.String("/dev/sdf"),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, instID, aws.ToString(detach.InstanceId))
+	assert.Equal(t, "/dev/sdf", aws.ToString(detach.Device))
+}
+
 func TestEC2DeleteVolumeUnknownReturnsError(t *testing.T) {
 	client := newEC2Client(t)
 	ctx := context.Background()
@@ -1678,11 +1806,12 @@ func TestASGLifecycle(t *testing.T) {
 	ctx := context.Background()
 
 	_, err = asc.CreateAutoScalingGroup(ctx, &autoscaling.CreateAutoScalingGroupInput{
-		AutoScalingGroupName: aws.String("web-asg"),
-		MinSize:              aws.Int32(1),
-		MaxSize:              aws.Int32(5),
-		DesiredCapacity:      aws.Int32(2),
-		AvailabilityZones:    []string{"us-east-1a", "us-east-1b"},
+		AutoScalingGroupName:    aws.String("web-asg"),
+		MinSize:                 aws.Int32(1),
+		MaxSize:                 aws.Int32(5),
+		DesiredCapacity:         aws.Int32(2),
+		AvailabilityZones:       []string{"us-east-1a", "us-east-1b"},
+		LaunchConfigurationName: aws.String("web-lc"),
 	})
 	require.NoError(t, err)
 
@@ -1732,8 +1861,9 @@ func TestASGScalingPolicy(t *testing.T) {
 	_, err := asc.CreateAutoScalingGroup(ctx, &autoscaling.CreateAutoScalingGroupInput{
 		AutoScalingGroupName: aws.String("scale-asg"),
 		MinSize:              aws.Int32(1), MaxSize: aws.Int32(3),
-		DesiredCapacity:   aws.Int32(1),
-		AvailabilityZones: []string{"us-east-1a"},
+		DesiredCapacity:         aws.Int32(1),
+		AvailabilityZones:       []string{"us-east-1a"},
+		LaunchConfigurationName: aws.String("scale-lc"),
 	})
 	require.NoError(t, err)
 
@@ -1914,7 +2044,8 @@ func TestNatGatewayLifecycle(t *testing.T) {
 	require.NoError(t, err)
 
 	nat, err := client.CreateNatGateway(ctx, &ec2.CreateNatGatewayInput{
-		SubnetId: sub.Subnet.SubnetId,
+		SubnetId:         sub.Subnet.SubnetId,
+		ConnectivityType: ec2types.ConnectivityTypePrivate,
 	})
 	require.NoError(t, err)
 	natID := aws.ToString(nat.NatGateway.NatGatewayId)
@@ -2055,7 +2186,7 @@ func TestCloudWatchMetricsFlow(t *testing.T) {
 	})
 	ctx := context.Background()
 
-	// Launch an EC2 instance — this auto-emits 5 metrics via the provider.
+	// Launch an EC2 instance: this auto-emits 5 metrics via the provider.
 	run, err := ec2c.RunInstances(ctx, &ec2.RunInstancesInput{
 		ImageId: aws.String("ami-cw"), InstanceType: ec2types.InstanceTypeT2Micro,
 		MinCount: aws.Int32(1), MaxCount: aws.Int32(1),
@@ -2079,7 +2210,7 @@ func TestCloudWatchMetricsFlow(t *testing.T) {
 		Statistics: []cwtypes.Statistic{cwtypes.StatisticAverage},
 	})
 	require.NoError(t, err)
-	assert.NotEmpty(t, out.Datapoints, "CPUUtilization should have datapoints after RunInstances")
+	require.NotEmpty(t, out.Datapoints, "CPUUtilization should have datapoints after RunInstances")
 	assert.Greater(t, aws.ToFloat64(out.Datapoints[0].Average), 0.0)
 }
 
@@ -2189,7 +2320,7 @@ func TestEC2DescribeInstancesManagedResourceVisibility(t *testing.T) {
 	provider := cloudemu.NewAWS()
 
 	// Seed a managed instance (with the system launch tag) and a plain one,
-	// then hide managed resources — all on the provider before the SDK client
+	// then hide managed resources, all on the provider before the SDK client
 	// ever makes a request.
 	managed, err := provider.EC2.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID:      "ami-managed",
@@ -2262,7 +2393,7 @@ func TestEC2DescribeInstancesManagedResourceVisibility(t *testing.T) {
 // TestEC2DescribeInstancesHiddenExplicitIDNotFound verifies that naming a
 // hidden managed instance by explicit id (without IncludeManagedResources)
 // returns the real EC2 InvalidInstanceID.NotFound error over the SDK, rather
-// than an empty result — matching how AWS reports an id it won't reveal.
+// than an empty result, matching how AWS reports an id it won't reveal.
 func TestEC2DescribeInstancesHiddenExplicitIDNotFound(t *testing.T) {
 	ctx := context.Background()
 	provider := cloudemu.NewAWS()

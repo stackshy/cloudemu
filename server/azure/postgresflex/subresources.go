@@ -84,6 +84,10 @@ func (h *Handler) serveDatabase(w http.ResponseWriter, r *http.Request, rp *azur
 		return
 	}
 
+	if _, ok := h.lookupInScope(w, r, rp); !ok {
+		return
+	}
+
 	if rp.SubResourceName == "" {
 		if r.Method != http.MethodGet {
 			writeMethodNotAllowed(w)
@@ -130,7 +134,7 @@ func (*Handler) putDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 		out = existing
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMDatabase(out, rp))
+	writeAccepted(w, r, rp, toARMDatabase(out, rp))
 }
 
 func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases) {
@@ -151,7 +155,7 @@ func (*Handler) deleteDatabase(
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, rp, nil)
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -188,6 +192,10 @@ func (h *Handler) serveFirewallRule(w http.ResponseWriter, r *http.Request, rp *
 	fw, ok := h.firewallRules()
 	if !ok {
 		writeUnsupported(w, "firewallRules")
+		return
+	}
+
+	if _, ok := h.lookupInScope(w, r, rp); !ok {
 		return
 	}
 
@@ -234,7 +242,7 @@ func (*Handler) putFirewallRule(
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMFirewallRule(out, rp))
+	writeAccepted(w, r, rp, toARMFirewallRule(out, rp))
 }
 
 func (*Handler) getFirewallRule(
@@ -257,7 +265,7 @@ func (*Handler) deleteFirewallRule(
 		return
 	}
 
-	w.WriteHeader(http.StatusOK)
+	writeAccepted(w, r, rp, nil)
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -296,6 +304,10 @@ func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, rp 
 	cf, ok := h.configurations()
 	if !ok {
 		writeUnsupported(w, "configurations")
+		return
+	}
+
+	if _, ok := h.lookupInScope(w, r, rp); !ok {
 		return
 	}
 
@@ -339,7 +351,7 @@ func (*Handler) putConfiguration(
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMConfiguration(out, rp))
+	writeAccepted(w, r, rp, toARMConfiguration(out, rp))
 }
 
 func (*Handler) getConfiguration(

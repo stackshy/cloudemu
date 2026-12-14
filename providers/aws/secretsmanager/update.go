@@ -10,20 +10,21 @@ import (
 )
 
 // UpdateSecret updates a secret's description and, when value is non-nil,
-// stores it as a new current version (SecretsManager UpdateSecret semantics:
+// stores it as a new AWSCURRENT version (SecretsManager UpdateSecret semantics:
 // SecretString/SecretBinary are optional). An empty description leaves the
-// existing one unchanged.
-func (m *Mock) UpdateSecret(_ context.Context, name, description string, value []byte) (*driver.SecretInfo, error) {
+// existing one unchanged. It returns the created version's id (empty when no
+// value change created a version), which UpdateSecret echoes to the caller.
+func (m *Mock) UpdateSecret(ctx context.Context, name, description string, value []byte) (*driver.SecretInfo, string, error) {
 	sd, ok := m.secrets.Get(name)
 	if !ok {
-		return nil, errors.Newf(errors.NotFound, "secret %q not found", name)
+		return nil, "", errors.Newf(errors.NotFound, "secret %q not found", name)
 	}
 
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
 	if !sd.deletedAt.IsZero() {
-		return nil, errors.Newf(errors.NotFound, "secret %q is scheduled for deletion", name)
+		return nil, "", errors.New(errors.FailedPrecondition, msgMarkedForDeletion)
 	}
 
 	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
@@ -32,27 +33,28 @@ func (m *Mock) UpdateSecret(_ context.Context, name, description string, value [
 		sd.info.Description = description
 	}
 
+	var versionID string
+
 	if value != nil {
-		for i := range sd.versions {
-			sd.versions[i].Current = false
+		stored, err := m.encrypt(ctx, sd.info.KMSKeyID, value)
+		if err != nil {
+			return nil, "", err
 		}
 
-		data := make([]byte, len(value))
-		copy(data, value)
-
+		versionID = idgen.UUID()
 		sd.versions = append(sd.versions, driver.SecretVersion{
-			VersionID: idgen.GenerateID("ver-"),
-			Value:     data,
+			VersionID: versionID,
+			Value:     stored,
 			CreatedAt: now,
-			Current:   true,
 		})
+		sd.promoteToCurrent(versionID)
 	}
 
 	sd.info.UpdatedAt = now
 
 	result := sd.info
 
-	return &result, nil
+	return &result, versionID, nil
 }
 
 // TagSecret adds or overwrites tags on a secret (SecretsManager TagResource).
@@ -73,6 +75,8 @@ func (m *Mock) TagSecret(_ context.Context, name string, tags map[string]string)
 		sd.info.Tags[k] = v
 	}
 
+	m.touch(sd)
+
 	return nil
 }
 
@@ -90,5 +94,15 @@ func (m *Mock) UntagSecret(_ context.Context, name string, keys []string) error 
 		delete(sd.info.Tags, k)
 	}
 
+	m.touch(sd)
+
 	return nil
+}
+
+// touch stamps LastChangedDate. Real Secrets Manager reports it as the last
+// date and time the secret "was modified in any way", so every mutation of the
+// secret (tags, resource policy, rotation settings, deletion state) advances
+// it. The caller holds sd.mu.
+func (m *Mock) touch(sd *secretData) {
+	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 }

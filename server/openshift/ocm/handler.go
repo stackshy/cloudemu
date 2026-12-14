@@ -84,7 +84,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case len(parts) == 2 && parts[1] == "credentials":
 		h.serveCredentials(w, r, parts[0])
 	default:
-		writeOCMError(w, http.StatusNotFound, "404", "OCM sub-resource not found: "+rest)
+		writeOCMError(w, http.StatusNotFound, "OCM sub-resource not found: "+rest)
 	}
 }
 
@@ -95,7 +95,7 @@ func (h *Handler) serveClusterCollection(w http.ResponseWriter, r *http.Request)
 	case http.MethodGet:
 		h.listClusters(w, r)
 	default:
-		writeOCMError(w, http.StatusMethodNotAllowed, "405", "method not allowed")
+		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -106,13 +106,13 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, id string
 	case http.MethodDelete:
 		h.deleteCluster(w, r, id)
 	default:
-		writeOCMError(w, http.StatusMethodNotAllowed, "405", "method not allowed")
+		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
 func (h *Handler) serveCredentials(w http.ResponseWriter, r *http.Request, id string) {
 	if r.Method != http.MethodGet {
-		writeOCMError(w, http.StatusMethodNotAllowed, "405", "method not allowed")
+		writeOCMError(w, http.StatusMethodNotAllowed, "method not allowed")
 
 		return
 	}

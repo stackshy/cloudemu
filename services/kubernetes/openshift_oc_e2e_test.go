@@ -79,4 +79,26 @@ func TestOpenShift_OcLoginE2E(t *testing.T) {
 	if got := strings.TrimSpace(string(out)); got != "developer" {
 		t.Errorf("oc whoami: got %q, want developer", got)
 	}
+
+	// `oc new-project` exercises the projectrequests pre-flight GET + POST via the
+	// real CLI — the path a curl/POST unit test can't cover (oc decodes the GET
+	// client-side against its own scheme).
+	newProj := exec.Command(oc, "new-project", "demo-e2e") //nolint:gosec // test-controlled args.
+	newProj.Env = env
+
+	if out, err := newProj.CombinedOutput(); err != nil {
+		t.Fatalf("oc new-project failed: %v\n%s", err, out)
+	}
+
+	getProj := exec.Command(oc, "get", "project", "demo-e2e", "-o", "name") //nolint:gosec // test-controlled args.
+	getProj.Env = env
+
+	out, err = getProj.CombinedOutput()
+	if err != nil {
+		t.Fatalf("oc get project after new-project failed: %v\n%s", err, out)
+	}
+
+	if !strings.Contains(string(out), "demo-e2e") {
+		t.Errorf("project not created by oc new-project; oc get project → %q", out)
+	}
 }

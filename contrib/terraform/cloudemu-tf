@@ -1,0 +1,258 @@
+#!/bin/sh
+# cloudemu-tf — run Terraform / OpenTofu against a running CloudEmu, with no
+# provider boilerplate. It writes a provider override that points the AWS
+# endpoints at CloudEmu and supplies dummy credentials, then execs the real
+# `tofu` (preferred) or `terraform` binary with whatever arguments you pass.
+#
+# Usage (from a directory holding your .tf files):
+#   cloudemu serve &                     # CloudEmu on :4566
+#   cloudemu-tf init
+#   cloudemu-tf apply
+#
+# Your config needs only an empty `provider "aws" {}` block (the override fills
+# in endpoints, credentials and the path-style/skip flags). Credentials: your own
+# AWS_ACCESS_KEY_ID/AWS_SECRET_ACCESS_KEY (+AWS_SESSION_TOKEN) or AWS_PROFILE
+# (+AWS_SHARED_CREDENTIALS_FILE/AWS_CONFIG_FILE) are used as-is, so `cloudemu serve
+# --enforce-auth` works; with none set, dummy test/test credentials are used.
+# Configure via env:
+#   CLOUDEMU_ENDPOINT   CloudEmu AWS endpoint      (default http://localhost:4566)
+#   AWS_REGION          region to report           (default us-east-1)
+#   CLOUDEMU_TF_BIN     force a specific binary     (default: tofu, then terraform)
+#   CLOUDEMU_ACCOUNT_ID account the server reports  (default 000000000000)
+#   CLOUDEMU_TF_S3CONTROL  on|off|auto: route S3 Control to CloudEmu (default auto;
+#                       auto checks with the system resolver, so use off if the
+#                       provider still cannot resolve <account>.<host>)
+set -eu
+
+endpoint="${CLOUDEMU_ENDPOINT:-http://localhost:4566}"
+region="${AWS_REGION:-${AWS_DEFAULT_REGION:-us-east-1}}"
+
+# Pick the runner: an explicit override, else OpenTofu, else Terraform.
+if [ -n "${CLOUDEMU_TF_BIN:-}" ]; then
+	bin="$CLOUDEMU_TF_BIN"
+elif command -v tofu >/dev/null 2>&1; then
+	bin="tofu"
+elif command -v terraform >/dev/null 2>&1; then
+	bin="terraform"
+else
+	echo "cloudemu-tf: no 'tofu' or 'terraform' binary on PATH" >&2
+	exit 1
+fi
+
+# The config directory is the -chdir target if given, else the working dir. The
+# override has to land next to the .tf files terraform actually loads. Also grab
+# the subcommand (first non-flag arg) so we only write the override for commands
+# that actually configure the provider — otherwise a `version`/`fmt`/`output`
+# run would litter the dir and silently redirect a later plain terraform run.
+dir="."
+subcmd=""
+for arg in "$@"; do
+	case "$arg" in
+		-chdir=*) dir="${arg#-chdir=}" ;;
+		-*) ;;
+		*) [ -z "$subcmd" ] && subcmd="$arg" ;;
+	esac
+done
+
+needs_provider=no
+for c in init validate plan apply destroy refresh import console; do
+	[ "$subcmd" = "$c" ] && needs_provider=yes && break
+done
+
+if [ "$needs_provider" = no ]; then
+	exec "$bin" "$@"
+fi
+
+# One endpoints key per AWS service CloudEmu serves, so no call reaches real
+# AWS. Pointing an unused service here is harmless. Keep this list in sync with
+# the handlers in server/aws/aws.go (wrapper_test.go checks it).
+#
+# skip_requesting_account_id is left off on purpose: the provider then learns
+# the account from STS GetCallerIdentity (served by CloudEmu) and builds ARNs
+# with it. With the skip flag those ARNs (for example the Redshift cluster ARN
+# used for tagging) have an empty account.
+# S3 Control, which the provider uses to read and write bucket tags, prefixes
+# the endpoint host with the account ID (000000000000.localhost). Whether that
+# name resolves depends on the system, and when it does not every bucket
+# refresh fails. Left unset, the provider's S3 Control call goes to AWS, is
+# refused, and the provider falls back to the S3 bucket tagging API, which
+# CloudEmu serves. So route S3 Control here only when the name resolves.
+host_resolves() {
+	if command -v getent >/dev/null 2>&1; then
+		getent hosts "$1" >/dev/null 2>&1
+		return
+	fi
+
+	if command -v dscacheutil >/dev/null 2>&1; then
+		dscacheutil -q host -a name "$1" | grep -q address
+		return
+	fi
+
+	return 1
+}
+
+endpoint_host="${endpoint#*://}"
+endpoint_host="${endpoint_host%%/*}"
+endpoint_host="${endpoint_host%:*}"
+
+s3control=""
+case "${CLOUDEMU_TF_S3CONTROL:-auto}" in
+	on) s3control=yes ;;
+	off) ;;
+	*) host_resolves "${CLOUDEMU_ACCOUNT_ID:-000000000000}.$endpoint_host" && s3control=yes ;;
+esac
+
+s3control_endpoint=""
+if [ -n "$s3control" ]; then
+	s3control_endpoint="    s3control                = \"$endpoint\""
+fi
+
+# hcl_escape renders a value safe inside an HCL double-quoted string: backslash
+# and quote are escaped, "${" and "%{" (template openers) are doubled so they
+# stay literal, newlines become \n and carriage returns are dropped.
+hcl_escape() {
+	printf '%s' "$1" | tr -d '\r' |
+		sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\${/$${/g' -e 's/%{/%%{/g' |
+		awk 'NR > 1 { printf "\\n" } { printf "%s", $0 }'
+}
+
+# Credential source: real keys in the environment win, then a named profile,
+# else dummy test/test. In the first two modes no secret is written to the
+# override file; the provider reads the environment / shared files itself.
+if [ -n "${AWS_ACCESS_KEY_ID:-}" ] && [ -n "${AWS_SECRET_ACCESS_KEY:-}" ]; then
+	cred_mode=env
+elif [ -n "${AWS_PROFILE:-}" ]; then
+	cred_mode=profile
+else
+	cred_mode=default
+fi
+
+cred_lines=""
+case "$cred_mode" in
+	default)
+		cred_lines='  access_key = "test"
+  secret_key = "test"'
+		;;
+	profile)
+		cred_lines="  profile = \"$(hcl_escape "$AWS_PROFILE")\""
+		if [ -n "${AWS_SHARED_CREDENTIALS_FILE:-}" ]; then
+			cred_lines="$cred_lines
+  shared_credentials_files = [\"$(hcl_escape "$AWS_SHARED_CREDENTIALS_FILE")\"]"
+		fi
+		if [ -n "${AWS_CONFIG_FILE:-}" ]; then
+			cred_lines="$cred_lines
+  shared_config_files = [\"$(hcl_escape "$AWS_CONFIG_FILE")\"]"
+		fi
+		;;
+esac
+
+override="$dir/cloudemu_providers_override.tf"
+(
+umask 077
+cat >"$override" <<EOF
+# Generated by cloudemu-tf. Points the AWS provider at CloudEmu. Safe to delete.
+provider "aws" {
+$cred_lines
+  region     = "$region"
+
+  s3_use_path_style           = true
+  skip_credentials_validation = true
+  skip_metadata_api_check     = true
+
+  endpoints {
+    acm                      = "$endpoint"
+    amp                      = "$endpoint"
+    apigateway               = "$endpoint"
+    apigatewayv2             = "$endpoint"
+    appflow                  = "$endpoint"
+    apprunner                = "$endpoint"
+    appsync                  = "$endpoint"
+    athena                   = "$endpoint"
+    autoscaling              = "$endpoint"
+    backup                   = "$endpoint"
+    batch                    = "$endpoint"
+    bedrock                  = "$endpoint"
+    bedrockagent             = "$endpoint"
+    ce                       = "$endpoint"
+    cloudformation           = "$endpoint"
+    cloudfront               = "$endpoint"
+    cloudtrail               = "$endpoint"
+    cloudwatch               = "$endpoint"
+    cloudwatchlogs           = "$endpoint"
+    codeartifact             = "$endpoint"
+    cognitoidp               = "$endpoint"
+    configservice            = "$endpoint"
+    dynamodb                 = "$endpoint"
+    ec2                      = "$endpoint"
+    ecr                      = "$endpoint"
+    ecs                      = "$endpoint"
+    efs                      = "$endpoint"
+    eks                      = "$endpoint"
+    elasticache              = "$endpoint"
+    elbv2                    = "$endpoint"
+    emr                      = "$endpoint"
+    eventbridge              = "$endpoint"
+    fis                      = "$endpoint"
+    globalaccelerator        = "$endpoint"
+    glue                     = "$endpoint"
+    grafana                  = "$endpoint"
+    guardduty                = "$endpoint"
+    healthlake               = "$endpoint"
+    iam                      = "$endpoint"
+    kafka                    = "$endpoint"
+    kendra                   = "$endpoint"
+    keyspaces                = "$endpoint"
+    kinesis                  = "$endpoint"
+    kinesisvideo             = "$endpoint"
+    kms                      = "$endpoint"
+    lambda                   = "$endpoint"
+    location                 = "$endpoint"
+    memorydb                 = "$endpoint"
+    mq                       = "$endpoint"
+    mwaa                     = "$endpoint"
+    networkfirewall          = "$endpoint"
+    opensearch               = "$endpoint"
+    opensearchserverless     = "$endpoint"
+    rds                      = "$endpoint"
+    redshift                 = "$endpoint"
+    resourceexplorer2        = "$endpoint"
+    resourcegroupstaggingapi = "$endpoint"
+    route53                  = "$endpoint"
+    route53resolver          = "$endpoint"
+    s3                       = "$endpoint"
+$s3control_endpoint
+    sagemaker                = "$endpoint"
+    scheduler                = "$endpoint"
+    secretsmanager           = "$endpoint"
+    servicequotas            = "$endpoint"
+    sesv2                    = "$endpoint"
+    sfn                      = "$endpoint"
+    sns                      = "$endpoint"
+    sqs                      = "$endpoint"
+    ssm                      = "$endpoint"
+    sts                      = "$endpoint"
+    timestreamwrite          = "$endpoint"
+    transfer                 = "$endpoint"
+    vpclattice               = "$endpoint"
+    wafv2                    = "$endpoint"
+  }
+}
+EOF
+)
+chmod 600 "$override"
+
+# Dummy credentials so the SDK's chain never reaches the real metadata service.
+# Only in default mode: real keys and profiles stay exactly as the user set them.
+if [ "$cred_mode" = default ]; then
+	export AWS_ACCESS_KEY_ID=test
+	export AWS_SECRET_ACCESS_KEY=test
+fi
+export AWS_REGION="$region"
+export AWS_DEFAULT_REGION="$region"
+
+# Keep the account-prefixed localhost names off any proxy.
+no_proxy_list="${NO_PROXY:-${no_proxy:-}}"
+export NO_PROXY="${no_proxy_list:+$no_proxy_list,}localhost,.localhost,127.0.0.1"
+export no_proxy="$NO_PROXY"
+
+exec "$bin" "$@"

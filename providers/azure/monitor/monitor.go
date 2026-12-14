@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,8 +14,12 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
+
+// historyStateUpdate is the HistoryItemType stamped on a recorded state change.
+const historyStateUpdate = "StateUpdate"
 
 // Compile-time check that Mock implements driver.Monitoring.
 var _ driver.Monitoring = (*Mock)(nil)
@@ -35,31 +40,75 @@ type alarmData struct {
 	Threshold               float64
 	Period                  int
 	EvaluationPeriods       int
+	DatapointsToAlarm       int
 	Stat                    string
+	ExtendedStatistic       string
+	Unit                    string
+	TreatMissingData        string
 	State                   string
 	StateReason             string
+	StateUpdatedTimestamp   time.Time
 	AlarmActions            []string
 	OKActions               []string
 	InsufficientDataActions []string
+	// StateTransitionedTimestamp is when State last changed.
+	StateTransitionedTimestamp time.Time
+	// LastEvaluatedAt is when the alarm was last evaluated or had its state
+	// set. The next lazy evaluation is due one EvaluationInterval later.
+	LastEvaluatedAt time.Time
+	// Criteria is set on an alert with more than one allOf criterion. Each is
+	// evaluated on its own and the alert fires only when all are breached.
+	Criteria []alarmCriterion
+
+	// EvaluateLowSampleCountPercentile and EvaluationWindow are stored so the
+	// portable API round-trips them. They do not change evaluation here.
+	EvaluateLowSampleCountPercentile string
+	EvaluationWindow                 *driver.EvaluationWindow
+}
+
+// alarmCriterion is one metric condition of a multi-criteria alert. State is
+// the criterion's last evaluated state.
+type alarmCriterion struct {
+	Namespace          string
+	MetricName         string
+	Dimensions         map[string]string
+	ComparisonOperator string
+	Threshold          float64
+	Stat               string
+	State              string
 }
 
 // Mock is an in-memory mock implementation of the Azure Monitor service.
 type Mock struct {
-	mu       sync.RWMutex
-	metrics  map[metricKey][]driver.MetricDatum
-	alarms   *memstore.Store[*alarmData]
-	channels *memstore.Store[*driver.NotificationChannelInfo]
-	history  []driver.AlarmHistoryEntry
-	opts     *config.Options
+	// alarmMu guards every alarm field and is taken before mu. Notifications
+	// are delivered only after both are released.
+	alarmMu          sync.Mutex
+	mu               sync.RWMutex
+	metrics          map[metricKey][]driver.MetricDatum
+	alarms           *memstore.Store[*alarmData]
+	channels         *memstore.Store[*driver.NotificationChannelInfo]
+	actionGroups     *memstore.Store[*actionGroupData]
+	deliveries       []ActionGroupDelivery
+	webhookDeliverer WebhookDeliverer
+	history          []driver.AlarmHistoryEntry
+	activityMu       sync.Mutex
+	activityLog      []driver.ActivityLogEvent
+	opts             *config.Options
 }
 
 // New creates a new Azure Monitor mock with the given configuration options.
+// It installs a real-HTTP webhook deliverer by default so an alert breach that
+// fires an action group with webhook receivers actually POSTs to them in
+// production (mirroring eventgrid.New wiring a real httpClient). Tests may swap
+// it via SetWebhookDeliverer.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		metrics:  make(map[metricKey][]driver.MetricDatum),
-		alarms:   memstore.New[*alarmData](),
-		channels: memstore.New[*driver.NotificationChannelInfo](),
-		opts:     opts,
+		metrics:          make(map[metricKey][]driver.MetricDatum),
+		alarms:           memstore.New[*alarmData](),
+		channels:         memstore.New[*driver.NotificationChannelInfo](),
+		actionGroups:     memstore.New[*actionGroupData](),
+		webhookDeliverer: newHTTPWebhookDeliverer(),
+		opts:             opts,
 	}
 }
 
@@ -70,124 +119,64 @@ func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error
 	}
 
 	m.mu.Lock()
-	for _, d := range data {
+	for i := range data {
 		key := metricKey{
-			Namespace:  d.Namespace,
-			MetricName: d.MetricName,
+			Namespace:  data[i].Namespace,
+			MetricName: data[i].MetricName,
 		}
-		m.metrics[key] = append(m.metrics[key], d)
+		m.metrics[key] = append(m.metrics[key], data[i])
 	}
 	m.mu.Unlock()
 
-	// Evaluate alarms for each unique namespace/metric pair that was updated.
+	// New data re-evaluates the alarms on each updated metric right away.
 	seen := make(map[metricKey]bool)
 
-	for _, d := range data {
-		mk := metricKey{Namespace: d.Namespace, MetricName: d.MetricName}
-		if !seen[mk] {
-			seen[mk] = true
-
-			m.evaluateAlarms(d.Namespace, d.MetricName)
-		}
+	for i := range data {
+		seen[metricKey{Namespace: data[i].Namespace, MetricName: data[i].MetricName}] = true
 	}
+
+	m.evaluateMetricAlarms(seen)
 
 	return nil
 }
 
-func evaluateComparison(value float64, operator string, threshold float64) bool {
-	switch operator {
-	case "GreaterThanThreshold":
-		return value > threshold
-	case "GreaterThanOrEqualToThreshold":
-		return value >= threshold
-	case "LessThanThreshold":
-		return value < threshold
-	case "LessThanOrEqualToThreshold":
-		return value <= threshold
-	default:
-		return false
-	}
+// appendHistory records one alert rule state transition in the history log.
+func (m *Mock) appendHistory(name, oldState, newState, reason string, now time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.history = append(m.history, driver.AlarmHistoryEntry{
+		AlarmName:       name,
+		Timestamp:       now,
+		OldState:        oldState,
+		NewState:        newState,
+		HistoryItemType: historyStateUpdate,
+		Reason:          fmt.Sprintf("Transition from %s to %s: %s", oldState, newState, reason),
+	})
 }
 
-func (m *Mock) evaluateAlarms(namespace, metricName string) {
-	allAlarms := m.alarms.All()
-
-	for _, alarm := range allAlarms {
-		if alarm.Namespace != namespace || alarm.MetricName != metricName {
-			continue
-		}
-
-		m.evaluateSingleAlarm(alarm, namespace, metricName)
-	}
-}
-
-func (m *Mock) evaluateSingleAlarm(alarm *alarmData, namespace, metricName string) {
-	period := alarm.Period
-	if period <= 0 {
-		period = 60
-	}
-
-	evalPeriods := alarm.EvaluationPeriods
-	if evalPeriods <= 0 {
-		evalPeriods = 1
-	}
-
-	now := m.opts.Clock.Now()
-	windowDur := time.Duration(period*evalPeriods) * time.Second
-	windowStart := now.Add(-windowDur)
-
-	filtered := m.collectFilteredValues(namespace, metricName, alarm.Dimensions, windowStart, now)
-
-	if len(filtered) == 0 {
-		return
-	}
-
-	stat := computeStat(filtered, alarm.Stat)
-
-	var newState, reason string
-	if evaluateComparison(stat, alarm.ComparisonOperator, alarm.Threshold) {
-		newState = "ALARM"
-		reason = "Threshold crossed"
-	} else {
-		newState = "OK"
-		reason = "Threshold not crossed"
-	}
-
-	if alarm.State != newState {
-		m.mu.Lock()
-		m.history = append(m.history, driver.AlarmHistoryEntry{
-			AlarmName: alarm.Name,
-			Timestamp: now,
-			OldState:  alarm.State,
-			NewState:  newState,
-			Reason:    fmt.Sprintf("Transition from %s to %s: %s", alarm.State, newState, reason),
-		})
-		m.mu.Unlock()
-	}
-
-	alarm.State = newState
-	alarm.StateReason = reason
-}
-
-func (m *Mock) collectFilteredValues(namespace, metricName string, dims map[string]string, windowStart, now time.Time) []float64 {
+func (m *Mock) collectFilteredDatums(
+	namespace, metricName string, dims map[string]string, unit string, windowStart, now time.Time,
+) []driver.MetricDatum {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	key := metricKey{Namespace: namespace, MetricName: metricName}
 	dataPoints := m.metrics[key]
 
-	var filtered []float64
+	var filtered []driver.MetricDatum
 
-	for _, d := range dataPoints {
+	for i := range dataPoints {
+		d := &dataPoints[i]
 		if d.Timestamp.Before(windowStart) || d.Timestamp.After(now) {
 			continue
 		}
 
-		if !matchDimensions(d.Dimensions, dims) {
+		if !matchAlarmDimensions(d.Dimensions, dims) || !alarmeval.MatchUnit(d.Unit, unit) {
 			continue
 		}
 
-		filtered = append(filtered, d.Value)
+		filtered = append(filtered, *d)
 	}
 
 	return filtered
@@ -207,7 +196,7 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 	}
 
 	dataPoints := m.metrics[key]
-	filtered := filterByTimeAndDimensions(dataPoints, input.StartTime, input.EndTime, input.Dimensions)
+	filtered := filterByTimeAndDimensions(dataPoints, input.StartTime, input.EndTime, input.Dimensions, input.Unit)
 
 	// Sort by timestamp.
 	sort.Slice(filtered, func(i, j int) bool {
@@ -222,19 +211,22 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 	return buildMetricResult(filtered, input.StartTime, input.EndTime, period, input.Stat), nil
 }
 
-func filterByTimeAndDimensions(dataPoints []driver.MetricDatum, startTime, endTime time.Time, dims map[string]string) []driver.MetricDatum {
+func filterByTimeAndDimensions(
+	dataPoints []driver.MetricDatum, startTime, endTime time.Time, dims map[string]string, unit string,
+) []driver.MetricDatum {
 	var filtered []driver.MetricDatum
 
-	for _, d := range dataPoints {
+	for i := range dataPoints {
+		d := &dataPoints[i]
 		if d.Timestamp.Before(startTime) || !d.Timestamp.Before(endTime) {
 			continue
 		}
 
-		if !matchDimensions(d.Dimensions, dims) {
+		if !matchDimensions(d.Dimensions, dims) || !alarmeval.MatchUnit(d.Unit, unit) {
 			continue
 		}
 
-		filtered = append(filtered, d)
+		filtered = append(filtered, *d)
 	}
 
 	return filtered
@@ -249,6 +241,9 @@ func buildMetricResult(filtered []driver.MetricDatum, startTime, endTime time.Ti
 
 		return result
 	}
+
+	// The wire layer reads the stored unit from here.
+	result.Unit = unitOf(filtered)
 
 	periodDur := time.Duration(period) * time.Second
 
@@ -275,12 +270,23 @@ func buildMetricResult(filtered []driver.MetricDatum, startTime, endTime time.Ti
 	return result
 }
 
+// unitOf returns the first non-empty unit among the datums, or "" if none has one.
+func unitOf(data []driver.MetricDatum) string {
+	for i := range data {
+		if data[i].Unit != "" {
+			return data[i].Unit
+		}
+	}
+
+	return ""
+}
+
 func collectPeriodValues(filtered []driver.MetricDatum, periodStart, periodEnd time.Time) []float64 {
 	var values []float64
 
-	for _, d := range filtered {
-		if !d.Timestamp.Before(periodStart) && d.Timestamp.Before(periodEnd) {
-			values = append(values, d.Value)
+	for i := range filtered {
+		if !filtered[i].Timestamp.Before(periodStart) && filtered[i].Timestamp.Before(periodEnd) {
+			values = append(values, filtered[i].Value)
 		}
 	}
 
@@ -314,38 +320,98 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
+	return m.createAlarm(&cfg, nil)
+}
+
+// CreateAlarmAllOf creates or replaces an alert with several criteria, as a
+// metric alert with more than one allOf entry. The first config names the
+// alert and carries its actions and window. Microsoft Learn ("Types of Azure
+// Monitor alerts") says the rule "fires an alert when all conditions are met"
+// and resolves when at least one is no longer true.
+func (m *Mock) CreateAlarmAllOf(_ context.Context, cfgs []driver.AlarmConfig) error {
+	if len(cfgs) == 0 {
+		return cerrors.New(cerrors.InvalidArgument, "at least one criterion is required")
+	}
+
+	if len(cfgs) == 1 {
+		return m.createAlarm(&cfgs[0], nil)
+	}
+
+	criteria := make([]alarmCriterion, 0, len(cfgs))
+
+	for i := range cfgs {
+		c := &cfgs[i]
+		criteria = append(criteria, alarmCriterion{
+			Namespace:          c.Namespace,
+			MetricName:         c.MetricName,
+			Dimensions:         copyStringMap(c.Dimensions),
+			ComparisonOperator: c.ComparisonOperator,
+			Threshold:          c.Threshold,
+			Stat:               c.Stat,
+			State:              alarmeval.StateInsufficientData,
+		})
+	}
+
+	return m.createAlarm(&cfgs[0], criteria)
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+
+	return out
+}
+
+func (m *Mock) createAlarm(cfg *driver.AlarmConfig, criteria []alarmCriterion) error {
 	if cfg.Name == "" {
 		return cerrors.New(cerrors.InvalidArgument, "alarm name is required")
 	}
 
-	dims := make(map[string]string, len(cfg.Dimensions))
-	for k, v := range cfg.Dimensions {
-		dims[k] = v
-	}
+	now := m.opts.Clock.Now()
 
 	alarm := &alarmData{
-		Name:                    cfg.Name,
-		Namespace:               cfg.Namespace,
-		MetricName:              cfg.MetricName,
-		Dimensions:              dims,
-		ComparisonOperator:      cfg.ComparisonOperator,
-		Threshold:               cfg.Threshold,
-		Period:                  cfg.Period,
-		EvaluationPeriods:       cfg.EvaluationPeriods,
-		Stat:                    cfg.Stat,
-		State:                   "INSUFFICIENT_DATA",
-		AlarmActions:            append([]string{}, cfg.AlarmActions...),
-		OKActions:               append([]string{}, cfg.OKActions...),
-		InsufficientDataActions: append([]string{}, cfg.InsufficientDataActions...),
+		Name:                       cfg.Name,
+		Namespace:                  cfg.Namespace,
+		MetricName:                 cfg.MetricName,
+		Dimensions:                 copyStringMap(cfg.Dimensions),
+		ComparisonOperator:         cfg.ComparisonOperator,
+		Threshold:                  cfg.Threshold,
+		Period:                     cfg.Period,
+		EvaluationPeriods:          cfg.EvaluationPeriods,
+		DatapointsToAlarm:          cfg.DatapointsToAlarm,
+		Stat:                       cfg.Stat,
+		ExtendedStatistic:          cfg.ExtendedStatistic,
+		Unit:                       cfg.Unit,
+		TreatMissingData:           cfg.TreatMissingData,
+		State:                      alarmeval.StateInsufficientData,
+		StateUpdatedTimestamp:      now,
+		StateTransitionedTimestamp: now,
+		AlarmActions:               append([]string{}, cfg.AlarmActions...),
+		OKActions:                  append([]string{}, cfg.OKActions...),
+		InsufficientDataActions:    append([]string{}, cfg.InsufficientDataActions...),
+		Criteria:                   criteria,
+
+		EvaluateLowSampleCountPercentile: cfg.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 copyWindow(cfg.EvaluationWindow),
 	}
 
+	m.alarmMu.Lock()
 	m.alarms.Set(cfg.Name, alarm)
+	fire := m.evaluateLocked(alarm, now)
+	m.alarmMu.Unlock()
+
+	m.deliver([]*alertFire{fire})
 
 	return nil
 }
 
 // DeleteAlarm deletes the metric alert rule with the given name.
 func (m *Mock) DeleteAlarm(_ context.Context, name string) error {
+	m.alarmMu.Lock()
+	defer m.alarmMu.Unlock()
+
 	if !m.alarms.Delete(name) {
 		return cerrors.Newf(cerrors.NotFound, "alarm %q not found", name)
 	}
@@ -355,6 +421,11 @@ func (m *Mock) DeleteAlarm(_ context.Context, name string) error {
 
 // DescribeAlarms returns alarms matching the given names, or all alarms if names is empty.
 func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.AlarmInfo, error) {
+	m.evaluateDue(m.opts.Clock.Now())
+
+	m.alarmMu.Lock()
+	defer m.alarmMu.Unlock()
+
 	if len(names) == 0 {
 		all := m.alarms.All()
 		result := make([]driver.AlarmInfo, 0, len(all))
@@ -380,15 +451,31 @@ func (m *Mock) DescribeAlarms(_ context.Context, names []string) ([]driver.Alarm
 	return result, nil
 }
 
-// SetAlarmState manually sets the state of a metric alert rule.
+// SetAlarmState manually sets the state of a metric alert rule. Like a
+// metric-driven transition, a state change records a history entry.
 func (m *Mock) SetAlarmState(_ context.Context, name, state, reason string) error {
+	if !alarmeval.ValidState(state) {
+		return cerrors.Newf(cerrors.InvalidArgument, "invalid alarm state %q: must be OK, ALARM or INSUFFICIENT_DATA", state)
+	}
+
+	now := m.opts.Clock.Now()
+
+	m.alarmMu.Lock()
+
 	a, ok := m.alarms.Get(name)
 	if !ok {
+		m.alarmMu.Unlock()
+
 		return cerrors.Newf(cerrors.NotFound, "alarm %q not found", name)
 	}
 
-	a.State = state
+	// The forced state holds for one evaluation interval.
+	a.LastEvaluatedAt = now
+	fire := m.transitionLocked(a, state, reason, now)
 	a.StateReason = reason
+	m.alarmMu.Unlock()
+
+	m.deliver([]*alertFire{fire})
 
 	return nil
 }
@@ -450,36 +537,109 @@ func (m *Mock) ListNotificationChannels(_ context.Context) ([]driver.Notificatio
 	return result, nil
 }
 
-// GetAlarmHistory returns alarm history entries filtered by alarm name, limited by limit.
+// GetAlarmHistory returns an alert rule's history entries newest-first (matching
+// CloudWatch's default TimestampDescending order); when limit > 0 it keeps the
+// newest limit entries.
 func (m *Mock) GetAlarmHistory(_ context.Context, alarmName string, limit int) ([]driver.AlarmHistoryEntry, error) {
+	m.evaluateDue(m.opts.Clock.Now())
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
 	var filtered []driver.AlarmHistoryEntry
 
-	for _, entry := range m.history {
-		if entry.AlarmName == alarmName {
-			filtered = append(filtered, entry)
+	for i := len(m.history) - 1; i >= 0; i-- {
+		if m.history[i].AlarmName == alarmName {
+			filtered = append(filtered, m.history[i])
 		}
 	}
 
 	if limit > 0 && len(filtered) > limit {
-		filtered = filtered[len(filtered)-limit:]
+		filtered = filtered[:limit]
 	}
 
 	return filtered, nil
 }
 
-// matchDimensions returns true if the data point dimensions contain all of the
-// requested filter dimensions.
+// matchDimensions reports whether a datum belongs to the exact metric series a
+// Metrics-List read query identifies. Reading a specific timeseries treats each
+// unique dimension combination as a distinct series, so the sets must match
+// exactly: a query with fewer (or no) dimensions does not match a datum
+// published with a superset. The "resourceId" dimension is compared with
+// resourceIDMatch rather than exact equality: cloudemu does not enforce a
+// single subscription across a deployment (the wire layer accepts requests
+// under any subscription id), so the subscription segment of an ARM resource
+// id can legitimately differ between how a resource was minted and how a
+// caller's request path addresses it.
 func matchDimensions(dataDims, filterDims map[string]string) bool {
+	if len(dataDims) != len(filterDims) {
+		return false
+	}
+
+	return dimensionsContain(dataDims, filterDims)
+}
+
+// matchAlarmDimensions reports whether a datum contributes to a metric alert's
+// evaluation. Azure Monitor metric-alert semantics differ from a raw metric read
+// (and from CloudWatch's exact-series alarms): a criterion with no dimension
+// filter aggregates across ALL timeseries of the metric/namespace, so a
+// dimensionless alert matches every datum (including ones published with a
+// resourceId or other dimensions). When dimension filters are present, a datum
+// matches if its dimensions CONTAIN all of the filters (a superset is allowed);
+// only a missing or mismatched filter dimension rejects it.
+func matchAlarmDimensions(dataDims, filterDims map[string]string) bool {
+	if len(filterDims) == 0 {
+		return true
+	}
+
+	return dimensionsContain(dataDims, filterDims)
+}
+
+// dimensionsContain reports whether dataDims satisfies every (k,v) in filterDims,
+// comparing the "resourceId" dimension subscription-agnostically per
+// resourceIDMatch and all others by exact equality.
+func dimensionsContain(dataDims, filterDims map[string]string) bool {
 	for k, v := range filterDims {
+		if k == "resourceId" {
+			if !resourceIDMatch(dataDims[k], v) {
+				return false
+			}
+
+			continue
+		}
+
 		if dataDims[k] != v {
 			return false
 		}
 	}
 
 	return true
+}
+
+// resourceIDMatch compares two Azure ARM resource ids by their
+// "resourceGroups/..." tail (case-insensitive), ignoring the leading
+// "/subscriptions/{id}" segment and any case difference in between.
+func resourceIDMatch(a, b string) bool {
+	if a == "" || b == "" {
+		return a == b
+	}
+
+	return strings.EqualFold(resourceScope(a), resourceScope(b))
+}
+
+// resourceScope returns the portion of an ARM resource id starting at
+// "resourceGroups/...", or the id unchanged when that marker isn't found
+// (e.g. a bare internal instance id from a caller that bypassed the ARM
+// wire layer).
+func resourceScope(id string) string {
+	const marker = "/resourcegroups/"
+
+	idx := strings.Index(strings.ToLower(id), marker)
+	if idx < 0 {
+		return id
+	}
+
+	return id[idx+1:]
 }
 
 // computeStat computes the requested statistic over a slice of values.
@@ -537,12 +697,46 @@ func maxValue(values []float64) float64 {
 }
 
 func toAlarmInfo(a *alarmData) driver.AlarmInfo {
-	return driver.AlarmInfo{
-		Name:               a.Name,
-		Namespace:          a.Namespace,
-		MetricName:         a.MetricName,
-		State:              a.State,
-		ComparisonOperator: a.ComparisonOperator,
-		Threshold:          a.Threshold,
+	dims := make(map[string]string, len(a.Dimensions))
+	for k, v := range a.Dimensions {
+		dims[k] = v
 	}
+
+	return driver.AlarmInfo{
+		Name:                       a.Name,
+		Namespace:                  a.Namespace,
+		MetricName:                 a.MetricName,
+		State:                      a.State,
+		ComparisonOperator:         a.ComparisonOperator,
+		Threshold:                  a.Threshold,
+		StateReason:                a.StateReason,
+		StateUpdatedTimestamp:      a.StateUpdatedTimestamp,
+		StateTransitionedTimestamp: a.StateTransitionedTimestamp,
+		Period:                     a.Period,
+		EvaluationPeriods:          a.EvaluationPeriods,
+		DatapointsToAlarm:          a.DatapointsToAlarm,
+		Statistic:                  a.Stat,
+		ExtendedStatistic:          a.ExtendedStatistic,
+		Unit:                       a.Unit,
+		TreatMissingData:           a.TreatMissingData,
+		AlarmActions:               append([]string{}, a.AlarmActions...),
+		OKActions:                  append([]string{}, a.OKActions...),
+		InsufficientDataActions:    append([]string{}, a.InsufficientDataActions...),
+		Dimensions:                 dims,
+
+		EvaluateLowSampleCountPercentile: a.EvaluateLowSampleCountPercentile,
+		EvaluationWindow:                 copyWindow(a.EvaluationWindow),
+	}
+}
+
+// copyWindow copies an evaluation window so callers cannot change the stored
+// one.
+func copyWindow(w *driver.EvaluationWindow) *driver.EvaluationWindow {
+	if w == nil {
+		return nil
+	}
+
+	c := *w
+
+	return &c
 }

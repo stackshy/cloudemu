@@ -4,39 +4,44 @@ import (
 	"context"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/ecs/driver"
 )
 
-// CreateCluster creates a cluster, defaulting the name to "default".
-func (m *Mock) CreateCluster(_ context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
+// CreateCluster creates a cluster, defaulting the name to "default". Creating a
+// cluster whose name is already ACTIVE returns the existing cluster, as AWS does.
+func (m *Mock) CreateCluster(ctx context.Context, in driver.CreateClusterInput) (*driver.Cluster, error) {
 	name := in.Name
 	if name == "" {
 		name = defaultCluster
 	}
 
 	c := &driver.Cluster{
-		ARN:      m.arn("cluster/" + name),
+		ARN:      m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "cluster/"+name),
 		Name:     name,
 		Status:   statusActive,
 		Tags:     copyTags(in.Tags),
 		Settings: append([]driver.Setting(nil), in.Settings...),
 	}
 
-	// Serialize the reject-if-ACTIVE / create-or-reuse compare-and-set so two
-	// concurrent creates of the same name can't both succeed. Only an ACTIVE
-	// cluster of the same name is a conflict; a previously deleted (INACTIVE)
-	// tombstone is overwritten, so a deleted cluster name can be recreated —
-	// real ECS lets the name be reused once the old cluster is gone.
+	// Serialize the return-if-ACTIVE / create-or-reuse compare-and-set so two
+	// concurrent creates of the same name can't both create. CreateCluster is
+	// idempotent: an ACTIVE cluster of the same name is returned unchanged (the
+	// new tags and settings are ignored), while a previously deleted (INACTIVE)
+	// tombstone is overwritten, so a deleted cluster name can be recreated.
 	m.clusterMu.Lock()
 	if existing, ok := m.clusters.Get(name); ok && existing.Status == statusActive {
+		out := cloneCluster(existing)
 		m.clusterMu.Unlock()
-		return nil, errors.Newf(errors.AlreadyExists, "cluster %q already exists", name)
+
+		return &out, nil
 	}
 
 	m.clusters.Set(name, c)
 	m.clusterMu.Unlock()
 
 	m.recordTags(c.ARN, in.Tags)
+	m.publishClusterMetrics(name)
 
 	out := cloneCluster(c)
 
@@ -57,7 +62,7 @@ func (m *Mock) ListClusters(_ context.Context) ([]driver.Cluster, error) {
 
 // DescribeClusters resolves each id to a cluster; unresolved ids become
 // failures. An empty id list returns every cluster.
-func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]driver.Cluster, []driver.Failure, error) {
+func (m *Mock) DescribeClusters(ctx context.Context, ids []string) ([]driver.Cluster, []driver.Failure, error) {
 	if len(ids) == 0 {
 		all := m.clusters.SortedValues()
 
@@ -79,7 +84,10 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]driver.Clust
 			continue
 		}
 
-		failures = append(failures, driver.Failure{ARN: m.arn("cluster/" + name), Reason: "MISSING"})
+		failures = append(failures, driver.Failure{
+			ARN:    m.arnIn(regionctx.RegionOr(ctx, m.opts.Region), "cluster/"+name),
+			Reason: "MISSING",
+		})
 	}
 
 	return found, failures, nil
@@ -89,6 +97,7 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]driver.Clust
 // resource counts computed from the task, service, and instance stores.
 func (m *Mock) describeCluster(c *driver.Cluster) driver.Cluster {
 	out := cloneCluster(c)
+	out.Tags = m.liveTags(c.ARN, c.Tags)
 	out.ActiveServicesCount, out.RunningTasksCount, out.PendingTasksCount, out.RegisteredContainerInstancesCount =
 		m.clusterCounts(c.Name)
 
@@ -177,6 +186,7 @@ func (m *Mock) mutateCluster(id string, fn func(*driver.Cluster)) (*driver.Clust
 	}
 
 	out := m.describeCluster(&updated)
+	m.publishClusterMetrics(name)
 
 	return &out, nil
 }

@@ -1,5 +1,27 @@
 # Getting Started
 
+## Integrate with an existing app (start here)
+
+To use cloudemu with an existing application, run it as a server and point your SDK's endpoint at it. Your app's normal code path then runs against cloudemu. Library mode (further down) is for Go unit tests.
+
+Start the server, then change the endpoint on the client your app already builds:
+
+```bash
+docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 \
+  ghcr.io/stackshy/cloudemu:latest   # Apple Silicon: add --platform linux/amd64 if needed
+```
+
+```bash
+# AWS CLI or any SDK: no code change, only the endpoint
+export AWS_ENDPOINT_URL=http://127.0.0.1:4566
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+aws s3 mb s3://demo && aws s3 ls
+```
+
+[integration.md](integration.md) shows where to set the endpoint in each SDK (AWS `BaseEndpoint`, GCP `option.WithEndpoint`, Azure ARM override) and how to make it configurable in your app. Server flags, ports and TLS are in [standalone-server.md](standalone-server.md).
+
+The rest of this page covers library mode: the typed Go API and the in-process server, for Go unit tests.
+
 ## Installation
 
 ```bash
@@ -10,7 +32,7 @@ Requires Go 1.25.0 or later.
 
 ## Creating Providers
 
-CloudEmu provides three top-level factory functions, one per cloud provider. Each returns a provider struct with every supported service ready to use.
+There is one factory function per cloud. Each returns a provider struct with every supported service set up.
 
 ### AWS
 
@@ -223,7 +245,7 @@ func main() {
 
 ## Configuration Options
 
-All three factory functions accept `config.Option` values for customization.
+All three factory functions accept `config.Option` values.
 
 ```go
 import (
@@ -267,9 +289,32 @@ aws = cloudemu.NewAWS(
 | `WithProjectID(id)` | `"mock-project"` | GCP project ID |
 | `WithLatency(d)` | `0` | Simulated latency added to all operations |
 
+### Real-engine options (opt-in)
+
+By default every driver is in-memory. To back a capability with a real
+engine (real SQL, Redis or function code), pass one of the `With<X>Engine`
+options. Leaving it unset or `nil` keeps the in-memory default:
+
+| Option | Backs |
+|--------|-------|
+| `WithDatabaseEngine(e)` | relational database → real Postgres/MySQL |
+| `WithCacheEngine(e)` | cache → real Redis |
+| `WithFunctionEngine(e)` | functions → real code execution |
+| `WithComputeEngine(e)` | compute → Docker containers as VMs |
+| `WithContainerEngine(e)` | containers → Docker |
+| `WithStorageEngine(e)` | object storage → filesystem-backed bytes |
+
+```go
+pg, _ := postgres.New()                          // contrib/realengine/postgres
+aws := cloudemu.NewAWS(config.WithDatabaseEngine(pg))
+defer aws.Close()                                 // tears down every wired engine
+```
+
+See [features.md: Real Data-Plane Engines](features.md#11-real-data-plane-engines-opt-in) for the list of engines and the `cloudemu-server` binary.
+
 ## Error Handling
 
-CloudEmu uses canonical error codes from the `errors` package. Use the helper functions to check error types.
+Errors carry canonical codes from the `errors` package. Use the helper functions to check them.
 
 ```go
 import (
@@ -311,7 +356,7 @@ default:
 
 ## Using the Topology Engine
 
-The topology engine evaluates network reachability using the live state of compute, networking, and DNS services.
+The topology engine works out network reachability from the current state of the compute, networking and DNS services.
 
 ```go
 aws := cloudemu.NewAWS()

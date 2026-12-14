@@ -1,6 +1,7 @@
 package ecs
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -33,6 +34,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request) {
 		TaskDefinition                string                             `json:"taskDefinition"`
 		DesiredCount                  int                                `json:"desiredCount"`
 		LaunchType                    string                             `json:"launchType"`
+		Role                          string                             `json:"role"`
 		SchedulingStrategy            string                             `json:"schedulingStrategy"`
 		PlatformVersion               string                             `json:"platformVersion"`
 		PropagateTags                 string                             `json:"propagateTags"`
@@ -44,7 +46,9 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request) {
 		CapacityProviderStrategy      []wireCapacityProviderStrategyItem `json:"capacityProviderStrategy"`
 		LoadBalancers                 []wireLoadBalancer                 `json:"loadBalancers"`
 		ServiceRegistries             []wireServiceRegistry              `json:"serviceRegistries"`
+		ServiceConnectConfiguration   json.RawMessage                    `json:"serviceConnectConfiguration"`
 		Tags                          []wireTag                          `json:"tags"`
+		AvailabilityZoneRebalancing   string                             `json:"availabilityZoneRebalancing"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -57,6 +61,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request) {
 		TaskDefinition:                req.TaskDefinition,
 		DesiredCount:                  req.DesiredCount,
 		LaunchType:                    req.LaunchType,
+		Role:                          req.Role,
 		SchedulingStrategy:            req.SchedulingStrategy,
 		DeploymentController:          deploymentControllerType(req.DeploymentController),
 		PlatformVersion:               req.PlatformVersion,
@@ -68,7 +73,9 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request) {
 		CapacityProviderStrategy:      toCapacityProviderStrategy(req.CapacityProviderStrategy),
 		LoadBalancers:                 toLoadBalancers(req.LoadBalancers),
 		ServiceRegistries:             toServiceRegistries(req.ServiceRegistries),
+		ServiceConnect:                toServiceConnect(req.ServiceConnectConfiguration),
 		Tags:                          toTags(req.Tags),
+		AvailabilityZoneRebalancing:   req.AvailabilityZoneRebalancing,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -95,6 +102,8 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request) {
 		CapacityProviderStrategy      []wireCapacityProviderStrategyItem `json:"capacityProviderStrategy"`
 		LoadBalancers                 []wireLoadBalancer                 `json:"loadBalancers"`
 		ServiceRegistries             []wireServiceRegistry              `json:"serviceRegistries"`
+		ServiceConnectConfiguration   json.RawMessage                    `json:"serviceConnectConfiguration"`
+		AvailabilityZoneRebalancing   string                             `json:"availabilityZoneRebalancing"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -116,6 +125,8 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request) {
 		CapacityProviderStrategy:      toCapacityProviderStrategy(req.CapacityProviderStrategy),
 		LoadBalancers:                 toLoadBalancers(req.LoadBalancers),
 		ServiceRegistries:             toServiceRegistries(req.ServiceRegistries),
+		ServiceConnect:                toServiceConnect(req.ServiceConnectConfiguration),
+		AvailabilityZoneRebalancing:   req.AvailabilityZoneRebalancing,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -135,10 +146,13 @@ func deploymentControllerType(dc *wireDeploymentController) string {
 	return dc.Type
 }
 
-//nolint:dupl // decode-cluster/list-arns and decode-ids/describe shapes recur per resource family; typing them apart is intentional.
 func (h *Handler) listServices(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Cluster string `json:"cluster"`
+		Cluster            string `json:"cluster"`
+		LaunchType         string `json:"launchType"`
+		SchedulingStrategy string `json:"schedulingStrategy"`
+		MaxResults         int    `json:"maxResults"`
+		NextToken          string `json:"nextToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -153,17 +167,33 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request) {
 	}
 
 	arns := make([]string, 0, len(services))
+
 	for i := range services {
+		if req.LaunchType != "" && services[i].LaunchType != req.LaunchType {
+			continue
+		}
+
+		if req.SchedulingStrategy != "" && services[i].SchedulingStrategy != req.SchedulingStrategy {
+			continue
+		}
+
 		arns = append(arns, services[i].ARN)
 	}
 
-	wire.WriteJSON(w, map[string]any{"serviceArns": arns})
+	items, next, ok := paginateARNs(w, arns, req.MaxResults, req.NextToken)
+	if !ok {
+		return
+	}
+
+	wire.WriteJSON(w, listResponse("serviceArns", items, next))
 }
 
+//nolint:dupl // decode-ids/describe shapes recur per resource family; typing them apart is intentional.
 func (h *Handler) describeServices(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Services []string `json:"services"`
 		Cluster  string   `json:"cluster"`
+		Include  []string `json:"include"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -177,12 +207,21 @@ func (h *Handler) describeServices(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Tags are only returned when the caller opts in via include=TAGS.
+	wantTags := includes(req.Include, "TAGS")
+
 	out := make([]wireService, 0, len(services))
+
 	for i := range services {
-		out = append(out, serviceToWire(&services[i]))
+		ws := serviceToWire(&services[i])
+		if !wantTags {
+			ws.Tags = nil
+		}
+
+		out = append(out, ws)
 	}
 
-	wire.WriteJSON(w, map[string]any{"services": out, "failures": fromFailures(failures)})
+	wire.WriteJSON(w, map[string]any{"services": out, keyFailures: fromFailures(failures)})
 }
 
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request) {

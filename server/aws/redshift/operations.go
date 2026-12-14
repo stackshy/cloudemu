@@ -4,26 +4,71 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
+// GetClusterCredentials defaults. DurationSeconds is clamped to [900, 3600]
+// with a 900-second default, matching the real Redshift API.
+const (
+	defaultCredentialDurationSecs = 900
+	minCredentialDurationSecs     = 900
+	maxCredentialDurationSecs     = 3600
+	iamDBUserPrefix               = "IAM:"
+	synthesizedDBPassword         = "cloudemu-temporary-credential" //nolint:gosec // not a real secret; auth is not enforced
+)
+
 // clusterConfigFromForm pulls the relevant Cluster fields out of a form. Used
 // by CreateCluster.
+// defaultAutomatedSnapshotRetention is the AutomatedSnapshotRetentionPeriod
+// Redshift assigns when CreateCluster omits it. It matches the provider and the
+// Terraform aws_redshift_cluster schema default so an unset value never drifts.
+const defaultAutomatedSnapshotRetention = 1
+
 func clusterConfigFromForm(form url.Values) rdbdriver.ClusterConfig {
-	return rdbdriver.ClusterConfig{
-		ID:                 form.Get("ClusterIdentifier"),
-		Engine:             "redshift",
-		EngineVersion:      form.Get("ClusterVersion"),
-		MasterUsername:     form.Get("MasterUsername"),
-		MasterUserPassword: form.Get("MasterUserPassword"),
-		DatabaseName:       form.Get("DBName"),
-		Port:               formInt(form.Get("Port")),
-		VPCSecurityGroups:  awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
-		SubnetGroupName:    form.Get("ClusterSubnetGroupName"),
-		Tags:               parseRedshiftTags(form),
+	// AutomatedSnapshotRetentionPeriod defaults to 1 only when the client omits
+	// it; an explicit "0" (disable automated snapshots) is preserved, so presence
+	// is checked rather than treating 0 as "unset".
+	retention := defaultAutomatedSnapshotRetention
+	if form.Has("AutomatedSnapshotRetentionPeriod") {
+		retention = formInt(form.Get("AutomatedSnapshotRetentionPeriod"))
 	}
+
+	cfg := rdbdriver.ClusterConfig{
+		ID:                               form.Get("ClusterIdentifier"),
+		Engine:                           "redshift",
+		EngineVersion:                    form.Get("ClusterVersion"),
+		MasterUsername:                   form.Get("MasterUsername"),
+		MasterUserPassword:               form.Get("MasterUserPassword"),
+		DatabaseName:                     form.Get("DBName"),
+		Port:                             formInt(form.Get("Port")),
+		VPCSecurityGroups:                awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
+		ClusterSecurityGroups:            awsquery.ListStrings(form, "ClusterSecurityGroups.ClusterSecurityGroupName"),
+		SubnetGroupName:                  form.Get("ClusterSubnetGroupName"),
+		DBClusterParameterGroupName:      form.Get("ClusterParameterGroupName"),
+		NodeType:                         form.Get("NodeType"),
+		NumberOfNodes:                    formInt(form.Get("NumberOfNodes")),
+		Encrypted:                        formBool(form.Get("Encrypted")),
+		KmsKeyID:                         form.Get("KmsKeyId"),
+		PubliclyAccessible:               formBool(form.Get("PubliclyAccessible")),
+		AvailabilityZone:                 form.Get("AvailabilityZone"),
+		AutomatedSnapshotRetentionPeriod: retention,
+		PreferredMaintenanceWindow:       form.Get("PreferredMaintenanceWindow"),
+		MaintenanceTrackName:             form.Get("MaintenanceTrackName"),
+		ElasticIP:                        form.Get("ElasticIp"),
+		Tags:                             parseRedshiftTags(form),
+		IAMRoles:                         awsquery.ListStrings(form, "IamRoles.IamRoleArn"),
+		DefaultIAMRoleARN:                form.Get("DefaultIamRoleArn"),
+	}
+
+	if form.Has("AllowVersionUpgrade") {
+		allow := formBool(form.Get("AllowVersionUpgrade"))
+		cfg.AllowVersionUpgrade = &allow
+	}
+
+	return cfg
 }
 
 // parseRedshiftTags parses Redshift-style Tags.Tag.N.{Key,Value} entries. Some
@@ -46,8 +91,9 @@ func tagsByPrefix(form url.Values, prefix string) map[string]string {
 
 	for _, n := range indices {
 		base := prefix + "." + strconv.Itoa(n)
-		if k := form.Get(base + ".Key"); k != "" {
-			out[k] = form.Get(base + ".Value")
+		// An empty key is kept so tag validation can reject it.
+		if form.Has(base + ".Key") {
+			out[form.Get(base+".Key")] = form.Get(base + ".Value")
 		}
 	}
 
@@ -84,14 +130,21 @@ func (h *Handler) describeClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := clustersXML{Cluster: make([]clusterXML, 0, len(clusters))}
-	for i := range clusters {
-		out.Cluster = append(out.Cluster, toClusterXML(&clusters[i]))
+	page, err := paginateRedshift(clusters, func(c rdbdriver.Cluster) string { return c.ID },
+		r.Form.Get("Marker"), r.Form.Get("MaxRecords"))
+	if err != nil {
+		writeInvalidMarker(w)
+		return
+	}
+
+	out := clustersXML{Cluster: make([]clusterXML, 0, len(page.Items))}
+	for i := range page.Items {
+		out.Cluster = append(out.Cluster, toClusterXML(&page.Items[i]))
 	}
 
 	awsquery.WriteXMLResponse(w, describeClustersResponse{
 		Xmlns:    Namespace,
-		Result:   clustersResult{Clusters: out},
+		Result:   clustersResult{Clusters: out, Marker: page.NextPageToken},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -102,9 +155,43 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 	id := form.Get("ClusterIdentifier")
 
 	input := rdbdriver.ModifyInstanceInput{
-		EngineVersion:      form.Get("ClusterVersion"),
-		MasterUserPassword: form.Get("MasterUserPassword"),
-		Tags:               parseRedshiftTags(form),
+		EngineVersion:               form.Get("ClusterVersion"),
+		MasterUserPassword:          form.Get("MasterUserPassword"),
+		NodeType:                    form.Get("NodeType"),
+		NumberOfNodes:               formInt(form.Get("NumberOfNodes")),
+		ClusterType:                 form.Get("ClusterType"),
+		Port:                        formInt(form.Get("Port")),
+		NewClusterID:                form.Get("NewClusterIdentifier"),
+		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
+		DBClusterParameterGroupName: form.Get("ClusterParameterGroupName"),
+		VPCSecurityGroups:           awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
+		ClusterSecurityGroups:       awsquery.ListStrings(form, "ClusterSecurityGroups.ClusterSecurityGroupName"),
+		MaintenanceTrackName:        form.Get("MaintenanceTrackName"),
+		ElasticIP:                   form.Get("ElasticIp"),
+		Tags:                        parseRedshiftTags(form),
+	}
+
+	// Retention is applied only when the client sends it; a pointer preserves an
+	// explicit 0 (disable automated snapshots) as distinct from "unchanged".
+	if form.Has("AutomatedSnapshotRetentionPeriod") {
+		retention := formInt(form.Get("AutomatedSnapshotRetentionPeriod"))
+		input.AutomatedSnapshotRetentionPeriod = &retention
+	}
+
+	// Booleans use a pointer so an explicit false is distinct from "not sent".
+	if form.Has("AllowVersionUpgrade") {
+		allow := formBool(form.Get("AllowVersionUpgrade"))
+		input.AllowVersionUpgrade = &allow
+	}
+
+	if form.Has("PubliclyAccessible") {
+		public := formBool(form.Get("PubliclyAccessible"))
+		input.PubliclyAccessible = &public
+	}
+
+	if form.Has("Encrypted") {
+		encrypted := formBool(form.Get("Encrypted"))
+		input.Encrypted = &encrypted
 	}
 
 	cluster, err := h.db.ModifyCluster(r.Context(), id, input)
@@ -114,6 +201,37 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	awsquery.WriteXMLResponse(w, modifyClusterResponse{
+		Xmlns:    Namespace,
+		Result:   clusterResult{Cluster: toClusterXML(cluster)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
+	mod, ok := h.db.(clusterIAMRoleModifier)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
+		return
+	}
+
+	form := r.Form
+
+	var defaultRole *string
+
+	if form.Has("DefaultIamRoleArn") {
+		v := form.Get("DefaultIamRoleArn")
+		defaultRole = &v
+	}
+
+	cluster, err := mod.ModifyClusterIamRoles(r.Context(), form.Get("ClusterIdentifier"),
+		awsquery.ListStrings(form, "AddIamRoles.IamRoleArn"),
+		awsquery.ListStrings(form, "RemoveIamRoles.IamRoleArn"), defaultRole)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyClusterIamRolesResponse{
 		Xmlns:    Namespace,
 		Result:   clusterResult{Cluster: toClusterXML(cluster)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
@@ -137,8 +255,37 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	last := clusters[0]
 	last.State = rdbdriver.StateDeleting
 
+	// Unless SkipFinalClusterSnapshot is set, real Redshift takes a final manual
+	// snapshot before removing the cluster and requires a
+	// FinalClusterSnapshotIdentifier to name it (InvalidParameterCombination
+	// otherwise). The snapshot is visible in DescribeClusterSnapshots afterwards.
+	var finalID string
+
+	if !formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
+		finalID = r.Form.Get("FinalClusterSnapshotIdentifier")
+		if finalID == "" {
+			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
+				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
+
+			return
+		}
+
+		if _, err := h.db.CreateClusterSnapshot(r.Context(),
+			rdbdriver.ClusterSnapshotConfig{ID: finalID, ClusterID: id}); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	if err := h.db.DeleteCluster(r.Context(), id); err != nil {
+		// DeleteCluster can still fail (engine deprovision, race); roll the final
+		// snapshot back so a rejected delete leaves no phantom snapshot behind.
+		if finalID != "" {
+			_ = h.db.DeleteClusterSnapshot(r.Context(), finalID)
+		}
+
 		writeErr(w, err)
+
 		return
 	}
 
@@ -175,9 +322,10 @@ func (h *Handler) createClusterSnapshot(w http.ResponseWriter, r *http.Request) 
 	form := r.Form
 
 	cfg := rdbdriver.ClusterSnapshotConfig{
-		ID:        form.Get("SnapshotIdentifier"),
-		ClusterID: form.Get("ClusterIdentifier"),
-		Tags:      parseRedshiftTags(form),
+		ID:                            form.Get("SnapshotIdentifier"),
+		ClusterID:                     form.Get("ClusterIdentifier"),
+		Tags:                          parseRedshiftTags(form),
+		ManualSnapshotRetentionPeriod: optionalFormInt(form, "ManualSnapshotRetentionPeriod"),
 	}
 
 	snap, err := h.db.CreateClusterSnapshot(r.Context(), cfg)
@@ -210,14 +358,21 @@ func (h *Handler) describeClusterSnapshots(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	out := snapshotsXML{Snapshot: make([]snapshotXML, 0, len(snaps))}
-	for i := range snaps {
-		out.Snapshot = append(out.Snapshot, toSnapshotXML(&snaps[i]))
+	page, err := paginateRedshift(snaps, func(s rdbdriver.ClusterSnapshot) string { return s.ID },
+		form.Get("Marker"), form.Get("MaxRecords"))
+	if err != nil {
+		writeInvalidMarker(w)
+		return
+	}
+
+	out := snapshotsXML{Snapshot: make([]snapshotXML, 0, len(page.Items))}
+	for i := range page.Items {
+		out.Snapshot = append(out.Snapshot, toSnapshotXML(&page.Items[i]))
 	}
 
 	awsquery.WriteXMLResponse(w, describeClusterSnapshotsResponse{
 		Xmlns:    Namespace,
-		Result:   snapshotsResult{Snapshots: out},
+		Result:   snapshotsResult{Snapshots: out, Marker: page.NextPageToken},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -252,6 +407,7 @@ func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Requ
 	input := rdbdriver.RestoreClusterInput{
 		NewClusterID: form.Get("ClusterIdentifier"),
 		SnapshotID:   form.Get("SnapshotIdentifier"),
+		KmsKeyID:     form.Get("KmsKeyId"),
 		Tags:         parseRedshiftTags(form),
 	}
 
@@ -266,4 +422,143 @@ func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Requ
 		Result:   clusterResult{Cluster: toClusterXML(cluster)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
+}
+
+func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) {
+	form := r.Form
+
+	id := form.Get("ClusterIdentifier")
+
+	// The cluster must exist; ClusterNotFound (404) otherwise.
+	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
+	if err != nil || len(clusters) == 0 {
+		writeErr(w, errClusterNotFound(id))
+		return
+	}
+
+	duration := formInt(form.Get("DurationSeconds"))
+	if duration == 0 {
+		duration = defaultCredentialDurationSecs
+	}
+
+	if duration < minCredentialDurationSecs {
+		duration = minCredentialDurationSecs
+	}
+
+	if duration > maxCredentialDurationSecs {
+		duration = maxCredentialDurationSecs
+	}
+
+	expiration := time.Now().UTC().Add(time.Duration(duration) * time.Second)
+
+	awsquery.WriteXMLResponse(w, getClusterCredentialsResponse{
+		Xmlns: Namespace,
+		Result: clusterCredentialsResult{
+			DBUser:     iamDBUserPrefix + form.Get("DbUser"),
+			DBPassword: synthesizedDBPassword,
+			Expiration: expiration.Format("2006-01-02T15:04:05.000Z"),
+		},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// describeLoggingStatus reports a cluster's audit-logging configuration.
+// Audit logging is not modeled, so an existing cluster always reports logging
+// disabled. Terraform's aws_redshift_cluster read calls this unconditionally to
+// populate its logging block, so a missing action fails the whole create.
+func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.Form.Get("ClusterIdentifier")
+
+	// The cluster must exist; ClusterNotFound (404) otherwise, matching AWS.
+	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
+	if err != nil || len(clusters) == 0 {
+		writeErr(w, errClusterNotFound(id))
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, describeLoggingStatusResponse{
+		Xmlns:    Namespace,
+		Result:   loggingStatusResult{LoggingEnabled: false},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+//nolint:dupl // structurally similar to resumeCluster but a distinct action + response type.
+func (h *Handler) pauseCluster(w http.ResponseWriter, r *http.Request) {
+	pauser, ok := h.db.(clusterPauser)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "PauseCluster is not supported")
+		return
+	}
+
+	id := r.Form.Get("ClusterIdentifier")
+
+	cluster, err := pauser.PauseCluster(r.Context(), id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, pauseClusterResponse{
+		Xmlns:    Namespace,
+		Result:   clusterResult{Cluster: toClusterXML(cluster)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+//nolint:dupl // structurally similar to pauseCluster but a distinct action + response type.
+func (h *Handler) resumeCluster(w http.ResponseWriter, r *http.Request) {
+	pauser, ok := h.db.(clusterPauser)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ResumeCluster is not supported")
+		return
+	}
+
+	id := r.Form.Get("ClusterIdentifier")
+
+	cluster, err := pauser.ResumeCluster(r.Context(), id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, resumeClusterResponse{
+		Xmlns:    Namespace,
+		Result:   clusterResult{Cluster: toClusterXML(cluster)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+func (h *Handler) modifyClusterSnapshot(w http.ResponseWriter, r *http.Request) {
+	mod, ok := h.db.(snapshotModifier)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterSnapshot is not supported")
+		return
+	}
+
+	form := r.Form
+
+	snap, err := mod.ModifyClusterSnapshot(r.Context(), form.Get("SnapshotIdentifier"),
+		optionalFormInt(form, "ManualSnapshotRetentionPeriod"), formBool(form.Get("Force")))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyClusterSnapshotResponse{
+		Xmlns:    Namespace,
+		Result:   snapshotResult{Snapshot: toSnapshotXML(snap)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+// optionalFormInt returns the int value of key, or nil when the form omits it.
+func optionalFormInt(form url.Values, key string) *int {
+	if !form.Has(key) {
+		return nil
+	}
+
+	v := formInt(form.Get(key))
+
+	return &v
 }

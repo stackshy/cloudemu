@@ -54,12 +54,41 @@ func newFactory(t *testing.T) *armcosmos.ClientFactory {
 		ClientOptions: azcore.ClientOptions{Cloud: myCloud, Transport: ts.Client()},
 	}
 
+	ensureRG(t, ts, subID, "rg1")
+
 	f, err := armcosmos.NewClientFactory(subID, fakeCred{}, opts)
 	if err != nil {
 		t.Fatalf("client factory: %v", err)
 	}
 
 	return f
+}
+
+// ensureRG creates a resource group so tests can PUT resources into it. Real
+// Azure requires the group to exist first (the emulator enforces this via a
+// pre-dispatch gate), so tests must provision it before their resource ops.
+func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url,
+		strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("ensureRG new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("ensureRG PUT %s: %v", url, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("ensureRG %s: unexpected status %d", url, resp.StatusCode)
+	}
 }
 
 func lroCtx(t *testing.T) context.Context {
@@ -299,7 +328,7 @@ func TestSDKTypedErrorsAndStart(t *testing.T) {
 		t.Fatalf("get missing cluster: got %v, want 404 ResponseError", err)
 	}
 
-	// Datacenter create under a missing cluster → typed 400.
+	// Datacenter create under a missing cluster → typed 404 ParentResourceNotFound.
 	dcPoller, err := dcc.BeginCreateUpdate(ctx, "rg1", "ghost", "dc1", armcosmos.DataCenterResource{
 		Properties: &armcosmos.DataCenterResourceProperties{NodeCount: to.Ptr[int32](3)},
 	}, nil)
@@ -307,8 +336,12 @@ func TestSDKTypedErrorsAndStart(t *testing.T) {
 		_, err = dcPoller.PollUntilDone(ctx, nil)
 	}
 
-	if !errors.As(err, &respErr) || respErr.StatusCode != 400 {
-		t.Fatalf("dc under missing cluster: got %v, want 400 ResponseError", err)
+	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {
+		t.Fatalf("dc under missing cluster: got %v, want 404 ResponseError", err)
+	}
+
+	if respErr.ErrorCode != "ParentResourceNotFound" {
+		t.Fatalf("dc under missing cluster: got code %q, want ParentResourceNotFound", respErr.ErrorCode)
 	}
 
 	// Deallocate → Start round-trips (Start shares the async path).
@@ -346,6 +379,8 @@ func TestMalformedBodyRejected(t *testing.T) {
 	cloudP := cloudemu.NewAzure()
 	ts := httptest.NewServer(azureserver.NewFromProvider(cloudP))
 	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, subID, "rg1")
 
 	url := ts.URL + "/subscriptions/" + subID +
 		"/resourceGroups/rg1/providers/Microsoft.DocumentDB/cassandraClusters/cass?api-version=2024-11-15"

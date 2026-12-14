@@ -46,6 +46,93 @@ func recordKey(zoneID, name, recordType, setID string) string {
 	return key
 }
 
+// cloneDNSSEC deep-copies a DNSSEC config so the stored zone does not alias the
+// caller's value. Returns nil for a nil input.
+func cloneDNSSEC(in *driver.DNSSECConfig) *driver.DNSSECConfig {
+	if in == nil {
+		return nil
+	}
+
+	out := &driver.DNSSECConfig{State: in.State, NonExistence: in.NonExistence}
+	if in.DefaultKeySpecs != nil {
+		out.DefaultKeySpecs = append([]driver.DNSKeySpec(nil), in.DefaultKeySpecs...)
+	}
+
+	return out
+}
+
+// cloneNetworks copies a visibility-network slice so the stored zone does not
+// alias the caller's slice. Returns nil for a nil input.
+func cloneNetworks(in []driver.VisibilityNetwork) []driver.VisibilityNetwork {
+	if in == nil {
+		return nil
+	}
+
+	return append([]driver.VisibilityNetwork(nil), in...)
+}
+
+// mergeDNSSEC returns the incoming DNSSEC config (cloned) when a patch carries
+// one, else preserves the existing value, so a patch that omits it is a no-op.
+func mergeDNSSEC(existing, incoming *driver.DNSSECConfig) *driver.DNSSECConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	return cloneDNSSEC(incoming)
+}
+
+// mergeNetworks returns the incoming visibility networks (cloned) when a patch
+// carries them, else preserves the existing slice.
+func mergeNetworks(existing, incoming []driver.VisibilityNetwork) []driver.VisibilityNetwork {
+	if incoming == nil {
+		return existing
+	}
+
+	return cloneNetworks(incoming)
+}
+
+// mergeForwarding, mergePeering and mergeLogging keep the stored value when a
+// patch omits the field and replace it (cloned) when the patch carries it.
+func mergeForwarding(existing, incoming *driver.ForwardingConfig) *driver.ForwardingConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	return cloneForwarding(incoming)
+}
+
+func cloneForwarding(in *driver.ForwardingConfig) *driver.ForwardingConfig {
+	if in == nil {
+		return nil
+	}
+
+	return &driver.ForwardingConfig{TargetNameServers: append([]driver.ForwardingTarget(nil), in.TargetNameServers...)}
+}
+
+func mergePeering(existing, incoming *driver.PeeringConfig) *driver.PeeringConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	out := *incoming
+
+	return &out
+}
+
+func clonePeering(in *driver.PeeringConfig) *driver.PeeringConfig {
+	return mergePeering(nil, in)
+}
+
+func mergeLogging(existing, incoming *driver.CloudLoggingConfig) *driver.CloudLoggingConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	out := *incoming
+
+	return &out
+}
+
 // CreateZone creates a new Cloud DNS managed zone.
 func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
 	if cfg.Name == "" {
@@ -56,8 +143,9 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 	// same project (the wire always carries one); the portable API, which
 	// creates with a zero scope, is unaffected.
 	if cfg.Scope.Project != "" {
-		for _, z := range m.zones.SortedValues() {
-			if z.Name == cfg.Name && z.Scope.Project == cfg.Scope.Project {
+		existing := m.zones.SortedValues()
+		for i := range existing {
+			if existing[i].Name == cfg.Name && existing[i].Scope.Project == cfg.Scope.Project {
 				return nil, cerrors.Newf(cerrors.AlreadyExists,
 					"managed zone %q already exists in project %q", cfg.Name, cfg.Scope.Project)
 			}
@@ -72,12 +160,17 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 	}
 
 	zone := driver.ZoneInfo{
-		ID:          id,
-		Name:        cfg.Name,
-		Private:     cfg.Private,
-		RecordCount: 0,
-		Tags:        tags,
-		Scope:       cfg.Scope,
+		ID:                 id,
+		Name:               cfg.Name,
+		Private:            cfg.Private,
+		RecordCount:        0,
+		Tags:               tags,
+		Scope:              cfg.Scope,
+		DNSSECConfig:       cloneDNSSEC(cfg.DNSSECConfig),
+		VisibilityNetworks: cloneNetworks(cfg.VisibilityNetworks),
+		ForwardingConfig:   cloneForwarding(cfg.ForwardingConfig),
+		PeeringConfig:      clonePeering(cfg.PeeringConfig),
+		CloudLoggingConfig: mergeLogging(nil, cfg.CloudLoggingConfig),
 	}
 
 	m.zones.Set(id, zone)
@@ -121,11 +214,13 @@ func (m *Mock) ListZones(_ context.Context, filter scope.Scope) ([]driver.ZoneIn
 	all := m.zones.SortedValues()
 
 	zones := make([]driver.ZoneInfo, 0, len(all))
-	for _, z := range all {
-		if !z.Scope.Matches(filter) {
+
+	for i := range all {
+		if !all[i].Scope.Matches(filter) {
 			continue
 		}
-		zones = append(zones, z)
+
+		zones = append(zones, all[i])
 	}
 
 	return zones, nil
@@ -149,6 +244,15 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		if !cfg.Scope.IsZero() {
 			z.Scope = cfg.Scope
 		}
+
+		// Preserve the GCP-only zone config across a patch that omits it; a patch
+		// that carries it replaces the stored value.
+		z.DNSSECConfig = mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		z.VisibilityNetworks = mergeNetworks(z.VisibilityNetworks, cfg.VisibilityNetworks)
+
+		z.ForwardingConfig = mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)
+		z.PeeringConfig = mergePeering(z.PeeringConfig, cfg.PeeringConfig)
+		z.CloudLoggingConfig = mergeLogging(z.CloudLoggingConfig, cfg.CloudLoggingConfig)
 
 		m.zones.Set(z.ID, z)
 
@@ -176,11 +280,11 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.New(cerrors.InvalidArgument, "record type is required")
 	}
 
-	key := recordKey(cfg.ZoneID, cfg.Name, cfg.Type, cfg.SetID)
-
-	if m.records.Has(key) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+		return nil, err
 	}
+
+	key := recordKey(cfg.ZoneID, cfg.Name, cfg.Type, cfg.SetID)
 
 	values := make([]string, len(cfg.Values))
 	copy(values, cfg.Values)
@@ -202,7 +306,13 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		SetID:  cfg.SetID,
 	}
 
-	m.records.Set(key, rec)
+	// SetIfAbsent makes the existence-check-then-create a single atomic
+	// operation under the store's lock, so two concurrent CreateRecord calls
+	// racing on the same key can never both succeed (a Has-then-Set pair
+	// would let both callers observe "absent" before either writes).
+	if !m.records.SetIfAbsent(key, rec) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", cfg.Name, cfg.ZoneID)
+	}
 
 	// Update zone record count.
 	m.zones.Update(cfg.ZoneID, func(z driver.ZoneInfo) driver.ZoneInfo {
@@ -294,7 +404,7 @@ func (m *Mock) ListRecords(_ context.Context, zoneID string) ([]driver.RecordInf
 
 	// SortedValues gives a stable order keyed by zoneID:name:type[:setID];
 	// filter to this zone in that order so ListRecords is deterministic
-	// (map iteration order must never reach the wire — #259).
+	// (map iteration order must never reach the wire, see #259).
 	all := m.records.SortedValues()
 
 	records := make([]driver.RecordInfo, 0, len(all))
@@ -315,11 +425,11 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", cfg.ZoneID)
 	}
 
-	key := recordKey(cfg.ZoneID, cfg.Name, cfg.Type, cfg.SetID)
-
-	if _, ok := m.records.Get(key); !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
+	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+		return nil, err
 	}
+
+	key := recordKey(cfg.ZoneID, cfg.Name, cfg.Type, cfg.SetID)
 
 	values := make([]string, len(cfg.Values))
 	copy(values, cfg.Values)
@@ -341,7 +451,12 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		SetID:  cfg.SetID,
 	}
 
-	m.records.Set(key, rec)
+	// Update replaces the value only if the key still exists, all under the
+	// store's lock: a Get-then-Set pair could let a concurrent DeleteRecord
+	// land in between, silently resurrecting a record the caller just deleted.
+	if !m.records.Update(key, func(driver.RecordInfo) driver.RecordInfo { return rec }) {
+		return nil, cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q", cfg.Name, cfg.Type, cfg.ZoneID)
+	}
 
 	result := rec
 

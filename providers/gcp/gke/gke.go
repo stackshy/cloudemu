@@ -4,13 +4,18 @@
 // Operations they emit) plus a live Kubernetes data plane. When a shared
 // kubernetes.APIServer is wired in, GetCluster's Endpoint + masterAuth CA point
 // at a real in-memory apiserver so `gcloud container clusters get-credentials`
-// yields a working kubeconfig. Without one, GetCluster falls back to a sentinel
-// Endpoint (https://GKE-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local) so kubeconfig
+// yields a working kubeconfig. Without one, GetCluster reports a deterministic
+// control-plane IP (matching real GKE's bare-IP `endpoint` field) so kubeconfig
 // rendering still works syntactically.
 package gke
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -18,14 +23,30 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// Stub values used in Cluster responses until the Kubernetes data-plane
-// arrives in Wave 2.
+// Cluster and node pool status values (real GKE clusterStatus / nodePoolStatus
+// enums). PROVISIONING_ERROR, ERROR, and DEGRADED are not modeled: the mock
+// has no failure injection for the control-plane provisioning path.
 const (
-	StubEndpoint    = "GKE-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local"
+	statusProvisioning = "PROVISIONING"
+	statusRunning      = "RUNNING"
+	statusReconciling  = "RECONCILING"
+)
+
+// Operation status values (real GKE Operation.status enum). PENDING is not
+// modeled: the mock starts every operation directly in RUNNING.
+const (
+	opStatusRunning  = "RUNNING"
+	opStatusDone     = "DONE"
+	opStatusAborting = "ABORTING"
+)
+
+// Default versions reported by clusters/node pools and getServerConfig.
+const (
 	StubMasterVer   = "1.30.0-gke.0"
 	stubNodeVersion = "1.30.0-gke.0"
 )
@@ -36,6 +57,28 @@ const (
 	defaultNodeCount   = 1
 	defaultMachineType = "e2-medium"
 	defaultDiskSizeGB  = 100
+	// defaultImageType/defaultServiceAccount are the node-config values real GKE
+	// fills in when the request omits them. The Terraform google provider marks
+	// node_config.image_type and node_config.service_account computed and sources
+	// them from the server, so a read that omits them shows a perpetual
+	// image_type: "" -> "COS_CONTAINERD" (and service_account) diff that never
+	// converges.
+	defaultImageType      = "COS_CONTAINERD"
+	defaultServiceAccount = "default"
+
+	// defaultServicesCIDR mirrors GKE's default Kubernetes Services IP range.
+	defaultServicesCIDR = "34.118.224.0/20"
+	// defaultClusterCIDR is the default pod IP range for the cluster.
+	defaultClusterCIDR = "10.0.0.0/14"
+	// defaultNodeIPv4CIDRSize is the per-node pod CIDR block size (/24).
+	defaultNodeIPv4CIDRSize = 24
+
+	// controlPlaneIPFirstOctet anchors synthesized control-plane IPs in a
+	// public-looking /8, matching real GKE's public endpoint shape.
+	controlPlaneIPFirstOctet = 35
+	octetMod                 = 253
+	octetShift8              = 8
+	octetShift16             = 16
 )
 
 // Cluster is the in-memory representation of a GKE cluster. The shape mirrors
@@ -43,6 +86,7 @@ const (
 // these to the wire shape google.golang.org/api/container/v1.Cluster expects.
 type Cluster struct {
 	Name              string
+	ID                string
 	Location          string
 	Description       string
 	Network           string
@@ -50,12 +94,22 @@ type Cluster struct {
 	InitialNodeCount  int64
 	NodeIPv4CIDRSize  int64
 	ClusterIPv4CIDR   string
+	ServicesIPv4CIDR  string
+	ControlPlaneIP    string
 	LoggingService    string
 	MonitoringService string
 	LegacyAbacEnabled bool
 	NetworkPolicy     bool
 	MasterUsername    string
+	// NodeConfig is the effective node configuration of the cluster's default
+	// pool, frozen at creation. Real GKE returns cluster.nodeConfig on every
+	// read (it survives even a remove-default-node-pool deletion), and the
+	// Terraform google provider reads google_container_cluster.node_config from
+	// it: a missing cluster.nodeConfig makes the provider see the whole
+	// node_config block vanish and force-replace the cluster on the next plan.
+	NodeConfig        NodeConfigSpec
 	ResourceLabels    map[string]string
+	LabelFingerprint  string // opaque hash of ResourceLabels; computed on read.
 	MaintenanceWindow string // RFC-3339 daily window encoding; empty = none.
 	IPRotationActive  bool
 	NodePoolNames     []string
@@ -63,25 +117,49 @@ type Cluster struct {
 	MasterVersion     string
 	NodeVersion       string
 	CreatedAt         time.Time
+
+	// Cluster-level blocks a create request carries, stored with the values GKE
+	// computes (ip ranges, private endpoints, default addons) filled in.
+	IPAllocationPolicy             *IPAllocationPolicy
+	PrivateClusterConfig           *PrivateClusterConfig
+	ReleaseChannel                 *ReleaseChannel
+	WorkloadIdentityConfig         *WorkloadIdentityConfig
+	Autopilot                      *Autopilot
+	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
+	AddonsConfig                   map[string]json.RawMessage
+	NetworkConfigExtra             map[string]json.RawMessage
+	Extra                          map[string]json.RawMessage
 }
 
 // NodePool is the in-memory representation of a GKE node pool.
 type NodePool struct {
-	Name              string
-	ClusterName       string
-	Location          string
-	NodeCount         int64
-	MachineType       string
-	DiskSizeGB        int64
-	Version           string
-	AutoscalingMin    int64
-	AutoscalingMax    int64
-	AutoscalingOn     bool
-	AutoUpgrade       bool
-	AutoRepair        bool
-	Status            string
-	UpgradeRolledBack bool
-	CreatedAt         time.Time
+	Name        string
+	ClusterName string
+	Location    string
+	NodeCount   int64
+	MachineType string
+	DiskSizeGB  int64
+	OauthScopes []string
+	// ImageType/Tags/Metadata/ServiceAccount/Labels round-trip the remaining
+	// node_config fields the Terraform google provider reads back. ImageType and
+	// ServiceAccount are computed (default COS_CONTAINERD / "default") so a bare
+	// pool still converges; Labels forces a cluster/pool replacement when it
+	// vanishes on read, so it must survive the round-trip.
+	ImageType             string
+	Tags                  []string
+	Metadata              map[string]string
+	ServiceAccount        string
+	Labels                map[string]string
+	Version               string
+	AutoscalingMin        int64
+	AutoscalingMax        int64
+	AutoscalingOn         bool
+	AutoscalingConfigured bool
+	AutoUpgrade           bool
+	AutoRepair            bool
+	Status                string
+	UpgradeRolledBack     bool
+	CreatedAt             time.Time
 }
 
 // Operation tracks GKE long-running operations. The mock completes every
@@ -105,6 +183,18 @@ type Mock struct {
 	nodePools  *memstore.Store[NodePool] // keyed by clusterName + "/" + nodePoolName
 	operations *memstore.Store[Operation]
 
+	// clusterSettle/nodePoolSettle/opSettle overlay a transient
+	// PROVISIONING/RECONCILING/RUNNING window over a cluster's, node pool's, or
+	// operation's stored terminal status, so create/mutate calls report the real
+	// GKE intermediate state before settling, matching how real Container Engine
+	// Operations poll RUNNING before DONE while the target resource is still
+	// PROVISIONING/RECONCILING. Each Set is a no-op unless config.Options.
+	// AsyncSettle is set (SettleDuration returns 0 -> inactive window -> the
+	// historical synchronous behavior). The Sets carry their own locks.
+	clusterSettle  *settle.Set
+	nodePoolSettle *settle.Set
+	opSettle       *settle.Set
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 
@@ -120,12 +210,33 @@ type Mock struct {
 // New creates a new GKE mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		clusters:   memstore.New[Cluster](),
-		nodePools:  memstore.New[NodePool](),
-		operations: memstore.New[Operation](),
-		opts:       opts,
-		k8sUIDs:    make(map[string]string),
+		clusters:       memstore.New[Cluster](),
+		nodePools:      memstore.New[NodePool](),
+		operations:     memstore.New[Operation](),
+		clusterSettle:  settle.NewSet(),
+		nodePoolSettle: settle.NewSet(),
+		opSettle:       settle.NewSet(),
+		opts:           opts,
+		k8sUIDs:        make(map[string]string),
 	}
+}
+
+// clusterState overlays a cluster's settle window (if any) onto its stored
+// terminal status.
+func (m *Mock) clusterState(key, final string) string {
+	return m.clusterSettle.State(key, m.opts.Clock.Now(), final)
+}
+
+// nodePoolState overlays a node pool's settle window (if any) onto its stored
+// terminal status.
+func (m *Mock) nodePoolState(key, final string) string {
+	return m.nodePoolSettle.State(key, m.opts.Clock.Now(), final)
+}
+
+// opState overlays an operation's settle window (if any) onto its stored
+// terminal status.
+func (m *Mock) opState(name, final string) string {
+	return m.opSettle.State(name, m.opts.Clock.Now(), final)
 }
 
 // SetMonitoring wires a Cloud Monitoring backend for auto-metric emission.
@@ -146,23 +257,49 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 
 // Endpoint returns the data-plane URL clients should target for a given
 // cluster. If a Kubernetes APIServer is wired and the cluster has a
-// registered UID, returns "<base>/k8s/<uid>" — the in-memory data plane.
-// Otherwise returns "https://" + StubEndpoint so the Wave-1 sentinel surface
-// stays intact.
+// registered UID, returns "<base>/k8s/<uid>", the in-memory data plane. An
+// https base drops its scheme ("host:port/k8s/<uid>"): real GKE's endpoint is a
+// bare host, and clients build the URL as "https://" + endpoint, which then
+// reaches the per-cluster path. An http base (in-process tests) keeps its
+// scheme, since prefixing https would not reach it. Otherwise returns the
+// cluster's synthesized control-plane IP (a bare IPv4 address, matching real
+// GKE's `endpoint` field) so a kubeconfig renders to a well-formed host.
 func (m *Mock) Endpoint(location, name string) string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
+	key := clusterKey(location, name)
+
 	if m.k8sAPI != nil {
-		key := clusterKey(location, name)
 		if uid, ok := m.k8sUIDs[key]; ok {
 			if base := m.k8sAPI.BaseURL(); base != "" {
-				return base + "/k8s/" + uid
+				return strings.TrimPrefix(base, "https://") + "/k8s/" + uid
 			}
 		}
 	}
 
-	return "https://" + StubEndpoint
+	if c, ok := m.clusters.Get(key); ok && c.ControlPlaneIP != "" {
+		return c.ControlPlaneIP
+	}
+
+	return controlPlaneIP(location, name)
+}
+
+// controlPlaneIP synthesizes a deterministic, public-looking IPv4 address for a
+// cluster's control-plane endpoint. Real GKE returns such an IP in the Cluster
+// `endpoint` field; the emulator has no real control-plane host without a wired
+// data plane, so a stable per-cluster IP stands in.
+func controlPlaneIP(location, name string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(location + "/" + name))
+	sum := h.Sum32()
+
+	return fmt.Sprintf("%d.%d.%d.%d",
+		controlPlaneIPFirstOctet,
+		(sum>>octetShift16)%octetMod+1,
+		(sum>>octetShift8)%octetMod+1,
+		sum%octetMod+1,
+	)
 }
 
 // emitClusterMetrics pushes container.googleapis.com metrics for a cluster.
@@ -195,7 +332,7 @@ func (m *Mock) recordOperation(opType, location, target string) Operation {
 		Name:          idgen.GenerateID("operation-"),
 		Location:      location,
 		OperationType: opType,
-		Status:        "DONE",
+		Status:        opStatusDone,
 		TargetLink:    target,
 		StartTime:     now,
 		EndTime:       now,
@@ -205,31 +342,93 @@ func (m *Mock) recordOperation(opType, location, target string) Operation {
 	return op
 }
 
+// recordOperationAsync behaves like recordOperation but additionally opens an
+// opSettle window so GetOperation/ListOperations report the intermediate
+// RUNNING status until dur elapses, mirroring how a real GKE LRO polls RUNNING
+// while its target cluster/node pool is still PROVISIONING/RECONCILING. now and
+// dur are shared with the caller's resource-level settle.Set.Begin call so both
+// windows open and close in lockstep. A non-positive dur (AsyncSettle off)
+// leaves the operation observed DONE immediately, unchanged from before.
+func (m *Mock) recordOperationAsync(opType, location, target string, now time.Time, dur time.Duration) Operation {
+	op := Operation{
+		Name:          idgen.GenerateID("operation-"),
+		Location:      location,
+		OperationType: opType,
+		Status:        opStatusDone,
+		TargetLink:    target,
+		StartTime:     now,
+		EndTime:       now,
+	}
+	m.operations.Set(op.Name, op)
+	m.opSettle.Begin(op.Name, opStatusRunning, now, dur)
+
+	return op
+}
+
 // CreateClusterInput captures the subset of CreateCluster we honor.
 type CreateClusterInput struct {
-	Name              string
-	Location          string
-	Description       string
-	Network           string
-	Subnetwork        string
-	InitialNodeCount  int64
+	Name        string
+	Location    string
+	Description string
+	Network     string
+	Subnetwork  string
+	// InitialNodeCount is a pointer so an explicitly-requested 0 (autoscale
+	// from zero) is distinguishable from an absent field. nil = unset →
+	// bootstrap the GKE default; non-nil (including *0) is honored verbatim.
+	InitialNodeCount  *int64
 	LoggingService    string
 	MonitoringService string
 	ResourceLabels    map[string]string
+	NodeConfig        *NodeConfigSpec
 	NodePools         []NodePoolSpec
+	// InitialClusterVersion is the requested master (and node) version: exact,
+	// a prefix like "1.30", or "latest". Empty uses the release channel default.
+	InitialClusterVersion string
+	Features              *ClusterFeatures
+}
+
+// NodeConfigSpec captures the cluster-level nodeConfig that seeds the
+// auto-created default node pool when no explicit node pools are given.
+type NodeConfigSpec struct {
+	MachineType    string
+	DiskSizeGB     int64
+	OauthScopes    []string
+	ImageType      string
+	Tags           []string
+	Metadata       map[string]string
+	ServiceAccount string
+	Labels         map[string]string
+}
+
+// NodePoolManagement captures the node auto-management flags a create request
+// may set. A nil pointer means the request omitted the management block, so the
+// mock applies GKE's true/true defaults.
+type NodePoolManagement struct {
+	AutoUpgrade bool
+	AutoRepair  bool
 }
 
 // NodePoolSpec captures the node-pool fields we keep when bootstrapping a
 // cluster from a CreateClusterRequest.
 type NodePoolSpec struct {
-	Name             string
-	InitialNodeCount int64
+	Name string
+	// InitialNodeCount is a pointer so an explicit 0 (autoscale-from-zero
+	// pool) survives; nil means the field was absent and the GKE default
+	// applies. See nodePoolFromSpec.
+	InitialNodeCount *int64
 	MachineType      string
 	DiskSizeGB       int64
+	OauthScopes      []string
+	ImageType        string
+	Tags             []string
+	Metadata         map[string]string
+	ServiceAccount   string
+	Labels           map[string]string
 	Version          string
 	AutoscalingMin   int64
 	AutoscalingMax   int64
 	AutoscalingOn    bool
+	Management       *NodePoolManagement
 }
 
 // CreateCluster registers a new cluster and any nested node pools.
@@ -250,42 +449,84 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "cluster %q already exists", input.Name)
 	}
 
+	now := m.opts.Clock.Now().UTC()
+
 	cluster := Cluster{
 		Name:              input.Name,
+		ID:                idgen.SyntheticGUID(key),
 		Location:          input.Location,
 		Description:       input.Description,
 		Network:           defaultIfEmpty(input.Network, "default"),
 		Subnetwork:        defaultIfEmpty(input.Subnetwork, "default"),
-		InitialNodeCount:  input.InitialNodeCount,
-		NodeIPv4CIDRSize:  24,
-		ClusterIPv4CIDR:   "10.0.0.0/14",
+		InitialNodeCount:  derefInt64(input.InitialNodeCount),
+		NodeIPv4CIDRSize:  defaultNodeIPv4CIDRSize,
+		ClusterIPv4CIDR:   defaultClusterCIDR,
+		ServicesIPv4CIDR:  defaultServicesCIDR,
+		ControlPlaneIP:    controlPlaneIP(input.Location, input.Name),
 		LoggingService:    defaultIfEmpty(input.LoggingService, "logging.googleapis.com/kubernetes"),
 		MonitoringService: defaultIfEmpty(input.MonitoringService, "monitoring.googleapis.com/kubernetes"),
 		ResourceLabels:    copyLabels(input.ResourceLabels),
-		Status:            "RUNNING",
-		CreatedAt:         m.opts.Clock.Now().UTC(),
+		Status:            statusRunning,
+		CreatedAt:         now,
 	}
 
-	// Bootstrap default node pool when none specified — matches real GKE.
-	pools := input.NodePools
-	if len(pools) == 0 {
-		count := input.InitialNodeCount
-		if count == 0 {
-			count = defaultNodeCount
-		}
+	channel := ""
+	if input.Features != nil && input.Features.ReleaseChannel != nil {
+		channel = input.Features.ReleaseChannel.Channel
+	}
 
-		pools = []NodePoolSpec{{
-			Name:             "default-pool",
-			InitialNodeCount: count,
-			MachineType:      defaultMachineType,
-			DiskSizeGB:       defaultDiskSizeGB,
-			Version:          stubNodeVersion,
-		}}
+	version, err := resolveVersion(input.InitialClusterVersion, channel)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	cluster.MasterVersion = version
+	cluster.NodeVersion = version
+
+	if err := applyFeatures(&cluster, input.Features); err != nil {
+		return nil, nil, err
+	}
+
+	// Bootstrap default node pool when none specified. This matches real GKE. The
+	// cluster-level nodeConfig (when present) configures that pool; absent
+	// fields fall back to defaults via nodePoolFromSpec.
+	pools := append([]NodePoolSpec(nil), input.NodePools...)
+	if len(pools) == 0 {
+		pools = []NodePoolSpec{defaultPoolSpec(input)}
 	}
 
 	for i := range pools {
-		np := nodePoolFromSpec(&pools[i], input.Name, input.Location, m.opts.Clock.Now().UTC())
-		m.nodePools.Set(nodePoolKey(input.Location, input.Name, np.Name), np)
+		pools[i].Version = defaultIfEmpty(pools[i].Version, version)
+	}
+
+	// The bootstrap/explicit node pools provision alongside the cluster in real
+	// GKE, so they share the cluster's settle window rather than their own
+	// standalone CreateNodePool window.
+	settleDur := m.opts.SettleDuration(settle.DefaultGKEClusterSettle)
+
+	for i := range pools {
+		np := nodePoolFromSpec(&pools[i], input.Name, input.Location, now)
+		npKey := nodePoolKey(input.Location, input.Name, np.Name)
+
+		// cluster.nodeConfig mirrors the default (first) pool's effective config,
+		// frozen at creation: real GKE keeps returning it even after the default
+		// pool is deleted (remove_default_node_pool).
+		if i == 0 {
+			cluster.NodeConfig = NodeConfigSpec{
+				MachineType:    np.MachineType,
+				DiskSizeGB:     np.DiskSizeGB,
+				OauthScopes:    np.OauthScopes,
+				ImageType:      np.ImageType,
+				Tags:           np.Tags,
+				Metadata:       np.Metadata,
+				ServiceAccount: np.ServiceAccount,
+				Labels:         np.Labels,
+			}
+		}
+
+		m.nodePools.Set(npKey, np)
+		m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
+
 		cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
 	}
 
@@ -295,24 +536,64 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	if m.k8sAPI != nil {
 		uid, _ := m.k8sAPI.RegisterCluster()
 		m.k8sUIDs[key] = uid
+		m.syncK8sVersionLocked(key, cluster.MasterVersion)
 	}
 
 	m.clusters.Set(key, cluster)
+	m.clusterSettle.Begin(key, statusProvisioning, now, settleDur)
 
-	op := m.recordOperation("CREATE_CLUSTER", input.Location,
-		"projects/"+m.opts.ProjectID+"/locations/"+input.Location+"/clusters/"+input.Name)
+	op := m.recordOperationAsync("CREATE_CLUSTER", input.Location,
+		"locations/"+input.Location+"/clusters/"+input.Name, now, settleDur)
 
 	m.emitClusterMetrics(input.Name)
 
 	out := cluster
+	out.Status = m.clusterState(key, out.Status)
+	op.Status = m.opState(op.Name, op.Status)
 
 	return &out, &op, nil
 }
 
+// defaultPoolSpec builds the bootstrap default node pool real GKE materializes
+// when a create request specifies no explicit node pools. The cluster-level
+// nodeConfig (when present) configures that pool; absent fields fall back to
+// defaults via nodePoolFromSpec. The InitialNodeCount pointer is carried through
+// untouched so an explicit 0 (autoscale-from-zero) reaches the pool, while a nil
+// (absent) count resolves to the GKE default.
+func defaultPoolSpec(input *CreateClusterInput) NodePoolSpec {
+	spec := NodePoolSpec{
+		Name:             "default-pool",
+		InitialNodeCount: input.InitialNodeCount,
+	}
+
+	if nc := input.NodeConfig; nc != nil {
+		spec.MachineType = nc.MachineType
+		spec.DiskSizeGB = nc.DiskSizeGB
+		spec.OauthScopes = nc.OauthScopes
+		spec.ImageType = nc.ImageType
+		spec.Tags = nc.Tags
+		spec.Metadata = nc.Metadata
+		spec.ServiceAccount = nc.ServiceAccount
+		spec.Labels = nc.Labels
+	}
+
+	return spec
+}
+
 func nodePoolFromSpec(spec *NodePoolSpec, clusterName, location string, now time.Time) NodePool {
-	count := spec.InitialNodeCount
-	if count == 0 {
-		count = defaultNodeCount
+	// Honor an explicit count (including 0 for autoscale-from-zero); only
+	// backfill the GKE default when the field was genuinely absent (nil).
+	count := int64(defaultNodeCount)
+	if spec.InitialNodeCount != nil {
+		count = *spec.InitialNodeCount
+	}
+
+	// GKE defaults auto-upgrade/auto-repair to true; an explicit management
+	// block (even one setting them false) must survive the round-trip.
+	autoUpgrade, autoRepair := true, true
+	if spec.Management != nil {
+		autoUpgrade = spec.Management.AutoUpgrade
+		autoRepair = spec.Management.AutoRepair
 	}
 
 	return NodePool{
@@ -322,13 +603,19 @@ func nodePoolFromSpec(spec *NodePoolSpec, clusterName, location string, now time
 		NodeCount:      count,
 		MachineType:    defaultIfEmpty(spec.MachineType, defaultMachineType),
 		DiskSizeGB:     defaultIfZero(spec.DiskSizeGB, defaultDiskSizeGB),
+		OauthScopes:    spec.OauthScopes,
+		ImageType:      defaultIfEmpty(spec.ImageType, defaultImageType),
+		Tags:           spec.Tags,
+		Metadata:       spec.Metadata,
+		ServiceAccount: defaultIfEmpty(spec.ServiceAccount, defaultServiceAccount),
+		Labels:         spec.Labels,
 		Version:        defaultIfEmpty(spec.Version, stubNodeVersion),
 		AutoscalingMin: spec.AutoscalingMin,
 		AutoscalingMax: spec.AutoscalingMax,
 		AutoscalingOn:  spec.AutoscalingOn,
-		AutoUpgrade:    true,
-		AutoRepair:     true,
-		Status:         "RUNNING",
+		AutoUpgrade:    autoUpgrade,
+		AutoRepair:     autoRepair,
+		Status:         statusRunning,
 		CreatedAt:      now,
 	}
 }
@@ -338,12 +625,16 @@ func (m *Mock) GetCluster(_ context.Context, location, name string) (*Cluster, e
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	c, ok := m.clusters.Get(clusterKey(location, name))
+	key := clusterKey(location, name)
+
+	c, ok := m.clusters.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
 	}
 
 	out := c
+	out.LabelFingerprint = labelFingerprint(out.ResourceLabels)
+	out.Status = m.clusterState(key, out.Status)
 
 	return &out, nil
 }
@@ -357,13 +648,20 @@ func (m *Mock) ListClusters(_ context.Context, location string) ([]Cluster, erro
 	out := make([]Cluster, 0, len(all))
 
 	//nolint:gocritic // map values are sized for accuracy.
-	for _, c := range all {
+	for k, c := range all {
 		if location != "" && location != "-" && c.Location != location {
 			continue
 		}
 
+		c.LabelFingerprint = labelFingerprint(c.ResourceLabels)
+		c.Status = m.clusterState(k, c.Status)
 		out = append(out, c)
 	}
+
+	// Deterministic order: map iteration is random, but real clients (gcloud
+	// container clusters list, SDK pagination, snapshot diffs) expect a stable
+	// listing. Sort by name.
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
 }
@@ -375,13 +673,45 @@ type UpdateClusterInput struct {
 	NodeVersion       string
 	MasterVersion     string
 	ResourceLabels    map[string]string
+	// Blocks changed in place (ClusterUpdate desired* fields); nil leaves the
+	// current value.
+	ReleaseChannel                 *ReleaseChannel
+	MasterAuthorizedNetworksConfig *MasterAuthorizedNetworksConfig
+	WorkloadIdentityConfig         *WorkloadIdentityConfig
+	AddonsConfig                   map[string]json.RawMessage
+	// ControlPlaneEndpointsConfig is the raw desiredControlPlaneEndpointsConfig
+	// (newer providers send authorized networks through it).
+	ControlPlaneEndpointsConfig json.RawMessage
+	// NodePoolID scopes a desiredNodeVersion roll to a single pool; empty
+	// rolls every pool in the cluster (real GKE ClusterUpdate semantics).
+	NodePoolID string
 }
 
-// UpdateCluster applies a partial update.
+// UpdateCluster applies a partial update. A desiredNodeVersion also rolls the
+// version of the targeted node pool(s), matching real GKE where a cluster-level
+// node-version update propagates to the pools it upgrades.
 func (m *Mock) UpdateCluster(
 	_ context.Context, location, name string, input UpdateClusterInput,
 ) (*Operation, error) {
-	return m.mutateCluster(location, name, func(c *Cluster) {
+	if input.ReleaseChannel != nil && !validChannel(input.ReleaseChannel.Channel) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
+	}
+
+	masterVersion, err := resolveUpdateVersion(input.MasterVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.MasterVersion, input.NodeVersion = masterVersion, nodeVersion
+
+	op, err := m.mutateCluster(location, name, func(c *Cluster) {
+		applyClusterBlockUpdates(c, &input)
+
 		if input.LoggingService != "" {
 			c.LoggingService = input.LoggingService
 		}
@@ -396,12 +726,89 @@ func (m *Mock) UpdateCluster(
 
 		if input.MasterVersion != "" {
 			c.MasterVersion = input.MasterVersion
+			m.syncK8sVersionLocked(clusterKey(location, name), c.MasterVersion)
 		}
 
 		if input.NodeVersion != "" {
 			c.NodeVersion = input.NodeVersion
 		}
 	})
+	if err != nil {
+		return nil, err
+	}
+
+	if input.NodeVersion != "" {
+		m.rollNodePoolVersions(location, name, input.NodePoolID, input.NodeVersion)
+	}
+
+	return op, nil
+}
+
+// applyClusterBlockUpdates applies the in-place block changes of a ClusterUpdate.
+func applyClusterBlockUpdates(c *Cluster, in *UpdateClusterInput) {
+	if in.ReleaseChannel != nil {
+		c.ReleaseChannel = in.ReleaseChannel
+	}
+
+	if in.MasterAuthorizedNetworksConfig != nil {
+		c.MasterAuthorizedNetworksConfig = in.MasterAuthorizedNetworksConfig
+		mirrorAuthorizedNetworks(c)
+	}
+
+	if in.WorkloadIdentityConfig != nil {
+		c.WorkloadIdentityConfig = in.WorkloadIdentityConfig
+	}
+
+	if len(in.AddonsConfig) > 0 {
+		c.AddonsConfig = mergeAddons(c.AddonsConfig, in.AddonsConfig)
+	}
+
+	if len(in.ControlPlaneEndpointsConfig) > 0 {
+		setControlPlaneEndpoints(c, in.ControlPlaneEndpointsConfig)
+	}
+}
+
+// rollNodePoolVersions applies version to the cluster's node pools. When
+// nodePoolID is set only that pool rolls; otherwise every pool in the cluster
+// does.
+func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	prefix := location + "/" + clusterName + "/"
+	for _, k := range m.nodePools.Keys() {
+		if !hasPrefix(k, prefix) {
+			continue
+		}
+
+		np, ok := m.nodePools.Get(k)
+		if !ok {
+			continue
+		}
+
+		if nodePoolID != "" && np.Name != nodePoolID {
+			continue
+		}
+
+		np.Version = version
+		m.nodePools.Set(k, np)
+	}
+}
+
+// syncK8sVersionLocked points the cluster's /version at its master version,
+// the stub default when none was set. A version the data plane can't parse,
+// such as "latest", leaves /version as it was. Caller holds m.mu.
+func (m *Mock) syncK8sVersionLocked(key, masterVersion string) {
+	uid, ok := m.k8sUIDs[key]
+	if !ok || m.k8sAPI == nil {
+		return
+	}
+
+	if masterVersion == "" {
+		masterVersion = StubMasterVer
+	}
+
+	m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionGKE, masterVersion)
 }
 
 // DeleteCluster removes a cluster and its node pools.
@@ -415,11 +822,13 @@ func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operati
 	}
 
 	m.clusters.Delete(key)
+	m.clusterSettle.Clear(key)
 
 	prefix := location + "/" + name + "/"
 	for _, k := range m.nodePools.Keys() {
 		if hasPrefix(k, prefix) {
 			m.nodePools.Delete(k)
+			m.nodePoolSettle.Clear(k)
 		}
 	}
 
@@ -431,7 +840,7 @@ func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operati
 	}
 
 	op := m.recordOperation("DELETE_CLUSTER", location,
-		"projects/"+m.opts.ProjectID+"/locations/"+location+"/clusters/"+name)
+		"locations/"+location+"/clusters/"+name)
 
 	return &op, nil
 }
@@ -478,13 +887,35 @@ func (m *Mock) SetMaintenancePolicy(_ context.Context, location, name, window st
 	})
 }
 
-// SetResourceLabels implements :setResourceLabels.
+// SetResourceLabels implements :setResourceLabels. When fingerprint is
+// non-empty it must match the cluster's current label fingerprint (optimistic
+// concurrency, as real GKE enforces); a stale value fails with
+// FAILED_PRECONDITION. An empty fingerprint skips the check.
 func (m *Mock) SetResourceLabels(
-	_ context.Context, location, name string, labels map[string]string,
+	_ context.Context, location, name string, labels map[string]string, fingerprint string,
 ) (*Operation, error) {
-	return m.mutateCluster(location, name, func(c *Cluster) {
-		c.ResourceLabels = copyLabels(labels)
-	})
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := clusterKey(location, name)
+
+	c, ok := m.clusters.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+	}
+
+	if fingerprint != "" && fingerprint != labelFingerprint(c.ResourceLabels) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"labelFingerprint %q does not match current labels", fingerprint)
+	}
+
+	c.ResourceLabels = copyLabels(labels)
+	m.clusters.Set(key, c)
+
+	op := m.recordOperation("SET_LABELS", location,
+		"locations/"+location+"/clusters/"+name)
+
+	return &op, nil
 }
 
 // StartIPRotation implements :startIpRotation.
@@ -519,7 +950,7 @@ func (m *Mock) mutateCluster(
 	m.clusters.Set(key, c)
 
 	op := m.recordOperation("UPDATE_CLUSTER", location,
-		"projects/"+m.opts.ProjectID+"/locations/"+location+"/clusters/"+name)
+		"locations/"+location+"/clusters/"+name)
 
 	return &op, nil
 }
@@ -547,16 +978,26 @@ func (m *Mock) CreateNodePool(
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "node pool %q already exists in cluster %q", spec.Name, clusterName)
 	}
 
-	np := nodePoolFromSpec(spec, clusterName, location, m.opts.Clock.Now().UTC())
+	now := m.opts.Clock.Now().UTC()
+
+	poolSpec := *spec
+	poolSpec.Version = defaultIfEmpty(poolSpec.Version, cluster.NodeVersion)
+
+	np := nodePoolFromSpec(&poolSpec, clusterName, location, now)
 	m.nodePools.Set(npKey, np)
+
+	settleDur := m.opts.SettleDuration(settle.DefaultGKENodePoolSettle)
+	m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
 
 	cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
 	m.clusters.Set(cKey, cluster)
 
-	op := m.recordOperation("CREATE_NODE_POOL", location,
-		"projects/"+m.opts.ProjectID+"/locations/"+location+"/clusters/"+clusterName+"/nodePools/"+spec.Name)
+	op := m.recordOperationAsync("CREATE_NODE_POOL", location,
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+spec.Name, now, settleDur)
 
 	out := np
+	out.Status = m.nodePoolState(npKey, out.Status)
+	op.Status = m.opState(op.Name, op.Status)
 
 	return &out, &op, nil
 }
@@ -566,20 +1007,29 @@ func (m *Mock) GetNodePool(_ context.Context, location, clusterName, name string
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	np, ok := m.nodePools.Get(nodePoolKey(location, clusterName, name))
+	key := nodePoolKey(location, clusterName, name)
+
+	np, ok := m.nodePools.Get(key)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "node pool %q not found in cluster %q", name, clusterName)
 	}
 
 	out := np
+	out.Status = m.nodePoolState(key, out.Status)
 
 	return &out, nil
 }
 
-// ListNodePools returns all node pools in a cluster.
+// ListNodePools returns all node pools in a cluster. Real GKE 404s
+// nodePools.list on a nonexistent cluster rather than answering an empty
+// collection, so the cluster's presence is checked first.
 func (m *Mock) ListNodePools(_ context.Context, location, clusterName string) ([]NodePool, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
+
+	if !m.clusters.Has(clusterKey(location, clusterName)) {
+		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", clusterName, location)
+	}
 
 	prefix := location + "/" + clusterName + "/"
 	all := m.nodePools.All()
@@ -589,9 +1039,21 @@ func (m *Mock) ListNodePools(_ context.Context, location, clusterName string) ([
 	//nolint:gocritic // map values are sized for accuracy.
 	for k, np := range all {
 		if hasPrefix(k, prefix) {
+			np.Status = m.nodePoolState(k, np.Status)
 			out = append(out, np)
 		}
 	}
+
+	// Deterministic order matching real GKE, which lists pools in creation
+	// order (default-pool first, then added pools). Map iteration is random, so
+	// sort by creation time, breaking ties by name.
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].CreatedAt.Equal(out[j].CreatedAt) {
+			return out[i].CreatedAt.Before(out[j].CreatedAt)
+		}
+
+		return out[i].Name < out[j].Name
+	})
 
 	return out, nil
 }
@@ -607,6 +1069,13 @@ type UpdateNodePoolInput struct {
 func (m *Mock) UpdateNodePool(
 	_ context.Context, location, clusterName, name string, input UpdateNodePoolInput,
 ) (*Operation, error) {
+	nodeVersion, err := resolveUpdateVersion(input.NodeVersion)
+	if err != nil {
+		return nil, err
+	}
+
+	input.NodeVersion = nodeVersion
+
 	return m.mutateNodePool(location, clusterName, name, "UPGRADE_NODES", func(np *NodePool) {
 		if input.NodeVersion != "" {
 			np.Version = input.NodeVersion
@@ -633,6 +1102,7 @@ func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name str
 	}
 
 	m.nodePools.Delete(npKey)
+	m.nodePoolSettle.Clear(npKey)
 
 	if cluster, ok := m.clusters.Get(clusterKey(location, clusterName)); ok {
 		cluster.NodePoolNames = removeString(cluster.NodePoolNames, name)
@@ -640,7 +1110,7 @@ func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name str
 	}
 
 	op := m.recordOperation("DELETE_NODE_POOL", location,
-		"projects/"+m.opts.ProjectID+"/locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
 
 	return &op, nil
 }
@@ -662,6 +1132,7 @@ func (m *Mock) SetNodePoolAutoscaling(
 		np.AutoscalingOn = on
 		np.AutoscalingMin = minNodes
 		np.AutoscalingMax = maxNodes
+		np.AutoscalingConfigured = true
 	})
 }
 
@@ -682,6 +1153,12 @@ func (m *Mock) RollbackNodePool(_ context.Context, location, clusterName, name s
 	})
 }
 
+// mutateNodePool applies fn to a node pool and records the operation it
+// triggers. Real GKE surfaces RECONCILING while any node-pool mutation (resize,
+// autoscaling toggle, management change, upgrade/rollback) is in flight, so a
+// brief RECONCILING settle window overlays the pool's status here too: the
+// mutated field (e.g. NodeCount) itself is applied immediately so a synchronous
+// currentNodeCount read reflects the new value right away.
 func (m *Mock) mutateNodePool(
 	location, clusterName, name, opType string, fn func(*NodePool),
 ) (*Operation, error) {
@@ -698,15 +1175,20 @@ func (m *Mock) mutateNodePool(
 	fn(&np)
 	m.nodePools.Set(key, np)
 
-	op := m.recordOperation(opType, location,
-		"projects/"+m.opts.ProjectID+"/locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name)
+	now := m.opts.Clock.Now().UTC()
+	settleDur := m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)
+	m.nodePoolSettle.Begin(key, statusReconciling, now, settleDur)
+
+	op := m.recordOperationAsync(opType, location,
+		"locations/"+location+"/clusters/"+clusterName+"/nodePools/"+name, now, settleDur)
+	op.Status = m.opState(op.Name, op.Status)
 
 	return &op, nil
 }
 
 // GetOperation returns one previously-recorded operation. The location is
 // part of the SDK URL but operation names are globally unique in the mock,
-// so the parameter is unused — kept for parity with the SDK signature.
+// so the parameter is unused: kept for parity with the SDK signature.
 func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -717,8 +1199,20 @@ func (m *Mock) GetOperation(_ context.Context, _, name string) (*Operation, erro
 	}
 
 	out := op
+	out.Status = m.opState(name, out.Status)
 
 	return &out, nil
+}
+
+// HasOperation reports whether an operation with the given name was recorded by
+// this GKE mock. The handler uses it to claim only its own operation polls,
+// letting foreign location operations (artifactregistry, eventarc, …) fall
+// through to the shared LRO handler.
+func (m *Mock) HasOperation(name string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.operations.Has(name)
 }
 
 // ListOperations returns all operations in a location ("-" for all).
@@ -735,17 +1229,28 @@ func (m *Mock) ListOperations(_ context.Context, location string) ([]Operation, 
 			continue
 		}
 
+		op.Status = m.opState(op.Name, op.Status)
 		out = append(out, op)
 	}
+
+	// Deterministic order: oldest first (by start time), breaking ties by name,
+	// so operations.list is stable across identical calls.
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].StartTime.Equal(out[j].StartTime) {
+			return out[i].StartTime.Before(out[j].StartTime)
+		}
+
+		return out[i].Name < out[j].Name
+	})
 
 	return out, nil
 }
 
 // CancelOperation marks a recorded operation as canceled. Real GKE cancels
 // long-running ops; the mock's ops are already DONE so this is a no-op for
-// state purposes — we still record the request returned an OK envelope. The
+// state purposes: we still record the request returned an OK envelope. The
 // location is part of the SDK URL but operation names are globally unique in
-// the mock, so the parameter is unused — kept for parity with the SDK.
+// the mock, so the parameter is unused: kept for parity with the SDK.
 func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -755,8 +1260,11 @@ func (m *Mock) CancelOperation(_ context.Context, _, name string) error {
 		return cerrors.Newf(cerrors.NotFound, "operation %q not found", name)
 	}
 
-	op.Status = "ABORTING"
+	op.Status = opStatusAborting
 	m.operations.Set(name, op)
+	// A cancel supersedes any pending settle window: the ABORTING status must be
+	// observed immediately, not masked by a still-open RUNNING overlay.
+	m.opSettle.Clear(name)
 
 	return nil
 }
@@ -789,6 +1297,38 @@ func defaultIfZero(v, fallback int64) int64 {
 	}
 
 	return v
+}
+
+func derefInt64(v *int64) int64 {
+	if v == nil {
+		return 0
+	}
+
+	return *v
+}
+
+// labelFingerprint returns a deterministic opaque hash of a cluster's resource
+// labels. Real GKE returns such a fingerprint on cluster reads and requires it
+// on :setResourceLabels for optimistic concurrency; the mock derives it from
+// the sorted key=value pairs so it is stable across reads and changes whenever
+// the labels change. An empty label set hashes deterministically too.
+func labelFingerprint(labels map[string]string) string {
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	h := fnv.New64a()
+	for _, k := range keys {
+		_, _ = h.Write([]byte(k))
+		_, _ = h.Write([]byte{'='})
+		_, _ = h.Write([]byte(labels[k]))
+		_, _ = h.Write([]byte{'\n'})
+	}
+
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 func copyLabels(src map[string]string) map[string]string {

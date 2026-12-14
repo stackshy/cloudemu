@@ -28,7 +28,7 @@ Azure's `compute` service · portable interface `driver.Compute` · [Azure index
 | `DescribeSnapshots` |  |
 | `DescribeSpotRequests` |  |
 | `DescribeVolumes` |  |
-| `DetachVolume` |  |
+| `DetachVolume` | DetachVolume detaches a volume. When instanceID or device is non-empty it |
 | `ExecuteScalingPolicy` |  |
 | `GetAutoScalingGroup` |  |
 | `GetLaunchTemplate` |  |
@@ -44,6 +44,139 @@ Azure's `compute` service · portable interface `driver.Compute` · [Azure index
 | `StopInstances` |  |
 | `TerminateInstances` |  |
 | `UpdateAutoScalingGroup` |  |
+
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### AzureAvailabilitySets
+
+AzureAvailabilitySets is an optional Azure-only capability for availability
+
+| Operation | Description |
+| --- | --- |
+| `DeleteAvailabilitySet` |  |
+| `GetAvailabilitySet` |  |
+| `ListAvailabilitySets` | ListAvailabilitySets lists the sets of a subscription, narrowed to one |
+| `PutAvailabilitySet` | PutAvailabilitySet creates or replaces the set. Out-of-range domain |
+
+### AzureDiskAccessor
+
+AzureDiskAccessor is an optional Azure-only capability for the managed-disk
+
+| Operation | Description |
+| --- | --- |
+| `GrantDiskAccess` | GrantDiskAccess issues a time-bounded SAS URI granting the requested |
+| `RevokeDiskAccess` | RevokeDiskAccess revokes any SAS access previously granted to the disk. |
+
+### AzureDiskDeleteOptioner
+
+AzureDiskDeleteOptioner is an optional Azure-only capability that records a
+
+| Operation | Description |
+| --- | --- |
+| `SetDiskDeleteOnTermination` | SetDiskDeleteOnTermination records whether the volume is deleted (true) or |
+
+### AzureDiskEncryptionSets
+
+AzureDiskEncryptionSets is an optional Azure-only capability for disk
+
+| Operation | Description |
+| --- | --- |
+| `DeleteDiskEncryptionSet` |  |
+| `GetDiskEncryptionSet` |  |
+| `ListDiskEncryptionSets` | ListDiskEncryptionSets lists the sets of a subscription, narrowed to one |
+| `PutDiskEncryptionSet` | PutDiskEncryptionSet creates or replaces the set and resolves its |
+
+### AzureDiskUpdater
+
+AzureDiskUpdater is an optional Azure-only capability for an in-place managed
+
+| Operation | Description |
+| --- | --- |
+| `UpdateVolume` | UpdateVolume mutates the existing volume id in place from cfg (size, sku/ |
+
+### AzureProximityPlacementGroups
+
+AzureProximityPlacementGroups is an optional Azure-only capability for
+
+| Operation | Description |
+| --- | --- |
+| `DeleteProximityPlacementGroup` |  |
+| `GetProximityPlacementGroup` |  |
+| `ListProximityPlacementGroups` | ListProximityPlacementGroups lists the groups of a subscription, |
+| `PutProximityPlacementGroup` | PutProximityPlacementGroup creates or replaces the group. An unknown |
+
+### AzureResourceGroupPurger
+
+AzureResourceGroupPurger is an optional Azure-only capability that tears down
+
+| Operation | Description |
+| --- | --- |
+| `PurgeComputeResourceGroup` |  |
+
+### AzureSSHKeyUpdater
+
+AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
+
+| Operation | Description |
+| --- | --- |
+| `UpdateKeyPair` | UpdateKeyPair updates the public key and/or tags of an existing key pair. |
+
+### AzureVMController
+
+AzureVMController is an optional Azure-only capability supporting the ARM
+
+| Operation | Description |
+| --- | --- |
+| `Deallocate` | Deallocate stops the guest and releases the allocated compute |
+| `GeneralizeInstance` | GeneralizeInstance marks an instance as generalized (Azure Generalize |
+| `PatchInstance` | PatchInstance applies a merge-patch (ARM PATCH Update / BeginUpdate) to an |
+| `PowerOff` | PowerOff stops the guest OS while keeping the VM allocated |
+| `UpdateInstance` | UpdateInstance overwrites the mutable configuration of an existing |
+
+### AzureVMDeleter
+
+AzureVMDeleter is an optional Azure-only capability that removes VMs
+
+| Operation | Description |
+| --- | --- |
+| `DeleteInstances` |  |
+
+### AzureVMExtensions
+
+AzureVMExtensions is an optional Azure-only capability for VM extensions.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteVMExtension` |  |
+| `GetVMExtension` |  |
+| `ListVMExtensions` |  |
+| `PutVMExtension` | PutVMExtension creates or replaces the extension on the VM, reporting |
+
+### ConsoleReader
+
+ConsoleReader is an optional capability a Compute implementation may provide
+
+| Operation | Description |
+| --- | --- |
+| `GetConsoleOutput` |  |
+
+### ImageTagUpdater
+
+ImageTagUpdater is an optional capability for replacing the tag set of an
+
+| Operation | Description |
+| --- | --- |
+| `UpdateImageTags` |  |
+
+### KeyPairGenerator
+
+KeyPairGenerator is an optional Azure-only capability for the ARM
+
+| Operation | Description |
+| --- | --- |
+| `GenerateKeyPair` |  |
 
 ## Not in scope
 

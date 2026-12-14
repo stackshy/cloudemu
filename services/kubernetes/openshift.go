@@ -59,8 +59,8 @@ const (
 // openshiftRegistryDefs returns the resourceDefs for every base OKD/OCP
 // *.openshift.io kind. It is concatenated into a cluster's registry ONLY when
 // the cluster is OpenShift-flavored, so Kubernetes clusters never advertise or
-// serve these groups. Each group lives in its own file (openshift_<group>.go),
-// mirroring registry_defs.go's per-group split.
+// serve these groups. config.openshift.io is defined below; every other group
+// has its own function in openshift_defs.go.
 func openshiftRegistryDefs() []*resourceDef {
 	return concat(
 		openshiftConfigDefs(),
@@ -104,24 +104,30 @@ func openshiftConfigDefs() []*resourceDef {
 // singleton surface (captured from a live OCP 4.21 cluster). All are
 // cluster-scoped with a status subresource.
 //
+// Deliberately OMITTED: the config.openshift.io Build/Image/Node/Ingress/Project
+// singletons. Their plural (builds/images/nodes/ingresses/projects) collides
+// with a more user-facing resource — build.openshift.io, image.openshift.io, the
+// core Node, networking.k8s.io Ingress, and the tenancy project.openshift.io
+// Project. On a real cluster kubectl/oc disambiguate such collisions via API
+// group priority (which the emulator's discovery doesn't model), so registering
+// the config-group twin would shadow the primary resource — e.g. `oc get project`
+// / `oc new-project` would resolve to config.openshift.io and never find the
+// tenancy project. Omitting the config twins makes the bare resource resolve to
+// the primary group, matching what `oc` does on a real cluster.
+//
 //nolint:gochecknoglobals // immutable registration table.
 var openshiftConfigSingletonKinds = []struct{ kind, plural string }{
 	{"APIServer", "apiservers"},
 	{"Authentication", "authentications"},
-	{"Build", "builds"},
 	{"ClusterOperator", "clusteroperators"},
 	{"ClusterVersion", "clusterversions"},
 	{"Console", "consoles"},
 	{"DNS", "dnses"},
 	{"FeatureGate", "featuregates"},
-	{"Image", "images"},
 	{"Infrastructure", "infrastructures"},
-	{"Ingress", "ingresses"},
 	{"Network", "networks"},
-	{"Node", "nodes"},
 	{"OAuth", "oauths"},
 	{"OperatorHub", "operatorhubs"},
-	{"Project", "projects"},
 	{"Proxy", "proxies"},
 	{"Scheduler", "schedulers"},
 }

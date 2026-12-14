@@ -533,13 +533,16 @@ func TestPutEvents(t *testing.T) {
 		assert.Equal(t, 2, len(result.EventIDs))
 	})
 
-	t.Run("events to nonexistent bus counted as failures", func(t *testing.T) {
+	t.Run("events to nonexistent bus succeed and are dropped", func(t *testing.T) {
+		// Real EventBridge answers an entry for a missing bus with an EventId
+		// and no error, and drops the event.
 		result, err := m.PutEvents(ctx, []driver.Event{
 			{Source: "my.app", DetailType: "Test", Detail: "{}", EventBus: "nonexistent"},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, 0, result.SuccessCount)
-		assert.Equal(t, 1, result.FailCount)
+		assert.Equal(t, 1, result.SuccessCount)
+		assert.Equal(t, 0, result.FailCount)
+		assert.Len(t, result.EventIDs, 1)
 	})
 
 	t.Run("history stores events", func(t *testing.T) {
@@ -548,21 +551,25 @@ func TestPutEvents(t *testing.T) {
 		assert.Equal(t, 2, len(history))
 	})
 
-	t.Run("mixed success and failure", func(t *testing.T) {
+	t.Run("existing and missing bus in one batch both succeed", func(t *testing.T) {
 		createTestBus(t, m, "custom-bus")
 
 		result, err := m.PutEvents(ctx, []driver.Event{
 			{Source: "my.app", DetailType: "OK", Detail: "{}", EventBus: "custom-bus"},
-			{Source: "my.app", DetailType: "Fail", Detail: "{}", EventBus: "ghost-bus"},
+			{Source: "my.app", DetailType: "Dropped", Detail: "{}", EventBus: "ghost-bus"},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, 1, result.SuccessCount)
-		assert.Equal(t, 1, result.FailCount)
+		assert.Equal(t, 2, result.SuccessCount)
+		assert.Equal(t, 0, result.FailCount)
+
+		history, err := m.GetEventHistory(ctx, "custom-bus", 0)
+		require.NoError(t, err)
+		assert.Len(t, history, 1)
 	})
 
 	t.Run("byte-identical events in one call get unique ids", func(t *testing.T) {
 		// Under the deterministic FakeClock the timestamp is identical, so the
-		// batch index must keep the ids distinct — real EventBridge never
+		// batch index must keep the ids distinct. Real EventBridge never
 		// repeats an EventId, and consumers use it as an idempotency key.
 		result, err := m.PutEvents(ctx, []driver.Event{
 			{Source: "dup.app", DetailType: "Same", Detail: `{"k":"v"}`},
@@ -571,6 +578,8 @@ func TestPutEvents(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, result.EventIDs, 2)
 		assert.NotEqual(t, result.EventIDs[0], result.EventIDs[1], "identical events must get distinct EventIds")
+		// AWS event ids are UUIDs.
+		assert.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, result.EventIDs[0])
 	})
 }
 

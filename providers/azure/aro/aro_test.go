@@ -139,3 +139,91 @@ func TestARO_ListAndFallbackKubeconfig(t *testing.T) {
 		t.Errorf("fallback kubeconfig missing sentinel:\n%s", kc)
 	}
 }
+
+// TestARO_PurgeResourceGroup asserts the resource-group cascade removes only
+// the clusters of that group (case-insensitive match) and deregisters their
+// data planes, while a same-named group in another subscription keeps its
+// cluster.
+func TestARO_PurgeResourceGroup(t *testing.T) {
+	ctx := context.Background()
+
+	k8s := kubernetes.NewAPIServer()
+	k8s.SetBaseURL("https://127.0.0.1:4570")
+
+	m := aro.New(config.NewOptions())
+	m.SetK8sAPI(k8s)
+
+	for _, in := range []aro.ClusterInput{
+		{Subscription: testSub, ResourceGroup: testRG, Name: "gone-1", Location: "eastus"},
+		{Subscription: testSub, ResourceGroup: testRG, Name: "gone-2", Location: "eastus"},
+		{Subscription: "sub-2", ResourceGroup: testRG, Name: "kept", Location: "eastus"},
+	} {
+		if _, err := m.CreateOrUpdateCluster(ctx, in); err != nil {
+			t.Fatalf("create %s: %v", in.Name, err)
+		}
+	}
+
+	goneURL := serverURLFromKubeconfig(t, m.Kubeconfig(testSub, testRG, "gone-1"))
+	goneUID := goneURL[strings.LastIndex(goneURL, "/")+1:]
+
+	if err := m.PurgeResourceGroup(ctx, testSub, strings.ToUpper(testRG)); err != nil {
+		t.Fatalf("PurgeResourceGroup: %v", err)
+	}
+
+	if got := m.ListClustersByResourceGroup(ctx, testSub, testRG); len(got) != 0 {
+		t.Errorf("clusters left in purged group: %d, want 0", len(got))
+	}
+
+	if k8s.Lookup(goneUID) != nil {
+		t.Errorf("purged cluster's data plane %s is still registered", goneUID)
+	}
+
+	if _, err := m.GetCluster(ctx, "sub-2", testRG, "kept"); err != nil {
+		t.Errorf("cluster in another subscription was purged: %v", err)
+	}
+}
+
+// TestARO_SnapshotRoundTrip asserts Snapshot -> Restore keeps every cluster
+// under its key and keeps the data-plane UID, so the restored kubeconfig
+// points at the same cluster.
+func TestARO_SnapshotRoundTrip(t *testing.T) {
+	ctx := context.Background()
+
+	k8s := kubernetes.NewAPIServer()
+	k8s.SetBaseURL("https://127.0.0.1:4570")
+
+	src := aro.New(config.NewOptions())
+	src.SetK8sAPI(k8s)
+
+	in := aro.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "snap", Location: "eastus",
+		Tags: map[string]string{"env": "dev"}}
+	if _, err := src.CreateOrUpdateCluster(ctx, in); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	raw, err := src.Snapshot(ctx, true)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := aro.New(config.NewOptions())
+	dst.SetK8sAPI(k8s)
+
+	if err := dst.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := dst.GetCluster(ctx, testSub, testRG, "snap")
+	if err != nil {
+		t.Fatalf("GetCluster after restore: %v", err)
+	}
+
+	if got.Tags["env"] != "dev" || got.Version == "" {
+		t.Errorf("restored cluster lost fields: %+v", got)
+	}
+
+	want := serverURLFromKubeconfig(t, src.Kubeconfig(testSub, testRG, "snap"))
+	if have := serverURLFromKubeconfig(t, dst.Kubeconfig(testSub, testRG, "snap")); have != want {
+		t.Errorf("restored kubeconfig server = %q, want %q (data-plane UID lost)", have, want)
+	}
+}

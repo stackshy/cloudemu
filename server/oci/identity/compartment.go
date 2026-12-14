@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strconv"
 
+	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
-	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // Compartment work request operation types.
@@ -44,7 +44,7 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := h.compartments.CreateCompartment(r.Context(), iamdriver.CompartmentSpec{
+	info, err := h.compartments.CreateCompartment(r.Context(), identityprovider.CompartmentSpec{
 		ParentID:     body.CompartmentID,
 		Name:         body.Name,
 		Description:  body.Description,
@@ -60,8 +60,8 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 }
 
 // listCompartments lists the children of the compartment named by
-// compartmentId, descending the tree only when compartmentIdInSubtree is set —
-// which is the one place OCI resolves ancestry rather than matching exactly.
+// compartmentId, descending the tree only when compartmentIdInSubtree is set.
+// That is the one place OCI resolves ancestry rather than matching exactly.
 func (h *Handler) listCompartments(w http.ResponseWriter, r *http.Request) {
 	parentID, given := ocirest.RequireCompartmentID(w, r)
 	if !given {

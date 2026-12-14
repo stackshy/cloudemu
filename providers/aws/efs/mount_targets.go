@@ -2,15 +2,24 @@ package efs
 
 import (
 	"context"
+	"fmt"
+	"net"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/efs/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
-// CreateMountTarget creates a mount target for a file system in a subnet.
-func (m *Mock) CreateMountTarget(_ context.Context, in driver.CreateMountTargetInput) (*driver.MountTarget, error) {
+// CreateMountTarget creates a mount target for a file system in a subnet. The
+// VpcId and Availability Zone are derived from the subnet (real EFS behavior):
+// all mount targets of one file system share a VpcId, and each reports its
+// subnet's AZ. When the subnet can't be resolved, a deterministic per-file-
+// system VpcId and the region's first AZ are used instead of a random VpcId.
+func (m *Mock) CreateMountTarget(ctx context.Context, in driver.CreateMountTargetInput) (*driver.MountTarget, error) {
 	if in.SubnetID == "" {
 		return nil, errors.New(errors.InvalidArgument, "SubnetId is required")
 	}
@@ -20,16 +29,29 @@ func (m *Mock) CreateMountTarget(_ context.Context, in driver.CreateMountTargetI
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", in.FileSystemID)
 	}
 
+	subnet := m.resolveSubnet(ctx, in.SubnetID)
+
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 
-	// EFS allows one mount target per Availability Zone. The emulator models a
-	// subnet as its own AZ, so reject a second mount target in the same subnet.
-	for _, mt := range fd.mountTgts {
-		if mt.SubnetID == in.SubnetID {
-			return nil, conflict(driver.KindMountTarget,
-				"mount target already exists in subnet %q", in.SubnetID)
-		}
+	// A mount target can only be created once the file system is "available".
+	if err := m.requireAvailableLocked(fd); err != nil {
+		return nil, err
+	}
+
+	vpcID, azName, azIdent := m.mountTargetPlacement(&fd.fs, subnet)
+
+	// A One Zone file system only takes a mount target in its own zone.
+	if zone := fd.fs.AvailabilityZoneName; zone != "" && azName != zone {
+		return nil, &driver.ResourceError{Kind: driver.KindAvailabilityZone, Err: errors.Newf(errors.InvalidArgument,
+			"subnet %q is in %s but file system %q is in %s", in.SubnetID, azName, fd.fs.FileSystemID, zone)}
+	}
+
+	// EFS allows one mount target per Availability Zone. When the subnet's AZ is
+	// known, enforce that (two subnets in one AZ conflict); otherwise fall back to
+	// one per subnet.
+	if err := checkMountTargetConflict(fd, in.SubnetID, azName, subnet != nil); err != nil {
+		return nil, err
 	}
 
 	id := "fsmt-" + idgen.GenerateID("")
@@ -41,11 +63,11 @@ func (m *Mock) CreateMountTarget(_ context.Context, in driver.CreateMountTargetI
 		FileSystemID:         fd.fs.FileSystemID,
 		SubnetID:             in.SubnetID,
 		LifeCycleState:       driver.StateAvailable,
-		IPAddress:            ipAddressOrDefault(in.IPAddress),
+		IPAddress:            m.allocateIP(in.IPAddress, in.SubnetID, subnet),
 		NetworkInterfaceID:   eni,
-		AvailabilityZoneID:   azID(m.opts.Region),
-		AvailabilityZoneName: m.opts.Region + "a",
-		VPCID:                "vpc-" + idgen.GenerateID(""),
+		AvailabilityZoneID:   azIdent,
+		AvailabilityZoneName: azName,
+		VPCID:                vpcID,
 		SecurityGroups:       append([]string(nil), in.SecurityGroups...),
 	}
 
@@ -54,17 +76,83 @@ func (m *Mock) CreateMountTarget(_ context.Context, in driver.CreateMountTargetI
 	fd.fs.NumberOfMountTargets = int32(len(fd.mountTgts))
 	m.mtIndex.Set(id, fd.fs.FileSystemID)
 
-	out := *mt
+	// Real EFS returns while the mount target is still "creating"; under
+	// AsyncSettle it reports that until the window elapses.
+	if ready := m.settleDeadline(mountTargetCreateSettle); !ready.IsZero() {
+		if fd.mtReadyAt == nil {
+			fd.mtReadyAt = map[string]time.Time{}
+		}
+
+		fd.mtReadyAt[id] = ready
+	}
+
+	out := m.mtViewLocked(fd, mt)
 
 	return &out, nil
 }
 
-// azID builds an AWS-style AZ id (e.g. "use1-az1") from a region. AWS's real
-// AZ-id short codes are hand-maintained abbreviations; this approximates them by
-// keeping the first region token whole and abbreviating the rest to their first
-// letter (us-east-1 → use1, eu-west-1 → euw1), which is exact for the common
-// single-word regions.
-func azID(region string) string {
+// mountTargetPlacement resolves the VpcId and Availability Zone for a mount
+// target. A resolved subnet supplies the real VPC and AZ; otherwise the VpcId is
+// a deterministic value tied to the file system (so every mount target of one
+// file system shares it). With no subnet AZ, a One Zone file system uses its
+// own zone and a Regional one uses the region's first zone.
+func (m *Mock) mountTargetPlacement(
+	fs *driver.FileSystem, subnet *netdriver.SubnetInfo,
+) (vpcID, azName, azIdent string) {
+	fileSystemID := fs.FileSystemID
+	azName = m.opts.Region + "a"
+	azIdent = azID(m.opts.Region)
+
+	if fs.AvailabilityZoneName != "" {
+		azName = fs.AvailabilityZoneName
+		azIdent = azIDFromName(fs.AvailabilityZoneName)
+	}
+
+	if subnet != nil {
+		vpcID = subnet.VPCID
+
+		if subnet.AvailabilityZone != "" {
+			azName = subnet.AvailabilityZone
+			azIdent = azIDFromName(subnet.AvailabilityZone)
+		}
+	}
+
+	if vpcID == "" {
+		vpcID = "vpc-" + strings.TrimPrefix(fileSystemID, "fs-")
+	}
+
+	return vpcID, azName, azIdent
+}
+
+// checkMountTargetConflict enforces EFS's one-mount-target-per-AZ rule. When the
+// subnet's AZ is known, two mount targets in the same AZ conflict; otherwise the
+// check falls back to one mount target per subnet. Callers hold fd.mu.
+func checkMountTargetConflict(fd *fsData, subnetID, azName string, azKnown bool) error {
+	for _, mt := range fd.mountTgts {
+		if azKnown {
+			if mt.AvailabilityZoneName == azName {
+				return conflict(driver.KindMountTarget,
+					"mount target already exists in availability zone %q", azName)
+			}
+
+			continue
+		}
+
+		if mt.SubnetID == subnetID {
+			return conflict(driver.KindMountTarget,
+				"mount target already exists in subnet %q", subnetID)
+		}
+	}
+
+	return nil
+}
+
+// regionShortCode builds an AWS-style region short code (e.g. us-east-1 → use1,
+// eu-west-1 → euw1) used as the prefix of an AZ id. AWS's real short codes are
+// hand-maintained abbreviations; this approximates them by keeping the first
+// region token whole and abbreviating the rest to their first letter, which is
+// exact for the common single-word regions.
+func regionShortCode(region string) string {
 	short := ""
 
 	for i, part := range strings.Split(region, "-") {
@@ -80,18 +168,108 @@ func azID(region string) string {
 		}
 	}
 
-	return short + "-az1"
+	return short
 }
 
-func ipAddressOrDefault(ip string) string {
-	if ip != "" {
-		return ip
+// azID builds an AWS-style AZ id (e.g. "use1-az1") from a region, defaulting to
+// the first AZ. Callers that know the AZ name should use azIDFromName instead.
+func azID(region string) string {
+	return regionShortCode(region) + "-az1"
+}
+
+// azIDFromName maps an AZ name (e.g. "us-west-2b") to its consistent AZ id
+// ("usew2-az2") the way real EFS reports it: the region short code, then "-az"
+// plus the zone-letter's ordinal (a→1, b→2, …). A name without a trailing
+// letter falls back to az1.
+func azIDFromName(azName string) string {
+	if azName == "" {
+		return ""
 	}
 
-	return "10.0.0.10"
+	last := azName[len(azName)-1]
+	if last < 'a' || last > 'z' {
+		return regionShortCode(azName) + "-az1"
+	}
+
+	region := azName[:len(azName)-1]
+	ordinal := int(last-'a') + 1
+
+	return regionShortCode(region) + "-az" + strconv.Itoa(ordinal)
 }
 
-// DeleteMountTarget removes a mount target.
+// ipSegmentSize is the modulus for one dotted-decimal IPv4 octet.
+const ipSegmentSize = 256
+
+// mtFirstHost is the first assignable host offset within a subnet CIDR (AWS
+// reserves the network address and the first three host addresses in every
+// subnet), used as the starting point for auto-assigned mount-target IPs.
+const mtFirstHost = 4
+
+// allocateIP returns explicit if the caller supplied one. Otherwise it hands out
+// the next private IPv4 inside the subnet's CIDR (real EFS auto-assigns a free
+// address from the target subnet), falling back to a synthetic-but-unique
+// 10.0.x.y address when the subnet can't be resolved. Every call returns a
+// distinct address: a fixed default would let two mount targets (even across
+// different subnets and file systems) collide on the same private IP, which
+// real EFS/EC2 never does.
+func (m *Mock) allocateIP(explicit, subnetID string, subnet *netdriver.SubnetInfo) string {
+	if explicit != "" {
+		return explicit
+	}
+
+	if subnet == nil || subnet.CIDRBlock == "" {
+		return m.nextIP()
+	}
+
+	_, ipNet, err := net.ParseCIDR(subnet.CIDRBlock)
+	if err != nil {
+		return m.nextIP()
+	}
+
+	base := ipNet.IP.To4()
+	if base == nil {
+		return m.nextIP()
+	}
+
+	m.ipMu.Lock()
+	offset := m.ipCounters[subnetID] + mtFirstHost
+	m.ipCounters[subnetID]++
+	m.ipMu.Unlock()
+
+	host := make(net.IP, len(base))
+	copy(host, base)
+
+	carry := offset
+	for i := len(host) - 1; i >= 0 && carry > 0; i-- {
+		sum := int(host[i]) + carry
+		host[i] = byte(sum % ipSegmentSize) //nolint:gosec // sum%256 is always in [0,255]
+		carry = sum / ipSegmentSize
+	}
+
+	if !ipNet.Contains(host) {
+		return m.nextIP()
+	}
+
+	return host.String()
+}
+
+// nextIP hands out a globally-unique fallback address (10.0.x.y) when no subnet
+// CIDR is available to allocate an in-range address from. The counter is offset
+// by mtFirstHost so the first address is 10.0.0.4, never the 10.0.0.0 network
+// address (nor the reserved low hosts), since real EFS/EC2 never assigns those
+// to a mount target.
+func (m *Mock) nextIP() string {
+	m.ipMu.Lock()
+	n := m.ipCounters[""] + mtFirstHost
+	m.ipCounters[""]++
+	m.ipMu.Unlock()
+
+	return fmt.Sprintf("10.0.%d.%d", n/ipSegmentSize, n%ipSegmentSize)
+}
+
+// DeleteMountTarget removes a mount target. Under AsyncSettle the call returns
+// while the mount target is "deleting" (as real EFS does) and it disappears once
+// the window elapses; a repeated delete of a "deleting" mount target is a no-op.
 func (m *Mock) DeleteMountTarget(_ context.Context, mountTargetID string) error {
 	fsID, ok := m.mtIndex.Get(mountTargetID)
 	if !ok {
@@ -108,11 +286,25 @@ func (m *Mock) DeleteMountTarget(_ context.Context, mountTargetID string) error 
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
 
-	delete(fd.mountTgts, mountTargetID)
-	//nolint:gosec // mount-target count is tiny, never near int32 max
-	fd.fs.NumberOfMountTargets = int32(len(fd.mountTgts))
+	if _, ok := fd.mountTgts[mountTargetID]; !ok {
+		return notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
+	}
 
-	m.mtIndex.Delete(mountTargetID)
+	if _, deleting := fd.mtDeleteAt[mountTargetID]; deleting {
+		return nil
+	}
+
+	if at := m.settleDeadline(mountTargetDeleteSettle); !at.IsZero() {
+		if fd.mtDeleteAt == nil {
+			fd.mtDeleteAt = map[string]time.Time{}
+		}
+
+		fd.mtDeleteAt[mountTargetID] = at
+
+		return nil
+	}
+
+	m.removeMountTargetLocked(fd, mountTargetID)
 
 	return nil
 }
@@ -159,7 +351,7 @@ func (m *Mock) mountTargetByID(mountTargetID string) ([]driver.MountTarget, erro
 		return nil, notFound(driver.KindMountTarget, "mount target %q not found", mountTargetID)
 	}
 
-	return []driver.MountTarget{*mt}, nil
+	return []driver.MountTarget{m.mtViewLocked(fd, mt)}, nil
 }
 
 func (m *Mock) mountTargetsOfFS(fileSystemID string) ([]driver.MountTarget, error) {
@@ -173,7 +365,7 @@ func (m *Mock) mountTargetsOfFS(fileSystemID string) ([]driver.MountTarget, erro
 
 	out := make([]driver.MountTarget, 0, len(fd.mountTgts))
 	for _, mt := range fd.mountTgts {
-		out = append(out, *mt)
+		out = append(out, m.mtViewLocked(fd, mt))
 	}
 
 	return out, nil
@@ -234,15 +426,30 @@ func (m *Mock) CreateAccessPoint(_ context.Context, in driver.CreateAccessPointI
 		return nil, notFound(driver.KindFileSystem, "file system %q not found", in.FileSystemID)
 	}
 
-	fd.mu.Lock()
-	defer fd.mu.Unlock()
-
 	name := in.Name
 	if name == "" {
 		name = in.Tags[nameTag]
 	}
 
 	id := "fsap-" + idgen.GenerateID("")
+
+	// Store the access point and publish it via apIndex BEFORE claiming the
+	// ClientToken, so a racing same-token loser can always resolve the winner's
+	// access point by id: there is no lookup-before-store window (the F1
+	// file-system path is safe the same way: its loser recovers by id, not by
+	// object lookup).
+	fd.mu.Lock()
+
+	// An access point can only be created on an "available" file system. The
+	// check runs under the same lock as the store, so a concurrent
+	// DeleteFileSystem either sees this access point (FileSystemInUse) or has
+	// already marked the file system "deleting" (rejected here).
+	if err := m.requireAvailableLocked(fd); err != nil {
+		fd.mu.Unlock()
+
+		return nil, err
+	}
+
 	ap := &driver.AccessPoint{
 		ClientToken:    in.ClientToken,
 		Name:           name,
@@ -255,9 +462,49 @@ func (m *Mock) CreateAccessPoint(_ context.Context, in driver.CreateAccessPointI
 		RootDirectory:  rootDirOrDefault(in.RootDirectory),
 		Tags:           copyTags(in.Tags),
 	}
-
 	fd.accessPts[id] = ap
-	m.apIndex.Set(id, fd.fs.FileSystemID)
+	out := *ap
+	fd.mu.Unlock()
+
+	m.apIndex.Set(id, in.FileSystemID)
+
+	// ClientToken idempotency: claim the token. If another same-token call won the
+	// race, roll back this just-created access point and return the existing one:
+	// never a duplicate, never AccessPointNotFound.
+	if in.ClientToken != "" && !m.apTokenIndex.SetIfAbsent(in.ClientToken, id) {
+		fd.mu.Lock()
+		delete(fd.accessPts, id)
+		fd.mu.Unlock()
+		m.apIndex.Delete(id)
+
+		existingID, _ := m.apTokenIndex.Get(in.ClientToken)
+
+		return m.accessPointByID(existingID)
+	}
+
+	return &out, nil
+}
+
+// accessPointByID returns a copy of an access point by id, used to satisfy an
+// idempotent CreateAccessPoint retry from the existing access point.
+func (m *Mock) accessPointByID(accessPointID string) (*driver.AccessPoint, error) {
+	fsID, ok := m.apIndex.Get(accessPointID)
+	if !ok {
+		return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
+	}
+
+	fd, ok := m.getFS(fsID)
+	if !ok {
+		return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
+	}
+
+	fd.mu.RLock()
+	defer fd.mu.RUnlock()
+
+	ap, ok := fd.accessPts[accessPointID]
+	if !ok {
+		return nil, notFound(driver.KindAccessPoint, "access point %q not found", accessPointID)
+	}
 
 	out := *ap
 
@@ -313,6 +560,10 @@ func (m *Mock) DeleteAccessPoint(_ context.Context, accessPointID string) error 
 
 	fd.mu.Lock()
 	defer fd.mu.Unlock()
+
+	if ap := fd.accessPts[accessPointID]; ap != nil && ap.ClientToken != "" {
+		m.apTokenIndex.Delete(ap.ClientToken)
+	}
 
 	delete(fd.accessPts, accessPointID)
 	m.apIndex.Delete(accessPointID)

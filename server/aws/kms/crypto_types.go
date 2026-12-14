@@ -1,7 +1,7 @@
 package kms
 
 // Cryptographic request/response wire shapes. Blob fields are []byte, which
-// encoding/json base64-encodes on the wire — exactly the AWS JSON blob shape.
+// encoding/json base64-encodes on the wire, which is the AWS JSON blob shape.
 
 type encryptRequest struct {
 	KeyID               string            `json:"KeyId"`
@@ -75,11 +75,41 @@ type generateDataKeyPairResponse struct {
 }
 
 type generateRandomRequest struct {
-	NumberOfBytes int32 `json:"NumberOfBytes"`
+	NumberOfBytes    int32  `json:"NumberOfBytes"`
+	CustomKeyStoreID string `json:"CustomKeyStoreId"`
 }
 
 type generateRandomResponse struct {
 	Plaintext []byte `json:"Plaintext"`
+}
+
+type getPublicKeyRequest struct {
+	KeyID string `json:"KeyId"`
+}
+
+type getPublicKeyResponse struct {
+	KeyID                 string   `json:"KeyId"`
+	PublicKey             []byte   `json:"PublicKey"`
+	KeySpec               string   `json:"KeySpec"`
+	CustomerMasterKeySpec string   `json:"CustomerMasterKeySpec"`
+	KeyUsage              string   `json:"KeyUsage"`
+	EncryptionAlgorithms  []string `json:"EncryptionAlgorithms,omitempty"`
+	SigningAlgorithms     []string `json:"SigningAlgorithms,omitempty"`
+
+	KeyAgreementAlgorithms []string `json:"KeyAgreementAlgorithms,omitempty"`
+}
+
+type deriveSharedSecretRequest struct {
+	KeyID                 string `json:"KeyId"`
+	KeyAgreementAlgorithm string `json:"KeyAgreementAlgorithm"`
+	PublicKey             []byte `json:"PublicKey"`
+}
+
+type deriveSharedSecretResponse struct {
+	KeyID                 string `json:"KeyId"`
+	SharedSecret          []byte `json:"SharedSecret"`
+	KeyAgreementAlgorithm string `json:"KeyAgreementAlgorithm"`
+	KeyOrigin             string `json:"KeyOrigin"`
 }
 
 type signRequest struct {

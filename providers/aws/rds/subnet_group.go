@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -14,7 +15,7 @@ var _ rdsdriver.SubnetGroups = (*Mock)(nil)
 // SubnetResolver is the slice of the networking mock this package needs to
 // derive a subnet group's VPC. Real RDS infers VpcId from the member subnets
 // rather than taking it as input, and callers tearing a VPC down list subnet
-// groups and match on that field — so it has to be resolved, not left blank.
+// groups and match on that field, so it has to be resolved, not left blank.
 type SubnetResolver interface {
 	DescribeSubnets(ctx context.Context, ids []string) ([]netdriver.SubnetInfo, error)
 }
@@ -56,11 +57,46 @@ func (m *Mock) CreateDBSubnetGroup(
 		SubnetIDs:   append([]string(nil), cfg.SubnetIDs...),
 		VPCID:       m.resolveVPCID(ctx, cfg.SubnetIDs),
 		Status:      "Complete",
-		ARN:         idgen.AWSARN("rds", m.opts.Region, m.opts.AccountID, "subgrp:"+cfg.Name),
+		ARN:         idgen.AWSARN("rds", regionctx.RegionOr(ctx, m.opts.Region), m.opts.AccountID, "subgrp:"+cfg.Name),
 	}
 	m.subnetGroups.Set(cfg.Name, sg)
+	m.setGroupTags(sg.ARN, copyTags(cfg.Tags))
 
 	return &sg, nil
+}
+
+// ModifyDBSubnetGroup replaces the group's subnet membership and (when
+// non-empty) its description, then re-resolves VpcId from the new members,
+// mirroring CreateDBSubnetGroup, since real RDS lets the members move to a
+// different VPC's subnets.
+func (m *Mock) ModifyDBSubnetGroup(
+	ctx context.Context, name string, subnetIDs []string, description string,
+) (*rdsdriver.SubnetGroup, error) {
+	if len(subnetIDs) == 0 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "at least one subnet is required")
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	sg, ok := m.subnetGroups.Get(name)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound,
+			"DBSubnetGroupNotFoundFault: db subnet group %q not found", name)
+	}
+
+	sg.SubnetIDs = append([]string(nil), subnetIDs...)
+	sg.VPCID = m.resolveVPCID(ctx, subnetIDs)
+
+	if description != "" {
+		sg.Description = description
+	}
+
+	m.subnetGroups.Set(name, sg)
+
+	out := sg
+
+	return &out, nil
 }
 
 // DescribeDBSubnetGroups returns the named groups, or all of them when no

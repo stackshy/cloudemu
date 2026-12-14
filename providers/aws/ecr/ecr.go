@@ -7,22 +7,30 @@ import (
 	"fmt"
 	"path"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 const (
-	defaultMediaType     = "application/vnd.docker.distribution.manifest.v2+json"
-	mutableTag           = "MUTABLE"
-	immutableTag         = "IMMUTABLE"
-	scanStatusComplete   = "COMPLETE"
-	digestHashFormatByte = 8
+	defaultMediaType       = "application/vnd.docker.distribution.manifest.v2+json"
+	mutableTag             = "MUTABLE"
+	immutableTag           = "IMMUTABLE"
+	immutableWithExclusion = "IMMUTABLE_WITH_EXCLUSION"
+	mutableWithExclusion   = "MUTABLE_WITH_EXCLUSION"
+	scanStatusComplete     = "COMPLETE"
+
+	encryptionAES256  = "AES256"
+	encryptionKMS     = "KMS"
+	encryptionKMSDSSE = "KMS_DSSE"
 )
 
 // Compile-time check that Mock implements driver.ContainerRegistry.
@@ -49,6 +57,20 @@ type Mock struct {
 	repos      *memstore.Store[*repoData]
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+	// events publishes image push/delete actions to the EventBridge default
+	// bus; inactive until wired by the provider.
+	events awsevents.Emitter
+
+	// Registry-level (not per-repository) state. These back the AWS ECR
+	// registry-scoped operations (replication, pull-through cache, registry
+	// scanning configuration, registry policy, account settings), all guarded by
+	// mu. They are plain fields rather than memstore.Store because the surface is
+	// small and singular per registry.
+	registryPolicy  string
+	replication     *driver.ReplicationConfiguration
+	pullThrough     map[string]*driver.PullThroughCacheRule
+	registryScan    *driver.RegistryScanningConfiguration
+	accountSettings map[string]string
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -56,30 +78,38 @@ func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
 }
 
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
+// emitPull records one image pull as the AWS/ECR RepositoryPullCount metric,
+// the only metric real ECR publishes (dimension RepositoryName). Real ECR has no
+// push-count metric, so pushes emit nothing.
+func (m *Mock) emitPull(repository string) {
 	if m.monitoring == nil {
 		return
 	}
 
 	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: "AWS/ECR", MetricName: metricName, Value: value, Unit: "Count",
-		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
+		Namespace: "AWS/ECR", MetricName: "RepositoryPullCount", Value: 1, Unit: "Count",
+		Dimensions: map[string]string{"RepositoryName": repository}, Timestamp: m.opts.Clock.Now(),
 	}})
 }
 
 // New creates a new ECR mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		repos: memstore.New[*repoData](),
-		opts:  opts,
+		repos:           memstore.New[*repoData](),
+		opts:            opts,
+		pullThrough:     make(map[string]*driver.PullThroughCacheRule),
+		accountSettings: make(map[string]string),
 	}
 }
 
 // CreateRepository creates a new ECR repository.
-func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
-	if cfg.Name == "" {
-		return nil, errors.New(errors.InvalidArgument, "repository name is required")
+func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, error) {
+	if err := validateRepositoryName(cfg.Name); err != nil {
+		return nil, err
 	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	if m.repos.Has(cfg.Name) {
 		return nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
@@ -90,15 +120,34 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 		mutability = mutableTag
 	}
 
+	if !validTagMutability(mutability) {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"invalid imageTagMutability %q; expected one of MUTABLE, IMMUTABLE, "+
+				"IMMUTABLE_WITH_EXCLUSION, MUTABLE_WITH_EXCLUSION", mutability)
+	}
+
 	tags := copyTags(cfg.Tags)
-	uri := fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com/%s", m.opts.AccountID, m.opts.Region, cfg.Name)
+	region := regionctx.RegionOr(ctx, m.opts.Region)
+	uri := fmt.Sprintf("%s.dkr.ecr.%s.amazonaws.com/%s", m.opts.AccountID, region, cfg.Name)
+	arn := fmt.Sprintf("arn:aws:ecr:%s:%s:repository/%s", region, m.opts.AccountID, cfg.Name)
+
+	encType, kmsKey, err := resolveEncryption(cfg.Encryption, region, m.opts.AccountID, cfg.Name)
+	if err != nil {
+		return nil, err
+	}
 
 	info := driver.Repository{
-		Name:       cfg.Name,
-		URI:        uri,
-		CreatedAt:  m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		Tags:       tags,
-		ImageCount: 0,
+		Name:               cfg.Name,
+		URI:                uri,
+		CreatedAt:          m.opts.Clock.Now().UTC().Format(time.RFC3339),
+		Tags:               tags,
+		ImageCount:         0,
+		Arn:                arn,
+		RegistryID:         m.opts.AccountID,
+		ImageTagMutability: mutability,
+		ScanOnPush:         cfg.ImageScanOnPush,
+		EncryptionType:     encType,
+		KmsKey:             kmsKey,
 	}
 
 	rd := &repoData{
@@ -116,8 +165,127 @@ func (m *Mock) CreateRepository(_ context.Context, cfg driver.RepositoryConfig) 
 	return &result, nil
 }
 
+// resolveEncryption validates and resolves a repository's encryption
+// configuration, matching AWS ECR defaults: an omitted encryptionType defaults
+// to AES256, and a KMS repository created without an explicit key is backed by
+// the account's default AWS-managed ECR key, whose ARN ECR then reports. Real
+// ECR always surfaces an encryptionConfiguration on every repository, so a
+// non-empty encryptionType is always returned.
+func resolveEncryption(enc *driver.EncryptionConfig, region, accountID, repo string) (encType, kmsKey string, err error) {
+	var (
+		reqType string
+		reqKey  string
+	)
+
+	if enc != nil {
+		reqType = enc.Type
+		reqKey = enc.KmsKey
+	}
+
+	switch reqType {
+	case "", encryptionAES256:
+		if reqKey != "" {
+			return "", "", errors.New(errors.InvalidArgument,
+				"kmsKey should not be specified with AES256 encryption")
+		}
+
+		return encryptionAES256, "", nil
+	case encryptionKMS, encryptionKMSDSSE:
+		if reqKey != "" {
+			return reqType, reqKey, nil
+		}
+
+		return reqType, defaultKMSKeyARN(region, accountID, repo), nil
+	default:
+		return "", "", errors.Newf(errors.InvalidArgument,
+			"invalid encryptionType %q; expected AES256, KMS, or KMS_DSSE", reqType)
+	}
+}
+
+// defaultKMSKeyARN synthesizes a stable ARN for the AWS-managed ECR key that
+// backs a KMS repository created without an explicit key. It is derived from the
+// repository name so every DescribeRepositories read reports the same value
+// (matching real ECR, which returns the resolved CMK ARN).
+func defaultKMSKeyARN(region, accountID, repo string) string {
+	sum := sha256.Sum256([]byte(region + accountID + repo))
+	id := fmt.Sprintf("%x-%x-%x-%x-%x", sum[0:4], sum[4:6], sum[6:8], sum[8:10], sum[10:16])
+
+	return fmt.Sprintf("arn:aws:kms:%s:%s:key/%s", region, accountID, id)
+}
+
+// validTagMutability reports whether v is one of ECR's four imageTagMutability
+// enum values. All four are accepted and round-tripped verbatim. The
+// _WITH_EXCLUSION variants pair with imageTagMutabilityExclusionFilters, an
+// exclusion-filter sub-surface the emulator does not model; a repository set to
+// one behaves like its base setting for push-time tag checks (checkTagMutability
+// treats anything other than IMMUTABLE as mutable). Anything outside the enum is
+// rejected with InvalidParameterException, matching real ECR.
+func validTagMutability(v string) bool {
+	switch v {
+	case mutableTag, immutableTag, immutableWithExclusion, mutableWithExclusion:
+		return true
+	default:
+		return false
+	}
+}
+
+// PutImageTagMutability updates a repository's image tag mutability setting.
+// This is AWS-specific (not part of the portable ContainerRegistry driver), so
+// the ECR wire handler reaches it via type assertion. The new value takes effect
+// immediately: it is read by checkTagMutability on subsequent pushes.
+func (m *Mock) PutImageTagMutability(
+	_ context.Context, repository, mutability string,
+) (*driver.Repository, error) {
+	if !validTagMutability(mutability) {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"invalid imageTagMutability %q; expected one of MUTABLE, IMMUTABLE, "+
+				"IMMUTABLE_WITH_EXCLUSION, MUTABLE_WITH_EXCLUSION", mutability)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+	}
+
+	rd.tagMutability = mutability
+	rd.info.ImageTagMutability = mutability
+
+	result := rd.info
+	result.ImageCount = rd.images.Len()
+
+	return &result, nil
+}
+
+// PutImageScanningConfiguration updates a repository's scan-on-push setting.
+// AWS-specific; reached by the ECR wire handler via type assertion.
+func (m *Mock) PutImageScanningConfiguration(
+	_ context.Context, repository string, scanOnPush bool,
+) (*driver.Repository, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+	}
+
+	rd.scanOnPush = scanOnPush
+	rd.info.ScanOnPush = scanOnPush
+
+	result := rd.info
+	result.ImageCount = rd.images.Len()
+
+	return &result, nil
+}
+
 // DeleteRepository deletes an ECR repository.
 func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "repository %q not found", name)
@@ -134,6 +302,9 @@ func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) erro
 
 // GetRepository retrieves information about an ECR repository.
 func (m *Mock) GetRepository(_ context.Context, name string) (*driver.Repository, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", name)
@@ -147,6 +318,9 @@ func (m *Mock) GetRepository(_ context.Context, name string) (*driver.Repository
 
 // ListRepositories lists all ECR repositories.
 func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	all := m.repos.All()
 	repos := make([]driver.Repository, 0, len(all))
 
@@ -159,8 +333,21 @@ func (m *Mock) ListRepositories(_ context.Context) ([]driver.Repository, error) 
 	return repos, nil
 }
 
-// PutImage pushes an image manifest to an ECR repository.
-func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+// PutImage pushes an image manifest to an ECR repository and publishes an
+// "ECR Image Action" PUSH event once the registry lock is released.
+func (m *Mock) PutImage(ctx context.Context, manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
+	img, err := m.putImage(manifest)
+	if err != nil {
+		return nil, err
+	}
+
+	m.emitImageAction(ctx, actionPush, manifest.Repository, img.Digest, manifest.Tag, img.MediaType)
+
+	return img, nil
+}
+
+// putImage is PutImage's locked core.
+func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -171,30 +358,16 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", manifest.Repository)
 	}
 
-	if err := checkTagMutability(rd, manifest.Tag); err != nil {
+	digest, err := resolveDigest(manifest)
+	if err != nil {
 		return nil, err
 	}
 
-	digest := resolveDigest(manifest, m.opts.Clock.Now())
-	now := m.opts.Clock.Now().UTC().Format(time.RFC3339)
-	mediaType := resolveMediaType(manifest.MediaType)
-
-	detail := driver.ImageDetail{
-		RegistryID: m.opts.AccountID,
-		Repository: manifest.Repository,
-		Digest:     digest,
-		Tags:       []string{manifest.Tag},
-		SizeBytes:  manifest.SizeBytes,
-		PushedAt:   now,
-		MediaType:  mediaType,
+	if err := checkTagMutability(rd, manifest.Tag, digest); err != nil {
+		return nil, err
 	}
 
-	img := &imageData{detail: detail, layers: manifest.Layers}
-	rd.images.Set(digest, img)
-
-	if manifest.Tag != "" {
-		updateTagIndex(rd, digest, manifest.Tag)
-	}
+	img := m.storeImage(rd, manifest, digest)
 
 	rd.info.ImageCount = rd.images.Len()
 
@@ -202,15 +375,61 @@ func (m *Mock) PutImage(_ context.Context, manifest *driver.ImageManifest) (*dri
 		autoScan(rd, digest, manifest.Repository, m.opts.Clock.Now())
 	}
 
-	m.emitMetric("ImagePushCount", 1, map[string]string{"RepositoryName": manifest.Repository})
-
-	result := detail
+	result := img.detail
 
 	return &result, nil
 }
 
-// GetImage retrieves image details by repository and reference.
+// storeImage adds or updates the image identified by digest. An image is
+// identified by its digest and carries a SET of tags: re-pushing the same
+// manifest under a new tag accumulates the tag onto the existing manifest
+// (preserving its original push time) rather than replacing it, and the tag is
+// moved off any other manifest that currently holds it.
+func (m *Mock) storeImage(rd *repoData, manifest *driver.ImageManifest, digest string) *imageData {
+	img, ok := rd.images.Get(digest)
+	if !ok {
+		img = &imageData{
+			detail: driver.ImageDetail{
+				RegistryID: m.opts.AccountID,
+				Repository: manifest.Repository,
+				Digest:     digest,
+				SizeBytes:  manifest.SizeBytes,
+				PushedAt:   m.opts.Clock.Now().UTC().Format(time.RFC3339),
+				MediaType:  resolveMediaType(manifest.MediaType),
+				Manifest:   manifest.Manifest,
+			},
+			layers: manifest.Layers,
+		}
+		rd.images.Set(digest, img)
+	}
+
+	if manifest.Tag != "" {
+		updateTagIndex(rd, digest, manifest.Tag)
+	}
+
+	return img
+}
+
+// GetImage retrieves image details by repository and reference. It is the
+// image-pull read, so it records one RepositoryPullCount, published after m.mu
+// is released, because a CloudWatch alarm on the metric can fan out (SNS ->
+// Lambda) into code that calls back into ECR.
 func (m *Mock) GetImage(_ context.Context, repository, reference string) (*driver.ImageDetail, error) {
+	result, err := m.lookupImage(repository, reference)
+	if err != nil {
+		return nil, err
+	}
+
+	m.emitPull(repository)
+
+	return result, nil
+}
+
+// lookupImage snapshots an image's details under m.mu.
+func (m *Mock) lookupImage(repository, reference string) (*driver.ImageDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -221,8 +440,6 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 		return nil, errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
 	}
 
-	m.emitMetric("ImagePullCount", 1, map[string]string{"RepositoryName": repository})
-
 	result := img.detail
 
 	return &result, nil
@@ -230,6 +447,9 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 
 // ListImages lists all images in an ECR repository.
 func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -245,26 +465,61 @@ func (m *Mock) ListImages(_ context.Context, repository string) ([]driver.ImageD
 	return images, nil
 }
 
-// DeleteImage deletes an image from an ECR repository by reference.
-func (m *Mock) DeleteImage(_ context.Context, repository, reference string) error {
+// DeleteImage deletes an image from an ECR repository by reference and
+// publishes an "ECR Image Action" DELETE event once the registry lock is
+// released.
+func (m *Mock) DeleteImage(ctx context.Context, repository, reference string) error {
+	deleted, err := m.deleteImage(repository, reference)
+	if err != nil {
+		return err
+	}
+
+	tag := ""
+	if reference != deleted.Digest {
+		tag = reference
+	}
+
+	m.emitImageAction(ctx, actionDelete, repository, deleted.Digest, tag, deleted.MediaType)
+
+	return nil
+}
+
+// deleteImage is DeleteImage's locked core. It returns the image the reference
+// resolved to, as it stood before the delete.
+func (m *Mock) deleteImage(repository, reference string) (driver.ImageDetail, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	rd, ok := m.repos.Get(repository)
 	if !ok {
-		return errors.Newf(errors.NotFound, "repository %q not found", repository)
+		return driver.ImageDetail{}, errors.Newf(errors.NotFound, "repository %q not found", repository)
 	}
 
 	img := findImage(rd, reference)
 	if img == nil {
-		return errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
+		return driver.ImageDetail{}, errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
+	}
+
+	resolved := img.detail
+
+	// A reference that resolves to the manifest digest deletes the whole image
+	// and all of its tags. A tag reference removes only that tag; the manifest
+	// survives while other tags remain, and is deleted only with its last tag.
+	if reference != img.detail.Digest {
+		remaining := removeTag(img.detail.Tags, reference)
+		if len(remaining) > 0 {
+			img.detail.Tags = remaining
+			rd.images.Set(img.detail.Digest, img)
+
+			return resolved, nil
+		}
 	}
 
 	rd.images.Delete(img.detail.Digest)
 	rd.scans.Delete(img.detail.Digest)
 	rd.info.ImageCount = rd.images.Len()
 
-	return nil
+	return resolved, nil
 }
 
 // TagImage adds a new tag to an existing image in an ECR repository.
@@ -286,7 +541,7 @@ func (m *Mock) TagImage(_ context.Context, repository, sourceRef, targetTag stri
 		return errors.Newf(errors.NotFound, "image %q not found in repository %q", sourceRef, repository)
 	}
 
-	if err := checkTagMutability(rd, targetTag); err != nil {
+	if err := checkTagMutability(rd, targetTag, img.detail.Digest); err != nil {
 		return err
 	}
 
@@ -298,6 +553,9 @@ func (m *Mock) TagImage(_ context.Context, repository, sourceRef, targetTag stri
 
 // PutLifecyclePolicy sets a lifecycle policy on an ECR repository.
 func (m *Mock) PutLifecyclePolicy(_ context.Context, repository string, policy driver.LifecyclePolicy) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -311,6 +569,9 @@ func (m *Mock) PutLifecyclePolicy(_ context.Context, repository string, policy d
 
 // GetLifecyclePolicy retrieves the lifecycle policy for an ECR repository.
 func (m *Mock) GetLifecyclePolicy(_ context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -325,8 +586,32 @@ func (m *Mock) GetLifecyclePolicy(_ context.Context, repository string) (*driver
 	return &result, nil
 }
 
+// DeleteLifecyclePolicy removes the lifecycle policy from an ECR repository and
+// returns the policy that was deleted.
+func (m *Mock) DeleteLifecyclePolicy(_ context.Context, repository string) (*driver.LifecyclePolicy, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+	}
+
+	if rd.policy == nil {
+		return nil, errors.Newf(errors.NotFound, "no lifecycle policy for repository %q", repository)
+	}
+
+	result := copyLifecyclePolicy(*rd.policy)
+	rd.policy = nil
+
+	return &result, nil
+}
+
 // EvaluateLifecyclePolicy evaluates the lifecycle policy and returns digests to expire.
 func (m *Mock) EvaluateLifecyclePolicy(_ context.Context, repository string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
@@ -336,19 +621,65 @@ func (m *Mock) EvaluateLifecyclePolicy(_ context.Context, repository string) ([]
 		return []string{}, nil
 	}
 
-	return evaluateRules(rd, m.opts.Clock.Now()), nil
+	results := previewRules(rd, rd.policy, m.opts.Clock.Now())
+	digests := make([]string, 0, len(results))
+
+	for _, res := range results {
+		digests = append(digests, res.Digest)
+	}
+
+	return digests, nil
+}
+
+// PreviewLifecyclePolicy evaluates a lifecycle policy against the
+// repository's current images and returns full per-image detail (digest,
+// tags, push time, and the priority of the rule that matched), the data
+// ECR's GetLifecyclePolicyPreview needs. When override is non-nil it is
+// evaluated instead of (without replacing) the repository's stored policy,
+// matching StartLifecyclePolicyPreview's optional lifecyclePolicyText
+// override.
+//
+// AWS-specific: StartLifecyclePolicyPreview/GetLifecyclePolicyPreview have no
+// equivalent in Azure ACR or GCP Artifact Registry, so this is not part of the
+// shared ContainerRegistry driver interface. The ECR wire handler reaches it
+// via type assertion, the same pattern used for PutImageTagMutability and
+// PutImageScanningConfiguration above.
+func (m *Mock) PreviewLifecyclePolicy(
+	_ context.Context, repository string, override *driver.LifecyclePolicy,
+) ([]driver.LifecyclePreviewResult, string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, "", apiErrf(excRepositoryNotFound, "repository %q not found", repository)
+	}
+
+	policy := rd.policy
+	if override != nil {
+		policy = override
+	}
+
+	if policy == nil {
+		return nil, "", apiErrf(excLifecyclePolicyNotFound, "no lifecycle policy for repository %q", repository)
+	}
+
+	return previewRules(rd, policy, m.opts.Clock.Now()), policy.Document, nil
 }
 
 // StartImageScan starts a vulnerability scan on an image in an ECR repository.
 func (m *Mock) StartImageScan(_ context.Context, repository, reference string) (*driver.ScanResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
-		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+		return nil, apiErrf(excRepositoryNotFound, "repository %q not found", repository)
 	}
 
 	img := findImage(rd, reference)
 	if img == nil {
-		return nil, errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
+		return nil, apiErrf(excImageNotFound, "image %q not found in repository %q", reference, repository)
 	}
 
 	scan := generateScanResult(repository, img.detail.Digest, m.opts.Clock.Now())
@@ -363,19 +694,23 @@ func (m *Mock) StartImageScan(_ context.Context, repository, reference string) (
 func (m *Mock) GetImageScanResults(
 	_ context.Context, repository, reference string,
 ) (*driver.ScanResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	rd, ok := m.repos.Get(repository)
 	if !ok {
-		return nil, errors.Newf(errors.NotFound, "repository %q not found", repository)
+		return nil, apiErrf(excRepositoryNotFound, "repository %q not found", repository)
 	}
 
 	img := findImage(rd, reference)
 	if img == nil {
-		return nil, errors.Newf(errors.NotFound, "image %q not found in repository %q", reference, repository)
+		return nil, apiErrf(excImageNotFound, "image %q not found in repository %q", reference, repository)
 	}
 
 	scan, ok := rd.scans.Get(img.detail.Digest)
 	if !ok {
-		return nil, errors.Newf(errors.NotFound, "no scan results for image %q in repository %q", reference, repository)
+		return nil, apiErrf(excScanNotFound,
+			"no scan results for image %q in repository %q", reference, repository)
 	}
 
 	result := *scan
@@ -403,38 +738,73 @@ func findImage(rd *repoData, reference string) *imageData {
 	return nil
 }
 
-// checkTagMutability validates that a tag can be overwritten.
-func checkTagMutability(rd *repoData, tag string) error {
-	if tag == "" || rd.tagMutability != immutableTag {
+// checkTagMutability validates that tag can be (re)assigned to digest.
+//
+// Real ECR distinguishes two cases when a tag is already in use:
+//   - the tag already points at this EXACT digest (a byte-identical re-push,
+//     or a redundant re-tag): this is ImageAlreadyExistsException regardless
+//     of the repository's tag mutability setting, since nothing would change.
+//   - the tag points at a DIFFERENT digest: this only fails, with
+//     ImageTagAlreadyExistsException, on an IMMUTABLE repository; a MUTABLE
+//     repository allows the tag to move.
+func checkTagMutability(rd *repoData, tag, digest string) error {
+	if tag == "" {
 		return nil
 	}
 
+	existing := digestForTag(rd, tag)
+	if existing == "" {
+		return nil
+	}
+
+	if existing == digest {
+		return apiErrExistsf(excImageAlreadyExists,
+			"image already exists with tag %q in repository", tag)
+	}
+
+	if rd.tagMutability != immutableTag {
+		return nil
+	}
+
+	return errors.Newf(
+		errors.FailedPrecondition,
+		"tag %q already exists and repository has IMMUTABLE tag mutability",
+		tag,
+	)
+}
+
+// digestForTag returns the digest of the image currently carrying tag, or ""
+// if no image in the repository has that tag.
+func digestForTag(rd *repoData, tag string) string {
 	all := rd.images.All()
-	for _, img := range all {
-		for _, t := range img.detail.Tags {
-			if t == tag {
-				return errors.Newf(
-					errors.FailedPrecondition,
-					"tag %q already exists and repository has IMMUTABLE tag mutability",
-					tag,
-				)
-			}
+	for digest, img := range all {
+		if hasTag(img.detail.Tags, tag) {
+			return digest
 		}
 	}
 
-	return nil
+	return ""
 }
 
-// resolveDigest generates a digest from the manifest if not provided.
-func resolveDigest(manifest *driver.ImageManifest, now time.Time) string {
-	if manifest.Digest != "" {
-		return manifest.Digest
+// resolveDigest returns the image digest. When the client supplies an explicit
+// imageDigest it is respected; otherwise the digest is content-addressed as the
+// full sha256 of the manifest bytes, so identical manifest content yields the
+// same 64-hex digest regardless of tag or push time (matching real ECR).
+// When both a manifest and a digest are sent, the digest must match the
+// manifest's sha256.
+func resolveDigest(manifest *driver.ImageManifest) (string, error) {
+	hash := fmt.Sprintf("sha256:%x", sha256.Sum256([]byte(manifest.Manifest)))
+
+	if manifest.Digest == "" {
+		return hash, nil
 	}
 
-	input := fmt.Sprintf("%s:%s:%s", manifest.Repository, manifest.Tag, now.String())
-	hash := sha256.Sum256([]byte(input))
+	if manifest.Manifest != "" && manifest.Digest != hash {
+		return "", apiErrInvalidf(excImageDigestDoesNotMatch,
+			"The image digest %s does not match the digest %s calculated for the manifest", manifest.Digest, hash)
+	}
 
-	return fmt.Sprintf("sha256:%x", hash[:digestHashFormatByte])
+	return manifest.Digest, nil
 }
 
 // updateTagIndex removes a tag from any existing image and adds it to the target digest.
@@ -489,34 +859,49 @@ func generateScanResult(repository, digest string, now time.Time) *driver.ScanRe
 	}
 }
 
-// evaluateRules applies lifecycle rules sorted by priority and returns digests to expire.
-func evaluateRules(rd *repoData, now time.Time) []string {
-	rules := rd.policy.Rules
-	sorted := make([]driver.LifecycleRule, len(rules))
-	copy(sorted, rules)
+// previewRules evaluates policy's rules in priority order against rd's images
+// and returns full detail for every image an "expire" action would remove.
+// Once an image matches a rule it is excluded from the pool considered by
+// lower-priority rules, matching real ECR: each image is expired by at most
+// one rule (the one with the lowest rulePriority that matches it), so a
+// broad low-priority rule never re-claims an image a narrower high-priority
+// rule already spared or expired.
+func previewRules(rd *repoData, policy *driver.LifecyclePolicy, now time.Time) []driver.LifecyclePreviewResult {
+	rules := make([]driver.LifecycleRule, len(policy.Rules))
+	copy(rules, policy.Rules)
 
-	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Priority < sorted[j].Priority })
+	sort.Slice(rules, func(i, j int) bool { return rules[i].Priority < rules[j].Priority })
 
-	expired := make(map[string]bool)
+	claimed := make(map[string]bool)
 
-	for idx := range sorted {
-		digests := evaluateSingleRule(rd, &sorted[idx], now)
-		for _, d := range digests {
-			expired[d] = true
+	var results []driver.LifecyclePreviewResult
+
+	for idx := range rules {
+		rule := &rules[idx]
+		for _, digest := range matchingDigestsForRule(rd, rule, claimed, now) {
+			claimed[digest] = true
+
+			img, ok := rd.images.Get(digest)
+			if !ok {
+				continue
+			}
+
+			results = append(results, driver.LifecyclePreviewResult{
+				Digest:              digest,
+				Tags:                append([]string(nil), img.detail.Tags...),
+				PushedAt:            img.detail.PushedAt,
+				AppliedRulePriority: rule.Priority,
+			})
 		}
 	}
 
-	result := make([]string, 0, len(expired))
-	for d := range expired {
-		result = append(result, d)
-	}
-
-	return result
+	return results
 }
 
-// evaluateSingleRule evaluates one lifecycle rule and returns matching digests.
-func evaluateSingleRule(rd *repoData, rule *driver.LifecycleRule, now time.Time) []string {
-	images := collectMatchingImages(rd, rule)
+// matchingDigestsForRule returns the digests a single rule would expire,
+// excluding any digest already claimed by a higher-priority rule.
+func matchingDigestsForRule(rd *repoData, rule *driver.LifecycleRule, claimed map[string]bool, now time.Time) []string {
+	images := collectMatchingImages(rd, rule, claimed)
 
 	sort.Slice(images, func(i, j int) bool { return images[i].detail.PushedAt < images[j].detail.PushedAt })
 
@@ -530,13 +915,18 @@ func evaluateSingleRule(rd *repoData, rule *driver.LifecycleRule, now time.Time)
 	}
 }
 
-// collectMatchingImages returns images matching the rule's tag status and pattern.
-func collectMatchingImages(rd *repoData, rule *driver.LifecycleRule) []*imageData {
+// collectMatchingImages returns images matching the rule's tag status and
+// pattern, excluding any digest already claimed by a higher-priority rule.
+func collectMatchingImages(rd *repoData, rule *driver.LifecycleRule, claimed map[string]bool) []*imageData {
 	all := rd.images.All()
 
 	var matched []*imageData
 
-	for _, img := range all {
+	for digest, img := range all {
+		if claimed[digest] {
+			continue
+		}
+
 		if matchesTagRule(img, rule) {
 			matched = append(matched, img)
 		}
@@ -551,10 +941,39 @@ func matchesTagRule(img *imageData, rule *driver.LifecycleRule) bool {
 	case "untagged":
 		return len(img.detail.Tags) == 0
 	case "tagged":
-		return len(img.detail.Tags) > 0 && matchTagPattern(img.detail.Tags, rule.TagPattern)
+		return len(img.detail.Tags) > 0 && matchesTagSelection(img.detail.Tags, rule)
 	default: // "any"
 		return true
 	}
+}
+
+// matchesTagSelection reports whether any of the image's tags satisfies the
+// rule's tag selection: real ECR's selection.tagPatternList (glob patterns)
+// and selection.tagPrefixList (literal prefixes) are matched against ANY tag
+// on the image, and an image matches the rule if it satisfies ANY entry in
+// EITHER list. Using only the first entry of either list, as an earlier
+// version of this function did, would silently ignore the remaining
+// prefixes/patterns a caller configured. TagPattern is the legacy single-glob
+// field still used by Azure ACR/GCP Artifact Registry, kept as a fallback for
+// a rule with no list populated.
+func matchesTagSelection(tags []string, rule *driver.LifecycleRule) bool {
+	if len(rule.TagPatternList) == 0 && len(rule.TagPrefixList) == 0 {
+		return matchTagPattern(tags, rule.TagPattern)
+	}
+
+	for _, pattern := range rule.TagPatternList {
+		if matchTagPattern(tags, pattern) {
+			return true
+		}
+	}
+
+	for _, prefix := range rule.TagPrefixList {
+		if matchTagPrefix(tags, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // matchTagPattern checks if any tag matches the given glob pattern.
@@ -565,6 +984,22 @@ func matchTagPattern(tags []string, pattern string) bool {
 
 	for _, tag := range tags {
 		if matched, err := path.Match(pattern, tag); err == nil && matched {
+			return true
+		}
+	}
+
+	return false
+}
+
+// matchTagPrefix checks if any tag begins with the given literal prefix,
+// matching ECR's tagPrefixList semantics (a plain string prefix, not a glob).
+func matchTagPrefix(tags []string, prefix string) bool {
+	if prefix == "" {
+		return true
+	}
+
+	for _, tag := range tags {
+		if strings.HasPrefix(tag, prefix) {
 			return true
 		}
 	}
@@ -627,9 +1062,14 @@ func copyTags(src map[string]string) map[string]string {
 
 func copyLifecyclePolicy(p driver.LifecyclePolicy) driver.LifecyclePolicy {
 	rules := make([]driver.LifecycleRule, len(p.Rules))
-	copy(rules, p.Rules)
 
-	return driver.LifecyclePolicy{Rules: rules}
+	for i := range p.Rules {
+		rules[i] = p.Rules[i]
+		rules[i].TagPatternList = append([]string(nil), p.Rules[i].TagPatternList...)
+		rules[i].TagPrefixList = append([]string(nil), p.Rules[i].TagPrefixList...)
+	}
+
+	return driver.LifecyclePolicy{Rules: rules, Document: p.Document}
 }
 
 func removeTag(tags []string, tag string) []string {

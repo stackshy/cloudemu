@@ -1,6 +1,7 @@
 package sql
 
 import (
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -20,11 +21,14 @@ type armServer struct {
 }
 
 type armServerProps struct {
-	AdministratorLogin         string `json:"administratorLogin,omitempty"`
-	AdministratorLoginPassword string `json:"administratorLoginPassword,omitempty"`
-	Version                    string `json:"version,omitempty"`
-	State                      string `json:"state,omitempty"`
-	FullyQualifiedDomainName   string `json:"fullyQualifiedDomainName,omitempty"`
+	AdministratorLogin            string `json:"administratorLogin,omitempty"`
+	AdministratorLoginPassword    string `json:"administratorLoginPassword,omitempty"`
+	Version                       string `json:"version,omitempty"`
+	State                         string `json:"state,omitempty"`
+	FullyQualifiedDomainName      string `json:"fullyQualifiedDomainName,omitempty"`
+	MinimalTLSVersion             string `json:"minimalTlsVersion,omitempty"`
+	PublicNetworkAccess           string `json:"publicNetworkAccess,omitempty"`
+	RestrictOutboundNetworkAccess string `json:"restrictOutboundNetworkAccess,omitempty"`
 }
 
 // armDatabase is the JSON shape Azure ARM expects for
@@ -42,21 +46,29 @@ type armDatabase struct {
 type armSKU struct {
 	Name     string `json:"name,omitempty"`
 	Tier     string `json:"tier,omitempty"`
+	Family   string `json:"family,omitempty"`
 	Capacity int    `json:"capacity,omitempty"`
 }
 
 type armDatabaseProps struct {
-	Status                      string  `json:"status,omitempty"`
-	CreateMode                  string  `json:"createMode,omitempty"`
-	SourceDatabaseID            string  `json:"sourceDatabaseId,omitempty"`
-	RestorePointInTime          string  `json:"restorePointInTime,omitempty"`
-	MaxSizeBytes                int64   `json:"maxSizeBytes,omitempty"`
-	Collation                   string  `json:"collation,omitempty"`
-	DatabaseID                  string  `json:"databaseId,omitempty"`
-	CurrentServiceObjectiveName string  `json:"currentServiceObjectiveName,omitempty"`
-	CurrentSKU                  *armSKU `json:"currentSku,omitempty"`
-	ZoneRedundant               *bool   `json:"zoneRedundant,omitempty"`
-	ElasticPoolID               string  `json:"elasticPoolId,omitempty"`
+	Status                           string  `json:"status,omitempty"`
+	CreateMode                       string  `json:"createMode,omitempty"`
+	SourceDatabaseID                 string  `json:"sourceDatabaseId,omitempty"`
+	RestorePointInTime               string  `json:"restorePointInTime,omitempty"`
+	MaxSizeBytes                     int64   `json:"maxSizeBytes,omitempty"`
+	Collation                        string  `json:"collation,omitempty"`
+	DatabaseID                       string  `json:"databaseId,omitempty"`
+	CurrentServiceObjectiveName      string  `json:"currentServiceObjectiveName,omitempty"`
+	CurrentSKU                       *armSKU `json:"currentSku,omitempty"`
+	ReadScale                        string  `json:"readScale,omitempty"`
+	RequestedBackupStorageRedundancy string  `json:"requestedBackupStorageRedundancy,omitempty"`
+	CurrentBackupStorageRedundancy   string  `json:"currentBackupStorageRedundancy,omitempty"`
+	ZoneRedundant                    *bool   `json:"zoneRedundant,omitempty"`
+	// ElasticPoolID is a pointer (not a plain string) so a PATCH can distinguish
+	// an omitted field from an explicit "": real Azure SQL removes a database
+	// from its elastic pool when elasticPoolId is set to "" in the request body,
+	// which must not be conflated with the field being absent (leave unchanged).
+	ElasticPoolID *string `json:"elasticPoolId,omitempty"`
 }
 
 // armList is the ARM list-response envelope.
@@ -68,17 +80,19 @@ type armList[T any] struct {
 // toARMServer converts a portable Cluster (logical server) to ARM JSON.
 func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string) armServer {
 	return armServer{
-		ID:   armServerID(subscription, resourceGroup, cluster.ID),
-		Name: cluster.ID,
-		Type: providerName + "/servers",
-		// Region is stashed in SubnetGroupName by the provider.
-		Location: cluster.SubnetGroupName,
+		ID:       armServerID(subscription, resourceGroup, cluster.ID),
+		Name:     cluster.ID,
+		Type:     providerName + "/servers",
+		Location: cluster.Location,
 		Tags:     cluster.Tags,
 		Properties: &armServerProps{
-			AdministratorLogin:       cluster.MasterUsername,
-			Version:                  cluster.EngineVersion,
-			State:                    "Ready",
-			FullyQualifiedDomainName: cluster.Endpoint,
+			AdministratorLogin:            cluster.MasterUsername,
+			Version:                       cluster.EngineVersion,
+			State:                         "Ready",
+			FullyQualifiedDomainName:      cluster.Endpoint,
+			MinimalTLSVersion:             cluster.MinimalTLSVersion,
+			PublicNetworkAccess:           cluster.PublicNetworkAccess,
+			RestrictOutboundNetworkAccess: cluster.RestrictOutboundNetworkAccess,
 		},
 	}
 }
@@ -86,23 +100,73 @@ func toARMServer(cluster *rdsdriver.Cluster, subscription, resourceGroup string)
 // toARMDatabase converts a portable Database (Databases capability) to ARM JSON.
 // SKU.name plus properties.currentSku / zoneRedundant are echoed so SKU/tier
 // and HA are observable to both the armsql SDK and Resource Graph discovery.
-func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath) armDatabase {
+//
+// status is the transient ARM status (Creating / Scaling) reported while a
+// create/update settle window is active; empty means the database has settled,
+// so read responses report the terminal Online.
+func toARMDatabase(db *rdsdriver.Database, rp *azurearm.ResourcePath, status string) armDatabase {
 	zoneRedundant := db.ZoneRedundant
 
+	if status == "" {
+		status = dbStatusOnline
+	}
+
+	// Echo elasticPoolId only when the database is actually in a pool, matching
+	// the historical omitempty-on-empty-string behavior: a standalone database's
+	// response carries no elasticPoolId field at all.
+	var elasticPoolID *string
+	if db.ElasticPoolID != "" {
+		elasticPoolID = &db.ElasticPoolID
+	}
+
+	sku := databaseSKU(db)
+
 	return armDatabase{
-		ID:   armDatabaseID(rp.Subscription, rp.ResourceGroup, db.Server, db.Name),
-		Name: db.Name,
-		Type: providerName + "/servers/databases",
-		SKU:  &armSKU{Name: db.SKUName, Tier: db.SKUTier},
+		ID:       armDatabaseID(rp.Subscription, rp.ResourceGroup, db.Server, db.Name),
+		Name:     db.Name,
+		Type:     providerName + "/servers/databases",
+		Location: db.Location,
+		Tags:     db.Tags,
+		SKU:      sku,
 		Properties: &armDatabaseProps{
-			Status:                      dbStatusOnline,
-			Collation:                   db.Collation,
-			DatabaseID:                  db.ARN,
-			CurrentServiceObjectiveName: db.SKUName,
-			CurrentSKU:                  &armSKU{Name: db.SKUName, Tier: db.SKUTier},
-			ZoneRedundant:               &zoneRedundant,
+			Status:                           status,
+			Collation:                        db.Collation,
+			DatabaseID:                       databaseGUID(db),
+			CurrentServiceObjectiveName:      db.SKUName,
+			CurrentSKU:                       databaseSKU(db),
+			MaxSizeBytes:                     db.MaxSizeBytes,
+			ReadScale:                        db.ReadScale,
+			RequestedBackupStorageRedundancy: db.BackupStorageRedundancy,
+			CurrentBackupStorageRedundancy:   db.BackupStorageRedundancy,
+			ZoneRedundant:                    &zoneRedundant,
+			ElasticPoolID:                    elasticPoolID,
 		},
 	}
+}
+
+// databaseSKU builds the ARM sku object for a database. The stored tier and
+// capacity are name-authoritative (set on create/update by the provider); the
+// hardware family (Gen5, Fsv2, …) is not stored, so it is derived from the sku
+// name here: real Azure reports family for vCore databases and omits it for the
+// DTU model.
+func databaseSKU(db *rdsdriver.Database) *armSKU {
+	_, family, _ := rdsdriver.ParseAzureSQLSKU(db.SKUName)
+
+	return &armSKU{
+		Name:     db.SKUName,
+		Tier:     db.SKUTier,
+		Family:   family,
+		Capacity: db.SKUCapacity,
+	}
+}
+
+// databaseGUID derives the stable, GUID-shaped databaseId Azure reports for a
+// database. Real Azure's databaseId is an intrinsic GUID, not a resource path,
+// so it is seeded from the database's server/name (stable across reads,
+// distinct per database) rather than reusing db.ARN, whose region-based ARN
+// leaks us-east-1 into the value.
+func databaseGUID(db *rdsdriver.Database) string {
+	return idgen.SyntheticGUID(db.Server + "/" + db.Name)
 }
 
 func armServerID(subscription, resourceGroup, server string) string {

@@ -1,13 +1,14 @@
 package bigtable
 
 import (
-	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
 
 	bt "google.golang.org/api/bigtableadmin/v2"
+	"google.golang.org/api/googleapi"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
 )
 
@@ -189,6 +190,43 @@ func fromWireAppProfile(parent, id string, a *bt.AppProfile) btdriver.CreateAppP
 	return cfg
 }
 
+// mergeAppProfileConfig overlays the fields named by mask (from body) onto the
+// current app profile, returning an update config in which every unmasked field
+// keeps its current value. Routing is treated as one unit: any routing path in
+// the mask replaces the whole routing policy from the body.
+func mergeAppProfileConfig(
+	parent, id string, cur *btdriver.AppProfile, body *bt.AppProfile, mask *fieldMask,
+) btdriver.CreateAppProfileConfig {
+	cfg := btdriver.CreateAppProfileConfig{
+		Parent:                   parent,
+		AppProfileID:             id,
+		Description:              cur.Description,
+		MultiClusterRoutingAny:   cur.MultiClusterRoutingAny,
+		MultiClusterClusterIDs:   cur.MultiClusterClusterIDs,
+		SingleClusterID:          cur.SingleClusterID,
+		AllowTransactionalWrites: cur.AllowTransactionalWrites,
+		Priority:                 cur.Priority,
+	}
+
+	if mask.has("description") {
+		cfg.Description = body.Description
+	}
+
+	if mask.contains("routing") {
+		b := fromWireAppProfile(parent, id, body)
+		cfg.MultiClusterRoutingAny = b.MultiClusterRoutingAny
+		cfg.MultiClusterClusterIDs = b.MultiClusterClusterIDs
+		cfg.SingleClusterID = b.SingleClusterID
+		cfg.AllowTransactionalWrites = b.AllowTransactionalWrites
+	}
+
+	if mask.contains("priority") || mask.contains("isolation") {
+		cfg.Priority = body.Priority
+	}
+
+	return cfg
+}
+
 func toWireBackup(b *btdriver.Backup) *bt.Backup {
 	out := &bt.Backup{
 		Name: b.Name, SourceTable: b.SourceTable, SourceBackup: b.SourceBackup,
@@ -227,23 +265,42 @@ func fromWirePolicy(p *bt.Policy) btdriver.Policy {
 	return out
 }
 
-// doneOp builds a completed LRO carrying the resulting resource as its response.
+// doneOp builds a completed LRO carrying the resulting resource as a typed Any
+// response, so a GAPIC op.Wait() can decode it.
 func doneOp(op *btdriver.Operation, response any) *bt.Operation {
 	out := &bt.Operation{Name: op.Name, Done: true}
-	if response != nil {
-		out.Response = mustRawJSON(response)
+
+	typeURL := responseTypeURL(response)
+	if typeURL == "" {
+		return out
+	}
+
+	if raw, err := gcprest.TypedAny(response, typeURL); err == nil {
+		out.Response = googleapi.RawMessage(raw)
 	}
 
 	return out
 }
 
-func mustRawJSON(v any) []byte {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return []byte("{}")
-	}
+// responseTypeURL is the google.bigtable.admin.v2 Any type URL of a wire
+// resource, or "" for anything else.
+func responseTypeURL(response any) string {
+	const prefix = "type.googleapis.com/google.bigtable.admin.v2."
 
-	return raw
+	switch response.(type) {
+	case *bt.Instance:
+		return prefix + "Instance"
+	case *bt.Cluster:
+		return prefix + "Cluster"
+	case *bt.Table:
+		return prefix + "Table"
+	case *bt.AppProfile:
+		return prefix + "AppProfile"
+	case *bt.Backup:
+		return prefix + "Backup"
+	default:
+		return ""
+	}
 }
 
 // lastSegment returns the final path segment of a resource name.

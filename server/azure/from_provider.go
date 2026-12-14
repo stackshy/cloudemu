@@ -1,8 +1,9 @@
 package azure
 
 import (
+	"net/http"
+
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
-	"github.com/stackshy/cloudemu/v2/server"
 )
 
 // DriversFrom builds a Drivers bundle from a fully-constructed Azure provider,
@@ -23,29 +24,63 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		Images:          p.VirtualMachines,
 		SSHPublicKeys:   p.VirtualMachines,
 
-		BlobStorage:      p.BlobStorage,
-		QueueStorage:     p.QueueStorage,
-		TableStorage:     p.TableStorage,
-		CosmosDB:         p.CosmosDB,
-		ManagedCassandra: p.ManagedCassandra,
-		CosmosPostgreSQL: p.CosmosPostgreSQL,
-		Network:          p.VNet,
-		Monitor:          p.Monitor,
-		Functions:        p.Functions,
-		ServiceBus:       p.ServiceBus,
-		SQL:              p.SQL,
-		PostgresFlex:     p.PostgresFlex,
-		MySQLFlex:        p.MySQLFlex,
-		AKS:              p.AKS,
-		ARO:              p.ARO,
-		IAM:              p.IAM,
-		ACR:              p.ACR,
-		KeyVault:         p.KeyVault,
-		DNS:              p.DNS,
-		LB:               p.LB,
-		EventGrid:        p.EventGrid,
-		LogAnalytics:     p.LogAnalytics,
-		Cache:            p.Cache,
+		BlobStorage:        p.BlobStorage,
+		QueueStorage:       p.QueueStorage,
+		TableStorage:       p.TableStorage,
+		CosmosDB:           p.CosmosDB,
+		ManagedCassandra:   p.ManagedCassandra,
+		CosmosPostgreSQL:   p.CosmosPostgreSQL,
+		Network:            p.VNet,
+		Monitor:            p.Monitor,
+		Functions:          p.Functions,
+		ServiceBus:         p.ServiceBus,
+		SQL:                p.SQL,
+		PostgresFlex:       p.PostgresFlex,
+		MySQLFlex:          p.MySQLFlex,
+		AKS:                p.AKS,
+		ARO:                p.ARO,
+		ManagedIdentity:    p.ManagedIdentity,
+		LoadTesting:        p.LoadTesting,
+		SignalR:            p.SignalR,
+		WebPubSub:          p.WebPubSub,
+		Communication:      p.Communication,
+		DigitalTwins:       p.DigitalTwins,
+		ManagedGrafana:     p.ManagedGrafana,
+		AppInsights:        p.AppInsights,
+		ManagementLocks:    p.ManagementLocks,
+		ARMDeployments:     p.ARMDeployments,
+		ScopeTags:          p.ScopeTags,
+		DevCenter:          p.DevCenter,
+		Purview:            p.Purview,
+		ChaosStudio:        p.ChaosStudio,
+		ElasticSan:         p.ElasticSan,
+		ManagedLustre:      p.ManagedLustre,
+		AppConfiguration:   p.AppConfiguration,
+		RedisEnterprise:    p.RedisEnterprise,
+		HealthcareApis:     p.HealthcareApis,
+		MongoCluster:       p.MongoCluster,
+		Batch:              p.Batch,
+		StreamAnalytics:    p.StreamAnalytics,
+		RecoveryServices:   p.RecoveryServices,
+		IoTHub:             p.IoTHub,
+		APIManagement:      p.APIManagement,
+		Logic:              p.Logic,
+		SQLVirtualMachine:  p.SQLVirtualMachine,
+		ContainerApps:      p.ContainerApps,
+		IAM:                p.IAM,
+		ACR:                p.ACR,
+		ContainerInstances: p.ContainerInstances,
+		KeyVault:           p.KeyVault,
+		DNS:                p.DNS,
+		LB:                 p.LB,
+		AppGateway:         p.AppGateway,
+		Firewall:           p.Firewall,
+		Bastion:            p.Bastion,
+		FrontDoor:          p.FrontDoor,
+		PrivateDNS:         p.PrivateDNS,
+		EventGrid:          p.EventGrid,
+		LogAnalytics:       p.LogAnalytics,
+		Cache:              p.Cache,
 
 		NotificationHubs: p.NotificationHubs,
 
@@ -54,6 +89,8 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		// register the workspace data-plane handlers.
 		Databricks:          p.Databricks,
 		DatabricksDataPlane: p.Databricks,
+
+		DataFactory: p.DataFactory,
 
 		// Azure AI mock satisfies CognitiveServices, MachineLearning and the
 		// inference/Assistants data plane.
@@ -70,13 +107,16 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		// server has no shared cluster by default.
 		K8sAPI: nil, // injected by the caller when a shared cluster is desired
 
+		ResourceGroups:    p.ResourceGroups,
+		PropertyOverlay:   p.PropertyOverlay,
 		ResourceDiscovery: p.ResourceDiscovery,
 		SubscriptionID:    p.SubscriptionID,
+		EnforceAuth:       p.EnforceAuth,
 	}
 }
 
 // NewFromProvider builds a ready-to-serve Azure server from a fully-constructed
 // provider, wiring every driver via DriversFrom.
-func NewFromProvider(p *azureprovider.Provider) *server.Server {
+func NewFromProvider(p *azureprovider.Provider) http.Handler {
 	return New(DriversFrom(p))
 }

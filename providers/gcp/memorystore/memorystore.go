@@ -4,6 +4,7 @@ package memorystore
 import (
 	"context"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"path"
 	"strconv"
@@ -13,12 +14,40 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
+	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-const defaultRedisPort = 6379
+const (
+	defaultRedisPort = 6379
+
+	// Real Memorystore Redis instance states (Instance.state enum). The mock
+	// stores the terminal READY and overlays the transient states via settle.
+	stateCreating = "CREATING"
+	stateReady    = "READY"
+	stateUpdating = "UPDATING"
+)
+
+// privateHostIP derives a deterministic private IPv4 in the 10/8 block for a
+// Memorystore instance's exposed Redis endpoint. Real Memorystore hands clients
+// a private IP from the reserved /29 range (never a public hostname); the octets
+// are derived from the instance name so Get/List report a stable address. Host
+// is placed at the .3 offset of a /29 block, mirroring GCP's allocation.
+func privateHostIP(name string) string {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(name))
+	sum := h.Sum32()
+
+	const octetMask = 0xFF
+
+	second := (sum >> 16) & octetMask
+	third := (sum >> 8) & octetMask
+
+	return fmt.Sprintf("10.%d.%d.3", second, third)
+}
 
 // Compile-time check that Mock implements driver.Cache.
 var _ driver.Cache = (*Mock)(nil)
@@ -36,7 +65,15 @@ type cacheData struct {
 
 // Mock is an in-memory mock implementation of GCP Memorystore.
 type Mock struct {
-	caches     *memstore.Store[*cacheData]
+	caches *memstore.Store[*cacheData]
+
+	// instSettle overlays a transient CREATING / UPDATING window (keyed by the
+	// instance self-link) over an instance's stored READY status so create/update
+	// report the real GCP intermediate state before settling. It is a no-op
+	// unless config.Options.AsyncSettle is set (SettleDuration returns 0 →
+	// inactive window → historical synchronous behavior). The Set has its own lock.
+	instSettle *settle.Set
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 }
@@ -57,7 +94,7 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 			Namespace:  "redis.googleapis.com",
 			MetricName: metricName,
 			Value:      value,
-			Unit:       "None",
+			Unit:       "1", // every metric here is a count, unit "1" in Cloud Monitoring
 			Dimensions: dims,
 			Timestamp:  m.opts.Clock.Now(),
 		},
@@ -67,13 +104,21 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 // New creates a new Memorystore mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		caches: memstore.New[*cacheData](),
-		opts:   opts,
+		caches:     memstore.New[*cacheData](),
+		instSettle: settle.NewSet(),
+		opts:       opts,
 	}
 }
 
+// settleStatus overlays an instance's settle window (if any, keyed by self-link)
+// onto its stored terminal status: the transient value while the window is
+// active and unelapsed, otherwise final. Absent window → final.
+func (m *Mock) settleStatus(selfLink, final string) string {
+	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
+}
+
 // CreateCache creates a new Memorystore instance.
-func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
@@ -93,7 +138,7 @@ func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	}
 
 	selfLink := idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
-	endpoint := fmt.Sprintf("%s.redis.%s.gcp.cloud:%d", cfg.Name, m.opts.Region, defaultRedisPort)
+	endpoint := fmt.Sprintf("%s:%d", privateHostIP(cfg.Name), defaultRedisPort)
 
 	tags := make(map[string]string, len(cfg.Tags))
 	for k, v := range cfg.Tags {
@@ -105,10 +150,16 @@ func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 		Scope:     cfg.Scope,
 		NodeType:  nodeType,
 		Engine:    engine,
-		Status:    "READY",
+		Status:    stateReady,
 		Endpoint:  endpoint,
 		CreatedAt: m.opts.Clock.Now().UTC().Format(time.RFC3339),
 		Tags:      tags,
+	}
+
+	// Opt-in: back the cache with a real Redis, replacing the synthetic endpoint
+	// with the real host:port a client connects to.
+	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+		return nil, err
 	}
 
 	cd := &cacheData{
@@ -118,16 +169,33 @@ func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 
 	m.caches.Set(cfg.Name, cd)
 
+	// Under AsyncSettle a fresh instance reports CREATING until the window
+	// elapses, matching real Memorystore (instances.create → CREATING → READY).
+	// With the default (AsyncSettle off) SettleDuration is 0 → inactive window →
+	// READY immediately, so nothing changes for existing callers.
+	m.instSettle.Begin(selfLink, stateCreating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultCacheSettle))
+
 	result := info
+	result.Status = m.settleStatus(selfLink, result.Status)
 
 	return &result, nil
 }
 
 // DeleteCache deletes a Memorystore instance by name.
-func (m *Mock) DeleteCache(_ context.Context, name string) error {
-	if !m.caches.Delete(name) {
+func (m *Mock) DeleteCache(ctx context.Context, name string) error {
+	cd, ok := m.caches.Get(name)
+	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
+
+	// Tear down the real cache server backing the instance, if any.
+	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info); err != nil {
+		return err
+	}
+
+	m.caches.Delete(name)
+	m.instSettle.Clear(cd.info.Name)
 
 	return nil
 }
@@ -140,6 +208,7 @@ func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, erro
 	}
 
 	result := cd.info
+	result.Status = m.settleStatus(cd.info.Name, result.Status)
 
 	return &result, nil
 }
@@ -153,13 +222,16 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 		if !cd.info.Scope.Matches(filter) {
 			continue
 		}
-		caches = append(caches, cd.info)
+
+		info := cd.info
+		info.Status = m.settleStatus(cd.info.Name, info.Status)
+		caches = append(caches, info)
 	}
 
 	return caches, nil
 }
 
-// UpdateCache replaces the mutable fields of an existing cache — ARM
+// UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
@@ -180,7 +252,14 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 
 	m.caches.Set(cfg.Name, cd)
 
+	// Under AsyncSettle an updated instance briefly reports UPDATING before
+	// settling back to READY, matching real Memorystore (instances.patch →
+	// UPDATING → READY); a no-op when settle is off.
+	m.instSettle.Begin(cd.info.Name, stateUpdating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
+
 	result := cd.info
+	result.Status = m.settleStatus(cd.info.Name, result.Status)
 
 	return &result, nil
 }

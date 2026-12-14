@@ -17,8 +17,24 @@ import (
 
 const timeFormat = "2006-01-02T15:04:05Z"
 
+// defaultMaxSessionDuration is the AWS default (1 hour) for a role's session
+// duration when the create request does not specify one.
+const defaultMaxSessionDuration = 3600
+
 // Compile-time check that Mock implements driver.IAM.
 var _ driver.IAM = (*Mock)(nil)
+
+// Compile-time check that Mock implements the optional access-key resolver used
+// by the AWS SigV4 authentication gate.
+var _ driver.AccessKeyResolver = (*Mock)(nil)
+
+// Compile-time check that Mock implements the optional access-key importer the
+// seed fixtures use to bootstrap the first IAM user.
+var _ driver.AccessKeyImporter = (*Mock)(nil)
+
+// Compile-time check that Mock implements the optional policy inspector used by
+// the AWS IAM authorization gate.
+var _ driver.PolicyInspector = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the AWS IAM service.
 type Mock struct {
@@ -28,22 +44,30 @@ type Mock struct {
 	groups           *memstore.Store[*groupData]
 	accessKeys       *memstore.Store[*accessKeyData]
 	instanceProfiles *memstore.Store[*driver.InstanceProfileInfo]
+	mfaDevices       *memstore.Store[*mfaDeviceData]
 
-	mu           sync.RWMutex
-	userPolicies map[string]map[string]bool // userName -> set of policy ARNs
-	rolePolicies map[string]map[string]bool // roleName -> set of policy ARNs
-	groupUsers   map[string]map[string]bool // groupName -> set of userNames
+	mu            sync.RWMutex
+	userPolicies  map[string]map[string]bool // userName -> set of managed policy ARNs
+	rolePolicies  map[string]map[string]bool // roleName -> set of managed policy ARNs
+	groupPolicies map[string]map[string]bool // groupName -> set of managed policy ARNs
+	groupUsers    map[string]map[string]bool // groupName -> set of userNames
+
+	userInlinePolicies  map[string]map[string]string // userName -> policyName -> document
+	groupInlinePolicies map[string]map[string]string // groupName -> policyName -> document
+
+	passwordPolicy *driver.PasswordPolicy // nil until UpdateAccountPasswordPolicy is called
 
 	opts *config.Options
 }
 
 type userData struct {
-	Name      string
-	ID        string
-	ARN       string
-	Path      string
-	Tags      map[string]string
-	CreatedAt string
+	Name                string
+	ID                  string
+	ARN                 string
+	Path                string
+	Tags                map[string]string
+	CreatedAt           string
+	permissionsBoundary string // ARN of the permissions-boundary policy, if any
 }
 
 type roleData struct {
@@ -51,9 +75,16 @@ type roleData struct {
 	ID                  string
 	ARN                 string
 	Path                string
+	Description         string
 	AssumeRolePolicyDoc string
+	// TrustPrincipalIDs maps each user or role ARN the trust policy names to
+	// the unique id it resolved to when the policy was saved.
+	TrustPrincipalIDs   map[string]string
+	MaxSessionDuration  int
+	CreatedAt           string
 	Tags                map[string]string
 	inlinePolicies      map[string]string // policyName -> policy document JSON
+	permissionsBoundary string            // ARN of the permissions-boundary policy, if any
 }
 
 type policyData struct {
@@ -76,6 +107,7 @@ type policyVersionData struct {
 
 type groupData struct {
 	Name      string
+	ID        string
 	ARN       string
 	Path      string
 	CreatedAt string
@@ -92,16 +124,20 @@ type accessKeyData struct {
 // New creates a new IAM mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		users:            memstore.New[*userData](),
-		roles:            memstore.New[*roleData](),
-		policies:         memstore.New[*policyData](),
-		groups:           memstore.New[*groupData](),
-		accessKeys:       memstore.New[*accessKeyData](),
-		instanceProfiles: memstore.New[*driver.InstanceProfileInfo](),
-		userPolicies:     make(map[string]map[string]bool),
-		rolePolicies:     make(map[string]map[string]bool),
-		groupUsers:       make(map[string]map[string]bool),
-		opts:             opts,
+		users:               memstore.New[*userData](),
+		roles:               memstore.New[*roleData](),
+		policies:            memstore.New[*policyData](),
+		groups:              memstore.New[*groupData](),
+		accessKeys:          memstore.New[*accessKeyData](),
+		instanceProfiles:    memstore.New[*driver.InstanceProfileInfo](),
+		mfaDevices:          memstore.New[*mfaDeviceData](),
+		userPolicies:        make(map[string]map[string]bool),
+		rolePolicies:        make(map[string]map[string]bool),
+		groupPolicies:       make(map[string]map[string]bool),
+		groupUsers:          make(map[string]map[string]bool),
+		userInlinePolicies:  make(map[string]map[string]string),
+		groupInlinePolicies: make(map[string]map[string]string),
+		opts:                opts,
 	}
 }
 
@@ -120,8 +156,12 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		path = "/"
 	}
 
-	id := idgen.GenerateID("AIDA")
-	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "user/"+cfg.Name)
+	id, err := uniqueID("AIDA")
+	if err != nil {
+		return nil, err
+	}
+
+	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "user/"+strings.TrimPrefix(path, "/")+cfg.Name)
 	tags := copyTags(cfg.Tags)
 
 	u := &userData{
@@ -139,15 +179,52 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 	return &info, nil
 }
 
-// DeleteUser deletes the IAM user with the given name.
+// DeleteUser deletes the IAM user with the given name. Like real IAM it refuses
+// (DeleteConflict) while managed policies are still attached, access keys still
+// exist, or the user is still a member of a group. The caller must remove
+// those first.
 func (m *Mock) DeleteUser(_ context.Context, name string) error {
-	if !m.users.Delete(name) {
+	if !m.users.Has(name) {
 		return errors.Newf(errors.NotFound, "user %q not found", name)
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(m.userPolicies[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete user %q: managed policies are still attached (detach them first)", name)
+	}
+
+	if len(m.userInlinePolicies[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete user %q: inline policies still exist (delete them first)", name)
+	}
+
+	for _, members := range m.groupUsers {
+		if members[name] {
+			return errors.Newf(errors.FailedPrecondition,
+				"cannot delete user %q: still a member of a group (remove it first)", name)
+		}
+	}
+
+	for _, ak := range m.accessKeys.All() {
+		if ak.UserName == name {
+			return errors.Newf(errors.FailedPrecondition,
+				"cannot delete user %q: access keys still exist (delete them first)", name)
+		}
+	}
+
+	for _, d := range m.mfaDevices.All() {
+		if d.UserName == name {
+			return errors.Newf(errors.FailedPrecondition,
+				"cannot delete user %q: an MFA device is still enabled (deactivate it first)", name)
+		}
+	}
+
+	m.users.Delete(name)
 	delete(m.userPolicies, name)
-	m.mu.Unlock()
+	delete(m.userInlinePolicies, name)
 
 	return nil
 }
@@ -159,6 +236,9 @@ func (m *Mock) GetUser(_ context.Context, name string) (*driver.UserInfo, error)
 		return nil, errors.Newf(errors.NotFound, "user %q not found", name)
 	}
 
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	info := toUserInfo(u)
 
 	return &info, nil
@@ -168,6 +248,9 @@ func (m *Mock) GetUser(_ context.Context, name string) (*driver.UserInfo, error)
 func (m *Mock) ListUsers(_ context.Context) ([]driver.UserInfo, error) {
 	all := m.users.All()
 	result := make([]driver.UserInfo, 0, len(all))
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	for _, u := range all {
 		result = append(result, toUserInfo(u))
@@ -191,16 +274,29 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 		path = "/"
 	}
 
-	id := idgen.GenerateID("AROA")
-	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "role/"+cfg.Name)
+	id, err := uniqueID("AROA")
+	if err != nil {
+		return nil, err
+	}
+
+	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "role/"+strings.TrimPrefix(path, "/")+cfg.Name)
 	tags := copyTags(cfg.Tags)
+
+	maxSession := cfg.MaxSessionDuration
+	if maxSession == 0 {
+		maxSession = defaultMaxSessionDuration // AWS default when unspecified
+	}
 
 	r := &roleData{
 		Name:                cfg.Name,
 		ID:                  id,
 		ARN:                 arn,
 		Path:                path,
+		Description:         cfg.Description,
 		AssumeRolePolicyDoc: cfg.AssumeRolePolicyDoc,
+		TrustPrincipalIDs:   m.resolveTrustPrincipals(cfg.AssumeRolePolicyDoc),
+		MaxSessionDuration:  maxSession,
+		CreatedAt:           m.opts.Clock.Now().UTC().Format(timeFormat),
 		Tags:                tags,
 	}
 	m.roles.Set(cfg.Name, r)
@@ -210,15 +306,38 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 	return &info, nil
 }
 
-// DeleteRole deletes the IAM role with the given name.
+// DeleteRole deletes the IAM role with the given name. Like real IAM, it
+// refuses (DeleteConflict) while managed policies are still attached or inline
+// policies still exist. The caller must detach/delete them first.
 func (m *Mock) DeleteRole(_ context.Context, name string) error {
-	if !m.roles.Delete(name) {
+	role, ok := m.roles.Get(name)
+	if !ok {
 		return errors.Newf(errors.NotFound, "role %q not found", name)
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(m.rolePolicies[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete role %q: managed policies are still attached (detach them first)", name)
+	}
+
+	if len(role.inlinePolicies) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete role %q: inline policies still exist (delete them first)", name)
+	}
+
+	for _, p := range m.instanceProfiles.All() {
+		if p.RoleName == name {
+			return errors.Newf(errors.FailedPrecondition,
+				"cannot delete role %q: it is still associated with instance profile %q "+
+					"(remove it with RemoveRoleFromInstanceProfile first)", name, p.Name)
+		}
+	}
+
+	m.roles.Delete(name)
 	delete(m.rolePolicies, name)
-	m.mu.Unlock()
 
 	return nil
 }
@@ -230,6 +349,9 @@ func (m *Mock) GetRole(_ context.Context, name string) (*driver.RoleInfo, error)
 		return nil, errors.Newf(errors.NotFound, "role %q not found", name)
 	}
 
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	info := toRoleInfo(r)
 
 	return &info, nil
@@ -239,6 +361,9 @@ func (m *Mock) GetRole(_ context.Context, name string) (*driver.RoleInfo, error)
 func (m *Mock) ListRoles(_ context.Context) ([]driver.RoleInfo, error) {
 	all := m.roles.All()
 	result := make([]driver.RoleInfo, 0, len(all))
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
 	for _, r := range all {
 		result = append(result, toRoleInfo(r))
@@ -259,7 +384,7 @@ func (m *Mock) CreatePolicy(_ context.Context, cfg driver.PolicyConfig) (*driver
 	}
 
 	id := idgen.GenerateID("ANPA")
-	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "policy/"+cfg.Name)
+	arn := idgen.AWSARN("iam", "", m.opts.AccountID, "policy/"+strings.TrimPrefix(path, "/")+cfg.Name)
 
 	if m.policies.Has(arn) {
 		return nil, errors.Newf(errors.AlreadyExists, "policy %q already exists", cfg.Name)
@@ -283,13 +408,62 @@ func (m *Mock) CreatePolicy(_ context.Context, cfg driver.PolicyConfig) (*driver
 	return &info, nil
 }
 
-// DeletePolicy deletes the IAM policy with the given ARN.
+// DeletePolicy deletes the IAM policy with the given ARN. Like real IAM it
+// refuses (DeleteConflict) while the policy is still attached to any user or
+// role, or while non-default versions still exist. The caller must detach it
+// everywhere and delete non-default versions (DeletePolicyVersion) first.
 func (m *Mock) DeletePolicy(_ context.Context, arn string) error {
-	if !m.policies.Delete(arn) {
+	p, ok := m.policies.Get(arn)
+	if !ok {
 		return errors.Newf(errors.NotFound, "policy %q not found", arn)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.policyAttachmentCountLocked(arn) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete policy %q: still attached to one or more users or roles (detach it first)", arn)
+	}
+
+	if len(p.versions) > 1 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete policy %q: non-default versions still exist (delete them with DeletePolicyVersion first)", arn)
+	}
+
+	m.policies.Delete(arn)
+
 	return nil
+}
+
+// policyAttachmentCountLocked returns how many users and roles currently have
+// the given policy ARN attached. The caller must hold m.mu.
+func (m *Mock) policyAttachmentCountLocked(arn string) int {
+	count := 0
+
+	for _, arns := range m.userPolicies {
+		if arns[arn] {
+			count++
+		}
+	}
+
+	for _, arns := range m.rolePolicies {
+		if arns[arn] {
+			count++
+		}
+	}
+
+	return count
+}
+
+// PolicyAttachmentCount returns how many principals have the given managed
+// policy attached. It exists for the wire layer to populate AttachmentCount and
+// to honor ListPolicies OnlyAttached; it is not part of the portable driver.
+func (m *Mock) PolicyAttachmentCount(_ context.Context, arn string) (int, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.policyAttachmentCountLocked(arn), nil
 }
 
 // GetPolicy returns the IAM policy with the given ARN.
@@ -501,8 +675,8 @@ func (m *Mock) attachPolicy(
 		return errors.Newf(errors.NotFound, "%s %q not found", entityType, principalName)
 	}
 
-	// AWS-managed policies are never created by the caller — they already
-	// exist in every account — so attaching one must not require a preceding
+	// AWS-managed policies are never created by the caller. They already
+	// exist in every account, so attaching one must not require a preceding
 	// CreatePolicy.
 	if !m.ensureAWSManagedPolicy(policyARN) {
 		return errors.Newf(errors.NotFound, "policy %q not found", policyARN)
@@ -612,38 +786,40 @@ type policyDoc struct {
 }
 
 type policyStatement struct {
-	Effect   string `json:"Effect"`
-	Action   any    `json:"Action"`
-	Resource any    `json:"Resource"`
+	Effect      string                    `json:"Effect"`
+	Action      any                       `json:"Action"`
+	NotAction   any                       `json:"NotAction"`
+	Resource    any                       `json:"Resource"`
+	NotResource any                       `json:"NotResource"`
+	Condition   map[string]map[string]any `json:"Condition"`
 }
 
-func wildcardMatch(pattern, value string) bool {
-	if pattern == "*" {
-		return true
-	}
-
-	pParts := strings.Split(pattern, "*")
-
-	if len(pParts) == 1 {
-		return pattern == value
-	}
-
-	if !strings.HasPrefix(value, pParts[0]) {
+// actionMatches reports whether the statement applies to action. Action and
+// NotAction are mutually exclusive: NotAction matches every action EXCEPT those
+// listed. A statement carrying neither cannot match (AWS requires one).
+func (s *policyStatement) actionMatches(action string) bool {
+	switch {
+	case s.Action != nil:
+		return matchesAction(toStringSlice(s.Action), action)
+	case s.NotAction != nil:
+		return !matchesAction(toStringSlice(s.NotAction), action)
+	default:
 		return false
 	}
+}
 
-	remaining := value[len(pParts[0]):]
-
-	for i := 1; i < len(pParts); i++ {
-		idx := strings.Index(remaining, pParts[i])
-		if idx < 0 {
-			return false
-		}
-
-		remaining = remaining[idx+len(pParts[i]):]
+// resourceMatches reports whether the statement applies to resource. Resource
+// and NotResource are mutually exclusive: NotResource matches every resource
+// EXCEPT those listed. A statement carrying neither cannot match.
+func (s *policyStatement) resourceMatches(resource string) bool {
+	switch {
+	case s.Resource != nil:
+		return matchesResource(toStringSlice(s.Resource), resource)
+	case s.NotResource != nil:
+		return !matchesResource(toStringSlice(s.NotResource), resource)
+	default:
+		return false
 	}
-
-	return true
 }
 
 func toStringSlice(v any) []string {
@@ -667,7 +843,7 @@ func toStringSlice(v any) []string {
 
 func matchesAction(actions []string, action string) bool {
 	for _, a := range actions {
-		if wildcardMatch(a, action) {
+		if actionMatch(a, action) {
 			return true
 		}
 	}
@@ -677,7 +853,7 @@ func matchesAction(actions []string, action string) bool {
 
 func matchesResource(resources []string, resource string) bool {
 	for _, r := range resources {
-		if wildcardMatch(r, resource) {
+		if globMatch(r, resource) {
 			return true
 		}
 	}
@@ -685,21 +861,22 @@ func matchesResource(resources []string, resource string) bool {
 	return false
 }
 
-func evaluatePolicy(doc, action, resource string) (allow, deny bool) {
+func evaluatePolicy(doc, action, resource string, cctx ConditionContext) (allow, deny bool) {
 	var pd policyDoc
 	if err := json.Unmarshal([]byte(doc), &pd); err != nil {
 		return false, false
 	}
 
 	for _, stmt := range pd.Statement {
-		actions := toStringSlice(stmt.Action)
-		resources := toStringSlice(stmt.Resource)
-
-		if !matchesAction(actions, action) {
+		if !stmt.actionMatches(action) {
 			continue
 		}
 
-		if !matchesResource(resources, resource) {
+		if !stmt.resourceMatches(resource) {
+			continue
+		}
+
+		if !evaluateConditions(stmt.Condition, cctx) {
 			continue
 		}
 
@@ -713,51 +890,92 @@ func evaluatePolicy(doc, action, resource string) (allow, deny bool) {
 	return allow, deny
 }
 
-func (m *Mock) collectPolicyARNs(principal string) map[string]bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	policyARNs := make(map[string]bool)
-
-	for arn := range m.userPolicies[principal] {
-		policyARNs[arn] = true
-	}
-
-	for arn := range m.rolePolicies[principal] {
-		policyARNs[arn] = true
-	}
-
-	return policyARNs
+// CheckPermission reports whether a principal (a user, role, or group friendly
+// name) is allowed to perform action on resource. It evaluates the principal's
+// full effective policy set: attached managed policies, inline policies, and
+// (for a user) the policies inherited from every group it belongs to, and,
+// when a permissions boundary is attached, intersects that set with the
+// boundary: the action must be allowed by BOTH the identity policies and the
+// boundary. An explicit Deny anywhere wins; the default is an implicit deny.
+func (m *Mock) CheckPermission(ctx context.Context, principal, action, resource string) (bool, error) {
+	return m.CheckPermissionWithContext(ctx, principal, action, resource, nil)
 }
 
-// CheckPermission evaluates attached policies to determine if a principal is allowed
-// to perform the given action on the given resource. Explicit Deny wins over Allow.
-func (m *Mock) CheckPermission(_ context.Context, principal, action, resource string) (bool, error) {
-	policyARNs := m.collectPolicyARNs(principal)
+// CheckPermissionWithContext is CheckPermission with an explicit request
+// condition context (aws:SourceIp, aws:CurrentTime, aws:PrincipalArn, …) so
+// statements guarded by a Condition are evaluated against the real request. It
+// is the AWS-only ContextualAuthorizer capability the authorization gate reaches
+// via a type assertion; CheckPermission delegates here with an empty context, so
+// callers that supply no keys see today's behavior.
+func (m *Mock) CheckPermissionWithContext(
+	_ context.Context, principal, action, resource string, cctx map[string]string,
+) (bool, error) {
+	req := evalRequest{action: action, resource: resource, cctx: ConditionContext(cctx)}
 
+	return m.evaluatePrincipal(principal, req, evalKnownResource) == decisionAllowed, nil
+}
+
+// principalEntityType classifies an IAM principal named by its friendly name as
+// a user, role, or group (in that precedence), or "" when no such entity exists.
+func (m *Mock) principalEntityType(name string) string {
+	switch {
+	case m.users.Has(name):
+		return "user"
+	case m.roles.Has(name):
+		return "role"
+	case m.groups.Has(name):
+		return "group"
+	default:
+		return ""
+	}
+}
+
+// permissionsBoundaryDoc returns the policy document of the permissions boundary
+// attached to a user or role, and ok=false when none is set or it cannot be
+// resolved. Groups cannot carry a boundary.
+func (m *Mock) permissionsBoundaryDoc(entityType, name string) (string, bool) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
 
-	hasAllow := false
+	arn := ""
 
-	for arn := range policyARNs {
-		p, ok := m.policies.Get(arn)
-		if !ok || p.PolicyDocument == "" {
-			continue
+	switch entityType {
+	case "user":
+		if u, ok := m.users.Get(name); ok {
+			arn = u.permissionsBoundary
 		}
-
-		allow, deny := evaluatePolicy(p.PolicyDocument, action, resource)
-
-		if deny {
-			return false, nil
-		}
-
-		if allow {
-			hasAllow = true
+	case "role":
+		if rd, ok := m.roles.Get(name); ok {
+			arn = rd.permissionsBoundary
 		}
 	}
 
-	return hasAllow, nil
+	m.mu.RUnlock()
+
+	if arn == "" {
+		return "", false
+	}
+
+	if p, ok := m.policies.Get(arn); ok && p.PolicyDocument != "" {
+		return p.PolicyDocument, true
+	}
+
+	return "", false
+}
+
+// PrincipalHasPolicies reports whether a user or role has any identity policies
+// (attached, inline, or group-inherited) or a permissions boundary in effect.
+// The authorization gate uses it to leave a principal with no policies defined
+// unrestricted, enforcing CheckPermission only once policies exist.
+func (m *Mock) PrincipalHasPolicies(_ context.Context, name string) bool {
+	entityType := m.principalEntityType(name)
+
+	if len(m.gatherPrincipalDocs(entityType, name)) > 0 {
+		return true
+	}
+
+	_, hasBoundary := m.permissionsBoundaryDoc(entityType, name)
+
+	return hasBoundary
 }
 
 // CreateGroup creates a new IAM group.
@@ -782,11 +1000,17 @@ func (m *Mock) CreateGroup(
 	}
 
 	arn := idgen.AWSARN(
-		"iam", "", m.opts.AccountID, "group/"+cfg.Name,
+		"iam", "", m.opts.AccountID, "group/"+strings.TrimPrefix(path, "/")+cfg.Name,
 	)
+
+	id, err := uniqueID("AGPA")
+	if err != nil {
+		return nil, err
+	}
 
 	g := &groupData{
 		Name:      cfg.Name,
+		ID:        id,
 		ARN:       arn,
 		Path:      path,
 		CreatedAt: m.opts.Clock.Now().UTC().Format(timeFormat),
@@ -800,15 +1024,34 @@ func (m *Mock) CreateGroup(
 
 // DeleteGroup deletes the IAM group with the given name.
 func (m *Mock) DeleteGroup(_ context.Context, name string) error {
-	if !m.groups.Delete(name) {
+	if !m.groups.Has(name) {
 		return errors.Newf(
 			errors.NotFound, "group %q not found", name,
 		)
 	}
 
 	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if len(m.groupUsers[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete group %q: it still has member users (remove them first)", name)
+	}
+
+	if len(m.groupPolicies[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete group %q: managed policies are still attached (detach them first)", name)
+	}
+
+	if len(m.groupInlinePolicies[name]) > 0 {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete group %q: inline policies still exist (delete them first)", name)
+	}
+
+	m.groups.Delete(name)
 	delete(m.groupUsers, name)
-	m.mu.Unlock()
+	delete(m.groupPolicies, name)
+	delete(m.groupInlinePolicies, name)
 
 	return nil
 }
@@ -838,6 +1081,32 @@ func (m *Mock) ListGroups(
 
 	for _, g := range all {
 		result = append(result, toGroupInfo(g))
+	}
+
+	return result, nil
+}
+
+// ListGroupMembers returns the users that belong to the given group. It exists
+// for the wire layer to populate GetGroup's Users list; it is not part of the
+// portable driver.
+func (m *Mock) ListGroupMembers(_ context.Context, groupName string) ([]driver.UserInfo, error) {
+	if !m.groups.Has(groupName) {
+		return nil, errors.Newf(errors.NotFound, "group %q not found", groupName)
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	members := m.groupUsers[groupName]
+	result := make([]driver.UserInfo, 0, len(members))
+
+	for userName := range members {
+		u, ok := m.users.Get(userName)
+		if !ok {
+			continue
+		}
+
+		result = append(result, toUserInfo(u))
 	}
 
 	return result, nil
@@ -929,6 +1198,23 @@ func (m *Mock) ListGroupsForUser(
 	return result, nil
 }
 
+// maxAccessKeysPerUser is the AWS quota: an IAM user may hold at most two
+// access keys at a time.
+const maxAccessKeysPerUser = 2
+
+// countAccessKeys returns how many access keys currently belong to userName.
+func (m *Mock) countAccessKeys(userName string) int {
+	count := 0
+
+	for _, ak := range m.accessKeys.All() {
+		if ak.UserName == userName {
+			count++
+		}
+	}
+
+	return count
+}
+
 // CreateAccessKey creates a new access key for the given user.
 func (m *Mock) CreateAccessKey(
 	_ context.Context, cfg driver.AccessKeyConfig,
@@ -945,8 +1231,24 @@ func (m *Mock) CreateAccessKey(
 		)
 	}
 
-	keyID := fmt.Sprintf("AKIA%s", idgen.GenerateID(""))
-	secret := fmt.Sprintf("secret-%s", idgen.GenerateID(""))
+	// Real IAM caps a user at maxAccessKeysPerUser keys; a further create is
+	// rejected with LimitExceeded (HTTP 409).
+	if m.countAccessKeys(cfg.UserName) >= maxAccessKeysPerUser {
+		return nil, errors.Newf(errors.ResourceExhausted,
+			"Cannot exceed quota for AccessKeysPerUser: %d", maxAccessKeysPerUser)
+	}
+
+	keyID, err := m.newAccessKeyID()
+	if err != nil {
+		return nil, err
+	}
+
+	// The secret signs SigV4 requests, so it must be unguessable even to a
+	// caller who knows the key id.
+	secret, err := idgen.SecretAccessKey()
+	if err != nil {
+		return nil, errors.Newf(errors.Internal, "generate access key secret: %v", err)
+	}
 
 	ak := &accessKeyData{
 		AccessKeyID:     keyID,
@@ -960,6 +1262,58 @@ func (m *Mock) CreateAccessKey(
 	info := toAccessKeyInfo(ak)
 
 	return &info, nil
+}
+
+// ImportAccessKey registers an Active access key with a caller-chosen id and
+// secret for an existing user. It applies the same per-user quota as
+// CreateAccessKey and refuses an id that is already registered.
+func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretAccessKey string) error {
+	if accessKeyID == "" || secretAccessKey == "" {
+		return errors.Newf(errors.InvalidArgument, "access key id and secret are required")
+	}
+
+	if !m.users.Has(userName) {
+		return errors.Newf(errors.NotFound, "user %q not found", userName)
+	}
+
+	if m.countAccessKeys(userName) >= maxAccessKeysPerUser {
+		return errors.Newf(errors.ResourceExhausted,
+			"Cannot exceed quota for AccessKeysPerUser: %d", maxAccessKeysPerUser)
+	}
+
+	// SetIfAbsent checks and inserts under one lock, so two concurrent imports of
+	// the same id can't overwrite each other's secret.
+	if !m.accessKeys.SetIfAbsent(accessKeyID, &accessKeyData{
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		UserName:        userName,
+		Status:          "Active",
+		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
+	}) {
+		return errors.Newf(errors.AlreadyExists, "access key %q already exists", accessKeyID)
+	}
+
+	return nil
+}
+
+// maxKeyIDAttempts bounds the retries when a freshly drawn access key id is
+// already taken. With 80 random bits a single collision is already unlikely.
+const maxKeyIDAttempts = 5
+
+// newAccessKeyID draws an AKIA id not already held by another key.
+func (m *Mock) newAccessKeyID() (string, error) {
+	for range maxKeyIDAttempts {
+		id, err := idgen.AccessKeyID()
+		if err != nil {
+			return "", errors.Newf(errors.Internal, "generate access key id: %v", err)
+		}
+
+		if !m.accessKeys.Has(id) {
+			return id, nil
+		}
+	}
+
+	return "", errors.Newf(errors.Internal, "could not generate a unique access key id")
 }
 
 // DeleteAccessKey deletes an access key.
@@ -1010,6 +1364,32 @@ func (m *Mock) ListAccessKeys(
 	return result, nil
 }
 
+// AccessKeyByID resolves an access key id to its secret and owning principal so
+// the wire layer's SigV4 authentication gate can verify a request signature. It
+// reports ok=false when no such key exists. The secret is returned only to the
+// in-process verifier and never surfaces on any wire response.
+func (m *Mock) AccessKeyByID(_ context.Context, id string) (driver.AccessKeyAuth, bool) {
+	ak, ok := m.accessKeys.Get(id)
+	if !ok {
+		return driver.AccessKeyAuth{}, false
+	}
+
+	var userARN, userID string
+	if u, found := m.users.Get(ak.UserName); found {
+		userARN = u.ARN
+		userID = u.ID
+	}
+
+	return driver.AccessKeyAuth{
+		AccessKeyID:     ak.AccessKeyID,
+		SecretAccessKey: ak.SecretAccessKey,
+		UserName:        ak.UserName,
+		UserARN:         userARN,
+		UserID:          userID,
+		AccountID:       m.opts.AccountID,
+	}, true
+}
+
 // CreateInstanceProfile creates a new instance profile.
 func (m *Mock) CreateInstanceProfile(
 	_ context.Context, cfg driver.InstanceProfileConfig,
@@ -1028,15 +1408,25 @@ func (m *Mock) CreateInstanceProfile(
 		)
 	}
 
-	id := idgen.GenerateID("AIPA")
+	path := cfg.Path
+	if path == "" {
+		path = "/"
+	}
+
+	id, err := uniqueID("AIPA")
+	if err != nil {
+		return nil, err
+	}
+
 	arn := idgen.AWSARN(
 		"iam", "", m.opts.AccountID,
-		"instance-profile/"+cfg.Name,
+		"instance-profile/"+strings.TrimPrefix(path, "/")+cfg.Name,
 	)
 
 	info := &driver.InstanceProfileInfo{
 		ID:        id,
 		Name:      cfg.Name,
+		Path:      path,
 		RoleName:  cfg.RoleName,
 		ARN:       arn,
 		CreatedAt: m.opts.Clock.Now().UTC().Format(timeFormat),
@@ -1051,12 +1441,21 @@ func (m *Mock) CreateInstanceProfile(
 func (m *Mock) DeleteInstanceProfile(
 	_ context.Context, name string,
 ) error {
-	if !m.instanceProfiles.Delete(name) {
+	p, ok := m.instanceProfiles.Get(name)
+	if !ok {
 		return errors.Newf(
 			errors.NotFound,
 			"instance profile %q not found", name,
 		)
 	}
+
+	if p.RoleName != "" {
+		return errors.Newf(errors.FailedPrecondition,
+			"cannot delete instance profile %q: role %q is still associated "+
+				"(remove it with RemoveRoleFromInstanceProfile first)", name, p.RoleName)
+	}
+
+	m.instanceProfiles.Delete(name)
 
 	return nil
 }
@@ -1109,9 +1508,12 @@ func (m *Mock) AddRoleToInstanceProfile(
 	}
 
 	if p.RoleName != "" {
+		// An instance profile can contain only one role and this quota cannot be
+		// increased, so a second (different) role is a limit breach, not a
+		// duplicate. Real IAM returns LimitExceeded here.
 		return errors.Newf(
-			errors.AlreadyExists,
-			"instance profile %q already has role %q",
+			errors.ResourceExhausted,
+			"instance profile %q already has role %q; an instance profile can contain only one role",
 			profileName, p.RoleName,
 		)
 	}
@@ -1152,6 +1554,7 @@ func copyProfileInfo(p *driver.InstanceProfileInfo) *driver.InstanceProfileInfo 
 	return &driver.InstanceProfileInfo{
 		ID:        p.ID,
 		Name:      p.Name,
+		Path:      p.Path,
 		RoleName:  p.RoleName,
 		ARN:       p.ARN,
 		CreatedAt: p.CreatedAt,
@@ -1190,7 +1593,10 @@ func toRoleInfo(r *roleData) driver.RoleInfo {
 		ID:                  r.ID,
 		ARN:                 r.ARN,
 		Path:                r.Path,
+		Description:         r.Description,
 		AssumeRolePolicyDoc: r.AssumeRolePolicyDoc,
+		MaxSessionDuration:  r.MaxSessionDuration,
+		CreatedAt:           r.CreatedAt,
 		Tags:                copyTags(r.Tags),
 	}
 }
@@ -1209,6 +1615,7 @@ func toPolicyInfo(p *policyData) driver.PolicyInfo {
 func toGroupInfo(g *groupData) driver.GroupInfo {
 	return driver.GroupInfo{
 		Name:      g.Name,
+		ID:        g.ID,
 		Path:      g.Path,
 		ARN:       g.ARN,
 		CreatedAt: g.CreatedAt,

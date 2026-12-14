@@ -2,7 +2,9 @@ package postgresflex_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -16,6 +18,33 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
+
+// ensureRG creates a resource group so tests can PUT resources into it. Real
+// Azure requires the group to exist first (the emulator enforces this via a
+// pre-dispatch gate), so tests must provision it before their resource ops.
+func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url,
+		strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("ensureRG new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("ensureRG PUT %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("ensureRG %s: unexpected status %d", url, resp.StatusCode)
+	}
+}
 
 type fakeCred struct{}
 
@@ -37,6 +66,10 @@ func newClientOpts(t *testing.T) *arm.ClientOptions {
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
+
+	for _, rg := range []string{"rg-1", "rg-team-a", "rg-team-b"} {
+		ensureRG(t, ts, subID, rg)
+	}
 
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
@@ -113,6 +146,23 @@ func TestSDKPostgresFlexServerLifecycle(t *testing.T) {
 
 	if got.Server.Properties.State == nil || *got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
 		t.Fatalf("expected state Ready, got %v", got.Server.Properties.State)
+	}
+
+	// The SKU tier must round-trip: terraform-provider-azurerm reconstructs
+	// sku_name from name+tier and drops it entirely when tier is missing,
+	// producing perpetual plan drift. Both halves must come back.
+	if got.Server.SKU == nil || got.Server.SKU.Name == nil || *got.Server.SKU.Name != "Standard_B1ms" {
+		t.Fatalf("expected sku name Standard_B1ms, got %+v", got.Server.SKU)
+	}
+
+	if got.Server.SKU.Tier == nil || *got.Server.SKU.Tier != armpostgresqlflexibleservers.SKUTierBurstable {
+		t.Fatalf("expected sku tier Burstable, got %v", got.Server.SKU.Tier)
+	}
+
+	// Real Azure always returns properties.backup with a default retention of 7.
+	if got.Server.Properties.Backup == nil || got.Server.Properties.Backup.BackupRetentionDays == nil ||
+		*got.Server.Properties.Backup.BackupRetentionDays != 7 {
+		t.Fatalf("expected default backupRetentionDays 7, got %+v", got.Server.Properties.Backup)
 	}
 
 	// List under the resource group.
@@ -236,5 +286,169 @@ func TestSDKPostgresFlexUpdateAndLifecycle(t *testing.T) {
 	if got.Server.Properties == nil || got.Server.Properties.State == nil ||
 		*got.Server.Properties.State != armpostgresqlflexibleservers.ServerStateReady {
 		t.Fatalf("expected state Ready after restart, got %v", got.Server.Properties.State)
+	}
+}
+
+// TestSDKPostgresFlexSkuAndBackupRoundTrip covers a GeneralPurpose SKU and a
+// non-default backup retention: both must survive create->get unchanged so a
+// terraform plan reports no drift on sku_name / backup_retention_days.
+func TestSDKPostgresFlexSkuAndBackupRoundTrip(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	poller, err := servers.BeginCreate(ctx, "rg-1", "gp1", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		SKU: &armpostgresqlflexibleservers.SKU{
+			Name: to.Ptr("Standard_D2s_v3"),
+			Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+		},
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			Backup: &armpostgresqlflexibleservers.Backup{
+				BackupRetentionDays: to.Ptr(int32(21)),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("PollUntilDone: %v", err)
+	}
+
+	got, err := servers.Get(ctx, "rg-1", "gp1", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Server.SKU == nil || got.Server.SKU.Tier == nil ||
+		*got.Server.SKU.Tier != armpostgresqlflexibleservers.SKUTierGeneralPurpose {
+		t.Fatalf("expected tier GeneralPurpose, got %+v", got.Server.SKU)
+	}
+
+	if got.Server.Properties.Backup == nil || got.Server.Properties.Backup.BackupRetentionDays == nil ||
+		*got.Server.Properties.Backup.BackupRetentionDays != 21 {
+		t.Fatalf("expected backupRetentionDays 21, got %+v", got.Server.Properties.Backup)
+	}
+}
+
+func TestSDKPostgresFlexHighAvailability(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	createPoller, err := servers.BeginCreate(ctx, "rg-1", "ha1", armpostgresqlflexibleservers.Server{
+		Location: to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{
+			HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
+				Mode:                    to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant),
+				StandbyAvailabilityZone: to.Ptr("2"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+
+	if _, err := createPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Create PollUntilDone: %v", err)
+	}
+
+	got, err := servers.Get(ctx, "rg-1", "ha1", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	ha := got.Server.Properties.HighAvailability
+	if ha == nil || ha.Mode == nil {
+		t.Fatal("expected highAvailability to round-trip, got nil")
+	}
+
+	if *ha.Mode != armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant {
+		t.Fatalf("mode = %v, want ZoneRedundant", *ha.Mode)
+	}
+
+	if ha.StandbyAvailabilityZone == nil || *ha.StandbyAvailabilityZone != "2" {
+		t.Fatalf("standbyAvailabilityZone = %v, want 2", ha.StandbyAvailabilityZone)
+	}
+}
+
+// TestSDKPostgresFlexHighAvailabilityUpdate covers the PATCH path: the case
+// that previously silently dropped highAvailability on PostgreSQL. A server
+// created with HA disabled is switched to ZoneRedundant via BeginUpdate, then
+// disabled again, clearing the standby zone.
+func TestSDKPostgresFlexHighAvailabilityUpdate(t *testing.T) {
+	servers := newSDKClient(t)
+	ctx := context.Background()
+
+	createPoller, err := servers.BeginCreate(ctx, "rg-1", "haupd", armpostgresqlflexibleservers.Server{
+		Location:   to.Ptr("eastus"),
+		Properties: &armpostgresqlflexibleservers.ServerProperties{},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreate: %v", err)
+	}
+
+	if _, err := createPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Create PollUntilDone: %v", err)
+	}
+
+	patchPoller, err := servers.BeginUpdate(ctx, "rg-1", "haupd", armpostgresqlflexibleservers.ServerForUpdate{
+		Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{
+			HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
+				Mode:                    to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant),
+				StandbyAvailabilityZone: to.Ptr("3"),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate(enable): %v", err)
+	}
+
+	if _, err := patchPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Update(enable) PollUntilDone: %v", err)
+	}
+
+	got, err := servers.Get(ctx, "rg-1", "haupd", nil)
+	if err != nil {
+		t.Fatalf("Get after enable: %v", err)
+	}
+
+	haEnabled := got.Server.Properties.HighAvailability
+	if haEnabled == nil || haEnabled.Mode == nil ||
+		*haEnabled.Mode != armpostgresqlflexibleservers.HighAvailabilityModeZoneRedundant {
+		t.Fatalf("after PATCH enable: mode = %v, want ZoneRedundant", got.Server.Properties.HighAvailability)
+	}
+
+	if haEnabled.StandbyAvailabilityZone == nil || *haEnabled.StandbyAvailabilityZone != "3" {
+		t.Errorf("after PATCH enable: standbyAvailabilityZone = %v, want 3", haEnabled.StandbyAvailabilityZone)
+	}
+
+	disablePoller, err := servers.BeginUpdate(ctx, "rg-1", "haupd", armpostgresqlflexibleservers.ServerForUpdate{
+		Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{
+			HighAvailability: &armpostgresqlflexibleservers.HighAvailability{
+				Mode: to.Ptr(armpostgresqlflexibleservers.HighAvailabilityModeDisabled),
+			},
+		},
+	}, nil)
+	if err != nil {
+		t.Fatalf("BeginUpdate(disable): %v", err)
+	}
+
+	if _, err := disablePoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Update(disable) PollUntilDone: %v", err)
+	}
+
+	got, err = servers.Get(ctx, "rg-1", "haupd", nil)
+	if err != nil {
+		t.Fatalf("Get after disable: %v", err)
+	}
+
+	ha := got.Server.Properties.HighAvailability
+	if ha == nil || ha.Mode == nil || *ha.Mode != armpostgresqlflexibleservers.HighAvailabilityModeDisabled {
+		t.Fatalf("after PATCH disable: mode = %v, want Disabled", ha)
+	}
+
+	if ha.StandbyAvailabilityZone != nil && *ha.StandbyAvailabilityZone != "" {
+		t.Errorf("disabling HA left a stale standbyAvailabilityZone: %v", *ha.StandbyAvailabilityZone)
 	}
 }

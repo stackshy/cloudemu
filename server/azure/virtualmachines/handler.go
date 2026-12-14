@@ -5,17 +5,21 @@
 //
 // Supported operations (instance lifecycle parity with AWS EC2):
 //
-//	PUT    .../virtualMachines/{name}        — CreateOrUpdate
-//	GET    .../virtualMachines/{name}        — Get
-//	GET    .../virtualMachines               — List in resource group
-//	GET    .../providers/.../virtualMachines — List in subscription
-//	DELETE .../virtualMachines/{name}        — Delete
-//	POST   .../virtualMachines/{name}/start  — Start
-//	POST   .../virtualMachines/{name}/powerOff — Stop
-//	POST   .../virtualMachines/{name}/restart — Restart
+//	PUT    .../virtualMachines/{name}        : CreateOrUpdate
+//	PATCH  .../virtualMachines/{name}        : Update (merge-patch; dataDisks attach/detach)
+//	GET    .../virtualMachines/{name}        : Get
+//	GET    .../virtualMachines               : List in resource group
+//	GET    .../providers/.../virtualMachines : List in subscription
+//	DELETE .../virtualMachines/{name}        : Delete
+//	POST   .../virtualMachines/{name}/start  : Start
+//	POST   .../virtualMachines/{name}/powerOff : Stop
+//	POST   .../virtualMachines/{name}/restart : Restart
+//	POST   .../virtualMachines/{name}/redeploy : Redeploy (power-cycle to a new host)
+//	POST   .../virtualMachines/{name}/reimage  : Reimage (reset OS disk; VM ends running)
+//	POST   .../virtualMachines/{name}/retrieveBootDiagnosticsData : boot-diagnostics URIs
+//	GET    .../virtualMachines/{name}/bootDiagnostics/serialConsoleLog : serial-log bytes
 //
-// Less-used operations (capture, deallocate, instance view, redeploy, etc.)
-// are not yet wired and will return 501 Not Implemented.
+// Remaining less-used operations return 501 Not Implemented.
 package virtualmachines
 
 import (
@@ -24,6 +28,8 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 // providerName is the ARM provider this handler serves.
@@ -40,14 +46,39 @@ const resourceTypeScaleSets = "virtualMachineScaleSets"
 // status endpoints (Microsoft.Compute/locations/{loc}/operationStatuses/{id}).
 const resourceTypeLocations = "locations"
 
+// Power-action verbs shared by the single-VM sub-resource dispatch and the
+// whole-VMSS power dispatch. Compared case-insensitively (ARM action segments
+// arrive as e.g. "powerOff").
+const (
+	actionStart      = "start"
+	actionPowerOff   = "poweroff"
+	actionDeallocate = "deallocate"
+	actionRestart    = "restart"
+	actionReimage    = "reimage"
+	actionRedeploy   = "redeploy"
+)
+
 // Handler serves ARM JSON requests for Microsoft.Compute/virtualMachines.
 type Handler struct {
 	compute computedriver.Compute
+	// net is the networking driver used to validate that a VM's networkProfile
+	// references an existing NIC. It is optional: a nil net (or one that does
+	// not implement AzureNetworkInterfaces) skips the existence check.
+	net netdriver.Networking
+	// keyVault validates a disk encryption set's key vault and key. It is
+	// optional: nil skips the check.
+	keyVault secretsdriver.Secrets
 }
 
-// New returns a virtualMachines handler backed by c.
-func New(c computedriver.Compute) *Handler {
-	return &Handler{compute: c}
+// SetKeyVault wires the Key Vault driver a disk encryption set's activeKey is
+// validated against. Without it the key reference is stored unchecked.
+func (h *Handler) SetKeyVault(kv secretsdriver.Secrets) { h.keyVault = kv }
+
+// New returns a virtualMachines handler backed by c. net is the networking
+// driver used to validate networkProfile NIC references; pass nil to disable
+// the check (e.g. when no networking driver is wired).
+func New(c computedriver.Compute, net netdriver.Networking) *Handler {
+	return &Handler{compute: c, net: net}
 }
 
 // Matches returns true for ARM URLs targeting Microsoft.Compute/virtualMachines
@@ -63,7 +94,8 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case resourceType, resourceTypeScaleSets, resourceTypeLocations:
+	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
+		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets:
 		return true
 	}
 
@@ -87,6 +119,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rp.ResourceType == resourceTypeScaleSets {
 		h.serveScaleSet(w, r, rp)
+		return
+	}
+
+	switch rp.ResourceType {
+	case resourceTypeAvailabilitySets:
+		h.serveAvailabilitySet(w, r, rp)
+		return
+	case resourceTypeProximityPlacementGroups:
+		h.serveProximityPlacementGroup(w, r, rp)
+		return
+	case resourceTypeDiskEncryptionSets:
+		h.serveDiskEncryptionSet(w, r, rp)
 		return
 	}
 
@@ -124,6 +168,8 @@ func (h *Handler) serveResource(w http.ResponseWriter, r *http.Request, rp azure
 	switch r.Method {
 	case http.MethodPut:
 		h.createOrUpdate(w, r, rp)
+	case http.MethodPatch:
+		h.update(w, r, rp)
 	case http.MethodGet:
 		h.get(w, r, rp)
 	case http.MethodDelete:
@@ -145,21 +191,77 @@ func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, rp azu
 
 //nolint:gocritic // rp travels through the dispatch chain once per request
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	if strings.EqualFold(rp.SubResource, subExtensions) {
+		h.serveExtensions(w, r, rp)
+		return
+	}
+
+	// Boot-diagnostics serial-log download is a GET sub-path, unlike the POST
+	// lifecycle/retrieve actions.
+	if strings.EqualFold(rp.SubResource, "bootDiagnostics") {
+		h.serveBootDiagnostics(w, r, rp)
+		return
+	}
+
+	// instanceView is a GET sub-resource, not a POST action.
+	if strings.EqualFold(rp.SubResource, "instanceView") {
+		if r.Method != http.MethodGet {
+			writeNotImplemented(w, r.Method+" "+r.URL.Path)
+			return
+		}
+
+		h.instanceView(w, r, rp)
+
+		return
+	}
+
 	if r.Method != http.MethodPost {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
+	h.servePostAction(w, r, rp)
+}
+
+// servePostAction dispatches the POST sub-resource actions on a named VM.
+//
+//nolint:gocritic // rp travels through the dispatch chain once per request
+func (h *Handler) servePostAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	switch strings.ToLower(rp.SubResource) {
-	case "start":
+	case actionStart:
 		h.start(w, r, rp)
-	case "poweroff", "deallocate":
+	case actionPowerOff:
 		h.powerOff(w, r, rp)
-	case "restart":
+	case actionDeallocate:
+		h.deallocate(w, r, rp)
+	case actionRestart:
 		h.restart(w, r, rp)
+	case actionRedeploy:
+		h.redeploy(w, r, rp)
+	case actionReimage:
+		h.reimage(w, r, rp)
+	case "generalize":
+		h.generalize(w, r, rp)
+	case "capture":
+		h.capture(w, r, rp)
+	case "retrievebootdiagnosticsdata":
+		h.retrieveBootDiagnosticsData(w, r, rp)
 	default:
 		writeNotImplemented(w, "action: "+rp.SubResource)
 	}
+}
+
+// serveBootDiagnostics serves the serial-log blob download that
+// retrieveBootDiagnosticsData points its serialConsoleLogBlobUri at.
+//
+//nolint:gocritic // rp travels through the dispatch chain once per request
+func (h *Handler) serveBootDiagnostics(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	if r.Method == http.MethodGet && strings.EqualFold(rp.SubResourceName, "serialConsoleLog") {
+		h.serialConsoleLog(w, r, rp)
+		return
+	}
+
+	writeNotImplemented(w, r.Method+" "+r.URL.Path)
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {

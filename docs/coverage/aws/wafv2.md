@@ -3,7 +3,7 @@
 
 AWS's `wafv2` service · portable interface `driver.WAFV2` · [AWS index](./README.md)
 
-## Operations (39)
+## Operations (40)
 
 | Operation | Description |
 | --- | --- |
@@ -28,6 +28,7 @@ AWS's `wafv2` service · portable interface `driver.WAFV2` · [AWS index](./READ
 | `GetPermissionPolicy` |  |
 | `GetRegexPatternSet` |  |
 | `GetRuleGroup` |  |
+| `GetSampledRequests` |  |
 | `GetWebACL` |  |
 | `GetWebACLForResource` |  |
 | `ListAPIKeys` |  |

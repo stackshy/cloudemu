@@ -180,6 +180,8 @@ type wireTaskDef struct {
 	Memory                  string                     `json:"memory,omitempty"`
 	NetworkMode             string                     `json:"networkMode,omitempty"`
 	RequiresCompatibilities []string                   `json:"requiresCompatibilities,omitempty"`
+	Compatibilities         []string                   `json:"compatibilities,omitempty"`
+	RequiresAttributes      []wireAttribute            `json:"requiresAttributes,omitempty"`
 	TaskRoleArn             string                     `json:"taskRoleArn,omitempty"`
 	ExecutionRoleArn        string                     `json:"executionRoleArn,omitempty"`
 	Volumes                 []wireVolume               `json:"volumes,omitempty"`
@@ -196,15 +198,53 @@ type wireTaskDef struct {
 	DeregisteredAt          float64                    `json:"deregisteredAt,omitempty"`
 }
 
+// containerStatusStopped is the ECS lastStatus of a finished container.
+const containerStatusStopped = "STOPPED"
+
+// wireNetworkBinding mirrors the ECS NetworkBinding shape: the host IP/port a
+// bridge- or host-mode container port mapping was bound to.
+type wireNetworkBinding struct {
+	BindIP        string `json:"bindIP,omitempty"`
+	ContainerPort int    `json:"containerPort,omitempty"`
+	HostPort      int    `json:"hostPort,omitempty"`
+	Protocol      string `json:"protocol,omitempty"`
+}
+
 type wireContainer struct {
-	Name       string `json:"name,omitempty"`
-	Image      string `json:"image,omitempty"`
-	LastStatus string `json:"lastStatus,omitempty"`
+	ContainerArn string `json:"containerArn,omitempty"`
+	TaskArn      string `json:"taskArn,omitempty"`
+	Name         string `json:"name,omitempty"`
+	Image        string `json:"image,omitempty"`
+	LastStatus   string `json:"lastStatus,omitempty"`
+	// ExitCode is a pointer so a real exit 0 on a STOPPED container serializes
+	// (real ECS reports it), while a running container omits it entirely.
+	ExitCode          *int                   `json:"exitCode,omitempty"`
+	Reason            string                 `json:"reason,omitempty"`
+	RuntimeID         string                 `json:"runtimeId,omitempty"`
+	NetworkBindings   []wireNetworkBinding   `json:"networkBindings,omitempty"`
+	NetworkInterfaces []wireNetworkInterface `json:"networkInterfaces,omitempty"`
+	ManagedAgents     []wireManagedAgent     `json:"managedAgents,omitempty"`
+}
+
+// wireNetworkInterface is the ECS NetworkInterface shape of a container.
+type wireNetworkInterface struct {
+	AttachmentID       string `json:"attachmentId,omitempty"`
+	PrivateIPv4Address string `json:"privateIpv4Address,omitempty"`
+	IPv6Address        string `json:"ipv6Address,omitempty"`
+}
+
+// wireManagedAgent is the ECS ManagedAgent shape of a container.
+type wireManagedAgent struct {
+	Name          string  `json:"name,omitempty"`
+	LastStatus    string  `json:"lastStatus,omitempty"`
+	LastStartedAt float64 `json:"lastStartedAt,omitempty"`
+	Reason        string  `json:"reason,omitempty"`
 }
 
 // wireAttachment mirrors the ECS Attachment shape (type/status/details), where
 // details is a list of name/value pairs (KeyValuePair).
 type wireAttachment struct {
+	ID      string         `json:"id,omitempty"`
 	Type    string         `json:"type,omitempty"`
 	Status  string         `json:"status,omitempty"`
 	Details []wireKeyValue `json:"details,omitempty"`
@@ -248,8 +288,16 @@ type wireTask struct {
 	Group                string           `json:"group,omitempty"`
 	StartedBy            string           `json:"startedBy,omitempty"`
 	CreatedAt            float64          `json:"createdAt,omitempty"`
+	StartedAt            float64          `json:"startedAt,omitempty"`
+	StoppingAt           float64          `json:"stoppingAt,omitempty"`
+	StoppedAt            float64          `json:"stoppedAt,omitempty"`
 	StoppedReason        string           `json:"stoppedReason,omitempty"`
 	StopCode             string           `json:"stopCode,omitempty"`
+	EnableExecuteCommand bool             `json:"enableExecuteCommand"`
+	CPU                  string           `json:"cpu,omitempty"`
+	Memory               string           `json:"memory,omitempty"`
+	AvailabilityZone     string           `json:"availabilityZone,omitempty"`
+	Connectivity         string           `json:"connectivity,omitempty"`
 	Containers           []wireContainer  `json:"containers,omitempty"`
 	Attachments          []wireAttachment `json:"attachments,omitempty"`
 	Tags                 []wireTag        `json:"tags,omitempty"`
@@ -317,6 +365,8 @@ type wireDeployment struct {
 	RolloutStateReason string  `json:"rolloutStateReason,omitempty"`
 	CreatedAt          float64 `json:"createdAt,omitempty"`
 	UpdatedAt          float64 `json:"updatedAt,omitempty"`
+	// ServiceConnectConfiguration echoes the service's Service Connect setting.
+	ServiceConnectConfiguration json.RawMessage `json:"serviceConnectConfiguration,omitempty"`
 }
 
 type wireServiceEvent struct {
@@ -330,6 +380,8 @@ type wireService struct {
 	ServiceName                   string                       `json:"serviceName"`
 	ClusterArn                    string                       `json:"clusterArn"`
 	TaskDefinition                string                       `json:"taskDefinition,omitempty"`
+	RoleArn                       string                       `json:"roleArn,omitempty"`
+	CreatedBy                     string                       `json:"createdBy,omitempty"`
 	DesiredCount                  int                          `json:"desiredCount"`
 	RunningCount                  int                          `json:"runningCount"`
 	PendingCount                  int                          `json:"pendingCount"`
@@ -349,6 +401,10 @@ type wireService struct {
 	Events                        []wireServiceEvent           `json:"events,omitempty"`
 	CreatedAt                     float64                      `json:"createdAt,omitempty"`
 	Tags                          []wireTag                    `json:"tags,omitempty"`
+	TaskSets                      []wireTaskSet                `json:"taskSets,omitempty"`
+	// AvailabilityZoneRebalancing has no omitempty: real ECS always reports
+	// this field ("ENABLED"/"DISABLED"), even for services that never opted in.
+	AvailabilityZoneRebalancing string `json:"availabilityZoneRebalancing"`
 }
 
 // wireDeploymentController echoes the service's deployment controller type.
@@ -365,6 +421,8 @@ type wireContainerInstance struct {
 	AgentConnected       bool           `json:"agentConnected"`
 	RegisteredResources  []wireResource `json:"registeredResources,omitempty"`
 	RemainingResources   []wireResource `json:"remainingResources,omitempty"`
+	Tags                 []wireTag      `json:"tags,omitempty"`
+	Version              int64          `json:"version"`
 }
 
 // --- request -> driver converters ---
@@ -1058,6 +1116,87 @@ func fromAccountSettings(in []driver.AccountSetting) []wireAccountSetting {
 	return out
 }
 
+// Launch-type and derived-attribute constants for the compatibilities and
+// requiresAttributes fields ECS derives (not stored) for a task definition.
+const (
+	launchTypeEC2      = "EC2"
+	launchTypeFargate  = "FARGATE"
+	launchTypeExternal = "EXTERNAL"
+	networkModeAwsvpc  = "awsvpc"
+
+	attrDockerRemoteAPI = "com.amazonaws.ecs.capability.docker-remote-api.1.18"
+	attrTaskIAMRole     = "com.amazonaws.ecs.capability.task-iam-role"
+	attrExecRoleECRPull = "ecs.capability.execution-role-ecr-pull"
+)
+
+// deriveCompatibilities computes the launch types a task definition is
+// compatible with (distinct from the caller's requiresCompatibilities): EC2 is
+// always compatible, plus every explicitly required type, plus FARGATE when the
+// definition satisfies the Fargate requirements (awsvpc networking with task
+// cpu and memory). The result is emitted in a stable EC2, FARGATE, EXTERNAL order.
+func deriveCompatibilities(t *driver.TaskDefinition) []string {
+	set := map[string]bool{launchTypeEC2: true}
+	for _, c := range t.RequiresCompatibilities {
+		set[c] = true
+	}
+
+	if t.NetworkMode == networkModeAwsvpc && t.CPU != "" && t.Memory != "" {
+		set[launchTypeFargate] = true
+	}
+
+	out := make([]string, 0, len(set))
+
+	for _, lt := range []string{launchTypeEC2, launchTypeFargate, launchTypeExternal} {
+		if set[lt] {
+			out = append(out, lt)
+		}
+	}
+
+	return out
+}
+
+// isFargateOnly reports whether a task definition targets only Fargate, i.e. it
+// requires FARGATE and no EC2/EXTERNAL launch type. Such definitions carry no
+// requiresAttributes on the wire.
+func isFargateOnly(t *driver.TaskDefinition) bool {
+	requiresFargate := false
+
+	for _, c := range t.RequiresCompatibilities {
+		if c == launchTypeEC2 || c == launchTypeExternal {
+			return false
+		}
+
+		if c == launchTypeFargate {
+			requiresFargate = true
+		}
+	}
+
+	return requiresFargate
+}
+
+// deriveRequiresAttributes computes the minimal set of container-agent
+// attributes ECS reports a task definition requires. Fargate-only definitions
+// report none; others always require the docker-remote-api capability, plus the
+// task-iam-role / execution-role-ecr-pull capabilities when the corresponding
+// role ARNs are set.
+func deriveRequiresAttributes(t *driver.TaskDefinition) []wireAttribute {
+	if isFargateOnly(t) {
+		return nil
+	}
+
+	attrs := []wireAttribute{{Name: attrDockerRemoteAPI}}
+
+	if t.TaskRoleARN != "" {
+		attrs = append(attrs, wireAttribute{Name: attrTaskIAMRole})
+	}
+
+	if t.ExecutionRoleARN != "" {
+		attrs = append(attrs, wireAttribute{Name: attrExecRoleECRPull})
+	}
+
+	return attrs
+}
+
 func taskDefToWire(t *driver.TaskDefinition) wireTaskDef {
 	return wireTaskDef{
 		TaskDefinitionArn:       t.ARN,
@@ -1069,6 +1208,8 @@ func taskDefToWire(t *driver.TaskDefinition) wireTaskDef {
 		Memory:                  t.Memory,
 		NetworkMode:             t.NetworkMode,
 		RequiresCompatibilities: t.RequiresCompatibilities,
+		Compatibilities:         deriveCompatibilities(t),
+		RequiresAttributes:      deriveRequiresAttributes(t),
 		TaskRoleArn:             t.TaskRoleARN,
 		ExecutionRoleArn:        t.ExecutionRoleARN,
 		Volumes:                 fromVolumes(t.Volumes),
@@ -1086,10 +1227,74 @@ func taskDefToWire(t *driver.TaskDefinition) wireTaskDef {
 	}
 }
 
+// fromNetworkBindings converts a container's resolved bridge/host port
+// bindings to the wire shape.
+func fromNetworkBindings(in []driver.NetworkBinding) []wireNetworkBinding {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]wireNetworkBinding, 0, len(in))
+	for _, nb := range in {
+		out = append(out, wireNetworkBinding{
+			BindIP: nb.BindIP, ContainerPort: nb.ContainerPort, HostPort: nb.HostPort, Protocol: nb.Protocol,
+		})
+	}
+
+	return out
+}
+
+func fromNetworkInterfaces(in []driver.ContainerNetworkInterface) []wireNetworkInterface {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]wireNetworkInterface, 0, len(in))
+	for _, ni := range in {
+		out = append(out, wireNetworkInterface{
+			AttachmentID: ni.AttachmentID, PrivateIPv4Address: ni.PrivateIPv4Address, IPv6Address: ni.IPv6Address,
+		})
+	}
+
+	return out
+}
+
+func fromManagedAgents(in []driver.ManagedAgent) []wireManagedAgent {
+	if len(in) == 0 {
+		return nil
+	}
+
+	out := make([]wireManagedAgent, 0, len(in))
+	for _, a := range in {
+		out = append(out, wireManagedAgent{
+			Name: a.Name, LastStatus: a.LastStatus, LastStartedAt: epoch(a.LastStartedAt), Reason: a.Reason,
+		})
+	}
+
+	return out
+}
+
 func taskToWire(t *driver.Task) wireTask {
 	containers := make([]wireContainer, 0, len(t.Containers))
-	for _, c := range t.Containers {
-		containers = append(containers, wireContainer{Name: c.Name, Image: c.Image, LastStatus: c.LastStatus})
+
+	for i := range t.Containers {
+		c := t.Containers[i]
+		wc := wireContainer{
+			ContainerArn: c.ARN, TaskArn: t.ARN,
+			Name: c.Name, Image: c.Image, LastStatus: c.LastStatus,
+			Reason: c.Reason, RuntimeID: c.RuntimeID,
+			NetworkBindings:   fromNetworkBindings(c.NetworkBindings),
+			NetworkInterfaces: fromNetworkInterfaces(c.NetworkInterfaces),
+			ManagedAgents:     fromManagedAgents(c.ManagedAgents),
+		}
+		// Surface the exit code only once the container has stopped, so a genuine
+		// exit 0 is reported while a running container has none.
+		if c.LastStatus == containerStatusStopped {
+			ec := c.ExitCode
+			wc.ExitCode = &ec
+		}
+
+		containers = append(containers, wc)
 	}
 
 	return wireTask{
@@ -1104,8 +1309,16 @@ func taskToWire(t *driver.Task) wireTask {
 		Group:                t.Group,
 		StartedBy:            t.StartedBy,
 		CreatedAt:            epoch(t.CreatedAt),
+		StartedAt:            epoch(t.StartedAt),
+		StoppingAt:           epoch(t.StoppingAt),
+		StoppedAt:            epoch(t.StoppedAt),
 		StoppedReason:        t.StoppedReason,
 		StopCode:             t.StopCode,
+		EnableExecuteCommand: t.EnableExecuteCommand,
+		CPU:                  t.CPU,
+		Memory:               t.Memory,
+		AvailabilityZone:     t.AvailabilityZone,
+		Connectivity:         t.Connectivity,
 		Containers:           containers,
 		Attachments:          fromAttachments(t.Attachments),
 		Tags:                 fromTags(t.Tags),
@@ -1120,6 +1333,7 @@ func fromAttachments(in []driver.Attachment) []wireAttachment {
 	out := make([]wireAttachment, 0, len(in))
 	for i := range in {
 		out = append(out, wireAttachment{
+			ID:      in[i].ID,
 			Type:    in[i].Type,
 			Status:  in[i].Status,
 			Details: fromKeyValues(in[i].Details),
@@ -1144,6 +1358,8 @@ func serviceToWire(s *driver.Service) wireService {
 		ServiceName:                   s.Name,
 		ClusterArn:                    s.ClusterARN,
 		TaskDefinition:                s.TaskDefinition,
+		RoleArn:                       s.RoleARN,
+		CreatedBy:                     s.CreatedBy,
 		DesiredCount:                  s.DesiredCount,
 		RunningCount:                  s.RunningCount,
 		PendingCount:                  s.PendingCount,
@@ -1162,6 +1378,8 @@ func serviceToWire(s *driver.Service) wireService {
 		Events:                        fromServiceEvents(s.Events),
 		CreatedAt:                     epoch(s.CreatedAt),
 		Tags:                          fromTags(s.Tags),
+		TaskSets:                      fromTaskSets(s.TaskSets, false),
+		AvailabilityZoneRebalancing:   s.AvailabilityZoneRebalancing,
 	}
 	if s.DeploymentController != "" {
 		out.DeploymentController = &wireDeploymentController{Type: s.DeploymentController}
@@ -1218,10 +1436,20 @@ func fromDeployments(in []driver.Deployment) []wireDeployment {
 			DesiredCount: in[i].DesiredCount, RunningCount: in[i].RunningCount, PendingCount: in[i].PendingCount,
 			LaunchType: in[i].LaunchType, RolloutState: in[i].RolloutState, RolloutStateReason: in[i].RolloutStateReason,
 			CreatedAt: epoch(in[i].CreatedAt), UpdatedAt: epoch(in[i].UpdatedAt),
+			ServiceConnectConfiguration: serviceConnectRaw(in[i].ServiceConnect),
 		})
 	}
 
 	return out
+}
+
+// serviceConnectRaw returns the verbatim Service Connect configuration, or nil.
+func serviceConnectRaw(in *driver.ServiceConnectConfiguration) json.RawMessage {
+	if in == nil || len(in.Raw) == 0 {
+		return nil
+	}
+
+	return in.Raw
 }
 
 func fromServiceEvents(in []driver.ServiceEvent) []wireServiceEvent {
@@ -1319,5 +1547,7 @@ func instanceToWire(ci *driver.ContainerInstance) wireContainerInstance {
 		AgentConnected:       ci.AgentConnected,
 		RegisteredResources:  resourcesFromCapacity(ci.RegisteredCPU, ci.RegisteredMemory),
 		RemainingResources:   resourcesFromCapacity(ci.RemainingCPU, ci.RemainingMemory),
+		Tags:                 fromTags(ci.Tags),
+		Version:              int64(ci.Version),
 	}
 }

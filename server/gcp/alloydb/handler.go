@@ -6,22 +6,22 @@
 // Coverage (all mutating endpoints return Operation envelopes with done=true so
 // SDK callers observe a terminal operation immediately):
 //
-//	POST   /v1/projects/{p}/locations/{l}/clusters?clusterId={c}            — CreateCluster
-//	POST   /v1/projects/{p}/locations/{l}/clusters:createsecondary?clusterId={c} — CreateSecondary
-//	GET    /v1/projects/{p}/locations/{l}/clusters                          — ListClusters
-//	GET    /v1/projects/{p}/locations/{l}/clusters/{c}                      — GetCluster
-//	PATCH  /v1/projects/{p}/locations/{l}/clusters/{c}                      — UpdateCluster
-//	DELETE /v1/projects/{p}/locations/{l}/clusters/{c}                      — DeleteCluster
-//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:promote              — PromoteCluster
-//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}/instances?instanceId={i} — CreateInstance
-//	GET    …/clusters/{c}/instances[/{i}]                                   — List/Get instance
-//	PATCH  …/clusters/{c}/instances/{i}                                     — UpdateInstance
-//	DELETE …/clusters/{c}/instances/{i}                                     — DeleteInstance
-//	POST   …/clusters/{c}/instances/{i}:failover|:restart                   — instance actions
-//	POST   …/clusters/{c}/users?userId={u}, GET/DELETE …/users[/{u}]        — users
-//	POST   /v1/projects/{p}/locations/{l}/backups?backupId={b}              — CreateBackup
-//	GET/DELETE /v1/projects/{p}/locations/{l}/backups[/{b}]                 — Get/List/Delete backup
-//	GET    /v1/projects/{p}/locations/{l}/operations/{op}                   — poll (always done)
+//	POST   /v1/projects/{p}/locations/{l}/clusters?clusterId={c}            : CreateCluster
+//	POST   /v1/projects/{p}/locations/{l}/clusters:createsecondary?clusterId={c} : CreateSecondary
+//	GET    /v1/projects/{p}/locations/{l}/clusters                          : ListClusters
+//	GET    /v1/projects/{p}/locations/{l}/clusters/{c}                      : GetCluster
+//	PATCH  /v1/projects/{p}/locations/{l}/clusters/{c}                      : UpdateCluster
+//	DELETE /v1/projects/{p}/locations/{l}/clusters/{c}                      : DeleteCluster
+//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:promote              : PromoteCluster
+//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}/instances?instanceId={i} : CreateInstance
+//	GET    …/clusters/{c}/instances[/{i}]                                   : List/Get instance
+//	PATCH  …/clusters/{c}/instances/{i}                                     : UpdateInstance
+//	DELETE …/clusters/{c}/instances/{i}                                     : DeleteInstance
+//	POST   …/clusters/{c}/instances/{i}:failover|:restart                   : instance actions
+//	POST   …/clusters/{c}/users?userId={u}, GET/DELETE …/users[/{u}]        : users
+//	POST   /v1/projects/{p}/locations/{l}/backups?backupId={b}              : CreateBackup
+//	GET/DELETE /v1/projects/{p}/locations/{l}/backups[/{b}]                 : Get/List/Delete backup
+//	GET    /v1/projects/{p}/locations/{l}/operations/{op}                   : poll (always done)
 //
 // The /v1/projects/ prefix is shared; Matches narrows to
 // .../locations/{l}/{clusters|backups|operations} so Vertex AI, Cloud SQL,
@@ -32,6 +32,9 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
+	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -60,17 +63,44 @@ const (
 // also implements the AlloyDB optional capability.
 type Handler struct {
 	db rdsdriver.RelationalDB
+
+	// ops records created operations with the shared poller so a client that
+	// polls the returned operation name gets the typed response (and unknown
+	// names 404). Nil in a standalone package server, where this handler serves
+	// its own /operations/ poll.
+	ops *lro.Registry
+
+	// local holds operations when no shared registry is wired (standalone).
+	local *lro.Registry
+
+	// gke (optional) is GKE's name view when both are mounted; see shared.go.
+	gke GKENamer
+
+	// clock stamps operation ids and metadata.
+	clock config.Clock
 }
 
 // New returns an AlloyDB handler backed by db.
 func New(db rdsdriver.RelationalDB) *Handler {
-	return &Handler{db: db}
+	return &Handler{db: db, clock: config.RealClock{}, local: lro.NewRegistry()}
 }
+
+// SetOperationRegistry wires the shared LRO poller so created operations are
+// resolvable (with their response) through the full server's operations host.
+func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 
 // Matches claims /v1/projects/{p}/locations/{l}/{clusters|backups|operations}
 // paths. Everything else under /v1/projects/ falls through to other GCP
 // handlers.
-func (*Handler) Matches(r *http.Request) bool {
+//
+// An /operations/{op} path is claimed only when this handler has no shared LRO
+// registry (a standalone package server, which must answer its own polls). In
+// an assembled server h.ops is the same *lro.Registry the shared poller
+// consults, and that poller is registered ahead of this handler, so it always
+// wins first-match-wins routing for every verb (GET/cancel/DELETE) on every
+// operation name, known or not. This handler never needs to (and, per this
+// guard, no longer does) answer for operations it didn't create.
+func (h *Handler) Matches(r *http.Request) bool {
 	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
 		return false
 	}
@@ -82,9 +112,15 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	switch collectionOf(parts[idxCollection]) {
-	case collectionClusters, collectionBackups, collectionOperations:
-		return true
+	if sharedpath.Yield(r, sharedpath.AlloyDB, sharedpath.Container, sharedpath.ManagedKafka) {
+		return false
+	}
+
+	switch coll := collectionOf(parts[idxCollection]); coll {
+	case collectionOperations:
+		return h.ops == nil
+	case collectionClusters, collectionBackups:
+		return h.matchesShared(r, coll)
 	default:
 		return false
 	}

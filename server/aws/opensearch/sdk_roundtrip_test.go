@@ -213,6 +213,250 @@ func TestSDKCreateInvalidNameReturnsValidation(t *testing.T) {
 	}
 }
 
+func TestSDKDescribeDomainConfigEnvelope(t *testing.T) {
+	ctx := context.Background()
+	c := newOSClient(t)
+
+	if _, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{
+		DomainName:    aws.String("cfg-domain"),
+		EngineVersion: aws.String("OpenSearch_2.11"),
+		EBSOptions: &ostypes.EBSOptions{
+			EBSEnabled: aws.Bool(true),
+			VolumeType: ostypes.VolumeTypeGp3,
+			VolumeSize: aws.Int32(20),
+		},
+		VPCOptions: &ostypes.VPCOptions{
+			SubnetIds: []string{"subnet-aaa", "subnet-bbb"},
+		},
+		EncryptionAtRestOptions: &ostypes.EncryptionAtRestOptions{
+			Enabled: aws.Bool(true),
+		},
+	}); err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+
+	cfg, err := c.DescribeDomainConfig(ctx, &awsos.DescribeDomainConfigInput{DomainName: aws.String("cfg-domain")})
+	if err != nil {
+		t.Fatalf("DescribeDomainConfig: %v", err)
+	}
+
+	dc := cfg.DomainConfig
+
+	if dc.EBSOptions == nil || dc.EBSOptions.Options == nil {
+		t.Fatalf("EBSOptions envelope not populated: %+v", dc.EBSOptions)
+	}
+
+	if got := aws.ToInt32(dc.EBSOptions.Options.VolumeSize); got != 20 {
+		t.Fatalf("EBSOptions.Options.VolumeSize = %d, want 20", got)
+	}
+
+	if dc.EBSOptions.Status == nil || dc.EBSOptions.Status.State != ostypes.OptionStateActive {
+		t.Fatalf("EBSOptions.Status.State not Active: %+v", dc.EBSOptions.Status)
+	}
+
+	if dc.VPCOptions == nil || dc.VPCOptions.Options == nil {
+		t.Fatalf("VPCOptions envelope not populated: %+v", dc.VPCOptions)
+	}
+
+	if dc.EncryptionAtRestOptions == nil || dc.EncryptionAtRestOptions.Options == nil ||
+		!aws.ToBool(dc.EncryptionAtRestOptions.Options.Enabled) {
+		t.Fatalf("EncryptionAtRestOptions envelope not populated: %+v", dc.EncryptionAtRestOptions)
+	}
+
+	// Modeled blocks stay wrapped too.
+	if dc.ClusterConfig == nil || dc.ClusterConfig.Options == nil || dc.ClusterConfig.Status == nil {
+		t.Fatalf("ClusterConfig envelope regressed: %+v", dc.ClusterConfig)
+	}
+
+	// UpdateDomainConfig response returns the changed block in the envelope.
+	upd, err := c.UpdateDomainConfig(ctx, &awsos.UpdateDomainConfigInput{
+		DomainName: aws.String("cfg-domain"),
+		EBSOptions: &ostypes.EBSOptions{
+			EBSEnabled: aws.Bool(true),
+			VolumeType: ostypes.VolumeTypeGp3,
+			VolumeSize: aws.Int32(50),
+		},
+	})
+	if err != nil {
+		t.Fatalf("UpdateDomainConfig: %v", err)
+	}
+
+	if upd.DomainConfig.EBSOptions == nil || upd.DomainConfig.EBSOptions.Options == nil ||
+		aws.ToInt32(upd.DomainConfig.EBSOptions.Options.VolumeSize) != 50 {
+		t.Fatalf("UpdateDomainConfig EBS envelope = %+v, want VolumeSize=50", upd.DomainConfig.EBSOptions)
+	}
+}
+
+// TestSDKUpdateDomainConfigPartialUpdate proves UpdateDomainConfig is a real
+// field-level merge over the wire: a second call that sends only ClusterConfig
+// (WarmCount) and only EBSOptions (VolumeType) must not revert the
+// InstanceType/InstanceCount and VolumeSize/EBSEnabled an earlier call set.
+func TestSDKUpdateDomainConfigPartialUpdate(t *testing.T) {
+	ctx := context.Background()
+	c := newOSClient(t)
+
+	if _, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{
+		DomainName:    aws.String("partial-domain"),
+		EngineVersion: aws.String("OpenSearch_2.11"),
+	}); err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+
+	if _, err := c.UpdateDomainConfig(ctx, &awsos.UpdateDomainConfigInput{
+		DomainName: aws.String("partial-domain"),
+		ClusterConfig: &ostypes.ClusterConfig{
+			InstanceType:  ostypes.OpenSearchPartitionInstanceTypeM6gLargeSearch,
+			InstanceCount: aws.Int32(3),
+		},
+		EBSOptions: &ostypes.EBSOptions{
+			EBSEnabled: aws.Bool(true),
+			VolumeType: ostypes.VolumeTypeGp2,
+			VolumeSize: aws.Int32(100),
+		},
+	}); err != nil {
+		t.Fatalf("first UpdateDomainConfig: %v", err)
+	}
+
+	// Second call touches only WarmCount and VolumeType; every other field is
+	// left off the wire entirely (the SDK omits nil pointer fields).
+	upd, err := c.UpdateDomainConfig(ctx, &awsos.UpdateDomainConfigInput{
+		DomainName: aws.String("partial-domain"),
+		ClusterConfig: &ostypes.ClusterConfig{
+			WarmCount: aws.Int32(2),
+		},
+		EBSOptions: &ostypes.EBSOptions{
+			VolumeType: ostypes.VolumeTypeGp3,
+		},
+	})
+	if err != nil {
+		t.Fatalf("second UpdateDomainConfig: %v", err)
+	}
+
+	cc := upd.DomainConfig.ClusterConfig.Options
+	if cc == nil || cc.InstanceType != ostypes.OpenSearchPartitionInstanceTypeM6gLargeSearch || aws.ToInt32(cc.InstanceCount) != 3 {
+		t.Fatalf("second update reverted ClusterConfig fields it did not send: %+v", cc)
+	}
+
+	if aws.ToInt32(cc.WarmCount) != 2 {
+		t.Fatalf("second update did not apply WarmCount: %+v", cc)
+	}
+
+	ebs := upd.DomainConfig.EBSOptions.Options
+	if ebs == nil || !aws.ToBool(ebs.EBSEnabled) || aws.ToInt32(ebs.VolumeSize) != 100 {
+		t.Fatalf("second update reverted EBSOptions fields it did not send: %+v", ebs)
+	}
+
+	if ebs.VolumeType != ostypes.VolumeTypeGp3 {
+		t.Fatalf("second update did not apply VolumeType: %+v", ebs)
+	}
+
+	// DescribeDomainConfig must reflect the same merged state.
+	desc, err := c.DescribeDomainConfig(ctx, &awsos.DescribeDomainConfigInput{DomainName: aws.String("partial-domain")})
+	if err != nil {
+		t.Fatalf("DescribeDomainConfig: %v", err)
+	}
+
+	descCC := desc.DomainConfig.ClusterConfig.Options
+	if descCC == nil || descCC.InstanceType != ostypes.OpenSearchPartitionInstanceTypeM6gLargeSearch ||
+		aws.ToInt32(descCC.InstanceCount) != 3 || aws.ToInt32(descCC.WarmCount) != 2 {
+		t.Fatalf("DescribeDomainConfig did not reflect merged ClusterConfig: %+v", descCC)
+	}
+
+	descEBS := desc.DomainConfig.EBSOptions.Options
+	if descEBS == nil || !aws.ToBool(descEBS.EBSEnabled) || aws.ToInt32(descEBS.VolumeSize) != 100 || descEBS.VolumeType != ostypes.VolumeTypeGp3 {
+		t.Fatalf("DescribeDomainConfig did not reflect merged EBSOptions: %+v", descEBS)
+	}
+}
+
+// TestSDKMinimalDomainAlwaysReturnsOptionBlocks guards a real-user divergence:
+// the terraform aws_opensearch_domain read path flattens CognitoOptions and
+// EBSOptions without a nil check, so a domain created without them must still
+// echo the defaults real AWS always returns. Before the fix, DescribeDomain
+// omitted these blocks and the provider panicked with a nil dereference.
+func TestSDKMinimalDomainAlwaysReturnsOptionBlocks(t *testing.T) {
+	ctx := context.Background()
+	c := newOSClient(t)
+
+	create, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{DomainName: aws.String("minimal-dom")})
+	if err != nil {
+		t.Fatalf("CreateDomain: %v", err)
+	}
+
+	assertAlwaysPresent := func(t *testing.T, ds *ostypes.DomainStatus, where string) {
+		t.Helper()
+
+		if ds.CognitoOptions == nil {
+			t.Fatalf("%s: CognitoOptions must always be present (real AWS returns {Enabled:false})", where)
+		}
+
+		if aws.ToBool(ds.CognitoOptions.Enabled) {
+			t.Fatalf("%s: CognitoOptions.Enabled should default to false, got true", where)
+		}
+
+		if ds.EBSOptions == nil {
+			t.Fatalf("%s: EBSOptions must always be present", where)
+		}
+
+		if ds.EncryptionAtRestOptions == nil || ds.NodeToNodeEncryptionOptions == nil {
+			t.Fatalf("%s: encryption option blocks must always be present", where)
+		}
+	}
+
+	assertAlwaysPresent(t, create.DomainStatus, "CreateDomain")
+
+	desc, err := c.DescribeDomain(ctx, &awsos.DescribeDomainInput{DomainName: aws.String("minimal-dom")})
+	if err != nil {
+		t.Fatalf("DescribeDomain: %v", err)
+	}
+
+	assertAlwaysPresent(t, desc.DomainStatus, "DescribeDomain")
+}
+
+func TestSDKVPCDomainEndpoints(t *testing.T) {
+	ctx := context.Background()
+	c := newOSClient(t)
+
+	// VPC-access domain: no public Endpoint, Endpoints["vpc"] set, VPCId derived.
+	vpc, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{
+		DomainName: aws.String("vpc-domain"),
+		VPCOptions: &ostypes.VPCOptions{SubnetIds: []string{"subnet-123"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateDomain (vpc): %v", err)
+	}
+
+	if aws.ToString(vpc.DomainStatus.Endpoint) != "" {
+		t.Fatalf("VPC domain should have empty Endpoint, got %q", aws.ToString(vpc.DomainStatus.Endpoint))
+	}
+
+	if vpc.DomainStatus.Endpoints["vpc"] == "" {
+		t.Fatalf("VPC domain should expose Endpoints[vpc], got %+v", vpc.DomainStatus.Endpoints)
+	}
+
+	desc, err := c.DescribeDomain(ctx, &awsos.DescribeDomainInput{DomainName: aws.String("vpc-domain")})
+	if err != nil {
+		t.Fatalf("DescribeDomain (vpc): %v", err)
+	}
+
+	if desc.DomainStatus.VPCOptions == nil || aws.ToString(desc.DomainStatus.VPCOptions.VPCId) == "" {
+		t.Fatalf("VPCOptions.VPCId not enriched: %+v", desc.DomainStatus.VPCOptions)
+	}
+
+	// Public domain: keeps its single Endpoint, no vpc key.
+	pub, err := c.CreateDomain(ctx, &awsos.CreateDomainInput{DomainName: aws.String("pub-domain")})
+	if err != nil {
+		t.Fatalf("CreateDomain (public): %v", err)
+	}
+
+	if aws.ToString(pub.DomainStatus.Endpoint) == "" {
+		t.Fatalf("public domain should have an Endpoint")
+	}
+
+	if _, ok := pub.DomainStatus.Endpoints["vpc"]; ok {
+		t.Fatalf("public domain should not expose Endpoints[vpc], got %+v", pub.DomainStatus.Endpoints)
+	}
+}
+
 func TestSDKVersionsAndPackages(t *testing.T) {
 	ctx := context.Background()
 	c := newOSClient(t)

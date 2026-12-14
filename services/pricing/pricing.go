@@ -1,9 +1,15 @@
 // Package pricing turns a discovered cloud resource into an approximate monthly
 // USD cost, using per-SKU compute/DB rates, per-region multipliers, and flat
 // rates for always-on provisioned resources. Values are representative on-demand
-// prices (not a live pricing-API feed) — a preview to catch cost surprises
+// prices (not a live pricing-API feed): a preview to catch cost surprises
 // early, not a billing-accurate figure.
 package pricing
+
+import (
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/services/compute"
+)
 
 // HoursPerMonth turns an hourly rate into a monthly estimate (~730h).
 const HoursPerMonth = 730
@@ -20,6 +26,10 @@ const (
 	provGCP   = "gcp"
 	provAzure = "azure"
 )
+
+// computeInstanceKey is the "service/resourceType" discriminator for a compute
+// instance, the one resource kind whose cost depends on its run state.
+const computeInstanceKey = "compute/Instance"
 
 // computeHourly entries are approximate on-demand rates gathered from public
 // pricing knowledge (not a live feed); accurate to ~2 significant figures.
@@ -214,7 +224,7 @@ var flatHourly = map[string]float64{
 }
 
 // storageGBMonth holds per-GB-month disk rates, keyed by provider disk SKU.
-// Only block-volume disks are priced here — object storage (S3/Blob/GCS) is
+// Only block-volume disks are priced here; object storage (S3/Blob/GCS) is
 // usage-based (per-GB *stored*), which discovery can't observe, so buckets are
 // left to the usage-based $0 path rather than given a misleading flat estimate.
 // Rates are approximate on-demand prices (not a live feed), ~2 significant figs.
@@ -232,6 +242,37 @@ var storageGBMonth = map[string]float64{
 	"gcp:pd-balanced":                 0.1,
 	"gcp:pd-ssd":                      0.17,
 	"gcp:pd-standard":                 0.04,
+}
+
+// ComputeInstanceBillable reports whether a compute instance in the given
+// lifecycle state should be billed for compute. Real clouds bill compute only
+// while an instance is running (or briefly pending): a stopping, stopped,
+// shutting-down, or terminated instance bills $0 for compute. A stopped
+// instance still pays for its attached block storage, which is priced
+// separately as a compute/Volume resource.
+//
+// The states are the canonical VM lifecycle states from services/compute, the
+// only values the compute walker copies into resourcediscovery.Resource.State.
+// GCP reports a stopped instance as "terminated" and Azure settles both PowerOff
+// and Deallocate to "stopped", so those cases fall out of this same set without
+// extra spellings (Azure's "deallocated" lives in a separate PowerState field
+// the walker never surfaces as State).
+//
+// It gates only compute instances; every other (service, resourceType) pair,
+// and a compute instance whose state is unknown/empty (e.g. a resource
+// constructed directly rather than walked from a provider), is treated as
+// billable, so pricing is unchanged for them.
+func ComputeInstanceBillable(service, resourceType, state string) bool {
+	if service+"/"+resourceType != computeInstanceKey {
+		return true
+	}
+
+	switch strings.ToLower(state) {
+	case compute.StateStopping, compute.StateStopped, compute.StateShuttingDown, compute.StateTerminated:
+		return false
+	default:
+		return true
+	}
 }
 
 // hourly returns the rate for sku, or def if the SKU is unknown.
@@ -379,7 +420,7 @@ func Monthly(provider, service, resourceType, sku, region string, props map[stri
 	mult := regionMult(region)
 
 	switch service + "/" + resourceType {
-	case "compute/Instance":
+	case computeInstanceKey:
 		return hourly(computeHourly, sku, defaultComputeHourly) * mult * HoursPerMonth
 	case "relationaldb/DBInstance",
 		"relationaldb/SqlInstance",

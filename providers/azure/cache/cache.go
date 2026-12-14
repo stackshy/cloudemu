@@ -3,6 +3,9 @@ package cache
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
+	stderrors "errors"
 	"fmt"
 	"maps"
 	"path"
@@ -12,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	cacheengine "github.com/stackshy/cloudemu/v2/services/cache/cacheengine"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -19,8 +23,28 @@ import (
 
 const defaultRedisSSLPort = 6380
 
-// Compile-time check that Mock implements driver.Cache.
-var _ driver.Cache = (*Mock)(nil)
+// Azure Cache for Redis create-time defaults. Real Azure persists and returns
+// these on every cache even when the create request omits them, so a client
+// that reads them back (or an SDK caller dereferencing the pointer) sees the
+// same values it would against the real service rather than a null.
+const (
+	// defaultEnableNonSSLPort is the enableNonSslPort default (false: the
+	// non-SSL 6379 port is disabled unless explicitly enabled).
+	defaultEnableNonSSLPort = false
+	// defaultPublicNetworkAccess is the publicNetworkAccess default (Enabled).
+	defaultPublicNetworkAccess = "Enabled"
+)
+
+// accessKeyBytes is the byte length of a generated Redis access key before
+// base64 encoding; 32 bytes encodes to the 44-character key real Azure returns.
+const accessKeyBytes = 32
+
+// Compile-time checks that Mock implements driver.Cache and the optional
+// Azure access-key capability.
+var (
+	_ driver.Cache      = (*Mock)(nil)
+	_ driver.AccessKeys = (*Mock)(nil)
+)
 
 type cacheItem struct {
 	Value     []byte
@@ -31,6 +55,10 @@ type cacheItem struct {
 type cacheData struct {
 	info  driver.CacheInfo
 	items *memstore.Store[cacheItem]
+	// patch and fw are the cache's patch schedule and firewall rules. They are
+	// never mutated in place: a writer clones them inside caches.Update.
+	patch []driver.PatchScheduleEntry
+	fw    map[string]driver.FirewallRule
 }
 
 // Mock is an in-memory mock implementation of Azure Cache for Redis.
@@ -58,7 +86,7 @@ func (m *Mock) emitMetric(cacheName string, metrics map[string]float64) {
 			Namespace:  "Microsoft.Cache/redis",
 			MetricName: name,
 			Value:      value,
-			Unit:       "None",
+			Unit:       "Count", // every metric here is a Count in Azure Monitor
 			Dimensions: map[string]string{"cacheName": cacheName},
 			Timestamp:  now,
 		})
@@ -76,7 +104,7 @@ func New(opts *config.Options) *Mock {
 }
 
 // CreateCache creates a new Azure Cache for Redis instance.
-func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
+func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
@@ -102,15 +130,47 @@ func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 		tags[k] = v
 	}
 
+	// Apply Azure create-time defaults for fields the request omitted, so a
+	// minimal create reads back the same values real Azure would return instead
+	// of a null (matching the ARM RedisResource schema defaults).
+	enableNonSSLPort := cfg.EnableNonSSLPort
+	if enableNonSSLPort == nil {
+		v := defaultEnableNonSSLPort
+		enableNonSSLPort = &v
+	}
+
+	publicNetworkAccess := cfg.PublicNetworkAccess
+	if publicNetworkAccess == "" {
+		publicNetworkAccess = defaultPublicNetworkAccess
+	}
+
 	info := driver.CacheInfo{
-		Name:      cfg.Name,
-		Scope:     cfg.Scope,
-		NodeType:  nodeType,
-		Engine:    engine,
-		Status:    "Running",
-		Endpoint:  endpoint,
-		CreatedAt: m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		Tags:      tags,
+		Name:                cfg.Name,
+		Scope:               cfg.Scope,
+		Location:            cfg.Location,
+		NodeType:            nodeType,
+		Engine:              engine,
+		Status:              "Running",
+		Endpoint:            endpoint,
+		CreatedAt:           m.opts.Clock.Now().UTC().Format(time.RFC3339),
+		Tags:                tags,
+		SKUFamily:           cfg.SKUFamily,
+		SKUCapacity:         cfg.SKUCapacity,
+		ShardCount:          cfg.ShardCount,
+		ReplicasPerPrimary:  cfg.ReplicasPerPrimary,
+		RedisConfiguration:  cloneStringMap(cfg.RedisConfiguration),
+		EnableNonSSLPort:    enableNonSSLPort,
+		MinimumTLSVersion:   cfg.MinimumTLSVersion,
+		PublicNetworkAccess: publicNetworkAccess,
+		RedisVersion:        cfg.RedisVersion,
+		PrimaryKey:          generateAccessKey(),
+		SecondaryKey:        generateAccessKey(),
+	}
+
+	// Opt-in: back the cache with a real Redis, replacing the synthetic endpoint
+	// with the real host:port a client connects to.
+	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+		return nil, err
 	}
 
 	cd := &cacheData{
@@ -126,12 +186,37 @@ func (m *Mock) CreateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 }
 
 // DeleteCache deletes an Azure Cache for Redis instance by name.
-func (m *Mock) DeleteCache(_ context.Context, name string) error {
-	if !m.caches.Delete(name) {
+func (m *Mock) DeleteCache(ctx context.Context, name string) error {
+	cd, ok := m.caches.Get(name)
+	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
+	// Tear down the real cache server backing the instance, if any.
+	if err := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info); err != nil {
+		return err
+	}
+
+	m.caches.Delete(name)
+
 	return nil
+}
+
+// PurgeResourceGroup deletes every cache recorded under the resource group,
+// tearing down any engine backing it. It backs the ARM resource-group delete
+// cascade. An unscoped cache is never selected.
+func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	var errs []error
+
+	for _, name := range m.caches.Keys() {
+		if cd, ok := m.caches.Get(name); ok && cd.info.Scope.InResourceGroup(subscription, resourceGroup) {
+			if err := m.DeleteCache(ctx, name); err != nil && !errors.IsNotFound(err) {
+				errs = append(errs, err)
+			}
+		}
+	}
+
+	return stderrors.Join(errs...)
 }
 
 // GetCache retrieves information about an Azure Cache for Redis instance.
@@ -161,30 +246,162 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 	return caches, nil
 }
 
-// UpdateCache replaces the mutable fields of an existing cache — ARM
+// UpdateCache replaces the mutable fields of an existing cache, using ARM
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(cfg.Name)
+	var result driver.CacheInfo
+
+	// Mutate a copy inside the store lock, never the shared stored pointer:
+	// GetCache snapshots cd.info without a lock, and a Get-then-Set would lose
+	// a concurrent child write. The items store pointer is preserved (data
+	// plane survives the update).
+	ok := m.caches.Update(cfg.Name, func(cd *cacheData) *cacheData {
+		updated := *cd
+		applyCacheConfig(&updated.info, &cfg)
+		result = updated.info
+
+		return &updated
+	})
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
-	}
-	if cfg.Tags != nil {
-		cd.info.Tags = maps.Clone(cfg.Tags)
-	}
-	if !cfg.Scope.IsZero() {
-		cd.info.Scope = cfg.Scope
-	}
-
-	m.caches.Set(cfg.Name, cd)
-
-	result := cd.info
-
 	return &result, nil
+}
+
+// Access key names accepted by RegenerateCacheKey.
+const (
+	keyPrimary   = "Primary"
+	keySecondary = "Secondary"
+)
+
+// applyCacheConfig applies the supplied mutable fields of cfg to info.
+func applyCacheConfig(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	applyCacheSizing(info, cfg)
+	applyCacheSettings(info, cfg)
+}
+
+// applyCacheSizing applies the node type, SKU and clustering fields.
+func applyCacheSizing(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	if cfg.NodeType != "" {
+		info.NodeType = cfg.NodeType
+	}
+
+	// The ARM SKU is atomic: a request carries name+family+capacity together. A
+	// wire update records the family whenever it supplies a SKU, so treat family
+	// presence as "a SKU was supplied" and apply the capacity alongside it,
+	// including capacity 0, so a scale down to the Basic/Standard C0 tier is not
+	// silently dropped. A family-less update (no SKU supplied) leaves both fields
+	// unchanged.
+	if cfg.SKUFamily != "" {
+		info.SKUFamily = cfg.SKUFamily
+		info.SKUCapacity = cfg.SKUCapacity
+	}
+
+	if cfg.ShardCount > 0 {
+		info.ShardCount = cfg.ShardCount
+	}
+
+	if cfg.ReplicasPerPrimary > 0 {
+		info.ReplicasPerPrimary = cfg.ReplicasPerPrimary
+	}
+}
+
+// applyCacheSettings applies the Redis settings, tags and scope.
+func applyCacheSettings(info *driver.CacheInfo, cfg *driver.CacheConfig) {
+	// Nil/empty means "not supplied" on a partial update: a tags-only or
+	// scale-only PATCH must not wipe redisConfiguration/enableNonSslPort/etc.
+	if cfg.RedisConfiguration != nil {
+		info.RedisConfiguration = cloneStringMap(cfg.RedisConfiguration)
+	}
+
+	if cfg.EnableNonSSLPort != nil {
+		info.EnableNonSSLPort = cfg.EnableNonSSLPort
+	}
+
+	if cfg.MinimumTLSVersion != "" {
+		info.MinimumTLSVersion = cfg.MinimumTLSVersion
+	}
+
+	if cfg.PublicNetworkAccess != "" {
+		info.PublicNetworkAccess = cfg.PublicNetworkAccess
+	}
+
+	if cfg.RedisVersion != "" {
+		info.RedisVersion = cfg.RedisVersion
+	}
+
+	if cfg.Tags != nil {
+		info.Tags = maps.Clone(cfg.Tags)
+	}
+
+	if !cfg.Scope.IsZero() {
+		info.Scope = cfg.Scope
+	}
+}
+
+// ListCacheKeys returns the cache's current primary and secondary access keys.
+func (m *Mock) ListCacheKeys(_ context.Context, name string) (primary, secondary string, err error) {
+	cd, ok := m.caches.Get(name)
+	if !ok {
+		return "", "", errors.Newf(errors.NotFound, "cache %q not found", name)
+	}
+
+	return cd.info.PrimaryKey, cd.info.SecondaryKey, nil
+}
+
+// RegenerateCacheKey rotates the requested key ("Primary" or "Secondary") and
+// returns both current keys.
+func (m *Mock) RegenerateCacheKey(_ context.Context, name, keyType string) (primary, secondary string, err error) {
+	if keyType != keyPrimary && keyType != keySecondary {
+		return "", "", errors.Newf(errors.InvalidArgument, "keyType %q must be Primary or Secondary", keyType)
+	}
+
+	// Mutate a copy and swap it in under the store lock, never the shared
+	// stored pointer: GetCache snapshots cd.info without a lock, and a
+	// Get-then-Set would drop a concurrent child write.
+	ok := m.caches.Update(name, func(cd *cacheData) *cacheData {
+		updated := *cd
+
+		if keyType == keySecondary {
+			updated.info.SecondaryKey = generateAccessKey()
+		} else {
+			updated.info.PrimaryKey = generateAccessKey()
+		}
+
+		primary, secondary = updated.info.PrimaryKey, updated.info.SecondaryKey
+
+		return &updated
+	})
+	if !ok {
+		return "", "", errors.Newf(errors.NotFound, "cache %q not found", name)
+	}
+
+	return primary, secondary, nil
+}
+
+// cloneStringMap returns a copy of m, or nil when m is nil, so stored cache
+// state never aliases the caller's map.
+func cloneStringMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+
+	return maps.Clone(m)
+}
+
+// generateAccessKey returns a fresh 44-character base64 Redis access key,
+// matching the shape of a real Azure Cache for Redis key.
+func generateAccessKey() string {
+	b := make([]byte, accessKeyBytes)
+	if _, err := rand.Read(b); err != nil {
+		// crypto/rand.Read never returns an error on supported platforms; fall
+		// back to a deterministic value rather than panicking.
+		return base64.StdEncoding.EncodeToString(make([]byte, accessKeyBytes))
+	}
+
+	return base64.StdEncoding.EncodeToString(b)
 }
 
 // Set stores a value in the cache with an optional TTL.

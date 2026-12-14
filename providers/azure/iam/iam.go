@@ -29,10 +29,11 @@ type Mock struct {
 	accessKeys       *memstore.Store[*accessKeyData]
 	instanceProfiles *memstore.Store[*driver.InstanceProfileInfo]
 
-	mu           sync.RWMutex
-	userPolicies map[string]map[string]bool // userName -> set of policy ARNs
-	rolePolicies map[string]map[string]bool // roleName -> set of policy ARNs
-	groupUsers   map[string]map[string]bool // groupName -> set of userNames
+	mu              sync.RWMutex
+	userPolicies    map[string]map[string]bool     // userName -> set of policy ARNs
+	rolePolicies    map[string]map[string]bool     // roleName -> set of policy ARNs
+	groupUsers      map[string]map[string]bool     // groupName -> set of userNames
+	roleAssignments map[string]*RoleAssignmentInfo // assignment id -> Azure RBAC role assignment
 
 	opts *config.Options
 }
@@ -100,6 +101,7 @@ func New(opts *config.Options) *Mock {
 		userPolicies:     make(map[string]map[string]bool),
 		rolePolicies:     make(map[string]map[string]bool),
 		groupUsers:       make(map[string]map[string]bool),
+		roleAssignments:  make(map[string]*RoleAssignmentInfo),
 		opts:             opts,
 	}
 }
@@ -626,7 +628,9 @@ func wildcardMatch(pattern, value string) bool {
 
 	remaining := value[len(pParts[0]):]
 
-	for i := 1; i < len(pParts); i++ {
+	last := len(pParts) - 1
+
+	for i := 1; i < last; i++ {
 		idx := strings.Index(remaining, pParts[i])
 		if idx < 0 {
 			return false
@@ -635,7 +639,9 @@ func wildcardMatch(pattern, value string) bool {
 		remaining = remaining[idx+len(pParts[i]):]
 	}
 
-	return true
+	// The text after the last '*' must end the value, so "a/*/read" does not
+	// match "a/x/readwrite".
+	return strings.HasSuffix(remaining, pParts[last])
 }
 
 func toStringSlice(v any) []string {
@@ -940,7 +946,11 @@ func (m *Mock) CreateAccessKey(
 	}
 
 	keyID := fmt.Sprintf("azure-key-%s", idgen.GenerateID(""))
-	secret := fmt.Sprintf("secret-%s", idgen.GenerateID(""))
+
+	secret, err := idgen.SecretAccessKey()
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "generate access key secret: %v", err)
+	}
 
 	ak := &accessKeyData{
 		AccessKeyID:     keyID,

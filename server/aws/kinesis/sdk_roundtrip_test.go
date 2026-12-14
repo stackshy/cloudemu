@@ -283,3 +283,179 @@ func mustCreate(t *testing.T, c *awskinesis.Client, name string, shards int32) {
 		t.Fatalf("CreateStream(%s): %v", name, err)
 	}
 }
+
+func TestSDKListShardsPaginates(t *testing.T) {
+	ctx := context.Background()
+	c := newKinesisClient(t)
+
+	mustCreate(t, c, "shards", 4)
+
+	first, err := c.ListShards(ctx, &awskinesis.ListShardsInput{
+		StreamName: aws.String("shards"),
+		MaxResults: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("ListShards page 1: %v", err)
+	}
+
+	if len(first.Shards) != 2 {
+		t.Fatalf("page 1 shards = %d, want 2", len(first.Shards))
+	}
+
+	if aws.ToString(first.NextToken) == "" {
+		t.Fatal("page 1 NextToken empty; consumers can never see later shards")
+	}
+
+	second, err := c.ListShards(ctx, &awskinesis.ListShardsInput{NextToken: first.NextToken})
+	if err != nil {
+		t.Fatalf("ListShards page 2: %v", err)
+	}
+
+	if len(second.Shards) != 2 {
+		t.Fatalf("page 2 shards = %d, want 2", len(second.Shards))
+	}
+
+	seen := map[string]bool{}
+	for _, s := range append(append([]kinesistypes.Shard{}, first.Shards...), second.Shards...) {
+		seen[aws.ToString(s.ShardId)] = true
+	}
+
+	if len(seen) != 4 {
+		t.Fatalf("distinct shards across pages = %d, want 4", len(seen))
+	}
+}
+
+func TestSDKListStreamsPaginates(t *testing.T) {
+	ctx := context.Background()
+	c := newKinesisClient(t)
+
+	for _, n := range []string{"s-a", "s-b", "s-c"} {
+		mustCreate(t, c, n, 1)
+	}
+
+	first, err := c.ListStreams(ctx, &awskinesis.ListStreamsInput{Limit: aws.Int32(2)})
+	if err != nil {
+		t.Fatalf("ListStreams page 1: %v", err)
+	}
+
+	if !aws.ToBool(first.HasMoreStreams) {
+		t.Fatal("HasMoreStreams = false, want true")
+	}
+
+	if aws.ToString(first.NextToken) == "" {
+		t.Fatal("page 1 NextToken empty; paginator cannot advance")
+	}
+
+	second, err := c.ListStreams(ctx, &awskinesis.ListStreamsInput{NextToken: first.NextToken})
+	if err != nil {
+		t.Fatalf("ListStreams page 2: %v", err)
+	}
+
+	total := len(first.StreamNames) + len(second.StreamNames)
+	if total != 3 {
+		t.Fatalf("streams across pages = %d, want 3", total)
+	}
+}
+
+// TestSDKUpdateShardCountResolvesIdentity verifies UpdateShardCount always
+// returns both StreamName and StreamARN, resolved from the stream, regardless
+// of which identifier the caller passed, matching real Kinesis, which never
+// leaves either field empty in the response.
+func TestSDKUpdateShardCountResolvesIdentity(t *testing.T) {
+	ctx := context.Background()
+	c := newKinesisClient(t)
+
+	mustCreate(t, c, "resize", 2)
+
+	// Called by StreamName only: StreamARN in the response must still resolve.
+	out, err := c.UpdateShardCount(ctx, &awskinesis.UpdateShardCountInput{
+		StreamName:       aws.String("resize"),
+		TargetShardCount: aws.Int32(4),
+		ScalingType:      kinesistypes.ScalingTypeUniformScaling,
+	})
+	if err != nil {
+		t.Fatalf("UpdateShardCount: %v", err)
+	}
+
+	if aws.ToString(out.StreamName) != "resize" {
+		t.Fatalf("StreamName = %q, want %q", aws.ToString(out.StreamName), "resize")
+	}
+
+	if aws.ToString(out.StreamARN) == "" {
+		t.Fatal("StreamARN empty when UpdateShardCount was called by StreamName")
+	}
+
+	// Called by StreamARN only: StreamName in the response must still resolve.
+	arn := aws.ToString(out.StreamARN)
+
+	out2, err := c.UpdateShardCount(ctx, &awskinesis.UpdateShardCountInput{
+		StreamARN:        aws.String(arn),
+		TargetShardCount: aws.Int32(6),
+		ScalingType:      kinesistypes.ScalingTypeUniformScaling,
+	})
+	if err != nil {
+		t.Fatalf("UpdateShardCount by ARN: %v", err)
+	}
+
+	if aws.ToString(out2.StreamName) != "resize" {
+		t.Fatalf("StreamName = %q, want %q when called by ARN", aws.ToString(out2.StreamName), "resize")
+	}
+
+	if aws.ToString(out2.StreamARN) != arn {
+		t.Fatalf("StreamARN = %q, want %q", aws.ToString(out2.StreamARN), arn)
+	}
+}
+
+// TestSDKEnhancedMonitoringResolvesIdentity verifies Enable/DisableEnhancedMonitoring
+// always return both StreamName and StreamARN, resolved from the stream.
+func TestSDKEnhancedMonitoringResolvesIdentity(t *testing.T) {
+	ctx := context.Background()
+	c := newKinesisClient(t)
+
+	mustCreate(t, c, "monitored", 1)
+
+	out, err := c.EnableEnhancedMonitoring(ctx, &awskinesis.EnableEnhancedMonitoringInput{
+		StreamName:        aws.String("monitored"),
+		ShardLevelMetrics: []kinesistypes.MetricsName{kinesistypes.MetricsNameIncomingBytes},
+	})
+	if err != nil {
+		t.Fatalf("EnableEnhancedMonitoring: %v", err)
+	}
+
+	if aws.ToString(out.StreamName) != "monitored" {
+		t.Fatalf("StreamName = %q, want %q", aws.ToString(out.StreamName), "monitored")
+	}
+
+	if aws.ToString(out.StreamARN) == "" {
+		t.Fatal("StreamARN empty when EnableEnhancedMonitoring was called by StreamName")
+	}
+
+	arn := aws.ToString(out.StreamARN)
+
+	disableOut, err := c.DisableEnhancedMonitoring(ctx, &awskinesis.DisableEnhancedMonitoringInput{
+		StreamARN:         aws.String(arn),
+		ShardLevelMetrics: []kinesistypes.MetricsName{kinesistypes.MetricsNameIncomingBytes},
+	})
+	if err != nil {
+		t.Fatalf("DisableEnhancedMonitoring: %v", err)
+	}
+
+	if aws.ToString(disableOut.StreamName) != "monitored" {
+		t.Fatalf("StreamName = %q, want %q when called by ARN", aws.ToString(disableOut.StreamName), "monitored")
+	}
+}
+
+func TestSDKGetRecordsMalformedIterator(t *testing.T) {
+	ctx := context.Background()
+	c := newKinesisClient(t)
+
+	_, err := c.GetRecords(ctx, &awskinesis.GetRecordsInput{ShardIterator: aws.String("!!!not-base64!!!")})
+	if err == nil {
+		t.Fatal("GetRecords with a malformed iterator should fail")
+	}
+
+	var invalid *kinesistypes.InvalidArgumentException
+	if !errors.As(err, &invalid) {
+		t.Fatalf("want InvalidArgumentException, got %T: %v", err, err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 )
 
@@ -50,7 +51,26 @@ func cloneTable(in *ksdriver.Table) ksdriver.Table {
 // disabledIfEmpty defaults an unset status field to "DISABLED".
 func disabledIfEmpty(v string) string {
 	if v == "" {
-		return "DISABLED"
+		return statusDisabled
+	}
+
+	return v
+}
+
+// statusDisabled is the not-enabled value callers may send for the TTL and
+// client-side timestamps settings.
+const statusDisabled = "DISABLED"
+
+// enabledOnly normalizes the ttl and clientSideTimestamps status. Their model
+// enums (TimeToLiveStatus, ClientSideTimestampsStatus) hold only ENABLED, so
+// real Keyspaces never reports DISABLED: a table that never enabled the
+// setting omits the member from GetTable. "" records "not set"; DISABLED is
+// the documented default and maps to "" as well. The settings cannot be
+// turned off once enabled, so on UpdateTable a DISABLED request is kept as a
+// no-op by orKeep.
+func enabledOnly(v string) string {
+	if strings.EqualFold(v, statusDisabled) {
+		return ""
 	}
 
 	return v
@@ -116,6 +136,10 @@ func (m *Mock) CreateTable(_ context.Context, cfg ksdriver.CreateTableConfig) (*
 		return nil, err
 	}
 
+	if err := validateTags(cfg.Tags); err != nil {
+		return nil, err
+	}
+
 	if err := validateSchema(&cfg.SchemaDefinition); err != nil {
 		return nil, err
 	}
@@ -124,7 +148,7 @@ func (m *Mock) CreateTable(_ context.Context, cfg ksdriver.CreateTableConfig) (*
 	defer m.mu.Unlock()
 
 	if !m.keyspaces.Has(cfg.KeyspaceName) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "keyspace %q not found", cfg.KeyspaceName)
+		return nil, cerrors.Newf(cerrors.NotFound, "keyspace %q not found", cfg.KeyspaceName)
 	}
 
 	key := tableKey(cfg.KeyspaceName, cfg.Name)
@@ -141,9 +165,9 @@ func (m *Mock) CreateTable(_ context.Context, cfg ksdriver.CreateTableConfig) (*
 		CapacitySpecification:     resolveCapacity(cfg.CapacitySpecification),
 		EncryptionSpecification:   resolveEncryption(cfg.EncryptionSpecification),
 		PointInTimeRecoveryStatus: disabledIfEmpty(cfg.PointInTimeRecovery),
-		TTLStatus:                 disabledIfEmpty(cfg.TTLStatus),
+		TTLStatus:                 enabledOnly(cfg.TTLStatus),
 		DefaultTimeToLive:         cfg.DefaultTimeToLive,
-		ClientSideTimestamps:      disabledIfEmpty(cfg.ClientSideTimestamps),
+		ClientSideTimestamps:      enabledOnly(cfg.ClientSideTimestamps),
 		CdcStatus:                 disabledIfEmpty(cfg.CdcStatus),
 		Comment:                   cfg.Comment,
 		ReplicaRegions:            append([]string(nil), cfg.ReplicaRegions...),
@@ -154,7 +178,15 @@ func (m *Mock) CreateTable(_ context.Context, cfg ksdriver.CreateTableConfig) (*
 	m.setTags(t.ARN, cfg.Tags)
 	m.registerTableUDTRefs(cfg.KeyspaceName, cfg.Name, &t.SchemaDefinition)
 
+	// Under AsyncSettle a fresh table reports CREATING until the window elapses,
+	// matching real Keyspaces (CreateTable → CREATING → ACTIVE). With the default
+	// (AsyncSettle off) SettleDuration is 0 → inactive window → ACTIVE immediately,
+	// so nothing changes for existing callers.
+	m.tableSettle.Begin(key, ksdriver.StatusCreating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultKeyspacesSettle))
+
 	out := cloneTable(&t)
+	m.overlayTableStatus(&out)
 
 	return &out, nil
 }
@@ -185,6 +217,14 @@ func resolveEncryption(e ksdriver.EncryptionSpecification) ksdriver.EncryptionSp
 	return e
 }
 
+// overlayTableStatus overlays a table's settle window (keyed by "keyspace/table")
+// onto its Status field: the transient value while the window is active and
+// unelapsed, otherwise the stored terminal status. A no-op when no window exists
+// (default AsyncSettle-off path).
+func (m *Mock) overlayTableStatus(t *ksdriver.Table) {
+	t.Status = m.tableSettle.State(tableKey(t.KeyspaceName, t.Name), m.opts.Clock.Now(), t.Status)
+}
+
 func (m *Mock) getTableLocked(keyspace, table string) (ksdriver.Table, error) {
 	t, ok := m.tables.Get(tableKey(keyspace, table))
 	if !ok {
@@ -205,13 +245,12 @@ func (m *Mock) GetTable(_ context.Context, keyspace, table string) (*ksdriver.Ta
 	}
 
 	out := cloneTable(&t)
+	m.overlayTableStatus(&out)
 
 	return &out, nil
 }
 
 // ListTables returns all tables in a keyspace, deterministically ordered.
-//
-//nolint:dupl // the per-keyspace prefix filter mirrors ListTypes by design.
 func (m *Mock) ListTables(_ context.Context, keyspace string) ([]ksdriver.Table, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -226,7 +265,9 @@ func (m *Mock) ListTables(_ context.Context, keyspace string) ([]ksdriver.Table,
 
 	for i := range all {
 		if strings.HasPrefix(tableKey(all[i].KeyspaceName, all[i].Name), prefix) {
-			out = append(out, cloneTable(&all[i]))
+			ct := cloneTable(&all[i])
+			m.overlayTableStatus(&ct)
+			out = append(out, ct)
 		}
 	}
 
@@ -265,8 +306,8 @@ func (m *Mock) UpdateTable(_ context.Context, cfg ksdriver.UpdateTableConfig) (*
 	}
 
 	t.PointInTimeRecoveryStatus = orKeep(cfg.PointInTimeRecovery, t.PointInTimeRecoveryStatus)
-	t.TTLStatus = orKeep(cfg.TTLStatus, t.TTLStatus)
-	t.ClientSideTimestamps = orKeep(cfg.ClientSideTimestamps, t.ClientSideTimestamps)
+	t.TTLStatus = orKeep(enabledOnly(cfg.TTLStatus), t.TTLStatus)
+	t.ClientSideTimestamps = orKeep(enabledOnly(cfg.ClientSideTimestamps), t.ClientSideTimestamps)
 	t.CdcStatus = orKeep(cfg.CdcStatus, t.CdcStatus)
 	t.Comment = orKeep(cfg.Comment, t.Comment)
 
@@ -278,9 +319,16 @@ func (m *Mock) UpdateTable(_ context.Context, cfg ksdriver.UpdateTableConfig) (*
 		t.AutoScaling = cloneAutoScaling(cfg.AutoScaling)
 	}
 
-	m.tables.Set(tableKey(cfg.KeyspaceName, cfg.Name), t)
+	key := tableKey(cfg.KeyspaceName, cfg.Name)
+	m.tables.Set(key, t)
+
+	// Under AsyncSettle an updated table briefly reports UPDATING before settling
+	// back to ACTIVE (UpdateTable → UPDATING → ACTIVE); a no-op when settle is off.
+	m.tableSettle.Begin(key, ksdriver.StatusUpdating, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultKeyspacesSettle))
 
 	out := cloneTable(&t)
+	m.overlayTableStatus(&out)
 
 	return &out, nil
 }
@@ -306,6 +354,7 @@ func (m *Mock) DeleteTable(_ context.Context, keyspace, table string) error {
 	}
 
 	m.tables.Delete(key)
+	m.tableSettle.Clear(key)
 	delete(m.tags, t.ARN)
 	m.unregisterTableUDTRefs(keyspace, table)
 
@@ -317,6 +366,10 @@ func (m *Mock) DeleteTable(_ context.Context, keyspace, table string) error {
 //nolint:gocritic // cfg matches the driver signature.
 func (m *Mock) RestoreTable(_ context.Context, cfg ksdriver.RestoreTableConfig) (*ksdriver.Table, error) {
 	if err := validName("table", cfg.TargetTable); err != nil {
+		return nil, err
+	}
+
+	if err := validateTags(cfg.Tags); err != nil {
 		return nil, err
 	}
 
@@ -337,7 +390,7 @@ func (m *Mock) RestoreTable(_ context.Context, cfg ksdriver.RestoreTableConfig) 
 	}
 
 	if !m.keyspaces.Has(cfg.TargetKeyspace) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "target keyspace %q not found", cfg.TargetKeyspace)
+		return nil, cerrors.Newf(cerrors.NotFound, "target keyspace %q not found", cfg.TargetKeyspace)
 	}
 
 	targetKey := tableKey(cfg.TargetKeyspace, cfg.TargetTable)
@@ -367,7 +420,13 @@ func (m *Mock) RestoreTable(_ context.Context, cfg ksdriver.RestoreTableConfig) 
 	m.setTags(restored.ARN, cfg.Tags)
 	m.registerTableUDTRefs(cfg.TargetKeyspace, cfg.TargetTable, &restored.SchemaDefinition)
 
+	// A restored table reports RESTORING until the window elapses (RestoreTable →
+	// RESTORING → ACTIVE); a no-op when settle is off.
+	m.tableSettle.Begin(targetKey, ksdriver.StatusRestoring, m.opts.Clock.Now(),
+		m.opts.SettleDuration(settle.DefaultKeyspacesSettle))
+
 	out := cloneTable(&restored)
+	m.overlayTableStatus(&out)
 
 	return &out, nil
 }

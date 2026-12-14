@@ -46,22 +46,12 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	lifetime := req.Lifetime
-	if lifetime == "" {
-		lifetime = vcnprovider.LifetimeReserved
+	if !h.requireCompartment(w, r, req.CompartmentID) {
+		return
 	}
 
-	privateIPID := ""
-	if req.PrivateIPID != nil {
-		privateIPID = *req.PrivateIPID
-	}
-
-	// An ephemeral address exists only as an attachment, so OCI refuses to
-	// create one that names no private IP.
-	if lifetime == vcnprovider.LifetimeEphemeral && privateIPID == "" {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"privateIpId is required for an ephemeral public IP")
-
+	lifetime, privateIPID, ok := resolvePublicIPLifetime(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -92,6 +82,33 @@ func (h *Handler) createPublicIP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toPublicIPResponse(info))
+}
+
+// resolvePublicIPLifetime applies the reserved default and enforces that an
+// ephemeral address names a private IP, as OCI does. It returns the resolved
+// lifetime and private-IP OCID, or false after writing the error.
+func resolvePublicIPLifetime(
+	w http.ResponseWriter, r *http.Request, req *publicIPRequest,
+) (lifetime, privateIPID string, ok bool) {
+	lifetime = req.Lifetime
+	if lifetime == "" {
+		lifetime = vcnprovider.LifetimeReserved
+	}
+
+	if req.PrivateIPID != nil {
+		privateIPID = *req.PrivateIPID
+	}
+
+	// An ephemeral address exists only as an attachment, so OCI refuses to
+	// create one that names no private IP.
+	if lifetime == vcnprovider.LifetimeEphemeral && privateIPID == "" {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"privateIpId is required for an ephemeral public IP")
+
+		return "", "", false
+	}
+
+	return lifetime, privateIPID, true
 }
 
 func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request) {
@@ -192,7 +209,7 @@ func (h *Handler) moveAssignment(ctx context.Context, info *netdriver.ElasticIP,
 // it is already assigned elsewhere.
 //
 // AssociateAddress refuses a private IP that already holds one, so the detach
-// has to be undone when the move fails — otherwise a rejected reassign leaves
+// has to be undone when the move fails. Otherwise a rejected reassign leaves
 // the address bound to nothing.
 func (h *Handler) reassign(ctx context.Context, info *netdriver.ElasticIP, privateIPID string) error {
 	if info.AssociationID == privateIPID {
@@ -215,7 +232,7 @@ func (h *Handler) reassign(ctx context.Context, info *netdriver.ElasticIP, priva
 		if previous != "" {
 			// The original target was free a moment ago, so this restores the
 			// binding; nothing better is available if it does not.
-			_, _ = h.net.AssociateAddress(ctx, info.AllocationID, previous)
+			_, _ = h.net.AssociateAddress(ctx, info.AllocationID, netdriver.AssociateAddressInput{InstanceID: previous})
 		}
 
 		return err
@@ -231,7 +248,7 @@ func (h *Handler) assign(ctx context.Context, allocationID, privateIPID string) 
 		return err
 	}
 
-	_, err := h.net.AssociateAddress(ctx, allocationID, privateIPID)
+	_, err := h.net.AssociateAddress(ctx, allocationID, netdriver.AssociateAddressInput{InstanceID: privateIPID})
 
 	return err
 }
@@ -289,7 +306,7 @@ func (h *Handler) release(ctx context.Context, info *netdriver.ElasticIP) error 
 	if err := h.net.ReleaseAddress(ctx, info.AllocationID); err != nil {
 		// The private IP was this address's a moment ago, so this restores the
 		// binding; nothing better is available if it does not.
-		_, _ = h.net.AssociateAddress(ctx, info.AllocationID, info.AssociationID)
+		_, _ = h.net.AssociateAddress(ctx, info.AllocationID, netdriver.AssociateAddressInput{InstanceID: info.AssociationID})
 
 		return err
 	}

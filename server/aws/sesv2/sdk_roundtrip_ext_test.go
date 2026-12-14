@@ -157,6 +157,117 @@ func TestSDKEventDestinations(t *testing.T) {
 	}
 }
 
+func TestSDKEventDestinationSubBlocksRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	c := newSESClient(t)
+
+	if _, err := c.CreateConfigurationSet(ctx, &awsses.CreateConfigurationSetInput{
+		ConfigurationSetName: aws.String("cs-ed"),
+	}); err != nil {
+		t.Fatalf("CreateConfigurationSet: %v", err)
+	}
+
+	createED := func(name string, def *sestypes.EventDestinationDefinition) {
+		t.Helper()
+		if _, err := c.CreateConfigurationSetEventDestination(ctx, &awsses.CreateConfigurationSetEventDestinationInput{
+			ConfigurationSetName: aws.String("cs-ed"),
+			EventDestinationName: aws.String(name),
+			EventDestination:     def,
+		}); err != nil {
+			t.Fatalf("CreateConfigurationSetEventDestination(%s): %v", name, err)
+		}
+	}
+
+	createED("to-sns", &sestypes.EventDestinationDefinition{
+		Enabled:            true,
+		MatchingEventTypes: []sestypes.EventType{sestypes.EventTypeBounce, sestypes.EventTypeComplaint},
+		SnsDestination:     &sestypes.SnsDestination{TopicArn: aws.String("arn:aws:sns:us-east-1:123456789012:ses-events")},
+	})
+	createED("to-cw", &sestypes.EventDestinationDefinition{
+		Enabled:            true,
+		MatchingEventTypes: []sestypes.EventType{sestypes.EventTypeDelivery},
+		CloudWatchDestination: &sestypes.CloudWatchDestination{
+			DimensionConfigurations: []sestypes.CloudWatchDimensionConfiguration{{
+				DimensionName:         aws.String("ses:configuration-set"),
+				DimensionValueSource:  sestypes.DimensionValueSourceMessageTag,
+				DefaultDimensionValue: aws.String("default"),
+			}},
+		},
+	})
+	createED("to-firehose", &sestypes.EventDestinationDefinition{
+		Enabled:            true,
+		MatchingEventTypes: []sestypes.EventType{sestypes.EventTypeSend},
+		KinesisFirehoseDestination: &sestypes.KinesisFirehoseDestination{
+			IamRoleArn:        aws.String("arn:aws:iam::123456789012:role/ses-firehose"),
+			DeliveryStreamArn: aws.String("arn:aws:firehose:us-east-1:123456789012:deliverystream/ses"),
+		},
+	})
+
+	got, err := c.GetConfigurationSetEventDestinations(ctx, &awsses.GetConfigurationSetEventDestinationsInput{
+		ConfigurationSetName: aws.String("cs-ed"),
+	})
+	if err != nil {
+		t.Fatalf("GetConfigurationSetEventDestinations: %v", err)
+	}
+
+	byName := make(map[string]sestypes.EventDestination, len(got.EventDestinations))
+	for i := range got.EventDestinations {
+		byName[aws.ToString(got.EventDestinations[i].Name)] = got.EventDestinations[i]
+	}
+
+	sns := byName["to-sns"].SnsDestination
+	if sns == nil || aws.ToString(sns.TopicArn) != "arn:aws:sns:us-east-1:123456789012:ses-events" {
+		t.Fatalf("SnsDestination not round-tripped: %+v", sns)
+	}
+
+	cw := byName["to-cw"].CloudWatchDestination
+	if cw == nil || len(cw.DimensionConfigurations) != 1 {
+		t.Fatalf("CloudWatchDestination not round-tripped: %+v", cw)
+	}
+	dim := cw.DimensionConfigurations[0]
+	if aws.ToString(dim.DimensionName) != "ses:configuration-set" ||
+		dim.DimensionValueSource != sestypes.DimensionValueSourceMessageTag ||
+		aws.ToString(dim.DefaultDimensionValue) != "default" {
+		t.Fatalf("CloudWatch dimension not round-tripped: %+v", dim)
+	}
+
+	fh := byName["to-firehose"].KinesisFirehoseDestination
+	if fh == nil ||
+		aws.ToString(fh.IamRoleArn) != "arn:aws:iam::123456789012:role/ses-firehose" ||
+		aws.ToString(fh.DeliveryStreamArn) != "arn:aws:firehose:us-east-1:123456789012:deliverystream/ses" {
+		t.Fatalf("KinesisFirehoseDestination not round-tripped: %+v", fh)
+	}
+}
+
+func TestSDKGetEmailIdentityIncludesPolicies(t *testing.T) {
+	ctx := context.Background()
+	c := newSESClient(t)
+
+	if _, err := c.CreateEmailIdentity(ctx, &awsses.CreateEmailIdentityInput{
+		EmailIdentity: aws.String("example.com"),
+	}); err != nil {
+		t.Fatalf("CreateEmailIdentity: %v", err)
+	}
+
+	if _, err := c.CreateEmailIdentityPolicy(ctx, &awsses.CreateEmailIdentityPolicyInput{
+		EmailIdentity: aws.String("example.com"),
+		PolicyName:    aws.String("p1"),
+		Policy:        aws.String(`{"Version":"2012-10-17"}`),
+	}); err != nil {
+		t.Fatalf("CreateEmailIdentityPolicy: %v", err)
+	}
+
+	got, err := c.GetEmailIdentity(ctx, &awsses.GetEmailIdentityInput{
+		EmailIdentity: aws.String("example.com"),
+	})
+	if err != nil {
+		t.Fatalf("GetEmailIdentity: %v", err)
+	}
+	if _, ok := got.Policies["p1"]; !ok {
+		t.Fatalf("GetEmailIdentity.Policies missing p1: %+v", got.Policies)
+	}
+}
+
 func TestSDKConfigSetPutOptions(t *testing.T) {
 	ctx := context.Background()
 	c := newSESClient(t)
@@ -184,6 +295,105 @@ func TestSDKConfigSetPutOptions(t *testing.T) {
 		SuppressedReasons:    []sestypes.SuppressionListReason{sestypes.SuppressionListReasonBounce},
 	}); err != nil {
 		t.Fatalf("PutConfigurationSetSuppressionOptions: %v", err)
+	}
+}
+
+// TestSDKConfigSetOptionsRoundTrip verifies the suppression, tracking, delivery
+// and VDM option blocks supplied to CreateConfigurationSet survive a
+// GetConfigurationSet round-trip (they were previously dropped), and that a
+// config set created without delivery options reports no delivery block.
+func TestSDKConfigSetOptionsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	c := newSESClient(t)
+
+	if _, err := c.CreateConfigurationSet(ctx, &awsses.CreateConfigurationSetInput{
+		ConfigurationSetName: aws.String("full"),
+		DeliveryOptions:      &sestypes.DeliveryOptions{TlsPolicy: sestypes.TlsPolicyRequire},
+		SendingOptions:       &sestypes.SendingOptions{SendingEnabled: false},
+		SuppressionOptions:   &sestypes.SuppressionOptions{SuppressedReasons: []sestypes.SuppressionListReason{sestypes.SuppressionListReasonBounce}},
+		TrackingOptions:      &sestypes.TrackingOptions{CustomRedirectDomain: aws.String("click.example.com")},
+		VdmOptions: &sestypes.VdmOptions{
+			DashboardOptions: &sestypes.DashboardOptions{EngagementMetrics: sestypes.FeatureStatusEnabled},
+			GuardianOptions:  &sestypes.GuardianOptions{OptimizedSharedDelivery: sestypes.FeatureStatusEnabled},
+		},
+	}); err != nil {
+		t.Fatalf("CreateConfigurationSet: %v", err)
+	}
+
+	got, err := c.GetConfigurationSet(ctx, &awsses.GetConfigurationSetInput{ConfigurationSetName: aws.String("full")})
+	if err != nil {
+		t.Fatalf("GetConfigurationSet: %v", err)
+	}
+
+	if got.DeliveryOptions == nil || got.DeliveryOptions.TlsPolicy != sestypes.TlsPolicyRequire {
+		t.Fatalf("delivery TLS policy not round-tripped: %+v", got.DeliveryOptions)
+	}
+
+	if got.SuppressionOptions == nil || len(got.SuppressionOptions.SuppressedReasons) != 1 ||
+		got.SuppressionOptions.SuppressedReasons[0] != sestypes.SuppressionListReasonBounce {
+		t.Fatalf("suppressed reasons not round-tripped: %+v", got.SuppressionOptions)
+	}
+
+	if got.TrackingOptions == nil || aws.ToString(got.TrackingOptions.CustomRedirectDomain) != "click.example.com" {
+		t.Fatalf("tracking options not round-tripped: %+v", got.TrackingOptions)
+	}
+
+	if got.VdmOptions == nil || got.VdmOptions.DashboardOptions == nil ||
+		got.VdmOptions.DashboardOptions.EngagementMetrics != sestypes.FeatureStatusEnabled {
+		t.Fatalf("VDM options not round-tripped: %+v", got.VdmOptions)
+	}
+
+	// A set created without delivery options reports the OPTIONAL TLS-policy
+	// default, matching real SES (which always returns a DeliveryOptions block).
+	if _, err := c.CreateConfigurationSet(ctx, &awsses.CreateConfigurationSetInput{
+		ConfigurationSetName: aws.String("bare"),
+	}); err != nil {
+		t.Fatalf("CreateConfigurationSet(bare): %v", err)
+	}
+
+	bare, err := c.GetConfigurationSet(ctx, &awsses.GetConfigurationSetInput{ConfigurationSetName: aws.String("bare")})
+	if err != nil {
+		t.Fatalf("GetConfigurationSet(bare): %v", err)
+	}
+
+	if bare.DeliveryOptions == nil || bare.DeliveryOptions.TlsPolicy != sestypes.TlsPolicyOptional {
+		t.Fatalf("bare set should report OPTIONAL TLS policy, got %+v", bare.DeliveryOptions)
+	}
+}
+
+// TestSDKPutVdmOptionsRoundTrip verifies PutConfigurationSetVdmOptions (whose
+// wire body wraps the options under VdmOptions) is decoded and surfaced by
+// GetConfigurationSet.
+func TestSDKPutVdmOptionsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	c := newSESClient(t)
+
+	if _, err := c.CreateConfigurationSet(ctx, &awsses.CreateConfigurationSetInput{
+		ConfigurationSetName: aws.String("vdmcs"),
+	}); err != nil {
+		t.Fatalf("CreateConfigurationSet: %v", err)
+	}
+
+	if _, err := c.PutConfigurationSetVdmOptions(ctx, &awsses.PutConfigurationSetVdmOptionsInput{
+		ConfigurationSetName: aws.String("vdmcs"),
+		VdmOptions: &sestypes.VdmOptions{
+			DashboardOptions: &sestypes.DashboardOptions{EngagementMetrics: sestypes.FeatureStatusDisabled},
+			GuardianOptions:  &sestypes.GuardianOptions{OptimizedSharedDelivery: sestypes.FeatureStatusEnabled},
+		},
+	}); err != nil {
+		t.Fatalf("PutConfigurationSetVdmOptions: %v", err)
+	}
+
+	got, err := c.GetConfigurationSet(ctx, &awsses.GetConfigurationSetInput{ConfigurationSetName: aws.String("vdmcs")})
+	if err != nil {
+		t.Fatalf("GetConfigurationSet: %v", err)
+	}
+
+	if got.VdmOptions == nil || got.VdmOptions.DashboardOptions == nil ||
+		got.VdmOptions.DashboardOptions.EngagementMetrics != sestypes.FeatureStatusDisabled ||
+		got.VdmOptions.GuardianOptions == nil ||
+		got.VdmOptions.GuardianOptions.OptimizedSharedDelivery != sestypes.FeatureStatusEnabled {
+		t.Fatalf("put VDM options not surfaced by Get: %+v", got.VdmOptions)
 	}
 }
 

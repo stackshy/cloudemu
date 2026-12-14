@@ -5,6 +5,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -26,7 +27,7 @@ func globalClusterARN(accountID, id string) string {
 // ---- custom cluster endpoints ----
 
 //nolint:gocritic // cfg matches the driver interface signature.
-func (m *Mock) CreateDBClusterEndpoint(_ context.Context, cfg rdsdriver.ClusterEndpointConfig) (*rdsdriver.ClusterEndpoint, error) {
+func (m *Mock) CreateDBClusterEndpoint(ctx context.Context, cfg rdsdriver.ClusterEndpointConfig) (*rdsdriver.ClusterEndpoint, error) {
 	if cfg.EndpointID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterEndpointIdentifier is required")
 	}
@@ -42,11 +43,12 @@ func (m *Mock) CreateDBClusterEndpoint(_ context.Context, cfg rdsdriver.ClusterE
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster endpoint %q already exists", cfg.EndpointID)
 	}
 
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	ep := rdsdriver.ClusterEndpoint{
 		EndpointID:         cfg.EndpointID,
 		ClusterID:          cfg.ClusterID,
-		ARN:                clusterEndpointARN(m.opts.Region, m.opts.AccountID, cfg.EndpointID),
-		Endpoint:           endpointFor(cfg.EndpointID, m.opts.Region, "cluster-custom"),
+		ARN:                clusterEndpointARN(region, m.opts.AccountID, cfg.EndpointID),
+		Endpoint:           endpointFor(cfg.EndpointID, region, "cluster-custom"),
 		Status:             rdsdriver.StateAvailable,
 		EndpointType:       "CUSTOM",
 		CustomEndpointType: cfg.EndpointType,
@@ -65,27 +67,80 @@ func (m *Mock) DescribeDBClusterEndpoints(_ context.Context, clusterID, endpoint
 	defer m.mu.RUnlock()
 
 	if endpointID != "" {
-		ep, ok := m.clusterEndpoints.Get(endpointID)
-		if !ok {
-			return nil, cerrors.Newf(cerrors.NotFound, "DB cluster endpoint %q not found", endpointID)
-		}
-
-		return []rdsdriver.ClusterEndpoint{cloneEndpoint(ep)}, nil
+		return m.describeClusterEndpointByID(endpointID)
 	}
 
-	all := m.clusterEndpoints.SortedValues()
+	// Aurora auto-provisions a WRITER and a READER endpoint per cluster at
+	// create time; DescribeDBClusterEndpoints returns them alongside any custom
+	// endpoints, even before a custom endpoint exists.
+	out := m.builtInClusterEndpoints(clusterID)
 
-	out := make([]rdsdriver.ClusterEndpoint, 0, len(all))
-
-	for i := range all {
-		if clusterID != "" && all[i].ClusterID != clusterID {
+	custom := m.clusterEndpoints.SortedValues()
+	for i := range custom {
+		if clusterID != "" && custom[i].ClusterID != clusterID {
 			continue
 		}
 
-		out = append(out, cloneEndpoint(all[i]))
+		out = append(out, cloneEndpoint(custom[i]))
 	}
 
 	return out, nil
+}
+
+// describeClusterEndpointByID resolves a single endpoint by identifier. A
+// built-in endpoint carries the cluster's own identifier, so a lookup that
+// matches a cluster returns its WRITER + READER endpoints; otherwise it is a
+// custom endpoint.
+func (m *Mock) describeClusterEndpointByID(endpointID string) ([]rdsdriver.ClusterEndpoint, error) {
+	if m.clusters.Has(endpointID) {
+		return m.builtInClusterEndpoints(endpointID), nil
+	}
+
+	ep, ok := m.clusterEndpoints.Get(endpointID)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster endpoint %q not found", endpointID)
+	}
+
+	return []rdsdriver.ClusterEndpoint{cloneEndpoint(ep)}, nil
+}
+
+// builtInClusterEndpoints returns the auto-provisioned WRITER and READER
+// endpoints for the matching cluster(s). A built-in endpoint's identifier is
+// the cluster identifier and it carries no ARN, matching real Aurora.
+func (m *Mock) builtInClusterEndpoints(clusterID string) []rdsdriver.ClusterEndpoint {
+	var clusters []rdsdriver.Cluster
+
+	if clusterID != "" {
+		c, ok := m.clusters.Get(clusterID)
+		if !ok {
+			return nil
+		}
+
+		clusters = []rdsdriver.Cluster{c}
+	} else {
+		clusters = m.clusters.SortedValues()
+	}
+
+	const builtInPerCluster = 2 // one WRITER and one READER
+
+	out := make([]rdsdriver.ClusterEndpoint, 0, len(clusters)*builtInPerCluster)
+	for i := range clusters {
+		out = append(out,
+			builtInEndpoint(&clusters[i], "WRITER", clusters[i].Endpoint),
+			builtInEndpoint(&clusters[i], "READER", clusters[i].ReaderEndpoint))
+	}
+
+	return out
+}
+
+func builtInEndpoint(c *rdsdriver.Cluster, endpointType, address string) rdsdriver.ClusterEndpoint {
+	return rdsdriver.ClusterEndpoint{
+		EndpointID:   c.ID,
+		ClusterID:    c.ID,
+		Endpoint:     address,
+		Status:       rdsdriver.StateAvailable,
+		EndpointType: endpointType,
+	}
 }
 
 // cloneEndpoint copies the endpoint's member slices so a returned endpoint
@@ -149,13 +204,22 @@ func (m *Mock) DeleteDBClusterEndpoint(_ context.Context, endpointID string) (*r
 
 // ---- failover ----
 
-func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+func (m *Mock) FailoverDBCluster(ctx context.Context, clusterID, targetInstanceID string) (*rdsdriver.Cluster, error) {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	cluster, ok := m.clusters.Get(clusterID)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", clusterID)
+	}
+
+	// A failover needs at least one member to promote; real AWS rejects a
+	// failover on a cluster with no available instances as InvalidDBClusterStateFault.
+	if len(cluster.Members) == 0 {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"DB cluster %q has no available instances to fail over", clusterID)
 	}
 
 	if targetInstanceID != "" {
@@ -174,6 +238,7 @@ func (m *Mock) FailoverDBCluster(_ context.Context, clusterID, targetInstanceID 
 	}
 
 	m.clusters.Set(clusterID, cluster)
+	m.recordEvent(ctx, evClusterFailover, clusterID, cluster.ARN, cluster.Members[0])
 
 	out := cluster
 

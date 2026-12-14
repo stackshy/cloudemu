@@ -12,6 +12,13 @@ func smNotFound(arn string) error {
 	}
 }
 
+func invalidDefinition(msg string) error {
+	return &driver.APIError{
+		Exception: driver.ExInvalidDefinition,
+		Err:       errors.New(errors.InvalidArgument, msg),
+	}
+}
+
 func smAlreadyExists(name string) error {
 	return &driver.APIError{
 		Exception: driver.ExStateMachineAlreadyExists,
@@ -30,6 +37,15 @@ func execAlreadyExists(name string) error {
 	return &driver.APIError{
 		Exception: driver.ExExecutionAlreadyExists,
 		Err:       errors.Newf(errors.AlreadyExists, "execution %q already exists", name),
+	}
+}
+
+// execNotRedrivable is the ExecutionNotRedrivable error RedriveExecution
+// returns for an execution that cannot be redriven.
+func execNotRedrivable(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExExecutionNotRedrivable,
+		Err:       errors.Newf(errors.FailedPrecondition, format, args...),
 	}
 }
 
@@ -69,6 +85,24 @@ func invalidArn(format string, args ...any) error {
 // invalidName builds an InvalidName-tagged error.
 func invalidName(msg string) error {
 	return &driver.APIError{Exception: driver.ExInvalidName, Err: errors.New(errors.InvalidArgument, msg)}
+}
+
+// missingRequiredParameter builds a MissingRequiredParameter-tagged error,
+// returned when UpdateStateMachine supplies none of its updatable fields.
+func missingRequiredParameter(msg string) error {
+	return &driver.APIError{Exception: driver.ExMissingRequiredParameter, Err: errors.New(errors.InvalidArgument, msg)}
+}
+
+// invalidExecutionInput builds an InvalidExecutionInput-tagged error, returned
+// when a StartExecution Input is not valid JSON.
+func invalidExecutionInput(msg string) error {
+	return &driver.APIError{Exception: driver.ExInvalidExecutionInput, Err: errors.New(errors.InvalidArgument, msg)}
+}
+
+// smTypeNotSupported builds the StateMachineTypeNotSupported error an
+// operation returns for a state machine type it does not support.
+func smTypeNotSupported(msg string) error {
+	return &driver.APIError{Exception: driver.ExStateMachineTypeNotSupported, Err: errors.New(errors.FailedPrecondition, msg)}
 }
 
 // invalidToken builds an InvalidToken-tagged error.

@@ -3,12 +3,16 @@ package kinesis
 import (
 	"context"
 	"sort"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/kinesis/driver"
 )
 
 // RegisterStreamConsumer registers an enhanced fan-out consumer on a stream.
-func (m *Mock) RegisterStreamConsumer(_ context.Context, streamARN, consumerName string) (*driver.Consumer, error) {
+func (m *Mock) RegisterStreamConsumer(
+	ctx context.Context, streamARN, consumerName string, tags map[string]string,
+) (*driver.Consumer, error) {
 	if consumerName == "" {
 		return nil, invalidArg("ConsumerName is required")
 	}
@@ -25,14 +29,27 @@ func (m *Mock) RegisterStreamConsumer(_ context.Context, streamARN, consumerName
 		return nil, errInUse("consumer %q already exists on the stream", consumerName)
 	}
 
+	if len(tags) > maxTagsPerResource {
+		return nil, limitExceeded("a resource can have at most %d tags, got %d", maxTagsPerResource, len(tags))
+	}
+
+	createdAt := m.nextConsumerCreation()
 	c := &driver.Consumer{
 		ConsumerName:              consumerName,
-		ConsumerARN:               m.consumerARN(sd.desc.StreamName, consumerName),
+		ConsumerARN:               m.consumerARN(ctx, sd.desc.StreamName, consumerName, createdAt),
 		ConsumerStatus:            driver.ConsumerActive,
-		ConsumerCreationTimestamp: m.now(),
+		ConsumerCreationTimestamp: createdAt,
 		StreamARN:                 sd.desc.StreamARN,
 	}
 	sd.consumers[consumerName] = c
+
+	if len(tags) > 0 {
+		if sd.consumerTags == nil {
+			sd.consumerTags = map[string]map[string]string{}
+		}
+
+		sd.consumerTags[consumerName] = copyTags(tags)
+	}
 
 	out := *c
 
@@ -49,11 +66,14 @@ func (m *Mock) DeregisterStreamConsumer(_ context.Context, streamARN, consumerNa
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
-	if _, ok := sd.consumers[name]; !ok {
+	c, ok := sd.consumers[name]
+	if !ok {
 		return errNotFound("consumer %q not found", name)
 	}
 
 	delete(sd.consumers, name)
+	delete(sd.consumerTags, name)
+	forgetSubscriptions(sd, c.ConsumerARN)
 
 	return nil
 }
@@ -150,8 +170,8 @@ func (m *Mock) SubscribeToShard(
 		return nil, err
 	}
 
-	sd.mu.RLock()
-	defer sd.mu.RUnlock()
+	sd.mu.Lock()
+	defer sd.mu.Unlock()
 
 	shard := findShardByID(sd.shards, in.ShardID)
 	if shard == nil {
@@ -167,23 +187,83 @@ func (m *Mock) SubscribeToShard(
 		return nil, err
 	}
 
+	if !in.Renewal {
+		if err := m.armSubscription(sd, in.ConsumerARN, in.ShardID); err != nil {
+			return nil, err
+		}
+	}
+
 	start = min(start, len(shard.records))
 	recs := make([]driver.Record, len(shard.records)-start)
 	copy(recs, shard.records[start:])
 
-	return &driver.SubscribeToShardResult{
+	res := &driver.SubscribeToShardResult{
 		Records:                    recs,
-		ContinuationSequenceNumber: continuationSeq(shard, recs),
+		ContinuationSequenceNumber: continuationSeq(shard, start, recs),
 		MillisBehindLatest:         0,
-	}, nil
+	}
+
+	// A closed shard that has been read to its end signals shard end the way
+	// real Kinesis does: no continuation sequence number, plus the child shards
+	// to subscribe to next (KCL treats exactly this combination as shard end).
+	if shard.closed {
+		res.ContinuationSequenceNumber = ""
+		res.ChildShards = childShardsOf(sd.shards, shard.shard.ShardID)
+	}
+
+	return res, nil
 }
 
-// continuationSeq is the cursor a client uses to resume a subscription: the last
-// delivered record's sequence number, or the shard's starting sequence number
-// when no records were delivered.
-func continuationSeq(shard *shardState, recs []driver.Record) string {
+// subscribeCooldown is how long a fresh SubscribeToShard for the same consumer
+// and shard is rejected after a successful one (SubscribeToShard API reference:
+// "within 5 seconds of a successful call, you'll get a ResourceInUseException").
+const subscribeCooldown = 5 * time.Second
+
+// armSubscription enforces the 5-second rule and records this subscription.
+// Caller holds sd.mu for writing.
+func (m *Mock) armSubscription(sd *streamData, consumerARN, shardID string) error {
+	key := consumerARN + "|" + shardID
+	now := m.now()
+
+	if last, ok := sd.lastSubscribe[key]; ok && now.Sub(last) < subscribeCooldown {
+		return errInUse("consumer %s already has a subscription to shard %s opened within the last %s",
+			consumerARN, shardID, subscribeCooldown)
+	}
+
+	if sd.lastSubscribe == nil {
+		sd.lastSubscribe = map[string]time.Time{}
+	}
+
+	sd.lastSubscribe[key] = now
+
+	return nil
+}
+
+// forgetSubscriptions drops the subscription timestamps of a deregistered
+// consumer so a re-registered consumer starts clean. Caller holds sd.mu.
+func forgetSubscriptions(sd *streamData, consumerARN string) {
+	prefix := consumerARN + "|"
+
+	for k := range sd.lastSubscribe {
+		if strings.HasPrefix(k, prefix) {
+			delete(sd.lastSubscribe, k)
+		}
+	}
+}
+
+// continuationSeq is the cursor a client passes back as AFTER_SEQUENCE_NUMBER to
+// resume a subscription. Real Kinesis notes it "captures your shard progress
+// even when no data is written to the shard", so with nothing delivered it is
+// the record just before the read position (not the shard start, which would
+// replay a LATEST/AT_TIMESTAMP subscription from the beginning), or the shard's
+// starting sequence number when the position is the very start of the shard.
+func continuationSeq(shard *shardState, start int, recs []driver.Record) string {
 	if n := len(recs); n > 0 {
 		return recs[n-1].SequenceNumber
+	}
+
+	if start > 0 {
+		return shard.records[start-1].SequenceNumber
 	}
 
 	return shard.shard.SequenceNumberRange.StartingSequenceNumber
@@ -205,7 +285,7 @@ func (m *Mock) findConsumerStream(streamARN, consumerName, consumerARN string) (
 
 	// Fall back to scanning by consumer ARN.
 	if consumerARN != "" {
-		for _, sd := range m.streams.All() {
+		for _, sd := range m.liveStreams() {
 			sd.mu.RLock()
 			for name, c := range sd.consumers {
 				if c.ConsumerARN == consumerARN {

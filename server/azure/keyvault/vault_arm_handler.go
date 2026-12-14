@@ -1,0 +1,110 @@
+// This file implements the Key Vault control-plane (ARM) resource
+// Microsoft.KeyVault/vaults as a server.Handler. Real
+// github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/keyvault/armkeyvault
+// Vaults clients configured with a custom endpoint hit this handler the same
+// way they hit management.azure.com, driving the KeyVaultVaults control plane
+// (CreateOrUpdate/Get/List/Delete).
+//
+// It is disjoint from the Key Vault data-plane surfaces (/secrets, /keys,
+// /certificates) served by the other handlers in this package: those manage the
+// objects inside a vault, whereas this manages the vault resource itself.
+//
+// Coverage:
+//
+//	PUT    .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.BeginCreateOrUpdate (LRO, completes inline)
+//	GET    .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Get
+//	PATCH  .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Update (partial merge, not a full replace)
+//	DELETE .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Delete
+//	GET    .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}       : Vaults.GetDeleted
+//	GET    .../providers/Microsoft.KeyVault/deletedVaults                         : Vaults.ListDeleted
+//	POST   .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}/purge : Vaults.BeginPurgeDeleted
+//	GET    .../resourceGroups/{rg}/providers/Microsoft.KeyVault/vaults : Vaults.ListByResourceGroup
+//	GET    .../subscriptions/{sub}/providers/Microsoft.KeyVault/vaults  : Vaults.ListBySubscription
+package keyvault
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
+)
+
+// VaultARMHandler serves Microsoft.KeyVault/vaults ARM requests against a
+// KeyVaultVaults control-plane backend.
+type VaultARMHandler struct {
+	vaults secretsdriver.KeyVaultVaults
+}
+
+// NewVaultARM returns a Key Vault ARM (control-plane) handler backed by v.
+func NewVaultARM(v secretsdriver.KeyVaultVaults) *VaultARMHandler {
+	return &VaultARMHandler{vaults: v}
+}
+
+// PurgeResourceGroup deletes every vault in the resource group, with its access
+// policies, secrets, keys and certificates, backing the resource-group cascade.
+func (h *VaultARMHandler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	return azurearm.PurgeVia(ctx, h.vaults, subscription, resourceGroup)
+}
+
+// Matches claims ARM URLs targeting Microsoft.KeyVault/vaults. The provider name
+// is unique among Azure handlers, so registration order is unconstrained; it
+// registers before the permissive BlobStorage fallback.
+func (*VaultARMHandler) Matches(r *http.Request) bool {
+	rp, ok := azurearm.ParsePath(r.URL.Path)
+	if !ok {
+		return false
+	}
+
+	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp))
+}
+
+// ServeHTTP routes on the parsed path shape and method.
+func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rp, ok := azurearm.ParsePath(r.URL.Path)
+	if !ok {
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
+		return
+	}
+
+	if isDeletedVaultsPath(&rp) {
+		h.serveDeletedVaults(w, r, &rp)
+		return
+	}
+
+	// Collection list: no vault name (subscription- or RG-scoped list).
+	if rp.ResourceName == "" {
+		if r.Method != http.MethodGet {
+			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			return
+		}
+
+		h.listVaults(w, r, &rp)
+
+		return
+	}
+
+	if isAccessPolicyPath(&rp) {
+		h.serveAccessPolicy(w, r, &rp)
+		return
+	}
+
+	// Real Key Vault has these vault children; cloudemu does not model them
+	// over ARM, so they never reach (and never overwrite) the vault.
+	if azurearm.GuardLeaf(w, r, &rp, "secrets", "keys", "privateEndpointConnections") {
+		return
+	}
+
+	switch r.Method {
+	case http.MethodPut:
+		h.createOrUpdateVault(w, r, &rp)
+	case http.MethodGet:
+		h.getVault(w, r, &rp)
+	case http.MethodDelete:
+		h.deleteVault(w, r, &rp)
+	case http.MethodPatch:
+		h.updateVault(w, r, &rp)
+	default:
+		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	}
+}

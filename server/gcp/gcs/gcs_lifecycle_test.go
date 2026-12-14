@@ -1,4 +1,4 @@
-// Package gcp_test —  suite cell STORAGE / gcp / sdk-compat.
+// Package gcp_test: suite cell STORAGE / gcp / sdk-compat.
 //
 // These tests drive the REAL cloud.google.com/go/storage SDK against the
 // emulator's GCP HTTP server (httptest), asserting on SDK-decoded responses
@@ -210,7 +210,7 @@ func TestStorageFullLifecycle(t *testing.T) {
 	putObject(t, ctx, src, "empty.bin", "application/octet-stream", empty, nil)
 	putObject(t, ctx, src, "blobs/big.bin", "application/octet-stream", big, nil)
 
-	// Stat (HeadObject equivalent) — size, content type, metadata, sha256 ETag.
+	// Stat (HeadObject equivalent): size, content type, metadata, sha256 ETag.
 	attrs, err := src.Object("docs/hello.txt").Attrs(ctx)
 	if err != nil {
 		t.Fatalf("object Attrs: %v", err)
@@ -255,7 +255,7 @@ func TestStorageFullLifecycle(t *testing.T) {
 		t.Errorf("empty object Attrs.Size = %d, want 0", eattrs.Size)
 	}
 
-	// List everything — keys sorted lexically.
+	// List everything: keys sorted lexically.
 	keys, _ := listAll(t, ctx, src, nil)
 
 	wantKeys := []string{"blobs/big.bin", "docs/hello.txt", "empty.bin"}
@@ -516,12 +516,24 @@ func TestStorageBucketEdgeCases(t *testing.T) {
 		t.Fatalf("Delete of non-empty bucket succeeded, want error")
 	}
 
-	// Real GCS returns 409 conflict here; the emulator maps the driver's
-	// FailedPrecondition through its default branch. Record what the SDK sees.
-	if errors.As(err, &gerr) {
-		t.Logf("non-empty bucket delete surfaced as googleapi.Error code=%d (real GCS: 409)", gerr.Code)
-	} else {
-		t.Logf("non-empty bucket delete surfaced as %T: %v", err, err)
+	// Real GCS returns 409 with reason "notEmpty" and a fixed human message,
+	// not the generic "conflict" reason writeErr uses for FailedPrecondition
+	// elsewhere.
+	if !errors.As(err, &gerr) {
+		t.Fatalf("non-empty bucket delete surfaced as %T: %v, want *googleapi.Error", err, err)
+	}
+
+	if gerr.Code != http.StatusConflict {
+		t.Errorf("non-empty bucket delete code = %d, want 409", gerr.Code)
+	}
+
+	if len(gerr.Errors) != 1 || gerr.Errors[0].Reason != "notEmpty" {
+		t.Errorf("non-empty bucket delete reason = %+v, want a single errors[].reason=notEmpty", gerr.Errors)
+	}
+
+	const wantMsg = "The bucket you tried to delete was not empty."
+	if gerr.Message != wantMsg {
+		t.Errorf("non-empty bucket delete message = %q, want %q", gerr.Message, wantMsg)
 	}
 
 	if got := readObject(t, ctx, bkt, "keep.txt"); !bytes.Equal(got, []byte("keep")) {

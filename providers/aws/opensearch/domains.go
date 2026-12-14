@@ -3,6 +3,8 @@ package opensearch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"hash/fnv"
 	"sort"
 	"strings"
 
@@ -61,6 +63,20 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 
 	now := m.now()
 	cfg := copyClusterConfig(in.ClusterConfig)
+	raw := fillDefaultOptionBlocks(copyRaw(in.RawOptions))
+
+	// A VPC-access domain (created with VPCOptions carrying subnets) has no
+	// public Endpoint; instead it exposes Endpoints["vpc"], and AWS enriches the
+	// returned VPCOptions with a derived VPCId and AvailabilityZones.
+	endpoint := m.endpointFor(in.DomainName)
+
+	var endpoints map[string]string
+
+	if vpcEndpoints, enriched, ok := m.deriveVPC(raw, in.DomainName); ok {
+		endpoint = ""
+		endpoints = vpcEndpoints
+		raw["VPCOptions"] = enriched
+	}
 
 	status := driver.DomainStatus{
 		DomainID:               m.opts.AccountID + "/" + in.DomainName,
@@ -70,14 +86,15 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 		Deleted:                false,
 		Processing:             false,
 		EngineVersion:          engine,
-		Endpoint:               m.endpointFor(in.DomainName),
+		Endpoint:               endpoint,
+		Endpoints:              endpoints,
 		DomainProcessingStatus: driver.ProcessingActive,
 		ClusterConfig:          cfg,
 		AccessPolicies:         in.AccessPolicies,
 		AdvancedOptions:        copyTags(in.AdvancedOptions),
 		IPAddressType:          in.IPAddressType,
 		EngineMode:             in.EngineMode,
-		RawOptions:             copyRaw(in.RawOptions),
+		RawOptions:             copyRaw(raw),
 		CreatedAt:              now,
 	}
 
@@ -89,7 +106,8 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 			AccessPolicies:  in.AccessPolicies,
 			AdvancedOptions: copyTags(in.AdvancedOptions),
 			IPAddressType:   in.IPAddressType,
-			RawOptions:      copyRaw(in.RawOptions),
+			RawOptions:      copyRaw(raw),
+			CreatedAt:       now,
 			UpdatedAt:       now,
 		},
 		tags:     copyTags(in.Tags),
@@ -104,6 +122,126 @@ func (m *Mock) CreateDomain(_ context.Context, in driver.CreateDomainInput) (*dr
 	out := snapshotStatus(status)
 
 	return &out, nil
+}
+
+// defaultOptionBlocks are the option blocks real AWS OpenSearch always includes
+// in a DescribeDomain response, even when the caller omitted them at create.
+// They are materialized at create so a minimal domain round-trips like real AWS,
+// the terraform provider's read path dereferences CognitoOptions and
+// EBSOptions without a nil check and panics if they are absent.
+func defaultOptionBlocks() map[string]json.RawMessage {
+	return map[string]json.RawMessage{
+		"EBSOptions":                  json.RawMessage(`{"EBSEnabled":false}`),
+		"CognitoOptions":              json.RawMessage(`{"Enabled":false}`),
+		"EncryptionAtRestOptions":     json.RawMessage(`{"Enabled":false}`),
+		"NodeToNodeEncryptionOptions": json.RawMessage(`{"Enabled":false}`),
+	}
+}
+
+// fillDefaultOptionBlocks adds each always-present AWS option block to raw when
+// the caller did not supply it, so DescribeDomain reflects the same blocks real
+// AWS always returns. A caller-supplied block is never overwritten.
+func fillDefaultOptionBlocks(raw map[string]json.RawMessage) map[string]json.RawMessage {
+	if raw == nil {
+		raw = map[string]json.RawMessage{}
+	}
+
+	for k, v := range defaultOptionBlocks() {
+		if _, ok := raw[k]; !ok {
+			raw[k] = append(json.RawMessage(nil), v...)
+		}
+	}
+
+	return raw
+}
+
+// vpcInput is the subset of a request's VPCOptions the emulator reads to derive
+// AWS-computed VPC placement.
+type vpcInput struct {
+	SubnetIDs []string `json:"SubnetIds"`
+}
+
+// deriveVPC inspects the caller-supplied VPCOptions block. When it carries
+// subnets, the domain is VPC-access: deriveVPC returns the Endpoints map
+// (a single "vpc" host), the VPCOptions block enriched with a derived VPCId and
+// AvailabilityZones (as real AWS returns in VPCDerivedInfo), and ok=true. It
+// returns ok=false for a public domain (no VPCOptions, or none with subnets).
+func (m *Mock) deriveVPC(
+	raw map[string]json.RawMessage, domainName string,
+) (endpoints map[string]string, enriched json.RawMessage, ok bool) {
+	rawVPC, present := raw["VPCOptions"]
+	if !present {
+		return nil, nil, false
+	}
+
+	var block map[string]json.RawMessage
+	if err := json.Unmarshal(rawVPC, &block); err != nil {
+		return nil, nil, false
+	}
+
+	var in vpcInput
+	if err := json.Unmarshal(rawVPC, &in); err != nil || len(in.SubnetIDs) == 0 {
+		return nil, nil, false
+	}
+
+	block["VPCId"] = marshalJSON(deterministicVPCID(in.SubnetIDs))
+	block["AvailabilityZones"] = marshalJSON(azsForSubnets(m.opts.Region, in.SubnetIDs))
+
+	enriched, err := json.Marshal(block)
+	if err != nil {
+		return nil, nil, false
+	}
+
+	return map[string]string{"vpc": m.vpcEndpointHost(domainName)}, enriched, true
+}
+
+// vpcEndpointHost builds the private VPC endpoint host for a VPC-access domain.
+func (m *Mock) vpcEndpointHost(name string) string {
+	return "vpc-" + name + "-" + idgen.GenerateID("") + "." + m.opts.Region + ".es.amazonaws.com"
+}
+
+// deterministicVPCID synthesizes a stable vpc-xxxx id from the domain's subnets,
+// since the emulator has no EC2 backend to resolve the real owning VPC.
+func deterministicVPCID(subnets []string) string {
+	sorted := append([]string(nil), subnets...)
+	sort.Strings(sorted)
+
+	h := fnv.New32a()
+	for _, s := range sorted {
+		_, _ = h.Write([]byte(s))
+	}
+
+	return fmt.Sprintf("vpc-%08x", h.Sum32())
+}
+
+// azsForSubnets derives the distinct availability zones the subnets span,
+// cycling deterministically through the region's a/b/c zones.
+func azsForSubnets(region string, subnets []string) []string {
+	zones := []string{"a", "b", "c"}
+	seen := map[string]bool{}
+
+	out := make([]string, 0, len(subnets))
+
+	for i := range subnets {
+		az := region + zones[i%len(zones)]
+		if !seen[az] {
+			seen[az] = true
+
+			out = append(out, az)
+		}
+	}
+
+	return out
+}
+
+// marshalJSON marshals v to a json.RawMessage, falling back to null on error.
+func marshalJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+
+	return b
 }
 
 // DescribeDomain returns a deep copy of the stored domain status.
@@ -183,11 +321,16 @@ func (m *Mock) UpdateDomainConfig(_ context.Context, in driver.UpdateDomainConfi
 	return &out, true, nil
 }
 
-// applyConfigPatch applies only the non-nil fields of an update to cfg.
+// applyConfigPatch applies only the non-nil/present fields of an update to
+// cfg, preserving everything the request omitted. ClusterConfig is merged
+// field by field; AdvancedOptions is merged key by key; RawOptions blocks
+// (EBSOptions, VPCOptions, CognitoOptions, LogPublishingOptions,
+// EncryptionAtRestOptions, NodeToNodeEncryptionOptions, SnapshotOptions,
+// DomainEndpointOptions, AdvancedSecurityOptions, AutoTuneOptions, ...) are
+// deep-merged so setting one nested field never drops sibling fields real AWS
+// would have kept.
 func applyConfigPatch(cfg *driver.DomainConfig, in driver.UpdateDomainConfigInput) {
-	if in.ClusterConfig != nil {
-		cfg.ClusterConfig = copyClusterConfig(*in.ClusterConfig)
-	}
+	applyClusterConfigPatch(&cfg.ClusterConfig, in.ClusterConfig)
 
 	if in.AccessPolicies != nil {
 		cfg.AccessPolicies = *in.AccessPolicies
@@ -197,8 +340,12 @@ func applyConfigPatch(cfg *driver.DomainConfig, in driver.UpdateDomainConfigInpu
 		cfg.IPAddressType = *in.IPAddressType
 	}
 
-	if in.AdvancedOptions != nil {
-		cfg.AdvancedOptions = copyTags(in.AdvancedOptions)
+	for k, v := range in.AdvancedOptions {
+		if cfg.AdvancedOptions == nil {
+			cfg.AdvancedOptions = map[string]string{}
+		}
+
+		cfg.AdvancedOptions[k] = v
 	}
 
 	for k, v := range in.RawOptions {
@@ -206,8 +353,95 @@ func applyConfigPatch(cfg *driver.DomainConfig, in driver.UpdateDomainConfigInpu
 			cfg.RawOptions = map[string]json.RawMessage{}
 		}
 
-		cfg.RawOptions[k] = append(json.RawMessage(nil), v...)
+		cfg.RawOptions[k] = mergeRawJSON(cfg.RawOptions[k], v)
 	}
+}
+
+// applyClusterConfigPatch applies only the non-nil fields of patch to cfg,
+// leaving every omitted field at its prior stored value.
+func applyClusterConfigPatch(cfg *driver.ClusterConfig, patch *driver.ClusterConfigPatch) {
+	if patch == nil {
+		return
+	}
+
+	applyInstancePatch(cfg, patch)
+	applyWarmPatch(cfg, patch)
+}
+
+// applyInstancePatch merges the instance/dedicated-master fields of patch.
+func applyInstancePatch(cfg *driver.ClusterConfig, patch *driver.ClusterConfigPatch) {
+	if patch.InstanceType != nil {
+		cfg.InstanceType = *patch.InstanceType
+	}
+
+	if patch.InstanceCount != nil {
+		cfg.InstanceCount = *patch.InstanceCount
+	}
+
+	if patch.DedicatedMasterEnabled != nil {
+		cfg.DedicatedMasterEnabled = *patch.DedicatedMasterEnabled
+	}
+
+	if patch.DedicatedMasterType != nil {
+		cfg.DedicatedMasterType = *patch.DedicatedMasterType
+	}
+
+	if patch.DedicatedMasterCount != nil {
+		cfg.DedicatedMasterCount = *patch.DedicatedMasterCount
+	}
+}
+
+// applyWarmPatch merges the zone-awareness/warm-node fields of patch.
+func applyWarmPatch(cfg *driver.ClusterConfig, patch *driver.ClusterConfigPatch) {
+	if patch.ZoneAwarenessEnabled != nil {
+		cfg.ZoneAwarenessEnabled = *patch.ZoneAwarenessEnabled
+	}
+
+	if patch.WarmEnabled != nil {
+		cfg.WarmEnabled = *patch.WarmEnabled
+	}
+
+	if patch.WarmType != nil {
+		cfg.WarmType = *patch.WarmType
+	}
+
+	if patch.WarmCount != nil {
+		cfg.WarmCount = *patch.WarmCount
+	}
+}
+
+// mergeRawJSON merges incoming onto existing, recursively, when both decode
+// as JSON objects: keys present in incoming overwrite existing's, keys
+// omitted from incoming keep existing's value. When either side is not a
+// JSON object (a scalar, array, or absent block) incoming replaces existing
+// wholesale, matching AWS's behavior for list-typed fields (e.g. a fully
+// replaced SubnetIds/MaintenanceSchedules array).
+func mergeRawJSON(existing, incoming json.RawMessage) json.RawMessage {
+	var incomingObj map[string]json.RawMessage
+	if err := json.Unmarshal(incoming, &incomingObj); err != nil || incomingObj == nil {
+		return append(json.RawMessage(nil), incoming...)
+	}
+
+	var existingObj map[string]json.RawMessage
+	if err := json.Unmarshal(existing, &existingObj); err != nil || existingObj == nil {
+		existingObj = map[string]json.RawMessage{}
+	}
+
+	merged := make(map[string]json.RawMessage, len(existingObj))
+	for k, v := range existingObj {
+		merged[k] = v
+	}
+
+	for k, v := range incomingObj {
+		merged[k] = mergeRawJSON(existingObj[k], v)
+	}
+
+	out, err := json.Marshal(merged)
+	if err != nil {
+		return append(json.RawMessage(nil), incoming...)
+	}
+
+	return out
 }
 
 // reflectConfigOnStatus copies the modeled config fields onto the domain status.

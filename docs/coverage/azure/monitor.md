@@ -24,21 +24,14 @@ Azure's `monitoring` service · portable interface `driver.Monitoring` · [Azure
 
 Discovered by type assertion; only some providers implement these.
 
-### OCIMonitoring
+### ActivityLogRecorder
 
-OCIMonitoring is an OPTIONAL capability, discovered by type assertion. OCI
+ActivityLogRecorder is an OPTIONAL capability, discovered by type assertion
 
 | Operation | Description |
 | --- | --- |
-| `CreateOCIAlarm` |  |
-| `DeleteOCIAlarm` |  |
-| `GetOCIAlarm` |  |
-| `ListOCIAlarms` |  |
-| `ListOCIMetrics` |  |
-| `OCIAlarmHistory` |  |
-| `PostMetricData` |  |
-| `SummarizeOCIMetrics` |  |
-| `UpdateOCIAlarm` |  |
+| `ListActivityLogEvents` |  |
+| `RecordActivityLogEvent` |  |
 
 ## Not in scope
 

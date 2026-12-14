@@ -169,8 +169,9 @@ func (m *Mock) ListClusters(_ context.Context) []Cluster {
 	return m.clusters.SortedValues()
 }
 
-// DeleteCluster tears down a cluster and its data plane. The cluster transitions
-// to `uninstalling` and is removed; OCM returns 204.
+// DeleteCluster tears down a cluster and its data plane. The emulator removes
+// the cluster at once (real OCM passes through an "uninstalling" state first);
+// OCM returns 204.
 func (m *Mock) DeleteCluster(_ context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()

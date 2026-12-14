@@ -5,15 +5,36 @@ import (
 	"io"
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/vertexai/driver"
 )
 
+func deployedModelJSON(d *driver.DeployedModel) map[string]any {
+	out := map[string]any{
+		"id": d.ID, "model": d.Model, "displayName": d.DisplayName,
+	}
+
+	if d.CreateTime != "" {
+		out["createTime"] = d.CreateTime
+	}
+
+	// Surface dedicatedResources when the deployment supplied a machine spec or
+	// replica counts, so callers reading the endpoint see what they deployed.
+	if d.MachineType != "" || d.MinReplicaCount != 0 || d.MaxReplicaCount != 0 {
+		out["dedicatedResources"] = map[string]any{
+			"machineSpec":     map[string]any{"machineType": d.MachineType},
+			"minReplicaCount": d.MinReplicaCount,
+			"maxReplicaCount": d.MaxReplicaCount,
+		}
+	}
+
+	return out
+}
+
 func endpointJSON(e *driver.Endpoint) map[string]any {
 	dms := make([]map[string]any, 0, len(e.DeployedModels))
-	for _, d := range e.DeployedModels {
-		dms = append(dms, map[string]any{
-			"id": d.ID, "model": d.Model, "displayName": d.DisplayName,
-		})
+	for i := range e.DeployedModels {
+		dms = append(dms, deployedModelJSON(&e.DeployedModels[i]))
 	}
 
 	traffic := map[string]any{}
@@ -21,7 +42,7 @@ func endpointJSON(e *driver.Endpoint) map[string]any {
 		traffic[k] = v
 	}
 
-	return map[string]any{
+	out := map[string]any{
 		"name":           e.Name,
 		"displayName":    e.DisplayName,
 		"description":    e.Description,
@@ -30,7 +51,13 @@ func endpointJSON(e *driver.Endpoint) map[string]any {
 		"labels":         e.Labels,
 		"createTime":     e.CreateTime,
 		"updateTime":     e.UpdateTime,
+		"etag":           e.Etag,
 	}
+	if e.Network != "" {
+		out["network"] = e.Network
+	}
+
+	return out
 }
 
 //nolint:dupl // REST shim; the decode/dispatch shape recurs across collections.
@@ -40,7 +67,7 @@ func (h *Handler) serveEndpoints(w http.ResponseWriter, r *http.Request, p *vPat
 		case http.MethodGet:
 			h.listEndpoints(w, r, p.location)
 		case http.MethodPost:
-			h.createEndpoint(w, r, p.location)
+			h.createEndpoint(w, r, p.project, p.location)
 		default:
 			methodNotAllowed(w)
 		}
@@ -57,6 +84,8 @@ func (h *Handler) serveEndpoints(w http.ResponseWriter, r *http.Request, p *vPat
 	switch r.Method {
 	case http.MethodGet:
 		h.getEndpoint(w, r, p.name)
+	case http.MethodPatch:
+		h.patchEndpoint(w, r, p.name)
 	case http.MethodDelete:
 		h.deleteEndpoint(w, r, p.name)
 	default:
@@ -83,12 +112,12 @@ func (h *Handler) endpointAction(w http.ResponseWriter, r *http.Request, p *vPat
 	}
 }
 
-//nolint:dupl // REST shim; the decode/dispatch shape recurs across collections.
-func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, location string) {
+func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, project, location string) {
 	var req struct {
 		DisplayName string            `json:"displayName"`
 		Description string            `json:"description"`
 		Labels      map[string]string `json:"labels"`
+		Network     string            `json:"network"`
 	}
 
 	if !decode(w, r, &req) {
@@ -96,7 +125,8 @@ func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, locatio
 	}
 
 	op, ep, err := h.svc.CreateEndpoint(r.Context(), driver.EndpointConfig{
-		Location: location, DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels,
+		Project: project, Location: location, EndpointID: r.URL.Query().Get("endpointId"),
+		DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels, Network: req.Network,
 	})
 	if err != nil {
 		writeCErr(w, err)
@@ -105,6 +135,47 @@ func (h *Handler) createEndpoint(w http.ResponseWriter, r *http.Request, locatio
 	}
 
 	writeResourceOp(w, op, endpointJSON(ep), "Endpoint")
+}
+
+func (h *Handler) patchEndpoint(w http.ResponseWriter, r *http.Request, name string) {
+	var req struct {
+		DisplayName string            `json:"displayName"`
+		Description string            `json:"description"`
+		Labels      map[string]string `json:"labels"`
+		Network     string            `json:"network"`
+	}
+
+	if !decode(w, r, &req) {
+		return
+	}
+
+	mask := r.URL.Query().Get("updateMask")
+
+	var upd driver.EndpointUpdate
+	if maskWants(mask, "displayName") {
+		upd.DisplayName = &req.DisplayName
+	}
+
+	if maskWants(mask, "description") {
+		upd.Description = &req.Description
+	}
+
+	if maskWants(mask, "network") {
+		upd.Network = &req.Network
+	}
+
+	if maskWants(mask, "labels") {
+		upd.Labels, upd.SetLabels = req.Labels, true
+	}
+
+	ep, err := h.svc.PatchEndpoint(r.Context(), name, upd)
+	if err != nil {
+		writeCErr(w, err)
+
+		return
+	}
+
+	writeJSON(w, endpointJSON(ep))
 }
 
 func (h *Handler) getEndpoint(w http.ResponseWriter, r *http.Request, name string) {
@@ -183,8 +254,7 @@ func (h *Handler) deployModel(w http.ResponseWriter, r *http.Request, endpoint s
 	var deployed map[string]any
 
 	if n := len(ep.DeployedModels); n > 0 {
-		d := ep.DeployedModels[n-1]
-		deployed = map[string]any{"id": d.ID, "model": d.Model, "displayName": d.DisplayName}
+		deployed = deployedModelJSON(&ep.DeployedModels[n-1])
 	}
 
 	writeResourceOp(w, op, map[string]any{"deployedModel": deployed}, "DeployModelResponse")
@@ -223,6 +293,15 @@ func (h *Handler) predict(w http.ResponseWriter, r *http.Request, endpoint strin
 		Endpoint: endpoint, Instances: req.Instances, Parameters: req.Parameters,
 	})
 	if err != nil {
+		// Real Vertex AI returns HTTP 400 FAILED_PRECONDITION when the endpoint
+		// has no deployed models; the shared codec maps FailedPrecondition to 409,
+		// so surface the 400 here to match the wire contract.
+		if cerrors.IsFailedPrecondition(err) {
+			writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
+
+			return
+		}
+
 		writeCErr(w, err)
 
 		return

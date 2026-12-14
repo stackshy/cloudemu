@@ -29,6 +29,11 @@ const (
 	EncryptionKMS  = "KMS"
 )
 
+// MaxGetRecordsLimit is the upper bound of GetRecords' Limit (valid range
+// 1..10000) and the number of records returned when Limit is omitted. It is
+// shared by implementations and wire layers so the bound can't drift.
+const MaxGetRecordsLimit = 10000
+
 // Shard iterator types.
 const (
 	IteratorAtSequenceNumber    = "AT_SEQUENCE_NUMBER"
@@ -43,6 +48,16 @@ const (
 	ConsumerCreating = "CREATING"
 	ConsumerDeleting = "DELETING"
 	ConsumerActive   = "ACTIVE"
+)
+
+// ShardFilter types narrow ListShards to a subset of a stream's shards.
+const (
+	ShardFilterAfterShardID    = "AFTER_SHARD_ID"
+	ShardFilterAtTrimHorizon   = "AT_TRIM_HORIZON"
+	ShardFilterFromTrimHorizon = "FROM_TRIM_HORIZON"
+	ShardFilterAtLatest        = "AT_LATEST"
+	ShardFilterAtTimestamp     = "AT_TIMESTAMP"
+	ShardFilterFromTimestamp   = "FROM_TIMESTAMP"
 )
 
 // HashKeyRange is the range of MD5 hash-key values a shard owns.
@@ -189,14 +204,30 @@ type SubscribeToShardInput struct {
 	StartingPositionType   string
 	StartingSequenceNumber string
 	StartingTimestamp      time.Time
+	// Renewal marks a call that continues a live subscription the server is
+	// already holding open (the push loop re-reading the shard). Only a fresh
+	// subscription is subject to the 5-second same-consumer-and-shard rule.
+	Renewal bool
 }
 
 // SubscribeToShardResult carries one enhanced fan-out event's worth of records
-// plus the continuation cursor used to resume the subscription.
+// plus the continuation cursor used to resume the subscription. At the end of a
+// closed shard ContinuationSequenceNumber is empty and ChildShards lists the
+// shard's children, matching the SubscribeToShardEvent shard-end contract.
 type SubscribeToShardResult struct {
 	Records                    []Record
 	ContinuationSequenceNumber string
 	MillisBehindLatest         int64
+	ChildShards                []ChildShard
+}
+
+// ShardFilter narrows ListShards to a subset of shards. Type is one of the
+// ShardFilter* constants; ShardID applies only to AFTER_SHARD_ID and Timestamp
+// only to AT_TIMESTAMP / FROM_TIMESTAMP.
+type ShardFilter struct {
+	Type      string
+	ShardID   string
+	Timestamp time.Time
 }
 
 // ListShardsInput narrows ListShards.
@@ -206,6 +237,7 @@ type ListShardsInput struct {
 	NextToken             string
 	MaxResults            int32
 	ExclusiveStartShardID string
+	ShardFilter           *ShardFilter
 }
 
 // ListShardsOutput is the result of ListShards.
@@ -247,7 +279,7 @@ type Kinesis interface {
 	DeleteStream(ctx context.Context, name, arn string, enforceConsumerDeletion bool) error
 	DescribeStream(ctx context.Context, name, arn string, limit int32, exclusiveStartShardID string) (*StreamDescription, error)
 	DescribeStreamSummary(ctx context.Context, name, arn string) (*StreamSummary, error)
-	ListStreams(ctx context.Context, nextToken string, limit int32) (*ListStreamsOutput, error)
+	ListStreams(ctx context.Context, nextToken, exclusiveStartStreamName string, limit int32) (*ListStreamsOutput, error)
 	IncreaseStreamRetentionPeriod(ctx context.Context, name, arn string, hours int32) error
 	DecreaseStreamRetentionPeriod(ctx context.Context, name, arn string, hours int32) error
 	UpdateShardCount(ctx context.Context, name, arn string, targetCount int32, scalingType string) (current, target int32, err error)
@@ -267,7 +299,7 @@ type Kinesis interface {
 	ListShards(ctx context.Context, in ListShardsInput) (*ListShardsOutput, error)
 
 	// Enhanced fan-out consumers.
-	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string) (*Consumer, error)
+	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string, tags map[string]string) (*Consumer, error)
 	DeregisterStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) error
 	DescribeStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) (*Consumer, error)
 	ListStreamConsumers(ctx context.Context, streamARN, nextToken string, maxResults int32) ([]Consumer, string, error)

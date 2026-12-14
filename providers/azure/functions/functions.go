@@ -13,8 +13,11 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	"github.com/stackshy/cloudemu/v2/services/serverless/funcengine"
 )
 
 // Compile-time check that Mock implements driver.Serverless.
@@ -47,12 +50,13 @@ type layerData struct {
 }
 
 type funcData struct {
-	info        driver.FunctionInfo
-	handler     driver.HandlerFunc
-	versions    []*versionData
-	nextVersion int
-	aliases     *memstore.Store[*aliasData]
-	concurrency *driver.ConcurrencyConfig
+	info         driver.FunctionInfo
+	handler      driver.HandlerFunc
+	engineBacked bool // real code deployed to the configured FunctionEngine
+	versions     []*versionData
+	nextVersion  int
+	aliases      *memstore.Store[*aliasData]
+	concurrency  *driver.ConcurrencyConfig
 }
 
 // Mock is an in-memory mock implementation of Azure Functions.
@@ -61,16 +65,26 @@ type Mock struct {
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
 	plans      *memstore.Store[*AppServicePlan]
+	sites      *memstore.Store[*SiteMeta]
 	opts       *config.Options
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	monitoring mondriver.Monitoring
-	mu         sync.Mutex // guards PublishVersion read-modify-write on funcData
+	logs       logdriver.Logging // optional: Log Analytics sink for invocation logs
+	mu         sync.Mutex        // guards PublishVersion read-modify-write on funcData
+	sitesMu    sync.RWMutex      // guards SiteMeta read-modify-write
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
 func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	m.monitoring = mon
+}
+
+// SetLogSink wires the Log Analytics target that Invoke writes each
+// invocation's execution log lines (and any captured stdout/stderr) into.
+// Safe to leave unset: invocation-log surfacing is then skipped.
+func (m *Mock) SetLogSink(l logdriver.Logging) {
+	m.logs = l
 }
 
 func (m *Mock) emitMetric(functionName string, metrics map[string]float64) {
@@ -86,7 +100,7 @@ func (m *Mock) emitMetric(functionName string, metrics map[string]float64) {
 			Namespace:  "Microsoft.Web/sites",
 			MetricName: name,
 			Value:      value,
-			Unit:       "None",
+			Unit:       "Count", // every metric here is a Count in Azure Monitor
 			Dimensions: map[string]string{"functionName": functionName},
 			Timestamp:  now,
 		})
@@ -102,6 +116,7 @@ func New(opts *config.Options) *Mock {
 		layers:   memstore.New[*layerData](),
 		mappings: memstore.New[*driver.EventSourceMappingInfo](),
 		plans:    memstore.New[*AppServicePlan](),
+		sites:    memstore.New[*SiteMeta](),
 		opts:     opts,
 		handlers: make(map[string]driver.HandlerFunc),
 	}
@@ -110,7 +125,7 @@ func New(opts *config.Options) *Mock {
 // CreateFunction creates a new Azure Function.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) CreateFunction(_ context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
 	if _, ok := m.funcs.Get(cfg.Name); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
@@ -127,8 +142,13 @@ func (m *Mock) CreateFunction(_ context.Context, cfg driver.FunctionConfig) (*dr
 	h := m.handlers[cfg.Name]
 	m.handlersMu.RUnlock()
 
+	engineBacked, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &cfg)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
+	}
+
 	m.funcs.Set(cfg.Name, funcData{
-		info: info, handler: h,
+		info: info, handler: h, engineBacked: engineBacked,
 		nextVersion: initialVersion,
 		aliases:     memstore.New[*aliasData](),
 	})
@@ -139,9 +159,16 @@ func (m *Mock) CreateFunction(_ context.Context, cfg driver.FunctionConfig) (*dr
 }
 
 // DeleteFunction deletes an Azure Function by name.
-func (m *Mock) DeleteFunction(_ context.Context, name string) error {
-	if !m.funcs.Has(name) {
+func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
+	fd, ok := m.funcs.Get(name)
+	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "function %s not found", name)
+	}
+
+	if fd.engineBacked {
+		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, name); err != nil {
+			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
+		}
 	}
 
 	m.funcs.Delete(name)
@@ -178,7 +205,7 @@ func (m *Mock) ListFunctions(_ context.Context) ([]driver.FunctionInfo, error) {
 // UpdateFunction updates an existing Azure Function's configuration.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
-func (m *Mock) UpdateFunction(_ context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
+func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.FunctionConfig) (*driver.FunctionInfo, error) {
 	fd, ok := m.funcs.Get(name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", name)
@@ -188,6 +215,22 @@ func (m *Mock) UpdateFunction(_ context.Context, name string, cfg driver.Functio
 	applyConfigUpdates(&info, cfg)
 	info.LastModified = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 	fd.info = info
+
+	// A code update (e.g. a Kudu zipdeploy PUT) re-deploys to the engine using
+	// the post-merge runtime/handler so the function runs the new code, not the
+	// stale deployment.
+	if len(cfg.Code) > 0 {
+		backed, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &driver.FunctionConfig{
+			Name: name, Runtime: info.Runtime, Handler: info.Handler,
+			Code: cfg.Code, Environment: info.Environment, Timeout: info.Timeout,
+		})
+		if err != nil {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, err)
+		}
+
+		fd.engineBacked = backed
+	}
+
 	m.funcs.Set(name, fd)
 
 	result := info
@@ -209,14 +252,19 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		m.handlersMu.RUnlock()
 	}
 
+	if h == nil && fd.engineBacked {
+		return m.invokeEngine(ctx, input)
+	}
+
 	if h == nil {
 		// The emulator can't execute uploaded function code, so with no Go
 		// handler registered we return a successful stub echoing the request
-		// payload rather than a FunctionError — mirroring the AWS Lambda
+		// payload rather than a FunctionError, mirroring the AWS Lambda
 		// provider so identical cross-provider tests behave the same.
 		m.emitMetric(input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
 		})
+		m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
 
 		payload := input.Payload
 		if len(payload) == 0 {
@@ -231,6 +279,7 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 		m.emitMetric(input.FunctionName, map[string]float64{
 			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1, "FunctionErrors": 1,
 		})
+		m.surfaceInvokeLogs(ctx, input.FunctionName, "", err.Error())
 
 		return &driver.InvokeOutput{StatusCode: 500, Error: err.Error()}, nil
 	}
@@ -238,8 +287,68 @@ func (m *Mock) Invoke(ctx context.Context, input driver.InvokeInput) (*driver.In
 	m.emitMetric(input.FunctionName, map[string]float64{
 		"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
 	})
+	m.surfaceInvokeLogs(ctx, input.FunctionName, "", "")
 
 	return &driver.InvokeOutput{StatusCode: 200, Payload: payload}, nil
+}
+
+// InvokeExternal asynchronously invokes the named function app with payload,
+// used for cross-service delivery such as Event Grid -> AzureFunction where the
+// source only knows the destination app. A missing function is a no-op (the
+// subscription may point at an app this emulator never created), mirroring
+// lambda.InvokeExternal. ctx carries the re-entrant delivery depth (see
+// internal/recursionguard): a function that re-publishes an event that routes
+// back to itself would otherwise recurse unbounded, so once the depth reaches
+// recursionguard.MaxDepth further invocation is dropped.
+func (m *Mock) InvokeExternal(ctx context.Context, name string, payload []byte) error {
+	if _, ok := m.funcs.Get(name); !ok {
+		return nil
+	}
+
+	depth := recursionguard.Depth(ctx)
+	if depth >= recursionguard.MaxDepth {
+		return nil
+	}
+
+	ctx = recursionguard.WithDepth(ctx, depth+1)
+
+	out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: name, Payload: payload, InvokeType: "Event"})
+	if err != nil {
+		return err
+	}
+
+	if out != nil && out.Error != "" {
+		return cerrors.Newf(cerrors.Internal, "function %s returned an error: %s", name, out.Error)
+	}
+
+	return nil
+}
+
+// invokeEngine runs a function whose code was deployed to the configured
+// FunctionEngine. A handler that raised is surfaced via out.Error, which the
+// wire handler renders as Azure's 500 + plain-text error body; a Go error means
+// the engine itself failed to run the code.
+func (m *Mock) invokeEngine(ctx context.Context, input driver.InvokeInput) (*driver.InvokeOutput, error) {
+	out, err := funcengine.Invoke(ctx, m.opts.FunctionEngine, input.FunctionName, input.Payload)
+	if err != nil {
+		return nil, cerrors.Newf(cerrors.Internal, "invoke function %s: %v", input.FunctionName, err)
+	}
+
+	if out.Error != "" {
+		m.emitMetric(input.FunctionName, map[string]float64{
+			"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1, "FunctionErrors": 1,
+		})
+		m.surfaceInvokeLogs(ctx, input.FunctionName, out.Logs, out.Error)
+
+		return out, nil
+	}
+
+	m.emitMetric(input.FunctionName, map[string]float64{
+		"FunctionExecutionCount": 1, "FunctionExecutionUnits": 1,
+	})
+	m.surfaceInvokeLogs(ctx, input.FunctionName, out.Logs, "")
+
+	return out, nil
 }
 
 // RegisterHandler registers a handler function for an Azure Function by name.

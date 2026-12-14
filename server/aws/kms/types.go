@@ -72,7 +72,19 @@ type keyMetadataJSON struct {
 	CreationDate             *float64               `json:"CreationDate,omitempty"`
 	DeletionDate             *float64               `json:"DeletionDate,omitempty"`
 	ValidTo                  *float64               `json:"ValidTo,omitempty"`
+	EncryptionAlgorithms     []string               `json:"EncryptionAlgorithms,omitempty"`
+	SigningAlgorithms        []string               `json:"SigningAlgorithms,omitempty"`
+	MacAlgorithms            []string               `json:"MacAlgorithms,omitempty"`
+	KeyAgreementAlgorithms   []string               `json:"KeyAgreementAlgorithms,omitempty"`
 	MultiRegionConfiguration *multiRegionConfigJSON `json:"MultiRegionConfiguration,omitempty"`
+	CustomKeyStoreID         string                 `json:"CustomKeyStoreId,omitempty"`
+	CloudHsmClusterID        string                 `json:"CloudHsmClusterId,omitempty"`
+	XksKeyConfiguration      *xksKeyConfigJSON      `json:"XksKeyConfiguration,omitempty"`
+}
+
+// xksKeyConfigJSON is the KMS XksKeyConfigurationType wire shape.
+type xksKeyConfigJSON struct {
+	ID string `json:"Id"`
 }
 
 func metadataJSON(md *kmsdriver.KeyMetadata) keyMetadataJSON {
@@ -92,6 +104,23 @@ func metadataJSON(md *kmsdriver.KeyMetadata) keyMetadataJSON {
 		CreationDate:          epochOrNil(md.CreationDate),
 		DeletionDate:          epochOrNil(md.DeletionDate),
 		ValidTo:               epochOrNil(md.ValidTo),
+	}
+
+	// KMS KeyMetadata advertises the algorithm list matching the key's usage:
+	// EncryptionAlgorithms for ENCRYPT_DECRYPT (SYMMETRIC_DEFAULT for a symmetric
+	// key, RSAES_OAEP_* for RSA), SigningAlgorithms for SIGN_VERIFY, and
+	// MacAlgorithms for HMAC keys. These are populated on the driver metadata at
+	// CreateKey from KeySpec+KeyUsage.
+	out.EncryptionAlgorithms = md.EncryptionAlgorithms
+	out.SigningAlgorithms = md.SigningAlgorithms
+	out.MacAlgorithms = md.MacAlgorithms
+	out.KeyAgreementAlgorithms = md.KeyAgreementAlgorithms
+
+	out.CustomKeyStoreID = md.CustomKeyStoreID
+	out.CloudHsmClusterID = md.CloudHsmClusterID
+
+	if md.XksKeyID != "" {
+		out.XksKeyConfiguration = &xksKeyConfigJSON{ID: md.XksKeyID}
 	}
 
 	if md.MultiRegion {
@@ -121,6 +150,8 @@ type createKeyRequest struct {
 	MultiRegion           bool   `json:"MultiRegion"`
 	Policy                string `json:"Policy"`
 	Tags                  []tag  `json:"Tags"`
+	CustomKeyStoreID      string `json:"CustomKeyStoreId"`
+	XksKeyID              string `json:"XksKeyId"`
 }
 
 type keyIDRequest struct {
@@ -142,8 +173,21 @@ type aliasRequest struct {
 	TargetKeyID string `json:"TargetKeyId"`
 }
 
+type listKeysRequest struct {
+	Limit  int32  `json:"Limit"`
+	Marker string `json:"Marker"`
+}
+
 type listAliasesRequest struct {
-	KeyID string `json:"KeyId"`
+	KeyID  string `json:"KeyId"`
+	Limit  int32  `json:"Limit"`
+	Marker string `json:"Marker"`
+}
+
+type listResourceTagsRequest struct {
+	KeyID  string `json:"KeyId"`
+	Limit  int32  `json:"Limit"`
+	Marker string `json:"Marker"`
 }
 
 type tagResourceRequest struct {
@@ -168,8 +212,9 @@ type keyListEntry struct {
 }
 
 type listKeysResponse struct {
-	Keys      []keyListEntry `json:"Keys"`
-	Truncated bool           `json:"Truncated"`
+	Keys       []keyListEntry `json:"Keys"`
+	NextMarker string         `json:"NextMarker,omitempty"`
+	Truncated  bool           `json:"Truncated"`
 }
 
 type scheduleKeyDeletionResponse struct {
@@ -191,11 +236,13 @@ type aliasListEntry struct {
 }
 
 type listAliasesResponse struct {
-	Aliases   []aliasListEntry `json:"Aliases"`
-	Truncated bool             `json:"Truncated"`
+	Aliases    []aliasListEntry `json:"Aliases"`
+	NextMarker string           `json:"NextMarker,omitempty"`
+	Truncated  bool             `json:"Truncated"`
 }
 
 type listResourceTagsResponse struct {
-	Tags      []tag `json:"Tags"`
-	Truncated bool  `json:"Truncated"`
+	Tags       []tag  `json:"Tags"`
+	NextMarker string `json:"NextMarker,omitempty"`
+	Truncated  bool   `json:"Truncated"`
 }

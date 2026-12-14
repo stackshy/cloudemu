@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/glue/driver"
 )
 
@@ -162,13 +163,49 @@ func (m *Mock) DeletePartition(_ context.Context, catalogID, dbName, tblName str
 	return nil
 }
 
-// GetPartitions lists a table's partitions with pagination.
+// partitionFilter compiles the request's Expression into a predicate plus the
+// table's partition-key name→index map. An empty expression yields a nil
+// predicate (match everything); a malformed one is an InvalidInputException.
+func (m *Mock) partitionFilter(cat, db, table, expr string) (partPredicate, map[string]int, error) {
+	if expr == "" {
+		return nil, nil, nil
+	}
+
+	td, ok := m.tables.Get(nameKey(cat, db, table))
+	if !ok {
+		return nil, nil, nil
+	}
+
+	td.mu.RLock()
+	keys := td.table.PartitionKeys
+	idx := make(map[string]int, len(keys))
+
+	for i := range keys {
+		idx[keys[i].Name] = i
+	}
+	td.mu.RUnlock()
+
+	pred, err := compilePartitionFilter(expr)
+	if err != nil {
+		return nil, nil, invalidInput("invalid partition filter expression %q: %v", expr, err)
+	}
+
+	return pred, idx, nil
+}
+
+// GetPartitions lists a table's partitions with pagination, narrowing by the
+// optional Expression filter before paginating (as real Glue does).
 func (m *Mock) GetPartitions(
 	_ context.Context, catalogID, dbName, tblName string, page driver.TablePagination,
 ) ([]driver.Partition, string, error) {
 	cat := m.catalogOrDefault(catalogID)
 
 	if err := m.requireTable(cat, dbName, tblName); err != nil {
+		return nil, "", err
+	}
+
+	pred, idx, err := m.partitionFilter(cat, dbName, tblName, page.Expression)
+	if err != nil {
 		return nil, "", err
 	}
 
@@ -187,8 +224,12 @@ func (m *Mock) GetPartitions(
 		}
 
 		pd.mu.RLock()
-		all = append(all, copyPartition(pd.part))
+		part := copyPartition(pd.part)
 		pd.mu.RUnlock()
+
+		if pred == nil || pred(part.Values, idx) {
+			all = append(all, part)
+		}
 	}
 
 	return paginate(all, page)
@@ -216,7 +257,7 @@ func (m *Mock) BatchCreatePartition(
 	for i := range ps {
 		if err := m.CreatePartition(context.Background(), cat, dbName, tblName, ps[i]); err != nil {
 			errs = append(errs, driver.BatchError{
-				Values: copyStrings(ps[i].Values), ErrorCode: driver.ExAlreadyExists, ErrorMessage: err.Error(),
+				Values: copyStrings(ps[i].Values), ErrorCode: driver.ExAlreadyExists, ErrorMessage: cerrors.Message(err),
 			})
 		}
 	}
@@ -240,7 +281,7 @@ func (m *Mock) BatchDeletePartition(
 	for i := range values {
 		if err := m.DeletePartition(context.Background(), catalogID, dbName, tblName, values[i]); err != nil {
 			errs = append(errs, driver.BatchError{
-				Values: copyStrings(values[i]), ErrorCode: driver.ExEntityNotFound, ErrorMessage: err.Error(),
+				Values: copyStrings(values[i]), ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})
 		}
 	}
@@ -268,7 +309,7 @@ func (m *Mock) BatchUpdatePartition(
 		if err != nil {
 			errs = append(errs, driver.BatchError{
 				Values:    copyStrings(entries[i].PartitionValueList),
-				ErrorCode: driver.ExEntityNotFound, ErrorMessage: err.Error(),
+				ErrorCode: driver.ExEntityNotFound, ErrorMessage: cerrors.Message(err),
 			})
 		}
 	}

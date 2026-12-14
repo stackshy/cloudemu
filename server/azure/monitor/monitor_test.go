@@ -22,6 +22,8 @@ func TestMonitorAlertCRUD(t *testing.T) {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
+	ensureRG(t, ts, "sub-1", "rg-1")
+
 	const alertURL = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/metricAlerts/alert-1?api-version=2018-03-01"
 
 	body := bytes.NewBufferString(`{
@@ -45,8 +47,10 @@ func TestMonitorAlertCRUD(t *testing.T) {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusCreated {
-		t.Errorf("PUT status=%d want 201", resp.StatusCode)
+	// Metric Alerts - Create Or Update documents a single response, 200 OK,
+	// for both a first create and a subsequent update.
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("PUT status=%d want 200", resp.StatusCode)
 	}
 
 	var got map[string]any

@@ -5,6 +5,7 @@ package cloudasset_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/cloudasset/v1"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -79,7 +81,7 @@ func TestSDKCloudAsset(t *testing.T) {
 	t.Run("searchAllResources filters by label", func(t *testing.T) {
 		out, err := client.V1.SearchAllResources(scope).Query("labels.env:prod").Do()
 		require.NoError(t, err)
-		// audit-logs bucket + events table + VPC — 3 prod resources.
+		// audit-logs bucket, events table, and VPC: 3 prod resources.
 		assert.Len(t, out.Results, 3)
 	})
 
@@ -228,6 +230,82 @@ func TestSDKCloudAsset(t *testing.T) {
 	})
 }
 
+// TestSDKCloudAssetScopeRespected pins the scope fix: searchAllResources reports
+// asset names and the project field under the queried scope, not a fixed
+// default project.
+func TestSDKCloudAssetScopeRespected(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewGCP()
+
+	_, _, err := cloudP.GKE.CreateCluster(ctx, &gke.CreateClusterInput{Name: "prod", Location: "us-central1"})
+	require.NoError(t, err)
+
+	// No ProjectID override: the handler's project == the engine account id, so
+	// asset self-links embed that project.
+	srv := gcpserver.New(gcpserver.Drivers{
+		ResourceDiscovery: cloudP.ResourceDiscovery,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	client, err := cloudasset.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	require.NoError(t, err)
+
+	engineProject := cloudP.ResourceDiscovery.AccountID()
+	require.NotEmpty(t, engineProject)
+
+	const queried = "audit-proj"
+
+	out, err := client.V1.SearchAllResources("projects/" + queried).
+		Query("assetType:container.googleapis.com/Cluster").Do()
+	require.NoError(t, err)
+	require.NotEmpty(t, out.Results)
+
+	for _, r := range out.Results {
+		assert.Equal(t, "projects/"+queried, r.Project, "project field must reflect the queried scope")
+		assert.Contains(t, r.Name, "projects/"+queried+"/", "asset name must be rescoped to the queried project")
+		assert.NotContains(t, r.Name, "projects/"+engineProject+"/",
+			"asset name must not leak the engine's default project")
+	}
+}
+
+// TestSDKCloudAssetExportOutputConfig pins the export fix: the requested
+// outputConfig is reflected in the operation response instead of a fixed
+// placeholder.
+func TestSDKCloudAssetExportOutputConfig(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewGCP()
+	const projectID = "export-proj"
+
+	require.NoError(t, cloudP.GCS.CreateBucket(ctx, "bkt"))
+
+	srv := gcpserver.New(gcpserver.Drivers{
+		Storage:           cloudP.GCS,
+		ResourceDiscovery: cloudP.ResourceDiscovery,
+		ProjectID:         projectID,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	client, err := cloudasset.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	require.NoError(t, err)
+
+	const uri = "gs://my-export-bucket/dump.json"
+
+	op, err := client.V1.ExportAssets("projects/"+projectID, &cloudasset.ExportAssetsRequest{
+		OutputConfig: &cloudasset.OutputConfig{
+			GcsDestination: &cloudasset.GcsDestination{Uri: uri},
+		},
+	}).Do()
+	require.NoError(t, err)
+	require.True(t, op.Done)
+	require.NotNil(t, op.Response)
+
+	// The response must carry the caller's destination, not "cloudemu://in-memory".
+	assert.Contains(t, string(op.Response), uri)
+	assert.NotContains(t, string(op.Response), "cloudemu://in-memory")
+}
+
 // TestSDKCloudAsset_KubernetesIndexing mirrors the Databricks/Azure precedent
 // for the GKE types added in this PR: a cluster and its node pool must be
 // retrievable through the real Cloud Asset search/list handler, and an
@@ -242,8 +320,9 @@ func TestSDKCloudAsset_KubernetesIndexing(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	npCount := int64(1)
 	_, _, err = cloudP.GKE.CreateNodePool(ctx, "us-central1", "prod", &gke.NodePoolSpec{
-		Name: "np-1", InitialNodeCount: 1,
+		Name: "np-1", InitialNodeCount: &npCount,
 	})
 	require.NoError(t, err)
 
@@ -375,7 +454,7 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 	})
 
 	t.Run("Bug 2: Operations.Get returns cached export result", func(t *testing.T) {
-		// Trigger an export — caches the operation under its name.
+		// Trigger an export; caches the operation under its name.
 		op, err := client.V1.ExportAssets(scope, &cloudasset.ExportAssetsRequest{}).Do()
 		require.NoError(t, err)
 		require.NotEmpty(t, op.Name, "operation must have a non-empty name to be pollable")
@@ -404,7 +483,7 @@ func TestSDKCloudAsset_BugFixes(t *testing.T) {
 }
 
 // TestSDKCloudAsset_BatchGetAssetsHistory fills the coverage gap from the
-// review — the endpoint was implemented but not exercised by any test.
+// review: the endpoint was implemented but not exercised by any test.
 func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 	ctx := context.Background()
 	cloudP := cloudemu.NewGCP()
@@ -433,5 +512,72 @@ func TestSDKCloudAsset_BatchGetAssetsHistory(t *testing.T) {
 	for _, a := range out.Assets {
 		require.NotNil(t, a.Window, "each TemporalAsset must carry a window")
 		assert.NotEmpty(t, a.Window.StartTime)
+	}
+}
+
+// TestSDKCloudAssetErrorMessagesOmitCodePrefix guards against the wire error
+// message leaking cloudemu's internal cerrors code name (e.g. "NotFound: ...",
+// "AlreadyExists: ...") into the message an SDK caller sees. Real Cloud Asset
+// never prefixes its error messages with an internal error-taxonomy name.
+func TestSDKCloudAssetErrorMessagesOmitCodePrefix(t *testing.T) {
+	ctx := context.Background()
+	cloudP := cloudemu.NewGCP()
+	const projectID = "errmsg-project"
+
+	srv := gcpserver.New(gcpserver.Drivers{
+		ResourceDiscovery: cloudP.ResourceDiscovery,
+		ProjectID:         projectID,
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	client, err := cloudasset.NewService(ctx,
+		option.WithEndpoint(ts.URL),
+		option.WithoutAuthentication(),
+	)
+	require.NoError(t, err)
+
+	scope := "projects/" + projectID
+	feedID := "errmsg-feed"
+	feedName := scope + "/feeds/" + feedID
+
+	t.Run("NotFound Feeds.Get", func(t *testing.T) {
+		_, err := client.Feeds.Get(feedName).Do()
+		require.Error(t, err)
+
+		var gErr *googleapi.Error
+		require.True(t, errors.As(err, &gErr), "expected a googleapi.Error, got %T", err)
+		assertNoCodePrefix(t, gErr.Message)
+	})
+
+	t.Run("AlreadyExists Feeds.Create", func(t *testing.T) {
+		_, err := client.Feeds.Create(scope, &cloudasset.CreateFeedRequest{
+			FeedId: feedID,
+			Feed:   &cloudasset.Feed{},
+		}).Do()
+		require.NoError(t, err)
+
+		_, err = client.Feeds.Create(scope, &cloudasset.CreateFeedRequest{
+			FeedId: feedID,
+			Feed:   &cloudasset.Feed{},
+		}).Do()
+		require.Error(t, err)
+
+		var gErr *googleapi.Error
+		require.True(t, errors.As(err, &gErr), "expected a googleapi.Error, got %T", err)
+		assertNoCodePrefix(t, gErr.Message)
+	})
+}
+
+// assertNoCodePrefix fails if msg contains one of cloudemu's internal
+// canonical error-code names followed by a colon (the shape err.Error()
+// produces via *cerrors.Error, as opposed to cerrors.Message(err)).
+func assertNoCodePrefix(t *testing.T, msg string) {
+	t.Helper()
+
+	for _, prefix := range []string{"NotFound:", "AlreadyExists:", "InvalidArgument:", "FailedPrecondition:", "Internal:"} {
+		if strings.Contains(msg, prefix) {
+			t.Errorf("wire error message %q leaks internal code prefix %q", msg, prefix)
+		}
 	}
 }

@@ -26,11 +26,11 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
-// newSDKClient builds an azure-sdk-for-go armcompute VirtualMachinesClient
-// configured to talk to the given httptest server.
-func newSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachinesClient {
-	t.Helper()
-
+// sdkClientOptions builds the arm.ClientOptions shared by every armcompute
+// client in these tests: point Cloud.ResourceManager at the httptest server
+// and disable retries so a test failure is visible immediately rather than
+// masked by the SDK's retry loop.
+func sdkClientOptions(ts *httptest.Server) *arm.ClientOptions {
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
 		Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
@@ -41,17 +41,21 @@ func newSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachines
 		},
 	}
 
-	opts := &arm.ClientOptions{
+	return &arm.ClientOptions{
 		ClientOptions: azcore.ClientOptions{
 			Cloud:     myCloud,
 			Transport: ts.Client(),
-			// SDK wants TLS by default; we're on http httptest. Disable retries
-			// so test failures are visible immediately rather than masked.
-			Retry: policy.RetryOptions{MaxRetries: -1},
+			Retry:     policy.RetryOptions{MaxRetries: -1},
 		},
 	}
+}
 
-	client, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, opts)
+// newSDKClient builds an azure-sdk-for-go armcompute VirtualMachinesClient
+// configured to talk to the given httptest server.
+func newSDKClient(t *testing.T, ts *httptest.Server) *armcompute.VirtualMachinesClient {
+	t.Helper()
+
+	client, err := armcompute.NewVirtualMachinesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -73,6 +77,8 @@ func TestSDKVMRoundTrip(t *testing.T) {
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-1")
 
 	client := newSDKClient(t, ts)
 	ctx := context.Background()
@@ -198,4 +204,66 @@ func pollUntilDone(ctx context.Context,
 	}
 
 	return resp.VirtualMachine, nil
+}
+
+// TestSDKVMRecordsLocationAndResourceGroup verifies the ARM create path carries
+// the request's location and resource group onto the compute driver instance,
+// so cross-service discovery (Resource Graph) can report where the VM actually
+// lives instead of the emulator defaults (issue #409 item #1).
+func TestSDKVMRecordsLocationAndResourceGroup(t *testing.T) {
+	cloudP := cloudemu.NewAzure()
+	srv := azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines})
+
+	ts := httptest.NewTLSServer(srv)
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-prod")
+
+	client := newSDKClient(t, ts)
+	ctx := context.Background()
+
+	poller, err := client.BeginCreateOrUpdate(ctx, "rg-prod", "vm-loc",
+		armcompute.VirtualMachine{
+			Location: to.Ptr("westeurope"),
+			Properties: &armcompute.VirtualMachineProperties{
+				HardwareProfile: &armcompute.HardwareProfile{
+					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
+				},
+			},
+		}, nil)
+	if err != nil {
+		t.Fatalf("BeginCreateOrUpdate: %v", err)
+	}
+
+	if _, err := pollUntilDone(ctx, poller); err != nil {
+		t.Fatalf("CreateOrUpdate poll: %v", err)
+	}
+
+	insts, err := cloudP.VirtualMachines.DescribeInstances(ctx, nil, nil)
+	if err != nil {
+		t.Fatalf("DescribeInstances: %v", err)
+	}
+
+	if len(insts) != 1 {
+		t.Fatalf("got %d instances, want 1", len(insts))
+	}
+
+	if insts[0].Region != "westeurope" {
+		t.Errorf("Region=%q, want westeurope", insts[0].Region)
+	}
+
+	if insts[0].ResourceGroup != "rg-prod" {
+		t.Errorf("ResourceGroup=%q, want rg-prod", insts[0].ResourceGroup)
+	}
+
+	// The ARM read path (GET) must report the created region, not the "eastus"
+	// default: this is what an `az vm show` / armcompute Get client reads.
+	got, err := client.Get(ctx, "rg-prod", "vm-loc", nil)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.Location == nil || *got.Location != "westeurope" {
+		t.Errorf("Get location=%v, want westeurope", got.Location)
+	}
 }

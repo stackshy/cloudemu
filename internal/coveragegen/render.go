@@ -93,8 +93,9 @@ func renderMatrix(services []*Service) string {
 	fmt.Fprintln(&b, "Every service cloudemu emulates and the native name each provider exposes it under.")
 	fmt.Fprintln(&b, "Each cell links to that provider's operation-level page; per-provider indexes are in")
 	fmt.Fprintln(&b, "[aws/](./aws/), [azure/](./azure/), [gcp/](./gcp/), and [oci/](./oci/). This page is")
-	fmt.Fprintln(&b, "generated from the driver interfaces in `services/*/driver`, so it cannot promise a")
-	fmt.Fprintln(&b, "capability the code does not implement. Machine-readable: [`coverage.json`](./coverage.json).")
+	fmt.Fprintln(&b, "generated from the driver interfaces in `services/*/driver` plus the provider-native")
+	fmt.Fprintln(&b, "wire handlers each provider's server registers, so it cannot promise a capability the")
+	fmt.Fprintln(&b, "code does not implement. Machine-readable: [`coverage.json`](./coverage.json).")
 	fmt.Fprintln(&b)
 
 	header := append([]string{"Service"}, providerTitles()...)
@@ -119,11 +120,11 @@ func renderMatrix(services []*Service) string {
 	return b.String()
 }
 
-// matrixCell links a provider's native name to its page, or "—" if unsupported.
+// matrixCell links a provider's native name to its page, or "-" if unsupported.
 func matrixCell(prov string, svc *Service) string {
 	native := svc.Providers[prov]
 	if native == "" {
-		return "—"
+		return "-"
 	}
 
 	return fmt.Sprintf("[%s](./%s/%s.md)", native, prov, pageBase(native))
@@ -134,9 +135,9 @@ func matrixCell(prov string, svc *Service) string {
 func renderProviderNotes(b *strings.Builder, services []*Service) {
 	for i, prov := range providerOrder {
 		if len(providerServices(prov, services)) == 0 {
-			fmt.Fprintf(b, "\n> **%s**: foundation only — the provider scaffold exists "+
+			fmt.Fprintf(b, "\n> **%s**: foundation only. The provider scaffold exists "+
 				"(identity, IDs, wire layer) but no services are implemented yet, so every "+
-				"row above is `—`. See [%s/](./%s/).\n", providerTitles()[i], prov, prov)
+				"row above is `-`. See [%s/](./%s/).\n", providerTitles()[i], prov, prov)
 		}
 	}
 }
@@ -164,9 +165,15 @@ func renderProviderIndex(prov string, owned []*Service) string {
 
 	for _, svc := range owned {
 		native := svc.Providers[prov]
+
+		portable := "`" + svc.Name + "`"
+		if svc.Interface == providerNativeInterface {
+			portable = "(provider-native)"
+		}
+
 		fmt.Fprintln(&b, tableRow([]string{
 			fmt.Sprintf("[%s](./%s.md)", native, pageBase(native)),
-			"`" + svc.Name + "`",
+			portable,
 			fmt.Sprintf("%d", len(svc.Operations)),
 		}))
 	}
@@ -179,33 +186,63 @@ func renderProviderPage(outDir, prov, native string, svc *Service) string {
 
 	fmt.Fprintln(&b, genNotice)
 	fmt.Fprintf(&b, "# %s\n\n", native)
-	fmt.Fprintf(&b, "%s's %s service · portable interface `driver.%s` · [%s index](./README.md)\n\n",
-		providerTitle(prov), "`"+svc.Name+"`", svc.Interface, providerTitle(prov))
+
+	if svc.Interface == providerNativeInterface {
+		fmt.Fprintf(&b, "provider-native %s wire service (%s-only) · no portable driver · [%s index](./README.md)\n\n",
+			"`"+svc.Name+"`", providerTitle(prov), providerTitle(prov))
+	} else {
+		fmt.Fprintf(&b, "%s's %s service · portable interface `driver.%s` · [%s index](./README.md)\n\n",
+			providerTitle(prov), "`"+svc.Name+"`", svc.Interface, providerTitle(prov))
+	}
+
 	fmt.Fprintf(&b, "## Operations (%d)\n\n", len(svc.Operations))
 	renderOpTable(&b, svc.Operations)
 
-	if len(svc.Capabilities) > 0 {
-		fmt.Fprintln(&b, "## Optional capabilities")
-		fmt.Fprintln(&b)
-		fmt.Fprintln(&b, "Discovered by type assertion; only some providers implement these.")
-		fmt.Fprintln(&b)
-
-		for _, capability := range svc.Capabilities {
-			fmt.Fprintf(&b, "### %s\n\n", capability.Name)
-
-			if capability.Doc != "" {
-				fmt.Fprintf(&b, "%s\n\n", capability.Doc)
-			}
-
-			renderOpTable(&b, capability.Operations)
-		}
-	}
+	renderCapabilities(&b, prov, svc)
 
 	fmt.Fprintln(&b, "## Not in scope")
 	fmt.Fprintln(&b)
 	fmt.Fprint(&b, nonGoals(outDir, svc.Name))
 
 	return b.String()
+}
+
+// renderCapabilities lists the optional capabilities this provider's mock
+// actually implements. A capability is gated on FULL method-set coverage: the
+// provider is credited only when its mock has every method of the capability's
+// interface (a satisfied type assertion), so a provider page never claims a
+// capability it does not implement (e.g. OCI's VCN page must not list AWS-only
+// TransitGateways/IPAM). A single overlapping method is not enough: several
+// interfaces share a name like DeleteNetworkInterface.
+func renderCapabilities(b *strings.Builder, prov string, svc *Service) {
+	methods := svc.providerMethods[prov]
+
+	var covered []Capability
+
+	for _, capability := range svc.Capabilities {
+		if covers(methods, capability.Operations) {
+			covered = append(covered, capability)
+		}
+	}
+
+	if len(covered) == 0 {
+		return
+	}
+
+	fmt.Fprintln(b, "## Optional capabilities")
+	fmt.Fprintln(b)
+	fmt.Fprintln(b, "Discovered by type assertion; only some providers implement these.")
+	fmt.Fprintln(b)
+
+	for _, capability := range covered {
+		fmt.Fprintf(b, "### %s\n\n", capability.Name)
+
+		if capability.Doc != "" {
+			fmt.Fprintf(b, "%s\n\n", capability.Doc)
+		}
+
+		renderOpTable(b, capability.Operations)
+	}
 }
 
 func renderOpTable(b *strings.Builder, ops []Operation) {

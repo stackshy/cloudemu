@@ -85,7 +85,13 @@ func (h *Handler) updateResolverConfig(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listResolverConfigs(w http.ResponseWriter, r *http.Request) {
-	cs, err := h.r53r.ListResolverConfigs(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	cs, next, err := h.r53r.ListResolverConfigs(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -97,7 +103,7 @@ func (h *Handler) listResolverConfigs(w http.ResponseWriter, r *http.Request) {
 		out = append(out, resolverConfigToWire(&cs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverConfigs": out})
+	writeList(w, "ResolverConfigs", out, next)
 }
 
 func (h *Handler) getResolverDnssecConfig(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +146,13 @@ func (h *Handler) updateResolverDnssecConfig(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) listResolverDnssecConfigs(w http.ResponseWriter, r *http.Request) {
-	cs, err := h.r53r.ListResolverDnssecConfigs(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	cs, next, err := h.r53r.ListResolverDnssecConfigs(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -152,5 +164,5 @@ func (h *Handler) listResolverDnssecConfigs(w http.ResponseWriter, r *http.Reque
 		out = append(out, dnssecConfigToWire(&cs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverDnssecConfigs": out})
+	writeList(w, "ResolverDnssecConfigs", out, next)
 }

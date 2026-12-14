@@ -5,7 +5,7 @@
 //
 // Read-only analytics surfaces (LookupEvents, ListInsightsData,
 // ListInsightsMetricData, GetQueryResults, ListPublicKeys) have no real event
-// stream behind them, so they return synthesized/empty results — the local-dev
+// stream behind them, so they return synthesized/empty results, the local-dev
 // analog of an account with no recorded activity. Queries are accepted, stored,
 // and immediately marked FINISHED with an empty result set.
 package cloudtrail
@@ -36,6 +36,7 @@ const (
 	maxEventSizeStd   = "Standard"
 	arnPrefix         = "arn"
 	serviceName       = "cloudtrail"
+	readWriteAll      = "All"
 )
 
 // trailData is a trail plus its logging status, selectors, and lock.
@@ -94,7 +95,25 @@ type Mock struct {
 	orgMu     sync.Mutex
 	delegated map[string]struct{}
 
+	// eventsMu guards events, the bounded, newest-last log of management events
+	// LookupEvents queries. Fed by RecordEvent as API activity flows through the
+	// wire server (real CloudTrail records management events for API calls).
+	eventsMu sync.RWMutex
+	events   []driver.Event
+
+	buckets BucketLookup
+
 	opts *config.Options
+}
+
+// BucketLookup lets CreateTrail check that the delivery bucket exists.
+type BucketLookup interface {
+	BucketExists(name string) bool
+}
+
+// SetBucketLookup wires S3 in. Without it the bucket name is not checked.
+func (m *Mock) SetBucketLookup(b BucketLookup) {
+	m.buckets = b
 }
 
 // New creates a new CloudTrail mock with the given configuration options.

@@ -3,13 +3,28 @@ package monitoring_test
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
+
+// policyID extracts the opaque id from an alert policy's canonical name
+// (projects/{p}/alertPolicies/{id}).
+func policyID(t *testing.T, created map[string]any) string {
+	t.Helper()
+
+	name, ok := created["name"].(string)
+	if !ok || name == "" {
+		t.Fatal("create response missing canonical name")
+	}
+
+	return name[strings.LastIndex(name, "/")+1:]
+}
 
 // HTTP-level test for the GCP Cloud Monitoring handler. Real
 // cloud.google.com/go/monitoring uses gRPC by default; the REST surface here
@@ -46,9 +61,14 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 		t.Errorf("displayName=%v", got["displayName"])
 	}
 
-	if name, ok := got["name"].(string); !ok || name == "" {
-		t.Errorf("missing canonical name in response")
+	canonical, ok := got["name"].(string)
+	if !ok || canonical == "" {
+		t.Fatal("missing canonical name in response")
 	}
+
+	// Real Cloud Monitoring addresses a policy by its opaque numeric id, not by
+	// displayName. Extract the id assigned on create.
+	id := canonical[strings.LastIndex(canonical, "/")+1:]
 
 	// List
 	listResp, err := ts.Client().Get(ts.URL + collURL)
@@ -68,7 +88,7 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 	}
 
 	// Get
-	getResp, err := ts.Client().Get(ts.URL + collURL + "/high-cpu")
+	getResp, err := ts.Client().Get(ts.URL + collURL + "/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +99,7 @@ func TestMonitoringAlertPolicyCRUD(t *testing.T) {
 	}
 
 	// Delete
-	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+collURL+"/high-cpu", http.NoBody)
+	delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+collURL+"/"+id, http.NoBody)
 
 	delResp, err := ts.Client().Do(delReq)
 	if err != nil {
@@ -116,10 +136,15 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	var created map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&created)
 	resp.Body.Close()
 
+	id := policyID(t, created)
+
 	// Get must reflect what was created.
-	getResp, err := ts.Client().Get(ts.URL + collURL + "/cpu-alert")
+	getResp, err := ts.Client().Get(ts.URL + collURL + "/" + id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -144,10 +169,10 @@ func TestMonitoringAlertPolicySemantics(t *testing.T) {
 		t.Errorf("conditions=%v want 1", got["conditions"])
 	}
 
-	// PATCH updates the combiner but OMITS enabled — a partial patch must NOT
+	// PATCH updates the combiner but omits enabled. A partial patch must not
 	// silently disable the policy (regression guard for the omitted-field bug).
 	patch := bytes.NewBufferString(`{"combiner": "OR"}`)
-	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+collURL+"/cpu-alert", patch)
+	patchReq, _ := http.NewRequest(http.MethodPatch, ts.URL+collURL+"/"+id, patch)
 	patchReq.Header.Set("Content-Type", "application/json")
 
 	patchResp, err := ts.Client().Do(patchReq)
@@ -189,9 +214,12 @@ func TestMonitoringNonThresholdCondition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	var created map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&created)
 	resp.Body.Close()
 
-	getResp, err := ts.Client().Get(ts.URL + collURL + "/absent-alert")
+	getResp, err := ts.Client().Get(ts.URL + collURL + "/" + policyID(t, created))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,5 +236,72 @@ func TestMonitoringNonThresholdCondition(t *testing.T) {
 	c0, _ := conds[0].(map[string]any)
 	if _, ok := c0["conditionAbsent"]; !ok {
 		t.Errorf("conditionAbsent dropped on round-trip: %+v", c0)
+	}
+}
+
+// TestMonitoringErrorMessagesOmitCodePrefix guards writeErr (server/gcp/monitoring)
+// against baking cloudemu's internal cerrors code name (e.g. "NotFound: ...")
+// into the wire error message an SDK caller sees. Real Cloud Monitoring never
+// prefixes its error messages with an internal error-taxonomy name.
+func TestMonitoringErrorMessagesOmitCodePrefix(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	srv := gcpserver.New(gcpserver.Drivers{Monitoring: cloudP.CloudMonitoring})
+
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	const collURL = "/v3/projects/p1/alertPolicies"
+
+	t.Run("NotFound Get missing policy", func(t *testing.T) {
+		resp, err := ts.Client().Get(ts.URL + collURL + "/does-not-exist")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("status=%d, want 404", resp.StatusCode)
+		}
+
+		assertMonitoringErrorHasNoCodePrefix(t, resp.Body)
+	})
+
+	t.Run("NotFound Delete missing policy", func(t *testing.T) {
+		delReq, _ := http.NewRequest(http.MethodDelete, ts.URL+collURL+"/does-not-exist", http.NoBody)
+
+		resp, err := ts.Client().Do(delReq)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("status=%d, want 404", resp.StatusCode)
+		}
+
+		assertMonitoringErrorHasNoCodePrefix(t, resp.Body)
+	})
+}
+
+// assertMonitoringErrorHasNoCodePrefix decodes a Cloud Monitoring error
+// envelope and fails if its message contains one of cloudemu's internal
+// canonical error-code names followed by a colon, the shape err.Error()
+// produces for a *cerrors.Error, as opposed to cerrors.Message(err).
+func assertMonitoringErrorHasNoCodePrefix(t *testing.T, body io.Reader) {
+	t.Helper()
+
+	var out struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(body).Decode(&out); err != nil {
+		t.Fatalf("decode error envelope: %v", err)
+	}
+
+	for _, prefix := range []string{"NotFound:", "AlreadyExists:", "InvalidArgument:", "FailedPrecondition:", "Internal:"} {
+		if strings.Contains(out.Error.Message, prefix) {
+			t.Errorf("wire error message %q leaks internal code prefix %q", out.Error.Message, prefix)
+		}
 	}
 }

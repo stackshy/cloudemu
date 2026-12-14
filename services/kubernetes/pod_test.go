@@ -137,11 +137,12 @@ func TestPod_AllNamespacesListAndUpdate(t *testing.T) {
 	var list corev1.PodList
 	mustDecode(t, resp.Body, &list)
 
-	if len(list.Items) != 2 {
-		t.Fatalf("all-ns list: got %d items, want 2", len(list.Items))
+	// 2 user pods + the seeded kube-system add-ons: 2 coredns + 1 kube-proxy = 5.
+	if len(list.Items) != 5 {
+		t.Fatalf("all-ns list: got %d items, want 5", len(list.Items))
 	}
 
-	// Update via PUT — name must match URL.
+	// Update via PUT; name must match URL.
 	updated := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-default"},
 		Spec: corev1.PodSpec{
@@ -161,9 +162,9 @@ func TestPod_AllNamespacesListAndUpdate(t *testing.T) {
 		t.Fatalf("image after PUT: got %q", got.Spec.Containers[0].Image)
 	}
 
-	if got.ResourceVersion != "2" {
-		t.Fatalf("resourceVersion after PUT: got %q, want 2", got.ResourceVersion)
-	}
+	// One cluster-wide monotonic resourceVersion counter: a PUT stamps a fresh,
+	// positive value (not a per-object "2").
+	assertRVGreater(t, got.ResourceVersion, "0")
 }
 
 func TestPod_ErrorPaths(t *testing.T) {

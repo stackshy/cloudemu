@@ -165,6 +165,10 @@ func allowedRedirectTarget(absBase, redirectURI string) (string, bool) {
 	return "", false
 }
 
+// maxOAuthBodyBytes caps the token request body. A real token request is a few
+// hundred bytes of form fields.
+const maxOAuthBodyBytes = 1 << 20
+
 // serveOAuthToken implements the token endpoint (authorization_code grant that
 // oc's PKCE flow uses). The request's Basic auth is the CLIENT
 // (openshift-challenging-client), not the user — the user identity rides on the
@@ -172,7 +176,19 @@ func allowedRedirectTarget(absBase, redirectURI string) (string, bool) {
 // So the code is looked up to recover the user and returned as the access token;
 // only when there is no resolvable code does it fall back to minting a fresh one.
 func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
-	code := r.FormValue("code") // ParseForm reads the urlencoded POST body.
+	// The endpoint is unauthenticated, so cap the urlencoded body before
+	// ParseForm buffers it (same bound as the authorization reviews).
+	r.Body = http.MaxBytesReader(w, r.Body, maxOAuthBodyBytes)
+	if err := r.ParseForm(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":             "invalid_request",
+			"error_description": "malformed or oversized token request body",
+		})
+
+		return
+	}
+
+	code := r.Form.Get("code")
 
 	token := code
 	if token == "" || s.userForToken(token) == "" {

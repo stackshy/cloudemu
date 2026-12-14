@@ -101,7 +101,7 @@ func cloneUDT(in *ksdriver.UDT) ksdriver.UDT {
 
 // CreateType creates a user-defined type in an existing keyspace.
 func (m *Mock) CreateType(_ context.Context, keyspace, name string, fields []ksdriver.FieldDefinition) (*ksdriver.UDT, error) {
-	if err := validName("type", name); err != nil {
+	if err := validTypeName(name); err != nil {
 		return nil, err
 	}
 
@@ -113,7 +113,7 @@ func (m *Mock) CreateType(_ context.Context, keyspace, name string, fields []ksd
 	defer m.mu.Unlock()
 
 	if !m.keyspaces.Has(keyspace) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "keyspace %q not found", keyspace)
+		return nil, cerrors.Newf(cerrors.NotFound, "keyspace %q not found", keyspace)
 	}
 
 	key := typeKey(keyspace, name)
@@ -138,7 +138,7 @@ func (m *Mock) CreateType(_ context.Context, keyspace, name string, fields []ksd
 }
 
 // nestingDepth is 1 plus the number of frozen-collection frozen<> wrappers seen
-// in the field types — a simple approximation for the mock.
+// in the field types, a simple approximation for the mock.
 func nestingDepth(fields []ksdriver.FieldDefinition) int {
 	depth := 1
 
@@ -171,8 +171,6 @@ func (m *Mock) GetType(_ context.Context, keyspace, name string) (*ksdriver.UDT,
 }
 
 // ListTypes returns the type names of a keyspace, deterministically ordered.
-//
-//nolint:dupl // the per-keyspace prefix filter mirrors ListTables by design.
 func (m *Mock) ListTypes(_ context.Context, keyspace string) ([]ksdriver.UDT, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()

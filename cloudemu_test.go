@@ -2,6 +2,7 @@ package cloudemu
 
 import (
 	"context"
+	"encoding/json"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"sort"
 	"sync/atomic"
@@ -35,6 +36,7 @@ import (
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	loggingdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
+	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
@@ -416,7 +418,7 @@ func TestCrossProvider(t *testing.T) {
 
 // Real-World Scenario Tests
 // These simulate what a real user would do: create a cloud environment,
-// seed resources, then perform operations — all without real cloud resources.
+// seed resources, then perform operations, all without real cloud resources.
 // TestRealWorldAWS_InfraSetup simulates setting up a full AWS infrastructure:
 // VPC → Subnets → Security Groups → EC2 instances → S3 buckets → DNS → Monitoring
 func TestRealWorldAWS_InfraSetup(t *testing.T) {
@@ -466,7 +468,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 		t.Fatalf("expected 3 instances, got %d", len(instances))
 	}
 
-	// 3. List running instances — like a real dashboard would
+	// 3. List running instances, like a real dashboard would
 	allInstances, err := aws.EC2.DescribeInstances(ctx, nil, []computedriver.DescribeFilter{
 		{Name: "instance-state-name", Values: []string{compute.StateRunning}},
 	})
@@ -518,7 +520,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 		t.Fatalf("PutObject: %v", err)
 	}
 
-	// 9. List objects in bucket — like S3 console
+	// 9. List objects in bucket, like S3 console
 	listResult, err := aws.S3.ListObjects(ctx, "app-configs", storagedriver.ListOptions{Prefix: "prod/"})
 	if err != nil {
 		t.Fatalf("ListObjects: %v", err)
@@ -559,7 +561,7 @@ func TestRealWorldAWS_InfraSetup(t *testing.T) {
 		t.Fatalf("PutMetricData: %v", err)
 	}
 
-	// 13. Query metrics — like CloudWatch dashboard
+	// 13. Query metrics, like CloudWatch dashboard
 	cpuResult, err := aws.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
 		Namespace: "App/Web", MetricName: "CPUUtilization",
 		Dimensions: map[string]string{"InstanceId": instances[1].ID},
@@ -905,7 +907,7 @@ func TestFIFODeduplication(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Send duplicate within 5-min window — should return same message ID
+	// Send duplicate within 5-min window, should return same message ID
 	out2, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{
 		QueueURL:        qInfo.URL,
 		Body:            "hello again",
@@ -928,7 +930,7 @@ func TestFIFODeduplication(t *testing.T) {
 	// Advance clock past 5-minute window
 	clock.Advance(6 * time.Minute)
 
-	// Send same dedup ID again — should be accepted as new message
+	// Send same dedup ID again, should be accepted as new message
 	out3, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{
 		QueueURL:        qInfo.URL,
 		Body:            "hello after window",
@@ -1011,7 +1013,7 @@ func TestIAMCheckPermission(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// No policies attached — should deny
+	// No policies attached, should deny
 	allowed, err := p.IAM.CheckPermission(ctx, "alice", "s3:GetObject", "arn:aws:s3:::my-bucket/*")
 	if err != nil {
 		t.Fatal(err)
@@ -1170,26 +1172,38 @@ func TestAlarmTriggeredByAutoMetrics(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC))
 	p := NewAWS(config.WithClock(clock))
 
-	// Create alarm: CPU > 0 (any CPU should trigger since auto-metrics emit 25.0)
+	// Launch the instance first so we know its id; EC2 auto-metrics are dimensioned
+	// by InstanceId, and CloudWatch matches an alarm to a metric series by its exact
+	// dimension set, so a real user alarms on that instance's InstanceId.
+	instances, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{
+		ImageID: "ami-test", InstanceType: "t2.micro",
+	}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := instances[0].ID
+
+	// Create alarm: CPU > 0 on that instance (auto-metrics emit 25.0).
 	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
 		Name: "any-cpu", Namespace: "AWS/EC2", MetricName: "CPUUtilization",
+		Dimensions:         map[string]string{"InstanceId": id},
 		ComparisonOperator: "GreaterThanThreshold", Threshold: 0,
 		Period: 600, EvaluationPeriods: 1, Stat: "Average",
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// Verify initial state
+	// PutMetricAlarm evaluates a new alarm at once, so the launch metrics
+	// already in the window put it in ALARM. See API_PutMetricAlarm: "The
+	// alarm is then evaluated and its state is set appropriately."
 	alarms, _ := p.CloudWatch.DescribeAlarms(ctx, []string{"any-cpu"})
-	if alarms[0].State != "INSUFFICIENT_DATA" {
-		t.Errorf("expected INSUFFICIENT_DATA, got %s", alarms[0].State)
+	if alarms[0].State != "ALARM" {
+		t.Errorf("expected ALARM from the launch metrics, got %s", alarms[0].State)
 	}
 
-	// Launch instance — auto-metrics should trigger alarm evaluation
-	_, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{
-		ImageID: "ami-test", InstanceType: "t2.micro",
-	}, 1)
-	if err != nil {
+	// A lifecycle op re-emits the instance's running auto-metrics (CPU=25),
+	// triggering alarm evaluation the way the next datapoint would in real AWS.
+	if err := p.EC2.RebootInstances(ctx, []string{id}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -1205,16 +1219,8 @@ func TestLifecycleStopEmitsZeroMetrics(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC))
 	p := NewAWS(config.WithClock(clock))
 
-	// Create alarm: CPU < 1 (LessThanThreshold)
-	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
-		Name: "low-cpu", Namespace: "AWS/EC2", MetricName: "CPUUtilization",
-		ComparisonOperator: "LessThanThreshold", Threshold: 1,
-		Period: 300, EvaluationPeriods: 1, Stat: "Average",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// RunInstances → CPU=25 → alarm stays OK (25 is not < 1)
+	// Launch first to learn the instance id; the alarm carries that InstanceId
+	// dimension so exact-match evaluation reads this instance's metric series.
 	instances, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 	}, 1)
@@ -1223,9 +1229,24 @@ func TestLifecycleStopEmitsZeroMetrics(t *testing.T) {
 	}
 	id := instances[0].ID
 
+	// Create alarm: CPU < 1 (LessThanThreshold) on that instance.
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "low-cpu", Namespace: "AWS/EC2", MetricName: "CPUUtilization",
+		Dimensions:         map[string]string{"InstanceId": id},
+		ComparisonOperator: "LessThanThreshold", Threshold: 1,
+		Period: 300, EvaluationPeriods: 1, Stat: "Average",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reboot re-emits running auto-metrics (CPU=25) → alarm evaluates to OK (not < 1).
+	if err := p.EC2.RebootInstances(ctx, []string{id}); err != nil {
+		t.Fatal(err)
+	}
+
 	alarms, _ := p.CloudWatch.DescribeAlarms(ctx, []string{"low-cpu"})
 	if alarms[0].State != "OK" {
-		t.Errorf("expected OK after RunInstances (CPU=25, not < 1), got %s", alarms[0].State)
+		t.Errorf("expected OK after running metrics (CPU=25, not < 1), got %s", alarms[0].State)
 	}
 
 	// Advance clock past evaluation window so old datapoints fall out
@@ -1247,16 +1268,8 @@ func TestLifecycleStartEmitsRunningMetrics(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2024, 1, 1, 12, 0, 0, 0, time.UTC))
 	p := NewAWS(config.WithClock(clock))
 
-	// Create alarm: CPU > 0
-	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
-		Name: "any-cpu-start", Namespace: "AWS/EC2", MetricName: "CPUUtilization",
-		ComparisonOperator: "GreaterThanThreshold", Threshold: 0,
-		Period: 300, EvaluationPeriods: 1, Stat: "Average",
-	}); err != nil {
-		t.Fatal(err)
-	}
-
-	// RunInstances → stop → advance clock → start
+	// RunInstances first to learn the id → create the dimensioned alarm → stop →
+	// advance clock → start.
 	instances, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{
 		ImageID: "ami-test", InstanceType: "t2.micro",
 	}, 1)
@@ -1264,6 +1277,16 @@ func TestLifecycleStartEmitsRunningMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	id := instances[0].ID
+
+	// Create alarm: CPU > 0 on that instance.
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "any-cpu-start", Namespace: "AWS/EC2", MetricName: "CPUUtilization",
+		Dimensions:         map[string]string{"InstanceId": id},
+		ComparisonOperator: "GreaterThanThreshold", Threshold: 0,
+		Period: 300, EvaluationPeriods: 1, Stat: "Average",
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	if err := p.EC2.StopInstances(ctx, []string{id}); err != nil {
 		t.Fatal(err)
@@ -1324,7 +1347,7 @@ func TestDeadLetterQueue(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 4. Receive the message twice (simulating failed processing — not deleting it)
+	// 4. Receive the message twice (simulating failed processing: not deleting it)
 	for i := 0; i < 2; i++ {
 		msgs, err := p.SQS.ReceiveMessages(ctx, mqdriver.ReceiveMessageInput{
 			QueueURL: mainQ.URL,
@@ -1335,7 +1358,7 @@ func TestDeadLetterQueue(t *testing.T) {
 		if len(msgs) != 1 {
 			t.Fatalf("receive %d: expected 1 message, got %d", i+1, len(msgs))
 		}
-		// Don't delete — simulating failure. Make it visible again.
+		// Don't delete, simulating failure. Make it visible again.
 		clock.Advance(2 * time.Second)
 	}
 
@@ -1526,56 +1549,60 @@ func TestCostTrackerReset(t *testing.T) {
 	}
 }
 
-// Feature: Lambda-SQS Trigger Tests
+// Feature: Lambda-SQS Event Source Mapping Tests
 func TestLambdaSQSTrigger(t *testing.T) {
 	ctx := context.Background()
 	p := NewAWS()
 
-	// 1. Create a Lambda function
+	// 1. Create a Lambda function.
+	var triggerCount int64
 	p.Lambda.RegisterHandler("processor", func(_ context.Context, payload []byte) ([]byte, error) {
+		atomic.AddInt64(&triggerCount, 1)
 		return []byte("processed: " + string(payload)), nil
 	})
-	_, err := p.Lambda.CreateFunction(ctx, serverlessdriver.FunctionConfig{
+
+	if _, err := p.Lambda.CreateFunction(ctx, serverlessdriver.FunctionConfig{
 		Name: "processor", Runtime: "go1.x", Handler: "main",
-	})
-	if err != nil {
+	}); err != nil {
 		t.Fatal(err)
 	}
 
-	// 2. Create SQS queue
+	// 2. Create SQS queue.
 	q, err := p.SQS.CreateQueue(ctx, mqdriver.QueueConfig{Name: "trigger-queue"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// 3. Wire the trigger: SQS → Lambda
-	var triggerCount int64
-	p.SQS.SetTrigger(q.URL, func(queueURL string, msg mqdriver.Message) {
-		// Invoke lambda with the message body
-		_, invokeErr := p.Lambda.Invoke(ctx, serverlessdriver.InvokeInput{
-			FunctionName: "processor",
-			Payload:      []byte(msg.Body),
-		})
-		if invokeErr != nil {
-			t.Errorf("trigger invoke failed: %v", invokeErr)
-		}
-		atomic.AddInt64(&triggerCount, 1)
-	})
+	// 3. Wire the trigger: SQS -> Lambda, via a real event source mapping.
+	if _, err := p.Lambda.CreateEventSourceMapping(ctx, serverlessdriver.EventSourceMappingConfig{
+		EventSourceArn: q.ARN, FunctionName: "processor", Enabled: true,
+	}); err != nil {
+		t.Fatal(err)
+	}
 
-	// 4. Send messages — Lambda should be triggered automatically
+	// 4. Send messages, Lambda should be invoked automatically.
 	for i := 0; i < 5; i++ {
-		_, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{
+		if _, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{
 			QueueURL: q.URL,
 			Body:     "message-body",
-		})
-		if err != nil {
+		}); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	// 5. Verify Lambda was triggered 5 times
-	if atomic.LoadInt64(&triggerCount) != 5 {
-		t.Errorf("expected 5 trigger invocations, got %d", triggerCount)
+	// 5. Verify Lambda was invoked 5 times, and each processed message was
+	// deleted from the queue on success.
+	if got := atomic.LoadInt64(&triggerCount); got != 5 {
+		t.Errorf("expected 5 invocations, got %d", got)
+	}
+
+	info, err := p.SQS.GetQueueInfo(ctx, q.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if info.ApproxMessageCount != 0 {
+		t.Errorf("expected 0 messages left in queue after successful processing, got %d", info.ApproxMessageCount)
 	}
 }
 
@@ -1583,29 +1610,51 @@ func TestLambdaSQSTriggerRemove(t *testing.T) {
 	ctx := context.Background()
 	p := NewAWS()
 
+	var triggerCount int64
+	p.Lambda.RegisterHandler("remover", func(_ context.Context, _ []byte) ([]byte, error) {
+		atomic.AddInt64(&triggerCount, 1)
+		return nil, nil
+	})
+
+	if _, err := p.Lambda.CreateFunction(ctx, serverlessdriver.FunctionConfig{
+		Name: "remover", Runtime: "go1.x", Handler: "main",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
 	q, err := p.SQS.CreateQueue(ctx, mqdriver.QueueConfig{Name: "removable-trigger"})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	var triggerCount int64
-	p.SQS.SetTrigger(q.URL, func(_ string, _ mqdriver.Message) {
-		atomic.AddInt64(&triggerCount, 1)
+	mapping, err := p.Lambda.CreateEventSourceMapping(ctx, serverlessdriver.EventSourceMappingConfig{
+		EventSourceArn: q.ARN, FunctionName: "remover", Enabled: true,
 	})
-
-	// Send one message — trigger fires
-	p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{QueueURL: q.URL, Body: "first"})
-	if atomic.LoadInt64(&triggerCount) != 1 {
-		t.Errorf("expected 1 trigger, got %d", triggerCount)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	// Remove trigger
-	p.SQS.RemoveTrigger(q.URL)
+	// Send one message: the mapping fires.
+	if _, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{QueueURL: q.URL, Body: "first"}); err != nil {
+		t.Fatal(err)
+	}
 
-	// Send another message — trigger should NOT fire
-	p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{QueueURL: q.URL, Body: "second"})
-	if atomic.LoadInt64(&triggerCount) != 1 {
-		t.Errorf("expected still 1 trigger after removal, got %d", triggerCount)
+	if got := atomic.LoadInt64(&triggerCount); got != 1 {
+		t.Errorf("expected 1 invocation, got %d", got)
+	}
+
+	// Remove the mapping.
+	if err := p.Lambda.DeleteEventSourceMapping(ctx, mapping.UUID); err != nil {
+		t.Fatal(err)
+	}
+
+	// Send another message: the mapping should NOT fire.
+	if _, err := p.SQS.SendMessage(ctx, mqdriver.SendMessageInput{QueueURL: q.URL, Body: "second"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := atomic.LoadInt64(&triggerCount); got != 1 {
+		t.Errorf("expected still 1 invocation after mapping removal, got %d", got)
 	}
 }
 
@@ -2339,11 +2388,12 @@ func testNotificationWithDriver(t *testing.T, ctx context.Context, d notifdriver
 		t.Errorf("expected 'order-events', got %q", got.Name)
 	}
 
-	// Subscribe
+	// Subscribe. SMS auto-confirms across all three providers (AWS SNS email/
+	// http/https start pending), so the confirmed assertion holds portably.
 	sub, err := d.Subscribe(ctx, notifdriver.SubscriptionConfig{
 		TopicID:  "order-events",
-		Protocol: "email",
-		Endpoint: "admin@example.com",
+		Protocol: "sms",
+		Endpoint: "+15551234567",
 	})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
@@ -2504,7 +2554,7 @@ func TestCrossProviderNewServices(t *testing.T) {
 		})
 	}
 
-	// Test notification across providers — all use name-based topic lookup
+	// Test notification across providers: all use name-based topic lookup
 	notifProviders := []struct {
 		name string
 		d    notifdriver.Notification
@@ -2524,7 +2574,7 @@ func TestCrossProviderNewServices(t *testing.T) {
 				t.Error("expected non-empty ResourceID")
 			}
 
-			// All providers use name as key — portable API contract
+			// All providers use name as key: portable API contract
 			got, err := np.d.GetTopic(ctx, "alerts")
 			if err != nil {
 				t.Fatalf("GetTopic by name: %v", err)
@@ -2651,7 +2701,7 @@ func TestLogQueryInputPointer(t *testing.T) {
 				t.Fatalf("PutLogEvents: %v", err)
 			}
 
-			// Query with pointer — basic query
+			// Query with pointer: basic query
 			results, err := p.d.GetLogEvents(ctx, &loggingdriver.LogQueryInput{
 				LogGroup: "ptr-test-group",
 			})
@@ -2662,7 +2712,7 @@ func TestLogQueryInputPointer(t *testing.T) {
 				t.Errorf("expected 3 events, got %d", len(results))
 			}
 
-			// Query with pointer — pattern filter
+			// Query with pointer: pattern filter
 			filtered, err := p.d.GetLogEvents(ctx, &loggingdriver.LogQueryInput{
 				LogGroup: "ptr-test-group",
 				Pattern:  "error",
@@ -2674,7 +2724,7 @@ func TestLogQueryInputPointer(t *testing.T) {
 				t.Errorf("expected 1 error event, got %d", len(filtered))
 			}
 
-			// Query with pointer — specific stream
+			// Query with pointer: specific stream
 			streamResults, err := p.d.GetLogEvents(ctx, &loggingdriver.LogQueryInput{
 				LogGroup:  "ptr-test-group",
 				LogStream: "stream-1",
@@ -2686,7 +2736,7 @@ func TestLogQueryInputPointer(t *testing.T) {
 				t.Errorf("expected 3 events from stream-1, got %d", len(streamResults))
 			}
 
-			// Query with pointer — limit
+			// Query with pointer: limit
 			limited, err := p.d.GetLogEvents(ctx, &loggingdriver.LogQueryInput{
 				LogGroup: "ptr-test-group",
 				Limit:    1,
@@ -4063,6 +4113,19 @@ func TestFunctionVersions(t *testing.T) {
 				t.Errorf("expected version 1, got %s", v1.Version)
 			}
 
+			// Change the function so the next publish is a genuinely new
+			// version (real AWS Lambda doesn't publish a version when code and
+			// configuration are unchanged since the last one).
+			if _, err := p.d.UpdateFunction(ctx, "version-func", serverlessdriver.FunctionConfig{
+				Name:    "version-func",
+				Runtime: "go1.x",
+				Handler: "main",
+				Memory:  256,
+				Timeout: 60,
+			}); err != nil {
+				t.Fatalf("UpdateFunction: %v", err)
+			}
+
 			// Publish another
 			v2, err := p.d.PublishVersion(ctx, "version-func", "second version")
 			if err != nil {
@@ -4661,9 +4724,12 @@ func TestNATGateway(t *testing.T) {
 				t.Fatalf("CreateSubnet: %v", err)
 			}
 
+			// A private NAT gateway needs no Elastic IP, so this cross-provider CRUD
+			// check stays uniform: AWS requires an AllocationId only for a public one.
 			nat, err := p.d.CreateNATGateway(ctx, netdriver.NATGatewayConfig{
-				SubnetID: subnet.ID,
-				Tags:     map[string]string{"env": "test"},
+				SubnetID:         subnet.ID,
+				ConnectivityType: "private",
+				Tags:             map[string]string{"env": "test"},
 			})
 			if err != nil {
 				t.Fatalf("CreateNATGateway: %v", err)
@@ -4784,8 +4850,17 @@ func TestRouteTables(t *testing.T) {
 				t.Errorf("expected VPC %s, got %s", vpcInfo.ID, rt.VPCID)
 			}
 
-			// Create route
-			err = p.d.CreateRoute(ctx, rt.ID, "0.0.0.0/0", "igw-12345", "gateway")
+			// Create route. The AWS provider validates that the gateway target
+			// exists, so attach a real internet gateway to point the route at.
+			igw, err := p.d.CreateInternetGateway(ctx, netdriver.InternetGatewayConfig{})
+			if err != nil {
+				t.Fatalf("CreateInternetGateway: %v", err)
+			}
+			if err = p.d.AttachInternetGateway(ctx, igw.ID, vpcInfo.ID); err != nil {
+				t.Fatalf("AttachInternetGateway: %v", err)
+			}
+
+			err = p.d.CreateRoute(ctx, rt.ID, "0.0.0.0/0", igw.ID, "gateway")
 			if err != nil {
 				t.Fatalf("CreateRoute: %v", err)
 			}
@@ -4987,12 +5062,17 @@ func TestAWSMetricsEmission(t *testing.T) {
 			t.Errorf("ConsumedWriteCapacityUnits: expected 1, got %v", v)
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "SuccessfulRequestCount", dims)
-		if v < 1.0 {
-			t.Errorf("SuccessfulRequestCount: expected >=1, got %v", v)
+		lat, err := mon.GetMetricData(ctx, mondriver.GetMetricInput{
+			Namespace: ns, MetricName: "SuccessfulRequestLatency",
+			Dimensions: map[string]string{"TableName": "m-tbl", "Operation": "PutItem"},
+			StartTime:  clk.Now().Add(-time.Minute), EndTime: clk.Now().Add(time.Minute),
+			Period: 60, Stat: "SampleCount",
+		})
+		if err != nil || len(lat.Values) == 0 || lat.Values[0] < 1 || lat.Unit != "Milliseconds" {
+			t.Errorf("SuccessfulRequestLatency{PutItem}: got %+v, err %v", lat, err)
 		}
 
-		_, err := p.DynamoDB.GetItem(ctx, "m-tbl", map[string]any{"pk": "k1"})
+		_, err = p.DynamoDB.GetItem(ctx, "m-tbl", map[string]any{"pk": "k1"})
 		if err != nil {
 			t.Fatalf("GetItem: %v", err)
 		}
@@ -5030,9 +5110,15 @@ func TestAWSMetricsEmission(t *testing.T) {
 			t.Errorf("Invocations: expected 1, got %v", v)
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "Duration", dims)
-		if v != 1.0 {
-			t.Errorf("Duration: expected 1, got %v", v)
+		// Duration is the measured run time on the FakeClock (0ms here), so
+		// assert one Milliseconds sample rather than a value.
+		dur, derr := mon.GetMetricData(ctx, mondriver.GetMetricInput{
+			Namespace: ns, MetricName: "Duration", Dimensions: dims,
+			StartTime: clk.Now().Add(-time.Minute), EndTime: clk.Now().Add(time.Minute),
+			Period: 60, Stat: "SampleCount",
+		})
+		if derr != nil || len(dur.Values) != 1 || dur.Values[0] != 1 || dur.Unit != "Milliseconds" {
+			t.Errorf("Duration: got %+v, err %v; want one Milliseconds sample", dur, derr)
 		}
 
 		v = helperGetMetric(t, ctx, mon, clk, ns, "ConcurrentExecutions", dims)
@@ -5194,14 +5280,15 @@ func TestAWSMetricsEmission(t *testing.T) {
 		dims := map[string]string{"RepositoryName": "m-repo"}
 		ns := "AWS/ECR"
 
-		v := helperGetMetric(t, ctx, mon, clk, ns, "ImagePushCount", dims)
+		// Real ECR publishes only RepositoryPullCount; a push emits nothing.
+		v := helperGetMetric(t, ctx, mon, clk, ns, "RepositoryPullCount", dims)
 		if v != 1.0 {
-			t.Errorf("ImagePushCount: expected 1, got %v", v)
+			t.Errorf("RepositoryPullCount: expected 1, got %v", v)
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "ImagePullCount", dims)
-		if v != 1.0 {
-			t.Errorf("ImagePullCount: expected 1, got %v", v)
+		names, err := mon.ListMetrics(ctx, ns)
+		if err != nil || len(names) != 1 || names[0] != "RepositoryPullCount" {
+			t.Errorf("AWS/ECR metrics = %v (err %v), want [RepositoryPullCount]", names, err)
 		}
 	})
 
@@ -6062,9 +6149,12 @@ func TestUpdateItemGCP(t *testing.T) {
 	}
 }
 
-func TestUpdateItemNotFound(t *testing.T) {
+func TestUpdateItemMissingKey(t *testing.T) {
 	ctx := context.Background()
 
+	// DynamoDB UpdateItem upserts: an update against a missing key creates the
+	// item. Cosmos DB and Firestore instead require the document to exist, so
+	// they return NotFound: the semantics diverge by provider.
 	t.Run("AWS", func(t *testing.T) {
 		p := NewAWS()
 
@@ -6074,13 +6164,20 @@ func TestUpdateItemNotFound(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		_, err := p.DynamoDB.UpdateItem(ctx, driver.UpdateItemInput{
+		if _, err := p.DynamoDB.UpdateItem(ctx, driver.UpdateItemInput{
 			Table:   "t1",
 			Key:     map[string]any{"pk": "missing"},
 			Actions: []driver.UpdateAction{{Action: "SET", Field: "x", Value: 1}},
-		})
-		if !cerrors.IsNotFound(err) {
-			t.Errorf("expected NotFound, got %v", err)
+		}); err != nil {
+			t.Fatalf("UpdateItem should upsert, got %v", err)
+		}
+
+		item, err := p.DynamoDB.GetItem(ctx, "t1", map[string]any{"pk": "missing"})
+		if err != nil {
+			t.Fatalf("GetItem after upsert: %v", err)
+		}
+		if item == nil {
+			t.Fatal("UpdateItem should have created the item")
 		}
 	})
 
@@ -7089,7 +7186,7 @@ func TestVolumeLifecycleAWS(t *testing.T) {
 		t.Errorf("expected state 'in-use', got %q", vols[0].State)
 	}
 
-	if err := p.EC2.DetachVolume(ctx, vol.ID); err != nil {
+	if err := p.EC2.DetachVolume(ctx, vol.ID, "", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -7547,14 +7644,15 @@ func TestInternetGatewayAWS(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Verify gone.
+	// Verify gone: only the account/region's seeded default internet gateway
+	// (attached to the seeded default VPC) remains.
 	igws, err = p.VPC.DescribeInternetGateways(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(igws) != 0 {
-		t.Errorf("expected 0 igws, got %d", len(igws))
+	if len(igws) != 1 {
+		t.Errorf("expected 1 igw (the seeded default), got %d", len(igws))
 	}
 }
 
@@ -7580,7 +7678,7 @@ func TestElasticIPAWS(t *testing.T) {
 
 	// Associate with instance.
 	assocID, err := p.VPC.AssociateAddress(
-		ctx, eip.AllocationID, "i-12345",
+		ctx, eip.AllocationID, netdriver.AssociateAddressInput{InstanceID: "i-12345"},
 	)
 	if err != nil {
 		t.Fatal(err)
@@ -7951,7 +8049,7 @@ func testBucketTagging(t *testing.T, ctx context.Context, d storagedriver.Bucket
 }
 
 // testKeyPairOperations is a shared helper that tests key pair CRUD operations.
-func testKeyPairOperations(t *testing.T, ctx context.Context, c computedriver.Compute) {
+func testKeyPairOperations(t *testing.T, ctx context.Context, c computedriver.Compute, deleteMissingIsIdempotent bool) {
 	t.Helper()
 
 	// Create a key pair
@@ -7976,8 +8074,10 @@ func testKeyPairOperations(t *testing.T, ctx context.Context, c computedriver.Co
 		t.Error("expected non-empty ID")
 	}
 
-	if kp.Fingerprint != "fp-test-key" {
-		t.Errorf("expected fingerprint 'fp-test-key', got %q", kp.Fingerprint)
+	// Fingerprint format is provider-specific; AWS emits a real colon-hex digest
+	// (see server/aws/ec2 key_pair_test.go for the exact-shape assertion).
+	if kp.Fingerprint == "" {
+		t.Error("expected non-empty fingerprint")
 	}
 
 	if kp.PrivateKey == "" {
@@ -8053,9 +8153,14 @@ func testKeyPairOperations(t *testing.T, ctx context.Context, c computedriver.Co
 		t.Fatalf("DeleteKeyPair: %v", err)
 	}
 
-	// Delete again should fail
+	// Delete again: AWS DeleteKeyPair is idempotent (returns success for a
+	// missing key), matching real EC2; other providers still error.
 	err = c.DeleteKeyPair(ctx, "test-key")
-	if err == nil {
+	if deleteMissingIsIdempotent {
+		if err != nil {
+			t.Errorf("DeleteKeyPair of a missing key should be idempotent, got %v", err)
+		}
+	} else if err == nil {
 		t.Error("expected error deleting non-existent key pair")
 	}
 
@@ -8073,19 +8178,19 @@ func testKeyPairOperations(t *testing.T, ctx context.Context, c computedriver.Co
 func TestKeyPairAWS(t *testing.T) {
 	ctx := context.Background()
 	p := NewAWS()
-	testKeyPairOperations(t, ctx, p.EC2)
+	testKeyPairOperations(t, ctx, p.EC2, true)
 }
 
 func TestKeyPairAzure(t *testing.T) {
 	ctx := context.Background()
 	p := NewAzure()
-	testKeyPairOperations(t, ctx, p.VirtualMachines)
+	testKeyPairOperations(t, ctx, p.VirtualMachines, false)
 }
 
 func TestKeyPairGCP(t *testing.T) {
 	ctx := context.Background()
 	p := NewGCP()
-	testKeyPairOperations(t, ctx, p.GCE)
+	testKeyPairOperations(t, ctx, p.GCE, false)
 }
 
 // ─── Global Secondary Indexes ───────────────────────────────────────────
@@ -8906,17 +9011,18 @@ func testAlarmActions(
 		t.Fatalf("[%s] GetAlarmHistory: %v", label, err)
 	}
 
-	// Two transitions: INSUFFICIENT_DATA->OK, OK->ALARM.
+	// Two transitions, returned newest-first (CloudWatch's default
+	// TimestampDescending order): OK->ALARM then INSUFFICIENT_DATA->OK.
 	if len(history) != 2 {
 		t.Fatalf("[%s] expected 2 history entries, got %d", label, len(history))
 	}
 
-	if history[0].OldState != "INSUFFICIENT_DATA" || history[0].NewState != "OK" {
-		t.Errorf("[%s] history[0]: expected INSUFFICIENT_DATA->OK, got %s->%s", label, history[0].OldState, history[0].NewState)
+	if history[0].OldState != "OK" || history[0].NewState != "ALARM" {
+		t.Errorf("[%s] history[0]: expected OK->ALARM (newest), got %s->%s", label, history[0].OldState, history[0].NewState)
 	}
 
-	if history[1].OldState != "OK" || history[1].NewState != "ALARM" {
-		t.Errorf("[%s] history[1]: expected OK->ALARM, got %s->%s", label, history[1].OldState, history[1].NewState)
+	if history[1].OldState != "INSUFFICIENT_DATA" || history[1].NewState != "OK" {
+		t.Errorf("[%s] history[1]: expected INSUFFICIENT_DATA->OK, got %s->%s", label, history[1].OldState, history[1].NewState)
 	}
 
 	// 9. Verify history limit works.
@@ -9283,3 +9389,120 @@ func TestTopologyCanConnectGCP(t *testing.T) {
 	ctx := context.Background()
 	testTopologyCanConnect(t, ctx, p.GCE, p.VPC, p.CloudDNS)
 }
+
+// TestAlarmStateChangeEventToSQS pins that an alarm transition reaches an SQS
+// queue through a default-bus EventBridge rule, as on AWS.
+func TestAlarmStateChangeEventToSQS(t *testing.T) {
+	ctx := context.Background()
+	p := NewAWS()
+
+	q, err := p.SQS.CreateQueue(ctx, mqdriver.QueueConfig{Name: "alarm-events"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.EventBridge.PutRule(ctx, &ebdriver.RuleConfig{
+		Name: "alarms", EventPattern: `{"source":["aws.cloudwatch"],"detail-type":["CloudWatch Alarm State Change"]}`,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.EventBridge.PutTargets(ctx, "", "alarms", []ebdriver.Target{{ID: "q", ARN: q.ARN}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.CloudWatch.CreateAlarm(ctx, mondriver.AlarmConfig{
+		Name: "late", Namespace: "App", MetricName: "Latency", ComparisonOperator: "GreaterThanThreshold",
+		Threshold: 1, Period: 300, EvaluationPeriods: 1, Stat: "Average",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.CloudWatch.SetAlarmState(ctx, "late", "ALARM", "e2e"); err != nil {
+		t.Fatal(err)
+	}
+
+	msgs, err := p.SQS.ReceiveMessages(ctx, mqdriver.ReceiveMessageInput{QueueURL: q.URL, MaxMessages: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(msgs) != 1 {
+		t.Fatalf("got %d messages, want 1", len(msgs))
+	}
+
+	var ev struct {
+		Source     string   `json:"source"`
+		DetailType string   `json:"detail-type"`
+		Resources  []string `json:"resources"`
+		Detail     struct {
+			AlarmName     string            `json:"alarmName"`
+			State         map[string]string `json:"state"`
+			PreviousState map[string]string `json:"previousState"`
+		} `json:"detail"`
+	}
+
+	if err := json.Unmarshal([]byte(msgs[0].Body), &ev); err != nil {
+		t.Fatal(err)
+	}
+
+	if ev.Source != "aws.cloudwatch" || ev.DetailType != "CloudWatch Alarm State Change" || ev.Detail.AlarmName != "late" {
+		t.Fatalf("unexpected event: %s", msgs[0].Body)
+	}
+
+	if ev.Detail.State["value"] != "ALARM" || ev.Detail.PreviousState["value"] != "INSUFFICIENT_DATA" || len(ev.Resources) != 1 {
+		t.Fatalf("unexpected detail: %s", msgs[0].Body)
+	}
+}
+
+// TestSageMakerEndpointLifecycle drives the serving stack through the AWS
+// provider the way a Go library user does: model -> endpoint config -> endpoint
+// -> invoke -> delete, with the reference error on the way.
+func TestSageMakerEndpointLifecycle(t *testing.T) {
+	ctx := context.Background()
+	sm := NewAWS().SageMaker
+
+	if _, err := sm.CreateModel(ctx, sagemakerdriver.ModelConfig{ModelName: "m"}); err != nil {
+		t.Fatalf("CreateModel: %v", err)
+	}
+
+	_, err := sm.CreateEndpointConfig(ctx, sagemakerdriver.EndpointConfigSpec{
+		ConfigName:         "bad",
+		ProductionVariants: []sagemakerdriver.ProductionVariant{{VariantName: "v", ModelName: "ghost", InitialVariantWeight: weightPtr(1.0)}},
+	})
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("a variant naming a missing model must be InvalidArgument, got %v", err)
+	}
+
+	if _, err = sm.CreateEndpointConfig(ctx, sagemakerdriver.EndpointConfigSpec{
+		ConfigName:         "c",
+		ProductionVariants: []sagemakerdriver.ProductionVariant{{VariantName: "v", ModelName: "m", InitialInstanceCount: 1, InitialVariantWeight: weightPtr(1.0)}},
+	}); err != nil {
+		t.Fatalf("CreateEndpointConfig: %v", err)
+	}
+
+	ep, err := sm.CreateEndpoint(ctx, sagemakerdriver.EndpointSpec{EndpointName: "e", ConfigName: "c"})
+	if err != nil {
+		t.Fatalf("CreateEndpoint: %v", err)
+	}
+
+	if ep.Status != sagemakerdriver.EndpointInService || len(ep.VariantSummaries) != 1 {
+		t.Fatalf("endpoint = %s with %d variant summaries", ep.Status, len(ep.VariantSummaries))
+	}
+
+	out, err := sm.InvokeEndpoint(ctx, sagemakerdriver.InvokeEndpointInput{EndpointName: "e", Body: []byte("hello"), ContentType: "text/plain"})
+	if err != nil || string(out.Body) != "hello" || out.InvokedVariant != "v" {
+		t.Fatalf("InvokeEndpoint = %+v, %v", out, err)
+	}
+
+	if err = sm.DeleteEndpoint(ctx, "e"); err != nil {
+		t.Fatalf("DeleteEndpoint: %v", err)
+	}
+
+	if _, err = sm.DescribeEndpoint(ctx, "e"); !cerrors.IsNotFound(err) {
+		t.Fatalf("a deleted endpoint must be NotFound, got %v", err)
+	}
+}
+
+// weightPtr returns a pointer to a variant weight (the driver field is a pointer: nil means "omitted").
+func weightPtr(v float64) *float64 { return &v }

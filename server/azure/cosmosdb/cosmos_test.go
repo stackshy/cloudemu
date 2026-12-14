@@ -48,7 +48,7 @@ func TestSDKCosmosRoundTrip(t *testing.T) {
 
 	ctx := context.Background()
 
-	// Create database (virtual — handler always succeeds).
+	// Create database (tracked; addressable via the {db} path segment).
 	if _, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: "appdb"}, nil); err != nil {
 		t.Fatalf("CreateDatabase: %v", err)
 	}
@@ -115,7 +115,7 @@ func TestSDKCosmosRoundTrip(t *testing.T) {
 		t.Errorf("DeleteItem: %v", err)
 	}
 
-	// Read deleted item — should 404.
+	// Read deleted item: should 404.
 	if _, err := contClient.ReadItem(ctx, pk, "u1", nil); err == nil {
 		t.Error("expected error reading deleted item")
 	} else {

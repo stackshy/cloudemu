@@ -35,19 +35,39 @@ type armSKU struct {
 }
 
 type armServerProps struct {
-	AdministratorLogin         string      `json:"administratorLogin,omitempty"`
-	AdministratorLoginPassword string      `json:"administratorLoginPassword,omitempty"`
-	Version                    string      `json:"version,omitempty"`
-	State                      string      `json:"state,omitempty"`
-	FullyQualifiedDomainName   string      `json:"fullyQualifiedDomainName,omitempty"`
-	Storage                    *armStorage `json:"storage,omitempty"`
-	AvailabilityZone           string      `json:"availabilityZone,omitempty"`
-	CreateMode                 string      `json:"createMode,omitempty"`
-	SourceServerResourceID     string      `json:"sourceServerResourceId,omitempty"`
+	AdministratorLogin         string               `json:"administratorLogin,omitempty"`
+	AdministratorLoginPassword string               `json:"administratorLoginPassword,omitempty"`
+	Version                    string               `json:"version,omitempty"`
+	State                      string               `json:"state,omitempty"`
+	FullyQualifiedDomainName   string               `json:"fullyQualifiedDomainName,omitempty"`
+	Storage                    *armStorage          `json:"storage,omitempty"`
+	Backup                     *armBackup           `json:"backup,omitempty"`
+	AvailabilityZone           string               `json:"availabilityZone,omitempty"`
+	HighAvailability           *armHighAvailability `json:"highAvailability,omitempty"`
+	CreateMode                 string               `json:"createMode,omitempty"`
+	SourceServerResourceID     string               `json:"sourceServerResourceId,omitempty"`
+}
+
+// armHighAvailability mirrors properties.highAvailability on a PostgreSQL
+// Flexible Server. Mode is Disabled/SameZone/ZoneRedundant; State is computed
+// by the service (Healthy when a standby is running, NotEnabled otherwise).
+type armHighAvailability struct {
+	Mode                    string `json:"mode,omitempty"`
+	StandbyAvailabilityZone string `json:"standbyAvailabilityZone,omitempty"`
+	State                   string `json:"state,omitempty"`
 }
 
 type armStorage struct {
 	StorageSizeGB int `json:"storageSizeGB,omitempty"`
+}
+
+// armBackup mirrors properties.backup on a PostgreSQL Flexible Server. Real
+// Azure always returns this block; backupRetentionDays defaults to 7 and
+// geoRedundantBackup is Disabled/Enabled. geoRedundantBackup is preserved by
+// the generic unmodeled-property overlay, so only the retention days (which
+// real Azure defaults and which a caller reads back) is modeled here.
+type armBackup struct {
+	BackupRetentionDays int `json:"backupRetentionDays,omitempty"`
 }
 
 // armList is the ARM list-response envelope.
@@ -64,22 +84,50 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 		State:                    serverState(inst.State),
 		FullyQualifiedDomainName: inst.Endpoint,
 		AvailabilityZone:         inst.AvailabilityZone,
+		HighAvailability:         highAvailability(inst),
 	}
 
 	if inst.AllocatedStorage > 0 {
 		props.Storage = &armStorage{StorageSizeGB: inst.AllocatedStorage}
 	}
 
+	if inst.BackupRetentionPeriod > 0 {
+		props.Backup = &armBackup{BackupRetentionDays: inst.BackupRetentionPeriod}
+	}
+
 	return armServer{
 		ID:       azurearm.BuildResourceID(subscription, resourceGroup, providerName, resourceFlexibleServers, inst.ID),
 		Name:     inst.ID,
 		Type:     providerName + "/" + resourceFlexibleServers,
-		Location: inst.AvailabilityZone,
+		Location: inst.Location,
 		Tags:     inst.Tags,
 		SKU: &armSKU{
 			Name: inst.InstanceClass,
+			Tier: inst.SKUTier,
 		},
 		Properties: props,
+	}
+}
+
+// highAvailability renders the server's HA configuration for an ARM response.
+// The mode defaults to Disabled so GET always reports HA faithfully; State is
+// Healthy while a standby is active (the mock provisions synchronously) and
+// NotEnabled otherwise.
+func highAvailability(inst *rdsdriver.Instance) *armHighAvailability {
+	mode := inst.HighAvailabilityMode
+	if mode == "" {
+		mode = rdsdriver.HAModeDisabled
+	}
+
+	state := "NotEnabled"
+	if rdsdriver.HAEnabled(mode) {
+		state = "Healthy"
+	}
+
+	return &armHighAvailability{
+		Mode:                    mode,
+		StandbyAvailabilityZone: inst.StandbyAvailabilityZone,
+		State:                   state,
 	}
 }
 
@@ -91,11 +139,13 @@ func serverState(s string) string {
 		return stateReady
 	case rdsdriver.StateStopped:
 		return stateStopped
-	case rdsdriver.StateStarting:
+	// The ARM ServerState enum has no "Creating"; a provisioning server reports
+	// Starting until it settles to Ready (async lifecycle, AsyncSettle only).
+	case rdsdriver.StateCreating, rdsdriver.StateStarting:
 		return stateStarting
 	case rdsdriver.StateStopping:
 		return stateStopping
-	case rdsdriver.StateModifying, rdsdriver.StateRebooting, rdsdriver.StateCreating:
+	case rdsdriver.StateModifying, rdsdriver.StateRebooting:
 		return stateUpdating
 	case rdsdriver.StateDeleting:
 		return stateDropping

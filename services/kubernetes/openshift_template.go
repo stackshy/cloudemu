@@ -197,8 +197,15 @@ func expandCharClass(body string) string {
 	return b.String()
 }
 
+// maxGeneratedCount caps one {n} quantifier in a generate:"expression"
+// parameter. A template is caller input, so an uncapped {999999999} would make
+// genRandomString allocate without bound. Real generated values (passwords,
+// secrets) are a few dozen characters.
+const maxGeneratedCount = 1024
+
 // parseCount reads a {n} quantifier starting at i, returning the count and the
-// index past the '}'. Without a quantifier it returns (1, i).
+// index past the '}'. Without a quantifier it returns (1, i). A count above
+// maxGeneratedCount is clamped to it.
 func parseCount(runes []rune, i int) (count, next int) {
 	if i >= len(runes) || runes[i] != '{' {
 		return 1, i
@@ -217,6 +224,9 @@ func parseCount(runes []rune, i int) (count, next int) {
 		}
 
 		n = n*10 + int(c-'0')
+		if n > maxGeneratedCount {
+			n = maxGeneratedCount
+		}
 	}
 
 	return n, closeIdx + 1

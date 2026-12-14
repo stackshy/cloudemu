@@ -47,6 +47,131 @@ Azure's `storage` service · portable interface `driver.Bucket` · [Azure index]
 
 Discovered by type assertion; only some providers implement these.
 
+### AccountEncryptionConfig
+
+AccountEncryptionConfig is an OPTIONAL Azure-specific capability,
+
+| Operation | Description |
+| --- | --- |
+| `AccountEncryption` |  |
+| `SetAccountEncryption` |  |
+
+### AccountServiceSettings
+
+AccountServiceSettings is an OPTIONAL Azure-specific capability, discovered
+
+| Operation | Description |
+| --- | --- |
+| `AccountSetting` | AccountSetting returns the stored document, and false when none is set. |
+| `DeleteAccountSetting` | DeleteAccountSetting removes the document and reports whether it existed. |
+| `SetAccountSetting` | SetAccountSetting replaces the account's kind document and stamps its |
+
+### AzureBlobExtensions
+
+AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
+
+| Operation | Description |
+| --- | --- |
+| `AcquireLease` | AcquireLease acquires a lease on a blob (Lease Blob, ?comp=lease, |
+| `AppendBlock` | AppendBlock appends a block to the end of an append blob (Append Block, |
+| `BreakLease` | BreakLease breaks the blob's current lease. breakPeriod is nil when the |
+| `ChangeLease` | ChangeLease changes the blob's lease ID. |
+| `CheckBlobLease` | CheckBlobLease validates a write/delete request's x-ms-lease-id header |
+| `CommitBlockList` | CommitBlockList assembles a block blob (Put Block List, ?comp=blocklist) |
+| `ContainerAccessPolicy` | ContainerAccessPolicy returns a container's public access level and |
+| `ContainerMetadata` | ContainerMetadata returns a container's metadata (Get Container Properties / |
+| `CreateAppendBlob` | CreateAppendBlob creates an empty append blob (Put Blob with |
+| `CreateBlobSnapshot` | CreateBlobSnapshot captures an immutable snapshot (Snapshot Blob, |
+| `DeleteBlobSnapshots` | DeleteBlobSnapshots applies the Azure delete-snapshots directive |
+| `GetBlobSnapshot` | GetBlobSnapshot reads a previously captured snapshot (GET ?snapshot=…). |
+| `GetBlockList` | GetBlockList returns the blob's committed and uncommitted blocks (Get |
+| `PutBlockBlob` | PutBlockBlob writes a block blob's content together with its system content |
+| `ReleaseLease` | ReleaseLease releases the blob's current lease. |
+| `RenewLease` | RenewLease renews the blob's current lease. |
+| `SetBlobMetadata` | SetBlobMetadata replaces only a blob's metadata (Set Blob Metadata, |
+| `SetBlobProperties` | SetBlobProperties replaces only a blob's system properties (Set Blob |
+| `SetBlobTier` | SetBlobTier sets a blob's access tier (Set Blob Tier, ?comp=tier), |
+| `SetContainerAccessPolicy` | SetContainerAccessPolicy sets a container's public access level and |
+| `SetContainerMetadata` | SetContainerMetadata replaces a container's metadata (Set Container |
+| `StageBlock` | StageBlock buffers an uncommitted block (Put Block, ?comp=block) for a blob |
+
+### AzureFindBlobsByTags
+
+AzureFindBlobsByTags is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `FindBlobsByTags` |  |
+
+### AzureImmutableBlob
+
+AzureImmutableBlob is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `BlobImmutability` | BlobImmutability reports the blob's current immutability policy and legal |
+| `DeleteBlobImmutabilityPolicy` | DeleteBlobImmutabilityPolicy removes the blob's immutability policy |
+| `SetBlobImmutabilityPolicy` | SetBlobImmutabilityPolicy sets (or updates) the blob's time-based |
+| `SetBlobLegalHold` | SetBlobLegalHold sets or clears the blob's legal hold. |
+
+### AzurePageBlob
+
+AzurePageBlob is an OPTIONAL Azure-specific capability, discovered by type
+
+| Operation | Description |
+| --- | --- |
+| `ClearPage` | ClearPage zeroes the inclusive byte range [start,end] of a page blob and |
+| `CreatePageBlob` | CreatePageBlob creates an empty page blob of size bytes (a multiple of 512) |
+| `GetPageRanges` | GetPageRanges returns the page blob's written ranges (Get Page Ranges, |
+| `PutPage` | PutPage writes data over the inclusive byte range [start,end] of a page blob |
+
+### AzureSoftDeleteBlob
+
+AzureSoftDeleteBlob is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `ListDeletedBlobs` | ListDeletedBlobs returns the soft-deleted blobs matching opts, so a List |
+| `SoftDeleteEnabled` | SoftDeleteEnabled reports whether soft delete is currently in effect for |
+| `UndeleteBlob` | UndeleteBlob restores a soft-deleted blob to active (PUT ?comp=undelete). |
+
+### AzureStorageAccounts
+
+AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
+
+| Operation | Description |
+| --- | --- |
+| `ContainerEncryptionScope` |  |
+| `CreateStorageAccount` | CreateStorageAccount registers the account. It reports created=false and |
+| `DeleteStorageAccount` | DeleteStorageAccount removes the account and all of its data: containers |
+| `ForceDeleteContainer` | ForceDeleteContainer deletes a container together with its blobs, the |
+| `GetStorageAccount` |  |
+| `ListAccountContainers` | ListAccountContainers lists the containers of one account by bare name. |
+| `ListStorageAccounts` |  |
+| `PurgeResourceGroup` | PurgeResourceGroup deletes every account recorded under sub/rg. |
+| `SetContainerEncryptionScope` |  |
+
+### AzureVersionedBlob
+
+AzureVersionedBlob is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `DeleteBlobVersion` | DeleteBlobVersion permanently removes a specific version (DELETE |
+| `GetBlobVersion` | GetBlobVersion reads a specific version of a blob (GET ?versionid=…). |
+| `HeadBlobVersion` | HeadBlobVersion returns a specific version's info (HEAD ?versionid=…). |
+| `ListBlobVersions` | ListBlobVersions returns every version (current and previous) of the blobs |
+| `VersioningEnabled` | VersioningEnabled reports whether account-level blob versioning is on. |
+
+### BlobServiceConfig
+
+BlobServiceConfig is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `BlobServiceProperties` |  |
+| `SetBlobServiceProperties` |  |
+
 ### BucketAttributes
 
 BucketAttributes is an OPTIONAL capability, discovered by type assertion (like
@@ -55,54 +180,24 @@ BucketAttributes is an OPTIONAL capability, discovered by type assertion (like
 | --- | --- |
 | `BucketAttributes` |  |
 
-### VersionedBucket
+### ObjectCopier
 
-VersionedBucket is an optional extension a storage provider implements when
+ObjectCopier is an OPTIONAL capability (discovered by type assertion, like
 
 | Operation | Description |
 | --- | --- |
-| `AbortMultipartUpload` |  |
-| `CompleteMultipartUpload` |  |
-| `CopyObject` |  |
-| `CreateBucket` |  |
-| `CreateMultipartUpload` | Multipart uploads |
-| `DeleteBucket` |  |
-| `DeleteBucketPolicy` |  |
-| `DeleteBucketTagging` |  |
-| `DeleteCORSConfig` |  |
-| `DeleteObject` |  |
-| `DeleteObjectTagging` |  |
-| `DeleteObjectVersion` | DeleteObjectVersion removes a specific version when versionID != "". |
-| `EvaluateLifecycle` |  |
-| `GeneratePresignedURL` | Presigned URLs |
-| `GetBucketPolicy` |  |
-| `GetBucketTagging` |  |
-| `GetBucketVersioning` |  |
-| `GetCORSConfig` |  |
-| `GetEncryptionConfig` |  |
-| `GetLifecycleConfig` |  |
-| `GetObject` |  |
-| `GetObjectTagging` |  |
-| `GetObjectVersion` | GetObjectVersion / HeadObjectVersion fetch a specific version by ID. A |
-| `HeadObject` |  |
-| `HeadObjectVersion` |  |
-| `ListBuckets` |  |
-| `ListMultipartUploads` |  |
-| `ListObjectVersions` | ListObjectVersions returns the full version history matching opts. |
-| `ListObjects` |  |
-| `ListParts` | ListParts returns the parts buffered so far for an in-progress upload, |
-| `PutBucketPolicy` | Bucket Policy |
-| `PutBucketTagging` | Bucket Tagging |
-| `PutCORSConfig` | CORS |
-| `PutEncryptionConfig` | Encryption |
-| `PutLifecycleConfig` | Lifecycle policies |
-| `PutObject` |  |
-| `PutObjectTagging` | Object Tagging |
-| `SetBucketVersioning` | Versioning |
-| `SetVersioningStatus` | SetVersioningStatus sets the bucket's versioning status: "Enabled" or |
-| `UploadPart` |  |
-| `VersioningStatus` |  |
+| `CopyObjectV2` |  |
+
+### StorageAccountKeys
+
+StorageAccountKeys is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `ListStorageAccountKeys` | ListStorageAccountKeys returns the account's access keys, generating a |
+| `RegenerateStorageAccountKey` | RegenerateStorageAccountKey rotates the value of the named key (key1/key2) |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- Azure: on the bare emulator host (such as `https://127.0.0.1:4568/`), Blob, Queue and Table share one endpoint, and the account-root calls (`GET /?comp=list`, `?restype=service`, `?restype=account`) look the same for each service. They go to Blob unless the User-Agent carries an Azure SDK Queue or Table product token (`azsdk-go-azqueue`, `azsdk-python-storage-queue`, `azsdk-java-azure-storage-queue`, `azsdk-js-storage-queue`, `azsdk-net-Storage.Queues`, and the matching `data-tables` clients). Other Queue and Table clients should use the `{account}.queue.core.windows.net` or `{account}.table.core.windows.net` host, or the path-style `/{account}/` form.
+- Azure: Queue and Table Set Service Properties validate the request and return 202, but do not store logging, metrics or CORS settings. Get Service Stats and Get User Delegation Key are not served.

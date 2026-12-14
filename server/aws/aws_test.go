@@ -361,7 +361,10 @@ func TestS3SpecialCharactersInKey(t *testing.T) {
 	assert.Equal(t, []byte("data"), got)
 }
 
-func TestS3DuplicateBucketReturnsError(t *testing.T) {
+// TestS3DuplicateBucketIdempotent asserts re-creating a bucket you own in
+// us-east-1 (the emulator's region) is idempotent, matching real S3's
+// global-endpoint behavior rather than returning 409.
+func TestS3DuplicateBucketIdempotent(t *testing.T) {
 	client := newS3Client(t)
 	ctx := context.Background()
 
@@ -373,7 +376,7 @@ func TestS3DuplicateBucketReturnsError(t *testing.T) {
 	_, err = client.CreateBucket(ctx, &s3.CreateBucketInput{
 		Bucket: aws.String("dup-bucket"),
 	})
-	require.Error(t, err)
+	require.NoError(t, err, "re-create in us-east-1 must be idempotent")
 }
 
 func TestDDBCreateTableAndListTables(t *testing.T) {
@@ -972,7 +975,7 @@ func TestDDBQueryWithExpression(t *testing.T) {
 	assert.Len(t, result.Items, 3)
 }
 
-// S3: full lifecycle — create, put, list, get, head, copy, delete object, delete bucket.
+// S3 full lifecycle: create, put, list, get, head, copy, delete object, delete bucket.
 func TestS3FullLifecycle(t *testing.T) {
 	client := newS3Client(t)
 	ctx := context.Background()
@@ -1055,7 +1058,7 @@ func TestS3FullLifecycle(t *testing.T) {
 	}
 }
 
-// DynamoDB: full lifecycle — create table, put items, query, delete items, delete table.
+// DynamoDB full lifecycle: create table, put items, query, delete items, delete table.
 func TestDDBFullLifecycle(t *testing.T) {
 	client := newDDBClient(t)
 	ctx := context.Background()
@@ -1122,7 +1125,7 @@ func TestDDBFullLifecycle(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	// Query again — should be 1 now.
+	// Query again: should be 1 now.
 	qResult, err = client.Query(ctx, &dynamodb.QueryInput{
 		TableName:              aws.String("products"),
 		KeyConditionExpression: aws.String("category = :cat"),

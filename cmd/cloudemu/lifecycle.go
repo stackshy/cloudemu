@@ -181,7 +181,7 @@ func killChild(cmd *exec.Cmd) {
 	}
 }
 
-// daemonReachable reports whether the recorded endpoints answer — a portable
+// daemonReachable reports whether the recorded endpoints answer. It's a portable
 // identity check that guards against a recycled PID (a live but unrelated
 // process) before we signal it. It TCP-probes the first present endpoint: a
 // plain accept works regardless of provider mix, TLS, or whether the admin
@@ -200,7 +200,7 @@ func daemonReachable(eps map[string]string) bool {
 
 // pollTCP polls until a TCP connection to hostPort succeeds or timeout elapses.
 // It confirms a listener is accepting without needing TLS trust or the admin
-// control plane — serve binds every listener before writing the endpoints file,
+// control plane: serve binds every listener before writing the endpoints file,
 // so "accepts a connection" is a sufficient, admin-independent readiness signal.
 func pollTCP(hostPort string, timeout time.Duration) error {
 	var dialer net.Dialer
@@ -230,7 +230,7 @@ func pollTCP(hostPort string, timeout time.Duration) error {
 // waitServerReady blocks until every present endpoint is accepting TCP
 // connections. A TCP-accept probe is used for all providers (not an HTTP
 // /_cloudemu/health check) so readiness does not depend on the admin control
-// plane being mounted — otherwise `start --admin=false` would boot a healthy
+// plane being mounted. Otherwise `start --admin=false` would boot a healthy
 // server the probe could never see, time out, and kill it.
 func waitServerReady(eps map[string]string, timeout time.Duration) error {
 	present := 0
@@ -366,8 +366,8 @@ func waitForEndpoints(path string, timeout time.Duration) (map[string]string, er
 }
 
 func printEndpoints(eps map[string]string) {
-	fmt.Println("cloudemu — running")
-	fmt.Println("──────────────────")
+	fmt.Println("cloudemu: running")
+	fmt.Println("─────────────────")
 
 	for _, k := range endpointOrder() {
 		if ep := eps[k]; ep != "" {
@@ -389,11 +389,16 @@ func runStart(args []string) error {
 	// start also manages the persistence snapshot path under the run dir; drop a
 	// user --state-file so it can't point elsewhere.
 	rest = stripFlag(rest, "state-file", true)
+	// start also owns where the admin token goes, so the snapshot, net and cost
+	// commands can read it from the run dir under --enforce-auth.
+	rest = stripFlag(rest, "admin-token-file", true)
 
 	dir, err := runDir(home)
 	if err != nil {
 		return err
 	}
+
+	rest = append(rest, "--admin-token-file", adminTokenPath(dir))
 
 	// Opt-in persistence: if the user asked to persist, point serve at a snapshot
 	// file in the run dir (and imply --persist when only --persist-metadata-only
@@ -427,6 +432,9 @@ func runStart(args []string) error {
 
 	epPath := endpointsPath(dir)
 	_ = os.Remove(epPath) // drop a stale file so waitForEndpoints sees the fresh one
+	// A token left by an earlier --enforce-auth run must not outlive it; serve
+	// writes a fresh one only when auth is on.
+	_ = os.Remove(adminTokenPath(dir))
 
 	eps, err := spawnServe(dir, rest, epPath)
 	if err != nil {
@@ -513,7 +521,7 @@ func runStop(args []string) error {
 	}
 
 	// Treat a dead pid, or a live pid whose endpoints don't answer (PID reused
-	// by an unrelated process), as stale — clean up without signaling it.
+	// by an unrelated process), as stale: clean up without signaling it.
 	if !processAlive(s.PID) || !daemonReachable(s.Endpoints) {
 		_ = removeState(dir)
 
@@ -605,7 +613,7 @@ func runLogs(args []string) error {
 }
 
 // runDelete stops the daemon (if running) and removes only cloudemu's own files
-// from the run directory — never a blanket RemoveAll of a user-supplied --home.
+// from the run directory. Never a blanket RemoveAll of a user-supplied --home.
 func runDelete(args []string) error {
 	home, _ := splitHomeFlag(args)
 
@@ -618,7 +626,7 @@ func runDelete(args []string) error {
 		return err
 	}
 
-	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir)} {
+	for _, p := range []string{statePath(dir), logPath(dir), endpointsPath(dir), persistPath(dir), adminTokenPath(dir)} {
 		if rmErr := os.Remove(p); rmErr != nil && !os.IsNotExist(rmErr) {
 			return rmErr
 		}

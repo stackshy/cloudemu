@@ -13,10 +13,22 @@ import (
 	smtypes "github.com/aws/aws-sdk-go-v2/service/secretsmanager/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newSecretsClient(t *testing.T) *awssm.Client {
+	t.Helper()
+
+	client, _ := newSecretsClientWithCloud(t)
+
+	return client
+}
+
+// newSecretsClientWithCloud returns a Secrets Manager SDK client bound to a live
+// wire server plus the backing provider, so a test can seed cross-service state
+// (e.g. create a KMS key that a secret then references) via the Go API.
+func newSecretsClientWithCloud(t *testing.T) (*awssm.Client, *awsprovider.Provider) {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
@@ -35,7 +47,7 @@ func newSecretsClient(t *testing.T) *awssm.Client {
 
 	return awssm.NewFromConfig(cfg, func(o *awssm.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
-	})
+	}), cloud
 }
 
 func TestSDKSecretLifecycle(t *testing.T) {
@@ -91,8 +103,15 @@ func TestSDKSecretLifecycle(t *testing.T) {
 		t.Fatalf("DeleteSecret echoed name %q", aws.ToString(deleted.Name))
 	}
 
-	if _, err := client.DescribeSecret(ctx, &awssm.DescribeSecretInput{SecretId: aws.String("db-password")}); err == nil {
-		t.Fatal("DescribeSecret after delete: want error, got nil")
+	// DescribeSecret keeps working after DeleteSecret and reports DeletedDate;
+	// only a never-created secret is ResourceNotFoundException.
+	descDeleted, err := client.DescribeSecret(ctx, &awssm.DescribeSecretInput{SecretId: aws.String("db-password")})
+	if err != nil {
+		t.Fatalf("DescribeSecret after delete: %v", err)
+	}
+
+	if descDeleted.DeletedDate == nil {
+		t.Fatal("DescribeSecret after delete: DeletedDate not set")
 	}
 }
 
@@ -277,5 +296,62 @@ func TestSDKSecretErrors(t *testing.T) {
 	_, err = client.DeleteSecret(ctx, &awssm.DeleteSecretInput{SecretId: aws.String("missing")})
 	if !errors.As(err, &notFound) {
 		t.Fatalf("DeleteSecret(missing): got %v, want ResourceNotFoundException", err)
+	}
+}
+
+// TestSDKPutSecretValueRequiresPayload guards a real-user e2e finding:
+// PutSecretValue with neither SecretString nor SecretBinary set must be
+// rejected. Real Secrets Manager requires exactly one, since the whole point
+// of the call is to add a new version's content.
+func TestSDKPutSecretValueRequiresPayload(t *testing.T) {
+	client := newSecretsClient(t)
+	ctx := context.Background()
+
+	if _, err := client.CreateSecret(ctx, &awssm.CreateSecretInput{
+		Name: aws.String("emptyput"), SecretString: aws.String("v1"),
+	}); err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+
+	_, err := client.PutSecretValue(ctx, &awssm.PutSecretValueInput{SecretId: aws.String("emptyput")})
+
+	var invalid *smtypes.InvalidParameterException
+	if !errors.As(err, &invalid) {
+		t.Fatalf("PutSecretValue with no payload: got %v, want InvalidParameterException", err)
+	}
+}
+
+// TestSDKGetResourcePolicy guards the read path the aws_secretsmanager_secret
+// resource uses: GetResourcePolicy must return the secret's ARN/Name and no
+// ResourcePolicy (none is modeled), which the SDK reads as "no policy".
+func TestSDKGetResourcePolicy(t *testing.T) {
+	client := newSecretsClient(t)
+	ctx := context.Background()
+
+	created, err := client.CreateSecret(ctx, &awssm.CreateSecretInput{
+		Name:         aws.String("with-policy"),
+		SecretString: aws.String("s3cr3t"),
+	})
+	if err != nil {
+		t.Fatalf("CreateSecret: %v", err)
+	}
+
+	out, err := client.GetResourcePolicy(ctx, &awssm.GetResourcePolicyInput{
+		SecretId: created.ARN,
+	})
+	if err != nil {
+		t.Fatalf("GetResourcePolicy: %v", err)
+	}
+
+	if aws.ToString(out.ARN) != aws.ToString(created.ARN) {
+		t.Errorf("ARN = %q, want %q", aws.ToString(out.ARN), aws.ToString(created.ARN))
+	}
+
+	if aws.ToString(out.Name) != "with-policy" {
+		t.Errorf("Name = %q, want with-policy", aws.ToString(out.Name))
+	}
+
+	if out.ResourcePolicy != nil {
+		t.Errorf("ResourcePolicy = %q, want nil (none modeled)", aws.ToString(out.ResourcePolicy))
 	}
 }

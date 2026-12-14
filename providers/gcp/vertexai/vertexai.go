@@ -110,7 +110,21 @@ func (m *Mock) now() string {
 
 // resName builds a Vertex resource name under the given location and collection.
 func (m *Mock) resName(location, collection, id string) string {
-	return "projects/" + m.opts.ProjectID + "/locations/" + orLocation(location) + "/" + collection + "/" + id
+	return m.projectResName("", location, collection, id)
+}
+
+// projectResName builds a Vertex resource name under project, falling back to
+// the mock's configured project when project is empty.
+func (m *Mock) projectResName(project, location, collection, id string) string {
+	return "projects/" + m.projectOr(project) + "/locations/" + orLocation(location) + "/" + collection + "/" + id
+}
+
+func (m *Mock) projectOr(project string) string {
+	if project == "" {
+		return m.opts.ProjectID
+	}
+
+	return project
 }
 
 func orLocation(loc string) string {
@@ -125,10 +139,19 @@ func (*Mock) newID() string {
 	return idgen.GenerateID("")
 }
 
+// newEtag returns a fresh opaque etag. Real Vertex resources return an etag that
+// changes on every mutation; the emulator does not enforce it as a
+// concurrency precondition but surfaces one so computed etag attributes populate.
+func (*Mock) newEtag() string {
+	return idgen.GenerateID("")
+}
+
 // doneOp records and returns an already-complete operation for the given
-// location, carrying the response resource name in its metadata.
+// location, carrying the response resource name in its metadata. The operation
+// lives under the resource's own project so a caller polls it at its path.
 func (m *Mock) doneOp(location, resourceName string) *driver.Operation {
-	name := "projects/" + m.opts.ProjectID + "/locations/" + orLocation(location) + "/operations/" + m.newID()
+	name := "projects/" + m.projectOr(projectOf(resourceName)) + "/locations/" + orLocation(location) +
+		"/operations/" + m.newID()
 	op := &driver.Operation{
 		Name:     name,
 		Done:     true,
@@ -149,6 +172,6 @@ func (m *Mock) emitMetric(metricName string, value float64, dims map[string]stri
 
 	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
 		Namespace: "aiplatform.googleapis.com", MetricName: metricName, Value: value,
-		Unit: "Count", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
+		Unit: "1", Dimensions: dims, Timestamp: m.opts.Clock.Now(),
 	}})
 }

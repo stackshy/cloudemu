@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"maps"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -11,6 +12,9 @@ import (
 
 // CreateAlias creates a new alias pointing to a specific function version.
 func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
@@ -24,8 +28,12 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
 	}
 
+	if err := m.validateRoutingConfig(&fd, cfg.FunctionVersion, cfg.RoutingConfig); err != nil {
+		return nil, err
+	}
+
 	aliasARN := idgen.AWSARN(
-		"lambda", m.opts.Region, m.opts.AccountID,
+		"lambda", arnRegion(fd.info.ARN, m.opts.Region), m.opts.AccountID,
 		"function:"+cfg.FunctionName+":"+cfg.Name,
 	)
 
@@ -37,6 +45,7 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		RoutingConfig:   copyRoutingConfig(cfg.RoutingConfig),
 		AliasARN:        aliasARN,
 		CreatedAt:       m.opts.Clock.Now().UTC().Format(time.RFC3339),
+		RevisionID:      newRevisionID(),
 	}
 
 	fd.aliases.Set(cfg.Name, &aliasData{alias: a})
@@ -48,6 +57,9 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 
 // UpdateAlias updates an existing alias configuration.
 func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
@@ -58,13 +70,34 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		return nil, cerrors.Newf(cerrors.NotFound, "alias %s not found", cfg.Name)
 	}
 
+	// ad is a shared pointer held in the store; guard the read-validate-mutate of
+	// its alias fields so a concurrent Update/Get/List cannot race it.
+	ad.mu.Lock()
+	defer ad.mu.Unlock()
+
+	// Compute the prospective effective FunctionVersion without touching the
+	// live alias yet. UpdateAlias is atomic in real AWS: if any validation
+	// fails the alias must be left completely unchanged.
+	effectiveVersion := ad.alias.FunctionVersion
+
 	if cfg.FunctionVersion != "" {
 		if !m.versionExists(&fd, cfg.FunctionVersion) {
 			return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
 		}
 
-		ad.alias.FunctionVersion = cfg.FunctionVersion
+		effectiveVersion = cfg.FunctionVersion
 	}
+
+	if cfg.RoutingConfig != nil {
+		// Validate the routing config against the prospective FunctionVersion,
+		// which is the effective primary target for this alias.
+		if err := m.validateRoutingConfig(&fd, effectiveVersion, cfg.RoutingConfig); err != nil {
+			return nil, err
+		}
+	}
+
+	// All validation passed: commit the changes to the live alias.
+	ad.alias.FunctionVersion = effectiveVersion
 
 	if cfg.Description != "" {
 		ad.alias.Description = cfg.Description
@@ -74,15 +107,24 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 		ad.alias.RoutingConfig = copyRoutingConfig(cfg.RoutingConfig)
 	}
 
-	fd.aliases.Set(cfg.Name, ad)
+	ad.alias.RevisionID = newRevisionID()
 
+	// ad is the shared pointer already held in the store, so the in-place
+	// mutations above are already visible: no re-Set needed.
 	result := ad.alias
 
 	return &result, nil
 }
 
-// DeleteAlias removes an alias from a function.
+// DeleteAlias removes an alias from a function together with the state scoped
+// to the alias qualifier: its resource-based policy, function URL config,
+// provisioned concurrency config and event invoke config. Real Lambda keeps
+// these as sub-resources of the alias ARN, so a later alias with the same name
+// starts with none of them instead of inheriting the old grants.
 func (m *Mock) DeleteAlias(_ context.Context, functionName, aliasName string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
@@ -93,8 +135,34 @@ func (m *Mock) DeleteAlias(_ context.Context, functionName, aliasName string) er
 	}
 
 	fd.aliases.Delete(aliasName)
+	dropQualifierState(&fd, aliasName)
+	m.funcs.Set(functionName, fd)
 
 	return nil
+}
+
+// dropQualifierState removes everything keyed by a version or alias qualifier:
+// the resource-based policy, function URL config, event invoke config and
+// provisioned concurrency config. The maps are replaced rather than edited so a
+// reader holding an earlier funcData copy is unaffected. Callers hold m.mu.
+func dropQualifierState(fd *funcData, qualifier string) {
+	fd.policies = withoutKey(fd.policies, qualifier)
+	fd.urlConfigs = withoutKey(fd.urlConfigs, qualifier)
+	fd.eventInvokeConfigs = withoutKey(fd.eventInvokeConfigs, qualifier)
+	fd.provisionedConcurrencyConfigs = withoutKey(fd.provisionedConcurrencyConfigs, qualifier)
+}
+
+// withoutKey returns src unchanged when key is absent, otherwise a copy of src
+// without key.
+func withoutKey[V any](src map[string]V, key string) map[string]V {
+	if _, ok := src[key]; !ok {
+		return src
+	}
+
+	next := maps.Clone(src)
+	delete(next, key)
+
+	return next
 }
 
 // GetAlias retrieves a specific alias for a function.
@@ -109,7 +177,9 @@ func (m *Mock) GetAlias(_ context.Context, functionName, aliasName string) (*dri
 		return nil, cerrors.Newf(cerrors.NotFound, "alias %s not found", aliasName)
 	}
 
+	ad.mu.Lock()
 	result := ad.alias
+	ad.mu.Unlock()
 
 	return &result, nil
 }
@@ -125,7 +195,9 @@ func (m *Mock) ListAliases(_ context.Context, functionName string) ([]driver.Ali
 	aliases := make([]driver.Alias, 0, len(all))
 
 	for _, ad := range all {
+		ad.mu.Lock()
 		aliases = append(aliases, ad.alias)
+		ad.mu.Unlock()
 	}
 
 	return aliases, nil
@@ -136,9 +208,66 @@ func copyRoutingConfig(rc *driver.AliasRoutingConfig) *driver.AliasRoutingConfig
 		return nil
 	}
 
-	cp := *rc
+	if len(rc.AdditionalVersionWeights) == 0 {
+		return &driver.AliasRoutingConfig{}
+	}
 
-	return &cp
+	weights := make(map[string]float64, len(rc.AdditionalVersionWeights))
+	for v, w := range rc.AdditionalVersionWeights {
+		weights[v] = w
+	}
+
+	return &driver.AliasRoutingConfig{AdditionalVersionWeights: weights}
+}
+
+// validateRoutingConfig enforces the RoutingConfig.AdditionalVersionWeights
+// rules real Lambda applies: neither the alias's own version nor any additional
+// version can be $LATEST (InvalidParameterValueException), every additional
+// version must exist (ResourceNotFoundException), each weight must be within
+// [0.0, 1.0], and the additional weights must sum to at most 1.0
+// (InvalidParameterValueException). effectiveVersion is the alias's own
+// FunctionVersion after the operation. An empty weights map is a no-op.
+func (m *Mock) validateRoutingConfig(fd *funcData, effectiveVersion string, rc *driver.AliasRoutingConfig) error {
+	if rc == nil || len(rc.AdditionalVersionWeights) == 0 {
+		return nil
+	}
+
+	// A weighted alias cannot point to $LATEST. This restriction applies to the
+	// alias's own FunctionVersion (the primary target) as well as every
+	// additional version. All must be published.
+	if effectiveVersion == latestVersion {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Alias with weights can not be created with function version $LATEST")
+	}
+
+	var weightSum float64
+
+	for version, weight := range rc.AdditionalVersionWeights {
+		if version == latestVersion {
+			return cerrors.New(cerrors.InvalidArgument,
+				"Alias with weights can not be created with function version $LATEST")
+		}
+
+		if !m.versionExists(fd, version) {
+			return cerrors.Newf(cerrors.NotFound, "version %s not found", version)
+		}
+
+		if weight < driver.MinVersionWeight || weight > driver.MaxVersionWeight {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Weight for version %s must be between 0.0 and 1.0", version)
+		}
+
+		weightSum += weight
+	}
+
+	// The additional weights share traffic with the primary version, so their
+	// sum cannot exceed 1.0 (the primary keeps the remainder).
+	if weightSum > driver.MaxVersionWeight {
+		return cerrors.New(cerrors.InvalidArgument,
+			"Sum of the additional version weights must not exceed 1.0")
+	}
+
+	return nil
 }
 
 // versionExists checks whether a version string exists for the given function.

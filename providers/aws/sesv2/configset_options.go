@@ -65,13 +65,13 @@ func (m *Mock) DeleteConfigurationSetEventDestination(_ context.Context, configS
 	err := m.withConfigSet(configSet, func(cs *driver.ConfigurationSet) {
 		kept := cs.EventDestinations[:0]
 
-		for _, ed := range cs.EventDestinations {
-			if ed.Name == name {
+		for i := range cs.EventDestinations {
+			if cs.EventDestinations[i].Name == name {
 				found = true
 				continue
 			}
 
-			kept = append(kept, ed)
+			kept = append(kept, cs.EventDestinations[i])
 		}
 
 		cs.EventDestinations = kept
@@ -102,12 +102,15 @@ func (m *Mock) GetConfigurationSetEventDestinations(_ context.Context, configSet
 
 func eventDestinationFromInput(in *driver.EventDestinationInput) driver.EventDestination {
 	return driver.EventDestination{
-		Name:                in.EventDestinationName,
-		Enabled:             in.Enabled,
-		MatchingEventTypes:  append([]string(nil), in.MatchingEventTypes...),
-		KinesisFirehoseARN:  in.KinesisFirehoseARN,
-		SNSTopicARN:         in.SNSTopicARN,
-		CloudWatchNamespace: in.CloudWatchNamespace,
+		Name:                   in.EventDestinationName,
+		Enabled:                in.Enabled,
+		MatchingEventTypes:     append([]string(nil), in.MatchingEventTypes...),
+		KinesisFirehoseARN:     in.KinesisFirehoseARN,
+		KinesisFirehoseRoleARN: in.KinesisFirehoseRoleARN,
+		SNSTopicARN:            in.SNSTopicARN,
+		CloudWatchNamespace:    in.CloudWatchNamespace,
+		CloudWatchDimensions:   append([]driver.CloudWatchDimension(nil), in.CloudWatchDimensions...),
+		PinpointApplicationARN: in.PinpointApplicationARN,
 	}
 }
 
@@ -141,12 +144,19 @@ func (m *Mock) PutConfigurationSetSuppressionOptions(_ context.Context, configSe
 	})
 }
 
-// PutConfigurationSetTrackingOptions sets the custom redirect domain.
-func (m *Mock) PutConfigurationSetTrackingOptions(_ context.Context, configSet, customRedirectDomain string) error {
-	return m.withConfigSet(configSet, func(cs *driver.ConfigurationSet) { cs.CustomRedirectDom = customRedirectDomain })
+// PutConfigurationSetTrackingOptions sets the custom redirect domain and HTTPS policy.
+func (m *Mock) PutConfigurationSetTrackingOptions(_ context.Context, configSet, customRedirectDomain, httpsPolicy string) error {
+	return m.withConfigSet(configSet, func(cs *driver.ConfigurationSet) {
+		cs.CustomRedirectDom = customRedirectDomain
+		cs.TrackingHTTPSPolicy = httpsPolicy
+	})
 }
 
-// PutConfigurationSetVdmOptions enables VDM on the config set.
-func (m *Mock) PutConfigurationSetVdmOptions(_ context.Context, configSet string) error {
-	return m.withConfigSet(configSet, func(cs *driver.ConfigurationSet) { cs.VdmEnabled = true })
+// PutConfigurationSetVdmOptions sets VDM dashboard and guardian options on the config set.
+func (m *Mock) PutConfigurationSetVdmOptions(_ context.Context, configSet, engagementMetrics, optimizedSharedDelivery string) error {
+	return m.withConfigSet(configSet, func(cs *driver.ConfigurationSet) {
+		cs.VdmEnabled = true
+		cs.VdmEngagement = engagementMetrics
+		cs.VdmGuardianDelivery = optimizedSharedDelivery
+	})
 }

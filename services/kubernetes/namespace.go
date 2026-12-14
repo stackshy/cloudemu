@@ -12,7 +12,7 @@ import (
 )
 
 // serveNamespaces dispatches /api/v1/namespaces[/name] requests. Namespaces
-// are cluster-scoped — route.Namespace is always empty here.
+// are cluster-scoped, so route.Namespace is always empty here.
 func (s *ClusterState) serveNamespaces(w http.ResponseWriter, r *http.Request, route *Route) {
 	if route.APIGroup != "" || route.APIVersion != apiVersionV1 {
 		writeNotFound(w, "k8s api: namespaces are only served at /api/v1")
@@ -49,7 +49,7 @@ func (s *ClusterState) serveNamespaceCollection(w http.ResponseWriter, r *http.R
 func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request, name string) {
 	switch r.Method {
 	case http.MethodGet:
-		s.getNamespace(w, name)
+		s.getNamespace(w, r, name)
 	case http.MethodPut:
 		s.updateNamespace(w, r, name)
 	case http.MethodPatch:
@@ -63,7 +63,7 @@ func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request
 
 func (s *ClusterState) watchNamespaces(w http.ResponseWriter, r *http.Request) {
 	sel, fields := parseListSelectors(r)
-	serveWatch(s, w, r, s.wNamespaces, "",
+	serveWatch(s, w, r, s.wNamespaces, "", "v1", "Namespace",
 		s.collectNamespacesLocked,
 		func(n corev1.Namespace) bool {
 			return sel.Matches(labels.Set(n.Labels)) && metaFieldsMatch(n.Name, n.Namespace, fields)
@@ -147,14 +147,14 @@ func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, &corev1.NamespaceList{
+	s.writeList(w, r, &corev1.NamespaceList{
 		TypeMeta: metav1.TypeMeta{Kind: "NamespaceList", APIVersion: "v1"},
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
 	})
 }
 
-func (s *ClusterState) getNamespace(w http.ResponseWriter, name string) {
+func (s *ClusterState) getNamespace(w http.ResponseWriter, r *http.Request, name string) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -165,7 +165,7 @@ func (s *ClusterState) getNamespace(w http.ResponseWriter, name string) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, ns.DeepCopy())
+	s.writeObject(w, r, ns.DeepCopy())
 }
 
 func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, name string) {
@@ -192,9 +192,9 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
-	in.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
-	// deletionTimestamp is server-owned — carry it forward so a finalizer-removing
+	// deletionTimestamp is server-owned: carry it forward so a finalizer-removing
 	// PUT can't resurrect a Terminating namespace.
 	in.DeletionTimestamp = cur.DeletionTimestamp
 
@@ -237,9 +237,9 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	patched.ResourceVersion = bumpResourceVersion(cur.ResourceVersion)
+	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
-	// must not resurrect a Terminating namespace — carry it (and uid/creation)
+	// must not resurrect a Terminating namespace, so carry it (and uid/creation)
 	// forward, mirroring updateNamespace.
 	patched.DeletionTimestamp = cur.DeletionTimestamp
 	patched.UID = cur.UID
@@ -285,7 +285,7 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 	// Finalizer-gated deletion: a namespace with finalizers goes Terminating and
 	// is only removed once the last finalizer is dropped via update/patch.
 	if s.markForDeletion(&ns.ObjectMeta) {
-		ns.ResourceVersion = bumpResourceVersion(ns.ResourceVersion)
+		ns.ResourceVersion = s.nextClusterRVLocked()
 		s.wNamespaces.publish(EventModified, "", *ns.DeepCopy())
 		writeJSON(w, http.StatusOK, ns.DeepCopy())
 
@@ -314,6 +314,41 @@ func (s *ClusterState) deleteNamespaceLocked(ns *corev1.Namespace) {
 	cascadeDeleteWithEvents(s, s.services, prefix, name, s.wServices)
 	cascadeDeleteWithEvents(s, s.deployments, prefix, name, s.wDeployments)
 	cascadeDeleteWithEvents(s, s.endpoints, prefix, name, s.wEndpoints)
+
+	// The typed maps above hold only 7 built-in kinds. Registry-backed namespaced
+	// objects (PVCs, StatefulSets, Ingresses, custom resources, …) live in
+	// s.reg.stores and were previously leaked on namespace delete. Sweep them too
+	// so a namespace delete removes everything inside it, matching real k8s.
+	s.cascadeRegistryStoresLocked(name)
+}
+
+// cascadeRegistryStoresLocked deletes every registry-backed namespaced object in
+// the named namespace, mirroring the typed cascade above (finalizer-gated:
+// finalizer-bearing objects go Terminating and the rest are removed with a DELETED
+// event). Cluster-scoped registry objects (PVs, Nodes, CRDs) carry an empty
+// namespace and never match. Callers hold s.mu, and the set of stores only changes
+// under s.mu, so ranging s.reg.stores directly is safe (see garbageCollectLocked).
+func (s *ClusterState) cascadeRegistryStoresLocked(namespace string) {
+	prefix := namespace + "/"
+
+	for _, st := range s.reg.stores {
+		for key, obj := range st.items {
+			if !strings.HasPrefix(key, prefix) || obj.GetNamespace() != namespace {
+				continue
+			}
+
+			if s.markForDeletionUnstructured(obj) {
+				s.stampRegistryRVLocked(obj)
+				st.watch.publish(EventModified, namespace, *obj.DeepCopy())
+
+				continue
+			}
+
+			s.stampRegistryRVLocked(obj)
+			delete(st.items, key)
+			st.watch.publish(EventDeleted, namespace, *obj.DeepCopy())
+		}
+	}
 }
 
 // deepCopier constrains the element type of a per-resource map: it must be
@@ -347,7 +382,7 @@ func cascadeDeleteWithEvents[V any, P deepCopier[V]](s *ClusterState, m map[stri
 				v.SetDeletionTimestamp(&t)
 			}
 
-			v.SetResourceVersion(bumpResourceVersion(v.GetResourceVersion()))
+			v.SetResourceVersion(s.nextClusterRVLocked())
 			b.publish(EventModified, ns, *v.DeepCopy())
 
 			continue
@@ -367,7 +402,7 @@ func (s *ClusterState) newNamespaceObject(name string) *corev1.Namespace {
 			Name:              name,
 			UID:               types.UID(newUID()),
 			CreationTimestamp: s.now(),
-			ResourceVersion:   "1",
+			ResourceVersion:   s.nextClusterRVLocked(),
 		},
 		Status: corev1.NamespaceStatus{Phase: corev1.NamespaceActive},
 	}

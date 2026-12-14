@@ -2,6 +2,7 @@ package aks_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -24,6 +25,33 @@ func (fakeCred) GetToken(_ context.Context, _ policy.TokenRequestOptions) (azcor
 	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
 }
 
+// ensureRG creates a resource group so tests can PUT resources into it. Real
+// Azure requires the group to exist first (the emulator enforces this via a
+// pre-dispatch gate), so tests must provision it before their resource ops.
+func ensureRG(t *testing.T, ts *httptest.Server, sub, rg string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + sub + "/resourcegroups/" + rg + "?api-version=2021-04-01"
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, url,
+		strings.NewReader(`{"location":"eastus"}`))
+	if err != nil {
+		t.Fatalf("ensureRG new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("ensureRG PUT %s: %v", url, err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		t.Fatalf("ensureRG %s: unexpected status %d", url, resp.StatusCode)
+	}
+}
+
 func newSDKClients(t *testing.T) (
 	*armcontainerservice.ManagedClustersClient,
 	*armcontainerservice.AgentPoolsClient,
@@ -36,6 +64,7 @@ func newSDKClients(t *testing.T) (
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
+	ensureRG(t, ts, "sub-1", "rg-1")
 
 	myCloud := cloud.Configuration{
 		ActiveDirectoryAuthorityHost: "https://login.microsoftonline.com/",
@@ -302,6 +331,44 @@ func TestSDKAKSMaintenanceConfigLifecycle(t *testing.T) {
 
 	if _, err := mc.Get(ctx, "rg-1", "k8s-1", "default", nil); err == nil {
 		t.Fatal("expected NotFound after maintenance config delete")
+	}
+}
+
+// TestSDKAKSDeleteMissingIsIdempotent asserts ARM DELETE is idempotent: deleting
+// a never-created managed cluster or agent pool completes without error (204),
+// matching the AKS swagger (DELETE documents 202/204).
+func TestSDKAKSDeleteMissingIsIdempotent(t *testing.T) {
+	clusters, pools, _ := newSDKClients(t)
+	ctx := context.Background()
+
+	delPoller, err := clusters.BeginDelete(ctx, "rg-1", "ghost", nil)
+	if err != nil {
+		t.Fatalf("cluster BeginDelete: %v", err)
+	}
+
+	if _, err := delPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("cluster delete of missing resource: %v", err)
+	}
+
+	// Create a cluster so the agent-pool path resolves, then delete a missing pool.
+	cPoller, err := clusters.BeginCreateOrUpdate(ctx, "rg-1", "k8s-1", armcontainerservice.ManagedCluster{
+		Location: to.Ptr("eastus"),
+	}, nil)
+	if err != nil {
+		t.Fatalf("Cluster BeginCreateOrUpdate: %v", err)
+	}
+
+	if _, err := cPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("Cluster PollUntilDone: %v", err)
+	}
+
+	poolPoller, err := pools.BeginDelete(ctx, "rg-1", "k8s-1", "ghost", nil)
+	if err != nil {
+		t.Fatalf("pool BeginDelete: %v", err)
+	}
+
+	if _, err := poolPoller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("pool delete of missing resource: %v", err)
 	}
 }
 

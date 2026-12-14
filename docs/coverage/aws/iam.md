@@ -52,51 +52,62 @@ AWS's `iam` service · portable interface `driver.IAM` · [AWS index](./README.m
 
 Discovered by type assertion; only some providers implement these.
 
-### Compartments
+### AccessKeyImporter
 
-Compartments is an OPTIONAL capability, discovered by type assertion (like
-
-| Operation | Description |
-| --- | --- |
-| `CreateCompartment` |  |
-| `DeleteCompartment` |  |
-| `GetCompartment` |  |
-| `ListCompartments` | ListCompartments returns the direct children of parentID, or every |
-| `UpdateCompartment` |  |
-
-### OCIIdentity
-
-OCIIdentity is an OPTIONAL capability, discovered by type assertion. The
+AccessKeyImporter is an optional capability: an IAM implementation that can
 
 | Operation | Description |
 | --- | --- |
-| `CreateOCIGroup` |  |
-| `CreateOCIGroupMembership` |  |
-| `CreateOCIUser` |  |
-| `DeleteOCIGroup` |  |
-| `DeleteOCIGroupMembership` |  |
-| `DeleteOCIUser` |  |
-| `GetOCIGroup` |  |
-| `GetOCIGroupMembership` |  |
-| `GetOCIUser` |  |
-| `ListOCIGroupMemberships` | ListOCIGroupMemberships filters by compartment, and further by userID or |
-| `ListOCIGroups` |  |
-| `ListOCIUsers` |  |
-| `UpdateOCIGroup` |  |
-| `UpdateOCIUser` |  |
+| `ImportAccessKey` |  |
 
-### StatementPolicies
+### AccessKeyResolver
 
-StatementPolicies is an OPTIONAL capability, discovered by type assertion.
+AccessKeyResolver is an optional capability: an IAM implementation that can
 
 | Operation | Description |
 | --- | --- |
-| `CreateStatementPolicy` |  |
-| `DeleteStatementPolicy` |  |
-| `Evaluate` | Evaluate reports whether any statement grants the request. OCI policies |
-| `GetStatementPolicy` |  |
-| `ListStatementPolicies` |  |
-| `UpdateStatementPolicy` |  |
+| `AccessKeyByID` |  |
+
+### ContextualAuthorizer
+
+ContextualAuthorizer is an optional capability: an IAM implementation that can
+
+| Operation | Description |
+| --- | --- |
+| `CheckPermissionWithContext` |  |
+
+### PermissionEvaluator
+
+PermissionEvaluator is an optional capability: an IAM implementation that
+
+| Operation | Description |
+| --- | --- |
+| `EvaluatePermission` |  |
+| `EvaluateServiceWide` |  |
+
+### PolicyInspector
+
+PolicyInspector is an optional capability: an IAM implementation that can
+
+| Operation | Description |
+| --- | --- |
+| `PrincipalHasPolicies` |  |
+
+### RoleBoundaryEvaluator
+
+RoleBoundaryEvaluator is an optional capability: an IAM implementation
+
+| Operation | Description |
+| --- | --- |
+| `EvaluateRoleBoundary` |  |
+
+### TrustEvaluator
+
+TrustEvaluator is an optional capability: an IAM implementation that
+
+| Operation | Description |
+| --- | --- |
+| `EvaluateTrust` |  |
 
 ## Not in scope
 

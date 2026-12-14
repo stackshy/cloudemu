@@ -23,11 +23,16 @@ import (
 	"net/http"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 const providerName = "Microsoft.RedHatOpenShift"
+
+// maxActionDepth is the deepest path the handler routes:
+// openShiftClusters/{name}/{action}.
+const maxActionDepth = 2
 
 // Backend is the ARO surface the handler needs. *aro.Mock satisfies it.
 type Backend interface {
@@ -47,6 +52,24 @@ type Handler struct {
 // New returns an ARO handler backed by be.
 func New(be Backend) *Handler {
 	return &Handler{be: be}
+}
+
+// rgPurger is the optional capability *aro.Mock exposes for the
+// resource-group delete cascade.
+type rgPurger interface {
+	PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error
+}
+
+// PurgeResourceGroup deletes every ARO cluster in the resource group, backing
+// the resource-group cascade delete. A backend without the capability is
+// reported as an error rather than silently skipped.
+func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
+	p, ok := h.be.(rgPurger)
+	if !ok {
+		return cerrors.Newf(cerrors.Unimplemented, "aro backend %T cannot purge a resource group", h.be)
+	}
+
+	return p.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
 // Matches returns true for ARM Microsoft.RedHatOpenShift openShiftClusters paths.
@@ -81,6 +104,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A nested type or extension resource the handler does not route fails
+	// closed (404 InvalidResourceType, 501 for an extension) and never reaches
+	// the cluster.
+	if azurearm.TooDeep(w, r, &rp, maxActionDepth) {
+		return
+	}
+
 	switch {
 	case strings.EqualFold(rp.SubResource, "listAdminCredentials"):
 		h.postOnly(w, r, &rp, h.listAdminCredentials)
@@ -89,8 +119,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case rp.SubResource == "":
 		h.serveCluster(w, r, &rp)
 	default:
-		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
-			"ARO sub-resource not implemented: "+rp.SubResource)
+		azurearm.WriteUnknownType(w, r, &rp)
 	}
 }
 

@@ -77,6 +77,7 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 		StartedBy                string                             `json:"startedBy"`
 		NetworkConfiguration     *wireNetworkConfiguration          `json:"networkConfiguration"`
 		CapacityProviderStrategy []wireCapacityProviderStrategyItem `json:"capacityProviderStrategy"`
+		EnableExecuteCommand     bool                               `json:"enableExecuteCommand"`
 		Tags                     []wireTag                          `json:"tags"`
 	}
 
@@ -94,6 +95,7 @@ func (h *Handler) runTask(w http.ResponseWriter, r *http.Request) {
 		StartedBy:                req.StartedBy,
 		NetworkConfiguration:     toNetworkConfiguration(req.NetworkConfiguration),
 		CapacityProviderStrategy: toCapacityProviderStrategy(req.CapacityProviderStrategy),
+		EnableExecuteCommand:     req.EnableExecuteCommand,
 		Tags:                     toTags(req.Tags),
 	})
 	if err != nil {
@@ -132,6 +134,8 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request) {
 		Family        string `json:"family"`
 		DesiredStatus string `json:"desiredStatus"`
 		ServiceName   string `json:"serviceName"`
+		MaxResults    int    `json:"maxResults"`
+		NextToken     string `json:"nextToken"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -150,13 +154,19 @@ func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request) {
 		arns = append(arns, tasks[i].ARN)
 	}
 
-	wire.WriteJSON(w, map[string]any{"taskArns": arns})
+	items, next, ok := paginateARNs(w, arns, req.MaxResults, req.NextToken)
+	if !ok {
+		return
+	}
+
+	wire.WriteJSON(w, listResponse("taskArns", items, next))
 }
 
 func (h *Handler) describeTasks(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Tasks   []string `json:"tasks"`
 		Cluster string   `json:"cluster"`
+		Include []string `json:"include"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -170,6 +180,13 @@ func (h *Handler) describeTasks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Tags are only returned when the caller opts in via include=TAGS.
+	if !includes(req.Include, "TAGS") {
+		for i := range tasks {
+			tasks[i].Tags = nil
+		}
+	}
+
 	h.writeTasks(w, tasks, failures)
 }
 
@@ -179,5 +196,5 @@ func (*Handler) writeTasks(w http.ResponseWriter, tasks []driver.Task, failures 
 		out = append(out, taskToWire(&tasks[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"tasks": out, "failures": fromFailures(failures)})
+	wire.WriteJSON(w, map[string]any{"tasks": out, keyFailures: fromFailures(failures)})
 }

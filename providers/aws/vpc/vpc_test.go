@@ -2,10 +2,12 @@ package vpc
 
 import (
 	"context"
+	"net"
 	"testing"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -23,6 +25,19 @@ func createTestVPC(m *Mock) *driver.VPCInfo {
 	return info
 }
 
+// attachTestIGW creates an internet gateway attached to vpcID and returns its id,
+// for tests that need a real route target (CreateRoute validates target existence).
+func attachTestIGW(t *testing.T, m *Mock, vpcID string) string {
+	t.Helper()
+	ctx := context.Background()
+
+	igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+	requireNoError(t, err)
+	requireNoError(t, m.AttachInternetGateway(ctx, igw.ID, vpcID))
+
+	return igw.ID
+}
+
 func TestCreateVPC(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -30,7 +45,13 @@ func TestCreateVPC(t *testing.T) {
 		expectErr bool
 	}{
 		{name: "success", cfg: driver.VPCConfig{CIDRBlock: "10.0.0.0/16"}},
+		{name: "smallest valid /28", cfg: driver.VPCConfig{CIDRBlock: "10.0.0.0/28"}},
 		{name: "empty CIDR", cfg: driver.VPCConfig{}, expectErr: true},
+		{name: "malformed CIDR", cfg: driver.VPCConfig{CIDRBlock: "not-a-cidr"}, expectErr: true},
+		{name: "octet out of range", cfg: driver.VPCConfig{CIDRBlock: "300.0.0.0/16"}, expectErr: true},
+		{name: "prefix out of range", cfg: driver.VPCConfig{CIDRBlock: "10.0.0.0/33"}, expectErr: true},
+		{name: "netmask too broad", cfg: driver.VPCConfig{CIDRBlock: "10.0.0.0/8"}, expectErr: true},
+		{name: "netmask too narrow", cfg: driver.VPCConfig{CIDRBlock: "10.0.0.0/29"}, expectErr: true},
 	}
 
 	for _, tc := range tests {
@@ -44,8 +65,46 @@ func TestCreateVPC(t *testing.T) {
 			}
 
 			assertNotEmpty(t, info.ID)
-			assertEqual(t, "10.0.0.0/16", info.CIDRBlock)
+			assertEqual(t, tc.cfg.CIDRBlock, info.CIDRBlock)
 			assertEqual(t, "available", info.State)
+		})
+	}
+}
+
+func TestCreateVPCInstanceTenancy(t *testing.T) {
+	tests := []struct {
+		name      string
+		tenancy   string
+		want      string
+		expectErr bool
+	}{
+		{name: "unset defaults to default", tenancy: "", want: "default"},
+		{name: "explicit default", tenancy: "default", want: "default"},
+		{name: "dedicated round-trips", tenancy: "dedicated", want: "dedicated"},
+		{name: "host rejected on create", tenancy: "host", expectErr: true},
+		{name: "bogus rejected", tenancy: "bogus", expectErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newTestMock()
+			ctx := context.Background()
+
+			info, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16", InstanceTenancy: tc.tenancy})
+			assertError(t, err, tc.expectErr)
+
+			if tc.expectErr {
+				if !cerrors.IsInvalidArgument(err) {
+					t.Fatalf("error = %v, want InvalidArgument", err)
+				}
+				return
+			}
+
+			assertEqual(t, tc.want, info.InstanceTenancy)
+
+			vpcs, derr := m.DescribeVPCs(ctx, []string{info.ID})
+			requireNoError(t, derr)
+			assertEqual(t, tc.want, vpcs[0].InstanceTenancy)
 		})
 	}
 }
@@ -65,9 +124,19 @@ func TestDescribeVPCs(t *testing.T) {
 	v2 := createTestVPC(m)
 
 	t.Run("all", func(t *testing.T) {
+		// DescribeVPCs(nil) also returns the account/region's seeded default VPC,
+		// so this checks both created VPCs are present rather than an exact count.
 		vpcs, err := m.DescribeVPCs(ctx, nil)
 		requireNoError(t, err)
-		assertEqual(t, 2, len(vpcs))
+
+		ids := map[string]bool{}
+		for _, v := range vpcs {
+			ids[v.ID] = true
+		}
+
+		if !ids[v1.ID] || !ids[v2.ID] {
+			t.Fatalf("DescribeVPCs(nil) = %v, want both %s and %s present", vpcs, v1.ID, v2.ID)
+		}
 	})
 
 	t.Run("by ID", func(t *testing.T) {
@@ -79,7 +148,7 @@ func TestDescribeVPCs(t *testing.T) {
 
 	t.Run("nonexistent ID", func(t *testing.T) {
 		// Real EC2 returns InvalidVpcID.NotFound for an explicit missing ID,
-		// not an empty success — existence checks and Terraform drift rely on it.
+		// not an empty success. Existence checks and Terraform drift rely on it.
 		_, err := m.DescribeVPCs(ctx, []string{"vpc-nope"})
 		assertError(t, err, true)
 	})
@@ -143,18 +212,34 @@ func TestDescribeSubnets(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 	s1, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
-	_, _ = m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.2.0/24"})
+	s2, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.2.0/24"})
 
 	t.Run("all", func(t *testing.T) {
+		// DescribeSubnets(nil) also returns the seeded default VPC's default
+		// subnets, so this checks both created subnets are present rather than an
+		// exact count.
 		subnets, err := m.DescribeSubnets(ctx, nil)
 		requireNoError(t, err)
-		assertEqual(t, 2, len(subnets))
+
+		ids := map[string]bool{}
+		for _, s := range subnets {
+			ids[s.ID] = true
+		}
+
+		if !ids[s1.ID] || !ids[s2.ID] {
+			t.Fatalf("DescribeSubnets(nil) = %v, want both %s and %s present", subnets, s1.ID, s2.ID)
+		}
 	})
 
 	t.Run("by ID", func(t *testing.T) {
 		subnets, err := m.DescribeSubnets(ctx, []string{s1.ID})
 		requireNoError(t, err)
 		assertEqual(t, 1, len(subnets))
+	})
+
+	t.Run("unknown ID", func(t *testing.T) {
+		_, err := m.DescribeSubnets(ctx, []string{"subnet-nope"})
+		assertError(t, err, true)
 	})
 }
 
@@ -207,6 +292,189 @@ func TestDeleteSecurityGroup(t *testing.T) {
 	assertError(t, m.DeleteSecurityGroup(context.Background(), "sg-nope"), true)
 }
 
+// defaultSG returns the auto-created "default" security group for a VPC.
+func defaultSG(t *testing.T, m *Mock, vpcID string) driver.SecurityGroupInfo {
+	t.Helper()
+
+	sgs, err := m.DescribeSecurityGroups(context.Background(), nil)
+	requireNoError(t, err)
+
+	for _, sg := range sgs {
+		if sg.VPCID == vpcID && sg.Name == defaultSGName {
+			return sg
+		}
+	}
+
+	t.Fatalf("vpc %s has no default security group: %+v", vpcID, sgs)
+
+	return driver.SecurityGroupInfo{}
+}
+
+// TestCreateVPCCreatesDefaultSecurityGroup pins the group EC2 auto-creates with
+// every VPC: name "default", allow-all egress, and a self-referencing ingress
+// rule permitting all traffic between members of the group (no CIDR ingress).
+func TestCreateVPCCreatesDefaultSecurityGroup(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	v := createTestVPC(m)
+
+	// One default SG for the VPC just created, plus one for the seeded default
+	// VPC every account/region starts with.
+	sgs, err := m.DescribeSecurityGroups(ctx, nil)
+	requireNoError(t, err)
+	assertEqual(t, 2, len(sgs))
+
+	sg := defaultSG(t, m, v.ID)
+	assertEqual(t, defaultSGName, sg.Name)
+	assertEqual(t, "default VPC security group", sg.Description)
+	assertEqual(t, v.ID, sg.VPCID)
+
+	assertEqual(t, 1, len(sg.EgressRules))
+	assertEqual(t, "-1", sg.EgressRules[0].Protocol)
+	assertEqual(t, "0.0.0.0/0", sg.EgressRules[0].CIDR)
+
+	assertEqual(t, 1, len(sg.IngressRules))
+	assertEqual(t, "-1", sg.IngressRules[0].Protocol)
+	assertEqual(t, "", sg.IngressRules[0].CIDR)
+	assertEqual(t, sg.ID, sg.IngressRules[0].ReferencedGroupID)
+}
+
+// TestDefaultSecurityGroupCannotBeDeleted pins Client.CannotDelete semantics:
+// the default group refuses a direct delete with FailedPrecondition.
+func TestDefaultSecurityGroupCannotBeDeleted(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	v := createTestVPC(m)
+
+	sg := defaultSG(t, m, v.ID)
+
+	err := m.DeleteSecurityGroup(ctx, sg.ID)
+	assertError(t, err, true)
+
+	if !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("want FailedPrecondition, got %v", err)
+	}
+}
+
+// TestDeleteVPCRemovesDefaultSecurityGroup pins the cascade: the default group
+// disappears with the VPC rather than stranding an undeletable row.
+func TestDeleteVPCRemovesDefaultSecurityGroup(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	v := createTestVPC(m)
+
+	requireNoError(t, m.DeleteVPC(ctx, v.ID))
+
+	// Only the seeded default VPC's own default SG remains; the deleted VPC's
+	// default SG went with it.
+	sgs, err := m.DescribeSecurityGroups(ctx, nil)
+	requireNoError(t, err)
+	assertEqual(t, 1, len(sgs))
+}
+
+// TestDeleteVPCBlocksOnDependencies walks the resource types real EC2 refuses to
+// delete a VPC around: each one blocks with DependencyViolation, and removing it
+// lets the delete proceed. The auto-created default SG never blocks.
+func TestDeleteVPCBlocksOnDependencies(t *testing.T) {
+	ctx := context.Background()
+
+	assertBlocks := func(t *testing.T, m *Mock, vpcID string) {
+		t.Helper()
+
+		err := m.DeleteVPC(ctx, vpcID)
+		assertError(t, err, true)
+
+		if !cerrors.IsFailedPrecondition(err) {
+			t.Fatalf("want FailedPrecondition (DependencyViolation), got %v", err)
+		}
+	}
+
+	t.Run("subnet", func(t *testing.T) {
+		m := newTestMock()
+		v := createTestVPC(m)
+
+		sub, err := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
+		requireNoError(t, err)
+
+		assertBlocks(t, m, v.ID)
+		requireNoError(t, m.DeleteSubnet(ctx, sub.ID))
+		requireNoError(t, m.DeleteVPC(ctx, v.ID))
+	})
+
+	t.Run("non-default security group", func(t *testing.T) {
+		m := newTestMock()
+		v := createTestVPC(m)
+
+		sg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "app", VPCID: v.ID})
+		requireNoError(t, err)
+
+		assertBlocks(t, m, v.ID)
+		requireNoError(t, m.DeleteSecurityGroup(ctx, sg.ID))
+		requireNoError(t, m.DeleteVPC(ctx, v.ID))
+	})
+
+	t.Run("non-main route table", func(t *testing.T) {
+		m := newTestMock()
+		v := createTestVPC(m)
+
+		rt, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: v.ID})
+		requireNoError(t, err)
+
+		assertBlocks(t, m, v.ID)
+		requireNoError(t, m.DeleteRouteTable(ctx, rt.ID))
+		requireNoError(t, m.DeleteVPC(ctx, v.ID))
+	})
+
+	t.Run("network ACL", func(t *testing.T) {
+		m := newTestMock()
+		v := createTestVPC(m)
+
+		acl, err := m.CreateNetworkACL(ctx, v.ID, nil)
+		requireNoError(t, err)
+
+		assertBlocks(t, m, v.ID)
+		requireNoError(t, m.DeleteNetworkACL(ctx, acl.ID))
+		requireNoError(t, m.DeleteVPC(ctx, v.ID))
+	})
+
+	t.Run("attached internet gateway", func(t *testing.T) {
+		m := newTestMock()
+		v := createTestVPC(m)
+
+		igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{})
+		requireNoError(t, err)
+		requireNoError(t, m.AttachInternetGateway(ctx, igw.ID, v.ID))
+
+		assertBlocks(t, m, v.ID)
+		requireNoError(t, m.DetachInternetGateway(ctx, igw.ID, v.ID))
+		requireNoError(t, m.DeleteVPC(ctx, v.ID))
+	})
+}
+
+// TestDeleteVPCNotBlockedByActivePeering pins the real-EC2 rule that an active
+// peering connection is deleted alongside the VPC and never blocks the delete.
+func TestDeleteVPCNotBlockedByActivePeering(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	a := createTestVPC(m)
+
+	b, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.1.0.0/16"})
+	requireNoError(t, err)
+
+	p, err := m.CreatePeeringConnection(ctx, driver.PeeringConfig{RequesterVPC: a.ID, AccepterVPC: b.ID})
+	requireNoError(t, err)
+	requireNoError(t, m.AcceptPeeringConnection(ctx, p.ID))
+
+	// The active peering does not block the delete; it transitions to deleted.
+	requireNoError(t, m.DeleteVPC(ctx, a.ID))
+
+	peers, err := m.DescribePeeringConnections(ctx, []string{p.ID})
+	requireNoError(t, err)
+	assertEqual(t, 1, len(peers))
+	assertEqual(t, PeeringStatusDeleted, peers[0].Status)
+}
+
 func TestDescribeSecurityGroups(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
@@ -217,7 +485,9 @@ func TestDescribeSecurityGroups(t *testing.T) {
 	t.Run("all", func(t *testing.T) {
 		sgs, err := m.DescribeSecurityGroups(ctx, nil)
 		requireNoError(t, err)
-		assertEqual(t, 2, len(sgs))
+		// sg1 + sg2 + the VPC's auto-created default security group + the seeded
+		// default VPC's own default security group.
+		assertEqual(t, 4, len(sgs))
 	})
 
 	t.Run("by ID", func(t *testing.T) {
@@ -236,6 +506,13 @@ func TestAddAndRemoveSecurityGroupRules(t *testing.T) {
 	ingressRule := driver.SecurityRule{Protocol: "tcp", FromPort: 80, ToPort: 80, CIDR: "0.0.0.0/0"}
 	egressRule := driver.SecurityRule{Protocol: "tcp", FromPort: 443, ToPort: 443, CIDR: "0.0.0.0/0"}
 
+	t.Run("default egress rule on create", func(t *testing.T) {
+		// Real EC2 seeds a new SG with an allow-all egress rule and no ingress.
+		sgs, _ := m.DescribeSecurityGroups(ctx, []string{sg.ID})
+		assertEqual(t, 0, len(sgs[0].IngressRules))
+		assertEqual(t, 1, len(sgs[0].EgressRules))
+	})
+
 	t.Run("add ingress rule", func(t *testing.T) {
 		err := m.AddIngressRule(ctx, sg.ID, ingressRule)
 		requireNoError(t, err)
@@ -250,7 +527,8 @@ func TestAddAndRemoveSecurityGroupRules(t *testing.T) {
 		requireNoError(t, err)
 
 		sgs, _ := m.DescribeSecurityGroups(ctx, []string{sg.ID})
-		assertEqual(t, 1, len(sgs[0].EgressRules))
+		// The default allow-all rule plus the one just added.
+		assertEqual(t, 2, len(sgs[0].EgressRules))
 	})
 
 	t.Run("remove ingress rule", func(t *testing.T) {
@@ -266,7 +544,8 @@ func TestAddAndRemoveSecurityGroupRules(t *testing.T) {
 		requireNoError(t, err)
 
 		sgs, _ := m.DescribeSecurityGroups(ctx, []string{sg.ID})
-		assertEqual(t, 0, len(sgs[0].EgressRules))
+		// The seeded default allow-all egress rule remains.
+		assertEqual(t, 1, len(sgs[0].EgressRules))
 	})
 
 	t.Run("remove nonexistent ingress rule", func(t *testing.T) {
@@ -453,13 +732,47 @@ func TestCreateNATGateway(t *testing.T) {
 	s, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
 
 	t.Run("success", func(t *testing.T) {
-		nat, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID})
+		eip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+		requireNoError(t, err)
+
+		nat, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, AllocationID: eip.AllocationID})
 		requireNoError(t, err)
 		assertNotEmpty(t, nat.ID)
 		assertEqual(t, s.ID, nat.SubnetID)
 		assertEqual(t, v.ID, nat.VPCID)
 		assertEqual(t, "available", nat.State)
-		assertNotEmpty(t, nat.PublicIP)
+		// A public NAT gateway reflects its Elastic IP's public address, not a
+		// fabricated one.
+		assertEqual(t, eip.PublicIP, nat.PublicIP)
+		assertEqual(t, eip.AllocationID, nat.AllocationID)
+	})
+
+	t.Run("public without allocation rejected", func(t *testing.T) {
+		_, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID})
+		assertError(t, err, true)
+	})
+
+	t.Run("public with unknown allocation rejected", func(t *testing.T) {
+		_, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, AllocationID: "eipalloc-nope"})
+		assertError(t, err, true)
+	})
+
+	t.Run("private without allocation succeeds", func(t *testing.T) {
+		nat, err := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, ConnectivityType: "private"})
+		requireNoError(t, err)
+		assertEqual(t, "private", nat.ConnectivityType)
+		// A private NAT gateway has no public IP.
+		assertEqual(t, "", nat.PublicIP)
+	})
+
+	t.Run("private with allocation rejected", func(t *testing.T) {
+		eip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+		requireNoError(t, err)
+
+		_, err = m.CreateNATGateway(ctx, driver.NATGatewayConfig{
+			SubnetID: s.ID, ConnectivityType: "private", AllocationID: eip.AllocationID,
+		})
+		assertError(t, err, true)
 	})
 
 	t.Run("empty subnet ID", func(t *testing.T) {
@@ -478,7 +791,7 @@ func TestDeleteNATGateway(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 	s, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
-	nat, _ := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID})
+	nat, _ := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, ConnectivityType: "private"})
 
 	t.Run("success", func(t *testing.T) {
 		err := m.DeleteNATGateway(ctx, nat.ID)
@@ -496,8 +809,8 @@ func TestDescribeNATGateways(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 	s, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
-	nat1, _ := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID})
-	_, _ = m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID})
+	nat1, _ := m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, ConnectivityType: "private"})
+	_, _ = m.CreateNATGateway(ctx, driver.NATGatewayConfig{SubnetID: s.ID, ConnectivityType: "private"})
 
 	t.Run("all", func(t *testing.T) {
 		nats, err := m.DescribeNATGateways(ctx, nil)
@@ -510,6 +823,11 @@ func TestDescribeNATGateways(t *testing.T) {
 		requireNoError(t, err)
 		assertEqual(t, 1, len(nats))
 		assertEqual(t, nat1.ID, nats[0].ID)
+	})
+
+	t.Run("unknown ID", func(t *testing.T) {
+		_, err := m.DescribeNATGateways(ctx, []string{"nat-nope"})
+		assertError(t, err, true)
 	})
 }
 
@@ -651,6 +969,11 @@ func TestCreateRouteTable(t *testing.T) {
 		_, err := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: "vpc-nope"})
 		assertError(t, err, true)
 	})
+
+	t.Run("describe unknown ID", func(t *testing.T) {
+		_, err := m.DescribeRouteTables(ctx, []string{"rtb-nope"})
+		assertError(t, err, true)
+	})
 }
 
 func TestCreateRoute(t *testing.T) {
@@ -658,9 +981,10 @@ func TestCreateRoute(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 	rt, _ := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: v.ID})
+	igwID := attachTestIGW(t, m, v.ID)
 
 	t.Run("add route", func(t *testing.T) {
-		err := m.CreateRoute(ctx, rt.ID, "0.0.0.0/0", "igw-12345", "gateway")
+		err := m.CreateRoute(ctx, rt.ID, "0.0.0.0/0", igwID, "gateway")
 		requireNoError(t, err)
 
 		rts, _ := m.DescribeRouteTables(ctx, []string{rt.ID})
@@ -683,7 +1007,8 @@ func TestDeleteRoute(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 	rt, _ := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: v.ID})
-	_ = m.CreateRoute(ctx, rt.ID, "0.0.0.0/0", "igw-12345", "gateway")
+	igwID := attachTestIGW(t, m, v.ID)
+	requireNoError(t, m.CreateRoute(ctx, rt.ID, "0.0.0.0/0", igwID, "gateway"))
 
 	t.Run("delete existing route", func(t *testing.T) {
 		err := m.DeleteRoute(ctx, rt.ID, "0.0.0.0/0")
@@ -732,8 +1057,15 @@ func TestCreateNetworkACL(t *testing.T) {
 		assertNotEmpty(t, acl.ID)
 		assertEqual(t, v.ID, acl.VPCID)
 		assertEqual(t, false, acl.IsDefault)
-		// Should have 2 default rules (ingress + egress allow-all).
+		// A fresh custom ACL carries only the two unmodifiable catch-all '*'
+		// DENY entries (rule 32767, ingress + egress). It denies all traffic
+		// until the caller adds a numbered allow rule, matching real EC2.
 		assertEqual(t, 2, len(acl.Rules))
+		for _, r := range acl.Rules {
+			assertEqual(t, defaultDenyRuleNumber, r.RuleNumber)
+			assertEqual(t, actionDeny, r.Action)
+			assertEqual(t, allTrafficCIDR, r.CIDR)
+		}
 	})
 
 	t.Run("empty VPC ID", func(t *testing.T) {
@@ -754,7 +1086,8 @@ func TestAddNetworkACLRule(t *testing.T) {
 	acl, _ := m.CreateNetworkACL(ctx, v.ID, nil)
 
 	t.Run("add rule and verify ordering", func(t *testing.T) {
-		// Add a rule with lower number than default (100).
+		// A fresh custom ACL has the two '*' deny rules; adding rule 50 makes
+		// three, and 50 sorts ahead of the 32767 catch-alls.
 		err := m.AddNetworkACLRule(ctx, acl.ID, &driver.NetworkACLRule{
 			RuleNumber: 50,
 			Protocol:   "tcp",
@@ -786,14 +1119,23 @@ func TestRemoveNetworkACLRule(t *testing.T) {
 	v := createTestVPC(m)
 	acl, _ := m.CreateNetworkACL(ctx, v.ID, nil)
 
-	t.Run("remove default ingress rule", func(t *testing.T) {
-		err := m.RemoveNetworkACLRule(ctx, acl.ID, 100, false)
+	t.Run("remove an added rule", func(t *testing.T) {
+		// A fresh custom ACL has only the two '*' deny rules, so add a numbered
+		// ingress rule and then remove it, leaving the two catch-alls.
+		err := m.AddNetworkACLRule(ctx, acl.ID, &driver.NetworkACLRule{
+			RuleNumber: 100, Protocol: "-1", Action: "allow", CIDR: "0.0.0.0/0", Egress: false,
+		})
+		requireNoError(t, err)
+
+		err = m.RemoveNetworkACLRule(ctx, acl.ID, 100, false)
 		requireNoError(t, err)
 
 		acls, _ := m.DescribeNetworkACLs(ctx, []string{acl.ID})
-		assertEqual(t, 1, len(acls[0].Rules))
-		// Only egress rule remains.
-		assertEqual(t, true, acls[0].Rules[0].Egress)
+		assertEqual(t, 2, len(acls[0].Rules))
+		// The two unmodifiable 32767 '*' deny entries remain.
+		for _, r := range acls[0].Rules {
+			assertEqual(t, defaultDenyRuleNumber, r.RuleNumber)
+		}
 	})
 
 	t.Run("remove nonexistent rule", func(t *testing.T) {
@@ -829,6 +1171,11 @@ func TestInternetGateway(t *testing.T) {
 	ctx := context.Background()
 	v := createTestVPC(m)
 
+	// The seeded default VPC's own attached internet gateway also exists from
+	// Mock construction, so subtests below track this IGW by the id "create IGW"
+	// returns rather than indexing a bare describe-all list.
+	var igwID string
+
 	t.Run("create IGW", func(t *testing.T) {
 		igw, err := m.CreateInternetGateway(ctx, driver.InternetGatewayConfig{
 			Tags: map[string]string{"env": "test"},
@@ -836,43 +1183,41 @@ func TestInternetGateway(t *testing.T) {
 		requireNoError(t, err)
 		assertNotEmpty(t, igw.ID)
 		assertEqual(t, "detached", igw.State)
+		igwID = igw.ID
 	})
 
 	t.Run("describe IGWs", func(t *testing.T) {
-		igws, err := m.DescribeInternetGateways(ctx, nil)
+		igws, err := m.DescribeInternetGateways(ctx, []string{igwID})
 		requireNoError(t, err)
 		assertEqual(t, 1, len(igws))
 		assertEqual(t, "detached", igws[0].State)
 	})
 
 	t.Run("attach IGW to VPC", func(t *testing.T) {
-		igws, _ := m.DescribeInternetGateways(ctx, nil)
-		err := m.AttachInternetGateway(ctx, igws[0].ID, v.ID)
+		err := m.AttachInternetGateway(ctx, igwID, v.ID)
 		requireNoError(t, err)
 
-		igws, _ = m.DescribeInternetGateways(ctx, []string{igws[0].ID})
+		igws, _ := m.DescribeInternetGateways(ctx, []string{igwID})
 		assertEqual(t, 1, len(igws))
 		assertEqual(t, "attached", igws[0].State)
 		assertEqual(t, v.ID, igws[0].VpcID)
 	})
 
 	t.Run("detach IGW from VPC", func(t *testing.T) {
-		igws, _ := m.DescribeInternetGateways(ctx, nil)
-		err := m.DetachInternetGateway(ctx, igws[0].ID, v.ID)
+		err := m.DetachInternetGateway(ctx, igwID, v.ID)
 		requireNoError(t, err)
 
-		igws, _ = m.DescribeInternetGateways(ctx, []string{igws[0].ID})
+		igws, _ := m.DescribeInternetGateways(ctx, []string{igwID})
 		assertEqual(t, 1, len(igws))
 		assertEqual(t, "detached", igws[0].State)
 	})
 
 	t.Run("delete IGW", func(t *testing.T) {
-		igws, _ := m.DescribeInternetGateways(ctx, nil)
-		err := m.DeleteInternetGateway(ctx, igws[0].ID)
+		err := m.DeleteInternetGateway(ctx, igwID)
 		requireNoError(t, err)
 
-		igws, _ = m.DescribeInternetGateways(ctx, nil)
-		assertEqual(t, 0, len(igws))
+		_, err = m.DescribeInternetGateways(ctx, []string{igwID})
+		assertError(t, err, true)
 	})
 
 	t.Run("delete nonexistent IGW", func(t *testing.T) {
@@ -905,9 +1250,8 @@ func TestInternetGateway(t *testing.T) {
 	})
 
 	t.Run("describe nonexistent ID", func(t *testing.T) {
-		igws, err := m.DescribeInternetGateways(ctx, []string{"igw-nope"})
-		requireNoError(t, err)
-		assertEqual(t, 0, len(igws))
+		_, err := m.DescribeInternetGateways(ctx, []string{"igw-nope"})
+		assertError(t, err, true)
 	})
 }
 
@@ -932,7 +1276,7 @@ func TestElasticIP(t *testing.T) {
 
 	t.Run("associate address", func(t *testing.T) {
 		eips, _ := m.DescribeAddresses(ctx, nil)
-		assocID, err := m.AssociateAddress(ctx, eips[0].AllocationID, "i-12345")
+		assocID, err := m.AssociateAddress(ctx, eips[0].AllocationID, driver.AssociateAddressInput{InstanceID: "i-12345"})
 		requireNoError(t, err)
 		assertNotEmpty(t, assocID)
 
@@ -967,7 +1311,7 @@ func TestElasticIP(t *testing.T) {
 	})
 
 	t.Run("associate nonexistent allocation", func(t *testing.T) {
-		_, err := m.AssociateAddress(ctx, "eipalloc-nope", "i-12345")
+		_, err := m.AssociateAddress(ctx, "eipalloc-nope", driver.AssociateAddressInput{InstanceID: "i-12345"})
 		assertError(t, err, true)
 	})
 
@@ -988,6 +1332,70 @@ func TestElasticIP(t *testing.T) {
 		eips, err := m.DescribeAddresses(ctx, []string{"eipalloc-nope"})
 		requireNoError(t, err)
 		assertEqual(t, 0, len(eips))
+	})
+}
+
+// TestAllocateAddressPublicIPNotPrivate pins that an allocated Elastic IP looks
+// like a real public address, not an RFC1918 private one. Real EIPs are always
+// publicly routable; a caller inspecting AllocateAddress's PublicIp and seeing
+// 10./172.16-31./192.168.x sees an obviously wrong value.
+func TestAllocateAddressPublicIPNotPrivate(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for range 10 {
+		eip, err := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+		requireNoError(t, err)
+
+		ip := net.ParseIP(eip.PublicIP)
+		if ip == nil {
+			t.Fatalf("PublicIP %q is not a valid IP", eip.PublicIP)
+		}
+
+		if ip.IsPrivate() {
+			t.Fatalf("PublicIP %q is RFC1918 private, want a public-looking address", eip.PublicIP)
+		}
+	}
+}
+
+func TestAssociateAddressNetworkInterface(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	v := createTestVPC(m)
+	sub, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
+	eni, _ := m.CreateNetworkInterface(ctx, sub.ID, "test", nil, nil)
+	eip, _ := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+
+	t.Run("bind to ENI with private IP", func(t *testing.T) {
+		assocID, err := m.AssociateAddress(ctx, eip.AllocationID, driver.AssociateAddressInput{
+			NetworkInterfaceID: eni.ID,
+			PrivateIP:          "10.0.1.55",
+		})
+		requireNoError(t, err)
+		assertNotEmpty(t, assocID)
+
+		eips, _ := m.DescribeAddresses(ctx, []string{eip.AllocationID})
+		assertEqual(t, 1, len(eips))
+		assertEqual(t, eni.ID, eips[0].NetworkInterfaceID)
+		assertEqual(t, "10.0.1.55", eips[0].PrivateIP)
+	})
+
+	t.Run("disassociate clears ENI fields", func(t *testing.T) {
+		eips, _ := m.DescribeAddresses(ctx, []string{eip.AllocationID})
+		err := m.DisassociateAddress(ctx, eips[0].AssociationID)
+		requireNoError(t, err)
+
+		eips, _ = m.DescribeAddresses(ctx, []string{eip.AllocationID})
+		assertEqual(t, "", eips[0].NetworkInterfaceID)
+		assertEqual(t, "", eips[0].PrivateIP)
+	})
+
+	t.Run("unknown ENI is not found", func(t *testing.T) {
+		eip2, _ := m.AllocateAddress(ctx, driver.ElasticIPConfig{})
+		_, err := m.AssociateAddress(ctx, eip2.AllocationID, driver.AssociateAddressInput{
+			NetworkInterfaceID: "eni-nope",
+		})
+		assertError(t, err, true)
 	})
 }
 
@@ -1111,8 +1519,8 @@ func TestTagMutation(t *testing.T) {
 // catches any regression to in-place mutation under an unguarded read.
 //
 // Note: this test does NOT mix in Describe calls because reads through
-// memstore.Get release the lock before the caller dereferences the value
-// — a pre-existing pattern in the codebase that is out of scope here. A
+// memstore.Get release the lock before the caller dereferences the value.
+// That's a pre-existing pattern in the codebase that is out of scope here. A
 // follow-up should add a Read closure to memstore (or per-resource locks)
 // so reads can copy Tags under the same lock that protects writes.
 func TestTagMutationConcurrency(t *testing.T) {
@@ -1170,4 +1578,39 @@ func assertNotEmpty(t *testing.T, s string) {
 	if s == "" {
 		t.Error("expected non-empty string")
 	}
+}
+
+// Real EC2 drops a subnet's route-table associations with the subnet, so the
+// standard teardown (delete subnets, then their route tables) must succeed.
+func TestDeleteSubnet_CascadesRouteTableAssociations(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	v := createTestVPC(m)
+	s, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.1.0/24"})
+	rt, _ := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: v.ID})
+	assoc, err := m.AssociateRouteTable(ctx, rt.ID, s.ID)
+	requireNoError(t, err)
+
+	requireNoError(t, m.DeleteSubnet(ctx, s.ID))
+
+	t.Run("association is gone", func(t *testing.T) {
+		assertError(t, m.DisassociateRouteTable(ctx, assoc.ID), true)
+	})
+
+	t.Run("route table can now be deleted", func(t *testing.T) {
+		requireNoError(t, m.DeleteRouteTable(ctx, rt.ID))
+	})
+
+	t.Run("other subnets' associations survive", func(t *testing.T) {
+		s2, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.2.0/24"})
+		s3, _ := m.CreateSubnet(ctx, driver.SubnetConfig{VPCID: v.ID, CIDRBlock: "10.0.3.0/24"})
+		rt2, _ := m.CreateRouteTable(ctx, driver.RouteTableConfig{VPCID: v.ID})
+		_, _ = m.AssociateRouteTable(ctx, rt2.ID, s2.ID)
+		keep, _ := m.AssociateRouteTable(ctx, rt2.ID, s3.ID)
+
+		requireNoError(t, m.DeleteSubnet(ctx, s2.ID))
+		// s3 is still associated, so the table must still refuse to go.
+		assertError(t, m.DeleteRouteTable(ctx, rt2.ID), true)
+		requireNoError(t, m.DisassociateRouteTable(ctx, keep.ID))
+	})
 }

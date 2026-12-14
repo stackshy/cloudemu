@@ -4,12 +4,18 @@ import (
 	"context"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ rdsdriver.AdvancedRestore = (*Mock)(nil)
 
 // CopyDBSnapshot clones an existing instance snapshot under a new identifier.
+// SourceDBSnapshotIdentifier is deliberately left empty on the copy: per the
+// AWS DBSnapshot API docs it "only has a value in the case of a cross-account
+// or cross-Region copy", and cloudemu models only same-account/same-region
+// copies.
 //
 //nolint:dupl // structurally mirrors its sibling per-resource block by design.
 func (m *Mock) CopyDBSnapshot(_ context.Context, source, target string, tags map[string]string) (*rdsdriver.Snapshot, error) {
@@ -31,7 +37,7 @@ func (m *Mock) CopyDBSnapshot(_ context.Context, source, target string, tags map
 
 	snap := src
 	snap.ID = target
-	snap.ARN = snapshotARN(m.opts.Region, m.opts.AccountID, target)
+	snap.ARN = snapshotARN(arnRegion(src.ARN, m.opts.Region), m.opts.AccountID, target)
 	snap.State = rdsdriver.SnapshotAvailable
 	snap.CreatedAt = m.opts.Clock.Now().UTC()
 
@@ -70,7 +76,7 @@ func (m *Mock) CopyDBClusterSnapshot(_ context.Context, source, target string, t
 
 	snap := src
 	snap.ID = target
-	snap.ARN = clusterSnapshotARN(m.opts.Region, m.opts.AccountID, target)
+	snap.ARN = clusterSnapshotARN(arnRegion(src.ARN, m.opts.Region), m.opts.AccountID, target)
 	snap.State = rdsdriver.SnapshotAvailable
 	snap.CreatedAt = m.opts.Clock.Now().UTC()
 
@@ -90,12 +96,16 @@ func (m *Mock) CopyDBClusterSnapshot(_ context.Context, source, target string, t
 // RestoreDBInstanceToPointInTime creates a new instance cloned from a source
 // instance's current spec. The emulator has no historical timeline, so the
 // restore reflects the source as it is now; RestoreTime is accepted but not
-// replayed.
+// replayed. When an engine is wired in, the restored instance is backed by its
+// OWN real database (keyed by the target id) so the reported endpoint is
+// reachable, not a synthetic host that resolves to nothing.
 //
 //nolint:gocritic // input matches the driver interface signature.
 func (m *Mock) RestoreDBInstanceToPointInTime(
-	_ context.Context, input rdsdriver.RestoreInstanceToPointInTimeInput,
+	ctx context.Context, input rdsdriver.RestoreInstanceToPointInTimeInput,
 ) (*rdsdriver.Instance, error) {
+	defer m.flushEvents(ctx)
+
 	if input.TargetInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "TargetDBInstanceIdentifier is required")
 	}
@@ -117,11 +127,12 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 		instanceClass = src.InstanceClass
 	}
 
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	inst := src
 	inst.ID = input.TargetInstanceID
-	inst.ARN = instanceARN(m.opts.Region, m.opts.AccountID, input.TargetInstanceID)
+	inst.ARN = instanceARN(region, m.opts.AccountID, input.TargetInstanceID)
 	inst.InstanceClass = instanceClass
-	inst.Endpoint = endpointFor(input.TargetInstanceID, m.opts.Region, "abcd1234")
+	inst.Endpoint = endpointFor(input.TargetInstanceID, region, "abcd1234")
 	inst.State = rdsdriver.StateAvailable
 	inst.CreatedAt = m.opts.Clock.Now().UTC()
 	inst.ReadReplicaSource = ""
@@ -133,9 +144,25 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 
 	inst.VPCSecurityGroups = append([]string(nil), src.VPCSecurityGroups...)
 
+	// Provision the restored instance's OWN database (keyed by the target id, so
+	// it never aliases the source) through the same engine path CreateInstance
+	// uses, inheriting the source's master login so it authenticates. A no-engine
+	// or non-backable family keeps the synthetic endpoint untouched.
+	restoreCfg := rdsdriver.InstanceConfig{
+		ID:                 input.TargetInstanceID,
+		Engine:             inst.Engine,
+		MasterUsername:     src.MasterUsername,
+		MasterUserPassword: m.rootPasswords[input.SourceInstanceID],
+	}
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &restoreCfg); err != nil {
+		return nil, err
+	}
+
 	m.instances.Set(inst.ID, inst)
+	m.rootPasswords[inst.ID] = restoreCfg.MasterUserPassword
 
 	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
 
 	out := inst
 
@@ -143,9 +170,12 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 }
 
 // RestoreDBClusterToPointInTime creates a new cluster cloned from a source
-// cluster's current spec (no members; caller adds instances afterward).
+// cluster's current spec (no members; caller adds instances afterward). When an
+// engine is wired in, the restored cluster's shared database is provisioned
+// (keyed by the new cluster id) so the reported endpoints, and any members
+// added later, reach a real database.
 func (m *Mock) RestoreDBClusterToPointInTime(
-	_ context.Context, input rdsdriver.RestoreClusterToPointInTimeInput,
+	ctx context.Context, input rdsdriver.RestoreClusterToPointInTimeInput,
 ) (*rdsdriver.Cluster, error) {
 	if input.TargetClusterID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "DBClusterIdentifier is required")
@@ -163,17 +193,43 @@ func (m *Mock) RestoreDBClusterToPointInTime(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", input.TargetClusterID)
 	}
 
+	region := regionctx.RegionOr(ctx, m.opts.Region)
 	cluster := src
 	cluster.ID = input.TargetClusterID
-	cluster.ARN = clusterARN(m.opts.Region, m.opts.AccountID, input.TargetClusterID)
-	cluster.Endpoint = endpointFor(input.TargetClusterID, m.opts.Region, "cluster")
-	cluster.ReaderEndpoint = endpointFor(input.TargetClusterID, m.opts.Region, "cluster-ro")
+	cluster.ARN = clusterARN(region, m.opts.AccountID, input.TargetClusterID)
+	cluster.Endpoint = endpointFor(input.TargetClusterID, region, "cluster")
+	cluster.ReaderEndpoint = endpointFor(input.TargetClusterID, region, "cluster-ro")
 	cluster.State = rdsdriver.StateAvailable
 	cluster.Members = nil
 	cluster.CreatedAt = m.opts.Clock.Now().UTC()
 	cluster.Tags = copyTags(input.Tags)
 
+	// Provision the shared database keyed and named by the new cluster id (an
+	// Aurora cluster's members share ONE database), inheriting the source
+	// cluster's master credentials. A no-engine or non-backable family keeps the
+	// synthetic endpoints untouched.
+	creds := m.clusterCreds[input.SourceClusterID]
+	shared := rdsdriver.Instance{ID: input.TargetClusterID, Engine: cluster.Engine}
+	sharedCfg := rdsdriver.InstanceConfig{
+		ID:                 input.TargetClusterID,
+		Engine:             cluster.Engine,
+		DBName:             input.TargetClusterID,
+		MasterUsername:     creds.user,
+		MasterUserPassword: creds.pass,
+	}
+
+	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &shared, &sharedCfg); err != nil {
+		return nil, err
+	}
+
+	if shared.Endpoint != "" {
+		cluster.Endpoint = shared.Endpoint
+		cluster.ReaderEndpoint = shared.Endpoint
+		cluster.Port = shared.Port
+	}
+
 	m.clusters.Set(cluster.ID, cluster)
+	m.clusterCreds[cluster.ID] = clusterCred{user: creds.user, pass: creds.pass}
 
 	out := cluster
 

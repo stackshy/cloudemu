@@ -1,60 +1,72 @@
 # Provider Resource Reference
 
-This document lists every service and operation available in CloudEmu across all three cloud providers.
+This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (173 service interfaces and 3,700+ operations: 76 AWS · 75 Azure · 55 GCP), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
+
+> Every operation here is served from an in-memory backend by default. Selected data-plane services (relational database, cache, functions, compute, containers, object storage) can additionally be backed by opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) for real SQL/Redis/function execution.
 
 ## Master Table
 
 | # | Service Category | AWS | Azure | GCP |
 |---|-----------------|-----|-------|-----|
 | 1 | Storage | `s3` | `blobstorage` | `gcs` |
-| 2 | Compute | `ec2` | `virtualmachines` | `compute` |
+| 2 | Compute | `ec2` | `virtualmachines` (+ VM Scale Sets / VMSS instance orchestration) | `compute` |
 | 3 | Database | `dynamodb` | `cosmosdb` | `firestore` |
 | 4 | Serverless | `lambda` | `functions` | `cloudfunctions` |
-| 5 | Networking | `vpc` (+ AWS-specific: Transit Gateway, VPN, DHCP options, prefix lists, egress-only IGW, endpoint services, Client VPN, Traffic Mirroring, Network Insights, VPC Block Public Access) | `vnet` | `vpc` |
-| 5a | Network Firewall | `network-firewall` | — | — |
-| 6 | Monitoring | `cloudwatch` | `monitor` | `monitoring` |
+| 5 | Networking | `vpc` (+ AWS-specific: Transit Gateway, VPN, DHCP options, prefix lists, egress-only IGW, endpoint services, Client VPN, Traffic Mirroring, Network Insights, VPC Block Public Access) | `vnet` (+ Azure-specific: Public IP Prefixes, Application Security Groups, Private Link (private endpoints + services), VPN & local network gateways + connections) | `vpc` |
+| 5a | Network Firewall | `network-firewall` | - | - |
+| 6 | Monitoring | `cloudwatch` | `monitor` (+ VM guest memory metrics) | `monitoring` |
 | 7 | IAM | `iam` | `iam` | `iam` |
 | 8 | DNS | `route53` | `dns` | `clouddns` |
 | 9 | Load Balancer | `elb` | `loadbalancer` | `loadbalancer` |
-| 10 | Message Queue | `sqs` | `servicebus` | `pubsub` |
+| 10 | Message Queue | `sqs` | `servicebus` (+ sessions) | `pubsub` |
 | 11 | Cache | `elasticache` | `cache` | `memorystore` |
 | 12 | Secrets | `secretsmanager` | `keyvault` | `secretmanager` |
 | 13 | Logging | `cloudwatchlogs` | `loganalytics` | `cloudlogging` |
 | 14 | Notification | `sns` | `notificationhubs` | `fcm` |
 | 15 | Container Registry | `ecr` | `acr` | `artifactregistry` |
 | 16 | Event Bus | `eventbridge` | `eventgrid` | `eventarc` |
-| 17 | Relational Database | `rds` (+ Aurora/Neptune/DocumentDB engines), `redshift` | `sql`, `postgresflex`, `mysqlflex` | `cloudsql`, `alloydb` |
-| 17a | In-memory Database (Redis/Valkey) | `memorydb` | — | — |
-| 17b | Wide-column (Cassandra) | `keyspaces` | `managedcassandra` | — |
-| 17c | Wide-column (Bigtable) | — | — | `bigtable` |
-| 17d | Distributed PostgreSQL (Citus) | — | `cosmospostgresql` | — |
-| 18 | Kubernetes | `eks` + shared `services/kubernetes/` | `aks` + shared `services/kubernetes/` | `gke` + shared `services/kubernetes/` |
-| 19 | Resource Discovery | `resourceexplorer2` + `resourcegroupstaggingapi` | `resourcegraph` | `cloudasset` |
-| 20 | Generative AI | `bedrock` (+ `bedrock-runtime`), `bedrock-agent` (+ `bedrock-agent-runtime`) | — | — |
-| 21 | Databricks | — | `databricks` | — |
+| 17 | Relational Database | `rds` (+ Aurora/Neptune/DocumentDB engines), `redshift` | `sql` (+ Transparent Data Encryption), `postgresflex`, `mysqlflex` | `cloudsql`, `alloydb` |
+| 17a | In-memory Database (Redis/Valkey) | `memorydb` | - | - |
+| 17b | Wide-column (Cassandra) | `keyspaces` | `managedcassandra` | - |
+| 17c | Wide-column (Bigtable) | - | - | `bigtable` |
+| 17d | Distributed PostgreSQL (Citus) | - | `cosmospostgresql` | - |
+| 18 | Kubernetes | `eks`, ROSA (`openshift/ocm`) + shared `services/kubernetes/` | `aks`, `aro` + shared `services/kubernetes/` | `gke` + shared `services/kubernetes/` |
+| 19 | Resource Discovery | `resourceexplorer2` + `resourcegroupstaggingapi` | `resourcegraph` (incl. SqlVirtualMachine discovery) | `cloudasset` |
+| 20 | Generative AI | `bedrock` (+ `bedrock-runtime`), `bedrock-agent` (+ `bedrock-agent-runtime`) | - | - |
+| 21 | Databricks | - | `databricks` | - |
 | 22 | Machine Learning | `sagemaker` (+ `sagemaker-runtime`) | `ai` (CognitiveServices + MachineLearningServices) | `vertexai` |
-| 23 | AI Search | — | `search` (Microsoft.Search) | — |
-| 24 | Container Orchestration | `ecs` | — | — |
-| 25 | DNS Resolver | `route53resolver` | — | — |
-| 26 | Application Networking | `vpclattice` | — | — |
-| 27 | Key Management | `kms` | — | — |
-| 28 | File System | `efs` | — | — |
-| 29 | Certificate Manager | `acm` | — | — |
-| 30 | Email Service | `sesv2` | — | — |
-| 31 | Web Application Firewall | `wafv2` | — | — |
-| 32 | Data Streams | `kinesis` | — | — |
-| 33 | Workflow Orchestration | `sfn` | — | — |
-| 34 | Search & Analytics | `opensearch` | — | — |
-| 35 | Audit Logging | `cloudtrail` | — | — |
-| 36 | Configuration Management | `configservice` | — | — |
-| 37 | Data Integration (ETL / Data Catalog) | `glue` | — | — |
+| 23 | AI Search | - | `search` (Microsoft.Search) | - |
+| 24 | Container Orchestration | `ecs` | - | - |
+| 25 | DNS Resolver | `route53resolver` | - | - |
+| 26 | Application Networking | `vpclattice` | - | - |
+| 27 | Key Management | `kms` | - | - |
+| 28 | File System | `efs` | - | - |
+| 29 | Certificate Manager | `acm` | - | - |
+| 30 | Email Service | `sesv2` | - | - |
+| 31 | Web Application Firewall | `wafv2` | - | - |
+| 32 | Data Streams | `kinesis` | - | - |
+| 33 | Workflow Orchestration | `sfn` | - | - |
+| 34 | Search & Analytics | `opensearch` | - | - |
+| 35 | Audit Logging | `cloudtrail` | - | - |
+| 36 | Configuration Management | `configservice` | - | - |
+| 37 | Data Integration (ETL / Data Catalog) | `glue` | - | - |
+| 38 | Threat Detection | `guardduty` | - | - |
+| 39 | Streaming (Managed Kafka) | `kafka` | - | - |
+| 40 | Billing / FinOps | `costexplorer`, `savingsplans`, `servicequotas` | `costmanagement` | `cloudbilling` |
+| 41 | Big Data (Hadoop / Spark) | `emr` | - | - |
+| 42 | Event Streaming | - | `eventhub` | - |
+| 43 | Serverless Containers | - | `containerapps` (+ ACI `containerinstances`) | - |
+| 44 | Analytics (Data Warehouse) | - | `synapse` | - |
+| 45 | Analytics (Data Explorer / Kusto) | - | `kusto` | - |
+| 46 | Managed Identity | - | `managedidentity` | - |
+| 47 | Resource Governance | - | `locks`, `tags`, `providers` | - |
 
 ---
 
 ## 1. Storage
 
 **Driver interface:** `services/storage/driver/driver.go`
-**AWS:** S3 | **Azure:** Blob Storage | **GCP:** GCS
+**AWS:** S3 | **Azure:** Blob Storage | **GCP:** GCS | **OCI:** Object Storage (buckets live in a compartment under the tenancy namespace; pre-authenticated requests map to presigned URLs; retention rules and storage tiers have no portable equivalent — bucket policies, CORS and object tags are not OCI concepts and answer `Unimplemented`)
 
 ### Bucket Operations
 
@@ -147,12 +159,139 @@ This document lists every service and operation available in CloudEmu across all
 
 **Total: 33 operations**
 
+### OCI Object Storage
+
+**Optional capability:** `server/oci/objectstorage.Extras` — OCI roots every
+path at the tenancy namespace, scopes buckets to a compartment, and carries
+bucket settings, object rename, storage tiers, retention rules and
+pre-authenticated requests that the portable interface does not express. Its
+value types live in `providers/oci/objectstorage`.
+**Provider:** `providers/oci/objectstorage` | **Wire:** `server/oci/objectstorage`
+
+Object Storage carries no API-version prefix; `{ns}` is the tenancy namespace,
+which `GET /n` returns.
+
+| Operation | Route |
+|-----------|-------|
+| `GetNamespace` | `GET /n` |
+| `GetNamespaceMetadata` | `GET /n/{ns}` |
+| `CreateBucket` | `POST /n/{ns}/b` |
+| `ListBuckets` | `GET /n/{ns}/b` |
+| `GetBucket` | `GET /n/{ns}/b/{bucket}` |
+| `HeadBucket` | `HEAD /n/{ns}/b/{bucket}` |
+| `UpdateBucket` | `POST /n/{ns}/b/{bucket}` |
+| `DeleteBucket` | `DELETE /n/{ns}/b/{bucket}` |
+| `ListObjects` | `GET /n/{ns}/b/{bucket}/o` |
+| `PutObject` | `PUT /n/{ns}/b/{bucket}/o/{object}` |
+| `GetObject` | `GET /n/{ns}/b/{bucket}/o/{object}` |
+| `HeadObject` | `HEAD /n/{ns}/b/{bucket}/o/{object}` |
+| `DeleteObject` | `DELETE /n/{ns}/b/{bucket}/o/{object}` |
+| `ListObjectVersions` | `GET /n/{ns}/b/{bucket}/objectversions` |
+| `RenameObject` | `POST /n/{ns}/b/{bucket}/actions/renameObject` |
+| `CopyObject` | `POST /n/{ns}/b/{bucket}/actions/copyObject` |
+| `UpdateObjectStorageTier` | `POST /n/{ns}/b/{bucket}/actions/updateObjectStorageTier` |
+| `CreateMultipartUpload` | `POST /n/{ns}/b/{bucket}/u` |
+| `ListMultipartUploads` | `GET /n/{ns}/b/{bucket}/u` |
+| `UploadPart` | `PUT /n/{ns}/b/{bucket}/u/{object}` |
+| `CommitMultipartUpload` | `POST /n/{ns}/b/{bucket}/u/{object}` |
+| `ListMultipartUploadParts` | `GET /n/{ns}/b/{bucket}/u/{object}` |
+| `AbortMultipartUpload` | `DELETE /n/{ns}/b/{bucket}/u/{object}` |
+| `CreatePreauthenticatedRequest` | `POST /n/{ns}/b/{bucket}/p` |
+| `ListPreauthenticatedRequests` | `GET /n/{ns}/b/{bucket}/p` |
+| `GetPreauthenticatedRequest` | `GET /n/{ns}/b/{bucket}/p/{parId}` |
+| `DeletePreauthenticatedRequest` | `DELETE /n/{ns}/b/{bucket}/p/{parId}` |
+| PAR redemption | `GET`/`PUT /p/{par}/n/{ns}/b/{bucket}/o/{object}` |
+| PAR bucket listing | `GET /p/{par}/n/{ns}/b/{bucket}/o/` |
+| `CreateRetentionRule` | `POST /n/{ns}/b/{bucket}/retentionRules` |
+| `ListRetentionRules` | `GET /n/{ns}/b/{bucket}/retentionRules` |
+| `GetRetentionRule` | `GET /n/{ns}/b/{bucket}/retentionRules/{ruleId}` |
+| `UpdateRetentionRule` | `PUT /n/{ns}/b/{bucket}/retentionRules/{ruleId}` |
+| `DeleteRetentionRule` | `DELETE /n/{ns}/b/{bucket}/retentionRules/{ruleId}` |
+| `PutObjectLifecyclePolicy` | `PUT /n/{ns}/b/{bucket}/l` |
+| `GetObjectLifecyclePolicy` | `GET /n/{ns}/b/{bucket}/l` |
+| `DeleteObjectLifecyclePolicy` | `DELETE /n/{ns}/b/{bucket}/l` |
+
+`ListBuckets` is the one collection OCI scopes by compartment, so it is the
+only route here that requires `compartmentId`; every other list is scoped by
+its bucket. Every list pages by `limit` and `page` (`start` for `ListObjects`)
+and returns the cursor as `opc-next-page`; an unspecified `limit` yields OCI's
+Object Storage page size of 1000, not the 100 the other OCI services default
+to. `copyObject` is asynchronous in real OCI, so it returns `202` with an
+`opc-work-request-id` the shared work-request poller answers at
+`/workRequests/{id}`; every other mutation here is synchronous. A create into,
+or a move to, a compartment Identity does not know is `404
+NotAuthorizedOrNotFound`, as for VCN.
+
+ETags are opaque and minted per write, so re-uploading identical bytes changes
+them. `if-match` and `if-none-match` are honored on Put, Get, Head and Delete
+object, on UpdateBucket and DeleteBucket, and on both sides of `copyObject`: a
+failed write precondition is `412 IfMatchFailed` / `IfNoneMatchFailed`, a
+matching `if-none-match` on a read is `304`. GetObject serves a single byte
+`Range` with `206` and `Content-Range`; an unsatisfiable range is `416`, a
+multi-range request is refused. GetObject and HeadObject report the digest as
+`Content-MD5`, or as `opc-multipart-md5` (`<base64 MD5 of the part MD5s>-<part
+count>`) for an object a multipart commit assembled, which the commit response
+also carries; PutObject and UploadPart answer `opc-content-md5`, and a
+`Content-MD5` request header that does not match the body is `400
+InvalidParameter`. `Last-Modified` is an HTTP-date. `copyObject` requires `destinationRegion` and
+refuses another region or namespace; a source version, replacement metadata
+and a destination storage tier all apply. A multipart commit checks each
+part's `etag` and refuses a repeated `partNum`. UpdateBucket's `name` renames the bucket, its objects and PARs
+moving with it. Errors carry Object Storage's own codes where it has one:
+`BucketAlreadyExists`, `BucketNotEmpty`.
+
+Buckets refuse deletion while they hold objects or uncommitted multipart
+uploads. Versioning is the OCI tri-state — `Disabled`, `Enabled`, `Suspended` —
+and never returns to `Disabled` once enabled; enabling it seeds the objects
+already present as versions, and a `Suspended` bucket reuses the `null` version
+rather than appending. Retention rules with an elapsed lock block overwrites
+and deletes, and a locked rule cannot be weakened. Lifecycle rules are stored
+exactly as sent — unit, `target` and all three `objectNameFilter` lists — and
+the policy reports its `timeCreated`; `ABORT` requires the `multipart-uploads`
+target, and only rules aimed at `objects` age out live objects.
+
+A pre-authenticated request requires `timeExpires`, with no S3-style cap, and
+on the `AnyObject` types `objectName` is a prefix. Its redemption token is drawn
+from `crypto/rand`, so tokens issued after a persist restore never collide with
+restored ones. `accessUri` path-escapes the object name and `fullPath` is the
+absolute URL on the host the create was sent to. Redemption checks the
+namespace in the path like every other route. `bucketListingAction` is `Deny`
+(the default) or `ListObjects`; an `AnyObjectRead` or `AnyObjectReadWrite`
+request with `ListObjects` answers `GET` on its `/o/` URI with
+`{"objects":[...]}`, scoped to its bucket and `objectName` prefix and paged by
+`prefix`, `start` and `limit` as ListObjects is.
+
+Object bytes flow through `config.WithStorageEngine` when one is wired, the
+same seam AWS S3, Azure Blob and GCP GCS use, keyed by object version so each
+version's bytes are addressed separately.
+
+Not emulated, each claimed by the handler and answered `501 NotImplemented`
+with the reason rather than a bare `404`:
+
+- `/actions/reencrypt` and `/actions/reencrypt/{object}`, which need
+  per-object key material the storage driver has no shape for.
+- `/actions/restoreObjects`, which needs an archive-retrieval lifecycle;
+  archived objects are readable directly.
+- `/replicationPolicies` and `/replicationSources`, since CloudEmu runs a
+  single region.
+- `/actions/batchDeleteObjects` and `/actions/makeBucketWritable`.
+- `PUT /n/{ns}` (`UpdateNamespaceMetadata`); the default S3 and Swift
+  compartments are fixed.
+- `/n/{ns}/pe` (private endpoints).
+
+The S3 Compatibility API is not emulated either. Real OCI serves it on a
+separate `*.compat.objectstorage` host, and nothing here shares the AWS S3
+handler.
+
 ---
 
 ## 2. Compute
 
 **Driver interface:** `services/compute/driver/driver.go`
-**AWS:** EC2 | **Azure:** Virtual Machines | **GCP:** GCE
+**AWS:** EC2 | **Azure:** Virtual Machines | **GCP:** GCE | **OCI:** Compute + Block
+Volume (instance pools map to auto-scaling groups; instance configurations to
+launch templates; volume backups to snapshots; preemptible instances to spot —
+OCI has no key pair resource, so those calls report the gap)
 
 ### Instance Operations
 
@@ -168,7 +307,7 @@ This document lists every service and operation available in CloudEmu across all
 
 #### Managed-resource visibility
 
-EC2 emulates AWS *managed resources* — instances an AWS service (e.g. ECS Managed
+EC2 emulates AWS *managed resources*: instances an AWS service (e.g. ECS Managed
 Instances, EKS Auto Mode) provisions on the account's behalf. A managed instance
 carries an `Operator` block (`Managed=true`, `Principal`) and is **hidden from
 `DescribeInstances` by default** once the account's visibility is set to `hidden`,
@@ -266,12 +405,105 @@ client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{IncludeManagedResource
 
 **Total: 35 operations**
 
+### OCI Compute and Block Volume
+
+**Optional capability:** `server/oci/compute.Extras` — OCI scopes resources to a
+compartment, publishes a shape catalog, and models boot volumes, volume and VNIC
+attachments, volume groups and the OCID-addressed instance configurations and
+pools, none of which the portable interface carries. Its value types live in
+`providers/oci/compute`.
+**Provider:** `providers/oci/compute` | **Wire:** `server/oci/compute`
+
+Networking comes from VCN: launching an instance creates a VNIC in a subnet
+through `providers/oci/vcn`, and the instance is governed by both its VNIC's
+network security groups and its subnet's security lists. The lists are read as
+the subnet holds them when the instance is described, so a list added to the
+subnet after launch governs the instance too.
+
+A launch needs a shape from the catalog and an image (or a boot volume) that
+exists, on the wire and through the typed API alike; either one missing is a
+`404`. The wire launch also requires `availabilityDomain` and
+`createVnicDetails.subnetId`, and takes `shapeConfig` only on a flexible shape
+and within its OCPU and memory bounds (at most 64 GB per OCPU on E4.Flex and
+E5.Flex). An image launch sizes its boot volume from
+`sourceDetails.bootVolumeSizeInGBs` (default 50). A launch from a boot volume
+attaches that volume, reports the image it was built from as `imageId`, and is a
+`409` while the volume backs another instance. A volume clone or restore without
+`sizeInGBs` takes its source's size. A size below the source's, or outside
+OCI's 50–32768 GB, is refused, on create and on update; `vpusPerGB` must be 0,
+10, 20, or 30 to 120 in steps of 10. `UpdateInstance` leaves the fields a request
+omits untouched, may change the shape of a running instance (OCI reboots it into
+the new one), and checks `shapeConfig` against the shape the instance ends up
+with. Every update that carries `freeformTags` replaces the set. `ListInstances`
+filters on `displayName` and sorts by `sortBy` (`TIMECREATED`, the default,
+descending; or `DISPLAYNAME`, ascending) and `sortOrder`.
+
+A volume attaches only within its availability domain. It attaches to several
+instances only when every attachment is `isShareable`, and stays in use until the
+last one is detached. An `iscsi` attachment reports its target's `ipv4`, `iqn`
+and `port`. A boot volume is attached or detached only on a stopped instance,
+and backs one instance at a time. `LaunchInstanceConfiguration` launches into
+`launchDetails.compartmentId` from the request, else the one saved in the
+configuration, else the configuration's own compartment. Boot volume backups
+carry `bootvolumebackup` OCIDs.
+
+Each launch and lifecycle action publishes the instance's `oci_computeagent`
+metrics (`CpuUtilization`, `NetworksBytesIn`, `NetworksBytesOut`,
+`DiskBytesRead`, `DiskBytesWritten`, dimensioned by `resourceId`) into OCI
+Monitoring, in the instance's compartment.
+
+| Operation | Route |
+|-----------|-------|
+| `LaunchInstance` | `POST /20160918/instances` |
+| `ListInstances` | `GET /20160918/instances` |
+| `GetInstance` | `GET /20160918/instances/{instanceId}` |
+| `UpdateInstance` | `PUT /20160918/instances/{instanceId}` |
+| `InstanceAction` | `POST /20160918/instances/{instanceId}?action=START\|STOP\|SOFTSTOP\|RESET\|SOFTRESET` |
+| `TerminateInstance` | `DELETE /20160918/instances/{instanceId}` |
+| `ListShapes` | `GET /20160918/shapes` |
+| `CreateImage` / `ListImages` | `POST` / `GET /20160918/images` |
+| `GetImage` / `UpdateImage` / `DeleteImage` | `GET` / `PUT` / `DELETE /20160918/images/{imageId}` |
+| `CreateVolume` / `ListVolumes` | `POST` / `GET /20160918/volumes` |
+| `GetVolume` / `UpdateVolume` / `DeleteVolume` | `GET` / `PUT` / `DELETE /20160918/volumes/{volumeId}` |
+| `AttachVolume` / `ListVolumeAttachments` | `POST` / `GET /20160918/volumeAttachments` |
+| `GetVolumeAttachment` / `DetachVolume` | `GET` / `DELETE /20160918/volumeAttachments/{id}` |
+| `CreateBootVolume` / `ListBootVolumes` | `POST` / `GET /20160918/bootVolumes` |
+| `GetBootVolume` / `UpdateBootVolume` / `DeleteBootVolume` | `GET` / `PUT` / `DELETE /20160918/bootVolumes/{id}` |
+| `AttachBootVolume` / `ListBootVolumeAttachments` | `POST` / `GET /20160918/bootVolumeAttachments` |
+| `GetBootVolumeAttachment` / `DetachBootVolume` | `GET` / `DELETE /20160918/bootVolumeAttachments/{id}` |
+| `CreateVolumeBackup` / `ListVolumeBackups` | `POST` / `GET /20160918/volumeBackups` |
+| `CreateBootVolumeBackup` / `ListBootVolumeBackups` | `POST` / `GET /20160918/bootVolumeBackups` |
+| `CreateVolumeGroup` / `ListVolumeGroups` | `POST` / `GET /20160918/volumeGroups` |
+| `AttachVnic` / `ListVnicAttachments` | `POST` / `GET /20160918/vnicAttachments` |
+| `CreateInstanceConfiguration` / `ListInstanceConfigurations` | `POST` / `GET /20160918/instanceConfigurations` |
+| `LaunchInstanceConfiguration` | `POST /20160918/instanceConfigurations/{id}/actions/launch` |
+| `CreateInstancePool` / `ListInstancePools` | `POST` / `GET /20160918/instancePools` |
+| `InstancePoolAction` | `POST /20160918/instancePools/{id}/actions/{start,stop,softstop,reset,softreset}` |
+| `ListInstancePoolInstances` | `GET /20160918/instancePools/{id}/instances` |
+| `ChangeCompartment` | `POST /20160918/{collection}/{id}/actions/changeCompartment` |
+
+Every list route requires `compartmentId` and paginates with `limit` / `page`,
+returning the cursor as `opc-next-page`. With an identity service wired, a
+create or move into a compartment that does not exist is `404
+NotAuthorizedOrNotFound`, and `changeCompartment` moves only a resource of the
+collection named in its path. The mutations real OCI runs
+asynchronously — launch, update, the instance and pool actions, terminate, and
+every attach/detach — record a work request and stamp `opc-work-request-id`.
+
+Not emulated: `/volumeBackupPolicies`, `/computeCapacityReservations`,
+`/dedicatedVmHosts` and `/instanceConsoleConnections`, which the compute driver
+has no shape for; the handler claims them so a caller gets a `501` naming the
+gap. Autoscaling policies live in OCI's separate Autoscaling API (`/20181001`),
+which this handler does not claim — the driver stores them so the portable API
+round-trips them. There is no key pair collection: an SSH public key is the
+`ssh_authorized_keys` instance metadata entry.
+
 ---
 
 ## 3. Database
 
 **Driver interface:** `services/database/driver/driver.go`
-**AWS:** DynamoDB | **Azure:** Cosmos DB | **GCP:** Firestore
+**AWS:** DynamoDB | **Azure:** Cosmos DB | **GCP:** Firestore | **OCI:** NoSQL Database
 
 ### Table Operations
 
@@ -330,6 +562,93 @@ client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{IncludeManagedResource
 | `ListIndexes` | `(ctx, table) ([]IndexInfo, error)` |
 
 **Total: 21 operations**
+
+### OCI NoSQL Database
+
+**Optional capability:** `server/oci/nosql.Extras` — OCI creates a table from a
+DDL statement rather than a key list, gives it an OCID, a compartment and
+capacity limits, and addresses rows by typed primary key columns, none of which
+the portable model carries. Its value types live in `providers/oci/nosql`.
+**Provider:** `providers/oci/nosql` | **Wire:** `server/oci/nosql`
+
+| Operation | Route |
+|-----------|-------|
+| `CreateTable` | `POST /20190828/tables` |
+| `ListTables` | `GET /20190828/tables` |
+| `GetTable` | `GET /20190828/tables/{tableNameOrId}` |
+| `UpdateTable` | `PUT /20190828/tables/{tableNameOrId}` |
+| `DeleteTable` | `DELETE /20190828/tables/{tableNameOrId}` |
+| `ChangeTableCompartment` | `POST /20190828/tables/{tableNameOrId}/actions/changeCompartment` |
+| `CreateIndex` | `POST /20190828/tables/{tableNameOrId}/indexes` |
+| `ListIndexes` | `GET /20190828/tables/{tableNameOrId}/indexes` |
+| `GetIndex` | `GET /20190828/tables/{tableNameOrId}/indexes/{indexName}` |
+| `DeleteIndex` | `DELETE /20190828/tables/{tableNameOrId}/indexes/{indexName}` |
+| `GetRow` | `GET /20190828/tables/{tableNameOrId}/rows` |
+| `UpdateRow` | `PUT /20190828/tables/{tableNameOrId}/rows` |
+| `DeleteRow` | `DELETE /20190828/tables/{tableNameOrId}/rows` |
+| `Query` | `POST /20190828/query` |
+
+A table is addressed by name or OCID. Both list routes require `compartmentId`
+and paginate with `limit` / `page`, returning the cursor as `opc-next-page`;
+real OCI marks it optional on `ListIndexes`, and CloudEmu requires it so every
+list is compartment-scoped. `ListTables` orders by `timeCreated` descending
+unless `sortBy` (`timeCreated` | `name`) and `sortOrder` (`ASC` | `DESC`) say
+otherwise, and `lifecycleState` keeps only tables in that state (`ALL` keeps
+every one); a value outside those enums is `400`. `CreateTable` requires
+`name`, which must match the table the DDL names (case-insensitively), and is
+checked before any table, an existing one included, is touched. A
+`PROVISIONED` table sets `maxReadUnits` and `maxWriteUnits` above zero and
+`maxStorageInGBs` to at least 1. An index reports the `compartmentId`,
+`tableName` and `tableId` of its table. Table and index mutations are asynchronous in real
+OCI, so they answer `202` with an `opc-work-request-id`; index and
+compartment changes record `UPDATE_TABLE`, since NoSQL's operation-type enum
+has no entries for them. Row writes are synchronous and answer `200`, including
+an `IF_ABSENT` / `IF_PRESENT` write its option refuses: that one reports a null
+`version`, plus the row in the way when `isGetReturnRow` is set. `UpdateRow`'s
+`ttl` (days) replaces the table TTL for that row unless `isTtlUseTableDefault`
+is set; fields the table does not declare are dropped, and a missing column
+takes its `DEFAULT` or null; with `isExactMatch` set, either one is refused
+with `400`. A null primary key value is refused. Row numbers are decoded
+exactly, so a `LONG` above 2^53 is stored and addressed without rounding,
+including across a `--persist` restart; an `INTEGER` outside the 32-bit range
+or a `LONG` outside the 64-bit range is refused rather than clamped. Table, column and index
+names are case-insensitive and keep their declared spelling. With an identity
+service wired, a create or move into a compartment that does not exist is
+`404 NotAuthorizedOrNotFound`.
+
+The DDL is parsed, not stored and ignored. `CreateTable` reads `CREATE TABLE`
+and `UpdateTable` reads `ALTER TABLE` — scalar and `JSON` column types, `NOT
+NULL`, `DEFAULT`, `PRIMARY KEY` with an optional `SHARD` (without one the shard
+key is the whole primary key, as in Oracle NoSQL), `USING TTL <n> DAYS`, and
+`ADD` / `DROP` on a non-key column. `DEFAULT` takes one quoted or bare value
+and `NOT NULL` may come before or after it; a non-key `NOT NULL` column must
+declare a `DEFAULT` (`DEFAULT ''` counts), and primary key columns are
+reported as not nullable. An added column takes its `DEFAULT`, or null, on
+every existing row. `DROP` of a column an index uses is refused, and a dropped
+column is removed from stored rows. Everything else is refused with the construct named: primary
+keys of more than two columns, which the portable partition/sort key pair
+cannot project;
+`ARRAY`, `MAP`, `RECORD` and `ENUM` columns; generated, `MR_COUNTER` and
+`UUID` modifiers; `USING TTL` in `HOURS`, which OCI's own `Schema` model
+reports only in days; `MODIFY` and schema freezing; and JSON-path index keys.
+
+`Query` runs `SELECT *` and `DELETE FROM` over one table with AND-ed equality
+conditions — the REST API has no `MultiDelete`, so `DELETE FROM … WHERE` is how
+several rows go at once. Quoted literals keep their whitespace and any `AND`
+inside them, and a null column equals no literal. Column projections, aggregates, joins, `ORDER BY` and
+range conditions are rejected rather than silently reinterpreted.
+
+`/tables/{id}/usage` answers `501`: CloudEmu does not meter read, write and
+storage consumption, so a row of zeros would read as real telemetry. So do
+`/query/prepare` and `/query/summarize`, which hand back a prepared-statement
+handle there is nothing to bind, and a `Query` with `isPrepared: true`. **OCI NoSQL publishes no change stream** — it
+has no DynamoDB-Streams or Cosmos-change-feed equivalent — so
+`UpdateStreamConfig` and `GetStreamRecords` report `Unimplemented` rather than
+returning an empty iterator that would read as "no changes yet".
+
+Tables report `ACTIVE` from creation: every CloudEmu mutation is synchronous,
+so the `CREATING` and `DELETING` states an SDK waiter may poll for are never
+observable.
 
 ---
 
@@ -402,7 +721,7 @@ client.DescribeInstances(ctx, &ec2.DescribeInstancesInput{IncludeManagedResource
 ## 5. Networking
 
 **Driver interface:** `services/networking/driver/driver.go`
-**AWS:** VPC | **Azure:** VNet | **GCP:** GCP VPC | **OCI:** VCN (security lists map to network ACLs; service gateways to VPC endpoints; public IPs to elastic IPs; a connected pair of local peering gateways to a peering connection — DRGs, DRG attachments and remote peering connections are not emulated)
+**AWS:** VPC | **Azure:** VNet | **GCP:** GCP VPC | **OCI:** VCN (security lists map to network ACLs; service gateways to VPC endpoints; public IPs to elastic IPs; a connected pair of local peering gateways to a peering connection. DRGs, DRG attachments and remote peering connections are not emulated.)
 
 ### VPC Operations
 
@@ -522,7 +841,7 @@ caller can discover an association ID in order to disassociate.
 | `DetachNetworkInterface` | `(ctx, attachmentID, force) error` |
 | `DeleteNetworkInterface` | `(ctx, id) error` |
 
-Managed resources attach interfaces of their own — a NAT gateway holds one for
+Managed resources attach interfaces of their own. A NAT gateway holds one for
 as long as it lives. An attached interface cannot be deleted, which is how a
 caller draining a VPC before deleting it learns the drain is not finished.
 
@@ -552,7 +871,7 @@ DNS hostnames off.
 AWS models several networking resources that don't map cleanly across clouds.
 These are **AWS-only optional capability interfaces** (discovered by type
 assertion, like `NetworkInterfaces`/`VPCAttributes`) implemented by
-`providers/aws/vpc` and served by the EC2 handler — no Azure/GCP stubs.
+`providers/aws/vpc` and served by the EC2 handler. There are no Azure/GCP stubs.
 
 | Capability | Operations |
 |-----------|-----------|
@@ -564,10 +883,10 @@ assertion, like `NetworkInterfaces`/`VPCAttributes`) implemented by
 | VPC endpoint services (PrivateLink) | Create, Delete, Describe; ModifyPermissions, DescribePermissions |
 | Client VPN | CreateEndpoint, DeleteEndpoint, DescribeEndpoints, Associate/DisassociateTargetNetwork, DescribeTargetNetworks; Authorize/RevokeIngress, DescribeAuthorizationRules; Route (Create/Delete/Describe) |
 | Traffic Mirroring | Target (Create/Delete/Describe); Filter (Create/Delete/Describe) + ModifyFilterNetworkServices; FilterRule (Create/Modify/Delete/Describe); Session (Create/Modify/Delete/Describe) |
-| Network Insights — Reachability Analyzer | Path (Create/Delete/Describe); Analysis (Start/Delete/Describe) |
-| Network Insights — Network Access Analyzer | AccessScope (Create/Delete/Describe) + GetContent; AccessScopeAnalysis (Start/Delete/Describe) + GetAnalysisFindings |
+| Network Insights: Reachability Analyzer | Path (Create/Delete/Describe); Analysis (Start/Delete/Describe) |
+| Network Insights: Network Access Analyzer | AccessScope (Create/Delete/Describe) + GetContent; AccessScopeAnalysis (Start/Delete/Describe) + GetAnalysisFindings |
 | VPC Block Public Access | Options (Describe/Modify); Exclusion (Create/Modify/Delete/Describe) |
-| IPAM (IP Address Manager) — full | Ipam/Scope/Pool CRUD+Modify; Cidr Provision/Deprovision/Get; Allocation Allocate/Release/Get/Modify; ResourceCidrs (Get/Modify) + AddressHistory; ResourceDiscovery CRUD + Associate/Disassociate + Discovered Accounts/ResourceCidrs/PublicAddresses; BYOASN (Provision/Deprovision/Associate/Disassociate/Describe); BYOIP (Move/Provision/Deprovision/Describe/Advertise/Withdraw); PrefixListResolver + Targets + Versions/Rules/Entries; ExternalResourceVerificationToken (Create/Delete/Describe); Policy (Create/Delete/Describe/Enable/Disable/GetEnabled/AllocationRules/OrgTargets) + OrganizationAdminAccount (Enable/Disable) |
+| IPAM (IP Address Manager): full | Ipam/Scope/Pool CRUD+Modify; Cidr Provision/Deprovision/Get; Allocation Allocate/Release/Get/Modify; ResourceCidrs (Get/Modify) + AddressHistory; ResourceDiscovery CRUD + Associate/Disassociate + Discovered Accounts/ResourceCidrs/PublicAddresses; BYOASN (Provision/Deprovision/Associate/Disassociate/Describe); BYOIP (Move/Provision/Deprovision/Describe/Advertise/Withdraw); PrefixListResolver + Targets + Versions/Rules/Entries; ExternalResourceVerificationToken (Create/Delete/Describe); Policy (Create/Delete/Describe/Enable/Disable/GetEnabled/AllocationRules/OrgTargets) + OrganizationAdminAccount (Enable/Disable) |
 
 **AWS-specific total: 162 operations**
 
@@ -620,9 +939,9 @@ IPAM publishes derived metrics through the CloudWatch service (ListMetrics / Get
 
 ### OCI Monitoring
 
-**Optional capability:** `services/monitoring/driver.OCIMonitoring` — OCI scopes
-metrics and alarms to a compartment and identifies alarms by OCID, neither of
-which the portable model carries.
+**Optional capability:** `server/oci/monitoring.Extras`. OCI scopes metrics
+and alarms to a compartment and identifies alarms by OCID, neither of which the
+portable model carries. Its value types live in `providers/oci/monitoring`.
 **Provider:** `providers/oci/monitoring` | **Wire:** `server/oci/monitoring`
 
 | Operation | Route |
@@ -643,7 +962,7 @@ returning the cursor as `opc-next-page`. Alarm mutations are synchronous in real
 OCI Monitoring, so none of them returns a work request.
 
 Queries are read in MQL's single-metric threshold form plus the optional
-dimension predicate that scopes an alarm to one series —
+dimension predicate that scopes an alarm to one series, for example
 `CpuUtilization[1m]{resourceId = "ocid1.instance…"}.mean() > 80`. The predicate
 supports `=` and `!=`; the pattern operators `=~` and `!~` are rejected rather
 than answered with a false "no data". A resolution finer than OCI's `1m`
@@ -651,7 +970,7 @@ minimum is rejected; richer MQL is stored verbatim and never fires.
 
 An alarm fires only once its condition has held for `pendingDuration`, read as
 an ISO-8601 duration such as `PT5M`; the portable `EvaluationPeriods` maps onto
-it. Unset, it fires on the first breaching datapoint — evaluation runs on
+it. Unset, it fires on the first breaching datapoint, because evaluation runs on
 `PostMetricData` rather than on a timer, so OCI's `PT1M` default would never
 elapse on its own. Alarm `suppression` and `overrides` are rejected rather than
 accepted and dropped.
@@ -744,13 +1063,15 @@ namespace, metric name and dimension formats. The per-request datapoint cap,
 
 **Total: 35 operations**
 
-### OCI capabilities (optional, `services/iam/driver/oci.go`)
+### OCI capabilities (optional, `server/oci/identity`)
 
-Discovered by type assertion. OCI addresses identity resources by OCID, scopes
-them to a compartment, and writes policies as English-like statements, none of
-which the portable interface expresses. Only `providers/oci/identity` implements
-them; the OCI provider answers `Unimplemented` for policy attachment and
-instance profiles, which have no OCI equivalent.
+Declared by the wire handler and discovered by type assertion, with their
+value types in `providers/oci/identity`. OCI addresses identity resources by
+OCID, scopes them to a compartment, and writes policies as English-like
+statements, none of which the portable interface expresses. Only
+`providers/oci/identity` implements them; the OCI provider answers
+`Unimplemented` for policy attachment and instance profiles, which have no OCI
+equivalent.
 
 | Capability | Operations |
 |-----------|-----------|
@@ -983,11 +1304,12 @@ a fixed struct would silently drop whatever it had not been taught.
 | `CreateCacheSubnetGroup` | `(ctx, SubnetGroupConfig) (*SubnetGroup, error)` |
 | `DescribeCacheSubnetGroups` | `(ctx, names) ([]SubnetGroup, error)` |
 | `DeleteCacheSubnetGroup` | `(ctx, name) error` |
+| `ModifyCacheSubnetGroup` | `(ctx, SubnetGroupConfig) (*SubnetGroup, error)` |
 
 ### Replication Groups (optional capability)
 
 A primary node plus replicas, addressed through one primary endpoint. Callers
-build a connection string from it, so the endpoint is always populated — a group
+build a connection string from it, so the endpoint is always populated. A group
 without one is indistinguishable from a broken provision.
 
 | Operation | Signature |
@@ -1006,7 +1328,7 @@ Both interfaces are AWS-only concepts, discovered by type assertion.
 ## 11a. MemoryDB (AWS)
 
 **Driver interface:** `services/memorydb/driver/driver.go`
-**AWS:** MemoryDB for Redis/Valkey | **Azure:** — | **GCP:** —
+**AWS:** MemoryDB for Redis/Valkey | **Azure:** none | **GCP:** none
 
 A durable, in-VPC Redis/Valkey cluster service. Unlike Cache, MemoryDB is a
 control-plane-only surface (no `Set`/`Get` data plane), so it has its own driver
@@ -1077,7 +1399,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 | `DescribeEngineVersions` | `(ctx, engine, version) ([]EngineVersionInfo, error)` |
 | `DescribeEvents` | `(ctx) ([]Event, error)` |
 
-### Multi-Region Clusters (optional capability — `MultiRegion`)
+### Multi-Region Clusters (optional capability: `MultiRegion`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1089,7 +1411,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 | `DescribeMultiRegionParameterGroups` | `(ctx, names) ([]MultiRegionParameterGroup, error)` |
 | `DescribeMultiRegionParameters` | `(ctx, groupName) ([]Parameter, error)` |
 
-### Reserved Nodes (optional capability — `ReservedNodes`)
+### Reserved Nodes (optional capability: `ReservedNodes`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1097,7 +1419,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 | `DescribeReservedNodesOfferings` | `(ctx) ([]ReservedNodesOffering, error)` |
 | `PurchaseReservedNodesOffering` | `(ctx, offeringID, reservationID, count) (*ReservedNode, error)` |
 
-### Service Updates (optional capability — `ServiceUpdates`)
+### Service Updates (optional capability: `ServiceUpdates`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1106,7 +1428,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 
 `BatchUpdateCluster` applies a service update to each named cluster; a name that
 does not exist is returned in `unprocessed` (with `ClusterNotFoundFault`) rather
-than failing the whole batch — matching AWS's partial-success semantics.
+than failing the whole batch, which matches AWS's partial-success semantics.
 
 The three optional interfaces are AWS-only concepts, discovered by type
 assertion.
@@ -1122,7 +1444,7 @@ base64 offset token; a malformed token yields `InvalidParameterValueException`.
 ## 11b. Keyspaces (AWS)
 
 **Driver interface:** `services/keyspaces/driver/driver.go`
-**AWS:** Amazon Keyspaces (for Apache Cassandra) | **Azure:** — | **GCP:** —
+**AWS:** Amazon Keyspaces (for Apache Cassandra) | **Azure:** none | **GCP:** none
 
 A managed, Cassandra-compatible wide-column service. Control-plane only (CQL
 data operations are out of scope), so it has its own driver rather than reusing
@@ -1179,7 +1501,7 @@ table.
 | `UntagResource` | `(ctx, arn, keys) error` |
 | `ListTagsForResource` | `(ctx, arn) ([]Tag, error)` |
 
-### Auto Scaling (optional capability — `AutoScaling`)
+### Auto Scaling (optional capability: `AutoScaling`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1199,7 +1521,7 @@ deterministic result set; a malformed token yields `ValidationException`).
 ## 11c. Managed Cassandra (Azure)
 
 **Driver interface:** `services/managedcassandra/driver/driver.go`
-**AWS:** — | **Azure:** Azure Managed Instance for Apache Cassandra | **GCP:** —
+**AWS:** none | **Azure:** Azure Managed Instance for Apache Cassandra | **GCP:** none
 
 A managed, Cassandra-compatible cluster service under Cosmos DB. Control-plane
 only (CQL is out of scope), so it has its own driver. Served as ARM REST/JSON
@@ -1252,7 +1574,7 @@ deallocate/start propagate to all datacenters.
 ## 11d. Bigtable (GCP)
 
 **Driver interface:** `services/bigtable/driver/driver.go`
-**AWS:** — | **Azure:** — | **GCP:** Cloud Bigtable
+**AWS:** none | **Azure:** none | **GCP:** Cloud Bigtable
 
 A wide-column NoSQL database. Control-plane only (the data plane is out of
 scope), so it has its own driver. Served as GCP REST/JSON under `/v2/...`
@@ -1331,7 +1653,7 @@ counts are bounded; clone-on-read on every path.
 ## 11e. Cosmos DB for PostgreSQL (Azure)
 
 **Driver interface:** `services/cosmospostgresql/driver/driver.go`
-**Azure:** Cosmos DB for PostgreSQL (Citus) — `Microsoft.DBforPostgreSQL/serverGroupsv2`
+**Azure:** Cosmos DB for PostgreSQL (Citus), `Microsoft.DBforPostgreSQL/serverGroupsv2`
 
 Real `armcosmosforpostgresql` clients configured with a custom endpoint hit the
 ARM handler (`server/azure/cosmospostgresql`) the same way they hit
@@ -1349,7 +1671,7 @@ reply `202` + `Location` and the poller reads a terminal status from the
 | `UpdateCluster` | `(ctx, rg, name, ClusterPatch) (*Cluster, error)` (PATCH) |
 | `DeleteCluster` | `(ctx, rg, name) error` |
 | `RestartCluster` / `StartCluster` / `StopCluster` | lifecycle actions (LRO) |
-| `PromoteReadReplica` | `(ctx, rg, name) error` — detach a replica |
+| `PromoteReadReplica` | `(ctx, rg, name) error`: detach a replica |
 | `CheckNameAvailability` | `(ctx, name, type) (*NameAvailability, error)` |
 
 ### Firewall Rules & Roles
@@ -1382,7 +1704,8 @@ a source cluster and detach on promote; clone-on-read on every path.
 ## 12. Secrets
 
 **Driver interface:** `services/secrets/driver/driver.go`
-**AWS:** Secrets Manager | **Azure:** Key Vault | **GCP:** Secret Manager
+**AWS:** Secrets Manager | **Azure:** Key Vault | **GCP:** Secret Manager |
+**OCI:** Vault
 
 ### Secret Operations
 
@@ -1403,12 +1726,179 @@ a source cluster and detach on promote; clone-on-read on every path.
 
 **Total: 7 operations**
 
+### OCI Vault
+
+**Optional capability:** `server/oci/vault.Extras` — OCI keeps secret storage
+and key management in one service, addresses everything by OCID, scopes it to a
+compartment and a vault, and only ever *schedules* a deletion. None of that fits
+the portable seven. Its value types live in `providers/oci/vault`.
+**Provider:** `providers/oci/vault` | **Wire:** `server/oci/vault`
+
+OCI publishes Vault under two API versions and CloudEmu claims both, because one
+HTTP server stands in for every OCI endpoint: `/20180608` carries KMS and secret
+management, `/20190301` the secret-retrieval data plane.
+
+#### Vaults (`/20180608`)
+
+| Operation | Route |
+|-----------|-------|
+| `CreateVault` | `POST /vaults` |
+| `ListVaults` | `GET /vaults` |
+| `GetVault` | `GET /vaults/{vaultId}` |
+| `UpdateVault` | `PUT /vaults/{vaultId}` |
+| `ScheduleVaultDeletion` | `POST /vaults/{vaultId}/actions/scheduleDeletion` |
+| `CancelVaultDeletion` | `POST /vaults/{vaultId}/actions/cancelDeletion` |
+| `ChangeVaultCompartment` | `POST /vaults/{vaultId}/actions/changeCompartment` |
+
+#### Master encryption keys (`/20180608`)
+
+| Operation | Route |
+|-----------|-------|
+| `CreateKey` | `POST /keys` |
+| `ListKeys` | `GET /keys` |
+| `GetKey` | `GET /keys/{keyId}` |
+| `UpdateKey` | `PUT /keys/{keyId}` |
+| `ScheduleKeyDeletion` | `POST /keys/{keyId}/actions/scheduleDeletion` |
+| `CancelKeyDeletion` | `POST /keys/{keyId}/actions/cancelDeletion` |
+| `ChangeKeyCompartment` | `POST /keys/{keyId}/actions/changeCompartment` |
+| `CreateKeyVersion` | `POST /keys/{keyId}/keyVersions` |
+| `ListKeyVersions` | `GET /keys/{keyId}/keyVersions` |
+| `GetKeyVersion` | `GET /keys/{keyId}/keyVersions/{keyVersionId}` |
+
+The KMS management endpoint is per-vault in real OCI, where the vault is
+addressed by host and `CreateKey` / `ListKeys` send no `vaultId`. By default a
+vault here reports its `managementEndpoint` and `cryptoEndpoint` as the plain
+emulator address the request came in on (e.g. `http://127.0.0.1:4571`), which
+always resolves. Every vault shares that address and the SDK sends no
+`vaultId`, so on it the emulator can route `CreateKey` and `ListKeys` only
+while the tenancy has a single vault, counted across every compartment and
+lifecycle state. With exactly one vault, `/keys` means that vault: a key may
+sit in a different compartment from it, `ListKeys` lists its keys even while
+it is pending deletion, and `CreateKey` on a pending vault is a
+`409 IncorrectState`. With two or more vaults (or none), `/keys` on the plain
+address is a `400` rather than a guess, so a stock SDK, CLI or Terraform client
+cannot create or list keys there. Raw HTTP callers can name the vault with
+`?vaultId=`, which is checked the same way (`409` for a vault that is not
+active).
+
+With several vaults, turn on label hosts with `--oci-kms-endpoint-domain` (env
+`CLOUDEMU_OCI_KMS_ENDPOINT_DOMAIN`), e.g. `kms.localhost`. The endpoints then
+become `http://<label>-management.<domain>:<port>` and `…-crypto…`, with a short
+per-vault label, and `/keys` reads the vault from the request's host label.
+Those hosts must resolve to the emulator: macOS, Go clients and slim Linux
+images do not resolve `*.localhost`, so add an `/etc/hosts` entry such as
+`127.0.0.1 <label>-management.kms.localhost` for each vault, or use a domain
+your DNS points at the emulator.
+
+#### Secrets (`/20180608`)
+
+| Operation | Route |
+|-----------|-------|
+| `CreateSecret` | `POST /secrets` |
+| `ListSecrets` | `GET /secrets` |
+| `GetSecret` | `GET /secrets/{secretId}` |
+| `UpdateSecret` | `PUT /secrets/{secretId}` |
+| `ScheduleSecretDeletion` | `POST /secrets/{secretId}/actions/scheduleDeletion` |
+| `CancelSecretDeletion` | `POST /secrets/{secretId}/actions/cancelDeletion` |
+| `ChangeSecretCompartment` | `POST /secrets/{secretId}/actions/changeCompartment` |
+| `ListSecretVersions` | `GET /secrets/{secretId}/versions` |
+| `GetSecretVersion` | `GET /secrets/{secretId}/version/{versionNumber}` |
+| `ScheduleSecretVersionDeletion` | `POST /secrets/{secretId}/version/{n}/actions/scheduleDeletion` |
+| `CancelSecretVersionDeletion` | `POST /secrets/{secretId}/version/{n}/actions/cancelDeletion` |
+
+Only the list is plural: a single version is addressed under `/version/{n}`, as
+the Vaults API does. There is no `GetSecretByName` on this surface; a name
+lookup is `ListSecrets?name=` or the bundle-side `getByName` below.
+
+#### Secret bundles — the retrieval data plane (`/20190301`)
+
+| Operation | Route |
+|-----------|-------|
+| `GetSecretBundle` | `GET /secretbundles/{secretId}` |
+| `ListSecretBundleVersions` | `GET /secretbundles/{secretId}/versions` |
+| `GetSecretBundleByName` | `POST /secretbundles/actions/getByName` |
+
+A bundle read is the only way to get a secret's *value* back; the management
+routes above return metadata only. The version is named by exactly one of
+`versionNumber`, `secretVersionName` or `stage` — more than one is rejected
+rather than silently ranked.
+
+**Total: 31 operations**
+
+#### Behavior
+
+There is no secret outside a vault, and no secret without a master encryption
+key, so the portable `CreateSecret` mints a default vault and AES key on first
+use and puts every portable secret there. Portable *reads*, though, reach every
+vault, so a secret created through the OCI-shaped surface is addressable
+portably too.
+
+OCI scopes secret names to the vault, so the same name in two vaults is two
+different secrets and that reach makes a bare name ambiguous. Rather than
+silently picking one, every portable operation that keys by name fails with
+`InvalidArgument` naming both vaults, and `CreateSecret` refuses to mint a name
+another vault already holds. `ListSecrets` is unaffected — it addresses nothing
+by name. With one vault in play, which is all the AWS, Azure and GCP secret
+mocks can have, none of this is observable.
+
+The KMS surface and the secret surface report different live states, as real
+OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
+secret is `ACTIVE` and never `ENABLED`. This matters to consumers —
+`terraform-provider-oci`'s `oci_kms_key` waits for `ENABLED` after a create or
+rotate. `enableKey` / `disableKey` and the `ENABLING` / `DISABLING` / `DISABLED`
+states are not served, so a key's lifecycle here is `ENABLED ⇄ PENDING_DELETION`.
+
+With an identity service wired, creating a vault, key or secret in a
+compartment that does not exist, or moving one into such a compartment, is
+`404 NotAuthorizedOrNotFound`.
+
+Deletion is scheduled, never immediate. A vault, key, secret or secret version
+moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
+deletion is cancelled. Scheduling a vault's deletion moves every key in it that
+is not already pending to `PENDING_DELETION` with the vault's `timeOfDeletion`,
+and is refused with `409` if a key is already due after the vault; cancelling it
+restores exactly the keys it moved. A secret pending deletion keeps its name, so
+creating the same name in that vault is `400 InvalidParameter`, and neither
+`GetSecretBundle` nor `GetSecretBundleByName` serves it. The portable
+`DeleteSecret` schedules at the soonest OCI permits, one day out; the portable
+operations treat the secret as gone from that moment and `CreateSecret` of the
+name fails with `FailedPrecondition`, which is the same soft-delete the AWS
+Secrets Manager mock exposes.
+
+A secret's key must be `ENABLED` at `CreateSecret`, and is fixed from then on:
+`UpdateSecret` refuses a `keyId` with `400`, as `UpdateSecretDetails` has none. If the portable driver's default vault or key is no longer usable,
+for example after its deletion is scheduled, the next portable `CreateSecret`
+mints a fresh default. Each vault reports a stable `wrappingkeyId`, and each
+secret version reports `contentType` `BASE64`.
+
+Secret versions are numbered, and each carries a stage: `CURRENT`, `PENDING`,
+`PREVIOUS`, `LATEST` or `DEPRECATED`. Adding a version stages it, and promoting
+one to `CURRENT` — via `UpdateSecret`'s `currentVersionNumber` — is how OCI
+finishes a rotation staged as `PENDING`. The portable version identifier is
+OCI's version number, so a non-numeric one is rejected.
+
+Every list route requires `compartmentId` except the key-version, secret-version
+and bundle routes, whose parent already names one. All paginate with `limit` /
+`page`, returning the cursor as `opc-next-page`. The mutations real OCI runs
+asynchronously record a work request and stamp `opc-work-request-id`;
+`changeCompartment` answers `202` with nothing else, so a waiter must poll.
+
+`definedTags` is rejected rather than accepted and dropped, since CloudEmu
+models no tag namespaces — use `freeformTags`. `autoKeyRotationDetails`,
+`externalKeyReference` and `desiredState` are rejected the same way.
+
+The KMS crypto endpoint — `encrypt`, `decrypt`, `sign`, `verify`, `exportKey`
+and `generateDataEncryptionKey` — is claimed only to answer `501` naming the
+gap rather than leaving a caller with a bare `404`. CloudEmu records master
+encryption keys but stores no key material, so there is no ciphertext to invent.
+Real crypto is tracked in #1552.
+
 ---
 
 ## 13. Logging
 
 **Driver interface:** `services/logging/driver/driver.go`
-**AWS:** CloudWatch Logs | **Azure:** Log Analytics | **GCP:** Cloud Logging
+**AWS:** CloudWatch Logs | **Azure:** Log Analytics | **GCP:** Cloud Logging | **OCI:** Logging (a log group is the log group; a CUSTOM log is the log stream; an ingested log entry is the log event — metric and subscription filters have no OCI equivalent and report `Unimplemented`)
 
 ### Log Group Operations
 
@@ -1434,7 +1924,7 @@ a source cluster and detach on promote; clone-on-read on every path.
 | `PutLogEvents` | `(ctx, logGroup, streamName, events) error` |
 | `GetLogEvents` | `(ctx, input) ([]LogEvent, error)` |
 
-### Filtering and Metric Filters
+### Filtering, Metric Filters and Subscription Filters
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1442,15 +1932,109 @@ a source cluster and detach on promote; clone-on-read on every path.
 | `PutMetricFilter` | `(ctx, config) error` |
 | `DeleteMetricFilter` | `(ctx, logGroup, filterName) error` |
 | `DescribeMetricFilters` | `(ctx, logGroup) ([]MetricFilterInfo, error)` |
+| `PutSubscriptionFilter` | `(ctx, config) error` |
+| `DeleteSubscriptionFilter` | `(ctx, logGroup, filterName) error` |
+| `DescribeSubscriptionFilters` | `(ctx, logGroup) ([]SubscriptionFilterInfo, error)` |
 
-**Total: 13 operations**
+**Total: 17 operations**
+
+### OCI Logging
+
+**Optional capability:** `server/oci/logging.Extras` — OCI addresses log groups
+and logs by OCID inside a compartment, gives a log a type and a service source,
+batches ingestion, and searches with its own query language, none of which the
+portable model carries. Its value types live in `providers/oci/logging`.
+**Provider:** `providers/oci/logging` | **Wire:** `server/oci/logging`
+
+OCI publishes the service on three API surfaces, each at its own version
+prefix. They collapse onto one CloudEmu server, so `Matches` claims each
+prefix's collections exactly. A top-level `/logs` collection belongs to the
+ingestion plane alone; the control plane nests logs under their log group.
+
+| Operation | Route |
+|-----------|-------|
+| `CreateLogGroup` | `POST /20200531/logGroups` |
+| `ListLogGroups` | `GET /20200531/logGroups` |
+| `GetLogGroup` | `GET /20200531/logGroups/{logGroupId}` |
+| `UpdateLogGroup` | `PUT /20200531/logGroups/{logGroupId}` |
+| `DeleteLogGroup` | `DELETE /20200531/logGroups/{logGroupId}` |
+| `ChangeLogGroupCompartment` | `POST /20200531/logGroups/{logGroupId}/actions/changeCompartment` |
+| `CreateLog` | `POST /20200531/logGroups/{logGroupId}/logs` |
+| `ListLogs` | `GET /20200531/logGroups/{logGroupId}/logs` |
+| `GetLog` | `GET /20200531/logGroups/{logGroupId}/logs/{logId}` |
+| `UpdateLog` | `PUT /20200531/logGroups/{logGroupId}/logs/{logId}` |
+| `DeleteLog` | `DELETE /20200531/logGroups/{logGroupId}/logs/{logId}` |
+| `ChangeLogLogGroup` | `POST /20200531/logGroups/{logGroupId}/logs/{logId}/actions/changeLogGroup` |
+| `PutLogs` | `POST /20200831/logs/{logId}/actions/push` |
+| `SearchLogs` | `POST /20190909/search` |
+
+The version prefixes are the oci-go-sdk clients' `BasePath`s — `20200531` for
+`logging`, `20200831` for `loggingingestion`, `20190909` for `loggingsearch` —
+and the handler tests pin them as SDK literals rather than handler constants.
+
+`ListLogGroups` requires `compartmentId`; it, `ListLogs` and `SearchLogs`
+paginate with `limit` / `page`, returning the cursor as `opc-next-page`. A
+`page` this API never returned is rejected with `400` rather than silently
+restarting at the first page. `ListLogs` takes no `compartmentId` —
+the log group in the path fixes the compartment, as it does in real OCI — and
+narrows on `displayName`, `logType`, `sourceService`, `sourceResource` and
+`lifecycleState`. Every log group and log mutation is asynchronous in real OCI,
+so each answers `202` with an `opc-work-request-id`; the created resource's
+OCID comes back on the work request, whose `operationType` is one of the SDK's
+`OperationTypesEnum` values (`CREATE_LOG_GROUP`, `MOVE_LOG_GROUP`, `MOVE_LOG`,
+…). Ingestion and search are synchronous.
+
+When the server wires Identity, creating a log group in, or moving one into, a
+compartment that does not exist is `404 NotAuthorizedOrNotFound`, as in VCN.
+`ChangeLogGroupCompartment` reads the target from `compartmentId`, the
+`ChangeLogGroupCompartmentDetails` field. Deleting a log group that still holds
+logs is `409 IncorrectState`, as real OCI requires the group empty; the
+portable `DeleteLogGroup` is the path that cascades. A log's
+`retentionDuration` must be 30 to 180 days in 30-day steps; any other value is
+`400`. A log response carries the configured `tenancyId`.
+
+A CUSTOM log takes entries from `PutLogs` and has no service source: it carries
+a `configuration` only when the caller supplied one, never a synthesized
+`sourceType`. A SERVICE log is fed by the service its `configuration.source`
+names, so ingesting into one is refused rather than accepted and dropped, as is
+ingesting into a disabled log. Every `LogEntryBatch` must carry `source`, `type`
+and `defaultlogentrytime`, which the SDK marks mandatory; a call with a batch
+missing one is `400` naming the batch and field, and ingests nothing.
+
+Search queries are read in the form
+`search "compartmentId[/logGroupId[/logId]]" | where <field> = '<value>' [and …]
+| sort by datetime [asc|desc]`, with `*` as the wildcard and comma-separated
+search targets. The tenancy OCID addresses the root compartment, where log
+groups created without one land. Everything else is rejected naming what it tripped on rather
+than answered with an empty result set: the `summarize`, `stats`, `topN` and
+`extract` operators; `or`, `not` and parenthesised where clauses; the `>`, `<`,
+`>=`, `<=`, `=~` and `!~` operators; a field the record shape has no place for,
+including a nested payload path; a sort on anything but datetime; and a search
+target segment written as a name where OCI takes an OCID.
+
+Not emulated: `/20200531/unifiedAgentConfigurations` and
+`/20200531/logSavedSearches`, which the logging driver has no shape for. Both
+are claimed so a caller gets a `501` naming the gap rather than a bare `404`.
+A log group's retention is CloudEmu's: real OCI carries retention on the log,
+and the group holds the default its logs inherit so the portable
+`RetentionDays` has somewhere to live. Log group display names are unique per
+compartment, as in real OCI, so the same name may be used in two compartments.
+The portable driver has only a name to address a group by, so a name held in
+more than one compartment is rejected as ambiguous rather than resolved
+arbitrarily; such a group is reachable through the OCI API by OCID.
+
+A read limit is bounded before it sizes an allocation: `GetLogEvents`,
+`FilterLogEvents` and `SearchLogs` reject a negative limit and one above
+10000 with `InvalidArgument`. Subscription filters, like metric filters, are
+not an OCI Logging operation and report `Unimplemented` — OCI delivers log
+entries to another service through a Service Connector.
 
 ---
 
 ## 14. Notification
 
 **Driver interface:** `services/notification/driver/driver.go`
-**AWS:** SNS | **Azure:** Notification Hubs | **GCP:** FCM
+**AWS:** SNS | **Azure:** Notification Hubs | **GCP:** FCM | **OCI:** Notifications (ONS)
 
 ### Topic Operations
 
@@ -1476,6 +2060,106 @@ a source cluster and detach on promote; clone-on-read on every path.
 | `Publish` | `(ctx, input) (*PublishOutput, error)` |
 
 **Total: 8 operations**
+
+### OCI Notifications (ONS)
+
+**Optional capability:** `server/oci/notifications.Extras`. ONS scopes topics
+and subscriptions to a compartment, addresses both by OCID, and gates delivery
+behind a confirmation handshake, none of which the portable model carries. Its
+value types live in `providers/oci/notifications`; a driver that does not
+implement `Extras` is served `501` for every path the handler claims.
+**Provider:** `providers/oci/notifications` | **Wire:** `server/oci/notifications`
+
+| Operation | Route |
+|-----------|-------|
+| `CreateTopic` | `POST /20181201/topics` |
+| `ListTopics` | `GET /20181201/topics` |
+| `GetTopic` | `GET /20181201/topics/{topicId}` |
+| `UpdateTopic` | `PUT /20181201/topics/{topicId}` |
+| `DeleteTopic` | `DELETE /20181201/topics/{topicId}` |
+| `ChangeTopicCompartment` | `POST /20181201/topics/{topicId}/actions/changeCompartment` |
+| `PublishMessage` | `POST /20181201/topics/{topicId}/messages` |
+| `CreateSubscription` | `POST /20181201/subscriptions` |
+| `ListSubscriptions` | `GET /20181201/subscriptions` |
+| `GetSubscription` | `GET /20181201/subscriptions/{id}` |
+| `UpdateSubscription` | `PUT /20181201/subscriptions/{id}` |
+| `DeleteSubscription` | `DELETE /20181201/subscriptions/{id}` |
+| `GetConfirmSubscription` | `GET /20181201/subscriptions/{id}/confirmation` |
+| `GetUnsubscription` | `GET /20181201/subscriptions/{id}/unsubscription` |
+| `ChangeSubscriptionCompartment` | `POST /20181201/subscriptions/{id}/actions/changeCompartment` |
+| `ResendSubscriptionConfirmation` | `POST /20181201/subscriptions/{id}/resendConfirmation` |
+
+Both list routes require `compartmentId` and paginate with `limit` / `page`,
+returning the cursor as `opc-next-page`. `ListTopics` also honours `sortBy`
+(`TIMECREATED`, `LIFECYCLESTATE`) with `sortOrder` `ASC` / `DESC`, plus `id`,
+`name` and `lifecycleState` filters; an unknown sort key is rejected rather
+than answered in an arbitrary order. A page token the listing never issued is
+a `400 InvalidParameter`, not a silent restart from page one.
+`definedTags` are rejected rather than echoed back empty;
+`freeformTags` round-trip.
+
+Topic names are unique **across the tenancy**, not per compartment, so the same
+name in a second compartment is a `409`. When Identity is wired (as `serve`
+does), creating a topic or subscription, or moving either, into a compartment
+that does not exist is a `404 NotAuthorizedOrNotFound`, as for VCN.
+
+Both creates answer `201 Created`. Create, get and update of a topic or a
+subscription return the etag in the `etag` response header as well as the body,
+since that header is where the SDK reads `Etag` from. Update, delete and
+`ChangeTopicCompartment` honour an `if-match` precondition against the stored
+etag, which rotates on every mutation: a stale etag is a `412` with code
+`NoEtagMatch` and the resource is left alone. The comparison happens under the
+same lock as the write, so of several writers holding one etag exactly one
+wins. An absent `if-match` is unconditional.
+
+A single subscription (create, get, update) is ONS's `Subscription`, which
+carries the delivery policy as a JSON-encoded **string** in `deliverPolicy`. A
+list item is `SubscriptionSummary`, which carries it as an **object** in
+`deliveryPolicy`. Terraform's `oci_ons_subscription.delivery_policy` reads the
+former.
+
+Real ONS splits the control plane from the data plane **by host, not by API
+prefix**: `PublishMessage` goes to the topic's own `apiEndpoint` rather than to
+a differently-prefixed path. CloudEmu serves both on one listener, so every
+topic reports the origin the caller reached as its `apiEndpoint` and a publish
+posted there lands back on the same handler. A client that follows
+`apiEndpoint`, as the real SDKs do, needs no special casing.
+
+A subscription is created `PENDING` and receives nothing until it is confirmed.
+Real ONS mails the confirmation token to the endpoint; the emulator has no
+channel to mail it on, so a `PENDING` subscription carries its token in the
+create response, and `GET .../confirmation?token=…&protocol=…` flips it to
+`ACTIVE`. Publishing to a topic whose subscriptions are all `PENDING`
+succeeds and delivers to nobody. `.../unsubscription` takes the same token pair
+and removes the subscription. Both `token` and `protocol` are mandatory on
+these two endpoints; either missing is a `400`. The exception is
+`ORACLE_FUNCTIONS`: ONS does not ask a function to confirm, so that
+subscription is created `ACTIVE` with no token. Protocols are `EMAIL`, `SMS`, `CUSTOM_HTTPS`,
+the deprecated `HTTPS`, `SLACK`, `PAGERDUTY` and `ORACLE_FUNCTIONS`, taken
+verbatim and read back as sent; anything else, a lowercase name included, is
+rejected rather than stored unused. Only the portable `Subscribe` maps
+lowercase names and `http` / `https` onto them. The endpoint is checked against
+the protocol at create rather than at first delivery: an `EMAIL` endpoint must
+hold an `@`, and a webhook endpoint must be an `https` URL of at most 512
+characters, with no query string for `CUSTOM_HTTPS` / `HTTPS`. A delivery
+policy's `backoffRetryPolicy` must be `EXPONENTIAL` with a positive
+`maxRetryDuration`. On `UpdateTopic` a sent `description`, even an empty one,
+replaces the stored text. Message bodies are `RAW_TEXT`
+or `JSON`, declared in the `messageType` **header** as the SDK sends it (a
+`messageType` query parameter is accepted as a fallback), and are capped at
+ONS's 64 KB.
+
+`DeleteTopic` answers `204` and `ChangeTopicCompartment` answers `202`. Real
+ONS returns only an `opc-request-id` for both; CloudEmu additionally records a
+work request for each, resolvable through `server/oci/workrequest`, and returns
+its `opc-work-request-id`, which SDK clients ignore. Every subscription
+mutation is synchronous.
+
+Delivery is recorded in-memory and readable through `Deliveries`, keeping the
+most recent 100 messages per subscription; nothing is sent over a real
+transport, so delivery policies (`backoffRetryPolicy`) round-trip but never
+retry. Each publish emits `PublishedMessages` and `DeliveredMessages` under
+`oci_notification` into the topic's own compartment, keyed by `resourceId`.
 
 ---
 
@@ -1578,7 +2262,7 @@ a source cluster and detach on promote; clone-on-read on every path.
 
 A single portable interface backs every RDBMS handler. Engine selection (MySQL / PostgreSQL / Aurora / Neptune / DocumentDB / Redshift / Cloud SQL / Azure SQL / AlloyDB / …) is a field on the input config, not a separate driver.
 
-**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver — AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot` — plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config) lives in the optional `AlloyDB` capability. Because AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's, the two cannot be multiplexed on one server; the combined GCP server leaves `Drivers.AlloyDB` nil and callers inject it in place of GKE.
+**AlloyDB (GCP):** a PostgreSQL-compatible managed database served on the `alloydb.googleapis.com/v1` REST API (`server/gcp/alloydb`). It reuses the relational driver (AlloyDB clusters map to `Cluster`, instances (PRIMARY / READ_POOL / SECONDARY) to `Instance`, and cluster backups to `ClusterSnapshot`), plus the `Users` and `Databases` capabilities. AlloyDB-specific behavior (instance types, machine vCPU config, cross-region secondary clusters + promote, instance failover/restart, continuous/automated backup config) lives in the optional `AlloyDB` capability. AlloyDB's REST paths (`/v1/projects/{p}/locations/{l}/clusters…`) are identical to GKE's and Managed Kafka's. The combined GCP server mounts all three: GKE keeps cluster lists and the clusters it owns, and AlloyDB gets its unique shapes (`clusters:restore`, `:createsecondary`, `instances`, `users`, `backups`, PATCH), creates with a `clusterId` GKE doesn't hold, and items only AlloyDB owns. GKE and AlloyDB never share a cluster name: a create reusing the other's name (in any location) is 409 `ALREADY_EXISTS`. An AlloyDB list needs the `/alloydb.googleapis.com/v1/` path alias (see docs/terraform.md).
 
 ### Instance Operations
 
@@ -1623,7 +2307,7 @@ A single portable interface backs every RDBMS handler. Engine selection (MySQL /
 
 ### Subnet Groups (optional capability)
 
-DB subnet groups are an AWS concept — Azure and GCP place managed databases with
+DB subnet groups are an AWS concept. Azure and GCP place managed databases with
 vnet integration instead. The `SubnetGroups` interface is therefore kept out of
 `RelationalDB` and discovered by type assertion; drivers that do not implement it
 answer `InvalidAction`.
@@ -1638,7 +2322,7 @@ answer `InvalidAction`.
 matching the real service. Callers tearing down a VPC list subnet groups and
 match on it.
 
-### Parameter Groups (optional capability — `ParameterGroups`)
+### Parameter Groups (optional capability: `ParameterGroups`)
 
 DB and DB **cluster** parameter groups. Only user-set parameters are modeled;
 the emulator does not fabricate the hundreds of engine defaults real AWS
@@ -1656,7 +2340,7 @@ variants, so error mapping is shared.
 | `CopyDBParameterGroup` | `(ctx, source, target, description) (*ParameterGroup, error)` |
 | `CreateDBClusterParameterGroup` … `CopyDBClusterParameterGroup` | cluster-scoped analogues (7) |
 
-### Option Groups (optional capability — `OptionGroups`)
+### Option Groups (optional capability: `OptionGroups`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1670,7 +2354,7 @@ variants, so error mapping is shared.
 `DescribeOptionGroupOptions` returns a representative per-engine catalog of
 well-known option names, not AWS's exhaustive version-specific list.
 
-### Read Replicas (optional capability — `ReadReplicas`)
+### Read Replicas (optional capability: `ReadReplicas`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1680,7 +2364,7 @@ well-known option names, not AWS's exhaustive version-specific list.
 A replica inherits its source's engine/version/storage; the source tracks its
 replica IDs and the replica records its source. Promotion detaches it.
 
-### Snapshot Copy & Point-in-Time Restore (optional capability — `AdvancedRestore`)
+### Snapshot Copy & Point-in-Time Restore (optional capability: `AdvancedRestore`)
 
 | Operation | Signature |
 |-----------|-----------|
@@ -1693,7 +2377,7 @@ The emulator retains no historical timeline, so PITR clones the source's
 current spec; `RestoreTime` / `UseLatestRestorableTime` are accepted but not
 replayed.
 
-### RDS Proxy (optional capability — `DBProxies`)
+### RDS Proxy (optional capability: `DBProxies`)
 
 A proxy has a single implicit `default` target group; targets are RDS instances
 (`RDS_INSTANCE`) or clusters (`TRACKED_CLUSTER`), validated on registration.
@@ -1704,12 +2388,12 @@ A proxy has a single implicit `default` target group; targets are RDS instances
 | `RegisterDBProxyTargets` / `DeregisterDBProxyTargets` / `DescribeDBProxyTargets` | target membership (3) |
 | `DescribeDBProxyTargetGroups` | `(ctx, name) ([]ProxyTargetGroup, error)` |
 
-### Event Subscriptions (optional capability — `EventSubscriptions`)
+### Event Subscriptions (optional capability: `EventSubscriptions`)
 
 | Operation | Signature |
 |-----------|-----------|
 | `CreateEventSubscription` / `DescribeEventSubscriptions` / `ModifyEventSubscription` / `DeleteEventSubscription` | subscription CRUD (4) |
-| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)` — empty: no event timeline is retained |
+| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)`: returns the recorded event timeline (filtered by window, source and category) and a Marker |
 | `DescribeEventCategories` | `(ctx, sourceType) ([]EventCategoryGroup, error)` |
 
 ### Aurora Cluster Endpoints, Failover & Global Clusters
@@ -1720,8 +2404,8 @@ A proxy has a single implicit `default` target group; targets are RDS instances
 
 ### Metadata & Tagging
 
-- `Metadata`: `DescribeDBEngineVersions`, `DescribeOrderableDBInstanceOptions` — representative per-engine catalogs (2).
-- `Tagging`: `AddTagsToResource`, `RemoveTagsFromResource`, `ListTagsForResource` — addressed by resource ARN over the tag-bearing stores (instances, clusters, instance/cluster snapshots) (3).
+- `Metadata`: `DescribeDBEngineVersions`, `DescribeOrderableDBInstanceOptions`: representative per-engine catalogs (2).
+- `Tagging`: `AddTagsToResource`, `RemoveTagsFromResource`, `ListTagsForResource`, addressed by resource ARN over the tag-bearing stores (instances, clusters, instance/cluster snapshots) (3).
 
 ### Azure & GCP managed-SQL native sub-resources (optional capabilities)
 
@@ -1763,7 +2447,7 @@ cross-service discovery (Azure Resource Graph as `microsoft.sql/servers`,
 (including the `Microsoft.Sql/servers/elasticpools` pool namespace).
 
 **Total: 21 core operations + 109 optional across 25 type-asserted capability
-interfaces** — the 12 RDS-oriented ones (`SubnetGroups`, `ParameterGroups`,
+interfaces**: the 12 RDS-oriented ones (`SubnetGroups`, `ParameterGroups`,
 `OptionGroups`, `ReadReplicas`, `AdvancedRestore`, `DBProxies`,
 `EventSubscriptions`, `ClusterEndpoints`, `ClusterFailover`, `GlobalClusters`,
 `Metadata`, `Tagging`) plus the 13 Azure/GCP managed-SQL ones (`Databases`,
@@ -1776,10 +2460,10 @@ maps to a real resource and answers `InvalidAction` otherwise.
 
 ## 18. Kubernetes
 
-**Control plane:** AWS `eks`, Azure `aks`, GCP `gke` — cluster, node-pool, and addon / Fargate-profile / maintenance-config lifecycle, driven by the real cloud SDKs.
-**Data plane:** shared `services/kubernetes/` package — an in-memory Kubernetes API server registered by every cluster across all three providers. Kubeconfigs returned by the control plane point at `<base>/k8s/<cluster-uid>` so `client-go` and `kubectl` operate end-to-end.
+**Control plane:** AWS `eks`, Azure `aks`, GCP `gke`: cluster, node-pool, and addon / Fargate-profile / maintenance-config lifecycle, driven by the real cloud SDKs. Managed OpenShift: ROSA through the Red Hat OpenShift Cluster Manager (OCM) REST API on the AWS endpoint, and Azure Red Hat OpenShift (`Microsoft.RedHatOpenShift`).
+**Data plane:** the shared `services/kubernetes/` package, an in-memory Kubernetes API server registered by every cluster across all three providers. Kubeconfigs returned by the control plane point at `<base>/k8s/<cluster-uid>` so `client-go` and `kubectl` operate end-to-end.
 
-Each provider exposes its native control-plane API. The data plane has no portable driver — clients connect via the kubeconfig the control plane hands out, then talk standard Kubernetes REST.
+Each provider exposes its native control-plane API. The data plane has no portable driver. Clients connect via the kubeconfig the control plane hands out, then talk standard Kubernetes REST.
 
 ### AWS EKS (`providers/aws/eks`)
 
@@ -1799,7 +2483,7 @@ Operations: **21**
 | Managed Clusters | CreateOrUpdateCluster, GetCluster, UpdateClusterTags, DeleteCluster, ListClusters, ListClustersByResourceGroup, RotateClusterCertificates |
 | Agent Pools | CreateOrUpdateAgentPool, GetAgentPool, DeleteAgentPool, ListAgentPools |
 | Maintenance Configs | CreateOrUpdateMaintenanceConfig, GetMaintenanceConfig, DeleteMaintenanceConfig, ListMaintenanceConfigs |
-| Credentials | `ListClusterAdminCredentials`, `ListClusterUserCredentials`, `ListClusterMonitoringUserCredentials` — return a kubeconfig pointing at the in-memory data plane (or the `*-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired) |
+| Credentials | `ListClusterAdminCredentials`, `ListClusterUserCredentials`, `ListClusterMonitoringUserCredentials`: return a kubeconfig pointing at the in-memory data plane (or the `*-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired) |
 
 Operations: **18**
 
@@ -1813,35 +2497,58 @@ Operations: **18**
 
 Operations: **26**
 
+### ROSA: OpenShift Cluster Manager (`providers/openshift/ocm`)
+
+Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulator works. Only `cloudemu serve` wires it; `awsserver.NewFromProvider` does not, the same as the Kubernetes data plane.
+
+| Resource | Operations |
+|----------|-----------|
+| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`) |
+| Clusters | CreateCluster, ListClusters, DescribeCluster, DeleteCluster |
+| Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |
+
+Operations: **6**
+
+### Azure Red Hat OpenShift (`providers/azure/aro`)
+
+| Resource | Operations |
+|----------|-----------|
+| OpenShift Clusters | CreateOrUpdateCluster, GetCluster, DeleteCluster, ListClustersByResourceGroup, ListClusters |
+| Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (static kubeadmin placeholder) |
+
+Operations: **7**
+
+An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. Vanilla EKS/AKS/GKE clusters never serve those groups.
+
 ### Data plane (`services/kubernetes/`)
 
-Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally — kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
+Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
 
 **Real `kubectl` works end-to-end**, not just `client-go`: the server decodes the **protobuf** request bodies kubectl sends on writes (it accepts protobuf and replies JSON, which kubectl's `Accept` allows), and serves an **OpenAPI v3** discovery document (plus a protobuf **v2** for the legacy path) carrying every served GVK so `kubectl apply` validation passes. Verified against `kubectl` v1.36 across all three providers: `create/apply/scale/set image/patch/rollout/delete`, `get` with short names (`pvc`, `hpa`, `sts`, …), and cascade teardown.
 
-It behaves like a tiny always-converged cluster (minikube-like) rather than a bare object store: a **synchronous reconcile engine** runs on every write — there are no controller goroutines, so results are immediate and deterministic. Controllers materialize Running Pods, Services get Endpoints, PVCs bind, Jobs complete.
+It behaves like a tiny always-converged cluster (minikube-like) rather than a bare object store: a **synchronous reconcile engine** runs on every write. There are no controller goroutines, so results are immediate and deterministic. Controllers materialize Running Pods, Services get Endpoints, PVCs bind, Jobs complete.
 
-**Discovery** is derived from the resource registry (`registeredResources()`), so `/api`, `/apis`, and every `/apis/<group>/<version>` list exactly the resources the server serves — discovery can't promise a kind that 404s.
+**Discovery** is derived from the resource registry (`registeredResources()`), so `/api`, `/apis`, and every `/apis/<group>/<version>` list exactly the resources the server serves, so discovery never advertises a kind that 404s.
 
-**Core (`core/v1`)**: Namespace, ConfigMap, Secret (StringData merged into Data), ServiceAccount (`default` auto-created per namespace), Pod (driven **Running** with a synthetic Pod IP — a directly-created Pod with a terminal phase is preserved), Service (ClusterIP from 10.96.0.0/12, immutable on update), Endpoints (get/list/watch only — auto-managed per Service), PersistentVolumeClaim (→ Bound), PersistentVolume (→ Available), Node, Event, ResourceQuota, LimitRange.
+**Core (`core/v1`)**: Namespace, ConfigMap, Secret (StringData merged into Data), ServiceAccount (`default` auto-created per namespace), Pod (driven **Running** with a synthetic Pod IP; a directly-created Pod with a terminal phase is preserved), Service (ClusterIP from 10.96.0.0/12, immutable on update), Endpoints (get/list/watch only, managed automatically per Service), PersistentVolumeClaim (→ Bound), PersistentVolume (→ Available), Node, Event, ResourceQuota, LimitRange.
 
-**Workload controllers (`apps/v1`)**: Deployment, ReplicaSet, StatefulSet (stable `-0..-N` names + one Bound PVC per `volumeClaimTemplate`), DaemonSet (one Pod per node whose labels satisfy the template `nodeSelector` — zero Pods when it doesn't match the synthetic node). A **Deployment interposes a ReplicaSet** per pod-template revision (Deployment→RS→Pod, matching real topology), and a template change creates a new ReplicaSet and deletes the old one outright — an instantaneous swap (no `revisionHistoryLimit`, no `kubectl rollout undo`, no surge/unavailable pacing). All materialize Running Pods owned via `ownerReferences`; deleting a controller cascade-deletes the chain and drains Endpoints. Deployments/StatefulSets expose **`/scale`** and **`/status`** subresources. CronJob scheduling is driven explicitly via `TickCronJobs()` (no background timer), which performs real due-evaluation against the cluster clock: it parses the standard 5-field `spec.schedule` (`*`, `*/n`, lists, `a-b` ranges) and materializes a Job only when a scheduled time falls in `(status.lastScheduleTime, now]` — advancing `lastScheduleTime` to the fired slot so re-ticking the same instant never double-creates — and honors `concurrencyPolicy` (`Forbid`/`Replace`/`Allow`) and `startingDeadlineSeconds`.
+**Workload controllers (`apps/v1`)**: Deployment, ReplicaSet, StatefulSet (stable `-0..-N` names + one Bound PVC per `volumeClaimTemplate`), DaemonSet (one Pod per node whose labels satisfy the template `nodeSelector` **and whose taints the pod tolerates**; zero Pods when nothing matches; under multi-node it fans out one Pod per matching+tolerated node, e.g. kube-proxy on all N). A **Deployment interposes a ReplicaSet** per pod-template revision (Deployment→RS→Pod, matching real topology), and a template change creates a new ReplicaSet and deletes the old one outright, an instant swap (no `revisionHistoryLimit`, no `kubectl rollout undo`, no surge/unavailable pacing). All materialize Running Pods owned via `ownerReferences`; deleting a controller cascade-deletes the chain and drains Endpoints. Deployments/StatefulSets expose **`/scale`** and **`/status`** subresources. CronJob scheduling fires on the wall-clock progression ticker when `--k8s-progression` is running, and via `TickCronJobs()` on the deterministic/test path; either way it performs real due-evaluation against the cluster clock: it parses the standard 5-field `spec.schedule` (`*`, `*/n`, lists, `a-b` ranges) and materializes a Job only when a scheduled time falls in `(status.lastScheduleTime, now]`. It advances `lastScheduleTime` to the fired slot, so re-ticking the same instant never creates a second Job, and it honors `concurrencyPolicy` (`Forbid`/`Replace`/`Allow`) and `startingDeadlineSeconds`.
 
 **Other groups** (registry-backed CRUD + list/watch/patch/delete): `batch/v1` Job (→ Succeeded Pods) / CronJob; `networking.k8s.io/v1` Ingress (→ load-balancer IP) / IngressClass / NetworkPolicy; `rbac.authorization.k8s.io/v1` Role / RoleBinding / ClusterRole / ClusterRoleBinding; `storage.k8s.io/v1` StorageClass; `autoscaling/v2` HorizontalPodAutoscaler; `discovery.k8s.io/v1` EndpointSlice; `policy/v1` PodDisruptionBudget; `apiextensions.k8s.io/v1` CustomResourceDefinition; `admissionregistration.k8s.io/v1` Mutating/ValidatingWebhookConfiguration.
 
-**Custom resources (CRDs)**: creating a `CustomResourceDefinition` dynamically materializes a servable store for every served version — the custom-resource kind is then served by the generic handler (CRUD/list/watch/`/status`) and advertised in discovery immediately; the CRD is marked `Established`. Deleting the CRD deregisters the kind and cascade-deletes its custom resources — including when the CRD carries a finalizer, in which case teardown runs once the last finalizer drains. Structural schema validation of CRs is a documented simplification (accept-and-store).
+**Custom resources (CRDs)**: creating a `CustomResourceDefinition` dynamically materializes a servable store for every served version. The custom-resource kind is then served by the generic handler (CRUD/list/watch/`/status`) and advertised in discovery immediately; the CRD is marked `Established`. Deleting the CRD deregisters the kind and cascade-deletes its custom resources, including when the CRD carries a finalizer, in which case teardown runs once the last finalizer drains. Structural schema validation of CRs is a documented simplification (accept-and-store).
 
-**Selectors & pagination**: label selectors on list; field selectors for `metadata.name` / `metadata.namespace`, Pod `status.phase` / `spec.nodeName`, and Event fields (`involvedObject.name/namespace/kind/uid`, `reason`, `type`). List responses honor **`?limit=&continue=`** chunked pagination across the registry and typed list paths: the `metadata.continue` token is key-anchored (it encodes the last object's `namespace/name`), so an insert or delete before that key cannot skip or duplicate later items under concurrent mutation, and a malformed token returns `410 Gone` (reason `Expired`) per client-go's pager contract. A well-formed token whose key was since deleted resumes gracefully at the next greater key rather than `410`-ing on a compacted resourceVersion — strictly more forgiving than upstream.
+**Selectors & pagination**: label selectors on list; field selectors for `metadata.name` / `metadata.namespace`, Pod `status.phase` / `spec.nodeName`, and Event fields (`involvedObject.name/namespace/kind/uid`, `reason`, `type`). List responses honor **`?limit=&continue=`** chunked pagination across the registry and typed list paths: the `metadata.continue` token is key-anchored (it encodes the last object's `namespace/name`), so an insert or delete before that key cannot skip or duplicate later items under concurrent mutation, and a malformed token returns `410 Gone` (reason `Expired`) per client-go's pager contract. A well-formed token whose key was since deleted resumes gracefully at the next greater key rather than `410`-ing on a compacted resourceVersion, which is more forgiving than upstream.
 
-**Patch & server-side apply**: JSON-merge-patch, JSONPatch (RFC 6902), and strategic-merge-patch (real strategic merge against the typed struct for core/apps kinds, so `kubectl set image` merges the container list by name). **Server-side apply** (`application/apply-patch+yaml`) tracks per-`fieldManager` field ownership in `metadata.managedFields`; an apply that changes a field owned by another manager returns **409 Conflict** unless `?force=true` (which transfers ownership), and an owner re-applying the same value is a no-op. A re-apply by the same manager that omits a field it previously owned removes that field, unless another manager also owns it. Plain PUT/PATCH updates record an `Update`-operation `managedFields` entry for their `fieldManager` (defaulted from the User-Agent when absent), taking or sharing ownership rather than conflicting (only Apply-vs-Apply is a 409). Ownership is tracked at leaf granularity (map keys / whole arrays) — per-element list merging is not modeled, a documented subset of upstream SSA.
+**Patch & server-side apply**: JSON-merge-patch, JSONPatch (RFC 6902), and strategic-merge-patch (real strategic merge against the typed struct for core/apps kinds, so `kubectl set image` merges the container list by name). **Server-side apply** (`application/apply-patch+yaml`) tracks per-`fieldManager` field ownership in `metadata.managedFields`; an apply that changes a field owned by another manager returns **409 Conflict** unless `?force=true` (which transfers ownership), and an owner re-applying the same value is a no-op. A re-apply by the same manager that omits a field it previously owned removes that field, unless another manager also owns it. Plain PUT/PATCH updates record an `Update`-operation `managedFields` entry for their `fieldManager` (defaulted from the User-Agent when absent), taking or sharing ownership rather than conflicting (only Apply-vs-Apply is a 409). Ownership is tracked at leaf granularity (map keys / whole arrays). Per-element list merging is not modeled; this is a documented subset of upstream SSA.
 
-**Dry-run**: writes with `?dryRun=All` (`kubectl apply|create|delete --dry-run=server`) run validation, defaulting, and quota admission (a create against an at-limit namespace returns the same `403` a real create would), echo the object the server would store, and persist nothing — no resourceVersion bump, reconcile, quota reservation, or watch event.
+**Dry-run**: writes with `?dryRun=All` (`kubectl apply|create|delete --dry-run=server`) run validation, defaulting, and quota admission (a create against an at-limit namespace returns the same `403` a real create would), echo the object the server would store, and persist nothing: no resourceVersion bump, reconcile, quota reservation, or watch event.
 
-**Finalizers**: an object carrying `metadata.finalizers` goes **Terminating** on delete (`deletionTimestamp` stamped, object retained) and is removed only when the last finalizer is cleared via update/patch — on the registry path and typed Namespace/Pod. Finalizers are also honored during cascade: a finalizer-bearing child reached by owner garbage-collection or namespace teardown goes Terminating rather than being reaped, until its finalizers drain. The server-owned `deletionTimestamp` survives a merge-patch — an RFC-7396 `null` cannot resurrect a Terminating object.
+**Finalizers**: an object carrying `metadata.finalizers` goes **Terminating** on delete (`deletionTimestamp` stamped, object retained) and is removed only when the last finalizer is cleared via update/patch, on both the registry path and typed Namespace/Pod. Finalizers are also honored during cascade: a finalizer-bearing child reached by owner garbage-collection or namespace teardown goes Terminating rather than being reaped, until its finalizers drain. The server-owned `deletionTimestamp` survives a merge-patch; an RFC-7396 `null` cannot resurrect a Terminating object.
 
-**Pod subresources**: `pods/{name}/log` returns synthetic container output; `exec`/`attach`/`portforward` return a typed `501` (they need a streaming protocol upgrade the emulator doesn't implement); `pods/{name}/eviction` honors PodDisruptionBudgets.
+**Pod subresources**: `pods/{name}/log` returns synthetic container output; `exec` and `attach` complete the WebSocket streaming upgrade (`v5.channel.k8s.io`, plus v4 and the base protocols) and run a deterministic synthetic session: a self-describing banner on stdout (exec also echoes the requested command) followed by a Success `Status` on the error channel (exit 0). There is no real container runtime, so no command actually runs and nothing is written to disk; a non-WebSocket (SPDY-only) client still gets a clean typed `Status`. `portforward` still returns a typed `501` (deferred). `pods/{name}/eviction` honors PodDisruptionBudgets.
 
-**Metrics & autoscaling**: `metrics.k8s.io/v1beta1` (`kubectl top`) serves synthetic Pod/Node metrics from the live pods + synthetic node; a HorizontalPodAutoscaler reconcile drives its target Deployment on a Resource CPU `averageUtilization` metric — sampling the target Pods' CPU from that metrics source and applying the real HPA ratio `desiredReplicas = ceil(currentReplicas × currentUtilization ÷ targetUtilization)`, clamped into `[minReplicas, maxReplicas]` — and falls back to a plain min/max clamp when no CPU metric is configured or the target Pods declare no CPU request, reporting `currentReplicas`/`desiredReplicas`/`currentMetrics` on status.
+**Metrics & autoscaling**: `metrics.k8s.io/v1beta1` (`kubectl top`) serves synthetic Pod/Node metrics from the live pods + synthetic node; a HorizontalPodAutoscaler reconcile drives its target Deployment on a Resource CPU `averageUtilization` metric. It samples the target Pods' CPU from that metrics source and applying the real HPA ratio `desiredReplicas = ceil(currentReplicas × currentUtilization ÷ targetUtilization)`, clamped into `[minReplicas, maxReplicas]`. It falls back to a plain min/max clamp when no CPU metric is configured or the target Pods declare no CPU request, reporting `currentReplicas`/`desiredReplicas`/`currentMetrics` on status.
 
 **Policy enforcement**: object-count **ResourceQuota** is enforced on create (403 over limit) and on server-side dry-run; `status.used` is updated on create and recomputed from the live count on delete (it tracks the live object count rather than climbing monotonically); **LimitRange** applies container defaults and min/max validation on pod create; **PodDisruptionBudget** gates `pods/eviction` (429 when eviction would violate the budget); **RBAC** is queryable via `authorization.k8s.io/v1` SubjectAccessReview (evaluated against stored Roles/ClusterRoles + bindings); **NetworkPolicy** is queryable via an in-process evaluation (no live traffic).
 
@@ -1851,17 +2558,27 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 
 **Deterministic time**: every data-plane timestamp (creationTimestamp, pod start/conditions, managedFields) is sourced from an injectable clock (`APIServer.SetClock`); a `config.FakeClock` makes them fully deterministic for tests.
 
-**Watch streaming**: each list endpoint accepts `?watch=true` and upgrades to a `Transfer-Encoding: chunked` JSON event stream (`{"type":"ADDED|MODIFIED|DELETED","object":{...}}`). Initial state replays as ADDED events on subscribe, and the request's `labelSelector`/`fieldSelector` filters both the initial snapshot and live events, so `client-go` `Informer` / `SharedIndexInformer` machinery (operator-sdk, Helm, ArgoCD, …) — including selective informers — just works. A fresh cluster bootstraps a synthetic Ready node (`cloudemu-node-0`), and each selector Service's endpoints are mirrored into a `discovery.k8s.io` **EndpointSlice** so EndpointSlice-mode consumers see the same backends as the `Endpoints` object.
+**Persistence**: the data plane is part of the standalone server's [snapshot surface](persistence.md#kubernetes-data-plane). Every cluster's state (namespaces, pods, deployments, services/endpoints, all registry kinds, and CRDs + custom resources) is captured keyed by cluster UID, so a `--persist` stop/start or a crash restores each cluster under the same `/k8s/<uid>` endpoint with a pre-restart kubeconfig still valid. A watch open across the restart relists rather than resuming (no cross-restart event history).
 
-**Cascade**: deleting a Namespace or an owning controller publishes DELETED events for every child resource (garbage collection follows `ownerReferences`) — finalizer-bearing children instead go Terminating (MODIFIED) until drained.
+**Watch streaming**: each list endpoint accepts `?watch=true` and upgrades to a `Transfer-Encoding: chunked` JSON event stream (`{"type":"ADDED|MODIFIED|DELETED","object":{...}}`). Initial state replays as ADDED events on subscribe, and the request's `labelSelector`/`fieldSelector` filters both the initial snapshot and live events, so `client-go` `Informer` / `SharedIndexInformer` machinery (operator-sdk, Helm, ArgoCD, …) works, including selective informers. A fresh cluster bootstraps a synthetic Ready node (`cloudemu-node-0`), and each selector Service's endpoints are mirrored into a `discovery.k8s.io` **EndpointSlice** so EndpointSlice-mode consumers see the same backends as the `Endpoints` object.
 
-**Emulation boundaries** (deliberate simplifications, not gaps): there is no real kubelet — Pods are driven Running synthetically and `pods/log` is synthetic while `exec`/`attach`/`portforward` return a typed 501; no real scheduling beyond the single synthetic node (DaemonSet `nodeSelector` is honored, but affinity/taints/resource-fit are not); admission webhooks make outbound calls only when explicitly enabled (off by default to stay zero-network); server-side apply tracks ownership at leaf granularity (no per-element list merge); NetworkPolicy and RBAC are **queryable** (SubjectAccessReview / EvaluateNetworkPolicy) rather than request-time-enforced, since the emulator has no packet path or authenticated identity; CronJob has no wall-clock timer (schedules are evaluated only when `TickCronJobs` is called) and supports only the standard 5-field cron syntax (nonstandard `@`-macros, `L`/`W`/`#`/`?` characters, and seconds/year fields are rejected); rollouts converge instantly (no surge/unavailable pacing, minimal revision history); and OpenAPI is served cluster-independently, so CRD schemas aren't published there (custom resources still work via discovery).
+**Cascade**: deleting a Namespace or an owning controller publishes DELETED events for every child resource (garbage collection follows `ownerReferences`). Finalizer-bearing children instead go Terminating (MODIFIED) until drained.
+
+**`kubectl` display fidelity**: list/get endpoints honor server-side **Table** printing (`Accept: application/json;as=Table;g=meta.k8s.io;v=v1`), returning a `meta.k8s.io/v1 Table` with the real per-kind columns, so `kubectl get pods/deployments/services/nodes/...` shows READY/STATUS/UP-TO-DATE/AVAILABLE/etc. (plus `-o wide` extras) instead of raw JSON, and unknown kinds fall back to NAME/AGE. Every list also carries a collection-level `resourceVersion` (a single monotonic cluster counter), so `client-go` reflectors and `kubectl rollout status` complete their List→Watch handshake rather than hanging.
+
+**Events**: controllers emit standard `core/v1` Events during reconcile: `ScalingReplicaSet` (Deployment, on an actual replica-count change), `SuccessfulCreate` (ReplicaSet/StatefulSet/DaemonSet/Job/CronJob pods), `Scheduled` (Pod placement), `Started`/`Completed`. They are deduplicated by `(involvedObject, reason, message, type)` with a rolling `count`, so `kubectl describe` and `kubectl get events` show real activity. The synthetic node reports a Ready condition, capacity/allocatable, and a `coordination.k8s.io` **Lease** in `kube-node-lease`.
+
+**Opt-in Pod lifecycle progression**: by default Pods are driven straight to Running (deterministic, no kubelet). Enabling `APIServer.SetLifecycleProgression(true)`, or running `cloudemu serve --k8s-progression` (env `CLOUDEMU_K8S_PROGRESSION`), instead starts each Pod `Pending` and advances it `Pending → ContainerCreating → Running` (and `→ Terminating` on delete) on a logical clock, emitting the kubelet Event sequence at each step. In tests the transitions are driven explicitly via `Tick()` (fully deterministic under `FakeClock`); a live `cloudemu serve` runs a real-time ticker (`--k8s-progression-interval`, default 1s) so Pods visibly progress.
+
+**Scheduling** is a real filter-then-score scheduler, not a single fixed node. It defaults to one synthetic node (`cloudemu-node-0`, instant-Running), and `cloudemu serve --k8s-nodes N` (opt-in) seeds N nodes: 1 control-plane node carrying a `node-role.kubernetes.io/control-plane:NoSchedule` taint plus workers. Placement honors `spec.nodeName`, `nodeSelector`, taints/tolerations (`NoSchedule`/`NoExecute` at schedule time), resource requests-vs-allocatable fit, **required and preferred node affinity**, inter-pod **affinity/anti-affinity** by `topologyKey`, and **topology spread** constraints, with **scoring** by preferred node/pod-(anti)affinity weights and topology-spread skew minimization (no resource-utilization bin-packing). An unplaceable Pod stays `Pending` with `PodScheduled=False`/`Unschedulable` and a `FailedScheduling` event. The seed count is set at startup, but **nodes can be added or removed at runtime**: adding a node reschedules Pending Pods and re-fans DaemonSets, and removing one evacuates and reschedules the Pods bound to it.
+
+**Emulation boundaries** (deliberate simplifications, not gaps): there is no real kubelet. Pods are driven Running synthetically (or through the opt-in staged progression above), `pods/log` is synthetic, and `exec`/`attach` serve a deterministic synthetic WebSocket session (banner + Success, exit 0) rather than executing anything in a real container while `pods/portforward` returns a typed 501; live `NoExecute` taint **eviction** follows the taint-eviction controller (an untolerated Pod is deleted when the taint is added, a Pod with `tolerationSeconds` after that window on the cluster clock, removing the taint cancels it, and `DefaultTolerationSeconds` adds the 300s not-ready/unreachable tolerations), though the emulator never produces not-ready/unreachable taints itself; admission webhooks make outbound calls only when explicitly enabled (off by default to stay zero-network); server-side apply tracks ownership at leaf granularity (no per-element list merge); NetworkPolicy and RBAC are **queryable** (SubjectAccessReview / EvaluateNetworkPolicy) rather than request-time-enforced, since the emulator has no packet path or authenticated identity; CronJob schedules are evaluated by a ticker (on a wall-clock interval when the opt-in progression ticker is running with `--k8s-progression`, or explicitly via `TickCronJobs` in tests) and support only the standard 5-field cron syntax (nonstandard `@`-macros, `L`/`W`/`#`/`?` characters, and seconds/year fields are rejected); rollouts converge instantly (no surge/unavailable pacing, minimal revision history); and OpenAPI is served cluster-independently, so CRD schemas aren't published there (custom resources still work via discovery).
 
 ---
 
 ## 19. Resource Discovery
 
-**Engine:** `services/resourcediscovery/` — a cross-service inventory engine that walks the Compute, Networking, Storage, Database, Serverless, Databricks, Kubernetes, and Relational Database drivers of any provider and returns a normalized `Resource` view (provider, service, type, ID, ARN/URN, region, tags, created-at). Auto-wired by every provider factory and exposed as `Provider.ResourceDiscovery`.
+**Engine:** `services/resourcediscovery/`, a cross-service inventory engine that walks the Compute, Networking, Storage, Database, Serverless, Databricks, Kubernetes, and Relational Database drivers of any provider and returns a normalized `Resource` view (provider, service, type, ID, ARN/URN, region, tags, created-at). Auto-wired by every provider factory and exposed as `Provider.ResourceDiscovery`.
 
 **SDK-compat handlers:** AWS Resource Explorer Two + Resource Groups Tagging API, Azure Resource Graph, and GCP Cloud Asset Inventory. All three sit on top of the same engine, so a tag written through any one path is visible through the others.
 
@@ -1874,7 +2591,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 | `storage/Bucket` | `storage:bucket` | `microsoft.storage/storageaccounts` | `storage.googleapis.com/Bucket` |
 | `database/Table` | `database:table` | `microsoft.documentdb/databaseaccounts` | `firestore.googleapis.com/Database` |
 | `serverless/Function` | `serverless:function` | `microsoft.web/sites` | `cloudfunctions.googleapis.com/Function` |
-| `databricks/Workspace` | — | `microsoft.databricks/workspaces` | — |
+| `databricks/Workspace` | - | `microsoft.databricks/workspaces` | - |
 | `kubernetes/Cluster` | `kubernetes:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
 | `kubernetes/NodeGroup` | `kubernetes:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
 
@@ -1888,20 +2605,20 @@ Relational databases follow the same pattern via a `RelationalDatabases` adapter
 |-----------|-----------|
 | `New` | `(provider, accountID, region string, drivers *Drivers) *Engine` |
 | `ListAll` | `(ctx) ([]Resource, error)` |
-| `List` | `(ctx, Query) ([]Resource, error)` — filter by `Services`, `Type`, `Region`, `Tags` |
+| `List` | `(ctx, Query) ([]Resource, error)`: filter by `Services`, `Type`, `Region`, `Tags` |
 | `SearchByTag` | `(ctx, key, value string) ([]Resource, error)` |
 | `GetTagKeys` | `(ctx) ([]string, error)` |
 | `GetTagValues` | `(ctx, key string) ([]string, error)` |
 | `TagResourceByARN` | `(ctx, arn string, tags map[string]string) error` |
 | `UntagResourceByARN` | `(ctx, arn string, keys []string) error` |
 
-### AWS — Resource Explorer 2 (`server/aws/resourceexplorer2`)
+### AWS: Resource Explorer 2 (`server/aws/resourceexplorer2`)
 
 | Operation | Notes |
 |-----------|-------|
 | `Search` | Free-text + filter expression over the unified inventory; returns ARN, resource type, region, owning account, tags |
 
-### AWS — Resource Groups Tagging API (`server/aws/resourcegroupstaggingapi`)
+### AWS: Resource Groups Tagging API (`server/aws/resourcegroupstaggingapi`)
 
 | Operation | Notes |
 |-----------|-------|
@@ -1911,11 +2628,11 @@ Relational databases follow the same pattern via a `RelationalDatabases` adapter
 | `GetTagKeys` | All tag keys across the inventory |
 | `GetTagValues` | All values for a given tag key |
 
-### Azure — Resource Graph (`server/azure/resourcegraph`)
+### Azure: Resource Graph (`server/azure/resourcegraph`)
 
 | Operation | Notes |
 |-----------|-------|
-| `Resources` | `POST /providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01` — KQL-shaped query over the unified inventory; supports `subscriptions[]` scoping and `$top`/`$skipToken` pagination |
+| `Resources` | `POST /providers/Microsoft.ResourceGraph/resources?api-version=2022-10-01`: KQL-shaped query over the unified inventory; supports `subscriptions[]` scoping and `$top`/`$skipToken` pagination |
 
 **Cost-discovery field projection.** Each row projects the `sku` (name/tier/capacity)
 and `properties` a real discoverer prices on, per Azure type:
@@ -1945,18 +2662,18 @@ Fields are seeded through the portable driver configs (`VolumeConfig.IOPS/Throug
 discovery capabilities, and the optional `BucketAttributes` / `TableAttributes` capabilities
 that enrich storage accounts and Cosmos DB) so a value set at create time round-trips over
 the real `armresourcegraph` SDK. Storage/Cosmos/serverfarms follow the established discovery
-patterns — optional type-asserted capabilities (like networking's `NetworkInterfaces`) for
+patterns: optional type-asserted capabilities (like networking's `NetworkInterfaces`) for
 per-resource enrichment, and provider-projected discovery adapters (like the relational-DB
 and Kubernetes walkers) for the net-new plan/scale-set resources.
 
-### GCP — Cloud Asset Inventory (`server/gcp/cloudasset`)
+### GCP: Cloud Asset Inventory (`server/gcp/cloudasset`)
 
 | Resource | Operations |
 |----------|-----------|
-| Assets | `assets.list` (filter by `assetTypes[]`), `searchAllResources` (query string + asset-type filter), `searchAllIamPolicies` (returns empty — out of scope) |
-| Export | `exportAssets` — synchronous, returns an `Operation` with inline results |
+| Assets | `assets.list` (filter by `assetTypes[]`), `searchAllResources` (query string + asset-type filter), `searchAllIamPolicies` (returns empty: out of scope) |
+| Export | `exportAssets`: synchronous, returns an `Operation` with inline results |
 | Feeds | `feeds.create`, `feeds.list`, `feeds.get`, `feeds.patch`, `feeds.delete` |
-| Operations | `operations.get` — fetches cached `exportAssets` results |
+| Operations | `operations.get`: fetches cached `exportAssets` results |
 | Batch | `batchGetAssetsHistory` |
 
 Operations: **Engine 8** + **AWS Resource Explorer 1** + **AWS Resource Groups Tagging 5** + **Azure Resource Graph 1** + **GCP Cloud Asset 11** = **26**
@@ -1966,7 +2683,7 @@ Operations: **Engine 8** + **AWS Resource Explorer 1** + **AWS Resource Groups T
 ## 20. Generative AI
 
 **Driver interface:** `services/bedrock/driver/driver.go`
-**AWS:** `bedrock` (+ `bedrock-runtime`) | **Azure:** — | **GCP:** —
+**AWS:** `bedrock` (+ `bedrock-runtime`) | **Azure:** none | **GCP:** none
 
 AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime` clients against the in-memory backend.
 
@@ -1974,8 +2691,17 @@ AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime
 
 | Operation | Signature |
 |-----------|-----------|
-| `ListFoundationModels` | `(ctx) ([]FoundationModel, error)` |
+| `ListFoundationModels` | `(ctx, FoundationModelFilter) ([]FoundationModel, error)` |
 | `GetFoundationModel` | `(ctx, modelID) (*FoundationModel, error)` |
+
+### Inference Profile Operations
+
+| Operation | Signature |
+|-----------|-----------|
+| `CreateInferenceProfile` | `(ctx, InferenceProfileConfig) (*InferenceProfile, error)` |
+| `GetInferenceProfile` | `(ctx, identifier) (*InferenceProfile, error)` |
+| `ListInferenceProfiles` | `(ctx, typeEquals) ([]InferenceProfile, error)` |
+| `DeleteInferenceProfile` | `(ctx, identifier) error` |
 
 ### Model Customization Operations
 
@@ -2034,9 +2760,9 @@ AWS-only. Backs the real `aws-sdk-go-v2/service/bedrock` and `.../bedrockruntime
 ## 21. Databricks
 
 **Driver interfaces:** `services/databricks/driver/driver.go` (control plane), `services/databricks/driver/dataplane.go` (data plane)
-**AWS:** — | **Azure:** `databricks` | **GCP:** —
+**AWS:** none | **Azure:** `databricks` | **GCP:** none
 
-Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints, SCIM identity, Unity Catalog) have no portable Go API — see [sdk-server.md](sdk-server.md).
+Azure-only. The control plane backs the real `armdatabricks` SDK; the data plane backs the real `databricks-sdk-go` WorkspaceClient. The SDK-compat-only workspace families (secrets, tokens, git credentials, repos, DBFS, workspace files, SQL warehouses, pipelines, serving endpoints, SCIM identity, Unity Catalog) have no portable Go API; see [sdk-server.md](sdk-server.md).
 
 ### Workspace Operations (control plane)
 
@@ -2068,7 +2794,7 @@ The rest of the `Microsoft.Databricks` ARM surface beyond workspaces
 (access connectors and peerings persist and are listed/described; a
 system-assigned access-connector identity gets synthesized principal/tenant
 IDs; a created peering springs to `Connected`/`Succeeded`), but the underlying
-Azure networking side effects are **not** simulated — a private-endpoint
+Azure networking side effects are **not** simulated. A private-endpoint
 connection stores its approval state without a real private endpoint on the
 platform side, private-link resources and outbound-dependency endpoints are a
 synthesized (workspace-scoped) catalog rather than a live probe, and a VNet
@@ -2162,35 +2888,44 @@ static catalog of the RBAC operations the namespace exposes.
 
 ## 22. Machine Learning
 
-### AWS — SageMaker AI
+### AWS: SageMaker AI
 
 **Driver interface:** `services/sagemaker/driver/driver.go` (control plane + `Runtime`)
 
 The control plane speaks awsJson1_1 (`X-Amz-Target: SageMaker.*`); the runtime speaks
-restJson1 (`POST /endpoints/{name}/invocations`). Asynchronous jobs complete synchronously
-to a terminal state so Describe/List are deterministic. Auto-metrics → CloudWatch via
-`SetMonitoring`.
+restJson1 (`POST /endpoints/{name}/invocations`). Jobs complete synchronously to a terminal
+state (with per-stage times in `SecondaryStatusTransitions`) so Describe/List are
+deterministic; with `--async-settle` jobs, endpoints, clusters and notebook updates pass
+through their real intermediate states as the clock advances. Invocation, job-utilization
+and pipeline metrics (nominal values) → CloudWatch via `SetMonitoring`, and state-change events
+(`aws.sagemaker`) → the default EventBridge bus.
 
 | Family | Resources / Operations |
 |--------|------------------------|
-| Jobs | Training, Processing, Transform, HyperParameterTuning, AutoML (V2), Labeling, Compilation — each Create/Describe/List/Stop |
-| Inference | Model, EndpointConfig, Endpoint (+ UpdateEndpoint, UpdateEndpointWeightsAndCapacities), InferenceComponent |
-| Runtime | InvokeEndpoint, InvokeEndpointAsync (sagemaker-runtime) |
-| Model Registry | ModelPackageGroup, ModelPackage (versioned, approval status) |
-| Studio | Domain, UserProfile, Space, App |
-| Notebooks | NotebookInstance (+ Start/Stop), NotebookInstanceLifecycleConfig, CodeRepository |
-| Clusters | HyperPod Cluster (+ ListClusterNodes / DescribeClusterNode) |
+| Jobs | Training, Processing, Transform, HyperParameterTuning, AutoML (V2), Labeling, Compilation: each Create/Describe/List/Stop; Describe echoes the create request |
+| Inference | Model, EndpointConfig, Endpoint (real `ProductionVariants`, Creating/Updating states, UpdateEndpoint, UpdateEndpointWeightsAndCapacities), InferenceComponent |
+| Runtime | InvokeEndpoint (Content-Type/Accept/TargetVariant), InvokeEndpointAsync (sagemaker-runtime) |
+| Model Registry | ModelPackageGroup (+ resource policy), ModelPackage (versioned, approval status), BatchDescribeModelPackage |
+| Studio | Domain, UserProfile, Space, App, custom Images (+ versions), AppImageConfig |
+| Notebooks | NotebookInstance (+ Start/Stop/Update), NotebookInstanceLifecycleConfig (+ Update), CodeRepository |
+| Clusters | HyperPod Cluster (+ UpdateCluster, instance-group counts and status, ListClusterNodes / DescribeClusterNode) |
 | Feature Store | FeatureGroup + online-store runtime (PutRecord / GetRecord / DeleteRecord) |
-| Pipelines | Pipeline (+ executions), Experiment, Trial |
+| Pipelines | Pipeline (+ executions), Experiment, Trial, TrialComponent (+ trial associations) |
+| ML Lineage | Artifact, Action, Context, Associations, QueryLineage |
+| Model Monitor | Data/Model-quality, bias and explainability job definitions, MonitoringSchedule (+ lazily generated executions), monitoring alerts |
+| Projects | Project (Service Catalog provisioning) |
+| Workforce | Workforce, Workteam |
+| Search | Search, GetSearchSuggestions |
 | Tagging | AddTags / ListTags / DeleteTags |
 
-SDK-compat HTTP coverage spans every family above, round-tripped against the real
-`aws-sdk-go-v2/service/sagemaker`, `sagemakerruntime` and `sagemakerfeaturestoreruntime`
-clients. **Total: 121 operations.**
+List operations accept the real filter, sort and `MaxResults`/`NextToken` inputs (default
+page size 10, maximum 100). SDK-compat HTTP coverage spans every family above, round-tripped
+against the real `aws-sdk-go-v2/service/sagemaker`, `sagemakerruntime` and
+`sagemakerfeaturestoreruntime` clients. **Total: 207 operations.**
 
-### GCP — Vertex AI
+### GCP: Vertex AI
 
-**Driver interface:** `services/vertexai/driver/` — `aiplatform.googleapis.com`
+**Driver interface:** `services/vertexai/driver/` (`aiplatform.googleapis.com`)
 
 REST rooted at `/v1/projects/{p}/locations/{l}/...` with the Model Garden `generateContent`
 surface at `/v1/publishers/...`. Control-plane mutations return done
@@ -2210,7 +2945,7 @@ field). Auto-metrics → Cloud Monitoring via `SetMonitoring`.
 | ML Metadata | MetadataStore, Tensorboard, Schedule, NotebookRuntimeTemplate, NotebookRuntime |
 
 The full Go API/driver, in-memory provider, and SDK-compat HTTP server (REST round-tripped)
-cover every family above — models (+versions/evaluations), endpoints (+predict), datasets,
+cover every family above: models (+versions/evaluations), endpoints (+predict), datasets,
 custom/batch-prediction/hyperparameter-tuning jobs, training & pipeline jobs, tuning jobs,
 cached contents, Feature Store (featurestores/entityTypes/features + online read/write),
 Feature Registry & online stores, Vector Search (indexes + index endpoints), ML metadata,
@@ -2219,9 +2954,9 @@ Layer-1 wrapper (`vertexai/vertexai.go`), chaos injection (`chaos.WrapVertexAI`)
 rates integrate Vertex with the cross-cutting layers like every other service.
 **Total: 128 operations** (Go API/driver).
 
-### Azure — Azure AI
+### Azure: Azure AI
 
-**Driver interface:** `services/ai/driver/` — spans both ARM providers plus the data planes.
+**Driver interface:** `services/ai/driver/`. It spans both ARM providers plus the data planes.
 **Azure:** Azure AI Foundry / AI Studio / Azure OpenAI (`Microsoft.CognitiveServices`) and
 Azure Machine Learning (`Microsoft.MachineLearningServices`).
 
@@ -2244,7 +2979,7 @@ Azure Monitor via `SetMonitoring`.
 | AML compute | computes CRUD + list, start/stop/restart (state machine) |
 | AML endpoints | online/batchEndpoints CRUD + list, deployments CRUD + list |
 | AML jobs | jobs create/get/list/cancel |
-| AML assets | models, data, environments, components, featuresets — versioned CRUD + list (container/versions) |
+| AML assets | models, data, environments, components, featuresets: versioned CRUD + list (container/versions) |
 | AML datastores / connections / schedules | CRUD + list |
 | AML registries | cross-workspace registries CRUD + list |
 | AML scoring | online-endpoint `/score` data plane |
@@ -2252,14 +2987,14 @@ Azure Monitor via `SetMonitoring`.
 Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
 Layer-1 wrapper (`ai/ai.go`), chaos injection (`chaos.WrapAzureAI`), and cost rates
 integrate Azure AI with the cross-cutting layers like every other service.
-**Total: 92 operations** (Go API/driver) — 31 CognitiveServices + 46 MachineLearningServices
-+ 15 data plane — all exposed over the SDK-compat HTTP server.
+**Total: 92 operations** (Go API/driver): 31 CognitiveServices + 46 MachineLearningServices
++ 15 data plane, all exposed over the SDK-compat HTTP server.
 
 ---
 
 ## 23. AI Search
 
-**Driver interface:** `services/search/driver/` — `Microsoft.Search/searchServices` (ARM control
+**Driver interface:** `services/search/driver/`: `Microsoft.Search/searchServices` (ARM control
 plane) plus the `{service}.search.windows.net` data plane.
 **Azure:** Azure AI Search (the RAG / retrieval backbone). **AWS / GCP:** _not applicable_.
 
@@ -2283,22 +3018,22 @@ push to Azure Monitor via `SetMonitoring`.
 Full Go API/driver, in-memory provider, SDK-compat ARM + data-plane HTTP server, a portable
 Layer-1 wrapper (`search/search.go`), chaos injection (`chaos.WrapAzureSearch`), and
 cost rates integrate Azure AI Search with the cross-cutting layers like every other service.
-**Total: 53 operations** (Go API/driver) — 19 control plane + 34 data plane.
+**Total: 53 operations** (Go API/driver): 19 control plane + 34 data plane.
 
 ---
 
 ## 24. Container Orchestration
 
 **Driver interface:** `services/ecs/driver/driver.go`
-**AWS:** ECS (`AmazonEC2ContainerServiceV20141113.*`, AWS JSON 1.1) | **Azure:** — | **GCP:** —
+**AWS:** ECS (`AmazonEC2ContainerServiceV20141113.*`, AWS JSON 1.1) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/ecs` clients work against the SDK-compat
 server (`awsserver.Drivers{ECS: cloud.ECS}`).
 
 **Scheduling & placement.** Container instances carry CPU/memory capacity;
 `RunTask`/services with launch type **EC2** are first-fit **placed** onto an
-instance with sufficient remaining capacity (reserving it, releasing on stop) —
-no capacity leaves the task in `failures[]` (`AGENT`/`RESOURCE:*`) or, for a
+instance with sufficient remaining capacity (reserving it, releasing on stop).
+No capacity leaves the task in `failures[]` (`AGENT`/`RESOURCE:*`) or, for a
 service, `PENDING`. **FARGATE** requires `networkConfiguration.awsvpcConfiguration`
 + an `awsvpc` task-def with cpu+memory, and synthesizes an ENI `attachment` +
 `platformVersion` (no capacity pool). `launchType` is validated against the
@@ -2317,7 +3052,7 @@ the SDK.
 
 *Accepted but not simulated* (stored and round-tripped so SDK calls succeed, but
 with no behavioral effect): `capacityProviderStrategy` (placement still falls
-through to EC2/Fargate by launch type — no FARGATE_SPOT/ASG providers),
+through to EC2/Fargate by launch type; no FARGATE_SPOT/ASG providers),
 `loadBalancers` / `serviceRegistries` (no target-group registration, health
 checks, or Service Connect), and the deployment circuit-breaker / rollback.
 Fargate task-level `cpu`/`memory` **is** validated against the supported
@@ -2331,21 +3066,82 @@ real EC2 instance subject to managed-resource visibility.
 | Family | Operations |
 |--------|-----------|
 | Clusters | CreateCluster, ListClusters, DescribeClusters, DeleteCluster (cascade-guarded), UpdateCluster, UpdateClusterSettings, PutClusterCapacityProviders |
-| Task definitions | RegisterTaskDefinition (auto-incrementing revision; the full container/task runtime surface — portMappings, environment, secrets, healthCheck, logConfiguration, mountPoints, ulimits, resourceRequirements, volumes, ephemeralStorage, runtimePlatform, proxyConfiguration, … — is accepted and round-tripped on the task definition, **not** reflected onto launched containers, which carry only name/image/status), ListTaskDefinitions, DescribeTaskDefinition, DeregisterTaskDefinition, ListTaskDefinitionFamilies |
+| Task definitions | RegisterTaskDefinition (auto-incrementing revision; the full container/task runtime surface: portMappings, environment, secrets, healthCheck, logConfiguration, mountPoints, ulimits, resourceRequirements, volumes, ephemeralStorage, runtimePlatform, proxyConfiguration, …; is accepted and round-tripped on the task definition, **not** reflected onto launched containers, which carry only name/image/status), ListTaskDefinitions, DescribeTaskDefinition, DeregisterTaskDefinition, ListTaskDefinitionFamilies |
 | Tasks | RunTask (EC2 placement / Fargate ENI), StopTask, ListTasks, DescribeTasks, ExecuteCommand |
 | Services | CreateService, UpdateService, ListServices, DescribeServices, DeleteService (force) |
 | Container instances | RegisterContainerInstance, DeregisterContainerInstance, UpdateContainerInstancesState (DRAINING), ListContainerInstances, DescribeContainerInstances |
 | Tagging | TagResource, UntagResource, ListTagsForResource |
 | Account & attributes | PutAccountSetting(+Default), ListAccountSettings, DeleteAccountSetting, PutAttributes, DeleteAttributes, ListAttributes |
+| Capacity providers | CreateCapacityProvider, DescribeCapacityProviders, UpdateCapacityProvider, DeleteCapacityProvider |
 
-**Total: 37 operations.**
+**Behaviour added for real-cloud parity.** `ExecuteCommand` needs a task started with
+`enableExecuteCommand` that is RUNNING (the task reports the `ExecuteCommandAgent`);
+`CreateCluster` on an ACTIVE name returns that cluster; `assignPublicIp` defaults to
+`DISABLED`; an invalid `launchType` is an `InvalidParameterException`; a repeated
+`StopTask` keeps the first stop reason; awsvpc containers report `networkInterfaces`.
+Tasks publish one EventBridge event per lifecycle state (`PROVISIONING` for awsvpc tasks,
+`PENDING`, `ACTIVATING`, `RUNNING`, `DEACTIVATING`, `STOPPING`, `DEPROVISIONING` for
+awsvpc tasks, `STOPPED`) with `detail.version` +1 each, plus ECS Deployment State Change,
+Container Instance State Change and more Service Action events. With a CloudWatch backend
+wired, ECS publishes `ECS/ContainerInsights` counts (clusters with `containerInsights`
+enabled or enhanced) and `AWS/ECS` `CPUReservation`, `MemoryReservation` and `LiveTaskCount`;
+no usage-driven series. What is deliberately not emulated is listed in
+[coverage/nongoals/ecs.md](coverage/nongoals/ecs.md).
+
+### Task Sets (optional capability: `TaskSets`)
+
+Task sets of services that use the `EXTERNAL` deployment controller. Each set runs its own
+tasks (`computedDesiredCount` = the service desired count x scale, rounded up), starts
+`ACTIVE`, and `UpdateServicePrimaryTaskSet` makes one `PRIMARY` (the previous primary becomes
+`ACTIVE`). `DeleteTaskSet` drains the set immediately; `force` is accepted but has no visible effect. `DescribeServices`
+reports a service's task sets.
+
+| Operation | Signature |
+|-----------|-----------|
+| `CreateTaskSet` | `(ctx, CreateTaskSetInput) (*TaskSet, error)` |
+| `UpdateTaskSet` | `(ctx, UpdateTaskSetInput) (*TaskSet, error)` |
+| `DeleteTaskSet` | `(ctx, DeleteTaskSetInput) (*TaskSet, error)` |
+| `DescribeTaskSets` | `(ctx, cluster, service, ids) ([]TaskSet, []Failure, error)` |
+| `UpdateServicePrimaryTaskSet` | `(ctx, cluster, service, primary) (*TaskSet, error)` |
+
+### Task Protection (optional capability: `TaskProtection`)
+
+Scale-in protection (1-2880 minutes, default 120) for service tasks; a scale-in or redeployment
+leaves protected tasks running.
+
+| Operation | Signature |
+|-----------|-----------|
+| `GetTaskProtection` | `(ctx, cluster, tasks) ([]ProtectedTask, []Failure, error)` |
+| `UpdateTaskProtection` | `(ctx, UpdateTaskProtectionInput) ([]ProtectedTask, []Failure, error)` |
+
+### Service Deployments (optional capability: `ServiceDeployments`)
+
+The deployment history of ECS-controller services: every create, force-new-deployment or
+deploying update records a service deployment and a service revision (the newest 100 are
+kept). `StopServiceDeployment` works while a deployment is still in progress (the
+`--async-settle` window); a completed deployment is a `ConflictException`.
+
+| Operation | Signature |
+|-----------|-----------|
+| `ListServiceDeployments` | `(ctx, ListServiceDeploymentsInput) ([]ServiceDeployment, nextToken, error)` |
+| `DescribeServiceDeployments` | `(ctx, arns) ([]ServiceDeployment, []Failure, error)` |
+| `DescribeServiceRevisions` | `(ctx, arns) ([]ServiceRevision, []Failure, error)` |
+| `StopServiceDeployment` | `(ctx, arn, stopType) (arn, error)` |
+
+### Service Connect Namespaces (optional capability: `ServiceNamespaces`)
+
+| Operation | Signature |
+|-----------|-----------|
+| `ListServicesByNamespace` | `(ctx, namespace, maxResults, nextToken) ([]arn, nextToken, error)` |
+
+**Total: 41 operations (+12 optional)**
 
 ---
 
 ## 25. DNS Resolver
 
 **Driver interface:** `services/route53resolver/driver/driver.go`
-**AWS:** Route 53 Resolver (`Route53Resolver.*`, AWS JSON 1.1) | **Azure:** — | **GCP:** —
+**AWS:** Route 53 Resolver (`Route53Resolver.*`, AWS JSON 1.1) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/route53resolver` clients work against the
 SDK-compat server (`awsserver.Drivers{Route53Resolver: cloud.Route53Resolver}`).
@@ -2365,11 +3161,11 @@ corresponding List once touched. Firewall rules are identified within a group by
 | Resolver rules | Create/Get/Update/Delete/ListResolverRule(s), Associate/DisassociateResolverRule, Get/ListResolverRuleAssociation(s), Put/GetResolverRulePolicy |
 | Query-log configs | Create/Get/Delete/ListResolverQueryLogConfig(s), Associate/DisassociateResolverQueryLogConfig, Get/ListResolverQueryLogConfigAssociation(s), Put/GetResolverQueryLogConfigPolicy |
 | Resolver & DNSSEC configs | Get/Update/ListResolverConfig(s), Get/Update/ListResolverDnssecConfig(s) |
-| DNS Firewall — domain lists | Create/Get/Delete/ListFirewallDomainList(s), Update/Import/ListFirewallDomains |
-| DNS Firewall — rules | Create/Update/Delete/ListFirewallRule(s), BatchCreate/BatchUpdate/BatchDeleteFirewallRule |
-| DNS Firewall — rule groups | Create/Get/Delete/ListFirewallRuleGroup(s), Put/GetFirewallRuleGroupPolicy |
-| DNS Firewall — associations | Associate/Disassociate/Get/Update/ListFirewallRuleGroupAssociation(s) |
-| DNS Firewall — configs | Get/Update/ListFirewallConfig(s), ListFirewallRuleTypes |
+| DNS Firewall: domain lists | Create/Get/Delete/ListFirewallDomainList(s), Update/Import/ListFirewallDomains |
+| DNS Firewall: rules | Create/Update/Delete/ListFirewallRule(s), BatchCreate/BatchUpdate/BatchDeleteFirewallRule |
+| DNS Firewall: rule groups | Create/Get/Delete/ListFirewallRuleGroup(s), Put/GetFirewallRuleGroupPolicy |
+| DNS Firewall: associations | Associate/Disassociate/Get/Update/ListFirewallRuleGroupAssociation(s) |
+| DNS Firewall: configs | Get/Update/ListFirewallConfig(s), ListFirewallRuleTypes |
 | Outpost resolvers | Create/Get/Update/Delete/ListOutpostResolver(s) |
 | Tagging | TagResource, UntagResource, ListTagsForResource |
 
@@ -2386,7 +3182,7 @@ policies are stored verbatim without RAM enforcement.
 ## 26. Application Networking
 
 **Driver interface:** `services/vpclattice/driver/driver.go`
-**AWS:** VPC Lattice (REST-JSON, `awsRestjson1`) | **Azure:** — | **GCP:** —
+**AWS:** VPC Lattice (REST-JSON, `awsRestjson1`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/vpclattice` clients work against the
 SDK-compat server (`awsserver.Drivers{VPCLattice: cloud.VPCLattice}`). Full
@@ -2397,7 +3193,7 @@ is selected by HTTP method + URL path (e.g. `POST /services`, `GET
 /services/{id}/listeners/{id}`, `PATCH /servicenetworks/{id}`) rather than an
 `X-Amz-Target` header. The handler gates on path root + method + **identifier
 shape**, so a path-style S3 object op on a bucket named like a Lattice root
-(e.g. `GET /services/mykey`) falls through to the S3 catch-all — only a
+(e.g. `GET /services/mykey`) falls through to the S3 catch-all. Only a
 Lattice-shaped id (a known prefix or a `vpc-lattice` ARN) is claimed. The single
 unavoidable residual is a bare `GET /<root>` (list) vs. an S3 list-bucket on an
 identically-named bucket. Identifiers accept either a bare ID or a full ARN. Union-typed fields
@@ -2437,7 +3233,7 @@ stored but not used to route real traffic.
 ## 27. Key Management (KMS)
 
 **Driver interface:** `services/kms/driver/`
-**AWS:** KMS (AWS JSON 1.1, `X-Amz-Target: TrentService.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** KMS (AWS JSON 1.1, `X-Amz-Target: TrentService.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/kms` clients (and the `aws kms` CLI) work
 against the SDK-compat server (`awsserver.Drivers{KMS: cloud.KMS}`). Full parity
@@ -2473,7 +3269,7 @@ operation list and encryption-context constraints are **not** enforced against
 crypto calls (there is no principal to evaluate them for). Grant management
 round-trips faithfully; request-time authorization is out of scope.
 
-*Out of scope:* Custom Key Stores / CloudHSM / external (XKS) key stores — these
+*Out of scope:* Custom Key Stores / CloudHSM / external (XKS) key stores. These
 are backed by real HSM hardware or third-party stores that can't be emulated
 meaningfully. Multi-region replicas are modeled within a single process, so
 cross-region replica lookup isn't observable; `ReplicateKey`/`UpdatePrimaryRegion`
@@ -2486,7 +3282,7 @@ return wire-complete metadata but there is no second regional endpoint to query.
 ## 28. File System (EFS)
 
 **Driver interface:** `services/efs/driver/`
-**AWS:** EFS (REST-JSON, `awsRestjson1`) | **Azure:** — | **GCP:** —
+**AWS:** EFS (REST-JSON, `awsRestjson1`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/efs` clients (and the `aws efs` CLI) work
 against the SDK-compat server (`awsserver.Drivers{EFS: cloud.EFS}`). Full parity
@@ -2523,7 +3319,7 @@ queryable in a single-process emulator.
 ## 29. Certificate Manager (ACM)
 
 **Driver interface:** `services/acm/driver/`
-**AWS:** ACM (AWS JSON 1.1, `X-Amz-Target: CertificateManager.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** ACM (AWS JSON 1.1, `X-Amz-Target: CertificateManager.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/acm` clients (and the `aws acm` CLI) work
 against the SDK-compat server (`awsserver.Drivers{ACM: cloud.ACM}`). Full parity
@@ -2532,7 +3328,7 @@ account configuration.
 
 **Certificates are real, not stubbed.** `RequestCertificate` generates a genuine
 self-signed X.509 certificate (RSA-2048, SHA-256) for the requested domain +
-SANs and — since the emulator can't perform real domain validation — auto-issues
+SANs and, since the emulator can't perform real domain validation, auto-issues
 it (status `ISSUED`) so it's immediately usable; `GetCertificate` returns
 parseable PEM. `ImportCertificate` validates and stores externally-supplied PEM;
 `ExportCertificate` returns the cert, chain, and private key; `RenewCertificate`
@@ -2558,7 +3354,7 @@ validated public certificate.
 ## 32. Data Streams (Kinesis)
 
 **Driver interface:** `services/kinesis/driver/`
-**AWS:** Kinesis Data Streams (AWS JSON 1.1, `X-Amz-Target: Kinesis_20131202.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** Kinesis Data Streams (AWS JSON 1.1, `X-Amz-Target: Kinesis_20131202.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/kinesis` clients (and the `aws kinesis`
 CLI) work against the SDK-compat server (`awsserver.Drivers{Kinesis: cloud.Kinesis}`).
@@ -2592,7 +3388,10 @@ streams records to a registered consumer as an
 `application/vnd.amazon.eventstream` response: it resolves the consumer's shard
 from the requested `StartingPosition`, emits the `initial-response` frame the SDK
 awaits, then a `SubscribeToShardEvent` frame carrying the records, continuation
-sequence number, and `MillisBehindLatest`. Polling via
+sequence number, and `MillisBehindLatest`. The connection then stays open and
+pushes a new event whenever records land on the shard, for up to 5 minutes (as
+real Kinesis does), until the client disconnects, or until the shard is closed
+(the final event carries `ChildShards` and no continuation). Polling via
 `GetShardIterator`/`GetRecords` covers the same read path.
 
 **Total: 39 operations.**
@@ -2602,7 +3401,7 @@ sequence number, and `MillisBehindLatest`. Polling via
 ## 33. Step Functions (SFN)
 
 **Driver interface:** `services/sfn/driver/`
-**AWS:** Step Functions (AWS JSON 1.0, `X-Amz-Target: AWSStepFunctions.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** Step Functions (AWS JSON 1.0, `X-Amz-Target: AWSStepFunctions.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/sfn` clients (and the `aws stepfunctions`
 CLI) work against the SDK-compat server (`awsserver.Drivers{SFN: cloud.SFN}`).
@@ -2621,32 +3420,57 @@ returned unchanged by `DescribeStateMachine`.
 | Definition tooling | TestState, ValidateStateMachineDefinition |
 | Tags | TagResource, UntagResource, ListTagsForResource |
 
-**No ASL interpreter — a deliberate simplification.** The emulator does not
-execute the Amazon States Language. `StartExecution` (and `StartSyncExecution`)
-complete the execution immediately: it transitions `RUNNING → SUCCEEDED` with
-output echoing the input, and `GetExecutionHistory` synthesises a minimal but
-valid event list (`ExecutionStarted → PassStateEntered → PassStateExited →
-ExecutionSucceeded`). Because nothing schedules real work, `GetActivityTask`
-returns an empty task token (the same long-poll-empty result real clients see),
-and `SendTaskSuccess/Failure/Heartbeat` reject any token as `InvalidToken`. This
-keeps behaviour deterministic and dependency-free while preserving the SDK wire
-shapes for build-and-orchestrate testing.
+**A real ASL interpreter runs executions.** `StartExecution` and
+`StartSyncExecution` actually interpret the Amazon States Language definition
+against the input rather than echoing it. The interpreter executes **Pass,
+Choice, Wait, Task, Parallel, Map, Succeed, and Fail** states, following
+`Next`/`End` transitions to a terminal state and producing the real
+`GetExecutionHistory` event sequence for the path taken (state Entered/Exited,
+Task Scheduled/Started/Succeeded/Failed, Parallel/Map iteration events, and the
+terminal `ExecutionSucceeded`/`ExecutionFailed`). Supported semantics:
 
-Consistent with the no-interpreter model: `RedriveExecution` records a fresh
-redrive date on an existing execution rather than re-running it; `TestState`
-succeeds for any non-empty definition and echoes the input as output;
-`ValidateStateMachineDefinition` returns `OK` for a non-empty, valid-JSON
-definition and `FAIL` with a diagnostic otherwise (no semantic ASL validation).
-Distributed-map Map Runs are never produced by execution, so `ListMapRuns`
-returns empty for ordinary executions; `DescribeMapRun`/`UpdateMapRun` operate on
-Map Run records seeded through the provider's `SeedMapRun` helper.
+- **I/O processing**: `InputPath`, `Parameters`, `ResultSelector`,
+  `ResultPath`, and `OutputPath` with JSONPath evaluation, including the `.$`
+  reference form and merge-onto-input `ResultPath` semantics.
+- **Choice rules**: string/numeric/boolean/timestamp comparators and the
+  `And`/`Or`/`Not` combinators (including the `...Path` variants), with `Default`.
+- **Error handling**: `Retry` (with `IntervalSeconds`/`MaxAttempts`/`BackoffRate`
+  and `ErrorEquals` matching) and `Catch` (routing to a fallback state with the
+  error carried on `ResultPath`).
+- **Intrinsic functions**: `States.Format`, `States.Array`,
+  `States.ArrayGetItem`, `States.StringToJson`, `States.JsonToString`, and
+  `States.UUID`.
+- **The context object**: `$$` resolves the execution/state context
+  (`Execution.Name`, `StateMachine`, `State.EnteredTime`, …).
+- **Task → Lambda**: a `Task` whose `Resource` is `arn:aws:states:::lambda:invoke`
+  (payload from `Parameters.Payload`) or a direct Lambda function ARN really
+  invokes the wired Lambda backend; a `FunctionError` feeds `Retry`/`Catch`.
+
+Definitions are **validated at create time**: `CreateStateMachine` (and
+`ValidateStateMachineDefinition`) parse the ASL and reject structural errors:
+unknown `Type`, missing `Next`/`End`, a `Next`/`Default` that names no state,
+result-shaping fields on states that don't support them, malformed Choice rules,
+and out-of-range `Retry` fields. `TestState` runs a single state through the
+interpreter and returns its real output (or error). Bounded guards protect the
+host: executions cap total state transitions (`CloudEmu.StateTransitionLimitExceeded`)
+and Parallel/Map nesting depth (`CloudEmu.ExecutionNestingLimitExceeded`).
+
+**Deferred (not yet interpreted):** the **JSONata** query language is rejected at
+create time (JSONPath only); the **`.sync`** and **`.waitForTaskToken`**
+service-integration patterns; and **service integrations other than Lambda**,
+including **Activity** tasks, so `GetActivityTask` still returns an empty token
+and `SendTaskSuccess/Failure/Heartbeat` reject any token as `InvalidToken`.
+`RedriveExecution` records a fresh redrive date rather than re-running.
+Distributed-map Map Runs are not produced by ordinary executions, so
+`ListMapRuns` returns empty and `DescribeMapRun`/`UpdateMapRun` operate on Map Run
+records seeded through the provider's `SeedMapRun` helper.
 
 **Total: 36 operations.**
 
 ## 31. Web Application Firewall (WAFv2)
 
 **Driver interface:** `services/wafv2/driver/`
-**AWS:** WAFv2 (AWS JSON 1.1, `X-Amz-Target: AWSWAF_20190729.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** WAFv2 (AWS JSON 1.1, `X-Amz-Target: AWSWAF_20190729.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/wafv2` clients (and the `aws wafv2` CLI)
 work against the SDK-compat server (`awsserver.Drivers{WAFv2: cloud.WAFv2}`).
@@ -2683,7 +3507,7 @@ Distinct exceptions (`WAFNonexistentItemException`, `WAFDuplicateItemException`,
 real typed errors so SDK `errors.As` checks work.
 
 **Stateful additions.** `CheckCapacity` computes a deterministic, self-consistent
-WCU estimate from the submitted rules (documented, non-authoritative — the full
+WCU estimate from the submitted rules (documented, non-authoritative; the full
 WCU cost table is not modeled). Logging configurations are stored and echoed
 verbatim keyed by `ResourceArn`; permission policies are stored per rule-group
 ARN; API keys are issued as opaque base64 tokens stored per scope with their
@@ -2701,7 +3525,7 @@ hosted, and `DeleteFirewallManagerRuleGroups` echoes back the presented lock tok
 ## 30. Email Service (SES v2)
 
 **Driver interface:** `services/sesv2/driver/`
-**AWS:** SES v2 (REST-JSON `awsRestjson1`, path prefix `/v2/email/…`) | **Azure:** — | **GCP:** —
+**AWS:** SES v2 (REST-JSON `awsRestjson1`, path prefix `/v2/email/…`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/sesv2` clients (and the `aws sesv2` CLI)
 work against the SDK-compat server (`awsserver.Drivers{SESV2: cloud.SESV2}`).
@@ -2709,8 +3533,8 @@ SES v2 uses REST-JSON path + method routing under the `/v2/email/` version
 prefix, so its handler gates on that prefix ahead of the S3 catch-all.
 
 **Identities auto-verify.** `CreateEmailIdentity` marks an address or domain
-verified for sending immediately (status `SUCCESS`) — the emulator can't perform
-a real DNS/email round-trip — and domains receive three Easy-DKIM CNAME tokens.
+verified for sending immediately (status `SUCCESS`), since the emulator can't perform
+a real DNS/email round-trip, and domains receive three Easy-DKIM CNAME tokens.
 `SendEmail` validates the from-identity (the address itself or its domain must be
 a verified identity) and any referenced configuration set / template, then
 returns a generated `MessageId`; accepted messages are retained so tests can
@@ -2763,7 +3587,7 @@ the referenced identity, configuration set, or template.
 ## 34. Search & Analytics (OpenSearch)
 
 **Driver interface:** `services/opensearch/driver/`
-**AWS:** OpenSearch Service (REST-JSON `awsRestjson1`, version-path prefix `/2021-01-01/opensearch/…`) | **Azure:** — | **GCP:** —
+**AWS:** OpenSearch Service (REST-JSON `awsRestjson1`, version-path prefix `/2021-01-01/opensearch/…`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/opensearch` clients (and the `aws opensearch`
 CLI) work against the SDK-compat server (`awsserver.Drivers{OpenSearch: cloud.OpenSearch}`).
@@ -2807,7 +3631,7 @@ one cloud and has no counterpart to abstract. They are reached through the same
 endpoints as everything else; the difference is that no portable driver
 interface covers them.
 
-### GCP — networking
+### GCP: networking
 
 | Resource | Operations |
 |---|---|
@@ -2822,7 +3646,7 @@ network uses all three, and releases them when the network goes away.
 Addresses are keyed by the scope they were reserved in, so a global address and
 a regional one sharing a name stay distinct.
 
-### Azure — Resource Manager
+### Azure: Resource Manager
 
 | Resource | Operations |
 |---|---|
@@ -2842,7 +3666,7 @@ fabricate an authorization boundary that does not exist here.
 
 Two families exist in every real AWS account without anyone creating them, so
 callers reference them directly. Both are materialized on first reference,
-matched against the sets AWS actually publishes — an unrecognized name is
+matched against the sets AWS actually publishes. An unrecognized name is
 rejected, because accepting anything would let a typo through here and fail
 only in production.
 
@@ -2851,7 +3675,7 @@ only in production.
 | IAM managed policies (`arn:aws:iam::aws:policy/…`) | A catalog of real policy names, pathed ones included |
 | SSM parameters (`/aws/service/…/ami-id`) | The published image trees; the id is derived from the parameter name, so it is stable per parameter and distinct across distros |
 
-## Parameter Store — Run Command (optional capability)
+## Parameter Store: Run Command (optional capability)
 
 | Operation | Signature |
 |---|---|
@@ -2867,23 +3691,24 @@ bring-up.
 
 **Nothing executes.** An emulated instance has no guest operating system, so
 invocations report success with empty output. This exercises a caller's
-send-and-poll orchestration — that it waits for a terminal status and reads the
-response code — but not the script. A caller whose bootstrap script is wrong
+send-and-poll orchestration (that it waits for a terminal status and reads the
+response code), but not the script. A caller whose bootstrap script is wrong
 still sees success.
 
 ## 35. Audit Logging (CloudTrail)
 
 **Driver interface:** `services/cloudtrail/driver/`
-**AWS:** CloudTrail (AWS JSON 1.1, `X-Amz-Target: CloudTrail_20131101.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** CloudTrail (AWS JSON 1.1, `X-Amz-Target: CloudTrail_20131101.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/cloudtrail` clients (and the
 `aws cloudtrail` CLI) work against the SDK-compat server
 (`awsserver.Drivers{CloudTrail: cloud.CloudTrail}`). Broad operation coverage
 across trails, event data stores, channels, dashboards, imports, event/insight
 selectors, ad-hoc CloudTrail Lake queries, resource policies, and tags. The
-control-plane CRUD/state paths are faithfully emulated; the analytics and
-event-stream surfaces are synthesized/limited (see below), since there is no real
-audit event stream behind the emulator.
+control-plane CRUD/state paths are faithfully emulated, and **management events
+are recorded from served API activity** so `LookupEvents` reflects real calls
+(see below); only the Lake analytics / Insights surfaces remain
+synthesized/limited.
 
 | Family | Operations |
 |--------|-----------|
@@ -2897,9 +3722,10 @@ audit event stream behind the emulator.
 | Resource policy / config | PutResourcePolicy, GetResourcePolicy, DeleteResourcePolicy, PutEventConfiguration, GetEventConfiguration |
 | Organization | RegisterOrganizationDelegatedAdmin, DeregisterOrganizationDelegatedAdmin |
 | Tags | AddTags, RemoveTags, ListTags |
-| Read-only (synthesized) | LookupEvents, ListPublicKeys, ListInsightsData, ListInsightsMetricData, SearchSampleQueries |
+| Read-only (recorded) | LookupEvents |
+| Read-only (synthesized) | ListPublicKeys, ListInsightsData, ListInsightsMetricData, SearchSampleQueries |
 
-`CreateTrail` validates the trail name (3–128 chars, allowed charset, no
+`CreateTrail` validates the trail name (3 to 128 chars, allowed charset, no
 adjacent separators, not an IP) → `InvalidTrailNameException`, claims the name
 atomically (a duplicate is `TrailAlreadyExistsException`), stores the config and
 returns the trail ARN. `StartLogging`/`StopLogging` flip `IsLogging` (with real
@@ -2909,28 +3735,33 @@ created `ENABLED` with an ARN; a malformed EDS ARN is
 `EventDataStoreNotFoundException`; `DeleteEventDataStore` is a soft delete
 (→ `PENDING_DELETION`) unless termination protection is on.
 
-**No real event stream — a deliberate simplification.** The emulator records no
-audit events, so the read-only analytics surfaces return synthesized/empty
-results: `LookupEvents`, `ListInsightsData`, `ListInsightsMetricData` and
-`ListPublicKeys` return empty pages; ad-hoc `StartQuery` is accepted, stored and
-immediately marked `FINISHED` with an empty result set; `SearchSampleQueries`
-returns a small fixed catalog of CloudTrail Lake sample queries. Emulated
-imports complete instantly with no failures. This preserves the SDK wire shapes
-for build-and-orchestrate testing without a dependency on real event data.
+**Management events are recorded; Lake analytics are synthesized.** A
+post-dispatch observer derives a CloudTrail management event from each served
+request (the operation name from `X-Amz-Target`/`Action`, the source service and
+access-key id from the SigV4 credential scope, and a read-only classification by
+verb prefix), so `LookupEvents` returns the real API activity (newest first,
+paginated, and filtered by the request's attribute/time selectors) rather than
+an empty page. CloudTrail's own read-only polling is not recorded, so a client
+tailing `LookupEvents` never crowds out the activity it is observing, and the log
+is bounded. The remaining analytics surfaces stay synthesized: `ListInsightsData`,
+`ListInsightsMetricData` and `ListPublicKeys` return empty pages; ad-hoc
+`StartQuery` is accepted, stored and immediately marked `FINISHED` with an empty
+result set; `SearchSampleQueries` returns a small fixed catalog of CloudTrail
+Lake sample queries; and emulated imports complete instantly with no failures.
 
 **Total: 60 operations.**
 
 ## 36. Configuration Management (AWS Config)
 
 **Driver interface:** `services/configservice/driver/`
-**AWS:** AWS Config (AWS JSON 1.1, `X-Amz-Target: StarlingDoveService.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** AWS Config (AWS JSON 1.1, `X-Amz-Target: StarlingDoveService.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/configservice` clients (and the
 `aws configservice` CLI) work against the SDK-compat server
 (`awsserver.Drivers{Config: cloud.Config}`). All 102 SDK operations are wired.
-The control-plane CRUD/state paths — configuration recorders, delivery channels,
+The control-plane CRUD/state paths (configuration recorders, delivery channels,
 config rules, conformance packs, organization rules/packs, aggregators and
-authorizations, remediation, stored queries, and retention — are faithfully
+authorizations, remediation, stored queries, and retention) are faithfully
 emulated. The compliance, evaluation, discovered-resource, and aggregate-query
 read/analytics surfaces are **synthesized approximations** (see below), not full
 parity: the emulator runs no real Config recording pipeline, so they answer from
@@ -2967,7 +3798,7 @@ evaluations and roll a rule's aggregate compliance up from them (any
 NON_COMPLIANT wins). Batch mutations (`PutRemediationConfigurations`) validate
 every entry before applying any, so a bad entry never partially mutates.
 
-**Synthesized surfaces — a deliberate simplification.** The emulator runs no real
+**Synthesized surfaces (a deliberate simplification).** The emulator runs no real
 recording pipeline, so the discovered-resource and query surfaces are backed by
 what callers supply via `PutResourceConfig`: `GetResourceConfigHistory`,
 `BatchGetResourceConfig`, `ListDiscoveredResources`, `GetDiscoveredResourceCounts`
@@ -2978,7 +3809,7 @@ grammar (a projection plus an optional `WHERE resourceType = '...'` equality);
 unsupported syntax is a typed `InvalidExpressionException`. Aggregate-query
 operations validate the aggregator exists and gate results on authorization: the
 local account/region contributes data only when the aggregator selects it AND a
-matching `AggregationAuthorization` exists — an unauthorized source contributes
+matching `AggregationAuthorization` exists. An unauthorized source contributes
 nothing. Compliance summaries are derived from reported evaluations.
 `PutEvaluations` validates an opaque result token (issued per rule at create time
 and refreshed by `StartConfigRulesEvaluation`); an unknown/malformed token is
@@ -2993,7 +3824,7 @@ build-and-orchestrate testing without a dependency on real Config data.
 ## 37. Data Integration (Glue)
 
 **Driver interface:** `services/glue/driver/`
-**AWS:** Glue (AWS JSON 1.1, `X-Amz-Target: AWSGlue.<Op>`) | **Azure:** — | **GCP:** —
+**AWS:** Glue (AWS JSON 1.1, `X-Amz-Target: AWSGlue.<Op>`) | **Azure:** none | **GCP:** none
 
 AWS-only. Real `aws-sdk-go-v2/service/glue` clients (and the `aws glue` CLI) work
 against the SDK-compat server (`awsserver.Drivers{Glue: cloud.Glue}`). Full
@@ -3002,7 +3833,7 @@ crawler, ETL job/run, trigger, workflow, blueprint, schema-registry,
 dev-endpoint, and tag control-plane paths model real CRUD and lifecycle state in
 memory, including enum/required-field validation (connection type, classifier
 kind, trigger type/schedule), schema-registry compatibility + dedup, and the
-`PutResourcePolicy` conditional-put — where noted below. The read/analytics
+`PutResourcePolicy` conditional-put, where noted below. The read/analytics
 surfaces (analytics, ML-transform, data-quality, integration,
 glossary/asset/form, column-statistics, session/statement, usage-profile,
 materialized-view, identity-center, and unfiltered-metadata) remain synthesized:
@@ -3038,14 +3869,14 @@ their name atomically (`memstore.SetIfAbsent`) so a duplicate is
 (`Get*`/`Batch*`/list) return deep copies so callers never alias stored maps,
 column lists, partition value lists, or parameters. `UpdateTable` appends a table
 version. `DeleteDatabase` cascades to its tables, table partitions, and UDFs;
-`DeleteTable` releases its partitions — no dependents are orphaned, and the write
+`DeleteTable` releases its partitions. No dependents are orphaned, and the write
 lock is held across the check+delete. `CatalogId` defaults to the account ID.
 Tag caps and `BatchGet*` size caps are enforced *before* any mutation, so a
 breach leaves committed state unchanged. Pagination honors `NextToken`/
 `MaxResults`; a malformed token is an `InvalidInputException`, never a silent
 page-one restart. Real ARNs are minted for registries/schemas.
 
-**No real compute or data plane — a deliberate simplification.** A `StartJobRun`
+**No real compute or data plane (a deliberate simplification).** A `StartJobRun`
 completes `SUCCEEDED` synchronously and returns its run ID; crawler, workflow,
 and blueprint runs settle immediately as well. This preserves the SDK wire
 shapes for build-and-orchestrate testing without a real Spark cluster. The
@@ -3054,6 +3885,96 @@ statistics, integrations, etc.) accept the request and return an empty,
 well-formed response body rather than fabricating fake job results or scores.
 
 **Total: 299 operations.**
+
+## 38. Threat Detection (GuardDuty)
+
+**Driver interface:** `services/guardduty/driver/`
+**AWS:** GuardDuty (REST-JSON `awsRestjson1`, path + HTTP-method routing, no version prefix) | **Azure:** none | **GCP:** none
+
+AWS-only. Real `aws-sdk-go-v2/service/guardduty` clients (and the `aws guardduty`
+CLI) work against the SDK-compat server (`awsserver.Drivers{GuardDuty: cloud.GuardDuty}`).
+GuardDuty has no version-path prefix, so the handler gates on its known root
+segments (`detector`, `admin`, `invitation`, `tags`, `malware-scan`,
+`malware-protection-plan`, `object-malware-scan`, `organization`) and registers
+before the S3 catch-all; an S3 bucket named exactly one of those roots would be
+shadowed (a documented limitation). Full `aws-sdk-go-v2/service/guardduty`
+parity: every one of the 87 client operations is implemented.
+
+**Detectors and their children behave realistically.** `CreateDetector` mints a
+detector id atomically; child resources (IP sets, threat-intel/entity sets,
+trusted-entity sets, filters) are created under the detector scope lock so a
+concurrent `DeleteDetector` can't orphan them, and `DeleteDetector` cascades to
+remove them. Findings support sample generation, `FindingCriteria` filtering,
+sort + pagination, archive/unarchive, statistics, and feedback. Reads deep-copy
+so concurrent tag/config mutations don't race.
+
+| Family | Operations |
+|--------|-----------|
+| Detectors | CreateDetector, GetDetector, UpdateDetector, DeleteDetector, ListDetectors |
+| IP sets / threat sets | Create/Get/Update/Delete/List for IPSet, ThreatIntelSet, ThreatEntitySet, TrustedEntitySet |
+| Filters | CreateFilter, GetFilter, UpdateFilter, DeleteFilter, ListFilters |
+| Members | CreateMembers, GetMembers, ListMembers, DeleteMembers, InviteMembers, DisassociateMembers, Start/StopMonitoringMembers, Get/UpdateMemberDetectors |
+| Invitations / admin | Accept(Administrator)Invitation, Decline/DeleteInvitations, ListInvitations, GetInvitationsCount, Get(Administrator/Master)Account, DisassociateFrom(Administrator/Master)Account |
+| Organization | Enable/Disable/ListOrganizationAdminAccounts, Describe/UpdateOrganizationConfiguration, GetOrganizationStatistics |
+| Publishing destinations | Create/Describe/Update/Delete/ListPublishingDestinations |
+| Findings | CreateSampleFindings, ListFindings, GetFindings, GetFindingsStatistics, Archive/UnarchiveFindings, UpdateFindingsFeedback |
+| Coverage / usage | ListCoverage, GetCoverageStatistics, GetUsageStatistics, GetRemainingFreeTrialDays |
+| Malware protection | Create/Get/Update/Delete/ListMalwareProtectionPlans, StartMalwareScan, GetMalwareScan, List/DescribeMalwareScans, SendObjectMalwareScan, Get/UpdateMalwareScanSettings |
+| Tags | ListTagsForResource, TagResource, UntagResource |
+
+**Total: 87 operations.**
+
+## 39. Streaming (Managed Kafka / MSK)
+
+**Driver interface:** `services/kafka/driver/`
+**AWS:** MSK (REST-JSON `awsRestjson1`, path + HTTP-method routing under the `/v1/`, `/api/v2/`, and `/replication/v1/` version prefixes) | **Azure:** none | **GCP:** none
+
+AWS-only. Real `aws-sdk-go-v2/service/kafka` clients (and the `aws kafka` CLI)
+work against the SDK-compat server (`awsserver.Drivers{Kafka: cloud.Kafka}`). The
+handler gates on the three version prefixes plus a known root segment, so it
+registers before the S3 catch-all without shadowing it (a bucket literally named
+`v1`/`api`/`replication` would be shadowed, a documented limitation). Full
+`aws-sdk-go-v2/service/kafka` parity: every one of the 59 client operations is
+implemented.
+
+**Clusters behave realistically.** `CreateCluster`/`CreateClusterV2` claim the
+cluster name atomically (`ConflictException` on a duplicate) and return a cluster
+that is immediately `ACTIVE` (deterministic, no wall-clock provisioning). The v1
+and v2 shapes render the same underlying cluster, so a v1-created cluster is
+describable via `DescribeClusterV2`. Each mutating op (broker count/storage/type,
+storage, configuration, version, connectivity, monitoring, security, rebalancing,
+reboot) validates the optimistic-concurrency `CurrentVersion`, applies the change,
+records a `ClusterOperation`, and bumps the version; reads deep-copy. Broker
+counts validate real MSK's constraints (increase-only, a multiple of the AZ
+count); `CreateCluster` validates the `kafka.*` instance type and the EBS volume
+size (1 to 16384 GiB); a VPC connection's target cluster must exist and be
+provisioned. Tags apply to all four taggable resources (clusters, configurations,
+VPC connections, replicators), routed by ARN.
+
+**Limitation (synchronous lifecycle).** Clusters provision immediately `ACTIVE`
+and every mutation applies synchronously, so a cluster never passes through the
+transient `CREATING`/`UPDATING` states and `DeleteCluster` removes it rather than
+leaving it `DELETING`. Consequently real MSK's rule "reject a mutation while the
+cluster is `CREATING`/`UPDATING`/`DELETING`" is not reproduced; back-to-back
+updates all succeed. Optimistic-concurrency `CurrentVersion` (including on
+delete) is still enforced.
+
+| Family | Operations |
+|--------|-----------|
+| Clusters (v1) | CreateCluster, DescribeCluster, ListClusters, DeleteCluster, GetBootstrapBrokers |
+| Clusters (v2) | CreateClusterV2, DescribeClusterV2, ListClustersV2 |
+| Cluster mutations | UpdateBrokerCount/Storage/Type, UpdateStorage, UpdateClusterConfiguration, UpdateClusterKafkaVersion, UpdateConnectivity, UpdateMonitoring, UpdateSecurity, UpdateRebalancing, RebootBroker |
+| Cluster operations | ListClusterOperations(V2), DescribeClusterOperation(V2) |
+| Configurations | Create/Describe/Update/Delete/ListConfigurations, ListConfigurationRevisions, DescribeConfigurationRevision |
+| Nodes / versions | ListNodes, ListKafkaVersions, GetCompatibleKafkaVersions |
+| VPC connections | Create/Describe/Delete/ListVpcConnections, ListClientVpcConnections, RejectClientVpcConnection |
+| Topics | CreateTopic, DescribeTopic, ListTopics, UpdateTopic, DeleteTopic, DescribeTopicPartitions |
+| SCRAM secrets | BatchAssociateScramSecret, BatchDisassociateScramSecret, ListScramSecrets |
+| Cluster policy | PutClusterPolicy, GetClusterPolicy, DeleteClusterPolicy |
+| Replicators | CreateReplicator, DescribeReplicator, ListReplicators, DeleteReplicator, UpdateReplicationInfo |
+| Tags (clusters, configurations, VPC connections, replicators) | ListTagsForResource, TagResource, UntagResource |
+
+**Total: 59 operations.**
 
 ## Summary
 
@@ -3064,52 +3985,56 @@ well-formed response body rather than fabricating fake job results or scores.
 | Database | 21 |
 | Serverless | 26 |
 | Networking | 51 |
-| Networking — AWS-specific (Transit Gateway / VPN / DHCP / prefix lists / egress-only IGW / endpoint services / Client VPN / Traffic Mirroring / Network Insights / VPC Block Public Access / IPAM full incl. discovery/BYOASN/BYOIP/resolver/policy + AWS/IPAM metrics) | 162 |
-| Network Firewall — AWS | 20 |
+| Networking: AWS-specific (Transit Gateway / VPN / DHCP / prefix lists / egress-only IGW / endpoint services / Client VPN / Traffic Mirroring / Network Insights / VPC Block Public Access / IPAM full incl. discovery/BYOASN/BYOIP/resolver/policy + AWS/IPAM metrics) | 162 |
+| Network Firewall: AWS | 23 (+30 optional) |
 | Monitoring | 12 |
 | IAM | 35 |
 | DNS | 15 |
 | Load Balancer | 21 |
 | Message Queue | 14 |
 | Cache | 16 (+7 optional) |
-| MemoryDB — AWS (Redis/Valkey control plane) | 33 (+13 optional) |
-| Keyspaces — AWS (Cassandra control plane) | 18 (+1 optional) |
-| Managed Cassandra — Azure (Cosmos DB) | 15 |
-| Bigtable — GCP (wide-column NoSQL) | 38 |
-| Cosmos DB for PostgreSQL — Azure (Citus) | 34 |
+| MemoryDB: AWS (Redis/Valkey control plane) | 33 (+13 optional) |
+| Keyspaces: AWS (Cassandra control plane) | 18 (+1 optional) |
+| Managed Cassandra: Azure (Cosmos DB) | 15 |
+| Bigtable: GCP (wide-column NoSQL) | 38 |
+| Cosmos DB for PostgreSQL: Azure (Citus) | 34 |
 | Secrets | 7 |
 | Logging | 13 |
 | Notification | 8 |
 | Container Registry | 14 |
 | Event Bus | 15 |
 | Relational Database | 21 (+117 optional) |
-| Kubernetes — AWS EKS (control plane) | 21 |
-| Kubernetes — Azure AKS (control plane) | 18 |
-| Kubernetes — GCP GKE (control plane) | 26 |
-| Kubernetes — data plane (30 resources, most × 7 verbs incl. Watch, + /scale and /status subresources) | 249 |
+| Kubernetes: AWS EKS (control plane) | 21 |
+| Kubernetes: Azure AKS (control plane) | 18 |
+| Kubernetes: GCP GKE (control plane) | 26 |
+| Kubernetes: ROSA / OpenShift Cluster Manager (control plane) | 6 |
+| Kubernetes: Azure Red Hat OpenShift (control plane) | 7 |
+| Kubernetes: data plane (30 resources, most × 7 verbs incl. Watch, + /scale and /status subresources) | 249 |
 | Resource Discovery (engine + AWS + Azure + GCP handlers) | 26 |
-| Generative AI — AWS Bedrock (control plane + runtime) | 65 |
-| Generative AI — AWS Bedrock Agent (control plane + runtime) | 32 |
-| Databricks — Azure (control + data plane) | 70 |
-| Machine Learning — AWS SageMaker (control plane + runtime) | 121 |
-| Machine Learning — Azure AI (CognitiveServices + MachineLearningServices + data plane) | 92 |
-| Machine Learning — GCP Vertex AI (Go API/driver) | 128 |
-| AI Search — Azure AI Search (control + data plane) | 53 |
-| Container Orchestration — AWS ECS | 37 |
-| DNS Resolver — AWS Route 53 Resolver | 72 |
-| Application Networking — AWS VPC Lattice | 73 |
-| Key Management — AWS KMS | 45 |
-| File System — AWS EFS | 30 |
-| Certificate Manager — AWS ACM | 17 |
-| Email Service — AWS SES v2 | 113 |
-| Web Application Firewall — AWS WAFv2 | 59 |
-| Data Streams — AWS Kinesis | 39 |
-| Step Functions — AWS SFN | 36 |
-| Search & Analytics — AWS OpenSearch | 96 |
-| Audit Logging — AWS CloudTrail | 60 |
-| Configuration Management — AWS Config | 102 |
-| Data Integration — AWS Glue | 299 |
-| **Grand Total** | **2603** (+138 optional) |
+| Generative AI: AWS Bedrock (control plane + runtime) | 65 |
+| Generative AI: AWS Bedrock Agent (control plane + runtime) | 35 (+77 optional) |
+| Databricks: Azure (control + data plane) | 70 |
+| Machine Learning: AWS SageMaker (control plane + runtime) | 207 |
+| Machine Learning: Azure AI (CognitiveServices + MachineLearningServices + data plane) | 92 |
+| Machine Learning: GCP Vertex AI (Go API/driver) | 128 |
+| AI Search: Azure AI Search (control + data plane) | 53 |
+| Container Orchestration: AWS ECS | 41 (+12 optional) |
+| DNS Resolver: AWS Route 53 Resolver | 72 |
+| Application Networking: AWS VPC Lattice | 73 |
+| Key Management: AWS KMS | 45 |
+| File System: AWS EFS | 30 |
+| Certificate Manager: AWS ACM | 17 |
+| Email Service: AWS SES v2 | 113 |
+| Web Application Firewall: AWS WAFv2 | 59 |
+| Data Streams: AWS Kinesis | 39 |
+| Step Functions: AWS SFN | 36 |
+| Search & Analytics: AWS OpenSearch | 96 |
+| Audit Logging: AWS CloudTrail | 60 |
+| Configuration Management: AWS Config | 102 |
+| Data Integration: AWS Glue | 299 |
+| Threat Detection: Amazon GuardDuty | 87 |
+| Streaming: Amazon MSK | 59 |
+| **Grand Total** | **2858** (+257 optional) |
 
 Optional operations are capabilities a driver may implement but is not required
 to; see the sections marked "optional capability". They are counted separately

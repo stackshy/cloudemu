@@ -43,6 +43,22 @@ func (m *Mock) CreateRuleGroup(_ context.Context, in driver.CreateRuleGroupInput
 		return nil, err
 	}
 
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
+	if in.Capacity < 1 {
+		return nil, invalidParameter("Capacity must be at least 1")
+	}
+
+	if in.Capacity > maxRuleGroupCapacity {
+		return nil, limitsExceeded("rule group capacity %d exceeds the maximum of %d WCU", in.Capacity, maxRuleGroupCapacity)
+	}
+
+	if err := m.checkRuleGroupFits(in.Scope, in.Capacity, in.Rules); err != nil {
+		return nil, err
+	}
+
 	m.createMu.Lock()
 	defer m.createMu.Unlock()
 
@@ -106,6 +122,21 @@ func (m *Mock) UpdateRuleGroup(_ context.Context, in driver.UpdateRuleGroupInput
 		return "", err
 	}
 
+	gd.mu.RLock()
+	capacity := gd.grp.Capacity
+	stale := gd.grp.LockToken != in.LockToken
+	gd.mu.RUnlock()
+
+	if stale {
+		return "", staleLock("stale lock token for rule group %q", in.ID)
+	}
+
+	// Rule lookups lock other rule groups, so they run before gd.mu.Lock (see the
+	// lock-order rule on Mock).
+	if err = m.checkRuleGroupFits(in.Scope, capacity, in.Rules); err != nil {
+		return "", err
+	}
+
 	gd.mu.Lock()
 	defer gd.mu.Unlock()
 
@@ -129,16 +160,9 @@ func (m *Mock) DeleteRuleGroup(_ context.Context, ref driver.Ref, lockToken stri
 		return err
 	}
 
-	gd.mu.Lock()
-	defer gd.mu.Unlock()
-
-	if gd.grp.LockToken != lockToken {
-		return staleLock("stale lock token for rule group %q", ref.ID)
-	}
-
-	m.ruleGrps.Delete(key(ref.Scope, ref.ID))
-
-	return nil
+	return deleteGuarded(&gd.mu, ref.ID, "rule group", lockToken,
+		&gd.grp.LockToken, gd.grp.ARN, m.itemReferencedByWebACL,
+		func() { m.ruleGrps.Delete(key(ref.Scope, ref.ID)) })
 }
 
 // ListRuleGroups returns all rule groups in a scope.

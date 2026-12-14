@@ -29,27 +29,33 @@ Azure's `cache` service · portable interface `driver.Cache` · [Azure index](./
 
 Discovered by type assertion; only some providers implement these.
 
-### ReplicationGroups
+### AccessKeys
 
-ReplicationGroups is an OPTIONAL capability, discovered by type assertion.
-
-| Operation | Description |
-| --- | --- |
-| `CreateReplicationGroup` |  |
-| `DeleteReplicationGroup` |  |
-| `DescribeReplicationGroups` |  |
-| `ModifyReplicationGroup` |  |
-
-### SubnetGroups
-
-SubnetGroups is an OPTIONAL capability, discovered by type assertion. Cache
+AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure
 
 | Operation | Description |
 | --- | --- |
-| `CreateCacheSubnetGroup` |  |
-| `DeleteCacheSubnetGroup` |  |
-| `DescribeCacheSubnetGroups` |  |
+| `ListCacheKeys` | ListCacheKeys returns the cache's current primary and secondary access |
+| `RegenerateCacheKey` | RegenerateCacheKey rotates the requested key ("Primary" or "Secondary") |
+
+### RedisChildren
+
+RedisChildren is an OPTIONAL capability, discovered by type assertion. Azure
+
+| Operation | Description |
+| --- | --- |
+| `DeleteFirewallRule` | DeleteFirewallRule removes a rule and reports whether it existed. |
+| `DeletePatchSchedule` | DeletePatchSchedule removes the patch schedule and reports whether one |
+| `GetFirewallRule` | GetFirewallRule returns a rule, NotFound when it does not exist. |
+| `GetPatchSchedule` | GetPatchSchedule returns the patch schedule, NotFound when none is set. |
+| `ListFirewallRules` | ListFirewallRules returns the cache's rules sorted by name. |
+| `PutFirewallRule` | PutFirewallRule creates or replaces a rule. created is true for a new |
+| `SetPatchSchedule` | SetPatchSchedule replaces the cache's patch schedule. created is true |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- AWS: ElastiCache clusters, replication groups, and subnet and parameter groups share one id namespace across regions, so the same id cannot exist in two regions at once (#1693).
+- AWS: ElastiCache snapshot ARNs cannot be tagged yet; AddTagsToResource and ListTagsForResource on a `:snapshot:` ARN answer not-found (#1695).
+- AWS: with a real cache engine, a cluster or replication group reports `creating` only while the engine is being started and `deleting` only while it is being stopped. Without one, both are immediate unless `--async-settle` is set.
+- AWS: a persisted snapshot (`--persist`, `/_cloudemu/snapshot`) leaves out ElastiCache clusters and replication groups that are still `creating` or `deleting` with a real engine, so they are not restored.
+- AWS: while a replication group is `deleting` with a real engine, its member clusters (`<groupId>-001`, …) are already gone from DescribeCacheClusters, though the group itself still shows `deleting`.

@@ -9,7 +9,7 @@ import (
 )
 
 // Deployment → ReplicaSet → Pod interposition. Real Deployments don't own Pods
-// directly — they own a ReplicaSet per pod-template revision, and the ReplicaSet
+// directly: they own a ReplicaSet per pod-template revision, and the ReplicaSet
 // owns the Pods. Materializing the intermediate ReplicaSet makes `kubectl get
 // rs` and owner-reference-walking operators behave like a real cluster, and a
 // pod-template change becomes a new ReplicaSet (a real rolling update) rather
@@ -18,12 +18,15 @@ import (
 
 // syncDeploymentReplicaSetLocked reconciles the Deployment's current-revision
 // ReplicaSet (creating/updating it and pruning stale revisions), materializes
-// its Pods, and returns the live replica count. Callers hold s.mu.
-func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, desired int) int32 {
+// its Pods, and returns the materialized replica count and how many are actually
+// Running. Callers hold s.mu.
+func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, desired int) (total, ready int32) {
 	st := s.reg.getStore(apiGroupApps, "v1", "replicasets")
 	if st == nil {
-		// Registry unavailable (should not happen) — fall back to direct ownership.
-		return clampInt32(s.syncScaledPods(dep.Namespace, dep.Name, deploymentOwnerRef(dep), dep.Spec.Template, desired))
+		// Registry unavailable (should not happen): fall back to direct ownership.
+		tot, rdy := s.syncScaledPods(dep.Namespace, dep.Name, deploymentOwnerRef(dep), dep.Spec.Template, desired)
+
+		return clampInt32(tot), clampInt32(rdy)
 	}
 
 	rsName := dep.Name + "-" + podTemplateHash(dep.Spec.Template)
@@ -32,16 +35,17 @@ func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, de
 
 	rs := s.upsertDeploymentRSLocked(st, dep, rsName, desired)
 	if rs == nil {
-		return 0
+		return 0, 0
 	}
 
 	reconcileReplicaSet(s, rs)
-	st.stampRVLocked(rs)
+	s.stampRegistryRVLocked(rs)
 	st.watch.publish(EventModified, rs.GetNamespace(), *rs.DeepCopy())
 
-	ready, _, _ := unstructured.NestedInt64(rs.Object, "status", "replicas")
+	tot, _, _ := unstructured.NestedInt64(rs.Object, "status", "replicas")
+	rdy, _, _ := unstructured.NestedInt64(rs.Object, "status", "readyReplicas")
 
-	return clampInt32(int(ready))
+	return clampInt32(int(tot)), clampInt32(int(rdy))
 }
 
 // upsertDeploymentRSLocked creates or updates the current-revision ReplicaSet,
@@ -71,7 +75,7 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 }
 
 // pruneStaleDeploymentRSLocked deletes ReplicaSets owned by dep whose name isn't
-// the current revision — a rolling update retires the old revision's Pods via
+// the current revision. A rolling update retires the old revision's Pods via
 // the normal owner cascade.
 func (s *ClusterState) pruneStaleDeploymentRSLocked(st *registryStore, dep *appsv1.Deployment, keepName string) {
 	for key, rs := range st.items {
@@ -83,8 +87,8 @@ func (s *ClusterState) pruneStaleDeploymentRSLocked(st *registryStore, dep *apps
 			continue
 		}
 
+		s.stampRegistryRVLocked(rs)
 		delete(st.items, key)
-		st.bumpRVLocked()
 		s.garbageCollectLocked(rs.GetUID())
 		st.watch.publish(EventDeleted, rs.GetNamespace(), *rs.DeepCopy())
 	}
