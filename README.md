@@ -28,9 +28,13 @@ It emulates the API surface your code calls. It does not create real infrastruct
 Coming from LocalStack? cloudemu serves AWS on the same port, 4566, and also covers Azure, GCP, OCI and Kubernetes.
 
 > **For AI agents and integrators.** Using cloudemu in an app means running it as a server and changing only configuration:
-> 1. Start it: `docker run -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:latest` (or `cloudemu serve`). AWS is on 4566, Azure 4568, GCP 4569 and Kubernetes 4570. OCI is opt-in: add `-p 4571:4571` and `serve --host 0.0.0.0 --providers aws,azure,gcp,oci`.
+> 1. Start it with `docker run -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:latest` (or `cloudemu serve`). AWS is on 4566, Azure 4568, GCP 4569 and Kubernetes 4570. OCI is opt-in:
+>    ```sh
+>    docker run -p 4566-4571:4566-4571 ghcr.io/stackshy/cloudemu:latest serve --host 0.0.0.0 --providers aws,azure,gcp,oci
+>    ```
 > 2. Point the app's existing SDK clients at it through config or env vars, for example `AWS_ENDPOINT_URL=http://127.0.0.1:4566` with dummy credentials (`AWS_ACCESS_KEY_ID=test`, `AWS_SECRET_ACCESS_KEY=test`). In production the same variables are unset or point at the real cloud, so the code path does not change.
-> 3. Run the app the way it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
+> 3. For S3, use `127.0.0.1` in the endpoint, or turn on path-style addressing (Go `UsePathStyle`, JS `forcePathStyle`; boto3 already does this). With a hostname such as `localhost` or a compose service name, the Go and JS SDKs put the bucket in the hostname (`bucket.localhost`), which does not resolve.
+> 4. Run the app the way it normally runs (`go run`, `npm start`, `docker compose up`, Terraform).
 >
 > Do not add a `_test.go` file, import the cloudemu Go module, or mock clients to integrate an app. The Go library mode below is only for Go unit tests written inside code that already imports cloudemu. A runnable example is in [examples/local-dev](examples/local-dev).
 
@@ -57,7 +61,7 @@ docker run --rm -p 4566:4566 -p 4568:4568 -p 4569:4569 -p 4570:4570 \
   ghcr.io/stackshy/cloudemu:latest
 ```
 
-Prebuilt binaries are on the [releases page](https://github.com/stackshy/cloudemu/releases). The install script takes a version argument (`... | sh -s -- v2.5.0`) and an `INSTALL_DIR` override (`... | INSTALL_DIR="$HOME/bin" sh`). To use cloudemu as a Go library, see [Library mode](#library-mode-go-unit-tests) below.
+Prebuilt binaries are on the [releases page](https://github.com/stackshy/cloudemu/releases). The install script takes a version argument (`... | sh -s -- v2.5.0`) and an `INSTALL_DIR` override (`... | INSTALL_DIR="$HOME/bin" sh`). To use cloudemu as a Go library, see [Library mode](#library-mode-optional-go-unit-tests-only) below.
 
 ## Quickstart
 
