@@ -91,6 +91,48 @@ func mergeNetworks(existing, incoming []driver.VisibilityNetwork) []driver.Visib
 	return cloneNetworks(incoming)
 }
 
+// mergeForwarding, mergePeering and mergeLogging keep the stored value when a
+// patch omits the field and replace it (cloned) when the patch carries it.
+func mergeForwarding(existing, incoming *driver.ForwardingConfig) *driver.ForwardingConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	return cloneForwarding(incoming)
+}
+
+func cloneForwarding(in *driver.ForwardingConfig) *driver.ForwardingConfig {
+	if in == nil {
+		return nil
+	}
+
+	return &driver.ForwardingConfig{TargetNameServers: append([]driver.ForwardingTarget(nil), in.TargetNameServers...)}
+}
+
+func mergePeering(existing, incoming *driver.PeeringConfig) *driver.PeeringConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	out := *incoming
+
+	return &out
+}
+
+func clonePeering(in *driver.PeeringConfig) *driver.PeeringConfig {
+	return mergePeering(nil, in)
+}
+
+func mergeLogging(existing, incoming *driver.CloudLoggingConfig) *driver.CloudLoggingConfig {
+	if incoming == nil {
+		return existing
+	}
+
+	out := *incoming
+
+	return &out
+}
+
 // CreateZone creates a new Cloud DNS managed zone.
 func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
 	if cfg.Name == "" {
@@ -126,6 +168,9 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		Scope:              cfg.Scope,
 		DNSSECConfig:       cloneDNSSEC(cfg.DNSSECConfig),
 		VisibilityNetworks: cloneNetworks(cfg.VisibilityNetworks),
+		ForwardingConfig:   cloneForwarding(cfg.ForwardingConfig),
+		PeeringConfig:      clonePeering(cfg.PeeringConfig),
+		CloudLoggingConfig: mergeLogging(nil, cfg.CloudLoggingConfig),
 	}
 
 	m.zones.Set(id, zone)
@@ -204,6 +249,10 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		// that carries it replaces the stored value.
 		z.DNSSECConfig = mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
 		z.VisibilityNetworks = mergeNetworks(z.VisibilityNetworks, cfg.VisibilityNetworks)
+
+		z.ForwardingConfig = mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)
+		z.PeeringConfig = mergePeering(z.PeeringConfig, cfg.PeeringConfig)
+		z.CloudLoggingConfig = mergeLogging(z.CloudLoggingConfig, cfg.CloudLoggingConfig)
 
 		m.zones.Set(z.ID, z)
 

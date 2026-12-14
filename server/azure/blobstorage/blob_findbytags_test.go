@@ -35,34 +35,34 @@ func TestSDKFindBlobsByTags(t *testing.T) {
 		t.Fatalf("NewClientWithNoCredential: %v", err)
 	}
 
-	for _, c := range []string{"c1", "c2"} {
+	for _, c := range []string{"ctr1", "ctr2"} {
 		if _, err := svcClient.CreateContainer(ctx, c, nil); err != nil {
 			t.Fatalf("CreateContainer %s: %v", c, err)
 		}
 	}
 
-	putTagged(t, ctx, svcClient, "c1", "a", map[string]string{"env": "prod", "team": "red"})
-	putTagged(t, ctx, svcClient, "c1", "b", map[string]string{"env": "dev"})
-	putTagged(t, ctx, svcClient, "c1", "notag", nil)
-	putTagged(t, ctx, svcClient, "c2", "c", map[string]string{"env": "prod"})
+	putTagged(t, ctx, svcClient, "ctr1", "a", map[string]string{"env": "prod", "team": "red"})
+	putTagged(t, ctx, svcClient, "ctr1", "b", map[string]string{"env": "dev"})
+	putTagged(t, ctx, svcClient, "ctr1", "notag", nil)
+	putTagged(t, ctx, svcClient, "ctr2", "c", map[string]string{"env": "prod"})
 
 	svc := svcClient.ServiceClient()
 
 	// Account-scoped: env=prod spans both containers.
-	assertFound(t, filterService(t, ctx, svc, `"env"='prod'`), []string{"c1/a", "c2/c"})
+	assertFound(t, filterService(t, ctx, svc, `"env"='prod'`), []string{"ctr1/a", "ctr2/c"})
 
 	// Account-scoped multi-term AND narrows to the single blob with both tags.
-	assertFound(t, filterService(t, ctx, svc, `"env"='prod' AND "team"='red'`), []string{"c1/a"})
+	assertFound(t, filterService(t, ctx, svc, `"env"='prod' AND "team"='red'`), []string{"ctr1/a"})
 
 	// A blob that carries no tags never matches.
-	assertFound(t, filterService(t, ctx, svc, `"env"='dev'`), []string{"c1/b"})
+	assertFound(t, filterService(t, ctx, svc, `"env"='dev'`), []string{"ctr1/b"})
 
 	// @container narrows an account query to one container.
-	assertFound(t, filterService(t, ctx, svc, `@container='c2' AND "env"='prod'`), []string{"c2/c"})
+	assertFound(t, filterService(t, ctx, svc, `@container='ctr2' AND "env"='prod'`), []string{"ctr2/c"})
 
 	// Container-scoped Find Blobs searches only that container.
-	assertFound(t, filterContainer(t, ctx, svc, "c1", `"env"='prod'`), []string{"c1/a"})
-	assertFound(t, filterContainer(t, ctx, svc, "c2", `"env"='prod'`), []string{"c2/c"})
+	assertFound(t, filterContainer(t, ctx, svc, "ctr1", `"env"='prod'`), []string{"ctr1/a"})
+	assertFound(t, filterContainer(t, ctx, svc, "ctr2", `"env"='prod'`), []string{"ctr2/c"})
 
 	// The matched blob carries its full tag set in the response.
 	res := filterService(t, ctx, svc, `"team"='red'`)

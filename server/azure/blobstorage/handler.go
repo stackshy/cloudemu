@@ -453,6 +453,11 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 }
 
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, container string) {
+	if !storagedriver.ValidAzureContainerName(bareContainerName(container)) {
+		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+		return
+	}
+
 	if err := h.bucket.CreateBucket(r.Context(), container); err != nil {
 		writeErr(w, err)
 		return
@@ -518,13 +523,13 @@ func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, contai
 	// driver refuses non-empty deletes, so empty it here and retry.
 	if err != nil && cerrors.IsFailedPrecondition(err) {
 		if derr := h.emptyContainer(r, container); derr != nil {
-			writeErr(w, derr)
+			h.writeBlobErr(w, r, container, derr)
 			return
 		}
 		err = h.bucket.DeleteBucket(r.Context(), container)
 	}
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -593,7 +598,7 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, container st
 
 	result, err := h.bucket.ListObjects(r.Context(), container, opts)
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -614,7 +619,7 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, container st
 
 	if ext, ok := h.bucket.(storagedriver.AzureSoftDeleteBlob); ok && includesOption(q.Get("include"), "deleted") {
 		if err := h.appendDeletedBlobs(r, ext, container, opts.Prefix, &out); err != nil {
-			writeErr(w, err)
+			h.writeBlobErr(w, r, container, err)
 			return
 		}
 	}
@@ -833,7 +838,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 	metadata := extractMetadata(r.Header)
 
 	if err := h.storePutBlob(r, container, blob, data, contentType, metadata); err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -860,7 +865,7 @@ func (h *Handler) putBlob(w http.ResponseWriter, r *http.Request, container, blo
 // it falls back to the plain PutObject path.
 func (h *Handler) storePutBlob(r *http.Request, container, blob string, data []byte, contentType string, metadata map[string]string) error {
 	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
-		props := &storagedriver.BlobProperties{ContentType: contentType}
+		props := &storagedriver.BlobProperties{ContentType: contentType, AccessTier: r.Header.Get("X-Ms-Access-Tier")}
 		if cp := blobContentProps(r); cp != nil {
 			props.ContentEncoding = cp.ContentEncoding
 			props.CacheControl = cp.CacheControl
@@ -1050,7 +1055,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blo
 
 	obj, err := h.bucket.GetObject(r.Context(), container, blob)
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -1288,7 +1293,7 @@ func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, bl
 
 	info, err := h.bucket.HeadObject(r.Context(), container, blob)
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -1387,14 +1392,14 @@ func (h *Handler) deleteBlob(w http.ResponseWriter, r *http.Request, container, 
 
 		deleteBase, err = ext.DeleteBlobSnapshots(r.Context(), container, blob, r.Header.Get("X-Ms-Delete-Snapshots"))
 		if err != nil {
-			writeErr(w, err)
+			h.writeBlobErr(w, r, container, err)
 			return
 		}
 	}
 
 	if deleteBase {
 		if err := h.bucket.DeleteObject(r.Context(), container, blob); err != nil {
-			writeErr(w, err)
+			h.writeBlobErr(w, r, container, err)
 			return
 		}
 	}
@@ -1556,6 +1561,20 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(xml.Header))
 	_ = xml.NewEncoder(w).Encode(errorXML{Code: code, Message: msg})
+}
+
+// writeBlobErr is writeErr for an operation on a blob or container: a NotFound
+// is ContainerNotFound when the container itself is missing, and BlobNotFound
+// only when the container exists and the blob does not.
+func (h *Handler) writeBlobErr(w http.ResponseWriter, r *http.Request, container string, err error) {
+	if cerrors.IsNotFound(err) {
+		if _, ok := h.containerCreatedAt(r, container); !ok {
+			writeError(w, http.StatusNotFound, "ContainerNotFound", "The specified container does not exist.")
+			return
+		}
+	}
+
+	writeErr(w, err)
 }
 
 // writeErr maps CloudEmu canonical errors to Azure Blob HTTP errors.

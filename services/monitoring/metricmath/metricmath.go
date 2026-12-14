@@ -1,8 +1,8 @@
 // Package metricmath evaluates CloudWatch metric-math query lists. A list
 // holds MetricStat entries, which read one metric, and Expression entries,
-// which combine other entries by ID with + - * / and parentheses. GetMetricData
-// and metric-math alarms both use it, so the wire layer and the provider
-// compute the same series.
+// which combine other entries by ID with operators and the functions of the
+// CloudWatch metric math reference. GetMetricData and metric-math alarms both
+// use it, so the wire layer and the provider compute the same series.
 //
 // ANOMALY_DETECTION_BAND(id, k) is supported as a whole expression. It is an
 // approximation of the AWS model: mean -/+ k standard deviations of the
@@ -10,6 +10,7 @@
 package metricmath
 
 import (
+	"errors"
 	"maps"
 	"time"
 
@@ -38,10 +39,12 @@ type Evaluator struct {
 	queries    []driver.MetricDataQuery
 	byID       map[string]*driver.MetricDataQuery
 	fetch      Fetcher
-	memo       map[memoKey]Series
+	memo       map[memoKey]result
 	inProgress map[string]bool
 	band       BandConfig
 	history    *Evaluator
+	start, end time.Time
+	searcher   Searcher
 }
 
 // New returns an evaluator over queries that reads metrics through fetch.
@@ -55,57 +58,105 @@ func New(queries []driver.MetricDataQuery, fetch Fetcher) *Evaluator {
 		queries:    queries,
 		byID:       byID,
 		fetch:      fetch,
-		memo:       make(map[memoKey]Series, len(queries)),
+		memo:       make(map[memoKey]result, len(queries)),
 		inProgress: make(map[string]bool, len(queries)),
 	}
 }
 
+// ErrMultipleSeries is returned when a single series is asked of an entry
+// that yields an array of series, such as METRICS() or SEARCH().
+var ErrMultipleSeries = errors.New("expression returns more than one time series")
+
+// WithWindow sets the time range the evaluator reads. FILL and TIME_SERIES
+// use it to know which timestamps a series should have.
+func (e *Evaluator) WithWindow(start, end time.Time) *Evaluator {
+	e.start, e.end = start, end
+
+	return e
+}
+
+// WithSearch sets where SEARCH() finds metrics. Without it SEARCH matches
+// nothing.
+func (e *Evaluator) WithSearch(s Searcher) *Evaluator {
+	e.searcher = s
+
+	return e
+}
+
 // Resolve returns the series of the entry with this ID. A fetch error is
 // returned. An unknown ID or an expression outside the supported syntax
-// gives an empty series.
+// gives an empty series. An entry that yields several series gives
+// ErrMultipleSeries, and an array of one series gives that series.
 func (e *Evaluator) Resolve(id string) (Series, error) {
-	return e.resolve(id, 0)
+	return e.ResolveAt(id, 0)
 }
 
 // ResolveAt is Resolve with every metric read at period seconds. An alarm
 // uses it so each point fills exactly one of its evaluation periods.
 func (e *Evaluator) ResolveAt(id string, period int) (Series, error) {
-	return e.resolve(id, period)
+	r, err := e.resolve(id, period)
+	if err != nil {
+		return Series{}, err
+	}
+
+	items := r.asItems()
+
+	switch len(items) {
+	case 0:
+		return emptySeries(), nil
+	case 1:
+		return items[0].Series, nil
+	default:
+		return Series{}, ErrMultipleSeries
+	}
+}
+
+// ResolveAll returns every series of the entry with this ID. A plain entry
+// has one. METRICS() and SEARCH() entries have any number.
+func (e *Evaluator) ResolveAll(id string) ([]LabeledSeries, error) {
+	r, err := e.resolve(id, 0)
+	if err != nil {
+		return nil, err
+	}
+
+	return r.asItems(), nil
 }
 
 // resolve reads the entry at period. Zero means the entry's own period.
-func (e *Evaluator) resolve(id string, period int) (Series, error) {
+func (e *Evaluator) resolve(id string, period int) (result, error) {
 	key := memoKey{id: id, period: period}
-	if s, ok := e.memo[key]; ok {
-		return s, nil
+	if r, ok := e.memo[key]; ok {
+		return r, nil
 	}
 
 	q, ok := e.byID[id]
 	if !ok || e.inProgress[id] {
-		return Series{}, nil
+		return seriesResult(emptySeries()), nil
 	}
 
 	e.inProgress[id] = true
 	defer delete(e.inProgress, id)
 
-	s, err := e.resolveQuery(q, period)
+	r, err := e.resolveQuery(q, period)
 	if err != nil {
-		return Series{}, err
+		return result{}, err
 	}
 
-	e.memo[key] = s
+	e.memo[key] = r
 
-	return s, nil
+	return r, nil
 }
 
-func (e *Evaluator) resolveQuery(q *driver.MetricDataQuery, period int) (Series, error) {
+func (e *Evaluator) resolveQuery(q *driver.MetricDataQuery, period int) (result, error) {
 	switch {
 	case q.MetricStat != nil:
 		if period == 0 {
 			period = q.MetricStat.Period
 		}
 
-		return e.fetch(q.MetricStat, period)
+		s, err := e.fetch(q.MetricStat, period)
+
+		return seriesResult(s), err
 	case q.Expression != "":
 		// An expression's own Period sets the granularity of everything it
 		// reads. Without one it passes on the period it was asked for.
@@ -113,31 +164,31 @@ func (e *Evaluator) resolveQuery(q *driver.MetricDataQuery, period int) (Series,
 			period = q.Period
 		}
 
-		return e.evalExpression(q.Expression, period)
+		return e.evalExpression(q.Expression, period, Period(e.queries, q))
 	default:
-		return Series{}, nil
+		return seriesResult(emptySeries()), nil
 	}
 }
 
-func (e *Evaluator) evalExpression(expr string, period int) (Series, error) {
-	n, ok := parseExpression(expr)
-	if !ok {
-		return Series{}, nil
-	}
-
-	res, err := n.evaluate(scope{e: e, period: period})
+func (e *Evaluator) evalExpression(expr string, period, hint int) (result, error) {
+	n, err := parseExpression(expr)
 	if err != nil {
-		return Series{}, err
+		return seriesResult(emptySeries()), nil //nolint:nilerr // an expression that does not parse has no data
 	}
 
-	return res.asSeries(), nil
+	r, err := n.evaluate(scope{e: e, period: period, hint: hint})
+	if errors.Is(err, errMathParse) {
+		return seriesResult(emptySeries()), nil
+	}
+
+	return r, err
 }
 
 // References returns the IDs an expression reads. ok is false when the
-// expression is outside the supported syntax, for example a function call.
+// expression does not parse.
 func References(expr string) (ids []string, ok bool) {
-	n, ok := parseExpression(expr)
-	if !ok {
+	n, err := parseExpression(expr)
+	if err != nil {
 		return nil, false
 	}
 

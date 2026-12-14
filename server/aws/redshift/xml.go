@@ -96,6 +96,8 @@ type clusterXML struct {
 	ElasticIPStatus        *elasticIPStatusXML        `xml:"ElasticIpStatus,omitempty"`
 	ClusterParameterGroups *clusterParameterGroupsXML `xml:"ClusterParameterGroups,omitempty"`
 	ClusterNodes           *clusterNodesXML           `xml:"ClusterNodes,omitempty"`
+	IamRoles               *clusterIAMRolesXML        `xml:"IamRoles,omitempty"`
+	DefaultIamRoleArn      string                     `xml:"DefaultIamRoleArn,omitempty"`
 }
 
 type clusterParameterGroupStatusXML struct {
@@ -184,6 +186,39 @@ type modifyClusterResponse struct {
 	Xmlns    string           `xml:"xmlns,attr"`
 	Result   clusterResult    `xml:"ModifyClusterResult"`
 	Metadata responseMetadata `xml:"ResponseMetadata"`
+}
+
+type modifyClusterIamRolesResponse struct {
+	XMLName  xml.Name         `xml:"ModifyClusterIamRolesResponse"`
+	Xmlns    string           `xml:"xmlns,attr"`
+	Result   clusterResult    `xml:"ModifyClusterIamRolesResult"`
+	Metadata responseMetadata `xml:"ResponseMetadata"`
+}
+
+type clusterIAMRoleXML struct {
+	IamRoleArn  string `xml:"IamRoleArn"`
+	ApplyStatus string `xml:"ApplyStatus"`
+}
+
+type clusterIAMRolesXML struct {
+	ClusterIamRole []clusterIAMRoleXML `xml:"ClusterIamRole"`
+}
+
+// iamRoleInSync is the ApplyStatus of an associated role; role changes apply
+// immediately, so the transient adding/removing states are not modeled.
+const iamRoleInSync = "in-sync"
+
+func toIAMRolesXML(roles []string) *clusterIAMRolesXML {
+	if len(roles) == 0 {
+		return nil
+	}
+
+	out := &clusterIAMRolesXML{ClusterIamRole: make([]clusterIAMRoleXML, 0, len(roles))}
+	for _, arn := range roles {
+		out.ClusterIamRole = append(out.ClusterIamRole, clusterIAMRoleXML{IamRoleArn: arn, ApplyStatus: iamRoleInSync})
+	}
+
+	return out
 }
 
 type deleteClusterResponse struct {
@@ -351,6 +386,8 @@ func toClusterXML(cluster *rdbdriver.Cluster) clusterXML {
 		ElasticIPStatus:                  toElasticIPStatusXML(cluster.ElasticIP),
 		ClusterParameterGroups:           toClusterParameterGroupsXML(cluster.DBClusterParameterGroupName),
 		ClusterNodes:                     toClusterNodesXML(cluster.NumberOfNodes),
+		IamRoles:                         toIAMRolesXML(cluster.IAMRoles),
+		DefaultIamRoleArn:                cluster.DefaultIAMRoleARN,
 	}
 }
 

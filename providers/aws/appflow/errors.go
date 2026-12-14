@@ -21,6 +21,14 @@ func conflict(format string, args ...any) error {
 	}
 }
 
+// unsupported builds an UnsupportedOperationException-tagged error.
+func unsupported(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExUnsupportedOp,
+		Err:       errors.Newf(errors.InvalidArgument, format, args...),
+	}
+}
+
 // validation builds a ValidationException-tagged error for invalid input.
 func validation(format string, args ...any) error {
 	return &driver.APIError{

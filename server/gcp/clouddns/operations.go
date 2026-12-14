@@ -2,6 +2,7 @@ package clouddns
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"sort"
 	"strconv"
@@ -22,6 +23,10 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 
 	if !validateZoneCreate(w, &req) {
+		return
+	}
+
+	if !validatePrivateConfig(w, privateFor(req.Visibility), forwardingFromJSON(req.ForwardingConfig), peeringFromJSON(req.PeeringConfig)) {
 		return
 	}
 
@@ -50,6 +55,9 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt route) {
 		Scope:              scope.Scope{Project: rt.project},
 		DNSSECConfig:       dnssecFromJSON(req.DnssecConfig),
 		VisibilityNetworks: visibilityFromJSON(req.PrivateVisibilityConfig),
+		ForwardingConfig:   forwardingFromJSON(req.ForwardingConfig),
+		PeeringConfig:      peeringFromJSON(req.PeeringConfig),
+		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
 	})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -79,6 +87,58 @@ func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 	}
 
 	return true
+}
+
+// validatePrivateConfig enforces the private-zone-only settings and writes a
+// 400 on a violation.
+func validatePrivateConfig(w http.ResponseWriter, private bool, fwd *dnsdriver.ForwardingConfig, peer *dnsdriver.PeeringConfig) bool {
+	if msg := privateConfigError(private, fwd, peer); msg != "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+		return false
+	}
+
+	return true
+}
+
+// privateConfigError returns why a zone's forwarding/peering settings are
+// invalid, or "" when they are fine. Forwarding and peering are valid only on
+// private zones and are mutually exclusive; forwarding targets need a valid IPv4
+// address and a known forwardingPath; peering needs a target network.
+func privateConfigError(private bool, fwd *dnsdriver.ForwardingConfig, peer *dnsdriver.PeeringConfig) string {
+	switch {
+	case (fwd != nil || peer != nil) && !private:
+		return "forwardingConfig and peeringConfig are only supported on private zones"
+	case fwd != nil && peer != nil:
+		return "forwardingConfig and peeringConfig cannot both be set on a zone"
+	case fwd != nil:
+		return forwardingError(fwd)
+	case peer != nil && peer.TargetNetworkURL == "":
+		return "peeringConfig.targetNetwork.networkUrl is required"
+	}
+
+	return ""
+}
+
+// forwardingPrivate is the forwardingPath that routes via the VPC network.
+const forwardingPrivate = "private"
+
+func forwardingError(fwd *dnsdriver.ForwardingConfig) string {
+	if len(fwd.TargetNameServers) == 0 {
+		return "forwardingConfig requires at least one targetNameServers entry"
+	}
+
+	for _, t := range fwd.TargetNameServers {
+		ip := net.ParseIP(t.IPv4Address)
+		if ip == nil || ip.To4() == nil || strings.Contains(t.IPv4Address, ":") {
+			return "invalid forwarding target ipv4Address " + strconv.Quote(t.IPv4Address)
+		}
+
+		if t.ForwardingPath != "" && t.ForwardingPath != "default" && t.ForwardingPath != forwardingPrivate {
+			return "forwardingPath must be one of default, private"
+		}
+	}
+
+	return ""
 }
 
 // maxZoneNameLength is Cloud DNS's managed-zone name length cap.
@@ -226,6 +286,21 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt route) {
 		return
 	}
 
+	// Validate the zone as it will be after the patch: a field the request
+	// omits keeps its stored value.
+	fwd, peer := forwardingFromJSON(req.ForwardingConfig), peeringFromJSON(req.PeeringConfig)
+	if fwd == nil {
+		fwd = info.ForwardingConfig
+	}
+
+	if peer == nil {
+		peer = info.PeeringConfig
+	}
+
+	if !validatePrivateConfig(w, info.Private, fwd, peer) {
+		return
+	}
+
 	tags := mergeZoneTags(info.Tags, &req)
 
 	if _, uerr := h.dns.UpdateZone(r.Context(), dnsdriver.ZoneConfig{
@@ -235,6 +310,9 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt route) {
 		Scope:              info.Scope,
 		DNSSECConfig:       dnssecFromJSON(req.DnssecConfig),
 		VisibilityNetworks: visibilityFromJSON(req.PrivateVisibilityConfig),
+		ForwardingConfig:   forwardingFromJSON(req.ForwardingConfig),
+		PeeringConfig:      peeringFromJSON(req.PeeringConfig),
+		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
 	}); uerr != nil {
 		gcprest.WriteCErr(w, uerr)
 		return

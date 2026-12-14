@@ -3,7 +3,7 @@
 
 provider-native `emr` wire service (AWS-only) · no portable driver · [AWS index](./README.md)
 
-## Operations (22)
+## Operations (26)
 
 | Operation | Description |
 | --- | --- |
@@ -28,6 +28,10 @@ provider-native `emr` wire service (AWS-only) · no portable driver · [AWS inde
 | `RemoveAutoTerminationPolicy` |  |
 | `RemoveTags` |  |
 | `RunJobFlow` |  |
+| `SetKeepJobFlowAliveWhenNoSteps` |  |
+| `SetTerminationProtection` |  |
+| `SetUnhealthyNodeReplacement` |  |
+| `SetVisibleToAllUsers` |  |
 | `TerminateJobFlows` |  |
 
 ## Not in scope

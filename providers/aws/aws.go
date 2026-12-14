@@ -407,6 +407,9 @@ func wireBedrockAgentRuntime(p *Provider) {
 	p.BedrockAgentRuntime.SetLambda(p.Lambda)
 	p.BedrockAgentRuntime.SetMonitoring(p.CloudWatch)
 	p.BedrockAgentRuntime.SetObjectStore(p.S3)
+	p.TimestreamWrite.SetObjectStore(p.S3)
+	p.Route53Resolver.SetObjectStore(p.S3)
+	p.AppSync.SetCertificateResolver(p.ACM)
 }
 
 // newProvider builds a provider, using the supplied shared global services when
@@ -437,8 +440,11 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.SNS.SetMonitoring(p.CloudWatch)
 	p.ECR.SetMonitoring(p.CloudWatch)
 	p.ECS.SetMonitoring(p.CloudWatch)
+	p.ELB.SetMonitoring(p.CloudWatch)
 	p.EventBridge.SetMonitoring(p.CloudWatch)
 	p.RDS.SetMonitoring(p.CloudWatch)
+	// RDS event subscriptions deliver matching events to their SNS topics.
+	p.RDS.SetSNSPublisher(p.SNS)
 	p.Kinesis.SetMonitoring(p.CloudWatch)
 	p.SFN.SetMonitoring(p.CloudWatch)
 	p.AppRunner.SetMonitoring(p.CloudWatch)
@@ -452,7 +458,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
+	p.ElastiCache.SetSecurityGroupResolver(p.VPC)
 	p.EC2.SetSubnetResolver(p.VPC)
+	p.AOSS.SetNetworkResolver(p.VPC)
 	// RunInstances materializes the instance's primary (eth0) ENI in the VPC, and
 	// TerminateInstances releases it. That's why a running instance's interface
 	// blocks DeleteSubnet / DeleteSecurityGroup the way real EC2 does.
@@ -461,6 +469,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.VPCLattice.SetNetworking(p.VPC)
 	// A load balancer's VpcId is derived from its subnets, matching ELBv2.
 	p.ELB.SetSubnetResolver(p.VPC)
+	// RegisterTargets checks instance and lambda targets exist, as ELBv2 does.
+	p.ELB.SetInstanceResolver(p.EC2)
+	p.ELB.SetFunctionResolver(p.Lambda)
 	// EFS mount targets derive their VpcId and AZ from the subnet, so all mount
 	// targets of a file system share a VpcId and each reflects its subnet's zone.
 	p.EFS.SetSubnetResolver(p.VPC)
@@ -511,6 +522,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.CloudWatch.SetSNSPublisher(p.SNS)
 	// SNS -> SQS fan-out: publishes deliver to SQS-protocol subscriptions.
 	p.SNS.SetSQSDeliverer(p.SQS)
+	p.SQS.SetPolicyEvaluator(p.IAM)
 	// SNS -> Lambda fan-out: publishes invoke lambda-protocol subscriptions with
 	// the SNS Records event (reuses the shared InvokeExternal choke point).
 	p.SNS.SetLambdaInvoker(p.Lambda)
@@ -538,6 +550,11 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// the same recursion-guarded InvokeSync seam, returning the function's
 	// {statusCode,headers,body} as the HTTP response.
 	p.APIGateway.SetLambdaInvoker(p.Lambda)
+	// API Gateway v2 (HTTP APIs) invokes Lambda the same way, and the two flavors
+	// share the execute-api host namespace, so neither may mint an id the other uses.
+	p.APIGatewayV2.SetLambdaInvoker(p.Lambda)
+	p.APIGateway.SetIDReserved(p.APIGatewayV2.HasAPI)
+	p.APIGatewayV2.SetIDReserved(p.APIGateway.HasRestAPI)
 	wirePostBuildServices(o, p)
 
 	p.ResourceDiscovery = resourcediscovery.New(
@@ -559,6 +576,8 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	// S3 event notifications deliver to their configured targets: SQS queues,
 	// SNS topics, and Lambda functions.
 	p.S3.SetSQSDeliverer(p.SQS)
+	// CreateTrail checks that its delivery bucket exists.
+	p.CloudTrail.SetBucketLookup(p.S3)
 	p.S3.SetSNSPublisher(p.SNS)
 	p.S3.SetLambdaInvoker(p.Lambda)
 	// DynamoDB Streams -> Lambda: writes to a stream-enabled table invoke the
@@ -645,10 +664,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS and Kafka run before CloudWatch so the alarms evaluated in the
-	// same tick see the queue gauges and AWS/EFS and AWS/Kafka metrics they just
-	// published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// SQS, EFS, Kafka, ELB, RDS and Athena run before CloudWatch so the alarms
+	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
+	// AWS/RDS and AWS/Athena metrics they just published.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via

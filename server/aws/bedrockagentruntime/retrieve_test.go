@@ -213,7 +213,8 @@ func TestSDKRerankGenerateQueryOptimizeAgentic(t *testing.T) {
 
 	kb, err := s.agent.CreateKnowledgeBase(ctx, &awsba.CreateKnowledgeBaseInput{
 		Name: aws.String("sales"), RoleArn: aws.String(roleARN),
-		KnowledgeBaseConfiguration: &batypes.KnowledgeBaseConfiguration{Type: batypes.KnowledgeBaseTypeSql},
+		KnowledgeBaseConfiguration: &batypes.KnowledgeBaseConfiguration{Type: batypes.KnowledgeBaseTypeSql,
+			SqlKnowledgeBaseConfiguration: &batypes.SqlKnowledgeBaseConfiguration{Type: batypes.QueryEngineTypeRedshift}},
 	})
 	require.NoError(t, err)
 

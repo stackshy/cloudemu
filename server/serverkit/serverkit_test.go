@@ -226,3 +226,24 @@ func TestSeedBodyCapReturns413(t *testing.T) {
 		t.Fatalf("oversized fixture = %d, want 413", rec.Code)
 	}
 }
+
+// TestAWSHealthUnaffectedByUnknownOperationWriter checks the control plane is
+// still served ahead of the AWS mux, whose unmatched requests now answer with
+// protocol error envelopes.
+func TestAWSHealthUnaffectedByUnknownOperationWriter(t *testing.T) {
+	app := newTestApp(t, Config{
+		Providers: []string{"aws"},
+		Host:      "127.0.0.1",
+		Ports:     map[string]string{"aws": "0"},
+		Admin:     true,
+		Out:       io.Discard,
+	})
+
+	h := app.handlerFor(app.backends["aws"], nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/_cloudemu/health", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("health = %d, want 200", rec.Code)
+	}
+}

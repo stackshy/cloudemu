@@ -33,6 +33,12 @@ func (h *VaultARMHandler) createOrUpdateVault(w http.ResponseWriter, r *http.Req
 	}
 
 	info, err := h.vaults.CreateOrUpdateVault(r.Context(), vaultConfigFromJSON(rp, &body))
+	if cerrors.IsAlreadyExists(err) {
+		// The name is soft-deleted and the request is not a recover.
+		azurearm.WriteError(w, http.StatusConflict, "ConflictError", cerrors.Message(err))
+		return
+	}
+
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

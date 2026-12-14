@@ -2,12 +2,12 @@
 // awsRestjson1) as a server.Handler. Point the real
 // aws-sdk-go-v2/service/appsync client (or the `aws appsync` CLI, or the
 // aws_appsync_* Terraform resources) at a Server registered with this handler
-// and the GraphQL-API, data-source, and API-key operations work end-to-end
+// and the GraphQL-API, data-source, API-key, schema, type, and resolver operations work end-to-end
 // against an in-memory driver.
 //
 // AppSync routes by HTTP verb + path under the /v1/ prefix (e.g.
 // POST /v1/apis, GET /v1/apis/{apiId}/datasources/{name}); there is no
-// X-Amz-Target header. Matches claims only /v1/apis paths and /v1/tags paths
+// X-Amz-Target header. Matches claims only /v1/apis, /v1/domainnames and /v1/tags paths
 // carrying an AppSync ARN, so it never shadows the S3 catch-all and is disjoint
 // from the other /v1/ handlers (Batch, MSK).
 package appsync
@@ -26,14 +26,39 @@ const apiPrefix = "/v1/"
 
 // Path roots below the version prefix.
 const (
-	rootAPIs = "apis"
-	rootTags = "tags"
+	rootAPIs        = "apis"
+	rootTags        = "tags"
+	rootDomainNames = "domainnames"
+
+	segAPIAssociation = "apiassociation"
 )
 
 // Sub-resource segment literals.
 const (
 	segDataSources = "datasources"
 	segAPIKeys     = "apikeys"
+	segSchemaMake  = "schemacreation"
+	segSchema      = "schema"
+	segTypes       = "types"
+	segFunctions   = "functions"
+	segResolvers   = "resolvers"
+	segAPICaches   = "ApiCaches"
+	segFlushCache  = "FlushCache"
+)
+
+// Response object keys shared by the schema and resolver handlers.
+const (
+	keyStatus    = "status"
+	keyType      = "type"
+	keyName      = "name"
+	keyResolver  = "resolver"
+	keyResolvers = "resolvers"
+	keyTypeName  = "typeName"
+	keyDataSrc   = "dataSourceName"
+	keyCode      = "code"
+	keyRuntime   = "runtime"
+	keyReqTmpl   = "requestMappingTemplate"
+	keyRespTmpl  = "responseMappingTemplate"
 )
 
 // Handler serves AWS AppSync requests against a driver.
@@ -46,7 +71,7 @@ func New(d driver.AppSync) *Handler {
 	return &Handler{as: d}
 }
 
-// Matches claims /v1/apis paths and /v1/tags paths whose ARN is an AppSync ARN.
+// Matches claims /v1/apis and /v1/domainnames paths and /v1/tags paths whose ARN is an AppSync ARN.
 // The /v1/tags root is shared with other restJson1 services (Batch, MSK), so it
 // is claimed only for AppSync ARNs; a non-AppSync ARN falls through.
 func (*Handler) Matches(r *http.Request) bool {
@@ -60,7 +85,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch segs[0] {
-	case rootAPIs:
+	case rootAPIs, rootDomainNames:
 		return true
 	case rootTags:
 		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), ":appsync:")
@@ -81,6 +106,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch segs[0] {
 	case rootAPIs:
 		h.serveAPIs(w, r, segs[1:])
+	case rootDomainNames:
+		h.serveDomainNames(w, r, segs[1:])
 	case rootTags:
 		h.serveTags(w, r, segs[1:])
 	default:
@@ -109,6 +136,18 @@ func (h *Handler) serveAPIs(w http.ResponseWriter, r *http.Request, rest []strin
 		h.serveDataSources(w, r, apiID, rest[2:])
 	case segAPIKeys:
 		h.serveAPIKeys(w, r, apiID, rest[2:])
+	case segSchemaMake:
+		h.serveSchemaCreation(w, r, apiID)
+	case segSchema:
+		h.serveIntrospection(w, r, apiID)
+	case segTypes:
+		h.serveTypes(w, r, apiID, rest[2:])
+	case segFunctions:
+		h.serveFunctions(w, r, apiID, rest[2:])
+	case segAPICaches:
+		h.serveAPICache(w, r, apiID, rest[2:])
+	case segFlushCache:
+		h.flushAPICache(w, r, apiID)
 	default:
 		notFoundPath(w, r.URL.Path)
 	}

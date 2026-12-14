@@ -38,6 +38,21 @@ type gkeCluster struct {
 	CurrentMasterVer  string            `json:"currentMasterVersion,omitempty"`
 	CurrentNodeVer    string            `json:"currentNodeVersion,omitempty"`
 	CreateTime        string            `json:"createTime,omitempty"`
+	// InitialClusterVersion is request-only; the resolved version is reported
+	// through currentMasterVersion / currentNodeVersion.
+	InitialClusterVersion string `json:"initialClusterVersion,omitempty"`
+
+	IPAllocationPolicy             *gke.IPAllocationPolicy             `json:"ipAllocationPolicy,omitempty"`
+	PrivateClusterConfig           *gke.PrivateClusterConfig           `json:"privateClusterConfig,omitempty"`
+	ReleaseChannel                 *gke.ReleaseChannel                 `json:"releaseChannel,omitempty"`
+	WorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"workloadIdentityConfig,omitempty"`
+	Autopilot                      *gke.Autopilot                      `json:"autopilot,omitempty"`
+	MasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"masterAuthorizedNetworksConfig,omitempty"`
+	AddonsConfig                   map[string]json.RawMessage          `json:"addonsConfig,omitempty"`
+
+	// Extra holds the passthrough blocks (see passthroughKeys) the emulator
+	// stores and returns verbatim.
+	Extra map[string]json.RawMessage `json:"-"`
 	// LegacyAbac and NetworkConfig are ALWAYS emitted (non-omitempty pointers)
 	// because real GKE always returns them, and the official Terraform google
 	// provider dereferences cluster.LegacyAbac.Enabled and cluster.NetworkConfig.
@@ -61,6 +76,117 @@ type gkeLegacyAbac struct {
 type gkeNetworkConfig struct {
 	Network    string `json:"network,omitempty"`
 	Subnetwork string `json:"subnetwork,omitempty"`
+	// Extra carries the other requested networkConfig fields (datapathProvider,
+	// enableIntraNodeVisibility, ...) verbatim.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// UnmarshalJSON keeps every networkConfig field the request carried.
+func (n *gkeNetworkConfig) UnmarshalJSON(b []byte) error {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	n.Network = rawString(raw["network"])
+	n.Subnetwork = rawString(raw["subnetwork"])
+
+	delete(raw, "network")
+	delete(raw, "subnetwork")
+
+	if len(raw) > 0 {
+		n.Extra = raw
+	}
+
+	return nil
+}
+
+// MarshalJSON emits the resolved network/subnetwork plus the stored extras.
+func (n gkeNetworkConfig) MarshalJSON() ([]byte, error) {
+	out := make(map[string]json.RawMessage)
+	for k, v := range n.Extra {
+		out[k] = v
+	}
+
+	if n.Network != "" {
+		out["network"], _ = json.Marshal(n.Network)
+	}
+
+	if n.Subnetwork != "" {
+		out["subnetwork"], _ = json.Marshal(n.Subnetwork)
+	}
+
+	return json.Marshal(out)
+}
+
+func rawString(b json.RawMessage) string {
+	var s string
+	_ = json.Unmarshal(b, &s)
+
+	return s
+}
+
+// passthroughKeys are cluster blocks the emulator does not interpret but must
+// return unchanged so clients (Terraform) see their configuration echoed.
+var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
+	"binaryAuthorization", "networkPolicy", "verticalPodAutoscaling", "shieldedNodes", "databaseEncryption",
+	"loggingConfig", "monitoringConfig", "maintenancePolicy", "defaultMaxPodsConstraint", "notificationConfig",
+	"securityPostureConfig", "nodePoolDefaults", "nodePoolAutoConfig", "meshCertificates", "costManagementConfig",
+	"enableK8sBetaApis", "authenticatorGroupsConfig", "confidentialNodes", "identityServiceConfig",
+	"resourceUsageExportConfig", "fleet", "enterpriseConfig", "secretManagerConfig", "controlPlaneEndpointsConfig",
+	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig", "etag",
+}
+
+type gkeClusterAlias gkeCluster
+
+//nolint:gochecknoglobals // read-only table.
+var releaseChannels = []string{gke.ChannelRapid, gke.ChannelRegular, gke.ChannelStable, gke.ChannelExtended}
+
+// UnmarshalJSON decodes the typed fields and captures the passthrough blocks.
+func (c *gkeCluster) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*gkeClusterAlias)(c)); err != nil {
+		return err
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	for _, k := range passthroughKeys {
+		if v, ok := raw[k]; ok {
+			if c.Extra == nil {
+				c.Extra = map[string]json.RawMessage{}
+			}
+
+			c.Extra[k] = v
+		}
+	}
+
+	return nil
+}
+
+// MarshalJSON emits the typed fields plus the stored passthrough blocks.
+//
+//nolint:gocritic // value receiver: handlers encode a gkeCluster value, which would skip a pointer-receiver marshaler.
+func (c gkeCluster) MarshalJSON() ([]byte, error) {
+	b, err := json.Marshal(gkeClusterAlias(c))
+	if err != nil || len(c.Extra) == 0 {
+		return b, err
+	}
+
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+
+	for k, v := range c.Extra {
+		if _, taken := out[k]; !taken {
+			out[k] = v
+		}
+	}
+
+	return json.Marshal(out)
 }
 
 type gkeMasterAuth struct {
@@ -125,6 +251,12 @@ type updateClusterReq struct {
 		DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
 		DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
 		DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
+
+		DesiredReleaseChannel                 *gke.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
+		DesiredMasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
+		DesiredWorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"desiredWorkloadIdentityConfig,omitempty"`
+		DesiredAddonsConfig                   map[string]json.RawMessage          `json:"desiredAddonsConfig,omitempty"`
+		DesiredControlPlaneEndpointsConfig    json.RawMessage                     `json:"desiredControlPlaneEndpointsConfig,omitempty"`
 	} `json:"update,omitempty"`
 }
 
@@ -222,6 +354,15 @@ type gkeServerConfig struct {
 	ValidNodeVersions     []string `json:"validNodeVersions,omitempty"`
 	DefaultImageType      string   `json:"defaultImageType,omitempty"`
 	ValidImageTypes       []string `json:"validImageTypes,omitempty"`
+
+	Channels []gkeReleaseChannelConfig `json:"channels,omitempty"`
+}
+
+// gkeReleaseChannelConfig mirrors container/v1.ReleaseChannelConfig.
+type gkeReleaseChannelConfig struct {
+	Channel        string   `json:"channel,omitempty"`
+	DefaultVersion string   `json:"defaultVersion,omitempty"`
+	ValidVersions  []string `json:"validVersions,omitempty"`
 }
 
 // selfLinkBase is the container-API host+version prefix real GKE stamps onto
@@ -276,7 +417,16 @@ func toClusterResource(
 		SelfLink:         selfLinkBase + "projects/" + project + "/locations/" + c.Location + "/clusters/" + c.Name,
 		CreateTime:       c.CreatedAt.Format("2006-01-02T15:04:05.000Z"),
 		LegacyAbac:       &gkeLegacyAbac{Enabled: c.LegacyAbacEnabled},
-		NetworkConfig:    &gkeNetworkConfig{Network: c.Network, Subnetwork: c.Subnetwork},
+		NetworkConfig:    &gkeNetworkConfig{Network: c.Network, Subnetwork: c.Subnetwork, Extra: c.NetworkConfigExtra},
+
+		IPAllocationPolicy:             c.IPAllocationPolicy,
+		PrivateClusterConfig:           c.PrivateClusterConfig,
+		ReleaseChannel:                 c.ReleaseChannel,
+		WorkloadIdentityConfig:         c.WorkloadIdentityConfig,
+		Autopilot:                      c.Autopilot,
+		MasterAuthorizedNetworksConfig: c.MasterAuthorizedNetworksConfig,
+		AddonsConfig:                   c.AddonsConfig,
+		Extra:                          c.Extra,
 	}
 
 	for i := range pools {
@@ -381,9 +531,19 @@ func toOperationResource(op *gke.Operation, project string) gkeOperation {
 // centered on the emulator's default GKE version so create/upgrade validation
 // against these lists succeeds.
 func defaultServerConfig() gkeServerConfig {
-	versions := []string{gke.StubMasterVer, "1.29.0-gke.0", "1.28.0-gke.0"}
+	versions := gke.ValidVersions()
+
+	channels := make([]gkeReleaseChannelConfig, 0, len(releaseChannels))
+	for _, ch := range releaseChannels {
+		channels = append(channels, gkeReleaseChannelConfig{
+			Channel:        ch,
+			DefaultVersion: gke.ChannelDefaultVersion(ch),
+			ValidVersions:  versions,
+		})
+	}
 
 	return gkeServerConfig{
+		Channels:              channels,
 		DefaultClusterVersion: gke.StubMasterVer,
 		ValidMasterVersions:   versions,
 		ValidNodeVersions:     versions,

@@ -20,12 +20,19 @@ func (m *Mock) CreateServer(_ context.Context, in driver.Server) (string, error)
 
 	applyServerDefaults(&in)
 
+	if err := m.checkWorkflowDetails(in.WorkflowDetails); err != nil {
+		return "", err
+	}
+
 	id := newServerID()
 	in.ServerID = id
 	in.Arn = m.serverARN(id)
 	in.HostKeyFingerprint = hostKeyFingerprint(id)
 	in.State = driver.StateOnline
 	in.UserCount = 0
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
 	m.servers.Set(id, copyServer(in))
 
@@ -117,6 +124,10 @@ func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.Serve
 		}
 	}
 
+	if err := m.checkWorkflowDetails(upd.WorkflowDetails); err != nil {
+		return err
+	}
+
 	s = copyServer(s)
 	applyServerUpdate(&s, upd)
 	m.servers.Set(serverID, s)
@@ -153,6 +164,10 @@ func applyServerUpdate(s *driver.Server, upd driver.ServerUpdate) {
 	if upd.Certificate != nil {
 		s.Certificate = *upd.Certificate
 	}
+
+	if upd.WorkflowDetails != nil {
+		s.WorkflowDetails = copyWorkflowDetails(upd.WorkflowDetails)
+	}
 }
 
 // DeleteServer removes a server and every user hosted on it.
@@ -170,6 +185,10 @@ func (m *Mock) DeleteServer(_ context.Context, serverID string) error {
 		}
 
 		m.users.Delete(key)
+	}
+
+	for _, key := range m.accessKeysForServer(serverID) {
+		m.accesses.Delete(key)
 	}
 
 	m.servers.Delete(serverID)
@@ -230,11 +249,18 @@ func (m *Mock) setServerState(serverID, state string) error {
 // userKeysForServer returns the users store keys hosted on a server. Callers
 // hold m.mu.
 func (m *Mock) userKeysForServer(serverID string) []string {
-	prefix := serverID + userKeySep
+	return keysWithPrefix(m.users.Keys(), serverID+userKeySep)
+}
 
+// accessKeysForServer returns the accesses store keys hosted on a server.
+func (m *Mock) accessKeysForServer(serverID string) []string {
+	return keysWithPrefix(m.accesses.Keys(), serverID+userKeySep)
+}
+
+func keysWithPrefix(keys []string, prefix string) []string {
 	var out []string
 
-	for _, key := range m.users.Keys() {
+	for _, key := range keys {
 		if len(key) > len(prefix) && key[:len(prefix)] == prefix {
 			out = append(out, key)
 		}

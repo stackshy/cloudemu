@@ -90,6 +90,12 @@ type subnetworkResponse struct {
 	CreationTimestamp     string           `json:"creationTimestamp,omitempty"`
 }
 
+// setPrivateIPGoogleAccessRequest is the subnetworks.setPrivateIpGoogleAccess
+// body (SubnetworksSetPrivateIpGoogleAccessRequest).
+type setPrivateIPGoogleAccessRequest struct {
+	PrivateIPGoogleAccess bool `json:"privateIpGoogleAccess"`
+}
+
 // expandIPCIDRRequest is the subnetworks.expandIpCidrRange body
 // (SubnetworksExpandIpCidrRangeRequest): the new, broader primary range.
 type expandIPCIDRRequest struct {

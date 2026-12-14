@@ -13,9 +13,10 @@
 // Starter/Unlimited products every non-Consumption service is born with (list,
 // get, delete), the service-level policy (get, put, delete), the developer
 // portal sign-in/sign-up/delegation settings (get, put) and the tenant access
-// information (get, patch, listSecrets). Creating APIs, products, operations,
-// subscriptions, backends, named values and loggers is out of scope, as are the
-// gateway data plane, backup/restore and network-configuration updates.
+// information (get, patch, listSecrets). APIs, products, API operations, API
+// and product policies, subscriptions, backends, named values and loggers are
+// created, patched, read and deleted too (resources.go). The gateway data plane,
+// backup/restore and network-configuration updates are out of scope.
 //
 // The provider owns the whole resource: the properties block it stores and
 // returns already holds Azure's defaults for unset writable fields and the

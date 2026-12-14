@@ -19,10 +19,14 @@
 //	POST   /v2/projects/{p}/locations/{l}/queues/{q}:getIamPolicy    : Get IAM policy
 //	POST   /v2/projects/{p}/locations/{l}/queues/{q}:setIamPolicy    : Set IAM policy
 //	POST   /v2/projects/{p}/locations/{l}/queues/{q}:testIamPermissions : Test IAM permissions
+//	POST   /v2/projects/{p}/locations/{l}/queues/{q}/tasks           : Create task
+//	GET    /v2/projects/{p}/locations/{l}/queues/{q}/tasks           : List tasks (paged)
+//	GET    /v2/projects/{p}/locations/{l}/queues/{q}/tasks/{t}       : Get task
+//	DELETE /v2/projects/{p}/locations/{l}/queues/{q}/tasks/{t}       : Delete task
+//	POST   /v2/projects/{p}/locations/{l}/queues/{q}/tasks/{t}:run   : Run task
 //
-// This is the queue control plane only. Task-level operations and real task
-// dispatch/execution are out of scope; a queue's httpTarget config round-trips
-// verbatim but no task is ever dispatched.
+// Real task dispatch/execution is out of scope; a queue's httpTarget and a
+// task's request config round-trip verbatim but no task is ever dispatched.
 package cloudtasks
 
 import (
@@ -37,6 +41,10 @@ const (
 	pathPrefix   = "/v2/projects/"
 	locationsSeg = "locations"
 	queuesSeg    = "queues"
+	tasksSeg     = "tasks"
+
+	// maxTaskParts counts [{q}, tasks, {t}] after the queues segment.
+	maxTaskParts = 3
 
 	// minResourceParts counts [projects, {p}, locations, {l}, queues].
 	minResourceParts = 5
@@ -51,11 +59,11 @@ const (
 
 // Handler serves cloudtasks.googleapis.com v2 requests.
 type Handler struct {
-	queues ctdriver.Queues
+	queues ctdriver.Service
 }
 
 // New returns a Cloud Tasks handler backed by q.
-func New(q ctdriver.Queues) *Handler {
+func New(q ctdriver.Service) *Handler {
 	return &Handler{queues: q}
 }
 
@@ -63,8 +71,20 @@ func New(q ctdriver.Queues) *Handler {
 type route struct {
 	project  string
 	location string
-	queue    string // queue id; empty for the collection
-	verb     string // pause|resume|purge|*IamPolicy|testIamPermissions, if any
+	queue    string     // queue id; empty for the collection
+	verb     string     // pause|resume|purge|*IamPolicy|testIamPermissions, if any
+	task     *taskRoute // non-nil when the path is under /tasks
+}
+
+// taskRoute is the /tasks part of a path. id is empty for the collection.
+type taskRoute struct {
+	id   string
+	verb string // run, if any
+}
+
+// fullTaskName returns the task's full resource name.
+func (rt route) fullTaskName() string {
+	return rt.fullName() + "/tasks/" + rt.task.id
 }
 
 // parent returns the projects/{p}/locations/{l} resource name.
@@ -92,11 +112,23 @@ func parseRoute(urlPath string) (route, bool) {
 	rt := route{project: parts[1], location: parts[3]}
 	rest := parts[minResourceParts:]
 
-	switch len(rest) {
-	case 0:
+	switch {
+	case len(rest) == 0:
 		return rt, true
-	case 1:
+	case len(rest) == 1:
 		rt.queue, rt.verb, _ = strings.Cut(rest[0], ":")
+		return rt, true
+	case rest[1] == tasksSeg && len(rest) <= maxTaskParts:
+		rt.queue = rest[0]
+		rt.task = &taskRoute{}
+
+		if len(rest) == maxTaskParts {
+			rt.task.id, rt.task.verb, _ = strings.Cut(rest[2], ":")
+			if rt.task.id == "" {
+				return route{}, false
+			}
+		}
+
 		return rt, true
 	default:
 		return route{}, false
@@ -121,6 +153,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	switch {
+	case rt.task != nil:
+		h.serveTasks(w, r, rt)
 	case rt.queue == "":
 		h.serveCollection(w, r, rt)
 	case rt.verb != "":

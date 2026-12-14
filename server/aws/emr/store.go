@@ -89,36 +89,37 @@ type step struct {
 // cluster is a JobFlow: the unit RunJobFlow creates and TerminateJobFlows tears
 // down.
 type cluster struct {
-	id                    string
-	name                  string
-	arn                   string
-	releaseLabel          string
-	logURI                string
-	serviceRole           string
-	jobFlowRole           string
-	securityConfiguration string
-	masterPublicDNS       string
-	ec2SubnetID           string
-	ec2KeyName            string
-	masterInstanceType    string
-	instanceCount         int32
-	keepAlive             bool
-	terminationProtected  bool
-	visibleToAll          bool
-	autoTerminate         bool
-	state                 string
-	stateChangeCode       string
-	stateChangeMessage    string
-	creation              time.Time
-	ready                 time.Time
-	end                   *time.Time
-	applications          []application
-	tags                  []tag
-	steps                 []*step
-	instanceGroups        []*instanceGroup
-	bootstrapActions      []bootstrapAction
-	idleTimeout           *int64
-	stepConcurrency       int32
+	id                       string
+	name                     string
+	arn                      string
+	releaseLabel             string
+	logURI                   string
+	serviceRole              string
+	jobFlowRole              string
+	securityConfiguration    string
+	masterPublicDNS          string
+	ec2SubnetID              string
+	ec2KeyName               string
+	masterInstanceType       string
+	instanceCount            int32
+	keepAlive                bool
+	terminationProtected     bool
+	visibleToAll             bool
+	unhealthyNodeReplacement bool
+	autoTerminate            bool
+	state                    string
+	stateChangeCode          string
+	stateChangeMessage       string
+	creation                 time.Time
+	ready                    time.Time
+	end                      *time.Time
+	applications             []application
+	tags                     []tag
+	steps                    []*step
+	instanceGroups           []*instanceGroup
+	bootstrapActions         []bootstrapAction
+	idleTimeout              *int64
+	stepConcurrency          int32
 }
 
 // store is the in-memory backing state for the EMR wire handler. EMR clusters
@@ -181,20 +182,21 @@ func (s *store) runJobFlow(in *runJobFlowInput) (*cluster, error) {
 	id := s.newID("j-")
 
 	c := &cluster{
-		id:                    id,
-		name:                  deref(in.Name),
-		arn:                   idgen.AWSARN("elasticmapreduce", s.region, s.accountID, "cluster/"+id),
-		releaseLabel:          deref(in.ReleaseLabel),
-		logURI:                deref(in.LogURI),
-		serviceRole:           deref(in.ServiceRole),
-		jobFlowRole:           deref(in.JobFlowRole),
-		securityConfiguration: deref(in.SecurityConfiguration),
-		state:                 stateWaiting,
-		stateChangeMessage:    "Cluster ready to run steps.",
-		creation:              now,
-		ready:                 now,
-		visibleToAll:          derefBool(in.VisibleToAllUsers, true),
-		stepConcurrency:       1,
+		id:                       id,
+		name:                     deref(in.Name),
+		arn:                      idgen.AWSARN("elasticmapreduce", s.region, s.accountID, "cluster/"+id),
+		releaseLabel:             deref(in.ReleaseLabel),
+		logURI:                   deref(in.LogURI),
+		serviceRole:              deref(in.ServiceRole),
+		jobFlowRole:              deref(in.JobFlowRole),
+		securityConfiguration:    deref(in.SecurityConfiguration),
+		state:                    stateWaiting,
+		stateChangeMessage:       "Cluster ready to run steps.",
+		creation:                 now,
+		ready:                    now,
+		visibleToAll:             derefBool(in.VisibleToAllUsers, true),
+		unhealthyNodeReplacement: derefBool(in.UnhealthyNodeReplacement, false),
+		stepConcurrency:          1,
 	}
 
 	if in.StepConcurrencyLevel != nil {
@@ -339,9 +341,17 @@ func (c *cluster) cancelStep(id string) cancelStepsInfoWire {
 
 // terminate moves each named live cluster to TERMINATED. Unknown or
 // already-terminated ids are ignored, matching TerminateJobFlows' idempotency.
-func (s *store) terminate(ids []string) {
+func (s *store) terminate(ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	// Real EMR refuses the whole call when any live target is protected, so
+	// nothing is terminated in that case.
+	for _, id := range ids {
+		if c, ok := s.clusters[id]; ok && !isTerminal(c.state) && c.terminationProtected {
+			return validationErrorf("Could not shut down one or more job flows since they are termination protected.")
+		}
+	}
 
 	now := s.clock.Now().UTC()
 
@@ -357,6 +367,8 @@ func (s *store) terminate(ids []string) {
 		c.stateChangeMessage = "Terminated by user request"
 		c.end = &end
 	}
+
+	return nil
 }
 
 // describeCluster returns the wire view of a cluster.
@@ -435,4 +447,25 @@ func (s *store) describeStep(clusterID, stepID string) (*stepWire, error) {
 // notFound builds the InvalidRequestException EMR returns for an unknown cluster.
 func notFound(clusterID string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Cluster id '%s' is not valid.", clusterID)
+}
+
+// setClusterFlag applies set to every live cluster in ids. An unknown id fails
+// the call before anything changes; terminated clusters are left alone.
+func (s *store) setClusterFlag(ids []string, set func(*cluster)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, id := range ids {
+		if _, ok := s.clusters[id]; !ok {
+			return notFound(id)
+		}
+	}
+
+	for _, id := range ids {
+		if c := s.clusters[id]; !isTerminal(c.state) {
+			set(c)
+		}
+	}
+
+	return nil
 }

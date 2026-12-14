@@ -68,6 +68,15 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
+	sched, err := normalizeScheduling(req.Scheduling)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	req.Scheduling = sched
+	req.ShieldedInstanceConfig = normalizeShielded(nil, req.ShieldedInstanceConfig)
+
 	subnet := firstSubnet(req.NetworkInterfaces)
 	if subnet == "" {
 		subnet = h.autoSubnetFor(r.Context(), firstNetwork(req.NetworkInterfaces), rp.ScopeName)
@@ -587,6 +596,14 @@ func insertTags(req *instanceRequest, zone string) map[string]string {
 
 	if req.DeletionProtection {
 		out[keyDeletionProtection] = tagValueTrue
+	}
+
+	if req.Scheduling != nil {
+		out[keyScheduling] = encodeJSON(req.Scheduling)
+	}
+
+	if req.ShieldedInstanceConfig != nil {
+		out[keyShielded] = encodeJSON(req.ShieldedInstanceConfig)
 	}
 
 	return out

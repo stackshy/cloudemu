@@ -54,6 +54,7 @@ func TestSDKInstanceGroupManagerRoundTrip(t *testing.T) {
 			Name:             ptrStr("web-mig"),
 			BaseInstanceName: ptrStr("web"),
 			TargetSize:       ptrInt32(3),
+			InstanceTemplate: ptrStr(mustInsertTemplate(t, ts, "web-tmpl")),
 		},
 	})
 	if err != nil {
@@ -166,8 +167,9 @@ func TestSDKInstanceGroupManagerAggregatedList(t *testing.T) {
 		Project: testProject,
 		Zone:    testZone,
 		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
-			Name:       ptrStr("agg-mig"),
-			TargetSize: ptrInt32(1),
+			Name:             ptrStr("agg-mig"),
+			TargetSize:       ptrInt32(1),
+			InstanceTemplate: ptrStr(mustInsertTemplate(t, ts, "agg-tmpl")),
 		},
 	})
 	if err != nil {

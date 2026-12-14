@@ -2,6 +2,7 @@ package firewall
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	fwdriver "github.com/stackshy/cloudemu/v2/services/azurefirewall/driver"
@@ -75,6 +76,14 @@ func (h *Handler) updatePolicyTags(w http.ResponseWriter, r *http.Request, rp *a
 // deletePolicy removes the policy. FirewallPolicies.Delete is an LRO; a 200 with
 // empty body completes the poller.
 func (h *Handler) deletePolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	if fwName := h.firewallUsingPolicy(r, rp); fwName != "" {
+		azurearm.WriteError(w, http.StatusBadRequest, "FirewallPolicyInUse",
+			"Firewall policy "+rp.ResourceName+" is referenced by Azure Firewall "+fwName+
+				" and cannot be deleted. Remove the association first.")
+
+		return
+	}
+
 	if derr := h.fw.DeleteFirewallPolicy(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
 		azurearm.WriteCErr(w, derr)
 		return
@@ -163,4 +172,24 @@ func assemblePolicyProps(pol *fwdriver.FirewallPolicy) map[string]any {
 	props[provisioningStateKey] = provisioningStateSucceeded
 
 	return props
+}
+
+// firewallUsingPolicy returns the name of an Azure Firewall whose
+// firewallPolicy still points at the policy, or "" when none does.
+func (h *Handler) firewallUsingPolicy(r *http.Request, rp *azurearm.ResourcePath) string {
+	fws, err := h.fw.ListAzureFirewalls(r.Context(), "")
+	if err != nil {
+		return ""
+	}
+
+	want := azurearm.BuildResourceID(
+		rp.Subscription, rp.ResourceGroup, providerName, typeFirewallPolicies, rp.ResourceName)
+
+	for i := range fws {
+		if strings.EqualFold(fws[i].FirewallPolicyID, want) {
+			return fws[i].Name
+		}
+	}
+
+	return ""
 }

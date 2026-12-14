@@ -49,12 +49,12 @@ func TestSDKBlobVersioning(t *testing.T) {
 		t.Fatalf("NewClientWithNoCredential: %v", err)
 	}
 
-	if _, err := svcClient.CreateContainer(ctx, "c1", nil); err != nil {
+	if _, err := svcClient.CreateContainer(ctx, "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
 	// First upload -> version 1.
-	up1, err := svcClient.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil)
+	up1, err := svcClient.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil)
 	if err != nil {
 		t.Fatalf("upload v1: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestSDKBlobVersioning(t *testing.T) {
 	firstVersion := *up1.VersionID
 
 	// Second upload (overwrite) -> version 2, now current.
-	up2, err := svcClient.UploadBuffer(ctx, "c1", "k1", []byte("v2-overwritten"), nil)
+	up2, err := svcClient.UploadBuffer(ctx, "ctr1", "k1", []byte("v2-overwritten"), nil)
 	if err != nil {
 		t.Fatalf("upload v2: %v", err)
 	}
@@ -78,9 +78,9 @@ func TestSDKBlobVersioning(t *testing.T) {
 	currentVersion := *up2.VersionID
 
 	// The base blob serves the current (second) content.
-	assertBlobBody(t, ctx, svcClient, "c1", "k1", "v2-overwritten")
+	assertBlobBody(t, ctx, svcClient, "ctr1", "k1", "v2-overwritten")
 
-	ctr := svcClient.ServiceClient().NewContainerClient("c1")
+	ctr := svcClient.ServiceClient().NewContainerClient("ctr1")
 
 	// Read the first version by id.
 	blobV1, err := ctr.NewBlobClient("k1").WithVersionID(firstVersion)
@@ -139,11 +139,11 @@ func TestSDKBlobVersioning(t *testing.T) {
 	}
 
 	// The current version is still readable via the base blob.
-	assertBlobBody(t, ctx, svcClient, "c1", "k1", "v2-overwritten")
+	assertBlobBody(t, ctx, svcClient, "ctr1", "k1", "v2-overwritten")
 
 	// Delete the base blob -> with versioning on, the current version is retained
 	// and stays listable.
-	if _, err := svcClient.DeleteBlob(ctx, "c1", "k1", nil); err != nil {
+	if _, err := svcClient.DeleteBlob(ctx, "ctr1", "k1", nil); err != nil {
 		t.Fatalf("delete base blob: %v", err)
 	}
 

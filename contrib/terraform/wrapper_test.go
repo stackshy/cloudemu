@@ -127,6 +127,7 @@ var wrapperEndpointKeys = map[string][]string{ //nolint:gochecknoglobals // stat
 	"route53":                  {"route53"},
 	"route53resolver":          {"route53resolver"},
 	"s3":                       {"s3"},
+	"s3control":                {"s3control"},
 	"sagemaker":                {"sagemaker"},
 	"savingsplans":             {}, // no provider key
 	"secretsmanager":           {"secretsmanager"},
@@ -168,6 +169,17 @@ func TestCloudemuTfWrapperRequestsAccountID(t *testing.T) {
 	require.NotContains(t, generateOverride(t), "skip_requesting_account_id")
 }
 
+// TestCloudemuTfWrapperS3ControlOnlyWhenResolvable checks S3 Control is left
+// to the provider's fallback when the account-prefixed host does not resolve
+// (cloudemu.test never does) or routing is turned off.
+func TestCloudemuTfWrapperS3ControlOnlyWhenResolvable(t *testing.T) {
+	for _, mode := range []string{"auto", "off"} {
+		require.NotContains(t, generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL="+mode), "s3control", "mode %s", mode)
+	}
+
+	require.Contains(t, generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL=on"), "s3control")
+}
+
 // registeredAWSHandlers lists the server/aws/<pkg> handler packages that
 // server/aws/aws.go imports.
 func registeredAWSHandlers(t *testing.T) []string {
@@ -196,23 +208,100 @@ func registeredAWSHandlers(t *testing.T) []string {
 }
 
 // generateOverride runs the wrapper with a no-op binary so it only writes the
-// provider override, and returns that file.
+// provider override, and returns that file. S3 Control routing is forced on so
+// the endpoints block lists every key.
 func generateOverride(t *testing.T) string {
 	t.Helper()
 
-	noop, err := exec.LookPath("true")
-	require.NoError(t, err)
+	return generateOverrideWith(t, "CLOUDEMU_TF_S3CONTROL=on")
+}
+
+func generateOverrideWith(t *testing.T, env ...string) string {
+	t.Helper()
+
+	override, _ := runWrapper(t, env...)
+
+	return override
+}
+
+// runWrapper runs `cloudemu-tf init` against a fake runner that records the
+// environment it was exec'd with, and returns the generated override file and
+// that environment. Ambient AWS_* variables are dropped so the result does not
+// depend on the developer's shell.
+func runWrapper(t *testing.T, env ...string) (override, runnerEnv string) {
+	t.Helper()
 
 	dir := t.TempDir()
+	envDump := filepath.Join(dir, "runner.env")
+	runner := filepath.Join(t.TempDir(), "runner")
+	script := "#!/bin/sh\nenv > '" + envDump + "'\n"
+	require.NoError(t, os.WriteFile(runner, []byte(script), 0o700)) //nolint:gosec // test runner script
+
+	var base []string
+
+	for _, kv := range os.Environ() {
+		if !strings.HasPrefix(kv, "AWS_") {
+			base = append(base, kv)
+		}
+	}
+
 	cmd := exec.Command("sh", wrapperPath(t), "-chdir="+dir, "init") //nolint:gosec // test-controlled args
-	cmd.Env = append(os.Environ(), "CLOUDEMU_TF_BIN="+noop, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566")
+	cmd.Env = append(append(base, "CLOUDEMU_TF_BIN="+runner, "CLOUDEMU_ENDPOINT=http://cloudemu.test:4566"), env...)
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "wrapper failed:\n%s", out)
 
-	b, err := os.ReadFile(filepath.Join(dir, "cloudemu_providers_override.tf"))
+	path := filepath.Join(dir, "cloudemu_providers_override.tf")
+
+	b, err := os.ReadFile(path)
 	require.NoError(t, err)
 
-	return string(b)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	require.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "override file must be owner-only")
+
+	e, err := os.ReadFile(envDump)
+	require.NoError(t, err)
+
+	return string(b), string(e)
+}
+
+func TestCloudemuTfWrapperDefaultCredentials(t *testing.T) {
+	override, env := runWrapper(t)
+
+	require.Contains(t, override, `access_key = "test"`)
+	require.Contains(t, override, `secret_key = "test"`)
+	require.Contains(t, env, "AWS_ACCESS_KEY_ID=test\n")
+	require.Contains(t, env, "AWS_SECRET_ACCESS_KEY=test\n")
+}
+
+func TestCloudemuTfWrapperHonorsEnvCredentials(t *testing.T) {
+	override, env := runWrapper(t, "AWS_ACCESS_KEY_ID=AKIAREAL", "AWS_SECRET_ACCESS_KEY=s3cr3t", "AWS_SESSION_TOKEN=tok")
+
+	require.NotContains(t, override, "access_key")
+	require.NotContains(t, override, "s3cr3t", "secrets must not be written to the override file")
+	require.Contains(t, env, "AWS_ACCESS_KEY_ID=AKIAREAL\n")
+	require.Contains(t, env, "AWS_SECRET_ACCESS_KEY=s3cr3t\n")
+	require.Contains(t, env, "AWS_SESSION_TOKEN=tok\n")
+}
+
+func TestCloudemuTfWrapperProfileOnly(t *testing.T) {
+	override, env := runWrapper(t, "AWS_PROFILE=dev",
+		"AWS_SHARED_CREDENTIALS_FILE=/home/u/creds", "AWS_CONFIG_FILE=/home/u/config")
+
+	require.Contains(t, override, `profile = "dev"`)
+	require.Contains(t, override, `shared_credentials_files = ["/home/u/creds"]`)
+	require.Contains(t, override, `shared_config_files = ["/home/u/config"]`)
+	require.NotContains(t, override, "access_key")
+	require.NotContains(t, env, "AWS_ACCESS_KEY_ID=")
+	require.NotContains(t, env, "AWS_SECRET_ACCESS_KEY=")
+	require.Contains(t, env, "AWS_PROFILE=dev\n")
+}
+
+func TestCloudemuTfWrapperEscapesHCL(t *testing.T) {
+	override, _ := runWrapper(t, "AWS_PROFILE=we\"ird\\${x}%{y}", "AWS_SHARED_CREDENTIALS_FILE=/a/b\nc")
+
+	require.Contains(t, override, `profile = "we\"ird\\$${x}%%{y}"`)
+	require.Contains(t, override, `shared_credentials_files = ["/a/b\nc"]`)
 }
 
 // generatedEndpointKeys returns the sorted keys of the override's endpoints block.

@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -27,6 +28,38 @@ var _ driver.AppFlow = (*Mock)(nil)
 // defaultMaxResults caps a page when the caller requests none.
 const defaultMaxResults = 100
 
+// connectorProfileNames returns every connector profile a flow's source and
+// destination configs reference, read from the verbatim config blocks.
+func connectorProfileNames(extra map[string]json.RawMessage) []string {
+	var names []string
+
+	if raw, ok := extra["sourceFlowConfig"]; ok {
+		var sfc struct {
+			ConnectorProfileName string `json:"connectorProfileName"`
+		}
+
+		if json.Unmarshal(raw, &sfc) == nil && sfc.ConnectorProfileName != "" {
+			names = append(names, sfc.ConnectorProfileName)
+		}
+	}
+
+	if raw, ok := extra["destinationFlowConfigList"]; ok {
+		var dfc []struct {
+			ConnectorProfileName string `json:"connectorProfileName"`
+		}
+
+		if json.Unmarshal(raw, &dfc) == nil {
+			for _, d := range dfc {
+				if d.ConnectorProfileName != "" {
+					names = append(names, d.ConnectorProfileName)
+				}
+			}
+		}
+	}
+
+	return names
+}
+
 // Resource kinds parsed from an AppFlow ARN's resource segment.
 const (
 	kindFlow             = "flow"
@@ -37,15 +70,19 @@ const (
 type Mock struct {
 	flows    *memstore.Store[driver.Flow]
 	profiles *memstore.Store[driver.ConnectorProfile]
-	opts     *config.Options
+	// executions holds each flow's run history, oldest first, keyed by flow name.
+	executions *memstore.Store[[]driver.FlowExecution]
+	execMu     sync.Mutex
+	opts       *config.Options
 }
 
 // New creates a new AppFlow mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		flows:    memstore.New[driver.Flow](),
-		profiles: memstore.New[driver.ConnectorProfile](),
-		opts:     opts,
+		flows:      memstore.New[driver.Flow](),
+		profiles:   memstore.New[driver.ConnectorProfile](),
+		executions: memstore.New[[]driver.FlowExecution](),
+		opts:       opts,
 	}
 }
 

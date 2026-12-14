@@ -6,6 +6,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
 // writeErr maps a canonical cloudemu error to the closest Route 53 Resolver
@@ -13,6 +14,13 @@ import (
 // body written by wire.WriteJSONError to select the typed error.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := wireMessage(err)
+
+	var typed *driver.TypedError
+	if stderrors.As(err, &typed) {
+		wire.WriteJSONError(w, http.StatusBadRequest, typed.Exception, msg)
+
+		return
+	}
 
 	switch {
 	case cerrors.IsNotFound(err):

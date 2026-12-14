@@ -15,9 +15,11 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // The stores hold exported driver types, so they serialize directly, keyed by
 // collection id and policy "type/name". The wired opts are not serialized.
 type aossSnapshot struct {
-	Collections      map[string]driver.Collection `json:"collections,omitempty"`
-	SecurityPolicies map[string]driver.Policy     `json:"securityPolicies,omitempty"`
-	AccessPolicies   map[string]driver.Policy     `json:"accessPolicies,omitempty"`
+	Collections       map[string]driver.Collection  `json:"collections,omitempty"`
+	SecurityPolicies  map[string]driver.Policy      `json:"securityPolicies,omitempty"`
+	AccessPolicies    map[string]driver.Policy      `json:"accessPolicies,omitempty"`
+	LifecyclePolicies map[string]driver.Policy      `json:"lifecyclePolicies,omitempty"`
+	VpcEndpoints      map[string]driver.VpcEndpoint `json:"vpcEndpoints,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. OpenSearch
@@ -35,6 +37,14 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	if m.accessPolicies.Len() > 0 {
 		snap.AccessPolicies = m.accessPolicies.All()
+	}
+
+	if m.lifecyclePolicies.Len() > 0 {
+		snap.LifecyclePolicies = m.lifecyclePolicies.All()
+	}
+
+	if m.vpcEndpoints.Len() > 0 {
+		snap.VpcEndpoints = m.vpcEndpoints.All()
 	}
 
 	b, err := json.Marshal(snap)
@@ -64,6 +74,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for key := range snap.AccessPolicies {
 		m.accessPolicies.Set(key, snap.AccessPolicies[key])
+	}
+
+	for key := range snap.LifecyclePolicies {
+		m.lifecyclePolicies.Set(key, snap.LifecyclePolicies[key])
+	}
+
+	for id := range snap.VpcEndpoints {
+		m.vpcEndpoints.Set(id, snap.VpcEndpoints[id])
 	}
 
 	return nil

@@ -107,6 +107,16 @@ type ServiceNamer interface {
 	IAMService() string
 }
 
+// OperationNamer is implemented by REST handlers that route on method and
+// path instead of an X-Amz-Target or Action field. OperationName returns the
+// API operation name of the request (the CloudTrail eventName), taken from the
+// same classification the handler dispatches on. It returns "" for a request
+// that is not a management event: an unrecognized shape, or a data event such
+// as an S3 object operation or a Lambda Invoke.
+type OperationNamer interface {
+	OperationName(r *http.Request) string
+}
+
 // DenyWriter is implemented by handlers whose 403 has a service-specific
 // shape (EC2 UnauthorizedOperation, the S3 and Route 53 XML errors).
 type DenyWriter interface {

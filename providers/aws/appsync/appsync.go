@@ -1,9 +1,9 @@
 // Package appsync provides an in-memory mock implementation of the AWS AppSync
 // control plane: GraphQL APIs, their data sources, and their API keys, plus
 // resource tagging. APIs are created immediately with a stable apiId, the two
-// endpoint URIs (GRAPHQL + REALTIME), and an ARN; data sources and API keys are
-// nested under their owning API. Real GraphQL schema, resolvers, and query
-// execution are out of scope for this control-plane surface.
+// endpoint URIs (GRAPHQL + REALTIME), and an ARN; data sources, API keys, the
+// GraphQL schema (with its types) and resolvers are nested under their owning
+// API. Query execution is out of scope for this control-plane surface.
 package appsync
 
 import (
@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
@@ -27,20 +28,39 @@ type apiData struct {
 	api      driver.GraphqlAPI
 	dataSrcs map[string]driver.DataSource
 	apiKeys  map[string]driver.APIKey
-	mu       sync.RWMutex
+	// schemaSDL is the stored GraphQL schema; schemaSet is false until a
+	// schema is created. resolvers is keyed by TypeName.FieldName.
+	schemaSDL    string
+	schemaSet    bool
+	schemaStatus driver.SchemaStatus
+	resolvers    map[string]driver.Resolver
+	functions    map[string]driver.Function
+	cache        *driver.APICache
+	mu           sync.RWMutex
 }
 
 // Mock is an in-memory implementation of the AWS AppSync control plane.
 type Mock struct {
 	apis *memstore.Store[*apiData]
 	opts *config.Options
+	// cacheSettle holds the transient CREATING/MODIFYING/DELETING window of an
+	// API cache under AsyncSettle, keyed by apiId.
+	cacheSettle *settle.Set
+	// domains are the custom domain names; assocSettle holds the PROCESSING
+	// window of a domain API association, keyed by domain name.
+	domains     *memstore.Store[*domainData]
+	assocSettle *settle.Set
+	certs       CertificateResolver
 }
 
 // New creates a new AppSync mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		apis: memstore.New[*apiData](),
-		opts: opts,
+		apis:        memstore.New[*apiData](),
+		opts:        opts,
+		cacheSettle: settle.NewSet(),
+		domains:     memstore.New[*domainData](),
+		assocSettle: settle.NewSet(),
 	}
 }
 

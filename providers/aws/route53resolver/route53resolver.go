@@ -12,6 +12,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 )
 
@@ -49,7 +51,9 @@ type Mock struct {
 	tags         *memstore.Store[[]driver.Tag]                         // keyed by resource ARN
 	idem         *memstore.Store[string]                               // "kind|creatorRequestID" -> resource ID
 	opts         *config.Options
-	mu           sync.Mutex // serializes read-modify-write on stored records
+	objects      objstore.Reader // S3 reader for ImportFirewallDomains; nil until SetObjectStore
+	fwDomSettle  *settle.Set     // IMPORTING overlay per domain-list ID
+	mu           sync.Mutex      // serializes read-modify-write on stored records
 }
 
 // New returns a Route 53 Resolver mock.
@@ -74,6 +78,7 @@ func New(opts *config.Options) *Mock {
 		outposts:     memstore.New[*driver.OutpostResolver](),
 		tags:         memstore.New[[]driver.Tag](),
 		idem:         memstore.New[string](),
+		fwDomSettle:  settle.NewSet(),
 		opts:         opts,
 	}
 }
@@ -176,4 +181,13 @@ func sortedValues[T any](all map[string]*T, clone func(*T) T) []T {
 	}
 
 	return out
+}
+
+// SetObjectStore links the mock to S3 so ImportFirewallDomains can read the
+// domain file. Without it an import ends COMPLETE_IMPORT_FAILED.
+func (m *Mock) SetObjectStore(s objstore.Reader) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.objects = s
 }

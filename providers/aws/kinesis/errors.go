@@ -17,6 +17,11 @@ func errInUse(format string, args ...any) error {
 	return errors.Newf(errors.FailedPrecondition, format, args...)
 }
 
+// limitExceeded builds a LimitExceededException-tagged error.
+func limitExceeded(format string, args ...any) error {
+	return &driver.APIError{Exception: driver.ExLimitExceeded, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+}
+
 // invalidArg builds an InvalidArgumentException-tagged error.
 func invalidArg(format string, args ...any) error {
 	return &driver.APIError{Exception: driver.ExInvalidArgument, Err: errors.Newf(errors.InvalidArgument, format, args...)}

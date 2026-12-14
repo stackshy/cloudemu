@@ -252,8 +252,9 @@ func (m *Mock) DeleteWorkGroup(_ context.Context, name string, recursive bool) e
 
 	nqKeys := m.namedQueryKeysForWorkGroup(name)
 	qeKeys := m.queryExecutionKeysForWorkGroup(name)
+	psKeys := m.preparedKeysForWorkGroup(name)
 
-	if !recursive && (len(nqKeys) > 0 || len(qeKeys) > 0) {
+	if !recursive && (len(nqKeys) > 0 || len(qeKeys) > 0 || len(psKeys) > 0) {
 		return invalidRequest("WorkGroup %s is not empty", name)
 	}
 
@@ -263,6 +264,10 @@ func (m *Mock) DeleteWorkGroup(_ context.Context, name string, recursive bool) e
 
 	for _, id := range qeKeys {
 		m.queryExecutions.Delete(id)
+	}
+
+	for _, key := range psKeys {
+		m.preparedStatements.Delete(key)
 	}
 
 	m.workGroups.Delete(name)

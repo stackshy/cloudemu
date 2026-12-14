@@ -37,6 +37,10 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
+	if rejectBadID(w, "snapshot", name) {
+		return
+	}
+
 	subShort := shortName(body.Subscription)
 	key := h.keyFor(project, name)
 
@@ -135,7 +139,7 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 	h.mu.RUnlock()
 
 	sort.Strings(names)
-	writeJSON(w, http.StatusOK, listTopicSubscriptionsResponse{Subscriptions: names})
+	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
 }
 
 // seek rewinds a subscription's ack cursor to a snapshot or a timestamp.

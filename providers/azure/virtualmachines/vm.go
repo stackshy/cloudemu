@@ -210,13 +210,16 @@ type Mock struct {
 	vmExtensions *memstore.Store[*driver.AzureVMExtension]
 	// availabilitySets is keyed by subscription, resource group and name.
 	availabilitySets *memstore.Store[*driver.AzureAvailabilitySet]
-	sm               *statemachine.Machine
-	opts             *config.Options
-	ipCounter        atomic.Int64
-	volCounter       atomic.Int64
-	snapCounter      atomic.Int64
-	imgCounter       atomic.Int64
-	monitoring       mondriver.Monitoring
+	// proximityPlacementGroups and diskEncryptionSets are keyed the same way.
+	proximityPlacementGroups *memstore.Store[*driver.AzureProximityPlacementGroup]
+	diskEncryptionSets       *memstore.Store[*driver.AzureDiskEncryptionSet]
+	sm                       *statemachine.Machine
+	opts                     *config.Options
+	ipCounter                atomic.Int64
+	volCounter               atomic.Int64
+	snapCounter              atomic.Int64
+	imgCounter               atomic.Int64
+	monitoring               mondriver.Monitoring
 	// nicAttacher keeps a network interface's virtualMachine back-reference in
 	// sync with the VM lifecycle (attach on create, detach on terminate). nil
 	// until wired by the provider factory, in which case NIC attachment is
@@ -326,8 +329,11 @@ func New(opts *config.Options) *Mock {
 		vmExtensions: memstore.New[*driver.AzureVMExtension](),
 
 		availabilitySets: memstore.New[*driver.AzureAvailabilitySet](),
-		sm:               statemachine.New(compute.VMTransitions()),
-		opts:             opts,
+
+		proximityPlacementGroups: memstore.New[*driver.AzureProximityPlacementGroup](),
+		diskEncryptionSets:       memstore.New[*driver.AzureDiskEncryptionSet](),
+		sm:                       statemachine.New(compute.VMTransitions()),
+		opts:                     opts,
 	}
 }
 

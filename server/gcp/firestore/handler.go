@@ -336,7 +336,7 @@ func (h *Handler) commit(w http.ResponseWriter, r *http.Request, _ string) {
 		return
 	}
 
-	now := time.Now().UTC()
+	now := commitTime()
 	nowStr := now.Format(time.RFC3339Nano)
 	out := commitResponse{CommitTime: nowStr}
 
@@ -645,7 +645,7 @@ func checkUpdateTimePrecondition(w http.ResponseWriter, pc *precondition, exists
 	}
 
 	if !exists || !updateTime.Equal(want) {
-		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION",
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
 			"document update time mismatch: "+name)
 
 		return false
@@ -1457,7 +1457,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 
 	item := fieldsToMap(inDoc.Fields)
 	item[fieldID] = docID
-	stampTimes(item, nil, time.Now().UTC())
+	stampTimes(item, nil, commitTime())
 
 	// Firestore creates a collection lazily on first write; the driver requires
 	// the "table" to exist, so ensure it before writing.
@@ -1643,9 +1643,21 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
+	// Hold commitMu so the precondition check and the write are one atomic
+	// section relative to every :commit and other PATCH/DELETE.
+	h.commitMu.Lock()
+	defer h.commitMu.Unlock()
+
 	existing, err := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID})
 	if err != nil && !cerrors.IsNotFound(err) {
 		writeErr(w, err)
+		return
+	}
+
+	exists := err == nil
+
+	pc, ok := preconditionFromQuery(w, r)
+	if !ok || !checkPrecondition(w, pc, exists, existingUpdateTime(existing), p.documentName()) {
 		return
 	}
 
@@ -1660,7 +1672,9 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		item = mergeMasked(existing, item, p.documentID, mask)
 	}
 
-	stampTimes(item, existing, time.Now().UTC())
+	stampTimes(item, existing, commitTime())
+
+	h.ensureCollection(r.Context(), p.tableKey())
 
 	if err := h.db.PutItem(r.Context(), p.tableKey(), item); err != nil {
 		writeErr(w, err)
@@ -1670,19 +1684,76 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 	writeJSON(w, http.StatusOK, mapToDocument(item, p, p.documentID))
 }
 
-// deleteDocument handles the raw DELETE verb (no precondition support; a
-// precondition-guarded delete goes through :commit, see stageDelete). Real
-// Firestore's DeleteDocument is idempotent: deleting a document that does not
-// exist succeeds rather than erroring, so a NotFound from the driver (either
-// "document not found" or, for a never-written collection, "collection ...
-// not found") is swallowed here instead of propagated as a 404.
+// deleteDocument handles the raw DELETE verb. Real Firestore's DeleteDocument
+// is idempotent: deleting a document that does not exist succeeds, so a
+// NotFound from the driver (a missing document, or a never-written collection)
+// is swallowed. When currentDocument.exists / currentDocument.updateTime query
+// preconditions are supplied they are enforced first, like a Delete write in
+// :commit (exists=true on a missing document is NOT_FOUND, a stale updateTime
+// is FAILED_PRECONDITION).
 func (h *Handler) deleteDocument(w http.ResponseWriter, r *http.Request, p firestorePath) {
+	pc, ok := preconditionFromQuery(w, r)
+	if !ok {
+		return
+	}
+
+	h.commitMu.Lock()
+	defer h.commitMu.Unlock()
+
+	if pc != nil {
+		existing, err := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID})
+		if err != nil && !cerrors.IsNotFound(err) {
+			writeErr(w, err)
+			return
+		}
+
+		if !checkPrecondition(w, pc, err == nil, existingUpdateTime(existing), p.documentName()) {
+			return
+		}
+	}
+
 	if err := h.db.DeleteItem(r.Context(), p.tableKey(), map[string]any{fieldID: p.documentID}); err != nil && !cerrors.IsNotFound(err) {
 		writeErr(w, err)
 		return
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// preconditionFromQuery reads the REST form of a Precondition from the
+// currentDocument.exists and currentDocument.updateTime query parameters. It
+// returns nil when neither is present, and writes a 400 INVALID_ARGUMENT and
+// returns false when a value does not parse.
+func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*precondition, bool) {
+	q := r.URL.Query()
+	pc := &precondition{}
+
+	if v := q.Get("currentDocument.exists"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid currentDocument.exists: "+v)
+			return nil, false
+		}
+
+		pc.Exists = &b
+	}
+
+	if v := q.Get("currentDocument.updateTime"); v != "" {
+		pc.UpdateTime = &v
+	}
+
+	if pc.Exists == nil && pc.UpdateTime == nil {
+		return nil, true
+	}
+
+	return pc, true
+}
+
+// commitTime is the timestamp stamped on a write. Firestore timestamps have
+// microsecond precision, so it is truncated: the updateTime a client reads
+// back and echoes in a precondition then matches the stored value exactly.
+func commitTime() time.Time {
+	return time.Now().UTC().Truncate(time.Microsecond)
 }
 
 // mapToDocument converts a driver-shaped item map into a Firestore document.

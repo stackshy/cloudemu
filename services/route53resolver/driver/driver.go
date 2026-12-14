@@ -96,10 +96,10 @@ type ResolverEndpoints interface {
 	GetResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
 	UpdateResolverEndpoint(ctx context.Context, id string, in UpdateResolverEndpointInput) (*ResolverEndpoint, error)
 	DeleteResolverEndpoint(ctx context.Context, id string) (*ResolverEndpoint, error)
-	ListResolverEndpoints(ctx context.Context) ([]ResolverEndpoint, error)
+	ListResolverEndpoints(ctx context.Context, opts ListOptions) ([]ResolverEndpoint, string, error)
 	AssociateResolverEndpointIPAddress(ctx context.Context, id string, ip *IPAddress) (*ResolverEndpoint, error)
 	DisassociateResolverEndpointIPAddress(ctx context.Context, id string, ip *IPAddress) (*ResolverEndpoint, error)
-	ListResolverEndpointIPAddresses(ctx context.Context, id string) ([]IPAddress, error)
+	ListResolverEndpointIPAddresses(ctx context.Context, id string, opts ListOptions) ([]IPAddress, string, error)
 }
 
 // ---- Resolver Rules --------------------------------------------------------
@@ -166,11 +166,11 @@ type ResolverRules interface {
 	GetResolverRule(ctx context.Context, id string) (*ResolverRule, error)
 	UpdateResolverRule(ctx context.Context, id string, in UpdateResolverRuleInput) (*ResolverRule, error)
 	DeleteResolverRule(ctx context.Context, id string) (*ResolverRule, error)
-	ListResolverRules(ctx context.Context) ([]ResolverRule, error)
+	ListResolverRules(ctx context.Context, opts ListOptions) ([]ResolverRule, string, error)
 	AssociateResolverRule(ctx context.Context, ruleID, vpcID, name string) (*ResolverRuleAssociation, error)
 	DisassociateResolverRule(ctx context.Context, ruleID, vpcID string) (*ResolverRuleAssociation, error)
 	GetResolverRuleAssociation(ctx context.Context, assocID string) (*ResolverRuleAssociation, error)
-	ListResolverRuleAssociations(ctx context.Context) ([]ResolverRuleAssociation, error)
+	ListResolverRuleAssociations(ctx context.Context, opts ListOptions) ([]ResolverRuleAssociation, string, error)
 	PutResolverRulePolicy(ctx context.Context, arn, policy string) error
 	GetResolverRulePolicy(ctx context.Context, arn string) (string, error)
 }
@@ -215,11 +215,11 @@ type QueryLogConfigs interface {
 	CreateResolverQueryLogConfig(ctx context.Context, in *CreateQueryLogConfigInput) (*QueryLogConfig, error)
 	GetResolverQueryLogConfig(ctx context.Context, id string) (*QueryLogConfig, error)
 	DeleteResolverQueryLogConfig(ctx context.Context, id string) (*QueryLogConfig, error)
-	ListResolverQueryLogConfigs(ctx context.Context) ([]QueryLogConfig, error)
+	ListResolverQueryLogConfigs(ctx context.Context, opts ListOptions) ([]QueryLogConfig, string, error)
 	AssociateResolverQueryLogConfig(ctx context.Context, configID, resourceID string) (*QueryLogConfigAssociation, error)
 	DisassociateResolverQueryLogConfig(ctx context.Context, configID, resourceID string) (*QueryLogConfigAssociation, error)
 	GetResolverQueryLogConfigAssociation(ctx context.Context, assocID string) (*QueryLogConfigAssociation, error)
-	ListResolverQueryLogConfigAssociations(ctx context.Context) ([]QueryLogConfigAssociation, error)
+	ListResolverQueryLogConfigAssociations(ctx context.Context, opts ListOptions) ([]QueryLogConfigAssociation, string, error)
 	PutResolverQueryLogConfigPolicy(ctx context.Context, arn, policy string) error
 	GetResolverQueryLogConfigPolicy(ctx context.Context, arn string) (string, error)
 }
@@ -239,7 +239,7 @@ type ResolverConfig struct {
 type ResolverConfigs interface {
 	GetResolverConfig(ctx context.Context, resourceID string) (*ResolverConfig, error)
 	UpdateResolverConfig(ctx context.Context, resourceID, autodefinedReverseFlag string) (*ResolverConfig, error)
-	ListResolverConfigs(ctx context.Context) ([]ResolverConfig, error)
+	ListResolverConfigs(ctx context.Context, opts ListOptions) ([]ResolverConfig, string, error)
 }
 
 // ---- DNSSEC Configs --------------------------------------------------------
@@ -256,7 +256,7 @@ type ResolverDnssecConfig struct {
 type DnssecConfigs interface {
 	GetResolverDnssecConfig(ctx context.Context, resourceID string) (*ResolverDnssecConfig, error)
 	UpdateResolverDnssecConfig(ctx context.Context, resourceID, validation string) (*ResolverDnssecConfig, error)
-	ListResolverDnssecConfigs(ctx context.Context) ([]ResolverDnssecConfig, error)
+	ListResolverDnssecConfigs(ctx context.Context, opts ListOptions) ([]ResolverDnssecConfig, string, error)
 }
 
 // ---- Outpost Resolvers -----------------------------------------------------
@@ -301,7 +301,7 @@ type OutpostResolvers interface {
 	GetOutpostResolver(ctx context.Context, id string) (*OutpostResolver, error)
 	UpdateOutpostResolver(ctx context.Context, in *UpdateOutpostResolverInput) (*OutpostResolver, error)
 	DeleteOutpostResolver(ctx context.Context, id string) (*OutpostResolver, error)
-	ListOutpostResolvers(ctx context.Context) ([]OutpostResolver, error)
+	ListOutpostResolvers(ctx context.Context, opts ListOptions) ([]OutpostResolver, string, error)
 }
 
 // ---- Tagging ---------------------------------------------------------------
@@ -310,5 +310,5 @@ type OutpostResolvers interface {
 type Tagging interface {
 	TagResource(ctx context.Context, arn string, tags []Tag) error
 	UntagResource(ctx context.Context, arn string, keys []string) error
-	ListTagsForResource(ctx context.Context, arn string) ([]Tag, error)
+	ListTagsForResource(ctx context.Context, arn string, opts ListOptions) ([]Tag, string, error)
 }

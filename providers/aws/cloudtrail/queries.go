@@ -2,7 +2,9 @@ package cloudtrail
 
 import (
 	"context"
+	"regexp"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -16,6 +18,27 @@ type queryData struct {
 	mu sync.RWMutex
 }
 
+// fromClause pulls the event data store (ID or ARN) out of a Lake query, which
+// real CloudTrail takes from the FROM clause of the statement.
+var fromClause = regexp.MustCompile(`(?i)\bFROM\s+([^\s;]+)`)
+
+// edsExists reports whether an event data store with this ID or ARN exists.
+func (m *Mock) edsExists(idOrARN string) bool {
+	idOrARN = strings.Trim(idOrARN, "`'\"")
+
+	if _, ok := m.eds.Get(idOrARN); ok {
+		return true
+	}
+
+	for _, arn := range m.eds.Keys() {
+		if strings.HasSuffix(arn, "/"+idOrARN) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // StartQuery records an ad-hoc CloudTrail Lake query. There is no real event
 // data behind the store, so the query is accepted, stored, and immediately
 // marked FINISHED with an empty result set (documented).
@@ -27,6 +50,17 @@ func (m *Mock) StartQuery(_ context.Context, edsID, queryString, deliveryS3URI, 
 
 	if stmt == "" {
 		return "", errInvalidParameter("QueryStatement is required")
+	}
+
+	target := edsID
+	if target == "" {
+		if mt := fromClause.FindStringSubmatch(stmt); mt != nil {
+			target = mt[1]
+		}
+	}
+
+	if target != "" && !m.edsExists(target) {
+		return "", errEDSNotFound(target)
 	}
 
 	q := driver.Query{

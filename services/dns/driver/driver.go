@@ -36,6 +36,32 @@ type VisibilityNetwork struct {
 	NetworkURL string
 }
 
+// ForwardingTarget is one forwarding target of a GCP Cloud DNS private zone
+// (forwardingConfig.targetNameServers[]). Other providers leave it unused.
+type ForwardingTarget struct {
+	IPv4Address    string
+	ForwardingPath string // "" | "default" | "private"
+}
+
+// ForwardingConfig is the GCP Cloud DNS private-zone forwarding configuration.
+// Other providers leave it nil.
+type ForwardingConfig struct {
+	TargetNameServers []ForwardingTarget
+}
+
+// PeeringConfig is the GCP Cloud DNS private-zone peering configuration: the
+// network whose DNS records the zone resolves against. Other providers leave it
+// nil.
+type PeeringConfig struct {
+	TargetNetworkURL string
+}
+
+// CloudLoggingConfig is the GCP Cloud DNS zone query-logging configuration.
+// Other providers leave it nil.
+type CloudLoggingConfig struct {
+	EnableLogging bool
+}
+
 // ZoneConfig describes a DNS zone to create.
 type ZoneConfig struct {
 	Name    string
@@ -61,6 +87,11 @@ type ZoneConfig struct {
 	// VisibilityNetworks are the VPC networks a GCP Cloud DNS private zone is
 	// visible to. Other providers leave it nil.
 	VisibilityNetworks []VisibilityNetwork
+	// ForwardingConfig, PeeringConfig and CloudLoggingConfig are the GCP Cloud
+	// DNS private-zone settings. Other providers leave them nil.
+	ForwardingConfig   *ForwardingConfig
+	PeeringConfig      *PeeringConfig
+	CloudLoggingConfig *CloudLoggingConfig
 }
 
 // ZoneInfo describes a DNS zone.
@@ -88,6 +119,11 @@ type ZoneInfo struct {
 	// VisibilityNetworks are the VPC networks a GCP Cloud DNS private zone is
 	// visible to. Other providers leave it nil.
 	VisibilityNetworks []VisibilityNetwork
+	// ForwardingConfig, PeeringConfig and CloudLoggingConfig are the GCP Cloud
+	// DNS private-zone settings. Other providers leave them nil.
+	ForwardingConfig   *ForwardingConfig
+	PeeringConfig      *PeeringConfig
+	CloudLoggingConfig *CloudLoggingConfig
 }
 
 // AliasTarget describes an AWS Route 53 alias target (an A/AAAA record that

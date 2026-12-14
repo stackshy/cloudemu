@@ -374,7 +374,7 @@ Scheduling is a filter-then-score scheduler. It honors required and preferred no
 Known simplifications:
 
 - There is no real kubelet. Logs are synthetic and `pods/portforward` returns a typed 501.
-- `NoExecute` taint-based eviction and `tolerationSeconds` only apply at scheduling time, not after a Pod is placed.
+- Evicted controller-owned Pods are not recreated until their owner is next written (there is no standing controller loop reacting to Pod deletion).
 - Admission webhooks are only called when explicitly enabled.
 - RBAC and NetworkPolicy can be queried but aren't enforced on requests.
 - Rollouts converge instantly.

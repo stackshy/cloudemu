@@ -232,6 +232,30 @@ func (h *Handler) setSubnets(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// --- SetIpAddressType ---
+
+const opSetIPAddressType = "SetIpAddressType"
+
+func (h *Handler) setIPAddressType(w http.ResponseWriter, r *http.Request) {
+	setter, ok := h.lb.(lbdriver.IPAddressTypeSetter)
+	if !ok {
+		writeUnsupported(w, opSetIPAddressType)
+		return
+	}
+
+	got, err := setter.SetIPAddressType(r.Context(), r.Form.Get("LoadBalancerArn"), r.Form.Get("IpAddressType"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, setIPAddressTypeResponse{
+		Xmlns:    Namespace,
+		Result:   setIPAddressTypeResult{IPAddressType: got},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
 // --- response envelopes ---
 
 type modifyListenerResponse struct {
@@ -282,4 +306,15 @@ type setSubnetsResponse struct {
 	Xmlns    string           `xml:"xmlns,attr"`
 	Result   setSubnetsResult `xml:"SetSubnetsResult"`
 	Metadata responseMetadata `xml:"ResponseMetadata"`
+}
+
+type setIPAddressTypeResult struct {
+	IPAddressType string `xml:"IpAddressType"`
+}
+
+type setIPAddressTypeResponse struct {
+	XMLName  xml.Name               `xml:"SetIpAddressTypeResponse"`
+	Xmlns    string                 `xml:"xmlns,attr"`
+	Result   setIPAddressTypeResult `xml:"SetIpAddressTypeResult"`
+	Metadata responseMetadata       `xml:"ResponseMetadata"`
 }

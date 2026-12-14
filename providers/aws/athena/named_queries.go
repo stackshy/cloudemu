@@ -77,3 +77,59 @@ func (m *Mock) ListNamedQueries(_ context.Context, workGroup string, page driver
 
 	return paginate(ids, page)
 }
+
+// UpdateNamedQuery replaces a saved query's name, description and query string.
+func (m *Mock) UpdateNamedQuery(_ context.Context, in driver.UpdateNamedQueryInput) error {
+	if !validWorkGroupName(in.Name) {
+		return invalidRequest("named query name %q is invalid", in.Name)
+	}
+
+	if in.QueryString == "" {
+		return invalidRequest("QueryString is required")
+	}
+
+	if len(in.Description) > maxDescriptionLen {
+		return invalidRequest("Description must be at most %d characters", maxDescriptionLen)
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	nq, ok := m.namedQueries.Get(in.NamedQueryID)
+	if !ok {
+		return notFoundRequest("NamedQuery %s is not found", in.NamedQueryID)
+	}
+
+	nq.Name = in.Name
+	nq.Description = in.Description
+	nq.QueryString = in.QueryString
+	m.namedQueries.Set(in.NamedQueryID, nq)
+
+	return nil
+}
+
+// BatchGetNamedQuery returns the named queries found and the ids it could not.
+func (m *Mock) BatchGetNamedQuery(_ context.Context, ids []string) ([]driver.NamedQuery, []driver.UnprocessedID, error) {
+	if len(ids) == 0 || len(ids) > maxBatchGet {
+		return nil, nil, invalidRequest("NamedQueryIds must contain between 1 and %d ids", maxBatchGet)
+	}
+
+	found := make([]driver.NamedQuery, 0, len(ids))
+	missing := make([]driver.UnprocessedID, 0)
+
+	for _, id := range ids {
+		if nq, ok := m.namedQueries.Get(id); ok {
+			found = append(found, nq)
+
+			continue
+		}
+
+		missing = append(missing, driver.UnprocessedID{
+			ID:           id,
+			ErrorCode:    driver.UnprocessedResourceNotFound,
+			ErrorMessage: "NamedQuery " + id + " is not found",
+		})
+	}
+
+	return found, missing, nil
+}

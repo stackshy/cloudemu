@@ -23,26 +23,28 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // only carries databases not yet imported into Glue. Without Glue it carries
 // the fallback store.
 type athenaSnapshot struct {
-	WorkGroups      map[string]driver.WorkGroup      `json:"workGroups,omitempty"`
-	NamedQueries    map[string]driver.NamedQuery     `json:"namedQueries,omitempty"`
-	QueryExecutions map[string]driver.QueryExecution `json:"queryExecutions,omitempty"`
-	Databases       map[string]driver.Database       `json:"databases,omitempty"`
-	DataCatalogs    map[string]driver.DataCatalog    `json:"dataCatalogs,omitempty"`
-	Tokens          map[string]string                `json:"tokens,omitempty"`
-	Tags            map[string]map[string]string     `json:"tags,omitempty"`
-	Seq             int64                            `json:"seq,omitempty"`
+	WorkGroups         map[string]driver.WorkGroup         `json:"workGroups,omitempty"`
+	NamedQueries       map[string]driver.NamedQuery        `json:"namedQueries,omitempty"`
+	QueryExecutions    map[string]driver.QueryExecution    `json:"queryExecutions,omitempty"`
+	PreparedStatements map[string]driver.PreparedStatement `json:"preparedStatements,omitempty"`
+	Databases          map[string]driver.Database          `json:"databases,omitempty"`
+	DataCatalogs       map[string]driver.DataCatalog       `json:"dataCatalogs,omitempty"`
+	Tokens             map[string]string                   `json:"tokens,omitempty"`
+	Tags               map[string]map[string]string        `json:"tags,omitempty"`
+	Seq                int64                               `json:"seq,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. Athena holds no bulk
 // object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap := athenaSnapshot{
-		WorkGroups:      deepCopyMap(m.workGroups.All(), copyWorkGroup),
-		NamedQueries:    m.namedQueries.All(),
-		QueryExecutions: deepCopyMap(m.queryExecutions.All(), copyQueryExecution),
-		Databases:       m.snapshotDatabases(),
-		DataCatalogs:    deepCopyMap(m.dataCatalogs.All(), copyDataCatalog),
-		Seq:             m.seq.Load(),
+		WorkGroups:         deepCopyMap(m.workGroups.All(), copyWorkGroup),
+		NamedQueries:       m.namedQueries.All(),
+		QueryExecutions:    deepCopyMap(m.queryExecutions.All(), copyQueryExecution),
+		PreparedStatements: m.preparedStatements.All(),
+		Databases:          m.snapshotDatabases(),
+		DataCatalogs:       deepCopyMap(m.dataCatalogs.All(), copyDataCatalog),
+		Seq:                m.seq.Load(),
 	}
 
 	m.tokenMu.Lock()
@@ -66,6 +68,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.workGroups.Clear()
 	m.namedQueries.Clear()
 	m.queryExecutions.Clear()
+	m.preparedStatements.Clear()
 	m.local.dbs.Clear()
 	m.dataCatalogs.Clear()
 
@@ -80,6 +83,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for k, v := range snap.NamedQueries {
 		m.namedQueries.Set(k, v)
+	}
+
+	for k, v := range snap.PreparedStatements {
+		m.preparedStatements.Set(k, v)
 	}
 
 	for k := range snap.QueryExecutions {

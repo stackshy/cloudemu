@@ -75,6 +75,8 @@ func (m *Mock) TagSecret(_ context.Context, name string, tags map[string]string)
 		sd.info.Tags[k] = v
 	}
 
+	m.touch(sd)
+
 	return nil
 }
 
@@ -92,5 +94,15 @@ func (m *Mock) UntagSecret(_ context.Context, name string, keys []string) error 
 		delete(sd.info.Tags, k)
 	}
 
+	m.touch(sd)
+
 	return nil
+}
+
+// touch stamps LastChangedDate. Real Secrets Manager reports it as the last
+// date and time the secret "was modified in any way", so every mutation of the
+// secret (tags, resource policy, rotation settings, deletion state) advances
+// it. The caller holds sd.mu.
+func (m *Mock) touch(sd *secretData) {
+	sd.info.UpdatedAt = m.opts.Clock.Now().UTC().Format(time.RFC3339)
 }

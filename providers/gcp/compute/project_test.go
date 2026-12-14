@@ -88,11 +88,11 @@ func TestMIGAndTemplateSameNameTwoProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := m.DeleteInstanceTemplateGCP("p-b", "it"); err != nil {
+	if err := m.DeleteInstanceTemplateGCP("p-b", "", "it"); err != nil {
 		t.Errorf("deleting p-b's template blocked by the default project's mig: %v", err)
 	}
 
-	if _, ok := m.GetInstanceTemplateGCP("", "it"); !ok {
+	if _, ok := m.GetInstanceTemplateGCP("", "", "it"); !ok {
 		t.Error("default-project template gone after deleting p-b's")
 	}
 }
@@ -139,7 +139,7 @@ func TestRestoreAdoptsLegacyRecords(t *testing.T) {
 		t.Error("legacy mig not adopted into the default project")
 	}
 
-	if _, ok := dst.GetInstanceTemplateGCP("", "tpl"); !ok {
+	if _, ok := dst.GetInstanceTemplateGCP("", "", "tpl"); !ok {
 		t.Error("legacy template not adopted into the default project")
 	}
 

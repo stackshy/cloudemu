@@ -29,6 +29,7 @@ type elbSnapshot struct {
 	Attrs        map[string]driver.LBAttributes    `json:"attrs,omitempty"`
 	TGAttrs      map[string]map[string]string      `json:"tgAttrs,omitempty"`
 	ListenerAttr map[string]map[string]string      `json:"listenerAttrs,omitempty"`
+	ListenerCert map[string][]string               `json:"listenerCerts,omitempty"`
 }
 
 // targetHealthSnapshot promotes one (targetKey -> *TargetHealth) entry to an
@@ -137,6 +138,15 @@ func (m *Mock) snapshotAttrs(snap *elbSnapshot) {
 		}
 	}
 	m.listenerAttrsMu.RUnlock()
+
+	m.listenerCertsMu.RLock()
+	if len(m.listenerCerts) > 0 {
+		snap.ListenerCert = make(map[string][]string, len(m.listenerCerts))
+		for k, v := range m.listenerCerts {
+			snap.ListenerCert[k] = append([]string(nil), v...)
+		}
+	}
+	m.listenerCertsMu.RUnlock()
 }
 
 // Restore rebuilds the mock's state under the original identities: every ARN and
@@ -223,5 +233,13 @@ func (m *Mock) restoreAttrs(snap *elbSnapshot) {
 			m.listenerAttrs[k] = v
 		}
 		m.listenerAttrsMu.Unlock()
+	}
+
+	if len(snap.ListenerCert) > 0 {
+		m.listenerCertsMu.Lock()
+		for k, v := range snap.ListenerCert {
+			m.listenerCerts[k] = append([]string(nil), v...)
+		}
+		m.listenerCertsMu.Unlock()
 	}
 }

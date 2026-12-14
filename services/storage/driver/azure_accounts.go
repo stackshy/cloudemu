@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -115,9 +116,10 @@ const (
 // ValidAzureContainerName reports whether name follows the Azure container
 // naming rule: 3-63 characters of lower-case letters, digits and hyphens,
 // starting and ending with a letter or digit, with no consecutive hyphens.
-// "$root" and "$web" are the reserved system containers and are also valid.
+// "$root", "$web", "$logs" and "$blobchangefeed" are the system containers and are also valid.
 func ValidAzureContainerName(name string) bool {
-	if name == "$root" || name == "$web" {
+	switch name {
+	case "$root", "$web", "$logs", "$blobchangefeed":
 		return true
 	}
 
@@ -136,4 +138,22 @@ func ValidAzureContainerName(name string) bool {
 // alphabet (lower-case letters, digits and hyphen).
 func notContainerNameRune(c rune) bool {
 	return (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-'
+}
+
+// queueNamePattern and tableNamePattern are the Azure naming rules: a queue is
+// 3-63 lower-case letters, digits and single hyphens starting and ending with a
+// letter or digit; a table is 3-63 letters and digits starting with a letter.
+var (
+	queueNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9]|-[a-z0-9])+$`)
+	tableNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{2,62}$`)
+)
+
+// ValidAzureQueueName reports whether name is a legal Azure queue name.
+func ValidAzureQueueName(name string) bool {
+	return len(name) >= minAzureContainerNameLen && len(name) <= maxAzureContainerNameLen && queueNamePattern.MatchString(name)
+}
+
+// ValidAzureTableName reports whether name is a legal Azure table name.
+func ValidAzureTableName(name string) bool {
+	return tableNamePattern.MatchString(name)
 }

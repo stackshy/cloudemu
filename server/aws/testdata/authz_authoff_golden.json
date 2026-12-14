@@ -236,7 +236,7 @@
   },
   {
     "name": "unknown target",
-    "status": 501,
-    "body": "no handler registered for this request\n"
+    "status": 400,
+    "body": "{\"Message\":\"cloudemu does not implement operation NoSuchService_2020.Op.\",\"__type\":\"UnknownOperationException\"}\n"
   }
 ]

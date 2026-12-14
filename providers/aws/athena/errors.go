@@ -18,3 +18,9 @@ func invalidRequest(format string, args ...any) error {
 func notFoundRequest(format string, args ...any) error {
 	return &driver.APIError{Exception: driver.ExInvalidRequest, Err: errors.Newf(errors.NotFound, format, args...)}
 }
+
+// resourceNotFound builds a ResourceNotFoundException-tagged error, which real
+// Athena uses for a missing prepared statement.
+func resourceNotFound(format string, args ...any) error {
+	return &driver.APIError{Exception: driver.ExResourceNotFound, Err: errors.Newf(errors.NotFound, format, args...)}
+}

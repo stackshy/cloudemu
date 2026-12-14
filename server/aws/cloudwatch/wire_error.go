@@ -3,6 +3,8 @@ package cloudwatch
 import (
 	"errors"
 	"net/http"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
 // Request error codes that CloudWatch returns with a 400.
@@ -15,6 +17,9 @@ const (
 	errValidation            = "ValidationError"
 )
 
+// errResourceNotFound is the 404 code of the alarm and dashboard ops.
+const errResourceNotFound = "ResourceNotFound"
+
 // errResourceNotFoundException is the 404 code of the anomaly detector ops.
 const errResourceNotFoundException = "ResourceNotFoundException"
 
@@ -24,6 +29,9 @@ type wireError struct {
 	code   string
 	msg    string
 	status int
+	// shape overrides the model error shape the JSON and CBOR codecs send in
+	// __type when it differs from the one errorShape derives from code.
+	shape string
 }
 
 func (e *wireError) Error() string { return e.msg }
@@ -36,6 +44,20 @@ func newWireError(code, msg string) error {
 // newNotFoundError is a 404 with the given code.
 func newNotFoundError(code, msg string) error {
 	return &wireError{code: code, msg: msg, status: http.StatusNotFound}
+}
+
+// errDashboardNotFound is the model shape of a missing dashboard on
+// GetDashboard and DeleteDashboards. Its query code is ResourceNotFound.
+const errDashboardNotFound = "DashboardNotFoundError"
+
+// dashboardNotFound turns a store NotFound into the dashboard's typed 404;
+// any other error is returned as is.
+func dashboardNotFound(err error) error {
+	if !cerrors.IsNotFound(err) {
+		return err
+	}
+
+	return &wireError{code: errResourceNotFound, shape: errDashboardNotFound, msg: err.Error(), status: http.StatusNotFound}
 }
 
 // asWireError reports whether err is a wireError.

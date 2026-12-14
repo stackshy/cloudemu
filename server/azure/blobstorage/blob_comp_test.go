@@ -49,7 +49,7 @@ func newBlobEnv(t *testing.T) *blobEnv {
 		t.Fatalf("NewClientWithNoCredential: %v", err)
 	}
 
-	if _, err := svc.CreateContainer(context.Background(), "c1", nil); err != nil {
+	if _, err := svc.CreateContainer(context.Background(), "ctr1", nil); err != nil {
 		t.Fatalf("CreateContainer: %v", err)
 	}
 
@@ -86,7 +86,7 @@ func (e *blobEnv) blob(t *testing.T, path string) *blob.Client {
 func (e *blobEnv) download(t *testing.T, key string) string {
 	t.Helper()
 
-	dl, err := e.svc.DownloadStream(context.Background(), "c1", key, nil)
+	dl, err := e.svc.DownloadStream(context.Background(), "ctr1", key, nil)
 	if err != nil {
 		t.Fatalf("DownloadStream %q: %v", key, err)
 	}
@@ -103,7 +103,7 @@ func TestSDKStageAndCommitBlockList(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 
 	blocks := [][]byte{[]byte("Hello, "), []byte("block "), []byte("world")}
 	ids := make([]string, len(blocks))
@@ -131,11 +131,11 @@ func TestSDKSetMetadataPreservesContent(t *testing.T) {
 	ctx := context.Background()
 
 	body := []byte("do not wipe me")
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", body, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", body, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	resp, err := bc.SetMetadata(ctx, map[string]*string{"stage": to.Ptr("qa")}, nil)
 	if err != nil {
@@ -167,11 +167,11 @@ func TestSDKSetHTTPHeadersPreservesContent(t *testing.T) {
 	ctx := context.Background()
 
 	body := []byte("keep this body intact")
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", body, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", body, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	if _, err := bc.SetHTTPHeaders(ctx, blob.HTTPHeaders{BlobContentType: to.Ptr("text/plain")}, nil); err != nil {
 		t.Fatalf("SetHTTPHeaders: %v", err)
@@ -196,11 +196,11 @@ func TestSDKSetTierPreservesContent(t *testing.T) {
 	ctx := context.Background()
 
 	body := []byte("tiered content")
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", body, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", body, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	if _, err := bc.SetTier(ctx, blob.AccessTierCool, nil); err != nil {
 		t.Fatalf("SetTier: %v", err)
@@ -224,7 +224,7 @@ func TestSDKConditionalPutIfNoneMatch(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	bb := e.blockBlob(t, "/c1/k1")
+	bb := e.blockBlob(t, "/ctr1/k1")
 
 	cond := &blockblob.UploadOptions{
 		AccessConditions: &blob.AccessConditions{
@@ -249,11 +249,11 @@ func TestSDKCreateSnapshot(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("version-1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("version-1"), nil); err != nil {
 		t.Fatalf("UploadBuffer v1: %v", err)
 	}
 
-	bc := e.blob(t, "/c1/k1")
+	bc := e.blob(t, "/ctr1/k1")
 
 	snap, err := bc.CreateSnapshot(ctx, nil)
 	if err != nil {
@@ -265,7 +265,7 @@ func TestSDKCreateSnapshot(t *testing.T) {
 	}
 
 	// Overwrite the base blob; the snapshot must still read the original bytes.
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("version-2"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("version-2"), nil); err != nil {
 		t.Fatalf("UploadBuffer v2: %v", err)
 	}
 
@@ -293,7 +293,7 @@ func TestSDKAppendBlob(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	ac, err := appendblob.NewClientWithNoCredential(e.base+"/c1/k1", &appendblob.ClientOptions{ClientOptions: e.clientOpts()})
+	ac, err := appendblob.NewClientWithNoCredential(e.base+"/ctr1/k1", &appendblob.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("appendblob.NewClient: %v", err)
 	}
@@ -326,7 +326,7 @@ func TestSDKSetContainerMetadata(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	cc, err := container.NewClientWithNoCredential(e.base+"/c1", &container.ClientOptions{ClientOptions: e.clientOpts()})
+	cc, err := container.NewClientWithNoCredential(e.base+"/ctr1", &container.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("container.NewClient: %v", err)
 	}

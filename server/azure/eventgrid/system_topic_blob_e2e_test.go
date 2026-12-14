@@ -411,13 +411,13 @@ func TestSDKSystemTopicBlobFilterDrops(t *testing.T) {
 	s.createWebhookSub(ctx, t, "storage-events", "deletes-only", rc.URL,
 		[]string{"Microsoft.Storage.BlobDeleted"})
 
-	s.uploadBlob(ctx, t, "c", "k", []byte("v"))
+	s.uploadBlob(ctx, t, "ctr", "k", []byte("v"))
 
 	if got := eventuallyEvents(rc, 1); len(got) != 0 {
 		t.Fatalf("BlobCreated leaked past a BlobDeleted-only filter: %+v", got)
 	}
 
-	if _, err := s.blob.DeleteBlob(ctx, "c", "k", nil); err != nil {
+	if _, err := s.blob.DeleteBlob(ctx, "ctr", "k", nil); err != nil {
 		t.Fatalf("DeleteBlob: %v", err)
 	}
 
@@ -437,7 +437,7 @@ func TestSDKSystemTopicBlobDeleteStopsDelivery(t *testing.T) {
 	s.createSystemTopic(ctx, t, "storage-events")
 	s.createWebhookSub(ctx, t, "storage-events", "to-hook", rc.URL, nil)
 
-	s.uploadBlob(ctx, t, "c", "first", []byte("1"))
+	s.uploadBlob(ctx, t, "ctr", "first", []byte("1"))
 
 	if got := eventuallyEvents(rc, 1); len(got) != 1 {
 		t.Fatalf("pre-delete delivery = %d, want 1", len(got))
@@ -452,7 +452,7 @@ func TestSDKSystemTopicBlobDeleteStopsDelivery(t *testing.T) {
 		t.Fatalf("subscription delete PollUntilDone: %v", err)
 	}
 
-	if _, err := s.blob.UploadBuffer(ctx, "c", "second", []byte("2"), nil); err != nil {
+	if _, err := s.blob.UploadBuffer(ctx, "ctr", "second", []byte("2"), nil); err != nil {
 		t.Fatalf("second UploadBuffer: %v", err)
 	}
 
@@ -530,7 +530,7 @@ func TestSDKSystemTopicBlobCollisionReverse(t *testing.T) {
 	s.createWebhookSub(ctx, t, "storage-events", "sys-sub", rc.URL,
 		[]string{"Microsoft.Storage.BlobCreated"})
 
-	s.uploadBlob(ctx, t, "c", "first", []byte("1"))
+	s.uploadBlob(ctx, t, "ctr", "first", []byte("1"))
 	if got := eventuallyEvents(rc, 1); len(got) != 1 {
 		t.Fatalf("baseline system delivery = %d, want 1", len(got))
 	}
@@ -548,7 +548,7 @@ func TestSDKSystemTopicBlobCollisionReverse(t *testing.T) {
 	}
 
 	// System delivery survives the custom topic's create+delete unchanged.
-	if _, err := s.blob.UploadBuffer(ctx, "c", "second", []byte("2"), nil); err != nil {
+	if _, err := s.blob.UploadBuffer(ctx, "ctr", "second", []byte("2"), nil); err != nil {
 		t.Fatalf("second UploadBuffer: %v", err)
 	}
 

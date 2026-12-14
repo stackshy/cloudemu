@@ -38,6 +38,9 @@ type Server struct {
 	// generic post-dispatch hook (protocol-agnostic) used, for example, to record
 	// API activity for CloudTrail. Nil by default, so it adds no behavior.
 	observer func(*http.Request)
+	// handlerObserver is like observer but also receives the handler that
+	// served the request, so a hook can ask it about the operation it ran.
+	handlerObserver func(Handler, *http.Request)
 	// preDispatch, when set, runs before handler matching. It may authenticate
 	// the request, replace it (e.g. attaching a resolved principal to the
 	// context), and report whether dispatch should proceed. When it returns
@@ -77,6 +80,13 @@ func (s *Server) SetObserver(fn func(*http.Request)) {
 	s.observer = fn
 }
 
+// SetHandlerObserver installs a post-dispatch hook called, after any observer
+// set with SetObserver, with the handler that served each request and the
+// request. It is generic and optional; passing nil disables it.
+func (s *Server) SetHandlerObserver(fn func(Handler, *http.Request)) {
+	s.handlerObserver = fn
+}
+
 // SetPreDispatch installs a hook that runs before handler matching. It may
 // authenticate the request and return a replacement request (e.g. with a
 // principal on its context); returning proceed=false stops dispatch after the
@@ -107,6 +117,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		if s.observer != nil {
 			s.observer(r)
+		}
+
+		if s.handlerObserver != nil {
+			s.handlerObserver(h, r)
 		}
 
 		return

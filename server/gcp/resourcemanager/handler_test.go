@@ -44,7 +44,7 @@ func TestMatches(t *testing.T) {
 		{"get on project", http.MethodGet, "/v1/projects/demo", true},
 		{"get with verb", http.MethodGet, "/v1/projects/demo:getIamPolicy", false},
 		// Wrong method / no verb.
-		{"delete on project", http.MethodDelete, "/v1/projects/demo", false},
+		{"delete on project", http.MethodDelete, "/v1/projects/demo", true},
 		{"unknown verb", http.MethodPost, "/v1/projects/demo:frobnicate", false},
 		{"wrong prefix", http.MethodPost, "/v2/projects/demo:getIamPolicy", false},
 		{"org getIamPolicy", http.MethodPost, "/v1/organizations/123:getIamPolicy", true},

@@ -161,6 +161,11 @@ func (h *Handler) putAvailabilitySet(
 		return
 	}
 
+	if ae := h.checkProximityPlacementGroup(r.Context(), req.Properties.ProximityPlacementGroup, set.Location); ae != nil {
+		azurearm.WriteError(w, ae.status, ae.code, ae.message)
+		return
+	}
+
 	stored, err := store.PutAvailabilitySet(r.Context(), set)
 	if err != nil {
 		azurearm.WriteCErr(w, err)

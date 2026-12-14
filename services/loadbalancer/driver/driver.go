@@ -30,7 +30,8 @@ type LBInfo struct {
 	// SecurityGroups are the security-group IDs attached to an application
 	// load balancer. Network load balancers have none.
 	SecurityGroups []string
-	// IPAddressType is "ipv4" or "dualstack"; defaults to "ipv4".
+	// IPAddressType is "ipv4", "dualstack" or (application only)
+	// "dualstack-without-public-ipv4"; defaults to "ipv4".
 	IPAddressType string
 	// CanonicalHostedZoneID is the Route 53 hosted-zone id an alias record must
 	// target to point at this load balancer. Route 53 alias records break
@@ -299,6 +300,9 @@ type LBAttributes struct {
 type Target struct {
 	ID   string
 	Port int
+	// AvailabilityZone is the optional AZ of an ip target; "all" lets an
+	// address outside the target group's VPC and the private ranges register.
+	AvailabilityZone string
 }
 
 // TargetHealth describes the health status of a target.
@@ -389,6 +393,13 @@ type LBNetworkModifier interface {
 	SetSubnets(ctx context.Context, lbARN string, subnets []string) ([]string, error)
 }
 
+// IPAddressTypeSetter is implemented by drivers that can change the IP address
+// type of an existing load balancer (ELBv2 SetIpAddressType). It returns the
+// resulting type.
+type IPAddressTypeSetter interface {
+	SetIPAddressType(ctx context.Context, lbARN, ipAddressType string) (string, error)
+}
+
 // TargetGroupAttributeStore is implemented by drivers that store per-target-group
 // key/value attributes (ELBv2 DescribeTargetGroupAttributes /
 // ModifyTargetGroupAttributes). Both methods return the full attribute set,
@@ -412,4 +423,73 @@ type ListenerAttributeStore interface {
 	ModifyListenerAttributes(
 		ctx context.Context, listenerARN string, updates map[string]string,
 	) (map[string]string, error)
+}
+
+// ListenerCertificateStore is implemented by drivers that keep a listener's
+// additional (SNI) certificate list apart from its default certificate (ELBv2
+// AddListenerCertificates / RemoveListenerCertificates /
+// DescribeListenerCertificates). ListenerInfo.Certificates holds only the
+// default certificate; ModifyListener never touches this list.
+//
+// AddListenerCertificates is idempotent for an ARN already in the list and
+// reports a ResourceExhausted error past the per-listener quota. Removing the
+// default certificate is a FailedPrecondition. ListListenerCertificates returns
+// the default certificate first (IsDefault set) followed by the list entries,
+// so a certificate that is both appears twice, as on real ELBv2.
+type ListenerCertificateStore interface {
+	AddListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) ([]Certificate, error)
+	RemoveListenerCertificates(ctx context.Context, listenerARN string, certificateARNs []string) error
+	ListListenerCertificates(ctx context.Context, listenerARN string) ([]Certificate, error)
+}
+
+// CodedError is an error that carries the ELBv2 error code it must surface as
+// (InvalidTarget, TooManyTargets, SSLPolicyNotFound). The wire handler reads it
+// with errors.As before the generic canonical-code mapping.
+type CodedError struct {
+	Code    string
+	Message string
+}
+
+// Error implements the error interface.
+func (e *CodedError) Error() string { return e.Code + ": " + e.Message }
+
+// ELBv2 error codes carried by CodedError.
+const (
+	ErrCodeInvalidTarget     = "InvalidTarget"
+	ErrCodeTooManyTargets    = "TooManyTargets"
+	ErrCodeSSLPolicyNotFound = "SSLPolicyNotFound"
+)
+
+// SSLCipher is one cipher of an SSL policy; Priority starts at 1.
+type SSLCipher struct {
+	Name     string
+	Priority int
+}
+
+// SSLPolicy is a predefined ELBv2 TLS security policy.
+type SSLPolicy struct {
+	Name                   string
+	Protocols              []string
+	Ciphers                []SSLCipher
+	SupportedLoadBalancers []string
+}
+
+// SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
+// security-policy catalog (DescribeSSLPolicies). An empty names slice returns
+// every policy; an empty lbType matches every load balancer type. An unknown
+// name is a CodedError with ErrCodeSSLPolicyNotFound.
+type SSLPolicyDescriber interface {
+	DescribeSSLPolicies(ctx context.Context, names []string, lbType string) ([]SSLPolicy, error)
+}
+
+// AccountLimit is one ELBv2 account quota; Max is a string, as on the wire.
+type AccountLimit struct {
+	Name string
+	Max  string
+}
+
+// AccountLimitsDescriber is implemented by drivers that report the account
+// quotas (DescribeAccountLimits).
+type AccountLimitsDescriber interface {
+	DescribeAccountLimits(ctx context.Context) ([]AccountLimit, error)
 }

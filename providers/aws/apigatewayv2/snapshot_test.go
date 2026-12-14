@@ -59,6 +59,35 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSnapshotRestoreKeepsAuthorizers(t *testing.T) {
+	src := newMock(t)
+	api := createHTTPAPI(t, src)
+
+	az, err := src.CreateAuthorizer(ctx(), api.APIID, &driver.CreateAuthorizerInput{
+		Name: "j", AuthorizerType: driver.AuthorizerJWT,
+		IdentitySource:   []string{"$request.header.Authorization"},
+		JWTConfiguration: &driver.JWTConfiguration{Issuer: "https://issuer.example.com", Audience: []string{"a"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateAuthorizer: %v", err)
+	}
+
+	data, err := src.Snapshot(ctx(), false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := newMock(t)
+	if err := dst.Restore(ctx(), data); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := dst.GetAuthorizer(ctx(), api.APIID, az.AuthorizerID)
+	if err != nil || got.JWTConfiguration == nil || got.JWTConfiguration.Audience[0] != "a" {
+		t.Fatalf("restored GetAuthorizer: %v, %+v", err, got)
+	}
+}
+
 func TestSnapshotRestoreKeepsDeploymentsAndTags(t *testing.T) {
 	src := newMock(t)
 

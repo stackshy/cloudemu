@@ -75,6 +75,9 @@ type vmRequestProps struct {
 	// AvailabilitySet must name an existing availability set; the reference
 	// itself is echoed back by the property overlay.
 	AvailabilitySet *subResource `json:"availabilitySet,omitempty"`
+	// ProximityPlacementGroup must name an existing proximity placement group
+	// in the VM's location.
+	ProximityPlacementGroup *subResource `json:"proximityPlacementGroup,omitempty"`
 }
 
 // subResource is an ARM {"id": ...} reference.

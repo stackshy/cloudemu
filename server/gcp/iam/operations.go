@@ -153,8 +153,9 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 // updateServiceAccount handles PATCH .../serviceAccounts/{email}. The GCP
 // SDK wraps the payload as {"serviceAccount": {...}, "updateMask": "..."}.
 // Decoding into a bare serviceAccount silently loses every field, so we
-// must decode the wrapper. updateMask itself is ignored; the emulator
-// always full-replaces.
+// must decode the wrapper. Only the fields named in updateMask change
+// (displayName, description); an empty mask or "*" replaces both, and an
+// unknown path is a 400.
 //
 // When the URL uses the wildcard project segment "projects/-/...", project
 // arrives as "-". We look up the existing SA first and reuse its stored
@@ -170,15 +171,30 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
+	mask, merr := parseUpdateMask(in.UpdateMask, "displayName", "description")
+	if merr != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
+		return
+	}
+
+	existing, err := h.iam.GetUser(r.Context(), email)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
 	storedProject := project
 	if storedProject == "-" {
-		existing, err := h.iam.GetUser(r.Context(), email)
-		if err != nil {
-			writeCErr(w, err)
-			return
-		}
-
 		storedProject = existing.Path
+	}
+
+	merged := saFromUser(existing)
+	if mask.has("displayName") {
+		merged.DisplayName = in.ServiceAccount.DisplayName
+	}
+
+	if mask.has("description") {
+		merged.Description = in.ServiceAccount.Description
 	}
 
 	if err := h.iam.DeleteUser(r.Context(), email); err != nil {
@@ -190,15 +206,19 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		Name: email,
 		Path: storedProject,
 		Tags: map[string]string{
-			"displayName": in.ServiceAccount.DisplayName,
-			"description": in.ServiceAccount.Description,
+			"displayName": merged.DisplayName,
+			"description": merged.Description,
 		},
 	}); err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	writeJSON(w, toServiceAccountJSON(storedProject, email, &in.ServiceAccount))
+	h.mu.RLock()
+	merged.Disabled = h.disabled[email]
+	h.mu.RUnlock()
+
+	writeJSON(w, toServiceAccountJSON(storedProject, email, &merged))
 }
 
 // --- Roles ---
@@ -354,7 +374,10 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 
 // updateRole handles PATCH .../roles/{roleId}. Unlike SA Patch the role
 // payload is the bare resource body, with updateMask passed as a ?updateMask=
-// query parameter. We ignore the mask (emulator always full-replaces).
+// query parameter. Only the masked fields (title, description,
+// includedPermissions, stage) change; an empty mask or "*" replaces all four,
+// and an unknown path is a 400. A non-empty body etag must match the stored
+// one or the call fails 409 ABORTED. A soft-deleted role cannot be patched.
 //
 // The Delete+Create dance is non-atomic. A concurrent reader between the
 // two driver calls observes NotFound. The driver lacks an Update entry
@@ -365,11 +388,56 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	props := roleProps{
-		Title:               in.Title,
-		Description:         in.Description,
-		IncludedPermissions: in.IncludedPermissions,
-		Stage:               in.Stage,
+	mask, merr := parseUpdateMask(r.URL.Query().Get("updateMask"),
+		"title", "description", "includedPermissions", "stage")
+	if merr != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
+		return
+	}
+
+	h.mu.RLock()
+	_, tombstoned := h.deletedRole[projectctx.Key(project, roleID)]
+	h.mu.RUnlock()
+
+	if tombstoned {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
+			"role "+roleID+" is deleted and cannot be updated; undelete it first")
+		return
+	}
+
+	dr, err := h.iam.GetRole(r.Context(), roleID)
+	if err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	props, perr := decodeRoleProps(dr.AssumeRolePolicyDoc)
+	if perr != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL",
+			"could not decode stored role props: "+perr.Error())
+		return
+	}
+
+	if in.Etag != "" && in.Etag != roleEtag(project, roleID, &props) {
+		writeError(w, http.StatusConflict, "ABORTED",
+			"the role was modified since it was read; re-read it and retry with the new etag")
+		return
+	}
+
+	if mask.has("title") {
+		props.Title = in.Title
+	}
+
+	if mask.has("description") {
+		props.Description = in.Description
+	}
+
+	if mask.has("includedPermissions") {
+		props.IncludedPermissions = in.IncludedPermissions
+	}
+
+	if mask.has("stage") {
+		props.Stage = in.Stage
 	}
 
 	propsJSON, err := json.Marshal(props)
@@ -541,9 +609,14 @@ func saEtag(email string) string {
 	return base64.StdEncoding.EncodeToString([]byte("sa:" + email))
 }
 
-// roleEtag returns a stable, populated etag for a custom role resource.
-func roleEtag(project, roleID string) string {
-	return base64.StdEncoding.EncodeToString([]byte("role:" + project + "/" + roleID))
+// roleEtag returns the etag of a custom role. It is derived from the role's
+// content so it changes on every real update, which lets Patch detect a stale
+// read-modify-write.
+func roleEtag(project, roleID string, props *roleProps) string {
+	body, _ := json.Marshal(props)
+	sum := sha256.Sum256(append([]byte("role:"+project+"/"+roleID+":"), body...))
+
+	return base64.StdEncoding.EncodeToString(sum[:9])
 }
 
 // toRoleJSON builds the wire envelope for a custom role. The "name" field
@@ -555,7 +628,7 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 		Description:         props.Description,
 		IncludedPermissions: props.IncludedPermissions,
 		Stage:               props.Stage,
-		Etag:                roleEtag(project, roleID),
+		Etag:                roleEtag(project, roleID, props),
 	}
 }
 

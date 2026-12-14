@@ -72,6 +72,9 @@ type gcsObject struct {
 	// an eventBasedHold is released, restarting the retention clock. Empty falls
 	// back to Created.
 	RetentionRef string
+	// ACL is the object's legacy access-control list, snapshotted from the
+	// bucket's default object ACL when the generation is written.
+	ACL []aclEntry
 	// Deleted is the RFC3339 instant this generation became noncurrent (archived
 	// on overwrite, or archived by a live delete on a versioning-enabled bucket).
 	// Empty for the live generation.
@@ -144,6 +147,11 @@ type bucketMeta struct {
 	// notifications holds the bucket's Pub/Sub notification configs keyed by
 	// their minted numeric id, lazily created on first insert.
 	notifications map[string]driver.GCSNotificationConfig
+	// acl / defaultObjectACL are the bucket's legacy ACL and the default ACL
+	// stamped on new objects. nil means never materialized (a bucket restored
+	// from an older snapshot), which reads back as projectPrivate.
+	acl              []aclEntry
+	defaultObjectACL []aclEntry
 }
 
 // Mock is an in-memory mock implementation of Google Cloud Storage.
@@ -223,6 +231,9 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 		metageneration: 1,
 		updated:        now,
 		versions:       make(map[string][]*gcsObject),
+
+		acl:              projectPrivateACL(),
+		defaultObjectACL: projectPrivateACL(),
 	})
 
 	return nil
@@ -368,6 +379,11 @@ func (m *Mock) putObject(
 		}
 	}
 
+	objACL, err := newObjectACL(bkt, attrs)
+	if err != nil {
+		return nil, err
+	}
+
 	dataCopy := make([]byte, len(data))
 	copy(dataCopy, data)
 
@@ -414,6 +430,7 @@ func (m *Mock) putObject(
 		ContentDisposition: oa.ContentDisposition,
 		ContentLanguage:    oa.ContentLanguage,
 		StorageClass:       defaultObjectStorageClass(bkt, oa.StorageClass),
+		ACL:                objACL,
 	}
 	bkt.objects.Set(key, obj)
 
@@ -934,6 +951,11 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 
 	copyNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
+	dstACL, err := newObjectACL(dstBkt, nil)
+	if err != nil {
+		return err
+	}
+
 	dstCurrent, dstExists := dstBkt.objects.Get(dstKey)
 	archiveVersion(dstBkt, dstKey, dstCurrent, dstExists, copyNow)
 
@@ -945,6 +967,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		CacheControl: srcObj.CacheControl, ContentEncoding: srcObj.ContentEncoding,
 		ContentDisposition: srcObj.ContentDisposition, ContentLanguage: srcObj.ContentLanguage,
 		StorageClass: defaultObjectStorageClass(dstBkt, srcObj.StorageClass),
+		ACL:          dstACL,
 	})
 
 	dims := map[string]string{"bucket_name": dstBucket}
@@ -1122,6 +1145,11 @@ func (m *Mock) CompleteMultipartUpload(
 
 	completeNow := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 
+	mpACL, err := newObjectACL(bkt, nil)
+	if err != nil {
+		return err
+	}
+
 	archiveVersion(bkt, key, current, exists, completeNow)
 
 	bkt.objects.Set(key, &gcsObject{
@@ -1139,6 +1167,7 @@ func (m *Mock) CompleteMultipartUpload(
 		MD5:            md5b64,
 		CRC32C:         crc32cb64,
 		StorageClass:   defaultObjectStorageClass(bkt, ""),
+		ACL:            mpACL,
 	})
 
 	bkt.multiparts.Delete(uploadID)

@@ -3,12 +3,13 @@ package compute
 import (
 	"encoding/json"
 	"sort"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
-// InstanceTemplate is the in-memory record of a global GCE instance template
+// InstanceTemplate is the in-memory record of a GCE instance template, global or regional
 // (compute#instanceTemplate). Templates are immutable in GCP, so the request
 // body is kept as-is in Spec and echoed on read; only the fields the emulator
 // computes (id, creation time) are modeled. Host-dependent links are built by
@@ -16,8 +17,27 @@ import (
 type InstanceTemplate struct {
 	Project   string          `json:"project,omitempty"`
 	Name      string          `json:"name"`
+	Region    string          `json:"region,omitempty"`
 	Spec      json.RawMessage `json:"spec,omitempty"`
 	CreatedAt string          `json:"createdAt,omitempty"`
+}
+
+// TemplateRef is how a managed instance group refers to a template: the bare
+// name for a global one, "regions/{region}/{name}" for a regional one.
+func TemplateRef(region, name string) string {
+	if region == "" {
+		return name
+	}
+
+	return "regions/" + region + "/" + name
+}
+
+func templateScopeLabel(region, name string) string {
+	if region == "" {
+		return "global/instanceTemplates/" + name
+	}
+
+	return "regions/" + region + "/instanceTemplates/" + name
 }
 
 // CreateInstanceTemplateGCP stores a template, rejecting a duplicate name.
@@ -33,17 +53,17 @@ func (m *Mock) CreateInstanceTemplateGCP(t InstanceTemplate) error {
 	t.Spec = append(json.RawMessage(nil), t.Spec...)
 	t.Project = m.orDefault(t.Project)
 
-	if !m.instTemplates.SetIfAbsent(projectctx.Key(t.Project, t.Name), t) {
-		return cerrors.Newf(cerrors.AlreadyExists, "The resource 'global/instanceTemplates/%s' already exists", t.Name)
+	if !m.instTemplates.SetIfAbsent(projectctx.Key(t.Project, TemplateRef(t.Region, t.Name)), t) {
+		return cerrors.Newf(cerrors.AlreadyExists, "The resource '%s' already exists", templateScopeLabel(t.Region, t.Name))
 	}
 
 	return nil
 }
 
-// GetInstanceTemplateGCP returns a template of project by name. An empty
-// project is the default project.
-func (m *Mock) GetInstanceTemplateGCP(project, name string) (InstanceTemplate, bool) {
-	t, ok := m.instTemplates.Get(projectctx.Key(m.orDefault(project), name))
+// GetInstanceTemplateGCP returns a template of project by name; an empty region
+// is the global scope. An empty project is the default project.
+func (m *Mock) GetInstanceTemplateGCP(project, region, name string) (InstanceTemplate, bool) {
+	t, ok := m.instTemplates.Get(projectctx.Key(m.orDefault(project), TemplateRef(region, name)))
 	if ok {
 		t.Spec = append(json.RawMessage(nil), t.Spec...)
 	}
@@ -51,14 +71,15 @@ func (m *Mock) GetInstanceTemplateGCP(project, name string) (InstanceTemplate, b
 	return t, ok
 }
 
-// ListInstanceTemplatesGCP returns every template of project, sorted by name.
-func (m *Mock) ListInstanceTemplatesGCP(project string) []InstanceTemplate {
+// ListInstanceTemplatesGCP returns the templates of project in one scope (an
+// empty region is global), sorted by name.
+func (m *Mock) ListInstanceTemplatesGCP(project, region string) []InstanceTemplate {
 	all := m.instTemplates.All()
 	out := make([]InstanceTemplate, 0, len(all))
 	project = m.orDefault(project)
 
 	for _, t := range all {
-		if t.Project != project {
+		if t.Project != project || t.Region != region {
 			continue
 		}
 
@@ -71,25 +92,114 @@ func (m *Mock) ListInstanceTemplatesGCP(project string) []InstanceTemplate {
 	return out
 }
 
+// AllInstanceTemplatesGCP returns every template of project across scopes,
+// global first, then by region and name.
+func (m *Mock) AllInstanceTemplatesGCP(project string) []InstanceTemplate {
+	project = m.orDefault(project)
+
+	var out []InstanceTemplate
+
+	for _, t := range m.instTemplates.All() {
+		if t.Project == project {
+			t.Spec = append(json.RawMessage(nil), t.Spec...)
+			out = append(out, t)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Region != out[j].Region {
+			return out[i].Region < out[j].Region
+		}
+
+		return out[i].Name < out[j].Name
+	})
+
+	return out
+}
+
 // DeleteInstanceTemplateGCP removes a template. A template a managed instance
 // group still uses cannot be deleted, as in GCP.
-func (m *Mock) DeleteInstanceTemplateGCP(project, name string) error {
+func (m *Mock) DeleteInstanceTemplateGCP(project, region, name string) error {
 	project = m.orDefault(project)
-	key := projectctx.Key(project, name)
+	ref := TemplateRef(region, name)
+	key := projectctx.Key(project, ref)
 
 	if _, ok := m.instTemplates.Get(key); !ok {
-		return cerrors.Newf(cerrors.NotFound, "The resource 'global/instanceTemplates/%s' was not found", name)
+		return cerrors.Newf(cerrors.NotFound, "The resource '%s' was not found", templateScopeLabel(region, name))
 	}
 
 	migs := m.migs.All()
-	for key := range migs {
-		if migs[key].Project == project && migs[key].InstanceTemplate == name {
+	for k := range migs {
+		igm := migs[k]
+		if igm.Project == project && migUsesTemplate(&igm, project, region, name) {
 			return cerrors.Newf(cerrors.FailedPrecondition,
-				"The instance_template resource '%s' is already being used by '%s'", name, migs[key].Name)
+				"The instance_template resource 'projects/%s/%s' is already being used by '%s'",
+				project, templateScopeLabel(region, name), migUsageLabel(project, &igm))
 		}
 	}
 
 	m.instTemplates.Delete(key)
 
 	return nil
+}
+
+func migUsageLabel(project string, igm *InstanceGroupManager) string {
+	scope := "zones/" + igm.Zone
+	if igm.Zone == "" {
+		scope = "regions/" + igm.Region
+	}
+
+	return "projects/" + project + "/" + scope + "/instanceGroupManagers/" + igm.Name
+}
+
+// migUsesTemplate reports whether the group references the template: through
+// its top-level template or any versions[] entry (a canary included). Refs
+// are bare names, partial paths or full URLs; the wire layer has already
+// resolved numeric ids to names, so a ref matches on project, region and name.
+func migUsesTemplate(igm *InstanceGroupManager, project, region, name string) bool {
+	refs := []string{igm.InstanceTemplate}
+
+	var spec struct {
+		InstanceTemplate string `json:"instanceTemplate"`
+		Versions         []struct {
+			InstanceTemplate string `json:"instanceTemplate"`
+		} `json:"versions"`
+	}
+
+	if json.Unmarshal(igm.Spec, &spec) == nil {
+		refs = append(refs, spec.InstanceTemplate)
+
+		for _, v := range spec.Versions {
+			refs = append(refs, v.InstanceTemplate)
+		}
+	}
+
+	for _, ref := range refs {
+		if ref == "" {
+			continue
+		}
+
+		refProject, refRegion, refName := parseTemplateRefParts(igm.Project, ref)
+		if refProject == project && refRegion == region && refName == name {
+			return true
+		}
+	}
+
+	return false
+}
+
+func parseTemplateRefParts(defaultProject, ref string) (project, region, name string) {
+	parts := strings.Split(strings.Trim(ref, "/"), "/")
+	project, name = defaultProject, parts[len(parts)-1]
+
+	for i := 0; i+1 < len(parts); i++ {
+		switch parts[i] {
+		case "projects":
+			project = parts[i+1]
+		case "regions":
+			region = parts[i+1]
+		}
+	}
+
+	return project, region, name
 }

@@ -145,6 +145,8 @@ func TestSDKELBDeleteMissingLoadBalancer(t *testing.T) {
 
 func TestSDKELBTargetGroupAndTargets(t *testing.T) {
 	client := newSDKClient(t)
+
+	ids := launchInstances(t, client, 2)
 	ctx := context.Background()
 
 	tgOut, err := client.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
@@ -188,8 +190,8 @@ func TestSDKELBTargetGroupAndTargets(t *testing.T) {
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
 		Targets: []elbtypes.TargetDescription{
-			{Id: aws.String("i-111"), Port: aws.Int32(80)},
-			{Id: aws.String("i-222"), Port: aws.Int32(80)},
+			{Id: aws.String(ids[0]), Port: aws.Int32(80)},
+			{Id: aws.String(ids[1]), Port: aws.Int32(80)},
 		},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
@@ -208,7 +210,7 @@ func TestSDKELBTargetGroupAndTargets(t *testing.T) {
 
 	if _, err := client.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-111")}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0])}},
 	}); err != nil {
 		t.Fatalf("DeregisterTargets: %v", err)
 	}

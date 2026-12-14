@@ -11,6 +11,7 @@ const (
 	ExThrottling           = "ThrottlingException"
 	ExServiceQuotaExceeded = "ServiceQuotaExceededException"
 	ExInternalServer       = "InternalServerException"
+	ExRejectedRecords      = "RejectedRecordsException"
 )
 
 // APIError tags a canonical cloudemu error with the Timestream exception name it
@@ -23,3 +24,21 @@ type APIError struct {
 
 func (e *APIError) Error() string { return e.Err.Error() }
 func (e *APIError) Unwrap() error { return e.Err }
+
+// RejectedRecord is one record WriteRecords refused. ExistingVersion is set
+// when the rejection is a version conflict.
+type RejectedRecord struct {
+	RecordIndex     int32
+	Reason          string
+	ExistingVersion *int64
+}
+
+// RejectedRecordsError is returned by WriteRecords when one or more records
+// were refused. The remaining records of the request were still ingested.
+type RejectedRecordsError struct {
+	Records []RejectedRecord
+}
+
+func (*RejectedRecordsError) Error() string {
+	return "RejectedRecordsException: one or more records were rejected"
+}

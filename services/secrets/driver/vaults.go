@@ -2,6 +2,7 @@ package driver
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
@@ -59,6 +60,10 @@ type KVVaultProperties struct {
 	SoftDeleteRetentionInDays    int
 	EnablePurgeProtection        *bool
 	PublicNetworkAccess          string
+	// CreateMode is the create-time-only ARM createMode: "default" (or empty)
+	// creates a vault, "recover" restores the soft-deleted vault of that name.
+	// It is never stored or returned.
+	CreateMode string
 	// VaultURI is the vault's data-plane endpoint. Left empty on input; the
 	// provider derives a stable {name}.vault.azure.net value.
 	VaultURI string
@@ -83,6 +88,18 @@ type KVVaultInfo struct {
 	Properties KVVaultProperties
 }
 
+// KVCreateModeRecover is the createMode that recovers a soft-deleted vault.
+const KVCreateModeRecover = "recover"
+
+// KVDeletedVault is a soft-deleted vault (Microsoft.KeyVault/deletedVaults),
+// held until it is recovered or purged. Vault.Properties carries the vault's
+// purge-protection setting.
+type KVDeletedVault struct {
+	Vault              KVVaultInfo
+	DeletionDate       time.Time
+	ScheduledPurgeDate time.Time
+}
+
 // KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 // (Microsoft.KeyVault/vaults), kept off the shared Secrets interface as a
 // type-asserted optional interface, so only the Azure provider models the vault
@@ -91,7 +108,10 @@ type KVVaultInfo struct {
 // objects stored inside a vault rather than the vault resource itself.
 type KeyVaultVaults interface {
 	// CreateOrUpdateVault creates a vault, or replaces the properties/tags of an
-	// existing one (ARM PUT semantics). Vault names are globally unique.
+	// existing one (ARM PUT semantics). Vault names are globally unique. A name
+	// that is soft-deleted fails with AlreadyExists unless Properties.CreateMode
+	// is KVCreateModeRecover, which restores that vault and its contents (NotFound
+	// when nothing of that name is soft-deleted).
 	CreateOrUpdateVault(ctx context.Context, cfg KVVaultConfig) (*KVVaultInfo, error)
 	// GetVault returns the vault by name, regardless of scope. Scope enforcement
 	// (the URL's resource group must match) is the caller's responsibility.
@@ -99,8 +119,22 @@ type KeyVaultVaults interface {
 	// ListVaults returns the vaults visible under the given scope filter (a zero
 	// filter lists every vault).
 	ListVaults(ctx context.Context, filter scope.Scope) ([]KVVaultInfo, error)
-	// DeleteVault removes a vault by name.
+	// DeleteVault soft-deletes a vault by name: it leaves the live set and
+	// becomes a deleted vault, with its contents, until recovered or purged.
 	DeleteVault(ctx context.Context, name string) error
+	// GetDeletedVault returns the soft-deleted vault in the subscription and
+	// location, or NotFound.
+	GetDeletedVault(ctx context.Context, subscription, location, name string) (*KVDeletedVault, error)
+	// ListDeletedVaults returns the subscription's soft-deleted vaults, ordered
+	// by name.
+	ListDeletedVaults(ctx context.Context, subscription string) ([]KVDeletedVault, error)
+	// IsVaultSoftDeleted reports whether the vault name is soft-deleted, so
+	// its data plane must answer as a vault that does not exist.
+	IsVaultSoftDeleted(name string) bool
+	// PurgeDeletedVault permanently removes a soft-deleted vault and its
+	// contents. A vault with purge protection fails with FailedPrecondition
+	// until its scheduled purge date.
+	PurgeDeletedVault(ctx context.Context, subscription, location, name string) error
 	// UpdateVault atomically applies mutate to a copy of the stored vault
 	// (ARM PATCH). The server-side property defaults are re-applied; if
 	// mutate returns an error the vault is unchanged.

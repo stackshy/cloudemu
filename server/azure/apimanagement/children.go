@@ -12,23 +12,29 @@ import (
 
 // Child collection path segments under .../service/{name}/.
 const (
-	segAPIs        = "apis"
-	segProducts    = "products"
-	segPolicies    = "policies"
-	segPortal      = "portalsettings"
-	segTenant      = "tenant"
-	policyName     = "policy"
-	actListSecrets = "listsecrets"
+	segAPIs          = "apis"
+	segProducts      = "products"
+	segNamedValues   = "namedvalues"
+	segBackends      = "backends"
+	segLoggers       = "loggers"
+	segSubscriptions = "subscriptions"
+	segPolicies      = "policies"
+	segPortal        = "portalsettings"
+	segTenant        = "tenant"
+	policyName       = "policy"
+	actListSecrets   = "listsecrets"
+	actListValue     = "listvalue"
 )
 
 // childStore is the child-resource half of Store.
 type childStore interface {
-	ListAPIs(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	GetAPI(ctx context.Context, sub, rg, svc, apiID string) (apimanagement.ChildResource, error)
-	DeleteAPI(ctx context.Context, sub, rg, svc, apiID, ifMatch string) (bool, error)
-	ListProducts(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	GetProduct(ctx context.Context, sub, rg, svc, productID string) (apimanagement.ChildResource, error)
-	DeleteProduct(ctx context.Context, sub, rg, svc, productID, ifMatch string) (bool, error)
+	ListResources(ctx context.Context, sub, rg, svc, key string) ([]apimanagement.ChildResource, error)
+	GetResource(ctx context.Context, sub, rg, svc, key, name string) (apimanagement.ChildResource, error)
+	PutResource(
+		ctx context.Context, sub, rg, svc, key, name string, props json.RawMessage, ifMatch string, merge bool,
+	) (apimanagement.ChildResource, bool, error)
+	DeleteResource(ctx context.Context, sub, rg, svc, key, name, ifMatch string) (bool, error)
+	ResourceSecrets(ctx context.Context, sub, rg, svc, key, name string) (json.RawMessage, error)
 
 	GetPolicy(ctx context.Context, sub, rg, svc string) (apimanagement.ChildResource, error)
 	PutPolicy(ctx context.Context, sub, rg, svc, value, format, ifMatch string) (apimanagement.ChildResource, bool, error)
@@ -83,8 +89,8 @@ func (h *Handler) serveChild(w http.ResponseWriter, r *http.Request, rp *azurear
 	}
 
 	switch strings.ToLower(segs[0]) {
-	case segAPIs, segProducts:
-		h.serveCollection(w, r, &c)
+	case segAPIs, segProducts, segNamedValues, segBackends, segLoggers, segSubscriptions:
+		h.serveResource(w, r, &c)
 	case segPolicies:
 		h.servePolicy(w, r, &c)
 	case segPortal:
@@ -125,83 +131,6 @@ const (
 // isRead reports a GET or HEAD.
 func isRead(r *http.Request) bool {
 	return r.Method == http.MethodGet || r.Method == http.MethodHead
-}
-
-// collectionOps are the list/get/delete operations of one child collection.
-type collectionOps struct {
-	list func(ctx context.Context, sub, rg, svc string) ([]apimanagement.ChildResource, error)
-	get  func(ctx context.Context, sub, rg, svc, id string) (apimanagement.ChildResource, error)
-	del  func(ctx context.Context, sub, rg, svc, id, ifMatch string) (bool, error)
-}
-
-// serveCollection serves the apis and products collections: list, get and
-// delete. Creating an API or a product is out of scope.
-func (h *Handler) serveCollection(w http.ResponseWriter, r *http.Request, c *childScope) {
-	seg := strings.ToLower(c.segs[0])
-
-	ops := collectionOps{list: h.store.ListProducts, get: h.store.GetProduct, del: h.store.DeleteProduct}
-	if seg == segAPIs {
-		ops = collectionOps{list: h.store.ListAPIs, get: h.store.GetAPI, del: h.store.DeleteAPI}
-	}
-
-	switch len(c.segs) {
-	case collectionSegs:
-		if r.Method != http.MethodGet {
-			methodNotAllowed(w)
-			return
-		}
-
-		h.listCollection(w, r, c, seg, &ops)
-	case itemSegs:
-		h.serveCollectionItem(w, r, c, seg, &ops)
-	default:
-		unsupportedChild(w, strings.Join(c.segs, "/"))
-	}
-}
-
-func (*Handler) listCollection(w http.ResponseWriter, r *http.Request, c *childScope, seg string, ops *collectionOps) {
-	items, err := ops.list(r.Context(), c.sub, c.rg, c.svc)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := make([]childResponse, 0, len(items))
-	for i := range items {
-		out = append(out, toChildResponse(c.serviceID, seg, &items[i]))
-	}
-
-	writeList(w, r, out, true)
-}
-
-func (*Handler) serveCollectionItem(w http.ResponseWriter, r *http.Request, c *childScope, seg string, ops *collectionOps) {
-	switch {
-	case isRead(r):
-		item, err := ops.get(r.Context(), c.sub, c.rg, c.svc, c.segs[1])
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		writeChild(w, r, http.StatusOK, item.Etag, toChildResponse(c.serviceID, seg, &item))
-	case r.Method == http.MethodDelete:
-		existed, err := ops.del(r.Context(), c.sub, c.rg, c.svc, c.segs[1], r.Header.Get("If-Match"))
-		if err != nil {
-			writeErr(w, err)
-			return
-		}
-
-		// An API delete answers 204 either way: the 2022-08-01 armapimanagement
-		// client accepts only 202/204 and go-azure-sdk (azurerm) only 200/204.
-		if seg == segAPIs {
-			w.WriteHeader(http.StatusNoContent)
-			return
-		}
-
-		writeDeleted(w, existed)
-	default:
-		methodNotAllowed(w)
-	}
 }
 
 // servePolicy serves the service-level policy (policies/policy) and the

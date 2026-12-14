@@ -45,7 +45,7 @@ func newStreamingKinesisClient(t *testing.T) *awskinesis.Client {
 
 	return awskinesis.NewFromConfig(cfg, func(o *awskinesis.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
-		o.HTTPClient = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+		o.HTTPClient = &http.Client{Transport: readOnlyBodyTransport{&http.Transport{DisableKeepAlives: true}}}
 	})
 }
 

@@ -1,0 +1,485 @@
+package pubsub
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/crc32"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+)
+
+const (
+	schemaTypeAvro     = "AVRO"
+	schemaTypeProtobuf = "PROTOCOL_BUFFER"
+	schemaViewBasic    = "BASIC"
+	schemaViewFull     = "FULL"
+
+	verbValidate       = "validate"
+	verbCommit         = "commit"
+	verbListRevisions  = "listRevisions"
+	verbRollback       = "rollback"
+	verbDeleteRevision = "deleteRevision"
+)
+
+// schemaRevision is one committed revision of a schema.
+type schemaRevision struct {
+	id         string
+	typ        string
+	definition string
+	createTime time.Time
+}
+
+// schemaState is a schema and its revision history; the last entry is current.
+type schemaState struct {
+	revisions []schemaRevision
+	counter   int
+}
+
+// schema is the Pub/Sub Schema resource shape.
+type schema struct {
+	Name               string `json:"name,omitempty"`
+	Type               string `json:"type,omitempty"`
+	Definition         string `json:"definition,omitempty"`
+	RevisionID         string `json:"revisionId,omitempty"`
+	RevisionCreateTime string `json:"revisionCreateTime,omitempty"`
+}
+
+type listSchemasResponse struct {
+	Schemas       []schema `json:"schemas"`
+	NextPageToken string   `json:"nextPageToken,omitempty"`
+}
+
+type schemaEnvelope struct {
+	Schema     schema `json:"schema"`
+	RevisionID string `json:"revisionId"`
+}
+
+// serveSchemas routes /v1/projects/{p}/schemas[:validate] and
+// /v1/projects/{p}/schemas/{id}[:verb].
+func (h *Handler) serveSchemas(w http.ResponseWriter, r *http.Request, project string, parts []string, typeAction string) {
+	if len(parts) == partsTypeOnly {
+		h.serveSchemaCollection(w, r, project, typeAction)
+		return
+	}
+
+	name, action := splitColon(parts[2])
+
+	switch r.Method {
+	case http.MethodGet:
+		switch action {
+		case "":
+			h.getSchema(w, r, project, name)
+		case verbListRevisions:
+			h.listSchemaRevisions(w, r, project, name)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+		}
+	case http.MethodPost:
+		h.servePostSchemaVerb(w, r, project, name, action)
+	case http.MethodDelete:
+		switch action {
+		case "":
+			h.deleteSchema(w, project, name)
+		case verbDeleteRevision:
+			h.deleteSchemaRevision(w, r, project, name)
+		default:
+			writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+		}
+	default:
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (h *Handler) servePostSchemaVerb(w http.ResponseWriter, r *http.Request, project, name, action string) {
+	switch action {
+	case verbCommit:
+		h.commitSchema(w, r, project, name)
+	case verbRollback:
+		h.rollbackSchema(w, r, project, name)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+	}
+}
+
+func (h *Handler) serveSchemaCollection(w http.ResponseWriter, r *http.Request, project, typeAction string) {
+	switch {
+	case typeAction == verbValidate && r.Method == http.MethodPost:
+		validateSchema(w, r)
+	case typeAction == "" && r.Method == http.MethodPost:
+		h.createSchema(w, r, project)
+	case typeAction == "" && r.Method == http.MethodGet:
+		h.listSchemas(w, r, project)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
+	}
+}
+
+// validateSchemaBody checks a schema's type and definition and returns the
+// INVALID_ARGUMENT message, or "" when it is acceptable.
+func validateSchemaBody(s *schema) string {
+	def := strings.TrimSpace(s.Definition)
+	if def == "" {
+		return "Schema definition must not be empty."
+	}
+
+	switch s.Type {
+	case schemaTypeAvro:
+		var v any
+		if err := json.Unmarshal([]byte(def), &v); err != nil {
+			return "Invalid Avro schema: " + err.Error()
+		}
+	case schemaTypeProtobuf:
+		if !strings.Contains(def, "message") {
+			return "Invalid protocol buffer schema: no message definition found."
+		}
+	default:
+		return "Schema type must be one of AVRO or PROTOCOL_BUFFER."
+	}
+
+	return ""
+}
+
+func validateSchema(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Schema schema `json:"schema"`
+	}
+
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if msg := validateSchemaBody(&req.Schema); msg != "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request, project string) {
+	var body schema
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	id := r.URL.Query().Get("schemaId")
+	if id == "" {
+		id = shortName(body.Name)
+	}
+
+	if rejectBadID(w, "schema", id) {
+		return
+	}
+
+	if msg := validateSchemaBody(&body); msg != "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
+		return
+	}
+
+	key := h.keyFor(project, id)
+
+	h.mu.Lock()
+	if _, exists := h.schemas[key]; exists {
+		h.mu.Unlock()
+		writeError(w, http.StatusConflict, reasonAlreadyExists, "schema "+id+" already exists")
+
+		return
+	}
+
+	st := &schemaState{}
+	rev := st.addRevision(key, body.Type, body.Definition)
+	h.schemas[key] = st
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, schemaJSON(project, id, &rev, true))
+}
+
+// addRevision appends a revision and returns it. The caller holds h.mu.
+func (st *schemaState) addRevision(key, typ, def string) schemaRevision {
+	st.counter++
+	rev := schemaRevision{
+		id:         fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s/%d", key, st.counter)))),
+		typ:        typ,
+		definition: def,
+		createTime: time.Now().UTC(),
+	}
+	st.revisions = append(st.revisions, rev)
+
+	return rev
+}
+
+func schemaJSON(project, id string, rev *schemaRevision, full bool) schema {
+	s := schema{
+		Name:               "projects/" + project + "/schemas/" + id,
+		Type:               rev.typ,
+		RevisionID:         rev.id,
+		RevisionCreateTime: rev.createTime.Format(time.RFC3339Nano),
+	}
+	if full {
+		s.Definition = rev.definition
+	}
+
+	return s
+}
+
+// lookupRevision resolves name, which may carry an @revisionId suffix, to the
+// schema and the addressed revision (the current one without a suffix). The
+// caller holds h.mu.
+func (h *Handler) lookupRevision(project, name string) (id string, st *schemaState, idx int, ok bool) {
+	id, revID, _ := strings.Cut(name, "@")
+
+	st, ok = h.schemas[h.keyFor(project, id)]
+	if !ok {
+		return id, nil, 0, false
+	}
+
+	if revID == "" {
+		return id, st, len(st.revisions) - 1, true
+	}
+
+	for i := range st.revisions {
+		if st.revisions[i].id == revID {
+			return id, st, i, true
+		}
+	}
+
+	return id, st, 0, false
+}
+
+func (h *Handler) getSchema(w http.ResponseWriter, r *http.Request, project, name string) {
+	h.mu.RLock()
+	id, st, idx, ok := h.lookupRevision(project, name)
+
+	var out schema
+	if ok {
+		out = schemaJSON(project, id, &st.revisions[idx], r.URL.Query().Get("view") != schemaViewBasic)
+	}
+	h.mu.RUnlock()
+
+	if !ok {
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema "+name+" not found")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request, project string) {
+	full := r.URL.Query().Get("view") == schemaViewFull
+
+	h.mu.RLock()
+	items := make([]schema, 0, len(h.schemas))
+
+	for key, st := range h.schemas {
+		if p, id, _ := projectctx.Split(key); p == project {
+			items = append(items, schemaJSON(project, id, &st.revisions[len(st.revisions)-1], full))
+		}
+	}
+	h.mu.RUnlock()
+
+	page, err := pagination.PaginateSorted(items, func(a, b schema) bool { return a.Name < b.Name },
+		r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listSchemasResponse{Schemas: page.Items, NextPageToken: page.NextPageToken})
+}
+
+func (h *Handler) deleteSchema(w http.ResponseWriter, project, name string) {
+	key := h.keyFor(project, name)
+
+	h.mu.Lock()
+	_, ok := h.schemas[key]
+	delete(h.schemas, key)
+	h.mu.Unlock()
+
+	if !ok {
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema "+name+" not found")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+func (h *Handler) commitSchema(w http.ResponseWriter, r *http.Request, project, name string) {
+	var req struct {
+		Schema schema `json:"schema"`
+	}
+
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if msg := validateSchemaBody(&req.Schema); msg != "" {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, msg)
+		return
+	}
+
+	key := h.keyFor(project, name)
+
+	h.mu.Lock()
+
+	st, ok := h.schemas[key]
+	if !ok {
+		h.mu.Unlock()
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema "+name+" not found")
+
+		return
+	}
+
+	if cur := st.revisions[len(st.revisions)-1]; cur.typ != req.Schema.Type {
+		h.mu.Unlock()
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "The type of a schema cannot be changed by a commit.")
+
+		return
+	}
+
+	rev := st.addRevision(key, req.Schema.Type, req.Schema.Definition)
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))
+}
+
+func (h *Handler) listSchemaRevisions(w http.ResponseWriter, r *http.Request, project, name string) {
+	full := r.URL.Query().Get("view") == schemaViewFull
+
+	h.mu.RLock()
+	st, ok := h.schemas[h.keyFor(project, name)]
+
+	var items []schema
+
+	if ok {
+		for i := len(st.revisions) - 1; i >= 0; i-- {
+			items = append(items, schemaJSON(project, name, &st.revisions[i], full))
+		}
+	}
+	h.mu.RUnlock()
+
+	if !ok {
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema "+name+" not found")
+		return
+	}
+
+	page, err := pagination.Paginate(items, r.URL.Query().Get("pageToken"), pageSize(r))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listSchemasResponse{Schemas: page.Items, NextPageToken: page.NextPageToken})
+}
+
+// rollbackSchema creates a new revision copying the named earlier revision.
+func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project, name string) {
+	var req schemaEnvelope
+
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	key := h.keyFor(project, name)
+
+	h.mu.Lock()
+
+	_, st, idx, ok := h.lookupRevision(project, name+"@"+req.RevisionID)
+	if !ok {
+		h.mu.Unlock()
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+name+"@"+req.RevisionID+" not found")
+
+		return
+	}
+
+	src := st.revisions[idx]
+	rev := st.addRevision(key, src.typ, src.definition)
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))
+}
+
+// deleteSchemaRevision removes one revision; the only remaining revision cannot
+// be deleted (delete the schema instead).
+func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, project, name string) {
+	revID := r.URL.Query().Get("revisionId")
+
+	h.mu.Lock()
+
+	_, st, idx, ok := h.lookupRevision(project, name+"@"+revID)
+	if !ok || revID == "" {
+		h.mu.Unlock()
+		writeError(w, http.StatusNotFound, reasonNotFound, "schema revision "+name+"@"+revID+" not found")
+
+		return
+	}
+
+	if len(st.revisions) == 1 {
+		h.mu.Unlock()
+		writeError(w, http.StatusBadRequest, reasonFailedPrecondition,
+			"cannot delete the only revision of a schema; delete the schema instead")
+
+		return
+	}
+
+	st.revisions = append(st.revisions[:idx], st.revisions[idx+1:]...)
+	cur := st.revisions[len(st.revisions)-1]
+	h.mu.Unlock()
+
+	writeJSON(w, http.StatusOK, schemaJSON(project, name, &cur, true))
+}
+
+type wireSchema struct {
+	Revisions []wireSchemaRevision `json:"revisions"`
+	Counter   int                  `json:"counter"`
+}
+
+type wireSchemaRevision struct {
+	ID         string    `json:"id"`
+	Type       string    `json:"type"`
+	Definition string    `json:"definition"`
+	CreateTime time.Time `json:"createTime"`
+}
+
+func exportSchemas(src map[string]*schemaState) map[string]*wireSchema {
+	keys := make([]string, 0, len(src))
+	for k := range src {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	out := make(map[string]*wireSchema, len(src))
+
+	for _, k := range keys {
+		ws := &wireSchema{Counter: src[k].counter}
+		for _, rv := range src[k].revisions {
+			ws.Revisions = append(ws.Revisions, wireSchemaRevision{ID: rv.id, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime})
+		}
+
+		out[k] = ws
+	}
+
+	return out
+}
+
+func importSchemas(src map[string]*wireSchema) map[string]*schemaState {
+	out := make(map[string]*schemaState, len(src))
+
+	for k, ws := range src {
+		st := &schemaState{counter: ws.Counter}
+		for _, rv := range ws.Revisions {
+			st.revisions = append(st.revisions, schemaRevision{id: rv.ID, typ: rv.Type, definition: rv.Definition, createTime: rv.CreateTime})
+		}
+
+		if len(st.revisions) > 0 {
+			out[k] = st
+		}
+	}
+
+	return out
+}

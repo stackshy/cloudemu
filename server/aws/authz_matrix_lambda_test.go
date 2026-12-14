@@ -398,8 +398,9 @@ func TestAuthzMatrixLambdaUnroutedOps(t *testing.T) {
 			body: `{}`, service: "lambda"},
 	} {
 		status, body := doSigned(t, ts, u, rq)
-		if status != http.StatusNotImplemented {
-			t.Errorf("%s %s: status %d %s, want 501", rq.method, rq.path, status, body)
+		// Unrouted: the unknown-operation writer answers (404 JSON or 501 XML).
+		if status != http.StatusNotImplemented && status != http.StatusNotFound {
+			t.Errorf("%s %s: status %d %s, want 404 or 501", rq.method, rq.path, status, body)
 		}
 	}
 

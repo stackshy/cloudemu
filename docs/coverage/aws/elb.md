@@ -31,6 +31,22 @@ AWS's `loadbalancer` service · portable interface `driver.LoadBalancer` · [AWS
 
 Discovered by type assertion; only some providers implement these.
 
+### AccountLimitsDescriber
+
+AccountLimitsDescriber is implemented by drivers that report the account
+
+| Operation | Description |
+| --- | --- |
+| `DescribeAccountLimits` |  |
+
+### IPAddressTypeSetter
+
+IPAddressTypeSetter is implemented by drivers that can change the IP address
+
+| Operation | Description |
+| --- | --- |
+| `SetIPAddressType` |  |
+
 ### LBAttributeUpdater
 
 LBAttributeUpdater is implemented by drivers that can apply a partial
@@ -57,6 +73,16 @@ ListenerAttributeStore is implemented by drivers that store per-listener
 | `GetListenerAttributes` |  |
 | `ModifyListenerAttributes` |  |
 
+### ListenerCertificateStore
+
+ListenerCertificateStore is implemented by drivers that keep a listener's
+
+| Operation | Description |
+| --- | --- |
+| `AddListenerCertificates` |  |
+| `ListListenerCertificates` |  |
+| `RemoveListenerCertificates` |  |
+
 ### ListenerGetter
 
 ListenerGetter is implemented by drivers that can fetch a single listener by
@@ -81,6 +107,14 @@ RuleModifier is implemented by drivers that can modify a listener rule's
 | --- | --- |
 | `ModifyRule` |  |
 | `SetRulePriorities` |  |
+
+### SSLPolicyDescriber
+
+SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
+
+| Operation | Description |
+| --- | --- |
+| `DescribeSSLPolicies` |  |
 
 ### TargetGroupAttributeStore
 

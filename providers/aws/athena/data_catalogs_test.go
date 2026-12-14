@@ -142,12 +142,12 @@ func TestUpdateDataCatalogKeepsAndReplaces(t *testing.T) {
 	}
 
 	err = m.UpdateDataCatalog(ctx, driver.UpdateDataCatalogInput{
-		Name: "lam", Type: "LAMBDA", Parameters: map[string]string{"metadata-function": "m", "record-function": "r"},
+		Name: "lam", Type: "LAMBDA", Parameters: map[string]string{"metadata-function": testLambdaARN, "record-function": testLambdaARN},
 	})
 	requireNoError(t, err, "update parameters")
 
 	dc, _ = m.GetDataCatalog(ctx, "lam")
-	if dc.Description != "two" || dc.Parameters["function"] != "" || dc.Parameters["record-function"] != "r" {
+	if dc.Description != "two" || dc.Parameters["function"] != "" || dc.Parameters["record-function"] != testLambdaARN {
 		t.Fatalf("after parameter update = %+v", dc)
 	}
 

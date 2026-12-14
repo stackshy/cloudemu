@@ -5,6 +5,7 @@
 package wafv2
 
 import (
+	"regexp"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -20,6 +21,12 @@ const maxTags = 200
 
 // Mock is an in-memory implementation of AWS WAFv2. Resources are keyed by the
 // composite (scope,id) so REGIONAL and CLOUDFRONT namespaces never collide.
+//
+// Lock order: an item lock (rule group, IP set, regex set) may be held while
+// briefly read-locking web ACLs (deleteGuarded checks references that way), so a
+// web ACL lock must never be held while taking any item lock. Anything that
+// reads items to compute capacity (webACLCapacity, checkRuleGroupFits) therefore
+// runs before the write lock is taken, never under it.
 type Mock struct {
 	webACLs  *memstore.Store[*webACLData]
 	ipSets   *memstore.Store[*ipSetData]
@@ -57,6 +64,21 @@ func validateScope(scope string) error {
 	default:
 		return invalidParameter("Scope must be REGIONAL or CLOUDFRONT, got %q", scope)
 	}
+}
+
+const maxNameLen = 128
+
+// namePattern is the WAFv2 Name constraint: word characters and hyphens.
+var namePattern = regexp.MustCompile(`^[\w\-]+$`)
+
+// validateName enforces the WAFv2 Name constraint (1-128 chars of [\w-]) so a
+// raw name can never be spliced into an ARN with path separators or spaces.
+func validateName(name string) error {
+	if len(name) > maxNameLen || !namePattern.MatchString(name) {
+		return invalidParameter("Name %q must be 1-%d characters matching ^[\\w\\-]+$", name, maxNameLen)
+	}
+
+	return nil
 }
 
 type webACLData struct {

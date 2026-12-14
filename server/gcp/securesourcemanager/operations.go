@@ -2,11 +2,14 @@ package securesourcemanager
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
@@ -53,7 +56,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -64,7 +67,7 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	res, err := col.get(r.Context(), rt.project, rt.location, rt.name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -76,7 +79,7 @@ func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, co
 func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
 	all, err := col.list(r.Context(), rt.project, rt.location)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -101,8 +104,8 @@ func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, 
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, map[string]any{
-		col.seg:         items,
-		"nextPageToken": page.NextPageToken,
+		col.seg:          items,
+		nextPageTokenKey: page.NextPageToken,
 	})
 }
 
@@ -120,7 +123,7 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 		Project: rt.project, Location: rt.location, ID: rt.name, Fields: fields,
 	}, mask)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -130,12 +133,13 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
 // inline with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	op, err := col.del(r.Context(), rt.project, rt.location, rt.name)
+	op, err := col.del(r.Context(), rt.project, rt.location, rt.name, r.URL.Query().Get("force") == queryTrue)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
+	h.iam.Delete(resourceName(col.seg, rt.project, rt.location, rt.name))
 	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(op.Name, nil))
 }
 
@@ -152,7 +156,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 
 	op, err := h.db.GetOperation(r.Context(), name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -269,4 +273,37 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
+}
+
+// serveIAM answers the IAM colon verbs on an existing instance or repository
+// through the shared resource IAM store. CloudEmu does not enforce IAM.
+func (h *Handler) serveIAM(w http.ResponseWriter, r *http.Request, rt *route, col *collection) {
+	if !gcpiam.IsVerb(rt.verb) {
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported verb "+rt.verb)
+		return
+	}
+
+	if _, err := col.get(r.Context(), rt.project, rt.location, rt.name); err != nil {
+		writeCErr(w, err)
+		return
+	}
+
+	gcpiam.Serve(w, r, rt.verb, resourceName(col.seg, rt.project, rt.location, rt.name), h.iam)
+}
+
+// writeCErr maps a canonical error to a GCP error response. Secure Source
+// Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
+// renders it as 409), so that one code is handled here.
+func writeCErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, ssmdriver.ErrBranchRuleEtagMismatch) {
+		gcprest.WriteError(w, http.StatusConflict, "aborted", err.Error())
+		return
+	}
+
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }

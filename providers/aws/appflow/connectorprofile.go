@@ -67,12 +67,25 @@ func (m *Mock) UpdateConnectorProfile(_ context.Context,
 	return &out, nil
 }
 
-// DeleteConnectorProfile removes a connector profile. forceDelete is accepted
-// for wire compatibility; the emulator deletes unconditionally.
-func (m *Mock) DeleteConnectorProfile(_ context.Context, name string, _ bool) error {
-	if !m.profiles.Delete(name) {
+// DeleteConnectorProfile removes a connector profile. A profile referenced by a
+// flow yields a ConflictException unless forceDelete is set.
+func (m *Mock) DeleteConnectorProfile(_ context.Context, name string, forceDelete bool) error {
+	if !m.profiles.Has(name) {
 		return notFound("connector profile %s not found", name)
 	}
+
+	if !forceDelete {
+		flows := m.flows.SortedValues()
+		for i := range flows {
+			for _, ref := range connectorProfileNames(flows[i].Extra) {
+				if ref == name {
+					return conflict("connector profile %s is in use by flow %s", name, flows[i].FlowName)
+				}
+			}
+		}
+	}
+
+	m.profiles.Delete(name)
 
 	return nil
 }

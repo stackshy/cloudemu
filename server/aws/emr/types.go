@@ -7,20 +7,21 @@ import "time"
 // runJobFlowInput mirrors the members of the SDK RunJobFlowInput this handler
 // reads.
 type runJobFlowInput struct {
-	Name                  *string                      `json:"Name"`
-	ReleaseLabel          *string                      `json:"ReleaseLabel"`
-	LogURI                *string                      `json:"LogUri"`
-	ServiceRole           *string                      `json:"ServiceRole"`
-	JobFlowRole           *string                      `json:"JobFlowRole"`
-	SecurityConfiguration *string                      `json:"SecurityConfiguration"`
-	VisibleToAllUsers     *bool                        `json:"VisibleToAllUsers"`
-	Instances             *jobFlowInstancesConfig      `json:"Instances"`
-	Applications          []applicationInput           `json:"Applications"`
-	Tags                  []tagInput                   `json:"Tags"`
-	Steps                 []stepConfig                 `json:"Steps"`
-	BootstrapActions      []bootstrapActionConfigInput `json:"BootstrapActions"`
-	AutoTerminationPolicy *autoTerminationPolicy       `json:"AutoTerminationPolicy"`
-	StepConcurrencyLevel  *int32                       `json:"StepConcurrencyLevel"`
+	Name                     *string                      `json:"Name"`
+	ReleaseLabel             *string                      `json:"ReleaseLabel"`
+	LogURI                   *string                      `json:"LogUri"`
+	ServiceRole              *string                      `json:"ServiceRole"`
+	JobFlowRole              *string                      `json:"JobFlowRole"`
+	SecurityConfiguration    *string                      `json:"SecurityConfiguration"`
+	VisibleToAllUsers        *bool                        `json:"VisibleToAllUsers"`
+	UnhealthyNodeReplacement *bool                        `json:"UnhealthyNodeReplacement"`
+	Instances                *jobFlowInstancesConfig      `json:"Instances"`
+	Applications             []applicationInput           `json:"Applications"`
+	Tags                     []tagInput                   `json:"Tags"`
+	Steps                    []stepConfig                 `json:"Steps"`
+	BootstrapActions         []bootstrapActionConfigInput `json:"BootstrapActions"`
+	AutoTerminationPolicy    *autoTerminationPolicy       `json:"AutoTerminationPolicy"`
+	StepConcurrencyLevel     *int32                       `json:"StepConcurrencyLevel"`
 }
 
 // jobFlowInstancesConfig mirrors the read members of the SDK
@@ -108,6 +109,30 @@ type listClustersInput struct {
 // terminateJobFlowsInput mirrors the SDK TerminateJobFlowsInput.
 type terminateJobFlowsInput struct {
 	JobFlowIDs []string `json:"JobFlowIds"`
+}
+
+// setTerminationProtectionInput mirrors the SDK SetTerminationProtectionInput.
+type setTerminationProtectionInput struct {
+	JobFlowIDs           []string `json:"JobFlowIds"`
+	TerminationProtected *bool    `json:"TerminationProtected"`
+}
+
+// setVisibleToAllUsersInput mirrors the SDK SetVisibleToAllUsersInput.
+type setVisibleToAllUsersInput struct {
+	JobFlowIDs        []string `json:"JobFlowIds"`
+	VisibleToAllUsers *bool    `json:"VisibleToAllUsers"`
+}
+
+// setKeepJobFlowAliveInput mirrors the SDK SetKeepJobFlowAliveWhenNoStepsInput.
+type setKeepJobFlowAliveInput struct {
+	JobFlowIDs                  []string `json:"JobFlowIds"`
+	KeepJobFlowAliveWhenNoSteps *bool    `json:"KeepJobFlowAliveWhenNoSteps"`
+}
+
+// setUnhealthyNodeReplacementInput mirrors the SDK SetUnhealthyNodeReplacementInput.
+type setUnhealthyNodeReplacementInput struct {
+	JobFlowIDs               []string `json:"JobFlowIds"`
+	UnhealthyNodeReplacement *bool    `json:"UnhealthyNodeReplacement"`
 }
 
 // addJobFlowStepsInput mirrors the SDK AddJobFlowStepsInput.
@@ -315,24 +340,25 @@ type tagWire struct {
 
 // clusterWire mirrors the members of the SDK Cluster this handler populates.
 type clusterWire struct {
-	ID                      string             `json:"Id"`
-	Name                    string             `json:"Name"`
-	ClusterArn              string             `json:"ClusterArn"`
-	ReleaseLabel            string             `json:"ReleaseLabel,omitempty"`
-	LogURI                  string             `json:"LogUri,omitempty"`
-	ServiceRole             string             `json:"ServiceRole,omitempty"`
-	SecurityConfiguration   string             `json:"SecurityConfiguration,omitempty"`
-	MasterPublicDNSName     string             `json:"MasterPublicDnsName,omitempty"`
-	Status                  statusWire         `json:"Status"`
-	Ec2InstanceAttributes   *ec2AttributesWire `json:"Ec2InstanceAttributes,omitempty"`
-	InstanceCollectionType  string             `json:"InstanceCollectionType,omitempty"`
-	AutoTerminate           bool               `json:"AutoTerminate"`
-	TerminationProtected    bool               `json:"TerminationProtected"`
-	VisibleToAllUsers       bool               `json:"VisibleToAllUsers"`
-	NormalizedInstanceHours int32              `json:"NormalizedInstanceHours"`
-	StepConcurrencyLevel    int32              `json:"StepConcurrencyLevel"`
-	Applications            []applicationWire  `json:"Applications,omitempty"`
-	Tags                    []tagWire          `json:"Tags,omitempty"`
+	ID                       string             `json:"Id"`
+	Name                     string             `json:"Name"`
+	ClusterArn               string             `json:"ClusterArn"`
+	ReleaseLabel             string             `json:"ReleaseLabel,omitempty"`
+	LogURI                   string             `json:"LogUri,omitempty"`
+	ServiceRole              string             `json:"ServiceRole,omitempty"`
+	SecurityConfiguration    string             `json:"SecurityConfiguration,omitempty"`
+	MasterPublicDNSName      string             `json:"MasterPublicDnsName,omitempty"`
+	Status                   statusWire         `json:"Status"`
+	Ec2InstanceAttributes    *ec2AttributesWire `json:"Ec2InstanceAttributes,omitempty"`
+	InstanceCollectionType   string             `json:"InstanceCollectionType,omitempty"`
+	AutoTerminate            bool               `json:"AutoTerminate"`
+	TerminationProtected     bool               `json:"TerminationProtected"`
+	VisibleToAllUsers        bool               `json:"VisibleToAllUsers"`
+	UnhealthyNodeReplacement bool               `json:"UnhealthyNodeReplacement"`
+	NormalizedInstanceHours  int32              `json:"NormalizedInstanceHours"`
+	StepConcurrencyLevel     int32              `json:"StepConcurrencyLevel"`
+	Applications             []applicationWire  `json:"Applications,omitempty"`
+	Tags                     []tagWire          `json:"Tags,omitempty"`
 }
 
 // clusterSummaryWire mirrors the SDK ClusterSummary.
@@ -494,21 +520,22 @@ func toInstanceWire(inst *instance) instanceWire {
 // toClusterWire renders a cluster as its DescribeCluster wire view.
 func toClusterWire(c *cluster) *clusterWire {
 	out := &clusterWire{
-		ID:                      c.id,
-		Name:                    c.name,
-		ClusterArn:              c.arn,
-		ReleaseLabel:            c.releaseLabel,
-		LogURI:                  c.logURI,
-		ServiceRole:             c.serviceRole,
-		SecurityConfiguration:   c.securityConfiguration,
-		MasterPublicDNSName:     c.masterPublicDNS,
-		Status:                  toStatusWire(c),
-		InstanceCollectionType:  "INSTANCE_GROUP",
-		AutoTerminate:           c.autoTerminate,
-		TerminationProtected:    c.terminationProtected,
-		VisibleToAllUsers:       c.visibleToAll,
-		NormalizedInstanceHours: 0,
-		StepConcurrencyLevel:    c.stepConcurrency,
+		ID:                       c.id,
+		Name:                     c.name,
+		ClusterArn:               c.arn,
+		ReleaseLabel:             c.releaseLabel,
+		LogURI:                   c.logURI,
+		ServiceRole:              c.serviceRole,
+		SecurityConfiguration:    c.securityConfiguration,
+		MasterPublicDNSName:      c.masterPublicDNS,
+		Status:                   toStatusWire(c),
+		InstanceCollectionType:   "INSTANCE_GROUP",
+		AutoTerminate:            c.autoTerminate,
+		TerminationProtected:     c.terminationProtected,
+		VisibleToAllUsers:        c.visibleToAll,
+		UnhealthyNodeReplacement: c.unhealthyNodeReplacement,
+		NormalizedInstanceHours:  0,
+		StepConcurrencyLevel:     c.stepConcurrency,
 	}
 
 	if c.ec2SubnetID != "" || c.ec2KeyName != "" || c.jobFlowRole != "" {

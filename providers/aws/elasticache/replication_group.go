@@ -28,6 +28,10 @@ import (
 func (m *Mock) CreateReplicationGroup(
 	ctx context.Context, cfg cachedriver.ReplicationGroupConfig,
 ) (*cachedriver.ReplicationGroup, error) {
+	if err := m.checkSecurityGroups(ctx, cfg.SecurityGroupIDs); err != nil {
+		return nil, err
+	}
+
 	rg, err := m.reserveReplicationGroup(ctx, &cfg)
 	if err != nil {
 		return nil, err
@@ -105,6 +109,8 @@ func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedr
 func cloneReplicationGroup(rg *cachedriver.ReplicationGroup) cachedriver.ReplicationGroup {
 	out := *rg
 	out.MemberClusters = append([]string(nil), rg.MemberClusters...)
+	out.LogDeliveryConfigurations = append([]cachedriver.LogDeliveryConfiguration(nil), rg.LogDeliveryConfigurations...)
+	out.SecurityGroupIDs = slices.Clone(rg.SecurityGroupIDs)
 
 	return out
 }
@@ -134,6 +140,10 @@ func (m *Mock) buildReplicationGroup(
 	}
 
 	if err := m.requireParameterGroup(cfg.ParameterGroupName); err != nil {
+		return cachedriver.ReplicationGroup{}, err
+	}
+
+	if err := validateRGSettings(cfg); err != nil {
 		return cachedriver.ReplicationGroup{}, err
 	}
 
@@ -171,6 +181,15 @@ func (m *Mock) buildReplicationGroup(
 		SubnetGroupName:    cfg.SubnetGroupName,
 		ParameterGroupName: cfg.ParameterGroupName,
 		ARN:                "arn:aws:elasticache:" + region + ":" + m.opts.AccountID + ":replicationgroup:" + cfg.ID,
+
+		AtRestEncryptionEnabled:   cfg.AtRestEncryptionEnabled,
+		TransitEncryptionEnabled:  cfg.TransitEncryptionEnabled,
+		AuthTokenEnabled:          cfg.AuthTokenEnabled,
+		KmsKeyID:                  cfg.KmsKeyID,
+		SnapshotRetentionLimit:    cfg.SnapshotRetentionLimit,
+		SnapshotWindow:            cfg.SnapshotWindow,
+		LogDeliveryConfigurations: applyLogDelivery(nil, cfg.LogDelivery),
+		SecurityGroupIDs:          slices.Clone(cfg.SecurityGroupIDs),
 	}, nil
 }
 
@@ -362,6 +381,28 @@ func (m *Mock) ModifyReplicationGroup(
 	// back to available; a no-op when settle is off.
 	m.rgSettle.Begin(id, statusModifying, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
+
+	result := cloneReplicationGroup(&rg)
+	result.Status = m.settleRGStatus(id, result.Status)
+
+	return &result, nil
+}
+
+// ModifyReplicationGroupDescription replaces a replication group's
+// description. AWS-only; the wire handler reaches it by type assertion.
+func (m *Mock) ModifyReplicationGroupDescription(
+	_ context.Context, id, description string,
+) (*cachedriver.ReplicationGroup, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rg, err := m.mutableReplicationGroup(id)
+	if err != nil {
+		return nil, err
+	}
+
+	rg.Description = description
+	m.replicationGroups.Set(id, rg)
 
 	result := cloneReplicationGroup(&rg)
 	result.Status = m.settleRGStatus(id, result.Status)

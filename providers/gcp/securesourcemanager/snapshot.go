@@ -20,6 +20,7 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type securesourcemanagerSnapshot struct {
 	Instances    json.RawMessage `json:"instances,omitempty"`
 	Repositories json.RawMessage `json:"repositories,omitempty"`
+	BranchRules  json.RawMessage `json:"branchRules,omitempty"`
 	Operations   json.RawMessage `json:"operations,omitempty"`
 	OpSeq        uint64          `json:"opSeq,omitempty"`
 }
@@ -39,6 +40,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}{
 		{&snap.Instances, m.instances.Snapshot},
 		{&snap.Repositories, m.repositories.Snapshot},
+		{&snap.BranchRules, m.branchRules.Snapshot},
 		{&snap.Operations, m.operations.Snapshot},
 	}
 
@@ -73,6 +75,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}{
 		{snap.Instances, m.instances.LoadSnapshot},
 		{snap.Repositories, m.repositories.LoadSnapshot},
+		{snap.BranchRules, m.branchRules.LoadSnapshot},
 		{snap.Operations, m.operations.LoadSnapshot},
 	}
 

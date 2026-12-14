@@ -41,8 +41,16 @@ func TestE2E_RouteValidation(t *testing.T) {
 	wantErr(t, http.MethodPatch, apiBase+"/routes/"+rtID, `{"target":"integrations/missing123"}`,
 		http.StatusBadRequest, "BadRequestException", "Invalid Integration identifier specified")
 
+	az := mustDo(t, http.MethodPost, apiBase+"/authorizers",
+		`{"name":"j","authorizerType":"JWT","identitySource":["$request.header.Authorization"],`+
+			`"jwtConfiguration":{"issuer":"https://issuer.example.com","audience":["a"]}}`, http.StatusCreated)
+	azID, _ := az["authorizerId"].(string)
+
+	wantErr(t, http.MethodPatch, apiBase+"/routes/"+rtID, `{"authorizationType":"JWT"}`,
+		http.StatusBadRequest, "BadRequestException", "AuthorizerId is required for authorization type JWT")
+
 	upd := mustDo(t, http.MethodPatch, apiBase+"/routes/"+rtID,
-		`{"authorizationType":"JWT","authorizationScopes":["read","write"]}`, http.StatusOK)
+		`{"authorizationType":"JWT","authorizerId":"`+azID+`","authorizationScopes":["read","write"]}`, http.StatusOK)
 
 	scopes, _ := upd["authorizationScopes"].([]any)
 	if upd["authorizationType"] != "JWT" || len(scopes) != 2 {

@@ -2,6 +2,7 @@ package compute
 
 import (
 	"bytes"
+	"encoding/json"
 	"strconv"
 )
 
@@ -55,6 +56,9 @@ type instanceRequest struct {
 	Metadata           metadataBlock      `json:"metadata,omitempty"`
 	ServiceAccounts    []serviceAccount   `json:"serviceAccounts,omitempty"`
 	DeletionProtection bool               `json:"deletionProtection,omitempty"`
+	// Scheduling and ShieldedInstanceConfig are pointers: nil means unset.
+	Scheduling             *scheduling             `json:"scheduling,omitempty"`
+	ShieldedInstanceConfig *shieldedInstanceConfig `json:"shieldedInstanceConfig,omitempty"`
 }
 
 // metadataBlock is GCP's instance metadata. The boot script is carried as a
@@ -122,12 +126,22 @@ type tagsBlock struct {
 	Fingerprint string   `json:"fingerprint,omitempty"`
 }
 
-// scheduling models compute#scheduling (a realistic default block).
+// scheduling models compute#scheduling. AutomaticRestart is a pointer so an
+// unset value (server default) is distinguishable from an explicit false. The
+// compound fields round-trip verbatim as raw JSON.
 type scheduling struct {
-	AutomaticRestart  bool   `json:"automaticRestart"`
-	OnHostMaintenance string `json:"onHostMaintenance,omitempty"`
-	Preemptible       bool   `json:"preemptible"`
-	ProvisioningModel string `json:"provisioningModel,omitempty"`
+	AutomaticRestart          *bool           `json:"automaticRestart,omitempty"`
+	OnHostMaintenance         string          `json:"onHostMaintenance,omitempty"`
+	Preemptible               bool            `json:"preemptible"`
+	ProvisioningModel         string          `json:"provisioningModel,omitempty"`
+	InstanceTerminationAction string          `json:"instanceTerminationAction,omitempty"`
+	OnInstanceStopAction      json.RawMessage `json:"onInstanceStopAction,omitempty"`
+	NodeAffinities            json.RawMessage `json:"nodeAffinities,omitempty"`
+	MinNodeCpus               json.RawMessage `json:"minNodeCpus,omitempty"`
+	LocationHint              string          `json:"locationHint,omitempty"`
+	LocalSsdRecoveryTimeout   json.RawMessage `json:"localSsdRecoveryTimeout,omitempty"`
+	MaxRunDuration            json.RawMessage `json:"maxRunDuration,omitempty"`
+	TerminationTime           string          `json:"terminationTime,omitempty"`
 }
 
 // serviceAccount models compute#serviceAccount.
@@ -136,11 +150,12 @@ type serviceAccount struct {
 	Scopes []string `json:"scopes,omitempty"`
 }
 
-// shieldedInstanceConfig models compute#shieldedInstanceConfig.
+// shieldedInstanceConfig models compute#shieldedInstanceConfig. The fields are
+// pointers so a request that omits one gets the server default for it.
 type shieldedInstanceConfig struct {
-	EnableSecureBoot          bool `json:"enableSecureBoot"`
-	EnableVtpm                bool `json:"enableVtpm"`
-	EnableIntegrityMonitoring bool `json:"enableIntegrityMonitoring"`
+	EnableSecureBoot          *bool `json:"enableSecureBoot,omitempty"`
+	EnableVtpm                *bool `json:"enableVtpm,omitempty"`
+	EnableIntegrityMonitoring *bool `json:"enableIntegrityMonitoring,omitempty"`
 }
 
 // instanceResponse is the outbound shape for GET single, GET list element.

@@ -53,11 +53,14 @@ func New(accountID, region string, clock config.Clock) *Handler {
 	return h
 }
 
-// Commitments exposes the store as a cost.Commitments source so a later Cost
-// Explorer coverage/utilization handler (billing-parity step 3) can amortize the
-// real Savings Plans purchased here. Wire it in server/aws/aws.go's New once that
-// handler exists.
+// Commitments exposes the store as a cost.Commitments source so the billing
+// engine can amortize the real Savings Plans purchased here.
 func (h *Handler) Commitments() cost.Commitments { return h.store }
+
+// RangeCommitments exposes the store as a cost.RangeCommitments source: the Cost
+// Explorer Savings Plans coverage/utilization operations read the plans that
+// overlap a past reporting window through it.
+func (h *Handler) RangeCommitments() cost.RangeCommitments { return h.store }
 
 // Matches returns true for Savings Plans requests: a POST to one of the known
 // /{OperationName} paths. The exact-path set keeps dispatch disjoint from the S3

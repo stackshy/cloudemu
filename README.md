@@ -187,6 +187,10 @@ Thanks to everyone who has contributed code, docs and bug reports:
   <img src="https://contrib.rocks/image?repo=stackshy/cloudemu" alt="cloudemu contributors" />
 </a>
 
+## Contact
+
+For workshops, talks, partnerships or anything that doesn't fit an issue, email [connect@cloudemu.info](mailto:connect@cloudemu.info).
+
 ## Sponsor
 
 cloudemu is free and MIT licensed, and it will stay that way. If it saves your team a cloud bill, a flaky CI run or an afternoon of setup, you can [sponsor the project](https://github.com/sponsors/NitinKumar004). It pays for the time spent fixing the gaps people hit and keeping up with new cloud features.

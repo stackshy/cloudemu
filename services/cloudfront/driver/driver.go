@@ -69,6 +69,68 @@ var (
 	// NoSuchResource rather than the distribution-specific NoSuchDistribution
 	// (HTTP 404).
 	ErrNoSuchResource = errors.New("the specified resource does not exist")
+	// ErrNoSuchOriginAccessControl means the origin access control id does not exist (HTTP 404).
+	ErrNoSuchOriginAccessControl = errors.New("the specified origin access control does not exist")
+	// ErrOriginAccessControlAlreadyExists means an origin access control with the
+	// same name already exists in the account (HTTP 409).
+	ErrOriginAccessControlAlreadyExists = errors.New("an origin access control with the same name already exists")
+	// ErrOriginAccessControlInUse means a distribution origin still references the
+	// origin access control (HTTP 409).
+	ErrOriginAccessControlInUse = errors.New("the origin access control is associated with one or more distributions")
+	// ErrInvalidOriginAccessControl means a distribution origin names an origin
+	// access control that does not exist (HTTP 400).
+	ErrInvalidOriginAccessControl = errors.New("the origin access control is not valid")
+	// ErrNoSuchCachePolicy means the cache policy id does not exist (HTTP 404).
+	ErrNoSuchCachePolicy = errors.New("the specified cache policy does not exist")
+	// ErrCachePolicyAlreadyExists means a cache policy with the same name exists (HTTP 409).
+	ErrCachePolicyAlreadyExists = errors.New("a cache policy with the same name already exists")
+	// ErrCachePolicyInUse means a distribution cache behavior still references the
+	// cache policy (HTTP 409).
+	ErrCachePolicyInUse = errors.New("the cache policy is attached to one or more cache behaviors")
+	// ErrNoSuchOriginRequestPolicy means the origin request policy id does not exist (HTTP 404).
+	ErrNoSuchOriginRequestPolicy = errors.New("the specified origin request policy does not exist")
+	// ErrOriginRequestPolicyAlreadyExists means an origin request policy with the
+	// same name exists (HTTP 409).
+	ErrOriginRequestPolicyAlreadyExists = errors.New("an origin request policy with the same name already exists")
+	// ErrOriginRequestPolicyInUse means a distribution cache behavior still
+	// references the origin request policy (HTTP 409).
+	ErrOriginRequestPolicyInUse = errors.New("the origin request policy is attached to one or more cache behaviors")
+	// ErrNoSuchResponseHeadersPolicy means the response headers policy id does not exist (HTTP 404).
+	ErrNoSuchResponseHeadersPolicy = errors.New("the specified response headers policy does not exist")
+	// ErrResponseHeadersPolicyAlreadyExists means a response headers policy with the
+	// same name exists (HTTP 409).
+	ErrResponseHeadersPolicyAlreadyExists = errors.New("a response headers policy with the same name already exists")
+	// ErrResponseHeadersPolicyInUse means a distribution cache behavior still
+	// references the response headers policy (HTTP 409).
+	ErrResponseHeadersPolicyInUse = errors.New("the response headers policy is attached to one or more cache behaviors")
+	// ErrIllegalUpdate means the update is not allowed, such as changing an AWS
+	// managed policy (HTTP 400).
+	ErrIllegalUpdate = errors.New("the update contains modifications that are not allowed")
+	// ErrIllegalDelete means the entity cannot be deleted, such as an AWS managed
+	// policy (HTTP 400).
+	ErrIllegalDelete = errors.New("deletion is not allowed for this entity")
+	// ErrInconsistentQuantities means a Quantity does not match the size of its
+	// Items (HTTP 400).
+	ErrInconsistentQuantities = errors.New("the value of Quantity and the size of Items do not match")
+	// ErrInvalidArgument means a request field is missing or holds an unsupported
+	// value (HTTP 400). It is wrapped with the offending field.
+	ErrInvalidArgument = errors.New("invalid argument")
+)
+
+// Allowed OriginAccessControlConfig values.
+const (
+	SigningProtocolSigV4  = "sigv4"
+	SigningProtocolSigV4A = "sigv4a"
+
+	SigningBehaviorNever      = "never"
+	SigningBehaviorAlways     = "always"
+	SigningBehaviorNoOverride = "no-override"
+	SigningBehaviorAlwaysAmz  = "always-amz-auth"
+
+	OriginTypeS3           = "s3"
+	OriginTypeMediaStore   = "mediastore"
+	OriginTypeLambda       = "lambda"
+	OriginTypeMediaPackage = "mediapackagev2"
 )
 
 // Distribution is a CloudFront distribution: its server-assigned identity and
@@ -122,6 +184,65 @@ type UpdateDistributionInput struct {
 	ConfigXML       []byte
 }
 
+// OriginAccessControlConfig is the caller-supplied part of an origin access control.
+type OriginAccessControlConfig struct {
+	Name            string
+	Description     string
+	SigningProtocol string
+	SigningBehavior string
+	OriginType      string
+}
+
+// OriginAccessControl is a stored origin access control. Its ID has the same
+// 14-character shape as a distribution id.
+type OriginAccessControl struct {
+	ID     string
+	ARN    string
+	ETag   string
+	Config OriginAccessControlConfig
+	// Seq orders ListOriginAccessControls by creation.
+	Seq int64
+}
+
+// Policy kinds. Cache, origin request and response headers policies share one
+// stored shape and one set of rules, differing only in their config XML.
+const (
+	PolicyKindCache           = "cache"
+	PolicyKindOriginRequest   = "origin-request"
+	PolicyKindResponseHeaders = "response-headers"
+)
+
+// Policy list type filters.
+const (
+	PolicyTypeManaged = "managed"
+	PolicyTypeCustom  = "custom"
+)
+
+// PolicyInput is the caller-supplied part of a policy. ConfigXML is the inner
+// XML of the policy's config element (CachePolicyConfig, OriginRequestPolicyConfig
+// or ResponseHeadersPolicyConfig), already validated and normalized.
+type PolicyInput struct {
+	Name      string
+	Comment   string
+	ConfigXML []byte
+}
+
+// Policy is a cache, origin request or response headers policy, custom or AWS
+// managed. Managed policies are read-only and exist in every account.
+type Policy struct {
+	Kind             string
+	ID               string
+	ETag             string
+	Name             string
+	Comment          string
+	ConfigXML        []byte
+	LastModifiedTime time.Time
+	// Managed is true for the policies AWS provides.
+	Managed bool
+	// Seq orders custom policies by creation.
+	Seq int64
+}
+
 // Invalidation is a synchronous cache-invalidation request against a distribution.
 type Invalidation struct {
 	ID              string
@@ -147,6 +268,40 @@ type CloudFront interface {
 	UpdateDistribution(ctx context.Context, in *UpdateDistributionInput) (*Distribution, error)
 	DeleteDistribution(ctx context.Context, id, ifMatch string) error
 	ListDistributions(ctx context.Context) ([]Distribution, error)
+
+	// Origin access controls. Update and delete are guarded by an If-Match ETag;
+	// delete is refused while a distribution origin references the control.
+	CreateOriginAccessControl(ctx context.Context, cfg *OriginAccessControlConfig) (*OriginAccessControl, error)
+	GetOriginAccessControl(ctx context.Context, id string) (*OriginAccessControl, error)
+	UpdateOriginAccessControl(ctx context.Context, id, ifMatch string, cfg *OriginAccessControlConfig) (*OriginAccessControl, error)
+	DeleteOriginAccessControl(ctx context.Context, id, ifMatch string) error
+	// ListOriginAccessControls returns up to maxItems controls after the one
+	// whose id is marker, and the marker of the next page ("" on the last).
+	ListOriginAccessControls(ctx context.Context, marker string, maxItems int) ([]OriginAccessControl, string, error)
+
+	// Cache, origin request and response headers policies. Update and delete are
+	// guarded by an If-Match ETag and refused for managed policies; delete is also
+	// refused while a distribution cache behavior references the policy. The
+	// List calls take a type filter ("managed", "custom" or "") and return up to
+	// maxItems policies after the one whose id is marker, with the next marker
+	// ("" on the last page). AWS managed policies come first.
+	CreateCachePolicy(ctx context.Context, in *PolicyInput) (*Policy, error)
+	GetCachePolicy(ctx context.Context, id string) (*Policy, error)
+	UpdateCachePolicy(ctx context.Context, id, ifMatch string, in *PolicyInput) (*Policy, error)
+	DeleteCachePolicy(ctx context.Context, id, ifMatch string) error
+	ListCachePolicies(ctx context.Context, policyType, marker string, maxItems int) ([]Policy, string, error)
+
+	CreateOriginRequestPolicy(ctx context.Context, in *PolicyInput) (*Policy, error)
+	GetOriginRequestPolicy(ctx context.Context, id string) (*Policy, error)
+	UpdateOriginRequestPolicy(ctx context.Context, id, ifMatch string, in *PolicyInput) (*Policy, error)
+	DeleteOriginRequestPolicy(ctx context.Context, id, ifMatch string) error
+	ListOriginRequestPolicies(ctx context.Context, policyType, marker string, maxItems int) ([]Policy, string, error)
+
+	CreateResponseHeadersPolicy(ctx context.Context, in *PolicyInput) (*Policy, error)
+	GetResponseHeadersPolicy(ctx context.Context, id string) (*Policy, error)
+	UpdateResponseHeadersPolicy(ctx context.Context, id, ifMatch string, in *PolicyInput) (*Policy, error)
+	DeleteResponseHeadersPolicy(ctx context.Context, id, ifMatch string) error
+	ListResponseHeadersPolicies(ctx context.Context, policyType, marker string, maxItems int) ([]Policy, string, error)
 
 	// Invalidations (synchronous: every invalidation is Completed immediately).
 	CreateInvalidation(ctx context.Context, distributionID string, in *CreateInvalidationInput) (*Invalidation, error)

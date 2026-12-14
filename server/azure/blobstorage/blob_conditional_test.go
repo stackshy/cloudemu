@@ -91,7 +91,7 @@ func TestSDKConditionalCommitBlockList(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	bb := e.blockBlob(t, "/c1/cbl")
+	bb := e.blockBlob(t, "/ctr1/cbl")
 
 	stage := func(id, data string) string {
 		bid := base64.StdEncoding.EncodeToString([]byte(id))
@@ -107,7 +107,7 @@ func TestSDKConditionalCommitBlockList(t *testing.T) {
 		t.Fatalf("initial CommitBlockList: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/cbl")
+	etag := e.currentETag(t, "/ctr1/cbl")
 
 	b := stage("blk-b", "v2")
 
@@ -133,12 +133,12 @@ func TestSDKConditionalSetMetadata(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "sm", []byte("body"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "sm", []byte("body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/sm")
-	bc := e.blob(t, "/c1/sm")
+	etag := e.currentETag(t, "/ctr1/sm")
+	bc := e.blob(t, "/ctr1/sm")
 	meta := map[string]*string{"k": ptr("v")}
 
 	_, err := bc.SetMetadata(ctx, meta, &blob.SetMetadataOptions{AccessConditions: condIfMatch(condWrongETag)})
@@ -153,12 +153,12 @@ func TestSDKConditionalSetProperties(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "sp", []byte("body"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "sp", []byte("body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/sp")
-	bc := e.blob(t, "/c1/sp")
+	etag := e.currentETag(t, "/ctr1/sp")
+	bc := e.blob(t, "/ctr1/sp")
 	headers := blob.HTTPHeaders{BlobContentType: ptr("text/plain")}
 
 	_, err := bc.SetHTTPHeaders(ctx, headers, &blob.SetHTTPHeadersOptions{AccessConditions: condIfMatch(condWrongETag)})
@@ -173,20 +173,20 @@ func TestSDKConditionalSetTier(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "st", []byte("body"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "st", []byte("body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/st")
+	etag := e.currentETag(t, "/ctr1/st")
 
 	// The azblob SetTier client forwards only x-ms-if-tags, so If-Match is
 	// asserted at the wire level directly.
-	if got := e.rawStatus(t, http.MethodPut, "/c1/st?comp=tier",
+	if got := e.rawStatus(t, http.MethodPut, "/ctr1/st?comp=tier",
 		map[string]string{"x-ms-access-tier": "Cool", "If-Match": string(condWrongETag)}); got != http.StatusPreconditionFailed {
 		t.Errorf("SetTier mismatched If-Match status = %d, want 412", got)
 	}
 
-	if got := e.rawStatus(t, http.MethodPut, "/c1/st?comp=tier",
+	if got := e.rawStatus(t, http.MethodPut, "/ctr1/st?comp=tier",
 		map[string]string{"x-ms-access-tier": "Cool", "If-Match": string(etag)}); got != http.StatusOK {
 		t.Errorf("SetTier matching If-Match status = %d, want 200", got)
 	}
@@ -196,7 +196,7 @@ func TestSDKConditionalAppendBlock(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	ac, err := appendblob.NewClientWithNoCredential(e.base+"/c1/ab", &appendblob.ClientOptions{ClientOptions: e.clientOpts()})
+	ac, err := appendblob.NewClientWithNoCredential(e.base+"/ctr1/ab", &appendblob.ClientOptions{ClientOptions: e.clientOpts()})
 	if err != nil {
 		t.Fatalf("appendblob.NewClient: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestSDKConditionalAppendBlock(t *testing.T) {
 		t.Fatalf("Create append blob: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/ab")
+	etag := e.currentETag(t, "/ctr1/ab")
 	body := streaming.NopCloser(bytes.NewReader([]byte("chunk")))
 
 	_, err = ac.AppendBlock(ctx, body, &appendblob.AppendBlockOptions{AccessConditions: condIfMatch(condWrongETag)})
@@ -221,12 +221,12 @@ func TestSDKConditionalDelete(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "del", []byte("body"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "del", []byte("body"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/del")
-	bc := e.blob(t, "/c1/del")
+	etag := e.currentETag(t, "/ctr1/del")
+	bc := e.blob(t, "/ctr1/del")
 
 	_, err := bc.Delete(ctx, &blob.DeleteOptions{AccessConditions: condIfMatch(condWrongETag)})
 	requireHTTPStatus(t, err, http.StatusPreconditionFailed)
@@ -249,33 +249,33 @@ func TestSDKGetConditionalReads(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "rd", []byte("payload"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "rd", []byte("payload"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	etag := e.currentETag(t, "/c1/rd")
+	etag := e.currentETag(t, "/ctr1/rd")
 
 	// GET with If-None-Match matching the current ETag -> 304 Not Modified.
 	// The azblob client treats 304 as a success status, so assert the wire
 	// status directly.
-	if got := e.rawStatus(t, http.MethodGet, "/c1/rd",
+	if got := e.rawStatus(t, http.MethodGet, "/ctr1/rd",
 		map[string]string{"If-None-Match": string(etag)}); got != http.StatusNotModified {
 		t.Errorf("GET If-None-Match:<current> status = %d, want 304", got)
 	}
 
 	// HEAD with If-None-Match matching -> 304 Not Modified.
-	if got := e.rawStatus(t, http.MethodHead, "/c1/rd",
+	if got := e.rawStatus(t, http.MethodHead, "/ctr1/rd",
 		map[string]string{"If-None-Match": string(etag)}); got != http.StatusNotModified {
 		t.Errorf("HEAD If-None-Match:<current> status = %d, want 304", got)
 	}
 
 	// GET with a mismatched If-Match -> 412 Precondition Failed (the SDK
 	// surfaces this as an error).
-	_, err := e.svc.DownloadStream(ctx, "c1", "rd", &blob.DownloadStreamOptions{AccessConditions: condIfMatch(condWrongETag)})
+	_, err := e.svc.DownloadStream(ctx, "ctr1", "rd", &blob.DownloadStreamOptions{AccessConditions: condIfMatch(condWrongETag)})
 	requireHTTPStatus(t, err, http.StatusPreconditionFailed)
 
 	// A matching If-Match read still succeeds and returns the body.
-	dl, err := e.svc.DownloadStream(ctx, "c1", "rd", &blob.DownloadStreamOptions{AccessConditions: condIfMatch(etag)})
+	dl, err := e.svc.DownloadStream(ctx, "ctr1", "rd", &blob.DownloadStreamOptions{AccessConditions: condIfMatch(etag)})
 	if err != nil {
 		t.Fatalf("DownloadStream with matching If-Match: %v", err)
 	}

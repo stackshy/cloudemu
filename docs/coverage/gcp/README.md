@@ -13,7 +13,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [BigQuery](./bigquery.md) | `bigquery` | 12 |
 | [Bigtable](./bigtable.md) | `bigtable` | 38 |
 | [BinaryAuthorization](./binaryauthorization.md) | `binaryauthorization` | 10 |
-| [CertificateManager](./certificatemanager.md) | `certificatemanager` | 16 |
+| [CertificateManager](./certificatemanager.md) | `certificatemanager` | 21 |
 | [CloudDNS](./clouddns.md) | `dns` | 16 |
 | [CloudDeploy](./clouddeploy.md) | `clouddeploy` | 11 |
 | [CloudFunctions](./cloudfunctions.md) | `serverless` | 27 |
@@ -22,7 +22,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [CloudMonitoring](./cloudmonitoring.md) | `monitoring` | 12 |
 | [CloudRun](./cloudrun.md) | `cloudrun` | 18 |
 | [CloudSQL](./cloudsql.md) | (provider-native) | 21 |
-| [CloudTasks](./cloudtasks.md) | `cloudtasks` | 11 |
+| [CloudTasks](./cloudtasks.md) | `cloudtasks` | 16 |
 | [Cloudasset](./cloudasset.md) | (provider-native) | 11 |
 | [Cloudbilling](./cloudbilling.md) | (provider-native) | 14 |
 | [Composer](./composer.md) | `composer` | 6 |
@@ -51,10 +51,10 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [NetworkConnectivity](./networkconnectivity.md) | `networkconnectivity` | 11 |
 | [PrivateCA](./privateca.md) | `privateca` | 26 |
 | [PubSub](./pubsub.md) | `messagequeue` | 14 |
-| [Resourcemanager](./resourcemanager.md) | (provider-native) | 3 |
+| [ResourceManager](./resourcemanager.md) | (provider-native) | 13 |
 | [Scheduler](./scheduler.md) | `scheduler` | 8 |
 | [SecretManager](./secretmanager.md) | `secrets` | 7 |
-| [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 10 |
+| [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 15 |
 | [ServiceDirectory](./servicedirectory.md) | `servicedirectory` | 15 |
 | [Servicenetworking](./servicenetworking.md) | (provider-native) | 3 |
 | [Spanner](./spanner.md) | `spanner` | 12 |

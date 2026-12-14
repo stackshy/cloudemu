@@ -15,6 +15,9 @@
 //	GET    .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Get
 //	PATCH  .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Update (partial merge, not a full replace)
 //	DELETE .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Delete
+//	GET    .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}       : Vaults.GetDeleted
+//	GET    .../providers/Microsoft.KeyVault/deletedVaults                         : Vaults.ListDeleted
+//	POST   .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}/purge : Vaults.BeginPurgeDeleted
 //	GET    .../resourceGroups/{rg}/providers/Microsoft.KeyVault/vaults : Vaults.ListByResourceGroup
 //	GET    .../subscriptions/{sub}/providers/Microsoft.KeyVault/vaults  : Vaults.ListBySubscription
 package keyvault
@@ -65,7 +68,7 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isDeletedVaultsPath(&rp) {
-		serveDeletedVaults(w, r, &rp)
+		h.serveDeletedVaults(w, r, &rp)
 		return
 	}
 

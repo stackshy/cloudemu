@@ -84,6 +84,7 @@ func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, kvPath, _ := vaultScope(r)
 
 	serveDataPlane(w, r, kvPath, h.kv == nil, "Key Vault keys backend unavailable", dataPlaneRoutes{
+		softDeleted:   softDeletedFunc(h.kv),
 		deletedPrefix: deletedKeysPrefix,
 		mainPrefix:    keysPrefix,
 		routeDeleted:  func(tail string) { h.routeDeleted(w, r, tail) },

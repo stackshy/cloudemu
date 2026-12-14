@@ -22,6 +22,10 @@ type bucketResource struct {
 	Etag             string            `json:"etag,omitempty"`
 	TimeCreated      string            `json:"timeCreated,omitempty"`
 	Updated          string            `json:"updated,omitempty"`
+	// Acl / DefaultObjectAcl carry the legacy ACLs on insert/patch bodies and, for
+	// projection=full reads, on responses.
+	ACL              []aclResource `json:"acl,omitempty"`
+	DefaultObjectACL []aclResource `json:"defaultObjectAcl,omitempty"`
 }
 
 // corsRule is one entry of the bucket cors[] array
@@ -133,6 +137,7 @@ type objectResource struct {
 	RetentionExpirationTime string            `json:"retentionExpirationTime,omitempty"`
 	SelfLink                string            `json:"selfLink,omitempty"`
 	MediaLink               string            `json:"mediaLink,omitempty"`
+	ACL                     []aclResource     `json:"acl,omitempty"`
 }
 
 type objectsListResponse struct {
@@ -154,6 +159,7 @@ type objectPatchBody struct {
 	Metadata           map[string]*string `json:"metadata"`
 	TemporaryHold      *bool              `json:"temporaryHold"`
 	EventBasedHold     *bool              `json:"eventBasedHold"`
+	ACL                []aclResource      `json:"acl"`
 }
 
 // composeRequest is the Objects: compose request body.

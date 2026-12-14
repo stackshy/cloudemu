@@ -3,22 +3,26 @@
 
 AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS index](./README.md)
 
-## Operations (28)
+## Operations (34)
 
 | Operation | Description |
 | --- | --- |
 | `CreateAPI` |  |
+| `CreateAuthorizer` |  |
 | `CreateDeployment` |  |
 | `CreateIntegration` |  |
 | `CreateRoute` |  |
 | `CreateStage` |  |
 | `DeleteAPI` |  |
+| `DeleteAuthorizer` |  |
 | `DeleteDeployment` |  |
 | `DeleteIntegration` |  |
 | `DeleteRoute` |  |
 | `DeleteStage` |  |
 | `GetAPI` |  |
 | `GetAPIs` |  |
+| `GetAuthorizer` |  |
+| `GetAuthorizers` |  |
 | `GetDeployment` |  |
 | `GetDeployments` |  |
 | `GetIntegration` |  |
@@ -28,9 +32,11 @@ AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS
 | `GetStage` |  |
 | `GetStages` |  |
 | `GetTags` |  |
+| `InvokeAPI` | InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateAPI` |  |
+| `UpdateAuthorizer` |  |
 | `UpdateDeployment` |  |
 | `UpdateIntegration` |  |
 | `UpdateRoute` |  |

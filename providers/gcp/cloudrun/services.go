@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strconv"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -44,6 +46,14 @@ func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		CreateTime: now,
 	}
 	applyServiceConfig(svc, &cfg)
+
+	if err := finalizeTemplate(svc); err != nil {
+		return nil, err
+	}
+
+	if cfg.ValidateOnly {
+		return cloneService(svc), nil
+	}
 
 	rev := m.materializeRevision(svc, now)
 	reconcile(svc, rev, now, regionOrDefault(cfg.Location))
@@ -99,10 +109,23 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", name)
 	}
 
+	// Work on a copy so a rejected or validate-only update persists nothing.
+	svc = cloneService(svc)
+
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
 	before := snapshotTemplate(svc)
 
 	applyUpdate(svc, &cfg)
+
+	if err := finalizeTemplate(svc); err != nil {
+		return nil, err
+	}
+
+	if cfg.ValidateOnly {
+		svc.CreateTime, svc.UID = created, uid
+
+		return svc, nil
+	}
 
 	svc.CreateTime, svc.UID, svc.Generation = created, uid, gen
 	now := m.opts.Clock.Now()
@@ -122,6 +145,74 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	m.services.Set(name, svc)
 
 	return cloneService(svc), nil
+}
+
+const (
+	defaultTimeout           = "300s"
+	defaultConcurrency       = 80
+	lowCPUConcurrency        = 1
+	maxConcurrency           = 1000
+	millisPerCPU             = 1000
+	defaultContainerCPUMilli = millisPerCPU
+)
+
+// finalizeTemplate validates the revision template and fills in the defaults
+// Cloud Run applies: a 300s request timeout and, when maxInstanceRequestConcurrency
+// is unset, 80 for a container with at least 1 vCPU and 1 otherwise.
+func finalizeTemplate(svc *driver.Service) error {
+	if svc.MaxInstanceRequestConcurrency < 0 || svc.MaxInstanceRequestConcurrency > maxConcurrency {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"template.maxInstanceRequestConcurrency must be between 0 and %d, got %d",
+			maxConcurrency, svc.MaxInstanceRequestConcurrency)
+	}
+
+	if svc.Timeout == "" {
+		svc.Timeout = defaultTimeout
+	}
+
+	if svc.MaxInstanceRequestConcurrency == 0 {
+		svc.MaxInstanceRequestConcurrency = defaultConcurrencyFor(svc.Containers)
+	}
+
+	return nil
+}
+
+func defaultConcurrencyFor(containers []driver.Container) int {
+	if len(containers) == 0 {
+		return defaultConcurrency
+	}
+
+	cpu := defaultContainerCPUMilli
+
+	if r := containers[0].Resources; r != nil {
+		if v, ok := r.Limits["cpu"]; ok {
+			cpu = parseCPUMilli(v)
+		}
+	}
+
+	if cpu >= millisPerCPU {
+		return defaultConcurrency
+	}
+
+	return lowCPUConcurrency
+}
+
+// parseCPUMilli parses a Kubernetes-style CPU quantity ("2", "0.5", "500m")
+// into millicores, returning the 1 vCPU default for anything unparseable.
+func parseCPUMilli(v string) int {
+	if strings.HasSuffix(v, "m") {
+		if n, err := strconv.Atoi(strings.TrimSuffix(v, "m")); err == nil {
+			return n
+		}
+
+		return defaultContainerCPUMilli
+	}
+
+	if f, err := strconv.ParseFloat(v, 64); err == nil {
+		return int(f * millisPerCPU)
+	}
+
+	return defaultContainerCPUMilli
 }
 
 // applyUpdate overlays cfg onto svc: a maskless config (Terraform's full PUT)
@@ -278,6 +369,8 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.ServiceAccount = cfg.ServiceAccount
 	svc.Timeout = cfg.Timeout
 	svc.ExecutionEnvironment = cfg.ExecutionEnvironment
+	svc.MaxInstanceRequestConcurrency = cfg.MaxInstanceRequestConcurrency
+	svc.SessionAffinity = cfg.SessionAffinity
 	svc.VPCAccess = cloneVPCAccess(cfg.VPCAccess)
 	svc.Scaling = cloneScaling(cfg.Scaling)
 	svc.Traffic = cloneTraffic(cfg.Traffic)
@@ -367,6 +460,14 @@ func mergeTemplateLevel(svc *driver.Service, cfg *driver.ServiceConfig, mask fie
 		svc.ExecutionEnvironment = cfg.ExecutionEnvironment
 	}
 
+	if mask.hasTemplate("maxInstanceRequestConcurrency") {
+		svc.MaxInstanceRequestConcurrency = cfg.MaxInstanceRequestConcurrency
+	}
+
+	if mask.hasTemplate("sessionAffinity") {
+		svc.SessionAffinity = cfg.SessionAffinity
+	}
+
 	if mask.hasTemplate("labels") {
 		svc.TemplateLabels = cloneMap(cfg.TemplateLabels)
 	}
@@ -383,6 +484,8 @@ type templateSnapshot struct {
 	ServiceAccount       string
 	Timeout              string
 	ExecutionEnvironment string
+	Concurrency          int
+	SessionAffinity      bool
 	VPCAccess            *driver.VpcAccess
 	Scaling              *driver.ServiceScaling
 	Labels               map[string]string
@@ -395,6 +498,8 @@ func snapshotTemplate(svc *driver.Service) templateSnapshot {
 		ServiceAccount:       svc.ServiceAccount,
 		Timeout:              svc.Timeout,
 		ExecutionEnvironment: svc.ExecutionEnvironment,
+		Concurrency:          svc.MaxInstanceRequestConcurrency,
+		SessionAffinity:      svc.SessionAffinity,
 		VPCAccess:            svc.VPCAccess,
 		Scaling:              svc.Scaling,
 		Labels:               svc.TemplateLabels,
@@ -423,9 +528,13 @@ func (m *Mock) materializeRevision(svc *driver.Service, now time.Time) *driver.R
 		Timeout:              svc.Timeout,
 		ExecutionEnvironment: svc.ExecutionEnvironment,
 		VPCAccess:            cloneVPCAccess(svc.VPCAccess),
-		Scaling:              cloneScaling(svc.Scaling),
-		Conditions:           []driver.Condition{{Type: condReady, State: stateSucceeded}},
-		Etag:                 newEtag(now, svc.Generation),
+
+		MaxInstanceRequestConcurrency: svc.MaxInstanceRequestConcurrency,
+		SessionAffinity:               svc.SessionAffinity,
+
+		Scaling:    cloneScaling(svc.Scaling),
+		Conditions: []driver.Condition{{Type: condReady, State: stateSucceeded}},
+		Etag:       newEtag(now, svc.Generation),
 	}
 
 	m.revisions.Set(revName, rev)

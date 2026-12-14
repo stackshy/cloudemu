@@ -14,6 +14,7 @@ package costexplorer
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -27,18 +28,28 @@ const targetPrefix = "AWSInsightsIndexService."
 // Handler serves Cost Explorer JSON-RPC requests backed by a cost inventory.
 type Handler struct {
 	inv    cost.Inventory
+	sp     *spSource
 	routes map[string]http.HandlerFunc
 }
 
 // New returns a Cost Explorer handler backed by inv, the resource inventory the
 // cost estimate is derived from (a *resourcediscovery.Engine satisfies it).
-func New(inv cost.Inventory) *Handler {
+func New(inv cost.Inventory, opts ...Option) *Handler {
 	h := &Handler{inv: inv}
+
+	for _, o := range opts {
+		o(h)
+	}
+
 	h.routes = map[string]http.HandlerFunc{
 		"GetCostAndUsage":    h.getCostAndUsage,
 		"GetCostForecast":    h.getCostForecast,
 		"GetDimensionValues": h.getDimensionValues,
 		"GetTags":            h.getTags,
+
+		"GetSavingsPlansCoverage":           h.getSavingsPlansCoverage,
+		"GetSavingsPlansUtilization":        h.getSavingsPlansUtilization,
+		"GetSavingsPlansUtilizationDetails": h.getSavingsPlansUtilizationDetails,
 	}
 
 	return h
@@ -90,6 +101,13 @@ func dispatch[Req any](
 // error type.
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
+
+	var ae *apiError
+	if errors.As(err, &ae) {
+		wire.WriteJSONError(w, http.StatusBadRequest, ae.code, ae.msg)
+
+		return
+	}
 
 	switch {
 	case cerrors.IsInvalidArgument(err):

@@ -430,25 +430,104 @@ func (s *store) ListActive(_ context.Context, at time.Time) ([]cost.Commitment, 
 			continue
 		}
 
-		hourly, err := strconv.ParseFloat(p.Commitment, 64)
-		if err != nil {
-			continue
+		if c, ok := p.commitment(); ok {
+			out = append(out, c)
 		}
-
-		out = append(out, cost.Commitment{
-			ID:                  p.ID,
-			Provider:            "aws",
-			Kind:                cost.KindSavingsPlan,
-			Scope:               p.Region,
-			HourlyCommitmentUSD: hourly,
-			Start:               p.Start,
-			End:                 p.End,
-		})
 	}
 
 	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 
 	return out, nil
+}
+
+// ListOverlapping satisfies cost.RangeCommitments: it returns every purchased
+// plan whose term [Start, End) intersects [start, end), whatever its state at any
+// single instant, so a Cost Explorer report over a past window sees plans bought
+// or expired inside it. A plan deleted while still queued never took effect and
+// is excluded.
+func (s *store) ListOverlapping(_ context.Context, start, end time.Time) ([]cost.Commitment, error) {
+	all := s.plans.All()
+	out := make([]cost.Commitment, 0, len(all))
+
+	for _, p := range all {
+		if p.State == stateQueuedDeleted || !p.Start.Before(end) || !p.End.After(start) {
+			continue
+		}
+
+		if c, ok := p.commitment(); ok {
+			out = append(out, c)
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+
+	return out, nil
+}
+
+// commitment normalizes the plan to the provider-agnostic cost.Commitment. It
+// reports false when the stored hourly commitment is not a number.
+func (p *savingsPlan) commitment() (cost.Commitment, bool) {
+	hourly, err := strconv.ParseFloat(p.Commitment, 64)
+	if err != nil {
+		return cost.Commitment{}, false
+	}
+
+	attrs := map[string]string{
+		cost.AttrARN:           p.ARN,
+		cost.AttrPlanType:      cePlanType(p.PlanType),
+		cost.AttrPaymentOption: cePaymentOption(p.PaymentOption),
+	}
+
+	var family, region string
+
+	if p.EC2Family != "" {
+		attrs[cost.AttrInstanceFamily] = p.EC2Family
+		// An EC2 Instance plan only covers its family in its region; Compute
+		// plans are unrestricted.
+		family, region = p.EC2Family, p.Region
+	}
+
+	if p.Upfront != "" {
+		attrs[cost.AttrUpfrontUSD] = p.Upfront
+	}
+
+	return cost.Commitment{
+		ID:                  p.ID,
+		Provider:            "aws",
+		Kind:                cost.KindSavingsPlan,
+		Scope:               p.Region,
+		HourlyCommitmentUSD: hourly,
+		Start:               p.Start,
+		End:                 p.End,
+		InstanceFamily:      family,
+		Region:              region,
+		Attributes:          attrs,
+	}, true
+}
+
+// cePlanType maps a plan type to the Cost Explorer SAVINGS_PLANS_TYPE value.
+func cePlanType(planType string) string {
+	switch planType {
+	case planTypeEC2Instance:
+		return "EC2_INSTANCE_SP"
+	case planTypeSageMaker:
+		return "SAGEMAKER_SP"
+	default:
+		return "COMPUTE_SP"
+	}
+}
+
+// cePaymentOption maps a payment option to the Cost Explorer PAYMENT_OPTION
+// value.
+func cePaymentOption(option string) string {
+	switch option {
+	case paymentAllUpfront:
+		return "ALL_UPFRONT"
+	case paymentPartialUpfront:
+		return "PARTIAL_UPFRONT"
+	default:
+		return "NO_UPFRONT"
+	}
 }
 
 func copyTags(m map[string]string) map[string]string {

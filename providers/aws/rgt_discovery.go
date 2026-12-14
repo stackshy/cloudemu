@@ -285,15 +285,42 @@ func (d taggedDiscovery) discoverKeyspaces(ctx context.Context) ([]resourcedisco
 }
 
 func (d taggedDiscovery) discoverResolver(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	endpoints, err := d.p.Route53Resolver.ListResolverEndpoints(ctx)
-	if err != nil {
-		return nil, err
+	var endpoints []r53rdriver.ResolverEndpoint
+
+	for opts := (r53rdriver.ListOptions{}); ; {
+		page, next, err := d.p.Route53Resolver.ListResolverEndpoints(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+
+		endpoints = append(endpoints, page...)
+
+		if next == "" {
+			break
+		}
+
+		opts.NextToken = next
 	}
 
 	return project(ctx, endpoints, func(ctx context.Context, e r53rdriver.ResolverEndpoint) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.Route53Resolver.ListTagsForResource(ctx, e.ARN)
+		var tags []r53rdriver.Tag
 
-		return row("route53resolver", "resolver-endpoint", e.ID, e.ARN, tagsToMap(tags, r53rKV)), err
+		for opts := (r53rdriver.ListOptions{}); ; {
+			page, next, err := d.p.Route53Resolver.ListTagsForResource(ctx, e.ARN, opts)
+			if err != nil {
+				return resourcediscovery.DiscoveredResource{}, err
+			}
+
+			tags = append(tags, page...)
+
+			if next == "" {
+				break
+			}
+
+			opts.NextToken = next
+		}
+
+		return row("route53resolver", "resolver-endpoint", e.ID, e.ARN, tagsToMap(tags, r53rKV)), nil
 	})
 }
 

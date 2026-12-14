@@ -3,28 +3,39 @@
 
 AWS's `aoss` service · portable interface `driver.AOSS` · [AWS index](./README.md)
 
-## Operations (18)
+## Operations (29)
 
 | Operation | Description |
 | --- | --- |
 | `BatchGetCollection` |  |
+| `BatchGetEffectiveLifecyclePolicy` |  |
+| `BatchGetLifecyclePolicy` |  |
+| `BatchGetVpcEndpoint` |  |
 | `CreateAccessPolicy` |  |
 | `CreateCollection` |  |
+| `CreateLifecyclePolicy` |  |
 | `CreateSecurityPolicy` |  |
+| `CreateVpcEndpoint` |  |
 | `DeleteAccessPolicy` |  |
 | `DeleteCollection` |  |
+| `DeleteLifecyclePolicy` |  |
 | `DeleteSecurityPolicy` |  |
+| `DeleteVpcEndpoint` |  |
 | `GetAccessPolicy` |  |
 | `GetSecurityPolicy` |  |
 | `ListAccessPolicies` |  |
 | `ListCollections` |  |
+| `ListLifecyclePolicies` |  |
 | `ListSecurityPolicies` |  |
 | `ListTagsForResource` |  |
+| `ListVpcEndpoints` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateAccessPolicy` |  |
 | `UpdateCollection` |  |
+| `UpdateLifecyclePolicy` |  |
 | `UpdateSecurityPolicy` |  |
+| `UpdateVpcEndpoint` |  |
 
 ## Not in scope
 

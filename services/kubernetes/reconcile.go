@@ -135,7 +135,7 @@ func (s *ClusterState) newControllerPod(
 
 	labels[podTemplateHashLabel] = podTemplateHash(tmpl)
 
-	return &corev1.Pod{
+	pod := &corev1.Pod{
 		TypeMeta: metav1.TypeMeta{Kind: kindPod, APIVersion: "v1"},
 		ObjectMeta: metav1.ObjectMeta{
 			Name:              name,
@@ -149,6 +149,14 @@ func (s *ClusterState) newControllerPod(
 		},
 		Spec: *tmpl.Spec.DeepCopy(),
 	}
+
+	if owner.Kind == kindDaemonSet {
+		addDaemonSetTolerations(&pod.Spec)
+	}
+
+	addDefaultTolerationSeconds(&pod.Spec)
+
+	return pod
 }
 
 // buildControllerPod builds a Running Pod from a controller's PodTemplateSpec,
@@ -593,6 +601,11 @@ type dsPlacement struct{ podName, nodeName string }
 func (s *ClusterState) daemonSetPlacementsLocked(dsName string, tmpl corev1.PodTemplateSpec) []dsPlacement {
 	nodes := s.nodesLocked()
 
+	// The DaemonSet controller adds its standard tolerations to every Pod, so
+	// placement must judge taints against the effective set, not the bare template.
+	effective := tmpl.Spec.DeepCopy()
+	addDaemonSetTolerations(effective)
+
 	var out []dsPlacement
 
 	for i := range nodes {
@@ -601,7 +614,7 @@ func (s *ClusterState) daemonSetPlacementsLocked(dsName string, tmpl corev1.PodT
 			continue
 		}
 
-		if !podToleratesTaints(tmpl.Spec.Tolerations, n.taints) {
+		if !podToleratesTaints(effective.Tolerations, n.taints) {
 			continue
 		}
 

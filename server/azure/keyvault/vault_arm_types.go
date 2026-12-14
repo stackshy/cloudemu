@@ -58,6 +58,7 @@ type vaultPropertiesJSON struct {
 	EnablePurgeProtection        *bool                   `json:"enablePurgeProtection,omitempty"`
 	PublicNetworkAccess          string                  `json:"publicNetworkAccess,omitempty"`
 	VaultURI                     string                  `json:"vaultUri,omitempty"`
+	CreateMode                   string                  `json:"createMode,omitempty"`
 	ProvisioningState            string                  `json:"provisioningState,omitempty"`
 }
 
@@ -106,6 +107,7 @@ func vaultPropertiesFromJSON(p *vaultPropertiesJSON) secretsdriver.KVVaultProper
 		EnablePurgeProtection:        p.EnablePurgeProtection,
 		PublicNetworkAccess:          p.PublicNetworkAccess,
 		VaultURI:                     p.VaultURI,
+		CreateMode:                   p.CreateMode,
 	}
 
 	if p.SKU != nil {

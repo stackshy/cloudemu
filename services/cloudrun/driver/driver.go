@@ -275,17 +275,24 @@ type ServiceConfig struct {
 	ServiceAccount       string
 	Timeout              string
 	ExecutionEnvironment string
-	VPCAccess            *VpcAccess
-	Scaling              *ServiceScaling
-	Traffic              []TrafficTarget
-	Labels               map[string]string
-	Annotations          map[string]string
-	TemplateLabels       map[string]string // revisionTemplate.labels
-	TemplateAnnotations  map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
+	// MaxInstanceRequestConcurrency is template.maxInstanceRequestConcurrency;
+	// 0 means unset (the mock then fills in GCP's default).
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Traffic                       []TrafficTarget
+	Labels                        map[string]string
+	Annotations                   map[string]string
+	TemplateLabels                map[string]string // revisionTemplate.labels
+	TemplateAnnotations           map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
 	// UpdateMask names the top-level (or dotted template.*) field paths a PATCH
 	// touches. Empty means full replace (a maskless PUT, as Terraform sends);
 	// non-empty means merge only the named paths onto the existing service.
 	UpdateMask []string
+	// ValidateOnly validates the request and returns the defaulted service
+	// without persisting anything (create/patch validateOnly=true).
+	ValidateOnly bool
 }
 
 // ServiceScaling is a service's revision-template scaling bounds.
@@ -307,51 +314,55 @@ type TrafficTarget struct {
 // Service is a stored Cloud Run service serving HTTP ingress. Name is the bare
 // service id; the wire handler composes the fully qualified resource name.
 type Service struct {
-	Name                  string
-	UID                   string
-	Generation            int64
-	ObservedGeneration    int64
-	CreateTime            time.Time
-	UpdateTime            time.Time
-	LaunchStage           string
-	Description           string
-	Ingress               string
-	Containers            []Container
-	ServiceAccount        string
-	Timeout               string
-	ExecutionEnvironment  string
-	VPCAccess             *VpcAccess
-	Scaling               *ServiceScaling
-	Traffic               []TrafficTarget
-	TrafficStatuses       []TrafficTarget
-	URI                   string
-	LatestReadyRevision   string
-	LatestCreatedRevision string
-	Labels                map[string]string
-	Annotations           map[string]string
-	TemplateLabels        map[string]string // revisionTemplate.labels
-	TemplateAnnotations   map[string]string // revisionTemplate.annotations
-	Conditions            []Condition
-	TerminalCondition     *Condition
-	Etag                  string
-	Reconciling           bool
+	Name                          string
+	UID                           string
+	Generation                    int64
+	ObservedGeneration            int64
+	CreateTime                    time.Time
+	UpdateTime                    time.Time
+	LaunchStage                   string
+	Description                   string
+	Ingress                       string
+	Containers                    []Container
+	ServiceAccount                string
+	Timeout                       string
+	ExecutionEnvironment          string
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Traffic                       []TrafficTarget
+	TrafficStatuses               []TrafficTarget
+	URI                           string
+	LatestReadyRevision           string
+	LatestCreatedRevision         string
+	Labels                        map[string]string
+	Annotations                   map[string]string
+	TemplateLabels                map[string]string // revisionTemplate.labels
+	TemplateAnnotations           map[string]string // revisionTemplate.annotations
+	Conditions                    []Condition
+	TerminalCondition             *Condition
+	Etag                          string
+	Reconciling                   bool
 }
 
 // Revision is one immutable revision materialized from a service's template.
 type Revision struct {
-	Name                 string
-	UID                  string
-	Generation           int64
-	Service              string
-	CreateTime           time.Time
-	UpdateTime           time.Time
-	LaunchStage          string
-	Containers           []Container
-	ServiceAccount       string
-	Timeout              string
-	ExecutionEnvironment string
-	VPCAccess            *VpcAccess
-	Scaling              *ServiceScaling
-	Conditions           []Condition
-	Etag                 string
+	Name                          string
+	UID                           string
+	Generation                    int64
+	Service                       string
+	CreateTime                    time.Time
+	UpdateTime                    time.Time
+	LaunchStage                   string
+	Containers                    []Container
+	ServiceAccount                string
+	Timeout                       string
+	ExecutionEnvironment          string
+	MaxInstanceRequestConcurrency int
+	SessionAffinity               bool
+	VPCAccess                     *VpcAccess
+	Scaling                       *ServiceScaling
+	Conditions                    []Condition
+	Etag                          string
 }

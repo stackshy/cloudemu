@@ -57,6 +57,7 @@ func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.Snapsho
 	}
 
 	m.snapshots.Set(name, snap)
+	m.seedTags(snap.ARN, cfg.Tags)
 
 	return &snap, nil
 }
@@ -177,6 +178,8 @@ func (m *Mock) CopySnapshot(ctx context.Context, cfg cachedriver.CopySnapshotCon
 		return nil, snapshotAlreadyExists(target)
 	}
 
+	m.seedTags(dst.ARN, cfg.Tags)
+
 	return &dst, nil
 }
 
@@ -195,6 +198,8 @@ func (m *Mock) DeleteSnapshot(_ context.Context, name string) (*cachedriver.Snap
 	}
 
 	m.snapshots.Delete(key)
+	// A snapshot created later under the same name starts untagged.
+	delete(m.tagsByARN, snap.ARN)
 
 	snap.Status = "deleting"
 

@@ -190,6 +190,12 @@ type errorXML struct {
 	Message string `xml:"Message"`
 }
 
+// codeIllegalUpdate is the XML code of an update the API does not allow.
+const codeIllegalUpdate = "IllegalUpdate"
+
+// errMalformedXML marks a request body that is not the XML the operation expects.
+var errMalformedXML = errors.New("the XML you provided was not well-formed")
+
 // isoTime formats a timestamp the way CloudFront renders LastModifiedTime /
 // CreateTime: ISO8601 / RFC3339 in UTC.
 func isoTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
@@ -219,29 +225,53 @@ type errCode struct {
 	code   string
 }
 
+// errTable maps each driver sentinel error to its CloudFront XML code and HTTP
+// status, in match order.
+//
+//nolint:gochecknoglobals // static lookup table
+var errTable = []struct {
+	err    error
+	status int
+	code   string
+}{
+	{cfdriver.ErrNoSuchDistribution, http.StatusNotFound, "NoSuchDistribution"},
+	{cfdriver.ErrNoSuchInvalidation, http.StatusNotFound, "NoSuchInvalidation"},
+	{cfdriver.ErrDistributionAlreadyExists, http.StatusConflict, "DistributionAlreadyExists"},
+	{cfdriver.ErrInvalidIfMatchVersion, http.StatusBadRequest, "InvalidIfMatchVersion"},
+	{cfdriver.ErrPreconditionFailed, http.StatusPreconditionFailed, "PreconditionFailed"},
+	{cfdriver.ErrDistributionNotDisabled, http.StatusConflict, "DistributionNotDisabled"},
+	{cfdriver.ErrCallerReferenceImmutable, http.StatusBadRequest, codeIllegalUpdate},
+	{cfdriver.ErrIllegalUpdate, http.StatusBadRequest, codeIllegalUpdate},
+	{cfdriver.ErrIllegalDelete, http.StatusBadRequest, "IllegalDelete"},
+	{cfdriver.ErrInconsistentQuantities, http.StatusBadRequest, "InconsistentQuantities"},
+	{cfdriver.ErrNoSuchOriginAccessControl, http.StatusNotFound, "NoSuchOriginAccessControl"},
+	{cfdriver.ErrOriginAccessControlAlreadyExists, http.StatusConflict, "OriginAccessControlAlreadyExists"},
+	{cfdriver.ErrOriginAccessControlInUse, http.StatusConflict, "OriginAccessControlInUse"},
+	{cfdriver.ErrInvalidOriginAccessControl, http.StatusBadRequest, "InvalidOriginAccessControl"},
+	{cfdriver.ErrNoSuchCachePolicy, http.StatusNotFound, "NoSuchCachePolicy"},
+	{cfdriver.ErrCachePolicyAlreadyExists, http.StatusConflict, "CachePolicyAlreadyExists"},
+	{cfdriver.ErrCachePolicyInUse, http.StatusConflict, "CachePolicyInUse"},
+	{cfdriver.ErrNoSuchOriginRequestPolicy, http.StatusNotFound, "NoSuchOriginRequestPolicy"},
+	{cfdriver.ErrOriginRequestPolicyAlreadyExists, http.StatusConflict, "OriginRequestPolicyAlreadyExists"},
+	{cfdriver.ErrOriginRequestPolicyInUse, http.StatusConflict, "OriginRequestPolicyInUse"},
+	{cfdriver.ErrNoSuchResponseHeadersPolicy, http.StatusNotFound, "NoSuchResponseHeadersPolicy"},
+	{cfdriver.ErrResponseHeadersPolicyAlreadyExists, http.StatusConflict, "ResponseHeadersPolicyAlreadyExists"},
+	{cfdriver.ErrResponseHeadersPolicyInUse, http.StatusConflict, "ResponseHeadersPolicyInUse"},
+	{cfdriver.ErrInvalidArgument, http.StatusBadRequest, "InvalidArgument"},
+	{cfdriver.ErrNoSuchResource, http.StatusNotFound, "NoSuchResource"},
+	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},
+}
+
 // codeFor returns the CloudFront error code and HTTP status for a driver error,
 // falling back to a 500 InternalFailure for anything unrecognized.
 func codeFor(err error) errCode {
-	switch {
-	case errors.Is(err, cfdriver.ErrNoSuchDistribution):
-		return errCode{http.StatusNotFound, "NoSuchDistribution"}
-	case errors.Is(err, cfdriver.ErrNoSuchInvalidation):
-		return errCode{http.StatusNotFound, "NoSuchInvalidation"}
-	case errors.Is(err, cfdriver.ErrDistributionAlreadyExists):
-		return errCode{http.StatusConflict, "DistributionAlreadyExists"}
-	case errors.Is(err, cfdriver.ErrInvalidIfMatchVersion):
-		return errCode{http.StatusBadRequest, "InvalidIfMatchVersion"}
-	case errors.Is(err, cfdriver.ErrPreconditionFailed):
-		return errCode{http.StatusPreconditionFailed, "PreconditionFailed"}
-	case errors.Is(err, cfdriver.ErrDistributionNotDisabled):
-		return errCode{http.StatusConflict, "DistributionNotDisabled"}
-	case errors.Is(err, cfdriver.ErrCallerReferenceImmutable):
-		return errCode{http.StatusBadRequest, "IllegalUpdate"}
-	case errors.Is(err, cfdriver.ErrNoSuchResource):
-		return errCode{http.StatusNotFound, "NoSuchResource"}
-	default:
-		return errCode{http.StatusInternalServerError, "InternalFailure"}
+	for _, e := range errTable {
+		if errors.Is(err, e.err) {
+			return errCode{e.status, e.code}
+		}
 	}
+
+	return errCode{http.StatusInternalServerError, "InternalFailure"}
 }
 
 // writeErr maps a driver error to its CloudFront XML error response.

@@ -28,6 +28,10 @@ func (m *Mock) CreateRoute(_ context.Context, apiID string, in *driver.CreateRou
 		return nil, err
 	}
 
+	if err := validateRouteAuthorizer(ad, authType, in.AuthorizerID); err != nil {
+		return nil, err
+	}
+
 	if err := validateRouteTarget(ad, in.Target); err != nil {
 		return nil, err
 	}
@@ -158,6 +162,10 @@ func validateRouteUpdate(ad *apiData, cur, next *driver.Route) error {
 	}
 
 	if err := validateAuthorizationType(protocol, next.AuthorizationType); err != nil {
+		return err
+	}
+
+	if err := validateRouteAuthorizer(ad, next.AuthorizationType, next.AuthorizerID); err != nil {
 		return err
 	}
 

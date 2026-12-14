@@ -3,25 +3,30 @@
 
 GCP's `certificatemanager` service · portable interface `driver.CertificateManager` · [GCP index](./README.md)
 
-## Operations (16)
+## Operations (21)
 
 | Operation | Description |
 | --- | --- |
 | `CreateCertificate` |  |
 | `CreateCertificateMap` |  |
+| `CreateCertificateMapEntry` | Certificate map entries are children of a certificate map: |
 | `CreateDNSAuthorization` |  |
 | `DeleteCertificate` |  |
 | `DeleteCertificateMap` |  |
+| `DeleteCertificateMapEntry` |  |
 | `DeleteDNSAuthorization` |  |
 | `GetCertificate` |  |
 | `GetCertificateMap` |  |
+| `GetCertificateMapEntry` |  |
 | `GetDNSAuthorization` |  |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name, for a |
+| `ListCertificateMapEntries` |  |
 | `ListCertificateMaps` |  |
 | `ListCertificates` |  |
 | `ListDNSAuthorizations` |  |
 | `PatchCertificate` |  |
 | `PatchCertificateMap` |  |
+| `PatchCertificateMapEntry` |  |
 | `PatchDNSAuthorization` |  |
 
 ## Not in scope

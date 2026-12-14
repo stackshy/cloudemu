@@ -15,6 +15,11 @@ const (
 	managedIP         = "IpAddress"
 	managedSecretKey  = "AwsSecretKey"
 	managedCreditCard = "CreditCardNumber"
+	managedOpenSSHKey = "OpenSshPrivateKey"
+	managedPGPKey     = "PgpPrivateKey"
+	managedPKCSKey    = "PkcsPrivateKey"
+	managedPuTTYKey   = "PuttyPrivateKey"
+	managedPostalCA   = "PostalCode-CA"
 )
 
 var (
@@ -26,6 +31,20 @@ var (
 	secretKeyRE = regexp.MustCompile(
 		`(?i)(?:aws_?)?secret_?(?:access_?)?key["']?\s*[:=]\s*["']?([A-Za-z0-9/+]{40})(?:[^A-Za-z0-9/+=]|$)`)
 	creditCardRE = regexp.MustCompile(`\b\d(?:[ -]?\d){12,18}\b`)
+	// Private keys are masked as the whole armored block.
+	openSSHKeyRE = regexp.MustCompile(`-----BEGIN OPENSSH PRIVATE KEY-----[\s\S]*?-----END OPENSSH PRIVATE KEY-----`)
+	pgpKeyRE     = regexp.MustCompile(`-----BEGIN PGP PRIVATE KEY BLOCK-----[\s\S]*?-----END PGP PRIVATE KEY BLOCK-----`)
+	// One alternative per label, each closed by its own END line, so a block
+	// left open by a different label cannot swallow the key that follows it.
+	pkcsKeyRE = regexp.MustCompile(`-----BEGIN PRIVATE KEY-----[\s\S]*?-----END PRIVATE KEY-----|` +
+		`-----BEGIN RSA PRIVATE KEY-----[\s\S]*?-----END RSA PRIVATE KEY-----|` +
+		`-----BEGIN EC PRIVATE KEY-----[\s\S]*?-----END EC PRIVATE KEY-----|` +
+		`-----BEGIN DSA PRIVATE KEY-----[\s\S]*?-----END DSA PRIVATE KEY-----|` +
+		`-----BEGIN ENCRYPTED PRIVATE KEY-----[\s\S]*?-----END ENCRYPTED PRIVATE KEY-----`)
+	puttyKeyRE = regexp.MustCompile(`PuTTY-User-Key-File-[23]:[\s\S]*?Private-MAC: [0-9A-Fa-f]+`)
+	// A Canadian postal code: letter digit letter, optional space, digit letter
+	// digit, using only the letters Canada Post assigns.
+	postalCARE = regexp.MustCompile(`\b[ABCEGHJ-NPRSTVXY]\d[ABCEGHJ-NPRSTV-Z] ?\d[ABCEGHJ-NPRSTV-Z]\d\b`)
 )
 
 // detector finds one kind of sensitive data. group selects the submatch to
@@ -37,8 +56,7 @@ type detector struct {
 }
 
 func isManagedName(name string) bool {
-	_, ok := managedDetector(name)
-	return ok
+	return managedIdentifiers[name]
 }
 
 func managedDetector(name string) (detector, bool) {
@@ -51,6 +69,16 @@ func managedDetector(name string) (detector, bool) {
 		return detector{re: creditCardRE, valid: luhn}, true
 	case managedIP:
 		return detector{re: ipv4RE}, true
+	case managedOpenSSHKey:
+		return detector{re: openSSHKeyRE}, true
+	case managedPGPKey:
+		return detector{re: pgpKeyRE}, true
+	case managedPKCSKey:
+		return detector{re: pkcsKeyRE}, true
+	case managedPuTTYKey:
+		return detector{re: puttyKeyRE}, true
+	case managedPostalCA:
+		return detector{re: postalCARE}, true
 	default:
 		return detector{}, false
 	}

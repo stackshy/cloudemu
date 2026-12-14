@@ -206,7 +206,7 @@ func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {
 	}
 
 	if dp := gs.DataProtection; dp != nil {
-		p, err := dataprotection.Parse(dp.Document)
+		p, err := dataprotection.ParseStored(dp.Document)
 		if err != nil {
 			return nil, fmt.Errorf("cloudwatchlogs: restore data protection policy: %w", err)
 		}
