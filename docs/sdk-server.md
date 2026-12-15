@@ -414,7 +414,7 @@ The `Handler` interface is the only contract; nothing needs to be registered in 
 
 ## Limitations
 
-- No signature validation by default. CloudEmu is a local development tool, not a security boundary, and it accepts requests regardless of AWS SigV4 / Azure AAD / GCP OAuth signatures. The standalone server has an opt-in `--enforce-auth` flag (SigV4 verification for AWS, Bearer-token claim checks for Azure); see `cloudemu serve -h`.
+- No signature validation by default. CloudEmu is a local development tool, not a security boundary, and it accepts requests regardless of AWS SigV4 / Azure AAD / GCP OAuth signatures. The standalone server has an opt-in `--enforce-auth` flag (SigV4 verification and IAM policy authorization for AWS, Bearer-token claim checks for Azure); see `cloudemu serve -h`.
 - No AMQP for Azure Service Bus. The `azservicebus` SDK only uses AMQP for the data plane. The ARM control plane works through `armservicebus`, and tests that need send/receive can use the raw-HTTP REST data plane.
 - GCS direct-media downloads assume path-style URLs.
 - DynamoDB, Cosmos and Firestore queries use the real grammars: DynamoDB expressions (KeyCondition/Filter/Condition/Projection/Update), Firestore structured queries (composite filters, `orderBy`, cursors, `select`), and Cosmos SQL (`SELECT`/`WHERE`/`ORDER BY`/`OFFSET`-`LIMIT`/aggregates). Some advanced constructs are not supported (e.g. Cosmos `JOIN`/spatial/UDFs), and `NOT` over a composite predicate stays two-valued.

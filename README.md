@@ -156,30 +156,32 @@ The Kubernetes data plane supports CRUD, server-side apply and watch streams, so
 - Testcontainers (Go): starts and stops cloudemu from your test suite. See [contrib/testcontainers](contrib/testcontainers).
 - Any SDK or CLI in any language, since cloudemu speaks the real wire protocols.
 
-## Real engines (opt-in)
+## Features
 
-By default nothing real runs: no database, cache or user code. If you want a resource to run real SQL, real Redis, or your uploaded function or container, opt in with `config.With<X>Engine(...)`. The heavy dependencies live in two separate modules so the core stays small:
+| Feature | What you get | How |
+|---|---|---|
+| **Service integrations** | S3 notifications, SNS fan-out, EventBridge rules, Lambda event sources, Step Functions, API Gateway to Lambda, CloudFormation stacks, CloudWatch alarms, Event Grid and Pub/Sub push deliver across services | Always on. [docs/service-integrations.md](docs/service-integrations.md) |
+| **Auth and IAM** | SigV4 verification and IAM policy authorization for every AWS call (explicit deny wins); bearer-token checks for Azure | `--enforce-auth`. [docs/auth.md](docs/auth.md) |
+| **Real engines** | Your Lambda and Functions code runs; Redis, Postgres and MySQL serve real clients; ECS and Cloud Run run real containers | `ghcr.io/stackshy/cloudemu:engines`. [docs/real-engines.md](docs/real-engines.md) |
+| **Persistence** | Save, restore, rewind and fork the whole emulator's state, with IDs kept | `--persist`, `cloudemu snapshot`. [docs/persistence.md](docs/persistence.md) |
+| **Seeding and reset** | Load buckets, tables, secrets, instances and IAM users from JSON; wipe state between tests | `--init-dir`, `/_cloudemu/seed`, `/_cloudemu/reset` |
+| **Record and replay** | Record wire traffic to a cassette and replay it with no backend | `--vcr record\|replay` |
+| **Realistic timing** | Added latency on every call; resources pass through `CREATING` before `ACTIVE` | `--latency`, `--async-settle` |
+| **Audit trails** | CloudTrail, Azure Activity Log and GCP audit logs record your API calls | Always on |
+| **Regions** | AWS regions are isolated; global services (IAM, Route 53, CloudFront) are shared | Always on |
+| **Network checks** | "Can A reach B, and why" from your VPCs, subnets and security groups | `cloudemu net`. [docs/topology.md](docs/topology.md) |
+| **Cost estimate** | Price the resources you have created | `cloudemu cost` |
+| **Background daemon** | Run in the background and point every CLI and SDK at it in one line | `cloudemu start`, `eval "$(cloudemu env)"` |
+| **Go testing tools** | Fault injection, rate limiting, a fake clock and a call recorder (library mode only) | [docs/chaos.md](docs/chaos.md), [docs/features.md](docs/features.md) |
 
-- [contrib/realengine](contrib/realengine): no Docker. Embedded Postgres, miniredis, and `python3`/`node` for Lambda/Functions code.
-- [contrib/dockerengine](contrib/dockerengine): real containers. MySQL, VM boot scripts, ECS/ACI/Cloud Run, the Azure Functions host.
+## Limitations
 
-The in-memory default doesn't change. `Provider.Close()` shuts down whatever engines you wired in.
-
-## Persistence (opt-in)
-
-State lives in memory, so by default it is gone when the process exits. To keep it across restarts, you can snapshot the whole emulator to one JSON file and restore it into a fresh instance. This covers every stateful service in all four providers and keeps resource IDs intact. The options are:
-
-- run the background server with `--persist`
-- save and load named states with `cloudemu snapshot save` / `load`
-- call `GET` / `POST /_cloudemu/snapshot`
-- use the `persist` package from Go
-
-Named states can also be rewound and forked: `POST /_cloudemu/snapshot/{name}/rewind` restores a checkpoint, and `…/{from}/fork/{to}` copies one to a new name. See [docs/persistence.md](docs/persistence.md).
-
-## Other features
-
-- VCR record/replay: `cloudemu serve --vcr record --vcr-cassette tape.json` records the wire traffic. `--vcr replay` plays it back with no backend, so a recorded session reruns the same way each time.
-- `cloudemu doctor` checks that the default ports are free, prints the build version, and reports whether Docker is available.
+- State is in memory by default and is lost on exit unless you turn on persistence.
+- Auth is off by default. With `--enforce-auth`, GCP, OCI and Kubernetes are still not checked, and Azure RBAC is not enforced.
+- Schedulers (EventBridge Scheduler, Cloud Scheduler, Cloud Tasks) store schedules but never fire them.
+- SNS HTTP and email subscriptions are accepted but nothing is sent. Secrets Manager rotation does not call a rotation Lambda.
+- Fault injection and the fake clock are available in Go library mode only.
+- There is no web UI.
 
 ## Docs
 
@@ -187,6 +189,7 @@ Named states can also be rewound and forked: `POST /_cloudemu/snapshot/{name}/re
 - [Standalone Server](docs/standalone-server.md): Docker, flags, ports
 - [Terraform / OpenTofu](docs/terraform.md)
 - [Persistence](docs/persistence.md): snapshot and restore emulator state
+- [Service integrations](docs/service-integrations.md) · [Auth and IAM](docs/auth.md) · [Real engines](docs/real-engines.md)
 - [Architecture](docs/architecture.md) · [Features](docs/features.md) · [Chaos](docs/chaos.md) · [Topology](docs/topology.md)
 - [Capability coverage](docs/coverage/README.md): every service and operation, generated from the code
 
