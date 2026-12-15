@@ -160,7 +160,7 @@ The Kubernetes data plane supports CRUD, server-side apply and watch streams, so
 
 | Feature | What you get | How |
 |---|---|---|
-| **Cross-service flows** | S3 notifications, SNS fan-out, EventBridge rules, Lambda event sources, Step Functions, API Gateway to Lambda, CloudFormation stacks, CloudWatch alarms, Event Grid and Pub/Sub push all deliver end to end | Always on. [docs/end-to-end.md](docs/end-to-end.md) |
+| **Service integrations** | S3 notifications, SNS fan-out, EventBridge rules, Lambda event sources, Step Functions, API Gateway to Lambda, CloudFormation stacks, CloudWatch alarms, Event Grid and Pub/Sub push deliver across services | Always on. [docs/service-integrations.md](docs/service-integrations.md) |
 | **Auth and IAM** | SigV4 verification and IAM policy authorization for every AWS call (explicit deny wins); bearer-token checks for Azure | `--enforce-auth`. [docs/auth.md](docs/auth.md) |
 | **Real engines** | Your Lambda and Functions code runs; Redis, Postgres and MySQL serve real clients; ECS and Cloud Run run real containers | `ghcr.io/stackshy/cloudemu:engines`. [docs/real-engines.md](docs/real-engines.md) |
 | **Persistence** | Save, restore, rewind and fork the whole emulator's state, with IDs kept | `--persist`, `cloudemu snapshot`. [docs/persistence.md](docs/persistence.md) |
@@ -189,7 +189,7 @@ The Kubernetes data plane supports CRUD, server-side apply and watch streams, so
 - [Standalone Server](docs/standalone-server.md): Docker, flags, ports
 - [Terraform / OpenTofu](docs/terraform.md)
 - [Persistence](docs/persistence.md): snapshot and restore emulator state
-- [End-to-end flows](docs/end-to-end.md) · [Auth and IAM](docs/auth.md) · [Real engines](docs/real-engines.md)
+- [Service integrations](docs/service-integrations.md) · [Auth and IAM](docs/auth.md) · [Real engines](docs/real-engines.md)
 - [Architecture](docs/architecture.md) · [Features](docs/features.md) · [Chaos](docs/chaos.md) · [Topology](docs/topology.md)
 - [Capability coverage](docs/coverage/README.md): every service and operation, generated from the code
 

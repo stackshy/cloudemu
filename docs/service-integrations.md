@@ -1,4 +1,4 @@
-# End-to-end flows
+# Service integrations
 
 cloudemu wires services together the way the cloud does, so event-driven flows run in server mode without extra setup.
 
