@@ -35,6 +35,12 @@ func writeError(w http.ResponseWriter, status int, errType string, body errorBod
 	_ = json.NewEncoder(w).Encode(body)
 }
 
+// WriteAccessDenied writes the authorization 403 in the restJson1 shape, so an
+// --enforce-auth denial looks like every other CodeArtifact error.
+func (*Handler) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
+	writeError(w, http.StatusForbidden, "AccessDeniedException", errorBody{Message: msg})
+}
+
 // statusForException returns the HTTP status for a CodeArtifact exception name.
 func statusForException(exception string) int {
 	switch exception {

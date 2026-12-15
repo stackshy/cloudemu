@@ -192,8 +192,15 @@ func (m *Mock) addAssetLocked(repo *driver.Repository, p *packageRecord, in *dri
 
 	added := 0
 
-	if _, replaced := v.Assets[in.AssetName]; !replaced {
-		added = 1
+	cur, present := v.Assets[in.AssetName]
+
+	// An asset restored from a metadata-only snapshot has no bytes. Writing the
+	// content again is safe: checkAssetAddableLocked already matched the sha256.
+	if !present || !cur.Stored {
+		if !present {
+			added = 1
+		}
+
 		v.Assets[in.AssetName] = &assetRecord{
 			Name: in.AssetName, Size: int64(len(in.Content)), Hashes: assetHashes(in.Content),
 			Content: append([]byte(nil), in.Content...), Stored: true,

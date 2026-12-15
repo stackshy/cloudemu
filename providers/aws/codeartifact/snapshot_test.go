@@ -163,3 +163,26 @@ func TestSnapshotFromBeforePackagesLoads(t *testing.T) {
 
 	publishAsset(t, m, pkgRef("repo", "pkg"), "1", "f", []byte("x"), false)
 }
+
+// A metadata-only restore leaves assets without bytes. Publishing the same asset
+// again to the still-Unfinished version must put the bytes back.
+func TestRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) {
+	src := richState(t)
+	ctx := context.Background()
+
+	data, err := src.Snapshot(ctx, false)
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	ref := pkgRef("repo", "pkg")
+	publishAsset(t, dst, ref, "2", "g.bin", []byte("unfinished"), false)
+
+	got, err := dst.GetPackageVersionAsset(ctx, ref, "2", "g.bin", "")
+	requireNoError(t, err)
+
+	if string(got.Content) != "unfinished" {
+		t.Fatalf("bytes after republish = %q", got.Content)
+	}
+}

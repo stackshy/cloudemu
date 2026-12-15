@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 )
 
@@ -86,11 +87,41 @@ func (h *Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
+	if signedForOtherService(r) || isS3VirtualHost(r.Host) {
+		return false
+	}
+
 	if isTagPath(r.URL.Path) {
 		return strings.Contains(r.URL.Query().Get("resourceArn"), arnMarker)
 	}
 
 	return true
+}
+
+// signedForOtherService reports whether the request carries a SigV4 credential
+// scope for a service other than CodeArtifact, such as an S3 object request.
+func signedForOtherService(r *http.Request) bool {
+	svc := awsquery.CredentialScopeService(r.Header.Get("Authorization"))
+
+	return svc != "" && svc != SigningName
+}
+
+// isS3VirtualHost reports whether host is a virtual-hosted S3 address
+// (bucket.s3.example, bucket.s3-region.example).
+func isS3VirtualHost(host string) bool {
+	if i := strings.LastIndex(host, ":"); i >= 0 && !strings.Contains(host[i:], "]") {
+		host = host[:i]
+	}
+
+	labels := strings.Split(host, ".")
+
+	for i := 1; i < len(labels); i++ {
+		if labels[i] == "s3" || strings.HasPrefix(labels[i], "s3-") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func isTagPath(path string) bool {

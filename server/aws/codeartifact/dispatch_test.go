@@ -3,6 +3,7 @@ package codeartifact_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
@@ -49,5 +50,50 @@ func TestMatches(t *testing.T) {
 		if got := h.Matches(r); got != tc.want {
 			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 		}
+	}
+}
+
+// TestMatchesIgnoresS3VirtualHostedRequests proves a virtual-hosted S3 request
+// whose object key looks like a CodeArtifact path is not claimed.
+func TestMatchesIgnoresS3VirtualHostedRequests(t *testing.T) {
+	h := codeartifact.New(nil)
+
+	r := httptest.NewRequest(http.MethodGet, "http://bkt.s3.localhost/v1/domain", nil)
+	if h.Matches(r) {
+		t.Error("claimed an unsigned S3 virtual-hosted request")
+	}
+
+	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=x")
+
+	if h.Matches(r) {
+		t.Error("claimed a request signed for s3")
+	}
+
+	r = httptest.NewRequest(http.MethodGet, "http://localhost:4566/v1/domain?domain=d", nil)
+	r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AK/20260101/us-east-1/codeartifact/aws4_request, SignedHeaders=host, Signature=x")
+
+	if !h.Matches(r) {
+		t.Error("did not claim a request signed for codeartifact")
+	}
+}
+
+// TestWriteAccessDeniedIsRestJSON proves the 403 keeps the restJson1 shape.
+func TestWriteAccessDeniedIsRestJSON(t *testing.T) {
+	h := codeartifact.New(nil)
+	w := httptest.NewRecorder()
+
+	h.WriteAccessDenied(w, httptest.NewRequest(http.MethodGet, "/v1/domain?domain=d", nil), "nope")
+
+	if w.Code != http.StatusForbidden || w.Header().Get("X-Amzn-Errortype") != "AccessDeniedException" {
+		t.Fatalf("status=%d errortype=%q", w.Code, w.Header().Get("X-Amzn-Errortype"))
+	}
+
+	if ct := w.Header().Get("Content-Type"); ct != "application/json" {
+		t.Errorf("content-type = %q, want application/json", ct)
+	}
+
+	if !strings.Contains(w.Body.String(), `"message":"nope"`) {
+		t.Errorf("body = %s", w.Body.String())
 	}
 }
