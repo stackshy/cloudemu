@@ -1,0 +1,35 @@
+# Real engines
+
+By default nothing real runs: resources are in-memory API state. Real engines make selected resources do real work, while everything else stays in memory.
+
+## From Docker or the CLI
+
+The `ghcr.io/stackshy/cloudemu:engines` image (and the `cloudemu-server` binary in [contrib/server](../contrib/server)) accepts engine flags:
+
+```bash
+docker run --rm -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:engines \
+  --host 0.0.0.0 --functions=subprocess --cache=redis
+```
+
+| Flag | Env | Effect | Needs Docker |
+|---|---|---|---|
+| `--functions=subprocess` | `CLOUDEMU_FUNCTIONS` | Lambda, Azure Functions and Cloud Functions run your Python or Node code | No |
+| `--cache=redis` | `CLOUDEMU_CACHE` | Caches serve the Redis protocol | No |
+| `--db=postgres\|mysql\|both` | `CLOUDEMU_DB` | Managed databases run on real Postgres or MySQL | MySQL only |
+| `--compute=docker` | `CLOUDEMU_COMPUTE` | VMs run their boot scripts in containers | Yes |
+| `--containers=docker` | `CLOUDEMU_CONTAINERS` | ECS, Azure Container Instances and Cloud Run run real containers | Yes |
+| `--storage=localfs` | `CLOUDEMU_STORAGE` | Object storage keeps bytes on disk (`--storage-dir`) | No |
+| `--all-real` | | All of the above | Yes |
+
+All engines default to `off`. The startup banner prints each engine as `real`, `off`, or `fell-back-to-memory` when a Docker-backed engine is selected but no Docker socket is available; the server still starts in that case. Mount the socket with `-v /var/run/docker.sock:/var/run/docker.sock` for Docker-backed engines. The image includes `python3` and `nodejs`.
+
+Known issue: `--db=postgres` fails inside the Docker image because Postgres refuses to initialize as root ([#1819](https://github.com/stackshy/cloudemu/issues/1819)).
+
+## From Go
+
+Wire engines in with `config.With<X>Engine(...)`:
+
+- [contrib/realengine](../contrib/realengine): no Docker. Embedded Postgres, miniredis, and `python3` / `node` for function code.
+- [contrib/dockerengine](../contrib/dockerengine): MySQL, VM boot scripts, ECS / ACI / Cloud Run containers and the Azure Functions host.
+
+`Provider.Close()` stops the engines you wired in.
