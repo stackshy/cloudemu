@@ -1,6 +1,6 @@
 # Provider Resource Reference
 
-This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (173 service interfaces and 3,700+ operations: 76 AWS · 75 Azure · 55 GCP), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
+This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (179 service interfaces and 4,200+ operations: 77 AWS · 78 Azure · 57 GCP · 10 OCI), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
 
 > Every operation here is served from an in-memory backend by default. Selected data-plane services (relational database, cache, functions, compute, containers, object storage) can additionally be backed by opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) for real SQL/Redis/function execution.
 
@@ -1839,7 +1839,7 @@ silently picking one, every portable operation that keys by name fails with
 `InvalidArgument` naming both vaults, and `CreateSecret` refuses to mint a name
 another vault already holds. `ListSecrets` is unaffected — it addresses nothing
 by name. With one vault in play, which is all the AWS, Azure and GCP secret
-mocks can have, none of this is observable.
+backends can have, none of this is observable.
 
 The KMS surface and the secret surface report different live states, as real
 OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
@@ -1863,7 +1863,7 @@ creating the same name in that vault is `400 InvalidParameter`, and neither
 `DeleteSecret` schedules at the soonest OCI permits, one day out; the portable
 operations treat the secret as gone from that moment and `CreateSecret` of the
 name fails with `FailedPrecondition`, which is the same soft-delete the AWS
-Secrets Manager mock exposes.
+Secrets Manager backend exposes.
 
 A secret's key must be `ENABLED` at `CreateSecret`, and is fixed from then on:
 `UpdateSecret` refuses a `keyId` with `400`, as `UpdateSecretDetails` has none. If the portable driver's default vault or key is no longer usable,
@@ -2414,7 +2414,7 @@ actions. Like the RDS capabilities above, these are kept out of the core
 `RelationalDB` interface and discovered by type assertion, so a driver only
 answers for the resources its cloud actually has; others return `InvalidAction`.
 The server handlers reach them the way real SDK clients do (ARM sub-resource
-routes for Azure, sqladmin sub-collections for Cloud SQL), and the mocks
+routes for Azure, sqladmin sub-collections for Cloud SQL), and the backends
 cascade-delete children when their parent server/instance is deleted.
 
 | Capability | Operations | Implemented by |
@@ -2572,7 +2572,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 | `kubernetes/Cluster` | `kubernetes:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
 | `kubernetes/NodeGroup` | `kubernetes:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
 
-Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster mock.
+Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster backend.
 
 Relational databases follow the same pattern via a `RelationalDatabases` adapter: AWS RDS/Aurora instances, clusters, and snapshots surface through **Resource Explorer 2** (filter `service:rds`) via the `rdsDiscovery` adapter. GCP Cloud SQL and Azure SQL discovery are not yet wired.
 
