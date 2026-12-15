@@ -2,6 +2,9 @@ package ocm_test
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
@@ -61,6 +64,11 @@ func TestOCM_ErrorPaths(t *testing.T) {
 
 	// No data plane wired -> Kubeconfig fails precondition (no api server).
 	c, _ := m.CreateCluster(ctx, ocm.ClusterInput{Name: "c1"})
+
+	if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: "c1"}); !cerrors.IsAlreadyExists(err) {
+		t.Errorf("duplicate name: want AlreadyExists, got %v", err)
+	}
+
 	if _, err := m.Kubeconfig(c.ID); err == nil || !strings.Contains(err.Error(), "no data plane") {
 		t.Errorf("Kubeconfig without data plane: want failure, got %v", err)
 	}
@@ -130,5 +138,47 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 
 	if err := dst.Restore(ctx, []byte("{")); err == nil {
 		t.Error("Restore of a broken snapshot: want error, got nil")
+	}
+}
+
+// TestOCM_ClusterReportsAWSPlatform: the data plane of a ROSA cluster says it
+// runs on AWS in the cluster's own region.
+func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+	api.SetBaseURL(ts.URL)
+
+	m := ocm.New(config.NewOptions())
+	m.SetK8sAPI(api)
+
+	c, err := m.CreateCluster(context.Background(), ocm.ClusterInput{Name: "c1", Region: "eu-west-1"})
+	if err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	resp, err := http.Get(c.APIURL + "/apis/config.openshift.io/v1/infrastructures/cluster") //nolint:noctx // test.
+	if err != nil {
+		t.Fatalf("GET infrastructure: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var infra struct {
+		Status struct {
+			Platform       string `json:"platform"`
+			PlatformStatus struct {
+				AWS struct {
+					Region string `json:"region"`
+				} `json:"aws"`
+			} `json:"platformStatus"`
+		} `json:"status"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&infra); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if infra.Status.Platform != "AWS" || infra.Status.PlatformStatus.AWS.Region != "eu-west-1" {
+		t.Errorf("infrastructure platform %q region %q, want AWS in eu-west-1", infra.Status.Platform, infra.Status.PlatformStatus.AWS.Region)
 	}
 }

@@ -25,7 +25,10 @@ import (
 
 // defaultOCPVersion is the emulated OpenShift release (kube 1.29), matching the
 // data plane's identity singletons.
-const defaultOCPVersion = "4.16.0"
+const (
+	defaultOCPVersion = "4.16.0"
+	cloudAWS          = "aws"
+)
 
 // Cluster is a stored OCM/ROSA cluster.
 type Cluster struct {
@@ -98,6 +101,14 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// OCM cluster names are unique; a duplicate would also make a lookup by name
+	// (what `rosa` does for every command) ambiguous.
+	for _, existing := range m.clusters.SortedValues() {
+		if existing.Name == input.Name {
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "ocm: cluster name %q is already in use", input.Name)
+		}
+	}
+
 	id := idgen.GenerateID("")
 
 	version := input.Version
@@ -112,7 +123,7 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 
 	cloud := input.CloudProvider
 	if cloud == "" {
-		cloud = "aws"
+		cloud = cloudAWS
 	}
 
 	apiURL := "https://api." + input.Name + ".cloudemu.openshiftapps.com:6443"
@@ -120,6 +131,10 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 	if m.k8sAPI != nil {
 		uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
 		m.k8sUIDs[id] = uid
+
+		if cloud == cloudAWS {
+			m.k8sAPI.SetInfrastructurePlatform(uid, "AWS", input.Region)
+		}
 
 		if base := m.k8sAPI.BaseURL(); base != "" {
 			apiURL = base + "/k8s/" + uid

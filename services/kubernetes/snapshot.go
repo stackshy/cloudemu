@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -68,6 +69,9 @@ type clusterSnapshot struct {
 	// OpenShift, or its *.openshift.io stores are skipped as unknown. Older
 	// snapshots lack it and restore as Kubernetes, which is what they were.
 	Flavor Flavor `json:"flavor,omitempty"`
+	// OAuthTokens maps each minted OAuth access token to its user, so a client
+	// that ran `oc login` still resolves to that user after a restore.
+	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -136,6 +140,7 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		NextPodIP:     s.nextPodIP,
 		ServerVersion: &serverVersion,
 		Flavor:        s.flavor,
+		OAuthTokens:   maps.Clone(s.oauthTokens),
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -259,6 +264,12 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	if cs.NextPodIP != 0 {
 		st.nextPodIP = cs.NextPodIP
 	}
+
+	maps.Copy(st.oauthTokens, cs.OAuthTokens)
+
+	// A snapshot saved before Projects were kept in step with namespaces has the
+	// namespaces but no Project objects; give each namespace its project.
+	st.backfillProjectsLocked()
 
 	if cs.ServerVersion != nil && cs.ServerVersion.GitVersion != "" {
 		st.serverVersion = *cs.ServerVersion

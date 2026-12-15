@@ -38,6 +38,27 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 	azurearm.WriteJSON(w, http.StatusOK, toARMCluster(cluster))
 }
 
+func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var body armOpenShiftCluster
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	upd := aro.ClusterUpdate{Tags: fromPtrTags(body.Tags)}
+	if body.Properties != nil && body.Properties.ClusterProfile != nil {
+		upd.Version = body.Properties.ClusterProfile.Version
+	}
+
+	cluster, err := h.be.UpdateCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, upd)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toARMCluster(cluster))
+}
+
 func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	cluster, err := h.be.GetCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {

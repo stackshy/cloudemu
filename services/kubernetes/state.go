@@ -271,6 +271,7 @@ func newClusterState(
 	// cluster always has (ClusterVersion "version", Infrastructure "cluster").
 	if flavor == FlavorOpenShift {
 		s.seedOpenShiftSingletonsLocked()
+		s.backfillProjectsLocked()
 	}
 
 	return s

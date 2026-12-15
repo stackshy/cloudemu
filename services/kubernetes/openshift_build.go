@@ -117,8 +117,21 @@ func (s *ClusterState) serveBuildInstantiate(w http.ResponseWriter, namespace, b
 
 	version, _, _ := unstructured.NestedInt64(bc.Object, "status", "lastVersion")
 	version++
+
+	// Never overwrite a Build that already holds the next name (one created by
+	// hand, or left over from an earlier config of the same name): take the next
+	// free number instead.
+	for {
+		if _, taken := buildStore.items[objKey(namespace, bcName+"-"+strconv.FormatInt(version, 10))]; !taken {
+			break
+		}
+
+		version++
+	}
+
 	_ = unstructured.SetNestedField(bc.Object, version, "status", "lastVersion")
 	s.stampRegistryRVLocked(bc)
+	bcStore.watch.publish(EventModified, namespace, *bc.DeepCopy())
 
 	build := newBuildFromConfig(bc, namespace, bcName, version)
 	build.SetCreationTimestamp(s.now())
@@ -159,6 +172,19 @@ func newBuildFromConfig(bc *unstructured.Unstructured, namespace, bcName string,
 	}}
 	build.SetUID(types.UID(newUID()))
 	build.SetGeneration(1)
+
+	// A Build is owned by its BuildConfig (as on a real cluster), so deleting
+	// the config garbage-collects its builds.
+	yes := true
+
+	build.SetOwnerReferences([]metav1.OwnerReference{{
+		APIVersion:         apiGroupOSBuild + "/v1",
+		Kind:               "BuildConfig",
+		Name:               bcName,
+		UID:                bc.GetUID(),
+		Controller:         &yes,
+		BlockOwnerDeletion: &yes,
+	}})
 
 	return build
 }

@@ -27,8 +27,9 @@ const (
 	FlavorOpenShift
 )
 
-// OpenShift API group names. Grouped here so the per-group registration files
-// (openshift_route.go, openshift_apps.go, …) share one authoritative set.
+// OpenShift API group names. Grouped here so the group registrations in
+// openshift_defs.go (and the per-feature handlers in the other openshift_*.go
+// files) share one authoritative set.
 const (
 	apiGroupOSApps          = "apps.openshift.io"
 	apiGroupOSAuthorization = "authorization.openshift.io"
@@ -273,8 +274,9 @@ func newClusterID() string {
 // newInfrastructureObject builds the singleton Infrastructure ("cluster") a
 // fresh OpenShift cluster reports. Shape follows a live cluster's status:
 // infrastructureName, apiServerURL, and platform. Platform is reported as None
-// (bare metal / generic) here; the ROSA/ARO control planes overwrite it with
-// AWS/Azure specifics when they provision a cloud-hosted cluster.
+// (bare metal / generic) here; the ROSA/ARO control planes set it to AWS/Azure
+// through APIServer.SetInfrastructurePlatform when they provision a
+// cloud-hosted cluster.
 func newInfrastructureObject() *unstructured.Unstructured {
 	infra := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": apiGroupOSConfig + "/v1",
@@ -299,4 +301,45 @@ func newInfrastructureObject() *unstructured.Unstructured {
 	infra.SetGeneration(1)
 
 	return infra
+}
+
+// SetInfrastructurePlatform records the cloud an OpenShift cluster runs on in its
+// config.openshift.io Infrastructure singleton, replacing the default "None".
+// The ROSA and ARO control planes call it after registering a cluster, with
+// "AWS" (and the region) or "Azure". An unknown cluster, or a cluster that is not
+// OpenShift-flavored, is a no-op.
+func (s *APIServer) SetInfrastructurePlatform(uid, platform, region string) {
+	cs := s.Lookup(uid)
+	if cs == nil {
+		return
+	}
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	st := cs.reg.getStore(apiGroupOSConfig, "v1", "infrastructures")
+	if st == nil {
+		return
+	}
+
+	infra, ok := st.items[objKey("", "cluster")]
+	if !ok {
+		return
+	}
+
+	platformStatus := map[string]any{"type": platform}
+
+	switch platform {
+	case "AWS":
+		platformStatus["aws"] = map[string]any{"region": region}
+	case "Azure":
+		platformStatus["azure"] = map[string]any{"cloudName": "AzurePublicCloud"}
+	}
+
+	_ = unstructured.SetNestedField(infra.Object, platform, "status", "platform")
+	_ = unstructured.SetNestedMap(infra.Object, platformStatus, "status", "platformStatus")
+	_ = unstructured.SetNestedField(infra.Object, platform, "spec", "platformSpec", "type")
+
+	cs.stampRegistryRVLocked(infra)
+	st.watch.publish(EventModified, "", *infra.DeepCopy())
 }

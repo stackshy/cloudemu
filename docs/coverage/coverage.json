@@ -1674,6 +1674,9 @@
       },
       {
         "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "UpdateCluster"
       }
     ],
     "providers": {

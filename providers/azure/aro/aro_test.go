@@ -2,12 +2,14 @@ package aro_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
@@ -225,5 +227,133 @@ func TestARO_SnapshotRoundTrip(t *testing.T) {
 	want := serverURLFromKubeconfig(t, src.Kubeconfig(testSub, testRG, "snap"))
 	if have := serverURLFromKubeconfig(t, dst.Kubeconfig(testSub, testRG, "snap")); have != want {
 		t.Errorf("restored kubeconfig server = %q, want %q (data-plane UID lost)", have, want)
+	}
+}
+
+// TestARO_APIServerURLIsDataPlane: `oc login $(az aro show --query
+// apiserverProfile.url -o tsv)` must reach the data plane, so with a data plane
+// wired the apiserver URL is the same server the admin kubeconfig names.
+func TestARO_APIServerURLIsDataPlane(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	api.SetBaseURL("https://127.0.0.1:4570")
+
+	m := aro.New(config.NewOptions())
+	m.SetK8sAPI(api)
+
+	c, err := m.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrUpdateCluster: %v", err)
+	}
+
+	if want := serverURLFromKubeconfig(t, m.Kubeconfig(testSub, testRG, "ocp1")); c.APIServerURL != want {
+		t.Errorf("apiserver url = %q, want the data-plane URL %q", c.APIServerURL, want)
+	}
+
+	// Without a data plane the URL stays a synthetic ARO host.
+	bare := aro.New(config.NewOptions())
+
+	c2, err := bare.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp2", Location: "eastus",
+	})
+	if err != nil || !strings.Contains(c2.APIServerURL, "ocp2") {
+		t.Errorf("no data plane: url %q err %v, want a synthetic host naming the cluster", c2.APIServerURL, err)
+	}
+}
+
+// TestARO_UpdateSemantics: a re-PUT keeps what it does not send, location is
+// immutable, PATCH changes tags and version, and ARM names ignore case.
+func TestARO_UpdateSemantics(t *testing.T) {
+	ctx := context.Background()
+	m := aro.New(config.NewOptions())
+
+	in := aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
+		Version: "4.14.16", Tags: map[string]string{"env": "dev"},
+	}
+	if _, err := m.CreateOrUpdateCluster(ctx, in); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	// Re-PUT without a version keeps the stored one.
+	again, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
+	})
+	if err != nil || again.Version != "4.14.16" {
+		t.Fatalf("re-PUT without version: version %q err %v, want 4.14.16 kept", versionOf(again), err)
+	}
+
+	// Location is immutable, whatever the case.
+	if _, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "westus",
+	}); !cerrors.IsInvalidArgument(err) {
+		t.Errorf("PUT with a new location: want InvalidArgument, got %v", err)
+	}
+
+	if _, err := m.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "EastUS",
+	}); err != nil {
+		t.Errorf("PUT with the same location in another case: %v", err)
+	}
+
+	// PATCH: tags replaced, version changed, name and location untouched.
+	patched, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{
+		Tags: map[string]string{"env": "prod"}, Version: "4.15.2",
+	})
+	if err != nil || patched.Version != "4.15.2" || patched.Tags["env"] != "prod" || patched.Location != "eastus" {
+		t.Fatalf("UpdateCluster: %+v err %v", patched, err)
+	}
+
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "nope", aro.ClusterUpdate{}); !cerrors.IsNotFound(err) {
+		t.Errorf("UpdateCluster on a missing cluster: want NotFound, got %v", err)
+	}
+
+	// ARM resource names are case-insensitive.
+	got, err := m.GetCluster(ctx, testSub, "RG-1", "OCP1")
+	if err != nil || got.Name != "ocp1" {
+		t.Errorf("GetCluster with other case: %+v err %v, want the cluster ocp1", got, err)
+	}
+
+	if err := m.DeleteCluster(ctx, testSub, "Rg-1", "Ocp1"); err != nil {
+		t.Errorf("DeleteCluster with other case: %v", err)
+	}
+}
+
+func versionOf(c *aro.OpenShiftCluster) string {
+	if c == nil {
+		return ""
+	}
+
+	return c.Version
+}
+
+// TestARO_ClusterReportsAzurePlatform: the data plane of an ARO cluster says it
+// runs on Azure.
+func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+	api.SetBaseURL(ts.URL)
+
+	m := aro.New(config.NewOptions())
+	m.SetK8sAPI(api)
+
+	c, err := m.CreateOrUpdateCluster(context.Background(), aro.ClusterInput{
+		Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus",
+	})
+	if err != nil {
+		t.Fatalf("CreateOrUpdateCluster: %v", err)
+	}
+
+	resp, err := http.Get(c.APIServerURL + "/apis/config.openshift.io/v1/infrastructures/cluster") //nolint:noctx // test.
+	if err != nil {
+		t.Fatalf("GET infrastructure: %v", err)
+	}
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), `"platform":"Azure"`) {
+		t.Errorf("infrastructure does not report Azure: %s", body)
 	}
 }

@@ -80,6 +80,7 @@ func openshiftProjectDefs() []*resourceDef {
 		{
 			group: apiGroupOSProject, version: "v1", kind: "Project", listKind: "ProjectList",
 			plural: "projects", namespaced: false, hasStatus: true, reconcile: reconcileProject,
+			onDelete: deleteProjectNamespace,
 		},
 	}
 }
@@ -155,28 +156,15 @@ func openshiftQuotaDefs() []*resourceDef {
 	}
 }
 
-// openshiftAuthorizationDefs registers the legacy authorization.openshift.io/v1
-// Role/RoleBinding/ClusterRole/ClusterRoleBinding views (OpenShift's RBAC
-// predating rbac.authorization.k8s.io) plus RoleBindingRestriction. The
-// *Review verbs are POST-only and handled separately.
+// openshiftAuthorizationDefs registers authorization.openshift.io/v1
+// RoleBindingRestriction. The legacy Role/RoleBinding/ClusterRole/
+// ClusterRoleBinding kinds are deliberately NOT registered: their plurals match
+// rbac.authorization.k8s.io, so a client resolving the bare plural would land on
+// an empty OpenShift store and never see the RBAC objects (on a real cluster
+// they are views over the same RBAC data, not separate storage). The *Review
+// verbs are POST-only and handled separately.
 func openshiftAuthorizationDefs() []*resourceDef {
 	return []*resourceDef{
-		{
-			group: apiGroupOSAuthorization, version: "v1", kind: "Role", listKind: "RoleList",
-			plural: "roles", namespaced: true,
-		},
-		{
-			group: apiGroupOSAuthorization, version: "v1", kind: "RoleBinding", listKind: "RoleBindingList",
-			plural: "rolebindings", namespaced: true,
-		},
-		{
-			group: apiGroupOSAuthorization, version: "v1", kind: "ClusterRole", listKind: "ClusterRoleList",
-			plural: "clusterroles", namespaced: false,
-		},
-		{
-			group: apiGroupOSAuthorization, version: "v1", kind: "ClusterRoleBinding",
-			listKind: "ClusterRoleBindingList", plural: "clusterrolebindings", namespaced: false,
-		},
 		{
 			group: apiGroupOSAuthorization, version: "v1", kind: "RoleBindingRestriction",
 			listKind: "RoleBindingRestrictionList", plural: "rolebindingrestrictions", namespaced: true,

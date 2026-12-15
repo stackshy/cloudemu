@@ -28,6 +28,13 @@ import (
 const (
 	clustersPrefix = "/api/clusters_mgmt/v1/clusters"
 	tokenSuffix    = "/protocol/openid-connect/token"
+
+	// clustersMgmtRoot and accountsMgmtRoot are the whole OCM API areas the
+	// handler claims, so an OCM path it does not implement (versions,
+	// current_account, ...) gets an OCM error envelope instead of falling through
+	// to the S3 handler's NoSuchBucket XML.
+	clustersMgmtRoot = "/api/clusters_mgmt/"
+	accountsMgmtRoot = "/api/accounts_mgmt/"
 )
 
 // Backend is the OCM surface the handler needs. *ocm.Mock satisfies it.
@@ -53,7 +60,7 @@ func New(be Backend) *Handler {
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
-	return strings.HasPrefix(p, clustersPrefix) ||
+	return strings.HasPrefix(p, clustersMgmtRoot) || strings.HasPrefix(p, accountsMgmtRoot) ||
 		(strings.HasPrefix(p, "/auth/realms/") && strings.HasSuffix(p, tokenSuffix))
 }
 
@@ -63,6 +70,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if strings.HasPrefix(p, "/auth/realms/") && strings.HasSuffix(p, tokenSuffix) {
 		h.serveToken(w, r)
+
+		return
+	}
+
+	if p != clustersPrefix && !strings.HasPrefix(p, clustersPrefix+"/") {
+		writeOCMError(w, http.StatusNotFound, "OCM path not implemented: "+p)
 
 		return
 	}

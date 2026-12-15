@@ -6,6 +6,7 @@
 // Coverage (control plane):
 //
 //	PUT    .../providers/Microsoft.RedHatOpenShift/openShiftClusters/{name}                  — Create or update cluster
+//	PATCH  .../providers/Microsoft.RedHatOpenShift/openShiftClusters/{name}                  — Update tags / version
 //	GET    .../providers/Microsoft.RedHatOpenShift/openShiftClusters/{name}                  — Get cluster
 //	DELETE .../providers/Microsoft.RedHatOpenShift/openShiftClusters/{name}                  — Delete cluster
 //	GET    .../providers/Microsoft.RedHatOpenShift/openShiftClusters                         — List in resource group
@@ -40,6 +41,7 @@ type Backend interface {
 	GetCluster(ctx context.Context, subscription, rg, name string) (*aro.OpenShiftCluster, error)
 	ListClustersByResourceGroup(ctx context.Context, subscription, rg string) []aro.OpenShiftCluster
 	ListClusters(ctx context.Context, subscription string) []aro.OpenShiftCluster
+	UpdateCluster(ctx context.Context, subscription, rg, name string, upd aro.ClusterUpdate) (*aro.OpenShiftCluster, error)
 	DeleteCluster(ctx context.Context, subscription, rg, name string) error
 	Kubeconfig(subscription, rg, name string) []byte
 }
@@ -127,6 +129,8 @@ func (h *Handler) serveCluster(w http.ResponseWriter, r *http.Request, rp *azure
 	switch r.Method {
 	case http.MethodPut:
 		h.createOrUpdateCluster(w, r, rp)
+	case http.MethodPatch:
+		h.updateCluster(w, r, rp)
 	case http.MethodGet:
 		h.getCluster(w, r, rp)
 	case http.MethodDelete:

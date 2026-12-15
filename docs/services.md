@@ -2504,7 +2504,7 @@ Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulat
 | Resource | Operations |
 |----------|-----------|
 | SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`) |
-| Clusters | CreateCluster, ListClusters, DescribeCluster, DeleteCluster |
+| Clusters | CreateCluster (names are unique), ListClusters (with `search`, `page` and `size`, so `rosa`'s lookup by id or name resolves exactly one cluster), DescribeCluster, DeleteCluster |
 | Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |
 
 Operations: **6**
@@ -2513,12 +2513,12 @@ Operations: **6**
 
 | Resource | Operations |
 |----------|-----------|
-| OpenShift Clusters | CreateOrUpdateCluster, GetCluster, DeleteCluster, ListClustersByResourceGroup, ListClusters |
+| OpenShift Clusters | CreateOrUpdateCluster (a re-PUT keeps the stored version; the location cannot change), UpdateCluster (PATCH of tags and version), GetCluster, DeleteCluster, ListClustersByResourceGroup, ListClusters. Resource names are case-insensitive. `apiserverProfile.url` is the data-plane URL when one is wired |
 | Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (static kubeadmin placeholder) |
 
-Operations: **7**
+Operations: **8**
 
-An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. Vanilla EKS/AKS/GKE clusters never serve those groups.
+An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. Projects mirror namespaces (every namespace is a project, and deleting a project deletes its namespace), and RBAC objects stay on `rbac.authorization.k8s.io`. Vanilla EKS/AKS/GKE clusters never serve those groups.
 
 ### Data plane (`services/kubernetes/`)
 
@@ -4008,7 +4008,7 @@ delete) is still enforced.
 | Kubernetes: Azure AKS (control plane) | 18 |
 | Kubernetes: GCP GKE (control plane) | 26 |
 | Kubernetes: ROSA / OpenShift Cluster Manager (control plane) | 6 |
-| Kubernetes: Azure Red Hat OpenShift (control plane) | 7 |
+| Kubernetes: Azure Red Hat OpenShift (control plane) | 8 |
 | Kubernetes: data plane (30 resources, most × 7 verbs incl. Watch, + /scale and /status subresources) | 249 |
 | Resource Discovery (engine + AWS + Azure + GCP handlers) | 26 |
 | Generative AI: AWS Bedrock (control plane + runtime) | 65 |
@@ -4034,7 +4034,7 @@ delete) is still enforced.
 | Data Integration: AWS Glue | 299 |
 | Threat Detection: Amazon GuardDuty | 87 |
 | Streaming: Amazon MSK | 59 |
-| **Grand Total** | **2858** (+257 optional) |
+| **Grand Total** | **2859** (+257 optional) |
 
 Optional operations are capabilities a driver may implement but is not required
 to; see the sections marked "optional capability". They are counted separately

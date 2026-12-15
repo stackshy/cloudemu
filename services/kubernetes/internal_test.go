@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 )
@@ -286,5 +289,46 @@ func TestWriteHelpers_StatusShapes(t *testing.T) {
 				t.Fatalf("body missing Status envelope: %s", body)
 			}
 		})
+	}
+}
+
+// TestStartBuildPublishesBuildConfigUpdate: `oc start-build` bumps the
+// BuildConfig's status.lastVersion, so a watcher on buildconfigs must see a
+// MODIFIED event (it already sees the new Build's ADDED).
+func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
+	api := NewAPIServer()
+	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+
+	base := ts.URL + "/k8s/" + uid + "/apis/build.openshift.io/v1/namespaces/default"
+
+	post := func(path, body string) {
+		t.Helper()
+
+		resp, err := http.Post(base+path, "application/json", strings.NewReader(body)) //nolint:noctx // test.
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+
+		resp.Body.Close()
+	}
+
+	post("/buildconfigs", `{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`)
+
+	sub := cs.reg.getStore(apiGroupOSBuild, "v1", "buildconfigs").watch.subscribe("default")
+
+	defer close(sub.done)
+
+	post("/buildconfigs/api/instantiate", `{}`)
+
+	select {
+	case ev := <-sub.ch:
+		if ev.Type != EventModified {
+			t.Errorf("buildconfig event = %s, want MODIFIED", ev.Type)
+		}
+	case <-time.After(time.Second):
+		t.Error("no MODIFIED event for the BuildConfig after start-build")
 	}
 }

@@ -173,8 +173,9 @@ const maxOAuthBodyBytes = 1 << 20
 // oc's PKCE flow uses). The request's Basic auth is the CLIENT
 // (openshift-challenging-client), not the user — the user identity rides on the
 // `code`, which redirectWithCode set to a user-bound token minted at authorize.
-// So the code is looked up to recover the user and returned as the access token;
-// only when there is no resolvable code does it fall back to minting a fresh one.
+// So the code is looked up to recover the user and returned as the access token.
+// For an authorization_code grant a missing or unknown code is an error; other
+// grant types fall back to minting a token for the default user.
 func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
 	// The endpoint is unauthenticated, so cap the urlencoded body before
 	// ParseForm buffers it (same bound as the authorization reviews).
@@ -191,7 +192,27 @@ func (s *ClusterState) serveOAuthToken(w http.ResponseWriter, r *http.Request) {
 	code := r.Form.Get("code")
 
 	token := code
-	if token == "" || s.userForToken(token) == "" {
+
+	if r.Form.Get("grant_type") == "authorization_code" {
+		// The code is the user-bound token the authorize step issued. One the
+		// server never issued is invalid_grant, as in real OAuth.
+		switch {
+		case code == "":
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "invalid_request", "error_description": "the code parameter is required",
+			})
+
+			return
+		case s.userForToken(code) == "":
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error": "invalid_grant", "error_description": "the authorization code is invalid or expired",
+			})
+
+			return
+		}
+	} else if token == "" || s.userForToken(token) == "" {
+		// Other grant types are not authenticated by an earlier step; keep the
+		// emulator's open behavior and mint a token for the default user.
 		token = s.mintOAuthToken(oauthDefaultUser)
 	}
 
@@ -268,7 +289,10 @@ func (s *ClusterState) mintOAuthToken(user string) string {
 	if st := s.reg.getStore(apiGroupOSUser, "v1", "users"); st != nil {
 		key := objKey("", user)
 		if _, exists := st.items[key]; !exists {
-			st.items[key] = newUserObject(user)
+			u := newUserObject(user)
+			s.stampRegistryRVLocked(u)
+			st.items[key] = u
+			st.watch.publish(EventAdded, "", *u.DeepCopy())
 		}
 	}
 

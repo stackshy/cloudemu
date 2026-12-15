@@ -10,6 +10,7 @@ package aro
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,6 +61,13 @@ type ClusterInput struct {
 	Tags          map[string]string
 }
 
+// ClusterUpdate is the PATCH payload: a nil Tags map and an empty Version leave
+// that field unchanged.
+type ClusterUpdate struct {
+	Tags    map[string]string
+	Version string
+}
+
 // Mock is the ARO control-plane emulator.
 type Mock struct {
 	mu sync.RWMutex
@@ -95,7 +103,9 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 }
 
 func clusterKey(subscription, rg, name string) string {
-	return subscription + "/" + rg + "/" + name
+	// ARM resource names are case-insensitive, so the key ignores case; the
+	// stored cluster keeps the casing it was created with.
+	return strings.ToLower(subscription + "/" + rg + "/" + name)
 }
 
 // ClusterResourceID returns the ARM resource ID for an ARO cluster.
@@ -139,8 +149,25 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	defer m.mu.Unlock()
 
 	key := clusterKey(input.Subscription, input.ResourceGroup, input.Name)
+	existing, found := m.clusters.Get(key)
 
-	version := input.Version
+	// Re-PUT semantics: what the request omits keeps its stored value, and the
+	// location cannot change (ARM rejects it as PropertyChangeNotAllowed).
+	version, location := input.Version, input.Location
+
+	if found {
+		if location != "" && !strings.EqualFold(location, existing.Location) {
+			return nil, cerrors.Newf(cerrors.InvalidArgument,
+				"aro: changing property 'location' is not allowed (%s -> %s)", existing.Location, location)
+		}
+
+		if version == "" {
+			version = existing.Version
+		}
+
+		location = existing.Location
+	}
+
 	if version == "" {
 		version = defaultOCPVersion
 	}
@@ -151,28 +178,72 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 		if _, ok := m.k8sUIDs[key]; !ok {
 			uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
 			m.k8sUIDs[key] = uid
+
+			m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)
 		}
 	}
 
-	existing, found := m.clusters.Get(key)
-	created := m.now()
+	name, rg, sub, created := input.Name, input.ResourceGroup, input.Subscription, m.now()
 
 	if found {
-		created = existing.CreatedAt
+		name, rg, sub, created = existing.Name, existing.ResourceGroup, existing.Subscription, existing.CreatedAt
 	}
 
 	cluster := OpenShiftCluster{
-		ID:                ClusterResourceID(input.Subscription, input.ResourceGroup, input.Name),
-		Name:              input.Name,
-		ResourceGroup:     input.ResourceGroup,
-		Subscription:      input.Subscription,
-		Location:          input.Location,
+		ID:                ClusterResourceID(sub, rg, name),
+		Name:              name,
+		ResourceGroup:     rg,
+		Subscription:      sub,
+		Location:          location,
 		ProvisioningState: "Succeeded",
 		Version:           version,
-		ConsoleURL:        fmt.Sprintf("https://console-openshift-console.apps.%s.%s/", input.Name, aroAppsDomain),
-		APIServerURL:      fmt.Sprintf("https://api.%s.%s:6443/", input.Name, aroAppsDomain),
+		ConsoleURL:        fmt.Sprintf("https://console-openshift-console.apps.%s.%s/", name, aroAppsDomain),
+		APIServerURL:      m.apiServerURL(key, name),
 		Tags:              copyTags(input.Tags),
 		CreatedAt:         created,
+	}
+
+	m.clusters.Set(key, cluster)
+
+	out := cluster
+
+	return &out, nil
+}
+
+// apiServerURL is the URL `oc login` should use: the data-plane endpoint when
+// one is wired (the same server the admin kubeconfig names), else a synthetic
+// ARO host. The caller holds m.mu.
+func (m *Mock) apiServerURL(key, name string) string {
+	if m.k8sAPI != nil {
+		if uid, ok := m.k8sUIDs[key]; ok {
+			if base := m.k8sAPI.BaseURL(); base != "" {
+				return base + "/k8s/" + uid
+			}
+		}
+	}
+
+	return fmt.Sprintf("https://api.%s.%s:6443/", name, aroAppsDomain)
+}
+
+// UpdateCluster applies a PATCH: tags are replaced when given and the version
+// changes when given. An unknown cluster is NotFound.
+func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	key := clusterKey(subscription, rg, name)
+
+	cluster, ok := m.clusters.Get(key)
+	if !ok {
+		return nil, cerrors.Newf(cerrors.NotFound, "aro: cluster not found: %s", name)
+	}
+
+	if upd.Tags != nil {
+		cluster.Tags = copyTags(upd.Tags)
+	}
+
+	if upd.Version != "" {
+		cluster.Version = upd.Version
 	}
 
 	m.clusters.Set(key, cluster)

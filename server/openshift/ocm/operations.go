@@ -72,17 +72,48 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, id string) 
 	writeJSON(w, http.StatusOK, toOCMCluster(cluster))
 }
 
-func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
-	clusters := h.be.ListClusters(r.Context())
+// defaultListSize is the page size OCM uses when the caller sends none.
+const defaultListSize = 100
 
-	items := make([]ocmCluster, 0, len(clusters))
-	for i := range clusters {
-		items = append(items, toOCMCluster(&clusters[i]))
+func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	match, err := parseSearch(q.Get("search"))
+	if err != nil {
+		writeOCMError(w, http.StatusBadRequest, err.Error())
+
+		return
 	}
 
+	all := h.be.ListClusters(r.Context())
+	matched := make([]ocmCluster, 0, len(all))
+
+	for i := range all {
+		if match(&all[i]) {
+			matched = append(matched, toOCMCluster(&all[i]))
+		}
+	}
+
+	page := queryPositiveInt(q.Get("page"), 1)
+	size := queryPositiveInt(q.Get("size"), defaultListSize)
+
+	start := min((page-1)*size, len(matched))
+	end := min(start+size, len(matched))
+	items := matched[start:end]
+
 	writeJSON(w, http.StatusOK, ocmClusterList{
-		Kind: "ClusterList", Page: 1, Size: len(items), Total: len(items), Items: items,
+		Kind: "ClusterList", Page: page, Size: len(items), Total: len(matched), Items: items,
 	})
+}
+
+// queryPositiveInt parses a positive integer query value, else returns def.
+func queryPositiveInt(v string, def int) int {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return def
+	}
+
+	return n
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, id string) {
@@ -143,6 +174,8 @@ func writeCErr(w http.ResponseWriter, err error) {
 		status = http.StatusNotFound
 	case cerrors.IsInvalidArgument(err):
 		status = http.StatusBadRequest
+	case cerrors.IsAlreadyExists(err):
+		status = http.StatusConflict
 	}
 
 	writeOCMError(w, status, err.Error())

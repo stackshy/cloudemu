@@ -126,3 +126,70 @@ func newProjectObject(name, displayName, description string) *unstructured.Unstr
 
 	return proj
 }
+
+// syncProjectLocked gives namespace name its Project when this is an OpenShift
+// cluster and the Project is missing. On OpenShift a Project is the view of a
+// Namespace, so every namespace has one. Callers hold s.mu.
+func (s *ClusterState) syncProjectLocked(name string) {
+	if s.flavor != FlavorOpenShift {
+		return
+	}
+
+	st := s.reg.getStore(apiGroupOSProject, "v1", "projects")
+	if st == nil {
+		return
+	}
+
+	if _, exists := st.items[objKey("", name)]; exists {
+		return
+	}
+
+	proj := newProjectObject(name, "", "")
+	proj.SetCreationTimestamp(s.now())
+	reconcileProject(s, proj)
+	s.stampRegistryRVLocked(proj)
+	st.items[objKey("", name)] = proj
+	st.watch.publish(EventAdded, "", *proj.DeepCopy())
+}
+
+// removeProjectLocked drops the Project of a deleted namespace. Callers hold
+// s.mu. A project that is already gone (the delete started from the project)
+// is a no-op.
+func (s *ClusterState) removeProjectLocked(name string) {
+	if s.flavor != FlavorOpenShift {
+		return
+	}
+
+	st := s.reg.getStore(apiGroupOSProject, "v1", "projects")
+	if st == nil {
+		return
+	}
+
+	proj, ok := st.items[objKey("", name)]
+	if !ok {
+		return
+	}
+
+	delete(st.items, objKey("", name))
+	s.stampRegistryRVLocked(proj)
+	st.watch.publish(EventDeleted, "", *proj.DeepCopy())
+}
+
+// backfillProjectsLocked creates the missing Project of every namespace. It runs
+// at bootstrap (for the system namespaces) and after a restore, so a snapshot
+// saved before projects were kept in step with namespaces still lists them.
+func (s *ClusterState) backfillProjectsLocked() {
+	for name := range s.namespaces {
+		s.syncProjectLocked(name)
+	}
+}
+
+// deleteProjectNamespace is the Project onDelete hook: deleting a project
+// deletes its namespace and everything in it, as on a real cluster. The project
+// is already out of its store, so the namespace delete's own project cleanup
+// finds nothing to do. Runs under s.mu.
+func deleteProjectNamespace(s *ClusterState, obj *unstructured.Unstructured) {
+	if ns, ok := s.namespaces[obj.GetName()]; ok {
+		s.deleteNamespaceLocked(ns)
+	}
+}

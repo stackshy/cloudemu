@@ -150,3 +150,44 @@ func serverURL(t *testing.T, kubeconfig []byte) string {
 
 	return ""
 }
+
+// TestAROHandler_PatchAndImmutableLocation: PATCH updates tags and version,
+// a PUT that moves the location is refused, and the resource names in the URL
+// are case-insensitive.
+func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
+	arm := httptest.NewServer(aroserver.New(aroprovider.New(config.NewOptions())))
+	t.Cleanup(arm.Close)
+
+	const path = "/subscriptions/sub-1/resourceGroups/rg-1/providers/" +
+		"Microsoft.RedHatOpenShift/openShiftClusters/ocp1?api-version=2023-09-04"
+
+	if r := do(t, http.MethodPut, arm.URL+path,
+		`{"location":"eastus","tags":{"env":"dev"},"properties":{"clusterProfile":{"version":"4.14.16"}}}`); r.status != http.StatusOK {
+		t.Fatalf("PUT: status %d\n%s", r.status, r.body)
+	}
+
+	patch := do(t, http.MethodPatch, arm.URL+path,
+		`{"tags":{"env":"prod"},"properties":{"clusterProfile":{"version":"4.15.2"}}}`)
+	if patch.status != http.StatusOK {
+		t.Fatalf("PATCH: status %d, want 200\n%s", patch.status, patch.body)
+	}
+
+	for _, want := range []string{`"env":"prod"`, `"version":"4.15.2"`, `"location":"eastus"`} {
+		if !strings.Contains(patch.body, want) {
+			t.Errorf("PATCH response lacks %s\n%s", want, patch.body)
+		}
+	}
+
+	if r := do(t, http.MethodPut, arm.URL+path, `{"location":"westus"}`); r.status != http.StatusBadRequest {
+		t.Errorf("PUT moving location: status %d, want 400\n%s", r.status, r.body)
+	}
+
+	if r := do(t, http.MethodPatch, strings.Replace(arm.URL+path, "ocp1", "missing", 1), `{}`); r.status != http.StatusNotFound {
+		t.Errorf("PATCH missing cluster: status %d, want 404", r.status)
+	}
+
+	upper := strings.Replace(strings.Replace(arm.URL+path, "rg-1", "RG-1", 1), "ocp1", "OCP1", 1)
+	if r := do(t, http.MethodGet, upper, ""); r.status != http.StatusOK {
+		t.Errorf("GET with upper-case names: status %d, want 200\n%s", r.status, r.body)
+	}
+}

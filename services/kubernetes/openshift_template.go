@@ -3,7 +3,10 @@ package kubernetes
 import (
 	"crypto/rand"
 	"encoding/json"
+	"fmt"
+	"maps"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -50,6 +53,8 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 
 			return
 		}
+
+		stampTemplateLabels(tmpl, substituted)
 
 		tmpl["objects"] = substituted
 	}
@@ -98,33 +103,119 @@ func resolveTemplateParameters(tmpl map[string]any) map[string]string {
 	return values
 }
 
-// substituteTemplateObjects replaces ${{PARAM}} (unquoted, for numeric/bool
-// fields) then ${PARAM} (string) across each object's JSON. Two passes over the
-// marshaled form keep it type-agnostic without walking the object tree.
+// templateRefRe matches a whole-string ${{PARAM}} reference.
+var templateRefRe = regexp.MustCompile(`^\$\{\{([A-Za-z0-9_]+)\}\}$`)
+
+// substituteTemplateObjects replaces ${PARAM} and ${{PARAM}} references in each
+// object by walking the decoded tree, never the marshaled text, so a parameter
+// value holding quotes, backslashes or JSON can neither break the document nor
+// add fields. A string that is exactly ${{PARAM}} becomes the value parsed as
+// JSON (a number, bool, list...), which is the point of the double-brace form;
+// every other reference is replaced inside the string as text.
 func substituteTemplateObjects(objs []any, values map[string]string) ([]any, error) {
 	out := make([]any, 0, len(objs))
 
 	for _, obj := range objs {
-		b, err := json.Marshal(obj)
+		v, err := substituteTemplateValue(obj, values)
 		if err != nil {
 			return nil, err
 		}
 
-		text := string(b)
-		for name, value := range values {
-			text = strings.ReplaceAll(text, "${{"+name+"}}", value)
-			text = strings.ReplaceAll(text, "${"+name+"}", value)
-		}
-
-		var decoded any
-		if err := json.Unmarshal([]byte(text), &decoded); err != nil {
-			return nil, err
-		}
-
-		out = append(out, decoded)
+		out = append(out, v)
 	}
 
 	return out, nil
+}
+
+func substituteTemplateValue(v any, values map[string]string) (any, error) {
+	switch t := v.(type) {
+	case string:
+		return substituteTemplateString(t, values)
+	case []any:
+		out := make([]any, len(t))
+
+		for i, e := range t {
+			sub, err := substituteTemplateValue(e, values)
+			if err != nil {
+				return nil, err
+			}
+
+			out[i] = sub
+		}
+
+		return out, nil
+	case map[string]any:
+		out := make(map[string]any, len(t))
+
+		for k, e := range t {
+			sub, err := substituteTemplateValue(e, values)
+			if err != nil {
+				return nil, err
+			}
+
+			out[replaceTemplateText(k, values)] = sub
+		}
+
+		return out, nil
+	default:
+		return v, nil
+	}
+}
+
+func substituteTemplateString(s string, values map[string]string) (any, error) {
+	if m := templateRefRe.FindStringSubmatch(s); m != nil {
+		if raw, ok := values[m[1]]; ok {
+			var typed any
+			if err := json.Unmarshal([]byte(raw), &typed); err != nil {
+				return nil, fmt.Errorf("parameter %s is used as ${{%s}} but its value is not valid JSON: %w", m[1], m[1], err)
+			}
+
+			return typed, nil
+		}
+	}
+
+	return replaceTemplateText(s, values), nil
+}
+
+// replaceTemplateText replaces ${{PARAM}} then ${PARAM} inside s as plain text.
+func replaceTemplateText(s string, values map[string]string) string {
+	for name, value := range values {
+		s = strings.ReplaceAll(s, "${{"+name+"}}", value)
+		s = strings.ReplaceAll(s, "${"+name+"}", value)
+	}
+
+	return s
+}
+
+// stampTemplateLabels adds the template's top-level labels to every object's
+// metadata.labels (a template label wins over an object's own on conflict), as
+// `oc process` does.
+func stampTemplateLabels(tmpl map[string]any, objs []any) {
+	labels, _ := tmpl["labels"].(map[string]any)
+	if len(labels) == 0 {
+		return
+	}
+
+	for _, o := range objs {
+		obj, ok := o.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		meta, _ := obj["metadata"].(map[string]any)
+		if meta == nil {
+			meta = map[string]any{}
+			obj["metadata"] = meta
+		}
+
+		own, _ := meta["labels"].(map[string]any)
+		if own == nil {
+			own = map[string]any{}
+			meta["labels"] = own
+		}
+
+		maps.Copy(own, labels)
+	}
 }
 
 // genFromExpression expands an OpenShift parameter `from` pseudo-regex — a

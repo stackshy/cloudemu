@@ -858,9 +858,43 @@ func TestOpenShift_OAuthTokenBodyCapped(t *testing.T) {
 		t.Errorf("oversized token body: status %d body %v, want 400 invalid_request", code, out)
 	}
 
+	// A code the server never issued is invalid_grant, as in real OAuth, rather
+	// than a fresh token for the default user.
 	code, out = post("grant_type=authorization_code&code=unknown")
+	if code != http.StatusBadRequest || out["error"] != "invalid_grant" {
+		t.Errorf("unknown code: status %d body %v, want 400 invalid_grant", code, out)
+	}
+
+	code, out = post("grant_type=authorization_code")
+	if code != http.StatusBadRequest || out["error"] != "invalid_request" {
+		t.Errorf("missing code: status %d body %v, want 400 invalid_request", code, out)
+	}
+
+	// A code the authorize step issued exchanges for a Bearer token bound to
+	// the user who authenticated.
+	noRedirect := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	}}
+
+	req, _ := http.NewRequest(http.MethodGet, base+"/oauth/authorize?client_id=openshift-challenging-client&response_type=code&redirect_uri="+
+		url.QueryEscape(base+"/oauth/token/implicit"), nil)
+	req.SetBasicAuth("alice", "any-password")
+
+	ar, err := noRedirect.Do(req)
+	if err != nil {
+		t.Fatalf("authorize (code): %v", err)
+	}
+
+	ar.Body.Close()
+
+	loc, err := url.Parse(ar.Header.Get("Location"))
+	if err != nil || loc.Query().Get("code") == "" {
+		t.Fatalf("authorize did not return a code: status %d Location %q", ar.StatusCode, ar.Header.Get("Location"))
+	}
+
+	code, out = post("grant_type=authorization_code&code=" + url.QueryEscape(loc.Query().Get("code")))
 	if code != http.StatusOK || out["token_type"] != "Bearer" || out["access_token"] == "" {
-		t.Errorf("normal token body: status %d body %v, want 200 with a Bearer token", code, out)
+		t.Errorf("valid code: status %d body %v, want 200 with a Bearer token", code, out)
 	}
 }
 
@@ -983,4 +1017,418 @@ func hasResource(res []struct {
 	}
 
 	return false
+}
+
+// TestOpenShift_NoRBACShadowing proves authorization.openshift.io does not
+// register roles/rolebindings/clusterroles/clusterrolebindings. Those plurals
+// match rbac.authorization.k8s.io, so a client that resolves the bare plural to
+// the OpenShift group would read an empty store: `kubectl create rolebinding`
+// would succeed and `kubectl get rolebindings` would show nothing.
+func TestOpenShift_NoRBACShadowing(t *testing.T) {
+	base := openshiftBase(t)
+
+	rb := []byte(`{"apiVersion":"rbac.authorization.k8s.io/v1","kind":"RoleBinding",` +
+		`"metadata":{"name":"rb1","namespace":"default"},` +
+		`"roleRef":{"apiGroup":"rbac.authorization.k8s.io","kind":"ClusterRole","name":"view"},` +
+		`"subjects":[{"kind":"User","name":"bob","apiGroup":"rbac.authorization.k8s.io"}]}`)
+
+	create := mustDo(t, http.MethodPost, base+"/apis/rbac.authorization.k8s.io/v1/namespaces/default/rolebindings", rb)
+	defer create.Body.Close()
+
+	if create.StatusCode != http.StatusCreated {
+		t.Fatalf("create RoleBinding via rbac/v1: status %d, want 201", create.StatusCode)
+	}
+
+	resp := mustDo(t, http.MethodGet, base+"/apis/authorization.openshift.io/v1", nil)
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("authorization.openshift.io/v1 discovery: status %d, want 200", resp.StatusCode)
+	}
+
+	var list struct {
+		Resources []struct {
+			Name string `json:"name"`
+		} `json:"resources"`
+	}
+
+	mustDecode(t, resp.Body, &list)
+
+	shadow := map[string]bool{"roles": true, "rolebindings": true, "clusterroles": true, "clusterrolebindings": true}
+	haveRestriction := false
+
+	for _, r := range list.Resources {
+		if shadow[r.Name] {
+			t.Errorf("authorization.openshift.io/v1 registers %q, which shadows rbac.authorization.k8s.io", r.Name)
+		}
+
+		if r.Name == "rolebindingrestrictions" {
+			haveRestriction = true
+		}
+	}
+
+	if !haveRestriction {
+		t.Error("authorization.openshift.io/v1 lost rolebindingrestrictions")
+	}
+}
+
+// processTemplate posts a Template to processedtemplates and returns the
+// decoded response (objects as generic maps) and the HTTP status.
+func processTemplate(t *testing.T, base, tmpl string) (map[string]any, int) {
+	t.Helper()
+
+	resp := mustDo(t, http.MethodPost,
+		base+"/apis/template.openshift.io/v1/namespaces/default/processedtemplates", []byte(tmpl))
+	defer resp.Body.Close()
+
+	var out map[string]any
+
+	mustDecode(t, resp.Body, &out)
+
+	return out, resp.StatusCode
+}
+
+// TestOpenShift_ProcessTemplateTypedAndSafeSubstitution pins three behaviours of
+// `oc process`: ${{PARAM}} yields a non-string value (a number or bool, so
+// `replicas: ${{REPLICAS}}` is a number), a parameter value holding quotes or
+// backslashes (a generated password) stays one string and cannot break or
+// inject into the JSON, and template-level labels are stamped on every object.
+func TestOpenShift_ProcessTemplateTypedAndSafeSubstitution(t *testing.T) {
+	base := openshiftBase(t)
+
+	const evil = `x","injected":"1`
+
+	tmpl := `{
+		"apiVersion":"template.openshift.io/v1","kind":"Template","metadata":{"name":"t"},
+		"labels":{"template":"t","app":"demo"},
+		"parameters":[
+			{"name":"REPLICAS","value":"3"},
+			{"name":"PAUSED","value":"true"},
+			{"name":"PASSWORD","value":"p\"w\\d"},
+			{"name":"EVIL","value":"x\",\"injected\":\"1"},
+			{"name":"NAME","value":"web"}
+		],
+		"objects":[
+			{"apiVersion":"apps/v1","kind":"Deployment",
+			 "metadata":{"name":"${NAME}","labels":{"own":"keep","app":"old"}},
+			 "spec":{"replicas":"${{REPLICAS}}","paused":"${{PAUSED}}"},
+			 "data":{"pw":"${PASSWORD}","evil":"${EVIL}","joined":"pre-${NAME}-post","numText":"n=${{REPLICAS}}"}}
+		]
+	}`
+
+	out, status := processTemplate(t, base, tmpl)
+	if status != http.StatusOK {
+		t.Fatalf("processedtemplates: status %d, want 200: %v", status, out)
+	}
+
+	objs, _ := out["objects"].([]any)
+	if len(objs) != 1 {
+		t.Fatalf("objects = %v, want 1", out["objects"])
+	}
+
+	obj, _ := objs[0].(map[string]any)
+	spec, _ := obj["spec"].(map[string]any)
+	data, _ := obj["data"].(map[string]any)
+	meta, _ := obj["metadata"].(map[string]any)
+	labels, _ := meta["labels"].(map[string]any)
+
+	if got, ok := spec["replicas"].(float64); !ok || got != 3 {
+		t.Errorf("${{REPLICAS}} = %#v, want the number 3", spec["replicas"])
+	}
+
+	if got, ok := spec["paused"].(bool); !ok || !got {
+		t.Errorf("${{PAUSED}} = %#v, want the bool true", spec["paused"])
+	}
+
+	if data["pw"] != `p"w\d` {
+		t.Errorf("${PASSWORD} = %#v, want the literal p\"w\\d", data["pw"])
+	}
+
+	if data["evil"] != evil {
+		t.Errorf("${EVIL} = %#v, want it kept as one string %q", data["evil"], evil)
+	}
+
+	if _, injected := data["injected"]; injected {
+		t.Error("a crafted parameter value injected a field into the object")
+	}
+
+	if data["joined"] != "pre-web-post" || data["numText"] != "n=3" {
+		t.Errorf("embedded refs = %#v / %#v, want pre-web-post / n=3", data["joined"], data["numText"])
+	}
+
+	if labels["template"] != "t" || labels["app"] != "demo" || labels["own"] != "keep" {
+		t.Errorf("labels = %#v, want template=t app=demo (template wins) and own=keep", labels)
+	}
+}
+
+// TestOpenShift_ProcessTemplateBadJSONParam: a ${{}} parameter whose value is
+// not valid JSON cannot become a typed value, so the request is a 400 rather
+// than silently producing a string.
+func TestOpenShift_ProcessTemplateBadJSONParam(t *testing.T) {
+	base := openshiftBase(t)
+
+	_, status := processTemplate(t, base, `{
+		"apiVersion":"template.openshift.io/v1","kind":"Template","metadata":{"name":"t"},
+		"parameters":[{"name":"N","value":"not json"}],
+		"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"c"},"data":{"n":"${{N}}"}}]
+	}`)
+	if status != http.StatusBadRequest {
+		t.Errorf("non-JSON ${{N}} value: status %d, want 400", status)
+	}
+}
+
+// projectStatus returns the HTTP status of GET projects/<name>.
+func projectStatus(t *testing.T, base, name string) int {
+	t.Helper()
+
+	resp := mustDo(t, http.MethodGet, base+"/apis/project.openshift.io/v1/projects/"+name, nil)
+	defer resp.Body.Close()
+
+	return resp.StatusCode
+}
+
+// TestOpenShift_ProjectsBackedByNamespaces: on OpenShift a Project is the view
+// of a Namespace. The system namespaces are projects on a fresh cluster, a new
+// namespace becomes a project, a deleted namespace removes its project, and
+// deleting a project deletes the namespace with everything in it.
+func TestOpenShift_ProjectsBackedByNamespaces(t *testing.T) {
+	base := openshiftBase(t)
+
+	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
+		if got := projectStatus(t, base, name); got != http.StatusOK {
+			t.Errorf("GET projects/%s on a fresh cluster: status %d, want 200", name, got)
+		}
+	}
+
+	// kubectl create ns foo -> project foo.
+	ns := []byte(`{"apiVersion":"v1","kind":"Namespace","metadata":{"name":"foo"}}`)
+
+	create := mustDo(t, http.MethodPost, base+"/api/v1/namespaces", ns)
+	create.Body.Close()
+
+	if create.StatusCode != http.StatusCreated {
+		t.Fatalf("create namespace foo: status %d, want 201", create.StatusCode)
+	}
+
+	if got := projectStatus(t, base, "foo"); got != http.StatusOK {
+		t.Errorf("namespace foo created, GET projects/foo: status %d, want 200", got)
+	}
+
+	// kubectl delete ns foo -> project foo gone.
+	del := mustDo(t, http.MethodDelete, base+"/api/v1/namespaces/foo", nil)
+	del.Body.Close()
+
+	if got := projectStatus(t, base, "foo"); got != http.StatusNotFound {
+		t.Errorf("namespace foo deleted, GET projects/foo: status %d, want 404", got)
+	}
+
+	// oc new-project bar, put a ConfigMap in it, then oc delete project bar.
+	pr := mustDo(t, http.MethodPost, base+"/apis/project.openshift.io/v1/projectrequests",
+		[]byte(`{"apiVersion":"project.openshift.io/v1","kind":"ProjectRequest","metadata":{"name":"bar"}}`))
+	pr.Body.Close()
+
+	if pr.StatusCode != http.StatusCreated {
+		t.Fatalf("projectrequest bar: status %d, want 201", pr.StatusCode)
+	}
+
+	cm := mustDo(t, http.MethodPost, base+"/api/v1/namespaces/bar/configmaps",
+		[]byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"cm"},"data":{"k":"v"}}`))
+	cm.Body.Close()
+
+	if cm.StatusCode != http.StatusCreated {
+		t.Fatalf("create configmap in bar: status %d, want 201", cm.StatusCode)
+	}
+
+	dp := mustDo(t, http.MethodDelete, base+"/apis/project.openshift.io/v1/projects/bar", nil)
+	dp.Body.Close()
+
+	if dp.StatusCode != http.StatusOK {
+		t.Fatalf("delete project bar: status %d, want 200", dp.StatusCode)
+	}
+
+	for _, p := range []string{"/api/v1/namespaces/bar", "/api/v1/namespaces/bar/configmaps/cm"} {
+		g := mustDo(t, http.MethodGet, base+p, nil)
+		g.Body.Close()
+
+		if g.StatusCode != http.StatusNotFound {
+			t.Errorf("project bar deleted, GET %s: status %d, want 404 (the namespace must go with it)", p, g.StatusCode)
+		}
+	}
+
+	// The project list agrees with the namespaces that exist.
+	resp := mustDo(t, http.MethodGet, base+"/apis/project.openshift.io/v1/projects", nil)
+	defer resp.Body.Close()
+
+	var list struct {
+		Items []struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"items"`
+	}
+
+	mustDecode(t, resp.Body, &list)
+
+	if len(list.Items) != 4 {
+		t.Errorf("project list has %d items, want the 4 system projects", len(list.Items))
+	}
+}
+
+// TestOpenShift_PlainKubernetesHasNoProjects: namespace sync is OpenShift only;
+// a plain cluster must not grow a project store.
+func TestOpenShift_PlainKubernetesHasNoProjects(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+
+	if got := projectStatus(t, ts.URL+"/k8s/"+uid, "default"); got != http.StatusNotFound {
+		t.Errorf("plain Kubernetes GET projects/default: status %d, want 404", got)
+	}
+}
+
+// startBuild posts a BuildConfig instantiate and returns the status and the
+// started build's name and UID.
+func startBuild(t *testing.T, base, bc string) (int, string, string) {
+	t.Helper()
+
+	resp := mustDo(t, http.MethodPost,
+		base+"/apis/build.openshift.io/v1/namespaces/default/buildconfigs/"+bc+"/instantiate", []byte(`{}`))
+	defer resp.Body.Close()
+
+	var b struct {
+		Metadata struct {
+			Name string `json:"name"`
+			UID  string `json:"uid"`
+		} `json:"metadata"`
+	}
+
+	mustDecode(t, resp.Body, &b)
+
+	return resp.StatusCode, b.Metadata.Name, b.Metadata.UID
+}
+
+// TestOpenShift_BuildsFollowTheirBuildConfig: a Build is owned by its
+// BuildConfig, so deleting the config removes its builds, and starting a build
+// never overwrites a Build that already holds the next name.
+func TestOpenShift_BuildsFollowTheirBuildConfig(t *testing.T) {
+	base := openshiftBase(t)
+	col := base + "/apis/build.openshift.io/v1/namespaces/default"
+
+	mkBC := func() {
+		t.Helper()
+
+		r := mustDo(t, http.MethodPost, col+"/buildconfigs", []byte(
+			`{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{"strategy":{"type":"Source"}}}`))
+		r.Body.Close()
+
+		if r.StatusCode != http.StatusCreated {
+			t.Fatalf("create BuildConfig: status %d, want 201", r.StatusCode)
+		}
+	}
+
+	mkBC()
+
+	status, name1, uid1 := startBuild(t, base, "api")
+	if status != http.StatusCreated || name1 != "api-1" {
+		t.Fatalf("first build: status %d name %q, want 201 api-1", status, name1)
+	}
+
+	// Deleting the BuildConfig takes its builds with it.
+	del := mustDo(t, http.MethodDelete, col+"/buildconfigs/api", nil)
+	del.Body.Close()
+
+	g := mustDo(t, http.MethodGet, col+"/builds/api-1", nil)
+	g.Body.Close()
+
+	if g.StatusCode != http.StatusNotFound {
+		t.Errorf("BuildConfig deleted, GET builds/api-1: status %d, want 404 (owned builds must be collected)", g.StatusCode)
+	}
+
+	// A recreated BuildConfig starts again at 1, as a brand new Build.
+	mkBC()
+
+	status, name2, uid2 := startBuild(t, base, "api")
+	if status != http.StatusCreated || name2 != "api-1" || uid2 == uid1 {
+		t.Errorf("rebuilt: status %d name %q uid %q (old %q), want a new Build named api-1", status, name2, uid2, uid1)
+	}
+
+	// A Build already holding the next name is never overwritten: the new
+	// build takes the next free number.
+	other := mustDo(t, http.MethodPost, col+"/builds", []byte(
+		`{"apiVersion":"build.openshift.io/v1","kind":"Build","metadata":{"name":"api-2","labels":{"keep":"me"}},"spec":{}}`))
+	other.Body.Close()
+
+	status, name3, _ := startBuild(t, base, "api")
+	if status != http.StatusCreated || name3 != "api-3" {
+		t.Errorf("third build: status %d name %q, want 201 api-3 (api-2 is taken)", status, name3)
+	}
+
+	kept := mustDo(t, http.MethodGet, col+"/builds/api-2", nil)
+	defer kept.Body.Close()
+
+	var k struct {
+		Metadata struct {
+			Labels map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+
+	mustDecode(t, kept.Body, &k)
+
+	if k.Metadata.Labels["keep"] != "me" {
+		t.Errorf("the existing api-2 build was overwritten: labels %v", k.Metadata.Labels)
+	}
+}
+
+// getInfrastructure reads infrastructures/cluster and returns its status and
+// platform spec type.
+func getInfrastructure(t *testing.T, base string) (platform, specType, awsRegion string) {
+	t.Helper()
+
+	resp := mustDo(t, http.MethodGet, base+"/apis/config.openshift.io/v1/infrastructures/cluster", nil)
+	defer resp.Body.Close()
+
+	var infra struct {
+		Spec struct {
+			PlatformSpec struct {
+				Type string `json:"type"`
+			} `json:"platformSpec"`
+		} `json:"spec"`
+		Status struct {
+			Platform       string `json:"platform"`
+			PlatformStatus struct {
+				AWS struct {
+					Region string `json:"region"`
+				} `json:"aws"`
+			} `json:"platformStatus"`
+		} `json:"status"`
+	}
+
+	mustDecode(t, resp.Body, &infra)
+
+	return infra.Status.Platform, infra.Spec.PlatformSpec.Type, infra.Status.PlatformStatus.AWS.Region
+}
+
+// TestOpenShift_SetInfrastructurePlatform: a ROSA or ARO cluster reports the
+// cloud it runs on in config.openshift.io Infrastructure, not "None".
+func TestOpenShift_SetInfrastructurePlatform(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+
+	uid, _ := api.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	base := ts.URL + "/k8s/" + uid
+
+	if p, spec, _ := getInfrastructure(t, base); p != "None" || spec != "None" {
+		t.Fatalf("fresh cluster platform = %q/%q, want None", p, spec)
+	}
+
+	api.SetInfrastructurePlatform(uid, "AWS", "eu-west-1")
+
+	if p, spec, region := getInfrastructure(t, base); p != "AWS" || spec != "AWS" || region != "eu-west-1" {
+		t.Errorf("after SetInfrastructurePlatform: platform %q spec %q region %q, want AWS/AWS/eu-west-1", p, spec, region)
+	}
+
+	// An unknown cluster is a no-op, not a panic.
+	api.SetInfrastructurePlatform("missing", "AWS", "x")
 }
