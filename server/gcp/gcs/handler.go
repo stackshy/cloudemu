@@ -318,9 +318,55 @@ func (h *Handler) serveBucketSubcollection(w http.ResponseWriter, r *http.Reques
 		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeDefaultObject})
 	case "lockRetentionPolicy":
 		h.lockRetentionPolicy(w, r, parts[1])
+	case "storageLayout":
+		h.getStorageLayout(w, r, parts[1])
 	default:
 		writeError(w, http.StatusNotFound, "notFound", "unknown sub-collection")
 	}
+}
+
+// storageLayoutResponse is the buckets.getStorageLayout response.
+type storageLayoutResponse struct {
+	Kind                  string                `json:"kind"`
+	Bucket                string                `json:"bucket"`
+	Location              string                `json:"location"`
+	LocationType          string                `json:"locationType"`
+	HierarchicalNamespace hierarchicalNamespace `json:"hierarchicalNamespace"`
+}
+
+type hierarchicalNamespace struct {
+	Enabled bool `json:"enabled"`
+}
+
+// getStorageLayout serves GET /b/{bucket}/storageLayout, which gcloud calls
+// before an upload. cloudemu buckets never have a hierarchical namespace.
+func (h *Handler) getStorageLayout(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return
+	}
+
+	buckets, err := h.bucket.ListBuckets(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	for _, b := range buckets {
+		if b.Name == name {
+			view := h.bucketView(r, b.Name, b.CreatedAt)
+			writeJSON(w, http.StatusOK, storageLayoutResponse{
+				Kind:         "storage#storageLayout",
+				Bucket:       name,
+				Location:     view.Location,
+				LocationType: view.LocationType,
+			})
+
+			return
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")
 }
 
 // serveBucketSubresource routes the deep paths: /b/{bucket}/o/{obj}[/...],
