@@ -1,8 +1,15 @@
-// Package cloudemu provides zero-cost, in-memory emulation of the AWS, Azure,
-// and GCP cloud APIs. It runs three ways: as a standalone server (the
-// cloudemu serve binary or the ghcr.io/stackshy/cloudemu Docker image) that any
-// app in any language can point at, and in-process from Go via either the
-// SDK-compat HTTP server or the typed mock API.
+// Package cloudemu is a local emulator for the AWS, Azure, GCP, OCI and
+// Kubernetes APIs that runs in memory.
+//
+// The usual way to use it is as a server: run the cloudemu serve binary or the
+// ghcr.io/stackshy/cloudemu Docker image, then point an app's existing SDK
+// clients, CLIs or Terraform at its endpoints through configuration (for
+// example AWS_ENDPOINT_URL=http://127.0.0.1:4566). The app's code does not
+// change, and no test file or import of this module is needed.
+//
+// This Go package is for the other two modes, used from Go code that imports
+// cloudemu directly: the in-process SDK-compat HTTP server and the typed Go
+// API over the in-memory backends.
 //
 // The repository is organized by role so new services and features slot into
 // predictable places:
@@ -11,9 +18,9 @@
 //     type (e.g. services/storage's storage.Bucket) plus its driver interface
 //     under services/<name>/driver.
 //
-//   - providers/{aws,azure,gcp}: in-memory backends implementing the drivers.
+//   - providers/{aws,azure,gcp,oci}: in-memory backends implementing the drivers.
 //
-//   - server/{aws,azure,gcp}: SDK-compat HTTP servers that speak each cloud's
+//   - server/{aws,azure,gcp,oci}: SDK-compat HTTP servers that speak each cloud's
 //     real wire protocol, so unmodified SDK clients drive the backends.
 //
 //   - cmd/cloudemu: the standalone "cloudemu serve" binary (also shipped as a
