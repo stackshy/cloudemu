@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"net/http"
+	"strings"
 	"sync"
 
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
@@ -32,7 +33,8 @@ type regionHolder struct {
 // caller addressed (via the SigV4 credential scope), building and caching a
 // fresh regional backend on first touch. An unsigned request, or one whose
 // scope names the default region, routes to the pre-built default entry, so the
-// single-region path is byte-identical to a non-muxed server.
+// single-region path is byte-identical to a non-muxed server. The exception is
+// an unsigned API Gateway invocation, which routes to the region of its API.
 //
 // Global services (IAM, STS, Route 53, CloudFront, Global Accelerator) need no
 // special routing: every region's provider shares the SAME global instances, so
@@ -66,15 +68,32 @@ func NewRegionMux(defaultRegion string, defaultEntry RegionEntry, build func(reg
 	return m
 }
 
-// regionOf returns the region the request addressed, defaulting to the mux's
-// default region when the request is unsigned or its scope is malformed.
+// regionOf returns the region the request addressed. A request that is unsigned
+// or has a malformed scope goes to the region of the API it invokes, or to the
+// mux's default region.
 func (m *RegionMux) regionOf(r *http.Request) string {
-	region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization"))
-	if region == "" {
-		return m.defaultRegion
+	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
+		return region
 	}
 
-	return region
+	if apiID, _, ok := strings.Cut(r.Host, ".execute-api."); ok {
+		return m.apiRegion(apiID)
+	}
+
+	return m.defaultRegion
+}
+
+// apiRegion returns the live region that owns the REST or HTTP API apiID, or
+// the default region when none does. It looks the id up instead of reading the
+// Host, because "{apiId}.execute-api.localhost" names no region.
+func (m *RegionMux) apiRegion(apiID string) string {
+	for region, p := range m.LiveProviders() {
+		if p != nil && (p.APIGatewayV2.HasAPI(apiID) || p.APIGateway.HasRestAPI(apiID)) {
+			return region
+		}
+	}
+
+	return m.defaultRegion
 }
 
 // holder returns the region's holder, creating an empty one under the map lock.
