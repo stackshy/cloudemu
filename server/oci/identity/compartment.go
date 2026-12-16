@@ -3,6 +3,7 @@ package identity
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -76,8 +77,21 @@ func (h *Handler) listCompartments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// OCI filters the listed compartments by name (case-insensitive exact
+	// match) and lifecycleState when those query parameters are present.
+	name := r.URL.Query().Get("name")
+	lifecycleState := r.URL.Query().Get("lifecycleState")
+
 	out := make([]compartmentResource, 0, len(infos))
 	for i := range infos {
+		if name != "" && !strings.EqualFold(infos[i].Name, name) {
+			continue
+		}
+
+		if lifecycleState != "" && !strings.EqualFold(infos[i].LifecycleState, lifecycleState) {
+			continue
+		}
+
 		out = append(out, toCompartmentResource(&infos[i]))
 	}
 
