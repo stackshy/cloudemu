@@ -526,11 +526,19 @@ func TestMalformedPathIsRejected(t *testing.T) {
 func TestListCompartmentsFilters(t *testing.T) {
 	ts := newServer(t)
 
+	ids := make(map[string]string)
+
 	for _, name := range []string{"alpha", "beta"} {
 		status, _, raw := call(t, ts, http.MethodPost, compartmentsPath,
 			`{"compartmentId":"`+tenancy+`","name":"`+name+`","description":"d"}`)
 		require.Equal(t, http.StatusOK, status, string(raw))
+
+		ids[name] = decode[map[string]any](t, raw)["id"].(string)
 	}
+
+	status, _, raw := call(t, ts, http.MethodPost, compartmentsPath,
+		`{"compartmentId":"`+ids["alpha"]+`","name":"gamma","description":"d"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
 
 	tests := []struct {
 		name  string
@@ -538,12 +546,15 @@ func TestListCompartmentsFilters(t *testing.T) {
 		want  []string
 	}{
 		{name: "name exact", query: "&name=alpha", want: []string{"alpha"}},
-		{name: "name case-insensitive", query: "&name=ALPHA", want: []string{"alpha"}},
+		{name: "name is exact, not case-insensitive", query: "&name=ALPHA", want: []string{}},
 		{name: "name no match", query: "&name=gamma", want: []string{}},
 		{name: "lifecycleState match", query: "&lifecycleState=ACTIVE", want: []string{"alpha", "beta"}},
 		{name: "lifecycleState no match", query: "&lifecycleState=DELETED", want: []string{}},
 		{name: "both filters", query: "&name=alpha&lifecycleState=ACTIVE", want: []string{"alpha"}},
 		{name: "both filters no match", query: "&name=alpha&lifecycleState=DELETED", want: []string{}},
+		{name: "filter before pagination", query: "&name=beta&limit=1", want: []string{"beta"}},
+		{name: "subtree filter", query: "&compartmentIdInSubtree=true&name=gamma", want: []string{"gamma"}},
+		{name: "nested compartment hidden without subtree", query: "&name=gamma", want: []string{}},
 	}
 
 	for _, tc := range tests {
@@ -560,4 +571,16 @@ func TestListCompartmentsFilters(t *testing.T) {
 			assert.ElementsMatch(t, tc.want, got)
 		})
 	}
+
+	// Filtering happens before pagination, so a filtered single result
+	// must not advertise a next page.
+	status, header, raw := call(t, ts, http.MethodGet,
+		compartmentsPath+"?compartmentId="+tenancy+"&name=beta&limit=1", "")
+	require.Equal(t, http.StatusOK, status, string(raw))
+	assert.Empty(t, header.Get(ocirest.HeaderNextPage))
+
+	status, _, raw = call(t, ts, http.MethodGet,
+		compartmentsPath+"?compartmentId="+tenancy+"&lifecycleState=BOGUS", "")
+	require.Equal(t, http.StatusBadRequest, status, string(raw))
+	assert.Equal(t, "InvalidParameter", decode[ocirest.ErrorBody](t, raw).Code)
 }
