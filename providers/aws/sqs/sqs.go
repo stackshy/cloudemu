@@ -551,15 +551,17 @@ func (m *Mock) GetQueueInfo(ctx context.Context, url string) (*driver.QueueInfo,
 	return &info, nil
 }
 
-// ListQueues returns all queues whose names match the given prefix.
-// If prefix is empty, all queues are returned.
-func (m *Mock) ListQueues(_ context.Context, prefix string) ([]driver.QueueInfo, error) {
+// ListQueues returns the queues in the region of the request whose names match
+// the given prefix.
+// If prefix is empty, every queue in the region is returned.
+func (m *Mock) ListQueues(ctx context.Context, prefix string) ([]driver.QueueInfo, error) {
 	all := m.queues.All()
+	arnPrefix := "arn:aws:sqs:" + regionctx.RegionOr(ctx, m.opts.Region) + ":"
 
 	results := make([]driver.QueueInfo, 0, len(all))
 
 	for _, qd := range all {
-		if prefix == "" || strings.HasPrefix(qd.info.Name, prefix) {
+		if strings.HasPrefix(qd.info.ARN, arnPrefix) && strings.HasPrefix(qd.info.Name, prefix) {
 			results = append(results, qd.info)
 		}
 	}

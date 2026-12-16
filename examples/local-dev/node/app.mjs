@@ -9,7 +9,9 @@ import {
 // AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY and AWS_REGION.
 // forcePathStyle avoids bucket.host DNS names, which a local endpoint lacks.
 const s3 = new S3Client({ forcePathStyle: !!process.env.AWS_ENDPOINT_URL });
-const sqs = new SQSClient({});
+// cloudemu v2.15.1 and earlier return queue URLs on the real AWS host, so keep
+// the SDK on AWS_ENDPOINT_URL. Harmless in production.
+const sqs = new SQSClient({ useQueueUrlAsEndpoint: false });
 
 const Bucket = "local-dev-bucket-node";
 await s3.send(new CreateBucketCommand({ Bucket }));

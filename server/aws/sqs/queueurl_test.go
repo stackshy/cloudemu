@@ -2,6 +2,7 @@ package sqs_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"slices"
 	"testing"
@@ -122,6 +123,67 @@ func TestAWSQueueURLStillResolves(t *testing.T) {
 		})
 		if err != nil {
 			t.Errorf("SendMessage to the %s AWS queue URL: %v", scheme, err)
+		}
+	}
+}
+
+// TestQueueURLNamesNoRegion pins how a queue URL differs from an AWS one: it
+// follows the region of the client that uses it, not the one that created it.
+func TestQueueURLNamesNoRegion(t *testing.T) {
+	ctx := context.Background()
+	base, newClient := regionClients(t)
+	east, west := newClient("us-east-1", base), newClient("us-west-2", base)
+	queueURL := mustCreateQueue(t, west, "jobs")
+	send := &awssqs.SendMessageInput{QueueUrl: aws.String(queueURL), MessageBody: aws.String("from east")}
+
+	var notFound *types.QueueDoesNotExist
+	if _, err := east.SendMessage(ctx, send); !errors.As(err, &notFound) {
+		t.Fatalf("SendMessage with no us-east-1 queue = %v, want QueueDoesNotExist", err)
+	}
+
+	mustCreateQueue(t, east, "jobs")
+
+	if _, err := east.SendMessage(ctx, send); err != nil {
+		t.Fatalf("SendMessage: %v", err)
+	}
+
+	if bodies := receiveBodies(t, west, queueURL); len(bodies) != 0 {
+		t.Errorf("us-west-2 received %q, want nothing", bodies)
+	}
+}
+
+// TestUnsignedRequestUsesDefaultRegion lists only the queues that an unsigned
+// caller can reach through the URLs it gets back.
+func TestUnsignedRequestUsesDefaultRegion(t *testing.T) {
+	ctx := context.Background()
+	base, newClient := regionClients(t)
+	want := mustCreateQueue(t, newClient("us-east-1", base), "jobs")
+	mustCreateQueue(t, newClient("eu-west-1", base), "jobs")
+	mustCreateQueue(t, newClient("eu-west-1", base), "eu-only")
+
+	unsigned := awssqs.New(awssqs.Options{
+		Region: "eu-west-1", BaseEndpoint: aws.String(base), Credentials: aws.AnonymousCredentials{},
+	})
+
+	list, err := unsigned.ListQueues(ctx, &awssqs.ListQueuesInput{})
+	if err != nil || !slices.Equal(list.QueueUrls, []string{want}) {
+		t.Errorf("ListQueues = %v, %v; want only %q", list, err, want)
+	}
+}
+
+// TestQueueURLWithExtraPartsIsNotFound covers URLs that end in another queue's
+// name, which must not reach this one.
+func TestQueueURLWithExtraPartsIsNotFound(t *testing.T) {
+	base, newClient := regionClients(t)
+	client := newClient("us-east-1", base)
+	queueURL := mustCreateQueue(t, client, "jobs")
+
+	for _, suffix := range []string{"?x=/other", "#/other", "/other"} {
+		_, err := client.PurgeQueue(context.Background(), &awssqs.PurgeQueueInput{QueueUrl: aws.String(queueURL + suffix)})
+
+		var notFound *types.QueueDoesNotExist
+		if !errors.As(err, &notFound) {
+			t.Errorf("PurgeQueue on %s = %v, want QueueDoesNotExist", suffix, err)
 		}
 	}
 }

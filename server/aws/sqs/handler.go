@@ -210,7 +210,7 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for i := range queues {
-		if queues[i].Name == req.QueueName && inRequestRegion(r, &queues[i]) {
+		if queues[i].Name == req.QueueName {
 			wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, queues[i].URL)})
 			return
 		}
@@ -239,9 +239,7 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
 
 	urls := make([]string, 0, len(queues))
 	for i := range queues {
-		if inRequestRegion(r, &queues[i]) {
-			urls = append(urls, localURL(r, queues[i].URL))
-		}
+		urls = append(urls, localURL(r, queues[i].URL))
 	}
 
 	sort.Strings(urls)
