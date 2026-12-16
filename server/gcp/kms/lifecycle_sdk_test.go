@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -533,5 +534,51 @@ func assertAPICode(t *testing.T, err error, want int) {
 
 	if gerr.Code != want {
 		t.Fatalf("code = %d, want %d (err %v)", gerr.Code, want, err)
+	}
+}
+
+// requireInvalidArgument fails unless err is a 400 googleapi error.
+func requireInvalidArgument(t *testing.T, err error) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest {
+		t.Fatalf("err = %v, want HTTP 400", err)
+	}
+}
+
+func TestKMSKeyRingIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+
+	invalid := []string{"bad id", "bad.id", "bad/id", "bad$id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do()
+		requireInvalidArgument(t, err)
+	}
+
+	valid := []string{"a", "Ring_1-b", strings.Repeat("a", 63)}
+	for _, id := range valid {
+		if _, err := svc.Projects.Locations.KeyRings.
+			Create(testLocationParent, &cloudkms.KeyRing{}).KeyRingId(id).Do(); err != nil {
+			t.Fatalf("KeyRings.Create(%q): %v", id, err)
+		}
+	}
+}
+
+func TestKMSCryptoKeyIDValidation(t *testing.T) {
+	svc, _ := newKMSService(t)
+	mustKeyRing(t, svc)
+
+	invalid := []string{"bad id", "bad.id", strings.Repeat("a", 64)}
+	for _, id := range invalid {
+		_, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+			Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId(id).Do()
+		requireInvalidArgument(t, err)
+	}
+
+	if _, err := svc.Projects.Locations.KeyRings.CryptoKeys.
+		Create(testKeyRingName, &cloudkms.CryptoKey{Purpose: "ENCRYPT_DECRYPT"}).CryptoKeyId("Key_1-a").Do(); err != nil {
+		t.Fatalf("CryptoKeys.Create valid id: %v", err)
 	}
 }
