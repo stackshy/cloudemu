@@ -95,7 +95,7 @@ func TestSDKNeptuneClusterCRUD(t *testing.T) {
 
 	if _, err := client.ModifyDBCluster(ctx, &awsneptune.ModifyDBClusterInput{
 		DBClusterIdentifier:             aws.String("nep1"),
-		EngineVersion:                   aws.String("1.2.1.0"),
+		EngineVersion:                   aws.String("1.3.2.0"), // minor upgrade of the 1.3.1.0 default
 		EnableIAMDatabaseAuthentication: aws.Bool(false),
 	}); err != nil {
 		t.Fatalf("ModifyDBCluster: %v", err)
