@@ -2933,7 +2933,7 @@ rates integrate Vertex with the cross-cutting layers like every other service.
 
 ### Azure: Azure AI
 
-**Driver interface:** `services/ai/driver/`. It spans both ARM providers plus the data planes.
+**Driver interface:** `services/azureai/driver/`. It spans both ARM providers plus the data planes.
 **Azure:** Azure AI Foundry / AI Studio / Azure OpenAI (`Microsoft.CognitiveServices`) and
 Azure Machine Learning (`Microsoft.MachineLearningServices`).
 
@@ -2971,7 +2971,7 @@ integrate Azure AI with the cross-cutting layers like every other service.
 
 ## 23. AI Search
 
-**Driver interface:** `services/search/driver/`: `Microsoft.Search/searchServices` (ARM control
+**Driver interface:** `services/azuresearch/driver/`: `Microsoft.Search/searchServices` (ARM control
 plane) plus the `{service}.search.windows.net` data plane.
 **Azure:** Azure AI Search (the RAG / retrieval backbone). **AWS / GCP:** _not applicable_.
 
