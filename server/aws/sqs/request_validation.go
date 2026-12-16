@@ -3,6 +3,7 @@ package sqs
 import (
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -19,7 +20,7 @@ const (
 	minDelaySeconds      = 0
 	maxDelaySeconds      = 900
 	minRetentionPeriod   = 60
-	maxRetentionPeriod   = 1209600
+	maxRetentionPeriod	 = 1209600
 	minMessageSizeBytes  = 1024
 	maxMessageSizeBytes  = 1048576
 	minWaitTimeSeconds   = 0
@@ -27,6 +28,48 @@ const (
 	minKmsDataKeyReuse   = 60
 	maxKmsDataKeyReuse   = 86400
 )
+
+// queueAttribute describes one attribute accepted by CreateQueue /
+// SetQueueAttributes. Numeric attributes carry their inclusive bounds;
+// string/enum attributes leave hasRange false.
+type queueAttribute struct {
+	name     string
+	min, max int
+	hasRange bool
+}
+
+// queueAttributes is the static allow-list of SQS queue attributes.
+//
+//nolint:gochecknoglobals // package-level read-only allow-list of SQS queue attributes
+var queueAttributes = []queueAttribute{
+	{name: attrDelaySeconds, min: minDelaySeconds, max: maxDelaySeconds, hasRange: true},
+	{name: attrMaximumMessageSize, min: minMessageSizeBytes, max: maxMessageSizeBytes, hasRange: true},
+	{name: attrMessageRetentionPeriod, min: minRetentionPeriod, max: maxRetentionPeriod, hasRange: true},
+	{name: attrPolicy},
+	{name: attrReceiveMessageWaitTimeSeconds, min: minWaitTimeSeconds, max: maxWaitTimeSeconds, hasRange: true},
+	{name: attrVisibilityTimeout, min: minVisibilityTimeout, max: maxVisibilityTimeout, hasRange: true},
+	{name: attrRedrivePolicy},
+	{name: attrRedriveAllowPolicy},
+	{name: attrKmsMasterKeyID},
+	{name: attrKmsDataKeyReusePeriodSeconds, min: minKmsDataKeyReuse, max: maxKmsDataKeyReuse, hasRange: true},
+	{name: attrSqsManagedSseEnabled},
+	{name: attrFifoQueue},
+	{name: attrContentBasedDeduplication},
+	{name: attrDeduplicationScope},
+	{name: attrFifoThroughputLimit},
+}
+
+// queueAttributeIndex gives O(1) name lookup over queueAttributes so the
+// validator does not scan the slice for every attribute.
+//
+//nolint:gochecknoglobals // read-only lookup table built once at init
+var queueAttributeIndex = func() map[string]queueAttribute {
+	idx := make(map[string]queueAttribute, len(queueAttributes))
+	for _, a := range queueAttributes {
+		idx[a.name] = a
+	}
+	return idx
+}()
 
 // validateBatchEntryIDs enforces the structural constraints SQS applies to every
 // batch request before any entry is processed: the batch must be non-empty, hold
@@ -64,33 +107,29 @@ func validateBatchEntryIDs(w http.ResponseWriter, ids []string) bool {
 	return true
 }
 
-// validateQueueAttributeRanges rejects out-of-range numeric queue attributes with
-// InvalidAttributeValue (HTTP 400), matching real SQS CreateQueue/SetQueueAttributes.
-// Only the numeric attributes present in the map are checked; absent attributes
-// and non-numeric attributes are ignored here. It reports false when rejected.
-func validateQueueAttributeRanges(w http.ResponseWriter, attrs map[string]string) bool {
-	ranges := []struct {
-		name     string
-		min, max int
-	}{
-		{"VisibilityTimeout", minVisibilityTimeout, maxVisibilityTimeout},
-		{"DelaySeconds", minDelaySeconds, maxDelaySeconds},
-		{"MessageRetentionPeriod", minRetentionPeriod, maxRetentionPeriod},
-		{"MaximumMessageSize", minMessageSizeBytes, maxMessageSizeBytes},
-		{"ReceiveMessageWaitTimeSeconds", minWaitTimeSeconds, maxWaitTimeSeconds},
-		{"KmsDataKeyReusePeriodSeconds", minKmsDataKeyReuse, maxKmsDataKeyReuse},
-	}
+// validateQueueAttributes rejects unknown attribute names with
+// InvalidAttributeName and out-of-range numeric values with
+// InvalidAttributeValue (both HTTP 400), matching real SQS CreateQueue and
+// SetQueueAttributes. It reports false when the request is rejected.
+func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string) bool {
+	names := slices.Sorted(map.keys(attrs))
 
-	for _, rng := range ranges {
-		raw, ok := attrs[rng.name]
+	for _, name := range names {
+		rule, ok := queueAttributeIndex[name]
 		if !ok {
+			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
+
+			return false
+		}
+
+		if !rule.hasRange {
 			continue
 		}
 
-		n, err := strconv.Atoi(raw)
-		if err != nil || n < rng.min || n > rng.max {
+		n, err := strconv.Atoi(attrs[name])
+		if err != nil || n < rule.min || n > rule.max {
 			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeValue",
-				fmt.Sprintf("Invalid value for the parameter %s.", rng.name))
+				fmt.Sprintf("Invalid value for the parameter %s.", name))
 
 			return false
 		}
