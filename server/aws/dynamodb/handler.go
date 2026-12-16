@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -39,6 +40,39 @@ const (
 // minProvisionedCapacity is the lowest ReadCapacityUnits/WriteCapacityUnits AWS
 // accepts on a PROVISIONED table or index.
 const minProvisionedCapacity = 1
+
+// DynamoDB table names must be 3 to 255 characters drawn from
+// [a-zA-Z0-9_.-]; anything else is a ValidationException on CreateTable.
+const (
+	minTableNameLength = 3
+	maxTableNameLength = 255
+)
+
+var tableNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.\-]+$`)
+
+// validateTableName enforces DynamoDB's TableName length and character
+// constraints, carrying the same wording real DynamoDB returns.
+func validateTableName(name string) error {
+	if len(name) < minTableNameLength {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length greater than or equal to %d", name, minTableNameLength)
+	}
+
+	if len(name) > maxTableNameLength {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", name, maxTableNameLength)
+	}
+
+	if !tableNamePattern.MatchString(name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must satisfy regular expression pattern: [a-zA-Z0-9_.-]+", name)
+	}
+
+	return nil
+}
 
 // Default WarmThroughput units real DynamoDB reports on a table (and each GSI)
 // created without an explicit warm-throughput setting. DescribeTable always
@@ -359,6 +393,11 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 	var req createTableRequest
 
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if err := validateTableName(req.TableName); err != nil {
+		writeErr(w, err)
 		return
 	}
 
