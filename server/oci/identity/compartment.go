@@ -3,6 +3,7 @@ package identity
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -76,8 +77,30 @@ func (h *Handler) listCompartments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// OCI filters the listed compartments by name (exact match) and
+	// lifecycleState (case-insensitive) when those query parameters are
+	// present. An unknown lifecycleState is rejected, as OCI does.
+	name := r.URL.Query().Get("name")
+	lifecycleState := r.URL.Query().Get("lifecycleState")
+
+	if lifecycleState != "" && !validCompartmentState(lifecycleState) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"lifecycleState "+lifecycleState+" is not one of CREATING, ACTIVE, INACTIVE, DELETING, DELETED")
+
+		return
+	}
+
 	out := make([]compartmentResource, 0, len(infos))
+
 	for i := range infos {
+		if name != "" && infos[i].Name != name {
+			continue
+		}
+
+		if lifecycleState != "" && !strings.EqualFold(infos[i].LifecycleState, lifecycleState) {
+			continue
+		}
+
 		out = append(out, toCompartmentResource(&infos[i]))
 	}
 
@@ -137,4 +160,15 @@ func (h *Handler) recordWork(w http.ResponseWriter, operation, compartmentID, ac
 		ActionType: action,
 		Identifier: id,
 	}))
+}
+
+// validCompartmentState reports whether state is one of the OCI compartment
+// lifecycle states, matched case-insensitively as the API documents.
+func validCompartmentState(state string) bool {
+	switch strings.ToUpper(state) {
+	case "CREATING", "ACTIVE", "INACTIVE", "DELETING", "DELETED":
+		return true
+	default:
+		return false
+	}
 }
