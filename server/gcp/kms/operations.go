@@ -120,6 +120,11 @@ func (h *Handler) createCryptoKey(w http.ResponseWriter, r *http.Request, rt *ro
 		return
 	}
 
+	if !resourceIDPattern.MatchString(id) {
+		invalidArg(w, "cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]")
+		return
+	}
+
 	var req createCryptoKeyRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
