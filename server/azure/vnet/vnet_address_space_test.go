@@ -36,7 +36,7 @@ func TestSDKVNetInvalidAddressPrefixRejected(t *testing.T) {
 
 	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, clientOpts(ts))
 
-	for _, bad := range []string{"bogus", "10.0.0.0", "10.0.0.0/33", "10.0.0.0/", ""} {
+	for _, bad := range []string{"bogus", "10.0.0.0", "10.0.0.0/33", "10.0.0.1/16", "10.0.0.0/", ""} {
 		err := putVNetPrefixes(ctx, vnets, "vnet-bad", bad)
 		if err == nil {
 			t.Fatalf("prefix %q: want error, got nil", bad)
@@ -54,6 +54,12 @@ func TestSDKVNetInvalidAddressPrefixRejected(t *testing.T) {
 		if !strings.Contains(respErr.Error(), bad) {
 			t.Fatalf("prefix %q: message should name the bad prefix: %v", bad, err)
 		}
+	}
+
+	// A prefix with host bits set names the canonical network in the message.
+	err := putVNetPrefixes(ctx, vnets, "vnet-bad", "10.0.0.1/16")
+	if err == nil || !strings.Contains(err.Error(), "should be 10.0.0.0/16") {
+		t.Fatalf("host-bits prefix: want canonical network 10.0.0.0/16 in message, got %v", err)
 	}
 
 	if _, err := vnets.Get(ctx, "rg-1", "vnet-bad", nil); err == nil {
