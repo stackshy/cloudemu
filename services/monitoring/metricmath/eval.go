@@ -2,6 +2,7 @@ package metricmath
 
 import (
 	"fmt"
+	"math"
 	"time"
 )
 
@@ -156,5 +157,16 @@ func walk(n node, f func(node)) {
 	}
 }
 
-// secondsOf converts a period in seconds to a duration.
-func secondsOf(period int) time.Duration { return time.Duration(period) * time.Second }
+// maxDurationSeconds is the longest period, in seconds, a time.Duration holds.
+const maxDurationSeconds = int64(math.MaxInt64 / time.Second)
+
+// secondsOf converts a period in seconds to a duration. A period too long for
+// a Duration gives the longest one, so a grid step never wraps to zero or a
+// negative value.
+func secondsOf(period int) time.Duration {
+	if int64(period) > maxDurationSeconds {
+		return time.Duration(maxDurationSeconds) * time.Second
+	}
+
+	return time.Duration(period) * time.Second
+}

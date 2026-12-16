@@ -48,6 +48,8 @@ type result struct {
 	scalar float64
 	str    string
 	items  []LabeledSeries
+	// period is the period SEARCH read its series at, 0 for other results.
+	period int
 }
 
 func scalarResult(v float64) result { return result{kind: tScalar, scalar: v} }
@@ -88,7 +90,7 @@ func (r result) mapItems(f func(LabeledSeries) LabeledSeries) result {
 		out[i] = f(it)
 	}
 
-	return result{kind: r.kind, items: out}
+	return result{kind: r.kind, items: out, period: r.period}
 }
 
 func emptySeries() Series { return Series{Timestamps: []time.Time{}, Values: []float64{}} }
