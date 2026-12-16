@@ -191,7 +191,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"QueueUrl": info.URL})
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, info.URL)})
 }
 
 func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
@@ -210,8 +210,8 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for i := range queues {
-		if queues[i].Name == req.QueueName {
-			wire.WriteJSON(w, map[string]any{"QueueUrl": queues[i].URL})
+		if queues[i].Name == req.QueueName && inRequestRegion(r, &queues[i]) {
+			wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, queues[i].URL)})
 			return
 		}
 	}
@@ -239,7 +239,9 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
 
 	urls := make([]string, 0, len(queues))
 	for i := range queues {
-		urls = append(urls, queues[i].URL)
+		if inRequestRegion(r, &queues[i]) {
+			urls = append(urls, localURL(r, queues[i].URL))
+		}
 	}
 
 	sort.Strings(urls)
@@ -543,13 +545,14 @@ func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if sources == nil {
-		sources = []string{}
+	urls := make([]string, 0, len(sources))
+	for _, source := range sources {
+		urls = append(urls, localURL(r, source))
 	}
 
-	sort.Strings(sources)
+	sort.Strings(urls)
 
-	page, next := paginateURLs(sources, req.MaxResults, req.NextToken)
+	page, next := paginateURLs(urls, req.MaxResults, req.NextToken)
 
 	resp := map[string]any{"queueUrls": page}
 	if next != "" {

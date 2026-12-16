@@ -40,7 +40,7 @@ See `local.env.example` and `production.env.example`. Recent AWS SDKs and the Te
 Notes from the examples:
 
 - S3 addressing: with `http://127.0.0.1:4566` every SDK works as is. With a hostname (`localhost`, or `cloudemu` inside compose) the Go and JS SDKs default to `bucket.host` names that do not resolve, so the Node app switches to path-style when `AWS_ENDPOINT_URL` is set. boto3 uses path-style for custom endpoints on its own.
-- Node: S3 uses `forcePathStyle` when an endpoint is set, because a local endpoint has no per-bucket DNS names. The SQS client sets `useQueueUrlAsEndpoint: false` so it keeps using `AWS_ENDPOINT_URL` rather than the host inside the returned queue URL.
+- Node: S3 uses `forcePathStyle` when an endpoint is set, because a local endpoint has no per-bucket DNS names.
 - Terraform: the three `skip_*` settings in `terraform/main.tf` are only needed locally, since there is no real STS or metadata service. Remove them for production.
 
 ## Endpoints
