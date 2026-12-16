@@ -237,6 +237,14 @@ func TestErrorResponses(t *testing.T) {
 			status: http.StatusBadRequest, code: "InvalidParameter",
 		},
 		{
+			name: "create compartment without a description", method: http.MethodPost, path: "/20160918/compartments",
+			body: `{"compartmentId":"` + tenancy + `","name":"nodesc"}`, status: http.StatusBadRequest, code: "InvalidParameter",
+		},
+		{
+			name: "create compartment with a blank description", method: http.MethodPost, path: "/20160918/compartments",
+			body: `{"compartmentId":"` + tenancy + `","name":"blankdesc","description":"   "}`, status: http.StatusBadRequest, code: "InvalidParameter",
+		},
+		{
 			name: "unknown compartment", method: http.MethodGet,
 			path:   "/20160918/compartments/ocid1.compartment.oc1..missing",
 			status: http.StatusNotFound, code: "NotAuthorizedOrNotFound",
@@ -278,7 +286,7 @@ func TestListsAreScopedToOneCompartment(t *testing.T) {
 	ts := newServer(t)
 
 	status, _, raw := call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+tenancy+`","name":"dev"}`)
+		`{"compartmentId":"`+tenancy+`","name":"dev","description":"development"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	dev, _ := decode[map[string]any](t, raw)["id"].(string)
@@ -378,7 +386,7 @@ func TestCompartmentEndpoints(t *testing.T) {
 	devID, _ := dev["id"].(string)
 
 	status, _, raw = call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+devID+`","name":"team"}`)
+		`{"compartmentId":"`+devID+`","name":"team","description":"the team"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	status, _, raw = call(t, ts, http.MethodGet, "/20160918/compartments?compartmentId="+tenancy, "")
@@ -457,7 +465,7 @@ func TestRegisteredInTheOCIServer(t *testing.T) {
 	defer ts.Close()
 
 	status, header, raw := call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+tenancy+`","name":"dev"}`)
+		`{"compartmentId":"`+tenancy+`","name":"dev","description":"development"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	// The shared poller, registered ahead of every service, answers the work

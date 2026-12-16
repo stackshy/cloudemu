@@ -45,6 +45,11 @@ func (h *Handler) createCompartment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if strings.TrimSpace(body.Description) == "" {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "description is required")
+		return
+	}
+
 	info, err := h.compartments.CreateCompartment(r.Context(), identityprovider.CompartmentSpec{
 		ParentID:     body.CompartmentID,
 		Name:         body.Name,
