@@ -23,6 +23,7 @@ package vnet
 import (
 	"context"
 	"maps"
+	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -387,6 +388,12 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 
 	prefixes := vnetPrefixes(&req)
 
+	if bad, ok := firstInvalidCIDR(prefixes); !ok {
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidCIDRNotation",
+			"The address prefix "+bad+" in virtual network "+rp.ResourceName+" is not a valid CIDR notation.")
+		return
+	}
+
 	info, err := h.upsertVNet(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -421,6 +428,18 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	}
 
 	writeAcceptedAsync(w, r, rp.Subscription, "vnet-create-"+rp.ResourceName, h.vnetResponse(r.Context(), info, rp))
+}
+
+// firstInvalidCIDR returns the first prefix that does not parse as a CIDR, with
+// ok=false; ok is true when every prefix is valid.
+func firstInvalidCIDR(prefixes []string) (bad string, ok bool) {
+	for _, p := range prefixes {
+		if _, _, err := net.ParseCIDR(p); err != nil {
+			return p, false
+		}
+	}
+
+	return "", true
 }
 
 // vnetPrefixes extracts the full address-prefix list from a vnet request.
