@@ -2129,12 +2129,26 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 // extractBoundary pulls the boundary= directive out of a Content-Type header.
+// RFC 2046 allows the value to be a quoted-string: the SDKs send "..." or
+// nothing, while gcloud (Python email formatting) single-quotes it as '...'
+// (issue #1817). Only a matched quote pair is removed, so an unbalanced quote
+// stays a boundary mismatch instead of being trimmed into a working boundary.
 func extractBoundary(ct string) string {
 	for _, part := range strings.Split(ct, ";") {
 		part = strings.TrimSpace(part)
-		if strings.HasPrefix(part, "boundary=") {
-			return strings.Trim(strings.TrimPrefix(part, "boundary="), `"`)
+
+		boundary, ok := strings.CutPrefix(part, "boundary=")
+		if !ok {
+			continue
 		}
+
+		boundary = strings.TrimSpace(boundary)
+		if len(boundary) >= 2 && (boundary[0] == '"' || boundary[0] == '\'') &&
+			boundary[len(boundary)-1] == boundary[0] {
+			boundary = boundary[1 : len(boundary)-1]
+		}
+
+		return boundary
 	}
 
 	return ""
