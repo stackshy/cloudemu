@@ -222,3 +222,29 @@ func TestClusterDefaultVersionAndMemberInheritance(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, "16.1", member.EngineVersion)
 }
+
+// Only a known family names an always-present default group: default.postgres16.2
+// is not a group, while default.oracle-ee-19 and default.postgres16 are.
+func TestDefaultGroupNeedsKnownFamily(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for _, name := range []string{"default.postgres16", "default.oracle-ee-19"} {
+		got, err := m.DescribeDBParameterGroups(ctx, []string{name})
+		requireNoError(t, err)
+		assertEqual(t, name, got[0].Name)
+
+		_, err = m.DescribeDBParameters(ctx, name)
+		requireNoError(t, err)
+	}
+
+	_, err := m.DescribeDBParameterGroups(ctx, []string{"default.postgres16.2"})
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("DescribeDBParameterGroups(default.postgres16.2): want NotFound, got %v", err)
+	}
+
+	_, err = m.DescribeDBParameters(ctx, "default.postgres16.2")
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("DescribeDBParameters(default.postgres16.2): want NotFound, got %v", err)
+	}
+}
