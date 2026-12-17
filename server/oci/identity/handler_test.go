@@ -584,3 +584,72 @@ func TestListCompartmentsFilters(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status, string(raw))
 	assert.Equal(t, "InvalidParameter", decode[ocirest.ErrorBody](t, raw).Code)
 }
+
+func TestListNameFilters(t *testing.T) {
+	ts := newServer(t)
+
+	collections := []struct {
+		name string
+		path string
+		body func(name string) string
+	}{
+		{
+			name: "users", path: usersPath,
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name + `","description":"d"}`
+			},
+		},
+		{
+			name: "groups", path: "/20160918/groups",
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name + `","description":"d"}`
+			},
+		},
+		{
+			name: "policies", path: "/20160918/policies",
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name +
+					`","description":"d","statements":["Allow group g to read buckets in tenancy"]}`
+			},
+		},
+	}
+
+	for _, coll := range collections {
+		t.Run(coll.name, func(t *testing.T) {
+			for _, name := range []string{"alpha", "beta"} {
+				status, _, raw := call(t, ts, http.MethodPost, coll.path, coll.body(name))
+				require.Equal(t, http.StatusOK, status, string(raw))
+			}
+
+			tests := []struct {
+				name  string
+				query string
+				want  []string
+			}{
+				{name: "name exact", query: "&name=alpha", want: []string{"alpha"}},
+				{name: "name is exact, not case-insensitive", query: "&name=ALPHA", want: []string{}},
+				{name: "name no match", query: "&name=gamma", want: []string{}},
+				{name: "filter before pagination", query: "&name=beta&limit=1", want: []string{"beta"}},
+			}
+
+			for _, tc := range tests {
+				t.Run(tc.name, func(t *testing.T) {
+					status, header, raw := call(t, ts, http.MethodGet,
+						coll.path+"?compartmentId="+tenancy+tc.query, "")
+					require.Equal(t, http.StatusOK, status, string(raw))
+
+					got := make([]string, 0)
+					for _, item := range decode[[]map[string]any](t, raw) {
+						got = append(got, item["name"].(string))
+					}
+
+					assert.ElementsMatch(t, tc.want, got)
+
+					if tc.name == "filter before pagination" {
+						assert.Empty(t, header.Get(ocirest.HeaderNextPage))
+					}
+				})
+			}
+		})
+	}
+}
