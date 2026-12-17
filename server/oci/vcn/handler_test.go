@@ -1390,6 +1390,16 @@ func TestPagination(t *testing.T) {
 	assert.Empty(t, second.Header().Get(ocirest.HeaderNextPage), "the last page sets no cursor")
 }
 
+func TestPaginationRejectsInvalidPageToken(t *testing.T) {
+	f := newFixture(t)
+
+	for _, token := range []string{"garbage", "-1"} {
+		w := f.do(http.MethodGet, "/20160918/vcns?compartmentId="+compartment+"&page="+token, nil)
+		require.Equal(t, http.StatusBadRequest, w.Code, "page=%s: %s", token, w.Body.String())
+		assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+	}
+}
+
 func TestMalformedBody(t *testing.T) {
 	f := newFixture(t)
 
