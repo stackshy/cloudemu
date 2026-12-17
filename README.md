@@ -13,6 +13,7 @@
   <a href="https://github.com/stackshy/cloudemu/stargazers"><img src="https://img.shields.io/github/stars/stackshy/cloudemu?style=flat-square&color=131816&labelColor=131816&logo=github" alt="Stars"></a>
   <a href="https://github.com/stackshy/cloudemu/releases"><img src="https://img.shields.io/github/v/release/stackshy/cloudemu?style=flat-square&color=ff6b35&labelColor=131816" alt="Release"></a>
   <a href="https://github.com/stackshy/cloudemu/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/stackshy/cloudemu/ci.yml?branch=development&style=flat-square&labelColor=131816&label=CI" alt="CI"></a>
+  <a href="https://app.codecov.io/gh/stackshy/cloudemu"><img src="https://img.shields.io/codecov/c/github/stackshy/cloudemu/development?style=flat-square&labelColor=131816&label=coverage" alt="Coverage"></a>
   <a href="https://pkg.go.dev/github.com/stackshy/cloudemu/v2"><img src="https://img.shields.io/badge/go-reference-ff6b35?style=flat-square&labelColor=131816&logo=go&logoColor=white" alt="Go Reference"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6b35?style=flat-square&labelColor=131816" alt="MIT"></a>
 </p>

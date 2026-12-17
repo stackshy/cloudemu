@@ -323,6 +323,9 @@ jobs:
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
     if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    permissions:
+      contents: read
+      id-token: write # OIDC upload to Codecov, no token secret needed
     strategy:
       fail-fast: false
       matrix:
@@ -357,7 +360,16 @@ jobs:
           fi
           echo "shard $shard/$total: $(echo "$pkgs" | wc -l | tr -d ' ') packages"
           # shellcheck disable=SC2086 # word-splitting the newline package list is intended
-          go test $pkgs
+          go test -coverprofile=coverage.out $pkgs
+      - name: upload coverage (shard ${{ matrix.shard }}/4)
+        if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.out
+          flags: shard-${{ matrix.shard }}
+          # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
+          use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+          fail_ci_if_error: false
 
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should keep requiring "Test" (NOT the per-shard
