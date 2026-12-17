@@ -11,6 +11,7 @@
 //	DELETE /storage/v1/b/{bucket}                       : delete bucket
 //	POST   /upload/storage/v1/b/{bucket}/o?uploadType=media&name={obj}  : upload object
 //	POST   /upload/storage/v1/b/{bucket}/o?uploadType=resumable         : resumable upload
+//	POST   /resumable/upload/storage/v1/b/{bucket}/o?uploadType=resumable : the same, as gcloud sends it
 //	GET    /storage/v1/b/{bucket}/o                     : list objects
 //	GET    /storage/v1/b/{bucket}/o/{obj}               : get object metadata
 //	GET    /storage/v1/b/{bucket}/o/{obj}?alt=media     : download object (honors Range)
@@ -44,6 +45,10 @@ const (
 	contentTypeBinary = "application/octet-stream"
 	jsonAPIPrefix     = "/storage/v1/"
 	uploadAPIPrefix   = "/upload/storage/v1/"
+
+	// resumablePathPrefix is what gcloud puts in front of uploadAPIPrefix for
+	// resumable uploads.
+	resumablePathPrefix = "/resumable"
 
 	// uploadTypeMedia is single-part raw-body upload.
 	uploadTypeMedia = "media"
@@ -198,12 +203,18 @@ func New(b storagedriver.Bucket) *Handler {
 	}
 }
 
-// Matches returns true for /storage/v1/, /upload/storage/v1/, and direct
+// uploadPath returns the part of an upload URL path after its API prefix, and
+// whether p is an upload path at all.
+func uploadPath(p string) (rest string, ok bool) {
+	return strings.CutPrefix(strings.TrimPrefix(p, resumablePathPrefix), uploadAPIPrefix)
+}
+
+// Matches returns true for /storage/v1/, the upload paths, and direct
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
-	if strings.HasPrefix(p, jsonAPIPrefix) || strings.HasPrefix(p, uploadAPIPrefix) {
+	if _, isUpload := uploadPath(p); isUpload || strings.HasPrefix(p, jsonAPIPrefix) {
 		return true
 	}
 
@@ -258,8 +269,8 @@ func isVersionToken(seg string) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withDeliveryDepth(r))
 
-	if strings.HasPrefix(r.URL.Path, uploadAPIPrefix) {
-		h.upload(w, r)
+	if rest, ok := uploadPath(r.URL.Path); ok {
+		h.upload(w, r, rest)
 		return
 	}
 
@@ -1044,9 +1055,8 @@ func writeRawJSON(w http.ResponseWriter, raw []byte) {
 // upload handles POST /upload/storage/v1/b/{bucket}/o, dispatching on
 // uploadType: media (raw body), multipart (JSON metadata + payload), and
 // resumable (a session initialized here, then chunked Content-Range uploads
-// that carry the issued upload_id).
-func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, uploadAPIPrefix)
+// that carry the issued upload_id). rest is the path after the upload prefix.
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	parts := strings.Split(rest, "/")
 
 	if len(parts) < pathBO || parts[0] != "b" || parts[2] != "o" {
