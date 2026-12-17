@@ -134,6 +134,12 @@ func familyForVersion(engine, version string) string {
 // releases before 1.2 share the neptune1 family. ok is false for every other
 // engine. RDS Custom engines (custom-*) take no parameter group, so they never
 // match.
+//
+// The ("", true) returns are intentional. When an oracle-* version has no
+// number, or a sqlserver-*/db2-* version has no major.minor pair (e.g. "" or
+// "15"), the family cannot be named, so familyForVersion returns "" rather than
+// guessing a <engine><major> spelling. Its callers then skip the family check
+// (checkGroupFamily) and assign no default group (defaultParameterGroupName).
 func editionFamily(engine, version string) (string, bool) {
 	nums := versionNumbers(version)
 
