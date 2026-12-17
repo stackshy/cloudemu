@@ -1,4 +1,4 @@
-package sqs
+package sqs // timing check
 
 import (
 	"crypto/md5" //nolint:gosec // SQS MD5 checksums are part of the wire protocol, not security.
