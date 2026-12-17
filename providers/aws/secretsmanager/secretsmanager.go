@@ -6,6 +6,7 @@ import (
 	"context"
 	stderrors "errors"
 	"fmt"
+	"regexp"
 	"sync"
 	"time"
 
@@ -20,6 +21,12 @@ import (
 
 // Compile-time check that Mock implements driver.Secrets.
 var _ driver.Secrets = (*Mock)(nil)
+
+// maxSecretNameLen is the longest secret name Secrets Manager accepts.
+const maxSecretNameLen = 512
+
+// secretNamePattern matches the characters Secrets Manager allows in a secret name.
+var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
 
 type secretData struct {
 	info     driver.SecretInfo
@@ -185,6 +192,11 @@ func (m *Mock) decryptVersion(ctx context.Context, v *driver.SecretVersion) (*dr
 func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value []byte) (*driver.SecretInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "secret name is required")
+	}
+
+	if len(cfg.Name) > maxSecretNameLen || !secretNamePattern.MatchString(cfg.Name) {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"Invalid name %q: must be 1-%d characters of letters, digits and /_+=.@-", cfg.Name, maxSecretNameLen)
 	}
 
 	// A customer-supplied KmsKeyId must reference a key that exists; real Secrets
