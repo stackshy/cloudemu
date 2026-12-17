@@ -172,6 +172,17 @@ func generatedRoleName(stack, logicalID string) string {
 	return stack + "-" + logicalID + "-" + suffix
 }
 
+// generatedFunctionName keeps the whole random suffix and fits the stack name
+// and logical ID within Lambda's 64-character name limit.
+func generatedFunctionName(stack, logicalID string) string {
+	const lambdaMaxFunctionName = 64
+
+	suffix := strings.ReplaceAll(idgen.UUID(), "-", "")[:cfnNameSuffixLen]
+	stack, logicalID = fitNameParts(stack, logicalID, lambdaMaxFunctionName-len(suffix)-cfnNameSeparators)
+
+	return stack + "-" + logicalID + "-" + suffix
+}
+
 // fitNameParts shortens a and b so their combined length is at most budget.
 // Each part gets half the budget, and a part shorter than its half gives the
 // unused room to the other.
@@ -477,7 +488,10 @@ type lambdaFunctionProvisioner struct{ lambda serverlessdriver.Serverless }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p lambdaFunctionProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	name := physicalName(&req, "FunctionName", false)
+	name := cfn.PropString(req.Properties, "FunctionName")
+	if name == "" {
+		name = generatedFunctionName(req.StackName, req.LogicalID)
+	}
 
 	cfg := serverlessdriver.FunctionConfig{
 		Name:        name,

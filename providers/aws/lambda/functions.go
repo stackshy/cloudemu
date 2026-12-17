@@ -14,6 +14,10 @@ var _ driver.LambdaRequests = (*Mock)(nil)
 // reasonValidation is the code of the checks Lambda makes on its API model.
 const reasonValidation = "ValidationException"
 
+// functionNamePattern and functionNameMaxLen are the constraints on a bare name.
+const functionNamePattern = `[a-zA-Z0-9-_]+`
+const functionNameMaxLen = 64
+
 // roleARNPattern is the Role constraint from the Lambda API model.
 const roleARNPattern = `arn:(aws[a-zA-Z-]*)?:iam::\d{12}:role/?[a-zA-Z_0-9+=,.@\-_/]+`
 
@@ -32,14 +36,19 @@ const (
 )
 
 var (
-	roleARNRe = regexp.MustCompile(`^` + roleARNPattern + `$`) //nolint:gocritic // copied verbatim from the API model.
-	envKeyRe  = regexp.MustCompile(`^` + envKeyPattern + `$`)
+	functionNameRe = regexp.MustCompile(`^` + functionNamePattern + `$`)
+	roleARNRe      = regexp.MustCompile(`^` + roleARNPattern + `$`) //nolint:gocritic // copied verbatim from the API model.
+	envKeyRe       = regexp.MustCompile(`^` + envKeyPattern + `$`)
 )
 
 // CheckNewFunction implements driver.LambdaRequests.
 //
 //cloudemu:nointercept checks a request before the intercepted call; no AWS operation
 func (*Mock) CheckNewFunction(_ context.Context, f *driver.LambdaFunction) error {
+	if err := checkFunctionName(f.Name); err != nil {
+		return err
+	}
+
 	if err := checkModelConstraints(f); err != nil {
 		return err
 	}
@@ -146,6 +155,23 @@ func (m *Mock) GetPermission(ctx context.Context, name, qualifier, statementID s
 	}
 
 	return "", cerrors.Newf(cerrors.NotFound, "statement %s not found", statementID)
+}
+
+// checkFunctionName validates the resolved bare name of a new function.
+func checkFunctionName(name string) error {
+	if !functionNameRe.MatchString(name) {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, reasonValidation,
+			"1 validation error detected: Value '%s' at 'functionName' failed to satisfy constraint: "+
+				"Member must satisfy regular expression pattern: %s", name, functionNamePattern)
+	}
+
+	if len(name) > functionNameMaxLen {
+		return cerrors.NewReasonf(cerrors.InvalidArgument, reasonValidation,
+			"1 validation error detected: Value '%s' at 'functionName' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", name, functionNameMaxLen)
+	}
+
+	return nil
 }
 
 // checkModelConstraints makes the checks of the API model, which come before
