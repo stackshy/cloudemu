@@ -30,7 +30,7 @@
 
 <p align="center"><b>179 services · 4,200+ operations · real wire protocols</b><br><sub>Any SDK in any language works. In production, unset one env var and the same code talks to the real cloud.</sub></p>
 
-<p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu, Docker and GitHub Actions." width="760"></p>
+<p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu and Docker." width="760"></p>
 
 ## Quickstart
 
@@ -62,104 +62,83 @@ Then `cloudemu serve`, or `cloudemu start` to run in the background and `eval "$
 
 ## Connect your code
 
-Build your client as in production. Change only the endpoint.
-
-<details>
-<summary><img src="docs/assets/readme/icons/amazonwebservices.svg" width="20" height="20" align="top" alt=""> <b>Any AWS SDK or CLI</b> — one env var</summary>
+Your code stays as it is. Only the endpoint moves, and any credentials work.
 
 ```sh
+# Every AWS SDK, the AWS CLI and the Terraform AWS provider read these.
 export AWS_ENDPOINT_URL=http://127.0.0.1:4566
-export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_REGION=us-east-1
 ```
 
-Recent AWS SDKs and the AWS CLI read `AWS_ENDPOINT_URL`, so most apps need no code change.
-</details>
+With those set, most apps need no code change. To set the endpoint in code instead, this is the whole diff:
+
+<img src="docs/assets/readme/icons/go.svg" width="16" height="16" alt=""> **Go** <sub>· checked by the SDK compat suite, [docs/compat](docs/compat/README.md)</sub>
+
+```diff
+ client := s3.NewFromConfig(cfg, func(o *s3.Options) {
++    o.BaseEndpoint = aws.String("http://127.0.0.1:4566")
++    o.UsePathStyle = true
+ })
+```
+
+<img src="docs/assets/readme/icons/python.svg" width="16" height="16" alt=""> **Python** <sub>· runnable app in [examples/local-dev/python](examples/local-dev/python)</sub>
+
+```diff
+-s3 = boto3.client("s3")
++s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:4566")
+```
+
+<img src="docs/assets/readme/icons/nodedotjs.svg" width="16" height="16" alt=""> **Node.js** <sub>· runnable app in [examples/local-dev/node](examples/local-dev/node)</sub>
+
+```diff
+-const s3 = new S3Client({});
++const s3 = new S3Client({ endpoint: "http://127.0.0.1:4566", forcePathStyle: true });
+```
 
 <details>
-<summary><img src="docs/assets/readme/icons/go.svg" width="20" height="20" align="top" alt=""> <b>Go</b></summary>
+<summary><b>Google Cloud, Azure, Terraform, Kubernetes and Go tests</b></summary>
+
+<br>
+
+<img src="docs/assets/readme/icons/googlecloud.svg" width="16" height="16" alt=""> **Google Cloud** <sub>· Go SDK, checked by the compat suite</sub>
+
+```diff
+-gcs, _ := storage.NewClient(ctx)
++gcs, _ := storage.NewClient(ctx,
++    option.WithEndpoint("http://127.0.0.1:4569"),
++    option.WithoutAuthentication())
+```
+
+<img src="docs/assets/readme/icons/microsoftazure.svg" width="16" height="16" alt=""> **Azure** <sub>· ARM endpoint override; port 4568 is HTTPS with a self-signed cert</sub>
 
 ```go
-client := s3.NewFromConfig(cfg, func(o *s3.Options) {
-    o.BaseEndpoint = aws.String("http://127.0.0.1:4566")
-    o.UsePathStyle = true
-})
-```
-</details>
-
-<details>
-<summary><img src="docs/assets/readme/icons/python.svg" width="20" height="20" align="top" alt=""> <b>Python</b></summary>
-
-```python
-s3 = boto3.client("s3", endpoint_url="http://127.0.0.1:4566",
-                  aws_access_key_id="test", aws_secret_access_key="test",
-                  region_name="us-east-1")
-```
-</details>
-
-<details>
-<summary><img src="docs/assets/readme/icons/nodedotjs.svg" width="20" height="20" align="top" alt=""> <b>Node.js</b></summary>
-
-```js
-const s3 = new S3Client({
-  endpoint: "http://127.0.0.1:4566", forcePathStyle: true, region: "us-east-1",
-  credentials: { accessKeyId: "test", secretAccessKey: "test" },
-});
-```
-</details>
-
-<details>
-<summary><img src="docs/assets/readme/icons/googlecloud.svg" width="20" height="20" align="top" alt=""> <b>Google Cloud</b></summary>
-
-```go
-gcs, _ := storage.NewClient(ctx,
-    option.WithEndpoint("http://127.0.0.1:4569"),
-    option.WithoutAuthentication())
-```
-</details>
-
-<details>
-<summary><img src="docs/assets/readme/icons/microsoftazure.svg" width="20" height="20" align="top" alt=""> <b>Azure</b></summary>
-
-```go
-// ARM endpoint override. Port 4568 is HTTPS with a self-signed cert.
 cloudCfg := cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
     cloud.ResourceManager: {Endpoint: "https://127.0.0.1:4568", Audience: "https://management.azure.com"},
 }}
 ```
-</details>
 
-<details>
-<summary><img src="docs/assets/readme/icons/terraform.svg" width="20" height="20" align="top" alt=""> <b>Terraform / OpenTofu</b></summary>
+<img src="docs/assets/readme/icons/terraform.svg" width="16" height="16" alt=""> **Terraform / OpenTofu** <sub>· CI runs real `tofu init`, `apply`, `plan` and `destroy` against cloudemu</sub>
 
 ```sh
 ln -s "$PWD/contrib/terraform/cloudemu-tf" /usr/local/bin/cloudemu-tf
-cloudemu-tf init && cloudemu-tf apply
+cloudemu-tf init && cloudemu-tf apply      # your config needs only: provider "aws" {}
 ```
 
-Your config needs only `provider "aws" {}`. CI checks that a second apply is a no-op. [docs/terraform.md](docs/terraform.md)
-</details>
+<img src="docs/assets/readme/icons/kubernetes.svg" width="16" height="16" alt=""> **Kubernetes** <sub>· client-go tests cover CRUD and informers (watch)</sub>
 
-<details>
-<summary><img src="docs/assets/readme/icons/kubernetes.svg" width="20" height="20" align="top" alt=""> <b>Kubernetes</b></summary>
+Create an EKS, AKS or GKE cluster through the cloud API and use its kubeconfig. A Deployment brings its Pods to Running, and watch streams work, so `client-go` informers work.
 
-Create an EKS, AKS or GKE cluster through the cloud API, take its kubeconfig, and use `kubectl` as usual. A Deployment brings its Pods to Running. Watch streams work, so `client-go` informers work.
-</details>
-
-<details>
-<summary><img src="docs/assets/readme/icons/go.svg" width="20" height="20" align="top" alt=""> <b>Go tests, no container</b></summary>
-
-For Go unit tests in code that already imports cloudemu. To integrate an app, use the server.
+<img src="docs/assets/readme/icons/go.svg" width="16" height="16" alt=""> **Go tests without a container** <sub>· only for code that already imports cloudemu</sub>
 
 ```go
 ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
-defer ts.Close()
-// point the SDK's BaseEndpoint at ts.URL
+defer ts.Close() // point the SDK's BaseEndpoint at ts.URL
 ```
 
-Or start the container from your test suite with [contrib/testcontainers](contrib/testcontainers).
+To start the container from a Go test suite, use [contrib/testcontainers](contrib/testcontainers).
 </details>
 
-S3 tip: use `127.0.0.1`, or turn on path-style addressing. With `localhost`, the Go and JS SDKs put the bucket in the hostname, which does not resolve. A full runnable app: [examples/local-dev](examples/local-dev).
+S3 tip: use `127.0.0.1`, or turn on path-style addressing. With `localhost`, the Go and JS SDKs put the bucket in the hostname, which does not resolve.
 
 ## What you get
 
@@ -206,10 +185,6 @@ Do not add a `_test.go` file, import the Go module or mock SDK clients to integr
       <img src="https://api.star-history.com/svg?repos=stackshy/cloudemu&type=Date" alt="Star history" width="620">
     </picture>
   </a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/stackshy/cloudemu/pkgs/container/cloudemu"><img src="https://raw.githubusercontent.com/stackshy/cloudemu/readme-stats/downloads.svg" alt="Docker pulls and binary downloads" width="620"></a>
 </p>
 
 Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md), then pick a [good first issue](https://github.com/stackshy/cloudemu/issues?q=is%3Aopen+label%3A%22good+first+issue%22). Security reports: [SECURITY.md](SECURITY.md).
