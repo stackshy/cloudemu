@@ -8,6 +8,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"time"
@@ -28,6 +29,16 @@ const (
 	maxPageSize     = 1000
 )
 
+// Service-account accountId limits: 6-30 characters, per the IAM API.
+const (
+	minAccountIDLen = 6
+	maxAccountIDLen = 30
+)
+
+// accountIDPattern is a lowercase letter, then lowercase letters, digits and
+// hyphens, ending with a letter or digit.
+var accountIDPattern = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])$`)
+
 // --- ServiceAccounts ---
 
 func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, project string) {
@@ -39,6 +50,12 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	if in.AccountID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
 			"accountId is required")
+		return
+	}
+
+	if n := len(in.AccountID); n < minAccountIDLen || n > maxAccountIDLen || !accountIDPattern.MatchString(in.AccountID) {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"accountId must be 6-30 characters: a lowercase letter, then lowercase letters, digits or hyphens, ending with a letter or digit")
 		return
 	}
 
