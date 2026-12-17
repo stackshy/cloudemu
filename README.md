@@ -12,7 +12,6 @@
 <p align="center">
   <a href="https://github.com/stackshy/cloudemu/stargazers"><img src="https://img.shields.io/github/stars/stackshy/cloudemu?style=flat-square&color=131816&labelColor=131816&logo=github" alt="Stars"></a>
   <a href="https://github.com/stackshy/cloudemu/releases"><img src="https://img.shields.io/github/v/release/stackshy/cloudemu?style=flat-square&color=ff6b35&labelColor=131816" alt="Release"></a>
-  <a href="https://github.com/stackshy/cloudemu/releases"><img src="https://img.shields.io/github/downloads/stackshy/cloudemu/total?style=flat-square&color=ff6b35&labelColor=131816&label=downloads" alt="Downloads"></a>
   <a href="https://github.com/stackshy/cloudemu/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/stackshy/cloudemu/ci.yml?branch=development&style=flat-square&labelColor=131816&label=CI" alt="CI"></a>
   <a href="https://pkg.go.dev/github.com/stackshy/cloudemu/v2"><img src="https://img.shields.io/badge/go-reference-ff6b35?style=flat-square&labelColor=131816&logo=go&logoColor=white" alt="Go Reference"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-ff6b35?style=flat-square&labelColor=131816" alt="MIT"></a>
@@ -28,7 +27,7 @@
 
 <p align="center"><img src="docs/assets/readme/hero.svg" alt="Your code calls one local cloudemu container instead of the real cloud. cloudemu answers from in-memory AWS, Azure, Google Cloud, OCI and Kubernetes." width="860"></p>
 
-<p align="center"><b>179 services · 4,200+ operations · real wire protocols</b><br><sub>Any SDK in any language works. In production, unset one env var and the same code talks to the real cloud.</sub></p>
+<p align="center"><b>220+ services · 4,200+ operations · real wire protocols</b><br><sub>Any SDK in any language works. In production, unset one env var and the same code talks to the real cloud.</sub></p>
 
 <p align="center"><img src="docs/assets/readme/works-with.svg" alt="Works with AWS, Azure, Google Cloud, OCI, Kubernetes, Terraform, OpenTofu and Docker." width="760"></p>
 
