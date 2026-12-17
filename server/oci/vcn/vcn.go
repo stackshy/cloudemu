@@ -2,7 +2,9 @@ package vcn
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -108,6 +110,14 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validDNSLabel(req.DNSLabel) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"dnsLabel must start with a letter, contain only letters and digits, "+
+				"and be at most 15 characters")
+
+		return
+	}
+
 	if req.CIDRBlock != "" && len(req.CIDRBlocks) > 0 {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
 			"cidrBlock and cidrBlocks are mutually exclusive")
@@ -205,6 +215,20 @@ func validVCNState(state string) bool {
 	}
 }
 
+// maxDNSLabelLen is OCI's limit on a VCN or subnet DNS label.
+const maxDNSLabelLen = 15
+
+// dnsLabelPattern is OCI's DNS label rule: a letter followed by letters or
+// digits, at most maxDNSLabelLen characters in total.
+var dnsLabelPattern = regexp.MustCompile(
+	fmt.Sprintf(`^[A-Za-z][A-Za-z0-9]{0,%d}$`, maxDNSLabelLen-1))
+
+// validDNSLabel reports whether label may be stored as a DNS label. An empty
+// label is allowed: it means the caller did not set one.
+func validDNSLabel(label string) bool {
+	return label == "" || dnsLabelPattern.MatchString(label)
+}
+
 func (h *Handler) getVCN(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.findVCN(r.Context(), id)
 	if err != nil {
@@ -226,6 +250,14 @@ func (h *Handler) updateVCN(w http.ResponseWriter, r *http.Request, id string) {
 	var req vcnRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if !validDNSLabel(req.DNSLabel) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"dnsLabel must start with a letter, contain only letters and digits, "+
+				"and be at most 15 characters")
+
 		return
 	}
 

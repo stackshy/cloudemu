@@ -270,6 +270,55 @@ func TestVCNOperations(t *testing.T) {
 	})
 }
 
+func TestDNSLabelValidation(t *testing.T) {
+	invalid := []string{"bad label!", "1abc", "a-b", "abcdefghijklmnop", "-abc", "a_b"}
+
+	for _, label := range invalid {
+		t.Run("vcn create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+
+		t.Run("subnet create rejects "+label, func(t *testing.T) {
+			f := newFixture(t)
+			vcnID := f.newVCN()
+			w := f.do(http.MethodPost, "/20160918/subnets", map[string]any{
+				"compartmentId": compartment, "vcnId": vcnID, "cidrBlock": subnetCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		})
+	}
+
+	for _, label := range []string{"", "a", "A1", "abcdefghijklmno"} {
+		t.Run("vcn create accepts "+label, func(t *testing.T) {
+			f := newFixture(t)
+			w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+				"compartmentId": compartment, "cidrBlock": vcnCIDR, "dnsLabel": label,
+			})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		})
+	}
+
+	t.Run("updates reject an invalid label", func(t *testing.T) {
+		f := newFixture(t)
+		vcnID := f.newVCN()
+		subnetID := f.newSubnet(vcnID)
+
+		w := f.do(http.MethodPut, "/20160918/vcns/"+vcnID, map[string]any{"dnsLabel": "bad label!"})
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+
+		w = f.do(http.MethodPut, "/20160918/subnets/"+subnetID, map[string]any{"dnsLabel": "1bad"})
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+	})
+}
+
 func TestSubnetOperations(t *testing.T) {
 	f := newFixture(t)
 	vcnID := f.newVCN()

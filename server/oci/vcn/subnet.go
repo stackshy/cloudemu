@@ -36,6 +36,14 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validDNSLabel(req.DNSLabel) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"dnsLabel must start with a letter, contain only letters and digits, "+
+				"and be at most 15 characters")
+
+		return
+	}
+
 	info, err := h.net.CreateSubnet(r.Context(), netdriver.SubnetConfig{
 		VPCID:            req.VCNID,
 		CIDRBlock:        req.CIDRBlock,
@@ -94,6 +102,14 @@ func (h *Handler) updateSubnet(w http.ResponseWriter, r *http.Request, id string
 	var req subnetRequest
 
 	if !ocirest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if !validDNSLabel(req.DNSLabel) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"dnsLabel must start with a letter, contain only letters and digits, "+
+				"and be at most 15 characters")
+
 		return
 	}
 
