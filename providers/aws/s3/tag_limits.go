@@ -57,9 +57,9 @@ func validateObjectTags(tags map[string]string) error {
 	return nil
 }
 
-// validateCreateBucketTags checks the tag set sent in a CreateBucket
-// configuration: no aws: key prefix and the key/value length limits.
-func validateCreateBucketTags(tags map[string]string) error {
+// validateBucketTags checks a bucket tag set (CreateBucket configuration
+// or PutBucketTagging): no aws: key prefix and the key/value length limits.
+func validateBucketTags(tags map[string]string) error {
 	for k, v := range tags {
 		if strings.HasPrefix(k, reservedTagPrefix) {
 			return &driver.TagError{
@@ -99,7 +99,7 @@ func utf16Len(s string) int {
 // CreateBucketConfiguration tag set, creates the bucket in opts.Region, and
 // stores the tags, so an invalid tag set never leaves a bucket behind.
 func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts driver.CreateBucketOptions) error {
-	if err := validateCreateBucketTags(opts.Tags); err != nil {
+	if err := validateBucketTags(opts.Tags); err != nil {
 		return err
 	}
 
