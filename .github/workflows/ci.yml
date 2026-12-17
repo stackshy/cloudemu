@@ -111,7 +111,7 @@ jobs:
           emit false "$code" $touched
 
   build-vet:
-    name: Build & Vet
+    name: Build
     runs-on: ubuntu-latest
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
@@ -143,8 +143,6 @@ jobs:
             go-${{ runner.os }}-build-vet-
       - name: go build
         run: go build ./...
-      - name: go vet (reuses the build cache)
-        run: go vet ./...
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
@@ -457,7 +455,7 @@ jobs:
           key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   test:
-    name: Test (${{ matrix.shard }}/4)
+    name: Test (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     needs: changes
     # Fail-safe: run unless the change was a genuine docs-only skip
@@ -470,11 +468,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 4 package shards. `total` in the run step MUST equal this list's
-        # length. Shards partition `go list ./...` by line number modulo total,
-        # so every package lands in exactly one shard and the union is the whole
-        # tree (proof: residues {1,2,3,0} = all classes mod 4).
-        shard: [1, 2, 3, 4]
+        # 6 package shards. `total` in the run step MUST equal this list's
+        # length. The heavy packages get one slot each and the rest go by
+        # modulo, so every package lands in exactly one shard.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -498,12 +495,18 @@ jobs:
           restore-keys: |
             go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-
             go-${{ runner.os }}-test-${{ matrix.shard }}-
-      - name: go test (shard ${{ matrix.shard }}/4)
+      - name: vet + test (shard ${{ matrix.shard }}/6)
         run: |
           set -euo pipefail
           shard=${{ matrix.shard }}
-          total=4
-          pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" 'NR % t == s % t')"
+          total=6
+          # The slowest test packages are spread one per shard first; every
+          # other package goes by line number modulo total. Each package lands
+          # in exactly one shard either way.
+          heavy="server/azure/monitor cmd/cloudemu server/serverkit server/azure/cosmosdb internal/coveragegen server/aws/cloudwatchlogs"
+          pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" -v heavy="$heavy" '
+            BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
+            { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }')"
           if [ -z "$pkgs" ]; then
             echo "shard $shard/$total is empty — nothing to test"
             exit 0
@@ -512,8 +515,12 @@ jobs:
           # shellcheck disable=SC2086 # word-splitting the newline package list is intended
           count=""; [ "${{ github.event_name }}" = "schedule" ] && count="-count=1"
           # shellcheck disable=SC2086 # word-splitting the newline package list is intended
-          go test $count -coverprofile=coverage.out $pkgs
-      - name: upload coverage (shard ${{ matrix.shard }}/4)
+          # vet only this shard's packages, reusing what the test build compiles
+          go vet $pkgs
+          # -w drops DWARF from the test binaries: much faster links, same results
+          # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
+          go test $count -vet=off -ldflags=-w -coverprofile=coverage.out $pkgs
+      - name: upload coverage (shard ${{ matrix.shard }}/6)
         if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
         uses: codecov/codecov-action@v5
         with:
