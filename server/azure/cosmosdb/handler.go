@@ -495,6 +495,11 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 		return
 	}
 
+	if !validResourceID(body.ID) {
+		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		return
+	}
+
 	key := dbNS(account, body.ID)
 
 	if !h.registerDatabase(account, body.ID) {
@@ -673,6 +678,11 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, accoun
 
 	if body.ID == "" {
 		writeError(w, http.StatusBadRequest, "BadRequest", "container id required")
+		return
+	}
+
+	if !validResourceID(body.ID) {
+		writeError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
 		return
 	}
 

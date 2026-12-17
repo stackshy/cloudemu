@@ -142,6 +142,11 @@ func armCreateOrUpdateDatabase(
 		return
 	}
 
+	if !validResourceID(body.Properties.Resource.ID) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		return
+	}
+
 	h.registerDatabase(rp.ResourceName, db)
 
 	// Shared (database-level) throughput, keyed by the database's dbNS: the same

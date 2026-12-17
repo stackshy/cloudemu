@@ -270,6 +270,11 @@ func (a *ARMHandler) createOrUpdateContainer(
 		return
 	}
 
+	if !validResourceID(res.ID) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		return
+	}
+
 	table := qualify(rp.ResourceName, db, container)
 	pkAttr := partitionKeyAttribute(res.PartitionKey)
 
