@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	apigwv2driver "github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
 // regionHandler is a marker handler that echoes which region it belongs to.
@@ -151,4 +152,60 @@ func TestMuxEnumeratesLiveRegions(t *testing.T) {
 	if mux.GetOrCreate("") != base {
 		t.Error(`GetOrCreate("") did not return the default-region provider`)
 	}
+}
+
+// TestMuxSharedAPIIDPrefersDefaultRegion proves that when several regions hold
+// the same API id, an unsigned invocation goes to the default region, and
+// without it to the first region by name, never to one picked by map order.
+func TestMuxSharedAPIIDPrefersDefaultRegion(t *testing.T) {
+	base := cloudemu.NewAWS()
+	mux := awsserver.NewRegionMux(base.Region,
+		awsserver.RegionEntry{Server: regionHandler(base.Region), Provider: base},
+		func(region string) awsserver.RegionEntry {
+			p := awsprovider.NewRegional(base.Globals(), config.WithRegion(region))
+
+			return awsserver.RegionEntry{Server: regionHandler(region), Provider: p}
+		},
+	)
+
+	api, err := mux.GetOrCreate("eu-west-1").APIGatewayV2.CreateAPI(t.Context(),
+		&apigwv2driver.CreateAPIInput{Name: "a", ProtocolType: "HTTP"})
+	if err != nil {
+		t.Fatalf("CreateAPI: %v", err)
+	}
+
+	snap, err := mux.GetOrCreate("eu-west-1").APIGatewayV2.Snapshot(t.Context(), false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	assertRegion := func(want string) {
+		t.Helper()
+
+		req := httptest.NewRequest(http.MethodGet, "/", nil)
+		req.Host = api.APIID + ".execute-api.localhost"
+
+		for range 20 {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+
+			if rec.Body.String() != want {
+				t.Fatalf("invocation routed to %q, want %q", rec.Body.String(), want)
+			}
+		}
+	}
+
+	for _, region := range []string{regionWest, "ap-south-1"} {
+		if err := mux.GetOrCreate(region).APIGatewayV2.Restore(t.Context(), snap); err != nil {
+			t.Fatalf("Restore %s: %v", region, err)
+		}
+	}
+
+	assertRegion("ap-south-1")
+
+	if err := base.APIGatewayV2.Restore(t.Context(), snap); err != nil {
+		t.Fatalf("Restore default: %v", err)
+	}
+
+	assertRegion(base.Region)
 }

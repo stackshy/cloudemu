@@ -2,7 +2,9 @@ package aws
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -84,11 +86,23 @@ func (m *RegionMux) regionOf(r *http.Request) string {
 }
 
 // apiRegion returns the live region that owns the REST or HTTP API apiID, or
-// the default region when none does. It looks the id up instead of reading the
+// the default region when none does. If several hold the id, the default region
+// wins, then the first by name. It looks the id up instead of reading the
 // Host, because "{apiId}.execute-api.localhost" names no region.
 func (m *RegionMux) apiRegion(apiID string) string {
-	for region, p := range m.LiveProviders() {
-		if p != nil && (p.APIGatewayV2.HasAPI(apiID) || p.APIGateway.HasRestAPI(apiID)) {
+	providers := m.LiveProviders()
+	owns := func(region string) bool {
+		p := providers[region]
+
+		return p != nil && (p.APIGatewayV2.HasAPI(apiID) || p.APIGateway.HasRestAPI(apiID))
+	}
+
+	if owns(m.defaultRegion) {
+		return m.defaultRegion
+	}
+
+	for _, region := range slices.Sorted(maps.Keys(providers)) {
+		if owns(region) {
 			return region
 		}
 	}
