@@ -99,7 +99,7 @@ func TestEvaluateLifecycleRichConditions(t *testing.T) {
 	_, err := m.PutObjectGCS(ctx, bucket, "logs/a.log", []byte("a"), "text/plain", nil,
 		&driver.GCSObjectAttrs{StorageClass: "NEARLINE"}, driver.GCSPrecondition{})
 	require.NoError(t, err)
-	_, err = m.PutObjectGCS(ctx, bucket, "logs/b.txt", []byte("b"), "text/plain", nil,
+	_, err = m.PutObjectGCS(ctx, bucket, "logs/b.txt", []byte("bucket"), "text/plain", nil,
 		&driver.GCSObjectAttrs{StorageClass: "STANDARD"}, driver.GCSPrecondition{})
 	require.NoError(t, err)
 
