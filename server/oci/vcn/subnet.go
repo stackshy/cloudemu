@@ -105,13 +105,10 @@ func (h *Handler) updateSubnet(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
-	if !validDNSLabel(req.DNSLabel) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"dnsLabel must start with a letter, contain only letters and digits, "+
-				"and be at most 15 characters")
-
-		return
-	}
+	// OCI's update model omits dnsLabel: a subnet's DNS label cannot change
+	// after creation, so any label in the body is ignored and the original
+	// is preserved (the empty value keeps the existing internal tag).
+	req.DNSLabel = ""
 
 	tags := subnetTags(info.Tags, &req)
 

@@ -253,16 +253,11 @@ func (h *Handler) updateVCN(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
-	if !validDNSLabel(req.DNSLabel) {
-		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
-			"dnsLabel must start with a letter, contain only letters and digits, "+
-				"and be at most 15 characters")
-
-		return
-	}
-
+	// OCI's update model omits dnsLabel: a VCN's DNS label cannot change
+	// after creation, so any label in the body is ignored and the original
+	// is preserved (the empty value keeps the existing internal tag).
 	tags := updatedTags(info.Tags, req.FreeformTags,
-		tagDisplayName, req.DisplayName, tagDNSLabel, req.DNSLabel)
+		tagDisplayName, req.DisplayName, tagDNSLabel, "")
 
 	if err := h.extras.SetTags(id, tags); err != nil {
 		ocirest.WriteDriverError(w, r, err)
