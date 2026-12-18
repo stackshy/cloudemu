@@ -2,6 +2,7 @@ package sqs
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -20,7 +21,7 @@ const (
 	minDelaySeconds      = 0
 	maxDelaySeconds      = 900
 	minRetentionPeriod   = 60
-	maxRetentionPeriod	 = 1209600
+	maxRetentionPeriod   = 1209600
 	minMessageSizeBytes  = 1024
 	maxMessageSizeBytes  = 1048576
 	minWaitTimeSeconds   = 0
@@ -112,7 +113,7 @@ func validateBatchEntryIDs(w http.ResponseWriter, ids []string) bool {
 // InvalidAttributeValue (both HTTP 400), matching real SQS CreateQueue and
 // SetQueueAttributes. It reports false when the request is rejected.
 func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string) bool {
-	names := slices.Sorted(map.keys(attrs))
+	names := slices.Sorted(maps.Keys(attrs))
 
 	for _, name := range names {
 		rule, ok := queueAttributeIndex[name]
