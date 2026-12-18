@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
@@ -118,4 +119,53 @@ func TestSQLControlPlaneRejectsInvalidResourceIDs(t *testing.T) {
 			}, nil)
 		requireStatus(t, err, http.StatusBadRequest)
 	}
+}
+
+// TestDataPlaneMultibyteResourceIDLength checks the 255 character limit counts
+// Unicode characters, not UTF-8 bytes, so multibyte ids such as 128 or 255 "é"
+// (2 bytes each) are accepted and 256 "é" is rejected.
+func TestDataPlaneMultibyteResourceIDLength(t *testing.T) {
+	cloudP := cloudemu.NewAzure()
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{CosmosDB: cloudP.CosmosDB}))
+	t.Cleanup(ts.Close)
+
+	cred, err := azcosmos.NewKeyCredential(fakeKey)
+	require.NoError(t, err)
+
+	client, err := azcosmos.NewClientWithKey(ts.URL, cred, &azcosmos.ClientOptions{
+		ClientOptions: azcore.ClientOptions{Transport: ts.Client(), Retry: policy.RetryOptions{MaxRetries: -1}},
+	})
+	require.NoError(t, err)
+
+	ctx := context.Background()
+	pk := azcosmos.PartitionKeyDefinition{Paths: []string{"/pk"}}
+
+	for _, n := range []int{128, 255} {
+		id := strings.Repeat("é", n)
+		require.Equal(t, n, utf8.RuneCountInString(id))
+		require.Greater(t, len(id), 255, "id should be over 255 UTF-8 bytes")
+
+		_, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: id}, nil)
+		require.NoError(t, err, "%d é database", n)
+
+		db, err := client.NewDatabase(id)
+		require.NoError(t, err)
+
+		_, err = db.CreateContainer(ctx, azcosmos.ContainerProperties{ID: id, PartitionKeyDefinition: pk}, nil)
+		require.NoError(t, err, "%d é container", n)
+	}
+
+	long := strings.Repeat("é", 256)
+
+	_, err = client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: long}, nil)
+	requireStatus(t, err, http.StatusBadRequest)
+
+	_, err = client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: "appdb"}, nil)
+	require.NoError(t, err)
+
+	db, err := client.NewDatabase("appdb")
+	require.NoError(t, err)
+
+	_, err = db.CreateContainer(ctx, azcosmos.ContainerProperties{ID: long, PartitionKeyDefinition: pk}, nil)
+	requireStatus(t, err, http.StatusBadRequest)
 }
