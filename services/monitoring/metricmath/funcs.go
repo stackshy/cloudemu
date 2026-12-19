@@ -896,8 +896,14 @@ func evalFill(s scope, args []node) (result, error) {
 		return result{}, err
 	}
 
+	// SEARCH results are filled on the period SEARCH read them at.
+	grid := s
+	if r.period > 0 {
+		grid.period = r.period
+	}
+
 	return r.mapItems(func(it LabeledSeries) LabeledSeries {
-		return LabeledSeries{Series: fillSeries(s, it.Series, filler), Label: it.Label}
+		return LabeledSeries{Series: fillSeries(grid, it.Series, filler), Label: it.Label}
 	}), nil
 }
 
