@@ -142,7 +142,9 @@ func armCreateOrUpdateDatabase(
 		return
 	}
 
-	if !validResourceID(body.Properties.Resource.ID) {
+	// The stored name is the one in the URL path, so check it as well as the
+	// body id: a client can send a valid body id with an invalid path name.
+	if !validResourceID(body.Properties.Resource.ID) || !validResourceID(db) {
 		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
 		return
 	}
