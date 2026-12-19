@@ -246,6 +246,7 @@ func (h *Handler) createListener(w http.ResponseWriter, r *http.Request) {
 		SslPolicy:      form.Get("SslPolicy"),
 		Certificates:   parseCertificates(form, "Certificates.member"),
 		Tags:           awsquery.FlatTags(form, "Tags.member"),
+		MutualAuth:     parseMutualAuth(form),
 	}
 
 	li, err := h.lb.CreateListener(r.Context(), cfg)

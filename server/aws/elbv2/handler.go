@@ -71,6 +71,21 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
+
+	opDescribeCapacityReservation:  {},
+	opModifyCapacityReservation:    {},
+	opCreateTrustStore:             {},
+	opDescribeTrustStores:          {},
+	opModifyTrustStore:             {},
+	opDeleteTrustStore:             {},
+	opGetTrustStoreBundle:          {},
+	opAddTrustStoreRevocations:     {},
+	opRemoveTrustStoreRevocations:  {},
+	opDescribeTrustStoreRevocation: {},
+	opGetTrustStoreRevocation:      {},
+	opDescribeTrustStoreAssoc:      {},
+	opDeleteSharedTrustStoreAssoc:  {},
+	opGetResourcePolicy:            {},
 }
 
 // Handler serves ELBv2 query-protocol requests.
@@ -205,6 +220,34 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeSSLPolicies(w, r)
 	case opDescribeAccountLimits:
 		h.describeAccountLimits(w, r)
+	case opCreateTrustStore:
+		h.createTrustStore(w, r)
+	case opDescribeTrustStores:
+		h.describeTrustStores(w, r)
+	case opModifyTrustStore:
+		h.modifyTrustStore(w, r)
+	case opDeleteTrustStore:
+		h.deleteTrustStore(w, r)
+	case opGetTrustStoreBundle:
+		h.getTrustStoreBundle(w, r)
+	case opAddTrustStoreRevocations:
+		h.addTrustStoreRevocations(w, r)
+	case opRemoveTrustStoreRevocations:
+		h.removeTrustStoreRevocations(w, r)
+	case opDescribeTrustStoreRevocation:
+		h.describeTrustStoreRevocations(w, r)
+	case opGetTrustStoreRevocation:
+		h.getTrustStoreRevocationContent(w, r)
+	case opDescribeTrustStoreAssoc:
+		h.describeTrustStoreAssociations(w, r)
+	case opDeleteSharedTrustStoreAssoc:
+		h.deleteSharedTrustStoreAssociation(w, r)
+	case opGetResourcePolicy:
+		h.getResourcePolicy(w, r)
+	case opDescribeCapacityReservation:
+		h.describeCapacityReservation(w, r)
+	case opModifyCapacityReservation:
+		h.modifyCapacityReservation(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
