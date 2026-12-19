@@ -54,3 +54,28 @@ func modelConstraintMessage(role string, env *envEnvelope) string {
 
 	return ""
 }
+
+// functionNameMaxLen is the longest bare function name CreateFunction accepts.
+const functionNameMaxLen = 64
+
+// functionNamePattern is the character set of a bare function name.
+const functionNamePattern = `[a-zA-Z0-9-_]+`
+
+var functionNameRe = regexp.MustCompile(`^` + functionNamePattern + `$`)
+
+// functionNameMessage returns the ValidationException text for a bare function
+// name outside 1-64 characters of letters, digits, hyphens and underscores, or
+// "" when the name is valid.
+func functionNameMessage(name string) string {
+	if !functionNameRe.MatchString(name) {
+		return fmt.Sprintf("1 validation error detected: Value '%s' at 'functionName' failed to satisfy constraint: "+
+			"Member must satisfy regular expression pattern: %s", name, functionNamePattern)
+	}
+
+	if len(name) > functionNameMaxLen {
+		return fmt.Sprintf("1 validation error detected: Value '%s' at 'functionName' failed to satisfy constraint: "+
+			"Member must have length less than or equal to %d", name, functionNameMaxLen)
+	}
+
+	return ""
+}
