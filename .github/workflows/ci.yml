@@ -556,7 +556,9 @@ jobs:
     name: Test
     runs-on: ubuntu-latest
     needs: [changes, test]
-    if: always()
+    # !cancelled() instead of always(): a run superseded by a newer push
+    # (cancel-in-progress) skips the gate instead of reporting a red Test.
+    if: ${{ !cancelled() }}
     steps:
       - name: shards result
         run: |
