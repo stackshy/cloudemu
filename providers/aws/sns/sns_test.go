@@ -2,6 +2,7 @@ package sns
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +73,34 @@ func TestCreateTopic(t *testing.T) {
 		{
 			name: "fifo topic with .fifo suffix",
 			cfg:  driver.TopicConfig{Name: "properly-named.fifo", FifoTopic: true},
+		},
+		{
+			name:      "standard topic with .fifo suffix is rejected",
+			cfg:       driver.TopicConfig{Name: "orders.fifo"},
+			expectErr: true,
+		},
+		{
+			name:      "name with a space is rejected",
+			cfg:       driver.TopicConfig{Name: "bad name"},
+			expectErr: true,
+		},
+		{
+			name:      "name with a dot is rejected",
+			cfg:       driver.TopicConfig{Name: "bad.name"},
+			expectErr: true,
+		},
+		{
+			name:      "name longer than 256 characters is rejected",
+			cfg:       driver.TopicConfig{Name: strings.Repeat("a", 257)},
+			expectErr: true,
+		},
+		{
+			name: "name of exactly 256 characters is accepted",
+			cfg:  driver.TopicConfig{Name: strings.Repeat("a", 256)},
+		},
+		{
+			name: "name with underscores and hyphens is accepted",
+			cfg:  driver.TopicConfig{Name: "My_topic-1"},
 		},
 	}
 
