@@ -777,11 +777,22 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
+// writeDeleteErr writes the answer to a failed delete. ARM deletes are
+// idempotent: a resource that is already gone answers 204, not 404.
+func writeDeleteErr(w http.ResponseWriter, err error) {
+	if cerrors.IsNotFound(err) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -801,7 +812,7 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	// DeleteVPC cascade-deletes the child subnets at the driver layer (the single
 	// source of truth), so they stop being globally addressable with their parent.
 	if err := h.net.DeleteVPC(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -1557,7 +1568,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -1586,7 +1597,7 @@ func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 	}
 
 	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
