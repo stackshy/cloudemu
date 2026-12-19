@@ -93,7 +93,7 @@ func (*Mock) DescribeDBEngineVersions(_ context.Context, engine, engineVersion s
 				Engine:                 eng,
 				EngineVersion:          v,
 				DBEngineDescription:    "Amazon RDS " + eng,
-				DBParameterGroupFamily: engineFamily[eng],
+				DBParameterGroupFamily: familyForVersion(eng, v),
 			})
 		}
 	}

@@ -13,6 +13,9 @@ const (
 	engineAuroraMySQL    = "aurora-mysql"
 	defaultGroupPrefix   = "default."
 	pgSingleMajorFrom    = 10
+	// neptuneMinorFamilyFrom is the Neptune 1.x minor from which the family
+	// carries major.minor (neptune1.2); earlier releases share neptune1.
+	neptuneMinorFamilyFrom = 2
 )
 
 // versionNumbers returns the numeric dotted tokens of an engine version,
@@ -101,8 +104,14 @@ func isVersionDowngrade(cur, next string) bool {
 }
 
 // familyForVersion returns the parameter-group family of an engine version
-// ("" for engines without a modeled family).
+// ("" for engines without a modeled family), named as RDS reports it in
+// DescribeDBEngineVersions.DBParameterGroupFamily: postgres15, mysql8.0,
+// aurora-mysql8.0, oracle-ee-19, sqlserver-ee-15.0, db2-se-11.5, neptune1.
 func familyForVersion(engine, version string) string {
+	if fam, ok := editionFamily(engine, version); ok {
+		return fam
+	}
+
 	if _, ok := engineFamily[engine]; !ok {
 		return ""
 	}
@@ -117,6 +126,108 @@ func familyForVersion(engine, version string) string {
 	}
 
 	return engine + major
+}
+
+// editionFamily names the families whose spelling differs from <engine><major>:
+// oracle-* is <engine>-<major> (oracle-ee-19), sqlserver-* and db2-* are
+// <engine>-<major>.<minor> (sqlserver-ee-15.0, db2-ae-11.5), and Neptune
+// releases before 1.2 share the neptune1 family. ok is false for every other
+// engine. RDS Custom engines (custom-*) take no parameter group, so they never
+// match.
+//
+// The ("", true) returns are intentional. When an oracle-* version has no
+// number, or a sqlserver-*/db2-* version has no major.minor pair (e.g. "" or
+// "15"), the family cannot be named, so familyForVersion returns "" rather than
+// guessing a <engine><major> spelling. Its callers then skip the family check
+// (checkGroupFamily) and assign no default group (defaultParameterGroupName).
+func editionFamily(engine, version string) (string, bool) {
+	nums := versionNumbers(version)
+
+	switch {
+	case strings.HasPrefix(engine, "oracle-"):
+		if len(nums) == 0 {
+			return "", true
+		}
+
+		return engine + "-" + strconv.Itoa(nums[0]), true
+	case strings.HasPrefix(engine, "sqlserver-") || strings.HasPrefix(engine, "db2-"):
+		if len(nums) < 2 { //nolint:mnd // major.minor
+			return "", true
+		}
+
+		return engine + "-" + joinInts(nums[:2]), true
+	case engine == engineNeptune && len(nums) >= 2 && nums[0] == 1 && nums[1] < neptuneMinorFamilyFrom:
+		return engineNeptune + "1", true
+	default:
+		return "", false
+	}
+}
+
+// isKnownFamily reports whether family is a parameter-group family that
+// familyForVersion yields for some accepted engine (postgres15, mysql8.0,
+// oracle-ee-19, sqlserver-ee-15.0, neptune1). It rejects names such as "bogus"
+// or "postgres16.2", so only real "default.<family>" groups resolve.
+func isKnownFamily(family string) bool {
+	for engine := range validEngines {
+		if familyOfEngine(engine, family) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// familyOfEngine reports whether family is engine's family at the version its
+// suffix spells ("15" or "15.0" for postgres15).
+func familyOfEngine(engine, family string) bool {
+	rest, ok := strings.CutPrefix(family, engine)
+	if !ok || rest == "" {
+		return false
+	}
+
+	rest = strings.TrimPrefix(rest, "-")
+	if !strings.Contains(rest, ".") {
+		rest += ".0"
+	}
+
+	return familyForVersion(engine, rest) == family
+}
+
+// groupFamilyOf resolves a parameter group's family: the suffix of a
+// "default.<family>" name, else lookup for a stored custom group.
+func groupFamilyOf(name string, lookup func(string) (string, bool)) (string, bool) {
+	if name == "" {
+		return "", false
+	}
+
+	if fam, ok := defaultGroupFamily(name); ok {
+		return fam, true
+	}
+
+	if lookup == nil {
+		return "", false
+	}
+
+	return lookup(name)
+}
+
+// checkGroupFamily rejects a parameter group named on a create or modify
+// request whose family is not the family of the resource's engine version, as
+// RDS does with InvalidParameterCombination. Groups of unknown family and
+// engines with no modeled family are not checked. The caller holds m.mu.
+func checkGroupFamily(group, engine, version, target string, lookup func(string) (string, bool)) error {
+	want := familyForVersion(engine, version)
+	if group == "" || want == "" {
+		return nil
+	}
+
+	fam, ok := groupFamilyOf(group, lookup)
+	if !ok || fam == want {
+		return nil
+	}
+
+	return rdsdriver.NewParameterCombinationError("The parameter group " + group + " with DBParameterGroupFamily " +
+		fam + " can't be used for this " + target + ". Use a parameter group with DBParameterGroupFamily " + want + ".")
 }
 
 // upgradeCheck carries the inputs of the engine-version change validation.
@@ -186,19 +297,7 @@ func (c *upgradeCheck) validateGroup() error {
 }
 
 func (c *upgradeCheck) groupFamily(name string) (string, bool) {
-	if name == "" {
-		return "", false
-	}
-
-	if strings.HasPrefix(name, defaultGroupPrefix) {
-		return strings.TrimPrefix(name, defaultGroupPrefix), true
-	}
-
-	if c.lookupFamily == nil {
-		return "", false
-	}
-
-	return c.lookupFamily(name)
+	return groupFamilyOf(name, c.lookupFamily)
 }
 
 // upgradedDefaultGroup returns the default parameter group a resource moves to
