@@ -27,6 +27,7 @@ type persistSnapshot struct {
 	ParameterGroups   json.RawMessage               `json:"parameterGroups,omitempty"`
 	Snapshots         json.RawMessage               `json:"snapshots,omitempty"`
 	TagsByARN         map[string]map[string]string  `json:"tagsByArn,omitempty"`
+	Events            []cachedriver.Event           `json:"events,omitempty"`
 }
 
 // cacheDataSnapshot mirrors cacheData: its info is exported, and its items store
@@ -61,6 +62,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Caches = caches
 
 	snap.TagsByARN = m.tagsByARN
+	snap.Events = m.events.Entries()
 
 	return json.Marshal(snap)
 }
@@ -130,6 +132,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	if snap.TagsByARN != nil {
 		m.tagsByARN = snap.TagsByARN
+	}
+
+	if snap.Events != nil {
+		m.events.Replace(snap.Events)
 	}
 
 	return nil

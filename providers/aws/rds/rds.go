@@ -163,6 +163,7 @@ func New(opts *config.Options) *Mock {
 		snapSettle:         settle.NewSet(),
 		lastSample:         map[string]time.Time{},
 		opts:               opts,
+		events:             eventState{log: newEventLog()},
 	}
 }
 

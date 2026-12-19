@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -115,5 +116,59 @@ func TestSDKDescribeEventsAnsweredByElastiCache(t *testing.T) {
 				t.Fatalf("err = %v, want InvalidParameterValue", err)
 			}
 		})
+	}
+}
+
+func TestSDKDescribeEventsRecordsLifecycle(t *testing.T) {
+	client, _ := newFullServerClient(t)
+	ctx := context.Background()
+
+	_, err := client.CreateCacheCluster(ctx, &awselasticache.CreateCacheClusterInput{
+		CacheClusterId: aws.String("ev-mc"), Engine: aws.String("memcached"), NumCacheNodes: aws.Int32(2),
+	})
+	if err != nil {
+		t.Fatalf("CreateCacheCluster: %v", err)
+	}
+
+	out, err := client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{
+		SourceType: ectypes.SourceTypeCacheCluster, SourceIdentifier: aws.String("ev-mc"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeEvents: %v", err)
+	}
+
+	if len(out.Events) != 3 || aws.ToString(out.Events[0].Message) != "Cache cluster created" ||
+		out.Events[0].Date == nil || out.Events[0].SourceType != ectypes.SourceTypeCacheCluster {
+		t.Fatalf("events = %+v", out.Events)
+	}
+
+	page, err := client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{MaxRecords: aws.Int32(20)})
+	if err != nil || len(page.Events) != 3 || page.Marker != nil {
+		t.Fatalf("page = %+v err = %v", page, err)
+	}
+
+	for name, in := range map[string]*awselasticache.DescribeEventsInput{
+		"identifier without type": {SourceIdentifier: aws.String("ev-mc")},
+	} {
+		_, err := client.DescribeEvents(ctx, in)
+
+		var apiErr smithy.APIError
+		if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterCombination" {
+			t.Fatalf("%s: err = %v, want InvalidParameterCombination", name, err)
+		}
+	}
+
+	_, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{
+		StartTime: aws.Time(time.Now()), EndTime: aws.Time(time.Now().Add(-time.Hour)),
+	})
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValue" {
+		t.Fatalf("start>end err = %v, want InvalidParameterValue", err)
+	}
+
+	_, err = client.DescribeEvents(ctx, &awselasticache.DescribeEventsInput{Marker: aws.String("bogus")})
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValue" {
+		t.Fatalf("bad marker err = %v, want InvalidParameterValue", err)
 	}
 }

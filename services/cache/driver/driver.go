@@ -495,6 +495,35 @@ type Snapshots interface {
 	DeleteSnapshot(ctx context.Context, name string) (*Snapshot, error)
 }
 
+// Event is one entry in an ElastiCache event timeline.
+type Event struct {
+	SourceIdentifier string
+	SourceType       string
+	Message          string
+	Date             time.Time
+}
+
+// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
+// supplied".
+type DescribeEventsInput struct {
+	SourceType       string
+	SourceIdentifier string
+	StartTime        time.Time
+	EndTime          time.Time
+	// Duration is the window length in minutes ending at EndTime (or now).
+	Duration   int
+	MaxRecords int
+	Marker     string
+}
+
+// Events is an OPTIONAL capability, discovered by type assertion. ElastiCache
+// keeps a per-account event timeline of lifecycle changes; other clouds'
+// cache services do not expose one.
+type Events interface {
+	// DescribeEvents returns matching events oldest first plus the next-page Marker.
+	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
+}
+
 // AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure
 // Cache for Redis exposes the cache's two access keys via listKeys and rotates
 // them via regenerateKey; no other cloud in this emulator models cache access
