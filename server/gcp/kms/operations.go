@@ -2,6 +2,7 @@ package kms
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -37,6 +38,10 @@ func writeKMSErr(w http.ResponseWriter, err error) {
 	gcprest.WriteCErr(w, err)
 }
 
+// resourceIDPattern is the id format real Cloud KMS enforces for key rings and
+// crypto keys: 1 to 63 characters from [a-zA-Z0-9_-].
+var resourceIDPattern = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
+
 func invalidArg(w http.ResponseWriter, msg string) {
 	gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
 }
@@ -66,6 +71,11 @@ func (h *Handler) createKeyRing(w http.ResponseWriter, r *http.Request, rt *rout
 	id := r.URL.Query().Get("keyRingId")
 	if id == "" {
 		invalidArg(w, "keyRingId is required")
+		return
+	}
+
+	if !resourceIDPattern.MatchString(id) {
+		invalidArg(w, "keyRingId must be 1-63 characters of [a-zA-Z0-9_-]")
 		return
 	}
 
@@ -107,6 +117,11 @@ func (h *Handler) createCryptoKey(w http.ResponseWriter, r *http.Request, rt *ro
 	id := r.URL.Query().Get("cryptoKeyId")
 	if id == "" {
 		invalidArg(w, "cryptoKeyId is required")
+		return
+	}
+
+	if !resourceIDPattern.MatchString(id) {
+		invalidArg(w, "cryptoKeyId must be 1-63 characters of [a-zA-Z0-9_-]")
 		return
 	}
 
