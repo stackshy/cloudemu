@@ -120,6 +120,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 
 	s.wNamespaces.publish(EventAdded, "", *ns.DeepCopy())
 	s.wServiceAccounts.publish(EventAdded, in.Name, *sa.DeepCopy())
+	s.syncProjectLocked(in.Name)
 
 	writeJSON(w, http.StatusCreated, ns)
 }
@@ -305,6 +306,7 @@ func (s *ClusterState) deleteNamespaceLocked(ns *corev1.Namespace) {
 
 	delete(s.namespaces, name)
 	s.wNamespaces.publish(EventDeleted, "", *ns.DeepCopy())
+	s.removeProjectLocked(name)
 
 	prefix := name + "/"
 	cascadeDeleteWithEvents(s, s.configMaps, prefix, name, s.wConfigMaps)

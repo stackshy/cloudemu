@@ -38,6 +38,7 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		PostgresFlex:       p.PostgresFlex,
 		MySQLFlex:          p.MySQLFlex,
 		AKS:                p.AKS,
+		ARO:                p.ARO,
 		ManagedIdentity:    p.ManagedIdentity,
 		LoadTesting:        p.LoadTesting,
 		SignalR:            p.SignalR,

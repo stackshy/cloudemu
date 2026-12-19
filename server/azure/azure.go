@@ -24,6 +24,7 @@ import (
 	appconfigsrv "github.com/stackshy/cloudemu/v2/server/azure/appconfiguration"
 	appinsightssrv "github.com/stackshy/cloudemu/v2/server/azure/appinsights"
 	appgatewaysrv "github.com/stackshy/cloudemu/v2/server/azure/applicationgateway"
+	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
 	bastionsrv "github.com/stackshy/cloudemu/v2/server/azure/bastion"
 	batchsrv "github.com/stackshy/cloudemu/v2/server/azure/batch"
 	"github.com/stackshy/cloudemu/v2/server/azure/blobstorage"
@@ -248,8 +249,11 @@ type Drivers struct {
 	SQLVirtualMachine sqlvirtualmachinesrv.Store
 	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
 	ContainerApps containerappssrv.Store
-	IAM           iamdriver.IAM
-	ACR           crdriver.ContainerRegistry
+	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
+	// OpenShift) on the shared Kubernetes data plane.
+	ARO aroserver.Backend
+	IAM iamdriver.IAM
+	ACR crdriver.ContainerRegistry
 	// ContainerInstances serves the Azure Container Instances
 	// (Microsoft.ContainerInstance/containerGroups) ARM API against the
 	// containerinstances driver.
@@ -1001,6 +1005,12 @@ func New(d Drivers) http.Handler {
 	// is unconstrained.
 	if d.AKS != nil {
 		srv.Register(aksserver.New(d.AKS))
+	}
+
+	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
+	// registration order relative to AKS/compute/etc. is unconstrained.
+	if d.ARO != nil {
+		srv.Register(aroserver.New(d.ARO))
 	}
 
 	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM
