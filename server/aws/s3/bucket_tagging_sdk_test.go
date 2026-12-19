@@ -4,6 +4,7 @@ package s3_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -30,8 +31,14 @@ func TestSDKPutBucketTaggingValidation(t *testing.T) {
 		{Key: aws.String("dup"), Value: aws.String("a")}, {Key: aws.String("dup"), Value: aws.String("b")},
 	}), 400, "InvalidTag")
 
-	// The aws: prefix is reserved for system tags.
-	requireAPIError(t, putTags([]types.Tag{{Key: aws.String("aws:x"), Value: aws.String("v")}}), 400, "InvalidTag")
+	// The aws: prefix is reserved for system tags, with PutBucketTagging's
+	// own wording (not the CreateBucket one).
+	err := putTags([]types.Tag{{Key: aws.String("aws:x"), Value: aws.String("v")}})
+	requireAPIError(t, err, 400, "InvalidTag")
+
+	if !strings.Contains(err.Error(), "System tags cannot be added/updated by requester") {
+		t.Fatalf("aws: key error = %v, want the system-tags message", err)
+	}
 
 	// A valid set still applies.
 	if err := putTags([]types.Tag{{Key: aws.String("env"), Value: aws.String("dev")}}); err != nil {

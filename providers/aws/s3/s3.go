@@ -2525,7 +2525,7 @@ func (m *Mock) DeleteBucketConfig(_ context.Context, bucket, name string) error 
 
 // PutBucketTagging sets tags on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
-	if err := validateBucketTags(tags); err != nil {
+	if err := validateBucketTags(tags, putBucketTaggingReservedTagMessage); err != nil {
 		return err
 	}
 
