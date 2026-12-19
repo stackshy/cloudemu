@@ -80,6 +80,21 @@ Without the socket mount, Docker-backed engines **degrade to in-memory** (see th
 MODE banner section) rather than failing — so the same `docker run` works with or
 without the mount.
 
+The server in the image runs as the unprivileged user `cloudemu` (uid/gid
+10001), because the embedded Postgres engine refuses to run as root. The
+container starts as root only long enough for its entrypoint to give `cloudemu`
+the group that owns a mounted docker socket (`/var/run/docker.sock`, or the path
+in `DOCKER_HOST=unix://...`), then drops to `cloudemu`; so the socket mount above
+needs no `--group-add`. Other ways to run it:
+
+- `--user 10001` (or any non-root uid) skips that step. To use a docker socket
+  then, add its group yourself: `--group-add "$(stat -c %g /var/run/docker.sock)"`.
+- `--storage-dir` must be writable by that user (for example a volume owned by
+  10001); the default temporary directory already is.
+- Running the binary as root (for example `--entrypoint cloudemu-server`) makes
+  `--db=postgres` fall back to in-memory, and `--db=both` keeps only MySQL real;
+  the MODE banner says so.
+
 > **Security note:** mounting `/var/run/docker.sock` grants the container
 > root-equivalent control of the host Docker daemon. Do it only for local dev on
 > a machine you trust; never mount the raw socket in shared or multi-tenant CI —
@@ -126,8 +141,11 @@ A Docker-backed selection (`--db=mysql`, `--db=both`, `--compute=docker`,
 row reads `fell-back-to-memory (no docker socket)`, and one warning line is
 written to stderr. This keeps a socket-less `docker run` booting instead of
 crashing. The MODE table is suppressed under `--quiet`; the degrade warnings are
-not. Non-Docker engines (`postgres`, `redis`, `subprocess`, `localfs`) never
-degrade.
+not. The embedded Postgres engine cannot run as root (Postgres' `initdb` refuses
+it), so when the server runs as root `--db=postgres` degrades the same way with
+the reason `embedded postgres cannot run as root`, and `--db=both` keeps only the
+Docker MySQL half real. The other non-Docker engines (`redis`, `subprocess`,
+`localfs`) never degrade.
 
 ## Other flags
 

@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Smoke test for the engines image: start it with the real Postgres engine,
+# create an RDS instance through the AWS CLI and run SELECT 1 against it.
+# Guards #1819 (initdb refused to run as root while the banner said "real").
+#
+#   contrib/server/smoke-engines.sh [image]    (default image: cloudemu-engines-test)
+#
+# Needs docker and the aws CLI. psql runs from a postgres image that shares the
+# server container's network, so the host needs no Postgres client.
+set -euo pipefail
+
+image="${1:-cloudemu-engines-test}"
+port="${SMOKE_PORT:-4566}"
+name="cloudemu-engines-smoke-$$"
+endpoint="http://127.0.0.1:${port}"
+
+export AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=us-east-1
+
+cleanup() {
+	status=$?
+	if [ "$status" -ne 0 ]; then
+		echo "--- server logs ---"
+		docker logs "$name" 2>&1 | tail -50 || true
+	fi
+	docker rm -f "$name" >/dev/null 2>&1 || true
+	exit "$status"
+}
+trap cleanup EXIT
+
+docker run -d --name "$name" -p "${port}:4566" "$image" --host 0.0.0.0 --db=postgres --admin=false >/dev/null
+
+for _ in $(seq 1 30); do
+	curl -s -o /dev/null "$endpoint" && break
+	sleep 1
+done
+
+logs="$(docker logs "$name" 2>&1)"
+if ! grep -q 'db .*real (embedded postgres)' <<<"$logs"; then
+	echo "FAIL: banner does not report real embedded postgres"
+	exit 1
+fi
+
+aws --endpoint-url "$endpoint" rds create-db-instance \
+	--db-instance-identifier smoke --engine postgres --db-instance-class db.t3.micro \
+	--master-username smoke --master-user-password smoke-pass-123 --allocated-storage 20 >/dev/null
+
+pg_port="$(aws --endpoint-url "$endpoint" rds describe-db-instances --db-instance-identifier smoke \
+	--query 'DBInstances[0].Endpoint.Port' --output text)"
+
+got="$(docker run --rm --network "container:${name}" -e PGPASSWORD=smoke-pass-123 postgres:17-alpine \
+	psql -h 127.0.0.1 -p "$pg_port" -U smoke -d postgres -tAc 'SELECT 1')"
+
+if [ "$got" != "1" ]; then
+	echo "FAIL: SELECT 1 returned '$got'"
+	exit 1
+fi
+
+echo "PASS: engines image provisioned real Postgres and answered SELECT 1"

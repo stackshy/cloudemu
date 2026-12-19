@@ -383,6 +383,11 @@ jobs:
       - name: docker smoke build (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: docker build -f contrib/server/Dockerfile -t cloudemu-engines-test .
+      # Run the built image with real Postgres: create an RDS instance and
+      # SELECT 1 (the server must run as non-root; initdb refuses root).
+      - name: docker smoke run (engines image, real postgres)
+        if: steps.engines_paths.outputs.engines == 'true'
+        run: contrib/server/smoke-engines.sh cloudemu-engines-test
       # PRs only restore; development pushes and the nightly run save a fresh
       # cache, so it never goes stale and PR caches don't evict the useful ones.
       - name: save Go cache
