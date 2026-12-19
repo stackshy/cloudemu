@@ -45,6 +45,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=build /out/cloudemu-server /usr/local/bin/cloudemu-server
 
+# The server runs as this unprivileged user: the embedded Postgres engine's
+# initdb refuses to run as root. Its home holds the embedded-postgres binaries
+# and data dirs (~/.embedded-postgres-go). The entrypoint starts as root only to
+# add a mounted docker socket's group, then drops to this user (setpriv).
+RUN groupadd --gid 10001 cloudemu \
+    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/cloudemu --shell /usr/sbin/nologin cloudemu
+COPY --chmod=0755 contrib/server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+
 # Engine selection is env-driven (flags override). All default to off, so the
 # image behaves like a plain in-memory `cloudemu serve` until you opt in.
 ENV CLOUDEMU_DB=off \
@@ -58,5 +66,5 @@ ENV CLOUDEMU_DB=off \
 EXPOSE 4566 4568 4569 4570 4571
 
 # Bind all interfaces so the container is reachable from the host.
-ENTRYPOINT ["cloudemu-server"]
+ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["--host", "0.0.0.0"]
