@@ -2,7 +2,9 @@ package vcn
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -108,6 +110,14 @@ func (h *Handler) createVCN(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validDNSLabel(req.DNSLabel) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"dnsLabel must start with a letter, contain only letters and digits, "+
+				"and be at most 15 characters")
+
+		return
+	}
+
 	if req.CIDRBlock != "" && len(req.CIDRBlocks) > 0 {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
 			"cidrBlock and cidrBlocks are mutually exclusive")
@@ -205,6 +215,20 @@ func validVCNState(state string) bool {
 	}
 }
 
+// maxDNSLabelLen is OCI's limit on a VCN or subnet DNS label.
+const maxDNSLabelLen = 15
+
+// dnsLabelPattern is OCI's DNS label rule: a letter followed by letters or
+// digits, at most maxDNSLabelLen characters in total.
+var dnsLabelPattern = regexp.MustCompile(
+	fmt.Sprintf(`^[A-Za-z][A-Za-z0-9]{0,%d}$`, maxDNSLabelLen-1))
+
+// validDNSLabel reports whether label may be stored as a DNS label. An empty
+// label is allowed: it means the caller did not set one.
+func validDNSLabel(label string) bool {
+	return label == "" || dnsLabelPattern.MatchString(label)
+}
+
 func (h *Handler) getVCN(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.findVCN(r.Context(), id)
 	if err != nil {
@@ -229,8 +253,11 @@ func (h *Handler) updateVCN(w http.ResponseWriter, r *http.Request, id string) {
 		return
 	}
 
+	// OCI's update model omits dnsLabel: a VCN's DNS label cannot change
+	// after creation, so any label in the body is ignored and the original
+	// is preserved (the empty value keeps the existing internal tag).
 	tags := updatedTags(info.Tags, req.FreeformTags,
-		tagDisplayName, req.DisplayName, tagDNSLabel, req.DNSLabel)
+		tagDisplayName, req.DisplayName, tagDNSLabel, "")
 
 	if err := h.extras.SetTags(id, tags); err != nil {
 		ocirest.WriteDriverError(w, r, err)
