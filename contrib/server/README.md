@@ -122,9 +122,11 @@ engines:
 
 A Docker-backed selection (`--db=mysql`, `--db=both`, `--compute=docker`,
 `--containers=docker`) **degrades to in-memory** — rather than failing — when the
-`docker` CLI/socket is absent: that capability drops its real engine, the banner
-row reads `fell-back-to-memory (no docker socket)`, and one warning line is
-written to stderr. This keeps a socket-less `docker run` booting instead of
+Docker daemon does not answer (`docker version` fails within a few seconds, as
+it does in the `:engines` image when no socket is mounted): that capability
+drops its real engine, the banner row reads `fell-back-to-memory (no docker
+socket)`, and one warning line is written to stderr, followed by a hint to mount
+`-v /var/run/docker.sock:/var/run/docker.sock`. This keeps a socket-less `docker run` booting instead of
 crashing. The MODE table is suppressed under `--quiet`; the degrade warnings are
 not. Non-Docker engines (`postgres`, `redis`, `subprocess`, `localfs`) never
 degrade.
