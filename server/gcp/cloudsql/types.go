@@ -2,9 +2,11 @@ package cloudsql
 
 import (
 	"crypto/sha1" //nolint:gosec // SHA-1 fingerprints are the Cloud SQL cert identifier format, not a security control.
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -69,6 +71,7 @@ const (
 // sqlInstance is the JSON shape Cloud SQL expects for DatabaseInstance.
 type sqlInstance struct {
 	Kind               string       `json:"kind,omitempty"`
+	Etag               string       `json:"etag,omitempty"`
 	Name               string       `json:"name,omitempty"`
 	Project            string       `json:"project,omitempty"`
 	Region             string       `json:"region,omitempty"`
@@ -89,7 +92,11 @@ type sqlInstance struct {
 }
 
 type sqlSettings struct {
-	Tier             string            `json:"tier,omitempty"`
+	Tier string `json:"tier,omitempty"`
+	// SettingsVersion is server-managed optimistic-concurrency state: Cloud SQL
+	// reports it on every read and rejects an update carrying a stale value. It
+	// is an int64, so it travels as a JSON string.
+	SettingsVersion  int64             `json:"settingsVersion,string,omitempty"`
 	ActivationPolicy string            `json:"activationPolicy,omitempty"`
 	DataDiskSizeGb   int               `json:"dataDiskSizeGb,string,omitempty"`
 	DataDiskType     string            `json:"dataDiskType,omitempty"`
@@ -122,8 +129,8 @@ type sqlSettings struct {
 
 // isModeledSettingsKey reports whether a settings JSON key is one this wire type
 // models with a typed field (and therefore must NOT be captured into extra).
-// settingsVersion and kind are stripped too: they are server-managed, so echoing
-// a client-supplied value would be wrong.
+// settingsVersion and kind are stripped too: they are server-managed and
+// modeled (settingsVersion) or ignored (kind), never round-tripped as extras.
 func isModeledSettingsKey(k string) bool {
 	switch k {
 	case "tier", "activationPolicy", "dataDiskSizeGb", "dataDiskType",
@@ -282,6 +289,7 @@ func doneOperationWithTarget(project, name, opType, resourceType, target string)
 func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 	return sqlInstance{
 		Kind:            "sql#instance",
+		Etag:            instanceEtag(inst),
 		Name:            inst.ID,
 		Project:         project,
 		Region:          inst.AvailabilityZone,
@@ -308,6 +316,7 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 		},
 		Settings: &sqlSettings{
 			Tier:                      inst.InstanceClass,
+			SettingsVersion:           currentSettingsVersion(inst),
 			DataDiskSizeGb:            inst.AllocatedStorage,
 			DataDiskType:              inst.StorageType,
 			UserLabels:                inst.Tags,
@@ -324,6 +333,20 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 		ServerCaCert: serverCaCertFor(inst),
 		CreateTime:   inst.CreatedAt.UTC().Format(rfc3339Milli),
 	}
+}
+
+// currentSettingsVersion reports settings.settingsVersion, treating state that
+// predates the field (zero) as the initial version.
+func currentSettingsVersion(inst *rdsdriver.Instance) int64 {
+	return max(inst.GCPSettingsVersion, 1)
+}
+
+// instanceEtag derives a stable etag that changes whenever the settings do.
+func instanceEtag(inst *rdsdriver.Instance) string {
+	seed := inst.ID + "/" + strconv.FormatInt(currentSettingsVersion(inst), 10)
+	sum := sha1.Sum([]byte(seed)) //nolint:gosec // etag, not a security control.
+
+	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
 // instanceTypeFor reports the top-level instanceType: READ_REPLICA_INSTANCE when
@@ -496,8 +519,34 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 			"code":    status,
 			"message": msg,
 			"status":  reason,
+			// Cloud SQL's legacy google.rpc-less envelope: errors[] carries the
+			// machine-readable reason clients (e.g. googleapi.Error.Errors) read.
+			"errors": []map[string]string{{
+				"message": msg,
+				"domain":  "global",
+				"reason":  legacyReason(status),
+			}},
 		},
 	})
+}
+
+// legacyReason maps an HTTP status to the reason string Cloud SQL puts in
+// error.errors[].reason.
+func legacyReason(status int) string {
+	switch status {
+	case http.StatusNotFound:
+		return "notFound"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusPreconditionFailed:
+		return "conditionNotMet"
+	case http.StatusMethodNotAllowed:
+		return "httpMethodNotAllowed"
+	case http.StatusBadRequest:
+		return "invalid"
+	default:
+		return "internalError"
+	}
 }
 
 func writeErr(w http.ResponseWriter, err error) {

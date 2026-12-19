@@ -202,6 +202,10 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "databaseVersion is required")
 	}
 
+	if err := validateInstanceConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	inst, err := m.reserveInstance(cfg)
 	if err != nil {
 		return nil, err
@@ -322,6 +326,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		GCPIPConfig:          cfg.GCPIPConfig,
 		GCPSettingsExtra:     cfg.GCPSettingsExtra,
 		GCPStorageAutoResize: autoResize,
+		GCPSettingsVersion:   initialSettingsVersion,
 	}
 }
 
@@ -428,7 +433,15 @@ func (m *Mock) ModifyInstance(
 		m.rootPasswords[id] = input.MasterUserPassword
 	}
 
+	if input.EngineVersion != "" && !validDatabaseVersion(input.EngineVersion) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid request: Invalid value for databaseVersion: %q.", input.EngineVersion)
+	}
+
 	if input.InstanceClass != "" {
+		if !validTier(input.InstanceClass) {
+			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid request: Invalid Tier (%s) for (ENTERPRISE) Edition.", input.InstanceClass)
+		}
+
 		inst.InstanceClass = input.InstanceClass
 	}
 
@@ -460,6 +473,8 @@ func (m *Mock) ModifyInstance(
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)
 	}
+
+	inst.GCPSettingsVersion = max(inst.GCPSettingsVersion, initialSettingsVersion) + 1
 
 	m.instances.Set(id, inst)
 
