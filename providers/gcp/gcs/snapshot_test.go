@@ -17,7 +17,7 @@ func TestSnapshotRestoreNotificationsVersionsAndCounters(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	const bucket = "b1"
+	const bucket = "bucket1"
 	require.NoError(t, src.CreateBucket(ctx, bucket))
 	require.NoError(t, src.SetBucketVersioning(ctx, bucket, true))
 

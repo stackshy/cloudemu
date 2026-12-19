@@ -13,11 +13,11 @@ func TestACLSnapshotRestoreKeepsBucketDefaultAndObjectACLs(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	require.NoError(t, src.CreateBucket(ctx, "b"))
-	_, err := src.SetACLGCS(ctx, "b", aclScopeDefaultObject, "", aclModeInsert, []byte(`{"entity":"allUsers","role":"READER"}`))
+	require.NoError(t, src.CreateBucket(ctx, "bucket"))
+	_, err := src.SetACLGCS(ctx, "bucket", aclScopeDefaultObject, "", aclModeInsert, []byte(`{"entity":"allUsers","role":"READER"}`))
 	require.NoError(t, err)
-	require.NoError(t, src.PutObject(ctx, "b", "o", []byte("x"), "text/plain", nil))
-	_, err = src.SetACLGCS(ctx, "b", aclScopeBucket, "", aclModeInsert, []byte(`{"entity":"user-a@x.com","role":"WRITER"}`))
+	require.NoError(t, src.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
+	_, err = src.SetACLGCS(ctx, "bucket", aclScopeBucket, "", aclModeInsert, []byte(`{"entity":"user-a@x.com","role":"WRITER"}`))
 	require.NoError(t, err)
 
 	// Emptying a bucket ACL must survive the round-trip as empty, not revert to
@@ -32,12 +32,12 @@ func TestACLSnapshotRestoreKeepsBucketDefaultAndObjectACLs(t *testing.T) {
 	require.NoError(t, dst.Restore(ctx, snap))
 
 	for scope, want := range map[string]string{aclScopeBucket: "user-a@x.com", aclScopeDefaultObject: "allUsers"} {
-		raw, lerr := dst.ListACLGCS(ctx, "b", scope, "")
+		raw, lerr := dst.ListACLGCS(ctx, "bucket", scope, "")
 		require.NoError(t, lerr)
 		assert.Contains(t, string(raw), want, scope)
 	}
 
-	raw, err := dst.ListACLGCS(ctx, "b", aclScopeObject, "o")
+	raw, err := dst.ListACLGCS(ctx, "bucket", aclScopeObject, "o")
 	require.NoError(t, err)
 	assert.Contains(t, string(raw), "allUsers")
 
@@ -50,18 +50,18 @@ func TestACLRejectedWhileUBLAEnabled(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket"))
 
 	on := true
-	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "b", &on, ""))
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bucket", &on, ""))
 
-	_, err := m.ListACLGCS(ctx, "b", aclScopeBucket, "")
+	_, err := m.ListACLGCS(ctx, "bucket", aclScopeBucket, "")
 	require.Error(t, err)
 
-	_, err = m.PutObjectGCS(ctx, "b", "o", []byte("x"), "text/plain", nil,
+	_, err = m.PutObjectGCS(ctx, "bucket", "o", []byte("x"), "text/plain", nil,
 		&driver.GCSObjectAttrs{PredefinedACL: "publicRead"}, driver.GCSPrecondition{})
 	require.Error(t, err)
 
 	// A plain write on a UBLA bucket works and carries no legacy ACL.
-	require.NoError(t, m.PutObject(ctx, "b", "o", []byte("x"), "text/plain", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket", "o", []byte("x"), "text/plain", nil))
 }
