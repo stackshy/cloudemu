@@ -1,0 +1,40 @@
+package sns_test
+
+import (
+	"context"
+	"errors"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	awssns "github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/smithy-go"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	snsprovider "github.com/stackshy/cloudemu/v2/providers/aws/sns"
+	"github.com/stackshy/cloudemu/v2/server"
+	snspkg "github.com/stackshy/cloudemu/v2/server/aws/sns"
+)
+
+func TestSDKSNSCreateTopicStandardNameRejectsFifoSuffix(t *testing.T) {
+	const region = "us-east-1"
+	clock := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	provider := snsprovider.New(config.NewOptions(config.WithClock(clock), config.WithRegion(region)))
+	httpServer := httptest.NewServer(server.New(snspkg.New(provider)))
+	t.Cleanup(httpServer.Close)
+
+	client := awssns.New(awssns.Options{
+		BaseEndpoint: aws.String(httpServer.URL),
+		Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+		Region:       region,
+	})
+	_, err := client.CreateTopic(context.Background(), &awssns.CreateTopicInput{
+		Name: aws.String("orders.fifo"),
+	})
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameter" {
+		t.Fatalf("CreateTopic(standard .fifo name) = %v, want InvalidParameter", err)
+	}
+}

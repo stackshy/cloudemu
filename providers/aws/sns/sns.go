@@ -189,13 +189,17 @@ func arnRegion(arn, fallback string) string {
 }
 
 // validTopicName reports whether name is 1-256 characters of letters, digits, hyphens and
-// underscores, optionally followed by the .fifo suffix.
-func validTopicName(name string) bool {
+// underscores, with the .fifo suffix allowed only for FIFO topics.
+func validTopicName(name string, fifo bool) bool {
 	if len(name) > maxTopicNameLen {
 		return false
 	}
 
-	return topicNamePattern.MatchString(strings.TrimSuffix(name, fifoSuffix))
+	if fifo {
+		name = strings.TrimSuffix(name, fifoSuffix)
+	}
+
+	return topicNamePattern.MatchString(name)
 }
 
 func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
@@ -208,7 +212,7 @@ func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver
 			"Invalid parameter: Name Reason: FIFO Topic Names must end with .fifo")
 	}
 
-	if !validTopicName(cfg.Name) {
+	if !validTopicName(cfg.Name, cfg.FifoTopic) {
 		return nil, errors.New(errors.InvalidArgument, "Invalid parameter: Topic Name")
 	}
 

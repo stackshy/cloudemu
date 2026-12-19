@@ -75,6 +75,11 @@ func TestCreateTopic(t *testing.T) {
 			cfg:  driver.TopicConfig{Name: "properly-named.fifo", FifoTopic: true},
 		},
 		{
+			name:      "standard topic with .fifo suffix is rejected",
+			cfg:       driver.TopicConfig{Name: "orders.fifo"},
+			expectErr: true,
+		},
+		{
 			name:      "name with a space is rejected",
 			cfg:       driver.TopicConfig{Name: "bad name"},
 			expectErr: true,
