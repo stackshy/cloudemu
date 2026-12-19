@@ -164,6 +164,94 @@ func TestSDKECRPullThroughCacheRule(t *testing.T) {
 	}
 }
 
+// TestSDKECRPullThroughCacheRuleCustomRoleAndPrefix proves customRoleArn and
+// upstreamRepositoryPrefix survive Create and Describe, so Terraform's
+// custom_role_arn and upstream_repository_prefix do not drift.
+func TestSDKECRPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
+	client := newECRClient(t)
+	ctx := context.Background()
+
+	const role = "arn:aws:iam::123456789012:role/ptc"
+
+	created, err := client.CreatePullThroughCacheRule(ctx, &awsecr.CreatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix:      aws.String("ecr-public"),
+		UpstreamRegistryUrl:      aws.String("public.ecr.aws"),
+		CustomRoleArn:            aws.String(role),
+		UpstreamRepositoryPrefix: aws.String("library"),
+	})
+	if err != nil {
+		t.Fatalf("CreatePullThroughCacheRule: %v", err)
+	}
+
+	if aws.ToString(created.CustomRoleArn) != role || aws.ToString(created.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("CreatePullThroughCacheRule echoed custom role %q, upstream prefix %q",
+			aws.ToString(created.CustomRoleArn), aws.ToString(created.UpstreamRepositoryPrefix))
+	}
+
+	desc, err := client.DescribePullThroughCacheRules(ctx, &awsecr.DescribePullThroughCacheRulesInput{})
+	if err != nil {
+		t.Fatalf("DescribePullThroughCacheRules: %v", err)
+	}
+
+	if len(desc.PullThroughCacheRules) != 1 {
+		t.Fatalf("DescribePullThroughCacheRules = %+v", desc.PullThroughCacheRules)
+	}
+
+	got := desc.PullThroughCacheRules[0]
+	if aws.ToString(got.CustomRoleArn) != role || aws.ToString(got.UpstreamRepositoryPrefix) != "library" {
+		t.Fatalf("DescribePullThroughCacheRules custom role %q, upstream prefix %q",
+			aws.ToString(got.CustomRoleArn), aws.ToString(got.UpstreamRepositoryPrefix))
+	}
+
+	// A credential-only update must keep the stored custom role.
+	credOnly, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CredentialArn:       aws.String("arn:aws:secretsmanager:us-east-1:123456789012:secret:x"),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (credential only): %v", err)
+	}
+
+	if aws.ToString(credOnly.CustomRoleArn) != role {
+		t.Fatalf("UpdatePullThroughCacheRule credential-only cleared custom role, got %q", aws.ToString(credOnly.CustomRoleArn))
+	}
+
+	// An update that names a role must store it.
+	const newRole = "arn:aws:iam::123456789012:role/ptc-2"
+
+	withRole, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CredentialArn:       aws.String("arn:aws:secretsmanager:us-east-1:123456789012:secret:x"),
+		CustomRoleArn:       aws.String(newRole),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (with role): %v", err)
+	}
+
+	if aws.ToString(withRole.CustomRoleArn) != newRole {
+		t.Fatalf("UpdatePullThroughCacheRule did not store custom role, got %q", aws.ToString(withRole.CustomRoleArn))
+	}
+
+	// A role-only update must keep the stored credential.
+	const thirdRole = "arn:aws:iam::123456789012:role/ptc-3"
+
+	roleOnly, err := client.UpdatePullThroughCacheRule(ctx, &awsecr.UpdatePullThroughCacheRuleInput{
+		EcrRepositoryPrefix: aws.String("ecr-public"),
+		CustomRoleArn:       aws.String(thirdRole),
+	})
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule (role only): %v", err)
+	}
+
+	if aws.ToString(roleOnly.CustomRoleArn) != thirdRole {
+		t.Fatalf("UpdatePullThroughCacheRule role-only did not store custom role, got %q", aws.ToString(roleOnly.CustomRoleArn))
+	}
+
+	if aws.ToString(roleOnly.CredentialArn) != "arn:aws:secretsmanager:us-east-1:123456789012:secret:x" {
+		t.Fatalf("UpdatePullThroughCacheRule role-only cleared credential, got %q", aws.ToString(roleOnly.CredentialArn))
+	}
+}
+
 // TestSDKECRRegistryScanningConfiguration exercises the
 // aws_ecr_registry_scanning_configuration flow: the default is BASIC with no
 // rules, and Put switches it to ENHANCED with a continuous-scan rule that Get

@@ -92,7 +92,9 @@ func TestPullThroughCacheRuleLifecycle(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, excPullThroughRuleExists, ecrException(err))
 
-	updated, err := m.UpdatePullThroughCacheRule(ctx, "ecr-public", "arn:aws:secretsmanager:us-east-1:123456789012:secret:x")
+	credARN := "arn:aws:secretsmanager:us-east-1:123456789012:secret:x"
+
+	updated, err := m.UpdatePullThroughCacheRule(ctx, "ecr-public", &credARN, nil)
 	require.NoError(t, err)
 	assert.Equal(t, "arn:aws:secretsmanager:us-east-1:123456789012:secret:x", updated.CredentialARN)
 
