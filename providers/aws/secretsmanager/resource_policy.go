@@ -25,6 +25,7 @@ func (m *Mock) PutResourcePolicy(_ context.Context, name, policy string) (*drive
 	}
 
 	sd.resourcePolicy = policy
+	m.touch(sd)
 	info := sd.info
 
 	return &info, nil
@@ -63,6 +64,7 @@ func (m *Mock) DeleteResourcePolicy(_ context.Context, name string) (*driver.Sec
 	}
 
 	sd.resourcePolicy = ""
+	m.touch(sd)
 	info := sd.info
 
 	return &info, nil

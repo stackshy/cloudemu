@@ -67,6 +67,10 @@ func (m *Mock) CreateEventSubscription(ctx context.Context, cfg rdsdriver.EventS
 	}
 	m.eventSubs.Set(cfg.Name, sub)
 
+	if len(cfg.Tags) > 0 {
+		m.groupTags[sub.ARN] = copyTags(cfg.Tags)
+	}
+
 	out := sub
 
 	return &out, nil
@@ -155,16 +159,11 @@ func (m *Mock) DeleteEventSubscription(_ context.Context, name string) (*rdsdriv
 	}
 
 	m.eventSubs.Delete(name)
+	delete(m.groupTags, sub.ARN)
 
 	out := sub
 
 	return &out, nil
-}
-
-// DescribeEvents returns an empty list: the emulator does not retain an event
-// timeline, so there are truthfully no events to report for any window.
-func (*Mock) DescribeEvents(_ context.Context, _, _ string, _ []string) ([]rdsdriver.Event, error) {
-	return []rdsdriver.Event{}, nil
 }
 
 func (*Mock) DescribeEventCategories(_ context.Context, sourceType string) ([]rdsdriver.EventCategoryGroup, error) {

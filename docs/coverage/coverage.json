@@ -210,13 +210,28 @@
         "name": "BatchGetCollection"
       },
       {
+        "name": "BatchGetEffectiveLifecyclePolicy"
+      },
+      {
+        "name": "BatchGetLifecyclePolicy"
+      },
+      {
+        "name": "BatchGetVpcEndpoint"
+      },
+      {
         "name": "CreateAccessPolicy"
       },
       {
         "name": "CreateCollection"
       },
       {
+        "name": "CreateLifecyclePolicy"
+      },
+      {
         "name": "CreateSecurityPolicy"
+      },
+      {
+        "name": "CreateVpcEndpoint"
       },
       {
         "name": "DeleteAccessPolicy"
@@ -225,7 +240,13 @@
         "name": "DeleteCollection"
       },
       {
+        "name": "DeleteLifecyclePolicy"
+      },
+      {
         "name": "DeleteSecurityPolicy"
+      },
+      {
+        "name": "DeleteVpcEndpoint"
       },
       {
         "name": "GetAccessPolicy"
@@ -240,10 +261,16 @@
         "name": "ListCollections"
       },
       {
+        "name": "ListLifecyclePolicies"
+      },
+      {
         "name": "ListSecurityPolicies"
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ListVpcEndpoints"
       },
       {
         "name": "TagResource"
@@ -258,7 +285,13 @@
         "name": "UpdateCollection"
       },
       {
+        "name": "UpdateLifecyclePolicy"
+      },
+      {
         "name": "UpdateSecurityPolicy"
+      },
+      {
+        "name": "UpdateVpcEndpoint"
       }
     ],
     "providers": {
@@ -845,6 +878,10 @@
         "name": "GetTags"
       },
       {
+        "name": "InvokeAPI",
+        "doc": "InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and"
+      },
+      {
         "name": "TagResource"
       },
       {
@@ -899,6 +936,9 @@
         "name": "DeleteProduct"
       },
       {
+        "name": "DeleteResource"
+      },
+      {
         "name": "DeleteService"
       },
       {
@@ -926,6 +966,9 @@
         "name": "GetProduct"
       },
       {
+        "name": "GetResource"
+      },
+      {
         "name": "GetService"
       },
       {
@@ -939,6 +982,9 @@
       },
       {
         "name": "ListProducts"
+      },
+      {
+        "name": "ListResources"
       },
       {
         "name": "ListServicesByResourceGroup"
@@ -959,7 +1005,13 @@
         "name": "PutPortalSetting"
       },
       {
+        "name": "PutResource"
+      },
+      {
         "name": "RegionalGatewayURL"
+      },
+      {
+        "name": "ResourceSecrets"
       },
       {
         "name": "UpdateService"
@@ -1029,6 +1081,9 @@
       },
       {
         "name": "DescribeFlow"
+      },
+      {
+        "name": "DescribeFlowExecutionRecords"
       },
       {
         "name": "ListFlows"
@@ -1256,13 +1311,34 @@
     "interface": "AppSync",
     "operations": [
       {
+        "name": "AssociateAPI"
+      },
+      {
+        "name": "CreateAPICache"
+      },
+      {
         "name": "CreateAPIKey"
       },
       {
         "name": "CreateDataSource"
       },
       {
+        "name": "CreateDomainName"
+      },
+      {
+        "name": "CreateFunction"
+      },
+      {
         "name": "CreateGraphqlAPI"
+      },
+      {
+        "name": "CreateResolver"
+      },
+      {
+        "name": "CreateType"
+      },
+      {
+        "name": "DeleteAPICache"
       },
       {
         "name": "DeleteAPIKey"
@@ -1271,13 +1347,55 @@
         "name": "DeleteDataSource"
       },
       {
+        "name": "DeleteDomainName"
+      },
+      {
+        "name": "DeleteFunction"
+      },
+      {
         "name": "DeleteGraphqlAPI"
+      },
+      {
+        "name": "DeleteResolver"
+      },
+      {
+        "name": "DeleteType"
+      },
+      {
+        "name": "DisassociateAPI"
+      },
+      {
+        "name": "FlushAPICache"
+      },
+      {
+        "name": "GetAPIAssociation"
+      },
+      {
+        "name": "GetAPICache"
       },
       {
         "name": "GetDataSource"
       },
       {
+        "name": "GetDomainName"
+      },
+      {
+        "name": "GetFunction"
+      },
+      {
         "name": "GetGraphqlAPI"
+      },
+      {
+        "name": "GetIntrospectionSchema"
+      },
+      {
+        "name": "GetResolver"
+      },
+      {
+        "name": "GetSchemaCreationStatus"
+      },
+      {
+        "name": "GetType"
       },
       {
         "name": "ListAPIKeys"
@@ -1286,10 +1404,28 @@
         "name": "ListDataSources"
       },
       {
+        "name": "ListDomainNames"
+      },
+      {
+        "name": "ListFunctions"
+      },
+      {
         "name": "ListGraphqlAPIs"
       },
       {
+        "name": "ListResolvers"
+      },
+      {
+        "name": "ListResolversByFunction"
+      },
+      {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ListTypes"
+      },
+      {
+        "name": "StartSchemaCreation"
       },
       {
         "name": "TagResource"
@@ -1298,13 +1434,144 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateAPICache"
+      },
+      {
         "name": "UpdateAPIKey"
       },
       {
         "name": "UpdateDataSource"
       },
       {
+        "name": "UpdateDomainName"
+      },
+      {
+        "name": "UpdateFunction"
+      },
+      {
         "name": "UpdateGraphqlAPI"
+      },
+      {
+        "name": "UpdateResolver"
+      },
+      {
+        "name": "UpdateType"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Domains",
+        "doc": "Domains is the custom-domain-name surface of AppSync.",
+        "operations": [
+          {
+            "name": "AssociateAPI"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "DisassociateAPI"
+          },
+          {
+            "name": "GetAPIAssociation"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "ListDomainNames"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
+      {
+        "name": "FunctionsAndCache",
+        "doc": "FunctionsAndCache is the pipeline-function and API-cache surface of AppSync.",
+        "operations": [
+          {
+            "name": "CreateAPICache"
+          },
+          {
+            "name": "CreateFunction"
+          },
+          {
+            "name": "DeleteAPICache"
+          },
+          {
+            "name": "DeleteFunction"
+          },
+          {
+            "name": "FlushAPICache"
+          },
+          {
+            "name": "GetAPICache"
+          },
+          {
+            "name": "GetFunction"
+          },
+          {
+            "name": "ListFunctions"
+          },
+          {
+            "name": "UpdateAPICache"
+          },
+          {
+            "name": "UpdateFunction"
+          }
+        ]
+      },
+      {
+        "name": "SchemaAndResolvers",
+        "doc": "SchemaAndResolvers is the GraphQL schema and resolver surface of AppSync.",
+        "operations": [
+          {
+            "name": "CreateResolver"
+          },
+          {
+            "name": "CreateType"
+          },
+          {
+            "name": "DeleteResolver"
+          },
+          {
+            "name": "DeleteType"
+          },
+          {
+            "name": "GetIntrospectionSchema"
+          },
+          {
+            "name": "GetResolver"
+          },
+          {
+            "name": "GetSchemaCreationStatus"
+          },
+          {
+            "name": "GetType"
+          },
+          {
+            "name": "ListResolvers"
+          },
+          {
+            "name": "ListResolversByFunction"
+          },
+          {
+            "name": "ListTypes"
+          },
+          {
+            "name": "StartSchemaCreation"
+          },
+          {
+            "name": "UpdateResolver"
+          },
+          {
+            "name": "UpdateType"
+          }
+        ]
       }
     ],
     "providers": {
@@ -1388,12 +1655,28 @@
     "interface": "Athena",
     "operations": [
       {
+        "name": "BatchGetNamedQuery",
+        "doc": "BatchGetNamedQuery returns the named queries found, and lists every id it"
+      },
+      {
+        "name": "BatchGetPreparedStatement",
+        "doc": "BatchGetPreparedStatement returns the statements found and lists each"
+      },
+      {
+        "name": "BatchGetQueryExecution",
+        "doc": "BatchGetQueryExecution returns the executions found, and lists every id it"
+      },
+      {
         "name": "CreateDataCatalog",
         "doc": "CreateDataCatalog registers a LAMBDA, GLUE, HIVE or FEDERATED catalog"
       },
       {
         "name": "CreateNamedQuery",
         "doc": "CreateNamedQuery saves a query and returns its generated id. The"
+      },
+      {
+        "name": "CreatePreparedStatement",
+        "doc": "CreatePreparedStatement stores a statement. A duplicate name in the"
       },
       {
         "name": "CreateWorkGroup",
@@ -1405,6 +1688,9 @@
       },
       {
         "name": "DeleteNamedQuery"
+      },
+      {
+        "name": "DeletePreparedStatement"
       },
       {
         "name": "DeleteWorkGroup",
@@ -1422,11 +1708,19 @@
         "name": "GetNamedQuery"
       },
       {
+        "name": "GetPreparedStatement",
+        "doc": "GetPreparedStatement returns a statement, or a ResourceNotFoundException."
+      },
+      {
         "name": "GetQueryExecution"
       },
       {
         "name": "GetQueryResults",
         "doc": "GetQueryResults returns the result rows for a SUCCEEDED execution. DDL and"
+      },
+      {
+        "name": "GetQueryRuntimeStatistics",
+        "doc": "GetQueryRuntimeStatistics returns the timeline, row counts and output stage"
       },
       {
         "name": "GetTableMetadata",
@@ -1444,8 +1738,20 @@
         "name": "ListDatabases"
       },
       {
+        "name": "ListEngineVersions",
+        "doc": "ListEngineVersions lists the engine versions a workgroup can select."
+      },
+      {
+        "name": "ListExecutors",
+        "doc": "ListExecutors lists a Spark session's executors. Sessions are not emulated,"
+      },
+      {
         "name": "ListNamedQueries",
         "doc": "ListNamedQueries returns the ids of saved queries in the given workgroup"
+      },
+      {
+        "name": "ListPreparedStatements",
+        "doc": "ListPreparedStatements lists a workgroup's statements by name."
       },
       {
         "name": "ListQueryExecutions",
@@ -1468,7 +1774,7 @@
       },
       {
         "name": "StopQueryExecution",
-        "doc": "StopQueryExecution is a no-op on an already-terminal execution; it errors"
+        "doc": "StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is"
       },
       {
         "name": "TagResource"
@@ -1479,6 +1785,13 @@
       {
         "name": "UpdateDataCatalog",
         "doc": "UpdateDataCatalog changes a catalog's type, description or parameters."
+      },
+      {
+        "name": "UpdateNamedQuery",
+        "doc": "UpdateNamedQuery replaces a saved query's name, description and query"
+      },
+      {
+        "name": "UpdatePreparedStatement"
       },
       {
         "name": "UpdateWorkGroup",
@@ -3925,6 +4238,10 @@
         "name": "CreateCertificateMap"
       },
       {
+        "name": "CreateCertificateMapEntry",
+        "doc": "Certificate map entries are children of a certificate map:"
+      },
+      {
         "name": "CreateDNSAuthorization"
       },
       {
@@ -3932,6 +4249,9 @@
       },
       {
         "name": "DeleteCertificateMap"
+      },
+      {
+        "name": "DeleteCertificateMapEntry"
       },
       {
         "name": "DeleteDNSAuthorization"
@@ -3943,11 +4263,17 @@
         "name": "GetCertificateMap"
       },
       {
+        "name": "GetCertificateMapEntry"
+      },
+      {
         "name": "GetDNSAuthorization"
       },
       {
         "name": "GetOperation",
         "doc": "GetOperation resolves a (done) long-running operation by name, for a"
+      },
+      {
+        "name": "ListCertificateMapEntries"
       },
       {
         "name": "ListCertificateMaps"
@@ -3963,6 +4289,9 @@
       },
       {
         "name": "PatchCertificateMap"
+      },
+      {
+        "name": "PatchCertificateMapEntry"
       },
       {
         "name": "PatchDNSAuthorization"
@@ -4523,15 +4852,23 @@
   },
   {
     "service": "cloudtasks",
-    "interface": "Queues",
+    "interface": "Service",
     "operations": [
       {
         "name": "CreateQueue",
         "doc": "CreateQueue stores a queue. cfg.Name is the full resource name; the queue"
       },
       {
+        "name": "CreateTask",
+        "doc": "CreateTask stores a task on a queue. An empty cfg.Name gets a generated id."
+      },
+      {
         "name": "DeleteQueue",
         "doc": "DeleteQueue removes a queue by its full resource name."
+      },
+      {
+        "name": "DeleteTask",
+        "doc": "DeleteTask removes a task."
       },
       {
         "name": "GetIamPolicy",
@@ -4542,8 +4879,16 @@
         "doc": "GetQueue returns a queue by its full resource name."
       },
       {
+        "name": "GetTask",
+        "doc": "GetTask returns a task by its full resource name."
+      },
+      {
         "name": "ListQueues",
         "doc": "ListQueues returns every queue under the given parent"
+      },
+      {
+        "name": "ListTasks",
+        "doc": "ListTasks returns every task on a queue in name order."
       },
       {
         "name": "PatchQueue",
@@ -4562,12 +4907,94 @@
         "doc": "ResumeQueue transitions a queue to RUNNING and returns it."
       },
       {
+        "name": "RunTask",
+        "doc": "RunTask forces a dispatch attempt now and returns the task."
+      },
+      {
         "name": "SetIamPolicy",
         "doc": "SetIamPolicy stores the queue's IAM policy and returns it with a refreshed"
       },
       {
         "name": "TestIamPermissions",
         "doc": "TestIamPermissions echoes back the requested permissions (CloudEmu does not"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Queues",
+        "doc": "Queues is the control-plane surface for Cloud Tasks queues. Names are",
+        "operations": [
+          {
+            "name": "CreateQueue",
+            "doc": "CreateQueue stores a queue. cfg.Name is the full resource name; the queue"
+          },
+          {
+            "name": "DeleteQueue",
+            "doc": "DeleteQueue removes a queue by its full resource name."
+          },
+          {
+            "name": "GetIamPolicy",
+            "doc": "GetIamPolicy returns the queue's stored IAM policy (an empty, versioned"
+          },
+          {
+            "name": "GetQueue",
+            "doc": "GetQueue returns a queue by its full resource name."
+          },
+          {
+            "name": "ListQueues",
+            "doc": "ListQueues returns every queue under the given parent"
+          },
+          {
+            "name": "PatchQueue",
+            "doc": "PatchQueue applies a field-mask update to an existing queue and returns it."
+          },
+          {
+            "name": "PauseQueue",
+            "doc": "PauseQueue transitions a queue to PAUSED and returns it."
+          },
+          {
+            "name": "PurgeQueue",
+            "doc": "PurgeQueue purges a queue's tasks. Tasks are out of scope, so this records"
+          },
+          {
+            "name": "ResumeQueue",
+            "doc": "ResumeQueue transitions a queue to RUNNING and returns it."
+          },
+          {
+            "name": "SetIamPolicy",
+            "doc": "SetIamPolicy stores the queue's IAM policy and returns it with a refreshed"
+          },
+          {
+            "name": "TestIamPermissions",
+            "doc": "TestIamPermissions echoes back the requested permissions (CloudEmu does not"
+          }
+        ]
+      },
+      {
+        "name": "Tasks",
+        "doc": "Tasks is the task surface of a queue. Task names are fully-qualified",
+        "operations": [
+          {
+            "name": "CreateTask",
+            "doc": "CreateTask stores a task on a queue. An empty cfg.Name gets a generated id."
+          },
+          {
+            "name": "DeleteTask",
+            "doc": "DeleteTask removes a task."
+          },
+          {
+            "name": "GetTask",
+            "doc": "GetTask returns a task by its full resource name."
+          },
+          {
+            "name": "ListTasks",
+            "doc": "ListTasks returns every task on a queue in name order."
+          },
+          {
+            "name": "RunTask",
+            "doc": "RunTask forces a dispatch attempt now and returns the task."
+          }
+        ]
       }
     ],
     "providers": {
@@ -6381,6 +6808,15 @@
         "name": "GetDimensionValues"
       },
       {
+        "name": "GetSavingsPlansCoverage"
+      },
+      {
+        "name": "GetSavingsPlansUtilization"
+      },
+      {
+        "name": "GetSavingsPlansUtilizationDetails"
+      },
+      {
         "name": "GetTags"
       }
     ],
@@ -7195,6 +7631,48 @@
     }
   },
   {
+    "service": "deployments",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "Cancel"
+      },
+      {
+        "name": "CheckExistence"
+      },
+      {
+        "name": "CreateOrUpdate"
+      },
+      {
+        "name": "Delete"
+      },
+      {
+        "name": "ExportTemplate"
+      },
+      {
+        "name": "Get"
+      },
+      {
+        "name": "GetDeploymentOperation"
+      },
+      {
+        "name": "List"
+      },
+      {
+        "name": "ListDeploymentOperations"
+      },
+      {
+        "name": "Validate"
+      },
+      {
+        "name": "WhatIf"
+      }
+    ],
+    "providers": {
+      "azure": "Deployments"
+    }
+  },
+  {
     "service": "devcenter",
     "interface": "provider-native",
     "operations": [
@@ -7941,6 +8419,18 @@
       },
       {
         "name": "RunJobFlow"
+      },
+      {
+        "name": "SetKeepJobFlowAliveWhenNoSteps"
+      },
+      {
+        "name": "SetTerminationProtection"
+      },
+      {
+        "name": "SetUnhealthyNodeReplacement"
+      },
+      {
+        "name": "SetVisibleToAllUsers"
       },
       {
         "name": "TerminateJobFlows"
@@ -11336,6 +11826,15 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountLimitsDescriber",
+        "doc": "AccountLimitsDescriber is implemented by drivers that report the account",
+        "operations": [
+          {
+            "name": "DescribeAccountLimits"
+          }
+        ]
+      },
+      {
         "name": "AzureLoadBalancers",
         "doc": "AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure",
         "operations": [
@@ -11479,6 +11978,15 @@
         ]
       },
       {
+        "name": "IPAddressTypeSetter",
+        "doc": "IPAddressTypeSetter is implemented by drivers that can change the IP address",
+        "operations": [
+          {
+            "name": "SetIPAddressType"
+          }
+        ]
+      },
+      {
         "name": "LBAttributeUpdater",
         "doc": "LBAttributeUpdater is implemented by drivers that can apply a partial",
         "operations": [
@@ -11553,6 +12061,15 @@
           },
           {
             "name": "SetRulePriorities"
+          }
+        ]
+      },
+      {
+        "name": "SSLPolicyDescriber",
+        "doc": "SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2",
+        "operations": [
+          {
+            "name": "DescribeSSLPolicies"
           }
         ]
       },
@@ -15385,6 +15902,10 @@
             "name": "CreateSecondaryCluster"
           },
           {
+            "name": "DeleteAlloyDBCluster",
+            "doc": "DeleteAlloyDBCluster deletes a cluster; without force it fails with"
+          },
+          {
             "name": "FailoverInstance"
           },
           {
@@ -15589,7 +16110,8 @@
             "name": "DescribeEventSubscriptions"
           },
           {
-            "name": "DescribeEvents"
+            "name": "DescribeEvents",
+            "doc": "DescribeEvents returns matching events oldest first plus the next-page Marker."
           },
           {
             "name": "ModifyEventSubscription"
@@ -15954,13 +16476,22 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "AssociateDefaultView"
+      },
+      {
         "name": "CreateIndex"
       },
       {
         "name": "CreateView"
       },
       {
+        "name": "DeleteIndex"
+      },
+      {
         "name": "DeleteView"
+      },
+      {
+        "name": "DisassociateDefaultView"
       },
       {
         "name": "GetDefaultView"
@@ -15978,10 +16509,22 @@
         "name": "ListResources"
       },
       {
+        "name": "ListTagsForResource"
+      },
+      {
         "name": "ListViews"
       },
       {
         "name": "Search"
+      },
+      {
+        "name": "TagResource"
+      },
+      {
+        "name": "UntagResource"
+      },
+      {
+        "name": "UpdateView"
       }
     ],
     "providers": {
@@ -16065,17 +16608,47 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "CreateProject"
+      },
+      {
+        "name": "DeleteProject"
+      },
+      {
+        "name": "GetAncestry"
+      },
+      {
         "name": "GetIamPolicy"
+      },
+      {
+        "name": "GetOperation"
+      },
+      {
+        "name": "GetProject"
+      },
+      {
+        "name": "ListProjects"
+      },
+      {
+        "name": "MoveProject"
+      },
+      {
+        "name": "SearchProjects"
       },
       {
         "name": "SetIamPolicy"
       },
       {
         "name": "TestIamPermissions"
+      },
+      {
+        "name": "UndeleteProject"
+      },
+      {
+        "name": "UpdateProject"
       }
     ],
     "providers": {
-      "gcp": "Resourcemanager"
+      "gcp": "ResourceManager"
     }
   },
   {
@@ -18206,6 +18779,10 @@
     "interface": "SecureSourceManager",
     "operations": [
       {
+        "name": "CreateBranchRule",
+        "doc": "CreateBranchRule creates a branch rule under an existing repository"
+      },
+      {
         "name": "CreateInstance",
         "doc": "CreateInstance provisions a new instance and returns its completed LRO."
       },
@@ -18214,12 +18791,20 @@
         "doc": "CreateRepository provisions a new repository and returns its completed LRO."
       },
       {
+        "name": "DeleteBranchRule",
+        "doc": "DeleteBranchRule removes a branch rule; a missing one is NotFound unless"
+      },
+      {
         "name": "DeleteInstance",
-        "doc": "DeleteInstance removes an instance and returns its completed LRO."
+        "doc": "DeleteInstance removes an instance and returns its completed LRO. While"
       },
       {
         "name": "DeleteRepository",
         "doc": "DeleteRepository removes a repository and returns its completed LRO."
+      },
+      {
+        "name": "GetBranchRule",
+        "doc": "GetBranchRule returns a branch rule by identity."
       },
       {
         "name": "GetInstance",
@@ -18234,12 +18819,20 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "ListBranchRules",
+        "doc": "ListBranchRules returns the branch rules of one repository."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project+location."
       },
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "PatchBranchRule",
+        "doc": "PatchBranchRule applies a masked update. A body etag that differs from the"
       },
       {
         "name": "PatchRepository",
@@ -20378,6 +20971,9 @@
     "interface": "Timestream",
     "operations": [
       {
+        "name": "CreateBatchLoadTask"
+      },
+      {
         "name": "CreateDatabase"
       },
       {
@@ -20390,10 +20986,16 @@
         "name": "DeleteTable"
       },
       {
+        "name": "DescribeBatchLoadTask"
+      },
+      {
         "name": "DescribeDatabase"
       },
       {
         "name": "DescribeTable"
+      },
+      {
+        "name": "ListBatchLoadTasks"
       },
       {
         "name": "ListDatabases"
@@ -20403,6 +21005,9 @@
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ResumeBatchLoadTask"
       },
       {
         "name": "TagResource"
@@ -20415,6 +21020,9 @@
       },
       {
         "name": "UpdateTable"
+      },
+      {
+        "name": "WriteRecords"
       }
     ],
     "providers": {
@@ -20426,6 +21034,10 @@
     "interface": "Transfer",
     "operations": [
       {
+        "name": "CreateAccess",
+        "doc": "CreateAccess creates an access on a server. ExternalID is unique per server."
+      },
+      {
         "name": "CreateServer",
         "doc": "CreateServer creates a server, materializing the real Transfer defaults"
       },
@@ -20434,16 +21046,32 @@
         "doc": "CreateUser creates a user on a server and increments the server's"
       },
       {
+        "name": "CreateWorkflow",
+        "doc": "CreateWorkflow creates a workflow and returns its generated WorkflowID"
+      },
+      {
+        "name": "DeleteAccess",
+        "doc": "DeleteAccess removes an access from a server."
+      },
+      {
         "name": "DeleteSSHPublicKey",
         "doc": "DeleteSSHPublicKey removes a key from a user by its SSHPublicKeyID."
       },
       {
         "name": "DeleteServer",
-        "doc": "DeleteServer removes a server and every user hosted on it."
+        "doc": "DeleteServer removes a server and every user and access hosted on it."
       },
       {
         "name": "DeleteUser",
         "doc": "DeleteUser removes a user and decrements the server's UserCount."
+      },
+      {
+        "name": "DeleteWorkflow",
+        "doc": "DeleteWorkflow removes a workflow and its tags."
+      },
+      {
+        "name": "DescribeAccess",
+        "doc": "DescribeAccess returns a deep copy of an access, or a"
       },
       {
         "name": "DescribeServer",
@@ -20454,8 +21082,16 @@
         "doc": "DescribeUser returns a deep copy of a user (including its imported SSH"
       },
       {
+        "name": "DescribeWorkflow",
+        "doc": "DescribeWorkflow returns a deep copy of a workflow."
+      },
+      {
         "name": "ImportSSHPublicKey",
         "doc": "ImportSSHPublicKey appends a key to a user and returns its generated"
+      },
+      {
+        "name": "ListAccesses",
+        "doc": "ListAccesses returns access summaries for a server in ExternalID order."
       },
       {
         "name": "ListServers",
@@ -20467,6 +21103,10 @@
       {
         "name": "ListUsers",
         "doc": "ListUsers returns user summaries for a server in a deterministic"
+      },
+      {
+        "name": "ListWorkflows",
+        "doc": "ListWorkflows returns workflow summaries in WorkflowID order."
       },
       {
         "name": "StartServer",
@@ -20481,6 +21121,10 @@
       },
       {
         "name": "UntagResource"
+      },
+      {
+        "name": "UpdateAccess",
+        "doc": "UpdateAccess applies the mutable-field delta to an access."
       },
       {
         "name": "UpdateServer",
@@ -21507,6 +22151,9 @@
       },
       {
         "name": "GetRuleGroup"
+      },
+      {
+        "name": "GetSampledRequests"
       },
       {
         "name": "GetWebACL"

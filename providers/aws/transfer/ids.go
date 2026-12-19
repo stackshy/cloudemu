@@ -49,3 +49,6 @@ func hostKeyFingerprint(serverID string) string {
 
 	return "SHA256:" + base64.StdEncoding.EncodeToString(sum[:])
 }
+
+// newWorkflowID returns a fresh workflow id of the form "w-<17 chars>".
+func newWorkflowID() string { return "w-" + randHex(hexLen) }

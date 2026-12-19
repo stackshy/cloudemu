@@ -8,8 +8,9 @@
 // openIDConnectConfig, lambdaAuthorizerConfig, additionalAuthenticationProviders,
 // and the per-data-source dynamodbConfig/lambdaConfig/httpConfig/... blocks)
 // verbatim as map[string]json.RawMessage so a round-tripped resource reflects
-// everything the caller sent. Real GraphQL schema, resolvers, and query
-// execution are out of scope for this control-plane surface.
+// everything the caller sent. The GraphQL schema, its types, and resolvers are
+// modeled in schema.go; query execution is out of scope for this control-plane
+// surface.
 package driver
 
 import (
@@ -34,8 +35,9 @@ const (
 
 // Defaults applied to a GraphQL API at creation.
 const (
-	VisibilityGlobal = "GLOBAL"
-	APITypeGraphQL   = "GRAPHQL"
+	VisibilityGlobal  = "GLOBAL"
+	VisibilityPrivate = "PRIVATE"
+	APITypeGraphQL    = "GRAPHQL"
 )
 
 // URI keys always populated in a GraphQL API's uris map.
@@ -159,6 +161,10 @@ type UpdateAPIKeyInput struct {
 // AppSync is the AWS AppSync control-plane surface: GraphQL APIs, data sources,
 // API keys, and resource tags.
 type AppSync interface {
+	SchemaAndResolvers
+	FunctionsAndCache
+	Domains
+
 	CreateGraphqlAPI(ctx context.Context, in *CreateGraphqlAPIInput) (*GraphqlAPI, error)
 	GetGraphqlAPI(ctx context.Context, apiID string) (*GraphqlAPI, error)
 	UpdateGraphqlAPI(ctx context.Context, in *UpdateGraphqlAPIInput) (*GraphqlAPI, error)

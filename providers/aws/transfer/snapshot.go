@@ -15,17 +15,21 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // stores hold plain driver values keyed by their resource id (users by the
 // composite serverId/userName key), so each map lifts straight out.
 type transferSnapshot struct {
-	Servers map[string]driver.Server     `json:"servers,omitempty"`
-	Users   map[string]driver.User       `json:"users,omitempty"`
-	Tags    map[string]map[string]string `json:"tags,omitempty"`
+	Servers   map[string]driver.Server     `json:"servers,omitempty"`
+	Users     map[string]driver.User       `json:"users,omitempty"`
+	Accesses  map[string]driver.Access     `json:"accesses,omitempty"`
+	Workflows map[string]driver.Workflow   `json:"workflows,omitempty"`
+	Tags      map[string]map[string]string `json:"tags,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. Transfer holds no
 // bulk object bodies (this is a control-plane emulator).
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap := transferSnapshot{
-		Servers: deepCopyMap(m.servers.All(), copyServer),
-		Users:   deepCopyMap(m.users.All(), copyUser),
+		Servers:   deepCopyMap(m.servers.All(), copyServer),
+		Users:     deepCopyMap(m.users.All(), copyUser),
+		Accesses:  deepCopyMap(m.accesses.All(), copyAccess),
+		Workflows: deepCopyMap(m.workflows.All(), copyWorkflow),
 	}
 
 	m.tagsMu.RLock()
@@ -44,6 +48,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	m.servers.Clear()
 	m.users.Clear()
+	m.accesses.Clear()
+	m.workflows.Clear()
 
 	for k := range snap.Servers {
 		m.servers.Set(k, copyServer(snap.Servers[k]))
@@ -51,6 +57,14 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	for k := range snap.Users {
 		m.users.Set(k, copyUser(snap.Users[k]))
+	}
+
+	for k := range snap.Accesses {
+		m.accesses.Set(k, copyAccess(snap.Accesses[k]))
+	}
+
+	for k := range snap.Workflows {
+		m.workflows.Set(k, copyWorkflow(snap.Workflows[k]))
 	}
 
 	m.tagsMu.Lock()

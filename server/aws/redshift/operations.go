@@ -59,6 +59,8 @@ func clusterConfigFromForm(form url.Values) rdbdriver.ClusterConfig {
 		MaintenanceTrackName:             form.Get("MaintenanceTrackName"),
 		ElasticIP:                        form.Get("ElasticIp"),
 		Tags:                             parseRedshiftTags(form),
+		IAMRoles:                         awsquery.ListStrings(form, "IamRoles.IamRoleArn"),
+		DefaultIAMRoleARN:                form.Get("DefaultIamRoleArn"),
 	}
 
 	if form.Has("AllowVersionUpgrade") {
@@ -158,6 +160,8 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 		NodeType:                    form.Get("NodeType"),
 		NumberOfNodes:               formInt(form.Get("NumberOfNodes")),
 		ClusterType:                 form.Get("ClusterType"),
+		Port:                        formInt(form.Get("Port")),
+		NewClusterID:                form.Get("NewClusterIdentifier"),
 		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
 		DBClusterParameterGroupName: form.Get("ClusterParameterGroupName"),
 		VPCSecurityGroups:           awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
@@ -197,6 +201,37 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 	}
 
 	awsquery.WriteXMLResponse(w, modifyClusterResponse{
+		Xmlns:    Namespace,
+		Result:   clusterResult{Cluster: toClusterXML(cluster)},
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+func (h *Handler) modifyClusterIamRoles(w http.ResponseWriter, r *http.Request) {
+	mod, ok := h.db.(clusterIAMRoleModifier)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidAction", "ModifyClusterIamRoles is not supported")
+		return
+	}
+
+	form := r.Form
+
+	var defaultRole *string
+
+	if form.Has("DefaultIamRoleArn") {
+		v := form.Get("DefaultIamRoleArn")
+		defaultRole = &v
+	}
+
+	cluster, err := mod.ModifyClusterIamRoles(r.Context(), form.Get("ClusterIdentifier"),
+		awsquery.ListStrings(form, "AddIamRoles.IamRoleArn"),
+		awsquery.ListStrings(form, "RemoveIamRoles.IamRoleArn"), defaultRole)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyClusterIamRolesResponse{
 		Xmlns:    Namespace,
 		Result:   clusterResult{Cluster: toClusterXML(cluster)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},

@@ -141,13 +141,26 @@ func (m *Mock) ModifyCluster(
 }
 
 // DeleteCluster removes a cluster and cascades to its instances, users and
-// databases (matching AlloyDB's force-delete of a cluster's contents).
+// databases. It is the portable RDS-style delete, which has no force notion;
+// the AlloyDB wire path uses DeleteAlloyDBCluster to honor force.
 func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
+	return m.DeleteAlloyDBCluster(ctx, id, true)
+}
+
+// DeleteAlloyDBCluster deletes a cluster. Like AlloyDB's clusters.delete, a
+// cluster that still has instances is rejected with FailedPrecondition unless
+// force is set, in which case the instances, users and databases cascade.
+func (m *Mock) DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if _, ok := m.clusters.Get(id); !ok {
 		return cerrors.Newf(cerrors.NotFound, "AlloyDB cluster %q not found", id)
+	}
+
+	if !force && m.clusterHasInstances(id) {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"cluster %q contains instances; delete them first or set force=true to delete them with the cluster", id)
 	}
 
 	if err := m.deleteClusterChildren(ctx, id); err != nil {
@@ -160,6 +173,20 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 	m.detachSecondaries(id)
 
 	return nil
+}
+
+// clusterHasInstances reports whether any instance lives under the cluster.
+// The caller holds the lock.
+func (m *Mock) clusterHasInstances(cluster string) bool {
+	prefix := cluster + "/"
+
+	for _, key := range m.instances.Keys() {
+		if hasPrefix(key, prefix) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // detachSecondaries clears the primary link on any SECONDARY cluster that

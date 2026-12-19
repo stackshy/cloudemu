@@ -73,7 +73,7 @@ func TestInstanceCRUD(t *testing.T) {
 		t.Fatalf("store aliased by returned value")
 	}
 
-	op, err = m.DeleteInstance(ctx, "p", "us-central1", "inst")
+	op, err = m.DeleteInstance(ctx, "p", "us-central1", "inst", false)
 	if err != nil {
 		t.Fatalf("DeleteInstance: %v", err)
 	}
@@ -90,6 +90,10 @@ func TestInstanceCRUD(t *testing.T) {
 func TestRepositoryCRUDAndPatch(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
+
+	if _, _, err := m.CreateInstance(ctx, &ssmdriver.Config{Project: "p", Location: "us-central1", ID: "inst"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
 
 	cfg := &ssmdriver.Config{
 		Project: "p", Location: "us-central1", ID: "repo",
@@ -206,5 +210,50 @@ func TestGetOperationSyntheticDone(t *testing.T) {
 
 	if !op.Done {
 		t.Fatalf("unknown operation should report done")
+	}
+}
+
+func TestRepositoryRequiresExistingInstance(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, _, err := m.CreateRepository(ctx, &ssmdriver.Config{
+		Project: "p", Location: "us-central1", ID: "repo",
+		Fields: raw(map[string]string{"instance": "projects/p/locations/us-central1/instances/missing"}),
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Fatalf("expected NotFound for missing instance, got %v", err)
+	}
+
+	if _, err := m.GetRepository(ctx, "p", "us-central1", "repo"); !cerrors.IsNotFound(err) {
+		t.Fatalf("repository must not exist after a failed create, got %v", err)
+	}
+}
+
+func TestInstanceDeleteWithRepositories(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	if _, _, err := m.CreateInstance(ctx, &ssmdriver.Config{Project: "p", Location: "us-central1", ID: "inst"}); err != nil {
+		t.Fatalf("CreateInstance: %v", err)
+	}
+
+	if _, _, err := m.CreateRepository(ctx, &ssmdriver.Config{
+		Project: "p", Location: "us-central1", ID: "repo",
+		Fields: raw(map[string]string{"instance": "projects/p/locations/us-central1/instances/inst"}),
+	}); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	if _, err := m.DeleteInstance(ctx, "p", "us-central1", "inst", false); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("expected FailedPrecondition, got %v", err)
+	}
+
+	if _, err := m.DeleteInstance(ctx, "p", "us-central1", "inst", true); err != nil {
+		t.Fatalf("forced DeleteInstance: %v", err)
+	}
+
+	if _, err := m.GetRepository(ctx, "p", "us-central1", "repo"); !cerrors.IsNotFound(err) {
+		t.Fatalf("forced delete must remove hosted repositories, got %v", err)
 	}
 }

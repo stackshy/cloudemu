@@ -148,7 +148,9 @@ func (m *Mock) DescribeDBParameterGroups(_ context.Context, names []string) ([]r
 	return out, nil
 }
 
-func (m *Mock) ModifyDBParameterGroup(_ context.Context, name string, params []rdsdriver.Parameter) (*rdsdriver.ParameterGroup, error) {
+func (m *Mock) ModifyDBParameterGroup(ctx context.Context, name string, params []rdsdriver.Parameter) (*rdsdriver.ParameterGroup, error) {
+	defer m.flushEvents(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -159,6 +161,15 @@ func (m *Mock) ModifyDBParameterGroup(_ context.Context, name string, params []r
 
 	pg.Parameters = withParams(pg.Parameters, params)
 	m.paramGroups.Set(name, pg)
+
+	for i := range params {
+		method := params[i].ApplyMethod
+		if method == "" {
+			method = "immediate"
+		}
+
+		m.recordEvent(ctx, evParameterUpdated, name, pg.ARN, params[i].Name, params[i].Value, method)
+	}
 
 	out := pg
 

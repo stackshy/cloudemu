@@ -89,6 +89,7 @@ type listPoliciesRequest struct {
 	MaxResults int32    `json:"maxResults"`
 	NextToken  string   `json:"nextToken"`
 	Resource   []string `json:"resource"`
+	Resources  []string `json:"resources"`
 	Type       string   `json:"type"`
 }
 

@@ -75,13 +75,19 @@ func (h *Handler) autoSubnetFor(ctx context.Context, network, zone string) strin
 // addReservedInternalIPs marks the IPs held by INTERNAL addresses reserved in
 // the subnet as used, so an instance never takes an IP someone reserved.
 func (h *Handler) addReservedInternalIPs(ctx context.Context, subnetRef, zone string, used map[string]bool) {
+	region, name := parseSubnetRef(subnetRef, zone)
+	project := subnetProject(subnetRef, projectctx.ProjectOr(ctx, ""))
+
+	if h.reserver != nil {
+		for _, ip := range h.reserver.ReservedSubnetIPs(ctx, project, region, name) {
+			used[ip] = true
+		}
+	}
+
 	store, ok := h.net.(netdriver.GCPAddressStore)
 	if !ok {
 		return
 	}
-
-	region, name := parseSubnetRef(subnetRef, zone)
-	project := subnetProject(subnetRef, projectctx.ProjectOr(ctx, ""))
 
 	addrs, err := store.ListGCPAddresses(ctx, project, region)
 	if err != nil {

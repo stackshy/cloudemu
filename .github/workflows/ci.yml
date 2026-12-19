@@ -23,7 +23,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [master]
+    branches: [master, development]
   schedule:
     # Nightly full-tree race detector (03:00 UTC). On PRs Race runs a fast
     # subset only; the exhaustive `-race ./...` sweep runs here.
@@ -42,11 +42,25 @@ jobs:
   # (anything else — .go, go.mod, fixtures, workflows — forces the full run, so
   # a non-docs change can never silently skip the tests). push/schedule always
   # run the full pipeline.
+  # Classifies the change so heavy jobs only run when they can be affected.
+  #   root    : the core module (anything that is not docs and not contrib/**)
+  #   contrib_<m>: contrib/<m>/** or root (every contrib module replaces ../..)
+  #   code    : root OR any contrib (kept for existing gates)
+  # Docs-only = every file is *.md, docs/**, LICENSE or an image. Workflow,
+  # go.mod/go.sum or Makefile changes force everything. push/schedule always run
+  # the full pipeline. If this job fails, outputs are empty and every
+  # `!= 'false'` gate RUNS (a classifier hiccup never silently skips tests).
   changes:
     name: Detect changes
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.classify.outputs.code }}
+      root: ${{ steps.classify.outputs.root }}
+      contrib_testcontainers: ${{ steps.classify.outputs.contrib_testcontainers }}
+      contrib_realengine: ${{ steps.classify.outputs.contrib_realengine }}
+      contrib_dockerengine: ${{ steps.classify.outputs.contrib_dockerengine }}
+      contrib_server: ${{ steps.classify.outputs.contrib_server }}
+      contrib_terraform: ${{ steps.classify.outputs.contrib_terraform }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -57,31 +71,50 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
+          mods="testcontainers realengine dockerengine server terraform"
+          emit() { # emit <root> <code> <contrib modules...>
+            echo "root=$1" >> "$GITHUB_OUTPUT"; echo "code=$2" >> "$GITHUB_OUTPUT"
+            shift 2
+            # shellcheck disable=SC2086 # word-splitting the module list is intended
+            for m in $mods; do
+              v=false; for c in "$@"; do [ "$c" = "$m" ] && v=true; done
+              echo "contrib_$m=$v" >> "$GITHUB_OUTPUT"; echo "contrib_$m=$v"
+            done
+          }
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "non-PR event (${{ github.event_name }}) → run full pipeline"
-            echo "code=true" >> "$GITHUB_OUTPUT"
-            exit 0
+            # shellcheck disable=SC2086
+            emit true true $mods; exit 0
           fi
           files="$(git diff --name-only "$BASE_SHA...$HEAD_SHA")"
-          echo "changed files:"
-          echo "$files"
-          code=false
+          echo "changed files:"; echo "$files"
+          root=false; all=false; touched=""
           while IFS= read -r f; do
             [ -z "$f" ] && continue
             case "$f" in
-              *.md) ;;      # markdown anywhere → docs
-              docs/*) ;;    # anything under docs/ → docs ('*' matches '/')
-              *) code=true ;;
+              *.md|docs/*|LICENSE|*.png|*.svg|*.jpg|*.gif) ;;          # docs only
+              .github/workflows/*|go.mod|go.sum|Makefile) all=true ;;  # affects everything
+              contrib/*/*) m="${f#contrib/}"; m="${m%%/*}"
+                           case " $mods " in *" $m "*) touched="$touched $m" ;; *) root=true ;; esac ;;
+              *) root=true ;;
             esac
           done <<EOF
           $files
           EOF
-          echo "code=$code"
-          echo "code=$code" >> "$GITHUB_OUTPUT"
+          if [ "$all" = true ] || [ "$root" = true ]; then
+            # shellcheck disable=SC2086
+            emit true true $mods; exit 0
+          fi
+          code=false; [ -n "$touched" ] && code=true
+          echo "root=false code=$code contrib:$touched"
+          # shellcheck disable=SC2086 # word-splitting the module list is intended
+          emit false "$code" $touched
 
   build-vet:
-    name: Build & Vet
+    name: Build
     runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -91,18 +124,34 @@ jobs:
       # Manual cache with restore-keys so a changed go.sum still restores the
       # previous build+module cache (only the changed deps recompile) instead
       # of a full cold compile of the whole cloud-SDK dependency tree.
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-build-vet-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-
+            go-${{ runner.os }}-build-vet-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-build-vet-
       - name: go build
         run: go build ./...
-      - name: go vet (reuses the build cache)
-        run: go vet ./...
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   contrib-testcontainers:
     name: Contrib (testcontainers)
@@ -111,7 +160,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_testcontainers != 'false' }}
     # Separate Go module (keeps testcontainers-go out of the core module), so
     # the root build/vet doesn't cover it. Compile + vet only — the container
     # acceptance test needs Docker and is run on demand (go test ./...).
@@ -121,19 +170,37 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-testcontainers-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-contrib-${{ hashFiles('contrib/testcontainers/go.sum') }}
+          key: go-${{ runner.os }}-contrib-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-contrib-
+            go-${{ runner.os }}-contrib-testcontainers-${{ hashFiles('contrib/testcontainers/go.sum') }}-
+            go-${{ runner.os }}-contrib-testcontainers-
       - name: build & vet
         working-directory: contrib/testcontainers
         run: |
           go build ./...
           go vet ./...
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   contrib-realengine:
     name: Contrib (realengine)
@@ -142,7 +209,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_realengine != 'false' }}
     # Separate Go module (keeps embedded-postgres out of the core module). Build
     # + vet only — the real-Postgres tests fetch a Postgres binary and run it,
     # so they are executed on demand (go test ./...), not on every CI run.
@@ -152,19 +219,37 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-realengine-${{ hashFiles('contrib/realengine/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-realengine-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-realengine-${{ hashFiles('contrib/realengine/go.sum') }}
+          key: go-${{ runner.os }}-contrib-realengine-${{ hashFiles('contrib/realengine/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-realengine-
+            go-${{ runner.os }}-contrib-realengine-${{ hashFiles('contrib/realengine/go.sum') }}-
+            go-${{ runner.os }}-contrib-realengine-
       - name: build & vet
         working-directory: contrib/realengine
         run: |
           go build ./...
           go vet ./...
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   contrib-dockerengine:
     name: Contrib (dockerengine)
@@ -173,7 +258,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_dockerengine != 'false' }}
     # Separate Go module (keeps the docker-CLI-oriented deps out of the core
     # module). Build + vet + lint here; the real-container e2es (MySQL, compute,
     # containers, the Azure Functions host) shell out to the docker CLI and pull
@@ -185,14 +270,23 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-dockerengine-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}
+          key: go-${{ runner.os }}-contrib-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-dockerengine-
+            go-${{ runner.os }}-contrib-dockerengine-${{ hashFiles('contrib/dockerengine/go.sum') }}-
+            go-${{ runner.os }}-contrib-dockerengine-
       - name: build & vet
         working-directory: contrib/dockerengine
         run: |
@@ -203,6 +297,15 @@ jobs:
       - name: golangci-lint run (report-only)
         working-directory: contrib/dockerengine
         run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   contrib-server:
     name: Contrib (server)
@@ -211,7 +314,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_server != 'false' }}
     # Separate Go module: the batteries-included wire server that composes the
     # real engines onto the wire servers. Build + vet + lint here; the real-engine
     # e2e (embedded Postgres + miniredis + real AWS SDK) fetches a Postgres binary
@@ -223,14 +326,23 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-server-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-server-${{ hashFiles('contrib/server/go.sum') }}
+          key: go-${{ runner.os }}-contrib-server-${{ hashFiles('contrib/server/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-server-
+            go-${{ runner.os }}-contrib-server-${{ hashFiles('contrib/server/go.sum') }}-
+            go-${{ runner.os }}-contrib-server-
       # Hard failure — keep the contrib module's compile check blocking (a
       # go.sum/compile break here must fail CI, not merge silently).
       - name: build & vet
@@ -271,6 +383,15 @@ jobs:
       - name: docker smoke build (engines image)
         if: steps.engines_paths.outputs.engines == 'true'
         run: docker build -f contrib/server/Dockerfile -t cloudemu-engines-test .
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   contrib-terraform:
     name: Contrib (terraform)
@@ -279,7 +400,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.contrib_terraform != 'false' }}
     # Separate Go module: the IaC-compatibility suite. Unlike the other contrib
     # e2es (which need Docker), this one needs only an OpenTofu binary and a
     # provider download, so — as the evidenced-IaC-compat proof — it actually
@@ -293,14 +414,23 @@ jobs:
       - uses: opentofu/setup-opentofu@v1
         with:
           tofu_wrapper: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-terraform-${{ hashFiles('contrib/terraform/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-terraform-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-terraform-${{ hashFiles('contrib/terraform/go.sum') }}
+          key: go-${{ runner.os }}-contrib-terraform-${{ hashFiles('contrib/terraform/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-terraform-
+            go-${{ runner.os }}-contrib-terraform-${{ hashFiles('contrib/terraform/go.sum') }}-
+            go-${{ runner.os }}-contrib-terraform-
       - name: build & vet
         working-directory: contrib/terraform
         run: |
@@ -314,50 +444,91 @@ jobs:
       - name: golangci-lint run (report-only)
         working-directory: contrib/terraform
         run: "$(go env GOPATH)/bin/golangci-lint run --timeout=9m ./... || echo '::warning::golangci-lint reported findings (advisory)'"
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   test:
-    name: Test (${{ matrix.shard }}/4)
+    name: Test (${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
     needs: changes
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
+    permissions:
+      contents: read
+      id-token: write # OIDC upload to Codecov, no token secret needed
     strategy:
       fail-fast: false
       matrix:
-        # 4 package shards. `total` in the run step MUST equal this list's
-        # length. Shards partition `go list ./...` by line number modulo total,
-        # so every package lands in exactly one shard and the union is the whole
-        # tree (proof: residues {1,2,3,0} = all classes mod 4).
-        shard: [1, 2, 3, 4]
+        # 6 package shards. `total` in the run step MUST equal this list's
+        # length. The heavy packages get one slot each and the rest go by
+        # modulo, so every package lands in exactly one shard.
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-
-      - name: go test (shard ${{ matrix.shard }}/4)
+            go-${{ runner.os }}-test-${{ matrix.shard }}-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-test-${{ matrix.shard }}-
+      - name: vet + test (shard ${{ matrix.shard }}/6)
         run: |
           set -euo pipefail
           shard=${{ matrix.shard }}
-          total=4
-          pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" 'NR % t == s % t')"
+          total=6
+          # The slowest test packages are spread one per shard first; every
+          # other package goes by line number modulo total. Each package lands
+          # in exactly one shard either way.
+          heavy="server/azure/monitor cmd/cloudemu server/serverkit server/azure/cosmosdb internal/coveragegen server/aws/cloudwatchlogs"
+          pkgs="$(go list ./... | awk -v s="$shard" -v t="$total" -v heavy="$heavy" '
+            BEGIN { n = split(heavy, h, " "); for (i = 1; i <= n; i++) slot["github.com/stackshy/cloudemu/v2/" h[i]] = (i - 1) % t + 1 }
+            { if ($0 in slot) { if (slot[$0] == s) print; next } ; k++; if ((k - 1) % t + 1 == s) print }')"
           if [ -z "$pkgs" ]; then
             echo "shard $shard/$total is empty — nothing to test"
             exit 0
           fi
           echo "shard $shard/$total: $(echo "$pkgs" | wc -l | tr -d ' ') packages"
           # shellcheck disable=SC2086 # word-splitting the newline package list is intended
-          go test $pkgs
+          count=""; [ "${{ github.event_name }}" = "schedule" ] && count="-count=1"
+          # shellcheck disable=SC2086 # word-splitting the newline package list is intended
+          # vet only this shard's packages, reusing what the test build compiles
+          go vet $pkgs
+          # -w drops DWARF from the test binaries: much faster links, same results
+          # shellcheck disable=SC2086 # word-splitting the flags and package list is intended
+          go test $count -vet=off -ldflags=-w -coverprofile=coverage.out $pkgs
+      - name: upload coverage (shard ${{ matrix.shard }}/6)
+        if: ${{ !cancelled() && hashFiles('coverage.out') != '' }}
+        uses: codecov/codecov-action@v5
+        with:
+          files: coverage.out
+          flags: shard-${{ matrix.shard }}
+          # Fork PRs get no OIDC token; Codecov accepts their uploads tokenless.
+          use_oidc: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork) }}
+          fail_ci_if_error: false
 
   # Aggregating gate: keeps the required-check name "Test" stable after
   # sharding. Branch protection should keep requiring "Test" (NOT the per-shard
@@ -366,16 +537,28 @@ jobs:
   # code=='false'). If the `changes` classifier itself failed/was cancelled, or
   # the shards were skipped while code=='true', the gate goes RED — so a
   # classifier hiccup can never green "Test" having run zero tests.
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
+
   test-gate:
     name: Test
     runs-on: ubuntu-latest
     needs: [changes, test]
-    if: always()
+    # !cancelled() instead of always(): a run superseded by a newer push
+    # (cancel-in-progress) skips the gate instead of reporting a red Test.
+    if: ${{ !cancelled() }}
     steps:
       - name: shards result
         run: |
           changes_result="${{ needs.changes.result }}"
-          changes_code="${{ needs.changes.outputs.code }}"
+          changes_code="${{ needs.changes.outputs.root }}"
           test_result="${{ needs.test.result }}"
           echo "changes.result=$changes_result changes.code=$changes_code test.result=$test_result"
           if [ "$test_result" = "success" ]; then
@@ -396,21 +579,30 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-
+            go-${{ runner.os }}-race-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-race-
       # On PRs: a fast race signal over the concurrency-heavy Bedrock packages
       # (guardrail versions, evaluation-job stop, etc.) — the same subset that
       # previously rode along in the Test job. Nightly (schedule): the full
@@ -427,6 +619,15 @@ jobs:
             echo "PR: fast race subset (Bedrock)"
             go test -race ./providers/aws/bedrock/... ./server/aws/bedrock/... ./providers/aws/bedrockagent/... ./server/aws/bedrockagent/... ./server/aws/bedrockagentruntime/...
           fi
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   tidy:
     name: Tidy
@@ -449,7 +650,7 @@ jobs:
     # Fail-safe: run unless the change was a genuine docs-only skip
     # (code=='false'). If the classifier failed/errored, `code` is empty and the
     # job RUNS (a classifier hiccup never silently skips a heavy job).
-    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     # Runs the in-process SDK-compat suite and regenerates docs/compat/ from the
     # results + docs/coverage/coverage.json, then drift-checks it (same pattern
     # as Tidy). A red cell fails the suite; a stale matrix fails the diff.
@@ -459,18 +660,36 @@ jobs:
         with:
           go-version: "1.25"
           cache: false
-      - uses: actions/cache@v4
+      - name: Go module cache
+        uses: actions/cache@v4
+        with:
+          path: ~/go/pkg/mod
+          key: gomod-${{ runner.os }}-root-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            gomod-${{ runner.os }}-root-
+      - name: restore Go cache
+        id: gocache
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cache/go-build
-            ~/go/pkg/mod
-          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          key: go-${{ runner.os }}-compat-${{ hashFiles('**/go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-${{ runner.os }}-
+            go-${{ runner.os }}-compat-${{ hashFiles('**/go.sum') }}-
+            go-${{ runner.os }}-compat-
       - name: regenerate compat matrix
         run: go run ./internal/compatgen
       - name: compat matrix is up to date
         run: git diff --exit-code docs/compat/
+      # PRs only restore; development pushes and the nightly run save a fresh
+      # cache, so it never goes stale and PR caches don't evict the useful ones.
+      - name: save Go cache
+        if: ${{ always() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.cache/go-build
+          key: ${{ steps.gocache.outputs.cache-primary-key }}
 
   structure:
     name: Structure
@@ -559,6 +778,8 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.root != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5

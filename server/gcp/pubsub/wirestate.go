@@ -19,10 +19,11 @@ type wireAttacher interface {
 // not kept: after a restart an unacked message is redelivered, the same
 // at-least-once outcome as a lapsed ack deadline.
 type wireState struct {
-	Topics    map[string]*wireTopic `json:"topics,omitempty"`
-	Subs      map[string]*wireSub   `json:"subscriptions,omitempty"`
-	Snapshots map[string]*wireSnap  `json:"snapshots,omitempty"`
-	Counter   uint64                `json:"counter,omitempty"`
+	Topics    map[string]*wireTopic  `json:"topics,omitempty"`
+	Subs      map[string]*wireSub    `json:"subscriptions,omitempty"`
+	Snapshots map[string]*wireSnap   `json:"snapshots,omitempty"`
+	Schemas   map[string]*wireSchema `json:"schemas,omitempty"`
+	Counter   uint64                 `json:"counter,omitempty"`
 }
 
 type wireMessage struct {
@@ -60,6 +61,7 @@ type wireSnap struct {
 	Labels     map[string]string `json:"labels,omitempty"`
 	CreateTime time.Time         `json:"createTime"`
 	ExpireTime time.Time         `json:"expireTime"`
+	IAM        *iamPolicy        `json:"iam,omitempty"`
 }
 
 // ExportWire serializes the topics, subscriptions and snapshots this handler
@@ -73,6 +75,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 		Subs:      make(map[string]*wireSub, len(h.subs)),
 		Snapshots: make(map[string]*wireSnap, len(h.snapshots)),
 		Counter:   h.ackCounter.Load(),
+		Schemas:   exportSchemas(h.schemas),
 	}
 
 	for k, ts := range h.topics {
@@ -101,7 +104,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 
 	for k, s := range h.snapshots {
 		ws.Snapshots[k] = &wireSnap{
-			Topic: s.topic, Acked: s.acked, Labels: s.labels, CreateTime: s.createTime, ExpireTime: s.expireTime,
+			Topic: s.topic, Acked: s.acked, Labels: s.labels, CreateTime: s.createTime, ExpireTime: s.expireTime, IAM: s.iam,
 		}
 	}
 
@@ -151,12 +154,13 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 
 	for k, s := range ws.Snapshots {
 		snaps[k] = &snapState{
-			topic: s.Topic, acked: orEmpty(s.Acked), labels: s.Labels, createTime: s.CreateTime, expireTime: s.ExpireTime,
+			topic: s.Topic, acked: orEmpty(s.Acked), labels: s.Labels, createTime: s.CreateTime, expireTime: s.ExpireTime, iam: s.IAM,
 		}
 	}
 
 	h.mu.Lock()
 	h.topics, h.subs, h.snapshots = topics, subs, snaps
+	h.schemas = importSchemas(ws.Schemas)
 	h.ackCounter.Store(ws.Counter)
 	h.mu.Unlock()
 

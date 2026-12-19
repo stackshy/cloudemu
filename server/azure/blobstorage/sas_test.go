@@ -53,11 +53,11 @@ func TestSDKReadOnlySASCannotDeleteOrOverwrite(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	readSAS := e.base + "/c1/k1?" + sasQuery("r", time.Now().Add(time.Hour))
+	readSAS := e.base + "/ctr1/k1?" + sasQuery("r", time.Now().Add(time.Hour))
 
 	// Read is allowed.
 	resp := doSAS(t, e, http.MethodGet, readSAS, "")
@@ -94,11 +94,11 @@ func TestSDKExpiredSASRejected(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	expiredSAS := e.base + "/c1/k1?" + sasQuery("r", time.Now().Add(-time.Hour))
+	expiredSAS := e.base + "/ctr1/k1?" + sasQuery("r", time.Now().Add(-time.Hour))
 
 	resp := doSAS(t, e, http.MethodGet, expiredSAS, "")
 	defer resp.Body.Close() //nolint:errcheck // test cleanup
@@ -116,11 +116,11 @@ func TestSDKReadWriteSASAllowsDelete(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("v1"), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("v1"), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	rdSAS := e.base + "/c1/k1?" + sasQuery("rd", time.Now().Add(time.Hour))
+	rdSAS := e.base + "/ctr1/k1?" + sasQuery("rd", time.Now().Add(time.Hour))
 
 	resp := doSAS(t, e, http.MethodDelete, rdSAS, "")
 	defer resp.Body.Close() //nolint:errcheck // test cleanup

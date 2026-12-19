@@ -262,6 +262,15 @@ const appSyncAPIIDLen = 26
 // the legacy 8-char id breaks TagResource/ListTagsForResource client-side.
 func AppSyncAPIID() (string, error) { return randString(appSyncAPIIDLen, lowerAlphaNum) }
 
+// appSyncDomainLabelLen is the hex length of an AppSync custom-domain CloudFront label.
+const appSyncDomainLabelLen = 13
+
+// AppSyncDomainLabel returns the hex body of an AppSync custom-domain
+// CloudFront name (d<label>.cloudfront.net).
+func AppSyncDomainLabel() (string, error) {
+	return randString(appSyncDomainLabelLen, "0123456789abcdef")
+}
+
 // bedrockProfileIDLen is the length of a Bedrock application inference profile id.
 const bedrockProfileIDLen = 12
 
@@ -305,3 +314,29 @@ func GCPID(project, resourceType, name string) string {
 func Reset() {
 	atomic.StoreUint64(&counter, 0)
 }
+
+// Opaque bearer tokens. A confirmation token or grant token authorizes a later
+// call, so these are drawn from crypto/rand and never from the id counter.
+const (
+	base64URLAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+
+	// snsConfirmationTokenLen follows the 256-character hex tokens seen in real
+	// SubscriptionConfirmation messages. AWS does not document a length, so this
+	// is sample-based.
+	snsConfirmationTokenLen = 256
+	kmsGrantIDLen           = 64
+	kmsGrantTokenLen        = 64
+)
+
+// SNSConfirmationToken returns the token a pending SNS subscription is
+// confirmed with: 256 lowercase hex characters (sample-based shape).
+func SNSConfirmationToken() (string, error) {
+	return secureString(snsConfirmationTokenLen, hexLower)
+}
+
+// KMSGrantID returns a KMS grant id: 64 lowercase hex characters, as real KMS issues.
+func KMSGrantID() (string, error) { return secureString(kmsGrantIDLen, hexLower) }
+
+// KMSGrantToken returns an opaque KMS grant token: 64 base64url characters
+// without padding, inside the API's [a-zA-Z0-9:/_=+.-] token pattern.
+func KMSGrantToken() (string, error) { return secureString(kmsGrantTokenLen, base64URLAlphabet) }

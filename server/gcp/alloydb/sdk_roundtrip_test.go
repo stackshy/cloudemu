@@ -335,12 +335,13 @@ func TestSDKAlloyDBCoverageExtras(t *testing.T) {
 		t.Fatalf("delete backup: %v", err)
 	}
 
-	if _, err := svc.Projects.Locations.Clusters.Delete(parent() + "/clusters/c1").Context(ctx).Do(); err != nil {
+	delOp, err := svc.Projects.Locations.Clusters.Delete(parent() + "/clusters/c1").Force(true).Context(ctx).Do()
+	if err != nil {
 		t.Fatalf("delete cluster: %v", err)
 	}
 
-	// Operations poll (always done).
-	op, err := svc.Projects.Locations.Operations.Get(parent() + "/operations/op-x").Context(ctx).Do()
+	// Operations poll replays the recorded operation.
+	op, err := svc.Projects.Locations.Operations.Get(delOp.Name).Context(ctx).Do()
 	if err != nil || !op.Done {
 		t.Fatalf("operations.get: %+v %v", op, err)
 	}

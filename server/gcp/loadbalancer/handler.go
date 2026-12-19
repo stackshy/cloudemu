@@ -40,7 +40,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 const (
@@ -71,6 +73,10 @@ type Handler struct {
 	// iam keeps backend service and service attachment policies keyed by full
 	// resource name.
 	iam gcpiam.Store
+	// net and compute, when set, let an internal forwarding rule draw its IP
+	// from its subnetwork.
+	net     netdriver.Networking
+	compute computedriver.Compute
 }
 
 // New returns a GCP load balancer handler backed by lb.

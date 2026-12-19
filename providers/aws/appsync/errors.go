@@ -30,3 +30,12 @@ func apiKeyValidityOutOfBounds(format string, args ...any) error {
 		Err:       errors.Newf(errors.InvalidArgument, format, args...),
 	}
 }
+
+// concurrentModification builds a ConcurrentModificationException-tagged error
+// for an operation that conflicts with the resource's current state.
+func concurrentModification(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExConcurrentMod,
+		Err:       errors.Newf(errors.FailedPrecondition, format, args...),
+	}
+}

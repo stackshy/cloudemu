@@ -65,11 +65,10 @@ type secretPolicyManager interface {
 	DeleteResourcePolicy(ctx context.Context, name string) (*secretsdriver.SecretInfo, error)
 }
 
-// secretReplicator is the AWS-specific multi-Region replication and
-// ListSecrets-options surface the handler type-asserts for (implemented by the
+// secretReplicator is the AWS-specific multi-Region
+// replication surface the handler type-asserts for (implemented by the
 // AWS provider), keeping the portable Secrets driver minimal.
 type secretReplicator interface {
-	ListSecretsWithOptions(ctx context.Context, includePlannedDeletion bool) ([]secretsdriver.SecretInfo, error)
 	ReplicateSecretToRegions(
 		ctx context.Context, name string, regions []secretsdriver.SecretReplicaRegion, forceOverwrite bool,
 	) (*secretsdriver.SecretInfo, error)

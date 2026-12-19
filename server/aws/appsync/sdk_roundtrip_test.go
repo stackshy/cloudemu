@@ -14,13 +14,19 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newClient(t *testing.T) *awsappsync.Client {
 	t.Helper()
 
-	cloud := cloudemu.NewAWS()
+	return clientFor(t, cloudemu.NewAWS())
+}
+
+func clientFor(t *testing.T, cloud *awsprovider.Provider) *awsappsync.Client {
+	t.Helper()
+
 	srv := awsserver.New(awsserver.Drivers{AppSync: cloud.AppSync})
 
 	ts := httptest.NewServer(srv)

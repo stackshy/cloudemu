@@ -3,7 +3,7 @@
 
 AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS index](./README.md)
 
-## Operations (33)
+## Operations (34)
 
 | Operation | Description |
 | --- | --- |
@@ -32,6 +32,7 @@ AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS
 | `GetStage` |  |
 | `GetStages` |  |
 | `GetTags` |  |
+| `InvokeAPI` | InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateAPI` |  |

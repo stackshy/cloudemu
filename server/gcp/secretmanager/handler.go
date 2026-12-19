@@ -5,6 +5,9 @@
 //
 // Coverage (v1 REST):
 //
+// Regional secrets use the same methods under
+// /v1/projects/{p}/locations/{l}/secrets (no replication policy, own namespace).
+//
 //	POST   /v1/projects/{p}/secrets?secretId={id}                 : Create secret
 //	GET    /v1/projects/{p}/secrets/{id}                          : Get secret
 //	PATCH  /v1/projects/{p}/secrets/{id}?updateMask=labels        : Patch secret
@@ -43,9 +46,11 @@ import (
 )
 
 const (
-	pathPrefix  = "/v1/projects/"
-	secretsSeg  = "secrets"
-	versionsSeg = "versions"
+	pathPrefix   = "/v1/projects/"
+	secretsSeg   = "secrets"
+	locationsSeg = "locations"
+	projectsSeg  = "projects"
+	versionsSeg  = "versions"
 
 	verbAddVersion = "addVersion"
 	verbAccess     = "access"
@@ -63,9 +68,10 @@ const (
 // Path-tail segment counts after the [projects, {p}, secrets] head: a bare
 // secret, its versions collection, and a specific version.
 const (
-	minSecretCollectionParts = 3 // [projects, {p}, secrets]
-	restVersionsCollection   = 2 // [{id}, versions]
-	restVersionResource      = 3 // [{id}, versions, {v}]
+	minSecretCollectionParts   = 3 // [projects, {p}, secrets]
+	minRegionalCollectionParts = 5 // [projects, {p}, locations, {l}, secrets]
+	restVersionsCollection     = 2 // [{id}, versions]
+	restVersionResource        = 3 // [{id}, versions, {v}]
 )
 
 // Handler serves secretmanager.googleapis.com v1 requests.
@@ -88,11 +94,15 @@ func New(s secretsdriver.Secrets) *Handler {
 }
 
 type route struct {
-	project string
-	secret  string // secret id; empty for the collection
-	version string // version id; empty unless a versions/{v} path
-	listVer bool   // true for the versions collection
-	verb    string // "addVersion" or "access" colon-verb, if any
+	project string // name scope: "{p}" or "{p}/locations/{l}" for regional secrets
+	// ctxProject is the store scope stamped on the request context. Regional
+	// secrets live in a separate namespace from global ones, so it carries the
+	// location ("{p}@{l}"); "@" can never appear in a project id.
+	ctxProject string
+	secret     string // secret id; empty for the collection
+	version    string // version id; empty unless a versions/{v} path
+	listVer    bool   // true for the versions collection
+	verb       string // "addVersion" or "access" colon-verb, if any
 }
 
 // parseRoute extracts the components of a Secret Manager v1 path. The
@@ -103,12 +113,29 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
-	if len(parts) < minSecretCollectionParts || parts[0] != "projects" || parts[2] != secretsSeg {
+
+	var rt route
+
+	var rest []string
+
+	switch {
+	case len(parts) >= minSecretCollectionParts && parts[0] == projectsSeg && parts[2] == secretsSeg:
+		rt = route{project: parts[1], ctxProject: parts[1]}
+		rest = parts[minSecretCollectionParts:]
+	case len(parts) >= minRegionalCollectionParts && parts[0] == projectsSeg && parts[2] == locationsSeg &&
+		parts[4] == secretsSeg && parts[3] != "":
+		rt = route{
+			project:    parts[1] + "/" + locationsSeg + "/" + parts[3],
+			ctxProject: parts[1] + "@" + parts[3],
+		}
+		rest = parts[minRegionalCollectionParts:]
+	default:
 		return route{}, false
 	}
 
-	rt := route{project: parts[1]}
-	rest := parts[minSecretCollectionParts:]
+	if parts[1] == "" {
+		return route{}, false
+	}
 
 	if len(rest) == 0 {
 		return rt, true
@@ -150,7 +177,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r = r.WithContext(projectctx.WithProject(r.Context(), rt.project))
+	r = r.WithContext(projectctx.WithProject(r.Context(), rt.ctxProject))
 
 	switch {
 	case rt.secret == "":

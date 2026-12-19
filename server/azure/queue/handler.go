@@ -293,6 +293,11 @@ func setQueueMetadata(w http.ResponseWriter, r *http.Request, svc mqdriver.Azure
 }
 
 func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue string) {
+	if _, name := storagedriver.SplitAzureContainerKey(queue); !storagedriver.ValidAzureQueueName(name) {
+		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+		return
+	}
+
 	metadata := metadataFromHeaders(r.Header)
 
 	_, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: queue, Metadata: metadata})

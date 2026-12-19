@@ -2,7 +2,7 @@
 // Certificate Manager control plane (certificatemanager.googleapis.com/v1). It
 // models certificates, certificate maps, and DNS authorizations and the
 // long-running operations their mutating RPCs return. It is control-plane only:
-// certificateMapEntries, certificateIssuanceConfigs, trustConfigs, IAM verbs,
+// certificateIssuanceConfigs, trustConfigs, IAM verbs,
 // and any real certificate issuance (the data plane) are out of scope.
 package certificatemanager
 
@@ -36,6 +36,7 @@ type Mock struct {
 
 	certificates *memstore.Store[cmdriver.Resource]
 	maps         *memstore.Store[cmdriver.Resource]
+	entries      *memstore.Store[cmdriver.Resource]
 	dnsAuths     *memstore.Store[cmdriver.Resource]
 	operations   *memstore.Store[cmdriver.Operation]
 
@@ -48,6 +49,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		certificates: memstore.New[cmdriver.Resource](),
 		maps:         memstore.New[cmdriver.Resource](),
+		entries:      memstore.New[cmdriver.Resource](),
 		dnsAuths:     memstore.New[cmdriver.Resource](),
 		operations:   memstore.New[cmdriver.Operation](),
 		opts:         opts,
@@ -219,6 +221,15 @@ func (m *Mock) PatchCertificate(_ context.Context, cfg *cmdriver.Config, mask []
 
 // DeleteCertificate removes a certificate.
 func (m *Mock) DeleteCertificate(_ context.Context, project, location, id string) (*cmdriver.Operation, error) {
+	m.mu.RLock()
+	inUse := m.certReferenced(project, location, id)
+	m.mu.RUnlock()
+
+	if inUse {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"certificate %q is referenced by a certificate map entry", resourceName(certificatesColl, project, location, id))
+	}
+
 	return m.del(m.certificates, certificatesColl, project, location, id)
 }
 
@@ -248,6 +259,15 @@ func (m *Mock) PatchCertificateMap(_ context.Context, cfg *cmdriver.Config, mask
 
 // DeleteCertificateMap removes a certificate map.
 func (m *Mock) DeleteCertificateMap(_ context.Context, project, location, id string) (*cmdriver.Operation, error) {
+	m.mu.RLock()
+	hasEntries := m.mapHasEntries(project, location, id)
+	m.mu.RUnlock()
+
+	if hasEntries {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"certificate map %q has certificate map entries and cannot be deleted", resourceName(certificateMapsColl, project, location, id))
+	}
+
 	return m.del(m.maps, certificateMapsColl, project, location, id)
 }
 

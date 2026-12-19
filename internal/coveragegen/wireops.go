@@ -2,6 +2,12 @@ package main
 
 import "sort"
 
+const (
+	opListTagsForResource = "ListTagsForResource"
+	opTagResource         = "TagResource"
+	opUntagResource       = "UntagResource"
+)
+
 // nativeWireOperations supplies the operation surface for provider-native
 // services whose handler is wire-only. It has no backing provider mock package
 // under providers/<prov>/<pkg>, so nativeOperations() (which reads a mock's
@@ -31,11 +37,13 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetResources", "GetTagKeys", "GetTagValues", "TagResources", "UntagResources",
 	},
 	"aws/resourceexplorer2": {
-		"CreateIndex", "CreateView", "DeleteView", "GetDefaultView", "GetIndex",
+		"AssociateDefaultView", "CreateIndex", "CreateView", "DeleteIndex", "DeleteView", "DisassociateDefaultView",
+		"GetDefaultView", "GetIndex", opListTagsForResource, opTagResource, opUntagResource, "UpdateView",
 		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
 	},
 	"aws/costexplorer": {
-		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetTags",
+		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
+		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
 	"aws/servicequotas": {
 		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
@@ -49,16 +57,17 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"ListBootstrapActions", "ListClusters", "ListInstanceGroups", "ListInstances",
 		"ListSecurityConfigurations", "ListSteps", "ModifyInstanceGroups",
 		"PutAutoTerminationPolicy", "RemoveAutoTerminationPolicy", "RemoveTags", "RunJobFlow",
-		"TerminateJobFlows",
+		"SetKeepJobFlowAliveWhenNoSteps", "SetTerminationProtection", "SetUnhealthyNodeReplacement",
+		"SetVisibleToAllUsers", "TerminateJobFlows",
 	},
 	"aws/s3control": {
-		"ListTagsForResource", "TagResource", "UntagResource",
+		opListTagsForResource, opTagResource, opUntagResource,
 	},
 	"aws/savingsplans": {
 		"CreateSavingsPlan", "DeleteQueuedSavingsPlan", "DescribeSavingsPlanRates",
 		"DescribeSavingsPlans", "DescribeSavingsPlansOfferingRates",
-		"DescribeSavingsPlansOfferings", "ListTagsForResource", "TagResource",
-		"UntagResource",
+		"DescribeSavingsPlansOfferings", opListTagsForResource, opTagResource,
+		opUntagResource,
 	},
 
 	// Azure: ARM handlers, routed on HTTP method + resource path shape.
@@ -109,6 +118,10 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"azure/locks": {
 		"CreateOrUpdate", "Delete", "Get", "List",
 	},
+	"azure/deployments": {
+		"Cancel", "CheckExistence", "CreateOrUpdate", "Delete", "ExportTemplate", "Get",
+		"GetDeploymentOperation", "List", "ListDeploymentOperations", "Validate", "WhatIf",
+	},
 	"azure/appinsights": {
 		"CreateOrUpdate", "Delete", "Get", "List", "ListByResourceGroup", "UpdateTags",
 	},
@@ -147,7 +160,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"CreateConnection", "DeleteConnection", "ListConnections",
 	},
 	"gcp/resourcemanager": {
-		"GetIamPolicy", "SetIamPolicy", "TestIamPermissions",
+		"CreateProject", "DeleteProject", "GetAncestry", "GetIamPolicy", "GetOperation", "GetProject",
+		"ListProjects", "MoveProject", "SearchProjects", "SetIamPolicy", "TestIamPermissions",
+		"UndeleteProject", "UpdateProject",
 	},
 	"gcp/cloudbilling": {
 		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",

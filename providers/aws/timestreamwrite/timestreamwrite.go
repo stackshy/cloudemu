@@ -1,8 +1,8 @@
 // Package timestreamwrite provides an in-memory mock of the Amazon Timestream
 // Write control plane: databases and the tables that belong to them, plus
-// resource tags. A database (and a table) is created immediately with a stable
-// arn, and a table is ACTIVE at once; ingesting records and running queries are
-// out of scope. The computed fields clients and IaC read back, the database
+// resource tags, record ingestion (WriteRecords) and batch load tasks. A
+// database (and a table) is created immediately with a stable arn, and a table
+// is ACTIVE at once; running queries is out of scope. The computed fields clients and IaC read back, the database
 // arn and KMS key, the table arn and status, the createdAt/updatedAt timestamps
 // and the live table count, are minted once at create (or derived) and stored,
 // so repeated reads and a later update never drift.
@@ -11,12 +11,14 @@ package timestreamwrite
 import (
 	"crypto/rand"
 	"fmt"
-	"strconv"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
+	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/services/timestreamwrite/driver"
 )
 
@@ -37,6 +39,24 @@ type Mock struct {
 	databases *memstore.Store[driver.Database]
 	tables    *memstore.Store[driver.Table]
 	opts      *config.Options
+
+	// mu guards records, tasks and clientTokens, and serializes table deletion
+	// with ingestion so a delete never leaves orphaned records.
+	mu           sync.Mutex
+	records      map[string]map[string]StoredRecord
+	tasks        map[string]*storedTask
+	clientTokens map[string]string
+	objects      objstore.Store
+}
+
+// SetObjectStore links the mock to S3, so batch load tasks can read their CSV
+// source and data model and write their report. Without it a batch load task
+// ends FAILED.
+func (m *Mock) SetObjectStore(s objstore.Store) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.objects = s
 }
 
 // New creates a new Timestream Write mock with the given options.
@@ -45,6 +65,10 @@ func New(opts *config.Options) *Mock {
 		databases: memstore.New[driver.Database](),
 		tables:    memstore.New[driver.Table](),
 		opts:      opts,
+
+		records:      map[string]map[string]StoredRecord{},
+		tasks:        map[string]*storedTask{},
+		clientTokens: map[string]string{},
 	}
 }
 
@@ -160,13 +184,16 @@ func copyTable(t *driver.Table) driver.Table {
 	return out
 }
 
-// paginate returns the offset window and next token for a slice of length n,
-// honoring an opaque numeric offset token.
-func paginate(n int, page driver.Page) (start, end int, next string) {
-	start = decodeToken(page.NextToken)
-	if start > n {
-		start = n
+// paginate returns the offset window and next token for a slice of length n.
+// The token is an opaque base64 cursor; a token this mock did not issue is a
+// ValidationException.
+func paginate(n int, page driver.Page) (start, end int, next string, err error) {
+	tok, derr := pagination.DecodeToken(page.NextToken)
+	if derr != nil {
+		return 0, 0, "", validation("invalid NextToken: %v", derr)
 	}
+
+	start = min(tok.Offset, n)
 
 	limit := int(page.MaxResults)
 	if limit <= 0 {
@@ -175,25 +202,8 @@ func paginate(n int, page driver.Page) (start, end int, next string) {
 
 	end = start + limit
 	if end >= n {
-		return start, n, ""
+		return start, n, "", nil
 	}
 
-	return start, end, encodeToken(end)
-}
-
-func encodeToken(offset int) string {
-	return strconv.Itoa(offset)
-}
-
-func decodeToken(token string) int {
-	if token == "" {
-		return 0
-	}
-
-	n, err := strconv.Atoi(token)
-	if err != nil || n < 0 {
-		return 0
-	}
-
-	return n
+	return start, end, pagination.EncodeToken(end), nil
 }

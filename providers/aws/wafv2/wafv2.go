@@ -5,6 +5,7 @@
 package wafv2
 
 import (
+	"regexp"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -63,6 +64,21 @@ func validateScope(scope string) error {
 	default:
 		return invalidParameter("Scope must be REGIONAL or CLOUDFRONT, got %q", scope)
 	}
+}
+
+const maxNameLen = 128
+
+// namePattern is the WAFv2 Name constraint: word characters and hyphens.
+var namePattern = regexp.MustCompile(`^[\w\-]+$`)
+
+// validateName enforces the WAFv2 Name constraint (1-128 chars of [\w-]) so a
+// raw name can never be spliced into an ARN with path separators or spaces.
+func validateName(name string) error {
+	if len(name) > maxNameLen || !namePattern.MatchString(name) {
+		return invalidParameter("Name %q must be 1-%d characters matching ^[\\w\\-]+$", name, maxNameLen)
+	}
+
+	return nil
 }
 
 type webACLData struct {

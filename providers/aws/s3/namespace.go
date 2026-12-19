@@ -54,3 +54,17 @@ func (r *NameReservation) release(name string) {
 
 	delete(r.names, name)
 }
+
+// has reports whether name is held in any region. A nil receiver holds nothing.
+func (r *NameReservation) has(name string) bool {
+	if r == nil {
+		return false
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	_, ok := r.names[name]
+
+	return ok
+}

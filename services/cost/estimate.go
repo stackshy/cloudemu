@@ -28,6 +28,7 @@ type Line struct {
 	ID         string
 	ARN        string
 	Region     string
+	SKU        string
 	MonthlyUSD float64
 }
 
@@ -66,6 +67,7 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 			ID:         r.ID,
 			ARN:        r.ARN,
 			Region:     r.Region,
+			SKU:        r.SKU,
 			MonthlyUSD: est,
 		})
 		total += est

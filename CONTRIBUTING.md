@@ -16,6 +16,15 @@ Thanks for helping out. This page covers the dev setup and how changes get merge
    git checkout -b feature/your-feature-name
    ```
 
+## Your first contribution
+
+1. Pick an issue labelled [`good first issue`](https://github.com/stackshy/cloudemu/labels/good%20first%20issue). Each one names the file to change, has a repro and links the cloud provider's docs.
+2. Comment on the issue to say you're taking it, so two people don't work on the same thing.
+3. Start the server with `go run ./cmd/cloudemu serve` and run the repro from the issue against it.
+4. Fix it, add a test, and open a PR against `development`.
+
+Questions are welcome on the issue or in [Discussions Q&A](https://github.com/stackshy/cloudemu/discussions/categories/q-a).
+
 ## Development setup
 
 Requirements:

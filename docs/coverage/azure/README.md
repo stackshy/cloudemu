@@ -8,7 +8,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [ACR](./acr.md) | `containerregistry` | 15 |
 | [AI](./ai.md) | `azureai` | 92 |
 | [AKS](./aks.md) | (provider-native) | 19 |
-| [APIManagement](./apimanagement.md) | (provider-native) | 30 |
+| [APIManagement](./apimanagement.md) | (provider-native) | 35 |
 | [Aad](./aad.md) | (provider-native) | 2 |
 | [AppConfiguration](./appconfiguration.md) | (provider-native) | 9 |
 | [AppGateway](./appgateway.md) | `applicationgateway` | 4 |
@@ -28,6 +28,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [DNS](./dns.md) | `dns` | 16 |
 | [DataFactory](./datafactory.md) | `datafactory` | 6 |
 | [Databricks](./databricks.md) | `databricks` | 46 |
+| [Deployments](./deployments.md) | (provider-native) | 11 |
 | [DevCenter](./devcenter.md) | (provider-native) | 8 |
 | [DigitalTwins](./digitaltwins.md) | (provider-native) | 8 |
 | [Disks](./disks.md) | (provider-native) | 7 |

@@ -22,6 +22,12 @@ func newCTClient(t *testing.T) *awsct.Client {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
+	for _, b := range []string{"my-bucket", "b"} {
+		if err := cloud.S3.CreateBucket(context.Background(), b); err != nil {
+			t.Fatalf("create bucket: %v", err)
+		}
+	}
+
 	srv := awsserver.New(awsserver.Drivers{CloudTrail: cloud.CloudTrail})
 
 	ts := httptest.NewServer(srv)

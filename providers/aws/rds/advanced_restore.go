@@ -104,6 +104,8 @@ func (m *Mock) CopyDBClusterSnapshot(_ context.Context, source, target string, t
 func (m *Mock) RestoreDBInstanceToPointInTime(
 	ctx context.Context, input rdsdriver.RestoreInstanceToPointInTimeInput,
 ) (*rdsdriver.Instance, error) {
+	defer m.flushEvents(ctx)
+
 	if input.TargetInstanceID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "TargetDBInstanceIdentifier is required")
 	}
@@ -160,6 +162,7 @@ func (m *Mock) RestoreDBInstanceToPointInTime(
 	m.rootPasswords[inst.ID] = restoreCfg.MasterUserPassword
 
 	m.emitInstanceMetrics(inst.ID, inst.Engine, cpuMetricRunning, connectionsRunning)
+	m.recordEvent(ctx, evRestoredFromInstance, inst.ID, inst.ARN, input.SourceInstanceID, inst.ID)
 
 	out := inst
 

@@ -68,8 +68,8 @@ var errUnknownStrategy = errors.New("unknown persist strategy (want scheduled, o
 // ShutdownTimeout unset.
 const defaultShutdownTimeout = 10 * time.Second
 
-// defaultK8sProgressionInterval is the real-time cadence at which the staged
-// Pod lifecycle ticker advances Pods when Config leaves the interval unset.
+// defaultK8sProgressionInterval is the real-time cadence at which the
+// Kubernetes ticker (staged Pod lifecycle, taint-eviction expiry) runs when Config leaves the interval unset.
 const defaultK8sProgressionInterval = time.Second
 
 // serverReadHeaderTimeout bounds how long a client may take to send request
@@ -1237,14 +1237,16 @@ func (a *App) shutdown(servers []listenerServer) error {
 }
 
 // newTicker builds the background tick scheduler. The Kubernetes entry runs
-// only with --k8s-progression and the data plane on. The services entry runs
+// whenever the data plane is on: the staged Pod lifecycle and CronJobs inside
+// it stay gated on --k8s-progression, but NoExecute taint-eviction expiry is
+// always on. The services entry runs
 // on TickInterval. Both sources read the current state on each tick, since a
 // reset swaps it. Ticks use the providers' clock, which is real time unless
 // BaseOptions sets one.
 func (a *App) newTicker() *scheduler {
 	s := newScheduler(config.NewOptions(a.baseOpts...).Clock, a.markDirty)
 
-	if a.cfg.K8sProgression && a.k8sBackend != nil {
+	if a.k8sBackend != nil {
 		interval := a.cfg.K8sProgressionInterval
 		if interval <= 0 {
 			interval = defaultK8sProgressionInterval

@@ -15,7 +15,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // generic memstore helper keyed by its resource id. The mu-guarded maps carry
 // state that lives beside the stores: clusterCreds (unexported value type, so
 // promoted), groupTags, and rootPasswords. The in-flight settle overlays
-// (instSettle/snapSettle) and the wired deps (opts, subnetResolver, monitoring)
+// (instSettle/snapSettle), the transient lastSample metric clock, the pending
+// notification queue and the wired deps (opts, subnetResolver, monitoring)
 // are intentionally not serialized. A restored record reports its stored state.
 type rdsSnapshot struct {
 	Instances          json.RawMessage `json:"instances,omitempty"`
@@ -34,6 +35,7 @@ type rdsSnapshot struct {
 	ClusterCreds  map[string]clusterCredSnapshot `json:"clusterCreds,omitempty"`
 	GroupTags     map[string]map[string]string   `json:"groupTags,omitempty"`
 	RootPasswords map[string]string              `json:"rootPasswords,omitempty"`
+	Events        []eventRecord                  `json:"events,omitempty"`
 }
 
 // clusterCredSnapshot is the exported form of clusterCred (whose fields are
@@ -103,6 +105,10 @@ func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
 
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
+
+	m.events.mu.Lock()
+	snap.Events = append([]eventRecord(nil), m.events.log...)
+	m.events.mu.Unlock()
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -176,5 +182,11 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 
 	if snap.RootPasswords != nil {
 		m.rootPasswords = snap.RootPasswords
+	}
+
+	if snap.Events != nil {
+		m.events.mu.Lock()
+		m.events.log = append([]eventRecord(nil), snap.Events...)
+		m.events.mu.Unlock()
 	}
 }

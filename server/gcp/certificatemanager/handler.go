@@ -52,6 +52,8 @@ const (
 	certificatesColl = "certificates"
 	certMapsColl     = "certificateMaps"
 	dnsAuthsColl     = "dnsAuthorizations"
+	mapEntriesColl   = "certificateMapEntries"
+	mapEntryParts    = 4 // [certificateMaps, {map}, certificateMapEntries, {entry}]
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	itemParts        = 2 // [resource, {name}]
 
@@ -62,6 +64,7 @@ const (
 	certificateTypeURL = "type.googleapis.com/google.cloud.certificatemanager.v1.Certificate"
 	certMapTypeURL     = "type.googleapis.com/google.cloud.certificatemanager.v1.CertificateMap"
 	dnsAuthTypeURL     = "type.googleapis.com/google.cloud.certificatemanager.v1.DnsAuthorization"
+	mapEntryTypeURL    = "type.googleapis.com/google.cloud.certificatemanager.v1.CertificateMapEntry"
 )
 
 // collection describes one Certificate Manager resource collection, binding its
@@ -86,10 +89,28 @@ type collection struct {
 	stripOutput func(map[string]json.RawMessage)
 
 	create func(context.Context, *cmdriver.Config) (*cmdriver.Resource, *cmdriver.Operation, error)
-	get    func(context.Context, string, string, string) (*cmdriver.Resource, error)
-	list   func(context.Context, string, string) ([]cmdriver.Resource, error)
+	get    func(context.Context, route) (*cmdriver.Resource, error)
+	list   listFunc
 	patch  func(context.Context, *cmdriver.Config, []string) (*cmdriver.Resource, *cmdriver.Operation, error)
-	del    func(context.Context, string, string, string) (*cmdriver.Operation, error)
+	del    func(context.Context, route) (*cmdriver.Operation, error)
+}
+
+// listFunc lists a collection's resources for a route.
+type listFunc func(context.Context, route) ([]cmdriver.Resource, error)
+
+// flat adapts the driver's flat (project, location, id) accessors of the three
+// top-level collections to the route-based collection signature.
+func flat[T any](fn func(context.Context, string, string, string) (T, error)) func(context.Context, route) (T, error) {
+	return func(ctx context.Context, rt route) (T, error) { return fn(ctx, rt.project, rt.location, rt.name) }
+}
+
+// flatList is flat for the list accessors.
+func flatList(
+	fn func(context.Context, string, string) ([]cmdriver.Resource, error),
+) func(context.Context, route) ([]cmdriver.Resource, error) {
+	return func(ctx context.Context, rt route) ([]cmdriver.Resource, error) {
+		return fn(ctx, rt.project, rt.location)
+	}
 }
 
 // Handler serves certificatemanager.googleapis.com v1 requests against a
@@ -118,19 +139,33 @@ func (h *Handler) collections() map[string]*collection {
 		certificatesColl: {
 			seg: certificatesColl, idParam: "certificateId", typeURL: certificateTypeURL,
 			validate: validateCertificate, seed: seedCertificate, stripOutput: stripCertificate,
-			create: h.db.CreateCertificate, get: h.db.GetCertificate, list: h.db.ListCertificates,
-			patch: h.db.PatchCertificate, del: h.db.DeleteCertificate,
+			create: h.db.CreateCertificate, get: flat(h.db.GetCertificate), list: flatList(h.db.ListCertificates),
+			patch: h.db.PatchCertificate, del: flat(h.db.DeleteCertificate),
 		},
 		certMapsColl: {
 			seg: certMapsColl, idParam: "certificateMapId", typeURL: certMapTypeURL,
-			create: h.db.CreateCertificateMap, get: h.db.GetCertificateMap, list: h.db.ListCertificateMaps,
-			patch: h.db.PatchCertificateMap, del: h.db.DeleteCertificateMap,
+			create: h.db.CreateCertificateMap, get: flat(h.db.GetCertificateMap), list: flatList(h.db.ListCertificateMaps),
+			patch: h.db.PatchCertificateMap, del: flat(h.db.DeleteCertificateMap),
+		},
+		mapEntriesColl: {
+			seg: mapEntriesColl, idParam: "certificateMapEntryId", typeURL: mapEntryTypeURL,
+			create: h.db.CreateCertificateMapEntry,
+			get: func(ctx context.Context, rt route) (*cmdriver.Resource, error) {
+				return h.db.GetCertificateMapEntry(ctx, rt.project, rt.location, rt.parent, rt.name)
+			},
+			list: func(ctx context.Context, rt route) ([]cmdriver.Resource, error) {
+				return h.db.ListCertificateMapEntries(ctx, rt.project, rt.location, rt.parent)
+			},
+			patch: h.db.PatchCertificateMapEntry,
+			del: func(ctx context.Context, rt route) (*cmdriver.Operation, error) {
+				return h.db.DeleteCertificateMapEntry(ctx, rt.project, rt.location, rt.parent, rt.name)
+			},
 		},
 		dnsAuthsColl: {
 			seg: dnsAuthsColl, idParam: "dnsAuthorizationId", typeURL: dnsAuthTypeURL,
 			seed:   seedDNSAuthorization,
-			create: h.db.CreateDNSAuthorization, get: h.db.GetDNSAuthorization, list: h.db.ListDNSAuthorizations,
-			patch: h.db.PatchDNSAuthorization, del: h.db.DeleteDNSAuthorization,
+			create: h.db.CreateDNSAuthorization, get: flat(h.db.GetDNSAuthorization), list: flatList(h.db.ListDNSAuthorizations),
+			patch: h.db.PatchDNSAuthorization, del: flat(h.db.DeleteDNSAuthorization),
 		},
 	}
 }
@@ -139,7 +174,8 @@ func (h *Handler) collections() map[string]*collection {
 type route struct {
 	project  string
 	location string
-	resource string // "certificates" | "certificateMaps" | "dnsAuthorizations" | "operations"
+	resource string // "certificates" | "certificateMaps" | "certificateMapEntries" | "dnsAuthorizations" | "operations"
+	parent   string // owning certificate map id, for certificateMapEntries
 	name     string // resource id or operation id; empty for the collection
 }
 
@@ -157,6 +193,11 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	rest := parts[minResourceParts:]
+
+	if len(rest) >= itemParts+1 {
+		return parseEntryRoute(parts[1], parts[3], rest)
+	}
+
 	if len(rest) == 0 || len(rest) > itemParts || !knownResource(rest[0]) {
 		return route{}, false
 	}
@@ -169,10 +210,33 @@ func parseRoute(urlPath string) (route, bool) {
 	return rt, true
 }
 
+// parseEntryRoute parses certificateMaps/{map}/certificateMapEntries[/{entry}].
+func parseEntryRoute(project, location string, rest []string) (route, bool) {
+	if len(rest) > mapEntryParts || rest[0] != certMapsColl || rest[2] != mapEntriesColl || rest[1] == "" {
+		return route{}, false
+	}
+
+	rt := route{project: project, location: location, resource: mapEntriesColl, parent: rest[1]}
+	if len(rest) == mapEntryParts {
+		rt.name = rest[3]
+	}
+
+	return rt, true
+}
+
 // knownResource reports whether seg is a resource collection this handler
 // serves.
 func knownResource(seg string) bool {
 	return seg == certificatesColl || seg == certMapsColl || seg == dnsAuthsColl || seg == operationsSeg
+}
+
+// nameFor builds the full resource name of a rendered resource of collection c.
+func (c *collection) nameFor(r *cmdriver.Resource) string {
+	if c.seg == mapEntriesColl {
+		return resourceName(certMapsColl+"/"+r.Parent+"/"+mapEntriesColl, r.Project, r.Location, r.ID)
+	}
+
+	return resourceName(c.seg, r.Project, r.Location, r.ID)
 }
 
 // Matches claims /v1/projects/{p}/locations/{l}/{certificates|certificateMaps|

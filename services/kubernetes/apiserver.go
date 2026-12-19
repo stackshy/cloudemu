@@ -120,10 +120,12 @@ func (s *APIServer) SetNodeCount(n int) {
 	s.mu.Unlock()
 }
 
-// TickAll advances the staged Pod lifecycle for every registered cluster. It
+// TickAll advances time-driven behavior for every registered cluster: the staged
+// Pod lifecycle and CronJob firing (both gated on progression) and NoExecute
+// taint-eviction expiry (always on). It
 // snapshots the cluster set under RLock, then Ticks each. The real-time serve
-// ticker calls this on an interval. A no-op for clusters without progression
-// enabled. It returns true when any cluster actually advanced a Pod this tick, so
+// ticker calls this on an interval; without progression only the taint-eviction
+// part does work. It returns true when any cluster actually changed this tick, so
 // the serve ticker can mark persistence state dirty only on a real change.
 func (s *APIServer) TickAll() bool {
 	s.mu.RLock()
@@ -144,6 +146,10 @@ func (s *APIServer) TickAll() bool {
 		st.TickCronJobs()
 
 		if st.Tick() {
+			changed = true
+		}
+
+		if st.TickTaintEviction() {
 			changed = true
 		}
 	}

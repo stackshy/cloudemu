@@ -18,6 +18,10 @@ const typeNIC = "networkInterfaces"
 // BeginListEffectiveNetworkSecurityGroups sends: .../networkInterfaces/{nic}/effectiveNetworkSecurityGroups.
 const subResEffectiveNSGs = "effectiveNetworkSecurityGroups"
 
+// subResIPConfigs is the read-only ipConfigurations child collection of a NIC
+// (InterfaceIPConfigurationsClient List/Get).
+const subResIPConfigs = "ipConfigurations"
+
 // ARM JSON shapes for Microsoft.Network/networkInterfaces.
 
 type nicRequest struct {
@@ -72,6 +76,7 @@ type nicResponseProps struct {
 }
 
 type nicIPConfigResponse struct {
+	ID         string                   `json:"id,omitempty"`
 	Name       string                   `json:"name"`
 	Properties nicIPConfigResponseProps `json:"properties"`
 }
@@ -121,6 +126,11 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 
 		h.listEffectiveNSGs(w, r, rp, svc)
 
+		return
+	}
+
+	if strings.EqualFold(rp.SubResource, subResIPConfigs) && r.Method == http.MethodGet {
+		h.getNICIPConfigs(w, r, rp, svc)
 		return
 	}
 
@@ -207,6 +217,41 @@ func (h *Handler) createNIC(w http.ResponseWriter, r *http.Request, rp azurearm.
 	}
 
 	writeAcceptedAsync(w, r, rp.Subscription, "nic-create-"+rp.ResourceName, toNICResponse(nic, rp))
+}
+
+// getNICIPConfigs serves GET .../networkInterfaces/{n}/ipConfigurations (the
+// ipConfiguration list) and .../ipConfigurations/{name} (one item), projected
+// from the NIC rather than echoing the whole NIC.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (*Handler) getNICIPConfigs(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+	svc netdriver.AzureNetworkInterfaces,
+) {
+	nic, err := svc.GetNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	cfgs := toNICResponse(nic, rp).Properties.IPConfigurations
+
+	if rp.SubResourceName == "" {
+		azurearm.WriteJSON(w, http.StatusOK, struct {
+			Value []nicIPConfigResponse `json:"value"`
+		}{Value: cfgs})
+
+		return
+	}
+
+	for i := range cfgs {
+		if strings.EqualFold(cfgs[i].Name, rp.SubResourceName) {
+			azurearm.WriteJSON(w, http.StatusOK, cfgs[i])
+			return
+		}
+	}
+
+	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
+		"ipConfiguration '"+rp.SubResourceName+"' of network interface '"+rp.ResourceName+"' not found")
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -522,6 +567,7 @@ func toNICResponse(nic *netdriver.AzureNIC, rp azurearm.ResourcePath) nicRespons
 		c := nic.IPConfigs[i]
 
 		rc := nicIPConfigResponse{
+			ID:   ipConfigResourceID(rp.Subscription, rp.ResourceGroup, rp.ResourceName, c.Name),
 			Name: c.Name,
 			Properties: nicIPConfigResponseProps{
 				ProvisioningState:         "Succeeded",

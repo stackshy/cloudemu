@@ -39,6 +39,8 @@ func New(d aossdriver.AOSS) *Handler {
 	h.registerCollectionRoutes()
 	h.registerPolicyRoutes()
 	h.registerTagRoutes()
+	h.registerVpcEndpointRoutes()
+	h.registerLifecycleRoutes()
 
 	return h
 }

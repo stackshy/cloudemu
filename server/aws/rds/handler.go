@@ -391,6 +391,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := errMessage(err)
 
 	switch {
+	case errors.Is(err, rdsdriver.ErrInvalidParameterCombination):
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination", msg)
 	case cerrors.IsNotFound(err):
 		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
 	case cerrors.IsAlreadyExists(err):
@@ -437,6 +439,9 @@ func matchFault(msg string, table []faultMapping, fallback string) string {
 	return fallback
 }
 
+// faultEventSubscription is the message keyword of event-subscription faults.
+const faultEventSubscription = "event subscription"
+
 // notFoundFaults / alreadyExistsFaults are ordered most-specific-first: an
 // entry whose keyword is a substring of another's must appear first. cerrors
 // carries no resource type, so the resource keyword in the message is the only
@@ -450,7 +455,7 @@ var notFoundFaults = []faultMapping{
 	{"parameter group", "DBParameterGroupNotFound"},
 	{"option group", "OptionGroupNotFoundFault"},
 	{"DB proxy", "DBProxyNotFoundFault"},
-	{"event subscription", "SubscriptionNotFoundFault"},
+	{faultEventSubscription, "SubscriptionNotFound"},
 	{"DB cluster endpoint", "DBClusterEndpointNotFoundFault"},
 	{"global cluster", "GlobalClusterNotFoundFault"},
 	{"DB instance", "DBInstanceNotFound"},
@@ -466,7 +471,7 @@ var alreadyExistsFaults = []faultMapping{
 	{"parameter group", "DBParameterGroupAlreadyExists"},
 	{"option group", "OptionGroupAlreadyExistsFault"},
 	{"DB proxy", "DBProxyAlreadyExistsFault"},
-	{"event subscription", "SubscriptionAlreadyExistFault"},
+	{faultEventSubscription, "SubscriptionAlreadyExist"},
 	{"DB cluster endpoint", "DBClusterEndpointAlreadyExistsFault"},
 	{"global cluster", "GlobalClusterAlreadyExistsFault"},
 	{"DB instance", "DBInstanceAlreadyExists"},

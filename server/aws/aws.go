@@ -642,6 +642,13 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		return h
 	}
 
+	// HTTP API invocations come before the REST data plane: the v2 handler claims
+	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
+	// API invocations and unknown ids still reach the v1 handler below.
+	if d.APIGatewayV2 != nil {
+		srv.Register(apigatewayv2srv.NewDataPlane(d.APIGatewayV2))
+	}
+
 	// API Gateway invocations (an execute-api Host, a /_user_request_/ path or a
 	// registered custom domain) go first: their request bodies are the caller's own
 	// (often application/x-www-form-urlencoded), which the query-protocol handlers
@@ -840,8 +847,20 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 
 	// Cost Explorer matches the X-Amz-Target prefix "AWSInsightsIndexService.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
+	// The Savings Plans handler is built first so Cost Explorer's Savings Plans
+	// coverage/utilization operations can read the plans it holds.
+	var spHandler *savingsplanssrv.Handler
+	if d.SavingsPlans {
+		spHandler = savingsplanssrv.New(d.AccountID, d.Region, d.Clock)
+	}
+
 	if d.CostExplorer != nil {
-		srv.Register(rpc(costexplorersrv.New(d.CostExplorer)))
+		var ceOpts []costexplorersrv.Option
+		if spHandler != nil {
+			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(spHandler.RangeCommitments(), d.AccountID, d.Clock))
+		}
+
+		srv.Register(rpc(costexplorersrv.New(d.CostExplorer, ceOpts...)))
 	}
 
 	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
@@ -886,8 +905,8 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// its operation paths aren't swallowed. The handler carries its own in-memory
 	// plan store (no backing driver); its store also feeds purchased commitments
 	// to the billing engine via cost.Commitments.
-	if d.SavingsPlans {
-		srv.Register(savingsplanssrv.New(d.AccountID, d.Region, d.Clock))
+	if spHandler != nil {
+		srv.Register(spHandler)
 	}
 
 	// ECS matches the X-Amz-Target prefix "AmazonEC2ContainerServiceV20141113.",
@@ -1237,6 +1256,21 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(bedrockagent.New(d.BedrockAgent))
 	}
 
+	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
+	// (/CreateView, /Search, etc.) plus the shared /tags/{ResourceArn} path for
+	// its own ARNs. Must register before S3's catch-all and before EKS, whose
+	// Matches claims every /tags request.
+	if d.ResourceDiscovery != nil {
+		// Prefer the cross-region aggregator when the mux injected one (so Search
+		// spans every live region); otherwise query the per-region engine.
+		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
+		if d.ResourceExplorerLister != nil {
+			rxLister = d.ResourceExplorerLister
+		}
+
+		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
+	}
+
 	// before S3 because S3 is the permissive REST fallback that would
 	// otherwise claim the same path. EKS's Matches predicate is rooted
 	// at /clusters specifically so it doesn't shadow other REST URLs.
@@ -1271,19 +1305,6 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(d.K8sAPI)
 
 		authnOnly[d.K8sAPI] = true
-	}
-
-	// Resource Explorer 2 uses REST-JSON with fixed top-level paths
-	// (/CreateView, /Search, etc.). Must register before S3's catch-all.
-	if d.ResourceDiscovery != nil {
-		// Prefer the cross-region aggregator when the mux injected one (so Search
-		// spans every live region); otherwise query the per-region engine.
-		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
-		if d.ResourceExplorerLister != nil {
-			rxLister = d.ResourceExplorerLister
-		}
-
-		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
 	}
 
 	// Route 53 is a REST/XML service rooted at /2013-04-01/hostedzone, its own
@@ -1335,6 +1356,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		})
 	}
 
+	srv.SetNotImplemented(writeUnknownOperation)
 	srv.SetPreDispatch(composePreDispatch(newRegionStamp(), authGate))
 
 	return srv, authzSets{jsonRPC: jsonRPC, authnOnly: authnOnly}

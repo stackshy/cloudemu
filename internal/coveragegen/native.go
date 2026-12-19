@@ -84,11 +84,12 @@ func addNativeService(root, prov, pkg, display string, services map[string]*Serv
 		svc.Operations = nativeOperations(mockDir, services)
 	}
 
-	// A wire-only handler has no provider mock to read a method set from, so it
-	// falls back to its declared wire-served operations. Without this the
-	// service surfaces as "0 operations" (reads as a stub) despite working.
-	if len(svc.Operations) == 0 {
-		svc.Operations = wireServedOperations(prov, pkg)
+	// A declared wire-served list wins: a handler with a state-only store (such
+	// as resourcemanager) has a mock whose methods are not the API. A wire-only
+	// handler with no mock falls back to it too; without this the service
+	// surfaces as "0 operations" (reads as a stub) despite working.
+	if wire := wireServedOperations(prov, pkg); len(wire) > 0 {
+		svc.Operations = wire
 	}
 
 	services[name] = svc

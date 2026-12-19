@@ -60,15 +60,15 @@ const (
 // configEventNames maps a bucket configuration sub-resource to the noun in its
 // CloudTrail event names (Get/Put/Delete + noun), where it differs from the
 // IAM action: PutBucketCors, PutBucketLifecycle, PutBucketEncryption,
-// PutBucketReplication, PutObjectLockConfiguration.
+// PutBucketReplication, PutBucketObjectLockConfiguration.
 //
 //nolint:gochecknoglobals // static lookup table
 var configEventNames = map[string]string{
 	subPolicy: "BucketPolicy", subCORS: "BucketCors", subWebsite: "BucketWebsite",
 	subLifecycle: "BucketLifecycle", subReplication: "BucketReplication",
-	subEncryption: "BucketEncryption", subObjectLock: "ObjectLockConfiguration",
+	subEncryption: "BucketEncryption", subObjectLock: "BucketObjectLockConfiguration",
 	subPublicAccessBlock: "BucketPublicAccessBlock", subOwnershipControls: "BucketOwnershipControls",
-	subRequestPayment: "BucketRequestPayment", subAccelerate: "BucketAccelerateConfiguration",
+	subRequestPayment: "BucketRequestPayment", subAccelerate: "AccelerateConfiguration",
 	subLogging: "BucketLogging", subLocation: "BucketLocation", subPolicyStatus: "BucketPolicyStatus",
 }
 

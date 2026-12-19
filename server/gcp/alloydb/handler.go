@@ -70,6 +70,9 @@ type Handler struct {
 	// its own /operations/ poll.
 	ops *lro.Registry
 
+	// local holds operations when no shared registry is wired (standalone).
+	local *lro.Registry
+
 	// gke (optional) is GKE's name view when both are mounted; see shared.go.
 	gke GKENamer
 
@@ -79,7 +82,7 @@ type Handler struct {
 
 // New returns an AlloyDB handler backed by db.
 func New(db rdsdriver.RelationalDB) *Handler {
-	return &Handler{db: db, clock: config.RealClock{}}
+	return &Handler{db: db, clock: config.RealClock{}, local: lro.NewRegistry()}
 }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are

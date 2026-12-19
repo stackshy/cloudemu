@@ -3,6 +3,8 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"strconv"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/kafka/driver"
 )
@@ -48,8 +50,10 @@ func (m *Mock) UpdateBrokerCount(
 			"targetNumberOfBrokerNodes %d must be a multiple of the %d Availability Zones", target, azs)
 	}
 
-	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateBrokerCount, func(c *driver.Cluster) {
+	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateBrokerCount, func(c *driver.Cluster) error {
 		c.NumberOfBrokerNodes = target
+
+		return nil
 	})
 }
 
@@ -60,10 +64,13 @@ func (m *Mock) UpdateBrokerCount(
 func (m *Mock) UpdateBrokerStorage(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateBrokerStorage, func(c *driver.Cluster) {
-		if size, ok := targetVolumeSizeGB(body); ok {
-			applyStorageVolume(c, size)
+	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateBrokerStorage, func(c *driver.Cluster) error {
+		size, ok := targetVolumeSizeGB(body)
+		if !ok {
+			return badRequest("targetBrokerEBSVolumeInfo with a volumeSizeGB is required")
 		}
+
+		return setStorageVolume(c, size)
 	})
 }
 
@@ -71,12 +78,18 @@ func (m *Mock) UpdateBrokerStorage(
 func (m *Mock) UpdateBrokerType(
 	_ context.Context, arn, currentVersion, targetType string,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateBrokerType, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateBrokerType, func(c *driver.Cluster) error {
+		if !strings.HasPrefix(targetType, "kafka.") {
+			return badRequest("targetInstanceType %q is invalid (must be a kafka.* type)", targetType)
+		}
+
 		if c.BrokerNodeGroupInfo == nil {
 			c.BrokerNodeGroupInfo = &driver.BrokerNodeGroupInfo{}
 		}
 
 		c.BrokerNodeGroupInfo.InstanceType = targetType
+
+		return nil
 	})
 }
 
@@ -89,14 +102,18 @@ func (m *Mock) UpdateStorage(
 		return nil, err
 	}
 
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateStorage, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateStorage, func(c *driver.Cluster) error {
+		if size, ok := int64Field(body, "volumeSizeGB"); ok {
+			if err := setStorageVolume(c, size); err != nil {
+				return err
+			}
+		}
+
 		if mode := stringField(body, "storageMode"); mode != "" {
 			c.StorageMode = mode
 		}
 
-		if size, ok := int64Field(body, "volumeSizeGB"); ok {
-			applyStorageVolume(c, size)
-		}
+		return nil
 	})
 }
 
@@ -104,8 +121,10 @@ func (m *Mock) UpdateStorage(
 func (m *Mock) UpdateClusterConfiguration(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateClusterConfig, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateClusterConfig, func(c *driver.Cluster) error {
 		setRawOption(c, "configurationInfo", rawField(body, "configurationInfo", body))
+
+		return nil
 	})
 }
 
@@ -113,10 +132,15 @@ func (m *Mock) UpdateClusterConfiguration(
 func (m *Mock) UpdateClusterKafkaVersion(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateKafkaVersion, func(c *driver.Cluster) {
-		if v := stringField(body, "targetKafkaVersion"); v != "" {
-			c.KafkaVersion = v
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateKafkaVersion, func(c *driver.Cluster) error {
+		v := stringField(body, "targetKafkaVersion")
+		if v == "" {
+			return badRequest("targetKafkaVersion is required")
 		}
+
+		c.KafkaVersion = v
+
+		return nil
 	})
 }
 
@@ -124,8 +148,10 @@ func (m *Mock) UpdateClusterKafkaVersion(
 func (m *Mock) UpdateConnectivity(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateConnectivity, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateConnectivity, func(c *driver.Cluster) error {
 		setRawOption(c, "connectivityInfo", rawField(body, "connectivityInfo", body))
+
+		return nil
 	})
 }
 
@@ -138,12 +164,14 @@ func (m *Mock) UpdateMonitoring(
 		return nil, err
 	}
 
-	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateMonitoring, func(c *driver.Cluster) {
+	return m.mutateClusterBR(arn, currentVersion, opTypeUpdateMonitoring, func(c *driver.Cluster) error {
 		if lvl := stringField(body, "enhancedMonitoring"); lvl != "" {
 			c.EnhancedMonitoring = lvl
 		}
 
 		setRawOption(c, "monitoringUpdate", body)
+
+		return nil
 	})
 }
 
@@ -151,8 +179,10 @@ func (m *Mock) UpdateMonitoring(
 func (m *Mock) UpdateSecurity(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateSecurity, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateSecurity, func(c *driver.Cluster) error {
 		setRawOption(c, "securityUpdate", body)
+
+		return nil
 	})
 }
 
@@ -160,17 +190,36 @@ func (m *Mock) UpdateSecurity(
 func (m *Mock) UpdateRebalancing(
 	_ context.Context, arn, currentVersion string, body json.RawMessage,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, currentVersion, opTypeUpdateRebalancing, func(c *driver.Cluster) {
+	return m.mutateCluster(arn, currentVersion, opTypeUpdateRebalancing, func(c *driver.Cluster) error {
 		setRawOption(c, "rebalancing", rawField(body, "rebalancing", body))
+
+		return nil
 	})
 }
 
-// RebootBroker records a reboot operation. It takes no currentVersion, so the
-// version check is skipped; the version is still bumped for consistency.
+// RebootBroker records a reboot operation. Real MSK reboots one broker at a
+// time, so exactly one existing broker ID (1..NumberOfBrokerNodes) is required.
+// The request carries no currentVersion, so the version check is skipped; the
+// version is still bumped for consistency.
 func (m *Mock) RebootBroker(
-	_ context.Context, arn string, _ []string,
+	_ context.Context, arn string, brokerIDs []string,
 ) (*driver.ClusterOperation, error) {
-	return m.mutateCluster(arn, "", opTypeRebootBroker, nil)
+	return m.mutateCluster(arn, "", opTypeRebootBroker, func(c *driver.Cluster) error {
+		switch len(brokerIDs) {
+		case 0:
+			return badRequest("brokerIds is required")
+		case 1:
+		default:
+			return badRequest("reboot-broker supports rebooting one broker at a time")
+		}
+
+		id, err := strconv.Atoi(brokerIDs[0])
+		if err != nil || id < 1 || id > int(c.NumberOfBrokerNodes) {
+			return badRequest("broker %q does not exist in this cluster", brokerIDs[0])
+		}
+
+		return nil
+	})
 }
 
 // setRawOption stores body under key in the cluster's RawOptions, allocating the
@@ -255,12 +304,32 @@ func targetVolumeSizeGB(body json.RawMessage) (int64, bool) {
 	}
 
 	for _, e := range entries {
-		if (e.KafkaBrokerNodeID == "ALL" || e.KafkaBrokerNodeID == "") && e.VolumeSizeGB != nil {
+		if (strings.EqualFold(e.KafkaBrokerNodeID, "ALL") || e.KafkaBrokerNodeID == "") && e.VolumeSizeGB != nil {
 			return *e.VolumeSizeGB, true
 		}
 	}
 
 	return 0, false
+}
+
+// setStorageVolume validates a target EBS volume size against the cluster and
+// applies it. Real MSK can only scale broker storage up ("You can't decrease
+// the storage"), within the 1..maxEBSVolumeGiB range. A size equal to the
+// current one is accepted as a no-op.
+func setStorageVolume(c *driver.Cluster, sizeGB int64) error {
+	if sizeGB < minEBSVolumeGiB || sizeGB > maxEBSVolumeGiB {
+		return badRequest("volumeSizeGB %d must be between %d and %d GiB", sizeGB, minEBSVolumeGiB, maxEBSVolumeGiB)
+	}
+
+	if c.BrokerNodeGroupInfo != nil {
+		if cur, ok := ebsVolumeSize(c.BrokerNodeGroupInfo); ok && sizeGB < cur {
+			return badRequest("volumeSizeGB %d is below the current %d; broker storage can only be increased", sizeGB, cur)
+		}
+	}
+
+	applyStorageVolume(c, sizeGB)
+
+	return nil
 }
 
 // applyStorageVolume rewrites brokerNodeGroupInfo.storageInfo.ebsStorageInfo.volumeSize

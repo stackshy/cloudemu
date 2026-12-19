@@ -6,14 +6,14 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | AWS service | Portable service | Operations |
 | --- | --- | --- |
 | [ACM](./acm.md) | `acm` | 17 |
-| [AOSS](./aoss.md) | `aoss` | 18 |
+| [AOSS](./aoss.md) | `aoss` | 29 |
 | [APIGateway](./apigateway.md) | `apigateway` | 58 |
-| [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 33 |
+| [APIGatewayV2](./apigatewayv2.md) | `apigatewayv2` | 34 |
 | [APS](./aps.md) | `aps` | 21 |
-| [AppFlow](./appflow.md) | `appflow` | 14 |
+| [AppFlow](./appflow.md) | `appflow` | 15 |
 | [AppRunner](./apprunner.md) | `apprunner` | 27 |
-| [AppSync](./appsync.md) | `appsync` | 17 |
-| [Athena](./athena.md) | `athena` | 26 |
+| [AppSync](./appsync.md) | `appsync` | 49 |
+| [Athena](./athena.md) | `athena` | 38 |
 | [Backup](./backup.md) | `backup` | 25 |
 | [Batch](./batch.md) | `batch` | 24 |
 | [Bedrock](./bedrock.md) | `bedrock` | 65 |
@@ -27,7 +27,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [CodeArtifact](./codeartifact.md) | `codeartifact` | 15 |
 | [Cognito](./cognito.md) | `cognito` | 50 |
 | [Config](./config.md) | `configservice` | 102 |
-| [CostExplorer](./costexplorer.md) | (provider-native) | 4 |
+| [CostExplorer](./costexplorer.md) | (provider-native) | 7 |
 | [DynamoDB](./dynamodb.md) | `database` | 24 |
 | [EC2](./ec2.md) | `compute` | 37 |
 | [ECR](./ecr.md) | `containerregistry` | 15 |
@@ -35,7 +35,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [EFS](./efs.md) | `efs` | 28 |
 | [EKS](./eks.md) | (provider-native) | 40 |
 | [ELB](./elb.md) | `loadbalancer` | 19 |
-| [EMR](./emr.md) | (provider-native) | 22 |
+| [EMR](./emr.md) | (provider-native) | 26 |
 | [ElastiCache](./elasticache.md) | `cache` | 17 |
 | [EventBridge](./eventbridge.md) | `eventbus` | 16 |
 | [FIS](./fis.md) | `fis` | 12 |
@@ -60,7 +60,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [OpenSearch](./opensearch.md) | `opensearch` | 96 |
 | [RDS](./rds.md) | (provider-native) | 21 |
 | [Redshift](./redshift.md) | `relationaldb` | 21 |
-| [Resourceexplorer2](./resourceexplorer2.md) | (provider-native) | 10 |
+| [Resourceexplorer2](./resourceexplorer2.md) | (provider-native) | 17 |
 | [Resourcegroupstaggingapi](./resourcegroupstaggingapi.md) | (provider-native) | 5 |
 | [Route53](./route53.md) | `dns` | 16 |
 | [Route53Resolver](./route53resolver.md) | `route53resolver` | 72 |
@@ -77,8 +77,8 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [Scheduler](./scheduler.md) | `eventbridgescheduler` | 12 |
 | [SecretsManager](./secretsmanager.md) | `secrets` | 7 |
 | [ServiceQuotas](./servicequotas.md) | (provider-native) | 6 |
-| [TimestreamWrite](./timestreamwrite.md) | `timestreamwrite` | 13 |
-| [Transfer](./transfer.md) | `transfer` | 17 |
+| [TimestreamWrite](./timestreamwrite.md) | `timestreamwrite` | 18 |
+| [Transfer](./transfer.md) | `transfer` | 26 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCLattice](./vpclattice.md) | `vpclattice` | 73 |
-| [WAFv2](./wafv2.md) | `wafv2` | 39 |
+| [WAFv2](./wafv2.md) | `wafv2` | 40 |

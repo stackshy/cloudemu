@@ -203,7 +203,13 @@ func (h *Handler) deleteResolverRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listResolverRules(w http.ResponseWriter, r *http.Request) {
-	rules, err := h.r53r.ListResolverRules(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	rules, next, err := h.r53r.ListResolverRules(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -215,7 +221,7 @@ func (h *Handler) listResolverRules(w http.ResponseWriter, r *http.Request) {
 		out = append(out, ruleToWire(&rules[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverRules": out})
+	writeList(w, "ResolverRules", out, next)
 }
 
 func (h *Handler) associateResolverRule(w http.ResponseWriter, r *http.Request) {
@@ -279,7 +285,13 @@ func (h *Handler) getResolverRuleAssociation(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *Handler) listResolverRuleAssociations(w http.ResponseWriter, r *http.Request) {
-	assocs, err := h.r53r.ListResolverRuleAssociations(r.Context())
+	var req listParams
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	assocs, next, err := h.r53r.ListResolverRuleAssociations(r.Context(), req.options())
 	if err != nil {
 		writeErr(w, err)
 
@@ -291,7 +303,7 @@ func (h *Handler) listResolverRuleAssociations(w http.ResponseWriter, r *http.Re
 		out = append(out, assocToWire(&assocs[i]))
 	}
 
-	wire.WriteJSON(w, map[string]any{"ResolverRuleAssociations": out})
+	writeList(w, "ResolverRuleAssociations", out, next)
 }
 
 func (h *Handler) putResolverRulePolicy(w http.ResponseWriter, r *http.Request) {

@@ -43,6 +43,10 @@ func (m *Mock) CreateRuleGroup(_ context.Context, in driver.CreateRuleGroupInput
 		return nil, err
 	}
 
+	if err := validateName(in.Name); err != nil {
+		return nil, err
+	}
+
 	if in.Capacity < 1 {
 		return nil, invalidParameter("Capacity must be at least 1")
 	}

@@ -60,11 +60,11 @@ func TestSDKRangedGetReturns206(t *testing.T) {
 	ctx := context.Background()
 
 	const content = "0123456789abcdef"
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte(content), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte(content), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	status, hdr, body := e.rawResponse(t, http.MethodGet, "/c1/k1", map[string]string{"x-ms-range": "bytes=4-9"})
+	status, hdr, body := e.rawResponse(t, http.MethodGet, "/ctr1/k1", map[string]string{"x-ms-range": "bytes=4-9"})
 	if status != http.StatusPartialContent {
 		t.Fatalf("status = %d, want 206", status)
 	}
@@ -91,11 +91,11 @@ func TestSDKRangedGetOpenEnded(t *testing.T) {
 	ctx := context.Background()
 
 	const content = "0123456789abcdef"
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte(content), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte(content), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	status, hdr, body := e.rawResponse(t, http.MethodGet, "/c1/k1", map[string]string{"Range": "bytes=10-"})
+	status, hdr, body := e.rawResponse(t, http.MethodGet, "/ctr1/k1", map[string]string{"Range": "bytes=10-"})
 	if status != http.StatusPartialContent {
 		t.Fatalf("status = %d, want 206", status)
 	}
@@ -114,11 +114,11 @@ func TestSDKUnsatisfiableRangeReturns416(t *testing.T) {
 	ctx := context.Background()
 
 	const content = "0123456789"
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte(content), nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte(content), nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	status, hdr, _ := e.rawResponse(t, http.MethodGet, "/c1/k1", map[string]string{"x-ms-range": "bytes=100-200"})
+	status, hdr, _ := e.rawResponse(t, http.MethodGet, "/ctr1/k1", map[string]string{"x-ms-range": "bytes=100-200"})
 	if status != http.StatusRequestedRangeNotSatisfiable {
 		t.Fatalf("status = %d, want 416", status)
 	}
@@ -141,13 +141,13 @@ func TestSDKRangedDownloadAssemblesOriginal(t *testing.T) {
 		original[i] = byte('A' + (i % 26))
 	}
 
-	if _, err := e.svc.UploadBuffer(ctx, "c1", "big", original, nil); err != nil {
+	if _, err := e.svc.UploadBuffer(ctx, "ctr1", "big", original, nil); err != nil {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
 	dst := make([]byte, len(original))
 
-	n, err := e.svc.DownloadBuffer(ctx, "c1", "big", dst, &azblob.DownloadBufferOptions{
+	n, err := e.svc.DownloadBuffer(ctx, "ctr1", "big", dst, &azblob.DownloadBufferOptions{
 		BlockSize:   64,
 		Concurrency: 8,
 	})
@@ -168,7 +168,7 @@ func TestSDKContentPropertiesRoundTrip(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	_, err := e.svc.UploadBuffer(ctx, "c1", "k1", []byte("payload"), &azblob.UploadBufferOptions{
+	_, err := e.svc.UploadBuffer(ctx, "ctr1", "k1", []byte("payload"), &azblob.UploadBufferOptions{
 		HTTPHeaders: &blob.HTTPHeaders{
 			BlobCacheControl:       to.Ptr("max-age=99"),
 			BlobContentEncoding:    to.Ptr("gzip"),
@@ -181,7 +181,7 @@ func TestSDKContentPropertiesRoundTrip(t *testing.T) {
 		t.Fatalf("UploadBuffer: %v", err)
 	}
 
-	props, err := e.blob(t, "/c1/k1").GetProperties(ctx, nil)
+	props, err := e.blob(t, "/ctr1/k1").GetProperties(ctx, nil)
 	if err != nil {
 		t.Fatalf("GetProperties: %v", err)
 	}
@@ -194,7 +194,7 @@ func TestSDKContentPropertiesRoundTrip(t *testing.T) {
 	// The same properties must also come back as headers on a read. Use HEAD:
 	// a GET carries Content-Encoding: gzip, which the Go transport would try to
 	// transparently gunzip over the (uncompressed) test payload.
-	_, hdr, _ := e.rawResponse(t, http.MethodHead, "/c1/k1", nil)
+	_, hdr, _ := e.rawResponse(t, http.MethodHead, "/ctr1/k1", nil)
 	if got := hdr.Get("Content-Encoding"); got != "gzip" {
 		t.Fatalf("HEAD Content-Encoding = %q, want gzip", got)
 	}
@@ -228,7 +228,7 @@ func TestSDKCommitBlockListAppendsCommittedBlock(t *testing.T) {
 	e := newBlobEnv(t)
 	ctx := context.Background()
 
-	bb := e.blockBlob(t, "/c1/appended")
+	bb := e.blockBlob(t, "/ctr1/appended")
 
 	idA := blockID("block-000a")
 	idB := blockID("block-000b")

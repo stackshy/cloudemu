@@ -37,7 +37,7 @@ func statusForException(exception string) int {
 		return http.StatusNotFound
 	case driver.ExConflict:
 		return http.StatusConflict
-	case driver.ExValidation:
+	case driver.ExValidation, driver.ExUnsupportedOp:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError

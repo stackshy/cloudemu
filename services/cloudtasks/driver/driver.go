@@ -4,13 +4,12 @@
 // interface still lives here so the wire handler (server/gcp/cloudtasks) depends
 // on an abstraction rather than the concrete mock.
 //
-// Scope is the queue control plane: create/get/list/patch/delete plus the
-// pause/resume/purge custom verbs and the getIamPolicy/setIamPolicy/
-// testIamPermissions IAM methods. A Queue stores its rate limits, retry policy,
-// routing and logging config; task-level operations (CreateTask, RunTask,
-// ListTasks, …) and real task dispatch/execution are out of scope. The queue's
-// httpTarget config is stored and echoed verbatim so it round-trips, it is
-// simply never used to dispatch a task.
+// Scope is the queue control plane (create/get/list/patch/delete plus the
+// pause/resume/purge custom verbs and the IAM methods) and the tasks sub-API
+// (create/get/list/delete/run). A Queue stores its rate limits, retry policy,
+// routing and logging config. Tasks are stored but real dispatch/execution is
+// out of scope. The queue's httpTarget config is stored and echoed verbatim so
+// it round-trips, it is simply never used to dispatch a task.
 package driver
 
 import (
@@ -28,6 +27,65 @@ const (
 	StatePaused      = "PAUSED"
 	StateDisabled    = "DISABLED"
 )
+
+// Task view enum names (google.cloud.tasks.v2.Task.View).
+const (
+	ViewBasic = "BASIC"
+	ViewFull  = "FULL"
+)
+
+// Service is the full Cloud Tasks backend: queue control plane plus tasks.
+type Service interface {
+	Queues
+	Tasks
+}
+
+// Tasks is the task surface of a queue. Task names are fully-qualified
+// (projects/{p}/locations/{l}/queues/{q}/tasks/{t}); the queue argument is the
+// queue's full resource name. Tasks are stored and listed but never dispatched
+// to their target; RunTask only records the attempt.
+type Tasks interface {
+	// CreateTask stores a task on a queue. An empty cfg.Name gets a generated id.
+	// A name that exists, or was deleted/purged within the last hour, is
+	// AlreadyExists.
+	CreateTask(ctx context.Context, queue string, cfg *TaskConfig) (*Task, error)
+
+	// GetTask returns a task by its full resource name.
+	GetTask(ctx context.Context, name string) (*Task, error)
+
+	// ListTasks returns every task on a queue in name order.
+	ListTasks(ctx context.Context, queue string) ([]Task, error)
+
+	// DeleteTask removes a task.
+	DeleteTask(ctx context.Context, name string) error
+
+	// RunTask forces a dispatch attempt now and returns the task.
+	RunTask(ctx context.Context, name string) (*Task, error)
+}
+
+// Task is a stored Cloud Tasks task. HTTPRequest and AppEngineHTTPRequest are
+// opaque JSON (at most one is set) so they round-trip verbatim.
+type Task struct {
+	Name                 string
+	ScheduleTime         time.Time
+	CreateTime           time.Time
+	DispatchDeadline     string
+	DispatchCount        int64
+	ResponseCount        int64
+	FirstAttemptTime     time.Time
+	LastAttemptTime      time.Time
+	HTTPRequest          json.RawMessage
+	AppEngineHTTPRequest json.RawMessage
+}
+
+// TaskConfig is the input to CreateTask.
+type TaskConfig struct {
+	Name                 string
+	ScheduleTime         time.Time
+	DispatchDeadline     string
+	HTTPRequest          json.RawMessage
+	AppEngineHTTPRequest json.RawMessage
+}
 
 // Queues is the control-plane surface for Cloud Tasks queues. Names are
 // fully-qualified resource names (projects/{p}/locations/{l}/queues/{q});

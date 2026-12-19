@@ -96,6 +96,7 @@ type Server struct {
 	Protocols               []string
 	SecurityPolicyName      string
 	Certificate             string
+	WorkflowDetails         *WorkflowDetails
 	State                   string
 	UserCount               int32
 	Tags                    map[string]string
@@ -111,6 +112,7 @@ type ServerUpdate struct {
 	Protocols               []string
 	SecurityPolicyName      *string
 	Certificate             *string
+	WorkflowDetails         *WorkflowDetails
 }
 
 // User is a user hosted on a SERVICE_MANAGED server.
@@ -164,4 +166,141 @@ type ListedUser struct {
 type Pagination struct {
 	NextToken  string
 	MaxResults int32
+}
+
+// Workflow step type values.
+const (
+	StepTypeCopy    = "COPY"
+	StepTypeCustom  = "CUSTOM"
+	StepTypeTag     = "TAG"
+	StepTypeDelete  = "DELETE"
+	StepTypeDecrypt = "DECRYPT"
+)
+
+// WorkflowDetail binds a workflow to a server trigger.
+type WorkflowDetail struct {
+	WorkflowID    string
+	ExecutionRole string
+}
+
+// WorkflowDetails is the set of workflows a server runs on upload. Transfer
+// allows at most one entry per trigger.
+type WorkflowDetails struct {
+	OnUpload        []WorkflowDetail
+	OnPartialUpload []WorkflowDetail
+}
+
+// S3FileLocation addresses a file in S3.
+type S3FileLocation struct {
+	Bucket string
+	Key    string
+}
+
+// EFSFileLocation addresses a file in EFS.
+type EFSFileLocation struct {
+	FileSystemID string
+	Path         string
+}
+
+// InputFileLocation is the destination of a copy or decrypt step.
+type InputFileLocation struct {
+	S3  *S3FileLocation
+	EFS *EFSFileLocation
+}
+
+// CopyStepDetails configures a COPY step.
+type CopyStepDetails struct {
+	Name                    string
+	DestinationFileLocation *InputFileLocation
+	OverwriteExisting       string
+	SourceFileLocation      string
+}
+
+// CustomStepDetails configures a CUSTOM (Lambda) step.
+type CustomStepDetails struct {
+	Name               string
+	SourceFileLocation string
+	Target             string
+	TimeoutSeconds     *int32
+}
+
+// DecryptStepDetails configures a DECRYPT step.
+type DecryptStepDetails struct {
+	Name                    string
+	DestinationFileLocation *InputFileLocation
+	OverwriteExisting       string
+	SourceFileLocation      string
+	Type                    string
+}
+
+// DeleteStepDetails configures a DELETE step.
+type DeleteStepDetails struct {
+	Name               string
+	SourceFileLocation string
+}
+
+// TagStepDetails configures a TAG step.
+type TagStepDetails struct {
+	Name               string
+	SourceFileLocation string
+	Tags               map[string]string
+}
+
+// WorkflowStep is one step of a workflow; exactly the details struct matching
+// Type is populated.
+type WorkflowStep struct {
+	Type    string
+	Copy    *CopyStepDetails
+	Custom  *CustomStepDetails
+	Decrypt *DecryptStepDetails
+	Delete  *DeleteStepDetails
+	Tag     *TagStepDetails
+}
+
+// Workflow is a post-upload processing workflow.
+type Workflow struct {
+	WorkflowID                string
+	Arn                       string
+	Description               string
+	Steps                     []WorkflowStep
+	OnExceptionSteps          []WorkflowStep
+	StructuredLogDestinations []string
+	Tags                      map[string]string
+}
+
+// ListedWorkflow is a workflow summary returned by ListWorkflows.
+type ListedWorkflow struct {
+	Arn         string
+	Description string
+	WorkflowID  string
+}
+
+// Access grants a directory group (by ExternalID) access to a server.
+type Access struct {
+	ServerID              string
+	ExternalID            string
+	Role                  string
+	HomeDirectory         string
+	HomeDirectoryType     string
+	HomeDirectoryMappings []HomeDirectoryMapEntry
+	Policy                string
+	PosixProfile          *PosixProfile
+}
+
+// AccessUpdate is the mutable-field delta applied by UpdateAccess.
+type AccessUpdate struct {
+	Role                  *string
+	HomeDirectory         *string
+	HomeDirectoryType     *string
+	HomeDirectoryMappings []HomeDirectoryMapEntry
+	Policy                *string
+	PosixProfile          *PosixProfile
+}
+
+// ListedAccess is an access summary returned by ListAccesses.
+type ListedAccess struct {
+	ExternalID        string
+	HomeDirectory     string
+	HomeDirectoryType string
+	Role              string
 }

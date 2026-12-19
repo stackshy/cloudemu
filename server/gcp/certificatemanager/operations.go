@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cmdriver "github.com/stackshy/cloudemu/v2/services/certificatemanager/driver"
@@ -50,10 +51,10 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	res, op, err := col.create(r.Context(), &cmdriver.Config{
-		Project: rt.project, Location: rt.location, ID: id, Fields: fields,
+		Project: rt.project, Location: rt.location, ID: id, Parent: rt.parent, Fields: fields,
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -62,9 +63,9 @@ func (h *Handler) createResource(w http.ResponseWriter, r *http.Request, rt rout
 
 // getResource handles GET .../{collection}/{id}.
 func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	res, err := col.get(r.Context(), rt.project, rt.location, rt.name)
+	res, err := col.get(r.Context(), rt)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -74,9 +75,9 @@ func (*Handler) getResource(w http.ResponseWriter, r *http.Request, rt route, co
 // listResources handles GET .../{collection}, scoped to the request's project+
 // location and ordered by resource name.
 func (*Handler) listResources(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	all, err := col.list(r.Context(), rt.project, rt.location)
+	all, err := col.list(r.Context(), rt)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -117,10 +118,10 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 	mask := parseMask(r.URL.Query().Get("updateMask"))
 
 	res, op, err := col.patch(r.Context(), &cmdriver.Config{
-		Project: rt.project, Location: rt.location, ID: rt.name, Fields: fields,
+		Project: rt.project, Location: rt.location, ID: rt.name, Parent: rt.parent, Fields: fields,
 	}, mask)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -130,9 +131,9 @@ func (h *Handler) patchResource(w http.ResponseWriter, r *http.Request, rt route
 // deleteResource handles DELETE .../{collection}/{id}. The operation completes
 // inline with no response.
 func (h *Handler) deleteResource(w http.ResponseWriter, r *http.Request, rt route, col *collection) {
-	op, err := col.del(r.Context(), rt.project, rt.location, rt.name)
+	op, err := col.del(r.Context(), rt)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -152,7 +153,7 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
 
 	op, err := h.db.GetOperation(r.Context(), name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeCErr(w, err)
 		return
 	}
 
@@ -235,4 +236,16 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
+}
+
+// writeCErr maps a canonical error to a GCP error response. Certificate
+// Manager reports FAILED_PRECONDITION as HTTP 400 (the shared gcprest mapping
+// renders it as 409), so that one code is handled here.
+func writeCErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }

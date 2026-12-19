@@ -339,6 +339,10 @@ func mathDetector(in []metricDataQueryCBR) (mondriver.AnomalyDetector, error) {
 		return mondriver.AnomalyDetector{}, newWireError(errValidation, "Error in expression '"+id+"': Circular dependency in the metrics list.")
 	}
 
+	if err := metricmath.Validate(queries, metricmath.ValidateOptions{Detector: true}); err != nil {
+		return mondriver.AnomalyDetector{}, newWireError(errValidation, err.Error())
+	}
+
 	return mondriver.AnomalyDetector{Metrics: queries}, nil
 }
 

@@ -153,6 +153,12 @@ func refProject(ref, fallback string) string {
 func (h *Handler) usedIPsInSubnet(ctx context.Context, project, name, region string) map[string]bool {
 	used := h.instanceIPsInSubnet(ctx, project, name, region)
 
+	if h.reserver != nil {
+		for _, ip := range h.reserver.ReservedSubnetIPs(ctx, project, region, name) {
+			used[ip] = true
+		}
+	}
+
 	for _, raw := range h.addresses.list(ctx, project, region) {
 		var a struct {
 			Address    string `json:"address"`

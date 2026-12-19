@@ -130,11 +130,12 @@ func (h *Handler) startFlow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, map[string]any{
-		"flowArn":     out.FlowArn,
-		"flowStatus":  out.FlowStatus,
-		"executionId": execID,
-	})
+	resp := map[string]any{"flowArn": out.FlowArn, "flowStatus": out.FlowStatus}
+	if execID != "" {
+		resp["executionId"] = execID
+	}
+
+	writeJSON(w, resp)
 }
 
 func (h *Handler) stopFlow(w http.ResponseWriter, r *http.Request) {
@@ -165,4 +166,33 @@ func flowNameFromBody(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 
 	return body.FlowName, true
+}
+
+func (h *Handler) describeFlowExecutionRecords(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		FlowName   string `json:"flowName"`
+		MaxResults int32  `json:"maxResults"`
+		NextToken  string `json:"nextToken"`
+	}
+
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	execs, next, err := h.af.DescribeFlowExecutionRecords(r.Context(), body.FlowName, driver.Page{
+		NextToken:  body.NextToken,
+		MaxResults: body.MaxResults,
+	})
+	if err != nil {
+		writeErr(w, err)
+
+		return
+	}
+
+	out := make([]map[string]any, 0, len(execs))
+	for i := range execs {
+		out = append(out, executionToWire(&execs[i]))
+	}
+
+	writeJSON(w, withNext(map[string]any{"flowExecutions": out}, next))
 }

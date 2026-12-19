@@ -66,6 +66,12 @@ type Children struct {
 	Policy   *ChildResource            `json:"policy,omitempty"`
 	Portal   map[string]*ChildResource `json:"portalSettings,omitempty"`
 	Tenant   map[string]*TenantAccess  `json:"tenantAccess,omitempty"`
+
+	// Sub holds the other child collections of the service, keyed by their
+	// lowercase path under the service: "namedvalues", "backends", "loggers",
+	// "subscriptions", and the collections nested under an API or product
+	// ("apis/{id}/operations", "apis/{id}/policies", "products/{id}/policies").
+	Sub map[string]map[string]*ChildResource `json:"sub,omitempty"`
 }
 
 // ErrTierNotSupported reports a child resource that does not exist in the
@@ -146,7 +152,7 @@ func seedChildren(s *Service) *Children {
 			Path:                 "echo",
 			Protocols:            []string{"https"},
 			IsCurrent:            true,
-			KeyParameterNames:    map[string]string{"header": "Ocp-Apim-Subscription-Key", "query": "subscription-key"},
+			KeyParameterNames:    map[string]string{fieldHeader: keyHeaderName, fieldQuery: keyQueryName},
 		}),
 	}
 
@@ -271,11 +277,14 @@ func childIfMatch(etag, ifMatch, kind, name string) error {
 
 // collection selects one of the named child collections.
 func collection(c *Children, kind string) map[string]*ChildResource {
-	if kind == "apis" {
+	switch k := strings.ToLower(kind); k {
+	case "apis":
 		return c.APIs
+	case "products":
+		return c.Products
+	default:
+		return c.Sub[k]
 	}
-
-	return c.Products
 }
 
 // listChildren returns a child collection sorted by name.
@@ -285,6 +294,10 @@ func (m *Mock) listChildren(sub, rg, svc, kind string) ([]ChildResource, error) 
 
 	_, c, err := m.childrenLocked(sub, rg, svc)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := parentExists(c, kind); err != nil {
 		return nil, err
 	}
 
@@ -308,6 +321,10 @@ func (m *Mock) getChild(sub, rg, svc, kind, name string) (ChildResource, error) 
 		return ChildResource{}, err
 	}
 
+	if err := parentExists(c, kind); err != nil {
+		return ChildResource{}, err
+	}
+
 	r, ok := collection(c, kind)[strings.ToLower(name)]
 	if !ok {
 		return ChildResource{}, childNotFound(kind, name)
@@ -327,6 +344,10 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 		return false, err
 	}
 
+	if err := parentExists(c, kind); err != nil {
+		return false, err
+	}
+
 	col := collection(c, kind)
 
 	r, ok := col[strings.ToLower(name)]
@@ -339,6 +360,7 @@ func (m *Mock) deleteChild(sub, rg, svc, kind, name, ifMatch string) (bool, erro
 	}
 
 	delete(col, strings.ToLower(name))
+	dropNested(c, kind, name)
 
 	return true, nil
 }
@@ -676,6 +698,13 @@ func cloneChildren(c *Children) *Children {
 		Products: cloneChildMap(c.Products),
 		Portal:   cloneChildMap(c.Portal),
 		Tenant:   maps.Clone(c.Tenant),
+	}
+
+	if c.Sub != nil {
+		out.Sub = make(map[string]map[string]*ChildResource, len(c.Sub))
+		for k, v := range c.Sub {
+			out.Sub[k] = cloneChildMap(v)
+		}
 	}
 
 	if c.Policy != nil {

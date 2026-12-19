@@ -39,3 +39,16 @@ func incorrectFSState(fileSystemID, state string) error {
 func inUse(kind, format string, args ...any) error {
 	return &driver.ResourceError{Kind: kind, Err: errors.Newf(errors.FailedPrecondition, format, args...)}
 }
+
+// validation builds the ValidationException condition: an InvalidArgument tagged
+// KindValidation so the wire layer emits ValidationException rather than the
+// generic BadRequest.
+func validation(format string, args ...any) error {
+	return &driver.ResourceError{Kind: driver.KindValidation, Err: errors.Newf(errors.InvalidArgument, format, args...)}
+}
+
+// conflictErr builds the ConflictException condition: an AlreadyExists tagged
+// KindConflict.
+func conflictErr(format string, args ...any) error {
+	return &driver.ResourceError{Kind: driver.KindConflict, Err: errors.Newf(errors.AlreadyExists, format, args...)}
+}

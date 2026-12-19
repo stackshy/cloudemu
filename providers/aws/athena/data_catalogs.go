@@ -2,7 +2,9 @@ package athena
 
 import (
 	"context"
+	"regexp"
 	"strings"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -26,6 +28,16 @@ const (
 	paramConnectionType   = "connection-type"
 	paramConnectionProps  = "connection-properties"
 )
+
+// settleCatalog is how long a FEDERATED catalog stays CREATE_IN_PROGRESS when
+// config.Options.AsyncSettle is on, standing in for the backing connector stack
+// real Athena creates.
+const settleCatalog = 3 * time.Second
+
+// lambdaARN is the shape of a Lambda function ARN, optionally with a version or
+// alias qualifier. Real Athena resolves the function when a query runs, so only
+// the shape is checked here.
+var lambdaARN = regexp.MustCompile(`^arn:aws[a-z-]*:lambda:[a-z0-9-]+:\d{12}:function:[A-Za-z0-9_-]+(:[A-Za-z0-9_$-]+)?$`)
 
 // federatedTagKey is the tag Athena puts on every FEDERATED catalog.
 const federatedTagKey = "federated_athena_datacatalog"
@@ -61,7 +73,8 @@ func catalogNotFound(name string) error {
 
 // CreateDataCatalog registers a data catalog. Every type settles to
 // CREATE_COMPLETE at once, except a FEDERATED catalog whose Glue connection is
-// missing, which is kept as CREATE_FAILED with an Error.
+// missing, which is kept as CREATE_FAILED with an Error. With async settling on
+// a FEDERATED catalog is CREATE_IN_PROGRESS first.
 func (m *Mock) CreateDataCatalog(ctx context.Context, in driver.CreateDataCatalogInput) (*driver.DataCatalog, error) {
 	if err := validateCatalogName(in.Name, in.Type); err != nil {
 		return nil, err
@@ -87,6 +100,11 @@ func (m *Mock) CreateDataCatalog(ctx context.Context, in driver.CreateDataCatalo
 
 	if in.Type == driver.DataCatalogTypeFederated {
 		m.resolveFederated(ctx, &dc)
+
+		if window := m.opts.SettleDuration(settleCatalog); window > 0 && dc.Status == driver.DataCatalogStatusCreateComplete {
+			dc.Status = driver.DataCatalogStatusCreateInProgress
+			dc.ReadyAt = m.now().Add(window)
+		}
 
 		if tags == nil {
 			tags = map[string]string{}
@@ -150,6 +168,8 @@ func (m *Mock) GetDataCatalog(_ context.Context, name string) (*driver.DataCatal
 		name = driver.DefaultDataCatalog
 	}
 
+	m.settleCatalogs(m.now())
+
 	dc, ok := m.dataCatalogs.Get(name)
 	if !ok {
 		return nil, catalogNotFound(name)
@@ -169,6 +189,8 @@ func (m *Mock) ListDataCatalogs(_ context.Context, page driver.Pagination) ([]dr
 	if page.MaxResults != 0 && (page.MaxResults < minListCatalogsResults || page.MaxResults > maxCatalogResults) {
 		return nil, "", invalidRequest("MaxResults must be between %d and %d", minListCatalogsResults, maxCatalogResults)
 	}
+
+	m.settleCatalogs(m.now())
 
 	names := sortedKeys(m.dataCatalogs.Keys())
 	all := make([]driver.DataCatalogSummary, 0, len(names))
@@ -317,6 +339,30 @@ func validateCatalogFields(catalogType, description string, params map[string]st
 	return nil
 }
 
+// settleCatalogs completes every FEDERATED catalog whose ready time has passed
+// and reports whether any changed.
+func (m *Mock) settleCatalogs(now time.Time) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	changed := false
+
+	for _, name := range m.dataCatalogs.Keys() {
+		dc, ok := m.dataCatalogs.Get(name)
+		if !ok || dc.Status != driver.DataCatalogStatusCreateInProgress || now.Before(dc.ReadyAt) {
+			continue
+		}
+
+		dc.Status = driver.DataCatalogStatusCreateComplete
+		dc.ReadyAt = time.Time{}
+		m.dataCatalogs.Set(name, dc)
+
+		changed = true
+	}
+
+	return changed
+}
+
 // validateLambdaParams needs either function, or both metadata-function and
 // record-function, but not both forms.
 func validateLambdaParams(params map[string]string) error {
@@ -332,6 +378,12 @@ func validateLambdaParams(params map[string]string) error {
 	if !composite && !(meta && record) {
 		return invalidRequest("LAMBDA data catalogs require %s, or both %s and %s",
 			paramFunction, paramMetadataFunction, paramRecordFunction)
+	}
+
+	for _, key := range []string{paramFunction, paramMetadataFunction, paramRecordFunction} {
+		if v := params[key]; v != "" && !lambdaARN.MatchString(v) {
+			return invalidRequest("%s must be a Lambda function ARN", key)
+		}
 	}
 
 	return nil

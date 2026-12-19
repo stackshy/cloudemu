@@ -15,6 +15,8 @@
 //	DELETE /v1/…/instances/{id}               : DeleteInstance (LRO)
 //	POST   /v1/…/repositories?repositoryId=   : CreateRepository (LRO)
 //	…                                          : Get/List/Patch/Delete (as above)
+//	…/repositories/{r}/branchRules[/{id}]      : branch rule Create/Get/List/Patch/Delete (as above)
+//	POST   /v1/…/{instances|repositories}/{id}:{get,set}IamPolicy / :testIamPermissions : IAM
 //	GET    /v1/…/operations/{op}              : Operations.Get (shared poller)
 //
 // Every mutating RPC returns a google.longrunning.Operation with done=true and
@@ -64,9 +66,11 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/securesourcemanager/driver"
 )
@@ -78,8 +82,10 @@ const (
 	operationsSeg    = "operations"
 	instancesColl    = "instances"
 	repositoriesColl = "repositories"
+	branchRulesColl  = "branchRules"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
 	itemParts        = 2 // [resource, {name}]
+	branchRuleParts  = 3 // [repositories, {repo}, branchRules] (+ {id} for an item)
 
 	// maxProbeBytes caps the request body read to sniff an instance-create's
 	// shape (Redis vs Filestore vs Secure Source Manager) before the body is
@@ -115,7 +121,7 @@ type collection struct {
 	get    func(context.Context, string, string, string) (*ssmdriver.Resource, error)
 	list   func(context.Context, string, string) ([]ssmdriver.Resource, error)
 	patch  func(context.Context, *ssmdriver.Config, []string) (*ssmdriver.Resource, *ssmdriver.Operation, error)
-	del    func(context.Context, string, string, string) (*ssmdriver.Operation, error)
+	del    func(context.Context, string, string, string, bool) (*ssmdriver.Operation, error)
 }
 
 // Handler serves securesourcemanager.googleapis.com v1 requests against a
@@ -128,10 +134,18 @@ type Handler struct {
 	// names 404). Nil in a standalone package server, where this handler serves
 	// its own /operations/ poll.
 	ops *lro.Registry
+
+	// iam stores instance and repository IAM policies keyed by resource name.
+	iam gcpiam.Store
 }
 
 // New returns a Secure Source Manager handler backed by db.
-func New(db ssmdriver.SecureSourceManager) *Handler { return &Handler{db: db} }
+func New(db ssmdriver.SecureSourceManager) *Handler {
+	return &Handler{db: db, iam: resourceiam.New()}
+}
+
+// SetIAMStore wires the shared resource IAM store.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.
@@ -151,17 +165,25 @@ func (h *Handler) collections() map[string]*collection {
 			seg: repositoriesColl, idParam: "repositoryId", typeURL: repositoryTypeURL,
 			validate: validateRepository, seed: seedRepository,
 			create: h.db.CreateRepository, get: h.db.GetRepository, list: h.db.ListRepositories,
-			patch: h.db.PatchRepository, del: h.db.DeleteRepository,
+			patch: h.db.PatchRepository, del: h.deleteRepository,
 		},
 	}
+}
+
+// deleteRepository adapts DeleteRepository to the shared delete signature; a
+// repository delete has no force flag.
+func (h *Handler) deleteRepository(ctx context.Context, project, location, id string, _ bool) (*ssmdriver.Operation, error) {
+	return h.db.DeleteRepository(ctx, project, location, id)
 }
 
 // route holds the parsed components of a Secure Source Manager v1 path.
 type route struct {
 	project  string
 	location string
-	resource string // "instances" | "repositories" | "operations"
+	resource string // "instances" | "repositories" | "operations" | "branchRules"
+	repo     string // parent repository id; branchRules only
 	name     string // resource id or operation id; empty for the collection
+	verb     string // IAM colon verb on the resource (getIamPolicy, ...)
 }
 
 // parseRoute extracts the components of a Secure Source Manager v1 path. It
@@ -178,13 +200,32 @@ func parseRoute(urlPath string) (route, bool) {
 	}
 
 	rest := parts[minResourceParts:]
+	if len(rest) >= branchRuleParts && rest[0] == repositoriesColl && rest[2] == branchRulesColl {
+		return parseBranchRuleRoute(parts[1], parts[3], rest)
+	}
+
 	if len(rest) == 0 || len(rest) > itemParts || !knownResource(rest[0]) {
 		return route{}, false
 	}
 
 	rt := route{project: parts[1], location: parts[3], resource: rest[0]}
 	if len(rest) == itemParts {
-		rt.name = rest[1]
+		rt.name, rt.verb = gcpiam.SplitVerb(rest[1])
+	}
+
+	return rt, true
+}
+
+// parseBranchRuleRoute parses repositories/{repo}/branchRules[/{id}]. Branch
+// rules have no IAM verbs, so the id is taken verbatim.
+func parseBranchRuleRoute(project, location string, rest []string) (route, bool) {
+	if len(rest) > branchRuleParts+1 || rest[1] == "" {
+		return route{}, false
+	}
+
+	rt := route{project: project, location: location, resource: branchRulesColl, repo: rest[1]}
+	if len(rest) == branchRuleParts+1 {
+		rt.name = rest[3]
 	}
 
 	return rt, true
@@ -211,6 +252,8 @@ func (h *Handler) Matches(r *http.Request) bool {
 	switch rt.resource {
 	case operationsSeg:
 		return h.ops == nil
+	case branchRulesColl:
+		return !sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform)
 	case repositoriesColl:
 		if sharedpath.Yield(r, sharedpath.SecureSourceManager, sharedpath.ArtifactRegistry, sharedpath.Dataform) {
 			return false
@@ -372,6 +415,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if rt.resource == branchRulesColl {
+		h.serveBranchRule(w, r, &rt)
+		return
+	}
+
 	col := h.collections()[rt.resource]
 	if col == nil {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unsupported resource: "+rt.resource)
@@ -380,6 +428,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	if rt.name == "" {
 		h.serveCollection(w, r, rt, col)
+		return
+	}
+
+	if rt.verb != "" {
+		h.serveIAM(w, r, &rt, col)
 		return
 	}
 

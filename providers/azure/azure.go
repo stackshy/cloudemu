@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/apimanagement"
 	"github.com/stackshy/cloudemu/v2/providers/azure/appconfiguration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/applicationgateway"
+	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
 	"github.com/stackshy/cloudemu/v2/providers/azure/bastion"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
@@ -203,6 +204,7 @@ type Provider struct {
 	ManagedGrafana     *managedgrafana.Mock
 	AppInsights        *insightscomponents.Mock
 	ManagementLocks    *managementlocks.Mock
+	ARMDeployments     *armdeployments.Mock
 	ScopeTags          *tagsatscope.Mock
 	DevCenter          *devcenter.Mock
 	Purview            *purview.Mock
@@ -292,6 +294,7 @@ func New(opts ...config.Option) *Provider {
 		ManagedGrafana:     managedgrafana.New(o),
 		AppInsights:        insightscomponents.New(),
 		ManagementLocks:    managementlocks.New(),
+		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.New(),
 		DevCenter:          devcenter.New(o),
 		Purview:            purview.New(o),

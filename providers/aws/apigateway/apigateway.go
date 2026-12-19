@@ -76,6 +76,10 @@ type Mock struct {
 	// 502, matching a Lambda integration whose backend is unreachable).
 	lambda LambdaInvoker
 
+	// idReserved, when set, reports ids API Gateway v2 already uses so a new REST
+	// API never shares an execute-api host label with an HTTP API.
+	idReserved func(id string) bool
+
 	// monitoring, when wired via SetMonitoring, receives the AWS/ApiGateway
 	// request metrics real API Gateway publishes for data-plane traffic.
 	monitoring mondriver.Monitoring
@@ -148,7 +152,7 @@ func (m *Mock) CreateRestAPI(_ context.Context, in *driver.CreateRestAPIInput) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "Name is required")
 	}
 
-	apiID := genID()
+	apiID := m.newRestAPIID()
 	rootID := genID()
 
 	root := &driver.Resource{
@@ -293,4 +297,34 @@ func copyIntPtr(p *int) *int {
 	v := *p
 
 	return &v
+}
+
+// SetIDReserved wires the check CreateRestAPI uses to avoid ids already taken by
+// API Gateway v2 APIs: both flavors share the execute-api host namespace.
+func (m *Mock) SetIDReserved(f func(id string) bool) { m.idReserved = f }
+
+// maxIDAttempts bounds the regenerate-on-collision loop.
+const maxIDAttempts = 16
+
+// newRestAPIID returns a fresh REST API id that is neither stored nor reserved.
+func (m *Mock) newRestAPIID() string {
+	id := genID()
+
+	for i := 0; i < maxIDAttempts; i++ {
+		_, taken := m.apis.Get(id)
+		if !taken && (m.idReserved == nil || !m.idReserved(id)) {
+			return id
+		}
+
+		id = genID()
+	}
+
+	return id
+}
+
+// HasRestAPI reports whether a REST API with this id exists.
+func (m *Mock) HasRestAPI(id string) bool {
+	_, ok := m.apis.Get(id)
+
+	return ok
 }

@@ -38,6 +38,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
@@ -110,6 +111,7 @@ type instanceLister interface {
 // Handler serves the GCP networking REST surface.
 type Handler struct {
 	net       netdriver.Networking
+	reserver  ipalloc.Reserver
 	compute   instanceLister
 	routers   *routerStore
 	addresses *addressStore
@@ -142,6 +144,10 @@ func New(n netdriver.Networking, compute instanceLister) *Handler {
 // SetIAMStore makes the handler keep subnetwork policies in s, the store
 // shared with the other GCP handlers.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+
+// SetIPReserver lets internal address allocation avoid IPs held by other
+// services (internal forwarding rules).
+func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
 
 // SetOperationRegistry wires the shared compute-operation registry so the
 // operations this handler mints are resolvable (and unknown names 404) through

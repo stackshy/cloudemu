@@ -1,6 +1,6 @@
 # Provider Resource Reference
 
-This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (173 service interfaces and 3,700+ operations: 76 AWS · 75 Azure · 55 GCP), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
+This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (179 service interfaces and 4,200+ operations: 77 AWS · 78 Azure · 57 GCP · 10 OCI), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
 
 > Every operation here is served from an in-memory backend by default. Selected data-plane services (relational database, cache, functions, compute, containers, object storage) can additionally be backed by opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) for real SQL/Redis/function execution.
 
@@ -1839,7 +1839,7 @@ silently picking one, every portable operation that keys by name fails with
 `InvalidArgument` naming both vaults, and `CreateSecret` refuses to mint a name
 another vault already holds. `ListSecrets` is unaffected — it addresses nothing
 by name. With one vault in play, which is all the AWS, Azure and GCP secret
-mocks can have, none of this is observable.
+backends can have, none of this is observable.
 
 The KMS surface and the secret surface report different live states, as real
 OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
@@ -1863,7 +1863,7 @@ creating the same name in that vault is `400 InvalidParameter`, and neither
 `DeleteSecret` schedules at the soonest OCI permits, one day out; the portable
 operations treat the secret as gone from that moment and `CreateSecret` of the
 name fails with `FailedPrecondition`, which is the same soft-delete the AWS
-Secrets Manager mock exposes.
+Secrets Manager backend exposes.
 
 A secret's key must be `ENABLED` at `CreateSecret`, and is fixed from then on:
 `UpdateSecret` refuses a `keyId` with `400`, as `UpdateSecretDetails` has none. If the portable driver's default vault or key is no longer usable,
@@ -2393,7 +2393,7 @@ A proxy has a single implicit `default` target group; targets are RDS instances
 | Operation | Signature |
 |-----------|-----------|
 | `CreateEventSubscription` / `DescribeEventSubscriptions` / `ModifyEventSubscription` / `DeleteEventSubscription` | subscription CRUD (4) |
-| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)`: returns empty, since no event timeline is retained |
+| `DescribeEvents` | `(ctx, sourceType, sourceID, categories) ([]Event, error)`: returns the recorded event timeline (filtered by window, source and category) and a Marker |
 | `DescribeEventCategories` | `(ctx, sourceType) ([]EventCategoryGroup, error)` |
 
 ### Aurora Cluster Endpoints, Failover & Global Clusters
@@ -2414,7 +2414,7 @@ actions. Like the RDS capabilities above, these are kept out of the core
 `RelationalDB` interface and discovered by type assertion, so a driver only
 answers for the resources its cloud actually has; others return `InvalidAction`.
 The server handlers reach them the way real SDK clients do (ARM sub-resource
-routes for Azure, sqladmin sub-collections for Cloud SQL), and the mocks
+routes for Azure, sqladmin sub-collections for Cloud SQL), and the backends
 cascade-delete children when their parent server/instance is deleted.
 
 | Capability | Operations | Implemented by |
@@ -2549,7 +2549,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 
 **Scheduling** is a real filter-then-score scheduler, not a single fixed node. It defaults to one synthetic node (`cloudemu-node-0`, instant-Running), and `cloudemu serve --k8s-nodes N` (opt-in) seeds N nodes: 1 control-plane node carrying a `node-role.kubernetes.io/control-plane:NoSchedule` taint plus workers. Placement honors `spec.nodeName`, `nodeSelector`, taints/tolerations (`NoSchedule`/`NoExecute` at schedule time), resource requests-vs-allocatable fit, **required and preferred node affinity**, inter-pod **affinity/anti-affinity** by `topologyKey`, and **topology spread** constraints, with **scoring** by preferred node/pod-(anti)affinity weights and topology-spread skew minimization (no resource-utilization bin-packing). An unplaceable Pod stays `Pending` with `PodScheduled=False`/`Unschedulable` and a `FailedScheduling` event. The seed count is set at startup, but **nodes can be added or removed at runtime**: adding a node reschedules Pending Pods and re-fans DaemonSets, and removing one evacuates and reschedules the Pods bound to it.
 
-**Emulation boundaries** (deliberate simplifications, not gaps): there is no real kubelet. Pods are driven Running synthetically (or through the opt-in staged progression above), `pods/log` is synthetic, and `exec`/`attach` serve a deterministic synthetic WebSocket session (banner + Success, exit 0) rather than executing anything in a real container while `pods/portforward` returns a typed 501; `tolerationSeconds` and live `NoExecute` taint-based **eviction** are modeled at schedule time only (a running Pod is not evicted when a `NoExecute` taint is added after placement); admission webhooks make outbound calls only when explicitly enabled (off by default to stay zero-network); server-side apply tracks ownership at leaf granularity (no per-element list merge); NetworkPolicy and RBAC are **queryable** (SubjectAccessReview / EvaluateNetworkPolicy) rather than request-time-enforced, since the emulator has no packet path or authenticated identity; CronJob schedules are evaluated by a ticker (on a wall-clock interval when the opt-in progression ticker is running with `--k8s-progression`, or explicitly via `TickCronJobs` in tests) and support only the standard 5-field cron syntax (nonstandard `@`-macros, `L`/`W`/`#`/`?` characters, and seconds/year fields are rejected); rollouts converge instantly (no surge/unavailable pacing, minimal revision history); and OpenAPI is served cluster-independently, so CRD schemas aren't published there (custom resources still work via discovery).
+**Emulation boundaries** (deliberate simplifications, not gaps): there is no real kubelet. Pods are driven Running synthetically (or through the opt-in staged progression above), `pods/log` is synthetic, and `exec`/`attach` serve a deterministic synthetic WebSocket session (banner + Success, exit 0) rather than executing anything in a real container while `pods/portforward` returns a typed 501; live `NoExecute` taint **eviction** follows the taint-eviction controller (an untolerated Pod is deleted when the taint is added, a Pod with `tolerationSeconds` after that window on the cluster clock, removing the taint cancels it, and `DefaultTolerationSeconds` adds the 300s not-ready/unreachable tolerations), though the emulator never produces not-ready/unreachable taints itself; admission webhooks make outbound calls only when explicitly enabled (off by default to stay zero-network); server-side apply tracks ownership at leaf granularity (no per-element list merge); NetworkPolicy and RBAC are **queryable** (SubjectAccessReview / EvaluateNetworkPolicy) rather than request-time-enforced, since the emulator has no packet path or authenticated identity; CronJob schedules are evaluated by a ticker (on a wall-clock interval when the opt-in progression ticker is running with `--k8s-progression`, or explicitly via `TickCronJobs` in tests) and support only the standard 5-field cron syntax (nonstandard `@`-macros, `L`/`W`/`#`/`?` characters, and seconds/year fields are rejected); rollouts converge instantly (no surge/unavailable pacing, minimal revision history); and OpenAPI is served cluster-independently, so CRD schemas aren't published there (custom resources still work via discovery).
 
 ---
 
@@ -2572,7 +2572,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 | `kubernetes/Cluster` | `kubernetes:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
 | `kubernetes/NodeGroup` | `kubernetes:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
 
-Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster mock.
+Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster backend.
 
 Relational databases follow the same pattern via a `RelationalDatabases` adapter: AWS RDS/Aurora instances, clusters, and snapshots surface through **Resource Explorer 2** (filter `service:rds`) via the `rdsDiscovery` adapter. GCP Cloud SQL and Azure SQL discovery are not yet wired.
 
@@ -2933,7 +2933,7 @@ rates integrate Vertex with the cross-cutting layers like every other service.
 
 ### Azure: Azure AI
 
-**Driver interface:** `services/ai/driver/`. It spans both ARM providers plus the data planes.
+**Driver interface:** `services/azureai/driver/`. It spans both ARM providers plus the data planes.
 **Azure:** Azure AI Foundry / AI Studio / Azure OpenAI (`Microsoft.CognitiveServices`) and
 Azure Machine Learning (`Microsoft.MachineLearningServices`).
 
@@ -2971,7 +2971,7 @@ integrate Azure AI with the cross-cutting layers like every other service.
 
 ## 23. AI Search
 
-**Driver interface:** `services/search/driver/`: `Microsoft.Search/searchServices` (ARM control
+**Driver interface:** `services/azuresearch/driver/`: `Microsoft.Search/searchServices` (ARM control
 plane) plus the `{service}.search.windows.net` data plane.
 **Azure:** Azure AI Search (the RAG / retrieval backbone). **AWS / GCP:** _not applicable_.
 

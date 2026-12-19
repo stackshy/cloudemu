@@ -125,12 +125,19 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}
 
-	reqProps := readRequestProperties(r)
+	// API Management models its whole resource shape, so its responses are
+	// never rewritten, but a delete still clears the overlay and scope tags.
+	echo := !isAPIManagement(r.URL.Path)
+
+	var reqProps map[string]any
+	if echo {
+		reqProps = readRequestProperties(r)
+	}
 
 	rec := &captureWriter{ResponseWriter: w}
 	h.next.ServeHTTP(rec, r)
@@ -144,7 +151,7 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !rec.rewrite(w, r, reqProps, h.overlay) {
+	if !echo || !rec.rewrite(w, r, reqProps, h.overlay) {
 		rec.flush(w)
 	}
 }
@@ -161,6 +168,34 @@ func isTagsAtScope(path string) bool {
 
 	return len(trimmed) > len(suffix) &&
 		strings.EqualFold(trimmed[len(trimmed)-len(suffix):], suffix)
+}
+
+// isDeployment reports whether path targets Microsoft.Resources/deployments.
+// The deployments handler models its whole resource shape, and a deployment's
+// request properties (template, parameters, mode) are inputs rather than
+// stored properties, so the overlay would wrongly echo them back on reads.
+func isDeployment(path string) bool {
+	lower := strings.ToLower(path)
+
+	const segment = "/providers/microsoft.resources/deployments"
+
+	i := strings.Index(lower, segment)
+	if i < 0 {
+		return false
+	}
+
+	rest := lower[i+len(segment):]
+
+	return rest == "" || rest[0] == '/'
+}
+
+// isAPIManagement reports whether path targets Microsoft.ApiManagement. That
+// handler models its whole resource shape, including the secrets it
+// deliberately leaves out of responses (a secret named value, a subscription's
+// keys, a logger's credentials); echoing the request properties back would
+// leak them into every response and read.
+func isAPIManagement(path string) bool {
+	return strings.Contains(strings.ToLower(path), "/providers/microsoft.apimanagement/")
 }
 
 // deletedIDFromPath returns the id a DELETE of urlPath removes: a resource or

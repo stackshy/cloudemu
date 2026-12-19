@@ -7,6 +7,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -321,6 +322,11 @@ type ModifyInstanceInput struct {
 	NodeType      string
 	NumberOfNodes int
 	ClusterType   string
+	// Port changes the Redshift cluster endpoint port and NewClusterID renames the
+	// cluster (ModifyCluster Port / NewClusterIdentifier); zero / empty means "no
+	// change". RDS/Aurora ignore them.
+	Port         int
+	NewClusterID string
 	// AutomatedSnapshotRetentionPeriod is the Redshift ModifyCluster retention
 	// input; nil means "no change". A pointer (not a plain int) because 0 is a
 	// valid value that disables automated snapshots, distinct from "not sent".
@@ -376,6 +382,32 @@ type ModifyInstanceInput struct {
 	// are recorded in Instance.PendingModifiedValues and the current values stay
 	// unchanged until the next maintenance window. Non-AWS engines ignore it.
 	ApplyImmediately bool
+	// AllowMajorVersionUpgrade (AWS RDS ModifyDBInstance / ModifyDBCluster)
+	// permits an EngineVersion change to a different major version. Without it
+	// a major upgrade is rejected with ErrInvalidParameterCombination.
+	AllowMajorVersionUpgrade bool
+}
+
+// ErrInvalidParameterCombination marks a request whose parameters are valid
+// individually but not together (AWS InvalidParameterCombination, HTTP 400).
+// Use errors.Is to detect it.
+var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
+
+// ParameterCombinationError carries the human-readable message of an
+// ErrInvalidParameterCombination failure.
+type ParameterCombinationError struct{ Message string }
+
+// NewParameterCombinationError returns an error matching
+// ErrInvalidParameterCombination under errors.Is.
+func NewParameterCombinationError(msg string) error {
+	return &ParameterCombinationError{Message: msg}
+}
+
+func (e *ParameterCombinationError) Error() string { return e.Message }
+
+// Is reports whether target is ErrInvalidParameterCombination.
+func (*ParameterCombinationError) Is(target error) bool {
+	return target == ErrInvalidParameterCombination
 }
 
 // MaskedPassword is the placeholder RDS echoes for a pending master-password
@@ -468,6 +500,10 @@ type ClusterConfig struct {
 	AllowVersionUpgrade   *bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// IAMRoles / DefaultIAMRoleARN are the Redshift CreateCluster IamRoles and
+	// DefaultIamRoleArn inputs; empty for RDS/Aurora/Azure/GCP.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
 	// Location is the Azure region an Azure SQL logical server lives in (ARM
 	// top-level "location"). Empty for AWS/GCP.
 	Location string
@@ -548,6 +584,11 @@ type Cluster struct {
 	AllowVersionUpgrade   bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// IAMRoles are the IAM role ARNs associated with a Redshift cluster
+	// (ClusterIamRoles on describe) and DefaultIAMRoleARN is the one of them
+	// marked as the cluster default. Empty for non-Redshift engines.
+	IAMRoles          []string
+	DefaultIAMRoleARN string
 	// Location is the Azure region an Azure SQL logical server lives in (ARM
 	// top-level "location"), echoed on read. Empty for AWS/GCP.
 	Location  string
@@ -1732,9 +1773,26 @@ type ModifyEventSubscriptionInput struct {
 type Event struct {
 	SourceIdentifier string
 	SourceType       string
+	SourceARN        string
 	Message          string
 	EventCategories  []string
 	Date             time.Time
+}
+
+// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
+// supplied": with no StartTime/EndTime/Duration the window is the past 60
+// minutes, MaxRecords defaults to 100, and an empty Marker starts at the first
+// record.
+type DescribeEventsInput struct {
+	SourceType       string
+	SourceIdentifier string
+	EventCategories  []string
+	StartTime        time.Time
+	EndTime          time.Time
+	// Duration is the window length in minutes ending at EndTime (or now).
+	Duration   int
+	MaxRecords int
+	Marker     string
 }
 
 // EventCategoryGroup lists the event categories available for a source type.
@@ -1750,7 +1808,8 @@ type EventSubscriptions interface {
 	DescribeEventSubscriptions(ctx context.Context, names []string) ([]EventSubscription, error)
 	ModifyEventSubscription(ctx context.Context, name string, input ModifyEventSubscriptionInput) (*EventSubscription, error)
 	DeleteEventSubscription(ctx context.Context, name string) (*EventSubscription, error)
-	DescribeEvents(ctx context.Context, sourceType, sourceIdentifier string, categories []string) ([]Event, error)
+	// DescribeEvents returns matching events oldest first plus the next-page Marker.
+	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
 	DescribeEventCategories(ctx context.Context, sourceType string) ([]EventCategoryGroup, error)
 }
 
@@ -1981,6 +2040,9 @@ type AlloyDB interface {
 	CreateAlloyDBCluster(ctx context.Context, cfg AlloyDBClusterConfig) (*Cluster, error)
 	CreateSecondaryCluster(ctx context.Context, cfg SecondaryClusterConfig) (*Cluster, error)
 	PromoteCluster(ctx context.Context, id string) (*Cluster, error)
+	// DeleteAlloyDBCluster deletes a cluster; without force it fails with
+	// FailedPrecondition while the cluster still has instances.
+	DeleteAlloyDBCluster(ctx context.Context, id string, force bool) error
 
 	CreateAlloyDBInstance(ctx context.Context, cfg AlloyDBInstanceConfig) (*Instance, error)
 	FailoverInstance(ctx context.Context, clusterID, instanceID string) (*Instance, error)

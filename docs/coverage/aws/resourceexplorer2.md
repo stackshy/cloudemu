@@ -3,20 +3,27 @@
 
 provider-native `resourceexplorer2` wire service (AWS-only) · no portable driver · [AWS index](./README.md)
 
-## Operations (10)
+## Operations (17)
 
 | Operation | Description |
 | --- | --- |
+| `AssociateDefaultView` |  |
 | `CreateIndex` |  |
 | `CreateView` |  |
+| `DeleteIndex` |  |
 | `DeleteView` |  |
+| `DisassociateDefaultView` |  |
 | `GetDefaultView` |  |
 | `GetIndex` |  |
 | `GetView` |  |
 | `ListIndexes` |  |
 | `ListResources` |  |
+| `ListTagsForResource` |  |
 | `ListViews` |  |
 | `Search` |  |
+| `TagResource` |  |
+| `UntagResource` |  |
+| `UpdateView` |  |
 
 ## Not in scope
 

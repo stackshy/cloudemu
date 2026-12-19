@@ -30,6 +30,7 @@ const (
 	opListFlows        = "list-flows"
 	opStartFlow        = "start-flow"
 	opStopFlow         = "stop-flow"
+	opDescribeExecs    = "describe-flow-execution-records"
 	opCreateProfile    = "create-connector-profile"
 	opUpdateProfile    = "update-connector-profile"
 	opDeleteProfile    = "delete-connector-profile"
@@ -55,7 +56,7 @@ func New(d driver.AppFlow) *Handler {
 func isOperationRoot(seg string) bool {
 	switch seg {
 	case opCreateFlow, opDescribeFlow, opUpdateFlow, opDeleteFlow, opListFlows,
-		opStartFlow, opStopFlow, opCreateProfile, opUpdateProfile, opDeleteProfile,
+		opStartFlow, opStopFlow, opDescribeExecs, opCreateProfile, opUpdateProfile, opDeleteProfile,
 		opDescribeProfiles:
 		return true
 	default:
@@ -128,6 +129,8 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, op stri
 		h.startFlow(w, r)
 	case opStopFlow:
 		h.stopFlow(w, r)
+	case opDescribeExecs:
+		h.describeFlowExecutionRecords(w, r)
 	case opCreateProfile:
 		h.createConnectorProfile(w, r)
 	case opUpdateProfile:
