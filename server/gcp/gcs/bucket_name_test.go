@@ -17,7 +17,8 @@ func TestBucketNameValidation(t *testing.T) {
 			if !errors.As(err, &apiErr) || apiErr.Code != 400 {
 				t.Fatalf("expected 400, got %v", err)
 			}
-			if len(apiErr.Errors) == 0 || apiErr.Errors[0].Reason != "invalid" || !strings.Contains(apiErr.Message, "Invalid bucket name") {
+			// Real GCS names the bucket in the message: Invalid bucket name: 'A_B'.
+			if len(apiErr.Errors) == 0 || apiErr.Errors[0].Reason != "invalid" || apiErr.Message != "Invalid bucket name: '"+name+"'" {
 				t.Fatalf("unexpected error: %+v", apiErr)
 			}
 		})
