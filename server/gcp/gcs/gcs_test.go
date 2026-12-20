@@ -41,7 +41,7 @@ func TestSDKGCSRoundTrip(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 
 	// Create bucket.
 	if err := bucket.Create(ctx, "p1", nil); err != nil {

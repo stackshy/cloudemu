@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 
+	sqsprov "github.com/stackshy/cloudemu/v2/providers/aws/sqs"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 )
 
@@ -129,7 +130,9 @@ func (*Handler) IAMChecks(r *http.Request, s awsauthz.Scope) ([]awsauthz.Check, 
 func requestQueue(ref queueRef, req *queueRequest) string {
 	switch ref {
 	case refQueueURL:
-		return lastField(req.QueueURL, "/")
+		_, _, name, _ := sqsprov.SplitQueueURL(req.QueueURL)
+
+		return name
 	case refQueueName:
 		return req.QueueName
 	case refSourceArn:
@@ -150,11 +153,6 @@ func queueARN(s awsauthz.Scope, name string) string {
 	}
 
 	return s.ARN(iamService, name)
-}
-
-// lastField is the part of s after the last sep.
-func lastField(s, sep string) string {
-	return s[strings.LastIndex(s, sep)+1:]
 }
 
 // queueFromARN is the queue name of an SQS queue ARN, or "".

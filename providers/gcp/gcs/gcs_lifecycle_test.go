@@ -663,7 +663,7 @@ func TestTaggingJourney(t *testing.T) {
 	require.NotNil(t, tags)
 	assert.Empty(t, tags)
 
-	require.NoError(t, m.PutObjectTagging(ctx, bucket, "obj", map[string]string{"a": "1", "b": "2"}))
+	require.NoError(t, m.PutObjectTagging(ctx, bucket, "obj", map[string]string{"a": "1", "bucket": "2"}))
 	require.NoError(t, m.PutObjectTagging(ctx, bucket, "obj", map[string]string{"c": "3"}))
 
 	tags, err = m.GetObjectTagging(ctx, bucket, "obj")

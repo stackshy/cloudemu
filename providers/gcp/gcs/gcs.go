@@ -211,8 +211,8 @@ func New(opts *config.Options) *Mock {
 }
 
 func (m *Mock) CreateBucket(ctx context.Context, name string) error {
-	if name == "" {
-		return cerrors.New(cerrors.InvalidArgument, "bucket name cannot be empty")
+	if err := validateBucketName(name); err != nil {
+		return err
 	}
 
 	if m.buckets.Has(name) {
