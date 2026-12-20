@@ -116,7 +116,7 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 	if err := seed.Apply(ctx, seed.Fixtures{Buckets: []seed.Bucket{{Name: "a", Objects: []seed.Object{{Key: "k", Body: "av"}}}}}, src["aws"]); err != nil {
 		t.Fatalf("seed aws: %v", err)
 	}
-	if err := seed.Apply(ctx, seed.Fixtures{Buckets: []seed.Bucket{{Name: "g", Objects: []seed.Object{{Key: "k", Body: "gv"}}}}}, src["gcp"]); err != nil {
+	if err := seed.Apply(ctx, seed.Fixtures{Buckets: []seed.Bucket{{Name: "gcs-bucket", Objects: []seed.Object{{Key: "k", Body: "gv"}}}}}, src["gcp"]); err != nil {
 		t.Fatalf("seed gcp: %v", err)
 	}
 
@@ -150,7 +150,7 @@ func TestExportAllRestoreAllMultiProvider(t *testing.T) {
 	if err != nil || string(ao.Data) != "av" {
 		t.Fatalf("aws restore = %v / %q", err, dataOf(ao))
 	}
-	go_, err := gcp2.GCS.GetObject(ctx, "g", "k")
+	go_, err := gcp2.GCS.GetObject(ctx, "gcs-bucket", "k")
 	if err != nil || string(go_.Data) != "gv" {
 		t.Fatalf("gcp restore = %v / %q", err, dataOf(go_))
 	}

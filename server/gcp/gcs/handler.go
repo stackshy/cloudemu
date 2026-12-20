@@ -11,6 +11,7 @@
 //	DELETE /storage/v1/b/{bucket}                       : delete bucket
 //	POST   /upload/storage/v1/b/{bucket}/o?uploadType=media&name={obj}  : upload object
 //	POST   /upload/storage/v1/b/{bucket}/o?uploadType=resumable         : resumable upload
+//	POST   /resumable/upload/storage/v1/b/{bucket}/o?uploadType=resumable : the same, as gcloud sends it
 //	GET    /storage/v1/b/{bucket}/o                     : list objects
 //	GET    /storage/v1/b/{bucket}/o/{obj}               : get object metadata
 //	GET    /storage/v1/b/{bucket}/o/{obj}?alt=media     : download object (honors Range)
@@ -44,6 +45,10 @@ const (
 	contentTypeBinary = "application/octet-stream"
 	jsonAPIPrefix     = "/storage/v1/"
 	uploadAPIPrefix   = "/upload/storage/v1/"
+
+	// resumablePathPrefix is what gcloud puts in front of uploadAPIPrefix for
+	// resumable uploads.
+	resumablePathPrefix = "/resumable"
 
 	// uploadTypeMedia is single-part raw-body upload.
 	uploadTypeMedia = "media"
@@ -198,12 +203,18 @@ func New(b storagedriver.Bucket) *Handler {
 	}
 }
 
-// Matches returns true for /storage/v1/, /upload/storage/v1/, and direct
+// uploadPath returns the part of an upload URL path after its API prefix, and
+// whether p is an upload path at all.
+func uploadPath(p string) (rest string, ok bool) {
+	return strings.CutPrefix(strings.TrimPrefix(p, resumablePathPrefix), uploadAPIPrefix)
+}
+
+// Matches returns true for /storage/v1/, the upload paths, and direct
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
-	if strings.HasPrefix(p, jsonAPIPrefix) || strings.HasPrefix(p, uploadAPIPrefix) {
+	if _, isUpload := uploadPath(p); isUpload || strings.HasPrefix(p, jsonAPIPrefix) {
 		return true
 	}
 
@@ -258,8 +269,8 @@ func isVersionToken(seg string) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withDeliveryDepth(r))
 
-	if strings.HasPrefix(r.URL.Path, uploadAPIPrefix) {
-		h.upload(w, r)
+	if rest, ok := uploadPath(r.URL.Path); ok {
+		h.upload(w, r, rest)
 		return
 	}
 
@@ -318,9 +329,55 @@ func (h *Handler) serveBucketSubcollection(w http.ResponseWriter, r *http.Reques
 		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeDefaultObject})
 	case "lockRetentionPolicy":
 		h.lockRetentionPolicy(w, r, parts[1])
+	case "storageLayout":
+		h.getStorageLayout(w, r, parts[1])
 	default:
 		writeError(w, http.StatusNotFound, "notFound", "unknown sub-collection")
 	}
+}
+
+// storageLayoutResponse is the buckets.getStorageLayout response.
+type storageLayoutResponse struct {
+	Kind                  string                `json:"kind"`
+	Bucket                string                `json:"bucket"`
+	Location              string                `json:"location"`
+	LocationType          string                `json:"locationType"`
+	HierarchicalNamespace hierarchicalNamespace `json:"hierarchicalNamespace"`
+}
+
+type hierarchicalNamespace struct {
+	Enabled bool `json:"enabled"`
+}
+
+// getStorageLayout serves GET /b/{bucket}/storageLayout, which gcloud calls
+// before an upload. cloudemu buckets never have a hierarchical namespace.
+func (h *Handler) getStorageLayout(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return
+	}
+
+	buckets, err := h.bucket.ListBuckets(r.Context())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	for _, b := range buckets {
+		if b.Name == name {
+			view := h.bucketView(r, b.Name, b.CreatedAt)
+			writeJSON(w, http.StatusOK, storageLayoutResponse{
+				Kind:         "storage#storageLayout",
+				Bucket:       name,
+				Location:     view.Location,
+				LocationType: view.LocationType,
+			})
+
+			return
+		}
+	}
+
+	writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")
 }
 
 // serveBucketSubresource routes the deep paths: /b/{bucket}/o/{obj}[/...],
@@ -998,9 +1055,8 @@ func writeRawJSON(w http.ResponseWriter, raw []byte) {
 // upload handles POST /upload/storage/v1/b/{bucket}/o, dispatching on
 // uploadType: media (raw body), multipart (JSON metadata + payload), and
 // resumable (a session initialized here, then chunked Content-Range uploads
-// that carry the issued upload_id).
-func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
-	rest := strings.TrimPrefix(r.URL.Path, uploadAPIPrefix)
+// that carry the issued upload_id). rest is the path after the upload prefix.
+func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	parts := strings.Split(rest, "/")
 
 	if len(parts) < pathBO || parts[0] != "b" || parts[2] != "o" {
@@ -2129,12 +2185,26 @@ func writeErr(w http.ResponseWriter, err error) {
 }
 
 // extractBoundary pulls the boundary= directive out of a Content-Type header.
+// RFC 2046 allows the value to be a quoted-string: the SDKs send "..." or
+// nothing, while gcloud (Python email formatting) single-quotes it as '...'
+// (issue #1817). Only a matched quote pair is removed, so an unbalanced quote
+// stays a boundary mismatch instead of being trimmed into a working boundary.
 func extractBoundary(ct string) string {
 	for _, part := range strings.Split(ct, ";") {
 		part = strings.TrimSpace(part)
-		if strings.HasPrefix(part, "boundary=") {
-			return strings.Trim(strings.TrimPrefix(part, "boundary="), `"`)
+
+		boundary, ok := strings.CutPrefix(part, "boundary=")
+		if !ok {
+			continue
 		}
+
+		boundary = strings.TrimSpace(boundary)
+		if len(boundary) >= 2 && (boundary[0] == '"' || boundary[0] == '\'') &&
+			boundary[len(boundary)-1] == boundary[0] {
+			boundary = boundary[1 : len(boundary)-1]
+		}
+
+		return boundary
 	}
 
 	return ""

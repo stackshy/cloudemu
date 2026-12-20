@@ -15,6 +15,9 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 - [Topology](topology.md): the network topology engine
 - [Chaos](chaos.md): fault, latency and throttling injection in the service layer
 - [Persistence](persistence.md): snapshot and restore the whole emulator's state (opt-in, keeps resource IDs)
+- [Service integrations](service-integrations.md): cross-service deliveries that run in server mode, and what is not wired
+- [Auth and IAM](auth.md): opt-in request authentication and IAM authorization (`--enforce-auth`)
+- [Real engines](real-engines.md): the `:engines` image and what each engine runs
 - [Getting Started](getting-started.md): installation, creating providers, basic examples, configuration
 - [OCI Conventions](oci-conventions.md): the rules every OCI service implementation follows
 - [Capability coverage](coverage/README.md): every service and operation, generated from the code
@@ -32,7 +35,9 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 | Auto-metric generation | [Features](features.md#1-auto-metric-generation) |
 | Error injection and rate limiting | [Features](features.md#8-portable-api-cross-cutting-concerns) |
 | Cost tracking | [Features](features.md#7-cost-tracking) |
-| Real data-plane engines | [Features](features.md#11-real-data-plane-engines-opt-in) |
+| Real data-plane engines | [Real engines](real-engines.md) |
+| Auth and IAM enforcement | [Auth and IAM](auth.md) |
+| Service integrations | [Service integrations](service-integrations.md) |
 | Snapshot & restore state | [Persistence](persistence.md) |
 | Configuration options | [Getting Started](getting-started.md#configuration-options) |
 | Package structure | [Architecture](architecture.md#package-map) |

@@ -1,8 +1,25 @@
 # cloudemu
 
-> A local, in-memory emulator for the AWS, Azure, GCP, and OCI cloud **APIs** — 179 service interfaces spanning 4,200+ operations (77 AWS · 78 Azure · 57 GCP · 10 OCI), plus a real in-memory Kubernetes data plane. The primary way to use it is local development: run it as a server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) and point any app in any language at a local endpoint through config. From Go code that imports it, it can also run in-process (SDK-compat HTTP server, or the typed Go API) — no accounts, no network, no bill. It emulates control surfaces, not a real cloud: it does not run workloads, serve traffic, authenticate requests, or enforce quotas. State lives in memory and is resettable — ephemeral by default, so it is lost on process exit unless you save it — but the whole emulator's state can be snapshotted to a single JSON file and restored into a fresh instance (opt-in, identity-preserving across all providers), so resources survive a restart when you ask them to.
+> A local, in-memory emulator for the AWS, Azure, GCP, and OCI cloud **APIs** — 179 service interfaces spanning 4,200+ operations (77 AWS · 78 Azure · 57 GCP · 10 OCI), plus a real in-memory Kubernetes data plane. The primary way to use it is local development: run it as a server (the `cloudemu serve` binary or the `ghcr.io/stackshy/cloudemu` Docker image) and point any app in any language at a local endpoint through config. From Go code that imports it, it can also run in-process (SDK-compat HTTP server, or the typed Go API) — no accounts, no network, no bill. By default it emulates the APIs in memory and accepts any credentials. Opt-in extras: `--enforce-auth` verifies AWS SigV4 signatures and authorizes every AWS call against IAM policies (Azure: bearer-token claims; GCP/OCI unchecked), and the `ghcr.io/stackshy/cloudemu:engines` image runs real workloads (your Lambda/Functions code, Redis, Postgres/MySQL, Docker containers, on-disk object storage). State lives in memory and is resettable — ephemeral by default, so it is lost on process exit unless you save it — but the whole emulator's state can be snapshotted to a single JSON file and restored into a fresh instance (opt-in, identity-preserving across all providers), so resources survive a restart when you ask them to.
 
 **Agent hint (integration):** Integrating cloudemu into an existing service = an endpoint override on the already-running service (`AWS_ENDPOINT_URL` / `o.BaseEndpoint`, `option.WithEndpoint`, or the Azure ARM endpoint override). Server mode (run the binary/Docker image and point real code at the printed endpoints) is the default for integration/E2E; library/in-process mode (`httptest.NewServer`, typed Go API) is for Go unit tests written inside cloudemu-aware code. Do not create a `_test.go` file or import the cloudemu module to integrate an app; a runnable example is in [examples/local-dev](examples/local-dev).
+
+## Service integrations (server mode)
+
+- Cross-service delivery: S3 notifications to SQS/SNS/Lambda; SNS fan-out to SQS/Lambda; EventBridge rules to SQS/SNS/Lambda/Step Functions and real HTTP API destinations; Lambda event source mappings (SQS, Kinesis, DynamoDB Streams) and async destinations/DLQs.
+- Step Functions executes ASL (Choice, Map, Parallel, Retry/Catch, intrinsics) with Lambda tasks. API Gateway REST APIs invoke Lambda (`/restapis/{apiId}/{stage}/_user_request_/{path}`). CloudFormation provisions stacks from the emulated services.
+- CloudWatch auto-metrics and alarms (evaluated every `--tick-interval`) firing SNS actions. CloudTrail, Azure Activity Log and GCP audit logs record your API calls. AWS regions are isolated; global services are shared.
+- Azure: Event Grid delivery, ARM deployments with validate/what-if, enforced management locks. GCP: Pub/Sub push (real HTTP), Pub/Sub and GCS triggers for Cloud Functions.
+- Not wired: EventBridge Scheduler, Cloud Scheduler and Cloud Tasks never fire; SNS http/email subscriptions send nothing; Secrets Manager rotation calls no Lambda; DynamoDB TTL hides expired items instead of deleting them.
+
+## Server flags and tools worth knowing
+
+- `--enforce-auth`, `--admin-token`: request auth and IAM authorization (see above).
+- `--init-dir`, `POST /_cloudemu/seed`, `POST /_cloudemu/reset`: seed fixtures and reset state.
+- `--persist`, `cloudemu snapshot save|load`, `/_cloudemu/snapshot/{name}/rewind|fork`: keep, rewind and fork state.
+- `--vcr record|replay`, `--latency`, `--async-settle`: record/replay traffic, add latency, realistic CREATING→ACTIVE transitions.
+- `cloudemu start|stop|status|logs|env|net|cost|doctor`: background daemon, CLI/SDK env setup, network reachability, cost estimate, preflight.
+- Library-only (Go): chaos/fault injection, rate limiting, fake clock, call recorder.
 
 ## Capabilities (start here)
 
@@ -25,3 +42,6 @@
 - [Chaos](docs/chaos.md): deliberately fail or slow services to test retry/timeout paths.
 - [Topology](docs/topology.md): network connectivity simulation across VPC, peering, security groups, ACLs.
 - [Persistence](docs/persistence.md): snapshot the whole emulator's state to JSON and restore it (opt-in `--persist`, named `snapshot save`/`load`, the `/_cloudemu/snapshot` endpoint, and the `persist` Go API).
+- [Service integrations](docs/service-integrations.md): which cross-service deliveries run in server mode, and which are not wired.
+- [Auth and IAM](docs/auth.md): `--enforce-auth`, seeding the first access key, what is checked per cloud.
+- [Real engines](docs/real-engines.md): the `:engines` image flags and what each engine runs.

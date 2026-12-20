@@ -192,9 +192,12 @@ type PullThroughCacheRule struct {
 	UpstreamRegistryURL string
 	UpstreamRegistry    string
 	CredentialARN       string
-	RegistryID          string
-	CreatedAt           string
-	UpdatedAt           string
+	CustomRoleARN       string
+	// UpstreamRepositoryPrefix is the namespace prefix applied to upstream repository paths.
+	UpstreamRepositoryPrefix string
+	RegistryID               string
+	CreatedAt                string
+	UpdatedAt                string
 }
 
 // RegistryScanningConfiguration is an AWS ECR registry-level scanning
