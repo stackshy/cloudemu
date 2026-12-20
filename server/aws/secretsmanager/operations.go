@@ -2,16 +2,31 @@ package secretsmanager
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
+const maxSecretNameLen = 512
+
+var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
+
 func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 	var req createSecretRequest
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	// Apply the public API rule here: internal services such as EventBridge
+	// create their own secrets with names containing "!" through the driver.
+	if len(req.Name) > maxSecretNameLen || !secretNamePattern.MatchString(req.Name) {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			fmt.Sprintf("Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen))
+
 		return
 	}
 
