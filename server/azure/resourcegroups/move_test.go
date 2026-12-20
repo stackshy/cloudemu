@@ -10,10 +10,15 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 )
+
+// waitForBlocked is how long a test gives a request that should be blocked to
+// (wrongly) finish.
+const waitForBlocked = 200 * time.Millisecond
 
 const (
 	mvSub    = "sub-mv"
@@ -330,21 +335,19 @@ func (f fakeLocks) Enforce(path, method string) (string, string, bool) {
 	return "", "", false
 }
 
-// TestMoveHonorsLocks: a write-blocking lock on the target group or on a
-// listed resource rejects the move with ScopeLocked and moves nothing.
+// TestMoveHonorsLocks: a write-blocking lock on the target group rejects the
+// move with ScopeLocked and moves nothing on both actions; a lock on a listed
+// resource does not block it, as in Azure.
 func TestMoveHonorsLocks(t *testing.T) {
 	h := newMoveHandler(t, "src", "dst", "free")
 	m := newFakeMover(thing("src", "a"), thing("src", "b"))
 	h.SetMovers([]resourcegroups.ResourceMover{m})
 	h.SetLockChecker(fakeLocks{locked: []string{groupPath("dst"), thing("src", "b")}})
 
-	for _, tc := range []struct{ name, body string }{
-		{"locked target", moveReq(groupPath("dst"), thing("src", "a"))},
-		{"locked resource", moveReq(groupPath("free"), thing("src", "a"), thing("src", "b"))},
-	} {
-		code, out, _ := call(t, h, http.MethodPost, groupPath("src")+"/moveResources", tc.body)
+	for _, action := range []string{"/validateMoveResources", "/moveResources"} {
+		code, out, _ := call(t, h, http.MethodPost, groupPath("src")+action, moveReq(groupPath("dst"), thing("src", "a")))
 		if code != http.StatusConflict || codeOf(out) != "ScopeLocked" {
-			t.Errorf("%s: %d %v, want 409 ScopeLocked", tc.name, code, out)
+			t.Errorf("locked target %s: %d %v, want 409 ScopeLocked", action, code, out)
 		}
 	}
 
@@ -353,7 +356,116 @@ func TestMoveHonorsLocks(t *testing.T) {
 	}
 
 	if code, out, _ := call(t, h, http.MethodPost, groupPath("src")+"/moveResources",
-		moveReq(groupPath("free"), thing("src", "a"))); code != http.StatusAccepted {
-		t.Fatalf("unlocked move: %d %v", code, out)
+		moveReq(groupPath("free"), thing("src", "a"), thing("src", "b"))); code != http.StatusAccepted {
+		t.Fatalf("move of a locked resource into an unlocked group: %d %v", code, out)
+	}
+}
+
+// TestMoveObserverGetsOldAndNewIDs: after each resource moves, the observer is
+// told its old and new id, across subscriptions too, and not for a resource
+// whose move failed.
+func TestMoveObserverGetsOldAndNewIDs(t *testing.T) {
+	h := newMoveHandler(t, "src")
+
+	const otherSub = "sub-other"
+
+	if code, out, _ := call(t, h, http.MethodPut, "/subscriptions/"+otherSub+"/resourceGroups/dst",
+		`{"location":"eastus"}`); code != http.StatusCreated {
+		t.Fatalf("create target: %d %v", code, out)
+	}
+
+	m := newFakeMover(thing("src", "a"), thing("src", "b"))
+	m.failOn = thing("src", "b")
+	h.SetMovers([]resourcegroups.ResourceMover{m})
+
+	var seen [][2]string
+
+	h.SetMoveObserver(func(oldID, newID string) { seen = append(seen, [2]string{oldID, newID}) })
+
+	call(t, h, http.MethodPost, groupPath("src")+"/moveResources",
+		moveReq("/subscriptions/"+otherSub+"/resourceGroups/dst", thing("src", "a"), thing("src", "b")))
+
+	want := [2]string{thing("src", "a"), "/subscriptions/" + otherSub + "/resourceGroups/dst" + mvPrefix + "a"}
+	if len(seen) != 1 || seen[0] != want {
+		t.Fatalf("observer saw %v, want [%v]", seen, want)
+	}
+}
+
+// faultyMover fails CheckMove with a backend fault.
+type faultyMover struct{}
+
+func (faultyMover) CheckMove(context.Context, string, resourcegroups.MoveTarget) (bool, error) {
+	return false, cerrors.Newf(cerrors.Internal, "backend unavailable")
+}
+
+func (faultyMover) MoveResource(context.Context, string, resourcegroups.MoveTarget) error { return nil }
+
+// TestMoveBackendFaultIsNotAValidationRefusal: a mover's backend fault is
+// answered as a server error, not as ResourceMoveProviderValidationFailed.
+func TestMoveBackendFaultIsNotAValidationRefusal(t *testing.T) {
+	h := newMoveHandler(t, "src", "dst")
+	h.SetMovers([]resourcegroups.ResourceMover{faultyMover{}})
+
+	code, out, _ := call(t, h, http.MethodPost, groupPath("src")+"/validateMoveResources",
+		moveReq(groupPath("dst"), thing("src", "a")))
+	if code != http.StatusInternalServerError || codeOf(out) == "ResourceMoveProviderValidationFailed" {
+		t.Fatalf("backend fault: %d %v, want 500", code, out)
+	}
+}
+
+// blockingMover holds MoveResource until release is closed.
+type blockingMover struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (blockingMover) CheckMove(context.Context, string, resourcegroups.MoveTarget) (bool, error) {
+	return true, nil
+}
+
+func (b blockingMover) MoveResource(context.Context, string, resourcegroups.MoveTarget) error {
+	close(b.started)
+	<-b.release
+
+	return nil
+}
+
+// TestGroupDeleteWaitsForMove: deleting the target group while a move into it
+// runs waits for the move, so the delete's cascade then reaches what moved.
+func TestGroupDeleteWaitsForMove(t *testing.T) {
+	h := newMoveHandler(t, "src", "dst")
+	b := blockingMover{started: make(chan struct{}), release: make(chan struct{})}
+	h.SetMovers([]resourcegroups.ResourceMover{b})
+
+	moved := make(chan int, 1)
+
+	go func() {
+		code, _, _ := call(t, h, http.MethodPost, groupPath("src")+"/moveResources", moveReq(groupPath("dst"), thing("src", "a")))
+		moved <- code
+	}()
+
+	<-b.started
+
+	deleted := make(chan int, 1)
+
+	go func() {
+		code, _, _ := call(t, h, http.MethodDelete, groupPath("dst"), "")
+		deleted <- code
+	}()
+
+	select {
+	case code := <-deleted:
+		t.Fatalf("group delete finished (%d) while a move into it was running", code)
+	case <-time.After(waitForBlocked):
+	}
+
+	close(b.release)
+
+	if code := <-moved; code != http.StatusAccepted {
+		t.Errorf("move: %d, want 202", code)
+	}
+
+	if code := <-deleted; code != http.StatusAccepted {
+		t.Errorf("delete after the move: %d, want 202", code)
 	}
 }

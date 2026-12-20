@@ -1331,7 +1331,17 @@ func New(d Drivers) http.Handler {
 	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
 	rgHandler.SetLockChecker(locksHandler)
 
-	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	overlay := newPropertyOverlay(d.PropertyOverlay)
+
+	// A moved resource takes what the server keeps by its id along: its
+	// unmodeled properties, its management locks and its scope tags.
+	rgHandler.SetMoveObserver(func(oldID, newID string) {
+		overlay.moveTree(oldID, newID)
+		locksHandler.MoveTree(oldID, newID)
+		scopeTags.MoveTree(oldID, newID)
+	})
+
+	router := echoUnmodeledProperties(srv, overlay, scopeTags)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.

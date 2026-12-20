@@ -79,3 +79,34 @@ func TestIDInResourceGroup(t *testing.T) {
 		t.Error("an empty subscription must not match")
 	}
 }
+
+func TestMovedID(t *testing.T) {
+	const (
+		oldRoot = "/subscriptions/s/resourceGroups/rg1/providers/P/t/n"
+		newRoot = "/subscriptions/s2/resourceGroups/rg2/providers/P/t/n"
+	)
+
+	cases := []struct {
+		id, want string
+		ok       bool
+	}{
+		{oldRoot, newRoot, true},
+		{"/SUBSCRIPTIONS/s/resourcegroups/RG1/providers/p/T/n", newRoot, true},
+		{oldRoot + "/child/c1", newRoot + "/child/c1", true},
+		{"subscriptions/s/resourceGroups/rg1/providers/P/t/n/x", "subscriptions/s2/resourceGroups/rg2/providers/P/t/n/x", true},
+		{oldRoot + "2", "", false},
+		{"/subscriptions/s/resourceGroups/rg1", "", false},
+		{"", "", false},
+	}
+
+	for _, tc := range cases {
+		got, ok := MovedID(tc.id, oldRoot, newRoot)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("MovedID(%q) = %q, %v; want %q, %v", tc.id, got, ok, tc.want, tc.ok)
+		}
+	}
+
+	if _, ok := MovedID(oldRoot, "", newRoot); ok {
+		t.Error("MovedID with an empty root matched")
+	}
+}

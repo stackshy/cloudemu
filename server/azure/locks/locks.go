@@ -314,3 +314,9 @@ func normalizeScope(raw string) string {
 
 	return "/" + strings.Join(kept, "/")
 }
+
+// MoveTree moves the locks at oldID and under it onto newID, for a resource
+// that moved to another resource group.
+func (h *Handler) MoveTree(oldID, newID string) {
+	h.store.MoveTree(oldID, newID)
+}

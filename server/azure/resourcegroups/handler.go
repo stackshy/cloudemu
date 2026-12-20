@@ -8,8 +8,9 @@
 // The handler models the real lifecycle a client depends on: a create returns
 // 201 (an update 200) and requires a location; lookups and updates are case-
 // insensitive on the group name; PATCH merges tags; delete is an async
-// long-running operation (202 + Location) the SDK polls; and exportTemplate
-// returns an ARM template skeleton.
+// long-running operation (202 + Location) the SDK polls; exportTemplate
+// returns an ARM template skeleton; and moveResources / validateMoveResources
+// re-scope resources into another group (see move.go).
 package resourcegroups
 
 import (
@@ -137,6 +138,9 @@ type Handler struct {
 	// movers re-scope the resources a moveResources request lists into the
 	// target group.
 	movers []ResourceMover
+	// moveObserver re-keys server-side state kept by resource id after a
+	// resource moves. Nil skips it.
+	moveObserver MoveObserver
 	// locks are the management locks a move checks on its target group and
 	// resources. Nil checks none.
 	locks LockChecker
@@ -425,6 +429,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name string) {
+	// A delete waits for a move in progress, and a move waits for the delete,
+	// the way Azure locks both groups for a move: otherwise a resource could
+	// be moved into a group being deleted and outlive it.
+	h.moveMu.RLock()
+	defer h.moveMu.RUnlock()
+
 	h.mu.Lock()
 	existed := h.store.Delete(sub, name)
 	h.mu.Unlock()

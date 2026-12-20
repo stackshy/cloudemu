@@ -77,3 +77,31 @@ func IDInResourceGroup(id, subscription, resourceGroup string) bool {
 
 	return got == want || strings.HasPrefix(got, want+"/")
 }
+
+// MovedID re-roots id from oldRoot onto newRoot, for an ARM resource that moved
+// to another resource group or subscription: an id at or under oldRoot gets
+// newRoot in place of that prefix and keeps the rest byte for byte. Leading
+// and trailing slashes on the roots are ignored, the prefix compares
+// case-insensitively and stops at a segment boundary, and id keeps its own
+// leading-slash style. ok is false when id is not at or under oldRoot.
+func MovedID(id, oldRoot, newRoot string) (string, bool) {
+	lead := strings.HasPrefix(id, "/")
+	bare := strings.Trim(id, "/")
+	oldBare := strings.Trim(oldRoot, "/")
+
+	if oldBare == "" || len(bare) < len(oldBare) || !strings.EqualFold(bare[:len(oldBare)], oldBare) {
+		return "", false
+	}
+
+	rest := bare[len(oldBare):]
+	if rest != "" && !strings.HasPrefix(rest, "/") {
+		return "", false
+	}
+
+	out := strings.Trim(newRoot, "/") + rest
+	if lead {
+		out = "/" + out
+	}
+
+	return out, true
+}

@@ -275,35 +275,39 @@ func TestMoveResourcesUpdatesGroupListingAndMovesBack(t *testing.T) {
 	c.wantStatus(http.MethodGet, back, http.StatusNotFound)
 }
 
-// TestMoveResourcesHonorsReadOnlyLocks: a read-only lock on the source group,
-// the target group or the resource blocks the move; a delete lock does not.
+// TestMoveResourcesHonorsReadOnlyLocks: a read-only lock on the source or
+// target group blocks the move; a read-only lock on the resource itself does
+// not, and the resource's locks move with it.
 func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 	c := newCasClient(t)
 
-	for _, rg := range []string{"lksrc", "lkdst", "lkfree"} {
+	for _, rg := range []string{"lksrc", "lkdst"} {
 		c.mustPut(rgPath(rg), mvLocation)
 	}
 
 	idPath := rgPath("lksrc") + mvIdentity + "locked"
 	c.mustPut(idPath, mvLocation)
 
-	lock := func(scope, name, level string) string {
-		p := scope + "/providers/Microsoft.Authorization/locks/" + name
-		c.mustPut(p+"?api-version=2016-09-01", `{"properties":{"level":"`+level+`"}}`)
+	const lockAPI = "?api-version=2016-09-01"
 
-		return p + "?api-version=2016-09-01"
+	lock := func(scope, name, level string) string {
+		p := scope + "/providers/Microsoft.Authorization/locks/" + name + lockAPI
+		c.mustPut(p, `{"properties":{"level":"`+level+`"}}`)
+
+		return p
 	}
 
-	for _, tc := range []struct{ name, scope, target string }{
-		{"source group", rgPath("lksrc"), rgPath("lkdst")},
-		{"target group", rgPath("lkdst"), rgPath("lkdst")},
-		{"resource", idPath, rgPath("lkfree")},
+	for _, tc := range []struct{ name, scope string }{
+		{"source group", rgPath("lksrc")},
+		{"target group", rgPath("lkdst")},
 	} {
 		lp := lock(tc.scope, "ro", "ReadOnly")
 
-		code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(tc.target, idPath))
-		if code != http.StatusConflict || errCode(out) != "ScopeLocked" {
-			t.Errorf("read-only lock on %s: %d %v, want 409 ScopeLocked", tc.name, code, out)
+		for _, action := range []string{"/validateMoveResources", "/moveResources"} {
+			code, out := c.do(http.MethodPost, rgPath("lksrc")+action, moveBody(rgPath("lkdst"), idPath))
+			if code != http.StatusConflict || errCode(out) != "ScopeLocked" {
+				t.Errorf("read-only lock on %s %s: %d %v, want 409 ScopeLocked", tc.name, action, code, out)
+			}
 		}
 
 		c.do(http.MethodDelete, lp, "")
@@ -314,7 +318,54 @@ func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 	lock(idPath, "nodelete", "CanNotDelete")
 
 	if code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(rgPath("lkdst"), idPath)); code != http.StatusAccepted {
-		t.Fatalf("move with a delete lock: %d %v", code, out)
+		t.Fatalf("move of a locked resource: %d %v", code, out)
+	}
+
+	moved := rgPath("lkdst") + mvIdentity + "locked"
+
+	// The lock moved with the identity: it still protects it at the new id,
+	// lists there, and no longer covers the old id.
+	c.wantStatus(http.MethodDelete, moved, http.StatusConflict)
+	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/locks/nodelete"+lockAPI, http.StatusOK)
+
+	c.mustPut(idPath, mvLocation)
+	c.wantStatus(http.MethodDelete, idPath, http.StatusOK)
+}
+
+// TestMoveResourcesKeepsUnmodeledProperties: properties the emulator does not
+// model but echoes back follow the resource to its new id.
+func TestMoveResourcesKeepsUnmodeledProperties(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("upsrc"), mvLocation)
+	c.mustPut(rgPath("updst"), mvLocation)
+
+	idPath := rgPath("upsrc") + mvIdentity + "props"
+	c.mustPut(idPath, `{"location":"eastus","properties":{"madeUpProp":"kept"}}`)
+
+	propOf := func(path string) any {
+		_, out := c.do(http.MethodGet, path, "")
+		props, _ := out["properties"].(map[string]any)
+
+		return props["madeUpProp"]
+	}
+
+	if got := propOf(idPath); got != "kept" {
+		t.Fatalf("before move: madeUpProp = %v, want kept", got)
+	}
+
+	if code, out := c.do(http.MethodPost, rgPath("upsrc")+"/moveResources", moveBody(rgPath("updst"), idPath)); code != http.StatusAccepted {
+		t.Fatalf("move: %d %v", code, out)
+	}
+
+	if got := propOf(rgPath("updst") + mvIdentity + "props"); got != "kept" {
+		t.Errorf("after move: madeUpProp = %v, want kept", got)
+	}
+
+	// A new identity at the old id does not inherit the moved one's properties.
+	c.mustPut(idPath, mvLocation)
+
+	if got := propOf(idPath); got != nil {
+		t.Errorf("new identity at the old id: madeUpProp = %v, want none", got)
 	}
 }
 

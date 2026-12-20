@@ -2,12 +2,14 @@ package resourcegroups
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // maxMoveResources is the most resources one moveResources or
@@ -73,6 +75,18 @@ func (h *Handler) SetLockChecker(locks LockChecker) {
 	h.locks = locks
 }
 
+// MoveObserver is told, after each resource moves, its old and new id.
+type MoveObserver func(oldID, newID string)
+
+// SetMoveObserver wires the hook the server uses to re-key what it keeps by
+// resource id (unmodeled properties, locks, scope tags) when a resource moves.
+func (h *Handler) SetMoveObserver(observe MoveObserver) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.moveObserver = observe
+}
+
 // CollectMovers returns every handler in handlers that implements
 // ResourceMover, in registration order.
 func CollectMovers[H any](handlers []H) []ResourceMover {
@@ -105,11 +119,13 @@ type moveRequest struct {
 	TargetResourceGroup string   `json:"targetResourceGroup"`
 }
 
-// moveError is a move request rejected with an ARM error.
+// moveError is a move request rejected with an ARM error. A non-nil cause is
+// a backend fault rather than a refusal; it is answered through WriteCErr.
 type moveError struct {
 	status int
 	code   string
 	msg    string
+	cause  error
 }
 
 // plannedMove pairs one resource id with the mover that owns it and the group
@@ -125,6 +141,11 @@ type plannedMove struct {
 // listed resource. A rejected request is answered at once with the error, so
 // a client's poller never starts; an accepted one gets 202 and a Location the
 // SDK polls, which reports success at once because the work already ran.
+//
+// This differs from Azure in one visible way: Azure accepts most requests
+// with 202 and reports a provider validation failure on the poll, so an SDK
+// caller sees it from PollUntilDone. Here every failure comes back from the
+// Begin call itself.
 func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name string, apply bool) {
 	if r.Method != http.MethodPost {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, codeMethodNotAllowed, "POST required")
@@ -148,12 +169,12 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 
 	plan, merr := h.planMove(r.Context(), sub, name, &req)
 	if merr != nil {
-		azurearm.WriteError(w, merr.status, merr.code, merr.msg)
+		writeMoveError(w, merr)
 		return
 	}
 
 	if apply {
-		if err := runMove(r.Context(), plan); err != nil {
+		if err := h.runMove(r.Context(), sub, name, plan); err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}
@@ -180,7 +201,7 @@ func (h *Handler) planMove(ctx context.Context, sub, group string, req *moveRequ
 	movers, locks := h.movers, h.locks
 	h.mu.RUnlock()
 
-	if merr := checkMoveLocks(locks, req.TargetResourceGroup, req.Resources); merr != nil {
+	if merr := checkMoveLocks(locks, req.TargetResourceGroup); merr != nil {
 		return nil, merr
 	}
 
@@ -204,7 +225,8 @@ func (h *Handler) checkTarget(sub, group string, req *moveRequest) (MoveTarget, 
 	case len(req.Resources) == 0:
 		return MoveTarget{}, invalidMove("The request must list at least one resource to move.")
 	case len(req.Resources) > maxMoveResources:
-		return MoveTarget{}, invalidMove("A single move request cannot list more than 800 resources.")
+		return MoveTarget{}, invalidMove(fmt.Sprintf("A single move request cannot list more than %d resources.",
+			maxMoveResources))
 	}
 
 	target, ok := parseGroupID(req.TargetResourceGroup)
@@ -260,27 +282,26 @@ func checkMoveIDs(sub, group string, ids []string) *moveError {
 	return nil
 }
 
-// checkMoveLocks rejects a move when a lock that blocks writes covers the
-// target group or a listed resource. A move writes into the target group and
-// rewrites each resource, so a read-only lock on either blocks it, while a
-// delete lock does not.
-func checkMoveLocks(locks LockChecker, target string, ids []string) *moveError {
+// checkMoveLocks rejects a move into a target group that a write-blocking
+// (read-only) lock covers, at the group or its subscription. A read-only lock
+// on the source group is enforced by the server's lock gate on the POST
+// itself. A lock on a listed resource does not block the move: Azure moves a
+// read-only-locked resource, and the lock moves with it.
+func checkMoveLocks(locks LockChecker, target string) *moveError {
 	if locks == nil {
 		return nil
 	}
 
-	for _, scope := range append([]string{target}, ids...) {
-		lockedScope, _, blocked := locks.Enforce(scope, http.MethodPut)
-		if blocked {
-			return &moveError{
-				status: http.StatusConflict, code: codeScopeLocked,
-				msg: "The scope '" + scope + "' cannot perform 'write' operation because the following scope(s) are " +
-					"locked: '" + lockedScope + "'. Please remove the lock and try again.",
-			}
-		}
+	lockedScope, _, blocked := locks.Enforce(target, http.MethodPut)
+	if !blocked {
+		return nil
 	}
 
-	return nil
+	return &moveError{
+		status: http.StatusConflict, code: codeScopeLocked,
+		msg: "The scope '" + target + "' cannot perform 'write' operation because the following scope(s) are " +
+			"locked: '" + lockedScope + "'. Please remove the lock and try again.",
+	}
 }
 
 // ownerOf returns the mover that owns id. A resource no mover owns is either
@@ -291,7 +312,7 @@ func (h *Handler) ownerOf(
 	for _, m := range movers {
 		owned, err := m.CheckMove(ctx, id, target)
 		if err != nil {
-			return nil, &moveError{status: http.StatusConflict, code: codeMoveValidation, msg: cerrors.Message(err)}
+			return nil, refusal(err)
 		}
 
 		if owned {
@@ -352,15 +373,51 @@ func groupScoped(id string) string {
 
 // runMove re-scopes every planned resource in order. Like real ARM, a failure
 // stops the move: resources already moved stay in the target group and the
-// rest stay in the source group.
-func runMove(ctx context.Context, plan []plannedMove) error {
+// rest stay in the source group. After each resource moves, the move observer
+// re-keys what the server keeps by resource id (unmodeled properties, locks,
+// scope tags) from the old id to the new one.
+func (h *Handler) runMove(ctx context.Context, sub, group string, plan []plannedMove) error {
+	h.mu.RLock()
+	observe := h.moveObserver
+	h.mu.RUnlock()
+
 	for _, p := range plan {
 		if err := p.mover.MoveResource(ctx, p.id, p.target); err != nil {
 			return err
 		}
+
+		if observe == nil {
+			continue
+		}
+
+		newID, ok := scope.MovedID(p.id, azureGroupID(sub, group), azureGroupID(p.target.Subscription, p.target.ResourceGroup))
+		if ok {
+			observe(p.id, newID)
+		}
 	}
 
 	return nil
+}
+
+// refusal maps a mover's CheckMove error to the move answer: a conflict or a
+// failed precondition is a validation refusal (409); anything else is a
+// backend fault answered with its own status.
+func refusal(err error) *moveError {
+	if cerrors.IsAlreadyExists(err) || cerrors.IsFailedPrecondition(err) {
+		return &moveError{status: http.StatusConflict, code: codeMoveValidation, msg: cerrors.Message(err)}
+	}
+
+	return &moveError{cause: err}
+}
+
+// writeMoveError answers a rejected move request.
+func writeMoveError(w http.ResponseWriter, merr *moveError) {
+	if merr.cause != nil {
+		azurearm.WriteCErr(w, merr.cause)
+		return
+	}
+
+	azurearm.WriteError(w, merr.status, merr.code, merr.msg)
 }
 
 // Segment counts of the ids a move request carries.
