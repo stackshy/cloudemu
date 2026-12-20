@@ -3,6 +3,8 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
+	cadriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 	"strings"
 	"sync"
 	"testing"
@@ -603,5 +605,120 @@ func mustNoErr(t *testing.T, err error) {
 
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCodeArtifactDiscoveryAndTagging(t *testing.T) {
+	ctx := context.Background()
+	p := New()
+	ca := p.CodeArtifact
+
+	dom, err := ca.CreateDomain(ctx, &cadriver.CreateDomainInput{Name: "dom", Tags: map[string]string{"env": "test"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repo, err := ca.CreateRepository(ctx, &cadriver.CreateRepositoryInput{Domain: "dom", Repository: "repo"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	group, err := ca.CreatePackageGroup(ctx, &cadriver.CreatePackageGroupInput{
+		Domain: cadriver.DomainRef{Domain: "dom"}, Pattern: "/npm/*", Tags: map[string]string{"team": "a"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := taggedDiscovery{p}.discoverCodeArtifact(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]resourcediscovery.DiscoveredResource{
+		"domain":        {Service: "codeartifact", Type: "domain", ID: "dom", ARN: dom.Arn, Tags: map[string]string{"env": "test"}},
+		"repository":    {Service: "codeartifact", Type: "repository", ID: "repo", ARN: repo.Arn},
+		"package-group": {Service: "codeartifact", Type: "package-group", ID: "/npm/*", ARN: group.Arn, Tags: map[string]string{"team": "a"}},
+	}
+
+	if len(rows) != len(want) {
+		t.Fatalf("rows = %+v", rows)
+	}
+
+	for _, r := range rows {
+		w := want[r.Type]
+		if r.Service != w.Service || r.ID != w.ID || r.ARN != w.ARN || len(r.Tags) != len(w.Tags) {
+			t.Errorf("%s row = %+v, want %+v", r.Type, r, w)
+		}
+	}
+
+	tagger := awsTaggers(p)["codeartifact"]
+	if tagger == nil {
+		t.Fatal("no codeartifact tagger registered")
+	}
+
+	if err = tagger.TagByARN(ctx, repo.Arn, map[string]string{"via": "rgt"}); err != nil {
+		t.Fatal(err)
+	}
+
+	tags, err := ca.ListTagsForResource(ctx, repo.Arn)
+	if err != nil || tags["via"] != "rgt" {
+		t.Fatalf("tags after RGT tagging = %v err=%v", tags, err)
+	}
+
+	if err = tagger.UntagByARN(ctx, repo.Arn, []string{"via"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestCodeArtifactDiscoveryReadsEveryPage: discovery must follow the next token.
+// One page is 1000 items, so 1001 repositories and 1001 package groups each need
+// a second page; before, the rest were dropped silently. (Domains are capped at
+// 10 per account, so they never need a second page.)
+func TestCodeArtifactDiscoveryReadsEveryPage(t *testing.T) {
+	ctx := context.Background()
+	p := New()
+	ca := p.CodeArtifact
+
+	const n = pageLimit + 1
+
+	// A domain holds at most 1000 repositories; repository discovery lists the
+	// whole account, so spread them over two domains.
+	for _, name := range []string{"dom0000", "dom0001"} {
+		if _, err := ca.CreateDomain(ctx, &cadriver.CreateDomainInput{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for i := range n {
+		in := &cadriver.CreateRepositoryInput{Domain: fmt.Sprintf("dom%04d", i%2), Repository: fmt.Sprintf("repo%04d", i)}
+		if _, err := ca.CreateRepository(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+
+		group := &cadriver.CreatePackageGroupInput{Domain: cadriver.DomainRef{Domain: "dom0000"}, Pattern: fmt.Sprintf("/npm/ns/p%04d$", i)}
+		if _, err := ca.CreatePackageGroup(ctx, group); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rows, err := taggedDiscovery{p}.discoverCodeArtifact(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]int{}
+	for _, r := range rows {
+		got[r.Type]++
+	}
+
+	if got["domain"] != 2 {
+		t.Errorf("domain rows = %d, want 2", got["domain"])
+	}
+
+	for _, typ := range []string{"repository", "package-group"} {
+		if got[typ] != n {
+			t.Errorf("%s rows = %d, want %d", typ, got[typ], n)
+		}
 	}
 }
