@@ -349,11 +349,14 @@ func (d taggedDiscovery) discoverACM(ctx context.Context) ([]resourcediscovery.D
 }
 
 // discoverCodeArtifact lists CodeArtifact domains, repositories and package
-// groups. Each carries its tags in the same store the tagger mutates.
+// groups, following every page. Each carries its tags in the same store the
+// tagger mutates.
 func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
 	ca := d.p.CodeArtifact
 
-	domains, _, err := ca.ListDomains(ctx, cadriver.Page{MaxResults: pageLimit})
+	domains, err := allPages(func(token string) ([]*cadriver.Domain, string, error) {
+		return ca.ListDomains(ctx, cadriver.Page{NextToken: token, MaxResults: pageLimit})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -365,7 +368,9 @@ func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcedi
 		return nil, err
 	}
 
-	repos, _, err := ca.ListRepositories(ctx, "", cadriver.Page{MaxResults: pageLimit})
+	repos, err := allPages(func(token string) ([]*cadriver.Repository, string, error) {
+		return ca.ListRepositories(ctx, "", cadriver.Page{NextToken: token, MaxResults: pageLimit})
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +385,11 @@ func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcedi
 	out = append(out, rows...)
 
 	for _, dom := range domains {
-		groups, _, gerr := ca.ListPackageGroups(ctx, cadriver.DomainRef{Domain: dom.Name}, "", cadriver.Page{MaxResults: pageLimit})
+		ref := cadriver.DomainRef{Domain: dom.Name}
+
+		groups, gerr := allPages(func(token string) ([]*cadriver.PackageGroup, string, error) {
+			return ca.ListPackageGroups(ctx, ref, "", cadriver.Page{NextToken: token, MaxResults: pageLimit})
+		})
 		if gerr != nil {
 			return nil, gerr
 		}

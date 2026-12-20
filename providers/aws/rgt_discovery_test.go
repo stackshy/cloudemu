@@ -3,6 +3,7 @@ package aws
 import (
 	"context"
 	"errors"
+	"fmt"
 	cadriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 	"strings"
 	"sync"
@@ -667,5 +668,57 @@ func TestCodeArtifactDiscoveryAndTagging(t *testing.T) {
 
 	if err = tagger.UntagByARN(ctx, repo.Arn, []string{"via"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestCodeArtifactDiscoveryReadsEveryPage: discovery must follow the next token.
+// One page is 1000 items, so 1001 repositories and 1001 package groups each need
+// a second page; before, the rest were dropped silently. (Domains are capped at
+// 10 per account, so they never need a second page.)
+func TestCodeArtifactDiscoveryReadsEveryPage(t *testing.T) {
+	ctx := context.Background()
+	p := New()
+	ca := p.CodeArtifact
+
+	const n = pageLimit + 1
+
+	// A domain holds at most 1000 repositories; repository discovery lists the
+	// whole account, so spread them over two domains.
+	for _, name := range []string{"dom0000", "dom0001"} {
+		if _, err := ca.CreateDomain(ctx, &cadriver.CreateDomainInput{Name: name}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for i := range n {
+		in := &cadriver.CreateRepositoryInput{Domain: fmt.Sprintf("dom%04d", i%2), Repository: fmt.Sprintf("repo%04d", i)}
+		if _, err := ca.CreateRepository(ctx, in); err != nil {
+			t.Fatal(err)
+		}
+
+		group := &cadriver.CreatePackageGroupInput{Domain: cadriver.DomainRef{Domain: "dom0000"}, Pattern: fmt.Sprintf("/npm/ns/p%04d$", i)}
+		if _, err := ca.CreatePackageGroup(ctx, group); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	rows, err := taggedDiscovery{p}.discoverCodeArtifact(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := map[string]int{}
+	for _, r := range rows {
+		got[r.Type]++
+	}
+
+	if got["domain"] != 2 {
+		t.Errorf("domain rows = %d, want 2", got["domain"])
+	}
+
+	for _, typ := range []string{"repository", "package-group"} {
+		if got[typ] != n {
+			t.Errorf("%s rows = %d, want %d", typ, got[typ], n)
+		}
 	}
 }

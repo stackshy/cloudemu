@@ -186,3 +186,34 @@ func TestRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) {
 		t.Fatalf("bytes after republish = %q", got.Content)
 	}
 }
+
+// The same repair through an --unfinished republish: before, a matching asset on
+// an Unfinished version returned noop before the bytes were written, so only a
+// final publish restored them. The version must stay Unfinished.
+func TestUnfinishedRepublishAfterMetadataOnlyRestoreRestoresBytes(t *testing.T) {
+	src := richState(t)
+	ctx := context.Background()
+
+	data, err := src.Snapshot(ctx, false)
+	requireNoError(t, err)
+
+	dst := newMock()
+	requireNoError(t, dst.Restore(ctx, data))
+
+	ref := pkgRef("repo", "pkg")
+	publishAsset(t, dst, ref, "2", "g.bin", []byte("unfinished"), true)
+
+	got, err := dst.GetPackageVersionAsset(ctx, ref, "2", "g.bin", "")
+	requireNoError(t, err)
+
+	if string(got.Content) != "unfinished" {
+		t.Fatalf("bytes after --unfinished republish = %q", got.Content)
+	}
+
+	desc, err := dst.DescribePackageVersion(ctx, ref, "2")
+	requireNoError(t, err)
+
+	if desc.Status != driver.VersionStatusUnfinished {
+		t.Fatalf("status after --unfinished republish = %q, want %q", desc.Status, driver.VersionStatusUnfinished)
+	}
+}

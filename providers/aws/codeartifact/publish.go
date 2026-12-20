@@ -162,7 +162,10 @@ func checkAssetAddableLocked(v *versionRecord, in *driver.PublishInput) (noop bo
 		return false, conflict(driver.ResourceTypeAsset, in.AssetName, "Asset %s already exists with different content", in.AssetName)
 	}
 
-	return in.Unfinished, nil
+	// A matching --unfinished republish changes nothing, unless the asset came
+	// from a metadata-only snapshot and has no bytes: then addAssetLocked must
+	// write them back.
+	return in.Unfinished && cur.Stored, nil
 }
 
 // addAssetLocked adds the published asset to the package's version, creating the
@@ -190,21 +193,12 @@ func (m *Mock) addAssetLocked(repo *driver.Repository, p *packageRecord, in *dri
 		p.Versions[in.Version] = v
 	}
 
-	added := 0
+	added := putAssetLocked(v, in)
 
-	cur, present := v.Assets[in.AssetName]
-
-	// An asset restored from a metadata-only snapshot has no bytes. Writing the
-	// content again is safe: checkAssetAddableLocked already matched the sha256.
-	if !present || !cur.Stored {
-		if !present {
-			added = 1
-		}
-
-		v.Assets[in.AssetName] = &assetRecord{
-			Name: in.AssetName, Size: int64(len(in.Content)), Hashes: assetHashes(in.Content),
-			Content: append([]byte(nil), in.Content...), Stored: true,
-		}
+	// A matching --unfinished republish that only put back missing bytes is still
+	// a no-op for the version: no new asset, no status change, so no event.
+	if exists && added == 0 && in.Unfinished {
+		return v, nil, nil
 	}
 
 	statusChanged := !exists
@@ -220,4 +214,26 @@ func (m *Mock) addAssetLocked(repo *driver.Repository, p *packageRecord, in *dri
 	ev := m.newVersionEventLocked(repo, p, v, operation, versionChanges{AssetsAdded: added, StatusChanged: statusChanged})
 
 	return v, &ev, nil
+}
+
+// putAssetLocked stores the published asset in the version when it is new, or
+// when it was restored from a metadata-only snapshot and has no bytes. Writing
+// the content again is safe: checkAssetAddableLocked already matched the
+// sha256. It returns the number of assets added (0 or 1). The caller holds mu.
+func putAssetLocked(v *versionRecord, in *driver.PublishInput) int {
+	cur, present := v.Assets[in.AssetName]
+	if present && cur.Stored {
+		return 0
+	}
+
+	v.Assets[in.AssetName] = &assetRecord{
+		Name: in.AssetName, Size: int64(len(in.Content)), Hashes: assetHashes(in.Content),
+		Content: append([]byte(nil), in.Content...), Stored: true,
+	}
+
+	if present {
+		return 0
+	}
+
+	return 1
 }
