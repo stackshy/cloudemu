@@ -112,27 +112,27 @@ func TestHMACKeyListFiltersByProjectAndAccount(t *testing.T) {
 func TestBucketIAMConfigRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
-	enabled, locked, pap, err := m.BucketIAMConfigGCS(ctx, "b1")
+	enabled, locked, pap, err := m.BucketIAMConfigGCS(ctx, "bucket1")
 	require.NoError(t, err)
 	assert.False(t, enabled)
 	assert.Empty(t, locked)
 	assert.Empty(t, pap)
 
 	on := true
-	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "b1", &on, "enforced"))
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bucket1", &on, "enforced"))
 
-	enabled, locked, pap, err = m.BucketIAMConfigGCS(ctx, "b1")
+	enabled, locked, pap, err = m.BucketIAMConfigGCS(ctx, "bucket1")
 	require.NoError(t, err)
 	assert.True(t, enabled)
 	assert.NotEmpty(t, locked)
 	assert.Equal(t, "enforced", pap)
 
 	off := false
-	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "b1", &off, ""))
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bucket1", &off, ""))
 
-	enabled, locked, pap, err = m.BucketIAMConfigGCS(ctx, "b1")
+	enabled, locked, pap, err = m.BucketIAMConfigGCS(ctx, "bucket1")
 	require.NoError(t, err)
 	assert.False(t, enabled)
 	assert.Empty(t, locked)
@@ -189,9 +189,9 @@ func TestHMACKeySurvivesSnapshot(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 	on := true
-	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "b1", &on, "enforced"))
+	require.NoError(t, m.SetBucketIAMConfigGCS(ctx, "bucket1", &on, "enforced"))
 
 	metaRaw, _, err := m.CreateHMACKeyGCS(ctx, testProject, testSA)
 	require.NoError(t, err)
@@ -207,7 +207,7 @@ func TestHMACKeySurvivesSnapshot(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, accessID, decodeHMACMeta(t, gotRaw).AccessID)
 
-	enabled, locked, pap, err := restored.BucketIAMConfigGCS(ctx, "b1")
+	enabled, locked, pap, err := restored.BucketIAMConfigGCS(ctx, "bucket1")
 	require.NoError(t, err)
 	assert.True(t, enabled)
 	assert.NotEmpty(t, locked)
