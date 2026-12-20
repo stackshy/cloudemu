@@ -37,6 +37,9 @@ type (
 		DescribePullThroughCacheRules(
 			ctx context.Context, prefixes []string,
 		) (rules []crdriver.PullThroughCacheRule, registryID string, err error)
+		ValidatePullThroughCacheRule(
+			ctx context.Context, prefix string,
+		) (rule crdriver.PullThroughCacheRule, isValid bool, err error)
 		DeletePullThroughCacheRule(ctx context.Context, prefix string) (crdriver.PullThroughCacheRule, error)
 	}
 
@@ -107,6 +110,8 @@ func (h *Handler) routePullThrough(w http.ResponseWriter, r *http.Request, op st
 		h.updatePullThroughCacheRule(w, r)
 	case "DescribePullThroughCacheRules":
 		h.describePullThroughCacheRules(w, r)
+	case "ValidatePullThroughCacheRule":
+		h.validatePullThroughCacheRule(w, r)
 	case "DeletePullThroughCacheRule":
 		h.deletePullThroughCacheRule(w, r)
 	default:

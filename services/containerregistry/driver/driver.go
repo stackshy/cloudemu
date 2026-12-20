@@ -192,8 +192,13 @@ type PullThroughCacheRule struct {
 	UpstreamRegistryURL string
 	UpstreamRegistry    string
 	CredentialARN       string
-	CustomRoleARN       string
-	// UpstreamRepositoryPrefix is the namespace prefix applied to upstream repository paths.
+	// CustomRoleARN is the optional IAM role ARN Amazon ECR assumes to reach the
+	// upstream registry (AWS customRoleArn). Empty when the rule uses the
+	// service-linked role.
+	CustomRoleARN string
+	// UpstreamRepositoryPrefix is the optional upstream namespace the rule
+	// matches (AWS upstreamRepositoryPrefix). Empty means the caller omitted it;
+	// Amazon ECR then matches as ROOT without echoing ROOT for non-ECR upstreams.
 	UpstreamRepositoryPrefix string
 	RegistryID               string
 	CreatedAt                string

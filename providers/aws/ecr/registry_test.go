@@ -3,6 +3,7 @@ package ecr
 import (
 	"context"
 	stderrors "errors"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -116,6 +117,94 @@ func TestPullThroughCacheRuleLifecycle(t *testing.T) {
 	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
 }
 
+func TestPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	const role = "arn:aws:iam::123456789012:role/ptc"
+
+	created, err := m.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
+		ECRRepositoryPrefix:      "ecr-public",
+		UpstreamRegistryURL:      "public.ecr.aws",
+		CustomRoleARN:            role,
+		UpstreamRepositoryPrefix: "library",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, role, created.CustomRoleARN)
+	assert.Equal(t, "library", created.UpstreamRepositoryPrefix)
+
+	rules, _, err := m.DescribePullThroughCacheRules(ctx, []string{"ecr-public"})
+	require.NoError(t, err)
+	require.Len(t, rules, 1)
+	assert.Equal(t, role, rules[0].CustomRoleARN)
+	assert.Equal(t, "library", rules[0].UpstreamRepositoryPrefix)
+
+	credARN := "arn:aws:secretsmanager:us-east-1:123456789012:secret:x"
+	updated, err := m.UpdatePullThroughCacheRule(ctx, "ecr-public", &credARN, nil)
+	require.NoError(t, err)
+	assert.Equal(t, role, updated.CustomRoleARN)
+	assert.Equal(t, "library", updated.UpstreamRepositoryPrefix)
+	assert.Equal(t, credARN, updated.CredentialARN)
+
+	newRole := "arn:aws:iam::123456789012:role/ptc-2"
+	updated, err = m.UpdatePullThroughCacheRule(ctx, "ecr-public", nil, &newRole)
+	require.NoError(t, err)
+	assert.Equal(t, newRole, updated.CustomRoleARN)
+	assert.Equal(t, credARN, updated.CredentialARN)
+	assert.Equal(t, "library", updated.UpstreamRepositoryPrefix)
+
+	validated, ok, err := m.ValidatePullThroughCacheRule(ctx, "ecr-public")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, newRole, validated.CustomRoleARN)
+	assert.Equal(t, "library", validated.UpstreamRepositoryPrefix)
+
+	empty := ""
+	cleared, err := m.UpdatePullThroughCacheRule(ctx, "ecr-public", nil, &empty)
+	require.NoError(t, err)
+	assert.Empty(t, cleared.CustomRoleARN)
+	assert.Equal(t, "library", cleared.UpstreamRepositoryPrefix)
+}
+
+func TestPullThroughCacheRuleFieldValidation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
+		ECRRepositoryPrefix: "ECR-PUBLIC", UpstreamRegistryURL: "public.ecr.aws",
+	})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	_, err = m.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
+		ECRRepositoryPrefix: "ecr-public", UpstreamRegistryURL: "public.ecr.aws",
+		UpstreamRepositoryPrefix: "X",
+	})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	_, err = m.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
+		ECRRepositoryPrefix: "ecr-public", UpstreamRegistryURL: "public.ecr.aws",
+		CustomRoleARN: strings.Repeat("a", maxCustomRoleARNLen+1),
+	})
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	_, err = m.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
+		ECRRepositoryPrefix: "ROOT", UpstreamRegistryURL: "public.ecr.aws",
+		UpstreamRepositoryPrefix: "ROOT",
+	})
+	require.NoError(t, err)
+
+	_, _, err = m.ValidatePullThroughCacheRule(ctx, "missing")
+	require.Error(t, err)
+	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
+
+	_, _, err = m.ValidatePullThroughCacheRule(ctx, "")
+	require.Error(t, err)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
 func TestRegistryScanningConfiguration(t *testing.T) {
 	ctx := context.Background()
 	m, _ := newTestMock()
@@ -180,6 +269,7 @@ func TestSnapshotRoundTripRegistryState(t *testing.T) {
 
 	_, err = src.CreatePullThroughCacheRule(ctx, &driver.PullThroughCacheRule{
 		ECRRepositoryPrefix: "ecr-public", UpstreamRegistryURL: "public.ecr.aws",
+		CustomRoleARN: "arn:aws:iam::123456789012:role/ptc", UpstreamRepositoryPrefix: "library",
 	})
 	require.NoError(t, err)
 
@@ -203,6 +293,8 @@ func TestSnapshotRoundTripRegistryState(t *testing.T) {
 	rules, _, err := dst.DescribePullThroughCacheRules(ctx, nil)
 	require.NoError(t, err)
 	require.Len(t, rules, 1)
+	assert.Equal(t, "arn:aws:iam::123456789012:role/ptc", rules[0].CustomRoleARN)
+	assert.Equal(t, "library", rules[0].UpstreamRepositoryPrefix)
 
 	_, scan, err := dst.GetRegistryScanningConfiguration(ctx)
 	require.NoError(t, err)
