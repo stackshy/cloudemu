@@ -31,9 +31,12 @@ func (h *Handler) MoveTree(mv scope.Move) {
 
 		delete(h.scopedSubs, key)
 
-		rec.scope = to
-		rec.subscription, rec.resourceGroup = scopeContainers(to)
-		moved = append(moved, rec)
+		// A copy, not an edit in place: a GET or list reads a record it took
+		// from the map after letting go of h.mu.
+		cp := *rec
+		cp.scope = to
+		cp.subscription, cp.resourceGroup = scopeContainers(to)
+		moved = append(moved, &cp)
 	}
 
 	for _, rec := range moved {

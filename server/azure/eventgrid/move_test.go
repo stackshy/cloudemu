@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -74,5 +75,47 @@ func TestMoveTreeIgnoresOtherResources(t *testing.T) {
 
 	if _, ok := h.scopedSubs[scopedSubKey(mtAcct, "es")]; !ok || len(h.scopedSubs) != 1 {
 		t.Fatalf("subscriptions changed: %v", h.scopedSubs)
+	}
+}
+
+// TestMoveTreeRacesReads: moves run back and forth while the subscription is
+// read and listed at both ids; under -race this proves a move never writes a
+// record a reader may still hold.
+func TestMoveTreeRacesReads(t *testing.T) {
+	const (
+		dst    = "/subscriptions/s1/resourceGroups/dst"
+		dstAcc = dst + "/providers/Microsoft.Storage/storageAccounts/a1"
+		esPath = "/providers/Microsoft.EventGrid/eventSubscriptions"
+	)
+
+	h := mtHandler(mtAcct)
+	there := scope.Move{ResourceID: mtAcct, OldRoot: mtGroup, NewRoot: dst}
+	back := scope.Move{ResourceID: dstAcc, OldRoot: dst, NewRoot: mtGroup}
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for range 300 {
+			for _, acc := range []string{mtAcct, dstAcc} {
+				sp, _ := parseScopedEventSubscription(acc + esPath + "/es")
+				h.getScopedEventSubscription(httptest.NewRecorder(), &sp)
+
+				sp.name = ""
+				h.listScopedEventSubscriptions(httptest.NewRecorder(), &sp)
+			}
+		}
+	}()
+
+	for range 300 {
+		h.MoveTree(there)
+		h.MoveTree(back)
+	}
+
+	<-done
+
+	if _, ok := h.scopedSubs[scopedSubKey(mtAcct, "es")]; !ok || len(h.scopedSubs) != 1 {
+		t.Fatalf("subscription lost: %v", h.scopedSubs)
 	}
 }
