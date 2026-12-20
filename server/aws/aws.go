@@ -661,9 +661,11 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// {manifests,blobs,tags/list} paths with a valid repository name and no
 	// X-Amz-Target. It registers after the API Gateway invocation data planes (an
 	// execute-api Host carries the caller's own paths) and ahead of the API
-	// Gateway v2 control plane
-	// (/v2/apis, /v2/tags), SES v2 (/v2/email) and the S3 fallback, none of
-	// whose paths take those shapes.
+	// Gateway v2 control plane, SES v2 and the S3 fallback. A caller-chosen name
+	// can give their requests a registry shape (an SES configuration set or a
+	// stage named "manifests", an S3 key like v2/app/manifests/latest), so
+	// DataPlane.Matches declines requests signed for another service, S3
+	// virtual-hosted and execute-api Hosts, and the /v2/apis and /v2/email roots.
 	if d.ECR != nil {
 		if dp, ok := ecr.NewDataPlane(d.ECR); ok {
 			srv.Register(dp)

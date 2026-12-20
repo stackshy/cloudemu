@@ -16,7 +16,7 @@ import (
 func newDataPlane(t *testing.T) *ecr.DataPlane {
 	t.Helper()
 
-	dp, ok := ecr.NewDataPlane(cloudemu.NewAWS().ECR)
+	dp, ok := ecr.NewDataPlane(cloudemu.NewAWS(config.WithClock(config.NewFakeClock(registryNow))).ECR)
 	if !ok {
 		t.Fatal("NewDataPlane(ECR mock) = false, want the registry v2 surface")
 	}

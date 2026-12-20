@@ -433,3 +433,53 @@ func TestSnapshotPurgesExpiredUploads(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, m.uploads.Len())
 }
+
+// TestUploadStartRacesDelete runs StartLayerUpload against DeleteRepository
+// and CreateRepository of the same name. Under -race it guards the lock order
+// (registry lock, then the session store) and checks no session outlives the
+// repository instance that opened it.
+func TestUploadStartRacesDelete(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	createTestRepo(t, m, "app")
+
+	const rounds = 200
+
+	var wg sync.WaitGroup
+
+	wg.Add(2)
+
+	go func() {
+		defer wg.Done()
+
+		for range rounds {
+			_ = m.DeleteRepository(ctx, "app", true)
+			_, _ = m.CreateRepository(ctx, driver.RepositoryConfig{Name: "app"})
+		}
+	}()
+
+	go func() {
+		defer wg.Done()
+
+		data := []byte("x")
+
+		for range rounds {
+			id, err := m.StartLayerUpload(ctx, "app")
+			if err != nil {
+				continue
+			}
+
+			_, _ = m.CompleteLayerUpload(ctx, "app", id, layerDigest(data), data)
+		}
+	}()
+
+	wg.Wait()
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	live, _ := m.repos.Get("app")
+	for _, s := range m.uploads.All() {
+		assert.Same(t, live, s.repo, "a session belongs to a repository instance that no longer exists")
+	}
+}

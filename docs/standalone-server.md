@@ -371,8 +371,8 @@ types, image indexes / multi-arch), `tags/list` with `n`/`last` paging, ranged
 blob reads and `DELETE` of a manifest are supported. A request addressed to
 `<account>.dkr.ecr.<region>.amazonaws.com` is served by that region; a
 `localhost` request uses the default region. On the shared `localhost`
-endpoint, a repository whose name starts with `apis` or `email` (the first
-path component) is not reachable, because `/v2/apis` and `/v2/email` are API
+endpoint, a repository whose first path component is exactly `apis` or
+`email` (such as `apis` or `email/app`, but not `apisvc`) is not reachable, because `/v2/apis` and `/v2/email` are API
 Gateway v2 and SES v2 paths. Use another name, or reach it through the registry
 host, which needs that host to resolve to cloudemu (DNS or `/etc/hosts`) and to
 be listed in docker's `insecure-registries`. The account in a registry host is
