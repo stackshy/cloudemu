@@ -23,6 +23,7 @@ const (
 	codeResourceNotFound   = "ResourceNotFound"
 	codeGroupNotFound      = "ResourceGroupNotFound"
 	codeMethodNotAllowed   = "MethodNotAllowed"
+	codeScopeLocked        = "ScopeLocked"
 	msgGroupNotFoundPrefix = "Resource group '"
 	msgGroupNotFoundSuffix = "' could not be found."
 )
@@ -54,6 +55,22 @@ type ResourceMover interface {
 	CheckMove(ctx context.Context, id string, target MoveTarget) (owned bool, err error)
 	// MoveResource re-scopes id into target. CheckMove has already accepted it.
 	MoveResource(ctx context.Context, id string, target MoveTarget) error
+}
+
+// LockChecker reports whether a management lock blocks method on
+// resourcePath. *locks.Handler implements it.
+type LockChecker interface {
+	Enforce(resourcePath, method string) (lockedScope, level string, blocked bool)
+}
+
+// SetLockChecker wires the management locks a move honors beyond the source
+// group, which the server's lock gate already covers: a read-only lock on the
+// target group or on a listed resource blocks the move, as it does in Azure.
+func (h *Handler) SetLockChecker(locks LockChecker) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.locks = locks
 }
 
 // CollectMovers returns every handler in handlers that implements
@@ -160,8 +177,12 @@ func (h *Handler) planMove(ctx context.Context, sub, group string, req *moveRequ
 	}
 
 	h.mu.RLock()
-	movers := h.movers
+	movers, locks := h.movers, h.locks
 	h.mu.RUnlock()
+
+	if merr := checkMoveLocks(locks, req.TargetResourceGroup, req.Resources); merr != nil {
+		return nil, merr
+	}
 
 	plan := make([]plannedMove, 0, len(req.Resources))
 
@@ -213,17 +234,17 @@ func checkMoveIDs(sub, group string, ids []string) *moveError {
 	seen := make(map[string]bool, len(ids))
 
 	for _, id := range ids {
-		rp, ok := azurearm.ParsePath(id)
-		if !ok || rp.Provider == "" || rp.ResourceName == "" {
+		rid, ok := parseResourceID(id)
+		if !ok {
 			return invalidMove("'" + id + "' is not a valid resource id.")
 		}
 
-		if !strings.EqualFold(rp.Subscription, sub) || !strings.EqualFold(rp.ResourceGroup, group) {
+		if !strings.EqualFold(rid.subscription, sub) || !strings.EqualFold(rid.group, group) {
 			return invalidMove("The resource '" + id + "' is not in the source resource group '" + group +
 				"'. The resources being moved must all be in the same source resource group.")
 		}
 
-		if rp.Depth > 1 {
+		if rid.child {
 			return invalidMove("The resource '" + id + "' is a child resource. Only top-level resources can be " +
 				"moved; child resources move with their parent.")
 		}
@@ -234,6 +255,29 @@ func checkMoveIDs(sub, group string, ids []string) *moveError {
 		}
 
 		seen[key] = true
+	}
+
+	return nil
+}
+
+// checkMoveLocks rejects a move when a lock that blocks writes covers the
+// target group or a listed resource. A move writes into the target group and
+// rewrites each resource, so a read-only lock on either blocks it, while a
+// delete lock does not.
+func checkMoveLocks(locks LockChecker, target string, ids []string) *moveError {
+	if locks == nil {
+		return nil
+	}
+
+	for _, scope := range append([]string{target}, ids...) {
+		lockedScope, _, blocked := locks.Enforce(scope, http.MethodPut)
+		if blocked {
+			return &moveError{
+				status: http.StatusConflict, code: codeScopeLocked,
+				msg: "The scope '" + scope + "' cannot perform 'write' operation because the following scope(s) are " +
+					"locked: '" + lockedScope + "'. Please remove the lock and try again.",
+			}
+		}
 	}
 
 	return nil
@@ -319,19 +363,62 @@ func runMove(ctx context.Context, plan []plannedMove) error {
 	return nil
 }
 
+// Segment counts of the ids a move request carries.
+const (
+	partsTopLevel = 8 // /subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}
+	partsPair     = 2 // a child resource adds {type}/{name} pairs
+)
+
+// resourceID is the part of a resource id a move checks.
+type resourceID struct {
+	subscription string
+	group        string
+	// child is true for a resource nested under another one.
+	child bool
+}
+
+// parseResourceID parses a resource-group-scoped resource id
+// "/subscriptions/{sub}/resourceGroups/{rg}/providers/{ns}/{type}/{name}",
+// optionally followed by child {type}/{name} pairs. Keywords match
+// case-insensitively, as ARM resolves them.
+func parseResourceID(id string) (resourceID, bool) {
+	parts := strings.Split(strings.Trim(id, "/"), "/")
+	if len(parts) < partsTopLevel || (len(parts)-partsTopLevel)%partsPair != 0 {
+		return resourceID{}, false
+	}
+
+	if !groupPrefix(parts) || !strings.EqualFold(parts[4], "providers") || hasEmpty(parts) {
+		return resourceID{}, false
+	}
+
+	return resourceID{subscription: parts[1], group: parts[3], child: len(parts) > partsTopLevel}, true
+}
+
 // parseGroupID parses "/subscriptions/{sub}/resourceGroups/{name}".
 func parseGroupID(id string) (MoveTarget, bool) {
-	rp, ok := azurearm.ParsePath(id)
-	if !ok || rp.ResourceGroup == "" || rp.Provider != "" {
-		return MoveTarget{}, false
-	}
-
 	parts := strings.Split(strings.Trim(id, "/"), "/")
-	if len(parts) != partsGroup {
+	if len(parts) != partsGroup || !groupPrefix(parts) || hasEmpty(parts) {
 		return MoveTarget{}, false
 	}
 
-	return MoveTarget{Subscription: rp.Subscription, ResourceGroup: rp.ResourceGroup}, true
+	return MoveTarget{Subscription: parts[1], ResourceGroup: parts[3]}, true
+}
+
+// groupPrefix reports whether parts open with subscriptions/{sub}/resourceGroups/{rg}.
+func groupPrefix(parts []string) bool {
+	return len(parts) >= partsGroup && strings.EqualFold(parts[0], "subscriptions") &&
+		strings.EqualFold(parts[2], "resourceGroups")
+}
+
+// hasEmpty reports whether any segment is empty, as in "a//b".
+func hasEmpty(parts []string) bool {
+	for _, p := range parts {
+		if p == "" {
+			return true
+		}
+	}
+
+	return false
 }
 
 func invalidMove(msg string) *moveError {

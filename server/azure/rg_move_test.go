@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -185,6 +186,136 @@ func TestMoveResourcesRejectsInvalidRequests(t *testing.T) {
 	c.wantStatus(http.MethodGet, idA, http.StatusOK)
 	c.wantStatus(http.MethodGet, rgPath("mva")+mvVNet+"vn1", http.StatusOK)
 	c.wantStatus(http.MethodGet, rgPath("mva")+"/moveResources", http.StatusMethodNotAllowed)
+}
+
+// TestMoveResourcesStorageAccountKeepsItsData: a moved account keeps its
+// containers and access keys, answers under the new group's listings and
+// leaves the old group's.
+func TestMoveResourcesStorageAccountKeepsItsData(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("stsrc"), mvLocation)
+	c.mustPut(rgPath("stdst"), mvLocation)
+
+	acct := rgPath("stsrc") + mvStorage + "mvdata1"
+	c.mustPut(acct, mvAcctBody)
+	c.mustPut(acct+"/blobServices/default/containers/ctr1", `{}`)
+
+	_, keysBefore := c.do(http.MethodPost, acct+"/listKeys", "")
+
+	if code, out := c.do(http.MethodPost, rgPath("stsrc")+"/moveResources", moveBody(rgPath("stdst"), acct)); code != http.StatusAccepted {
+		t.Fatalf("moveResources: status %d (%v)", code, out)
+	}
+
+	moved := rgPath("stdst") + mvStorage + "mvdata1"
+
+	c.wantStatus(http.MethodGet, moved+"/blobServices/default/containers/ctr1", http.StatusOK)
+
+	code, keysAfter := c.do(http.MethodPost, moved+"/listKeys", "")
+	if code != http.StatusOK || !reflect.DeepEqual(keysAfter, keysBefore) {
+		t.Errorf("listKeys after move: %d %v, want %v", code, keysAfter, keysBefore)
+	}
+
+	listed := func(rg string) bool {
+		_, out := c.do(http.MethodGet, rgPath(rg)+"/providers/Microsoft.Storage/storageAccounts", "")
+		vals, _ := out["value"].([]any)
+
+		for _, v := range vals {
+			if m, _ := v.(map[string]any); m["name"] == "mvdata1" {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	if listed("stsrc") || !listed("stdst") {
+		t.Errorf("account listed in source=%v target=%v, want false/true", listed("stsrc"), listed("stdst"))
+	}
+}
+
+// TestMoveResourcesUpdatesGroupListingAndMovesBack: the generic resources
+// listing follows the move, and a second move brings the resource back.
+func TestMoveResourcesUpdatesGroupListingAndMovesBack(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("lsa"), mvLocation)
+	c.mustPut(rgPath("lsb"), mvLocation)
+
+	idPath := rgPath("lsa") + mvIdentity + "roundtrip"
+	c.mustPut(idPath, mvLocation)
+
+	names := func(rg string) string {
+		_, out := c.do(http.MethodGet, rgPath(rg)+"/resources", "")
+		vals, _ := out["value"].([]any)
+
+		var got []string
+
+		for _, v := range vals {
+			m, _ := v.(map[string]any)
+			n, _ := m["name"].(string)
+			got = append(got, n)
+		}
+
+		return strings.Join(got, ",")
+	}
+
+	if code, out := c.do(http.MethodPost, rgPath("lsa")+"/moveResources", moveBody(rgPath("lsb"), idPath)); code != http.StatusAccepted {
+		t.Fatalf("move: %d %v", code, out)
+	}
+
+	if names("lsa") != "" || names("lsb") != "roundtrip" {
+		t.Errorf("after move: lsa=[%s] lsb=[%s]", names("lsa"), names("lsb"))
+	}
+
+	back := rgPath("lsb") + mvIdentity + "roundtrip"
+	if code, out := c.do(http.MethodPost, rgPath("lsb")+"/moveResources", moveBody(rgPath("lsa"), back)); code != http.StatusAccepted {
+		t.Fatalf("move back: %d %v", code, out)
+	}
+
+	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, back, http.StatusNotFound)
+}
+
+// TestMoveResourcesHonorsReadOnlyLocks: a read-only lock on the source group,
+// the target group or the resource blocks the move; a delete lock does not.
+func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
+	c := newCasClient(t)
+
+	for _, rg := range []string{"lksrc", "lkdst", "lkfree"} {
+		c.mustPut(rgPath(rg), mvLocation)
+	}
+
+	idPath := rgPath("lksrc") + mvIdentity + "locked"
+	c.mustPut(idPath, mvLocation)
+
+	lock := func(scope, name, level string) string {
+		p := scope + "/providers/Microsoft.Authorization/locks/" + name
+		c.mustPut(p+"?api-version=2016-09-01", `{"properties":{"level":"`+level+`"}}`)
+
+		return p + "?api-version=2016-09-01"
+	}
+
+	for _, tc := range []struct{ name, scope, target string }{
+		{"source group", rgPath("lksrc"), rgPath("lkdst")},
+		{"target group", rgPath("lkdst"), rgPath("lkdst")},
+		{"resource", idPath, rgPath("lkfree")},
+	} {
+		lp := lock(tc.scope, "ro", "ReadOnly")
+
+		code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(tc.target, idPath))
+		if code != http.StatusConflict || errCode(out) != "ScopeLocked" {
+			t.Errorf("read-only lock on %s: %d %v, want 409 ScopeLocked", tc.name, code, out)
+		}
+
+		c.do(http.MethodDelete, lp, "")
+	}
+
+	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+
+	lock(idPath, "nodelete", "CanNotDelete")
+
+	if code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(rgPath("lkdst"), idPath)); code != http.StatusAccepted {
+		t.Fatalf("move with a delete lock: %d %v", code, out)
+	}
 }
 
 // TestMoveResourcesSDK drives both actions through the real armresources

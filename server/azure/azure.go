@@ -1329,6 +1329,7 @@ func New(d Drivers) http.Handler {
 	// The same handler list backs moveResources: every handler that implements
 	// ResourceMover can re-scope its resources into another group.
 	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
+	rgHandler.SetLockChecker(locksHandler)
 
 	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
 

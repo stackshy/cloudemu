@@ -137,6 +137,9 @@ type Handler struct {
 	// movers re-scope the resources a moveResources request lists into the
 	// target group.
 	movers []ResourceMover
+	// locks are the management locks a move checks on its target group and
+	// resources. Nil checks none.
+	locks LockChecker
 	// moveMu serializes move requests, so a move's check and re-scope see the
 	// same inventory.
 	moveMu sync.RWMutex
@@ -175,13 +178,13 @@ func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 type routeKind int
 
 const (
-	kindNone       routeKind = iota
-	kindCollection           // /subscriptions/{sub}/resourcegroups
-	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation            // /subscriptions/{sub}/operationresults/{id}
-	kindMove                 // /subscriptions/{sub}/resourcegroups/{name}/moveResources
-	kindValidateMove         // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
+	kindNone         routeKind = iota
+	kindCollection             // /subscriptions/{sub}/resourcegroups
+	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindOperation              // /subscriptions/{sub}/operationresults/{id}
+	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
