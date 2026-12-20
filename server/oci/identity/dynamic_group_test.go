@@ -221,6 +221,10 @@ func TestDynamicGroupWireEdgeCases(t *testing.T) {
 		status int
 	}{
 		{name: "update with malformed json", method: http.MethodPut, path: one, body: `{`, status: http.StatusBadRequest},
+		{
+			name: "update with a whitespace matching rule", method: http.MethodPut, path: one,
+			body: `{"matchingRule":"   "}`, status: http.StatusBadRequest,
+		},
 		{name: "post to one dynamic group", method: http.MethodPost, path: one, body: `{}`, status: http.StatusMethodNotAllowed},
 		{name: "delete the collection", method: http.MethodDelete, path: dynamicGroupsPath, status: http.StatusMethodNotAllowed},
 		{name: "put the collection", method: http.MethodPut, path: dynamicGroupsPath, body: `{}`, status: http.StatusMethodNotAllowed},

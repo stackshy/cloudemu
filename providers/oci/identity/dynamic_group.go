@@ -117,6 +117,10 @@ func (m *Mock) UpdateOCIDynamicGroup(
 		return nil, dynamicGroupNotFound(id)
 	}
 
+	if upd.MatchingRule != "" && strings.TrimSpace(upd.MatchingRule) == "" {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", dg.Name)
+	}
+
 	if upd.Description != "" {
 		dg.Description = upd.Description
 	}

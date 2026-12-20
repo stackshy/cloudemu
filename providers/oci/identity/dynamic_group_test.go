@@ -331,9 +331,18 @@ func TestGroupAndDynamicGroupNamesAreOneNamespace(t *testing.T) {
 
 func TestWhitespaceMatchingRuleIsRejected(t *testing.T) {
 	m := newMock(t)
+	ctx := t.Context()
+	dg := newDynamicGroup(t, m)
 
 	for _, rule := range []string{" ", "\t\n", "   "} {
-		_, err := m.CreateOCIDynamicGroup(t.Context(), DynamicGroupSpec{Name: fleetName, MatchingRule: rule})
-		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "%q", rule)
+		_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{Name: "other", MatchingRule: rule})
+		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "create %q", rule)
+
+		_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: rule, Description: "changed"})
+		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "update %q", rule)
 	}
+
+	got, err := m.GetOCIDynamicGroup(ctx, dg.ID)
+	require.NoError(t, err)
+	assert.Equal(t, dg, got, "a refused update changes nothing")
 }

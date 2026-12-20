@@ -185,8 +185,9 @@ func validateName(kind, name string) error {
 	return nil
 }
 
-// createPrincipal records a user or group. Names are unique per store, as they
-// are per tenancy in real OCI.
+// createPrincipal records a user or group. Names are unique per tenancy, as in
+// real OCI: a user name among users, and a group name among both user groups
+// and dynamic groups.
 func (m *Mock) createPrincipal(
 	store *memstore.Store[*principal], kind string, spec PrincipalSpec,
 ) (*PrincipalInfo, error) {
