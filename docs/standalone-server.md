@@ -554,7 +554,7 @@ cloudemu-server --all-real
 | `--functions` | `CLOUDEMU_FUNCTIONS` | `off` \| `subprocess` |
 | `--compute` | `CLOUDEMU_COMPUTE` | `off` \| `docker` |
 | `--containers` | `CLOUDEMU_CONTAINERS` | `off` \| `docker` |
-| `--storage` | `CLOUDEMU_STORAGE` | `off` \| `localfs` (object bytes on disk; see `--storage-dir`) |
+| `--storage` | `CLOUDEMU_STORAGE` | `off` \| `localfs` (object bytes on disk; see `--storage-dir`. Bucket and object metadata stay in memory, so add `--persist` to keep data across restarts) |
 | `--all-real` | (none) | shorthand: postgres + redis + subprocess + docker compute + docker containers + localfs storage |
 
 `--db`, `--cache`, `--functions` and `--storage` don't need Docker
