@@ -12,6 +12,12 @@ import (
 	"time"
 )
 
+// The account setting that turns cross-repository blob mounting on.
+const (
+	settingBlobMounting = "BLOB_MOUNTING"
+	settingEnabled      = "ENABLED"
+)
+
 // uploadPath is the Location of an upload session.
 func uploadPath(repo, id string) string { return v2Prefix + repo + uploadsMarker + id }
 
@@ -31,19 +37,40 @@ func (d *DataPlane) serveBlob(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
+	h := w.Header()
+
+	// HEAD (the layer-exists probe of every push) needs only the size.
+	if r.Method == http.MethodHead {
+		size, err := d.reg.StatBlob(r.Context(), rt.name, rt.ref)
+		if err != nil {
+			writeBackendErr(w, err)
+			return
+		}
+
+		setBlobHeaders(h, rt.ref)
+		h.Set(headerContentLength, strconv.FormatInt(size, 10))
+		w.WriteHeader(http.StatusOK)
+
+		return
+	}
+
 	data, err := d.reg.GetBlob(r.Context(), rt.name, rt.ref)
 	if err != nil {
 		writeBackendErr(w, err)
 		return
 	}
 
-	// ServeContent answers HEAD without a body and honors Range, which
-	// clients use to resume an interrupted layer download.
-	h := w.Header()
-	h.Set(headerContentType, contentTypeOctet)
-	h.Set(headerContentDigest, rt.ref)
-	h.Set(headerETag, `"`+rt.ref+`"`)
+	// ServeContent honors Range, which clients use to resume an interrupted
+	// layer download.
+	setBlobHeaders(h, rt.ref)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+// setBlobHeaders sets the headers every blob response carries.
+func setBlobHeaders(h http.Header, digest string) {
+	h.Set(headerContentType, contentTypeOctet)
+	h.Set(headerContentDigest, digest)
+	h.Set(headerETag, `"`+digest+`"`)
 }
 
 // serveUpload dispatches /v2/<name>/blobs/uploads/[<id>].
@@ -100,10 +127,17 @@ func (d *DataPlane) startUpload(w http.ResponseWriter, r *http.Request, repo str
 }
 
 // tryMount links a blob another repository holds. It reports false, leaving
-// the response unwritten, when the source does not hold the blob: the
-// distribution spec then has the registry open a normal upload instead.
+// the response unwritten, when the source does not hold the blob or the
+// registry has not turned blob mounting on: the distribution spec then has the
+// registry open a normal upload instead. Real ECR mounts only when the
+// BLOB_MOUNTING account setting is ENABLED (PutAccountSetting), and ignores the
+// mount parameters otherwise.
 func (d *DataPlane) tryMount(w http.ResponseWriter, r *http.Request, repo, from, digest string) bool {
 	if !digestPattern.MatchString(digest) || !repoNamePattern.MatchString(from) {
+		return false
+	}
+
+	if _, value, err := d.reg.GetAccountSetting(r.Context(), settingBlobMounting); err != nil || value != settingEnabled {
 		return false
 	}
 

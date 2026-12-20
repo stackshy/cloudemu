@@ -529,6 +529,7 @@ func (m *Mock) deleteImage(repository, reference string) (driver.ImageDetail, er
 	rd.images.Delete(img.detail.Digest)
 	rd.scans.Delete(img.detail.Digest)
 	rd.info.ImageCount = rd.images.Len()
+	releaseBlobs(rd, img)
 
 	return resolved, nil
 }

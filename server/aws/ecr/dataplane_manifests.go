@@ -227,6 +227,14 @@ func parseManifest(w http.ResponseWriter, contentType string, body []byte) (*man
 func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo string, doc *manifestDoc, mediaType string) bool {
 	if doc.isIndex(mediaType) {
 		for _, child := range doc.Manifests {
+			// LookupImage also resolves tags; an index names children by digest.
+			if !digestPattern.MatchString(child.Digest) {
+				writeOCIError(w, http.StatusBadRequest, codeManifestInvalid,
+					"index entry digest "+strconv.Quote(child.Digest)+" is not a sha256 digest", nil)
+
+				return false
+			}
+
 			if _, err := d.reg.LookupImage(r.Context(), repo, child.Digest); err != nil {
 				return refuseReference(w, err, child.Digest)
 			}

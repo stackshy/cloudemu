@@ -55,6 +55,7 @@ const (
 	blobsMarker         = "/blobs/"
 	uploadsMarker       = "/blobs/uploads/"
 	tagsListSuffix      = "/tags/list"
+	referrersMarker     = "/referrers/"
 	ecrServiceName      = "ecr.amazonaws.com"
 )
 
@@ -102,10 +103,12 @@ var (
 	// tagPattern is the OCI tag grammar.
 	tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
 
-	// registryHostPattern matches the ECR registry endpoint
-	// <account>.dkr.ecr[-fips].<region>.amazonaws.com[.cn]; its group is the
-	// region.
-	registryHostPattern = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$`)
+	// registryHostPattern matches the ECR registry endpoints: IPv4
+	// <account>.dkr.ecr[-fips].<region>.amazonaws.com[.cn] and dual-stack
+	// <account>.dkr-ecr[-fips].<region>.on.aws. Its first non-empty group is
+	// the region.
+	registryHostPattern = regexp.MustCompile(`^[0-9]{12}\.(?:dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?` +
+		`|dkr-ecr(?:-fips)?\.([a-z0-9-]+)\.on\.aws)$`)
 )
 
 // registryBackend is the AWS-specific registry v2 surface of the ECR provider:
@@ -119,6 +122,7 @@ type registryBackend interface {
 	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
 	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
 	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
+	GetAccountSetting(ctx context.Context, name string) (settingName, settingValue string, err error)
 	PutBlob(ctx context.Context, repository, digest string, data []byte) (int64, error)
 	StartLayerUpload(ctx context.Context, repository string) (string, error)
 	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
@@ -145,7 +149,8 @@ func NewDataPlane(reg crdriver.ContainerRegistry) (*DataPlane, bool) {
 }
 
 // RegistryHostRegion returns the region named by an ECR registry host
-// (<account>.dkr.ecr.<region>.amazonaws.com, with or without a port), or ""
+// (<account>.dkr.ecr.<region>.amazonaws.com or the dual-stack
+// <account>.dkr-ecr.<region>.on.aws, with or without a port), or ""
 // for any other host. docker sends no SigV4 credential scope, so this is the
 // only place a registry v2 request names its region.
 func RegistryHostRegion(host string) string {
@@ -159,7 +164,11 @@ func RegistryHostRegion(host string) string {
 		return ""
 	}
 
-	return m[1]
+	if m[1] != "" {
+		return m[1]
+	}
+
+	return m[2]
 }
 
 // routeKind is the registry v2 resource a path addresses.
@@ -171,6 +180,7 @@ const (
 	routeManifest
 	routeBlob
 	routeUpload
+	routeReferrers
 )
 
 // route is a parsed registry v2 path: the resource kind, the repository name,
@@ -217,6 +227,7 @@ func splitRoute(tail string) (route, bool) {
 		emptyRef bool
 	}{
 		{uploadsMarker, routeUpload, true},
+		{referrersMarker, routeReferrers, false},
 		{manifestsMarker, routeManifest, false},
 		{blobsMarker, routeBlob, false},
 	}
@@ -247,8 +258,9 @@ func splitRoute(tail string) (route, bool) {
 //   - it names a JSON-RPC operation (X-Amz-Target);
 //   - it is SigV4-signed for a service other than ecr (docker, crane and oras
 //     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
-//   - its Host is an S3 virtual-hosted bucket or an execute-api endpoint, whose
-//     paths are the caller's own keys and routes;
+//   - its Host is an S3 virtual-hosted bucket, an execute-api endpoint or a
+//     Lambda function URL (<id>.lambda-url.<region>.on.aws), whose paths are
+//     the caller's own keys and routes;
 //   - its first path segment is the root of another /v2 service (/v2/apis of
 //     API Gateway v2, /v2/email of SES v2). A repository whose name starts
 //     with one of those segments is reachable through the registry Host
@@ -284,12 +296,14 @@ const (
 	rootSESEmail       = "email"
 )
 
-// foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…)
-// and API Gateway execute-api hosts. It is deliberately broader than the S3
+// foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…),
+// API Gateway execute-api and Lambda function URL hosts: every AWS handler
+// that routes on Host. (The API Gateway invocation data planes register ahead
+// of the registry; Lambda and S3 register after it.) It is deliberately broader than the S3
 // handler's own virtual-host grammar: declining a registry request on such a
 // host costs nothing (no registry endpoint has an ".s3" label), while
 // importing the S3 handler here would couple two unrelated wire packages.
-var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.`)
+var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.|\.lambda-url\.`)
 
 // signingService is the service a request is SigV4-signed for: from a full
 // signature (header or presigned URL), else from the Authorization header's
@@ -344,6 +358,12 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		d.serveBlob(w, r, rt)
 	case routeUpload:
 		d.serveUpload(w, r, rt)
+	case routeReferrers:
+		// The referrers API (OCI 1.1) is #1711. A 404 is how the distribution
+		// spec says a registry does not support it, and clients then fall back
+		// to the referrers tag schema; answering here keeps the path from
+		// reaching the S3 fallback.
+		writeOCIError(w, http.StatusNotFound, codeUnsupported, "the referrers API is not supported", nil)
 	}
 }
 

@@ -3,6 +3,7 @@ package ecr
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -342,6 +343,61 @@ func (m *Mock) dropUploads(repository string) {
 
 	for id := range stale {
 		m.uploads.Delete(id)
+	}
+}
+
+// imageBlobRefs is the part of an image manifest that names blobs: its config
+// and its layers. An image index names other manifests, not blobs.
+type imageBlobRefs struct {
+	Config *struct {
+		Digest string `json:"digest"`
+	} `json:"config"`
+	Layers []struct {
+		Digest string `json:"digest"`
+	} `json:"layers"`
+}
+
+// blobsOf returns the digests of the blobs an image references: its manifest's
+// config and layers, and the layers recorded by PutImage.
+func blobsOf(img *imageData) map[string]bool {
+	refs := make(map[string]bool, len(img.layers)+1)
+
+	for _, l := range img.layers {
+		refs[l.Digest] = true
+	}
+
+	var doc imageBlobRefs
+	if json.Unmarshal([]byte(img.detail.Manifest), &doc) == nil {
+		if doc.Config != nil {
+			refs[doc.Config.Digest] = true
+		}
+
+		for _, l := range doc.Layers {
+			refs[l.Digest] = true
+		}
+	}
+
+	return refs
+}
+
+// releaseBlobs drops the blobs a deleted image referenced that no remaining
+// image of the repository still references, as real ECR garbage-collects
+// unreferenced layers. Blobs no image has referenced yet (a push in progress,
+// uploaded before its manifest) are kept. m.mu must be held.
+func releaseBlobs(rd *repoData, gone *imageData) {
+	candidates := blobsOf(gone)
+	if len(candidates) == 0 || rd.blobs.Len() == 0 {
+		return
+	}
+
+	for _, img := range rd.images.All() {
+		for d := range blobsOf(img) {
+			delete(candidates, d)
+		}
+	}
+
+	for d := range candidates {
+		rd.blobs.Delete(d)
 	}
 }
 

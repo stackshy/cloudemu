@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsct "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
+	awslambda "github.com/aws/aws-sdk-go-v2/service/lambda"
+	lambdatypes "github.com/aws/aws-sdk-go-v2/service/lambda/types"
 	awssesv2 "github.com/aws/aws-sdk-go-v2/service/sesv2"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -167,20 +170,29 @@ func TestRegistryV2RecordsCloudTrailEvents(t *testing.T) {
 
 	pushMinimalImage(t, ts.URL, "", "audited", "v1")
 	v2Do(t, ts.URL, http.MethodGet, "/v2/audited/manifests/v1", "", nil, nil)
+	v2Do(t, ts.URL, http.MethodHead, "/v2/audited/blobs/"+sha([]byte(`{"os":"linux"}`)), "", nil, nil)
 
 	out, err := awsct.NewFromConfig(cfg).LookupEvents(ctx, &awsct.LookupEventsInput{MaxResults: aws.Int32(50)})
 	if err != nil {
 		t.Fatalf("LookupEvents: %v", err)
 	}
 
-	got := map[string]string{}
+	type recorded struct{ source, readOnly string }
+
+	got := map[string]recorded{}
 	for _, e := range out.Events {
-		got[aws.ToString(e.EventName)] = aws.ToString(e.EventSource)
+		got[aws.ToString(e.EventName)] = recorded{aws.ToString(e.EventSource), aws.ToString(e.ReadOnly)}
 	}
 
-	for _, name := range []string{"InitiateLayerUpload", "PutImage", "BatchGetImage"} {
-		if got[name] != "ecr.amazonaws.com" {
-			t.Errorf("event %s source = %q, want ecr.amazonaws.com (events %v)", name, got[name], got)
+	// Layer checks and pulls are reads on AWS; uploads and pushes are writes.
+	want := map[string]string{
+		"InitiateLayerUpload": "false", "PutImage": "false",
+		"BatchGetImage": "true", "BatchCheckLayerAvailability": "true",
+	}
+
+	for name, readOnly := range want {
+		if got[name] != (recorded{"ecr.amazonaws.com", readOnly}) {
+			t.Errorf("event %s = %+v, want source ecr.amazonaws.com, readOnly %s (events %v)", name, got[name], readOnly, got)
 		}
 	}
 }
@@ -281,5 +293,67 @@ func TestRegistryV2LeavesOtherServicesNamesAlone(t *testing.T) {
 	if code, _, body := v2Do(t, ts.URL, http.MethodGet, "/v2/app/manifests/latest", vhost, nil, nil); code != http.StatusOK ||
 		string(body) != "payload" {
 		t.Fatalf("GetObject: %d %q", code, body)
+	}
+}
+
+// TestRegistryV2LeavesLambdaFunctionURLsAlone checks a Lambda function URL
+// request whose path takes a registry shape (/v2/, /v2/<x>/tags/list,
+// /v2/<x>/manifests/<ref>) still invokes the function: the registry handler
+// registers ahead of Lambda on the shared endpoint.
+func TestRegistryV2LeavesLambdaFunctionURLsAlone(t *testing.T) {
+	cloud := newClockedAWS()
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloud))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	lam := awslambda.NewFromConfig(regionCfg(t, ts.URL, regionEast))
+
+	if _, err := lam.CreateFunction(ctx, &awslambda.CreateFunctionInput{
+		FunctionName: aws.String("v2-paths"),
+		Runtime:      lambdatypes.RuntimeProvidedal2023,
+		Role:         aws.String("arn:aws:iam::000000000000:role/test"),
+		Handler:      aws.String("main"),
+		Code:         &lambdatypes.FunctionCode{ZipFile: []byte("package")},
+	}); err != nil {
+		t.Fatalf("CreateFunction: %v", err)
+	}
+
+	cloud.Lambda.RegisterHandler("v2-paths", func(_ context.Context, payload []byte) ([]byte, error) {
+		var ev struct {
+			RawPath string `json:"rawPath"`
+		}
+
+		_ = json.Unmarshal(payload, &ev)
+
+		return json.Marshal(map[string]any{"statusCode": http.StatusOK, "body": "lambda:" + ev.RawPath})
+	})
+
+	created, err := lam.CreateFunctionUrlConfig(ctx, &awslambda.CreateFunctionUrlConfigInput{
+		FunctionName: aws.String("v2-paths"),
+		AuthType:     lambdatypes.FunctionUrlAuthTypeNone,
+	})
+	if err != nil {
+		t.Fatalf("CreateFunctionUrlConfig: %v", err)
+	}
+
+	fnURL, err := url.Parse(aws.ToString(created.FunctionUrl))
+	if err != nil {
+		t.Fatalf("parse function URL: %v", err)
+	}
+
+	for _, req := range []struct{ method, path string }{
+		{http.MethodGet, "/v2/"},
+		{http.MethodGet, "/v2/orders/tags/list"},
+		{http.MethodPut, "/v2/users/manifests/latest"},
+		{http.MethodHead, "/v2/users/blobs/sha256:" + strings.Repeat("a", 64)},
+	} {
+		code, hdr, body := v2Do(t, ts.URL, req.method, req.path, fnURL.Host, nil, nil)
+		if hdr.Get("Docker-Distribution-API-Version") != "" {
+			t.Fatalf("%s %s on %s answered by the registry: %d %s", req.method, req.path, fnURL.Host, code, body)
+		}
+
+		if req.method != http.MethodHead && string(body) != "lambda:"+req.path {
+			t.Fatalf("%s %s on the function URL = %d %q, want the function's reply", req.method, req.path, code, body)
+		}
 	}
 }

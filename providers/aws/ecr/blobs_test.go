@@ -483,3 +483,69 @@ func TestUploadStartRacesDelete(t *testing.T) {
 		assert.Same(t, live, s.repo, "a session belongs to a repository instance that no longer exists")
 	}
 }
+
+// pushBlobImage stores the given blobs and an image manifest that references
+// them (config first), tagged tag. It returns the manifest digest.
+func pushBlobImage(t *testing.T, m *Mock, repo, tag string, config []byte, layers ...[]byte) string {
+	t.Helper()
+
+	ctx := context.Background()
+
+	_, err := m.PutBlob(ctx, repo, layerDigest(config), config)
+	require.NoError(t, err)
+
+	manifest := `{"schemaVersion":2,"config":{"digest":"` + layerDigest(config) + `"},"layers":[`
+
+	for i, l := range layers {
+		_, err := m.PutBlob(ctx, repo, layerDigest(l), l)
+		require.NoError(t, err)
+
+		if i > 0 {
+			manifest += ","
+		}
+
+		manifest += `{"digest":"` + layerDigest(l) + `"}`
+	}
+
+	img, err := m.PutImage(ctx, &driver.ImageManifest{Repository: repo, Tag: tag, Manifest: manifest + "]}"})
+	require.NoError(t, err)
+
+	return img.Digest
+}
+
+// TestDeleteImageReleasesUnreferencedBlobs checks deleting an image drops the
+// blobs only it referenced, and keeps blobs another image references and
+// blobs no image references yet (an upload whose manifest is not pushed).
+func TestDeleteImageReleasesUnreferencedBlobs(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	createTestRepo(t, m, "app")
+
+	shared, onlyOld, onlyNew := []byte("shared layer"), []byte("old layer"), []byte("new layer")
+	oldCfg, newCfg := []byte(`{"v":1}`), []byte(`{"v":2}`)
+
+	oldDigest := pushBlobImage(t, m, "app", "v1", oldCfg, shared, onlyOld)
+	pushBlobImage(t, m, "app", "v2", newCfg, shared, onlyNew)
+
+	pending := []byte("uploaded, manifest not pushed yet")
+	_, err := m.PutBlob(ctx, "app", layerDigest(pending), pending)
+	require.NoError(t, err)
+
+	// Removing one of two tags keeps the image and its blobs.
+	_, err = m.PutImage(ctx, &driver.ImageManifest{Repository: "app", Tag: "also-v1", Digest: oldDigest})
+	require.NoError(t, err)
+	require.NoError(t, m.DeleteImage(ctx, "app", "also-v1"))
+
+	missing, err := m.MissingBlobs(ctx, "app", []string{layerDigest(onlyOld), layerDigest(oldCfg)})
+	require.NoError(t, err)
+	assert.Empty(t, missing, "a tag delete that leaves the image keeps its blobs")
+
+	require.NoError(t, m.DeleteImage(ctx, "app", oldDigest))
+
+	missing, err = m.MissingBlobs(ctx, "app", []string{
+		layerDigest(onlyOld), layerDigest(oldCfg), layerDigest(shared), layerDigest(onlyNew),
+		layerDigest(newCfg), layerDigest(pending),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{layerDigest(onlyOld), layerDigest(oldCfg)}, missing)
+}

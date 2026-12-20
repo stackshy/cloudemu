@@ -357,30 +357,41 @@ show up in `DescribeImages`/`BatchGetImage` and vice versa. Docker treats
 `localhost` registries as plain HTTP, so no TLS or daemon setting is needed:
 
 ```bash
-aws ecr create-repository --repository-name app            # with AWS_ENDPOINT_URL set
-aws ecr get-login-password | docker login -u AWS --password-stdin localhost:4566
+# A push to localhost:4566 reaches cloudemu's default region (us-east-1 unless
+# you started it with another), so create the repository there.
+aws ecr create-repository --repository-name app --region us-east-1   # with AWS_ENDPOINT_URL set
+aws ecr get-login-password --region us-east-1 | docker login -u AWS --password-stdin localhost:4566
 docker tag my-image localhost:4566/app:v1
 docker push localhost:4566/app:v1
 docker pull localhost:4566/app:v1
 ```
 
-Create the repository with `CreateRepository` first, as on real ECR (a push to an
-unknown repository fails with `NAME_UNKNOWN`). Chunked, monolithic and
-cross-repository-mount uploads, manifests by tag or digest (Docker and OCI media
-types, image indexes / multi-arch), `tags/list` with `n`/`last` paging, ranged
-blob reads and `DELETE` of a manifest are supported. A request addressed to
-`<account>.dkr.ecr.<region>.amazonaws.com` is served by that region; a
-`localhost` request uses the default region. On the shared `localhost`
-endpoint, a repository whose first path component is exactly `apis` or
-`email` (such as `apis` or `email/app`, but not `apisvc`) is not reachable, because `/v2/apis` and `/v2/email` are API
-Gateway v2 and SES v2 paths. Use another name, or reach it through the registry
-host, which needs that host to resolve to cloudemu (DNS or `/etc/hosts`) and to
-be listed in docker's `insecure-registries`. The account in a registry host is
-not checked: every account's host is served by cloudemu's own account.
-Abandoned upload sessions expire after 7 days. Layer bytes are kept in memory and
-are included in a snapshot only with assets. Under `--enforce-auth` registry
-requests are refused with a 401 (docker's Basic credential is not yet
-verified).
+Create the repository with `CreateRepository` first, as on real ECR (a push to
+an unknown repository fails with `NAME_UNKNOWN`), in the region the push
+reaches: a `localhost` request uses cloudemu's default region, and a request
+addressed to `<account>.dkr.ecr.<region>.amazonaws.com` (or the dual-stack
+`<account>.dkr-ecr.<region>.on.aws`) is served by that region.
+
+Supported: chunked and monolithic uploads, manifests by tag or digest (Docker
+and OCI media types, image indexes / multi-arch), `tags/list` with `n`/`last`
+paging, ranged blob reads and `DELETE` of a manifest. Cross-repository blob
+mounts work once the `BLOB_MOUNTING` account setting is `ENABLED`
+(`aws ecr put-account-setting --name BLOB_MOUNTING --value ENABLED`), as on
+real ECR; otherwise docker uploads the layer again. Deleting an image releases
+the layers no other image in the repository uses. Layer bytes are kept in
+memory and are included in a snapshot only with assets. Abandoned upload
+sessions expire after 7 days.
+
+On the shared `localhost` endpoint, a repository whose first path component is
+exactly `apis` or `email` (such as `apis` or `email/app`, but not `apisvc`) is
+not reachable, because `/v2/apis` and `/v2/email` are API Gateway v2 and SES v2
+paths. Use another name, or reach it through the registry host, which needs
+that host to resolve to cloudemu (DNS or `/etc/hosts`) and to be listed in
+docker's `insecure-registries`. The account in a registry host is not checked:
+every account's host is served by cloudemu's own account. Under
+`--enforce-auth` registry requests are refused with a 401 (docker's Basic
+credential is not yet verified). The referrers API (`/v2/<name>/referrers/`) is
+not served yet, so clients fall back to the referrers tag schema.
 
 ### GCP (`cloud.google.com/go`)
 

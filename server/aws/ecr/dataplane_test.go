@@ -381,6 +381,8 @@ func TestRegistryV2Errors(t *testing.T) {
 		{"unknown manifest", http.MethodGet, "/v2/app/manifests/latest", nil, nil, http.StatusNotFound, "MANIFEST_UNKNOWN"},
 		{"unknown blob", http.MethodGet, "/v2/app/blobs/" + missing, nil, nil, http.StatusNotFound, "BLOB_UNKNOWN"},
 		{"bad blob digest", http.MethodGet, "/v2/app/blobs/sha256:xyz", nil, nil, http.StatusBadRequest, "DIGEST_INVALID"},
+		{"referrers API", http.MethodGet, "/v2/app/referrers/" + missing, nil, nil, http.StatusNotFound, "UNSUPPORTED"},
+		{"unknown blob HEAD", http.MethodHead, "/v2/app/blobs/" + missing, nil, nil, http.StatusNotFound, ""},
 		{"blob delete", http.MethodDelete, "/v2/app/blobs/" + missing, nil, nil, http.StatusMethodNotAllowed, "UNSUPPORTED"},
 		{"unknown upload", http.MethodPatch, "/v2/app/blobs/uploads/abc", []byte("x"), nil, http.StatusNotFound, "BLOB_UPLOAD_UNKNOWN"},
 		{
@@ -392,7 +394,13 @@ func TestRegistryV2Errors(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			wantOCIError(t, tc.name, r.do(t, tc.method, tc.path, tc.body, tc.header), tc.status, tc.code)
+			rep := r.do(t, tc.method, tc.path, tc.body, tc.header)
+			if tc.code == "" { // HEAD: no body, the status says it.
+				wantStatus(t, tc.name, rep, tc.status)
+				return
+			}
+
+			wantOCIError(t, tc.name, rep, tc.status, tc.code)
 		})
 	}
 }
@@ -500,6 +508,16 @@ func TestRegistryV2IndexAndMount(t *testing.T) {
 	config := []byte(`{"os":"linux"}`)
 	cfg := r.pushMonolithic(t, "src", config)
 
+	// Real ECR ignores the mount parameters until BLOB_MOUNTING is ENABLED.
+	off := r.do(t, http.MethodPost, "/v2/dst/blobs/uploads/?mount="+cfg+"&from=src", nil, nil)
+	wantStatus(t, "mount with blob mounting off opens an upload", off, http.StatusAccepted)
+
+	if _, err := r.client.PutAccountSetting(context.Background(), &awsecr.PutAccountSettingInput{
+		Name: aws.String("BLOB_MOUNTING"), Value: aws.String("ENABLED"),
+	}); err != nil {
+		t.Fatalf("PutAccountSetting: %v", err)
+	}
+
 	mount := r.do(t, http.MethodPost, "/v2/dst/blobs/uploads/?mount="+cfg+"&from=src", nil, nil)
 	wantStatus(t, "mount", mount, http.StatusCreated)
 
@@ -517,6 +535,14 @@ func TestRegistryV2IndexAndMount(t *testing.T) {
 
 	wantOCIError(t, "index before child", putManifest(t, r, "dst", "multi", index, ociIndexType),
 		http.StatusBadRequest, "MANIFEST_BLOB_UNKNOWN")
+
+	// A child named by tag is refused even when the tag exists.
+	wantStatus(t, "tagged image", putManifest(t, r, "dst", "latest", child, ociManifestType), http.StatusCreated)
+
+	byTag := []byte(`{"schemaVersion":2,"mediaType":"` + ociIndexType + `","manifests":[{"mediaType":"` +
+		ociManifestType + `","digest":"latest","size":` + fmt.Sprint(len(child)) + `}]}`)
+	wantOCIError(t, "index child by tag", putManifest(t, r, "dst", "bytag", byTag, ociIndexType),
+		http.StatusBadRequest, "MANIFEST_INVALID")
 
 	wantStatus(t, "child", putManifest(t, r, "dst", childDigest, child, ociManifestType), http.StatusCreated)
 	wantStatus(t, "index", putManifest(t, r, "dst", "multi", index, ociIndexType), http.StatusCreated)
