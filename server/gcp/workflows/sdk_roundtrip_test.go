@@ -2,6 +2,7 @@ package workflows_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
 	"testing"
 
@@ -182,6 +183,113 @@ func TestSDKRevisionBump(t *testing.T) {
 
 	if afterSrc2.RevisionId != afterSrc.RevisionId {
 		t.Fatalf("new revisionId not stable: %q -> %q", afterSrc.RevisionId, afterSrc2.RevisionId)
+	}
+}
+
+// TestSDKListRevisions drives the real client's :listRevisions custom method:
+// newest-first ordering, per-revision contents, pagination and 404.
+func TestSDKListRevisions(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+	parent := "projects/" + project + "/locations/us-central1"
+	name := parent + "/workflows/revs"
+
+	if _, err := svc.Projects.Locations.Workflows.Create(parent, &workflows.Workflow{
+		SourceContents: "SOURCE-A",
+		ServiceAccount: "sa@mock-project.iam.gserviceaccount.com",
+	}).WorkflowId("revs").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	base, err := svc.Projects.Locations.Workflows.Get(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get(base): %v", err)
+	}
+
+	// A description-only patch must not add a revision.
+	if _, err := svc.Projects.Locations.Workflows.Patch(name, &workflows.Workflow{Description: "updated"}).
+		UpdateMask("description").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch(description): %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Workflows.Patch(name, &workflows.Workflow{SourceContents: "SOURCE-B"}).
+		UpdateMask("sourceContents").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch(sourceContents): %v", err)
+	}
+
+	current, err := svc.Projects.Locations.Workflows.Get(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get(current): %v", err)
+	}
+
+	got, err := svc.Projects.Locations.Workflows.ListRevisions(name).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("ListRevisions: %v", err)
+	}
+
+	if len(got.Workflows) != 2 {
+		t.Fatalf("ListRevisions returned %d revisions, want 2", len(got.Workflows))
+	}
+
+	newest, oldest := got.Workflows[0], got.Workflows[1]
+
+	if newest.Name != name || oldest.Name != name {
+		t.Fatalf("revision names = [%q %q], want %q", newest.Name, oldest.Name, name)
+	}
+
+	if newest.RevisionId != current.RevisionId {
+		t.Fatalf("newest revisionId = %q, want current %q", newest.RevisionId, current.RevisionId)
+	}
+
+	if oldest.RevisionId != base.RevisionId {
+		t.Fatalf("oldest revisionId = %q, want original %q", oldest.RevisionId, base.RevisionId)
+	}
+
+	if newest.SourceContents != "SOURCE-B" || oldest.SourceContents != "SOURCE-A" {
+		t.Fatalf("revision source contents = [%q %q], want [SOURCE-B SOURCE-A]",
+			newest.SourceContents, oldest.SourceContents)
+	}
+
+	if newest.RevisionCreateTime == "" || oldest.RevisionCreateTime == "" {
+		t.Fatalf("revision timestamps missing: %+v", got.Workflows)
+	}
+
+	// Pagination: one revision per page, newest first, then no more pages.
+	page1, err := svc.Projects.Locations.Workflows.ListRevisions(name).PageSize(1).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("ListRevisions(page 1): %v", err)
+	}
+
+	if len(page1.Workflows) != 1 || page1.NextPageToken == "" {
+		t.Fatalf("page 1 = %d revisions, token %q; want 1 and a token",
+			len(page1.Workflows), page1.NextPageToken)
+	}
+
+	if page1.Workflows[0].RevisionId != current.RevisionId {
+		t.Fatalf("page 1 revision = %q, want newest %q", page1.Workflows[0].RevisionId, current.RevisionId)
+	}
+
+	page2, err := svc.Projects.Locations.Workflows.ListRevisions(name).
+		PageSize(1).PageToken(page1.NextPageToken).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("ListRevisions(page 2): %v", err)
+	}
+
+	if len(page2.Workflows) != 1 || page2.NextPageToken != "" {
+		t.Fatalf("page 2 = %d revisions, token %q; want 1 and no token",
+			len(page2.Workflows), page2.NextPageToken)
+	}
+
+	if page2.Workflows[0].RevisionId != base.RevisionId {
+		t.Fatalf("page 2 revision = %q, want original %q", page2.Workflows[0].RevisionId, base.RevisionId)
+	}
+
+	// Missing workflow -> 404, not an empty list.
+	_, err = svc.Projects.Locations.Workflows.ListRevisions(parent + "/workflows/missing").Context(ctx).Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != 404 {
+		t.Fatalf("ListRevisions(missing) err = %v, want 404", err)
 	}
 }
 

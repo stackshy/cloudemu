@@ -31,6 +31,9 @@ func TestMatchesNarrowing(t *testing.T) {
 	}{
 		{"workflows collection", "/v1/projects/p/locations/us-central1/workflows", true},
 		{"workflow item", "/v1/projects/p/locations/us-central1/workflows/wf", true},
+		{"workflow revisions verb", "/v1/projects/p/locations/us-central1/workflows/wf:listRevisions", true},
+		{"unknown workflow verb", "/v1/projects/p/locations/us-central1/workflows/wf:run", false},
+		{"empty workflow id before verb", "/v1/projects/p/locations/us-central1/workflows/:listRevisions", false},
 		{"operations (standalone owns them)", "/v1/projects/p/locations/us-central1/operations/op-1", true},
 		{"environments space (composer)", "/v1/projects/p/locations/us-central1/environments/e", false},
 		{"deliveryPipelines space (clouddeploy)", "/v1/projects/p/locations/us-central1/deliveryPipelines/dp", false},
@@ -65,5 +68,60 @@ func TestMatchesYieldsOperationsToSharedPoller(t *testing.T) {
 	// Resource paths are still claimed.
 	if !h.Matches(request(http.MethodGet, "/v1/projects/p/locations/us-central1/workflows/wf")) {
 		t.Fatalf("Matches stopped claiming its own resource path")
+	}
+}
+
+// TestParseRouteVerb locks the colon custom-method parsing: the verb is split
+// off the workflow id, unknown verbs are not claimed, and plain items keep an
+// empty verb.
+func TestParseRouteVerb(t *testing.T) {
+	cases := []struct {
+		name     string
+		path     string
+		wantOK   bool
+		wantName string
+		wantVerb string
+	}{
+		{
+			name:     "plain workflow item",
+			path:     "/v1/projects/p/locations/us-central1/workflows/wf",
+			wantOK:   true,
+			wantName: "wf",
+		},
+		{
+			name:     "listRevisions verb",
+			path:     "/v1/projects/p/locations/us-central1/workflows/wf:listRevisions",
+			wantOK:   true,
+			wantName: "wf",
+			wantVerb: "listRevisions",
+		},
+		{
+			name:   "unknown verb",
+			path:   "/v1/projects/p/locations/us-central1/workflows/wf:run",
+			wantOK: false,
+		},
+		{
+			name:   "empty id before verb",
+			path:   "/v1/projects/p/locations/us-central1/workflows/:listRevisions",
+			wantOK: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rt, ok := parseRoute(tc.path)
+			if ok != tc.wantOK {
+				t.Fatalf("parseRoute(%s) ok = %v, want %v", tc.path, ok, tc.wantOK)
+			}
+
+			if !ok {
+				return
+			}
+
+			if rt.name != tc.wantName || rt.verb != tc.wantVerb {
+				t.Fatalf("parseRoute(%s) = name %q, verb %q; want name %q, verb %q",
+					tc.path, rt.name, rt.verb, tc.wantName, tc.wantVerb)
+			}
+		})
 	}
 }

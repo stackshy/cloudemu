@@ -22271,6 +22271,9 @@
         "name": "GetWorkflow"
       },
       {
+        "name": "ListWorkflowRevisions"
+      },
+      {
         "name": "ListWorkflows"
       },
       {
