@@ -483,17 +483,19 @@ func TestGetQueueAttributes(t *testing.T) {
 	m, _ := newTestMock()
 	ctx := context.Background()
 	q, err := m.CreateQueue(ctx, driver.QueueConfig{
-		Name:              "attr-queue",
-		DelaySeconds:      5,
-		VisibilityTimeout: 45,
-		MaxMessageSize:    1024,
-		MessageRetention:  3600,
+		Name:                          "attr-queue",
+		DelaySeconds:                  5,
+		VisibilityTimeout:             45,
+		MaxMessageSize:                1024,
+		MessageRetention:              3600,
+		ReceiveMessageWaitTimeSeconds: 5,
 	})
 	requireNoError(t, err)
 
 	attrs, err := m.GetQueueAttributes(ctx, q.URL)
 	requireNoError(t, err)
 	assertEqual(t, 5, attrs.DelaySeconds)
+	assertEqual(t, 5, attrs.ReceiveMessageWaitTimeSeconds)
 	assertEqual(t, 45, attrs.VisibilityTimeout)
 	assertEqual(t, 1024, attrs.MaximumMessageSize)
 	assertEqual(t, 3600, attrs.MessageRetentionPeriod)
