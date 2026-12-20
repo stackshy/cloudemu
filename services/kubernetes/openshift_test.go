@@ -8,6 +8,10 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/client-go/discovery"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/restmapper"
 )
 
 // openshiftBase registers an OpenShift-flavored cluster on a fresh httptest
@@ -818,6 +822,53 @@ func TestOpenShift_RemainingGroupsAdvertised(t *testing.T) {
 	}
 }
 
+// TestOpenShift_MultiVersionGroupsResolve resolves kinds through client-go's
+// discovery RESTMapper, as oc does. machine.openshift.io and
+// autoscaling.openshift.io are served at v1 and v1beta1, so /apis must list both
+// versions; with only v1 listed, oc get machinesets fails with "the server
+// doesn't have a resource type".
+func TestOpenShift_MultiVersionGroupsResolve(t *testing.T) {
+	base := openshiftBase(t)
+
+	dc, err := discovery.NewDiscoveryClientForConfig(&rest.Config{Host: base})
+	if err != nil {
+		t.Fatalf("discovery client: %v", err)
+	}
+
+	groups, err := restmapper.GetAPIGroupResources(dc)
+	if err != nil {
+		t.Fatalf("discovery: %v", err)
+	}
+
+	mapper := restmapper.NewDiscoveryRESTMapper(groups)
+
+	for _, c := range []struct{ group, resource, version string }{
+		{"machine.openshift.io", "machinesets", "v1beta1"},
+		{"machine.openshift.io", "machines", "v1beta1"},
+		{"machine.openshift.io", "machinehealthchecks", "v1beta1"},
+		{"machine.openshift.io", "controlplanemachinesets", "v1"},
+		{"autoscaling.openshift.io", "machineautoscalers", "v1beta1"},
+		{"autoscaling.openshift.io", "clusterautoscalers", "v1"},
+	} {
+		gvr, err := mapper.ResourceFor(schema.GroupVersionResource{Group: c.group, Resource: c.resource})
+		if err != nil {
+			t.Errorf("resolve %s.%s: %v", c.resource, c.group, err)
+
+			continue
+		}
+
+		if gvr.Version != c.version {
+			t.Errorf("%s.%s resolved to version %s, want %s", c.resource, c.group, gvr.Version, c.version)
+		}
+	}
+
+	for _, g := range groups {
+		if g.Group.Name == "machine.openshift.io" && g.Group.PreferredVersion.Version != "v1" {
+			t.Errorf("machine.openshift.io preferred version = %s, want v1", g.Group.PreferredVersion.Version)
+		}
+	}
+}
+
 // TestOpenShift_OAuthMetadata asserts the OAuth well-known document advertises
 // absolute endpoints rooted at the cluster's own URL.
 func TestOpenShift_OAuthMetadata(t *testing.T) {
@@ -1204,8 +1255,10 @@ func TestOpenShift_ProcessTemplateTypedAndSafeSubstitution(t *testing.T) {
 		t.Error("a crafted parameter value injected a field into the object")
 	}
 
-	if data["joined"] != "pre-web-post" || data["numText"] != "n=3" {
-		t.Errorf("embedded refs = %#v / %#v, want pre-web-post / n=3", data["joined"], data["numText"])
+	// ${{X}} is typed substitution only as the whole string; inside a longer
+	// string the OpenShift processor leaves it as written.
+	if data["joined"] != "pre-web-post" || data["numText"] != "n=${{REPLICAS}}" {
+		t.Errorf("embedded refs = %#v / %#v, want pre-web-post / n=${{REPLICAS}}", data["joined"], data["numText"])
 	}
 
 	if labels["template"] != "t" || labels["app"] != "demo" || labels["own"] != "keep" {
@@ -1266,6 +1319,37 @@ func TestOpenShift_ProcessTemplateBadJSONParam(t *testing.T) {
 	}`)
 	if status != http.StatusBadRequest {
 		t.Errorf("non-JSON ${{N}} value: status %d, want 400", status)
+	}
+}
+
+// TestOpenShift_ProcessTemplateRequiredParameter: a required parameter with no
+// value and no generator is refused with 422 Invalid, as the real
+// processedtemplates endpoint does; a value, or a generated one, satisfies it.
+func TestOpenShift_ProcessTemplateRequiredParameter(t *testing.T) {
+	base := openshiftBase(t)
+
+	const objs = `"objects":[{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"c"},"data":{"k":"${K}"}}]`
+
+	out, status := processTemplate(t, base, `{"apiVersion":"template.openshift.io/v1","kind":"Template",
+		"metadata":{"name":"req"},"parameters":[{"name":"A","value":"a"},{"name":"K","required":true}],`+objs+`}`)
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("missing required parameter: status %d, want 422 (%v)", status, out)
+	}
+
+	msg, _ := out["message"].(string)
+	if out["reason"] != "Invalid" || !strings.Contains(msg, "template.parameters[1]") ||
+		!strings.Contains(msg, "parameter K is required and must be specified") {
+		t.Errorf("status = %v", out)
+	}
+
+	for name, params := range map[string]string{
+		"given":     `[{"name":"K","required":true,"value":"v"}]`,
+		"generated": `[{"name":"K","required":true,"generate":"expression","from":"[a-z]{4}"}]`,
+	} {
+		if _, status := processTemplate(t, base, `{"apiVersion":"template.openshift.io/v1","kind":"Template",
+			"metadata":{"name":"ok"},"parameters":`+params+`,`+objs+`}`); status != http.StatusOK {
+			t.Errorf("%s required parameter: status %d, want 200", name, status)
+		}
 	}
 }
 

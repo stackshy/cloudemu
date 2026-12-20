@@ -1,6 +1,7 @@
 package aro
 
 import (
+	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -34,7 +35,7 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 
 	cluster, err := h.be.CreateOrUpdateCluster(r.Context(), in)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 
 		return
 	}
@@ -62,7 +63,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azur
 
 	cluster, err := h.be.UpdateCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, upd)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 
 		return
 	}
@@ -136,4 +137,17 @@ func (h *Handler) listCredentials(w http.ResponseWriter, r *http.Request, rp *az
 		KubeadminUsername: "kubeadmin",
 		KubeadminPassword: kubeadminPassword,
 	})
+}
+
+// writeErr renders a provider error: a change to an immutable property is 400
+// PropertyChangeNotAllowed (the ARO RP code); anything else maps as usual.
+func writeErr(w http.ResponseWriter, err error) {
+	var pc *aro.PropertyChangeError
+	if errors.As(err, &pc) {
+		azurearm.WriteError(w, http.StatusBadRequest, "PropertyChangeNotAllowed", pc.Error())
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }

@@ -68,6 +68,26 @@ type ClusterUpdate struct {
 	Version string
 }
 
+// versionProperty is the ARM path of the cluster's OpenShift version.
+const versionProperty = "properties.clusterProfile.version"
+
+// PropertyChangeError reports an attempt to change a property that ARM does not
+// let a PUT or PATCH change. The ARM handler answers it with 400
+// PropertyChangeNotAllowed, the code the ARO RP uses.
+type PropertyChangeError struct {
+	Property string
+}
+
+func (e *PropertyChangeError) Error() string {
+	return "Changing property '" + e.Property + "' is not allowed."
+}
+
+// Unwrap makes a PropertyChangeError an InvalidArgument for callers that check
+// cerrors codes.
+func (e *PropertyChangeError) Unwrap() error {
+	return cerrors.New(cerrors.InvalidArgument, e.Error())
+}
+
 // Mock is the ARO control-plane emulator.
 type Mock struct {
 	mu sync.RWMutex
@@ -151,21 +171,22 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	key := clusterKey(input.Subscription, input.ResourceGroup, input.Name)
 	existing, found := m.clusters.Get(key)
 
-	// Re-PUT semantics: what the request omits keeps its stored value, and the
-	// location cannot change (ARM rejects it as PropertyChangeNotAllowed).
+	// Re-PUT semantics: what the request omits keeps its stored value. Neither
+	// the location nor the OpenShift version can change through ARM: the ARO RP
+	// update policy rejects both with PropertyChangeNotAllowed, and upgrades
+	// happen inside the cluster (ClusterVersion spec.desiredUpdate).
 	version, location := input.Version, input.Location
 
 	if found {
 		if location != "" && !strings.EqualFold(location, existing.Location) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument,
-				"aro: changing property 'location' is not allowed (%s -> %s)", existing.Location, location)
+			return nil, &PropertyChangeError{Property: "location"}
 		}
 
-		if version == "" {
-			version = existing.Version
+		if version != "" && version != existing.Version {
+			return nil, &PropertyChangeError{Property: versionProperty}
 		}
 
-		location = existing.Location
+		version, location = existing.Version, existing.Location
 	}
 
 	if version == "" {
@@ -203,16 +224,13 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 
 // syncDataPlaneLocked registers the cluster's OpenShift data plane on first
 // sighting (CreateOrUpdate is idempotent on the same name), reporting Azure and
-// the requested version; for a cluster already wired, a new version is an
-// upgrade. The caller holds m.mu.
+// the requested version. The caller holds m.mu.
 func (m *Mock) syncDataPlaneLocked(key, location, version string) {
 	if m.k8sAPI == nil {
 		return
 	}
 
-	if uid, ok := m.k8sUIDs[key]; ok {
-		m.k8sAPI.UpgradeOpenShiftVersion(uid, version) // a no-op when the version is unchanged
-
+	if _, ok := m.k8sUIDs[key]; ok {
 		return
 	}
 
@@ -238,8 +256,9 @@ func (m *Mock) apiServerURL(key, name string) string {
 	return fmt.Sprintf("https://api.%s.%s:6443/", name, aroAppsDomain)
 }
 
-// UpdateCluster applies a PATCH: tags are replaced when given and the version
-// changes when given. An unknown cluster is NotFound.
+// UpdateCluster applies a PATCH: tags are replaced when given. A different
+// version is a PropertyChangeError, as in the ARO RP update policy; the same
+// version is accepted. An unknown cluster is NotFound.
 func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, upd ClusterUpdate) (*OpenShiftCluster, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -251,16 +270,12 @@ func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, u
 		return nil, cerrors.Newf(cerrors.NotFound, "aro: cluster not found: %s", name)
 	}
 
-	if upd.Tags != nil {
-		cluster.Tags = copyTags(upd.Tags)
+	if upd.Version != "" && upd.Version != cluster.Version {
+		return nil, &PropertyChangeError{Property: versionProperty}
 	}
 
-	if upd.Version != "" && upd.Version != cluster.Version {
-		cluster.Version = upd.Version
-
-		if uid, wired := m.k8sUIDs[key]; wired && m.k8sAPI != nil {
-			m.k8sAPI.UpgradeOpenShiftVersion(uid, upd.Version)
-		}
+	if upd.Tags != nil {
+		cluster.Tags = copyTags(upd.Tags)
 	}
 
 	m.clusters.Set(key, cluster)
@@ -283,6 +298,20 @@ func (m *Mock) GetCluster(_ context.Context, subscription, rg, name string) (*Op
 	out := cluster
 
 	return &out, nil
+}
+
+// ListAllClusters lists every cluster in every subscription, in key order, for
+// the cross-service inventory. Each cluster's tags are a copy.
+func (m *Mock) ListAllClusters(_ context.Context) []OpenShiftCluster {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	out := m.clusters.SortedValues()
+	for i := range out {
+		out[i].Tags = copyTags(out[i].Tags)
+	}
+
+	return out
 }
 
 // ListClustersByResourceGroup lists clusters in a resource group.

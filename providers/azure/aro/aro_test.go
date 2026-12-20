@@ -3,6 +3,7 @@ package aro_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -308,11 +309,11 @@ func TestARO_UpdateSemantics(t *testing.T) {
 		t.Errorf("PUT with the same location in another case: %v", err)
 	}
 
-	// PATCH: tags replaced, version changed, name and location untouched.
+	// PATCH: tags replaced; the same version is accepted; name and location untouched.
 	patched, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{
-		Tags: map[string]string{"env": "prod"}, Version: "4.15.2",
+		Tags: map[string]string{"env": "prod"}, Version: "4.14.16",
 	})
-	if err != nil || patched.Version != "4.15.2" || patched.Tags["env"] != "prod" || patched.Location != "eastus" {
+	if err != nil || patched.Version != "4.14.16" || patched.Tags["env"] != "prod" || patched.Location != "eastus" {
 		t.Fatalf("UpdateCluster: %+v err %v", patched, err)
 	}
 
@@ -394,30 +395,36 @@ func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
 		t.Errorf("after create: version %q history %v, want 4.14.16 [4.14.16]", got, hist)
 	}
 
-	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.15.2"}); err != nil {
-		t.Fatalf("UpdateCluster: %v", err)
-	}
+	// ARM cannot change the version: the ARO RP update policy rejects it with
+	// PropertyChangeNotAllowed, on PATCH and on re-PUT alike.
+	var pc *aro.PropertyChangeError
 
-	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.15.2" || strings.Join(hist, ",") != "4.15.2,4.14.16" {
-		t.Errorf("after PATCH: version %q history %v, want 4.15.2 [4.15.2 4.14.16]", got, hist)
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.12.1"}); !errors.As(err, &pc) {
+		t.Fatalf("PATCH to another version: err = %v, want PropertyChangeError", err)
 	}
 
 	in.Version = "4.16.1"
+	if _, err := m.CreateOrUpdateCluster(ctx, in); !errors.As(err, &pc) || pc.Property != "properties.clusterProfile.version" {
+		t.Fatalf("re-PUT with another version: err = %v, want PropertyChangeError on the version", err)
+	}
+
+	// The same version, an omitted version and a tags-only PATCH are accepted.
+	in.Version = "4.14.16"
 	if _, err := m.CreateOrUpdateCluster(ctx, in); err != nil {
-		t.Fatalf("re-PUT: %v", err)
+		t.Fatalf("re-PUT with the same version: %v", err)
 	}
 
-	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.16.1" || strings.Join(hist, ",") != "4.16.1,4.15.2,4.14.16" {
-		t.Errorf("after re-PUT: version %q history %v, want 4.16.1 [4.16.1 4.15.2 4.14.16]", got, hist)
-	}
-
-	// A PATCH that only changes tags is not an upgrade.
 	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Tags: map[string]string{"a": "b"}}); err != nil {
 		t.Fatalf("UpdateCluster tags: %v", err)
 	}
 
-	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.16.1" || len(hist) != 3 {
-		t.Errorf("after tags PATCH: version %q history %v, want 4.16.1 with 3 entries", got, hist)
+	got, err := m.GetCluster(ctx, testSub, testRG, "ocp1")
+	if err != nil || got.Version != "4.14.16" {
+		t.Fatalf("stored version = %v (%v), want 4.14.16", got, err)
+	}
+
+	if v, hist := clusterVersionOf(t, c.APIServerURL); v != "4.14.16" || strings.Join(hist, ",") != "4.14.16" {
+		t.Errorf("after refused changes: version %q history %v, want 4.14.16 [4.14.16]", v, hist)
 	}
 }
 

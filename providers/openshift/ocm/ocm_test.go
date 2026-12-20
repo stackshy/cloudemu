@@ -54,6 +54,21 @@ func TestOCM_ErrorPaths(t *testing.T) {
 		t.Errorf("empty name: want InvalidArgument, got %v", err)
 	}
 
+	// ROSA cluster names are lowercase DNS labels of at most 54 characters.
+	for _, name := range []string{
+		"Bad Name!!", "UPPER", "1starts-with-digit", "ends-with-dash-", "dot.name", strings.Repeat("a", 55),
+	} {
+		if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: name}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("name %q: want InvalidArgument, got %v", name, err)
+		}
+	}
+
+	for _, name := range []string{"a", "my-cluster-1", strings.Repeat("a", 54)} {
+		if _, err := m.CreateCluster(ctx, ocm.ClusterInput{Name: name}); err != nil {
+			t.Errorf("name %q: %v", name, err)
+		}
+	}
+
 	if _, err := m.GetCluster(ctx, "nope"); !cerrors.IsNotFound(err) {
 		t.Errorf("get missing: want NotFound, got %v", err)
 	}

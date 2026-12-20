@@ -5,9 +5,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/big"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // `oc process` server-side: POST a Template to
@@ -44,7 +48,12 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	values := resolveTemplateParameters(tmpl)
+	values, missing := resolveTemplateParameters(tmpl)
+	if missing != nil {
+		writeMissingParameter(w, tmpl, missing)
+
+		return
+	}
 
 	if objs, ok := tmpl["objects"].([]any); ok {
 		substituted, err := substituteTemplateObjects(objs, values)
@@ -67,16 +76,18 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 
 // resolveTemplateParameters fills each parameter's value in place (using the
 // provided value, else generating one from its expression) and returns the
-// name->value map used for substitution.
-func resolveTemplateParameters(tmpl map[string]any) map[string]string {
-	values := map[string]string{}
+// name->value map used for substitution. A parameter marked required that ends
+// up with no value is returned as missing, with its index, and processing stops
+// there, as in oc process.
+func resolveTemplateParameters(tmpl map[string]any) (values map[string]string, missing *missingParameter) {
+	values = map[string]string{}
 
 	params, ok := tmpl["parameters"].([]any)
 	if !ok {
-		return values
+		return values, nil
 	}
 
-	for _, raw := range params {
+	for i, raw := range params {
 		p, ok := raw.(map[string]any)
 		if !ok {
 			continue
@@ -96,11 +107,42 @@ func resolveTemplateParameters(tmpl map[string]any) map[string]string {
 			}
 		}
 
+		if required, _ := p["required"].(bool); required && value == "" {
+			return nil, &missingParameter{index: i, name: name}
+		}
+
 		p["value"] = value
 		values[name] = value
 	}
 
-	return values
+	return values, nil
+}
+
+// missingParameter is a required template parameter that has no value.
+type missingParameter struct {
+	index int
+	name  string
+}
+
+// field is the parameter's path in the Template, as the API reports it.
+func (m *missingParameter) field() string {
+	return "template.parameters[" + strconv.Itoa(m.index) + "]"
+}
+
+// writeMissingParameter answers a template with a required parameter that has
+// no value the way the processedtemplates endpoint does: 422 Invalid with a
+// FieldValueRequired cause.
+func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, m *missingParameter) {
+	meta, _ := tmpl["metadata"].(map[string]any)
+	name, _ := meta["name"].(string)
+
+	detail := m.field() + ": parameter " + m.name + " is required and must be specified"
+	message := "Template.template.openshift.io " + strconv.Quote(name) + " is invalid: " +
+		m.field() + ": Required value: " + detail
+
+	writeInvalid(w, "Template", name, message, []metav1.StatusCause{
+		{Type: metav1.CauseTypeFieldValueRequired, Field: m.field(), Message: "Required value: " + detail},
+	})
 }
 
 // templateRefRe matches a whole-string ${{PARAM}} reference.
@@ -177,22 +219,18 @@ func substituteTemplateString(s string, values map[string]string) (any, error) {
 	return replaceTemplateText(s, values), nil
 }
 
-// templateTextRefRe matches a ${{PARAM}} or a ${PARAM} reference anywhere in a
-// string.
-var templateTextRefRe = regexp.MustCompile(`\$\{\{([A-Za-z0-9_]+)\}\}|\$\{([A-Za-z0-9_]+)\}`)
+// templateTextRefRe matches a ${PARAM} reference anywhere in a string. A
+// ${{PARAM}} reference counts only as the whole string (templateRefRe); inside a
+// longer string it is left as written, as in the OpenShift template processor.
+var templateTextRefRe = regexp.MustCompile(`\$\{([A-Za-z0-9_]+)\}`)
 
-// replaceTemplateText replaces ${{PARAM}} and ${PARAM} inside s as plain text in
-// one pass over s, as oc process does: a substituted value is never scanned
-// again, so a value that contains ${OTHER} stays literal, and a reference to an
-// unknown parameter is left as written.
+// replaceTemplateText replaces ${PARAM} inside s as plain text in one pass over
+// s, as oc process does: a substituted value is never scanned again, so a value
+// that contains ${OTHER} stays literal, and a reference to an unknown parameter
+// is left as written.
 func replaceTemplateText(s string, values map[string]string) string {
 	return templateTextRefRe.ReplaceAllStringFunc(s, func(ref string) string {
-		m := templateTextRefRe.FindStringSubmatch(ref)
-
-		name := m[1]
-		if name == "" {
-			name = m[2]
-		}
+		name := templateTextRefRe.FindStringSubmatch(ref)[1]
 
 		if value, ok := values[name]; ok {
 			return value
@@ -235,7 +273,7 @@ func stampTemplateLabels(tmpl map[string]any, objs []any) {
 
 // genFromExpression expands an OpenShift parameter `from` pseudo-regex — a
 // sequence of literal characters and [class]{count} segments (e.g.
-// "[a-z0-9]{16}") — into a random string. Unsupported constructs degrade to
+// "[a-z0-9]{16}" or "[\\w]{12}") — into a random string. Unsupported constructs degrade to
 // their literal characters.
 func genFromExpression(from string) string {
 	var b strings.Builder
@@ -259,7 +297,7 @@ func genFromExpression(from string) string {
 			continue
 		}
 
-		charset := expandCharClass(string(runes[i+1 : closeIdx]))
+		charset := expandCharClass(runes[i+1 : closeIdx])
 
 		count, next := parseCount(runes, closeIdx+1)
 		if count == 0 {
@@ -274,33 +312,58 @@ func genFromExpression(from string) string {
 	return b.String()
 }
 
-// expandCharClass expands a character class body ("a-z0-9", "A-Za-z") into the
-// concrete set of characters it matches.
-func expandCharClass(body string) string {
-	var b strings.Builder
+// Character sets of the OpenShift expression generator's escapes.
+const (
+	genAlphabet = "abcdefghijklmnopqrstuvwxyz"
+	genUpper    = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	genNumerals = "0123456789"
+	genSymbols  = `~!@#$%^&*()-_+={}[]\|<,>.?/"';:` + "`"
+)
 
-	r := []rune(body)
-	for i := 0; i < len(r); {
-		if i+2 < len(r) && r[i+1] == '-' {
-			for c := r[i]; c <= r[i+2]; c++ {
-				b.WriteRune(c)
-			}
+// charClassEscapes are the escapes a class may use, as in the OpenShift
+// generator: \w word characters, \d digits, \a letters, \A symbols.
+//
+//nolint:gochecknoglobals // read-only lookup table, not mutable state
+var charClassEscapes = map[rune]string{
+	'w': genAlphabet + genUpper + genNumerals + "_",
+	'd': genNumerals,
+	'a': genAlphabet + genUpper,
+	'A': genSymbols,
+}
 
+// maxCharClassSize caps how many characters one class expands to. A template is
+// caller input, so a few wide ranges (a whole Unicode plane) would otherwise
+// take seconds of CPU and a lot of memory.
+const maxCharClassSize = 4096
+
+// expandCharClass expands a character class body ("a-z0-9", "\w", "α-ω") into
+// the characters it matches, at most maxCharClassSize of them.
+func expandCharClass(body []rune) []rune {
+	out := make([]rune, 0, len(body))
+
+	for i := 0; i < len(body) && len(out) < maxCharClassSize; {
+		switch {
+		case body[i] == '\\' && i+1 < len(body):
+			out = appendEscape(out, body[i+1])
+			i += 2
+		case i+2 < len(body) && body[i+1] == '-':
+			out = appendRange(out, body[i], body[i+2])
 			i += 3
-
-			continue
+		default:
+			out = append(out, body[i])
+			i++
 		}
-
-		b.WriteRune(r[i])
-
-		i++
 	}
 
-	if b.Len() == 0 {
-		return "abcdefghijklmnopqrstuvwxyz0123456789"
+	if len(out) > maxCharClassSize {
+		out = out[:maxCharClassSize]
 	}
 
-	return b.String()
+	if len(out) == 0 {
+		return []rune(genAlphabet + genNumerals)
+	}
+
+	return out
 }
 
 // maxGeneratedCount caps one {n} quantifier in a generate:"expression"
@@ -348,19 +411,43 @@ func indexRune(runes []rune, target rune, from int) int {
 	return -1
 }
 
-// genRandomString returns n characters drawn uniformly from charset.
-func genRandomString(charset string, n int) string {
-	if charset == "" || n <= 0 {
+// appendEscape appends the characters of a class escape (\\w, \\d, \\a, \\A);
+// any other escaped character stands for itself.
+func appendEscape(out []rune, c rune) []rune {
+	if set, ok := charClassEscapes[c]; ok {
+		return append(out, []rune(set)...)
+	}
+
+	return append(out, c)
+}
+
+// appendRange appends lo..hi, stopping at maxCharClassSize characters.
+func appendRange(out []rune, lo, hi rune) []rune {
+	for c := lo; c <= hi && len(out) < maxCharClassSize; c++ {
+		out = append(out, c)
+	}
+
+	return out
+}
+
+// genRandomString returns n characters drawn uniformly from charset. It picks
+// whole runes, so a non-ASCII class gives valid UTF-8.
+func genRandomString(charset []rune, n int) string {
+	if len(charset) == 0 || n <= 0 {
 		return ""
 	}
 
-	buf := make([]byte, n)
-	_, _ = rand.Read(buf)
+	var b strings.Builder
 
-	cs := []byte(charset)
-	for i := range buf {
-		buf[i] = cs[int(buf[i])%len(cs)]
+	limit := big.NewInt(int64(len(charset)))
+	for range n {
+		idx, err := rand.Int(rand.Reader, limit)
+		if err != nil {
+			idx = big.NewInt(0)
+		}
+
+		b.WriteRune(charset[idx.Int64()])
 	}
 
-	return string(buf)
+	return b.String()
 }

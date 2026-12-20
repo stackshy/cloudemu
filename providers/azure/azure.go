@@ -355,6 +355,7 @@ func New(opts ...config.Option) *Provider {
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},
 				webPubSubDiscovery{p.WebPubSub},
+				aroDiscovery{p.ARO},
 				communicationDiscovery{p.Communication},
 				digitalTwinsDiscovery{p.DigitalTwins},
 				managedGrafanaDiscovery{p.ManagedGrafana},

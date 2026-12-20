@@ -14,6 +14,7 @@ package ocm
 import (
 	"context"
 	"maps"
+	"regexp"
 	"sync"
 	"time"
 
@@ -101,13 +102,33 @@ func (m *Mock) now() time.Time {
 	return time.Now().UTC()
 }
 
+// clusterNameRE is the ROSA cluster name rule: a lowercase DNS label of at most
+// 54 characters that starts with a letter. The name becomes part of the cluster's
+// DNS names (api.<name>...).
+var clusterNameRE = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,52}[a-z0-9])?$`)
+
+// validateClusterName checks a cluster name against the ROSA rule.
+func validateClusterName(name string) error {
+	if name == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "ocm: cluster name is required")
+	}
+
+	if !clusterNameRE.MatchString(name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"ocm: cluster name %q is not valid: it must consist of no more than 54 lowercase alphanumeric "+
+				"characters or '-', start with a letter, and end with an alphanumeric character", name)
+	}
+
+	return nil
+}
+
 // CreateCluster provisions an OCM cluster. It registers an OpenShift-flavored
 // data plane and reports the cluster `ready` with an api.url pointing at it.
 //
 //nolint:gocritic // hugeParam: input mirrors the OCM request body; value is intentional.
 func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, error) {
-	if input.Name == "" {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "ocm: cluster name is required")
+	if err := validateClusterName(input.Name); err != nil {
+		return nil, err
 	}
 
 	m.mu.Lock()

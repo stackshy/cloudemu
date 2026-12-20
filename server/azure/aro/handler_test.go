@@ -161,9 +161,10 @@ func serverURL(t *testing.T, kubeconfig []byte) string {
 	return ""
 }
 
-// TestAROHandler_PatchAndImmutableLocation: PATCH updates tags and version,
-// a PUT that moves the location is refused, and the resource names in the URL
-// are case-insensitive.
+// TestAROHandler_PatchAndImmutableLocation: PATCH updates tags, a PATCH or PUT
+// that changes the version or moves the location is refused with 400
+// PropertyChangeNotAllowed (the ARO RP update policy), and the resource names
+// in the URL are case-insensitive.
 func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 	arm := httptest.NewServer(aroserver.New(aroprovider.New(config.NewOptions())))
 	t.Cleanup(arm.Close)
@@ -177,19 +178,31 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 	}
 
 	patch := do(t, http.MethodPatch, arm.URL+path,
-		`{"tags":{"env":"prod"},"properties":{"clusterProfile":{"version":"4.15.2"}}}`)
+		`{"tags":{"env":"prod"},"properties":{"clusterProfile":{"version":"4.14.16"}}}`)
 	if patch.status != http.StatusOK {
 		t.Fatalf("PATCH: status %d, want 200\n%s", patch.status, patch.body)
 	}
 
-	for _, want := range []string{`"env":"prod"`, `"version":"4.15.2"`, `"location":"eastus"`} {
+	for _, want := range []string{`"env":"prod"`, `"version":"4.14.16"`, `"location":"eastus"`} {
 		if !strings.Contains(patch.body, want) {
 			t.Errorf("PATCH response lacks %s\n%s", want, patch.body)
 		}
 	}
 
-	if r := do(t, http.MethodPut, arm.URL+path, `{"location":"westus"}`); r.status != http.StatusBadRequest {
-		t.Errorf("PUT moving location: status %d, want 400\n%s", r.status, r.body)
+	for _, c := range []struct{ method, body, property string }{
+		{http.MethodPatch, `{"properties":{"clusterProfile":{"version":"4.12.1"}}}`, "properties.clusterProfile.version"},
+		{http.MethodPut, `{"location":"eastus","properties":{"clusterProfile":{"version":"4.16.0"}}}`, "properties.clusterProfile.version"},
+		{http.MethodPut, `{"location":"westus"}`, "location"},
+	} {
+		r := do(t, c.method, arm.URL+path, c.body)
+		if r.status != http.StatusBadRequest || !strings.Contains(r.body, `"PropertyChangeNotAllowed"`) ||
+			!strings.Contains(r.body, "'"+c.property+"'") {
+			t.Errorf("%s %s: status %d body %s, want 400 PropertyChangeNotAllowed on %s", c.method, c.body, r.status, r.body, c.property)
+		}
+	}
+
+	if r := do(t, http.MethodGet, arm.URL+path, ""); !strings.Contains(r.body, `"version":"4.14.16"`) {
+		t.Errorf("version changed after refused requests:\n%s", r.body)
 	}
 
 	if r := do(t, http.MethodPatch, strings.Replace(arm.URL+path, "ocp1", "missing", 1), `{}`); r.status != http.StatusNotFound {

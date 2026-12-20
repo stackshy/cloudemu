@@ -11,9 +11,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
 )
@@ -330,5 +332,68 @@ func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Error("no MODIFIED event for the BuildConfig after start-build")
+	}
+}
+
+func TestCompareKubeVersions(t *testing.T) {
+	got := []string{"v1beta1", "v1alpha1", "v1", "foo", "v2", "v1beta2", "v2beta1", "v10", "bar"}
+	slices.SortFunc(got, compareKubeVersions)
+
+	want := []string{"v10", "v2", "v1", "v2beta1", "v1beta2", "v1beta1", "v1alpha1", "bar", "foo"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sorted = %v, want %v", got, want)
+	}
+}
+
+func TestDiscoveryGroupsListEveryVersion(t *testing.T) {
+	defs := []*resourceDef{
+		{group: "machine.openshift.io", version: "v1"},
+		{group: "machine.openshift.io", version: "v1beta1"},
+		{group: "machine.openshift.io", version: "v1beta1"},
+		{group: "apps", version: "v1beta2"},
+		{group: "", version: "v1"},
+	}
+
+	for _, gv := range discoveryGroupsFrom(defs) {
+		switch gv.group {
+		case "machine.openshift.io":
+			if !slices.Equal(gv.versions, []string{"v1", "v1beta1"}) {
+				t.Errorf("machine.openshift.io versions = %v, want [v1 v1beta1]", gv.versions)
+			}
+		case "apps":
+			// The typed apps handler serves only v1; a def does not add versions to it.
+			if !slices.Equal(gv.versions, []string{"v1"}) {
+				t.Errorf("apps versions = %v, want [v1]", gv.versions)
+			}
+		}
+	}
+}
+
+func TestGenFromExpression(t *testing.T) {
+	cases := []struct {
+		from  string
+		valid func(string) bool
+		want  int
+	}{
+		{`[\w]{12}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper+genNumerals+"_") == "" }, 12},
+		{`[\d]{6}`, func(s string) bool { return strings.Trim(s, genNumerals) == "" }, 6},
+		{`[\a]{6}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper) == "" }, 6},
+		{`[\A]{6}`, func(s string) bool { return strings.Trim(s, genSymbols) == "" }, 6},
+		{`x-[a-c]{5}`, func(s string) bool { return strings.HasPrefix(s, "x-") && strings.Trim(s[2:], "abc") == "" }, 7},
+		{`[α-ω]{8}`, func(s string) bool {
+			return strings.Trim(s, "αβγδεζηθικλμνξοπρςστυφχψω") == ""
+		}, 8},
+	}
+
+	for _, c := range cases {
+		got := genFromExpression(c.from)
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) != c.want || !c.valid(got) {
+			t.Errorf("genFromExpression(%q) = %q, want %d valid characters", c.from, got, c.want)
+		}
+	}
+
+	// A class that spans most of Unicode is capped, so it stays fast and small.
+	if got := expandCharClass([]rune("\u0000-\U0010FFFF\u0000-\U0010FFFF")); len(got) != maxCharClassSize {
+		t.Errorf("wide class expanded to %d runes, want %d", len(got), maxCharClassSize)
 	}
 }

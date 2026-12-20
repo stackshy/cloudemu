@@ -350,18 +350,6 @@ func (s *APIServer) SetInfrastructurePlatform(uid, platform, region string) {
 // version the create request asked for. An unknown cluster, or one that is not
 // OpenShift-flavored, is a no-op.
 func (s *APIServer) SetOpenShiftVersion(uid, version string) {
-	s.updateOpenShiftVersion(uid, version, false)
-}
-
-// UpgradeOpenShiftVersion records an upgrade of an OpenShift cluster to version:
-// the ClusterVersion reports the new release and keeps the earlier ones in its
-// history, newest first, as the cluster-version operator does. Upgrading to the
-// version already reported is a no-op.
-func (s *APIServer) UpgradeOpenShiftVersion(uid, version string) {
-	s.updateOpenShiftVersion(uid, version, true)
-}
-
-func (s *APIServer) updateOpenShiftVersion(uid, version string, upgrade bool) {
 	cs := s.Lookup(uid)
 	if cs == nil || version == "" {
 		return
@@ -385,15 +373,7 @@ func (s *APIServer) updateOpenShiftVersion(uid, version string, upgrade bool) {
 		return
 	}
 
-	entry := map[string]any{"state": "Completed", "version": version, "verified": false}
-	history := []any{entry}
-
-	if upgrade {
-		old, _, _ := unstructured.NestedSlice(cv.Object, "status", "history")
-		history = append(history, old...)
-		_ = unstructured.SetNestedField(cv.Object, version, "spec", "desiredUpdate", "version")
-		cv.SetGeneration(cv.GetGeneration() + 1)
-	}
+	history := []any{map[string]any{"state": "Completed", "version": version, "verified": false}}
 
 	_ = unstructured.SetNestedField(cv.Object, version, "status", "desired", "version")
 	_ = unstructured.SetNestedSlice(cv.Object, history, "status", "history")
