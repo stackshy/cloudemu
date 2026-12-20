@@ -11,6 +11,11 @@ func cloneJob(j *driver.Job) *driver.Job {
 	cp.AppEngineHTTPTarget = cloneAppEngineTarget(j.AppEngineHTTPTarget)
 	cp.RetryConfig = cloneRetryConfig(j.RetryConfig)
 
+	if j.Status != nil {
+		st := *j.Status
+		cp.Status = &st
+	}
+
 	return &cp
 }
 

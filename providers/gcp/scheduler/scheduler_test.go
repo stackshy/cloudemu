@@ -2,7 +2,9 @@ package scheduler_test
 
 import (
 	"context"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -235,5 +237,293 @@ func TestCloneIsolation(t *testing.T) {
 
 	if got.HTTPTarget.URI == "https://mutated" || got.RetryConfig.RetryCount == 99 {
 		t.Fatalf("stored job mutated through returned pointer: %+v", got)
+	}
+}
+
+// TestCreateRejectsInvalidSchedule: real Cloud Scheduler refuses an
+// unparseable schedule or an unknown time zone with INVALID_ARGUMENT.
+func TestCreateRejectsInvalidSchedule(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	for _, tc := range []struct{ schedule, tz string }{
+		{"bogus", ""},
+		{"61 * * * *", ""},
+		{"0 9 * * *", "Not/AZone"},
+	} {
+		cfg := httpCfg(parent + "/jobs/bad")
+		cfg.Schedule, cfg.TimeZone = tc.schedule, tc.tz
+
+		_, err := m.CreateJob(ctx, cfg)
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateJob(%q, %q) err = %v, want InvalidArgument", tc.schedule, tc.tz, err)
+		}
+
+		if got := cerrors.Message(err); got != "Schedule or time zone is invalid." {
+			t.Fatalf("message = %q", got)
+		}
+	}
+
+	if _, err := m.GetJob(ctx, parent+"/jobs/bad"); !cerrors.IsNotFound(err) {
+		t.Fatalf("rejected job was stored: %v", err)
+	}
+}
+
+// TestPatchRejectsInvalidSchedule: a patch that would leave the job with an
+// invalid schedule or time zone is refused and the job is left unchanged.
+func TestPatchRejectsInvalidSchedule(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/p"
+
+	if _, err := m.CreateJob(ctx, httpCfg(name)); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, Schedule: "bogus"}, []string{"schedule"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob schedule err = %v, want InvalidArgument", err)
+	}
+
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, TimeZone: "Nowhere"}, []string{"timeZone"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob timeZone err = %v, want InvalidArgument", err)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if got.Schedule != "* * * * *" || got.TimeZone != "" {
+		t.Fatalf("job changed by a rejected patch: schedule=%q tz=%q", got.Schedule, got.TimeZone)
+	}
+}
+
+// TestScheduleTimeTracksClock: scheduleTime is the next run after "now" in the
+// job's time zone, moves forward with the clock, and is absent while paused.
+func TestScheduleTimeTracksClock(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC))
+	m := scheduler.New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+	name := parent + "/jobs/daily"
+
+	cfg := httpCfg(name)
+	cfg.Schedule, cfg.TimeZone = "0 9 * * *", "America/New_York"
+
+	created, err := m.CreateJob(ctx, cfg)
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	// 09:00 New York on 16 Dec is 14:00 UTC.
+	if want := time.Date(2026, 12, 16, 14, 0, 0, 0, time.UTC); !created.ScheduleTime.Equal(want) {
+		t.Fatalf("scheduleTime = %v, want %v", created.ScheduleTime, want)
+	}
+
+	clock.Advance(5 * time.Hour)
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if want := time.Date(2026, 12, 17, 14, 0, 0, 0, time.UTC); !got.ScheduleTime.Equal(want) {
+		t.Fatalf("scheduleTime after 5h = %v, want %v", got.ScheduleTime, want)
+	}
+
+	paused, err := m.PauseJob(ctx, name)
+	if err != nil {
+		t.Fatalf("PauseJob: %v", err)
+	}
+
+	if !paused.ScheduleTime.IsZero() {
+		t.Fatalf("paused job scheduleTime = %v, want unset", paused.ScheduleTime)
+	}
+}
+
+// TestRunJobRecordsStatus: a forced run records the attempt time and an OK
+// status for the attempt.
+func TestRunJobRecordsStatus(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/r"
+
+	created, err := m.CreateJob(ctx, httpCfg(name))
+	if err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	if created.Status != nil {
+		t.Fatalf("status before any run = %+v, want nil", created.Status)
+	}
+
+	ran, err := m.RunJob(ctx, name)
+	if err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+
+	if ran.Status == nil || ran.Status.Code != 0 || ran.LastAttemptTime.IsZero() {
+		t.Fatalf("after run: status=%+v lastAttemptTime=%v, want OK status and an attempt time", ran.Status, ran.LastAttemptTime)
+	}
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if got.Status == nil {
+		t.Fatal("status not kept after run")
+	}
+}
+
+// TestScheduleValidationEdgeCases covers the remaining create/patch paths:
+// fields outside the update mask are not validated, a whole-resource replace
+// (no mask) is, an empty schedule keeps being accepted, and a valid patch moves
+// scheduleTime to the new schedule.
+func TestScheduleValidationEdgeCases(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC))
+	m := scheduler.New(config.NewOptions(config.WithClock(clock)))
+	ctx := context.Background()
+	name := parent + "/jobs/e"
+
+	if _, err := m.CreateJob(ctx, httpCfg(name)); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	// The schedule in the body is ignored because the mask names only description.
+	got, err := m.PatchJob(ctx, driver.JobConfig{Name: name, Description: "d", Schedule: "bogus"}, []string{"description"})
+	if err != nil || got.Description != "d" || got.Schedule != "* * * * *" {
+		t.Fatalf("PatchJob description = %+v, %v", got, err)
+	}
+
+	// No mask replaces the whole resource, so its schedule is validated.
+	bad := httpCfg(name)
+	bad.Schedule = "bogus"
+
+	if _, err := m.PatchJob(ctx, bad, nil); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob full replace err = %v, want InvalidArgument", err)
+	}
+
+	got, err = m.PatchJob(ctx, driver.JobConfig{Name: name, Schedule: "0 12 * * *"}, []string{"schedule"})
+	if err != nil {
+		t.Fatalf("PatchJob schedule: %v", err)
+	}
+
+	if want := time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC); !got.ScheduleTime.Equal(want) {
+		t.Fatalf("scheduleTime after patch = %v, want %v", got.ScheduleTime, want)
+	}
+
+	// An empty schedule was accepted before this change and still is; it has no
+	// next run.
+	empty := httpCfg(parent + "/jobs/empty")
+	empty.Schedule = ""
+
+	created, err := m.CreateJob(ctx, empty)
+	if err != nil {
+		t.Fatalf("CreateJob empty schedule: %v", err)
+	}
+
+	if !created.ScheduleTime.IsZero() {
+		t.Fatalf("empty schedule scheduleTime = %v, want unset", created.ScheduleTime)
+	}
+}
+
+// TestScheduleTimeOnListResumeAndRun covers scheduleTime on ListJobs, its
+// return on resume, and a forced run of a paused job.
+func TestScheduleTimeOnListResumeAndRun(t *testing.T) {
+	m := scheduler.New(config.NewOptions(config.WithClock(config.NewFakeClock(time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC)))))
+	ctx := context.Background()
+	name := parent + "/jobs/l"
+
+	if _, err := m.CreateJob(ctx, httpCfg(name)); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	list, err := m.ListJobs(ctx, parent)
+	if err != nil || len(list) != 1 || list[0].ScheduleTime.IsZero() {
+		t.Fatalf("ListJobs = %+v, %v; want one job with scheduleTime", list, err)
+	}
+
+	if _, err := m.PauseJob(ctx, name); err != nil {
+		t.Fatalf("PauseJob: %v", err)
+	}
+
+	ran, err := m.RunJob(ctx, name)
+	if err != nil || ran.Status == nil || !ran.ScheduleTime.IsZero() {
+		t.Fatalf("RunJob on paused job = %+v, %v; want a status and no scheduleTime", ran, err)
+	}
+
+	resumed, err := m.ResumeJob(ctx, name)
+	if err != nil || resumed.ScheduleTime.IsZero() {
+		t.Fatalf("ResumeJob = %+v, %v; want scheduleTime back", resumed, err)
+	}
+
+	if _, err := m.RunJob(ctx, parent+"/jobs/missing"); !cerrors.IsNotFound(err) {
+		t.Fatalf("RunJob missing err = %v, want NotFound", err)
+	}
+}
+
+// TestReturnedStatusIsACopy: a caller mutating a returned job's Status must not
+// change the stored job.
+func TestReturnedStatusIsACopy(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/c"
+
+	if _, err := m.CreateJob(ctx, httpCfg(name)); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	ran, err := m.RunJob(ctx, name)
+	if err != nil {
+		t.Fatalf("RunJob: %v", err)
+	}
+
+	ran.Status.Code = 13
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil {
+		t.Fatalf("GetJob: %v", err)
+	}
+
+	if got.Status.Code != 0 {
+		t.Fatalf("stored status changed through a returned copy: %+v", got.Status)
+	}
+}
+
+// TestConcurrentRunAndRead exercises RunJob, GetJob, ListJobs and PatchJob from
+// many goroutines; run with -race to check the new status and scheduleTime paths.
+func TestConcurrentRunAndRead(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	name := parent + "/jobs/race"
+
+	if _, err := m.CreateJob(ctx, httpCfg(name)); err != nil {
+		t.Fatalf("CreateJob: %v", err)
+	}
+
+	const workers = 8
+
+	var wg sync.WaitGroup
+
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			for j := 0; j < 50; j++ {
+				_, _ = m.RunJob(ctx, name)
+				_, _ = m.GetJob(ctx, name)
+				_, _ = m.ListJobs(ctx, parent)
+				_, _ = m.PatchJob(ctx, driver.JobConfig{Name: name, Schedule: "*/5 * * * *"}, []string{"schedule"})
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	got, err := m.GetJob(ctx, name)
+	if err != nil || got.Status == nil || got.Schedule != "*/5 * * * *" {
+		t.Fatalf("after concurrent calls: %+v, %v", got, err)
 	}
 }
