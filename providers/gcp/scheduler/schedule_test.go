@@ -596,8 +596,12 @@ func TestLongIntervalsAndDayBoundaries(t *testing.T) {
 			}
 
 			next, ok := sched.nextFire(start, loc)
-			if !ok || next.In(loc).Second() != 0 || next.In(loc).Minute()%20 != 0 {
-				t.Errorf("%q in %s: next = %v ok=%v, want a whole-step local time", expr, zone, next.In(loc), ok)
+			step := time.Duration(sched.(*grocInterval).every) * time.Minute
+			localMidnight := time.Date(2000, 1, 2, 0, 0, 0, 0, time.FixedZone("", offsetOf(next, loc)))
+
+			// The run is a whole number of steps from local midnight of the anchor date.
+			if !ok || !next.After(start) || next.Sub(localMidnight)%step != 0 {
+				t.Errorf("%q in %s: next = %v ok=%v, want a whole step from local midnight", expr, zone, next.In(loc), ok)
 			}
 		}
 	}
@@ -634,7 +638,10 @@ func TestLongIntervalsAndDayBoundaries(t *testing.T) {
 		t.Fatalf("parseSchedule: %v", err)
 	}
 
-	if got, _ := sched.nextFire(time.Date(2027, 10, 30, 23, 0, 0, 0, time.UTC), loc); !got.Equal(time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC)) {
+	berlinAfter := time.Date(2027, 10, 30, 23, 0, 0, 0, time.UTC)
+	berlinWant := time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC)
+
+	if got, _ := sched.nextFire(berlinAfter, loc); !got.Equal(berlinWant) {
 		t.Errorf("Berlin repeated 02:30 = %v, want the first occurrence 00:30 UTC", got)
 	}
 }
@@ -672,5 +679,34 @@ func TestStartOfDay(t *testing.T) {
 		if l := got.In(santiago); l.Day() != d || got.Add(-time.Minute).In(santiago).Day() == d {
 			t.Errorf("Santiago %d Sep 2026: start = %v, want the first instant of the day", d, l)
 		}
+	}
+}
+
+// offsetOf returns t's UTC offset in loc, in seconds.
+func offsetOf(t time.Time, loc *time.Location) int {
+	_, off := t.In(loc).Zone()
+	return off
+}
+
+// TestTwoHourFallBackUsesFirstOccurrence: Antarctica/Troll moves its clocks
+// back two hours each October; a day form in the repeated period uses its
+// first occurrence, and so does a repeated midnight.
+func TestTwoHourFallBackUsesFirstOccurrence(t *testing.T) {
+	sched, loc, err := parseSchedule("every day 01:30", "Antarctica/Troll")
+	if err != nil {
+		t.Fatalf("parseSchedule: %v", err)
+	}
+
+	after := time.Date(2027, 10, 30, 12, 0, 0, 0, time.UTC)
+	want := time.Date(2027, 10, 30, 23, 30, 0, 0, time.UTC) // 01:30 at UTC+2, before the clocks go back
+
+	if got, ok := sched.nextFire(after, loc); !ok || !got.Equal(want) {
+		t.Errorf("Troll 01:30 on fall-back day = %v ok=%v, want %v", got, ok, want)
+	}
+
+	// Pacific/Apia and New York are covered elsewhere; a zone with no repeat
+	// at t gives no earlier instant.
+	if e := earlierRepeat(time.Date(2027, 6, 1, 12, 0, 0, 0, time.UTC), loc); !e.IsZero() {
+		t.Errorf("earlierRepeat outside a repeat = %v, want zero", e)
 	}
 }

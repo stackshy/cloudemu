@@ -9,13 +9,14 @@ const maxIntervalSteps = 2 * 366
 // nextFire returns the interval's first run after `after`.
 //
 // "synchronized" and "from..to" intervals run at wall-clock slots each day,
-// counted from the window start. A plain "every N minutes|hours" interval is
-// stepped in elapsed time from local midnight, so it lands on the hour in every
-// zone and stays evenly spaced through a repeated fall-back hour. Intervals of
-// whole days step whole calendar days; other intervals longer than a day step
-// from the anchor date at the zone's current offset. Real Cloud Scheduler counts a plain interval
-// from the end of the previous run, which the emulator does not track because
-// it never fires jobs.
+// counted from the window start. A plain "every N minutes|hours" interval
+// shorter than a day is stepped in elapsed time from local midnight, so it
+// lands on the hour and stays evenly spaced through a repeated fall-back hour.
+// Whole-day intervals step whole calendar days. Other intervals longer than a
+// day step from the anchor date at the zone's offset at `after`, so their
+// predicted run can move by the DST change when `after` crosses one. Real Cloud
+// Scheduler counts a plain interval from the end of the previous run, which the
+// emulator does not track because it never fires jobs.
 func (g *grocInterval) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
 	switch {
 	case g.wallClock:
@@ -202,16 +203,32 @@ func wallClock(day time.Time, minutes int, loc *time.Location) (time.Time, bool)
 	return t, true
 }
 
-// earlierRepeat returns an earlier instant with the same local wall-clock time
-// as t (a fall-back hour, or Lord Howe's half hour), or the zero time.
+// earlierRepeat returns the earlier instant with the same local wall-clock
+// time as t when t falls in a repeated period after clocks go back (by an
+// hour, half an hour, or two hours as in Antarctica/Troll), or the zero time.
+// The look-back is the size of the offset change at the start of t's zone
+// period.
 func earlierRepeat(t time.Time, loc *time.Location) time.Time {
 	l := t.In(loc)
 
-	for _, back := range []time.Duration{time.Hour, time.Hour / 2} {
-		e := t.Add(-back).In(loc)
-		if e.Year() == l.Year() && e.YearDay() == l.YearDay() && e.Hour() == l.Hour() && e.Minute() == l.Minute() {
-			return t.Add(-back)
-		}
+	periodStart, _ := l.ZoneBounds()
+	if periodStart.IsZero() {
+		return time.Time{}
+	}
+
+	_, offNow := l.Zone()
+	_, offBefore := periodStart.Add(-time.Second).In(loc).Zone()
+
+	back := time.Duration(offBefore-offNow) * time.Second
+	if back <= 0 {
+		return time.Time{}
+	}
+
+	e := t.Add(-back)
+	el := e.In(loc)
+
+	if e.Before(periodStart) && el.YearDay() == l.YearDay() && el.Hour() == l.Hour() && el.Minute() == l.Minute() {
+		return e
 	}
 
 	return time.Time{}
