@@ -63,3 +63,16 @@ func Commercial() []string {
 
 	return out
 }
+
+// EventBridgeLegacySizeLimit reports whether the emulator retains the 256 KiB
+// PutEvents limit for region instead of the 1 MiB limit. This service-specific
+// policy is independent of Known; unknown regions retain the default 1 MiB limit.
+// See https://docs.aws.amazon.com/eventbridge/latest/userguide/eb-putevents.html.
+func EventBridgeLegacySizeLimit(region string) bool {
+	switch region {
+	case "ap-southeast-5", "ap-southeast-6", "ap-southeast-7", "ap-east-2", "mx-central-1":
+		return true
+	default:
+		return false
+	}
+}
