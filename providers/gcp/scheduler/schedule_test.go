@@ -162,7 +162,7 @@ func TestParseScheduleEdgeForms(t *testing.T) {
 		"-1 * * * *",      // negative value
 		"1- * * * *",      // open range
 		"*/x * * * *",     // non-numeric step
-		"* * * * * ",      // fine, but followed below by a sixth field
+		"* * * * * *",     // six fields
 		"0 0 ? * MON",     // ? is not unix-cron
 		"0 0 * * MON#2",   // # is not unix-cron
 		"0 0 LW * *",      // L/W are not unix-cron
@@ -170,8 +170,9 @@ func TestParseScheduleEdgeForms(t *testing.T) {
 		"every 5 seconds", // seconds are not an interval unit
 		"every five minutes",
 		"every 2 hours synchronised",
-		"every monday",      // custom interval needs a time
-		"every monday 9:00", // time must be HH:MM
+		"every monday",        // custom interval needs a time
+		"every monday 9:0",    // minutes need two digits
+		"every monday 123:00", // hours take at most two digits
 		"every monday 09:60",
 		"32 of month 09:00",
 		"1st monday of smarch 09:00",
@@ -179,10 +180,6 @@ func TestParseScheduleEdgeForms(t *testing.T) {
 	}
 
 	for _, s := range reject {
-		if s == "* * * * * " {
-			s = "* * * * * *"
-		}
-
 		if _, _, err := parseSchedule(s, ""); err == nil {
 			t.Errorf("parseSchedule(%q) accepted, want rejected", s)
 		}
@@ -194,7 +191,7 @@ func TestParseScheduleEdgeForms(t *testing.T) {
 func TestNextFireEdges(t *testing.T) {
 	ny, err := time.LoadLocation("America/New_York")
 	if err != nil {
-		t.Skipf("tz database unavailable: %v", err)
+		t.Fatalf("LoadLocation: %v", err)
 	}
 
 	utc := func(y int, mo time.Month, d, h, mi int) time.Time { return time.Date(y, mo, d, h, mi, 0, 0, time.UTC) }
@@ -251,7 +248,7 @@ func TestNextFireTerminatesAcrossDSTGaps(t *testing.T) {
 		for _, expr := range schedules {
 			sched, loc, err := parseSchedule(expr, zone)
 			if err != nil {
-				t.Skipf("tz database unavailable for %s: %v", zone, err)
+				t.Fatalf("parseSchedule(%q, %s): %v", expr, zone, err)
 			}
 
 			// Walk a year of next-fire calls 6 hours apart; each must move forward.
@@ -265,8 +262,9 @@ func TestNextFireTerminatesAcrossDSTGaps(t *testing.T) {
 	}
 }
 
-// TestReviewFindings covers the cases raised in review of the first version.
-func TestReviewFindings(t *testing.T) {
+// TestScheduleInputLimits covers overflow, signs, the synchronized rule,
+// overnight windows, interval caps and ordinal suffixes.
+func TestScheduleInputLimits(t *testing.T) {
 	reject := []string{
 		"every 4611686018427387904 hours", // would overflow N*unit to 0 and loop forever
 		"every 9999999 hours",             // longer than the one-year cap
@@ -362,5 +360,152 @@ func TestGrocWallClockAndWindows(t *testing.T) {
 
 	if got, ok := sched.nextFire(utc(2026, 1, 1, 0, 0), loc); ok {
 		t.Fatalf("6th monday next = %v, want none", got)
+	}
+}
+
+// TestGoogleGrocExamples accepts every English-like example on Google's cron
+// format page, and each has a later next run.
+// https://cloud.google.com/scheduler/docs/configuring/cron-job-schedules
+func TestGoogleGrocExamples(t *testing.T) {
+	examples := []string{
+		"03 of month 12:34",
+		"1,3,4,7,11,18,29 of jan,jul 12:34",
+		"1st friday of quarter 9:00",
+		"1st,third monday of month 04:00",
+		"2nd,3rd tue,wed,thu of feb,aug 13:50",
+		"every 336 hours",
+		"every 48 hours",
+		"every 5 minutes",
+		"every 60 minutes on mon,wed",
+		"every day 09:00",
+		"every minute",
+		"every sun,tue,thu 9:00",
+		"every wed of december 00:00",
+		"first sunday of month 12:00",
+		"second,4th tue,thursday of 3rd month of quarter 18:30",
+	}
+
+	now := time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC)
+
+	for _, s := range examples {
+		sched, loc, err := parseSchedule(s, "")
+		if err != nil {
+			t.Errorf("parseSchedule(%q) = %v, want accepted", s, err)
+			continue
+		}
+
+		if next, ok := sched.nextFire(now, loc); !ok || !next.After(now) {
+			t.Errorf("%q: next = %v ok=%v, want a later run", s, next, ok)
+		}
+	}
+}
+
+// TestGrocExtendedForms checks the next run for the quarter, "on WEEKDAYS",
+// implied-one and H:MM forms, and rejects malformed variants of them.
+func TestGrocExtendedForms(t *testing.T) {
+	// Wednesday 2026-12-16 10:07:30 UTC.
+	now := time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC)
+	utc := func(y int, mo time.Month, d, h, mi int) time.Time { return time.Date(y, mo, d, h, mi, 0, 0, time.UTC) }
+
+	cases := []struct {
+		schedule string
+		want     time.Time
+	}{
+		{"every minute", utc(2026, 12, 16, 10, 8)},
+		{"every hour", utc(2026, 12, 16, 11, 0)},
+		{"every 60 minutes on mon,wed", utc(2026, 12, 16, 11, 0)},
+		{"every 60 minutes on mon,fri", utc(2026, 12, 18, 0, 0)},
+		{"every 2 hours synchronized on sat", utc(2026, 12, 19, 0, 0)},
+		{"every sun,tue,thu 9:00", utc(2026, 12, 17, 9, 0)},
+		// "quarter" is the first month of each quarter, so January is next.
+		{"1st friday of quarter 9:00", utc(2027, 1, 1, 9, 0)},
+		// The 3rd month of each quarter is Mar, Jun, Sep, Dec; the 4th Tuesday of Dec 2026 is the 22nd.
+		{"second,4th tue,thursday of 3rd month of quarter 18:30", utc(2026, 12, 22, 18, 30)},
+		{"03 of month 12:34", utc(2027, 1, 3, 12, 34)},
+		{"every wed of december 00:00", utc(2026, 12, 23, 0, 0)},
+	}
+
+	for _, tc := range cases {
+		sched, loc, err := parseSchedule(tc.schedule, "")
+		if err != nil {
+			t.Fatalf("parseSchedule(%q): %v", tc.schedule, err)
+		}
+
+		got, ok := sched.nextFire(now, loc)
+		if !ok || !got.Equal(tc.want) {
+			t.Errorf("%q: next = %v (ok=%v), want %v", tc.schedule, got.UTC(), ok, tc.want)
+		}
+	}
+
+	bad := []string{
+		"every minute on",
+		"every 5 minutes on funday",
+		"every minutes",
+		"every 5 minutes on mon on tue",
+		"1st friday of 4th month of quarter 9:00",
+		"1st friday of quarter month 9:00",
+		"1st friday of 1st month of year 9:00",
+	}
+
+	for _, s := range bad {
+		if _, _, err := parseSchedule(s, ""); err == nil {
+			t.Errorf("parseSchedule(%q) accepted, want rejected", s)
+		}
+	}
+}
+
+// TestGrocDaylightSaving: English-like run times inside a spring-forward gap
+// are skipped as cron skips them, plain intervals step in elapsed time through
+// the repeated fall-back hour, and long intervals stay evenly spaced.
+func TestGrocDaylightSaving(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	est := time.FixedZone("EST", -5*60*60)
+
+	cases := []struct {
+		name, schedule string
+		after, want    time.Time
+	}{
+		{"day form in the gap skips the day", "every day 02:30",
+			time.Date(2027, 3, 14, 0, 0, 0, 0, ny), time.Date(2027, 3, 15, 2, 30, 0, 0, ny)},
+		{"window slot in the gap is skipped", "every 30 minutes from 01:30 to 03:30",
+			time.Date(2027, 3, 14, 1, 45, 0, 0, ny), time.Date(2027, 3, 14, 3, 0, 0, 0, ny)},
+		// 01:02 EST on 7 Nov 2027 is the second 1 a.m. hour; the next 5-minute run is 01:05 EST.
+		{"plain interval in the repeated hour", "every 5 minutes",
+			time.Date(2027, 11, 7, 1, 2, 0, 0, est), time.Date(2027, 11, 7, 1, 5, 0, 0, est)},
+	}
+
+	for _, tc := range cases {
+		sched, loc, err := parseSchedule(tc.schedule, "America/New_York")
+		if err != nil {
+			t.Fatalf("%s: parseSchedule: %v", tc.name, err)
+		}
+
+		got, ok := sched.nextFire(tc.after, loc)
+		if !ok || !got.Equal(tc.want) {
+			t.Errorf("%s: next = %v (ok=%v), want %v", tc.name, got, ok, tc.want)
+		}
+	}
+
+	for _, expr := range []string{"every 48 hours", "every 336 hours", "every 527040 minutes"} {
+		sched, loc, err := parseSchedule(expr, "America/New_York")
+		if err != nil {
+			t.Fatalf("parseSchedule(%q): %v", expr, err)
+		}
+
+		iv, ok := sched.(*grocInterval)
+		if !ok {
+			t.Fatalf("%q parsed as %T, want an interval", expr, sched)
+		}
+
+		first, ok1 := sched.nextFire(time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC), loc)
+		second, ok2 := sched.nextFire(first, loc)
+
+		if !ok1 || !ok2 || second.Sub(first) != time.Duration(iv.every)*time.Minute {
+			t.Errorf("%q: runs %v then %v, want %d minutes apart", expr, first, second, iv.every)
+		}
 	}
 }
