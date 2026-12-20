@@ -120,6 +120,7 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	efsdriver "github.com/stackshy/cloudemu/v2/services/efs/driver"
+	emrdriver "github.com/stackshy/cloudemu/v2/services/emr/driver"
 	schedulerdriver "github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	fisdriver "github.com/stackshy/cloudemu/v2/services/fis/driver"
@@ -391,11 +392,8 @@ type Drivers struct {
 	// paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed.
 	STS bool
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
-	// "ElasticMapReduce.") for the cluster/step lifecycle. Cluster state lives
-	// only in the wire server, so the handler owns its own in-memory store (no
-	// backing driver) and it is gated on this bool. AccountID/Region shape the
-	// cluster ARNs; Clock drives the lifecycle timeline.
-	EMR bool
+	// "ElasticMapReduce.") against the emr driver.
+	EMR emrdriver.EMR
 	// SavingsPlans serves the AWS Savings Plans REST-JSON API (path-based
 	// operation dispatch, api 2019-06-28) for the plan purchase/describe
 	// lifecycle. Plan state lives only in the wire server, so the handler owns
@@ -565,7 +563,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		SNS:                 p.SNS,
 		SFN:                 p.SFN,
 		STS:                 true,
-		EMR:                 true,
+		EMR:                 p.EMR,
 		SavingsPlans:        true,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
@@ -870,10 +868,9 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the
-	// other JSON 1.1 services, so registration order is free. It carries its own
-	// in-memory cluster/step store (no backing driver).
-	if d.EMR {
-		srv.Register(rpc(emrsrv.New(d.AccountID, d.Region, d.Clock)))
+	// other JSON 1.1 services, so registration order is free.
+	if d.EMR != nil {
+		srv.Register(rpc(emrsrv.NewWithDriver(d.EMR)))
 	}
 
 	// Kinesis Video Streams is a REST-JSON service dispatched on POST to

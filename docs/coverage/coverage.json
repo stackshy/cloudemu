@@ -8529,13 +8529,13 @@
   },
   {
     "service": "emr",
-    "interface": "provider-native",
+    "interface": "EMR",
     "operations": [
       {
         "name": "AddInstanceGroups"
       },
       {
-        "name": "AddJobFlowSteps"
+        "name": "AddSteps"
       },
       {
         "name": "AddTags"
@@ -8544,22 +8544,22 @@
         "name": "CancelSteps"
       },
       {
-        "name": "CreateSecurityConfiguration"
+        "name": "CreateSecurityConfig"
       },
       {
-        "name": "DeleteSecurityConfiguration"
+        "name": "DeleteSecurityConfig"
       },
       {
         "name": "DescribeCluster"
       },
       {
-        "name": "DescribeSecurityConfiguration"
+        "name": "DescribeSecurityConfig"
       },
       {
         "name": "DescribeStep"
       },
       {
-        "name": "GetAutoTerminationPolicy"
+        "name": "GetAutoTermination"
       },
       {
         "name": "ListBootstrapActions"
@@ -8574,7 +8574,7 @@
         "name": "ListInstances"
       },
       {
-        "name": "ListSecurityConfigurations"
+        "name": "ListSecurityConfigs"
       },
       {
         "name": "ListSteps"
@@ -8583,31 +8583,19 @@
         "name": "ModifyInstanceGroups"
       },
       {
-        "name": "PutAutoTerminationPolicy"
-      },
-      {
-        "name": "RemoveAutoTerminationPolicy"
-      },
-      {
         "name": "RemoveTags"
       },
       {
         "name": "RunJobFlow"
       },
       {
-        "name": "SetKeepJobFlowAliveWhenNoSteps"
+        "name": "SetAutoTermination"
       },
       {
-        "name": "SetTerminationProtection"
+        "name": "SetClusterFlag"
       },
       {
-        "name": "SetUnhealthyNodeReplacement"
-      },
-      {
-        "name": "SetVisibleToAllUsers"
-      },
-      {
-        "name": "TerminateJobFlows"
+        "name": "Terminate"
       }
     ],
     "providers": {
