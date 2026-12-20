@@ -64,21 +64,8 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// OCI filters ListPolicies by name (exact match) when the query
-	// parameter is present, before pagination in writeList.
-	name := r.URL.Query().Get("name")
-
-	out := make([]policyResource, 0, len(infos))
-
-	for i := range infos {
-		if name != "" && infos[i].Name != name {
-			continue
-		}
-
-		out = append(out, toPolicyResource(&infos[i]))
-	}
-
-	writeList(w, r, out)
+	writeNamedList(w, r, infos, func(p *identityprovider.StatementPolicyInfo) string { return p.Name },
+		toPolicyResource)
 }
 
 func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, id string) {

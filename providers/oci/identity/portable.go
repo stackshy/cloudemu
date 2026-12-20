@@ -204,12 +204,8 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := validateName("dynamic group", cfg.Name); err != nil {
+	if err := m.checkDynamicGroupName(cfg.Name); err != nil {
 		return nil, err
-	}
-
-	if _, found := m.dynamicGroupNamed(cfg.Name); found {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "dynamic group %q already exists", cfg.Name)
 	}
 
 	dg := &dynamicGroup{
