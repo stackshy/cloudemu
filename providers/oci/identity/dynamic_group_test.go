@@ -281,3 +281,59 @@ func TestDynamicGroupDeletesCrossSurfaces(t *testing.T) {
 	_, err = m.GetRole(ctx, fleetName)
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
+
+// OCI makes a group name unique across user groups and dynamic groups, in
+// either order of creation, ignoring case, on both the OCI and portable
+// surfaces.
+func TestGroupAndDynamicGroupNamesAreOneNamespace(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("dynamic group after group", func(t *testing.T) {
+		m := newMock(t)
+		_, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: "Ops"})
+		require.NoError(t, err)
+
+		_, err = m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{Name: "ops", MatchingRule: fleetRule})
+		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
+
+		_, err = m.CreateRole(ctx, driver.RoleConfig{Name: "OPS"})
+		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
+	})
+
+	t.Run("group after dynamic group", func(t *testing.T) {
+		m := newMock(t)
+		newDynamicGroup(t, m)
+
+		_, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: "Fleet"})
+		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
+
+		_, err = m.CreateGroup(ctx, driver.GroupConfig{Name: "FLEET"})
+		assert.Equal(t, cerrors.AlreadyExists, cerrors.GetCode(err))
+	})
+
+	t.Run("a user may share a dynamic group's name", func(t *testing.T) {
+		m := newMock(t)
+		newDynamicGroup(t, m)
+
+		_, err := m.CreateOCIUser(ctx, PrincipalSpec{CompartmentID: tenancy, Name: fleetName})
+		require.NoError(t, err)
+	})
+
+	t.Run("the name is free again once the holder is deleted", func(t *testing.T) {
+		m := newMock(t)
+		g, err := m.CreateOCIGroup(ctx, PrincipalSpec{CompartmentID: tenancy, Name: fleetName})
+		require.NoError(t, err)
+		require.NoError(t, m.DeleteOCIGroup(ctx, g.ID))
+
+		newDynamicGroup(t, m)
+	})
+}
+
+func TestWhitespaceMatchingRuleIsRejected(t *testing.T) {
+	m := newMock(t)
+
+	for _, rule := range []string{" ", "\t\n", "   "} {
+		_, err := m.CreateOCIDynamicGroup(t.Context(), DynamicGroupSpec{Name: fleetName, MatchingRule: rule})
+		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "%q", rule)
+	}
+}

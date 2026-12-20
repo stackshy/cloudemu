@@ -84,6 +84,15 @@ func TestDynamicGroupErrors(t *testing.T) {
 	status, _, raw := call(t, ts, http.MethodPost, dynamicGroupsPath, createDynamicGroupBody("fleet"))
 	require.Equal(t, http.StatusOK, status, string(raw))
 
+	status, _, raw = call(t, ts, http.MethodPost, "/20160918/groups",
+		`{"compartmentId":"`+tenancy+`","name":"`+adminName+`","description":"d"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	// The other direction: a user group cannot take a dynamic group's name.
+	status, _, raw = call(t, ts, http.MethodPost, "/20160918/groups",
+		`{"compartmentId":"`+tenancy+`","name":"FLEET","description":"d"}`)
+	assert.Equal(t, http.StatusConflict, status, string(raw))
+
 	const unknown = dynamicGroupsPath + "/ocid1.dynamicgroup.oc1..nope"
 
 	tests := []struct {
@@ -100,6 +109,14 @@ func TestDynamicGroupErrors(t *testing.T) {
 		{
 			name: "create without a matching rule", method: http.MethodPost, path: dynamicGroupsPath,
 			body: `{"compartmentId":"` + tenancy + `","name":"other"}`, status: http.StatusBadRequest,
+		},
+		{
+			name: "create with a whitespace matching rule", method: http.MethodPost, path: dynamicGroupsPath,
+			body: `{"compartmentId":"` + tenancy + `","name":"other","matchingRule":"   "}`, status: http.StatusBadRequest,
+		},
+		{
+			name: "create with a group's name", method: http.MethodPost, path: dynamicGroupsPath,
+			body: createDynamicGroupBody(adminName), status: http.StatusConflict,
 		},
 		{
 			name: "create with a bad name", method: http.MethodPost, path: dynamicGroupsPath,

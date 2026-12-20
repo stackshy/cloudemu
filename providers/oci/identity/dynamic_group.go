@@ -2,6 +2,7 @@ package identity
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -45,21 +46,18 @@ type DynamicGroupInfo struct {
 
 // CreateOCIDynamicGroup creates a compartment-scoped dynamic group. Its name
 // shares the namespace of the portable driver's roles, which are dynamic
-// groups too, and is unique regardless of case.
+// groups too, and of user groups, as OCI requires; it is unique regardless of
+// case.
 func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec DynamicGroupSpec) (*DynamicGroupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := validateName(dynamicGroupLabel, spec.Name); err != nil {
+	if err := m.checkDynamicGroupName(spec.Name); err != nil {
 		return nil, err
 	}
 
-	if spec.MatchingRule == "" {
+	if strings.TrimSpace(spec.MatchingRule) == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", spec.Name)
-	}
-
-	if _, found := m.dynamicGroupNamed(spec.Name); found {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "dynamic group %q already exists", spec.Name)
 	}
 
 	dg := &dynamicGroup{
@@ -143,6 +141,25 @@ func (m *Mock) DeleteOCIDynamicGroup(_ context.Context, id string) error {
 
 	if !m.dynamicGroups.Delete(id) {
 		return dynamicGroupNotFound(id)
+	}
+
+	return nil
+}
+
+// checkDynamicGroupName validates a new dynamic group name and refuses one a
+// dynamic group or a user group already holds: OCI makes a group name unique
+// across both kinds. Callers hold m.mu.
+func (m *Mock) checkDynamicGroupName(name string) error {
+	if err := validateName(dynamicGroupLabel, name); err != nil {
+		return err
+	}
+
+	if _, found := m.dynamicGroupNamed(name); found {
+		return cerrors.Newf(cerrors.AlreadyExists, "dynamic group %q already exists", name)
+	}
+
+	if _, found := findByName(m.groups, name); found {
+		return cerrors.Newf(cerrors.AlreadyExists, "a group named %q already exists", name)
 	}
 
 	return nil

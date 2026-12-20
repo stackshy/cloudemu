@@ -596,8 +596,6 @@ func TestListCompartmentsFilters(t *testing.T) {
 }
 
 func TestListNameFilters(t *testing.T) {
-	ts := newServer(t)
-
 	collections := []struct {
 		name string
 		path string
@@ -633,6 +631,10 @@ func TestListNameFilters(t *testing.T) {
 
 	for _, coll := range collections {
 		t.Run(coll.name, func(t *testing.T) {
+			// A fresh server per collection: groups and dynamic groups share
+			// one name namespace, so reusing names across them would collide.
+			ts := newServer(t)
+
 			for _, name := range []string{"alpha", "beta"} {
 				status, _, raw := call(t, ts, http.MethodPost, coll.path, coll.body(name))
 				require.Equal(t, http.StatusOK, status, string(raw))

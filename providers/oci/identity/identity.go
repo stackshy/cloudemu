@@ -198,6 +198,13 @@ func (m *Mock) createPrincipal(
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", kind, spec.Name)
 	}
 
+	// OCI makes a group name unique across user groups and dynamic groups.
+	if kind == kindGroup {
+		if _, found := m.dynamicGroupNamed(spec.Name); found {
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "a dynamic group named %q already exists", spec.Name)
+		}
+	}
+
 	p := &principal{
 		ID:           idgen.GlobalOCID(kind, m.opts.Realm),
 		Name:         spec.Name,

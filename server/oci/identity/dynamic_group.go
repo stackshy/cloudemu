@@ -2,6 +2,7 @@ package identity
 
 import (
 	"net/http"
+	"strings"
 
 	identityprovider "github.com/stackshy/cloudemu/v2/providers/oci/identity"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
@@ -36,7 +37,7 @@ func (h *Handler) createDynamicGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if body.MatchingRule == "" {
+	if strings.TrimSpace(body.MatchingRule) == "" {
 		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter, "matchingRule is required")
 		return
 	}
