@@ -12639,9 +12639,6 @@
         "name": "ARMID"
       },
       {
-        "name": "CheckMove"
-      },
-      {
         "name": "CreateOrUpdate"
       },
       {
@@ -12670,9 +12667,6 @@
       },
       {
         "name": "ListFICs"
-      },
-      {
-        "name": "Move"
       },
       {
         "name": "PurgeResourceGroup"

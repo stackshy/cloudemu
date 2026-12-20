@@ -3,12 +3,11 @@
 
 provider-native `managedidentity` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (14)
+## Operations (12)
 
 | Operation | Description |
 | --- | --- |
 | `ARMID` |  |
-| `CheckMove` |  |
 | `CreateOrUpdate` |  |
 | `CreateOrUpdateFIC` |  |
 | `Delete` |  |
@@ -19,7 +18,6 @@ provider-native `managedidentity` wire service (Azure-only) · no portable drive
 | `ListByResourceGroup` |  |
 | `ListBySubscription` |  |
 | `ListFICs` |  |
-| `Move` |  |
 | `PurgeResourceGroup` |  |
 
 ## Not in scope

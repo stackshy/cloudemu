@@ -32,8 +32,6 @@ type Store interface {
 	ListByResourceGroup(ctx context.Context, sub, rg string) ([]managedidentity.Identity, error)
 	ListBySubscription(ctx context.Context, sub string) ([]managedidentity.Identity, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
-	CheckMove(ctx context.Context, sub, rg, name, targetSub, targetRG string) error
-	Move(ctx context.Context, sub, rg, name, targetSub, targetRG string) error
 	CreateOrUpdateFIC(ctx context.Context, sub, rg, identity, name string,
 		in managedidentity.FICInput) (managedidentity.FederatedCredential, bool, error)
 	GetFIC(ctx context.Context, sub, rg, identity, name string) (managedidentity.FederatedCredential, error)

@@ -22,7 +22,8 @@ func (h *Handler) CheckMove(ctx context.Context, id string, _ resourcegroups.Mov
 		return false, nil
 	}
 
-	a, err := h.accounts.GetStorageAccount(ctx, rp.ResourceName)
+	// Account names are lower-case only, so a re-cased id still names it.
+	a, err := h.accounts.GetStorageAccount(ctx, strings.ToLower(rp.ResourceName))
 	if cerrors.IsNotFound(err) {
 		return false, nil
 	}
@@ -42,7 +43,7 @@ func (h *Handler) MoveResource(ctx context.Context, id string, target resourcegr
 		return cerrors.Newf(cerrors.InvalidArgument, "%q is not a movable storage account id", id)
 	}
 
-	return h.mover.MoveStorageAccount(ctx, rp.ResourceName, target.Subscription, target.ResourceGroup)
+	return h.mover.MoveStorageAccount(ctx, strings.ToLower(rp.ResourceName), target.Subscription, target.ResourceGroup)
 }
 
 // accountPath parses id as a top-level storageAccounts resource id.

@@ -33,9 +33,14 @@ const (
 	mvAcctBody  = `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`
 	mvVNetBody  = `{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]}}}`
 	mvErrorCode = "code"
+	mvDiag      = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
+	mvLockAPI   = "?api-version=2016-09-01"
+	mvRoleAPI   = "?api-version=2022-04-01"
 )
 
 func rgPathIn(sub, rg string) string { return "/subscriptions/" + sub + "/resourceGroups/" + rg }
+
+func acctPath(rg, name string) string { return rgPath(rg) + mvStorage + name }
 
 func moveBody(target string, ids ...string) string {
 	return `{"targetResourceGroup":"` + target + `","resources":["` + strings.Join(ids, `","`) + `"]}`
@@ -48,91 +53,90 @@ func errCode(out map[string]any) string {
 	return code
 }
 
-// TestMoveResourcesReScopesIdentityAndStorageAccount moves a user-assigned
-// identity (with a federated credential) and a storage account into another
-// group: both answer under their new id, keep their minted ids, and are gone
-// from the source group.
-func TestMoveResourcesReScopesIdentityAndStorageAccount(t *testing.T) {
+// TestMoveResourcesReScopesStorageAccount moves a storage account into another
+// group: validation moves nothing, the move answers 202, the account answers
+// only under its new id, and deleting the source group leaves it alone.
+func TestMoveResourcesReScopesStorageAccount(t *testing.T) {
 	c := newCasClient(t)
 	c.mustPut(rgPath("mvsrc"), mvLocation)
 	c.mustPut(rgPath("mvdst"), mvLocation)
 
-	idPath := rgPath("mvsrc") + mvIdentity + "mvid"
-	acctPath := rgPath("mvsrc") + mvStorage + "mvacct1"
+	acct := acctPath("mvsrc", "mvacct1")
+	c.mustPut(acct, mvAcctBody)
 
-	c.mustPut(idPath, mvLocation)
-	c.mustPut(idPath+mvFIC+"fic1", mvFICBody)
-	c.mustPut(acctPath, mvAcctBody)
+	body := moveBody(rgPath("mvdst"), acct)
 
-	_, before := c.do(http.MethodGet, idPath, "")
-	beforeProps, _ := before["properties"].(map[string]any)
-
-	body := moveBody(rgPath("mvdst"), idPath, acctPath)
-
-	// Validation answers 202 and moves nothing.
 	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/validateMoveResources", body); code != http.StatusAccepted {
 		t.Fatalf("validateMoveResources: status %d (%v)", code, out)
 	}
 
-	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusOK)
 
 	if code, out := c.do(http.MethodPost, rgPath("mvsrc")+"/moveResources", body); code != http.StatusAccepted {
 		t.Fatalf("moveResources: status %d (%v)", code, out)
 	}
 
-	newID := rgPath("mvdst") + mvIdentity + "mvid"
+	moved := acctPath("mvdst", "mvacct1")
 
-	c.wantStatus(http.MethodGet, idPath, http.StatusNotFound)
-	c.wantStatus(http.MethodGet, idPath+mvFIC+"fic1", http.StatusNotFound)
-	c.wantStatus(http.MethodGet, acctPath, http.StatusNotFound)
-	c.wantStatus(http.MethodGet, newID+mvFIC+"fic1", http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusNotFound)
 
-	code, after := c.do(http.MethodGet, newID, "")
-	if code != http.StatusOK {
-		t.Fatalf("GET moved identity: status %d (%v)", code, after)
+	code, got := c.do(http.MethodGet, moved, "")
+	if code != http.StatusOK || got["id"] != moved {
+		t.Fatalf("GET moved account: %d id=%v", code, got["id"])
 	}
 
-	if got, _ := after["id"].(string); !strings.EqualFold(got, newID) {
-		t.Errorf("moved identity id = %q, want %q", got, newID)
-	}
-
-	afterProps, _ := after["properties"].(map[string]any)
-	if afterProps["principalId"] != beforeProps["principalId"] || afterProps["clientId"] != beforeProps["clientId"] {
-		t.Errorf("move changed the minted ids: before %v, after %v", beforeProps, afterProps)
-	}
-
-	code, acct := c.do(http.MethodGet, rgPath("mvdst")+mvStorage+"mvacct1", "")
-	if code != http.StatusOK {
-		t.Fatalf("GET moved storage account: status %d (%v)", code, acct)
-	}
-
-	if got, _ := acct["id"].(string); !strings.EqualFold(got, rgPath("mvdst")+mvStorage+"mvacct1") {
-		t.Errorf("moved storage account id = %q", got)
-	}
-
-	// Deleting the source group no longer touches the moved resources.
 	c.do(http.MethodDelete, rgPath("mvsrc"), "")
-	c.wantStatus(http.MethodGet, newID, http.StatusOK)
-	c.wantStatus(http.MethodGet, rgPath("mvdst")+mvStorage+"mvacct1", http.StatusOK)
+	c.wantStatus(http.MethodGet, moved, http.StatusOK)
 }
 
-// TestMoveResourcesAcrossSubscriptions moves an identity into a group of
+// TestMoveResourcesRejectsUserAssignedIdentity: Azure cannot move a
+// user-assigned managed identity, so both actions answer
+// ResourceMoveNotSupported, alone or listed with a movable account, and
+// nothing moves.
+func TestMoveResourcesRejectsUserAssignedIdentity(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("uisrc"), mvLocation)
+	c.mustPut(rgPath("uidst"), mvLocation)
+
+	idPath := rgPath("uisrc") + mvIdentity + "uid"
+	c.mustPut(idPath, mvLocation)
+	c.mustPut(idPath+mvFIC+"fic1", mvFICBody)
+
+	acct := acctPath("uisrc", "uiacct1")
+	c.mustPut(acct, mvAcctBody)
+
+	for _, ids := range [][]string{{idPath}, {acct, idPath}} {
+		for _, action := range []string{"/validateMoveResources", "/moveResources"} {
+			code, out := c.do(http.MethodPost, rgPath("uisrc")+action, moveBody(rgPath("uidst"), ids...))
+			if code != http.StatusConflict || errCode(out) != "ResourceMoveNotSupported" {
+				t.Errorf("%s %v: %d %v, want 409 ResourceMoveNotSupported", action, ids, code, out)
+			}
+		}
+	}
+
+	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, idPath+mvFIC+"fic1", http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusOK)
+	c.wantStatus(http.MethodGet, rgPath("uidst")+mvIdentity+"uid", http.StatusNotFound)
+}
+
+// TestMoveResourcesAcrossSubscriptions moves an account into a group of
 // another subscription.
 func TestMoveResourcesAcrossSubscriptions(t *testing.T) {
 	c := newCasClient(t)
 	c.mustPut(rgPath("mvx"), mvLocation)
 	c.mustPut(rgPathIn(mvOtherSub, "mvy"), mvLocation)
 
-	idPath := rgPath("mvx") + mvIdentity + "xid"
-	c.mustPut(idPath, mvLocation)
+	acct := acctPath("mvx", "xacct1")
+	c.mustPut(acct, mvAcctBody)
 
 	if code, out := c.do(http.MethodPost, rgPath("mvx")+"/moveResources",
-		moveBody(rgPathIn(mvOtherSub, "mvy"), idPath)); code != http.StatusAccepted {
+		moveBody(rgPathIn(mvOtherSub, "mvy"), acct)); code != http.StatusAccepted {
 		t.Fatalf("moveResources: status %d (%v)", code, out)
 	}
 
-	c.wantStatus(http.MethodGet, idPath, http.StatusNotFound)
-	c.wantStatus(http.MethodGet, rgPathIn(mvOtherSub, "mvy")+mvIdentity+"xid", http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusNotFound)
+	c.wantStatus(http.MethodGet, rgPathIn(mvOtherSub, "mvy")+mvStorage+"xacct1", http.StatusOK)
 }
 
 // TestMoveResourcesRejectsInvalidRequests pins the checks both endpoints run
@@ -143,32 +147,34 @@ func TestMoveResourcesRejectsInvalidRequests(t *testing.T) {
 	c.mustPut(rgPath("mvb"), mvLocation)
 	c.mustPut(rgPath("mvc"), mvLocation)
 
-	idA := rgPath("mva") + mvIdentity + "dup"
-	c.mustPut(idA, mvLocation)
-	c.mustPut(rgPath("mvb")+mvIdentity+"dup", mvLocation)
-	c.mustPut(rgPath("mvc")+mvIdentity+"elsewhere", mvLocation)
+	acctA := acctPath("mva", "invacct1")
+	c.mustPut(acctA, mvAcctBody)
+	c.mustPut(acctPath("mvc", "invacct2"), mvAcctBody)
 	c.mustPut(rgPath("mva")+mvVNet+"vn1", mvVNetBody)
 
 	cases := []struct {
 		name, group, body, code string
 		status                  int
 	}{
-		{"missing source group", "nosuch", moveBody(rgPath("mvb"), idA), "ResourceGroupNotFound", http.StatusNotFound},
-		{"missing target group", "mva", moveBody(rgPath("nosuch"), idA), "ResourceGroupNotFound", http.StatusNotFound},
-		{"same group", "mva", moveBody(rgPath("mva"), idA), "InvalidResourceMoveRequest", http.StatusBadRequest},
+		{"missing source group", "nosuch", moveBody(rgPath("mvb"), acctA), "ResourceGroupNotFound", http.StatusNotFound},
+		{"missing target group", "mva", moveBody(rgPath("nosuch"), acctA), "ResourceGroupNotFound", http.StatusNotFound},
+		{"same group", "mva", moveBody(rgPath("mva"), acctA), "InvalidResourceMoveRequest", http.StatusBadRequest},
 		{"no resources", "mva", `{"targetResourceGroup":"` + rgPath("mvb") + `","resources":[]}`,
 			"InvalidResourceMoveRequest", http.StatusBadRequest},
-		{"malformed target", "mva", moveBody("mvb", idA), "InvalidResourceMoveRequest", http.StatusBadRequest},
-		{"resource in another group", "mva", moveBody(rgPath("mvb"), rgPath("mvc")+mvIdentity+"elsewhere"),
+		{"malformed target", "mva", moveBody("mvb", acctA), "InvalidResourceMoveRequest", http.StatusBadRequest},
+		{"resource in another group", "mva", moveBody(rgPath("mvb"), acctPath("mvc", "invacct2")),
 			"InvalidResourceMoveRequest", http.StatusBadRequest},
-		{"child resource", "mva", moveBody(rgPath("mvb"), idA+mvFIC+"f"), "InvalidResourceMoveRequest", http.StatusBadRequest},
-		{"listed twice", "mva", moveBody(rgPath("mvb"), idA, strings.ToUpper(idA[:1])+idA[1:]),
+		{"child resource", "mva", moveBody(rgPath("mvb"), acctA+"/blobServices/default"),
 			"InvalidResourceMoveRequest", http.StatusBadRequest},
-		{"missing resource", "mva", moveBody(rgPath("mvb"), rgPath("mva")+mvIdentity+"ghost"),
+		{"listed twice", "mva", moveBody(rgPath("mvb"), acctA, strings.ToUpper(acctA[:1])+acctA[1:]),
+			"InvalidResourceMoveRequest", http.StatusBadRequest},
+		{"listed twice with a trailing slash", "mva", moveBody(rgPath("mvb"), acctA, acctA+"/"),
+			"InvalidResourceMoveRequest", http.StatusBadRequest},
+		{"missing resource", "mva", moveBody(rgPath("mvb"), acctPath("mva", "ghostacct")),
 			"ResourceNotFound", http.StatusNotFound},
-		{"name taken in target", "mva", moveBody(rgPath("mvb"), idA),
-			"ResourceMoveProviderValidationFailed", http.StatusConflict},
 		{"unsupported type", "mva", moveBody(rgPath("mvc"), rgPath("mva")+mvVNet+"vn1"),
+			"ResourceMoveNotSupported", http.StatusConflict},
+		{"unsupported type listed with a movable one", "mva", moveBody(rgPath("mvc"), acctA, rgPath("mva")+mvVNet+"vn1"),
 			"ResourceMoveNotSupported", http.StatusConflict},
 	}
 
@@ -183,7 +189,7 @@ func TestMoveResourcesRejectsInvalidRequests(t *testing.T) {
 	}
 
 	// Nothing moved, so the rejected requests left every resource in place.
-	c.wantStatus(http.MethodGet, idA, http.StatusOK)
+	c.wantStatus(http.MethodGet, acctA, http.StatusOK)
 	c.wantStatus(http.MethodGet, rgPath("mva")+mvVNet+"vn1", http.StatusOK)
 	c.wantStatus(http.MethodGet, rgPath("mva")+"/moveResources", http.StatusMethodNotAllowed)
 }
@@ -196,7 +202,7 @@ func TestMoveResourcesStorageAccountKeepsItsData(t *testing.T) {
 	c.mustPut(rgPath("stsrc"), mvLocation)
 	c.mustPut(rgPath("stdst"), mvLocation)
 
-	acct := rgPath("stsrc") + mvStorage + "mvdata1"
+	acct := acctPath("stsrc", "mvdata1")
 	c.mustPut(acct, mvAcctBody)
 	c.mustPut(acct+"/blobServices/default/containers/ctr1", `{}`)
 
@@ -206,7 +212,7 @@ func TestMoveResourcesStorageAccountKeepsItsData(t *testing.T) {
 		t.Fatalf("moveResources: status %d (%v)", code, out)
 	}
 
-	moved := rgPath("stdst") + mvStorage + "mvdata1"
+	moved := acctPath("stdst", "mvdata1")
 
 	c.wantStatus(http.MethodGet, moved+"/blobServices/default/containers/ctr1", http.StatusOK)
 
@@ -234,14 +240,15 @@ func TestMoveResourcesStorageAccountKeepsItsData(t *testing.T) {
 }
 
 // TestMoveResourcesUpdatesGroupListingAndMovesBack: the generic resources
-// listing follows the move, and a second move brings the resource back.
+// listing follows the move, the moved account takes the target group's own
+// spelling, and a second move brings it back.
 func TestMoveResourcesUpdatesGroupListingAndMovesBack(t *testing.T) {
 	c := newCasClient(t)
 	c.mustPut(rgPath("lsa"), mvLocation)
 	c.mustPut(rgPath("lsb"), mvLocation)
 
-	idPath := rgPath("lsa") + mvIdentity + "roundtrip"
-	c.mustPut(idPath, mvLocation)
+	acct := acctPath("lsa", "roundtrip1")
+	c.mustPut(acct, mvAcctBody)
 
 	names := func(rg string) string {
 		_, out := c.do(http.MethodGet, rgPath(rg)+"/resources", "")
@@ -258,32 +265,30 @@ func TestMoveResourcesUpdatesGroupListingAndMovesBack(t *testing.T) {
 		return strings.Join(got, ",")
 	}
 
-	// The request spells the target in another casing; the moved resource
-	// takes the group's own spelling.
-	if code, out := c.do(http.MethodPost, rgPath("lsa")+"/moveResources", moveBody(rgPath("LSB"), idPath)); code != http.StatusAccepted {
+	if code, out := c.do(http.MethodPost, rgPath("lsa")+"/moveResources", moveBody(rgPath("LSB"), acct)); code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
 	}
 
-	if names("lsa") != "" || names("lsb") != "roundtrip" {
+	if names("lsa") != "" || names("lsb") != "roundtrip1" {
 		t.Errorf("after move: lsa=[%s] lsb=[%s]", names("lsa"), names("lsb"))
 	}
 
-	if _, got := c.do(http.MethodGet, rgPath("lsb")+mvIdentity+"roundtrip", ""); got["id"] != rgPath("lsb")+mvIdentity+"roundtrip" {
+	back := acctPath("lsb", "roundtrip1")
+	if _, got := c.do(http.MethodGet, back, ""); got["id"] != back {
 		t.Errorf("moved id = %v, want the group's own casing", got["id"])
 	}
 
-	back := rgPath("lsb") + mvIdentity + "roundtrip"
 	if code, out := c.do(http.MethodPost, rgPath("lsb")+"/moveResources", moveBody(rgPath("lsa"), back)); code != http.StatusAccepted {
 		t.Fatalf("move back: %d %v", code, out)
 	}
 
-	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusOK)
 	c.wantStatus(http.MethodGet, back, http.StatusNotFound)
 }
 
 // TestMoveResourcesHonorsReadOnlyLocks: a read-only lock on the source or
-// target group blocks the move; a read-only lock on the resource itself does
-// not, and the resource's locks move with it.
+// target group blocks the move; a lock on the resource itself does not, and
+// the resource's locks move with it.
 func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 	c := newCasClient(t)
 
@@ -291,13 +296,11 @@ func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 		c.mustPut(rgPath(rg), mvLocation)
 	}
 
-	idPath := rgPath("lksrc") + mvIdentity + "locked"
-	c.mustPut(idPath, mvLocation)
-
-	const lockAPI = "?api-version=2016-09-01"
+	acct := acctPath("lksrc", "lockedacct")
+	c.mustPut(acct, mvAcctBody)
 
 	lock := func(scope, name, level string) string {
-		p := scope + "/providers/Microsoft.Authorization/locks/" + name + lockAPI
+		p := scope + "/providers/Microsoft.Authorization/locks/" + name + mvLockAPI
 		c.mustPut(p, `{"properties":{"level":"`+level+`"}}`)
 
 		return p
@@ -310,7 +313,7 @@ func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 		lp := lock(tc.scope, "ro", "ReadOnly")
 
 		for _, action := range []string{"/validateMoveResources", "/moveResources"} {
-			code, out := c.do(http.MethodPost, rgPath("lksrc")+action, moveBody(rgPath("lkdst"), idPath))
+			code, out := c.do(http.MethodPost, rgPath("lksrc")+action, moveBody(rgPath("lkdst"), acct))
 			if code != http.StatusConflict || errCode(out) != "ScopeLocked" {
 				t.Errorf("read-only lock on %s %s: %d %v, want 409 ScopeLocked", tc.name, action, code, out)
 			}
@@ -319,138 +322,90 @@ func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 		c.do(http.MethodDelete, lp, "")
 	}
 
-	c.wantStatus(http.MethodGet, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, acct, http.StatusOK)
 
-	lock(idPath, "nodelete", "CanNotDelete")
+	oldLock := lock(acct, "nodelete", "CanNotDelete")
 
-	if code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(rgPath("lkdst"), idPath)); code != http.StatusAccepted {
+	if code, out := c.do(http.MethodPost, rgPath("lksrc")+"/moveResources", moveBody(rgPath("lkdst"), acct)); code != http.StatusAccepted {
 		t.Fatalf("move of a locked resource: %d %v", code, out)
 	}
 
-	moved := rgPath("lkdst") + mvIdentity + "locked"
+	moved := acctPath("lkdst", "lockedacct")
 
-	// The lock moved with the identity: it still protects it at the new id,
-	// lists there, and no longer covers the old id.
+	// The lock moved with the account: it lists at the new id, still protects
+	// the account there, and is gone from the old id.
+	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/locks/nodelete"+mvLockAPI, http.StatusOK)
 	c.wantStatus(http.MethodDelete, moved, http.StatusConflict)
-	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/locks/nodelete"+lockAPI, http.StatusOK)
-
-	c.mustPut(idPath, mvLocation)
-	c.wantStatus(http.MethodDelete, idPath, http.StatusOK)
+	c.wantStatus(http.MethodGet, oldLock, http.StatusNotFound)
 }
 
 // TestMoveResourcesMovesDiagnosticSettings: a diagnostic setting on a moved
-// resource answers at the new id, and a new resource at the old id does not
-// inherit it.
+// resource answers at the new id and no longer at the old one.
 func TestMoveResourcesMovesDiagnosticSettings(t *testing.T) {
 	c := newCasClient(t)
 	c.mustPut(rgPath("dgsrc"), mvLocation)
 	c.mustPut(rgPath("dgdst"), mvLocation)
 
-	const diag = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
+	acct := acctPath("dgsrc", "diagacct")
+	c.mustPut(acct, mvAcctBody)
+	c.mustPut(acct+mvDiag, `{"properties":{"logs":[]}}`)
 
-	idPath := rgPath("dgsrc") + mvIdentity + "diag"
-	c.mustPut(idPath, mvLocation)
-	c.mustPut(idPath+diag, `{"properties":{"logs":[]}}`)
-
-	if code, out := c.do(http.MethodPost, rgPath("dgsrc")+"/moveResources", moveBody(rgPath("dgdst"), idPath)); code != http.StatusAccepted {
+	if code, out := c.do(http.MethodPost, rgPath("dgsrc")+"/moveResources", moveBody(rgPath("dgdst"), acct)); code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
 	}
 
-	c.wantStatus(http.MethodGet, rgPath("dgdst")+mvIdentity+"diag"+diag, http.StatusOK)
-
-	c.mustPut(idPath, mvLocation)
-	c.wantStatus(http.MethodGet, idPath+diag, http.StatusNotFound)
+	c.wantStatus(http.MethodGet, acctPath("dgdst", "diagacct")+mvDiag, http.StatusOK)
+	c.wantStatus(http.MethodGet, acct+mvDiag, http.StatusNotFound)
 }
 
 // TestMoveResourcesReKeysByTheResourcesOwnSpelling: the request spells the
-// resource and the target group in other casings; everything kept by the
-// resource's id answers at its canonical new id, and role assignments on it
-// are removed, as Azure removes orphaned ones.
+// keywords, subscription, group, provider and account name in other casings,
+// with a trailing slash; everything kept by the account's id answers at its
+// canonical new id, and role assignments on it are removed, as Azure removes
+// orphaned ones.
 func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 	c := newCasClient(t)
 	c.mustPut(rgPath("cssrc"), mvLocation)
 	c.mustPut(rgPath("csdst"), mvLocation)
 
-	const (
-		diag   = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
-		lock   = "/providers/Microsoft.Authorization/locks/keep?api-version=2016-09-01"
-		raGUID = "11111111-2222-3333-4444-555555555555"
-	)
+	const raGUID = "[REDACTED-PAN]"
 
-	idPath := rgPath("cssrc") + mvIdentity + "casey"
-	ra := idPath + "/providers/Microsoft.Authorization/roleAssignments/" + raGUID
+	acct := acctPath("cssrc", "caseacct")
+	ra := acct + "/providers/Microsoft.Authorization/roleAssignments/" + raGUID
+	lock := "/providers/Microsoft.Authorization/locks/keep" + mvLockAPI
 
-	c.mustPut(idPath, `{"location":"eastus","properties":{"madeUpProp":"kept"}}`)
-	c.mustPut(idPath+diag, `{"properties":{"logs":[]}}`)
-	c.mustPut(idPath+lock, `{"properties":{"level":"CanNotDelete"}}`)
+	c.mustPut(acct, `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{"madeUpProp":"kept"}}`)
+	c.mustPut(acct+mvDiag, `{"properties":{"logs":[]}}`)
+	c.mustPut(acct+lock, `{"properties":{"level":"CanNotDelete"}}`)
 	c.mustPut(ra, `{"properties":{"roleDefinitionId":"/subscriptions/`+casSub+
 		`/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",`+
 		`"principalId":"00000000-0000-0000-0000-0000000000aa"}}`)
+	c.wantStatus(http.MethodGet, ra+mvRoleAPI, http.StatusOK)
 
-	c.wantStatus(http.MethodGet, ra+"?api-version=2022-04-01", http.StatusOK)
-
-	// Keywords, subscription, provider and name all spelled differently, with
-	// a trailing slash.
 	requestID := "/SUBSCRIPTIONS/" + strings.ToUpper(casSub) +
-		"/ResourceGroups/cssrc/Providers/microsoft.managedidentity/userAssignedIdentities/CASEY/"
+		"/ResourceGroups/CSSRC/Providers/microsoft.storage/storageaccounts/CASEACCT/"
 	target := "/subscriptions/" + strings.ToUpper(casSub) + "/resourceGroups/CSDST"
+
 	code, out := c.do(http.MethodPost, rgPath("cssrc")+"/moveResources", moveBody(target, requestID))
 	if code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
 	}
 
-	moved := rgPath("csdst") + mvIdentity + "casey"
+	moved := acctPath("csdst", "caseacct")
 
 	code, got := c.do(http.MethodGet, moved, "")
 	props, _ := got["properties"].(map[string]any)
 
 	if code != http.StatusOK || got["id"] != moved || props["madeUpProp"] != "kept" {
-		t.Errorf("GET moved identity: %d id=%v madeUpProp=%v", code, got["id"], props["madeUpProp"])
+		t.Errorf("GET moved account: %d id=%v madeUpProp=%v", code, got["id"], props["madeUpProp"])
 	}
 
-	c.wantStatus(http.MethodGet, moved+diag, http.StatusOK)
+	c.wantStatus(http.MethodGet, moved+mvDiag, http.StatusOK)
 	c.wantStatus(http.MethodGet, moved+lock, http.StatusOK)
 	c.wantStatus(http.MethodDelete, moved, http.StatusConflict)
-	c.wantStatus(http.MethodGet, ra+"?api-version=2022-04-01", http.StatusNotFound)
-	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/roleAssignments/"+raGUID+"?api-version=2022-04-01",
+	c.wantStatus(http.MethodGet, ra+mvRoleAPI, http.StatusNotFound)
+	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/roleAssignments/"+raGUID+mvRoleAPI,
 		http.StatusNotFound)
-}
-
-// TestMoveResourcesKeepsUnmodeledProperties: properties the emulator does not
-// model but echoes back follow the resource to its new id.
-func TestMoveResourcesKeepsUnmodeledProperties(t *testing.T) {
-	c := newCasClient(t)
-	c.mustPut(rgPath("upsrc"), mvLocation)
-	c.mustPut(rgPath("updst"), mvLocation)
-
-	idPath := rgPath("upsrc") + mvIdentity + "props"
-	c.mustPut(idPath, `{"location":"eastus","properties":{"madeUpProp":"kept"}}`)
-
-	propOf := func(path string) any {
-		_, out := c.do(http.MethodGet, path, "")
-		props, _ := out["properties"].(map[string]any)
-
-		return props["madeUpProp"]
-	}
-
-	if got := propOf(idPath); got != "kept" {
-		t.Fatalf("before move: madeUpProp = %v, want kept", got)
-	}
-
-	if code, out := c.do(http.MethodPost, rgPath("upsrc")+"/moveResources", moveBody(rgPath("updst"), idPath)); code != http.StatusAccepted {
-		t.Fatalf("move: %d %v", code, out)
-	}
-
-	if got := propOf(rgPath("updst") + mvIdentity + "props"); got != "kept" {
-		t.Errorf("after move: madeUpProp = %v, want kept", got)
-	}
-
-	// A new identity at the old id does not inherit the moved one's properties.
-	c.mustPut(idPath, mvLocation)
-
-	if got := propOf(idPath); got != nil {
-		t.Errorf("new identity at the old id: madeUpProp = %v, want none", got)
-	}
 }
 
 // TestMoveResourcesSDK drives both actions through the real armresources
@@ -480,8 +435,8 @@ func TestMoveResourcesSDK(t *testing.T) {
 	}
 
 	c := &casClient{t: t, ts: ts}
-	idPath := rgPath("sdksrc") + mvIdentity + "sdkid"
-	c.mustPut(idPath, mvLocation)
+	acct := acctPath("sdksrc", "sdkacct1")
+	c.mustPut(acct, mvAcctBody)
 
 	client, err := armresources.NewClient(casSub, moveCred{}, opts)
 	if err != nil {
@@ -490,7 +445,7 @@ func TestMoveResourcesSDK(t *testing.T) {
 
 	poll := &runtime.PollUntilDoneOptions{Frequency: time.Millisecond}
 	info := armresources.MoveInfo{
-		Resources:           []*string{to.Ptr(idPath)},
+		Resources:           []*string{to.Ptr(acct)},
 		TargetResourceGroup: to.Ptr(rgPath("sdkdst")),
 	}
 
@@ -512,11 +467,11 @@ func TestMoveResourcesSDK(t *testing.T) {
 		t.Fatalf("move poll: %v", err)
 	}
 
-	c.wantStatus(http.MethodGet, rgPath("sdkdst")+mvIdentity+"sdkid", http.StatusOK)
+	c.wantStatus(http.MethodGet, acctPath("sdkdst", "sdkacct1"), http.StatusOK)
 
 	// A rejected request surfaces as an error from Begin, with the ARM code.
 	_, err = client.BeginMoveResources(ctx, "sdksrc", armresources.MoveInfo{
-		Resources:           []*string{to.Ptr(rgPath("sdksrc") + mvIdentity + "ghost")},
+		Resources:           []*string{to.Ptr(acctPath("sdksrc", "ghostacct"))},
 		TargetResourceGroup: to.Ptr(rgPath("sdkdst")),
 	}, nil)
 	if err == nil || !strings.Contains(err.Error(), "ResourceNotFound") {
