@@ -57,7 +57,7 @@ func newAuthGate(clock config.Clock) func(http.ResponseWriter, *http.Request) (*
 			return r, false
 		}
 
-		if !acceptedAudience(claims.audiences()) {
+		if !acceptedAudience(claims.audiences(), r.Host) {
 			writeAuthError(w, "Bearer token audience is not an accepted Azure audience")
 			return r, false
 		}
@@ -202,11 +202,16 @@ func (c *azureClaims) principal() (authctx.AzurePrincipal, bool) {
 }
 
 // acceptedAudience reports whether any audience is an accepted Azure audience:
-// the ARM audience (with or without a trailing slash) or a data-plane resource
-// audience under a known Azure host suffix (vault/storage/cognitiveservices/…).
-// The set is intentionally permissive; a foreign audience (e.g. an attacker's
-// own resource) is still rejected.
-func acceptedAudience(auds []string) bool {
+// the ARM audience (with or without a trailing slash), a data-plane resource
+// audience under a known Azure host suffix (vault/storage/cognitiveservices/…),
+// or the emulator's own address. The last is what the emulator's token endpoint
+// writes into its tokens (the resource az login and azurerm ask for is the
+// emulator's ARM endpoint), so it is accepted when its host and port equal host,
+// the address the request arrived on. The set is intentionally permissive; a
+// foreign audience (e.g. an attacker's own resource) is still rejected.
+func acceptedAudience(auds []string, host string) bool {
+	ownHost := strings.ToLower(host)
+
 	armAudiences := map[string]bool{
 		"https://management.azure.com":        true,
 		"https://management.core.windows.net": true,
@@ -232,6 +237,10 @@ func acceptedAudience(auds []string) bool {
 		u, err := url.Parse(normalized)
 		if err != nil || u.Host == "" {
 			continue
+		}
+
+		if u.Host == ownHost {
+			return true
 		}
 
 		for _, suffix := range azureHostSuffixes {

@@ -32,11 +32,12 @@ const metadataPath = "/metadata/endpoints"
 const contentTypeJSON = "application/json"
 
 // IsBootstrapPath reports whether path is one of the AAD bootstrap endpoints
-// (metadata discovery or an OAuth2 token endpoint). The Azure auth gate uses it
-// to exempt these paths from bearer-token enforcement: a caller cannot present a
-// token to the endpoint that issues tokens, and discovery precedes auth.
+// (metadata discovery, OpenID Connect discovery and its keys, or an OAuth2
+// token endpoint). The Azure auth gate uses it to exempt these paths from
+// bearer-token enforcement: a caller cannot present a token to the endpoint
+// that issues tokens, and discovery precedes auth.
 func IsBootstrapPath(p string) bool {
-	return path.Clean(p) == metadataPath || isTokenPath(p)
+	return path.Clean(p) == metadataPath || isTokenPath(p) || isOpenIDPath(p)
 }
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure

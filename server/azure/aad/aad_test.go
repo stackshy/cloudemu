@@ -252,8 +252,12 @@ func TestTenantForRequest(t *testing.T) {
 }
 
 func TestIsBootstrapPath(t *testing.T) {
-	yes := []string{"/metadata/endpoints", "/" + testTenant + "/oauth2/v2.0/token", "/tenant/oauth2/token"}
-	no := []string{"/subscriptions/x", "/metadata/other", "/foo"}
+	yes := []string{
+		"/metadata/endpoints", "/" + testTenant + "/oauth2/v2.0/token", "/tenant/oauth2/token",
+		"/" + testTenant + "/v2.0/.well-known/openid-configuration", "/common/.well-known/openid-configuration",
+		"/" + testTenant + "/discovery/v2.0/keys", "/common/discovery/keys",
+	}
+	no := []string{"/subscriptions/x", "/metadata/other", "/foo", "/myaccount/discovery/keys"}
 
 	for _, p := range yes {
 		if !IsBootstrapPath(p) {
@@ -265,5 +269,157 @@ func TestIsBootstrapPath(t *testing.T) {
 		if IsBootstrapPath(p) {
 			t.Errorf("IsBootstrapPath(%q) = true, want false", p)
 		}
+	}
+}
+
+// oidcGet serves one GET through the OpenID handler, on an https request whose
+// Host is the emulator's own address, and returns the recorder.
+func oidcGet(t *testing.T, h *OpenIDHandler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1:16000"
+	req.TLS = &tlsState
+
+	if !h.Matches(req) {
+		t.Fatalf("GET %s does not match the OpenID handler", path)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", path, rec.Code)
+	}
+
+	return rec
+}
+
+func TestOpenIDMatches(t *testing.T) {
+	h := NewOpenID()
+
+	yes := []string{
+		"/" + testTenant + "/v2.0/.well-known/openid-configuration",
+		"/" + testTenant + "/.well-known/openid-configuration",
+		"/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration",
+		"/organizations/v2.0/.well-known/openid-configuration",
+		"/" + testTenant + "/discovery/v2.0/keys",
+		"/" + testTenant + "/discovery/keys",
+		"/common/discovery/v2.0/keys",
+		"/common/discovery/keys",
+	}
+	for _, p := range yes {
+		if !h.Matches(httptest.NewRequest(http.MethodGet, p, nil)) {
+			t.Errorf("GET %s should match", p)
+		}
+	}
+
+	no := []struct{ method, path string }{
+		{http.MethodPost, "/" + testTenant + "/v2.0/.well-known/openid-configuration"},
+		{http.MethodGet, "/.well-known/openid-configuration"},
+		{http.MethodGet, "/a/b/v2.0/.well-known/openid-configuration"},
+		// A path-style blob GET (account/container/blob) must stay with blob storage.
+		{http.MethodGet, "/myaccount/discovery/keys"},
+		{http.MethodGet, "/myaccount/discovery/v2.0/keys"},
+		{http.MethodGet, "/subscriptions/x"},
+	}
+	for _, c := range no {
+		if h.Matches(httptest.NewRequest(c.method, c.path, nil)) {
+			t.Errorf("%s %s must not match", c.method, c.path)
+		}
+	}
+}
+
+// TestOpenIDConfigurationV2 checks the fields MSAL (az login) reads: the token
+// and authorize endpoints point back at the emulator, keep the port and the
+// tenant, and the token endpoint is one the TokenHandler serves.
+func TestOpenIDConfigurationV2(t *testing.T) {
+	h := NewOpenID()
+	rec := oidcGet(t, h, "/"+testTenant+"/v2.0/.well-known/openid-configuration")
+
+	if ct := rec.Header().Get("Content-Type"); ct != contentTypeJSON {
+		t.Fatalf("content-type = %q", ct)
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	base := "https://127.0.0.1:16000/" + testTenant
+	want := map[string]string{
+		"issuer":                        base + "/v2.0",
+		"authorization_endpoint":        base + "/oauth2/v2.0/authorize",
+		"token_endpoint":                base + "/oauth2/v2.0/token",
+		"device_authorization_endpoint": base + "/oauth2/v2.0/devicecode",
+		"jwks_uri":                      base + "/discovery/v2.0/keys",
+	}
+	for k, v := range want {
+		if doc[k] != v {
+			t.Errorf("%s = %v, want %s", k, doc[k], v)
+		}
+	}
+
+	tok, _ := doc["token_endpoint"].(string)
+	u, _ := url.Parse(tok)
+	if !NewToken(testTenant).Matches(httptest.NewRequest(http.MethodPost, u.Path, nil)) {
+		t.Fatalf("token_endpoint %s is not served by the TokenHandler", tok)
+	}
+
+	if !h.Matches(httptest.NewRequest(http.MethodGet, strings.TrimPrefix(want["jwks_uri"], "https://127.0.0.1:16000"), nil)) {
+		t.Fatalf("jwks_uri %s is not served by the OpenID handler", want["jwks_uri"])
+	}
+}
+
+// TestOpenIDConfigurationV1 checks the v1 document uses the v1 endpoints and the
+// sts.windows.net issuer, the same issuer the token handler puts in tokens.
+func TestOpenIDConfigurationV1(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/"+testTenant+"/.well-known/openid-configuration")
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	base := "https://127.0.0.1:16000/" + testTenant
+	want := map[string]string{
+		"issuer":                 "https://sts.windows.net/" + testTenant + "/",
+		"authorization_endpoint": base + "/oauth2/authorize",
+		"token_endpoint":         base + "/oauth2/token",
+		"jwks_uri":               base + "/discovery/keys",
+	}
+	for k, v := range want {
+		if doc[k] != v {
+			t.Errorf("%s = %v, want %s", k, doc[k], v)
+		}
+	}
+}
+
+// TestOpenIDConfigurationMultiTenantIssuer checks that, as on Entra, the common
+// endpoints publish the {tenantid} placeholder issuer.
+func TestOpenIDConfigurationMultiTenantIssuer(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/common/v2.0/.well-known/openid-configuration")
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if want := "https://127.0.0.1:16000/{tenantid}/v2.0"; doc["issuer"] != want {
+		t.Fatalf("issuer = %v, want %s", doc["issuer"], want)
+	}
+
+	if want := "https://127.0.0.1:16000/common/oauth2/v2.0/token"; doc["token_endpoint"] != want {
+		t.Fatalf("token_endpoint = %v, want %s", doc["token_endpoint"], want)
+	}
+}
+
+// TestOpenIDKeysEmpty checks the JWKS endpoint returns a valid, empty key set:
+// CloudEmu tokens carry a placeholder signature, so there is no key to publish.
+func TestOpenIDKeysEmpty(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/"+testTenant+"/discovery/v2.0/keys")
+
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"keys":[]}` {
+		t.Fatalf("keys body = %s, want {\"keys\":[]}", got)
 	}
 }

@@ -33,4 +33,5 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 - Principals with no policies attached, and the root identity, are unrestricted. Real AWS denies a principal with no policies.
 - REST services without per-operation checks only accept a service-wide grant such as `eks:*`.
 - Azure token signatures are not verified, because cloudemu does not hold Azure AD's signing keys.
+- Accepted Azure audiences are the Resource Manager and Graph audiences, Azure data-plane hosts, and the emulator's own address (host and port of the request). The last one is what cloudemu's own token endpoint issues, so `az login` and the `azurerm` provider keep working with `--enforce-auth`. The Azure metadata, OpenID discovery and token endpoints stay open without a token.
 - `--enforce-auth` is for testing auth behavior locally. It is not a security boundary.
