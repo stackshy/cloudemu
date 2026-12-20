@@ -1335,10 +1335,17 @@ func New(d Drivers) http.Handler {
 
 	// A moved resource takes what the server keeps by its id along: its
 	// unmodeled properties, its management locks and its scope tags.
+	// Every handler that implements IDRekeyer (locks, diagnostic settings)
+	// joins automatically.
+	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
+
 	rgHandler.SetMoveObserver(func(oldID, newID string) {
 		overlay.moveTree(oldID, newID)
-		locksHandler.MoveTree(oldID, newID)
 		scopeTags.MoveTree(oldID, newID)
+
+		for _, k := range rekeyers {
+			k.MoveTree(oldID, newID)
+		}
 	})
 
 	router := echoUnmodeledProperties(srv, overlay, scopeTags)

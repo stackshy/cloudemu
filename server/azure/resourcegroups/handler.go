@@ -145,7 +145,12 @@ type Handler struct {
 	// resources. Nil checks none.
 	locks LockChecker
 	// moveMu serializes move requests, so a move's check and re-scope see the
-	// same inventory.
+	// same inventory, and a group delete waits for a move in progress. Unlike
+	// Azure, writes to resources inside the source and target groups are not
+	// held off during a move; a move runs in memory and is over in
+	// microseconds, and a write that does land in between can make a later
+	// resource of the move fail, which leaves the move partial as a provider
+	// failure does in Azure.
 	moveMu sync.RWMutex
 }
 

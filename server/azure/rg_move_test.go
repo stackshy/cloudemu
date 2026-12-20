@@ -258,12 +258,18 @@ func TestMoveResourcesUpdatesGroupListingAndMovesBack(t *testing.T) {
 		return strings.Join(got, ",")
 	}
 
-	if code, out := c.do(http.MethodPost, rgPath("lsa")+"/moveResources", moveBody(rgPath("lsb"), idPath)); code != http.StatusAccepted {
+	// The request spells the target in another casing; the moved resource
+	// takes the group's own spelling.
+	if code, out := c.do(http.MethodPost, rgPath("lsa")+"/moveResources", moveBody(rgPath("LSB"), idPath)); code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
 	}
 
 	if names("lsa") != "" || names("lsb") != "roundtrip" {
 		t.Errorf("after move: lsa=[%s] lsb=[%s]", names("lsa"), names("lsb"))
+	}
+
+	if _, got := c.do(http.MethodGet, rgPath("lsb")+mvIdentity+"roundtrip", ""); got["id"] != rgPath("lsb")+mvIdentity+"roundtrip" {
+		t.Errorf("moved id = %v, want the group's own casing", got["id"])
 	}
 
 	back := rgPath("lsb") + mvIdentity + "roundtrip"
@@ -330,6 +336,30 @@ func TestMoveResourcesHonorsReadOnlyLocks(t *testing.T) {
 
 	c.mustPut(idPath, mvLocation)
 	c.wantStatus(http.MethodDelete, idPath, http.StatusOK)
+}
+
+// TestMoveResourcesMovesDiagnosticSettings: a diagnostic setting on a moved
+// resource answers at the new id, and a new resource at the old id does not
+// inherit it.
+func TestMoveResourcesMovesDiagnosticSettings(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("dgsrc"), mvLocation)
+	c.mustPut(rgPath("dgdst"), mvLocation)
+
+	const diag = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
+
+	idPath := rgPath("dgsrc") + mvIdentity + "diag"
+	c.mustPut(idPath, mvLocation)
+	c.mustPut(idPath+diag, `{"properties":{"logs":[]}}`)
+
+	if code, out := c.do(http.MethodPost, rgPath("dgsrc")+"/moveResources", moveBody(rgPath("dgdst"), idPath)); code != http.StatusAccepted {
+		t.Fatalf("move: %d %v", code, out)
+	}
+
+	c.wantStatus(http.MethodGet, rgPath("dgdst")+mvIdentity+"diag"+diag, http.StatusOK)
+
+	c.mustPut(idPath, mvLocation)
+	c.wantStatus(http.MethodGet, idPath+diag, http.StatusNotFound)
 }
 
 // TestMoveResourcesKeepsUnmodeledProperties: properties the emulator does not

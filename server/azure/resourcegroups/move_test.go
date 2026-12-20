@@ -469,3 +469,17 @@ func TestGroupDeleteWaitsForMove(t *testing.T) {
 		t.Errorf("delete after the move: %d, want 202", code)
 	}
 }
+
+type fakeRekeyer struct{}
+
+func (fakeRekeyer) MoveTree(string, string) {}
+
+// TestCollectRekeyers keeps only handlers that implement IDRekeyer, in order.
+func TestCollectRekeyers(t *testing.T) {
+	a, b := fakeRekeyer{}, fakeRekeyer{}
+	got := resourcegroups.CollectRekeyers([]any{a, newFakeMover(), b})
+
+	if len(got) != 2 {
+		t.Fatalf("CollectRekeyers = %v, want 2", got)
+	}
+}

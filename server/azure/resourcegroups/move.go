@@ -87,6 +87,28 @@ func (h *Handler) SetMoveObserver(observe MoveObserver) {
 	h.moveObserver = observe
 }
 
+// IDRekeyer is implemented by a handler that keeps state keyed by the id of
+// a resource it does not own, such as an extension resource (a lock, a
+// diagnostic setting) attached to it. MoveTree moves that state from oldID,
+// and every id nested under it, onto newID after the resource moves.
+type IDRekeyer interface {
+	MoveTree(oldID, newID string)
+}
+
+// CollectRekeyers returns every handler in handlers that implements
+// IDRekeyer, in registration order.
+func CollectRekeyers[H any](handlers []H) []IDRekeyer {
+	var out []IDRekeyer
+
+	for _, h := range handlers {
+		if k, ok := any(h).(IDRekeyer); ok {
+			out = append(out, k)
+		}
+	}
+
+	return out
+}
+
 // CollectMovers returns every handler in handlers that implements
 // ResourceMover, in registration order.
 func CollectMovers[H any](handlers []H) []ResourceMover {
@@ -152,6 +174,12 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 		return
 	}
 
+	// One move at a time, and no group delete during one: the checks and the
+	// re-scope must see the same groups and inventory, the way real ARM locks
+	// both groups for the move.
+	h.moveMu.Lock()
+	defer h.moveMu.Unlock()
+
 	if !h.store.Exists(sub, name) {
 		azurearm.WriteError(w, http.StatusNotFound, codeGroupNotFound, msgGroupNotFoundPrefix+name+msgGroupNotFoundSuffix)
 		return
@@ -161,11 +189,6 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 	if !azurearm.DecodeJSON(w, r, &req) {
 		return
 	}
-
-	// One move at a time: the check and the re-scope must see the same
-	// inventory, the way real ARM locks both groups for the move.
-	h.moveMu.Lock()
-	defer h.moveMu.Unlock()
 
 	plan, merr := h.planMove(r.Context(), sub, name, &req)
 	if merr != nil {
@@ -239,11 +262,18 @@ func (h *Handler) checkTarget(sub, group string, req *moveRequest) (MoveTarget, 
 		return MoveTarget{}, invalidMove("The source and target resource groups are the same.")
 	}
 
-	if !h.store.Exists(target.Subscription, target.ResourceGroup) {
+	stored, ok := h.store.Get(target.Subscription, target.ResourceGroup)
+	if !ok {
 		return MoveTarget{}, &moveError{
 			status: http.StatusNotFound, code: codeGroupNotFound,
 			msg: msgGroupNotFoundPrefix + target.ResourceGroup + msgGroupNotFoundSuffix,
 		}
+	}
+
+	// Moved resources take the group's own spelling, not the request's, the
+	// way ARM reports a group by its canonical name.
+	if canonical, ok := stored["name"].(string); ok && canonical != "" {
+		target.ResourceGroup = canonical
 	}
 
 	return target, nil
