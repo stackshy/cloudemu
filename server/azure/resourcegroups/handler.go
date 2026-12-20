@@ -43,7 +43,7 @@ const resourceGroupType = "Microsoft.Resources/resourceGroups"
 const (
 	partsCollection = 3 // /subscriptions/{sub}/resourcegroups
 	partsGroup      = 4 // /subscriptions/{sub}/resourcegroups/{name}
-	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/{exportTemplate|moveResources|validateMoveResources}
 	partsOperation  = 4 // /subscriptions/{sub}/operationresults/{id}
 )
 
@@ -134,6 +134,12 @@ type Handler struct {
 	engine *resourcediscovery.Engine
 	// purgers cascade a resource-group delete into the resources it contains.
 	purgers []ResourceGroupPurger
+	// movers re-scope the resources a moveResources request lists into the
+	// target group.
+	movers []ResourceMover
+	// moveMu serializes move requests, so a move's check and re-scope see the
+	// same inventory.
+	moveMu sync.RWMutex
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -174,6 +180,8 @@ const (
 	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
 	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
 	kindOperation            // /subscriptions/{sub}/operationresults/{id}
+	kindMove                 // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove         // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -201,12 +209,24 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		if strings.EqualFold(parts[4], "exportTemplate") {
-			return kindExport, sub, parts[3]
-		}
+		return actionKind(parts[4]), sub, parts[3]
 	}
 
 	return kindNone, "", ""
+}
+
+// actionKind classifies the POST action segment after a resource group.
+func actionKind(action string) routeKind {
+	switch {
+	case strings.EqualFold(action, "exportTemplate"):
+		return kindExport
+	case strings.EqualFold(action, "moveResources"):
+		return kindMove
+	case strings.EqualFold(action, "validateMoveResources"):
+		return kindValidateMove
+	}
+
+	return kindNone
 }
 
 // Matches claims resource-group requests and the delete operation-result poll.
@@ -228,6 +248,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
+	case kindMove:
+		h.serveMove(w, r, sub, name, true)
+	case kindValidateMove:
+		h.serveMove(w, r, sub, name, false)
 	case kindOperation:
 		// The delete already ran synchronously; the poll is always terminal.
 		w.WriteHeader(http.StatusOK)

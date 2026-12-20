@@ -12639,6 +12639,9 @@
         "name": "ARMID"
       },
       {
+        "name": "CheckMove"
+      },
+      {
         "name": "CreateOrUpdate"
       },
       {
@@ -12667,6 +12670,9 @@
       },
       {
         "name": "ListFICs"
+      },
+      {
+        "name": "Move"
       },
       {
         "name": "PurgeResourceGroup"
@@ -20112,6 +20118,16 @@
           {
             "name": "UndeleteBlob",
             "doc": "UndeleteBlob restores a soft-deleted blob to active (PUT ?comp=undelete)."
+          }
+        ]
+      },
+      {
+        "name": "AzureStorageAccountMover",
+        "doc": "AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by",
+        "operations": [
+          {
+            "name": "MoveStorageAccount",
+            "doc": "MoveStorageAccount re-homes the named account into sub/rg. It returns a"
           }
         ]
       },

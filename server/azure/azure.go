@@ -1326,6 +1326,9 @@ func New(d Drivers) http.Handler {
 
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
+	// The same handler list backs moveResources: every handler that implements
+	// ResourceMover can re-scope its resources into another group.
+	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
 
 	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
 
