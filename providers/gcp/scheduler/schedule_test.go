@@ -580,3 +580,97 @@ func midnightInGap(t time.Time) bool {
 	m := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
 	return m.Day() != t.Day() || m.Hour() != 0
 }
+
+// TestLongIntervalsAndDayBoundaries covers long intervals in zones whose offset
+// changed after 2000, whole-day intervals on 25-hour days, dates whose
+// midnight repeats or does not exist, times before the anchor date, and the
+// first occurrence of a repeated wall-clock time.
+func TestLongIntervalsAndDayBoundaries(t *testing.T) {
+	start := time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC)
+
+	for _, zone := range []string{"Asia/Colombo", "Pacific/Norfolk", "America/Caracas", "Asia/Pyongyang", "Asia/Singapore"} {
+		for _, expr := range []string{"every 25 hours", "every 36 hours", "every 2000 minutes"} {
+			sched, loc, err := parseSchedule(expr, zone)
+			if err != nil {
+				t.Fatalf("parseSchedule(%q, %s): %v", expr, zone, err)
+			}
+
+			next, ok := sched.nextFire(start, loc)
+			if !ok || next.In(loc).Second() != 0 || next.In(loc).Minute()%20 != 0 {
+				t.Errorf("%q in %s: next = %v ok=%v, want a whole-step local time", expr, zone, next.In(loc), ok)
+			}
+		}
+	}
+
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	// 7 Nov 2027 has 25 hours in New York; "every 24 hours" stays at midnight.
+	sched, loc, err := parseSchedule("every 24 hours", "America/New_York")
+	if err != nil {
+		t.Fatalf("parseSchedule: %v", err)
+	}
+
+	if got, _ := sched.nextFire(time.Date(2027, 11, 7, 12, 0, 0, 0, ny), loc); !got.Equal(time.Date(2027, 11, 8, 0, 0, 0, 0, ny)) {
+		t.Errorf("every 24 hours across fall-back = %v, want 2027-11-08 00:00 local", got.In(ny))
+	}
+
+	// A FakeClock before the anchor date still gets the next run, not the one after it.
+	sched, loc, err = parseSchedule("every 25 hours", "")
+	if err != nil {
+		t.Fatalf("parseSchedule: %v", err)
+	}
+
+	before := time.Date(1999, 12, 31, 0, 0, 0, 0, time.UTC)
+	if got, _ := sched.nextFire(before, loc); !got.Equal(time.Date(1999, 12, 31, 23, 0, 0, 0, time.UTC)) {
+		t.Errorf("every 25 hours before the anchor = %v, want 1999-12-31 23:00 UTC (anchor minus 25 hours)", got)
+	}
+
+	// Berlin repeats 02:00-03:00 on 31 Oct 2027; the first 02:30 (CEST, 00:30 UTC) is used.
+	sched, loc, err = parseSchedule("every day 02:30", "Europe/Berlin")
+	if err != nil {
+		t.Fatalf("parseSchedule: %v", err)
+	}
+
+	if got, _ := sched.nextFire(time.Date(2027, 10, 30, 23, 0, 0, 0, time.UTC), loc); !got.Equal(time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC)) {
+		t.Errorf("Berlin repeated 02:30 = %v, want the first occurrence 00:30 UTC", got)
+	}
+}
+
+// TestStartOfDay covers a repeated midnight (Gaza, 29 Oct 2021), a skipped
+// date (Apia, 30 Dec 2011) and a midnight inside a gap (Santiago, 2026).
+func TestStartOfDay(t *testing.T) {
+	gaza, err := time.LoadLocation("Asia/Gaza")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	got := startOfDay(2021, time.October, 29, gaza)
+	if l := got.In(gaza); l.Day() != 29 || l.Hour() != 0 || got.Add(-time.Minute).In(gaza).Day() == 29 {
+		t.Errorf("Gaza repeated midnight: start = %v, want the first 00:00 of the 29th", l)
+	}
+
+	apia, err := time.LoadLocation("Pacific/Apia")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	if got := startOfDay(2011, time.December, 30, apia).In(apia); got.Month() != time.December || got.Day() != 31 || got.Hour() != 0 {
+		t.Errorf("Apia skipped date: start = %v, want 2011-12-31 00:00 local", got)
+	}
+
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	// Chile moves clocks forward at 24:00 on the first Saturday of September.
+	for d := 1; d <= 10; d++ {
+		got := startOfDay(2026, time.September, d, santiago)
+		if l := got.In(santiago); l.Day() != d || got.Add(-time.Minute).In(santiago).Day() == d {
+			t.Errorf("Santiago %d Sep 2026: start = %v, want the first instant of the day", d, l)
+		}
+	}
+}

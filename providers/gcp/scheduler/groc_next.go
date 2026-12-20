@@ -13,17 +13,19 @@ const maxIntervalSteps = 2 * 366
 // stepped in elapsed time from local midnight, so it lands on the hour in every
 // zone and stays evenly spaced through a repeated fall-back hour. Intervals of
 // whole days step whole calendar days; other intervals longer than a day step
-// from a fixed recent midnight. Real Cloud Scheduler counts a plain interval
+// from the anchor date at the zone's current offset. Real Cloud Scheduler counts a plain interval
 // from the end of the previous run, which the emulator does not track because
 // it never fires jobs.
 func (g *grocInterval) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
 	switch {
 	case g.wallClock:
 		return g.nextWallClockSlot(after, loc)
-	case g.every <= minutesPerDay:
-		return g.nextFromMidnight(after, loc)
 	case g.every%minutesPerDay == 0:
+		// Whole days, "every 24 hours" included, stay at local midnight even
+		// on 23- and 25-hour daylight-saving days.
 		return g.nextWholeDays(after, loc)
+	case g.every < minutesPerDay:
+		return g.nextFromMidnight(after, loc)
 	default:
 		return g.nextLong(after, loc)
 	}
@@ -83,14 +85,18 @@ func (g *grocInterval) nextWholeDays(after time.Time, loc *time.Location) (time.
 }
 
 // nextLong steps an interval longer than a day that is not whole days (e.g.
-// "every 25 hours") in elapsed time from local midnight of the anchor date.
+// "every 25 hours") in elapsed time from midnight of the anchor date. The
+// anchor uses the zone's offset at `after` rather than its offset in the
+// anchor year, so runs land on the hour even in zones whose offset has
+// changed since (Asia/Colombo, Pacific/Norfolk).
 func (g *grocInterval) nextLong(after time.Time, loc *time.Location) (time.Time, bool) {
 	a := anchorDate(g.weekdays)
-	anchor := startOfDay(a.Year(), a.Month(), a.Day(), loc)
+	_, offset := after.In(loc).Zone()
+	anchor := time.Date(a.Year(), a.Month(), a.Day(), 0, 0, 0, 0, time.FixedZone("", offset))
 	step := time.Duration(g.every) * time.Minute
 
 	for i := 0; i < maxIntervalSteps; i++ {
-		t := anchor.Add((after.Sub(anchor)/step + 1) * step)
+		t := anchor.Add((floorDiv(after.Sub(anchor), step) + 1) * step)
 		if has(g.weekdays, int(t.In(loc).Weekday())) {
 			return t, true
 		}
@@ -99,6 +105,17 @@ func (g *grocInterval) nextLong(after time.Time, loc *time.Location) (time.Time,
 	}
 
 	return time.Time{}, false
+}
+
+// floorDiv divides rounding toward negative infinity, so a time before the
+// anchor still steps to the next run rather than skipping one.
+func floorDiv(d, step time.Duration) time.Duration {
+	q := d / step
+	if d%step != 0 && d < 0 {
+		q--
+	}
+
+	return q
 }
 
 // nextWallClockSlot finds the first window slot after `after`. Yesterday's
@@ -172,13 +189,38 @@ func wallClock(day time.Time, minutes int, loc *time.Location) (time.Time, bool)
 	h, m := clock/minutesPerHour, clock%minutesPerHour
 
 	t := time.Date(day.Year(), day.Month(), day.Day()+dayOffset, h, m, 0, 0, loc)
+	if t.Hour() != h || t.Minute() != m {
+		return t, false
+	}
 
-	return t, t.Hour() == h && t.Minute() == m
+	// In a repeated fall-back hour time.Date may pick either occurrence; use
+	// the first, as a job set for that wall-clock time first reaches it then.
+	if e := earlierRepeat(t, loc); !e.IsZero() {
+		t = e
+	}
+
+	return t, true
 }
 
-// Anchor for intervals longer than a day: Sunday 2 January 2000. A recent
-// date keeps every zone on its modern offset (several zones changed offset
-// in the 1970s to 1990s).
+// earlierRepeat returns an earlier instant with the same local wall-clock time
+// as t (a fall-back hour, or Lord Howe's half hour), or the zero time.
+func earlierRepeat(t time.Time, loc *time.Location) time.Time {
+	l := t.In(loc)
+
+	for _, back := range []time.Duration{time.Hour, time.Hour / 2} {
+		e := t.Add(-back).In(loc)
+		if e.Year() == l.Year() && e.YearDay() == l.YearDay() && e.Hour() == l.Hour() && e.Minute() == l.Minute() {
+			return t.Add(-back)
+		}
+	}
+
+	return time.Time{}
+}
+
+// Anchor date for intervals longer than a day: Sunday 2 January 2000. Whole-day
+// intervals count calendar days from it; other long intervals use it at the
+// zone's current offset (see nextLong), since some zones' offsets have
+// changed since then.
 const (
 	anchorYear  = 2000
 	anchorMonth = time.January
@@ -208,16 +250,30 @@ func civilDays(a, b time.Time) int {
 	return int(b.Sub(a).Hours()) / hoursPerDay
 }
 
-// startOfDay returns the first instant of the date in loc. When midnight falls
-// in a daylight-saving gap, time.Date normalizes it back onto the previous
-// day, so step forward until the date is right.
+// startOfDay returns the first instant of the date in loc. When midnight
+// happens twice it returns the first one. When midnight falls in a
+// daylight-saving gap (time.Date then normalizes onto the previous day) or the
+// date does not exist at all (Pacific/Apia skipped 30 December 2011), it
+// returns the first instant after it, in half-hour steps.
 func startOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
+	const gapStep, maxGapSteps = 30 * time.Minute, 4 * 24 * 2
+
 	want := civilDate(y, m, d)
 	t := time.Date(want.Year(), want.Month(), want.Day(), 0, 0, 0, 0, loc)
 
-	for t.Day() != want.Day() {
-		t = t.Add(time.Hour)
+	if e := earlierRepeat(t, loc); !e.IsZero() {
+		return e
+	}
+
+	for i := 0; i < maxGapSteps && localDate(t, loc).Before(want); i++ {
+		t = t.Add(gapStep)
 	}
 
 	return t
+}
+
+// localDate returns t's calendar date in loc, as a civil date.
+func localDate(t time.Time, loc *time.Location) time.Time {
+	l := t.In(loc)
+	return civilDate(l.Year(), l.Month(), l.Day())
 }
