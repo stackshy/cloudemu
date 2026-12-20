@@ -35,6 +35,7 @@ const (
 	mvErrorCode = "code"
 	mvDiag      = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
 	mvLockAPI   = "?api-version=2016-09-01"
+	mvEventSubs = "/providers/Microsoft.EventGrid/eventSubscriptions"
 	mvRoleAPI   = "?api-version=2022-04-01"
 )
 
@@ -356,6 +357,68 @@ func TestMoveResourcesMovesDiagnosticSettings(t *testing.T) {
 
 	c.wantStatus(http.MethodGet, acctPath("dgdst", "diagacct")+mvDiag, http.StatusOK)
 	c.wantStatus(http.MethodGet, acct+mvDiag, http.StatusNotFound)
+}
+
+// TestMoveResourcesMovesEventSubscriptions: an Event Grid event subscription
+// scoped on a moved account moves with it, across subscriptions too. It
+// answers and lists at the new id, reports the new scope as its topic, is gone
+// from the old id, and a new account at the old id does not inherit it.
+// Subscriptions on the source group and on an account that stays do not move.
+func TestMoveResourcesMovesEventSubscriptions(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("egsrc"), mvLocation)
+	c.mustPut(rgPathIn(mvOtherSub, "egdst"), mvLocation)
+
+	acct := acctPath("egsrc", "egacct1")
+	stay := acctPath("egsrc", "egacct2")
+	c.mustPut(acct, mvAcctBody)
+	c.mustPut(stay, mvAcctBody)
+
+	const subBody = `{"properties":{"destination":{"endpointType":"WebHook",` +
+		`"properties":{"endpointUrl":"https://example.com/hook"}}}}`
+
+	c.mustPut(acct+mvEventSubs+"/es1", subBody)
+	c.mustPut(stay+mvEventSubs+"/es2", subBody)
+	c.mustPut(rgPath("egsrc")+mvEventSubs+"/esrg", subBody)
+
+	if code, out := c.do(http.MethodPost, rgPath("egsrc")+"/moveResources",
+		moveBody(rgPathIn(mvOtherSub, "egdst"), acct)); code != http.StatusAccepted {
+		t.Fatalf("move: %d %v", code, out)
+	}
+
+	moved := rgPathIn(mvOtherSub, "egdst") + mvStorage + "egacct1"
+
+	code, got := c.do(http.MethodGet, moved+mvEventSubs+"/es1", "")
+	props, _ := got["properties"].(map[string]any)
+
+	if code != http.StatusOK || got["id"] != moved+mvEventSubs+"/es1" || props["topic"] != moved {
+		t.Errorf("GET moved subscription: %d id=%v topic=%v", code, got["id"], props["topic"])
+	}
+
+	if code, out := c.do(http.MethodGet, moved+mvEventSubs, ""); code != http.StatusOK || listLen(out) != 1 {
+		t.Errorf("list at the new id: %d %v, want one subscription", code, out)
+	}
+
+	c.wantStatus(http.MethodGet, acct+mvEventSubs+"/es1", http.StatusNotFound)
+	c.wantStatus(http.MethodGet, stay+mvEventSubs+"/es2", http.StatusOK)
+	c.wantStatus(http.MethodGet, rgPath("egsrc")+mvEventSubs+"/esrg", http.StatusOK)
+
+	// A new account under the old id starts without the moved subscription.
+	c.mustPut(acctPath("egsrc", "egacct3"), mvAcctBody)
+
+	if code, out := c.do(http.MethodGet, acct+mvEventSubs, ""); code != http.StatusOK || listLen(out) != 0 {
+		t.Errorf("list at the old id: %d %v, want none", code, out)
+	}
+
+	// Deleting the source group leaves the moved subscription alone.
+	c.do(http.MethodDelete, rgPath("egsrc"), "")
+	c.wantStatus(http.MethodGet, moved+mvEventSubs+"/es1", http.StatusOK)
+}
+
+func listLen(out map[string]any) int {
+	v, _ := out["value"].([]any)
+
+	return len(v)
 }
 
 // TestMoveResourcesReKeysByTheResourcesOwnSpelling: the request spells the
