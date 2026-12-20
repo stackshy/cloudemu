@@ -236,7 +236,12 @@ func (h *Handler) planMove(ctx context.Context, sub, group string, req *moveRequ
 
 	plan := make([]plannedMove, 0, len(req.Resources))
 
-	for _, id := range req.Resources {
+	for _, raw := range req.Resources {
+		// Movers parse ids with the keywords spelled the way ARM emits them,
+		// so hand them that spelling whatever casing or slashes the request
+		// used.
+		id := canonicalResourceID(raw)
+
 		mover, merr := h.ownerOf(ctx, movers, id, target, group)
 		if merr != nil {
 			return nil, merr
@@ -276,10 +281,12 @@ func (h *Handler) checkTarget(sub, group string, req *moveRequest) (MoveTarget, 
 		}
 	}
 
-	// Moved resources take the group's own spelling, not the request's, the
-	// way ARM reports a group by its canonical name.
-	if canonical, ok := stored["name"].(string); ok && canonical != "" {
-		target.ResourceGroup = canonical
+	// Moved resources take the group's own spelling of its subscription and
+	// name, not the request's, the way ARM reports a group by its canonical id.
+	if id, _ := stored["id"].(string); id != "" {
+		if canonical, ok := parseGroupID(id); ok {
+			target = canonical
+		}
 	}
 
 	return target, nil
@@ -307,7 +314,7 @@ func checkMoveIDs(sub, group string, ids []string) *moveError {
 				"moved; child resources move with their parent.")
 		}
 
-		key := strings.ToLower(id)
+		key := strings.ToLower(strings.Trim(id, "/"))
 		if seen[key] {
 			return invalidMove("The resource '" + id + "' is listed more than once.")
 		}
@@ -486,6 +493,21 @@ func parseResourceID(id string) (resourceID, bool) {
 	}
 
 	return resourceID{subscription: parts[1], group: parts[3], child: len(parts) > partsTopLevel}, true
+}
+
+// canonicalResourceID rebuilds a resource id that parseResourceID accepted
+// with a leading slash, no trailing slash, and the subscriptions,
+// resourceGroups and providers keywords spelled the way ARM emits them. The
+// other segments keep the request's spelling.
+func canonicalResourceID(id string) string {
+	parts := strings.Split(strings.Trim(id, "/"), "/")
+	if len(parts) < partsTopLevel {
+		return id
+	}
+
+	parts[0], parts[2], parts[4] = "subscriptions", "resourceGroups", "providers"
+
+	return "/" + strings.Join(parts, "/")
 }
 
 // parseGroupID parses "/subscriptions/{sub}/resourceGroups/{name}".

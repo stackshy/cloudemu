@@ -389,8 +389,12 @@ func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 
 	c.wantStatus(http.MethodGet, ra+"?api-version=2022-04-01", http.StatusOK)
 
-	requestID := rgPath("cssrc") + "/providers/microsoft.managedidentity/userAssignedIdentities/CASEY"
-	code, out := c.do(http.MethodPost, rgPath("cssrc")+"/moveResources", moveBody(rgPath("CSDST"), requestID))
+	// Keywords, subscription, provider and name all spelled differently, with
+	// a trailing slash.
+	requestID := "/SUBSCRIPTIONS/" + strings.ToUpper(casSub) +
+		"/ResourceGroups/cssrc/Providers/microsoft.managedidentity/userAssignedIdentities/CASEY/"
+	target := "/subscriptions/" + strings.ToUpper(casSub) + "/resourceGroups/CSDST"
+	code, out := c.do(http.MethodPost, rgPath("cssrc")+"/moveResources", moveBody(target, requestID))
 	if code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
 	}

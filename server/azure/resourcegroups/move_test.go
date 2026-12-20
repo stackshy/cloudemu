@@ -224,6 +224,8 @@ func TestMoveRejectionsMoveNothing(t *testing.T) {
 		{"child resource", "src", moveReq(groupPath("dst"), thing("src", "a")+"/children/c1"), "InvalidResourceMoveRequest", 400},
 		{"duplicate", "src", moveReq(groupPath("dst"), thing("src", "a"), strings.ToUpper(thing("src", "a"))),
 			"InvalidResourceMoveRequest", 400},
+		{"duplicate with a trailing slash", "src", moveReq(groupPath("dst"), thing("src", "a"), thing("src", "a")+"/"),
+			"InvalidResourceMoveRequest", 400},
 		{"unowned and not in inventory", "src", moveReq(groupPath("dst"), thing("src", "ghost")), "ResourceNotFound", 404},
 		{"mover rejects", "src", moveReq(groupPath("dst"), thing("src", "a"), thing("src", "taken")),
 			"ResourceMoveProviderValidationFailed", 409},
