@@ -39,8 +39,13 @@ func TestAROHandler_ARMLifecycle(t *testing.T) {
 	putBody := `{"location":"eastus","properties":{"clusterProfile":{"version":"4.16.0"}}}`
 	put := do(t, http.MethodPut, base, putBody)
 
-	if put.status != http.StatusOK {
-		t.Fatalf("PUT: status %d, want 200\n%s", put.status, put.body)
+	// ARM PUT of a new resource is 201 Created; the same PUT again is an update, 200.
+	if put.status != http.StatusCreated {
+		t.Fatalf("PUT create: status %d, want 201\n%s", put.status, put.body)
+	}
+
+	if again := do(t, http.MethodPut, base, putBody); again.status != http.StatusOK {
+		t.Fatalf("PUT update: status %d, want 200\n%s", again.status, again.body)
 	}
 
 	var cluster struct {
@@ -100,6 +105,11 @@ func TestAROHandler_ARMLifecycle(t *testing.T) {
 	// DELETE.
 	if d := do(t, http.MethodDelete, base, ""); d.status != http.StatusNoContent {
 		t.Fatalf("DELETE: status %d, want 204\n%s", d.status, d.body)
+	}
+
+	// ARM DELETE is idempotent: a cluster that is already gone is 204 too.
+	if d := do(t, http.MethodDelete, base, ""); d.status != http.StatusNoContent {
+		t.Fatalf("DELETE missing: status %d, want 204\n%s", d.status, d.body)
 	}
 
 	if g := do(t, http.MethodGet, base, ""); g.status == http.StatusOK {
@@ -162,8 +172,8 @@ func TestAROHandler_PatchAndImmutableLocation(t *testing.T) {
 		"Microsoft.RedHatOpenShift/openShiftClusters/ocp1?api-version=2023-09-04"
 
 	if r := do(t, http.MethodPut, arm.URL+path,
-		`{"location":"eastus","tags":{"env":"dev"},"properties":{"clusterProfile":{"version":"4.14.16"}}}`); r.status != http.StatusOK {
-		t.Fatalf("PUT: status %d\n%s", r.status, r.body)
+		`{"location":"eastus","tags":{"env":"dev"},"properties":{"clusterProfile":{"version":"4.14.16"}}}`); r.status != http.StatusCreated {
+		t.Fatalf("PUT create: status %d, want 201\n%s", r.status, r.body)
 	}
 
 	patch := do(t, http.MethodPatch, arm.URL+path,

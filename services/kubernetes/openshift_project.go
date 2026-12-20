@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"net/http"
+	"strings"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -97,6 +98,39 @@ func (s *ClusterState) ensureNamespaceLocked(name string) {
 
 	s.wNamespaces.publish(EventAdded, "", *ns.DeepCopy())
 	s.wServiceAccounts.publish(EventAdded, name, *sa.DeepCopy())
+}
+
+// ensureProjectNamespaceLocked gives Project name its Namespace, and copies the
+// project's openshift.io/* annotations (the sa.scc.* ranges pod admission reads,
+// display name, description) onto the namespace where it has none of its own.
+// Callers hold s.mu.
+func (s *ClusterState) ensureProjectNamespaceLocked(name string, ann map[string]string) {
+	s.ensureNamespaceLocked(name)
+
+	ns := s.namespaces[name]
+	changed := false
+
+	for k, v := range ann {
+		if !strings.HasPrefix(k, "openshift.io/") {
+			continue
+		}
+
+		if _, ok := ns.Annotations[k]; ok {
+			continue
+		}
+
+		if ns.Annotations == nil {
+			ns.Annotations = map[string]string{}
+		}
+
+		ns.Annotations[k] = v
+		changed = true
+	}
+
+	if changed {
+		ns.ResourceVersion = s.nextClusterRVLocked()
+		s.wNamespaces.publish(EventModified, "", *ns.DeepCopy())
+	}
 }
 
 // newProjectObject builds a project.openshift.io/v1 Project. displayName and

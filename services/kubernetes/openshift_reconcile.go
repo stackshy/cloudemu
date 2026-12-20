@@ -119,7 +119,12 @@ func reconcileImageStream(_ *ClusterState, obj *unstructured.Unstructured) {
 // per-project); the point is that the annotations EXIST and parse, since tooling
 // and pod admission read them. Only stamps them when absent, so a client that
 // sets its own is not overwritten.
-func reconcileProject(_ *ClusterState, obj *unstructured.Unstructured) {
+//
+// A Project is a view of its Namespace, so the hook also makes sure the
+// namespace exists (a Project created directly, not through a ProjectRequest,
+// would otherwise have none) and carries the same openshift.io annotations.
+// Callers hold s.mu.
+func reconcileProject(s *ClusterState, obj *unstructured.Unstructured) {
 	ann := obj.GetAnnotations()
 	if ann == nil {
 		ann = map[string]string{}
@@ -144,4 +149,6 @@ func reconcileProject(_ *ClusterState, obj *unstructured.Unstructured) {
 	if changed {
 		obj.SetAnnotations(ann)
 	}
+
+	s.ensureProjectNamespaceLocked(obj.GetName(), ann)
 }

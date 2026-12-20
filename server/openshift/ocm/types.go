@@ -29,6 +29,20 @@ type ocmCluster struct {
 	API              ocmURL  `json:"api"`
 	Console          ocmURL  `json:"console"`
 	Product          ocmLink `json:"product"`
+
+	Properties map[string]string `json:"properties,omitempty"`
+	AWS        *ocmAWS           `json:"aws,omitempty"`
+}
+
+// ocmAWS is the aws block of an OCM cluster; only the STS role ARNs rosa
+// filters and reports on are modeled.
+type ocmAWS struct {
+	STS *ocmSTS `json:"sts,omitempty"`
+}
+
+type ocmSTS struct {
+	RoleARN        string `json:"role_arn,omitempty"`
+	SupportRoleARN string `json:"support_role_arn,omitempty"`
 }
 
 type ocmClusterList struct {
@@ -83,5 +97,40 @@ func toOCMCluster(c *ocm.Cluster) ocmCluster {
 		API:              ocmURL{URL: c.APIURL},
 		Console:          ocmURL{URL: c.ConsoleURL},
 		Product:          ocmLink{Kind: "ProductLink", ID: c.Product},
+		Properties:       c.Properties,
+		AWS:              toOCMAWS(c),
 	}
+}
+
+// toOCMAWS returns the aws block for a cluster created with STS roles, or nil.
+func toOCMAWS(c *ocm.Cluster) *ocmAWS {
+	if c.STSRoleARN == "" && c.STSSupportRoleARN == "" {
+		return nil
+	}
+
+	return &ocmAWS{STS: &ocmSTS{RoleARN: c.STSRoleARN, SupportRoleARN: c.STSSupportRoleARN}}
+}
+
+type ocmRegion struct {
+	Kind          string  `json:"kind"`
+	ID            string  `json:"id"`
+	Href          string  `json:"href"`
+	DisplayName   string  `json:"display_name"`
+	Enabled       bool    `json:"enabled"`
+	CloudProvider ocmLink `json:"cloud_provider"`
+}
+
+type ocmRegionList struct {
+	Kind  string      `json:"kind"`
+	Page  int         `json:"page"`
+	Size  int         `json:"size"`
+	Total int         `json:"total"`
+	Items []ocmRegion `json:"items"`
+}
+
+type ocmClusterStatus struct {
+	Kind  string `json:"kind"`
+	ID    string `json:"id"`
+	Href  string `json:"href"`
+	State string `json:"state"`
 }

@@ -177,14 +177,29 @@ func substituteTemplateString(s string, values map[string]string) (any, error) {
 	return replaceTemplateText(s, values), nil
 }
 
-// replaceTemplateText replaces ${{PARAM}} then ${PARAM} inside s as plain text.
-func replaceTemplateText(s string, values map[string]string) string {
-	for name, value := range values {
-		s = strings.ReplaceAll(s, "${{"+name+"}}", value)
-		s = strings.ReplaceAll(s, "${"+name+"}", value)
-	}
+// templateTextRefRe matches a ${{PARAM}} or a ${PARAM} reference anywhere in a
+// string.
+var templateTextRefRe = regexp.MustCompile(`\$\{\{([A-Za-z0-9_]+)\}\}|\$\{([A-Za-z0-9_]+)\}`)
 
-	return s
+// replaceTemplateText replaces ${{PARAM}} and ${PARAM} inside s as plain text in
+// one pass over s, as oc process does: a substituted value is never scanned
+// again, so a value that contains ${OTHER} stays literal, and a reference to an
+// unknown parameter is left as written.
+func replaceTemplateText(s string, values map[string]string) string {
+	return templateTextRefRe.ReplaceAllStringFunc(s, func(ref string) string {
+		m := templateTextRefRe.FindStringSubmatch(ref)
+
+		name := m[1]
+		if name == "" {
+			name = m[2]
+		}
+
+		if value, ok := values[name]; ok {
+			return value
+		}
+
+		return ref
+	})
 }
 
 // stampTemplateLabels adds the template's top-level labels to every object's

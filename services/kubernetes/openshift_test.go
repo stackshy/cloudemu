@@ -378,6 +378,58 @@ func TestOpenShift_ProjectAnnotations(t *testing.T) {
 	}
 }
 
+// TestOpenShift_ProjectCreateMakesNamespace: on a real cluster a Project is a
+// view of its Namespace, so a Project created directly (oc create -f
+// project.yaml, or a Project inside a template) has a namespace at once, with
+// the sa.scc.* annotations pod admission reads, and namespaced objects can be
+// created in it.
+func TestOpenShift_ProjectCreateMakesNamespace(t *testing.T) {
+	base := openshiftBase(t)
+
+	body := []byte(`{"apiVersion":"project.openshift.io/v1","kind":"Project","metadata":{"name":"team-b"}}`)
+
+	create := mustDo(t, http.MethodPost, base+"/apis/project.openshift.io/v1/projects", body)
+	create.Body.Close()
+
+	if create.StatusCode != http.StatusCreated {
+		t.Fatalf("create Project: status %d, want 201", create.StatusCode)
+	}
+
+	nsResp := mustDo(t, http.MethodGet, base+"/api/v1/namespaces/team-b", nil)
+	defer nsResp.Body.Close()
+
+	if nsResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET namespace team-b: status %d, want 200", nsResp.StatusCode)
+	}
+
+	var ns struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+		} `json:"metadata"`
+	}
+
+	mustDecode(t, nsResp.Body, &ns)
+
+	for _, key := range []string{
+		"openshift.io/sa.scc.uid-range",
+		"openshift.io/sa.scc.supplemental-groups",
+		"openshift.io/sa.scc.mcs",
+	} {
+		if ns.Metadata.Annotations[key] == "" {
+			t.Errorf("namespace missing annotation %q; got %+v", key, ns.Metadata.Annotations)
+		}
+	}
+
+	cm := []byte(`{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"cfg"},"data":{"k":"v"}}`)
+
+	cmResp := mustDo(t, http.MethodPost, base+"/api/v1/namespaces/team-b/configmaps", cm)
+	cmResp.Body.Close()
+
+	if cmResp.StatusCode != http.StatusCreated {
+		t.Errorf("create ConfigMap in project namespace: status %d, want 201", cmResp.StatusCode)
+	}
+}
+
 // TestOpenShift_DeploymentConfigRollout asserts a DeploymentConfig materializes
 // Running Pods and reports rollout status (replicas + latestVersion).
 func TestOpenShift_DeploymentConfigRollout(t *testing.T) {
@@ -1158,6 +1210,46 @@ func TestOpenShift_ProcessTemplateTypedAndSafeSubstitution(t *testing.T) {
 
 	if labels["template"] != "t" || labels["app"] != "demo" || labels["own"] != "keep" {
 		t.Errorf("labels = %#v, want template=t app=demo (template wins) and own=keep", labels)
+	}
+}
+
+// TestOpenShift_ProcessTemplateNoReexpansion: like oc process, substitution is
+// one pass over the original text, so a parameter value that contains ${OTHER}
+// stays literal on every call (map order must not decide it), and a reference
+// to an unknown parameter is left as written.
+func TestOpenShift_ProcessTemplateNoReexpansion(t *testing.T) {
+	base := openshiftBase(t)
+
+	tmpl := `{
+		"apiVersion":"template.openshift.io/v1","kind":"Template","metadata":{"name":"t"},
+		"parameters":[
+			{"name":"A","value":"${B}"},
+			{"name":"B","value":"b"},
+			{"name":"C","value":"${{B}}"}
+		],
+		"objects":[
+			{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"cm"},
+			 "data":{"a":"${A}","ba":"${B}-${A}","c":"${C}","unknown":"${NOPE}-${{NOPE}}"}}
+		]
+	}`
+
+	want := map[string]any{"a": "${B}", "ba": "b-${B}", "c": "${{B}}", "unknown": "${NOPE}-${{NOPE}}"}
+
+	for i := range 25 {
+		out, status := processTemplate(t, base, tmpl)
+		if status != http.StatusOK {
+			t.Fatalf("call %d: status %d, want 200: %v", i, status, out)
+		}
+
+		objs, _ := out["objects"].([]any)
+		obj, _ := objs[0].(map[string]any)
+		data, _ := obj["data"].(map[string]any)
+
+		for k, v := range want {
+			if data[k] != v {
+				t.Fatalf("call %d: data[%s] = %#v, want %#v", i, k, data[k], v)
+			}
+		}
 	}
 }
 

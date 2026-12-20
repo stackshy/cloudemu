@@ -12,6 +12,8 @@
 //	GET    /api/clusters_mgmt/v1/clusters/{id}                         — Describe cluster
 //	DELETE /api/clusters_mgmt/v1/clusters/{id}                         — Delete cluster
 //	GET    /api/clusters_mgmt/v1/clusters/{id}/credentials             — Admin kubeconfig
+//	GET    /api/clusters_mgmt/v1/clusters/{id}/status                  — Cluster state (rosa delete)
+//	GET    /api/clusters_mgmt/v1/cloud_providers/aws/regions           — AWS regions (rosa checks its region)
 //
 // cloudemu is unauthenticated: the token endpoint mints a token for any
 // credentials so `rosa login` succeeds, and the cluster ops don't verify it.
@@ -27,6 +29,7 @@ import (
 
 const (
 	clustersPrefix = "/api/clusters_mgmt/v1/clusters"
+	awsRegionsPath = "/api/clusters_mgmt/v1/cloud_providers/aws/regions"
 	tokenSuffix    = "/protocol/openid-connect/token"
 
 	// clustersMgmtRoot and accountsMgmtRoot are the whole OCM API areas the
@@ -74,12 +77,23 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if p == awsRegionsPath && r.Method == http.MethodGet {
+		serveAWSRegions(w)
+
+		return
+	}
+
 	if p != clustersPrefix && !strings.HasPrefix(p, clustersPrefix+"/") {
 		writeOCMError(w, http.StatusNotFound, "OCM path not implemented: "+p)
 
 		return
 	}
 
+	h.serveClustersPath(w, r, p)
+}
+
+// serveClustersPath routes a path under /api/clusters_mgmt/v1/clusters.
+func (h *Handler) serveClustersPath(w http.ResponseWriter, r *http.Request, p string) {
 	// Strip the clusters prefix; what remains selects collection / item / sub.
 	rest := strings.Trim(strings.TrimPrefix(p, clustersPrefix), "/")
 
@@ -96,6 +110,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveCluster(w, r, parts[0])
 	case len(parts) == 2 && parts[1] == "credentials":
 		h.serveCredentials(w, r, parts[0])
+	case len(parts) == 2 && parts[1] == "status" && r.Method == http.MethodGet:
+		h.getClusterStatus(w, r, parts[0])
 	default:
 		writeOCMError(w, http.StatusNotFound, "OCM sub-resource not found: "+rest)
 	}

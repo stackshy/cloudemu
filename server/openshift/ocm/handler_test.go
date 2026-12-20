@@ -2,6 +2,7 @@ package ocm_test
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	ocmprovider "github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
@@ -46,6 +48,29 @@ func TestOCMHandler_RosaLifecycle(t *testing.T) {
 
 	if token.AccessToken == "" || token.TokenType != "Bearer" {
 		t.Fatalf("bad token response: %s", tok.body)
+	}
+
+	// rosa (through ocm-sdk-go) parses the access token as a JWT, unverified, and
+	// reads its exp and typ claims; an opaque string fails "rosa login".
+	parts := strings.Split(token.AccessToken, ".")
+	if len(parts) != 3 {
+		t.Fatalf("access_token has %d segments, want a 3-part JWT: %s", len(parts), token.AccessToken)
+	}
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		t.Fatalf("decode JWT payload: %v", err)
+	}
+
+	var claims struct {
+		Exp int64  `json:"exp"`
+		Typ string `json:"typ"`
+	}
+
+	mustJSON(t, string(payload), &claims)
+
+	if claims.Typ != "Bearer" || claims.Exp <= time.Now().Unix() {
+		t.Errorf("JWT claims %s: want typ Bearer and exp in the future", payload)
 	}
 
 	// rosa create cluster.
@@ -284,10 +309,199 @@ func TestOCMHandler_ClusterSearchAndPaging(t *testing.T) {
 		t.Errorf("no query: total %d items %v, want 3", total, names)
 	}
 
+	// Huge page or size values must not overflow into a negative slice bound.
+	for _, q := range []string{
+		"page=2&size=9223372036854775807",
+		"page=9223372036854775807&size=2",
+		"page=9223372036854775807&size=9223372036854775807",
+	} {
+		if total, names := searchTotals(t, srv.URL, q); total != 3 || len(names) != 0 {
+			t.Errorf("%s: total %d items %v, want total 3 with no items", q, total, names)
+		}
+	}
+
+	if total, names := searchTotals(t, srv.URL, "page=1&size=9223372036854775807"); total != 3 || len(names) != 3 {
+		t.Errorf("page 1 max size: total %d items %v, want 3", total, names)
+	}
+
 	// A search this handler cannot parse is a 400, not "return everything".
 	bad := do(t, http.MethodGet, srv.URL+"/api/clusters_mgmt/v1/clusters?"+url.Values{"search": {"name ~~ 'x'"}}.Encode(), "")
 	if bad.status != http.StatusBadRequest {
 		t.Errorf("unparseable search: status %d, want 400\n%s", bad.status, bad.body)
+	}
+}
+
+// TestOCMHandler_RosaCreatorFilter: rosa's getClusterFilter (pkg/ocm/clusters.go)
+// adds a creator clause with LIKE to every lookup once the AWS creator is known,
+// so describe, delete and list only work when that clause parses and matches the
+// properties and aws.sts.role_arn stored at create time.
+func TestOCMHandler_RosaCreatorFilter(t *testing.T) {
+	mock := ocmprovider.New(config.NewOptions())
+	srv := httptest.NewServer(ocmserver.New(mock))
+	t.Cleanup(srv.Close)
+
+	create := func(name, account string, withRole bool) {
+		t.Helper()
+
+		role := ""
+		if withRole {
+			role = `,"aws":{"sts":{"role_arn":"arn:aws:iam::` + account + `:role/ManagedOpenShift-Installer-Role"}}`
+		}
+
+		body := `{"name":"` + name + `","region":{"id":"us-east-1"},` +
+			`"properties":{"rosa_creator_arn":"arn:aws:iam::` + account + `:user/alice"}` + role + `}`
+
+		r := do(t, http.MethodPost, srv.URL+"/api/clusters_mgmt/v1/clusters", body)
+		if r.status != http.StatusCreated {
+			t.Fatalf("create %s: status %d\n%s", name, r.status, r.body)
+		}
+
+		if withRole && !strings.Contains(string(r.body), "ManagedOpenShift-Installer-Role") {
+			t.Errorf("create %s: response lacks aws.sts.role_arn\n%s", name, r.body)
+		}
+	}
+
+	create("mine", "123456789012", true)
+	create("mine-classic", "123456789012", false)
+	create("theirs", "999999999999", true)
+
+	creator := func(account string) string {
+		return "product.id = 'rosa' AND (properties.rosa_creator_arn LIKE 'arn:%:" + account +
+			":%' OR aws.sts.role_arn LIKE 'arn:%:" + account + ":%')"
+	}
+
+	lookup := func(account, key string) string {
+		s := creator(account) + " AND (id = '" + key + "' OR name = '" + key + "' OR external_id = '" + key + "')"
+
+		return url.Values{"search": {s}, "page": {"1"}, "size": {"1"}}.Encode()
+	}
+
+	if total, names := searchTotals(t, srv.URL, lookup("123456789012", "mine")); total != 1 || len(names) != 1 || names[0] != "mine" {
+		t.Errorf("describe own cluster: total %d items %v, want 1 [mine]", total, names)
+	}
+
+	if total, _ := searchTotals(t, srv.URL, lookup("123456789012", "theirs")); total != 0 {
+		t.Errorf("describe another account's cluster: total %d, want 0", total)
+	}
+
+	list := url.Values{"search": {creator("123456789012")}}.Encode()
+	if total, names := searchTotals(t, srv.URL, list); total != 2 || len(names) != 2 {
+		t.Errorf("list own clusters: total %d items %v, want 2 (mine, mine-classic)", total, names)
+	}
+
+	// rosa's pending-cluster query compares the role ARN with ''.
+	classic := url.Values{"search": {"aws.sts.role_arn = '' AND properties.rosa_creator_arn LIKE 'arn:%:123456789012:%'"}}.Encode()
+	if total, names := searchTotals(t, srv.URL, classic); total != 1 || len(names) != 1 || names[0] != "mine-classic" {
+		t.Errorf("empty role_arn: total %d items %v, want 1 [mine-classic]", total, names)
+	}
+
+	// LIKE is anchored: '%' matches any run, '_' exactly one character.
+	single := url.Values{"search": {"name LIKE 'mi_e'"}}.Encode()
+	if total, names := searchTotals(t, srv.URL, single); total != 1 || names[0] != "mine" {
+		t.Errorf("name LIKE 'mi_e': total %d items %v, want 1 [mine]", total, names)
+	}
+
+	prefix := url.Values{"search": {"name ilike 'MINE%'"}}.Encode()
+	if total, _ := searchTotals(t, srv.URL, prefix); total != 2 {
+		t.Errorf("name ilike 'MINE%%': total %d, want 2", total)
+	}
+}
+
+// TestOCMHandler_AWSRegions: rosa checks the AWS client's region against
+// GET cloud_providers/aws/regions before describe, delete and whoami, so the list
+// must exist and hold the commercial regions (not GovCloud, China or ISO).
+func TestOCMHandler_AWSRegions(t *testing.T) {
+	srv := httptest.NewServer(ocmserver.New(ocmprovider.New(config.NewOptions())))
+	t.Cleanup(srv.Close)
+
+	r := do(t, http.MethodGet, srv.URL+"/api/clusters_mgmt/v1/cloud_providers/aws/regions", "")
+	if r.status != http.StatusOK {
+		t.Fatalf("regions: status %d, want 200\n%s", r.status, r.body)
+	}
+
+	var list struct {
+		Kind  string `json:"kind"`
+		Total int    `json:"total"`
+		Items []struct {
+			Kind          string `json:"kind"`
+			ID            string `json:"id"`
+			Enabled       bool   `json:"enabled"`
+			CloudProvider struct {
+				ID string `json:"id"`
+			} `json:"cloud_provider"`
+		} `json:"items"`
+	}
+
+	mustJSON(t, r.body, &list)
+
+	if list.Kind != "CloudRegionList" || list.Total != len(list.Items) {
+		t.Errorf("kind %q total %d items %d, want CloudRegionList with total = items", list.Kind, list.Total, len(list.Items))
+	}
+
+	ids := map[string]bool{}
+
+	for _, it := range list.Items {
+		ids[it.ID] = true
+
+		if it.Kind != "CloudRegion" || !it.Enabled || it.CloudProvider.ID != "aws" {
+			t.Errorf("region %+v: want an enabled aws CloudRegion", it)
+		}
+	}
+
+	for _, want := range []string{"us-east-1", "eu-west-1", "ap-southeast-2"} {
+		if !ids[want] {
+			t.Errorf("regions lack %s", want)
+		}
+	}
+
+	for _, not := range []string{"us-gov-west-1", "cn-north-1", "us-iso-east-1", "eusc-de-east-1"} {
+		if ids[not] {
+			t.Errorf("regions include %s, which is not a commercial region", not)
+		}
+	}
+
+	if gcp := do(t, http.MethodGet, srv.URL+"/api/clusters_mgmt/v1/cloud_providers/gcp/regions", ""); gcp.status != http.StatusNotFound {
+		t.Errorf("gcp regions: status %d, want 404", gcp.status)
+	}
+}
+
+// TestOCMHandler_ClusterStatus: rosa delete cluster reads clusters/{id}/status
+// before it deletes, so the sub-resource reports the cluster's state, and an
+// unknown cluster is a 404.
+func TestOCMHandler_ClusterStatus(t *testing.T) {
+	srv := httptest.NewServer(ocmserver.New(ocmprovider.New(config.NewOptions())))
+	t.Cleanup(srv.Close)
+
+	create := do(t, http.MethodPost, srv.URL+"/api/clusters_mgmt/v1/clusters", `{"name":"s1","region":{"id":"us-east-1"}}`)
+	if create.status != http.StatusCreated {
+		t.Fatalf("create: status %d\n%s", create.status, create.body)
+	}
+
+	var c struct {
+		ID string `json:"id"`
+	}
+
+	mustJSON(t, create.body, &c)
+
+	st := do(t, http.MethodGet, srv.URL+"/api/clusters_mgmt/v1/clusters/"+c.ID+"/status", "")
+	if st.status != http.StatusOK {
+		t.Fatalf("status: %d, want 200\n%s", st.status, st.body)
+	}
+
+	var status struct {
+		Kind  string `json:"kind"`
+		ID    string `json:"id"`
+		State string `json:"state"`
+	}
+
+	mustJSON(t, st.body, &status)
+
+	if status.Kind != "ClusterStatus" || status.ID != c.ID || status.State != "ready" {
+		t.Errorf("status = %+v, want ClusterStatus %s ready", status, c.ID)
+	}
+
+	if missing := do(t, http.MethodGet, srv.URL+"/api/clusters_mgmt/v1/clusters/nope/status", ""); missing.status != http.StatusNotFound {
+		t.Errorf("status of unknown cluster: %d, want 404", missing.status)
 	}
 }
 

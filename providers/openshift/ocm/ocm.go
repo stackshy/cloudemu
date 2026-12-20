@@ -13,6 +13,7 @@ package ocm
 
 import (
 	"context"
+	"maps"
 	"sync"
 	"time"
 
@@ -42,6 +43,13 @@ type Cluster struct {
 	ConsoleURL    string
 	Product       string
 	CreatedAt     time.Time
+	// Properties are the free-form cluster properties the create body carries;
+	// rosa stores the creator ARN here (rosa_creator_arn) and filters on it.
+	Properties map[string]string `json:",omitempty"`
+	// STSRoleARN and STSSupportRoleARN are aws.sts.role_arn and
+	// aws.sts.support_role_arn from the create body (empty for a non-STS cluster).
+	STSRoleARN        string `json:",omitempty"`
+	STSSupportRoleARN string `json:",omitempty"`
 }
 
 // ClusterInput is the create payload decoded from the OCM cluster body.
@@ -51,6 +59,10 @@ type ClusterInput struct {
 	Region        string
 	Version       string
 	Product       string
+	Properties    map[string]string
+	// STSRoleARN and STSSupportRoleARN come from aws.sts in the create body.
+	STSRoleARN        string
+	STSSupportRoleARN string
 }
 
 // Mock is the OCM cluster-management emulator.
@@ -136,6 +148,8 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 			m.k8sAPI.SetInfrastructurePlatform(uid, "AWS", input.Region)
 		}
 
+		m.k8sAPI.SetOpenShiftVersion(uid, version)
+
 		if base := m.k8sAPI.BaseURL(); base != "" {
 			apiURL = base + "/k8s/" + uid
 		}
@@ -152,11 +166,15 @@ func (m *Mock) CreateCluster(_ context.Context, input ClusterInput) (*Cluster, e
 		ConsoleURL:    "https://console-openshift-console.apps." + input.Name + ".cloudemu.openshiftapps.com",
 		Product:       product,
 		CreatedAt:     m.now(),
+		Properties:    maps.Clone(input.Properties),
+
+		STSRoleARN:        input.STSRoleARN,
+		STSSupportRoleARN: input.STSSupportRoleARN,
 	}
 
 	m.clusters.Set(id, cluster)
 
-	out := cluster
+	out := cloneCluster(cluster)
 
 	return &out, nil
 }
@@ -171,7 +189,7 @@ func (m *Mock) GetCluster(_ context.Context, id string) (*Cluster, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "ocm: cluster not found: %s", id)
 	}
 
-	out := cluster
+	out := cloneCluster(cluster)
 
 	return &out, nil
 }
@@ -181,7 +199,20 @@ func (m *Mock) ListClusters(_ context.Context) []Cluster {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	return m.clusters.SortedValues()
+	all := m.clusters.SortedValues()
+	for i := range all {
+		all[i] = cloneCluster(all[i])
+	}
+
+	return all
+}
+
+// cloneCluster copies c with its own Properties map, so a caller cannot change
+// the stored cluster through a returned value.
+func cloneCluster(c Cluster) Cluster { //nolint:gocritic // hugeParam: value copy is the point.
+	c.Properties = maps.Clone(c.Properties)
+
+	return c
 }
 
 // DeleteCluster tears down a cluster and its data plane. The emulator removes

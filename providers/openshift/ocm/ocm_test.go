@@ -87,10 +87,23 @@ func TestOCM_SnapshotRoundTrip(t *testing.T) {
 	src := ocm.New(config.NewOptions())
 	src.SetK8sAPI(k8s)
 
-	c, err := src.CreateCluster(ctx, ocm.ClusterInput{Name: "c1", Region: "us-east-1"})
+	c, err := src.CreateCluster(ctx, ocm.ClusterInput{
+		Name: "c1", Region: "us-east-1",
+		Properties: map[string]string{"rosa_creator_arn": "arn:aws:iam::123456789012:user/alice"},
+		STSRoleARN: "arn:aws:iam::123456789012:role/Installer", STSSupportRoleARN: "arn:aws:iam::123456789012:role/Support",
+	})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
+
+	// A returned cluster is a copy: changing its properties leaves the store alone.
+	c.Properties["rosa_creator_arn"] = "changed"
+
+	if again, _ := src.GetCluster(ctx, c.ID); again.Properties["rosa_creator_arn"] != "arn:aws:iam::123456789012:user/alice" {
+		t.Fatalf("stored properties changed through a returned cluster: %v", again.Properties)
+	}
+
+	c.Properties["rosa_creator_arn"] = "arn:aws:iam::123456789012:user/alice"
 
 	wantKubeconfig, err := src.Kubeconfig(c.ID)
 	if err != nil {
@@ -180,5 +193,48 @@ func TestOCM_ClusterReportsAWSPlatform(t *testing.T) {
 
 	if infra.Status.Platform != "AWS" || infra.Status.PlatformStatus.AWS.Region != "eu-west-1" {
 		t.Errorf("infrastructure platform %q region %q, want AWS in eu-west-1", infra.Status.Platform, infra.Status.PlatformStatus.AWS.Region)
+	}
+}
+
+// TestOCM_ClusterVersionFollowsRequestedVersion: a ROSA cluster created with a
+// version reports that version in its data plane's ClusterVersion, so rosa
+// describe and oc get clusterversion agree.
+func TestOCM_ClusterVersionFollowsRequestedVersion(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+	api.SetBaseURL(ts.URL)
+
+	m := ocm.New(config.NewOptions())
+	m.SetK8sAPI(api)
+
+	c, err := m.CreateCluster(context.Background(), ocm.ClusterInput{Name: "c1", Region: "us-east-1", Version: "4.14.16"})
+	if err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	resp, err := http.Get(c.APIURL + "/apis/config.openshift.io/v1/clusterversions/version") //nolint:noctx // test.
+	if err != nil {
+		t.Fatalf("GET clusterversion: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var cv struct {
+		Status struct {
+			Desired struct {
+				Version string `json:"version"`
+			} `json:"desired"`
+			History []struct {
+				Version string `json:"version"`
+			} `json:"history"`
+		} `json:"status"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&cv); err != nil {
+		t.Fatalf("decode clusterversion: %v", err)
+	}
+
+	if cv.Status.Desired.Version != "4.14.16" || len(cv.Status.History) != 1 || cv.Status.History[0].Version != "4.14.16" {
+		t.Errorf("clusterversion: desired %q history %+v, want 4.14.16 with one 4.14.16 entry", cv.Status.Desired.Version, cv.Status.History)
 	}
 }

@@ -2503,8 +2503,9 @@ Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulat
 
 | Resource | Operations |
 |----------|-----------|
-| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`) |
-| Clusters | CreateCluster (names are unique), ListClusters (with `search`, `page` and `size`, so `rosa`'s lookup by id or name resolves exactly one cluster), DescribeCluster, DeleteCluster |
+| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`): an unsigned JWT, which rosa parses but nothing verifies |
+| Cloud providers | ListRegions for `aws` (the commercial regions; rosa checks its AWS region against them) |
+| Clusters | CreateCluster (names are unique; `properties` and `aws.sts` role ARNs are stored and returned), ListClusters (with `search`, `page` and `size`: `=`, `!=`, `LIKE`/`ILIKE` with `%` and `_`, `AND`/`OR` and parentheses over id, name, state, product, region, version, `aws.sts.role_arn` and `properties.<key>`, so `rosa`'s lookup by id or name with its creator clause resolves exactly one cluster), DescribeCluster, GetClusterStatus (`rosa delete cluster` reads it), DeleteCluster. The data plane's ClusterVersion reports the requested version. With the real `rosa` CLI, `login`, `list clusters` and `delete cluster` work; `describe cluster` also reads machine pools, upgrade policies and other sub-resources the emulator does not serve |
 | Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |
 
 Operations: **6**
@@ -2513,12 +2514,12 @@ Operations: **6**
 
 | Resource | Operations |
 |----------|-----------|
-| OpenShift Clusters | CreateOrUpdateCluster (a re-PUT keeps the stored version; the location cannot change), UpdateCluster (PATCH of tags and version), GetCluster, DeleteCluster, ListClustersByResourceGroup, ListClusters. Resource names are case-insensitive. `apiserverProfile.url` is the data-plane URL when one is wired |
+| OpenShift Clusters | CreateOrUpdateCluster (201 on create, 200 on update; a re-PUT without a version keeps the stored one; the location cannot change), UpdateCluster (PATCH of tags and version), GetCluster, DeleteCluster (idempotent: 204 for a missing cluster), ListClustersByResourceGroup, ListClusters. Subscription, resource group and resource names are case-insensitive. The data plane's ClusterVersion reports the cluster's version, and a version change is recorded as an upgrade in its history. `apiserverProfile.url` is the data-plane URL when one is wired |
 | Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (static kubeadmin placeholder) |
 
 Operations: **8**
 
-An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. Projects mirror namespaces (every namespace is a project, and deleting a project deletes its namespace), and RBAC objects stay on `rbac.authorization.k8s.io`. Vanilla EKS/AKS/GKE clusters never serve those groups.
+An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. Projects mirror namespaces (every namespace is a project, creating a project creates its namespace with the `openshift.io/sa.scc.*` annotations, and deleting a project deletes its namespace), and RBAC objects stay on `rbac.authorization.k8s.io`. Vanilla EKS/AKS/GKE clusters never serve those groups.
 
 ### Data plane (`services/kubernetes/`)
 
@@ -4007,7 +4008,7 @@ delete) is still enforced.
 | Kubernetes: AWS EKS (control plane) | 21 |
 | Kubernetes: Azure AKS (control plane) | 18 |
 | Kubernetes: GCP GKE (control plane) | 26 |
-| Kubernetes: ROSA / OpenShift Cluster Manager (control plane) | 6 |
+| Kubernetes: ROSA / OpenShift Cluster Manager (control plane) | 8 |
 | Kubernetes: Azure Red Hat OpenShift (control plane) | 8 |
 | Kubernetes: data plane (30 resources, most × 7 verbs incl. Watch, + /scale and /status subresources) | 249 |
 | Resource Discovery (engine + AWS + Azure + GCP handlers) | 26 |
@@ -4034,7 +4035,7 @@ delete) is still enforced.
 | Data Integration: AWS Glue | 299 |
 | Threat Detection: Amazon GuardDuty | 87 |
 | Streaming: Amazon MSK | 59 |
-| **Grand Total** | **2859** (+257 optional) |
+| **Grand Total** | **2861** (+257 optional) |
 
 Optional operations are capabilities a driver may implement but is not required
 to; see the sections marked "optional capability". They are counted separately

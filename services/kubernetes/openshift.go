@@ -343,3 +343,67 @@ func (s *APIServer) SetInfrastructurePlatform(uid, platform, region string) {
 	cs.stampRegistryRVLocked(infra)
 	st.watch.publish(EventModified, "", *infra.DeepCopy())
 }
+
+// SetOpenShiftVersion makes an OpenShift cluster's ClusterVersion singleton report
+// version as its installed release, with a single Completed history entry. The
+// ROSA and ARO control planes call it after registering a cluster, with the
+// version the create request asked for. An unknown cluster, or one that is not
+// OpenShift-flavored, is a no-op.
+func (s *APIServer) SetOpenShiftVersion(uid, version string) {
+	s.updateOpenShiftVersion(uid, version, false)
+}
+
+// UpgradeOpenShiftVersion records an upgrade of an OpenShift cluster to version:
+// the ClusterVersion reports the new release and keeps the earlier ones in its
+// history, newest first, as the cluster-version operator does. Upgrading to the
+// version already reported is a no-op.
+func (s *APIServer) UpgradeOpenShiftVersion(uid, version string) {
+	s.updateOpenShiftVersion(uid, version, true)
+}
+
+func (s *APIServer) updateOpenShiftVersion(uid, version string, upgrade bool) {
+	cs := s.Lookup(uid)
+	if cs == nil || version == "" {
+		return
+	}
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
+
+	st := cs.reg.getStore(apiGroupOSConfig, "v1", "clusterversions")
+	if st == nil {
+		return
+	}
+
+	cv, ok := st.items[objKey("", "version")]
+	if !ok {
+		return
+	}
+
+	current, _, _ := unstructured.NestedString(cv.Object, "status", "desired", "version")
+	if current == version {
+		return
+	}
+
+	entry := map[string]any{"state": "Completed", "version": version, "verified": false}
+	history := []any{entry}
+
+	if upgrade {
+		old, _, _ := unstructured.NestedSlice(cv.Object, "status", "history")
+		history = append(history, old...)
+		_ = unstructured.SetNestedField(cv.Object, version, "spec", "desiredUpdate", "version")
+		cv.SetGeneration(cv.GetGeneration() + 1)
+	}
+
+	_ = unstructured.SetNestedField(cv.Object, version, "status", "desired", "version")
+	_ = unstructured.SetNestedSlice(cv.Object, history, "status", "history")
+	_ = unstructured.SetNestedField(cv.Object, cv.GetGeneration(), "status", "observedGeneration")
+	_ = unstructured.SetNestedSlice(cv.Object, []any{
+		map[string]any{"type": "Available", "status": "True", "message": "Done applying " + version},
+		map[string]any{"type": "Failing", "status": "False"},
+		map[string]any{"type": "Progressing", "status": "False", "message": "Cluster version is " + version},
+	}, "status", "conditions")
+
+	cs.stampRegistryRVLocked(cv)
+	st.watch.publish(EventModified, "", *cv.DeepCopy())
+}

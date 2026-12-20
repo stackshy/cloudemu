@@ -172,16 +172,7 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 		version = defaultOCPVersion
 	}
 
-	// Register a data plane on first sighting only (CreateOrUpdate is idempotent
-	// on the same name).
-	if m.k8sAPI != nil {
-		if _, ok := m.k8sUIDs[key]; !ok {
-			uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
-			m.k8sUIDs[key] = uid
-
-			m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)
-		}
-	}
+	m.syncDataPlaneLocked(key, location, version)
 
 	name, rg, sub, created := input.Name, input.ResourceGroup, input.Subscription, m.now()
 
@@ -208,6 +199,28 @@ func (m *Mock) CreateOrUpdateCluster(_ context.Context, input ClusterInput) (*Op
 	out := cluster
 
 	return &out, nil
+}
+
+// syncDataPlaneLocked registers the cluster's OpenShift data plane on first
+// sighting (CreateOrUpdate is idempotent on the same name), reporting Azure and
+// the requested version; for a cluster already wired, a new version is an
+// upgrade. The caller holds m.mu.
+func (m *Mock) syncDataPlaneLocked(key, location, version string) {
+	if m.k8sAPI == nil {
+		return
+	}
+
+	if uid, ok := m.k8sUIDs[key]; ok {
+		m.k8sAPI.UpgradeOpenShiftVersion(uid, version) // a no-op when the version is unchanged
+
+		return
+	}
+
+	uid, _ := m.k8sAPI.RegisterClusterWithFlavor(kubernetes.FlavorOpenShift)
+	m.k8sUIDs[key] = uid
+
+	m.k8sAPI.SetInfrastructurePlatform(uid, "Azure", location)
+	m.k8sAPI.SetOpenShiftVersion(uid, version)
 }
 
 // apiServerURL is the URL `oc login` should use: the data-plane endpoint when
@@ -242,8 +255,12 @@ func (m *Mock) UpdateCluster(_ context.Context, subscription, rg, name string, u
 		cluster.Tags = copyTags(upd.Tags)
 	}
 
-	if upd.Version != "" {
+	if upd.Version != "" && upd.Version != cluster.Version {
 		cluster.Version = upd.Version
+
+		if uid, wired := m.k8sUIDs[key]; wired && m.k8sAPI != nil {
+			m.k8sAPI.UpgradeOpenShiftVersion(uid, upd.Version)
+		}
 	}
 
 	m.clusters.Set(key, cluster)
@@ -276,7 +293,7 @@ func (m *Mock) ListClustersByResourceGroup(_ context.Context, subscription, rg s
 	var out []OpenShiftCluster
 
 	for _, c := range m.clusters.SortedValues() { //nolint:gocritic // rangeValCopy: read-only filter, copy is fine.
-		if c.Subscription == subscription && c.ResourceGroup == rg {
+		if strings.EqualFold(c.Subscription, subscription) && strings.EqualFold(c.ResourceGroup, rg) {
 			out = append(out, c)
 		}
 	}
@@ -292,7 +309,7 @@ func (m *Mock) ListClusters(_ context.Context, subscription string) []OpenShiftC
 	var out []OpenShiftCluster
 
 	for _, c := range m.clusters.SortedValues() { //nolint:gocritic // rangeValCopy: read-only filter, copy is fine.
-		if c.Subscription == subscription {
+		if strings.EqualFold(c.Subscription, subscription) {
 			out = append(out, c)
 		}
 	}

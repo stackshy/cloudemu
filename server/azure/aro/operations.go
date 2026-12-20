@@ -3,6 +3,7 @@ package aro
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
@@ -28,6 +29,9 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 		in.Version = body.Properties.ClusterProfile.Version
 	}
 
+	_, getErr := h.be.GetCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
+	existed := getErr == nil
+
 	cluster, err := h.be.CreateOrUpdateCluster(r.Context(), in)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -35,7 +39,14 @@ func (h *Handler) createOrUpdateCluster(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toARMCluster(cluster))
+	// ARM PUT of a new resource returns 201 Created; an in-place update of an
+	// existing one returns 200.
+	status := http.StatusCreated
+	if existed {
+		status = http.StatusOK
+	}
+
+	azurearm.WriteJSON(w, status, toARMCluster(cluster))
 }
 
 func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -71,7 +82,8 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, rp *azurear
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if err := h.be.DeleteCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
+	// ARM DELETE is idempotent: a cluster that does not exist is a successful no-op.
+	if err := h.be.DeleteCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil && !cerrors.IsNotFound(err) {
 		azurearm.WriteCErr(w, err)
 
 		return

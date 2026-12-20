@@ -2,6 +2,7 @@ package aro_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -133,6 +134,16 @@ func TestARO_ListAndFallbackKubeconfig(t *testing.T) {
 
 	if got := m.ListClustersByResourceGroup(ctx, testSub, testRG); len(got) != 2 {
 		t.Fatalf("list by rg: got %d, want 2", len(got))
+	}
+
+	// ARM resource group and subscription ids are case-insensitive, as in GET.
+	upperSub, upperRG := strings.ToUpper(testSub), strings.ToUpper(testRG)
+	if got := m.ListClustersByResourceGroup(ctx, upperSub, upperRG); len(got) != 2 {
+		t.Errorf("list by rg %s/%s: got %d, want 2", upperSub, upperRG, len(got))
+	}
+
+	if got := m.ListClusters(ctx, upperSub); len(got) != 2 {
+		t.Errorf("list by subscription %s: got %d, want 2", upperSub, len(got))
 	}
 
 	// No data plane wired -> sentinel kubeconfig, still structurally valid.
@@ -356,4 +367,89 @@ func TestARO_ClusterReportsAzurePlatform(t *testing.T) {
 	if !strings.Contains(string(body), `"platform":"Azure"`) {
 		t.Errorf("infrastructure does not report Azure: %s", body)
 	}
+}
+
+// TestARO_ClusterVersionFollowsRequestedVersion: the data plane's ClusterVersion
+// reports the version the cluster was created with, and a PATCH or re-PUT to a
+// new version is an upgrade: the new version is reported and the old one stays
+// in history, newest first.
+func TestARO_ClusterVersionFollowsRequestedVersion(t *testing.T) {
+	api := kubernetes.NewAPIServer()
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+	api.SetBaseURL(ts.URL)
+
+	m := aro.New(config.NewOptions())
+	m.SetK8sAPI(api)
+
+	ctx := context.Background()
+	in := aro.ClusterInput{Subscription: testSub, ResourceGroup: testRG, Name: "ocp1", Location: "eastus", Version: "4.14.16"}
+
+	c, err := m.CreateOrUpdateCluster(ctx, in)
+	if err != nil {
+		t.Fatalf("CreateOrUpdateCluster: %v", err)
+	}
+
+	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.14.16" || strings.Join(hist, ",") != "4.14.16" {
+		t.Errorf("after create: version %q history %v, want 4.14.16 [4.14.16]", got, hist)
+	}
+
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Version: "4.15.2"}); err != nil {
+		t.Fatalf("UpdateCluster: %v", err)
+	}
+
+	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.15.2" || strings.Join(hist, ",") != "4.15.2,4.14.16" {
+		t.Errorf("after PATCH: version %q history %v, want 4.15.2 [4.15.2 4.14.16]", got, hist)
+	}
+
+	in.Version = "4.16.1"
+	if _, err := m.CreateOrUpdateCluster(ctx, in); err != nil {
+		t.Fatalf("re-PUT: %v", err)
+	}
+
+	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.16.1" || strings.Join(hist, ",") != "4.16.1,4.15.2,4.14.16" {
+		t.Errorf("after re-PUT: version %q history %v, want 4.16.1 [4.16.1 4.15.2 4.14.16]", got, hist)
+	}
+
+	// A PATCH that only changes tags is not an upgrade.
+	if _, err := m.UpdateCluster(ctx, testSub, testRG, "ocp1", aro.ClusterUpdate{Tags: map[string]string{"a": "b"}}); err != nil {
+		t.Fatalf("UpdateCluster tags: %v", err)
+	}
+
+	if got, hist := clusterVersionOf(t, c.APIServerURL); got != "4.16.1" || len(hist) != 3 {
+		t.Errorf("after tags PATCH: version %q history %v, want 4.16.1 with 3 entries", got, hist)
+	}
+}
+
+// clusterVersionOf reads status.desired.version and the history versions of the
+// ClusterVersion singleton from an OpenShift data plane.
+func clusterVersionOf(t *testing.T, apiURL string) (version string, history []string) {
+	t.Helper()
+
+	resp, err := http.Get(apiURL + "/apis/config.openshift.io/v1/clusterversions/version") //nolint:noctx // test.
+	if err != nil {
+		t.Fatalf("GET clusterversion: %v", err)
+	}
+	defer resp.Body.Close()
+
+	var cv struct {
+		Status struct {
+			Desired struct {
+				Version string `json:"version"`
+			} `json:"desired"`
+			History []struct {
+				Version string `json:"version"`
+			} `json:"history"`
+		} `json:"status"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&cv); err != nil {
+		t.Fatalf("decode clusterversion: %v", err)
+	}
+
+	for _, h := range cv.Status.History {
+		history = append(history, h.Version)
+	}
+
+	return cv.Status.Desired.Version, history
 }

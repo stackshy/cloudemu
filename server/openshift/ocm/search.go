@@ -3,6 +3,7 @@ package ocm
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
@@ -13,12 +14,18 @@ import (
 //
 //	product.id = 'rosa' AND (id = 'K' OR name = 'K' OR external_id = 'K')
 //
-// and switches on the returned total, so the handler has to evaluate the
-// expression instead of returning every cluster. Supported: the = and !=
-// operators, AND / OR (AND binds tighter), parentheses, and single-quoted
-// strings ('' is a literal quote). Fields: id, name, external_id, state,
-// product.id, cloud_provider.id, region.id, version.id. Anything else is an
-// error, which the handler answers with 400 rather than guessing.
+// and, once it knows the AWS creator, adds
+//
+//	AND (properties.rosa_creator_arn LIKE 'arn:%:<account>:%' OR aws.sts.role_arn LIKE 'arn:%:<account>:%')
+//
+// It switches on the returned total, so the handler has to evaluate the
+// expression instead of returning every cluster. Supported: the =, !=, LIKE and
+// ILIKE operators (LIKE patterns are anchored; % matches any run, _ one
+// character; ILIKE ignores case), AND / OR (AND binds tighter), parentheses, and
+// single-quoted strings ('' is a literal quote). Fields: id, name, external_id,
+// state, product.id, cloud_provider.id, region.id, version.id,
+// aws.sts.role_arn, aws.sts.support_role_arn and properties.<key>. Anything else
+// is an error, which the handler answers with 400 rather than guessing.
 
 var errSearchSyntax = errors.New("ocm: unsupported search expression")
 
@@ -235,7 +242,7 @@ func (p *searchParser) parseComparison() (searchFilter, error) {
 	}
 
 	field, op, val := p.toks[p.pos], p.toks[p.pos+1], p.toks[p.pos+2]
-	if field.kind != 'i' || op.kind != 'o' || val.kind != 's' {
+	if field.kind != 'i' || !isSearchOperator(op) || val.kind != 's' {
 		return nil, fmt.Errorf("%w: want <field> = '<value>' near %q", errSearchSyntax, field.text)
 	}
 
@@ -245,33 +252,77 @@ func (p *searchParser) parseComparison() (searchFilter, error) {
 	}
 
 	p.pos += 3
-	want, negate := val.text, op.text == "!="
 
-	return func(c *ocm.Cluster) bool { return (get(c) == want) != negate }, nil
+	if op.kind == 'o' {
+		want, negate := val.text, op.text == "!="
+
+		return func(c *ocm.Cluster) bool { return (get(c) == want) != negate }, nil
+	}
+
+	like := likeRegexp(val.text, strings.EqualFold(op.text, "ilike"))
+
+	return func(c *ocm.Cluster) bool { return like.MatchString(get(c)) }, nil
+}
+
+// isSearchOperator reports whether t is =, != or the LIKE / ILIKE keyword.
+func isSearchOperator(t searchToken) bool {
+	return t.kind == 'o' || (t.kind == 'i' && (strings.EqualFold(t.text, "like") || strings.EqualFold(t.text, "ilike")))
+}
+
+// likeRegexp compiles a SQL LIKE pattern into an anchored regexp: % matches any
+// run of characters, _ exactly one, everything else itself.
+func likeRegexp(pattern string, ignoreCase bool) *regexp.Regexp {
+	var b strings.Builder
+
+	if ignoreCase {
+		b.WriteString("(?i)")
+	}
+
+	b.WriteString("^")
+
+	for _, r := range pattern {
+		switch r {
+		case '%':
+			b.WriteString("(?s:.*)")
+		case '_':
+			b.WriteString("(?s:.)")
+		default:
+			b.WriteString(regexp.QuoteMeta(string(r)))
+		}
+	}
+
+	b.WriteString("$")
+
+	return regexp.MustCompile(b.String())
 }
 
 // searchField returns the cluster value a search field compares. external_id is
 // empty because the emulator mints no external ids, so it never matches a
 // non-empty key.
 func searchField(name string) (func(*ocm.Cluster) string, bool) {
-	switch strings.ToLower(name) {
-	case "id":
-		return func(c *ocm.Cluster) string { return c.ID }, true
-	case "name":
-		return func(c *ocm.Cluster) string { return c.Name }, true
-	case "external_id":
-		return func(*ocm.Cluster) string { return "" }, true
-	case "state":
-		return func(c *ocm.Cluster) string { return c.State }, true
-	case "product.id":
-		return func(c *ocm.Cluster) string { return c.Product }, true
-	case "cloud_provider.id":
-		return func(c *ocm.Cluster) string { return c.CloudProvider }, true
-	case "region.id":
-		return func(c *ocm.Cluster) string { return c.Region }, true
-	case "version.id":
-		return func(c *ocm.Cluster) string { return "openshift-v" + c.Version }, true
+	// Property keys are case-sensitive, like the map they index.
+	if key, ok := strings.CutPrefix(name, "properties."); ok && key != "" {
+		return func(c *ocm.Cluster) string { return c.Properties[key] }, true
 	}
 
-	return nil, false
+	get, ok := searchFields[strings.ToLower(name)]
+
+	return get, ok
+}
+
+// searchFields maps each fixed search field (lowercase) to the cluster value it
+// compares.
+//
+//nolint:gochecknoglobals // fixed lookup table.
+var searchFields = map[string]func(*ocm.Cluster) string{
+	"id":                       func(c *ocm.Cluster) string { return c.ID },
+	"name":                     func(c *ocm.Cluster) string { return c.Name },
+	"external_id":              func(*ocm.Cluster) string { return "" },
+	"state":                    func(c *ocm.Cluster) string { return c.State },
+	"product.id":               func(c *ocm.Cluster) string { return c.Product },
+	"cloud_provider.id":        func(c *ocm.Cluster) string { return c.CloudProvider },
+	"region.id":                func(c *ocm.Cluster) string { return c.Region },
+	"version.id":               func(c *ocm.Cluster) string { return "openshift-v" + c.Version },
+	"aws.sts.role_arn":         func(c *ocm.Cluster) string { return c.STSRoleARN },
+	"aws.sts.support_role_arn": func(c *ocm.Cluster) string { return c.STSSupportRoleARN },
 }
