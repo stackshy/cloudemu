@@ -251,23 +251,40 @@ func TestTenantForRequest(t *testing.T) {
 	}
 }
 
-func TestIsBootstrapPath(t *testing.T) {
-	yes := []string{
-		"/metadata/endpoints", "/" + testTenant + "/oauth2/v2.0/token", "/tenant/oauth2/token",
-		"/" + testTenant + "/v2.0/.well-known/openid-configuration", "/common/.well-known/openid-configuration",
-		"/" + testTenant + "/discovery/v2.0/keys", "/common/discovery/keys",
-	}
-	no := []string{"/subscriptions/x", "/metadata/other", "/foo", "/myaccount/discovery/keys"}
+// TestIsBootstrapRequest: a request is exempt from the auth gate only when an
+// AAD handler will serve it (same method and path as its Matches). Any other
+// method on these paths can reach the blob fallback, so it must not be exempt.
+func TestIsBootstrapRequest(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/metadata/endpoints", true},
+		{http.MethodGet, "//metadata/endpoints", true},
+		{http.MethodPost, "/" + testTenant + "/oauth2/v2.0/token", true},
+		{http.MethodPost, "/tenant/oauth2/token", true},
+		{http.MethodGet, "/" + testTenant + "/v2.0/.well-known/openid-configuration", true},
+		{http.MethodGet, "/common/.well-known/openid-configuration", true},
+		{http.MethodGet, "/" + testTenant + "/discovery/v2.0/keys", true},
+		{http.MethodGet, "/common/discovery/keys", true},
 
-	for _, p := range yes {
-		if !IsBootstrapPath(p) {
-			t.Errorf("IsBootstrapPath(%q) = false, want true", p)
-		}
+		// Wrong method for the handler: these would fall through to blob storage.
+		{http.MethodPut, "/mycontainer/.well-known/openid-configuration", false},
+		{http.MethodDelete, "/mycontainer/v2.0/.well-known/openid-configuration", false},
+		{http.MethodPut, "/common/discovery/keys", false},
+		{http.MethodGet, "/mycontainer/oauth2/token", false},
+		{http.MethodPut, "/mycontainer/oauth2/v2.0/token", false},
+		{http.MethodPost, "/metadata/endpoints", false},
+
+		{http.MethodGet, "/subscriptions/x", false},
+		{http.MethodGet, "/metadata/other", false},
+		{http.MethodGet, "/foo", false},
+		{http.MethodGet, "/myaccount/discovery/keys", false},
 	}
 
-	for _, p := range no {
-		if IsBootstrapPath(p) {
-			t.Errorf("IsBootstrapPath(%q) = true, want false", p)
+	for _, c := range cases {
+		if got := IsBootstrapRequest(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("IsBootstrapRequest(%s %s) = %v, want %v", c.method, c.path, got, c.want)
 		}
 	}
 }

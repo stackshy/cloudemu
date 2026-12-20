@@ -31,13 +31,18 @@ const metadataPath = "/metadata/endpoints"
 // contentTypeJSON is the response content type for both endpoints.
 const contentTypeJSON = "application/json"
 
-// IsBootstrapPath reports whether path is one of the AAD bootstrap endpoints
-// (metadata discovery, OpenID Connect discovery and its keys, or an OAuth2
-// token endpoint). The Azure auth gate uses it to exempt these paths from
-// bearer-token enforcement: a caller cannot present a token to the endpoint
-// that issues tokens, and discovery precedes auth.
-func IsBootstrapPath(p string) bool {
-	return path.Clean(p) == metadataPath || isTokenPath(p) || isOpenIDPath(p)
+// IsBootstrapRequest reports whether r is one an AAD bootstrap handler serves:
+// GET metadata discovery, POST to an OAuth2 token endpoint, or GET OpenID
+// Connect discovery and its keys. The Azure auth gate uses it to exempt these
+// requests from bearer-token enforcement: a caller cannot present a token to the
+// endpoint that issues tokens, and discovery precedes auth.
+//
+// It uses the handlers' own Matches, so the method counts as well as the path.
+// A request on one of these paths with another method (PUT /{container}/oauth2/
+// token, for example) is not served by an AAD handler and would reach the blob
+// fallback, so it must go through the gate like any other request.
+func IsBootstrapRequest(r *http.Request) bool {
+	return (&MetadataHandler{}).Matches(r) || (&TokenHandler{}).Matches(r) || (&OpenIDHandler{}).Matches(r)
 }
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure

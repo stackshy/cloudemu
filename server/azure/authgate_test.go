@@ -331,3 +331,28 @@ func TestAcceptedAudienceOwnHost(t *testing.T) {
 		})
 	}
 }
+
+// TestAuthGateBootstrapExemptionIsMethodScoped: under EnforceAuth, a request on a
+// bootstrap path with a method no AAD handler serves must go through the gate.
+// Otherwise it reaches the blob fallback (/{container}/{blob}) with no token.
+func TestAuthGateBootstrapExemptionIsMethodScoped(t *testing.T) {
+	srv := New(Drivers{EnforceAuth: true})
+
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPut, "/mycontainer/.well-known/openid-configuration"},
+		{http.MethodPut, "/mycontainer/v2.0/.well-known/openid-configuration"},
+		{http.MethodGet, "/mycontainer/oauth2/token"},
+		{http.MethodPut, "/mycontainer/oauth2/v2.0/token"},
+		{http.MethodPut, "/metadata/endpoints"},
+	} {
+		req := httptest.NewRequest(c.method, c.path, strings.NewReader("data"))
+		req.Header.Set("x-ms-blob-type", "BlockBlob")
+
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+
+		if rec.Code != http.StatusUnauthorized {
+			t.Errorf("%s %s without a token under EnforceAuth: status = %d, want 401", c.method, c.path, rec.Code)
+		}
+	}
+}

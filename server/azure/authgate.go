@@ -37,11 +37,13 @@ func newAuthGate(clock config.Clock) func(http.ResponseWriter, *http.Request) (*
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		// The AAD bootstrap endpoints (metadata discovery and the token endpoint)
-		// must be reachable unauthenticated even with EnforceAuth on: a caller
-		// cannot present a bearer token to the endpoint that issues tokens, and
-		// discovery necessarily precedes authentication.
-		if aad.IsBootstrapPath(r.URL.Path) {
+		// The AAD bootstrap endpoints (metadata discovery, OpenID discovery and the
+		// token endpoint) must be reachable unauthenticated even with EnforceAuth
+		// on: a caller cannot present a bearer token to the endpoint that issues
+		// tokens, and discovery necessarily precedes authentication. Only requests
+		// those handlers serve are exempt (method and path), so nothing else on
+		// these paths reaches the blob fallback without a token.
+		if aad.IsBootstrapRequest(r) {
 			return r, true
 		}
 

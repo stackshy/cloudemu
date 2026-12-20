@@ -36,11 +36,16 @@ func NewOpenID() *OpenIDHandler {
 
 // Matches claims GET /{tenant}/[v2.0/].well-known/openid-configuration and
 // GET /{tenant}/discovery/[v2.0/]keys. The discovery documents accept any single
-// tenant segment (a GUID, a domain, common, organizations): a dotted path
-// segment cannot be a blob container name, so they never shadow blob storage.
-// The keys paths could also be a path-style blob GET
-// (/{account}/discovery/keys), so they match only a tenant GUID or a
-// multi-tenant name, never a storage account name.
+// tenant segment (a GUID, a domain, common, organizations). The keys paths match
+// only a tenant GUID or a multi-tenant name, so /{account}/discovery/keys (an
+// account-prefixed blob URL) stays with blob storage.
+//
+// On the shared Azure port these paths can also name a blob: with a
+// container-first or virtual-host blob URL, a GET of a blob literally named
+// ".well-known/openid-configuration" or "discovery/keys" gets this document
+// instead. Real Azure serves login and blob storage on different hosts. Only GET
+// is claimed, so writes to such a blob still reach blob storage (and go through
+// the auth gate under EnforceAuth).
 func (*OpenIDHandler) Matches(r *http.Request) bool {
 	return r.Method == http.MethodGet && isOpenIDPath(r.URL.Path)
 }
@@ -71,9 +76,7 @@ func (*OpenIDHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, openIDDocument(baseURL(r), tenant, false))
 }
 
-// isOpenIDPath reports whether p is a discovery document or keys path. The auth
-// gate uses it (via IsBootstrapPath): discovery happens before a client has a
-// token.
+// isOpenIDPath reports whether p is a discovery document or keys path.
 func isOpenIDPath(p string) bool {
 	for _, suffix := range []string{oidcConfigSuffixV2, oidcConfigSuffixV1} {
 		if _, ok := tenantBefore(p, suffix); ok {
