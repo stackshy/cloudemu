@@ -1,0 +1,448 @@
+package ecr
+
+import (
+	"context"
+	"encoding/json"
+	stderrors "errors"
+	"net/http"
+	"regexp"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+)
+
+// This file is the ECR registry v2 data plane: the OCI distribution HTTP API
+// (the Docker Registry HTTP API V2) that `docker login`, `docker push`,
+// `docker pull`, crane, oras and buildx speak to <account>.dkr.ecr.<region>
+// .amazonaws.com. It is a separate handler from the JSON control plane because
+// it routes on method and path, not X-Amz-Target:
+//
+//	GET    /v2/                                  API version check
+//	GET    /v2/<name>/tags/list                  tags, paginated by n and last
+//	GET    /v2/<name>/manifests/<ref>            manifest (HEAD, PUT, DELETE too)
+//	GET    /v2/<name>/blobs/<digest>             layer bytes (HEAD too)
+//	POST   /v2/<name>/blobs/uploads/             start, monolithic or mount upload
+//	PATCH  /v2/<name>/blobs/uploads/<id>         upload a chunk (GET, PUT, DELETE too)
+//
+// The emulator does not authenticate registry requests: without --enforce-auth
+// every request is served, with or without the Basic credential
+// GetAuthorizationToken issues. Under --enforce-auth the SigV4 gate rejects
+// them with an OCI 401 (WriteAuthError), since docker sends Basic auth.
+
+// Registry v2 header names and values.
+const (
+	headerAPIVersion    = "Docker-Distribution-Api-Version"
+	apiVersionValue     = "registry/2.0"
+	headerContentDigest = "Docker-Content-Digest"
+	headerUploadUUID    = "Docker-Upload-Uuid"
+	headerLocation      = "Location"
+	headerRange         = "Range"
+	headerContentRange  = "Content-Range"
+	headerContentType   = "Content-Type"
+	headerContentLength = "Content-Length"
+	headerAuthenticate  = "WWW-Authenticate"
+	headerLink          = "Link"
+	headerETag          = "ETag"
+	contentTypeJSON     = "application/json; charset=utf-8"
+	contentTypeOctet    = "application/octet-stream"
+	v2Root              = "/v2"
+	v2Prefix            = "/v2/"
+	manifestsMarker     = "/manifests/"
+	blobsMarker         = "/blobs/"
+	uploadsMarker       = "/blobs/uploads/"
+	tagsListSuffix      = "/tags/list"
+	ecrServiceName      = "ecr.amazonaws.com"
+)
+
+// OCI distribution error codes (distribution-spec "Error Codes").
+const (
+	codeBlobUnknown         = "BLOB_UNKNOWN"
+	codeBlobUploadInvalid   = "BLOB_UPLOAD_INVALID"
+	codeBlobUploadUnknown   = "BLOB_UPLOAD_UNKNOWN"
+	codeDigestInvalid       = "DIGEST_INVALID"
+	codeManifestBlobUnknown = "MANIFEST_BLOB_UNKNOWN"
+	codeManifestInvalid     = "MANIFEST_INVALID"
+	codeManifestUnknown     = "MANIFEST_UNKNOWN"
+	codeNameUnknown         = "NAME_UNKNOWN"
+	codePaginationInvalid   = "PAGINATION_NUMBER_INVALID"
+	codeSizeInvalid         = "SIZE_INVALID"
+	codeTagInvalid          = "TAG_INVALID"
+	codeUnauthorized        = "UNAUTHORIZED"
+	codeDenied              = "DENIED"
+	codeUnsupported         = "UNSUPPORTED"
+	codeUnknown             = "UNKNOWN"
+)
+
+// ECR exception names the provider tags its registry errors with.
+const (
+	excRepositoryNotFound = "RepositoryNotFoundException"
+	excImageNotFound      = "ImageNotFoundException"
+	excImageAlreadyExists = "ImageAlreadyExistsException"
+	excLayersNotFound     = "LayersNotFoundException"
+	excUploadNotFound     = "UploadNotFoundException"
+	excInvalidLayer       = "InvalidLayerException"
+	excInvalidLayerPart   = "InvalidLayerPartException"
+	excDigestMismatch     = "ImageDigestDoesNotMatchException"
+)
+
+var (
+	// repoNamePattern is the repository name pattern from the ECR API
+	// reference (the same one CreateRepository validates against): lowercase
+	// path components separated by "/", each made of [a-z0-9] runs joined by
+	// ".", "_", "__" or a run of "-".
+	repoNamePattern = regexp.MustCompile(`^[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*(/[a-z0-9]+((\.|_|__|-+)[a-z0-9]+)*)*$`)
+
+	// digestPattern is the only digest algorithm ECR accepts.
+	digestPattern = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
+
+	// tagPattern is the OCI tag grammar.
+	tagPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+
+	// registryHostPattern matches the ECR registry endpoint
+	// <account>.dkr.ecr[-fips].<region>.amazonaws.com[.cn]; its group is the
+	// region.
+	registryHostPattern = regexp.MustCompile(`^[0-9]{12}\.dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?$`)
+)
+
+// registryBackend is the AWS-specific registry v2 surface of the ECR provider:
+// blob storage, upload sessions, and a pull-free image lookup. It is not part
+// of the portable ContainerRegistry driver (Azure ACR and GCP Artifact Registry
+// model their data planes separately), so NewDataPlane type-asserts for it.
+type registryBackend interface {
+	crdriver.ContainerRegistry
+	LookupImage(ctx context.Context, repository, reference string) (*crdriver.ImageDetail, error)
+	StatBlob(ctx context.Context, repository, digest string) (int64, error)
+	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
+	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
+	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
+	PutBlob(ctx context.Context, repository, digest string, data []byte) (int64, error)
+	StartLayerUpload(ctx context.Context, repository string) (string, error)
+	UploadLayerPart(ctx context.Context, repository, uploadID string, start int64, data []byte) (int64, error)
+	LayerUploadStatus(ctx context.Context, repository, uploadID string) (int64, error)
+	CancelLayerUpload(ctx context.Context, repository, uploadID string) error
+	CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error)
+}
+
+// DataPlane serves the ECR registry v2 (OCI distribution) API.
+type DataPlane struct {
+	reg registryBackend
+}
+
+// NewDataPlane returns the registry v2 handler for reg, and false when reg
+// does not implement the registry v2 surface (a driver other than the AWS
+// ECR provider), in which case no data plane should be registered.
+func NewDataPlane(reg crdriver.ContainerRegistry) (*DataPlane, bool) {
+	backend, ok := reg.(registryBackend)
+	if !ok {
+		return nil, false
+	}
+
+	return &DataPlane{reg: backend}, true
+}
+
+// RegistryHostRegion returns the region named by an ECR registry host
+// (<account>.dkr.ecr.<region>.amazonaws.com, with or without a port), or ""
+// for any other host. docker sends no SigV4 credential scope, so this is the
+// only place a registry v2 request names its region.
+func RegistryHostRegion(host string) string {
+	host = strings.ToLower(host)
+	if i := strings.LastIndexByte(host, ':'); i >= 0 && !strings.Contains(host[i:], "]") {
+		host = host[:i]
+	}
+
+	m := registryHostPattern.FindStringSubmatch(host)
+	if m == nil {
+		return ""
+	}
+
+	return m[1]
+}
+
+// routeKind is the registry v2 resource a path addresses.
+type routeKind int
+
+const (
+	routeBase routeKind = iota + 1
+	routeTags
+	routeManifest
+	routeBlob
+	routeUpload
+)
+
+// route is a parsed registry v2 path: the resource kind, the repository name,
+// and the trailing reference (manifest reference, blob digest or upload id).
+type route struct {
+	kind routeKind
+	name string
+	ref  string
+}
+
+// parseRoute classifies a registry v2 path. Repository names may contain "/",
+// so each shape is found by its rightmost marker and the name is everything
+// before it. ok is false for any other path, including a name that is not a
+// valid ECR repository name, so paths of other /v2 services
+// (API Gateway v2 /v2/apis, SES v2 /v2/email) never match.
+func parseRoute(path string) (route, bool) {
+	if path == v2Root || path == v2Prefix {
+		return route{kind: routeBase}, true
+	}
+
+	tail, ok := strings.CutPrefix(path, v2Prefix)
+	if !ok {
+		return route{}, false
+	}
+
+	rt, ok := splitRoute(tail)
+	if !ok || !repoNamePattern.MatchString(rt.name) {
+		return route{}, false
+	}
+
+	return rt, true
+}
+
+// splitRoute splits the part of a path after /v2/ into a route.
+func splitRoute(tail string) (route, bool) {
+	if name, ok := strings.CutSuffix(tail, tagsListSuffix); ok {
+		return route{kind: routeTags, name: name}, true
+	}
+
+	shapes := []struct {
+		marker string
+		kind   routeKind
+		// emptyRef allows an empty trailing segment (POST .../blobs/uploads/).
+		emptyRef bool
+	}{
+		{uploadsMarker, routeUpload, true},
+		{manifestsMarker, routeManifest, false},
+		{blobsMarker, routeBlob, false},
+	}
+
+	for _, s := range shapes {
+		i := strings.LastIndex(tail, s.marker)
+		if i <= 0 {
+			continue
+		}
+
+		ref := tail[i+len(s.marker):]
+		if strings.Contains(ref, "/") || (ref == "" && !s.emptyRef) {
+			continue
+		}
+
+		return route{kind: s.kind, name: tail[:i], ref: ref}, true
+	}
+
+	return route{}, false
+}
+
+// Matches claims registry v2 requests: a path of one of the shapes above with
+// no X-Amz-Target (a JSON-RPC request is never a registry request).
+func (*DataPlane) Matches(r *http.Request) bool {
+	if r.Header.Get("X-Amz-Target") != "" {
+		return false
+	}
+
+	_, ok := parseRoute(r.URL.Path)
+
+	return ok
+}
+
+// ServeHTTP dispatches a registry v2 request by resource kind.
+func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set(headerAPIVersion, apiVersionValue)
+
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		writeOCIError(w, http.StatusNotFound, codeNameUnknown, "unknown registry path", nil)
+		return
+	}
+
+	switch rt.kind {
+	case routeBase:
+		d.serveBase(w, r)
+	case routeTags:
+		d.serveTags(w, r, rt.name)
+	case routeManifest:
+		d.serveManifest(w, r, rt)
+	case routeBlob:
+		d.serveBlob(w, r, rt)
+	case routeUpload:
+		d.serveUpload(w, r, rt)
+	}
+}
+
+// serveBase answers the API version check every client sends first.
+func (*DataPlane) serveBase(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeUnsupported(w)
+		return
+	}
+
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+
+	if r.Method == http.MethodGet {
+		_, _ = w.Write([]byte("{}"))
+	}
+}
+
+// digestDetail is the detail of an error about one referenced digest.
+type digestDetail struct {
+	Digest string `json:"digest"`
+}
+
+// tagList is the tags/list response body.
+type tagList struct {
+	Name string   `json:"name"`
+	Tags []string `json:"tags"`
+}
+
+// ociError is one entry of the OCI distribution error envelope.
+type ociError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Detail  any    `json:"detail,omitempty"`
+}
+
+// writeOCIError writes the {"errors":[...]} envelope every registry v2 error
+// uses.
+func writeOCIError(w http.ResponseWriter, status int, code, msg string, detail any) {
+	w.Header().Set(headerAPIVersion, apiVersionValue)
+	w.Header().Set(headerContentType, contentTypeJSON)
+	w.WriteHeader(status)
+
+	_ = json.NewEncoder(w).Encode(map[string][]ociError{
+		"errors": {{Code: code, Message: msg, Detail: detail}},
+	})
+}
+
+func writeUnsupported(w http.ResponseWriter) {
+	writeOCIError(w, http.StatusMethodNotAllowed, codeUnsupported, "The operation is unsupported.", nil)
+}
+
+// writeBackendErr maps a provider error to its OCI status and code. The
+// provider tags registry errors with ECR exception names; anything else falls
+// back to the canonical error code.
+func writeBackendErr(w http.ResponseWriter, err error) {
+	status, code := ociStatus(err)
+	writeOCIError(w, status, code, cerrors.Message(err), nil)
+}
+
+// exceptionCodes maps ECR exception names to OCI statuses and codes.
+//
+//nolint:gochecknoglobals // read-only lookup table.
+var exceptionCodes = map[string]struct {
+	status int
+	code   string
+}{
+	excRepositoryNotFound: {http.StatusNotFound, codeNameUnknown},
+	excImageNotFound:      {http.StatusNotFound, codeManifestUnknown},
+	excLayersNotFound:     {http.StatusNotFound, codeBlobUnknown},
+	excUploadNotFound:     {http.StatusNotFound, codeBlobUploadUnknown},
+	excInvalidLayer:       {http.StatusBadRequest, codeDigestInvalid},
+	excDigestMismatch:     {http.StatusBadRequest, codeDigestInvalid},
+	excInvalidLayerPart:   {http.StatusRequestedRangeNotSatisfiable, codeBlobUploadInvalid},
+}
+
+func ociStatus(err error) (status int, code string) {
+	var ex interface{ ECRException() string }
+	if stderrors.As(err, &ex) {
+		if c, ok := exceptionCodes[ex.ECRException()]; ok {
+			return c.status, c.code
+		}
+	}
+
+	switch {
+	case cerrors.IsNotFound(err):
+		return http.StatusNotFound, codeNameUnknown
+	case cerrors.IsFailedPrecondition(err):
+		return http.StatusBadRequest, codeTagInvalid
+	case cerrors.IsInvalidArgument(err):
+		return http.StatusBadRequest, codeManifestInvalid
+	default:
+		return http.StatusInternalServerError, codeUnknown
+	}
+}
+
+// isException reports whether err carries the ECR exception name exc.
+func isException(err error, exc string) bool {
+	var ex interface{ ECRException() string }
+
+	return stderrors.As(err, &ex) && ex.ECRException() == exc
+}
+
+// WriteAuthError renders an authentication failure from the SigV4 gate as the
+// OCI 401 docker understands, with the Basic challenge real ECR sends. Under
+// --enforce-auth docker's Basic credential is not yet accepted (registry
+// requests carry no SigV4 signature), so pushes and pulls fail here with a
+// clear "unauthorized" instead of an AWS 403.
+func (*DataPlane) WriteAuthError(w http.ResponseWriter, r *http.Request, _ int, _, msg string) {
+	w.Header().Set(headerAuthenticate, `Basic realm="https://`+r.Host+`/",service="`+ecrServiceName+`"`)
+	writeOCIError(w, http.StatusUnauthorized, codeUnauthorized, msg, nil)
+}
+
+// WriteAccessDenied renders an IAM denial in the OCI error shape.
+func (*DataPlane) WriteAccessDenied(w http.ResponseWriter, _ *http.Request, msg string) {
+	writeOCIError(w, http.StatusForbidden, codeDenied, msg, nil)
+}
+
+// IAMService returns the IAM service prefix of the operations this handler
+// serves.
+func (*DataPlane) IAMService() string { return iamServiceName }
+
+// OperationName returns the ECR API action a registry v2 request performs, the
+// name real ECR logs to CloudTrail for docker traffic and the action IAM
+// governs it by. It returns "" for the version check and upload bookkeeping,
+// which are not API actions.
+func (*DataPlane) OperationName(r *http.Request) string {
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return ""
+	}
+
+	key := operationKey{kind: rt.kind, method: r.Method}
+	if rt.kind == routeUpload && rt.ref == "" {
+		key.method = methodStartUpload
+	}
+
+	return operationNames[key]
+}
+
+// IAM service prefix, and the pseudo-method that keys an upload start (a POST
+// to .../blobs/uploads/ with no id) in operationNames.
+const (
+	iamServiceName    = "ecr"
+	methodStartUpload = "start"
+)
+
+// ECR actions registry v2 requests perform.
+const (
+	opListImages                  = "ListImages"
+	opBatchGetImage               = "BatchGetImage"
+	opPutImage                    = "PutImage"
+	opBatchDeleteImage            = "BatchDeleteImage"
+	opGetDownloadURLForLayer      = "GetDownloadUrlForLayer"
+	opBatchCheckLayerAvailability = "BatchCheckLayerAvailability"
+	opInitiateLayerUpload         = "InitiateLayerUpload"
+	opUploadLayerPart             = "UploadLayerPart"
+	opCompleteLayerUpload         = "CompleteLayerUpload"
+)
+
+type operationKey struct {
+	kind   routeKind
+	method string
+}
+
+//nolint:gochecknoglobals // read-only lookup table.
+var operationNames = map[operationKey]string{
+	{routeTags, http.MethodGet}:        opListImages,
+	{routeManifest, http.MethodGet}:    opBatchGetImage,
+	{routeManifest, http.MethodHead}:   opBatchGetImage,
+	{routeManifest, http.MethodPut}:    opPutImage,
+	{routeManifest, http.MethodDelete}: opBatchDeleteImage,
+	{routeBlob, http.MethodGet}:        opGetDownloadURLForLayer,
+	{routeBlob, http.MethodHead}:       opBatchCheckLayerAvailability,
+	{routeUpload, methodStartUpload}:   opInitiateLayerUpload,
+	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
+	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
+}

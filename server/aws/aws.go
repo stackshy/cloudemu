@@ -657,6 +657,19 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(apigatewaysrv.NewDataPlane(d.APIGateway))
 	}
 
+	// The ECR registry v2 data plane (docker push/pull) routes on /v2/<name>/
+	// {manifests,blobs,tags/list} paths with a valid repository name and no
+	// X-Amz-Target. It registers after the API Gateway invocation data planes (an
+	// execute-api Host carries the caller's own paths) and ahead of the API
+	// Gateway v2 control plane
+	// (/v2/apis, /v2/tags), SES v2 (/v2/email) and the S3 fallback, none of
+	// whose paths take those shapes.
+	if d.ECR != nil {
+		if dp, ok := ecr.NewDataPlane(d.ECR); ok {
+			srv.Register(dp)
+		}
+	}
+
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and
 	// /tags roots with the bedrock-agent control plane (and /tags with EKS) but
 	// matches only its own path shapes and methods. It registers here, before

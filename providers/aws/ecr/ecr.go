@@ -42,8 +42,12 @@ type imageData struct {
 }
 
 type repoData struct {
-	info          driver.Repository
-	images        *memstore.Store[*imageData]
+	info   driver.Repository
+	images *memstore.Store[*imageData]
+	// blobs holds the layer and config blobs pushed through the registry v2
+	// API, keyed by digest. Blobs are content-addressed, so a cross-repository
+	// mount shares the same (never modified) byte slice.
+	blobs         *memstore.Store[[]byte]
 	scans         *memstore.Store[*driver.ScanResult]
 	policy        *driver.LifecyclePolicy
 	repoPolicy    string // resource (permissions) policy JSON, set via SetRepositoryPolicy
@@ -71,6 +75,10 @@ type Mock struct {
 	pullThrough     map[string]*driver.PullThroughCacheRule
 	registryScan    *driver.RegistryScanningConfiguration
 	accountSettings map[string]string
+
+	// uploads holds the registry v2 resumable blob upload sessions, keyed by
+	// upload id. They are wire-flow state and are not snapshotted.
+	uploads *memstore.Store[*uploadSession]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -99,6 +107,7 @@ func New(opts *config.Options) *Mock {
 		opts:            opts,
 		pullThrough:     make(map[string]*driver.PullThroughCacheRule),
 		accountSettings: make(map[string]string),
+		uploads:         memstore.New[*uploadSession](),
 	}
 }
 
@@ -153,6 +162,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	rd := &repoData{
 		info:          info,
 		images:        memstore.New[*imageData](),
+		blobs:         newBlobStore(),
 		scans:         memstore.New[*driver.ScanResult](),
 		scanOnPush:    cfg.ImageScanOnPush,
 		tagMutability: mutability,

@@ -1,0 +1,299 @@
+package ecr
+
+import (
+	"context"
+	"crypto/sha256"
+	"fmt"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+)
+
+// This file is the provider half of the registry v2 (OCI distribution) data
+// plane that `docker push` / `docker pull` speak: a content-addressed layer
+// store per repository and the resumable upload sessions that fill it. The
+// layer bytes are what the JSON control plane never held. The operations are
+// AWS-specific, so the server reaches them by type assertion rather than
+// through the portable ContainerRegistry driver.
+//
+// Errors carry the ECR exception names the legacy JSON layer operations use
+// (LayersNotFoundException, UploadNotFoundException, InvalidLayerException,
+// InvalidLayerPartException), so the v2 handler and any later JSON surface map
+// the same provider errors.
+
+// noRangeStart is the start offset UploadLayerPart takes when the client sent
+// no Content-Range: the chunk is appended at the session's current offset.
+const noRangeStart = -1
+
+// uploadSession is one in-flight resumable blob upload. Its bytes are
+// accumulated in buf and hashed once, when the upload completes.
+type uploadSession struct {
+	repository string
+	buf        []byte
+	startedAt  time.Time
+}
+
+// LookupImage returns an image's details by tag or digest without recording a
+// pull. The registry v2 HEAD manifest request uses it: a client probing whether
+// a tag exists has not pulled the image. A missing repository fails with
+// RepositoryNotFoundException and a missing image with ImageNotFoundException.
+func (m *Mock) LookupImage(_ context.Context, repository, reference string) (*driver.ImageDetail, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return nil, err
+	}
+
+	img := findImage(rd, reference)
+	if img == nil {
+		return nil, apiErrf(excImageNotFound, "image %q not found in repository %q", reference, repository)
+	}
+
+	result := img.detail
+
+	return &result, nil
+}
+
+// repoLocked returns the repository or a RepositoryNotFoundException. m.mu
+// must be held.
+func (m *Mock) repoLocked(repository string) (*repoData, error) {
+	rd, ok := m.repos.Get(repository)
+	if !ok {
+		return nil, apiErrf(excRepositoryNotFound, "repository %q not found", repository)
+	}
+
+	return rd, nil
+}
+
+// StatBlob returns the size of a layer stored in repository.
+func (m *Mock) StatBlob(_ context.Context, repository, digest string) (int64, error) {
+	data, err := m.blob(repository, digest)
+	if err != nil {
+		return 0, err
+	}
+
+	return int64(len(data)), nil
+}
+
+// GetBlob returns the bytes of a layer stored in repository. The returned
+// slice is shared with the store and must not be modified.
+func (m *Mock) GetBlob(_ context.Context, repository, digest string) ([]byte, error) {
+	return m.blob(repository, digest)
+}
+
+func (m *Mock) blob(repository, digest string) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return nil, err
+	}
+
+	data, ok := rd.blobs.Get(digest)
+	if !ok {
+		return nil, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, repository)
+	}
+
+	return data, nil
+}
+
+// MissingBlobs returns the digests, in order, that repository does not hold. A
+// manifest push uses it to refuse a manifest whose layers were never uploaded.
+func (m *Mock) MissingBlobs(_ context.Context, repository string, digests []string) ([]string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return nil, err
+	}
+
+	var missing []string
+
+	for _, d := range digests {
+		if !rd.blobs.Has(d) {
+			missing = append(missing, d)
+		}
+	}
+
+	return missing, nil
+}
+
+// MountBlob links a layer that repository from already holds into repository
+// (a cross-repository mount), returning its size. It fails with
+// LayersNotFoundException when from does not hold the layer, which the client
+// answers by uploading the layer instead.
+func (m *Mock) MountBlob(_ context.Context, repository, from, digest string) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return 0, err
+	}
+
+	src, ok := m.repos.Get(from)
+	if !ok {
+		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
+	}
+
+	data, ok := src.blobs.Get(digest)
+	if !ok {
+		return 0, apiErrf(excLayersNotFound, "layer %q not found in repository %q", digest, from)
+	}
+
+	rd.blobs.Set(digest, data)
+
+	return int64(len(data)), nil
+}
+
+// PutBlob stores data as a layer of repository in one step (a monolithic
+// upload). digest must be the sha256 of data.
+func (m *Mock) PutBlob(_ context.Context, repository, digest string, data []byte) (int64, error) {
+	if err := checkLayerDigest(digest, data); err != nil {
+		return 0, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return 0, err
+	}
+
+	rd.blobs.Set(digest, data)
+
+	return int64(len(data)), nil
+}
+
+// StartLayerUpload opens a resumable upload session in repository and returns
+// its id.
+func (m *Mock) StartLayerUpload(_ context.Context, repository string) (string, error) {
+	m.mu.Lock()
+	_, err := m.repoLocked(repository)
+	m.mu.Unlock()
+
+	if err != nil {
+		return "", err
+	}
+
+	id := idgen.UUID()
+	m.uploads.Set(id, &uploadSession{repository: repository, startedAt: m.opts.Clock.Now()})
+
+	return id, nil
+}
+
+// UploadLayerPart appends data to an upload session and returns the new
+// offset (the number of bytes received). A start other than noRangeStart must
+// equal the current offset; chunks arrive in order.
+func (m *Mock) UploadLayerPart(_ context.Context, repository, uploadID string, start int64, data []byte) (int64, error) {
+	var (
+		offset int64
+		perr   error
+	)
+
+	found := m.uploads.Update(uploadID, func(s *uploadSession) *uploadSession {
+		if s.repository != repository {
+			perr = uploadNotFound(uploadID, repository)
+			return s
+		}
+
+		if start != noRangeStart && start != int64(len(s.buf)) {
+			perr = apiErrInvalidf(excInvalidLayerPart,
+				"layer part starts at byte %d but the upload has %d bytes", start, len(s.buf))
+			offset = int64(len(s.buf))
+
+			return s
+		}
+
+		s.buf = append(s.buf, data...)
+		offset = int64(len(s.buf))
+
+		return s
+	})
+	if !found {
+		return 0, uploadNotFound(uploadID, repository)
+	}
+
+	return offset, perr
+}
+
+// LayerUploadStatus returns how many bytes an upload session has received.
+func (m *Mock) LayerUploadStatus(_ context.Context, repository, uploadID string) (int64, error) {
+	buf, ok := m.sessionBytes(repository, uploadID, false)
+	if !ok {
+		return 0, uploadNotFound(uploadID, repository)
+	}
+
+	return int64(len(buf)), nil
+}
+
+// CancelLayerUpload discards an upload session.
+func (m *Mock) CancelLayerUpload(_ context.Context, repository, uploadID string) error {
+	if _, ok := m.sessionBytes(repository, uploadID, true); !ok {
+		return uploadNotFound(uploadID, repository)
+	}
+
+	return nil
+}
+
+// CompleteLayerUpload appends a final chunk (which may be empty), checks that
+// the whole upload hashes to digest, and stores it as a layer of repository.
+// The session ends either way once the digest is checked; a mismatched digest
+// fails with InvalidLayerException and the client restarts the upload.
+func (m *Mock) CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error) {
+	buf, ok := m.sessionBytes(repository, uploadID, true)
+	if !ok {
+		return 0, uploadNotFound(uploadID, repository)
+	}
+
+	full := make([]byte, 0, len(buf)+len(data))
+	full = append(full, buf...)
+	full = append(full, data...)
+
+	return m.PutBlob(ctx, repository, digest, full)
+}
+
+// sessionBytes returns the bytes an upload session of repository has received,
+// removing the session when end is set. ok is false when no such session
+// exists, including a session that belongs to another repository. The check and
+// the removal happen under one store lock, so a session is completed once.
+func (m *Mock) sessionBytes(repository, uploadID string, end bool) (buf []byte, ok bool) {
+	m.uploads.UpdateOrDelete(uploadID, func(s *uploadSession) (*uploadSession, bool) {
+		if s.repository != repository {
+			return s, true
+		}
+
+		buf, ok = s.buf, true
+
+		return s, !end
+	})
+
+	return buf, ok
+}
+
+// checkLayerDigest reports InvalidLayerException unless digest is the sha256
+// digest of data.
+func checkLayerDigest(digest string, data []byte) error {
+	got := fmt.Sprintf("sha256:%x", sha256.Sum256(data))
+	if digest != got {
+		return apiErrInvalidf(excInvalidLayer, "layer digest %q does not match the uploaded content digest %q", digest, got)
+	}
+
+	return nil
+}
+
+func uploadNotFound(uploadID, repository string) error {
+	return apiErrf(excUploadNotFound, "upload %q not found in repository %q", uploadID, repository)
+}
+
+// newBlobStore returns an empty per-repository layer store.
+func newBlobStore() *memstore.Store[[]byte] {
+	return memstore.New[[]byte]()
+}

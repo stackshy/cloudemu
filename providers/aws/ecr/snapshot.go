@@ -32,13 +32,16 @@ type ecrSnapshot struct {
 // stores. Images carries an exported form because imageData is unexported;
 // scans round-trips through the generic helper.
 type repoSnapshot struct {
-	Info          driver.Repository         `json:"info"`
-	Images        map[string]*imageSnapshot `json:"images,omitempty"`
-	Scans         json.RawMessage           `json:"scans,omitempty"`
-	Policy        *driver.LifecyclePolicy   `json:"policy,omitempty"`
-	RepoPolicy    string                    `json:"repoPolicy,omitempty"`
-	ScanOnPush    bool                      `json:"scanOnPush,omitempty"`
-	TagMutability string                    `json:"tagMutability,omitempty"`
+	Info   driver.Repository         `json:"info"`
+	Images map[string]*imageSnapshot `json:"images,omitempty"`
+	// Blobs are the registry v2 layer bytes, keyed by digest. They are large,
+	// so they are captured only when the snapshot includes assets.
+	Blobs         map[string][]byte       `json:"blobs,omitempty"`
+	Scans         json.RawMessage         `json:"scans,omitempty"`
+	Policy        *driver.LifecyclePolicy `json:"policy,omitempty"`
+	RepoPolicy    string                  `json:"repoPolicy,omitempty"`
+	ScanOnPush    bool                    `json:"scanOnPush,omitempty"`
+	TagMutability string                  `json:"tagMutability,omitempty"`
 }
 
 // imageSnapshot mirrors imageData (whose fields are exported but whose type is
@@ -48,9 +51,12 @@ type imageSnapshot struct {
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
 }
 
-// Snapshot captures every repository's state as JSON. includeAssets is unused.
-// ECR stores image manifests/metadata, not object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every repository's state as JSON. Layer bytes pushed
+// through the registry v2 API are included only when includeAssets is set;
+// without them a restored image keeps its manifest but its layers must be
+// pushed again before it can be pulled. In-flight upload sessions are never
+// captured.
+func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -72,7 +78,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.Repos = make(map[string]*repoSnapshot, m.repos.Len())
 
 		for name, rd := range m.repos.All() {
-			rs, err := snapshotRepo(rd)
+			rs, err := snapshotRepo(rd, includeAssets)
 			if err != nil {
 				return nil, err
 			}
@@ -84,7 +90,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	return json.Marshal(snap)
 }
 
-func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
+func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
 	rs := &repoSnapshot{
 		Info: rd.info, Policy: rd.policy, RepoPolicy: rd.repoPolicy,
 		ScanOnPush: rd.scanOnPush, TagMutability: rd.tagMutability,
@@ -103,6 +109,10 @@ func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
 		for key, img := range rd.images.All() {
 			rs.Images[key] = &imageSnapshot{Detail: img.detail, Layers: img.layers}
 		}
+	}
+
+	if includeAssets && rd.blobs.Len() > 0 {
+		rs.Blobs = rd.blobs.All()
 	}
 
 	return rs, nil
@@ -147,6 +157,7 @@ func restoreRepo(rs *repoSnapshot) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
 		images:        memstore.New[*imageData](),
+		blobs:         newBlobStore(),
 		scans:         memstore.New[*driver.ScanResult](),
 		policy:        rs.Policy,
 		repoPolicy:    rs.RepoPolicy,
@@ -162,6 +173,10 @@ func restoreRepo(rs *repoSnapshot) (*repoData, error) {
 
 	for key, is := range rs.Images {
 		rd.images.Set(key, &imageData{detail: is.Detail, layers: is.Layers})
+	}
+
+	for digest, data := range rs.Blobs {
+		rd.blobs.Set(digest, data)
 	}
 
 	return rd, nil

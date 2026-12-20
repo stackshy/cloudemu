@@ -349,6 +349,32 @@ Other languages: set `AWS_ENDPOINT_URL=http://127.0.0.1:4566` (SDK v3 / CLI
 `--endpoint-url`). Any credentials are accepted, because cloudemu doesn't
 validate signatures unless you start it with `--enforce-auth`.
 
+### Docker push / pull to ECR (registry v2)
+
+The AWS endpoint also serves the ECR registry v2 API (the OCI distribution API
+that `docker`, `crane`, `oras` and buildx speak), so images pushed with docker
+show up in `DescribeImages`/`BatchGetImage` and vice versa. Docker treats
+`localhost` registries as plain HTTP, so no TLS or daemon setting is needed:
+
+```bash
+aws ecr create-repository --repository-name app            # with AWS_ENDPOINT_URL set
+aws ecr get-login-password | docker login -u AWS --password-stdin localhost:4566
+docker tag my-image localhost:4566/app:v1
+docker push localhost:4566/app:v1
+docker pull localhost:4566/app:v1
+```
+
+Create the repository with `CreateRepository` first, as on real ECR (a push to an
+unknown repository fails with `NAME_UNKNOWN`). Chunked, monolithic and
+cross-repository-mount uploads, manifests by tag or digest (Docker and OCI media
+types, image indexes / multi-arch), `tags/list` with `n`/`last` paging, ranged
+blob reads and `DELETE` of a manifest are supported. A request addressed to
+`<account>.dkr.ecr.<region>.amazonaws.com` is served by that region; a
+`localhost` request uses the default region. Layer bytes are kept in memory and
+are included in a snapshot only with assets. Under `--enforce-auth` registry
+requests are refused with a 401 (docker's Basic credential is not yet
+verified).
+
 ### GCP (`cloud.google.com/go`)
 
 ```go
