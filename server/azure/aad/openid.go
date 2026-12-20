@@ -211,6 +211,8 @@ type keySet struct {
 
 // Interactive sign-in endpoints the discovery documents advertise but the
 // emulator does not implement: device code, authorization code and logout.
+//
+//nolint:gochecknoglobals // read-only lookup table, not mutable state
 var unsupportedFlowSuffixes = []string{
 	"/oauth2/v2.0/devicecode", "/oauth2/devicecode",
 	"/oauth2/v2.0/authorize", "/oauth2/authorize",
