@@ -2,46 +2,100 @@ package scheduler
 
 import "time"
 
-// maxIntervalSteps bounds how many candidate runs an "on WEEKDAYS" interval
-// tries before giving up (an interval that never lands on a listed weekday).
+// maxIntervalSteps bounds how many candidate runs an interval longer than a
+// day tries before giving up (one that never lands on a listed weekday).
 const maxIntervalSteps = 2 * 366
 
 // nextFire returns the interval's first run after `after`.
 //
 // "synchronized" and "from..to" intervals run at wall-clock slots each day,
 // counted from the window start. A plain "every N minutes|hours" interval is
-// stepped in elapsed time from a fixed anchor (midnight, 1 January 1970, in
-// loc), so it stays evenly spaced through daylight-saving changes and over
-// intervals longer than a day. Real Cloud Scheduler counts a plain interval
+// stepped in elapsed time from local midnight, so it lands on the hour in every
+// zone and stays evenly spaced through a repeated fall-back hour. Intervals of
+// whole days step whole calendar days; other intervals longer than a day step
+// from a fixed recent midnight. Real Cloud Scheduler counts a plain interval
 // from the end of the previous run, which the emulator does not track because
 // it never fires jobs.
 func (g *grocInterval) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
-	if g.wallClock {
+	switch {
+	case g.wallClock:
 		return g.nextWallClockSlot(after, loc)
+	case g.every <= minutesPerDay:
+		return g.nextFromMidnight(after, loc)
+	case g.every%minutesPerDay == 0:
+		return g.nextWholeDays(after, loc)
+	default:
+		return g.nextLong(after, loc)
 	}
-
-	return g.nextElapsed(after, loc)
 }
 
-// nextElapsed steps a plain interval in elapsed time, skipping runs that fall
-// on a weekday the "on" clause leaves out.
-func (g *grocInterval) nextElapsed(after time.Time, loc *time.Location) (time.Time, bool) {
-	anchor := time.Date(1970, time.January, 1, 0, 0, 0, 0, loc)
+// nextFromMidnight steps an interval of at most a day from each local
+// midnight, moving to the next day (and its weekday check) when the day ends.
+func (g *grocInterval) nextFromMidnight(after time.Time, loc *time.Location) (time.Time, bool) {
+	step := time.Duration(g.every) * time.Minute
+	local := after.In(loc)
+
+	for d := 0; d <= daysPerWeek; d++ {
+		start := startOfDay(local.Year(), local.Month(), local.Day()+d, loc)
+		end := startOfDay(local.Year(), local.Month(), local.Day()+d+1, loc)
+
+		if !has(g.weekdays, int(start.Weekday())) {
+			continue
+		}
+
+		t := start
+		if !t.After(after) {
+			t = start.Add((after.Sub(start)/step + 1) * step)
+		}
+
+		if t.Before(end) {
+			return t, true
+		}
+	}
+
+	return time.Time{}, false
+}
+
+// nextWholeDays steps an interval of whole days on the calendar from a fixed
+// anchor date, so runs stay at local midnight whatever the zone's offset
+// history. With an "on" clause the anchor moves to the first listed weekday,
+// so "every 168 hours on tue" runs every Tuesday.
+func (g *grocInterval) nextWholeDays(after time.Time, loc *time.Location) (time.Time, bool) {
+	days := g.every / minutesPerDay
+	anchor := anchorDate(g.weekdays)
+	local := after.In(loc)
+
+	// First candidate date on the anchor's cycle, on or after after's date.
+	date := civilDate(local.Year(), local.Month(), local.Day())
+	offset := civilDays(anchor, date) % days
+	date = date.AddDate(0, 0, (days-offset)%days)
+
+	for i := 0; i < maxIntervalSteps; i++ {
+		t := startOfDay(date.Year(), date.Month(), date.Day(), loc)
+		if t.After(after) && has(g.weekdays, int(date.Weekday())) {
+			return t, true
+		}
+
+		date = date.AddDate(0, 0, days)
+	}
+
+	return time.Time{}, false
+}
+
+// nextLong steps an interval longer than a day that is not whole days (e.g.
+// "every 25 hours") in elapsed time from local midnight of the anchor date.
+func (g *grocInterval) nextLong(after time.Time, loc *time.Location) (time.Time, bool) {
+	a := anchorDate(g.weekdays)
+	anchor := startOfDay(a.Year(), a.Month(), a.Day(), loc)
 	step := time.Duration(g.every) * time.Minute
 
 	for i := 0; i < maxIntervalSteps; i++ {
-		k := after.Sub(anchor)/step + 1
-		t := anchor.Add(k * step)
-
+		t := anchor.Add((after.Sub(anchor)/step + 1) * step)
 		if has(g.weekdays, int(t.In(loc).Weekday())) {
 			return t, true
 		}
 
 		after = t
-		if step < 24*time.Hour {
-			// Jump to the end of this local day instead of stepping through it.
-			after = startOfNextDay(t, loc).Add(-time.Nanosecond)
-		}
 	}
 
 	return time.Time{}, false
@@ -122,16 +176,48 @@ func wallClock(day time.Time, minutes int, loc *time.Location) (time.Time, bool)
 	return t, t.Hour() == h && t.Minute() == m
 }
 
-// startOfNextDay returns local midnight after t's date. A midnight that falls
-// in a daylight-saving gap normalizes into the day itself, which is still
-// after t.
-func startOfNextDay(t time.Time, loc *time.Location) time.Time {
-	l := t.In(loc)
-	next := time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, loc)
+// Anchor for intervals longer than a day: Sunday 2 January 2000. A recent
+// date keeps every zone on its modern offset (several zones changed offset
+// in the 1970s to 1990s).
+const (
+	anchorYear  = 2000
+	anchorMonth = time.January
+	anchorDay   = 2
+)
 
-	if !next.After(t) {
-		return t.Add(time.Hour)
+// anchorDate returns the anchor date, moved forward to the first weekday in
+// weekdays (the anchor itself is a Sunday).
+func anchorDate(weekdays uint64) time.Time {
+	d := civilDate(anchorYear, anchorMonth, anchorDay)
+	for i := 0; i < daysPerWeek && !has(weekdays, int(d.Weekday())); i++ {
+		d = d.AddDate(0, 0, 1)
 	}
 
-	return next
+	return d
+}
+
+// civilDate is a calendar date with no zone, for counting days.
+func civilDate(y int, m time.Month, d int) time.Time {
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// civilDays returns the whole days from a to b (both civil dates).
+func civilDays(a, b time.Time) int {
+	const hoursPerDay = 24
+
+	return int(b.Sub(a).Hours()) / hoursPerDay
+}
+
+// startOfDay returns the first instant of the date in loc. When midnight falls
+// in a daylight-saving gap, time.Date normalizes it back onto the previous
+// day, so step forward until the date is right.
+func startOfDay(y int, m time.Month, d int, loc *time.Location) time.Time {
+	want := civilDate(y, m, d)
+	t := time.Date(want.Year(), want.Month(), want.Day(), 0, 0, 0, 0, loc)
+
+	for t.Day() != want.Day() {
+		t = t.Add(time.Hour)
+	}
+
+	return t
 }

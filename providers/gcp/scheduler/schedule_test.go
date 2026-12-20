@@ -509,3 +509,74 @@ func TestGrocDaylightSaving(t *testing.T) {
 		}
 	}
 }
+
+// TestPlainIntervalsAlignInEveryZone: plain intervals land on the local hour
+// (and whole-day intervals on local midnight) in zones whose offset changed
+// after 1970 or is not a whole hour, and "on WEEKDAYS" works with whole-week
+// intervals.
+func TestPlainIntervalsAlignInEveryZone(t *testing.T) {
+	zones := []string{"Asia/Singapore", "Africa/Monrovia", "Asia/Kathmandu", "Pacific/Kiritimati", "Asia/Kolkata",
+		"Australia/Lord_Howe", "America/Santiago", "America/New_York", "Pacific/Apia"}
+	start := time.Date(2026, 12, 16, 10, 7, 30, 0, time.UTC)
+
+	for _, zone := range zones {
+		for _, tc := range []struct {
+			expr         string
+			wantMinute   int
+			wantMidnight bool
+		}{
+			{"every 1 hours", 0, false},
+			{"every 30 minutes", -1, false},
+			{"every 48 hours", 0, true},
+			{"every 168 hours on tue", 0, true},
+		} {
+			sched, loc, err := parseSchedule(tc.expr, zone)
+			if err != nil {
+				t.Fatalf("parseSchedule(%q, %s): %v", tc.expr, zone, err)
+			}
+
+			after := start
+			for i := 0; i < 5; i++ {
+				next, ok := sched.nextFire(after, loc)
+				if !ok || !next.After(after) {
+					t.Fatalf("%q in %s after %v: next = %v ok=%v", tc.expr, zone, after, next, ok)
+				}
+
+				local := next.In(loc)
+				if local.Second() != 0 || local.Minute()%30 != 0 || (tc.wantMinute >= 0 && local.Minute() != tc.wantMinute) {
+					t.Errorf("%q in %s: run at %v, not on the local hour or half hour", tc.expr, zone, local)
+				}
+
+				if tc.wantMidnight && (local.Hour() != 0 || local.Minute() != 0) && !midnightInGap(local) {
+					t.Errorf("%q in %s: run at %v, want local midnight", tc.expr, zone, local)
+				}
+
+				if tc.expr == "every 168 hours on tue" && local.Weekday() != time.Tuesday {
+					t.Errorf("%q in %s: run on %v, want Tuesday", tc.expr, zone, local.Weekday())
+				}
+
+				after = next
+			}
+		}
+	}
+
+	// A non-whole-day interval longer than a day stays evenly spaced.
+	sched, loc, err := parseSchedule("every 25 hours", "Asia/Singapore")
+	if err != nil {
+		t.Fatalf("parseSchedule: %v", err)
+	}
+
+	first, _ := sched.nextFire(start, loc)
+	second, _ := sched.nextFire(first, loc)
+
+	if second.Sub(first) != 25*time.Hour || first.In(loc).Minute() != 0 {
+		t.Errorf("every 25 hours: %v then %v", first.In(loc), second.In(loc))
+	}
+}
+
+// midnightInGap reports whether t is the first instant of a day whose midnight
+// does not exist (a daylight-saving change at 00:00).
+func midnightInGap(t time.Time) bool {
+	m := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, t.Location())
+	return m.Day() != t.Day() || m.Hour() != 0
+}
