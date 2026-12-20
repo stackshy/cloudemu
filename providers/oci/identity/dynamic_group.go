@@ -1,0 +1,167 @@
+package identity
+
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
+
+// dynamicGroupLabel is how a dynamic group names itself in error messages.
+const dynamicGroupLabel = "dynamic group"
+
+// DynamicGroupSpec describes a dynamic group to create. A dynamic group grants
+// an identity to compute instances, functions and other resources whose
+// attributes satisfy its matching rule, rather than to users added one by one.
+type DynamicGroupSpec struct {
+	CompartmentID string
+	Name          string
+	Description   string
+	MatchingRule  string
+	FreeformTags  map[string]string
+}
+
+// DynamicGroupUpdate carries the mutable fields of a dynamic group. An empty
+// field leaves the stored value alone; OCI does not rename a dynamic group.
+type DynamicGroupUpdate struct {
+	Description  string
+	MatchingRule string
+	FreeformTags map[string]string
+}
+
+// DynamicGroupInfo describes a dynamic group. CloudEmu stores the matching rule
+// as given and never evaluates it against any resource.
+type DynamicGroupInfo struct {
+	ID             string
+	CompartmentID  string
+	Name           string
+	Description    string
+	MatchingRule   string
+	TimeCreated    string
+	LifecycleState string
+	FreeformTags   map[string]string
+}
+
+// CreateOCIDynamicGroup creates a compartment-scoped dynamic group. Its name
+// shares the namespace of the portable driver's roles, which are dynamic
+// groups too, and is unique regardless of case.
+func (m *Mock) CreateOCIDynamicGroup(_ context.Context, spec DynamicGroupSpec) (*DynamicGroupInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if err := validateName(dynamicGroupLabel, spec.Name); err != nil {
+		return nil, err
+	}
+
+	if spec.MatchingRule == "" {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", spec.Name)
+	}
+
+	if _, found := m.dynamicGroupNamed(spec.Name); found {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "dynamic group %q already exists", spec.Name)
+	}
+
+	dg := &dynamicGroup{
+		ID:           idgen.GlobalOCID(kindDynamicGroup, m.opts.Realm),
+		Name:         spec.Name,
+		Description:  spec.Description,
+		MatchingRule: spec.MatchingRule,
+		TimeCreated:  m.now(),
+		Scope:        scope.Scope{Compartment: m.compartmentOr(spec.CompartmentID)},
+		FreeformTags: copyTags(spec.FreeformTags),
+	}
+	m.dynamicGroups.Set(dg.ID, dg)
+
+	return toDynamicGroupInfo(dg), nil
+}
+
+// GetOCIDynamicGroup returns the dynamic group with the given OCID.
+func (m *Mock) GetOCIDynamicGroup(_ context.Context, id string) (*DynamicGroupInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	dg, ok := m.dynamicGroups.Get(id)
+	if !ok {
+		return nil, dynamicGroupNotFound(id)
+	}
+
+	return toDynamicGroupInfo(dg), nil
+}
+
+// ListOCIDynamicGroups returns the dynamic groups in one compartment.
+func (m *Mock) ListOCIDynamicGroups(_ context.Context, compartmentID string) ([]DynamicGroupInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	filter := scope.Scope{Compartment: compartmentID}
+	all := m.dynamicGroups.SortedValues()
+	out := make([]DynamicGroupInfo, 0, len(all))
+
+	for _, dg := range all {
+		if dg.Scope.Matches(filter) {
+			out = append(out, *toDynamicGroupInfo(dg))
+		}
+	}
+
+	return out, nil
+}
+
+// UpdateOCIDynamicGroup applies the mutable fields of a dynamic group.
+func (m *Mock) UpdateOCIDynamicGroup(
+	_ context.Context, id string, upd DynamicGroupUpdate,
+) (*DynamicGroupInfo, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	dg, ok := m.dynamicGroups.Get(id)
+	if !ok {
+		return nil, dynamicGroupNotFound(id)
+	}
+
+	if upd.Description != "" {
+		dg.Description = upd.Description
+	}
+
+	if upd.MatchingRule != "" {
+		dg.MatchingRule = upd.MatchingRule
+	}
+
+	if upd.FreeformTags != nil {
+		dg.FreeformTags = copyTags(upd.FreeformTags)
+	}
+
+	m.dynamicGroups.Set(id, dg)
+
+	return toDynamicGroupInfo(dg), nil
+}
+
+// DeleteOCIDynamicGroup deletes the dynamic group with the given OCID.
+func (m *Mock) DeleteOCIDynamicGroup(_ context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if !m.dynamicGroups.Delete(id) {
+		return dynamicGroupNotFound(id)
+	}
+
+	return nil
+}
+
+// dynamicGroupNotFound reports a dynamic group OCID that names nothing.
+func dynamicGroupNotFound(id string) error {
+	return cerrors.Newf(cerrors.NotFound, "dynamic group %q not found", id)
+}
+
+func toDynamicGroupInfo(dg *dynamicGroup) *DynamicGroupInfo {
+	return &DynamicGroupInfo{
+		ID:             dg.ID,
+		CompartmentID:  dg.Scope.Compartment,
+		Name:           dg.Name,
+		Description:    dg.Description,
+		MatchingRule:   dg.MatchingRule,
+		TimeCreated:    dg.TimeCreated,
+		LifecycleState: lifecycleActive,
+		FreeformTags:   copyTags(dg.FreeformTags),
+	}
+}

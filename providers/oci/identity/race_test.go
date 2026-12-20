@@ -171,3 +171,51 @@ func TestPrincipalAndCompartmentUpdatesConcurrentWithReads(t *testing.T) {
 
 	wg.Wait()
 }
+
+func TestDynamicGroupUpdatesConcurrentWithReads(t *testing.T) {
+	t.Parallel()
+
+	m := newMock(t)
+	ctx := t.Context()
+	dg := newDynamicGroup(t, m)
+
+	var wg sync.WaitGroup
+
+	for i := range raceGoroutines {
+		wg.Add(3)
+
+		go func() {
+			defer wg.Done()
+
+			rule := fleetRule
+			if i%2 == 1 {
+				rule = "ANY {resource.type = 'fnfunc'}"
+			}
+
+			if _, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
+				MatchingRule: rule,
+				FreeformTags: map[string]string{"env": devName},
+			}); err != nil {
+				t.Errorf("UpdateOCIDynamicGroup: %v", err)
+			}
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			if _, err := m.ListOCIDynamicGroups(ctx, tenancy); err != nil {
+				t.Errorf("ListOCIDynamicGroups: %v", err)
+			}
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			if _, err := m.GetRole(ctx, fleetName); err != nil {
+				t.Errorf("GetRole: %v", err)
+			}
+		}()
+	}
+
+	wg.Wait()
+}

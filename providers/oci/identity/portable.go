@@ -204,7 +204,7 @@ func (m *Mock) CreateRole(_ context.Context, cfg driver.RoleConfig) (*driver.Rol
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if err := validateName("dynamic group", cfg.Name); err != nil {
+	if err := validateName(dynamicGroupLabel, cfg.Name); err != nil {
 		return nil, err
 	}
 

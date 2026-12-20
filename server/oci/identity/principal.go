@@ -98,21 +98,8 @@ func (o *principalOps) serveList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// OCI filters ListUsers/ListGroups by name (exact match) when the
-	// query parameter is present, before pagination in writeList.
-	name := r.URL.Query().Get("name")
-
-	out := make([]principalResource, 0, len(infos))
-
-	for i := range infos {
-		if name != "" && infos[i].Name != name {
-			continue
-		}
-
-		out = append(out, toPrincipalResource(&infos[i]))
-	}
-
-	writeList(w, r, out)
+	writeNamedList(w, r, infos, func(p *identityprovider.PrincipalInfo) string { return p.Name },
+		toPrincipalResource)
 }
 
 func (o *principalOps) serveGet(w http.ResponseWriter, r *http.Request, id string) {
