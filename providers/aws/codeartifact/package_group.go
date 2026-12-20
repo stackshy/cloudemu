@@ -98,16 +98,25 @@ func (m *Mock) groupViewsLocked(domain string) []groupView {
 	return views
 }
 
+// depthOf counts how many other groups strictly contain group i.
+func depthOf(views []groupView, i int) int {
+	n := 0
+
+	for j := range views {
+		if i != j && strictlyCovers(views[j].pat, views[i].pat) {
+			n++
+		}
+	}
+
+	return n
+}
+
 // depths counts, for each group, how many other groups strictly contain it.
 func depths(views []groupView) []int {
 	out := make([]int, len(views))
 
 	for i := range views {
-		for j := range views {
-			if i != j && strictlyCovers(views[j].pat, views[i].pat) {
-				out[i]++
-			}
-		}
+		out[i] = depthOf(views, i)
 	}
 
 	return out
@@ -118,7 +127,8 @@ func strictlyCovers(b, a groupPattern) bool {
 }
 
 // parentsOf returns, for each group, the index of its parent (the most specific
-// group strictly containing it) or -1.
+// group strictly containing it) or -1. It compares every pair of groups, so use
+// it only when every group's parent is needed; chainParents covers one group.
 func parentsOf(views []groupView) []int {
 	depth := depths(views)
 	parents := make([]int, len(views))
@@ -135,6 +145,43 @@ func parentsOf(views []groupView) []int {
 				parents[i] = j
 			}
 		}
+	}
+
+	return parents
+}
+
+// parentOf returns the index of group i's parent, or -1. It gives the same
+// answer as parentsOf, but computes depths only for the groups that contain i.
+func parentOf(views []groupView, i int) int {
+	depth := make([]int, len(views))
+	parent := -1
+
+	for j := range views {
+		if i == j || !strictlyCovers(views[j].pat, views[i].pat) {
+			continue
+		}
+
+		depth[j] = depthOf(views, j)
+
+		if parent < 0 || moreSpecific(views, depth, j, parent) {
+			parent = j
+		}
+	}
+
+	return parent
+}
+
+// chainParents returns a parents slice with only the chain from group idx up to
+// its root filled in; every other entry is -1. That is all groupToDriver and
+// effective read for idx.
+func chainParents(views []groupView, idx int) []int {
+	parents := make([]int, len(views))
+	for i := range parents {
+		parents[i] = -1
+	}
+
+	for cur := idx; cur >= 0; cur = parents[cur] {
+		parents[cur] = parentOf(views, cur)
 	}
 
 	return parents
@@ -158,13 +205,15 @@ func moreSpecific(views []groupView, depth []int, a, b int) bool {
 // associatedGroup returns the index of the most specific group a package matches
 // and whether the match is strong. ok is false when no group matches.
 func associatedGroup(views []groupView, format, ns, name string) (idx int, strong, ok bool) {
-	depth := depths(views)
+	depth := make([]int, len(views))
 	idx = -1
 
 	for i := range views {
 		if !views[i].pat.matches(format, ns, name, true) {
 			continue
 		}
+
+		depth[i] = depthOf(views, i)
 
 		if idx < 0 || moreSpecific(views, depth, i, idx) {
 			idx = i
@@ -303,7 +352,9 @@ func (m *Mock) CreatePackageGroup(_ context.Context, in *driver.CreatePackageGro
 
 	views := m.groupViewsLocked(d.Name)
 
-	return groupToDriver(views, parentsOf(views), indexOfPattern(views, in.Pattern)), nil
+	created := indexOfPattern(views, in.Pattern)
+
+	return groupToDriver(views, chainParents(views, created), created), nil
 }
 
 // validateGroupText checks the contact info and description of a package group.
@@ -326,7 +377,7 @@ func (m *Mock) DescribePackageGroup(_ context.Context, ref driver.DomainRef, pat
 		return nil, err
 	}
 
-	return groupToDriver(views, parentsOf(views), idx), nil
+	return groupToDriver(views, chainParents(views, idx), idx), nil
 }
 
 // UpdatePackageGroup changes the contact info and description of a group; the
@@ -361,7 +412,7 @@ func (m *Mock) UpdatePackageGroup(_ context.Context, in *driver.UpdatePackageGro
 		views[idx].rec.Description = *in.Description
 	}
 
-	return groupToDriver(views, parentsOf(views), idx), nil
+	return groupToDriver(views, chainParents(views, idx), idx), nil
 }
 
 // DeletePackageGroup deletes a group. Its direct children become children of its
@@ -375,7 +426,7 @@ func (m *Mock) DeletePackageGroup(_ context.Context, ref driver.DomainRef, patte
 		return nil, err
 	}
 
-	out := groupToDriver(views, parentsOf(views), idx)
+	out := groupToDriver(views, chainParents(views, idx), idx)
 
 	m.groups.Delete(groupKey(ref.Domain, pattern))
 
@@ -422,7 +473,7 @@ func (m *Mock) UpdatePackageGroupOriginConfiguration(_ context.Context,
 	m.groups.Set(groupKey(in.Domain.Domain, in.Pattern), rec)
 	views[idx].rec = rec
 
-	return &driver.GroupOriginUpdate{Group: groupToDriver(views, parentsOf(views), idx), Updates: updates}, nil
+	return &driver.GroupOriginUpdate{Group: groupToDriver(views, chainParents(views, idx), idx), Updates: updates}, nil
 }
 
 func validateOriginUpdate(in *driver.UpdateGroupOriginInput) error {
@@ -727,5 +778,5 @@ func (m *Mock) GetAssociatedPackageGroup(_ context.Context, ref driver.DomainRef
 		return nil, "", notFound("", pkg, "No package group is associated with package %s", pkg)
 	}
 
-	return groupToDriver(views, parentsOf(views), idx), associationType(strong), nil
+	return groupToDriver(views, chainParents(views, idx), idx), associationType(strong), nil
 }

@@ -555,6 +555,15 @@ func TestCopyPackageVersions(t *testing.T) {
 		t.Fatalf("copied bytes = %q", got.Content)
 	}
 
+	// The copy keeps the source's origin: the version entered the domain
+	// through "src", and copying it does not add it to the domain again.
+	copied, err := m.DescribePackageVersion(ctx, pkgRef("dst", "pkg"), "1")
+	requireNoError(t, err)
+
+	if copied.Origin.RepositoryName != "src" || copied.Origin.OriginType != driver.OriginTypeInternal {
+		t.Fatalf("copied origin = %+v, want the source's (src, INTERNAL)", copied.Origin)
+	}
+
 	if again := copyIn(driver.CopyInput{Versions: []string{"1"}}); again.Failed["1"].ErrorCode != driver.VersionErrAlreadyExists {
 		t.Fatalf("re-copy = %+v", again)
 	}

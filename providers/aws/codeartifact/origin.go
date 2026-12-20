@@ -17,7 +17,7 @@ func (m *Mock) defaultRestrictionsLocked(domain, format, namespace, name string)
 	views := m.groupViewsLocked(domain)
 
 	if idx, _, ok := associatedGroup(views, format, namespace, name); ok {
-		parents := parentsOf(views)
+		parents := chainParents(views, idx)
 
 		for _, t := range restrictionTypes() {
 			if mode, _ := effective(views, parents, idx, t); mode != driver.ModeAllow {
@@ -49,7 +49,7 @@ func (m *Mock) publishBlockedLocked(domain, repo, format, namespace, name string
 		return "the package name is a variant of package group " + views[idx].rec.Pattern + ", so publishing is blocked"
 	}
 
-	mode, src := effective(views, parentsOf(views), idx, driver.RestrictionPublish)
+	mode, src := effective(views, chainParents(views, idx), idx, driver.RestrictionPublish)
 
 	switch mode {
 	case driver.ModeBlock:

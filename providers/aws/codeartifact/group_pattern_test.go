@@ -31,6 +31,7 @@ func TestGroupPatternGrammar(t *testing.T) {
 		"", "/", "npm/*", "/npm", "/npm/", "/docker/*", "/npm/space", "/npm/space~/x", "/npm/~", "/npm//$",
 		"/npm/sp ace/*", "/maven//log4j$", "/maven//*", "/generic//pkg$", "/pypi/ns/requests$", "/nuget/ns~", "/npm/space/pkg",
 		"/npm/space/pkg-~", "/maven/com.~", "/npm/a*b/c$", "/npm/a/b/c$", "/" + strings.Repeat("a", 520),
+		"/ruby/ns/*", "/ruby/ns/rails~", "/cargo/ns/serde$", "/cargo/ns/*",
 	}
 
 	for _, p := range good {
@@ -134,4 +135,57 @@ func TestStrongWeakAssociation(t *testing.T) {
 
 	_, _, err := m.GetAssociatedPackageGroup(ctx, dom, "generic", "ns", "foobar")
 	requireAPIError(t, err, driver.ExNotFound)
+}
+
+// TestDescribeParentMatchesListParent checks that the per-group parent lookup
+// (Describe) gives the same parent and inherited modes as the full hierarchy
+// (List) on a deep, wide tree, including ties between sibling patterns.
+func TestDescribeParentMatchesListParent(t *testing.T) {
+	m := seeded(t, config.NewOptions(), "repo")
+	ctx := context.Background()
+	dom := driver.DomainRef{Domain: "dom"}
+
+	patterns := []string{
+		"/*", "/npm/*", "/npm//*", "/npm/a/*", "/npm/a/b~", "/npm/a/bc~", "/npm/a/bcd$", "/npm/a/b-x$",
+		"/npm/z/*", "/npm/z/q~", "/pypi/*", "/pypi//req~", "/pypi//requests$", "/maven/com.x~", "/maven/com.x/core~",
+	}
+
+	for _, p := range patterns {
+		createGroup(t, m, p)
+	}
+
+	_, err := m.UpdatePackageGroupOriginConfiguration(ctx, &driver.UpdateGroupOriginInput{
+		Domain: dom, Pattern: "/npm/a/*", Restrictions: map[string]string{driver.RestrictionPublish: driver.ModeBlock},
+	})
+	requireNoError(t, err)
+
+	listed, _, err := m.ListPackageGroups(ctx, dom, "", driver.Page{MaxResults: 100})
+	requireNoError(t, err)
+
+	if len(listed) != len(patterns) {
+		t.Fatalf("listed %d groups, want %d", len(listed), len(patterns))
+	}
+
+	for _, want := range listed {
+		got, err := m.DescribePackageGroup(ctx, dom, want.Pattern)
+		requireNoError(t, err)
+
+		if parentPattern(got) != parentPattern(want) {
+			t.Errorf("%s: Describe parent %q, List parent %q", want.Pattern, parentPattern(got), parentPattern(want))
+		}
+
+		for typ, r := range want.Restrictions {
+			if got.Restrictions[typ].EffectiveMode != r.EffectiveMode {
+				t.Errorf("%s %s: Describe effective %s, List %s", want.Pattern, typ, got.Restrictions[typ].EffectiveMode, r.EffectiveMode)
+			}
+		}
+	}
+}
+
+func parentPattern(g *driver.PackageGroup) string {
+	if g.Parent == nil {
+		return ""
+	}
+
+	return g.Parent.Pattern
 }

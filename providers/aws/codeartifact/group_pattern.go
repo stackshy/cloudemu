@@ -209,11 +209,12 @@ func (gp *groupPattern) parseName(name string) bool {
 	return false
 }
 
-// formatAllowsShape applies the per-format namespace rules: Python and NuGet
-// have no namespace, and Maven, generic and Swift packages always have one.
+// formatAllowsShape applies the per-format namespace rules: Python, NuGet, Ruby
+// and Cargo have no namespace, and Maven, generic and Swift packages always have
+// one.
 func (gp *groupPattern) formatAllowsShape() bool {
 	switch gp.format {
-	case driver.FormatPyPI, driver.FormatNuGet:
+	case driver.FormatPyPI, driver.FormatNuGet, driver.FormatRuby, driver.FormatCargo:
 		return gp.nsKind == nsAll || gp.nsKind == nsBlank
 	case driver.FormatMaven, driver.FormatGeneric, driver.FormatSwift:
 		return gp.nsKind != nsBlank

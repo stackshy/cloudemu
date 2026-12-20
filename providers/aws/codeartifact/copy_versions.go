@@ -117,7 +117,7 @@ func (m *Mock) copyVersions(in *driver.CopyInput) (*driver.VersionsResult, []ver
 			operation = operationUpdated
 		}
 
-		copied := cloneVersion(src, in.DestinationRepository)
+		copied := cloneVersion(src)
 		dp.Versions[name] = copied
 		res.Successful[name] = driver.SuccessfulVersion{Revision: copied.Revision, Status: copied.Status}
 
@@ -147,10 +147,11 @@ func copyPrecheck(in *driver.CopyInput, name string, src *versionRecord) *driver
 }
 
 // cloneVersion copies a version into a repository. Asset bytes are shared: they
-// are never modified once stored.
-func cloneVersion(src *versionRecord, repo string) *versionRecord {
+// are never modified once stored. The origin is the source's: domainEntryPoint
+// and originType say how the version first entered the domain, and a copy does
+// not add it to the domain again.
+func cloneVersion(src *versionRecord) *versionRecord {
 	out := *src
-	out.Origin = driver.VersionOrigin{OriginType: driver.OriginTypeInternal, RepositoryName: repo}
 	out.Assets = make(map[string]*assetRecord, len(src.Assets))
 
 	for n, a := range src.Assets {
