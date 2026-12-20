@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // waitForBlocked is how long a test gives a request that should be blocked to
@@ -158,8 +159,8 @@ func TestMoveDispatchesToOwningMovers(t *testing.T) {
 
 	// The Location the SDK polls reports a terminal success.
 	loc := hdr.Get("Location")
-	if code, _, _ := call(t, h, http.MethodGet, loc[strings.Index(loc, "/subscriptions/"):], ""); code != http.StatusOK {
-		t.Errorf("poll %s: status %d", loc, code)
+	if code, _, _ := call(t, h, http.MethodGet, loc[strings.Index(loc, "/subscriptions/"):], ""); code != http.StatusNoContent {
+		t.Errorf("poll %s: status %d, want 204", loc, code)
 	}
 }
 
@@ -378,14 +379,18 @@ func TestMoveObserverGetsOldAndNewIDs(t *testing.T) {
 	m.failOn = thing("src", "b")
 	h.SetMovers([]resourcegroups.ResourceMover{m})
 
-	var seen [][2]string
+	var seen []scope.Move
 
-	h.SetMoveObserver(func(oldID, newID string) { seen = append(seen, [2]string{oldID, newID}) })
+	h.SetMoveObserver(func(mv scope.Move) { seen = append(seen, mv) })
 
 	call(t, h, http.MethodPost, groupPath("src")+"/moveResources",
 		moveReq("/subscriptions/"+otherSub+"/resourceGroups/dst", thing("src", "a"), thing("src", "b")))
 
-	want := [2]string{thing("src", "a"), "/subscriptions/" + otherSub + "/resourceGroups/dst" + mvPrefix + "a"}
+	want := scope.Move{
+		ResourceID: thing("src", "a"),
+		OldRoot:    groupPath("src"),
+		NewRoot:    "/subscriptions/" + otherSub + "/resourceGroups/dst",
+	}
 	if len(seen) != 1 || seen[0] != want {
 		t.Fatalf("observer saw %v, want [%v]", seen, want)
 	}
@@ -472,7 +477,7 @@ func TestGroupDeleteWaitsForMove(t *testing.T) {
 
 type fakeRekeyer struct{}
 
-func (fakeRekeyer) MoveTree(string, string) {}
+func (fakeRekeyer) MoveTree(scope.Move) {}
 
 // TestCollectRekeyers keeps only handlers that implement IDRekeyer, in order.
 func TestCollectRekeyers(t *testing.T) {

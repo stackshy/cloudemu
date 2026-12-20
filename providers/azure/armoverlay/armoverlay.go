@@ -92,15 +92,15 @@ func clone(props map[string]any) map[string]any {
 	return out
 }
 
-// MoveTree re-keys the entry for oldID and every entry nested under it onto
-// newID, for a resource that moved to another resource group. The prefix
-// compares case-insensitively and stops at a segment boundary.
-func (m *Mock) MoveTree(oldID, newID string) {
+// MoveTree re-keys the entry of a resource that moved to another resource
+// group, and every entry nested under it, into the new group. Only the group
+// root of each key changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for _, key := range m.store.Keys() {
-		moved, ok := scope.MovedID(key, oldID, newID)
+		moved, ok := mv.Apply(key)
 		if !ok || moved == key {
 			continue
 		}

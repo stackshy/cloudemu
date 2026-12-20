@@ -77,12 +77,12 @@ func (m *Mock) EvictTree(id string) {
 	}
 }
 
-// MoveTree re-keys the tag set at oldID and at every scope nested under it onto
-// newID, for a resource that moved to another resource group. The prefix
-// compares case-insensitively and stops at a segment boundary.
-func (m *Mock) MoveTree(oldID, newID string) {
+// MoveTree re-keys the tag set of a resource that moved to another resource
+// group, and of every scope nested under it, into the new group. Only the
+// group root of each key changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
 	for _, key := range m.store.Keys() {
-		moved, ok := scope.MovedID(key, oldID, newID)
+		moved, ok := mv.Apply(key)
 		if !ok || moved == key {
 			continue
 		}

@@ -137,6 +137,7 @@ import (
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -1339,12 +1340,12 @@ func New(d Drivers) http.Handler {
 	// joins automatically.
 	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
 
-	rgHandler.SetMoveObserver(func(oldID, newID string) {
-		overlay.moveTree(oldID, newID)
-		scopeTags.MoveTree(oldID, newID)
+	rgHandler.SetMoveObserver(func(mv scope.Move) {
+		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
 
 		for _, k := range rekeyers {
-			k.MoveTree(oldID, newID)
+			k.MoveTree(mv)
 		}
 	})
 

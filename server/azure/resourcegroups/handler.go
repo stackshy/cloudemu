@@ -141,8 +141,8 @@ type Handler struct {
 	// moveObserver re-keys server-side state kept by resource id after a
 	// resource moves. Nil skips it.
 	moveObserver MoveObserver
-	// locks are the management locks a move checks on its target group and
-	// resources. Nil checks none.
+	// locks are the management locks a move checks on its target group (and,
+	// through it, the target subscription). Nil checks none.
 	locks LockChecker
 	// moveMu serializes move requests, so a move's check and re-scope see the
 	// same inventory, and a group delete waits for a move in progress. Unlike
@@ -265,7 +265,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case kindValidateMove:
 		h.serveMove(w, r, sub, name, false)
 	case kindOperation:
-		// The delete already ran synchronously; the poll is always terminal.
+		// The delete or move already ran synchronously; the poll is always
+		// terminal. A move's poll answers 204, as Azure documents.
+		if strings.HasPrefix(strings.ToLower(name), moveOperationPrefix) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
 		w.WriteHeader(http.StatusOK)
 	case kindNone:
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")

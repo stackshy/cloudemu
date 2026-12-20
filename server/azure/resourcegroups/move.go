@@ -12,6 +12,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
+// moveOperationPrefix marks the operation id of a move or validation, whose
+// poll answers 204 No Content the way Azure's does.
+const moveOperationPrefix = "move-"
+
 // maxMoveResources is the most resources one moveResources or
 // validateMoveResources request may list. Resource Manager rejects a larger
 // request up front.
@@ -67,7 +71,8 @@ type LockChecker interface {
 
 // SetLockChecker wires the management locks a move honors beyond the source
 // group, which the server's lock gate already covers: a read-only lock on the
-// target group or on a listed resource blocks the move, as it does in Azure.
+// target group, or on its subscription, blocks the move, as it does in Azure.
+// A lock on a listed resource does not; it moves with the resource.
 func (h *Handler) SetLockChecker(locks LockChecker) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -75,8 +80,9 @@ func (h *Handler) SetLockChecker(locks LockChecker) {
 	h.locks = locks
 }
 
-// MoveObserver is told, after each resource moves, its old and new id.
-type MoveObserver func(oldID, newID string)
+// MoveObserver is told, after each resource moves, which resource moved and
+// from which group root to which.
+type MoveObserver func(mv scope.Move)
 
 // SetMoveObserver wires the hook the server uses to re-key what it keeps by
 // resource id (unmodeled properties, locks, scope tags) when a resource moves.
@@ -89,10 +95,10 @@ func (h *Handler) SetMoveObserver(observe MoveObserver) {
 
 // IDRekeyer is implemented by a handler that keeps state keyed by the id of
 // a resource it does not own, such as an extension resource (a lock, a
-// diagnostic setting) attached to it. MoveTree moves that state from oldID,
-// and every id nested under it, onto newID after the resource moves.
+// diagnostic setting) attached to it. MoveTree moves that state, for the
+// resource and every id nested under it, into the resource's new group.
 type IDRekeyer interface {
-	MoveTree(oldID, newID string)
+	MoveTree(mv scope.Move)
 }
 
 // CollectRekeyers returns every handler in handlers that implements
@@ -203,7 +209,7 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 		}
 	}
 
-	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+idgen.UUID()))
+	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+moveOperationPrefix+idgen.UUID()))
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
 }
@@ -420,10 +426,11 @@ func (h *Handler) runMove(ctx context.Context, sub, group string, plan []planned
 			continue
 		}
 
-		newID, ok := scope.MovedID(p.id, azureGroupID(sub, group), azureGroupID(p.target.Subscription, p.target.ResourceGroup))
-		if ok {
-			observe(p.id, newID)
-		}
+		observe(scope.Move{
+			ResourceID: p.id,
+			OldRoot:    azureGroupID(sub, group),
+			NewRoot:    azureGroupID(p.target.Subscription, p.target.ResourceGroup),
+		})
 	}
 
 	return nil

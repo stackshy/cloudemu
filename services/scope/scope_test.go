@@ -110,3 +110,30 @@ func TestMovedID(t *testing.T) {
 		t.Error("MovedID with an empty root matched")
 	}
 }
+
+func TestMoveApplyChangesOnlyTheRoot(t *testing.T) {
+	mv := Move{
+		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/microsoft.x/things/CASEY",
+		OldRoot:    "/subscriptions/s/resourceGroups/rg1",
+		NewRoot:    "/subscriptions/s/resourceGroups/Dst",
+	}
+
+	cases := []struct {
+		id, want string
+		ok       bool
+	}{
+		{"/subscriptions/s/resourceGroups/rg1/providers/Microsoft.X/things/casey",
+			"/subscriptions/s/resourceGroups/Dst/providers/Microsoft.X/things/casey", true},
+		{"subscriptions/s/resourcegroups/RG1/providers/Microsoft.X/things/casey/providers/Ext/e/n",
+			"subscriptions/s/resourceGroups/Dst/providers/Microsoft.X/things/casey/providers/Ext/e/n", true},
+		{"/subscriptions/s/resourceGroups/rg1/providers/Microsoft.X/things/caseyb", "", false},
+		{"/subscriptions/s/resourceGroups/rg1", "", false},
+	}
+
+	for _, tc := range cases {
+		got, ok := mv.Apply(tc.id)
+		if got != tc.want || ok != tc.ok {
+			t.Errorf("Apply(%q) = %q, %v; want %q, %v", tc.id, got, ok, tc.want, tc.ok)
+		}
+	}
+}

@@ -47,16 +47,16 @@ func (h *DiagnosticSettingsHandler) PurgeResourceGroup(_ context.Context, subscr
 	return nil
 }
 
-// MoveTree moves the diagnostic settings of a resource that moved from oldID
-// to newID, and of anything nested under it, onto the new id, so they answer
-// there and a new resource at the old id does not inherit them
-// (resourcegroups.IDRekeyer).
-func (h *DiagnosticSettingsHandler) MoveTree(oldID, newID string) {
+// MoveTree moves the diagnostic settings of a resource that moved to another
+// resource group, and of anything nested under it, into the new group, so
+// they answer at the new id and a new resource at the old id does not
+// inherit them (resourcegroups.IDRekeyer).
+func (h *DiagnosticSettingsHandler) MoveTree(mv scope.Move) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	for uri, byName := range h.m {
-		moved, ok := scope.MovedID(uri, oldID, newID)
+		moved, ok := mv.Apply(uri)
 		if !ok || moved == uri {
 			continue
 		}

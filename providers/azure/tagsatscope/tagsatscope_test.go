@@ -1,6 +1,10 @@
 package tagsatscope
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // TestMoveTree re-keys a scope and its children onto the new id and leaves a
 // sibling that only shares a name prefix alone.
@@ -10,7 +14,11 @@ func TestMoveTree(t *testing.T) {
 	m.Set("subscriptions/s/resourceGroups/rg1/providers/P/t/a/c/x", map[string]string{"k": "child"})
 	m.Set("subscriptions/s/resourceGroups/rg1/providers/P/t/ab", map[string]string{"k": "ab"})
 
-	m.MoveTree("/subscriptions/s/resourceGroups/RG1/providers/P/t/a", "/subscriptions/s/resourceGroups/rg2/providers/P/t/a")
+	m.MoveTree(scope.Move{
+		ResourceID: "/subscriptions/s/resourceGroups/RG1/providers/P/t/A",
+		OldRoot:    "/subscriptions/s/resourceGroups/RG1",
+		NewRoot:    "/subscriptions/s/resourceGroups/rg2",
+	})
 
 	if got := m.Get("subscriptions/s/resourceGroups/rg2/providers/P/t/a"); got["k"] != "a" {
 		t.Errorf("moved scope = %v", got)

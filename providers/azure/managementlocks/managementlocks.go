@@ -112,16 +112,16 @@ func (m *Mock) List(scope string) []Lock {
 	return out
 }
 
-// MoveTree moves every lock at oldID or at a scope nested under it onto newID,
-// for a resource that moved to another resource group: a lock on a resource
-// is an extension of it and moves with it. The prefix compares
-// case-insensitively and stops at a segment boundary.
-func (m *Mock) MoveTree(oldID, newID string) {
+// MoveTree moves every lock on a resource that moved to another resource
+// group, or on a scope nested under it, into the new group: a lock on a
+// resource is an extension of it and moves with it. Only the group root of
+// each scope changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	for k, l := range m.store.All() {
-		moved, ok := scope.MovedID(l.Scope, oldID, newID)
+		moved, ok := mv.Apply(l.Scope)
 		if !ok || moved == l.Scope {
 			continue
 		}

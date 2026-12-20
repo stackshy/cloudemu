@@ -362,6 +362,56 @@ func TestMoveResourcesMovesDiagnosticSettings(t *testing.T) {
 	c.wantStatus(http.MethodGet, idPath+diag, http.StatusNotFound)
 }
 
+// TestMoveResourcesReKeysByTheResourcesOwnSpelling: the request spells the
+// resource and the target group in other casings; everything kept by the
+// resource's id answers at its canonical new id, and role assignments on it
+// are removed, as Azure removes orphaned ones.
+func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
+	c := newCasClient(t)
+	c.mustPut(rgPath("cssrc"), mvLocation)
+	c.mustPut(rgPath("csdst"), mvLocation)
+
+	const (
+		diag   = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
+		lock   = "/providers/Microsoft.Authorization/locks/keep?api-version=2016-09-01"
+		raGUID = "11111111-2222-3333-4444-555555555555"
+	)
+
+	idPath := rgPath("cssrc") + mvIdentity + "casey"
+	ra := idPath + "/providers/Microsoft.Authorization/roleAssignments/" + raGUID
+
+	c.mustPut(idPath, `{"location":"eastus","properties":{"madeUpProp":"kept"}}`)
+	c.mustPut(idPath+diag, `{"properties":{"logs":[]}}`)
+	c.mustPut(idPath+lock, `{"properties":{"level":"CanNotDelete"}}`)
+	c.mustPut(ra, `{"properties":{"roleDefinitionId":"/subscriptions/`+casSub+
+		`/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",`+
+		`"principalId":"00000000-0000-0000-0000-0000000000aa"}}`)
+
+	c.wantStatus(http.MethodGet, ra+"?api-version=2022-04-01", http.StatusOK)
+
+	requestID := rgPath("cssrc") + "/providers/microsoft.managedidentity/userAssignedIdentities/CASEY"
+	code, out := c.do(http.MethodPost, rgPath("cssrc")+"/moveResources", moveBody(rgPath("CSDST"), requestID))
+	if code != http.StatusAccepted {
+		t.Fatalf("move: %d %v", code, out)
+	}
+
+	moved := rgPath("csdst") + mvIdentity + "casey"
+
+	code, got := c.do(http.MethodGet, moved, "")
+	props, _ := got["properties"].(map[string]any)
+
+	if code != http.StatusOK || got["id"] != moved || props["madeUpProp"] != "kept" {
+		t.Errorf("GET moved identity: %d id=%v madeUpProp=%v", code, got["id"], props["madeUpProp"])
+	}
+
+	c.wantStatus(http.MethodGet, moved+diag, http.StatusOK)
+	c.wantStatus(http.MethodGet, moved+lock, http.StatusOK)
+	c.wantStatus(http.MethodDelete, moved, http.StatusConflict)
+	c.wantStatus(http.MethodGet, ra+"?api-version=2022-04-01", http.StatusNotFound)
+	c.wantStatus(http.MethodGet, moved+"/providers/Microsoft.Authorization/roleAssignments/"+raGUID+"?api-version=2022-04-01",
+		http.StatusNotFound)
+}
+
 // TestMoveResourcesKeepsUnmodeledProperties: properties the emulator does not
 // model but echoes back follow the resource to its new id.
 func TestMoveResourcesKeepsUnmodeledProperties(t *testing.T) {

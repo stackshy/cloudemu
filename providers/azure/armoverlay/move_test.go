@@ -1,6 +1,10 @@
 package armoverlay
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // TestOverlayMoveTree re-keys an entry and its children onto the new id and
 // leaves a sibling that only shares a name prefix alone.
@@ -10,7 +14,12 @@ func TestOverlayMoveTree(t *testing.T) {
 	m.Capture("/subscriptions/s/resourceGroups/rg1/providers/P/t/a/c/x", map[string]any{"k": "child"})
 	m.Capture("/subscriptions/s/resourceGroups/rg1/providers/P/t/ab", map[string]any{"k": "ab"})
 
-	m.MoveTree("/subscriptions/s/resourceGroups/rg1/providers/P/t/a", "/subscriptions/s2/resourceGroups/rg2/providers/P/t/a")
+	// The request spells the resource in another casing; keys keep their own.
+	m.MoveTree(scope.Move{
+		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/p/T/A",
+		OldRoot:    "/subscriptions/s/resourceGroups/rg1",
+		NewRoot:    "/subscriptions/s2/resourceGroups/rg2",
+	})
 
 	if got := m.Lookup("/subscriptions/s2/resourceGroups/rg2/providers/P/t/a"); got["k"] != "a" {
 		t.Errorf("moved entry = %v", got)

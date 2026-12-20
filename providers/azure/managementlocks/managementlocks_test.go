@@ -1,6 +1,10 @@
 package managementlocks
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/services/scope"
+)
 
 // TestMoveTree moves the locks of a resource and its children onto the new id
 // and leaves a sibling's and the group's locks alone.
@@ -11,7 +15,11 @@ func TestMoveTree(t *testing.T) {
 	m.Put("/subscriptions/s/resourceGroups/rg1/providers/P/t/ab", "l3", "ReadOnly", "")
 	m.Put("/subscriptions/s/resourceGroups/rg1", "l4", "CanNotDelete", "")
 
-	m.MoveTree("/subscriptions/s/resourceGroups/rg1/providers/P/t/a", "/subscriptions/s/resourceGroups/rg2/providers/P/t/a")
+	m.MoveTree(scope.Move{
+		ResourceID: "/subscriptions/s/resourceGroups/rg1/providers/P/t/a",
+		OldRoot:    "/subscriptions/s/resourceGroups/rg1",
+		NewRoot:    "/subscriptions/s/resourceGroups/rg2",
+	})
 
 	if _, ok := m.Get("/subscriptions/s/resourceGroups/rg2/providers/P/t/a", "l1"); !ok {
 		t.Error("lock l1 did not move")
