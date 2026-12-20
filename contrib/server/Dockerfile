@@ -38,8 +38,10 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # --functions=subprocess would be shipped but unusable.
 FROM debian:12-slim
 
+# libnss-wrapper lets the entrypoint give a --user uid with no passwd entry
+# one, because initdb refuses to run for a uid it cannot look up.
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates python3 nodejs \
+    ca-certificates python3 nodejs libnss-wrapper \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=docker:27-cli /usr/local/bin/docker /usr/local/bin/docker
@@ -49,8 +51,19 @@ COPY --from=build /out/cloudemu-server /usr/local/bin/cloudemu-server
 # initdb refuses to run as root. Its home holds the embedded-postgres binaries
 # and data dirs (~/.embedded-postgres-go). The entrypoint starts as root only to
 # add a mounted docker socket's group, then drops to this user (setpriv).
+#
+# HOME is set for every uid: Docker sets HOME=/ for a --user uid with no passwd
+# entry, and embedded-postgres keeps its files under $HOME. The home is
+# world-writable (sticky) so any --user uid can use it.
+#
+# /data is the default place for --state-file, --vcr-cassette and --storage-dir.
+# It is owned by 10001, so a named volume mounted there on first use is writable
+# by the server.
 RUN groupadd --gid 10001 cloudemu \
-    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/cloudemu --shell /usr/sbin/nologin cloudemu
+    && useradd --uid 10001 --gid 10001 --create-home --home-dir /home/cloudemu --shell /usr/sbin/nologin cloudemu \
+    && chmod 1777 /home/cloudemu \
+    && install -d -o 10001 -g 10001 -m 0755 /data
+ENV HOME=/home/cloudemu
 COPY --chmod=0755 contrib/server/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # Engine selection is env-driven (flags override). All default to off, so the

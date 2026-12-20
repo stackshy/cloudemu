@@ -27,32 +27,47 @@ cleanup() {
 }
 trap cleanup EXIT
 
-docker run -d --name "$name" -p "${port}:4566" "$image" --host 0.0.0.0 --db=postgres --admin=false >/dev/null
+# smoke runs one server container with the extra docker run arguments given and
+# checks the banner, an RDS create and SELECT 1.
+smoke() {
+	label="$1"
+	shift
 
-for _ in $(seq 1 30); do
-	curl -s -o /dev/null "$endpoint" && break
-	sleep 1
-done
+	docker rm -f "$name" >/dev/null 2>&1 || true
+	docker run -d --name "$name" -p "${port}:4566" "$@" "$image" --host 0.0.0.0 --db=postgres --admin=false >/dev/null
 
-logs="$(docker logs "$name" 2>&1)"
-if ! grep -q 'db .*real (embedded postgres)' <<<"$logs"; then
-	echo "FAIL: banner does not report real embedded postgres"
-	exit 1
-fi
+	for _ in $(seq 1 30); do
+		curl -s -o /dev/null "$endpoint" && break
+		sleep 1
+	done
 
-aws --endpoint-url "$endpoint" rds create-db-instance \
-	--db-instance-identifier smoke --engine postgres --db-instance-class db.t3.micro \
-	--master-username smoke --master-user-password smoke-pass-123 --allocated-storage 20 >/dev/null
+	logs="$(docker logs "$name" 2>&1)"
+	if ! grep -q 'db .*real (embedded postgres)' <<<"$logs"; then
+		echo "FAIL ($label): banner does not report real embedded postgres"
+		exit 1
+	fi
 
-pg_port="$(aws --endpoint-url "$endpoint" rds describe-db-instances --db-instance-identifier smoke \
-	--query 'DBInstances[0].Endpoint.Port' --output text)"
+	aws --endpoint-url "$endpoint" rds create-db-instance \
+		--db-instance-identifier smoke --engine postgres --db-instance-class db.t3.micro \
+		--master-username smoke --master-user-password smoke-pass-123 --allocated-storage 20 >/dev/null
 
-got="$(docker run --rm --network "container:${name}" -e PGPASSWORD=smoke-pass-123 postgres:17-alpine \
-	psql -h 127.0.0.1 -p "$pg_port" -U smoke -d postgres -tAc 'SELECT 1')"
+	pg_port="$(aws --endpoint-url "$endpoint" rds describe-db-instances --db-instance-identifier smoke \
+		--query 'DBInstances[0].Endpoint.Port' --output text)"
 
-if [ "$got" != "1" ]; then
-	echo "FAIL: SELECT 1 returned '$got'"
-	exit 1
-fi
+	got="$(docker run --rm --network "container:${name}" -e PGPASSWORD=smoke-pass-123 postgres:17-alpine \
+		psql -h 127.0.0.1 -p "$pg_port" -U smoke -d postgres -tAc 'SELECT 1')"
 
-echo "PASS: engines image provisioned real Postgres and answered SELECT 1"
+	if [ "$got" != "1" ]; then
+		echo "FAIL ($label): SELECT 1 returned '$got'"
+		exit 1
+	fi
+
+	echo "PASS ($label): engines image provisioned real Postgres and answered SELECT 1"
+}
+
+smoke "default user"
+# A uid with no passwd entry in the image: Docker sets HOME=/ unless the image
+# sets it, embedded-postgres keeps its files under $HOME, and initdb refuses a
+# uid it cannot look up (the entrypoint adds one through nss_wrapper).
+smoke "--user 12345" --user 12345
+smoke "--user 12345:12345" --user 12345:12345

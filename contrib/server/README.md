@@ -89,8 +89,20 @@ needs no `--group-add`. Other ways to run it:
 
 - `--user 10001` (or any non-root uid) skips that step. To use a docker socket
   then, add its group yourself: `--group-add "$(stat -c %g /var/run/docker.sock)"`.
-- `--storage-dir` must be writable by that user (for example a volume owned by
-  10001); the default temporary directory already is.
+  `HOME` is `/home/cloudemu` for every uid, and any uid can write there. A uid
+  with no entry in the image's `/etc/passwd` gets one through nss_wrapper (initdb
+  refuses a uid it cannot look up), so the embedded Postgres engine works with
+  `--user "$(id -u)"` or `--user "$(id -u):$(id -g)"` too.
+- Every path the server writes must be writable by that user: `--state-file`
+  (with `--persist`), `--vcr-cassette` (with `--vcr record`) and `--storage-dir`.
+  The image has `/data`, owned by 10001; a new named volume mounted there takes
+  that owner, for example
+  `-v cloudemu-data:/data --persist --state-file /data/state.json`. The default
+  temporary directory is writable too.
+- A volume or bind mount that an older (root) image wrote is owned by root, so
+  the save fails with `permission denied`. Give it to 10001 once:
+  `docker run --rm -v cloudemu-data:/data --entrypoint chown ghcr.io/stackshy/cloudemu:engines -R 10001:10001 /data`
+  (for a bind mount, `sudo chown -R 10001:10001 <dir>` on the host).
 - Running the binary as root (for example `--entrypoint cloudemu-server`) makes
   `--db=postgres` fall back to in-memory, and `--db=both` keeps only MySQL real;
   the MODE banner says so.
