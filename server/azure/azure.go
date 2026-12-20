@@ -405,6 +405,9 @@ func New(d Drivers) http.Handler {
 	// token endpoint above. Its paths are disjoint from ARM and from path-style
 	// blob URLs (see OpenIDHandler.Matches).
 	srv.Register(aad.NewOpenID())
+	// The device code, authorize and logout endpoints the documents name answer
+	// an Entra-style JSON error (the emulator supports only client credentials).
+	srv.Register(aad.NewUnsupportedFlow())
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.

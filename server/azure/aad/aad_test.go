@@ -280,6 +280,11 @@ func TestIsBootstrapRequest(t *testing.T) {
 		{http.MethodGet, "/metadata/other", false},
 		{http.MethodGet, "/foo", false},
 		{http.MethodGet, "/myaccount/discovery/keys", false},
+
+		// Unsupported interactive flows answer an error, so they are exempt too.
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", true},
+		{http.MethodGet, "/" + testTenant + "/oauth2/v2.0/authorize", true},
+		{http.MethodPost, "/mycontainer/oauth2/v2.0/devicecode", false},
 	}
 
 	for _, c := range cases {
@@ -324,6 +329,9 @@ func TestOpenIDMatches(t *testing.T) {
 		"/" + testTenant + "/discovery/keys",
 		"/common/discovery/v2.0/keys",
 		"/common/discovery/keys",
+		// A domain tenant's jwks_uri: storage account names have no dot.
+		"/contoso.onmicrosoft.com/discovery/v2.0/keys",
+		"/contoso.onmicrosoft.com/discovery/keys",
 	}
 	for _, p := range yes {
 		if !h.Matches(httptest.NewRequest(http.MethodGet, p, nil)) {
@@ -343,6 +351,81 @@ func TestOpenIDMatches(t *testing.T) {
 	for _, c := range no {
 		if h.Matches(httptest.NewRequest(c.method, c.path, nil)) {
 			t.Errorf("%s %s must not match", c.method, c.path)
+		}
+	}
+
+	// On a storage account host these paths name a blob, never a document.
+	for _, p := range []string{
+		"/.well-known/openid-configuration", "/v2.0/.well-known/openid-configuration",
+		"/ctr1/.well-known/openid-configuration", "/common/discovery/keys",
+	} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "acct1.blob.core.windows.net"
+
+		if h.Matches(req) {
+			t.Errorf("GET %s on a storage host must not match", p)
+		}
+	}
+}
+
+func TestUnsupportedFlow(t *testing.T) {
+	h := NewUnsupportedFlow()
+
+	for _, c := range []struct {
+		method, path, host string
+		want               bool
+	}{
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", "", true},
+		{http.MethodPost, "/" + testTenant + "/oauth2/devicecode", "", true},
+		{http.MethodGet, "/contoso.onmicrosoft.com/oauth2/v2.0/authorize", "", true},
+		{http.MethodGet, "/common/oauth2/v2.0/logout", "", true},
+		{http.MethodPut, "/mycontainer/oauth2/v2.0/devicecode", "", false},
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", "acct1.blob.core.windows.net", false},
+		{http.MethodPost, "/organizations/oauth2/v2.0/token", "", false},
+	} {
+		req := httptest.NewRequest(c.method, c.path, nil)
+		if c.host != "" {
+			req.Host = c.host
+		}
+
+		if got := h.Matches(req); got != c.want {
+			t.Errorf("Matches(%s %s host %q) = %v, want %v", c.method, c.path, c.host, got, c.want)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/organizations/oauth2/v2.0/devicecode", nil))
+
+	var body oauthError
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+
+	if rec.Code != http.StatusBadRequest || body.Error != "invalid_request" || body.Description == "" {
+		t.Fatalf("response = %d %+v, want 400 invalid_request with a description", rec.Code, body)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("Content-Type = %q, want JSON", ct)
+	}
+}
+
+func TestRequestedAudience(t *testing.T) {
+	for _, c := range []struct{ scope, resource, want string }{
+		{"https://storage.azure.com/.default", "", "https://storage.azure.com"},
+		{"openid offline_access https://vault.azure.net/.default", "", "https://vault.azure.net"},
+		{"https://management.core.windows.net//.default", "", "https://management.core.windows.net/"},
+		{"https://127.0.0.1:4568/.default", "", "https://127.0.0.1:4568"},
+		{"https://graph.microsoft.com/User.Read", "", "https://graph.microsoft.com"},
+		{"api://11111111-2222-3333-4444-555555555555/.default", "", "api://11111111-2222-3333-4444-555555555555"},
+		{"", "https://management.azure.com/", "https://management.azure.com/"},
+		{"https://storage.azure.com/.default", "https://vault.azure.net", "https://vault.azure.net"},
+		{"https://storage.azure.com", "", "https://storage.azure.com"},
+		{"openid profile", "", ""},
+		{"", "", ""},
+	} {
+		if got := requestedAudience(c.scope, c.resource); got != c.want {
+			t.Errorf("requestedAudience(%q, %q) = %q, want %q", c.scope, c.resource, got, c.want)
 		}
 	}
 }

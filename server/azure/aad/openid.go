@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
 // OpenID Connect discovery paths, relative to /{tenant}. MSAL (and so `az
@@ -37,17 +39,19 @@ func NewOpenID() *OpenIDHandler {
 // Matches claims GET /{tenant}/[v2.0/].well-known/openid-configuration and
 // GET /{tenant}/discovery/[v2.0/]keys. The discovery documents accept any single
 // tenant segment (a GUID, a domain, common, organizations). The keys paths match
-// only a tenant GUID or a multi-tenant name, so /{account}/discovery/keys (an
-// account-prefixed blob URL) stays with blob storage.
+// only a tenant GUID, a multi-tenant name or a domain (a tenant with a dot), so
+// /{account}/discovery/keys (an account-prefixed blob URL) stays with blob
+// storage: a storage account name never contains a dot.
 //
-// On the shared Azure port these paths can also name a blob: with a
-// container-first or virtual-host blob URL, a GET of a blob literally named
-// ".well-known/openid-configuration" or "discovery/keys" gets this document
-// instead. Real Azure serves login and blob storage on different hosts. Only GET
-// is claimed, so writes to such a blob still reach blob storage (and go through
-// the auth gate under EnforceAuth).
+// A storage account host ({account}.blob.core.windows.net) is never claimed, so
+// a blob literally named ".well-known/openid-configuration" stays with blob
+// storage there. On the bare shared Azure port these paths can still name a blob
+// with a container-first URL, and a GET of it gets this document instead. Real
+// Azure serves login and blob storage on different hosts. Only GET is claimed,
+// so writes to such a blob still reach blob storage (and go through the auth
+// gate under EnforceAuth).
 func (*OpenIDHandler) Matches(r *http.Request) bool {
-	return r.Method == http.MethodGet && isOpenIDPath(r.URL.Path)
+	return r.Method == http.MethodGet && !azurearm.IsStorageHost(r.Host) && isOpenIDPath(r.URL.Path)
 }
 
 // ServeHTTP writes the discovery document or the (empty) key set.
@@ -85,7 +89,7 @@ func isOpenIDPath(p string) bool {
 	}
 
 	for _, suffix := range []string{keysSuffixV2, keysSuffixV1} {
-		if tenant, ok := tenantBefore(p, suffix); ok && (guidPattern.MatchString(tenant) || isMultiTenant(tenant)) {
+		if tenant, ok := tenantBefore(p, suffix); ok && isLoginTenant(tenant) {
 			return true
 		}
 	}
@@ -106,6 +110,13 @@ func tenantBefore(p, suffix string) (string, bool) {
 	}
 
 	return tenant, true
+}
+
+// isLoginTenant reports whether tenant can only be an Entra tenant, never a
+// storage account or container name: a GUID, a multi-tenant name, or a domain
+// (contoso.onmicrosoft.com). Storage account names have no dot.
+func isLoginTenant(tenant string) bool {
+	return guidPattern.MatchString(tenant) || isMultiTenant(tenant) || strings.Contains(tenant, ".")
 }
 
 // isMultiTenant reports whether tenant is one of Entra's multi-tenant names.
@@ -196,4 +207,55 @@ type oidcDocument struct {
 // (see signedJWT), so there is no real key to publish and the set is empty.
 type keySet struct {
 	Keys []struct{} `json:"keys"`
+}
+
+// Interactive sign-in endpoints the discovery documents advertise but the
+// emulator does not implement: device code, authorization code and logout.
+var unsupportedFlowSuffixes = []string{
+	"/oauth2/v2.0/devicecode", "/oauth2/devicecode",
+	"/oauth2/v2.0/authorize", "/oauth2/authorize",
+	"/oauth2/v2.0/logout", "/oauth2/logout",
+}
+
+// unsupportedFlowMessage tells the caller which sign-in the emulator supports.
+const unsupportedFlowMessage = "cloudemu supports only the client credentials token endpoint. " +
+	"Device code, interactive and logout flows are not emulated; sign in with a service principal " +
+	"(az login --service-principal)."
+
+// UnsupportedFlowHandler answers the interactive sign-in endpoints named in the
+// discovery documents with an Entra-style JSON error, so `az login
+// --use-device-code` reports why it failed instead of getting blob storage's
+// XML. Like the keys paths, it claims only a tenant that cannot be a storage
+// account or container name, and never a storage account host.
+type UnsupportedFlowHandler struct{}
+
+// NewUnsupportedFlow returns the handler for the unsupported sign-in endpoints.
+func NewUnsupportedFlow() *UnsupportedFlowHandler {
+	return &UnsupportedFlowHandler{}
+}
+
+// Matches claims any method on /{tenant}/oauth2/[v2.0/]{devicecode,authorize,logout}.
+func (*UnsupportedFlowHandler) Matches(r *http.Request) bool {
+	if azurearm.IsStorageHost(r.Host) {
+		return false
+	}
+
+	for _, suffix := range unsupportedFlowSuffixes {
+		if tenant, ok := tenantBefore(r.URL.Path, suffix); ok && isLoginTenant(tenant) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// ServeHTTP writes a 400 invalid_request error in Entra's OAuth error shape.
+func (*UnsupportedFlowHandler) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusBadRequest, oauthError{Error: "invalid_request", Description: unsupportedFlowMessage})
+}
+
+// oauthError is the OAuth 2.0 error body Entra returns.
+type oauthError struct {
+	Error       string `json:"error"`
+	Description string `json:"error_description"`
 }
