@@ -30,13 +30,26 @@ const (
 	maxKmsDataKeyReuse   = 86400
 )
 
+// queueAttrOperation identifies whether a queue-attribute request creates a
+// queue or updates an existing one. Some attributes are only valid at creation.
+type queueAttrOperation uint8
+
+const (
+	queueAttrOpCreate queueAttrOperation = iota
+	queueAttrOpSet
+)
+
 // queueAttribute describes one attribute accepted by CreateQueue /
 // SetQueueAttributes. Numeric attributes carry their inclusive bounds;
-// string/enum attributes leave hasRange false.
+// string/enum attributes leave hasRange false. fifoOnly marks attributes SQS
+// only recognizes on FIFO queues; createOnly marks attributes accepted at
+// CreateQueue but rejected by SetQueueAttributes.
 type queueAttribute struct {
-	name     string
-	min, max int
-	hasRange bool
+	name       string
+	min, max   int
+	hasRange   bool
+	fifoOnly   bool
+	createOnly bool
 }
 
 // queueAttributes is the static allow-list of SQS queue attributes.
@@ -54,10 +67,10 @@ var queueAttributes = []queueAttribute{
 	{name: attrKmsMasterKeyID},
 	{name: attrKmsDataKeyReusePeriodSeconds, min: minKmsDataKeyReuse, max: maxKmsDataKeyReuse, hasRange: true},
 	{name: attrSqsManagedSseEnabled},
-	{name: attrFifoQueue},
-	{name: attrContentBasedDeduplication},
-	{name: attrDeduplicationScope},
-	{name: attrFifoThroughputLimit},
+	{name: attrFifoQueue, createOnly: true},
+	{name: attrContentBasedDeduplication, fifoOnly: true},
+	{name: attrDeduplicationScope, fifoOnly: true},
+	{name: attrFifoThroughputLimit, fifoOnly: true},
 }
 
 // queueAttributeIndex gives O(1) name lookup over queueAttributes so the
@@ -108,16 +121,23 @@ func validateBatchEntryIDs(w http.ResponseWriter, ids []string) bool {
 	return true
 }
 
-// validateQueueAttributes rejects unknown attribute names with
-// InvalidAttributeName and out-of-range numeric values with
+// validateQueueAttributes rejects unknown or inapplicable attribute names
+// with InvalidAttributeName and out-of-range numeric values with
 // InvalidAttributeValue (both HTTP 400), matching real SQS CreateQueue and
-// SetQueueAttributes. It reports false when the request is rejected.
-func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string) bool {
+// SetQueueAttributes. op reports the operation; fifo reports whether the target
+// queue is a FIFO queue. It reports false when the request is rejected.
+func validateQueueAttributes(w http.ResponseWriter, attrs map[string]string, op queueAttrOperation, fifo bool) bool {
 	names := slices.Sorted(maps.Keys(attrs))
 
 	for _, name := range names {
 		rule, ok := queueAttributeIndex[name]
 		if !ok {
+			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
+
+			return false
+		}
+
+		if (rule.createOnly && op != queueAttrOpCreate) || (rule.fifoOnly && !fifo) {
 			wire.WriteJSONError(w, http.StatusBadRequest, "InvalidAttributeName", fmt.Sprintf("Unknown Attribute %s.", name))
 
 			return false

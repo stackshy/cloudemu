@@ -160,7 +160,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributes(w, req.Attributes) {
+	if !validateQueueAttributes(w, req.Attributes, queueAttrOpCreate, req.Attributes[attrFifoQueue] == attrTrue) {
 		return
 	}
 
@@ -1150,7 +1150,13 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributes(w, req.Attributes) {
+	info, err := h.mq.GetQueueInfo(r.Context(), req.QueueURL)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !validateQueueAttributes(w, req.Attributes, queueAttrOpSet, info.FIFO) {
 		return
 	}
 
