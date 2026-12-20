@@ -1,16 +1,18 @@
 // Package driver defines the interface and types for the AWS CodeArtifact
-// control-plane API (a package registry organized as domains that contain
-// repositories). It models domains, repositories, their upstream references and
-// external connections, and resource tagging.
+// API (a package registry organized as domains that contain repositories). It
+// models domains, repositories, their upstream references and external
+// connections, packages, package versions and their assets, package groups, and
+// resource tagging.
 //
-// The emulator is control-plane only: it does NOT run a package data plane
-// (there is no package publish, version resolution or asset storage). A domain
-// and a repository are created synchronously in the Active state with stable
-// computed fields (the domain arn/owner/createdTime, the repository
-// arn/administratorAccount/createdTime) minted once at create and stored, so
-// repeated DescribeDomain/DescribeRepository and ListDomains/ListRepositories
-// reads never drift. The domain repositoryCount is derived live from the child
-// repositories, and assetSizeBytes is always 0 because no assets are stored.
+// The emulator stores package versions and their asset bytes: publish
+// (PublishPackageVersion), copy, download, status changes and disposal work on
+// stored assets. A domain and a repository are created synchronously in the
+// Active state with stable computed fields (the domain arn/owner/createdTime, the
+// repository arn/administratorAccount/createdTime) minted once at create and
+// stored, so repeated DescribeDomain/DescribeRepository and
+// ListDomains/ListRepositories reads never drift. The domain repositoryCount is
+// derived live from the child repositories, and assetSizeBytes is the total size
+// of the distinct assets (by SHA-256) stored in the domain.
 package driver
 
 import (
@@ -44,8 +46,8 @@ type Tag struct {
 }
 
 // Domain is a CodeArtifact domain. Arn, Owner, CreatedTime and EncryptionKey are
-// computed once at create and stable across reads; RepositoryCount is derived
-// live from the child repositories at read time and AssetSizeBytes is always 0.
+// computed once at create and stable across reads; RepositoryCount and
+// AssetSizeBytes are derived live at read time.
 type Domain struct {
 	Name          string
 	Owner         string
@@ -54,7 +56,8 @@ type Domain struct {
 	EncryptionKey string
 	S3BucketArn   string
 	CreatedTime   time.Time
-	// AssetSizeBytes is always 0: the emulator stores no package assets.
+	// AssetSizeBytes is the total size of the distinct assets (by SHA-256)
+	// stored in the domain, derived at read time.
 	AssetSizeBytes int64
 	// RepositoryCount is derived live from the child repositories at read time
 	// and is not persisted; the stored value is not authoritative.

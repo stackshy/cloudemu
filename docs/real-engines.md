@@ -18,7 +18,7 @@ docker run --rm -p 4566-4570:4566-4570 ghcr.io/stackshy/cloudemu:engines \
 | `--db=postgres\|mysql\|both` | `CLOUDEMU_DB` | Managed databases run on real Postgres or MySQL | MySQL only |
 | `--compute=docker` | `CLOUDEMU_COMPUTE` | VMs run their boot scripts in containers | Yes |
 | `--containers=docker` | `CLOUDEMU_CONTAINERS` | ECS, Azure Container Instances and Cloud Run run real containers | Yes |
-| `--storage=localfs` | `CLOUDEMU_STORAGE` | Object storage keeps bytes on disk (`--storage-dir`) | No |
+| `--storage=localfs` | `CLOUDEMU_STORAGE` | Object storage keeps bytes on disk (`--storage-dir`); add `--persist` to keep buckets and objects across restarts | No |
 | `--all-real` | | All of the above | Yes |
 
 All engines default to `off`. The startup banner prints each engine as `real`, `off`, or `fell-back-to-memory` when a Docker-backed engine is selected but no Docker socket is available; the server still starts in that case. Mount the socket with `-v /var/run/docker.sock:/var/run/docker.sock` for Docker-backed engines. The image includes `python3` and `nodejs`.

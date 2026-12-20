@@ -1629,9 +1629,11 @@ func writeInvokeResult(w http.ResponseWriter, r *http.Request, out *sdrv.InvokeO
 		// while still returning HTTP 200 with the error payload as the body.
 		w.Header().Set("X-Amz-Function-Error", "Unhandled")
 
+		errType, errMsg := lambdaError(out)
+
 		body, jerr := json.Marshal(map[string]string{
-			"errorType":    "HandlerError",
-			"errorMessage": out.Error,
+			"errorType":    errType,
+			"errorMessage": errMsg,
 		})
 		if jerr != nil {
 			body = []byte(`{"errorMessage":"unknown error"}`)
@@ -1645,6 +1647,18 @@ func writeInvokeResult(w http.ResponseWriter, r *http.Request, out *sdrv.InvokeO
 
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out.Payload)
+}
+
+// lambdaError returns the errorType and errorMessage of a failed invocation's
+// error payload. A real engine reports the raised exception's type (e.g.
+// "ValueError"), which Lambda returns as errorType with the bare message;
+// other failures fall back to the generic HandlerError.
+func lambdaError(out *sdrv.InvokeOutput) (errType, errMsg string) {
+	if out.ErrorType == "" {
+		return "HandlerError", out.Error
+	}
+
+	return out.ErrorType, strings.TrimPrefix(out.Error, out.ErrorType+": ")
 }
 
 // toVersionConfiguration renders a published version's configuration. It starts

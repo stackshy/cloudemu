@@ -32,7 +32,8 @@ import (
 func TestTerraformApplyIsIdempotent(t *testing.T) {
 	bin := tfBinary(t)
 
-	for _, fixture := range []string{"basic", "networking", "core-services", "cloudwatch-alarms", "cloudwatch-logs", "ecr"} {
+	fixtures := []string{"basic", "networking", "core-services", "cloudwatch-alarms", "cloudwatch-logs", "codeartifact", "ecr"}
+	for _, fixture := range fixtures {
 		t.Run(fixture, func(t *testing.T) {
 			applyFixture(t, fixture, bin)
 		})

@@ -127,6 +127,7 @@ type FunctionResult struct {
 	Payload       []byte // the JSON the handler returned
 	Logs          string // stdout/stderr the invocation produced
 	FunctionError string // non-empty if the handler raised; mirrors X-Amz-Function-Error
+	ErrorType     string // the raised exception's type (e.g. "ValueError"), when the runtime reports one
 }
 
 // ComputeEngine optionally backs virtual-machine instances with a real backing

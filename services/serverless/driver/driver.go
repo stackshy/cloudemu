@@ -380,6 +380,10 @@ type InvokeOutput struct {
 	StatusCode int
 	Payload    []byte
 	Error      string
+	// ErrorType is the raised exception's type (e.g. "ValueError") when the
+	// function ran on a real engine and failed. Lambda reports it as the
+	// errorType of the error payload.
+	ErrorType string
 	// ExecutedVersion is the version that actually ran: the alias's target
 	// version when Qualifier names an alias, the Qualifier itself when it
 	// names a version, or "$LATEST" for an unqualified invoke. Mirrors the
