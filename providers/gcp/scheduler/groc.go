@@ -1,7 +1,6 @@
 package scheduler
 
 import (
-	"strconv"
 	"strings"
 	"time"
 )
@@ -20,24 +19,28 @@ const (
 	grocAllMonths = "month"
 
 	daysPerWeek    = 7
-	maxOrdinal     = 5 // a weekday occurs at most five times in a month
+	maxOrdinal     = 31 // Google's syntax lists ordinals up to 31st/thirtyfirst
 	minutesPerHour = 60
 	minutesPerDay  = 24 * minutesPerHour
-	searchDays     = 5 * 366 // how far ahead a custom schedule is searched
-	ordinalSuffix  = 2       // "st", "nd", "rd", "th"
+	noonHour       = 12
+	// maxIntervalMinutes caps "every N minutes|hours" at a year. It keeps
+	// N*unit far from integer overflow on any platform.
+	maxIntervalMinutes = 366 * minutesPerDay
+	searchDays         = searchYears * 366 // how far ahead a custom schedule is searched
+	ordinalSuffix      = 2                 // "st", "nd", "rd", "th"
 )
 
 // grocInterval is "every N minutes|hours", optionally limited to a daily
 // window ("from HH:MM to HH:MM") or aligned to midnight ("synchronized").
 type grocInterval struct {
 	every          int // minutes
-	fromMin, toMin int // minutes after midnight, inclusive
+	fromMin, toMin int // minutes after midnight, inclusive; toMin > minutesPerDay when the window crosses midnight
 }
 
 // grocCustom is "(every|ORDINALS) (day|WEEKDAYS|DAYNUMS) [of MONTHS] HH:MM".
 type grocCustom struct {
 	weekdays uint64 // bitset of time.Weekday; 0 means "use days"
-	ordinals uint64 // bitset 1..5 of the weekday's occurrence in the month; 0 = every
+	ordinals uint64 // bitset 1..31 of the weekday's occurrence in the month; 0 = every
 	days     uint64 // bitset 1..31 of days of the month
 	months   uint64 // bitset 1..12
 	atMin    int    // minutes after midnight
@@ -74,13 +77,13 @@ func parseGrocInterval(toks []string) (*grocInterval, bool) {
 		return nil, false
 	}
 
-	n, err := strconv.Atoi(toks[1])
-	if err != nil || n < 1 {
+	n, ok := atoiDigits(toks[1])
+	if !ok || n < 1 {
 		return nil, false
 	}
 
 	unit, ok := grocUnitMinutes(toks[2])
-	if !ok {
+	if !ok || n > maxIntervalMinutes/unit {
 		return nil, false
 	}
 
@@ -101,7 +104,9 @@ func (g *grocInterval) setScope(scope []string) bool {
 	case len(scope) == 0:
 		return true
 	case len(scope) == 1:
-		return scope[0] == grocSync
+		// A synchronized interval splits the day evenly, so it must divide 24
+		// hours ("every 5 hours synchronized" is an error).
+		return scope[0] == grocSync && minutesPerDay%g.every == 0
 	case len(scope) != windowToks || scope[0] != grocFrom || scope[2] != grocTo:
 		return false
 	}
@@ -111,6 +116,11 @@ func (g *grocInterval) setScope(scope []string) bool {
 
 	if !okFrom || !okTo {
 		return false
+	}
+
+	// "from 22:00 to 02:00" runs overnight: the window ends the next day.
+	if to < from {
+		to += minutesPerDay
 	}
 
 	g.fromMin, g.toMin = from, to
@@ -137,10 +147,10 @@ func parseClock(s string) (int, bool) {
 		return 0, false
 	}
 
-	h, errH := strconv.Atoi(hh)
-	m, errM := strconv.Atoi(mm)
+	h, okH := atoiDigits(hh)
+	m, okM := atoiDigits(mm)
 
-	if errH != nil || errM != nil || h < 0 || h > hourMax || m < 0 || m > minuteMax {
+	if !okH || !okM || h > hourMax || m > minuteMax {
 		return 0, false
 	}
 
@@ -148,18 +158,19 @@ func parseClock(s string) (int, bool) {
 }
 
 // nextFire returns the first slot after `after`: slots start at the window's
-// start each day and repeat every interval until the window ends. A plain
-// "every N minutes" job is treated as a whole-day window aligned to midnight;
-// real Cloud Scheduler counts it from the end of the previous run, which the
-// emulator does not track because it never fires jobs.
+// start each day and repeat every interval until the window ends. Slots are
+// wall-clock times in loc, so "from 09:00" stays at 09:00 across a
+// daylight-saving change. A plain "every N minutes" job is treated as a
+// whole-day window aligned to midnight; real Cloud Scheduler counts it from the
+// end of the previous run, which the emulator does not track because it never
+// fires jobs. Yesterday's window is included in case it runs past midnight.
 func (g *grocInterval) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
 	local := after.In(loc)
 
-	for d := 0; d <= 1; d++ {
-		midnight := time.Date(local.Year(), local.Month(), local.Day()+d, 0, 0, 0, 0, loc)
-
+	for d := -1; d <= 1; d++ {
 		for m := g.fromMin; m <= g.toMin; m += g.every {
-			if t := midnight.Add(time.Duration(m) * time.Minute); t.After(after) {
+			t := time.Date(local.Year(), local.Month(), local.Day()+d, 0, m, 0, 0, loc)
+			if t.After(after) {
 				return t, true
 			}
 		}
@@ -251,17 +262,21 @@ func (c *grocCustom) setMonths(value string) bool {
 
 // nextFire walks forward day by day to the first matching day whose HH:MM is
 // after `after`.
+//
+// Each day is anchored at noon so a daylight-saving change at midnight cannot
+// shift it onto the previous date, and the run time is built as a wall-clock
+// time in loc so "09:00" stays at 09:00 across a daylight-saving change.
 func (c *grocCustom) nextFire(after time.Time, loc *time.Location) (time.Time, bool) {
 	local := after.In(loc)
-	day := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc)
 
 	for i := 0; i < searchDays; i++ {
-		d := day.AddDate(0, 0, i)
+		d := time.Date(local.Year(), local.Month(), local.Day()+i, noonHour, 0, 0, 0, loc)
 		if !c.matches(d) {
 			continue
 		}
 
-		if t := d.Add(time.Duration(c.atMin) * time.Minute); t.After(after) {
+		t := time.Date(d.Year(), d.Month(), d.Day(), 0, c.atMin, 0, 0, loc)
+		if t.After(after) {
 			return t, true
 		}
 	}
@@ -316,13 +331,16 @@ func allBits(lo, hi int) uint64 {
 
 // dayNumber parses a plain day-of-month number.
 func dayNumber(s string) (int, bool) {
-	v, err := strconv.Atoi(s)
-	return v, err == nil
+	return atoiDigits(s)
 }
 
-// ordinalNumber parses "1st".."5th" or "first".."fifth".
+// ordinalNumber parses "1st".."31st" or "first".."thirtyfirst".
 func ordinalNumber(s string) (int, bool) {
-	if n := wordIndex(s, "first", "second", "third", "fourth", "fifth"); n >= 0 {
+	if n := wordIndex(s, "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+		"tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth", "seventeenth",
+		"eighteenth", "nineteenth", "twentieth", "twentyfirst", "twentysecond", "twentythird", "twentyfourth",
+		"twentyfifth", "twentysixth", "twentyseventh", "twentyeighth", "twentyninth", "thirtieth",
+		"thirtyfirst"); n >= 0 {
 		return n + 1, true
 	}
 
@@ -330,17 +348,24 @@ func ordinalNumber(s string) (int, bool) {
 		return 0, false
 	}
 
-	n, err := strconv.Atoi(s[:len(s)-ordinalSuffix])
-	if err != nil || ordinalSuffixFor(n) != s[len(s)-ordinalSuffix:] {
+	n, ok := atoiDigits(s[:len(s)-ordinalSuffix])
+	if !ok || ordinalSuffixFor(n) != s[len(s)-ordinalSuffix:] {
 		return 0, false
 	}
 
 	return n, true
 }
 
-// ordinalSuffixFor returns the English ordinal suffix for n (1st, 2nd, 3rd, 4th).
+// ordinalSuffixFor returns the English ordinal suffix for n: 1st, 2nd, 3rd,
+// 4th, 11th-13th, 21st, 22nd, 23rd, 31st.
 func ordinalSuffixFor(n int) string {
-	switch n {
+	const ten, teenLo, teenHi, th = 10, 11, 13, "th"
+
+	if n%(ten*ten) >= teenLo && n%(ten*ten) <= teenHi {
+		return th
+	}
+
+	switch n % ten {
 	case 1:
 		return "st"
 	case 2: //nolint:mnd // ordinal numbers
@@ -348,7 +373,7 @@ func ordinalSuffixFor(n int) string {
 	case 3: //nolint:mnd // ordinal numbers
 		return "rd"
 	default:
-		return "th"
+		return th
 	}
 }
 

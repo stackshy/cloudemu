@@ -221,6 +221,12 @@ func (m *Mock) view(j *driver.Job) *driver.Job {
 //
 //nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
 func validatePatchedSchedule(job *driver.Job, cfg driver.JobConfig, mask []string) error {
+	// A patch that leaves both fields alone (e.g. only description) is not
+	// blocked by a schedule stored before validation existed.
+	if !maskHas(mask, "schedule") && !maskHas(mask, "timeZone") {
+		return nil
+	}
+
 	schedule, tz := job.Schedule, job.TimeZone
 
 	if maskHas(mask, "schedule") {

@@ -2,6 +2,10 @@ package scheduler
 
 import (
 	"time"
+	// Embed the tz database so time zone validation does not depend on the
+	// host: a release binary on a machine without zone data (e.g. Windows
+	// without a Go install) would otherwise reject every non-UTC zone.
+	_ "time/tzdata"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/scheduler/driver"

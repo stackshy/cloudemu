@@ -527,3 +527,62 @@ func TestConcurrentRunAndRead(t *testing.T) {
 		t.Fatalf("after concurrent calls: %+v, %v", got, err)
 	}
 }
+
+// TestHugeIntervalRejectedWithoutHanging: an interval large enough to overflow
+// is refused at create, and the service keeps answering afterwards.
+func TestHugeIntervalRejectedWithoutHanging(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+
+	cfg := httpCfg(parent + "/jobs/huge")
+	cfg.Schedule = "every 4611686018427387904 hours"
+
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := m.CreateJob(ctx, cfg)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateJob err = %v, want InvalidArgument", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("CreateJob did not return: the next-run search hung")
+	}
+
+	if _, err := m.ListJobs(ctx, parent); err != nil {
+		t.Fatalf("ListJobs after rejected create: %v", err)
+	}
+}
+
+// TestPatchUnrelatedFieldOnLegacyInvalidSchedule: a job restored from a
+// snapshot taken before validation existed can still have other fields
+// patched; touching its schedule or time zone is validated.
+func TestPatchUnrelatedFieldOnLegacyInvalidSchedule(t *testing.T) {
+	ctx := context.Background()
+	name := parent + "/jobs/legacy"
+
+	snap := []byte(`{"jobs":{"` + name + `":{"Name":"` + name + `","Schedule":"bogus","State":"ENABLED",` +
+		`"HTTPTarget":{"URI":"https://x.example","HTTPMethod":"POST"}}}}`)
+
+	m := newMock()
+	if err := m.Restore(ctx, snap); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got, err := m.PatchJob(ctx, driver.JobConfig{Name: name, Description: "kept"}, []string{"description"})
+	if err != nil || got.Description != "kept" {
+		t.Fatalf("PatchJob description = %+v, %v; want success", got, err)
+	}
+
+	if !got.ScheduleTime.IsZero() {
+		t.Fatalf("scheduleTime for an unparseable stored schedule = %v, want unset", got.ScheduleTime)
+	}
+
+	if _, err := m.PatchJob(ctx, driver.JobConfig{Name: name, TimeZone: "Etc/UTC"}, []string{"timeZone"}); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PatchJob timeZone on invalid stored schedule err = %v, want InvalidArgument", err)
+	}
+}

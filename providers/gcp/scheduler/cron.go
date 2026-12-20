@@ -12,16 +12,19 @@ import (
 const (
 	cronFieldCount = 5
 
-	minuteMax   = 59
-	hourMax     = 23
-	domMin      = 1
-	domMax      = 31
-	monthMin    = 1
-	monthMax    = 12
-	dowMax      = 6
-	dowSunday7  = 7 // 7 is accepted as an alias for Sunday (0)
-	nameLen     = 3 // month and weekday names are three-letter abbreviations
-	searchYears = 5 // how far ahead nextFire looks before giving up
+	minuteMax  = 59
+	hourMax    = 23
+	domMin     = 1
+	domMax     = 31
+	monthMin   = 1
+	monthMax   = 12
+	dowMax     = 6
+	dowSunday7 = 7 // 7 is accepted as an alias for Sunday (0)
+	nameLen    = 3 // month and weekday names are three-letter abbreviations
+	// searchYears is how far ahead nextFire looks before giving up. Leap days
+	// can be eight years apart (2096 to 2104), so a 29 February schedule needs
+	// at least that.
+	searchYears = 9
 )
 
 // cronField is the accepted range of one unix-cron field, and whether it takes
@@ -104,8 +107,8 @@ func parseCronPart(part string, spec cronField) (uint64, bool) {
 	step := 1
 
 	if hasStep {
-		n, err := strconv.Atoi(stepStr)
-		if err != nil || n < 1 || n > spec.hi {
+		n, ok := atoiDigits(stepStr)
+		if !ok || n < 1 || n > spec.hi {
 			return 0, false
 		}
 
@@ -163,12 +166,34 @@ func cronValue(s string, spec cronField) (int, bool) {
 		}
 	}
 
-	v, err := strconv.Atoi(s)
-	if err != nil || v < spec.lo || v > spec.hi {
+	v, ok := atoiDigits(s)
+	if !ok || v < spec.lo || v > spec.hi {
 		return 0, false
 	}
 
 	return v, true
+}
+
+// maxDigits bounds a schedule number's length so parsing can never overflow;
+// no field or interval Cloud Scheduler accepts needs more.
+const maxDigits = 9
+
+// atoiDigits parses a plain run of ASCII digits. Unlike strconv.Atoi it
+// rejects a sign ("+5", "-5") and overlong numbers.
+func atoiDigits(s string) (int, bool) {
+	if s == "" || len(s) > maxDigits {
+		return 0, false
+	}
+
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return 0, false
+		}
+	}
+
+	n, err := strconv.Atoi(s)
+
+	return n, err == nil
 }
 
 // monthNumber maps a three-letter month name (JAN..DEC) to 1..12.

@@ -29,7 +29,7 @@ func TestParseScheduleRejects(t *testing.T) {
 		{"every 0 minutes", ""},
 		{"every monday 25:00", ""},
 		{"every funday 09:00", ""},
-		{"6th monday 09:00", ""}, // a weekday occurs at most five times
+		{"32nd monday 09:00", ""}, // ordinals stop at 31st
 		{"every 5 minutes from 10:00", ""},
 		{"0 9 * * *", "Mars/Olympus_Mons"},
 		{"0 9 * * *", "Local"},
@@ -262,5 +262,105 @@ func TestNextFireTerminatesAcrossDSTGaps(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// TestReviewFindings covers the cases raised in review of the first version.
+func TestReviewFindings(t *testing.T) {
+	reject := []string{
+		"every 4611686018427387904 hours", // would overflow N*unit to 0 and loop forever
+		"every 9999999 hours",             // longer than the one-year cap
+		"every 5 hours synchronized",      // synchronized must divide 24 hours
+		"every 7 minutes synchronized",
+		"+5 * * * *", // signed numbers
+		"*/+5 * * * *",
+		"every +5 minutes",
+		"every 5 minutes from +9:00 to 10:00",
+		"1,+5 of month 09:00",
+		"21th monday 09:00", // wrong ordinal suffixes
+		"11st monday 09:00",
+		"0000000000 * * * *", // overlong number
+	}
+
+	for _, s := range reject {
+		if _, _, err := parseSchedule(s, ""); err == nil {
+			t.Errorf("parseSchedule(%q) accepted, want rejected", s)
+		}
+	}
+
+	accept := []string{
+		"every 8 hours synchronized",
+		"every 15 minutes synchronized",
+		"every 24 hours synchronized",
+		"every 48 hours",
+		"every 1 hours from 22:00 to 02:00",
+		"11th,12th,13th,21st,22nd,23rd,31st monday 09:00",
+		"twentyfirst,thirtyfirst sunday of month 09:00",
+	}
+
+	for _, s := range accept {
+		if _, _, err := parseSchedule(s, ""); err != nil {
+			t.Errorf("parseSchedule(%q) = %v, want accepted", s, err)
+		}
+	}
+}
+
+// TestGrocWallClockAndWindows: English-like times stay on the wall clock across
+// daylight-saving changes, overnight windows run past midnight, and leap days
+// eight years apart are found.
+func TestGrocWallClockAndWindows(t *testing.T) {
+	ny, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatalf("LoadLocation: %v", err)
+	}
+
+	utc := func(y int, mo time.Month, d, h, mi int) time.Time { return time.Date(y, mo, d, h, mi, 0, 0, time.UTC) }
+
+	cases := []struct {
+		name, schedule, tz string
+		after, want        time.Time
+	}{
+		// 14 Mar 2027 (spring forward): 09:00 EDT is 13:00 UTC.
+		{"day form on spring-forward day", "every day 09:00", "America/New_York",
+			time.Date(2027, 3, 14, 0, 0, 0, 0, ny), utc(2027, 3, 14, 13, 0)},
+		// 7 Nov 2027 (fall back): 09:00 EST is 14:00 UTC.
+		{"day form on fall-back day", "every sunday 09:00", "America/New_York",
+			time.Date(2027, 11, 7, 0, 0, 0, 0, ny), utc(2027, 11, 7, 14, 0)},
+		{"window on spring-forward day", "every 1 hours from 08:00 to 10:00", "America/New_York",
+			time.Date(2027, 3, 14, 0, 0, 0, 0, ny), utc(2027, 3, 14, 12, 0)},
+		{"overnight window late evening", "every 1 hours from 22:00 to 02:00", "",
+			utc(2026, 12, 16, 23, 30), utc(2026, 12, 17, 0, 0)},
+		{"overnight window after midnight", "every 1 hours from 22:00 to 02:00", "",
+			utc(2026, 12, 17, 1, 30), utc(2026, 12, 17, 2, 0)},
+		{"overnight window closed", "every 1 hours from 22:00 to 02:00", "",
+			utc(2026, 12, 17, 2, 30), utc(2026, 12, 17, 22, 0)},
+		{"long interval runs at the window start", "every 48 hours", "",
+			utc(2026, 12, 16, 10, 0), utc(2026, 12, 17, 0, 0)},
+		{"leap day eight years apart", "0 0 29 2 *", "",
+			utc(2096, 3, 1, 0, 0), utc(2104, 2, 29, 0, 0)},
+		{"ordinal in a named month rolls to next year", "1st monday of jan 09:00", "",
+			utc(2027, 1, 5, 0, 0), utc(2028, 1, 3, 9, 0)},
+	}
+
+	for _, tc := range cases {
+		sched, loc, err := parseSchedule(tc.schedule, tc.tz)
+		if err != nil {
+			t.Fatalf("%s: parseSchedule(%q): %v", tc.name, tc.schedule, err)
+		}
+
+		got, ok := sched.nextFire(tc.after, loc)
+		if !ok || !got.Equal(tc.want) {
+			t.Errorf("%s: next = %v (ok=%v), want %v", tc.name, got.UTC(), ok, tc.want.UTC())
+		}
+	}
+
+	// A sixth Monday never exists, so there is no next run, and the search ends.
+	sched, loc, err := parseSchedule("6th monday 09:00", "")
+	if err != nil {
+		t.Fatalf("parseSchedule(6th monday): %v", err)
+	}
+
+	if got, ok := sched.nextFire(utc(2026, 1, 1, 0, 0), loc); ok {
+		t.Fatalf("6th monday next = %v, want none", got)
 	}
 }
