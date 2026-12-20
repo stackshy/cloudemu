@@ -69,10 +69,12 @@ type createDynamicGroupBody struct {
 }
 
 // updateDynamicGroupBody is the request body of UpdateDynamicGroup. OCI does
-// not rename a dynamic group, so the body carries no name.
+// not rename a dynamic group, so the body carries no name. The pointers tell
+// an absent field, which is left alone, from an explicit "", which clears the
+// description (terraform-provider-oci sends one) and is refused for the rule.
 type updateDynamicGroupBody struct {
-	Description  string            `json:"description"`
-	MatchingRule string            `json:"matchingRule"`
+	Description  *string           `json:"description"`
+	MatchingRule *string           `json:"matchingRule"`
 	FreeformTags map[string]string `json:"freeformTags"`
 }
 

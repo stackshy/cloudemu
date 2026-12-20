@@ -225,6 +225,10 @@ func TestDynamicGroupWireEdgeCases(t *testing.T) {
 			name: "update with a whitespace matching rule", method: http.MethodPut, path: one,
 			body: `{"matchingRule":"   "}`, status: http.StatusBadRequest,
 		},
+		{
+			name: "update with an empty matching rule", method: http.MethodPut, path: one,
+			body: `{"matchingRule":""}`, status: http.StatusBadRequest,
+		},
 		{name: "post to one dynamic group", method: http.MethodPost, path: one, body: `{}`, status: http.StatusMethodNotAllowed},
 		{name: "delete the collection", method: http.MethodDelete, path: dynamicGroupsPath, status: http.StatusMethodNotAllowed},
 		{name: "put the collection", method: http.MethodPut, path: dynamicGroupsPath, body: `{}`, status: http.StatusMethodNotAllowed},
@@ -280,4 +284,34 @@ func TestDynamicGroupListShapes(t *testing.T) {
 	status, _, raw = call(t, ts, http.MethodGet, dynamicGroupsPath+"?compartmentId=ocid1.compartment.oc1..other", "")
 	require.Equal(t, http.StatusOK, status)
 	assert.JSONEq(t, `[]`, string(raw))
+}
+
+// terraform-provider-oci sends "description":"" when the attribute is set to
+// an empty string. The update must store it, or every later plan drifts.
+func TestDynamicGroupUpdateClearsTheDescription(t *testing.T) {
+	ts := newServer(t)
+
+	status, _, raw := call(t, ts, http.MethodPost, dynamicGroupsPath, createDynamicGroupBody("fleet"))
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	one := dynamicGroupsPath + "/" + decode[map[string]any](t, raw)["id"].(string)
+
+	status, _, raw = call(t, ts, http.MethodPut, one, `{"description":"","matchingRule":"`+functionRule+`"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	updated := decode[map[string]any](t, raw)
+	assert.Empty(t, updated["description"])
+	assert.Equal(t, functionRule, updated["matchingRule"])
+
+	status, _, raw = call(t, ts, http.MethodGet, one, "")
+	require.Equal(t, http.StatusOK, status, string(raw))
+	assert.Empty(t, decode[map[string]any](t, raw)["description"])
+
+	// A body without the field leaves the description as it is.
+	status, _, raw = call(t, ts, http.MethodPut, one, `{"description":"back"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	status, _, raw = call(t, ts, http.MethodPut, one, `{"freeformTags":{"a":"b"}}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+	assert.Equal(t, "back", decode[map[string]any](t, raw)["description"])
 }

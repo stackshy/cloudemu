@@ -193,7 +193,7 @@ func TestDynamicGroupUpdatesConcurrentWithReads(t *testing.T) {
 			}
 
 			if _, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
-				MatchingRule: rule,
+				MatchingRule: &rule,
 				FreeformTags: map[string]string{"env": devName},
 			}); err != nil {
 				t.Errorf("UpdateOCIDynamicGroup: %v", err)

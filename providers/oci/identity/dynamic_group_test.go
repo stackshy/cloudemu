@@ -16,6 +16,9 @@ const (
 	fleetRule = "ALL {instance.compartment.id = 'ocid1.compartment.oc1..dev'}"
 )
 
+// strPtr returns a pointer to s, for the optional fields of an update.
+func strPtr(s string) *string { return &s }
+
 func newDynamicGroup(t *testing.T, m *Mock) *DynamicGroupInfo {
 	t.Helper()
 
@@ -56,14 +59,14 @@ func TestDynamicGroupLifecycle(t *testing.T) {
 	assert.Empty(t, other)
 
 	newRule := "ANY {resource.type = 'fnfunc'}"
-	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: newRule})
+	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: strPtr(newRule)})
 	require.NoError(t, err)
 	assert.Equal(t, newRule, upd.MatchingRule)
-	assert.Equal(t, "every instance in dev", upd.Description, "an empty field leaves the value alone")
+	assert.Equal(t, "every instance in dev", upd.Description, "an absent field leaves the value alone")
 	assert.Equal(t, map[string]string{"team": "infra"}, upd.FreeformTags)
 
 	upd, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
-		Description: "functions", FreeformTags: map[string]string{},
+		Description: strPtr("functions"), FreeformTags: map[string]string{},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, "functions", upd.Description)
@@ -75,7 +78,7 @@ func TestDynamicGroupLifecycle(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteOCIDynamicGroup(ctx, dg.ID)))
 
-	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{Description: "x"})
+	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{Description: strPtr("x")})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 }
 
@@ -338,11 +341,33 @@ func TestWhitespaceMatchingRuleIsRejected(t *testing.T) {
 		_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{Name: "other", MatchingRule: rule})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "create %q", rule)
 
-		_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: rule, Description: "changed"})
+		_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{
+			MatchingRule: strPtr(rule), Description: strPtr("changed"),
+		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "update %q", rule)
 	}
 
 	got, err := m.GetOCIDynamicGroup(ctx, dg.ID)
 	require.NoError(t, err)
 	assert.Equal(t, dg, got, "a refused update changes nothing")
+}
+
+// An update can clear the description, as terraform-provider-oci does when
+// the attribute is set to "", but can never empty the matching rule.
+func TestDynamicGroupUpdateCanClearTheDescription(t *testing.T) {
+	m := newMock(t)
+	ctx := t.Context()
+	dg := newDynamicGroup(t, m)
+
+	upd, err := m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{Description: strPtr("")})
+	require.NoError(t, err)
+	assert.Empty(t, upd.Description)
+	assert.Equal(t, fleetRule, upd.MatchingRule, "an absent rule is left alone")
+
+	got, err := m.GetOCIDynamicGroup(ctx, dg.ID)
+	require.NoError(t, err)
+	assert.Empty(t, got.Description)
+
+	_, err = m.UpdateOCIDynamicGroup(ctx, dg.ID, DynamicGroupUpdate{MatchingRule: strPtr("")})
+	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 }

@@ -23,11 +23,13 @@ type DynamicGroupSpec struct {
 	FreeformTags  map[string]string
 }
 
-// DynamicGroupUpdate carries the mutable fields of a dynamic group. An empty
-// field leaves the stored value alone; OCI does not rename a dynamic group.
+// DynamicGroupUpdate carries the mutable fields of a dynamic group. A nil
+// field leaves the stored value alone, so a description can be cleared with a
+// pointer to "". The matching rule can be replaced but never emptied. OCI does
+// not rename a dynamic group.
 type DynamicGroupUpdate struct {
-	Description  string
-	MatchingRule string
+	Description  *string
+	MatchingRule *string
 	FreeformTags map[string]string
 }
 
@@ -117,16 +119,16 @@ func (m *Mock) UpdateOCIDynamicGroup(
 		return nil, dynamicGroupNotFound(id)
 	}
 
-	if upd.MatchingRule != "" && strings.TrimSpace(upd.MatchingRule) == "" {
+	if upd.MatchingRule != nil && strings.TrimSpace(*upd.MatchingRule) == "" {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "dynamic group %q needs a matching rule", dg.Name)
 	}
 
-	if upd.Description != "" {
-		dg.Description = upd.Description
+	if upd.Description != nil {
+		dg.Description = *upd.Description
 	}
 
-	if upd.MatchingRule != "" {
-		dg.MatchingRule = upd.MatchingRule
+	if upd.MatchingRule != nil {
+		dg.MatchingRule = *upd.MatchingRule
 	}
 
 	if upd.FreeformTags != nil {
