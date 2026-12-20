@@ -106,7 +106,12 @@ func TestDataPlaneDeclinesOtherServices(t *testing.T) {
 			"/v2/apis/a1/stages/manifests/accesslogsettings", "localhost:4566", sigv4("apigateway"), false},
 		{"API Gateway v2 path unsigned", http.MethodDelete,
 			"/v2/apis/a1/stages/manifests/accesslogsettings", "localhost:4566", "", false},
-		{"API Gateway v2 tags", http.MethodGet, "/v2/tags/tags/list", "localhost:4566", "", false},
+		{"API Gateway v2 tags path with an ARN", http.MethodGet,
+			"/v2/tags/arn:aws:apigateway:us-east-1::/apis/a1/stages/manifests/x", "localhost:4566", "", false},
+		{"presigned for another service", http.MethodGet,
+			"/v2/app/manifests/v1?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKID%2F20260101%2Fus-east-1%2Fs3%2Faws4_request" +
+				"&X-Amz-Date=20260101T000000Z&X-Amz-SignedHeaders=host&X-Amz-Signature=00", "localhost:4566", "", false},
+		{"docker repository named tags", http.MethodGet, "/v2/tags/tags/list", "localhost:4566", "", true},
 		{"S3 virtual-hosted key", http.MethodPut, "/v2/app/manifests/latest", "mybucket.s3.localhost:4566", "", false},
 		{"S3 regional virtual host", http.MethodGet, "/v2/app/blobs/sha256:x", "b.s3.us-east-1.amazonaws.com", "", false},
 		{"S3 dash-region virtual host", http.MethodGet, "/v2/app/blobs/sha256:x", "b.s3-us-west-2.amazonaws.com", "", false},

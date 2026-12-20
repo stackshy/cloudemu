@@ -11,6 +11,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -248,10 +249,12 @@ func splitRoute(tail string) (route, bool) {
 //     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
 //   - its Host is an S3 virtual-hosted bucket or an execute-api endpoint, whose
 //     paths are the caller's own keys and routes;
-//   - its first path segment is the root of another /v2 service (/v2/apis and
-//     /v2/tags of API Gateway v2, /v2/email of SES v2). A repository whose name
-//     starts with one of those segments is reachable through the registry
-//     Host <account>.dkr.ecr.<region>.amazonaws.com.
+//   - its first path segment is the root of another /v2 service (/v2/apis of
+//     API Gateway v2, /v2/email of SES v2). A repository whose name starts
+//     with one of those segments is reachable through the registry Host
+//     <account>.dkr.ecr.<region>.amazonaws.com. (API Gateway v2 /v2/tags/
+//     paths carry an ARN, whose ":" no repository name contains, so they
+//     never take a registry shape and need no exclusion.)
 func (*DataPlane) Matches(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
@@ -273,23 +276,36 @@ func (*DataPlane) Matches(r *http.Request) bool {
 // /v2/ on the shared endpoint.
 //
 //nolint:gochecknoglobals // read-only lookup table.
-var foreignRoots = map[string]bool{rootAPIGatewayAPIs: true, rootAPIGatewayTags: true, rootSESEmail: true}
+var foreignRoots = map[string]bool{rootAPIGatewayAPIs: true, rootSESEmail: true}
 
 // First /v2/ path segments of API Gateway v2 and SES v2.
 const (
 	rootAPIGatewayAPIs = "apis"
-	rootAPIGatewayTags = "tags"
 	rootSESEmail       = "email"
 )
 
 // foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…)
-// and API Gateway execute-api hosts.
+// and API Gateway execute-api hosts. It is deliberately broader than the S3
+// handler's own virtual-host grammar: declining a registry request on such a
+// host costs nothing (no registry endpoint has an ".s3" label), while
+// importing the S3 handler here would couple two unrelated wire packages.
 var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.`)
+
+// signingService is the service a request is SigV4-signed for: from a full
+// signature (header or presigned URL), else from the Authorization header's
+// credential scope alone. "" means unsigned.
+func signingService(r *http.Request) string {
+	if svc := sigv4.Service(r); svc != "" {
+		return svc
+	}
+
+	return awsquery.CredentialScopeService(r.Header.Get("Authorization"))
+}
 
 // foreignRequest reports whether a registry-shaped request on a non-registry
 // Host belongs to another service (see Matches).
 func foreignRequest(r *http.Request, rt route) bool {
-	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != iamServiceName {
+	if svc := signingService(r); svc != "" && svc != iamServiceName {
 		return true
 	}
 

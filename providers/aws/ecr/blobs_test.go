@@ -388,3 +388,48 @@ func TestUploadSessionsExpire(t *testing.T) {
 	_, err = m.LayerUploadStatus(ctx, "app", fresh)
 	require.NoError(t, err)
 }
+
+// TestCompleteChecksTheLiveRepository covers the window between a session
+// ending and its blob being stored: a repository replaced in that window
+// (delete and re-create of the same name) does not receive the blob.
+func TestCompleteChecksTheLiveRepository(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	createTestRepo(t, m, "app")
+
+	id, err := m.StartLayerUpload(ctx, "app")
+	require.NoError(t, err)
+
+	// Replace the repository without going through DeleteRepository, as a
+	// delete and re-create racing with this upload would.
+	m.mu.Lock()
+	old, _ := m.repos.Get("app")
+	replaced := *old
+	replaced.blobs = newBlobStore()
+	m.repos.Set("app", &replaced)
+	m.mu.Unlock()
+
+	data := []byte("late layer")
+	_, err = m.CompleteLayerUpload(ctx, "app", id, layerDigest(data), data)
+	requireException(t, err, excUploadNotFound)
+
+	_, err = m.GetBlob(ctx, "app", layerDigest(data))
+	requireException(t, err, excLayersNotFound)
+}
+
+// TestSnapshotPurgesExpiredUploads checks expired sessions are dropped by a
+// snapshot, so abandoned upload buffers do not live forever.
+func TestSnapshotPurgesExpiredUploads(t *testing.T) {
+	ctx := context.Background()
+	m, fc := newTestMock()
+	createTestRepo(t, m, "app")
+
+	_, err := m.StartLayerUpload(ctx, "app")
+	require.NoError(t, err)
+
+	fc.Advance(uploadSessionTTL)
+
+	_, err = m.Snapshot(ctx, false)
+	require.NoError(t, err)
+	assert.Zero(t, m.uploads.Len())
+}

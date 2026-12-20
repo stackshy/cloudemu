@@ -371,10 +371,13 @@ types, image indexes / multi-arch), `tags/list` with `n`/`last` paging, ranged
 blob reads and `DELETE` of a manifest are supported. A request addressed to
 `<account>.dkr.ecr.<region>.amazonaws.com` is served by that region; a
 `localhost` request uses the default region. On the shared `localhost`
-endpoint, repository names whose first path component is `apis`, `tags` or
-`email` belong to API Gateway v2 and SES v2 paths; reach such a repository
-through the registry host instead. Abandoned upload sessions expire after 7
-days. Layer bytes are kept in memory and
+endpoint, a repository whose name starts with `apis` or `email` (the first
+path component) is not reachable, because `/v2/apis` and `/v2/email` are API
+Gateway v2 and SES v2 paths. Use another name, or reach it through the registry
+host, which needs that host to resolve to cloudemu (DNS or `/etc/hosts`) and to
+be listed in docker's `insecure-registries`. The account in a registry host is
+not checked: every account's host is served by cloudemu's own account.
+Abandoned upload sessions expire after 7 days. Layer bytes are kept in memory and
 are included in a snapshot only with assets. Under `--enforce-auth` registry
 requests are refused with a 401 (docker's Basic credential is not yet
 verified).

@@ -38,8 +38,12 @@ const noRangeStart = -1
 // uploadSessionTTL after startedAt, and ends with its repository.
 type uploadSession struct {
 	repository string
-	buf        []byte
-	startedAt  time.Time
+	// repo is the repository instance that opened the session. A completed
+	// upload is stored only while it is still the live repository of that
+	// name, so a delete and re-create in between cannot receive it.
+	repo      *repoData
+	buf       []byte
+	startedAt time.Time
 }
 
 // LookupImage returns an image's details by tag or digest without recording a
@@ -182,18 +186,21 @@ func (m *Mock) PutBlob(_ context.Context, repository, digest string, data []byte
 // StartLayerUpload opens a resumable upload session in repository and returns
 // its id.
 func (m *Mock) StartLayerUpload(_ context.Context, repository string) (string, error) {
-	m.mu.Lock()
-	_, err := m.repoLocked(repository)
-	m.mu.Unlock()
+	m.purgeExpiredUploads()
 
+	// The repository check and the session create happen under m.mu, the lock
+	// DeleteRepository holds while it drops the repository's sessions, so a
+	// concurrent delete either sees this session or makes this call fail.
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
 	if err != nil {
 		return "", err
 	}
 
-	m.purgeExpiredUploads()
-
 	id := idgen.UUID()
-	m.uploads.Set(id, &uploadSession{repository: repository, startedAt: m.opts.Clock.Now()})
+	m.uploads.Set(id, &uploadSession{repository: repository, repo: rd, startedAt: m.opts.Clock.Now()})
 
 	return id, nil
 }
@@ -237,17 +244,17 @@ func (m *Mock) UploadLayerPart(_ context.Context, repository, uploadID string, s
 
 // LayerUploadStatus returns how many bytes an upload session has received.
 func (m *Mock) LayerUploadStatus(_ context.Context, repository, uploadID string) (int64, error) {
-	buf, ok := m.sessionBytes(repository, uploadID, false)
+	s, ok := m.session(repository, uploadID, false)
 	if !ok {
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
-	return int64(len(buf)), nil
+	return int64(len(s.buf)), nil
 }
 
 // CancelLayerUpload discards an upload session.
 func (m *Mock) CancelLayerUpload(_ context.Context, repository, uploadID string) error {
-	if _, ok := m.sessionBytes(repository, uploadID, true); !ok {
+	if _, ok := m.session(repository, uploadID, true); !ok {
 		return uploadNotFound(uploadID, repository)
 	}
 
@@ -258,24 +265,39 @@ func (m *Mock) CancelLayerUpload(_ context.Context, repository, uploadID string)
 // the whole upload hashes to digest, and stores it as a layer of repository.
 // The session ends either way once the digest is checked; a mismatched digest
 // fails with InvalidLayerException and the client restarts the upload.
-func (m *Mock) CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error) {
-	buf, ok := m.sessionBytes(repository, uploadID, true)
+func (m *Mock) CompleteLayerUpload(_ context.Context, repository, uploadID, digest string, data []byte) (int64, error) {
+	m.purgeExpiredUploads()
+
+	s, ok := m.session(repository, uploadID, true)
 	if !ok {
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
 	// The session is gone, so its buffer is ours to extend in place rather
 	// than copy (a large layer would otherwise be held twice).
-	full := append(buf, data...) //nolint:gocritic // appendAssign: buf is no longer shared.
+	full := append(s.buf, data...) //nolint:gocritic // appendAssign: the buffer is no longer shared.
+	if err := checkLayerDigest(digest, full); err != nil {
+		return 0, err
+	}
 
-	return m.PutBlob(ctx, repository, digest, full)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if rd, live := m.repos.Get(repository); !live || rd != s.repo {
+		return 0, uploadNotFound(uploadID, repository)
+	}
+
+	s.repo.blobs.Set(digest, full)
+
+	return int64(len(full)), nil
 }
 
-// sessionBytes returns the bytes an upload session of repository has received,
-// removing the session when end is set. ok is false when no such session
-// exists, including a session that belongs to another repository. The check and
-// the removal happen under one store lock, so a session is completed once.
-func (m *Mock) sessionBytes(repository, uploadID string, end bool) (buf []byte, ok bool) {
+// session returns a copy of an upload session of repository, removing the
+// session when end is set. ok is false when no such live session exists,
+// including one that belongs to another repository; an expired session is
+// removed. The check and the removal happen under one store lock, so a
+// session is completed once.
+func (m *Mock) session(repository, uploadID string, end bool) (out uploadSession, ok bool) {
 	now := m.opts.Clock.Now()
 
 	m.uploads.UpdateOrDelete(uploadID, func(s *uploadSession) (*uploadSession, bool) {
@@ -287,12 +309,12 @@ func (m *Mock) sessionBytes(repository, uploadID string, end bool) (buf []byte, 
 			return s, false
 		}
 
-		buf, ok = s.buf, true
+		out, ok = *s, true
 
 		return s, !end
 	})
 
-	return buf, ok
+	return out, ok
 }
 
 // expired reports whether the session has outlived uploadSessionTTL.

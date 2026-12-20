@@ -57,6 +57,10 @@ type imageSnapshot struct {
 // pushed again before it can be pulled. In-flight upload sessions are never
 // captured.
 func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+	// Snapshots run periodically under --persist; dropping expired upload
+	// sessions here keeps abandoned upload buffers from living forever.
+	m.purgeExpiredUploads()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 

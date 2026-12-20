@@ -259,7 +259,6 @@ func TestRegistryV2LeavesOtherServicesNamesAlone(t *testing.T) {
 	for _, req := range []struct{ method, path string }{
 		{http.MethodGet, "/v2/email/configuration-sets/manifests/event-destinations"},
 		{http.MethodDelete, "/v2/apis/a1b2c3/stages/manifests/accesslogsettings"},
-		{http.MethodGet, "/v2/tags/tags/list"},
 	} {
 		_, hdr, body := v2Do(t, ts.URL, req.method, req.path, "", nil, nil)
 		if hdr.Get("Docker-Distribution-API-Version") != "" {
