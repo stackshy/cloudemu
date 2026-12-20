@@ -28,6 +28,8 @@ func (h *Handler) createPullThroughCacheRule(w http.ResponseWriter, r *http.Requ
 		UpstreamRegistryURL string `json:"upstreamRegistryUrl"`
 		UpstreamRegistry    string `json:"upstreamRegistry"`
 		CredentialARN       string `json:"credentialArn"`
+		CustomRoleARN       string `json:"customRoleArn"`
+		UpstreamRepoPrefix  string `json:"upstreamRepositoryPrefix"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -35,10 +37,12 @@ func (h *Handler) createPullThroughCacheRule(w http.ResponseWriter, r *http.Requ
 	}
 
 	rule, err := mgr.CreatePullThroughCacheRule(r.Context(), &crdriver.PullThroughCacheRule{
-		ECRRepositoryPrefix: req.ECRRepositoryPrefix,
-		UpstreamRegistryURL: req.UpstreamRegistryURL,
-		UpstreamRegistry:    req.UpstreamRegistry,
-		CredentialARN:       req.CredentialARN,
+		ECRRepositoryPrefix:      req.ECRRepositoryPrefix,
+		UpstreamRegistryURL:      req.UpstreamRegistryURL,
+		UpstreamRegistry:         req.UpstreamRegistry,
+		CredentialARN:            req.CredentialARN,
+		CustomRoleARN:            req.CustomRoleARN,
+		UpstreamRepositoryPrefix: req.UpstreamRepoPrefix,
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -55,15 +59,16 @@ func (h *Handler) updatePullThroughCacheRule(w http.ResponseWriter, r *http.Requ
 	}
 
 	var req struct {
-		ECRRepositoryPrefix string `json:"ecrRepositoryPrefix"`
-		CredentialARN       string `json:"credentialArn"`
+		ECRRepositoryPrefix string  `json:"ecrRepositoryPrefix"`
+		CredentialARN       *string `json:"credentialArn"`
+		CustomRoleARN       *string `json:"customRoleArn"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	rule, err := mgr.UpdatePullThroughCacheRule(r.Context(), req.ECRRepositoryPrefix, req.CredentialARN)
+	rule, err := mgr.UpdatePullThroughCacheRule(r.Context(), req.ECRRepositoryPrefix, req.CredentialARN, req.CustomRoleARN)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -124,16 +129,8 @@ func (h *Handler) deletePullThroughCacheRule(w http.ResponseWriter, r *http.Requ
 }
 
 // writePullThroughRule writes a single pull-through cache rule as the flat wire
-// object ECR returns from Create/Update/Delete.
+// object ECR returns from Create/Update/Delete. It uses the same shape as
+// Describe, so unset optional fields are omitted rather than sent as "".
 func writePullThroughRule(w http.ResponseWriter, rule *crdriver.PullThroughCacheRule) {
-	j := pullThroughToJSON(rule)
-	wire.WriteJSON(w, map[string]any{
-		"ecrRepositoryPrefix": j.ECRRepositoryPrefix,
-		"upstreamRegistryUrl": j.UpstreamRegistryURL,
-		"upstreamRegistry":    j.UpstreamRegistry,
-		"credentialArn":       j.CredentialARN,
-		"registryId":          j.RegistryID,
-		"createdAt":           j.CreatedAt,
-		"updatedAt":           j.UpdatedAt,
-	})
+	wire.WriteJSON(w, pullThroughToJSON(rule))
 }

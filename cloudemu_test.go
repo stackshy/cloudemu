@@ -6695,7 +6695,7 @@ func TestBucketPolicyGCP(t *testing.T) {
 	ctx := context.Background()
 	p := NewGCP()
 
-	if err := p.GCS.CreateBucket(ctx, "b1"); err != nil {
+	if err := p.GCS.CreateBucket(ctx, "bucket1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -6706,11 +6706,11 @@ func TestBucketPolicyGCP(t *testing.T) {
 		},
 	}
 
-	if err := p.GCS.PutBucketPolicy(ctx, "b1", policy); err != nil {
+	if err := p.GCS.PutBucketPolicy(ctx, "bucket1", policy); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := p.GCS.GetBucketPolicy(ctx, "b1")
+	got, err := p.GCS.GetBucketPolicy(ctx, "bucket1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -6828,7 +6828,7 @@ func TestEncryptionConfigGCP(t *testing.T) {
 	ctx := context.Background()
 	p := NewGCP()
 
-	if err := p.GCS.CreateBucket(ctx, "b1"); err != nil {
+	if err := p.GCS.CreateBucket(ctx, "bucket1"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -6837,11 +6837,11 @@ func TestEncryptionConfigGCP(t *testing.T) {
 		Algorithm: "AES256",
 	}
 
-	if err := p.GCS.PutEncryptionConfig(ctx, "b1", enc); err != nil {
+	if err := p.GCS.PutEncryptionConfig(ctx, "bucket1", enc); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := p.GCS.GetEncryptionConfig(ctx, "b1")
+	got, err := p.GCS.GetEncryptionConfig(ctx, "bucket1")
 	if err != nil {
 		t.Fatal(err)
 	}

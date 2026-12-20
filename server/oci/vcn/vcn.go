@@ -3,6 +3,7 @@ package vcn
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
@@ -152,15 +153,56 @@ func (h *Handler) listVCNs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// OCI filters the listed VCNs by displayName (exact match) and
+	// lifecycleState (case-insensitive) when those query parameters are
+	// present. An unknown lifecycleState is rejected, as OCI does.
+	displayName := r.URL.Query().Get("displayName")
+	lifecycleState := r.URL.Query().Get("lifecycleState")
+
+	if lifecycleState != "" && !validVCNState(lifecycleState) {
+		ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+			"lifecycleState "+lifecycleState+
+				" is not one of PROVISIONING, AVAILABLE, TERMINATING, TERMINATED")
+
+		return
+	}
+
 	infos, err := h.net.DescribeVPCs(r.Context(), nil)
 	if err != nil {
 		ocirest.WriteDriverError(w, r, err)
 		return
 	}
 
-	scopedList(h, w, r, compartmentID, infos,
+	filtered := make([]netdriver.VPCInfo, 0, len(infos))
+
+	for i := range infos {
+		if displayName != "" &&
+			tagOr(infos[i].Tags, tagDisplayName, "") != displayName {
+			continue
+		}
+
+		if lifecycleState != "" &&
+			!strings.EqualFold(infos[i].State, lifecycleState) {
+			continue
+		}
+
+		filtered = append(filtered, infos[i])
+	}
+
+	scopedList(h, w, r, compartmentID, filtered,
 		func(v *netdriver.VPCInfo) (string, string) { return v.ID, "" },
 		h.toVCNResponse)
+}
+
+// validVCNState reports whether state is one of the OCI VCN lifecycle
+// states, matched case-insensitively as the API documents.
+func validVCNState(state string) bool {
+	switch strings.ToUpper(state) {
+	case "PROVISIONING", "AVAILABLE", "TERMINATING", "TERMINATED":
+		return true
+	default:
+		return false
+	}
 }
 
 func (h *Handler) getVCN(w http.ResponseWriter, r *http.Request, id string) {

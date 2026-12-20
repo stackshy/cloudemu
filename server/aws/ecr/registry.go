@@ -32,7 +32,7 @@ type (
 			ctx context.Context, rule *crdriver.PullThroughCacheRule,
 		) (crdriver.PullThroughCacheRule, error)
 		UpdatePullThroughCacheRule(
-			ctx context.Context, prefix, credentialARN string,
+			ctx context.Context, prefix string, credentialARN, customRoleARN *string,
 		) (crdriver.PullThroughCacheRule, error)
 		DescribePullThroughCacheRules(
 			ctx context.Context, prefixes []string,
