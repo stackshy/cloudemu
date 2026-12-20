@@ -129,6 +129,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	// Upload sessions are wire-flow state that is never snapshotted; a session
+	// opened before the restore would complete into restored state.
+	m.dropUploads("")
+
 	for name, rs := range snap.Repos {
 		rd, err := restoreRepo(rs)
 		if err != nil {

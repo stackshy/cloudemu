@@ -12,12 +12,16 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsct "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
+	awssesv2 "github.com/aws/aws-sdk-go-v2/service/sesv2"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -59,6 +63,11 @@ func v2Do(t *testing.T, base, method, path, host string, body []byte, hdr map[st
 	return resp.StatusCode, resp.Header, data
 }
 
+// newClockedAWS returns an AWS provider on a fixed clock.
+func newClockedAWS() *awsprovider.Provider {
+	return cloudemu.NewAWS(config.WithClock(config.NewFakeClock(time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC))))
+}
+
 func sha(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 
 // pushMinimalImage pushes a config blob and a manifest tagged tag, returning
@@ -67,14 +76,16 @@ func pushMinimalImage(t *testing.T, base, host, repo, tag string) string {
 	t.Helper()
 
 	config := []byte(`{"os":"linux"}`)
-	if code, _, body := v2Do(t, base, http.MethodPost, "/v2/"+repo+"/blobs/uploads/?digest="+sha(config), host, config, nil); code != http.StatusCreated {
+
+	code, _, body := v2Do(t, base, http.MethodPost, "/v2/"+repo+"/blobs/uploads/?digest="+sha(config), host, config, nil)
+	if code != http.StatusCreated {
 		t.Fatalf("upload config: %d %s", code, body)
 	}
 
 	manifest := []byte(`{"schemaVersion":2,"mediaType":"` + ociManifest + `","config":{"mediaType":` +
 		`"application/vnd.oci.image.config.v1+json","digest":"` + sha(config) + `","size":14},"layers":[]}`)
 
-	code, _, body := v2Do(t, base, http.MethodPut, "/v2/"+repo+"/manifests/"+tag, host, manifest,
+	code, _, body = v2Do(t, base, http.MethodPut, "/v2/"+repo+"/manifests/"+tag, host, manifest,
 		map[string]string{"Content-Type": ociManifest})
 	if code != http.StatusCreated {
 		t.Fatalf("PUT manifest: %d %s", code, body)
@@ -122,7 +133,7 @@ func TestRegistryV2RoutesByRegistryHost(t *testing.T) {
 // full AWS server leaves API Gateway v2 and SES v2 paths to their handlers and
 // still serves registry paths.
 func TestRegistryV2CoexistsWithOtherV2Services(t *testing.T) {
-	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	ts := httptest.NewServer(awsserver.NewFromProvider(newClockedAWS()))
 	t.Cleanup(ts.Close)
 
 	for _, path := range []string{"/v2/apis", "/v2/email/identities"} {
@@ -141,7 +152,7 @@ func TestRegistryV2CoexistsWithOtherV2Services(t *testing.T) {
 // TestRegistryV2RecordsCloudTrailEvents checks docker traffic is logged under
 // the ECR action names real ECR uses for it.
 func TestRegistryV2RecordsCloudTrailEvents(t *testing.T) {
-	cloud := cloudemu.NewAWS()
+	cloud := newClockedAWS()
 	ts := httptest.NewServer(awsserver.New(awsserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
 
@@ -179,7 +190,7 @@ func TestRegistryV2RecordsCloudTrailEvents(t *testing.T) {
 // refused with an OCI 401 and Basic challenge, which docker reports as
 // "unauthorized", while the JSON control plane keeps its AWS error shape.
 func TestRegistryV2UnderEnforceAuth(t *testing.T) {
-	cloud := cloudemu.NewAWS()
+	cloud := newClockedAWS()
 	d := awsserver.DriversFrom(cloud)
 	d.EnforceAuth = true
 
@@ -215,5 +226,61 @@ func TestRegistryV2UnderEnforceAuth(t *testing.T) {
 	})
 	if code != http.StatusForbidden || !strings.Contains(string(body), "MissingAuthenticationToken") {
 		t.Fatalf("unsigned JSON call = %d %s, want 403 MissingAuthenticationToken", code, body)
+	}
+}
+
+// TestRegistryV2LeavesOtherServicesNamesAlone checks names callers choose in
+// other services can take a registry path shape without the registry claiming
+// the request: an SES v2 configuration set named "manifests" or "blobs", an API
+// Gateway v2 stage named "manifests", and an S3 object keyed
+// "v2/app/manifests/latest" in a virtual-hosted bucket.
+func TestRegistryV2LeavesOtherServicesNamesAlone(t *testing.T) {
+	ts := httptest.NewServer(awsserver.NewFromProvider(newClockedAWS()))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	ses := awssesv2.NewFromConfig(regionCfg(t, ts.URL, regionEast))
+
+	for _, name := range []string{"manifests", "blobs"} {
+		if _, err := ses.CreateConfigurationSet(ctx, &awssesv2.CreateConfigurationSetInput{
+			ConfigurationSetName: aws.String(name),
+		}); err != nil {
+			t.Fatalf("CreateConfigurationSet(%s): %v", name, err)
+		}
+
+		if _, err := ses.GetConfigurationSetEventDestinations(ctx, &awssesv2.GetConfigurationSetEventDestinationsInput{
+			ConfigurationSetName: aws.String(name),
+		}); err != nil {
+			t.Fatalf("GetConfigurationSetEventDestinations(%s): %v", name, err)
+		}
+	}
+
+	// Unsigned requests on the shared endpoint to the other /v2 services.
+	for _, req := range []struct{ method, path string }{
+		{http.MethodGet, "/v2/email/configuration-sets/manifests/event-destinations"},
+		{http.MethodDelete, "/v2/apis/a1b2c3/stages/manifests/accesslogsettings"},
+		{http.MethodGet, "/v2/tags/tags/list"},
+	} {
+		_, hdr, body := v2Do(t, ts.URL, req.method, req.path, "", nil, nil)
+		if hdr.Get("Docker-Distribution-API-Version") != "" {
+			t.Fatalf("%s %s answered by the registry: %s", req.method, req.path, body)
+		}
+	}
+
+	// S3 virtual-hosted object whose key looks like a registry path.
+	const vhost = "regbucket.s3.localhost"
+
+	if code, _, body := v2Do(t, ts.URL, http.MethodPut, "/", vhost, nil, nil); code != http.StatusOK {
+		t.Fatalf("CreateBucket: %d %s", code, body)
+	}
+
+	if code, hdr, body := v2Do(t, ts.URL, http.MethodPut, "/v2/app/manifests/latest", vhost, []byte("payload"), nil); code != http.StatusOK ||
+		hdr.Get("Docker-Distribution-API-Version") != "" {
+		t.Fatalf("PutObject: %d %s", code, body)
+	}
+
+	if code, _, body := v2Do(t, ts.URL, http.MethodGet, "/v2/app/manifests/latest", vhost, nil, nil); code != http.StatusOK ||
+		string(body) != "payload" {
+		t.Fatalf("GetObject: %d %q", code, body)
 	}
 }

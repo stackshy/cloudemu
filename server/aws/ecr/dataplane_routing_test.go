@@ -83,6 +83,57 @@ func TestDataPlaneMatches(t *testing.T) {
 	}
 }
 
+// TestDataPlaneDeclinesOtherServices checks registry-shaped paths that
+// belong to another service on the shared endpoint are left to it, and that
+// the registry Host always reaches the registry.
+func TestDataPlaneDeclinesOtherServices(t *testing.T) {
+	dp := newDataPlane(t)
+	registryHost := "000000000000.dkr.ecr.us-east-1.amazonaws.com"
+
+	sigv4 := func(service string) string {
+		return "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/" + service + "/aws4_request, SignedHeaders=host, Signature=00"
+	}
+
+	cases := []struct {
+		name, method, path, host, auth string
+		want                           bool
+	}{
+		{"SES v2 configuration set named manifests, signed", http.MethodGet,
+			"/v2/email/configuration-sets/manifests/event-destinations", "localhost:4566", sigv4("ses"), false},
+		{"SES v2 path unsigned", http.MethodGet,
+			"/v2/email/configuration-sets/blobs/sha256:x", "localhost:4566", "", false},
+		{"API Gateway v2 stage named manifests, signed", http.MethodDelete,
+			"/v2/apis/a1/stages/manifests/accesslogsettings", "localhost:4566", sigv4("apigateway"), false},
+		{"API Gateway v2 path unsigned", http.MethodDelete,
+			"/v2/apis/a1/stages/manifests/accesslogsettings", "localhost:4566", "", false},
+		{"API Gateway v2 tags", http.MethodGet, "/v2/tags/tags/list", "localhost:4566", "", false},
+		{"S3 virtual-hosted key", http.MethodPut, "/v2/app/manifests/latest", "mybucket.s3.localhost:4566", "", false},
+		{"S3 regional virtual host", http.MethodGet, "/v2/app/blobs/sha256:x", "b.s3.us-east-1.amazonaws.com", "", false},
+		{"S3 dash-region virtual host", http.MethodGet, "/v2/app/blobs/sha256:x", "b.s3-us-west-2.amazonaws.com", "", false},
+		{"execute-api host", http.MethodGet, "/v2/app/manifests/v1", "abc.execute-api.localhost:4566", "", false},
+		{"other SigV4 service", http.MethodGet, "/v2/app/manifests/v1", "localhost:4566", sigv4("s3"), false},
+		{"docker, unsigned", http.MethodGet, "/v2/app/manifests/v1", "localhost:4566", "", true},
+		{"docker with Basic auth", http.MethodGet, "/v2/app/manifests/v1", "localhost:4566", "Basic QVdTOng=", true},
+		{"signed for ecr", http.MethodGet, "/v2/app/manifests/v1", "localhost:4566", sigv4("ecr"), true},
+		{"repo under a reserved root via registry Host", http.MethodGet, "/v2/email/app/manifests/v1", registryHost, "", true},
+		{"registry Host wins over a foreign signature", http.MethodGet, "/v2/app/tags/list", registryHost, sigv4("ses"), true},
+		{"base path on S3 virtual host", http.MethodGet, "/v2/", "bucket.s3.localhost", "", false},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.path, nil)
+		req.Host = tc.host
+
+		if tc.auth != "" {
+			req.Header.Set("Authorization", tc.auth)
+		}
+
+		if got := dp.Matches(req); got != tc.want {
+			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
 // TestRegistryHostRegion checks the region read from an ECR registry Host.
 func TestRegistryHostRegion(t *testing.T) {
 	cases := map[string]string{

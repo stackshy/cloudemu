@@ -463,6 +463,11 @@ func TestRegistryV2ManifestValidation(t *testing.T) {
 		http.StatusBadRequest, "MANIFEST_INVALID")
 	wantOCIError(t, "schema 1", putManifest(t, r, "app", "v1", []byte(`{"schemaVersion":1}`), ociManifestType),
 		http.StatusBadRequest, "MANIFEST_INVALID")
+	wantOCIError(t, "image manifest without config",
+		putManifest(t, r, "app", "v1", []byte(`{"schemaVersion":2,"mediaType":"`+ociManifestType+`","layers":[]}`), ociManifestType),
+		http.StatusBadRequest, "MANIFEST_INVALID")
+	wantOCIError(t, "too large", putManifest(t, r, "app", "v1", bytes.Repeat([]byte(" "), 4<<20+1), ociManifestType),
+		http.StatusRequestEntityTooLarge, "SIZE_INVALID")
 	wantOCIError(t, "media type mismatch", putManifest(t, r, "app", "v1", ok, "application/vnd.docker.distribution.manifest.v2+json"),
 		http.StatusBadRequest, "MANIFEST_INVALID")
 

@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	stderrors "errors"
+	"net"
 	"net/http"
 	"regexp"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -235,16 +237,74 @@ func splitRoute(tail string) (route, bool) {
 	return route{}, false
 }
 
-// Matches claims registry v2 requests: a path of one of the shapes above with
-// no X-Amz-Target (a JSON-RPC request is never a registry request).
+// Matches claims registry v2 requests: a path of one of the shapes above that
+// is not another service's request. Real ECR has a host of its own; here every
+// AWS service shares one endpoint, and a name the caller chose (an SES
+// configuration set, an API Gateway stage, an S3 key) can make another
+// service's /v2 path take a registry shape. So a request to an ECR registry
+// Host is always claimed, and any other request is declined when
+//   - it names a JSON-RPC operation (X-Amz-Target);
+//   - it is SigV4-signed for a service other than ecr (docker, crane and oras
+//     never sign with SigV4; SDK calls to SES v2 and API Gateway v2 do);
+//   - its Host is an S3 virtual-hosted bucket or an execute-api endpoint, whose
+//     paths are the caller's own keys and routes;
+//   - its first path segment is the root of another /v2 service (/v2/apis and
+//     /v2/tags of API Gateway v2, /v2/email of SES v2). A repository whose name
+//     starts with one of those segments is reachable through the registry
+//     Host <account>.dkr.ecr.<region>.amazonaws.com.
 func (*DataPlane) Matches(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
 	}
 
-	_, ok := parseRoute(r.URL.Path)
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		return false
+	}
 
-	return ok
+	if RegistryHostRegion(r.Host) != "" {
+		return true
+	}
+
+	return !foreignRequest(r, rt)
+}
+
+// foreignRoots are the first path segments other AWS services serve under
+// /v2/ on the shared endpoint.
+//
+//nolint:gochecknoglobals // read-only lookup table.
+var foreignRoots = map[string]bool{rootAPIGatewayAPIs: true, rootAPIGatewayTags: true, rootSESEmail: true}
+
+// First /v2/ path segments of API Gateway v2 and SES v2.
+const (
+	rootAPIGatewayAPIs = "apis"
+	rootAPIGatewayTags = "tags"
+	rootSESEmail       = "email"
+)
+
+// foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…)
+// and API Gateway execute-api hosts.
+var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.`)
+
+// foreignRequest reports whether a registry-shaped request on a non-registry
+// Host belongs to another service (see Matches).
+func foreignRequest(r *http.Request, rt route) bool {
+	if svc := awsquery.CredentialScopeService(r.Header.Get("Authorization")); svc != "" && svc != iamServiceName {
+		return true
+	}
+
+	host := strings.ToLower(r.Host)
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+
+	if foreignHostPattern.MatchString(host) {
+		return true
+	}
+
+	first, _, _ := strings.Cut(rt.name, "/")
+
+	return foreignRoots[first]
 }
 
 // ServeHTTP dispatches a registry v2 request by resource kind.

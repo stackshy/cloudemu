@@ -370,7 +370,11 @@ cross-repository-mount uploads, manifests by tag or digest (Docker and OCI media
 types, image indexes / multi-arch), `tags/list` with `n`/`last` paging, ranged
 blob reads and `DELETE` of a manifest are supported. A request addressed to
 `<account>.dkr.ecr.<region>.amazonaws.com` is served by that region; a
-`localhost` request uses the default region. Layer bytes are kept in memory and
+`localhost` request uses the default region. On the shared `localhost`
+endpoint, repository names whose first path component is `apis`, `tags` or
+`email` belong to API Gateway v2 and SES v2 paths; reach such a repository
+through the registry host instead. Abandoned upload sessions expire after 7
+days. Layer bytes are kept in memory and
 are included in a snapshot only with assets. Under `--enforce-auth` registry
 requests are refused with a 401 (docker's Basic credential is not yet
 verified).

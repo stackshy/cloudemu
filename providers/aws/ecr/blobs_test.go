@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -108,12 +109,12 @@ func TestLayerUploadErrors(t *testing.T) {
 	require.NoError(t, m.CancelLayerUpload(ctx, "app", id2))
 	requireException(t, m.CancelLayerUpload(ctx, "app", id2), excUploadNotFound)
 
-	// Completing into a repository deleted mid-upload fails cleanly.
+	// A repository deleted mid-upload ends its sessions.
 	id3, err := m.StartLayerUpload(ctx, "other")
 	require.NoError(t, err)
 	require.NoError(t, m.DeleteRepository(ctx, "other", true))
 	_, err = m.CompleteLayerUpload(ctx, "other", id3, layerDigest(nil), nil)
-	requireException(t, err, excRepositoryNotFound)
+	requireException(t, err, excUploadNotFound)
 }
 
 func TestBlobStoreAndMount(t *testing.T) {
@@ -314,4 +315,76 @@ func TestConcurrentLayerUploads(t *testing.T) {
 	for err := range errs {
 		t.Error(err)
 	}
+}
+
+// TestUploadSessionsEndWithTheirRepository checks a session opened before a
+// repository was deleted (or before a restore) cannot complete into a new
+// repository of the same name.
+func TestUploadSessionsEndWithTheirRepository(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	createTestRepo(t, m, "app")
+	createTestRepo(t, m, "keep")
+
+	id, err := m.StartLayerUpload(ctx, "app")
+	require.NoError(t, err)
+
+	other, err := m.StartLayerUpload(ctx, "keep")
+	require.NoError(t, err)
+
+	require.NoError(t, m.DeleteRepository(ctx, "app", true))
+	createTestRepo(t, m, "app")
+
+	_, err = m.CompleteLayerUpload(ctx, "app", id, layerDigest(nil), nil)
+	requireException(t, err, excUploadNotFound)
+
+	// Another repository's session is untouched by the delete.
+	_, err = m.LayerUploadStatus(ctx, "keep", other)
+	require.NoError(t, err)
+
+	snap, err := m.Snapshot(ctx, false)
+	require.NoError(t, err)
+	require.NoError(t, m.Restore(ctx, snap))
+
+	_, err = m.LayerUploadStatus(ctx, "keep", other)
+	requireException(t, err, excUploadNotFound)
+}
+
+// TestUploadSessionsExpire checks a session expires uploadSessionTTL after it
+// started, for every operation on it, and that expired sessions are purged.
+func TestUploadSessionsExpire(t *testing.T) {
+	ctx := context.Background()
+	m, fc := newTestMock()
+	createTestRepo(t, m, "app")
+
+	ids := make([]string, 4)
+	for i := range ids {
+		id, err := m.StartLayerUpload(ctx, "app")
+		require.NoError(t, err)
+
+		ids[i] = id
+	}
+
+	fc.Advance(uploadSessionTTL - time.Second)
+
+	_, err := m.UploadLayerPart(ctx, "app", ids[0], noRangeStart, []byte("x"))
+	require.NoError(t, err, "a session is alive just before its TTL")
+
+	fc.Advance(time.Second)
+
+	_, err = m.UploadLayerPart(ctx, "app", ids[0], noRangeStart, []byte("y"))
+	requireException(t, err, excUploadNotFound)
+	_, err = m.LayerUploadStatus(ctx, "app", ids[1])
+	requireException(t, err, excUploadNotFound)
+	_, err = m.CompleteLayerUpload(ctx, "app", ids[2], layerDigest(nil), nil)
+	requireException(t, err, excUploadNotFound)
+	requireException(t, m.CancelLayerUpload(ctx, "app", ids[3]), excUploadNotFound)
+
+	// Starting a new session purges every expired one.
+	fresh, err := m.StartLayerUpload(ctx, "app")
+	require.NoError(t, err)
+	assert.Equal(t, 1, m.uploads.Len())
+
+	_, err = m.LayerUploadStatus(ctx, "app", fresh)
+	require.NoError(t, err)
 }

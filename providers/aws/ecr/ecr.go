@@ -306,6 +306,7 @@ func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) erro
 	}
 
 	m.repos.Delete(name)
+	m.dropUploads(name)
 
 	return nil
 }

@@ -283,7 +283,7 @@ func (d *DataPlane) serveTags(w http.ResponseWriter, r *http.Request, repo strin
 
 	images, err := d.reg.ListImages(r.Context(), repo)
 	if err != nil {
-		writeOCIError(w, http.StatusNotFound, codeNameUnknown, "repository "+strconv.Quote(repo)+" not found", nil)
+		writeBackendErr(w, err)
 		return
 	}
 

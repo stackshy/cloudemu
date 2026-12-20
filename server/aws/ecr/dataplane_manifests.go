@@ -235,6 +235,11 @@ func (d *DataPlane) checkReferences(w http.ResponseWriter, r *http.Request, repo
 		return true
 	}
 
+	if doc.Config == nil || doc.Config.Digest == "" {
+		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "image manifest has no config descriptor", nil)
+		return false
+	}
+
 	missing, err := d.reg.MissingBlobs(r.Context(), repo, blobDigests(doc))
 	if err != nil {
 		writeBackendErr(w, err)
@@ -269,11 +274,7 @@ func refuseReference(w http.ResponseWriter, err error, digest string) bool {
 // blobDigests returns the config and layer digests an image manifest needs in
 // the repository. Foreign layers (served from their own URLs) are skipped.
 func blobDigests(doc *manifestDoc) []string {
-	var out []string
-
-	if doc.Config != nil && doc.Config.Digest != "" {
-		out = append(out, doc.Config.Digest)
-	}
+	out := []string{doc.Config.Digest}
 
 	for _, l := range doc.Layers {
 		if len(l.URLs) == 0 {
@@ -315,8 +316,16 @@ func (d *DataPlane) deleteManifest(w http.ResponseWriter, r *http.Request, rt ro
 		return
 	}
 
+	// The repository and image were just found, so a NotFound here is the
+	// manifest disappearing under a concurrent delete.
 	if err := d.reg.DeleteImage(r.Context(), rt.name, rt.ref); err != nil {
-		writeOCIError(w, http.StatusNotFound, codeManifestUnknown, err.Error(), nil)
+		if cerrors.IsNotFound(err) {
+			writeOCIError(w, http.StatusNotFound, codeManifestUnknown, cerrors.Message(err), nil)
+			return
+		}
+
+		writeBackendErr(w, err)
+
 		return
 	}
 

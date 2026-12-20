@@ -23,12 +23,19 @@ import (
 // InvalidLayerPartException), so the v2 handler and any later JSON surface map
 // the same provider errors.
 
+// uploadSessionTTL is how long an upload session lives. Registries purge
+// abandoned uploads; the reference registry (distribution) does so after a
+// week. An expired session is BLOB_UPLOAD_UNKNOWN to the client, which then
+// restarts the upload.
+const uploadSessionTTL = 7 * 24 * time.Hour
+
 // noRangeStart is the start offset UploadLayerPart takes when the client sent
 // no Content-Range: the chunk is appended at the session's current offset.
 const noRangeStart = -1
 
 // uploadSession is one in-flight resumable blob upload. Its bytes are
-// accumulated in buf and hashed once, when the upload completes.
+// accumulated in buf and hashed once, when the upload completes. It expires
+// uploadSessionTTL after startedAt, and ends with its repository.
 type uploadSession struct {
 	repository string
 	buf        []byte
@@ -183,6 +190,8 @@ func (m *Mock) StartLayerUpload(_ context.Context, repository string) (string, e
 		return "", err
 	}
 
+	m.purgeExpiredUploads()
+
 	id := idgen.UUID()
 	m.uploads.Set(id, &uploadSession{repository: repository, startedAt: m.opts.Clock.Now()})
 
@@ -198,8 +207,10 @@ func (m *Mock) UploadLayerPart(_ context.Context, repository, uploadID string, s
 		perr   error
 	)
 
+	now := m.opts.Clock.Now()
+
 	found := m.uploads.Update(uploadID, func(s *uploadSession) *uploadSession {
-		if s.repository != repository {
+		if s.repository != repository || s.expired(now) {
 			perr = uploadNotFound(uploadID, repository)
 			return s
 		}
@@ -253,9 +264,9 @@ func (m *Mock) CompleteLayerUpload(ctx context.Context, repository, uploadID, di
 		return 0, uploadNotFound(uploadID, repository)
 	}
 
-	full := make([]byte, 0, len(buf)+len(data))
-	full = append(full, buf...)
-	full = append(full, data...)
+	// The session is gone, so its buffer is ours to extend in place rather
+	// than copy (a large layer would otherwise be held twice).
+	full := append(buf, data...) //nolint:gocritic // appendAssign: buf is no longer shared.
 
 	return m.PutBlob(ctx, repository, digest, full)
 }
@@ -265,9 +276,15 @@ func (m *Mock) CompleteLayerUpload(ctx context.Context, repository, uploadID, di
 // exists, including a session that belongs to another repository. The check and
 // the removal happen under one store lock, so a session is completed once.
 func (m *Mock) sessionBytes(repository, uploadID string, end bool) (buf []byte, ok bool) {
+	now := m.opts.Clock.Now()
+
 	m.uploads.UpdateOrDelete(uploadID, func(s *uploadSession) (*uploadSession, bool) {
 		if s.repository != repository {
 			return s, true
+		}
+
+		if s.expired(now) {
+			return s, false
 		}
 
 		buf, ok = s.buf, true
@@ -276,6 +293,34 @@ func (m *Mock) sessionBytes(repository, uploadID string, end bool) (buf []byte, 
 	})
 
 	return buf, ok
+}
+
+// expired reports whether the session has outlived uploadSessionTTL.
+func (s *uploadSession) expired(now time.Time) bool {
+	return now.Sub(s.startedAt) >= uploadSessionTTL
+}
+
+// purgeExpiredUploads drops every expired upload session.
+func (m *Mock) purgeExpiredUploads() {
+	now := m.opts.Clock.Now()
+
+	for id, s := range m.uploads.Filter(func(_ string, s *uploadSession) bool { return s.expired(now) }) {
+		m.uploads.UpdateOrDelete(id, func(cur *uploadSession) (*uploadSession, bool) { return cur, cur != s })
+	}
+}
+
+// dropUploads ends every upload session of repository, or of every repository
+// when repository is "". A session belongs to the repository that opened it, so
+// it must not outlive a delete and complete into a re-created repository of
+// the same name.
+func (m *Mock) dropUploads(repository string) {
+	stale := m.uploads.Filter(func(_ string, s *uploadSession) bool {
+		return repository == "" || s.repository == repository
+	})
+
+	for id := range stale {
+		m.uploads.Delete(id)
+	}
 }
 
 // checkLayerDigest reports InvalidLayerException unless digest is the sha256
