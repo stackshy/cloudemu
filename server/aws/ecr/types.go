@@ -160,6 +160,17 @@ type batchGetImageResponse struct {
 	Failures []imageFailureJSON `json:"failures"`
 }
 
+type getDownloadURLForLayerRequest struct {
+	RegistryID     string `json:"registryId"`
+	RepositoryName string `json:"repositoryName"`
+	LayerDigest    string `json:"layerDigest"`
+}
+
+type getDownloadURLForLayerResponse struct {
+	DownloadURL string `json:"downloadUrl"`
+	LayerDigest string `json:"layerDigest"`
+}
+
 // epochSeconds converts an RFC3339 timestamp to Unix epoch seconds, the form
 // the AWS JSON protocol uses for timestamp fields. Returns 0 on parse failure.
 func epochSeconds(iso string) float64 {

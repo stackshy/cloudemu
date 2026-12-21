@@ -26,6 +26,7 @@ type ecrSnapshot struct {
 	PullThrough     map[string]*driver.PullThroughCacheRule `json:"pullThrough,omitempty"`
 	RegistryScan    *driver.RegistryScanningConfiguration   `json:"registryScan,omitempty"`
 	AccountSettings map[string]string                       `json:"accountSettings,omitempty"`
+	PresignKey      []byte                                  `json:"presignKey,omitempty"`
 }
 
 // repoSnapshot mirrors repoData, promoting its unexported settings and nested
@@ -68,6 +69,7 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 		RegistryPolicy: m.registryPolicy,
 		Replication:    m.replication,
 		RegistryScan:   m.registryScan,
+		PresignKey:     append([]byte(nil), m.presignKey...),
 	}
 
 	if len(m.pullThrough) > 0 {
@@ -156,6 +158,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	if snap.AccountSettings != nil {
 		m.accountSettings = snap.AccountSettings
+	}
+
+	if len(snap.PresignKey) > 0 {
+		m.presignKey = append([]byte(nil), snap.PresignKey...)
 	}
 
 	return nil

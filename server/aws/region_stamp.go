@@ -28,11 +28,16 @@ func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, b
 }
 
 // requestRegion is the region a request addresses: its SigV4 credential scope,
-// else the region of an ECR registry Host, else "" (the default region).
+// else the region of an ECR registry Host, else an ECR starport presigned
+// layer bucket path, else "" (the default region).
 func requestRegion(r *http.Request) string {
 	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
 		return region
 	}
 
-	return ecrsrv.RegistryHostRegion(r.Host)
+	if region := ecrsrv.RegistryHostRegion(r.Host); region != "" {
+		return region
+	}
+
+	return ecrsrv.StarportBucketRegion(r.URL.Path)
 }

@@ -22,6 +22,8 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
 const (
@@ -579,5 +581,140 @@ func TestRegistryV2TagsPagination(t *testing.T) {
 	second := r.do(t, http.MethodGet, "/v2/app/tags/list?n=2&last=b", nil, nil)
 	if string(bytes.TrimSpace(second.body)) != `{"name":"app","tags":["c"]}` || second.header.Get("Link") != "" {
 		t.Fatalf("page 2 = %s, Link %q", second.body, second.header.Get("Link"))
+	}
+}
+
+// doNoRedirect sends a single HTTP request without following 3xx redirects.
+func (r *registry) doNoRedirect(t *testing.T, method, path string, header map[string]string) reply {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, r.url+path, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+
+	client := &http.Client{
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	return reply{status: resp.StatusCode, header: resp.Header, body: data}
+}
+
+// TestRegistryV2BlobGETRedirectsToPresignedS3URL is a regression guard for
+// #1713: GET /v2/<name>/blobs/<digest> must answer 307 Temporary Redirect with
+// a time-limited, signed S3-style URL under prod-<region>-starport-layer-bucket,
+// HEAD must stay 200 OK, and following the Location without Authorization must
+// return the blob bytes while unsigned/tampered requests to the S3 path fail.
+func TestRegistryV2BlobGETRedirectsToPresignedS3URL(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "team/app", "")
+
+	layer := []byte("redirected-layer-payload-0123456789")
+	digest := r.pushMonolithic(t, "team/app", layer)
+
+	head := r.doNoRedirect(t, http.MethodHead, "/v2/team/app/blobs/"+digest, nil)
+	wantStatus(t, "HEAD blob", head, http.StatusOK)
+
+	if head.header.Get("Content-Length") != fmt.Sprint(len(layer)) {
+		t.Fatalf("HEAD Content-Length = %q, want %d", head.header.Get("Content-Length"), len(layer))
+	}
+
+	redir := r.doNoRedirect(t, http.MethodGet, "/v2/team/app/blobs/"+digest, map[string]string{
+		"Authorization": "Basic QVdTOmNsb3VkZW11",
+	})
+	wantStatus(t, "GET blob 307", redir, http.StatusTemporaryRedirect)
+
+	if got := redir.header.Get("Docker-Content-Digest"); got != digest {
+		t.Fatalf("307 Docker-Content-Digest = %q, want %q", got, digest)
+	}
+
+	loc := redir.header.Get("Location")
+	if !strings.Contains(loc, "/prod-us-east-1-starport-layer-bucket/") {
+		t.Fatalf("Location = %q, want prod-us-east-1-starport-layer-bucket path", loc)
+	}
+
+	for _, param := range []string{"X-Amz-Algorithm=AWS4-HMAC-SHA256", "X-Amz-Credential=", "X-Amz-Date=", "X-Amz-Expires=3600", "X-Amz-Signature="} {
+		if !strings.Contains(loc, param) {
+			t.Fatalf("Location %q missing %q", loc, param)
+		}
+	}
+
+	// Simulate docker/crane/oras stripping Authorization on redirect.
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, loc, nil)
+	if err != nil {
+		t.Fatalf("new presigned request: %v", err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET presigned: %v", err)
+	}
+	defer resp.Body.Close()
+
+	got, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK || !bytes.Equal(got, layer) {
+		t.Fatalf("presigned GET = %d %q, want 200 %q", resp.StatusCode, got, layer)
+	}
+
+	// An unsigned read of the starport path without a signature is refused.
+	barePath := loc[:strings.IndexByte(loc, '?')]
+	unsigned := r.doNoRedirect(t, http.MethodGet, strings.TrimPrefix(barePath, r.url), nil)
+	wantStatus(t, "unsigned starport path", unsigned, http.StatusForbidden)
+
+	// Tampered signature and unsupported methods on the starport path fail.
+	tampered := r.doNoRedirect(t, http.MethodGet, strings.TrimPrefix(loc, r.url)+"00", nil)
+	wantStatus(t, "tampered signature", tampered, http.StatusForbidden)
+
+	putStarport := r.doNoRedirect(t, http.MethodPut, strings.TrimPrefix(loc, r.url), nil)
+	wantStatus(t, "PUT starport path", putStarport, http.StatusMethodNotAllowed)
+}
+
+// TestRegistryV2BlobDirectOption checks WithBlobRedirect(false) serves 200
+// directly without redirecting, for callers that opt out of 307 redirects.
+func TestRegistryV2BlobDirectOption(t *testing.T) {
+	cloud := cloudemu.NewAWS(config.WithClock(config.NewFakeClock(registryNow)))
+	dp, ok := ecr.NewDataPlane(cloud.ECR, ecr.WithBlobRedirect(false))
+	if !ok {
+		t.Fatal("NewDataPlane = false")
+	}
+
+	srv := awsserver.New(awsserver.Drivers{ECR: cloud.ECR})
+	// Register direct DataPlane ahead of the default server in a standalone server.
+	_ = srv
+
+	ts := httptest.NewServer(dp)
+	t.Cleanup(ts.Close)
+
+	if _, err := cloud.ECR.CreateRepository(context.Background(), crdriver.RepositoryConfig{Name: "direct"}); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	payload := []byte("direct-blob-bytes")
+	digest := digestOf(payload)
+	if _, err := cloud.ECR.PutBlob(context.Background(), "direct", digest, payload); err != nil {
+		t.Fatalf("PutBlob: %v", err)
+	}
+
+	r := &registry{url: ts.URL}
+	direct := r.doNoRedirect(t, http.MethodGet, "/v2/direct/blobs/"+digest, nil)
+	wantStatus(t, "direct GET blob", direct, http.StatusOK)
+
+	if direct.header.Get("Location") != "" || !bytes.Equal(direct.body, payload) {
+		t.Fatalf("direct GET = loc %q body %q, want empty loc and %q", direct.header.Get("Location"), direct.body, payload)
 	}
 }

@@ -174,6 +174,52 @@ func TestRegistryHostRegion(t *testing.T) {
 	}
 }
 
+// TestStarportBucketRegionAndPublicRequest checks starport bucket routing and
+// PublicRequest boundaries under --enforce-auth.
+func TestStarportBucketRegionAndPublicRequest(t *testing.T) {
+	dp := newDataPlane(t)
+
+	for path, want := range map[string]string{
+		"/prod-us-east-1-starport-layer-bucket/000000000000/app/blobs/sha256:abc": "us-east-1",
+		"/prod-eu-west-2-starport-layer-bucket/000000000000/a/b/blobs/sha256:abc": "eu-west-2",
+		"/prod--starport-layer-bucket/x":                                          "",
+		"/mybucket/key":                                                           "",
+		"/v2/app/blobs/sha256:abc":                                                "",
+	} {
+		if got := ecr.StarportBucketRegion(path); got != want {
+			t.Errorf("StarportBucketRegion(%q) = %q, want %q", path, got, want)
+		}
+	}
+
+	signedPath := "/prod-us-east-1-starport-layer-bucket/000000000000/app/blobs/sha256:" + strings.Repeat("a", 64) + "?X-Amz-Signature=deadbeef"
+	barePath := "/prod-us-east-1-starport-layer-bucket/000000000000/app/blobs/sha256:" + strings.Repeat("a", 64)
+
+	cases := []struct {
+		name, method, target, host string
+		wantMatch, wantPublic      bool
+	}{
+		{"signed starport GET", http.MethodGet, signedPath, "localhost:4566", true, true},
+		{"signed starport HEAD", http.MethodHead, signedPath, "localhost:4566", true, true},
+		{"signed starport PUT", http.MethodPut, signedPath, "localhost:4566", true, false},
+		{"unsigned starport GET", http.MethodGet, barePath, "localhost:4566", true, false},
+		{"S3 virtual host starport path", http.MethodGet, signedPath, "mybucket.s3.localhost:4566", false, false},
+		{"registry v2 blob GET stays private", http.MethodGet, "/v2/app/blobs/sha256:" + strings.Repeat("a", 64), "localhost:4566", true, false},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(tc.method, tc.target, nil)
+		req.Host = tc.host
+
+		if got := dp.Matches(req); got != tc.wantMatch {
+			t.Errorf("%s: Matches = %v, want %v", tc.name, got, tc.wantMatch)
+		}
+
+		if got := dp.PublicRequest(req); got != tc.wantPublic {
+			t.Errorf("%s: PublicRequest = %v, want %v", tc.name, got, tc.wantPublic)
+		}
+	}
+}
+
 // TestDataPlaneOperationName checks the ECR action each registry request is
 // logged (CloudTrail) and governed (IAM) as.
 func TestDataPlaneOperationName(t *testing.T) {
