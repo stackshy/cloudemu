@@ -106,3 +106,28 @@ func decodeIAMEtagVersion(etag string) (uint64, bool) {
 
 	return 0, false
 }
+
+// defaultBucketIAMPolicy renders the policy a new bucket carries before any
+// setIamPolicy call, as real GCS reports it.
+func defaultBucketIAMPolicy(bucket, project string) ([]byte, error) {
+	type binding struct {
+		Role    string   `json:"role"`
+		Members []string `json:"members"`
+	}
+
+	editorsOwners := []string{"projectEditor:" + project, "projectOwner:" + project}
+	viewers := []string{"projectViewer:" + project}
+
+	return json.Marshal(map[string]any{
+		"kind":       "storage#policy",
+		"resourceId": "projects/_/buckets/" + bucket,
+		"version":    1,
+		"bindings": []binding{
+			{Role: "roles/storage.legacyBucketOwner", Members: editorsOwners},
+			{Role: "roles/storage.legacyBucketReader", Members: viewers},
+			{Role: "roles/storage.legacyObjectOwner", Members: editorsOwners},
+			{Role: "roles/storage.legacyObjectReader", Members: viewers},
+		},
+		"etag": encodeIAMEtag(iamEtagInitialVersion),
+	})
+}
