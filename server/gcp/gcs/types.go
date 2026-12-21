@@ -98,7 +98,7 @@ type uniformBucketLevelAccess struct {
 
 type bucketsListResponse struct {
 	Kind          string           `json:"kind"`
-	Items         []bucketResource `json:"items"`
+	Items         []bucketResource `json:"items,omitempty"`
 	NextPageToken string           `json:"nextPageToken,omitempty"`
 }
 
@@ -142,7 +142,7 @@ type objectResource struct {
 
 type objectsListResponse struct {
 	Kind          string           `json:"kind"`
-	Items         []objectResource `json:"items"`
+	Items         []objectResource `json:"items,omitempty"`
 	Prefixes      []string         `json:"prefixes,omitempty"`
 	NextPageToken string           `json:"nextPageToken,omitempty"`
 }

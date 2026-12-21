@@ -1290,6 +1290,10 @@ type GCSObjectUpdate struct {
 	// eventBasedHold (true→false) resets the object's retention clock.
 	TemporaryHold  *bool
 	EventBasedHold *bool
+	// Replace selects Objects: update (PUT) semantics: every mutable property the
+	// request omits is cleared instead of left unchanged, and Metadata replaces
+	// the stored map. ContentType is kept when omitted.
+	Replace bool
 }
 
 // GCSObjectAttrs carries the object system properties settable at INSERT time
