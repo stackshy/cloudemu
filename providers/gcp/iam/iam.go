@@ -16,10 +16,17 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-const timeFormat = "2006-01-02T15:04:05Z"
+const (
+	timeFormat = "2006-01-02T15:04:05Z"
+
+	keyStatusActive = "Active"
+)
 
 // Compile-time check that Mock implements driver.IAM.
 var _ driver.IAM = (*Mock)(nil)
+
+// Compile-time check that Mock can store caller-minted key material.
+var _ driver.AccessKeyImporter = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the GCP IAM service.
 type Mock struct {
@@ -978,7 +985,7 @@ func (m *Mock) CreateAccessKey(
 		AccessKeyID:     keyID,
 		SecretAccessKey: secret,
 		UserName:        cfg.UserName,
-		Status:          "Active",
+		Status:          keyStatusActive,
 		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
 	}
 	m.accessKeys.Set(keyID, ak)
@@ -986,6 +993,31 @@ func (m *Mock) CreateAccessKey(
 	info := toAccessKeyInfo(ak)
 
 	return &info, nil
+}
+
+// ImportAccessKey registers an Active service account key with a caller-chosen
+// id and secret. The wire handler uses it to store the private key it minted,
+// so the key material lives in (and is persisted with) the driver.
+func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretAccessKey string) error {
+	if accessKeyID == "" || secretAccessKey == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "access key id and secret are required")
+	}
+
+	if !m.users.Has(userName) {
+		return cerrors.Newf(cerrors.NotFound, "service account %q not found", userName)
+	}
+
+	if !m.accessKeys.SetIfAbsent(accessKeyID, &accessKeyData{
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		UserName:        userName,
+		Status:          keyStatusActive,
+		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
+	}) {
+		return cerrors.Newf(cerrors.AlreadyExists, "access key %q already exists", accessKeyID)
+	}
+
+	return nil
 }
 
 // DeleteAccessKey deletes a service account key.

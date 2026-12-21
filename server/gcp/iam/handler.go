@@ -28,7 +28,7 @@
 //   - Driver Roles back custom Roles (the SA-style Permissions list is
 //     stashed in AssumeRolePolicyDoc as JSON).
 //   - Driver AccessKeys back SA Keys (AccessKey.UserName == SA email,
-//     AccessKeyID == key id).
+//     AccessKeyID == key id, AccessKey secret == the PEM RSA private key).
 //
 // Resource-level IAM policy bindings (getIamPolicy / setIamPolicy on
 // projects, buckets, etc.) are out of scope, those live on individual
@@ -41,6 +41,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -62,7 +63,8 @@ const (
 // email / role id / key id. The driver hard-deletes, so undelete is served
 // from these local tombstones.
 type Handler struct {
-	iam iamdriver.IAM
+	iam    iamdriver.IAM
+	tokens *gcpauth.Store
 
 	mu            sync.RWMutex
 	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
@@ -89,8 +91,8 @@ type deletedRole struct {
 }
 
 // New returns an IAM handler backed by drv.
-func New(drv iamdriver.IAM) *Handler {
-	return &Handler{
+func New(drv iamdriver.IAM, opts ...Option) *Handler {
+	h := &Handler{
 		iam:           drv,
 		saPolicy:      make(map[string]*iamPolicy),
 		policyVersion: make(map[string]int),
@@ -99,6 +101,12 @@ func New(drv iamdriver.IAM) *Handler {
 		deletedSA:     make(map[string]*deletedSA),
 		deletedRole:   make(map[string]*deletedRole),
 	}
+
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
 // Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]

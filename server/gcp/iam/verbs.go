@@ -17,6 +17,11 @@ const (
 	disableVerb = "disable"
 	enableVerb  = "enable"
 
+	generateTokenVerb = "generateAccessToken"
+
+	// maxTokenLifetime is the longest lifetime generateAccessToken grants.
+	maxTokenLifetime = time.Hour
+
 	// keyDisableReasonUserInitiated mirrors the real GCP enum value stamped on
 	// a key disabled via the disable() method (as opposed to automatic
 	// rotation-driven disablement, which cloudemu does not model).
@@ -54,6 +59,13 @@ func (h *Handler) routeSAVerb(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
+	// generateAccessToken answers a missing account with 403, not 404.
+	if rt.verb == generateTokenVerb {
+		h.generateAccessToken(w, r, rt.name)
+
+		return
+	}
+
 	// Confirm the SA exists (all remaining verbs act on an existing account).
 	if _, err := h.iam.GetUser(r.Context(), rt.name); err != nil {
 		writeCErr(w, err)
@@ -77,8 +89,6 @@ func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *rou
 		h.signBlob(w, r, rt.name)
 	case "signJwt":
 		h.signJwt(w, r, rt.name)
-	case "generateAccessToken":
-		h.generateAccessToken(w, r)
 	case enableVerb:
 		h.setDisabled(w, rt.name, false)
 	case disableVerb:
@@ -334,20 +344,75 @@ func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
 	})
 }
 
-func (*Handler) generateAccessToken(w http.ResponseWriter, r *http.Request) {
+// generateAccessToken mints a real emulator access token for the service
+// account, like iamcredentials.googleapis.com: scope is required, lifetime
+// defaults to and may not exceed 3600s, a missing account is a 403 and a
+// disabled one a 400.
+func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, email string) {
 	var body struct {
 		Scope    []string `json:"scope"`
 		Lifetime string   `json:"lifetime"`
 	}
 
-	_ = decodeJSON(w, r, &body) // request fields are optional for the stub
+	if !decodeJSON(w, r, &body) {
+		return
+	}
 
-	expire := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	lifetime, ok := parseTokenLifetime(body.Lifetime)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid lifetime: the maximum is 3600s, with the default 3600s.")
+
+		return
+	}
+
+	if len(body.Scope) == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request contains an invalid argument.")
+		return
+	}
+
+	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
+		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
+			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
+
+		return
+	}
+
+	if h.isDisabled(email) {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Service account "+email+" is disabled.")
+		return
+	}
+
+	if h.tokens == nil {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "access token issuing is not configured")
+		return
+	}
+
+	token, expires, err := h.tokens.Issue(email, lifetime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not issue a token")
+		return
+	}
 
 	writeJSON(w, map[string]string{
-		"accessToken": "ya29.emulated-" + strconv.FormatInt(int64(len(body.Scope)), 10),
-		"expireTime":  expire,
+		"accessToken": token,
+		"expireTime":  expires.UTC().Format(time.RFC3339),
 	})
+}
+
+// parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting
+// to and capped at an hour. ok is false for an unparsable or too-long value.
+func parseTokenLifetime(raw string) (time.Duration, bool) {
+	if raw == "" {
+		return maxTokenLifetime, true
+	}
+
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 || d > maxTokenLifetime {
+		return 0, false
+	}
+
+	return d, true
 }
 
 func (h *Handler) setDisabled(w http.ResponseWriter, email string, disabled bool) {
