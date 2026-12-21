@@ -27,6 +27,7 @@ type gceSnapshot struct {
 	KeyPairs      json.RawMessage              `json:"keyPairs,omitempty"`
 	Migs          json.RawMessage              `json:"migs,omitempty"`
 	InstTemplates json.RawMessage              `json:"instanceTemplates,omitempty"`
+	ProjectConfig json.RawMessage              `json:"projectSettings,omitempty"`
 	ASGs          map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	Counters      countersSnapshot             `json:"counters"`
 }
@@ -111,6 +112,7 @@ func (m *Mock) snapshotStores(snap *gceSnapshot) error {
 		{&snap.KeyPairs, m.keyPairs.Snapshot},
 		{&snap.Migs, m.migs.Snapshot},
 		{&snap.InstTemplates, m.instTemplates.Snapshot},
+		{&snap.ProjectConfig, m.projectSettings.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -202,6 +204,7 @@ func (m *Mock) restoreStores(snap *gceSnapshot) error {
 		{snap.KeyPairs, m.keyPairs.LoadSnapshot},
 		{snap.Migs, m.migs.LoadSnapshot},
 		{snap.InstTemplates, m.instTemplates.LoadSnapshot},
+		{snap.ProjectConfig, m.projectSettings.LoadSnapshot},
 	}
 
 	for _, l := range loads {
