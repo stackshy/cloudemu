@@ -56,12 +56,6 @@ func validateContainers(path string, cs []driver.Container) error {
 // maxTaskCount is Cloud Run's limit on tasks per execution.
 const maxTaskCount = 10000
 
-// boundedTaskCount clamps a task count to [0, maxTaskCount] before it sizes an
-// allocation; inputs are validated earlier, so this only guards internal paths.
-func boundedTaskCount(n int) int {
-	return min(max(n, 0), maxTaskCount)
-}
-
 func validateJobConfig(cfg *driver.JobConfig) error {
 	if cfg.TaskCount < 0 {
 		return cerrors.Newf(cerrors.InvalidArgument, "template.taskCount: must not be negative, got %d.", cfg.TaskCount)
