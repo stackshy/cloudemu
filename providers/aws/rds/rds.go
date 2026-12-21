@@ -136,6 +136,13 @@ type Mock struct {
 	sampleMu   sync.Mutex
 	lastSample map[string]time.Time
 
+	// pendingModSchedule holds window apply timestamps for deferred PendingModifiedValues.
+	// pendingMaint holds AWS-scheduled PendingMaintenanceActions (separate from user modifications).
+	// pendingPasswords holds deferred master passwords (never exposed on PendingModifiedValues).
+	pendingModSchedule map[string]*pendingModEntry
+	pendingMaint       map[string]*pendingMaintenanceEntry
+	pendingPasswords   map[string]string
+
 	opts           *config.Options
 	subnetResolver SubnetResolver
 	monitoring     mondriver.Monitoring
@@ -159,6 +166,9 @@ func New(opts *config.Options) *Mock {
 		clusterCreds:       map[string]clusterCred{},
 		groupTags:          map[string]map[string]string{},
 		rootPasswords:      map[string]string{},
+		pendingModSchedule: map[string]*pendingModEntry{},
+		pendingMaint:       map[string]*pendingMaintenanceEntry{},
+		pendingPasswords:   map[string]string{},
 		instSettle:         settle.NewSet(),
 		snapSettle:         settle.NewSet(),
 		lastSample:         map[string]time.Time{},
@@ -329,6 +339,7 @@ func cloneInstance(in rdsdriver.Instance) rdsdriver.Instance {
 	in.Tags = copyTags(in.Tags)
 	in.VPCSecurityGroups = cloneSlice(in.VPCSecurityGroups)
 	in.ReadReplicaTargets = cloneSlice(in.ReadReplicaTargets)
+	in.PendingModifiedValues = clonePendingModifiedValues(in.PendingModifiedValues)
 
 	return in
 }
@@ -340,6 +351,7 @@ func cloneCluster(c rdsdriver.Cluster) rdsdriver.Cluster {
 	c.VPCSecurityGroups = cloneSlice(c.VPCSecurityGroups)
 	c.AvailabilityZones = cloneSlice(c.AvailabilityZones)
 	c.AssociatedRoles = cloneSlice(c.AssociatedRoles)
+	c.PendingModifiedValues = cloneClusterPendingModifiedValues(c.PendingModifiedValues)
 
 	return c
 }
@@ -386,11 +398,19 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
+	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
+		return nil, err
+	}
+
 	if err := validateEngine(cfg.Engine); err != nil {
 		return nil, err
 	}
 
 	if err := validateInstanceClass(cfg.InstanceClass); err != nil {
+		return nil, err
+	}
+
+	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
 		return nil, err
 	}
 
@@ -757,26 +777,18 @@ func (m *Mock) ModifyInstance(
 		return nil, err
 	}
 
-	// ApplyImmediately (default false) governs the deferrable resize/version/
-	// password/storage changes. When set they take effect now and clear any
-	// pending changes; otherwise they are recorded in PendingModifiedValues and
-	// the instance keeps its current values until the maintenance window.
-	if input.ApplyImmediately {
-		// Rotate the master password on the backing engine so the new credential
-		// actually authenticates.
-		if err := m.rotateEnginePassword(ctx, &inst, input.MasterUserPassword); err != nil {
-			return nil, err
-		}
+	if err := validateMaintenanceWindow(input.PreferredMaintenanceWindow); err != nil {
+		return nil, err
+	}
 
-		applyDeferrableMods(&inst, &input)
-		inst.PendingModifiedValues = nil
-	} else {
-		inst.PendingModifiedValues = pendingModifiedValues(&inst, &input)
+	if err := m.applyModifyInstanceDeferrableLocked(ctx, &inst, &input); err != nil {
+		return nil, err
 	}
 
 	// Parameter/option groups, tags, backup/maintenance windows and deletion
 	// protection always apply immediately in real RDS, regardless of the flag.
 	applyImmediateMods(&inst, &input)
+	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
 
 	// A rename re-keys the store and rewrites the ARN + any replica references.
 	// Apply the scalar changes first so the renamed row carries them.
@@ -784,6 +796,9 @@ func (m *Mock) ModifyInstance(
 		renamed, err := m.renameInstance(id, input.NewInstanceID, inst)
 		if err == nil {
 			m.recordModifyEvents(ctx, &before, renamed, &input)
+			out := cloneInstance(*renamed)
+
+			return &out, nil
 		}
 
 		return renamed, err
@@ -792,9 +807,53 @@ func (m *Mock) ModifyInstance(
 	m.instances.Set(id, inst)
 	m.recordModifyEvents(ctx, &before, &inst, &input)
 
-	out := inst
+	out := cloneInstance(inst)
 
 	return &out, nil
+}
+
+// applyModifyInstanceDeferrableLocked applies deferrable changes now when
+// ApplyImmediately is true (including any previously queued pending values),
+// or merges them into PendingModifiedValues when ApplyImmediately is false.
+func (m *Mock) applyModifyInstanceDeferrableLocked(
+	ctx context.Context, inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+) error {
+	if input.ApplyImmediately {
+		if inst.PendingModifiedValues != nil {
+			if err := m.applyPendingInstanceLocked(ctx, inst); err != nil {
+				return err
+			}
+		}
+
+		if err := m.rotateEnginePassword(ctx, inst, input.MasterUserPassword); err != nil {
+			return err
+		}
+
+		applyDeferrableMods(inst, input)
+		inst.PendingModifiedValues = nil
+		m.clearPendingModScheduleLocked(inst.ARN)
+
+		return nil
+	}
+
+	inst.PendingModifiedValues = mergeInstancePendingModifiedValues(inst.PendingModifiedValues, inst, input)
+
+	if input.MasterUserPassword != "" {
+		m.pendingPasswords[inst.ARN] = input.MasterUserPassword
+	}
+
+	return nil
+}
+
+func (m *Mock) syncInstancePendingMaintLocked(inst *rdsdriver.Instance, windowChanged bool) {
+	if inst.PendingModifiedValues == nil {
+		m.clearPendingModScheduleLocked(inst.ARN)
+		return
+	}
+
+	m.schedulePendingModLocked(
+		inst.ARN, inst.ID, maintKindInstance, inst.PreferredMaintenanceWindow, windowChanged,
+	)
 }
 
 // validateInstanceVersion applies the engine-version change rules. A member of
@@ -893,33 +952,6 @@ func applyImmediateMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanc
 	}
 }
 
-// pendingModifiedValues computes the deferrable changes that differ from the
-// instance's current values, returning nil when nothing is pending. A pending
-// password change is recorded masked. The plaintext is never stored here.
-func pendingModifiedValues(
-	inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
-) *rdsdriver.PendingModifiedValues {
-	p := &rdsdriver.PendingModifiedValues{
-		InstanceClass:         pendingStr(inst.InstanceClass, input.InstanceClass),
-		AllocatedStorage:      pendingInt(inst.AllocatedStorage, input.AllocatedStorage),
-		EngineVersion:         pendingStr(inst.EngineVersion, input.EngineVersion),
-		BackupRetentionPeriod: pendingInt(inst.BackupRetentionPeriod, input.BackupRetentionPeriod),
-		MultiAZ:               pendingBool(inst.MultiAZ, input.MultiAZ),
-		Iops:                  pendingInt(inst.Iops, input.Iops),
-		StorageType:           pendingStr(inst.StorageType, input.StorageType),
-	}
-
-	if input.MasterUserPassword != "" {
-		p.MasterUserPassword = rdsdriver.MaskedPassword
-	}
-
-	if p.IsEmpty() {
-		return nil
-	}
-
-	return p
-}
-
 // pendingStr/pendingInt/pendingBool return the requested value only when it is
 // set and differs from the current one, so a no-op change is omitted from
 // PendingModifiedValues (matching real RDS).
@@ -961,11 +993,13 @@ func (m *Mock) renameInstance(oldID, newID string, inst rdsdriver.Instance) (*rd
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", newID)
 	}
 
+	oldARN := inst.ARN
 	inst.ID = newID
 	inst.ARN = instanceARN(arnRegion(inst.ARN, m.opts.Region), m.opts.AccountID, newID)
 
 	m.instances.Delete(oldID)
 	m.instances.Set(newID, inst)
+	m.movePendingMaintOnRenameLocked(oldARN, newID, inst.ARN)
 
 	if pw, ok := m.rootPasswords[oldID]; ok {
 		delete(m.rootPasswords, oldID)
@@ -996,6 +1030,29 @@ func (m *Mock) renameInstance(oldID, newID string, inst rdsdriver.Instance) (*rd
 	out := inst
 
 	return &out, nil
+}
+
+func (m *Mock) movePendingMaintOnRenameLocked(oldARN, newID, newARN string) {
+	if entry, ok := m.pendingModSchedule[oldARN]; ok {
+		delete(m.pendingModSchedule, oldARN)
+
+		entry.ResourceARN = newARN
+		entry.ResourceID = newID
+		m.pendingModSchedule[newARN] = entry
+	}
+
+	if entry, ok := m.pendingMaint[oldARN]; ok {
+		delete(m.pendingMaint, oldARN)
+
+		entry.ResourceARN = newARN
+		entry.ResourceID = newID
+		m.pendingMaint[newARN] = entry
+	}
+
+	if pw, ok := m.pendingPasswords[oldARN]; ok {
+		delete(m.pendingPasswords, oldARN)
+		m.pendingPasswords[newARN] = pw
+	}
 }
 
 // rotateEnginePassword re-runs the engine role upsert so a new master password
@@ -1064,6 +1121,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 
 	m.instances.Delete(id)
 	delete(m.rootPasswords, id)
+	m.clearPendingResourceLocked(inst.ARN)
 	m.instSettle.Clear(id)
 	m.recordEvent(ctx, evInstanceDeleted, id, inst.ARN)
 
@@ -1157,6 +1215,10 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
+	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1164,6 +1226,19 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "DB cluster %q already exists", cfg.ID)
 	}
 
+	cluster := m.buildCluster(ctx, cfg)
+
+	m.clusters.Set(cfg.ID, cluster)
+	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
+	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
+
+	out := cluster
+
+	return &out, nil
+}
+
+//nolint:gocritic // cfg matches the driver interface signature.
+func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rdsdriver.Cluster {
 	port := cfg.Port
 	if port == 0 {
 		port = defaultPortFor(cfg.Engine)
@@ -1205,7 +1280,8 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 	}
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
-	cluster := rdsdriver.Cluster{
+
+	return rdsdriver.Cluster{
 		ID:                               cfg.ID,
 		ARN:                              clusterARN(region, m.opts.AccountID, cfg.ID),
 		Engine:                           cfg.Engine,
@@ -1233,14 +1309,6 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		CreatedAt:                        m.opts.Clock.Now().UTC(),
 		Tags:                             copyTags(cfg.Tags),
 	}
-
-	m.clusters.Set(cfg.ID, cluster)
-	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
-	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
-
-	out := cluster
-
-	return &out, nil
 }
 
 // DescribeClusters returns all clusters if ids is empty, else only matching ones.
@@ -1274,21 +1342,12 @@ func (m *Mock) DescribeClusters(_ context.Context, ids []string) ([]rdsdriver.Cl
 	return out, nil
 }
 
-// applyClusterModify overlays the non-empty ModifyDBCluster fields onto the
-// stored cluster. Split out of ModifyCluster to keep that method's branching
-// under the cyclomatic-complexity limit.
+// applyClusterModify overlays the immediate ModifyDBCluster fields onto the
+// stored cluster. EngineVersion changes are handled separately so they respect
+// ApplyImmediately.
 //
 //nolint:gocritic // input matches the driver interface signature.
 func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstanceInput) {
-	if input.EngineVersion != "" {
-		if g := upgradedDefaultGroup(cluster.Engine, cluster.EngineVersion, input.EngineVersion,
-			cluster.DBClusterParameterGroupName); g != "" && input.DBClusterParameterGroupName == "" {
-			cluster.DBClusterParameterGroupName = g
-		}
-
-		cluster.EngineVersion = input.EngineVersion
-	}
-
 	if input.DBClusterParameterGroupName != "" {
 		cluster.DBClusterParameterGroupName = input.DBClusterParameterGroupName
 	}
@@ -1324,6 +1383,10 @@ func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstan
 func (m *Mock) ModifyCluster(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
+	if err := validateMaintenanceWindow(input.PreferredMaintenanceWindow); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1351,13 +1414,50 @@ func (m *Mock) ModifyCluster(
 	}
 
 	applyClusterModify(&cluster, input)
-	m.propagateClusterVersion(&cluster, oldVersion, input.EngineVersion)
+	m.applyModifyClusterVersionLocked(&cluster, oldVersion, &input)
 
 	m.clusters.Set(id, cluster)
 
-	out := cluster
+	out := cloneCluster(cluster)
 
 	return &out, nil
+}
+
+func (m *Mock) applyModifyClusterVersionLocked(
+	cluster *rdsdriver.Cluster, oldVersion string, input *rdsdriver.ModifyInstanceInput,
+) {
+	if input.ApplyImmediately {
+		target := input.EngineVersion
+		if target == "" && cluster.PendingModifiedValues != nil {
+			target = cluster.PendingModifiedValues.EngineVersion
+		}
+
+		if target != "" && target != oldVersion {
+			if g := upgradedDefaultGroup(cluster.Engine, oldVersion, target,
+				cluster.DBClusterParameterGroupName); g != "" && input.DBClusterParameterGroupName == "" {
+				cluster.DBClusterParameterGroupName = g
+			}
+
+			cluster.EngineVersion = target
+			m.propagateClusterVersion(cluster, oldVersion, target)
+		}
+
+		cluster.PendingModifiedValues = nil
+		m.clearPendingModScheduleLocked(cluster.ARN)
+
+		return
+	}
+
+	cluster.PendingModifiedValues = mergeClusterPendingModifiedValues(cluster.PendingModifiedValues, cluster, input)
+	if cluster.PendingModifiedValues == nil {
+		m.clearPendingModScheduleLocked(cluster.ARN)
+		return
+	}
+
+	m.schedulePendingModLocked(
+		cluster.ARN, cluster.ID, maintKindCluster, cluster.PreferredMaintenanceWindow,
+		input.PreferredMaintenanceWindow != "",
+	)
 }
 
 // propagateClusterVersion moves every member instance to the cluster's new
@@ -1426,6 +1526,7 @@ func (m *Mock) DeleteCluster(ctx context.Context, id string) error {
 
 	m.clusters.Delete(id)
 	delete(m.clusterCreds, id)
+	m.clearPendingResourceLocked(cluster.ARN)
 
 	return nil
 }

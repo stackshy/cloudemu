@@ -32,10 +32,13 @@ type rdsSnapshot struct {
 	ClusterEndpoints   json.RawMessage `json:"clusterEndpoints,omitempty"`
 	GlobalClusters     json.RawMessage `json:"globalClusters,omitempty"`
 
-	ClusterCreds  map[string]clusterCredSnapshot `json:"clusterCreds,omitempty"`
-	GroupTags     map[string]map[string]string   `json:"groupTags,omitempty"`
-	RootPasswords map[string]string              `json:"rootPasswords,omitempty"`
-	Events        []eventRecord                  `json:"events,omitempty"`
+	ClusterCreds     map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
+	GroupTags        map[string]map[string]string       `json:"groupTags,omitempty"`
+	RootPasswords    map[string]string                  `json:"rootPasswords,omitempty"`
+	PendingModSched  map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
+	PendingMaint     map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
+	PendingPasswords map[string]string                  `json:"pendingPasswords,omitempty"`
+	Events           []eventRecord                      `json:"events,omitempty"`
 }
 
 // clusterCredSnapshot is the exported form of clusterCred (whose fields are
@@ -106,9 +109,47 @@ func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
 
+	m.snapshotPendingStateLocked(snap)
+
 	m.events.mu.Lock()
 	snap.Events = append([]eventRecord(nil), m.events.log...)
 	m.events.mu.Unlock()
+}
+
+func (m *Mock) snapshotPendingStateLocked(snap *rdsSnapshot) {
+	if len(m.pendingModSchedule) > 0 {
+		pms := make(map[string]pendingModEntry, len(m.pendingModSchedule))
+
+		for k, v := range m.pendingModSchedule {
+			if v != nil {
+				pms[k] = *v
+			}
+		}
+
+		snap.PendingModSched = pms
+	}
+
+	if len(m.pendingMaint) > 0 {
+		pm := make(map[string]pendingMaintenanceEntry, len(m.pendingMaint))
+
+		for k, v := range m.pendingMaint {
+			if v != nil {
+				pm[k] = *v
+			}
+		}
+
+		snap.PendingMaint = pm
+	}
+
+	if len(m.pendingPasswords) > 0 {
+		pp := make(map[string]string, len(m.pendingPasswords))
+
+		for k, v := range m.pendingPasswords {
+			pp[k] = v
+		}
+
+		snap.PendingPasswords = pp
+	}
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -184,9 +225,45 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 		m.rootPasswords = snap.RootPasswords
 	}
 
+	m.restorePendingStateLocked(snap)
+
 	if snap.Events != nil {
 		m.events.mu.Lock()
 		m.events.log = append([]eventRecord(nil), snap.Events...)
 		m.events.mu.Unlock()
+	}
+}
+
+func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
+	if snap.PendingModSched != nil {
+		pms := make(map[string]*pendingModEntry, len(snap.PendingModSched))
+
+		for k := range snap.PendingModSched {
+			entry := snap.PendingModSched[k]
+			pms[k] = &entry
+		}
+
+		m.pendingModSchedule = pms
+	} else {
+		m.pendingModSchedule = map[string]*pendingModEntry{}
+	}
+
+	if snap.PendingMaint != nil {
+		pm := make(map[string]*pendingMaintenanceEntry, len(snap.PendingMaint))
+
+		for k := range snap.PendingMaint {
+			entry := snap.PendingMaint[k]
+			pm[k] = &entry
+		}
+
+		m.pendingMaint = pm
+	} else {
+		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
+	}
+
+	if snap.PendingPasswords != nil {
+		m.pendingPasswords = snap.PendingPasswords
+	} else {
+		m.pendingPasswords = map[string]string{}
 	}
 }

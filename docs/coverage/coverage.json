@@ -16491,6 +16491,18 @@
         ]
       },
       {
+        "name": "PendingMaintenanceActions",
+        "doc": "PendingMaintenanceActions is an optional capability implemented by",
+        "operations": [
+          {
+            "name": "ApplyPendingMaintenanceAction"
+          },
+          {
+            "name": "DescribePendingMaintenanceActions"
+          }
+        ]
+      },
+      {
         "name": "ReadReplicas",
         "doc": "ReadReplicas is an OPTIONAL capability for creating and promoting read",
         "operations": [

@@ -559,6 +559,7 @@ func (h *Handler) modifyDBCluster(w http.ResponseWriter, r *http.Request) {
 		BackupRetentionPeriod:       formInt(form.Get("BackupRetentionPeriod")),
 		PreferredBackupWindow:       form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
+		ApplyImmediately:            formBool(form.Get("ApplyImmediately")),
 		AllowMajorVersionUpgrade:    formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                        parseRDSTags(form),
 	}

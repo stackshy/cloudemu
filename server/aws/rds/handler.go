@@ -111,6 +111,8 @@ var rdsActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"RemoveFromGlobalCluster":            {},
 	"DescribeDBEngineVersions":           {},
 	"DescribeOrderableDBInstanceOptions": {},
+	"DescribePendingMaintenanceActions":  {},
+	"ApplyPendingMaintenanceAction":      {},
 	"AddTagsToResource":                  {},
 	"RemoveTagsFromResource":             {},
 	"ListTagsForResource":                {},
@@ -371,6 +373,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeDBEngineVersions(w, r)
 	case "DescribeOrderableDBInstanceOptions":
 		h.describeOrderableDBInstanceOptions(w, r)
+	case "DescribePendingMaintenanceActions":
+		h.describePendingMaintenanceActions(w, r)
+	case "ApplyPendingMaintenanceAction":
+		h.applyPendingMaintenanceAction(w, r)
 	case "AddTagsToResource":
 		h.addTagsToResource(w, r)
 	case "RemoveTagsFromResource":
