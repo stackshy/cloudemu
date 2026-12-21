@@ -418,6 +418,8 @@ func TestRequestedAudience(t *testing.T) {
 		{"https://127.0.0.1:4568/.default", "", "https://127.0.0.1:4568"},
 		{"https://graph.microsoft.com/User.Read", "", "https://graph.microsoft.com"},
 		{"api://11111111-2222-3333-4444-555555555555/.default", "", "api://11111111-2222-3333-4444-555555555555"},
+		{"2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default", "", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"},
+		{"", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"},
 		{"", "https://management.azure.com/", "https://management.azure.com/"},
 		{"https://storage.azure.com/.default", "https://vault.azure.net", "https://vault.azure.net"},
 		{"https://storage.azure.com", "", "https://storage.azure.com"},

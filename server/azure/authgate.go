@@ -203,14 +203,22 @@ func (c *azureClaims) principal() (authctx.AzurePrincipal, bool) {
 	}
 }
 
+// databricksResourceID is the global Microsoft Entra ID application ID for
+// Azure Databricks. Clients such as `az account get-access-token --resource`
+// and the Databricks SDKs request tokens with this bare GUID (or "<guid>/.default"
+// in v2 scopes, which the token endpoint strips to the bare GUID), so Entra
+// issues aud = databricksResourceID.
+// Doc: https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/entra-id-tokens
+const databricksResourceID = "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"
+
 // acceptedAudience reports whether any audience is an accepted Azure audience:
-// the ARM audience (with or without a trailing slash), a data-plane resource
-// audience under a known Azure host suffix (vault/storage/cognitiveservices/…),
-// or the emulator's own address. The last is what the emulator's token endpoint
-// writes into its tokens (the resource az login and azurerm ask for is the
-// emulator's ARM endpoint), so it is accepted when its host and port equal host,
-// the address the request arrived on. The set is intentionally permissive; a
-// foreign audience (e.g. an attacker's own resource) is still rejected.
+// the ARM/Graph/Databricks resource audiences (with or without a trailing slash),
+// a data-plane resource audience under a known Azure host suffix
+// (vault/storage/cognitiveservices/…), or the emulator's own address. The last
+// is what the emulator's token endpoint writes into its tokens when no resource
+// is requested, so it is accepted when its host and port equal host, the address
+// the request arrived on. Unknown GUIDs, api:// URIs, and foreign hosts remain
+// rejected.
 func acceptedAudience(auds []string, host string) bool {
 	ownHost := strings.ToLower(host)
 
@@ -219,6 +227,7 @@ func acceptedAudience(auds []string, host string) bool {
 		"https://management.core.windows.net": true,
 		"https://graph.microsoft.com":         true,
 		"https://graph.windows.net":           true,
+		databricksResourceID:                  true,
 	}
 
 	azureHostSuffixes := []string{

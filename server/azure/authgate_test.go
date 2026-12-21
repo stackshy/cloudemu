@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	azuredatabricks "github.com/stackshy/cloudemu/v2/providers/azure/databricks"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
 )
 
@@ -324,6 +325,11 @@ func TestAcceptedAudienceOwnHost(t *testing.T) {
 		{"foreign host", "https://evil.example.com/", "127.0.0.1:4568", false},
 		{"no request host", "https://127.0.0.1:4568/", "", false},
 		{"real ARM audience still accepted", "https://management.azure.com", "127.0.0.1:4568", true},
+		{"databricks resource GUID accepted", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "127.0.0.1:4568", true},
+		{"databricks resource GUID case-insensitive", "2FF814A6-3304-4AB8-85CB-CD0E6F879C1D", "127.0.0.1:4568", true},
+		{"random GUID rejected", "11111111-2222-3333-4444-555555555555", "127.0.0.1:4568", false},
+		{"api scheme databricks GUID rejected", "api://2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "127.0.0.1:4568", false},
+		{"unstripped databricks .default scope rejected", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default", "127.0.0.1:4568", false},
 	}
 
 	for _, c := range cases {
@@ -398,5 +404,86 @@ func TestAuthGateUnsupportedFlowUnauthenticated(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"error":"invalid_request"`) {
 		t.Fatalf("devicecode under EnforceAuth: status = %d, body %s; want 400 invalid_request", rec.Code, rec.Body.String())
+	}
+}
+
+// emulatorTokenForResource gets a v1 token (resource=...) from the server's
+// own OAuth2 token endpoint, matching `az account get-access-token --resource`.
+func emulatorTokenForResource(t *testing.T, srv http.Handler, host, resource string) string {
+	t.Helper()
+
+	form := url.Values{
+		"grant_type":    {"client_credentials"},
+		"client_id":     {"app-1"},
+		"client_secret": {"x"},
+		"resource":      {resource},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/11111111-1111-1111-1111-111111111111/oauth2/token",
+		strings.NewReader(form.Encode()))
+	req.Host = host
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("token endpoint status = %d, body %s", rec.Code, rec.Body.String())
+	}
+
+	var tok struct {
+		AccessToken string `json:"access_token"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &tok); err != nil || tok.AccessToken == "" {
+		t.Fatalf("decode token response %q: %v", rec.Body.String(), err)
+	}
+
+	return tok.AccessToken
+}
+
+// TestAuthGateAcceptsDatabricksResourceToken: under EnforceAuth, tokens issued
+// for the Azure Databricks first-party app ID (via v1 resource=... or v2
+// scope=.../.default) must reach GET /api/2.0/clusters/list with 200, while a
+// random GUID audience still returns 401.
+func TestAuthGateAcceptsDatabricksResourceToken(t *testing.T) {
+	srv := New(Drivers{
+		DatabricksDataPlane: azuredatabricks.New(config.NewOptions()),
+		EnforceAuth:         true,
+	})
+	host := "127.0.0.1:16000"
+
+	for _, tc := range []struct {
+		name  string
+		token string
+		want  int
+	}{
+		{
+			name:  "v1 resource=databricks GUID",
+			token: emulatorTokenForResource(t, srv, host, "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"),
+			want:  http.StatusOK,
+		},
+		{
+			name:  "v2 scope=databricks GUID/.default",
+			token: emulatorToken(t, srv, host, "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default"),
+			want:  http.StatusOK,
+		},
+		{
+			name:  "random GUID resource rejected",
+			token: emulatorTokenForResource(t, srv, host, "11111111-2222-3333-4444-555555555555"),
+			want:  http.StatusUnauthorized,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/2.0/clusters/list", nil)
+			req.Host = host
+			req.Header.Set("Authorization", "Bearer "+tc.token)
+
+			rec := httptest.NewRecorder()
+			srv.ServeHTTP(rec, req)
+
+			if rec.Code != tc.want {
+				t.Fatalf("GET /api/2.0/clusters/list (%s): status = %d, want %d; body: %s",
+					tc.name, rec.Code, tc.want, rec.Body.String())
+			}
+		})
 	}
 }
