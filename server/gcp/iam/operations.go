@@ -14,6 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -471,9 +472,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	// hints we don't honor. Accept either.
 	_ = drainBody(r)
 
-	k, err := h.iam.CreateAccessKey(r.Context(), iamdriver.AccessKeyConfig{
-		UserName: email,
-	})
+	k, privPEM, err := h.mintKey(r.Context(), email)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -481,7 +480,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 
 	// privateKeyData is the base64 credentials file, returned once at create.
 	// A freshly created key is never disabled.
-	keyFile := buildKeyFileData(project, email, k.AccessKeyID, k.SecretAccessKey)
+	keyFile := buildKeyFileData(project, email, k.AccessKeyID, privPEM, oauth.TokenURI(r))
 	writeJSON(w, toKeyJSON(project, email, k.AccessKeyID, keyFile, k.CreatedAt, false))
 }
 
@@ -670,22 +669,18 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 
 // buildKeyFileData returns the base64-encoded service-account credentials file
 // (JSON) that real GCP hands back exactly once, at key-create time. The private
-// key material is a synthetic placeholder (cloudemu never mints real RSA keys),
-// but the envelope is the standard google-credentials shape clients parse.
-func buildKeyFileData(project, email, keyID, secret string) string {
-	// Synthetic PEM body: cloudemu never mints real RSA keys.
-	pemBody := base64.StdEncoding.EncodeToString([]byte("cloudemu:" + secret))
-	pem := "-----BEGIN PRIVATE KEY-----\n" + pemBody + "\n-----END PRIVATE KEY-----\n"
-
-	keyFile := map[string]string{ //nolint:gosec // synthetic key file, no real credentials
+// key is the real RSA key the emulator minted, and token_uri points back at the
+// emulator's own token endpoint so Google client libraries authenticate against it.
+func buildKeyFileData(project, email, keyID, privateKeyPEM, tokenURI string) string {
+	keyFile := map[string]string{
 		"type":                        "service_account",
 		"project_id":                  project,
 		"private_key_id":              keyID,
-		"private_key":                 pem,
+		"private_key":                 privateKeyPEM,
 		"client_email":                email,
 		"client_id":                   saUniqueID(email),
 		"auth_uri":                    "https://accounts.google.com/o/oauth2/auth",
-		"token_uri":                   "https://oauth2.googleapis.com/token",
+		"token_uri":                   tokenURI,
 		"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 		"client_x509_cert_url":        "https://www.googleapis.com/robot/v1/metadata/x509/" + url.PathEscape(email),
 	}

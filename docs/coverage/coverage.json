@@ -15045,6 +15045,18 @@
     }
   },
   {
+    "service": "oauth",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "Token"
+      }
+    ],
+    "providers": {
+      "gcp": "OAuth"
+    }
+  },
+  {
     "service": "opensearch",
     "interface": "OpenSearch",
     "operations": [
