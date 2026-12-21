@@ -448,6 +448,11 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	// spec.nodeName is immutable once bound, for patches as for PUT.
 	if enforcePodNodeNameImmutable(w, cur, patched) {
 		return

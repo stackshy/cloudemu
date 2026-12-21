@@ -123,7 +123,7 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	// Mirror real apiserver: namespace in the URL wins over a stale body.
+	// A body namespace must match the URL (upstream rest.BeforeCreate).
 	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
 		return
 	}
@@ -295,6 +295,11 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 
 	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
+		return
+	}
+
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
 		return
 	}
 

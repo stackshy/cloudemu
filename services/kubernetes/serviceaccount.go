@@ -270,6 +270,11 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 
 	if isDryRun(r) {

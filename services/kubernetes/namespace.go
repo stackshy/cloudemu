@@ -237,6 +237,11 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, "", name, "") {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating namespace, so carry it (and uid/creation)

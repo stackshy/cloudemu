@@ -131,3 +131,80 @@ func TestURLIdentity_Update(t *testing.T) {
 	dep.Name = "other"
 	expect400(t, do(t, http.MethodPut, depColl+"/web", mustJSON(t, dep)), nameMismatchMsg, "PUT Deployment renamed")
 }
+
+func patchMerge(t *testing.T, url, body string) *http.Response {
+	t.Helper()
+
+	req, err := http.NewRequest(http.MethodPatch, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("new patch request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("patch: %v", err)
+	}
+
+	return resp
+}
+
+// TestURLIdentity_PatchSubresourcesPDB: a patch cannot rename or move an
+// object, and /status, /scale and PodDisruptionBudget writes check identity too.
+func TestURLIdentity_PatchSubresourcesPDB(t *testing.T) {
+	base, done := newFixture(t)
+	defer done()
+
+	cmColl := base + "/api/v1/namespaces/default/configmaps"
+	c := do(t, http.MethodPost, cmColl, mustJSON(t, cmBody("a", "")))
+	c.Body.Close()
+
+	expect400(t, patchMerge(t, cmColl+"/a", `{"metadata":{"name":"b"}}`), nameMismatchMsg, "merge patch renaming a ConfigMap")
+	expect400(t, patchMerge(t, cmColl+"/a", `{"metadata":{"namespace":"kube-system"}}`),
+		namespaceMismatchMsg, "merge patch moving a ConfigMap")
+
+	np := map[string]any{
+		"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy",
+		"metadata": map[string]any{"name": "np"},
+		"spec":     map[string]any{"podSelector": map[string]any{}},
+	}
+	npColl := base + "/apis/networking.k8s.io/v1/namespaces/default/networkpolicies"
+	n := do(t, http.MethodPost, npColl, mustJSON(t, np))
+	n.Body.Close()
+
+	expect400(t, patchMerge(t, npColl+"/np", `{"metadata":{"name":"other"}}`), nameMismatchMsg, "merge patch renaming a NetworkPolicy")
+
+	depColl := base + "/apis/apps/v1/namespaces/default/deployments"
+	d := do(t, http.MethodPost, depColl, mustJSON(t, makeDeployment("web", 1)))
+	d.Body.Close()
+
+	scale := map[string]any{
+		"apiVersion": "autoscaling/v1", "kind": "Scale",
+		"metadata": map[string]any{"name": "other"}, "spec": map[string]any{"replicas": 2},
+	}
+	expect400(t, do(t, http.MethodPut, depColl+"/web/scale", mustJSON(t, scale)), nameMismatchMsg, "PUT scale with another name")
+
+	other := makeDeployment("other", 1)
+	expect400(t, do(t, http.MethodPut, depColl+"/web/status", mustJSON(t, other)), nameMismatchMsg, "PUT status with another name")
+
+	pdbColl := base + "/apis/policy/v1/namespaces/default/poddisruptionbudgets"
+	pdb := func(name, namespace string) map[string]any {
+		meta := map[string]any{"name": name}
+		if namespace != "" {
+			meta["namespace"] = namespace
+		}
+
+		return map[string]any{
+			"apiVersion": "policy/v1", "kind": "PodDisruptionBudget", "metadata": meta,
+			"spec": map[string]any{"minAvailable": 1, "selector": map[string]any{"matchLabels": map[string]any{"app": "web"}}},
+		}
+	}
+
+	expect400(t, do(t, http.MethodPost, pdbColl, mustJSON(t, pdb("p", "kube-system"))), namespaceMismatchMsg, "POST PDB in another namespace")
+
+	p := do(t, http.MethodPost, pdbColl, mustJSON(t, pdb("p", "")))
+	p.Body.Close()
+
+	expect400(t, do(t, http.MethodPut, pdbColl+"/p", mustJSON(t, pdb("q", ""))), nameMismatchMsg, "PUT PDB renamed")
+}

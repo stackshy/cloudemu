@@ -329,6 +329,11 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP

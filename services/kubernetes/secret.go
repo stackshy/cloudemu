@@ -302,6 +302,11 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 
 	if isDryRun(r) {

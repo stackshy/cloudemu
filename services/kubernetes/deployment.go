@@ -312,6 +312,11 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	patched.Generation = generationFor(cur.Generation, &patched.Spec, &cur.Spec)
 

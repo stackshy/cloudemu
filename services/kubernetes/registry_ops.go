@@ -174,6 +174,10 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		if !readJSON(w, r, in) {
 			return
 		}
+
+		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
+			return
+		}
 		// Only the status stanza is persisted through /status.
 		status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
@@ -267,6 +271,10 @@ func (s *ClusterState) scaleReplicasFromRequest(w http.ResponseWriter, r *http.R
 	if r.Method == http.MethodPut {
 		in := &unstructured.Unstructured{}
 		if !readJSON(w, r, in) {
+			return 0, true
+		}
+
+		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), cur.GetName(), cur.GetNamespace()) {
 			return 0, true
 		}
 

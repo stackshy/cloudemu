@@ -530,6 +530,11 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.GetName(), patched.GetNamespace(), name, namespace) {
+		return
+	}
+
 	patched.SetDeletionTimestamp(prevDeletion)
 	patched.SetUID(prevUID)
 	patched.SetCreationTimestamp(prevCreation)
