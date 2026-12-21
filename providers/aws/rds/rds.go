@@ -403,7 +403,11 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
-	if err := validateWindowPair(cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow, true); err != nil {
+	if err := validateBackupRetentionPeriod(cfg.BackupRetentionPeriod); err != nil {
+		return nil, err
+	}
+
+	if err := validateWindowPair(cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow, cfg.ClusterID == ""); err != nil {
 		return nil, err
 	}
 
@@ -449,8 +453,17 @@ func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig
 	}
 
 	if cfg.ClusterID != "" {
-		if _, ok := m.clusters.Get(cfg.ClusterID); !ok {
+		cluster, ok := m.clusters.Get(cfg.ClusterID)
+		if !ok {
 			return rdsdriver.Instance{}, createPlan{}, cerrors.Newf(cerrors.NotFound, "DB cluster %q not found", cfg.ClusterID)
+		}
+
+		if cfg.PreferredMaintenanceWindow != "" {
+			if err := validateWindowsNoOverlap(
+				cluster.PreferredBackupWindow, normalizeMaintenanceWindow(cfg.PreferredMaintenanceWindow),
+			); err != nil {
+				return rdsdriver.Instance{}, createPlan{}, err
+			}
 		}
 	}
 
@@ -515,9 +528,7 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 	// caller supplied the parameter at all, applies the AWS default (1) before
 	// this field is set, mirroring AutoMinorVersionUpgrade below. A direct Go
 	// library caller who wants the default must set it explicitly.
-	backupWindow, maintenanceWindow := resolveCreateWindows(
-		cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow,
-	)
+	backupWindow, maintenanceWindow := m.resolveInstanceCreateWindowsLocked(cfg)
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
 
@@ -749,10 +760,11 @@ func (m *Mock) validateModifyInstanceLocked(
 		return err
 	}
 
-	if err := validateModifyWindows(
-		inst.PreferredBackupWindow, inst.PreferredMaintenanceWindow,
-		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
-	); err != nil {
+	if err := validateModifyBackupRetention(inst, input); err != nil {
+		return err
+	}
+
+	if err := m.validateModifyInstanceWindowsLocked(inst, input); err != nil {
 		return err
 	}
 
@@ -760,6 +772,69 @@ func (m *Mock) validateModifyInstanceLocked(
 		if _, exists := m.instances.Get(input.NewInstanceID); exists {
 			return cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
 		}
+	}
+
+	return nil
+}
+
+// validateModifyInstanceWindowsLocked validates maintenance/backup window syntax
+// and non-overlap. For an Aurora cluster member, automated backups are owned by
+// the cluster (RDS ModifyDBInstance PreferredBackupWindow does not apply to
+// Aurora instances), so maintenance windows compare against the cluster's
+// PreferredBackupWindow instead of the member's unused default.
+func (m *Mock) validateModifyInstanceWindowsLocked(
+	inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+) error {
+	curBackup := inst.PreferredBackupWindow
+	reqBackup := input.PreferredBackupWindow
+
+	if inst.ClusterID != "" {
+		if err := validateBackupWindow(reqBackup); err != nil {
+			return err
+		}
+
+		reqBackup = ""
+
+		if cl, ok := m.clusters.Get(inst.ClusterID); ok {
+			curBackup = cl.PreferredBackupWindow
+		}
+	}
+
+	return validateModifyWindows(
+		curBackup, inst.PreferredMaintenanceWindow,
+		reqBackup, input.PreferredMaintenanceWindow,
+	)
+}
+
+//nolint:gocritic // cfg matches the instance builder signature.
+func (m *Mock) resolveInstanceCreateWindowsLocked(cfg rdsdriver.InstanceConfig) (backupWindow, maintenanceWindow string) {
+	backupWindow, maintenanceWindow = resolveCreateWindows(
+		cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow,
+	)
+	if cfg.ClusterID == "" || cfg.PreferredMaintenanceWindow != "" {
+		return backupWindow, maintenanceWindow
+	}
+
+	if cluster, ok := m.clusters.Get(cfg.ClusterID); ok && cluster.PreferredBackupWindow != "" {
+		maintenanceWindow = pickNonOverlappingMaintWindow(cluster.PreferredBackupWindow)
+	}
+
+	return backupWindow, maintenanceWindow
+}
+
+func validateModifyBackupRetention(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+	if !input.BackupRetentionPeriodSet && input.BackupRetentionPeriod == 0 {
+		return nil
+	}
+
+	if err := validateBackupRetentionPeriod(input.BackupRetentionPeriod); err != nil {
+		return err
+	}
+
+	if input.BackupRetentionPeriodSet && input.BackupRetentionPeriod == 0 && len(inst.ReadReplicaTargets) > 0 {
+		return rdsdriver.NewParameterCombinationError(
+			"Cannot disable automated backups on a DB instance that has read replicas.",
+		)
 	}
 
 	return nil
@@ -1218,6 +1293,10 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		return nil, err
 	}
 
+	if err := validateBackupRetentionPeriod(cfg.BackupRetentionPeriod); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1389,6 +1468,12 @@ func (m *Mock) ModifyCluster(
 		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
 	); err != nil {
 		return nil, err
+	}
+
+	if input.BackupRetentionPeriodSet || input.BackupRetentionPeriod != 0 {
+		if err := validateBackupRetentionPeriod(input.BackupRetentionPeriod); err != nil {
+			return nil, err
+		}
 	}
 
 	// An Aurora cluster owns the shared database, so its master password is

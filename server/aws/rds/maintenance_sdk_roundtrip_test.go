@@ -3,7 +3,11 @@ package rds_test
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -377,4 +381,175 @@ func TestSDKRDSReviewRound4Regressions(t *testing.T) {
 		PreferredMaintenanceWindow: aws.String("sun:05:00-sun:05:30"),
 	})
 	wantAPICode(t, err, "InvalidParameterCombination")
+}
+
+func postRDSForm(t *testing.T, baseURL string, params url.Values) (int, string) {
+	t.Helper()
+
+	resp, err := http.Post(baseURL, "application/x-www-form-urlencoded", strings.NewReader(params.Encode()))
+	if err != nil {
+		t.Fatalf("POST %s: %v", params.Get("Action"), err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+
+	return resp.StatusCode, string(body)
+}
+
+func TestSDKRDSReviewRound5Regressions(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+	cloud := cloudemu.NewAWS(config.WithClock(fc))
+	srv := awsserver.New(awsserver.Drivers{RDS: cloud.RDS, EC2: cloud.EC2})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	cfg, err := awsconfig.LoadDefaultConfig(context.Background(),
+		awsconfig.WithRegion("us-east-1"),
+		awsconfig.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("test", "test", "")),
+	)
+	if err != nil {
+		t.Fatalf("aws config: %v", err)
+	}
+
+	client := awsrds.NewFromConfig(cfg, func(o *awsrds.Options) {
+		o.BaseEndpoint = aws.String(ts.URL)
+	})
+	ctx := context.Background()
+
+	// Point 2: Aurora member window compares against cluster backup window.
+	if _, err = client.CreateDBCluster(ctx, &awsrds.CreateDBClusterInput{
+		DBClusterIdentifier:        aws.String("r5-cl"),
+		Engine:                     aws.String("aurora-postgresql"),
+		PreferredBackupWindow:      aws.String("02:00-02:30"),
+		PreferredMaintenanceWindow: aws.String("sun:05:00-sun:05:30"),
+	}); err != nil {
+		t.Fatalf("CreateDBCluster: %v", err)
+	}
+	if _, err = client.CreateDBInstance(ctx, &awsrds.CreateDBInstanceInput{
+		DBInstanceIdentifier: aws.String("r5-m1"),
+		Engine:               aws.String("aurora-postgresql"),
+		DBInstanceClass:      aws.String("db.t3.medium"),
+		DBClusterIdentifier:  aws.String("r5-cl"),
+	}); err != nil {
+		t.Fatalf("CreateDBInstance member: %v", err)
+	}
+
+	if _, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String("r5-m1"),
+		PreferredMaintenanceWindow: aws.String("mon:07:00-mon:07:30"),
+	}); err != nil {
+		t.Fatalf("ModifyDBInstance member mon:07:00-mon:07:30 should succeed, got %v", err)
+	}
+
+	_, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String("r5-m1"),
+		PreferredMaintenanceWindow: aws.String("mon:02:00-mon:02:30"),
+	})
+	wantAPICode(t, err, "InvalidParameterCombination")
+
+	// Point 3: non-numeric BackupRetentionPeriod returns HTTP 400 InvalidParameterValue.
+	for _, tc := range []struct {
+		name   string
+		params url.Values
+	}{
+		{
+			name: "CreateDBInstance",
+			params: url.Values{
+				"Action":                {"CreateDBInstance"},
+				"DBInstanceIdentifier":  {"bad-int-db"},
+				"Engine":                {"mysql"},
+				"DBInstanceClass":       {"db.t3.micro"},
+				"BackupRetentionPeriod": {"abc"},
+			},
+		},
+		{
+			name: "ModifyDBInstance",
+			params: url.Values{
+				"Action":                {"ModifyDBInstance"},
+				"DBInstanceIdentifier":  {"r5-m1"},
+				"BackupRetentionPeriod": {"abc"},
+			},
+		},
+		{
+			name: "CreateDBCluster",
+			params: url.Values{
+				"Action":                {"CreateDBCluster"},
+				"DBClusterIdentifier":   {"bad-int-cl"},
+				"Engine":                {"aurora-postgresql"},
+				"BackupRetentionPeriod": {"abc"},
+			},
+		},
+		{
+			name: "ModifyDBCluster",
+			params: url.Values{
+				"Action":                {"ModifyDBCluster"},
+				"DBClusterIdentifier":   {"r5-cl"},
+				"BackupRetentionPeriod": {"abc"},
+			},
+		},
+	} {
+		status, body := postRDSForm(t, ts.URL, tc.params)
+		if status != http.StatusBadRequest || !strings.Contains(body, "<Code>InvalidParameterValue</Code>") {
+			t.Fatalf("%s non-numeric BackupRetentionPeriod: status=%d body=%s", tc.name, status, body)
+		}
+	}
+
+	// Point 3: out-of-range BackupRetentionPeriod and 0 on read-replica source via SDK.
+	if _, err = client.CreateDBInstance(ctx, &awsrds.CreateDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r5-bad-ret"),
+		Engine:                aws.String("mysql"),
+		DBInstanceClass:       aws.String("db.t3.micro"),
+		BackupRetentionPeriod: aws.Int32(36),
+	}); err == nil {
+		t.Fatal("expected CreateDBInstance(36) to fail")
+	} else {
+		wantAPICode(t, err, "InvalidParameterValue")
+	}
+
+	if _, err = client.CreateDBInstance(ctx, &awsrds.CreateDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r5-src"),
+		Engine:                aws.String("mysql"),
+		DBInstanceClass:       aws.String("db.t3.micro"),
+		BackupRetentionPeriod: aws.Int32(7),
+	}); err != nil {
+		t.Fatalf("CreateDBInstance r5-src: %v", err)
+	}
+
+	if _, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r5-src"),
+		BackupRetentionPeriod: aws.Int32(-1),
+	}); err == nil {
+		t.Fatal("expected ModifyDBInstance(-1) to fail")
+	} else {
+		wantAPICode(t, err, "InvalidParameterValue")
+	}
+
+	if _, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r5-src"),
+		BackupRetentionPeriod: aws.Int32(36),
+	}); err == nil {
+		t.Fatal("expected ModifyDBInstance(36) to fail")
+	} else {
+		wantAPICode(t, err, "InvalidParameterValue")
+	}
+
+	if _, err = client.CreateDBInstanceReadReplica(ctx, &awsrds.CreateDBInstanceReadReplicaInput{
+		DBInstanceIdentifier:       aws.String("r5-rep"),
+		SourceDBInstanceIdentifier: aws.String("r5-src"),
+	}); err != nil {
+		t.Fatalf("CreateDBInstanceReadReplica: %v", err)
+	}
+
+	if _, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r5-src"),
+		BackupRetentionPeriod: aws.Int32(0),
+	}); err == nil {
+		t.Fatal("expected ModifyDBInstance(0) on read-replica source to fail")
+	} else {
+		wantAPICode(t, err, "InvalidParameterCombination")
+	}
 }

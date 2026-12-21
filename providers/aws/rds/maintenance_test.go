@@ -2,6 +2,7 @@ package rds
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -1205,5 +1206,101 @@ func TestReviewRound4Regressions(t *testing.T) {
 		}
 		assertEqual(t, "db.t3.large", describeOne(t, m2, "old-snap-db").InstanceClass)
 		_ = fc
+	})
+}
+
+func TestReviewRound5Regressions(t *testing.T) {
+	t.Run("point2_aurora_member_window_checks_cluster_backup_window", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{
+			ID:                         "au-cl",
+			Engine:                     "aurora-postgresql",
+			PreferredBackupWindow:      "02:00-02:30",
+			PreferredMaintenanceWindow: "sun:05:00-sun:05:30",
+		})
+		requireNoError(t, err)
+
+		_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID:        "au-m1",
+			Engine:    "aurora-postgresql",
+			ClusterID: "au-cl",
+		})
+		requireNoError(t, err)
+
+		// mon:07:00-mon:07:30 overlaps the unused instance default 07:00-07:30,
+		// NOT the cluster's 02:00-02:30 backup window, so it must succeed.
+		_, err = m.ModifyInstance(ctx, "au-m1", rdsdriver.ModifyInstanceInput{
+			PreferredMaintenanceWindow: "mon:07:00-mon:07:30",
+		})
+		requireNoError(t, err)
+
+		// mon:02:00-mon:02:30 overlaps the cluster's 02:00-02:30 backup window,
+		// so it must be rejected with ErrInvalidParameterCombination.
+		_, err = m.ModifyInstance(ctx, "au-m1", rdsdriver.ModifyInstanceInput{
+			PreferredMaintenanceWindow: "mon:02:00-mon:02:30",
+		})
+		if err == nil || !errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
+			t.Fatalf("expected ErrInvalidParameterCombination overlapping cluster backup window, got %v", err)
+		}
+
+		// CreateInstance with ClusterID must also reject overlapping cluster backup window.
+		_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID:                         "au-m2",
+			Engine:                     "aurora-postgresql",
+			ClusterID:                  "au-cl",
+			PreferredMaintenanceWindow: "tue:02:15-tue:02:45",
+		})
+		if err == nil || !errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
+			t.Fatalf("expected ErrInvalidParameterCombination on CreateInstance member overlap, got %v", err)
+		}
+	})
+
+	t.Run("point3_backup_retention_range_and_read_replica_source", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		// CreateInstance bounds: 0 and 35 valid; -1 and 36 rejected with InvalidArgument.
+		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "ret-neg", Engine: "mysql", BackupRetentionPeriod: -1,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateInstance(-1): want InvalidArgument, got %v", err)
+		}
+		if _, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "ret-36", Engine: "mysql", BackupRetentionPeriod: 36,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("CreateInstance(36): want InvalidArgument, got %v", err)
+		}
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "ret-35", Engine: "mysql", BackupRetentionPeriod: 35,
+		})
+		requireNoError(t, err)
+
+		// ModifyInstance bounds: -1 and 36 rejected; 35 accepted.
+		if _, err := m.ModifyInstance(ctx, "ret-35", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod: -1, BackupRetentionPeriodSet: true,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("ModifyInstance(-1): want InvalidArgument, got %v", err)
+		}
+		if _, err := m.ModifyInstance(ctx, "ret-35", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod: 36, BackupRetentionPeriodSet: true,
+		}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("ModifyInstance(36): want InvalidArgument, got %v", err)
+		}
+
+		// Source for read replicas cannot set BackupRetentionPeriod=0.
+		_, err = m.CreateDBInstanceReadReplica(ctx, rdsdriver.ReadReplicaConfig{
+			ID: "ret-rep", SourceInstanceID: "ret-35",
+		})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "ret-35", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod: 0, BackupRetentionPeriodSet: true,
+		})
+		if err == nil || !errors.Is(err, rdsdriver.ErrInvalidParameterCombination) {
+			t.Fatalf("ModifyInstance(0) on replica source: want InvalidParameterCombination, got %v", err)
+		}
 	})
 }
