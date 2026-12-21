@@ -81,7 +81,7 @@ type metadataItem struct {
 type attachedDisk struct {
 	Kind             string                `json:"kind,omitempty"`
 	Boot             bool                  `json:"boot,omitempty"`
-	AutoDelete       bool                  `json:"autoDelete,omitempty"`
+	AutoDelete       bool                  `json:"autoDelete"`
 	DeviceName       string                `json:"deviceName,omitempty"`
 	Index            int                   `json:"index,omitempty"`
 	Source           string                `json:"source,omitempty"`

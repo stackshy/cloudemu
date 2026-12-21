@@ -41,6 +41,7 @@ const (
 	resourceSnapshots  = "snapshots"
 	resourceImages     = "images"
 	resourceMachineTyp = "machineTypes"
+	resourceDiskTypes  = "diskTypes"
 	resourceMIGs       = "instanceGroupManagers"
 )
 
@@ -100,6 +101,10 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
+	if _, _, ok := projectPath(r.URL.Path); ok {
+		return true
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -107,7 +112,7 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceInstances, resourceOperations, resourceDisks, resourceSnapshots,
-		resourceImages, resourceMachineTyp, resourceMIGs, resourceTemplates:
+		resourceImages, resourceMachineTyp, resourceDiskTypes, resourceMIGs, resourceTemplates:
 		return true
 	}
 
@@ -133,6 +138,11 @@ func isScopeResource(rp *gcprest.ResourcePath) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if project, scope, ok := isScopeList(r.URL.Path); ok {
 		serveScopeList(w, r, project, scope)
+		return
+	}
+
+	if project, action, ok := projectPath(r.URL.Path); ok {
+		h.serveProject(w, r, project, action)
 		return
 	}
 
@@ -191,6 +201,9 @@ func (h *Handler) serveAggregated(w http.ResponseWriter, r *http.Request, rp gcp
 		case resourceOperations:
 			h.aggregatedListOperations(w, r, rp)
 			return
+		case resourceDiskTypes:
+			aggregatedListDiskTypes(w, r, rp)
+			return
 		case resourceTemplates:
 			if backend, ok := h.compute.(templateBackend); ok {
 				aggregatedListTemplates(w, r, rp, backend)
@@ -218,6 +231,8 @@ func (h *Handler) routeResource(w http.ResponseWriter, r *http.Request, rp gcpre
 		h.serveImagesRoute(w, r, rp)
 	case resourceMachineTyp:
 		serveMachineTypesRoute(w, r, rp)
+	case resourceDiskTypes:
+		serveDiskTypesRoute(w, r, rp)
 	case resourceMIGs:
 		h.serveInstanceGroupManagersRoute(w, r, rp)
 	case resourceTemplates:
@@ -411,6 +426,10 @@ func (h *Handler) dispatchInstanceVerb(w http.ResponseWriter, r *http.Request, r
 		h.stopInstance(w, r, rp)
 	case "reset":
 		h.resetInstance(w, r, rp)
+	case "suspend":
+		h.suspendInstance(w, r, rp)
+	case "resume":
+		h.resumeInstance(w, r, rp)
 	default:
 		h.dispatchInstanceMutationVerb(w, r, rp, action)
 	}
@@ -423,32 +442,33 @@ func (h *Handler) dispatchInstanceVerb(w http.ResponseWriter, r *http.Request, r
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) dispatchInstanceMutationVerb(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, action string) {
-	switch action {
-	case actionSetLabels:
-		h.setLabels(w, r, rp)
-	case "setmetadata":
-		h.setMetadata(w, r, rp)
-	case "settags":
-		h.setTags(w, r, rp)
-	case "setmachinetype":
-		h.setMachineType(w, r, rp)
-	case "attachdisk":
-		h.attachDisk(w, r, rp)
-	case "detachdisk":
-		h.detachDisk(w, r, rp)
-	case "addaccessconfig":
-		h.addAccessConfig(w, r, rp)
-	case "deleteaccessconfig":
-		h.deleteAccessConfig(w, r, rp)
-	case "setdeletionprotection":
-		h.setDeletionProtection(w, r, rp)
-	case "setscheduling":
-		h.setScheduling(w, r, rp)
-	case "updateshieldedinstanceconfig":
-		h.updateShieldedInstanceConfig(w, r, rp)
-	default:
+	verb, ok := instanceMutationVerbs[action]
+	if !ok {
 		writeNotImplemented(w, "action: "+rp.Action)
+
+		return
 	}
+
+	verb(h, w, r, rp)
+}
+
+// instanceVerb is one instance mutation handler, keyed by lower-cased action.
+type instanceVerb func(h *Handler, w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath)
+
+//nolint:gochecknoglobals // static dispatch table
+var instanceMutationVerbs = map[string]instanceVerb{
+	actionSetLabels:                (*Handler).setLabels,
+	"setmetadata":                  (*Handler).setMetadata,
+	"settags":                      (*Handler).setTags,
+	"setmachinetype":               (*Handler).setMachineType,
+	"attachdisk":                   (*Handler).attachDisk,
+	"detachdisk":                   (*Handler).detachDisk,
+	"addaccessconfig":              (*Handler).addAccessConfig,
+	"deleteaccessconfig":           (*Handler).deleteAccessConfig,
+	"setdeletionprotection":        (*Handler).setDeletionProtection,
+	"setdiskautodelete":            (*Handler).setDiskAutoDelete,
+	"setscheduling":                (*Handler).setScheduling,
+	"updateshieldedinstanceconfig": (*Handler).updateShieldedInstanceConfig,
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {
