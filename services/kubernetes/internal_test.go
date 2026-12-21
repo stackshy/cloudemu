@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestParseRoute(t *testing.T) {
@@ -377,7 +378,7 @@ func TestGenFromExpression(t *testing.T) {
 	}{
 		{`[\w]{12}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper+genNumerals+"_") == "" }, 12},
 		{`[\d]{6}`, func(s string) bool { return strings.Trim(s, genNumerals) == "" }, 6},
-		{`[\a]{6}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper) == "" }, 6},
+		{`[\a]{6}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper+genNumerals) == "" }, 6},
 		{`[\A]{6}`, func(s string) bool { return strings.Trim(s, genSymbols) == "" }, 6},
 		{`x-[a-c]{5}`, func(s string) bool { return strings.HasPrefix(s, "x-") && strings.Trim(s[2:], "abc") == "" }, 7},
 		{`[α-ω]{8}`, func(s string) bool {
@@ -395,5 +396,46 @@ func TestGenFromExpression(t *testing.T) {
 	// A class that spans most of Unicode is capped, so it stays fast and small.
 	if got := expandCharClass([]rune("\u0000-\U0010FFFF\u0000-\U0010FFFF")); len(got) != maxCharClassSize {
 		t.Errorf("wide class expanded to %d runes, want %d", len(got), maxCharClassSize)
+	}
+}
+
+func TestTemplateAlphaIncludesDigits(t *testing.T) {
+	got := string(expandCharClass([]rune{'\\', 'a'}))
+	if got != genAlphabet+genUpper+genNumerals {
+		t.Fatalf("alphabet = %q", got)
+	}
+}
+
+func TestTemplateAllRequiredParameters(t *testing.T) {
+	tmpl := map[string]any{"parameters": []any{
+		map[string]any{"name": "FIRST", "required": true},
+		map[string]any{"name": "SECOND", "required": true},
+	}}
+	_, missing := resolveTemplateParameters(tmpl)
+	got, err := json.Marshal(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "[{},{}]" {
+		t.Fatalf("missing parameters = %s, want two", got)
+	}
+}
+
+func TestCRDVersionsShareObjects(t *testing.T) {
+	r := newRegistry(nil)
+	for _, v := range []string{"v1beta1", "v1beta2"} {
+		r.addStore(&resourceDef{group: "example.test", version: v, plural: "widgets", kind: "Widget"})
+	}
+	first := r.getStore("example.test", "v1beta1", "widgets")
+	second := r.getStore("example.test", "v1beta2", "widgets")
+	first.items["/one"] = &unstructured.Unstructured{Object: map[string]any{"apiVersion": "example.test/v1beta1", "kind": "Widget"}}
+	if second.items["/one"] == nil {
+		t.Fatal("served versions have separate objects")
+	}
+	for _, st := range []*registryStore{first, second} {
+		items := st.snapshotLocked("", httptest.NewRequest("GET", "/", nil))
+		if len(items) != 1 || items[0].GetAPIVersion() != st.def.apiVersion() {
+			t.Fatalf("versioned list = %v", items)
+		}
 	}
 }

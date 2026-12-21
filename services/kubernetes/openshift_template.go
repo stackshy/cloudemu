@@ -77,9 +77,8 @@ func (*ClusterState) serveProcessedTemplate(w http.ResponseWriter, r *http.Reque
 // resolveTemplateParameters fills each parameter's value in place (using the
 // provided value, else generating one from its expression) and returns the
 // name->value map used for substitution. A parameter marked required that ends
-// up with no value is returned as missing, with its index, and processing stops
-// there, as in oc process.
-func resolveTemplateParameters(tmpl map[string]any) (values map[string]string, missing *missingParameter) {
+// up with no value is collected as missing, with its index.
+func resolveTemplateParameters(tmpl map[string]any) (values map[string]string, missing []missingParameter) {
 	values = map[string]string{}
 
 	params, ok := tmpl["parameters"].([]any)
@@ -108,14 +107,14 @@ func resolveTemplateParameters(tmpl map[string]any) (values map[string]string, m
 		}
 
 		if required, _ := p["required"].(bool); required && value == "" {
-			return nil, &missingParameter{index: i, name: name}
+			missing = append(missing, missingParameter{index: i, name: name})
 		}
 
 		p["value"] = value
 		values[name] = value
 	}
 
-	return values, nil
+	return values, missing
 }
 
 // missingParameter is a required template parameter that has no value.
@@ -132,17 +131,27 @@ func (m *missingParameter) field() string {
 // writeMissingParameter answers a template with a required parameter that has
 // no value the way the processedtemplates endpoint does: 422 Invalid with a
 // FieldValueRequired cause.
-func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, m *missingParameter) {
+func writeMissingParameter(w http.ResponseWriter, tmpl map[string]any, missing []missingParameter) {
 	meta, _ := tmpl["metadata"].(map[string]any)
 	name, _ := meta["name"].(string)
 
-	detail := m.field() + ": parameter " + m.name + " is required and must be specified"
-	message := "Template.template.openshift.io " + strconv.Quote(name) + " is invalid: " +
-		m.field() + ": Required value: " + detail
+	causes := make([]metav1.StatusCause, 0, len(missing))
+	messages := make([]string, 0, len(missing))
 
-	writeInvalid(w, "Template", name, message, []metav1.StatusCause{
-		{Type: metav1.CauseTypeFieldValueRequired, Field: m.field(), Message: "Required value: " + detail},
-	})
+	for _, m := range missing {
+		detail := m.field() + ": parameter " + m.name + " is required and must be specified"
+		cause := metav1.StatusCause{Type: metav1.CauseTypeFieldValueRequired, Field: m.field(), Message: "Required value: " + detail}
+		causes = append(causes, cause)
+		messages = append(messages, m.field()+": "+cause.Message)
+	}
+
+	detail := strings.Join(messages, ", ")
+	if len(messages) > 1 {
+		detail = "[" + detail + "]"
+	}
+
+	message := "Template.template.openshift.io " + strconv.Quote(name) + " is invalid: " + detail
+	writeInvalid(w, "Template", name, message, causes)
 }
 
 // templateRefRe matches a whole-string ${{PARAM}} reference.
@@ -321,13 +330,13 @@ const (
 )
 
 // charClassEscapes are the escapes a class may use, as in the OpenShift
-// generator: \w word characters, \d digits, \a letters, \A symbols.
+// generator: \w word characters, \d digits, \a letters and digits, \A symbols.
 //
 //nolint:gochecknoglobals // read-only lookup table, not mutable state
 var charClassEscapes = map[rune]string{
 	'w': genAlphabet + genUpper + genNumerals + "_",
 	'd': genNumerals,
-	'a': genAlphabet + genUpper,
+	'a': genAlphabet + genUpper + genNumerals,
 	'A': genSymbols,
 }
 

@@ -308,7 +308,20 @@ func restoreRegistryStores(st *ClusterState, stores map[string]registryStoreSnap
 			continue
 		}
 
-		store.items = nonNilMap(rs.Items)
+		if store.items == nil {
+			store.items = make(map[string]*unstructured.Unstructured)
+		}
+		// Copy first: the CRD definition store can alias its snapshot map.
+		restored := make(map[string]*unstructured.Unstructured, len(rs.Items))
+		for itemKey, obj := range rs.Items {
+			restored[itemKey] = obj
+		}
+
+		clear(store.items)
+
+		for itemKey, obj := range restored {
+			store.items[itemKey] = obj
+		}
 	}
 }
 
