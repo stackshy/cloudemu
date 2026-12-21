@@ -3,6 +3,7 @@ package keyvault
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -50,8 +51,8 @@ func (v *secretVersion) toKV(name string) driver.KVSecret {
 // SetKeyVaultSecret creates the secret on first call and appends a new version
 // on subsequent calls, carrying content type, tags and attributes.
 func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params driver.KVSetParams) (*driver.KVSecret, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "secret name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	store := m.vault(vault).secrets
@@ -74,7 +75,7 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 	resourceID := idgen.AzureID(m.opts.AccountID, "rg-default", "Microsoft.KeyVault", "vaults/default/secrets", name)
 
 	v := secretVersion{
-		versionID:   idgen.GenerateID("ver-"),
+		versionID:   hexVersion(),
 		value:       copyBytes(params.Value),
 		contentType: params.ContentType,
 		tags:        copyTags(params.Tags),
@@ -171,6 +172,8 @@ func (m *Mock) ListKeyVaultSecrets(_ context.Context, vault string) ([]driver.KV
 		}
 		sd.mu.RUnlock()
 	}
+
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 
 	return out, nil
 }
@@ -310,12 +313,12 @@ func (m *Mock) ListDeletedKeyVaultSecrets(_ context.Context, vault string) ([]dr
 		sd.mu.RUnlock()
 	}
 
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+
 	return out, nil
 }
 
 // RecoverDeletedKeyVaultSecret clears the soft-delete state of a secret.
-//
-//nolint:dupl // parallel certificate/secret recover; the shared shape is intentional
 func (m *Mock) RecoverDeletedKeyVaultSecret(_ context.Context, vault, name string) (*driver.KVSecret, error) {
 	sd, ok := m.vault(vault).secrets.Get(name)
 	if !ok {

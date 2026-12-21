@@ -21,6 +21,8 @@
 //	POST   /keys/{name}/{version}/unwrapkey     : unwrap key
 //	POST   /keys/{name}/{version}/sign          : sign digest
 //	POST   /keys/{name}/{version}/verify        : verify signature
+//	POST   /keys/{name}/backup                  : back up key (all versions)
+//	POST   /keys/restore                        : restore key from a backup
 //	GET    /keys/{name}/rotationpolicy          : get key rotation policy
 //	PUT    /keys/{name}/rotationpolicy          : update key rotation policy
 //	GET    /deletedkeys                         : list deleted keys
@@ -93,6 +95,11 @@ func (h *KeysHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *KeysHandler) routeKeys(w http.ResponseWriter, r *http.Request, tail string) {
+	if tail == restoreSeg && r.Method == http.MethodPost {
+		h.restoreKey(w, r)
+		return
+	}
+
 	if tail == "" {
 		if r.Method == http.MethodGet {
 			h.listKeys(w, r)
@@ -170,6 +177,8 @@ func (h *KeysHandler) routeKeySubcommand(w http.ResponseWriter, r *http.Request,
 		h.createKey(w, r, name)
 	case sub == rotateSeg && r.Method == http.MethodPost:
 		h.rotateKey(w, r, name)
+	case sub == backupSeg && r.Method == http.MethodPost:
+		h.backupKey(w, r, name)
 	case sub == versionsSeg && r.Method == http.MethodGet:
 		h.listKeyVersions(w, r, name)
 	case sub == rotationPolicySeg:

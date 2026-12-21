@@ -118,12 +118,14 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	secrets, next := pageOf(r, secrets)
+
 	items := make([]secretItemJSON, 0, len(secrets))
 	for i := range secrets {
 		items = append(items, toItem(r, &secrets[i]))
 	}
 
-	writeJSON(w, listResponseJSON{Value: items})
+	writeJSON(w, listResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, name string) {
@@ -133,12 +135,14 @@ func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 
+	versions, next := pageOf(r, versions)
+
 	items := make([]secretItemJSON, 0, len(versions))
 	for i := range versions {
 		items = append(items, toItem(r, &versions[i]))
 	}
 
-	writeJSON(w, listResponseJSON{Value: items})
+	writeJSON(w, listResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) backupSecret(w http.ResponseWriter, r *http.Request, name string) {
@@ -179,12 +183,14 @@ func (h *Handler) listDeletedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deleted, next := pageOf(r, deleted)
+
 	items := make([]deletedSecretItemJSON, 0, len(deleted))
 	for i := range deleted {
 		items = append(items, toDeletedItem(r, &deleted[i]))
 	}
 
-	writeJSON(w, deletedListResponseJSON{Value: items})
+	writeJSON(w, deletedListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *Handler) getDeletedSecret(w http.ResponseWriter, r *http.Request, name string) {

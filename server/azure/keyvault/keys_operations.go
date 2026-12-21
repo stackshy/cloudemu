@@ -149,12 +149,14 @@ func (h *KeysHandler) listKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	keys, next := pageOf(r, keys)
+
 	items := make([]keyItemJSON, 0, len(keys))
 	for i := range keys {
 		items = append(items, toKeyItem(r, &keys[i]))
 	}
 
-	writeJSON(w, keyListResponseJSON{Value: items})
+	writeJSON(w, keyListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *KeysHandler) listKeyVersions(w http.ResponseWriter, r *http.Request, name string) {
@@ -164,12 +166,14 @@ func (h *KeysHandler) listKeyVersions(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
+	versions, next := pageOf(r, versions)
+
 	items := make([]keyItemJSON, 0, len(versions))
 	for i := range versions {
 		items = append(items, toKeyItem(r, &versions[i]))
 	}
 
-	writeJSON(w, keyListResponseJSON{Value: items})
+	writeJSON(w, keyListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *KeysHandler) listDeletedKeys(w http.ResponseWriter, r *http.Request) {
@@ -179,12 +183,14 @@ func (h *KeysHandler) listDeletedKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	deleted, next := pageOf(r, deleted)
+
 	items := make([]deletedKeyItemJSON, 0, len(deleted))
 	for i := range deleted {
 		items = append(items, toDeletedKeyItem(r, &deleted[i]))
 	}
 
-	writeJSON(w, deletedKeyListResponseJSON{Value: items})
+	writeJSON(w, deletedKeyListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *KeysHandler) getDeletedKey(w http.ResponseWriter, r *http.Request, name string) {

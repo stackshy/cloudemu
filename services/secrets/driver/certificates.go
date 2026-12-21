@@ -65,3 +65,51 @@ type KeyVaultCertificates interface {
 	RecoverDeletedCertificate(ctx context.Context, vault, name string) (*KVCertificate, error)
 	PurgeDeletedCertificate(ctx context.Context, vault, name string) error
 }
+
+// KVAdminContact is an organization administrator of a certificate issuer.
+type KVAdminContact struct {
+	FirstName string
+	LastName  string
+	Email     string
+	Phone     string
+}
+
+// KVCertificateIssuer is a certificate issuer configuration
+// (certificates/issuers/{name}). The credential password is write-only and is
+// never returned by a get.
+type KVCertificateIssuer struct {
+	Name          string
+	Provider      string
+	AccountID     string
+	Password      string
+	OrgID         string
+	AdminContacts []KVAdminContact
+	Enabled       bool
+	Created       int64
+	Updated       int64
+}
+
+// KVCertificateContact is one vault-level certificate contact.
+type KVCertificateContact struct {
+	Email string
+	Name  string
+	Phone string
+}
+
+// KeyVaultCertificateConfig is the Azure Key Vault certificate issuer and
+// contact surface (certificates/issuers/*, certificates/contacts), a
+// type-asserted optional interface alongside KeyVaultCertificates. Every method
+// is scoped to a vault.
+type KeyVaultCertificateConfig interface {
+	// SetCertificateIssuer creates or replaces an issuer.
+	SetCertificateIssuer(ctx context.Context, vault string, issuer *KVCertificateIssuer) (*KVCertificateIssuer, error)
+	GetCertificateIssuer(ctx context.Context, vault, name string) (*KVCertificateIssuer, error)
+	// ListCertificateIssuers returns issuers ordered by name.
+	ListCertificateIssuers(ctx context.Context, vault string) ([]KVCertificateIssuer, error)
+	DeleteCertificateIssuer(ctx context.Context, vault, name string) (*KVCertificateIssuer, error)
+	// SetCertificateContacts replaces the vault's contact list.
+	SetCertificateContacts(ctx context.Context, vault string, contacts []KVCertificateContact) ([]KVCertificateContact, error)
+	// GetCertificateContacts fails with NotFound when no contacts are set.
+	GetCertificateContacts(ctx context.Context, vault string) ([]KVCertificateContact, error)
+	DeleteCertificateContacts(ctx context.Context, vault string) ([]KVCertificateContact, error)
+}

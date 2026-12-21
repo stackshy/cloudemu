@@ -18808,6 +18808,37 @@
         ]
       },
       {
+        "name": "KeyVaultCertificateConfig",
+        "doc": "KeyVaultCertificateConfig is the Azure Key Vault certificate issuer and",
+        "operations": [
+          {
+            "name": "DeleteCertificateContacts"
+          },
+          {
+            "name": "DeleteCertificateIssuer"
+          },
+          {
+            "name": "GetCertificateContacts",
+            "doc": "GetCertificateContacts fails with NotFound when no contacts are set."
+          },
+          {
+            "name": "GetCertificateIssuer"
+          },
+          {
+            "name": "ListCertificateIssuers",
+            "doc": "ListCertificateIssuers returns issuers ordered by name."
+          },
+          {
+            "name": "SetCertificateContacts",
+            "doc": "SetCertificateContacts replaces the vault's contact list."
+          },
+          {
+            "name": "SetCertificateIssuer",
+            "doc": "SetCertificateIssuer creates or replaces an issuer."
+          }
+        ]
+      },
+      {
         "name": "KeyVaultCertificates",
         "doc": "KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane",
         "operations": [
@@ -18844,6 +18875,10 @@
         "name": "KeyVaultKeys",
         "doc": "KeyVaultKeys is the Azure Key Vault keys data-plane surface: key lifecycle",
         "operations": [
+          {
+            "name": "BackupKey",
+            "doc": "BackupKey returns an opaque blob holding every version of a live key,"
+          },
           {
             "name": "CreateKey"
           },
@@ -18882,6 +18917,9 @@
           },
           {
             "name": "RecoverDeletedKey"
+          },
+          {
+            "name": "RestoreKey"
           },
           {
             "name": "RotateKey"
@@ -18952,6 +18990,14 @@
         "name": "KeyVaultVaults",
         "doc": "KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface",
         "operations": [
+          {
+            "name": "CheckManagedHSMNameAvailability",
+            "doc": "CheckManagedHSMNameAvailability does the same for a Managed HSM name."
+          },
+          {
+            "name": "CheckVaultNameAvailability",
+            "doc": "CheckVaultNameAvailability reports whether a vault name is valid and"
+          },
           {
             "name": "CreateOrUpdateVault",
             "doc": "CreateOrUpdateVault creates a vault, or replaces the properties/tags of an"

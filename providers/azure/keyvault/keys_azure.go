@@ -131,8 +131,8 @@ func curveFor(name string) (elliptic.Curve, error) {
 // CreateKey generates a new key (RSA or EC) with real key material and stores
 // it as the current version, creating a new version if the name already exists.
 func (m *Mock) CreateKey(_ context.Context, vault, name string, params *driver.KVCreateKeyParams) (*driver.KVKey, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "key name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	v, err := m.generateVersion(params)
@@ -343,8 +343,8 @@ func parseISO8601Duration(s string) (time.Duration, bool) {
 // ImportKey stores a caller-supplied key. RSA and EC keys are reconstructed
 // from their JWK components; oct keys keep their raw bytes.
 func (m *Mock) ImportKey(_ context.Context, vault, name string, params *driver.KVImportKeyParams) (*driver.KVKey, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "key name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
