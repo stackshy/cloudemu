@@ -261,7 +261,7 @@ func toExecutionResource(e *driver.Execution, p *crPath) executionResource {
 		RunningCount:   e.RunningCount,
 		CancelledCount: e.CancelledCount,
 		LogURI:         e.LogURI,
-		Template:       taskTemplate{Containers: toContainers(e.Containers)},
+		Template:       taskTemplate{Containers: toContainers(e.Containers), Timeout: e.Timeout},
 		Conditions:     toConditions(e.Conditions),
 	}
 }
@@ -273,3 +273,80 @@ func formatTime(t time.Time) string {
 
 	return t.UTC().Format(time.RFC3339Nano)
 }
+
+func runOptionsFromWire(body *runRequest, queryValidateOnly bool) driver.RunOptions {
+	opts := driver.RunOptions{ValidateOnly: body.ValidateOnly || queryValidateOnly}
+
+	if body.Overrides == nil {
+		return opts
+	}
+
+	opts.TaskCount = body.Overrides.TaskCount
+	opts.Timeout = body.Overrides.Timeout
+
+	for _, co := range body.Overrides.ContainerOverrides {
+		opts.ContainerOverrides = append(opts.ContainerOverrides, driver.ContainerOverride{
+			Name: co.Name, Args: co.Args, ClearArgs: co.ClearArgs, Env: toDriverEnv(co.Env),
+		})
+	}
+
+	return opts
+}
+
+func toTaskResource(t *driver.Task, e *driver.Execution, p *crPath) taskResource {
+	execName := p.jobName(e.JobName) + "/executions/" + e.Name
+
+	res := taskResource{
+		Name:               execName + "/tasks/" + t.Name,
+		UID:                e.UID + "-" + strconv.Itoa(t.Index),
+		Generation:         "1",
+		ObservedGeneration: "1",
+		CreateTime:         formatTime(e.CreateTime),
+		ScheduledTime:      formatTime(e.CreateTime),
+		StartTime:          formatTime(e.StartTime),
+		UpdateTime:         formatTime(e.CompletionTime),
+		Job:                p.jobName(e.JobName),
+		Execution:          execName,
+		Containers:         toContainers(e.Containers),
+		Timeout:            e.Timeout,
+		Index:              t.Index,
+		Retried:            t.Retried,
+		LogURI:             e.LogURI,
+		Conditions:         []condition{taskCondition(t)},
+	}
+
+	if t.State == taskStateSucceeded || t.State == taskStateFailed || t.State == taskStateCanceled {
+		res.CompletionTime = formatTime(e.CompletionTime)
+	}
+
+	if t.State != taskStateCanceled {
+		res.LastAttemptResult = &taskAttemptResult{ExitCode: t.ExitCode}
+	}
+
+	return res
+}
+
+func taskCondition(t *driver.Task) condition {
+	switch t.State {
+	case taskStateSucceeded:
+		return condition{Type: condCompleted, State: condSucceeded}
+	case taskStateCanceled:
+		return condition{Type: condCompleted, State: condFailed, Reason: "Canceled", Message: "Task was canceled."}
+	case taskStateFailed:
+		return condition{Type: condCompleted, State: condFailed, Reason: "ContainerFailed",
+			Message: "Task failed with exit code " + strconv.Itoa(t.ExitCode)}
+	default:
+		return condition{Type: condCompleted, State: condPending}
+	}
+}
+
+const (
+	condCompleted = "Completed"
+	condSucceeded = "CONDITION_SUCCEEDED"
+	condFailed    = "CONDITION_FAILED"
+	condPending   = "CONDITION_PENDING"
+
+	taskStateSucceeded = "Succeeded"
+	taskStateFailed    = "Failed"
+	taskStateCanceled  = "Canceled"
+)

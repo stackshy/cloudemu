@@ -83,6 +83,14 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
+	if err := validateJobID(name); err != nil {
+		return nil, err
+	}
+
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	taskCount := cfg.TaskCount
 	if taskCount <= 0 {
 		taskCount = defaultTaskCount
@@ -119,7 +127,9 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		Etag:                 newEtag(now, 1),
 	}
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
 	return cloneJob(job), nil
 }
@@ -147,6 +157,13 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
+	// Work on a copy so a validate-only update persists nothing.
+	job = cloneJob(job)
+
 	now := m.opts.Clock.Now()
 	job.Generation++
 	job.ObservedGeneration = job.Generation
@@ -163,7 +180,9 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job.Annotations = cloneMap(cfg.Annotations)
 	job.Etag = newEtag(now, job.Generation)
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
 	return cloneJob(job), nil
 }

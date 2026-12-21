@@ -40,6 +40,26 @@ type CloudRun interface {
 	// its tasks complete, and returns the finished Execution.
 	RunJob(ctx context.Context, name string) (*Execution, error)
 
+	// RunJobWithOptions is RunJob with the per-run overrides (task count,
+	// timeout, container args/env) and validateOnly that jobs:run accepts.
+	// With ValidateOnly it returns the execution that would be created and
+	// stores nothing.
+	RunJobWithOptions(ctx context.Context, name string, opts RunOptions) (*Execution, error)
+
+	// CancelExecution cancels the tasks of the named execution that have not
+	// finished and returns the execution.
+	CancelExecution(ctx context.Context, name string) (*Execution, error)
+
+	// DeleteExecution removes an execution and returns the removed value.
+	DeleteExecution(ctx context.Context, name string) (*Execution, error)
+
+	// ListTasks returns the tasks of the named execution.
+	ListTasks(ctx context.Context, executionName string) ([]Task, error)
+
+	// GetTask returns a task by name (bare task id {execution}-{index} or a
+	// fully qualified …/tasks/{id} resource name).
+	GetTask(ctx context.Context, name string) (*Task, error)
+
 	// GetExecution returns an execution by name (bare execution id or a fully
 	// qualified …/executions/{id} resource name).
 	GetExecution(ctx context.Context, name string) (*Execution, error)
@@ -131,6 +151,27 @@ type JobConfig struct {
 	VPCAccess            *VpcAccess
 	Labels               map[string]string
 	Annotations          map[string]string
+	// ValidateOnly validates the request and returns the defaulted job
+	// without persisting anything.
+	ValidateOnly bool
+}
+
+// RunOptions carries the jobs:run request body: overrides for this execution
+// only, plus validateOnly.
+type RunOptions struct {
+	TaskCount          int    // 0 keeps the job's task count
+	Timeout            string // "" keeps the job's task timeout
+	ContainerOverrides []ContainerOverride
+	ValidateOnly       bool
+}
+
+// ContainerOverride overrides one container of the job for a single run. Args
+// replace the existing args (ClearArgs empties them); Env is merged by name.
+type ContainerOverride struct {
+	Name      string
+	Args      []string
+	ClearArgs bool
+	Env       []EnvVar
 }
 
 // Container is one container in a job or service task template.
@@ -229,6 +270,7 @@ type Execution struct {
 	StartTime      time.Time
 	CompletionTime time.Time
 	TaskCount      int
+	Timeout        string // task timeout in effect for this run ("" = the job's)
 	SucceededCount int
 	FailedCount    int
 	RunningCount   int
@@ -242,8 +284,12 @@ type Execution struct {
 // Task is a single task instance within an execution. Cloud Run runs TaskCount
 // tasks; each runs the execution's containers to completion.
 type Task struct {
+	Name       string // {execution}-{index}
+	Execution  string // parent execution id
+	Job        string // parent job id
 	Index      int
-	State      string // "Succeeded" or "Failed"
+	Retried    int
+	State      string // "Succeeded", "Failed" or "Canceled"
 	ExitCode   int    // the highest container exit code observed for the task
 	Containers []ContainerStatus
 }
