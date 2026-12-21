@@ -681,6 +681,13 @@ func (p *Provider) Tickables() []config.Tickable {
 func (p *Provider) Close() error {
 	var errs []error
 
+	// Stop SNS http(s) deliveries so none is POSTed after a reset or shutdown.
+	if p.SNS != nil {
+		if err := p.SNS.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {
 			errs = append(errs, err)
