@@ -350,8 +350,8 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if st.def.namespaced {
-		obj.SetNamespace(namespace)
+	if !bindURLNamespace(w, st, obj, namespace) {
+		return
 	}
 
 	key := objKey(obj.GetNamespace(), obj.GetName())
@@ -431,9 +431,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if in.GetName() != name {
-		writeBadRequest(w, "k8s api: "+st.def.kind+" name in body does not match URL")
-
+	if rejectUpdateMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
 		return
 	}
 
@@ -518,17 +516,13 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
 
-	// Server-side apply tracks field ownership + conflicts (managedFields); every
-	// other patch content-type is a plain merge/strategic/JSONPatch.
-	var patched *unstructured.Unstructured
-
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		patched, ok = s.serverSideApply(w, r, st.def.apiVersion(), cur)
-	} else {
-		patched, ok = s.applyUnstructuredPatch(w, r, cur)
+	patched, ok := s.patchRegistryObject(w, r, st, cur)
+	if !ok {
+		return
 	}
 
-	if !ok {
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.GetName(), patched.GetNamespace(), name, namespace) {
 		return
 	}
 
@@ -906,4 +900,33 @@ func (st *registryStore) present(obj *unstructured.Unstructured) *unstructured.U
 	out.SetAPIVersion(st.def.apiVersion())
 
 	return out
+}
+
+// bindURLNamespace sets a namespaced object's namespace to the URL's, writing
+// a 400 and returning false when the body names a different one.
+func bindURLNamespace(w http.ResponseWriter, st *registryStore, obj *unstructured.Unstructured, namespace string) bool {
+	if !st.def.namespaced {
+		return true
+	}
+
+	if rejectURLMismatch(w, "", obj.GetNamespace(), "", namespace) {
+		return false
+	}
+
+	obj.SetNamespace(namespace)
+
+	return true
+}
+
+// patchRegistryObject applies a PATCH body to cur. Server-side apply tracks
+// field ownership and conflicts (managedFields); every other content type is a
+// plain merge, strategic or JSON patch.
+func (s *ClusterState) patchRegistryObject(
+	w http.ResponseWriter, r *http.Request, st *registryStore, cur *unstructured.Unstructured,
+) (*unstructured.Unstructured, bool) {
+	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+		return s.serverSideApply(w, r, st.def.apiVersion(), cur)
+	}
+
+	return s.applyUnstructuredPatch(w, r, cur)
 }

@@ -75,6 +75,16 @@ func (s *ClusterState) serverSideApply(
 		return nil, false
 	}
 
+	// The applied body's identity must match the target's (the URL's).
+	if meta, ok := applied["metadata"].(map[string]any); ok {
+		bodyName, _ := meta["name"].(string)
+		bodyNamespace, _ := meta["namespace"].(string)
+
+		if rejectURLMismatch(w, bodyName, bodyNamespace, cur.GetName(), cur.GetNamespace()) {
+			return nil, false
+		}
+	}
+
 	// Snapshot server-owned identity BEFORE the merge: mergeRFC7396 mutates
 	// cur.Object in place, so reading these after the merge would see the
 	// applied body's values (e.g. the `creationTimestamp: null` kubectl sends).
