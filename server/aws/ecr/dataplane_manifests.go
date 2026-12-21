@@ -68,8 +68,8 @@ func (d *DataPlane) serveManifest(w http.ResponseWriter, r *http.Request, rt rou
 
 // getManifest serves GET and HEAD. GET is the image pull, so it goes through
 // GetImage and records a RepositoryPullCount; HEAD only probes and does not.
-// The Accept header is honored: a request that does not accept the stored
-// manifest media type is answered MANIFEST_UNKNOWN, as real registries do.
+// Accept is honored on pulls by digest, which get no conversion; on tag pulls
+// ECR converts between OCI, schema 2 and schema 1, which is not emulated here.
 func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	if !validReference(rt.ref) {
 		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref), nil)
@@ -82,7 +82,7 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	if !acceptsManifest(r.Header.Values(headerAccept), img.MediaType) {
+	if digestPattern.MatchString(rt.ref) && !acceptsManifest(r.Header.Values(headerAccept), img.MediaType) {
 		writeOCIError(w, http.StatusNotFound, codeManifestUnknown,
 			"manifest "+strconv.Quote(rt.ref)+" has media type "+strconv.Quote(img.MediaType)+
 				", which is not accepted by the request", nil)

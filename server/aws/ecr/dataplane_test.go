@@ -380,12 +380,17 @@ func TestRegistryV2ManifestAcceptNegotiation(t *testing.T) {
 		"text/html",
 	}
 
+	digest := put.header.Get("Docker-Content-Digest")
+
 	for _, accept := range rejected {
-		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
-		wantOCIError(t, "GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/"+digest, nil, map[string]string{"Accept": accept})
+		wantOCIError(t, "digest GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")
+
+		tag := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "tag GET Accept "+strconv.Quote(accept), tag, http.StatusOK)
 	}
 
-	head := r.do(t, http.MethodHead, "/v2/team/app/manifests/v1", nil,
+	head := r.do(t, http.MethodHead, "/v2/team/app/manifests/"+digest, nil,
 		map[string]string{"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
 	wantStatus(t, "HEAD unacceptable Accept", head, http.StatusNotFound)
 }
