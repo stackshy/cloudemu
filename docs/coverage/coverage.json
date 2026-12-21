@@ -1651,6 +1651,48 @@
     }
   },
   {
+    "service": "aro",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "CreateOrUpdateCluster"
+      },
+      {
+        "name": "DeleteCluster"
+      },
+      {
+        "name": "Error"
+      },
+      {
+        "name": "GetCluster"
+      },
+      {
+        "name": "Kubeconfig"
+      },
+      {
+        "name": "ListAllClusters"
+      },
+      {
+        "name": "ListClusters"
+      },
+      {
+        "name": "ListClustersByResourceGroup"
+      },
+      {
+        "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "Unwrap"
+      },
+      {
+        "name": "UpdateCluster"
+      }
+    ],
+    "providers": {
+      "azure": "ARO"
+    }
+  },
+  {
     "service": "athena",
     "interface": "Athena",
     "operations": [

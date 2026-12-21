@@ -26,6 +26,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |
+| `aro` | - | [ARO](./azure/aro.md) | - | - | 11 |
 | `athena` | [Athena](./aws/athena.md) | - | - | - | 38 |
 | `azureai` | - | [AI](./azure/ai.md) | - | - | 92 |
 | `azurefirewall` | - | [Firewall](./azure/firewall.md) | - | - | 12 |

@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/applicationgateway"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/azure/bastion"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
 	"github.com/stackshy/cloudemu/v2/providers/azure/blobstorage"
@@ -189,6 +190,7 @@ type Provider struct {
 	PostgresFlex       *postgresflex.Mock
 	MySQLFlex          *mysqlflex.Mock
 	AKS                *aks.Mock
+	ARO                *aro.Mock
 	Databricks         *databricks.Mock
 	DataFactory        *datafactory.Mock
 	AI                 *ai.Mock
@@ -279,6 +281,7 @@ func New(opts ...config.Option) *Provider {
 		PostgresFlex:       postgresflex.New(o),
 		MySQLFlex:          mysqlflex.New(o),
 		AKS:                aks.New(o),
+		ARO:                aro.New(o),
 		Databricks:         databricks.New(o),
 		DataFactory:        datafactory.New(o),
 		AI:                 ai.New(o),
@@ -352,6 +355,7 @@ func New(opts ...config.Option) *Provider {
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},
 				webPubSubDiscovery{p.WebPubSub},
+				aroDiscovery{p.ARO},
 				communicationDiscovery{p.Communication},
 				digitalTwinsDiscovery{p.DigitalTwins},
 				managedGrafanaDiscovery{p.ManagedGrafana},

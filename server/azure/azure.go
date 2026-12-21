@@ -24,6 +24,7 @@ import (
 	appconfigsrv "github.com/stackshy/cloudemu/v2/server/azure/appconfiguration"
 	appinsightssrv "github.com/stackshy/cloudemu/v2/server/azure/appinsights"
 	appgatewaysrv "github.com/stackshy/cloudemu/v2/server/azure/applicationgateway"
+	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
 	bastionsrv "github.com/stackshy/cloudemu/v2/server/azure/bastion"
 	batchsrv "github.com/stackshy/cloudemu/v2/server/azure/batch"
 	"github.com/stackshy/cloudemu/v2/server/azure/blobstorage"
@@ -248,8 +249,11 @@ type Drivers struct {
 	SQLVirtualMachine sqlvirtualmachinesrv.Store
 	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
 	ContainerApps containerappssrv.Store
-	IAM           iamdriver.IAM
-	ACR           crdriver.ContainerRegistry
+	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
+	// OpenShift) on the shared Kubernetes data plane.
+	ARO aroserver.Backend
+	IAM iamdriver.IAM
+	ACR crdriver.ContainerRegistry
 	// ContainerInstances serves the Azure Container Instances
 	// (Microsoft.ContainerInstance/containerGroups) ARM API against the
 	// containerinstances driver.
@@ -400,6 +404,14 @@ func New(d Drivers) http.Handler {
 	// fallback, and shadow nothing.
 	srv.Register(aad.NewMetadata())
 	srv.Register(aad.NewToken(tenantID))
+	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
+	// and its keys: MSAL, and so `az login`, fetches the document to find the
+	// token endpoint above. Its paths are disjoint from ARM and from path-style
+	// blob URLs (see OpenIDHandler.Matches).
+	srv.Register(aad.NewOpenID())
+	// The device code, authorize and logout endpoints the documents name answer
+	// an Entra-style JSON error (the emulator supports only client credentials).
+	srv.Register(aad.NewUnsupportedFlow())
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
@@ -1001,6 +1013,12 @@ func New(d Drivers) http.Handler {
 	// is unconstrained.
 	if d.AKS != nil {
 		srv.Register(aksserver.New(d.AKS))
+	}
+
+	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
+	// registration order relative to AKS/compute/etc. is unconstrained.
+	if d.ARO != nil {
+		srv.Register(aroserver.New(d.ARO))
 	}
 
 	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM

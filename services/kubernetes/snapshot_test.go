@@ -39,6 +39,8 @@ var clusterStatePersistedFields = map[string]struct{}{
 	"reg":             {}, // registry store items (clusterSnapshot.Registry)
 	"serverVersion":   {}, // /version body (clusterSnapshot.ServerVersion)
 	"pendingVersion":  {}, // folded into clusterSnapshot.ServerVersion (the target version)
+	"flavor":          {}, // served API surface (clusterSnapshot.Flavor)
+	"oauthTokens":     {}, // minted OAuth tokens (clusterSnapshot.OAuthTokens), so oc whoami keeps working
 }
 
 // clusterStateRuntimeFields lists the ClusterState fields deliberately NOT
@@ -152,6 +154,42 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if !bytes.Equal(raw, raw2) {
 		t.Fatalf("snapshot round-trip is lossy:\n before=%s\n after =%s", raw, raw2)
+	}
+}
+
+// TestSnapshotRoundTripOpenShiftFlavor asserts an OpenShift cluster restores as
+// OpenShift: it keeps its flavor and its *.openshift.io objects, which a
+// Kubernetes-flavored restore would skip as unknown stores.
+func TestSnapshotRoundTripOpenShiftFlavor(t *testing.T) {
+	src := NewAPIServer()
+	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	uid, _ := src.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	raw, err := src.Snapshot(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := NewAPIServer()
+	dst.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	if err := dst.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	cs := dst.Lookup(uid)
+	if cs == nil {
+		t.Fatalf("restored cluster not found under original UID %s", uid)
+	}
+
+	if cs.flavor != FlavorOpenShift {
+		t.Fatalf("restored flavor = %v, want FlavorOpenShift", cs.flavor)
+	}
+
+	store := cs.reg.getStore(apiGroupOSConfig, "v1", "clusterversions")
+	if store == nil || len(store.items) == 0 {
+		t.Fatalf("restored OpenShift cluster lost its clusterversions singleton")
 	}
 }
 
@@ -357,4 +395,100 @@ func newTestCRD() *unstructured.Unstructured {
 	crd.SetResourceVersion("50")
 
 	return crd
+}
+
+// TestSnapshotRestoreBackfillsProjects: a snapshot saved before projects were
+// kept in step with namespaces carries namespaces but no Project objects.
+// Restoring it must give every namespace its project, or `oc get projects`
+// would stay empty until each namespace is recreated.
+func TestSnapshotRestoreBackfillsProjects(t *testing.T) {
+	src := NewAPIServer()
+	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	// Simulate the old snapshot: no Project objects at all.
+	cs.reg.getStore(apiGroupOSProject, "v1", "projects").items = map[string]*unstructured.Unstructured{}
+
+	raw, err := src.Snapshot(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := NewAPIServer()
+	dst.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	if err := dst.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	got := dst.Lookup(uid).reg.getStore(apiGroupOSProject, "v1", "projects")
+	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
+		if _, ok := got.items[objKey("", name)]; !ok {
+			t.Errorf("restored cluster has no project for namespace %q", name)
+		}
+	}
+}
+
+// TestSnapshotRoundTripOAuthTokens: a token minted by `oc login` must still
+// resolve to its user after a restore. Without it, `oc whoami` on the old
+// token silently reported the default user.
+func TestSnapshotRoundTripOAuthTokens(t *testing.T) {
+	src := NewAPIServer()
+	src.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	uid, cs := src.RegisterClusterWithFlavor(FlavorOpenShift)
+	token := cs.mintOAuthToken("alice")
+
+	raw, err := src.Snapshot(context.Background(), true)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	dst := NewAPIServer()
+	dst.SetClock(config.NewFakeClock(time.Unix(0, 0).UTC()))
+
+	if err := dst.Restore(context.Background(), raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if got := dst.Lookup(uid).userForToken(token); got != "alice" {
+		t.Errorf("restored token resolves to %q, want alice", got)
+	}
+}
+
+// TestMintOAuthTokenPublishesUser: the User the OAuth server creates must be a
+// proper registry object: a resourceVersion and an ADDED watch event, like any
+// other create, so a client that lists and then watches users does not miss it.
+func TestMintOAuthTokenPublishesUser(t *testing.T) {
+	api := NewAPIServer()
+	_, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	users := cs.reg.getStore(apiGroupOSUser, "v1", "users")
+	sub := users.watch.subscribe("")
+
+	defer close(sub.done)
+
+	cs.mintOAuthToken("bob")
+
+	cs.mu.RLock()
+	u := users.items[objKey("", "bob")]
+	cs.mu.RUnlock()
+
+	if u == nil {
+		t.Fatal("user bob not created")
+	}
+
+	if rv := u.GetResourceVersion(); rv == "" || rv == "1" {
+		t.Errorf("user resourceVersion = %q, want a stamped cluster-wide version", rv)
+	}
+
+	select {
+	case ev := <-sub.ch:
+		if ev.Type != EventAdded {
+			t.Errorf("watch event = %s, want ADDED", ev.Type)
+		}
+	case <-time.After(time.Second):
+		t.Error("no ADDED watch event for the minted user")
+	}
 }

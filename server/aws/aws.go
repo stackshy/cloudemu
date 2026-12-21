@@ -410,6 +410,11 @@ type Drivers struct {
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI *kubernetes.APIServer
+	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) REST handler. Its
+	// paths (/api/clusters_mgmt/, /auth/realms/) are disjoint from every AWS SDK
+	// path, so it registers on the AWS server the same way K8sAPI does. Leave
+	// nil to disable ROSA/OCM support.
+	OCM server.Handler
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
 	// Leave nil to omit both handlers. AccountID and Region are needed for
@@ -640,6 +645,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		jsonRPC[h] = true
 
 		return h
+	}
+
+	// ROSA/OCM (Red Hat OpenShift Cluster Manager) is registered FIRST so its
+	// specific path match (/api/clusters_mgmt/, /auth/realms/.../token) wins over
+	// the AWS Query handlers: several of them claim any form-encoded POST and
+	// would otherwise answer the OCM SSO token request with InvalidAction.
+	if d.OCM != nil {
+		srv.Register(d.OCM)
 	}
 
 	// HTTP API invocations come before the REST data plane: the v2 handler claims
