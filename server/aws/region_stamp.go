@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 )
 
@@ -13,13 +14,25 @@ import (
 // emulator's fixed default. It always proceeds and never writes a response; an
 // unsigned request carries no region, leaving the context untouched so backends
 // fall back to their configured default (identical to the pre-change path).
+// The one exception is an ECR registry v2 request (docker sends no SigV4),
+// whose region is named by its <account>.dkr.ecr.<region>.amazonaws.com Host.
 func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization"))
+		region := requestRegion(r)
 		if region == "" {
 			return r, true
 		}
 
 		return r.WithContext(regionctx.WithRegion(r.Context(), region)), true
 	}
+}
+
+// requestRegion is the region a request addresses: its SigV4 credential scope,
+// else the region of an ECR registry Host, else "" (the default region).
+func requestRegion(r *http.Request) string {
+	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
+		return region
+	}
+
+	return ecrsrv.RegistryHostRegion(r.Host)
 }

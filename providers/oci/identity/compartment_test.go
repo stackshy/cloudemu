@@ -165,6 +165,15 @@ func TestIdentityNamesFollowOCIConstraints(t *testing.T) {
 				return err
 			},
 		},
+		{
+			name: "OCI dynamic group",
+			call: func(m *Mock, name string) error {
+				_, err := m.CreateOCIDynamicGroup(ctx, DynamicGroupSpec{
+					CompartmentID: tenancy, Name: name, MatchingRule: fleetRule,
+				})
+				return err
+			},
+		},
 	}
 
 	for _, tc := range tests {
