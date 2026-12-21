@@ -12,6 +12,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 	"github.com/stackshy/cloudemu/v2"
 	azureprovider "github.com/stackshy/cloudemu/v2/providers/azure"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
@@ -192,23 +193,36 @@ func TestSDKProximityPlacementGroupMembership(t *testing.T) {
 
 	missing := strings.Replace(*ppg.ID, "ppg-1", "nope", 1)
 
-	vmWith := func(ref *string) armcompute.VirtualMachine {
+	nics, err := armnetwork.NewInterfacesClient(ppgSub, fakeCred{}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for i, nic := range []string{"nic-a", "nic-spaced", "nic-1"} {
+		createSDKNIC(t, nics, nic, "10.0.0."+string(rune('4'+i)))
+	}
+
+	vmWith := func(ref *string, nic string) armcompute.VirtualMachine {
 		return armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3)},
+				StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")}},
+				OSProfile:      &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+				NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/" + nic)}}},
+
 				ProximityPlacementGroup: &armcompute.SubResource{ID: ref},
 			},
 		}
 	}
 
-	_, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-missing", vmWith(&missing), nil)
+	_, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-missing", vmWith(&missing, "nic-a"), nil)
 	wantARMError(t, err, http.StatusNotFound, "ResourceNotFound")
 
-	_, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-west", vmWith(west.ID), nil)
+	_, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-west", vmWith(west.ID, "nic-a"), nil)
 	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
 
 	// ARM compares regions ignoring case and spaces: "West Europe" is westeurope.
-	spaced := vmWith(west.ID)
+	spaced := vmWith(west.ID, "nic-spaced")
 	spaced.Location = to.Ptr("West Europe")
 
 	if _, err = vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-spaced", spaced, nil); err != nil {
@@ -228,7 +242,7 @@ func TestSDKProximityPlacementGroupMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	poller, err := vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-1", vmWith(ppg.ID), nil)
+	poller, err := vms.BeginCreateOrUpdate(ctx, "rg-1", "vm-1", vmWith(ppg.ID, "nic-1"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -168,7 +168,8 @@ func putSDKVM(t *testing.T, client *armcompute.VirtualMachinesClient, name strin
 
 	poller, err := client.BeginCreateOrUpdate(context.Background(), "rg-1", name, armcompute.VirtualMachine{
 		Location: to.Ptr("eastus"),
-		Properties: &armcompute.VirtualMachineProperties{
+		Properties: &armcompute.VirtualMachineProperties{NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 			HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardB1S)},
 			StorageProfile: &armcompute.StorageProfile{
 				ImageReference: &armcompute.ImageReference{

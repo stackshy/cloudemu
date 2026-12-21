@@ -100,6 +100,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
+	if ae := validateVMBody(&req.Properties); ae != nil {
+		azurearm.WriteError(w, ae.status, ae.code, ae.message)
+		return
+	}
+
 	// A networkProfile must reference NICs that already exist. Real Azure
 	// rejects a VM whose networkProfile points at a missing NIC rather than
 	// silently succeeding.

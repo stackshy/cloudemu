@@ -212,6 +212,7 @@ type instanceViewStatus struct {
 	Code          string `json:"code"`
 	Level         string `json:"level"`
 	DisplayStatus string `json:"displayStatus"`
+	Message       string `json:"message,omitempty"`
 }
 
 // instanceViewResponse is the ARM VirtualMachineInstanceView returned by

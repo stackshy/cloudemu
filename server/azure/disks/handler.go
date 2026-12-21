@@ -254,6 +254,13 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		size = h.sourceSize(r.Context(), sourceID)
 	}
 
+	if createOption == createOptionEmpty && size == 0 {
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
+			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")
+
+		return
+	}
+
 	cfg := computedriver.VolumeConfig{
 		Size:             size,
 		VolumeType:       skuName(req.SKU),

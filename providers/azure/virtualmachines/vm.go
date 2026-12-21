@@ -1142,6 +1142,10 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
 		m.volCounter.Add(1))
 
+	if err := validateDiskSKU(cfg.VolumeType); err != nil {
+		return nil, err
+	}
+
 	volType := cfg.VolumeType
 	if volType == "" {
 		volType = "Premium_LRS"
@@ -1177,6 +1181,14 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 	vol, ok := m.volumes.Get(id)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
+	}
+
+	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+		return nil, err
+	}
+
+	if err := validateDiskSKU(cfg.VolumeType); err != nil {
+		return nil, err
 	}
 
 	if cfg.Size != 0 {
@@ -1316,19 +1328,7 @@ func (m *Mock) GrantDiskAccess(_ context.Context, volumeID, access string, durat
 		return "", cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	now := m.opts.Clock.Now().UTC()
-
-	sum := sha256.Sum256([]byte(vol.ID))
-	host := "md-" + hex.EncodeToString(sum[:6])
-	token := hex.EncodeToString(sum[6:12])
-
-	sas := fmt.Sprintf(
-		"https://%s.blob.storage.azure.net/%s/abcd?sv=2018-03-28&sr=b&si=&sig=cloudemu&st=%s&se=%s&sp=%s",
-		host, token,
-		now.Format("2006-01-02T15:04:05Z"),
-		now.Add(time.Duration(durationSeconds)*time.Second).Format("2006-01-02T15:04:05Z"),
-		sasPermission(access),
-	)
+	sas := m.issueSAS(vol.ID, access, durationSeconds)
 
 	m.diskAccess.Set(volumeID, sas)
 
@@ -1345,6 +1345,24 @@ func (m *Mock) RevokeDiskAccess(_ context.Context, volumeID string) error {
 	m.diskAccess.Delete(volumeID)
 
 	return nil
+}
+
+// issueSAS builds a time-bounded blob-style SAS URI for a managed disk or
+// snapshot, keyed deterministically by the resource id.
+func (m *Mock) issueSAS(id, access string, durationSeconds int) string {
+	now := m.opts.Clock.Now().UTC()
+
+	sum := sha256.Sum256([]byte(id))
+	host := "md-" + hex.EncodeToString(sum[:6])
+	token := hex.EncodeToString(sum[6:12])
+
+	return fmt.Sprintf(
+		"https://%s.blob.storage.azure.net/%s/abcd?sv=2018-03-28&sr=b&si=&sig=cloudemu&st=%s&se=%s&sp=%s",
+		host, token,
+		now.Format("2006-01-02T15:04:05Z"),
+		now.Add(time.Duration(durationSeconds)*time.Second).Format("2006-01-02T15:04:05Z"),
+		sasPermission(access),
+	)
 }
 
 // sasPermission maps an Azure disk AccessLevel to the SAS signed-permission
@@ -1382,6 +1400,8 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
 	}
+
+	m.diskAccess.Delete(id)
 
 	return nil
 }

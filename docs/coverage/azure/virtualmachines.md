@@ -123,6 +123,16 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 | --- | --- |
 | `UpdateKeyPair` | UpdateKeyPair updates the public key and/or tags of an existing key pair. |
 
+### AzureSnapshotController
+
+AzureSnapshotController is an optional Azure-only capability for the managed
+
+| Operation | Description |
+| --- | --- |
+| `GrantSnapshotAccess` | GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot. |
+| `RevokeSnapshotAccess` | RevokeSnapshotAccess revokes any SAS previously granted on the snapshot. |
+| `UpdateSnapshot` | UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows |
+
 ### AzureVMController
 
 AzureVMController is an optional Azure-only capability supporting the ARM
