@@ -6,28 +6,35 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+const (
+	skuStandardLRS = "Standard_LRS"
+	skuPremiumLRS  = "Premium_LRS"
+)
+
 // validDiskSKUs are the managed-disk sku names Microsoft.Compute/disks accepts.
 //
 //nolint:gochecknoglobals // static lookup table
 var validDiskSKUs = []string{
-	"Standard_LRS", "Premium_LRS", "StandardSSD_LRS", "UltraSSD_LRS",
+	skuStandardLRS, skuPremiumLRS, "StandardSSD_LRS", "UltraSSD_LRS",
 	"Premium_ZRS", "StandardSSD_ZRS", "PremiumV2_LRS",
 }
 
-// validateDiskSKU rejects a managed-disk sku name Azure does not offer. An
-// empty name is allowed (the disk then takes the default sku).
-func validateDiskSKU(name string) error {
+// canonicalDiskSKU returns the canonical-case sku name for name (real ARM
+// normalizes "standard_lrs" to "Standard_LRS") and rejects a name Azure does
+// not offer. An empty name is allowed and returned as is, so the disk takes
+// the default sku.
+func canonicalDiskSKU(name string) (string, error) {
 	if name == "" {
-		return nil
+		return "", nil
 	}
 
 	for _, v := range validDiskSKUs {
 		if strings.EqualFold(v, name) {
-			return nil
+			return v, nil
 		}
 	}
 
-	return cerrors.Newf(cerrors.InvalidArgument,
+	return "", cerrors.Newf(cerrors.InvalidArgument,
 		"The specified sku name '%s' is not valid. Supported values: %s.", name, strings.Join(validDiskSKUs, ", "))
 }
 

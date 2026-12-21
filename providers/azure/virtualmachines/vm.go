@@ -1142,13 +1142,13 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
 		m.volCounter.Add(1))
 
-	if err := validateDiskSKU(cfg.VolumeType); err != nil {
+	volType, err := canonicalDiskSKU(cfg.VolumeType)
+	if err != nil {
 		return nil, err
 	}
 
-	volType := cfg.VolumeType
 	if volType == "" {
-		volType = "Premium_LRS"
+		volType = skuPremiumLRS
 	}
 
 	vol := &driver.VolumeInfo{
@@ -1187,7 +1187,8 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 		return nil, err
 	}
 
-	if err := validateDiskSKU(cfg.VolumeType); err != nil {
+	volType, err := canonicalDiskSKU(cfg.VolumeType)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1195,8 +1196,8 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 		vol.Size = cfg.Size
 	}
 
-	if cfg.VolumeType != "" {
-		vol.VolumeType = cfg.VolumeType
+	if volType != "" {
+		vol.VolumeType = volType
 	}
 
 	if cfg.Tier != "" {

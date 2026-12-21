@@ -100,26 +100,8 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		return
 	}
 
-	if ae := validateVMBody(&req.Properties); ae != nil {
-		azurearm.WriteError(w, ae.status, ae.code, ae.message)
-		return
-	}
-
-	// A networkProfile must reference NICs that already exist. Real Azure
-	// rejects a VM whose networkProfile points at a missing NIC rather than
-	// silently succeeding.
-	nicRefs, err := h.validateNICs(r.Context(), req.Properties.NetworkProfile)
-	if err != nil {
-		azurearm.WriteError(w, http.StatusBadRequest, "NetworkInterfaceNotFound", cerrors.Message(err))
-		return
-	}
-
-	if ae := h.checkAvailabilitySet(r.Context(), rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
-		azurearm.WriteError(w, ae.status, ae.code, ae.message)
-		return
-	}
-
-	if ae := h.checkProximityPlacementGroup(r.Context(), req.Properties.ProximityPlacementGroup, req.Location); ae != nil {
+	nicRefs, ae := h.precheckVM(r.Context(), rp, &req)
+	if ae != nil {
 		azurearm.WriteError(w, ae.status, ae.code, ae.message)
 		return
 	}
@@ -163,9 +145,20 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		}
 
 		h.updateExisting(w, r, rp, req, existing, cfg)
+
 		return
 	}
 
+	h.createNew(w, r, rp, req, cfg)
+}
+
+// createNew provisions a VM that does not exist yet: the instance, its OS disk
+// and its data disks, replying 201 with provisioningState Creating.
+//
+//nolint:gocritic // rp/req/cfg are request-scoped values passed once per request
+func (h *Handler) createNew(
+	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, req vmRequest, cfg computedriver.InstanceConfig,
+) {
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -195,6 +188,29 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 	// A create is a long-running operation: the initial response reports
 	// "Creating" (201 Created) and settles to "Succeeded" on the next poll/GET.
 	azurearm.WriteJSON(w, http.StatusCreated, h.buildVMResponse(r.Context(), &instances[0], rp, req, provisioningCreating))
+}
+
+// precheckVM runs the request-side checks of a VM PUT: body completeness,
+// NIC existence (real Azure rejects a networkProfile that points at a missing
+// NIC rather than silently succeeding), and the availability-set and
+// proximity-placement-group references. It returns the resolved NIC refs.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) precheckVM(ctx context.Context, rp azurearm.ResourcePath, req *vmRequest) ([]computedriver.AzureNICRef, *armError) {
+	if ae := validateVMBody(&req.Properties); ae != nil {
+		return nil, ae
+	}
+
+	nicRefs, err := h.validateNICs(ctx, req.Properties.NetworkProfile)
+	if err != nil {
+		return nil, &armError{status: http.StatusBadRequest, code: "NetworkInterfaceNotFound", message: cerrors.Message(err)}
+	}
+
+	if ae := h.checkAvailabilitySet(ctx, rp, req.Properties.AvailabilitySet, req.Location); ae != nil {
+		return nil, ae
+	}
+
+	return nicRefs, h.checkProximityPlacementGroup(ctx, req.Properties.ProximityPlacementGroup, req.Location)
 }
 
 // validateNICs verifies that every NIC referenced by a networkProfile exists,
@@ -1548,11 +1564,16 @@ func toVMResponse(inst *computedriver.Instance, rp azurearm.ResourcePath, req vm
 			InstanceView: &instanceView{
 				Statuses: []instanceViewStatus{
 					provisioningStatus(provisioningState),
-					{Code: "PowerState/" + powerCode(inst), Level: "Info", DisplayStatus: powerDisplay(inst)},
+					{Code: "PowerState/" + powerCode(inst), Level: statusLevelInfo, DisplayStatus: powerDisplay(inst)},
 				},
 			},
 		},
 	}
+}
+
+// succeededStatus is the instanceView ProvisioningState/succeeded status line.
+func succeededStatus() instanceViewStatus {
+	return instanceViewStatus{Code: "ProvisioningState/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded}
 }
 
 // provisioningStatus renders the instanceView ProvisioningState status line for
@@ -1560,7 +1581,7 @@ func toVMResponse(inst *computedriver.Instance, rp azurearm.ResourcePath, req vm
 func provisioningStatus(state string) instanceViewStatus {
 	return instanceViewStatus{
 		Code:          "ProvisioningState/" + strings.ToLower(state),
-		Level:         "Info",
+		Level:         statusLevelInfo,
 		DisplayStatus: "Provisioning " + strings.ToLower(state),
 	}
 }
@@ -1656,8 +1677,8 @@ func toInstanceView(inst *computedriver.Instance) instanceViewResponse {
 		Disks:            []diskInstanceView{{Name: "osdisk"}},
 		HyperVGeneration: "V1",
 		Statuses: []instanceViewStatus{
-			{Code: "ProvisioningState/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded"},
-			{Code: "PowerState/" + powerCode(inst), Level: "Info", DisplayStatus: powerDisplay(inst)},
+			succeededStatus(),
+			{Code: "PowerState/" + powerCode(inst), Level: statusLevelInfo, DisplayStatus: powerDisplay(inst)},
 		},
 	}
 }

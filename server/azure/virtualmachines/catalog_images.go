@@ -35,45 +35,70 @@ const (
 	imageArtifactType = "vmimage"
 )
 
+const (
+	pubCanonical = "Canonical"
+	pubWindows   = "MicrosoftWindowsServer"
+	pubRedHat    = "RedHat"
+	pubDebian    = "Debian"
+)
+
+// Published version lists, shared by the gen1/gen2 skus of one offer.
+//
+//nolint:gochecknoglobals // static lookup table
+var (
+	verJammy    = []string{"22.04.202310260", "22.04.202312060", "22.04.202403010"}
+	verFocal    = []string{"20.04.202310260", "20.04.202401160", "20.04.202403010"}
+	verNoble    = []string{"24.04.202404230", "24.04.202406140"}
+	verBionic   = []string{"18.04.202204290", "18.04.202401161"}
+	verWin2016  = []string{"14393.6614.240104", "14393.6796.240308"}
+	verWin2019  = []string{"17763.5329.240104", "17763.5576.240308"}
+	verWin2022  = []string{"20348.2227.231109", "20348.2322.240104"}
+	verRHEL8    = []string{"8.9.2024020707", "8.10.2024061413"}
+	verRHEL9    = []string{"9.3.2024020707", "9.4.2024061413"}
+	verRHEL93   = []string{"9.3.2023111617", "9.3.2024012200"}
+	verDebian11 = []string{"0.20231004.1523", "0.20240211.1654"}
+	verDebian12 = []string{"0.20240325.1700", "0.20240717.1811"}
+)
+
 // imageCatalog is the static marketplace image catalog: the common Canonical,
 // MicrosoftWindowsServer, RedHat and Debian offers.
 //
 //nolint:gochecknoglobals // static lookup table
 var imageCatalog = []imageOfferSpec{
-	{"Canonical", "0001-com-ubuntu-server-jammy", []imageSKUSpec{
-		{"22_04-lts", osLinux, hvGen1, []string{"22.04.202310260", "22.04.202312060", "22.04.202403010"}},
-		{"22_04-lts-gen2", osLinux, hvGen2, []string{"22.04.202310260", "22.04.202312060", "22.04.202403010"}},
+	{pubCanonical, "0001-com-ubuntu-server-jammy", []imageSKUSpec{
+		{"22_04-lts", osLinux, hvGen1, verJammy},
+		{"22_04-lts-gen2", osLinux, hvGen2, verJammy},
 	}},
-	{"Canonical", "0001-com-ubuntu-server-focal", []imageSKUSpec{
-		{"20_04-lts", osLinux, hvGen1, []string{"20.04.202310260", "20.04.202401160", "20.04.202403010"}},
-		{"20_04-lts-gen2", osLinux, hvGen2, []string{"20.04.202310260", "20.04.202401160", "20.04.202403010"}},
+	{pubCanonical, "0001-com-ubuntu-server-focal", []imageSKUSpec{
+		{"20_04-lts", osLinux, hvGen1, verFocal},
+		{"20_04-lts-gen2", osLinux, hvGen2, verFocal},
 	}},
-	{"Canonical", "ubuntu-24_04-lts", []imageSKUSpec{
-		{"server", osLinux, hvGen2, []string{"24.04.202404230", "24.04.202406140"}},
-		{"server-gen1", osLinux, hvGen1, []string{"24.04.202404230", "24.04.202406140"}},
+	{pubCanonical, "ubuntu-24_04-lts", []imageSKUSpec{
+		{"server", osLinux, hvGen2, verNoble},
+		{"server-gen1", osLinux, hvGen1, verNoble},
 	}},
-	{"Canonical", "UbuntuServer", []imageSKUSpec{
-		{"18.04-LTS", osLinux, hvGen1, []string{"18.04.202204290", "18.04.202401161"}},
+	{pubCanonical, "UbuntuServer", []imageSKUSpec{
+		{"18.04-LTS", osLinux, hvGen1, verBionic},
 	}},
-	{"MicrosoftWindowsServer", "WindowsServer", []imageSKUSpec{
-		{"2016-Datacenter", osWindows, hvGen1, []string{"14393.6614.240104", "14393.6796.240308"}},
-		{"2019-Datacenter", osWindows, hvGen1, []string{"17763.5329.240104", "17763.5576.240308"}},
-		{"2022-datacenter", osWindows, hvGen1, []string{"20348.2227.231109", "20348.2322.240104"}},
-		{"2022-datacenter-g2", osWindows, hvGen2, []string{"20348.2227.231109", "20348.2322.240104"}},
-		{"2022-datacenter-azure-edition", osWindows, hvGen2, []string{"20348.2227.231109", "20348.2322.240104"}},
+	{pubWindows, "WindowsServer", []imageSKUSpec{
+		{"2016-Datacenter", osWindows, hvGen1, verWin2016},
+		{"2019-Datacenter", osWindows, hvGen1, verWin2019},
+		{"2022-datacenter", osWindows, hvGen1, verWin2022},
+		{"2022-datacenter-g2", osWindows, hvGen2, verWin2022},
+		{"2022-datacenter-azure-edition", osWindows, hvGen2, verWin2022},
 	}},
-	{"RedHat", "RHEL", []imageSKUSpec{
-		{"8-lvm-gen2", osLinux, hvGen2, []string{"8.9.2024020707", "8.10.2024061413"}},
-		{"9-lvm-gen2", osLinux, hvGen2, []string{"9.3.2024020707", "9.4.2024061413"}},
-		{"9_3", osLinux, hvGen1, []string{"9.3.2023111617", "9.3.2024020707"}},
+	{pubRedHat, "RHEL", []imageSKUSpec{
+		{"8-lvm-gen2", osLinux, hvGen2, verRHEL8},
+		{"9-lvm-gen2", osLinux, hvGen2, verRHEL9},
+		{"9_3", osLinux, hvGen1, verRHEL93},
 	}},
-	{"Debian", "debian-11", []imageSKUSpec{
-		{"11", osLinux, hvGen1, []string{"0.20231004.1523", "0.20240211.1654"}},
-		{"11-gen2", osLinux, hvGen2, []string{"0.20231004.1523", "0.20240211.1654"}},
+	{pubDebian, "debian-11", []imageSKUSpec{
+		{"11", osLinux, hvGen1, verDebian11},
+		{"11-gen2", osLinux, hvGen2, verDebian11},
 	}},
-	{"Debian", "debian-12", []imageSKUSpec{
-		{"12", osLinux, hvGen1, []string{"0.20240211.1654", "0.20240717.1811"}},
-		{"12-gen2", osLinux, hvGen2, []string{"0.20240211.1654", "0.20240717.1811"}},
+	{pubDebian, "debian-12", []imageSKUSpec{
+		{"12", osLinux, hvGen1, verDebian12},
+		{"12-gen2", osLinux, hvGen2, verDebian12},
 	}},
 }
 
@@ -158,6 +183,7 @@ func (c imageCtx) writePublishers(w http.ResponseWriter) {
 		}
 
 		seen[p] = true
+
 		out = append(out, imageResource{Name: p, Location: c.location, ID: c.id("Publishers", p)})
 	}
 
@@ -246,7 +272,8 @@ func (c imageCtx) versionID(spec *imageOfferSpec, sku *imageSKUSpec, v string) s
 // writeVersions lists a sku's versions ascending by name, honoring the OData
 // $orderby ("name desc") and $top the CLI and Terraform use to resolve "latest".
 func (c imageCtx) writeVersions(w http.ResponseWriter, r *http.Request, spec *imageOfferSpec, sku *imageSKUSpec) {
-	versions := append([]string(nil), sku.versions...)
+	versions := make([]string, len(sku.versions))
+	copy(versions, sku.versions)
 	sort.Strings(versions)
 
 	if strings.EqualFold(strings.Join(strings.Fields(r.URL.Query().Get("$orderby")), " "), "name desc") {

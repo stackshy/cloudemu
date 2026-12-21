@@ -21,31 +21,57 @@ func missingParam(target string) *armError {
 
 // validateVMBody checks the properties real Compute requires on a VM PUT:
 // hardwareProfile.vmSize, a storageProfile (image reference or an attached OS
-// disk), an osProfile when the VM is built from an image, and at least one
-// network interface. It returns nil when the body is complete.
+// disk), an osProfile when the VM is built from a marketplace image, and a
+// network configuration (networkInterfaces or networkInterfaceConfigurations).
+// A scale-set Flex member inherits its model from the scale set, so a body that
+// names virtualMachineScaleSet is not held to the standalone-VM rules. It
+// returns nil when the body is complete.
 func validateVMBody(p *vmRequestProps) *armError {
+	if p.VirtualMachineScaleSet != nil && p.VirtualMachineScaleSet.ID != "" {
+		return nil
+	}
+
 	if p.HardwareProfile == nil || p.HardwareProfile.VMSize == "" {
 		return missingParam("hardwareProfile.vmSize")
 	}
 
+	if ae := validateStorageProfile(p); ae != nil {
+		return ae
+	}
+
+	if !hasNetworkConfig(p.NetworkProfile) {
+		return missingParam("networkProfile.networkInterfaces")
+	}
+
+	return nil
+}
+
+// validateStorageProfile requires an image reference or an attached OS disk,
+// and an osProfile for a marketplace image. An image referenced by id (gallery
+// version or managed image) may be specialized, so it needs no osProfile.
+func validateStorageProfile(p *vmRequestProps) *armError {
 	sp := p.StorageProfile
 	if sp == nil {
 		return missingParam("storageProfile")
 	}
 
-	attach := sp.OSDisk != nil && strings.EqualFold(sp.OSDisk.CreateOption, createOptionAttach)
+	if sp.OSDisk != nil && strings.EqualFold(sp.OSDisk.CreateOption, createOptionAttach) {
+		return nil
+	}
 
-	if sp.ImageReference == nil && !attach {
+	if sp.ImageReference == nil {
 		return missingParam("storageProfile.imageReference")
 	}
 
-	if sp.ImageReference != nil && !attach && p.OSProfile == nil {
+	if sp.ImageReference.ID == "" && p.OSProfile == nil {
 		return missingParam("osProfile")
 	}
 
-	if p.NetworkProfile == nil || len(p.NetworkProfile.NetworkInterfaces) == 0 {
-		return missingParam("networkProfile.networkInterfaces")
-	}
-
 	return nil
+}
+
+// hasNetworkConfig reports whether the profile carries at least one NIC
+// reference or NIC configuration (the newer networkApiVersion form).
+func hasNetworkConfig(n *networkProfile) bool {
+	return n != nil && (len(n.NetworkInterfaces) > 0 || len(n.NetworkInterfaceConfigurations) > 0)
 }

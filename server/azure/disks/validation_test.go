@@ -87,6 +87,14 @@ func TestSDKDiskValidation(t *testing.T) {
 		t.Errorf("grow 16->32: %v", err)
 	}
 
+	if err := create("lower", diskBody("standard_lrs", 8, armcompute.DiskCreateOptionEmpty)); err != nil {
+		t.Fatalf("lower-case sku: %v", err)
+	}
+
+	if g, err := client.Get(ctx, "rg-1", "lower", nil); err != nil || *g.SKU.Name != armcompute.DiskStorageAccountTypesStandardLRS {
+		t.Errorf("sku not normalized: %v %v", g.SKU, err)
+	}
+
 	got, err := client.Get(ctx, "rg-1", "ok", nil)
 	if err != nil || *got.Properties.DiskSizeGB != 32 {
 		t.Errorf("after grow: size=%v err=%v", got.Properties.DiskSizeGB, err)

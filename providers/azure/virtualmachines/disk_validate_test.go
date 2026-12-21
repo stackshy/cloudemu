@@ -25,8 +25,9 @@ func TestDiskSKUValidation(t *testing.T) {
 	assert.True(t, cerrors.IsInvalidArgument(err))
 	assert.Contains(t, err.Error(), "Bogus")
 
-	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 8, VolumeType: "Standard_LRS"})
+	vol, err := m.CreateVolume(ctx, driver.VolumeConfig{Size: 8, VolumeType: "standard_lrs"})
 	require.NoError(t, err)
+	assert.Equal(t, "Standard_LRS", vol.VolumeType, "sku name is normalized to canonical case")
 
 	_, err = m.UpdateVolume(ctx, vol.ID, driver.VolumeConfig{VolumeType: "Bogus"})
 	assert.True(t, cerrors.IsInvalidArgument(err))

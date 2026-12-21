@@ -23,8 +23,18 @@ type vmSizeSpec struct {
 }
 
 const (
+	famBS   = "standardBSFamily"
+	famAv2  = "standardAv2Family"
+	famDSv3 = "standardDSv3Family"
+	famDSv5 = "standardDSv5Family"
+	famDv3  = "standardDv3Family"
+	famDSv2 = "standardDSv2Family"
+	famESv3 = "standardESv3Family"
+	famFSv2 = "standardFSv2Family"
+
 	osDiskSizeMB  = 1047552
 	mbPerGB       = 1024
+	skuNameParts  = 2
 	tierStandard  = "Standard"
 	tierBasic     = "Basic"
 	resTypeVM     = "virtualMachines"
@@ -36,30 +46,30 @@ const (
 //
 //nolint:gochecknoglobals // static lookup table
 var vmSizeCatalog = []vmSizeSpec{
-	{"Standard_B1s", "standardBSFamily", 1, 1024, 4096, 2, tierStandard, true},
-	{"Standard_B1ms", "standardBSFamily", 1, 2048, 4096, 2, tierStandard, true},
-	{"Standard_B2s", "standardBSFamily", 2, 4096, 8192, 4, tierStandard, true},
-	{"Standard_B2ms", "standardBSFamily", 2, 8192, 16384, 4, tierStandard, true},
-	{"Standard_B4ms", "standardBSFamily", 4, 16384, 32768, 8, tierStandard, true},
-	{"Standard_A1_v2", "standardAv2Family", 1, 2048, 10240, 2, tierStandard, false},
-	{"Standard_A2_v2", "standardAv2Family", 2, 4096, 20480, 4, tierStandard, false},
+	{"Standard_B1s", famBS, 1, 1024, 4096, 2, tierStandard, true},
+	{"Standard_B1ms", famBS, 1, 2048, 4096, 2, tierStandard, true},
+	{"Standard_B2s", famBS, 2, 4096, 8192, 4, tierStandard, true},
+	{"Standard_B2ms", famBS, 2, 8192, 16384, 4, tierStandard, true},
+	{"Standard_B4ms", famBS, 4, 16384, 32768, 8, tierStandard, true},
+	{"Standard_A1_v2", famAv2, 1, 2048, 10240, 2, tierStandard, false},
+	{"Standard_A2_v2", famAv2, 2, 4096, 20480, 4, tierStandard, false},
 	{"Basic_A0", "basicAFamily", 1, 768, 20480, 1, tierBasic, false},
-	{"Standard_D2s_v3", "standardDSv3Family", 2, 8192, 16384, 4, tierStandard, true},
-	{"Standard_D4s_v3", "standardDSv3Family", 4, 16384, 32768, 8, tierStandard, true},
-	{"Standard_D8s_v3", "standardDSv3Family", 8, 32768, 65536, 16, tierStandard, true},
-	{"Standard_D2s_v5", "standardDSv5Family", 2, 8192, 0, 4, tierStandard, true},
-	{"Standard_D4s_v5", "standardDSv5Family", 4, 16384, 0, 8, tierStandard, true},
-	{"Standard_D8s_v5", "standardDSv5Family", 8, 32768, 0, 16, tierStandard, true},
-	{"Standard_D2_v3", "standardDv3Family", 2, 8192, 51200, 4, tierStandard, false},
-	{"Standard_D4_v3", "standardDv3Family", 4, 16384, 102400, 8, tierStandard, false},
-	{"Standard_DS1_v2", "standardDSv2Family", 1, 3584, 7168, 4, tierStandard, true},
-	{"Standard_DS2_v2", "standardDSv2Family", 2, 7168, 14336, 8, tierStandard, true},
-	{"Standard_E2s_v3", "standardESv3Family", 2, 16384, 32768, 4, tierStandard, true},
-	{"Standard_E4s_v3", "standardESv3Family", 4, 32768, 65536, 8, tierStandard, true},
-	{"Standard_E8s_v3", "standardESv3Family", 8, 65536, 131072, 16, tierStandard, true},
-	{"Standard_F2s_v2", "standardFSv2Family", 2, 4096, 16384, 4, tierStandard, true},
-	{"Standard_F4s_v2", "standardFSv2Family", 4, 8192, 32768, 8, tierStandard, true},
-	{"Standard_F8s_v2", "standardFSv2Family", 8, 16384, 65536, 16, tierStandard, true},
+	{"Standard_D2s_v3", famDSv3, 2, 8192, 16384, 4, tierStandard, true},
+	{"Standard_D4s_v3", famDSv3, 4, 16384, 32768, 8, tierStandard, true},
+	{"Standard_D8s_v3", famDSv3, 8, 32768, 65536, 16, tierStandard, true},
+	{"Standard_D2s_v5", famDSv5, 2, 8192, 0, 4, tierStandard, true},
+	{"Standard_D4s_v5", famDSv5, 4, 16384, 0, 8, tierStandard, true},
+	{"Standard_D8s_v5", famDSv5, 8, 32768, 0, 16, tierStandard, true},
+	{"Standard_D2_v3", famDv3, 2, 8192, 51200, 4, tierStandard, false},
+	{"Standard_D4_v3", famDv3, 4, 16384, 102400, 8, tierStandard, false},
+	{"Standard_DS1_v2", famDSv2, 1, 3584, 7168, 4, tierStandard, true},
+	{"Standard_DS2_v2", famDSv2, 2, 7168, 14336, 8, tierStandard, true},
+	{"Standard_E2s_v3", famESv3, 2, 16384, 32768, 4, tierStandard, true},
+	{"Standard_E4s_v3", famESv3, 4, 32768, 65536, 8, tierStandard, true},
+	{"Standard_E8s_v3", famESv3, 8, 65536, 131072, 16, tierStandard, true},
+	{"Standard_F2s_v2", famFSv2, 2, 4096, 16384, 4, tierStandard, true},
+	{"Standard_F4s_v2", famFSv2, 4, 8192, 32768, 8, tierStandard, true},
+	{"Standard_F8s_v2", famFSv2, 8, 16384, 65536, 16, tierStandard, true},
 	{"Standard_L8s_v2", "standardLSv2Family", 8, 65536, 80000, 16, tierStandard, true},
 	{"Standard_NC6s_v3", "standardNCSv3Family", 6, 114688, 737280, 12, tierStandard, true},
 }
@@ -172,7 +182,7 @@ func serveSKUs(w http.ResponseWriter, r *http.Request) {
 
 	for _, n := range diskSKUNames {
 		out = append(out, resourceSKU{
-			ResourceType: resTypeDisks, Name: n, Tier: strings.SplitN(n, "_", 2)[0],
+			ResourceType: resTypeDisks, Name: n, Tier: strings.SplitN(n, "_", skuNameParts)[0],
 			Locations:    []string{loc},
 			LocationInfo: []skuLocationInfo{{Location: loc, Zones: skuZones}},
 			Capabilities: []skuCapability{},

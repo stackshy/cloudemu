@@ -20,6 +20,8 @@ const (
 	resultSegment = "operationresults"
 
 	errOperationNotAllowed = "OperationNotAllowed"
+
+	displayProvisioningSucceeded = "Provisioning succeeded"
 )
 
 // linuxRunCommandIDs / windowsRunCommandIDs are the built-in command ids
@@ -122,10 +124,10 @@ func (h *Handler) runCommand(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
-	h.writeResultLRO(w, r, rp, inst, runCommandResult{Value: []instanceViewStatus{
-		{Code: "ComponentStatus/StdOut/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded",
+	writeResultLRO(w, r, rp, inst, runCommandResult{Value: []instanceViewStatus{
+		{Code: "ComponentStatus/StdOut/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded,
 			Message: "Enable succeeded: \n[stdout]\n\n[stderr]\n"},
-		{Code: "ComponentStatus/StdErr/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded", Message: ""},
+		{Code: "ComponentStatus/StdErr/succeeded", Level: statusLevelInfo, DisplayStatus: displayProvisioningSucceeded, Message: ""},
 	}})
 }
 
@@ -163,8 +165,8 @@ func (h *Handler) assessPatches(w http.ResponseWriter, r *http.Request, rp azure
 		service = "WU"
 	}
 
-	h.writeResultLRO(w, r, rp, inst, assessPatchesResult{
-		Status: "Succeeded", AssessmentActivityID: azurearm.ETag(inst.ID, now), StartDateTime: now,
+	writeResultLRO(w, r, rp, inst, assessPatchesResult{
+		Status: provisioningSucceeded, AssessmentActivityID: azurearm.ETag(inst.ID, now), StartDateTime: now,
 		LastModifiedDateTime: now, StartedBy: "User", PatchServiceUsed: service, OSType: osLabel(inst),
 		AvailablePatches: []any{},
 	})
@@ -234,7 +236,7 @@ func (h *Handler) vmSizes(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 // the URL token (base64url JSON) so the LRO needs no server-side state.
 //
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) writeResultLRO(
+func writeResultLRO(
 	w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath, inst *computedriver.Instance, result any,
 ) {
 	payload, err := json.Marshal(result)
@@ -256,7 +258,7 @@ func (h *Handler) writeResultLRO(
 
 // serveOperationResult answers GET locations/{l}/operationresults/{token} with
 // the result a result-bearing POST action stashed in its Location URL.
-func serveOperationResult(w http.ResponseWriter, r *http.Request, token string) {
+func serveOperationResult(w http.ResponseWriter, token string) {
 	raw, err := base64.RawURLEncoding.DecodeString(token)
 	if err != nil || !json.Valid(raw) {
 		azurearm.WriteCErr(w, cerrors.New(cerrors.NotFound, "operation result not found"))

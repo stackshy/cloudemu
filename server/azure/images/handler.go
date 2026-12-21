@@ -12,14 +12,16 @@ import (
 )
 
 const (
-	providerName   = "Microsoft.Compute"
-	resourceType   = "images"
-	armNameTag     = "cloudemu:azureImageName"
-	rgTag          = "cloudemu:azureRG"
-	subTag         = "cloudemu:azureSub" // the subscription a resource was created in
-	sourceVMTag    = "cloudemu:sourceVM"
-	osTypeTag      = "cloudemu:osType"
-	snapshotSrcTag = "cloudemu:sourceSnapshot"
+	imageStorageType   = "Standard_LRS"
+	osStateGeneralized = "Generalized"
+	providerName       = "Microsoft.Compute"
+	resourceType       = "images"
+	armNameTag         = "cloudemu:azureImageName"
+	rgTag              = "cloudemu:azureRG"
+	subTag             = "cloudemu:azureSub" // the subscription a resource was created in
+	sourceVMTag        = "cloudemu:sourceVM"
+	osTypeTag          = "cloudemu:osType"
+	snapshotSrcTag     = "cloudemu:sourceSnapshot"
 
 	// snapshotARMNameTag mirrors the constant in server/azure/snapshots so a
 	// source-snapshot ARM ID can be resolved to its stored snapshot.
@@ -474,7 +476,7 @@ func armSegment(id, segment string) string {
 // VM-capture default.
 func osStateOr(osState string) string {
 	if osState == "" {
-		return "Generalized"
+		return osStateGeneralized
 	}
 
 	return osState
@@ -568,7 +570,7 @@ func osDiskResponse(img *computedriver.ImageInfo) *imageOSDisk {
 			OSState:            osStateOr(img.OSState),
 			Snapshot:           &resourceRef{ID: snap},
 			DiskSizeGB:         img.DiskSizeGB,
-			StorageAccountType: "Standard_LRS",
+			StorageAccountType: imageStorageType,
 		}
 	}
 
@@ -578,15 +580,15 @@ func osDiskResponse(img *computedriver.ImageInfo) *imageOSDisk {
 			OSState:            osStateOr(img.OSState),
 			ManagedDisk:        &resourceRef{ID: img.OSDiskID},
 			DiskSizeGB:         img.DiskSizeGB,
-			StorageAccountType: "Standard_LRS",
+			StorageAccountType: imageStorageType,
 		}
 	}
 
 	return &imageOSDisk{
 		OSType:             osTypeOr(tagOr(img.Tags, osTypeTag, "")),
-		OSState:            "Generalized",
+		OSState:            osStateGeneralized,
 		DiskSizeGB:         defaultOSDiskSizeGB,
-		StorageAccountType: "Standard_LRS",
+		StorageAccountType: imageStorageType,
 	}
 }
 

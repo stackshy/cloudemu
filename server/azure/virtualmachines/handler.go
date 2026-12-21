@@ -162,7 +162,7 @@ func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourceP
 	case "operationstatuses":
 		serveOperationStatus(w, r, rp)
 	case resultSegment:
-		serveOperationResult(w, r, rp.SubResourceName)
+		serveOperationResult(w, rp.SubResourceName)
 	case "vmsizes":
 		serveLocationVMSizes(w, r)
 	case "publishers":
@@ -198,7 +198,7 @@ func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
 		"name":      rp.SubResourceName,
-		"status":    "Succeeded",
+		"status":    provisioningSucceeded,
 		"startTime": "2024-01-01T00:00:00Z",
 		"endTime":   "2024-01-01T00:00:01Z",
 	})
@@ -296,6 +296,18 @@ func (h *Handler) servePostAction(w http.ResponseWriter, r *http.Request, rp azu
 		h.generalize(w, r, rp)
 	case "capture":
 		h.capture(w, r, rp)
+	case "retrievebootdiagnosticsdata":
+		h.retrieveBootDiagnosticsData(w, r, rp)
+	default:
+		h.serveGuestAction(w, r, rp)
+	}
+}
+
+// serveGuestAction dispatches the guest-agent and maintenance POST actions.
+//
+//nolint:gocritic // rp travels through the dispatch chain once per request
+func (h *Handler) serveGuestAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	switch strings.ToLower(rp.SubResource) {
 	case "runcommand":
 		h.runCommand(w, r, rp)
 	case "reapply":
@@ -304,8 +316,6 @@ func (h *Handler) servePostAction(w http.ResponseWriter, r *http.Request, rp azu
 		h.assessPatches(w, r, rp)
 	case "simulateeviction":
 		h.simulateEviction(w, r, rp)
-	case "retrievebootdiagnosticsdata":
-		h.retrieveBootDiagnosticsData(w, r, rp)
 	default:
 		writeNotImplemented(w, "action: "+rp.SubResource)
 	}
