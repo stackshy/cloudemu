@@ -211,8 +211,6 @@ func TestAuthGateAdminTokenAndExemptions(t *testing.T) {
 		{http.MethodGet, "/$discovery/rest?version=v1"},
 		{http.MethodGet, "/discovery/v1/apis/storage/v1/rest"},
 		{http.MethodGet, "/_cloudemu/health"},
-		{http.MethodGet, "/some-bucket/obj?X-Goog-Signature=abc&X-Goog-Algorithm=GOOG4-RSA-SHA256"},
-		{http.MethodGet, "/some-bucket/obj?GoogleAccessId=a%40b.c&Signature=zzz&Expires=1"},
 	}
 
 	for _, tc := range exempt {
@@ -222,10 +220,24 @@ func TestAuthGateAdminTokenAndExemptions(t *testing.T) {
 		}
 	}
 
-	// A look-alike without the signature parameters is still gated.
-	for _, p := range []string{"/some-bucket/obj", "/some-bucket/obj?Signature=zzz", "/tokens", "/storage/v1/b"} {
-		if code, _, _ := env.call(http.MethodGet, p, "", ""); code != http.StatusUnauthorized {
-			t.Errorf("GET %s = %d, want 401", p, code)
+	// Look-alikes stay gated: unverified signed-URL parameters, a token path with
+	// a method the token endpoint does not serve, non-canonical and prefix tricks.
+	gated := []struct{ method, path string }{
+		{http.MethodGet, "/some-bucket/obj"},
+		{http.MethodGet, "/storage/v1/b?project=p&X-Goog-Signature=abc"},
+		{http.MethodGet, "/some-bucket/obj?GoogleAccessId=a%40b.c&Signature=zzz&Expires=1"},
+		{http.MethodGet, "/tokens"},
+		{http.MethodGet, "/token"},
+		{http.MethodGet, "/oauth2/v4/token"},
+		{http.MethodDelete, "/oauth2/v3/token"},
+		{http.MethodGet, "/discovery/v1/apisFOO"},
+		{http.MethodGet, "/discovery/v1/apis/../../storage/v1/b"},
+		{http.MethodGet, "/storage/v1/b"},
+	}
+
+	for _, tc := range gated {
+		if code, _, _ := env.call(tc.method, tc.path, "", ""); code != http.StatusUnauthorized {
+			t.Errorf("%s %s = %d, want 401", tc.method, tc.path, code)
 		}
 	}
 }
@@ -486,5 +498,33 @@ func TestStorageSDKWithKeyFileThroughGate(t *testing.T) {
 
 	if _, err := anon.Buckets.List(authProject).Context(ctx).Do(); err == nil || !strings.Contains(err.Error(), "401") {
 		t.Fatalf("anonymous list should be 401: %v", err)
+	}
+}
+
+func TestIssuedTokenStopsWhenAccountDisabledOrDeleted(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatalf("sign-in: %v", err)
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":disable", adminBearer, "{}")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("token of a disabled account = %d, want 401", code)
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":enable", adminBearer, "{}")
+
+	if code, _, body := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("token after re-enable = %d %s", code, body)
+	}
+
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("token of a deleted account = %d, want 401", code)
 	}
 }

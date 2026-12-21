@@ -3,6 +3,7 @@ package gcpauth
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -36,6 +37,10 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (authctx
 	}
 
 	if email, ok := a.store.Lookup(token); ok {
+		if !a.accountLive(ctx, email) {
+			return authctx.GCPPrincipal{}, false
+		}
+
 		return authctx.GCPPrincipal{Kind: authctx.GCPServiceAccount, Email: email}, true
 	}
 
@@ -46,6 +51,19 @@ func (a *Authenticator) Authenticate(ctx context.Context, token string) (authctx
 	}
 
 	return authctx.GCPPrincipal{}, false
+}
+
+// accountLive reports whether an issued token's service account still exists
+// and is enabled, so deleting or disabling the account stops its tokens at once.
+// Having no usable key is fine: a token from generateAccessToken needs none.
+func (a *Authenticator) accountLive(ctx context.Context, email string) bool {
+	if a.dir == nil {
+		return true
+	}
+
+	_, err := a.dir.VerificationKeys(ctx, email, "")
+
+	return !errors.Is(err, ErrAccountNotFound) && !errors.Is(err, ErrAccountDisabled)
 }
 
 // selfSignedJWT accepts a JWT a client signed itself with a service-account key

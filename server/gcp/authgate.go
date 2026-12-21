@@ -3,6 +3,7 @@ package gcp
 import (
 	"encoding/json"
 	"net/http"
+	"path"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/authctx"
@@ -24,6 +25,9 @@ const (
 	bearerChallenge = `Bearer realm="https://accounts.google.com/"`
 
 	bearerPrefix = "bearer "
+
+	// discoveryPrefix roots the Discovery API documents.
+	discoveryPrefix = "/discovery/v1/apis"
 )
 
 type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool)
@@ -78,33 +82,35 @@ func newAuthGate(auth *gcpauth.Authenticator) preDispatch {
 	}
 }
 
-// authExempt reports whether the request is served without credentials: the
-// token endpoint (a caller cannot hold a token before it gets one), API
-// discovery, GCS signed URLs (the signature is the credential) and the
-// /_cloudemu control plane (it has its own admin token). The path is matched
-// both as sent and with a "/<api>.googleapis.com" alias stripped.
+// authExempt reports whether the request is served without credentials: a POST
+// to the token endpoint (a caller cannot hold a token before it gets one), API
+// discovery and the /_cloudemu control plane (it has its own admin token). The
+// path is matched both as sent and with a "/<api>.googleapis.com" alias
+// stripped. GCS signed URLs are not exempt: the emulator does not verify their
+// signatures, so exempting them would let any request through.
 func authExempt(w http.ResponseWriter, r *http.Request) bool {
-	if exemptPath(r.URL.Path) || signedURL(r) {
+	if exemptPath(r.Method, r.URL.Path) {
 		return true
 	}
 
 	rewritten, _ := sharedpath.Rewrite(w, r)
 
-	return rewritten.URL.Path != r.URL.Path && exemptPath(rewritten.URL.Path)
+	return rewritten.URL.Path != r.URL.Path && exemptPath(r.Method, rewritten.URL.Path)
 }
 
-func exemptPath(p string) bool {
-	return gcpauth.IsTokenPath(p) ||
-		strings.HasPrefix(p, "/$discovery/rest") ||
-		strings.HasPrefix(p, "/discovery/v1/apis") ||
+func exemptPath(method, p string) bool {
+	// A non-canonical path ("/a/../b", "//x") is never exempt.
+	if path.Clean(p) != p {
+		return false
+	}
+
+	if gcpauth.IsTokenPath(p) {
+		return method == http.MethodPost
+	}
+
+	return p == "/$discovery/rest" ||
+		p == discoveryPrefix || strings.HasPrefix(p, discoveryPrefix+"/") ||
 		strings.HasPrefix(p, "/_cloudemu/")
-}
-
-// signedURL reports a GCS V4 or V2 signed-URL request.
-func signedURL(r *http.Request) bool {
-	q := r.URL.Query()
-
-	return q.Get("X-Goog-Signature") != "" || (q.Get("Signature") != "" && q.Get("GoogleAccessId") != "")
 }
 
 // bearerToken returns the token of an "Authorization: Bearer <t>" header.

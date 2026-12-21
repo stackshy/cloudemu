@@ -77,10 +77,10 @@ type Options struct {
 	// request's Bearer token claims (audience, expiry, principal) and rejects
 	// missing/malformed/expired/wrong-audience tokens with 401. The token
 	// signature is NOT verified, because cloudemu has no Azure AD signing key, so
-	// Azure enforcement is claims-based authentication only. GCP requires a bearer
-	// token the emulator issued (or the admin token), authentication only. See WithEnforceAuth
-	// for the exact scope and limitations. Default false, which accepts any
-	// credentials as before (the historical behavior).
+	// Azure enforcement is claims-based authentication only. GCP requires a
+	// bearer token the emulator issued (or the admin token), authentication only.
+	// See WithEnforceAuth for the exact scope and limitations. Default false,
+	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
 }
 
