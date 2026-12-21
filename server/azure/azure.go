@@ -404,6 +404,14 @@ func New(d Drivers) http.Handler {
 	// fallback, and shadow nothing.
 	srv.Register(aad.NewMetadata())
 	srv.Register(aad.NewToken(tenantID))
+	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
+	// and its keys: MSAL, and so `az login`, fetches the document to find the
+	// token endpoint above. Its paths are disjoint from ARM and from path-style
+	// blob URLs (see OpenIDHandler.Matches).
+	srv.Register(aad.NewOpenID())
+	// The device code, authorize and logout endpoints the documents name answer
+	// an Entra-style JSON error (the emulator supports only client credentials).
+	srv.Register(aad.NewUnsupportedFlow())
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
