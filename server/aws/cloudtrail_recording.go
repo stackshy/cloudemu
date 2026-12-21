@@ -125,7 +125,7 @@ func credentialAccessKeyID(auth string) string {
 // isReadOnlyEvent classifies an operation as read-only by its verb prefix, the
 // same heuristic CloudTrail's readOnly flag reflects for management events.
 func isReadOnlyEvent(name string) bool {
-	for _, prefix := range []string{"Describe", "List", "Get", "Lookup", "Search", "BatchGet", "Query", "Scan", "Head"} {
+	for _, prefix := range []string{"Describe", "List", "Get", "Lookup", "Search", "BatchGet", "BatchCheck", "Query", "Scan", "Head"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

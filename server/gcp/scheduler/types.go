@@ -23,9 +23,17 @@ type jobJSON struct {
 	AttemptDeadline string           `json:"attemptDeadline,omitempty"`
 	State           string           `json:"state,omitempty"`
 
-	ScheduleTime    string `json:"scheduleTime,omitempty"`
-	LastAttemptTime string `json:"lastAttemptTime,omitempty"`
-	UserUpdateTime  string `json:"userUpdateTime,omitempty"`
+	ScheduleTime    string      `json:"scheduleTime,omitempty"`
+	LastAttemptTime string      `json:"lastAttemptTime,omitempty"`
+	UserUpdateTime  string      `json:"userUpdateTime,omitempty"`
+	Status          *statusJSON `json:"status,omitempty"`
+}
+
+// statusJSON is a google.rpc.Status. An OK status (code 0, no message) renders
+// as {}, which is how Cloud Scheduler reports a successful last attempt.
+type statusJSON struct {
+	Code    int32  `json:"code,omitempty"`
+	Message string `json:"message,omitempty"`
 }
 
 type httpTargetJSON struct {
@@ -187,6 +195,10 @@ func toJobJSON(j *scheddriver.Job) jobJSON {
 		ScheduleTime:        formatTime(j.ScheduleTime),
 		LastAttemptTime:     formatTime(j.LastAttemptTime),
 		UserUpdateTime:      formatTime(j.UserUpdateTime),
+	}
+
+	if j.Status != nil {
+		out.Status = &statusJSON{Code: j.Status.Code, Message: j.Status.Message}
 	}
 
 	return out

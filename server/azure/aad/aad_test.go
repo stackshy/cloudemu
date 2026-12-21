@@ -251,19 +251,277 @@ func TestTenantForRequest(t *testing.T) {
 	}
 }
 
-func TestIsBootstrapPath(t *testing.T) {
-	yes := []string{"/metadata/endpoints", "/" + testTenant + "/oauth2/v2.0/token", "/tenant/oauth2/token"}
-	no := []string{"/subscriptions/x", "/metadata/other", "/foo"}
+// TestIsBootstrapRequest: a request is exempt from the auth gate only when an
+// AAD handler will serve it (same method and path as its Matches). Any other
+// method on these paths can reach the blob fallback, so it must not be exempt.
+func TestIsBootstrapRequest(t *testing.T) {
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/metadata/endpoints", true},
+		{http.MethodGet, "//metadata/endpoints", true},
+		{http.MethodPost, "/" + testTenant + "/oauth2/v2.0/token", true},
+		{http.MethodPost, "/tenant/oauth2/token", true},
+		{http.MethodGet, "/" + testTenant + "/v2.0/.well-known/openid-configuration", true},
+		{http.MethodGet, "/common/.well-known/openid-configuration", true},
+		{http.MethodGet, "/" + testTenant + "/discovery/v2.0/keys", true},
+		{http.MethodGet, "/common/discovery/keys", true},
 
+		// Wrong method for the handler: these would fall through to blob storage.
+		{http.MethodPut, "/mycontainer/.well-known/openid-configuration", false},
+		{http.MethodDelete, "/mycontainer/v2.0/.well-known/openid-configuration", false},
+		{http.MethodPut, "/common/discovery/keys", false},
+		{http.MethodGet, "/mycontainer/oauth2/token", false},
+		{http.MethodPut, "/mycontainer/oauth2/v2.0/token", false},
+		{http.MethodPost, "/metadata/endpoints", false},
+
+		{http.MethodGet, "/subscriptions/x", false},
+		{http.MethodGet, "/metadata/other", false},
+		{http.MethodGet, "/foo", false},
+		{http.MethodGet, "/myaccount/discovery/keys", false},
+
+		// Unsupported interactive flows answer an error, so they are exempt too.
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", true},
+		{http.MethodGet, "/" + testTenant + "/oauth2/v2.0/authorize", true},
+		{http.MethodPost, "/mycontainer/oauth2/v2.0/devicecode", false},
+	}
+
+	for _, c := range cases {
+		if got := IsBootstrapRequest(httptest.NewRequest(c.method, c.path, nil)); got != c.want {
+			t.Errorf("IsBootstrapRequest(%s %s) = %v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+}
+
+// oidcGet serves one GET through the OpenID handler, on an https request whose
+// Host is the emulator's own address, and returns the recorder.
+func oidcGet(t *testing.T, h *OpenIDHandler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Host = "127.0.0.1:16000"
+	req.TLS = &tlsState
+
+	if !h.Matches(req) {
+		t.Fatalf("GET %s does not match the OpenID handler", path)
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d, want 200", path, rec.Code)
+	}
+
+	return rec
+}
+
+func TestOpenIDMatches(t *testing.T) {
+	h := NewOpenID()
+
+	yes := []string{
+		"/" + testTenant + "/v2.0/.well-known/openid-configuration",
+		"/" + testTenant + "/.well-known/openid-configuration",
+		"/contoso.onmicrosoft.com/v2.0/.well-known/openid-configuration",
+		"/organizations/v2.0/.well-known/openid-configuration",
+		"/" + testTenant + "/discovery/v2.0/keys",
+		"/" + testTenant + "/discovery/keys",
+		"/common/discovery/v2.0/keys",
+		"/common/discovery/keys",
+		// A domain tenant's jwks_uri: storage account names have no dot.
+		"/contoso.onmicrosoft.com/discovery/v2.0/keys",
+		"/contoso.onmicrosoft.com/discovery/keys",
+	}
 	for _, p := range yes {
-		if !IsBootstrapPath(p) {
-			t.Errorf("IsBootstrapPath(%q) = false, want true", p)
+		if !h.Matches(httptest.NewRequest(http.MethodGet, p, nil)) {
+			t.Errorf("GET %s should match", p)
 		}
 	}
 
-	for _, p := range no {
-		if IsBootstrapPath(p) {
-			t.Errorf("IsBootstrapPath(%q) = true, want false", p)
+	no := []struct{ method, path string }{
+		{http.MethodPost, "/" + testTenant + "/v2.0/.well-known/openid-configuration"},
+		{http.MethodGet, "/.well-known/openid-configuration"},
+		{http.MethodGet, "/a/b/v2.0/.well-known/openid-configuration"},
+		// A path-style blob GET (account/container/blob) must stay with blob storage.
+		{http.MethodGet, "/myaccount/discovery/keys"},
+		{http.MethodGet, "/myaccount/discovery/v2.0/keys"},
+		{http.MethodGet, "/subscriptions/x"},
+	}
+	for _, c := range no {
+		if h.Matches(httptest.NewRequest(c.method, c.path, nil)) {
+			t.Errorf("%s %s must not match", c.method, c.path)
 		}
+	}
+
+	// On a storage account host these paths name a blob, never a document.
+	for _, p := range []string{
+		"/.well-known/openid-configuration", "/v2.0/.well-known/openid-configuration",
+		"/ctr1/.well-known/openid-configuration", "/common/discovery/keys",
+	} {
+		req := httptest.NewRequest(http.MethodGet, p, nil)
+		req.Host = "acct1.blob.core.windows.net"
+
+		if h.Matches(req) {
+			t.Errorf("GET %s on a storage host must not match", p)
+		}
+	}
+}
+
+func TestUnsupportedFlow(t *testing.T) {
+	h := NewUnsupportedFlow()
+
+	for _, c := range []struct {
+		method, path, host string
+		want               bool
+	}{
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", "", true},
+		{http.MethodPost, "/" + testTenant + "/oauth2/devicecode", "", true},
+		{http.MethodGet, "/contoso.onmicrosoft.com/oauth2/v2.0/authorize", "", true},
+		{http.MethodGet, "/common/oauth2/v2.0/logout", "", true},
+		{http.MethodPut, "/mycontainer/oauth2/v2.0/devicecode", "", false},
+		{http.MethodPost, "/organizations/oauth2/v2.0/devicecode", "acct1.blob.core.windows.net", false},
+		{http.MethodPost, "/organizations/oauth2/v2.0/token", "", false},
+	} {
+		req := httptest.NewRequest(c.method, c.path, nil)
+		if c.host != "" {
+			req.Host = c.host
+		}
+
+		if got := h.Matches(req); got != c.want {
+			t.Errorf("Matches(%s %s host %q) = %v, want %v", c.method, c.path, c.host, got, c.want)
+		}
+	}
+
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/organizations/oauth2/v2.0/devicecode", nil))
+
+	var body oauthError
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v (%s)", err, rec.Body.String())
+	}
+
+	if rec.Code != http.StatusBadRequest || body.Error != "invalid_request" || body.Description == "" {
+		t.Fatalf("response = %d %+v, want 400 invalid_request with a description", rec.Code, body)
+	}
+
+	if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("Content-Type = %q, want JSON", ct)
+	}
+}
+
+func TestRequestedAudience(t *testing.T) {
+	for _, c := range []struct{ scope, resource, want string }{
+		{"https://storage.azure.com/.default", "", "https://storage.azure.com"},
+		{"openid offline_access https://vault.azure.net/.default", "", "https://vault.azure.net"},
+		{"https://management.core.windows.net//.default", "", "https://management.core.windows.net/"},
+		{"https://127.0.0.1:4568/.default", "", "https://127.0.0.1:4568"},
+		{"https://graph.microsoft.com/User.Read", "", "https://graph.microsoft.com"},
+		{"api://11111111-2222-3333-4444-555555555555/.default", "", "api://11111111-2222-3333-4444-555555555555"},
+		{"2ff814a6-3304-4ab8-85cb-cd0e6f879c1d/.default", "", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"},
+		{"", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d", "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"},
+		{"", "https://management.azure.com/", "https://management.azure.com/"},
+		{"https://storage.azure.com/.default", "https://vault.azure.net", "https://vault.azure.net"},
+		{"https://storage.azure.com", "", "https://storage.azure.com"},
+		{"openid profile", "", ""},
+		{"", "", ""},
+	} {
+		if got := requestedAudience(c.scope, c.resource); got != c.want {
+			t.Errorf("requestedAudience(%q, %q) = %q, want %q", c.scope, c.resource, got, c.want)
+		}
+	}
+}
+
+// TestOpenIDConfigurationV2 checks the fields MSAL (az login) reads: the token
+// and authorize endpoints point back at the emulator, keep the port and the
+// tenant, and the token endpoint is one the TokenHandler serves.
+func TestOpenIDConfigurationV2(t *testing.T) {
+	h := NewOpenID()
+	rec := oidcGet(t, h, "/"+testTenant+"/v2.0/.well-known/openid-configuration")
+
+	if ct := rec.Header().Get("Content-Type"); ct != contentTypeJSON {
+		t.Fatalf("content-type = %q", ct)
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	base := "https://127.0.0.1:16000/" + testTenant
+	want := map[string]string{
+		"issuer":                        base + "/v2.0",
+		"authorization_endpoint":        base + "/oauth2/v2.0/authorize",
+		"token_endpoint":                base + "/oauth2/v2.0/token",
+		"device_authorization_endpoint": base + "/oauth2/v2.0/devicecode",
+		"jwks_uri":                      base + "/discovery/v2.0/keys",
+	}
+	for k, v := range want {
+		if doc[k] != v {
+			t.Errorf("%s = %v, want %s", k, doc[k], v)
+		}
+	}
+
+	tok, _ := doc["token_endpoint"].(string)
+	u, _ := url.Parse(tok)
+	if !NewToken(testTenant).Matches(httptest.NewRequest(http.MethodPost, u.Path, nil)) {
+		t.Fatalf("token_endpoint %s is not served by the TokenHandler", tok)
+	}
+
+	if !h.Matches(httptest.NewRequest(http.MethodGet, strings.TrimPrefix(want["jwks_uri"], "https://127.0.0.1:16000"), nil)) {
+		t.Fatalf("jwks_uri %s is not served by the OpenID handler", want["jwks_uri"])
+	}
+}
+
+// TestOpenIDConfigurationV1 checks the v1 document uses the v1 endpoints and the
+// sts.windows.net issuer, the same issuer the token handler puts in tokens.
+func TestOpenIDConfigurationV1(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/"+testTenant+"/.well-known/openid-configuration")
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	base := "https://127.0.0.1:16000/" + testTenant
+	want := map[string]string{
+		"issuer":                 "https://sts.windows.net/" + testTenant + "/",
+		"authorization_endpoint": base + "/oauth2/authorize",
+		"token_endpoint":         base + "/oauth2/token",
+		"jwks_uri":               base + "/discovery/keys",
+	}
+	for k, v := range want {
+		if doc[k] != v {
+			t.Errorf("%s = %v, want %s", k, doc[k], v)
+		}
+	}
+}
+
+// TestOpenIDConfigurationMultiTenantIssuer checks that, as on Entra, the common
+// endpoints publish the {tenantid} placeholder issuer.
+func TestOpenIDConfigurationMultiTenantIssuer(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/common/v2.0/.well-known/openid-configuration")
+
+	var doc map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if want := "https://127.0.0.1:16000/{tenantid}/v2.0"; doc["issuer"] != want {
+		t.Fatalf("issuer = %v, want %s", doc["issuer"], want)
+	}
+
+	if want := "https://127.0.0.1:16000/common/oauth2/v2.0/token"; doc["token_endpoint"] != want {
+		t.Fatalf("token_endpoint = %v, want %s", doc["token_endpoint"], want)
+	}
+}
+
+// TestOpenIDKeysEmpty checks the JWKS endpoint returns a valid, empty key set:
+// CloudEmu tokens carry a placeholder signature, so there is no key to publish.
+func TestOpenIDKeysEmpty(t *testing.T) {
+	rec := oidcGet(t, NewOpenID(), "/"+testTenant+"/discovery/v2.0/keys")
+
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"keys":[]}` {
+		t.Fatalf("keys body = %s, want {\"keys\":[]}", got)
 	}
 }

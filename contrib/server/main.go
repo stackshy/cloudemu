@@ -201,9 +201,19 @@ func printEngineModes(w io.Writer, modes []engineMode) {
 // warnDegraded emits one stderr line per capability that fell back to in-memory,
 // so the degrade is visible even under --quiet (which suppresses the table).
 func warnDegraded(stderr io.Writer, modes []engineMode) {
+	hint := false
+
 	for _, m := range modes {
 		if m.status == modeMemory {
 			fmt.Fprintf(stderr, "warning: %s engine fell back to in-memory (%s)\n", m.capability, m.detail)
+
+			if m.detail == reasonNoDocker {
+				hint = true
+			}
 		}
+	}
+
+	if hint {
+		fmt.Fprintln(stderr, dockerSocketHint)
 	}
 }

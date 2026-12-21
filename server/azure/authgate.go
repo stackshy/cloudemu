@@ -37,11 +37,13 @@ func newAuthGate(clock config.Clock) func(http.ResponseWriter, *http.Request) (*
 	}
 
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		// The AAD bootstrap endpoints (metadata discovery and the token endpoint)
-		// must be reachable unauthenticated even with EnforceAuth on: a caller
-		// cannot present a bearer token to the endpoint that issues tokens, and
-		// discovery necessarily precedes authentication.
-		if aad.IsBootstrapPath(r.URL.Path) {
+		// The AAD bootstrap endpoints (metadata discovery, OpenID discovery and the
+		// token endpoint) must be reachable unauthenticated even with EnforceAuth
+		// on: a caller cannot present a bearer token to the endpoint that issues
+		// tokens, and discovery necessarily precedes authentication. Only requests
+		// those handlers serve are exempt (method and path), so nothing else on
+		// these paths reaches the blob fallback without a token.
+		if aad.IsBootstrapRequest(r) {
 			return r, true
 		}
 
@@ -57,7 +59,7 @@ func newAuthGate(clock config.Clock) func(http.ResponseWriter, *http.Request) (*
 			return r, false
 		}
 
-		if !acceptedAudience(claims.audiences()) {
+		if !acceptedAudience(claims.audiences(), r.Host) {
 			writeAuthError(w, "Bearer token audience is not an accepted Azure audience")
 			return r, false
 		}
@@ -201,17 +203,31 @@ func (c *azureClaims) principal() (authctx.AzurePrincipal, bool) {
 	}
 }
 
+// databricksResourceID is the global Microsoft Entra ID application ID for
+// Azure Databricks. Clients such as `az account get-access-token --resource`
+// and the Databricks SDKs request tokens with this bare GUID (or "<guid>/.default"
+// in v2 scopes, which the token endpoint strips to the bare GUID), so Entra
+// issues aud = databricksResourceID.
+// Doc: https://learn.microsoft.com/en-us/azure/databricks/dev-tools/auth/entra-id-tokens
+const databricksResourceID = "2ff814a6-3304-4ab8-85cb-cd0e6f879c1d"
+
 // acceptedAudience reports whether any audience is an accepted Azure audience:
-// the ARM audience (with or without a trailing slash) or a data-plane resource
-// audience under a known Azure host suffix (vault/storage/cognitiveservices/…).
-// The set is intentionally permissive; a foreign audience (e.g. an attacker's
-// own resource) is still rejected.
-func acceptedAudience(auds []string) bool {
+// the ARM/Graph/Databricks resource audiences (with or without a trailing slash),
+// a data-plane resource audience under a known Azure host suffix
+// (vault/storage/cognitiveservices/…), or the emulator's own address. The last
+// is what the emulator's token endpoint writes into its tokens when no resource
+// is requested, so it is accepted when its host and port equal host, the address
+// the request arrived on. Unknown GUIDs, api:// URIs, and foreign hosts remain
+// rejected.
+func acceptedAudience(auds []string, host string) bool {
+	ownHost := strings.ToLower(host)
+
 	armAudiences := map[string]bool{
 		"https://management.azure.com":        true,
 		"https://management.core.windows.net": true,
 		"https://graph.microsoft.com":         true,
 		"https://graph.windows.net":           true,
+		databricksResourceID:                  true,
 	}
 
 	azureHostSuffixes := []string{
@@ -232,6 +248,10 @@ func acceptedAudience(auds []string) bool {
 		u, err := url.Parse(normalized)
 		if err != nil || u.Host == "" {
 			continue
+		}
+
+		if u.Host == ownHost {
+			return true
 		}
 
 		for _, suffix := range azureHostSuffixes {

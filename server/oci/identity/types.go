@@ -59,6 +59,47 @@ type membershipResource struct {
 	LifecycleState string `json:"lifecycleState"`
 }
 
+// createDynamicGroupBody is the request body of CreateDynamicGroup.
+type createDynamicGroupBody struct {
+	CompartmentID string            `json:"compartmentId"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description"`
+	MatchingRule  string            `json:"matchingRule"`
+	FreeformTags  map[string]string `json:"freeformTags"`
+}
+
+// updateDynamicGroupBody is the request body of UpdateDynamicGroup. OCI does
+// not rename a dynamic group, so the body carries no name. The pointers tell
+// an absent field, which is left alone, from an explicit "", which clears the
+// description (terraform-provider-oci sends one) and is refused for the rule.
+type updateDynamicGroupBody struct {
+	Description  *string           `json:"description"`
+	MatchingRule *string           `json:"matchingRule"`
+	FreeformTags map[string]string `json:"freeformTags"`
+}
+
+// dynamicGroupUpdate maps the request body onto the driver's update struct.
+func (b *updateDynamicGroupBody) dynamicGroupUpdate() identityprovider.DynamicGroupUpdate {
+	return identityprovider.DynamicGroupUpdate{
+		Description:  b.Description,
+		MatchingRule: b.MatchingRule,
+		FreeformTags: b.FreeformTags,
+	}
+}
+
+// dynamicGroupResource is OCI's DynamicGroup response shape.
+type dynamicGroupResource struct {
+	ID             string            `json:"id"`
+	CompartmentID  string            `json:"compartmentId"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	MatchingRule   string            `json:"matchingRule"`
+	TimeCreated    string            `json:"timeCreated"`
+	LifecycleState string            `json:"lifecycleState"`
+	FreeformTags   map[string]string `json:"freeformTags"`
+	DefinedTags    definedTags       `json:"definedTags"`
+}
+
 // createPolicyBody is the request body of CreatePolicy.
 type createPolicyBody struct {
 	CompartmentID string            `json:"compartmentId"`
@@ -141,6 +182,20 @@ func toMembershipResource(m *identityprovider.MembershipInfo) membershipResource
 		GroupID:        m.GroupID,
 		TimeCreated:    m.TimeCreated,
 		LifecycleState: m.LifecycleState,
+	}
+}
+
+func toDynamicGroupResource(dg *identityprovider.DynamicGroupInfo) dynamicGroupResource {
+	return dynamicGroupResource{
+		ID:             dg.ID,
+		CompartmentID:  dg.CompartmentID,
+		Name:           dg.Name,
+		Description:    dg.Description,
+		MatchingRule:   dg.MatchingRule,
+		TimeCreated:    dg.TimeCreated,
+		LifecycleState: dg.LifecycleState,
+		FreeformTags:   nonNilTags(dg.FreeformTags),
+		DefinedTags:    definedTags{},
 	}
 }
 
