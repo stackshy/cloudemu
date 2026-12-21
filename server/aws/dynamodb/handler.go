@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -362,6 +363,11 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := validateTableName(req.TableName); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := validateCreateTableSchema(&req); err != nil {
 		writeErr(w, err)
 		return
@@ -445,6 +451,35 @@ func buildCreateConfig(req *createTableRequest) dbdriver.TableConfig {
 	}
 
 	return cfg
+}
+
+// Real DynamoDB allows table names of 3 to 255 characters from [a-zA-Z0-9_.-].
+const (
+	minTableNameLength = 3
+	maxTableNameLength = 255
+)
+
+var tableNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// validateTableName rejects a CreateTable name DynamoDB would, with the wording
+// of its ValidationException.
+func validateTableName(name string) error {
+	switch {
+	case len(name) < minTableNameLength:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length greater than or equal to %d", name, minTableNameLength)
+	case len(name) > maxTableNameLength:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", name, maxTableNameLength)
+	case !tableNamePattern.MatchString(name):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must satisfy regular expression pattern: [a-zA-Z0-9_.-]+", name)
+	}
+
+	return nil
 }
 
 // validateCreateTableSchema enforces the DynamoDB cross-check between KeySchema

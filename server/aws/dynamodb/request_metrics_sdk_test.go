@@ -23,7 +23,7 @@ func TestDDBRequestMetricsPerWireOperation(t *testing.T) {
 	client, provider := newSuiteDDBEnv(t)
 	ctx := context.Background()
 
-	suiteDDBCreateTable(t, client, "rm", "pk", "")
+	suiteDDBCreateTable(t, client, "rm_tbl", "pk", "")
 
 	puts := make([]ddbtypes.WriteRequest, 0, 3)
 	for _, k := range []string{"a", "b", "c"} {
@@ -33,12 +33,12 @@ func TestDDBRequestMetricsPerWireOperation(t *testing.T) {
 	}
 
 	_, err := client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{
-		RequestItems: map[string][]ddbtypes.WriteRequest{"rm": puts},
+		RequestItems: map[string][]ddbtypes.WriteRequest{"rm_tbl": puts},
 	})
 	require.NoError(t, err)
 
 	_, err = client.BatchGetItem(ctx, &dynamodb.BatchGetItemInput{
-		RequestItems: map[string]ddbtypes.KeysAndAttributes{"rm": {Keys: []map[string]ddbtypes.AttributeValue{
+		RequestItems: map[string]ddbtypes.KeysAndAttributes{"rm_tbl": {Keys: []map[string]ddbtypes.AttributeValue{
 			{"pk": sAttr("a")}, {"pk": sAttr("b")},
 		}}},
 	})
@@ -46,22 +46,22 @@ func TestDDBRequestMetricsPerWireOperation(t *testing.T) {
 
 	_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{
 		TransactItems: []ddbtypes.TransactWriteItem{
-			{Put: &ddbtypes.Put{TableName: aws.String("rm"), Item: map[string]ddbtypes.AttributeValue{"pk": sAttr("t1")}}},
-			{Put: &ddbtypes.Put{TableName: aws.String("rm"), Item: map[string]ddbtypes.AttributeValue{"pk": sAttr("t2")}}},
+			{Put: &ddbtypes.Put{TableName: aws.String("rm_tbl"), Item: map[string]ddbtypes.AttributeValue{"pk": sAttr("t1")}}},
+			{Put: &ddbtypes.Put{TableName: aws.String("rm_tbl"), Item: map[string]ddbtypes.AttributeValue{"pk": sAttr("t2")}}},
 		},
 	})
 	require.NoError(t, err)
 
 	_, err = client.TransactGetItems(ctx, &dynamodb.TransactGetItemsInput{
 		TransactItems: []ddbtypes.TransactGetItem{
-			{Get: &ddbtypes.Get{TableName: aws.String("rm"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("a")}}},
-			{Get: &ddbtypes.Get{TableName: aws.String("rm"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("t1")}}},
+			{Get: &ddbtypes.Get{TableName: aws.String("rm_tbl"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("a")}}},
+			{Get: &ddbtypes.Get{TableName: aws.String("rm_tbl"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("t1")}}},
 		},
 	})
 	require.NoError(t, err)
 
 	miss, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String("rm"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("absent")},
+		TableName: aws.String("rm_tbl"), Key: map[string]ddbtypes.AttributeValue{"pk": sAttr("absent")},
 	})
 	require.NoError(t, err)
 	assert.Empty(t, miss.Item)
@@ -72,7 +72,7 @@ func TestDDBRequestMetricsPerWireOperation(t *testing.T) {
 
 		res, gerr := provider.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
 			Namespace: "AWS/DynamoDB", MetricName: "SuccessfulRequestLatency",
-			Dimensions: map[string]string{"TableName": "rm", "Operation": op},
+			Dimensions: map[string]string{"TableName": "rm_tbl", "Operation": op},
 			StartTime:  now.Add(-time.Hour), EndTime: now.Add(time.Hour),
 			Period: 7200, Stat: "SampleCount",
 		})
@@ -100,7 +100,7 @@ func TestDDBRequestMetricsPerWireOperation(t *testing.T) {
 
 	wcu, err := provider.CloudWatch.GetMetricData(ctx, mondriver.GetMetricInput{
 		Namespace: "AWS/DynamoDB", MetricName: "ConsumedWriteCapacityUnits",
-		Dimensions: map[string]string{"TableName": "rm"},
+		Dimensions: map[string]string{"TableName": "rm_tbl"},
 		StartTime:  now.Add(-time.Hour), EndTime: now.Add(time.Hour),
 		Period: 7200, Stat: "Sum",
 	})

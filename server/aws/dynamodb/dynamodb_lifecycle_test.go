@@ -1896,12 +1896,12 @@ func TestDDBReturnValues(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
 
-	suiteDDBCreateTable(t, client, "rv", "pk", "")
-	suiteDDBPut(t, client, "rv", map[string]ddbtypes.AttributeValue{"pk": sAttr("k"), "n": nAttr("1"), "s": sAttr("old")})
+	suiteDDBCreateTable(t, client, "rv_tbl", "pk", "")
+	suiteDDBPut(t, client, "rv_tbl", map[string]ddbtypes.AttributeValue{"pk": sAttr("k"), "n": nAttr("1"), "s": sAttr("old")})
 
 	t.Run("PutItem ALL_OLD returns prior image", func(t *testing.T) {
 		out, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-			TableName:    aws.String("rv"),
+			TableName:    aws.String("rv_tbl"),
 			Item:         map[string]ddbtypes.AttributeValue{"pk": sAttr("k"), "n": nAttr("2")},
 			ReturnValues: ddbtypes.ReturnValueAllOld,
 		})
@@ -1913,7 +1913,7 @@ func TestDDBReturnValues(t *testing.T) {
 
 	t.Run("UpdateItem UPDATED_NEW returns only changed attrs", func(t *testing.T) {
 		out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-			TableName:                 aws.String("rv"),
+			TableName:                 aws.String("rv_tbl"),
 			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
 			UpdateExpression:          aws.String("SET n = :n"),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":n": nAttr("9")},
@@ -1928,7 +1928,7 @@ func TestDDBReturnValues(t *testing.T) {
 
 	t.Run("UpdateItem UPDATED_OLD returns prior value of changed attrs", func(t *testing.T) {
 		out, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-			TableName:                 aws.String("rv"),
+			TableName:                 aws.String("rv_tbl"),
 			Key:                       map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
 			UpdateExpression:          aws.String("SET n = :n"),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":n": nAttr("11")},
@@ -1941,7 +1941,7 @@ func TestDDBReturnValues(t *testing.T) {
 
 	t.Run("DeleteItem ALL_OLD returns deleted image", func(t *testing.T) {
 		out, err := client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-			TableName:    aws.String("rv"),
+			TableName:    aws.String("rv_tbl"),
 			Key:          map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
 			ReturnValues: ddbtypes.ReturnValueAllOld,
 		})
@@ -1957,15 +1957,15 @@ func TestDDBScannedCount(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
 
-	suiteDDBCreateTable(t, client, "sc", "pk", "sk")
+	suiteDDBCreateTable(t, client, "sc_tbl", "pk", "sk")
 	for i, sk := range []string{"a", "b", "c"} {
-		suiteDDBPut(t, client, "sc", map[string]ddbtypes.AttributeValue{
+		suiteDDBPut(t, client, "sc_tbl", map[string]ddbtypes.AttributeValue{
 			"pk": sAttr("p"), "sk": sAttr(sk), "n": nAttr(fmt.Sprintf("%d", i)),
 		})
 	}
 
 	q, err := client.Query(ctx, &dynamodb.QueryInput{
-		TableName:                 aws.String("sc"),
+		TableName:                 aws.String("sc_tbl"),
 		KeyConditionExpression:    aws.String("pk = :p"),
 		FilterExpression:          aws.String("n > :z"),
 		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":p": sAttr("p"), ":z": nAttr("0")},
@@ -1975,7 +1975,7 @@ func TestDDBScannedCount(t *testing.T) {
 	assert.Equal(t, int32(3), q.ScannedCount, "all 3 key-matched items were scanned")
 
 	s, err := client.Scan(ctx, &dynamodb.ScanInput{
-		TableName:                 aws.String("sc"),
+		TableName:                 aws.String("sc_tbl"),
 		FilterExpression:          aws.String("n > :z"),
 		ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":z": nAttr("0")},
 	})
@@ -2032,22 +2032,22 @@ func TestDDBConsumedCapacity(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	ctx := context.Background()
 
-	suiteDDBCreateTable(t, client, "cc", "pk", "")
+	suiteDDBCreateTable(t, client, "cc_tbl", "pk", "")
 	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName:              aws.String("cc"),
+		TableName:              aws.String("cc_tbl"),
 		Item:                   map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
 		ReturnConsumedCapacity: ddbtypes.ReturnConsumedCapacityTotal,
 	})
 	require.NoError(t, err)
 
 	g, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName:              aws.String("cc"),
+		TableName:              aws.String("cc_tbl"),
 		Key:                    map[string]ddbtypes.AttributeValue{"pk": sAttr("k")},
 		ReturnConsumedCapacity: ddbtypes.ReturnConsumedCapacityTotal,
 	})
 	require.NoError(t, err)
 	require.NotNil(t, g.ConsumedCapacity)
-	assert.Equal(t, "cc", aws.ToString(g.ConsumedCapacity.TableName))
+	assert.Equal(t, "cc_tbl", aws.ToString(g.ConsumedCapacity.TableName))
 	assert.Positive(t, aws.ToFloat64(g.ConsumedCapacity.CapacityUnits))
 }
 

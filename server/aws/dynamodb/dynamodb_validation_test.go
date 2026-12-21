@@ -54,6 +54,49 @@ func TestDDBCreateTableUnusedAttributeDef(t *testing.T) {
 	assert.Equal(t, "ValidationException", apiErrorCode(t, err))
 }
 
+// TestDDBCreateTableRejectsInvalidNames: DynamoDB table names are 3 to 255
+// characters from [a-zA-Z0-9_.-]; anything else is a ValidationException.
+func TestDDBCreateTableRejectsInvalidNames(t *testing.T) {
+	ctx := context.Background()
+
+	for _, name := range []string{"ab", "bad name", "bad/name", "bad:name", strings.Repeat("a", 256)} {
+		t.Run(name, func(t *testing.T) {
+			client, _ := newSuiteDDBEnv(t)
+
+			_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+				TableName:   aws.String(name),
+				BillingMode: ddbtypes.BillingModePayPerRequest,
+				KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+				AttributeDefinitions: []ddbtypes.AttributeDefinition{
+					{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+				},
+			})
+
+			assert.Equal(t, "ValidationException", apiErrorCode(t, err))
+		})
+	}
+}
+
+// TestDDBCreateTableAcceptsBoundaryNames: the shortest and longest valid names
+// and every allowed punctuation character are accepted.
+func TestDDBCreateTableAcceptsBoundaryNames(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	ctx := context.Background()
+
+	for _, name := range []string{"abc", "a_b.c-d", strings.Repeat("a", 255)} {
+		_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
+			TableName:   aws.String(name),
+			BillingMode: ddbtypes.BillingModePayPerRequest,
+			KeySchema:   []ddbtypes.KeySchemaElement{{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash}},
+			AttributeDefinitions: []ddbtypes.AttributeDefinition{
+				{AttributeName: aws.String("id"), AttributeType: ddbtypes.ScalarAttributeTypeS},
+			},
+		})
+
+		require.NoError(t, err, name)
+	}
+}
+
 // TestDDBPutItemMissingKey: an item that omits the partition key is rejected.
 func TestDDBPutItemMissingKey(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
