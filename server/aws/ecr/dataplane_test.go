@@ -381,7 +381,6 @@ func TestRegistryV2ManifestAcceptNegotiation(t *testing.T) {
 	}
 
 	digest := put.header.Get("Docker-Content-Digest")
-
 	for _, accept := range rejected {
 		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/"+digest, nil, map[string]string{"Accept": accept})
 		wantOCIError(t, "digest GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")

@@ -115,6 +115,7 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 // No Accept header accepts any media type; an entry with q=0 is not accepted.
 func acceptsManifest(acceptable []string, mediaType string) bool {
 	sawEntry := false
+
 	for _, header := range acceptable {
 		for entry := range strings.SplitSeq(header, ",") {
 			entry = strings.TrimSpace(entry)
