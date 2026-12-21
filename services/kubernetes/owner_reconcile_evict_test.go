@@ -7,6 +7,7 @@ package kubernetes_test
 import (
 	"net/http"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -197,5 +198,89 @@ func TestOwnerReconcile_DeletingDeploymentIsNotRepopulated(t *testing.T) {
 
 	if live := livePods(t, f.base); len(live) != 0 {
 		t.Fatalf("deleting deployment repopulated: live pods = %d, want 0", len(live))
+	}
+}
+
+// A Pod with a finalizer is replaced as soon as it goes Terminating, not when the
+// finalizer drains, and the drain itself does not leave the owner short.
+func TestOwnerReconcile_FinalizerDrainPodIsReplaced(t *testing.T) {
+	f := newEvictFixture(t, false)
+
+	resp := do(t, http.MethodPost, f.base+"/apis/apps/v1/namespaces/default/deployments",
+		mustJSON(t, makeDeployment("web", 1)))
+	resp.Body.Close()
+
+	old := listDeploymentPods(t, f.base).Items[0]
+	podURL := f.base + "/api/v1/namespaces/default/pods/" + old.Name
+
+	patchJSON(t, podURL, map[string]any{"metadata": map[string]any{"finalizers": []string{"example.com/hold"}}})
+	deletePodByName(t, f.base, old.Name)
+
+	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
+		t.Fatalf("while terminating: live pods = %d, want 1 new replacement", len(live))
+	}
+
+	patchJSON(t, podURL, map[string]any{"metadata": map[string]any{"finalizers": nil}})
+
+	resp = do(t, http.MethodGet, podURL, nil)
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotFound {
+		t.Fatalf("drained pod status = %d, want 404", resp.StatusCode)
+	}
+
+	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
+		t.Fatalf("after drain: live pods = %d, want 1 replacement", len(live))
+	}
+}
+
+// Under lifecycle progression a staged Terminating Pod is replaced at once, and
+// the reap that finally removes it keeps the owner at its desired count.
+func TestOwnerReconcile_LifecycleReapPodIsReplaced(t *testing.T) {
+	f := newEvictFixture(t, true)
+
+	resp := do(t, http.MethodPost, f.base+"/apis/apps/v1/namespaces/default/deployments",
+		mustJSON(t, makeDeployment("web", 1)))
+	resp.Body.Close()
+
+	old := listDeploymentPods(t, f.base).Items[0]
+	deletePodByName(t, f.base, old.Name)
+
+	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
+		t.Fatalf("while staged terminating: live pods = %d, want 1 new replacement", len(live))
+	}
+
+	f.clock.Advance(2 * time.Second)
+	f.api.TickAll()
+
+	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
+		t.Fatalf("after reap: live pods = %d, want 1 replacement", len(live))
+	}
+}
+
+// kubectl drain uses the Eviction subresource, which must replace the Pod too.
+func TestOwnerReconcile_EvictionSubresourceReplacesPod(t *testing.T) {
+	f := newEvictFixture(t, false)
+
+	resp := do(t, http.MethodPost, f.base+"/apis/apps/v1/namespaces/default/deployments",
+		mustJSON(t, makeDeployment("web", 1)))
+	resp.Body.Close()
+
+	old := listDeploymentPods(t, f.base).Items[0]
+
+	resp = do(t, http.MethodPost, f.base+"/api/v1/namespaces/default/pods/"+old.Name+"/eviction",
+		mustJSON(t, map[string]any{
+			"apiVersion": "policy/v1", "kind": "Eviction",
+			"metadata": map[string]any{"name": old.Name, "namespace": "default"},
+		}))
+	resp.Body.Close()
+
+	// The eviction subresource answers 201 Created, as the apiserver does, once the Pod is deleted.
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("evict pod: status %d", resp.StatusCode)
+	}
+
+	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
+		t.Fatalf("after eviction: live pods = %d, want 1 replacement", len(live))
 	}
 }

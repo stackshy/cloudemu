@@ -190,6 +190,7 @@ func (s *ClusterState) reapTerminatingLocked(pod *corev1.Pod, now time.Time) boo
 	delete(s.pods, podKey(pod.Namespace, pod.Name))
 	s.releaseQuotaLocked(pod.Namespace, "Pod", resourcePods)
 	s.wPods.publish(EventDeleted, pod.Namespace, *pod.DeepCopy())
+	s.reconcilePodOwnerLocked(pod)
 
 	return true
 }
