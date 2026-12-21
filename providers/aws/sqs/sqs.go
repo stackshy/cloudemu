@@ -191,16 +191,19 @@ func (m *Mock) DeliverExternalFIFO(ctx context.Context, queueARN, body, groupID,
 		return err
 	}
 
-	return m.sendExternal(ctx, url, body, groupID, dedupID)
+	return m.sendExternal(ctx, url, body, groupID, dedupID, nil)
 }
 
 // DeliverFromService is DeliverExternalFIFO for a message an AWS service
 // (service, e.g. "sns.amazonaws.com") sends on behalf of sourceARN. Under
 // EnforceAuth the queue's resource policy must allow sqs:SendMessage for that
 // service principal, as in real SQS, otherwise the message is dropped with
-// PermissionDenied. Without EnforceAuth no policy is consulted.
+// PermissionDenied. Without EnforceAuth no policy is consulted. attrs, when
+// non-nil, become the delivered message's SQS message attributes (SNS raw
+// message delivery).
 func (m *Mock) DeliverFromService(
 	ctx context.Context, queueARN, body, groupID, dedupID, service, sourceARN string,
+	attrs map[string]driver.MessageAttributeValue,
 ) error {
 	url, policy, err := m.queueByARN(queueARN)
 	if err != nil {
@@ -213,7 +216,7 @@ func (m *Mock) DeliverFromService(
 		}
 	}
 
-	return m.sendExternal(ctx, url, body, groupID, dedupID)
+	return m.sendExternal(ctx, url, body, groupID, dedupID, attrs)
 }
 
 // authorizeService checks the queue policy for a service-principal send. A
@@ -254,12 +257,15 @@ func (m *Mock) queueByARN(queueARN string) (url, policy string, err error) {
 	return "", "", errors.Newf(errors.NotFound, "no queue found for arn %q", queueARN)
 }
 
-func (m *Mock) sendExternal(ctx context.Context, url, body, groupID, dedupID string) error {
+func (m *Mock) sendExternal(
+	ctx context.Context, url, body, groupID, dedupID string, attrs map[string]driver.MessageAttributeValue,
+) error {
 	_, err := m.SendMessage(ctx, driver.SendMessageInput{
-		QueueURL:        url,
-		Body:            body,
-		GroupID:         groupID,
-		DeduplicationID: dedupID,
+		QueueURL:          url,
+		Body:              body,
+		GroupID:           groupID,
+		DeduplicationID:   dedupID,
+		MessageAttributes: attrs,
 	})
 
 	return err

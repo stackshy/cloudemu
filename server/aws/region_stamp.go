@@ -3,6 +3,7 @@ package aws
 import (
 	"net/http"
 
+	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -18,12 +19,10 @@ import (
 // whose region is named by its <account>.dkr.ecr.<region>.amazonaws.com Host.
 func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		region := requestRegion(r)
-		if region == "" {
-			return r, true
-		}
+		ctx := endpointctx.With(r.Context(), requestBaseURL(r))
+		ctx = regionctx.WithRegion(ctx, requestRegion(r))
 
-		return r.WithContext(regionctx.WithRegion(r.Context(), region)), true
+		return r.WithContext(ctx), true
 	}
 }
 
@@ -40,4 +39,20 @@ func requestRegion(r *http.Request) string {
 	}
 
 	return ecrsrv.StarportBucketRegion(r.URL.Path)
+}
+
+// requestBaseURL is the scheme://host the caller used to reach the emulator,
+// so a backend can hand out links (such as an SNS SubscribeURL) that point back
+// at it. It is "" when the request names no Host.
+func requestBaseURL(r *http.Request) string {
+	if r.Host == "" {
+		return ""
+	}
+
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+
+	return scheme + "://" + r.Host
 }
