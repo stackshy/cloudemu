@@ -13,8 +13,9 @@ type expression struct {
 
 // dimensionValue mirrors DimensionValues inside an Expression.
 type dimensionValue struct {
-	Key    string   `json:"Key"`
-	Values []string `json:"Values"`
+	Key          string   `json:"Key"`
+	Values       []string `json:"Values"`
+	MatchOptions []string `json:"MatchOptions"`
 }
 
 // sortDefinition mirrors SortDefinition.

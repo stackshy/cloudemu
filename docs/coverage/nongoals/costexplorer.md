@@ -1,0 +1,3 @@
+- `GetCostAndUsage` and `GetCostForecast` `Filter` expressions support `And`, `Or`, `Not`, and `Dimensions` on `SERVICE` (Cost Explorer display name) and `REGION` with absent or `EQUALS` `MatchOptions`. Filters on `Tags`, `CostCategories`, other dimension keys, or other `MatchOptions` values return `ValidationException` (HTTP 400) rather than being ignored.
+- Malformed `Expression` inputs (empty expression, more than one root operator at a level, empty `And`/`Or` operand list, or `Dimensions` missing `Key` or `Values`) return `ValidationException` (HTTP 400).
+- `GetDimensionValues` currently populates only the `SERVICE` dimension; `GetTags` does not accept `Filter`; `GetCostAndUsage` `GroupBy` supports only `DIMENSION`/`SERVICE` and ignores `NextPageToken`.
