@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"fmt"
+
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -73,6 +75,14 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 
 	rs.SetUID(types.UID(newUID()))
 	rs.SetCreationTimestamp(s.now())
+
+	// A new ReplicaSet next to existing ones is a rollout; the first one is
+	// covered by the Deployment's own replica-count event.
+	if len(s.ownedReplicaSetsLocked(st, dep)) > 0 {
+		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, "Deployment", &dep.ObjectMeta),
+			"ScalingReplicaSet", fmt.Sprintf("Scaled up replica set %s to %d", rsName, desired))
+	}
+
 	st.items[key] = rs
 	st.watch.publish(EventAdded, rs.GetNamespace(), *rs.DeepCopy())
 
@@ -105,12 +115,15 @@ func (s *ClusterState) retireOldDeploymentRSLocked(st *registryStore, dep *appsv
 
 		old = append(old, rs)
 
-		if replicas, _, _ := unstructured.NestedInt64(rs.Object, "spec", "replicas"); replicas == 0 {
+		replicas, _, _ := unstructured.NestedInt64(rs.Object, "spec", "replicas")
+		if replicas == 0 {
 			continue
 		}
 
 		_ = unstructured.SetNestedField(rs.Object, int64(0), "spec", "replicas")
 		setRSDesiredReplicas(rs, 0)
+		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, "Deployment", &dep.ObjectMeta),
+			"ScalingReplicaSet", fmt.Sprintf("Scaled down replica set %s to 0 from %d", rs.GetName(), replicas))
 		reconcileReplicaSet(s, rs)
 		s.stampRegistryRVLocked(rs)
 		st.watch.publish(EventModified, rs.GetNamespace(), *rs.DeepCopy())

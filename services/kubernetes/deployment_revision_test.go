@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
 )
 
 const depURL = "/apis/apps/v1/namespaces/default/deployments"
@@ -203,6 +204,46 @@ func TestDeployment_DefaultsAndConditionTimes(t *testing.T) {
 	for _, c := range got.Status.Conditions {
 		if c.LastUpdateTime.IsZero() || c.LastTransitionTime.IsZero() || c.Message == "" {
 			t.Fatalf("condition %s missing timestamps or message: %+v", c.Type, c)
+		}
+	}
+}
+
+// TestDeployment_RolloutEmitsScalingEvents: a template rollout records the
+// scale-up of the new ReplicaSet and the scale-down of the old one.
+func TestDeployment_RolloutEmitsScalingEvents(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	dep := makeDeployment("web", 2)
+	createDeployment(t, base, dep)
+
+	oldName := rsByRevision(t, base)["1"].Name
+
+	dep.Spec.Template.Spec.Containers[0].Image = "nginx:1.28"
+	putDeployment(t, base, dep)
+
+	newName := rsByRevision(t, base)["2"].Name
+
+	resp := do(t, http.MethodGet, base+"/api/v1/namespaces/default/events", nil)
+	defer resp.Body.Close()
+
+	var events corev1.EventList
+	mustDecode(t, resp.Body, &events)
+
+	want := map[string]bool{
+		"Scaled up replica set " + newName + " to 2":          false,
+		"Scaled down replica set " + oldName + " to 0 from 2": false,
+	}
+
+	for _, e := range events.Items {
+		if _, ok := want[e.Message]; ok && e.Reason == "ScalingReplicaSet" {
+			want[e.Message] = true
+		}
+	}
+
+	for msg, seen := range want {
+		if !seen {
+			t.Fatalf("missing ScalingReplicaSet event %q", msg)
 		}
 	}
 }
