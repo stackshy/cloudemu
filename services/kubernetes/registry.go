@@ -516,16 +516,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
 
-	// Server-side apply tracks field ownership + conflicts (managedFields); every
-	// other patch content-type is a plain merge/strategic/JSONPatch.
-	var patched *unstructured.Unstructured
-
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		patched, ok = s.serverSideApply(w, r, st.def.apiVersion(), cur)
-	} else {
-		patched, ok = s.applyUnstructuredPatch(w, r, cur)
-	}
-
+	patched, ok := s.patchRegistryObject(w, r, st, cur)
 	if !ok {
 		return
 	}
@@ -925,4 +916,17 @@ func bindURLNamespace(w http.ResponseWriter, st *registryStore, obj *unstructure
 	obj.SetNamespace(namespace)
 
 	return true
+}
+
+// patchRegistryObject applies a PATCH body to cur. Server-side apply tracks
+// field ownership and conflicts (managedFields); every other content type is a
+// plain merge, strategic or JSON patch.
+func (s *ClusterState) patchRegistryObject(
+	w http.ResponseWriter, r *http.Request, st *registryStore, cur *unstructured.Unstructured,
+) (*unstructured.Unstructured, bool) {
+	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+		return s.serverSideApply(w, r, st.def.apiVersion(), cur)
+	}
+
+	return s.applyUnstructuredPatch(w, r, cur)
 }
