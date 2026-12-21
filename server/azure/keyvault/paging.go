@@ -37,6 +37,7 @@ func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T,
 	// Carry every other query parameter (api-version, includePending, ...) into
 	// the next page.
 	nq := url.Values{}
+
 	for k, vs := range q {
 		if k != skipTokenParam && k != maxResultsParam {
 			nq[k] = vs
@@ -52,8 +53,8 @@ func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T,
 }
 
 // skipOffset decodes a $skiptoken into a list offset. An empty token is the
-// first page; anything that doesn't decode to an offset within the list is
-// invalid.
+// first page; a token past the end (the list shrank between pages) is an empty
+// last page; anything that doesn't decode to a positive offset is invalid.
 func skipOffset(tok string, n int) (int, bool) {
 	if tok == "" {
 		return 0, true
@@ -65,9 +66,9 @@ func skipOffset(tok string, n int) (int, bool) {
 	}
 
 	off, err := strconv.Atoi(string(raw))
-	if err != nil || off < 1 || off > n {
+	if err != nil || off < 1 {
 		return 0, false
 	}
 
-	return off, true
+	return min(off, n), true
 }

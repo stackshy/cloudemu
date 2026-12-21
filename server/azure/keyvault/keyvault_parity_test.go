@@ -268,11 +268,15 @@ func TestListMaxResultsPaging(t *testing.T) {
 	}
 
 	// A $skiptoken the server never issued is rejected.
-	for _, tok := range []string{"%25bad", "LTE", "OTk5"} { // garbage, "-1", "999"
+	for _, tok := range []string{"%25bad", "LTE", "YWJj"} { // garbage, "-1", "abc"
 		status, _, raw := certRoundTrip(t, ts.Client(), http.MethodGet, base+"/secrets?maxresults=2&%24skiptoken="+tok, "")
 		assert.Equal(t, http.StatusBadRequest, status, tok)
 		assert.Contains(t, string(raw), "BadParameter")
 	}
+
+	// A token past the end (the list shrank between pages) is an empty last page.
+	pages, _ = listAll(t, ts, base+"/secrets?maxresults=2&%24skiptoken=OTk5") // "999"
+	assert.Equal(t, []int{0}, pages)
 
 	// Other query parameters ride along into nextLink.
 	_, _, raw := certRoundTrip(t, ts.Client(), http.MethodGet, base+"/secrets?api-version=7.5&maxresults=2&custom=1", "")
