@@ -443,6 +443,11 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
+	// spec.nodeName is immutable once bound, for patches as for PUT.
+	if enforcePodNodeNameImmutable(w, cur, patched) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating Pod, so carry it (and uid/creation) forward,

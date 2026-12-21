@@ -148,3 +148,46 @@ func TestPodServerSideApplyCreateDryRun(t *testing.T) {
 		t.Fatalf("GET after dry-run apply-create: got %d, want 404 (not persisted)", g.StatusCode)
 	}
 }
+
+// TestPodPatchNodeNameImmutable: once a Pod is bound, an apply or a merge patch
+// that moves it to another node is rejected with 422, as on a real apiserver.
+func TestPodPatchNodeNameImmutable(t *testing.T) {
+	base, done := newFixture(t)
+	defer done()
+
+	podURL := base + "/api/v1/namespaces/default/pods/setup"
+
+	created := apply(t, podURL, "helm", false, ssaPod("init"))
+	created.Body.Close()
+
+	moved := ssaPod("init")
+	moved["spec"].(map[string]any)["nodeName"] = "other-node"
+
+	resp := apply(t, podURL, "helm", true, moved)
+	status := resp.StatusCode
+	resp.Body.Close()
+
+	if status != http.StatusUnprocessableEntity {
+		t.Fatalf("apply changing spec.nodeName: got %d, want 422", status)
+	}
+
+	req, err := http.NewRequest(http.MethodPatch, podURL,
+		bytes.NewReader([]byte(`{"spec":{"nodeName":"other-node"}}`)))
+	if err != nil {
+		t.Fatalf("new merge patch request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/merge-patch+json")
+
+	mp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("merge patch: %v", err)
+	}
+
+	mpStatus := mp.StatusCode
+	mp.Body.Close()
+
+	if mpStatus != http.StatusUnprocessableEntity {
+		t.Fatalf("merge patch changing spec.nodeName: got %d, want 422", mpStatus)
+	}
+}
