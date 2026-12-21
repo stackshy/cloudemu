@@ -11,6 +11,9 @@ import (
 )
 
 const (
+	// kindMetadata is the kind of a compute#metadata block.
+	kindMetadata = "compute#metadata"
+
 	actionSetCommonMetadata = "setcommoninstancemetadata"
 	actionSetNetworkTier    = "setdefaultnetworktier"
 
@@ -154,7 +157,7 @@ func toProjectResponse(project, host string, st *gcecompute.ProjectSettings) pro
 		CreationTimestamp: scopeCreationTimestamp,
 		Name:              project,
 		CommonInstanceMetadata: &metadataBlock{
-			Kind:        "compute#metadata",
+			Kind:        kindMetadata,
 			Items:       items,
 			Fingerprint: st.Fingerprint(),
 		},

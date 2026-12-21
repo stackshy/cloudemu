@@ -236,7 +236,7 @@ func metadataResponse(items []metadataItem) *metadataBlock {
 	}
 
 	return &metadataBlock{
-		Kind:        "compute#metadata",
+		Kind:        kindMetadata,
 		Items:       items,
 		Fingerprint: fingerprint(joined...),
 	}

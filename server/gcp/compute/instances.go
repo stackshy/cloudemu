@@ -787,6 +787,9 @@ func gcpStatusFor(state string) string {
 		return statusRunning
 	case "pending":
 		return "PROVISIONING"
+	case "resuming":
+		// GCE has no RESUMING status; a resuming VM reports STAGING.
+		return "STAGING"
 	case "stopping":
 		return "STOPPING"
 	case "stopped", "terminated":

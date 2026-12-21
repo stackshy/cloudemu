@@ -18,23 +18,30 @@ type diskTypeSpec struct {
 	defaultGb   string
 }
 
+const (
+	diskTypePDSSD      = "pd-ssd"
+	diskTypePDStandard = "pd-standard"
+	diskTypePDBalanced = "pd-balanced"
+	diskSizeStandard   = "10GB-65536GB"
+)
+
 // zonalDiskTypes is the catalog GCP reports for a zone.
 var zonalDiskTypes = []diskTypeSpec{ //nolint:gochecknoglobals // static lookup table
 	{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", "4GB-65536GB", "100"},
 	{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", "1000"},
 	{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", "2048"},
 	{"local-ssd", "Local SSD", "375GB-375GB", "375"},
-	{"pd-balanced", "Balanced Persistent Disk", "10GB-65536GB", "100"},
+	{diskTypePDBalanced, "Balanced Persistent Disk", diskSizeStandard, "100"},
 	{"pd-extreme", "Extreme Persistent Disk", "500GB-65536GB", "1000"},
-	{"pd-ssd", "SSD Persistent Disk", "10GB-65536GB", "100"},
-	{"pd-standard", "Standard Persistent Disk", "10GB-65536GB", "500"},
+	{diskTypePDSSD, "SSD Persistent Disk", diskSizeStandard, "100"},
+	{diskTypePDStandard, "Standard Persistent Disk", diskSizeStandard, "500"},
 }
 
 // regionalDiskTypes is the catalog GCP reports for a region.
 var regionalDiskTypes = []diskTypeSpec{ //nolint:gochecknoglobals // static lookup table
-	{"pd-balanced", "Balanced Regional Persistent Disk", "10GB-65536GB", "100"},
-	{"pd-ssd", "SSD Regional Persistent Disk", "10GB-65536GB", "100"},
-	{"pd-standard", "Standard Regional Persistent Disk", "200GB-65536GB", "500"},
+	{diskTypePDBalanced, "Balanced Regional Persistent Disk", diskSizeStandard, "100"},
+	{diskTypePDSSD, "SSD Regional Persistent Disk", diskSizeStandard, "100"},
+	{diskTypePDStandard, "Standard Regional Persistent Disk", "200GB-65536GB", "500"},
 }
 
 type diskTypeResponse struct {

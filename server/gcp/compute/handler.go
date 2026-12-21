@@ -442,34 +442,33 @@ func (h *Handler) dispatchInstanceVerb(w http.ResponseWriter, r *http.Request, r
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) dispatchInstanceMutationVerb(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, action string) {
-	switch action {
-	case actionSetLabels:
-		h.setLabels(w, r, rp)
-	case "setmetadata":
-		h.setMetadata(w, r, rp)
-	case "settags":
-		h.setTags(w, r, rp)
-	case "setmachinetype":
-		h.setMachineType(w, r, rp)
-	case "attachdisk":
-		h.attachDisk(w, r, rp)
-	case "detachdisk":
-		h.detachDisk(w, r, rp)
-	case "addaccessconfig":
-		h.addAccessConfig(w, r, rp)
-	case "deleteaccessconfig":
-		h.deleteAccessConfig(w, r, rp)
-	case "setdeletionprotection":
-		h.setDeletionProtection(w, r, rp)
-	case "setdiskautodelete":
-		h.setDiskAutoDelete(w, r, rp)
-	case "setscheduling":
-		h.setScheduling(w, r, rp)
-	case "updateshieldedinstanceconfig":
-		h.updateShieldedInstanceConfig(w, r, rp)
-	default:
+	verb, ok := instanceMutationVerbs[action]
+	if !ok {
 		writeNotImplemented(w, "action: "+rp.Action)
+
+		return
 	}
+
+	verb(h, w, r, rp)
+}
+
+// instanceVerb is one instance mutation handler, keyed by lower-cased action.
+type instanceVerb func(h *Handler, w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath)
+
+//nolint:gochecknoglobals // static dispatch table
+var instanceMutationVerbs = map[string]instanceVerb{
+	actionSetLabels:                (*Handler).setLabels,
+	"setmetadata":                  (*Handler).setMetadata,
+	"settags":                      (*Handler).setTags,
+	"setmachinetype":               (*Handler).setMachineType,
+	"attachdisk":                   (*Handler).attachDisk,
+	"detachdisk":                   (*Handler).detachDisk,
+	"addaccessconfig":              (*Handler).addAccessConfig,
+	"deleteaccessconfig":           (*Handler).deleteAccessConfig,
+	"setdeletionprotection":        (*Handler).setDeletionProtection,
+	"setdiskautodelete":            (*Handler).setDiskAutoDelete,
+	"setscheduling":                (*Handler).setScheduling,
+	"updateshieldedinstanceconfig": (*Handler).updateShieldedInstanceConfig,
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {
