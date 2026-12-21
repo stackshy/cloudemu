@@ -51,7 +51,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
 | `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 31 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
-| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
+| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 23 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
 | `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 16 |
 | `cloudtrail` | [CloudTrail](./aws/cloudtrail.md) | - | - | - | 60 |

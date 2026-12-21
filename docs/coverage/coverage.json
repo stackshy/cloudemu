@@ -4740,12 +4740,20 @@
     "interface": "CloudRun",
     "operations": [
       {
+        "name": "CancelExecution",
+        "doc": "CancelExecution cancels the tasks of the named execution that have not"
+      },
+      {
         "name": "CreateJob",
         "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
       {
         "name": "CreateService",
         "doc": "CreateService stores a service spec and materializes its first Revision,"
+      },
+      {
+        "name": "DeleteExecution",
+        "doc": "DeleteExecution removes an execution and returns the removed value."
       },
       {
         "name": "DeleteJob",
@@ -4776,6 +4784,10 @@
         "doc": "GetService returns a service by name (bare service id or a fully"
       },
       {
+        "name": "GetTask",
+        "doc": "GetTask returns a task by name (bare task id {execution}-{index} or a"
+      },
+      {
         "name": "Invoke",
         "doc": "Invoke executes the named service (bare id or fully qualified name)"
       },
@@ -4796,12 +4808,20 @@
         "doc": "ListServices returns every stored service."
       },
       {
+        "name": "ListTasks",
+        "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
         "name": "RegisterHandler",
         "doc": "RegisterHandler plugs a Go handler in for the named service (bare id),"
       },
       {
         "name": "RunJob",
         "doc": "RunJob creates and runs one Execution of the named job, blocking until"
+      },
+      {
+        "name": "RunJobWithOptions",
+        "doc": "RunJobWithOptions is RunJob with the per-run overrides (task count,"
       },
       {
         "name": "UpdateJob",
