@@ -175,9 +175,8 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: namespace name in body does not match URL")
-
+	// The body must carry exactly the URL's name (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, "", name, "") {
 		return
 	}
 

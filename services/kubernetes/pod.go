@@ -117,6 +117,10 @@ func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
+		return
+	}
+
 	in.Namespace = namespace
 
 	key := podKey(namespace, in.Name)
@@ -316,9 +320,9 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: pod name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 
@@ -422,7 +426,8 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
 		if isApply {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.Pod{})
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+				&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
 			if !aok {
 				return
 			}

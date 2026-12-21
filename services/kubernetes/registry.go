@@ -350,8 +350,8 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if st.def.namespaced {
-		obj.SetNamespace(namespace)
+	if !bindURLNamespace(w, st, obj, namespace) {
+		return
 	}
 
 	key := objKey(obj.GetNamespace(), obj.GetName())
@@ -431,9 +431,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if in.GetName() != name {
-		writeBadRequest(w, "k8s api: "+st.def.kind+" name in body does not match URL")
-
+	if rejectUpdateMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
 		return
 	}
 
@@ -906,4 +904,20 @@ func (st *registryStore) present(obj *unstructured.Unstructured) *unstructured.U
 	out.SetAPIVersion(st.def.apiVersion())
 
 	return out
+}
+
+// bindURLNamespace sets a namespaced object's namespace to the URL's, writing
+// a 400 and returning false when the body names a different one.
+func bindURLNamespace(w http.ResponseWriter, st *registryStore, obj *unstructured.Unstructured, namespace string) bool {
+	if !st.def.namespaced {
+		return true
+	}
+
+	if rejectURLMismatch(w, "", obj.GetNamespace(), "", namespace) {
+		return false
+	}
+
+	obj.SetNamespace(namespace)
+
+	return true
 }

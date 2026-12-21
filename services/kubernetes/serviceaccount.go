@@ -111,6 +111,10 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
+		return
+	}
+
 	in.Namespace = namespace
 
 	key := serviceAccountKey(namespace, in.Name)
@@ -210,9 +214,9 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: serviceaccount name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 

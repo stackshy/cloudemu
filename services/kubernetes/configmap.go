@@ -124,6 +124,10 @@ func (s *ClusterState) createConfigMapLocked(w http.ResponseWriter, r *http.Requ
 	}
 
 	// Mirror real apiserver: namespace in the URL wins over a stale body.
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
+		return
+	}
+
 	in.Namespace = namespace
 
 	key := configMapKey(namespace, in.Name)
@@ -222,11 +226,9 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	// Match updateNamespace's behavior: real apiserver requires
-	// metadata.name to be present and equal to the URL name.
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: configmap name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 
@@ -242,7 +244,6 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	in.Name = name
 	in.Namespace = namespace
 	in.UID = cur.UID
 	in.CreationTimestamp = cur.CreationTimestamp
@@ -275,7 +276,8 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
 		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.ConfigMap{})
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+				&corev1.ConfigMap{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
 			if !aok {
 				return
 			}
