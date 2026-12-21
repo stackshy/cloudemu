@@ -6,6 +6,7 @@ import (
 	stderrors "errors"
 	"net"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -109,6 +110,9 @@ var (
 	// the region.
 	registryHostPattern = regexp.MustCompile(`^[0-9]{12}\.(?:dkr\.ecr(?:-fips)?\.([a-z0-9-]+)\.amazonaws\.com(?:\.cn)?` +
 		`|dkr-ecr(?:-fips)?\.([a-z0-9-]+)\.on\.aws)$`)
+
+	// starportBucketPattern matches ECR's managed layer S3 bucket name.
+	starportBucketPattern = regexp.MustCompile(`^prod-([a-z0-9-]+)-starport-layer-bucket$`)
 )
 
 // registryBackend is the AWS-specific registry v2 surface of the ECR provider:
@@ -120,6 +124,8 @@ type registryBackend interface {
 	LookupImage(ctx context.Context, repository, reference string) (*crdriver.ImageDetail, error)
 	StatBlob(ctx context.Context, repository, digest string) (int64, error)
 	GetBlob(ctx context.Context, repository, digest string) ([]byte, error)
+	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
+	GetSignedBlob(ctx context.Context, region, accountID, repository, digest string, query url.Values) ([]byte, error)
 	MissingBlobs(ctx context.Context, repository string, digests []string) ([]string, error)
 	MountBlob(ctx context.Context, repository, from, digest string) (int64, error)
 	GetAccountSetting(ctx context.Context, name string) (settingName, settingValue string, err error)
@@ -131,21 +137,43 @@ type registryBackend interface {
 	CompleteLayerUpload(ctx context.Context, repository, uploadID, digest string, data []byte) (int64, error)
 }
 
-// DataPlane serves the ECR registry v2 (OCI distribution) API.
+// DataPlaneOption configures an ECR registry v2 DataPlane handler.
+type DataPlaneOption func(*DataPlane)
+
+// WithBlobRedirect controls whether GET /v2/<name>/blobs/<digest> answers
+// with a 307 redirect to a presigned S3-style URL (true, the default matching
+// real ECR) or serves the blob bytes directly with 200 OK (false).
+func WithBlobRedirect(enabled bool) DataPlaneOption {
+	return func(d *DataPlane) {
+		d.blobRedirect = enabled
+	}
+}
+
+// DataPlane serves the ECR registry v2 (OCI distribution) API and the
+// presigned S3-style layer download URLs it redirects to.
 type DataPlane struct {
-	reg registryBackend
+	reg          registryBackend
+	blobRedirect bool
 }
 
 // NewDataPlane returns the registry v2 handler for reg, and false when reg
 // does not implement the registry v2 surface (a driver other than the AWS
 // ECR provider), in which case no data plane should be registered.
-func NewDataPlane(reg crdriver.ContainerRegistry) (*DataPlane, bool) {
+func NewDataPlane(reg crdriver.ContainerRegistry, opts ...DataPlaneOption) (*DataPlane, bool) {
 	backend, ok := reg.(registryBackend)
 	if !ok {
 		return nil, false
 	}
 
-	return &DataPlane{reg: backend}, true
+	dp := &DataPlane{reg: backend, blobRedirect: true}
+
+	for _, opt := range opts {
+		if opt != nil {
+			opt(dp)
+		}
+	}
+
+	return dp, true
 }
 
 // RegistryHostRegion returns the region named by an ECR registry host
@@ -249,6 +277,25 @@ func splitRoute(tail string) (route, bool) {
 	return route{}, false
 }
 
+// StarportBucketRegion returns the region named by an ECR presigned layer
+// bucket path (/prod-<region>-starport-layer-bucket/...), or "" for any
+// other path.
+func StarportBucketRegion(path string) string {
+	trimmed, ok := strings.CutPrefix(path, "/")
+	if !ok {
+		return ""
+	}
+
+	bucket, _, _ := strings.Cut(trimmed, "/")
+
+	m := starportBucketPattern.FindStringSubmatch(bucket)
+	if m == nil {
+		return ""
+	}
+
+	return m[1]
+}
+
 // Matches claims registry v2 requests: a path of one of the shapes above that
 // is not another service's request. Real ECR has a host of its own; here every
 // AWS service shares one endpoint, and a name the caller chose (an SES
@@ -267,9 +314,23 @@ func splitRoute(tail string) (route, bool) {
 //     <account>.dkr.ecr.<region>.amazonaws.com. (API Gateway v2 /v2/tags/
 //     paths carry an ARN, whose ":" no repository name contains, so they
 //     never take a registry shape and need no exclusion.)
+//
+// It also claims path-style requests to ECR's managed starport layer bucket
+// (/prod-<region>-starport-layer-bucket/...) when not addressed to a foreign
+// virtual host.
 func (*DataPlane) Matches(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
+	}
+
+	if StarportBucketRegion(r.URL.Path) != "" {
+		if isForeignHost(r.Host) {
+			return false
+		}
+
+		svc := signingService(r)
+
+		return svc == "" || svc == iamServiceName || svc == s3ScopeName
 	}
 
 	rt, ok := parseRoute(r.URL.Path)
@@ -284,16 +345,35 @@ func (*DataPlane) Matches(r *http.Request) bool {
 	return !foreignRequest(r, rt)
 }
 
+// PublicRequest reports whether r is a presigned starport layer download
+// request carrying a query-string signature. Under --enforce-auth, clients
+// following a 307 redirect strip the registry Authorization header and
+// GetDownloadUrlForLayer callers fetch the returned URL directly without AWS
+// SigV4 headers; the handler itself validates the cryptographic signature and
+// expiry on the URL. Registry /v2/ routes remain protected.
+func (d *DataPlane) PublicRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+
+	if !d.Matches(r) || StarportBucketRegion(r.URL.Path) == "" {
+		return false
+	}
+
+	return r.URL.Query().Get("X-Amz-Signature") != ""
+}
+
 // foreignRoots are the first path segments other AWS services serve under
 // /v2/ on the shared endpoint.
 //
 //nolint:gochecknoglobals // read-only lookup table.
 var foreignRoots = map[string]bool{rootAPIGatewayAPIs: true, rootSESEmail: true}
 
-// First /v2/ path segments of API Gateway v2 and SES v2.
+// First /v2/ path segments of API Gateway v2 and SES v2, and S3 scope name.
 const (
 	rootAPIGatewayAPIs = "apis"
 	rootSESEmail       = "email"
+	s3ScopeName        = "s3"
 )
 
 // foreignHostPattern matches S3 virtual-hosted (<bucket>.s3.…, <bucket>.s3-…),
@@ -304,6 +384,15 @@ const (
 // host costs nothing (no registry endpoint has an ".s3" label), while
 // importing the S3 handler here would couple two unrelated wire packages.
 var foreignHostPattern = regexp.MustCompile(`\.s3[.-]|\.s3$|\.execute-api\.|\.lambda-url\.`)
+
+func isForeignHost(host string) bool {
+	lower := strings.ToLower(host)
+	if h, _, err := net.SplitHostPort(lower); err == nil {
+		lower = h
+	}
+
+	return foreignHostPattern.MatchString(lower)
+}
 
 // signingService is the service a request is SigV4-signed for: from a full
 // signature (header or presigned URL), else from the Authorization header's
@@ -323,12 +412,7 @@ func foreignRequest(r *http.Request, rt route) bool {
 		return true
 	}
 
-	host := strings.ToLower(r.Host)
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-
-	if foreignHostPattern.MatchString(host) {
+	if isForeignHost(r.Host) {
 		return true
 	}
 
@@ -337,8 +421,14 @@ func foreignRequest(r *http.Request, rt route) bool {
 	return foreignRoots[first]
 }
 
-// ServeHTTP dispatches a registry v2 request by resource kind.
+// ServeHTTP dispatches a registry v2 request by resource kind, or serves a
+// presigned starport layer download.
 func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if StarportBucketRegion(r.URL.Path) != "" {
+		d.servePresignedBlob(w, r)
+		return
+	}
+
 	w.Header().Set(headerAPIVersion, apiVersionValue)
 
 	rt, ok := parseRoute(r.URL.Path)
@@ -473,6 +563,11 @@ func isException(err error, exc string) bool {
 // requests carry no SigV4 signature), so pushes and pulls fail here with a
 // clear "unauthorized" instead of an AWS 403.
 func (*DataPlane) WriteAuthError(w http.ResponseWriter, r *http.Request, _ int, _, msg string) {
+	if StarportBucketRegion(r.URL.Path) != "" {
+		writeS3Error(w, http.StatusForbidden, "AccessDenied", msg)
+		return
+	}
+
 	w.Header().Set(headerAuthenticate, `Basic realm="https://`+r.Host+`/",service="`+ecrServiceName+`"`)
 	writeOCIError(w, http.StatusUnauthorized, codeUnauthorized, msg, nil)
 }

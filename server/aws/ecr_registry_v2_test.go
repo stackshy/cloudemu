@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsconfig "github.com/aws/aws-sdk-go-v2/config"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	awsct "github.com/aws/aws-sdk-go-v2/service/cloudtrail"
 	awsecr "github.com/aws/aws-sdk-go-v2/service/ecr"
 	awslambda "github.com/aws/aws-sdk-go-v2/service/lambda"
@@ -26,6 +28,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 // The ECR registry v2 data plane through the assembled AWS server: region
@@ -355,5 +359,175 @@ func TestRegistryV2LeavesLambdaFunctionURLsAlone(t *testing.T) {
 		if req.method != http.MethodHead && string(body) != "lambda:"+req.path {
 			t.Fatalf("%s %s on the function URL = %d %q, want the function's reply", req.method, req.path, code, body)
 		}
+	}
+}
+
+// TestRegistryV2BlobRedirectMultiRegion checks that a blob pushed to us-west-2
+// via the registry Host 307-redirects to a us-west-2 starport presigned URL,
+// and following that Location without the registry Host or Authorization reaches
+// the us-west-2 regional backend via RegionMux.
+func TestRegistryV2BlobRedirectMultiRegion(t *testing.T) {
+	ts := newMuxServer(t)
+	ctx := context.Background()
+
+	west := awsecr.NewFromConfig(regionCfg(t, ts.URL, regionWest))
+	if _, err := west.CreateRepository(ctx, &awsecr.CreateRepositoryInput{RepositoryName: aws.String("westblobs")}); err != nil {
+		t.Fatalf("west CreateRepository: %v", err)
+	}
+
+	layer := []byte("west-region-layer-payload")
+	digest := sha(layer)
+
+	code, _, body := v2Do(t, ts.URL, http.MethodPost, "/v2/westblobs/blobs/uploads/?digest="+digest, registryHostWest, layer, nil)
+	if code != http.StatusCreated {
+		t.Fatalf("upload layer: %d %s", code, body)
+	}
+
+	noRedir := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ts.URL+"/v2/westblobs/blobs/"+digest, nil)
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	req.Host = registryHostWest
+
+	resp, err := noRedir.Do(req)
+	if err != nil {
+		t.Fatalf("GET blob: %v", err)
+	}
+	resp.Body.Close()
+
+	if resp.StatusCode != http.StatusTemporaryRedirect {
+		t.Fatalf("GET blob status = %d, want 307", resp.StatusCode)
+	}
+
+	loc := resp.Header.Get("Location")
+	if !strings.Contains(loc, "/prod-us-west-2-starport-layer-bucket/") {
+		t.Fatalf("Location = %q, want prod-us-west-2-starport-layer-bucket", loc)
+	}
+
+	// Follow the presigned URL on the shared endpoint (no registry Host, no Auth).
+	parsed, err := url.Parse(loc)
+	if err != nil {
+		t.Fatalf("parse Location: %v", err)
+	}
+
+	dlURL := ts.URL + parsed.RequestURI()
+	dlResp, err := http.Get(dlURL) //nolint:noctx // test against httptest server
+	if err != nil {
+		t.Fatalf("GET presigned URL: %v", err)
+	}
+	defer dlResp.Body.Close()
+
+	got, _ := io.ReadAll(dlResp.Body)
+	if dlResp.StatusCode != http.StatusOK || !bytes.Equal(got, layer) {
+		t.Fatalf("presigned GET = %d %q, want 200 %q", dlResp.StatusCode, got, layer)
+	}
+}
+
+// TestRegistryV2PresignedBlobUnderEnforceAuth checks that under --enforce-auth
+// an authorized GetDownloadUrlForLayer call yields a presigned starport URL
+// that downloads cleanly without AWS SigV4 credentials (and even if a Basic
+// header is present), while unsigned or tampered starport requests are rejected.
+func TestRegistryV2PresignedBlobUnderEnforceAuth(t *testing.T) {
+	cloud := cloudemu.NewAWS()
+	d := awsserver.DriversFrom(cloud)
+	d.EnforceAuth = true
+
+	ts := httptest.NewServer(awsserver.New(d))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+
+	// Seed a user allowed to call GetDownloadUrlForLayer and a user denied it.
+	createUser := func(name, policyDoc string) aws.Credentials {
+		if _, err := cloud.IAM.CreateUser(ctx, iamdriver.UserConfig{Name: name}); err != nil {
+			t.Fatalf("CreateUser(%s): %v", name, err)
+		}
+
+		pol, err := cloud.IAM.CreatePolicy(ctx, iamdriver.PolicyConfig{Name: name + "-pol", PolicyDocument: policyDoc})
+		if err != nil {
+			t.Fatalf("CreatePolicy(%s): %v", name, err)
+		}
+
+		if err := cloud.IAM.AttachUserPolicy(ctx, name, pol.ARN); err != nil {
+			t.Fatalf("AttachUserPolicy(%s): %v", name, err)
+		}
+
+		ak, err := cloud.IAM.CreateAccessKey(ctx, iamdriver.AccessKeyConfig{UserName: name})
+		if err != nil {
+			t.Fatalf("CreateAccessKey(%s): %v", name, err)
+		}
+
+		return aws.Credentials{AccessKeyID: ak.AccessKeyID, SecretAccessKey: ak.SecretAccessKey}
+	}
+
+	allowCreds := createUser("ecr-reader",
+		`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"ecr:GetDownloadUrlForLayer","Resource":"*"}]}`)
+	denyCreds := createUser("s3-only",
+		`{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":"s3:ListAllMyBuckets","Resource":"*"}]}`)
+
+	if _, err := cloud.ECR.CreateRepository(ctx, crdriver.RepositoryConfig{Name: "authapp"}); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	payload := []byte("auth-enforced-blob-bytes")
+	digest := sha(payload)
+	if _, err := cloud.ECR.PutBlob(ctx, "authapp", digest, payload); err != nil {
+		t.Fatalf("PutBlob: %v", err)
+	}
+
+	sdkCfg := func(creds aws.Credentials) aws.Config {
+		cfg, err := awsconfig.LoadDefaultConfig(ctx,
+			awsconfig.WithRegion(regionEast),
+			awsconfig.WithCredentialsProvider(credentials.StaticCredentialsProvider{Value: creds}),
+		)
+		if err != nil {
+			t.Fatalf("awsconfig: %v", err)
+		}
+
+		return cfg
+	}
+
+	deniedClient := awsecr.NewFromConfig(sdkCfg(denyCreds), func(o *awsecr.Options) { o.BaseEndpoint = aws.String(ts.URL) })
+	if _, err := deniedClient.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("authapp"), LayerDigest: aws.String(digest),
+	}); err == nil {
+		t.Fatal("denied caller GetDownloadUrlForLayer succeeded, want IAM denial")
+	}
+
+	allowedClient := awsecr.NewFromConfig(sdkCfg(allowCreds), func(o *awsecr.Options) { o.BaseEndpoint = aws.String(ts.URL) })
+	out, err := allowedClient.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("authapp"), LayerDigest: aws.String(digest),
+	})
+	if err != nil {
+		t.Fatalf("GetDownloadUrlForLayer: %v", err)
+	}
+
+	dlURL := aws.ToString(out.DownloadUrl)
+	parsed, err := url.Parse(dlURL)
+	if err != nil {
+		t.Fatalf("parse DownloadUrl: %v", err)
+	}
+
+	// Works without Authorization AND with forwarded Basic auth.
+	for _, hdr := range []map[string]string{nil, {"Authorization": "Basic QVdTOmNsb3VkZW11"}} {
+		code, _, body := v2Do(t, ts.URL, http.MethodGet, parsed.RequestURI(), "", nil, hdr)
+		if code != http.StatusOK || !bytes.Equal(body, payload) {
+			t.Fatalf("presigned GET (hdr %v) = %d %q, want 200 %q", hdr != nil, code, body, payload)
+		}
+	}
+
+	// Bare starport URL without signature is rejected under --enforce-auth.
+	code, _, _ := v2Do(t, ts.URL, http.MethodGet, parsed.Path, "", nil, nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("unsigned starport GET = %d, want 403", code)
+	}
+
+	// Tampered signature is rejected under --enforce-auth.
+	code, _, _ = v2Do(t, ts.URL, http.MethodGet, parsed.RequestURI()+"00", "", nil, nil)
+	if code != http.StatusForbidden {
+		t.Fatalf("tampered starport GET = %d, want 403", code)
 	}
 }

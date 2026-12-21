@@ -504,3 +504,26 @@ func containsTag(tags []string, tag string) bool {
 
 	return false
 }
+
+func (h *Handler) getDownloadURLForLayer(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := assertMgr[blobPresigner](h, w, "download URL for layer not supported")
+	if !ok {
+		return
+	}
+
+	var req getDownloadURLForLayerRequest
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	path, query, err := mgr.PresignBlobDownload(r.Context(), req.RegistryID, req.RepositoryName, req.LayerDigest)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	wire.WriteJSON(w, getDownloadURLForLayerResponse{
+		DownloadURL: presignedURL(r, path, query),
+		LayerDigest: req.LayerDigest,
+	})
+}

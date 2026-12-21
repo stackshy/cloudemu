@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net/url"
 	"sync"
 	"testing"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stretchr/testify/assert"
@@ -548,4 +550,100 @@ func TestDeleteImageReleasesUnreferencedBlobs(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{layerDigest(onlyOld), layerDigest(oldCfg)}, missing)
+}
+
+func TestPresignedBlobDownloadAndExpiry(t *testing.T) {
+	ctx := context.Background()
+	m, fc := newTestMock()
+	createTestRepo(t, m, "team/app")
+
+	data := []byte("layer-bytes-for-presign")
+	digest := layerDigest(data)
+	_, err := m.PutBlob(ctx, "team/app", digest, data)
+	require.NoError(t, err)
+
+	// Validation and lookup errors.
+	_, _, err = m.PresignBlobDownload(ctx, "123", "team/app", digest)
+	require.True(t, cerrors.IsInvalidArgument(err))
+
+	_, _, err = m.PresignBlobDownload(ctx, "999999999999", "team/app", digest)
+	requireException(t, err, excRepositoryNotFound)
+
+	_, _, err = m.PresignBlobDownload(ctx, "", "InvalidRepo", digest)
+	require.True(t, cerrors.IsInvalidArgument(err))
+
+	_, _, err = m.PresignBlobDownload(ctx, "", "team/app", "sha256:bad")
+	require.True(t, cerrors.IsInvalidArgument(err))
+
+	_, _, err = m.PresignBlobDownload(ctx, "", "missing", digest)
+	requireException(t, err, excRepositoryNotFound)
+
+	_, _, err = m.PresignBlobDownload(ctx, "", "team/app", layerDigest([]byte("other")))
+	requireException(t, err, excLayersNotFound)
+
+	// Valid presign & boundary checks around defaultDownloadURLTTL (3600s).
+	path, query, err := m.PresignBlobDownload(ctx, m.opts.AccountID, "team/app", digest)
+	require.NoError(t, err)
+	assert.Contains(t, path, "/prod-us-east-1-starport-layer-bucket/"+m.opts.AccountID+"/team/app/blobs/"+digest)
+
+	got, err := m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, query)
+	require.NoError(t, err)
+	assert.Equal(t, data, got)
+
+	fc.Advance(defaultDownloadURLTTL - time.Second)
+	got, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, query)
+	require.NoError(t, err)
+	assert.Equal(t, data, got)
+
+	// Exact expiry boundary fails.
+	fc.Advance(time.Second)
+	_, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, query)
+	require.True(t, cerrors.IsPermissionDenied(err))
+
+	// Reset clock before expiry to test parameter tampering.
+	fc.Set(time.Date(2025, 1, 1, 0, 1, 0, 0, time.UTC))
+
+	tamper := func(k, v string) url.Values {
+		cp := make(url.Values, len(query))
+		for key, vals := range query {
+			cp[key] = append([]string(nil), vals...)
+		}
+		cp.Set(k, v)
+		return cp
+	}
+
+	_, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, tamper("X-Amz-Signature", "00"))
+	require.True(t, cerrors.IsPermissionDenied(err))
+	_, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, tamper("X-Amz-Expires", "7200"))
+	require.True(t, cerrors.IsPermissionDenied(err))
+	_, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "team/app", digest, tamper("X-Amz-Algorithm", "AWS4-HMAC-SHA512"))
+	require.True(t, cerrors.IsPermissionDenied(err))
+	_, err = m.GetSignedBlob(ctx, "us-west-2", m.opts.AccountID, "team/app", digest, query)
+	require.True(t, cerrors.IsPermissionDenied(err))
+	_, err = m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "other/app", digest, query)
+	require.True(t, cerrors.IsPermissionDenied(err))
+}
+
+func TestPresignedBlobSnapshotPreservesKey(t *testing.T) {
+	ctx := context.Background()
+	m1, _ := newTestMock()
+	createTestRepo(t, m1, "app")
+
+	data := []byte("persisted-blob")
+	digest := layerDigest(data)
+	_, err := m1.PutBlob(ctx, "app", digest, data)
+	require.NoError(t, err)
+
+	_, query, err := m1.PresignBlobDownload(ctx, "", "app", digest)
+	require.NoError(t, err)
+
+	raw, err := m1.Snapshot(ctx, true)
+	require.NoError(t, err)
+
+	m2, _ := newTestMock()
+	require.NoError(t, m2.Restore(ctx, raw))
+
+	got, err := m2.GetSignedBlob(ctx, "us-east-1", m2.opts.AccountID, "app", digest, query)
+	require.NoError(t, err)
+	assert.Equal(t, data, got)
 }

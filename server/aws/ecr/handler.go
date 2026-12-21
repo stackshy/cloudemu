@@ -11,6 +11,7 @@ import (
 	"context"
 	stderrors "errors"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +29,11 @@ const targetPrefix = "AmazonEC2ContainerRegistry_V20150921."
 // type-asserts for it rather than widening the shared interface.
 type authTokenProvider interface {
 	GetAuthorizationToken(ctx context.Context) (token, proxyEndpoint string, expiresAt time.Time, err error)
+}
+
+// blobPresigner is the AWS-specific GetDownloadUrlForLayer surface.
+type blobPresigner interface {
+	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
 }
 
 // Handler serves ECR JSON-RPC requests against a ContainerRegistry driver.
@@ -110,6 +116,8 @@ func (h *Handler) routeImages(w http.ResponseWriter, r *http.Request, op string)
 		h.batchDeleteImage(w, r)
 	case "BatchGetImage":
 		h.batchGetImage(w, r)
+	case "GetDownloadUrlForLayer":
+		h.getDownloadURLForLayer(w, r)
 	default:
 		return false
 	}

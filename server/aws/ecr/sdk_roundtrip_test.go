@@ -296,6 +296,69 @@ func TestSDKECRErrors(t *testing.T) {
 	}
 }
 
+// TestSDKECRGetDownloadUrlForLayer is a regression guard for #1713:
+// GetDownloadUrlForLayer must return a presigned starport S3 URL served by
+// cloudemu and emit RepositoryNotFoundException / LayersNotFoundException /
+// InvalidParameterException for invalid or missing inputs.
+func TestSDKECRGetDownloadUrlForLayer(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	r.createRepo(t, "dl-repo", "")
+
+	payload := []byte("layer-download-url-payload")
+	digest := r.pushMonolithic(t, "dl-repo", payload)
+
+	out, err := r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("dl-repo"),
+		LayerDigest:    aws.String(digest),
+	})
+	if err != nil {
+		t.Fatalf("GetDownloadUrlForLayer: %v", err)
+	}
+
+	if aws.ToString(out.LayerDigest) != digest {
+		t.Fatalf("LayerDigest = %q, want %q", aws.ToString(out.LayerDigest), digest)
+	}
+
+	dlURL := aws.ToString(out.DownloadUrl)
+	if !strings.Contains(dlURL, "/prod-us-east-1-starport-layer-bucket/") || !strings.Contains(dlURL, "X-Amz-Signature=") {
+		t.Fatalf("DownloadUrl = %q, want presigned starport S3 URL", dlURL)
+	}
+
+	// Missing repo -> RepositoryNotFoundException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("no-such-repo"),
+		LayerDigest:    aws.String(digest),
+	})
+
+	var repoNF *ecrtypes.RepositoryNotFoundException
+	if !errors.As(err, &repoNF) {
+		t.Fatalf("missing repo err = %v, want RepositoryNotFoundException", err)
+	}
+
+	// Missing layer -> LayersNotFoundException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("dl-repo"),
+		LayerDigest:    aws.String(digestOf([]byte("absent"))),
+	})
+
+	var layersNF *ecrtypes.LayersNotFoundException
+	if !errors.As(err, &layersNF) {
+		t.Fatalf("missing layer err = %v, want LayersNotFoundException", err)
+	}
+
+	// Invalid digest -> InvalidParameterException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("dl-repo"),
+		LayerDigest:    aws.String("not-a-digest"),
+	})
+
+	var invalid *ecrtypes.InvalidParameterException
+	if !errors.As(err, &invalid) {
+		t.Fatalf("invalid digest err = %v, want InvalidParameterException", err)
+	}
+}
+
 func contains(s []string, want string) bool {
 	for _, v := range s {
 		if v == want {

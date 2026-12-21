@@ -79,6 +79,9 @@ type Mock struct {
 	// uploads holds the registry v2 resumable blob upload sessions, keyed by
 	// upload id. They are wire-flow state and are not snapshotted.
 	uploads *memstore.Store[*uploadSession]
+
+	// presignKey signs and verifies short-lived S3-style layer download URLs.
+	presignKey []byte
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -108,6 +111,7 @@ func New(opts *config.Options) *Mock {
 		pullThrough:     make(map[string]*driver.PullThroughCacheRule),
 		accountSettings: make(map[string]string),
 		uploads:         memstore.New[*uploadSession](),
+		presignKey:      newPresignKey(),
 	}
 }
 

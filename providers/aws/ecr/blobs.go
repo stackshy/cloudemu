@@ -2,13 +2,21 @@ package ecr
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -33,6 +41,31 @@ const uploadSessionTTL = 7 * 24 * time.Hour
 // noRangeStart is the start offset UploadLayerPart takes when the client sent
 // no Content-Range: the chunk is appended at the session's current offset.
 const noRangeStart = -1
+
+// Presigned S3-style layer download URL parameters. Real ECR issues 1-hour
+// (3600 s) presigned URLs against prod-<region>-starport-layer-bucket.
+const (
+	defaultDownloadURLTTL   = time.Hour
+	maxPresignTTL           = 7 * 24 * time.Hour
+	maxPresignClockSkew     = 5 * time.Minute
+	presignKeyBytes         = 32
+	presignAlgorithm        = "AWS4-HMAC-SHA256"
+	presignSignedHeaders    = "host"
+	presignDateFormat       = "20060102T150405Z"
+	presignScopeDateFormat  = "20060102"
+	presignCredentialUser   = "cloudemu"
+	presignServiceS3        = "s3"
+	presignTerminator       = "aws4_request"
+	presignQueryBase        = 10
+	starportBucketPrefix    = "prod-"
+	starportBucketSuffix    = "-starport-layer-bucket"
+	defaultPresignRegion    = "us-east-1"
+	sha256DigestPrefix      = "sha256:"
+	sha256HexLength         = 64
+	registryIDLength        = 12
+	errMsgAccessDenied      = "Access Denied"
+	errMsgSignatureMismatch = "The request signature we calculated does not match the signature you provided."
+)
 
 // uploadSession is one in-flight resumable blob upload. Its bytes are
 // accumulated in buf and hashed once, when the upload completes. It expires
@@ -419,4 +452,220 @@ func uploadNotFound(uploadID, repository string) error {
 // newBlobStore returns an empty per-repository layer store.
 func newBlobStore() *memstore.Store[[]byte] {
 	return memstore.New[[]byte]()
+}
+
+// newPresignKey generates a random HMAC key for signing layer download URLs.
+func newPresignKey() []byte {
+	key := make([]byte, presignKeyBytes)
+	_, _ = rand.Read(key)
+
+	return key
+}
+
+// PresignBlobDownload validates repository/digest (and optional registryID),
+// confirms the layer exists, and returns the S3-style starport bucket path and
+// time-limited HMAC-signed query parameters for downloading it.
+func (m *Mock) PresignBlobDownload(
+	ctx context.Context, registryID, repository, digest string,
+) (string, url.Values, error) {
+	if err := validateDownloadParams(registryID, repository, digest); err != nil {
+		return "", nil, err
+	}
+
+	if registryID != "" && registryID != m.opts.AccountID {
+		return "", nil, apiErrf(excRepositoryNotFound,
+			"repository %q not found in registry %q", repository, registryID)
+	}
+
+	if _, err := m.StatBlob(ctx, repository, digest); err != nil {
+		return "", nil, err
+	}
+
+	region := regionctx.RegionOr(ctx, m.opts.Region)
+	if region == "" {
+		region = defaultPresignRegion
+	}
+
+	accountID := m.opts.AccountID
+	now := m.opts.Clock.Now().UTC()
+	amzDate := now.Format(presignDateFormat)
+	scopeDate := now.Format(presignScopeDateFormat)
+	credential := presignCredentialUser + "/" + scopeDate + "/" + region + "/" + presignServiceS3 + "/" + presignTerminator
+	expires := strconv.FormatInt(int64(defaultDownloadURLTTL/time.Second), presignQueryBase)
+	sig := signBlobDownload(m.presignKey, accountID, region, repository, digest, credential, amzDate, expires)
+
+	path := "/" + starportBucketPrefix + region + starportBucketSuffix + "/" + accountID + "/" + repository + "/blobs/" + digest
+	query := url.Values{
+		"X-Amz-Algorithm":     {presignAlgorithm},
+		"X-Amz-Credential":    {credential},
+		"X-Amz-Date":          {amzDate},
+		"X-Amz-Expires":       {expires},
+		"X-Amz-SignedHeaders": {presignSignedHeaders},
+		"X-Amz-Signature":     {sig},
+	}
+
+	return path, query, nil
+}
+
+// GetSignedBlob verifies a presigned layer download request (signature, scope,
+// and expiry against the mock's clock) and returns the blob bytes.
+func (m *Mock) GetSignedBlob(
+	_ context.Context, region, accountID, repository, digest string, query url.Values,
+) ([]byte, error) {
+	if accountID == "" || accountID != m.opts.AccountID || validateRepositoryName(repository) != nil || !isValidDigest(digest) {
+		return nil, cerrors.New(cerrors.PermissionDenied, errMsgAccessDenied)
+	}
+
+	if err := m.verifySignedQuery(region, accountID, repository, digest, query); err != nil {
+		return nil, err
+	}
+
+	return m.blob(repository, digest)
+}
+
+func (m *Mock) verifySignedQuery(region, accountID, repository, digest string, query url.Values) error {
+	p, err := parsePresignedQuery(region, query)
+	if err != nil {
+		return err
+	}
+
+	expectedSig := signBlobDownloadBytes(m.presignKey, accountID, region, repository, digest, p.cred, p.amzDate, p.expiresRaw)
+	if !hmac.Equal(p.sig, expectedSig) {
+		return cerrors.New(cerrors.PermissionDenied, errMsgSignatureMismatch)
+	}
+
+	return verifyPresignedWindow(p.issuedAt, p.secs, m.opts.Clock.Now().UTC())
+}
+
+type parsedPresign struct {
+	cred       string
+	amzDate    string
+	expiresRaw string
+	sig        []byte
+	issuedAt   time.Time
+	secs       int64
+}
+
+func parsePresignedQuery(region string, query url.Values) (parsedPresign, error) {
+	cred := query.Get("X-Amz-Credential")
+	amzDate := query.Get("X-Amz-Date")
+	expiresRaw := query.Get("X-Amz-Expires")
+	sigHex := query.Get("X-Amz-Signature")
+
+	if !hasValidPresignHeaders(query, cred, amzDate, sigHex) {
+		return parsedPresign{}, cerrors.New(cerrors.PermissionDenied, errMsgAccessDenied)
+	}
+
+	issuedAt, secs, err := parsePresignedTiming(amzDate, expiresRaw)
+	if err != nil {
+		return parsedPresign{}, err
+	}
+
+	wantCred := presignCredentialUser + "/" + issuedAt.Format(presignScopeDateFormat) + "/" +
+		region + "/" + presignServiceS3 + "/" + presignTerminator
+	if cred != wantCred {
+		return parsedPresign{}, cerrors.New(cerrors.PermissionDenied, "The credential scope does not match.")
+	}
+
+	sig, err := hex.DecodeString(sigHex)
+	if err != nil {
+		return parsedPresign{}, cerrors.New(cerrors.PermissionDenied, errMsgSignatureMismatch)
+	}
+
+	return parsedPresign{
+		cred: cred, amzDate: amzDate, expiresRaw: expiresRaw,
+		sig: sig, issuedAt: issuedAt, secs: secs,
+	}, nil
+}
+
+func hasValidPresignHeaders(query url.Values, cred, amzDate, sigHex string) bool {
+	return query.Get("X-Amz-Algorithm") == presignAlgorithm &&
+		query.Get("X-Amz-SignedHeaders") == presignSignedHeaders &&
+		cred != "" && amzDate != "" && sigHex != ""
+}
+
+func parsePresignedTiming(amzDate, expiresRaw string) (time.Time, int64, error) {
+	issuedAt, err := time.Parse(presignDateFormat, amzDate)
+	if err != nil {
+		return time.Time{}, 0, cerrors.New(cerrors.PermissionDenied, errMsgAccessDenied)
+	}
+
+	secs, err := strconv.ParseInt(expiresRaw, presignQueryBase, 64)
+	if err != nil || secs < 1 || secs > int64(maxPresignTTL/time.Second) {
+		return time.Time{}, 0, cerrors.New(cerrors.PermissionDenied, errMsgAccessDenied)
+	}
+
+	return issuedAt, secs, nil
+}
+
+func verifyPresignedWindow(issuedAt time.Time, secs int64, now time.Time) error {
+	if now.Before(issuedAt.Add(-maxPresignClockSkew)) {
+		return cerrors.New(cerrors.PermissionDenied, "Signature not yet current.")
+	}
+
+	if !now.Before(issuedAt.Add(time.Duration(secs) * time.Second)) {
+		return cerrors.New(cerrors.PermissionDenied, "Request has expired")
+	}
+
+	return nil
+}
+
+func validateDownloadParams(registryID, repository, digest string) error {
+	if registryID != "" && !isValidRegistryID(registryID) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid parameter at 'registryId' failed to satisfy constraint: 'must be a 12-digit AWS account ID'")
+	}
+
+	if err := validateRepositoryName(repository); err != nil {
+		return err
+	}
+
+	if !isValidDigest(digest) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid parameter at 'layerDigest' failed to satisfy constraint: 'must be a sha256 digest'")
+	}
+
+	return nil
+}
+
+func isValidRegistryID(s string) bool {
+	if len(s) != registryIDLength {
+		return false
+	}
+
+	for i := range len(s) {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isValidDigest(s string) bool {
+	hexPart, ok := strings.CutPrefix(s, sha256DigestPrefix)
+	if !ok || len(hexPart) != sha256HexLength {
+		return false
+	}
+
+	for i := range len(hexPart) {
+		c := hexPart[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+
+	return true
+}
+
+func signBlobDownload(key []byte, accountID, region, repository, digest, credential, amzDate, expires string) string {
+	return hex.EncodeToString(signBlobDownloadBytes(key, accountID, region, repository, digest, credential, amzDate, expires))
+}
+
+func signBlobDownloadBytes(key []byte, accountID, region, repository, digest, credential, amzDate, expires string) []byte {
+	mac := hmac.New(sha256.New, key)
+	payload := strings.Join([]string{accountID, region, repository, digest, credential, amzDate, expires}, "\n")
+	_, _ = mac.Write([]byte(payload))
+
+	return mac.Sum(nil)
 }

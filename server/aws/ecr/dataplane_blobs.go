@@ -3,6 +3,7 @@ package ecr
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/xml"
 	"io"
 	"net/http"
 	"net/url"
@@ -10,6 +11,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire"
 )
 
 // The account setting that turns cross-repository blob mounting on.
@@ -54,6 +58,21 @@ func (d *DataPlane) serveBlob(w http.ResponseWriter, r *http.Request, rt route) 
 		return
 	}
 
+	if d.blobRedirect {
+		path, query, perr := d.reg.PresignBlobDownload(r.Context(), "", rt.name, rt.ref)
+		if perr != nil {
+			writeBackendErr(w, perr)
+			return
+		}
+
+		h.Set(headerContentDigest, rt.ref)
+		h.Set(headerLocation, presignedURL(r, path, query))
+		h.Set(headerContentLength, "0")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+
+		return
+	}
+
 	data, err := d.reg.GetBlob(r.Context(), rt.name, rt.ref)
 	if err != nil {
 		writeBackendErr(w, err)
@@ -64,6 +83,106 @@ func (d *DataPlane) serveBlob(w http.ResponseWriter, r *http.Request, rt route) 
 	// layer download.
 	setBlobHeaders(h, rt.ref)
 	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+// servePresignedBlob serves GET/HEAD against a presigned starport S3-style
+// layer URL (/prod-<region>-starport-layer-bucket/...). Signature and expiry
+// are verified by the provider before returning the blob bytes.
+func (d *DataPlane) servePresignedBlob(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeS3Error(w, http.StatusMethodNotAllowed, "MethodNotAllowed",
+			"The specified method is not allowed against this resource.")
+
+		return
+	}
+
+	region, accountID, repo, digest, ok := parseStarportBlobPath(r.URL.Path)
+	if !ok {
+		writeS3Error(w, http.StatusForbidden, "AccessDenied", "Access Denied")
+		return
+	}
+
+	data, err := d.reg.GetSignedBlob(r.Context(), region, accountID, repo, digest, r.URL.Query())
+	if err != nil {
+		writePresignedErr(w, err)
+		return
+	}
+
+	setBlobHeaders(w.Header(), digest)
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(data))
+}
+
+func writePresignedErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsPermissionDenied(err):
+		writeS3Error(w, http.StatusForbidden, "AccessDenied", cerrors.Message(err))
+	case cerrors.IsNotFound(err):
+		writeS3Error(w, http.StatusNotFound, "NoSuchKey", cerrors.Message(err))
+	default:
+		writeS3Error(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
+	}
+}
+
+type s3ErrorXML struct {
+	XMLName xml.Name `xml:"Error"`
+	Code    string   `xml:"Code"`
+	Message string   `xml:"Message"`
+}
+
+func writeS3Error(w http.ResponseWriter, status int, code, msg string) {
+	wire.WriteXML(w, status, s3ErrorXML{Code: code, Message: msg})
+}
+
+func parseStarportBlobPath(path string) (region, accountID, repo, digest string, ok bool) {
+	trimmed, hasPrefix := strings.CutPrefix(path, "/")
+	if !hasPrefix {
+		return "", "", "", "", false
+	}
+
+	bucket, rest, hasRest := strings.Cut(trimmed, "/")
+	if !hasRest {
+		return "", "", "", "", false
+	}
+
+	m := starportBucketPattern.FindStringSubmatch(bucket)
+	if m == nil {
+		return "", "", "", "", false
+	}
+
+	accountID, tail, hasTail := strings.Cut(rest, "/")
+	if !hasTail || accountID == "" {
+		return "", "", "", "", false
+	}
+
+	i := strings.LastIndex(tail, blobsMarker)
+	if i <= 0 {
+		return "", "", "", "", false
+	}
+
+	repo = tail[:i]
+	digest = tail[i+len(blobsMarker):]
+
+	if !repoNamePattern.MatchString(repo) || !digestPattern.MatchString(digest) {
+		return "", "", "", "", false
+	}
+
+	return m[1], accountID, repo, digest, true
+}
+
+func presignedURL(r *http.Request, path string, query url.Values) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+
+	u := url.URL{
+		Scheme:   scheme,
+		Host:     r.Host,
+		Path:     path,
+		RawQuery: query.Encode(),
+	}
+
+	return u.String()
 }
 
 // setBlobHeaders sets the headers every blob response carries.
