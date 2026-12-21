@@ -79,7 +79,7 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 	// A new ReplicaSet next to existing ones is a rollout; the first one is
 	// covered by the Deployment's own replica-count event.
 	if len(s.ownedReplicaSetsLocked(st, dep)) > 0 {
-		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, "Deployment", &dep.ObjectMeta),
+		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, hpaTargetKindDeployment, &dep.ObjectMeta),
 			"ScalingReplicaSet", fmt.Sprintf("Scaled up replica set %s to %d", rsName, desired))
 	}
 
@@ -122,7 +122,7 @@ func (s *ClusterState) retireOldDeploymentRSLocked(st *registryStore, dep *appsv
 
 		_ = unstructured.SetNestedField(rs.Object, int64(0), "spec", "replicas")
 		setRSDesiredReplicas(rs, 0)
-		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, "Deployment", &dep.ObjectMeta),
+		s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, hpaTargetKindDeployment, &dep.ObjectMeta),
 			"ScalingReplicaSet", fmt.Sprintf("Scaled down replica set %s to 0 from %d", rs.GetName(), replicas))
 		reconcileReplicaSet(s, rs)
 		s.stampRegistryRVLocked(rs)
