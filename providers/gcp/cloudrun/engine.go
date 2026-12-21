@@ -116,7 +116,10 @@ func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, contain
 		count = 0
 	}
 
-	tasks := make([]driver.Task, 0, count)
+	// Not pre-sized from the request: count is capped above, and appending keeps
+	// the allocation proportional to tasks actually run.
+	var tasks []driver.Task
+
 	succeeded := 0
 	failMsg := ""
 
@@ -307,7 +310,7 @@ func buildTasks(count int, state string, exitCode int, cstats []driver.Container
 		count = 0
 	}
 
-	tasks := make([]driver.Task, 0, count)
+	var tasks []driver.Task
 
 	for i := 0; i < count; i++ {
 		tasks = append(tasks, driver.Task{
