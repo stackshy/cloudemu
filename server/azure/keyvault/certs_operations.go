@@ -154,7 +154,10 @@ func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	certs, next := pageOf(r, certs)
+	certs, next, ok := pageOf(w, r, certs)
+	if !ok {
+		return
+	}
 
 	items := make([]certItemJSON, 0, len(certs))
 	for i := range certs {
@@ -171,7 +174,10 @@ func (h *CertsHandler) listCertificateVersions(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	versions, next := pageOf(r, versions)
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
 
 	items := make([]certItemJSON, 0, len(versions))
 	for i := range versions {
@@ -198,7 +204,10 @@ func (h *CertsHandler) listDeletedCertificates(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	deleted, next := pageOf(r, deleted)
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
 
 	items := make([]deletedCertItemJSON, 0, len(deleted))
 	for i := range deleted {

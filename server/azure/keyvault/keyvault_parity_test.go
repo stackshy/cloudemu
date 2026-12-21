@@ -154,6 +154,12 @@ func TestKeyBackupRestoreSDK(t *testing.T) {
 
 	_, err = client.RestoreKey(ctx, azkeys.RestoreKeyParameters{KeyBackup: []byte("garbage")}, nil)
 	require.Error(t, err)
+
+	// A well-formed but hand-made blob (no key material) is not a backup.
+	forged := []byte(`{"name":"zz","versions":[{"versionId":"1","kty":"RSA","created":"2026-01-01T00:00:00Z"}]}`)
+	_, err = client.RestoreKey(ctx, azkeys.RestoreKeyParameters{KeyBackup: forged}, nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "400")
 }
 
 func TestInvalidObjectNameRejected(t *testing.T) {
@@ -261,8 +267,16 @@ func TestListMaxResultsPaging(t *testing.T) {
 		assert.Equal(t, []int{total}, pages, q)
 	}
 
-	pages, _ = listAll(t, ts, base+"/secrets?maxresults=2&%24skiptoken=%25bad")
-	assert.Equal(t, 2, pages[0], "an unreadable skiptoken restarts from the beginning")
+	// A $skiptoken the server never issued is rejected.
+	for _, tok := range []string{"%25bad", "LTE", "OTk5"} { // garbage, "-1", "999"
+		status, _, raw := certRoundTrip(t, ts.Client(), http.MethodGet, base+"/secrets?maxresults=2&%24skiptoken="+tok, "")
+		assert.Equal(t, http.StatusBadRequest, status, tok)
+		assert.Contains(t, string(raw), "BadParameter")
+	}
+
+	// Other query parameters ride along into nextLink.
+	_, _, raw := certRoundTrip(t, ts.Client(), http.MethodGet, base+"/secrets?api-version=7.5&maxresults=2&custom=1", "")
+	assert.Contains(t, string(raw), "custom=1")
 }
 
 func TestCertificateDeleteCascadesWire(t *testing.T) {

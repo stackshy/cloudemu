@@ -20,14 +20,8 @@ func (h *KeysHandler) backupKey(w http.ResponseWriter, r *http.Request, name str
 
 // restoreKey handles POST /keys/restore.
 func (h *KeysHandler) restoreKey(w http.ResponseWriter, r *http.Request) {
-	var req restoreRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	blob, err := base64.RawURLEncoding.DecodeString(req.Value)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "invalid key backup blob")
+	blob, ok := decodeRestoreBlob(w, r, "key")
+	if !ok {
 		return
 	}
 
@@ -38,4 +32,23 @@ func (h *KeysHandler) restoreKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, toKeyBundle(r, key))
+}
+
+// decodeRestoreBlob reads a restore request body and decodes its base64url
+// backup blob, writing a 400 when either step fails. kind names the object in
+// the error ("key", "secret").
+func decodeRestoreBlob(w http.ResponseWriter, r *http.Request, kind string) ([]byte, bool) {
+	var req restoreRequest
+	if !wire.DecodeJSON(w, r, &req) {
+		return nil, false
+	}
+
+	blob, err := base64.RawURLEncoding.DecodeString(req.Value)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "BadParameter", "invalid "+kind+" backup blob")
+
+		return nil, false
+	}
+
+	return blob, true
 }

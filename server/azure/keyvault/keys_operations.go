@@ -149,7 +149,10 @@ func (h *KeysHandler) listKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	keys, next := pageOf(r, keys)
+	keys, next, ok := pageOf(w, r, keys)
+	if !ok {
+		return
+	}
 
 	items := make([]keyItemJSON, 0, len(keys))
 	for i := range keys {
@@ -166,7 +169,10 @@ func (h *KeysHandler) listKeyVersions(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
-	versions, next := pageOf(r, versions)
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
 
 	items := make([]keyItemJSON, 0, len(versions))
 	for i := range versions {
@@ -183,7 +189,10 @@ func (h *KeysHandler) listDeletedKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deleted, next := pageOf(r, deleted)
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
 
 	items := make([]deletedKeyItemJSON, 0, len(deleted))
 	for i := range deleted {

@@ -223,7 +223,10 @@ func (h *CertsHandler) listIssuers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	list, next := pageOf(r, list)
+	list, next, ok := pageOf(w, r, list)
+	if !ok {
+		return
+	}
 
 	items := make([]issuerItemJSON, 0, len(list))
 	for i := range list {

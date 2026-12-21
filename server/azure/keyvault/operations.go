@@ -118,7 +118,10 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	secrets, next := pageOf(r, secrets)
+	secrets, next, ok := pageOf(w, r, secrets)
+	if !ok {
+		return
+	}
 
 	items := make([]secretItemJSON, 0, len(secrets))
 	for i := range secrets {
@@ -135,7 +138,10 @@ func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 
-	versions, next := pageOf(r, versions)
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
 
 	items := make([]secretItemJSON, 0, len(versions))
 	for i := range versions {
@@ -156,14 +162,8 @@ func (h *Handler) backupSecret(w http.ResponseWriter, r *http.Request, name stri
 }
 
 func (h *Handler) restoreSecret(w http.ResponseWriter, r *http.Request) {
-	var req restoreRequest
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	blob, err := base64.RawURLEncoding.DecodeString(req.Value)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "BadParameter", "invalid secret backup blob")
+	blob, ok := decodeRestoreBlob(w, r, "secret")
+	if !ok {
 		return
 	}
 
@@ -183,7 +183,10 @@ func (h *Handler) listDeletedSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	deleted, next := pageOf(r, deleted)
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
 
 	items := make([]deletedSecretItemJSON, 0, len(deleted))
 	for i := range deleted {
