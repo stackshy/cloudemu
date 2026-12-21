@@ -68,8 +68,10 @@ func (d *DataPlane) serveManifest(w http.ResponseWriter, r *http.Request, rt rou
 
 // getManifest serves GET and HEAD. GET is the image pull, so it goes through
 // GetImage and records a RepositoryPullCount; HEAD only probes and does not.
-// Accept is honored on pulls by digest, which get no conversion; on tag pulls
-// ECR converts between OCI, schema 2 and schema 1, which is not emulated here.
+// Accept is honored on pulls by digest, which get no conversion. On tag pulls
+// ECR converts between OCI and schema 2, and schema 2 to schema 1 for very old
+// clients; the schema 1 case is left out on purpose, so tag pulls serve the
+// stored manifest as it is.
 func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	if !validReference(rt.ref) {
 		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref), nil)
