@@ -271,6 +271,17 @@ func checksums(data []byte) (md5b64, crc32cb64 string) {
 	return md5b64, crc32cb64
 }
 
+// objectChecksums is checksums for a stored object; a composite object keeps
+// only its crc32c.
+func objectChecksums(data []byte, composite bool) (md5b64, crc32cb64 string) {
+	md5b64, crc32cb64 = checksums(data)
+	if composite {
+		md5b64 = ""
+	}
+
+	return md5b64, crc32cb64
+}
+
 // toInfo projects a stored object into the driver's ObjectInfo. When cloneMeta
 // is true the metadata map is deep-copied (callers that hand the info straight
 // to an external consumer); list paths pass false and clone only the page.
@@ -372,6 +383,15 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
+	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, false)
+}
+
+// storeObject writes a new object generation. A composite object (the result of
+// compose) carries a crc32c but no md5Hash, as in real GCS.
+func (m *Mock) storeObject(
+	ctx context.Context, bucket, key string, data []byte, contentType string,
+	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition, composite bool,
+) (*driver.ObjectInfo, error) {
 	var oa driver.GCSObjectAttrs
 	if attrs != nil {
 		oa = *attrs
@@ -425,7 +445,7 @@ func (m *Mock) putObject(
 
 	archiveVersion(bkt, key, current, exists, now)
 
-	md5b64, crc32cb64 := checksums(data)
+	md5b64, crc32cb64 := objectChecksums(data, composite)
 
 	obj := &gcsObject{
 		Key:                key,
@@ -1616,7 +1636,7 @@ func (m *Mock) ComposeObjectGCS(
 		}
 	}
 
-	return m.putObject(ctx, bucket, dstKey, composed, contentType, metadata, nil, pre)
+	return m.storeObject(ctx, bucket, dstKey, composed, contentType, metadata, nil, pre, true)
 }
 
 // ListObjectGenerations returns every generation (current + archived) of the

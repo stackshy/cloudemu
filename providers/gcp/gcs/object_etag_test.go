@@ -102,3 +102,22 @@ func TestDefaultBucketIAMPolicyHasLegacyBindings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "CAI=")
 }
+
+func TestComposedObjectHasCRC32COnly(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	require.NoError(t, m.CreateBucket(ctx, "bkt"))
+	require.NoError(t, m.PutObject(ctx, "bkt", "a", []byte("he"), "text/plain", nil))
+	require.NoError(t, m.PutObject(ctx, "bkt", "b", []byte("llo"), "text/plain", nil))
+
+	out, err := m.ComposeObjectGCS(ctx, "bkt", "c",
+		[]driver.GCSComposeSource{{Key: "a"}, {Key: "b"}}, "", nil, driver.GCSPrecondition{})
+	require.NoError(t, err)
+	assert.Empty(t, out.MD5, "a composite object has no md5Hash")
+	assert.NotEmpty(t, out.CRC32C)
+
+	head, err := m.HeadObject(ctx, "bkt", "c")
+	require.NoError(t, err)
+	assert.Empty(t, head.MD5)
+}
