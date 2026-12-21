@@ -14,6 +14,8 @@ import (
 	emrtypes "github.com/aws/aws-sdk-go-v2/service/emr/types"
 	"github.com/aws/smithy-go"
 
+	"github.com/stackshy/cloudemu/v2/config"
+	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
@@ -55,7 +57,10 @@ func postRunJobFlow(t *testing.T, url, body string) (int, string) {
 }
 
 func TestRunJobFlowRequiresNameAndInstances(t *testing.T) {
-	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{EMR: true, Region: "us-east-1"}))
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
+		EMR:    emrprovider.New(&config.Options{Region: "us-east-1"}),
+		Region: "us-east-1",
+	}))
 	t.Cleanup(ts.Close)
 
 	for _, body := range []string{
@@ -111,6 +116,31 @@ func TestRunJobFlowRejectsBadReleaseLabelAndCounts(t *testing.T) {
 		JobFlowId: aws.String(id),
 		InstanceGroups: []emrtypes.InstanceGroupConfig{{
 			InstanceRole: emrtypes.InstanceRoleTypeTask, InstanceType: aws.String("m5.large"), InstanceCount: aws.Int32(-2),
+		}},
+	})
+	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.RunJobFlow(ctx, &emr.RunJobFlowInput{
+		Name: aws.String("too-many"),
+		Instances: &emrtypes.JobFlowInstancesConfig{
+			InstanceGroups: []emrtypes.InstanceGroupConfig{{
+				InstanceRole: emrtypes.InstanceRoleTypeCore, InstanceType: aws.String("m5.xlarge"), InstanceCount: aws.Int32(2001),
+			}},
+		},
+	})
+	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.AddInstanceGroups(ctx, &emr.AddInstanceGroupsInput{
+		JobFlowId: aws.String(id),
+		InstanceGroups: []emrtypes.InstanceGroupConfig{{
+			InstanceRole: emrtypes.InstanceRoleTypeTask, InstanceType: aws.String("m5.large"), InstanceCount: aws.Int32(2001),
+		}},
+	})
+	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.ModifyInstanceGroups(ctx, &emr.ModifyInstanceGroupsInput{
+		InstanceGroups: []emrtypes.InstanceGroupModifyConfig{{
+			InstanceGroupId: desc.InstanceGroups[0].Id, InstanceCount: aws.Int32(2001),
 		}},
 	})
 	requireEMRCode(t, err, "ValidationException")
