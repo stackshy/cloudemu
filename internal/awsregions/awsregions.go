@@ -5,6 +5,8 @@
 // aws-eusc (European Sovereign Cloud) partitions.
 package awsregions
 
+import "strings"
+
 // AsOf is the date the list below was last checked against
 // https://docs.aws.amazon.com/general/latest/gr/rande.html. To update it, add
 // the new Region codes in sorted order and bump AsOf; the package test pins
@@ -45,6 +47,21 @@ func Known(region string) bool {
 	}
 
 	return false
+}
+
+// Commercial returns the Region codes of the standard aws partition, sorted:
+// the catalog without the aws-cn, aws-us-gov, aws-iso* and aws-eusc partitions.
+func Commercial() []string {
+	out := make([]string, 0, len(regions))
+
+	for _, r := range regions {
+		if !strings.HasPrefix(r, "cn-") && !strings.HasPrefix(r, "us-gov-") &&
+			!strings.HasPrefix(r, "us-iso") && !strings.HasPrefix(r, "eusc-") {
+			out = append(out, r)
+		}
+	}
+
+	return out
 }
 
 // EventBridgeLegacySizeLimit reports whether the emulator retains the 256 KiB

@@ -40,6 +40,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/persist"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksprov "github.com/stackshy/cloudemu/v2/providers/aws/eks"
+	"github.com/stackshy/cloudemu/v2/providers/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/seed"
 	"github.com/stackshy/cloudemu/v2/server/admin"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
@@ -49,6 +50,7 @@ import (
 	cgrpc "github.com/stackshy/cloudemu/v2/server/grpc"
 	bigtableadmingrpc "github.com/stackshy/cloudemu/v2/server/grpc/bigtableadmin"
 	ociserver "github.com/stackshy/cloudemu/v2/server/oci"
+	ocmserver "github.com/stackshy/cloudemu/v2/server/openshift/ocm"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsidentity"
 	btdriver "github.com/stackshy/cloudemu/v2/services/bigtable/driver"
@@ -83,6 +85,10 @@ const (
 	providerGCP   = "gcp"
 	providerOCI   = "oci"
 )
+
+// ocmSnapshotKey is the service key the ROSA/OCM mock is saved under, inside
+// the "aws" global services of a snapshot.
+const ocmSnapshotKey = "ocm"
 
 // closer is the Close() surface of a *Provider, cascaded across rebuild swaps
 // and on shutdown to free the real engines (embedded Postgres, miniredis, Docker
@@ -217,7 +223,11 @@ type App struct {
 	// is per region, so snapshot/restore/seed/cost/reset enumerate live regions
 	// through it rather than through the single-value maps above. Nil when AWS is
 	// not selected.
-	awsMux    *awsserver.RegionMux
+	awsMux *awsserver.RegionMux
+	// awsOCM is the current ROSA/OCM mock (rebuilt on reset). OCM is account-wide
+	// and lives outside every regional AWS provider, so snapTargetsLocked adds it
+	// to the "aws" global services by hand. Nil when AWS is not selected.
+	awsOCM    *ocm.Mock
 	tickables []config.Tickable // NON-AWS providers; AWS regions are enumerated from awsMux
 	providers []closer          // current live providers, Close()d when swapped out
 	// gcpBigtable is the current GCP bigtable Admin store (rebuilt on reset). The
@@ -532,6 +542,7 @@ func (a *App) swapFresh() []closer {
 		freshProviders []closer
 		freshBigtable  btdriver.Admin
 		freshAWSMux    *awsserver.RegionMux
+		freshAWSOCM    *ocm.Mock
 		freshTickables []config.Tickable
 	)
 
@@ -560,6 +571,7 @@ func (a *App) swapFresh() []closer {
 
 		if b.mux != nil {
 			freshAWSMux = b.mux
+			freshAWSOCM = b.ocm
 			// The mux is the AWS closer: closing it cascades to every live region
 			// provider, so a reset frees all regions' engines, not just the default.
 			freshProviders = append(freshProviders, b.mux)
@@ -594,6 +606,7 @@ func (a *App) swapFresh() []closer {
 	a.discovery = freshDiscovery
 	a.gcpBigtable = freshBigtable
 	a.awsMux = freshAWSMux
+	a.awsOCM = freshAWSOCM
 	a.tickables = freshTickables
 
 	outgoing := a.providers
@@ -614,6 +627,7 @@ type builtProvider struct {
 	provider  closer                    // nil for oci (no Close/engine teardown) and aws (the mux is the closer)
 	bigtable  btdriver.Admin            // non-nil only for gcp (gRPC BigtableAdmin store)
 	mux       *awsserver.RegionMux      // non-nil only for aws (per-region dispatch + enumeration)
+	ocm       *ocm.Mock                 // non-nil only for aws (account-wide ROSA/OCM, persisted with the aws globals)
 	tickables []config.Tickable         // azure and gcp; aws regions are ticked through the mux
 }
 
@@ -622,7 +636,7 @@ type builtProvider struct {
 func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 	switch p {
 	case providerAWS:
-		mux := a.buildAWSMux(k8s)
+		mux, ocmMock := a.buildAWSMux(k8s)
 		base := mux.GetOrCreate("") // the default-region provider seeds seed/topology targets
 
 		return builtProvider{
@@ -632,6 +646,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 			},
 			engine: topology.New(base.EC2, base.VPC, base.Route53),
 			mux:    mux,
+			ocm:    ocmMock,
 		}
 	case providerGCP:
 		cloud := cloudemu.NewGCP(a.baseOpts...)
@@ -661,6 +676,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 		d := azureserver.DriversFrom(cloud)
 		d.K8sAPI = k8s
 		cloud.AKS.SetK8sAPI(k8s)
+		cloud.ARO.SetK8sAPI(k8s)
 
 		return builtProvider{
 			handler:   a.wrapLatency(a.wrapVCR(a.wrapDirty(wrap(azureserver.New(d), providerAzure, a.cfg.LogRequests)), providerAzure)),
@@ -696,7 +712,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 // touch. Every region's wire server is wired to the SAME shared Kubernetes data
 // plane, STS session store, and cross-region cost/Resource-Explorer aggregator,
 // so global state and account-wide inventory are consistent across regions.
-func (a *App) buildAWSMux(k8s *kubernetes.APIServer) *awsserver.RegionMux {
+func (a *App) buildAWSMux(k8s *kubernetes.APIServer) (*awsserver.RegionMux, *ocm.Mock) {
 	base := cloudemu.NewAWS(a.baseOpts...)
 	globals := base.Globals()
 
@@ -721,9 +737,18 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer) *awsserver.RegionMux {
 		return mux.LiveEngines()
 	})
 
+	// ROSA/OCM is a Red Hat cluster-manager REST surface hosted on the AWS
+	// endpoint (rosa is AWS-only). OCM is account-wide, not regional, so one
+	// handler serves every region, and it shares the data plane so
+	// rosa-created clusters yield a working oc kubeconfig.
+	ocmMock := ocm.New(config.NewOptions(a.baseOpts...))
+	ocmMock.SetK8sAPI(k8s)
+	ocmHandler := ocmserver.New(ocmMock)
+
 	buildServer := func(prov *awsprovider.Provider) http.Handler {
 		d := awsserver.DriversFrom(prov)
 		d.K8sAPI = k8s
+		d.OCM = ocmHandler
 		d.STSSessions = sharedSTS
 		d.Identities = sharedIdentities
 		d.CostExplorer = aggregator
@@ -747,7 +772,7 @@ func (a *App) buildAWSMux(k8s *kubernetes.APIServer) *awsserver.RegionMux {
 	base.EKS.SetK8sAPI(k8s)
 	mux = awsserver.NewRegionMux(base.Region, awsserver.RegionEntry{Server: buildServer(base), Provider: base}, newRegional)
 
-	return mux
+	return mux, ocmMock
 }
 
 // awsAuthClock returns the clock the STS session store uses, defaulting to the
@@ -782,6 +807,17 @@ func (a *App) snapTargetsLocked() map[string]persist.Services {
 		if _, done := out[providerAWS]; !done {
 			out[providerAWS] = prov.GlobalSnapshotServices()
 		}
+	}
+
+	// ROSA/OCM is account-wide and owned by no regional provider, so it joins
+	// the "aws" global services here. GlobalSnapshotServices builds a new map on
+	// every call, so adding to it changes no shared state.
+	if a.awsOCM != nil {
+		if out[providerAWS] == nil {
+			out[providerAWS] = persist.Services{}
+		}
+
+		out[providerAWS][ocmSnapshotKey] = a.awsOCM
 	}
 
 	return out

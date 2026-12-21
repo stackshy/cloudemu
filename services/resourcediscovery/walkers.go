@@ -62,6 +62,9 @@ const (
 	// ServiceSignalR buckets Azure SignalR Service resources
 	// (Microsoft.SignalRService/signalR).
 	ServiceSignalR = "signalr"
+	// ServiceOpenShift buckets Azure Red Hat OpenShift clusters
+	// (Microsoft.RedHatOpenShift/openShiftClusters).
+	ServiceOpenShift = "openshift"
 	// ServiceWebPubSub buckets Azure Web PubSub Service resources
 	// (Microsoft.SignalRService/webPubSub).
 	ServiceWebPubSub = "webpubsub"
@@ -215,6 +218,11 @@ const TypeLoadTest = "LoadTest"
 // TypeSignalR is the portable type for an Azure SignalR Service resource
 // (Microsoft.SignalRService/signalR). Azure-only, so it lives in its own line.
 const TypeSignalR = "SignalR"
+
+// TypeOpenShiftCluster is the portable type for an Azure Red Hat OpenShift
+// cluster (Microsoft.RedHatOpenShift/openShiftClusters). Azure-only, so it lives
+// in its own line.
+const TypeOpenShiftCluster = "OpenShiftCluster"
 
 // TypeWebPubSub is the portable type for an Azure Web PubSub Service resource
 // (Microsoft.SignalRService/webPubSub). Azure-only, so it lives in its own line.
