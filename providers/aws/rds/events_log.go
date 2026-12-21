@@ -486,7 +486,7 @@ func (m *Mock) recordBackupAndCredentialEvents(
 		m.recordEvent(ctx, evBackupsEnabled, after.ID, after.ARN)
 	}
 
-	if input.ApplyImmediately && input.MasterUserPassword != "" {
+	if input.MasterUserPassword != "" {
 		m.recordEvent(ctx, evMasterReset, after.ID, after.ARN)
 	}
 }
