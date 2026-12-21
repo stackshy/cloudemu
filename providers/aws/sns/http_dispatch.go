@@ -14,6 +14,13 @@ const (
 	// finds the queue full is dropped and counted as failed, as SNS eventually
 	// gives up on a subscriber it cannot keep up with.
 	httpQueueSize = 1024
+	// httpPerEndpoint caps concurrent POSTs to one endpoint, so a subscriber
+	// that hangs can hold at most this many workers and the rest keep serving
+	// other subscribers.
+	httpPerEndpoint = 2
+	// httpBusyDelay is how long a delivery to a saturated endpoint waits before
+	// it goes back on the queue. It doesn't count as an attempt.
+	httpBusyDelay = 50 * time.Millisecond
 )
 
 // dispatcher is one generation of the delivery pipeline: a bounded queue drained
@@ -24,12 +31,53 @@ type dispatcher struct {
 	cancel context.CancelFunc
 	queue  chan *httpDelivery
 	once   sync.Once
+
+	mu       sync.Mutex
+	inflight map[string]int
 }
 
 func newDispatcher() *dispatcher {
 	ctx, cancel := context.WithCancel(context.Background())
 
-	return &dispatcher{ctx: ctx, cancel: cancel, queue: make(chan *httpDelivery, httpQueueSize)}
+	return &dispatcher{
+		ctx: ctx, cancel: cancel,
+		queue:    make(chan *httpDelivery, httpQueueSize),
+		inflight: map[string]int{},
+	}
+}
+
+// acquire takes one of endpoint's concurrent-POST slots, reporting false when
+// the endpoint already has httpPerEndpoint POSTs in flight.
+func (d *dispatcher) acquire(endpoint string) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.inflight[endpoint] >= httpPerEndpoint {
+		return false
+	}
+
+	d.inflight[endpoint]++
+
+	return true
+}
+
+func (d *dispatcher) release(endpoint string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if d.inflight[endpoint]--; d.inflight[endpoint] <= 0 {
+		delete(d.inflight, endpoint)
+	}
+}
+
+// requeueAfter puts d back on the queue after delay unless the generation has
+// been canceled by then.
+func (m *Mock) requeueAfter(disp *dispatcher, d *httpDelivery, delay time.Duration) {
+	time.AfterFunc(delay, func() {
+		if disp.ctx.Err() == nil {
+			m.enqueue(disp, d)
+		}
+	})
 }
 
 // dispatcherRef holds the current generation; the zero value creates it lazily.
@@ -119,19 +167,25 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 		return
 	}
 
+	// A saturated endpoint doesn't get another worker; the delivery waits its
+	// turn without holding one.
+	if !disp.acquire(d.endpoint) {
+		m.requeueAfter(disp, d, httpBusyDelay)
+
+		return
+	}
+
 	d.tries++
 
 	retry, ok := m.post(disp.ctx, d)
+
+	disp.release(d.endpoint)
 
 	switch {
 	case ok:
 		m.recordOutcome(d, true)
 	case retry && d.tries < httpDeliveryAttempts && disp.ctx.Err() == nil:
-		time.AfterFunc(time.Duration(d.tries)*httpRetryDelay, func() {
-			if disp.ctx.Err() == nil {
-				m.enqueue(disp, d)
-			}
-		})
+		m.requeueAfter(disp, d, time.Duration(d.tries)*httpRetryDelay)
 	default:
 		m.recordOutcome(d, false)
 	}

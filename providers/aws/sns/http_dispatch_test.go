@@ -204,3 +204,43 @@ func TestResubscribePendingResendsConfirmation(t *testing.T) {
 		t.Fatalf("confirmation not resent with the same token: %v", got)
 	}
 }
+
+// TestBacklogToHungEndpointDoesNotStarveOthers: many queued deliveries to one
+// hung subscriber hold at most its per-endpoint slots, so a healthy topic's
+// notification still arrives promptly.
+func TestBacklogToHungEndpointDoesNotStarveOthers(t *testing.T) {
+	ctx := context.Background()
+	m, hungTopic := newHTTPEnv(t)
+
+	hung, _, _ := hungServer(t)
+	subscribeConfirmed(t, m, hungTopic.Name, hung.URL)
+
+	for range 60 {
+		if _, err := m.Publish(ctx, sndriver.PublishInput{TopicID: hungTopic.Name, Message: "m"}); err != nil {
+			t.Fatalf("Publish: %v", err)
+		}
+	}
+
+	healthyTopic, err := m.CreateTopic(ctx, sndriver.TopicConfig{Name: "healthy"})
+	if err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	healthy, ch := newReceiver(t)
+	subscribeConfirmed(t, m, healthyTopic.Name, healthy.URL)
+	next(t, ch) // its SubscriptionConfirmation
+
+	start := time.Now()
+
+	if _, err := m.Publish(ctx, sndriver.PublishInput{TopicID: healthyTopic.Name, Message: "m"}); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	if r := next(t, ch); decode(t, r)["Type"] != "Notification" {
+		t.Fatalf("unexpected message: %s", r.body)
+	}
+
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("healthy topic delayed %v behind a hung subscriber's backlog", d)
+	}
+}
