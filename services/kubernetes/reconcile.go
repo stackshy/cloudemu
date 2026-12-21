@@ -15,6 +15,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/util/rand"
 )
 
 // cloudemu has no scheduler or kubelet, so the reconciler runs synchronously on
@@ -179,10 +180,11 @@ const podTemplateHashLabel = "pod-template-hash"
 
 //nolint:gocritic // hugeParam: k8s template struct, copy is intentional.
 func podTemplateHash(tmpl corev1.PodTemplateSpec) string {
-	// Hash only the spec: label/annotation churn that doesn't change what runs
-	// should not trigger a rollout, matching upstream's collision-avoidance
-	// intent closely enough for an emulator.
-	b, err := json.Marshal(tmpl.Spec)
+	// Hash the whole template, labels and annotations included, as upstream's
+	// ComputeHash does: `kubectl rollout restart` works by changing a template
+	// annotation, and a template label change also rolls the Pods. The value is
+	// encoded with the same safe alphabet upstream uses for the RS name suffix.
+	b, err := json.Marshal(tmpl)
 	if err != nil {
 		return "0"
 	}
@@ -190,7 +192,7 @@ func podTemplateHash(tmpl corev1.PodTemplateSpec) string {
 	h := fnv.New32a()
 	_, _ = h.Write(b)
 
-	return strconv.FormatUint(uint64(h.Sum32()), 16)
+	return rand.SafeEncodeString(strconv.FormatUint(uint64(h.Sum32()), 10))
 }
 
 // podsOwnedByLocked returns namespace Pods controlled by owner, sorted by name.
@@ -494,6 +496,7 @@ func labelsMatch(selector, labels map[string]string) bool {
 // directly, a documented simplification.) Callers hold s.mu.
 func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
 	defaultDeploymentStrategy(dep)
+	defaultDeploymentSpec(dep)
 
 	requested := 1
 	if dep.Spec.Replicas != nil {
@@ -529,9 +532,12 @@ func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
 	dep.Status.AvailableReplicas = ready
 	dep.Status.UpdatedReplicas = total
 	dep.Status.ObservedGeneration = dep.Generation
+	now := s.now()
 	dep.Status.Conditions = []appsv1.DeploymentCondition{
-		{Type: appsv1.DeploymentAvailable, Status: corev1.ConditionTrue, Reason: "MinimumReplicasAvailable"},
-		{Type: appsv1.DeploymentProgressing, Status: corev1.ConditionTrue, Reason: "NewReplicaSetAvailable"},
+		deploymentCondition(dep.Status.Conditions, appsv1.DeploymentAvailable,
+			"MinimumReplicasAvailable", "Deployment has minimum availability.", now),
+		deploymentCondition(dep.Status.Conditions, appsv1.DeploymentProgressing, "NewReplicaSetAvailable",
+			fmt.Sprintf("ReplicaSet %q has successfully progressed.", dep.Name+"-"+podTemplateHash(dep.Spec.Template)), now),
 	}
 
 	s.resyncEndpointsForNamespaceLocked(dep.Namespace)

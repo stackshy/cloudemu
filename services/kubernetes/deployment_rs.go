@@ -17,9 +17,10 @@ import (
 // deletion needs no change.
 
 // syncDeploymentReplicaSetLocked reconciles the Deployment's current-revision
-// ReplicaSet (creating/updating it and pruning stale revisions), materializes
-// its Pods, and returns the materialized replica count and how many are actually
-// Running. Callers hold s.mu.
+// ReplicaSet (creating or promoting it), scales every older revision to zero and
+// keeps up to spec.revisionHistoryLimit of them for `kubectl rollout undo`,
+// materializes the current ReplicaSet's Pods, and returns the materialized
+// replica count and how many are actually Running. Callers hold s.mu.
 func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, desired int) (total, ready int32) {
 	st := s.reg.getStore(apiGroupApps, "v1", "replicasets")
 	if st == nil {
@@ -31,16 +32,18 @@ func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, de
 
 	rsName := dep.Name + "-" + podTemplateHash(dep.Spec.Template)
 
-	s.pruneStaleDeploymentRSLocked(st, dep, rsName)
-
 	rs := s.upsertDeploymentRSLocked(st, dep, rsName, desired)
 	if rs == nil {
 		return 0, 0
 	}
 
+	setDeploymentRevision(dep, rs, s.ownedReplicaSetsLocked(st, dep))
+
 	reconcileReplicaSet(s, rs)
 	s.stampRegistryRVLocked(rs)
 	st.watch.publish(EventModified, rs.GetNamespace(), *rs.DeepCopy())
+
+	s.retireOldDeploymentRSLocked(st, dep, rsName)
 
 	tot, _, _ := unstructured.NestedInt64(rs.Object, "status", "replicas")
 	rdy, _, _ := unstructured.NestedInt64(rs.Object, "status", "readyReplicas")
@@ -49,7 +52,8 @@ func (s *ClusterState) syncDeploymentReplicaSetLocked(dep *appsv1.Deployment, de
 }
 
 // upsertDeploymentRSLocked creates or updates the current-revision ReplicaSet,
-// returning the stored object (or nil if it couldn't be built).
+// returning the stored object (or nil if it couldn't be built). An existing one
+// (a rollback to an older template) is scaled back up.
 func (s *ClusterState) upsertDeploymentRSLocked(
 	st *registryStore, dep *appsv1.Deployment, rsName string, desired int,
 ) *unstructured.Unstructured {
@@ -57,6 +61,7 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 
 	if existing, ok := st.items[key]; ok {
 		_ = unstructured.SetNestedField(existing.Object, int64(desired), "spec", "replicas")
+		setRSDesiredReplicas(existing, desired)
 
 		return existing
 	}
@@ -74,21 +79,53 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 	return rs
 }
 
-// pruneStaleDeploymentRSLocked deletes ReplicaSets owned by dep whose name isn't
-// the current revision. A rolling update retires the old revision's Pods via
-// the normal owner cascade.
-func (s *ClusterState) pruneStaleDeploymentRSLocked(st *registryStore, dep *appsv1.Deployment, keepName string) {
-	for key, rs := range st.items {
-		if rs.GetNamespace() != dep.Namespace || rs.GetName() == keepName {
+// ownedReplicaSetsLocked returns the ReplicaSets dep controls.
+func (*ClusterState) ownedReplicaSetsLocked(st *registryStore, dep *appsv1.Deployment) []*unstructured.Unstructured {
+	var owned []*unstructured.Unstructured
+
+	for _, rs := range st.items {
+		if rs.GetNamespace() == dep.Namespace && ownedBy(rs.GetOwnerReferences(), dep.UID) {
+			owned = append(owned, rs)
+		}
+	}
+
+	return owned
+}
+
+// retireOldDeploymentRSLocked scales every ReplicaSet dep owns other than the
+// current one to zero (its Pods go with it) and deletes the oldest of them
+// beyond spec.revisionHistoryLimit, as the upstream deployment controller does.
+func (s *ClusterState) retireOldDeploymentRSLocked(st *registryStore, dep *appsv1.Deployment, keepName string) {
+	var old []*unstructured.Unstructured
+
+	for _, rs := range s.ownedReplicaSetsLocked(st, dep) {
+		if rs.GetName() == keepName {
 			continue
 		}
 
-		if !ownedBy(rs.GetOwnerReferences(), dep.UID) {
+		old = append(old, rs)
+
+		if replicas, _, _ := unstructured.NestedInt64(rs.Object, "spec", "replicas"); replicas == 0 {
 			continue
 		}
 
+		_ = unstructured.SetNestedField(rs.Object, int64(0), "spec", "replicas")
+		setRSDesiredReplicas(rs, 0)
+		reconcileReplicaSet(s, rs)
 		s.stampRegistryRVLocked(rs)
-		delete(st.items, key)
+		st.watch.publish(EventModified, rs.GetNamespace(), *rs.DeepCopy())
+	}
+
+	limit := revisionHistoryLimit(dep)
+	if len(old) <= limit {
+		return
+	}
+
+	sortByRevision(old)
+
+	for _, rs := range old[:len(old)-limit] {
+		s.stampRegistryRVLocked(rs)
+		delete(st.items, objKey(rs.GetNamespace(), rs.GetName()))
 		s.garbageCollectLocked(rs.GetUID())
 		st.watch.publish(EventDeleted, rs.GetNamespace(), *rs.DeepCopy())
 	}
@@ -113,7 +150,7 @@ func buildDeploymentRSObject(dep *appsv1.Deployment, rsName string, desired int)
 		"metadata": map[string]any{
 			"name":      rsName,
 			"namespace": dep.Namespace,
-			"labels":    map[string]any{podTemplateHashLabel: podTemplateHash(dep.Spec.Template)},
+			"labels":    rsLabels(dep),
 		},
 		"spec": map[string]any{
 			"replicas": int64(desired),
@@ -122,6 +159,7 @@ func buildDeploymentRSObject(dep *appsv1.Deployment, rsName string, desired int)
 		},
 	}}
 	rs.SetOwnerReferences([]metav1.OwnerReference{deploymentOwnerRef(dep)})
+	setRSDesiredReplicas(rs, desired)
 
 	return rs, nil
 }
