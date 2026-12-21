@@ -68,10 +68,9 @@ func (d *DataPlane) serveManifest(w http.ResponseWriter, r *http.Request, rt rou
 
 // getManifest serves GET and HEAD. GET is the image pull, so it goes through
 // GetImage and records a RepositoryPullCount; HEAD only probes and does not.
-// Accept is honored on pulls by digest, which get no conversion. On tag pulls
-// ECR converts between OCI and schema 2, and schema 2 to schema 1 for very old
-// clients; the schema 1 case is left out on purpose, so tag pulls serve the
-// stored manifest as it is.
+// Accept is honored on pulls by digest, which get no conversion. Tag pulls
+// serve the stored manifest as is: ECR converts between OCI and schema 2 there,
+// and schema 2 to schema 1 for old clients, which is left out on purpose.
 func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	if !validReference(rt.ref) {
 		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref), nil)
@@ -85,10 +84,8 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	if digestPattern.MatchString(rt.ref) && !acceptsManifest(r.Header.Values(headerAccept), img.MediaType) {
-		writeOCIError(w, http.StatusNotFound, codeManifestUnknown,
-			"manifest "+strconv.Quote(rt.ref)+" has media type "+strconv.Quote(img.MediaType)+
-				", which is not accepted by the request", nil)
-
+		writeOCIError(w, http.StatusNotFound, codeManifestUnknown, "manifest "+strconv.Quote(rt.ref)+
+			" has media type "+strconv.Quote(img.MediaType)+", which is not accepted by the request", nil)
 		return
 	}
 
@@ -118,7 +115,6 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 // No Accept header accepts any media type; an entry with q=0 is not accepted.
 func acceptsManifest(acceptable []string, mediaType string) bool {
 	sawEntry := false
-
 	for _, header := range acceptable {
 		for entry := range strings.SplitSeq(header, ",") {
 			entry = strings.TrimSpace(entry)
