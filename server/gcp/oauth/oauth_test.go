@@ -1,4 +1,4 @@
-package gcpauth_test
+package oauth_test
 
 import (
 	"context"
@@ -18,7 +18,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/authctx"
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 )
 
 const (
@@ -42,9 +42,9 @@ func (f *fakeDir) VerificationKeys(_ context.Context, email, kid string) ([]*rsa
 
 	switch {
 	case email != saEmail || f.accountGone:
-		return nil, gcpauth.ErrAccountNotFound
+		return nil, oauth.ErrAccountNotFound
 	case f.accountOff:
-		return nil, gcpauth.ErrAccountDisabled
+		return nil, oauth.ErrAccountDisabled
 	}
 
 	var out []*rsa.PublicKey
@@ -56,7 +56,7 @@ func (f *fakeDir) VerificationKeys(_ context.Context, email, kid string) ([]*rsa
 
 		if f.keyOff[id] {
 			if kid != "" {
-				return nil, gcpauth.ErrKeyDisabled
+				return nil, oauth.ErrKeyDisabled
 			}
 
 			continue
@@ -66,7 +66,7 @@ func (f *fakeDir) VerificationKeys(_ context.Context, email, kid string) ([]*rsa
 	}
 
 	if len(out) == 0 {
-		return nil, gcpauth.ErrKeyNotFound
+		return nil, oauth.ErrKeyNotFound
 	}
 
 	return out, nil
@@ -76,8 +76,8 @@ type fixture struct {
 	dir   *fakeDir
 	key   *rsa.PrivateKey
 	clock *config.FakeClock
-	store *gcpauth.Store
-	auth  *gcpauth.Authenticator
+	store *oauth.Store
+	auth  *oauth.Authenticator
 	srv   http.Handler
 }
 
@@ -91,12 +91,12 @@ func newFixture(t *testing.T) *fixture {
 
 	clock := config.NewFakeClock(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	dir := &fakeDir{keys: map[string]*rsa.PublicKey{"kid1": &key.PublicKey}, keyOff: map[string]bool{}}
-	store := gcpauth.NewStore(clock)
+	store := oauth.NewStore(clock)
 
 	return &fixture{
 		dir: dir, key: key, clock: clock, store: store,
-		auth: gcpauth.NewAuthenticator(store, dir, "admintok", clock),
-		srv:  gcpauth.NewHandler(store, dir, clock),
+		auth: oauth.NewAuthenticator(store, dir, "admintok", clock),
+		srv:  oauth.NewHandler(store, dir, clock),
 	}
 }
 
@@ -279,7 +279,7 @@ func TestTokenEndpointRequestShape(t *testing.T) {
 
 func TestTokenEndpointMatchesOnlyPostToTokenPaths(t *testing.T) {
 	f := newFixture(t)
-	h := gcpauth.NewHandler(f.store, f.dir, f.clock)
+	h := oauth.NewHandler(f.store, f.dir, f.clock)
 
 	for _, tc := range []struct {
 		method, path string
@@ -311,7 +311,7 @@ func TestAuthenticateAdminAndGarbage(t *testing.T) {
 		}
 	}
 
-	noAdmin := gcpauth.NewAuthenticator(f.store, f.dir, "", f.clock)
+	noAdmin := oauth.NewAuthenticator(f.store, f.dir, "", f.clock)
 	if _, ok := noAdmin.Authenticate(context.Background(), ""); ok {
 		t.Fatal("empty token authenticated against empty admin token")
 	}
@@ -372,7 +372,7 @@ func TestSelfSignedJWTBearer(t *testing.T) {
 
 func TestStoreExpiryAndBound(t *testing.T) {
 	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
-	s := gcpauth.NewStore(clock)
+	s := oauth.NewStore(clock)
 
 	tok, _, err := s.Issue("a@b.c", time.Minute)
 	if err != nil {
@@ -406,7 +406,7 @@ func TestStoreExpiryAndBound(t *testing.T) {
 
 func TestStoreConcurrent(t *testing.T) {
 	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
-	s := gcpauth.NewStore(clock)
+	s := oauth.NewStore(clock)
 
 	var wg sync.WaitGroup
 

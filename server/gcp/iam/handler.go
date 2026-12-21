@@ -41,7 +41,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -64,7 +64,7 @@ const (
 // from these local tombstones.
 type Handler struct {
 	iam    iamdriver.IAM
-	tokens *gcpauth.Store
+	tokens *oauth.Store
 
 	mu            sync.RWMutex
 	saPolicy      map[string]*iamPolicy   // SA email -> resource policy

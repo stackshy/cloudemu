@@ -9,7 +9,7 @@ import (
 	"encoding/pem"
 	"errors"
 
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -28,22 +28,22 @@ type Option func(*Handler)
 
 // WithTokenStore gives the handler the store that backs generateAccessToken.
 // Without it generateAccessToken answers 501.
-func WithTokenStore(s *gcpauth.Store) Option {
+func WithTokenStore(s *oauth.Store) Option {
 	return func(h *Handler) { h.tokens = s }
 }
 
-var _ gcpauth.Directory = (*Handler)(nil)
+var _ oauth.Directory = (*Handler)(nil)
 
-// VerificationKeys implements gcpauth.Directory over the IAM driver, so the
+// VerificationKeys implements oauth.Directory over the IAM driver, so the
 // answer always reflects the persisted keys and the current disabled bits.
 func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
 	keys, err := h.iam.ListAccessKeys(ctx, email)
 	if err != nil {
-		return nil, gcpauth.ErrAccountNotFound
+		return nil, oauth.ErrAccountNotFound
 	}
 
 	if h.isDisabled(email) {
-		return nil, gcpauth.ErrAccountDisabled
+		return nil, oauth.ErrAccountDisabled
 	}
 
 	var out []*rsa.PublicKey
@@ -55,7 +55,7 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 
 		if h.isKeyDisabled(keys[i].AccessKeyID) {
 			if kid != "" {
-				return nil, gcpauth.ErrKeyDisabled
+				return nil, oauth.ErrKeyDisabled
 			}
 
 			continue
@@ -67,7 +67,7 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	}
 
 	if len(out) == 0 {
-		return nil, gcpauth.ErrKeyNotFound
+		return nil, oauth.ErrKeyNotFound
 	}
 
 	return out, nil

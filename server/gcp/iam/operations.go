@@ -14,7 +14,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -480,7 +480,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 
 	// privateKeyData is the base64 credentials file, returned once at create.
 	// A freshly created key is never disabled.
-	keyFile := buildKeyFileData(project, email, k.AccessKeyID, privPEM, gcpauth.TokenURI(r))
+	keyFile := buildKeyFileData(project, email, k.AccessKeyID, privPEM, oauth.TokenURI(r))
 	writeJSON(w, toKeyJSON(project, email, k.AccessKeyID, keyFile, k.CreatedAt, false))
 }
 

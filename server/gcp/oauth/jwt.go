@@ -1,4 +1,4 @@
-package gcpauth
+package oauth
 
 import (
 	"crypto"

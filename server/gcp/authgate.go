@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/authctx"
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
 	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 )
 
@@ -35,17 +35,17 @@ type preDispatch = func(http.ResponseWriter, *http.Request) (*http.Request, bool
 // newPreDispatch builds the single pre-dispatch hook: the opt-in auth gate (only
 // under EnforceAuth, so the default request path is unchanged) followed by the
 // shared-path alias rewrite.
-func newPreDispatch(d *Drivers, tokens *gcpauth.Store, iamH *iam.Handler) preDispatch {
+func newPreDispatch(d *Drivers, tokens *oauth.Store, iamH *iam.Handler) preDispatch {
 	if !d.EnforceAuth {
 		return sharedpath.Rewrite
 	}
 
-	var dir gcpauth.Directory
+	var dir oauth.Directory
 	if iamH != nil {
 		dir = iamH
 	}
 
-	gate := newAuthGate(gcpauth.NewAuthenticator(tokens, dir, d.AdminToken, d.Clock))
+	gate := newAuthGate(oauth.NewAuthenticator(tokens, dir, d.AdminToken, d.Clock))
 
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		r, ok := gate(w, r)
@@ -60,7 +60,7 @@ func newPreDispatch(d *Drivers, tokens *gcpauth.Store, iamH *iam.Handler) preDis
 // newAuthGate authenticates each request's bearer token and attaches the caller
 // to the context, or writes Google's 401 and stops dispatch. It only reads
 // headers, so the request body is left for the downstream handler.
-func newAuthGate(auth *gcpauth.Authenticator) preDispatch {
+func newAuthGate(auth *oauth.Authenticator) preDispatch {
 	return func(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 		if authExempt(w, r) {
 			return r, true
@@ -104,7 +104,7 @@ func exemptPath(method, p string) bool {
 		return false
 	}
 
-	if gcpauth.IsTokenPath(p) {
+	if oauth.IsTokenPath(p) {
 		return method == http.MethodPost
 	}
 

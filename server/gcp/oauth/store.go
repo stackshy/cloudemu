@@ -1,7 +1,7 @@
-// Package gcpauth implements GCP request authentication for the wire server:
+// Package oauth implements GCP request authentication for the wire server:
 // the OAuth2 token endpoint, the access-token store and the bearer-token
 // authenticator the auth gate and iamcredentials share.
-package gcpauth
+package oauth
 
 import (
 	"crypto/rand"

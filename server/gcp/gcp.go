@@ -47,7 +47,6 @@ import (
 	fcmsrv "github.com/stackshy/cloudemu/v2/server/gcp/fcm"
 	filestoresrv "github.com/stackshy/cloudemu/v2/server/gcp/filestore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/firestore"
-	"github.com/stackshy/cloudemu/v2/server/gcp/gcpauth"
 	"github.com/stackshy/cloudemu/v2/server/gcp/gcs"
 	"github.com/stackshy/cloudemu/v2/server/gcp/gke"
 	gkebackupsrv "github.com/stackshy/cloudemu/v2/server/gcp/gkebackup"
@@ -61,6 +60,7 @@ import (
 	metastoresrv "github.com/stackshy/cloudemu/v2/server/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/monitoring"
 	networkconnectivitysrv "github.com/stackshy/cloudemu/v2/server/gcp/networkconnectivity"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	privatecasrv "github.com/stackshy/cloudemu/v2/server/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server/gcp/resourcemanager"
@@ -434,11 +434,11 @@ func New(d Drivers) *server.Server {
 	// only exists under EnforceAuth. Both resolve keys through the IAM handler.
 	var iamH *iam.Handler
 
-	tokens := gcpauth.NewStore(d.Clock)
+	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
 		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
-		srv.Register(gcpauth.NewHandler(tokens, iamH, d.Clock))
+		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 
 	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
