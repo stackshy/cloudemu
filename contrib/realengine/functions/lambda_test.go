@@ -102,8 +102,71 @@ func TestLambdaHandlerErrorE2E(t *testing.T) {
 		t.Fatalf("expected FunctionError to be set, got payload %s", res.Payload)
 	}
 
-	if !bytes.Contains(res.Payload, []byte("boom")) {
-		t.Fatalf("expected error payload to mention 'boom', got %s", res.Payload)
+	var body map[string]string
+	if err := json.Unmarshal(res.Payload, &body); err != nil {
+		t.Fatalf("decode error payload %s: %v", res.Payload, err)
+	}
+
+	// Lambda reports the exception class as errorType and the bare message as
+	// errorMessage.
+	if body["errorType"] != "ValueError" || body["errorMessage"] != "boom" {
+		t.Fatalf("error payload = %v, want errorType ValueError, errorMessage boom", body)
+	}
+}
+
+// nodeESMHandler is the nodeHandler logic as an ES module.
+const nodeESMHandler = `export const handler = async (event) => {
+  return {
+    doubled: event.n * 2,
+    greeting: process.env.GREETING || "hi",
+    items: event.items || [],
+  };
+};
+`
+
+// TestLambdaNodeESME2E runs a Node handler shipped as an ES module (index.mjs),
+// which Lambda's Node runtimes load alongside CommonJS handlers.
+func TestLambdaNodeESME2E(t *testing.T) {
+	requireBinary(t, "node")
+
+	client, cleanup := lambdaClient(t)
+	defer cleanup()
+
+	zipCode := zipFile(t, "index.mjs", nodeESMHandler)
+	createFn(t, client, "node-esm-fn", "nodejs20.x", "index.handler", zipCode)
+
+	out := invoke(t, client, "node-esm-fn", `{"n": 5, "items": ["y"]}`)
+	assertHandlerOutput(t, out, 10, "hello", []string{"y"})
+
+	deleteAndAssertGone(t, client, "node-esm-fn")
+}
+
+// TestLambdaNodeErrorTypeE2E confirms a Node handler that throws reports the
+// error's name as errorType.
+func TestLambdaNodeErrorTypeE2E(t *testing.T) {
+	requireBinary(t, "node")
+
+	client, cleanup := lambdaClient(t)
+	defer cleanup()
+
+	zipCode := zipFile(t, "index.js", "exports.handler = async () => { throw new TypeError('bad input'); };\n")
+	createFn(t, client, "node-err-fn", "nodejs20.x", "index.handler", zipCode)
+
+	res, err := client.Invoke(context.Background(), &lambda.InvokeInput{
+		FunctionName: aws.String("node-err-fn"),
+		Payload:      []byte(`{}`),
+	})
+	if err != nil {
+		t.Fatalf("Invoke: %v", err)
+	}
+
+	var body map[string]string
+	if err := json.Unmarshal(res.Payload, &body); err != nil {
+		t.Fatalf("decode error payload %s: %v", res.Payload, err)
+	}
+
+	if body["errorType"] != "TypeError" || body["errorMessage"] != "bad input" {
+		t.Fatalf("error payload = %v, want errorType TypeError, errorMessage bad input", body)
 	}
 }
 

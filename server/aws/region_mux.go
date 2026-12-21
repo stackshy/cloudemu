@@ -7,7 +7,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -68,9 +67,11 @@ func NewRegionMux(defaultRegion string, defaultEntry RegionEntry, build func(reg
 }
 
 // regionOf returns the region the request addressed, defaulting to the mux's
-// default region when the request is unsigned or its scope is malformed.
+// default region when the request is unsigned or its scope is malformed. An
+// unsigned ECR registry v2 request (docker push/pull) addresses the region of
+// its <account>.dkr.ecr.<region>.amazonaws.com Host.
 func (m *RegionMux) regionOf(r *http.Request) string {
-	region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization"))
+	region := requestRegion(r)
 	if region == "" {
 		return m.defaultRegion
 	}
