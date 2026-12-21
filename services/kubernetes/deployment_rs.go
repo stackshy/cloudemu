@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"fmt"
+	"strconv"
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -62,6 +63,14 @@ func (s *ClusterState) upsertDeploymentRSLocked(
 	key := objKey(dep.Namespace, rsName)
 
 	if existing, ok := st.items[key]; ok {
+		// A rollback brings back a ReplicaSet that isn't the current revision; a
+		// plain scale of the current one is covered by the replica-count event.
+		if cur := dep.Annotations[annRevision]; cur != "" && desired > 0 &&
+			strconv.FormatInt(revisionOf(existing), 10) != cur {
+			s.recordEventLocked(ownerReferenceForMeta(apiVersionAppsV1, hpaTargetKindDeployment, &dep.ObjectMeta),
+				"ScalingReplicaSet", fmt.Sprintf("Scaled up replica set %s to %d", rsName, desired))
+		}
+
 		_ = unstructured.SetNestedField(existing.Object, int64(desired), "spec", "replicas")
 		setRSDesiredReplicas(existing, desired)
 

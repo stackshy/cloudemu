@@ -246,4 +246,49 @@ func TestDeployment_RolloutEmitsScalingEvents(t *testing.T) {
 			t.Fatalf("missing ScalingReplicaSet event %q", msg)
 		}
 	}
+
+	// Rolling back reactivates the old ReplicaSet and records its scale-up.
+	dep.Spec.Template.Spec.Containers[0].Image = "nginx:1.27"
+	putDeployment(t, base, dep)
+
+	resp2 := do(t, http.MethodGet, base+"/api/v1/namespaces/default/events", nil)
+	defer resp2.Body.Close()
+
+	var after corev1.EventList
+	mustDecode(t, resp2.Body, &after)
+
+	rollbackUp := "Scaled up replica set " + oldName + " to 2"
+	for _, e := range after.Items {
+		if e.Message == rollbackUp {
+			return
+		}
+	}
+
+	t.Fatalf("missing rollback event %q", rollbackUp)
+}
+
+// TestDeployment_ScaleFromZeroSingleEvent: scaling the current ReplicaSet back
+// from zero records one scale-up, not a duplicate.
+func TestDeployment_ScaleFromZeroSingleEvent(t *testing.T) {
+	base, cleanup := newFixture(t)
+	t.Cleanup(cleanup)
+
+	dep := makeDeployment("web", 0)
+	createDeployment(t, base, dep)
+
+	dep.Spec.Replicas = ptrInt32(2)
+	putDeployment(t, base, dep)
+
+	resp := do(t, http.MethodGet, base+"/api/v1/namespaces/default/events", nil)
+	defer resp.Body.Close()
+
+	var events corev1.EventList
+	mustDecode(t, resp.Body, &events)
+
+	name := rsByRevision(t, base)["1"].Name
+	for _, e := range events.Items {
+		if e.Message == "Scaled up replica set "+name+" to 2" && e.Count > 1 {
+			t.Fatalf("scale-from-zero event recorded %d times, want 1", e.Count)
+		}
+	}
 }
