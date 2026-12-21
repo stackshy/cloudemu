@@ -102,6 +102,15 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.createPodLocked(w, r, namespace, &in)
+}
+
+// createPodLocked runs the shared Pod create path for POST and for a
+// server-side apply to a Pod that does not exist yet. Callers hold s.mu.
+func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Pod) {
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: pod: metadata.name is required")
 
@@ -112,9 +121,6 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	key := podKey(namespace, in.Name)
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
 	if _, ok := s.pods[key]; ok {
 		writeAlreadyExists(w, "k8s api: pod already exists: "+key)
 
@@ -123,7 +129,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	// LimitRange defaulting/validation runs before dry-run so the echoed object
 	// reflects applied defaults.
-	if status := s.applyLimitRange(namespace, &in); status != nil {
+	if status := s.applyLimitRange(namespace, in); status != nil {
 		writeJSON(w, int(status.Code), status)
 
 		return
@@ -134,7 +140,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	// Admission webhooks (opt-in) validate/mutate before dry-run echoes or the
 	// object is persisted.
-	if handled := s.admit(w, opCreate, gvrPods(), &in); handled {
+	if handled := s.admit(w, opCreate, gvrPods(), in); handled {
 		return
 	}
 
@@ -147,7 +153,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 			return
 		}
 
-		writeJSON(w, http.StatusCreated, &in)
+		writeJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -160,7 +166,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	pod := in
+	pod := *in
 	addDefaultTolerationSeconds(&pod.Spec)
 	s.materializeNewPodLocked(&pod)
 
@@ -410,14 +416,29 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	isApply := r.Header.Get("Content-Type") == contentTypeApplyPatch
+
 	cur, ok := s.pods[key]
 	if !ok {
+		// Server-side apply to a missing object creates it (upstream SSA).
+		if isApply {
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.Pod{})
+			if !aok {
+				return
+			}
+
+			in.Name = name
+			s.createPodLocked(w, r, namespace, in)
+
+			return
+		}
+
 		writeNotFound(w, "k8s api: pod not found: "+key)
 
 		return
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
+	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
 		return
 	}
@@ -429,10 +450,13 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	patched.DeletionTimestamp = cur.DeletionTimestamp
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
-	// A patch takes/shares ownership: record an Update entry covering the fields it
-	// changed. (Pods have no apply-patch handler, so every patch takes this path.)
-	patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
-		changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
+	// A non-apply patch takes/shares ownership: record an Update entry covering
+	// the fields it changed. An apply-patch already carries the managedFields the
+	// SSA engine computed (its Apply entry), so leave those as they are.
+	if !isApply {
+		patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
+			changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
