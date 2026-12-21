@@ -415,6 +415,46 @@ func TestCreateVolume(t *testing.T) {
 			cfg:       driver.VolumeConfig{Size: 50},
 			expectErr: false,
 		},
+		{
+			name:      "zero size without snapshot",
+			cfg:       driver.VolumeConfig{Size: 0},
+			expectErr: true,
+		},
+		{
+			name:      "negative size",
+			cfg:       driver.VolumeConfig{Size: -1},
+			expectErr: true,
+		},
+		{
+			name:      "size from snapshot",
+			cfg:       driver.VolumeConfig{SnapshotID: "snap-0123456789abcdef0"},
+			expectErr: false,
+		},
+		{
+			name:      "largest gp3",
+			cfg:       driver.VolumeConfig{Size: 16384, VolumeType: "gp3"},
+			expectErr: false,
+		},
+		{
+			name:      "gp3 above maximum",
+			cfg:       driver.VolumeConfig{Size: 16385, VolumeType: "gp3"},
+			expectErr: true,
+		},
+		{
+			name:      "io2 above 16 TiB",
+			cfg:       driver.VolumeConfig{Size: 65536, VolumeType: "io2"},
+			expectErr: false,
+		},
+		{
+			name:      "io2 above maximum",
+			cfg:       driver.VolumeConfig{Size: 65537, VolumeType: "io2"},
+			expectErr: true,
+		},
+		{
+			name:      "standard above maximum",
+			cfg:       driver.VolumeConfig{Size: 1025, VolumeType: "standard"},
+			expectErr: true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -423,6 +463,9 @@ func TestCreateVolume(t *testing.T) {
 			ctx := context.Background()
 
 			vol, err := m.CreateVolume(ctx, tc.cfg)
+			if tc.expectErr && !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("CreateVolume(%+v) error = %v, want InvalidArgument", tc.cfg, err)
+			}
 			assertError(t, err, tc.expectErr)
 
 			if tc.expectErr {
@@ -1014,7 +1057,7 @@ func TestCreateVolumePerformanceDefaults(t *testing.T) {
 		{"empty type defaults to gp3", driver.VolumeConfig{Size: 10}, 3000, 125},
 		{"gp2 derives from size", driver.VolumeConfig{Size: 100, VolumeType: "gp2"}, 300, 0},
 		{"gp2 floors at 100", driver.VolumeConfig{Size: 10, VolumeType: "gp2"}, 100, 0},
-		{"gp2 caps at 16000", driver.VolumeConfig{Size: 20000, VolumeType: "gp2"}, 16000, 0},
+		{"gp2 caps at 16000", driver.VolumeConfig{Size: 16384, VolumeType: "gp2"}, 16000, 0},
 		{"io1 passes through", driver.VolumeConfig{Size: 100, VolumeType: "io1", IOPS: 2000}, 2000, 0},
 	}
 

@@ -19,6 +19,10 @@ const (
 	excPullThroughRuleNotFound  = "PullThroughCacheRuleNotFoundException"
 	excPullThroughRuleExists    = "PullThroughCacheRuleAlreadyExistsException"
 	excImageDigestDoesNotMatch  = "ImageDigestDoesNotMatchException"
+	excLayersNotFound           = "LayersNotFoundException"
+	excUploadNotFound           = "UploadNotFoundException"
+	excInvalidLayer             = "InvalidLayerException"
+	excInvalidLayerPart         = "InvalidLayerPartException"
 )
 
 // apiError pairs a canonical cloudemu error with the precise ECR exception name

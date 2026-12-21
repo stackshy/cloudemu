@@ -8,11 +8,17 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
+	"unicode/utf8"
 
 	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
 func TestParseRoute(t *testing.T) {
@@ -286,5 +292,150 @@ func TestWriteHelpers_StatusShapes(t *testing.T) {
 				t.Fatalf("body missing Status envelope: %s", body)
 			}
 		})
+	}
+}
+
+// TestStartBuildPublishesBuildConfigUpdate: `oc start-build` bumps the
+// BuildConfig's status.lastVersion, so a watcher on buildconfigs must see a
+// MODIFIED event (it already sees the new Build's ADDED).
+func TestStartBuildPublishesBuildConfigUpdate(t *testing.T) {
+	api := NewAPIServer()
+	uid, cs := api.RegisterClusterWithFlavor(FlavorOpenShift)
+
+	ts := httptest.NewServer(api)
+	t.Cleanup(ts.Close)
+
+	base := ts.URL + "/k8s/" + uid + "/apis/build.openshift.io/v1/namespaces/default"
+
+	post := func(path, body string) {
+		t.Helper()
+
+		resp, err := http.Post(base+path, "application/json", strings.NewReader(body)) //nolint:noctx // test.
+		if err != nil {
+			t.Fatalf("POST %s: %v", path, err)
+		}
+
+		resp.Body.Close()
+	}
+
+	post("/buildconfigs", `{"apiVersion":"build.openshift.io/v1","kind":"BuildConfig","metadata":{"name":"api"},"spec":{}}`)
+
+	sub := cs.reg.getStore(apiGroupOSBuild, "v1", "buildconfigs").watch.subscribe("default")
+
+	defer close(sub.done)
+
+	post("/buildconfigs/api/instantiate", `{}`)
+
+	select {
+	case ev := <-sub.ch:
+		if ev.Type != EventModified {
+			t.Errorf("buildconfig event = %s, want MODIFIED", ev.Type)
+		}
+	case <-time.After(time.Second):
+		t.Error("no MODIFIED event for the BuildConfig after start-build")
+	}
+}
+
+func TestCompareKubeVersions(t *testing.T) {
+	got := []string{"v1beta1", "v1alpha1", "v1", "foo", "v2", "v1beta2", "v2beta1", "v10", "bar"}
+	slices.SortFunc(got, compareKubeVersions)
+
+	want := []string{"v10", "v2", "v1", "v2beta1", "v1beta2", "v1beta1", "v1alpha1", "bar", "foo"}
+	if !slices.Equal(got, want) {
+		t.Fatalf("sorted = %v, want %v", got, want)
+	}
+}
+
+func TestDiscoveryGroupsListEveryVersion(t *testing.T) {
+	defs := []*resourceDef{
+		{group: "machine.openshift.io", version: "v1"},
+		{group: "machine.openshift.io", version: "v1beta1"},
+		{group: "machine.openshift.io", version: "v1beta1"},
+		{group: "apps", version: "v1beta2"},
+		{group: "", version: "v1"},
+	}
+
+	for _, gv := range discoveryGroupsFrom(defs) {
+		switch gv.group {
+		case "machine.openshift.io":
+			if !slices.Equal(gv.versions, []string{"v1", "v1beta1"}) {
+				t.Errorf("machine.openshift.io versions = %v, want [v1 v1beta1]", gv.versions)
+			}
+		case "apps":
+			// The typed apps handler serves only v1; a def does not add versions to it.
+			if !slices.Equal(gv.versions, []string{"v1"}) {
+				t.Errorf("apps versions = %v, want [v1]", gv.versions)
+			}
+		}
+	}
+}
+
+func TestGenFromExpression(t *testing.T) {
+	cases := []struct {
+		from  string
+		valid func(string) bool
+		want  int
+	}{
+		{`[\w]{12}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper+genNumerals+"_") == "" }, 12},
+		{`[\d]{6}`, func(s string) bool { return strings.Trim(s, genNumerals) == "" }, 6},
+		{`[\a]{6}`, func(s string) bool { return strings.Trim(s, genAlphabet+genUpper+genNumerals) == "" }, 6},
+		{`[\A]{6}`, func(s string) bool { return strings.Trim(s, genSymbols) == "" }, 6},
+		{`x-[a-c]{5}`, func(s string) bool { return strings.HasPrefix(s, "x-") && strings.Trim(s[2:], "abc") == "" }, 7},
+		{`[α-ω]{8}`, func(s string) bool {
+			return strings.Trim(s, "αβγδεζηθικλμνξοπρςστυφχψω") == ""
+		}, 8},
+	}
+
+	for _, c := range cases {
+		got := genFromExpression(c.from)
+		if !utf8.ValidString(got) || utf8.RuneCountInString(got) != c.want || !c.valid(got) {
+			t.Errorf("genFromExpression(%q) = %q, want %d valid characters", c.from, got, c.want)
+		}
+	}
+
+	// A class that spans most of Unicode is capped, so it stays fast and small.
+	if got := expandCharClass([]rune("\u0000-\U0010FFFF\u0000-\U0010FFFF")); len(got) != maxCharClassSize {
+		t.Errorf("wide class expanded to %d runes, want %d", len(got), maxCharClassSize)
+	}
+}
+
+func TestTemplateAlphaIncludesDigits(t *testing.T) {
+	got := string(expandCharClass([]rune{'\\', 'a'}))
+	if got != genAlphabet+genUpper+genNumerals {
+		t.Fatalf("alphabet = %q", got)
+	}
+}
+
+func TestTemplateAllRequiredParameters(t *testing.T) {
+	tmpl := map[string]any{"parameters": []any{
+		map[string]any{"name": "FIRST", "required": true},
+		map[string]any{"name": "SECOND", "required": true},
+	}}
+	_, missing := resolveTemplateParameters(tmpl)
+	got, err := json.Marshal(missing)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != "[{},{}]" {
+		t.Fatalf("missing parameters = %s, want two", got)
+	}
+}
+
+func TestCRDVersionsShareObjects(t *testing.T) {
+	r := newRegistry(nil)
+	for _, v := range []string{"v1beta1", "v1beta2"} {
+		r.addStore(&resourceDef{group: "example.test", version: v, plural: "widgets", kind: "Widget"})
+	}
+	first := r.getStore("example.test", "v1beta1", "widgets")
+	second := r.getStore("example.test", "v1beta2", "widgets")
+	first.items["/one"] = &unstructured.Unstructured{Object: map[string]any{"apiVersion": "example.test/v1beta1", "kind": "Widget"}}
+	if second.items["/one"] == nil {
+		t.Fatal("served versions have separate objects")
+	}
+	for _, st := range []*registryStore{first, second} {
+		items := st.snapshotLocked("", httptest.NewRequest("GET", "/", nil))
+		if len(items) != 1 || items[0].GetAPIVersion() != st.def.apiVersion() {
+			t.Fatalf("versioned list = %v", items)
+		}
 	}
 }

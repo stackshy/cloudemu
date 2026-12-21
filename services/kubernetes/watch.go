@@ -98,6 +98,7 @@ func typedBookmark(apiVersion, kind, rv string, initialEvents bool) *metav1.Part
 
 // watchOpts carries the per-request watch behaviors parsed from the query.
 type watchOpts struct {
+	apiVersion string
 	// resume is true when the client passed resourceVersion>0: it already has
 	// the current state, so the initial full-snapshot replay is skipped and only
 	// subsequent events are streamed. (There is no watch-cache history, so events
@@ -497,11 +498,27 @@ func streamWatch[T any](
 				continue
 			}
 
+			ev = presentWatchEvent(ev, opts.apiVersion)
+
 			if !encodeWatchEvent(enc, flusher, opts.table, ev) {
 				return
 			}
 		}
 	}
+}
+
+func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {
+	if apiVersion == "" {
+		return ev
+	}
+
+	if obj, ok := ev.Object.(unstructured.Unstructured); ok {
+		out := obj.DeepCopy()
+		out.SetAPIVersion(apiVersion)
+		ev.Object = out
+	}
+
+	return ev
 }
 
 // encodeWatchEvent writes one watch event (as a Table when table is set) and

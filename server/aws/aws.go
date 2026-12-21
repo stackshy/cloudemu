@@ -120,6 +120,7 @@ import (
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	efsdriver "github.com/stackshy/cloudemu/v2/services/efs/driver"
+	emrdriver "github.com/stackshy/cloudemu/v2/services/emr/driver"
 	schedulerdriver "github.com/stackshy/cloudemu/v2/services/eventbridgescheduler/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	fisdriver "github.com/stackshy/cloudemu/v2/services/fis/driver"
@@ -391,11 +392,8 @@ type Drivers struct {
 	// paths that call sts:GetCallerIdentity or sts:AssumeRole on init succeed.
 	STS bool
 	// EMR serves the Amazon EMR JSON 1.1 protocol (X-Amz-Target prefix
-	// "ElasticMapReduce.") for the cluster/step lifecycle. Cluster state lives
-	// only in the wire server, so the handler owns its own in-memory store (no
-	// backing driver) and it is gated on this bool. AccountID/Region shape the
-	// cluster ARNs; Clock drives the lifecycle timeline.
-	EMR bool
+	// "ElasticMapReduce.") against the emr driver.
+	EMR emrdriver.EMR
 	// SavingsPlans serves the AWS Savings Plans REST-JSON API (path-based
 	// operation dispatch, api 2019-06-28) for the plan purchase/describe
 	// lifecycle. Plan state lives only in the wire server, so the handler owns
@@ -410,6 +408,11 @@ type Drivers struct {
 	// kubeconfig issued by any provider's control plane (EKS/AKS/GKE) reaches
 	// the same backend. Leave nil to disable Kubernetes data-plane support.
 	K8sAPI *kubernetes.APIServer
+	// OCM is the Red Hat OpenShift Cluster Manager (ROSA) REST handler. Its
+	// paths (/api/clusters_mgmt/, /auth/realms/) are disjoint from every AWS SDK
+	// path, so it registers on the AWS server the same way K8sAPI does. Leave
+	// nil to disable ROSA/OCM support.
+	OCM server.Handler
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
 	// Leave nil to omit both handlers. AccountID and Region are needed for
@@ -565,7 +568,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		SNS:                 p.SNS,
 		SFN:                 p.SFN,
 		STS:                 true,
-		EMR:                 true,
+		EMR:                 p.EMR,
 		SavingsPlans:        true,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
@@ -642,6 +645,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		return h
 	}
 
+	// ROSA/OCM (Red Hat OpenShift Cluster Manager) is registered FIRST so its
+	// specific path match (/api/clusters_mgmt/, /auth/realms/.../token) wins over
+	// the AWS Query handlers: several of them claim any form-encoded POST and
+	// would otherwise answer the OCM SSO token request with InvalidAction.
+	if d.OCM != nil {
+		srv.Register(d.OCM)
+	}
+
 	// HTTP API invocations come before the REST data plane: the v2 handler claims
 	// an execute-api Host only when its API id belongs to API Gateway v2, so REST
 	// API invocations and unknown ids still reach the v1 handler below.
@@ -655,6 +666,21 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// below would otherwise claim by content type and reject as InvalidAction.
 	if d.APIGateway != nil {
 		srv.Register(apigatewaysrv.NewDataPlane(d.APIGateway))
+	}
+
+	// The ECR registry v2 data plane (docker push/pull) routes on /v2/<name>/
+	// {manifests,blobs,tags/list} paths with a valid repository name and no
+	// X-Amz-Target. It registers after the API Gateway invocation data planes (an
+	// execute-api Host carries the caller's own paths) and ahead of the API
+	// Gateway v2 control plane, SES v2 and the S3 fallback. A caller-chosen name
+	// can give their requests a registry shape (an SES configuration set or a
+	// stage named "manifests", an S3 key like v2/app/manifests/latest), so
+	// DataPlane.Matches declines requests signed for another service, S3
+	// virtual-hosted and execute-api Hosts, and the /v2/apis and /v2/email roots.
+	if d.ECR != nil {
+		if dp, ok := ecr.NewDataPlane(d.ECR); ok {
+			srv.Register(dp)
+		}
 	}
 
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and
@@ -870,10 +896,9 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the
-	// other JSON 1.1 services, so registration order is free. It carries its own
-	// in-memory cluster/step store (no backing driver).
-	if d.EMR {
-		srv.Register(rpc(emrsrv.New(d.AccountID, d.Region, d.Clock)))
+	// other JSON 1.1 services, so registration order is free.
+	if d.EMR != nil {
+		srv.Register(rpc(emrsrv.NewWithDriver(d.EMR)))
 	}
 
 	// Kinesis Video Streams is a REST-JSON service dispatched on POST to

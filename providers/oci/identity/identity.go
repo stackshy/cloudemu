@@ -185,8 +185,9 @@ func validateName(kind, name string) error {
 	return nil
 }
 
-// createPrincipal records a user or group. Names are unique per store, as they
-// are per tenancy in real OCI.
+// createPrincipal records a user or group. Names are unique per tenancy, as in
+// real OCI: a user name among users, and a group name among both user groups
+// and dynamic groups.
 func (m *Mock) createPrincipal(
 	store *memstore.Store[*principal], kind string, spec PrincipalSpec,
 ) (*PrincipalInfo, error) {
@@ -196,6 +197,13 @@ func (m *Mock) createPrincipal(
 
 	if _, found := findByName(store, spec.Name); found {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", kind, spec.Name)
+	}
+
+	// OCI makes a group name unique across user groups and dynamic groups.
+	if kind == kindGroup {
+		if _, found := m.dynamicGroupNamed(spec.Name); found {
+			return nil, cerrors.Newf(cerrors.AlreadyExists, "a dynamic group named %q already exists", spec.Name)
+		}
 	}
 
 	p := &principal{

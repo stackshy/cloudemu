@@ -8,6 +8,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/aks"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -105,5 +106,43 @@ func TestResourceDiscoveryAKSSameNameDistinctARNs(t *testing.T) {
 		if !found {
 			t.Errorf("no cluster ARN embeds resource group %q: %v", rg, arns)
 		}
+	}
+}
+
+// An ARO cluster must appear in the cross-service inventory next to AKS, with
+// its own resource group in the ARM ID, its tags and its version.
+func TestResourceDiscoverySurfacesARO(t *testing.T) {
+	ctx := context.Background()
+	p := New()
+
+	if _, err := p.ARO.CreateOrUpdateCluster(ctx, aro.ClusterInput{
+		Subscription: p.SubscriptionID, ResourceGroup: "rg-ocp", Name: "ocp1", Location: "eastus",
+		Version: "4.14.16", Tags: map[string]string{"env": "prod"},
+	}); err != nil {
+		t.Fatalf("CreateOrUpdateCluster: %v", err)
+	}
+
+	res, err := p.ResourceDiscovery.List(ctx, resourcediscovery.Query{
+		Services: []string{resourcediscovery.ServiceOpenShift},
+	})
+	if err != nil {
+		t.Fatalf("discovery List: %v", err)
+	}
+
+	if len(res) != 1 {
+		t.Fatalf("got %d OpenShift resources, want 1: %+v", len(res), res)
+	}
+
+	r := res[0]
+	if r.Type != resourcediscovery.TypeOpenShiftCluster || r.ID != "ocp1" || r.Region != "eastus" || r.Tags["env"] != "prod" {
+		t.Errorf("row = %+v", r)
+	}
+
+	if !strings.HasSuffix(r.ARN, "/resourceGroups/rg-ocp/providers/Microsoft.RedHatOpenShift/openShiftClusters/ocp1") {
+		t.Errorf("ARN = %q, want the cluster's ARM ID", r.ARN)
+	}
+
+	if cp, _ := r.Properties["clusterProfile"].(map[string]any); cp["version"] != "4.14.16" {
+		t.Errorf("properties = %+v, want clusterProfile.version 4.14.16", r.Properties)
 	}
 }

@@ -43,6 +43,8 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/providers.Handler":                    {Reason: "resource-provider registration is subscription-scoped"},
 	"server/azure/aad.MetadataHandler":                  {Reason: noARMState},
 	"server/azure/aad.TokenHandler":                     {Reason: noARMState},
+	"server/azure/aad.OpenIDHandler":                    {Reason: noARMState},
+	"server/azure/aad.UnsupportedFlowHandler":           {Reason: noARMState},
 	"server/azure/locks.Handler":                        {Reason: "the lock gate blocks a group delete while any lock exists at or below it"},
 	"server/azure/resourcegroups.Handler":               {Reason: "owns the cascade itself"},
 	"server/azure/monitor.MetricsHandler":               {Reason: "read-only metrics over other resources"},

@@ -230,7 +230,12 @@ func (h *Handler) describeCacheClusters(w http.ResponseWriter, r *http.Request) 
 
 	out := cacheClustersXML{CacheCluster: make([]cacheClusterXML, 0, len(infos))}
 	for i := range infos {
-		out.CacheCluster = append(out.CacheCluster, toCacheClusterXML(&infos[i]))
+		cluster := toCacheClusterXML(&infos[i])
+		if flag := optionalBool(r.Form, "ShowCacheNodeInfo"); flag == nil || !*flag {
+			cluster.CacheNodes = nil
+		}
+
+		out.CacheCluster = append(out.CacheCluster, cluster)
 	}
 
 	awsquery.WriteXMLResponse(w, describeCacheClustersResponse{

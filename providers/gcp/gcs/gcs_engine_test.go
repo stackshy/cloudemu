@@ -98,22 +98,22 @@ func TestStorageEnginePutGetRoundTrip(t *testing.T) {
 	eng := newFakeStorageEngine()
 	m := newEngineMock(eng)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	body := []byte("hello engine")
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", body, "text/plain", map[string]string{"x": "y"}))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", body, "text/plain", map[string]string{"x": "y"}))
 
 	// Bytes live in the engine; the in-memory object drops its Data copy.
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k1"}))
+	require.True(t, eng.has(config.StorageRef{Bucket: "bucket1", Key: "k1"}))
 
-	bkt, ok := m.buckets.Get("b1")
+	bkt, ok := m.buckets.Get("bucket1")
 	require.True(t, ok)
 	obj, ok := bkt.objects.Get("k1")
 	require.True(t, ok)
 	assert.Nil(t, obj.Data)
 	assert.Equal(t, int64(len(body)), obj.Size)
 
-	got, err := m.GetObject(ctx, "b1", "k1")
+	got, err := m.GetObject(ctx, "bucket1", "k1")
 	require.NoError(t, err)
 	assert.Equal(t, body, got.Data)
 	assert.Equal(t, int64(len(body)), got.Info.Size)
@@ -125,15 +125,15 @@ func TestStorageEngineHeadAndListReportSize(t *testing.T) {
 	eng := newFakeStorageEngine()
 	m := newEngineMock(eng)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 	body := []byte("sized-bytes")
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", body, "application/octet-stream", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", body, "application/octet-stream", nil))
 
-	head, err := m.HeadObject(ctx, "b1", "k1")
+	head, err := m.HeadObject(ctx, "bucket1", "k1")
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(body)), head.Size)
 
-	list, err := m.ListObjects(ctx, "b1", driver.ListOptions{})
+	list, err := m.ListObjects(ctx, "bucket1", driver.ListOptions{})
 	require.NoError(t, err)
 	require.Len(t, list.Objects, 1)
 	assert.Equal(t, int64(len(body)), list.Objects[0].Size)
@@ -144,20 +144,20 @@ func TestStorageEngineCopyRoutesBytes(t *testing.T) {
 	eng := newFakeStorageEngine()
 	m := newEngineMock(eng)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 	body := []byte("copy-me")
-	require.NoError(t, m.PutObject(ctx, "b1", "src", body, "text/plain", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "src", body, "text/plain", nil))
 
-	require.NoError(t, m.CopyObject(ctx, "b1", "dst", driver.CopySource{Bucket: "b1", Key: "src"}))
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "dst"}))
+	require.NoError(t, m.CopyObject(ctx, "bucket1", "dst", driver.CopySource{Bucket: "bucket1", Key: "src"}))
+	require.True(t, eng.has(config.StorageRef{Bucket: "bucket1", Key: "dst"}))
 
-	bkt, _ := m.buckets.Get("b1")
+	bkt, _ := m.buckets.Get("bucket1")
 	dst, ok := bkt.objects.Get("dst")
 	require.True(t, ok)
 	assert.Nil(t, dst.Data)
 	assert.Equal(t, int64(len(body)), dst.Size)
 
-	got, err := m.GetObject(ctx, "b1", "dst")
+	got, err := m.GetObject(ctx, "bucket1", "dst")
 	require.NoError(t, err)
 	assert.Equal(t, body, got.Data)
 }
@@ -167,12 +167,12 @@ func TestStorageEngineDeleteRemovesBytes(t *testing.T) {
 	eng := newFakeStorageEngine()
 	m := newEngineMock(eng)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", []byte("bye"), "text/plain", nil))
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k1"}))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", []byte("bye"), "text/plain", nil))
+	require.True(t, eng.has(config.StorageRef{Bucket: "bucket1", Key: "k1"}))
 
-	require.NoError(t, m.DeleteObject(ctx, "b1", "k1"))
-	assert.False(t, eng.has(config.StorageRef{Bucket: "b1", Key: "k1"}))
+	require.NoError(t, m.DeleteObject(ctx, "bucket1", "k1"))
+	assert.False(t, eng.has(config.StorageRef{Bucket: "bucket1", Key: "k1"}))
 }
 
 func TestStorageEngineMultipartRoutesBytes(t *testing.T) {
@@ -180,29 +180,29 @@ func TestStorageEngineMultipartRoutesBytes(t *testing.T) {
 	eng := newFakeStorageEngine()
 	m := newEngineMock(eng)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
-	up, err := m.CreateMultipartUpload(ctx, "b1", "big", "text/plain")
+	up, err := m.CreateMultipartUpload(ctx, "bucket1", "big", "text/plain")
 	require.NoError(t, err)
 
-	p1, err := m.UploadPart(ctx, "b1", "big", up.UploadID, 1, []byte("part-one-"))
+	p1, err := m.UploadPart(ctx, "bucket1", "big", up.UploadID, 1, []byte("part-one-"))
 	require.NoError(t, err)
-	p2, err := m.UploadPart(ctx, "b1", "big", up.UploadID, 2, []byte("part-two"))
+	p2, err := m.UploadPart(ctx, "bucket1", "big", up.UploadID, 2, []byte("part-two"))
 	require.NoError(t, err)
 
-	require.NoError(t, m.CompleteMultipartUpload(ctx, "b1", "big", up.UploadID,
+	require.NoError(t, m.CompleteMultipartUpload(ctx, "bucket1", "big", up.UploadID,
 		[]driver.UploadPart{{PartNumber: 1, ETag: p1.ETag}, {PartNumber: 2, ETag: p2.ETag}}))
 
 	want := []byte("part-one-part-two")
-	require.True(t, eng.has(config.StorageRef{Bucket: "b1", Key: "big"}))
+	require.True(t, eng.has(config.StorageRef{Bucket: "bucket1", Key: "big"}))
 
-	bkt, _ := m.buckets.Get("b1")
+	bkt, _ := m.buckets.Get("bucket1")
 	obj, ok := bkt.objects.Get("big")
 	require.True(t, ok)
 	assert.Nil(t, obj.Data)
 	assert.Equal(t, int64(len(want)), obj.Size)
 
-	got, err := m.GetObject(ctx, "b1", "big")
+	got, err := m.GetObject(ctx, "bucket1", "big")
 	require.NoError(t, err)
 	assert.Equal(t, want, got.Data)
 }

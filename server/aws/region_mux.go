@@ -8,8 +8,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
-	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -70,11 +70,11 @@ func NewRegionMux(defaultRegion string, defaultEntry RegionEntry, build func(reg
 	return m
 }
 
-// regionOf returns the region the request addressed. A request that is unsigned
-// or has a malformed scope goes to the region of the API it invokes, or to the
-// mux's default region.
+// regionOf returns the region the request addressed: the one requestRegion
+// reads from its scope or registry Host, else the region of the API an unsigned
+// execute-api request invokes, else the mux's default region.
 func (m *RegionMux) regionOf(r *http.Request) string {
-	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
+	if region := requestRegion(r); region != "" {
 		return region
 	}
 
@@ -232,12 +232,14 @@ func NewAggregatingInventory(engines func() []*resourcediscovery.Engine) *Aggreg
 }
 
 // ListAll concatenates every region's inventory (each engine lists only its own
-// region's resources, so the union has no duplicates).
+// region's resources, so the union has no duplicates). Each engine is asked in
+// its own region: drivers that scope a listing to the request's region, such as
+// SQS, would otherwise answer every engine for the caller's region.
 func (a *AggregatingInventory) ListAll(ctx context.Context) ([]resourcediscovery.Resource, error) {
 	var all []resourcediscovery.Resource
 
 	for _, e := range a.engines() {
-		rs, err := e.ListAll(ctx)
+		rs, err := e.ListAll(regionctx.WithRegion(ctx, e.Region()))
 		if err != nil {
 			return nil, err
 		}
@@ -255,7 +257,7 @@ func (a *AggregatingInventory) List(ctx context.Context, q resourcediscovery.Que
 	var all []resourcediscovery.Resource
 
 	for _, e := range a.engines() {
-		rs, err := e.List(ctx, q)
+		rs, err := e.List(regionctx.WithRegion(ctx, e.Region()), q)
 		if err != nil {
 			return nil, err
 		}

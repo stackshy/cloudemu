@@ -113,8 +113,10 @@ func openAPIV3Root() map[string]any {
 	}
 
 	for _, gv := range discoveryGroupsFrom(registeredResources()) {
-		p := "apis/" + gv.group + "/" + gv.version
-		paths[p] = groupV3Ref(p)
+		for _, v := range gv.versions {
+			p := "apis/" + gv.group + "/" + v
+			paths[p] = groupV3Ref(p)
+		}
 	}
 
 	return map[string]any{"paths": paths}

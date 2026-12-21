@@ -38,7 +38,7 @@ func TestNewFromProvider(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
@@ -49,7 +49,7 @@ func TestNewFromProvider(t *testing.T) {
 		t.Fatalf("bucket.Attrs: %v", err)
 	}
 
-	if attrs.Name != "b1" {
-		t.Errorf("bucket name mismatch: got=%q want=%q", attrs.Name, "b1")
+	if attrs.Name != "bucket1" {
+		t.Errorf("bucket name mismatch: got=%q want=%q", attrs.Name, "bucket1")
 	}
 }
