@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	dockercompute "github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
@@ -65,6 +68,10 @@ const reasonPostgresRoot = "embedded postgres cannot run as root"
 // detailMySQLOnlyRoot is the --db=both MODE detail when the server runs as root:
 // the Docker MySQL half is real, the Postgres half stays in-memory.
 const detailMySQLOnlyRoot = "docker mysql; postgres in-memory, cannot run as root"
+
+// dockerSocketHint follows the degrade warnings when a Docker-backed engine fell
+// back because no daemon answered.
+const dockerSocketHint = "hint: to use Docker-backed engines in a container, add -v /var/run/docker.sock:/var/run/docker.sock"
 
 // defaultEnginePort lets a Docker/embedded engine pick its standard port.
 const defaultEnginePort = 0
@@ -339,13 +346,31 @@ func (s *engineSelection) runningAsRoot() bool {
 	return os.Geteuid() == 0
 }
 
-// dockerAvailable reports whether the docker CLI is on PATH. The dockerengine
-// module gates on this too, but its check lives in an internal package that
-// another module cannot import, so this mirrors that one-line probe.
-func dockerAvailable() bool {
-	_, err := exec.LookPath("docker")
+// dockerProbeTimeout bounds the startup check that the Docker daemon answers.
+const dockerProbeTimeout = 3 * time.Second
 
-	return err == nil
+// dockerAvailable reports whether a Docker daemon is reachable. The :engines
+// image always ships the docker CLI, so finding it on PATH is not enough: with
+// no socket mounted the first container launch would fail at request time. The
+// probe goes through the CLI, so DOCKER_HOST, contexts, Colima, Podman and
+// Docker Desktop socket paths all work.
+func dockerAvailable() bool {
+	return dockerDaemonReachable("docker", dockerProbeTimeout)
+}
+
+// dockerDaemonReachable runs `<bin> version --format {{.Server.Version}}` and
+// reports whether it succeeded with a server version before timeout. The
+// command fails when the CLI is missing or the daemon cannot be reached.
+func dockerDaemonReachable(bin string, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, bin, "version", "--format", "{{.Server.Version}}").Output()
+	if err != nil {
+		return false
+	}
+
+	return strings.TrimSpace(string(out)) != ""
 }
 
 // closableDB adds Close over the two backings behind dbengine.NewMultiEngine:

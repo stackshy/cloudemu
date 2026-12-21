@@ -30,10 +30,11 @@ const (
 	adminName        = "Admins"
 )
 
-// Compile-time checks that the OCI Identity mock carries the three optional
+// Compile-time checks that the OCI Identity mock carries the four optional
 // capabilities the handler discovers by type assertion.
 var (
 	_ identity.Compartments      = (*ociidentity.Mock)(nil)
+	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
 	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
 	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
 )
@@ -109,6 +110,8 @@ func TestMatches(t *testing.T) {
 		{name: "single user", path: usersPath + "/ocid1.user.oc1..aaa", want: true},
 		{name: "groups", path: "/20160918/groups", want: true},
 		{name: "memberships", path: "/20160918/userGroupMemberships", want: true},
+		{name: "dynamic groups", path: dynamicGroupsPath, want: true},
+		{name: "single dynamic group", path: dynamicGroupsPath + "/ocid1.dynamicgroup.oc1..aaa", want: true},
 		{name: "policies", path: "/20160918/policies", want: true},
 		{name: "compartments", path: "/20160918/compartments", want: true},
 		{name: "trailing slash", path: "/20160918/policies/", want: true},
@@ -118,7 +121,6 @@ func TestMatches(t *testing.T) {
 		{name: "core instances", path: "/20160918/instances"},
 		{name: "core vcns", path: "/20160918/vcns"},
 		{name: "work requests", path: "/20160918/workRequests"},
-		{name: "dynamic groups are not served", path: "/20160918/dynamicGroups"},
 		{name: "another API version", path: "/20181201/users"},
 		{name: "object storage", path: "/n/tenancy/b/bucket/o/key"},
 		{name: "root", path: "/"},
@@ -447,13 +449,13 @@ func TestRequestIDIsEchoed(t *testing.T) {
 }
 
 func TestDriverWithoutTheOCICapabilities(t *testing.T) {
-	// The GCP IAM mock satisfies driver.IAM but models neither compartments nor
-	// statement policies, so every endpoint answers 501 rather than a wrong shape.
+	// The GCP IAM mock satisfies driver.IAM but models none of the OCI-shaped
+	// capabilities, so every endpoint answers 501 rather than a wrong shape.
 	ts := httptest.NewServer(newHandler(gcpiam.New(config.NewOptions())))
 	defer ts.Close()
 
 	for _, path := range []string{usersPath, "/20160918/groups", "/20160918/userGroupMemberships",
-		"/20160918/policies", "/20160918/compartments"} {
+		dynamicGroupsPath, "/20160918/policies", "/20160918/compartments"} {
 		status, _, raw := call(t, ts, http.MethodGet, path+"?compartmentId="+tenancy, "")
 		assert.Equal(t, http.StatusNotImplemented, status, path)
 		assert.Equal(t, "NotImplemented", decode[ocirest.ErrorBody](t, raw).Code)
@@ -594,8 +596,6 @@ func TestListCompartmentsFilters(t *testing.T) {
 }
 
 func TestListNameFilters(t *testing.T) {
-	ts := newServer(t)
-
 	collections := []struct {
 		name string
 		path string
@@ -614,6 +614,13 @@ func TestListNameFilters(t *testing.T) {
 			},
 		},
 		{
+			name: "dynamic groups", path: dynamicGroupsPath,
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name +
+					`","description":"d","matchingRule":"` + instanceRule + `"}`
+			},
+		},
+		{
 			name: "policies", path: "/20160918/policies",
 			body: func(name string) string {
 				return `{"compartmentId":"` + tenancy + `","name":"` + name +
@@ -624,6 +631,10 @@ func TestListNameFilters(t *testing.T) {
 
 	for _, coll := range collections {
 		t.Run(coll.name, func(t *testing.T) {
+			// A fresh server per collection: groups and dynamic groups share
+			// one name namespace, so reusing names across them would collide.
+			ts := newServer(t)
+
 			for _, name := range []string{"alpha", "beta"} {
 				status, _, raw := call(t, ts, http.MethodPost, coll.path, coll.body(name))
 				require.Equal(t, http.StatusOK, status, string(raw))
