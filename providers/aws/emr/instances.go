@@ -79,6 +79,9 @@ func (s *Mock) buildGroup(c *driver.Cluster, cfg driver.InstanceGroupConfigInput
 // count, assigning deterministic ids and private addresses.
 func (s *Mock) fillInstances(c *driver.Cluster, g *driver.InstanceGroup, now time.Time) {
 	want := int(g.Running)
+	if want > maxInstancesPerGroup {
+		want = maxInstancesPerGroup
+	}
 
 	for len(g.Instances) > want {
 		g.Instances = g.Instances[:len(g.Instances)-1]
@@ -179,13 +182,20 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := s.validateModifyInstanceGroups(configs); err != nil {
+		return err
+	}
+
 	now := s.clock.Now().UTC()
 
 	for _, cfg := range configs {
+		if cfg.InstanceCount == nil {
+			continue
+		}
+
 		g, ok := s.groups.Get(deref(cfg.InstanceGroupID))
 		if !ok {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"Instance group id '%s' is not valid.", deref(cfg.InstanceGroupID))
+			continue
 		}
 
 		g = copyGroup(g)
@@ -193,6 +203,29 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 		c := s.clusterOf(g.ID)
 		replaceGroup(c, g)
 
+		g.Requested = *cfg.InstanceCount
+		g.Running = *cfg.InstanceCount
+
+		if c != nil {
+			s.fillInstances(c, g, now)
+			s.saveCluster(c)
+		} else {
+			s.groups.Set(g.ID, g)
+		}
+	}
+
+	return nil
+}
+
+func (s *Mock) validateModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) error {
+	for _, cfg := range configs {
+		g, ok := s.groups.Get(deref(cfg.InstanceGroupID))
+		if !ok {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Instance group id '%s' is not valid.", deref(cfg.InstanceGroupID))
+		}
+
+		c := s.clusterOf(g.ID)
 		if c != nil && isTerminal(c.State) {
 			return cerrors.Newf(cerrors.FailedPrecondition,
 				"Instance group '%s' cannot be modified because the cluster is terminated.", g.ID)
@@ -206,14 +239,9 @@ func (s *Mock) ModifyInstanceGroups(configs []driver.InstanceGroupModifyInput) e
 			return validationErrorf("InstanceCount for instance group '%s' can't be negative.", g.ID)
 		}
 
-		g.Requested = *cfg.InstanceCount
-		g.Running = *cfg.InstanceCount
-
-		if c != nil {
-			s.fillInstances(c, g, now)
-			s.saveCluster(c)
-		} else {
-			s.groups.Set(g.ID, g)
+		if *cfg.InstanceCount > maxInstancesPerGroup {
+			return validationErrorf("InstanceCount for instance group '%s' must not exceed %d, got %d.",
+				g.ID, maxInstancesPerGroup, *cfg.InstanceCount)
 		}
 	}
 

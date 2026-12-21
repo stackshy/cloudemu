@@ -99,22 +99,26 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 	}
 
 	want := map[string]float64{
-		"IsIdle":              1,
-		"AppsPending":         0,
-		"AppsRunning":         0,
-		"AppsCompleted":       1,
-		"ContainerAllocated":  0,
-		"ContainerPending":    0,
-		"TotalNodesRunning":   4,
-		"TotalNodesRequested": 4,
-		"CoreNodesRunning":    2,
-		"CoreNodesPending":    0,
-		"TaskNodesRunning":    1,
+		"IsIdle":             1,
+		"AppsPending":        0,
+		"AppsRunning":        0,
+		"AppsCompleted":      1,
+		"ContainerAllocated": 0,
+		"ContainerPending":   0,
+		"CoreNodesRunning":   2,
+		"CoreNodesPending":   0,
 	}
 	for metric, wantVal := range want {
 		val, count := metricSumAndCount(t, cw, c.ID, metric, fc.Now())
 		if count != 2 || val != wantVal {
 			t.Fatalf("%s = (val=%v, count=%d), want (val=%v, count=2)", metric, val, count, wantVal)
+		}
+	}
+
+	for _, absent := range []string{"TotalNodesRunning", "TotalNodesRequested", "TaskNodesRunning"} {
+		_, count := metricSumAndCount(t, cw, c.ID, absent, fc.Now())
+		if count != 0 {
+			t.Fatalf("%s must not be emitted without auto-termination policy (got %d)", absent, count)
 		}
 	}
 }
@@ -150,14 +154,12 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	}
 
 	want := map[string]float64{
-		"IsIdle":              0,
-		"AppsRunning":         1,
-		"AppsPending":         1,
-		"AppsCompleted":       1,
-		"ContainerAllocated":  1,
-		"ContainerPending":    1,
-		"TotalNodesRunning":   1,
-		"TotalNodesRequested": 1,
+		"IsIdle":             0,
+		"AppsRunning":        1,
+		"AppsPending":        1,
+		"AppsCompleted":      1,
+		"ContainerAllocated": 1,
+		"ContainerPending":   1,
 	}
 	for metric, wantVal := range want {
 		val, count := metricSumAndCount(t, cw, c.ID, metric, fc.Now())
@@ -166,10 +168,10 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 		}
 	}
 
-	for _, absent := range []string{"CoreNodesRunning", "CoreNodesPending", "TaskNodesRunning"} {
+	for _, absent := range []string{"CoreNodesRunning", "CoreNodesPending", "TaskNodesRunning", "TotalNodesRunning", "TotalNodesRequested"} {
 		_, count := metricSumAndCount(t, cw, c.ID, absent, fc.Now())
 		if count != 0 {
-			t.Fatalf("%s must not be emitted when no matching instance group exists (got %d)", absent, count)
+			t.Fatalf("%s must not be emitted when condition is unmet (got %d)", absent, count)
 		}
 	}
 }
@@ -193,8 +195,8 @@ func TestTickSkipsTerminatedAndNoMonitoring(t *testing.T) {
 		t.Fatal("first Tick must publish")
 	}
 
-	if err := m.Terminate([]string{c.ID}); err != nil {
-		t.Fatalf("Terminate: %v", err)
+	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
+		t.Fatalf("TerminateJobFlows: %v", err)
 	}
 
 	fc.Advance(5 * time.Minute)
@@ -239,17 +241,71 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 		t.Fatal("Tick must publish metrics")
 	}
 
-	for metric, wantVal := range map[string]float64{"AppsRunning": 1, "TaskNodesRunning": 1} {
+	for metric, wantVal := range map[string]float64{"AppsRunning": 1} {
 		val, count := metricSumAndCount(t, cw, c.ID, metric, fc.Now())
 		if count != 1 || val != wantVal {
 			t.Fatalf("%s = (val=%v, count=%d), want (val=%v, count=1)", metric, val, count, wantVal)
 		}
 	}
 
-	for _, hadoop1Only := range []string{"JobsRunning", "TaskNodesPending"} {
+	for _, hadoop1Only := range []string{"JobsRunning", "TaskNodesPending", "TaskNodesRunning"} {
 		_, count := metricSumAndCount(t, cw, c.ID, hadoop1Only, fc.Now())
 		if count != 0 {
 			t.Fatalf("%s is a Hadoop 1 metric and must not be emitted for release-label clusters (got %d)", hadoop1Only, count)
+		}
+	}
+
+	for _, capacityOnly := range []string{"TotalNodesRunning", "TotalNodesRequested"} {
+		_, count := metricSumAndCount(t, cw, c.ID, capacityOnly, fc.Now())
+		if count != 0 {
+			t.Fatalf("%s must not be emitted without auto-termination policy (got %d)", capacityOnly, count)
+		}
+	}
+}
+
+func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
+	m, cw, fc := tickRig()
+
+	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+		Name:         strp("auto-term-metrics"),
+		ReleaseLabel: strp("emr-7.1.0"),
+		Instances: &driver.JobFlowInstancesConfig{
+			InstanceGroups: []driver.InstanceGroupConfigInput{
+				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
+				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
+			},
+		},
+		AutoTerminationPolicy: &driver.AutoTerminationPolicy{IdleTimeout: ptrInt64(600)},
+	})
+	if err != nil {
+		t.Fatalf("RunJobFlow: %v", err)
+	}
+
+	if !m.Tick(fc.Now()) {
+		t.Fatal("Tick must publish metrics")
+	}
+
+	for metric, wantVal := range map[string]float64{"TotalNodesRunning": 3, "TotalNodesRequested": 3} {
+		val, count := metricSumAndCount(t, cw, c.ID, metric, fc.Now())
+		if count != 1 || val != wantVal {
+			t.Fatalf("%s = (val=%v, count=%d), want (val=%v, count=1)", metric, val, count, wantVal)
+		}
+	}
+
+	if err := m.RemoveAutoTerminationPolicy(c.ID); err != nil {
+		t.Fatalf("RemoveAutoTerminationPolicy: %v", err)
+	}
+
+	fc.Advance(5 * time.Minute)
+
+	if !m.Tick(fc.Now()) {
+		t.Fatal("Tick must still publish base cluster metrics after policy removal")
+	}
+
+	for _, metric := range []string{"TotalNodesRunning", "TotalNodesRequested"} {
+		_, count := metricSumAndCount(t, cw, c.ID, metric, fc.Now())
+		if count != 1 {
+			t.Fatalf("%s count = %d after RemoveAutoTerminationPolicy, want 1 (no new sample)", metric, count)
 		}
 	}
 }

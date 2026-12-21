@@ -143,39 +143,42 @@ func TestProviderCRUDFiltersTagsAndValidation(t *testing.T) {
 	}
 
 	// Auto-termination set/get/remove.
-	if err := m.SetAutoTermination(c.ID, &driver.AutoTerminationPolicy{IdleTimeout: ptrInt64(120)}); err != nil {
-		t.Fatalf("SetAutoTermination: %v", err)
+	if err := m.PutAutoTerminationPolicy(c.ID, &driver.AutoTerminationPolicy{IdleTimeout: ptrInt64(120)}); err != nil {
+		t.Fatalf("PutAutoTerminationPolicy: %v", err)
 	}
-	if p, err := m.GetAutoTermination(c.ID); err != nil || p.IdleTimeout == nil || *p.IdleTimeout != 120 {
-		t.Fatalf("GetAutoTermination = %+v, %v", p, err)
+	if p, err := m.GetAutoTerminationPolicy(c.ID); err != nil || p.IdleTimeout == nil || *p.IdleTimeout != 120 {
+		t.Fatalf("GetAutoTerminationPolicy = %+v, %v", p, err)
 	}
-	if err := m.SetAutoTermination(c.ID, nil); err != nil {
-		t.Fatalf("SetAutoTermination(nil): %v", err)
+	if err := m.PutAutoTerminationPolicy(c.ID, nil); err == nil || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("PutAutoTerminationPolicy(nil) = %v, want InvalidArgument", err)
 	}
-	if p, err := m.GetAutoTermination(c.ID); err != nil || p.IdleTimeout != nil {
-		t.Fatalf("GetAutoTermination after remove = %+v, %v", p, err)
+	if err := m.RemoveAutoTerminationPolicy(c.ID); err != nil {
+		t.Fatalf("RemoveAutoTerminationPolicy: %v", err)
+	}
+	if p, err := m.GetAutoTerminationPolicy(c.ID); err != nil || p.IdleTimeout != nil {
+		t.Fatalf("GetAutoTerminationPolicy after remove = %+v, %v", p, err)
 	}
 
 	// Security configuration validation/delete/list.
-	if _, err := m.CreateSecurityConfig("", "{}"); err == nil {
+	if _, err := m.CreateSecurityConfiguration("", "{}"); err == nil {
 		t.Fatal("expected empty name error")
 	}
-	if _, err := m.CreateSecurityConfig("sc1", ""); err == nil {
+	if _, err := m.CreateSecurityConfiguration("sc1", ""); err == nil {
 		t.Fatal("expected empty body error")
 	}
-	if _, err := m.CreateSecurityConfig("sc1", "{}"); err != nil {
-		t.Fatalf("CreateSecurityConfig: %v", err)
+	if _, err := m.CreateSecurityConfiguration("sc1", "{}"); err != nil {
+		t.Fatalf("CreateSecurityConfiguration: %v", err)
 	}
-	if _, err := m.CreateSecurityConfig("sc1", "{}"); err == nil {
+	if _, err := m.CreateSecurityConfiguration("sc1", "{}"); err == nil {
 		t.Fatal("expected duplicate error")
 	}
-	if list := m.ListSecurityConfigs(); len(list) != 1 || list[0].Name != "sc1" {
-		t.Fatalf("ListSecurityConfigs = %+v", list)
+	if list := m.ListSecurityConfigurations(); len(list) != 1 || list[0].Name != "sc1" {
+		t.Fatalf("ListSecurityConfigurations = %+v", list)
 	}
-	if err := m.DeleteSecurityConfig("sc1"); err != nil {
-		t.Fatalf("DeleteSecurityConfig: %v", err)
+	if err := m.DeleteSecurityConfiguration("sc1"); err != nil {
+		t.Fatalf("DeleteSecurityConfiguration: %v", err)
 	}
-	if err := m.DeleteSecurityConfig("sc1"); err == nil {
+	if err := m.DeleteSecurityConfiguration("sc1"); err == nil {
 		t.Fatal("expected missing delete error")
 	}
 }
@@ -202,7 +205,7 @@ func TestConcurrentLifecycleAndTick(t *testing.T) {
 		go func(idx int) {
 			defer wg.Done()
 
-			_, _ = m.AddSteps(c.ID, []driver.StepConfig{{Name: strp("step"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("j.jar")}}})
+			_, _ = m.AddJobFlowSteps(c.ID, []driver.StepConfig{{Name: strp("step"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("j.jar")}}})
 			_, _ = m.DescribeCluster(c.ID)
 			_ = m.Tick(fc.Now().Add(time.Duration(idx) * 5 * time.Minute))
 			_, _ = m.Snapshot(context.Background(), false)
@@ -215,3 +218,66 @@ func TestConcurrentLifecycleAndTick(t *testing.T) {
 func ptrBool(v bool) *bool { return &v }
 
 func ptrInt64(v int64) *int64 { return &v }
+
+func TestInstanceCountUpperBound(t *testing.T) {
+	m := New(&config.Options{AccountID: "123456789012", Region: "us-east-1"})
+
+	// RunJobFlow: uniform InstanceCount above 2001 (1 master + 2000 core) must fail before allocation.
+	if _, err := m.RunJobFlow(&driver.RunJobFlowInput{
+		Name:      strp("too-big-uniform"),
+		Instances: &driver.JobFlowInstancesConfig{InstanceCount: i32p(2002), MasterInstanceType: strp("m5.xlarge")},
+	}); err == nil || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("uniform InstanceCount=2002 err = %v, want InvalidArgument/ValidationError", err)
+	}
+
+	// RunJobFlow: explicit InstanceGroup above 2000 must fail before allocation.
+	if _, err := m.RunJobFlow(&driver.RunJobFlowInput{
+		Name: strp("too-big-group"),
+		Instances: &driver.JobFlowInstancesConfig{
+			InstanceGroups: []driver.InstanceGroupConfigInput{
+				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2001)},
+			},
+		},
+	}); err == nil || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("group InstanceCount=2001 err = %v, want InvalidArgument/ValidationError", err)
+	}
+
+	// At boundary 2000 must succeed.
+	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
+		Name: strp("max-group"),
+		Instances: &driver.JobFlowInstancesConfig{
+			InstanceGroups: []driver.InstanceGroupConfigInput{
+				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
+				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2000)},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatalf("RunJobFlow at 2000: %v", err)
+	}
+
+	// AddInstanceGroups above 2000 must fail before allocation.
+	if _, _, err := m.AddInstanceGroups(c.ID, []driver.InstanceGroupConfigInput{
+		{Name: strp("Task"), InstanceRole: "TASK", InstanceType: strp("m5.large"), InstanceCount: i32p(2001)},
+	}); err == nil || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("AddInstanceGroups 2001 err = %v, want InvalidArgument/ValidationError", err)
+	}
+
+	groups, err := m.ListInstanceGroups(c.ID)
+	if err != nil || len(groups) != 2 {
+		t.Fatalf("ListInstanceGroups = %+v, %v", groups, err)
+	}
+
+	// ModifyInstanceGroups: 2nd config invalid must fail atomically without modifying 1st group.
+	if err := m.ModifyInstanceGroups([]driver.InstanceGroupModifyInput{
+		{InstanceGroupID: &groups[0].ID, InstanceCount: i32p(2)},
+		{InstanceGroupID: &groups[1].ID, InstanceCount: i32p(2001)},
+	}); err == nil || !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("ModifyInstanceGroups 2001 err = %v, want InvalidArgument/ValidationError", err)
+	}
+
+	afterGroups, err := m.ListInstanceGroups(c.ID)
+	if err != nil || afterGroups[0].Requested != 1 {
+		t.Fatalf("ModifyInstanceGroups mutated first group on failed batch: %+v, %v", afterGroups, err)
+	}
+}

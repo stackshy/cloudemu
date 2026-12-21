@@ -33,7 +33,7 @@ func TestClusterAndStepsLifecycle(t *testing.T) {
 		t.Fatal("cluster aliases caller data")
 	}
 	args := []string{"original"}
-	ids, err := m.AddSteps(c.ID, []driver.StepConfig{{Name: ptr("job"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: ptr("command-runner.jar"), Args: args}}})
+	ids, err := m.AddJobFlowSteps(c.ID, []driver.StepConfig{{Name: ptr("job"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: ptr("command-runner.jar"), Args: args}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestClusterAndStepsLifecycle(t *testing.T) {
 		t.Fatal("step aliases stored data")
 	}
 	clock.Advance(time.Minute)
-	if err := m.Terminate([]string{c.ID}); err != nil {
+	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
 		t.Fatal(err)
 	}
 	got, err = m.DescribeCluster(c.ID)
@@ -64,7 +64,7 @@ func TestClusterAndStepsLifecycle(t *testing.T) {
 	if got.State != "TERMINATED" || got.End == nil || !got.End.Equal(clock.Now()) {
 		t.Fatalf("terminated: %+v", got)
 	}
-	if _, err := m.AddSteps(c.ID, nil); err == nil {
+	if _, err := m.AddJobFlowSteps(c.ID, nil); err == nil {
 		t.Fatal("terminated cluster accepted steps")
 	}
 }
@@ -75,24 +75,24 @@ func TestProtectionAndSecurityConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Terminate([]string{c.ID}); err == nil {
+	if err := m.TerminateJobFlows([]string{c.ID}); err == nil {
 		t.Fatal("protected cluster terminated")
 	}
-	if err := m.SetClusterFlag([]string{c.ID}, driver.ClusterFlags{TerminationProtected: ptr(false)}); err != nil {
+	if err := m.SetTerminationProtection([]string{c.ID}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.Terminate([]string{c.ID}); err != nil {
+	if err := m.TerminateJobFlows([]string{c.ID}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.CreateSecurityConfig("config", "{}"); err != nil {
+	if _, err := m.CreateSecurityConfiguration("config", "{}"); err != nil {
 		t.Fatal(err)
 	}
-	sc, err := m.DescribeSecurityConfig("config")
+	sc, err := m.DescribeSecurityConfiguration("config")
 	if err != nil {
 		t.Fatal(err)
 	}
 	sc.Config = "mutated"
-	sc, err = m.DescribeSecurityConfig("config")
+	sc, err = m.DescribeSecurityConfiguration("config")
 	if err != nil || sc.Config != "{}" {
 		t.Fatalf("security config: %+v, %v", sc, err)
 	}

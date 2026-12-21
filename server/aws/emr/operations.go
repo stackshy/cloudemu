@@ -46,7 +46,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 // terminateJobFlows handles TerminateJobFlows.
 func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *terminateJobFlowsInput) (any, error) {
-		if err := h.store.Terminate(in.JobFlowIDs); err != nil {
+		if err := h.store.TerminateJobFlows(in.JobFlowIDs); err != nil {
 			return nil, err
 		}
 
@@ -57,7 +57,7 @@ func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
 // addJobFlowSteps handles AddJobFlowSteps.
 func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addJobFlowStepsInput) (any, error) {
-		ids, err := h.store.AddSteps(deref(in.JobFlowID), in.Steps)
+		ids, err := h.store.AddJobFlowSteps(deref(in.JobFlowID), in.Steps)
 		if err != nil {
 			return nil, err
 		}
@@ -197,35 +197,27 @@ func epochToTime(secs *float64) *time.Time {
 // setTerminationProtection handles SetTerminationProtection.
 func (h *Handler) setTerminationProtection(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setTerminationProtectionInput) (any, error) {
-		v := derefBool(in.TerminationProtected)
-
-		return struct{}{}, h.store.SetClusterFlag(in.JobFlowIDs, ClusterFlags{TerminationProtected: &v})
+		return struct{}{}, h.store.SetTerminationProtection(in.JobFlowIDs, derefBool(in.TerminationProtected))
 	})
 }
 
 // setVisibleToAllUsers handles SetVisibleToAllUsers.
 func (h *Handler) setVisibleToAllUsers(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setVisibleToAllUsersInput) (any, error) {
-		v := derefBool(in.VisibleToAllUsers)
-
-		return struct{}{}, h.store.SetClusterFlag(in.JobFlowIDs, ClusterFlags{VisibleToAll: &v})
+		return struct{}{}, h.store.SetVisibleToAllUsers(in.JobFlowIDs, derefBool(in.VisibleToAllUsers))
 	})
 }
 
 // setKeepJobFlowAliveWhenNoSteps handles SetKeepJobFlowAliveWhenNoSteps.
 func (h *Handler) setKeepJobFlowAliveWhenNoSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setKeepJobFlowAliveInput) (any, error) {
-		v := derefBool(in.KeepJobFlowAliveWhenNoSteps)
-
-		return struct{}{}, h.store.SetClusterFlag(in.JobFlowIDs, ClusterFlags{KeepAlive: &v})
+		return struct{}{}, h.store.SetKeepJobFlowAliveWhenNoSteps(in.JobFlowIDs, derefBool(in.KeepJobFlowAliveWhenNoSteps))
 	})
 }
 
 // setUnhealthyNodeReplacement handles SetUnhealthyNodeReplacement.
 func (h *Handler) setUnhealthyNodeReplacement(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *setUnhealthyNodeReplacementInput) (any, error) {
-		v := derefBool(in.UnhealthyNodeReplacement)
-
-		return struct{}{}, h.store.SetClusterFlag(in.JobFlowIDs, ClusterFlags{UnhealthyNodeReplacement: &v})
+		return struct{}{}, h.store.SetUnhealthyNodeReplacement(in.JobFlowIDs, derefBool(in.UnhealthyNodeReplacement))
 	})
 }

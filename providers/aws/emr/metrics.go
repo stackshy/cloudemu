@@ -20,16 +20,16 @@ import (
 //   - IsIdle (1 when no step is RUNNING, 0 otherwise)
 //   - AppsPending, AppsRunning, AppsCompleted
 //   - ContainerAllocated (running steps) and ContainerPending (pending steps)
-//   - TotalNodesRunning, TotalNodesRequested
 //   - CoreNodesRunning, CoreNodesPending (only when a CORE group exists)
-//   - TaskNodesRunning (only when a TASK group exists)
+//   - TotalNodesRunning, TotalNodesRequested (only when an auto-termination policy is enabled)
 //
-// Hadoop-1-only metrics (JobsRunning, TaskNodesPending) are omitted because
-// cloudemu models release-label (YARN / Hadoop 2.x+) clusters rather than
-// legacy AMI 2.x clusters. HDFS storage/I/O metrics (HDFSUtilization,
-// HDFSBytesRead, MissingBlocks), YARN memory host telemetry (MemoryTotalMB, ...),
-// and S3 throughput metrics are omitted because cloudemu models the EMR control
-// plane rather than running HDFS or YARN workloads.
+// Hadoop-1-only metrics (JobsRunning, TaskNodesRunning, TaskNodesPending) are
+// omitted because cloudemu models release-label (YARN / Hadoop 2.x+) clusters
+// rather than legacy AMI 2.x clusters, and managed scaling is not modeled.
+// HDFS storage/I/O metrics (HDFSUtilization, HDFSBytesRead, MissingBlocks),
+// YARN memory host telemetry (MemoryTotalMB, ...), and S3 throughput metrics are
+// omitted because cloudemu models the EMR control plane rather than running
+// HDFS or YARN workloads.
 const (
 	metricsNamespace = "AWS/ElasticMapReduce"
 	dimJobFlowID     = "JobFlowId"
@@ -39,21 +39,19 @@ const (
 	metricInterval = 5 * time.Minute
 
 	groupTypeCore = "CORE"
-	groupTypeTask = "TASK"
 )
 
 type clusterMetricSummary struct {
-	id            string
-	appsPending   int
-	appsRunning   int
-	appsCompleted int
-	totalRunning  int
-	totalReq      int
-	hasCore       bool
-	coreRunning   int
-	corePending   int
-	hasTask       bool
-	taskRunning   int
+	id                 string
+	appsPending        int
+	appsRunning        int
+	appsCompleted      int
+	hasAutoTermination bool
+	totalRunning       int
+	totalReq           int
+	hasCore            bool
+	coreRunning        int
+	corePending        int
 }
 
 // SetMonitoring wires the CloudWatch backend that receives AWS/ElasticMapReduce
@@ -143,7 +141,10 @@ func (s *Mock) sampleDueMetrics(
 }
 
 func summarizeClusterMetrics(c *driver.Cluster) clusterMetricSummary {
-	sum := clusterMetricSummary{id: c.ID}
+	sum := clusterMetricSummary{
+		id:                 c.ID,
+		hasAutoTermination: c.IdleTimeout != nil,
+	}
 
 	for _, st := range c.Steps {
 		switch st.State {
@@ -163,14 +164,10 @@ func summarizeClusterMetrics(c *driver.Cluster) clusterMetricSummary {
 		sum.totalRunning += running
 		sum.totalReq += requested
 
-		switch g.GroupType {
-		case groupTypeCore:
+		if g.GroupType == groupTypeCore {
 			sum.hasCore = true
 			sum.coreRunning += running
 			sum.corePending += pending
-		case groupTypeTask:
-			sum.hasTask = true
-			sum.taskRunning += running
 		}
 	}
 
@@ -202,20 +199,19 @@ func clusterMetricData(sum *clusterMetricSummary, now time.Time) []mondriver.Met
 		datum("AppsCompleted", float64(sum.appsCompleted)),
 		datum("ContainerAllocated", float64(sum.appsRunning)),
 		datum("ContainerPending", float64(sum.appsPending)),
-		datum("TotalNodesRunning", float64(sum.totalRunning)),
-		datum("TotalNodesRequested", float64(sum.totalReq)),
+	}
+
+	if sum.hasAutoTermination {
+		data = append(data,
+			datum("TotalNodesRunning", float64(sum.totalRunning)),
+			datum("TotalNodesRequested", float64(sum.totalReq)),
+		)
 	}
 
 	if sum.hasCore {
 		data = append(data,
 			datum("CoreNodesRunning", float64(sum.coreRunning)),
 			datum("CoreNodesPending", float64(sum.corePending)),
-		)
-	}
-
-	if sum.hasTask {
-		data = append(data,
-			datum("TaskNodesRunning", float64(sum.taskRunning)),
 		)
 	}
 

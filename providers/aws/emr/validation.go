@@ -7,8 +7,18 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
-// maxStepConcurrency is the highest StepConcurrencyLevel EMR allows.
-const maxStepConcurrency = 256
+const (
+	// maxStepConcurrency is the highest StepConcurrencyLevel EMR allows.
+	maxStepConcurrency = 256
+
+	// maxInstancesPerGroup is the documented EMR regional service quota for active
+	// instances per instance group (https://docs.aws.amazon.com/general/latest/gr/emr.html).
+	maxInstancesPerGroup = 2000
+
+	// maxUniformClusterInstances bounds uniform JobFlowInstancesConfig.InstanceCount:
+	// 1 MASTER instance plus up to maxInstancesPerGroup CORE instances.
+	maxUniformClusterInstances = maxInstancesPerGroup + 1
+)
 
 // releaseLabelPattern is the shape of an EMR release label, e.g. emr-6.15.0.
 var releaseLabelPattern = regexp.MustCompile(`^emr-\d+\.\d+\.\d+$`)
@@ -34,8 +44,9 @@ func validateRunJobFlow(in *driver.RunJobFlowInput) error {
 		return err
 	}
 
-	if n := in.Instances.InstanceCount; n != nil && *n < 1 {
-		return validationErrorf("InstanceCount must be at least 1, got %d.", *n)
+	if n := in.Instances.InstanceCount; n != nil && (*n < 1 || *n > maxUniformClusterInstances) {
+		return validationErrorf("InstanceCount must be between 1 and %d, got %d.",
+			maxUniformClusterInstances, *n)
 	}
 
 	return validateGroupCounts(in.Instances.InstanceGroups, 1)
@@ -58,13 +69,17 @@ func validateRunJobFlowOptions(in *driver.RunJobFlowInput) error {
 	return nil
 }
 
-// validateGroupCounts rejects an driver.Instance group whose InstanceCount is below
-// minCount.
+// validateGroupCounts rejects an instance group whose InstanceCount is outside
+// [minCount, maxInstancesPerGroup].
 func validateGroupCounts(groups []driver.InstanceGroupConfigInput, minCount int32) error {
 	for _, g := range groups {
-		if g.InstanceCount != nil && *g.InstanceCount < minCount {
-			return validationErrorf("InstanceCount for instance group %q must be at least %d, got %d.",
-				deref(g.Name), minCount, *g.InstanceCount)
+		if g.InstanceCount == nil {
+			continue
+		}
+
+		if *g.InstanceCount < minCount || *g.InstanceCount > maxInstancesPerGroup {
+			return validationErrorf("InstanceCount for instance group %q must be between %d and %d, got %d.",
+				deref(g.Name), minCount, maxInstancesPerGroup, *g.InstanceCount)
 		}
 	}
 

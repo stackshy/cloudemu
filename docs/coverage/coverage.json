@@ -8535,7 +8535,7 @@
         "name": "AddInstanceGroups"
       },
       {
-        "name": "AddSteps"
+        "name": "AddJobFlowSteps"
       },
       {
         "name": "AddTags"
@@ -8544,22 +8544,22 @@
         "name": "CancelSteps"
       },
       {
-        "name": "CreateSecurityConfig"
+        "name": "CreateSecurityConfiguration"
       },
       {
-        "name": "DeleteSecurityConfig"
+        "name": "DeleteSecurityConfiguration"
       },
       {
         "name": "DescribeCluster"
       },
       {
-        "name": "DescribeSecurityConfig"
+        "name": "DescribeSecurityConfiguration"
       },
       {
         "name": "DescribeStep"
       },
       {
-        "name": "GetAutoTermination"
+        "name": "GetAutoTerminationPolicy"
       },
       {
         "name": "ListBootstrapActions"
@@ -8574,7 +8574,7 @@
         "name": "ListInstances"
       },
       {
-        "name": "ListSecurityConfigs"
+        "name": "ListSecurityConfigurations"
       },
       {
         "name": "ListSteps"
@@ -8583,19 +8583,31 @@
         "name": "ModifyInstanceGroups"
       },
       {
+        "name": "PutAutoTerminationPolicy"
+      },
+      {
+        "name": "RemoveAutoTerminationPolicy"
+      },
+      {
         "name": "RemoveTags"
       },
       {
         "name": "RunJobFlow"
       },
       {
-        "name": "SetAutoTermination"
+        "name": "SetKeepJobFlowAliveWhenNoSteps"
       },
       {
-        "name": "SetClusterFlag"
+        "name": "SetTerminationProtection"
       },
       {
-        "name": "Terminate"
+        "name": "SetUnhealthyNodeReplacement"
+      },
+      {
+        "name": "SetVisibleToAllUsers"
+      },
+      {
+        "name": "TerminateJobFlows"
       }
     ],
     "providers": {

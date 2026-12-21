@@ -214,8 +214,8 @@ func (s *Mock) newStep(sc driver.StepConfig, now time.Time) *driver.Step {
 	return st
 }
 
-// AddSteps appends steps to a live driver.Cluster and returns their ids.
-func (s *Mock) AddSteps(clusterID string, steps []driver.StepConfig) ([]string, error) {
+// AddJobFlowSteps appends steps to a live driver.Cluster and returns their ids.
+func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -286,9 +286,9 @@ func cancelStep(c *driver.Cluster, id string) driver.CancelStepsInfo {
 	return driver.CancelStepsInfo{StepID: id, Status: cancelFailed, Reason: "Step does not exist."}
 }
 
-// Terminate moves each named live driver.Cluster to TERMINATED. Unknown or
+// TerminateJobFlows moves each named live driver.Cluster to TERMINATED. Unknown or
 // already-terminated ids are ignored, matching TerminateJobFlows' idempotency.
-func (s *Mock) Terminate(ids []string) error {
+func (s *Mock) TerminateJobFlows(ids []string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -401,9 +401,7 @@ func notFound(clusterID string) error {
 	return cerrors.Newf(cerrors.InvalidArgument, "Cluster id '%s' is not valid.", clusterID)
 }
 
-// SetClusterFlag applies flags to every live driver.Cluster in ids. An unknown id fails
-// the call before anything changes; terminated clusters are left alone.
-func (s *Mock) SetClusterFlag(ids []string, flags driver.ClusterFlags) error {
+func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -415,10 +413,39 @@ func (s *Mock) SetClusterFlag(ids []string, flags driver.ClusterFlags) error {
 
 	for _, id := range ids {
 		if c, _ := s.clusterCopy(id); !isTerminal(c.State) {
-			applyFlags(c, flags)
+			apply(c)
 			s.saveCluster(c)
 		}
 	}
 
 	return nil
+}
+
+// SetTerminationProtection sets TerminationProtected on every live cluster in ids.
+func (s *Mock) SetTerminationProtection(ids []string, protected bool) error {
+	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+		c.TerminationProtected = protected
+	})
+}
+
+// SetVisibleToAllUsers sets VisibleToAll on every live cluster in ids.
+func (s *Mock) SetVisibleToAllUsers(ids []string, visible bool) error {
+	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+		c.VisibleToAll = visible
+	})
+}
+
+// SetKeepJobFlowAliveWhenNoSteps sets KeepAlive (and AutoTerminate) on every live cluster in ids.
+func (s *Mock) SetKeepJobFlowAliveWhenNoSteps(ids []string, keepAlive bool) error {
+	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+		c.KeepAlive = keepAlive
+		c.AutoTerminate = !keepAlive
+	})
+}
+
+// SetUnhealthyNodeReplacement sets UnhealthyNodeReplacement on every live cluster in ids.
+func (s *Mock) SetUnhealthyNodeReplacement(ids []string, replace bool) error {
+	return s.setClusterFlag(ids, func(c *driver.Cluster) {
+		c.UnhealthyNodeReplacement = replace
+	})
 }

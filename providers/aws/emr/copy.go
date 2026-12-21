@@ -65,24 +65,6 @@ func copyCluster(s *driver.Cluster) *driver.Cluster {
 
 	return &v
 }
-func applyFlags(c *driver.Cluster, f driver.ClusterFlags) {
-	if f.TerminationProtected != nil {
-		c.TerminationProtected = *f.TerminationProtected
-	}
-
-	if f.VisibleToAll != nil {
-		c.VisibleToAll = *f.VisibleToAll
-	}
-
-	if f.UnhealthyNodeReplacement != nil {
-		c.UnhealthyNodeReplacement = *f.UnhealthyNodeReplacement
-	}
-
-	if f.KeepAlive != nil {
-		c.KeepAlive = *f.KeepAlive
-		c.AutoTerminate = !c.KeepAlive
-	}
-}
 
 // clusterCopy is called while the provider mutex is held.
 func (s *Mock) clusterCopy(id string) (*driver.Cluster, bool) {

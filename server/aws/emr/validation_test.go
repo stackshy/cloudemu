@@ -119,4 +119,29 @@ func TestRunJobFlowRejectsBadReleaseLabelAndCounts(t *testing.T) {
 		}},
 	})
 	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.RunJobFlow(ctx, &emr.RunJobFlowInput{
+		Name: aws.String("too-many"),
+		Instances: &emrtypes.JobFlowInstancesConfig{
+			InstanceGroups: []emrtypes.InstanceGroupConfig{{
+				InstanceRole: emrtypes.InstanceRoleTypeCore, InstanceType: aws.String("m5.xlarge"), InstanceCount: aws.Int32(2001),
+			}},
+		},
+	})
+	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.AddInstanceGroups(ctx, &emr.AddInstanceGroupsInput{
+		JobFlowId: aws.String(id),
+		InstanceGroups: []emrtypes.InstanceGroupConfig{{
+			InstanceRole: emrtypes.InstanceRoleTypeTask, InstanceType: aws.String("m5.large"), InstanceCount: aws.Int32(2001),
+		}},
+	})
+	requireEMRCode(t, err, "ValidationException")
+
+	_, err = c.ModifyInstanceGroups(ctx, &emr.ModifyInstanceGroupsInput{
+		InstanceGroups: []emrtypes.InstanceGroupModifyConfig{{
+			InstanceGroupId: desc.InstanceGroups[0].Id, InstanceCount: aws.Int32(2001),
+		}},
+	})
+	requireEMRCode(t, err, "ValidationException")
 }

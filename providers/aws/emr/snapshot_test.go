@@ -48,12 +48,12 @@ func TestSnapshotRoundTripEMR(t *testing.T) {
 	}
 
 	fc.Advance(time.Minute)
-	if err := src.Terminate([]string{c2.ID}); err != nil {
-		t.Fatalf("Terminate c2: %v", err)
+	if err := src.TerminateJobFlows([]string{c2.ID}); err != nil {
+		t.Fatalf("TerminateJobFlows c2: %v", err)
 	}
 
-	if _, err := src.CreateSecurityConfig("sec-cfg", `{"EncryptionConfiguration":{}}`); err != nil {
-		t.Fatalf("CreateSecurityConfig: %v", err)
+	if _, err := src.CreateSecurityConfiguration("sec-cfg", `{"EncryptionConfiguration":{}}`); err != nil {
+		t.Fatalf("CreateSecurityConfiguration: %v", err)
 	}
 
 	raw, err := src.Snapshot(ctx, true)
@@ -87,7 +87,7 @@ func TestSnapshotRoundTripEMR(t *testing.T) {
 		t.Fatalf("restored c1 = %+v", gotC1)
 	}
 
-	policy, err := dst.GetAutoTermination(c1.ID)
+	policy, err := dst.GetAutoTerminationPolicy(c1.ID)
 	if err != nil || policy.IdleTimeout == nil || *policy.IdleTimeout != 1800 {
 		t.Fatalf("restored auto-termination = %+v, %v", policy, err)
 	}
@@ -102,9 +102,9 @@ func TestSnapshotRoundTripEMR(t *testing.T) {
 		t.Fatalf("ModifyInstanceGroups after restore: %v", err)
 	}
 
-	sc, err := dst.DescribeSecurityConfig("sec-cfg")
+	sc, err := dst.DescribeSecurityConfiguration("sec-cfg")
 	if err != nil || sc.Config != `{"EncryptionConfiguration":{}}` {
-		t.Fatalf("DescribeSecurityConfig: %+v, %v", sc, err)
+		t.Fatalf("DescribeSecurityConfiguration: %+v, %v", sc, err)
 	}
 
 	// Verify ID counter survived restore so a newly created cluster gets a distinct ID.

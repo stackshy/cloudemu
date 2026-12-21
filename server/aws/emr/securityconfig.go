@@ -42,7 +42,7 @@ type listSecurityConfigurationsOutput struct {
 // createSecurityConfiguration handles CreateSecurityConfiguration.
 func (h *Handler) createSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *createSecurityConfigurationInput) (any, error) {
-		created, err := h.store.CreateSecurityConfig(deref(in.Name), deref(in.SecurityConfiguration))
+		created, err := h.store.CreateSecurityConfiguration(deref(in.Name), deref(in.SecurityConfiguration))
 		if err != nil {
 			return nil, err
 		}
@@ -54,7 +54,7 @@ func (h *Handler) createSecurityConfiguration(w http.ResponseWriter, r *http.Req
 // describeSecurityConfiguration handles DescribeSecurityConfiguration.
 func (h *Handler) describeSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *describeSecurityConfigurationInput) (any, error) {
-		sc, err := h.store.DescribeSecurityConfig(deref(in.Name))
+		sc, err := h.store.DescribeSecurityConfiguration(deref(in.Name))
 		if err != nil {
 			return nil, err
 		}
@@ -70,7 +70,7 @@ func (h *Handler) describeSecurityConfiguration(w http.ResponseWriter, r *http.R
 // deleteSecurityConfiguration handles DeleteSecurityConfiguration.
 func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *deleteSecurityConfigurationInput) (any, error) {
-		if err := h.store.DeleteSecurityConfig(deref(in.Name)); err != nil {
+		if err := h.store.DeleteSecurityConfiguration(deref(in.Name)); err != nil {
 			return nil, err
 		}
 
@@ -81,6 +81,6 @@ func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Req
 // listSecurityConfigurations handles ListSecurityConfigurations.
 func (h *Handler) listSecurityConfigurations(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, _ *struct{}) (any, error) {
-		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(h.store.ListSecurityConfigs())}, nil
+		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(h.store.ListSecurityConfigurations())}, nil
 	})
 }

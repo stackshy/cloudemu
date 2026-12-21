@@ -3,32 +3,36 @@
 
 AWS's `emr` service · portable interface `driver.EMR` · [AWS index](./README.md)
 
-## Operations (22)
+## Operations (26)
 
 | Operation | Description |
 | --- | --- |
 | `AddInstanceGroups` |  |
-| `AddSteps` |  |
+| `AddJobFlowSteps` |  |
 | `AddTags` |  |
 | `CancelSteps` |  |
-| `CreateSecurityConfig` |  |
-| `DeleteSecurityConfig` |  |
+| `CreateSecurityConfiguration` |  |
+| `DeleteSecurityConfiguration` |  |
 | `DescribeCluster` |  |
-| `DescribeSecurityConfig` |  |
+| `DescribeSecurityConfiguration` |  |
 | `DescribeStep` |  |
-| `GetAutoTermination` |  |
+| `GetAutoTerminationPolicy` |  |
 | `ListBootstrapActions` |  |
 | `ListClusters` |  |
 | `ListInstanceGroups` |  |
 | `ListInstances` |  |
-| `ListSecurityConfigs` |  |
+| `ListSecurityConfigurations` |  |
 | `ListSteps` |  |
 | `ModifyInstanceGroups` |  |
+| `PutAutoTerminationPolicy` |  |
+| `RemoveAutoTerminationPolicy` |  |
 | `RemoveTags` |  |
 | `RunJobFlow` |  |
-| `SetAutoTermination` |  |
-| `SetClusterFlag` |  |
-| `Terminate` |  |
+| `SetKeepJobFlowAliveWhenNoSteps` |  |
+| `SetTerminationProtection` |  |
+| `SetUnhealthyNodeReplacement` |  |
+| `SetVisibleToAllUsers` |  |
+| `TerminateJobFlows` |  |
 
 ## Not in scope
 

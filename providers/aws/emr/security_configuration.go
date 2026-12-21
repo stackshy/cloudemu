@@ -7,9 +7,9 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
-// CreateSecurityConfig stores a new security configuration. A duplicate name or
+// CreateSecurityConfiguration stores a new security configuration. A duplicate name or
 // missing name/body is rejected with the InvalidRequestException EMR returns.
-func (s *Mock) CreateSecurityConfig(name, config string) (time.Time, error) {
+func (s *Mock) CreateSecurityConfiguration(name, config string) (time.Time, error) {
 	if name == "" {
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration name is required.")
 	}
@@ -31,8 +31,8 @@ func (s *Mock) CreateSecurityConfig(name, config string) (time.Time, error) {
 	return now, nil
 }
 
-// DescribeSecurityConfig returns a security configuration by name.
-func (s *Mock) DescribeSecurityConfig(name string) (*driver.SecurityConfig, error) {
+// DescribeSecurityConfiguration returns a security configuration by name.
+func (s *Mock) DescribeSecurityConfiguration(name string) (*driver.SecurityConfig, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -46,8 +46,8 @@ func (s *Mock) DescribeSecurityConfig(name string) (*driver.SecurityConfig, erro
 	return &out, nil
 }
 
-// DeleteSecurityConfig removes a security configuration by name.
-func (s *Mock) DeleteSecurityConfig(name string) error {
+// DeleteSecurityConfiguration removes a security configuration by name.
+func (s *Mock) DeleteSecurityConfiguration(name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -68,8 +68,8 @@ func (s *Mock) DeleteSecurityConfig(name string) error {
 	return nil
 }
 
-// ListSecurityConfigs returns configuration summaries newest-first.
-func (s *Mock) ListSecurityConfigs() []driver.SecurityConfigurationSummary {
+// ListSecurityConfigurations returns configuration summaries newest-first.
+func (s *Mock) ListSecurityConfigurations() []driver.SecurityConfigurationSummary {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 

@@ -18,4 +18,3 @@ type stepFilter = driver.StepFilter
 type instanceFilter = driver.InstanceFilter
 type cancelStepsInfoWire = driver.CancelStepsInfo
 type securityConfigurationSummaryWire = driver.SecurityConfigurationSummary
-type ClusterFlags = driver.ClusterFlags

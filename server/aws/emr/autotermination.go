@@ -20,7 +20,7 @@ type getAutoTerminationPolicyOutput struct {
 
 func (h *Handler) getAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		p, err := h.store.GetAutoTermination(deref(in.ClusterID))
+		p, err := h.store.GetAutoTerminationPolicy(deref(in.ClusterID))
 		if err != nil {
 			return nil, err
 		}
@@ -35,17 +35,12 @@ func (h *Handler) getAutoTerminationPolicy(w http.ResponseWriter, r *http.Reques
 
 func (h *Handler) putAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *putAutoTerminationPolicyInput) (any, error) {
-		if in.AutoTerminationPolicy == nil {
-			return nil, validationErrorf("1 validation error detected: Value null at 'autoTerminationPolicy' " +
-				"failed to satisfy constraint: Member must not be null")
-		}
-
-		return struct{}{}, h.store.SetAutoTermination(deref(in.ClusterID), in.AutoTerminationPolicy)
+		return struct{}{}, h.store.PutAutoTerminationPolicy(deref(in.ClusterID), in.AutoTerminationPolicy)
 	})
 }
 
 func (h *Handler) removeAutoTerminationPolicy(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *clusterIDInput) (any, error) {
-		return struct{}{}, h.store.SetAutoTermination(deref(in.ClusterID), nil)
+		return struct{}{}, h.store.RemoveAutoTerminationPolicy(deref(in.ClusterID))
 	})
 }
