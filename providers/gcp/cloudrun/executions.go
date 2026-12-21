@@ -26,6 +26,10 @@ func applyOverrides(base []driver.Container, opts *driver.RunOptions) ([]driver.
 		return nil, cerrors.New(cerrors.InvalidArgument, "overrides.taskCount must not be negative")
 	}
 
+	if opts.TaskCount > maxTaskCount {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "overrides.taskCount must be at most %d", maxTaskCount)
+	}
+
 	out := cloneContainers(base)
 
 	for i := range opts.ContainerOverrides {

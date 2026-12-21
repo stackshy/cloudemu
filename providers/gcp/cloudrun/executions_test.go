@@ -127,6 +127,7 @@ func TestRunJobWithOptions(t *testing.T) {
 
 	bad := []driver.RunOptions{
 		{TaskCount: -1},
+		{TaskCount: maxTaskCount + 1},
 		{ContainerOverrides: []driver.ContainerOverride{{Name: "ghost"}}},
 	}
 	for _, o := range bad {
@@ -146,6 +147,7 @@ func TestValidationRejectsBadInput(t *testing.T) {
 		{Name: "9lives", Containers: ok},
 		{Name: "trail-", Containers: ok},
 		{Name: "j", Containers: ok, TaskCount: -1},
+		{Name: "j", Containers: ok, TaskCount: maxTaskCount + 1},
 		{Name: "j", Containers: ok, Parallelism: -1},
 		{Name: "j"},
 		{Name: "j", Containers: []driver.Container{{Name: "x"}}},

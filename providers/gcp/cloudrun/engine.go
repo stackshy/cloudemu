@@ -107,11 +107,12 @@ func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, contain
 		return
 	}
 
-	tasks := make([]driver.Task, 0, exec.TaskCount)
+	count := boundedTaskCount(exec.TaskCount)
+	tasks := make([]driver.Task, 0, count)
 	succeeded := 0
 	failMsg := ""
 
-	for idx := 0; idx < exec.TaskCount; idx++ {
+	for idx := 0; idx < count; idx++ {
 		task, msg := m.runTask(ctx, exec, containers, idx)
 		tasks = append(tasks, task)
 
@@ -290,7 +291,9 @@ func markSynthetic(exec *driver.Execution) {
 // buildTasks materializes count identical succeeded tasks for the no-engine
 // synthetic path, where there are no observed container statuses to aggregate.
 func buildTasks(count int, state string, exitCode int, cstats []driver.ContainerStatus) []driver.Task {
+	count = boundedTaskCount(count)
 	tasks := make([]driver.Task, 0, count)
+
 	for i := 0; i < count; i++ {
 		tasks = append(tasks, driver.Task{
 			Index:      i,
