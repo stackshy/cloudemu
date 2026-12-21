@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -337,6 +338,56 @@ func assertDescribed(t *testing.T, r *registry, digest string, size int64) {
 	if got := aws.ToInt64(desc.ImageDetails[0].ImageSizeInBytes); got != size {
 		t.Fatalf("imageSizeInBytes = %d, want %d", got, size)
 	}
+}
+
+// TestRegistryV2ManifestAcceptNegotiation checks GET and HEAD honour Accept.
+func TestRegistryV2ManifestAcceptNegotiation(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "team/app", "")
+
+	layer := []byte("layer")
+	config := []byte(`{"architecture":"amd64","os":"linux"}`)
+	layerDigest := r.pushMonolithic(t, "team/app", layer)
+	configDigest := r.pushMonolithic(t, "team/app", config)
+	manifest := imageManifest(configDigest, len(config), map[string]int{layerDigest: len(layer)})
+
+	put := putManifest(t, r, "team/app", "v1", manifest, ociManifestType)
+	wantStatus(t, "PUT manifest", put, http.StatusCreated)
+
+	accepted := []string{
+		"",
+		ociManifestType,
+		ociManifestType + ";q=0.9",
+		"application/*",
+		"*/*",
+		"application/vnd.docker.distribution.manifest.v2+json, " + ociManifestType,
+	}
+
+	for _, accept := range accepted {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "GET Accept "+strconv.Quote(accept), get, http.StatusOK)
+
+		if get.header.Get("Content-Type") != ociManifestType || !bytes.Equal(get.body, manifest) {
+			t.Fatalf("GET Accept %q: Content-Type %q, body %s", accept, get.header.Get("Content-Type"), get.body)
+		}
+	}
+
+	rejected := []string{
+		"application/vnd.docker.distribution.manifest.v2+json",
+		"application/vnd.docker.distribution.manifest.v1+prettyjws",
+		"application/vnd.docker.distribution.manifest.v1+json, application/vnd.docker.distribution.manifest.v1+prettyjws",
+		ociManifestType + ";q=0",
+		"text/html",
+	}
+
+	for _, accept := range rejected {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantOCIError(t, "GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")
+	}
+
+	head := r.do(t, http.MethodHead, "/v2/team/app/manifests/v1", nil,
+		map[string]string{"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
+	wantStatus(t, "HEAD unacceptable Accept", head, http.StatusNotFound)
 }
 
 // TestRegistryV2DeleteManifest deletes an image by digest over v2.
