@@ -9,12 +9,15 @@ func TestPendingModifiedValuesIsEmpty(t *testing.T) {
 	}
 
 	b := true
+	ret := 7
+	retZero := 0
 	nonEmpty := []PendingModifiedValues{
 		{InstanceClass: "db.t3.large"},
 		{AllocatedStorage: 50},
 		{EngineVersion: "8.0.36"},
 		{MasterUserPassword: MaskedPassword},
-		{BackupRetentionPeriod: 7},
+		{BackupRetentionPeriod: &ret},
+		{BackupRetentionPeriod: &retZero},
 		{MultiAZ: &b},
 		{Iops: 3000},
 		{StorageType: "gp3"},

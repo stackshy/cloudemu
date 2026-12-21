@@ -296,8 +296,11 @@ type ModifyInstanceInput struct {
 	RestrictOutboundNetworkAccess string
 	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
 	// nil means "no change". NewInstanceID renames the instance (and its ARN).
-	NewInstanceID              string
-	BackupRetentionPeriod      int
+	NewInstanceID         string
+	BackupRetentionPeriod int
+	// BackupRetentionPeriodSet distinguishes an explicit 0 (disable automated
+	// backups) from an omitted BackupRetentionPeriod on ModifyInstance.
+	BackupRetentionPeriodSet   bool
 	PreferredBackupWindow      string
 	PreferredMaintenanceWindow string
 	StorageType                string
@@ -426,7 +429,7 @@ type PendingModifiedValues struct {
 	// MasterUserPassword is always MaskedPassword ("****") when a password
 	// change is pending; the plaintext is never echoed.
 	MasterUserPassword    string
-	BackupRetentionPeriod int
+	BackupRetentionPeriod *int
 	MultiAZ               *bool
 	Iops                  int
 	StorageType           string
@@ -436,7 +439,7 @@ type PendingModifiedValues struct {
 // a nil PendingModifiedValues (which reads as absent) instead of an empty one.
 func (p *PendingModifiedValues) IsEmpty() bool {
 	return p.InstanceClass == "" && p.AllocatedStorage == 0 && p.EngineVersion == "" &&
-		p.MasterUserPassword == "" && p.BackupRetentionPeriod == 0 && p.MultiAZ == nil &&
+		p.MasterUserPassword == "" && p.BackupRetentionPeriod == nil && p.MultiAZ == nil &&
 		p.Iops == 0 && p.StorageType == ""
 }
 

@@ -20,9 +20,13 @@ const (
 	minMaintenanceWindowMinutes = 30
 	maintWindowParts            = 2
 	maintEndpointParts          = 3
+	backupTimeParts             = 2
 	maintTimeFieldWidth         = 2
 	maxHour                     = 23
 	maxMinute                   = 59
+	slotStepMinutes             = 30
+	slotsPerDay                 = minutesPerDay / slotStepMinutes
+	prevWeekOffset              = -1
 
 	maintActionCACertRotation = "ca-certificate-rotation"
 	maintActionDBUpgrade      = "db-upgrade"
@@ -55,6 +59,11 @@ const (
 var _ rdsdriver.PendingMaintenanceActions = (*Mock)(nil)
 
 type maintenanceWindow struct {
+	startMin int
+	durMin   int
+}
+
+type backupWindow struct {
 	startMin int
 	durMin   int
 }
@@ -140,31 +149,49 @@ func parseMaintenanceEndpoint(part string) (int, error) {
 	return day*minutesPerDay + hour*minutesPerHour + minute, nil
 }
 
-func parseMaintenanceWindow(spec string) (maintenanceWindow, error) {
+func parseWindowRange(
+	spec, paramName, formatHint string, periodMin int, parseEndpoint func(string) (int, error),
+) (startMin, durMin int, err error) {
 	parts := strings.Split(spec, "-")
 	if len(parts) != maintWindowParts {
-		return maintenanceWindow{}, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid PreferredMaintenanceWindow %q: expected ddd:hh24:mi-ddd:hh24:mi", spec)
+		return 0, 0, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid %s %q: expected %s", paramName, spec, formatHint)
 	}
 
-	startMin, err := parseMaintenanceEndpoint(parts[0])
+	startMin, err = parseEndpoint(parts[0])
 	if err != nil {
-		return maintenanceWindow{}, err
+		return 0, 0, err
 	}
 
-	endMin, err := parseMaintenanceEndpoint(parts[1])
+	endMin, err := parseEndpoint(parts[1])
 	if err != nil {
-		return maintenanceWindow{}, err
+		return 0, 0, err
 	}
 
-	durMin := (endMin - startMin + minutesPerWeek) % minutesPerWeek
+	durMin = (endMin - startMin + periodMin) % periodMin
 	if durMin < minMaintenanceWindowMinutes {
-		return maintenanceWindow{}, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid PreferredMaintenanceWindow %q: duration must be at least %d minutes",
-			spec, minMaintenanceWindowMinutes)
+		return 0, 0, cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid %s %q: duration must be at least %d minutes",
+			paramName, spec, minMaintenanceWindowMinutes)
+	}
+
+	return startMin, durMin, nil
+}
+
+func parseMaintenanceWindow(spec string) (maintenanceWindow, error) {
+	startMin, durMin, err := parseWindowRange(
+		spec, "PreferredMaintenanceWindow", "ddd:hh24:mi-ddd:hh24:mi",
+		minutesPerWeek, parseMaintenanceEndpoint,
+	)
+	if err != nil {
+		return maintenanceWindow{}, err
 	}
 
 	return maintenanceWindow{startMin: startMin, durMin: durMin}, nil
+}
+
+func normalizeMaintenanceWindow(spec string) string {
+	return strings.ToLower(spec)
 }
 
 func validateMaintenanceWindow(spec string) error {
@@ -177,8 +204,203 @@ func validateMaintenanceWindow(spec string) error {
 	return err
 }
 
+func parseBackupClock(part string) (int, error) {
+	fields := strings.Split(part, ":")
+	if len(fields) != backupTimeParts {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "invalid backup window endpoint %q", part)
+	}
+
+	hour, minute, err := parseClockHM(fields[0], fields[1])
+	if err != nil {
+		return 0, err
+	}
+
+	return hour*minutesPerHour + minute, nil
+}
+
+func parseBackupWindow(spec string) (backupWindow, error) {
+	startMin, durMin, err := parseWindowRange(
+		spec, "PreferredBackupWindow", "hh24:mi-hh24:mi",
+		minutesPerDay, parseBackupClock,
+	)
+	if err != nil {
+		return backupWindow{}, err
+	}
+
+	return backupWindow{startMin: startMin, durMin: durMin}, nil
+}
+
+func validateBackupWindow(spec string) error {
+	if spec == "" {
+		return nil
+	}
+
+	_, err := parseBackupWindow(spec)
+
+	return err
+}
+
+func intervalsOverlap(a1, a2, b1, b2 int) bool {
+	return a1 < b2 && b1 < a2
+}
+
+func windowsOverlap(backupSpec, maintSpec string) bool {
+	if backupSpec == "" || maintSpec == "" {
+		return false
+	}
+
+	bw, err := parseBackupWindow(backupSpec)
+	if err != nil {
+		return false
+	}
+
+	mw, err := parseMaintenanceWindow(maintSpec)
+	if err != nil {
+		return false
+	}
+
+	mStart, mEnd := mw.startMin, mw.startMin+mw.durMin
+	shifts := []int{prevWeekOffset * minutesPerWeek, 0, minutesPerWeek}
+
+	for day := range daysPerWeek {
+		bStart := day*minutesPerDay + bw.startMin
+		bEnd := bStart + bw.durMin
+
+		for _, shift := range shifts {
+			if intervalsOverlap(bStart+shift, bEnd+shift, mStart, mEnd) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func validateWindowsNoOverlap(backupSpec, maintSpec string) error {
+	if windowsOverlap(backupSpec, maintSpec) {
+		return rdsdriver.NewParameterCombinationError(
+			"The automated backup window cannot overlap the maintenance window.",
+		)
+	}
+
+	return nil
+}
+
+func validateWindowPair(backupWindow, maintWindow string, checkOverlap bool) error {
+	if err := validateMaintenanceWindow(maintWindow); err != nil {
+		return err
+	}
+
+	if err := validateBackupWindow(backupWindow); err != nil {
+		return err
+	}
+
+	if checkOverlap && backupWindow != "" && maintWindow != "" {
+		return validateWindowsNoOverlap(backupWindow, maintWindow)
+	}
+
+	return nil
+}
+
+func validateModifyWindows(curBackup, curMaint, reqBackup, reqMaint string) error {
+	if err := validateWindowPair(reqBackup, reqMaint, false); err != nil {
+		return err
+	}
+
+	if reqBackup == "" && reqMaint == "" {
+		return nil
+	}
+
+	effBackup := curBackup
+	if reqBackup != "" {
+		effBackup = reqBackup
+	}
+
+	effMaint := curMaint
+	if reqMaint != "" {
+		effMaint = strings.ToLower(reqMaint)
+	}
+
+	return validateWindowsNoOverlap(effBackup, effMaint)
+}
+
+func formatBackupSlot(startMin int) string {
+	endMin := (startMin + slotStepMinutes) % minutesPerDay
+
+	return formatClockHM(startMin) + "-" + formatClockHM(endMin)
+}
+
+func formatClockHM(totalMin int) string {
+	h := (totalMin / minutesPerHour) % hoursPerDay
+	mi := totalMin % minutesPerHour
+
+	return twoDigit(h) + ":" + twoDigit(mi)
+}
+
+func twoDigit(v int) string {
+	const decimalBase = 10
+	if v < decimalBase {
+		return "0" + strconv.Itoa(v)
+	}
+
+	return strconv.Itoa(v)
+}
+
+func pickNonOverlappingBackupWindow(maintSpec string) string {
+	if !windowsOverlap(defaultBackupWindow, maintSpec) {
+		return defaultBackupWindow
+	}
+
+	for slot := range slotsPerDay {
+		cand := formatBackupSlot(slot * slotStepMinutes)
+		if !windowsOverlap(cand, maintSpec) {
+			return cand
+		}
+	}
+
+	return defaultBackupWindow
+}
+
+func pickNonOverlappingMaintWindow(backupSpec string) string {
+	if !windowsOverlap(backupSpec, defaultMaintenanceWindow) {
+		return defaultMaintenanceWindow
+	}
+
+	for slot := range slotsPerDay {
+		daySlot := formatBackupSlot(slot * slotStepMinutes)
+		start, end, _ := strings.Cut(daySlot, "-")
+		cand := "sun:" + start + "-sun:" + end
+
+		if !windowsOverlap(backupSpec, cand) {
+			return cand
+		}
+	}
+
+	return defaultMaintenanceWindow
+}
+
+func resolveCreateWindows(backupSpec, maintSpec string) (backupOut, maintOut string) {
+	maintOut = strings.ToLower(maintSpec)
+	backupOut = backupSpec
+
+	if backupOut == "" && maintOut == "" {
+		return defaultBackupWindow, defaultMaintenanceWindow
+	}
+
+	if backupOut != "" && maintOut != "" {
+		return backupOut, maintOut
+	}
+
+	if backupOut == "" {
+		return pickNonOverlappingBackupWindow(maintOut), maintOut
+	}
+
+	return backupOut, pickNonOverlappingMaintWindow(backupOut)
+}
+
 // nextMaintenanceStart returns the UTC start timestamp of the next occurrence
-// of spec strictly after after.
+// of spec strictly after after, or after itself when after falls inside an
+// occurrence with at least 30 minutes remaining before the window ends.
 func nextMaintenanceStart(spec string, after time.Time) time.Time {
 	win, err := parseMaintenanceWindow(spec)
 	if err != nil {
@@ -187,6 +409,15 @@ func nextMaintenanceStart(spec string, after time.Time) time.Time {
 
 	u := after.UTC()
 	weekStart := time.Date(u.Year(), u.Month(), u.Day()-int(u.Weekday()), 0, 0, 0, 0, time.UTC)
+
+	for _, weekOffset := range []int{prevWeekOffset, 0} {
+		occStart := weekStart.Add(time.Duration(weekOffset*minutesPerWeek+win.startMin) * time.Minute)
+		occEnd := occStart.Add(time.Duration(win.durMin) * time.Minute)
+
+		if !u.Before(occStart) && occEnd.Sub(u) >= minMaintenanceWindowMinutes*time.Minute {
+			return u
+		}
+	}
 
 	cand := weekStart.Add(time.Duration(win.startMin) * time.Minute)
 	if !cand.After(u) {
@@ -208,6 +439,11 @@ func mergeInstancePendingModifiedValues(
 		if existing.MultiAZ != nil {
 			v := *existing.MultiAZ
 			p.MultiAZ = &v
+		}
+
+		if existing.BackupRetentionPeriod != nil {
+			v := *existing.BackupRetentionPeriod
+			p.BackupRetentionPeriod = &v
 		}
 	}
 
@@ -235,10 +471,14 @@ func mergePendingStrings(
 	if input.StorageType != "" {
 		p.StorageType = pendingStr(inst.StorageType, input.StorageType)
 	}
+}
 
-	if input.MasterUserPassword != "" {
-		p.MasterUserPassword = rdsdriver.MaskedPassword
-	}
+func isZeroBoundaryBackupChange(cur, req int) bool {
+	return (cur == 0) != (req == 0)
+}
+
+func hasBackupRetention(input *rdsdriver.ModifyInstanceInput) bool {
+	return input.BackupRetentionPeriodSet || input.BackupRetentionPeriod > 0
 }
 
 func mergePendingNumsAndBool(
@@ -248,8 +488,13 @@ func mergePendingNumsAndBool(
 		p.AllocatedStorage = pendingInt(inst.AllocatedStorage, input.AllocatedStorage)
 	}
 
-	if input.BackupRetentionPeriod > 0 {
-		p.BackupRetentionPeriod = pendingInt(inst.BackupRetentionPeriod, input.BackupRetentionPeriod)
+	if hasBackupRetention(input) {
+		if isZeroBoundaryBackupChange(inst.BackupRetentionPeriod, input.BackupRetentionPeriod) {
+			v := input.BackupRetentionPeriod
+			p.BackupRetentionPeriod = &v
+		} else {
+			p.BackupRetentionPeriod = nil
+		}
 	}
 
 	if input.MultiAZ != nil {
@@ -299,6 +544,11 @@ func clonePendingModifiedValues(p *rdsdriver.PendingModifiedValues) *rdsdriver.P
 		cp.MultiAZ = &v
 	}
 
+	if p.BackupRetentionPeriod != nil {
+		v := *p.BackupRetentionPeriod
+		cp.BackupRetentionPeriod = &v
+	}
+
 	return &cp
 }
 
@@ -341,7 +591,6 @@ func (m *Mock) schedulePendingModLocked(
 
 func (m *Mock) clearPendingModScheduleLocked(arn string) {
 	delete(m.pendingModSchedule, arn)
-	delete(m.pendingPasswords, arn)
 }
 
 func (m *Mock) clearPendingMaintenanceLocked(arn string) {
@@ -353,45 +602,51 @@ func (m *Mock) clearPendingResourceLocked(arn string) {
 	m.clearPendingMaintenanceLocked(arn)
 }
 
-func (m *Mock) applyPendingInstanceLocked(ctx context.Context, inst *rdsdriver.Instance) error {
+func applyPendingInstanceInMemory(inst *rdsdriver.Instance) {
 	pmv := inst.PendingModifiedValues
 	if pmv == nil {
-		m.clearPendingModScheduleLocked(inst.ARN)
-		return nil
-	}
-
-	before := *inst
-	pw := m.pendingPasswords[inst.ARN]
-
-	if err := m.rotateEnginePassword(ctx, inst, pw); err != nil {
-		return err
+		return
 	}
 
 	input := pendingToModifyInput(pmv)
 	applyDeferrableMods(inst, &input)
 	inst.PendingModifiedValues = nil
+}
+
+func (m *Mock) applyPendingInstanceLocked(ctx context.Context, inst *rdsdriver.Instance) bool {
+	if inst.PendingModifiedValues == nil {
+		m.clearPendingModScheduleLocked(inst.ARN)
+		return false
+	}
+
+	before := *inst
+	applyPendingInstanceInMemory(inst)
 
 	m.instances.Set(inst.ID, *inst)
 	m.clearPendingModScheduleLocked(inst.ARN)
 
-	eventIn := input
-	eventIn.ApplyImmediately = true
-	eventIn.MasterUserPassword = pw
+	eventIn := rdsdriver.ModifyInstanceInput{ApplyImmediately: true}
 	m.recordModifyEvents(ctx, &before, inst, &eventIn)
 
-	return nil
+	return true
 }
 
 func pendingToModifyInput(pmv *rdsdriver.PendingModifiedValues) rdsdriver.ModifyInstanceInput {
-	return rdsdriver.ModifyInstanceInput{
-		InstanceClass:         pmv.InstanceClass,
-		AllocatedStorage:      pmv.AllocatedStorage,
-		EngineVersion:         pmv.EngineVersion,
-		BackupRetentionPeriod: pmv.BackupRetentionPeriod,
-		MultiAZ:               pmv.MultiAZ,
-		Iops:                  pmv.Iops,
-		StorageType:           pmv.StorageType,
+	in := rdsdriver.ModifyInstanceInput{
+		InstanceClass:    pmv.InstanceClass,
+		AllocatedStorage: pmv.AllocatedStorage,
+		EngineVersion:    pmv.EngineVersion,
+		MultiAZ:          pmv.MultiAZ,
+		Iops:             pmv.Iops,
+		StorageType:      pmv.StorageType,
 	}
+
+	if pmv.BackupRetentionPeriod != nil {
+		in.BackupRetentionPeriod = *pmv.BackupRetentionPeriod
+		in.BackupRetentionPeriodSet = true
+	}
+
+	return in
 }
 
 func (m *Mock) applyPendingClusterLocked(cluster *rdsdriver.Cluster) {
@@ -504,7 +759,7 @@ func (m *Mock) applyOneDueModLocked(ctx context.Context, entry *pendingModEntry)
 			return false
 		}
 
-		return m.applyPendingInstanceLocked(ctx, &inst) == nil
+		return m.applyPendingInstanceLocked(ctx, &inst)
 	case maintKindCluster:
 		cl, ok := m.clusters.Get(entry.ResourceID)
 		if !ok {
@@ -646,6 +901,14 @@ func toDriverPendingAction(entry *pendingMaintenanceEntry) rdsdriver.PendingMain
 	return out
 }
 
+func defaultMaintApplyAt(autoAfter, forcedApply time.Time) time.Time {
+	if !autoAfter.IsZero() {
+		return autoAfter.UTC()
+	}
+
+	return forcedApply.UTC()
+}
+
 // ScheduleMaintenanceAction queues an AWS-scheduled pending maintenance action
 // on an existing DB instance or DB cluster (provider library hook for testing
 // DescribePendingMaintenanceActions and ApplyPendingMaintenanceAction).
@@ -668,18 +931,13 @@ func (m *Mock) ScheduleMaintenanceAction(
 		return err
 	}
 
-	applyAt := autoAppliedAfter.UTC()
-	if applyAt.IsZero() && !forcedApply.IsZero() {
-		applyAt = forcedApply.UTC()
-	}
-
 	m.pendingMaint[resourceARN] = &pendingMaintenanceEntry{
 		ResourceARN: resourceARN,
 		ResourceID:  id,
 		Kind:        kind,
 		Action:      action,
 		Description: description,
-		ApplyAt:     applyAt,
+		ApplyAt:     defaultMaintApplyAt(autoAppliedAfter, forcedApply),
 		AutoAfter:   autoAppliedAfter.UTC(),
 		ForcedApply: forcedApply.UTC(),
 	}
@@ -845,7 +1103,7 @@ func (m *Mock) executeOptInLocked(
 		entry.ApplyAt = nextMaintenanceStart(window, now)
 	case optInUndo:
 		entry.OptInStatus = ""
-		entry.ApplyAt = entry.AutoAfter
+		entry.ApplyAt = defaultMaintApplyAt(entry.AutoAfter, entry.ForcedApply)
 	}
 
 	return &rdsdriver.ResourcePendingMaintenanceActions{

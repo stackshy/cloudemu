@@ -240,10 +240,10 @@ func TestPendingModificationsMergeRescheduleCancelAndPassword(t *testing.T) {
 
 	assertEqual(t, "db.t3.large", out.PendingModifiedValues.InstanceClass)
 	assertEqual(t, 50, out.PendingModifiedValues.AllocatedStorage)
-	assertEqual(t, rdsdriver.MaskedPassword, out.PendingModifiedValues.MasterUserPassword)
-	assertEqual(t, "old-password", m.rootPasswords["merge-db"])
+	assertEqual(t, "", out.PendingModifiedValues.MasterUserPassword)
+	assertEqual(t, "new-password", m.rootPasswords["merge-db"])
 
-	// Rescheduled to 04:30 UTC: Tick at 04:30 UTC applies all pending changes + rotates password.
+	// Rescheduled to 04:30 UTC: Tick at 04:30 UTC applies all pending changes.
 	fc.Advance(30 * time.Minute)
 	m.Tick(fc.Now())
 
@@ -851,4 +851,359 @@ func TestScheduleMaintenanceActionErrorsAndSnapshot(t *testing.T) {
 	if detail.ForcedApplyDate == nil || !detail.ForcedApplyDate.Equal(forced) {
 		t.Fatalf("restored ForcedApplyDate = %v, want %v", detail.ForcedApplyDate, forced)
 	}
+}
+
+func TestReviewRound4Regressions(t *testing.T) {
+	t.Run("point1_failed_rename_apply_immediately_changes_nothing", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "db1", Engine: "mysql", InstanceClass: "db.t3.micro", AllocatedStorage: 20, MasterUserPassword: "old",
+		})
+		requireNoError(t, err)
+		_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "existing", Engine: "mysql", InstanceClass: "db.t3.micro", AllocatedStorage: 20,
+		})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{InstanceClass: "db.t3.large"})
+		requireNoError(t, err)
+
+		evBefore, _, err := m.DescribeEvents(ctx, rdsdriver.DescribeEventsInput{SourceType: "db-instance", SourceIdentifier: "db1"})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "db1", rdsdriver.ModifyInstanceInput{
+			NewInstanceID:      "existing",
+			AllocatedStorage:   50,
+			MasterUserPassword: "new",
+			ApplyImmediately:   true,
+		})
+		if !cerrors.IsAlreadyExists(err) {
+			t.Fatalf("want AlreadyExists, got %v", err)
+		}
+
+		got := describeOne(t, m, "db1")
+		assertEqual(t, "db.t3.micro", got.InstanceClass)
+		assertEqual(t, 20, got.AllocatedStorage)
+		if got.PendingModifiedValues == nil || got.PendingModifiedValues.InstanceClass != "db.t3.large" {
+			t.Fatalf("pending values mutated on failed modify: %+v", got.PendingModifiedValues)
+		}
+		if m.pendingModSchedule[got.ARN] == nil {
+			t.Fatal("pendingModSchedule cleared on failed modify")
+		}
+		assertEqual(t, "old", m.rootPasswords["db1"])
+
+		evAfter, _, err := m.DescribeEvents(ctx, rdsdriver.DescribeEventsInput{SourceType: "db-instance", SourceIdentifier: "db1"})
+		requireNoError(t, err)
+		assertEqual(t, len(evBefore), len(evAfter))
+	})
+
+	t.Run("point2_master_password_rotates_immediately", func(t *testing.T) {
+		eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+		m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "pg", Engine: "postgres", MasterUsername: "admin", MasterUserPassword: "old",
+			InstanceClass: "db.t3.micro",
+		})
+		requireNoError(t, err)
+
+		out, err := m.ModifyInstance(ctx, "pg", rdsdriver.ModifyInstanceInput{
+			MasterUserPassword: "new",
+			InstanceClass:      "db.t3.large",
+			ApplyImmediately:   false,
+		})
+		requireNoError(t, err)
+		assertEqual(t, "new", m.rootPasswords["pg"])
+
+		last := lastProvision(t, eng, "pg")
+		if last.Password != "new" {
+			t.Fatalf("expected immediate engine password rotation, got %q", last.Password)
+		}
+		if out.PendingModifiedValues == nil || out.PendingModifiedValues.MasterUserPassword != "" {
+			t.Fatalf("MasterUserPassword should not remain in PendingModifiedValues: %+v", out.PendingModifiedValues)
+		}
+		assertEqual(t, "db.t3.large", out.PendingModifiedValues.InstanceClass)
+	})
+
+	t.Run("point3_backup_retention_nonzero_to_nonzero_applies_now", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "ret-db", Engine: "mysql", BackupRetentionPeriod: 7,
+		})
+		requireNoError(t, err)
+
+		out, err := m.ModifyInstance(ctx, "ret-db", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod: 14,
+			ApplyImmediately:      false,
+		})
+		requireNoError(t, err)
+		assertEqual(t, 14, out.BackupRetentionPeriod)
+		if out.PendingModifiedValues != nil {
+			t.Fatalf("expected nil PendingModifiedValues for 7->14, got %+v", out.PendingModifiedValues)
+		}
+		assertEqual(t, 0, len(m.pendingModSchedule))
+
+		// 7 -> 0 with ApplyImmediately=false defers to maintenance window, then applies on Tick.
+		ret0, err := m.ModifyInstance(ctx, "ret-db", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod:    0,
+			BackupRetentionPeriodSet: true,
+			ApplyImmediately:         false,
+		})
+		requireNoError(t, err)
+		assertEqual(t, 14, ret0.BackupRetentionPeriod)
+		if ret0.PendingModifiedValues == nil || ret0.PendingModifiedValues.BackupRetentionPeriod == nil ||
+			*ret0.PendingModifiedValues.BackupRetentionPeriod != 0 {
+			t.Fatalf("expected pending BackupRetentionPeriod=0, got %+v", ret0.PendingModifiedValues)
+		}
+		assertEqual(t, 1, len(m.pendingModSchedule))
+
+		m.applyDueMaintenance(time.Date(2025, 1, 5, 5, 0, 0, 0, time.UTC))
+		assertEqual(t, 0, describeOne(t, m, "ret-db").BackupRetentionPeriod)
+
+		// 0 -> 5 with ApplyImmediately=false defers to maintenance window.
+		ret5, err := m.ModifyInstance(ctx, "ret-db", rdsdriver.ModifyInstanceInput{
+			BackupRetentionPeriod: 5,
+			ApplyImmediately:      false,
+		})
+		requireNoError(t, err)
+		assertEqual(t, 0, ret5.BackupRetentionPeriod)
+		if ret5.PendingModifiedValues == nil || ret5.PendingModifiedValues.BackupRetentionPeriod == nil ||
+			*ret5.PendingModifiedValues.BackupRetentionPeriod != 5 {
+			t.Fatalf("expected pending BackupRetentionPeriod=5, got %+v", ret5.PendingModifiedValues)
+		}
+	})
+
+	t.Run("point4_current_window_with_30min_left_schedules_now", func(t *testing.T) {
+		// Sun 05:15 UTC inside sun:05:00-sun:06:00 (45m remaining >= 30m).
+		m, fc := maintenanceRig(time.Date(2025, 1, 5, 5, 15, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "win-db", Engine: "mysql", InstanceClass: "db.t3.micro",
+			PreferredMaintenanceWindow: "sun:05:00-sun:06:00",
+		})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "win-db", rdsdriver.ModifyInstanceInput{
+			InstanceClass: "db.t3.large",
+		})
+		requireNoError(t, err)
+
+		if !m.Tick(fc.Now()) {
+			t.Fatal("expected Tick inside current window with >=30m left to apply pending change")
+		}
+		assertEqual(t, "db.t3.large", describeOne(t, m, "win-db").InstanceClass)
+
+		// Move window on an instance that already has a pending modification so it covers now with >=30m left.
+		fc.Set(time.Date(2025, 1, 8, 10, 15, 0, 0, time.UTC)) // Wed 10:15 UTC
+		_, err = m.ModifyInstance(ctx, "win-db", rdsdriver.ModifyInstanceInput{
+			AllocatedStorage: 80,
+		})
+		requireNoError(t, err)
+		_, err = m.ModifyInstance(ctx, "win-db", rdsdriver.ModifyInstanceInput{
+			PreferredMaintenanceWindow: "wed:10:00-wed:11:00",
+		})
+		requireNoError(t, err)
+
+		if !m.Tick(fc.Now()) {
+			t.Fatal("expected Tick after moving window to include now with >=30m left to apply")
+		}
+		assertEqual(t, 80, describeOne(t, m, "win-db").AllocatedStorage)
+
+		// With only 29m left (10:31 in 10:00-11:00), must wait for next week.
+		fc.Set(time.Date(2025, 1, 8, 10, 31, 0, 0, time.UTC))
+		_, err = m.ModifyInstance(ctx, "win-db", rdsdriver.ModifyInstanceInput{
+			AllocatedStorage: 100,
+		})
+		requireNoError(t, err)
+		if m.Tick(fc.Now()) {
+			t.Fatal("expected Tick with <30m left in window NOT to apply")
+		}
+		assertEqual(t, 80, describeOne(t, m, "win-db").AllocatedStorage)
+
+		// Exact 30m boundary and week-wrap: sat:23:30-sun:00:30 at Sun 00:00 UTC applies immediately.
+		fc.Set(time.Date(2025, 1, 5, 0, 0, 0, 0, time.UTC))
+		_, err = m.ModifyInstance(ctx, "win-db", rdsdriver.ModifyInstanceInput{
+			PreferredMaintenanceWindow: "sat:23:30-sun:00:30",
+		})
+		requireNoError(t, err)
+		if !m.Tick(fc.Now()) {
+			t.Fatal("expected Tick on week-wrap window with exact 30m left to apply")
+		}
+		assertEqual(t, 100, describeOne(t, m, "win-db").AllocatedStorage)
+	})
+
+	t.Run("point5_undo_opt_in_falls_back_to_forced_apply", func(t *testing.T) {
+		m, fc := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "forced-db", Engine: "mysql"})
+		requireNoError(t, err)
+
+		forced := time.Date(2025, 1, 12, 12, 0, 0, 0, time.UTC)
+		requireNoError(t, m.ScheduleMaintenanceAction(
+			ctx, inst.ARN, maintActionSystemUpdate, "Forced patch", time.Time{}, forced,
+		))
+
+		_, err = m.ApplyPendingMaintenanceAction(ctx, rdsdriver.ApplyPendingMaintenanceActionInput{
+			ResourceIdentifier: inst.ARN, ApplyAction: maintActionSystemUpdate, OptInType: optInNextMaintenance,
+		})
+		requireNoError(t, err)
+
+		_, err = m.ApplyPendingMaintenanceAction(ctx, rdsdriver.ApplyPendingMaintenanceActionInput{
+			ResourceIdentifier: inst.ARN, ApplyAction: maintActionSystemUpdate, OptInType: optInUndo,
+		})
+		requireNoError(t, err)
+
+		fc.Set(forced)
+		if !m.Tick(fc.Now()) {
+			t.Fatal("expected Tick at ForcedApplyDate after undo-opt-in to apply action")
+		}
+		actions, err := m.DescribePendingMaintenanceActions(ctx, rdsdriver.DescribePendingMaintenanceActionsInput{
+			ResourceIdentifier: inst.ARN,
+		})
+		requireNoError(t, err)
+		assertEqual(t, 0, len(actions))
+	})
+
+	t.Run("point6_apply_immediately_flush_records_events_once", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "ev-db", Engine: "mysql", InstanceClass: "db.t3.micro", AllocatedStorage: 20,
+		})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "ev-db", rdsdriver.ModifyInstanceInput{InstanceClass: "db.t3.large"})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "ev-db", rdsdriver.ModifyInstanceInput{
+			AllocatedStorage: 50, ApplyImmediately: true,
+		})
+		requireNoError(t, err)
+
+		events, _, err := m.DescribeEvents(ctx, rdsdriver.DescribeEventsInput{SourceType: "db-instance", SourceIdentifier: "ev-db"})
+		requireNoError(t, err)
+
+		startCount, finishCount := 0, 0
+		for _, e := range events {
+			if e.Message == "Applying modification to database instance class." {
+				startCount++
+			}
+			if e.Message == "Finished applying modification to DB instance class." {
+				finishCount++
+			}
+		}
+		assertEqual(t, 1, startCount)
+		assertEqual(t, 1, finishCount)
+	})
+
+	t.Run("point8_overlap_rejected_and_lowercase_stored", func(t *testing.T) {
+		m, _ := maintenanceRig(time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		inst, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "case-db", Engine: "mysql",
+			PreferredMaintenanceWindow: "Mon:04:00-Mon:04:30",
+			PreferredBackupWindow:      "02:00-02:30",
+		})
+		requireNoError(t, err)
+		assertEqual(t, "mon:04:00-mon:04:30", inst.PreferredMaintenanceWindow)
+
+		// Overlapping on create.
+		_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "overlap-db", Engine: "mysql",
+			PreferredMaintenanceWindow: "mon:04:00-mon:04:30",
+			PreferredBackupWindow:      "04:15-04:45",
+		})
+		if err == nil {
+			t.Fatal("expected overlap error on CreateInstance")
+		}
+
+		// Overlapping on modify.
+		_, err = m.ModifyInstance(ctx, "case-db", rdsdriver.ModifyInstanceInput{
+			PreferredBackupWindow: "04:00-04:30",
+		})
+		if err == nil {
+			t.Fatal("expected overlap error on ModifyInstance")
+		}
+
+		// Touching windows (non-overlapping) succeed.
+		_, err = m.ModifyInstance(ctx, "case-db", rdsdriver.ModifyInstanceInput{
+			PreferredBackupWindow: "04:30-05:00",
+		})
+		requireNoError(t, err)
+
+		// Midnight-wrapping backup window overlapping Sunday maintenance window rejected.
+		_, err = m.ModifyInstance(ctx, "case-db", rdsdriver.ModifyInstanceInput{
+			PreferredBackupWindow:      "23:45-00:15",
+			PreferredMaintenanceWindow: "Sun:00:00-Sun:00:30",
+		})
+		if err == nil {
+			t.Fatal("expected midnight-wrap overlap error")
+		}
+
+		// Invalid backup window duration (<30m) rejected.
+		_, err = m.ModifyInstance(ctx, "case-db", rdsdriver.ModifyInstanceInput{
+			PreferredBackupWindow: "02:00-02:15",
+		})
+		if !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("want InvalidArgument for <30m backup window, got %v", err)
+		}
+
+		// Cluster lowercase & overlap.
+		cl, err := m.CreateCluster(ctx, rdsdriver.ClusterConfig{
+			ID:                         "case-cl",
+			Engine:                     "aurora-postgresql",
+			PreferredMaintenanceWindow: "Tue:03:00-Tue:03:30",
+			PreferredBackupWindow:      "01:00-01:30",
+		})
+		requireNoError(t, err)
+		assertEqual(t, "tue:03:00-tue:03:30", cl.PreferredMaintenanceWindow)
+
+		_, err = m.ModifyCluster(ctx, "case-cl", rdsdriver.ModifyInstanceInput{
+			PreferredBackupWindow: "03:15-03:45",
+		})
+		if err == nil {
+			t.Fatal("expected overlap error on ModifyCluster")
+		}
+	})
+
+	t.Run("point9_restore_rebuilds_missing_pending_mod_schedule", func(t *testing.T) {
+		m, fc := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
+		ctx := context.Background()
+
+		_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+			ID: "old-snap-db", Engine: "mysql", InstanceClass: "db.t3.micro",
+			PreferredMaintenanceWindow: "sun:05:00-sun:05:30",
+		})
+		requireNoError(t, err)
+
+		_, err = m.ModifyInstance(ctx, "old-snap-db", rdsdriver.ModifyInstanceInput{InstanceClass: "db.t3.large"})
+		requireNoError(t, err)
+
+		// Simulate an old state file that stored PendingModifiedValues without pendingModSchedule.
+		m.mu.Lock()
+		m.pendingModSchedule = map[string]*pendingModEntry{}
+		m.mu.Unlock()
+
+		raw, err := m.Snapshot(ctx, false)
+		requireNoError(t, err)
+
+		m2, fc2 := maintenanceRig(time.Date(2025, 1, 5, 4, 45, 0, 0, time.UTC))
+		requireNoError(t, m2.Restore(ctx, raw))
+
+		fc2.Advance(15 * time.Minute) // 05:00 UTC
+		if !m2.Tick(fc2.Now()) {
+			t.Fatal("expected restored mock to rebuild pendingModSchedule and apply at maintenance window")
+		}
+		assertEqual(t, "db.t3.large", describeOne(t, m2, "old-snap-db").InstanceClass)
+		_ = fc
+	})
 }

@@ -125,7 +125,7 @@ type pendingModifiedValuesXML struct {
 	AllocatedStorage      int    `xml:"AllocatedStorage,omitempty"`
 	EngineVersion         string `xml:"EngineVersion,omitempty"`
 	MasterUserPassword    string `xml:"MasterUserPassword,omitempty"`
-	BackupRetentionPeriod int    `xml:"BackupRetentionPeriod,omitempty"`
+	BackupRetentionPeriod *int   `xml:"BackupRetentionPeriod,omitempty"`
 	MultiAZ               *bool  `xml:"MultiAZ,omitempty"`
 	Iops                  int    `xml:"Iops,omitempty"`
 	StorageType           string `xml:"StorageType,omitempty"`

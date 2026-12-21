@@ -32,13 +32,12 @@ type rdsSnapshot struct {
 	ClusterEndpoints   json.RawMessage `json:"clusterEndpoints,omitempty"`
 	GlobalClusters     json.RawMessage `json:"globalClusters,omitempty"`
 
-	ClusterCreds     map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
-	GroupTags        map[string]map[string]string       `json:"groupTags,omitempty"`
-	RootPasswords    map[string]string                  `json:"rootPasswords,omitempty"`
-	PendingModSched  map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
-	PendingMaint     map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
-	PendingPasswords map[string]string                  `json:"pendingPasswords,omitempty"`
-	Events           []eventRecord                      `json:"events,omitempty"`
+	ClusterCreds    map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
+	GroupTags       map[string]map[string]string       `json:"groupTags,omitempty"`
+	RootPasswords   map[string]string                  `json:"rootPasswords,omitempty"`
+	PendingModSched map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
+	PendingMaint    map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
+	Events          []eventRecord                      `json:"events,omitempty"`
 }
 
 // clusterCredSnapshot is the exported form of clusterCred (whose fields are
@@ -139,16 +138,6 @@ func (m *Mock) snapshotPendingStateLocked(snap *rdsSnapshot) {
 		}
 
 		snap.PendingMaint = pm
-	}
-
-	if len(m.pendingPasswords) > 0 {
-		pp := make(map[string]string, len(m.pendingPasswords))
-
-		for k, v := range m.pendingPasswords {
-			pp[k] = v
-		}
-
-		snap.PendingPasswords = pp
 	}
 }
 
@@ -261,9 +250,31 @@ func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
 		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
 	}
 
-	if snap.PendingPasswords != nil {
-		m.pendingPasswords = snap.PendingPasswords
-	} else {
-		m.pendingPasswords = map[string]string{}
+	m.rebuildMissingPendingModScheduleLocked()
+}
+
+func (m *Mock) rebuildMissingPendingModScheduleLocked() {
+	allInst := m.instances.All()
+	for id := range allInst {
+		inst := allInst[id]
+		if inst.PendingModifiedValues == nil || inst.PendingModifiedValues.IsEmpty() {
+			continue
+		}
+
+		if m.pendingModSchedule[inst.ARN] == nil {
+			m.schedulePendingModLocked(inst.ARN, inst.ID, maintKindInstance, inst.PreferredMaintenanceWindow, false)
+		}
+	}
+
+	allClusters := m.clusters.All()
+	for id := range allClusters {
+		cl := allClusters[id]
+		if cl.PendingModifiedValues == nil || cl.PendingModifiedValues.IsEmpty() {
+			continue
+		}
+
+		if m.pendingModSchedule[cl.ARN] == nil {
+			m.schedulePendingModLocked(cl.ARN, cl.ID, maintKindCluster, cl.PreferredMaintenanceWindow, false)
+		}
 	}
 }

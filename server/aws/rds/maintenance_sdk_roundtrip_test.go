@@ -310,3 +310,71 @@ func TestSDKRDSPendingMaintenanceFiltersPaginationAndStateErrors(t *testing.T) {
 	})
 	wantAPICode(t, err, "InvalidParameterValue")
 }
+
+func TestSDKRDSReviewRound4Regressions(t *testing.T) {
+	client, cloud, fc := newClockedSDKClient(t, time.Date(2025, 1, 5, 4, 0, 0, 0, time.UTC))
+	ctx := context.Background()
+
+	_, err := client.CreateDBInstance(ctx, &awsrds.CreateDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r4-db"),
+		Engine:                aws.String("mysql"),
+		DBInstanceClass:       aws.String("db.t3.micro"),
+		BackupRetentionPeriod: aws.Int32(7),
+	})
+	if err != nil {
+		t.Fatalf("CreateDBInstance: %v", err)
+	}
+
+	// Point 3: 7 -> 14 applies immediately even with ApplyImmediately=false.
+	mod14, err := client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r4-db"),
+		BackupRetentionPeriod: aws.Int32(14),
+		ApplyImmediately:      aws.Bool(false),
+	})
+	if err != nil {
+		t.Fatalf("ModifyDBInstance 7->14: %v", err)
+	}
+	if aws.ToInt32(mod14.DBInstance.BackupRetentionPeriod) != 14 {
+		t.Fatalf("7->14 BackupRetentionPeriod = %d, want 14 immediately", aws.ToInt32(mod14.DBInstance.BackupRetentionPeriod))
+	}
+	if mod14.DBInstance.PendingModifiedValues != nil && mod14.DBInstance.PendingModifiedValues.BackupRetentionPeriod != nil {
+		t.Fatalf("7->14 should not be pending: %+v", mod14.DBInstance.PendingModifiedValues)
+	}
+
+	// Point 3: 14 -> 0 with ApplyImmediately=false defers to maintenance window.
+	mod0, err := client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:  aws.String("r4-db"),
+		BackupRetentionPeriod: aws.Int32(0),
+		ApplyImmediately:      aws.Bool(false),
+	})
+	if err != nil {
+		t.Fatalf("ModifyDBInstance 14->0: %v", err)
+	}
+	if aws.ToInt32(mod0.DBInstance.BackupRetentionPeriod) != 14 {
+		t.Fatalf("14->0 BackupRetentionPeriod = %d, want unchanged 14 before window", aws.ToInt32(mod0.DBInstance.BackupRetentionPeriod))
+	}
+	if mod0.DBInstance.PendingModifiedValues == nil || mod0.DBInstance.PendingModifiedValues.BackupRetentionPeriod == nil ||
+		*mod0.DBInstance.PendingModifiedValues.BackupRetentionPeriod != 0 {
+		t.Fatalf("14->0 expected PendingModifiedValues.BackupRetentionPeriod=0, got %+v", mod0.DBInstance.PendingModifiedValues)
+	}
+
+	fc.Advance(time.Hour)
+	cloud.RDS.Tick(fc.Now())
+	descAfter, err := client.DescribeDBInstances(ctx, &awsrds.DescribeDBInstancesInput{
+		DBInstanceIdentifier: aws.String("r4-db"),
+	})
+	if err != nil {
+		t.Fatalf("DescribeDBInstances: %v", err)
+	}
+	if aws.ToInt32(descAfter.DBInstances[0].BackupRetentionPeriod) != 0 {
+		t.Fatalf("after window BackupRetentionPeriod = %d, want 0", aws.ToInt32(descAfter.DBInstances[0].BackupRetentionPeriod))
+	}
+
+	// Point 8: overlapping backup and maintenance windows rejected with InvalidParameterCombination.
+	_, err = client.ModifyDBInstance(ctx, &awsrds.ModifyDBInstanceInput{
+		DBInstanceIdentifier:       aws.String("r4-db"),
+		PreferredBackupWindow:      aws.String("05:15-05:45"),
+		PreferredMaintenanceWindow: aws.String("sun:05:00-sun:05:30"),
+	})
+	wantAPICode(t, err, "InvalidParameterCombination")
+}

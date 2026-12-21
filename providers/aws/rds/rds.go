@@ -138,10 +138,8 @@ type Mock struct {
 
 	// pendingModSchedule holds window apply timestamps for deferred PendingModifiedValues.
 	// pendingMaint holds AWS-scheduled PendingMaintenanceActions (separate from user modifications).
-	// pendingPasswords holds deferred master passwords (never exposed on PendingModifiedValues).
 	pendingModSchedule map[string]*pendingModEntry
 	pendingMaint       map[string]*pendingMaintenanceEntry
-	pendingPasswords   map[string]string
 
 	opts           *config.Options
 	subnetResolver SubnetResolver
@@ -168,7 +166,6 @@ func New(opts *config.Options) *Mock {
 		rootPasswords:      map[string]string{},
 		pendingModSchedule: map[string]*pendingModEntry{},
 		pendingMaint:       map[string]*pendingMaintenanceEntry{},
-		pendingPasswords:   map[string]string{},
 		instSettle:         settle.NewSet(),
 		snapSettle:         settle.NewSet(),
 		lastSample:         map[string]time.Time{},
@@ -398,10 +395,6 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
-	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
-		return nil, err
-	}
-
 	if err := validateEngine(cfg.Engine); err != nil {
 		return nil, err
 	}
@@ -410,7 +403,7 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
-	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
+	if err := validateWindowPair(cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow, true); err != nil {
 		return nil, err
 	}
 
@@ -522,15 +515,9 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 	// caller supplied the parameter at all, applies the AWS default (1) before
 	// this field is set, mirroring AutoMinorVersionUpgrade below. A direct Go
 	// library caller who wants the default must set it explicitly.
-	backupWindow := cfg.PreferredBackupWindow
-	if backupWindow == "" {
-		backupWindow = defaultBackupWindow
-	}
-
-	maintenanceWindow := cfg.PreferredMaintenanceWindow
-	if maintenanceWindow == "" {
-		maintenanceWindow = defaultMaintenanceWindow
-	}
+	backupWindow, maintenanceWindow := resolveCreateWindows(
+		cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow,
+	)
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
 
@@ -749,6 +736,35 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 	return out, nil
 }
 
+func (m *Mock) validateModifyInstanceLocked(
+	id string, inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
+) error {
+	// Reject an invalid DBInstanceClass before applying it, mirroring
+	// CreateInstance. An empty class leaves the current one untouched.
+	if err := validateInstanceClass(input.InstanceClass); err != nil {
+		return err
+	}
+
+	if err := m.validateInstanceVersion(inst, input); err != nil {
+		return err
+	}
+
+	if err := validateModifyWindows(
+		inst.PreferredBackupWindow, inst.PreferredMaintenanceWindow,
+		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
+	); err != nil {
+		return err
+	}
+
+	if renameRequested(id, input) {
+		if _, exists := m.instances.Get(input.NewInstanceID); exists {
+			return cerrors.Newf(cerrors.AlreadyExists, "DB instance %q already exists", input.NewInstanceID)
+		}
+	}
+
+	return nil
+}
+
 // ModifyInstance applies the supplied changes.
 //
 //nolint:gocritic // input matches the driver interface signature.
@@ -765,46 +781,36 @@ func (m *Mock) ModifyInstance(
 		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", id)
 	}
 
+	if err := m.validateModifyInstanceLocked(id, &inst, &input); err != nil {
+		return nil, err
+	}
+
 	before := inst
 
-	// Reject an invalid DBInstanceClass before applying it, mirroring
-	// CreateInstance. An empty class leaves the current one untouched.
-	if err := validateInstanceClass(input.InstanceClass); err != nil {
+	// MasterUserPassword applies as soon as possible regardless of ApplyImmediately.
+	if err := m.rotateEnginePassword(ctx, &inst, input.MasterUserPassword); err != nil {
 		return nil, err
 	}
 
-	if err := m.validateInstanceVersion(&inst, &input); err != nil {
-		return nil, err
-	}
-
-	if err := validateMaintenanceWindow(input.PreferredMaintenanceWindow); err != nil {
-		return nil, err
-	}
-
-	if err := m.applyModifyInstanceDeferrableLocked(ctx, &inst, &input); err != nil {
-		return nil, err
-	}
-
-	// Parameter/option groups, tags, backup/maintenance windows and deletion
-	// protection always apply immediately in real RDS, regardless of the flag.
+	applyModifyInstanceInMemory(&inst, &input)
 	applyImmediateMods(&inst, &input)
-	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
 
-	// A rename re-keys the store and rewrites the ARN + any replica references.
-	// Apply the scalar changes first so the renamed row carries them.
+	// Persist and schedule only after every validation and engine step succeeds.
 	if renameRequested(id, &input) {
 		renamed, err := m.renameInstance(id, input.NewInstanceID, inst)
-		if err == nil {
-			m.recordModifyEvents(ctx, &before, renamed, &input)
-			out := cloneInstance(*renamed)
-
-			return &out, nil
+		if err != nil {
+			return renamed, err
 		}
 
-		return renamed, err
+		m.syncInstancePendingMaintLocked(renamed, input.PreferredMaintenanceWindow != "")
+		m.recordModifyEvents(ctx, &before, renamed, &input)
+		out := cloneInstance(*renamed)
+
+		return &out, nil
 	}
 
 	m.instances.Set(id, inst)
+	m.syncInstancePendingMaintLocked(&inst, input.PreferredMaintenanceWindow != "")
 	m.recordModifyEvents(ctx, &before, &inst, &input)
 
 	out := cloneInstance(inst)
@@ -812,37 +818,24 @@ func (m *Mock) ModifyInstance(
 	return &out, nil
 }
 
-// applyModifyInstanceDeferrableLocked applies deferrable changes now when
-// ApplyImmediately is true (including any previously queued pending values),
-// or merges them into PendingModifiedValues when ApplyImmediately is false.
-func (m *Mock) applyModifyInstanceDeferrableLocked(
-	ctx context.Context, inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput,
-) error {
+// applyModifyInstanceInMemory merges deferrable changes onto inst in memory:
+// when ApplyImmediately is true it flushes any prior pending values and applies
+// input; otherwise it records deferrable changes into PendingModifiedValues
+// while applying non-zero -> non-zero BackupRetentionPeriod changes now.
+func applyModifyInstanceInMemory(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) {
 	if input.ApplyImmediately {
-		if inst.PendingModifiedValues != nil {
-			if err := m.applyPendingInstanceLocked(ctx, inst); err != nil {
-				return err
-			}
-		}
-
-		if err := m.rotateEnginePassword(ctx, inst, input.MasterUserPassword); err != nil {
-			return err
-		}
-
+		applyPendingInstanceInMemory(inst)
 		applyDeferrableMods(inst, input)
 		inst.PendingModifiedValues = nil
-		m.clearPendingModScheduleLocked(inst.ARN)
 
-		return nil
+		return
 	}
 
 	inst.PendingModifiedValues = mergeInstancePendingModifiedValues(inst.PendingModifiedValues, inst, input)
 
-	if input.MasterUserPassword != "" {
-		m.pendingPasswords[inst.ARN] = input.MasterUserPassword
+	if hasBackupRetention(input) && !isZeroBoundaryBackupChange(inst.BackupRetentionPeriod, input.BackupRetentionPeriod) {
+		inst.BackupRetentionPeriod = input.BackupRetentionPeriod
 	}
-
-	return nil
 }
 
 func (m *Mock) syncInstancePendingMaintLocked(inst *rdsdriver.Instance, windowChanged bool) {
@@ -910,13 +903,35 @@ func applyDeferrableMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstan
 		inst.StorageType = input.StorageType
 	}
 
-	if input.BackupRetentionPeriod > 0 {
+	if hasBackupRetention(input) {
 		inst.BackupRetentionPeriod = input.BackupRetentionPeriod
 	}
 
 	if input.Iops > 0 {
 		inst.Iops = input.Iops
 	}
+}
+
+func applyCommonWindowAndTagMods(
+	backupWin, maintWin *string, delProt *bool, curTags map[string]string, input *rdsdriver.ModifyInstanceInput,
+) map[string]string {
+	if input.PreferredBackupWindow != "" {
+		*backupWin = input.PreferredBackupWindow
+	}
+
+	if input.PreferredMaintenanceWindow != "" {
+		*maintWin = normalizeMaintenanceWindow(input.PreferredMaintenanceWindow)
+	}
+
+	if input.DeletionProtection != nil {
+		*delProt = *input.DeletionProtection
+	}
+
+	if input.Tags != nil {
+		return copyTags(input.Tags)
+	}
+
+	return curTags
 }
 
 // applyImmediateMods applies the attributes real RDS honors right away on
@@ -931,25 +946,14 @@ func applyImmediateMods(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanc
 		inst.OptionGroupName = input.OptionGroupName
 	}
 
-	if input.PreferredBackupWindow != "" {
-		inst.PreferredBackupWindow = input.PreferredBackupWindow
-	}
-
-	if input.PreferredMaintenanceWindow != "" {
-		inst.PreferredMaintenanceWindow = input.PreferredMaintenanceWindow
-	}
-
-	if input.DeletionProtection != nil {
-		inst.DeletionProtection = *input.DeletionProtection
-	}
-
 	if input.AutoMinorVersionUpgrade != nil {
 		inst.AutoMinorVersionUpgrade = *input.AutoMinorVersionUpgrade
 	}
 
-	if input.Tags != nil {
-		inst.Tags = copyTags(input.Tags)
-	}
+	inst.Tags = applyCommonWindowAndTagMods(
+		&inst.PreferredBackupWindow, &inst.PreferredMaintenanceWindow,
+		&inst.DeletionProtection, inst.Tags, input,
+	)
 }
 
 // pendingStr/pendingInt/pendingBool return the requested value only when it is
@@ -1047,11 +1051,6 @@ func (m *Mock) movePendingMaintOnRenameLocked(oldARN, newID, newARN string) {
 		entry.ResourceARN = newARN
 		entry.ResourceID = newID
 		m.pendingMaint[newARN] = entry
-	}
-
-	if pw, ok := m.pendingPasswords[oldARN]; ok {
-		delete(m.pendingPasswords, oldARN)
-		m.pendingPasswords[newARN] = pw
 	}
 }
 
@@ -1215,7 +1214,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "Engine is required")
 	}
 
-	if err := validateMaintenanceWindow(cfg.PreferredMaintenanceWindow); err != nil {
+	if err := validateWindowPair(cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow, true); err != nil {
 		return nil, err
 	}
 
@@ -1259,15 +1258,9 @@ func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rd
 		backupRetention = defaultBackupRetention
 	}
 
-	backupWindow := cfg.PreferredBackupWindow
-	if backupWindow == "" {
-		backupWindow = defaultBackupWindow
-	}
-
-	maintenanceWindow := cfg.PreferredMaintenanceWindow
-	if maintenanceWindow == "" {
-		maintenanceWindow = defaultMaintenanceWindow
-	}
+	backupWindow, maintenanceWindow := resolveCreateWindows(
+		cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow,
+	)
 
 	clusterGroup := cfg.DBClusterParameterGroupName
 	if clusterGroup == "" {
@@ -1356,25 +1349,14 @@ func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstan
 		cluster.BackupRetentionPeriod = input.BackupRetentionPeriod
 	}
 
-	if input.PreferredBackupWindow != "" {
-		cluster.PreferredBackupWindow = input.PreferredBackupWindow
-	}
-
-	if input.PreferredMaintenanceWindow != "" {
-		cluster.PreferredMaintenanceWindow = input.PreferredMaintenanceWindow
-	}
-
-	if input.DeletionProtection != nil {
-		cluster.DeletionProtection = *input.DeletionProtection
-	}
-
 	if input.IAMDatabaseAuthenticationEnabled != nil {
 		cluster.IAMDatabaseAuthenticationEnabled = *input.IAMDatabaseAuthenticationEnabled
 	}
 
-	if input.Tags != nil {
-		cluster.Tags = copyTags(input.Tags)
-	}
+	cluster.Tags = applyCommonWindowAndTagMods(
+		&cluster.PreferredBackupWindow, &cluster.PreferredMaintenanceWindow,
+		&cluster.DeletionProtection, cluster.Tags, &input,
+	)
 }
 
 // ModifyCluster applies changes.
@@ -1383,10 +1365,6 @@ func applyClusterModify(cluster *rdsdriver.Cluster, input rdsdriver.ModifyInstan
 func (m *Mock) ModifyCluster(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Cluster, error) {
-	if err := validateMaintenanceWindow(input.PreferredMaintenanceWindow); err != nil {
-		return nil, err
-	}
-
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1403,6 +1381,13 @@ func (m *Mock) ModifyCluster(
 		newGroup: input.DBClusterParameterGroupName, lookupFamily: m.clusterGroupFamily, kind: "DB cluster",
 	}
 	if err := check.validate(); err != nil {
+		return nil, err
+	}
+
+	if err := validateModifyWindows(
+		cluster.PreferredBackupWindow, cluster.PreferredMaintenanceWindow,
+		input.PreferredBackupWindow, input.PreferredMaintenanceWindow,
+	); err != nil {
 		return nil, err
 	}
 

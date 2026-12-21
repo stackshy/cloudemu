@@ -304,6 +304,7 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		OptionGroupName:            form.Get("OptionGroupName"),
 		NewInstanceID:              form.Get("NewDBInstanceIdentifier"),
 		BackupRetentionPeriod:      formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriodSet:   form.Get("BackupRetentionPeriod") != "",
 		PreferredBackupWindow:      form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 		StorageType:                form.Get("StorageType"),
