@@ -3,6 +3,8 @@ package sns
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -17,6 +19,16 @@ import (
 )
 
 const (
+	attrTrueValue   = "true"
+	keyMessage      = "Message"
+	keyMessageID    = "MessageId"
+	keyTopicArn     = "TopicArn"
+	keyTimestamp    = "Timestamp"
+	keyType         = "Type"
+	keyToken        = "Token"
+	keySubscribeURL = "SubscribeURL"
+	keyTopicName    = "TopicName"
+
 	protocolHTTP  = "http"
 	protocolHTTPS = "https"
 
@@ -27,8 +39,6 @@ const (
 	// times with a short linear backoff instead of the real 3 retries 20s apart.
 	httpDeliveryAttempts = 3
 	httpRetryDelay       = 200 * time.Millisecond
-	// maxInflightHTTP caps concurrent outbound deliveries; more wait for a slot.
-	maxInflightHTTP = 32
 
 	httpUserAgent   = "Amazon Simple Notification Service Agent"
 	httpContentType = "text/plain; charset=UTF-8"
@@ -64,18 +74,14 @@ func defaultHTTPClient() HTTPDoer {
 // httpState is the delivery machinery of a Mock.
 type httpState struct {
 	httpClient HTTPDoer
-	httpSem    chan struct{}
-	endpoint   struct {
-		mu  sync.RWMutex
-		url string
-	}
+	disp       dispatcherRef
 	signerOnce sync.Once
 	signer     *messageSigner
 	signerErr  error
 }
 
 func newHTTPState() httpState {
-	return httpState{httpClient: defaultHTTPClient(), httpSem: make(chan struct{}, maxInflightHTTP)}
+	return httpState{httpClient: defaultHTTPClient()}
 }
 
 func isHTTPProtocol(p string) bool { return p == protocolHTTP || p == protocolHTTPS }
@@ -97,24 +103,12 @@ func (m *Mock) messageSigner() (*messageSigner, error) {
 	return m.signer, m.signerErr
 }
 
-// baseURL is the endpoint links handed to subscribers point at. It is the URL
-// the caller reached the emulator on (remembered from the latest request that
-// carried one), or the regional SNS endpoint for typed-API use, where no
-// request exists.
-func (m *Mock) baseURL(ctx context.Context, region string) string {
+// baseURL is the endpoint links handed to subscribers point at: the URL the
+// caller reached the emulator on for this request, else the regional SNS
+// endpoint (typed-API use and cross-service publishes carry no request).
+func baseURL(ctx context.Context, region string) string {
 	if u, ok := endpointctx.From(ctx); ok {
-		m.endpoint.mu.Lock()
-		m.endpoint.url = u
-		m.endpoint.mu.Unlock()
-
 		return u
-	}
-
-	m.endpoint.mu.RLock()
-	defer m.endpoint.mu.RUnlock()
-
-	if m.endpoint.url != "" {
-		return m.endpoint.url
 	}
 
 	return "https://sns." + region + ".amazonaws.com"
@@ -125,50 +119,13 @@ type httpDelivery struct {
 	endpoint, msgType, msgID, topicARN, subARN, body string
 	raw                                              bool
 	topicName                                        string
-}
-
-// send runs the delivery asynchronously so a slow or dead subscriber never
-// blocks the caller or holds a provider lock; failures only show up as metrics.
-func (m *Mock) sendHTTP(d httpDelivery) {
-	go func() {
-		m.httpSem <- struct{}{}
-
-		defer func() { <-m.httpSem }()
-
-		ok := m.postWithRetry(d)
-
-		if d.msgType != msgTypeNotification {
-			return
-		}
-
-		metric := metricNotificationsDelivered
-		if !ok {
-			metric = metricNotificationsFailed
-		}
-
-		m.emitMetric(metric, 1, "Count", map[string]string{"TopicName": d.topicName})
-	}()
-}
-
-func (m *Mock) postWithRetry(d httpDelivery) bool {
-	for attempt := 1; attempt <= httpDeliveryAttempts; attempt++ {
-		retry, ok := m.post(d)
-		if ok || !retry {
-			return ok
-		}
-
-		if attempt < httpDeliveryAttempts {
-			time.Sleep(time.Duration(attempt) * httpRetryDelay)
-		}
-	}
-
-	return false
+	tries                                            int
 }
 
 // post makes one attempt. retry reports whether a failure is retryable (network
 // error, 5xx or 429); every other non-2xx status is a permanent failure.
-func (m *Mock) post(d httpDelivery) (retry, ok bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), httpDeliveryTimeout)
+func (m *Mock) post(ctx context.Context, d *httpDelivery) (retry, ok bool) {
+	ctx, cancel := context.WithTimeout(ctx, httpDeliveryTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, d.endpoint, bytes.NewReader([]byte(d.body)))
@@ -176,23 +133,24 @@ func (m *Mock) post(d httpDelivery) (retry, ok bool) {
 		return false, false
 	}
 
-	req.Header.Set("Content-Type", httpContentType)
-	req.Header.Set("User-Agent", httpUserAgent)
-	req.Header.Set(snsMessageTypeHeader, d.msgType)
-	req.Header.Set(snsMessageIDHeader, d.msgID)
-	req.Header.Set(snsTopicHeader, d.topicARN)
+	// SNS sends these header names in lower case, so they are set verbatim.
+	req.Header["Content-Type"] = []string{httpContentType}
+	req.Header["User-Agent"] = []string{httpUserAgent}
+	req.Header[snsMessageTypeHeader] = []string{d.msgType}
+	req.Header[snsMessageIDHeader] = []string{d.msgID}
+	req.Header[snsTopicHeader] = []string{d.topicARN}
 
 	if d.subARN != "" {
-		req.Header.Set(snsSubscriptionHeader, d.subARN)
+		req.Header[snsSubscriptionHeader] = []string{d.subARN}
 	}
 
 	if d.raw {
-		req.Header.Set(snsRawHeader, "true")
+		req.Header[snsRawHeader] = []string{attrTrueValue}
 	}
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
-		return true, false
+		return ctx.Err() == nil, false
 	}
 
 	defer resp.Body.Close()
@@ -251,12 +209,10 @@ func signatureVersionOf(td *topicData) string {
 func (m *Mock) controlMessage(td *topicData, sub *driver.SubscriptionInfo, msgType, base string) {
 	token := sub.ConfirmationToken
 	if token == "" {
-		t, err := idgen.SNSConfirmationToken()
-		if err != nil {
-			return
-		}
-
-		token = t
+		// A confirmed subscription has no pending token; its UnsubscribeConfirmation
+		// carries one derived from the subscription ARN so it is stable across sends.
+		sum := sha256.Sum256([]byte(sub.ID))
+		token = hex.EncodeToString(sum[:])
 	}
 
 	topicARN := td.info.ResourceID
@@ -272,13 +228,13 @@ func (m *Mock) controlMessage(td *topicData, sub *driver.SubscriptionInfo, msgTy
 	}
 
 	body := map[string]any{
-		"Type": msgType, "MessageId": msgID, "Token": token, "TopicArn": topicARN,
-		"Message": text, "SubscribeURL": subscribeURL, "Timestamp": ts,
+		keyType: msgType, keyMessageID: msgID, keyToken: token, keyTopicArn: topicARN,
+		keyMessage: text, keySubscribeURL: subscribeURL, keyTimestamp: ts,
 	}
 
 	fields := []field{
-		{"Message", text}, {"MessageId", msgID}, {"SubscribeURL", subscribeURL},
-		{"Timestamp", ts}, {"Token", token}, {"TopicArn", topicARN}, {"Type", msgType},
+		{keyMessage, text}, {keyMessageID, msgID}, {keySubscribeURL, subscribeURL},
+		{keyTimestamp, ts}, {keyToken, token}, {keyTopicArn, topicARN}, {keyType, msgType},
 	}
 
 	payload, err := m.signedJSON(body, fields, signatureVersionOf(td), base)
@@ -294,13 +250,13 @@ func (m *Mock) controlMessage(td *topicData, sub *driver.SubscriptionInfo, msgTy
 		d.subARN = sub.ID
 	}
 
-	m.sendHTTP(d)
+	m.sendHTTP(&d)
 }
 
 // fanOutToHTTP POSTs a Notification to every confirmed http(s) subscription
 // whose filter policy accepts the publish.
 func (m *Mock) fanOutToHTTP(ctx context.Context, td *topicData, msgID string, input *driver.PublishInput) {
-	base := m.baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region))
+	base := baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region))
 
 	for _, sub := range td.subscriptions.All() {
 		if !isHTTPProtocol(sub.Protocol) || sub.Status != statusConfirmed || sub.Endpoint == "" {
@@ -329,7 +285,7 @@ func (m *Mock) fanOutToHTTP(ctx context.Context, td *topicData, msgID string, in
 			d.body = body
 		}
 
-		m.sendHTTP(d)
+		m.sendHTTP(&d)
 	}
 }
 
@@ -338,16 +294,16 @@ func (m *Mock) httpNotificationBody(
 ) (string, error) {
 	env := m.notificationEnvelopeMap(td, msgID, input, message, subARN)
 	ts := m.opts.Clock.Now().UTC().Format(timestampLayout)
-	env["Timestamp"] = ts
+	env[keyTimestamp] = ts
 	env["UnsubscribeURL"] = base + "/?Action=Unsubscribe&SubscriptionArn=" + subARN
 
-	fields := []field{{"Message", message}, {"MessageId", msgID}}
+	fields := []field{{keyMessage, message}, {keyMessageID, msgID}}
 	if input.Subject != "" {
 		fields = append(fields, field{"Subject", input.Subject})
 	}
 
-	fields = append(fields, field{"Timestamp", ts}, field{"TopicArn", td.info.ResourceID},
-		field{"Type", msgTypeNotification})
+	fields = append(fields, field{keyTimestamp, ts}, field{keyTopicArn, td.info.ResourceID},
+		field{keyType, msgTypeNotification})
 
 	return m.signedJSON(env, fields, signatureVersionOf(td), base)
 }

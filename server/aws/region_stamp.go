@@ -2,6 +2,7 @@ package aws
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
@@ -19,8 +20,20 @@ import (
 // whose region is named by its <account>.dkr.ecr.<region>.amazonaws.com Host.
 func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		ctx := endpointctx.With(r.Context(), requestBaseURL(r))
-		ctx = regionctx.WithRegion(ctx, requestRegion(r))
+		ctx := r.Context()
+		changed := false
+
+		if wantsBaseURL(r) {
+			ctx, changed = endpointctx.With(ctx, requestBaseURL(r)), true
+		}
+
+		if region := requestRegion(r); region != "" {
+			ctx, changed = regionctx.WithRegion(ctx, region), true
+		}
+
+		if !changed {
+			return r, true
+		}
 
 		return r.WithContext(ctx), true
 	}
@@ -55,4 +68,13 @@ func requestBaseURL(r *http.Request) string {
 	}
 
 	return scheme + "://" + r.Host
+}
+
+// wantsBaseURL reports whether the request may need the emulator base URL: only
+// an SNS call (or an unsigned one) can hand a subscriber a link back to the
+// emulator, so every other request skips the allocation.
+func wantsBaseURL(r *http.Request) bool {
+	auth := r.Header.Get("Authorization")
+
+	return auth == "" || strings.Contains(auth, "/sns/")
 }

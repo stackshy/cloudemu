@@ -424,23 +424,11 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.TopicID)
 	}
 
-	if cfg.Protocol == "" {
-		return nil, errors.New(errors.InvalidArgument, "protocol is required")
+	if err := validateSubscribe(&cfg); err != nil {
+		return nil, err
 	}
 
-	if !isValidProtocol(cfg.Protocol) {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"Invalid parameter: Protocol Reason: %s protocol is not supported", cfg.Protocol)
-	}
-
-	if cfg.Endpoint == "" {
-		return nil, errors.New(errors.InvalidArgument, "endpoint is required")
-	}
-
-	if isHTTPProtocol(cfg.Protocol) && !hasHTTPScheme(cfg.Protocol, cfg.Endpoint) {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"Invalid parameter: Endpoint Reason: Endpoint must match the specified protocol (%s://)", cfg.Protocol)
-	}
+	base := baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region))
 
 	// Subscribe is idempotent on (TopicArn, Protocol, Endpoint): real SNS
 	// returns the existing subscription (pending or confirmed) instead of
@@ -452,19 +440,61 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 
 	for _, s := range td.subscriptions.All() {
 		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
+			// Re-subscribing a still-pending http(s) endpoint resends the confirmation.
+			if isHTTPProtocol(s.Protocol) && s.Status == statusPending {
+				m.controlMessage(td, &s, msgTypeSubscribe, base)
+			}
+
 			result := s
 
 			return &result, nil
 		}
 	}
 
+	sub, err := m.newSubscription(td, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	td.subscriptions.Set(sub.ID, sub)
+
+	if isHTTPProtocol(sub.Protocol) {
+		m.controlMessage(td, &sub, msgTypeSubscribe, base)
+	}
+
+	result := sub
+
+	return &result, nil
+}
+
+// validateSubscribe checks the Subscribe request's protocol and endpoint.
+func validateSubscribe(cfg *driver.SubscriptionConfig) error {
+	if cfg.Protocol == "" {
+		return errors.New(errors.InvalidArgument, "protocol is required")
+	}
+
+	if !isValidProtocol(cfg.Protocol) {
+		return errors.Newf(errors.InvalidArgument,
+			"Invalid parameter: Protocol Reason: %s protocol is not supported", cfg.Protocol)
+	}
+
+	if cfg.Endpoint == "" {
+		return errors.New(errors.InvalidArgument, "endpoint is required")
+	}
+
+	if isHTTPProtocol(cfg.Protocol) && !hasHTTPScheme(cfg.Protocol, cfg.Endpoint) {
+		return errors.Newf(errors.InvalidArgument,
+			"Invalid parameter: Endpoint Reason: Endpoint must match the specified protocol (%s://)", cfg.Protocol)
+	}
+
+	return nil
+}
+
+// newSubscription builds a new subscription for cfg, pending with a confirmation
+// token when the protocol requires confirmation.
+func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (driver.SubscriptionInfo, error) {
 	subID := idgen.GenerateID("sub-")
 	arn := idgen.AWSARN("sns", arnRegion(td.info.ResourceID, m.opts.Region), m.opts.AccountID, cfg.TopicID+":"+subID)
-
-	attrs := make(map[string]string, len(cfg.Attributes))
-	for k, v := range cfg.Attributes {
-		attrs[k] = v
-	}
 
 	sub := driver.SubscriptionInfo{
 		ID:         arn,
@@ -472,29 +502,24 @@ func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*d
 		Protocol:   cfg.Protocol,
 		Endpoint:   cfg.Endpoint,
 		Status:     statusConfirmed,
-		Attributes: attrs,
+		Attributes: maps.Clone(cfg.Attributes),
+	}
+
+	if sub.Attributes == nil {
+		sub.Attributes = map[string]string{}
 	}
 
 	if requiresConfirmation(cfg.Protocol) {
-		sub.Status = statusPending
-
 		token, err := idgen.SNSConfirmationToken()
 		if err != nil {
-			return nil, errors.Newf(errors.Internal, "generate confirmation token: %v", err)
+			return sub, errors.Newf(errors.Internal, "generate confirmation token: %v", err)
 		}
 
+		sub.Status = statusPending
 		sub.ConfirmationToken = token
 	}
 
-	td.subscriptions.Set(arn, sub)
-
-	if isHTTPProtocol(sub.Protocol) {
-		m.controlMessage(td, &sub, msgTypeSubscribe, m.baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
-	}
-
-	result := sub
-
-	return &result, nil
+	return sub, nil
 }
 
 // Unsubscribe removes a subscription from an SNS topic. A confirmed http(s)
@@ -513,9 +538,8 @@ func (m *Mock) Unsubscribe(ctx context.Context, subscriptionID string) error {
 		td.mu.Unlock()
 
 		if isHTTPProtocol(sub.Protocol) && sub.Status == statusConfirmed {
-			sub.ConfirmationToken = ""
 			m.controlMessage(td, &sub, msgTypeUnsubscribe,
-				m.baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
+				baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
 		}
 
 		return nil

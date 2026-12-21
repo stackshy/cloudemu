@@ -8,8 +8,9 @@ import (
 )
 
 const (
-	signingCertPrefix = "/SimpleNotificationService-"
-	signingCertSuffix = ".pem"
+	actionConfirmSubscription = "ConfirmSubscription"
+	signingCertPrefix         = "/SimpleNotificationService-"
+	signingCertSuffix         = ".pem"
 )
 
 // isSigningCertPath reports whether path addresses the certificate that http(s)
@@ -29,7 +30,7 @@ func matchesSubscriberLink(r *http.Request) bool {
 		return false
 	}
 
-	return r.Form.Get("Action") == "ConfirmSubscription"
+	return r.Form.Get("Action") == actionConfirmSubscription
 }
 
 func (h *Handler) serveSigningCert(w http.ResponseWriter) {
@@ -83,4 +84,15 @@ func (h *Handler) getDataProtectionPolicy(w http.ResponseWriter, r *http.Request
 		Result:   getDataProtectionPolicyResult{DataProtectionPolicy: policy},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
+}
+
+// PublicRequest marks the two subscriber links as served without credentials: a
+// subscriber endpoint holds no AWS credentials, and real SNS authenticates the
+// SubscribeURL by its token alone. Every other SNS request needs auth.
+func (*Handler) PublicRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet {
+		return false
+	}
+
+	return isSigningCertPath(r.URL.Path) || r.URL.Query().Get("Action") == actionConfirmSubscription
 }
