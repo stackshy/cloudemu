@@ -1,12 +1,6 @@
-// Test for Finding 10: docs/services.md §18 claims a Deployment pod-template
-// change "creates a new ReplicaSet (a real rolling update) and retires the
-// old one", but no test asserted a second ReplicaSet actually gets created
-// on a template change (only single-revision creation, in
-// phase3_controllers_test.go's TestDeployment_InterposesReplicaSet, was
-// covered). This exercises the roll-to-new-RS path end to end and records
-// what "retires" actually means in the implementation (services/kubernetes/
-// deployment_rs.go: pruneStaleDeploymentRSLocked deletes the old ReplicaSet
-// outright; it does not scale it to zero and keep it around for rollback).
+// A Deployment pod-template change creates a new ReplicaSet and scales the old
+// one to zero, keeping it (with its revision) for `kubectl rollout undo`, as the
+// upstream deployment controller does.
 
 package kubernetes_test
 
@@ -95,34 +89,46 @@ func TestDeployment_TemplateChangeRollsToNewReplicaSet(t *testing.T) {
 
 	resp.Body.Close()
 
-	// A second, new-revision ReplicaSet must now exist, and only it: the
-	// old RS is retired by deletion (pruneStaleDeploymentRSLocked), not by
-	// scaling to zero, so there is exactly one RS again, but it is NOT the
-	// same object as before.
+	// Two ReplicaSets now exist: the new revision and the old one kept at zero
+	// replicas for rollback.
 	afterRollout := listDeploymentReplicaSets(t, base)
-	if len(afterRollout.Items) != 1 {
-		t.Fatalf("post-rollout RS count: got %d, want 1 (old RS should be deleted, not kept at 0 replicas)",
+	if len(afterRollout.Items) != 2 {
+		t.Fatalf("post-rollout RS count: got %d, want 2 (new revision + old one at 0 replicas)",
 			len(afterRollout.Items))
 	}
 
-	newRS := afterRollout.Items[0]
-	if newRS.UID == firstRSUID {
-		t.Fatalf("post-rollout RS is the same object (UID %s) as the pre-rollout RS — no new ReplicaSet was created",
-			newRS.UID)
+	var newRS, oldRS appsv1.ReplicaSet
+
+	for i := range afterRollout.Items {
+		if afterRollout.Items[i].UID == firstRSUID {
+			oldRS = afterRollout.Items[i]
+		} else {
+			newRS = afterRollout.Items[i]
+		}
+	}
+
+	if oldRS.UID == "" || newRS.UID == "" {
+		t.Fatalf("expected the original RS %s plus one new RS, got %v", firstRSUID, afterRollout.Items)
 	}
 
 	if newRS.Name == firstRS.Name {
-		t.Fatalf("post-rollout RS name %q unchanged — template-hash naming did not roll", newRS.Name)
+		t.Fatalf("post-rollout RS name %q unchanged: template-hash naming did not roll", newRS.Name)
 	}
 
-	// The old ReplicaSet is gone entirely (deleted, confirming "retires" in
-	// the docs means delete, not scale-to-zero-and-keep-for-rollback).
-	oldRS := do(t, http.MethodGet, base+"/apis/apps/v1/namespaces/default/replicasets/"+firstRS.Name, nil)
-	defer oldRS.Body.Close()
+	if oldRS.Spec.Replicas == nil || *oldRS.Spec.Replicas != 0 {
+		t.Fatalf("old RS spec.replicas = %v, want 0", oldRS.Spec.Replicas)
+	}
 
-	if oldRS.StatusCode != http.StatusNotFound {
-		t.Fatalf("old RS %s: got %d, want 404 (deleted) — if this is ever 200, the docs' \"retires\" wording"+
-			" (implying rollback support) becomes accurate and should stop being softened", firstRS.Name, oldRS.StatusCode)
+	if got := oldRS.Annotations["deployment.kubernetes.io/revision"]; got != "1" {
+		t.Fatalf("old RS revision = %q, want 1", got)
+	}
+
+	if got := newRS.Annotations["deployment.kubernetes.io/revision"]; got != "2" {
+		t.Fatalf("new RS revision = %q, want 2", got)
+	}
+
+	if newRS.Labels["app"] != "web" {
+		t.Fatalf("new RS labels %v must carry the template labels so a selector list finds it", newRS.Labels)
 	}
 
 	// Pods now belong to the new ReplicaSet, and only the new one.
@@ -138,7 +144,7 @@ func TestDeployment_TemplateChangeRollsToNewReplicaSet(t *testing.T) {
 		}
 
 		if ownedByUID(pod.OwnerReferences, firstRSUID) {
-			t.Fatalf("pod %s still owned by the retired RS %s", pod.Name, firstRSUID)
+			t.Fatalf("pod %s still owned by the old RS %s", pod.Name, firstRSUID)
 		}
 
 		if pod.Spec.Containers[0].Image != "nginx:1.28" {
