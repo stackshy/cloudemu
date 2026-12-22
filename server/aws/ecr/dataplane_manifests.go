@@ -115,6 +115,8 @@ func (d *DataPlane) putManifest(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
+	d.createOnPush(r, rt.name)
+
 	digest := fmt.Sprintf("sha256:%x", sha256.Sum256(body))
 
 	tag, ok := pushTag(w, rt.ref, digest)

@@ -637,3 +637,27 @@ var operationNames = map[operationKey]string{
 	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
 	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
 }
+
+// templateRepoCreator is the provider surface that creates a repository from a
+// matching repository creation template.
+type templateRepoCreator interface {
+	CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*crdriver.Repository, error)
+}
+
+// createOnPush creates a repository that does not exist yet when a push reaches
+// it and a repository creation template with CREATE_ON_PUSH matches the name.
+// Without such a template nothing happens and the push fails with NAME_UNKNOWN,
+// as it does on real ECR.
+func (d *DataPlane) createOnPush(r *http.Request, repo string) {
+	creator, ok := d.reg.(templateRepoCreator)
+	if !ok || !repoNamePattern.MatchString(repo) {
+		return
+	}
+
+	if _, err := d.reg.GetRepository(r.Context(), repo); err == nil {
+		return
+	}
+
+	// A miss is not an error here: the push itself then fails with NAME_UNKNOWN.
+	_, _ = creator.CreateRepositoryFromTemplate(r.Context(), repo, "CREATE_ON_PUSH")
+}

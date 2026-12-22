@@ -21,12 +21,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type ecrSnapshot struct {
 	Repos map[string]*repoSnapshot `json:"repos,omitempty"`
 	// Registry-level (not per-repository) state.
-	RegistryPolicy  string                                  `json:"registryPolicy,omitempty"`
-	Replication     *driver.ReplicationConfiguration        `json:"replication,omitempty"`
-	PullThrough     map[string]*driver.PullThroughCacheRule `json:"pullThrough,omitempty"`
-	RegistryScan    *driver.RegistryScanningConfiguration   `json:"registryScan,omitempty"`
-	AccountSettings map[string]string                       `json:"accountSettings,omitempty"`
-	PresignKey      []byte                                  `json:"presignKey,omitempty"`
+	RegistryPolicy  string                                        `json:"registryPolicy,omitempty"`
+	Replication     *driver.ReplicationConfiguration              `json:"replication,omitempty"`
+	PullThrough     map[string]*driver.PullThroughCacheRule       `json:"pullThrough,omitempty"`
+	RegistryScan    *driver.RegistryScanningConfiguration         `json:"registryScan,omitempty"`
+	AccountSettings map[string]string                             `json:"accountSettings,omitempty"`
+	Templates       map[string]*driver.RepositoryCreationTemplate `json:"templates,omitempty"`
+	PresignKey      []byte                                        `json:"presignKey,omitempty"`
 }
 
 // repoSnapshot mirrors repoData, promoting its unexported settings and nested
@@ -78,6 +79,10 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 
 	if len(m.accountSettings) > 0 {
 		snap.AccountSettings = m.accountSettings
+	}
+
+	if len(m.templates) > 0 {
+		snap.Templates = m.templates
 	}
 
 	if m.repos.Len() > 0 {
@@ -158,6 +163,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	if snap.AccountSettings != nil {
 		m.accountSettings = snap.AccountSettings
+	}
+
+	if snap.Templates != nil {
+		m.templates = snap.Templates
 	}
 
 	if len(snap.PresignKey) > 0 {

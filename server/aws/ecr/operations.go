@@ -110,13 +110,6 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A stale lifecycle-policy-preview result must not survive the repository
-	// it was computed against. Clear it so a later Get on a same-named
-	// repository (recreated after this delete) cannot replay it.
-	h.previewMu.Lock()
-	delete(h.previews, req.RepositoryName)
-	h.previewMu.Unlock()
-
 	wire.WriteJSON(w, deleteRepositoryResponse{Repository: toRepositoryJSON(repo)})
 }
 
@@ -245,6 +238,14 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 		// (scanOnPush or an explicit StartImageScan); it is omitted until then.
 		if scan, serr := h.registry.GetImageScanResults(r.Context(), req.RepositoryName, images[i].Digest); serr == nil {
 			detail.ImageScanStatus = &imageScanStatusJSON{Status: scan.Status}
+
+			if scan.Status == statusComplete {
+				detail.ImageScanFindingsSummary = &imageScanFindingsSummaryJSON{
+					ImageScanCompletedAt:         epochSeconds(scan.CompletedAt),
+					VulnerabilitySourceUpdatedAt: epochSeconds(scan.CompletedAt),
+					FindingSeverityCounts:        scan.FindingCounts,
+				}
+			}
 		}
 
 		details = append(details, detail)
