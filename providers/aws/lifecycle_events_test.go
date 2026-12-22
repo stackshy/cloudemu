@@ -15,6 +15,7 @@ import (
 	cadriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -424,9 +425,10 @@ func TestStepFunctionsRedriveEvents(t *testing.T) {
 	drain := captureEvents(t, p, `{"source":["aws.states"]}`)
 
 	smArn, _, _, err := p.SFN.CreateStateMachine(ctx, sfndriver.CreateStateMachineInput{
-		Name:       "flaky",
-		Definition: `{"StartAt":"Boom","States":{"Boom":{"Type":"Fail","Error":"Bad","Cause":"broken"}}}`,
-		RoleArn:    "arn:aws:iam::123456789012:role/sfn",
+		Name: "flaky",
+		Definition: `{"StartAt":"Put","States":{"Put":{"Type":"Task","Resource":"arn:aws:states:::dynamodb:putItem",
+			"Parameters":{"TableName":"flaky","Item":{"pk":{"S":"a"}}},"End":true}}}`,
+		RoleArn: "arn:aws:iam::123456789012:role/sfn",
 	})
 	if err != nil {
 		t.Fatalf("CreateStateMachine: %v", err)
@@ -442,12 +444,18 @@ func TestStepFunctionsRedriveEvents(t *testing.T) {
 		t.Fatalf("got %d events, want 2 (RUNNING, FAILED)", len(first))
 	}
 
+	// The table the Task writes does not exist yet, so the run fails; creating
+	// it before the redrive lets the re-run of the failed state succeed.
 	failed := detailOf(t, &first[1])
-	if failed["status"] != "FAILED" || failed["error"] != "Bad" {
+	if failed["status"] != "FAILED" || failed["error"] != "DynamoDB.ResourceNotFoundException" {
 		t.Fatalf("FAILED event = %v", failed)
 	}
 
 	requireRedrive(t, failed, 0, "REDRIVABLE", nil)
+
+	if err := p.DynamoDB.CreateTable(ctx, dbdriver.TableConfig{Name: "flaky", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
 
 	if _, err := p.SFN.RedriveExecution(ctx, exec.ARN); err != nil {
 		t.Fatalf("RedriveExecution: %v", err)
@@ -969,9 +977,10 @@ func TestStepFunctionsRedriveFirstObservationKeepsOriginalFailure(t *testing.T) 
 		`{"source":["aws.states"],"detail-type":["Step Functions Execution Status Change"]}`)
 
 	smArn, _, _, err := p.SFN.CreateStateMachine(ctx, sfndriver.CreateStateMachineInput{
-		Name:       "flaky",
-		Definition: `{"StartAt":"F","States":{"F":{"Type":"Fail","Error":"Boom"}}}`,
-		RoleArn:    "arn:aws:iam::123456789012:role/sfn",
+		Name: "flaky",
+		Definition: `{"StartAt":"Put","States":{"Put":{"Type":"Task","Resource":"arn:aws:states:::dynamodb:putItem",
+			"Parameters":{"TableName":"flaky2","Item":{"pk":{"S":"a"}}},"End":true}}}`,
+		RoleArn: "arn:aws:iam::123456789012:role/sfn",
 	})
 	if err != nil {
 		t.Fatalf("CreateStateMachine: %v", err)
@@ -983,6 +992,10 @@ func TestStepFunctionsRedriveFirstObservationKeepsOriginalFailure(t *testing.T) 
 	}
 
 	clock.Advance(10 * time.Minute)
+
+	if err = p.DynamoDB.CreateTable(ctx, dbdriver.TableConfig{Name: "flaky2", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
 
 	if _, err = p.SFN.RedriveExecution(ctx, exec.ARN); err != nil {
 		t.Fatalf("RedriveExecution: %v", err)
