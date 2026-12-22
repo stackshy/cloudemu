@@ -766,6 +766,13 @@ type ListOptions struct {
 	// fresh listing (no PageToken); on a resumed page S3 ignores it. Providers
 	// that do not model start-after ignore this field.
 	StartAfter string
+	// MaxKeysSet marks MaxKeys as an explicit request, so that 0 means "return
+	// nothing" (S3 max-keys=0) and not "use the default page size".
+	MaxKeysSet bool
+	// KeyMarker and VersionIDMarker resume ListObjectVersions strictly after
+	// that key, or after that version of the key when both are set.
+	KeyMarker       string
+	VersionIDMarker string
 }
 
 // ListResult is the result of a list operation.
@@ -797,6 +804,12 @@ type ObjectVersion struct {
 type VersionListResult struct {
 	Versions       []ObjectVersion
 	CommonPrefixes []string
+	// IsTruncated, NextKeyMarker and NextVersionIDMarker describe a cut page.
+	// The markers name the last item returned; NextVersionIDMarker is empty
+	// when that item is a common prefix.
+	IsTruncated         bool
+	NextKeyMarker       string
+	NextVersionIDMarker string
 }
 
 // VersionedBucket is an optional extension a storage provider implements when
