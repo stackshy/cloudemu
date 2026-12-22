@@ -16,7 +16,7 @@ func TestInternalRequest_ForwardsDeleteOptions(t *testing.T) {
 	r := httptest.NewRequest(http.MethodDelete,
 		"/api/v1/namespaces/default/configmaps?labelSelector=a&limit=1", strings.NewReader(body))
 
-	r, ok := withDeleteOptions(httptest.NewRecorder(), r, false)
+	r, ok := withDeleteOptions(httptest.NewRecorder(), r, &Route{})
 	if !ok {
 		t.Fatal("options rejected")
 	}

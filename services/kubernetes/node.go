@@ -322,7 +322,9 @@ func (s *ClusterState) scheduleNodeLocked(pod *corev1.Pod) bool {
 	// feasibility or taint gating, regardless of the manifest's requests, so
 	// every existing single-node test schedules exactly as before. A cluster
 	// whose nodes come from a managed pool always schedules strictly.
-	if !s.managedNodes && len(nodes) <= 1 {
+	// A cordoned node takes no new Pods, even the only one.
+	cordoned := len(nodes) == 1 && nodes[0].unschedulable
+	if !s.managedNodes && len(nodes) <= 1 && !cordoned {
 		name := nodeName
 		if len(nodes) == 1 {
 			name = nodes[0].name
@@ -510,6 +512,8 @@ func nodeOnDelete(s *ClusterState, obj *unstructured.Unstructured) {
 func (s *ClusterState) reschedulePendingPodsLocked() {
 	touched := map[string]bool{}
 
+	var placed []*corev1.Pod
+
 	for _, key := range s.sortedPodKeysLocked() {
 		pod := s.pods[key]
 		if pod.Spec.NodeName != "" || podTerminal(pod) {
@@ -522,11 +526,18 @@ func (s *ClusterState) reschedulePendingPodsLocked() {
 			touched[pod.Namespace] = true
 			pod.ResourceVersion = s.nextClusterRVLocked()
 			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
+
+			placed = append(placed, pod)
 		}
 	}
 
 	for ns := range touched {
 		s.resyncEndpointsForNamespaceLocked(ns)
+	}
+
+	// The owners' status counts the Pods that just became Ready.
+	for _, pod := range placed {
+		s.syncPodOwnerLocked(pod)
 	}
 }
 

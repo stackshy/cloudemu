@@ -262,6 +262,10 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	in.TypeMeta = cur.TypeMeta
 	in.Generation = generationFor(cur.Generation, &in.Spec, &cur.Spec)
 
+	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -314,6 +318,10 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	patched.Generation = generationFor(cur.Generation, &patched.Spec, &cur.Spec)
+
+	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -374,6 +382,8 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	// Finalizer-gated deletion: a Deployment with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, apiGroupApps, "Deployment", dep)
+
 	if s.markForDeletion(&dep.ObjectMeta) {
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())

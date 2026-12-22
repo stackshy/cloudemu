@@ -161,6 +161,10 @@ func (s *APIServer) TickAll() bool {
 		if st.TickTaintEviction() {
 			changed = true
 		}
+
+		if st.settle() {
+			changed = true
+		}
 	}
 
 	return changed

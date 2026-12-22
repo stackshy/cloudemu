@@ -280,6 +280,10 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		in.Spec.Type = cur.Spec.Type
 	}
 
+	if rejectNewFinalizers(w, "", "Service", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -334,6 +338,10 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
 
+	if rejectNewFinalizers(w, "", "Service", cur, patched) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
 
@@ -380,6 +388,8 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 
 	// Finalizer-gated deletion: a Service with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "Service", svc)
+
 	if s.markForDeletion(&svc.ObjectMeta) {
 		svc.ResourceVersion = s.nextClusterRVLocked()
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
