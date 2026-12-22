@@ -120,6 +120,9 @@ type httpDelivery struct {
 	raw                                              bool
 	topicName                                        string
 	tries                                            int
+	// slotHeld marks a delivery handed a freed endpoint slot directly by
+	// release, so it skips acquire and can't be overtaken by a newer delivery.
+	slotHeld bool
 }
 
 // post makes one attempt. retry reports whether a failure is retryable (network
