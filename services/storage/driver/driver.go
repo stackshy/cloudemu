@@ -747,6 +747,13 @@ type ObjectInfo struct {
 	// restore was requested or the restored copy has expired. Providers that
 	// don't model archive storage classes leave it nil.
 	Restore *ObjectRestoreStatus
+	// The fields below are GCS-only; other providers leave them zero.
+	ComponentCount    int
+	CustomerKeySHA256 string
+	RetentionMode     string
+	RetainUntilTime   string
+	SoftDeleteTime    string
+	HardDeleteTime    string
 }
 
 // Object is an object with its data.
@@ -1307,6 +1314,12 @@ type GCSObjectUpdate struct {
 	// request omits is cleared instead of left unchanged, and Metadata replaces
 	// the stored map. ContentType is kept when omitted.
 	Replace bool
+	// Retention sets the object's retention configuration; RemoveRetention
+	// clears it. OverrideUnlockedRetention allows shortening or removing an
+	// Unlocked configuration.
+	Retention                 *GCSObjectRetention
+	RemoveRetention           bool
+	OverrideUnlockedRetention bool
 }
 
 // GCSObjectAttrs carries the object system properties settable at INSERT time
@@ -1318,6 +1331,15 @@ type GCSObjectAttrs struct {
 	ContentDisposition string
 	ContentLanguage    string
 	StorageClass       string
+	// ExpectedMD5 / ExpectedCRC32C are the base64 digests the client declared
+	// for the upload; a mismatch rejects the write.
+	ExpectedMD5    string
+	ExpectedCRC32C string
+	// CustomerKeySHA256 is the base64 SHA-256 of the customer-supplied
+	// encryption key protecting the object, empty for Google-managed encryption.
+	CustomerKeySHA256 string
+	// Retention is the object's own retention configuration.
+	Retention *GCSObjectRetention
 	// PredefinedACL is the objects.insert predefinedAcl query value; ACLJSON is
 	// the request body's `acl` array verbatim. Both empty keeps the bucket's
 	// default object ACL.
@@ -1342,6 +1364,9 @@ type GCSRetentionPolicy struct {
 type GCSComposeSource struct {
 	Key        string
 	Generation *int64
+	// IfGenerationMatch requires the source to be at this generation
+	// (objectPreconditions.ifGenerationMatch).
+	IfGenerationMatch *int64
 }
 
 // GCSBucketMeta are the GCS-specific bucket attributes the shared BucketInfo
@@ -1463,4 +1488,58 @@ type GCSNotificationConfig struct {
 	ObjectNamePrefix string
 	// Etag mirrors the id, as real GCS returns.
 	Etag string
+}
+
+// GCSObjectRetention is an object retention configuration. Mode is "Unlocked"
+// or "Locked"; RetainUntilTime is RFC3339.
+type GCSObjectRetention struct {
+	Mode            string
+	RetainUntilTime string
+}
+
+// GCSAPIError is a Cloud Storage failure that needs a specific HTTP status and
+// error reason the canonical error codes cannot express. Unwrap yields the
+// canonical error so portable callers still classify it.
+type GCSAPIError struct {
+	Status  int
+	Reason  string
+	Message string
+	Cause   error
+}
+
+func (e *GCSAPIError) Error() string { return e.Message }
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSAPIError) Unwrap() error { return e.Cause }
+
+// GCSRewriteRequest describes an Objects: rewrite (or legacy copy).
+type GCSRewriteRequest struct {
+	SrcBucket, SrcKey string
+	DstBucket, DstKey string
+	// SourceGeneration selects a source revision; nil is the live object.
+	SourceGeneration *int64
+	SourcePre        GCSPrecondition
+	DestinationPre   GCSPrecondition
+	// Override replaces the source's editable metadata when non-nil.
+	Override    *GCSObjectAttrs
+	ContentType string
+	Metadata    map[string]string
+	// StorageClass sets the destination class; empty keeps the source's.
+	StorageClass string
+	// SourceKeySHA256 / DestinationKeySHA256 are customer-supplied key hashes.
+	SourceKeySHA256      string
+	DestinationKeySHA256 string
+	// MaxBytesPerCall caps the bytes rewritten per call across locations or
+	// storage classes (0 = unlimited); Offset is the bytes already rewritten.
+	MaxBytesPerCall int64
+	Offset          int64
+}
+
+// GCSRewriteResult is the outcome of one rewrite call. Object is nil until Done.
+type GCSRewriteResult struct {
+	Done             bool
+	BytesRewritten   int64
+	ObjectSize       int64
+	SourceGeneration int64
+	Object           *ObjectInfo
 }

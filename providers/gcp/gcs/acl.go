@@ -3,6 +3,7 @@ package gcs
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -353,14 +354,7 @@ func (m *Mock) SetACLGCS(_ context.Context, bucket, scope, object, mode string, 
 	defer bkt.mu.Unlock()
 
 	cur := cloneACL(aclView(bkt, scope, obj))
-	idx := -1
-
-	for i, e := range cur {
-		if e.Entity == in.Entity {
-			idx = i
-			break
-		}
-	}
+	idx := slices.IndexFunc(cur, func(e aclEntry) bool { return e.Entity == in.Entity })
 
 	// Insert, update and patch all upsert, as real GCS does: the Go client's
 	// ACLHandle.Set is an update on an entity that does not exist yet.
@@ -373,6 +367,10 @@ func (m *Mock) SetACLGCS(_ context.Context, bucket, scope, object, mode string, 
 	}
 
 	out := newEntry(in.Entity, in.Role)
+
+	if err := publicACLBlocked(bkt, []aclEntry{out}); err != nil {
+		return nil, err
+	}
 
 	if idx >= 0 {
 		cur[idx] = out
@@ -404,6 +402,10 @@ func (m *Mock) ReplaceACLGCS(_ context.Context, bucket, scope, object string, en
 	}
 
 	defer bkt.mu.Unlock()
+
+	if err := publicACLBlocked(bkt, out); err != nil {
+		return err
+	}
 
 	putACL(bkt, scope, obj, out)
 
@@ -498,6 +500,10 @@ func (m *Mock) ApplyPredefinedACLGCS(_ context.Context, bucket, scope, object, p
 
 	defer bkt.mu.Unlock()
 
+	if err := publicACLBlocked(bkt, entries); err != nil {
+		return err
+	}
+
 	putACL(bkt, scope, obj, entries)
 
 	return nil
@@ -525,7 +531,16 @@ func newObjectACL(bkt *bucketMeta, attrs *driver.GCSObjectAttrs) ([]aclEntry, er
 		return cloneACL(aclView(bkt, aclScopeDefaultObject, nil)), nil
 	}
 
-	return requestedObjectACL(attrs)
+	entries, err := requestedObjectACL(attrs)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := publicACLBlocked(bkt, entries); err != nil {
+		return nil, err
+	}
+
+	return entries, nil
 }
 
 func requestedObjectACL(attrs *driver.GCSObjectAttrs) ([]aclEntry, error) {
