@@ -102,6 +102,11 @@ func (m *Mock) checkChange(
 	deleted := make(map[string]bool, len(deletions))
 
 	for i := range deletions {
+		d := &deletions[i]
+		if err := checkIdentity(d.Name, d.Type, d.TTL); err != nil {
+			return err
+		}
+
 		key := recordKey(zoneID, deletions[i].Name, deletions[i].Type, "")
 		if _, err := m.GetRecord(ctx, zoneID, deletions[i].Name, deletions[i].Type); err != nil || deleted[key] {
 			return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q",
@@ -111,11 +116,17 @@ func (m *Mock) checkChange(
 		deleted[key] = true
 	}
 
+	return m.checkAdditions(zoneID, deleted, additions)
+}
+
+// checkAdditions validates each addition and rejects one that collides with a
+// record the change does not delete.
+func (m *Mock) checkAdditions(zoneID string, deleted map[string]bool, additions []driver.RecordConfig) error {
 	added := make(map[string]bool, len(additions))
 
 	for i := range additions {
 		a := &additions[i]
-		if err := m.ValidateRecordSet(a); err != nil {
+		if err := m.checkAddition(a); err != nil {
 			return err
 		}
 
@@ -128,4 +139,31 @@ func (m *Mock) checkChange(
 	}
 
 	return nil
+}
+
+// checkAddition is every check CreateRecord or the wire applies to one record,
+// run before a change mutates anything.
+func (m *Mock) checkAddition(a *driver.RecordConfig) error {
+	if err := checkIdentity(a.Name, a.Type, a.TTL); err != nil {
+		return err
+	}
+
+	if len(a.Values) == 0 && a.RoutingPolicy == nil {
+		return cerrors.Newf(cerrors.InvalidArgument, "record %q needs rrdatas or a routingPolicy", a.Name)
+	}
+
+	return m.ValidateRecordSet(a)
+}
+
+func checkIdentity(name, rtype string, ttl int) error {
+	switch {
+	case name == "":
+		return cerrors.New(cerrors.InvalidArgument, "record name is required")
+	case rtype == "":
+		return cerrors.New(cerrors.InvalidArgument, "record type is required")
+	case ttl < 0:
+		return cerrors.Newf(cerrors.InvalidArgument, "record %q has a negative ttl", name)
+	default:
+		return nil
+	}
 }

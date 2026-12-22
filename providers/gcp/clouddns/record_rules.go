@@ -37,10 +37,16 @@ func recordTypes() []string {
 	return strings.Fields("A AAAA ALIAS CAA CNAME DNSKEY DS HTTPS IPSECKEY MX NAPTR NS PTR SOA SPF SRV SSHFP SVCB TLSA TXT")
 }
 
+// ValidateRecordSet implements driver.GCPExtras with the package rules.
+func (*Mock) ValidateRecordSet(cfg *driver.RecordConfig) error {
+	return ValidateRecordSet(cfg)
+}
+
 // ValidateRecordSet applies Cloud DNS's record set rules: a known type, rrdata
 // in the type's presentation format, and a well-formed routing policy instead
-// of (never beside) static rrdatas.
-func (*Mock) ValidateRecordSet(cfg *driver.RecordConfig) error {
+// of (never beside) static rrdatas. The wire layer uses it for drivers without
+// the GCP extras.
+func ValidateRecordSet(cfg *driver.RecordConfig) error {
 	rtype := strings.ToUpper(cfg.Type)
 	if !slices.Contains(recordTypes(), rtype) {
 		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for 'entity.change.additions.type': '%s'", cfg.Type)

@@ -261,3 +261,41 @@ func TestApplyChangeIsAtomic(t *testing.T) {
 		t.Fatalf("replace: %v", err)
 	}
 }
+
+func TestApplyChangeValidatesEveryRecordFirst(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := driver.RecordConfig{ZoneID: zone.ID, Name: "a.", Type: "A", Values: []string{"1.1.1.1"}}
+	if _, err = m.CreateRecord(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+
+	del := []driver.RecordInfo{{Name: "a.", Type: "A"}}
+	noName, noType, negative, noData := a, a, a, a
+	noName.Name, noType.Type, negative.TTL, noData.Values = "", "", -1, nil
+
+	for label, add := range map[string]driver.RecordConfig{"name": noName, "type": noType, "ttl": negative, "data": noData} {
+		if err = m.ApplyChange(ctx, zone.ID, del, []driver.RecordConfig{add}); !cerrors.IsInvalidArgument(err) {
+			t.Fatalf("%s: %v", label, err)
+		}
+
+		if _, err = m.GetRecord(ctx, zone.ID, "a.", "A"); err != nil {
+			t.Fatalf("%s: record lost: %v", label, err)
+		}
+	}
+
+	bad := append(del, driver.RecordInfo{Type: "A"})
+	if err = m.ApplyChange(ctx, zone.ID, bad, nil); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("unnamed deletion: %v", err)
+	}
+
+	if _, err = m.GetRecord(ctx, zone.ID, "a.", "A"); err != nil {
+		t.Fatalf("record lost: %v", err)
+	}
+}

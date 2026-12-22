@@ -14,6 +14,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	clouddnsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -614,9 +615,9 @@ func dropEmptyTargets(sets []resourceRecordSetJSON) {
 
 // checkRecordSets applies the provider's record set rules to every addition
 // before anything is mutated, so a bad batch leaves the zone untouched. A driver
-// without the GCP extras still gets the shared address check.
+// without the GCP extras is held to the same rules.
 func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJSON) bool {
-	validate := func(c *dnsdriver.RecordConfig) error { return dnsdriver.ValidateAddresses(c.Type, c.Values) }
+	validate := clouddnsprovider.ValidateRecordSet
 	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
 		validate = x.ValidateRecordSet
 	}

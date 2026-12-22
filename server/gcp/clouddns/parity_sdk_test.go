@@ -265,11 +265,6 @@ func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
 			`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
 		} {
 			code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
-			if name == "plain" && strings.Contains(bad, "MX") {
-				// Without the extras only the address check exists, so MX is accepted.
-				continue
-			}
-
 			if code != http.StatusBadRequest {
 				t.Fatalf("%s: %d %s", name, code, body)
 			}
