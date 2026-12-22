@@ -102,6 +102,9 @@ const (
 
 	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
 	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
+
+	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
+	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 )
 
 // Window is a read-time overlay describing a resource still settling into its

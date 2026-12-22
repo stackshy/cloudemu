@@ -4849,6 +4849,13 @@
         "doc": "Distributions."
       },
       {
+        "name": "CreateEntity",
+        "doc": "Tags (ARN-keyed)."
+      },
+      {
+        "name": "CreateFunction"
+      },
+      {
         "name": "CreateInvalidation",
         "doc": "Invalidations (synchronous: every invalidation is Completed immediately)."
       },
@@ -4869,6 +4876,12 @@
         "name": "DeleteDistribution"
       },
       {
+        "name": "DeleteEntity"
+      },
+      {
+        "name": "DeleteFunction"
+      },
+      {
         "name": "DeleteOriginAccessControl"
       },
       {
@@ -4878,10 +4891,16 @@
         "name": "DeleteResponseHeadersPolicy"
       },
       {
+        "name": "DescribeFunction"
+      },
+      {
         "name": "GetCachePolicy"
       },
       {
         "name": "GetDistribution"
+      },
+      {
+        "name": "GetEntity"
       },
       {
         "name": "GetInvalidation"
@@ -4899,7 +4918,17 @@
         "name": "ListCachePolicies"
       },
       {
+        "name": "ListDistributionIDsByRef",
+        "doc": "ListDistributionIDsByRef returns the ids of the distributions whose"
+      },
+      {
         "name": "ListDistributions"
+      },
+      {
+        "name": "ListEntities"
+      },
+      {
+        "name": "ListFunctions"
       },
       {
         "name": "ListInvalidations"
@@ -4915,11 +4944,16 @@
         "name": "ListResponseHeadersPolicies"
       },
       {
-        "name": "ListTagsForResource",
-        "doc": "Tags (ARN-keyed)."
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "PublishFunction"
       },
       {
         "name": "TagResource"
+      },
+      {
+        "name": "TestFunction"
       },
       {
         "name": "UntagResource"
@@ -4929,6 +4963,12 @@
       },
       {
         "name": "UpdateDistribution"
+      },
+      {
+        "name": "UpdateEntity"
+      },
+      {
+        "name": "UpdateFunction"
       },
       {
         "name": "UpdateOriginAccessControl"

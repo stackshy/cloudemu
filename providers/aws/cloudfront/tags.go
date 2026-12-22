@@ -2,12 +2,33 @@ package cloudfront
 
 import (
 	"context"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
-// ListTagsForResource returns the tags on the distribution named by arn.
+// functionNameFromARN extracts a function name from its ARN, or "" if arn is
+// not a function ARN.
+func functionNameFromARN(arn string) string {
+	i := strings.LastIndex(arn, functionARNPrefix)
+	if i < 0 {
+		return ""
+	}
+
+	return arn[i+len(functionARNPrefix):]
+}
+
+// ListTagsForResource returns the tags on the distribution or function named by arn.
 func (m *Mock) ListTagsForResource(_ context.Context, arn string) (map[string]string, error) {
+	if name := functionNameFromARN(arn); name != "" {
+		rec, ok := m.functions.Get(name)
+		if !ok {
+			return nil, driver.ErrNoSuchResource
+		}
+
+		return cloneTags(rec.Tags), nil
+	}
+
 	dist, err := m.distByARN(arn)
 	if err != nil {
 		return nil, err
@@ -16,37 +37,48 @@ func (m *Mock) ListTagsForResource(_ context.Context, arn string) (map[string]st
 	return cloneTags(dist.Tags), nil
 }
 
-// TagResource merges tags onto the distribution named by arn.
+// TagResource merges tags onto the distribution or function named by arn.
 func (m *Mock) TagResource(_ context.Context, arn string, tags map[string]string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	return m.updateTags(arn, func(cur map[string]string) map[string]string {
+		if cur == nil {
+			cur = map[string]string{}
+		}
 
-	id := idFromARN(arn)
+		for k, v := range tags {
+			cur[k] = v
+		}
 
-	dist, ok := m.dists.Get(id)
-	if !ok {
-		return driver.ErrNoSuchResource
-	}
-
-	merged := cloneTags(dist.Tags)
-	if merged == nil {
-		merged = map[string]string{}
-	}
-
-	for k, v := range tags {
-		merged[k] = v
-	}
-
-	dist.Tags = merged
-	m.dists.Set(id, dist)
-
-	return nil
+		return cur
+	})
 }
 
-// UntagResource removes the named tag keys from the distribution named by arn.
+// UntagResource removes the named tag keys from the distribution or function named by arn.
 func (m *Mock) UntagResource(_ context.Context, arn string, keys []string) error {
+	return m.updateTags(arn, func(cur map[string]string) map[string]string {
+		for _, k := range keys {
+			delete(cur, k)
+		}
+
+		return cur
+	})
+}
+
+// updateTags rewrites the tag map of the distribution or function named by arn.
+func (m *Mock) updateTags(arn string, change func(map[string]string) map[string]string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if name := functionNameFromARN(arn); name != "" {
+		rec, ok := m.functions.Get(name)
+		if !ok {
+			return driver.ErrNoSuchResource
+		}
+
+		rec.Tags = change(cloneTags(rec.Tags))
+		m.functions.Set(name, rec)
+
+		return nil
+	}
 
 	id := idFromARN(arn)
 
@@ -55,12 +87,7 @@ func (m *Mock) UntagResource(_ context.Context, arn string, keys []string) error
 		return driver.ErrNoSuchResource
 	}
 
-	merged := cloneTags(dist.Tags)
-	for _, k := range keys {
-		delete(merged, k)
-	}
-
-	dist.Tags = merged
+	dist.Tags = change(cloneTags(dist.Tags))
 	m.dists.Set(id, dist)
 
 	return nil
