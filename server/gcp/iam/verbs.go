@@ -10,10 +10,12 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
+	jsonKeyID   = "keyId"
 	disableVerb = "disable"
 	enableVerb  = "enable"
 
@@ -149,6 +151,16 @@ func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool
 
 	for i := range pol.Bindings {
 		roleName := pol.Bindings[i].Role
+
+		// Predefined roles are "roles/{id}" and resolve through the catalog.
+		if strings.HasPrefix(roleName, rolecatalog.Prefix) {
+			for _, p := range rolecatalog.Held(roleName) {
+				held[p] = true
+			}
+
+			continue
+		}
+
 		// Custom roles are "projects/{p}/roles/{id}". Resolve their perms.
 		id := roleName[strings.LastIndex(roleName, "/")+1:]
 
@@ -181,21 +193,16 @@ func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool
 // two resource-name forms real GCP accepts.
 func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request, project, name string) {
 	h.mu.Lock()
+	h.pruneLocked()
+	email, tomb := h.findTombstone(name)
+	h.mu.Unlock()
 
-	email, tomb := h.takeTombstone(name)
 	if tomb == nil {
-		h.mu.Unlock()
 		writeError(w, http.StatusNotFound, "NOT_FOUND",
 			"service account "+name+" was not found or is not recoverable")
 
 		return
 	}
-
-	if tomb.disabled {
-		h.disabled[email] = true
-	}
-
-	h.mu.Unlock()
 
 	restoreProject := project
 	if restoreProject == "-" {
@@ -206,8 +213,8 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		Name: email,
 		Path: tomb.project,
 		Tags: map[string]string{
-			"displayName": tomb.displayName,
-			"description": tomb.description,
+			tagDisplayName: tomb.displayName,
+			tagDescription: tomb.description,
 		},
 	}); err != nil {
 		writeCErr(w, err)
@@ -215,26 +222,33 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// The tombstone is consumed and the disabled bit restored only once the
+	// account really exists again.
+	h.mu.Lock()
+	delete(h.deletedSA, email)
+
+	if tomb.disabled {
+		h.disabled[email] = true
+	}
+
+	h.mu.Unlock()
+
 	sa := serviceAccount{DisplayName: tomb.displayName, Description: tomb.description, Disabled: tomb.disabled}
 	restored := toServiceAccountJSON(restoreProject, email, &sa)
 
 	writeJSON(w, map[string]any{"restoredAccount": &restored})
 }
 
-// takeTombstone finds and removes the tombstone for name, which may be the SA
-// email or its 21-digit uniqueId (the two resource-name forms real GCP accepts).
-// The caller must hold h.mu.
-func (h *Handler) takeTombstone(name string) (string, *deletedSA) {
+// findTombstone returns the tombstone for name, which may be the SA email or
+// its 21-digit uniqueId (the two resource-name forms real GCP accepts), without
+// consuming it. The caller must hold h.mu.
+func (h *Handler) findTombstone(name string) (string, *deletedSA) {
 	if tomb := h.deletedSA[name]; tomb != nil {
-		delete(h.deletedSA, name)
-
 		return name, tomb
 	}
 
 	for email, tomb := range h.deletedSA {
 		if saUniqueID(email) == name {
-			delete(h.deletedSA, email)
-
 			return email, tomb
 		}
 	}
@@ -317,7 +331,7 @@ func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
 	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
 
 	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
+		jsonKeyID:   "key-" + email,
 		"signature": base64.StdEncoding.EncodeToString(sig[:]),
 	})
 }
@@ -339,7 +353,7 @@ func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
 	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
 
 	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
+		jsonKeyID:   "key-" + email,
 		"signedJwt": header + "." + claims + "." + sigStr,
 	})
 }

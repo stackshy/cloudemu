@@ -49,7 +49,7 @@ func TestRoleSameIDTwoProjects(t *testing.T) {
 		t.Fatalf("get under p-c: err = %v, want 404", err)
 	}
 
-	list, err := svc.Projects.Roles.List("projects/p-b").Do()
+	list, err := svc.Projects.Roles.List("projects/p-b").View("FULL").Do()
 	if err != nil {
 		t.Fatalf("list p-b: %v", err)
 	}
@@ -64,8 +64,8 @@ func TestRoleSameIDTwoProjects(t *testing.T) {
 func TestRoleDeleteUndeletePerProject(t *testing.T) {
 	svc := newSDKService(t)
 
-	createProjectRole(t, svc, "p-a", "r", "a.perm")
-	createProjectRole(t, svc, "p-b", "r", "b.perm")
+	createProjectRole(t, svc, "p-a", "r", "compute.disks.get")
+	createProjectRole(t, svc, "p-b", "r", "compute.disks.list")
 
 	if _, err := svc.Projects.Roles.Delete("projects/p-b/roles/r").Do(); err != nil {
 		t.Fatalf("delete p-b: %v", err)
@@ -84,7 +84,7 @@ func TestRoleDeleteUndeletePerProject(t *testing.T) {
 		t.Fatalf("undelete p-b: %v", err)
 	}
 
-	if got.IncludedPermissions[0] != "b.perm" {
+	if got.IncludedPermissions[0] != "compute.disks.list" {
 		t.Fatalf("undeleted p-b role = %+v, want b.perm", got)
 	}
 
@@ -98,8 +98,8 @@ func TestRoleDeleteUndeletePerProject(t *testing.T) {
 func TestRoleBindingResolvesInItsProject(t *testing.T) {
 	svc := newSDKService(t)
 
-	createProjectRole(t, svc, "p-a", "r", "a.perm")
-	createProjectRole(t, svc, "p-b", "r", "b.perm")
+	createProjectRole(t, svc, "p-a", "r", "compute.disks.get")
+	createProjectRole(t, svc, "p-b", "r", "compute.disks.list")
 
 	sa, err := svc.Projects.ServiceAccounts.Create("projects/p-a", &iamv1.CreateServiceAccountRequest{
 		AccountId: "binder",
@@ -118,13 +118,13 @@ func TestRoleBindingResolvesInItsProject(t *testing.T) {
 	}
 
 	resp, err := svc.Projects.ServiceAccounts.TestIamPermissions(resource, &iamv1.TestIamPermissionsRequest{
-		Permissions: []string{"a.perm", "b.perm"},
+		Permissions: []string{"compute.disks.get", "compute.disks.list"},
 	}).Do()
 	if err != nil {
 		t.Fatalf("testIamPermissions: %v", err)
 	}
 
-	if len(resp.Permissions) != 1 || resp.Permissions[0] != "b.perm" {
+	if len(resp.Permissions) != 1 || resp.Permissions[0] != "compute.disks.list" {
 		t.Fatalf("held = %v, want [b.perm]", resp.Permissions)
 	}
 }

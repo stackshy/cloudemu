@@ -140,13 +140,13 @@ func TestSDKGCPIAMDuplicateServiceAccountIsConflict(t *testing.T) {
 	parent := "projects/" + testProject
 
 	if _, err := svc.Projects.ServiceAccounts.Create(parent, &iamv1.CreateServiceAccountRequest{
-		AccountId: "dupe",
+		AccountId: "dupe-sa",
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("first Create: %v", err)
 	}
 
 	_, err := svc.Projects.ServiceAccounts.Create(parent, &iamv1.CreateServiceAccountRequest{
-		AccountId: "dupe",
+		AccountId: "dupe-sa",
 	}).Context(ctx).Do()
 
 	assertGoogleAPIError(t, err, 409)
