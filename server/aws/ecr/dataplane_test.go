@@ -22,7 +22,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -684,37 +683,44 @@ func TestRegistryV2BlobGETRedirectsToPresignedS3URL(t *testing.T) {
 	wantStatus(t, "PUT starport path", putStarport, http.StatusMethodNotAllowed)
 }
 
-// TestRegistryV2BlobDirectOption checks WithBlobRedirect(false) serves 200
-// directly without redirecting, for callers that opt out of 307 redirects.
+// TestRegistryV2BlobDirectOption checks that Drivers.ECRServeBlobsDirectly turns
+// the 307 redirect off: the blob comes back with 200 OK.
 func TestRegistryV2BlobDirectOption(t *testing.T) {
 	cloud := cloudemu.NewAWS(config.WithClock(config.NewFakeClock(registryNow)))
-	dp, ok := ecr.NewDataPlane(cloud.ECR, ecr.WithBlobRedirect(false))
-	if !ok {
-		t.Fatal("NewDataPlane = false")
-	}
-
-	srv := awsserver.New(awsserver.Drivers{ECR: cloud.ECR})
-	// Register direct DataPlane ahead of the default server in a standalone server.
-	_ = srv
-
-	ts := httptest.NewServer(dp)
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{ECR: cloud.ECR, ECRServeBlobsDirectly: true}))
 	t.Cleanup(ts.Close)
 
 	if _, err := cloud.ECR.CreateRepository(context.Background(), crdriver.RepositoryConfig{Name: "direct"}); err != nil {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 
-	payload := []byte("direct-blob-bytes")
-	digest := digestOf(payload)
-	if _, err := cloud.ECR.PutBlob(context.Background(), "direct", digest, payload); err != nil {
-		t.Fatalf("PutBlob: %v", err)
-	}
-
 	r := &registry{url: ts.URL}
+	payload := []byte("direct-blob-bytes")
+	digest := r.pushMonolithic(t, "direct", payload)
+
 	direct := r.doNoRedirect(t, http.MethodGet, "/v2/direct/blobs/"+digest, nil)
 	wantStatus(t, "direct GET blob", direct, http.StatusOK)
 
 	if direct.header.Get("Location") != "" || !bytes.Equal(direct.body, payload) {
 		t.Fatalf("direct GET = loc %q body %q, want empty loc and %q", direct.header.Get("Location"), direct.body, payload)
+	}
+}
+
+// TestRegistryV2RedirectScheme checks the redirect keeps the scheme the client
+// used, also behind a chain of TLS-terminating proxies.
+func TestRegistryV2RedirectScheme(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "scheme", "")
+	path := "/v2/scheme/blobs/" + r.pushMonolithic(t, "scheme", []byte("scheme-blob"))
+
+	for forwarded, want := range map[string]string{
+		"": "http://", "https": "https://", "https, http": "https://", "HTTPS,http": "https://", "http, https": "http://",
+	} {
+		rep := r.doNoRedirect(t, http.MethodGet, path, map[string]string{"X-Forwarded-Proto": forwarded})
+		wantStatus(t, "GET blob", rep, http.StatusTemporaryRedirect)
+
+		if loc := rep.header.Get("Location"); !strings.HasPrefix(loc, want) {
+			t.Errorf("X-Forwarded-Proto %q: Location = %q, want %s", forwarded, loc, want)
+		}
 	}
 }

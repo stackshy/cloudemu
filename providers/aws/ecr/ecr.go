@@ -94,6 +94,7 @@ type Mock struct {
 	uploads *memstore.Store[*uploadSession]
 
 	// presignKey signs and verifies short-lived S3-style layer download URLs.
+	// Restore replaces it, so read it through downloadKey.
 	presignKey []byte
 }
 

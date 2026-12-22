@@ -624,6 +624,49 @@ func TestPresignedBlobDownloadAndExpiry(t *testing.T) {
 	require.True(t, cerrors.IsPermissionDenied(err))
 }
 
+// A pull may be in flight while a snapshot is loaded: signing and verifying read
+// the key that Restore replaces (run with -race).
+func TestPresignConcurrentWithRestore(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+	createTestRepo(t, m, "app")
+
+	data := []byte("raced-blob")
+	digest := layerDigest(data)
+	_, err := m.PutBlob(ctx, "app", digest, data)
+	require.NoError(t, err)
+
+	raw, err := m.Snapshot(ctx, true)
+	require.NoError(t, err)
+
+	done := make(chan error, 1)
+
+	go func() {
+		for range 50 {
+			if rerr := m.Restore(ctx, raw); rerr != nil {
+				done <- rerr
+				return
+			}
+		}
+
+		done <- nil
+	}()
+
+	// Restore keeps the same key and may briefly empty the repository, so only
+	// a signature mismatch is wrong here.
+	for range 50 {
+		_, query, perr := m.PresignBlobDownload(ctx, "", "app", digest)
+		if perr != nil {
+			continue
+		}
+
+		_, gerr := m.GetSignedBlob(ctx, "us-east-1", m.opts.AccountID, "app", digest, query)
+		assert.False(t, cerrors.IsPermissionDenied(gerr), "signature rejected: %v", gerr)
+	}
+
+	require.NoError(t, <-done)
+}
+
 func TestPresignedBlobSnapshotPreservesKey(t *testing.T) {
 	ctx := context.Background()
 	m1, _ := newTestMock()

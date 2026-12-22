@@ -32,7 +32,7 @@ type authTokenProvider interface {
 
 // blobPresigner is the AWS-specific GetDownloadUrlForLayer surface.
 type blobPresigner interface {
-	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
+	PresignLayerDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
 }
 
 // Handler serves ECR JSON-RPC requests against a ContainerRegistry driver.
