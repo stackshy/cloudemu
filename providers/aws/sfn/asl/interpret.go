@@ -44,7 +44,7 @@ func asStateError(err error) *stateError {
 		return se
 	}
 
-	return &stateError{Code: "States.Runtime", Cause: err.Error()}
+	return &stateError{Code: errRuntime, Cause: err.Error()}
 }
 
 // LambdaInvoker invokes a Lambda function synchronously for a Task state. It
@@ -69,6 +69,27 @@ type RunInput struct {
 	// InvokeLambda is the Task->Lambda seam. When nil (library-only
 	// construction), a Task echoes its input so existing behavior is preserved.
 	InvokeLambda LambdaInvoker
+	// Integrations is the seam for non-Lambda Tasks (SQS/SNS/DynamoDB/Step
+	// Functions, callbacks and activities). Nil fails those Tasks loudly.
+	Integrations Integrations
+	// OnEvent, when set, receives every history event as it is emitted so a
+	// still-running execution can expose a live history.
+	OnEvent func(driver.HistoryEvent)
+	// Now, when set, advances event timestamps by the real time spent waiting on
+	// a callback; nil keeps the purely virtual clock.
+	Now func() time.Time
+	// ResumeAt re-enters a previously failed run at this top-level state with
+	// ResumeInput as that state's input, continuing PrevHistory (a redrive).
+	// Redrive marks a resume; an empty ResumeAt then means "from StartAt with
+	// Input". ResumeTime stamps the new events.
+	Redrive     bool
+	ResumeAt    string
+	ResumeInput string
+	// ResumePartial is the JSON array of already-completed branch/iteration
+	// outputs of the resumed Parallel/Map state.
+	ResumePartial string
+	ResumeTime    time.Time
+	PrevHistory   []driver.HistoryEvent
 }
 
 // RunResult is the outcome of interpreting a definition against an input.
@@ -79,6 +100,13 @@ type RunResult struct {
 	Cause     string
 	History   []driver.HistoryEvent
 	WaitTotal time.Duration
+	// FailedState and FailedInput identify the top-level state that failed and
+	// the input it received, which is where a redrive resumes.
+	FailedState string
+	FailedInput string
+	// FailedPartial is the JSON array of branch/iteration outputs that completed
+	// before the failed Parallel/Map state failed ("" for other states).
+	FailedPartial string
 }
 
 type interp struct {
@@ -97,6 +125,20 @@ type interp struct {
 
 	// invokeLambda is the Task->Lambda seam; nil means echo-input fallback.
 	invokeLambda LambdaInvoker
+
+	integ         Integrations
+	taskTimeout   time.Duration
+	taskHeartbeat time.Duration
+	execArn       string
+	onEvent       func(driver.HistoryEvent)
+	now           func() time.Time
+	failedState   string
+	failedInput   string
+
+	partialState string
+	partial      []any
+	resumeState  string
+	resumeMemo   []any
 }
 
 // Run interprets def against the execution input, returning the terminal status,
@@ -119,6 +161,10 @@ func Run(ctx context.Context, def *StateMachineDef, in *RunInput) *RunResult {
 		maxNesting:   defaultMaxNesting,
 		handlers:     buildHandlers(),
 		invokeLambda: in.InvokeLambda,
+		integ:        in.Integrations,
+		execArn:      in.ExecArn,
+		onEvent:      in.OnEvent,
+		now:          in.Now,
 	}
 
 	input := parseInput(in.Input)
@@ -127,11 +173,35 @@ func Run(ctx context.Context, def *StateMachineDef, in *RunInput) *RunResult {
 	// ExecutionStarted sits at the start instant; subsequent events sit at
 	// baseTime+SettleBase (+Wait offsets), so the settle overlay hides them until
 	// the execution's window elapses.
-	it.emit(&driver.HistoryEvent{Type: "ExecutionStarted", Timestamp: in.StartTime, Input: emptyOr(in.Input)})
-	it.offset = in.SettleBase
+	startAt, startInput := it.def.StartAt, input
 
-	res := it.walk(ctx, input)
+	if in.Redrive {
+		if in.ResumeAt == "" {
+			in.ResumeAt, in.ResumeInput = def.StartAt, in.Input
+		}
+
+		if !in.ResumeTime.IsZero() {
+			it.baseTime = in.ResumeTime
+		}
+
+		it.hist = append(it.hist, in.PrevHistory...)
+		if n := len(it.hist); n > 0 {
+			it.lastID = it.hist[n-1].ID
+		}
+
+		startAt, startInput = in.ResumeAt, parseInput(in.ResumeInput)
+		it.resumeState, it.resumeMemo = in.ResumeAt, parseMemo(in.ResumePartial)
+		it.offset = in.SettleBase
+		it.emit(&driver.HistoryEvent{Type: "ExecutionRedriven"})
+	} else {
+		it.emit(&driver.HistoryEvent{Type: "ExecutionStarted", Timestamp: in.StartTime, Input: emptyOr(in.Input)})
+		it.offset = in.SettleBase
+	}
+
+	res := it.walk(ctx, startAt, startInput)
 	res.History = it.hist
+	res.FailedState, res.FailedInput = it.failedState, it.failedInput
+	res.FailedPartial = it.failedPartialJSON()
 	res.WaitTotal = it.waitTotal
 
 	return res
@@ -152,8 +222,8 @@ func buildHandlers() map[string]handler {
 
 // walk runs the top-level state graph and maps its outcome to a RunResult with
 // the terminal ExecutionSucceeded/ExecutionFailed event.
-func (it *interp) walk(ctx context.Context, input any) *RunResult {
-	out, se := it.runGraph(ctx, it.def.StartAt, it.def.States, input)
+func (it *interp) walk(ctx context.Context, startAt string, input any) *RunResult {
+	out, se := it.runGraph(ctx, startAt, it.def.States, input)
 	if se != nil {
 		return it.fail(se.Code, se.Cause)
 	}
@@ -174,7 +244,7 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 		// Honor cancellation of the calling request (the ctx is also what the
 		// Task->Lambda recursion guard rides on).
 		if err := ctx.Err(); err != nil {
-			return nil, &stateError{Code: "CloudEmu.ExecutionCanceled", Cause: err.Error()}
+			return nil, &stateError{Code: errCanceled, Cause: err.Error()}
 		}
 
 		it.steps++
@@ -188,6 +258,10 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 
 		out, next, terminal, err := it.handlers[st.Type](ctx, it, st, raw)
 		if err != nil {
+			if it.depth == 0 {
+				it.failedState, it.failedInput = cur, toJSON(raw)
+			}
+
 			return nil, asStateError(err)
 		}
 
@@ -242,6 +316,22 @@ func (it *interp) emit(ev *driver.HistoryEvent) {
 	}
 
 	it.hist = append(it.hist, *ev)
+
+	if it.onEvent != nil {
+		it.onEvent(*ev)
+	}
+}
+
+// syncClock advances the virtual timestamp offset by the real time spent
+// waiting, when a real clock was supplied.
+func (it *interp) syncClock() {
+	if it.now == nil {
+		return
+	}
+
+	if d := it.now().Sub(it.baseTime); d > it.offset {
+		it.offset = d
+	}
 }
 
 func (it *interp) enterState(st *State, input any) {
