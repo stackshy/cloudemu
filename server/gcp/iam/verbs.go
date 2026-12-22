@@ -191,6 +191,9 @@ func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool
 // The name segment may be the SA email or its 21-digit uniqueId, matching the
 // two resource-name forms real GCP accepts.
 func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request, project, name string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	h.mu.Lock()
 	h.pruneLocked()
 	email, tomb := h.findTombstone(name)

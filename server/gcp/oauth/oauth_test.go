@@ -34,9 +34,21 @@ type fakeDir struct {
 	accountGone bool
 	accountOff  bool
 	keyOff      map[string]bool
+	afterLookup func() // runs once, after the first lookup was answered
 }
 
-func (f *fakeDir) VerificationKeys(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+func (f *fakeDir) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+	keys, err := f.lookup(ctx, email, kid)
+
+	if hook := f.afterLookup; hook != nil {
+		f.afterLookup = nil
+		hook()
+	}
+
+	return keys, err
+}
+
+func (f *fakeDir) lookup(_ context.Context, email, kid string) ([]*rsa.PublicKey, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
@@ -186,6 +198,33 @@ func TestTokenEndpointIssuesWorkingToken(t *testing.T) {
 
 	if _, ok := f.auth.Authenticate(context.Background(), tok.AccessToken); ok {
 		t.Fatal("expired token still authenticates")
+	}
+}
+
+// The account is deleted and re-created after its key was looked up: the exchange
+// must not hand out a token for the new account, and must leave none behind.
+func TestTokenEndpointRefusesKeyDroppedDuringExchange(t *testing.T) {
+	f := newFixture(t)
+
+	kept, _, err := f.store.Issue("other@proj.iam.gserviceaccount.com", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.dir.afterLookup = func() {
+		f.dir.mu.Lock()
+		delete(f.dir.keys, "kid1")
+		f.dir.mu.Unlock()
+		f.store.Revoke(saEmail)
+	}
+
+	rec := f.exchange(f.sign("kid1", f.claims(nil)))
+	if code, _ := errCode(t, rec); rec.Code != http.StatusBadRequest || code != "invalid_grant" {
+		t.Fatalf("exchange with a dropped key = %d %s, want 400 invalid_grant", rec.Code, code)
+	}
+
+	if _, ok := f.store.Lookup(kept); !ok || f.store.Len() != 1 {
+		t.Fatalf("store holds %d tokens (other account's kept: %v), want only the other account's", f.store.Len(), ok)
 	}
 }
 

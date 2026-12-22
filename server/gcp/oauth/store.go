@@ -105,6 +105,14 @@ func (s *Store) Revoke(email string) {
 	}
 }
 
+// drop removes one token.
+func (s *Store) drop(token string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	delete(s.tokens, token)
+}
+
 // Len reports how many tokens are held, expired ones included until pruned.
 func (s *Store) Len() int {
 	s.mu.Lock()

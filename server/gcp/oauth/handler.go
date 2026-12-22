@@ -150,6 +150,15 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 		return
 	}
 
+	// Checked again: if the account was deleted and re-created since the first
+	// lookup, its tokens were revoked before this one was stored.
+	if keys, err = h.dir.VerificationKeys(r.Context(), j.claims.Iss, j.header.Kid); err != nil || !j.verify(keys) {
+		h.store.drop(token)
+		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
+
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 

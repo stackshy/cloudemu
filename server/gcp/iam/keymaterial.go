@@ -56,7 +56,8 @@ var _ oauth.Directory = (*Handler)(nil)
 // VerificationKeys implements oauth.Directory over the IAM driver, so the
 // answer always reflects the persisted keys and the current disabled bits.
 func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
-	if h.isCreating(email) {
+	before, creating := h.createState(email)
+	if creating {
 		return nil, oauth.ErrAccountNotFound
 	}
 
@@ -65,9 +66,9 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 		return nil, oauth.ErrAccountNotFound
 	}
 
-	// Checked again: the keys may be a deleted account's, listed just after a
-	// create started.
-	if h.isCreating(email) {
+	// Checked again: if a create started since, the keys may be those of the
+	// deleted account.
+	if after, creating := h.createState(email); creating || after != before {
 		return nil, oauth.ErrAccountNotFound
 	}
 
@@ -102,24 +103,30 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, nil
 }
 
-// isCreating reports whether the account is being created, so credentials of a
-// deleted account with the same email may still exist.
-func (h *Handler) isCreating(email string) bool {
+// createState returns how many creates of the account have started and whether
+// the last one is unfinished, so credentials of a deleted account with the same
+// email may still exist.
+func (h *Handler) createState(email string) (started uint64, creating bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	return h.creating[email]
+	return h.creates[email], h.creating[email]
 }
 
-func (h *Handler) setCreating(email string, on bool) {
+// closeSignIn refuses sign-in as the account until openSignIn.
+func (h *Handler) closeSignIn(email string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	if on {
-		h.creating[email] = true
-	} else {
-		delete(h.creating, email)
-	}
+	h.creates[email]++
+	h.creating[email] = true
+}
+
+func (h *Handler) openSignIn(email string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	delete(h.creating, email)
 }
 
 // isDisabled reports whether the service account carries the disabled bit.

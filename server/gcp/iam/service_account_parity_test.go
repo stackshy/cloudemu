@@ -687,12 +687,44 @@ func TestAccountKeysAcrossLifecycle(t *testing.T) {
 // hookedIAM runs a hook around the driver calls that create an account.
 type hookedIAM struct {
 	*gcpiam.Mock
-	onCreate    func()
-	onDeleteKey func() error
+	onCreate     func()
+	createErr    error
+	onListed     func() // runs once, after the keys were read
+	onDeleteUser func() error
+	onDeleteKey  func() error
+}
+
+func newHookedIAM() *hookedIAM {
+	ok := func() error { return nil }
+
+	return &hookedIAM{Mock: gcpiam.New(config.NewOptions()), onCreate: func() {}, onDeleteUser: ok, onDeleteKey: ok}
+}
+
+func (h *hookedIAM) ListAccessKeys(ctx context.Context, user string) ([]iamdriver.AccessKeyInfo, error) {
+	keys, err := h.Mock.ListAccessKeys(ctx, user)
+
+	if hook := h.onListed; hook != nil {
+		h.onListed = nil
+		hook()
+	}
+
+	return keys, err
+}
+
+func (h *hookedIAM) DeleteUser(ctx context.Context, name string) error {
+	if err := h.onDeleteUser(); err != nil {
+		return err
+	}
+
+	return h.Mock.DeleteUser(ctx, name)
 }
 
 func (h *hookedIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*iamdriver.UserInfo, error) {
 	h.onCreate()
+
+	if h.createErr != nil {
+		return nil, h.createErr
+	}
 
 	return h.Mock.CreateUser(ctx, cfg)
 }
@@ -709,7 +741,7 @@ func (h *hookedIAM) DeleteAccessKey(ctx context.Context, user, id string) error 
 // leaves no account behind, and creating an account that exists does not lock it.
 func TestRecreateNeverExposesOldKeys(t *testing.T) {
 	ctx := context.Background()
-	drv := &hookedIAM{Mock: gcpiam.New(config.NewOptions()), onCreate: func() {}, onDeleteKey: func() error { return nil }}
+	drv := newHookedIAM()
 	h := iam.New(drv)
 	accounts := "/v1/projects/" + testProject + "/serviceAccounts"
 	email := "re-create@" + testProject + ".iam.gserviceaccount.com"
@@ -774,6 +806,142 @@ func TestRecreateNeverExposesOldKeys(t *testing.T) {
 	// Usable again, and without the old key.
 	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
 		t.Fatalf("new account = %v, want no keys", err)
+	}
+}
+
+// recreateEnv is a handler over a hooked driver holding one account with a key.
+func recreateEnv(t *testing.T) (drv *hookedIAM, h *iam.Handler, email string, call func(method, path, body string) int) {
+	t.Helper()
+
+	drv = newHookedIAM()
+	h = iam.New(drv)
+	email = "re-create@" + testProject + ".iam.gserviceaccount.com"
+	call = func(method, path, body string) int {
+		rec := httptest.NewRecorder()
+		path = "/v1/projects/" + testProject + "/serviceAccounts" + path
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+		return rec.Code
+	}
+
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	if code := call(http.MethodPost, "/"+email+"/keys", "{}"); code != http.StatusOK {
+		t.Fatalf("create key = %d", code)
+	}
+
+	return drv, h, email, call
+}
+
+const recreateBody = `{"accountId":"re-create"}`
+
+// The whole delete and re-create happens while the old keys are being read.
+func TestKeysReadBeforeRecreateDoNotVerify(t *testing.T) {
+	drv, h, email, call := recreateEnv(t)
+
+	drv.onListed = func() {
+		if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+			t.Errorf("delete = %d", code)
+		}
+
+		if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+			t.Errorf("re-create = %d", code)
+		}
+	}
+
+	if keys, err := h.VerificationKeys(context.Background(), email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
+		t.Fatalf("keys of the deleted account verify: %d keys, %v", len(keys), err)
+	}
+}
+
+// Neither the cleanup nor its rollback works: the account that is left stays
+// closed until it is deleted and created again.
+func TestRecreateFailedRollbackStaysClosed(t *testing.T) {
+	ctx := context.Background()
+	drv, h, email, call := recreateEnv(t)
+
+	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d", code)
+	}
+
+	down := func() error { return cerrors.New(cerrors.Unavailable, "driver down") }
+	drv.onDeleteKey, drv.onDeleteUser = down, down
+
+	if code := call(http.MethodPost, "", recreateBody); code == http.StatusOK {
+		t.Fatal("create with a failing cleanup succeeded")
+	}
+
+	if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
+		t.Fatalf("old keys verify after a failed rollback: %d keys, %v", len(keys), err)
+	}
+
+	up := func() error { return nil }
+	drv.onDeleteKey, drv.onDeleteUser = up, up
+
+	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d", code)
+	}
+
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
+		t.Fatalf("account created again = %v, want it open with no keys", err)
+	}
+}
+
+// A create that failed leaves nothing locked: the deleted account can still be
+// undeleted and used with its keys.
+func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
+	drv, h, email, call := recreateEnv(t)
+
+	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d", code)
+	}
+
+	drv.createErr = cerrors.New(cerrors.Unavailable, "driver down")
+
+	if code := call(http.MethodPost, "", recreateBody); code == http.StatusOK {
+		t.Fatal("create succeeded with the driver down")
+	}
+
+	drv.createErr = nil
+
+	if code := call(http.MethodPost, "/"+email+":undelete", "{}"); code != http.StatusOK {
+		t.Fatalf("undelete = %d", code)
+	}
+
+	if _, err := h.VerificationKeys(context.Background(), email, ""); err != nil {
+		t.Fatalf("undeleted account cannot sign in: %v", err)
+	}
+}
+
+// A delete cannot slip between a create's existence check and the create itself,
+// which would re-create the account without closing it first.
+func TestDeleteWaitsForCreate(t *testing.T) {
+	drv, _, email, call := recreateEnv(t)
+	deleted := make(chan int, 1)
+
+	drv.onCreate = func() {
+		go func() { deleted <- call(http.MethodDelete, "/"+email, "") }()
+
+		select {
+		case code := <-deleted:
+			t.Errorf("delete finished (%d) in the middle of a create", code)
+			deleted <- code
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
+		t.Errorf("create of a live account = %d, want 409", code)
+	}
+
+	if code := <-deleted; code != http.StatusOK {
+		t.Errorf("delete = %d", code)
 	}
 }
 
