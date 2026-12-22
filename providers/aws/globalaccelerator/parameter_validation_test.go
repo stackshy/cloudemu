@@ -190,6 +190,22 @@ func TestEndpointGroupHealthCheckValidation(t *testing.T) {
 			if tc.valid {
 				requireNoError(t, err, "UpdateEndpointGroup")
 
+				want := *before
+				if tc.interval != nil {
+					want.HealthCheckIntervalSeconds = tc.interval
+				}
+
+				if tc.threshold != nil {
+					want.ThresholdCount = tc.threshold
+				}
+
+				got, err := m.DescribeEndpointGroup(ctx, before.EndpointGroupArn)
+				requireNoError(t, err, "DescribeEndpointGroup")
+
+				if !reflect.DeepEqual(got, &want) {
+					t.Fatalf("endpoint group = %+v, want %+v", got, &want)
+				}
+
 				return
 			}
 
