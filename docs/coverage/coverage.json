@@ -9031,6 +9031,9 @@
         "name": "RollbackNodePool"
       },
       {
+        "name": "SetAddons"
+      },
+      {
         "name": "SetClusterLogging"
       },
       {
@@ -9038,6 +9041,9 @@
       },
       {
         "name": "SetLegacyAbac"
+      },
+      {
+        "name": "SetLocations"
       },
       {
         "name": "SetMaintenancePolicy"
@@ -9067,7 +9073,13 @@
         "name": "UpdateCluster"
       },
       {
+        "name": "UpdateMaster"
+      },
+      {
         "name": "UpdateNodePool"
+      },
+      {
+        "name": "Zones"
       }
     ],
     "providers": {
