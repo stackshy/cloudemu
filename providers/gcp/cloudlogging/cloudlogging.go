@@ -55,6 +55,10 @@ type Mock struct {
 	// buckets backs the GCP-only projects.locations.buckets surface, keyed by
 	// "{project}/{location}/{name}".
 	buckets *memstore.Store[*driver.LogBucket]
+	// views backs bucket views, keyed by "{project}/{location}/{bucket}/{name}".
+	views *memstore.Store[*driver.LogView]
+
+	projectNumber func(project string) string
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -97,6 +101,7 @@ func New(opts *config.Options) *Mock {
 		sinks:   memstore.New[*driver.LogSink](),
 		metrics: memstore.New[*driver.LogBasedMetric](),
 		buckets: memstore.New[*driver.LogBucket](),
+		views:   memstore.New[*driver.LogView](),
 	}
 }
 

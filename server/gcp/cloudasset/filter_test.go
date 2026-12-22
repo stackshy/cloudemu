@@ -200,3 +200,12 @@ func TestPortableToGCPAssetType_Roundtrip(t *testing.T) {
 		assert.Equal(t, c.want, got)
 	}
 }
+
+func TestFreeTextTerms(t *testing.T) {
+	parsed := parseFilter(`Web AND location:us`)
+	results := []map[string]any{{"name": "web-1"}, {"name": "db-1"}}
+
+	if got := matchTerms(results, parsed.Terms); len(got) != 1 || got[0]["name"] != "web-1" {
+		t.Fatalf("matchTerms(%v) = %v, want web-1", parsed.Terms, got)
+	}
+}

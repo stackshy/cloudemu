@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -235,7 +236,7 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 		return
 	}
 
-	out := h.formatSearchResults(results, scope, assetTypes)
+	out := matchTerms(h.formatSearchResults(results, scope, assetTypes), parsed.Terms)
 
 	// Offset-based pagination: pageToken carries the next start index.
 	start := decodePageToken(strParam(r, body, "pageToken"))
@@ -255,6 +256,30 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 	resp["results"] = page
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// matchTerms keeps the results containing every free-text term, ignoring case.
+func matchTerms(results []map[string]any, terms []string) []map[string]any {
+	if len(terms) == 0 {
+		return results
+	}
+
+	out := make([]map[string]any, 0, len(results))
+
+	for _, res := range results {
+		b, err := json.Marshal(res)
+		if err != nil {
+			continue
+		}
+
+		text := strings.ToLower(string(b))
+
+		if !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) }) {
+			out = append(out, res)
+		}
+	}
+
+	return out
 }
 
 // searchAssetTypes collects the assetTypes filter from repeated query params or

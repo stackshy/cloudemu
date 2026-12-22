@@ -93,6 +93,8 @@ const (
 type parsedFilter struct {
 	Query      resourcediscovery.Query
 	ForceEmpty bool
+	// Terms are the free-text words of the query; a result must contain each.
+	Terms []string
 
 	serviceSet bool
 	typeSet    bool
@@ -117,6 +119,11 @@ func parseFilter(expr string) parsedFilter {
 
 func applyToken(out *parsedFilter, token string) {
 	key, val, ok := strings.Cut(token, ":")
+	if !ok && !strings.ContainsAny(token, "=<>()") && token != "AND" && token != "OR" && token != "NOT" {
+		out.Terms = append(out.Terms, strings.ToLower(strings.Trim(token, `"*`)))
+		return
+	}
+
 	if !ok || val == "" {
 		return
 	}

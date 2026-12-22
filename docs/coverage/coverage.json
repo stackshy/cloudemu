@@ -13025,13 +13025,25 @@
             "name": "CreateBucket"
           },
           {
+            "name": "CreateExclusion"
+          },
+          {
             "name": "CreateLogMetric"
           },
           {
             "name": "CreateSink"
           },
           {
+            "name": "CreateView"
+          },
+          {
             "name": "DeleteBucket"
+          },
+          {
+            "name": "DeleteExclusion"
+          },
+          {
+            "name": "DeleteLog"
           },
           {
             "name": "DeleteLogMetric"
@@ -13040,7 +13052,13 @@
             "name": "DeleteSink"
           },
           {
+            "name": "DeleteView"
+          },
+          {
             "name": "GetBucket"
+          },
+          {
+            "name": "GetExclusion"
           },
           {
             "name": "GetLogMetric"
@@ -13049,22 +13067,46 @@
             "name": "GetSink"
           },
           {
+            "name": "GetView"
+          },
+          {
             "name": "ListBuckets"
+          },
+          {
+            "name": "ListEntries"
+          },
+          {
+            "name": "ListExclusions"
           },
           {
             "name": "ListLogMetrics"
           },
           {
+            "name": "ListLogNames"
+          },
+          {
             "name": "ListSinks"
           },
           {
+            "name": "ListViews"
+          },
+          {
             "name": "UpdateBucket"
+          },
+          {
+            "name": "UpdateExclusion"
           },
           {
             "name": "UpdateLogMetric"
           },
           {
             "name": "UpdateSink"
+          },
+          {
+            "name": "UpdateView"
+          },
+          {
+            "name": "WriteEntries"
           }
         ]
       },
