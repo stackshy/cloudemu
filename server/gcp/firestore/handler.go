@@ -77,12 +77,15 @@ const (
 	// reconstruct each document's owning collection path. Matched documents
 	// come from many different subcollections, not the query's base collection.
 	fieldCollPath = "\x00collPath"
+	// fieldNameKey is a transient key holding a queried document's full name in
+	// the form __name__ filters compare against.
+	fieldNameKey = "\x00nameKey"
 )
 
 // isReservedKey reports whether k is a handler-internal item key that must not
 // be emitted as a Firestore document field.
 func isReservedKey(k string) bool {
-	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime || k == fieldCollPath
+	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime || k == fieldCollPath || k == fieldNameKey
 }
 
 // reference is the Go carrier for a referenceValue.
@@ -221,7 +224,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	case "commit":
 		h.commit(w, r, base)
 	case "batchWrite":
-		h.batchWrite(w, r)
+		h.batchWrite(w, r, base)
 	case "partitionQuery":
 		h.partitionQuery(w, r, base)
 	case "batchGet":
@@ -231,7 +234,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	case "runAggregationQuery":
 		h.runAggregationQuery(w, r, base)
 	case "beginTransaction":
-		h.beginTransaction(w, r)
+		h.beginTransaction(w, base)
 	case "rollback":
 		h.rollback(w, r)
 	case "listCollectionIds":
@@ -628,14 +631,20 @@ type batchGetResponseEntry struct {
 	ReadTime string    `json:"readTime"`
 }
 
-func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, _ string) {
+func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) {
 	var req batchGetRequest
 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.Transaction != "" && !h.txns.open(req.Transaction) {
+	scope := requestScope(base)
+	if aerr := checkNames(scope, req.Documents...); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	if req.Transaction != "" && !h.txns.open(req.Transaction, scope.namespacePrefix()) {
 		errUnknownTransaction().write(w)
 		return
 	}
@@ -648,11 +657,7 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, _ string) {
 	entries := make([]batchGetResponseEntry, 0, len(req.Documents))
 
 	for _, docName := range req.Documents {
-		p, id, err := splitDocumentName(docName)
-		if err != nil {
-			entries = append(entries, batchGetResponseEntry{Missing: docName, ReadTime: now})
-			continue
-		}
+		p, id, _ := splitDocumentName(docName) // validated by checkNames
 
 		item, gerr := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: id})
 		if gerr != nil {
@@ -892,6 +897,11 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
+	if aerr := validateNameRefs(&req.StructuredQuery, p); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	node, ferr := buildFilterNode(req.StructuredQuery.Where)
 	if ferr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", cerrors.Message(ferr))
@@ -924,7 +934,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
-	matched, merr := filterDocuments(result.Items, node)
+	matched, merr := filterDocuments(tagItems(result.Items, p.collection), node)
 	if merr != nil {
 		writeErr(w, merr)
 		return
@@ -1020,11 +1030,7 @@ func (h *Handler) scanCollectionGroup(
 			return nil, serr
 		}
 
-		for _, it := range res.Items {
-			tagged := maps.Clone(it)
-			tagged[fieldCollPath] = coll
-			items = append(items, tagged)
-		}
+		items = append(items, tagItems(res.Items, coll)...)
 	}
 
 	return items, nil
@@ -1038,6 +1044,21 @@ func lastPathSegment(path string) string {
 	}
 
 	return path
+}
+
+// tagItems clones queried documents, recording the collection each belongs to.
+func tagItems(items []map[string]any, coll string) []map[string]any {
+	out := make([]map[string]any, len(items))
+
+	for i, it := range items {
+		tagged := maps.Clone(it)
+		tagged[fieldCollPath] = coll
+		id, _ := it[fieldID].(string)
+		tagged[fieldNameKey] = nameKey(joinPath(coll, id))
+		out[i] = tagged
+	}
+
+	return out
 }
 
 // filterDocuments keeps the items matching node (a nil node matches all).
@@ -1488,6 +1509,13 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
+	if inDoc.Name != "" {
+		if aerr := checkNames(p, inDoc.Name); aerr != nil {
+			aerr.write(w)
+			return
+		}
+	}
+
 	// Hold commitMu so the precondition check and the write are one atomic
 	// section relative to every :commit and other PATCH/DELETE.
 	h.commitMu.Lock()
@@ -1877,7 +1905,7 @@ func firestoreTypedScalarToGo(v value) (any, bool) {
 
 		return *v.TimestampValue, true
 	case v.BytesValue != nil:
-		if b, err := base64.StdEncoding.DecodeString(*v.BytesValue); err == nil {
+		if b, err := decodeBytes(*v.BytesValue); err == nil {
 			return b, true
 		}
 

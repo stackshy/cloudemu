@@ -87,7 +87,9 @@ func indexFieldRecs(in []indexFieldState) []indexFieldRec {
 func (h *AdminHandler) ExportState() (json.RawMessage, error) {
 	var snap adminSnapshot
 
-	for _, r := range h.databases.All() {
+	databases := h.databases.All()
+	for key := range databases {
+		r := databases[key]
 		snap.Databases = append(snap.Databases, databaseState{
 			r.project, r.databaseID, r.locationID, r.dbType, r.concurrencyMode, r.appEngineMode,
 			r.pointInTimeRecovery, r.deleteProtection, r.uid, r.etag, r.createTime, r.updateTime,

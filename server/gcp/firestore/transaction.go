@@ -26,9 +26,9 @@ type beginTransactionResponse struct {
 // token is an opaque handle the client threads through its reads (batchGet /
 // runQuery) and the final :commit. commit uses the registry populated by those
 // reads to enforce optimistic concurrency: see transactionRegistry.
-func (h *Handler) beginTransaction(w http.ResponseWriter, _ *http.Request) {
+func (h *Handler) beginTransaction(w http.ResponseWriter, base string) {
 	id := newTransactionID()
-	h.txns.begin(id)
+	h.txns.begin(id, requestScope(base).namespacePrefix())
 	writeJSON(w, http.StatusOK, beginTransactionResponse{Transaction: id})
 }
 
@@ -71,6 +71,7 @@ type txnRead struct {
 // txnState is one in-flight transaction's read-set plus a creation stamp for
 // TTL sweeping.
 type txnState struct {
+	scope   string             // the project and database it was begun on
 	reads   map[string]txnRead // keyed by full document resource name
 	started time.Time
 }
@@ -91,14 +92,14 @@ func newTransactionRegistry(clock config.Clock) *transactionRegistry {
 	return &transactionRegistry{clock: clock, state: make(map[string]*txnState)}
 }
 
-// open reports whether id was issued by begin and is still unresolved.
-func (tr *transactionRegistry) open(id string) bool {
+// open reports whether id was issued by begin for scope and is still unresolved.
+func (tr *transactionRegistry) open(id, scope string) bool {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
 	s, ok := tr.state[id]
 
-	return ok && tr.clock.Now().Sub(s.started) <= txnTTL
+	return ok && s.scope == scope && tr.clock.Now().Sub(s.started) <= txnTTL
 }
 
 // errUnknownTransaction is returned for a token that was never issued, has
@@ -109,7 +110,7 @@ func errUnknownTransaction() *apiError {
 
 // begin opens a fresh, empty read-set for id, sweeping any entries that have
 // outlived txnTTL.
-func (tr *transactionRegistry) begin(id string) {
+func (tr *transactionRegistry) begin(id, scope string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
@@ -121,7 +122,7 @@ func (tr *transactionRegistry) begin(id string) {
 		}
 	}
 
-	tr.state[id] = &txnState{reads: make(map[string]txnRead), started: now}
+	tr.state[id] = &txnState{scope: scope, reads: make(map[string]txnRead), started: now}
 }
 
 // recordRead notes that docName was observed (existed, updateTime) within

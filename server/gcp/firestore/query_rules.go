@@ -2,6 +2,7 @@ package firestore
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -23,10 +24,10 @@ const (
 // filterSummary is what validation and ordering need to know about a where
 // clause.
 type filterSummary struct {
-	fields       []*fieldFilter
-	hasOr        bool
-	negations    int
-	disjunctions int
+	fields    []*fieldFilter
+	hasOr     bool
+	hasAny    bool // an IN or ARRAY_CONTAINS_ANY filter
+	negations int
 }
 
 func summarize(f *queryFilter, s *filterSummary) {
@@ -43,18 +44,63 @@ func summarize(f *queryFilter, s *filterSummary) {
 	}
 }
 
+// disjunctions counts the terms of the filter's disjunctive normal form,
+// stopping just past the limit.
+func disjunctions(f *queryFilter) int {
+	switch {
+	case f == nil:
+		return 1
+	case f.FieldFilter != nil:
+		return fieldDisjunctions(f.FieldFilter)
+	case f.CompositeFilter == nil:
+		return 1
+	}
+
+	isOr := f.CompositeFilter.Op == compositeOr
+	total := 1
+
+	if isOr {
+		total = 0
+	}
+
+	for i := range f.CompositeFilter.Filters {
+		n := disjunctions(&f.CompositeFilter.Filters[i])
+		if isOr {
+			total += n
+		} else {
+			total *= n
+		}
+
+		total = min(total, maxDisjunctionValues+1)
+	}
+
+	return total
+}
+
+func fieldDisjunctions(ff *fieldFilter) int {
+	if (ff.Op != opIn && ff.Op != opArrayContainsAny) || ff.Value.ArrayValue == nil {
+		return 1
+	}
+
+	return max(1, min(len(ff.Value.ArrayValue.Values), maxDisjunctionValues+1))
+}
+
 // validateQuery rejects the structured queries Firestore refuses.
 func validateQuery(q *structuredQuery) *apiError {
 	if q.Limit < 0 || q.Offset < 0 {
 		return invalidArgument("limit and offset must not be negative")
 	}
 
-	// __name__ is always an implicit final ordering, hence the extra value.
-	maxValues := len(effectiveOrderBy(q)) + 1
+	maxValues := len(effectiveSortKeys(effectiveOrderBy(q)))
 	for _, c := range []*queryCursor{q.StartAt, q.EndAt} {
 		if c != nil && len(c.Values) > maxValues {
 			return invalidArgument("Cursor has too many values.")
 		}
+	}
+
+	if disjunctions(q.Where) > maxDisjunctionValues {
+		return invalidArgument(fmt.Sprintf(
+			"Query exceeds the maximum of %d disjunctions in disjunctive normal form.", maxDisjunctionValues))
 	}
 
 	var s filterSummary
@@ -71,26 +117,18 @@ func validateQuery(q *structuredQuery) *apiError {
 }
 
 func validateFieldFilter(ff *fieldFilter, s *filterSummary) *apiError {
-	n := 0
-	if ff.Value.ArrayValue != nil {
-		n = len(ff.Value.ArrayValue.Values)
-	}
-
 	switch ff.Op {
 	case opIn, opArrayContainsAny:
-		s.disjunctions++
-
-		if n > maxDisjunctionValues {
-			return invalidArgument(fmt.Sprintf("'%s' supports up to %d comparison values.", ff.Op, maxDisjunctionValues))
-		}
+		s.hasAny = true
 	case opNotIn:
 		s.negations++
 
-		if n > maxNotInValues {
+		if ff.Value.ArrayValue != nil && len(ff.Value.ArrayValue.Values) > maxNotInValues {
 			return invalidArgument(fmt.Sprintf("'NOT_IN' supports up to %d comparison values.", maxNotInValues))
 		}
 	case opNotEqual:
 		s.negations++
+	default:
 	}
 
 	return nil
@@ -102,7 +140,7 @@ func validateCombinations(s *filterSummary) *apiError {
 	}
 
 	for _, ff := range s.fields {
-		if ff.Op == opNotIn && (s.hasOr || s.disjunctions > 0) {
+		if ff.Op == opNotIn && (s.hasOr || s.hasAny) {
 			return invalidArgument("'NOT_IN' cannot be combined with 'IN', 'ARRAY_CONTAINS_ANY' or 'OR'.")
 		}
 	}
@@ -110,18 +148,88 @@ func validateCombinations(s *filterSummary) *apiError {
 	return nil
 }
 
-// effectiveOrderBy is the explicit orderBy, or, when there is none, the
-// inequality filter fields in field-name order, as Firestore orders them.
-func effectiveOrderBy(q *structuredQuery) []orderByClause {
-	if len(q.OrderBy) > 0 {
-		return q.OrderBy
-	}
-
+// validateNameRefs rejects __name__ filter and cursor values that are not
+// documents of the queried database.
+func validateNameRefs(q *structuredQuery, scope firestorePath) *apiError {
 	var s filterSummary
 
 	summarize(q.Where, &s)
 
+	var refs []value
+
+	for _, ff := range s.fields {
+		if ff.Field.FieldPath != fieldName {
+			continue
+		}
+
+		if ff.Value.ArrayValue != nil {
+			refs = append(refs, ff.Value.ArrayValue.Values...)
+		} else {
+			refs = append(refs, ff.Value)
+		}
+	}
+
+	names := make([]string, 0, len(refs))
+
+	for i := range refs {
+		if refs[i].ReferenceValue == nil {
+			return invalidArgument("__name__ filter value must be a document reference")
+		}
+
+		names = append(names, *refs[i].ReferenceValue)
+	}
+
+	return checkNames(scope, append(names, cursorRefs(q)...)...)
+}
+
+// cursorRefs returns the references the cursors give for __name__.
+func cursorRefs(q *structuredQuery) []string {
+	keys := effectiveSortKeys(effectiveOrderBy(q))
+
+	var out []string
+
+	for _, c := range []*queryCursor{q.StartAt, q.EndAt} {
+		if c == nil {
+			continue
+		}
+
+		for i := range min(len(keys), len(c.Values)) {
+			if ref := c.Values[i].ReferenceValue; keys[i].path == fieldName && ref != nil {
+				out = append(out, *ref)
+			}
+		}
+	}
+
+	return out
+}
+
+// effectiveOrderBy is the explicit orderBy followed by the inequality filter
+// fields it lacks, in field-name order and the last explicit direction, ahead
+// of any explicit __name__.
+func effectiveOrderBy(q *structuredQuery) []orderByClause {
+	var s filterSummary
+
+	summarize(q.Where, &s)
+
+	// Under an OR a matching document need not carry every filtered field, so
+	// no field ordering is implied there.
+	if s.hasOr {
+		return q.OrderBy
+	}
+
 	seen := map[string]bool{fieldName: true}
+	head, tail := q.OrderBy, []orderByClause(nil)
+
+	var dir direction
+
+	for i, o := range q.OrderBy {
+		seen[o.Field.FieldPath] = true
+		dir = o.Direction
+
+		if o.Field.FieldPath == fieldName {
+			head, tail = q.OrderBy[:i], q.OrderBy[i:]
+		}
+	}
 
 	var paths []string
 
@@ -133,29 +241,34 @@ func effectiveOrderBy(q *structuredQuery) []orderByClause {
 		}
 	}
 
-	// Under an OR a matching document need not carry every filtered field, so
-	// no field ordering is implied there.
-	if s.hasOr {
-		return nil
-	}
-
 	sort.Strings(paths)
 
-	out := make([]orderByClause, len(paths))
-	for i, p := range paths {
-		out[i] = orderByClause{Field: fieldRef{FieldPath: p}}
+	out := slices.Clone(head)
+	for _, p := range paths {
+		out = append(out, orderByClause{Field: fieldRef{FieldPath: p}, Direction: dir})
 	}
 
-	return out
+	return append(out, tail...)
 }
 
 func isInequality(op fieldOp) bool {
-	switch op {
-	case "LESS_THAN", "LESS_THAN_OR_EQUAL", "GREATER_THAN", "GREATER_THAN_OR_EQUAL", opNotEqual, opNotIn:
-		return true
-	default:
-		return false
+	name := string(op)
+
+	return op == opNotEqual || op == opNotIn ||
+		strings.HasPrefix(name, "LESS_") || strings.HasPrefix(name, "GREATER_")
+}
+
+// nameKey encodes a document name so that plain string order compares it
+// segment by segment.
+func nameKey(rel string) string { return strings.ReplaceAll(rel, "/", "\x01") }
+
+// relativeName is a reference's path below the documents root.
+func relativeName(ref string) string {
+	if _, rel, ok := strings.Cut(ref, "/"+segDocuments+"/"); ok {
+		return rel
 	}
+
+	return ref
 }
 
 // itemName is a document's sort name: its id, prefixed by the collection path
@@ -168,15 +281,12 @@ func itemName(item map[string]any) string {
 }
 
 // cursorName turns a __name__ cursor value (a reference) into the same form as
-// itemName for item.
+// itemName for item. A bare id names a document in item's own collection.
 func cursorName(item map[string]any, v any) string {
-	name := fmt.Sprintf("%v", v)
-	if _, rel, ok := strings.Cut(name, "/"+segDocuments+"/"); ok {
-		name = rel
-	}
-
-	if _, grouped := item[fieldCollPath]; !grouped {
-		name = lastPathSegment(name)
+	name := relativeName(fmt.Sprintf("%v", v))
+	if !strings.Contains(name, "/") {
+		coll, _ := item[fieldCollPath].(string)
+		name = joinPath(coll, name)
 	}
 
 	return name
@@ -195,27 +305,27 @@ func compareNames(a, b string) int {
 	return len(as) - len(bs)
 }
 
-// nameFilter rewrites a __name__ filter's reference operands to document ids.
+// nameFilter rewrites a __name__ filter's reference operands to name keys.
 func nameFilter(ff *fieldFilter) *fieldFilter {
-	toID := func(v value) value {
+	toKey := func(v value) value {
 		if v.ReferenceValue == nil {
 			return v
 		}
 
-		id := lastPathSegment(*v.ReferenceValue)
+		key := nameKey(relativeName(*v.ReferenceValue))
 
-		return value{StringValue: &id}
+		return value{StringValue: &key}
 	}
 
 	out := *ff
 	if ff.Value.ArrayValue == nil {
-		out.Value = toID(ff.Value)
+		out.Value = toKey(ff.Value)
 		return &out
 	}
 
 	members := make([]value, len(ff.Value.ArrayValue.Values))
 	for i, v := range ff.Value.ArrayValue.Values {
-		members[i] = toID(v)
+		members[i] = toKey(v)
 	}
 
 	out.Value = value{ArrayValue: &arrayValue{Values: members}}

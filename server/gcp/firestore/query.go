@@ -42,7 +42,7 @@ var firestoreCompareOps = map[fieldOp]string{
 func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
 	path := fieldPathToOperand(ff.Field.FieldPath)
 	if ff.Field.FieldPath == fieldName {
-		path = &expr.PathOperand{Parts: []expr.PathPart{{Name: docName}}}
+		path = &expr.PathOperand{Parts: []expr.PathPart{{Name: fieldNameKey}}}
 		ff = nameFilter(ff)
 	}
 

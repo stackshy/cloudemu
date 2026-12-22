@@ -137,7 +137,7 @@ func (h *AdminHandler) exportDocuments(
 	}
 
 	uri := gcsScheme + bucket + "/" + prefix
-	response = map[string]any{"@type": adminTypePrefix + "ExportDocumentsResponse", "outputUriPrefix": uri}
+	response = map[string]any{keyType: adminTypePrefix + "ExportDocumentsResponse", "outputUriPrefix": uri}
 	metadata = transferMetadata("ExportDocumentsMetadata", "outputUriPrefix", uri, req.CollectionIDs, start)
 
 	return response, metadata, nil
@@ -167,7 +167,7 @@ func (h *AdminHandler) importDocuments(
 		return nil, nil, err
 	}
 
-	response = map[string]any{"@type": "type.googleapis.com/google.protobuf.Empty"}
+	response = map[string]any{keyType: "type.googleapis.com/google.protobuf.Empty"}
 	metadata = transferMetadata("ImportDocumentsMetadata", "inputUriPrefix", req.InputURIPrefix, req.CollectionIDs, start)
 
 	return response, metadata, nil
@@ -177,7 +177,7 @@ func transferMetadata(kind, uriField, uri string, collections []string, start ti
 	stamp := start.Format(time.RFC3339Nano)
 
 	return map[string]any{
-		"@type":          adminTypePrefix + kind,
+		keyType:          adminTypePrefix + kind,
 		uriField:         uri,
 		"collectionIds":  collections,
 		"operationState": stateSuccessful,

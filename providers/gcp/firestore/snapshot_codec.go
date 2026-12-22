@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -31,6 +32,8 @@ const (
 	kindMap       = "map"
 	kindJSON      = "json"
 )
+
+var errUnknownKind = errors.New("unknown value kind")
 
 type typedValue struct {
 	Kind  string          `json:"k"`
@@ -144,7 +147,6 @@ func as[T any](raw json.RawMessage) (T, error) {
 	return out, err
 }
 
-//nolint:gocritic // hugeParam: typedValue is two words and a slice header
 func decodeValue(tv typedValue) (any, error) {
 	switch tv.Kind {
 	case kindNull:
@@ -176,7 +178,6 @@ func decodeValue(tv typedValue) (any, error) {
 	}
 }
 
-//nolint:gocritic // hugeParam: typedValue is two words and a slice header
 func decodeCarrier(tv typedValue) (any, error) {
 	switch tv.Kind {
 	case kindTimestamp:
@@ -196,7 +197,7 @@ func decodeCarrier(tv typedValue) (any, error) {
 
 		return expr.RetypeValue(v), err
 	default:
-		return nil, fmt.Errorf("unknown value kind %q", tv.Kind)
+		return nil, fmt.Errorf("%w %q", errUnknownKind, tv.Kind)
 	}
 }
 

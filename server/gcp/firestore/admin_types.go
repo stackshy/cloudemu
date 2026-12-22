@@ -208,7 +208,7 @@ func renderDatabase(rec *dbRecord) map[string]any {
 // Operation response Any (adds the @type the GAPIC LRO poller needs).
 func databaseAnyResponse(rec *dbRecord) map[string]any {
 	out := renderDatabase(rec)
-	out["@type"] = "type.googleapis.com/google.firestore.admin.v1.Database"
+	out[keyType] = "type.googleapis.com/google.firestore.admin.v1.Database"
 
 	return out
 }

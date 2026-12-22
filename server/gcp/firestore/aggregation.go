@@ -128,6 +128,10 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
 	}
 
+	if aerr := validateNameRefs(q, p); aerr != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
+	}
+
 	node, ferr := buildFilterNode(q.Where)
 	if ferr != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, cerrors.Message(ferr))
@@ -147,6 +151,7 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 		p.collection = joinPath(p.parentPath(), q.From[0].CollectionID)
 		p.documentID = ""
 		items, serr = h.scanCollectionItems(r.Context(), p.tableKey())
+		items = tagItems(items, p.collection)
 	}
 
 	if serr != nil {

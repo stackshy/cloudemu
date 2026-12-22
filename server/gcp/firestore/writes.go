@@ -2,6 +2,7 @@ package firestore
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -77,17 +78,23 @@ func stageKey(table, id string) string { return table + "\x00" + id }
 // Phase 1 validates every write against a working overlay and computes each
 // resulting item without persisting; phase 2 applies them, so a failure on
 // write N leaves writes 1..N-1 unpersisted, matching real Firestore.
-func (h *Handler) commit(w http.ResponseWriter, r *http.Request, _ string) {
+func (h *Handler) commit(w http.ResponseWriter, r *http.Request, base string) {
 	var req commitRequest
 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
+	scope := requestScope(base)
+	if aerr := checkWriteNames(scope, req.Writes); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	h.commitMu.Lock()
 	defer h.commitMu.Unlock()
 
-	if req.Transaction != "" && !h.txns.open(req.Transaction) {
+	if req.Transaction != "" && !h.txns.open(req.Transaction, scope.namespacePrefix()) {
 		errUnknownTransaction().write(w)
 		return
 	}
@@ -115,8 +122,8 @@ func (h *Handler) commit(w http.ResponseWriter, r *http.Request, _ string) {
 			return
 		}
 
-		order = trackStaged(order, overlay, sw)
 		out.WriteResults = append(out.WriteResults, result)
+		order = trackStaged(order, overlay, sw)
 	}
 
 	if err := h.applyStaged(r.Context(), order, overlay); err != nil {
@@ -139,10 +146,15 @@ type batchWriteResponse struct {
 // batchWrite handles POST .../documents:batchWrite. Writes are independent:
 // each succeeds or fails on its own, reported in the matching status entry. A
 // request naming one document twice is rejected whole.
-func (h *Handler) batchWrite(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) batchWrite(w http.ResponseWriter, r *http.Request, base string) {
 	var req batchWriteRequest
 
 	if !decodeJSON(w, r, &req) {
+		return
+	}
+
+	if aerr := checkWriteNames(requestScope(base), req.Writes); aerr != nil {
+		aerr.write(w)
 		return
 	}
 
@@ -275,6 +287,39 @@ func errFromDriver(err error) *apiError {
 	default:
 		return &apiError{http.StatusInternalServerError, statusInternal, msg}
 	}
+}
+
+// requestScope is the project and database an action URL addresses.
+func requestScope(base string) firestorePath {
+	p, _ := parseFirestorePath(base) // the database gate has checked the path
+	return p
+}
+
+// checkNames rejects a document name outside the request's project and database.
+func checkNames(scope firestorePath, names ...string) *apiError {
+	for _, name := range names {
+		p, _, err := splitDocumentName(name)
+		if err != nil {
+			return invalidArgument(err.Error())
+		}
+
+		if p.namespacePrefix() != scope.namespacePrefix() {
+			return invalidArgument(fmt.Sprintf("Resource name %q does not belong to database %q.",
+				name, "projects/"+scope.project+"/databases/"+scope.database))
+		}
+	}
+
+	return nil
+}
+
+func checkWriteNames(scope firestorePath, writes []writeOp) *apiError {
+	for i := range writes {
+		if aerr := checkNames(scope, writes[i].target()); aerr != nil {
+			return aerr
+		}
+	}
+
+	return nil
 }
 
 // databaseRegistry is implemented by a backing store that tracks which named

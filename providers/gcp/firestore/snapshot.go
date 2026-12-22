@@ -17,6 +17,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // record the named databases.
 const snapshotVersion = 2
 
+// tableNameParts is the project, database and collection path of a table name.
+const tableNameParts = 3
+
 // AdminState is the admin API's resource records (databases, indexes, fields),
 // saved and restored together with the documents.
 type AdminState interface {
@@ -165,8 +168,8 @@ func (m *Mock) restoreState(snap *firestoreSnapshot, collections map[string]*col
 
 		// An older snapshot did not record databases; serve every one it has
 		// documents for.
-		parts := strings.SplitN(name, tableSep, 3)
-		if snap.Version < snapshotVersion && len(parts) == 3 && parts[1] != defaultDatabaseID {
+		parts := strings.SplitN(name, tableSep, tableNameParts)
+		if snap.Version < snapshotVersion && len(parts) == tableNameParts && parts[1] != defaultDatabaseID {
 			m.databases[databaseKey(parts[0], parts[1])] = true
 		}
 	}

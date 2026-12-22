@@ -42,6 +42,7 @@ import (
 
 // Admin API path segments.
 const (
+	keyType             = "@type"
 	defaultDatabaseID   = "(default)"
 	segCollectionGroups = "collectionGroups"
 	segIndexes          = "indexes"
@@ -475,6 +476,7 @@ func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p 
 	}
 
 	h.databases.Delete(key)
+	h.dropDatabaseRecords(key)
 
 	if reg, ok := h.registry(); ok {
 		reg.DropDatabase(p.project, p.database)
@@ -482,6 +484,24 @@ func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p 
 
 	// DeleteDatabase's LRO response is the deleted Database.
 	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&rec))
+}
+
+// dropDatabaseRecords removes the index and field records of a deleted
+// database, so a database recreated under the same id starts without them.
+func (h *AdminHandler) dropDatabaseRecords(database string) {
+	prefix := database + "/" + segCollectionGroups + "/"
+
+	for _, key := range h.indexes.Keys() {
+		if strings.HasPrefix(key, prefix) {
+			h.indexes.Delete(key)
+		}
+	}
+
+	for _, key := range h.fields.Keys() {
+		if strings.HasPrefix(key, prefix) {
+			h.fields.Delete(key)
+		}
+	}
 }
 
 // serveOperation handles GET (poll) and DELETE on an admin operation name.

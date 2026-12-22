@@ -64,7 +64,7 @@ func validatePartitionQuery(req *partitionQueryRequest) *apiError {
 		return invalidArgument("partitionCount must be positive")
 	case len(q.From) != 1 || !q.From[0].AllDescendants:
 		return invalidArgument("partitionQuery requires a collection group query (allDescendants)")
-	case q.Where != nil || q.StartAt != nil || q.EndAt != nil || q.Limit != 0 || q.Offset != 0 || q.Select != nil:
+	case hasUnpartitionableClause(q):
 		return invalidArgument("partitionQuery does not support filters, limits, offsets, cursors or projections")
 	}
 
@@ -75,6 +75,12 @@ func validatePartitionQuery(req *partitionQueryRequest) *apiError {
 	}
 
 	return nil
+}
+
+func hasUnpartitionableClause(q *structuredQuery) bool {
+	bounded := q.StartAt != nil || q.EndAt != nil || q.Limit != 0 || q.Offset != 0
+
+	return bounded || q.Where != nil || q.Select != nil
 }
 
 // splitPoints picks up to count evenly spaced documents as partition cursors.

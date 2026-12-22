@@ -85,7 +85,7 @@ func TestParityRequestValidation(t *testing.T) {
 		expectREST(t, ts, http.MethodPost, coll, body, http.StatusBadRequest, bad)
 	}
 
-	expectREST(t, ts, http.MethodPost, coll, `{"fields":{"a":{"nullValue":null}}}`, http.StatusOK, "NULL_VALUE")
+	expectREST(t, ts, http.MethodPost, coll, `{"fields":{"a":{"nullValue":"NULL_VALUE"}}}`, http.StatusOK, `"nullValue":null`)
 	expectREST(t, ts, http.MethodPost, coll+"?documentId=__bad__", `{}`, http.StatusBadRequest, "reserved")
 	expectREST(t, ts, http.MethodPatch, coll+"/__bad__", `{}`, http.StatusBadRequest, "reserved")
 
