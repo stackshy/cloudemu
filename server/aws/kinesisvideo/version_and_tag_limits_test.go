@@ -106,6 +106,22 @@ func TestSDKTagLimits(t *testing.T) {
 	_, err = c.CreateSignalingChannel(ctx, &kv.CreateSignalingChannelInput{ChannelName: aws.String("many"), Tags: tagList})
 	requireSDKError[*kvtypes.TagsPerResourceExceededLimitException](t, "CreateSignalingChannel", err)
 
+	// Repeated keys count as list items.
+	repeated := make([]kvtypes.Tag, 51)
+	for i := range repeated {
+		repeated[i] = kvtypes.Tag{Key: aws.String("same"), Value: aws.String("v")}
+	}
+
+	_, err = c.TagResource(ctx, &kv.TagResourceInput{ResourceARN: channelARN, Tags: repeated})
+	requireSDKError[*kvtypes.TagsPerResourceExceededLimitException](t, "TagResource with a repeated key", err)
+
+	_, err = c.CreateSignalingChannel(ctx, &kv.CreateSignalingChannelInput{ChannelName: aws.String("many"), Tags: repeated})
+	requireSDKError[*kvtypes.TagsPerResourceExceededLimitException](t, "CreateSignalingChannel with a repeated key", err)
+
+	if _, err = c.TagResource(ctx, &kv.TagResourceInput{ResourceARN: channelARN, Tags: repeated[:50]}); err != nil {
+		t.Fatalf("TagResource with 50 items: %v", err)
+	}
+
 	_, err = c.TagStream(ctx, &kv.TagStreamInput{StreamARN: stream.StreamARN, Tags: map[string]string{}})
 	requireSDKError[*kvtypes.InvalidArgumentException](t, "TagStream without tags", err)
 

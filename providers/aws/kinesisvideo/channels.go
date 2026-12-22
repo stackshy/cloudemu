@@ -28,9 +28,8 @@ func (m *Mock) CreateSignalingChannel(_ context.Context, in *driver.CreateChanne
 		return nil, invalid("ChannelType %s is not valid", channelType)
 	}
 
-	tags := tagMapFromList(in.Tags)
-	if len(tags) > maxTagsPerResource {
-		return nil, tagLimitExceeded(len(tags))
+	if len(in.Tags) > maxTagsPerResource {
+		return nil, tagLimitExceeded(len(in.Tags))
 	}
 
 	if m.channels.Has(in.ChannelName) {
@@ -47,7 +46,7 @@ func (m *Mock) CreateSignalingChannel(_ context.Context, in *driver.CreateChanne
 		MessageTTLSeconds: messageTTL(in.SingleMasterConfiguration),
 		Version:           newVersion(),
 		CreationTime:      now,
-		Tags:              tags,
+		Tags:              tagMapFromList(in.Tags),
 	}
 
 	m.channels.Set(in.ChannelName, c)
