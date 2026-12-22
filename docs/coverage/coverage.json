@@ -19187,6 +19187,14 @@
         "doc": "GCPSecrets is the GCP Secret Manager-specific surface kept off the shared",
         "operations": [
           {
+            "name": "AddSecretVersion",
+            "doc": "AddSecretVersion adds a version, verifying the caller's CRC32C checksum of"
+          },
+          {
+            "name": "DeleteSecretWithEtag",
+            "doc": "DeleteSecretWithEtag deletes a secret; a non-empty etag must match."
+          },
+          {
             "name": "DestroySecretVersion",
             "doc": "DestroySecretVersion moves a version to DESTROYED, wipes its payload, and"
           },
@@ -19201,6 +19209,14 @@
           {
             "name": "GetSecretIAMPolicy",
             "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
+          },
+          {
+            "name": "GetSecretVersion",
+            "doc": "GetSecretVersion returns a version's metadata, resolving \"latest\" (empty"
+          },
+          {
+            "name": "ListSecretLocations",
+            "doc": "ListSecretLocations returns the locations of the request project."
           },
           {
             "name": "PatchSecret",
