@@ -1,0 +1,187 @@
+package sfn_test
+
+import (
+	"context"
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/sfn/driver"
+)
+
+// Stop then redrive of a parked execution, many times: each run owns its own
+// generation, so a late-finishing old run cannot overwrite the redriven one or
+// double-close its channel (run with -race).
+func TestStopRedriveLoopIsSafe(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "stress", nil)
+	def := `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
+	arn := startStandard(t, p, "stress", def, `{"n":1}`)
+
+	const rounds = 300
+
+	for i := 1; i <= rounds; i++ {
+		if _, err := p.SFN.StopExecution(ctx, arn, "Halt", "loop"); err != nil {
+			t.Fatalf("round %d StopExecution: %v", i, err)
+		}
+
+		if _, err := p.SFN.RedriveExecution(ctx, arn); err != nil {
+			t.Fatalf("round %d RedriveExecution: %v", i, err)
+		}
+
+		got, _ := p.SFN.DescribeExecution(ctx, arn)
+		if got.Status != driver.ExecStatusRunning || int(got.RedriveCount) != i {
+			t.Fatalf("round %d: status=%s redriveCount=%d, want RUNNING/%d", i, got.Status, got.RedriveCount, i)
+		}
+	}
+
+	// The surviving run is the last redrive's: a worker completes it.
+	tok, in, err := p.SFN.GetActivityTask(ctx, actArn, "w")
+	if err != nil || tok == "" || in != `{"n":1}` {
+		t.Fatalf("GetActivityTask = %q %q %v", tok, in, err)
+	}
+
+	if err = p.SFN.SendTaskSuccess(ctx, tok, `{"ok":1}`); err != nil {
+		t.Fatalf("SendTaskSuccess: %v", err)
+	}
+
+	done := awaitExec(t, p, arn, driver.ExecStatusSucceeded)
+	if done.RedriveCount != rounds || done.Output != `{"ok":1}` || done.Error != "" {
+		t.Fatalf("final = %+v", done)
+	}
+}
+
+func settledGoroutines(base int) int {
+	n := runtime.NumGoroutine()
+
+	for deadline := time.Now().Add(3 * time.Second); n > base && time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		n = runtime.NumGoroutine()
+	}
+
+	return n
+}
+
+// Close cancels parked runs, drains their goroutines, and leaves the records
+// untouched.
+func TestCloseCancelsParkedRuns(t *testing.T) {
+	base := runtime.NumGoroutine()
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "closing", nil)
+	def := `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
+
+	var arns []string
+
+	for i := 0; i < 5; i++ {
+		sm := createMachine(t, p, "close"+string(rune('a'+i)), driver.TypeStandard, def)
+
+		exec, err := p.SFN.StartExecution(ctx, driver.StartExecutionInput{StateMachineArn: sm, Name: "r"})
+		if err != nil {
+			t.Fatalf("StartExecution: %v", err)
+		}
+
+		arns = append(arns, exec.ARN)
+	}
+
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	for _, a := range arns {
+		got, _ := p.SFN.DescribeExecution(ctx, a)
+		if got.Status != driver.ExecStatusRunning || got.Error != "" || !got.StopDate.IsZero() {
+			t.Fatalf("after Close %s = %+v, want untouched RUNNING", a, got)
+		}
+	}
+
+	if n := settledGoroutines(base + 2); n > base+2 {
+		t.Fatalf("goroutines = %d, want back to ~%d", n, base)
+	}
+}
+
+// Restore stops the runs of the state it replaces.
+func TestRestoreCancelsParkedRuns(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "restoring", nil)
+	def := `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
+	arn := startStandard(t, p, "restore", def, `{}`)
+
+	snap, err := p.SFN.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	base := runtime.NumGoroutine()
+
+	if err = p.SFN.Restore(ctx, snap); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if n := settledGoroutines(base - 1); n >= base {
+		t.Fatalf("goroutines after Restore = %d, want below %d (the parked run stopped)", n, base)
+	}
+
+	got, _ := p.SFN.DescribeExecution(ctx, arn)
+	if got.Status != driver.ExecStatusAborted {
+		t.Fatalf("restored in-flight execution = %s, want ABORTED", got.Status)
+	}
+}
+
+// A .sync parent that is stopped, or whose Task times out, aborts its child.
+func TestSyncChildAbortedWithParent(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "childwork", nil)
+	child := createMachine(t, p, "slow-child", driver.TypeStandard,
+		`{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"`+actArn+`","End":true}}}`)
+
+	parentDef := func(timeout string) string {
+		return `{"StartAt":"Run","States":{"Run":{"Type":"Task","Resource":"arn:aws:states:::states:startExecution.sync",` +
+			timeout + `"Parameters":{"StateMachineArn":"` + child + `"},"End":true}}}`
+	}
+
+	childStatus := func() string {
+		execs, _ := p.SFN.ListExecutions(ctx, child, "")
+		if len(execs) == 0 {
+			return ""
+		}
+
+		return execs[0].Status
+	}
+
+	waitChild := func(want string) {
+		t.Helper()
+
+		for d := time.Now().Add(3 * time.Second); time.Now().Before(d); time.Sleep(10 * time.Millisecond) {
+			if childStatus() == want {
+				return
+			}
+		}
+
+		t.Fatalf("child status = %q, want %s", childStatus(), want)
+	}
+
+	// Parent stopped.
+	arn := startStandard(t, p, "parent-stop", parentDef(""), `{}`)
+	waitChild(driver.ExecStatusRunning)
+
+	if _, err := p.SFN.StopExecution(ctx, arn, "Halt", "stop parent"); err != nil {
+		t.Fatalf("StopExecution: %v", err)
+	}
+
+	waitChild(driver.ExecStatusAborted)
+
+	// Parent Task times out (a new child execution is the newest).
+	arn2 := startStandard(t, p, "parent-timeout", parentDef(`"TimeoutSeconds":1,`), `{}`)
+	if exec := awaitExec(t, p, arn2, driver.ExecStatusFailed); exec.Error != "States.Timeout" {
+		t.Fatalf("parent error = %q, want States.Timeout", exec.Error)
+	}
+
+	waitChild(driver.ExecStatusAborted)
+}

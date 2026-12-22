@@ -109,6 +109,12 @@ func (i *integrations) StartExecution(ctx context.Context, arn, name, input stri
 	return asl.ChildRun{ExecutionArn: exec.ARN, StartDate: exec.StartDate}, nil
 }
 
+// StopExecution aborts a child execution on behalf of a parent that was stopped
+// or timed out while waiting on it (.sync).
+func (i *integrations) StopExecution(ctx context.Context, arn, errCode, cause string) {
+	_, _ = i.m.StopExecution(ctx, arn, errCode, cause)
+}
+
 // AwaitExecution blocks until the child execution closes, reading its stored
 // (final) record, not the AsyncSettle-observed one.
 func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.ChildOutcome, error) {
@@ -118,12 +124,12 @@ func (i *integrations) AwaitExecution(ctx context.Context, arn string) (asl.Chil
 	}
 
 	ed.mu.RLock()
-	done := ed.done
+	run := ed.run
 	ed.mu.RUnlock()
 
-	if done != nil {
+	if run != nil {
 		select {
-		case <-done:
+		case <-run.done:
 		case <-ctx.Done():
 			return asl.ChildOutcome{}, ctx.Err()
 		}
@@ -318,8 +324,14 @@ func (m *Mock) snsCall(ctx context.Context, c *asl.ServiceCall) (any, *asl.CallE
 
 		for k, a := range attrs {
 			am, _ := a.(map[string]any)
-			in.Attributes[k] = strParam(am, "StringValue")
-			in.AttributeEntries[k] = notifdriver.MessageAttribute{DataType: strParam(am, "DataType"), Value: strParam(am, "StringValue")}
+			val := strParam(am, "StringValue")
+			in.Attributes[k] = val
+
+			if val == "" {
+				val = strParam(am, "BinaryValue")
+			}
+
+			in.AttributeEntries[k] = notifdriver.MessageAttribute{DataType: strParam(am, "DataType"), Value: val}
 		}
 	}
 

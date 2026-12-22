@@ -27,7 +27,7 @@ type sfnSnapshot struct {
 	// Tasks is the closed-token ledger (token -> execution). Live tokens and
 	// parked activity tasks are not persisted: their interpreter goroutines cannot
 	// resume, so a run caught in flight is aborted on Restore.
-	Tasks map[string]string `json:"tasks,omitempty"`
+	Tasks map[string]closedToken `json:"tasks,omitempty"`
 }
 
 // snapshotWrapped promotes a store of mutex-guarded *D wrappers to a plain
@@ -107,7 +107,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	m.tasksMu.RLock()
 	if len(m.closedTokens) > 0 {
-		snap.Tasks = make(map[string]string, len(m.closedTokens))
+		snap.Tasks = make(map[string]closedToken, len(m.closedTokens))
 		for k, v := range m.closedTokens {
 			snap.Tasks[k] = v
 		}
@@ -125,6 +125,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("sfn: parse snapshot: %w", err)
 	}
+
+	// Parked runs belong to the state being replaced: stop them first.
+	m.cancelRuns()
 
 	restoreWrapped(m.machines, snap.Machines, buildSM)
 	restoreWrapped(m.executions, snap.Executions, buildExec)

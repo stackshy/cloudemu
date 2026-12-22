@@ -275,6 +275,14 @@ func (it *interp) awaitChild(ctx context.Context, st *State, tgt *taskTarget, ex
 	it.syncClock()
 
 	if err != nil {
+		// The parent no longer waits: abort the child, as real Step Functions does.
+		cause := "the parent execution was stopped while waiting on this child"
+		if ctx.Err() == nil {
+			cause = "the parent Task timed out while waiting on this child"
+		}
+
+		it.integ.StopExecution(context.WithoutCancel(ctx), execArn, "States.ParentAborted", cause)
+
 		if ctx.Err() == nil {
 			it.emit(&driver.HistoryEvent{Type: evTaskTimedOut, Resource: st.Resource, Error: errTimeout})
 

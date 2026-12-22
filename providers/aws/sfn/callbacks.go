@@ -224,14 +224,80 @@ func (m *Mock) newPending(spec asl.CallbackSpec) *pendingTask {
 	return t
 }
 
-// closeToken retires a live token, remembering it so a late answer is
-// TaskTimedOut rather than unknown.
+// closedToken remembers a retired token so a late answer is TaskTimedOut.
+type closedToken struct {
+	Execution string    `json:"execution"`
+	ClosedAt  time.Time `json:"closedAt"`
+}
+
+const (
+	// closedTokenTTL is how long a retired token is remembered.
+	closedTokenTTL = 24 * time.Hour
+	// maxClosedTokens caps the ledger; beyond it the oldest entries are dropped.
+	maxClosedTokens = 10000
+)
+
+// closeToken retires a live token, remembering it (bounded by age and count) so
+// a late answer is TaskTimedOut rather than unknown, and drops its still-queued
+// activity task so a timed-out or stopped task is never handed to a worker.
 func (m *Mock) closeToken(token, execArn string) {
 	m.tasksMu.Lock()
 	defer m.tasksMu.Unlock()
 
+	if t, ok := m.pending[token]; ok && t.activityArn != "" {
+		m.dequeueActivityLocked(t)
+	}
+
 	delete(m.pending, token)
-	m.closedTokens[token] = execArn
+
+	now := m.now()
+	m.closedTokens[token] = closedToken{Execution: execArn, ClosedAt: now}
+
+	if len(m.closedTokens) > maxClosedTokens {
+		m.pruneClosedLocked(now)
+	}
+}
+
+// dequeueActivityLocked removes t from its activity's poll queue.
+func (m *Mock) dequeueActivityLocked(t *pendingTask) {
+	q := m.activityQueue[t.activityArn]
+
+	for i, e := range q {
+		if e == t {
+			q = append(q[:i:i], q[i+1:]...)
+			break
+		}
+	}
+
+	if len(q) == 0 {
+		delete(m.activityQueue, t.activityArn)
+		return
+	}
+
+	m.activityQueue[t.activityArn] = q
+}
+
+// pruneClosedLocked drops expired tokens, then the oldest ones past the cap.
+func (m *Mock) pruneClosedLocked(now time.Time) {
+	for tok, c := range m.closedTokens {
+		if now.Sub(c.ClosedAt) > closedTokenTTL {
+			delete(m.closedTokens, tok)
+		}
+	}
+
+	for len(m.closedTokens) > maxClosedTokens {
+		var oldest string
+
+		var oldestAt time.Time
+
+		for tok, c := range m.closedTokens {
+			if oldest == "" || c.ClosedAt.Before(oldestAt) {
+				oldest, oldestAt = tok, c.ClosedAt
+			}
+		}
+
+		delete(m.closedTokens, oldest)
+	}
 }
 
 // GetActivityTask long-polls the activity's queue, returning the next scheduled

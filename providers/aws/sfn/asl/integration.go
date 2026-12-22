@@ -153,6 +153,8 @@ type Integrations interface {
 	CallService(ctx context.Context, call ServiceCall) (any, *CallError)
 	StartExecution(ctx context.Context, stateMachineArn, name, input string) (ChildRun, *CallError)
 	AwaitExecution(ctx context.Context, executionArn string) (ChildOutcome, error)
+	// StopExecution aborts a child the parent no longer waits for.
+	StopExecution(ctx context.Context, executionArn, errCode, cause string)
 	NewCallback(spec CallbackSpec) PendingTask
 }
 

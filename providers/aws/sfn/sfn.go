@@ -69,10 +69,15 @@ type Mock struct {
 	// per-activity poll queues and the broadcast channel that wakes pollers.
 	tasksMu       sync.RWMutex
 	pending       map[string]*pendingTask
-	closedTokens  map[string]string
+	closedTokens  map[string]closedToken
 	activityQueue map[string][]*pendingTask
 	wake          chan struct{}
 	activityPoll  time.Duration
+
+	// runMu guards runs, the set of background interpreter goroutines. Close and
+	// Restore cancel and drain it.
+	runMu sync.Mutex
+	runs  *runSet
 
 	// queues, topics and items are the Task->SQS/SNS/DynamoDB seams; nil until
 	// the provider factory wires them.
@@ -122,9 +127,10 @@ type execData struct {
 	// running marks an execution whose interpreter goroutine is still parked on
 	// a callback/activity/.sync wait; done closes when it finishes (nil for runs
 	// completed inline) and cancel stops it. Guarded by mu.
+	// run is the live interpreter generation; a redrive replaces it, and an
+	// older generation finishing late is ignored. Guarded by mu.
 	running bool
-	done    chan struct{}
-	cancel  context.CancelFunc
+	run     *runHandle
 	mu      sync.RWMutex
 }
 
@@ -155,9 +161,10 @@ func New(opts *config.Options) *Mock {
 		aliases:       memstore.New[*aliasData](),
 		mapRuns:       memstore.New[*mapRunData](),
 		pending:       make(map[string]*pendingTask),
-		closedTokens:  make(map[string]string),
+		closedTokens:  make(map[string]closedToken),
 		activityQueue: make(map[string][]*pendingTask),
 		wake:          make(chan struct{}),
+		runs:          newRunSet(),
 		activityPoll:  defaultActivityPoll,
 		opts:          opts,
 	}

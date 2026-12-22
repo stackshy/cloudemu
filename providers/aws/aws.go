@@ -694,6 +694,13 @@ func (p *Provider) Close() error {
 		}
 	}
 
+	// Stop Step Functions executions parked on a callback, activity or .sync wait.
+	if p.SFN != nil {
+		if err := p.SFN.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {
 			errs = append(errs, err)

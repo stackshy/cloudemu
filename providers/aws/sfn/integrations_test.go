@@ -2,6 +2,7 @@ package sfn_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	stderrors "errors"
 	"strings"
@@ -655,5 +656,45 @@ func TestSnapshotRestoreAbortsParkedRun(t *testing.T) {
 	got, err := p2.SFN.DescribeExecution(ctx, arn)
 	if err != nil || got.Status != driver.ExecStatusAborted || got.Error != "CloudEmu.ExecutionInterrupted" {
 		t.Fatalf("restored in-flight execution = %+v (%v), want ABORTED/CloudEmu.ExecutionInterrupted", got, err)
+	}
+}
+
+func TestTaskSNSPublishBinaryAttributeRawDelivery(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+	q := newQueue(t, p, "raw")
+
+	topic, err := p.SNS.CreateTopic(ctx, notifdriver.TopicConfig{Name: "rawtopic"})
+	if err != nil {
+		t.Fatalf("CreateTopic: %v", err)
+	}
+
+	if _, err = p.SNS.Subscribe(ctx, notifdriver.SubscriptionConfig{
+		TopicID: topic.Name, Protocol: "sqs", Endpoint: q.ARN,
+		Attributes: map[string]string{"RawMessageDelivery": "true"},
+	}); err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+
+	raw := []byte{0x00, 0xff, 0x10, 0x7f}
+	def := `{"StartAt":"Pub","States":{"Pub":{"Type":"Task","Resource":"arn:aws:states:::sns:publish",
+		"Parameters":{"TopicArn":"arn:aws:sns:us-east-1:000000000000:rawtopic","Message":"m","MessageAttributes":{
+		"bin":{"DataType":"Binary","BinaryValue":"` + base64.StdEncoding.EncodeToString(raw) + `"},
+		"str":{"DataType":"String","StringValue":"hello"}}},"End":true}}}`
+
+	requireOK(t, runExpress(t, p, "sns-binary", def, `{}`))
+
+	msgs := receiveAll(t, p, q.URL)
+	if len(msgs) != 1 {
+		t.Fatalf("queue holds %d messages, want 1", len(msgs))
+	}
+
+	attrs := msgs[0].MessageAttributes
+	if string(attrs["bin"].BinaryValue) != string(raw) || attrs["bin"].DataType != "Binary" || attrs["bin"].StringValue != "" {
+		t.Fatalf("binary attribute = %+v, want the original bytes", attrs["bin"])
+	}
+
+	if attrs["str"].StringValue != "hello" || attrs["str"].DataType != "String" {
+		t.Fatalf("string attribute = %+v", attrs["str"])
 	}
 }

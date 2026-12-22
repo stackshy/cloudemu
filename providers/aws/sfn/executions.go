@@ -362,8 +362,8 @@ func (m *Mock) abortExecution(ed *execData, errCode, cause string) (time.Time, *
 		ed.closeEmitted = true
 		ed.running = false
 
-		if ed.cancel != nil {
-			ed.cancel()
+		if ed.run != nil {
+			ed.run.cancel(nil)
 		}
 
 		aborted := ed.exec
@@ -531,6 +531,8 @@ func (m *Mock) RedriveExecution(ctx context.Context, arn string) (*driver.Redriv
 	// so the original failure is not lost behind the redrive.
 	m.settleClose(ctx, ed, m.now())
 
+	awaitRunExit(ctx, ed)
+
 	redriven, background, err := m.redrive(ctx, ed)
 	if err != nil {
 		return nil, err
@@ -587,12 +589,13 @@ func (m *Mock) redrive(ctx context.Context, ed *execData) (out driver.Execution,
 	if needsBackground(definition) {
 		spec.input.SettleBase = 0
 		ed.exec.Status, ed.exec.StopDate, ed.exec.Output = driver.ExecStatusRunning, time.Time{}, ""
-		ed.running, ed.done, ed.settle = true, make(chan struct{}), settle.Window{}
+		h := m.newRun(ctx)
+		ed.running, ed.run, ed.settle = true, h, settle.Window{}
 		out = ed.exec
 
 		ed.mu.Unlock()
 
-		m.launch(ctx, ed, spec, redrivenPrefix)
+		m.launch(ctx, ed, h, spec, redrivenPrefix)
 
 		return out, true, nil
 	}
@@ -621,4 +624,28 @@ func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn 
 	ed.mu.RUnlock()
 
 	return m.DescribeStateMachine(context.Background(), smArn)
+}
+
+// redriveExitWait bounds how long a redrive waits for the stopped run's
+// goroutine to exit, so its resume point is recorded before it is read.
+const redriveExitWait = 2 * time.Second
+
+// awaitRunExit waits (bounded) for the previous run of ed to finish unwinding.
+func awaitRunExit(ctx context.Context, ed *execData) {
+	ed.mu.RLock()
+	h := ed.run
+	ed.mu.RUnlock()
+
+	if h == nil {
+		return
+	}
+
+	t := time.NewTimer(redriveExitWait)
+	defer t.Stop()
+
+	select {
+	case <-h.done:
+	case <-ctx.Done():
+	case <-t.C:
+	}
 }
