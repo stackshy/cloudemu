@@ -153,7 +153,7 @@ func TestRestoredTemplateWithUndefinedTarget(t *testing.T) {
 	m := newMock()
 
 	requireNoError(t, m.Restore(ctx, []byte(`{"templates":{"EXTold":{"ID":"EXTold","RoleArn":"r",
-		"Actions":{"a":{"actionId":"aws:ec2:stop-instances","targets":{"Instances":"gone"}}},
+		"Actions":{"a":{"actionId":"aws:ec2:stop-instances","targets":{"Instances":"gone"},"startAfter":["gone"]}},
 		"StopConditions":[{"source":"bogus"}]}}}`)))
 
 	desc := "changed"
@@ -163,6 +163,10 @@ func TestRestoredTemplateWithUndefinedTarget(t *testing.T) {
 	if got.Description != desc {
 		t.Fatalf("description = %q, want %q", got.Description, desc)
 	}
+
+	targets := instanceTargets("gone")
+	_, err = m.UpdateExperimentTemplate(ctx, &driver.UpdateExperimentTemplateInput{ID: "EXTold", Targets: &targets})
+	requireNoError(t, err)
 
 	_, err = m.StartExperiment(ctx, &driver.StartExperimentInput{ExperimentTemplateID: "EXTold"})
 	requireNoError(t, err)

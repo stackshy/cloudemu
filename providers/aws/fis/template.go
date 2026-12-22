@@ -48,7 +48,11 @@ func (m *Mock) createExperimentTemplate(
 		return nil, err
 	}
 
-	if err := validateActionReferences(in.Actions, in.Targets); err != nil {
+	if err := validateStartAfter(in.Actions); err != nil {
+		return nil, err
+	}
+
+	if err := validateActionTargets(in.Actions, in.Targets); err != nil {
 		return nil, err
 	}
 
@@ -88,16 +92,24 @@ func validateStopConditions(conditions []driver.StopCondition) error {
 	return nil
 }
 
-// validateActionReferences rejects an action that names a target or a startAfter
-// action the template does not define.
-func validateActionReferences(actions map[string]driver.Action, targets map[string]driver.Target) error {
+// validateActionTargets rejects an action that names a target the template does
+// not define.
+func validateActionTargets(actions map[string]driver.Action, targets map[string]driver.Target) error {
 	for name, a := range actions {
 		for _, target := range a.Targets {
 			if _, ok := targets[target]; !ok {
 				return validation("action %q refers to undefined target %q", name, target)
 			}
 		}
+	}
 
+	return nil
+}
+
+// validateStartAfter rejects an action that starts after one the template does
+// not define.
+func validateStartAfter(actions map[string]driver.Action) error {
+	for name, a := range actions {
 		for _, pred := range a.StartAfter {
 			if _, ok := actions[pred]; !ok {
 				return validation("action %q starts after undefined action %q", name, pred)
@@ -189,8 +201,14 @@ func validateTemplateUpdate(t *driver.ExperimentTemplate, in *driver.UpdateExper
 		}
 	}
 
+	if in.Actions != nil {
+		if err := validateStartAfter(t.Actions); err != nil {
+			return err
+		}
+	}
+
 	if in.Actions != nil || in.Targets != nil {
-		return validateActionReferences(t.Actions, t.Targets)
+		return validateActionTargets(t.Actions, t.Targets)
 	}
 
 	return nil
