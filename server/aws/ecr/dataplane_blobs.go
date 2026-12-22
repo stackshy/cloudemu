@@ -170,13 +170,8 @@ func parseStarportBlobPath(path string) (region, accountID, repo, digest string,
 }
 
 func presignedURL(r *http.Request, path string, query url.Values) string {
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-
 	u := url.URL{
-		Scheme:   scheme,
+		Scheme:   wire.RequestScheme(r),
 		Host:     r.Host,
 		Path:     path,
 		RawQuery: query.Encode(),

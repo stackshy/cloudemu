@@ -489,6 +489,9 @@ type Drivers struct {
 	// Search fans out over every live region (the aggregator-index behavior);
 	// leave nil to use the per-region ResourceDiscovery engine (the default).
 	ResourceExplorerLister resourceexplorer2.ResourceLister
+	// ECRServeBlobsDirectly makes the ECR registry answer a blob GET with the
+	// bytes (200). The default, like real ECR, is a 307 to a presigned S3 URL.
+	ECRServeBlobsDirectly bool
 }
 
 // DriversFrom builds a Drivers bundle wiring every service handler to the
@@ -678,7 +681,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// DataPlane.Matches declines requests signed for another service, S3
 	// virtual-hosted and execute-api Hosts, and the /v2/apis and /v2/email roots.
 	if d.ECR != nil {
-		if dp, ok := ecr.NewDataPlane(d.ECR); ok {
+		if dp, ok := ecr.NewDataPlane(d.ECR, ecr.WithBlobRedirect(!d.ECRServeBlobsDirectly)); ok {
 			srv.Register(dp)
 		}
 	}

@@ -462,6 +462,53 @@ func newPresignKey() []byte {
 	return key
 }
 
+// downloadKey returns the current presign key. The key is replaced as a whole and
+// never changed in place, so the caller may use it without the lock.
+func (m *Mock) downloadKey() []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.presignKey
+}
+
+// PresignLayerDownload is PresignBlobDownload for the GetDownloadUrlForLayer
+// API, which refuses a layer that no image of the repository references.
+func (m *Mock) PresignLayerDownload(
+	ctx context.Context, registryID, repository, digest string,
+) (string, url.Values, error) {
+	path, query, err := m.PresignBlobDownload(ctx, registryID, repository, digest)
+	if err != nil {
+		return "", nil, err
+	}
+
+	if err := m.checkLayerInImage(repository, digest); err != nil {
+		return "", nil, err
+	}
+
+	return path, query, nil
+}
+
+// checkLayerInImage reports LayerInaccessibleException unless an image of
+// repository references digest.
+func (m *Mock) checkLayerInImage(repository, digest string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	rd, err := m.repoLocked(repository)
+	if err != nil {
+		return err
+	}
+
+	for _, img := range rd.images.All() {
+		if blobsOf(img)[digest] {
+			return nil
+		}
+	}
+
+	return apiErrInvalidf(excLayerInaccessible,
+		"layer %q in repository %q is not available because it is not associated with an image", digest, repository)
+}
+
 // PresignBlobDownload validates repository/digest (and optional registryID),
 // confirms the layer exists, and returns the S3-style starport bucket path and
 // time-limited HMAC-signed query parameters for downloading it.
@@ -492,7 +539,7 @@ func (m *Mock) PresignBlobDownload(
 	scopeDate := now.Format(presignScopeDateFormat)
 	credential := presignCredentialUser + "/" + scopeDate + "/" + region + "/" + presignServiceS3 + "/" + presignTerminator
 	expires := strconv.FormatInt(int64(defaultDownloadURLTTL/time.Second), presignQueryBase)
-	sig := signBlobDownload(m.presignKey, accountID, region, repository, digest, credential, amzDate, expires)
+	sig := signBlobDownload(m.downloadKey(), accountID, region, repository, digest, credential, amzDate, expires)
 
 	path := "/" + starportBucketPrefix + region + starportBucketSuffix + "/" + accountID + "/" + repository + "/blobs/" + digest
 	query := url.Values{
@@ -529,7 +576,7 @@ func (m *Mock) verifySignedQuery(region, accountID, repository, digest string, q
 		return err
 	}
 
-	expectedSig := signBlobDownloadBytes(m.presignKey, accountID, region, repository, digest, p.cred, p.amzDate, p.expiresRaw)
+	expectedSig := signBlobDownloadBytes(m.downloadKey(), accountID, region, repository, digest, p.cred, p.amzDate, p.expiresRaw)
 	if !hmac.Equal(p.sig, expectedSig) {
 		return cerrors.New(cerrors.PermissionDenied, errMsgSignatureMismatch)
 	}
