@@ -60,6 +60,13 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	h.replaceMu.Lock()
 	defer h.replaceMu.Unlock()
 
+	// Nobody signs in as the new account until the old credentials are gone. An
+	// account that exists stays usable: CreateUser refuses it below.
+	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
+		h.setCreating(email, true)
+		defer h.setCreating(email, false)
+	}
+
 	// Persist as a driver User. The SA email is the natural primary key.
 	if _, err := h.iam.CreateUser(r.Context(), iamdriver.UserConfig{
 		Name: email,
