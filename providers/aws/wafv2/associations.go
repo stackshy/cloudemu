@@ -107,7 +107,7 @@ var associableARN = []struct{ service, prefix string }{ //nolint:gochecknoglobal
 	{"apprunner", "service/"},
 	{"ec2", "verified-access-instance/"},
 	{svcAmplify, "apps/"},
-	{svcAmplify, "app/"},
+	{"amplifygen3", "app/"},
 	{"bedrock-agentcore", "gateway/"},
 }
 

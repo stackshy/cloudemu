@@ -37,6 +37,14 @@ const (
 const (
 	vendorAWS = "AWS"
 
+	// wcuUnlistedManagedGroup prices a managed rule group missing from
+	// managedGroupWCU. The emulator has no marketplace subscription or group
+	// catalog model, and AWS adds groups faster than the table is updated, so an
+	// unlisted AWS group or a Marketplace vendor group (F5, Fortinet, ...) is
+	// accepted at this default instead of failing, keeping existing configs
+	// working. Real WAF would charge the group's own declared capacity.
+	wcuUnlistedManagedGroup = 100
+
 	positionAny = "ANY"
 	sensHigh    = "HIGH"
 	transNone   = "NONE"
@@ -61,6 +69,9 @@ var managedGroupWCU = map[string]int64{
 	"AWSManagedRulesBotControlRuleSet":      50,
 	"AWSManagedRulesATPRuleSet":             50,
 	"AWSManagedRulesACFPRuleSet":            50,
+	"AWSManagedRulesAntiDDoSRuleSet":        50,
+	"AWSManagedRulesAPISecurityRuleSet":     500,
+	"AWSManagedRulesAISecurityRuleSet":      400,
 }
 
 // wcuStatement is the subset of a WAFv2 Statement needed to price it.
@@ -200,7 +211,7 @@ func (m *Mock) managedWCU(scope string, g *wcuManagedRef) (int64, error) {
 
 	capacity, ok := managedGroupWCU[g.Name]
 	if g.VendorName != vendorAWS || !ok {
-		return 0, nonexistent("managed rule group %s/%s not found", g.VendorName, g.Name)
+		capacity = wcuUnlistedManagedGroup
 	}
 
 	if g.ScopeDown != nil {

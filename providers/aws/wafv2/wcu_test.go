@@ -69,6 +69,12 @@ func TestStatementWCU(t *testing.T) {
 		},
 		{"managed common", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}`, 700},
 		{"managed ip reputation", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesAmazonIpReputationList"}}`, 25},
+		{"managed anti-ddos", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesAntiDDoSRuleSet"}}`, 50},
+		{"managed api security", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesAPISecurityRuleSet"}}`, 500},
+		{"managed ai security", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesAISecurityRuleSet"}}`, 400},
+		{"marketplace group at default", `{"ManagedRuleGroupStatement":{"VendorName":"F5","Name":"F5BotProtectionRuleSet"}}`, 100},
+		{"unlisted AWS group at default", `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesNope"}}`, 100},
+		{"non-AWS vendor reusing an AWS name", `{"ManagedRuleGroupStatement":{"VendorName":"Acme","Name":"AWSManagedRulesCommonRuleSet"}}`, 100},
 		{
 			"managed with scope down",
 			`{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesSQLiRuleSet","ScopeDownStatement":{"GeoMatchStatement":{}}}}`,
@@ -93,8 +99,6 @@ func TestStatementWCUErrors(t *testing.T) {
 		"byte match without constraint":   `{"ByteMatchStatement":{"FieldToMatch":{"UriPath":{}}}}`,
 		"byte match bad constraint":       `{"ByteMatchStatement":{"PositionalConstraint":"NEAR","FieldToMatch":{"UriPath":{}}}}`,
 		"managed group missing name":      `{"ManagedRuleGroupStatement":{"VendorName":"AWS"}}`,
-		"unknown managed group":           `{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesNope"}}`,
-		"non-AWS vendor":                  `{"ManagedRuleGroupStatement":{"VendorName":"Acme","Name":"AWSManagedRulesCommonRuleSet"}}`,
 		"unknown rule group ref":          `{"RuleGroupReferenceStatement":{"ARN":"arn:aws:wafv2:us-east-1:0:regional/rulegroup/x/y"}}`,
 		"nested byte match without field": `{"AndStatement":{"Statements":[{"ByteMatchStatement":{}}]}}`,
 	}
@@ -106,6 +110,17 @@ func TestStatementWCUErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestWebACLWithUnlistedManagedGroupCreates(t *testing.T) {
+	m := newMock()
+
+	acl, err := m.CreateWebACL(context.Background(), driver.CreateWebACLInput{
+		Name: "f5", Scope: driver.ScopeRegional,
+		Rules: ruleJSON(`{"ManagedRuleGroupStatement":{"VendorName":"F5","Name":"F5BotProtectionRuleSet"}}`),
+	})
+	requireNoError(t, err)
+	assertEqual(t, int64(100), acl.Capacity)
 }
 
 func TestRuleGroupReferenceUsesDeclaredCapacity(t *testing.T) {
@@ -232,6 +247,8 @@ func TestAssociateWebACLResourceARNs(t *testing.T) {
 		"arn:aws:cognito-idp:us-east-1:123456789012:userpool/us-east-1_abc",
 		"arn:aws:apprunner:us-east-1:123456789012:service/svc/abc",
 		"arn:aws:ec2:us-east-1:123456789012:verified-access-instance/vai-123",
+		"arn:aws:amplify:us-east-1:123456789012:apps/d1a2b3",
+		"arn:aws:amplifygen3:us-east-1:123456789012:app/my-app",
 	}
 
 	for _, arn := range valid {
@@ -243,6 +260,7 @@ func TestAssociateWebACLResourceARNs(t *testing.T) {
 		"arn:aws:cloudfront::123456789012:distribution/E123",
 		"arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/net/my-nlb/abc",
 		"arn:aws:s3:::bucket",
+		"arn:aws:amplify:us-east-1:123456789012:app/my-app",
 	}
 
 	for _, arn := range invalid {
