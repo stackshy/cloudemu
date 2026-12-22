@@ -14,8 +14,8 @@ func mapMeta(m *driver.MapInfo) *driver.Meta { return &m.Meta }
 func cloneMap(m *driver.MapInfo) driver.MapInfo {
 	out := *m
 	out.Meta = cloneMeta(&m.Meta)
-	out.PricingPlan = driver.PricingPlanRequestBasedUsage
 	out.Configuration.CustomLayers = append([]string(nil), m.Configuration.CustomLayers...)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
 
 	return out
 }

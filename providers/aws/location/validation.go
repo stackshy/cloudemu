@@ -9,7 +9,7 @@ import (
 
 // resourceNamePattern is the documented name pattern and length of all five
 // resource types.
-var resourceNamePattern = regexp.MustCompile(`^[-._\w]{1,100}$`)
+var resourceNamePattern = regexp.MustCompile(`^[-.\w]{1,100}$`)
 
 func validateName(field, name string) error {
 	if name == "" {
