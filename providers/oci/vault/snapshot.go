@@ -85,6 +85,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	m.fillEtagsLocked()
+	m.fixCurvesLocked()
 	m.keySettle = settle.NewSet()
 
 	m.defaultVaultID = snap.DefaultVaultID

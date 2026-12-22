@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,6 +95,46 @@ func TestSignAndVerifyOverTheWire(t *testing.T) {
 
 	body["message"] = "aGVsbG8h"
 	assert.Equal(t, map[string]any{"isSignatureValid": false}, f.crypto("verify", body))
+}
+
+// With a label domain set, a vault's crypto host serves only its own keys. The
+// shared address still serves every vault.
+func TestCryptoHostServesOnlyItsVault(t *testing.T) {
+	f := newFixture(t)
+	f.handler.SetEndpointDomain("kms.localhost")
+
+	own, other := f.newVault(), f.newVault()
+	key := f.newKeyOf(own, map[string]any{"algorithm": "AES", "length": 32})["id"]
+	signer := f.newKeyOf(own, map[string]any{"algorithm": "ECDSA", "length": 32, "curveId": "NIST_P256"})["id"]
+
+	hostOf := func(vaultID string) string {
+		w := f.doOnHost("127.0.0.1:4571", http.MethodGet, "/20180608/vaults/"+vaultID, nil)
+		require.Equal(t, http.StatusOK, w.Code)
+
+		endpoint, _ := decode(t, w)["cryptoEndpoint"].(string)
+
+		return strings.TrimPrefix(endpoint, "http://")
+	}
+
+	requests := map[string]map[string]any{
+		"encrypt": {"keyId": key, "plaintext": "dg=="},
+		"generateDataEncryptionKey": {
+			"keyId": key, "keyShape": map[string]any{"algorithm": "AES", "length": 32}, "includePlaintextKey": true,
+		},
+		"sign": {"keyId": signer, "message": "dg==", "signingAlgorithm": "ECDSA_SHA_256"},
+	}
+
+	for host, want := range map[string]int{
+		hostOf(own):                        http.StatusOK,
+		"127.0.0.1:4571":                   http.StatusOK,
+		hostOf(other):                      http.StatusNotFound,
+		"nosuchvault-crypto.kms.localhost": http.StatusNotFound,
+	} {
+		for op, body := range requests {
+			w := f.doOnHost(host, http.MethodPost, "/20180608/"+op, body)
+			assert.Equal(t, want, w.Code, "%s on %s: %s", op, host, w.Body.String())
+		}
+	}
 }
 
 func TestCryptoRequestErrors(t *testing.T) {
@@ -187,8 +228,11 @@ func TestResponsesNeverCarryKeyMaterial(t *testing.T) {
 		record(http.MethodGet, target+"/keyVersions", nil)
 		record(http.MethodGet, target+"/keyVersions/"+version["id"].(string), nil)
 
-		if shape["algorithm"] != "ECDSA" {
-			record(http.MethodPost, "/20180608/encrypt", map[string]any{"keyId": key["id"], "plaintext": "dg=="})
+		algorithms := map[any]string{"AES": "AES_256_GCM", "RSA": "RSA_OAEP_SHA_256"}
+		if algorithm, ok := algorithms[shape["algorithm"]]; ok {
+			record(http.MethodPost, "/20180608/encrypt", map[string]any{
+				"keyId": key["id"], "keyVersionId": version["id"], "encryptionAlgorithm": algorithm, "plaintext": "dg==",
+			})
 		}
 	}
 

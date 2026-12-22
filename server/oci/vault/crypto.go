@@ -6,12 +6,14 @@ import (
 	"net/http"
 	"strconv"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 )
 
 // serveCrypto routes the KMS crypto endpoint. A request names its key in the
-// body, so the shared address serves every vault.
+// body, so the shared address serves every vault; a vault's own crypto host
+// serves only that vault's keys.
 func (h *Handler) serveCrypto(w http.ResponseWriter, r *http.Request, rt route) {
 	if rt.count() != lenCollection {
 		notFound(w, r)
@@ -43,7 +45,7 @@ func (h *Handler) serveCrypto(w http.ResponseWriter, r *http.Request, rt route) 
 func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request) {
 	var req encryptRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !requireField(w, r, "keyId", req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -75,7 +77,7 @@ func (h *Handler) encrypt(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request) {
 	var req decryptRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !requireField(w, r, "keyId", req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -108,7 +110,7 @@ func (h *Handler) decrypt(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) generateDataKey(w http.ResponseWriter, r *http.Request) {
 	var req generateKeyRequest
 
-	if !ocirest.DecodeJSON(w, r, &req) || !requireField(w, r, "keyId", req.KeyID) {
+	if !ocirest.DecodeJSON(w, r, &req) || !h.requireKey(w, r, req.KeyID) {
 		return
 	}
 
@@ -149,7 +151,7 @@ func (h *Handler) sign(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in, ok := toSignInput(w, r, &req)
+	in, ok := h.toSignInput(w, r, &req)
 	if !ok {
 		return
 	}
@@ -177,7 +179,7 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	in, ok := toSignInput(w, r, &req.signRequest)
+	in, ok := h.toSignInput(w, r, &req.signRequest)
 	if !ok || !requireField(w, r, "keyVersionId", req.KeyVersionID) {
 		return
 	}
@@ -197,8 +199,8 @@ func (h *Handler) verify(w http.ResponseWriter, r *http.Request) {
 }
 
 // toSignInput checks the fields sign and verify share.
-func toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*vaultprovider.SignInput, bool) {
-	if !requireField(w, r, "keyId", req.KeyID) ||
+func (h *Handler) toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*vaultprovider.SignInput, bool) {
+	if !h.requireKey(w, r, req.KeyID) ||
 		!requireField(w, r, "signingAlgorithm", req.SigningAlgorithm) {
 		return nil, false
 	}
@@ -215,6 +217,31 @@ func toSignInput(w http.ResponseWriter, r *http.Request, req *signRequest) (*vau
 		MessageType:  req.MessageType,
 		Message:      message,
 	}, true
+}
+
+// requireKey checks that a request names a key, and one the host it came in on
+// serves. An unknown key is left for the operation to report.
+func (h *Handler) requireKey(w http.ResponseWriter, r *http.Request, keyID string) bool {
+	if !requireField(w, r, "keyId", keyID) {
+		return false
+	}
+
+	label, ok := endpointLabelOf(r.Host, h.endpointDomain)
+	if !ok {
+		return true
+	}
+
+	key, err := h.extras.GetKey(keyID)
+	if err != nil {
+		return true
+	}
+
+	if vaultID, found := h.extras.VaultIDByLabel(label); !found || vaultID != key.VaultID {
+		writeDriverError(w, r, cerrors.Newf(cerrors.NotFound, "key %s not found in the vault this endpoint serves", keyID))
+		return false
+	}
+
+	return true
 }
 
 func missingField(w http.ResponseWriter, r *http.Request, name string) {

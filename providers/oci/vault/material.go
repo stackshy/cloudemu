@@ -85,8 +85,8 @@ func newRSAKey(length int) (*rsa.PrivateKey, error) {
 	}
 }
 
-// newECDSAKey picks the curve by key length: a key restored from an older
-// snapshot may name a curve that was never checked.
+// newECDSAKey picks the curve by key length, which CreateKey and Restore keep
+// in step with the key's curveId.
 func newECDSAKey(length int) (*ecdsa.PrivateKey, error) {
 	switch length {
 	case lengthP521:
@@ -126,6 +126,7 @@ type cryptoKey struct {
 	versionID string
 	shape     KeyShape
 	material  []byte
+	rotated   bool // the key has more than one version
 }
 
 // cryptoKeyFor resolves the version of a key a crypto operation runs under, the
@@ -189,7 +190,32 @@ func (m *Mock) usableKeyLocked(keyID, versionID string) (*cryptoKey, error) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key version %s is %s", versionID, StatePendingDeletion)
 	}
 
-	return &cryptoKey{keyID: keyID, versionID: versionID, shape: k.Shape, material: kv.Material}, nil
+	return &cryptoKey{
+		keyID: keyID, versionID: versionID, shape: k.Shape, material: kv.Material, rotated: m.rotatedLocked(keyID),
+	}, nil
+}
+
+// rotatedLocked reports whether a key has more than one version.
+func (m *Mock) rotatedLocked(keyID string) bool {
+	versions := 0
+
+	for _, kv := range m.keyVersions.All() {
+		if kv.KeyID == keyID {
+			versions++
+		}
+	}
+
+	return versions > 1
+}
+
+// fixCurvesLocked corrects the curve of ECDSA keys from a snapshot taken before
+// CreateKey checked it, so a key reports the curve its length gives it.
+func (m *Mock) fixCurvesLocked() {
+	for _, k := range m.keys.All() {
+		if curve, ok := curveOfLength[k.Shape.Length]; ok && k.Shape.Algorithm == AlgorithmECDSA {
+			k.Shape.CurveID = curve
+		}
+	}
 }
 
 // requireAlgorithm checks that the key is one of the algorithms an operation

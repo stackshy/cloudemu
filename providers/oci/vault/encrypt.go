@@ -40,8 +40,9 @@ const (
 // documents as fewer than 4096 characters.
 const maxAssociatedData = 4096
 
-// EncryptInput is what Encrypt seals. An empty KeyVersionID means the key's
-// current version, and an empty Algorithm the one that fits the key.
+// EncryptInput is what Encrypt seals. With an AES key, an empty KeyVersionID
+// means the current version and an empty Algorithm AES_256_GCM. An RSA key needs
+// the Algorithm, and the KeyVersionID once it has been rotated.
 type EncryptInput struct {
 	KeyID          string
 	KeyVersionID   string
@@ -50,8 +51,9 @@ type EncryptInput struct {
 	AssociatedData map[string]string
 }
 
-// DecryptInput is what Decrypt opens. The ciphertext names its version and
-// algorithm; KeyVersionID and Algorithm, when set, must agree with it.
+// DecryptInput is what Decrypt opens. CloudEmu's ciphertext names its version and
+// algorithm; KeyVersionID and Algorithm, when set, must agree with it. OCI's RSA
+// ciphertexts carry neither, so an RSA key needs them as EncryptInput does.
 type DecryptInput struct {
 	KeyID          string
 	KeyVersionID   string
@@ -103,7 +105,7 @@ func (m *Mock) Encrypt(in *EncryptInput) (*EncryptedData, error) {
 		return nil, err
 	}
 
-	algorithm, err := ck.encryptionAlgorithm(in.Algorithm)
+	algorithm, err := ck.cipherFor(in.Algorithm, in.KeyVersionID)
 	if err != nil {
 		return nil, err
 	}
@@ -146,27 +148,23 @@ func (m *Mock) Decrypt(in *DecryptInput) (*DecryptedData, error) {
 func (m *Mock) sealingKey(in *DecryptInput) (ck *cryptoKey, algorithm string, body []byte, err error) {
 	// The key is checked first, so a request on an unusable key says so
 	// whatever its ciphertext.
-	if _, err = m.cryptoKeyFor(in.KeyID, in.KeyVersionID); err != nil {
+	if ck, err = m.cryptoKeyFor(in.KeyID, in.KeyVersionID); err != nil {
+		return nil, "", nil, err
+	}
+
+	want, err := ck.cipherFor(in.Algorithm, in.KeyVersionID)
+	if err != nil {
 		return nil, "", nil, err
 	}
 
 	algorithm, versionID, body, ok := parseCiphertext(in.Ciphertext)
-	if !ok || !m.versionOf(in.KeyID, versionID) || cmp.Or(in.KeyVersionID, versionID) != versionID {
+	if !ok || algorithm != want || !m.versionOf(in.KeyID, versionID) ||
+		cmp.Or(in.KeyVersionID, versionID) != versionID {
 		return nil, "", nil, errInvalidCiphertext()
 	}
 
 	if ck, err = m.cryptoKeyFor(in.KeyID, versionID); err != nil {
 		return nil, "", nil, err
-	}
-
-	// This also refuses a ciphertext tagged with an algorithm the key lacks.
-	want, err := ck.encryptionAlgorithm(cmp.Or(in.Algorithm, algorithm))
-	if err != nil {
-		return nil, "", nil, err
-	}
-
-	if want != algorithm {
-		return nil, "", nil, errInvalidCiphertext()
 	}
 
 	return ck, algorithm, body, nil
@@ -218,6 +216,24 @@ func (m *Mock) versionOf(keyID, versionID string) bool {
 	_, err := m.keyVersionLocked(keyID, versionID)
 
 	return err == nil
+}
+
+// cipherFor resolves the algorithm a request encrypts or decrypts with. OCI
+// requires an RSA request to name its algorithm, and its key version once the key
+// has been rotated.
+func (ck *cryptoKey) cipherFor(algorithm, versionID string) (string, error) {
+	if ck.shape.Algorithm == AlgorithmRSA {
+		if algorithm == "" {
+			return "", cerrors.Newf(cerrors.InvalidArgument, "encryptionAlgorithm is required for the RSA key %s", ck.keyID)
+		}
+
+		if versionID == "" && ck.rotated {
+			return "", cerrors.Newf(cerrors.InvalidArgument,
+				"keyVersionId is required for the RSA key %s, which has been rotated", ck.keyID)
+		}
+	}
+
+	return ck.encryptionAlgorithm(algorithm)
 }
 
 // encryptionAlgorithm resolves the algorithm to use with the key, refusing one

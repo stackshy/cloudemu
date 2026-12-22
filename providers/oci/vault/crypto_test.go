@@ -36,10 +36,20 @@ func newKeyOf(t *testing.T, m *Mock, shape KeyShape) *KeyInfo {
 	return k
 }
 
+// seal encrypts under the key's current version. An RSA request names what OCI
+// requires it to.
 func seal(t *testing.T, m *Mock, keyID, text string) *EncryptedData {
 	t.Helper()
 
-	out, err := m.Encrypt(&EncryptInput{KeyID: keyID, Plaintext: []byte(text)})
+	k, err := m.GetKey(keyID)
+	require.NoError(t, err)
+
+	in := &EncryptInput{KeyID: keyID, Plaintext: []byte(text)}
+	if k.Shape.Algorithm == AlgorithmRSA {
+		in.Algorithm, in.KeyVersionID = EncryptRSAOAEPSHA256, k.CurrentKeyVersion
+	}
+
+	out, err := m.Encrypt(in)
 	require.NoError(t, err)
 
 	return out
@@ -57,7 +67,7 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 		{"AES-128", KeyShape{Algorithm: AlgorithmAES, Length: 16}, "", EncryptAES256GCM},
 		{"AES-192", KeyShape{Algorithm: AlgorithmAES, Length: 24}, "", EncryptAES256GCM},
 		{"AES-256 named", aesShape, EncryptAES256GCM, EncryptAES256GCM},
-		{"RSA default", rsaShape, "", EncryptRSAOAEPSHA256},
+		{"RSA SHA-256", rsaShape, EncryptRSAOAEPSHA256, EncryptRSAOAEPSHA256},
 		{"RSA SHA-1", rsaShape, EncryptRSAOAEPSHA1, EncryptRSAOAEPSHA1},
 	}
 
@@ -85,7 +95,9 @@ func TestEncryptDecryptRoundTrip(t *testing.T) {
 			for name, other := range map[string]map[string]string{
 				"missing": nil, "changed": {"app": "billing", "env": "dev"},
 			} {
-				_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: enc.Ciphertext, AssociatedData: other})
+				_, err = m.Decrypt(&DecryptInput{
+					KeyID: k.ID, Algorithm: tc.algorithm, Ciphertext: enc.Ciphertext, AssociatedData: other,
+				})
 				assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), name)
 			}
 		})
@@ -114,7 +126,9 @@ func TestDecryptAfterRotation(t *testing.T) {
 			rotated, err := m.CreateKeyVersion(k.ID)
 			require.NoError(t, err)
 
-			dec, err := m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: old.Ciphertext})
+			dec, err := m.Decrypt(&DecryptInput{
+				KeyID: k.ID, KeyVersionID: old.KeyVersionID, Algorithm: old.Algorithm, Ciphertext: old.Ciphertext,
+			})
 			require.NoError(t, err)
 			assert.Equal(t, "before", string(dec.Plaintext))
 			assert.Equal(t, k.CurrentKeyVersion, dec.KeyVersionID)
@@ -123,15 +137,70 @@ func TestDecryptAfterRotation(t *testing.T) {
 
 			// An earlier version can still be named to encrypt with.
 			pinned, err := m.Encrypt(&EncryptInput{
-				KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Plaintext: []byte("x"),
+				KeyID: k.ID, KeyVersionID: k.CurrentKeyVersion, Algorithm: old.Algorithm, Plaintext: []byte("x"),
 			})
 			require.NoError(t, err)
 			assert.Equal(t, k.CurrentKeyVersion, pinned.KeyVersionID)
 
-			_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, KeyVersionID: rotated.ID, Ciphertext: old.Ciphertext})
+			_, err = m.Decrypt(&DecryptInput{
+				KeyID: k.ID, KeyVersionID: rotated.ID, Algorithm: old.Algorithm, Ciphertext: old.Ciphertext,
+			})
 			assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err), "a version other than the ciphertext's")
 		})
 	}
+}
+
+// OCI's encrypt and decrypt guides require --encryption-algorithm with an RSA
+// key, and --key-version-id once it has been rotated. An AES key needs neither.
+func TestRSANeedsItsAlgorithmAndVersion(t *testing.T) {
+	m := newTestMock()
+	k, aesKey := newKeyOf(t, m, rsaShape), newKeyOf(t, m, aesShape)
+	sealed, aesSealed := seal(t, m, k.ID, "x"), seal(t, m, aesKey.ID, "x")
+
+	try := func(algorithm, versionID string) (encErr, decErr error) {
+		_, encErr = m.Encrypt(&EncryptInput{
+			KeyID: k.ID, Algorithm: algorithm, KeyVersionID: versionID, Plaintext: []byte("x"),
+		})
+		_, decErr = m.Decrypt(&DecryptInput{
+			KeyID: k.ID, Algorithm: algorithm, KeyVersionID: versionID, Ciphertext: sealed.Ciphertext,
+		})
+
+		return encErr, decErr
+	}
+
+	requireRefused := func(field string, errs ...error) {
+		t.Helper()
+
+		for _, err := range errs {
+			require.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
+			require.ErrorContains(t, err, field+" is required")
+		}
+	}
+
+	encErr, decErr := try("", "")
+	requireRefused("encryptionAlgorithm", encErr, decErr)
+
+	encErr, decErr = try(EncryptRSAOAEPSHA256, "")
+	require.NoError(t, encErr, "never rotated, so the version can be left out")
+	require.NoError(t, decErr)
+
+	for _, id := range []string{k.ID, aesKey.ID} {
+		_, err := m.CreateKeyVersion(id)
+		require.NoError(t, err)
+	}
+
+	encErr, decErr = try(EncryptRSAOAEPSHA256, "")
+	requireRefused("keyVersionId", encErr, decErr)
+
+	encErr, decErr = try("", sealed.KeyVersionID)
+	requireRefused("encryptionAlgorithm", encErr, decErr)
+
+	encErr, decErr = try(EncryptRSAOAEPSHA256, sealed.KeyVersionID)
+	require.NoError(t, encErr)
+	require.NoError(t, decErr)
+
+	_, err := m.Decrypt(&DecryptInput{KeyID: aesKey.ID, Ciphertext: aesSealed.Ciphertext})
+	require.NoError(t, err)
 }
 
 func TestDecryptRejectsBadCiphertext(t *testing.T) {
@@ -173,7 +242,9 @@ func TestDecryptRejectsBadCiphertext(t *testing.T) {
 	// The tag of an RSA ciphertext does not open the other hash, nor GCM.
 	sealed := seal(t, m, rsaKey.ID, "x").Ciphertext
 	for _, tag := range []byte{tagAES256GCM, tagRSAOAEPSHA1} {
-		_, err := m.Decrypt(&DecryptInput{KeyID: rsaKey.ID, Ciphertext: append([]byte{tag}, sealed[1:]...)})
+		_, err := m.Decrypt(&DecryptInput{
+			KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Ciphertext: append([]byte{tag}, sealed[1:]...),
+		})
 		assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	}
 
@@ -198,7 +269,7 @@ func TestEncryptRejections(t *testing.T) {
 		{"RSA algorithm on AES", EncryptInput{KeyID: aesKey.ID, Algorithm: EncryptRSAOAEPSHA256}, cerrors.InvalidArgument},
 		{"AES algorithm on RSA", EncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptAES256GCM}, cerrors.InvalidArgument},
 		{"unknown algorithm", EncryptInput{KeyID: aesKey.ID, Algorithm: "ROT13"}, cerrors.InvalidArgument},
-		{"too long for RSA", EncryptInput{KeyID: rsaKey.ID, Plaintext: make([]byte, 256)}, cerrors.InvalidArgument},
+		{"too long for RSA", EncryptInput{KeyID: rsaKey.ID, Algorithm: EncryptRSAOAEPSHA256, Plaintext: make([]byte, 256)}, cerrors.InvalidArgument},
 	}
 
 	for _, tc := range tests {
@@ -428,6 +499,27 @@ func TestCreateKeyChecksTheCurveAgainstTheLength(t *testing.T) {
 	}
 }
 
+// A snapshot from before the curve was checked can name one its length does not
+// give. The restored key reports the curve it signs with.
+func TestRestoreCorrectsAMismatchedCurve(t *testing.T) {
+	src := newTestMock()
+	k := newKeyOf(t, src, p256Shape)
+
+	stored, _ := src.keys.Get(k.ID)
+	stored.Shape.CurveID = CurveP384
+
+	data, err := src.Snapshot(t.Context(), false)
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(t.Context(), data))
+
+	got, err := dst.GetKey(k.ID)
+	require.NoError(t, err)
+	assert.Equal(t, p256Shape, got.Shape)
+	assert.Equal(t, k.Etag, got.Etag)
+}
+
 func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	src := newTestMock()
 	aesKey, ecKey, rsaKey := newKeyOf(t, src, aesShape), newKeyOf(t, src, p256Shape), newKeyOf(t, src, rsaShape)
@@ -447,7 +539,7 @@ func TestSnapshotKeepsKeyMaterial(t *testing.T) {
 	require.NoError(t, dst.Restore(t.Context(), data))
 
 	for keyID, enc := range map[string]*EncryptedData{aesKey.ID: old, rsaKey.ID: wrapped} {
-		_, err = dst.Decrypt(&DecryptInput{KeyID: keyID, Ciphertext: enc.Ciphertext})
+		_, err = dst.Decrypt(&DecryptInput{KeyID: keyID, Algorithm: enc.Algorithm, Ciphertext: enc.Ciphertext})
 		require.NoError(t, err)
 	}
 
@@ -490,12 +582,15 @@ func TestOlderSnapshotGainsStableMaterial(t *testing.T) {
 
 	for _, k := range keys {
 		sealed := make([][]byte, callers)
+		algorithm := map[string]string{
+			AlgorithmAES: EncryptAES256GCM, AlgorithmRSA: EncryptRSAOAEPSHA256,
+		}[k.Shape.Algorithm]
 
 		var wg sync.WaitGroup
 
 		for i := range callers {
 			wg.Go(func() {
-				enc, err := mid.Encrypt(&EncryptInput{KeyID: k.ID, Plaintext: []byte("x")})
+				enc, err := mid.Encrypt(&EncryptInput{KeyID: k.ID, Algorithm: algorithm, Plaintext: []byte("x")})
 				if assert.NoError(t, err) {
 					sealed[i] = enc.Ciphertext
 				}
@@ -512,7 +607,7 @@ func TestOlderSnapshotGainsStableMaterial(t *testing.T) {
 
 		for _, m := range []*Mock{mid, dst} {
 			for _, ct := range sealed {
-				_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Ciphertext: ct})
+				_, err = m.Decrypt(&DecryptInput{KeyID: k.ID, Algorithm: algorithm, Ciphertext: ct})
 				require.NoError(t, err)
 			}
 		}
