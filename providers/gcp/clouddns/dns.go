@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -14,8 +15,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.DNS.
-var _ driver.DNS = (*Mock)(nil)
+// Compile-time checks that Mock implements driver.DNS and the GCP extras.
+var (
+	_ driver.DNS       = (*Mock)(nil)
+	_ driver.GCPExtras = (*Mock)(nil)
+)
 
 // Mock is an in-memory mock implementation of the GCP Cloud DNS service.
 type Mock struct {
@@ -23,6 +27,14 @@ type Mock struct {
 	records      *memstore.Store[driver.RecordInfo]
 	healthChecks *memstore.Store[driver.HealthCheckInfo]
 	opts         *config.Options
+
+	// extMu serializes the check-then-write spans of the GCP-only extras
+	// (policies, response policies, rules, zone operations).
+	extMu            sync.Mutex
+	policies         *memstore.Store[driver.GCPPolicy]
+	responsePolicies *memstore.Store[driver.GCPResponsePolicy]
+	rules            *memstore.Store[driver.GCPResponsePolicyRule]
+	zoneOps          *memstore.Store[driver.ZoneOperation]
 }
 
 // New creates a new Cloud DNS mock with the given configuration options.
@@ -32,6 +44,11 @@ func New(opts *config.Options) *Mock {
 		records:      memstore.New[driver.RecordInfo](),
 		healthChecks: memstore.New[driver.HealthCheckInfo](),
 		opts:         opts,
+
+		policies:         memstore.New[driver.GCPPolicy](),
+		responsePolicies: memstore.New[driver.GCPResponsePolicy](),
+		rules:            memstore.New[driver.GCPResponsePolicyRule](),
+		zoneOps:          memstore.New[driver.ZoneOperation](),
 	}
 }
 
@@ -185,6 +202,8 @@ func (m *Mock) DeleteZone(_ context.Context, id string) error {
 	if !m.zones.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "managed zone %q not found", id)
 	}
+
+	m.deleteZoneOperations(id)
 
 	// Delete all resource record sets belonging to this zone.
 	all := m.records.All()

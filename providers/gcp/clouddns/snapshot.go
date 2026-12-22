@@ -19,6 +19,11 @@ type dnsSnapshot struct {
 	Zones        json.RawMessage `json:"zones,omitempty"`
 	Records      json.RawMessage `json:"records,omitempty"`
 	HealthChecks json.RawMessage `json:"healthChecks,omitempty"`
+
+	Policies         json.RawMessage `json:"policies,omitempty"`
+	ResponsePolicies json.RawMessage `json:"responsePolicies,omitempty"`
+	Rules            json.RawMessage `json:"responsePolicyRules,omitempty"`
+	ZoneOps          json.RawMessage `json:"zoneOperations,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -33,6 +38,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Zones, m.zones.Snapshot},
 		{&snap.Records, m.records.Snapshot},
 		{&snap.HealthChecks, m.healthChecks.Snapshot},
+		{&snap.Policies, m.policies.Snapshot},
+		{&snap.ResponsePolicies, m.responsePolicies.Snapshot},
+		{&snap.Rules, m.rules.Snapshot},
+		{&snap.ZoneOps, m.zoneOps.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -63,6 +72,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Zones, m.zones.LoadSnapshot},
 		{snap.Records, m.records.LoadSnapshot},
 		{snap.HealthChecks, m.healthChecks.LoadSnapshot},
+		{snap.Policies, m.policies.LoadSnapshot},
+		{snap.ResponsePolicies, m.responsePolicies.LoadSnapshot},
+		{snap.Rules, m.rules.LoadSnapshot},
+		{snap.ZoneOps, m.zoneOps.LoadSnapshot},
 	}
 
 	for _, l := range loads {
