@@ -66,12 +66,19 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 		return nil, oauth.ErrAccountNotFound
 	}
 
-	// Checked again: if a create started since, the keys may be those of the
-	// deleted account.
+	out, err := h.enabledKeys(email, kid, keys)
+
+	// Checked last: if the account was deleted or created since, the keys may be
+	// those of the deleted account and its disabled bits are gone.
 	if after, creating := h.createState(email); creating || after != before {
 		return nil, oauth.ErrAccountNotFound
 	}
 
+	return out, err
+}
+
+// enabledKeys returns the public keys among keys that may sign for the account.
+func (h *Handler) enabledKeys(email, kid string, keys []iamdriver.AccessKeyInfo) ([]*rsa.PublicKey, error) {
 	if h.isDisabled(email) {
 		return nil, oauth.ErrAccountDisabled
 	}
@@ -103,23 +110,27 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, nil
 }
 
-// createState returns how many creates of the account have started and whether
-// the last one is unfinished, so credentials of a deleted account with the same
+// createState returns how often the account was created or deleted and whether
+// a create is unfinished, so credentials of a deleted account with the same
 // email may still exist.
-func (h *Handler) createState(email string) (started uint64, creating bool) {
+func (h *Handler) createState(email string) (replaced uint64, creating bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	return h.creates[email], h.creating[email]
+	return h.replaced[email], h.creating[email]
 }
 
-// closeSignIn refuses sign-in as the account until openSignIn.
-func (h *Handler) closeSignIn(email string) {
+// closeSignIn refuses sign-in as the account until openSignIn. It reports
+// whether sign-in was open before.
+func (h *Handler) closeSignIn(email string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	h.creates[email]++
+	wasOpen := !h.creating[email]
+	h.replaced[email]++
 	h.creating[email] = true
+
+	return wasOpen
 }
 
 func (h *Handler) openSignIn(email string) {

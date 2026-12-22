@@ -62,8 +62,9 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 
 	// Nobody signs in as the new account until the old credentials are gone. An
 	// account that exists stays usable: CreateUser refuses it below.
+	closed := false
 	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		h.closeSignIn(email)
+		closed = h.closeSignIn(email)
 	}
 
 	// Persist as a driver User. The SA email is the natural primary key.
@@ -75,7 +76,12 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 			tagDescription: in.ServiceAccount.Description,
 		},
 	}); err != nil {
-		h.openSignIn(email)
+		// Only undo our own close: an account an earlier create could not clean
+		// up stays closed.
+		if closed {
+			h.openSignIn(email)
+		}
+
 		writeCErr(w, err)
 
 		return
@@ -215,6 +221,8 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 			deletedAt:   h.now(),
 		}
 		h.pruneLocked()
+
+		h.replaced[email]++
 		delete(h.disabled, email)
 		delete(h.saPolicy, email)
 		delete(h.policyVersion, email)
@@ -241,9 +249,6 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	var in patchServiceAccountRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -254,6 +259,10 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
 		return
 	}
+
+	// Taken after the body is read, so a slow client does not block the others.
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
 
 	existing, err := h.iam.GetUser(r.Context(), email)
 	if err != nil {
@@ -539,9 +548,6 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	var in role
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -553,6 +559,9 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
 		return
 	}
+
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
 
 	if h.roleTombstoned(project, roleID) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
