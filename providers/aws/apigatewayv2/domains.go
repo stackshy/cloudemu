@@ -357,8 +357,8 @@ func (m *Mock) CreateAPIMapping(_ context.Context, domain string, in *driver.Cre
 }
 
 func validateMappingKey(key string) error {
-	if len(key) > maxMappingKeyLen || !mappingKeyRe.MatchString(key) ||
-		strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") {
+	// A key may contain "/" between segments but not at either end.
+	if len(key) > maxMappingKeyLen || !mappingKeyRe.MatchString(key) || strings.Trim(key, "/") != key {
 		return badRequest("Invalid API mapping key specified: %s", key)
 	}
 

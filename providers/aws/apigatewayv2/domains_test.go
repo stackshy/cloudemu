@@ -125,6 +125,8 @@ func TestAPIMappings(t *testing.T) {
 		"unknown stage":  {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "nope"}, cerrors.IsNotFound},
 		"unknown domain": {"x.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "prod"}, cerrors.IsNotFound},
 		"leading slash":  {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "prod", APIMappingKey: "/v"}, cerrors.IsInvalidArgument},
+		"trailing slash": {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "prod", APIMappingKey: "v/"}, cerrors.IsInvalidArgument},
+		"double slash":   {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "prod", APIMappingKey: "//v"}, cerrors.IsInvalidArgument},
 		"bad chars":      {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID, Stage: "prod", APIMappingKey: "a b"}, cerrors.IsInvalidArgument},
 		"no stage":       {"api.example.com", driver.CreateAPIMappingInput{APIID: api.APIID}, cerrors.IsInvalidArgument},
 	}
