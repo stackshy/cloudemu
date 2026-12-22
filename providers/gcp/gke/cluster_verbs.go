@@ -3,6 +3,7 @@ package gke
 import (
 	"context"
 	"encoding/json"
+	"maps"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -138,9 +139,9 @@ func (m *Mock) SetMaintenancePolicy(
 
 // withExtra returns a copy of extra with key set to raw.
 func withExtra(extra map[string]json.RawMessage, key string, raw json.RawMessage) map[string]json.RawMessage {
-	out := make(map[string]json.RawMessage, len(extra)+1)
-	for k, v := range extra {
-		out[k] = v
+	out := maps.Clone(extra)
+	if out == nil {
+		out = map[string]json.RawMessage{}
 	}
 
 	out[key] = raw
