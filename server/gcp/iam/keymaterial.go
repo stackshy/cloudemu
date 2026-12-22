@@ -56,8 +56,18 @@ var _ oauth.Directory = (*Handler)(nil)
 // VerificationKeys implements oauth.Directory over the IAM driver, so the
 // answer always reflects the persisted keys and the current disabled bits.
 func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*rsa.PublicKey, error) {
+	if h.isCreating(email) {
+		return nil, oauth.ErrAccountNotFound
+	}
+
 	keys, err := h.iam.ListAccessKeys(ctx, email)
 	if err != nil {
+		return nil, oauth.ErrAccountNotFound
+	}
+
+	// Checked again: the keys may be a deleted account's, listed just after a
+	// create started.
+	if h.isCreating(email) {
 		return nil, oauth.ErrAccountNotFound
 	}
 
@@ -90,6 +100,26 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	}
 
 	return out, nil
+}
+
+// isCreating reports whether the account is being created, so credentials of a
+// deleted account with the same email may still exist.
+func (h *Handler) isCreating(email string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	return h.creating[email]
+}
+
+func (h *Handler) setCreating(email string, on bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if on {
+		h.creating[email] = true
+	} else {
+		delete(h.creating, email)
+	}
 }
 
 // isDisabled reports whether the service account carries the disabled bit.

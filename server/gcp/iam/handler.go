@@ -86,6 +86,7 @@ type Handler struct {
 	policyVersion map[string]int          // SA email -> monotonic policy etag version
 	disabled      map[string]bool         // SA email -> disabled
 	keyDisabled   map[string]bool         // key id -> disabled
+	creating      map[string]bool         // SA email -> create in progress, no sign-in yet
 	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
 	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
 }
@@ -116,6 +117,7 @@ func New(drv iamdriver.IAM, opts ...Option) *Handler {
 		policyVersion: make(map[string]int),
 		disabled:      make(map[string]bool),
 		keyDisabled:   make(map[string]bool),
+		creating:      make(map[string]bool),
 		deletedSA:     make(map[string]*deletedSA),
 		deletedRole:   make(map[string]*deletedRole),
 	}

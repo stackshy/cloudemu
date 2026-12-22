@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"math/big"
 	"net/http"
@@ -21,7 +22,12 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	gcpiam "github.com/stackshy/cloudemu/v2/providers/gcp/iam"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	iamv1 "google.golang.org/api/iam/v1"
 	"google.golang.org/api/iamcredentials/v1"
 	"google.golang.org/api/option"
@@ -675,6 +681,99 @@ func TestAccountKeysAcrossLifecycle(t *testing.T) {
 
 	if got := keyNames(other.Name); got != otherBefore {
 		t.Fatalf("other account's keys = %s, want %s", got, otherBefore)
+	}
+}
+
+// hookedIAM runs a hook around the driver calls that create an account.
+type hookedIAM struct {
+	*gcpiam.Mock
+	onCreate    func()
+	onDeleteKey func() error
+}
+
+func (h *hookedIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*iamdriver.UserInfo, error) {
+	h.onCreate()
+
+	return h.Mock.CreateUser(ctx, cfg)
+}
+
+func (h *hookedIAM) DeleteAccessKey(ctx context.Context, user, id string) error {
+	if err := h.onDeleteKey(); err != nil {
+		return err
+	}
+
+	return h.Mock.DeleteAccessKey(ctx, user, id)
+}
+
+// No old key verifies while an account is being re-created, a failed cleanup
+// leaves no account behind, and creating an account that exists does not lock it.
+func TestRecreateNeverExposesOldKeys(t *testing.T) {
+	ctx := context.Background()
+	drv := &hookedIAM{Mock: gcpiam.New(config.NewOptions()), onCreate: func() {}, onDeleteKey: func() error { return nil }}
+	h := iam.New(drv)
+	accounts := "/v1/projects/" + testProject + "/serviceAccounts"
+	email := "re-create@" + testProject + ".iam.gserviceaccount.com"
+
+	call := func(method, path, body string) int {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+		return rec.Code
+	}
+	create := func() int { return call(http.MethodPost, accounts, `{"accountId":"re-create"}`) }
+
+	if code := create(); code != http.StatusOK {
+		t.Fatalf("create = %d", code)
+	}
+
+	if code := call(http.MethodPost, accounts+"/"+email+"/keys", "{}"); code != http.StatusOK {
+		t.Fatalf("create key = %d", code)
+	}
+
+	drv.onCreate = func() {
+		if _, err := h.VerificationKeys(ctx, email, ""); err != nil {
+			t.Errorf("a create that conflicts locked the live account: %v", err)
+		}
+	}
+
+	if code := create(); code != http.StatusConflict {
+		t.Fatalf("create of a live account = %d, want 409", code)
+	}
+
+	drv.onCreate = func() {}
+
+	if code := call(http.MethodDelete, accounts+"/"+email, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d", code)
+	}
+
+	checked := false
+	drv.onDeleteKey = func() error {
+		checked = true
+
+		if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
+			t.Errorf("old keys verify during the re-create: %d keys, %v", len(keys), err)
+		}
+
+		return cerrors.New(cerrors.Unavailable, "driver down")
+	}
+
+	if code := create(); code == http.StatusOK || !checked {
+		t.Fatalf("create with a failing cleanup = %d (cleanup ran: %v), want an error", code, checked)
+	}
+
+	if _, err := drv.GetUser(ctx, email); err == nil {
+		t.Fatal("a failed cleanup left the account")
+	}
+
+	drv.onDeleteKey = func() error { return nil }
+
+	if code := create(); code != http.StatusOK {
+		t.Fatalf("create after the failure = %d", code)
+	}
+
+	// Usable again, and without the old key.
+	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
+		t.Fatalf("new account = %v, want no keys", err)
 	}
 }
 
