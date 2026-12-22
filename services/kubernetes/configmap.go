@@ -346,6 +346,8 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	// Finalizer-gated deletion: a ConfigMap with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "ConfigMap", cm)
+
 	if s.markForDeletion(&cm.ObjectMeta) {
 		cm.ResourceVersion = s.nextClusterRVLocked()
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())

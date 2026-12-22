@@ -374,6 +374,8 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	// Finalizer-gated deletion: a Deployment with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, apiGroupApps, "Deployment", dep)
+
 	if s.markForDeletion(&dep.ObjectMeta) {
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())

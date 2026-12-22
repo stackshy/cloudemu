@@ -397,9 +397,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 
 	st.items[key] = obj
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, obj)
-	}
+	s.reconcileRegistryLocked(st, obj)
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
 	writeJSON(w, http.StatusCreated, st.present(obj))
@@ -484,9 +482,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 
 	st.items[objKey(namespace, name)] = in
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, in)
-	}
+	s.reconcileRegistryLocked(st, in)
 
 	st.watch.publish(EventModified, in.GetNamespace(), *in.DeepCopy())
 	writeJSON(w, http.StatusOK, st.present(in))
@@ -562,9 +558,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 
 	st.items[objKey(namespace, name)] = patched
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, patched)
-	}
+	s.reconcileRegistryLocked(st, patched)
 
 	st.watch.publish(EventModified, patched.GetNamespace(), *patched.DeepCopy())
 	writeJSON(w, http.StatusOK, st.present(patched))
@@ -641,9 +635,7 @@ func (s *ClusterState) registryApplyCreateLocked(
 	s.stampRegistryRVLocked(obj)
 	st.items[objKey(obj.GetNamespace(), name)] = obj
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, obj)
-	}
+	s.reconcileRegistryLocked(st, obj)
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
 	writeJSON(w, http.StatusCreated, st.present(obj))
@@ -675,6 +667,8 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	// Finalizer-gated deletion: an object with finalizers goes Terminating
 	// (deletionTimestamp stamped) and stays until the last finalizer is removed
 	// via a later update/patch, rather than being deleted now.
+	s.applyPropagationLocked(r, st.def.group, st.def.kind, obj)
+
 	if s.markForDeletionUnstructured(obj) {
 		s.stampRegistryRVLocked(obj)
 		st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())

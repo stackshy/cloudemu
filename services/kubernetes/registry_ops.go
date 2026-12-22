@@ -2,6 +2,7 @@ package kubernetes
 
 import (
 	"net/http"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -166,6 +167,12 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
+	if isDryRun(r) && r.Method != http.MethodGet {
+		s.dryRunSubresourceLocked(w, r, cur)
+
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, st.present(cur))
@@ -211,6 +218,12 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 		return
 	}
 
+	if isDryRun(r) && r.Method != http.MethodGet {
+		s.dryRunSubresourceLocked(w, r, cur)
+
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, scaleFor(cur))
@@ -231,9 +244,7 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 
 		s.stampRegistryRVLocked(cur)
 
-		if st.def.reconcile != nil {
-			st.def.reconcile(s, cur)
-		}
+		s.reconcileRegistryLocked(st, cur)
 
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
 		writeJSON(w, http.StatusOK, scaleFor(cur))
@@ -292,4 +303,50 @@ func (s *ClusterState) scaleReplicasFromRequest(w http.ResponseWriter, r *http.R
 	replicas, _, _ := unstructured.NestedInt64(merged.Object, "spec", "replicas")
 
 	return replicas, false
+}
+
+// reconcileRegistryLocked runs the kind's controller, which creates nothing
+// for an owner that is being deleted. Callers hold s.mu.
+func (s *ClusterState) reconcileRegistryLocked(st *registryStore, obj *unstructured.Unstructured) {
+	if st.def.reconcile != nil && obj.GetDeletionTimestamp() == nil {
+		st.def.reconcile(s, obj)
+	}
+}
+
+// dryRunSubresourceLocked answers a dry-run write to /status or /scale with
+// the result on a copy, persisting nothing. Callers hold s.mu.
+func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Request, cur *unstructured.Unstructured) {
+	out := cur.DeepCopy()
+
+	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
+		writeMethodNotAllowed(w, "k8s api: subresource: method not allowed: "+r.Method)
+
+		return
+	}
+
+	if strings.HasSuffix(r.URL.Path, "/"+subresourceScale) {
+		replicas, failed := s.scaleReplicasFromRequest(w, r, out)
+		if !failed {
+			_ = unstructured.SetNestedField(out.Object, replicas, "spec", "replicas")
+			writeJSON(w, http.StatusOK, scaleFor(out))
+		}
+
+		return
+	}
+
+	in := &unstructured.Unstructured{}
+	if r.Method == http.MethodPut {
+		if !readJSON(w, r, in) {
+			return
+		}
+	} else {
+		var ok bool
+		if in, ok = s.applyUnstructuredPatch(w, r, out); !ok {
+			return
+		}
+	}
+
+	status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
+	_ = unstructured.SetNestedField(out.Object, status, "status")
+	writeJSON(w, http.StatusOK, out)
 }

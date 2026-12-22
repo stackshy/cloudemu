@@ -339,6 +339,18 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validWriteDryRun(w, r) {
+		return
+	}
+
+	// Deletions whose grace period ran out, or whose dependents are now gone,
+	// complete before the request reads or after it writes.
+	s.settle()
+
+	if r.Method != http.MethodGet {
+		defer s.settle()
+	}
+
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {

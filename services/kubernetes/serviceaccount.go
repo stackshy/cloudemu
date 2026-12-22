@@ -232,6 +232,7 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -240,6 +241,14 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	sa := in
+	if finalizersDrained(&sa.ObjectMeta) {
+		delete(s.serviceAccounts, key)
+		s.wServiceAccounts.publish(EventDeleted, namespace, *sa.DeepCopy())
+		writeJSON(w, http.StatusOK, &sa)
+
+		return
+	}
+
 	s.serviceAccounts[key] = &sa
 	s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
 	writeJSON(w, http.StatusOK, &sa)
@@ -271,8 +280,17 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 	}
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.DeletionTimestamp, patched.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, patched)
+
+		return
+	}
+
+	if finalizersDrained(&patched.ObjectMeta) {
+		delete(s.serviceAccounts, key)
+		s.wServiceAccounts.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -301,6 +319,16 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, sa.DeepCopy())
+
+		return
+	}
+
+	s.applyPropagationLocked(r, "", "ServiceAccount", sa)
+
+	if s.markForDeletion(&sa.ObjectMeta) {
+		sa.ResourceVersion = s.nextClusterRVLocked()
+		s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
 		writeJSON(w, http.StatusOK, sa.DeepCopy())
 
 		return

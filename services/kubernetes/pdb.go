@@ -169,6 +169,7 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = metav1.TypeMeta{Kind: "PodDisruptionBudget", APIVersion: "policy/v1"}
 	in.Status = existing.Status
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = existing.DeletionTimestamp, existing.DeletionGracePeriodSeconds
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -176,7 +177,11 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 		return
 	}
 
-	s.pdbs[key] = &in
+	if finalizersDrained(&in.ObjectMeta) {
+		delete(s.pdbs, key)
+	} else {
+		s.pdbs[key] = &in
+	}
 
 	writeJSON(w, http.StatusOK, &in)
 }
@@ -199,14 +204,26 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &metav1.Status{Status: metav1.StatusSuccess})
+		writePDBDeleted(w)
 
 		return
 	}
 
-	delete(s.pdbs, key)
+	s.applyPropagationLocked(r, apiGroupPolicy, "PodDisruptionBudget", pdb)
 
-	writeJSON(w, http.StatusOK, &metav1.Status{Status: metav1.StatusSuccess})
+	if !s.markForDeletion(&pdb.ObjectMeta) {
+		delete(s.pdbs, key)
+	} else {
+		pdb.ResourceVersion = s.nextClusterRVLocked()
+	}
+
+	writePDBDeleted(w)
+}
+
+func writePDBDeleted(w http.ResponseWriter) {
+	writeJSON(w, http.StatusOK, &metav1.Status{
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}, Status: metav1.StatusSuccess,
+	})
 }
 
 // listPDBs lists one namespace, or every namespace when namespace is "".

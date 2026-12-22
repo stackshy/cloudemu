@@ -90,7 +90,7 @@ func (s *ClusterState) serverSideApply(
 	// applied body's values (e.g. the `creationTimestamp: null` kubectl sends).
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
-	prevDeletion := cur.GetDeletionTimestamp()
+	prevDeletion, prevGrace := cur.GetDeletionTimestamp(), cur.GetDeletionGracePeriodSeconds()
 
 	manager := r.URL.Query().Get("fieldManager")
 	if manager == "" {
@@ -122,6 +122,7 @@ func (s *ClusterState) serverSideApply(
 	merged.SetUID(prevUID)
 	merged.SetCreationTimestamp(prevCreation)
 	merged.SetDeletionTimestamp(prevDeletion)
+	merged.SetDeletionGracePeriodSeconds(prevGrace)
 
 	setManagedFields(merged, updateManagedFields(cur, manager, appliedLeaves, apiVersion, s.now()))
 	// Upstream apply removes fields this manager previously owned but now omits,

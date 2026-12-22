@@ -59,7 +59,8 @@ func (s *ClusterState) TickCronJobs() {
 // evaluateCronJobLocked runs the due-check + concurrency gates for one CronJob
 // and fires it at most once. Callers hold s.mu.
 func (s *ClusterState) evaluateCronJobLocked(cj *unstructured.Unstructured, jobStore *registryStore, now time.Time) {
-	if suspended, _, _ := unstructured.NestedBool(cj.Object, "spec", "suspend"); suspended {
+	suspended, _, _ := unstructured.NestedBool(cj.Object, "spec", "suspend")
+	if suspended || cj.GetDeletionTimestamp() != nil {
 		return
 	}
 

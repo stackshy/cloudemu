@@ -6,12 +6,17 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"slices"
+	"strconv"
+	"strings"
 
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	metav1validation "k8s.io/apimachinery/pkg/apis/meta/v1/validation"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/yaml"
 )
 
 // kindStatus is the kind of an error response body.
@@ -28,10 +33,16 @@ func (e preconditionError) Error() string { return string(e) }
 // deletes, deletecollection and eviction. kubectl and client-go state them in
 // the body: a dryRun there is copied to the query, where isDryRun reads it, and
 // the rest travels in the request context. It returns false once an error has
-// been written. propagationPolicy and gracePeriodSeconds are not acted on.
+// been written.
 func withDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (*http.Request, bool) {
 	opts, ok := readDeleteOptions(w, r, eviction)
 	if !ok {
+		return nil, false
+	}
+
+	if errs := metav1validation.ValidateDeleteOptions(&opts); len(errs) > 0 {
+		writeInvalidOptions(w, "DeleteOptions", errs)
+
 		return nil, false
 	}
 
@@ -40,7 +51,7 @@ func withDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (*
 	if slices.Contains(opts.DryRun, metav1.DryRunAll) {
 		u := *r.URL
 		q := u.Query()
-		q.Set("dryRun", dryRunQueryValue)
+		q.Set(queryDryRun, dryRunQueryValue)
 		u.RawQuery = q.Encode()
 		out.URL = &u
 	}
@@ -48,8 +59,16 @@ func withDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (*
 	return out, true
 }
 
+// deleteOptionsFrom returns the options withDeleteOptions stored on r.
+func deleteOptionsFrom(r *http.Request) metav1.DeleteOptions {
+	opts, _ := r.Context().Value(deleteOptionsKey{}).(metav1.DeleteOptions)
+
+	return opts
+}
+
 // readDeleteOptions decodes the body, which for an eviction is an Eviction
-// carrying the options. An empty body means no options.
+// carrying the options. As in the apiserver, a delete with no body takes its
+// options from the query.
 func readDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (metav1.DeleteOptions, bool) {
 	var opts metav1.DeleteOptions
 
@@ -63,7 +82,19 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (m
 	r.Body = http.NoBody
 
 	if len(body) == 0 {
-		return opts, true
+		if eviction {
+			return opts, true
+		}
+
+		return queryDeleteOptions(w, r.URL.Query())
+	}
+
+	if strings.Contains(r.Header.Get("Content-Type"), "yaml") {
+		if body, err = yaml.ToJSON(body); err != nil {
+			writeBadRequest(w, "k8s api: decode body: "+err.Error())
+
+			return opts, false
+		}
 	}
 
 	clone := r.Clone(r.Context())
@@ -82,6 +113,41 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (m
 
 	if ev.DeleteOptions != nil {
 		opts = *ev.DeleteOptions
+	}
+
+	return opts, true
+}
+
+// queryDeleteOptions reads the DeleteOptions a client states as query
+// parameters.
+func queryDeleteOptions(w http.ResponseWriter, q url.Values) (metav1.DeleteOptions, bool) {
+	opts := metav1.DeleteOptions{DryRun: q[queryDryRun]}
+
+	if v := q.Get("propagationPolicy"); v != "" {
+		policy := metav1.DeletionPropagation(v)
+		opts.PropagationPolicy = &policy
+	}
+
+	if v := q.Get("gracePeriodSeconds"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			writeBadRequest(w, "k8s api: gracePeriodSeconds: "+err.Error())
+
+			return opts, false
+		}
+
+		opts.GracePeriodSeconds = &n
+	}
+
+	if v := q.Get("orphanDependents"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			writeBadRequest(w, "k8s api: orphanDependents: "+err.Error())
+
+			return opts, false
+		}
+
+		opts.OrphanDependents = &b //nolint:staticcheck // SA1019: the apiserver still honors orphanDependents.
 	}
 
 	return opts, true

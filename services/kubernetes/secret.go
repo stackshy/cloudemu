@@ -350,6 +350,8 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 
 	// Finalizer-gated deletion: a Secret with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "Secret", sec)
+
 	if s.markForDeletion(&sec.ObjectMeta) {
 		sec.ResourceVersion = s.nextClusterRVLocked()
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())

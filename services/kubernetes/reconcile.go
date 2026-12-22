@@ -495,6 +495,11 @@ func labelsMatch(selector, labels map[string]string) bool {
 // ReplicaSet object is not yet materialized; Pods are owned by the Deployment
 // directly, a documented simplification.) Callers hold s.mu.
 func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
+	// A controller creates nothing for an owner that is being deleted.
+	if dep.DeletionTimestamp != nil {
+		return
+	}
+
 	defaultDeploymentStrategy(dep)
 	defaultDeploymentSpec(dep)
 

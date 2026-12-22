@@ -7,6 +7,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -44,33 +45,85 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	if status := s.checkPDBAllowsEvictionLocked(namespace, pod); status != nil {
-		writeJSON(w, http.StatusTooManyRequests, status)
+	// A Pod that no longer counts towards any budget is simply deleted.
+	if !canIgnorePDB(pod) {
+		if status := s.checkPDBAllowsEvictionLocked(namespace, pod, isDryRun(r)); status != nil {
+			writeJSON(w, int(status.Code), status)
 
-		return
+			return
+		}
 	}
 
 	if !isDryRun(r) {
-		delete(s.pods, key)
-		s.resyncEndpointsForNamespaceLocked(namespace)
-		s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+		pod.Status.Conditions = append(pod.Status.Conditions, corev1.PodCondition{
+			Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, LastTransitionTime: s.now(),
+			Reason: "EvictionByEvictionAPI", Message: "Eviction API: evicting",
+		})
+		s.deletePodRequestLocked(r, pod)
 	}
 
-	writeJSON(w, http.StatusOK, &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
+	writeJSON(w, http.StatusCreated, &metav1.Status{
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
 		Status:   metav1.StatusSuccess,
-		Code:     http.StatusOK,
-		Message:  "eviction complete",
+		Code:     http.StatusCreated,
 	})
 }
 
-// checkPDBAllowsEvictionLocked returns a non-nil 429 Status if evicting pod
-// would violate a PodDisruptionBudget in namespace whose selector matches it.
-// Every matching PDB's status is refreshed with the current observed counts
-// regardless of the outcome, mirroring what the (absent) disruption
-// controller would compute. Callers hold s.mu.
-func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod) *metav1.Status {
-	var blocked *metav1.Status
+func canIgnorePDB(pod *corev1.Pod) bool {
+	return podTerminal(pod) || pod.Status.Phase == corev1.PodPending || pod.DeletionTimestamp != nil
+}
+
+// checkPDBAllowsEvictionLocked returns a non-nil Status when the eviction is
+// refused: 429 when the matching PodDisruptionBudget has no disruption left,
+// 500 when more than one matches. Callers hold s.mu.
+func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod, dryRun bool) *metav1.Status {
+	matching := s.matchingPDBsLocked(namespace, pod)
+
+	switch {
+	case len(matching) == 0:
+		return nil
+	case len(matching) > 1:
+		return &metav1.Status{
+			TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
+			Status:   metav1.StatusFailure,
+			Code:     http.StatusInternalServerError,
+			Message:  "This pod has more than one PodDisruptionBudget, which the eviction subresource does not support.",
+		}
+	}
+
+	pdb := matching[0]
+	// The selector parsed in matchingPDBsLocked.
+	sel, _ := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
+	expected, healthy := s.matchingPodCountsLocked(namespace, sel)
+	desiredHealthy, allowed := disruptionBudget(pdb, expected, healthy)
+
+	if !dryRun {
+		updatePDBStatusLocked(pdb, healthy, desiredHealthy, allowed, expected)
+	}
+
+	if !podReady(pod) && unhealthyEvictable(pdb, healthy, desiredHealthy) {
+		return nil
+	}
+
+	if allowed <= 0 {
+		return pdbBlockedStatus(pdb.Name, desiredHealthy, healthy)
+	}
+
+	return nil
+}
+
+// unhealthyEvictable reports whether a Pod that is not Ready may be evicted
+// without spending the budget.
+func unhealthyEvictable(pdb *policyv1.PodDisruptionBudget, healthy, desiredHealthy int) bool {
+	if p := pdb.Spec.UnhealthyPodEvictionPolicy; p != nil && *p == policyv1.AlwaysAllow {
+		return true
+	}
+
+	return desiredHealthy > 0 && healthy >= desiredHealthy
+}
+
+func (s *ClusterState) matchingPDBsLocked(namespace string, pod *corev1.Pod) []*policyv1.PodDisruptionBudget {
+	var out []*policyv1.PodDisruptionBudget
 
 	for _, pdb := range s.pdbs {
 		if pdb.Namespace != namespace || pdb.Spec.Selector == nil {
@@ -78,21 +131,12 @@ func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev
 		}
 
 		sel, err := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
-		if err != nil || !sel.Matches(labels.Set(pod.Labels)) {
-			continue
-		}
-
-		expected, healthy := s.matchingPodCountsLocked(namespace, sel)
-		desiredHealthy, allowed := disruptionBudget(pdb, expected, healthy)
-
-		updatePDBStatusLocked(pdb, healthy, desiredHealthy, allowed, expected)
-
-		if allowed <= 0 && blocked == nil {
-			blocked = pdbBlockedStatus(pdb.Name, desiredHealthy, healthy)
+		if err == nil && sel.Matches(labels.Set(pod.Labels)) {
+			out = append(out, pdb)
 		}
 	}
 
-	return blocked
+	return out
 }
 
 // matchingPodCountsLocked returns, among namespace's non-terminal Pods
@@ -111,7 +155,7 @@ func (s *ClusterState) matchingPodCountsLocked(namespace string, sel labels.Sele
 
 		expected++
 
-		if p.Status.Phase == corev1.PodRunning && podReady(p) {
+		if p.DeletionTimestamp == nil && p.Status.Phase == corev1.PodRunning && podReady(p) {
 			healthy++
 		}
 	}
@@ -188,16 +232,18 @@ func clampToInt32(v int) int32 {
 // pdbBlockedStatus builds the 429 Status a real apiserver returns when an
 // eviction would violate a PodDisruptionBudget.
 func pdbBlockedStatus(pdbName string, desiredHealthy, healthy int) *metav1.Status {
-	msg := fmt.Sprintf(
-		"Cannot evict pod as it would violate the pod's disruption budget %q: needs %d healthy pods, has %d",
-		pdbName, desiredHealthy, healthy,
-	)
+	status := apierrors.NewTooManyRequests("Cannot evict pod as it would violate the pod's disruption budget.", 0).ErrStatus
+	status.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}
 
-	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure,
-		Code:     http.StatusTooManyRequests,
-		Reason:   metav1.StatusReasonTooManyRequests,
-		Message:  msg,
+	if status.Details == nil {
+		status.Details = &metav1.StatusDetails{}
 	}
+
+	status.Details.Causes = append(status.Details.Causes, metav1.StatusCause{
+		Type: policyv1.DisruptionBudgetCause,
+		Message: fmt.Sprintf("The disruption budget %s needs %d healthy pods and has %d currently",
+			pdbName, desiredHealthy, healthy),
+	})
+
+	return &status
 }
