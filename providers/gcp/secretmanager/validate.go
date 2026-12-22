@@ -261,26 +261,37 @@ func validateRotation(now time.Time, rot *driver.GCPRotation, topics []string) e
 		return nil
 	}
 
+	if err := validateRotationPeriod(rot, topics); err != nil {
+		return err
+	}
+
+	return checkNextRotation(now, rot.NextRotationTime)
+}
+
+// validateRotationPeriod checks the parts of a policy that do not depend on time.
+func validateRotationPeriod(rot *driver.GCPRotation, topics []string) error {
 	if len(topics) == 0 {
 		return invalid("topics must be set to configure rotation")
 	}
 
-	if rot.RotationPeriod != "" {
-		d, err := parseProtoDuration(rot.RotationPeriod)
-		if err != nil {
-			return err
-		}
-
-		if d < minRotationPeriod || d > maxRotationPeriod {
-			return invalid("rotationPeriod must be between 3600s and 3153600000s")
-		}
-
-		if rot.NextRotationTime == "" {
-			return invalid("nextRotationTime must be set when rotationPeriod is set")
-		}
+	if rot.RotationPeriod == "" {
+		return nil
 	}
 
-	return checkNextRotation(now, rot.NextRotationTime)
+	d, err := parseProtoDuration(rot.RotationPeriod)
+	if err != nil {
+		return err
+	}
+
+	if d < minRotationPeriod || d > maxRotationPeriod {
+		return invalid("rotationPeriod must be between 3600s and 3153600000s")
+	}
+
+	if rot.NextRotationTime == "" {
+		return invalid("nextRotationTime must be set when rotationPeriod is set")
+	}
+
+	return nil
 }
 
 func checkNextRotation(now time.Time, next string) error {

@@ -141,7 +141,7 @@ func versionLess(a, b string) bool {
 	return a < b
 }
 
-func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req createSecretRequest
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -244,7 +244,7 @@ func (h *Handler) secretReplication(r *http.Request, secret string) *secretsdriv
 	return info.Replication
 }
 
-func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	info, err := h.secrets.GetSecret(r.Context(), rt.secret)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -254,7 +254,7 @@ func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, rt route) {
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt *route) {
 	infos, err := h.secrets.ListSecrets(r.Context())
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -272,7 +272,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt route) 
 	all := make([]secretsdriver.SecretInfo, 0, len(infos))
 
 	for i := range infos {
-		if match.Match(filterItem(toSecretJSON(rt.project, &infos[i]))) {
+		if match(filterItem(toSecretJSON(rt.project, &infos[i]))) {
 			all = append(all, infos[i])
 		}
 	}
@@ -297,7 +297,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request, rt route) 
 	})
 }
 
-func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -312,7 +312,7 @@ func (h *Handler) deleteSecret(w http.ResponseWriter, r *http.Request, rt route)
 	gcprest.WriteJSON(w, http.StatusOK, struct{}{})
 }
 
-func (h *Handler) addVersion(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) addVersion(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -332,7 +332,7 @@ func (h *Handler) addVersion(w http.ResponseWriter, r *http.Request, rt route) {
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt *route) {
 	versions, err := h.secrets.ListSecretVersions(r.Context(), rt.secret)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -369,7 +369,7 @@ func (h *Handler) listVersions(w http.ResponseWriter, r *http.Request, rt route)
 	})
 }
 
-func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -399,8 +399,9 @@ func (h *Handler) patchSecret(w http.ResponseWriter, r *http.Request, rt route) 
 	gcprest.WriteJSON(w, http.StatusOK, toSecretJSON(rt.project, info))
 }
 
-// writePreconditionErr writes the 409 ABORTED response for a stale etag
-// precondition (https://google.aip.dev/154) and reports whether err was one.
+// writePreconditionErr writes the 400 FAILED_PRECONDITION response Secret
+// Manager gives a stale etag (https://cloud.google.com/secret-manager/docs/etags)
+// and reports whether err was one.
 // The caller maps any other error itself.
 func writePreconditionErr(w http.ResponseWriter, err error) bool {
 	var preErr *secretsdriver.GCPSecretPreconditionError
@@ -408,13 +409,13 @@ func writePreconditionErr(w http.ResponseWriter, err error) bool {
 		return false
 	}
 
-	gcprest.WriteError(w, http.StatusConflict, "aborted", preErr.Error())
+	gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", preErr.Error())
 
 	return true
 }
 
 // writeSecretErr maps the Secret Manager errors the shared gcprest mapping
-// does not: a stale etag is ABORTED, and FAILED_PRECONDITION is HTTP 400 here.
+// does not: a stale etag and FAILED_PRECONDITION are both HTTP 400 here.
 func writeSecretErr(w http.ResponseWriter, err error) {
 	switch {
 	case writePreconditionErr(w, err):
@@ -426,7 +427,7 @@ func writeSecretErr(w http.ResponseWriter, err error) {
 }
 
 // mutateVersion applies an enable/disable/destroy lifecycle verb to a version.
-func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt route, verb string) {
+func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt *route, verb string) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -468,7 +469,7 @@ func (h *Handler) mutateVersion(w http.ResponseWriter, r *http.Request, rt route
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) getVersion(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getVersion(w http.ResponseWriter, r *http.Request, rt *route) {
 	if h.gcp == nil {
 		writeUnsupported(w)
 		return
@@ -483,7 +484,7 @@ func (h *Handler) getVersion(w http.ResponseWriter, r *http.Request, rt route) {
 	gcprest.WriteJSON(w, http.StatusOK, toVersionJSON(rt.project, rt.secret, ver, h.secretReplication(r, rt.secret)))
 }
 
-func (h *Handler) accessVersion(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) accessVersion(w http.ResponseWriter, r *http.Request, rt *route) {
 	ver, err := h.secrets.GetSecretValue(r.Context(), rt.secret, driverVersion(rt.version))
 	if err != nil {
 		writeSecretErr(w, err)

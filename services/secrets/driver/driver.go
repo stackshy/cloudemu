@@ -263,10 +263,10 @@ type GCPSecretPatch struct {
 
 // GCPSecretPreconditionError signals a caller-supplied etag precondition (on a
 // version lifecycle verb, secrets.patch or secrets.delete) that did not match
-// the currently stored resource's etag. Per AIP-154 the API answers ABORTED
-// (HTTP 409), which the shared gcprest mapping does not produce from a
-// canonical error, so providers return this typed error and the handler matches
-// it with errors.As.
+// the currently stored resource's etag. Secret Manager answers
+// FAILED_PRECONDITION with HTTP 400, while the shared gcprest mapping sends
+// that code as 409, so providers return this typed error and the handler
+// matches it with errors.As.
 type GCPSecretPreconditionError struct {
 	Message string
 }

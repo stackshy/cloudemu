@@ -131,11 +131,24 @@ func (m *Mock) lookup(ctx context.Context, name string) (*secretData, bool) {
 	}
 
 	if !m.settle(sd) {
-		m.secrets.Delete(key)
-		return nil, false
+		return m.purge(key)
 	}
 
 	return sd, true
+}
+
+// purge deletes the secret at key if it is still expired when checked under the
+// store lock, so one recreated or extended meanwhile survives and is returned.
+func (m *Mock) purge(key string) (live *secretData, ok bool) {
+	m.secrets.UpdateOrDelete(key, func(cur *secretData) (*secretData, bool) {
+		if ok = m.settle(cur); ok {
+			live = cur
+		}
+
+		return cur, ok
+	})
+
+	return live, ok
 }
 
 // find is lookup returning the canonical NOT_FOUND error.
@@ -185,7 +198,9 @@ func (m *Mock) CreateSecret(ctx context.Context, cfg driver.SecretConfig, value 
 		sd.appendVersion(value, info.CreatedAt)
 	}
 
-	m.secrets.Set(m.key(ctx, cfg.Name), sd)
+	if !m.secrets.SetIfAbsent(m.key(ctx, cfg.Name), sd) {
+		return nil, errors.Newf(errors.AlreadyExists, "secret %q already exists", cfg.Name)
+	}
 
 	result := *info
 
@@ -264,21 +279,25 @@ func (m *Mock) DeleteSecret(ctx context.Context, name string) error {
 
 // DeleteSecretWithEtag is DeleteSecret with an optional etag precondition.
 func (m *Mock) DeleteSecretWithEtag(ctx context.Context, name, etag string) error {
-	sd, err := m.find(ctx, name)
-	if err != nil {
+	if _, err := m.find(ctx, name); err != nil {
 		return err
 	}
 
-	sd.mu.Lock()
-	defer sd.mu.Unlock()
+	var mismatch error
 
-	if etagMismatch(etag, sd.info.Etag) {
-		return &driver.GCPSecretPreconditionError{Message: fmt.Sprintf("etag mismatch for secret %q", name)}
-	}
+	// Checked and deleted under the store lock, like purge.
+	m.secrets.UpdateOrDelete(m.key(ctx, name), func(cur *secretData) (*secretData, bool) {
+		cur.mu.RLock()
+		defer cur.mu.RUnlock()
 
-	m.secrets.Delete(m.key(ctx, name))
+		if etagMismatch(etag, cur.info.Etag) {
+			mismatch = &driver.GCPSecretPreconditionError{Message: fmt.Sprintf("etag mismatch for secret %q", name)}
+		}
 
-	return nil
+		return cur, mismatch != nil
+	})
+
+	return mismatch
 }
 
 // GetSecret retrieves secret metadata by name.
@@ -311,8 +330,12 @@ func (m *Mock) ListSecrets(ctx context.Context) ([]driver.SecretInfo, error) {
 		}
 
 		if !m.settle(sd) {
-			m.secrets.Delete(key)
-			continue
+			live, ok := m.purge(key)
+			if !ok {
+				continue
+			}
+
+			sd = live
 		}
 
 		sd.mu.RLock()

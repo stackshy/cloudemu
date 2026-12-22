@@ -20,9 +20,9 @@ const (
 )
 
 // parseLocationPath matches the locations collection or one location. The path
-// is shared by many GCP APIs, so a request hinted for another one is left alone.
+// is shared by many GCP APIs, so only a request that names this one matches.
 func parseLocationPath(r *http.Request) (locationRoute, bool) {
-	if api := sharedpath.API(r); api != "" && api != sharedpath.SecretManager {
+	if !sharedpath.Is(r, sharedpath.SecretManager) {
 		return locationRoute{}, false
 	}
 

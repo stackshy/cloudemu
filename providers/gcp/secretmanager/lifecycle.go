@@ -153,12 +153,36 @@ func (m *Mock) settle(sd *secretData) bool {
 	}
 
 	for i := range sd.versions {
-		if passed(sd.versions[i].ScheduledDestroyTime, now) {
-			destroy(&sd.versions[i], now)
+		if due := sd.versions[i].ScheduledDestroyTime; passed(due, now) {
+			at, err := time.Parse(time.RFC3339Nano, due)
+			if err == nil {
+				destroy(&sd.versions[i], at)
+			}
 		}
 	}
 
+	sd.info.Rotation = advanceRotation(sd.info.Rotation, now)
+
 	return true
+}
+
+// advanceRotation moves a passed nextRotationTime forward by whole rotation
+// periods. It returns a new value: the stored pointer is shared with readers.
+func advanceRotation(rot *driver.GCPRotation, now time.Time) *driver.GCPRotation {
+	if rot == nil || rot.RotationPeriod == "" || !passed(rot.NextRotationTime, now) {
+		return rot
+	}
+
+	period, perr := parseProtoDuration(rot.RotationPeriod)
+	next, nerr := time.Parse(time.RFC3339Nano, rot.NextRotationTime)
+
+	if perr != nil || nerr != nil || period <= 0 {
+		return rot
+	}
+
+	next = next.Add((now.Sub(next)/period + 1) * period)
+
+	return &driver.GCPRotation{RotationPeriod: rot.RotationPeriod, NextRotationTime: next.Format(time.RFC3339Nano)}
 }
 
 // passed reports whether the RFC3339 stamp is set and not after now.
@@ -282,8 +306,13 @@ func validatePatched(now time.Time, info *driver.SecretInfo, patch *driver.GCPSe
 		return err
 	}
 
-	if patch.SetRotation || patch.SetRotationPeriod || patch.SetNextRotationTime {
+	if patch.SetRotation || patch.SetNextRotationTime {
 		return validateRotation(now, info.Rotation, info.Topics)
+	}
+
+	// A period-only change leaves the scheduled time alone, however near it is.
+	if patch.SetRotationPeriod && info.Rotation != nil {
+		return validateRotationPeriod(info.Rotation, info.Topics)
 	}
 
 	if patch.SetTopics && info.Rotation != nil && len(info.Topics) == 0 {

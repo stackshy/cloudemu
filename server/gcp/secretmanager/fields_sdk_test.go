@@ -3,6 +3,7 @@ package secretmanager_test
 import (
 	"context"
 	"hash/crc32"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -13,6 +14,7 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	locationpb "google.golang.org/genproto/googleapis/cloud/location"
@@ -48,6 +50,18 @@ func createSecret(t *testing.T, ctx context.Context, c *sm.Client, id string, s 
 	return c.CreateSecret(ctx, &smpb.CreateSecretRequest{Parent: parent, SecretId: id, Secret: s})
 }
 
+// requireStaleEtag checks for Secret Manager's 400 FAILED_PRECONDITION. A REST
+// client derives the gRPC code from the HTTP status, so the body is checked.
+func requireStaleEtag(t *testing.T, err error) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+
+	require.ErrorAs(t, err, &gerr)
+	assert.Equal(t, http.StatusBadRequest, gerr.Code)
+	assert.Contains(t, gerr.Body, "FAILED_PRECONDITION")
+}
+
 func TestSDKValidationAndErrors(t *testing.T) {
 	ctx, c := newParityClient(t)
 
@@ -71,10 +85,10 @@ func TestSDKValidationAndErrors(t *testing.T) {
 	assert.True(t, ver.ClientSpecifiedPayloadChecksum)
 
 	_, err = c.DisableSecretVersion(ctx, &smpb.DisableSecretVersionRequest{Name: ver.Name, Etag: "stale"})
-	assert.Equal(t, codes.Aborted, status.Code(err), "%v", err)
+	requireStaleEtag(t, err)
 
 	err = c.DeleteSecret(ctx, &smpb.DeleteSecretRequest{Name: sec.Name, Etag: "stale"})
-	assert.Equal(t, codes.Aborted, status.Code(err), "%v", err)
+	requireStaleEtag(t, err)
 
 	_, err = c.DisableSecretVersion(ctx, &smpb.DisableSecretVersionRequest{Name: ver.Name})
 	require.NoError(t, err)
@@ -172,7 +186,15 @@ func TestSDKDelayedDestroyAndVersionFilter(t *testing.T) {
 }
 
 func TestSDKLocations(t *testing.T) {
-	ctx, c := newParityClient(t)
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloudemu.NewGCP())))
+	t.Cleanup(ts.Close)
+
+	// Locations are served only when the request names this API.
+	ctx := context.Background()
+	c, err := sm.NewRESTClient(ctx, option.WithEndpoint(ts.URL+"/secretmanager.googleapis.com"),
+		option.WithoutAuthentication())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = c.Close() })
 
 	it := c.ListLocations(ctx, &locationpb.ListLocationsRequest{Name: parent, PageSize: 5})
 

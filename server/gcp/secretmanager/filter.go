@@ -6,66 +6,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpfilter"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
-// List filters follow https://cloud.google.com/secret-manager/docs/filtering.
-// The grammar is the shared gcpfilter one; here NOT, "field:(a OR b)",
-// snake_case field names and case-insensitive matching are layered on top.
-
-const (
-	wordAnd = "AND"
-	wordOr  = "OR"
-)
-
-// compileFilter compiles a Secret Manager list filter.
-func compileFilter(filter string) (*gcpfilter.Filter, error) {
-	words := strings.Fields(expandGroups(filter))
-	negate := false
-	out := make([]string, 0, len(words))
-
-	for _, w := range words {
-		switch w {
-		case wordAnd, wordOr:
-		case "NOT":
-			negate = true
-			continue
-		default:
-			w = strings.ToLower(w)
-		}
-
-		if negate {
-			w = "-" + w
-			negate = false
-		}
-
-		out = append(out, w)
-	}
-
-	return gcpfilter.Compile(strings.Join(out, " "))
-}
-
-// expandGroups rewrites "field:(a OR b)" to "(field:a OR field:b)".
-func expandGroups(filter string) string {
-	group := regexp.MustCompile(`([\w.]+)\s*([:=])\s*\(([^()]*)\)`)
-
-	return group.ReplaceAllStringFunc(filter, func(m string) string {
-		parts := group.FindStringSubmatch(m)
-		terms := strings.Fields(parts[3])
-
-		for i, t := range terms {
-			if t != wordOr && t != wordAnd {
-				terms[i] = parts[1] + parts[2] + t
-			}
-		}
-
-		return "(" + strings.Join(terms, " ") + ")"
-	})
-}
-
-// filterItem renders a wire resource as the lower-cased map filters run over,
+// List filters are evaluated against the lower-cased wire form of a resource,
 // with each camelCase field also reachable by its snake_case name.
+
+// filterItem renders a wire resource as the map filters run over.
 func filterItem(resource any) map[string]any {
 	raw, err := json.Marshal(resource)
 	if err != nil {
@@ -127,7 +74,7 @@ func filterVersions(scope, secret string, versions []secretsdriver.SecretVersion
 	out := make([]secretsdriver.SecretVersion, 0, len(versions))
 
 	for i := range versions {
-		if match.Match(filterItem(toVersionJSON(scope, secret, &versions[i], rep))) {
+		if match(filterItem(toVersionJSON(scope, secret, &versions[i], rep))) {
 			out = append(out, versions[i])
 		}
 	}
