@@ -33,9 +33,12 @@ func (m *Mock) CreateIntegration(
 		RequestTemplates:            copyStrMap(in.RequestTemplates),
 		TemplateSelectionExpression: in.TemplateSelectionExpression,
 		PassthroughBehavior:         in.PassthroughBehavior,
+
+		ConnectionID: in.ConnectionID, ContentHandlingStrategy: in.ContentHandlingStrategy,
+		TLSConfig: copyTLS(in.TLSConfig),
 	}
 
-	if err := validateIntegration(ad.api.ProtocolType, ig); err != nil {
+	if err := m.validateIntegrationFull(ad.api.ProtocolType, ig); err != nil {
 		return nil, err
 	}
 
@@ -116,6 +119,12 @@ func (m *Mock) UpdateIntegration(
 	setString(&next.CredentialsArn, in.CredentialsArn)
 	setString(&next.TemplateSelectionExpression, in.TemplateSelectionExpression)
 	setString(&next.PassthroughBehavior, in.PassthroughBehavior)
+	setString(&next.ConnectionID, in.ConnectionID)
+	setString(&next.ContentHandlingStrategy, in.ContentHandlingStrategy)
+
+	if in.TLSConfig != nil {
+		next.TLSConfig = copyTLS(in.TLSConfig)
+	}
 
 	if in.RequestTemplates != nil {
 		next.RequestTemplates = copyStrMap(in.RequestTemplates)
@@ -129,7 +138,7 @@ func (m *Mock) UpdateIntegration(
 		next.RequestParameters = copyStrMap(in.RequestParameters)
 	}
 
-	if err := validateIntegration(ad.api.ProtocolType, &next); err != nil {
+	if err := m.validateIntegrationFull(ad.api.ProtocolType, &next); err != nil {
 		return nil, err
 	}
 
@@ -162,6 +171,7 @@ func (m *Mock) DeleteIntegration(_ context.Context, apiID, integrationID string)
 	}
 
 	delete(ad.integrations, integrationID)
+	delete(ad.integrationResps, integrationID)
 	m.autoDeploy(ad)
 
 	return nil
@@ -172,6 +182,45 @@ func copyIntegration(i *driver.Integration) driver.Integration {
 	out := *i
 	out.RequestParameters = copyStrMap(i.RequestParameters)
 	out.RequestTemplates = copyStrMap(i.RequestTemplates)
+	out.TLSConfig = copyTLS(i.TLSConfig)
 
 	return out
+}
+
+func copyTLS(t *driver.TLSConfig) *driver.TLSConfig {
+	if t == nil {
+		return nil
+	}
+
+	out := *t
+
+	return &out
+}
+
+// validateIntegrationFull applies the protocol rules plus the VPC link, TLS and
+// content-handling checks.
+func (m *Mock) validateIntegrationFull(protocol string, ig *driver.Integration) error {
+	if err := validateIntegration(protocol, ig); err != nil {
+		return err
+	}
+
+	if err := m.checkConnection(ig); err != nil {
+		return err
+	}
+
+	if ig.TLSConfig != nil && protocol != driver.ProtocolHTTP {
+		return badRequest("TlsConfig is only supported for HTTP APIs")
+	}
+
+	switch ig.ContentHandlingStrategy {
+	case "":
+	case "CONVERT_TO_BINARY", "CONVERT_TO_TEXT":
+		if protocol != driver.ProtocolWebSocket {
+			return badRequest("ContentHandlingStrategy is only supported for WEBSOCKET APIs")
+		}
+	default:
+		return badRequest("Invalid content handling strategy specified: %s", ig.ContentHandlingStrategy)
+	}
+
+	return nil
 }
