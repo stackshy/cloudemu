@@ -37,13 +37,15 @@ func TestFamilyForVersionEditions(t *testing.T) {
 
 func TestIsKnownFamily(t *testing.T) {
 	for _, fam := range []string{"postgres15", "mysql8.0", "aurora-postgresql16", "oracle-ee-19",
-		"sqlserver-ee-15.0", "db2-se-11.5", "neptune1", "neptune1.3", "docdb5.0"} {
+		"sqlserver-ee-15.0", "db2-se-11.5", "neptune1", "neptune1.3", "docdb5.0", "postgres9.6", "mysql5.7",
+		"mysql8.4", "mariadb10.6", "aurora-mysql5.7", "oracle-se2-cdb-21"} {
 		if !isKnownFamily(fam) {
 			t.Errorf("isKnownFamily(%q) = false, want true", fam)
 		}
 	}
 
-	for _, fam := range []string{"bogus", "postgres16.2", "postgres-16", "neptune1.1", ""} {
+	for _, fam := range []string{"bogus", "postgres16.2", "postgres-16", "neptune1.1", "",
+		"postgres99", "mysql99.9", "mysql8.1", "oracle-ee-99", "oracle-ee19", "custom-oracle-ee-19"} {
 		if isKnownFamily(fam) {
 			t.Errorf("isKnownFamily(%q) = true, want false", fam)
 		}
@@ -247,4 +249,166 @@ func TestDefaultGroupNeedsKnownFamily(t *testing.T) {
 	if !cerrors.IsNotFound(err) {
 		t.Fatalf("DescribeDBParameters(default.postgres16.2): want NotFound, got %v", err)
 	}
+}
+
+// Every version the emulator lists must have a resolvable default group.
+func TestCatalogFamiliesAreKnown(t *testing.T) {
+	for engine, versions := range engineVersionCatalog {
+		for _, v := range versions {
+			if fam := familyForVersion(engine, v); !isKnownFamily(fam) {
+				t.Errorf("family %q of %s %s is not known", fam, engine, v)
+			}
+		}
+	}
+}
+
+func TestUnknownDefaultGroupNotFound(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	requireNotFound := func(what string, err error) {
+		t.Helper()
+
+		if !cerrors.IsNotFound(err) {
+			t.Fatalf("%s: want NotFound, got %v", what, err)
+		}
+	}
+
+	_, err := m.DescribeDBParameterGroups(ctx, []string{"default.postgres99"})
+	requireNotFound("describe", err)
+
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID: "bad", Engine: "postgres", EngineVersion: "15.4", DBParameterGroupName: "default.postgres99",
+	})
+	requireNotFound("create instance", err)
+
+	_, err = m.CreateCluster(ctx, rdsdriver.ClusterConfig{
+		ID: "bad", Engine: "aurora-postgresql", EngineVersion: "15.4",
+		DBClusterParameterGroupName: "default.aurora-postgresql99",
+	})
+	requireNotFound("create cluster", err)
+
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "postgres", EngineVersion: "15.4"})
+	requireNoError(t, err)
+
+	_, err = m.ModifyInstance(ctx, "pg", rdsdriver.ModifyInstanceInput{DBParameterGroupName: "default.postgres99"})
+	requireNotFound("modify instance", err)
+
+	// A version newer than the known majors still creates with its own default group.
+	_, err = m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "new", Engine: "aurora-postgresql", EngineVersion: "19.1"})
+	requireNoError(t, err)
+}
+
+func TestReadReplicaParameterGroupFamily(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	for name, family := range map[string]string{"my-mysql": "mysql8.0", "my-pg": "postgres15", "other-pg": "postgres15"} {
+		_, err := m.CreateDBParameterGroup(ctx, rdsdriver.ParameterGroupConfig{Name: name, Family: family})
+		requireNoError(t, err)
+	}
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{
+		ID: "src", Engine: "postgres", EngineVersion: "15.4", DBParameterGroupName: "my-pg",
+	})
+	requireNoError(t, err)
+
+	for _, group := range []string{"my-mysql", "default.postgres16"} {
+		_, err = m.CreateDBInstanceReadReplica(ctx, rdsdriver.ReadReplicaConfig{
+			ID: "bad", SourceInstanceID: "src", DBParameterGroupName: group,
+		})
+		requireCombination(t, err)
+	}
+
+	src, _ := m.instances.Get("src")
+	if m.instances.Has("bad") || len(src.ReadReplicaTargets) != 0 {
+		t.Fatal("rejected replica was stored")
+	}
+
+	for id, tc := range map[string]struct{ group, want string }{
+		"inherits": {"", "my-pg"},
+		"custom":   {"other-pg", "other-pg"},
+		"default":  {"default.postgres15", "default.postgres15"},
+	} {
+		rep, err := m.CreateDBInstanceReadReplica(ctx, rdsdriver.ReadReplicaConfig{
+			ID: id, SourceInstanceID: "src", DBParameterGroupName: tc.group,
+		})
+		requireNoError(t, err)
+		assertEqual(t, tc.want, rep.DBParameterGroupName)
+	}
+}
+
+func TestListTagsForDefaultParameterGroups(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "postgres", EngineVersion: "15.4"})
+	requireNoError(t, err)
+
+	_, err = m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "ap", Engine: "aurora-postgresql", EngineVersion: "15.4"})
+	requireNoError(t, err)
+
+	groups, err := m.DescribeDBParameterGroups(ctx, nil)
+	requireNoError(t, err)
+
+	clusterGroups, err := m.DescribeDBClusterParameterGroups(ctx, nil)
+	requireNoError(t, err)
+
+	if len(groups) != 1 || len(clusterGroups) != 1 {
+		t.Fatalf("got %d groups and %d cluster groups, want 1 and 1", len(groups), len(clusterGroups))
+	}
+
+	for _, arn := range []string{groups[0].ARN, clusterGroups[0].ARN} {
+		tags, err := m.ListTagsForResource(ctx, arn)
+		requireNoError(t, err)
+
+		if len(tags) != 0 {
+			t.Errorf("tags of %s = %v, want none", arn, tags)
+		}
+	}
+
+	for _, arn := range []string{
+		parameterGroupARN("us-east-1", m.opts.AccountID, "default.postgres99"),
+		clusterParameterGroupARN("us-east-1", m.opts.AccountID, "default.bogus"),
+	} {
+		if _, err := m.ListTagsForResource(ctx, arn); !cerrors.IsNotFound(err) {
+			t.Errorf("ListTagsForResource(%s): want NotFound, got %v", arn, err)
+		}
+	}
+}
+
+// ApplyImmediately also applies a pending upgrade, so a group named on that
+// request must match the pending version's family.
+func TestGroupFamilyFollowsPendingUpgrade(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "pg", Engine: "postgres", EngineVersion: "15.4"})
+	requireNoError(t, err)
+
+	_, err = m.CreateCluster(ctx, rdsdriver.ClusterConfig{ID: "ap", Engine: "aurora-postgresql", EngineVersion: "15.4"})
+	requireNoError(t, err)
+
+	_, err = m.ModifyInstance(ctx, "pg", rdsdriver.ModifyInstanceInput{EngineVersion: "16.2", AllowMajorVersionUpgrade: true})
+	requireNoError(t, err)
+
+	_, err = m.ModifyCluster(ctx, "ap", rdsdriver.ModifyInstanceInput{EngineVersion: "16.1", AllowMajorVersionUpgrade: true})
+	requireNoError(t, err)
+
+	_, err = m.ModifyInstance(ctx, "pg", rdsdriver.ModifyInstanceInput{
+		DBParameterGroupName: "default.postgres15", ApplyImmediately: true,
+	})
+	requireCombination(t, err)
+
+	inst, err := m.ModifyInstance(ctx, "pg", rdsdriver.ModifyInstanceInput{
+		DBParameterGroupName: "default.postgres16", ApplyImmediately: true,
+	})
+	requireNoError(t, err)
+	assertEqual(t, "16.2", inst.EngineVersion)
+
+	cl, err := m.ModifyCluster(ctx, "ap", rdsdriver.ModifyInstanceInput{
+		DBClusterParameterGroupName: "default.aurora-postgresql16", ApplyImmediately: true,
+	})
+	requireNoError(t, err)
+	assertEqual(t, "16.1", cl.EngineVersion)
 }

@@ -471,7 +471,7 @@ func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig
 	inst := m.newInstance(ctx, cfg)
 
 	if err := checkGroupFamily(cfg.DBParameterGroupName, inst.Engine, inst.EngineVersion,
-		"instance", m.instanceGroupFamily); err != nil {
+		groupTargetInstance, m.instanceGroupFamily); err != nil {
 		return rdsdriver.Instance{}, createPlan{}, err
 	}
 
@@ -781,8 +781,7 @@ func (m *Mock) validateModifyInstanceLocked(
 		return err
 	}
 
-	if err := checkGroupFamily(input.DBParameterGroupName, inst.Engine,
-		cmp.Or(input.EngineVersion, inst.EngineVersion), "instance", m.instanceGroupFamily); err != nil {
+	if err := m.checkModifyInstanceGroup(inst, input); err != nil {
 		return err
 	}
 
@@ -1333,7 +1332,7 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 	cluster := m.buildCluster(ctx, cfg)
 
 	if err := checkGroupFamily(cluster.DBClusterParameterGroupName, cluster.Engine, cluster.EngineVersion,
-		"cluster", m.clusterGroupFamily); err != nil {
+		groupTargetCluster, m.clusterGroupFamily); err != nil {
 		return nil, err
 	}
 
@@ -1490,8 +1489,7 @@ func (m *Mock) ModifyCluster(
 		}
 	}
 
-	if err := checkGroupFamily(input.DBClusterParameterGroupName, cluster.Engine,
-		cmp.Or(input.EngineVersion, oldVersion), "cluster", m.clusterGroupFamily); err != nil {
+	if err := m.checkModifyClusterGroup(&cluster, &input); err != nil {
 		return nil, err
 	}
 
