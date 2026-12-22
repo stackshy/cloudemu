@@ -118,11 +118,11 @@ func (m *Mock) checkFunctionRefs(arns []string) error {
 
 		rec, ok := m.functions.Get(name)
 		if !ok || rec.Dev.ARN != arn {
-			return fmt.Errorf("%w: %s", driver.ErrNoSuchFunctionExists, arn)
+			return fmt.Errorf("%w: function %s does not exist", driver.ErrInvalidFunctionAssociation, arn)
 		}
 
 		if rec.Live == nil {
-			return fmt.Errorf("%w: function %s is not published", driver.ErrInvalidAssociation, name)
+			return fmt.Errorf("%w: function %s is not published", driver.ErrInvalidFunctionAssociation, name)
 		}
 	}
 
@@ -211,7 +211,7 @@ func (m *Mock) DeleteFunction(_ context.Context, name, ifMatch string) error {
 		return driver.ErrNoSuchFunctionExists
 	}
 
-	if ifMatch != rec.Dev.ETag && (rec.Live == nil || ifMatch != rec.Live.ETag) {
+	if ifMatch != rec.Dev.ETag {
 		return driver.ErrPreconditionFailed
 	}
 

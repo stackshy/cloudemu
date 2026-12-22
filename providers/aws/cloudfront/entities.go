@@ -102,7 +102,7 @@ func (m *Mock) validateKeyGroup(in *driver.EntityInput) error {
 
 	for _, id := range in.Members {
 		if !m.entityExists(driver.EntityPublicKey, id) {
-			return fmt.Errorf("%w: %s", driver.ErrNoSuchPublicKey, id)
+			return fmt.Errorf("%w: public key %s does not exist", driver.ErrInvalidArgument, id)
 		}
 	}
 
@@ -172,6 +172,17 @@ func (m *Mock) CreateEntity(_ context.Context, kind string, in *driver.EntityInp
 		return nil, err
 	}
 
+	if kind == driver.EntityOriginAccessIdentity {
+		if prior, ok := m.identityByCallerRef(in.CallerReference); ok {
+			// CreateCloudFrontOriginAccessIdentity is idempotent on an identical request.
+			if prior.Comment == in.Comment {
+				return entityPtr(&prior), nil
+			}
+
+			return nil, entityErrorsByKind[kind].exists
+		}
+	}
+
 	if m.entityClash(kind, in, "") {
 		return nil, entityErrorsByKind[kind].exists
 	}
@@ -190,6 +201,18 @@ func (m *Mock) CreateEntity(_ context.Context, kind string, in *driver.EntityInp
 	m.entities.Set(entityKey(kind, e.ID), e)
 
 	return entityPtr(&e), nil
+}
+
+// identityByCallerRef finds the origin access identity created with ref.
+func (m *Mock) identityByCallerRef(ref string) (driver.Entity, bool) {
+	all := m.entities.All()
+	for k := range all {
+		if all[k].Kind == driver.EntityOriginAccessIdentity && all[k].CallerReference == ref {
+			return all[k], true
+		}
+	}
+
+	return driver.Entity{}, false
 }
 
 func canonicalUserID() string {
@@ -230,7 +253,7 @@ func (m *Mock) UpdateEntity(_ context.Context, kind, id, ifMatch string, in *dri
 	}
 
 	if kind == driver.EntityPublicKey && (in.EncodedKey != e.EncodedKey || in.CallerReference != e.CallerReference) {
-		return nil, driver.ErrIllegalUpdate
+		return nil, driver.ErrCannotChangeImmutablePublicKeyFields
 	}
 
 	if m.entityClash(kind, in, id) {
@@ -330,12 +353,7 @@ func (m *Mock) ListEntities(_ context.Context, kind, marker string, maxItems int
 // and the marker of the next page ("" on the last).
 func pageAfterID[T any](items []T, marker string, maxItems int, id func(*T) string) (page []T, next string) {
 	if marker != "" {
-		for i := range items {
-			if id(&items[i]) == marker {
-				items = items[i+1:]
-				break
-			}
-		}
+		items = afterMarker(items, marker, id)
 	}
 
 	if len(items) > maxItems {
@@ -350,4 +368,16 @@ func entityPtr(e *driver.Entity) *driver.Entity {
 	cp.Members = slices.Clone(e.Members)
 
 	return &cp
+}
+
+// afterMarker returns the items after the one whose id is marker, or none when
+// no item has that id.
+func afterMarker[T any](items []T, marker string, id func(*T) string) []T {
+	for i := range items {
+		if id(&items[i]) == marker {
+			return items[i+1:]
+		}
+	}
+
+	return nil
 }

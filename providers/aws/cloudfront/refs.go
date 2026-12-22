@@ -217,7 +217,7 @@ func (m *Mock) checkAliases(aliases []string, selfID string) error {
 		}
 
 		for _, a := range trimAll(parseRefs(all[id].ConfigXML).Aliases) {
-			if slices.Contains(aliases, a) {
+			if slices.ContainsFunc(aliases, func(b string) bool { return strings.EqualFold(a, b) }) {
 				return fmt.Errorf("%w: %s", driver.ErrCNAMEAlreadyExists, a)
 			}
 		}

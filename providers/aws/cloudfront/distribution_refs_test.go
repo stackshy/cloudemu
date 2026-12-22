@@ -63,6 +63,10 @@ func TestDistributionAliasUniqueAcrossDistributions(t *testing.T) {
 	_, err = m.CreateDistribution(ctx, &driver.CreateDistributionInput{CallerReference: "r2", ConfigXML: alias("r2")})
 	wantErr(t, err, driver.ErrCNAMEAlreadyExists)
 
+	upper := strings.Replace(string(alias("r3")), "www.example.com", "WWW.Example.COM", 1)
+	_, err = m.CreateDistribution(ctx, &driver.CreateDistributionInput{CallerReference: "r3", ConfigXML: []byte(upper)})
+	wantErr(t, err, driver.ErrCNAMEAlreadyExists)
+
 	_, err = m.UpdateDistribution(ctx, &driver.UpdateDistributionInput{
 		ID: first.ID, IfMatch: first.ETag, CallerReference: "r1", ConfigXML: alias("r1"),
 	})

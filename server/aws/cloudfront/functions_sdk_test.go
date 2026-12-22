@@ -139,7 +139,7 @@ func TestFunctionAssociationSDK(t *testing.T) {
 	}
 
 	_, err = c.CreateDistribution(ctx, &awscf.CreateDistributionInput{DistributionConfig: cfg})
-	wantCode(t, err, "InvalidAssociation")
+	wantCode(t, err, "InvalidFunctionAssociation")
 
 	if _, err = c.PublishFunction(ctx, &awscf.PublishFunctionInput{Name: aws.String("fn"), IfMatch: fn.ETag}); err != nil {
 		t.Fatal(err)

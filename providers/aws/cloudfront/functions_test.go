@@ -100,7 +100,7 @@ func TestFunctionInUseByDistribution(t *testing.T) {
 		`</FunctionARN></FunctionAssociation></Items></FunctionAssociations></DefaultCacheBehavior>`
 
 	_, err = m.CreateDistribution(ctx, &driver.CreateDistributionInput{CallerReference: "ref-1", ConfigXML: []byte(cfg)})
-	wantErr(t, err, driver.ErrInvalidAssociation)
+	wantErr(t, err, driver.ErrInvalidFunctionAssociation)
 
 	_, err = m.PublishFunction(ctx, "fn", f.ETag)
 	requireNoError(t, err)
@@ -120,7 +120,7 @@ func TestFunctionInUseByDistribution(t *testing.T) {
 	_, err = m.CreateDistribution(ctx, &driver.CreateDistributionInput{
 		CallerReference: "ref-2", ConfigXML: []byte(strings.Replace(cfg, "function/fn", "function/missing", 1)),
 	})
-	wantErr(t, err, driver.ErrNoSuchFunctionExists)
+	wantErr(t, err, driver.ErrInvalidFunctionAssociation)
 
 	_, err = m.UpdateDistribution(ctx, &driver.UpdateDistributionInput{
 		ID: dist.ID, IfMatch: dist.ETag, CallerReference: "ref-1", ConfigXML: []byte(sampleConfig),
@@ -128,6 +128,11 @@ func TestFunctionInUseByDistribution(t *testing.T) {
 	requireNoError(t, err)
 
 	wantErr(t, m.DeleteFunction(ctx, "fn", "stale"), driver.ErrPreconditionFailed)
+
+	live, err := m.DescribeFunction(ctx, "fn", driver.StageLive)
+	requireNoError(t, err)
+
+	wantErr(t, m.DeleteFunction(ctx, "fn", live.ETag), driver.ErrPreconditionFailed)
 	requireNoError(t, m.DeleteFunction(ctx, "fn", got.ETag))
 	wantErr(t, m.DeleteFunction(ctx, "fn", got.ETag), driver.ErrNoSuchFunctionExists)
 }

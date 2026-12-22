@@ -166,7 +166,7 @@ func (h *Handler) listOriginAccessControls(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		maxItems = n
+		maxItems = min(n, listMaxItems)
 	}
 
 	marker := q.Get("Marker")

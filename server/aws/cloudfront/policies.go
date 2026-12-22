@@ -336,7 +336,7 @@ func (*Handler) listPolicies(w http.ResponseWriter, r *http.Request, s *policySp
 			return
 		}
 
-		maxItems = n
+		maxItems = min(n, listMaxItems)
 	}
 
 	items, next, err := api.list(r.Context(), q.Get("Type"), q.Get("Marker"), maxItems)

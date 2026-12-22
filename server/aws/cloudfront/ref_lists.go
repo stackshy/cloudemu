@@ -102,12 +102,16 @@ func pageByKey[T any](items []T, marker string, maxItems int, key func(*T) strin
 	}
 
 	if marker != "" {
+		var after []T
+
 		for i := range items {
 			if key(&items[i]) == marker {
-				items = items[i+1:]
+				after = items[i+1:]
 				break
 			}
 		}
+
+		items = after
 	}
 
 	if len(items) > maxItems {

@@ -56,7 +56,14 @@ func TestOriginAccessIdentityLifecycle(t *testing.T) {
 		t.Errorf("identity shape: id=%q canonical=%q", oai.ID, oai.S3CanonicalUserID)
 	}
 
-	_, err = m.CreateEntity(ctx, driver.EntityOriginAccessIdentity, &driver.EntityInput{CallerReference: "r1"})
+	again, err := m.CreateEntity(ctx, driver.EntityOriginAccessIdentity, &driver.EntityInput{CallerReference: "r1", Comment: "c"})
+	requireNoError(t, err)
+
+	if again.ID != oai.ID || again.ETag != oai.ETag {
+		t.Errorf("identical create returned %+v, want the original %+v", again, oai)
+	}
+
+	_, err = m.CreateEntity(ctx, driver.EntityOriginAccessIdentity, &driver.EntityInput{CallerReference: "r1", Comment: "different"})
 	wantErr(t, err, driver.ErrOriginAccessIdentityAlreadyExists)
 
 	_, err = m.CreateEntity(ctx, driver.EntityOriginAccessIdentity, &driver.EntityInput{})
@@ -128,7 +135,7 @@ func TestPublicKeyValidation(t *testing.T) {
 
 	_, err = m.UpdateEntity(ctx, driver.EntityPublicKey, pk.ID, pk.ETag,
 		&driver.EntityInput{CallerReference: pk.CallerReference, Name: "good", EncodedKey: pemKey(t, 2048)})
-	wantErr(t, err, driver.ErrIllegalUpdate)
+	wantErr(t, err, driver.ErrCannotChangeImmutablePublicKeyFields)
 
 	upd, err := m.UpdateEntity(ctx, driver.EntityPublicKey, pk.ID, pk.ETag,
 		&driver.EntityInput{CallerReference: pk.CallerReference, Name: "renamed", EncodedKey: pk.EncodedKey, Comment: "x"})
@@ -145,7 +152,7 @@ func TestKeyGroupLifecycleAndInUse(t *testing.T) {
 	pk := newPublicKey(t, m, "k1")
 
 	_, err := m.CreateEntity(ctx, driver.EntityKeyGroup, &driver.EntityInput{Name: "g", Members: []string{"KNOPE"}})
-	wantErr(t, err, driver.ErrNoSuchPublicKey)
+	wantErr(t, err, driver.ErrInvalidArgument)
 
 	_, err = m.CreateEntity(ctx, driver.EntityKeyGroup, &driver.EntityInput{Name: "g"})
 	wantErr(t, err, driver.ErrInvalidArgument)
@@ -198,6 +205,13 @@ func TestListEntitiesPaging(t *testing.T) {
 
 	if len(page) != 2 || next != page[1].ID || page[0].Name != "a" {
 		t.Fatalf("page 1 = %+v next=%q", page, next)
+	}
+
+	empty, _, err := m.ListEntities(ctx, driver.EntityPublicKey, "unknown-marker", 2)
+	requireNoError(t, err)
+
+	if len(empty) != 0 {
+		t.Errorf("unknown marker returned %d items, want none", len(empty))
 	}
 
 	page, next, err = m.ListEntities(ctx, driver.EntityPublicKey, next, 2)

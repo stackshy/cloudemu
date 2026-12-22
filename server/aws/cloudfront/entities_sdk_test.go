@@ -61,6 +61,15 @@ func TestOriginAccessIdentitySDK(t *testing.T) {
 		t.Errorf("create response incomplete: %+v", created)
 	}
 
+	again, err := c.CreateCloudFrontOriginAccessIdentity(ctx, &awscf.CreateCloudFrontOriginAccessIdentityInput{
+		CloudFrontOriginAccessIdentityConfig: &cftypes.CloudFrontOriginAccessIdentityConfig{
+			CallerReference: aws.String("r1"), Comment: aws.String("first"),
+		},
+	})
+	if err != nil || aws.ToString(again.CloudFrontOriginAccessIdentity.Id) != id || aws.ToString(again.ETag) != aws.ToString(created.ETag) {
+		t.Fatalf("identical create should return the original: %v %+v", err, again)
+	}
+
 	_, err = c.CreateCloudFrontOriginAccessIdentity(ctx, &awscf.CreateCloudFrontOriginAccessIdentityInput{
 		CloudFrontOriginAccessIdentityConfig: &cftypes.CloudFrontOriginAccessIdentityConfig{
 			CallerReference: aws.String("r1"), Comment: aws.String("dup"),
@@ -153,7 +162,15 @@ func TestPublicKeyAndKeyGroupSDK(t *testing.T) {
 	_, err = c.CreateKeyGroup(ctx, &awscf.CreateKeyGroupInput{KeyGroupConfig: &cftypes.KeyGroupConfig{
 		Name: aws.String("kg2"), Items: []string{"KMISSING"},
 	}})
-	wantCode(t, err, "NoSuchPublicKey")
+	wantCode(t, err, "InvalidArgument")
+
+	_, err = c.UpdatePublicKey(ctx, &awscf.UpdatePublicKeyInput{
+		Id: aws.String(pkID), IfMatch: pk.ETag,
+		PublicKeyConfig: &cftypes.PublicKeyConfig{
+			CallerReference: aws.String("r"), Name: aws.String("pk"), EncodedKey: aws.String(testPEM(t)),
+		},
+	})
+	wantCode(t, err, "CannotChangeImmutablePublicKeyFields")
 
 	_, err = c.DeletePublicKey(ctx, &awscf.DeletePublicKeyInput{Id: aws.String(pkID), IfMatch: pk.ETag})
 	wantCode(t, err, "PublicKeyInUse")

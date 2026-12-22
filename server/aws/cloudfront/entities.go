@@ -307,7 +307,7 @@ func pageParams(w http.ResponseWriter, r *http.Request) (maxItems int, marker st
 			return 0, "", false
 		}
 
-		maxItems = n
+		maxItems = min(n, listMaxItems)
 	}
 
 	return maxItems, r.URL.Query().Get("Marker"), true
