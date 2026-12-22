@@ -17,6 +17,14 @@ import (
 const (
 	rsaKeyBits = 2048
 	keyIDBytes = 20 // 40 hex characters, like a Google key id
+
+	keyTypeUserManaged   = "USER_MANAGED"
+	keyTypeSystemManaged = "SYSTEM_MANAGED"
+
+	// keyTypeHeader is the PEM header that marks a Google-managed key. The
+	// portable driver has no key type field, and the header is persisted with
+	// the key.
+	keyTypeHeader = "Key-Type"
 )
 
 var (
@@ -72,8 +80,8 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 			continue
 		}
 
-		if pub := publicKeyFromPEM(keys[i].SecretAccessKey); pub != nil {
-			out = append(out, pub)
+		if priv := privateKeyFromPEM(keys[i].SecretAccessKey); priv != nil {
+			out = append(out, &priv.PublicKey)
 		}
 	}
 
@@ -92,9 +100,9 @@ func (h *Handler) isDisabled(email string) bool {
 	return h.disabled[email]
 }
 
-// publicKeyFromPEM returns the public half of a stored PKCS#8 RSA private key,
-// or nil when the secret is not one (a key from before real key material).
-func publicKeyFromPEM(secret string) *rsa.PublicKey {
+// privateKeyFromPEM parses a stored PKCS#8 RSA private key. It returns nil when
+// the secret is not one (a key from before real key material).
+func privateKeyFromPEM(secret string) *rsa.PrivateKey {
 	block, _ := pem.Decode([]byte(secret))
 	if block == nil {
 		return nil
@@ -110,12 +118,32 @@ func publicKeyFromPEM(secret string) *rsa.PublicKey {
 		return nil
 	}
 
-	return &priv.PublicKey
+	return priv
 }
 
-// mintKey generates an RSA key and stores it in the driver as the service
-// account's key, returning the driver record and the PEM private key.
-func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessKeyInfo, string, error) {
+// keyTypeOf returns the keyType of a stored key.
+func keyTypeOf(secret string) string {
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyTypeHeader] == keyTypeSystemManaged {
+		return keyTypeSystemManaged
+	}
+
+	return keyTypeUserManaged
+}
+
+// keyByID returns the key with that id, or nil.
+func keyByID(keys []iamdriver.AccessKeyInfo, keyID string) *iamdriver.AccessKeyInfo {
+	for i := range keys {
+		if keys[i].AccessKeyID == keyID {
+			return &keys[i]
+		}
+	}
+
+	return nil
+}
+
+// mintKey generates an RSA key and stores it in the driver as a key of the
+// service account, returning the driver record and the PEM private key.
+func (h *Handler) mintKey(ctx context.Context, email, keyType string) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
 	if !ok {
 		return nil, "", errNoKeyImporter
@@ -137,7 +165,13 @@ func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessK
 	}
 
 	keyID := hex.EncodeToString(idRaw)
-	privPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
+	block := &pem.Block{Type: "PRIVATE KEY", Bytes: der}
+
+	if keyType == keyTypeSystemManaged {
+		block.Headers = map[string]string{keyTypeHeader: keyTypeSystemManaged}
+	}
+
+	privPEM := string(pem.EncodeToMemory(block))
 
 	if importErr := importer.ImportAccessKey(ctx, email, keyID, privPEM); importErr != nil {
 		return nil, "", importErr
@@ -148,10 +182,8 @@ func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessK
 		return nil, "", err
 	}
 
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			return &keys[i], privPEM, nil
-		}
+	if k := keyByID(keys, keyID); k != nil {
+		return k, privPEM, nil
 	}
 
 	return nil, "", errKeyVanished

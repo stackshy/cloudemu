@@ -84,10 +84,11 @@ func newAuthGate(auth *oauth.Authenticator) preDispatch {
 
 // authExempt reports whether the request is served without credentials: a POST
 // to the token endpoint (a caller cannot hold a token before it gets one), API
-// discovery and the /_cloudemu control plane (it has its own admin token). The
-// path is matched both as sent and with a "/<api>.googleapis.com" alias
-// stripped. GCS signed URLs are not exempt: the emulator does not verify their
-// signatures, so exempting them would let any request through.
+// discovery, a GET of service-account public keys and the /_cloudemu control
+// plane (it has its own admin token). The path is matched both as sent and with
+// a "/<api>.googleapis.com" alias stripped. GCS signed URLs are not exempt: the
+// emulator does not verify their signatures, so exempting them would let any
+// request through.
 func authExempt(w http.ResponseWriter, r *http.Request) bool {
 	if exemptPath(r.Method, r.URL.Path) {
 		return true
@@ -106,6 +107,10 @@ func exemptPath(method, p string) bool {
 
 	if oauth.IsTokenPath(p) {
 		return method == http.MethodPost
+	}
+
+	if iam.IsPublicKeyPath(p) {
+		return method == http.MethodGet
 	}
 
 	return p == "/$discovery/rest" ||

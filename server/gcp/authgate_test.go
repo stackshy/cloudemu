@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -210,6 +212,8 @@ func TestAuthGateAdminTokenAndExemptions(t *testing.T) {
 		{http.MethodPost, "/oauth2.googleapis.com/token"}, // alias path rewritten to /token
 		{http.MethodGet, "/$discovery/rest?version=v1"},
 		{http.MethodGet, "/discovery/v1/apis/storage/v1/rest"},
+		{http.MethodGet, "/service_accounts/v1/metadata/x509/" + authSAEmail},
+		{http.MethodGet, "/www.googleapis.com/service_accounts/v1/jwk/" + authSAEmail},
 		{http.MethodGet, "/_cloudemu/health"},
 	}
 
@@ -231,6 +235,9 @@ func TestAuthGateAdminTokenAndExemptions(t *testing.T) {
 		{http.MethodGet, "/oauth2/v4/token"},
 		{http.MethodDelete, "/oauth2/v3/token"},
 		{http.MethodGet, "/discovery/v1/apisFOO"},
+		{http.MethodPost, "/service_accounts/v1/metadata/x509/" + authSAEmail},
+		{http.MethodGet, "/service_accounts/v1/metadata/pkcs12/" + authSAEmail},
+		{http.MethodPost, saBase + "/" + authSAEmail + ":signJwt"},
 		{http.MethodGet, "/discovery/v1/apis/../../storage/v1/b"},
 		{http.MethodGet, "/storage/v1/b"},
 	}
@@ -464,6 +471,62 @@ func TestGenerateAccessToken(t *testing.T) {
 	if code, _, out := env.call(http.MethodPost, path, adminBearer, `{"scope":["`+cloudScope+`"]}`); code != 400 ||
 		!strings.Contains(out, "FAILED_PRECONDITION") {
 		t.Fatalf("disabled account: %d %s", code, out)
+	}
+}
+
+// signJwt lets a caller act as the account without a key file: the JWT is a
+// valid bearer and a valid jwt-bearer assertion, also after a snapshot restore.
+func TestSignedJwtSignsIn(t *testing.T) {
+	env := newAuthEnv(t, true)
+	env.mustOK(http.MethodPost, saBase, adminBearer, `{"accountId":"`+authSAID+`"}`)
+
+	now := time.Now().Unix()
+	sign := func(aud string) (jwt, kid string) {
+		claims := fmt.Sprintf(`{"iss":%q,"sub":%q,"aud":%q,"scope":%q,"iat":%d,"exp":%d}`,
+			authSAEmail, authSAEmail, aud, cloudScope, now, now+3600)
+		body, _ := json.Marshal(map[string]string{"payload": claims})
+		out := env.mustOK(http.MethodPost, "/v1/projects/-/serviceAccounts/"+authSAEmail+":signJwt", adminBearer, string(body))
+
+		var got struct{ KeyID, SignedJwt string }
+		if err := json.Unmarshal([]byte(out), &got); err != nil {
+			t.Fatal(err)
+		}
+
+		return got.SignedJwt, got.KeyID
+	}
+
+	jwt, kid := sign("https://storage.googleapis.com/")
+	env.mustOK(http.MethodGet, saBase, jwt, "")
+
+	assertion, _ := sign("https://oauth2.googleapis.com/token")
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {assertion}}
+
+	resp, err := env.ts.Client().PostForm(env.ts.URL+"/token", form)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("token exchange: %d %s", resp.StatusCode, b)
+	}
+
+	snap, err := env.cloud.IAM.Snapshot(context.Background(), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := newAuthEnv(t, true)
+	if err := restored.cloud.IAM.Restore(context.Background(), snap); err != nil {
+		t.Fatal(err)
+	}
+
+	env = restored
+	env.mustOK(http.MethodGet, saBase, jwt, "")
+
+	if _, again := sign("x"); again != kid {
+		t.Fatalf("key id after restore = %s, want %s", again, kid)
 	}
 }
 

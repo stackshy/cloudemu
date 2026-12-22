@@ -22,6 +22,10 @@
 //	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
 //	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
+// iamcredentials.googleapis.com shares the service-account paths
+// (:generateAccessToken, :signBlob, :signJwt). The public keys that verify the
+// signatures are served on the www.googleapis.com paths of publicKeyPrefixes.
+//
 // All state lives in the shared iamdriver.IAM:
 //
 //   - Driver Users back ServiceAccounts (driver User.Name == SA email).
@@ -74,6 +78,9 @@ type Handler struct {
 	// in the gap nor lose a revision bump.
 	replaceMu sync.Mutex
 
+	// systemKeyMu makes the creation of an account's Google-managed key atomic.
+	systemKeyMu sync.Mutex
+
 	mu            sync.RWMutex
 	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
 	policyVersion map[string]int          // SA email -> monotonic policy etag version
@@ -120,12 +127,12 @@ func New(drv iamdriver.IAM, opts ...Option) *Handler {
 	return h
 }
 
-// Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
-// path. The catch-all match is safe because the GCP server registers more
+// Matches returns true for the public key paths and for any
+// /v1/projects/{p}/{serviceAccounts|roles}[/…] path. The catch-all match is safe because the GCP server registers more
 // specific handlers (compute, networks, gcs, …) ahead of this one. There's
 // no other IAM handler in the GCP namespace that this would shadow.
 func (*Handler) Matches(r *http.Request) bool {
-	if isGlobalPath(r.URL.Path) {
+	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
 
@@ -212,6 +219,11 @@ func parseRoute(urlPath string) (route, bool) {
 
 // ServeHTTP routes by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if IsPublicKeyPath(r.URL.Path) {
+		h.servePublicKeys(w, r)
+		return
+	}
+
 	if isGlobalPath(r.URL.Path) {
 		h.serveGlobal(w, r)
 		return
