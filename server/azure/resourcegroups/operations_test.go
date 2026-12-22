@@ -2,7 +2,9 @@ package resourcegroups
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -37,5 +39,40 @@ func TestOperationRecordIsBounded(t *testing.T) {
 
 	if _, ok := h.lookupOp("s", "op"+strconv.Itoa(maxOps+49)); !ok {
 		t.Error("the newest operation was dropped")
+	}
+}
+
+func TestRecordedOutcomesSurviveExportImportAndUnknownPollIs404(t *testing.T) {
+	src := NewWithStore(nil, nil)
+	src.recordOp("s", "bad", operation{status: http.StatusOK, code: codeDeletionBlocked, message: "locked"})
+	src.recordOp("s", "good", operation{status: http.StatusOK})
+
+	raw, err := src.ExportState()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dst := NewWithStore(nil, nil)
+	if err = dst.ImportState(raw); err != nil {
+		t.Fatal(err)
+	}
+
+	poll := func(id string) (int, string) {
+		rec := httptest.NewRecorder()
+		dst.pollOperation(rec, "s", id)
+
+		return rec.Code, rec.Body.String()
+	}
+
+	if code, body := poll("bad"); code != http.StatusConflict || !strings.Contains(body, codeDeletionBlocked) {
+		t.Errorf("failed delete after import = %d %s, want 409 %s", code, body, codeDeletionBlocked)
+	}
+
+	if code, _ := poll("good"); code != http.StatusOK {
+		t.Errorf("successful delete after import = %d, want 200", code)
+	}
+
+	if code, _ := poll("lost"); code != http.StatusNotFound {
+		t.Errorf("poll of an operation with no record = %d, want 404, not a claimed success", code)
 	}
 }

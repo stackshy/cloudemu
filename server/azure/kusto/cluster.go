@@ -47,6 +47,15 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, kp kusto
 
 	h.mu.Lock()
 
+	if existing, ok := h.clusters.Get(clusterKey(kp.sub, kp.rg, kp.cluster)); ok && !sameLocation(existing.Location, location) {
+		// A tracked resource cannot change region, so an update that names
+		// another one is refused before it can collide with a same-named cluster.
+		h.mu.Unlock()
+		writeLocationChange(w, existing.Location, location)
+
+		return
+	}
+
 	if h.nameTakenInLocation(kp, location) {
 		// The name is a DNS label per location, so a cluster of the same name
 		// in the same location elsewhere owns it; the owner is left untouched.
@@ -108,6 +117,13 @@ func (h *Handler) nameTakenInLocation(kp kustoPath, location string) bool {
 	return false
 }
 
+// writeLocationChange answers an update that moves an existing cluster to
+// another region with the 409 InvalidResourceLocation other Azure handlers use.
+func writeLocationChange(w http.ResponseWriter, current, requested string) {
+	azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation",
+		"The provided location '"+requested+"' is not the same as the existing resource location '"+current+"'.")
+}
+
 // sameLocation compares region names the way ARM does: "West US" and "westus"
 // are one region.
 func sameLocation(a, b string) bool {
@@ -138,8 +154,11 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, kp kusto
 		return
 	}
 
-	if req.Location != "" {
-		c.Location = req.Location
+	if req.Location != "" && !sameLocation(c.Location, req.Location) {
+		h.mu.Unlock()
+		writeLocationChange(w, c.Location, req.Location)
+
+		return
 	}
 
 	if req.Tags != nil {

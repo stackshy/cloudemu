@@ -1,6 +1,8 @@
 package resourcegroups
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -78,13 +80,13 @@ func (h *Handler) lookupOp(sub, id string) (operation, bool) {
 }
 
 // pollOperation answers a GET of /subscriptions/{sub}/operationresults/{id}.
-// A failed operation answers 409 with its error, like ARM. An id the handler
-// never issued keeps answering 200, which is what an SDK poller of a delete
-// started before the handler restarted expects.
+// A failed operation answers 409 with its error, like ARM. An id with no record
+// (never issued, pruned, or lost) answers 404 rather than claiming a success the
+// handler cannot vouch for; recorded outcomes persist with the handler state.
 func (h *Handler) pollOperation(w http.ResponseWriter, sub, id string) {
 	op, ok := h.lookupOp(sub, id)
 	if !ok {
-		w.WriteHeader(http.StatusOK)
+		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The operation '"+id+"' could not be found.")
 		return
 	}
 
@@ -94,4 +96,51 @@ func (h *Handler) pollOperation(w http.ResponseWriter, sub, id string) {
 	}
 
 	w.WriteHeader(op.status)
+}
+
+// persistedOp is one recorded operation in a snapshot.
+type persistedOp struct {
+	Key     string    `json:"key"`
+	Status  int       `json:"status"`
+	Code    string    `json:"code,omitempty"`
+	Message string    `json:"message,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// ExportState captures the recorded delete outcomes for a snapshot.
+func (h *Handler) ExportState() (json.RawMessage, error) {
+	h.opsMu.Lock()
+	defer h.opsMu.Unlock()
+
+	out := make([]persistedOp, 0, len(h.ops))
+	for k, op := range h.ops {
+		out = append(out, persistedOp{Key: k, Status: op.status, Code: op.code, Message: op.message, At: op.at})
+	}
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("resourcegroups: export operations: %w", err)
+	}
+
+	return raw, nil
+}
+
+// ImportState replaces the recorded outcomes with the exported set.
+func (h *Handler) ImportState(raw json.RawMessage) error {
+	var in []persistedOp
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("resourcegroups: import operations: %w", err)
+	}
+
+	h.opsMu.Lock()
+	defer h.opsMu.Unlock()
+
+	h.ops = make(map[string]operation, len(in))
+	for _, p := range in {
+		h.ops[p.Key] = operation{status: p.Status, code: p.Code, message: p.Message, at: p.At}
+	}
+
+	h.pruneOpsLocked(h.clock.Now())
+
+	return nil
 }

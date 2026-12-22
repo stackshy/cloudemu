@@ -755,6 +755,7 @@ func New(d Drivers) http.Handler {
 	// the purgers (collected once every handler is registered) cascade a group
 	// delete into its resources.
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
+	persistHandlerState(d.HandlerState, "azure/resourcegroup-operations", rgHandler)
 	srv.Register(rgHandler)
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
