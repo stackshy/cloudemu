@@ -21,13 +21,14 @@ const (
 // validVersions lists the master/node versions the emulator offers, newest
 // first. getServerConfig advertises them and create validates against them.
 const (
+	versionNewest   = "1.31.1-gke.0"
 	versionRapid    = "1.31.0-gke.0"
 	versionStable   = "1.29.0-gke.0"
 	versionExtended = "1.28.0-gke.0"
 )
 
 //nolint:gochecknoglobals // read-only table.
-var validVersions = []string{"1.31.1-gke.0", versionRapid, StubMasterVer, versionStable, versionExtended}
+var validVersions = []string{versionNewest, versionRapid, StubMasterVer, versionStable, versionExtended}
 
 // channelDefaults maps a release channel to the version a cluster created on it
 // receives when the request names none.
@@ -42,6 +43,27 @@ var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|3\d)\.\d+-gke\.\d+$`)
 
 // ValidVersions returns the versions getServerConfig advertises, newest first.
 func ValidVersions() []string { return append([]string(nil), validVersions...) }
+
+// channelVersions lists the versions each release channel offers, newest first.
+var channelVersions = map[string][]string{ //nolint:gochecknoglobals // read-only table.
+	ChannelRapid:    {versionNewest, versionRapid, StubMasterVer},
+	ChannelRegular:  {versionRapid, StubMasterVer, versionStable},
+	ChannelStable:   {StubMasterVer, versionStable, versionExtended},
+	ChannelExtended: {versionStable, versionExtended},
+}
+
+// validImageTypes are the node image types getServerConfig advertises.
+var validImageTypes = []string{ //nolint:gochecknoglobals // read-only table.
+	"COS_CONTAINERD", "UBUNTU_CONTAINERD", "WINDOWS_LTSC_CONTAINERD", "WINDOWS_SAC_CONTAINERD",
+}
+
+// ChannelValidVersions returns the versions a release channel offers.
+func ChannelValidVersions(channel string) []string {
+	return append([]string(nil), channelVersions[channel]...)
+}
+
+// ValidImageTypes returns the node image types getServerConfig advertises.
+func ValidImageTypes() []string { return append([]string(nil), validImageTypes...) }
 
 // ChannelDefaultVersion returns the default version of a release channel.
 func ChannelDefaultVersion(channel string) string { return channelDefaults[channel] }
@@ -148,16 +170,20 @@ func mergeAddons(base, over map[string]json.RawMessage) map[string]json.RawMessa
 	return out
 }
 
-// resolveVersion maps a requested version (exact, a prefix such as "1.30", or
-// "latest"/empty) to a concrete offered version, as GKE does for
-// initialClusterVersion.
+// resolveVersion maps a requested version (exact, a prefix such as "1.30",
+// "latest", or empty/"-") to a concrete offered version, as GKE does for
+// initialClusterVersion and desiredMasterVersion. Empty and "-" pick the channel
+// default; "latest" picks the highest offered version.
 func resolveVersion(requested, channel string) (string, error) {
-	if requested == "" || requested == "latest" {
+	switch requested {
+	case "", "-":
 		if v := channelDefaults[channel]; v != "" {
 			return v, nil
 		}
 
 		return StubMasterVer, nil
+	case "latest":
+		return validVersions[0], nil
 	}
 
 	for _, v := range validVersions {
@@ -313,14 +339,29 @@ func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
 	syncAuthorizedNetworks(c)
 }
 
-// resolveUpdateVersion resolves a desired master/node version of an update; an
-// empty value means no change.
+// resolveUpdateVersion resolves a desired master version of an update; an empty
+// value means no change.
 func resolveUpdateVersion(requested string) (string, error) {
 	if requested == "" {
 		return "", nil
 	}
 
 	return resolveVersion(requested, "")
+}
+
+// resolveNodeVersion resolves a desired node version. "-" means "match the
+// master", so it is returned as-is for the caller to substitute.
+func resolveNodeVersion(requested string) (string, error) {
+	if requested == "" || requested == "-" {
+		return requested, nil
+	}
+
+	v, err := resolveVersion(requested, "")
+	if err != nil {
+		return "", cerrors.Newf(cerrors.InvalidArgument, "Node version %q is unsupported.", requested)
+	}
+
+	return v, nil
 }
 
 // mirrorAuthorizedNetworks writes the top-level masterAuthorizedNetworksConfig
