@@ -257,11 +257,11 @@ func (h *Handler) holds(r *http.Request, p *crPath) bool {
 	if p.kind == jobsSeg {
 		j, err := h.cr.GetJob(r.Context(), p.name)
 
-		return err == nil && sameScope(p, j.Project, j.Location)
+		return err == nil && sameScope(p, j.Project, j.Location, j.LocationDefaulted)
 	}
 
 	s, err := h.cr.GetService(r.Context(), p.name)
-	if err != nil || !sameScope(p, s.Project, s.Location) {
+	if err != nil || !sameScope(p, s.Project, s.Location, s.LocationDefaulted) {
 		return false
 	}
 
@@ -269,9 +269,11 @@ func (h *Handler) holds(r *http.Request, p *crPath) bool {
 }
 
 // sameScope compares a path's scope with a resource's. A resource created
-// through the library may carry no project.
-func sameScope(p *crPath, project, location string) bool {
-	return (project == "" || project == p.project) && location == p.location
+// through the library may carry no project. A v1 create with no regional host
+// or location label (Terraform behind an endpoint override) names no region, so
+// such a resource matches any location.
+func sameScope(p *crPath, project, location string, defaulted bool) bool {
+	return (project == "" || project == p.project) && (defaulted || location == p.location)
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].

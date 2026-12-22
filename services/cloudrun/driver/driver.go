@@ -254,8 +254,10 @@ type VpcNetworkInterface struct {
 // Job is a stored Cloud Run job. Name is the bare job id; the wire handler
 // composes the fully qualified resource name from the request path.
 type Job struct {
-	Name                   string
-	Location               string
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted      bool
 	Project                string
 	UID                    string
 	Generation             int64
@@ -403,8 +405,10 @@ type TrafficTarget struct {
 // Service is a stored Cloud Run service serving HTTP ingress. Name is the bare
 // service id; the wire handler composes the fully qualified resource name.
 type Service struct {
-	Name                          string
-	Location                      string
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted             bool
 	Project                       string
 	Revision                      string // template.revision, when the caller named it
 	InvokerIAMDisabled            bool

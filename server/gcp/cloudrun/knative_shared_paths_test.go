@@ -130,3 +130,56 @@ func TestV1SharedPathsAreNotHijacked(t *testing.T) {
 		t.Errorf("metastore host claimed: %d %s", code, body)
 	}
 }
+
+// TestV1CreateRegion checks the region a v1 create records, and that unhinted
+// IAM reaches a service whose create named none.
+func TestV1CreateRegion(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudRun: cloud.CloudRun, Metastore: cloud.Metastore}))
+	t.Cleanup(ts.Close)
+
+	const (
+		create = "/apis/serving.knative.dev/v1/namespaces/demo-project/services"
+		europe = "/v1/projects/demo-project/locations/europe-west1/services/"
+		policy = `{"policy":{"bindings":[{"role":"roles/run.invoker","members":["allUsers"]}]}}`
+	)
+
+	for name, host := range map[string]string{"noregion": "", "regional": "europe-west1-run.googleapis.com", "clash": ""} {
+		body := `{"metadata":{"name":"` + name + `"},"spec":{"template":{"spec":{"containers":[{"image":"img"}]}}}}`
+		if code, out := call(t, http.MethodPost, ts.URL+create, host, body); code != http.StatusOK {
+			t.Fatalf("create %s = %d %s", name, code, out)
+		}
+	}
+
+	for name, want := range map[string]string{"noregion": "us-central1", "regional": "europe-west1"} {
+		svc, err := cloud.CloudRun.GetService(context.Background(), name)
+		if err != nil || svc.Location != want || svc.LocationDefaulted != (name == "noregion") {
+			t.Fatalf("%s: %+v err=%v", name, svc, err)
+		}
+
+		if code, out := call(t, http.MethodPost, ts.URL+europe+name+":setIamPolicy", "", policy); code != http.StatusOK {
+			t.Errorf("%s setIamPolicy = %d %s", name, code, out)
+		}
+
+		other := strings.Replace(europe, "demo-project", "other", 1)
+		if code, out := call(t, http.MethodPost, ts.URL+other+name+":setIamPolicy", "", policy); code == http.StatusOK {
+			t.Errorf("%s other project claimed: %s", name, out)
+		}
+	}
+
+	// A stated region is exact.
+	code, out := call(t, http.MethodPost,
+		ts.URL+strings.Replace(europe, "europe-west1", "us-east1", 1)+"regional:getIamPolicy", "", `{}`)
+	if code == http.StatusOK {
+		t.Errorf("wrong region claimed: %s", out)
+	}
+
+	// Metastore still wins a collision, defaulted location or not.
+	if code, out := call(t, http.MethodPost, ts.URL+strings.TrimSuffix(europe, "/")+"?serviceId=clash", "", `{}`); code != http.StatusOK {
+		t.Fatalf("metastore create = %d %s", code, out)
+	}
+
+	if code, out := call(t, http.MethodPost, ts.URL+europe+"clash:setIamPolicy", "", policy); code != http.StatusMethodNotAllowed {
+		t.Errorf("collision = %d %s", code, out)
+	}
+}

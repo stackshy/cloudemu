@@ -55,7 +55,9 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 		Generation: 1,
 		CreateTime: now,
 		Location:   regionOrDefault(cfg.Location),
-		Project:    cfg.Project,
+
+		LocationDefaulted: cfg.Location == "",
+		Project:           cfg.Project,
 	}
 	applyServiceConfig(svc, cfg)
 

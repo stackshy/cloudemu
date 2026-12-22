@@ -112,6 +112,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job := &driver.Job{
 		Name:                 name,
 		Location:             regionOrDefault(cfg.Location),
+		LocationDefaulted:    cfg.Location == "",
 		Project:              cfg.Project,
 		UID:                  newID(uidBytes),
 		Generation:           1,
