@@ -8360,6 +8360,14 @@
         "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
         "operations": [
           {
+            "name": "AppendChange",
+            "doc": "AppendChange appends a change to the zone's log and assigns its id, the"
+          },
+          {
+            "name": "ApplyChange",
+            "doc": "ApplyChange deletes and then adds record sets as one unit: every"
+          },
+          {
             "name": "CreatePolicy"
           },
           {
@@ -8392,6 +8400,10 @@
             "name": "GetZoneOperation"
           },
           {
+            "name": "ListChanges",
+            "doc": "ListChanges returns the zone's changes, oldest first."
+          },
+          {
             "name": "ListDNSKeys",
             "doc": "ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or"
           },
@@ -8420,6 +8432,10 @@
           },
           {
             "name": "UpdateResponsePolicyRule"
+          },
+          {
+            "name": "ValidateRecordSet",
+            "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
           }
         ]
       }
