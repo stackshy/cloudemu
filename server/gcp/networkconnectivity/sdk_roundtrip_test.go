@@ -2,10 +2,13 @@ package networkconnectivity_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"google.golang.org/api/googleapi"
 	networkconnectivity "google.golang.org/api/networkconnectivity/v1"
 	"google.golang.org/api/option"
 
@@ -245,5 +248,20 @@ func TestSDKHubNotFoundAndDuplicate(t *testing.T) {
 	if _, err := svc.Projects.Locations.Global.Hubs.Create(parent, &networkconnectivity.Hub{}).
 		HubId("dup").Do(); err == nil {
 		t.Fatalf("expected ALREADY_EXISTS on duplicate create")
+	}
+}
+
+func TestSDKSpokeRequiresExistingHub(t *testing.T) {
+	svc, project := newSDKClient(t)
+	parent := "projects/" + project + "/locations/us-central1"
+
+	_, err := svc.Projects.Locations.Spokes.Create(parent, &networkconnectivity.Spoke{
+		Hub:              "projects/" + project + "/locations/global/hubs/missing",
+		LinkedVpcNetwork: &networkconnectivity.LinkedVpcNetwork{Uri: "projects/x/global/networks/default"},
+	}).SpokeId("orphan").Do()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusNotFound {
+		t.Fatalf("Spokes.Create against missing hub: err = %v, want HTTP 404", err)
 	}
 }

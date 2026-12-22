@@ -79,10 +79,12 @@ func (m *Mock) newOp(project, location, opType, target string) *nccdriver.Operat
 
 // create provisions a new resource in the given collection with computed output
 // fields (uniqueId, state, createTime, updateTime) minted deterministically, and
-// returns the completed LRO.
-func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cfg *nccdriver.Config) (
-	*nccdriver.Resource, *nccdriver.Operation, error,
-) {
+// returns the completed LRO. If check is non-nil it runs under the same write
+// lock as the insert, so a precondition it tests (for example that a referenced
+// hub exists) cannot change between the check and the store.
+func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cfg *nccdriver.Config,
+	check func() error,
+) (*nccdriver.Resource, *nccdriver.Operation, error) {
 	if cfg.ID == "" {
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, coll+" id is required")
 	}
@@ -93,6 +95,12 @@ func (m *Mock) create(store *memstore.Store[nccdriver.Resource], coll string, cf
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	if check != nil {
+		if err := check(); err != nil {
+			return nil, nil, err
+		}
+	}
 
 	key := resourceName(coll, cfg.Project, cfg.Location, cfg.ID)
 	if store.Has(key) {
@@ -203,7 +211,7 @@ func (m *Mock) del(store *memstore.Store[nccdriver.Resource], coll, project, loc
 
 // CreateHub provisions a new hub.
 func (m *Mock) CreateHub(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.hubs, hubsColl, cfg)
+	return m.create(m.hubs, hubsColl, cfg, nil)
 }
 
 // GetHub returns a hub by identity.
@@ -230,7 +238,34 @@ func (m *Mock) DeleteHub(_ context.Context, project, location, id string) (*nccd
 
 // CreateSpoke provisions a new spoke.
 func (m *Mock) CreateSpoke(_ context.Context, cfg *nccdriver.Config) (*nccdriver.Resource, *nccdriver.Operation, error) {
-	return m.create(m.spokes, spokesColl, cfg)
+	return m.create(m.spokes, spokesColl, cfg, func() error { return m.checkSpokeHub(cfg) })
+}
+
+// checkSpokeHub rejects a spoke whose "hub" field names a hub that does not
+// exist. The field may be a full resource name (projects/{p}/locations/global/hubs/{h})
+// or a bare hub id in the spoke's project. A spoke without a hub field is not
+// checked here. The caller holds the write lock.
+func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
+	raw, ok := cfg.Fields["hub"]
+	if !ok {
+		return nil
+	}
+
+	var hub string
+	if err := json.Unmarshal(raw, &hub); err != nil || hub == "" {
+		return nil
+	}
+
+	key := hub
+	if !strings.HasPrefix(hub, "projects/") {
+		key = resourceName(hubsColl, cfg.Project, "global", hub)
+	}
+
+	if !m.hubs.Has(key) {
+		return notFoundErr(hubsColl, cfg.Project, "global", hub)
+	}
+
+	return nil
 }
 
 // GetSpoke returns a spoke by identity.

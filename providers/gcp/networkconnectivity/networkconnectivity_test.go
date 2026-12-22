@@ -91,6 +91,10 @@ func TestSpokePatchMasked(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
+	if _, _, err := m.CreateHub(ctx, &nccdriver.Config{Project: "p", Location: "global", ID: "h1"}); err != nil {
+		t.Fatalf("CreateHub: %v", err)
+	}
+
 	created, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
 		Fields: fields(map[string]string{"description": "s", "hub": "h1"}),
@@ -202,5 +206,18 @@ func TestMissingIDRejected(t *testing.T) {
 	if _, _, err := m.CreateHub(context.Background(),
 		&nccdriver.Config{Project: "p", Location: "global"}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("empty id err = %v, want InvalidArgument", err)
+	}
+}
+
+func TestSpokeRequiresExistingHub(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s",
+		Fields: fields(map[string]string{"hub": "missing"}),
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("CreateSpoke against missing hub: err = %v, want NotFound", err)
 	}
 }
