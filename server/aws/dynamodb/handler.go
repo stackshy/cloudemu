@@ -183,6 +183,7 @@ type conditionalWriter interface {
 		ctx context.Context, input dbdriver.UpdateItemInput, cond dbdriver.Condition,
 	) (updated, old map[string]any, err error)
 	TransactWrite(ctx context.Context, ops []dbdriver.TransactOp, clientRequestToken string) error
+	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
 }
 
 // Handler serves DynamoDB JSON-RPC requests against a database.Database driver.

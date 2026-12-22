@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -37,9 +39,19 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
 
 		ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
+
+		AttributeUpdates map[string]attributeUpdate `json:"AttributeUpdates"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.AttributeUpdates != nil && req.UpdateExpression != "" {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			"Can not use both expression and non-expression parameters in the same request: "+
+				"Non-expression parameters: {AttributeUpdates} Expression parameters: {UpdateExpression}")
+
 		return
 	}
 
@@ -66,6 +78,8 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		UpdateExpression: req.UpdateExpression,
 		ExprNames:        req.ExpressionAttributeNames,
 		ExprValues:       vals,
+		Actions:          legacyActions(req.AttributeUpdates),
+		AttributeUpdates: req.AttributeUpdates != nil,
 	}
 
 	updated, old, err := h.writer().UpdateItemConditional(r.Context(), input, cond)
@@ -80,6 +94,39 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 
 	addConsumedCapacity(resp, req.ReturnConsumedCapacity, req.TableName)
 	wire.WriteJSON(w, resp)
+}
+
+// attributeUpdate is one entry of UpdateItem's legacy AttributeUpdates map.
+type attributeUpdate struct {
+	Action string `json:"Action"`
+	Value  any    `json:"Value"`
+}
+
+// legacyActions translates AttributeUpdates into driver update actions: PUT (the
+// default) sets, DELETE without a value removes, DELETE with a set value and ADD
+// keep their names.
+func legacyActions(updates map[string]attributeUpdate) []dbdriver.UpdateAction {
+	actions := make([]dbdriver.UpdateAction, 0, len(updates))
+
+	for _, field := range slices.Sorted(maps.Keys(updates)) {
+		u := updates[field]
+		a := dbdriver.UpdateAction{Action: u.Action, Field: field}
+
+		switch {
+		case u.Action == "" || u.Action == "PUT":
+			a.Action = "SET"
+		case u.Action == "DELETE" && u.Value == nil:
+			a.Action = "REMOVE"
+		}
+
+		if u.Value != nil {
+			a.Value = dbdriver.UnmarshalAttributeValue(u.Value)
+		}
+
+		actions = append(actions, a)
+	}
+
+	return actions
 }
 
 // updateReturnValues resolves the UpdateItem ReturnValues mode into the
@@ -238,6 +285,11 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for table, requests := range req.RequestItems {
+		if err := h.validateBatch(r.Context(), table, requests); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		if err := h.checkBatchDuplicates(r.Context(), table, requests); err != nil {
 			writeErr(w, err)
 			return
@@ -259,6 +311,22 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 
 	finish()
 	wire.WriteJSON(w, map[string]any{"UnprocessedItems": map[string]any{}})
+}
+
+// validateBatch has the provider check one table's entries before any write.
+func (h *Handler) validateBatch(ctx context.Context, table string, requests []batchWriteRequest) error {
+	var puts, deletes []map[string]any
+
+	for i := range requests {
+		switch {
+		case requests[i].PutRequest != nil:
+			puts = append(puts, fromWireItem(requests[i].PutRequest.Item))
+		case requests[i].DeleteRequest != nil:
+			deletes = append(deletes, fromWireItem(requests[i].DeleteRequest.Key))
+		}
+	}
+
+	return h.writer().ValidateBatchWrite(ctx, table, puts, deletes)
 }
 
 // checkBatchDuplicates rejects a BatchWriteItem table whose request list targets
