@@ -8,7 +8,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -90,12 +89,8 @@ func (s *ClusterState) serveDeploymentCollection(w http.ResponseWriter, r *http.
 }
 
 func (s *ClusterState) watchDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wDeployments, namespace, apiVersionAppsV1, "Deployment",
-		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) },
-		func(d appsv1.Deployment) bool {
-			return sel.Matches(labels.Set(d.Labels)) && metaFieldsMatch(d.Name, d.Namespace, fields)
-		})
+		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) })
 }
 
 func (s *ClusterState) serveDeploymentItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -175,7 +170,7 @@ func (s *ClusterState) listDeployments(w http.ResponseWriter, r *http.Request, n
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectDeploymentsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectDeploymentsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -191,7 +186,7 @@ func (s *ClusterState) listDeploymentsAllNamespaces(w http.ResponseWriter, r *ht
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectDeploymentsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectDeploymentsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -364,6 +359,10 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 	if !ok {
 		writeNotFound(w, "k8s api: deployment not found: "+key)
 
+		return
+	}
+
+	if !checkPreconditions(w, r, "Deployment", dep) {
 		return
 	}
 

@@ -11,7 +11,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // serveWatch is the shared body of every typed watch handler: subscribe and
@@ -21,8 +21,15 @@ import (
 // list-level resourceVersion (client-go WatchList resume insurance).
 func serveWatch[T any](
 	s *ClusterState, w http.ResponseWriter, r *http.Request,
-	b *broadcaster, namespace, apiVersion, kind string, collect func() []T, keep func(T) bool,
+	b *broadcaster, namespace, apiVersion, kind string, collect func() []T,
 ) {
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		writeBadRequest(w, err.Error())
+
+		return
+	}
+
 	initial := watchSendInitialEvents(r)
 	resume := watchResume(r) && !initial
 
@@ -36,7 +43,7 @@ func serveWatch[T any](
 	ctx, cancel := watchContext(r)
 	defer cancel()
 
-	streamWatch(ctx, w, sub, items, keep, watchOpts{
+	streamWatch(ctx, w, sub, items, selectionFilter[T](sel), watchOpts{
 		resume:      resume,
 		bookmarks:   watchBookmarksEnabled(r) || initial,
 		bookmarkObj: typedBookmark(apiVersion, kind, rv, initial),
@@ -198,42 +205,6 @@ func watchBookmarksEnabled(r *http.Request) bool {
 // always performed (resume is forced off by the caller).
 func watchSendInitialEvents(r *http.Request) bool {
 	return r.URL.Query().Get("sendInitialEvents") == watchQueryValue
-}
-
-// parseListSelectors extracts the labelSelector and fieldSelector from a list
-// or watch request. A malformed labelSelector degrades to match-everything
-// (matching the typed list path's existing behavior).
-func parseListSelectors(r *http.Request) (sel labels.Selector, fields map[string]string) {
-	sel, err := labels.Parse(r.URL.Query().Get("labelSelector"))
-	if err != nil {
-		sel = labels.Everything()
-	}
-
-	fields = parseFieldSelector(r.URL.Query().Get("fieldSelector"))
-
-	return sel, fields
-}
-
-// metaFieldsMatch answers the metadata.name / metadata.namespace field
-// selectors an object can satisfy from its ObjectMeta alone. Any other field
-// key matches nothing, the same fail-closed convention as matchesFields.
-func metaFieldsMatch(name, namespace string, fields map[string]string) bool {
-	for k, v := range fields {
-		switch k {
-		case fieldMetadataName:
-			if name != v {
-				return false
-			}
-		case fieldMetadataNamespace:
-			if namespace != v {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-
-	return true
 }
 
 // Watch event types per the Kubernetes API contract. Wire format is
@@ -412,7 +383,9 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 // streamWatch closes sub.done on return so broadcaster.publish can prune
 // the subscriber slice on the next publish.
 // keep, when non-nil, filters both the initial snapshot and streamed events to
-// the objects a client's labelSelector/fieldSelector matches. Without it a
+// the objects a client's labelSelector/fieldSelector matches, and an object
+// that moves into or out of the selection is reported as ADDED or DELETED, as
+// a real apiserver does. Without it a
 // selective watch (`kubectl get pods -l app=x -w`, or any informer built with a
 // selector) would receive non-matching objects, polluting reflector caches and
 // firing spurious reconciles, which the reconcile engine amplifies.
@@ -445,6 +418,7 @@ func streamWatch[T any](
 	flusher.Flush()
 
 	enc := json.NewEncoder(w)
+	view := newWatchView(keep, initial)
 
 	if opts.expired != nil {
 		encodeWatchEvent(enc, flusher, nil, watchEvent{Type: EventError, Object: opts.expired})
@@ -491,10 +465,8 @@ func streamWatch[T any](
 				return
 			}
 
-			// Streamed objects are published as the same concrete type as
-			// initial; apply the same selector filter. A type mismatch (never
-			// expected) passes through rather than silently dropping.
-			if obj, ok := ev.Object.(T); ok && keep != nil && !keep(obj) {
+			ev, ok = view.apply(ev)
+			if !ok {
 				continue
 			}
 
@@ -505,6 +477,91 @@ func streamWatch[T any](
 			}
 		}
 	}
+}
+
+// watchView tracks the last matching state of each object a selective watcher
+// holds, so a change that moves an object across the selector boundary is
+// reported as the watcher sees it.
+type watchView[T any] struct {
+	keep func(T) bool
+	held map[string]T
+}
+
+// newWatchView seeds the view from the current snapshot. No history is kept,
+// so a resumed watch misses transitions that happened between its
+// resourceVersion and the subscribe.
+func newWatchView[T any](keep func(T) bool, initial []T) watchView[T] {
+	v := watchView[T]{keep: keep, held: map[string]T{}}
+
+	for i := range initial {
+		if key, ok := objectKey(&initial[i]); ok && keep != nil && keep(initial[i]) {
+			v.held[key] = initial[i]
+		}
+	}
+
+	return v
+}
+
+// apply rewrites ev for this watcher, returning false when it must not be sent.
+// Streamed objects are published as the same concrete type as initial; a type
+// mismatch (never expected) passes through rather than silently dropping.
+func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
+	obj, typed := ev.Object.(T)
+	if !typed || v.keep == nil {
+		return ev, true
+	}
+
+	key, _ := objectKey(&obj)
+	old, held := v.held[key]
+	match := v.keep(obj)
+
+	switch {
+	case ev.Type == EventDeleted:
+		delete(v.held, key)
+
+		return ev, held || match
+	case match:
+		v.held[key] = obj
+
+		if !held && ev.Type == EventModified {
+			ev.Type = EventAdded
+		}
+
+		return ev, true
+	case held:
+		delete(v.held, key)
+
+		return leftSelection(&old, &obj), true
+	default:
+		return ev, false
+	}
+}
+
+// leftSelection is the DELETED event for an object that stopped matching. As a
+// real apiserver does, it carries the last matching state at the resourceVersion
+// of the change. old is copied first: published objects are shared by watchers.
+func leftSelection[T any](old, cur *T) watchEvent {
+	ev := watchEvent{Type: EventDeleted, Object: *old}
+
+	src, ok := any(old).(runtime.Object)
+	if !ok {
+		return ev
+	}
+
+	out, ok := any(src.DeepCopyObject()).(*T)
+	now, meta := any(cur).(metav1.Object)
+
+	if !ok || !meta {
+		return ev
+	}
+
+	if obj, isObj := any(out).(metav1.Object); isObj {
+		obj.SetResourceVersion(now.GetResourceVersion())
+	}
+
+	ev.Object = *out
+
+	return ev
 }
 
 func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {

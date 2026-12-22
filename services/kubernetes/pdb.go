@@ -186,9 +186,15 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 	defer s.mu.Unlock()
 
 	key := pdbKey(route.Namespace, route.Name)
-	if _, ok := s.pdbs[key]; !ok {
+
+	pdb, ok := s.pdbs[key]
+	if !ok {
 		writeNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
 
+		return
+	}
+
+	if !checkPreconditions(w, r, "PodDisruptionBudget", pdb) {
 		return
 	}
 
@@ -224,7 +230,7 @@ func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespac
 		return items[i].Name < items[j].Name
 	})
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}

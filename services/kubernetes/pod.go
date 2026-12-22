@@ -8,7 +8,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // servePods dispatches /api/v1/{namespaces/{ns}/pods|pods} requests.
@@ -75,10 +74,8 @@ func (s *ClusterState) servePodCollection(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wPods, namespace, "v1", "Pod",
-		func() []corev1.Pod { return s.collectPodsLocked(namespace) },
-		func(p corev1.Pod) bool { return sel.Matches(labels.Set(p.Labels)) && podMatchesFields(&p, fields) })
+		func() []corev1.Pod { return s.collectPodsLocked(namespace) })
 }
 
 func (s *ClusterState) servePodItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -202,9 +199,9 @@ func (s *ClusterState) listPods(w http.ResponseWriter, r *http.Request, namespac
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := filterPods(s.collectPodsLocked(namespace), r)
+	items := s.collectPodsLocked(namespace)
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -220,9 +217,9 @@ func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Requ
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := filterPods(s.collectPodsLocked(""), r)
+	items := s.collectPodsLocked("")
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -232,53 +229,6 @@ func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Requ
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
 	})
-}
-
-// filterPods applies the request's labelSelector and the metadata.name /
-// status.phase fieldSelectors to a Pod list (kubectl get pods -l / --field-
-// selector). An empty/absent selector returns everything.
-func filterPods(pods []corev1.Pod, r *http.Request) []corev1.Pod {
-	sel, fields := parseListSelectors(r)
-
-	out := make([]corev1.Pod, 0, len(pods))
-
-	for i := range pods {
-		p := &pods[i]
-		if sel.Matches(labels.Set(p.Labels)) && podMatchesFields(p, fields) {
-			out = append(out, *p)
-		}
-	}
-
-	return out
-}
-
-func podMatchesFields(p *corev1.Pod, fields map[string]string) bool {
-	for k, v := range fields {
-		switch k {
-		case fieldMetadataName:
-			if p.Name != v {
-				return false
-			}
-		case fieldMetadataNamespace:
-			if p.Namespace != v {
-				return false
-			}
-		case fieldStatusPhase:
-			if string(p.Status.Phase) != v {
-				return false
-			}
-		case fieldSpecNodeName:
-			// Every reconciler-materialized Pod is scheduled to the single
-			// synthetic node, so this is a common and answerable selector.
-			if p.Spec.NodeName != v {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-
-	return true
 }
 
 func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
@@ -508,6 +458,10 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 	if !ok {
 		writeNotFound(w, "k8s api: pod not found: "+key)
 
+		return
+	}
+
+	if !checkPreconditions(w, r, "Pod", pod) {
 		return
 	}
 

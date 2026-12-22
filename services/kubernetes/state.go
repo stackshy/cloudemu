@@ -369,6 +369,15 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
+		eviction := route.Subresource == subresourceEviction
+
+		var ok bool
+		if r, ok = withDeleteOptions(w, r, eviction); !ok {
+			return
+		}
+	}
+
 	// Subresources (/status, /scale, …) are handled separately so the object
 	// handlers below never mis-parse them as a write against the parent.
 	// Registry-backed kinds serve their own subresources; typed kinds go
@@ -394,6 +403,12 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //
 //nolint:gocyclo // flat per-resource dispatch switch; one arm per typed kind.
 func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, route *Route) {
+	if s.isDeleteCollection(r, route) {
+		s.deleteCollection(w, r, route)
+
+		return
+	}
+
 	switch route.Resource {
 	case "namespaces":
 		s.serveNamespaces(w, r, route)
