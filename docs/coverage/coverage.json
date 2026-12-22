@@ -4158,6 +4158,39 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccessControl",
+        "doc": "AccessControl is an OPTIONAL AWS-only capability, discovered by type assertion, for RBAC users and groups.",
+        "operations": [
+          {
+            "name": "CreateUser"
+          },
+          {
+            "name": "CreateUserGroup"
+          },
+          {
+            "name": "DeleteUser"
+          },
+          {
+            "name": "DeleteUserGroup"
+          },
+          {
+            "name": "DescribeUserGroups"
+          },
+          {
+            "name": "DescribeUsers"
+          },
+          {
+            "name": "ModifyReplicationGroupUserGroups"
+          },
+          {
+            "name": "ModifyUser"
+          },
+          {
+            "name": "ModifyUserGroup"
+          }
+        ]
+      },
+      {
         "name": "AccessKeys",
         "doc": "AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure",
         "operations": [
@@ -4168,6 +4201,15 @@
           {
             "name": "RegenerateCacheKey",
             "doc": "RegenerateCacheKey rotates the requested key (\"Primary\" or \"Secondary\")"
+          }
+        ]
+      },
+      {
+        "name": "EventLog",
+        "doc": "EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.",
+        "operations": [
+          {
+            "name": "DescribeEvents"
           }
         ]
       },
@@ -4220,6 +4262,54 @@
           },
           {
             "name": "ModifyReplicationGroup"
+          }
+        ]
+      },
+      {
+        "name": "ServerlessCaches",
+        "doc": "ServerlessCaches is an OPTIONAL AWS-only capability, discovered by type assertion, for serverless caches.",
+        "operations": [
+          {
+            "name": "CopyServerlessCacheSnapshot"
+          },
+          {
+            "name": "CreateServerlessCache"
+          },
+          {
+            "name": "CreateServerlessCacheSnapshot"
+          },
+          {
+            "name": "DeleteServerlessCache"
+          },
+          {
+            "name": "DeleteServerlessCacheSnapshot"
+          },
+          {
+            "name": "DescribeServerlessCacheSnapshots"
+          },
+          {
+            "name": "DescribeServerlessCaches"
+          },
+          {
+            "name": "ExportServerlessCacheSnapshot"
+          },
+          {
+            "name": "ModifyServerlessCache"
+          }
+        ]
+      },
+      {
+        "name": "ShardManager",
+        "doc": "ShardManager is an OPTIONAL AWS-only capability, discovered by type assertion, for shards, replica scaling and failover.",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupShardConfiguration"
+          },
+          {
+            "name": "SetReplicaCount"
+          },
+          {
+            "name": "TestFailover"
           }
         ]
       },
