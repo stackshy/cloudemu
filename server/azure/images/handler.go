@@ -12,14 +12,21 @@ import (
 )
 
 const (
-	providerName    = "Microsoft.Compute"
-	resourceType    = "images"
-	armNameTag      = "cloudemu:azureImageName"
-	rgTag           = "cloudemu:azureRG"
-	subTag          = "cloudemu:azureSub" // the subscription a resource was created in
-	sourceVMTag     = "cloudemu:sourceVM"
-	osTypeTag       = "cloudemu:osType"
-	defaultLocation = "eastus"
+	imageStorageType   = "Standard_LRS"
+	osStateGeneralized = "Generalized"
+	providerName       = "Microsoft.Compute"
+	resourceType       = "images"
+	armNameTag         = "cloudemu:azureImageName"
+	rgTag              = "cloudemu:azureRG"
+	subTag             = "cloudemu:azureSub" // the subscription a resource was created in
+	sourceVMTag        = "cloudemu:sourceVM"
+	osTypeTag          = "cloudemu:osType"
+	snapshotSrcTag     = "cloudemu:sourceSnapshot"
+
+	// snapshotARMNameTag mirrors the constant in server/azure/snapshots so a
+	// source-snapshot ARM ID can be resolved to its stored snapshot.
+	snapshotARMNameTag = "cloudemu:azureSnapshotName"
+	defaultLocation    = "eastus"
 
 	// vmARMNameTag mirrors the constant in server/azure/virtualmachines so
 	// we can resolve a VM ARM ID to its driver-internal instance ID.
@@ -198,6 +205,10 @@ func (h *Handler) updateTags(w http.ResponseWriter, r *http.Request, rp azurearm
 		tagOr(img.Tags, sourceVMTag, ""), tagOr(img.Tags, osTypeTag, ""),
 	)
 
+	if src := tagOr(img.Tags, snapshotSrcTag, ""); src != "" {
+		tags[snapshotSrcTag] = src
+	}
+
 	updated, err := updater.UpdateImageTags(r.Context(), img.ID, tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -320,6 +331,10 @@ func (h *Handler) buildImageConfig(ctx context.Context, rp azurearm.ResourcePath
 func (h *Handler) diskImageConfig(ctx context.Context, rp azurearm.ResourcePath, req *imageRequest) (computedriver.ImageConfig, error) {
 	osDisk := osDiskOf(req.Properties.StorageProfile)
 
+	if osDisk != nil && osDisk.Snapshot != nil && osDisk.Snapshot.ID != "" {
+		return h.snapshotImageConfig(ctx, rp, req, osDisk)
+	}
+
 	diskID := managedDiskID(osDisk)
 	if diskID == "" {
 		return computedriver.ImageConfig{}, cerrors.New(cerrors.InvalidArgument,
@@ -339,6 +354,54 @@ func (h *Handler) diskImageConfig(ctx context.Context, rp azurearm.ResourcePath,
 		DiskSizeGB: diskSizeOr(vol.Size, osDisk.DiskSizeGB),
 		Tags:       mergeTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription, "", ""),
 	}, nil
+}
+
+// snapshotImageConfig builds the config for a managed image created from an OS
+// snapshot (storageProfile.osDisk.snapshot.id). The snapshot must exist; its
+// size is captured onto the image.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) snapshotImageConfig(
+	ctx context.Context, rp azurearm.ResourcePath, req *imageRequest, osDisk *imageRequestOSDisk,
+) (computedriver.ImageConfig, error) {
+	snap, err := h.resolveSourceSnapshot(ctx, osDisk.Snapshot.ID)
+	if err != nil {
+		return computedriver.ImageConfig{}, err
+	}
+
+	tags := mergeTags(req.Tags, rp.ResourceName, rp.ResourceGroup, rp.Subscription, "", "")
+	tags[snapshotSrcTag] = osDisk.Snapshot.ID
+
+	return computedriver.ImageConfig{
+		Name:       rp.ResourceName,
+		OSDiskID:   snap.ID,
+		OSType:     osTypeOr(osDisk.OSType),
+		OSState:    osStateOr(osDisk.OSState),
+		DiskSizeGB: diskSizeOr(snap.Size, osDisk.DiskSizeGB),
+		Tags:       tags,
+	}, nil
+}
+
+// resolveSourceSnapshot finds the stored snapshot a snapshot ARM ID names,
+// answering NotFound (as real Azure does for a missing source) when absent.
+func (h *Handler) resolveSourceSnapshot(ctx context.Context, snapshotID string) (*computedriver.SnapshotInfo, error) {
+	name := armSegment(snapshotID, "/snapshots/")
+	if name == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "storageProfile.osDisk.snapshot.id is malformed")
+	}
+
+	snaps, err := h.compute.DescribeSnapshots(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range snaps {
+		if tagOr(snaps[i].Tags, snapshotARMNameTag, "") == name {
+			return &snaps[i], nil
+		}
+	}
+
+	return nil, cerrors.Newf(cerrors.NotFound, "source snapshot %s not found", name)
 }
 
 // resolveSourceDisk finds the stored volume backing a source-disk ARM ID by its
@@ -413,7 +476,7 @@ func armSegment(id, segment string) string {
 // VM-capture default.
 func osStateOr(osState string) string {
 	if osState == "" {
-		return "Generalized"
+		return osStateGeneralized
 	}
 
 	return osState
@@ -501,21 +564,31 @@ func toImageResponse(img *computedriver.ImageInfo, rp azurearm.ResourcePath, loc
 // its captured managedDisk and disk size; a VM-captured image keeps its prior
 // tag-derived shape byte-for-byte.
 func osDiskResponse(img *computedriver.ImageInfo) *imageOSDisk {
+	if snap := tagOr(img.Tags, snapshotSrcTag, ""); snap != "" {
+		return &imageOSDisk{
+			OSType:             osTypeOr(img.OSType),
+			OSState:            osStateOr(img.OSState),
+			Snapshot:           &resourceRef{ID: snap},
+			DiskSizeGB:         img.DiskSizeGB,
+			StorageAccountType: imageStorageType,
+		}
+	}
+
 	if img.OSDiskID != "" {
 		return &imageOSDisk{
 			OSType:             osTypeOr(img.OSType),
 			OSState:            osStateOr(img.OSState),
 			ManagedDisk:        &resourceRef{ID: img.OSDiskID},
 			DiskSizeGB:         img.DiskSizeGB,
-			StorageAccountType: "Standard_LRS",
+			StorageAccountType: imageStorageType,
 		}
 	}
 
 	return &imageOSDisk{
 		OSType:             osTypeOr(tagOr(img.Tags, osTypeTag, "")),
-		OSState:            "Generalized",
+		OSState:            osStateGeneralized,
 		DiskSizeGB:         defaultOSDiskSizeGB,
-		StorageAccountType: "Standard_LRS",
+		StorageAccountType: imageStorageType,
 	}
 }
 
@@ -598,7 +671,7 @@ func stripInternalTags(in map[string]string) map[string]string {
 	out := make(map[string]string, len(in))
 
 	for k, v := range in {
-		if k == armNameTag || k == rgTag || k == subTag || k == sourceVMTag || k == osTypeTag {
+		if k == armNameTag || k == rgTag || k == subTag || k == sourceVMTag || k == osTypeTag || k == snapshotSrcTag {
 			continue
 		}
 

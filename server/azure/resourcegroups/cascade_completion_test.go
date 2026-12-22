@@ -272,11 +272,12 @@ func createSDKVMWithNICAndDisk(
 
 	poller, err := client.BeginCreateOrUpdate(ctx, rg, name, armcompute.VirtualMachine{
 		Location: to.Ptr("eastus"),
-		Properties: &armcompute.VirtualMachineProperties{
+		Properties: &armcompute.VirtualMachineProperties{OSProfile: &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+
 			HardwareProfile: &armcompute.HardwareProfile{
 				VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 			},
-			StorageProfile: &armcompute.StorageProfile{
+			StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")},
 				OSDisk: &armcompute.OSDisk{OSType: to.Ptr(armcompute.OperatingSystemTypesLinux)},
 				DataDisks: []*armcompute.DataDisk{{
 					Lun:          to.Ptr[int32](0),

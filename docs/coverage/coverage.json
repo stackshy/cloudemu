@@ -6023,6 +6023,24 @@
         ]
       },
       {
+        "name": "AzureSnapshotController",
+        "doc": "AzureSnapshotController is an optional Azure-only capability for the managed",
+        "operations": [
+          {
+            "name": "GrantSnapshotAccess",
+            "doc": "GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot."
+          },
+          {
+            "name": "RevokeSnapshotAccess",
+            "doc": "RevokeSnapshotAccess revokes any SAS previously granted on the snapshot."
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows"
+          }
+        ]
+      },
+      {
         "name": "AzureVMController",
         "doc": "AzureVMController is an optional Azure-only capability supporting the ARM",
         "operations": [
