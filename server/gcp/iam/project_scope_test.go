@@ -64,22 +64,22 @@ func TestRoleSameIDTwoProjects(t *testing.T) {
 func TestRoleDeleteUndeletePerProject(t *testing.T) {
 	svc := newSDKService(t)
 
-	createProjectRole(t, svc, "p-a", "r", "compute.disks.get")
-	createProjectRole(t, svc, "p-b", "r", "compute.disks.list")
+	createProjectRole(t, svc, "p-a", "rrr", "compute.disks.get")
+	createProjectRole(t, svc, "p-b", "rrr", "compute.disks.list")
 
-	if _, err := svc.Projects.Roles.Delete("projects/p-b/roles/r").Do(); err != nil {
+	if _, err := svc.Projects.Roles.Delete("projects/p-b/roles/rrr").Do(); err != nil {
 		t.Fatalf("delete p-b: %v", err)
 	}
 
-	if _, err := svc.Projects.Roles.Get("projects/p-a/roles/r").Do(); err != nil {
+	if _, err := svc.Projects.Roles.Get("projects/p-a/roles/rrr").Do(); err != nil {
 		t.Fatalf("p-a role after p-b delete: %v", err)
 	}
 
-	if _, err := svc.Projects.Roles.Delete("projects/p-a/roles/r").Do(); err != nil {
+	if _, err := svc.Projects.Roles.Delete("projects/p-a/roles/rrr").Do(); err != nil {
 		t.Fatalf("delete p-a: %v", err)
 	}
 
-	got, err := svc.Projects.Roles.Undelete("projects/p-b/roles/r", &iamv1.UndeleteRoleRequest{}).Do()
+	got, err := svc.Projects.Roles.Undelete("projects/p-b/roles/rrr", &iamv1.UndeleteRoleRequest{}).Do()
 	if err != nil {
 		t.Fatalf("undelete p-b: %v", err)
 	}
@@ -88,18 +88,18 @@ func TestRoleDeleteUndeletePerProject(t *testing.T) {
 		t.Fatalf("undeleted p-b role = %+v, want b.perm", got)
 	}
 
-	if _, err := svc.Projects.Roles.Get("projects/p-a/roles/r").Do(); !roleIsStatus(err, http.StatusNotFound) {
-		t.Fatalf("p-a role after p-b undelete: err = %v, want 404", err)
+	if gone, err := svc.Projects.Roles.Get("projects/p-a/roles/rrr").Do(); err != nil || !gone.Deleted {
+		t.Fatalf("p-a role after p-b undelete: err = %v, want it still deleted", err)
 	}
 }
 
 // TestRoleBindingResolvesInItsProject pins that a binding on
-// projects/p-b/roles/r grants p-b's permissions, not p-a's same-id role.
+// projects/p-b/roles/rrr grants p-b's permissions, not p-a's same-id role.
 func TestRoleBindingResolvesInItsProject(t *testing.T) {
 	svc := newSDKService(t)
 
-	createProjectRole(t, svc, "p-a", "r", "compute.disks.get")
-	createProjectRole(t, svc, "p-b", "r", "compute.disks.list")
+	createProjectRole(t, svc, "p-a", "rrr", "compute.disks.get")
+	createProjectRole(t, svc, "p-b", "rrr", "compute.disks.list")
 
 	sa, err := svc.Projects.ServiceAccounts.Create("projects/p-a", &iamv1.CreateServiceAccountRequest{
 		AccountId: "binder",
@@ -111,7 +111,7 @@ func TestRoleBindingResolvesInItsProject(t *testing.T) {
 	resource := "projects/p-a/serviceAccounts/" + sa.Email
 	if _, err := svc.Projects.ServiceAccounts.SetIamPolicy(resource, &iamv1.SetIamPolicyRequest{
 		Policy: &iamv1.Policy{Bindings: []*iamv1.Binding{{
-			Role: "projects/p-b/roles/r", Members: []string{"user:x@example.com"},
+			Role: "projects/p-b/roles/rrr", Members: []string{"user:x@example.com"},
 		}}},
 	}).Do(); err != nil {
 		t.Fatalf("setIamPolicy: %v", err)

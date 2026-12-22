@@ -9,14 +9,15 @@ import (
 	"encoding/pem"
 	"errors"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
 	rsaKeyBits = 2048
-	keyIDBytes = 20 // 40 hex characters, like a Google key id
+	// rsaLegacyKeyBits backs the KEY_ALG_RSA_1024 option the API still offers.
+	rsaLegacyKeyBits = 1024
+	keyIDBytes       = 20 // 40 hex characters, like a Google key id
 )
 
 var (
@@ -31,16 +32,6 @@ type Option func(*Handler)
 // Without it generateAccessToken answers 501.
 func WithTokenStore(s *oauth.Store) Option {
 	return func(h *Handler) { h.tokens = s }
-}
-
-// WithClock sets the clock that ages soft-deleted accounts and roles, so a
-// FakeClock makes the retention windows deterministic.
-func WithClock(c config.Clock) Option {
-	return func(h *Handler) {
-		if c != nil {
-			h.clock = c
-		}
-	}
 }
 
 var _ oauth.Directory = (*Handler)(nil)
@@ -84,12 +75,10 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, nil
 }
 
-// isDisabled reports whether the service account carries the disabled bit.
+// isDisabled reports whether the service account is disabled.
 func (h *Handler) isDisabled(email string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	return h.disabled[email]
+	s, ok := h.iam.(Store)
+	return ok && s.UserDisabled(email)
 }
 
 // publicKeyFromPEM returns the public half of a stored PKCS#8 RSA private key,
@@ -115,13 +104,13 @@ func publicKeyFromPEM(secret string) *rsa.PublicKey {
 
 // mintKey generates an RSA key and stores it in the driver as the service
 // account's key, returning the driver record and the PEM private key.
-func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessKeyInfo, string, error) {
+func (h *Handler) mintKey(ctx context.Context, email string, bits int) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
 	if !ok {
 		return nil, "", errNoKeyImporter
 	}
 
-	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
+	priv, err := rsa.GenerateKey(rand.Reader, bits)
 	if err != nil {
 		return nil, "", err
 	}

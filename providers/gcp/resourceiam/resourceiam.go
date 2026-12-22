@@ -113,6 +113,14 @@ func (m *Mock) Set(name string, p Policy, updateMask string) (Policy, error) {
 		return Policy{}, ErrAborted
 	}
 
+	// A caller that sends the etag but an old version would drop conditions it
+	// never saw (https://cloud.google.com/iam/docs/reference/rest/v1/Policy).
+	// Without an etag the overwrite is allowed.
+	if p.Etag != "" && version < conditionalVersion && hasCondition(cur.Bindings) {
+		return Policy{}, cerrors.New(cerrors.InvalidArgument,
+			"the existing policy has conditional bindings; set policy version 3 to change it")
+	}
+
 	next := Policy{Version: version, Bindings: cur.Bindings, AuditConfigs: cur.AuditConfigs}
 	fields := maskFields(updateMask)
 
@@ -181,6 +189,16 @@ func checkBindings(version int, in []Binding) ([]Binding, error) {
 	}
 
 	return out, nil
+}
+
+func hasCondition(bindings []Binding) bool {
+	for _, b := range bindings {
+		if b.Condition != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // maskFields returns the lowercased, underscore-free field names of mask, or

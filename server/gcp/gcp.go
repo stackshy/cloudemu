@@ -437,7 +437,8 @@ func New(d Drivers) *server.Server {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH.SetIAMStore(iamStore)
 		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 

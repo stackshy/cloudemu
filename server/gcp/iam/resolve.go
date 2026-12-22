@@ -2,41 +2,12 @@ package iam
 
 import (
 	"net/http"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 )
 
-const (
-	wildcardProject = "-"
-
-	// saRetention is how long a deleted service account stays undeletable.
-	saRetention = 30 * 24 * time.Hour
-	// roleRetention is how long a deleted custom role stays undeletable.
-	roleRetention = 7 * 24 * time.Hour
-)
-
-// now is the handler clock's current time.
-func (h *Handler) now() time.Time { return h.clock.Now() }
-
-// pruneLocked drops tombstones past their retention window, which keeps the
-// tombstone maps bounded. The caller must hold h.mu for writing.
-func (h *Handler) pruneLocked() {
-	now := h.now()
-
-	for k, t := range h.deletedSA {
-		if now.Sub(t.deletedAt) >= saRetention {
-			delete(h.deletedSA, k)
-		}
-	}
-
-	for k, t := range h.deletedRole {
-		if now.Sub(t.deletedAt) >= roleRetention {
-			delete(h.deletedRole, k)
-		}
-	}
-}
+const wildcardProject = "-"
 
 // invalidPermission returns the first permission no custom role may include,
 // or "" when all are valid.
@@ -50,12 +21,18 @@ func invalidPermission(perms []string) string {
 	return ""
 }
 
-// resolveAccountRequest resolves the owning project of the account a request
-// names. Collection calls, undelete (the account is gone) and
-// generateAccessToken (its own 403 rules) pass through unchanged.
+// resolveAccountRequest resolves the account a request names, by email or
+// uniqueId, and its owning project. Collection calls, undelete (the account is
+// gone) and generateAccessToken (its own 403 rules) pass through unchanged.
 func (h *Handler) resolveAccountRequest(w http.ResponseWriter, r *http.Request, rt *route) *http.Request {
 	if rt.name == "" || rt.verb == undeleteVerb || rt.verb == generateTokenVerb {
 		return r
+	}
+
+	if s, ok := h.iam.(Store); ok {
+		if email, found := s.UserByUniqueID(rt.name); found {
+			rt.name = email
+		}
 	}
 
 	return h.resolveAccountProject(w, r, rt)

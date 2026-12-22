@@ -191,7 +191,7 @@ func TestUndeleteKeepsTombstoneWhenRestoreFails(t *testing.T) {
 
 func TestUndeleteWindowExpiresAfterRetention(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, Clock: clock}))
 
 	t.Cleanup(ts.Close)
