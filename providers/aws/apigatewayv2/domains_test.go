@@ -219,3 +219,23 @@ func TestDomainNameTags(t *testing.T) {
 		t.Fatalf("tags = %v", got.Tags)
 	}
 }
+
+func TestReservedDomainNamesRejected(t *testing.T) {
+	m := newMock(t)
+	cfg := []driver.DomainNameConfiguration{{CertificateARN: testCert}}
+
+	for _, name := range []string{
+		"*.amazonaws.com", "amazonaws.com", "api.execute-api.us-east-1.amazonaws.com", "x.amazonaws.com.cn",
+		"foo.api.aws", "localhost", "*.localhost", "*.s3.localhost", "b.s3.localhost.localstack.cloud",
+	} {
+		if _, err := m.CreateDomainName(ctx(), &driver.CreateDomainNameInput{DomainName: name, Configurations: cfg}); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("%s = %v, want InvalidArgument", name, err)
+		}
+	}
+
+	for _, name := range []string{"api.example.com", "*.example.com", "notamazonaws.com", "localhost.example.com"} {
+		if _, err := m.CreateDomainName(ctx(), &driver.CreateDomainNameInput{DomainName: name, Configurations: cfg}); err != nil {
+			t.Errorf("%s rejected: %v", name, err)
+		}
+	}
+}

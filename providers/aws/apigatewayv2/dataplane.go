@@ -206,7 +206,14 @@ func (m *Mock) serve(ctx context.Context, in *driver.InvokeInput, t *target) *dr
 		return resp
 	}
 
-	if t.integration == nil || t.integration.IntegrationType != driver.IntegrationAWSProxy || t.integration.IntegrationSubtype != "" {
+	if t.integration != nil && t.integration.IntegrationSubtype != "" {
+		resp := messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		resp.Headers[headerUnsupported] = []string{"integration subtype " + t.integration.IntegrationSubtype}
+
+		return resp
+	}
+
+	if t.integration == nil || t.integration.IntegrationType != driver.IntegrationAWSProxy {
 		return messageResponse(http.StatusInternalServerError, "Internal Server Error")
 	}
 

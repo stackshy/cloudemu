@@ -20,6 +20,7 @@ import (
 const (
 	headerContentType = "Content-Type"
 	headerLambdaStub  = "X-Cloudemu-Lambda-Stub"
+	headerUnsupported = "X-Cloudemu-Unsupported"
 	contentTypeJSON   = "application/json"
 )
 

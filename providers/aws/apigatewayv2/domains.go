@@ -39,6 +39,27 @@ var (
 	mappingKeyRe = regexp.MustCompile(`^[A-Za-z0-9$\-_.+!*'(),/]*$`)
 )
 
+// reservedDomainSuffixes are the domains whose hosts belong to AWS service
+// endpoints (S3 virtual-host, execute-api, Lambda URLs, ECR registries and the
+// like) or to the emulator's own local endpoints. AWS issues no certificate for
+// them, and a custom domain there would swallow those services' traffic.
+//
+//nolint:gochecknoglobals // read-only lookup table
+var reservedDomainSuffixes = []string{"amazonaws.com", "amazonaws.com.cn", "api.aws", "localhost", "localhost.localstack.cloud"}
+
+// reservedDomain reports whether name is, or is under, a reserved suffix.
+func reservedDomain(name string) bool {
+	host := strings.TrimPrefix(name, "*.")
+
+	for _, suf := range reservedDomainSuffixes {
+		if host == suf || strings.HasSuffix(host, "."+suf) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // domainRecord is a custom domain with its API mappings.
 type domainRecord struct {
 	Domain   driver.DomainName             `json:"domain"`
@@ -74,6 +95,10 @@ func copyDomainRecord(r *domainRecord) *domainRecord {
 func (m *Mock) CreateDomainName(_ context.Context, in *driver.CreateDomainNameInput) (*driver.DomainName, error) {
 	if len(in.DomainName) > maxDomainLen || !domainNameRe.MatchString(in.DomainName) {
 		return nil, badRequest("Invalid domain name: %s", in.DomainName)
+	}
+
+	if reservedDomain(in.DomainName) {
+		return nil, badRequest("Domain name %s is reserved for AWS service endpoints; use a domain you own", in.DomainName)
 	}
 
 	cfgs, err := m.normalizeConfigs(in.Configurations)

@@ -352,3 +352,27 @@ func TestReimportIsAtomicForReaders(t *testing.T) {
 	default:
 	}
 }
+
+func TestSubtypeIntegrationIsNotEmulated(t *testing.T) {
+	e := newDP(t, "1.0")
+	e.stage("$default", nil)
+
+	ig, err := e.m.CreateIntegration(ctx(), e.api.APIID, &driver.CreateIntegrationInput{
+		IntegrationType: driver.IntegrationAWSProxy, IntegrationSubtype: "EventBridge-PutEvents", PayloadFormatVersion: "1.0",
+		CredentialsArn: "arn:aws:iam::000000000000:role/r", RequestParameters: map[string]string{"Source": "s"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := e.m.CreateRoute(ctx(), e.api.APIID, &driver.CreateRouteInput{RouteKey: "POST /ev", Target: "integrations/" + ig.IntegrationID}); err != nil {
+		t.Fatal(err)
+	}
+
+	out := e.do("POST", "/ev", nil)
+	wantStatus(t, out, 500, `{"message":"Internal Server Error"}`)
+
+	if got := hdr(out, "X-Cloudemu-Unsupported"); got != "integration subtype EventBridge-PutEvents" {
+		t.Fatalf("unsupported header = %q", got)
+	}
+}
