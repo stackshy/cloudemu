@@ -180,6 +180,9 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	var in patchServiceAccountRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -475,6 +478,9 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	var in role
 	if !decodeJSONBody(w, r, &in) {
 		return

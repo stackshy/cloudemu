@@ -69,6 +69,11 @@ type Handler struct {
 	tokens *oauth.Store
 	clock  config.Clock
 
+	// replaceMu serializes the read-modify-write updates that replace a stored
+	// account or role (delete then create), so concurrent PATCHes neither 404
+	// in the gap nor lose a revision bump.
+	replaceMu sync.Mutex
+
 	mu            sync.RWMutex
 	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
 	policyVersion map[string]int          // SA email -> monotonic policy etag version

@@ -84,3 +84,20 @@ func compare(a, b string) int {
 
 	return 0
 }
+
+// TestValidAcceptsRealPermissionsAcrossServices: real custom-role permissions
+// from services the role catalog doesn't cover are still accepted.
+func TestValidAcceptsRealPermissionsAcrossServices(t *testing.T) {
+	for _, p := range []string{
+		"certificatemanager.certs.get", "vpcaccess.connectors.get", "cloudscheduler.jobs.create",
+		"datafusion.instances.get", "healthcare.datasets.get", "notebooks.instances.get",
+		"cloudasset.assets.searchAllResources", "networkmanagement.connectivitytests.get",
+		"securitycenter.findings.list", "privateca.certificates.create", "firebaserules.rulesets.get",
+		"dlp.inspectTemplates.get", "servicenetworking.services.addSubnetwork", "speech.recognizers.list",
+		"cloudtranslate.glossaries.get", "file.instances.get", "osconfig.patchJobs.exec",
+	} {
+		if !Valid(p) {
+			t.Errorf("Valid(%q) = false, want true", p)
+		}
+	}
+}

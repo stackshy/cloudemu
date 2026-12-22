@@ -5,11 +5,34 @@ import (
 	"strings"
 )
 
-// serviceNames are the permission service prefixes custom roles may use.
-const serviceNames = `accessapproval aiplatform alloydb apigateway appengine artifactregistry bigquery bigtable billing
-cloudbuild clouddeploy cloudfunctions cloudkms cloudsql cloudtasks cloudtrace composer compute container dataflow
-dataproc datastore dns eventarc firebase iam iap logging memcache monitoring networkservices orgpolicy pubsub redis
-resourcemanager run secretmanager servicemanagement serviceusage source spanner storage workflows`
+// serviceNames are the service prefixes of Google Cloud IAM permissions. A
+// permission outside the role catalog is valid when its service is one of these.
+const serviceNames = `accessapproval accesscontextmanager actions advisorynotifications aiplatform alloydb analyticshub apigateway
+apigee apigeeconnect apikeys appengine apphub artifactregistry assuredworkloads automl backupdr
+baremetalsolution batch beyondcorp bigquery bigquerymigration bigtable billing binaryauthorization
+blockchainnodeengine certificatemanager chat chronicle cloudasset cloudbuild cloudcommerceconsumerprocurement
+cloudconfig clouddebugger clouddeploy cloudfunctions cloudiot cloudjobdiscovery cloudkms cloudmessaging
+cloudnotifications cloudprivatecatalog cloudprofiler cloudquotas cloudscheduler cloudsecurityscanner cloudsql
+cloudsupport cloudtasks cloudtestservice cloudtrace cloudtranslate composer compute connectors
+consumerprocurement contactcenteraiplatform contactcenterinsights container containeranalysis
+containerregistry contentwarehouse datacatalog dataconnectors dataflow dataform datafusion datalabeling
+datalineage datamigration datapipelines dataplex dataproc dataprocessing datastore datastream
+deploymentmanager developerconnect dialogflow discoveryengine dlp dns documentai domains earthengine
+edgecontainer edgenetwork endpoints errorreporting essentialcontacts eventarc file firebase firebaseabt
+firebaseappcheck firebaseappdistro firebaseauth firebasecrashlytics firebasedatabase firebasedynamiclinks
+firebaseextensions firebasehosting firebaseinappmessaging firebaseml firebasenotifications firebaseperformance
+firebasepredictions firebaserules firebasestorage firestore gkebackup gkehub gkemulticloud gkeonprem
+healthcare iam iap identityplatform identitytoolkit ids integrations issuerswitch krmapihosting lifesciences
+livestream logging looker managedidentities managedkafka manufacturingdataengine marketplacesolutions
+mediaasset memcache memorystore metastore migrationcenter ml monitoring netapp networkconnectivity
+networkmanagement networksecurity networkservices notebooks ondemandscanning opsconfigmonitoring orgpolicy
+osconfig oslogin parallelstore policyanalyzer policysimulator privateca privilegedaccessmanager
+progressiveprofiling publicca pubsub pubsublite recaptchaenterprise recommender redis remotebuildexecution
+resourcemanager resourcesettings retail run runtimeconfig securedlandingzone securesourcemanager
+securitycenter securitycentermanagement servicebroker serviceconsumermanagement servicedirectory
+servicemanagement servicenetworking serviceusage source spanner speech storage storageinsights storagetransfer
+stream subscribewithgoogle tpu trafficdirector transcoder translationhub videostitcher visionai vmmigration
+vmwareengine vpcaccess websecurityscanner workflows workloadcertificate workstations`
 
 type rawRole struct {
 	name, title, description, perms string
