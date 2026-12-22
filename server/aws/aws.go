@@ -743,6 +743,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		srv.Register(rds.New(d.RDS))
 	}
 
+	// ElastiCache is another AWS query-protocol handler; register before the
+	// IAM and EC2 handlers. Its own actions are disjoint from theirs, and the
+	// verbs it shares (CreateUser/DeleteUser with IAM, snapshots with EC2) are
+	// claimed only for requests signed for elasticache, so no shadowing occurs.
+	if d.ElastiCache != nil {
+		srv.Register(elasticache.New(d.ElastiCache))
+	}
+
 	// IAM also speaks AWS query-protocol; its action set is disjoint from
 	// RDS, Redshift, and EC2. Registered before EC2 for the same reason.
 	if d.IAM != nil {
@@ -1138,14 +1146,6 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// the EC2 handler doesn't claim ELBv2 form bodies first.
 	if d.ELB != nil {
 		srv.Register(elbv2.New(d.ELB))
-	}
-
-	// ElastiCache is another AWS query-protocol handler; register before the
-	// EC2 catch-all. Its action set (CreateCacheCluster, DescribeCacheClusters,
-	// DeleteCacheCluster) is disjoint from RDS, Redshift, IAM, and EC2, so no
-	// shadowing occurs.
-	if d.ElastiCache != nil {
-		srv.Register(elasticache.New(d.ElastiCache))
 	}
 
 	// MemoryDB speaks AWS JSON 1.1 and matches on the "AmazonMemoryDB." target

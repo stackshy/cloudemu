@@ -58,6 +58,12 @@ func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	snaps, marker, err := pageOf(r.Form, snaps)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]snapshotXML, 0, len(snaps))
 	for i := range snaps {
 		out = append(out, toSnapshotXML(&snaps[i]))
@@ -65,7 +71,7 @@ func (h *Handler) describeSnapshots(w http.ResponseWriter, r *http.Request) {
 
 	awsquery.WriteXMLResponse(w, describeSnapshotsResponse{
 		Xmlns:    Namespace,
-		Result:   describeSnapshotsResult{Snapshots: snapshotsListXML{Snapshot: out}},
+		Result:   describeSnapshotsResult{Marker: marker, Snapshots: snapshotsListXML{Snapshot: out}},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

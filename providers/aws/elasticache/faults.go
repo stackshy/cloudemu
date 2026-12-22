@@ -25,6 +25,29 @@ const (
 	FaultInvalidParameterCombination      = "InvalidParameterCombination"
 	FaultSnapshotAlreadyExists            = "SnapshotAlreadyExistsFault"
 	FaultSnapshotFeatureNotSupported      = "SnapshotFeatureNotSupportedFault"
+	FaultInvalidParameterValue            = "InvalidParameterValue"
+	FaultNodeGroupsQuotaExceeded          = "NodeGroupsPerReplicationGroupQuotaExceeded"
+	FaultNodeQuotaForClusterExceeded      = "NodeQuotaForClusterExceeded"
+	FaultNodeGroupNotFound                = "NodeGroupNotFoundFault"
+	FaultNoOperation                      = "NoOperationFault"
+	FaultAPICallRateExceeded              = "APICallRateForCustomerExceeded"
+	FaultUserNotFound                     = "UserNotFound"
+	FaultUserAlreadyExists                = "UserAlreadyExists"
+	FaultUserQuotaExceeded                = "UserQuotaExceeded"
+	FaultInvalidUserState                 = "InvalidUserState"
+	FaultDuplicateUserName                = "DuplicateUserName"
+	FaultDefaultUserRequired              = "DefaultUserRequired"
+	FaultDefaultUserAssociated            = "DefaultUserAssociatedToUserGroup"
+	FaultUserGroupNotFound                = "UserGroupNotFound"
+	FaultUserGroupAlreadyExists           = "UserGroupAlreadyExists"
+	FaultUserGroupQuotaExceeded           = "UserGroupQuotaExceeded"
+	FaultInvalidUserGroupState            = "InvalidUserGroupState"
+	FaultServerlessCacheNotFound          = "ServerlessCacheNotFoundFault"
+	FaultServerlessCacheAlreadyExists     = "ServerlessCacheAlreadyExistsFault"
+	FaultInvalidServerlessCacheState      = "InvalidServerlessCacheStateFault"
+	FaultServerlessSnapshotNotFound       = "ServerlessCacheSnapshotNotFoundFault"
+	FaultServerlessSnapshotAlreadyExists  = "ServerlessCacheSnapshotAlreadyExistsFault"
+	FaultInvalidServerlessSnapshotState   = "InvalidServerlessCacheSnapshotStateFault"
 )
 
 // Fault is an ElastiCache error that carries its AWS wire fault code apart from
@@ -94,4 +117,10 @@ func snapshotNotFound(name string) *Fault {
 
 func snapshotAlreadyExists(name string) *Fault {
 	return newFault(cerrors.AlreadyExists, FaultSnapshotAlreadyExists, "snapshot %q already exists", name)
+}
+
+// NewFault builds a typed ElastiCache fault for the wire layer, whose request
+// validation reports the same wire codes the provider does.
+func NewFault(kind cerrors.Code, code, format string, args ...any) *Fault {
+	return newFault(kind, code, format, args...)
 }
