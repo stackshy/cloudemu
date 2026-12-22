@@ -33,6 +33,12 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", jobName)
 	}
 
+	if err := checkEtag(opts.Etag, job.Etag); err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
 	containers, err := applyOverrides(job.Containers, &opts)
 	if err != nil {
 		m.mu.Unlock()
@@ -70,12 +76,13 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	}
 
 	job.ExecutionCount++
+	maxRetries := job.MaxRetries
 
 	m.mu.Unlock()
 
 	// Run outside the lock: an engine-backed run blocks until the containers
 	// exit (RunToCompletion), and must not hold the store mutex meanwhile.
-	m.runExecution(ctx, exec, containers)
+	m.runExecution(ctx, exec, containers, maxRetries)
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
@@ -100,7 +107,9 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 // TaskCount tasks per execution; each task is a real, independent container run
 // (with the per-task CLOUD_RUN_TASK_* env the real service injects), and the
 // execution's counts aggregate the observed per-task outcomes.
-func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, containers []driver.Container) {
+func (m *Mock) runExecution(
+	ctx context.Context, exec *driver.Execution, containers []driver.Container, maxRetries int,
+) {
 	if m.opts.ContainerEngine == nil {
 		markSynthetic(exec)
 
@@ -124,7 +133,7 @@ func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, contain
 	failMsg := ""
 
 	for idx := 0; idx < count; idx++ {
-		task, msg := m.runTask(ctx, exec, containers, idx)
+		task, msg := m.runTaskWithRetries(ctx, exec, containers, idx, maxRetries)
 		tasks = append(tasks, task)
 
 		if task.State == taskSucceeded {
@@ -137,14 +146,34 @@ func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, contain
 	aggregateExecution(exec, tasks, succeeded, failMsg)
 }
 
+// runTaskWithRetries re-runs a failed task up to maxRetries times, recording
+// how many retries it took, as Cloud Run does.
+func (m *Mock) runTaskWithRetries(
+	ctx context.Context, exec *driver.Execution, containers []driver.Container, taskIndex, maxRetries int,
+) (task driver.Task, failMsg string) {
+	for attempt := 0; ; attempt++ {
+		task, failMsg = m.runTask(ctx, exec, containers, taskIndex, attempt)
+		task.Retried = attempt
+
+		if task.State == taskSucceeded || attempt >= maxRetries || ctx.Err() != nil {
+			return task, failMsg
+		}
+	}
+}
+
 // runTask runs one task's containers to completion and returns its outcome and,
 // on failure, a message describing why. taskIndex/taskCount are injected into the
 // containers' environment as CLOUD_RUN_TASK_INDEX/CLOUD_RUN_TASK_COUNT.
 func (m *Mock) runTask(
-	ctx context.Context, exec *driver.Execution, containers []driver.Container, taskIndex int,
+	ctx context.Context, exec *driver.Execution, containers []driver.Container, taskIndex, attempt int,
 ) (task driver.Task, failMsg string) {
+	runName := exec.Name + "-" + strconv.Itoa(taskIndex)
+	if attempt > 0 {
+		runName += "-retry" + strconv.Itoa(attempt)
+	}
+
 	spec := config.ContainerRunSpec{
-		Name:            exec.Name + "-" + strconv.Itoa(taskIndex),
+		Name:            runName,
 		Containers:      engineContainers(containers, taskIndex, exec.TaskCount),
 		RunToCompletion: true,
 	}
