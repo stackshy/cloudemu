@@ -90,20 +90,9 @@ func cloneNetworks(in []driver.VisibilityNetwork) []driver.VisibilityNetwork {
 	return append([]driver.VisibilityNetwork(nil), in...)
 }
 
-// mergeDNSSEC, mergeNetworks, mergeForwarding, mergePeering and mergeLogging
-// keep the stored value when an update omits the field (nil). A non-nil but
-// empty value clears it.
-func mergeDNSSEC(existing, incoming *driver.DNSSECConfig) *driver.DNSSECConfig {
-	switch {
-	case incoming == nil:
-		return existing
-	case incoming.State == "" && incoming.NonExistence == "" && len(incoming.DefaultKeySpecs) == 0:
-		return nil
-	default:
-		return cloneDNSSEC(incoming)
-	}
-}
-
+// mergeNetworks, mergeForwarding, mergePeering and mergeLogging keep the stored
+// value when an update omits the field (nil). A non-nil but empty value clears
+// it.
 func mergeNetworks(existing, incoming []driver.VisibilityNetwork) []driver.VisibilityNetwork {
 	if incoming == nil {
 		return existing
@@ -269,20 +258,22 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 			continue
 		}
 
-		if err := checkDNSSECUpdate(z.DNSSECConfig, cfg.DNSSECConfig); err != nil {
+		dnssec := mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		if err := checkDNSSECUpdate(z.DNSSECConfig, dnssec); err != nil {
 			return nil, err
 		}
 
 		if cfg.Tags != nil {
 			z.Tags = maps.Clone(cfg.Tags)
 		}
+
 		if !cfg.Scope.IsZero() {
 			z.Scope = cfg.Scope
 		}
 
 		// Preserve the GCP-only zone config across a patch that omits it; a patch
 		// that carries it replaces the stored value.
-		z.DNSSECConfig = mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		z.DNSSECConfig = dnssec
 		z.VisibilityNetworks = mergeNetworks(z.VisibilityNetworks, cfg.VisibilityNetworks)
 
 		z.ForwardingConfig = mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)

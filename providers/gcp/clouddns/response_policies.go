@@ -39,26 +39,19 @@ func validateResponsePolicy(p *driver.GCPResponsePolicy) error {
 }
 
 // CreateResponsePolicy creates a response policy.
+//
+//nolint:dupl // policies and response policies are parallel resource kinds with the same shape
 func (m *Mock) CreateResponsePolicy(_ context.Context, project string, p *driver.GCPResponsePolicy) (*driver.GCPResponsePolicy, error) {
 	if err := validateResponsePolicy(p); err != nil {
 		return nil, err
 	}
 
-	m.extMu.Lock()
-	defer m.extMu.Unlock()
-
-	key := scopedKey(project, p.Name)
-	if !m.responsePolicies.Has(key) {
-		if err := m.checkResponsePolicyNetworks(key, p.Networks); err != nil {
-			return nil, err
-		}
-	}
-
 	stored := cloneResponsePolicy(p)
 	stored.ID = numericID(idgen.GenerateID("rpolicy-"))
+	spec := boundResource{key: scopedKey(project, p.Name), entity: "entity.responsePolicy", name: p.Name, networks: p.Networks}
 
-	if !m.responsePolicies.SetIfAbsent(key, *stored) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "The resource 'entity.responsePolicy' named '%s' already exists", p.Name)
+	if err := insertBound(&m.extMu, m.responsePolicies, stored, spec, m.checkResponsePolicyNetworks); err != nil {
+		return nil, err
 	}
 
 	return cloneResponsePolicy(stored), nil

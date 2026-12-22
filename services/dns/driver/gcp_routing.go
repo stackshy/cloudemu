@@ -18,7 +18,7 @@ type WRRPolicy struct {
 
 // WRRItem is one weighted answer set.
 type WRRItem struct {
-	Weight               float64               `json:"weight,omitempty"`
+	Weight               float64               `json:"weight"`
 	Rrdatas              []string              `json:"rrdatas,omitempty"`
 	HealthCheckedTargets *HealthCheckedTargets `json:"healthCheckedTargets,omitempty"`
 }
@@ -26,7 +26,7 @@ type WRRItem struct {
 // GeoPolicy answers by the location of the querying user.
 type GeoPolicy struct {
 	Items         []GeoItem `json:"items,omitempty"`
-	EnableFencing bool      `json:"enableFencing,omitempty"`
+	EnableFencing bool      `json:"enableFencing"`
 }
 
 // GeoItem is the answer set of one location (a Google Cloud region).
@@ -41,7 +41,7 @@ type GeoItem struct {
 type PrimaryBackupPolicy struct {
 	PrimaryTargets   *HealthCheckedTargets `json:"primaryTargets,omitempty"`
 	BackupGeoTargets *GeoPolicy            `json:"backupGeoTargets,omitempty"`
-	TrickleTraffic   float64               `json:"trickleTraffic,omitempty"`
+	TrickleTraffic   float64               `json:"trickleTraffic"`
 }
 
 // HealthCheckedTargets are the health checked endpoints of a routing item.

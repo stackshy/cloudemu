@@ -60,6 +60,10 @@ type ZoneOperation struct {
 	NewZone   *ZoneInfo
 }
 
+// GCPDNSNameTag is the zone tag the GCP wire layer keeps a zone's dnsName
+// under. Snapshots taken before ZoneInfo.DNSName only have the tag.
+const GCPDNSNameTag = "cloudemu:gcpDnsName"
+
 // GCPChange is one applied Cloud DNS change (changes.create): record sets added
 // and deleted together.
 type GCPChange struct {
@@ -120,6 +124,10 @@ type GCPExtras interface {
 	// ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata
 	// syntax, routing policy) without storing anything.
 	ValidateRecordSet(config *RecordConfig) error
+	// ApplyChange deletes and then adds record sets as one unit: every
+	// addition is validated before anything is mutated, so a failed change
+	// leaves the zone as it was.
+	ApplyChange(ctx context.Context, zoneID string, deletions []RecordInfo, additions []RecordConfig) error
 
 	// AppendChange appends a change to the zone's log and assigns its id, the
 	// index in that log starting at "0".

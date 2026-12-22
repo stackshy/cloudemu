@@ -64,3 +64,68 @@ func cloneRecords(in []driver.RecordInfo) []driver.RecordInfo {
 
 	return out
 }
+
+// ApplyChange deletes and then adds record sets. Every step that can fail is
+// checked first, so a rejected change mutates nothing.
+func (m *Mock) ApplyChange(
+	ctx context.Context, zoneID string, deletions []driver.RecordInfo, additions []driver.RecordConfig,
+) error {
+	m.extMu.Lock()
+	defer m.extMu.Unlock()
+
+	if err := m.checkChange(ctx, zoneID, deletions, additions); err != nil {
+		return err
+	}
+
+	for i := range deletions {
+		if err := m.DeleteRecord(ctx, zoneID, deletions[i].Name, deletions[i].Type); err != nil {
+			return err
+		}
+	}
+
+	for i := range additions {
+		if _, err := m.CreateRecord(ctx, additions[i]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (m *Mock) checkChange(
+	ctx context.Context, zoneID string, deletions []driver.RecordInfo, additions []driver.RecordConfig,
+) error {
+	if !m.zones.Has(zoneID) {
+		return cerrors.Newf(cerrors.NotFound, "managed zone %q not found", zoneID)
+	}
+
+	deleted := make(map[string]bool, len(deletions))
+
+	for i := range deletions {
+		key := recordKey(zoneID, deletions[i].Name, deletions[i].Type, "")
+		if _, err := m.GetRecord(ctx, zoneID, deletions[i].Name, deletions[i].Type); err != nil || deleted[key] {
+			return cerrors.Newf(cerrors.NotFound, "resource record set %q of type %q not found in zone %q",
+				deletions[i].Name, deletions[i].Type, zoneID)
+		}
+
+		deleted[key] = true
+	}
+
+	added := make(map[string]bool, len(additions))
+
+	for i := range additions {
+		a := &additions[i]
+		if err := m.ValidateRecordSet(a); err != nil {
+			return err
+		}
+
+		key := recordKey(zoneID, a.Name, a.Type, a.SetID)
+		if added[key] || (m.records.Has(key) && !deleted[key]) {
+			return cerrors.Newf(cerrors.AlreadyExists, "resource record set %q already exists in zone %q", a.Name, zoneID)
+		}
+
+		added[key] = true
+	}
+
+	return nil
+}

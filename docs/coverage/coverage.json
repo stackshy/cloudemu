@@ -8364,6 +8364,10 @@
             "doc": "AppendChange appends a change to the zone's log and assigns its id, the"
           },
           {
+            "name": "ApplyChange",
+            "doc": "ApplyChange deletes and then adds record sets as one unit: every"
+          },
+          {
             "name": "CreatePolicy"
           },
           {

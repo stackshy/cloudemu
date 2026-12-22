@@ -103,6 +103,27 @@ func (h *Handler) getRRSet(w http.ResponseWriter, r *http.Request, rt *route) {
 	}
 }
 
+// patchedRRSet overlays a patch onto a record set. Static rrdatas and a routing
+// policy replace each other.
+func patchedRRSet(old *resourceRecordSetJSON, req *rrsetPatchJSON) resourceRecordSetJSON {
+	next := *old
+
+	if req.TTL != nil {
+		next.TTL = *req.TTL
+	}
+
+	if len(req.Rrdatas) > 0 {
+		next.Rrdatas, next.RoutingPolicy = req.Rrdatas, nil
+	}
+
+	if req.RoutingPolicy != nil {
+		req.RoutingPolicy.DropEmptyTargets()
+		next.RoutingPolicy, next.Rrdatas = req.RoutingPolicy, nil
+	}
+
+	return next
+}
+
 func (h *Handler) patchRRSet(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req rrsetPatchJSON
 	if !gcprest.DecodeJSON(w, r, &req) {
@@ -121,22 +142,7 @@ func (h *Handler) patchRRSet(w http.ResponseWriter, r *http.Request, rt *route) 
 	}
 
 	old := toRecordSetJSON(rec)
-	next := old
-
-	if req.TTL != nil {
-		next.TTL = *req.TTL
-	}
-
-	// Static rrdatas and a routing policy replace each other.
-	if len(req.Rrdatas) > 0 {
-		next.Rrdatas, next.RoutingPolicy = req.Rrdatas, nil
-	}
-
-	if req.RoutingPolicy != nil {
-		req.RoutingPolicy.DropEmptyTargets()
-
-		next.RoutingPolicy, next.Rrdatas = req.RoutingPolicy, nil
-	}
+	next := patchedRRSet(&old, &req)
 
 	// A patch that changes nothing returns the record as is, without a change.
 	if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) && sameRouting(next.RoutingPolicy, old.RoutingPolicy) {

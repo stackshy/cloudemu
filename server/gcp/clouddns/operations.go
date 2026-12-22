@@ -2,10 +2,12 @@ package clouddns
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -153,6 +155,11 @@ func forwardingError(fwd *dnsdriver.ForwardingConfig) string {
 	return ""
 }
 
+const (
+	dnssecStateOff = "off"
+	dnssecNSEC3    = "nsec3"
+)
+
 // maxZoneNameLength is Cloud DNS's managed-zone name length cap.
 const maxZoneNameLength = 63
 
@@ -160,25 +167,21 @@ const maxZoneNameLength = 63
 // grammar [a-z]([-a-z0-9]*[a-z0-9])?: a lowercase-letter start, lowercase
 // alphanumeric or hyphen body, no trailing hyphen, and at most 63 characters.
 func isValidZoneName(name string) bool {
-	if name == "" || len(name) > maxZoneNameLength || name[0] < 'a' || name[0] > 'z' {
+	if name == "" || len(name) > maxZoneNameLength || !isLowerLetter(name[0]) || name[len(name)-1] == '-' {
 		return false
 	}
 
 	for i := 1; i < len(name); i++ {
 		c := name[i]
-
-		isLower := c >= 'a' && c <= 'z'
-		isDigit := c >= '0' && c <= '9'
-
-		if !isLower && !isDigit && c != '-' {
+		if !isLowerLetter(c) && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}
 
-	last := name[len(name)-1]
-
-	return last != '-'
+	return true
 }
+
+func isLowerLetter(c byte) bool { return c >= 'a' && c <= 'z' }
 
 // seedApexRecords creates the SOA and NS record sets Cloud DNS auto-provisions
 // at a new zone's apex, so rrsets.list on a fresh zone returns them (2 records)
@@ -339,7 +342,31 @@ func zoneUpdateConfig(info *dnsdriver.ZoneInfo, req *managedZoneJSON, raw map[st
 
 	clearNamed(&cfg, named)
 
+	if replace {
+		completeDNSSEC(cfg.DNSSECConfig, req.DnssecConfig != nil)
+	}
+
 	return cfg
+}
+
+// completeDNSSEC fills the defaults into the sub-fields an update body left out,
+// so update replaces the stored config instead of merging into it.
+func completeDNSSEC(c *dnsdriver.DNSSECConfig, provided bool) {
+	if !provided {
+		return
+	}
+
+	if c.State == "" {
+		c.State = dnssecStateOff
+	}
+
+	if c.NonExistence == "" {
+		c.NonExistence = dnssecNSEC3
+	}
+
+	if c.DefaultKeySpecs == nil {
+		c.DefaultKeySpecs = []dnsdriver.DNSKeySpec{}
+	}
 }
 
 // clearNamed marks every named config the body left empty as cleared, which
@@ -480,7 +507,7 @@ func (h *Handler) rejectIfNotEmpty(w http.ResponseWriter, r *http.Request, id st
 // isApexRRSet reports whether name/rtype is the zone's apex NS or SOA record set,
 // which Cloud DNS auto-creates and protects from direct deletion.
 func isApexRRSet(name, rtype, dnsName string) bool {
-	return name == dnsName && (rtype == "NS" || rtype == "SOA")
+	return name == dnsName && (rtype == typeNS || rtype == typeSOA)
 }
 
 // createChange applies a batch of record additions and deletions atomically,
@@ -586,17 +613,18 @@ func dropEmptyTargets(sets []resourceRecordSetJSON) {
 }
 
 // checkRecordSets applies the provider's record set rules to every addition
-// before anything is mutated, so a bad batch leaves the zone untouched.
+// before anything is mutated, so a bad batch leaves the zone untouched. A driver
+// without the GCP extras still gets the shared address check.
 func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJSON) bool {
-	x, ok := h.dns.(dnsdriver.GCPExtras)
-	if !ok {
-		return true
+	validate := func(c *dnsdriver.RecordConfig) error { return dnsdriver.ValidateAddresses(c.Type, c.Values) }
+	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
+		validate = x.ValidateRecordSet
 	}
 
 	for i := range req.Additions {
 		cfg := recordConfigFrom(id, &req.Additions[i])
 
-		err := x.ValidateRecordSet(&cfg)
+		err := validate(&cfg)
 		if err == nil {
 			continue
 		}
@@ -699,6 +727,11 @@ func sameRouting(a, b *dnsdriver.RoutingPolicy) bool {
 	return xerr == nil && yerr == nil && bytes.Equal(x, y)
 }
 
+// completeAddition reports whether an addition has a name, type, ttl and data.
+func completeAddition(a *resourceRecordSetJSON) bool {
+	return a.Name != "" && a.Type != "" && (len(a.Rrdatas) > 0 || a.RoutingPolicy != nil) && a.TTL >= 0
+}
+
 // checkAdditions validates that no addition collides with an existing record
 // set. The canonical "update a record set" change deletes the old rrset and adds
 // a new one with the SAME name+type in one batch; such an addition is not a real
@@ -717,7 +750,7 @@ func (h *Handler) checkAdditions(w http.ResponseWriter, r *http.Request, id, dns
 		// has no batch primitive, so a malformed addition caught only at apply
 		// time would land after the deletions. Reject it up front so the batch
 		// fails cleanly and the zone is left untouched.
-		if a.Name == "" || a.Type == "" || (len(a.Rrdatas) == 0 && a.RoutingPolicy == nil) || a.TTL < 0 {
+		if !completeAddition(a) {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 				"an addition must have a name, type, a non-negative ttl, and at least one rrdata")
 			return false
@@ -791,25 +824,65 @@ func (h *Handler) checkCNAME(w http.ResponseWriter, r *http.Request, id string, 
 	return true
 }
 
-// applyChange performs the change's deletions then additions against the driver.
+// applyChange performs the change's deletions then additions. A driver with the
+// GCP extras applies them as one unit; otherwise a failure is rolled back.
 func (h *Handler) applyChange(w http.ResponseWriter, r *http.Request, id string, req *changeJSON) bool {
-	for i := range req.Deletions {
-		d := &req.Deletions[i]
-		if derr := h.dns.DeleteRecord(r.Context(), id, d.Name, d.Type); derr != nil {
-			gcprest.WriteCErr(w, derr)
-			return false
-		}
+	additions := make([]dnsdriver.RecordConfig, len(req.Additions))
+	for i := range req.Additions {
+		additions[i] = recordConfigFrom(id, &req.Additions[i])
 	}
 
-	for i := range req.Additions {
-		a := &req.Additions[i]
-		if _, aerr := h.dns.CreateRecord(r.Context(), recordConfigFrom(id, a)); aerr != nil {
-			gcprest.WriteCErr(w, aerr)
-			return false
-		}
+	var err error
+	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
+		err = x.ApplyChange(r.Context(), id, recordsFromJSON(id, req.Deletions), additions)
+	} else {
+		err = h.applyWithRollback(r.Context(), id, req.Deletions, additions)
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
 	}
 
 	return true
+}
+
+// applyWithRollback applies a change record by record and, on a failure, undoes
+// the steps already taken.
+func (h *Handler) applyWithRollback(
+	ctx context.Context, id string, deletions []resourceRecordSetJSON, additions []dnsdriver.RecordConfig,
+) error {
+	var undo []func()
+
+	rollback := func(err error) error {
+		for i := len(undo) - 1; i >= 0; i-- {
+			undo[i]()
+		}
+
+		return err
+	}
+
+	for i := range deletions {
+		d := &deletions[i]
+		if err := h.dns.DeleteRecord(ctx, id, d.Name, d.Type); err != nil {
+			return rollback(err)
+		}
+
+		old := recordConfigFrom(id, d)
+
+		undo = append(undo, func() { _, _ = h.dns.CreateRecord(ctx, old) })
+	}
+
+	for i := range additions {
+		a := additions[i]
+		if _, err := h.dns.CreateRecord(ctx, a); err != nil {
+			return rollback(err)
+		}
+
+		undo = append(undo, func() { _ = h.dns.DeleteRecord(ctx, id, a.Name, a.Type) })
+	}
+
+	return nil
 }
 
 // postApplyTypes computes, per record-set name, the set of record types present
@@ -927,13 +1000,34 @@ func (h *Handler) zoneChanges(w http.ResponseWriter, r *http.Request, rt *route)
 // with maxResults/pageToken paging.
 func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt *route) {
 	all, ok := h.zoneChanges(w, r, rt)
-	if !ok {
+	if !ok || !sortChanges(w, r, all) {
 		return
 	}
 
 	writePage(w, r, all, changeToJSON, func(out []changeJSON, next string) {
 		gcprest.WriteJSON(w, http.StatusOK, changesListResponse{Kind: kindChangesList, Changes: out, NextPageToken: next})
 	})
+}
+
+// sortChanges orders the oldest-first change log by the request's sortBy (only
+// changeSequence) and sortOrder, writing a 400 on any other value.
+func sortChanges(w http.ResponseWriter, r *http.Request, all []dnsdriver.GCPChange) bool {
+	q := r.URL.Query()
+	if by := q.Get("sortBy"); by != "" && !strings.EqualFold(by, "changeSequence") {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortBy': '"+by+"'")
+		return false
+	}
+
+	switch order := q.Get("sortOrder"); order {
+	case "", "ascending":
+	case "descending":
+		slices.Reverse(all)
+	default:
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortOrder': '"+order+"'")
+		return false
+	}
+
+	return true
 }
 
 // getChange serves changes.get: a single applied change by its id.

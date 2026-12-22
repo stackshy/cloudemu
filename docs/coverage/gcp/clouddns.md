@@ -35,6 +35,7 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 | Operation | Description |
 | --- | --- |
 | `AppendChange` | AppendChange appends a change to the zone's log and assigns its id, the |
+| `ApplyChange` | ApplyChange deletes and then adds record sets as one unit: every |
 | `CreatePolicy` |  |
 | `CreateResponsePolicy` |  |
 | `CreateResponsePolicyRule` |  |

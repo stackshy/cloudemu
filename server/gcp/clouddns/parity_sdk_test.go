@@ -3,11 +3,20 @@ package clouddns_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	dns "google.golang.org/api/dns/v1"
 	"google.golang.org/api/googleapi"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/chaos"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
 )
 
 func wantAPIError(t *testing.T, err error, code int, reason string) {
@@ -149,4 +158,160 @@ func TestSDKZoneAndPolicyRules(t *testing.T) {
 
 	_, err = svc.Policies.Create(testProject, &dns.Policy{Name: "b", Networks: nets}).Do()
 	wantAPIError(t, err, http.StatusBadRequest, "invalid")
+}
+
+func rawCall(t *testing.T, method, url, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(out)
+}
+
+func newRawDNS(t *testing.T, d dnsdriver.DNS) string {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{CloudDNS: d}))
+	t.Cleanup(ts.Close)
+
+	return ts.URL + "/dns/v1/projects/demo/managedZones"
+}
+
+func TestRoutingZeroValuesAreEmitted(t *testing.T) {
+	base := newRawDNS(t, cloudemu.NewGCP().CloudDNS)
+	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+
+	for name, policy := range map[string]string{
+		"w": `{"wrr":{"items":[{"weight":1,"rrdatas":["1.1.1.1"]},{"weight":0,"rrdatas":["2.2.2.2"]}]}}`,
+		"g": `{"geo":{"items":[{"location":"us-east1","rrdatas":["1.1.1.1"]}]}}`,
+		"p": `{"healthCheck":"hc","primaryBackup":{"primaryTargets":{"externalEndpoints":["8.8.8.8"]},` +
+			`"backupGeoTargets":{"items":[{"location":"us-east1","rrdatas":["1.1.1.1"]}]}}}`,
+	} {
+		code, body := rawCall(t, http.MethodPost, base+"/z/rrsets",
+			`{"name":"`+name+`.ex.com.","type":"A","ttl":1,"routingPolicy":`+policy+`}`)
+		if code != http.StatusOK {
+			t.Fatalf("%s: %d %s", name, code, body)
+		}
+	}
+
+	_, body := rawCall(t, http.MethodGet, base+"/z/rrsets", "")
+	for _, want := range []string{`"weight":0`, `"enableFencing":false`, `"trickleTraffic":0`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list is missing %s: %s", want, body)
+		}
+	}
+}
+
+func TestSDKDNSSECPatchMergesAndUpdateReplaces(t *testing.T) {
+	svc := newDNSService(t)
+	mustZone(t, svc, &dns.ManagedZone{
+		Name: "s", DnsName: "s.com.", DnssecConfig: &dns.ManagedZoneDnsSecConfig{State: "on", NonExistence: "nsec"},
+	})
+
+	patch := func(c *dns.ManagedZoneDnsSecConfig) error {
+		_, err := svc.ManagedZones.Patch(testProject, "s", &dns.ManagedZone{DnssecConfig: c}).Do()
+		return err
+	}
+
+	if err := patch(&dns.ManagedZoneDnsSecConfig{State: "on"}); err != nil {
+		t.Fatalf("state only: %v", err)
+	}
+
+	wantAPIError(t, patch(&dns.ManagedZoneDnsSecConfig{NonExistence: "nsec3"}), http.StatusBadRequest, "invalid")
+
+	_, err := svc.ManagedZones.Update(testProject, "s", &dns.ManagedZone{
+		Name: "s", DnsName: "s.com.", DnssecConfig: &dns.ManagedZoneDnsSecConfig{State: "on"},
+	}).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "invalid")
+
+	got, err := svc.ManagedZones.Get(testProject, "s").Do()
+	if err != nil || got.DnssecConfig.State != "on" || got.DnssecConfig.NonExistence != "nsec" {
+		t.Fatalf("config: %v %+v", err, got.DnssecConfig)
+	}
+}
+
+// plainDNS hides the GCP extras, like a wrapper that does not forward them.
+type plainDNS struct{ dnsdriver.DNS }
+
+func TestWrappedDriverRejectedChangeKeepsRecords(t *testing.T) {
+	engine := chaos.New(config.RealClock{})
+	defer engine.Stop()
+
+	for name, d := range map[string]dnsdriver.DNS{
+		"chaos": chaos.WrapDNS(cloudemu.NewGCP().CloudDNS, engine),
+		"plain": plainDNS{cloudemu.NewGCP().CloudDNS},
+	} {
+		base := newRawDNS(t, d)
+		rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+		old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
+		rawCall(t, http.MethodPost, base+"/z/rrsets", old)
+
+		for _, bad := range []string{
+			`{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["nope"]}`,
+			`{"name":"m.ex.com.","type":"MX","ttl":1,"rrdatas":["nope"]}`,
+		} {
+			code, body := rawCall(t, http.MethodPost, base+"/z/changes", `{"deletions":[`+old+`],"additions":[`+bad+`]}`)
+			if name == "plain" && strings.Contains(bad, "MX") {
+				// Without the extras only the address check exists, so MX is accepted.
+				continue
+			}
+
+			if code != http.StatusBadRequest {
+				t.Fatalf("%s: %d %s", name, code, body)
+			}
+
+			if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
+				t.Fatalf("%s: record lost: %d %s", name, code, body)
+			}
+		}
+
+		if name == "chaos" {
+			code, body := rawCall(t, http.MethodGet, base+"/z/changes?sortOrder=descending&maxResults=1", "")
+			if code != http.StatusOK || !strings.Contains(body, `"id":"1"`) || !strings.Contains(body, "nextPageToken") {
+				t.Fatalf("changes: %d %s", code, body)
+			}
+		}
+	}
+}
+
+func TestPlainDriverRollsBackFailedAddition(t *testing.T) {
+	base := newRawDNS(t, failingCreate{cloudemu.NewGCP().CloudDNS})
+	rawCall(t, http.MethodPost, base, `{"name":"z","dnsName":"ex.com."}`)
+	old := `{"name":"a.ex.com.","type":"A","ttl":1,"rrdatas":["1.1.1.1"]}`
+	rawCall(t, http.MethodPost, base+"/z/rrsets", old)
+
+	code, body := rawCall(t, http.MethodPost, base+"/z/changes",
+		`{"deletions":[`+old+`],"additions":[{"name":"fail.ex.com.","type":"A","ttl":1,"rrdatas":["2.2.2.2"]}]}`)
+	if code == http.StatusOK {
+		t.Fatalf("want failure: %s", body)
+	}
+
+	if code, body = rawCall(t, http.MethodGet, base+"/z/rrsets/a.ex.com./A", ""); code != http.StatusOK {
+		t.Fatalf("record not restored: %d %s", code, body)
+	}
+}
+
+// failingCreate fails to create one record name.
+type failingCreate struct{ dnsdriver.DNS }
+
+func (f failingCreate) CreateRecord(ctx context.Context, cfg dnsdriver.RecordConfig) (*dnsdriver.RecordInfo, error) {
+	if cfg.Name == "fail.ex.com." {
+		return nil, errors.New("boom")
+	}
+
+	return f.DNS.CreateRecord(ctx, cfg)
 }

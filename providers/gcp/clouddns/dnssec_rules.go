@@ -42,8 +42,39 @@ func nonExistenceOf(c *driver.DNSSECConfig) string {
 	return c.NonExistence
 }
 
-// checkDNSSECUpdate enforces that nonExistence and defaultKeySpecs only change
-// while DNSSEC is off.
+// mergeDNSSEC overlays the sub-fields an update provides onto the current
+// config. A nil update keeps the current one and an entirely empty one clears it.
+func mergeDNSSEC(cur, in *driver.DNSSECConfig) *driver.DNSSECConfig {
+	if in == nil {
+		return cur
+	}
+
+	if in.State == "" && in.NonExistence == "" && in.DefaultKeySpecs == nil {
+		return nil
+	}
+
+	out := cloneDNSSEC(cur)
+	if out == nil {
+		out = &driver.DNSSECConfig{}
+	}
+
+	if in.State != "" {
+		out.State = in.State
+	}
+
+	if in.NonExistence != "" {
+		out.NonExistence = in.NonExistence
+	}
+
+	if in.DefaultKeySpecs != nil {
+		out.DefaultKeySpecs = cloneDNSSEC(in).DefaultKeySpecs
+	}
+
+	return out
+}
+
+// checkDNSSECUpdate validates the merged config and enforces that nonExistence
+// and defaultKeySpecs only change while DNSSEC is off.
 func checkDNSSECUpdate(cur, next *driver.DNSSECConfig) error {
 	if err := validateDNSSEC(next); err != nil {
 		return err
@@ -53,12 +84,8 @@ func checkDNSSECUpdate(cur, next *driver.DNSSECConfig) error {
 		return nil
 	}
 
-	if next.NonExistence != "" && next.NonExistence != nonExistenceOf(cur) {
+	if nonExistenceOf(next) != nonExistenceOf(cur) {
 		return cerrors.New(cerrors.InvalidArgument, "dnssecConfig.nonExistence can only be changed while the DNSSEC state is off.")
-	}
-
-	if len(next.DefaultKeySpecs) == 0 {
-		return nil
 	}
 
 	for _, t := range []string{keyTypeKSK, keyTypeZSK} {

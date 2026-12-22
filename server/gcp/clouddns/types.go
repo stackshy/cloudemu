@@ -16,7 +16,7 @@ import (
 // round-trip through the zone's tags: the DNS suffix (dnsName), the
 // human-readable description, and the RFC3339 creation time.
 const (
-	dnsNameTag      = "cloudemu:gcpDnsName"
+	dnsNameTag      = dnsdriver.GCPDNSNameTag
 	descriptionTag  = "cloudemu:gcpDescription"
 	creationTimeTag = "cloudemu:gcpCreationTime"
 )
@@ -469,6 +469,12 @@ func stripReservedTags(in map[string]string) map[string]string {
 // apexTTL is the TTL Cloud DNS gives the auto-created apex SOA and NS records.
 const apexTTL = 21600
 
+// Apex record types.
+const (
+	typeNS  = "NS"
+	typeSOA = "SOA"
+)
+
 // apexRecordConfigs returns the SOA and NS record sets Cloud DNS auto-creates at
 // a new zone's apex (dnsName). The NS record advertises the zone's delegation
 // name servers; the SOA names the first of them as primary.
@@ -477,8 +483,8 @@ func apexRecordConfigs(zoneID, dnsName string) []dnsdriver.RecordConfig {
 	soa := ns[0] + " cloud-dns-hostmaster.google.com. 1 21600 3600 259200 300"
 
 	return []dnsdriver.RecordConfig{
-		{ZoneID: zoneID, Name: dnsName, Type: "NS", TTL: apexTTL, Values: ns},
-		{ZoneID: zoneID, Name: dnsName, Type: "SOA", TTL: apexTTL, Values: []string{soa}},
+		{ZoneID: zoneID, Name: dnsName, Type: typeNS, TTL: apexTTL, Values: ns},
+		{ZoneID: zoneID, Name: dnsName, Type: typeSOA, TTL: apexTTL, Values: []string{soa}},
 	}
 }
 

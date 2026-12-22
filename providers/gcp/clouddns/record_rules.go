@@ -19,6 +19,10 @@ const (
 	maxUint8  = 255
 	maxUint16 = 65535
 
+	maxCharacterString = 255
+	decimalEscape      = 4
+	charEscape         = 2
+
 	typeAlias = "ALIAS"
 	typeNS    = "NS"
 	typeCAA   = "CAA"
@@ -151,23 +155,63 @@ func validCAA(v string) bool {
 		}
 	}
 
-	return validText(parts[2])
+	_, ok := characterStrings(parts[2])
+
+	return ok
 }
 
-// validText checks that unescaped quotes in character strings are balanced.
+// validText checks a TXT or SPF rrdata: balanced quotes and at most 255 bytes in
+// each character-string.
 func validText(v string) bool {
-	quotes := 0
+	lengths, ok := characterStrings(v)
+
+	return ok && v != "" && (len(lengths) == 0 || slices.Max(lengths) <= maxCharacterString)
+}
+
+// characterStrings splits rrdata into its quoted or space separated
+// character-strings and returns the decoded length of each. ok is false when a
+// quote is left open.
+func characterStrings(v string) (lengths []int, ok bool) {
+	n, quoted, open := 0, false, false
+	end := func() {
+		if open {
+			lengths = append(lengths, n)
+		}
+
+		n, open = 0, false
+	}
 
 	for i := 0; i < len(v); i++ {
-		switch v[i] {
-		case '\\':
-			i++
-		case '"':
-			quotes++
+		switch c := v[i]; {
+		case c == '"':
+			end()
+
+			quoted = !quoted
+			open = quoted
+		case !quoted && (c == ' ' || c == '\t'):
+			end()
+		default:
+			i += escapeWidth(v[i:]) - 1
+			n, open = n+1, true
 		}
 	}
 
-	return v != "" && quotes%2 == 0
+	end()
+
+	return lengths, !quoted
+}
+
+// escapeWidth is the number of input bytes that encode the byte at the start of
+// s: 4 for \DDD, 2 for \X, else 1.
+func escapeWidth(s string) int {
+	switch {
+	case s[0] != '\\' || len(s) == 1:
+		return 1
+	case len(s) >= decimalEscape && isDigit(s[1]) && isDigit(s[2]) && isDigit(s[3]):
+		return decimalEscape
+	default:
+		return charEscape
+	}
 }
 
 func routingError(msg string) error {

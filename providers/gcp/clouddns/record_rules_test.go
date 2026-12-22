@@ -2,6 +2,7 @@ package clouddns
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -184,5 +185,79 @@ func TestChangeLogSurvivesSnapshot(t *testing.T) {
 
 	if _, err = restored.AppendChange(ctx, zone.ID, &driver.GCPChange{}); !cerrors.IsNotFound(err) {
 		t.Fatalf("append to a deleted zone: %v", err)
+	}
+}
+
+func TestTXTCharacterStringLimit(t *testing.T) {
+	long := strings.Repeat("a", 255)
+	m := newTestMock()
+
+	cases := map[string]bool{
+		long: true, long + "a": false, `"` + long + `" "` + long + `"`: true, `"` + long + `a"`: false,
+		`"` + strings.Repeat(`\"`, 255) + `"`: true, strings.Repeat(`\059`, 255): true, long + " " + long: true,
+	}
+	for v, ok := range cases {
+		if err := m.ValidateRecordSet(&driver.RecordConfig{Type: "TXT", Values: []string{v}}); (err == nil) != ok {
+			t.Errorf("len %d: err=%v, want ok=%v", len(v), err, ok)
+		}
+	}
+}
+
+func TestRestoreBackfillsDNSName(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z", Tags: map[string]string{driver.GCPDNSNameTag: "ex.com."}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restored := newTestMock()
+	if err = restored.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := restored.GetZone(ctx, zone.ID)
+	if err != nil || got.DNSName != "ex.com." {
+		t.Fatalf("restored DNSName: %v %+v", err, got)
+	}
+}
+
+func TestApplyChangeIsAtomic(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	zone, err := m.CreateZone(ctx, driver.ZoneConfig{Name: "z"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	a := driver.RecordConfig{ZoneID: zone.ID, Name: "a.", Type: "A", Values: []string{"1.1.1.1"}}
+	if _, err = m.CreateRecord(ctx, a); err != nil {
+		t.Fatal(err)
+	}
+
+	del := []driver.RecordInfo{{Name: "a.", Type: "A"}}
+	bad := []driver.RecordConfig{a, {ZoneID: zone.ID, Name: "m.", Type: "MX", Values: []string{"x"}}}
+
+	if err = m.ApplyChange(ctx, zone.ID, del, bad); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("bad addition: %v", err)
+	}
+
+	if _, err = m.GetRecord(ctx, zone.ID, "a.", "A"); err != nil {
+		t.Fatalf("deletion applied by a rejected change: %v", err)
+	}
+
+	if err = m.ApplyChange(ctx, zone.ID, nil, []driver.RecordConfig{a}); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("duplicate: %v", err)
+	}
+
+	if err = m.ApplyChange(ctx, zone.ID, del, []driver.RecordConfig{a}); err != nil {
+		t.Fatalf("replace: %v", err)
 	}
 }
