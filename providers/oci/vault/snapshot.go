@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -58,7 +59,8 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 // Restore rebuilds the mock's state under the original identities: every OCID,
 // the id-string cross-references between vaults, keys and secrets, each
-// secret's version stages, and any scheduled deletion still pending.
+// secret's version stages, etags, and any scheduled deletion still pending. An
+// ENABLING or DISABLING window is not persisted: the key restores as settled.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap vaultSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -77,6 +79,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			return fmt.Errorf("vault: restore store: %w", err)
 		}
 	}
+
+	m.fillEtagsLocked()
+	m.keySettle = settle.NewSet()
 
 	m.defaultVaultID = snap.DefaultVaultID
 	m.defaultKeyID = snap.DefaultKeyID

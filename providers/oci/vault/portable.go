@@ -215,7 +215,7 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 	cur, vok := m.vaults.Get(m.defaultVaultID)
 	curKey, kok := m.keys.Get(m.defaultKeyID)
 
-	if vok && kok && cur.LifecycleState == StateActive && curKey.LifecycleState == StateEnabled {
+	if vok && kok && cur.LifecycleState == StateActive && m.keyStateLocked(curKey) == StateEnabled {
 		return m.defaultVaultID, m.defaultKeyID
 	}
 

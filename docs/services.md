@@ -1763,12 +1763,16 @@ management, `/20190301` the secret-retrieval data plane.
 | `ListKeys` | `GET /keys` |
 | `GetKey` | `GET /keys/{keyId}` |
 | `UpdateKey` | `PUT /keys/{keyId}` |
+| `EnableKey` | `POST /keys/{keyId}/actions/enable` |
+| `DisableKey` | `POST /keys/{keyId}/actions/disable` |
 | `ScheduleKeyDeletion` | `POST /keys/{keyId}/actions/scheduleDeletion` |
 | `CancelKeyDeletion` | `POST /keys/{keyId}/actions/cancelDeletion` |
 | `ChangeKeyCompartment` | `POST /keys/{keyId}/actions/changeCompartment` |
 | `CreateKeyVersion` | `POST /keys/{keyId}/keyVersions` |
 | `ListKeyVersions` | `GET /keys/{keyId}/keyVersions` |
 | `GetKeyVersion` | `GET /keys/{keyId}/keyVersions/{keyVersionId}` |
+| `ScheduleKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/scheduleDeletion` |
+| `CancelKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/cancelDeletion` |
 
 The KMS management endpoint is per-vault in real OCI, where the vault is
 addressed by host and `CreateKey` / `ListKeys` send no `vaultId`. By default a
@@ -1828,7 +1832,7 @@ routes above return metadata only. The version is named by exactly one of
 `versionNumber`, `secretVersionName` or `stage` — more than one is rejected
 rather than silently ranked.
 
-**Total: 31 operations**
+**Total: 35 operations**
 
 #### Behavior
 
@@ -1850,15 +1854,28 @@ The KMS surface and the secret surface report different live states, as real
 OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
 secret is `ACTIVE` and never `ENABLED`. This matters to consumers —
 `terraform-provider-oci`'s `oci_kms_key` waits for `ENABLED` after a create or
-rotate. `enableKey` / `disableKey` and the `ENABLING` / `DISABLING` / `DISABLED`
-states are not served, so a key's lifecycle here is `ENABLED ⇄ PENDING_DELETION`.
+rotate.
+
+`DisableKey` takes an `ENABLED` key to `DISABLED` and `EnableKey` takes it back;
+from any other state, or while the vault is pending deletion, either is
+`409 IncorrectState`. With `--async-settle` the key reports `DISABLING` or
+`ENABLING` for a second first. A key that is not `ENABLED` cannot be rotated,
+updated or named by a new secret. Its deletion can still be scheduled, and
+cancelling a deletion returns the key to the state it was in before.
+
+A single key version can be scheduled for deletion 7 to 30 days out, except the
+key's current version, which is a `409`: rotate the key first.
+
+Reads and mutations of one vault, key, key version, secret or secret version
+return its `etag`, which changes on every mutation. A mutation whose `if-match`
+is not the current etag is `412 NoEtagMatch` and changes nothing.
 
 With an identity service wired, creating a vault, key or secret in a
 compartment that does not exist, or moving one into such a compartment, is
 `404 NotAuthorizedOrNotFound`.
 
-Deletion is scheduled, never immediate. A vault, key, secret or secret version
-moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
+Deletion is scheduled, never immediate. A vault, key, key version, secret or
+secret version moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
 deletion is cancelled. Scheduling a vault's deletion moves every key in it that
 is not already pending to `PENDING_DELETION` with the vault's `timeOfDeletion`,
 and is refused with `409` if a key is already due after the vault; cancelling it

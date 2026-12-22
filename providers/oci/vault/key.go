@@ -60,6 +60,7 @@ type KeyInfo struct {
 	CurrentKeyVersion string
 	TimeCreated       string
 	TimeOfDeletion    string
+	Etag              string
 	FreeformTags      map[string]string
 }
 
@@ -72,6 +73,8 @@ type KeyVersionInfo struct {
 	CompartmentID  string
 	LifecycleState string
 	TimeCreated    string
+	TimeOfDeletion string
+	Etag           string
 }
 
 type keyData struct {
@@ -84,9 +87,12 @@ type keyData struct {
 	TimeCreated    string
 	TimeOfDeletion string
 	CurrentVersion string
+	// StateBeforeDeletion is the state canceling a scheduled deletion restores.
+	StateBeforeDeletion string
 	// PendingWithVault marks a key its vault's scheduled deletion moved, so
 	// canceling the vault's deletion restores exactly those keys.
 	PendingWithVault bool
+	Etag             string
 	Scope            scope.Scope
 	FreeformTags     map[string]string
 }
@@ -96,7 +102,10 @@ type keyVersionData struct {
 	KeyID       string
 	VaultID     string
 	TimeCreated string
-	Scope       scope.Scope
+	// TimeOfDeletion is set while the version is PENDING_DELETION.
+	TimeOfDeletion string
+	Etag           string
+	Scope          scope.Scope
 }
 
 // CreateKey creates a master encryption key in a vault, along with its first
@@ -133,7 +142,7 @@ func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
 
 	k := m.newKeyLocked(spec, mode)
 
-	info := toKeyInfo(k)
+	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
@@ -149,6 +158,7 @@ func (m *Mock) newKeyLocked(spec *KeySpec, mode string) *keyData {
 		ProtectionMode: mode,
 		LifecycleState: StateEnabled,
 		TimeCreated:    m.now(),
+		Etag:           newEtag(),
 		Scope:          scope.Scope{Compartment: m.compartmentOr(spec.CompartmentID)},
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
@@ -166,6 +176,7 @@ func (m *Mock) newKeyVersionLocked(k *keyData) *keyVersionData {
 		KeyID:       k.ID,
 		VaultID:     k.VaultID,
 		TimeCreated: m.now(),
+		Etag:        newEtag(),
 		Scope:       k.Scope,
 	}
 
@@ -184,7 +195,7 @@ func (m *Mock) GetKey(id string) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	info := toKeyInfo(k)
+	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
@@ -213,19 +224,24 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 			continue
 		}
 
-		out = append(out, toKeyInfo(k))
+		out = append(out, m.toKeyInfo(k))
 	}
 
 	return out, nil
 }
 
-// UpdateKey replaces a key's display name and freeform tags.
+// UpdateKey replaces a key's display name and freeform tags. Per the SDK's
+// UpdateKey, the key must be ENABLED.
 func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k, err := m.keyLocked(id)
+	k, err := m.keyMatchLocked(id, upd.IfMatch)
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err := m.requireEnabledKeyLocked(id); err != nil {
 		return nil, err
 	}
 
@@ -237,24 +253,22 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 		k.FreeformTags = copyTags(upd.FreeformTags)
 	}
 
-	info := toKeyInfo(k)
+	k.Etag = newEtag()
+
+	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
 
 // ScheduleKeyDeletion marks a key for deletion at the given time, which must
 // fall between 7 and 30 days out.
-func (m *Mock) ScheduleKeyDeletion(id, at string) (*KeyInfo, error) {
+func (m *Mock) ScheduleKeyDeletion(id, at, ifMatch string) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k, err := m.keyLocked(id)
+	k, err := m.keyMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
-	}
-
-	if k.LifecycleState == StatePendingDeletion {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is already scheduled for deletion", id)
 	}
 
 	when, err := m.deletionTime(at, minKeyDeletionDays)
@@ -262,20 +276,24 @@ func (m *Mock) ScheduleKeyDeletion(id, at string) (*KeyInfo, error) {
 		return nil, err
 	}
 
-	k.LifecycleState = StatePendingDeletion
-	k.TimeOfDeletion = when
+	if err := m.requireSettledKeyLocked(k); err != nil {
+		return nil, err
+	}
 
-	info := toKeyInfo(k)
+	m.markKeyPendingLocked(k, when, false)
+
+	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
 
-// CancelKeyDeletion returns a key scheduled for deletion to ENABLED.
-func (m *Mock) CancelKeyDeletion(id string) (*KeyInfo, error) {
+// CancelKeyDeletion returns a key scheduled for deletion to the state it was
+// in before, ENABLED or DISABLED.
+func (m *Mock) CancelKeyDeletion(id, ifMatch string) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k, err := m.keyLocked(id)
+	k, err := m.keyMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -284,32 +302,25 @@ func (m *Mock) CancelKeyDeletion(id string) (*KeyInfo, error) {
 		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is not scheduled for deletion", id)
 	}
 
-	k.LifecycleState = StateEnabled
-	k.TimeOfDeletion = ""
-	k.PendingWithVault = false
+	restoreKey(k)
 
-	info := toKeyInfo(k)
+	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
 
-// ChangeKeyCompartment moves a key to another compartment.
-func (m *Mock) ChangeKeyCompartment(id, compartmentID string) error {
+// ChangeKeyCompartment moves a key to another compartment and returns the
+// key's new etag.
+func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
-	}
-
 	k, err := m.keyLocked(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	k.Scope = scope.Scope{Compartment: compartmentID}
-
-	return nil
+	return moveCompartment(&k.Scope, &k.Etag, compartmentID, ifMatch)
 }
 
 // CreateKeyVersion rotates a key: it mints a new version and makes it the
@@ -318,17 +329,14 @@ func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	k, err := m.keyLocked(keyID)
+	k, err := m.requireEnabledKeyLocked(keyID)
 	if err != nil {
 		return nil, err
 	}
 
-	if k.LifecycleState != StateEnabled {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "key %s is %s", keyID, k.LifecycleState)
-	}
-
 	kv := m.newKeyVersionLocked(k)
 	k.CurrentVersion = kv.ID
+	k.Etag = newEtag()
 
 	info := toKeyVersionInfo(kv)
 
@@ -344,9 +352,9 @@ func (m *Mock) GetKeyVersion(keyID, versionID string) (*KeyVersionInfo, error) {
 		return nil, err
 	}
 
-	kv, ok := m.keyVersions.Get(versionID)
-	if !ok || kv.KeyID != keyID {
-		return nil, cerrors.Newf(cerrors.NotFound, "key version %s not found for key %s", versionID, keyID)
+	kv, err := m.keyVersionLocked(keyID, versionID)
+	if err != nil {
+		return nil, err
 	}
 
 	info := toKeyVersionInfo(kv)
@@ -389,11 +397,9 @@ func (m *Mock) enabledKeyLocked(keyID, vaultID string) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "key %s does not belong to vault %s", keyID, vaultID)
 	}
 
-	if k.LifecycleState != StateEnabled {
-		return cerrors.Newf(cerrors.FailedPrecondition, "key %s is %s", keyID, k.LifecycleState)
-	}
+	_, err = m.requireEnabledKeyLocked(keyID)
 
-	return nil
+	return err
 }
 
 // keyLocked reads a key, reporting OCI's not-found for an unknown OCID.
@@ -444,7 +450,7 @@ func validateShape(shape KeyShape) error {
 	return nil
 }
 
-func toKeyInfo(k *keyData) KeyInfo {
+func (m *Mock) toKeyInfo(k *keyData) KeyInfo {
 	return KeyInfo{
 		ID:                k.ID,
 		CompartmentID:     k.Scope.Compartment,
@@ -452,21 +458,29 @@ func toKeyInfo(k *keyData) KeyInfo {
 		DisplayName:       k.DisplayName,
 		Shape:             k.Shape,
 		ProtectionMode:    k.ProtectionMode,
-		LifecycleState:    k.LifecycleState,
+		LifecycleState:    m.keyStateLocked(k),
 		CurrentKeyVersion: k.CurrentVersion,
 		TimeCreated:       k.TimeCreated,
 		TimeOfDeletion:    k.TimeOfDeletion,
+		Etag:              k.Etag,
 		FreeformTags:      copyTags(k.FreeformTags),
 	}
 }
 
 func toKeyVersionInfo(kv *keyVersionData) KeyVersionInfo {
+	state := StateEnabled
+	if kv.TimeOfDeletion != "" {
+		state = StatePendingDeletion
+	}
+
 	return KeyVersionInfo{
 		ID:             kv.ID,
 		KeyID:          kv.KeyID,
 		VaultID:        kv.VaultID,
 		CompartmentID:  kv.Scope.Compartment,
-		LifecycleState: StateEnabled,
+		LifecycleState: state,
 		TimeCreated:    kv.TimeCreated,
+		TimeOfDeletion: kv.TimeOfDeletion,
+		Etag:           kv.Etag,
 	}
 }

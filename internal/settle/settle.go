@@ -103,6 +103,8 @@ const (
 	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
 	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
 
+	DefaultKeyStateSettle = 1 * time.Second // OCI Vault key ENABLING->ENABLED, DISABLING->DISABLED
+
 	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 )

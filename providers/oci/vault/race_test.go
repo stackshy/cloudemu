@@ -147,14 +147,14 @@ func TestConcurrentScheduleAndCancelDeletion(t *testing.T) {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.ScheduleOCISecretDeletion(s.ID, "")
+			m.ScheduleOCISecretDeletion(s.ID, "", "")
 		}()
 
 		go func() {
 			defer wg.Done()
 
 			//nolint:errcheck // either order is legal; the test is for the race detector.
-			m.CancelOCISecretDeletion(s.ID)
+			m.CancelOCISecretDeletion(s.ID, "")
 		}()
 
 		go func() {
