@@ -74,7 +74,11 @@ func (a *asyncOps) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	a.next.ServeHTTP(&opRecorder{ResponseWriter: w, ops: a}, r)
+	rec := &opRecorder{ResponseWriter: w, ops: a}
+	a.next.ServeHTTP(rec, r)
+	// A handler that writes a body without calling WriteHeader sends an
+	// implicit 200 the wrapper never sees; its headers are still readable here.
+	rec.note()
 }
 
 func (a *asyncOps) lookup(path string) (time.Time, bool) {
@@ -129,7 +133,8 @@ func (a *asyncOps) add(path string) {
 }
 
 // opRecorder notes the operation URLs of a response when its status line is
-// written, then passes everything through.
+// written. It deliberately has no Write method: body bytes go straight to the
+// underlying writer through the embedded interface.
 type opRecorder struct {
 	http.ResponseWriter
 	ops  *asyncOps
@@ -139,12 +144,6 @@ type opRecorder struct {
 func (o *opRecorder) WriteHeader(code int) {
 	o.note()
 	o.ResponseWriter.WriteHeader(code)
-}
-
-func (o *opRecorder) Write(b []byte) (int, error) {
-	o.note()
-
-	return o.ResponseWriter.Write(b)
 }
 
 func (o *opRecorder) note() {
