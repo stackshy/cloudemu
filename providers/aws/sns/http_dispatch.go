@@ -18,9 +18,9 @@ const (
 	// that hangs can hold at most this many workers and the rest keep serving
 	// other subscribers.
 	httpPerEndpoint = 2
-	// httpBusyDelay is how long a delivery to a saturated endpoint waits before
-	// it goes back on the queue. It doesn't count as an attempt.
-	httpBusyDelay = 50 * time.Millisecond
+	// httpBacklogSize bounds deliveries parked behind saturated endpoints. A
+	// delivery that finds it full is dropped and counted as failed.
+	httpBacklogSize = 1024
 )
 
 // dispatcher is one generation of the delivery pipeline: a bounded queue drained
@@ -34,6 +34,11 @@ type dispatcher struct {
 
 	mu       sync.Mutex
 	inflight map[string]int
+	// backlog parks deliveries for an endpoint that already has
+	// httpPerEndpoint POSTs in flight; release hands the next one back to the
+	// queue, so a saturated endpoint costs no worker and no timer.
+	backlog  map[string][]*httpDelivery
+	backlogN int
 }
 
 func newDispatcher() *dispatcher {
@@ -43,31 +48,61 @@ func newDispatcher() *dispatcher {
 		ctx: ctx, cancel: cancel,
 		queue:    make(chan *httpDelivery, httpQueueSize),
 		inflight: map[string]int{},
+		backlog:  map[string][]*httpDelivery{},
 	}
 }
 
-// acquire takes one of endpoint's concurrent-POST slots, reporting false when
-// the endpoint already has httpPerEndpoint POSTs in flight.
-func (d *dispatcher) acquire(endpoint string) bool {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// acquire takes one of d's endpoint's concurrent-POST slots. When the endpoint
+// is saturated, d is parked in its backlog (or dropped when the backlog is
+// full) and acquire reports false with parked telling which.
+func (disp *dispatcher) acquire(d *httpDelivery) (ok, parked bool) {
+	disp.mu.Lock()
+	defer disp.mu.Unlock()
 
-	if d.inflight[endpoint] >= httpPerEndpoint {
-		return false
+	if disp.inflight[d.endpoint] < httpPerEndpoint {
+		disp.inflight[d.endpoint]++
+
+		return true, false
 	}
 
-	d.inflight[endpoint]++
+	if disp.backlogN >= httpBacklogSize {
+		return false, false
+	}
 
-	return true
+	disp.backlog[d.endpoint] = append(disp.backlog[d.endpoint], d)
+	disp.backlogN++
+
+	return false, true
 }
 
-func (d *dispatcher) release(endpoint string) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
+// release frees one of endpoint's slots and returns the next parked delivery
+// for it, if any.
+func (disp *dispatcher) release(endpoint string) *httpDelivery {
+	disp.mu.Lock()
+	defer disp.mu.Unlock()
 
-	if d.inflight[endpoint]--; d.inflight[endpoint] <= 0 {
-		delete(d.inflight, endpoint)
+	disp.inflight[endpoint]--
+	if disp.inflight[endpoint] <= 0 {
+		delete(disp.inflight, endpoint)
 	}
+
+	parked := disp.backlog[endpoint]
+	if len(parked) == 0 {
+		return nil
+	}
+
+	next := parked[0]
+	parked[0] = nil
+
+	if len(parked) == 1 {
+		delete(disp.backlog, endpoint)
+	} else {
+		disp.backlog[endpoint] = parked[1:]
+	}
+
+	disp.backlogN--
+
+	return next
 }
 
 // requeueAfter puts d back on the queue after delay unless the generation has
@@ -167,10 +202,12 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 		return
 	}
 
-	// A saturated endpoint doesn't get another worker; the delivery waits its
-	// turn without holding one.
-	if !disp.acquire(d.endpoint) {
-		m.requeueAfter(disp, d, httpBusyDelay)
+	// A saturated endpoint doesn't get another worker; the delivery waits in
+	// that endpoint's backlog without holding one.
+	if ok, parked := disp.acquire(d); !ok {
+		if !parked {
+			m.recordOutcome(d, false)
+		}
 
 		return
 	}
@@ -179,7 +216,9 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 
 	retry, ok := m.post(disp.ctx, d)
 
-	disp.release(d.endpoint)
+	if next := disp.release(d.endpoint); next != nil && disp.ctx.Err() == nil {
+		m.enqueue(disp, next)
+	}
 
 	switch {
 	case ok:
