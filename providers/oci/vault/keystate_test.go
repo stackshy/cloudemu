@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"testing"
@@ -56,6 +57,83 @@ func TestDisableAndEnableKey(t *testing.T) {
 
 	_, err = m.EnableKey("ocid1.key.oc1.iad.x", "")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
+}
+
+// Terraform's oracle/oci provider sends UpdateKey with the key's own name and
+// tags before EnableKey, so that update must pass on a DISABLED key.
+func TestUpdateThatChangesNothingPassesOnADisabledKey(t *testing.T) {
+	m := newTestMock()
+	_, keyID := newVaultAndKey(t, m, testCompartment)
+
+	name, tags := "tf-key", map[string]string{"env": "dev"}
+	_, err := m.UpdateKey(keyID, Update{DisplayName: &name, FreeformTags: tags})
+	require.NoError(t, err)
+
+	disabled, err := m.DisableKey(keyID, "")
+	require.NoError(t, err)
+
+	for _, upd := range []Update{{}, {DisplayName: &name, FreeformTags: tags}} {
+		k, err := m.UpdateKey(keyID, upd)
+		require.NoError(t, err)
+		assert.Equal(t, disabled, k, "nothing changes, the etag included")
+	}
+
+	renamed := "other"
+	for _, upd := range []Update{
+		{DisplayName: &renamed},
+		{DisplayName: &name, FreeformTags: map[string]string{}},
+	} {
+		_, err = m.UpdateKey(keyID, upd)
+		assert.True(t, cerrors.IsFailedPrecondition(err), "a real change still needs an ENABLED key")
+	}
+
+	_, err = m.UpdateKey(keyID, Update{IfMatch: "stale"})
+	require.Error(t, err, "if-match is still checked")
+
+	k, err := m.EnableKey(keyID, "")
+	require.NoError(t, err)
+	assert.Equal(t, StateEnabled, k.LifecycleState)
+
+	_, err = m.ScheduleKeyDeletion(keyID, "", "")
+	require.NoError(t, err)
+
+	_, err = m.UpdateKey(keyID, Update{})
+	assert.True(t, cerrors.IsFailedPrecondition(err), "a key pending deletion takes no update")
+}
+
+// New secret content is encrypted under the key, so a DISABLED one refuses it.
+func TestDisabledKeyRefusesNewSecretContent(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	vaultID, keyID := newVaultAndKey(t, m, testCompartment)
+
+	s, err := m.CreateOCISecret(&SecretSpec{VaultID: vaultID, KeyID: keyID, Name: "s", Content: []byte("one")})
+	require.NoError(t, err)
+
+	_, err = m.DisableKey(keyID, "")
+	require.NoError(t, err)
+
+	content := &SecretUpdate{ContentGiven: true, Content: []byte("two")}
+
+	_, err = m.UpdateOCISecret(s.ID, content)
+	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	_, err = m.PutSecretValue(ctx, "s", []byte("two"))
+	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	versions, err := m.ListSecretVersions(ctx, "s")
+	require.NoError(t, err)
+	assert.Len(t, versions, 1, "a refused update adds no version")
+
+	description := "metadata needs no key"
+	_, err = m.UpdateOCISecret(s.ID, &SecretUpdate{Description: &description})
+	require.NoError(t, err)
+
+	_, err = m.EnableKey(keyID, "")
+	require.NoError(t, err)
+
+	_, err = m.UpdateOCISecret(s.ID, content)
+	require.NoError(t, err)
 }
 
 func TestKeyPendingDeletionCannotBeSwitched(t *testing.T) {

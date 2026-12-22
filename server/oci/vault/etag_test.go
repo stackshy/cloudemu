@@ -52,6 +52,32 @@ func TestEnableAndDisableKeyOverTheWire(t *testing.T) {
 	assert.Equal(t, "ENABLED", decode(t, w)["lifecycleState"])
 }
 
+// The order Terraform's oracle/oci provider uses for desired_state = "ENABLED":
+// UpdateKey with the key's unchanged fields, then EnableKey.
+func TestTerraformReenablesADisabledKey(t *testing.T) {
+	f := newFixture(t)
+	key := "/20180608/keys/" + f.newKey(f.newVault())
+	name := decode(t, f.do(http.MethodGet, key, nil))["displayName"]
+
+	w := f.do(http.MethodPost, key+"/actions/disable", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	etag := w.Header().Get("etag")
+
+	w = f.do(http.MethodPut, key, map[string]any{"displayName": name, "freeformTags": map[string]string{}})
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "DISABLED", decode(t, w)["lifecycleState"])
+	assert.Equal(t, etag, w.Header().Get("etag"))
+
+	w = f.do(http.MethodPost, key+"/actions/enable", nil)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "ENABLED", decode(t, w)["lifecycleState"])
+
+	require.Equal(t, http.StatusOK, f.do(http.MethodPost, key+"/actions/disable", nil).Code)
+
+	w = f.do(http.MethodPut, key, map[string]any{"displayName": "renamed"})
+	assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+}
+
 func TestKeyVersionScheduledDeletionOverTheWire(t *testing.T) {
 	f := newFixture(t)
 	key := "/20180608/keys/" + f.newKey(f.newVault())

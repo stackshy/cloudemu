@@ -223,7 +223,8 @@ func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error
 }
 
 // applySecretVersionUpdateLocked adds the version an update carries and
-// promotes the one it names.
+// promotes the one it names. New content is encrypted under the secret's key, so
+// that key must be ENABLED, as it must be to create the secret.
 func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) error {
 	if upd.ContentGiven {
 		stage, err := newVersionStage(upd.Stage)
@@ -234,6 +235,10 @@ func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) 
 		if versionNameTaken(s, upd.ContentName) {
 			return cerrors.Newf(cerrors.AlreadyExists,
 				"secret %s already has a version named %q", s.ID, upd.ContentName)
+		}
+
+		if _, err := m.requireEnabledKeyLocked(s.KeyID); err != nil {
+			return err
 		}
 
 		m.addVersionLocked(s, upd.Content, upd.ContentName, stage)

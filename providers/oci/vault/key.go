@@ -1,6 +1,7 @@
 package vault
 
 import (
+	"maps"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -231,7 +232,9 @@ func (m *Mock) ListKeys(compartmentID, vaultID string) ([]KeyInfo, error) {
 }
 
 // UpdateKey replaces a key's display name and freeform tags. Per the SDK's
-// UpdateKey, the key must be ENABLED.
+// UpdateKey, the key must be ENABLED. An update that changes nothing is also
+// accepted on a DISABLED key, and leaves it as it is: Terraform's oracle/oci
+// provider sends UpdateKey before EnableKey even when only the state changes.
 func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -239,6 +242,12 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 	k, err := m.keyMatchLocked(id, upd.IfMatch)
 	if err != nil {
 		return nil, err
+	}
+
+	if m.keyStateLocked(k) == StateDisabled && !upd.changesKey(k) {
+		info := m.toKeyInfo(k)
+
+		return &info, nil
 	}
 
 	if _, err := m.requireEnabledKeyLocked(id); err != nil {
@@ -258,6 +267,12 @@ func (m *Mock) UpdateKey(id string, upd Update) (*KeyInfo, error) {
 	info := m.toKeyInfo(k)
 
 	return &info, nil
+}
+
+// changesKey reports whether the update would alter the key.
+func (upd *Update) changesKey(k *keyData) bool {
+	return (upd.DisplayName != nil && *upd.DisplayName != k.DisplayName) ||
+		(upd.FreeformTags != nil && !maps.Equal(upd.FreeformTags, k.FreeformTags))
 }
 
 // ScheduleKeyDeletion marks a key for deletion at the given time, which must
