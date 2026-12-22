@@ -69,8 +69,8 @@ func TestReviewQuerySemantics(t *testing.T) {
 		byName("EQUAL"):        "a1",
 		byName("LESS_THAN"):    "a0",
 		byName("GREATER_THAN"): "a2",
-		above:                  "a1 a0 a2",
-		above + `,"startAt":{"values":[{"integerValue":"1"},{"integerValue":"2"},` + docRef("a0/p/items/same") + `]}`: "a2",
+		above:                  "a0 a1 a2",
+		above + `,"startAt":{"values":[{"integerValue":"1"},` + docRef("a0/p/items/same") + `]}`: "a1 a2",
 	} {
 		if got := query(q); got != want {
 			t.Errorf("query %s = %q, want %q", q, got, want)

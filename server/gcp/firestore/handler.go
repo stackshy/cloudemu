@@ -941,7 +941,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 	}
 
 	// Shape the matched set: order by, cursors, offset/limit, then select.
-	matched = shapeResults(matched, &req.StructuredQuery, h.docLookup(r.Context()))
+	matched = shapeResults(matched, &req.StructuredQuery)
 
 	streamQueryResults(w, matched, p, h.readTime())
 }
@@ -968,7 +968,7 @@ func (h *Handler) runGroupQuery(
 		return
 	}
 
-	matched = shapeResults(matched, q, h.docLookup(r.Context()))
+	matched = shapeResults(matched, q)
 
 	streamGroupResults(w, matched, base.project, base.database, h.readTime())
 }

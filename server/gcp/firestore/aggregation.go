@@ -166,7 +166,7 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 	shape := *q
 	shape.Select = nil
 
-	return shapeResults(matched, &shape, h.docLookup(r.Context())), nil
+	return shapeResults(matched, &shape), nil
 }
 
 // computeAggregates evaluates every aggregation against the matched documents,
