@@ -549,6 +549,12 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// recursion-guarded InvokeSync seam, so a Task->Lambda->StartExecution->Task
 	// cycle terminates at recursionguard.MaxDepth instead of overflowing.
 	p.SFN.SetLambdaSyncInvoker(p.Lambda)
+	// Step Functions -> SQS/SNS/DynamoDB: the optimized (and aws-sdk) sqs:sendMessage,
+	// sns:publish and dynamodb:getItem/putItem/updateItem/deleteItem Task
+	// integrations act on the real backends through their driver surfaces.
+	p.SFN.SetQueueSender(p.SQS)
+	p.SFN.SetTopicPublisher(p.SNS)
+	p.SFN.SetItemStore(p.DynamoDB)
 	// API Gateway -> Lambda: a data-plane request to a deployed REST API resolves
 	// its AWS_PROXY integration to a Lambda ARN and invokes the function through
 	// the same recursion-guarded InvokeSync seam, returning the function's
