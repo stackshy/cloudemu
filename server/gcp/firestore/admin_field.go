@@ -144,7 +144,7 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 // reverts the field to the ancestor config; the operation resolves done:true
 // with the updated Field.
 func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if !h.databases.Has(dbKey(p.project, p.database)) {
+	if !h.databaseExists(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
 		return
 	}

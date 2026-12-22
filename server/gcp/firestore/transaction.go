@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 )
 
@@ -81,12 +82,29 @@ type txnState struct {
 // being retried, since the in-memory store otherwise applies every commit's
 // writes unconditionally.
 type transactionRegistry struct {
+	clock config.Clock
 	mu    sync.Mutex
 	state map[string]*txnState
 }
 
-func newTransactionRegistry() *transactionRegistry {
-	return &transactionRegistry{state: make(map[string]*txnState)}
+func newTransactionRegistry(clock config.Clock) *transactionRegistry {
+	return &transactionRegistry{clock: clock, state: make(map[string]*txnState)}
+}
+
+// open reports whether id was issued by begin and is still unresolved.
+func (tr *transactionRegistry) open(id string) bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+
+	s, ok := tr.state[id]
+
+	return ok && tr.clock.Now().Sub(s.started) <= txnTTL
+}
+
+// errUnknownTransaction is returned for a token that was never issued, has
+// already been committed or rolled back, or has expired.
+func errUnknownTransaction() *apiError {
+	return invalidArgument("The referenced transaction has expired or is no longer valid.")
 }
 
 // begin opens a fresh, empty read-set for id, sweeping any entries that have
@@ -95,7 +113,7 @@ func (tr *transactionRegistry) begin(id string) {
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
-	now := time.Now()
+	now := tr.clock.Now()
 
 	for k, s := range tr.state {
 		if now.Sub(s.started) > txnTTL {
@@ -107,25 +125,15 @@ func (tr *transactionRegistry) begin(id string) {
 }
 
 // recordRead notes that docName was observed (existed, updateTime) within
-// transaction id. A blank id is a no-op (the read was not transactional). An id
-// the registry has not seen (e.g. its begin() entry was swept, or a
-// non-SDK caller skipped beginTransaction) gets a read-set lazily created so
-// commit can still validate what it reads.
+// transaction id. A blank or unknown id is a no-op; callers reject unknown ids
+// before reading.
 func (tr *transactionRegistry) recordRead(id, docName string, existed bool, updateTime time.Time) {
-	if id == "" {
-		return
-	}
-
 	tr.mu.Lock()
 	defer tr.mu.Unlock()
 
-	s, ok := tr.state[id]
-	if !ok {
-		s = &txnState{reads: make(map[string]txnRead), started: time.Now()}
-		tr.state[id] = s
+	if s, ok := tr.state[id]; ok {
+		s.reads[docName] = txnRead{existed: existed, updateTime: updateTime}
 	}
-
-	s.reads[docName] = txnRead{existed: existed, updateTime: updateTime}
 }
 
 // reads returns a snapshot copy of id's recorded read-set (nil if id is blank

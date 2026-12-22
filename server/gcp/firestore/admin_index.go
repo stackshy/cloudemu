@@ -117,7 +117,7 @@ func indexKey(project, database, collGroup, indexID string) string {
 // createIndex implements FirestoreAdmin.CreateIndex (an LRO). The database must
 // exist. The generated index id is returned via the operation's Index response.
 func (h *AdminHandler) createIndex(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if !h.databases.Has(dbKey(p.project, p.database)) {
+	if !h.databaseExists(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
 		return
 	}
@@ -160,8 +160,11 @@ func (h *AdminHandler) getIndex(w http.ResponseWriter, p *adminPath) {
 
 // listIndexes implements FirestoreAdmin.ListIndexes for a collection group.
 func (h *AdminHandler) listIndexes(w http.ResponseWriter, p *adminPath) {
-	prefix := "projects/" + p.project + "/databases/" + p.database +
-		"/collectionGroups/" + p.collGroup + "/indexes/"
+	// A collection group of "-" lists the indexes of every group (gcloud).
+	prefix := "projects/" + p.project + "/databases/" + p.database + "/collectionGroups/"
+	if p.collGroup != "-" {
+		prefix += p.collGroup + "/indexes/"
+	}
 
 	var out []map[string]any
 

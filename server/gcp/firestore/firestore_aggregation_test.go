@@ -309,6 +309,8 @@ func TestAggregationCrossDatabaseIsolation(t *testing.T) {
 
 	const project = "agg-iso-project"
 
+	restCreateDatabase(t, ts, project, "named1")
+
 	// Two docs under (default), three under named1.
 	restCreate(t, ts, project, "(default)", "cities", "SF", map[string]any{"db": "default"})
 	restCreate(t, ts, project, "(default)", "cities", "LA", map[string]any{"db": "default"})

@@ -38,7 +38,7 @@ func TestAdminMatchesDisambiguation(t *testing.T) {
 		{http.MethodGet, "/v1/projects/p/databases/db1/documents/cities/SF", false},
 		{http.MethodPost, "/v1/projects/p/databases/db1/documents:commit", false},
 		{http.MethodPost, "/v1/projects/p/databases/db1/documents:runQuery", false},
-		{http.MethodPost, "/v1/projects/p/databases/db1:exportDocuments", false},
+		{http.MethodPost, "/v1/projects/p/databases/db1:exportDocuments", true},
 	}
 
 	for _, c := range cases {
