@@ -420,3 +420,36 @@ func TestUnsignedSharedUserVerbsRouteByVersion(t *testing.T) {
 	assert.Equal(t, http.StatusOK, code)
 	assert.Contains(t, body, "<Status>deleting</Status>")
 }
+
+func TestSDKDecreaseReplicaCountClusterModeMultiAZ(t *testing.T) {
+	client := newSDKClient(t)
+	ctx := context.Background()
+
+	_, err := client.CreateReplicationGroup(ctx, &awselasticache.CreateReplicationGroupInput{
+		ReplicationGroupId: aws.String("maz"), ReplicationGroupDescription: aws.String("d"),
+		NumNodeGroups: aws.Int32(2), ReplicasPerNodeGroup: aws.Int32(1),
+		AutomaticFailoverEnabled: aws.Bool(true), MultiAZEnabled: aws.Bool(true),
+		CacheParameterGroupName: aws.String("default.redis7.cluster.on"),
+	})
+	require.NoError(t, err)
+
+	_, err = client.DecreaseReplicaCount(ctx, &awselasticache.DecreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("maz"), NewReplicaCount: aws.Int32(0), ApplyImmediately: aws.Bool(true),
+	})
+	requireCode(t, err, "InvalidParameterValue")
+
+	_, err = client.DecreaseReplicaCount(ctx, &awselasticache.DecreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("maz"), ApplyImmediately: aws.Bool(true),
+		ReplicaConfiguration: []ectypes.ConfigureShard{{NodeGroupId: aws.String("0001"), NewReplicaCount: aws.Int32(0)}},
+	})
+	requireCode(t, err, "InvalidParameterValue")
+
+	_, err = client.DecreaseReplicaCount(ctx, &awselasticache.DecreaseReplicaCountInput{
+		ReplicationGroupId: aws.String("maz"), ApplyImmediately: aws.Bool(true), ReplicasToRemove: []string{"maz-0002-002"},
+	})
+	requireCode(t, err, "InvalidParameterValue")
+
+	out, err := client.DescribeReplicationGroups(ctx, &awselasticache.DescribeReplicationGroupsInput{ReplicationGroupId: aws.String("maz")})
+	require.NoError(t, err)
+	assert.Len(t, out.ReplicationGroups[0].MemberClusters, 4, "rejected requests change nothing")
+}

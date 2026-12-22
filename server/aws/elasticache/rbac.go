@@ -201,24 +201,14 @@ func (h *Handler) describeUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	users, err := ac.DescribeUsers(r.Context(), r.Form.Get("UserId"), r.Form.Get("Engine"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	users, marker, err := pageWith(r.Form, "MaxRecords", "Marker", 1, maxListRecords, users)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := describeUsersResult{XMLName: resultName("DescribeUsers"), Marker: marker, Users: make([]userXML, 0, len(users))}
-	for i := range users {
-		out.Users = append(out.Users, toUserXML(&users[i]))
-	}
-
-	writeResult(w, "DescribeUsers", &out)
+	writeDescribeList(w, r, "DescribeUsers", recordPaging(),
+		func() ([]cachedriver.User, error) {
+			return ac.DescribeUsers(r.Context(), r.Form.Get("UserId"), r.Form.Get("Engine"))
+		},
+		toUserXML,
+		func(page []userXML, next string) any {
+			return &describeUsersResult{XMLName: resultName("DescribeUsers"), Marker: next, Users: page}
+		})
 }
 
 func (h *Handler) createUserGroup(w http.ResponseWriter, r *http.Request) {
@@ -280,31 +270,12 @@ func (h *Handler) deleteUserGroup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) describeUserGroups(w http.ResponseWriter, r *http.Request) {
-	ac, ok := h.accessControl(w)
-	if !ok {
-		return
+	if ac, ok := h.accessControl(w); ok {
+		writeDescribeByID(w, r, "DescribeUserGroups", "UserGroupId", ac.DescribeUserGroups, toUserGroupXML, recordPaging(),
+			func(page []userGroupXML, next string) any {
+				return &describeUserGroupsResult{XMLName: resultName("DescribeUserGroups"), Marker: next, UserGroups: page}
+			})
 	}
-
-	groups, err := ac.DescribeUserGroups(r.Context(), r.Form.Get("UserGroupId"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	groups, marker, err := pageWith(r.Form, "MaxRecords", "Marker", 1, maxListRecords, groups)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := describeUserGroupsResult{
-		XMLName: resultName("DescribeUserGroups"), Marker: marker, UserGroups: make([]userGroupXML, 0, len(groups)),
-	}
-	for i := range groups {
-		out.UserGroups = append(out.UserGroups, toUserGroupXML(&groups[i]))
-	}
-
-	writeResult(w, "DescribeUserGroups", &out)
 }
 
 // modifyRGUserGroups applies UserGroupIdsToAdd / UserGroupIdsToRemove of a

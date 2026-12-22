@@ -8,6 +8,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -58,8 +59,8 @@ func newUserStore() *memstore.Store[cachedriver.User] {
 	return st
 }
 
-func (m *Mock) rbacARN(kind, id string) string {
-	return "arn:aws:elasticache:" + m.opts.Region + ":" + m.opts.AccountID + ":" + kind + ":" + id
+func (m *Mock) rbacARN(region, kind, id string) string {
+	return "arn:aws:elasticache:" + region + ":" + m.opts.AccountID + ":" + kind + ":" + id
 }
 
 func normalizeRBACEngine(engine string) (string, error) {
@@ -153,7 +154,7 @@ func resolveAuth(cfg *cachedriver.UserConfig) (authType string, count int, err e
 }
 
 // CreateUser creates an RBAC user.
-func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
+func (m *Mock) CreateUser(ctx context.Context, cfg *cachedriver.UserConfig) (*cachedriver.User, error) {
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -191,7 +192,8 @@ func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cach
 
 	u := cachedriver.User{
 		ID: id, Name: cfg.Name, Engine: engine, AccessString: cfg.AccessString, Status: statusActive,
-		AuthType: authType, PasswordCount: count, MinimumEngineVersion: minRBACEngineVersion, ARN: m.rbacARN("user", id),
+		AuthType: authType, PasswordCount: count, MinimumEngineVersion: minRBACEngineVersion,
+		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "user", id),
 	}
 
 	m.users.Set(id, u)
@@ -205,7 +207,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg *cachedriver.UserConfig) (*cach
 // holds mu.
 func (m *Mock) userView(u *cachedriver.User) *cachedriver.User {
 	out := *u
-	out.ARN = m.rbacARN("user", u.ID)
+	if out.ARN == "" {
+		out.ARN = m.rbacARN(m.opts.Region, "user", u.ID)
+	}
+
 	out.UserGroupIDs = nil
 
 	groups := m.userGroups.SortedValues()
@@ -441,7 +446,7 @@ func lowerAll(in []string) []string {
 }
 
 // CreateUserGroup creates an RBAC user group.
-func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
+func (m *Mock) CreateUserGroup(ctx context.Context, cfg cachedriver.UserGroupConfig) (*cachedriver.UserGroup, error) {
 	engine, err := normalizeRBACEngine(cfg.Engine)
 	if err != nil {
 		return nil, err
@@ -469,9 +474,12 @@ func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfi
 		return nil, cerr
 	}
 
-	g := cachedriver.UserGroup{ID: id, Engine: engine, Status: statusActive, UserIDs: ids, MinimumEngineVersion: minRBACEngineVersion}
+	g := cachedriver.UserGroup{
+		ID: id, Engine: engine, Status: statusActive, UserIDs: ids, MinimumEngineVersion: minRBACEngineVersion,
+		ARN: m.rbacARN(regionctx.RegionOr(ctx, m.opts.Region), "usergroup", id),
+	}
 	m.userGroups.Set(id, g)
-	m.seedTags(m.rbacARN("usergroup", id), cfg.Tags)
+	m.seedTags(g.ARN, cfg.Tags)
 	m.recordEvent(sourceUserGroup, id, "User group created")
 
 	return m.groupView(&g), nil
@@ -481,7 +489,10 @@ func (m *Mock) CreateUserGroup(_ context.Context, cfg cachedriver.UserGroupConfi
 // holds mu.
 func (m *Mock) groupView(g *cachedriver.UserGroup) *cachedriver.UserGroup {
 	out := *g
-	out.ARN = m.rbacARN("usergroup", g.ID)
+	if out.ARN == "" {
+		out.ARN = m.rbacARN(m.opts.Region, "usergroup", g.ID)
+	}
+
 	out.UserIDs = slices.Clone(g.UserIDs)
 	out.ReplicationGroups, out.ServerlessCaches = nil, nil
 
@@ -507,23 +518,8 @@ func (m *Mock) DescribeUserGroups(_ context.Context, id string) ([]cachedriver.U
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if id != "" {
-		g, ok := m.userGroups.Get(strings.ToLower(id))
-		if !ok {
-			return nil, userGroupNotFound(id)
-		}
-
-		return []cachedriver.UserGroup{*m.groupView(&g)}, nil
-	}
-
-	all := m.userGroups.SortedValues()
-	out := make([]cachedriver.UserGroup, 0, len(all))
-
-	for i := range all {
-		out = append(out, *m.groupView(&all[i]))
-	}
-
-	return out, nil
+	return describeStored(m.userGroups, id, func(n string) error { return userGroupNotFound(n) },
+		func(g *cachedriver.UserGroup) cachedriver.UserGroup { return *m.groupView(g) })
 }
 
 // ModifyUserGroup adds and removes members of a user group.

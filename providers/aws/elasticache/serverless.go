@@ -276,23 +276,8 @@ func (m *Mock) DescribeServerlessCaches(_ context.Context, name string) ([]cache
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if name != "" {
-		sc, ok := m.serverless.Get(strings.ToLower(name))
-		if !ok {
-			return nil, serverlessNotFound(name)
-		}
-
-		return []cachedriver.ServerlessCache{*m.serverlessView(&sc)}, nil
-	}
-
-	all := m.serverless.SortedValues()
-	out := make([]cachedriver.ServerlessCache, 0, len(all))
-
-	for i := range all {
-		out = append(out, *m.serverlessView(&all[i]))
-	}
-
-	return out, nil
+	return describeStored(m.serverless, name, func(n string) error { return serverlessNotFound(n) },
+		func(sc *cachedriver.ServerlessCache) cachedriver.ServerlessCache { return *m.serverlessView(sc) })
 }
 
 // availableServerless returns the stored cache, requiring status available.

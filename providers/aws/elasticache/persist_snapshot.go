@@ -130,6 +130,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.clearStores()
+
 	if err := m.restoreStores(&snap); err != nil {
 		return err
 	}
@@ -140,13 +142,38 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	m.upgradeLegacyGroups()
 
-	if snap.TagsByARN != nil {
-		m.tagsByARN = snap.TagsByARN
+	m.ensureDefaultUser()
+
+	m.tagsByARN = snap.TagsByARN
+	if m.tagsByARN == nil {
+		m.tagsByARN = make(map[string]map[string]string)
 	}
 
 	m.events = snap.Events
 
 	return nil
+}
+
+// clearStores empties every store so a restore replaces the mock's state with
+// the snapshot's rather than merging into it. The caller holds mu.
+func (m *Mock) clearStores() {
+	m.caches.Clear()
+	m.subnetGroups.Clear()
+	m.replicationGroups.Clear()
+	m.parameterGroups.Clear()
+	m.snapshots.Clear()
+	m.users.Clear()
+	m.userGroups.Clear()
+	m.serverless.Clear()
+	m.serverlessSnaps.Clear()
+}
+
+// ensureDefaultUser puts the built-in default user back when the restored state
+// (an older snapshot, or none) does not carry it. The caller holds mu.
+func (m *Mock) ensureDefaultUser() {
+	if !m.users.Has(defaultUserID) {
+		m.users.Set(defaultUserID, newUserStore().All()[defaultUserID])
+	}
 }
 
 func (m *Mock) restoreCaches(caches map[string]*cacheDataSnapshot) error {

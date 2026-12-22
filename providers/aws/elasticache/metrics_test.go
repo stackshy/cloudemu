@@ -120,3 +120,37 @@ func TestEventsRecordedAndFiltered(t *testing.T) {
 	events, _ = m.DescribeEvents(ctx, &driver.EventFilter{Window: 20 * 24 * time.Hour})
 	assert.Empty(t, events)
 }
+
+func TestMetricsQueryableByClusterIdAlone(t *testing.T) {
+	ctx := context.Background()
+	m, cw, fc := newMonitoredMock()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "c1"})
+	require.NoError(t, err)
+	createClustered(t, m, "rg", 1, 1)
+
+	for _, tc := range []struct {
+		name string
+		dims map[string]string
+	}{
+		{"cluster only", map[string]string{"CacheClusterId": "c1"}},
+		{"cluster and node", map[string]string{"CacheClusterId": "c1", "CacheNodeId": "0001"}},
+		{"member cluster only", map[string]string{"CacheClusterId": "rg-0001-002"}},
+		{"member cluster and node", map[string]string{"CacheClusterId": "rg-0001-002", "CacheNodeId": "0001"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, metric := range []string{"CPUUtilization", "CurrConnections"} {
+				res, err := cw.GetMetricData(ctx, mondriver.GetMetricInput{
+					Namespace: "AWS/ElastiCache", MetricName: metric, Dimensions: tc.dims,
+					StartTime: fc.Now().Add(-time.Hour), EndTime: fc.Now().Add(time.Minute), Period: 60, Stat: "Average",
+				})
+				require.NoError(t, err)
+				assert.NotEmpty(t, res.Values, metric)
+			}
+		})
+	}
+
+	names, err := cw.ListMetrics(ctx, "AWS/ElastiCache")
+	require.NoError(t, err)
+	assert.Contains(t, names, "CPUUtilization")
+}

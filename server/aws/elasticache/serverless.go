@@ -287,31 +287,12 @@ func (h *Handler) deleteServerlessCache(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) describeServerlessCaches(w http.ResponseWriter, r *http.Request) {
-	svc, ok := h.serverlessCaches(w)
-	if !ok {
-		return
+	if svc, ok := h.serverlessCaches(w); ok {
+		writeDescribeByID(w, r, "DescribeServerlessCaches", "ServerlessCacheName", svc.DescribeServerlessCaches, toServerlessXML, resultsPaging(),
+			func(page []serverlessCacheXML, next string) any {
+				return &serverlessCacheListResult{XMLName: resultName("DescribeServerlessCaches"), NextToken: next, ServerlessCaches: page}
+			})
 	}
-
-	all, err := svc.DescribeServerlessCaches(r.Context(), r.Form.Get("ServerlessCacheName"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	page, next, err := pageWith(r.Form, "MaxResults", "NextToken", 1, maxServerlessResults, all)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := serverlessCacheListResult{
-		XMLName: resultName("DescribeServerlessCaches"), NextToken: next, ServerlessCaches: make([]serverlessCacheXML, 0, len(page)),
-	}
-	for i := range page {
-		out.ServerlessCaches = append(out.ServerlessCaches, toServerlessXML(&page[i]))
-	}
-
-	writeResult(w, "DescribeServerlessCaches", &out)
 }
 
 func (h *Handler) createServerlessCacheSnapshot(w http.ResponseWriter, r *http.Request) {
@@ -336,28 +317,15 @@ func (h *Handler) describeServerlessCacheSnapshots(w http.ResponseWriter, r *htt
 		return
 	}
 
-	all, err := svc.DescribeServerlessCacheSnapshots(r.Context(), r.Form.Get("ServerlessCacheSnapshotName"),
-		r.Form.Get("ServerlessCacheName"), r.Form.Get("SnapshotType"))
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	page, next, err := pageWith(r.Form, "MaxResults", "NextToken", 1, maxServerlessResults, all)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := serverlessSnapshotListResult{
-		XMLName: resultName("DescribeServerlessCacheSnapshots"), NextToken: next,
-		Snapshots: make([]serverlessSnapshotXML, 0, len(page)),
-	}
-	for i := range page {
-		out.Snapshots = append(out.Snapshots, toServerlessSnapshotXML(&page[i]))
-	}
-
-	writeResult(w, "DescribeServerlessCacheSnapshots", &out)
+	writeDescribeList(w, r, "DescribeServerlessCacheSnapshots", resultsPaging(),
+		func() ([]cachedriver.ServerlessCacheSnapshot, error) {
+			return svc.DescribeServerlessCacheSnapshots(r.Context(), r.Form.Get("ServerlessCacheSnapshotName"),
+				r.Form.Get("ServerlessCacheName"), r.Form.Get("SnapshotType"))
+		},
+		toServerlessSnapshotXML,
+		func(page []serverlessSnapshotXML, next string) any {
+			return &serverlessSnapshotListResult{XMLName: resultName("DescribeServerlessCacheSnapshots"), NextToken: next, Snapshots: page}
+		})
 }
 
 func (h *Handler) deleteServerlessCacheSnapshot(w http.ResponseWriter, r *http.Request) {

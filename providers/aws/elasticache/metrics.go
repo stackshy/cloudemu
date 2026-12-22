@@ -15,6 +15,7 @@ const (
 	dimCacheNodeID    = "CacheNodeId"
 
 	metricBackfillPoints = 5
+	seriesPerMetric      = 2
 	metricInterval       = time.Minute
 
 	unitCount   = "Count"
@@ -58,6 +59,14 @@ func nodeDims(clusterID, nodeID string) map[string]string {
 	return map[string]string{dimCacheClusterID: clusterID, dimCacheNodeID: nodeID}
 }
 
+// clusterDims is the CacheClusterId-only series. The docs show metrics queried
+// by CacheClusterId plus CacheNodeId but do not say whether a cluster-level
+// series exists, so it is published too: alarms and dashboards that filter on
+// CacheClusterId alone keep matching.
+func clusterDims(clusterID string) map[string]string {
+	return map[string]string{dimCacheClusterID: clusterID}
+}
+
 // putNodeMetrics publishes a node's metric set: backfilled points ending now
 // when running, otherwise a single zero reading. No lock may be held.
 func (m *Mock) putNodeMetrics(clusterID, nodeID string, replica, running bool) {
@@ -72,7 +81,7 @@ func (m *Mock) putNodeMetrics(clusterID, nodeID string, replica, running bool) {
 		points = metricBackfillPoints
 	}
 
-	data := make([]mondriver.MetricDatum, 0, len(nodeMetrics)*points)
+	data := make([]mondriver.MetricDatum, 0, len(nodeMetrics)*points*seriesPerMetric)
 
 	for _, nm := range nodeMetrics {
 		if nm.replicaOnly && !replica {
@@ -85,11 +94,13 @@ func (m *Mock) putNodeMetrics(clusterID, nodeID string, replica, running bool) {
 		}
 
 		for i := range points {
-			data = append(data, mondriver.MetricDatum{
-				Namespace: metricNamespace, MetricName: nm.name, Value: val, Unit: nm.unit,
-				Dimensions: nodeDims(clusterID, nodeID),
-				Timestamp:  now.Add(-time.Duration(points-1-i) * metricInterval),
-			})
+			ts := now.Add(-time.Duration(points-1-i) * metricInterval)
+
+			for _, dims := range []map[string]string{nodeDims(clusterID, nodeID), clusterDims(clusterID)} {
+				data = append(data, mondriver.MetricDatum{
+					Namespace: metricNamespace, MetricName: nm.name, Value: val, Unit: nm.unit, Dimensions: dims, Timestamp: ts,
+				})
+			}
 		}
 	}
 
@@ -133,8 +144,10 @@ func (m *Mock) emitDataMetric(name string, value float64, cluster string) {
 		return
 	}
 
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: metricNamespace, MetricName: name, Value: value, Unit: unitCount,
-		Dimensions: nodeDims(cluster, firstNodeID), Timestamp: m.opts.Clock.Now(),
-	}})
+	now := m.opts.Clock.Now()
+
+	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{
+		{Namespace: metricNamespace, MetricName: name, Value: value, Unit: unitCount, Dimensions: nodeDims(cluster, firstNodeID), Timestamp: now},
+		{Namespace: metricNamespace, MetricName: name, Value: value, Unit: unitCount, Dimensions: clusterDims(cluster), Timestamp: now},
+	})
 }

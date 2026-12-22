@@ -534,8 +534,8 @@ func checkDecrease(rg *cachedriver.ReplicationGroup, want, cur int) error {
 	switch {
 	case want > cur:
 		return invalidValue("NewReplicaCount (%d) must be less than the current replica count (%d)", want, cur)
-	case !rg.ClusterEnabled && rg.MultiAZ == statusEnabled && want < 1:
-		return invalidValue("NewReplicaCount must be at least 1 when Multi-AZ is enabled")
+	case rg.MultiAZ == statusEnabled && want < 1:
+		return invalidValue("NewReplicaCount must be at least 1 per node group when Multi-AZ is enabled")
 	}
 
 	return nil

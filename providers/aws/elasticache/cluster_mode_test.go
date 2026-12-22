@@ -7,7 +7,9 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -437,4 +439,111 @@ func TestModifyReplicationGroupWithEngineConfigured(t *testing.T) {
 	assert.Equal(t, 6412, got[0].PrimaryPort)
 	assert.Len(t, eng.provisioned, 1, "modify never re-provisions the engine")
 	assert.Empty(t, eng.deprovisioned)
+}
+
+func TestRestoreReplacesRuntimeState(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	old, err := m.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	mkUser(t, m, "runtime", "runtime")
+	createTestCache(t, m, "c1")
+	createClustered(t, m, "cm", 1, 0)
+
+	_, err = m.CreateServerlessCache(ctx, &driver.ServerlessCacheConfig{Name: "sc", Engine: "redis"})
+	require.NoError(t, err)
+	_, err = m.CreateServerlessCacheSnapshot(ctx, "snap", "sc", "", nil)
+	require.NoError(t, err)
+
+	require.NoError(t, m.Restore(ctx, old))
+
+	users, err := m.DescribeUsers(ctx, "", "")
+	require.NoError(t, err)
+	require.Len(t, users, 1)
+	assert.Equal(t, "default", users[0].ID, "the built-in default user is kept")
+
+	caches, _ := m.ListCaches(ctx, scope.Scope{})
+	assert.Empty(t, caches)
+
+	groups, _ := m.DescribeReplicationGroups(ctx, nil)
+	assert.Empty(t, groups)
+
+	scs, _ := m.DescribeServerlessCaches(ctx, "")
+	assert.Empty(t, scs)
+
+	snaps, _ := m.DescribeServerlessCacheSnapshots(ctx, "", "", "")
+	assert.Empty(t, snaps)
+
+	events, _ := m.DescribeEvents(ctx, &driver.EventFilter{Window: 24 * time.Hour})
+	assert.Empty(t, events)
+}
+
+func TestUserARNsUseRequestRegion(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := regionctx.WithRegion(context.Background(), "eu-west-1")
+
+	u, err := m.CreateUser(ctx, &driver.UserConfig{
+		ID: "u", Name: "u", Engine: "redis", AccessString: "on ~* +@all", NoPasswordNeeded: true,
+	})
+	require.NoError(t, err)
+	assert.Contains(t, u.ARN, ":eu-west-1:")
+
+	g, err := m.CreateUserGroup(ctx, driver.UserGroupConfig{ID: "g", Engine: "redis", UserIDs: []string{"default"}})
+	require.NoError(t, err)
+	assert.Contains(t, g.ARN, ":eu-west-1:")
+
+	got, err := m.DescribeUsers(context.Background(), "u", "")
+	require.NoError(t, err)
+	assert.Contains(t, got[0].ARN, ":eu-west-1:", "describe keeps the creation region")
+}
+
+func TestDecreaseMultiAZMinimumClusterMode(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{
+		ID: "maz", NumNodeGroups: 2, ReplicasPerNodeGroup: intp(2), AutomaticFailoverEnabled: true, MultiAZEnabled: true,
+		ParameterGroupName: "default.redis7.cluster.on",
+	})
+	require.NoError(t, err)
+
+	// All shards, one shard and removal of named replicas must each keep one replica.
+	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{NewReplicaCount: intp(0)})
+	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+
+	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{
+		PerShard: []driver.ShardReplicaCount{{NodeGroupID: "0001", NewReplicaCount: 0}},
+	})
+	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+
+	_, err = m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{
+		ReplicasToRemove: []string{"maz-0001-002", "maz-0001-003"},
+	})
+	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+
+	rg, err := m.SetReplicaCount(ctx, "maz", &driver.ReplicaCountChange{NewReplicaCount: intp(1)})
+	require.NoError(t, err)
+	assert.Len(t, rg.MemberClusters, 4)
+
+	// Scaling shards never produces a replica-less shard: new shards copy the
+	// replica count of the existing ones.
+	rg, err = m.ModifyReplicationGroupShardConfiguration(ctx, "maz", &driver.ShardConfigChange{NodeGroupCount: 3})
+	require.NoError(t, err)
+
+	for i := range rg.NodeGroups {
+		assert.Len(t, rg.NodeGroups[i].Members, 2)
+	}
+
+	// Without Multi-AZ a cluster-mode group may drop to no replicas.
+	_, err = m.CreateReplicationGroup(ctx, driver.ReplicationGroupConfig{
+		ID: "nomaz", NumNodeGroups: 2, ReplicasPerNodeGroup: intp(1), AutomaticFailoverEnabled: true,
+		ParameterGroupName: "default.redis7.cluster.on",
+	})
+	require.NoError(t, err)
+
+	rg, err = m.SetReplicaCount(ctx, "nomaz", &driver.ReplicaCountChange{NewReplicaCount: intp(0)})
+	require.NoError(t, err)
+	assert.Len(t, rg.MemberClusters, 2)
 }

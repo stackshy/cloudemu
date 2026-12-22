@@ -1,7 +1,9 @@
 package elasticache
 
 import (
+	"context"
 	"encoding/base64"
+	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -77,4 +79,56 @@ func decodeMarker(marker string) (int, error) {
 	}
 
 	return n, nil
+}
+
+// pageParams names a list call's paging parameters and their limits.
+type pageParams struct {
+	maxKey, markerKey string
+	lo, hi            int
+}
+
+// recordPaging pages the MaxRecords/Marker list calls; resultsPaging the
+// MaxResults/NextToken ones.
+func recordPaging() pageParams {
+	return pageParams{maxKey: "MaxRecords", markerKey: "Marker", lo: 1, hi: maxListRecords}
+}
+
+func resultsPaging() pageParams {
+	return pageParams{maxKey: "MaxResults", markerKey: "NextToken", lo: 1, hi: maxServerlessResults}
+}
+
+// writeDescribeList runs a describe call, pages its items, renders each through
+// conv and writes <action>Result built by build from the page and next marker.
+func writeDescribeList[T, X any](
+	w http.ResponseWriter, r *http.Request, action string, pp pageParams,
+	fetch func() ([]T, error), conv func(*T) X, build func(page []X, next string) any,
+) {
+	items, err := fetch()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	page, next, err := pageWith(r.Form, pp.maxKey, pp.markerKey, pp.lo, pp.hi, items)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out := make([]X, 0, len(page))
+	for i := range page {
+		out = append(out, conv(&page[i]))
+	}
+
+	writeResult(w, action, build(out, next))
+}
+
+// writeDescribeByID is writeDescribeList for a describe call keyed by one
+// optional id parameter.
+func writeDescribeByID[T, X any](
+	w http.ResponseWriter, r *http.Request, action, idKey string,
+	fetch func(ctx context.Context, id string) ([]T, error), conv func(*T) X, pp pageParams, build func(page []X, next string) any,
+) {
+	writeDescribeList(w, r, action, pp,
+		func() ([]T, error) { return fetch(r.Context(), r.Form.Get(idKey)) }, conv, build)
 }
