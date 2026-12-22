@@ -1,7 +1,6 @@
 package iam
 
 import (
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -316,48 +315,6 @@ func (h *Handler) setSAIamPolicy(w http.ResponseWriter, r *http.Request, email s
 	writeJSON(w, &pol)
 }
 
-func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
-	// The iam.googleapis.com signBlob uses bytesToSign/signature (base64).
-	var body struct {
-		BytesToSign string `json:"bytesToSign"`
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// Deterministic non-cryptographic "signature": a hash of the SA + payload.
-	// Real clients only need a stable, base64 blob back.
-	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signature": base64.StdEncoding.EncodeToString(sig[:]),
-	})
-}
-
-func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
-	var body struct {
-		Payload string `json:"payload"` // JSON claims string
-	}
-
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	// A JWT-shaped (header.payload.signature) string; not cryptographically
-	// valid, but structurally what clients expect to parse.
-	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
-	claims := base64.RawURLEncoding.EncodeToString([]byte(body.Payload))
-	sig := sha256.Sum256([]byte(email + body.Payload))
-	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
-
-	writeJSON(w, map[string]string{
-		jsonKeyID:   "key-" + email,
-		"signedJwt": header + "." + claims + "." + sigStr,
-	})
-}
-
 // generateAccessToken mints a real emulator access token for the service
 // account, like iamcredentials.googleapis.com: scope is required, lifetime
 // defaults to and may not exceed 3600s, a missing account is a 403 and a
@@ -470,19 +427,16 @@ func (h *Handler) setKeyDisabled(w http.ResponseWriter, r *http.Request, email, 
 		return
 	}
 
-	found := false
-
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			found = true
-			break
-		}
-	}
-
-	if !found {
+	key := keyByID(keys, keyID)
+	if key == nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND",
 			"service account key "+keyID+" not found")
 
+		return
+	}
+
+	if keyTypeOf(key.SecretAccessKey) == keyTypeSystemManaged {
+		writeSystemKeyImmutable(w)
 		return
 	}
 
