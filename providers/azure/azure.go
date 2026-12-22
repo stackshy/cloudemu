@@ -38,6 +38,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/firewall"
 	"github.com/stackshy/cloudemu/v2/providers/azure/frontdoor"
 	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
@@ -208,6 +209,7 @@ type Provider struct {
 	ManagementLocks    *managementlocks.Mock
 	ARMDeployments     *armdeployments.Mock
 	ScopeTags          *tagsatscope.Mock
+	HandlerState       *handlerstate.Mock
 	DevCenter          *devcenter.Mock
 	Purview            *purview.Mock
 	ChaosStudio        *chaosstudio.Mock
@@ -299,6 +301,7 @@ func New(opts ...config.Option) *Provider {
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.New(),
+		HandlerState:       handlerstate.New(),
 		DevCenter:          devcenter.New(o),
 		Purview:            purview.New(o),
 		ChaosStudio:        chaosstudio.New(o),

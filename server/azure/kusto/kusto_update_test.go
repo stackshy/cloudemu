@@ -1,7 +1,11 @@
 package kusto_test
 
 import (
+	"errors"
+	"net/http"
+
 	"context"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -162,5 +166,110 @@ func TestSDKKustoDatabaseUpdateMissing(t *testing.T) {
 	}, nil)
 	if err == nil {
 		t.Fatal("expected error updating a missing database, got nil")
+	}
+}
+
+// TestSDKKustoClusterNameTakenInSameLocation pins that a cluster name is unique
+// per location: a second group cannot claim it in the same location, the owner
+// is left unchanged, and a different location may reuse it.
+func TestSDKKustoClusterNameTakenInSameLocation(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewClustersClient: %v", err)
+	}
+
+	createCluster(t, ctx, clusters)
+	ensureRG(t, ts, subID, "other-rg")
+
+	_, err = clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{
+		Location: to.Ptr("eastus"),
+		SKU:      &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)},
+	}, nil)
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusConflict {
+		t.Fatalf("create in another group = %v, want a 409 ResponseError", err)
+	}
+
+	got, err := clusters.Get(ctx, rgName, clusterName, nil)
+	if err != nil {
+		t.Fatalf("Get owner: %v", err)
+	}
+
+	if *got.Location != "eastus" {
+		t.Errorf("owner location = %s, want eastus", *got.Location)
+	}
+
+	p, err := clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{
+		Location: to.Ptr("westus"),
+		SKU:      &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create in another location = %v, want success", err)
+	}
+
+	if _, err = p.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll: %v", err)
+	}
+
+	other, err := clusters.Get(ctx, "other-rg", clusterName, nil)
+	if err != nil || *other.Location != "westus" {
+		t.Errorf("same-named cluster in the other group = %v, %v", other.Location, err)
+	}
+
+	if again, gerr := clusters.Get(ctx, rgName, clusterName, nil); gerr != nil || *again.Location != "eastus" {
+		t.Errorf("owner after the second create = %v, %v", again.Location, gerr)
+	}
+}
+
+// TestSDKKustoClusterLocationCannotChange: neither a PATCH nor a PUT can move an
+// existing cluster to another region, which would also dodge the per-location
+// name check.
+func TestSDKKustoClusterLocationCannotChange(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewClustersClient: %v", err)
+	}
+
+	createCluster(t, ctx, clusters)
+	ensureRG(t, ts, subID, "other-rg")
+
+	sku := &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)}
+
+	p, err := clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{Location: to.Ptr("westus"), SKU: sku}, nil)
+	if err != nil {
+		t.Fatalf("create in westus: %v", err)
+	}
+
+	if _, err = p.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll: %v", err)
+	}
+
+	var re *azcore.ResponseError
+
+	_, err = clusters.BeginUpdate(ctx, "other-rg", clusterName, armkusto.ClusterUpdate{Location: to.Ptr("eastus")}, nil)
+	if !errors.As(err, &re) || re.StatusCode != http.StatusConflict || re.ErrorCode != "InvalidResourceLocation" {
+		t.Errorf("PATCH to another location = %v, want 409 InvalidResourceLocation", err)
+	}
+
+	_, err = clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{Location: to.Ptr("eastus"), SKU: sku}, nil)
+	if !errors.As(err, &re) || re.StatusCode != http.StatusConflict || re.ErrorCode != "InvalidResourceLocation" {
+		t.Errorf("PUT to another location = %v, want 409 InvalidResourceLocation", err)
+	}
+
+	got, err := clusters.Get(ctx, "other-rg", clusterName, nil)
+	if err != nil || *got.Location != "westus" {
+		t.Errorf("location after the refused updates = %v, %v, want westus", got.Location, err)
+	}
+
+	// The same location, spelled differently, is not a change.
+	if _, err = clusters.BeginUpdate(ctx, "other-rg", clusterName, armkusto.ClusterUpdate{Location: to.Ptr("West US")}, nil); err != nil {
+		t.Errorf("PATCH with the same location spelled differently = %v, want success", err)
 	}
 }
