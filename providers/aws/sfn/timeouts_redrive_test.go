@@ -3,6 +3,8 @@ package sfn_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -403,6 +405,222 @@ func TestInterpreterPanicFailsExecution(t *testing.T) {
 
 		if n := len(got.History); n < 3 || got.History[0].Type != "ExecutionStarted" || got.History[n-1].Type != "ExecutionFailed" {
 			t.Fatalf("%s: history = %+v", name, got.History)
+		}
+	}
+}
+
+// statusRecorder is an EventBridge seam that keeps the published statuses.
+type statusRecorder struct {
+	mu       sync.Mutex
+	statuses []string
+}
+
+func (r *statusRecorder) PublishServiceEvent(_ context.Context, _, _ string, detail any, _ []string) {
+	raw, _ := json.Marshal(detail)
+
+	var d struct {
+		Status string `json:"status"`
+	}
+
+	_ = json.Unmarshal(raw, &d)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.statuses = append(r.statuses, d.Status)
+}
+
+func (r *statusRecorder) all() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	return strings.Join(r.statuses, " ")
+}
+
+// awaitStatus polls until the execution has the wanted status.
+func awaitStatus(t *testing.T, m *sfn.Mock, arn, want string) *driver.Execution {
+	t.Helper()
+
+	var got *driver.Execution
+
+	for range 300 {
+		if got, _ = m.DescribeExecution(context.Background(), arn); got.Status == want {
+			return got
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Fatalf("status = %s %s (%s), want %s", got.Status, got.Error, got.Cause, want)
+
+	return nil
+}
+
+func historyTypes(t *testing.T, m *sfn.Mock, arn string) string {
+	t.Helper()
+
+	events, err := m.GetExecutionHistory(context.Background(), arn, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	types := make([]string, len(events))
+
+	for i := range events {
+		types[i] = events[i].Type
+
+		if events[i].ID != int64(i+1) || (i > 0 && events[i].Timestamp.Before(events[i-1].Timestamp)) {
+			t.Errorf("event %d out of order: %+v", i, events[i])
+		}
+	}
+
+	return strings.Join(types, " ")
+}
+
+// Stopping an execution from the Lambda function of its state B keeps the
+// history of that run, publishes the events in order, and leaves B as the
+// resume point: the next redrive does not run A again.
+func TestStopDuringRunKeepsHistoryAndResumePoint(t *testing.T) {
+	const (
+		fnA   = "arn:aws:lambda:us-east-1:000000000000:function:a"
+		fnB   = "arn:aws:lambda:us-east-1:000000000000:function:b"
+		runB  = " TaskStateEntered LambdaFunctionScheduled LambdaFunctionStarted"
+		first = "ExecutionStarted" + runB + " LambdaFunctionSucceeded TaskStateExited" + runB
+		again = " LambdaFunctionFailed ExecutionFailed ExecutionRedriven" + runB + " ExecutionAborted"
+	)
+
+	for _, tc := range []struct {
+		name            string
+		parks, redriven bool // has an activity after B; stopped in a redrive
+		tail            string
+		history, events string
+	}{
+		{"inline redrive", false, true, `"End":true}`, first + again, "RUNNING FAILED RUNNING ABORTED"},
+		{"inline redrive, state after B", false, true, `"Next":"C"},"C":{"Type":"Pass","End":true}`, first + again, "RUNNING FAILED RUNNING ABORTED"},
+		{"parked redrive", true, true, "", first + again, "RUNNING FAILED RUNNING ABORTED"},
+		{"parked first run", true, false, "", first + " ExecutionAborted", "RUNNING ABORTED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var (
+				m              *sfn.Mock
+				callsA, callsB atomic.Int32
+			)
+
+			ctx := context.Background()
+			arn := make(chan string, 1)
+
+			m = taskMock(t, fakeLambda{fn: func(_ context.Context, fn string, in []byte) ([]byte, string, error) {
+				if fn == fnA {
+					callsA.Add(1)
+					return in, "", nil
+				}
+
+				n := callsB.Add(1)
+				if tc.redriven && n == 1 {
+					return nil, "boom", nil
+				}
+
+				if n == 1 || (tc.redriven && n == 2) {
+					if _, err := m.StopExecution(ctx, <-arn, "Halt", "from lambda"); err != nil {
+						t.Errorf("StopExecution: %v", err)
+					}
+				}
+
+				return in, "", nil
+			}})
+
+			rec := &statusRecorder{}
+			m.SetEventPublisher(rec)
+
+			tail, final := tc.tail, driver.ExecStatusSucceeded
+			if tc.parks {
+				act, _, _ := m.CreateActivity(ctx, "parks", nil)
+				tail, final = `"Next":"C"},"C":{"Type":"Task","Resource":"`+act+`","End":true}`, driver.ExecStatusRunning
+			}
+
+			exec := startInput(t, m, "stop", `{"StartAt":"A","States":{"A":{"Type":"Task","Resource":"`+fnA+
+				`","Next":"B"},"B":{"Type":"Task","Resource":"`+fnB+`",`+tail+`}}`, `{}`)
+
+			if tc.redriven {
+				awaitStatus(t, m, exec.ARN, driver.ExecStatusFailed)
+			}
+
+			arn <- exec.ARN
+
+			if tc.redriven {
+				if _, err := m.RedriveExecution(ctx, exec.ARN); err != nil {
+					t.Fatalf("RedriveExecution: %v", err)
+				}
+			}
+
+			if got := awaitStatus(t, m, exec.ARN, driver.ExecStatusAborted); got.Error != "Halt" {
+				t.Errorf("error = %q, want Halt", got.Error)
+			}
+
+			if got := historyTypes(t, m, exec.ARN); got != tc.history {
+				t.Errorf("history =\n%s\nwant\n%s", got, tc.history)
+			}
+
+			time.Sleep(20 * time.Millisecond) // the ABORTED event follows the status
+
+			if got := rec.all(); got != tc.events {
+				t.Errorf("events = %s, want %s", got, tc.events)
+			}
+
+			before := callsB.Load()
+
+			if _, err := m.RedriveExecution(ctx, exec.ARN); err != nil {
+				t.Fatalf("second RedriveExecution: %v", err)
+			}
+
+			for range 300 {
+				if callsB.Load() > before {
+					break
+				}
+
+				time.Sleep(10 * time.Millisecond)
+			}
+
+			awaitStatus(t, m, exec.ARN, final)
+
+			if a, b := callsA.Load(), callsB.Load(); a != 1 || b != before+1 {
+				t.Errorf("A ran %d times and B %d, want 1 and %d", a, b, before+1)
+			}
+		})
+	}
+}
+
+// A panic in a state with a timeout runs on its own goroutine. It fails the
+// execution like any other, and a redrive resumes at that state.
+func TestPanicFailsExecutionAtItsState(t *testing.T) {
+	for _, timeout := range []string{"", `"TimeoutSeconds":5,`} {
+		var calls atomic.Int32
+
+		ctx := context.Background()
+		m := taskMock(t, fakeLambda{fn: func(_ context.Context, _ string, in []byte) ([]byte, string, error) {
+			if calls.Add(1) == 2 {
+				panic("kaboom")
+			}
+
+			return in, "", nil
+		}})
+
+		exec := startInput(t, m, "panic", `{"StartAt":"A","States":{"A":{"Type":"Task","Resource":"`+lambdaFuncARN+
+			`","Next":"B"},"B":{"Type":"Task",`+timeout+`"Resource":"`+lambdaFuncARN+`","End":true}}}`, `{}`)
+
+		got := awaitStatus(t, m, exec.ARN, driver.ExecStatusFailed)
+		if got.Error != "States.Runtime" || !strings.Contains(got.Cause, "kaboom") {
+			t.Fatalf("timeout %q: %s (%s), want States.Runtime with the panic", timeout, got.Error, got.Cause)
+		}
+
+		if _, err := m.RedriveExecution(ctx, exec.ARN); err != nil {
+			t.Fatalf("RedriveExecution: %v", err)
+		}
+
+		awaitStatus(t, m, exec.ARN, driver.ExecStatusSucceeded)
+
+		if n := calls.Load(); n != 3 {
+			t.Errorf("timeout %q: %d Lambda calls, want 3 (A, B, B)", timeout, n)
 		}
 	}
 }

@@ -361,7 +361,7 @@ func (m *Mock) abortExecution(ed *execData, errCode, cause string) (time.Time, *
 		ed.exec.Status = driver.ExecStatusAborted
 		ed.exec.StopDate = now
 		ed.exec.Error, ed.exec.Cause = errCode, cause
-		ed.exec.History = abortHistory(ed.exec.History, now, errCode, cause)
+		ed.exec.History = abortHistory(ed.exec.History, lastEventTime(ed.exec.History, now), errCode, cause)
 		ed.closeEmitted = true
 		ed.running = false
 
@@ -398,6 +398,19 @@ func (m *Mock) abortExecution(ed *execData, errCode, cause string) (time.Time, *
 	}
 
 	return ed.exec.StopDate, nil
+}
+
+// lastEventTime is now, or the time of the latest event when that is later. A
+// run stamps its events with a settle offset, and those of a run that is being
+// stopped have happened: none may be cut from the history.
+func lastEventTime(events []driver.HistoryEvent, now time.Time) time.Time {
+	for i := range events {
+		if events[i].Timestamp.After(now) {
+			now = events[i].Timestamp
+		}
+	}
+
+	return now
 }
 
 // abortHistory trims an execution's history to the events already observable at
@@ -547,9 +560,8 @@ func (m *Mock) RedriveExecution(ctx context.Context, arn string) (*driver.Redriv
 	// when StopExecution closed it.
 	if !background {
 		m.executionClosed(ctx, &redriven, redrivenPrefix)
+		m.emitExecutionStatus(ctx, &redriven, redriven.Status)
 	}
-
-	m.emitExecutionStarted(ctx, &redriven, !background)
 
 	return &driver.RedriveResult{RedriveDate: redriven.RedriveDate}, nil
 }
@@ -604,16 +616,23 @@ func (m *Mock) redrive(ctx context.Context, ed *execData) (out driver.Execution,
 	ed.running, ed.run, ed.settle = true, h, settle.Window{}
 	out = ed.exec
 
+	parks := needsBackground(definition)
+
+	runCtx := h.ctx
+	if !parks {
+		runCtx = h.callerContext(ctx)
+	}
+
 	ed.mu.Unlock()
 
-	if needsBackground(definition) {
+	if parks {
 		spec.input.SettleBase = 0
-		m.launch(ctx, ed, h, spec, redrivenPrefix)
+		<-m.launch(ctx, ed, h, spec, redrivenPrefix)
 
 		return out, true, nil
 	}
 
-	if closed, ok := m.redriveInline(ctx, ed, h, spec); ok {
+	if closed, ok := m.redriveInline(runCtx, ed, h, spec); ok {
 		return closed, false, nil
 	}
 
@@ -628,13 +647,10 @@ func (m *Mock) redriveInline(ctx context.Context, ed *execData, h *runHandle, sp
 	defer h.finish()
 	defer h.cancel(nil)
 
-	runCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &spec.input, func() {})
+	res := interpret(ctx, spec.definition, &spec.input)
 
-	unhook := context.AfterFunc(h.ctx, cancel)
-	defer unhook()
-
-	res := interpret(runCtx, spec.definition, &spec.input)
+	announce()
 
 	ed.mu.Lock()
 	defer ed.mu.Unlock()
@@ -643,7 +659,7 @@ func (m *Mock) redriveInline(ctx context.Context, ed *execData, h *runHandle, sp
 		return driver.Execution{}, false
 	}
 
-	ed.exec.FailedState, ed.exec.FailedStateInput, ed.exec.FailedStatePartial = res.FailedState, res.FailedInput, res.FailedPartial
+	ed.recordResumePoint(res)
 
 	if ed.exec.Status != driver.ExecStatusRunning {
 		return driver.Execution{}, false

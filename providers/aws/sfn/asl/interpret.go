@@ -134,6 +134,8 @@ type interp struct {
 	now           func() time.Time
 	failedState   string
 	failedInput   string
+	curState      string // the top-level state that runs now, and its input
+	curInput      any
 
 	partialState string
 	partial      []any
@@ -225,11 +227,19 @@ func buildHandlers() map[string]handler {
 func (it *interp) walkRecovered(ctx context.Context, startAt string, input any) (res *RunResult) {
 	defer func() {
 		if r := recover(); r != nil {
+			it.noteResumePoint()
 			res = it.fail(errRuntime, fmt.Sprintf("cloudemu: panic while running the state machine: %v", r))
 		}
 	}()
 
 	return it.walk(ctx, startAt, input)
+}
+
+// noteResumePoint makes the running top-level state the one a redrive resumes at.
+func (it *interp) noteResumePoint() {
+	if it.curState != "" {
+		it.failedState, it.failedInput = it.curState, toJSON(it.curInput)
+	}
 }
 
 // walk runs the top-level state graph and maps its outcome to a RunResult with
@@ -272,12 +282,8 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 
 		it.enterStateContext(st)
 
-		out, next, terminal, err := it.handlers[st.Type](ctx, it, st, raw)
+		out, next, terminal, err := it.runState(ctx, cur, st, raw)
 		if err != nil {
-			if it.depth == 0 {
-				it.failedState, it.failedInput = cur, toJSON(raw)
-			}
-
 			return nil, asStateError(err)
 		}
 
@@ -288,6 +294,24 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 		raw = out
 		cur = next
 	}
+}
+
+// runState runs one state. A top-level state that fails, or that is stopped while
+// it runs, does not count as done: a redrive runs it again.
+func (it *interp) runState(ctx context.Context, name string, st *State, raw any) (out any, next string, terminal bool, err error) {
+	run := it.handlers[st.Type]
+	if it.depth > 0 {
+		return run(ctx, it, st, raw)
+	}
+
+	it.curState, it.curInput = name, raw
+
+	out, next, terminal, err = run(ctx, it, st, raw)
+	if err != nil || ctx.Err() != nil {
+		it.noteResumePoint()
+	}
+
+	return out, next, terminal, err
 }
 
 // enterNesting bounds Parallel/Map nesting depth, failing loudly before the Go
