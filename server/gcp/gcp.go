@@ -843,6 +843,11 @@ func New(d Drivers) *server.Server {
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
 		vpcaccessH.SetOperationRegistry(opsReg)
+
+		if d.Networking != nil {
+			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
+		}
+
 		srv.Register(vpcaccessH)
 	}
 

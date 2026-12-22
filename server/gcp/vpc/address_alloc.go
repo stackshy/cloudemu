@@ -46,6 +46,10 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 
 	ip, _ := body["address"].(string)
 
+	if body["purpose"] == purposeVPCPeering && ip == "" {
+		return h.assignPeeringRange(ctx, rp.Project, body)
+	}
+
 	if addrType == addressTypeExternal {
 		if tier, _ := body["networkTier"].(string); tier == "" {
 			body["networkTier"] = defaultNetworkTier
@@ -82,6 +86,26 @@ func lockAddressSubnet(rp gcprest.ResourcePath, body map[string]any) func() {
 	region, name := subnetRefParts(subnetRef, rp.ScopeName)
 
 	return ipalloc.LockSubnet(refProject(subnetRef, rp.Project), region, name)
+}
+
+// lockAddressAlloc serializes the allocation of an address: the subnetwork's
+// lock for an INTERNAL regional address, and the project-wide range lock for a
+// VPC_PEERING one, so concurrent reservations never share an IP or a range.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) lockAddressAlloc(rp gcprest.ResourcePath, body map[string]any) func() {
+	unlockSubnet := lockAddressSubnet(rp, body)
+
+	if body["purpose"] != purposeVPCPeering {
+		return unlockSubnet
+	}
+
+	h.addrMu.Lock()
+
+	return func() {
+		h.addrMu.Unlock()
+		unlockSubnet()
+	}
 }
 
 // assignInternal gives an INTERNAL address a free IP of its subnetwork's
