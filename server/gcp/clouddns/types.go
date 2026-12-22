@@ -328,6 +328,9 @@ type operationJSON struct {
 	Status    string `json:"status,omitempty"`
 	Type      string `json:"type,omitempty"`
 	User      string `json:"user,omitempty"`
+
+	// ZoneContext carries the zone before and after the operation.
+	ZoneContext *zoneContextJSON `json:"zoneContext,omitempty"`
 }
 
 // changeJSON is the Cloud DNS Change resource: a batch of record additions and

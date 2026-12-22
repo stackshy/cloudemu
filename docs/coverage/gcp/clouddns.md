@@ -24,6 +24,36 @@ GCP's `dns` service · portable interface `driver.DNS` · [GCP index](./README.m
 | `UpdateRecord` |  |
 | `UpdateZone` | UpdateZone applies the mutable fields (tags) of an existing zone, |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### GCPExtras
+
+GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
+
+| Operation | Description |
+| --- | --- |
+| `CreatePolicy` |  |
+| `CreateResponsePolicy` |  |
+| `CreateResponsePolicyRule` |  |
+| `DeletePolicy` | DeletePolicy fails while the policy is still attached to a network. |
+| `DeleteResponsePolicy` | DeleteResponsePolicy fails while the policy has rules or networks. |
+| `DeleteResponsePolicyRule` |  |
+| `GetPolicy` |  |
+| `GetResponsePolicy` |  |
+| `GetResponsePolicyRule` |  |
+| `GetZoneOperation` |  |
+| `ListDNSKeys` | ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or |
+| `ListPolicies` |  |
+| `ListResponsePolicies` |  |
+| `ListResponsePolicyRules` |  |
+| `ListZoneOperations` |  |
+| `RecordZoneOperation` | RecordZoneOperation appends an operation to the zone's log and assigns its id. |
+| `UpdatePolicy` | UpdatePolicy replaces the stored policy of the same name with p. |
+| `UpdateResponsePolicy` |  |
+| `UpdateResponsePolicyRule` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

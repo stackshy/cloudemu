@@ -8077,6 +8077,76 @@
         "doc": "UpdateZone applies the mutable fields (tags) of an existing zone,"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
+        "operations": [
+          {
+            "name": "CreatePolicy"
+          },
+          {
+            "name": "CreateResponsePolicy"
+          },
+          {
+            "name": "CreateResponsePolicyRule"
+          },
+          {
+            "name": "DeletePolicy",
+            "doc": "DeletePolicy fails while the policy is still attached to a network."
+          },
+          {
+            "name": "DeleteResponsePolicy",
+            "doc": "DeleteResponsePolicy fails while the policy has rules or networks."
+          },
+          {
+            "name": "DeleteResponsePolicyRule"
+          },
+          {
+            "name": "GetPolicy"
+          },
+          {
+            "name": "GetResponsePolicy"
+          },
+          {
+            "name": "GetResponsePolicyRule"
+          },
+          {
+            "name": "GetZoneOperation"
+          },
+          {
+            "name": "ListDNSKeys",
+            "doc": "ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or"
+          },
+          {
+            "name": "ListPolicies"
+          },
+          {
+            "name": "ListResponsePolicies"
+          },
+          {
+            "name": "ListResponsePolicyRules"
+          },
+          {
+            "name": "ListZoneOperations"
+          },
+          {
+            "name": "RecordZoneOperation",
+            "doc": "RecordZoneOperation appends an operation to the zone's log and assigns its id."
+          },
+          {
+            "name": "UpdatePolicy",
+            "doc": "UpdatePolicy replaces the stored policy of the same name with p."
+          },
+          {
+            "name": "UpdateResponsePolicy"
+          },
+          {
+            "name": "UpdateResponsePolicyRule"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Route53",
       "azure": "DNS",

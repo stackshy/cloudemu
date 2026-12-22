@@ -1,0 +1,218 @@
+package clouddns
+
+import (
+	"context"
+	"hash/fnv"
+	"math"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/dns/driver"
+)
+
+const maxResourceNameLen = 63
+
+// validResourceName applies the name rule Cloud DNS uses for policies and
+// response policies: a lowercase letter, then letters, digits or dashes, ending
+// in a letter or digit.
+func validResourceName(n string) bool {
+	if n == "" || len(n) > maxResourceNameLen || !isLower(n[0]) || n[len(n)-1] == '-' {
+		return false
+	}
+
+	for i := 0; i < len(n); i++ {
+		if !isLower(n[i]) && !isDigit(n[i]) && n[i] != '-' {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isLower(c byte) bool { return c >= 'a' && c <= 'z' }
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
+// numericID folds an opaque id into the numeric string Cloud DNS uses for
+// resource ids, masked to 63 bits so it fits an int64.
+func numericID(id string) string {
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(id))
+
+	n := h.Sum64() & math.MaxInt64
+	if n == 0 {
+		n = 1
+	}
+
+	return strconv.FormatUint(n, 10)
+}
+
+// scopedKey keys a project-scoped resource.
+func scopedKey(project string, parts ...string) string {
+	return project + "/" + strings.Join(parts, "/")
+}
+
+// projectPrefix is the key prefix of every resource a project owns in a store.
+func projectPrefix(project string) string { return project + "/" }
+
+func validateTargets(targets []driver.ForwardingTarget) error {
+	for i := range targets {
+		if ip := net.ParseIP(targets[i].IPv4Address); ip == nil || ip.To4() == nil {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for 'entity.policy.alternativeNameServerConfig.targetNameServers[%d].ipv4Address': '%s'",
+				i, targets[i].IPv4Address)
+		}
+
+		switch targets[i].ForwardingPath {
+		case "", "default", "private":
+		default:
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for 'entity.policy.alternativeNameServerConfig.targetNameServers[%d].forwardingPath': '%s'",
+				i, targets[i].ForwardingPath)
+		}
+	}
+
+	return nil
+}
+
+func validateNetworks(networks []string) error {
+	for _, n := range networks {
+		if n == "" {
+			return cerrors.New(cerrors.InvalidArgument, "networkUrl must not be empty")
+		}
+	}
+
+	return nil
+}
+
+func validatePolicy(p *driver.GCPPolicy) error {
+	if !validResourceName(p.Name) {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for 'entity.policy.name': '%s'", p.Name)
+	}
+
+	if err := validateNetworks(p.Networks); err != nil {
+		return err
+	}
+
+	if p.AlternativeNameServers != nil {
+		return validateTargets(p.AlternativeNameServers.TargetNameServers)
+	}
+
+	return nil
+}
+
+func clonePolicy(in *driver.GCPPolicy) *driver.GCPPolicy {
+	out := *in
+	out.Networks = append([]string(nil), in.Networks...)
+
+	if in.AlternativeNameServers != nil {
+		out.AlternativeNameServers = &driver.AlternativeNameServerConfig{
+			TargetNameServers: append([]driver.ForwardingTarget(nil), in.AlternativeNameServers.TargetNameServers...),
+			OutboundEndpoints: append([]string(nil), in.AlternativeNameServers.OutboundEndpoints...),
+		}
+	}
+
+	return &out
+}
+
+func policyNotFound(name string) error {
+	return cerrors.Newf(cerrors.NotFound, "The 'parameters.policy' resource named '%s' does not exist.", name)
+}
+
+// CreatePolicy creates a Cloud DNS policy.
+func (m *Mock) CreatePolicy(_ context.Context, project string, p *driver.GCPPolicy) (*driver.GCPPolicy, error) {
+	if err := validatePolicy(p); err != nil {
+		return nil, err
+	}
+
+	stored := clonePolicy(p)
+	stored.ID = numericID(idgen.GenerateID("policy-"))
+
+	if !m.policies.SetIfAbsent(scopedKey(project, p.Name), *stored) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "The resource 'entity.policy' named '%s' already exists", p.Name)
+	}
+
+	return clonePolicy(stored), nil
+}
+
+// GetPolicy returns the named policy.
+func (m *Mock) GetPolicy(_ context.Context, project, name string) (*driver.GCPPolicy, error) {
+	p, ok := m.policies.Get(scopedKey(project, name))
+	if !ok {
+		return nil, policyNotFound(name)
+	}
+
+	return clonePolicy(&p), nil
+}
+
+// ListPolicies returns the project's policies ordered by name.
+func (m *Mock) ListPolicies(_ context.Context, project string) ([]driver.GCPPolicy, error) {
+	out := listScoped(m.policies, projectPrefix(project), clonePolicy)
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+
+	return out, nil
+}
+
+// listScoped returns clones of every value in s whose key starts with prefix.
+func listScoped[V any](s *memstore.Store[V], prefix string, clone func(*V) *V) []V {
+	out := []V{}
+
+	for k, v := range s.All() {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, *clone(&v))
+		}
+	}
+
+	return out
+}
+
+// UpdatePolicy replaces the stored policy of the same name, keeping its id.
+//
+//nolint:dupl // policies and response policies are parallel resource kinds with the same shape
+func (m *Mock) UpdatePolicy(_ context.Context, project string, p *driver.GCPPolicy) (*driver.GCPPolicy, error) {
+	if err := validatePolicy(p); err != nil {
+		return nil, err
+	}
+
+	key := scopedKey(project, p.Name)
+
+	m.extMu.Lock()
+	defer m.extMu.Unlock()
+
+	cur, ok := m.policies.Get(key)
+	if !ok {
+		return nil, policyNotFound(p.Name)
+	}
+
+	stored := clonePolicy(p)
+	stored.ID = cur.ID
+	m.policies.Set(key, *stored)
+
+	return clonePolicy(stored), nil
+}
+
+// DeletePolicy deletes a policy that is no longer attached to any network.
+func (m *Mock) DeletePolicy(_ context.Context, project, name string) error {
+	key := scopedKey(project, name)
+
+	m.extMu.Lock()
+	defer m.extMu.Unlock()
+
+	p, ok := m.policies.Get(key)
+	if !ok {
+		return policyNotFound(name)
+	}
+
+	if len(p.Networks) > 0 {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Policy '%s' is still referenced by %d network(s) and cannot be deleted.", name, len(p.Networks))
+	}
+
+	m.policies.Delete(key)
+
+	return nil
+}

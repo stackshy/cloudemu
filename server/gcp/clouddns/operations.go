@@ -16,7 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req managedZoneJSON
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -65,6 +65,7 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt route) {
 	}
 
 	h.seedApexRecords(r, info)
+	h.recordZoneOp(r, info.ID, opTypeInsert, nil, info)
 
 	gcprest.WriteJSON(w, http.StatusOK, toManagedZoneJSON(info))
 }
@@ -214,7 +215,7 @@ func recordConfigToJSON(c *dnsdriver.RecordConfig) resourceRecordSetJSON {
 	}
 }
 
-func (h *Handler) getZone(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getZone(w http.ResponseWriter, r *http.Request, rt *route) {
 	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -230,7 +231,7 @@ func (h *Handler) getZone(w http.ResponseWriter, r *http.Request, rt route) {
 	gcprest.WriteJSON(w, http.StatusOK, toManagedZoneJSON(info))
 }
 
-func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rt *route) {
 	infos, err := h.dns.ListZones(r.Context(), scope.Scope{Project: rt.project})
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -268,7 +269,7 @@ func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rt route) {
 // (not the zone) from both; the zone's mutable fields (description and labels)
 // are applied via the driver, preserving the reserved tags that carry dnsName
 // and creationTime.
-func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req managedZoneJSON
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -303,7 +304,7 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt route) {
 
 	tags := mergeZoneTags(info.Tags, &req)
 
-	if _, uerr := h.dns.UpdateZone(r.Context(), dnsdriver.ZoneConfig{
+	updated, uerr := h.dns.UpdateZone(r.Context(), dnsdriver.ZoneConfig{
 		Name:               info.Name,
 		Private:            info.Private,
 		Tags:               tags,
@@ -313,19 +314,13 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt route) {
 		ForwardingConfig:   forwardingFromJSON(req.ForwardingConfig),
 		PeeringConfig:      peeringFromJSON(req.PeeringConfig),
 		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
-	}); uerr != nil {
+	})
+	if uerr != nil {
 		gcprest.WriteCErr(w, uerr)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
-		Kind:      kindOperation,
-		ID:        strconv.FormatUint(h.opSeq.Add(1), 10),
-		StartTime: time.Now().UTC().Format(time.RFC3339),
-		Status:    operationStatusDone,
-		Type:      "update",
-		User:      "cloudemu",
-	})
+	gcprest.WriteJSON(w, http.StatusOK, h.recordZoneOp(r, id, opTypeUpdate, info, updated))
 }
 
 // isReservedTag reports whether k is a cloudemu-internal zone tag (dnsName,
@@ -360,7 +355,7 @@ func mergeZoneTags(existing map[string]string, req *managedZoneJSON) map[string]
 	return tags
 }
 
-func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) deleteZone(w http.ResponseWriter, r *http.Request, rt *route) {
 	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -425,7 +420,7 @@ func isApexRRSet(name, rtype, dnsName string) bool {
 // createChange applies a batch of record additions and deletions atomically,
 // mirroring Cloud DNS's Changes.create. Deletions are applied first so a
 // replace (delete old + add new) resolves cleanly.
-func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req changeJSON
 	if !gcprest.DecodeJSON(w, r, &req) {
 		return
@@ -451,6 +446,23 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt route)
 		return
 	}
 
+	h.submitChange(w, r, id, info, &req)
+}
+
+// submitChange validates a whole batch against the zone's current records,
+// applies it, records it in the change log and writes the Change. The caller
+// holds applyMu.
+func (h *Handler) submitChange(w http.ResponseWriter, r *http.Request, id string, info *dnsdriver.ZoneInfo, req *changeJSON) {
+	if change, ok := h.commitChange(w, r, id, info, req); ok {
+		gcprest.WriteJSON(w, http.StatusOK, change)
+	}
+}
+
+// commitChange is submitChange without the response: it returns the recorded
+// change. On failure it has already written the error.
+func (h *Handler) commitChange(
+	w http.ResponseWriter, r *http.Request, id string, info *dnsdriver.ZoneInfo, req *changeJSON,
+) (changeJSON, bool) {
 	// A batch that names the same (name,type) twice within its own additions or
 	// deletions can never apply cleanly: the driver has no multi-key primitive,
 	// so the first occurrence would land (mutating the zone) before the second
@@ -459,13 +471,13 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt route)
 	if name, rtype, dup := duplicateRRSet(req.Deletions); dup {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 			"the change's deletions list the resource record set "+name+" ("+rtype+") more than once")
-		return
+		return changeJSON{}, false
 	}
 
 	if name, rtype, dup := duplicateRRSet(req.Additions); dup {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 			"the change's additions list the resource record set "+name+" ("+rtype+") more than once")
-		return
+		return changeJSON{}, false
 	}
 
 	dnsName := apexDNSName(info)
@@ -474,27 +486,27 @@ func (h *Handler) createChange(w http.ResponseWriter, r *http.Request, rt route)
 	// (deletions resolve and don't strip the apex, additions don't collide, and no
 	// name is left with a CNAME beside another type) before any mutation, so a
 	// bad batch fails cleanly without half-applying.
-	if !h.checkDeletions(w, r, id, dnsName, &req) ||
-		!h.checkAdditions(w, r, id, dnsName, &req) ||
-		!h.checkCNAME(w, r, id, &req) {
-		return
+	if !h.checkDeletions(w, r, id, dnsName, req) ||
+		!h.checkAdditions(w, r, id, dnsName, req) ||
+		!h.checkCNAME(w, r, id, req) {
+		return changeJSON{}, false
 	}
 
-	if !h.applyChange(w, r, id, &req) {
-		return
+	if !h.applyChange(w, r, id, req) {
+		return changeJSON{}, false
 	}
 
 	change := changeJSON{
 		Kind:      kindChange,
-		Additions: req.Additions,
-		Deletions: req.Deletions,
+		Additions: withKind(req.Additions),
+		Deletions: withKind(req.Deletions),
 		Status:    changeStatusDone,
 		StartTime: time.Now().UTC().Format(time.RFC3339),
 	}
 
 	h.recordChange(id, &change)
 
-	gcprest.WriteJSON(w, http.StatusOK, change)
+	return change, true
 }
 
 // checkDeletions validates a change's deletions: each must resolve, and a pure
@@ -743,7 +755,7 @@ func (h *Handler) recordChange(zoneID string, change *changeJSON) {
 
 // listChanges serves changes.list: the zone's applied change log, oldest first,
 // with maxResults/pageToken paging.
-func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt *route) {
 	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -768,7 +780,7 @@ func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt route) 
 }
 
 // getChange serves changes.get: a single applied change by its id.
-func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt *route) {
 	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -794,7 +806,7 @@ func rrsetKey(name, rtype string) string {
 	return name + "|" + rtype
 }
 
-func (h *Handler) listRRSets(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) listRRSets(w http.ResponseWriter, r *http.Request, rt *route) {
 	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -873,4 +885,20 @@ func paginate(w http.ResponseWriter, r *http.Request, total int) (pageRange, str
 	}
 
 	return pageRange{start: start, end: end}, next, true
+}
+
+// withKind stamps the resourceRecordSet kind on user-supplied record sets, which
+// arrive without one, so a Change reads back like real Cloud DNS.
+func withKind(in []resourceRecordSetJSON) []resourceRecordSetJSON {
+	out := make([]resourceRecordSetJSON, len(in))
+	for i := range in {
+		out[i] = in[i]
+		out[i].Kind = kindResourceRecordSet
+	}
+
+	if len(out) == 0 {
+		return nil
+	}
+
+	return out
 }
