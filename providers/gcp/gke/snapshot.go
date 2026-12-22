@@ -88,7 +88,7 @@ func (m *Mock) restoreStores(snap *gkeSnapshot) error {
 		src json.RawMessage
 		fn  func([]byte) error
 	}{
-		{snap.Clusters, m.clusters.LoadSnapshot},
+		{snap.Clusters, m.loadClusters},
 		{snap.NodePools, m.nodePools.LoadSnapshot},
 		{snap.Operations, m.operations.LoadSnapshot},
 	}

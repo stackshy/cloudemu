@@ -81,6 +81,7 @@ type roleProps struct {
 	Description         string   `json:"description,omitempty"`
 	IncludedPermissions []string `json:"includedPermissions,omitempty"`
 	Stage               string   `json:"stage,omitempty"`
+	Rev                 int      `json:"rev,omitempty"`
 }
 
 // --- ServiceAccountKey ---

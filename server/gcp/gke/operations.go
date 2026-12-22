@@ -1,6 +1,7 @@
 package gke
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/providers/gcp/gke"
@@ -33,6 +34,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		LoggingService:        body.Cluster.LoggingService,
 		MonitoringService:     body.Cluster.MonitoringService,
 		ResourceLabels:        body.Cluster.ResourceLabels,
+		Locations:             body.Cluster.Locations,
 	}
 
 	if nc := body.Cluster.NodeConfig; nc != nil {
@@ -63,7 +65,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 	// back through compute instanceGroupManagers.
 	h.reconcileClusterMIGs(r.Context(), p.project, p.location, body.Cluster.Name)
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 // clusterFeaturesFromWire gathers the cluster-level blocks of a create request.
@@ -129,6 +131,15 @@ func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
 		}
 	}
 
+	spec.Locations = np.Locations
+	spec.UpgradeSettings = np.UpgradeSettings
+	spec.NetworkConfig = np.NetworkConfig
+
+	if np.MaxPodsConstraint != nil {
+		n := int64(np.MaxPodsConstraint.MaxPodsPerNode)
+		spec.MaxPodsPerNode = &n
+	}
+
 	return spec
 }
 
@@ -142,7 +153,7 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, p *gkePath)
 	pools, _ := h.gke.ListNodePools(r.Context(), p.location, p.name)
 
 	igmFor := h.igmURLsFunc(reqHost(r), p.project)
-	writeJSON(w, http.StatusOK, toClusterResource(c, p.project, h.gke.Endpoint(p.location, p.name), pools, igmFor))
+	writeJSON(w, http.StatusOK, toClusterResource(c, p.ref(), h.gke.Endpoint(p.location, p.name), pools, igmFor))
 }
 
 func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -158,7 +169,7 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request, p *gkePat
 	for i := range clusters {
 		pools, _ := h.gke.ListNodePools(r.Context(), clusters[i].Location, clusters[i].Name)
 		endpoint := h.gke.Endpoint(clusters[i].Location, clusters[i].Name)
-		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.project, endpoint, pools, igmFor))
+		out.Clusters = append(out.Clusters, toClusterResource(&clusters[i], p.ref(), endpoint, pools, igmFor))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -170,7 +181,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	in := gke.UpdateClusterInput{}
+	in := &gke.UpdateClusterInput{}
 
 	if body.Update != nil {
 		in.NodeVersion = body.Update.DesiredNodeVersion
@@ -179,6 +190,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.LoggingService = body.Update.DesiredLoggingService
 		in.MonitoringService = body.Update.DesiredMonitoringService
 		in.ResourceLabels = body.Update.DesiredResourceLabels
+		in.Locations = body.Update.DesiredLocations
 		in.ReleaseChannel = body.Update.DesiredReleaseChannel
 		in.MasterAuthorizedNetworksConfig = body.Update.DesiredMasterAuthorizedNetworksConfig
 		in.WorkloadIdentityConfig = body.Update.DesiredWorkloadIdentityConfig
@@ -186,13 +198,17 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.ControlPlaneEndpointsConfig = body.Update.DesiredControlPlaneEndpointsConfig
 	}
 
+	before := h.poolZones(r.Context(), p)
+
 	op, err := h.gke.UpdateCluster(r.Context(), p.location, p.name, in)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	h.resyncPoolMIGs(r.Context(), p, before)
+
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -206,7 +222,7 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 //nolint:gocyclo // single switch over GKE cluster :setX actions; flat dispatch is clearest.
@@ -217,23 +233,31 @@ func (h *Handler) clusterAction(w http.ResponseWriter, r *http.Request, p *gkePa
 	}
 
 	switch p.action {
-	case "setLogging":
+	case actUpdate:
+		h.updateCluster(w, r, p)
+	case actUpdateMaster:
+		h.updateMaster(w, r, p)
+	case actSetAddons:
+		h.setAddons(w, r, p)
+	case actSetLocations:
+		h.setLocations(w, r, p)
+	case actSetLogging:
 		h.setLogging(w, r, p)
-	case "setMonitoring":
+	case actSetMonitoring:
 		h.setMonitoring(w, r, p)
-	case "setMasterAuth":
+	case actSetMasterAuth:
 		h.setMasterAuth(w, r, p)
-	case "setLegacyAbac":
+	case actSetLegacyAbac:
 		h.setLegacyAbac(w, r, p)
-	case "setNetworkPolicy":
+	case actSetNetworkPolicy:
 		h.setNetworkPolicy(w, r, p)
-	case "setMaintenancePolicy":
+	case actSetMaintenancePolicy:
 		h.setMaintenancePolicy(w, r, p)
-	case "setResourceLabels":
+	case actSetResourceLabels:
 		h.setResourceLabels(w, r, p)
-	case "startIpRotation":
+	case actStartIPRotation:
 		h.startIPRotation(w, r, p)
-	case "completeIpRotation":
+	case actCompleteIPRotation:
 		h.completeIPRotation(w, r, p)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported action: "+p.action)
@@ -252,7 +276,7 @@ func (h *Handler) setLogging(w http.ResponseWriter, r *http.Request, p *gkePath)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setMonitoring(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -267,7 +291,7 @@ func (h *Handler) setMonitoring(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setMasterAuth(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -287,7 +311,7 @@ func (h *Handler) setMasterAuth(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setLegacyAbac(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -302,7 +326,7 @@ func (h *Handler) setLegacyAbac(w http.ResponseWriter, r *http.Request, p *gkePa
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setNetworkPolicy(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -311,18 +335,18 @@ func (h *Handler) setNetworkPolicy(w http.ResponseWriter, r *http.Request, p *gk
 		return
 	}
 
-	enabled := false
+	np := gke.NetworkPolicy{}
 	if body.NetworkPolicy != nil {
-		enabled = body.NetworkPolicy.Enabled
+		np = *body.NetworkPolicy
 	}
 
-	op, err := h.gke.SetNetworkPolicy(r.Context(), p.location, p.name, enabled)
+	op, err := h.gke.SetNetworkPolicy(r.Context(), p.location, p.name, np)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setMaintenancePolicy(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -331,20 +355,67 @@ func (h *Handler) setMaintenancePolicy(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
-	window := ""
-	if body.MaintenancePolicy != nil &&
-		body.MaintenancePolicy.Window != nil &&
-		body.MaintenancePolicy.Window.DailyMaintenanceWindow != nil {
-		window = body.MaintenancePolicy.Window.DailyMaintenanceWindow.StartTime
+	policy := body.MaintenancePolicy
+	if len(policy) == 0 || string(policy) == "null" {
+		policy = json.RawMessage(`{}`)
 	}
 
-	op, err := h.gke.SetMaintenancePolicy(r.Context(), p.location, p.name, window)
+	op, err := h.gke.SetMaintenancePolicy(r.Context(), p.location, p.name, policy)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
+}
+
+func (h *Handler) updateMaster(w http.ResponseWriter, r *http.Request, p *gkePath) {
+	var body updateMasterReq
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	op, err := h.gke.UpdateMaster(r.Context(), p.location, p.name, body.MasterVersion)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
+}
+
+func (h *Handler) setAddons(w http.ResponseWriter, r *http.Request, p *gkePath) {
+	var body setAddonsReq
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	op, err := h.gke.SetAddons(r.Context(), p.location, p.name, body.AddonsConfig)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
+}
+
+func (h *Handler) setLocations(w http.ResponseWriter, r *http.Request, p *gkePath) {
+	var body setLocationsReq
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	before := h.poolZones(r.Context(), p)
+
+	op, err := h.gke.SetLocations(r.Context(), p.location, p.name, body.Locations)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	h.resyncPoolMIGs(r.Context(), p, before)
+
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setResourceLabels(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -359,7 +430,7 @@ func (h *Handler) setResourceLabels(w http.ResponseWriter, r *http.Request, p *g
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) startIPRotation(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -369,7 +440,7 @@ func (h *Handler) startIPRotation(w http.ResponseWriter, r *http.Request, p *gke
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) completeIPRotation(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -379,7 +450,7 @@ func (h *Handler) completeIPRotation(w http.ResponseWriter, r *http.Request, p *
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 // node-pool routes
@@ -405,7 +476,7 @@ func (h *Handler) createNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 
 	h.syncNodePoolMIG(p.project, np)
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) getNodePool(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -416,7 +487,7 @@ func (h *Handler) getNodePool(w http.ResponseWriter, r *http.Request, p *gkePath
 	}
 
 	igmFor := h.igmURLsFunc(reqHost(r), p.project)
-	writeJSON(w, http.StatusOK, toNodePoolResource(np, p.project, igmFor(np)))
+	writeJSON(w, http.StatusOK, toNodePoolResource(np, p.ref(), igmFor(np)))
 }
 
 func (h *Handler) listNodePools(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -430,7 +501,7 @@ func (h *Handler) listNodePools(w http.ResponseWriter, r *http.Request, p *gkePa
 	out := listNodePoolsResp{NodePools: make([]gkeNodePool, 0, len(pools))}
 
 	for i := range pools {
-		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], p.project, igmFor(&pools[i])))
+		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], p.ref(), igmFor(&pools[i])))
 	}
 
 	writeJSON(w, http.StatusOK, out)
@@ -442,11 +513,20 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	in := gke.UpdateNodePoolInput{
-		NodeVersion: body.NodeVersion,
-		MachineType: body.MachineType,
-		DiskSizeGB:  body.DiskSizeGb,
+	in := &gke.UpdateNodePoolInput{
+		NodeVersion:     body.NodeVersion,
+		MachineType:     body.MachineType,
+		ImageType:       body.ImageType,
+		DiskSizeGB:      body.DiskSizeGb,
+		Locations:       body.Locations,
+		UpgradeSettings: body.UpgradeSettings,
 	}
+
+	if body.Tags != nil {
+		in.Tags = append([]string{}, body.Tags.Tags...)
+	}
+
+	before := h.poolZones(r.Context(), p)
 
 	op, err := h.gke.UpdateNodePool(r.Context(), p.location, p.name, p.subName, in)
 	if err != nil {
@@ -454,19 +534,23 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	h.resyncPoolMIGs(r.Context(), p, before)
+
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) deleteNodePool(w http.ResponseWriter, r *http.Request, p *gkePath) {
+	zones := h.poolZones(r.Context(), p)[p.subName]
+
 	op, err := h.gke.DeleteNodePool(r.Context(), p.location, p.name, p.subName)
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	h.removeNodePoolMIG(p.project, p.location, p.name, p.subName)
+	h.removeNodePoolMIG(p.project, zones, p.location, p.name, p.subName)
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) nodePoolAction(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -476,14 +560,16 @@ func (h *Handler) nodePoolAction(w http.ResponseWriter, r *http.Request, p *gkeP
 	}
 
 	switch p.action {
-	case "setSize":
+	case actSetSize:
 		h.setNodePoolSize(w, r, p)
-	case "setAutoscaling":
+	case actSetAutoscaling:
 		h.setNodePoolAutoscaling(w, r, p)
-	case "setManagement":
+	case actSetManagement:
 		h.setNodePoolManagement(w, r, p)
-	case "rollback":
+	case actRollback:
 		h.rollbackNodePool(w, r, p)
+	case actUpdate:
+		h.updateNodePool(w, r, p)
 	default:
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "unsupported node-pool action: "+p.action)
 	}
@@ -505,7 +591,7 @@ func (h *Handler) setNodePoolSize(w http.ResponseWriter, r *http.Request, p *gke
 		h.syncNodePoolMIG(p.project, np)
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setNodePoolAutoscaling(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -527,7 +613,7 @@ func (h *Handler) setNodePoolAutoscaling(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) setNodePoolManagement(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -548,7 +634,7 @@ func (h *Handler) setNodePoolManagement(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) rollbackNodePool(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -558,5 +644,5 @@ func (h *Handler) rollbackNodePool(w http.ResponseWriter, r *http.Request, p *gk
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }

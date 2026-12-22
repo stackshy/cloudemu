@@ -3,6 +3,8 @@ package gke
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
@@ -38,6 +40,8 @@ type gkeCluster struct {
 	CurrentMasterVer  string            `json:"currentMasterVersion,omitempty"`
 	CurrentNodeVer    string            `json:"currentNodeVersion,omitempty"`
 	CreateTime        string            `json:"createTime,omitempty"`
+	Etag              string            `json:"etag,omitempty"`
+	Locations         []string          `json:"locations,omitempty"`
 	// InitialClusterVersion is request-only; the resolved version is reported
 	// through currentMasterVersion / currentNodeVersion.
 	InitialClusterVersion string `json:"initialClusterVersion,omitempty"`
@@ -134,7 +138,7 @@ var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
 	"securityPostureConfig", "nodePoolDefaults", "nodePoolAutoConfig", "meshCertificates", "costManagementConfig",
 	"enableK8sBetaApis", "authenticatorGroupsConfig", "confidentialNodes", "identityServiceConfig",
 	"resourceUsageExportConfig", "fleet", "enterpriseConfig", "secretManagerConfig", "controlPlaneEndpointsConfig",
-	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig", "etag",
+	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig",
 }
 
 type gkeClusterAlias gkeCluster
@@ -207,10 +211,41 @@ type gkeNodePool struct {
 	Management       *gkeNodeManagement `json:"management,omitempty"`
 	Status           string             `json:"status,omitempty"`
 	SelfLink         string             `json:"selfLink,omitempty"`
+
+	MaxPodsConstraint *gkeMaxPodsConstraint      `json:"maxPodsConstraint,omitempty"`
+	UpgradeSettings   *gke.UpgradeSettings       `json:"upgradeSettings,omitempty"`
+	NetworkConfig     map[string]json.RawMessage `json:"networkConfig,omitempty"`
 	// InstanceGroupUrls point at each backing zonal MIG. The Terraform google
 	// provider derives node_count from the targetSize of the MIGs these resolve
 	// to, so emitting them (with a matching MIG) is what stops node_count drift.
 	InstanceGroupUrls []string `json:"instanceGroupUrls,omitempty"`
+}
+
+// gkeMaxPodsConstraint mirrors container/v1.MaxPodsConstraint. The count is an
+// int64, which the wire carries as a decimal string; a bare number is accepted too.
+type gkeMaxPodsConstraint struct {
+	MaxPodsPerNode flexInt64 `json:"maxPodsPerNode"`
+}
+
+// flexInt64 decodes an int64 sent as either a JSON string or number, and
+// encodes it as a string like every proto3 int64.
+type flexInt64 int64
+
+// UnmarshalJSON accepts "110" and 110.
+func (f *flexInt64) UnmarshalJSON(b []byte) error {
+	n, err := strconv.ParseInt(strings.Trim(string(b), `"`), 10, 64)
+	if err != nil {
+		return err
+	}
+
+	*f = flexInt64(n)
+
+	return nil
+}
+
+// MarshalJSON encodes the value as a decimal string.
+func (f flexInt64) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(strconv.FormatInt(int64(f), 10))), nil
 }
 
 type gkeNodeConfig struct {
@@ -251,6 +286,7 @@ type updateClusterReq struct {
 		DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
 		DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
 		DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
+		DesiredLocations         []string          `json:"desiredLocations,omitempty"`
 
 		DesiredReleaseChannel                 *gke.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
 		DesiredMasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
@@ -281,19 +317,23 @@ type setLegacyAbacReq struct {
 }
 
 type setNetworkPolicyReq struct {
-	NetworkPolicy *struct {
-		Enabled bool `json:"enabled,omitempty"`
-	} `json:"networkPolicy,omitempty"`
+	NetworkPolicy *gke.NetworkPolicy `json:"networkPolicy,omitempty"`
 }
 
 type setMaintenancePolicyReq struct {
-	MaintenancePolicy *struct {
-		Window *struct {
-			DailyMaintenanceWindow *struct {
-				StartTime string `json:"startTime,omitempty"`
-			} `json:"dailyMaintenanceWindow,omitempty"`
-		} `json:"window,omitempty"`
-	} `json:"maintenancePolicy,omitempty"`
+	MaintenancePolicy json.RawMessage `json:"maintenancePolicy,omitempty"`
+}
+
+type updateMasterReq struct {
+	MasterVersion string `json:"masterVersion,omitempty"`
+}
+
+type setAddonsReq struct {
+	AddonsConfig map[string]json.RawMessage `json:"addonsConfig,omitempty"`
+}
+
+type setLocationsReq struct {
+	Locations []string `json:"locations,omitempty"`
 }
 
 type setLabelsReq struct {
@@ -306,9 +346,18 @@ type createNodePoolReq struct {
 }
 
 type updateNodePoolReq struct {
-	NodeVersion string `json:"nodeVersion,omitempty"`
-	MachineType string `json:"machineType,omitempty"`
-	DiskSizeGb  int64  `json:"diskSizeGb,omitempty"`
+	NodeVersion     string               `json:"nodeVersion,omitempty"`
+	MachineType     string               `json:"machineType,omitempty"`
+	ImageType       string               `json:"imageType,omitempty"`
+	DiskSizeGb      int64                `json:"diskSizeGb,omitempty"`
+	Tags            *gkeNetworkTags      `json:"tags,omitempty"`
+	Locations       []string             `json:"locations,omitempty"`
+	UpgradeSettings *gke.UpgradeSettings `json:"upgradeSettings,omitempty"`
+}
+
+// gkeNetworkTags mirrors container/v1.NetworkTags.
+type gkeNetworkTags struct {
+	Tags []string `json:"tags,omitempty"`
 }
 
 type setNodePoolSizeReq struct {
@@ -365,9 +414,23 @@ type gkeReleaseChannelConfig struct {
 	ValidVersions  []string `json:"validVersions,omitempty"`
 }
 
-// selfLinkBase is the container-API host+version prefix real GKE stamps onto
-// every selfLink/targetLink it returns.
-const selfLinkBase = "https://container.googleapis.com/v1/"
+// apiRef names the project and API version (v1 or v1beta1) the links in a
+// response are built from.
+type apiRef struct {
+	project string
+	version string
+}
+
+// base is the container-API host+version prefix real GKE stamps onto every
+// selfLink/targetLink it returns.
+func (a apiRef) base() string {
+	v := a.version
+	if v == "" {
+		v = versionV1
+	}
+
+	return "https://container.googleapis.com/" + v + "/projects/" + a.project + "/"
+}
 
 // int64Ptr wraps v so the wire shape emits it explicitly, including a genuine
 // 0 node count, which a bare int64 with omitempty would silently drop.
@@ -378,7 +441,7 @@ func int64Ptr(v int64) *int64 { return &v }
 // either the in-memory K8s data-plane URL when a data plane is wired, or the
 // cluster's synthesized control-plane IP.
 func toClusterResource(
-	c *gke.Cluster, project, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
+	c *gke.Cluster, ref apiRef, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
 ) gkeCluster {
 	var currentNodes int64
 	for i := range pools {
@@ -414,7 +477,9 @@ func toClusterResource(
 		Status:           c.Status,
 		CurrentMasterVer: versionOr(c.MasterVersion),
 		CurrentNodeVer:   versionOr(c.NodeVersion),
-		SelfLink:         selfLinkBase + "projects/" + project + "/locations/" + c.Location + "/clusters/" + c.Name,
+		SelfLink:         ref.base() + "locations/" + c.Location + "/clusters/" + c.Name,
+		Etag:             c.Etag,
+		Locations:        clusterLocations(c),
 		CreateTime:       c.CreatedAt.Format("2006-01-02T15:04:05.000Z"),
 		LegacyAbac:       &gkeLegacyAbac{Enabled: c.LegacyAbacEnabled},
 		NetworkConfig:    &gkeNetworkConfig{Network: c.Network, Subnetwork: c.Subnetwork, Extra: c.NetworkConfigExtra},
@@ -430,7 +495,7 @@ func toClusterResource(
 	}
 
 	for i := range pools {
-		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], project, igmURLsFor(&pools[i])))
+		out.NodePools = append(out.NodePools, toNodePoolResource(&pools[i], ref, igmURLsFor(&pools[i])))
 	}
 
 	return out
@@ -470,7 +535,7 @@ func versionOr(v string) string {
 	return v
 }
 
-func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeNodePool {
+func toNodePoolResource(np *gke.NodePool, ref apiRef, igmUrls []string) gkeNodePool {
 	out := gkeNodePool{
 		InstanceGroupUrls: igmUrls,
 		Name:              np.Name,
@@ -491,8 +556,18 @@ func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeN
 			AutoRepair:  np.AutoRepair,
 		},
 		Status: np.Status,
-		SelfLink: selfLinkBase + "projects/" + project + "/locations/" + np.Location +
+		SelfLink: ref.base() + "locations/" + np.Location +
 			"/clusters/" + np.ClusterName + "/nodePools/" + np.Name,
+		Locations:     np.Zones(),
+		NetworkConfig: np.NetworkConfig,
+	}
+
+	if np.MaxPodsPerNode > 0 {
+		out.MaxPodsConstraint = &gkeMaxPodsConstraint{MaxPodsPerNode: flexInt64(np.MaxPodsPerNode)}
+	}
+
+	if np.UpgradeSettings.Strategy != "" {
+		out.UpgradeSettings = &np.UpgradeSettings
 	}
 
 	// Emit the autoscaling block whenever the pool has it enabled or has been
@@ -510,7 +585,7 @@ func toNodePoolResource(np *gke.NodePool, project string, igmUrls []string) gkeN
 	return out
 }
 
-func toOperationResource(op *gke.Operation, project string) gkeOperation {
+func toOperationResource(op *gke.Operation, ref apiRef) gkeOperation {
 	return gkeOperation{
 		Name:          op.Name,
 		OperationType: op.OperationType,
@@ -520,10 +595,10 @@ func toOperationResource(op *gke.Operation, project string) gkeOperation {
 		// op.TargetLink is stored project-relative ("locations/.../clusters/...")
 		// so the full link carries the project from the request URL, not the
 		// emulator's configured default project.
-		TargetLink: selfLinkBase + "projects/" + project + "/" + op.TargetLink,
+		TargetLink: ref.base() + op.TargetLink,
 		StartTime:  op.StartTime.Format("2006-01-02T15:04:05.000Z"),
 		EndTime:    op.EndTime.Format("2006-01-02T15:04:05.000Z"),
-		SelfLink:   selfLinkBase + "projects/" + project + "/locations/" + op.Location + "/operations/" + op.Name,
+		SelfLink:   ref.base() + "locations/" + op.Location + "/operations/" + op.Name,
 	}
 }
 
@@ -538,7 +613,7 @@ func defaultServerConfig() gkeServerConfig {
 		channels = append(channels, gkeReleaseChannelConfig{
 			Channel:        ch,
 			DefaultVersion: gke.ChannelDefaultVersion(ch),
-			ValidVersions:  versions,
+			ValidVersions:  gke.ChannelValidVersions(ch),
 		})
 	}
 
@@ -548,7 +623,7 @@ func defaultServerConfig() gkeServerConfig {
 		ValidMasterVersions:   versions,
 		ValidNodeVersions:     versions,
 		DefaultImageType:      "COS_CONTAINERD",
-		ValidImageTypes:       []string{"COS_CONTAINERD", "UBUNTU_CONTAINERD"},
+		ValidImageTypes:       gke.ValidImageTypes(),
 	}
 }
 
@@ -600,4 +675,14 @@ func writeErr(w http.ResponseWriter, err error) {
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
 	}
+}
+
+// clusterLocations returns the cluster's node zones, deriving them from its
+// location for a cluster stored before locations were tracked.
+func clusterLocations(c *gke.Cluster) []string {
+	if len(c.Locations) > 0 {
+		return c.Locations
+	}
+
+	return gke.DefaultLocations(c.Location)
 }

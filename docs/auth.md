@@ -34,8 +34,8 @@ Under `--enforce-auth` the first GCP request has to use the admin token as its b
 ```bash
 curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts \
   -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" \
-  -d '{"accountId":"app"}'
-curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts/app@my-proj.iam.gserviceaccount.com/keys \
+  -d '{"accountId":"app-account"}'
+curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts/app-account@my-proj.iam.gserviceaccount.com/keys \
   -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
 export GOOGLE_APPLICATION_CREDENTIALS=key.json
 ```
