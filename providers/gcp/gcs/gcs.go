@@ -29,6 +29,11 @@ import (
 )
 
 const (
+	// etagGenerationTag and etagMetagenerationTag are the protobuf tags (field 1
+	// and 2, varint) of the message a GCS object etag encodes.
+	etagGenerationTag     = 0x08
+	etagMetagenerationTag = 0x10
+
 	gcsDefaultPresignExpiry = 15 * time.Minute
 	gcsMaxPresignExpiry     = 7 * 24 * time.Hour
 	gcsDefaultMaxKeys       = 1000
@@ -49,7 +54,6 @@ type gcsObject struct {
 	Data               []byte
 	Size               int64
 	ContentType        string
-	ETag               string
 	LastModified       string
 	Created            string
 	Metadata           map[string]string
@@ -239,6 +243,18 @@ func (m *Mock) CreateBucket(ctx context.Context, name string) error {
 	return nil
 }
 
+// objectETag derives GCS's opaque object etag: the base64 of a protobuf
+// message holding the generation (field 1) and metageneration (field 2), so it
+// changes on every data write and every metadata update, e.g. "CJ...EAE=".
+func objectETag(generation, metageneration int64) string {
+	buf := []byte{etagGenerationTag}
+	buf = binary.AppendUvarint(buf, uint64(generation)) //nolint:gosec // generations are positive counters
+	buf = append(buf, etagMetagenerationTag)
+	buf = binary.AppendUvarint(buf, uint64(metageneration)) //nolint:gosec // metagenerations are positive counters
+
+	return base64.StdEncoding.EncodeToString(buf)
+}
+
 // checksums returns the base64-encoded MD5 (GCS md5Hash) and big-endian CRC32C
 // (Castagnoli, GCS crc32c) of data.
 func checksums(data []byte) (md5b64, crc32cb64 string) {
@@ -255,6 +271,17 @@ func checksums(data []byte) (md5b64, crc32cb64 string) {
 	return md5b64, crc32cb64
 }
 
+// objectChecksums is checksums for a stored object; a composite object keeps
+// only its crc32c.
+func objectChecksums(data []byte, composite bool) (md5b64, crc32cb64 string) {
+	md5b64, crc32cb64 = checksums(data)
+	if composite {
+		md5b64 = ""
+	}
+
+	return md5b64, crc32cb64
+}
+
 // toInfo projects a stored object into the driver's ObjectInfo. When cloneMeta
 // is true the metadata map is deep-copied (callers that hand the info straight
 // to an external consumer); list paths pass false and clone only the page.
@@ -265,7 +292,7 @@ func toInfo(o *gcsObject, cloneMeta bool) driver.ObjectInfo {
 	}
 
 	return driver.ObjectInfo{
-		Key: o.Key, Size: o.Size, ContentType: o.ContentType, ETag: o.ETag,
+		Key: o.Key, Size: o.Size, ContentType: o.ContentType, ETag: objectETag(o.Generation, o.Metageneration),
 		LastModified: o.LastModified, Created: o.Created, Metadata: meta,
 		Generation: o.Generation, Metageneration: o.Metageneration,
 		MD5: o.MD5, CRC32C: o.CRC32C,
@@ -356,6 +383,15 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
+	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, false)
+}
+
+// storeObject writes a new object generation. A composite object (the result of
+// compose) carries a crc32c but no md5Hash, as in real GCS.
+func (m *Mock) storeObject(
+	ctx context.Context, bucket, key string, data []byte, contentType string,
+	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition, composite bool,
+) (*driver.ObjectInfo, error) {
 	var oa driver.GCSObjectAttrs
 	if attrs != nil {
 		oa = *attrs
@@ -409,14 +445,13 @@ func (m *Mock) putObject(
 
 	archiveVersion(bkt, key, current, exists, now)
 
-	md5b64, crc32cb64 := checksums(data)
+	md5b64, crc32cb64 := objectChecksums(data, composite)
 
 	obj := &gcsObject{
 		Key:                key,
 		Data:               stored,
 		Size:               int64(len(data)),
 		ContentType:        contentType,
-		ETag:               fmt.Sprintf("%x", sha256.Sum256(data)),
 		LastModified:       now,
 		Created:            now,
 		RetentionRef:       now,
@@ -961,7 +996,7 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 
 	dstBkt.objects.Set(dstKey, &gcsObject{
 		Key: dstKey, Data: stored, Size: srcObj.Size, ContentType: srcObj.ContentType,
-		ETag: srcObj.ETag, LastModified: copyNow, Created: copyNow, RetentionRef: copyNow,
+		LastModified: copyNow, Created: copyNow, RetentionRef: copyNow,
 		Metadata: meta, Generation: m.gen.Add(1), Metageneration: 1,
 		MD5: srcObj.MD5, CRC32C: srcObj.CRC32C,
 		CacheControl: srcObj.CacheControl, ContentEncoding: srcObj.ContentEncoding,
@@ -1157,7 +1192,6 @@ func (m *Mock) CompleteMultipartUpload(
 		Data:           stored,
 		Size:           int64(len(data)),
 		ContentType:    mp.contentType,
-		ETag:           fmt.Sprintf("%x", sha256.Sum256(data)),
 		LastModified:   completeNow,
 		Created:        completeNow,
 		RetentionRef:   completeNow,
@@ -1499,7 +1533,13 @@ func (m *Mock) UpdateObjectGCS(
 	// A metadata-only patch advances the update time but leaves the object's
 	// creation time (timeCreated) fixed: real GCS bumps only `updated`.
 	next.LastModified = m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
-	next.Metadata = mergeMetadata(cur.Metadata, upd.Metadata)
+
+	if upd.Replace {
+		clearMutableProperties(&next)
+		next.Metadata = mergeMetadata(nil, upd.Metadata)
+	} else {
+		next.Metadata = mergeMetadata(cur.Metadata, upd.Metadata)
+	}
 
 	applyStringUpdate(&next.ContentType, upd.ContentType)
 	applyStringUpdate(&next.CacheControl, upd.CacheControl)
@@ -1528,6 +1568,14 @@ func (m *Mock) UpdateObjectGCS(
 	info.RetentionExpiration = retentionExpiration(bkt, &next)
 
 	return &info, nil
+}
+
+// clearMutableProperties resets the settable object properties for a full
+// replace (Objects: update); ContentType is left as stored.
+func clearMutableProperties(o *gcsObject) {
+	o.CacheControl, o.ContentEncoding, o.ContentDisposition, o.ContentLanguage = "", "", "", ""
+	o.TemporaryHold = false
+	o.EventBasedHold = false
 }
 
 func applyStringUpdate(dst, v *string) {
@@ -1588,7 +1636,7 @@ func (m *Mock) ComposeObjectGCS(
 		}
 	}
 
-	return m.putObject(ctx, bucket, dstKey, composed, contentType, metadata, nil, pre)
+	return m.storeObject(ctx, bucket, dstKey, composed, contentType, metadata, nil, pre, true)
 }
 
 // ListObjectGenerations returns every generation (current + archived) of the
@@ -1763,8 +1811,9 @@ func (m *Mock) CompareAndSetBucketIAMPolicy(_ context.Context, bucket, expectedE
 	return append([]byte(nil), bkt.iamPolicy...), nil
 }
 
-// BucketIAMPolicy returns the bucket's IAM policy document, or NotFound when
-// none has been set.
+// BucketIAMPolicy returns the bucket's IAM policy document. A bucket whose
+// policy was never set reports the GCS default: the legacy owner/reader roles
+// bound to the project's editors, owners and viewers.
 func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -1775,7 +1824,7 @@ func (m *Mock) BucketIAMPolicy(_ context.Context, bucket string) ([]byte, error)
 	defer bkt.mu.Unlock()
 
 	if bkt.iamPolicy == nil {
-		return nil, cerrors.Newf(cerrors.NotFound, "no IAM policy set for bucket %q", bucket)
+		return defaultBucketIAMPolicy(bucket, bkt.Project)
 	}
 
 	return append([]byte(nil), bkt.iamPolicy...), nil

@@ -26,6 +26,11 @@ type persistSnapshot struct {
 	ReplicationGroups json.RawMessage               `json:"replicationGroups,omitempty"`
 	ParameterGroups   json.RawMessage               `json:"parameterGroups,omitempty"`
 	Snapshots         json.RawMessage               `json:"snapshots,omitempty"`
+	Users             json.RawMessage               `json:"users,omitempty"`
+	UserGroups        json.RawMessage               `json:"userGroups,omitempty"`
+	Serverless        json.RawMessage               `json:"serverless,omitempty"`
+	ServerlessSnaps   json.RawMessage               `json:"serverlessSnapshots,omitempty"`
+	Events            []cachedriver.Event           `json:"events,omitempty"`
 	TagsByARN         map[string]map[string]string  `json:"tagsByArn,omitempty"`
 }
 
@@ -61,6 +66,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	snap.Caches = caches
 
 	snap.TagsByARN = m.tagsByARN
+	snap.Events = m.events
 
 	return json.Marshal(snap)
 }
@@ -93,6 +99,10 @@ func (m *Mock) snapshotStores(snap *persistSnapshot) error {
 		{&snap.ReplicationGroups, m.replicationGroups.Snapshot},
 		{&snap.ParameterGroups, m.parameterGroups.Snapshot},
 		{&snap.Snapshots, m.snapshots.Snapshot},
+		{&snap.Users, m.users.Snapshot},
+		{&snap.UserGroups, m.userGroups.Snapshot},
+		{&snap.Serverless, m.serverless.Snapshot},
+		{&snap.ServerlessSnaps, m.serverlessSnaps.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -120,6 +130,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	m.clearStores()
+
 	if err := m.restoreStores(&snap); err != nil {
 		return err
 	}
@@ -128,11 +140,40 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	if snap.TagsByARN != nil {
-		m.tagsByARN = snap.TagsByARN
+	m.upgradeLegacyGroups()
+
+	m.ensureDefaultUser()
+
+	m.tagsByARN = snap.TagsByARN
+	if m.tagsByARN == nil {
+		m.tagsByARN = make(map[string]map[string]string)
 	}
 
+	m.events = snap.Events
+
 	return nil
+}
+
+// clearStores empties every store so a restore replaces the mock's state with
+// the snapshot's rather than merging into it. The caller holds mu.
+func (m *Mock) clearStores() {
+	m.caches.Clear()
+	m.subnetGroups.Clear()
+	m.replicationGroups.Clear()
+	m.parameterGroups.Clear()
+	m.snapshots.Clear()
+	m.users.Clear()
+	m.userGroups.Clear()
+	m.serverless.Clear()
+	m.serverlessSnaps.Clear()
+}
+
+// ensureDefaultUser puts the built-in default user back when the restored state
+// (an older snapshot, or none) does not carry it. The caller holds mu.
+func (m *Mock) ensureDefaultUser() {
+	if !m.users.Has(defaultUserID) {
+		m.users.Set(defaultUserID, newUserStore().All()[defaultUserID])
+	}
 }
 
 func (m *Mock) restoreCaches(caches map[string]*cacheDataSnapshot) error {
@@ -159,6 +200,10 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 		{snap.ReplicationGroups, m.replicationGroups.LoadSnapshot},
 		{snap.ParameterGroups, m.parameterGroups.LoadSnapshot},
 		{snap.Snapshots, m.snapshots.LoadSnapshot},
+		{snap.Users, m.users.LoadSnapshot},
+		{snap.UserGroups, m.userGroups.LoadSnapshot},
+		{snap.Serverless, m.serverless.LoadSnapshot},
+		{snap.ServerlessSnaps, m.serverlessSnaps.LoadSnapshot},
 	}
 
 	for _, l := range loads {
@@ -172,4 +217,41 @@ func (m *Mock) restoreStores(snap *persistSnapshot) error {
 	}
 
 	return nil
+}
+
+// upgradeLegacyGroups gives a group persisted before node groups existed a
+// single shard built from its member clusters (first member is the primary).
+func (m *Mock) upgradeLegacyGroups() {
+	all := m.replicationGroups.All()
+
+	for id := range all {
+		rg := all[id]
+		if len(rg.NodeGroups) > 0 || len(rg.MemberClusters) == 0 {
+			continue
+		}
+
+		ng := cachedriver.NodeGroup{ID: firstNodeID, Status: statusAvailable}
+
+		for i, member := range rg.MemberClusters {
+			role := roleReplica
+			if i == 0 {
+				role = rolePrimary
+			}
+
+			ng.Members = append(ng.Members, cachedriver.NodeGroupMember{
+				ClusterID: member, NodeID: firstNodeID, Role: role, AvailabilityZone: az(arnRegion(rg.ARN, m.opts.Region), i),
+			})
+		}
+
+		rg.NodeGroups = []cachedriver.NodeGroup{ng}
+		if rg.ClusterMode == "" {
+			rg.ClusterMode = clusterModeDisabled
+		}
+
+		if rg.MultiAZ == "" {
+			rg.MultiAZ = clusterModeDisabled
+		}
+
+		m.replicationGroups.Set(id, rg)
+	}
 }

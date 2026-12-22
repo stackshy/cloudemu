@@ -60,6 +60,7 @@ import (
 	metastoresrv "github.com/stackshy/cloudemu/v2/server/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/monitoring"
 	networkconnectivitysrv "github.com/stackshy/cloudemu/v2/server/gcp/networkconnectivity"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	privatecasrv "github.com/stackshy/cloudemu/v2/server/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server/gcp/resourcemanager"
@@ -68,7 +69,6 @@ import (
 	securesourcemanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/securesourcemanager"
 	servicedirectorysrv "github.com/stackshy/cloudemu/v2/server/gcp/servicedirectory"
 	"github.com/stackshy/cloudemu/v2/server/gcp/servicenetworking"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	spannersrv "github.com/stackshy/cloudemu/v2/server/gcp/spanner"
 	vertexaisrv "github.com/stackshy/cloudemu/v2/server/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
@@ -391,6 +391,17 @@ type Drivers struct {
 	// recorder). Leave nil to use the real clock; set it to the provider's clock
 	// so a FakeClock makes audit timestamps deterministic in tests.
 	Clock config.Clock
+	// EnforceAuth turns on GCP request authentication: every request except the
+	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid
+	// bearer token, and the rest are rejected with Google's 401. The OAuth2 token
+	// endpoint is served either way. It needs IAM, which holds the service-account
+	// keys. The gRPC transport is not covered (real *_EMULATOR_HOST clients send
+	// no credentials).
+	EnforceAuth bool
+	// AdminToken is the bearer token that authenticates as the admin bootstrap
+	// identity under EnforceAuth, so the first service account and key can be
+	// created. Empty leaves service-account tokens as the only way in.
+	AdminToken string
 }
 
 // New returns a server that speaks GCP's REST JSON wire protocol for every
@@ -408,7 +419,6 @@ func New(d Drivers) *server.Server {
 
 	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
 	// than one service serves (see sharedpath). Any other path is untouched.
-	srv.SetPreDispatch(sharedpath.Rewrite)
 	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
@@ -418,6 +428,20 @@ func New(d Drivers) *server.Server {
 	if iamStore == nil {
 		iamStore = resourceiam.New()
 	}
+
+	// Authentication: the token endpoint registers first (a bare /token or
+	// /oauth2/v4/token would otherwise fall to a catch-all), and the opt-in gate
+	// only exists under EnforceAuth. Both resolve keys through the IAM handler.
+	var iamH *iam.Handler
+
+	tokens := oauth.NewStore(d.Clock)
+
+	if d.IAM != nil {
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
+		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
+	}
+
+	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
 	// project lifecycle plus project/organization IAM policy. It registers
@@ -819,6 +843,11 @@ func New(d Drivers) *server.Server {
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
 		vpcaccessH.SetOperationRegistry(opsReg)
+
+		if d.Networking != nil {
+			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
+		}
+
 		srv.Register(vpcaccessH)
 	}
 
@@ -997,8 +1026,8 @@ func New(d Drivers) *server.Server {
 	// CloudSQL / GKE / CloudAsset, so registration order is unconstrained
 	// among the /v1/projects/ family. Registered before Firestore for
 	// consistency with the pattern above.
-	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM))
+	if iamH != nil {
+		srv.Register(iamH)
 	}
 
 	// Artifact Registry matches /v1/projects/{p}/locations/{l}/repositories[/…],

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server"
+	codeartifactsrv "github.com/stackshy/cloudemu/v2/server/aws/codeartifact"
 	vpclatticesrv "github.com/stackshy/cloudemu/v2/server/aws/vpclattice"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsauthz"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -56,6 +57,11 @@ func eventName(h server.Handler, r *http.Request, svc string) string {
 
 	if svc == vpclatticesrv.SigningName {
 		return vpclatticesrv.OperationName(r.Method, r.URL.Path)
+	}
+
+	// CodeArtifact is REST-JSON too, routed on method and path.
+	if svc == codeartifactsrv.SigningName {
+		return codeartifactsrv.OperationName(r.Method, r.URL.Path)
 	}
 
 	if namer, ok := h.(awsauthz.OperationNamer); ok {
@@ -119,7 +125,7 @@ func credentialAccessKeyID(auth string) string {
 // isReadOnlyEvent classifies an operation as read-only by its verb prefix, the
 // same heuristic CloudTrail's readOnly flag reflects for management events.
 func isReadOnlyEvent(name string) bool {
-	for _, prefix := range []string{"Describe", "List", "Get", "Lookup", "Search", "BatchGet", "Query", "Scan", "Head"} {
+	for _, prefix := range []string{"Describe", "List", "Get", "Lookup", "Search", "BatchGet", "BatchCheck", "Query", "Scan", "Head"} {
 		if strings.HasPrefix(name, prefix) {
 			return true
 		}

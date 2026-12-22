@@ -65,6 +65,7 @@ func TestIAMChecksQueueARNs(t *testing.T) {
 		{"SendMessage", `{}`, "sqs:SendMessage", ""},
 		{"SendMessage", `{"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/"}`, "sqs:SendMessage", ""},
 		{"SendMessage", `{"QueueUrl":"https://sqs.us-east-1.amazonaws.com/123456789012/q*"}`, "sqs:SendMessage", ""},
+		{"SendMessage", `{"QueueUrl":"` + q1URL + `?x=/other"}`, "sqs:SendMessage", ""},
 		{"CreateQueue", `{"QueueName":"bad name"}`, "sqs:CreateQueue", ""},
 		{"StartMessageMoveTask", `{"SourceArn":"q1"}`, "sqs:StartMessageMoveTask", ""},
 		{"CancelMessageMoveTask", `{"TaskHandle":"not-base64!"}`, "sqs:CancelMessageMoveTask", ""},

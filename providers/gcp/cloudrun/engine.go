@@ -17,6 +17,11 @@ const engineStateExited = "exited"
 // a ContainerEngine is wired the execution runs real containers and reflects
 // their exit codes; otherwise it is a synthetic success.
 func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, error) {
+	return m.RunJobWithOptions(ctx, name, driver.RunOptions{})
+}
+
+// RunJobWithOptions is RunJob with per-run overrides and validateOnly.
+func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.RunOptions) (*driver.Execution, error) {
 	jobName := lastSegment(name)
 
 	m.mu.Lock()
@@ -28,7 +33,23 @@ func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, erro
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", jobName)
 	}
 
-	job.ExecutionCount++
+	containers, err := applyOverrides(job.Containers, &opts)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
+	taskCount := job.TaskCount
+	if opts.TaskCount > 0 {
+		taskCount = opts.TaskCount
+	}
+
+	timeout := job.Timeout
+	if opts.Timeout != "" {
+		timeout = opts.Timeout
+	}
+
 	now := m.opts.Clock.Now()
 	exec := &driver.Execution{
 		Name:       jobName + "-" + newID(execSuffixBytes),
@@ -37,10 +58,18 @@ func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, erro
 		Generation: 1,
 		CreateTime: now,
 		StartTime:  now,
-		TaskCount:  job.TaskCount,
-		Containers: cloneContainers(job.Containers),
+		TaskCount:  taskCount,
+		Timeout:    timeout,
+		Containers: cloneContainers(containers),
 	}
-	containers := cloneContainers(job.Containers)
+
+	if opts.ValidateOnly {
+		m.mu.Unlock()
+
+		return cloneExecution(exec), nil
+	}
+
+	job.ExecutionCount++
 
 	m.mu.Unlock()
 
@@ -50,6 +79,7 @@ func (m *Mock) RunJob(ctx context.Context, name string) (*driver.Execution, erro
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
+	nameTasks(exec)
 	m.executions.Set(exec.Name, exec)
 
 	if job, ok := m.jobs.Get(jobName); ok {
@@ -77,11 +107,23 @@ func (m *Mock) runExecution(ctx context.Context, exec *driver.Execution, contain
 		return
 	}
 
-	tasks := make([]driver.Task, 0, exec.TaskCount)
+	count := exec.TaskCount
+	if count > maxTaskCount {
+		count = maxTaskCount
+	}
+
+	if count < 0 {
+		count = 0
+	}
+
+	// Not pre-sized from the request: count is capped above, and appending keeps
+	// the allocation proportional to tasks actually run.
+	var tasks []driver.Task
+
 	succeeded := 0
 	failMsg := ""
 
-	for idx := 0; idx < exec.TaskCount; idx++ {
+	for idx := 0; idx < count; idx++ {
 		task, msg := m.runTask(ctx, exec, containers, idx)
 		tasks = append(tasks, task)
 
@@ -260,7 +302,16 @@ func markSynthetic(exec *driver.Execution) {
 // buildTasks materializes count identical succeeded tasks for the no-engine
 // synthetic path, where there are no observed container statuses to aggregate.
 func buildTasks(count int, state string, exitCode int, cstats []driver.ContainerStatus) []driver.Task {
-	tasks := make([]driver.Task, 0, count)
+	if count > maxTaskCount {
+		count = maxTaskCount
+	}
+
+	if count < 0 {
+		count = 0
+	}
+
+	var tasks []driver.Task
+
 	for i := 0; i < count; i++ {
 		tasks = append(tasks, driver.Task{
 			Index:      i,

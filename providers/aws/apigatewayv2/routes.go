@@ -47,6 +47,11 @@ func (m *Mock) CreateRoute(_ context.Context, apiID string, in *driver.CreateRou
 		AuthorizerID:        in.AuthorizerID,
 		AuthorizationScopes: append([]string(nil), in.AuthorizationScopes...),
 		OperationName:       in.OperationName,
+
+		RouteResponseSelectionExpression: in.RouteResponseSelectionExpression,
+		ModelSelectionExpression:         in.ModelSelectionExpression,
+		RequestModels:                    copyStrMap(in.RequestModels),
+		RequestParameters:                copyParams(in.RequestParameters),
 	}
 	ad.routes[rt.RouteID] = rt
 	m.autoDeploy(ad)
@@ -105,6 +110,17 @@ func (m *Mock) UpdateRoute(_ context.Context, apiID, routeID string, in *driver.
 	setString(&next.OperationName, in.OperationName)
 	setBool(&next.APIKeyRequired, in.APIKeyRequired)
 
+	setString(&next.RouteResponseSelectionExpression, in.RouteResponseSelectionExpression)
+	setString(&next.ModelSelectionExpression, in.ModelSelectionExpression)
+
+	if in.RequestModels != nil {
+		next.RequestModels = copyStrMap(in.RequestModels)
+	}
+
+	if in.RequestParameters != nil {
+		next.RequestParameters = copyParams(in.RequestParameters)
+	}
+
 	if in.AuthorizationScopes != nil {
 		next.AuthorizationScopes = append([]string(nil), in.AuthorizationScopes...)
 	}
@@ -137,6 +153,7 @@ func (m *Mock) DeleteRoute(_ context.Context, apiID, routeID string) error {
 	}
 
 	delete(ad.routes, routeID)
+	delete(ad.routeResps, routeID)
 	m.autoDeploy(ad)
 
 	return nil
@@ -180,6 +197,21 @@ func validateRouteUpdate(ad *apiData, cur, next *driver.Route) error {
 func copyRoute(r *driver.Route) driver.Route {
 	out := *r
 	out.AuthorizationScopes = append([]string(nil), r.AuthorizationScopes...)
+	out.RequestModels = copyStrMap(r.RequestModels)
+	out.RequestParameters = copyParams(r.RequestParameters)
+
+	return out
+}
+
+func copyParams(in map[string]driver.ParamConstraint) map[string]driver.ParamConstraint {
+	if in == nil {
+		return nil
+	}
+
+	out := make(map[string]driver.ParamConstraint, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
 
 	return out
 }

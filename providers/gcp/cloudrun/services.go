@@ -31,6 +31,10 @@ func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}
 
+	if err := validateServiceID(name); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -164,6 +168,10 @@ func finalizeTemplate(svc *driver.Service) error {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"template.maxInstanceRequestConcurrency must be between 0 and %d, got %d",
 			maxConcurrency, svc.MaxInstanceRequestConcurrency)
+	}
+
+	if err := validateContainers("template.containers", svc.Containers); err != nil {
+		return err
 	}
 
 	if svc.Timeout == "" {

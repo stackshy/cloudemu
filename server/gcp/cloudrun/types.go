@@ -141,3 +141,62 @@ type opError struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
 }
+
+// runRequest is the jobs:run body.
+type runRequest struct {
+	ValidateOnly bool          `json:"validateOnly,omitempty"`
+	Etag         string        `json:"etag,omitempty"`
+	Overrides    *runOverrides `json:"overrides,omitempty"`
+}
+
+type runOverrides struct {
+	ContainerOverrides []containerOverride `json:"containerOverrides,omitempty"`
+	TaskCount          int                 `json:"taskCount,omitempty"`
+	Timeout            string              `json:"timeout,omitempty"`
+}
+
+type containerOverride struct {
+	Name      string   `json:"name,omitempty"`
+	Args      []string `json:"args,omitempty"`
+	Env       []envVar `json:"env,omitempty"`
+	ClearArgs bool     `json:"clearArgs,omitempty"`
+}
+
+// taskResource is the google.cloud.run.v2.Task wire shape.
+type taskResource struct {
+	Name               string             `json:"name"`
+	UID                string             `json:"uid,omitempty"`
+	Generation         string             `json:"generation,omitempty"`
+	CreateTime         string             `json:"createTime,omitempty"`
+	ScheduledTime      string             `json:"scheduledTime,omitempty"`
+	StartTime          string             `json:"startTime,omitempty"`
+	CompletionTime     string             `json:"completionTime,omitempty"`
+	UpdateTime         string             `json:"updateTime,omitempty"`
+	Job                string             `json:"job,omitempty"`
+	Execution          string             `json:"execution,omitempty"`
+	Containers         []container        `json:"containers,omitempty"`
+	MaxRetries         int                `json:"maxRetries,omitempty"`
+	Timeout            string             `json:"timeout,omitempty"`
+	ServiceAccount     string             `json:"serviceAccount,omitempty"`
+	Conditions         []condition        `json:"conditions,omitempty"`
+	ObservedGeneration string             `json:"observedGeneration,omitempty"`
+	Index              int                `json:"index"`
+	Retried            int                `json:"retried"`
+	LastAttemptResult  *taskAttemptResult `json:"lastAttemptResult,omitempty"`
+	LogURI             string             `json:"logUri,omitempty"`
+}
+
+type taskAttemptResult struct {
+	Status   *rpcStatus `json:"status,omitempty"`
+	ExitCode int        `json:"exitCode"`
+}
+
+type rpcStatus struct {
+	Code    int    `json:"code"`
+	Message string `json:"message,omitempty"`
+}
+
+type listTasksResponse struct {
+	Tasks         []taskResource `json:"tasks"`
+	NextPageToken string         `json:"nextPageToken,omitempty"`
+}

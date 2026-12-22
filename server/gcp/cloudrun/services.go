@@ -245,9 +245,11 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 		return
 	}
 
-	if err := h.cr.DeleteService(r.Context(), p.name); err != nil {
-		writeErr(w, err)
-		return
+	if !validateOnly(r) {
+		if err := h.cr.DeleteService(r.Context(), p.name); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	h.writeDoneOp(w, p, asResponse(toServiceResource(svc, p), serviceTypeURL))

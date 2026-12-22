@@ -12,8 +12,8 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// moveOperationPrefix marks the operation id of a move or validation, whose
-// poll answers 204 No Content the way Azure's does.
+// moveOperationPrefix marks the operation id of a move or validation, so it
+// never shares an id with a group delete, whose id is the group's name.
 const moveOperationPrefix = "move-"
 
 // maxMoveResources is the most resources one moveResources or
@@ -209,7 +209,12 @@ func (h *Handler) serveMove(w http.ResponseWriter, r *http.Request, sub, name st
 		}
 	}
 
-	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+moveOperationPrefix+idgen.UUID()))
+	// Record the outcome so the poll finds it: Azure answers a finished move
+	// or validation with 204 No Content.
+	opID := moveOperationPrefix + idgen.UUID()
+	h.recordOp(sub, opID, operation{status: http.StatusNoContent})
+
+	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+opID))
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
 }

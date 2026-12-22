@@ -83,8 +83,8 @@ func TestSDKECRLifecyclePolicyPreviewCountRule(t *testing.T) {
 		t.Fatalf("StartLifecyclePolicyPreview: %v", err)
 	}
 
-	if start.Status != ecrtypes.LifecyclePolicyPreviewStatusComplete {
-		t.Fatalf("Start status = %v, want COMPLETE", start.Status)
+	if start.Status != ecrtypes.LifecyclePolicyPreviewStatusInProgress {
+		t.Fatalf("Start status = %v, want IN_PROGRESS", start.Status)
 	}
 
 	got, err := client.GetLifecyclePolicyPreview(ctx, &awsecr.GetLifecyclePolicyPreviewInput{

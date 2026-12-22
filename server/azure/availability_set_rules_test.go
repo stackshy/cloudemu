@@ -19,7 +19,7 @@ func TestAvailabilitySetRules(t *testing.T) {
 		return p
 	}
 	vmIn := func(as string) string {
-		return `{"location":"eastus","properties":{"availabilitySet":{"id":"` + as + `"}}}`
+		return `{"location":"eastus","properties":{` + vmCore + `,"availabilitySet":{"id":"` + as + `"}}}`
 	}
 
 	as1 := set("rg1", "as1", "eastus")

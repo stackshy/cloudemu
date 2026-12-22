@@ -20,7 +20,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [BedrockAgent](./bedrockagent.md) | `bedrockagent` | 32 |
 | [BedrockAgentRuntime](./bedrockagentruntime.md) | `bedrockagentruntime` | 3 |
 | [CloudFormation](./cloudformation.md) | (provider-native) | 26 |
-| [CloudFront](./cloudfront.md) | `cloudfront` | 31 |
+| [CloudFront](./cloudfront.md) | `cloudfront` | 44 |
 | [CloudTrail](./cloudtrail.md) | `cloudtrail` | 60 |
 | [CloudWatch](./cloudwatch.md) | `monitoring` | 12 |
 | [CloudWatchLogs](./cloudwatchlogs.md) | `logging` | 17 |
@@ -35,7 +35,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [EFS](./efs.md) | `efs` | 28 |
 | [EKS](./eks.md) | (provider-native) | 40 |
 | [ELB](./elb.md) | `loadbalancer` | 19 |
-| [EMR](./emr.md) | (provider-native) | 26 |
+| [EMR](./emr.md) | `emr` | 26 |
 | [ElastiCache](./elasticache.md) | `cache` | 17 |
 | [EventBridge](./eventbridge.md) | `eventbus` | 16 |
 | [FIS](./fis.md) | `fis` | 12 |

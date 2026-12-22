@@ -29,6 +29,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
@@ -91,6 +92,14 @@ const (
 
 // Handler serves Microsoft.Authorization ARM RBAC requests.
 type Handler struct {
+	// router is the ARM router a role assignment reads its scope resource
+	// through (SetRouter); nil skips the scope-existence check.
+	router http.Handler
+
+	// defMu serializes role definition writes so the roleName uniqueness check
+	// and the write are one step.
+	defMu sync.Mutex
+
 	iam             Driver
 	denyAssignments *denyAssignmentStore
 	builtins        map[string]roleDefinitionProperties
@@ -120,11 +129,18 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	tail := lower[idx+len(providerSegment):]
+	kind, _, _ := strings.Cut(lower[idx+len(providerSegment):], "/")
 
-	return strings.HasPrefix(tail, roleDefinitionsSuffix) ||
-		strings.HasPrefix(tail, roleAssignmentsSuffix) ||
-		strings.HasPrefix(tail, denyAssignmentsSuffix)
+	// Exact resource-type match: roleAssignmentSchedules, roleEligibility* and
+	// the like share a prefix but are different ARM resources this handler does
+	// not serve, so they fall through to the dispatcher's not-implemented reply.
+	return kind == roleDefinitionsSuffix || kind == roleAssignmentsSuffix || kind == denyAssignmentsSuffix
+}
+
+// SetRouter installs the ARM router used to confirm that the resource a role
+// assignment is scoped to exists.
+func (h *Handler) SetRouter(router http.Handler) {
+	h.router = router
 }
 
 // ServeHTTP routes by resource type (definitions vs assignments) and HTTP verb.

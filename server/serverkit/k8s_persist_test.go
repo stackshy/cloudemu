@@ -136,6 +136,78 @@ func TestK8sRestoreRoundTripThroughApp(t *testing.T) {
 	}
 }
 
+// TestOCMRestoreRoundTripThroughApp proves a ROSA (OCM) cluster survives a
+// snapshot/restore: after the restore, Describe still finds the cluster under
+// the same id with the same api.url, and that URL still reaches its OpenShift
+// data plane. Before OCM was persisted, only the data plane came back and
+// Describe returned 404.
+func TestOCMRestoreRoundTripThroughApp(t *testing.T) {
+	src := newK8sPersistApp(t, filepath.Join(t.TempDir(), "src.json"))
+
+	rec := httptest.NewRecorder()
+	src.backends["aws"].ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+		"/api/clusters_mgmt/v1/clusters", strings.NewReader(`{"name":"rosa1"}`)))
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create OCM cluster = %d, want 201: %s", rec.Code, rec.Body.String())
+	}
+
+	var created struct {
+		ID  string `json:"id"`
+		API struct {
+			URL string `json:"url"`
+		} `json:"api"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil || created.ID == "" {
+		t.Fatalf("decode create response: %v: %s", err, rec.Body.String())
+	}
+
+	snapBytes, err := src.snapshot()
+	if err != nil {
+		t.Fatalf("src.snapshot: %v", err)
+	}
+
+	dst := newK8sPersistApp(t, filepath.Join(t.TempDir(), "dst.json"))
+	if err := dst.restore(snapBytes); err != nil {
+		t.Fatalf("dst.restore: %v", err)
+	}
+
+	rec = httptest.NewRecorder()
+	dst.backends["aws"].ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/api/clusters_mgmt/v1/clusters/"+created.ID, nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("describe restored OCM cluster = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	if !strings.Contains(rec.Body.String(), created.API.URL) {
+		t.Fatalf("restored cluster api.url changed, want %s in %s", created.API.URL, rec.Body.String())
+	}
+
+	_, uid, ok := strings.Cut(created.API.URL, "/k8s/")
+	if !ok {
+		t.Fatalf("api.url %q does not point at the data plane", created.API.URL)
+	}
+
+	rec = httptest.NewRecorder()
+	dst.k8s.ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
+		"/k8s/"+uid+"/apis/config.openshift.io/v1/clusterversions/version", nil))
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("restored ROSA data plane clusterversion = %d, want 200: %s", rec.Code, rec.Body.String())
+	}
+
+	// A cluster created after the restore must not reuse the restored id.
+	rec = httptest.NewRecorder()
+	dst.backends["aws"].ServeHTTP(rec, httptest.NewRequest(http.MethodPost,
+		"/api/clusters_mgmt/v1/clusters", strings.NewReader(`{"name":"rosa2"}`)))
+
+	if rec.Code != http.StatusCreated || strings.Contains(rec.Body.String(), `"id":"`+created.ID+`"`) {
+		t.Fatalf("create after restore = %d, must be 201 with a new id (restored id %s): %s",
+			rec.Code, created.ID, rec.Body.String())
+	}
+}
+
 // extractKubernetes parses a whole-emulator snapshot document and returns its raw
 // `kubernetes` field.
 func extractKubernetes(t *testing.T, doc []byte) []byte {

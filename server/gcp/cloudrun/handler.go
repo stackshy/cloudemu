@@ -16,6 +16,9 @@
 //	POST   /v2/projects/{p}/locations/{l}/jobs/{job}:run                 : Jobs.Run (LRO)
 //	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions          : Executions.List
 //	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}   : Executions.Get
+//	DELETE /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}   : Executions.Delete (LRO)
+//	POST   /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}:cancel : Executions.Cancel (LRO)
+//	GET    /v2/projects/{p}/locations/{l}/jobs/{job}/executions/{exec}/tasks[/{task}] : Tasks.{List,Get}
 //	POST   /v2/projects/{p}/locations/{l}/jobs/{job}:{get,set}IamPolicy  : Jobs IAM
 //	POST   /v2/projects/{p}/locations/{l}/services?serviceId={id}        : Services.Create (LRO)
 //	GET    /v2/projects/{p}/locations/{l}/services/{svc}                 : Services.Get
@@ -62,6 +65,8 @@ const (
 	servicesSeg        = "services"
 	executionsSeg      = "executions"
 	revisionsSeg       = "revisions"
+	tasksSeg           = "tasks"
+	actionCancel       = "cancel"
 	operationsSeg      = "operations"
 	actionRun          = "run"
 	actionGetIamPolicy = "getIamPolicy"
@@ -72,6 +77,7 @@ const (
 	jobTypeURL         = "type.googleapis.com/google.cloud.run.v2.Job"
 	execTypeURL        = "type.googleapis.com/google.cloud.run.v2.Execution"
 	serviceTypeURL     = "type.googleapis.com/google.cloud.run.v2.Service"
+	taskTypeURL        = "type.googleapis.com/google.cloud.run.v2.Task"
 	revisionTypeURL    = "type.googleapis.com/google.cloud.run.v2.Revision"
 	defaultPageSize    = 100
 )
@@ -102,9 +108,9 @@ func (h *Handler) SetOperationRegistry(reg *lro.Registry) { h.ops = reg }
 // later Operations.Get returns the same result, and writes it.
 func (h *Handler) writeDoneOp(w http.ResponseWriter, p *crPath, response map[string]any) {
 	name := "projects/" + p.project + "/locations/" + p.location + "/operations/" + opmeta.NewID(time.Now())
-	h.ops.Register(name, response)
+	h.ops.RegisterWithMetadata(name, response, response)
 
-	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Response: response})
+	writeJSON(w, http.StatusOK, operation{Name: name, Done: true, Metadata: response, Response: response})
 }
 
 // Matches claims Cloud Run v2 job, service and location-operation paths, plus
@@ -150,10 +156,8 @@ func (h *Handler) serveJobs(w http.ResponseWriter, r *http.Request, p *crPath) {
 	switch {
 	case p.action != "":
 		h.serveJobAction(w, r, p)
-	case p.sub == executionsSeg && p.subName != "":
-		h.getExecution(w, r, p)
 	case p.sub == executionsSeg:
-		h.listExecutions(w, r, p)
+		h.serveExecutions(w, r, p)
 	case p.name != "":
 		h.serveJobItem(w, r, p)
 	default:
@@ -212,7 +216,10 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	job, err := h.cr.CreateJob(r.Context(), jobConfigFromWire(name, &body))
+	cfg := jobConfigFromWire(name, &body)
+	cfg.ValidateOnly = validateOnly(r)
+
+	job, err := h.cr.CreateJob(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -227,7 +234,10 @@ func (h *Handler) updateJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	job, err := h.cr.UpdateJob(r.Context(), jobConfigFromWire(p.name, &body))
+	cfg := jobConfigFromWire(p.name, &body)
+	cfg.ValidateOnly = validateOnly(r)
+
+	job, err := h.cr.UpdateJob(r.Context(), cfg)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -268,9 +278,11 @@ func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	if err := h.cr.DeleteJob(r.Context(), p.name); err != nil {
-		writeErr(w, err)
-		return
+	if !validateOnly(r) {
+		if err := h.cr.DeleteJob(r.Context(), p.name); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 
 	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
@@ -282,7 +294,12 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	exec, err := h.cr.RunJob(r.Context(), p.name)
+	var body runRequest
+	if !decodeOptionalJSON(w, r, &body) {
+		return
+	}
+
+	exec, err := h.cr.RunJobWithOptions(r.Context(), p.name, runOptionsFromWire(&body, validateOnly(r)))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -291,12 +308,134 @@ func (h *Handler) run(w http.ResponseWriter, r *http.Request, p *crPath) {
 	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
 }
 
-func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
+// serveExecutions routes the executions sub-collection, its items, their
+// :cancel action and their tasks.
+func (h *Handler) serveExecutions(w http.ResponseWriter, r *http.Request, p *crPath) {
+	switch {
+	case p.tasks && p.taskName != "":
+		h.getTask(w, r, p)
+	case p.tasks:
+		h.listTasks(w, r, p)
+	case p.subOp != "":
+		h.serveExecutionAction(w, r, p)
+	case p.subName != "":
+		h.serveExecutionItem(w, r, p)
+	default:
+		h.listExecutions(w, r, p)
+	}
+}
+
+func (h *Handler) serveExecutionItem(w http.ResponseWriter, r *http.Request, p *crPath) {
+	switch r.Method {
+	case http.MethodGet:
+		h.getExecution(w, r, p)
+	case http.MethodDelete:
+		h.deleteExecution(w, r, p)
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	}
+}
+
+func (h *Handler) serveExecutionAction(w http.ResponseWriter, r *http.Request, p *crPath) {
+	if p.subOp != actionCancel {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown method: "+p.subOp)
+		return
+	}
+
+	if r.Method != http.MethodPost {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		return
+	}
+
+	var body struct {
+		ValidateOnly bool `json:"validateOnly"`
+	}
+
+	if !decodeOptionalJSON(w, r, &body) {
+		return
+	}
+
+	var (
+		exec *driver.Execution
+		err  error
+	)
+
+	if body.ValidateOnly || validateOnly(r) {
+		exec, err = h.cr.GetExecution(r.Context(), p.subName)
+	} else {
+		exec, err = h.cr.CancelExecution(r.Context(), p.subName)
+	}
+
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+}
+
+func (h *Handler) deleteExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !validateOnly(r) {
+		if exec, err = h.cr.DeleteExecution(r.Context(), p.subName); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	h.writeDoneOp(w, p, asResponse(toExecutionResource(exec, p), execTypeURL))
+}
+
+func (h *Handler) getTask(w http.ResponseWriter, r *http.Request, p *crPath) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
 		return
 	}
 
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	t, err := h.cr.GetTask(r.Context(), p.taskName)
+	if err != nil || t.Execution != exec.Name {
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "task \""+p.taskName+"\" not found")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, toTaskResource(t, exec, p))
+}
+
+func (h *Handler) listTasks(w http.ResponseWriter, r *http.Request, p *crPath) {
+	if r.Method != http.MethodGet {
+		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		return
+	}
+
+	exec, err := h.cr.GetExecution(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	tasks, err := h.cr.ListTasks(r.Context(), p.subName)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	items, next := pageConvert(r, tasks, func(t *driver.Task) taskResource { return toTaskResource(t, exec, p) })
+
+	writeJSON(w, http.StatusOK, listTasksResponse{Tasks: items, NextPageToken: next})
+}
+
+func (h *Handler) getExecution(w http.ResponseWriter, r *http.Request, p *crPath) {
 	exec, err := h.cr.GetExecution(r.Context(), p.subName)
 	if err != nil {
 		writeErr(w, err)
@@ -334,6 +473,9 @@ type crPath struct {
 	name     string // job / service / operation id
 	sub      string // executions | revisions
 	subName  string // execution / revision id
+	subOp    string // cancel (on an execution)
+	tasks    bool   // .../executions/{e}/tasks
+	taskName string // task id
 	action   string // run | getIamPolicy | setIamPolicy | testIamPermissions
 }
 
@@ -404,6 +546,23 @@ func parseTail(parts []string, idxName int, p *crPath) {
 
 	if len(parts) > idxSubName {
 		p.subName = parts[idxSubName]
+
+		if base, op, ok := splitColon(p.subName); ok {
+			p.subName, p.subOp = base, op
+		}
+	}
+
+	const (
+		idxTasks    = 7
+		idxTaskName = 8
+	)
+
+	if len(parts) > idxTasks && parts[idxTasks] == tasksSeg {
+		p.tasks = true
+	}
+
+	if len(parts) > idxTaskName {
+		p.taskName = parts[idxTaskName]
 	}
 }
 
@@ -541,6 +700,32 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	// UseEnumNumbers); rewrite them to their canonical names so the body decodes
 	// the same way a string-based client's (Terraform, gcloud) does.
 	raw = normalizeEnumNumbers(raw)
+
+	if err := json.Unmarshal(raw, v); err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	return true
+}
+
+// decodeOptionalJSON is decodeJSON for a request whose body may be empty.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	if r.ContentLength == 0 {
+		return true
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	raw, err := io.ReadAll(r.Body)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())
+		return false
+	}
+
+	if strings.TrimSpace(string(raw)) == "" {
+		return true
+	}
 
 	if err := json.Unmarshal(raw, v); err != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON: "+err.Error())

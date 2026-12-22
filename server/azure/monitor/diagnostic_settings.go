@@ -32,8 +32,8 @@ func NewDiagnosticSettingsHandler() *DiagnosticSettingsHandler {
 
 // PurgeResourceGroup drops every diagnostic setting attached to the resource
 // group or to a resource inside it, so a recreated resource in a recreated
-// group starts without the old settings. The map lives in this handler and is
-// not persisted.
+// group starts without the old settings. The map lives in this handler and
+// persists through ExportState.
 func (h *DiagnosticSettingsHandler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

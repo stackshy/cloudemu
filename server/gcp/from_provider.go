@@ -71,6 +71,7 @@ func DriversFrom(p *gcpprovider.Provider) Drivers {
 		ResourceManager:   p.ResourceManager,
 		ProjectID:         p.ProjectID,
 		Clock:             p.Clock,
+		EnforceAuth:       p.EnforceAuth,
 	}
 }
 

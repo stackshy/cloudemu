@@ -3,38 +3,51 @@
 
 AWS's `cloudfront` service · portable interface `driver.CloudFront` · [AWS index](./README.md)
 
-## Operations (31)
+## Operations (44)
 
 | Operation | Description |
 | --- | --- |
 | `CreateCachePolicy` | Cache, origin request and response headers policies. Update and delete are |
 | `CreateDistribution` | Distributions. |
+| `CreateEntity` | Tags (ARN-keyed). |
+| `CreateFunction` |  |
 | `CreateInvalidation` | Invalidations (synchronous: every invalidation is Completed immediately). |
 | `CreateOriginAccessControl` | Origin access controls. Update and delete are guarded by an If-Match ETag; |
 | `CreateOriginRequestPolicy` |  |
 | `CreateResponseHeadersPolicy` |  |
 | `DeleteCachePolicy` |  |
 | `DeleteDistribution` |  |
+| `DeleteEntity` |  |
+| `DeleteFunction` |  |
 | `DeleteOriginAccessControl` |  |
 | `DeleteOriginRequestPolicy` |  |
 | `DeleteResponseHeadersPolicy` |  |
+| `DescribeFunction` |  |
 | `GetCachePolicy` |  |
 | `GetDistribution` |  |
+| `GetEntity` |  |
 | `GetInvalidation` |  |
 | `GetOriginAccessControl` |  |
 | `GetOriginRequestPolicy` |  |
 | `GetResponseHeadersPolicy` |  |
 | `ListCachePolicies` |  |
+| `ListDistributionIDsByRef` | ListDistributionIDsByRef returns the ids of the distributions whose |
 | `ListDistributions` |  |
+| `ListEntities` |  |
+| `ListFunctions` |  |
 | `ListInvalidations` |  |
 | `ListOriginAccessControls` | ListOriginAccessControls returns up to maxItems controls after the one |
 | `ListOriginRequestPolicies` |  |
 | `ListResponseHeadersPolicies` |  |
-| `ListTagsForResource` | Tags (ARN-keyed). |
+| `ListTagsForResource` |  |
+| `PublishFunction` |  |
 | `TagResource` |  |
+| `TestFunction` |  |
 | `UntagResource` |  |
 | `UpdateCachePolicy` |  |
 | `UpdateDistribution` |  |
+| `UpdateEntity` |  |
+| `UpdateFunction` |  |
 | `UpdateOriginAccessControl` |  |
 | `UpdateOriginRequestPolicy` |  |
 | `UpdateResponseHeadersPolicy` |  |

@@ -159,7 +159,9 @@ func TestModifyClusterPropagatesVersionToMembers(t *testing.T) {
 	m := newTestMock()
 	newAuroraPGCluster(t, m, "")
 
-	cl, err := m.ModifyCluster(ctx, "cl", rdsdriver.ModifyInstanceInput{EngineVersion: "16.1", AllowMajorVersionUpgrade: true})
+	cl, err := m.ModifyCluster(ctx, "cl", rdsdriver.ModifyInstanceInput{
+		EngineVersion: "16.1", AllowMajorVersionUpgrade: true, ApplyImmediately: true,
+	})
 	requireNoError(t, err)
 	assertEqual(t, "16.1", cl.EngineVersion)
 

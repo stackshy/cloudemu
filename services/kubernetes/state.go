@@ -150,6 +150,16 @@ type ClusterState struct {
 	admissionEnabled bool
 	admissionClient  *http.Client
 
+	// flavor selects the served API surface. FlavorOpenShift additionally
+	// registers the *.openshift.io groups and seeds the OpenShift identity
+	// singletons; FlavorKubernetes (the default) serves only upstream groups.
+	flavor Flavor
+
+	// oauthTokens maps a minted OAuth access token to the username it was
+	// issued for, so `oc whoami` (GET users/~) can resolve the caller. Only
+	// written by the OpenShift OAuth server (openshift_oauth.go). Guarded by mu.
+	oauthTokens map[string]string
+
 	// Per-resource Watch broadcasters. Handlers publish on Create/Update/
 	// Patch/Delete; ?watch=true requests subscribe via streamWatch.
 	wNamespaces      *broadcaster
@@ -174,6 +184,7 @@ const firstClusterIPOffset uint32 = 1
 // cluster.
 func newClusterState(
 	clock config.Clock, admissionEnabled bool, admissionClient *http.Client, lifecycleProgression bool, nodeCount int,
+	flavor Flavor,
 ) *ClusterState {
 	if clock == nil {
 		clock = config.RealClock{}
@@ -187,8 +198,16 @@ func newClusterState(
 		nodeCount = 1
 	}
 
+	// OpenShift is a superset: it serves the upstream groups plus the
+	// *.openshift.io groups. Kubernetes clusters get only the upstream set.
+	defs := registeredResources()
+	if flavor == FlavorOpenShift {
+		defs = concat(defs, openshiftRegistryDefs())
+	}
+
 	s := &ClusterState{
 		clock:                clock,
+		flavor:               flavor,
 		lifecycleProgression: lifecycleProgression,
 		nodeCount:            nodeCount,
 		serverVersion:        defaultServerVersion(),
@@ -205,9 +224,10 @@ func newClusterState(
 		taintEvictions:       make(map[types.UID]time.Time),
 		nextClusterIP:        firstClusterIPOffset,
 		nextPodIP:            1,
-		reg:                  newRegistry(registeredResources()),
+		reg:                  newRegistry(defs),
 		admissionEnabled:     admissionEnabled,
 		admissionClient:      admissionClient,
+		oauthTokens:          make(map[string]string),
 		wNamespaces:          newBroadcaster(),
 		wConfigMaps:          newBroadcaster(),
 		wPods:                newBroadcaster(),
@@ -246,6 +266,13 @@ func newClusterState(
 	// Seed the standard kube-system add-ons (coredns, kube-dns Service,
 	// kube-proxy DaemonSet) so a fresh cluster looks managed, not empty.
 	s.seedKubeSystemLocked()
+
+	// OpenShift-flavored clusters boot with the identity singletons a real
+	// cluster always has (ClusterVersion "version", Infrastructure "cluster").
+	if flavor == FlavorOpenShift {
+		s.seedOpenShiftSingletonsLocked()
+		s.backfillProjectsLocked()
+	}
 
 	return s
 }
@@ -305,6 +332,13 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 // prefix by APIServer.ServeHTTP, so r.URL.Path here starts with /api/v1/...
 // or /apis/<group>/<version>/...
 func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// OpenShift-only pseudo-endpoints (whoami, project requests, build
+	// instantiate, processed templates, authorization reviews) have no registry
+	// store or Route shape, so they are intercepted before discovery/routing.
+	if s.serveOpenShiftIntercept(w, r) {
+		return
+	}
+
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {

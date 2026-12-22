@@ -32,24 +32,62 @@ const arnParts = 6
 type tagHolder struct {
 	api    *driver.API
 	stage  *driver.Stage
+	vpc    *vpcLinkRecord
+	domain *domainRecord
 	unlock func()
 }
 
 func (h tagHolder) get() map[string]string {
-	if h.stage != nil {
+	switch {
+	case h.stage != nil:
 		return h.stage.Tags
+	case h.vpc != nil:
+		return h.vpc.Link.Tags
+	case h.domain != nil:
+		return h.domain.Domain.Tags
 	}
 
 	return h.api.Tags
 }
 
 func (h tagHolder) set(tags map[string]string) {
-	if h.stage != nil {
+	switch {
+	case h.stage != nil:
 		h.stage.Tags = tags
-		return
+	case h.vpc != nil:
+		h.vpc.Link.Tags = tags
+	case h.domain != nil:
+		h.domain.Domain.Tags = tags
+	default:
+		h.api.Tags = tags
+	}
+}
+
+// accountTags locks the account state and returns the VPC link or domain a
+// tagging ARN names.
+func (m *Mock) accountTags(kind, id string) (tagHolder, error) {
+	m.acctMu.Lock()
+	h := tagHolder{unlock: m.acctMu.Unlock}
+
+	if kind == arnPathVpcLinks {
+		m.reapVpcLinks()
+
+		if h.vpc = m.vpcLinks[id]; h.vpc != nil {
+			return h, nil
+		}
+
+		m.acctMu.Unlock()
+
+		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid VpcLink identifier specified %s", id)
 	}
 
-	h.api.Tags = tags
+	if h.domain = m.domains[id]; h.domain != nil {
+		return h, nil
+	}
+
+	m.acctMu.Unlock()
+
+	return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid domain name identifier specified %s", id)
 }
 
 // tagTarget locks the resource an ARN names and returns it.
@@ -64,10 +102,8 @@ func (m *Mock) tagTarget(resourceARN string) (tagHolder, error) {
 	switch {
 	case segs[0] == arnPathAPIs && (len(segs) == segsTagAPI || (len(segs) == segsTagStage && segs[2] == arnPathStages)):
 		return m.apiOrStageTags(segs)
-	case segs[0] == arnPathDomainNames && len(segs) == segsTagOther:
-		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid domain name identifier specified %s", segs[1])
-	case segs[0] == arnPathVpcLinks && len(segs) == segsTagOther:
-		return tagHolder{}, cerrors.Newf(cerrors.NotFound, "Invalid VpcLink identifier specified %s", segs[1])
+	case (segs[0] == arnPathDomainNames || segs[0] == arnPathVpcLinks) && len(segs) == segsTagOther:
+		return m.accountTags(segs[0], segs[1])
 	default:
 		return tagHolder{}, badRequest("Invalid resource ARN specified %s", resourceARN)
 	}

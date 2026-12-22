@@ -1,0 +1,530 @@
+package gcp_test
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/oauth2"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/option"
+	storagev1 "google.golang.org/api/storage/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpprovider "github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+const (
+	authProject = "proj"
+	adminBearer = "admin-secret"
+	authSAID    = "app-account"
+	authSAEmail = "app-account@proj.iam.gserviceaccount.com"
+	saBase      = "/v1/projects/proj/serviceAccounts"
+	cloudScope  = "https://www.googleapis.com/auth/cloud-platform"
+)
+
+type authEnv struct {
+	t     *testing.T
+	ts    *httptest.Server
+	cloud *gcpprovider.Provider
+}
+
+func newAuthEnv(t *testing.T, enforce bool) *authEnv {
+	t.Helper()
+
+	opts := []config.Option{config.WithProjectID(authProject)}
+	if enforce {
+		opts = append(opts, config.WithEnforceAuth())
+	}
+
+	cloud := cloudemu.NewGCP(opts...)
+	env := &authEnv{t: t, cloud: cloud}
+	env.ts = httptest.NewServer(env.newHandler())
+	t.Cleanup(env.ts.Close)
+
+	return env
+}
+
+// newHandler builds a fresh wire handler over the same provider, as a snapshot
+// restore does: handler memory is new, the IAM driver state is not.
+func (e *authEnv) newHandler() http.Handler {
+	d := gcpserver.DriversFrom(e.cloud)
+	d.AdminToken = adminBearer
+
+	return gcpserver.New(d)
+}
+
+func (e *authEnv) call(method, path, bearer, body string) (int, http.Header, string) {
+	e.t.Helper()
+
+	req, err := http.NewRequest(method, e.ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
+
+	resp, err := e.ts.Client().Do(req)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	b, _ := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, resp.Header, string(b)
+}
+
+func (e *authEnv) mustOK(method, path, bearer, body string) string {
+	e.t.Helper()
+
+	code, _, out := e.call(method, path, bearer, body)
+	if code != http.StatusOK {
+		e.t.Fatalf("%s %s: %d %s", method, path, code, out)
+	}
+
+	return out
+}
+
+// createKeyFile makes the service account (once) and returns a new key's
+// credentials file plus its id.
+func (e *authEnv) createKeyFile() (keyJSON []byte, keyID string) {
+	e.t.Helper()
+
+	if code, _, _ := e.call(http.MethodGet, saBase+"/"+authSAEmail, adminBearer, ""); code != http.StatusOK {
+		e.mustOK(http.MethodPost, saBase, adminBearer, `{"accountId":"`+authSAID+`"}`)
+	}
+
+	out := e.mustOK(http.MethodPost, saBase+"/"+authSAEmail+"/keys", adminBearer, "{}")
+
+	var key struct {
+		Name           string `json:"name"`
+		PrivateKeyData string `json:"privateKeyData"`
+	}
+	if err := json.Unmarshal([]byte(out), &key); err != nil {
+		e.t.Fatal(err)
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(key.PrivateKeyData)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	return raw, key.Name[strings.LastIndex(key.Name, "/")+1:]
+}
+
+func (e *authEnv) httpCtx() context.Context {
+	return context.WithValue(context.Background(), oauth2.HTTPClient, e.ts.Client())
+}
+
+// accessToken signs in with the key file the way a Google client library does.
+func (e *authEnv) accessToken(keyJSON []byte) (*oauth2.Token, error) {
+	cfg, err := google.JWTConfigFromJSON(keyJSON, cloudScope)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+
+	return cfg.TokenSource(e.httpCtx()).Token()
+}
+
+func TestAuthGateRejectsMissingAndInvalidCredentials(t *testing.T) {
+	env := newAuthEnv(t, true)
+
+	tests := []struct {
+		name   string
+		bearer string
+		header string
+		want   string
+	}{
+		{"missing", "", "", "Request is missing required authentication credential."},
+		{"garbage", "garbage", "", "Request had invalid authentication credentials."},
+		{"unknown ya29", "ya29.c.unknown", "", "Request had invalid authentication credentials."},
+		{"basic scheme", "", "Basic dXNlcjpwdw==", "Request is missing required authentication credential."},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodGet, env.ts.URL+saBase, nil)
+
+			switch {
+			case tc.bearer != "":
+				req.Header.Set("Authorization", "Bearer "+tc.bearer)
+			case tc.header != "":
+				req.Header.Set("Authorization", tc.header)
+			}
+
+			resp, err := env.ts.Client().Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+
+			body, _ := io.ReadAll(resp.Body)
+
+			if resp.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("status %d: %s", resp.StatusCode, body)
+			}
+
+			if got := resp.Header.Get("WWW-Authenticate"); got != `Bearer realm="https://accounts.google.com/"` {
+				t.Fatalf("WWW-Authenticate %q", got)
+			}
+
+			var e struct {
+				Error struct {
+					Code    int    `json:"code"`
+					Message string `json:"message"`
+					Status  string `json:"status"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal(body, &e); err != nil {
+				t.Fatal(err)
+			}
+
+			if e.Error.Code != 401 || e.Error.Status != "UNAUTHENTICATED" || !strings.HasPrefix(e.Error.Message, tc.want) {
+				t.Fatalf("unexpected 401 body: %s", body)
+			}
+		})
+	}
+}
+
+func TestAuthGateAdminTokenAndExemptions(t *testing.T) {
+	env := newAuthEnv(t, true)
+
+	if code, _, body := env.call(http.MethodGet, saBase, adminBearer, ""); code != http.StatusOK {
+		t.Fatalf("admin token rejected: %d %s", code, body)
+	}
+
+	exempt := []struct{ method, path string }{
+		{http.MethodPost, "/token"},
+		{http.MethodPost, "/oauth2/v4/token"},
+		{http.MethodPost, "/oauth2.googleapis.com/token"}, // alias path rewritten to /token
+		{http.MethodGet, "/$discovery/rest?version=v1"},
+		{http.MethodGet, "/discovery/v1/apis/storage/v1/rest"},
+		{http.MethodGet, "/_cloudemu/health"},
+	}
+
+	for _, tc := range exempt {
+		code, _, body := env.call(tc.method, tc.path, "", "")
+		if code == http.StatusUnauthorized {
+			t.Errorf("%s %s should not need a token: %s", tc.method, tc.path, body)
+		}
+	}
+
+	// Look-alikes stay gated: unverified signed-URL parameters, a token path with
+	// a method the token endpoint does not serve, non-canonical and prefix tricks.
+	gated := []struct{ method, path string }{
+		{http.MethodGet, "/some-bucket/obj"},
+		{http.MethodGet, "/storage/v1/b?project=p&X-Goog-Signature=abc"},
+		{http.MethodGet, "/some-bucket/obj?GoogleAccessId=a%40b.c&Signature=zzz&Expires=1"},
+		{http.MethodGet, "/tokens"},
+		{http.MethodGet, "/token"},
+		{http.MethodGet, "/oauth2/v4/token"},
+		{http.MethodDelete, "/oauth2/v3/token"},
+		{http.MethodGet, "/discovery/v1/apisFOO"},
+		{http.MethodGet, "/discovery/v1/apis/../../storage/v1/b"},
+		{http.MethodGet, "/storage/v1/b"},
+	}
+
+	for _, tc := range gated {
+		if code, _, _ := env.call(tc.method, tc.path, "", ""); code != http.StatusUnauthorized {
+			t.Errorf("%s %s = %d, want 401", tc.method, tc.path, code)
+		}
+	}
+}
+
+func TestEnforceAuthOffInstallsNoGate(t *testing.T) {
+	env := newAuthEnv(t, false)
+
+	if code, _, body := env.call(http.MethodGet, saBase, "", ""); code != http.StatusOK {
+		t.Fatalf("unauthenticated request failed with enforce-auth off: %d %s", code, body)
+	}
+
+	if code, _, body := env.call(http.MethodPost, "/token", "", ""); code != http.StatusBadRequest ||
+		!strings.Contains(body, "invalid_request") {
+		t.Fatalf("/token not served with enforce-auth off: %d %s", code, body)
+	}
+
+	keyJSON, _ := env.createKeyFile()
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatalf("token exchange with enforce-auth off: %v", err)
+	}
+
+	if tok.AccessToken == "" {
+		t.Fatal("empty token")
+	}
+}
+
+func TestKeyFileSignsInAndWorksThroughGate(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, keyID := env.createKeyFile()
+
+	creds, err := google.CredentialsFromJSON(env.httpCtx(), keyJSON, cloudScope)
+	if err != nil {
+		t.Fatalf("key file does not parse as Google credentials: %v", err)
+	}
+
+	if creds.ProjectID != authProject {
+		t.Fatalf("project %q", creds.ProjectID)
+	}
+
+	var kf struct {
+		PrivateKeyID string `json:"private_key_id"`
+		TokenURI     string `json:"token_uri"`
+		ClientEmail  string `json:"client_email"`
+	}
+	if err := json.Unmarshal(keyJSON, &kf); err != nil {
+		t.Fatal(err)
+	}
+
+	if kf.TokenURI != env.ts.URL+"/token" || kf.PrivateKeyID != keyID || kf.ClientEmail != authSAEmail {
+		t.Fatalf("key file fields: %+v", kf)
+	}
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatalf("sign-in: %v", err)
+	}
+
+	if !strings.HasPrefix(tok.AccessToken, "ya29.") || time.Until(tok.Expiry) < 55*time.Minute {
+		t.Fatalf("token %+v", tok)
+	}
+
+	if code, _, body := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("issued token rejected: %d %s", code, body)
+	}
+
+	// keys.get and keys.list never return the private key.
+	for _, p := range []string{saBase + "/" + authSAEmail + "/keys/" + keyID, saBase + "/" + authSAEmail + "/keys"} {
+		if out := env.mustOK(http.MethodGet, p, tok.AccessToken, ""); strings.Contains(out, "privateKeyData") {
+			t.Fatalf("GET %s leaked privateKeyData: %s", p, out)
+		}
+	}
+}
+
+func TestKeyLifecycleAffectsSignIn(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, keyID := env.createKeyFile()
+	keyPath := saBase + "/" + authSAEmail + "/keys/" + keyID
+
+	env.mustOK(http.MethodPost, keyPath+":disable", adminBearer, "{}")
+
+	if _, err := env.accessToken(keyJSON); err == nil || !strings.Contains(err.Error(), "invalid_grant") {
+		t.Fatalf("disabled key signed in: %v", err)
+	}
+
+	env.mustOK(http.MethodPost, keyPath+":enable", adminBearer, "{}")
+
+	if _, err := env.accessToken(keyJSON); err != nil {
+		t.Fatalf("re-enabled key: %v", err)
+	}
+
+	env.mustOK(http.MethodDelete, keyPath, adminBearer, "")
+
+	if _, err := env.accessToken(keyJSON); err == nil {
+		t.Fatal("deleted key signed in")
+	}
+}
+
+func TestDeletedAndDisabledAccountCannotSignIn(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":disable", adminBearer, "{}")
+
+	if _, err := env.accessToken(keyJSON); err == nil {
+		t.Fatal("disabled account signed in")
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":enable", adminBearer, "{}")
+
+	if _, err := env.accessToken(keyJSON); err != nil {
+		t.Fatalf("re-enabled account: %v", err)
+	}
+
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+
+	if _, err := env.accessToken(keyJSON); err == nil || !strings.Contains(err.Error(), "invalid_grant") {
+		t.Fatalf("deleted account signed in: %v", err)
+	}
+}
+
+func TestSelfSignedJWTFollowsKeyState(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, keyID := env.createKeyFile()
+	keyPath := saBase + "/" + authSAEmail + "/keys/" + keyID
+
+	src, err := google.JWTAccessTokenSourceFromJSON(keyJSON, "https://iam.googleapis.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tok, err := src.Token()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, body := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("self-signed JWT rejected: %d %s", code, body)
+	}
+
+	env.mustOK(http.MethodPost, keyPath+":disable", adminBearer, "{}")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("JWT accepted after key disable: %d", code)
+	}
+
+	env.mustOK(http.MethodPost, keyPath+":enable", adminBearer, "{}")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("JWT rejected after key enable: %d", code)
+	}
+
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("JWT accepted after account delete: %d", code)
+	}
+}
+
+// A key created before a snapshot restore (new handler, same persisted driver)
+// still signs in: the verification key comes from the IAM driver, not handler
+// memory.
+func TestKeySurvivesHandlerRebuild(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	env.ts.Config.Handler = env.newHandler()
+
+	if _, err := env.accessToken(keyJSON); err != nil {
+		t.Fatalf("key stopped working after rebuild: %v", err)
+	}
+}
+
+func TestGenerateAccessToken(t *testing.T) {
+	env := newAuthEnv(t, true)
+	env.createKeyFile()
+
+	path := saBase + "/" + authSAEmail + ":generateAccessToken"
+	missing := saBase + "/ghost@proj.iam.gserviceaccount.com:generateAccessToken"
+
+	tests := []struct {
+		name string
+		path string
+		body string
+		want int
+		frag string
+	}{
+		{"scope required", path, `{}`, 400, "INVALID_ARGUMENT"},
+		{"lifetime too long", path, `{"scope":["` + cloudScope + `"],"lifetime":"7200s"}`, 400, "INVALID_ARGUMENT"},
+		{"unknown account", missing, `{"scope":["` + cloudScope + `"]}`, 403, "PERMISSION_DENIED"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, out := env.call(http.MethodPost, tc.path, adminBearer, tc.body)
+			if code != tc.want || !strings.Contains(out, tc.frag) {
+				t.Fatalf("%d %s", code, out)
+			}
+		})
+	}
+
+	out := env.mustOK(http.MethodPost, path, adminBearer, `{"scope":["`+cloudScope+`"],"lifetime":"1800s"}`)
+
+	var tok struct {
+		AccessToken string `json:"accessToken"`
+		ExpireTime  string `json:"expireTime"`
+	}
+	if err := json.Unmarshal([]byte(out), &tok); err != nil {
+		t.Fatal(err)
+	}
+
+	exp, err := time.Parse(time.RFC3339, tok.ExpireTime)
+	if err != nil || time.Until(exp) > 31*time.Minute || time.Until(exp) < 29*time.Minute {
+		t.Fatalf("expireTime %q (%v)", tok.ExpireTime, err)
+	}
+
+	if code, _, body := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("generated token rejected by the gate: %d %s", code, body)
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":disable", adminBearer, "{}")
+
+	if code, _, out := env.call(http.MethodPost, path, adminBearer, `{"scope":["`+cloudScope+`"]}`); code != 400 ||
+		!strings.Contains(out, "FAILED_PRECONDITION") {
+		t.Fatalf("disabled account: %d %s", code, out)
+	}
+}
+
+// A real Google SDK client with a key file creates a bucket through the gate;
+// the same call without credentials is a 401.
+func TestStorageSDKWithKeyFileThroughGate(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+	ctx := env.httpCtx()
+
+	svc, err := storagev1.NewService(ctx,
+		option.WithCredentialsJSON(keyJSON),
+		option.WithEndpoint(env.ts.URL+"/storage/v1/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.Buckets.Insert(authProject, &storagev1.Bucket{Name: "auth-bucket"}).Context(ctx).Do(); err != nil {
+		t.Fatalf("create bucket with credentials: %v", err)
+	}
+
+	list, err := svc.Buckets.List(authProject).Context(ctx).Do()
+	if err != nil || len(list.Items) != 1 {
+		t.Fatalf("list: %v %+v", err, list)
+	}
+
+	anon, err := storagev1.NewService(ctx, option.WithoutAuthentication(),
+		option.WithHTTPClient(env.ts.Client()), option.WithEndpoint(env.ts.URL+"/storage/v1/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := anon.Buckets.List(authProject).Context(ctx).Do(); err == nil || !strings.Contains(err.Error(), "401") {
+		t.Fatalf("anonymous list should be 401: %v", err)
+	}
+}
+
+func TestIssuedTokenStopsWhenAccountDisabledOrDeleted(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	tok, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatalf("sign-in: %v", err)
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":disable", adminBearer, "{}")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("token of a disabled account = %d, want 401", code)
+	}
+
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":enable", adminBearer, "{}")
+
+	if code, _, body := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusOK {
+		t.Fatalf("token after re-enable = %d %s", code, body)
+	}
+
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+
+	if code, _, _ := env.call(http.MethodGet, saBase, tok.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Fatalf("token of a deleted account = %d, want 401", code)
+	}
+}

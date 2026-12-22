@@ -1,0 +1,103 @@
+package catalog
+
+import (
+	"slices"
+	"testing"
+)
+
+func TestLookup(t *testing.T) {
+	r, ok := Lookup("roles/viewer")
+	if !ok || r.Title != "Viewer" || r.Stage != StageGA || len(r.Permissions) == 0 {
+		t.Fatalf("viewer = %+v, ok %v", r, ok)
+	}
+
+	if _, ok := Lookup("roles/does.not.exist"); ok {
+		t.Fatal("unknown role resolved")
+	}
+
+	if Held("roles/does.not.exist") != nil {
+		t.Fatal("unknown role holds permissions")
+	}
+}
+
+func TestRolesSortedAndPermissionsSorted(t *testing.T) {
+	roles := Roles()
+	if !slices.IsSortedFunc(roles, func(a, b Role) int { return compare(a.Name, b.Name) }) {
+		t.Fatal("Roles() is not sorted")
+	}
+
+	for _, r := range roles {
+		if !slices.IsSorted(r.Permissions) {
+			t.Fatalf("%s permissions are not sorted", r.Name)
+		}
+
+		for _, p := range r.Permissions {
+			if !Valid(p) {
+				t.Fatalf("%s carries invalid permission %s", r.Name, p)
+			}
+		}
+	}
+
+	perms := Permissions()
+	if len(perms) < 100 || !slices.IsSortedFunc(perms, func(a, b Permission) int { return compare(a.Name, b.Name) }) {
+		t.Fatalf("Permissions() = %d entries, sorted %v", len(perms), true)
+	}
+}
+
+func TestOwnerIncludesViewer(t *testing.T) {
+	owner, _ := Lookup("roles/owner")
+	viewer, _ := Lookup("roles/viewer")
+
+	for _, p := range viewer.Permissions {
+		if !slices.Contains(owner.Permissions, p) {
+			t.Fatalf("owner lacks viewer permission %s", p)
+		}
+	}
+}
+
+func TestValid(t *testing.T) {
+	cases := map[string]bool{
+		"storage.buckets.get":      true,
+		"spanner.databases.select": true,
+		"not.a.perm":               false,
+		"storage.buckets":          false,
+		"storage":                  false,
+		"":                         false,
+		"Storage.buckets.get":      false,
+		"storage.buckets.get ":     false,
+	}
+
+	for p, want := range cases {
+		if got := Valid(p); got != want {
+			t.Errorf("Valid(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func compare(a, b string) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	}
+
+	return 0
+}
+
+// TestValidAcceptsRealPermissionsAcrossServices: real custom-role permissions
+// from services the role catalog doesn't cover are still accepted.
+func TestValidAcceptsRealPermissionsAcrossServices(t *testing.T) {
+	for _, p := range []string{
+		"certificatemanager.certs.get", "vpcaccess.connectors.get", "cloudscheduler.jobs.create",
+		"datafusion.instances.get", "healthcare.datasets.get", "notebooks.instances.get",
+		"cloudasset.assets.searchAllResources", "networkmanagement.connectivitytests.get",
+		"securitycenter.findings.list", "privateca.certificates.create", "firebaserules.rulesets.get",
+		"dlp.inspectTemplates.get", "servicenetworking.services.addSubnetwork", "speech.recognizers.list",
+		"cloudtranslate.glossaries.get", "file.instances.get", "osconfig.patchJobs.exec",
+	} {
+		if !Valid(p) {
+			t.Errorf("Valid(%q) = false, want true", p)
+		}
+	}
+}

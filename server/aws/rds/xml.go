@@ -125,7 +125,7 @@ type pendingModifiedValuesXML struct {
 	AllocatedStorage      int    `xml:"AllocatedStorage,omitempty"`
 	EngineVersion         string `xml:"EngineVersion,omitempty"`
 	MasterUserPassword    string `xml:"MasterUserPassword,omitempty"`
-	BackupRetentionPeriod int    `xml:"BackupRetentionPeriod,omitempty"`
+	BackupRetentionPeriod *int   `xml:"BackupRetentionPeriod,omitempty"`
 	MultiAZ               *bool  `xml:"MultiAZ,omitempty"`
 	Iops                  int    `xml:"Iops,omitempty"`
 	StorageType           string `xml:"StorageType,omitempty"`
@@ -175,13 +175,27 @@ type dbClusterXML struct {
 	// element (default false) and Terraform's aws_neptune_cluster / aws_rds_cluster
 	// / aws_docdb_cluster read it back, so a missing element would drift a config
 	// that sets iam_database_authentication_enabled = true.
-	IAMDatabaseAuthenticationEnabled bool                  `xml:"IAMDatabaseAuthenticationEnabled"`
-	AvailabilityZones                *availabilityZonesXML `xml:"AvailabilityZones,omitempty"`
-	ClusterCreateTime                string                `xml:"ClusterCreateTime,omitempty"`
-	DBClusterMembers                 *dbClusterMembersXML  `xml:"DBClusterMembers,omitempty"`
-	VpcSecurityGroups                *vpcSecurityGroupsXML `xml:"VpcSecurityGroups,omitempty"`
-	AssociatedRoles                  *associatedRolesXML   `xml:"AssociatedRoles,omitempty"`
-	TagList                          *tagListXML           `xml:"TagList,omitempty"`
+	IAMDatabaseAuthenticationEnabled bool                             `xml:"IAMDatabaseAuthenticationEnabled"`
+	AvailabilityZones                *availabilityZonesXML            `xml:"AvailabilityZones,omitempty"`
+	ClusterCreateTime                string                           `xml:"ClusterCreateTime,omitempty"`
+	DBClusterMembers                 *dbClusterMembersXML             `xml:"DBClusterMembers,omitempty"`
+	VpcSecurityGroups                *vpcSecurityGroupsXML            `xml:"VpcSecurityGroups,omitempty"`
+	AssociatedRoles                  *associatedRolesXML              `xml:"AssociatedRoles,omitempty"`
+	PendingModifiedValues            *clusterPendingModifiedValuesXML `xml:"PendingModifiedValues,omitempty"`
+	TagList                          *tagListXML                      `xml:"TagList,omitempty"`
+}
+
+// clusterPendingModifiedValuesXML is the nested DBCluster element listing
+// deferrable ModifyDBCluster changes scheduled with ApplyImmediately=false.
+type clusterPendingModifiedValuesXML struct {
+	AllocatedStorage                 int    `xml:"AllocatedStorage,omitempty"`
+	BackupRetentionPeriod            int    `xml:"BackupRetentionPeriod,omitempty"`
+	DBClusterIdentifier              string `xml:"DBClusterIdentifier,omitempty"`
+	EngineVersion                    string `xml:"EngineVersion,omitempty"`
+	IAMDatabaseAuthenticationEnabled *bool  `xml:"IAMDatabaseAuthenticationEnabled,omitempty"`
+	Iops                             int    `xml:"Iops,omitempty"`
+	MasterUserPassword               string `xml:"MasterUserPassword,omitempty"`
+	StorageType                      string `xml:"StorageType,omitempty"`
 }
 
 type dbClusterRoleXML struct {
@@ -566,7 +580,27 @@ func toClusterXML(cluster *rdsdriver.Cluster) dbClusterXML {
 		DBClusterMembers:                 &members,
 		VpcSecurityGroups:                toVpcSGsXML(cluster.VPCSecurityGroups),
 		AssociatedRoles:                  toAssociatedRolesXML(cluster.AssociatedRoles),
+		PendingModifiedValues:            toClusterPendingModifiedValuesXML(cluster.PendingModifiedValues),
 		TagList:                          toTagListXML(cluster.Tags),
+	}
+}
+
+func toClusterPendingModifiedValuesXML(
+	p *rdsdriver.ClusterPendingModifiedValues,
+) *clusterPendingModifiedValuesXML {
+	if p == nil {
+		return nil
+	}
+
+	return &clusterPendingModifiedValuesXML{
+		AllocatedStorage:                 p.AllocatedStorage,
+		BackupRetentionPeriod:            p.BackupRetentionPeriod,
+		DBClusterIdentifier:              p.DBClusterIdentifier,
+		EngineVersion:                    p.EngineVersion,
+		IAMDatabaseAuthenticationEnabled: p.IAMDatabaseAuthenticationEnabled,
+		Iops:                             p.Iops,
+		MasterUserPassword:               p.MasterUserPassword,
+		StorageType:                      p.StorageType,
 	}
 }
 

@@ -87,6 +87,10 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 
+		if rejectURLMismatch(w, in.Name, in.Namespace, name, namespace) {
+			return
+		}
+
 		dep.Status = in.Status
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
@@ -134,6 +138,10 @@ func (*ClusterState) readScaleReplicas(w http.ResponseWriter, r *http.Request, d
 	if r.Method == http.MethodPut {
 		var in autoscalingv1.Scale
 		if !readJSON(w, r, &in) {
+			return 0, true
+		}
+
+		if rejectURLMismatch(w, in.Name, in.Namespace, dep.Name, dep.Namespace) {
 			return 0, true
 		}
 

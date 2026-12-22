@@ -97,8 +97,14 @@ const (
 	// running job and call TerminateJob on it before it finishes.
 	DefaultBatchJobRunDwell = 5 * time.Second
 
+	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
+	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
+
 	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
 	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
+
+	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
+	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 )
 
 // Window is a read-time overlay describing a resource still settling into its

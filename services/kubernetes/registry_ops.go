@@ -168,10 +168,14 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 
 	switch r.Method {
 	case http.MethodGet:
-		writeJSON(w, http.StatusOK, cur.DeepCopy())
+		writeJSON(w, http.StatusOK, st.present(cur))
 	case http.MethodPut:
 		in := &unstructured.Unstructured{}
 		if !readJSON(w, r, in) {
+			return
+		}
+
+		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
 			return
 		}
 		// Only the status stanza is persisted through /status.
@@ -179,7 +183,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
 		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		writeJSON(w, http.StatusOK, cur.DeepCopy())
+		writeJSON(w, http.StatusOK, st.present(cur))
 	case http.MethodPatch:
 		patched, pok := s.applyUnstructuredPatch(w, r, cur)
 		if !pok {
@@ -190,7 +194,7 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 		_ = unstructured.SetNestedField(cur.Object, status, "status")
 		s.stampRegistryRVLocked(cur)
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
-		writeJSON(w, http.StatusOK, cur.DeepCopy())
+		writeJSON(w, http.StatusOK, st.present(cur))
 	default:
 		writeMethodNotAllowed(w, "k8s api: status subresource: method not allowed: "+r.Method)
 	}
@@ -267,6 +271,10 @@ func (s *ClusterState) scaleReplicasFromRequest(w http.ResponseWriter, r *http.R
 	if r.Method == http.MethodPut {
 		in := &unstructured.Unstructured{}
 		if !readJSON(w, r, in) {
+			return 0, true
+		}
+
+		if rejectURLMismatch(w, in.GetName(), in.GetNamespace(), cur.GetName(), cur.GetNamespace()) {
 			return 0, true
 		}
 

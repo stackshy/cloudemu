@@ -80,6 +80,33 @@ Without the socket mount, Docker-backed engines **degrade to in-memory** (see th
 MODE banner section) rather than failing — so the same `docker run` works with or
 without the mount.
 
+The server in the image runs as the unprivileged user `cloudemu` (uid/gid
+10001), because the embedded Postgres engine refuses to run as root. The
+container starts as root only long enough for its entrypoint to give `cloudemu`
+the group that owns a mounted docker socket (`/var/run/docker.sock`, or the path
+in `DOCKER_HOST=unix://...`), then drops to `cloudemu`; so the socket mount above
+needs no `--group-add`. Other ways to run it:
+
+- `--user 10001` (or any non-root uid) skips that step. To use a docker socket
+  then, add its group yourself: `--group-add "$(stat -c %g /var/run/docker.sock)"`.
+  `HOME` is `/home/cloudemu` for every uid, and any uid can write there. A uid
+  with no entry in the image's `/etc/passwd` gets one through nss_wrapper (initdb
+  refuses a uid it cannot look up), so the embedded Postgres engine works with
+  `--user "$(id -u)"` or `--user "$(id -u):$(id -g)"` too.
+- Every path the server writes must be writable by that user: `--state-file`
+  (with `--persist`), `--vcr-cassette` (with `--vcr record`) and `--storage-dir`.
+  The image has `/data`, owned by 10001; a new named volume mounted there takes
+  that owner, for example
+  `-v cloudemu-data:/data --persist --state-file /data/state.json`. The default
+  temporary directory is writable too.
+- A volume or bind mount that an older (root) image wrote is owned by root, so
+  the save fails with `permission denied`. Give it to 10001 once:
+  `docker run --rm -v cloudemu-data:/data --entrypoint chown ghcr.io/stackshy/cloudemu:engines -R 10001:10001 /data`
+  (for a bind mount, `sudo chown -R 10001:10001 <dir>` on the host).
+- Running the binary as root (for example `--entrypoint cloudemu-server`) makes
+  `--db=postgres` fall back to in-memory, and `--db=both` keeps only MySQL real;
+  the MODE banner says so.
+
 > **Security note:** mounting `/var/run/docker.sock` grants the container
 > root-equivalent control of the host Docker daemon. Do it only for local dev on
 > a machine you trust; never mount the raw socket in shared or multi-tenant CI —
@@ -122,12 +149,17 @@ engines:
 
 A Docker-backed selection (`--db=mysql`, `--db=both`, `--compute=docker`,
 `--containers=docker`) **degrades to in-memory** — rather than failing — when the
-`docker` CLI/socket is absent: that capability drops its real engine, the banner
-row reads `fell-back-to-memory (no docker socket)`, and one warning line is
-written to stderr. This keeps a socket-less `docker run` booting instead of
+Docker daemon does not answer (`docker version` fails within a few seconds, as
+it does in the `:engines` image when no socket is mounted): that capability
+drops its real engine, the banner row reads `fell-back-to-memory (no docker
+socket)`, and one warning line is written to stderr, followed by a hint to mount
+`-v /var/run/docker.sock:/var/run/docker.sock`. This keeps a socket-less `docker run` booting instead of
 crashing. The MODE table is suppressed under `--quiet`; the degrade warnings are
-not. Non-Docker engines (`postgres`, `redis`, `subprocess`, `localfs`) never
-degrade.
+not. The embedded Postgres engine cannot run as root (Postgres' `initdb` refuses
+it), so when the server runs as root `--db=postgres` degrades the same way with
+the reason `embedded postgres cannot run as root`, and `--db=both` keeps only the
+Docker MySQL half real. The other non-Docker engines (`redis`, `subprocess`,
+`localfs`) never degrade.
 
 ## Other flags
 

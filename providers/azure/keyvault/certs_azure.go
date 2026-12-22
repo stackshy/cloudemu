@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"math/big"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -171,8 +172,8 @@ func certAndKeyPEM(der []byte, key *rsa.PrivateKey) []byte {
 func (m *Mock) CreateCertificate(
 	_ context.Context, vault, name string, params *driver.KVCreateCertificateParams,
 ) (*driver.KVCertificate, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "certificate name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	months := params.ValidityMonths
@@ -368,6 +369,8 @@ func (m *Mock) ListCertificates(_ context.Context, vault string) ([]driver.KVCer
 		cd.mu.RUnlock()
 	}
 
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+
 	return out, nil
 }
 
@@ -390,8 +393,6 @@ func (m *Mock) ListCertificateVersions(_ context.Context, vault, name string) ([
 }
 
 // DeleteCertificate soft-deletes a certificate and returns its deleted view.
-//
-//nolint:dupl // parallel certificate/key soft-delete; the shared shape is intentional
 func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver.KVDeletedCertificate, error) {
 	cd := liveCert(m.vault(vault).certs, name)
 	if cd == nil {
@@ -404,6 +405,8 @@ func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver
 	now := m.opts.Clock.Now().UTC()
 	cd.deletedAt = now
 	cd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
+
+	m.setManagedDeleted(vault, name, cd.deletedAt, cd.scheduledPurge)
 
 	return deletedCertView(cd), nil
 }
@@ -457,12 +460,12 @@ func (m *Mock) ListDeletedCertificates(_ context.Context, vault string) ([]drive
 		cd.mu.RUnlock()
 	}
 
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+
 	return out, nil
 }
 
 // RecoverDeletedCertificate clears the soft-delete state of a certificate.
-//
-//nolint:dupl // parallel certificate/secret recover; the shared shape is intentional
 func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) (*driver.KVCertificate, error) {
 	cd, ok := m.vault(vault).certs.Get(name)
 	if !ok {
@@ -478,6 +481,8 @@ func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) 
 
 	cd.deletedAt = time.Time{}
 	cd.scheduledPurge = time.Time{}
+
+	m.setManagedDeleted(vault, name, time.Time{}, time.Time{})
 
 	v := findCertVersion(cd, "")
 
@@ -508,5 +513,77 @@ func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) er
 
 	store.Delete(name)
 
+	m.purgeManaged(vault, name)
+
 	return nil
+}
+
+// hasManagedSecret reports whether any version is certificate-managed.
+func hasManagedSecret(sd *secretData) bool {
+	for i := range sd.versions {
+		if sd.versions[i].managed {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasManagedKey(kd *keyData) bool {
+	for i := range kd.versions {
+		if kd.versions[i].managed {
+			return true
+		}
+	}
+
+	return false
+}
+
+// setManagedDeleted soft-deletes (zero deletedAt recovers) the secret and key
+// that back a certificate, which Key Vault deletes and recovers together with
+// the certificate.
+func (m *Mock) setManagedDeleted(vault, name string, deletedAt, purgeAt time.Time) {
+	vd := m.vault(vault)
+
+	if sd, ok := vd.secrets.Get(name); ok {
+		sd.mu.Lock()
+		if hasManagedSecret(sd) {
+			sd.deletedAt, sd.scheduledPurge = deletedAt, purgeAt
+		}
+		sd.mu.Unlock()
+	}
+
+	if kd, ok := vd.keys.Get(name); ok {
+		kd.mu.Lock()
+		if hasManagedKey(kd) {
+			kd.deletedAt, kd.scheduledPurge = deletedAt, purgeAt
+		}
+		kd.mu.Unlock()
+	}
+}
+
+// purgeManaged removes the soft-deleted secret and key that backed a purged
+// certificate.
+func (m *Mock) purgeManaged(vault, name string) {
+	vd := m.vault(vault)
+
+	if sd, ok := vd.secrets.Get(name); ok {
+		sd.mu.RLock()
+		drop := hasManagedSecret(sd) && !sd.deletedAt.IsZero()
+		sd.mu.RUnlock()
+
+		if drop {
+			vd.secrets.Delete(name)
+		}
+	}
+
+	if kd, ok := vd.keys.Get(name); ok {
+		kd.mu.RLock()
+		drop := hasManagedKey(kd) && !kd.deletedAt.IsZero()
+		kd.mu.RUnlock()
+
+		if drop {
+			vd.keys.Delete(name)
+		}
+	}
 }

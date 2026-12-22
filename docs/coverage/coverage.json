@@ -906,6 +906,153 @@
         "name": "UpdateStage"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "DomainNames",
+        "doc": "DomainNames is the custom domain name and API mapping sub-API.",
+        "operations": [
+          {
+            "name": "CreateAPIMapping"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteAPIMapping"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "GetAPIMapping"
+          },
+          {
+            "name": "GetAPIMappings"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "GetDomainNames"
+          },
+          {
+            "name": "UpdateAPIMapping"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
+      {
+        "name": "DomainResolver",
+        "doc": "DomainResolver maps a request Host and path to the API stage a custom domain",
+        "operations": [
+          {
+            "name": "HasDomain",
+            "doc": "HasDomain reports whether host is a registered custom domain."
+          },
+          {
+            "name": "ResolveDomain"
+          }
+        ]
+      },
+      {
+        "name": "ImportExport",
+        "doc": "ImportExport is the OpenAPI import and export sub-API for HTTP APIs.",
+        "operations": [
+          {
+            "name": "ExportAPI"
+          },
+          {
+            "name": "ImportAPI"
+          },
+          {
+            "name": "ReimportAPI"
+          }
+        ]
+      },
+      {
+        "name": "Models",
+        "doc": "Models is the model sub-API.",
+        "operations": [
+          {
+            "name": "CreateModel"
+          },
+          {
+            "name": "DeleteModel"
+          },
+          {
+            "name": "GetModel"
+          },
+          {
+            "name": "GetModelTemplate"
+          },
+          {
+            "name": "GetModels"
+          },
+          {
+            "name": "UpdateModel"
+          }
+        ]
+      },
+      {
+        "name": "Responses",
+        "doc": "Responses is the route response and integration response sub-API.",
+        "operations": [
+          {
+            "name": "CreateIntegrationResponse"
+          },
+          {
+            "name": "CreateRouteResponse"
+          },
+          {
+            "name": "DeleteIntegrationResponse"
+          },
+          {
+            "name": "DeleteRouteResponse"
+          },
+          {
+            "name": "GetIntegrationResponse"
+          },
+          {
+            "name": "GetIntegrationResponses"
+          },
+          {
+            "name": "GetRouteResponse"
+          },
+          {
+            "name": "GetRouteResponses"
+          },
+          {
+            "name": "UpdateIntegrationResponse"
+          },
+          {
+            "name": "UpdateRouteResponse"
+          }
+        ]
+      },
+      {
+        "name": "VpcLinks",
+        "doc": "VpcLinks is the VPC link sub-API of API Gateway v2.",
+        "operations": [
+          {
+            "name": "CreateVpcLink"
+          },
+          {
+            "name": "DeleteVpcLink"
+          },
+          {
+            "name": "GetVpcLink"
+          },
+          {
+            "name": "GetVpcLinks"
+          },
+          {
+            "name": "UpdateVpcLink"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "APIGatewayV2"
     }
@@ -1648,6 +1795,48 @@
     ],
     "providers": {
       "aws": "APS"
+    }
+  },
+  {
+    "service": "aro",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "CreateOrUpdateCluster"
+      },
+      {
+        "name": "DeleteCluster"
+      },
+      {
+        "name": "Error"
+      },
+      {
+        "name": "GetCluster"
+      },
+      {
+        "name": "Kubeconfig"
+      },
+      {
+        "name": "ListAllClusters"
+      },
+      {
+        "name": "ListClusters"
+      },
+      {
+        "name": "ListClustersByResourceGroup"
+      },
+      {
+        "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "Unwrap"
+      },
+      {
+        "name": "UpdateCluster"
+      }
+    ],
+    "providers": {
+      "azure": "ARO"
     }
   },
   {
@@ -4116,6 +4305,39 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccessControl",
+        "doc": "AccessControl is an OPTIONAL AWS-only capability, discovered by type assertion, for RBAC users and groups.",
+        "operations": [
+          {
+            "name": "CreateUser"
+          },
+          {
+            "name": "CreateUserGroup"
+          },
+          {
+            "name": "DeleteUser"
+          },
+          {
+            "name": "DeleteUserGroup"
+          },
+          {
+            "name": "DescribeUserGroups"
+          },
+          {
+            "name": "DescribeUsers"
+          },
+          {
+            "name": "ModifyReplicationGroupUserGroups"
+          },
+          {
+            "name": "ModifyUser"
+          },
+          {
+            "name": "ModifyUserGroup"
+          }
+        ]
+      },
+      {
         "name": "AccessKeys",
         "doc": "AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure",
         "operations": [
@@ -4126,6 +4348,15 @@
           {
             "name": "RegenerateCacheKey",
             "doc": "RegenerateCacheKey rotates the requested key (\"Primary\" or \"Secondary\")"
+          }
+        ]
+      },
+      {
+        "name": "EventLog",
+        "doc": "EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.",
+        "operations": [
+          {
+            "name": "DescribeEvents"
           }
         ]
       },
@@ -4178,6 +4409,54 @@
           },
           {
             "name": "ModifyReplicationGroup"
+          }
+        ]
+      },
+      {
+        "name": "ServerlessCaches",
+        "doc": "ServerlessCaches is an OPTIONAL AWS-only capability, discovered by type assertion, for serverless caches.",
+        "operations": [
+          {
+            "name": "CopyServerlessCacheSnapshot"
+          },
+          {
+            "name": "CreateServerlessCache"
+          },
+          {
+            "name": "CreateServerlessCacheSnapshot"
+          },
+          {
+            "name": "DeleteServerlessCache"
+          },
+          {
+            "name": "DeleteServerlessCacheSnapshot"
+          },
+          {
+            "name": "DescribeServerlessCacheSnapshots"
+          },
+          {
+            "name": "DescribeServerlessCaches"
+          },
+          {
+            "name": "ExportServerlessCacheSnapshot"
+          },
+          {
+            "name": "ModifyServerlessCache"
+          }
+        ]
+      },
+      {
+        "name": "ShardManager",
+        "doc": "ShardManager is an OPTIONAL AWS-only capability, discovered by type assertion, for shards, replica scaling and failover.",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupShardConfiguration"
+          },
+          {
+            "name": "SetReplicaCount"
+          },
+          {
+            "name": "TestFailover"
           }
         ]
       },
@@ -4570,6 +4849,13 @@
         "doc": "Distributions."
       },
       {
+        "name": "CreateEntity",
+        "doc": "Tags (ARN-keyed)."
+      },
+      {
+        "name": "CreateFunction"
+      },
+      {
         "name": "CreateInvalidation",
         "doc": "Invalidations (synchronous: every invalidation is Completed immediately)."
       },
@@ -4590,6 +4876,12 @@
         "name": "DeleteDistribution"
       },
       {
+        "name": "DeleteEntity"
+      },
+      {
+        "name": "DeleteFunction"
+      },
+      {
         "name": "DeleteOriginAccessControl"
       },
       {
@@ -4599,10 +4891,16 @@
         "name": "DeleteResponseHeadersPolicy"
       },
       {
+        "name": "DescribeFunction"
+      },
+      {
         "name": "GetCachePolicy"
       },
       {
         "name": "GetDistribution"
+      },
+      {
+        "name": "GetEntity"
       },
       {
         "name": "GetInvalidation"
@@ -4620,7 +4918,17 @@
         "name": "ListCachePolicies"
       },
       {
+        "name": "ListDistributionIDsByRef",
+        "doc": "ListDistributionIDsByRef returns the ids of the distributions whose"
+      },
+      {
         "name": "ListDistributions"
+      },
+      {
+        "name": "ListEntities"
+      },
+      {
+        "name": "ListFunctions"
       },
       {
         "name": "ListInvalidations"
@@ -4636,11 +4944,16 @@
         "name": "ListResponseHeadersPolicies"
       },
       {
-        "name": "ListTagsForResource",
-        "doc": "Tags (ARN-keyed)."
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "PublishFunction"
       },
       {
         "name": "TagResource"
+      },
+      {
+        "name": "TestFunction"
       },
       {
         "name": "UntagResource"
@@ -4650,6 +4963,12 @@
       },
       {
         "name": "UpdateDistribution"
+      },
+      {
+        "name": "UpdateEntity"
+      },
+      {
+        "name": "UpdateFunction"
       },
       {
         "name": "UpdateOriginAccessControl"
@@ -4698,12 +5017,20 @@
     "interface": "CloudRun",
     "operations": [
       {
+        "name": "CancelExecution",
+        "doc": "CancelExecution cancels the tasks of the named execution that have not"
+      },
+      {
         "name": "CreateJob",
         "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
       {
         "name": "CreateService",
         "doc": "CreateService stores a service spec and materializes its first Revision,"
+      },
+      {
+        "name": "DeleteExecution",
+        "doc": "DeleteExecution removes an execution and returns the removed value."
       },
       {
         "name": "DeleteJob",
@@ -4734,6 +5061,10 @@
         "doc": "GetService returns a service by name (bare service id or a fully"
       },
       {
+        "name": "GetTask",
+        "doc": "GetTask returns a task by name (bare task id {execution}-{index} or a"
+      },
+      {
         "name": "Invoke",
         "doc": "Invoke executes the named service (bare id or fully qualified name)"
       },
@@ -4754,12 +5085,20 @@
         "doc": "ListServices returns every stored service."
       },
       {
+        "name": "ListTasks",
+        "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
         "name": "RegisterHandler",
         "doc": "RegisterHandler plugs a Go handler in for the named service (bare id),"
       },
       {
         "name": "RunJob",
         "doc": "RunJob creates and runs one Execution of the named job, blocking until"
+      },
+      {
+        "name": "RunJobWithOptions",
+        "doc": "RunJobWithOptions is RunJob with the per-run overrides (task count,"
       },
       {
         "name": "UpdateJob",
@@ -5262,6 +5601,180 @@
       },
       {
         "name": "UpdateRepository"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Access",
+        "doc": "Access is the optional capability behind `aws codeartifact login`.",
+        "operations": [
+          {
+            "name": "GetAuthorizationToken",
+            "doc": "GetAuthorizationToken issues a bearer token for a domain; a zero durationSeconds means the default lifetime."
+          },
+          {
+            "name": "GetRepositoryEndpoint",
+            "doc": "GetRepositoryEndpoint returns the URL of a repository for one package format (\"\", \"ipv4\" or \"dualstack\" endpoint type)."
+          }
+        ]
+      },
+      {
+        "name": "PackageGroups",
+        "doc": "PackageGroups is the optional capability for package groups.",
+        "operations": [
+          {
+            "name": "CreatePackageGroup",
+            "doc": "CreatePackageGroup creates a package group."
+          },
+          {
+            "name": "DeletePackageGroup",
+            "doc": "DeletePackageGroup deletes a group; its children move up to its parent."
+          },
+          {
+            "name": "DescribePackageGroup",
+            "doc": "DescribePackageGroup returns a package group with its parent and effective restrictions."
+          },
+          {
+            "name": "GetAssociatedPackageGroup",
+            "doc": "GetAssociatedPackageGroup returns the group a package coordinate belongs to and how strongly."
+          },
+          {
+            "name": "ListAllowedRepositoriesForGroup",
+            "doc": "ListAllowedRepositoriesForGroup lists the allowed repositories of one restriction type."
+          },
+          {
+            "name": "ListAssociatedPackages",
+            "doc": "ListAssociatedPackages lists the packages whose most specific group is the given one."
+          },
+          {
+            "name": "ListPackageGroups",
+            "doc": "ListPackageGroups lists a domain's package groups."
+          },
+          {
+            "name": "ListSubPackageGroups",
+            "doc": "ListSubPackageGroups lists the direct children of a package group."
+          },
+          {
+            "name": "UpdatePackageGroup",
+            "doc": "UpdatePackageGroup changes the contact info and description of a group."
+          },
+          {
+            "name": "UpdatePackageGroupOriginConfiguration",
+            "doc": "UpdatePackageGroupOriginConfiguration sets restriction modes and edits the allowed repository lists."
+          }
+        ]
+      },
+      {
+        "name": "PackageVersions",
+        "doc": "PackageVersions is the optional capability for package versions and their assets.",
+        "operations": [
+          {
+            "name": "CopyPackageVersions",
+            "doc": "CopyPackageVersions copies versions between two repositories of one domain."
+          },
+          {
+            "name": "DeletePackageVersions",
+            "doc": "DeletePackageVersions removes versions and their assets."
+          },
+          {
+            "name": "DescribePackageVersion",
+            "doc": "DescribePackageVersion returns the description of one package version."
+          },
+          {
+            "name": "DisposePackageVersions",
+            "doc": "DisposePackageVersions deletes the assets of versions and marks them Disposed."
+          },
+          {
+            "name": "GetPackageVersionAsset",
+            "doc": "GetPackageVersionAsset returns the bytes of one asset."
+          },
+          {
+            "name": "GetPackageVersionReadme",
+            "doc": "GetPackageVersionReadme returns the identity of a version; generic versions have no readme text."
+          },
+          {
+            "name": "ListPackageVersionAssets",
+            "doc": "ListPackageVersionAssets lists the assets of a package version."
+          },
+          {
+            "name": "ListPackageVersionDependencies",
+            "doc": "ListPackageVersionDependencies returns the identity of a version; generic versions have no dependencies."
+          },
+          {
+            "name": "ListPackageVersions",
+            "doc": "ListPackageVersions lists the versions of a package, newest published first."
+          },
+          {
+            "name": "PublishPackageVersion",
+            "doc": "PublishPackageVersion adds an asset to a generic package version, creating the version when needed."
+          },
+          {
+            "name": "UpdatePackageVersionsStatus",
+            "doc": "UpdatePackageVersionsStatus moves versions to Archived, Published or Unlisted."
+          }
+        ]
+      },
+      {
+        "name": "Packages",
+        "doc": "Packages is the optional capability for package records and their origin controls.",
+        "operations": [
+          {
+            "name": "DeletePackage",
+            "doc": "DeletePackage deletes a package with all its versions and assets."
+          },
+          {
+            "name": "DescribePackage",
+            "doc": "DescribePackage returns a package record."
+          },
+          {
+            "name": "ListPackages",
+            "doc": "ListPackages lists the packages of a repository."
+          },
+          {
+            "name": "PutPackageOriginConfiguration",
+            "doc": "PutPackageOriginConfiguration sets a package's origin controls, creating an empty record when it does not exist."
+          }
+        ]
+      },
+      {
+        "name": "Policies",
+        "doc": "Policies is the optional capability for domain and repository permissions policies.",
+        "operations": [
+          {
+            "name": "DeleteDomainPermissionsPolicy",
+            "doc": "DeleteDomainPermissionsPolicy removes the resource policy from a domain."
+          },
+          {
+            "name": "DeleteRepositoryPermissionsPolicy",
+            "doc": "DeleteRepositoryPermissionsPolicy removes the resource policy from a repository."
+          },
+          {
+            "name": "GetDomainPermissionsPolicy",
+            "doc": "GetDomainPermissionsPolicy returns the resource policy on a domain."
+          },
+          {
+            "name": "GetRepositoryPermissionsPolicy",
+            "doc": "GetRepositoryPermissionsPolicy returns the resource policy on a repository."
+          },
+          {
+            "name": "PutDomainPermissionsPolicy",
+            "doc": "PutDomainPermissionsPolicy sets the resource policy on a domain."
+          },
+          {
+            "name": "PutRepositoryPermissionsPolicy",
+            "doc": "PutRepositoryPermissionsPolicy sets the resource policy on a repository."
+          }
+        ]
+      },
+      {
+        "name": "RepositoryAdministratorLister",
+        "doc": "RepositoryAdministratorLister is the optional capability behind the administrator-account filter of",
+        "operations": [
+          {
+            "name": "ListRepositoriesInDomainByAdministrator",
+            "doc": "ListRepositoriesInDomainByAdministrator lists a domain's repositories administered by one account."
+          }
+        ]
       }
     ],
     "providers": {
@@ -5783,6 +6296,24 @@
           {
             "name": "UpdateKeyPair",
             "doc": "UpdateKeyPair updates the public key and/or tags of an existing key pair."
+          }
+        ]
+      },
+      {
+        "name": "AzureSnapshotController",
+        "doc": "AzureSnapshotController is an optional Azure-only capability for the managed",
+        "operations": [
+          {
+            "name": "GrantSnapshotAccess",
+            "doc": "GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot."
+          },
+          {
+            "name": "RevokeSnapshotAccess",
+            "doc": "RevokeSnapshotAccess revokes any SAS previously granted on the snapshot."
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows"
           }
         ]
       },
@@ -7823,6 +8354,76 @@
         "doc": "UpdateZone applies the mutable fields (tags) of an existing zone,"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
+        "operations": [
+          {
+            "name": "CreatePolicy"
+          },
+          {
+            "name": "CreateResponsePolicy"
+          },
+          {
+            "name": "CreateResponsePolicyRule"
+          },
+          {
+            "name": "DeletePolicy",
+            "doc": "DeletePolicy fails while the policy is still attached to a network."
+          },
+          {
+            "name": "DeleteResponsePolicy",
+            "doc": "DeleteResponsePolicy fails while the policy has rules or networks."
+          },
+          {
+            "name": "DeleteResponsePolicyRule"
+          },
+          {
+            "name": "GetPolicy"
+          },
+          {
+            "name": "GetResponsePolicy"
+          },
+          {
+            "name": "GetResponsePolicyRule"
+          },
+          {
+            "name": "GetZoneOperation"
+          },
+          {
+            "name": "ListDNSKeys",
+            "doc": "ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or"
+          },
+          {
+            "name": "ListPolicies"
+          },
+          {
+            "name": "ListResponsePolicies"
+          },
+          {
+            "name": "ListResponsePolicyRules"
+          },
+          {
+            "name": "ListZoneOperations"
+          },
+          {
+            "name": "RecordZoneOperation",
+            "doc": "RecordZoneOperation appends an operation to the zone's log and assigns its id."
+          },
+          {
+            "name": "UpdatePolicy",
+            "doc": "UpdatePolicy replaces the stored policy of the same name with p."
+          },
+          {
+            "name": "UpdateResponsePolicy"
+          },
+          {
+            "name": "UpdateResponsePolicyRule"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Route53",
       "azure": "DNS",
@@ -8355,7 +8956,7 @@
   },
   {
     "service": "emr",
-    "interface": "provider-native",
+    "interface": "EMR",
     "operations": [
       {
         "name": "AddInstanceGroups"
@@ -8777,6 +9378,9 @@
         "name": "RollbackNodePool"
       },
       {
+        "name": "SetAddons"
+      },
+      {
         "name": "SetClusterLogging"
       },
       {
@@ -8784,6 +9388,9 @@
       },
       {
         "name": "SetLegacyAbac"
+      },
+      {
+        "name": "SetLocations"
       },
       {
         "name": "SetMaintenancePolicy"
@@ -8813,7 +9420,13 @@
         "name": "UpdateCluster"
       },
       {
+        "name": "UpdateMaster"
+      },
+      {
         "name": "UpdateNodePool"
+      },
+      {
+        "name": "Zones"
       }
     ],
     "providers": {
@@ -14829,6 +15442,18 @@
     }
   },
   {
+    "service": "oauth",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "Token"
+      }
+    ],
+    "providers": {
+      "gcp": "OAuth"
+    }
+  },
+  {
     "service": "opensearch",
     "interface": "OpenSearch",
     "operations": [
@@ -16313,6 +16938,18 @@
           },
           {
             "name": "ResetDBParameterGroup"
+          }
+        ]
+      },
+      {
+        "name": "PendingMaintenanceActions",
+        "doc": "PendingMaintenanceActions is an optional capability implemented by",
+        "operations": [
+          {
+            "name": "ApplyPendingMaintenanceAction"
+          },
+          {
+            "name": "DescribePendingMaintenanceActions"
           }
         ]
       },
@@ -18580,6 +19217,37 @@
         ]
       },
       {
+        "name": "KeyVaultCertificateConfig",
+        "doc": "KeyVaultCertificateConfig is the Azure Key Vault certificate issuer and",
+        "operations": [
+          {
+            "name": "DeleteCertificateContacts"
+          },
+          {
+            "name": "DeleteCertificateIssuer"
+          },
+          {
+            "name": "GetCertificateContacts",
+            "doc": "GetCertificateContacts fails with NotFound when no contacts are set."
+          },
+          {
+            "name": "GetCertificateIssuer"
+          },
+          {
+            "name": "ListCertificateIssuers",
+            "doc": "ListCertificateIssuers returns issuers ordered by name."
+          },
+          {
+            "name": "SetCertificateContacts",
+            "doc": "SetCertificateContacts replaces the vault's contact list."
+          },
+          {
+            "name": "SetCertificateIssuer",
+            "doc": "SetCertificateIssuer creates or replaces an issuer."
+          }
+        ]
+      },
+      {
         "name": "KeyVaultCertificates",
         "doc": "KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane",
         "operations": [
@@ -18616,6 +19284,10 @@
         "name": "KeyVaultKeys",
         "doc": "KeyVaultKeys is the Azure Key Vault keys data-plane surface: key lifecycle",
         "operations": [
+          {
+            "name": "BackupKey",
+            "doc": "BackupKey returns an opaque blob holding every version of a live key,"
+          },
           {
             "name": "CreateKey"
           },
@@ -18654,6 +19326,9 @@
           },
           {
             "name": "RecoverDeletedKey"
+          },
+          {
+            "name": "RestoreKey"
           },
           {
             "name": "RotateKey"
@@ -18724,6 +19399,14 @@
         "name": "KeyVaultVaults",
         "doc": "KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface",
         "operations": [
+          {
+            "name": "CheckManagedHSMNameAvailability",
+            "doc": "CheckManagedHSMNameAvailability does the same for a Managed HSM name."
+          },
+          {
+            "name": "CheckVaultNameAvailability",
+            "doc": "CheckVaultNameAvailability reports whether a vault name is valid and"
+          },
           {
             "name": "CreateOrUpdateVault",
             "doc": "CreateOrUpdateVault creates a vault, or replaces the properties/tags of an"

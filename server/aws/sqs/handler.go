@@ -46,6 +46,11 @@ const errNonExistentQueue = "QueueDoesNotExist"
 // "error.code" (botocore sqs/2012-11-05/service-2.json); "Sender" marks a
 // client-fault error, matching every code below.
 const (
+	keyMD5OfMessageBody = "MD5OfMessageBody"
+	keyMessageID        = "MessageId"
+)
+
+const (
 	errQueryCodeNonExistentQueue     = "AWS.SimpleQueueService.NonExistentQueue;Sender"
 	errQueryCodeQueueAlreadyExists   = "QueueAlreadyExists;Sender"
 	errQueryCodeEmptyBatchRequest    = "AWS.SimpleQueueService.EmptyBatchRequest;Sender"
@@ -160,29 +165,29 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributeRanges(w, req.Attributes) {
+	if !validateQueueAttributes(w, req.Attributes, queueAttrOpCreate, req.Attributes[attrFifoQueue] == attrTrue) {
 		return
 	}
 
 	cfg := mqdriver.QueueConfig{
 		Name:                          req.QueueName,
-		FIFO:                          req.Attributes["FifoQueue"] == attrTrue,
+		FIFO:                          req.Attributes[attrFifoQueue] == attrTrue,
 		Tags:                          req.Tags,
-		DelaySeconds:                  atoiAttr(req.Attributes, "DelaySeconds"),
-		VisibilityTimeout:             atoiAttr(req.Attributes, "VisibilityTimeout"),
-		VisibilityTimeoutSet:          attrPresent(req.Attributes, "VisibilityTimeout"),
-		MaxMessageSize:                atoiAttr(req.Attributes, "MaximumMessageSize"),
-		MessageRetention:              atoiAttr(req.Attributes, "MessageRetentionPeriod"),
-		ReceiveMessageWaitTimeSeconds: atoiAttr(req.Attributes, "ReceiveMessageWaitTimeSeconds"),
-		ContentBasedDeduplication:     req.Attributes["ContentBasedDeduplication"] == attrTrue,
-		RedrivePolicy:                 req.Attributes["RedrivePolicy"],
-		RedriveAllowPolicy:            req.Attributes["RedriveAllowPolicy"],
-		Policy:                        req.Attributes["Policy"],
-		KmsMasterKeyID:                req.Attributes["KmsMasterKeyId"],
-		KmsDataKeyReusePeriodSeconds:  atoiAttr(req.Attributes, "KmsDataKeyReusePeriodSeconds"),
-		SqsManagedSseEnabled:          req.Attributes["SqsManagedSseEnabled"] == attrTrue,
-		DeduplicationScope:            req.Attributes["DeduplicationScope"],
-		FifoThroughputLimit:           req.Attributes["FifoThroughputLimit"],
+		DelaySeconds:                  atoiAttr(req.Attributes, attrDelaySeconds),
+		VisibilityTimeout:             atoiAttr(req.Attributes, attrVisibilityTimeout),
+		VisibilityTimeoutSet:          attrPresent(req.Attributes, attrVisibilityTimeout),
+		MaxMessageSize:                atoiAttr(req.Attributes, attrMaximumMessageSize),
+		MessageRetention:              atoiAttr(req.Attributes, attrMessageRetentionPeriod),
+		ReceiveMessageWaitTimeSeconds: atoiAttr(req.Attributes, attrReceiveMessageWaitTimeSeconds),
+		ContentBasedDeduplication:     req.Attributes[attrContentBasedDeduplication] == attrTrue,
+		RedrivePolicy:                 req.Attributes[attrRedrivePolicy],
+		RedriveAllowPolicy:            req.Attributes[attrRedriveAllowPolicy],
+		Policy:                        req.Attributes[attrPolicy],
+		KmsMasterKeyID:                req.Attributes[attrKmsMasterKeyID],
+		KmsDataKeyReusePeriodSeconds:  atoiAttr(req.Attributes, attrKmsDataKeyReusePeriodSeconds),
+		SqsManagedSseEnabled:          req.Attributes[attrSqsManagedSseEnabled] == attrTrue,
+		DeduplicationScope:            req.Attributes[attrDeduplicationScope],
+		FifoThroughputLimit:           req.Attributes[attrFifoThroughputLimit],
 	}
 
 	info, err := h.mq.CreateQueue(r.Context(), cfg)
@@ -191,7 +196,7 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	wire.WriteJSON(w, map[string]any{"QueueUrl": info.URL})
+	wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, info.URL)})
 }
 
 func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
@@ -211,7 +216,7 @@ func (h *Handler) getQueueURL(w http.ResponseWriter, r *http.Request) {
 
 	for i := range queues {
 		if queues[i].Name == req.QueueName {
-			wire.WriteJSON(w, map[string]any{"QueueUrl": queues[i].URL})
+			wire.WriteJSON(w, map[string]any{"QueueUrl": localURL(r, queues[i].URL)})
 			return
 		}
 	}
@@ -239,7 +244,7 @@ func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request) {
 
 	urls := make([]string, 0, len(queues))
 	for i := range queues {
-		urls = append(urls, queues[i].URL)
+		urls = append(urls, localURL(r, queues[i].URL))
 	}
 
 	sort.Strings(urls)
@@ -338,14 +343,14 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"MessageId":        out.MessageID,
-		"MD5OfMessageBody": md5OfBody(req.MessageBody),
+		keyMessageID:        out.MessageID,
+		keyMD5OfMessageBody: mqdriver.MD5OfBody(req.MessageBody),
 	}
-	if md5Attrs := md5OfMessageAttributes(msgAttrs); md5Attrs != "" {
+	if md5Attrs := mqdriver.MD5OfMessageAttributes(msgAttrs); md5Attrs != "" {
 		resp["MD5OfMessageAttributes"] = md5Attrs
 	}
 
-	if md5Sys := md5OfMessageAttributes(sysAttrs); md5Sys != "" {
+	if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrs); md5Sys != "" {
 		resp["MD5OfMessageSystemAttributes"] = md5Sys
 	}
 
@@ -410,10 +415,10 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 // emitting the MD5 checksums real clients validate.
 func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) map[string]any {
 	entry := map[string]any{
-		"MessageId":     msg.MessageID,
+		keyMessageID:    msg.MessageID,
 		"ReceiptHandle": msg.ReceiptHandle,
 		"Body":          msg.Body,
-		"MD5OfBody":     md5OfBody(msg.Body),
+		"MD5OfBody":     mqdriver.MD5OfBody(msg.Body),
 	}
 
 	if sys := selectSystemAttributes(msg.SystemAttributes, sysNames); len(sys) > 0 {
@@ -422,7 +427,7 @@ func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) m
 
 	if attrs := fromDriverMessageAttributes(msg.MessageAttributes, msgAttrNames); len(attrs) > 0 {
 		entry["MessageAttributes"] = attrs
-		entry["MD5OfMessageAttributes"] = md5OfMessageAttributes(msg.MessageAttributes)
+		entry["MD5OfMessageAttributes"] = mqdriver.MD5OfMessageAttributes(msg.MessageAttributes)
 	}
 
 	return entry
@@ -543,13 +548,14 @@ func (h *Handler) listDeadLetterSourceQueues(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	if sources == nil {
-		sources = []string{}
+	urls := make([]string, 0, len(sources))
+	for _, source := range sources {
+		urls = append(urls, localURL(r, source))
 	}
 
-	sort.Strings(sources)
+	sort.Strings(urls)
 
-	page, next := paginateURLs(sources, req.MaxResults, req.NextToken)
+	page, next := paginateURLs(urls, req.MaxResults, req.NextToken)
 
 	resp := map[string]any{"queueUrls": page}
 	if next != "" {
@@ -642,15 +648,15 @@ func buildSendBatchSuccess(
 
 	for i := range entries {
 		entry := map[string]any{
-			"Id":               entries[i].ID,
-			"MessageId":        entries[i].MessageID,
-			"MD5OfMessageBody": md5OfBody(bodyByID[entries[i].ID]),
+			"Id":                entries[i].ID,
+			keyMessageID:        entries[i].MessageID,
+			keyMD5OfMessageBody: mqdriver.MD5OfBody(bodyByID[entries[i].ID]),
 		}
-		if md5Attrs := md5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
+		if md5Attrs := mqdriver.MD5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
 			entry["MD5OfMessageAttributes"] = md5Attrs
 		}
 
-		if md5Sys := md5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
+		if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
 			entry["MD5OfMessageSystemAttributes"] = md5Sys
 		}
 
@@ -1072,45 +1078,45 @@ func (h *Handler) getQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		"ApproximateNumberOfMessages":           strconv.Itoa(attrs.ApproximateMessageCount),
 		"ApproximateNumberOfMessagesNotVisible": strconv.Itoa(attrs.ApproximateNotVisibleCount),
 		"ApproximateNumberOfMessagesDelayed":    strconv.Itoa(attrs.ApproximateDelayedCount),
-		"VisibilityTimeout":                     strconv.Itoa(attrs.VisibilityTimeout),
-		"DelaySeconds":                          strconv.Itoa(attrs.DelaySeconds),
-		"MaximumMessageSize":                    strconv.Itoa(attrs.MaximumMessageSize),
-		"MessageRetentionPeriod":                strconv.Itoa(attrs.MessageRetentionPeriod),
-		"ReceiveMessageWaitTimeSeconds":         strconv.Itoa(attrs.ReceiveMessageWaitTimeSeconds),
+		attrVisibilityTimeout:                   strconv.Itoa(attrs.VisibilityTimeout),
+		attrDelaySeconds:                        strconv.Itoa(attrs.DelaySeconds),
+		attrMaximumMessageSize:                  strconv.Itoa(attrs.MaximumMessageSize),
+		attrMessageRetentionPeriod:              strconv.Itoa(attrs.MessageRetentionPeriod),
+		attrReceiveMessageWaitTimeSeconds:       strconv.Itoa(attrs.ReceiveMessageWaitTimeSeconds),
 		"CreatedTimestamp":                      strconv.FormatInt(attrs.CreatedAt.Unix(), 10),
 		"LastModifiedTimestamp":                 strconv.FormatInt(attrs.LastModifiedAt.Unix(), 10),
-		"SqsManagedSseEnabled":                  strconv.FormatBool(attrs.SqsManagedSseEnabled),
+		attrSqsManagedSseEnabled:                strconv.FormatBool(attrs.SqsManagedSseEnabled),
 	}
 
 	// SQS returns FifoQueue/ContentBasedDeduplication and the high-throughput
 	// attributes only for FIFO queues.
 	if attrs.FifoQueue {
-		all["FifoQueue"] = attrTrue
-		all["ContentBasedDeduplication"] = strconv.FormatBool(attrs.ContentBasedDeduplication)
-		all["DeduplicationScope"] = attrs.DeduplicationScope
-		all["FifoThroughputLimit"] = attrs.FifoThroughputLimit
+		all[attrFifoQueue] = attrTrue
+		all[attrContentBasedDeduplication] = strconv.FormatBool(attrs.ContentBasedDeduplication)
+		all[attrDeduplicationScope] = attrs.DeduplicationScope
+		all[attrFifoThroughputLimit] = attrs.FifoThroughputLimit
 	}
 
 	// SSE-KMS attributes appear only when a KMS key is configured, matching real
 	// SQS (a plain or SSE-SQS queue omits them).
 	if attrs.KmsMasterKeyID != "" {
-		all["KmsDataKeyReusePeriodSeconds"] = strconv.Itoa(attrs.KmsDataKeyReusePeriodSeconds)
+		all[attrKmsDataKeyReusePeriodSeconds] = strconv.Itoa(attrs.KmsDataKeyReusePeriodSeconds)
 	}
 
 	if attrs.RedrivePolicy != "" {
-		all["RedrivePolicy"] = attrs.RedrivePolicy
+		all[attrRedrivePolicy] = attrs.RedrivePolicy
 	}
 
 	if attrs.RedriveAllowPolicy != "" {
-		all["RedriveAllowPolicy"] = attrs.RedriveAllowPolicy
+		all[attrRedriveAllowPolicy] = attrs.RedriveAllowPolicy
 	}
 
 	if attrs.Policy != "" {
-		all["Policy"] = attrs.Policy
+		all[attrPolicy] = attrs.Policy
 	}
 
 	if attrs.KmsMasterKeyID != "" {
-		all["KmsMasterKeyId"] = attrs.KmsMasterKeyID
+		all[attrKmsMasterKeyID] = attrs.KmsMasterKeyID
 	}
 
 	wire.WriteJSON(w, map[string]any{"Attributes": selectAttributes(all, req.AttributeNames)})
@@ -1150,7 +1156,13 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !validateQueueAttributeRanges(w, req.Attributes) {
+	info, err := h.mq.GetQueueInfo(r.Context(), req.QueueURL)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if !validateQueueAttributes(w, req.Attributes, queueAttrOpSet, info.FIFO) {
 		return
 	}
 
@@ -1168,8 +1180,8 @@ func (h *Handler) setQueueAttributes(w http.ResponseWriter, r *http.Request) {
 	}
 
 	numericAttrKeys := []string{
-		"DelaySeconds", "VisibilityTimeout", "MaximumMessageSize",
-		"MessageRetentionPeriod", "ReceiveMessageWaitTimeSeconds",
+		attrDelaySeconds, attrVisibilityTimeout, attrMaximumMessageSize,
+		attrMessageRetentionPeriod, attrReceiveMessageWaitTimeSeconds,
 	}
 
 	attrs := make(map[string]int, len(numericAttrKeys))

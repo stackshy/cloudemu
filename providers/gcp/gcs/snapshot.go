@@ -64,7 +64,6 @@ type objectSnapshot struct {
 	Data               []byte            `json:"data,omitempty"`
 	Size               int64             `json:"size"`
 	ContentType        string            `json:"contentType,omitempty"`
-	ETag               string            `json:"etag,omitempty"`
 	LastModified       string            `json:"lastModified,omitempty"`
 	Created            string            `json:"created,omitempty"`
 	Metadata           map[string]string `json:"metadata,omitempty"`
@@ -171,7 +170,7 @@ func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot,
 func objectToSnapshot(obj *gcsObject, includeAssets bool) *objectSnapshot {
 	return &objectSnapshot{
 		Key: obj.Key, Data: assetBytes(obj.Data, includeAssets), Size: obj.Size,
-		ContentType: obj.ContentType, ETag: obj.ETag, LastModified: obj.LastModified,
+		ContentType: obj.ContentType, LastModified: obj.LastModified,
 		Created: obj.Created, Metadata: obj.Metadata, Tags: obj.Tags,
 		Generation: obj.Generation, Metageneration: obj.Metageneration,
 		MD5: obj.MD5, CRC32C: obj.CRC32C, CacheControl: obj.CacheControl,
@@ -281,7 +280,7 @@ func restoreVersions(snap map[string][]*objectSnapshot) map[string][]*gcsObject 
 func snapshotToObject(os *objectSnapshot) *gcsObject {
 	return &gcsObject{
 		Key: os.Key, Data: os.Data, Size: os.Size, ContentType: os.ContentType,
-		ETag: os.ETag, LastModified: os.LastModified, Created: os.Created,
+		LastModified: os.LastModified, Created: os.Created,
 		Metadata: os.Metadata, Tags: os.Tags,
 		Generation: os.Generation, Metageneration: os.Metageneration,
 		MD5: os.MD5, CRC32C: os.CRC32C, CacheControl: os.CacheControl,

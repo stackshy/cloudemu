@@ -36,10 +36,14 @@ type target struct {
 	route       driver.Route
 	integration *driver.Integration
 	authorizer  *driver.Authorizer
+
+	requestID          string
+	integrationLatency time.Duration // noIntegration until a backend runs
 }
 
 // InvokeAPI serves a request to an HTTP API's execute-api endpoint. Failures
-// are returned as the HTTP responses API Gateway sends, not as Go errors.
+// are returned as the HTTP responses API Gateway sends, not as Go errors. Each
+// served request publishes AWS/ApiGateway metrics and an access log line.
 func (m *Mock) InvokeAPI(ctx context.Context, in *driver.InvokeInput) (*driver.InvokeOutput, error) {
 	ad, err := m.getAPI(in.APIID)
 	if err != nil || ad.api.ProtocolType != driver.ProtocolHTTP {
@@ -50,25 +54,53 @@ func (m *Mock) InvokeAPI(ctx context.Context, in *driver.InvokeInput) (*driver.I
 		return messageResponse(http.StatusForbidden, "Forbidden"), nil
 	}
 
+	obs := &requestObs{
+		apiID: in.APIID, requestID: newRequestID(), integration: noIntegration, inBytes: len(in.Body),
+	}
+	start := m.opts.Clock.Now()
+	resp := m.handle(ctx, ad, in, obs)
+
+	obs.status, obs.outBytes = resp.StatusCode, len(resp.Body)
+	obs.latency = m.opts.Clock.Since(start)
+	m.emitMetrics(ctx, obs)
+	m.writeAccessLog(ctx, in, obs)
+
+	return resp, nil
+}
+
+// handle runs one request: size limit, CORS preflight, route selection and the
+// integration, recording what it saw in obs.
+func (m *Mock) handle(ctx context.Context, ad *apiData, in *driver.InvokeInput, obs *requestObs) *driver.InvokeOutput {
 	if len(in.Body) > maxRequestBytes {
-		return messageResponse(http.StatusRequestEntityTooLarge, "Request Entity Too Large"), nil
+		return messageResponse(http.StatusRequestEntityTooLarge, "Request Entity Too Large")
 	}
 
 	cors := apiCors(ad)
 	if cors != nil && isPreflight(in) {
-		return preflightResponse(cors, in), nil
+		return preflightResponse(cors, in)
 	}
 
 	t, resp := resolveTarget(ad, in)
+	if t != nil {
+		obs.stage, obs.routeKey = t.stageName, t.route.RouteKey
+		obs.access, obs.detailed = t.stage.AccessLogSettings, detailedMetrics(&t.stage)
+		t.requestID = obs.requestID
+	}
+
 	if resp == nil {
 		resp = m.serve(ctx, in, t)
+		obs.integration = t.integrationLatency
 	}
 
 	if cors != nil {
 		applyCORS(cors, in, resp)
 	}
 
-	return resp, nil
+	return resp
+}
+
+func detailedMetrics(st *driver.Stage) bool {
+	return st.DefaultRouteSettings != nil && st.DefaultRouteSettings.DetailedMetricsEnabled
 }
 
 func apiCors(ad *apiData) *driver.Cors {
@@ -90,25 +122,28 @@ func resolveTarget(ad *apiData, in *driver.InvokeInput) (*target, *driver.Invoke
 
 	notFound := messageResponse(http.StatusNotFound, "Not Found")
 
-	st, stageName, path := selectStage(ad.stages, in.Path)
-	if st == nil || st.DeploymentID == "" {
+	st, stageName, path := pickStage(ad.stages, in)
+	if st == nil {
 		return nil, notFound
+	}
+
+	t := &target{api: copyAPI(&ad.api), stage: copyStage(st), stageName: stageName, path: path, integrationLatency: noIntegration}
+
+	if st.DeploymentID == "" {
+		return t, notFound
 	}
 
 	rec, ok := ad.deployments[st.DeploymentID]
 	if !ok {
-		return nil, notFound
+		return t, notFound
 	}
 
 	match, ok := selectRoute(rec.Routes, in.Method, path)
 	if !ok {
-		return nil, notFound
+		return t, notFound
 	}
 
-	t := &target{
-		api: copyAPI(&ad.api), stage: copyStage(st), stageName: stageName, path: path,
-		match: match, route: copyRoute(match.route),
-	}
+	t.match, t.route = match, copyRoute(match.route)
 
 	if id, ok := strings.CutPrefix(match.route.Target, "integrations/"); ok {
 		if ig, ok := rec.Integrations[id]; ok {
@@ -143,6 +178,16 @@ func frozenAuthorizer(ad *apiData, rec *deploymentRecord, id string) *driver.Aut
 	return nil
 }
 
+// pickStage is the stage a custom domain mapping named, or else the one the
+// request path addresses.
+func pickStage(stages map[string]*driver.Stage, in *driver.InvokeInput) (st *driver.Stage, name, rest string) {
+	if in.Stage != "" {
+		return stages[in.Stage], in.Stage, in.Path
+	}
+
+	return selectStage(stages, in.Path)
+}
+
 // selectStage picks the stage a request path addresses: a leading path segment
 // that names a stage, else the $default stage serving the whole path.
 func selectStage(stages map[string]*driver.Stage, path string) (st *driver.Stage, name, rest string) {
@@ -158,6 +203,13 @@ func selectStage(stages map[string]*driver.Stage, path string) (st *driver.Stage
 func (m *Mock) serve(ctx context.Context, in *driver.InvokeInput, t *target) *driver.InvokeOutput {
 	claims, resp := m.authorize(in, t)
 	if resp != nil {
+		return resp
+	}
+
+	if t.integration != nil && t.integration.IntegrationSubtype != "" {
+		resp := messageResponse(http.StatusInternalServerError, "Internal Server Error")
+		resp.Headers[headerUnsupported] = []string{"integration subtype " + t.integration.IntegrationSubtype}
+
 		return resp
 	}
 

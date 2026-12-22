@@ -8,12 +8,15 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -23,6 +26,13 @@ const (
 	saUniqueIDDigits = 21 // real GCP service-account uniqueIds are 21-digit numerics
 	keyValidityYears = 10 // user-managed key default validity window
 	decimalBase      = 10 // base for the uniqueId digit-range math
+
+	saEtagBytes     = 9
+	saRevTag        = "cloudemu.rev"
+	tagDisplayName  = "displayName"
+	tagDescription  = "description"
+	minAccountIDLen = 6
+	maxAccountIDLen = 30
 
 	defaultPageSize = 100
 	maxPageSize     = 1000
@@ -36,9 +46,8 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
-	if in.AccountID == "" {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
-			"accountId is required")
+	if msg := validateAccountID(in.AccountID); msg != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 		return
 	}
 
@@ -49,15 +58,18 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 		Name: email,
 		Path: project,
 		Tags: map[string]string{
-			"displayName": in.ServiceAccount.DisplayName,
-			"description": in.ServiceAccount.Description,
+			tagDisplayName: in.ServiceAccount.DisplayName,
+			tagDescription: in.ServiceAccount.Description,
 		},
 	}); err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	writeJSON(w, toServiceAccountJSON(project, email, &in.ServiceAccount))
+	sa := in.ServiceAccount
+	sa.Etag = saEtag(email, 0)
+
+	writeJSON(w, toServiceAccountJSON(project, email, &sa))
 }
 
 func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
@@ -139,7 +151,9 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 			displayName: sa.DisplayName,
 			description: sa.Description,
 			disabled:    h.disabled[email],
+			deletedAt:   h.now(),
 		}
+		h.pruneLocked()
 		delete(h.disabled, email)
 		delete(h.saPolicy, email)
 		delete(h.policyVersion, email)
@@ -166,6 +180,9 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	var in patchServiceAccountRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -197,6 +214,8 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		merged.Description = in.ServiceAccount.Description
 	}
 
+	rev := saRev(existing) + 1
+
 	if err := h.iam.DeleteUser(r.Context(), email); err != nil {
 		writeCErr(w, err)
 		return
@@ -206,13 +225,16 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		Name: email,
 		Path: storedProject,
 		Tags: map[string]string{
-			"displayName": merged.DisplayName,
-			"description": merged.Description,
+			tagDisplayName: merged.DisplayName,
+			tagDescription: merged.Description,
+			saRevTag:       strconv.Itoa(rev),
 		},
 	}); err != nil {
 		writeCErr(w, err)
 		return
 	}
+
+	merged.Etag = saEtag(email, rev)
 
 	h.mu.RLock()
 	merged.Disabled = h.disabled[email]
@@ -232,6 +254,11 @@ func (h *Handler) createRole(w http.ResponseWriter, r *http.Request, project str
 	if in.RoleID == "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
 			"roleId is required")
+		return
+	}
+
+	if bad := invalidPermission(in.Role.IncludedPermissions); bad != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
 		return
 	}
 
@@ -279,10 +306,35 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, project, roleI
 }
 
 func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project string) {
-	roles, err := h.iam.ListRoles(r.Context())
+	q := r.URL.Query()
+	full := strings.EqualFold(q.Get("view"), viewFull)
+
+	matched, err := h.customRolesInScope(r, project, full)
 	if err != nil {
 		writeCErr(w, err)
 		return
+	}
+
+	if q.Get("showDeleted") == "true" {
+		matched = append(matched, h.deletedRolesOf(project, full)...)
+	}
+
+	// ListRoles returns map order (random), so sort by the stable role name
+	// before applying the offset page token to keep page boundaries consistent
+	// across requests (no duplicated or skipped roles).
+	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
+
+	page, next := paginate(matched, pageSizeFor(r, defaultRolesListPage), decodePageToken(pageTokenParam(r)))
+
+	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
+}
+
+// customRolesInScope lists the live custom roles of a project or organization
+// scope. includedPermissions is only set when full is true (view=FULL).
+func (h *Handler) customRolesInScope(r *http.Request, scope string, full bool) ([]role, error) {
+	roles, err := h.iam.ListRoles(projectctx.WithProject(r.Context(), scope))
+	if err != nil {
+		return nil, err
 	}
 
 	matched := make([]role, 0, len(roles))
@@ -295,17 +347,55 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 		// its name rather than silently dropping it from the list. The
 		// underlying entry exists and the caller should see something.
 		props, _ := decodeRoleProps(dr.AssumeRolePolicyDoc)
-		matched = append(matched, toRoleJSON(project, dr.Name, &props))
+		out := toRoleJSON(scope, dr.Name, &props)
+
+		if !full {
+			out.IncludedPermissions = nil
+		}
+
+		matched = append(matched, out)
 	}
 
-	// ListRoles returns map order (random), so sort by the stable role name
-	// before applying the offset page token to keep page boundaries consistent
-	// across requests (no duplicated or skipped roles).
-	sort.Slice(matched, func(i, j int) bool { return matched[i].Name < matched[j].Name })
+	return matched, nil
+}
 
-	page, next := paginate(matched, pageSizeParam(r), decodePageToken(pageTokenParam(r)))
+// customRolesOf is customRolesInScope for callers that cannot fail the request
+// over a driver error (the grantable-roles query).
+func (h *Handler) customRolesOf(r *http.Request, scope string, full bool) []role {
+	out, err := h.customRolesInScope(r, scope, full)
+	if err != nil {
+		return nil
+	}
 
-	writeJSON(w, listRolesResponse{Roles: page, NextPageToken: next})
+	return out
+}
+
+// deletedRolesOf lists the soft-deleted custom roles of scope, flagged deleted.
+func (h *Handler) deletedRolesOf(scope string, full bool) []role {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.pruneLocked()
+
+	var out []role
+
+	for key, tomb := range h.deletedRole {
+		if tomb.project != scope {
+			continue
+		}
+
+		_, id, _ := strings.Cut(key, "/")
+		r := toRoleJSON(scope, id, &tomb.props)
+		r.Deleted = true
+
+		if !full {
+			r.IncludedPermissions = nil
+		}
+
+		out = append(out, r)
+	}
+
+	return out
 }
 
 func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
@@ -330,7 +420,8 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 	// Tombstone the role so it can be undeleted (real GCP soft-deletes custom
 	// roles for 7 days).
 	h.mu.Lock()
-	h.deletedRole[projectctx.Key(project, roleID)] = &deletedRole{project: project, props: props}
+	h.deletedRole[projectctx.Key(project, roleID)] = &deletedRole{project: project, props: props, deletedAt: h.now()}
+	h.pruneLocked()
 	h.mu.Unlock()
 
 	// GCP marks the role as deleted in the echoed body.
@@ -342,8 +433,8 @@ func (h *Handler) deleteRole(w http.ResponseWriter, r *http.Request, project, ro
 // undeleteRole restores a soft-deleted custom role from its tombstone.
 func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
 	h.mu.Lock()
+	h.pruneLocked()
 	tomb := h.deletedRole[projectctx.Key(project, roleID)]
-	delete(h.deletedRole, projectctx.Key(project, roleID)) // no-op when absent
 	h.mu.Unlock()
 
 	if tomb == nil {
@@ -369,6 +460,10 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 		return
 	}
 
+	h.mu.Lock()
+	delete(h.deletedRole, projectctx.Key(project, roleID))
+	h.mu.Unlock()
+
 	writeJSON(w, toRoleJSON(project, roleID, &tomb.props))
 }
 
@@ -383,6 +478,9 @@ func (h *Handler) undeleteRole(w http.ResponseWriter, r *http.Request, project, 
 // two driver calls observes NotFound. The driver lacks an Update entry
 // point so this is the simplest workaround.
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	var in role
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -395,33 +493,109 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		return
 	}
 
-	h.mu.RLock()
-	_, tombstoned := h.deletedRole[projectctx.Key(project, roleID)]
-	h.mu.RUnlock()
-
-	if tombstoned {
+	if h.roleTombstoned(project, roleID) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
 			"role "+roleID+" is deleted and cannot be updated; undelete it first")
 		return
 	}
 
+	props, ok := h.loadRoleProps(w, r, roleID)
+	if !ok {
+		return
+	}
+
+	if staleRoleEtag(in.Etag, project, roleID, &props) {
+		writeError(w, http.StatusConflict, "ABORTED",
+			"the role was modified since it was read; re-read it and retry with the new etag")
+		return
+	}
+
+	if bad := applyRoleMask(&props, &in, mask); bad != "" {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Permission "+bad+" is not valid.")
+		return
+	}
+
+	props.Rev++
+
+	if !h.storeRoleProps(w, r, project, roleID, &props) {
+		return
+	}
+
+	writeJSON(w, toRoleJSON(project, roleID, &props))
+}
+
+// storeRoleProps replaces the stored role with props, writing the error
+// response and returning false when it cannot.
+func (h *Handler) storeRoleProps(w http.ResponseWriter, r *http.Request, project, roleID string, props *roleProps) bool {
+	propsJSON, err := json.Marshal(props)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL",
+			"could not encode role props: "+err.Error())
+		return false
+	}
+
+	if err := h.iam.DeleteRole(r.Context(), roleID); err != nil {
+		writeCErr(w, err)
+		return false
+	}
+
+	if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
+		Name:                roleID,
+		Path:                project,
+		AssumeRolePolicyDoc: string(propsJSON),
+	}); err != nil {
+		writeCErr(w, err)
+		return false
+	}
+
+	return true
+}
+
+// loadRoleProps reads and decodes a stored role, writing the error response
+// and returning false when it cannot.
+func (h *Handler) loadRoleProps(w http.ResponseWriter, r *http.Request, roleID string) (roleProps, bool) {
 	dr, err := h.iam.GetRole(r.Context(), roleID)
 	if err != nil {
 		writeCErr(w, err)
-		return
+		return roleProps{}, false
 	}
 
 	props, perr := decodeRoleProps(dr.AssumeRolePolicyDoc)
 	if perr != nil {
 		writeError(w, http.StatusInternalServerError, "INTERNAL",
 			"could not decode stored role props: "+perr.Error())
-		return
+		return roleProps{}, false
 	}
 
-	if in.Etag != "" && in.Etag != roleEtag(project, roleID, &props) {
-		writeError(w, http.StatusConflict, "ABORTED",
-			"the role was modified since it was read; re-read it and retry with the new etag")
-		return
+	return props, true
+}
+
+// staleRoleEtag reports whether a request etag is set and no longer matches.
+func staleRoleEtag(etag, project, roleID string, props *roleProps) bool {
+	return etag != "" && etag != roleEtag(project, roleID, props)
+}
+
+// roleTombstoned reports whether the custom role is soft-deleted.
+func (h *Handler) roleTombstoned(project, roleID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.pruneLocked()
+
+	_, ok := h.deletedRole[projectctx.Key(project, roleID)]
+
+	return ok
+}
+
+// applyRoleMask copies the masked fields of in onto props. It returns the
+// first invalid permission and leaves props untouched when one is found.
+func applyRoleMask(props *roleProps, in *role, mask maskSet) string {
+	if mask.has("includedPermissions") {
+		if bad := invalidPermission(in.IncludedPermissions); bad != "" {
+			return bad
+		}
+
+		props.IncludedPermissions = in.IncludedPermissions
 	}
 
 	if mask.has("title") {
@@ -432,36 +606,11 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		props.Description = in.Description
 	}
 
-	if mask.has("includedPermissions") {
-		props.IncludedPermissions = in.IncludedPermissions
-	}
-
 	if mask.has("stage") {
 		props.Stage = in.Stage
 	}
 
-	propsJSON, err := json.Marshal(props)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "INTERNAL",
-			"could not encode role props: "+err.Error())
-		return
-	}
-
-	if err := h.iam.DeleteRole(r.Context(), roleID); err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
-		Name:                roleID,
-		Path:                project,
-		AssumeRolePolicyDoc: string(propsJSON),
-	}); err != nil {
-		writeCErr(w, err)
-		return
-	}
-
-	writeJSON(w, toRoleJSON(project, roleID, &props))
+	return ""
 }
 
 // --- Service Account Keys ---
@@ -471,9 +620,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	// hints we don't honor. Accept either.
 	_ = drainBody(r)
 
-	k, err := h.iam.CreateAccessKey(r.Context(), iamdriver.AccessKeyConfig{
-		UserName: email,
-	})
+	k, privPEM, err := h.mintKey(r.Context(), email)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -481,7 +628,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 
 	// privateKeyData is the base64 credentials file, returned once at create.
 	// A freshly created key is never disabled.
-	keyFile := buildKeyFileData(project, email, k.AccessKeyID, k.SecretAccessKey)
+	keyFile := buildKeyFileData(project, email, k.AccessKeyID, privPEM, oauth.TokenURI(r))
 	writeJSON(w, toKeyJSON(project, email, k.AccessKeyID, keyFile, k.CreatedAt, false))
 }
 
@@ -555,11 +702,11 @@ func buildSAEmail(accountID, project string) string {
 // saFromUser reconstructs the wire-shape ServiceAccount from a driver User.
 // DisplayName + Description come back via the tags we stashed at create.
 func saFromUser(u *iamdriver.UserInfo) serviceAccount {
-	out := serviceAccount{}
+	out := serviceAccount{Etag: saEtag(u.Name, saRev(u))}
 
 	if u.Tags != nil {
-		out.DisplayName = u.Tags["displayName"]
-		out.Description = u.Tags["description"]
+		out.DisplayName = u.Tags[tagDisplayName]
+		out.Description = u.Tags[tagDescription]
 	}
 
 	return out
@@ -581,7 +728,10 @@ func toServiceAccountJSON(project, email string, sa *serviceAccount) serviceAcco
 	// In real GCP the OAuth2 client id equals the numeric unique id, and every
 	// SA carries a (deprecated but populated) etag.
 	out.OAuth2ClientID = out.UniqueID
-	out.Etag = saEtag(email)
+
+	if out.Etag == "" {
+		out.Etag = saEtag(email, 0)
+	}
 
 	return out
 }
@@ -604,9 +754,39 @@ func saUniqueID(email string) string {
 	return n.String()
 }
 
-// saEtag returns a stable, populated etag for a service account resource.
-func saEtag(email string) string {
-	return base64.StdEncoding.EncodeToString([]byte("sa:" + email))
+// saEtag returns the etag of a service account at revision rev. It changes on
+// every update, like the (deprecated but populated) etag of a real account.
+func saEtag(email string, rev int) string {
+	sum := sha256.Sum256([]byte("sa:" + email + ":" + strconv.Itoa(rev)))
+
+	return base64.StdEncoding.EncodeToString(sum[:saEtagBytes])
+}
+
+// saRev reads the update revision stored in the account's tags.
+func saRev(u *iamdriver.UserInfo) int {
+	n, err := strconv.Atoi(u.Tags[saRevTag])
+	if err != nil || n < 0 {
+		return 0
+	}
+
+	return n
+}
+
+// accountIDPattern is the RFC1035 label form a service account id must match.
+var accountIDPattern = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])$`)
+
+// validateAccountID returns the 400 message for a bad accountId, or "".
+func validateAccountID(id string) string {
+	if id == "" {
+		return "accountId is required"
+	}
+
+	if len(id) < minAccountIDLen || len(id) > maxAccountIDLen || !accountIDPattern.MatchString(id) {
+		return "Invalid service account ID '" + id + "'. Service account IDs must be 6-30 characters long and match " +
+			"the regular expression [a-z]([-a-z0-9]*[a-z0-9]) to comply with RFC1035."
+	}
+
+	return ""
 }
 
 // roleEtag returns the etag of a custom role. It is derived from the role's
@@ -670,22 +850,18 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 
 // buildKeyFileData returns the base64-encoded service-account credentials file
 // (JSON) that real GCP hands back exactly once, at key-create time. The private
-// key material is a synthetic placeholder (cloudemu never mints real RSA keys),
-// but the envelope is the standard google-credentials shape clients parse.
-func buildKeyFileData(project, email, keyID, secret string) string {
-	// Synthetic PEM body: cloudemu never mints real RSA keys.
-	pemBody := base64.StdEncoding.EncodeToString([]byte("cloudemu:" + secret))
-	pem := "-----BEGIN PRIVATE KEY-----\n" + pemBody + "\n-----END PRIVATE KEY-----\n"
-
-	keyFile := map[string]string{ //nolint:gosec // synthetic key file, no real credentials
+// key is the real RSA key the emulator minted, and token_uri points back at the
+// emulator's own token endpoint so Google client libraries authenticate against it.
+func buildKeyFileData(project, email, keyID, privateKeyPEM, tokenURI string) string {
+	keyFile := map[string]string{
 		"type":                        "service_account",
 		"project_id":                  project,
 		"private_key_id":              keyID,
-		"private_key":                 pem,
+		"private_key":                 privateKeyPEM,
 		"client_email":                email,
 		"client_id":                   saUniqueID(email),
 		"auth_uri":                    "https://accounts.google.com/o/oauth2/auth",
-		"token_uri":                   "https://oauth2.googleapis.com/token",
+		"token_uri":                   tokenURI,
 		"auth_provider_x509_cert_url": "https://www.googleapis.com/oauth2/v1/certs",
 		"client_x509_cert_url":        "https://www.googleapis.com/robot/v1/metadata/x509/" + url.PathEscape(email),
 	}
@@ -766,10 +942,13 @@ func paginate[T any](items []T, pageSize, offset int) (page []T, nextToken strin
 }
 
 // pageSizeParam reads ?pageSize, clamping to a sane default/max.
-func pageSizeParam(r *http.Request) int {
+func pageSizeParam(r *http.Request) int { return pageSizeFor(r, defaultPageSize) }
+
+// pageSizeFor is pageSizeParam with a caller-chosen default.
+func pageSizeFor(r *http.Request, def int) int {
 	n, err := strconv.Atoi(r.URL.Query().Get("pageSize"))
 	if err != nil || n <= 0 {
-		return defaultPageSize
+		return def
 	}
 
 	if n > maxPageSize {

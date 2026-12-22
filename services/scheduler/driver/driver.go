@@ -57,7 +57,7 @@ type Scheduler interface {
 	ResumeJob(ctx context.Context, name string) (*Job, error)
 
 	// RunJob force-runs a job now. Dispatch is out of scope, so this records the
-	// attempt time and returns the job unchanged otherwise.
+	// attempt time and an OK Status for the attempt.
 	RunJob(ctx context.Context, name string) (*Job, error)
 }
 
@@ -77,9 +77,21 @@ type Job struct {
 	AttemptDeadline string
 	State           string
 
+	// ScheduleTime is the next time the job fires according to its schedule
+	// and time zone. It is output-only and set only while the job is ENABLED.
 	ScheduleTime    time.Time
 	LastAttemptTime time.Time
 	UserUpdateTime  time.Time
+
+	// Status is the result of the last attempted execution, nil until the job
+	// has been attempted. Output-only.
+	Status *Status
+}
+
+// Status is the google.rpc.Status of a job's last attempt. Code 0 is OK.
+type Status struct {
+	Code    int32
+	Message string
 }
 
 // HTTPTarget is an HTTP request target. Body is raw bytes (base64 on the wire).

@@ -28,7 +28,7 @@
 //   - Driver Roles back custom Roles (the SA-style Permissions list is
 //     stashed in AssumeRolePolicyDoc as JSON).
 //   - Driver AccessKeys back SA Keys (AccessKey.UserName == SA email,
-//     AccessKeyID == key id).
+//     AccessKeyID == key id, AccessKey secret == the PEM RSA private key).
 //
 // Resource-level IAM policy bindings (getIamPolicy / setIamPolicy on
 // projects, buckets, etc.) are out of scope, those live on individual
@@ -39,8 +39,11 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -62,7 +65,14 @@ const (
 // email / role id / key id. The driver hard-deletes, so undelete is served
 // from these local tombstones.
 type Handler struct {
-	iam iamdriver.IAM
+	iam    iamdriver.IAM
+	tokens *oauth.Store
+	clock  config.Clock
+
+	// replaceMu serializes the read-modify-write updates that replace a stored
+	// account or role (delete then create), so concurrent PATCHes neither 404
+	// in the gap nor lose a revision bump.
+	replaceMu sync.Mutex
 
 	mu            sync.RWMutex
 	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
@@ -80,18 +90,21 @@ type deletedSA struct {
 	displayName string
 	description string
 	disabled    bool
+	deletedAt   time.Time
 }
 
 // deletedRole is a tombstone for a soft-deleted custom role.
 type deletedRole struct {
-	project string
-	props   roleProps
+	project   string
+	props     roleProps
+	deletedAt time.Time
 }
 
 // New returns an IAM handler backed by drv.
-func New(drv iamdriver.IAM) *Handler {
-	return &Handler{
+func New(drv iamdriver.IAM, opts ...Option) *Handler {
+	h := &Handler{
 		iam:           drv,
+		clock:         config.RealClock{},
 		saPolicy:      make(map[string]*iamPolicy),
 		policyVersion: make(map[string]int),
 		disabled:      make(map[string]bool),
@@ -99,6 +112,12 @@ func New(drv iamdriver.IAM) *Handler {
 		deletedSA:     make(map[string]*deletedSA),
 		deletedRole:   make(map[string]*deletedRole),
 	}
+
+	for _, opt := range opts {
+		opt(h)
+	}
+
+	return h
 }
 
 // Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
@@ -106,6 +125,10 @@ func New(drv iamdriver.IAM) *Handler {
 // specific handlers (compute, networks, gcs, …) ahead of this one. There's
 // no other IAM handler in the GCP namespace that this would shadow.
 func (*Handler) Matches(r *http.Request) bool {
+	if isGlobalPath(r.URL.Path) {
+		return true
+	}
+
 	if tail, ok := strings.CutPrefix(r.URL.Path, orgPathPrefix); ok {
 		parts := strings.SplitN(tail, "/", 3) //nolint:mnd // {o}/roles[/…]
 		return len(parts) >= 2 && stripVerb(parts[1]) == rolesSeg
@@ -189,6 +212,11 @@ func parseRoute(urlPath string) (route, bool) {
 
 // ServeHTTP routes by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if isGlobalPath(r.URL.Path) {
+		h.serveGlobal(w, r)
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalidArgument", "malformed IAM v1 path")
@@ -210,6 +238,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // routeServiceAccounts dispatches the /serviceAccounts/* surface.
 func (h *Handler) routeServiceAccounts(w http.ResponseWriter, r *http.Request, rt *route) {
+	if r = h.resolveAccountRequest(w, r, rt); r == nil {
+		return
+	}
+
 	// One-off ":method" calls (getIamPolicy, signBlob, …) are POSTs on a
 	// specific service account. A verb on a keys sub-resource (…/keys/{id}:disable)
 	// parses into the same rt.verb + rt.name shape but must be routed to the

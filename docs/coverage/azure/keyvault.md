@@ -19,6 +19,20 @@ Azure's `secrets` service · portable interface `driver.Secrets` · [Azure index
 
 Discovered by type assertion; only some providers implement these.
 
+### KeyVaultCertificateConfig
+
+KeyVaultCertificateConfig is the Azure Key Vault certificate issuer and
+
+| Operation | Description |
+| --- | --- |
+| `DeleteCertificateContacts` |  |
+| `DeleteCertificateIssuer` |  |
+| `GetCertificateContacts` | GetCertificateContacts fails with NotFound when no contacts are set. |
+| `GetCertificateIssuer` |  |
+| `ListCertificateIssuers` | ListCertificateIssuers returns issuers ordered by name. |
+| `SetCertificateContacts` | SetCertificateContacts replaces the vault's contact list. |
+| `SetCertificateIssuer` | SetCertificateIssuer creates or replaces an issuer. |
+
 ### KeyVaultCertificates
 
 KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane
@@ -41,6 +55,7 @@ KeyVaultKeys is the Azure Key Vault keys data-plane surface: key lifecycle
 
 | Operation | Description |
 | --- | --- |
+| `BackupKey` | BackupKey returns an opaque blob holding every version of a live key, |
 | `CreateKey` |  |
 | `DecryptKey` |  |
 | `DeleteKey` |  |
@@ -54,6 +69,7 @@ KeyVaultKeys is the Azure Key Vault keys data-plane surface: key lifecycle
 | `ListKeys` |  |
 | `PurgeDeletedKey` |  |
 | `RecoverDeletedKey` |  |
+| `RestoreKey` |  |
 | `RotateKey` |  |
 | `SignKey` |  |
 | `UnwrapKey` |  |
@@ -87,6 +103,8 @@ KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 
 | Operation | Description |
 | --- | --- |
+| `CheckManagedHSMNameAvailability` | CheckManagedHSMNameAvailability does the same for a Managed HSM name. |
+| `CheckVaultNameAvailability` | CheckVaultNameAvailability reports whether a vault name is valid and |
 | `CreateOrUpdateVault` | CreateOrUpdateVault creates a vault, or replaces the properties/tags of an |
 | `DeleteVault` | DeleteVault soft-deletes a vault by name: it leaves the live set and |
 | `GetDeletedVault` | GetDeletedVault returns the soft-deleted vault in the subscription and |

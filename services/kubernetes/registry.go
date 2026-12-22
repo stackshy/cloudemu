@@ -126,6 +126,13 @@ func (r *registry) addStore(d *resourceDef) {
 		return
 	}
 
+	for _, existing := range r.stores {
+		if existing.def.group == d.group && existing.def.plural == d.plural && existing.def.kind == d.kind {
+			r.stores[key] = &registryStore{def: d, items: existing.items, watch: existing.watch}
+			return
+		}
+	}
+
 	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: newBroadcaster()}
 }
 
@@ -246,6 +253,7 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 		defer cancel()
 
 		streamWatch(ctx, w, sub, items, keep, watchOpts{
+			apiVersion:  st.def.apiVersion(),
 			resume:      resume,
 			expired:     expired,
 			bookmarks:   watchBookmarksEnabled(r) || initial,
@@ -324,7 +332,7 @@ func (st *registryStore) snapshotLocked(namespace string, r *http.Request) []uns
 			continue
 		}
 
-		out = append(out, *obj.DeepCopy())
+		out = append(out, *st.present(obj))
 	}
 
 	return out
@@ -342,8 +350,8 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if st.def.namespaced {
-		obj.SetNamespace(namespace)
+	if !bindURLNamespace(w, st, obj, namespace) {
+		return
 	}
 
 	key := objKey(obj.GetNamespace(), obj.GetName())
@@ -379,7 +387,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 		}
 
 		obj.SetResourceVersion(s.peekClusterRVLocked())
-		writeJSON(w, http.StatusCreated, obj)
+		writeJSON(w, http.StatusCreated, st.present(obj))
 
 		return
 	}
@@ -400,7 +408,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	}
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
-	writeJSON(w, http.StatusCreated, obj)
+	writeJSON(w, http.StatusCreated, st.present(obj))
 }
 
 func (s *ClusterState) registryGet(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -414,7 +422,7 @@ func (s *ClusterState) registryGet(w http.ResponseWriter, r *http.Request, st *r
 		return
 	}
 
-	s.writeObjectWithColumns(w, r, obj.DeepCopy(), st.def.tableColumns)
+	s.writeObjectWithColumns(w, r, st.present(obj), st.def.tableColumns)
 }
 
 func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -423,9 +431,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
-	if in.GetName() != name {
-		writeBadRequest(w, "k8s api: "+st.def.kind+" name in body does not match URL")
-
+	if rejectUpdateMismatch(w, in.GetName(), in.GetNamespace(), name, namespace) {
 		return
 	}
 
@@ -465,7 +471,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 
 	if isDryRun(r) {
 		in.SetResourceVersion(s.peekClusterRVLocked())
-		writeJSON(w, http.StatusOK, in)
+		writeJSON(w, http.StatusOK, st.present(in))
 
 		return
 	}
@@ -477,7 +483,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	if finalizersDrainedUnstructured(in) {
 		s.teardownRegistryObjectLocked(st, objKey(namespace, name), in)
 		st.watch.publish(EventDeleted, in.GetNamespace(), *in.DeepCopy())
-		writeJSON(w, http.StatusOK, in)
+		writeJSON(w, http.StatusOK, st.present(in))
 
 		return
 	}
@@ -489,7 +495,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	}
 
 	st.watch.publish(EventModified, in.GetNamespace(), *in.DeepCopy())
-	writeJSON(w, http.StatusOK, in)
+	writeJSON(w, http.StatusOK, st.present(in))
 }
 
 func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -510,17 +516,13 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
 
-	// Server-side apply tracks field ownership + conflicts (managedFields); every
-	// other patch content-type is a plain merge/strategic/JSONPatch.
-	var patched *unstructured.Unstructured
-
-	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-		patched, ok = s.serverSideApply(w, r, st.def.apiVersion(), cur)
-	} else {
-		patched, ok = s.applyUnstructuredPatch(w, r, cur)
+	patched, ok := s.patchRegistryObject(w, r, st, cur)
+	if !ok {
+		return
 	}
 
-	if !ok {
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.GetName(), patched.GetNamespace(), name, namespace) {
 		return
 	}
 
@@ -546,7 +548,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 
 	if isDryRun(r) {
 		patched.SetResourceVersion(s.peekClusterRVLocked())
-		writeJSON(w, http.StatusOK, patched)
+		writeJSON(w, http.StatusOK, st.present(patched))
 
 		return
 	}
@@ -559,7 +561,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	if finalizersDrainedUnstructured(patched) {
 		s.teardownRegistryObjectLocked(st, objKey(namespace, name), patched)
 		st.watch.publish(EventDeleted, patched.GetNamespace(), *patched.DeepCopy())
-		writeJSON(w, http.StatusOK, patched)
+		writeJSON(w, http.StatusOK, st.present(patched))
 
 		return
 	}
@@ -571,7 +573,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	}
 
 	st.watch.publish(EventModified, patched.GetNamespace(), *patched.DeepCopy())
-	writeJSON(w, http.StatusOK, patched)
+	writeJSON(w, http.StatusOK, st.present(patched))
 }
 
 // registryPatchOnMissingLocked handles a patch whose target does not exist: a
@@ -631,7 +633,7 @@ func (s *ClusterState) registryApplyCreateLocked(
 		}
 
 		obj.SetResourceVersion(s.peekClusterRVLocked())
-		writeJSON(w, http.StatusCreated, obj)
+		writeJSON(w, http.StatusCreated, st.present(obj))
 
 		return
 	}
@@ -650,7 +652,7 @@ func (s *ClusterState) registryApplyCreateLocked(
 	}
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
-	writeJSON(w, http.StatusCreated, obj)
+	writeJSON(w, http.StatusCreated, st.present(obj))
 }
 
 func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st *registryStore, namespace, name string) {
@@ -667,7 +669,7 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	}
 
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, obj.DeepCopy())
+		writeJSON(w, http.StatusOK, st.present(obj))
 
 		return
 	}
@@ -678,7 +680,7 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	if s.markForDeletionUnstructured(obj) {
 		s.stampRegistryRVLocked(obj)
 		st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-		writeJSON(w, http.StatusOK, obj.DeepCopy())
+		writeJSON(w, http.StatusOK, st.present(obj))
 
 		return
 	}
@@ -687,7 +689,7 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	s.teardownRegistryObjectLocked(st, key, obj)
 
 	st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
-	writeJSON(w, http.StatusOK, obj.DeepCopy())
+	writeJSON(w, http.StatusOK, st.present(obj))
 }
 
 // teardownRegistryObjectLocked performs the final removal of a registry object
@@ -890,4 +892,41 @@ func nestedStringField(obj *unstructured.Unstructured, want string, path ...stri
 	got, _, _ := unstructured.NestedString(obj.Object, path...)
 
 	return got == want
+}
+
+// present returns an independent object in the requested served version.
+func (st *registryStore) present(obj *unstructured.Unstructured) *unstructured.Unstructured {
+	out := obj.DeepCopy()
+	out.SetAPIVersion(st.def.apiVersion())
+
+	return out
+}
+
+// bindURLNamespace sets a namespaced object's namespace to the URL's, writing
+// a 400 and returning false when the body names a different one.
+func bindURLNamespace(w http.ResponseWriter, st *registryStore, obj *unstructured.Unstructured, namespace string) bool {
+	if !st.def.namespaced {
+		return true
+	}
+
+	if rejectURLMismatch(w, "", obj.GetNamespace(), "", namespace) {
+		return false
+	}
+
+	obj.SetNamespace(namespace)
+
+	return true
+}
+
+// patchRegistryObject applies a PATCH body to cur. Server-side apply tracks
+// field ownership and conflicts (managedFields); every other content type is a
+// plain merge, strategic or JSON patch.
+func (s *ClusterState) patchRegistryObject(
+	w http.ResponseWriter, r *http.Request, st *registryStore, cur *unstructured.Unstructured,
+) (*unstructured.Unstructured, bool) {
+	if r.Header.Get("Content-Type") == contentTypeApplyPatch {
+		return s.serverSideApply(w, r, st.def.apiVersion(), cur)
+	}
+
+	return s.applyUnstructuredPatch(w, r, cur)
 }

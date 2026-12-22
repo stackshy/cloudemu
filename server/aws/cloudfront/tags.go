@@ -14,7 +14,7 @@ import (
 // any ARN, so without this check an ARN of another account would act on this
 // account's distribution of the same id.
 func (h *Handler) serveTagging(w http.ResponseWriter, r *http.Request, op opID, a *opArgs) {
-	if a.id == "" || (h.accountID != "" && a.resourceAccount != h.accountID) {
+	if (a.id == "" && a.function == "") || (h.accountID != "" && a.resourceAccount != h.accountID) {
 		writeErr(w, cfdriver.ErrNoSuchResource)
 		return
 	}

@@ -3,6 +3,7 @@ package vpc
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
@@ -65,6 +66,24 @@ func (s *routerStore) list(project, region string) []json.RawMessage {
 	return out
 }
 
+// listProject returns every router of a project across all regions.
+func (s *routerStore) listProject(project string) []json.RawMessage {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	var out []json.RawMessage
+
+	for k, byName := range s.routers {
+		if strings.HasPrefix(k, project+"/") {
+			for _, body := range byName {
+				out = append(out, body)
+			}
+		}
+	}
+
+	return out
+}
+
 func (s *routerStore) delete(project, region, name string) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -79,8 +98,25 @@ func (s *routerStore) delete(project, region, name string) bool {
 	return true
 }
 
+// routeRoutersAggregated serves aggregated/routers.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) routeRoutersAggregated(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if r.Method != http.MethodGet {
+		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return
+	}
+
+	h.aggregatedListRouters(w, r, rp)
+}
+
 //nolint:gocritic // rp is a request-scoped value; CRUD route shape is duplicate-by-design across resource types
 func (h *Handler) routeRouters(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if rp.Scope == gcprest.ScopeAggregated {
+		h.routeRoutersAggregated(w, r, rp)
+		return
+	}
+
 	if rp.ResourceName == "" {
 		switch r.Method {
 		case http.MethodPost:
@@ -94,11 +130,18 @@ func (h *Handler) routeRouters(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
+	if rp.Action != "" {
+		h.routerReadAction(w, r, rp)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		h.getRouter(w, r, rp)
-	case http.MethodPatch, http.MethodPut:
+	case http.MethodPatch:
 		h.patchRouter(w, r, rp)
+	case http.MethodPut:
+		h.updateRouter(w, r, rp)
 	case http.MethodDelete:
 		h.deleteRouter(w, r, rp)
 	default:
@@ -120,8 +163,7 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name is required")
+	if !checkResourceName(w, req.Name) || !h.checkRouterNetwork(w, r, body) {
 		return
 	}
 
@@ -201,6 +243,52 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		resourceRouters, rp.ResourceName, "patch")
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// updateRouter serves routers.update (PUT): the body replaces the stored
+// router, so a field it omits is cleared. The creation timestamp survives.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	prior, ok := h.routers.get(rp.Project, rp.ScopeName, rp.ResourceName)
+	if !ok {
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "router "+rp.ResourceName+" not found")
+		return
+	}
+
+	body, _, ok := decodeRouter(w, r)
+	if !ok || !h.checkRouterNetwork(w, r, body) {
+		return
+	}
+
+	h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
+		enrichRouter(body, rp, hostOf(r), rp.ResourceName, prior))
+
+	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
+		resourceRouters, rp.ResourceName, "update")
+
+	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// checkRouterNetwork requires the router's network and that it exists.
+func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, body json.RawMessage) bool {
+	var b struct {
+		Network string `json:"network"`
+	}
+
+	_ = json.Unmarshal(body, &b)
+
+	if b.Network == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
+		return false
+	}
+
+	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
 }
 
 //nolint:gocritic // rp is a request-scoped value

@@ -24,7 +24,10 @@ type sfnSnapshot struct {
 	Activities map[string]driver.Activity     `json:"activities,omitempty"`
 	Aliases    map[string]driver.Alias        `json:"aliases,omitempty"`
 	MapRuns    map[string]driver.MapRun       `json:"mapRuns,omitempty"`
-	Tasks      map[string]string              `json:"tasks,omitempty"`
+	// Tasks is the closed-token ledger (token -> execution). Live tokens and
+	// parked activity tasks are not persisted: their interpreter goroutines cannot
+	// resume, so a run caught in flight is aborted on Restore.
+	Tasks map[string]closedToken `json:"tasks,omitempty"`
 }
 
 // snapshotWrapped promotes a store of mutex-guarded *D wrappers to a plain
@@ -62,10 +65,34 @@ func buildSM(v *driver.StateMachine) *smData { return &smData{sm: *v} }
 
 // buildExec restores an execution. Its close side effects were published before
 // the snapshot, so a restored run is marked closeEmitted and never re-publishes.
-func buildExec(v *driver.Execution) *execData { return &execData{exec: *v, closeEmitted: true} }
-func buildAct(v *driver.Activity) *actData    { return &actData{act: *v} }
-func buildAlias(v *driver.Alias) *aliasData   { return &aliasData{alias: *v} }
-func buildRun(v *driver.MapRun) *mapRunData   { return &mapRunData{run: *v} }
+//
+// A run still RUNNING in the snapshot was parked on a task token whose goroutine
+// is gone, so it is restored as ABORTED rather than left RUNNING forever.
+func buildExec(v *driver.Execution) *execData {
+	e := *v
+	if e.Status == driver.ExecStatusRunning && e.StopDate.IsZero() {
+		e.Status = driver.ExecStatusAborted
+		e.Error, e.Cause = "CloudEmu.ExecutionInterrupted", "the execution was in flight when its state was restored"
+		e.StopDate = e.StartDate
+		e.History = append(append([]driver.HistoryEvent(nil), e.History...), driver.HistoryEvent{
+			ID: lastEventID(e.History) + 1, PreviousEventID: lastEventID(e.History), Type: evAborted,
+			Timestamp: e.StartDate, Error: e.Error, Cause: e.Cause,
+		})
+	}
+
+	return &execData{exec: e, closeEmitted: true}
+}
+
+func lastEventID(h []driver.HistoryEvent) int64 {
+	if len(h) == 0 {
+		return 0
+	}
+
+	return h[len(h)-1].ID
+}
+func buildAct(v *driver.Activity) *actData  { return &actData{act: *v} }
+func buildAlias(v *driver.Alias) *aliasData { return &aliasData{alias: *v} }
+func buildRun(v *driver.MapRun) *mapRunData { return &mapRunData{run: *v} }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. Step Functions holds
 // no bulk object bodies.
@@ -79,9 +106,9 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 
 	m.tasksMu.RLock()
-	if len(m.tasks) > 0 {
-		snap.Tasks = make(map[string]string, len(m.tasks))
-		for k, v := range m.tasks {
+	if len(m.closedTokens) > 0 {
+		snap.Tasks = make(map[string]closedToken, len(m.closedTokens))
+		for k, v := range m.closedTokens {
 			snap.Tasks[k] = v
 		}
 	}
@@ -99,6 +126,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("sfn: parse snapshot: %w", err)
 	}
 
+	// Parked runs belong to the state being replaced: stop them first.
+	m.cancelRuns()
+
 	restoreWrapped(m.machines, snap.Machines, buildSM)
 	restoreWrapped(m.executions, snap.Executions, buildExec)
 	restoreWrapped(m.activities, snap.Activities, buildAct)
@@ -108,7 +138,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if len(snap.Tasks) > 0 {
 		m.tasksMu.Lock()
 		for k, v := range snap.Tasks {
-			m.tasks[k] = v
+			m.closedTokens[k] = v
 		}
 		m.tasksMu.Unlock()
 	}

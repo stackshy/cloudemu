@@ -15,6 +15,8 @@
 //	GET    /certificates/{name}/policy            : get certificate policy
 //	GET    /certificates/{name}/pending           : get (completed) create operation
 //	GET    /certificates                          : list certificates
+//	PUT    /certificates/issuers/{name}           : set issuer (also GET, PATCH, DELETE); GET /certificates/issuers lists
+//	PUT    /certificates/contacts                 : set contacts (also GET, DELETE)
 //	DELETE /certificates/{name}                   : soft-delete certificate
 //	GET    /deletedcertificates                   : list deleted certificates
 //	GET    /deletedcertificates/{name}            : get deleted certificate
@@ -39,7 +41,8 @@ const (
 // CertsHandler serves the Key Vault certificates data-plane API against a
 // backend that implements the Azure-specific KeyVaultCertificates surface.
 type CertsHandler struct {
-	kv secretsdriver.KeyVaultCertificates
+	kv  secretsdriver.KeyVaultCertificates
+	cfg secretsdriver.KeyVaultCertificateConfig
 }
 
 // NewCerts returns a certificates handler backed by s. s must implement the
@@ -47,8 +50,9 @@ type CertsHandler struct {
 // backend that does not is served 500 on every certificates data-plane call.
 func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	kv, _ := s.(secretsdriver.KeyVaultCertificates)
+	cfg, _ := s.(secretsdriver.KeyVaultCertificateConfig)
 
-	return &CertsHandler{kv: kv}
+	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
 // Matches claims /certificates and /deletedcertificates data-plane requests.
@@ -80,6 +84,19 @@ func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CertsHandler) routeCerts(w http.ResponseWriter, r *http.Request, tail string) {
+	// issuers and contacts are vault-level configuration, not certificate names.
+	switch {
+	case tail == issuersSeg:
+		h.routeIssuers(w, r, "")
+		return
+	case strings.HasPrefix(tail, issuersSeg+"/") && !strings.Contains(tail[len(issuersSeg)+1:], "/"):
+		h.routeIssuers(w, r, tail[len(issuersSeg)+1:])
+		return
+	case tail == contactsSeg:
+		h.routeContacts(w, r)
+		return
+	}
+
 	if tail == "" {
 		if r.Method == http.MethodGet {
 			h.listCertificates(w, r)

@@ -93,6 +93,10 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 		return
 	}
 
+	if rejectURLMismatch(w, "", in.Namespace, "", route.Namespace) {
+		return
+	}
+
 	in.Namespace = route.Namespace
 
 	s.mu.Lock()
@@ -140,6 +144,10 @@ func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Rou
 func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route *Route) {
 	var in policyv1.PodDisruptionBudget
 	if !readJSON(w, r, &in) {
+		return
+	}
+
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, route.Name, route.Namespace) {
 		return
 	}
 

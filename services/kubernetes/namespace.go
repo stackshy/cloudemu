@@ -120,6 +120,7 @@ func (s *ClusterState) createNamespace(w http.ResponseWriter, r *http.Request) {
 
 	s.wNamespaces.publish(EventAdded, "", *ns.DeepCopy())
 	s.wServiceAccounts.publish(EventAdded, in.Name, *sa.DeepCopy())
+	s.syncProjectLocked(in.Name)
 
 	writeJSON(w, http.StatusCreated, ns)
 }
@@ -174,9 +175,8 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: namespace name in body does not match URL")
-
+	// The body must carry exactly the URL's name (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, "", name, "") {
 		return
 	}
 
@@ -234,6 +234,11 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 
 	patched, ok := applyJSONPatch(w, r, cur)
 	if !ok {
+		return
+	}
+
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, "", name, "") {
 		return
 	}
 
@@ -305,6 +310,7 @@ func (s *ClusterState) deleteNamespaceLocked(ns *corev1.Namespace) {
 
 	delete(s.namespaces, name)
 	s.wNamespaces.publish(EventDeleted, "", *ns.DeepCopy())
+	s.removeProjectLocked(name)
 
 	prefix := name + "/"
 	cascadeDeleteWithEvents(s, s.configMaps, prefix, name, s.wConfigMaps)

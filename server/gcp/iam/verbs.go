@@ -10,12 +10,19 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const (
+	jsonKeyID   = "keyId"
 	disableVerb = "disable"
 	enableVerb  = "enable"
+
+	generateTokenVerb = "generateAccessToken"
+
+	// maxTokenLifetime is the longest lifetime generateAccessToken grants.
+	maxTokenLifetime = time.Hour
 
 	// keyDisableReasonUserInitiated mirrors the real GCP enum value stamped on
 	// a key disabled via the disable() method (as opposed to automatic
@@ -54,6 +61,13 @@ func (h *Handler) routeSAVerb(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
+	// generateAccessToken answers a missing account with 403, not 404.
+	if rt.verb == generateTokenVerb {
+		h.generateAccessToken(w, r, rt.name)
+
+		return
+	}
+
 	// Confirm the SA exists (all remaining verbs act on an existing account).
 	if _, err := h.iam.GetUser(r.Context(), rt.name); err != nil {
 		writeCErr(w, err)
@@ -77,8 +91,6 @@ func (h *Handler) dispatchSAVerb(w http.ResponseWriter, r *http.Request, rt *rou
 		h.signBlob(w, r, rt.name)
 	case "signJwt":
 		h.signJwt(w, r, rt.name)
-	case "generateAccessToken":
-		h.generateAccessToken(w, r)
 	case enableVerb:
 		h.setDisabled(w, rt.name, false)
 	case disableVerb:
@@ -139,6 +151,16 @@ func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool
 
 	for i := range pol.Bindings {
 		roleName := pol.Bindings[i].Role
+
+		// Predefined roles are "roles/{id}" and resolve through the catalog.
+		if strings.HasPrefix(roleName, rolecatalog.Prefix) {
+			for _, p := range rolecatalog.Held(roleName) {
+				held[p] = true
+			}
+
+			continue
+		}
+
 		// Custom roles are "projects/{p}/roles/{id}". Resolve their perms.
 		id := roleName[strings.LastIndex(roleName, "/")+1:]
 
@@ -171,21 +193,16 @@ func (h *Handler) heldPermissions(r *http.Request, email string) map[string]bool
 // two resource-name forms real GCP accepts.
 func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request, project, name string) {
 	h.mu.Lock()
+	h.pruneLocked()
+	email, tomb := h.findTombstone(name)
+	h.mu.Unlock()
 
-	email, tomb := h.takeTombstone(name)
 	if tomb == nil {
-		h.mu.Unlock()
 		writeError(w, http.StatusNotFound, "NOT_FOUND",
 			"service account "+name+" was not found or is not recoverable")
 
 		return
 	}
-
-	if tomb.disabled {
-		h.disabled[email] = true
-	}
-
-	h.mu.Unlock()
 
 	restoreProject := project
 	if restoreProject == "-" {
@@ -196,8 +213,8 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		Name: email,
 		Path: tomb.project,
 		Tags: map[string]string{
-			"displayName": tomb.displayName,
-			"description": tomb.description,
+			tagDisplayName: tomb.displayName,
+			tagDescription: tomb.description,
 		},
 	}); err != nil {
 		writeCErr(w, err)
@@ -205,26 +222,33 @@ func (h *Handler) undeleteServiceAccount(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// The tombstone is consumed and the disabled bit restored only once the
+	// account really exists again.
+	h.mu.Lock()
+	delete(h.deletedSA, email)
+
+	if tomb.disabled {
+		h.disabled[email] = true
+	}
+
+	h.mu.Unlock()
+
 	sa := serviceAccount{DisplayName: tomb.displayName, Description: tomb.description, Disabled: tomb.disabled}
 	restored := toServiceAccountJSON(restoreProject, email, &sa)
 
 	writeJSON(w, map[string]any{"restoredAccount": &restored})
 }
 
-// takeTombstone finds and removes the tombstone for name, which may be the SA
-// email or its 21-digit uniqueId (the two resource-name forms real GCP accepts).
-// The caller must hold h.mu.
-func (h *Handler) takeTombstone(name string) (string, *deletedSA) {
+// findTombstone returns the tombstone for name, which may be the SA email or
+// its 21-digit uniqueId (the two resource-name forms real GCP accepts), without
+// consuming it. The caller must hold h.mu.
+func (h *Handler) findTombstone(name string) (string, *deletedSA) {
 	if tomb := h.deletedSA[name]; tomb != nil {
-		delete(h.deletedSA, name)
-
 		return name, tomb
 	}
 
 	for email, tomb := range h.deletedSA {
 		if saUniqueID(email) == name {
-			delete(h.deletedSA, email)
-
 			return email, tomb
 		}
 	}
@@ -307,7 +331,7 @@ func (*Handler) signBlob(w http.ResponseWriter, r *http.Request, email string) {
 	sig := sha256.Sum256([]byte(email + ":" + body.BytesToSign))
 
 	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
+		jsonKeyID:   "key-" + email,
 		"signature": base64.StdEncoding.EncodeToString(sig[:]),
 	})
 }
@@ -329,25 +353,80 @@ func (*Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) {
 	sigStr := base64.RawURLEncoding.EncodeToString(sig[:])
 
 	writeJSON(w, map[string]string{
-		"keyId":     "key-" + email,
+		jsonKeyID:   "key-" + email,
 		"signedJwt": header + "." + claims + "." + sigStr,
 	})
 }
 
-func (*Handler) generateAccessToken(w http.ResponseWriter, r *http.Request) {
+// generateAccessToken mints a real emulator access token for the service
+// account, like iamcredentials.googleapis.com: scope is required, lifetime
+// defaults to and may not exceed 3600s, a missing account is a 403 and a
+// disabled one a 400.
+func (h *Handler) generateAccessToken(w http.ResponseWriter, r *http.Request, email string) {
 	var body struct {
 		Scope    []string `json:"scope"`
 		Lifetime string   `json:"lifetime"`
 	}
 
-	_ = decodeJSON(w, r, &body) // request fields are optional for the stub
+	if !decodeJSON(w, r, &body) {
+		return
+	}
 
-	expire := time.Now().Add(time.Hour).UTC().Format(time.RFC3339)
+	lifetime, ok := parseTokenLifetime(body.Lifetime)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid lifetime: the maximum is 3600s, with the default 3600s.")
+
+		return
+	}
+
+	if len(body.Scope) == 0 {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Request contains an invalid argument.")
+		return
+	}
+
+	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
+		writeError(w, http.StatusForbidden, "PERMISSION_DENIED",
+			"Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).")
+
+		return
+	}
+
+	if h.isDisabled(email) {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Service account "+email+" is disabled.")
+		return
+	}
+
+	if h.tokens == nil {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "access token issuing is not configured")
+		return
+	}
+
+	token, expires, err := h.tokens.Issue(email, lifetime)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "could not issue a token")
+		return
+	}
 
 	writeJSON(w, map[string]string{
-		"accessToken": "ya29.emulated-" + strconv.FormatInt(int64(len(body.Scope)), 10),
-		"expireTime":  expire,
+		"accessToken": token,
+		"expireTime":  expires.UTC().Format(time.RFC3339),
 	})
+}
+
+// parseTokenLifetime reads a generateAccessToken lifetime ("1800s"), defaulting
+// to and capped at an hour. ok is false for an unparsable or too-long value.
+func parseTokenLifetime(raw string) (time.Duration, bool) {
+	if raw == "" {
+		return maxTokenLifetime, true
+	}
+
+	d, err := time.ParseDuration(raw)
+	if err != nil || d <= 0 || d > maxTokenLifetime {
+		return 0, false
+	}
+
+	return d, true
 }
 
 func (h *Handler) setDisabled(w http.ResponseWriter, email string, disabled bool) {

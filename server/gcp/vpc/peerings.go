@@ -75,11 +75,45 @@ func (h *Handler) savePeerings(ctx context.Context, vpcID string, peerings []net
 	return h.net.UpdateVPCTags(ctx, vpcID, map[string]string{netPeeringsTag: string(b)})
 }
 
+// serveNetworkAction serves the non-peering actions of a network (the GET
+// actions and switchToCustomMode). It reports whether the action was one of them.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) serveNetworkAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) bool {
+	if read := h.networkReadAction(rp.Action); read != nil {
+		if r.Method != http.MethodGet {
+			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+			return true
+		}
+
+		read(w, r, rp)
+
+		return true
+	}
+
+	if rp.Action != switchToCustomModeAction {
+		return false
+	}
+
+	if r.Method != http.MethodPost {
+		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		return true
+	}
+
+	h.switchToCustomMode(w, r, rp)
+
+	return true
+}
+
 // routeNetworkAction serves the network peering actions: addPeering,
 // removePeering and updatePeering.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeNetworkAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if h.serveNetworkAction(w, r, rp) {
+		return
+	}
+
 	// updatePeering is a PATCH; addPeering and removePeering are POSTs.
 	wantMethod := http.MethodPost
 	if rp.Action == updatePeeringAction {

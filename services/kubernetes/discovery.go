@@ -2,6 +2,8 @@ package kubernetes
 
 import (
 	"net/http"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -46,7 +48,7 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 	case "/apis":
 		groups := make([]map[string]any, 0)
 		for _, gv := range s.discoveryGroups() {
-			groups = append(groups, apiGroup(gv.group, gv.version))
+			groups = append(groups, apiGroup(gv.group, gv.versions))
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -87,10 +89,11 @@ func (s *ClusterState) serveDiscovery(w http.ResponseWriter, r *http.Request) bo
 	return false
 }
 
-// groupVersion pairs an API group with the version this server serves it at.
+// groupVersion pairs an API group with every version this server serves it at,
+// in Kubernetes priority order: the first is the preferred version.
 type groupVersion struct {
-	group   string
-	version string
+	group    string
+	versions []string
 }
 
 // discoveryGroups (method) advertises groups from the LIVE registry, so a CRD
@@ -99,28 +102,123 @@ func (s *ClusterState) discoveryGroups() []groupVersion {
 	return discoveryGroupsFrom(s.reg.allDefs())
 }
 
-// discoveryGroupsFrom lists the non-core API groups the server serves, each with
-// a representative version, built from the typed handlers (apps, policy), the
-// aggregated metrics.k8s.io and authorization.k8s.io APIs, plus the supplied
-// defs so new groups surface automatically.
+// discoveryGroupsFrom lists the non-core API groups the server serves with all
+// their versions, built from the typed handlers (apps, policy), the aggregated
+// metrics.k8s.io and authorization.k8s.io APIs, plus the supplied defs so new
+// groups surface automatically. A group served at several versions (OpenShift's
+// machine.openshift.io has v1 and v1beta1) lists each of them: client-go reads
+// /apis/<group>/<version> only for the versions listed here.
 func discoveryGroupsFrom(defs []*resourceDef) []groupVersion {
-	seen := map[string]bool{"apps": true, "policy": true, apiGroupMetrics: true, apiGroupAuthorization: true}
 	out := []groupVersion{
-		{"apps", "v1"}, {"policy", "v1"},
-		{apiGroupMetrics, apiVersionMetrics}, {apiGroupAuthorization, apiVersionV1},
+		{"apps", []string{"v1"}}, {"policy", []string{"v1"}},
+		{apiGroupMetrics, []string{apiVersionMetrics}}, {apiGroupAuthorization, []string{apiVersionV1}},
 	}
 
+	index := map[string]int{}
+	for i, gv := range out {
+		index[gv.group] = i
+	}
+
+	fixed := len(out)
+
 	for _, d := range defs {
-		if d.group == "" || seen[d.group] {
+		if d.group == "" {
 			continue
 		}
 
-		seen[d.group] = true
+		i, ok := index[d.group]
+		if !ok {
+			index[d.group] = len(out)
+			out = append(out, groupVersion{group: d.group, versions: []string{d.version}})
 
-		out = append(out, groupVersion{d.group, d.version})
+			continue
+		}
+
+		if i >= fixed && !slices.Contains(out[i].versions, d.version) {
+			out[i].versions = append(out[i].versions, d.version)
+		}
+	}
+
+	for i := fixed; i < len(out); i++ {
+		slices.SortFunc(out[i].versions, compareKubeVersions)
 	}
 
 	return out
+}
+
+// compareKubeVersions orders API versions by Kubernetes priority, highest
+// first: GA before beta before alpha, then the higher major, then the higher
+// pre-release number (v2 > v1 > v1beta2 > v1beta1 > v1alpha1). Versions that do
+// not look like Kubernetes versions sort last, by name. This is the order the
+// API server uses to pick a group's preferred version.
+func compareKubeVersions(a, b string) int {
+	ka, oka := parseKubeVersion(a)
+	kb, okb := parseKubeVersion(b)
+
+	switch {
+	case oka != okb:
+		if oka {
+			return -1
+		}
+
+		return 1
+	case !oka:
+		return strings.Compare(a, b)
+	case ka.level != kb.level:
+		return kb.level - ka.level
+	case ka.major != kb.major:
+		return kb.major - ka.major
+	default:
+		return kb.minor - ka.minor
+	}
+}
+
+// Stability levels of a Kubernetes API version, highest first.
+const (
+	levelGA    = 2
+	levelBeta  = 1
+	levelAlpha = 0
+)
+
+// kubeVersion is a parsed vN, vNbetaM or vNalphaM; level is levelGA,
+// levelBeta or levelAlpha.
+type kubeVersion struct {
+	level, major, minor int
+}
+
+func parseKubeVersion(v string) (kubeVersion, bool) {
+	rest, ok := strings.CutPrefix(v, "v")
+	if !ok {
+		return kubeVersion{}, false
+	}
+
+	level, pre := levelGA, ""
+
+	for _, stage := range []struct {
+		name  string
+		level int
+	}{{"beta", levelBeta}, {"alpha", levelAlpha}} {
+		if before, after, found := strings.Cut(rest, stage.name); found {
+			rest, pre, level = before, after, stage.level
+
+			break
+		}
+	}
+
+	major, err := strconv.Atoi(rest)
+	if err != nil || major <= 0 {
+		return kubeVersion{}, false
+	}
+
+	minor := 0
+
+	if level < levelGA {
+		if minor, err = strconv.Atoi(pre); err != nil || minor <= 0 {
+			return kubeVersion{}, false
+		}
+	}
+
+	return kubeVersion{level: level, major: major, minor: minor}, true
 }
 
 // groupVersionDiscovery returns the resource list for a /apis/<group>/<version>
@@ -151,15 +249,16 @@ func (s *ClusterState) groupVersionDiscovery(path string) (res []apiResource, gr
 	}
 }
 
-func apiGroup(name, version string) map[string]any {
-	gv := name + "/" + version
+func apiGroup(name string, versions []string) map[string]any {
+	list := make([]map[string]string, 0, len(versions))
+	for _, v := range versions {
+		list = append(list, map[string]string{"groupVersion": name + "/" + v, "version": v})
+	}
 
 	return map[string]any{
-		"name": name,
-		"versions": []map[string]string{
-			{"groupVersion": gv, "version": version},
-		},
-		"preferredVersion": map[string]string{"groupVersion": gv, "version": version},
+		"name":             name,
+		"versions":         list,
+		"preferredVersion": list[0],
 	}
 }
 
@@ -289,6 +388,13 @@ var registryShortNames = map[string][]string{
 	"events":                    {"ev"},
 	"nodes":                     {"no"},
 	"customresourcedefinitions": {"crd", "crds"},
+	// OpenShift (*.openshift.io) short names — only surface on OpenShift-flavored
+	// clusters, where these plurals are registered. `oc get dc/is/bc/scc/...`.
+	"deploymentconfigs":          {"dc"},
+	"imagestreams":               {"is"},
+	"buildconfigs":               {"bc"},
+	"securitycontextconstraints": {"scc"},
+	"clusterresourcequotas":      {"clusterquota", "crq"},
 }
 
 func policyResources() []apiResource {
