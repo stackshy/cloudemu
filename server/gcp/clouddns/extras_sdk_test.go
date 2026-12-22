@@ -251,6 +251,12 @@ func TestSDKRRSetResourceAPI(t *testing.T) {
 		t.Fatalf("ttl-only patch must keep rrdatas: %v %+v", err, ttlOnly)
 	}
 
+	// A patch that changes nothing records no change.
+	if _, err = svc.ResourceRecordSets.Patch(testProject, "z", "a.example.com.", "A", &dns.ResourceRecordSet{Ttl: 30}).
+		Context(ctx).Do(); err != nil {
+		t.Fatalf("no-op patch: %v", err)
+	}
+
 	if _, err = svc.ResourceRecordSets.Delete(testProject, "z", "a.example.com.", "A").Context(ctx).Do(); err != nil {
 		t.Fatalf("delete: %v", err)
 	}

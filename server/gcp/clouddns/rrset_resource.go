@@ -2,6 +2,7 @@ package clouddns
 
 import (
 	"net/http"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -127,6 +128,13 @@ func (h *Handler) patchRRSet(w http.ResponseWriter, r *http.Request, rt *route) 
 
 	if len(req.Rrdatas) > 0 {
 		next.Rrdatas = req.Rrdatas
+	}
+
+	// A patch that changes nothing returns the record as is, without a change.
+	if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) {
+		gcprest.WriteJSON(w, http.StatusOK, old)
+
+		return
 	}
 
 	if _, ok = h.commitChange(w, r, id, info, &changeJSON{

@@ -163,8 +163,8 @@ func validateRule(r *driver.GCPResponsePolicyRule) error {
 		return cerrors.New(cerrors.InvalidArgument, "Invalid value for 'entity.responsePolicyRule.ruleName': ''")
 	}
 
-	if r.DNSName == "" {
-		return cerrors.New(cerrors.InvalidArgument, "Invalid value for 'entity.responsePolicyRule.dnsName': ''")
+	if r.DNSName == "" || !strings.HasSuffix(r.DNSName, ".") {
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid value for 'entity.responsePolicyRule.dnsName': '%s'", r.DNSName)
 	}
 
 	hasLocal, hasBehavior := len(r.LocalData) > 0, r.Behavior != ""

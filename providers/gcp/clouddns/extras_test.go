@@ -75,6 +75,7 @@ func TestResponsePolicyAndRules(t *testing.T) {
 	local := []driver.RuleRecordSet{{Name: "x.example.com.", Type: "A", TTL: 30, Rrdatas: []string{"1.1.1.1"}}}
 	invalid := []driver.GCPResponsePolicyRule{
 		{RuleName: "r", DNSName: "x.example.com."},
+		{RuleName: "r", DNSName: "x.example.com", Behavior: "bypassResponsePolicy"},
 		{RuleName: "r", DNSName: "x.example.com.", Behavior: "bypassResponsePolicy", LocalData: local},
 		{RuleName: "r", DNSName: "x.example.com.", Behavior: "nope"},
 		{RuleName: "r", DNSName: "y.example.com.", LocalData: local},
