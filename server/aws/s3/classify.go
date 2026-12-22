@@ -350,7 +350,7 @@ var dispatchTable = map[opID]opHandler{
 	opPutBucketConfig:    configOp((*Handler).putBucketConfig),
 	opDeleteBucketConfig: configOp((*Handler).deleteBucketConfig),
 
-	opPutObject:             objectOp((*Handler).putObject),
+	opPutObject:             objectOp((*Handler).putObjectChecked),
 	opCopyObject:            objectOp((*Handler).copyObject),
 	opGetObject:             objectOp((*Handler).getObject),
 	opHeadObject:            objectOp((*Handler).headObject),

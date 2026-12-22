@@ -34,6 +34,8 @@ const (
 	xmlns          = "http://s3.amazonaws.com/doc/2006-03-01/"
 	// maxPutObjectSize caps PutObject bodies at 5 GiB (S3 single-PUT limit).
 	maxPutObjectSize = 5 << 30
+	// maxObjectKeyBytes is the longest object key S3 accepts, in bytes.
+	maxObjectKeyBytes = 1024
 	// maxUploadPartNumber is S3's upper bound on multipart part numbers.
 	maxUploadPartNumber = 10000
 	// minBucketNameLen / maxBucketNameLen bound a general-purpose bucket name.
@@ -581,6 +583,16 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	}
 
 	wire.WriteXML(w, http.StatusOK, resp)
+}
+
+// putObjectChecked rejects a key over the S3 limit before storing the object.
+func (h *Handler) putObjectChecked(w http.ResponseWriter, r *http.Request, bucket, key string) {
+	if len(key) > maxObjectKeyBytes {
+		writeError(w, http.StatusBadRequest, "KeyTooLongError", "Your key is too long")
+		return
+	}
+
+	h.putObject(w, r, bucket, key)
 }
 
 func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
