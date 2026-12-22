@@ -73,11 +73,9 @@ func TestHungSubscribersDoNotDelayHealthyEndpoint(t *testing.T) {
 	subscribeConfirmed(t, m, topic.Name, hung2.URL)
 	subscribeConfirmed(t, m, topic.Name, healthy.URL)
 
-	for len(ch) > 0 { // the healthy endpoint's own SubscriptionConfirmation
-		<-ch
+	if decode(t, next(t, ch))["Type"] != "SubscriptionConfirmation" { // sent once on Subscribe
+		t.Fatal("expected the healthy endpoint's SubscriptionConfirmation first")
 	}
-
-	next(t, ch)
 
 	start := time.Now()
 

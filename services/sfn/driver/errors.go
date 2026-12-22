@@ -18,6 +18,8 @@ const (
 	ExInvalidDefinition         = "InvalidDefinition"
 	ExInvalidToken              = "InvalidToken"
 	ExTaskDoesNotExist          = "TaskDoesNotExist"
+	ExTaskTimedOut              = "TaskTimedOut"
+	ExInvalidOutput             = "InvalidOutput"
 	ExTooManyTags               = "TooManyTags"
 	ExConflict                  = "ConflictException"
 	ExValidation                = "ValidationException"

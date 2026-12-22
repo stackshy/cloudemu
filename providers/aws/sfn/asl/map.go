@@ -51,8 +51,14 @@ func (it *interp) runMap(ctx context.Context, st *State, raw any) (any, *stateEr
 	proc := st.processor()
 
 	results := make([]any, 0, len(items))
+	memo := it.takeResumeMemo(st)
 
 	for idx, item := range items {
+		if idx < len(memo) {
+			results = append(results, memo[idx])
+			continue
+		}
+
 		iterIn, ise := it.applyItemSelector(st, input, item, idx)
 		if ise != nil {
 			return nil, ise
@@ -60,6 +66,7 @@ func (it *interp) runMap(ctx context.Context, st *State, raw any) (any, *stateEr
 
 		iterOut, rse := it.runGraph(ctx, proc.StartAt, proc.States, iterIn)
 		if rse != nil {
+			it.notePartial(st, results)
 			return nil, rse
 		}
 
@@ -80,7 +87,7 @@ func (it *interp) resolveItems(st *State, input any) ([]any, *stateError) {
 
 	arr, ok := src.([]any)
 	if !ok {
-		return nil, &stateError{Code: "States.Runtime",
+		return nil, &stateError{Code: errRuntime,
 			Cause: fmt.Sprintf("Map state %q items did not resolve to an array", st.name)}
 	}
 
@@ -96,7 +103,7 @@ func (it *interp) mapItemsSource(st *State, input any) (any, *stateError) {
 		}
 
 		if !present {
-			return nil, &stateError{Code: "States.Runtime",
+			return nil, &stateError{Code: errRuntime,
 				Cause: fmt.Sprintf("ItemsPath %q could not be found in the input", st.ItemsPath)}
 		}
 
