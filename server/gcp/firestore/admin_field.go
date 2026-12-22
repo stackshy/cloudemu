@@ -144,7 +144,7 @@ func (h *AdminHandler) listFields(w http.ResponseWriter, p *adminPath) {
 // reverts the field to the ancestor config; the operation resolves done:true
 // with the updated Field.
 func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adminPath) {
-	if !h.databases.Has(dbKey(p.project, p.database)) {
+	if !h.databaseExists(p.project, p.database) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "database %q not found", p.database))
 		return
 	}
@@ -165,7 +165,7 @@ func (h *AdminHandler) patchField(w http.ResponseWriter, r *http.Request, p *adm
 	}
 
 	metadata := map[string]any{
-		"@type": "type.googleapis.com/google.firestore.admin.v1.FieldOperationMetadata",
+		keyType: "type.googleapis.com/google.firestore.admin.v1.FieldOperationMetadata",
 		"field": key,
 	}
 	h.writeDoneOperationMeta(w, p.project, p.database, fieldAnyResponse(&updated), metadata)
@@ -305,7 +305,7 @@ func renderFieldIndex(fi *fieldIndexRec) map[string]any {
 // fieldAnyResponse wraps a rendered field as an Operation response Any.
 func fieldAnyResponse(rec *fieldRecord) map[string]any {
 	out := renderField(rec)
-	out["@type"] = "type.googleapis.com/google.firestore.admin.v1.Field"
+	out[keyType] = "type.googleapis.com/google.firestore.admin.v1.Field"
 
 	return out
 }
