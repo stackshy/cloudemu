@@ -134,6 +134,7 @@ type Integration struct {
 	ConnectionID            string
 	ContentHandlingStrategy string
 	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // Stage is a named deployment stage of an API (e.g. "$default", "prod").
@@ -302,6 +303,7 @@ type CreateIntegrationInput struct {
 	ConnectionID            string
 	ContentHandlingStrategy string
 	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // UpdateIntegrationInput carries the mutable fields UpdateIntegration accepts.
@@ -323,6 +325,7 @@ type UpdateIntegrationInput struct {
 	ConnectionID            *string
 	ContentHandlingStrategy *string
 	TLSConfig               *TLSConfig
+	IntegrationSubtype      *string
 }
 
 // CreateStageInput carries the fields CreateStage accepts.

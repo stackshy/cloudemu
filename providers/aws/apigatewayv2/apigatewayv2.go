@@ -65,9 +65,6 @@ type apiData struct {
 	stages       map[string]*driver.Stage
 	deployments  map[string]*deploymentRecord
 	models       map[string]*driver.Model
-	// holdDeploy suspends auto-deploy while a reimport rebuilds the definition so
-	// stages are redeployed once, and only if the reimport succeeds.
-	holdDeploy bool
 	// routeResps and integrationResps hold WebSocket responses keyed by the
 	// owning route or integration id, then by response id.
 	routeResps       map[string]map[string]*driver.RouteResponse

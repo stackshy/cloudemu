@@ -106,13 +106,15 @@ func snapshotAPI(ad *apiData) *apiSnapshot {
 	return as
 }
 
-// Restore rebuilds the mock's state under the original identities: every API id,
+// Restore replaces the mock's state with the snapshot's, under the original identities: every API id,
 // route id, integration id and stage name is preserved.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap apigatewayV2Snapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("apigatewayv2: parse snapshot: %w", err)
 	}
+
+	m.apis.Clear()
 
 	for id, as := range snap.APIs {
 		m.apis.Set(id, restoreAPI(as))

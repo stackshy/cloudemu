@@ -166,3 +166,29 @@ func TestDataPlaneEmitsMetricsAndAccessLogs(t *testing.T) {
 		t.Fatalf("access log lines:\n%s", lines)
 	}
 }
+
+func TestEmptyAccessLogSettingsClearsOverTheWire(t *testing.T) {
+	srv, cloud := newObservedServer(t)
+
+	if _, err := cloud.CloudWatchLogs.CreateLogGroup(context.Background(), logdriver.LogGroupConfig{Name: "/apigw/clr"}); err != nil {
+		t.Fatal(err)
+	}
+
+	apiID := createHTTPAPI(t, srv.URL, `{"name":"c","protocolType":"HTTP"}`)
+	st := mustDo(t, http.MethodPost, srv.URL+"/v2/apis/"+apiID+"/stages", `{"stageName":"prod","accessLogSettings":{"destinationArn":`+
+		`"arn:aws:logs:us-east-1:000000000000:log-group:/apigw/clr","format":"$context.requestId"}}`, http.StatusCreated)
+
+	if st["accessLogSettings"] == nil {
+		t.Fatalf("settings not stored: %v", st)
+	}
+
+	st = mustDo(t, http.MethodPatch, srv.URL+"/v2/apis/"+apiID+"/stages/prod", `{"accessLogSettings":{}}`, http.StatusOK)
+	if st["accessLogSettings"] != nil {
+		t.Fatalf("empty object did not clear: %v", st["accessLogSettings"])
+	}
+
+	got := mustDo(t, http.MethodGet, srv.URL+"/v2/apis/"+apiID+"/stages/prod", "", http.StatusOK)
+	if got["accessLogSettings"] != nil {
+		t.Fatalf("settings survive: %v", got["accessLogSettings"])
+	}
+}

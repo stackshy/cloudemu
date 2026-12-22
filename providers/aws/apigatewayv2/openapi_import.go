@@ -107,38 +107,14 @@ func (m *Mock) ReimportAPI(ctx context.Context, apiID, body string, opts driver.
 		return nil, err
 	}
 
-	ad.mu.Lock()
-	saved := saveTree(ad)
-	clearDefinition(ad)
-	ad.holdDeploy = true
-	ad.mu.Unlock()
+	scratch := m.scratchFor(ad)
 
-	err = m.applyDefinition(ctx, apiID, def)
-
-	var api *driver.API
-	if err == nil {
-		api, err = overwriteAPIFields(ad, def)
-	}
-
-	ad.mu.Lock()
-	defer ad.mu.Unlock()
-
-	ad.holdDeploy = false
-
-	if err != nil {
-		restoreTree(ad, &saved)
-
+	if err := scratch.applyDefinition(ctx, apiID, def); err != nil {
 		return nil, err
 	}
 
-	m.autoDeploy(ad)
+	built, _ := scratch.getAPI(apiID)
 
-	return &driver.ImportResult{API: api, Warnings: def.warnings, ImportInfo: def.info}, nil
-}
-
-// overwriteAPIFields replaces the name, description, version and CORS of an
-// API with the definition's; an absent CORS block clears the stored one.
-func overwriteAPIFields(ad *apiData, def *oasDef) (*driver.API, error) {
 	ad.mu.Lock()
 	defer ad.mu.Unlock()
 
@@ -150,40 +126,38 @@ func overwriteAPIFields(ad *apiData, def *oasDef) (*driver.API, error) {
 		return nil, err
 	}
 
+	// The new tree was built on a scratch copy, so readers see the old definition
+	// until this single swap and a failed reimport never touched the API.
+	ad.routes, ad.integrations, ad.authorizers = built.routes, built.integrations, built.authorizers
+	ad.routeResps, ad.integrationResps = built.routeResps, built.integrationResps
 	ad.api = next
+	m.autoDeploy(ad)
+
 	out := copyAPI(&next)
 
-	return &out, nil
+	return &driver.ImportResult{API: &out, Warnings: def.warnings, ImportInfo: def.info}, nil
 }
 
-// treeCopy is the definition state a reimport can roll back.
-type treeCopy struct {
-	routes       map[string]*driver.Route
-	integrations map[string]*driver.Integration
-	authorizers  map[string]*driver.Authorizer
-	routeResps   map[string]map[string]*driver.RouteResponse
-	intResps     map[string]map[string]*driver.IntegrationResponse
-	api          driver.API
-}
+// scratchFor returns a private Mock holding an empty copy of ad's API and the
+// account's VPC links, for building a replacement definition off to the side.
+func (m *Mock) scratchFor(ad *apiData) *Mock {
+	scratch := New(m.opts)
+	scratch.region = m.region
 
-func saveTree(ad *apiData) treeCopy {
-	return treeCopy{
-		routes: ad.routes, integrations: ad.integrations, authorizers: ad.authorizers,
-		routeResps: ad.routeResps, intResps: ad.integrationResps, api: copyAPI(&ad.api),
+	m.acctMu.RLock()
+	for id, rec := range m.vpcLinks {
+		cp := *rec
+		scratch.vpcLinks[id] = &cp
 	}
-}
+	m.acctMu.RUnlock()
 
-func restoreTree(ad *apiData, t *treeCopy) {
-	ad.routes, ad.integrations, ad.authorizers = t.routes, t.integrations, t.authorizers
-	ad.routeResps, ad.integrationResps, ad.api = t.routeResps, t.intResps, t.api
-}
+	ad.mu.RLock()
+	api := copyAPI(&ad.api)
+	ad.mu.RUnlock()
 
-func clearDefinition(ad *apiData) {
-	ad.routes = map[string]*driver.Route{}
-	ad.integrations = map[string]*driver.Integration{}
-	ad.authorizers = map[string]*driver.Authorizer{}
-	ad.routeResps = map[string]map[string]*driver.RouteResponse{}
-	ad.integrationResps = map[string]map[string]*driver.IntegrationResponse{}
+	scratch.apis.Set(api.APIID, newAPIData(&api))
+
+	return scratch
 }
 
 // applyDefinition creates the authorizers, integrations and routes of def on an
@@ -602,6 +576,15 @@ func (d *oasDef) integrationFrom(routeKey string, raw map[string]any) *driver.Cr
 		for k, v := range rp {
 			in.RequestParameters[k] = asString(v)
 		}
+	}
+
+	if sub := asString(raw["integrationSubtype"]); sub != "" {
+		if !integrationSubtypes[sub] || typ != driver.IntegrationAWSProxy {
+			d.warnings = append(d.warnings, "Integration subtype "+sub+" of "+routeKey+" is not supported for HTTP APIs")
+			return nil
+		}
+
+		in.IntegrationSubtype = sub
 	}
 
 	if tc, ok := raw["tlsConfig"].(map[string]any); ok {

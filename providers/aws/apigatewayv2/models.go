@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -13,6 +14,7 @@ import (
 )
 
 const (
+	kwItems                 = "items"
 	typeArray               = "array"
 	typeObject              = "object"
 	typeString              = "string"
@@ -117,8 +119,17 @@ func schemaErrors(schema string) []string {
 	return errs
 }
 
-// checkSchemaNode validates the keywords of one schema node and recurses into
-// its sub-schemas.
+// schemaMapKeywords hold an object of named sub-schemas; schemaListKeywords a
+// non-empty array of sub-schemas.
+//
+//nolint:gochecknoglobals // read-only keyword tables
+var (
+	schemaMapKeywords  = []string{"properties", "patternProperties", "definitions"}
+	schemaListKeywords = []string{"allOf", "anyOf", "oneOf"}
+)
+
+// checkSchemaNode validates the keywords of one draft 4 schema node and recurses
+// into its sub-schemas. Keywords it does not model are accepted untouched.
 func checkSchemaNode(node map[string]any, path string, depth int, errs *[]string) {
 	if depth > maxModelDepth {
 		*errs = append(*errs, path+": schema is nested too deeply")
@@ -128,29 +139,110 @@ func checkSchemaNode(node map[string]any, path string, depth int, errs *[]string
 	checkTypeKeyword(node, path, errs)
 	checkRequiredKeyword(node, path, errs)
 
-	if props, present := node["properties"]; present {
-		pm, ok := props.(map[string]any)
-		if !ok {
-			*errs = append(*errs, path+".properties: must be an object")
-		}
-
-		for _, name := range sortedKeys(pm) {
-			child, isObj := pm[name].(map[string]any)
-			if !isObj {
-				*errs = append(*errs, path+".properties."+name+": must be an object")
-				continue
-			}
-
-			checkSchemaNode(child, path+".properties."+name, depth+1, errs)
+	for _, kw := range schemaMapKeywords {
+		if v, present := node[kw]; present {
+			checkSchemaMap(v, path+"."+kw, depth, errs)
 		}
 	}
 
-	if items, present := node["items"]; present {
-		if child, ok := items.(map[string]any); ok {
-			checkSchemaNode(child, path+".items", depth+1, errs)
-		} else {
-			*errs = append(*errs, path+".items: must be an object")
+	for _, kw := range schemaListKeywords {
+		if v, present := node[kw]; present {
+			checkSchemaList(v, path+"."+kw, depth, errs)
 		}
+	}
+
+	if v, present := node["not"]; present {
+		checkSubSchema(v, path+".not", depth, errs)
+	}
+
+	for _, kw := range []string{kwItems, "additionalItems", "additionalProperties"} {
+		if v, present := node[kw]; present {
+			checkItemsLike(kw, v, path+"."+kw, depth, errs)
+		}
+	}
+
+	if v, present := node["dependencies"]; present {
+		checkDependencies(v, path+".dependencies", depth, errs)
+	}
+}
+
+// checkItemsLike accepts the forms of items, additionalItems and
+// additionalProperties: a schema, a tuple of schemas (items only) or a boolean
+// (additional* only).
+func checkItemsLike(kw string, v any, path string, depth int, errs *[]string) {
+	switch t := v.(type) {
+	case bool:
+		if kw == kwItems {
+			*errs = append(*errs, path+": must be a schema or an array of schemas")
+		}
+	case []any:
+		if kw != kwItems {
+			*errs = append(*errs, path+": must be a boolean or a schema")
+			return
+		}
+
+		checkSchemaList(t, path, depth, errs)
+	default:
+		checkSubSchema(v, path, depth, errs)
+	}
+}
+
+func checkSubSchema(v any, path string, depth int, errs *[]string) {
+	child, ok := v.(map[string]any)
+	if !ok {
+		*errs = append(*errs, path+": must be an object")
+		return
+	}
+
+	checkSchemaNode(child, path, depth+1, errs)
+}
+
+func checkSchemaMap(v any, path string, depth int, errs *[]string) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		*errs = append(*errs, path+": must be an object")
+		return
+	}
+
+	for _, name := range sortedKeys(m) {
+		checkSubSchema(m[name], path+"."+name, depth, errs)
+	}
+}
+
+func checkSchemaList(v any, path string, depth int, errs *[]string) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		*errs = append(*errs, path+": must be a non-empty array of schemas")
+		return
+	}
+
+	for i, e := range list {
+		checkSubSchema(e, path+"."+strconv.Itoa(i), depth, errs)
+	}
+}
+
+// checkDependencies validates dependencies: each value is a property-name array
+// (property dependency) or a schema (schema dependency).
+func checkDependencies(v any, path string, depth int, errs *[]string) {
+	m, ok := v.(map[string]any)
+	if !ok {
+		*errs = append(*errs, path+": must be an object")
+		return
+	}
+
+	for _, name := range sortedKeys(m) {
+		if list, isList := m[name].([]any); isList {
+			for _, e := range list {
+				if _, isStr := e.(string); !isStr {
+					*errs = append(*errs, path+"."+name+": must be an array of strings or a schema")
+					break
+				}
+			}
+
+			continue
+		}
+
+		checkSubSchema(m[name], path+"."+name, depth, errs)
 	}
 }
 

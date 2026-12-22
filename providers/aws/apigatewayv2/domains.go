@@ -475,32 +475,53 @@ func (m *Mock) DeleteAPIMapping(_ context.Context, domain, id string) error {
 	return nil
 }
 
-// HasDomain reports whether host is a registered custom domain.
-func (m *Mock) HasDomain(host string) bool {
+// hostOnly lowercases host and drops any port.
+func hostOnly(host string) string {
 	if h, _, err := net.SplitHostPort(host); err == nil {
 		host = h
 	}
 
+	return strings.ToLower(host)
+}
+
+// domainFor finds the registered domain serving host: the exact name, else the
+// wildcard (*.example.com) covering exactly one more label. acctMu must be held.
+func (m *Mock) domainFor(host string) (*domainRecord, bool) {
+	host = hostOnly(host)
+
+	if rec, ok := m.domains[host]; ok {
+		return rec, true
+	}
+
+	if _, parent, found := strings.Cut(host, "."); found {
+		rec, ok := m.domains["*."+parent]
+
+		return rec, ok
+	}
+
+	return nil, false
+}
+
+// HasDomain reports whether host is served by a registered custom domain, exact
+// or wildcard.
+func (m *Mock) HasDomain(host string) bool {
 	m.acctMu.RLock()
 	defer m.acctMu.RUnlock()
 
-	_, ok := m.domains[strings.ToLower(host)]
+	_, ok := m.domainFor(host)
 
 	return ok
 }
 
-// ResolveDomain maps a request to a custom domain to its API and stage. The
-// longest mapping key that prefixes the path wins, an empty key serves the whole
-// path, and rest is what is left after the key.
+// ResolveDomain maps a request to a custom domain to its API and stage. An
+// exact domain name wins over a wildcard one. The longest mapping key that
+// prefixes the path wins, an empty key serves the whole path, and rest is what
+// is left after the key.
 func (m *Mock) ResolveDomain(host, path string) (apiID, stage, rest string, ok bool) {
-	if h, _, err := net.SplitHostPort(host); err == nil {
-		host = h
-	}
-
 	m.acctMu.RLock()
 	defer m.acctMu.RUnlock()
 
-	rec, found := m.domains[strings.ToLower(host)]
+	rec, found := m.domainFor(host)
 	if !found {
 		return "", "", "", false
 	}

@@ -206,7 +206,7 @@ func (m *Mock) serve(ctx context.Context, in *driver.InvokeInput, t *target) *dr
 		return resp
 	}
 
-	if t.integration == nil || t.integration.IntegrationType != driver.IntegrationAWSProxy {
+	if t.integration == nil || t.integration.IntegrationType != driver.IntegrationAWSProxy || t.integration.IntegrationSubtype != "" {
 		return messageResponse(http.StatusInternalServerError, "Internal Server Error")
 	}
 

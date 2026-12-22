@@ -147,7 +147,7 @@ func (m *Mock) applyStageUpdate(st *driver.Stage, in *driver.UpdateStageInput) {
 	}
 
 	if in.AccessLogSettings != nil {
-		st.AccessLogSettings = copyAccessLog(in.AccessLogSettings)
+		st.AccessLogSettings = copyAccessLog(in.AccessLogSettings) // an empty object clears
 	}
 
 	st.LastUpdatedDate = m.now()

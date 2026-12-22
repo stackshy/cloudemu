@@ -194,6 +194,7 @@ type integrationRequest struct {
 	ConnectionID            string   `json:"connectionId"`
 	ContentHandlingStrategy string   `json:"contentHandlingStrategy"`
 	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      string   `json:"integrationSubtype"`
 }
 
 // tlsWire is the integration TLS configuration wire object.
@@ -236,6 +237,7 @@ type updateIntegrationRequest struct {
 	ConnectionID            *string  `json:"connectionId"`
 	ContentHandlingStrategy *string  `json:"contentHandlingStrategy"`
 	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      *string  `json:"integrationSubtype"`
 }
 
 // integrationResponse is the Integration wire object.
@@ -259,6 +261,7 @@ type integrationResponse struct {
 	ConnectionID            string   `json:"connectionId,omitempty"`
 	ContentHandlingStrategy string   `json:"contentHandlingStrategy,omitempty"`
 	TLSConfig               *tlsWire `json:"tlsConfig,omitempty"`
+	IntegrationSubtype      string   `json:"integrationSubtype,omitempty"`
 }
 
 func toIntegrationResponse(i *driver.Integration) integrationResponse {
@@ -275,7 +278,7 @@ func toIntegrationResponse(i *driver.Integration) integrationResponse {
 		PassthroughBehavior:         i.PassthroughBehavior,
 
 		ConnectionID: i.ConnectionID, ContentHandlingStrategy: i.ContentHandlingStrategy,
-		TLSConfig: tlsFromDriver(i.TLSConfig),
+		TLSConfig: tlsFromDriver(i.TLSConfig), IntegrationSubtype: i.IntegrationSubtype,
 	}
 }
 

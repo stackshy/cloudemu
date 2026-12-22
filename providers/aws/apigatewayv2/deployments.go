@@ -70,10 +70,6 @@ func (m *Mock) pointStage(st *driver.Stage, deploymentID string) {
 // routes or integrations change. An API with no routes cannot be deployed, so
 // its stages keep what they have. ad must be held for writing.
 func (m *Mock) autoDeploy(ad *apiData) {
-	if ad.holdDeploy {
-		return
-	}
-
 	for _, st := range ad.stages {
 		if st.AutoDeploy {
 			m.deployStage(ad, st)

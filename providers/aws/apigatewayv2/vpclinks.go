@@ -6,6 +6,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
 )
 
@@ -261,9 +262,14 @@ func (m *Mock) snapshotAccount() (links map[string]*vpcLinkRecord, domains map[s
 	return links, domains
 }
 
+// restoreAccount replaces the account-level state with the snapshot's.
 func (m *Mock) restoreAccount(links map[string]*vpcLinkRecord, domains map[string]*domainRecord) {
 	m.acctMu.Lock()
 	defer m.acctMu.Unlock()
+
+	m.vpcLinks = make(map[string]*vpcLinkRecord, len(links))
+	m.vpcSettle = settle.NewSet()
+	m.domains = make(map[string]*domainRecord, len(domains))
 
 	for id, rec := range links {
 		m.vpcLinks[id] = rec

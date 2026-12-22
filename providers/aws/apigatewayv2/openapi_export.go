@@ -306,6 +306,7 @@ func exportIntegration(ig *driver.Integration) map[string]any {
 	putString(out, "httpMethod", ig.IntegrationMethod)
 	putString(out, "uri", ig.IntegrationURI)
 	putString(out, "credentials", ig.CredentialsArn)
+	putString(out, "integrationSubtype", ig.IntegrationSubtype)
 
 	if ig.ConnectionType == driver.ConnectionVpcLink {
 		out["connectionType"] = driver.ConnectionVpcLink
