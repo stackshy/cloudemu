@@ -34,6 +34,10 @@ func (m *Mock) createEndpointGroup(in *driver.CreateEndpointGroupInput) (*driver
 		return nil, invalidArgument("EndpointGroupRegion is required")
 	}
 
+	if err := validateHealthCheck(in.HealthCheckIntervalSeconds, in.ThresholdCount); err != nil {
+		return nil, err
+	}
+
 	arn := endpointGroupARN(in.ListenerArn, idgen.UUID())
 
 	g := driver.EndpointGroup{
@@ -55,6 +59,21 @@ func (m *Mock) createEndpointGroup(in *driver.CreateEndpointGroupInput) (*driver
 	out := copyEndpointGroup(&g)
 
 	return &out, nil
+}
+
+// validateHealthCheck checks the health-check members the caller supplied.
+func validateHealthCheck(interval, threshold *int32) error {
+	if interval != nil && *interval != fastHealthCheckInterval && *interval != slowHealthCheckInterval {
+		return invalidArgument("HealthCheckIntervalSeconds must be %d or %d, got %d",
+			fastHealthCheckInterval, slowHealthCheckInterval, *interval)
+	}
+
+	if threshold != nil && (*threshold < minThresholdCount || *threshold > maxThresholdCount) {
+		return invalidArgument("ThresholdCount must be from %d to %d, got %d",
+			minThresholdCount, maxThresholdCount, *threshold)
+	}
+
+	return nil
 }
 
 // endpointDescriptionsFromConfig converts input endpoint configurations into the
@@ -161,6 +180,10 @@ func (m *Mock) UpdateEndpointGroup(
 	g, ok := m.endpointGroups.Get(in.EndpointGroupArn)
 	if !ok {
 		return nil, endpointGroupNotFound(in.EndpointGroupArn)
+	}
+
+	if err := validateHealthCheck(in.HealthCheckIntervalSeconds, in.ThresholdCount); err != nil {
+		return nil, err
 	}
 
 	if in.EndpointConfigurations != nil {
