@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -135,6 +134,9 @@ type Handler struct {
 	functionInvoker FunctionInvoker
 
 	ackCounter atomic.Uint64
+
+	// deadLetters are forwards queued under mu, published once it is released.
+	deadLetters []deadLetter
 
 	// now is the provider's clock when it has one.
 	now func() time.Time
@@ -281,7 +283,7 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 	}
 
 	now := h.now()
-	sweepExpired(sub, now)
+	h.sweepExpired(sub, now)
 
 	leased := leasedIndices(sub)
 	ackDeadline := effectiveAckDeadline(sub)
@@ -302,8 +304,9 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 			continue
 		}
 
-		// Unacked messages older than the retention duration are discarded.
-		if now.Sub(ts.at(idx).publishTime) > sub.retention() {
+		// Unacked messages neither the subscription nor the topic retains are
+		// discarded.
+		if !sub.holds(ts, now.Sub(ts.at(idx).publishTime)) {
 			sub.acked[idx] = true
 			continue
 		}
@@ -372,15 +375,14 @@ func (h *Handler) tryDeliver(
 		return receivedMessage{}, false
 	}
 
-	sub.deliveryAttempts[idx]++
-	attempts := sub.deliveryAttempts[idx]
-
-	// Once delivery attempts exceed the dead-letter policy's limit, forward the
-	// message to the dead-letter topic and stop redelivering it here.
-	if h.routeToDeadLetter(sub, idx, attempts) {
-		sub.acked[idx] = true
+	// The limit may already be spent if the dead letter policy was added or
+	// tightened after those deliveries.
+	if h.deadLetterSpent(sub, idx) {
 		return receivedMessage{}, false
 	}
+
+	sub.deliveryAttempts[idx]++
+	attempts := sub.deliveryAttempts[idx]
 
 	ackID := fmt.Sprintf("ack-%d", h.ackCounter.Add(1))
 	sub.outstanding[ackID] = &lease{msgIdx: idx, deadline: now.Add(time.Duration(ackDeadline) * time.Second)}
@@ -410,50 +412,6 @@ func effectiveAckDeadline(sub *subState) int {
 	return sub.cfg.AckDeadlineSeconds
 }
 
-// routeToDeadLetter forwards message idx to the subscription's dead-letter topic
-// when its delivery attempts have exceeded the configured limit, returning true
-// when the message was dead-lettered (and must not be delivered on the source).
-// The forwarded copy carries the CloudPubSubDeadLetterSource* attributes.
-// The caller holds h.mu.
-func (h *Handler) routeToDeadLetter(sub *subState, idx, attempts int) bool {
-	dlqRef, maxAttempts, ok := parseDeadLetter(sub.cfg.DeadLetterPolicy)
-	if !ok || attempts <= maxAttempts {
-		return false
-	}
-
-	src, ok := h.topics[sub.topic]
-	if !ok || idx < src.base || idx >= src.end() {
-		return false
-	}
-
-	msg := *src.at(idx)
-	subProject, _, _ := projectctx.Split(sub.topic)
-
-	if p := projectctx.FromPath(sub.cfg.Name); p != "" {
-		subProject = p
-	}
-
-	attrs := make(map[string]string, len(msg.attributes))
-	for k, v := range msg.attributes {
-		attrs[k] = v
-	}
-
-	attrs["CloudPubSubDeadLetterSourceDeliveryCount"] = strconv.Itoa(attempts - 1)
-	attrs["CloudPubSubDeadLetterSourceSubscription"] = shortName(sub.cfg.Name)
-	attrs["CloudPubSubDeadLetterSourceSubscriptionProject"] = subProject
-	attrs["CloudPubSubDeadLetterSourceTopicPublishTime"] = msg.publishTime.Format(time.RFC3339Nano)
-
-	dlqKey := h.refKeyIn(subProject, dlqRef)
-	h.appendMessageLocked(dlqKey, &storedMessage{
-		body:        msg.body,
-		attributes:  attrs,
-		orderingKey: msg.orderingKey,
-		publishTime: h.now(),
-	})
-
-	return true
-}
-
 // parseDeadLetter extracts the dead-letter topic reference and effective
 // max-delivery-attempts from a subscription's deadLetterPolicy raw JSON.
 func parseDeadLetter(raw json.RawMessage) (topicRef string, maxAttempts int, ok bool) {
@@ -474,13 +432,14 @@ func parseDeadLetter(raw json.RawMessage) (topicRef string, maxAttempts int, ok 
 	return p.DeadLetterTopic, maxAttempts, true
 }
 
-// sweepExpired drops leases whose deadline has passed, making those messages
-// deliverable again after any retry backoff. The caller holds h.mu.
-func sweepExpired(sub *subState, now time.Time) {
+// sweepExpired drops leases whose deadline has passed: the message is dead
+// lettered when its attempts are spent, and otherwise redelivered after any
+// retry backoff. The caller holds h.mu.
+func (h *Handler) sweepExpired(sub *subState, now time.Time) {
 	for id, l := range sub.outstanding {
 		if now.After(l.deadline) {
 			delete(sub.outstanding, id)
-			sub.backoff(l.msgIdx, l.deadline)
+			h.deliveryFailed(sub, l.msgIdx, l.deadline)
 		}
 	}
 }

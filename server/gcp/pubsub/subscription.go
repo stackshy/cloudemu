@@ -414,6 +414,8 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 
+	h.expireDeadLetters(r.Context())
+
 	h.mu.Lock()
 
 	sub, err := h.resolveSubForPull(r, name)
@@ -436,6 +438,8 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 	h.pruneLocked(sub.topic)
 	msgs := h.deliver(sub, req.MaxMessages)
 	h.mu.Unlock()
+
+	h.flushDeadLetters(r.Context())
 
 	writeJSON(w, http.StatusOK, pullResponse{ReceivedMessages: msgs})
 }

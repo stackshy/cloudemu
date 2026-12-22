@@ -381,15 +381,13 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 	// push auto-ack) and wire shape (for push / function delivery).
 	topicKey := h.key(r, name)
 
-	h.mu.Lock()
-	ts := h.topicLog(topicKey)
-
-	if err := h.checkSchemaLocked(project, ts, req.Messages); err != nil {
-		h.mu.Unlock()
+	if err := h.checkSchema(project, topicKey, req.Messages); err != nil {
 		writeErr(w, err)
-
 		return
 	}
+
+	h.mu.Lock()
+	ts := h.topicLog(topicKey)
 
 	for i := range req.Messages {
 		sm := storedMessage{
@@ -415,23 +413,26 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 }
 
 // PublishMessage publishes one message to a topic programmatically, mirroring
-// the publish() HTTP path: the message is appended to the topic log (so pull
-// subscriptions receive it) and fanned out to push endpoints and event-
-// triggered functions. It backs cross-service publishers (e.g. a Cloud
-// Monitoring pubsub notification channel) that publish without an HTTP request.
-// Best-effort: it returns the assigned message id and never fails the caller.
+// the publish() HTTP path: the message is appended to the topic log and fanned
+// out to push endpoints and event-triggered functions. It backs cross-service
+// publishers (e.g. a Cloud Monitoring pubsub notification channel) that publish
+// without an HTTP request. Best-effort: it returns the assigned message id and
+// never fails the caller.
 func (h *Handler) PublishMessage(
 	ctx context.Context, project, topic string, data []byte, attributes map[string]string,
 ) string {
-	publishTime := h.now()
-	sm := storedMessage{body: string(data), attributes: attributes, publishTime: publishTime}
+	return h.publishStored(ctx, project, topic, &storedMessage{body: string(data), attributes: attributes})
+}
 
+// publishStored stamps and records one message, then delivers it.
+func (h *Handler) publishStored(ctx context.Context, project, topic string, sm *storedMessage) string {
+	sm.publishTime = h.now()
 	topicKey := h.keyFor(project, topic)
 
 	h.mu.Lock()
 	ts := h.topicLog(topicKey)
-	id := h.appendMessageLocked(topicKey, &sm)
-	delivery := []publishedMessage{{idx: ts.end() - 1, msg: buildPubsubMessage(id, &sm)}}
+	id := h.appendMessageLocked(topicKey, sm)
+	delivery := []publishedMessage{{idx: ts.end() - 1, msg: buildPubsubMessage(id, sm)}}
 	pushSubs := h.pushSubscribersLocked(topicKey)
 	h.pruneLocked(topicKey)
 	h.mu.Unlock()

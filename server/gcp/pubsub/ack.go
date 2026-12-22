@@ -28,6 +28,7 @@ func (h *Handler) acknowledge(w http.ResponseWriter, r *http.Request, name strin
 
 	h.withLeases(w, r, name, req.AckIDs, func(sub *subState, id string, l *lease) {
 		sub.acked[l.msgIdx] = true
+		delete(sub.deliveryAttempts, l.msgIdx)
 		delete(sub.notBefore, l.msgIdx)
 		delete(sub.outstanding, id)
 	})
@@ -56,7 +57,7 @@ func (h *Handler) modifyAckDeadline(w http.ResponseWriter, r *http.Request, name
 		// or after the retry policy backoff.
 		if req.AckDeadlineSeconds == 0 {
 			delete(sub.outstanding, id)
-			sub.backoff(l.msgIdx, now)
+			h.deliveryFailed(sub, l.msgIdx, now)
 
 			return
 		}
@@ -106,6 +107,8 @@ func (h *Handler) withLeases(
 	exactlyOnce := sub.cfg.EnableExactlyOnceDelivery
 	h.pruneLocked(sub.topic)
 	h.mu.Unlock()
+
+	h.flushDeadLetters(r.Context())
 
 	if exactlyOnce && len(invalid) > 0 {
 		writeAckError(w, invalid)

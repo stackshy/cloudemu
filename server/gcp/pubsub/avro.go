@@ -32,6 +32,12 @@ const (
 	// maxAvroItems bounds block counts of zero-width items.
 	maxAvroItems = 1 << 20
 
+	// Decoding visits are budgeted per message: nested records of zero-width
+	// types grow exponentially without consuming input.
+	minAvroWork     = 1 << 14
+	avroWorkPerByte = 4
+	maxAvroWork     = 1 << 22
+
 	floatBytes  = 4
 	doubleBytes = 8
 )
@@ -53,7 +59,10 @@ type avroField struct {
 	typ  *avroType
 }
 
-type avroParser struct{ named map[string]*avroType }
+type avroParser struct {
+	named     map[string]*avroType
+	namespace string // of the enclosing named type
+}
 
 func parseAvro(def string) (*avroType, error) {
 	var v any
@@ -97,11 +106,24 @@ func (p *avroParser) ref(name string) (*avroType, error) {
 		return &avroType{kind: name}, nil
 	}
 
-	if t, ok := p.named[name[strings.LastIndex(name, ".")+1:]]; ok {
+	if t, ok := p.named[fullName(p.namespace, name)]; ok {
+		return t, nil
+	}
+
+	if t, ok := p.named[name]; ok {
 		return t, nil
 	}
 
 	return nil, errAvroSchema
+}
+
+// fullName qualifies an undotted name with a namespace.
+func fullName(namespace, name string) string {
+	if namespace == "" || strings.Contains(name, ".") {
+		return name
+	}
+
+	return namespace + "." + name
 }
 
 func (p *avroParser) parseUnion(branches []any, depth int) (*avroType, error) {
@@ -156,8 +178,18 @@ func (p *avroParser) parseNamed(kind string, o map[string]any, depth int) (*avro
 		return nil, errAvroSchema
 	}
 
-	t := &avroType{kind: kind, name: name[strings.LastIndex(name, ".")+1:]}
+	namespace, ok := o["namespace"].(string)
+	if !ok {
+		namespace = p.namespace
+	}
+
+	t := &avroType{kind: kind, name: fullName(namespace, name)}
 	p.named[t.name] = t
+
+	outer := p.namespace
+	p.namespace = t.name[:max(strings.LastIndex(t.name, "."), 0)]
+
+	defer func() { p.namespace = outer }()
 
 	switch kind {
 	case avroEnum:
@@ -376,12 +408,15 @@ func (t *avroType) jsonUnion(v any, depth int) bool {
 
 // matchBinary reports whether data is exactly the Avro binary encoding of t.
 func (t *avroType) matchBinary(data []byte) bool {
-	r := &avroReader{data: data}
+	r := &avroReader{data: data, work: min(minAvroWork+avroWorkPerByte*len(data), maxAvroWork)}
 
 	return t.binaryValue(r, 0) && len(r.data) == 0
 }
 
-type avroReader struct{ data []byte }
+type avroReader struct {
+	data []byte
+	work int // values it may still decode
+}
 
 func (r *avroReader) long() (int64, bool) {
 	v, n := binary.Varint(r.data)
@@ -405,19 +440,14 @@ func (r *avroReader) skip(n int64) bool {
 }
 
 func (t *avroType) binaryValue(r *avroReader, depth int) bool {
-	if depth > maxAvroDepth {
+	r.work--
+	if depth > maxAvroDepth || r.work < 0 {
 		return false
 	}
 
 	switch t.kind {
 	case avroRecord:
-		for _, f := range t.fields {
-			if !f.typ.binaryValue(r, depth+1) {
-				return false
-			}
-		}
-
-		return true
+		return t.binaryRecord(r, depth)
 	case avroArray, avroMap:
 		return t.binaryBlocks(r, depth)
 	case avroUnion:
@@ -427,6 +457,16 @@ func (t *avroType) binaryValue(r *avroReader, depth int) bool {
 	}
 
 	return t.binaryScalar(r)
+}
+
+func (t *avroType) binaryRecord(r *avroReader, depth int) bool {
+	for _, f := range t.fields {
+		if !f.typ.binaryValue(r, depth+1) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func (t *avroType) binaryScalar(r *avroReader) bool {

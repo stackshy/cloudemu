@@ -136,6 +136,11 @@ func TestPublishAndPull(t *testing.T) {
 		t.Fatalf("create topic: %d", r.StatusCode)
 	}
 
+	sub := doRequest(t, srv, http.MethodPut, subURL("loop"), `{"topic":"projects/`+project+`/topics/loop"}`)
+	if sub.StatusCode != http.StatusOK {
+		t.Fatalf("create subscription: %d", sub.StatusCode)
+	}
+
 	pubBody := `{"messages":[{"data":"` +
 		base64.StdEncoding.EncodeToString([]byte("hello")) + `"}]}`
 

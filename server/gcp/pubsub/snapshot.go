@@ -221,6 +221,8 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 
 	sub.outstanding = make(map[string]*lease)
 	sub.notBefore = make(map[int]time.Time)
+	// A seek restarts delivery attempt counting.
+	sub.deliveryAttempts = make(map[int]int)
 
 	return http.StatusOK, "", ""
 }

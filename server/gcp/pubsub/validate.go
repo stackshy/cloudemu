@@ -63,7 +63,7 @@ func validatePublish(msgs []pubsubMessage) string {
 	total := 0
 
 	for i := range msgs {
-		total += decodedSize(msgs[i].Data)
+		total += messageSize(&msgs[i])
 		if total > maxPublishBytes {
 			return "Request payload size exceeds the limit: 10485760 bytes."
 		}
@@ -84,11 +84,18 @@ func validatePublish(msgs []pubsubMessage) string {
 	return ""
 }
 
-// decodedSize is the byte length of padded base64 data.
-func decodedSize(data string) int {
-	n := base64.StdEncoding.DecodedLen(len(data))
+// messageSize is what a message counts against the publish request size limit:
+// its data, attributes and ordering key.
+func messageSize(m *pubsubMessage) int {
+	n := base64.StdEncoding.DecodedLen(len(m.Data))
+	n -= len(m.Data) - len(strings.TrimRight(m.Data, "="))
+	n += len(m.OrderingKey)
 
-	return n - (len(data) - len(strings.TrimRight(data, "=")))
+	for k, v := range m.Attributes {
+		n += len(k) + len(v)
+	}
+
+	return n
 }
 
 // deliveryConfigCount counts how many of the mutually exclusive delivery

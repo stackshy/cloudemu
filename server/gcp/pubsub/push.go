@@ -161,31 +161,11 @@ func pushEndpoint(raw json.RawMessage) string {
 	return pc.PushEndpoint
 }
 
-// PublishToTopic records one message on a topic's log and runs the same
-// cross-service fan-out (push subscriptions + event-triggered Cloud Functions)
-// as the REST publish path. It is the in-process entrypoint other producers,
-// notably GCS object-change notifications, use to emit into Pub/Sub. It is
-// best-effort: a topic that was never created still records the message so a
-// later pull sees it, and a nil data payload is delivered as an empty body.
+// PublishToTopic is PublishMessage for producers that do not need the id,
+// notably GCS object-change notifications. A nil data payload is delivered as
+// an empty body.
 func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string, data []byte, attributes map[string]string) {
-	publishTime := h.now()
-
-	topicKey := h.keyFor(project, topicShort)
-
-	h.mu.Lock()
-	sm := storedMessage{
-		body:        string(data),
-		attributes:  attributes,
-		publishTime: publishTime,
-	}
-	id := h.appendMessageLocked(topicKey, &sm)
-	ts := h.topicLog(topicKey)
-	msg := publishedMessage{idx: ts.end() - 1, msg: buildPubsubMessage(id, &sm)}
-	pushSubs := h.pushSubscribersLocked(topicKey)
-	h.pruneLocked(topicKey)
-	h.mu.Unlock()
-
-	h.dispatchPublished(ctx, project, topicShort, []publishedMessage{msg}, pushSubs)
+	h.PublishMessage(ctx, project, topicShort, data, attributes)
 }
 
 // dispatchPublished performs the cross-service delivery a publish triggers,
@@ -250,7 +230,8 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 
 	h.mu.Lock()
 	for _, a := range acks {
-		if sub, ok := h.subs[a.sub]; ok {
+		// The message may have been pruned while it was being delivered.
+		if sub, ok := h.subs[a.sub]; ok && h.topics[sub.topic] != nil && a.idx >= h.topics[sub.topic].base {
 			sub.acked[a.idx] = true
 		}
 	}

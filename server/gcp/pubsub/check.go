@@ -76,8 +76,18 @@ func (h *Handler) checkSchemaSettings(project string, raw json.RawMessage) error
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	if _, exists := h.schemas[h.refKeyIn(project, s.Schema)]; !exists {
+	st, exists := h.schemas[h.refKeyIn(project, s.Schema)]
+	if !exists {
 		return cerrors.Newf(cerrors.NotFound, "Schema not found: %s", s.Schema)
+	}
+
+	first, last, ok := revisionRange(st, &s)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "Schema revision not found for %s", s.Schema)
+	}
+
+	if first > last {
+		return invalidArg("schemaSettings.firstRevisionId must not be newer than lastRevisionId")
 	}
 
 	return nil
@@ -103,26 +113,12 @@ func (h *Handler) markSchemaDeletedLocked(project, name string) {
 	}
 }
 
-// checkSchemaLocked rejects messages that do not conform to the topic's Avro
-// schema. Protocol buffer schemas are not checked. The caller holds h.mu.
-func (h *Handler) checkSchemaLocked(project string, ts *topicState, msgs []pubsubMessage) error {
-	s, ok := parseSchemaSettings(ts.schemaSettings)
-	if !ok {
-		return nil
-	}
-
-	if s.Schema == deletedSchemaName {
-		return cerrors.New(cerrors.FailedPrecondition, "the topic's schema has been deleted")
-	}
-
-	st, ok := h.schemas[h.refKeyIn(project, s.Schema)]
-	if !ok {
-		return nil
-	}
-
-	accepted := acceptedRevisions(st, &s)
-	if len(accepted) == 0 {
-		return nil
+// checkSchema rejects messages that do not conform to the topic's Avro schema.
+// Protocol buffer schemas are not checked. Decoding runs outside h.mu.
+func (h *Handler) checkSchema(project, topicKey string, msgs []pubsubMessage) error {
+	s, accepted, err := h.topicSchema(project, topicKey)
+	if err != nil || len(accepted) == 0 {
+		return err
 	}
 
 	for i := range msgs {
@@ -135,24 +131,69 @@ func (h *Handler) checkSchemaLocked(project string, ts *topicState, msgs []pubsu
 	return nil
 }
 
-// acceptedRevisions parses the Avro revisions in the topic's allowed range.
-func acceptedRevisions(st *schemaState, s *schemaSettingsJSON) []*avroType {
-	var out []*avroType
+// topicSchema resolves the topic's schema settings to the Avro types a message
+// may match.
+func (h *Handler) topicSchema(project, topicKey string) (s schemaSettingsJSON, accepted []*avroType, err error) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
 
-	in := s.FirstRevisionID == ""
+	ts, ok := h.topics[topicKey]
+	if !ok {
+		return s, nil, nil
+	}
+
+	s, ok = parseSchemaSettings(ts.schemaSettings)
+	if !ok {
+		return s, nil, nil
+	}
+
+	if s.Schema == deletedSchemaName {
+		return s, nil, cerrors.New(cerrors.FailedPrecondition, "the topic's schema has been deleted")
+	}
+
+	st, ok := h.schemas[h.refKeyIn(project, s.Schema)]
+	if !ok {
+		return s, nil, nil
+	}
+
+	first, last, ok := revisionRange(st, &s)
+	if !ok {
+		return s, nil, cerrors.New(cerrors.FailedPrecondition, "a schema revision the topic is pinned to has been deleted")
+	}
+
+	return s, acceptedRevisions(st.revisions[first : last+1]), nil
+}
+
+// revisionRange returns the indices of the topic's first and last allowed
+// revisions, with ok false when a named revision does not exist.
+func revisionRange(st *schemaState, s *schemaSettingsJSON) (first, last int, ok bool) {
+	first, last = 0, len(st.revisions)-1
+	foundFirst, foundLast := s.FirstRevisionID == "", s.LastRevisionID == ""
 
 	for i := range st.revisions {
-		rev := &st.revisions[i]
-		in = in || rev.id == s.FirstRevisionID
-
-		if in && strings.EqualFold(rev.typ, schemaTypeAvro) {
-			if t, err := parseAvro(rev.definition); err == nil {
-				out = append(out, t)
-			}
+		if st.revisions[i].id == s.FirstRevisionID {
+			first, foundFirst = i, true
 		}
 
-		if rev.id == s.LastRevisionID {
-			break
+		if st.revisions[i].id == s.LastRevisionID {
+			last, foundLast = i, true
+		}
+	}
+
+	return first, last, foundFirst && foundLast
+}
+
+// acceptedRevisions parses the Avro revisions.
+func acceptedRevisions(revs []schemaRevision) []*avroType {
+	var out []*avroType
+
+	for i := range revs {
+		if !strings.EqualFold(revs[i].typ, schemaTypeAvro) {
+			continue
+		}
+
+		if t, err := parseAvro(revs[i].definition); err == nil {
+			out = append(out, t)
 		}
 	}
 
