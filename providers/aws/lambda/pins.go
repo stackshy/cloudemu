@@ -13,8 +13,8 @@ import (
 const maxPinAttempts = 8
 
 // deployPins counts the invocations running on each engine deployment, keyed by
-// engine key, so a code update can wait for them before it removes a
-// deployment it retired.
+// engine key, so a deployment a code update retired is removed only
+// after they finished.
 type deployPins struct {
 	mu    sync.Mutex
 	idle  *sync.Cond
@@ -48,6 +48,14 @@ func (p *deployPins) unpin(key string) {
 	}
 }
 
+// busy reports whether an invocation is running on key.
+func (p *deployPins) busy(key string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	return p.count[key] > 0
+}
+
 // wait blocks until no invocation is running on key.
 func (p *deployPins) wait(key string) {
 	p.mu.Lock()
@@ -74,8 +82,8 @@ func (fd *funcData) servesEngineKey(key string) bool {
 // fd is an unlocked copy, so a code update may have retired its deployment
 // since it was taken. The function is re-read after pinning: if the stored
 // function no longer serves the key, fd is refreshed (keeping executedVersion)
-// and the pin is retried. A code update removes a retired deployment only after
-// it stored the function without it and pins.wait returned, so a pin that
+// and the pin is retried. A retired deployment is removed only after the
+// function was stored without it and no invocation pins it (see drain.go), so a pin that
 // passes this check holds a deployment that stays until the invocation ends.
 func (m *Mock) pinDeployment(ctx context.Context, fd *funcData, executedVersion string) (string, error) {
 	name := fd.info.Name

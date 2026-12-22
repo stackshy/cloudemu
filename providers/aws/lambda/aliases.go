@@ -25,10 +25,10 @@ func (m *Mock) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver
 	}
 
 	if !m.versionExists(&fd, cfg.FunctionVersion) {
-		return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
+		return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
 	}
 
-	if err := m.validateRoutingConfig(&fd, cfg.FunctionVersion, cfg.RoutingConfig); err != nil {
+	if err := m.validateRoutingConfig(ctx, &fd, cfg.FunctionVersion, cfg.RoutingConfig); err != nil {
 		return nil, err
 	}
 
@@ -83,7 +83,7 @@ func (m *Mock) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver
 
 	if cfg.FunctionVersion != "" {
 		if !m.versionExists(&fd, cfg.FunctionVersion) {
-			return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
+			return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
 		}
 
 		effectiveVersion = cfg.FunctionVersion
@@ -92,7 +92,7 @@ func (m *Mock) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver
 	if cfg.RoutingConfig != nil {
 		// Validate the routing config against the prospective FunctionVersion,
 		// which is the effective primary target for this alias.
-		if err := m.validateRoutingConfig(&fd, effectiveVersion, cfg.RoutingConfig); err != nil {
+		if err := m.validateRoutingConfig(ctx, &fd, effectiveVersion, cfg.RoutingConfig); err != nil {
 			return nil, err
 		}
 	}
@@ -234,7 +234,9 @@ func copyRoutingConfig(rc *driver.AliasRoutingConfig) *driver.AliasRoutingConfig
 // [0.0, 1.0], and the additional weights must sum to at most 1.0
 // (InvalidParameterValueException). effectiveVersion is the alias's own
 // FunctionVersion after the operation. An empty weights map is a no-op.
-func (m *Mock) validateRoutingConfig(fd *funcData, effectiveVersion string, rc *driver.AliasRoutingConfig) error {
+func (m *Mock) validateRoutingConfig(
+	ctx context.Context, fd *funcData, effectiveVersion string, rc *driver.AliasRoutingConfig,
+) error {
 	if rc == nil || len(rc.AdditionalVersionWeights) == 0 {
 		return nil
 	}
@@ -256,7 +258,7 @@ func (m *Mock) validateRoutingConfig(fd *funcData, effectiveVersion string, rc *
 		}
 
 		if !m.versionExists(fd, version) {
-			return cerrors.Newf(cerrors.NotFound, "version %s not found", version)
+			return m.errFunctionNotFound(ctx, fd.info.Name, version)
 		}
 
 		if weight < driver.MinVersionWeight || weight > driver.MaxVersionWeight {

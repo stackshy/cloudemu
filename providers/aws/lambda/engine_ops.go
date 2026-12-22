@@ -2,6 +2,7 @@ package lambda
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -21,6 +22,10 @@ import (
 // with ResourceConflictException, as real Lambda does while LastUpdateStatus
 // is InProgress. DeleteFunction is allowed and wins: the update's finalize
 // finds the entry gone and removes its deployment.
+//
+// The reservation of a code update ends when its result is applied, in the same
+// critical section. Removing the deployments the update retired comes after
+// that and needs no reservation (see drain.go).
 
 // reserve marks name as having an engine call in flight and returns the
 // reservation's token. Callers hold m.mu.
@@ -45,20 +50,13 @@ func (m *Mock) release(name string, token uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.engineOps[name] == token {
-		delete(m.engineOps, name)
-	}
+	m.releaseLocked(name, token)
 }
 
-// removeDeployments tears down the engine deployments under keys on a cleanup
-// path, where the caller has nothing better to do with a failure. The function
-// no longer serves any of keys, so no new invocation pins them; each is removed
-// once the invocations already running on it finish. Callers hold the
-// function's engine reservation, not m.mu.
-func (m *Mock) removeDeployments(ctx context.Context, keys []string) {
-	for _, key := range keys {
-		m.pins.wait(key)
-		_ = funcengine.Remove(ctx, m.opts.FunctionEngine, key)
+// releaseLocked is release for a caller that holds m.mu.
+func (m *Mock) releaseLocked(name string, token uint64) {
+	if m.engineOps[name] == token {
+		delete(m.engineOps, name)
 	}
 }
 
@@ -71,7 +69,9 @@ func updateInProgress(arn string) error {
 
 // deployNewFunction reserves cfg.Name, deploys it to the engine unlocked and
 // stores the new function. If a Restore put an entry under the name while
-// the deploy ran, that entry is kept and the deployment is removed.
+// the deploy ran, that entry is kept and the deployment is removed. The engine
+// key is the function name, or a fresh key while a deployment an earlier
+// function of that name left under it is still being removed.
 //
 //nolint:gocritic // hugeParam: info is copied into the entry.
 func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig, info driver.FunctionInfo) (*driver.FunctionInfo, error) {
@@ -83,29 +83,42 @@ func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig
 	}
 
 	token := m.reserve(cfg.Name)
+	deploy := *cfg
+
+	if m.isDraining(cfg.Name) {
+		deploy.Name = freshEngineKey(cfg.Name)
+	}
+
 	m.mu.Unlock()
 
 	defer m.release(cfg.Name, token)
 
-	backed, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, cfg)
+	backed, err := funcengine.Deploy(ctx, m.opts.FunctionEngine, &deploy)
 	if err != nil {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", cfg.Name, err)
 	}
 
 	m.mu.Lock()
 
+	var stale []string
+
 	_, appeared := m.funcs.Get(cfg.Name)
 	if !appeared {
-		m.funcs.Set(cfg.Name, m.newFuncData(info, backed))
+		fd := m.newFuncData(info, backed)
+		if backed {
+			fd.engineName = engineNameFor(cfg.Name, deploy.Name)
+		}
+
+		m.funcs.Set(cfg.Name, fd)
 		m.beginCreateSettle(cfg.Name)
+	} else if backed {
+		stale = m.beginDrain(cfg.Name, []string{deploy.Name})
 	}
 
 	m.mu.Unlock()
 
 	if appeared {
-		if backed {
-			m.removeDeployments(ctx, []string{cfg.Name})
-		}
+		m.drainDeployments(ctx, stale)
 
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
@@ -120,7 +133,8 @@ func (m *Mock) deployNewFunction(ctx context.Context, cfg *driver.FunctionConfig
 // down its engine deployment outside m.mu with the name still reserved, so a
 // CreateFunction of the same name cannot deploy while the old one is removed.
 // During an in-flight code update the delete wins and the update's finalize
-// removes the deployment instead.
+// removes the deployment instead. A deployment that fails to be removed does not
+// stop the others from being removed.
 func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
 	m.mu.Lock()
 
@@ -145,10 +159,14 @@ func (m *Mock) DeleteFunction(ctx context.Context, name string) error {
 
 	// Besides the live deployment, a function updated under AsyncSettle may
 	// hold its prior revision's and retired deployments.
+	var errs []error
+
 	for _, key := range fd.engineKeys() {
-		if err := funcengine.Remove(ctx, m.opts.FunctionEngine, key); err != nil {
-			return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
-		}
+		errs = append(errs, funcengine.Remove(ctx, m.opts.FunctionEngine, key))
+	}
+
+	if err := errors.Join(errs...); err != nil {
+		return cerrors.Newf(cerrors.Internal, "remove function %s: %v", name, err)
 	}
 
 	return nil
@@ -179,17 +197,19 @@ func (m *Mock) UpdateFunction(ctx context.Context, name string, cfg driver.Funct
 
 	info, stale, err := m.finalizeCodeUpdate(ctx, name, cfg, plan, backed, err)
 
-	// The reservation is still held, so no other engine call for name runs
-	// while the deployments that no longer serve anything are removed.
-	m.removeDeployments(ctx, stale)
+	m.drainDeployments(ctx, stale)
 
 	return info, err
 }
 
 // finalizeCodeUpdate applies a code update's deploy result to the function as
-// it is now, under m.mu. It returns the updated function and the engine keys
-// to remove once m.mu is released: the deployments the function retired, or,
-// when DeleteFunction ran during the deploy, every deployment the deleted
+// it is now, under m.mu, and ends the update's reservation in the same critical
+// section: a DeleteFunction then either runs before it and leaves the engine
+// cleanup to this call, or runs after it and removes the deployments itself.
+//
+// It returns the updated function and the engine keys to pass to
+// drainDeployments once m.mu is released: the deployments the function retired,
+// or, when DeleteFunction ran during the deploy, every deployment the deleted
 // function held plus the new one.
 //
 //nolint:gocritic // hugeParam: cfg is the by-value driver config.
@@ -198,6 +218,7 @@ func (m *Mock) finalizeCodeUpdate(
 ) (*driver.FunctionInfo, []string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	defer m.releaseLocked(name, plan.token)
 
 	if _, ok := m.funcs.Get(name); !ok {
 		// DeleteFunction ran during the deploy and left the engine cleanup
@@ -207,7 +228,7 @@ func (m *Mock) finalizeCodeUpdate(
 			stale = append(slices.Clone(stale), plan.key)
 		}
 
-		return nil, stale, m.errFunctionNotFound(ctx, name, "")
+		return nil, m.beginDrain(name, stale), m.errFunctionNotFound(ctx, name, "")
 	}
 
 	if deployErr != nil {
@@ -218,7 +239,7 @@ func (m *Mock) finalizeCodeUpdate(
 			partial = []string{plan.key}
 		}
 
-		return nil, partial, cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, deployErr)
+		return nil, m.beginDrain(name, partial), cerrors.Newf(cerrors.InvalidArgument, "deploy function %s: %v", name, deployErr)
 	}
 
 	info, err := m.commitUpdate(ctx, name, cfg, &codeDeploy{backed: backed, key: plan.key})
@@ -226,12 +247,11 @@ func (m *Mock) finalizeCodeUpdate(
 		return nil, nil, err
 	}
 
-	return info, m.takeRetired(name), nil
+	return info, m.beginDrain(name, m.takeRetired(name)), nil
 }
 
 // takeRetired clears and returns function name's retired engine keys, which the
-// caller removes while it holds the function's engine reservation. Callers
-// hold m.mu.
+// caller hands to beginDrain. Callers hold m.mu.
 func (m *Mock) takeRetired(name string) []string {
 	fd, ok := m.funcs.Get(name)
 	if !ok || len(fd.retired) == 0 {

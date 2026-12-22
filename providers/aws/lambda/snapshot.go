@@ -52,8 +52,8 @@ type funcSnapshot struct {
 
 	// RetiredEngineNames are engine keys the function still holds a deployment
 	// under but no longer serves (see funcData.retired). The prior revision's
-	// key is folded in, since the prior revision itself is not persisted. They
-	// are removed at the next code update or on delete.
+	// key and those still draining are folded in, since neither is persisted.
+	// They are removed at the next code update or on delete.
 	RetiredEngineNames []string `json:"retiredEngineNames,omitempty"`
 
 	// URLConfigs is the Function URL config per qualifier (see funcData.urlConfigs).
@@ -128,7 +128,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 				continue
 			}
 
-			snap.Funcs[name] = snapshotFunc(&fd)
+			snap.Funcs[name] = snapshotFunc(&fd, m.drainingKeys(name))
 		}
 	}
 
@@ -187,14 +187,14 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 	return out
 }
 
-func snapshotFunc(fd *funcData) *funcSnapshot {
+func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
 	fs := &funcSnapshot{
 		Info: fd.info, EngineBacked: fd.engineBacked, EngineName: fd.engineName, NextVersion: fd.nextVersion,
 		Concurrency: fd.concurrency, Policies: fd.policies, URLConfigs: fd.urlConfigs,
 		AWSConfig: fd.awsConfig, EventInvokeConfigs: fd.eventInvokeConfigs,
 		ProvisionedConcurrencyConfigs: fd.provisionedConcurrencyConfigs,
 		CodeSigningConfigARN:          fd.codeSigningConfigARN,
-		RetiredEngineNames:            fd.retiredWithPrior(),
+		RetiredEngineNames:            fd.retiredForSnapshot(draining),
 	}
 
 	for _, v := range fd.versions {

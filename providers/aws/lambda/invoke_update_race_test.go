@@ -82,7 +82,10 @@ func TestConcurrentInvokeDuringCodeUpdatesNeverHitsRemovedDeployment(t *testing.
 		t.Fatalf("%d invocations failed during code updates; first: %v", n, firstErr.Load())
 	}
 
-	// Only the live deployment and the prior revision's remain.
+	// Once the background removals finish, only the live deployment and the
+	// prior revision's remain.
+	waitDrained(t, m)
+
 	if keys := eng.keys(); len(keys) > 2 {
 		t.Errorf("engine holds %d deployments after the updates, want at most 2: %v", len(keys), keys)
 	}
@@ -107,83 +110,4 @@ func (e *blockingEngine) Invoke(ctx context.Context, name string, event []byte) 
 	}
 
 	return e.codeEngine.Invoke(ctx, name, event)
-}
-
-// TestCodeUpdateWaitsForRunningInvocationOfRetiredDeployment: an invocation
-// still running on the prior revision's deployment when the next code update
-// retires it completes normally; the update removes that deployment only after
-// the invocation finishes.
-func TestCodeUpdateWaitsForRunningInvocationOfRetiredDeployment(t *testing.T) {
-	ctx := context.Background()
-	eng := &blockingEngine{
-		codeEngine: newCodeEngine(), hold: "real-fn",
-		entered: make(chan struct{}), release: make(chan struct{}),
-	}
-	m, fc := newEngineSettleMock(eng, true)
-
-	cfg := engineFuncConfig()
-	cfg.Code = []byte("v1")
-
-	if _, err := m.CreateFunction(ctx, cfg); err != nil {
-		t.Fatal(err)
-	}
-
-	fc.Advance(2 * time.Second)
-
-	if _, err := m.UpdateFunction(ctx, "real-fn", driver.FunctionConfig{Code: []byte("v2")}); err != nil {
-		t.Fatal(err)
-	}
-
-	// The update is InProgress, so this invocation runs v1 under "real-fn".
-	type result struct {
-		out *driver.InvokeOutput
-		err error
-	}
-
-	invoked := make(chan result, 1)
-
-	go func() {
-		out, err := m.Invoke(ctx, driver.InvokeInput{FunctionName: "real-fn"})
-		invoked <- result{out, err}
-	}()
-
-	<-eng.entered
-	fc.Advance(2 * time.Second)
-
-	// The next code update retires "real-fn" while the invocation still runs.
-	updated := make(chan error, 1)
-
-	go func() {
-		_, err := m.UpdateFunction(ctx, "real-fn", driver.FunctionConfig{Code: []byte("v3")})
-		updated <- err
-	}()
-
-	select {
-	case err := <-updated:
-		// Without waiting, the update has already removed the deployment.
-		close(eng.release)
-		t.Fatalf("code update returned (err %v) while an invocation of the deployment it retires was running", err)
-	case <-time.After(200 * time.Millisecond):
-	}
-
-	close(eng.release)
-
-	res := <-invoked
-	if res.err != nil {
-		t.Fatalf("invocation running on the retired deployment failed: %v", res.err)
-	}
-
-	if got := string(res.out.Payload); got != "v1" {
-		t.Errorf("invocation ran %q, want v1", got)
-	}
-
-	if err := <-updated; err != nil {
-		t.Fatalf("UpdateFunction v3: %v", err)
-	}
-
-	for _, k := range eng.keys() {
-		if k == "real-fn" {
-			t.Errorf("retired deployment %q still deployed after the update: %v", k, eng.keys())
-		}
-	}
 }

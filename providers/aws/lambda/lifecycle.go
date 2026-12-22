@@ -202,14 +202,20 @@ func (m *Mock) updatesSettle() bool {
 // updateEngineKey is the engine key a code update of fd deploys to. By default
 // it replaces the current deployment in place. Under AsyncSettle it is a fresh
 // key, so the current deployment keeps serving invocations until the update
-// completes. The suffix uses '.', which a Lambda function name cannot contain,
-// so the key cannot collide with another function's.
+// completes.
 func (m *Mock) updateEngineKey(fd *funcData) string {
 	if !m.updatesSettle() {
 		return fd.engineKey()
 	}
 
-	return fd.info.Name + ".update-" + newRevisionID()
+	return freshEngineKey(fd.info.Name)
+}
+
+// freshEngineKey is an unused engine key for function name. The suffix uses
+// '.', which a Lambda function name cannot contain, so the key cannot collide
+// with another function's.
+func freshEngineKey(name string) string {
+	return name + ".update-" + newRevisionID()
 }
 
 // keepPrior records fd as it is now as the revision Invoke serves until the
@@ -257,15 +263,21 @@ func retireEngineKey(retired []string, key, live string) []string {
 	return append(slices.Clone(retired), key)
 }
 
-// retiredWithPrior is fd.retired with the prior revision's engine key added,
-// for a snapshot: the prior revision is not persisted, so after a restore its
-// deployment no longer serves anything and must be removed like a retired one.
-func (fd *funcData) retiredWithPrior() []string {
-	if fd.prior == nil {
-		return fd.retired
+// retiredForSnapshot is fd.retired with the prior revision's engine key and the
+// draining keys added: neither the prior revision nor a drain is persisted, so
+// after a restore those deployments must be removed like retired ones.
+func (fd *funcData) retiredForSnapshot(draining []string) []string {
+	retired := fd.retired
+
+	if fd.prior != nil {
+		retired = retireEngineKey(retired, fd.prior.engineKey(fd.info.Name), fd.engineKey())
 	}
 
-	return retireEngineKey(fd.retired, fd.prior.engineKey(fd.info.Name), fd.engineKey())
+	for _, key := range draining {
+		retired = retireEngineKey(retired, key, fd.engineKey())
+	}
+
+	return retired
 }
 
 // engineKeys lists every engine key fd holds a deployment under: the live one,

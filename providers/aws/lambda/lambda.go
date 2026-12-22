@@ -278,8 +278,7 @@ type funcData struct {
 	// settle windows, so a restored function serves its current revision.
 	prior *priorRevision
 	// retired lists engine keys that no longer serve any invocation. They are
-	// removed at the function's next code update or on delete, the operations
-	// that hold the function's engine reservation.
+	// removed at the function's next code update or on delete.
 	retired []string
 }
 
@@ -315,6 +314,9 @@ type Mock struct {
 	// call (see engine_ops.go); engineSeq mints the tokens. Both under mu.
 	engineOps map[string]uint64
 	engineSeq uint64
+	// draining maps an engine key whose deployment is being removed to the
+	// function that retired it (see drain.go). Under mu.
+	draining map[string]string
 	// createSettle / updateSettle overlay the transient lifecycle a function
 	// reports under config.Options.AsyncSettle: State Pending (keyed by function
 	// name) until creation completes, and LastUpdateStatus InProgress until an
@@ -329,8 +331,8 @@ type Mock struct {
 	// per function name. It backs reserved-concurrency enforcement on Invoke.
 	inflightMu sync.Mutex
 	inflight   map[string]int
-	// pins counts the invocations running on each engine deployment, so a code
-	// update removes a deployment it retired only once they have finished.
+	// pins counts the invocations running on each engine deployment, so a
+	// deployment a code update retired is removed only once they have finished.
 	pins *deployPins
 }
 
@@ -379,6 +381,7 @@ func New(opts *config.Options) *Mock {
 		handlers:  make(map[string]driver.HandlerFunc),
 		inflight:  make(map[string]int),
 		engineOps: make(map[string]uint64),
+		draining:  make(map[string]string),
 
 		createSettle: settle.NewSet(),
 		updateSettle: settle.NewSet(),
