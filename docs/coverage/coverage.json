@@ -13777,6 +13777,35 @@
             "name": "RecordActivityLogEvent"
           }
         ]
+      },
+      {
+        "name": "GCPMonitoring",
+        "doc": "GCPMonitoring is the optional Cloud Monitoring surface of a monitoring",
+        "operations": [
+          {
+            "name": "GCPCreate",
+            "doc": "GCPCreate creates a resource under parent (projects/{p}, or a service"
+          },
+          {
+            "name": "GCPDelete"
+          },
+          {
+            "name": "GCPGet"
+          },
+          {
+            "name": "GCPList"
+          },
+          {
+            "name": "GCPListTimeSeries"
+          },
+          {
+            "name": "GCPUpdate",
+            "doc": "GCPUpdate applies doc to the named resource. An empty mask replaces it."
+          },
+          {
+            "name": "GCPWriteTimeSeries"
+          }
+        ]
       }
     ],
     "providers": {

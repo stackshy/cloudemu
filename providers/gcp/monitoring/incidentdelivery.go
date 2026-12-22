@@ -139,7 +139,7 @@ func (m *Mock) fireNotificationChannels(alarm *alarmData, newState string, now t
 	m.mu.RUnlock()
 
 	for _, ref := range alarm.AlarmActions {
-		if ch := m.lookupChannel(ref); ch != nil {
+		if ch := m.lookupChannel(ref); ch != nil && !m.channelDisabled(ref) {
 			deliverIncident(ch, webhook, publisher, body)
 		}
 	}

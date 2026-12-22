@@ -1206,7 +1206,7 @@ func New(d Drivers) *server.Server {
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring, d.ProjectID))
+		srv.Register(monitoring.New(d.Monitoring))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
