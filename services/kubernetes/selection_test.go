@@ -276,7 +276,7 @@ func checkBadSelectors(ctx context.Context, t *testing.T, kc kindClient) {
 	}{
 		{metav1.ListOptions{LabelSelector: "name in"}, "unable to parse requirement"},
 		{metav1.ListOptions{FieldSelector: "metadata.name"}, "invalid selector"},
-		{metav1.ListOptions{FieldSelector: "spec.bogus=1"}, "field label not supported: spec.bogus"},
+		{metav1.ListOptions{FieldSelector: "spec.bogus=1"}, "spec.bogus"},
 	} {
 		_, err := kc.list(ctx, tc.opts)
 		if !apierrors.IsBadRequest(err) || !strings.Contains(err.Error(), tc.msg) {
@@ -469,5 +469,119 @@ func TestListSelectors_PodMetrics(t *testing.T) {
 	list, err := metrics.Namespace(selectorNS).List(ctx, metav1.ListOptions{LabelSelector: "app=a"})
 	if got := listNames(t, list, err); got != "m-a" {
 		t.Errorf("pod metrics: %q", got)
+	}
+}
+
+func TestListSelectors_FieldLabelErrorsAndAliases(t *testing.T) {
+	ctx := context.Background()
+	cs, _ := selectorClients(t)
+	core := cs.CoreV1()
+
+	_, err := core.Pods(selectorNS).Create(ctx,
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p1"}, Spec: podSpec()}, metav1.CreateOptions{})
+	requireNoErr(t, err)
+
+	for field, want := range map[string]string{
+		"spec.host=cloudemu-node-0":  "p1",
+		"spec.host!=cloudemu-node-0": "",
+		"status.podIPs=":             "p1",
+		"status.podIPs=10.0.0.1":     "",
+	} {
+		pods, err := core.Pods(selectorNS).List(ctx, metav1.ListOptions{FieldSelector: field})
+		if got := listNames(t, pods, err); got != want {
+			t.Errorf("%s: got %q, want %q", field, got, want)
+		}
+	}
+
+	bad := metav1.ListOptions{FieldSelector: "x.y=1"}
+	unknown := `"x.y" is not a known field selector: only "metadata.name", "metadata.namespace"`
+
+	_, podErr := core.Pods(selectorNS).List(ctx, bad)
+	_, cmErr := core.ConfigMaps(selectorNS).List(ctx, bad)
+	_, deployErr := cs.AppsV1().Deployments(selectorNS).List(ctx, bad)
+	_, rsErr := cs.AppsV1().ReplicaSets(selectorNS).List(ctx, metav1.ListOptions{FieldSelector: "status.replicas=0"})
+	_, jobErr := cs.BatchV1().Jobs(selectorNS).List(ctx, bad)
+	_, nodeErr := core.Nodes().List(ctx, metav1.ListOptions{FieldSelector: "metadata.namespace=a"})
+	_, nsErr := core.Namespaces().List(ctx, metav1.ListOptions{FieldSelector: "name=default"})
+
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{podErr, "field label not supported: x.y"},
+		{cmErr, unknown},
+		{deployErr, unknown},
+		{rsErr, `"status.replicas" is not a known field selector`},
+		{jobErr, `field label "x.y" not supported for Job`},
+		{nodeErr, "field label not supported: metadata.namespace"},
+		{nsErr, "field label not supported: name"},
+	} {
+		if !apierrors.IsBadRequest(tc.err) || !strings.HasPrefix(tc.err.Error(), tc.want) {
+			t.Errorf("got %v, want BadRequest %q", tc.err, tc.want)
+		}
+	}
+}
+
+// The DELETED event for an object leaving the selector carries its last
+// matching state at the new resourceVersion.
+func TestWatch_LeavingSelectorCarriesOldObject(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cs, dyn := selectorClients(t)
+	typed := cs.CoreV1().ConfigMaps(selectorNS)
+
+	_, err := typed.Create(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "w1", Labels: map[string]string{"app": "a"}},
+		Data:       map[string]string{"v": "old"},
+	}, metav1.CreateOptions{})
+	requireNoErr(t, err)
+
+	jobs := dyn.Resource(schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}).Namespace(selectorNS)
+	job, err := jobs.Create(ctx, &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "batch/v1", "kind": "Job",
+		"metadata": map[string]any{"name": "w1", "labels": map[string]any{"app": "a"}},
+	}}, metav1.CreateOptions{})
+	requireNoErr(t, err)
+
+	opts := metav1.ListOptions{LabelSelector: "app=a"}
+	cmWatch, err := typed.Watch(ctx, opts)
+	requireNoErr(t, err)
+
+	defer cmWatch.Stop()
+
+	jobWatch, err := jobs.Watch(ctx, opts)
+	requireNoErr(t, err)
+
+	defer jobWatch.Stop()
+
+	cm, err := typed.Update(ctx, &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{Name: "w1", Labels: map[string]string{"app": "b"}},
+		Data:       map[string]string{"v": "new"},
+	}, metav1.UpdateOptions{})
+	requireNoErr(t, err)
+
+	job.SetLabels(map[string]string{"app": "b"})
+	job, err = jobs.Update(ctx, job, metav1.UpdateOptions{})
+	requireNoErr(t, err)
+
+	for w, rv := range map[watch.Interface]string{cmWatch: cm.ResourceVersion, jobWatch: job.GetResourceVersion()} {
+		<-w.ResultChan() // the initial ADDED
+
+		select {
+		case ev := <-w.ResultChan():
+			acc, err := meta.Accessor(ev.Object)
+			requireNoErr(t, err)
+
+			if ev.Type != watch.Deleted || acc.GetLabels()["app"] != "a" || acc.GetResourceVersion() != rv {
+				t.Errorf("got %s labels %v rv %s, want DELETED app=a rv %s", ev.Type, acc.GetLabels(), acc.GetResourceVersion(), rv)
+			}
+
+			if old, ok := ev.Object.(*corev1.ConfigMap); ok && old.Data["v"] != "old" {
+				t.Errorf("data: got %q, want old", old.Data["v"])
+			}
+		case <-ctx.Done():
+			t.Fatal("timed out")
+		}
 	}
 }

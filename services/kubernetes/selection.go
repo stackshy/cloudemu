@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -13,7 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-// Field selector labels every kind supports.
+// Field selector labels of object metadata.
 const (
 	fieldMetadataName      = "metadata.name"
 	fieldMetadataNamespace = "metadata.namespace"
@@ -43,43 +44,109 @@ func fieldsAt(names ...string) map[string]selectableField {
 	return out
 }
 
-// kindFields returns the field selector labels, beyond metadata.name and
-// metadata.namespace, that the apiserver supports for a resource.
-//
-//nolint:gocyclo // flat per-resource table; one arm per kind.
-func kindFields(gr schema.GroupResource) map[string]selectableField {
+// Resources and field labels named by the selector rules.
+const (
+	resourceEvents    = "events"
+	resourceSecrets   = "secrets"
+	resourceServices  = "services"
+	resourceEndpoints = "endpoints"
+	fieldType         = "type"
+	resourceRCs       = "replicationcontrollers"
+)
+
+// The apiserver words an unsupported field label differently per kind.
+var (
+	// errFieldNotSupported is the text of kinds with their own conversion func.
+	errFieldNotSupported = errors.New("field label not supported")
+	errNotJobField       = errors.New("not supported for Job")
+	// errUnknownField is apimachinery's DefaultMetaV1FieldSelectorConversion.
+	errUnknownField = errors.New(`is not a known field selector: only "metadata.name", "metadata.namespace"`)
+)
+
+// fieldRules are the field selector labels a resource accepts, and the error it
+// answers for any other.
+type fieldRules struct {
+	fields map[string]selectableField
+	reject func(label string) error
+}
+
+func rejectNotSupported(label string) error {
+	return fmt.Errorf("%w: %s", errFieldNotSupported, label)
+}
+
+func rejectJobField(label string) error {
+	return fmt.Errorf("field label %q %w", label, errNotJobField)
+}
+
+func rejectUnknownField(label string) error {
+	return fmt.Errorf("%q %w", label, errUnknownField)
+}
+
+// withMeta adds metadata.name and metadata.namespace to m.
+func withMeta(m map[string]selectableField) map[string]selectableField {
+	m[fieldMetadataName] = fieldAt(fieldMetadataName)
+	m[fieldMetadataNamespace] = fieldAt(fieldMetadataNamespace)
+
+	return m
+}
+
+// kindRules mirrors the apiserver's field label conversion funcs
+// (pkg/apis/{core,batch,certificates}/v1/conversion.go). A kind without one
+// accepts only metadata.name and metadata.namespace.
+func kindRules(gr schema.GroupResource) fieldRules {
+	rules := fieldRules{reject: rejectNotSupported}
+
 	switch gr.String() {
 	case resourcePods:
-		out := fieldsAt("spec.nodeName", "spec.serviceAccountName", "status.phase", "status.podIP", "status.nominatedNodeName")
-		out["spec.restartPolicy"] = fieldDefault("spec.restartPolicy", "Always")
-		out["spec.schedulerName"] = fieldDefault("spec.schedulerName", "default-scheduler")
-		out["spec.hostNetwork"] = fieldDefault("spec.hostNetwork", "false")
-
-		return out
-	case "events":
-		out := fieldsAt("involvedObject.kind", "involvedObject.namespace", "involvedObject.name", "involvedObject.uid",
-			"involvedObject.apiVersion", "involvedObject.resourceVersion", "involvedObject.fieldPath",
-			"reason", "reportingComponent", "type")
-		out["source"] = fieldAt("source.component", "reportingComponent")
-
-		return out
-	case "secrets":
-		return map[string]selectableField{"type": fieldDefault("type", "Opaque")}
-	case "namespaces":
-		return map[string]selectableField{"status.phase": fieldDefault("status.phase", "Active")}
-	case "nodes":
-		return map[string]selectableField{"spec.unschedulable": fieldDefault("spec.unschedulable", "false")}
-	case "replicationcontrollers", "replicasets.apps":
-		return map[string]selectableField{"status.replicas": fieldDefault("status.replicas", "0")}
-	case "jobs.batch":
-		return map[string]selectableField{"status.successful": fieldDefault("status.succeeded", "0")}
-	case "services":
-		return fieldsAt("spec.clusterIP", "spec.type")
+		rules.fields = podFields()
+	case resourceEvents:
+		rules.fields = eventFields()
+	case resourceSecrets:
+		rules.fields = withMeta(map[string]selectableField{fieldType: fieldDefault(fieldType, "Opaque")})
+	case resourceServices:
+		rules.fields = withMeta(fieldsAt("spec.clusterIP", "spec.type"))
+	case resourceRCs:
+		rules.fields = withMeta(map[string]selectableField{"status.replicas": fieldDefault("status.replicas", "0")})
+	case namespacesSegment:
+		// No metadata.namespace: these kinds are cluster-scoped.
+		rules.fields = fieldsAt(fieldMetadataName)
+		rules.fields["status.phase"] = fieldDefault("status.phase", "Active")
+	case metricsResourceNodes:
+		rules.fields = fieldsAt(fieldMetadataName)
+		rules.fields["spec.unschedulable"] = fieldDefault("spec.unschedulable", "false")
 	case "certificatesigningrequests.certificates.k8s.io":
-		return fieldsAt("spec.signerName")
+		rules.fields = fieldsAt(fieldMetadataName, "spec.signerName")
+	case "jobs.batch":
+		rules.fields = withMeta(map[string]selectableField{"status.successful": fieldDefault("status.succeeded", "0")})
+		rules.reject = rejectJobField
 	default:
-		return nil
+		return fieldRules{fields: withMeta(map[string]selectableField{}), reject: rejectUnknownField}
 	}
+
+	return rules
+}
+
+func podFields() map[string]selectableField {
+	out := withMeta(fieldsAt("spec.nodeName", "spec.serviceAccountName", "status.phase", "status.podIP", "status.nominatedNodeName"))
+	out["spec.restartPolicy"] = fieldDefault("spec.restartPolicy", "Always")
+	out["spec.schedulerName"] = fieldDefault("spec.schedulerName", "default-scheduler")
+	out["spec.hostNetwork"] = fieldDefault("spec.hostNetwork", "false")
+	// Old v1 clients send spec.host.
+	out["spec.host"] = fieldAt("spec.nodeName")
+	// The apiserver accepts status.podIPs but gives it no value, so it only
+	// ever equals "".
+	out["status.podIPs"] = fieldAt()
+
+	return out
+}
+
+func eventFields() map[string]selectableField {
+	out := withMeta(fieldsAt("involvedObject.kind", "involvedObject.namespace", "involvedObject.name", "involvedObject.uid",
+		"involvedObject.apiVersion", "involvedObject.resourceVersion", "involvedObject.fieldPath",
+		"reason", "reportingComponent", fieldType))
+	out["source"] = fieldAt("source.component", "reportingComponent")
+
+	return out
 }
 
 // selection is the parsed labelSelector and fieldSelector of a list, watch or
@@ -107,31 +174,34 @@ func (s *ClusterState) parseSelection(r *http.Request) (selection, error) {
 
 	sel := selection{labels: labelSel, fields: fieldSel}
 
+	if fieldSel.Empty() {
+		return sel, nil
+	}
+
+	rules := kindRules(schema.GroupResource{})
 	if route := parseRoute(r.URL.Path); route != nil {
-		sel.known = s.selectableFields(route)
+		rules = s.fieldRules(route)
 	}
 
 	for _, req := range fieldSel.Requirements() {
-		if req.Field == fieldMetadataName || req.Field == fieldMetadataNamespace {
-			continue
-		}
-
-		if _, ok := sel.known[req.Field]; !ok {
-			return selection{}, fmt.Errorf("field label not supported: %s", req.Field)
+		if _, ok := rules.fields[req.Field]; !ok {
+			return selection{}, rules.reject(req.Field)
 		}
 	}
+
+	sel.known = rules.fields
 
 	return sel, nil
 }
 
-// selectableFields is kindFields plus a custom resource's selectableFields.
-func (s *ClusterState) selectableFields(route *Route) map[string]selectableField {
+// fieldRules is kindRules, or for a custom resource its selectableFields.
+func (s *ClusterState) fieldRules(route *Route) fieldRules {
 	st := s.reg.lookup(route)
-	if st == nil || len(st.def.selectableFields) == 0 {
-		return kindFields(schema.GroupResource{Group: route.APIGroup, Resource: route.Resource})
+	if st == nil || !st.def.custom {
+		return kindRules(schema.GroupResource{Group: route.APIGroup, Resource: route.Resource})
 	}
 
-	return fieldsAt(st.def.selectableFields...)
+	return fieldRules{fields: withMeta(fieldsAt(st.def.selectableFields...)), reject: rejectNotSupported}
 }
 
 // empty reports whether the selection matches every object.
@@ -147,23 +217,25 @@ func (sel selection) matches(obj metav1.Object) bool {
 		return true
 	}
 
-	set := fields.Set{fieldMetadataName: obj.GetName(), fieldMetadataNamespace: obj.GetNamespace()}
+	set := fields.Set{}
 
 	var content map[string]any
 
 	for _, req := range sel.fields.Requirements() {
-		spec, ok := sel.known[req.Field]
-		if !ok {
-			continue
-		}
+		switch req.Field {
+		case fieldMetadataName:
+			set[req.Field] = obj.GetName()
+		case fieldMetadataNamespace:
+			set[req.Field] = obj.GetNamespace()
+		default:
+			if content == nil {
+				// A conversion failure leaves content empty, so every field
+				// reads as its default.
+				content, _ = runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+			}
 
-		if content == nil {
-			// A conversion failure leaves content empty, so every field reads
-			// as its default.
-			content, _ = runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+			set[req.Field] = sel.known[req.Field].value(content)
 		}
-
-		set[req.Field] = spec.value(content)
 	}
 
 	return sel.fields.Matches(set)

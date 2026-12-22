@@ -41,6 +41,8 @@ type resourceDef struct {
 	// selectableFields are the dot paths a CRD version declares usable in a
 	// fieldSelector (spec.versions[].selectableFields).
 	selectableFields []string
+	// custom marks a CRD-defined kind.
+	custom bool
 }
 
 func (d *resourceDef) apiVersion() string {

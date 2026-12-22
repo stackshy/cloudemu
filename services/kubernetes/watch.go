@@ -11,6 +11,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // serveWatch is the shared body of every typed watch handler: subscribe and
@@ -478,20 +479,23 @@ func streamWatch[T any](
 	}
 }
 
-// watchView tracks which objects a selective watcher currently holds, so a
-// change that moves an object across the selector boundary is reported as the
-// watcher sees it.
+// watchView tracks the last matching state of each object a selective watcher
+// holds, so a change that moves an object across the selector boundary is
+// reported as the watcher sees it.
 type watchView[T any] struct {
 	keep func(T) bool
-	held map[string]bool
+	held map[string]T
 }
 
+// newWatchView seeds the view from the current snapshot. No history is kept,
+// so a resumed watch misses transitions that happened between its
+// resourceVersion and the subscribe.
 func newWatchView[T any](keep func(T) bool, initial []T) watchView[T] {
-	v := watchView[T]{keep: keep, held: map[string]bool{}}
+	v := watchView[T]{keep: keep, held: map[string]T{}}
 
 	for i := range initial {
 		if key, ok := objectKey(&initial[i]); ok && keep != nil && keep(initial[i]) {
-			v.held[key] = true
+			v.held[key] = initial[i]
 		}
 	}
 
@@ -508,7 +512,8 @@ func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
 	}
 
 	key, _ := objectKey(&obj)
-	held, match := v.held[key], v.keep(obj)
+	old, held := v.held[key]
+	match := v.keep(obj)
 
 	switch {
 	case ev.Type == EventDeleted:
@@ -516,7 +521,7 @@ func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
 
 		return ev, held || match
 	case match:
-		v.held[key] = true
+		v.held[key] = obj
 
 		if !held && ev.Type == EventModified {
 			ev.Type = EventAdded
@@ -525,12 +530,38 @@ func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
 		return ev, true
 	case held:
 		delete(v.held, key)
-		ev.Type = EventDeleted
 
-		return ev, true
+		return leftSelection(&old, &obj), true
 	default:
 		return ev, false
 	}
+}
+
+// leftSelection is the DELETED event for an object that stopped matching. As a
+// real apiserver does, it carries the last matching state at the resourceVersion
+// of the change. old is copied first: published objects are shared by watchers.
+func leftSelection[T any](old, cur *T) watchEvent {
+	ev := watchEvent{Type: EventDeleted, Object: *old}
+
+	src, ok := any(old).(runtime.Object)
+	if !ok {
+		return ev
+	}
+
+	out, ok := any(src.DeepCopyObject()).(*T)
+	now, meta := any(cur).(metav1.Object)
+
+	if !ok || !meta {
+		return ev
+	}
+
+	if obj, isObj := any(out).(metav1.Object); isObj {
+		obj.SetResourceVersion(now.GetResourceVersion())
+	}
+
+	ev.Object = *out
+
+	return ev
 }
 
 func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {

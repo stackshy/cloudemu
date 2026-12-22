@@ -101,7 +101,7 @@ func crdResourceDefs(obj *unstructured.Unstructured) []*resourceDef {
 		out = append(out, &resourceDef{
 			group: group, version: name, kind: kind, listKind: listKind,
 			plural: plural, namespaced: namespaced, hasStatus: hasStatus, hasScale: hasScale,
-			selectableFields: crdSelectableFields(vm),
+			custom: true, selectableFields: crdSelectableFields(vm),
 		})
 	}
 
