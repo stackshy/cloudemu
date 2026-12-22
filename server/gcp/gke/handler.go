@@ -138,7 +138,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 			return h.gke.HasOperation(p.name)
 		}
 
-		// Unnamed collection GET (operations.list) stays with GKE.
+		// Unnamed collection GET (operations.list) stays with GKE on /v1. Every
+		// /v1beta1 service serves the same locations/{l}/operations path, so GKE
+		// claims it there only when the request is addressed to container.
+		if p.version == versionV1Beta1 {
+			return sharedpath.Is(r, sharedpath.Container)
+		}
+
 		return true
 	default:
 		return false

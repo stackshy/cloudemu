@@ -476,8 +476,6 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 		return nil, nil, err
 	}
 
-	version := cluster.MasterVersion
-
 	// Bootstrap default node pool when none specified. This matches real GKE. The
 	// cluster-level nodeConfig (when present) configures that pool; absent
 	// fields fall back to defaults via nodePoolFromSpec.
@@ -486,8 +484,8 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 		pools = []NodePoolSpec{defaultPoolSpec(input)}
 	}
 
-	for i := range pools {
-		pools[i].Version = defaultIfEmpty(pools[i].Version, version)
+	if err := resolveSpecVersions(pools, &cluster); err != nil {
+		return nil, nil, err
 	}
 
 	// The bootstrap/explicit node pools provision alongside the cluster in real
@@ -539,6 +537,27 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	op.Status = m.opState(op.Name, op.Status)
 
 	return &out, &op, nil
+}
+
+// resolveSpecVersions resolves each node pool spec's version against the new
+// cluster: empty means the master version, "-" the same, and "latest" or an alias
+// resolves within the cluster's channel.
+func resolveSpecVersions(pools []NodePoolSpec, c *Cluster) error {
+	channel := ""
+	if c.ReleaseChannel != nil {
+		channel = c.ReleaseChannel.Channel
+	}
+
+	for i := range pools {
+		v, err := resolvePoolVersion(pools[i].Version, channel, c.MasterVersion, c.MasterVersion)
+		if err != nil {
+			return err
+		}
+
+		pools[i].Version = v
+	}
+
+	return nil
 }
 
 // registerK8sLocked registers a data-plane ClusterState for the cluster when a
@@ -754,7 +773,7 @@ func (m *Mock) UpdateCluster(
 ) (*Operation, error) {
 	input := *req
 
-	opType, err := prepareClusterUpdate(location, &input)
+	opType, err := m.prepareClusterUpdate(location, name, &input)
 	if err != nil {
 		return nil, err
 	}
@@ -781,17 +800,12 @@ func (m *Mock) UpdateCluster(
 
 // prepareClusterUpdate validates an update, resolves its version aliases in
 // place, and returns the operation type it will record.
-func prepareClusterUpdate(location string, input *UpdateClusterInput) (string, error) {
+func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterInput) (string, error) {
 	if input.ReleaseChannel != nil && !validChannel(input.ReleaseChannel.Channel) {
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
 	}
 
-	masterVersion, err := resolveUpdateVersion(input.MasterVersion)
-	if err != nil {
-		return "", err
-	}
-
-	nodeVersion, err := resolveNodeVersion(input.NodeVersion)
+	masterVersion, nodeVersion, err := m.resolveUpdateVersions(location, name, input)
 	if err != nil {
 		return "", err
 	}
@@ -812,6 +826,29 @@ func prepareClusterUpdate(location string, input *UpdateClusterInput) (string, e
 	default:
 		return "UPDATE_CLUSTER", nil
 	}
+}
+
+// resolveUpdateVersions resolves the desired master and node versions of an
+// update against the cluster's channel and current master version.
+func (m *Mock) resolveUpdateVersions(location, name string, input *UpdateClusterInput) (master, node string, err error) {
+	channel, current, err := m.versionContext(location, name)
+	if err != nil {
+		return "", "", err
+	}
+
+	if input.ReleaseChannel != nil {
+		channel = input.ReleaseChannel.Channel
+	}
+
+	if input.MasterVersion != "" {
+		if master, err = resolveMasterTarget(input.MasterVersion, channel, current); err != nil {
+			return "", "", err
+		}
+	}
+
+	node, err = resolveNodeVersion(input.NodeVersion, channel)
+
+	return master, node, err
 }
 
 // applyClusterUpdate applies a validated update to c and returns the node
@@ -1089,7 +1126,18 @@ func (m *Mock) CreateNodePool(
 	now := m.opts.Clock.Now().UTC()
 
 	poolSpec := *spec
-	poolSpec.Version = defaultIfEmpty(poolSpec.Version, cluster.NodeVersion)
+
+	poolChannel := ""
+	if cluster.ReleaseChannel != nil {
+		poolChannel = cluster.ReleaseChannel.Channel
+	}
+
+	pv, err := resolvePoolVersion(poolSpec.Version, poolChannel, masterOrStub(cluster.MasterVersion), cluster.NodeVersion)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	poolSpec.Version = pv
 
 	if err := validateLocations(location, poolSpec.Locations); err != nil {
 		return nil, nil, err
@@ -1102,6 +1150,7 @@ func (m *Mock) CreateNodePool(
 	m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
 
 	cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
+	bumpEtag(&cluster)
 	m.clusters.Set(cKey, cluster)
 
 	op := m.recordOperationAsync("CREATE_NODE_POOL", location,
@@ -1186,7 +1235,12 @@ type UpdateNodePoolInput struct {
 func (m *Mock) UpdateNodePool(
 	_ context.Context, location, clusterName, name string, input *UpdateNodePoolInput,
 ) (*Operation, error) {
-	nodeVersion, err := resolveNodeVersion(input.NodeVersion)
+	channel, _, err := m.versionContext(location, clusterName)
+	if err != nil {
+		return nil, err
+	}
+
+	nodeVersion, err := resolveNodeVersion(input.NodeVersion, channel)
 	if err != nil {
 		return nil, err
 	}
@@ -1254,6 +1308,47 @@ func (m *Mock) clusterMasterVersionLocked(location, name string) string {
 	return masterOrStub(c.MasterVersion)
 }
 
+// touchClusterLocked advances the cluster etag after a change to one of its node
+// pools. Caller holds m.mu.
+func (m *Mock) touchClusterLocked(location, name string) {
+	key := clusterKey(location, name)
+	if c, ok := m.clusters.Get(key); ok {
+		bumpEtag(&c)
+		m.clusters.Set(key, c)
+	}
+}
+
+// versionContext returns the release channel and master version of a cluster.
+func (m *Mock) versionContext(location, name string) (channel, master string, err error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	c, ok := m.clusters.Get(clusterKey(location, name))
+	if !ok {
+		return "", "", cerrors.Newf(cerrors.NotFound, "cluster %q not found in %q", name, location)
+	}
+
+	if c.ReleaseChannel != nil {
+		channel = c.ReleaseChannel.Channel
+	}
+
+	return channel, masterOrStub(c.MasterVersion), nil
+}
+
+// resolvePoolVersion resolves a node pool's requested version. Empty keeps
+// fallback; "-" means the cluster's master version; "latest" and aliases resolve
+// within the cluster's channel.
+func resolvePoolVersion(requested, channel, master, fallback string) (string, error) {
+	switch requested {
+	case "":
+		return fallback, nil
+	case "-":
+		return master, nil
+	}
+
+	return resolveNodeVersion(requested, channel)
+}
+
 // masterOrStub falls back to the default version when none is recorded.
 func masterOrStub(v string) string {
 	if v == "" {
@@ -1278,6 +1373,7 @@ func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name str
 
 	if cluster, ok := m.clusters.Get(clusterKey(location, clusterName)); ok {
 		cluster.NodePoolNames = removeString(cluster.NodePoolNames, name)
+		bumpEtag(&cluster)
 		m.clusters.Set(clusterKey(location, clusterName), cluster)
 	}
 
@@ -1351,6 +1447,7 @@ func (m *Mock) mutateNodePool(
 
 	fn(&np)
 	m.nodePools.Set(key, np)
+	m.touchClusterLocked(location, clusterName)
 
 	now := m.opts.Clock.Now().UTC()
 	settleDur := m.opts.SettleDuration(settle.DefaultGKEReconcileSettle)

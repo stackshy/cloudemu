@@ -12,7 +12,7 @@ import (
 )
 
 func TestSDKGKEUpdateVersionsResolvedAndValidated(t *testing.T) {
-	svc, name, _ := createFeatureCluster(t, &container.Cluster{Name: "uv"})
+	svc, name, _ := createFeatureCluster(t, &container.Cluster{Name: "uv", InitialClusterVersion: "1.28"})
 	ctx := context.Background()
 
 	for _, upd := range []*container.ClusterUpdate{

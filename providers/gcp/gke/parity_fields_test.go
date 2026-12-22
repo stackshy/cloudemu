@@ -92,13 +92,13 @@ func TestClusterIDEtagAndLocations(t *testing.T) {
 func TestUpdateMasterResolvesAliases(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
-	mustCreate(t, m, &CreateClusterInput{Name: "c1", Location: "us-central1"})
+	mustCreate(t, m, &CreateClusterInput{Name: "c1", Location: "us-central1", InitialClusterVersion: "1.28"})
 
 	tests := []struct{ in, want string }{
 		{"1.29", "1.29.0-gke.0"},
-		{"latest", "1.31.1-gke.0"},
 		{"-", StubMasterVer},
-		{"1.28.0-gke.0", "1.28.0-gke.0"},
+		{"1.31.0-gke.0", "1.31.0-gke.0"},
+		{"latest", "1.31.1-gke.0"},
 	}
 
 	for _, tc := range tests {
@@ -355,5 +355,186 @@ func assertDeep(t *testing.T, want, got any) {
 
 	if !reflect.DeepEqual(want, got) {
 		t.Fatalf("got %#v, want %#v", got, want)
+	}
+}
+
+func TestRestoreOldFormatSnapshotMigrates(t *testing.T) {
+	ctx := context.Background()
+	old := `{"clusters":{"us-central1/old":{"Name":"old","ID":"11111111-2222-3333-4444-555555555555",` +
+		`"Location":"us-central1","NetworkPolicy":true,"MaintenanceWindow":"03:00","MasterVersion":"1.30.0-gke.0",` +
+		`"Status":"RUNNING"},"us-central1/plain":{"Name":"plain","Location":"us-central1","Status":"RUNNING"}},` +
+		`"nodePools":{"us-central1/old/default-pool":{"Name":"default-pool","ClusterName":"old","Location":"us-central1",` +
+		`"NodeCount":1,"Version":"1.30.0-gke.0","Status":"RUNNING"}}}`
+
+	m := newTestMock()
+	requireNoError(t, m.Restore(ctx, json.RawMessage(old)))
+
+	c, err := m.GetCluster(ctx, "us-central1", "old")
+	requireNoError(t, err)
+
+	if c.Etag == "" || c.Revision == 0 {
+		t.Fatalf("etag/revision not backfilled: %q/%d", c.Etag, c.Revision)
+	}
+
+	assertDeep(t, `{"enabled":true}`, normalizeJSON(t, c.Extra["networkPolicy"]))
+	assertDeep(t, `{"resourceVersion":"e3b0c442","window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`,
+		normalizeJSON(t, c.Extra["maintenancePolicy"]))
+
+	plain, err := m.GetCluster(ctx, "us-central1", "plain")
+	requireNoError(t, err)
+
+	if plain.Etag == "" || plain.Extra["networkPolicy"] != nil || plain.Extra["maintenancePolicy"] != nil {
+		t.Fatalf("plain cluster = %+v", plain)
+	}
+
+	// The restored cluster keeps working: a mutation moves the etag.
+	before := c.Etag
+	_, err = m.SetClusterLogging(ctx, "us-central1", "old", "none")
+	requireNoError(t, err)
+
+	after, _ := m.GetCluster(ctx, "us-central1", "old")
+	if after.Etag == before {
+		t.Fatal("etag did not change after update of a restored cluster")
+	}
+}
+
+func TestMasterDowngradeRejectedAndDashNeverLowers(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	mustCreate(t, m, &CreateClusterInput{Name: "c1", Location: "us-central1", InitialClusterVersion: "1.31"})
+
+	for _, v := range []string{"1.29", "1.30.0-gke.0"} {
+		_, err := m.UpdateMaster(ctx, "us-central1", "c1", v)
+		assertError(t, err, true)
+
+		_, err = m.UpdateCluster(ctx, "us-central1", "c1", &UpdateClusterInput{MasterVersion: v})
+		assertError(t, err, true)
+	}
+
+	// "-" is the default (1.30), lower than current: the cluster keeps its version.
+	_, err := m.UpdateMaster(ctx, "us-central1", "c1", "-")
+	requireNoError(t, err)
+
+	got, _ := m.GetCluster(ctx, "us-central1", "c1")
+	assertDeep(t, "1.31.1-gke.0", got.MasterVersion)
+
+	// Same version and upgrades are fine.
+	_, err = m.UpdateMaster(ctx, "us-central1", "c1", "1.31.1-gke.0")
+	requireNoError(t, err)
+	_, err = m.UpdateMaster(ctx, "us-central1", "c1", "latest")
+	requireNoError(t, err)
+}
+
+func TestVersionsResolveWithinChannel(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	ch := func(c string) *ClusterFeatures { return &ClusterFeatures{ReleaseChannel: &ReleaseChannel{Channel: c}} }
+
+	tests := []struct {
+		name, channel, requested, want string
+		wantErr                        bool
+	}{
+		{"latest stable", ChannelStable, "latest", StubMasterVer, false},
+		{"alias in channel", ChannelStable, "1.29", versionStable, false},
+		{"dash is default", ChannelRapid, "-", versionRapid, false},
+		{"not offered in channel", ChannelStable, "1.31", "", true},
+		{"exact patch outside channel", ChannelExtended, "1.31.4-gke.100", "", true},
+		{"latest extended", ChannelExtended, "latest", versionStable, false},
+	}
+
+	for i, tc := range tests {
+		c, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+			Name: "c" + string(rune('a'+i)), Location: "us-central1",
+			InitialClusterVersion: tc.requested, Features: ch(tc.channel),
+		})
+		assertError(t, err, tc.wantErr)
+
+		if !tc.wantErr {
+			assertDeep(t, tc.want, c.MasterVersion)
+		}
+	}
+
+	// A channel cluster cannot be moved outside its channel by an update either.
+	_, err := m.UpdateMaster(ctx, "us-central1", "ca", "latest")
+	requireNoError(t, err)
+	_, err = m.UpdateMaster(ctx, "us-central1", "ca", "1.31")
+	assertError(t, err, true)
+}
+
+func TestEmbeddedAndStandalonePoolVersionsResolve(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	mustCreate(t, m, &CreateClusterInput{
+		Name: "c1", Location: "us-central1", InitialClusterVersion: "1.30",
+		NodePools: []NodePoolSpec{{Name: "a", Version: "latest"}, {Name: "b", Version: "-"}, {Name: "c", Version: "1.29"}},
+	})
+
+	for name, want := range map[string]string{"a": "1.31.1-gke.0", "b": "1.30.0-gke.0", "c": "1.29.0-gke.0"} {
+		np, err := m.GetNodePool(ctx, "us-central1", "c1", name)
+		requireNoError(t, err)
+		assertDeep(t, want, np.Version)
+	}
+
+	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+		Name: "bad", Location: "us-central1", NodePools: []NodePoolSpec{{Name: "p", Version: "nope"}},
+	})
+	assertError(t, err, true)
+
+	all, _ := m.ListClusters(ctx, "-")
+	assertDeep(t, 1, len(all))
+
+	np, _, err := m.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{Name: "d", Version: "-"})
+	requireNoError(t, err)
+	assertDeep(t, "1.30.0-gke.0", np.Version)
+
+	np, _, err = m.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{Name: "e", Version: "latest"})
+	requireNoError(t, err)
+	assertDeep(t, "1.31.1-gke.0", np.Version)
+
+	_, _, err = m.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{Name: "f", Version: "bogus"})
+	assertError(t, err, true)
+}
+
+func TestNodePoolMutationsBumpClusterEtag(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	mustCreate(t, m, &CreateClusterInput{Name: "c1", Location: "us-central1"})
+
+	etag := func() string {
+		c, _ := m.GetCluster(ctx, "us-central1", "c1")
+		return c.Etag
+	}
+
+	steps := []struct {
+		name string
+		fn   func() error
+	}{
+		{"create", func() error {
+			_, _, err := m.CreateNodePool(ctx, "us-central1", "c1", &NodePoolSpec{Name: "p"})
+			return err
+		}},
+		{"setSize", func() error { _, err := m.SetNodePoolSize(ctx, "us-central1", "c1", "p", 3); return err }},
+		{"autoscaling", func() error {
+			_, err := m.SetNodePoolAutoscaling(ctx, "us-central1", "c1", "p", true, 1, 4)
+			return err
+		}},
+		{"management", func() error {
+			_, err := m.SetNodePoolManagement(ctx, "us-central1", "c1", "p", false, true)
+			return err
+		}},
+		{"update", func() error {
+			_, err := m.UpdateNodePool(ctx, "us-central1", "c1", "p", &UpdateNodePoolInput{ImageType: "UBUNTU_CONTAINERD"})
+			return err
+		}},
+		{"delete", func() error { _, err := m.DeleteNodePool(ctx, "us-central1", "c1", "p"); return err }},
+	}
+
+	for _, s := range steps {
+		before := etag()
+		requireNoError(t, s.fn())
+
+		if etag() == before {
+			t.Fatalf("%s did not change the cluster etag", s.name)
+		}
 	}
 }

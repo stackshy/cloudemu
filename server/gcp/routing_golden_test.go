@@ -129,6 +129,11 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/zones/us-central1-a/clusters", "", "", "*gke.Handler"},
 		{e, g, "/v1/projects/demo/aggregated/usableSubnetworks", "", "", "*firestore.Handler"},
 		{e, g, "/v1beta1/projects/demo/locations/us-central1/clusters", "", "", "*gke.Handler"},
+		// GKE must not shadow the v1beta1 location operations space of other services.
+		{e, g, "/v1beta1/projects/demo/locations/us-central1/operations", "", "", "<nil>"},
+		{e, g, "/v1beta1/projects/demo/locations/us-central1/operations/nope", "", "", "<nil>"},
+		{e, g, "/v1beta1/projects/demo/locations/us-central1/operations", "container.googleapis.com", "", "*gke.Handler"},
+		{e, g, "/v1/projects/demo/locations/us-central1/operations", "", "", "*gke.Handler"},
 		{e, g, "/v1beta/projects/demo/locations/us-central1/clusters", "", "", "<nil>"},
 
 		// AlloyDB beside GKE and Managed Kafka.

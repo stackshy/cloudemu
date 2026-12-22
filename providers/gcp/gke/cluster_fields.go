@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/netip"
 	"regexp"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -170,11 +171,23 @@ func mergeAddons(base, over map[string]json.RawMessage) map[string]json.RawMessa
 	return out
 }
 
+// offeredVersions returns the versions a cluster on channel may run: the
+// channel's own list, or every offered version when it has no channel.
+func offeredVersions(channel string) []string {
+	if v := channelVersions[channel]; len(v) > 0 {
+		return v
+	}
+
+	return validVersions
+}
+
 // resolveVersion maps a requested version (exact, a prefix such as "1.30",
-// "latest", or empty/"-") to a concrete offered version, as GKE does for
-// initialClusterVersion and desiredMasterVersion. Empty and "-" pick the channel
-// default; "latest" picks the highest offered version.
+// "latest", or empty/"-") to a concrete version offered in channel, as GKE does
+// for initialClusterVersion and desiredMasterVersion. Empty and "-" pick the
+// channel default; "latest" picks the highest version the channel offers.
 func resolveVersion(requested, channel string) (string, error) {
+	offered := offeredVersions(channel)
+
 	switch requested {
 	case "", "-":
 		if v := channelDefaults[channel]; v != "" {
@@ -183,21 +196,87 @@ func resolveVersion(requested, channel string) (string, error) {
 
 		return StubMasterVer, nil
 	case "latest":
-		return validVersions[0], nil
+		return offered[0], nil
 	}
 
-	for _, v := range validVersions {
-		if v == requested || strings.HasPrefix(v, requested+".") || strings.HasPrefix(v, requested+"-") {
-			return v, nil
-		}
+	if v, ok := matchOffered(offered, requested); ok {
+		return v, nil
 	}
 
-	// Any real-shaped GKE patch version (1.31.4-gke.1256000) is accepted as given.
-	if patchVersionRE.MatchString(requested) {
+	// Without a channel, any real-shaped GKE patch version (1.31.4-gke.1256000)
+	// is accepted as given.
+	if len(channelVersions[channel]) == 0 && patchVersionRE.MatchString(requested) {
 		return requested, nil
 	}
 
+	if len(channelVersions[channel]) > 0 {
+		return "", cerrors.Newf(cerrors.InvalidArgument,
+			"Master version %q is unsupported in release channel %q.", requested, channel)
+	}
+
 	return "", cerrors.Newf(cerrors.InvalidArgument, "Master version %q is unsupported.", requested)
+}
+
+// matchOffered finds the highest offered version matching requested exactly or
+// as a "1.X" / "1.X.Y" prefix alias.
+func matchOffered(offered []string, requested string) (string, bool) {
+	for _, v := range offered {
+		if v == requested || strings.HasPrefix(v, requested+".") || strings.HasPrefix(v, requested+"-") {
+			return v, true
+		}
+	}
+
+	return "", false
+}
+
+// versionKey splits "1.30.2-gke.5" into numeric parts for ordering.
+func versionKey(v string) [4]int {
+	var out [4]int
+
+	core, gke, _ := strings.Cut(v, "-gke.")
+
+	parts := strings.Split(core, ".")
+	for i := 0; i < 3 && i < len(parts); i++ {
+		out[i], _ = strconv.Atoi(parts[i])
+	}
+
+	out[3], _ = strconv.Atoi(gke)
+
+	return out
+}
+
+// compareVersions orders two GKE versions: negative when a is older than b.
+func compareVersions(a, b string) int {
+	ka, kb := versionKey(a), versionKey(b)
+	for i := range ka {
+		if ka[i] != kb[i] {
+			return ka[i] - kb[i]
+		}
+	}
+
+	return 0
+}
+
+// resolveMasterTarget resolves a desired master version for a cluster currently
+// at current on channel. "-" never goes below current (the cluster keeps its
+// version when the default is older); an explicit older version is rejected, as
+// GKE does not downgrade a control plane.
+func resolveMasterTarget(requested, channel, current string) (string, error) {
+	target, err := resolveVersion(requested, channel)
+	if err != nil {
+		return "", err
+	}
+
+	if compareVersions(target, current) >= 0 {
+		return target, nil
+	}
+
+	if requested == "-" {
+		return current, nil
+	}
+
+	return "", cerrors.Newf(cerrors.InvalidArgument,
+		"Master cannot be downgraded: requested version %q is older than the current version %q.", target, current)
 }
 
 func validChannel(c string) bool {
@@ -339,24 +418,14 @@ func setControlPlaneEndpoints(c *Cluster, raw json.RawMessage) {
 	syncAuthorizedNetworks(c)
 }
 
-// resolveUpdateVersion resolves a desired master version of an update; an empty
-// value means no change.
-func resolveUpdateVersion(requested string) (string, error) {
-	if requested == "" {
-		return "", nil
-	}
-
-	return resolveVersion(requested, "")
-}
-
-// resolveNodeVersion resolves a desired node version. "-" means "match the
-// master", so it is returned as-is for the caller to substitute.
-func resolveNodeVersion(requested string) (string, error) {
+// resolveNodeVersion resolves a desired node version within channel. "-" means
+// "match the master", so it is returned as-is for the caller to substitute.
+func resolveNodeVersion(requested, channel string) (string, error) {
 	if requested == "" || requested == "-" {
 		return requested, nil
 	}
 
-	v, err := resolveVersion(requested, "")
+	v, err := resolveVersion(requested, channel)
 	if err != nil {
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Node version %q is unsupported.", requested)
 	}

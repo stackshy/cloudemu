@@ -183,7 +183,7 @@ func TestSDKGKEUpdateMasterSetAddonsSetLocations(t *testing.T) {
 	e := newBatchEnv(t)
 	loc := "us-central1"
 	name := clusterName(batchProject, loc, "c1")
-	e.create(t, loc, &container.Cluster{Name: "c1", InitialNodeCount: 1})
+	e.create(t, loc, &container.Cluster{Name: "c1", InitialNodeCount: 1, InitialClusterVersion: "1.28"})
 
 	op, err := e.svc.Projects.Locations.Clusters.UpdateMaster(name,
 		&container.UpdateMasterRequest{MasterVersion: "1.29"}).Context(e.ctx).Do()
@@ -198,6 +198,14 @@ func TestSDKGKEUpdateMasterSetAddonsSetLocations(t *testing.T) {
 	_, err = e.svc.Projects.Locations.Clusters.UpdateMaster(name,
 		&container.UpdateMasterRequest{MasterVersion: "bogus-9"}).Context(e.ctx).Do()
 	wantAPIError(t, err, http.StatusBadRequest, "unsupported")
+
+	_, err = e.svc.Projects.Locations.Clusters.UpdateMaster(name,
+		&container.UpdateMasterRequest{MasterVersion: "1.28"}).Context(e.ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "downgraded")
+
+	_, err = e.svc.Projects.Locations.Clusters.Update(name, &container.UpdateClusterRequest{
+		Update: &container.ClusterUpdate{DesiredMasterVersion: "1.28"}}).Context(e.ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "downgraded")
 
 	_, err = e.svc.Projects.Locations.Clusters.SetAddons(name, &container.SetAddonsConfigRequest{
 		AddonsConfig: &container.AddonsConfig{DnsCacheConfig: &container.DnsCacheConfig{Enabled: true}},
@@ -745,4 +753,42 @@ func TestGKELegacyPathRejectsUnknownVerb(t *testing.T) {
 
 func migReq(project, zone, name string) *computepb.GetInstanceGroupManagerRequest {
 	return &computepb.GetInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: name}
+}
+
+func TestSDKGKECreateRejectsVersionOutsideChannel(t *testing.T) {
+	e := newBatchEnv(t)
+
+	_, err := e.svc.Projects.Locations.Clusters.Create(parent(batchProject, "us-central1"), &container.CreateClusterRequest{
+		Cluster: &container.Cluster{
+			Name: "ch", InitialNodeCount: 1, InitialClusterVersion: "1.31",
+			ReleaseChannel: &container.ReleaseChannel{Channel: "STABLE"},
+		},
+	}).Context(e.ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "release channel")
+
+	e.create(t, "us-central1", &container.Cluster{
+		Name: "ok", InitialNodeCount: 1, InitialClusterVersion: "latest",
+		ReleaseChannel: &container.ReleaseChannel{Channel: "STABLE"},
+		NodePools:      []*container.NodePool{{Name: "np", InitialNodeCount: 1, Version: "latest"}},
+	})
+
+	got := e.get(t, "us-central1", "ok")
+	if got.CurrentMasterVersion != "1.30.0-gke.0" || got.NodePools[0].Version != "1.30.0-gke.0" {
+		t.Fatalf("master=%q pool=%q", got.CurrentMasterVersion, got.NodePools[0].Version)
+	}
+}
+
+func TestSDKGKENodePoolMutationMovesClusterEtag(t *testing.T) {
+	e := newBatchEnv(t)
+	e.create(t, "us-central1", &container.Cluster{Name: "c1", InitialNodeCount: 1})
+
+	before := e.get(t, "us-central1", "c1").Etag
+	if _, err := e.svc.Projects.Locations.Clusters.NodePools.SetSize(nodePoolName(batchProject, "us-central1", "c1", "default-pool"),
+		&container.SetNodePoolSizeRequest{NodeCount: 2}).Context(e.ctx).Do(); err != nil {
+		t.Fatalf("setSize: %v", err)
+	}
+
+	if after := e.get(t, "us-central1", "c1").Etag; after == before {
+		t.Fatal("cluster etag unchanged after node pool resize")
+	}
 }

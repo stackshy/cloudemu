@@ -29,7 +29,12 @@ func (m *Mock) UpdateMaster(_ context.Context, location, name, version string) (
 		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid value for field 'master_version': must be set.")
 	}
 
-	resolved, err := resolveVersion(version, "")
+	channel, current, err := m.versionContext(location, name)
+	if err != nil {
+		return nil, err
+	}
+
+	resolved, err := resolveMasterTarget(version, channel, current)
 	if err != nil {
 		return nil, err
 	}
