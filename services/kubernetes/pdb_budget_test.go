@@ -303,3 +303,50 @@ func TestNoNewFinalizersOnceDeleting(t *testing.T) {
 	_, err = cms.Patch(ctx, "x", types.MergePatchType, []byte(`{"metadata":{"finalizers":null}}`), metav1.PatchOptions{})
 	require.NoError(t, err)
 }
+
+func TestServerSideApplyOnDeletingObject(t *testing.T) {
+	f := newDelFixture(t)
+
+	code, body := rawStatus(t, http.MethodPost, f.base+"/apis/apiextensions.k8s.io/v1/customresourcedefinitions",
+		"application/json", `{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinition",`+
+			`"metadata":{"name":"widgets.x.io"},"spec":{"group":"x.io","scope":"Namespaced",`+
+			`"names":{"plural":"widgets","kind":"Widget"},"versions":[{"name":"v1","served":true,"storage":true}]}}`)
+	require.Equal(t, http.StatusCreated, code, body)
+
+	cases := []struct{ name, collection, apiVersion, kind string }{
+		{"typed", "/api/v1/namespaces/default/configmaps", "v1", "ConfigMap"},
+		{"registry", "/apis/apps/v1/namespaces/default/replicasets", "apps/v1", "ReplicaSet"},
+		{"custom", "/apis/x.io/v1/namespaces/default/widgets", "x.io/v1", "Widget"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			url := f.base + tc.collection + "/o"
+			apply := func(query, finalizers string) (int, string) {
+				return rawStatus(t, http.MethodPatch, url+"?fieldManager=t&force=true"+query, "application/apply-patch+yaml",
+					`{"apiVersion":"`+tc.apiVersion+`","kind":"`+tc.kind+`","metadata":{"name":"o","finalizers":[`+finalizers+`]}}`)
+			}
+
+			code, body := apply("", `"x.io/a"`)
+			require.Less(t, code, http.StatusMultipleChoices, body)
+
+			// A dry-run apply leaves the stored object alone.
+			code, body = apply("&dryRun=All", `"x.io/a","x.io/dry"`)
+			require.Equal(t, http.StatusOK, code, body)
+
+			code, body = rawStatus(t, http.MethodDelete, url, "", "")
+			require.Equal(t, http.StatusOK, code, body)
+
+			code, body = apply("", `"x.io/a","x.io/b"`)
+			assert.Equal(t, http.StatusUnprocessableEntity, code, body)
+			assert.Contains(t, body, "no new finalizers can be added")
+
+			code, body = apply("", `"x.io/a"`)
+			assert.Equal(t, http.StatusOK, code, body)
+
+			_, body = rawStatus(t, http.MethodGet, url, "", "")
+			assert.NotContains(t, body, `"x.io/b"`)
+			assert.NotContains(t, body, `"x.io/dry"`)
+		})
+	}
+}

@@ -108,7 +108,9 @@ func (s *ClusterState) serverSideApply(
 		return nil, false
 	}
 
-	merged, mok := decodeUnstructuredMap(w, mergeRFC7396(cur.Object, applied))
+	// Merge into a copy: cur may be the stored object, which a refused or
+	// dry-run apply must leave as it was and which the caller compares against.
+	merged, mok := decodeUnstructuredMap(w, mergeRFC7396(cur.DeepCopy().Object, applied))
 	if !mok {
 		return nil, false
 	}
