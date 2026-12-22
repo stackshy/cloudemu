@@ -2,7 +2,6 @@ package kubernetes
 
 import (
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 
@@ -29,12 +28,6 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	// The Eviction body (policy/v1 Eviction, carrying only ObjectMeta and
-	// optional DeleteOptions) adds nothing this handler needs (namespace and
-	// name already come from the URL), but real clients send one, so it must
-	// be drained rather than left to leak the connection.
-	_, _ = io.Copy(io.Discard, r.Body)
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -47,15 +40,21 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
+	if !checkPreconditions(w, r, "Pod", pod) {
+		return
+	}
+
 	if status := s.checkPDBAllowsEvictionLocked(namespace, pod); status != nil {
 		writeJSON(w, http.StatusTooManyRequests, status)
 
 		return
 	}
 
-	delete(s.pods, key)
-	s.resyncEndpointsForNamespaceLocked(namespace)
-	s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+	if !isDryRun(r) {
+		delete(s.pods, key)
+		s.resyncEndpointsForNamespaceLocked(namespace)
+		s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
+	}
 
 	writeJSON(w, http.StatusOK, &metav1.Status{
 		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},

@@ -334,6 +334,10 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	if !checkPreconditions(w, r, "ConfigMap", cm) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, cm.DeepCopy())
 

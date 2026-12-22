@@ -276,6 +276,10 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	if !checkPreconditions(w, r, kindNamespace, ns) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, ns.DeepCopy())
 

@@ -362,6 +362,10 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	if !checkPreconditions(w, r, "Deployment", dep) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, dep.DeepCopy())
 

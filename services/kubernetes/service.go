@@ -368,6 +368,10 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 		return
 	}
 
+	if !checkPreconditions(w, r, "Service", svc) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, svc.DeepCopy())
 

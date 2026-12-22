@@ -662,6 +662,10 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 		return
 	}
 
+	if !checkPreconditions(w, r, st.def.kind, obj) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, st.present(obj))
 

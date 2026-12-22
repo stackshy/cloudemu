@@ -461,6 +461,10 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
+	if !checkPreconditions(w, r, "Pod", pod) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, pod.DeepCopy())
 

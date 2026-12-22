@@ -296,6 +296,10 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if !checkPreconditions(w, r, "ServiceAccount", sa) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, sa.DeepCopy())
 

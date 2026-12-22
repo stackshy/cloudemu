@@ -3,9 +3,7 @@ package kubernetes
 import (
 	"bytes"
 	"encoding/json"
-	"io"
 	"net/http"
-	"slices"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -59,14 +57,9 @@ func (s *ClusterState) isDeleteCollection(r *http.Request, route *Route) bool {
 // deleteCollection lists the objects the selectors match and deletes each one
 // through the kind's own delete handler, so finalizers, cascades and watch
 // events behave as they do for a single delete. Each delete receives the
-// request's DeleteOptions (query and body). It answers with the list.
+// request's DeleteOptions. It answers with the list.
 func (s *ClusterState) deleteCollection(w http.ResponseWriter, r *http.Request, route *Route) {
-	body, dryRun, ok := readDeleteOptions(w, r)
-	if !ok {
-		return
-	}
-
-	list := s.dispatchInternal(internalRequest(r, http.MethodGet, nil, dryRun), route)
+	list := s.dispatchInternal(internalRequest(r, http.MethodGet), route)
 	if list.status != http.StatusOK {
 		list.replay(w)
 
@@ -91,7 +84,7 @@ func (s *ClusterState) deleteCollection(w http.ResponseWriter, r *http.Request, 
 		target.Name = items.Items[i].Metadata.Name
 
 		// NotFound means an earlier delete in this loop already cascaded to it.
-		res := s.dispatchInternal(internalRequest(r, http.MethodDelete, body, dryRun), &target)
+		res := s.dispatchInternal(internalRequest(r, http.MethodDelete), &target)
 		if res.status >= http.StatusBadRequest && res.status != http.StatusNotFound {
 			res.replay(w)
 
@@ -110,13 +103,13 @@ func (s *ClusterState) dispatchInternal(req *http.Request, route *Route) *buffer
 }
 
 // internalRequest derives one JSON list or delete from a deletecollection
-// request. It keeps r's selectors and delete options but not its paging, so the
-// whole collection is deleted.
-func internalRequest(r *http.Request, method string, body []byte, dryRun bool) *http.Request {
+// request. It keeps r's selectors and delete options (query and context) but
+// not its paging, so the whole collection is deleted.
+func internalRequest(r *http.Request, method string) *http.Request {
 	req := r.Clone(r.Context())
 	req.Method = method
-	req.Body = io.NopCloser(bytes.NewReader(body))
-	req.ContentLength = int64(len(body))
+	req.Body = http.NoBody
+	req.ContentLength = 0
 	req.Header.Set("Accept", contentTypeJSON)
 
 	q := req.URL.Query()
@@ -124,35 +117,7 @@ func internalRequest(r *http.Request, method string, body []byte, dryRun bool) *
 		q.Del(param)
 	}
 
-	if dryRun {
-		q.Set("dryRun", dryRunQueryValue)
-	}
-
 	req.URL.RawQuery = q.Encode()
 
 	return req
-}
-
-// readDeleteOptions returns the DeleteOptions body and whether the request is a
-// dry run, which client-go states in that body rather than the query.
-func readDeleteOptions(w http.ResponseWriter, r *http.Request) (body []byte, dryRun, ok bool) {
-	body, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeBadRequest(w, "k8s api: read body: "+err.Error())
-
-		return nil, false, false
-	}
-
-	if len(body) == 0 {
-		return nil, isDryRun(r), true
-	}
-
-	r.Body = io.NopCloser(bytes.NewReader(body))
-
-	var opts metav1.DeleteOptions
-	if !readJSON(w, r, &opts) {
-		return nil, false, false
-	}
-
-	return body, isDryRun(r) || slices.Contains(opts.DryRun, metav1.DryRunAll), true
 }

@@ -338,6 +338,10 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	if !checkPreconditions(w, r, "Secret", sec) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, sec.DeepCopy())
 
