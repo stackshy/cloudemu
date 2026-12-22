@@ -280,6 +280,10 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		in.Spec.Type = cur.Spec.Type
 	}
 
+	if rejectNewFinalizers(w, "", "Service", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -333,6 +337,10 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
+
+	if rejectNewFinalizers(w, "", "Service", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)

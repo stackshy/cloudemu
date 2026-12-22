@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -149,6 +150,11 @@ type ClusterState struct {
 	// Set once at registration; admissionClient is never nil.
 	admissionEnabled bool
 	admissionClient  *http.Client
+
+	// graceMayPend and foregroundMayPend are set when a deletion starts waiting
+	// on time or on dependents, so settle scans only while one may be waiting.
+	graceMayPend      atomic.Bool
+	foregroundMayPend atomic.Bool
 
 	// flavor selects the served API surface. FlavorOpenShift additionally
 	// registers the *.openshift.io groups and seeds the OpenShift identity
@@ -382,10 +388,8 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
-		eviction := route.Subresource == subresourceEviction
-
 		var ok bool
-		if r, ok = withDeleteOptions(w, r, eviction); !ok {
+		if r, ok = withDeleteOptions(w, r, route); !ok {
 			return
 		}
 	}

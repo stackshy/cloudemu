@@ -197,6 +197,10 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 		in.Status.Phase = corev1.NamespaceActive
 	}
 
+	if rejectNewFinalizers(w, "", "Namespace", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -244,6 +248,10 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 	patched.DeletionTimestamp = cur.DeletionTimestamp
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
+
+	if rejectNewFinalizers(w, "", "Namespace", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)

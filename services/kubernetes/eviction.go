@@ -10,7 +10,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // subresourceEviction is the pods subresource a real apiserver serves at
@@ -55,10 +54,7 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 	}
 
 	if !isDryRun(r) {
-		pod.Status.Conditions = append(pod.Status.Conditions, corev1.PodCondition{
-			Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, LastTransitionTime: s.now(),
-			Reason: "EvictionByEvictionAPI", Message: "Eviction API: evicting",
-		})
+		s.setDisruptionTargetLocked(pod)
 		s.deletePodRequestLocked(r, pod)
 	}
 
@@ -92,24 +88,49 @@ func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev
 	}
 
 	pdb := matching[0]
-	// The selector parsed in matchingPDBsLocked.
-	sel, _ := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
-	expected, healthy := s.matchingPodCountsLocked(namespace, sel)
-	desiredHealthy, allowed := disruptionBudget(pdb, expected, healthy)
 
-	if !dryRun {
-		updatePDBStatusLocked(pdb, healthy, desiredHealthy, allowed, expected)
+	var c disruptionCounts
+	if dryRun {
+		c = s.disruptionCountsLocked(pdb)
+	} else {
+		c = s.refreshPDBStatusLocked(pdb)
 	}
 
-	if !podReady(pod) && unhealthyEvictable(pdb, healthy, desiredHealthy) {
+	if !podReady(pod) && unhealthyEvictable(pdb, c.healthy, c.desired) {
 		return nil
 	}
 
-	if allowed <= 0 {
-		return pdbBlockedStatus(pdb.Name, desiredHealthy, healthy)
+	if c.allowed == 0 {
+		return pdbBlockedStatus(pdb.Name, c.desired, c.healthy)
 	}
 
 	return nil
+}
+
+// setDisruptionTargetLocked records why pod is going away, once. Callers hold
+// s.mu.
+func (s *ClusterState) setDisruptionTargetLocked(pod *corev1.Pod) {
+	condition := corev1.PodCondition{
+		Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, LastTransitionTime: s.now(),
+		Reason: "EvictionByEvictionAPI", Message: "Eviction API: evicting",
+	}
+
+	for i := range pod.Status.Conditions {
+		current := &pod.Status.Conditions[i]
+		if current.Type != condition.Type {
+			continue
+		}
+
+		if current.Status != condition.Status || current.Reason != condition.Reason {
+			*current = condition
+			pod.ResourceVersion = s.nextClusterRVLocked()
+		}
+
+		return
+	}
+
+	pod.Status.Conditions = append(pod.Status.Conditions, condition)
+	pod.ResourceVersion = s.nextClusterRVLocked()
 }
 
 // unhealthyEvictable reports whether a Pod that is not Ready may be evicted
@@ -139,30 +160,6 @@ func (s *ClusterState) matchingPDBsLocked(namespace string, pod *corev1.Pod) []*
 	return out
 }
 
-// matchingPodCountsLocked returns, among namespace's non-terminal Pods
-// matching sel: expected (the total count) and healthy (those Running and
-// Ready), the inputs a PodDisruptionBudget's status is computed from.
-// Callers hold s.mu.
-func (s *ClusterState) matchingPodCountsLocked(namespace string, sel labels.Selector) (expected, healthy int) {
-	for _, p := range s.pods {
-		if p.Namespace != namespace || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-
-		if !sel.Matches(labels.Set(p.Labels)) {
-			continue
-		}
-
-		expected++
-
-		if p.DeletionTimestamp == nil && p.Status.Phase == corev1.PodRunning && podReady(p) {
-			healthy++
-		}
-	}
-
-	return expected, healthy
-}
-
 func podReady(p *corev1.Pod) bool {
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodReady {
@@ -173,40 +170,13 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
-// disruptionBudget resolves a PDB's minAvailable/maxUnavailable (int or
-// percent of expected) into the desired healthy count and how many further
-// disruptions are currently allowed against it.
-func disruptionBudget(pdb *policyv1.PodDisruptionBudget, expected, healthy int) (desiredHealthy, allowed int) {
-	switch {
-	case pdb.Spec.MinAvailable != nil:
-		v, err := intstr.GetScaledValueFromIntOrPercent(pdb.Spec.MinAvailable, expected, true)
-		if err != nil {
-			v = expected
-		}
-
-		desiredHealthy = v
-	case pdb.Spec.MaxUnavailable != nil:
-		v, err := intstr.GetScaledValueFromIntOrPercent(pdb.Spec.MaxUnavailable, expected, false)
-		if err != nil {
-			v = 0
-		}
-
-		desiredHealthy = expected - v
-	default:
-		desiredHealthy = 0
-	}
-
-	return desiredHealthy, healthy - desiredHealthy
-}
-
-// updatePDBStatusLocked mirrors the observed counts onto the PDB's status, the
-// same fields the (absent) disruption controller would keep in sync. Callers
-// hold s.mu.
-func updatePDBStatusLocked(pdb *policyv1.PodDisruptionBudget, healthy, desiredHealthy, allowed, expected int) {
-	pdb.Status.CurrentHealthy = int32(healthy)        //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.DesiredHealthy = int32(desiredHealthy) //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.ExpectedPods = int32(expected)         //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.DisruptionsAllowed = clampToInt32(allowed)
+// updatePDBStatusLocked mirrors the computed counts onto the PDB's status.
+// Callers hold s.mu.
+func updatePDBStatusLocked(pdb *policyv1.PodDisruptionBudget, c disruptionCounts) {
+	pdb.Status.CurrentHealthy = clampToInt32(c.healthy)
+	pdb.Status.DesiredHealthy = clampToInt32(c.desired)
+	pdb.Status.ExpectedPods = clampToInt32(c.expected)
+	pdb.Status.DisruptionsAllowed = clampToInt32(c.allowed)
 	pdb.Status.ObservedGeneration = pdb.Generation
 }
 

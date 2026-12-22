@@ -245,6 +245,10 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -299,6 +303,10 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	}
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)

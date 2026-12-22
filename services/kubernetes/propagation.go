@@ -52,6 +52,8 @@ func (s *ClusterState) applyPropagationLocked(r *http.Request, group, kind strin
 		s.orphanDependentsLocked(obj.GetUID())
 	case metav1.DeletePropagationForeground:
 		finalizers = append(finalizers, metav1.FinalizerDeleteDependents)
+
+		s.foregroundMayPend.Store(true)
 	case metav1.DeletePropagationBackground:
 	}
 
@@ -92,25 +94,69 @@ func (s *ClusterState) orphanDependentsLocked(owner types.UID) {
 // blockingOnly, only references that hold up a Foreground delete count.
 // Callers hold s.mu.
 func (s *ClusterState) hasDependentsLocked(owner types.UID, blockingOnly bool) bool {
+	var cycle map[types.UID]bool
+	if blockingOnly {
+		cycle = s.ancestorsLocked(owner)
+	}
+
 	match := func(ref metav1.OwnerReference) bool {
 		return ref.UID == owner && (!blockingOnly || ref.BlockOwnerDeletion != nil && *ref.BlockOwnerDeletion)
 	}
+	// A dependent that also owns the owner, directly or not, cannot hold it up:
+	// each would wait for the other for ever.
+	holds := func(obj metav1.Object) bool {
+		return !cycle[obj.GetUID()] && slices.ContainsFunc(obj.GetOwnerReferences(), match)
+	}
 
+	return s.anyDependentLocked(holds)
+}
+
+// anyDependentLocked reports whether a registry object or Pod satisfies match.
+func (s *ClusterState) anyDependentLocked(match func(metav1.Object) bool) bool {
 	for _, st := range s.reg.stores {
 		for _, obj := range st.items {
-			if slices.ContainsFunc(obj.GetOwnerReferences(), match) {
+			if match(obj) {
 				return true
 			}
 		}
 	}
 
 	for _, pod := range s.pods {
-		if slices.ContainsFunc(pod.OwnerReferences, match) {
+		if match(pod) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// ancestorsLocked returns start and everything that owns it, transitively.
+func (s *ClusterState) ancestorsLocked(start types.UID) map[types.UID]bool {
+	refs := map[types.UID][]metav1.OwnerReference{}
+
+	for _, st := range s.reg.stores {
+		for _, obj := range st.items {
+			refs[obj.GetUID()] = obj.GetOwnerReferences()
+		}
+	}
+
+	for _, pod := range s.pods {
+		refs[pod.UID] = pod.OwnerReferences
+	}
+
+	seen := map[types.UID]bool{start: true}
+
+	for queue := []types.UID{start}; len(queue) > 0; queue = queue[1:] {
+		for _, ref := range refs[queue[0]] {
+			if !seen[ref.UID] {
+				seen[ref.UID] = true
+
+				queue = append(queue, ref.UID)
+			}
+		}
+	}
+
+	return seen
 }
 
 // deleteDependentsLocked starts deleting owner's dependents, Pods first. One
@@ -143,6 +189,7 @@ func (s *ClusterState) deleteDependentsLocked(owner types.UID) bool {
 func (s *ClusterState) deleteDependentLocked(st *registryStore, key string, obj *unstructured.Unstructured) {
 	if s.hasDependentsLocked(obj.GetUID(), false) {
 		obj.SetFinalizers(append(obj.GetFinalizers(), metav1.FinalizerDeleteDependents))
+		s.foregroundMayPend.Store(true)
 	}
 
 	s.reapRegistryObjectLocked(st, key, obj)
@@ -226,17 +273,10 @@ func (s *ClusterState) advanceForegroundLocked() (released []releasedOwner, prog
 func (s *ClusterState) finishForeground() bool {
 	changed := false
 
-	for {
-		s.mu.RLock()
-		idle := len(s.foregroundOwnersLocked()) == 0
-		s.mu.RUnlock()
-
-		if idle {
-			return changed
-		}
-
+	for s.foregroundMayPend.Load() {
 		s.mu.Lock()
 		released, progressed := s.advanceForegroundLocked()
+		s.foregroundMayPend.Store(len(s.foregroundOwnersLocked()) > 0 || len(released) > 0)
 		s.mu.Unlock()
 
 		if len(released) == 0 && !progressed {
@@ -249,6 +289,8 @@ func (s *ClusterState) finishForeground() bool {
 			s.deleteReleasedOwner(&released[i])
 		}
 	}
+
+	return changed
 }
 
 // deleteReleasedOwner names the UID, so an object recreated under the same

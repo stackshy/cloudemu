@@ -34,8 +34,8 @@ func (e preconditionError) Error() string { return string(e) }
 // the body: a dryRun there is copied to the query, where isDryRun reads it, and
 // the rest travels in the request context. It returns false once an error has
 // been written.
-func withDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (*http.Request, bool) {
-	opts, ok := readDeleteOptions(w, r, eviction)
+func withDeleteOptions(w http.ResponseWriter, r *http.Request, route *Route) (*http.Request, bool) {
+	opts, ok := readDeleteOptions(w, r, route)
 	if !ok {
 		return nil, false
 	}
@@ -69,8 +69,10 @@ func deleteOptionsFrom(r *http.Request) metav1.DeleteOptions {
 // readDeleteOptions decodes the body, which for an eviction is an Eviction
 // carrying the options. As in the apiserver, a delete with no body takes its
 // options from the query.
-func readDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (metav1.DeleteOptions, bool) {
+func readDeleteOptions(w http.ResponseWriter, r *http.Request, route *Route) (metav1.DeleteOptions, bool) {
 	var opts metav1.DeleteOptions
+
+	eviction := route.Subresource == subresourceEviction
 
 	body, err := io.ReadAll(r.Body)
 	if err != nil {
@@ -108,6 +110,12 @@ func readDeleteOptions(w http.ResponseWriter, r *http.Request, eviction bool) (m
 
 	var ev policyv1.Eviction
 	if !readJSON(w, clone, &ev) {
+		return opts, false
+	}
+
+	if ev.Name != route.Name {
+		writeBadRequest(w, "name in URL does not match name in Eviction object")
+
 		return opts, false
 	}
 

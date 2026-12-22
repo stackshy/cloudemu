@@ -128,8 +128,8 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 }
 
 func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Route) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	pdb, ok := s.pdbs[pdbKey(route.Namespace, route.Name)]
 	if !ok {
@@ -138,6 +138,7 @@ func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Rou
 		return
 	}
 
+	s.refreshPDBStatusLocked(pdb)
 	s.writeObject(w, r, pdb)
 }
 
@@ -170,6 +171,10 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 	in.TypeMeta = metav1.TypeMeta{Kind: "PodDisruptionBudget", APIVersion: "policy/v1"}
 	in.Status = existing.Status
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = existing.DeletionTimestamp, existing.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, apiGroupPolicy, "PodDisruptionBudget", existing, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -228,13 +233,14 @@ func writePDBDeleted(w http.ResponseWriter) {
 
 // listPDBs lists one namespace, or every namespace when namespace is "".
 func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespace string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	items := make([]policyv1.PodDisruptionBudget, 0, len(s.pdbs))
 
 	for _, pdb := range s.pdbs {
 		if namespace == "" || pdb.Namespace == namespace {
+			s.refreshPDBStatusLocked(pdb)
 			items = append(items, *pdb)
 		}
 	}

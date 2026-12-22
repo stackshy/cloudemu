@@ -461,6 +461,10 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	// an Update entry for this fieldManager covering the fields it set.
 	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateFieldManager(r), st.def.apiVersion(), ownedLeaves(in.Object))
 
+	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, in) {
+		return
+	}
+
 	if isDryRun(r) {
 		in.SetResourceVersion(s.peekClusterRVLocked())
 		writeJSON(w, http.StatusOK, st.present(in))
@@ -533,6 +537,10 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	}
 
 	if handled := s.admit(w, opUpdate, st.def.gvr(), patched); handled {
+		return
+	}
+
+	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, patched) {
 		return
 	}
 

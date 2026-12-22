@@ -223,7 +223,11 @@ func TestEvictionAdvertisedAndStatus(t *testing.T) {
 	code, body = rawStatus(t, http.MethodPost, f.base+"/api/v1/namespaces/default/pods/"+name+"/eviction",
 		"application/json", `{"apiVersion":"policy/v1","kind":"Eviction","metadata":{"name":"`+name+`"}}`)
 	assert.Equal(t, http.StatusCreated, code, body)
-	assert.Len(t, f.pods(t), 1)
+
+	// The ReplicaSet replaces the evicted Pod.
+	after := f.pods(t)
+	require.Len(t, after, 2)
+	assert.NotContains(t, []string{after[0].Name, after[1].Name}, name)
 }
 
 func TestEvictionKeepsFinalizedPodAndRejectsTwoBudgets(t *testing.T) {

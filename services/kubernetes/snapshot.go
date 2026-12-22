@@ -275,6 +275,10 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 		st.serverVersion = *cs.ServerVersion
 	}
 
+	// The restored objects may hold deletions still waiting.
+	st.graceMayPend.Store(true)
+	st.foregroundMayPend.Store(true)
+
 	return st, nil
 }
 

@@ -304,6 +304,10 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	in.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
 		ownedLeaves(objectMap(&in)), apiVersionV1, s.now())
 
+	if rejectNewFinalizers(w, "", "Pod", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -316,6 +320,7 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *in.DeepCopy())
+		s.syncPodOwnerLocked(&in)
 		writeJSON(w, http.StatusOK, &in)
 
 		return
@@ -423,6 +428,10 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 			changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
 	}
 
+	if rejectNewFinalizers(w, "", "Pod", cur, patched) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
 
@@ -436,6 +445,7 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *patched.DeepCopy())
+		s.syncPodOwnerLocked(patched)
 		writeJSON(w, http.StatusOK, patched)
 
 		return

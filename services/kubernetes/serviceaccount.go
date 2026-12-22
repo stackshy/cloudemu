@@ -234,6 +234,10 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	in.TypeMeta = cur.TypeMeta
 	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
+	if rejectNewFinalizers(w, "", "ServiceAccount", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -281,6 +285,10 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	patched.DeletionTimestamp, patched.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, "", "ServiceAccount", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)

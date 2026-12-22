@@ -249,6 +249,10 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		in.Type = cur.Type
 	}
 
+	if rejectNewFinalizers(w, "", "Secret", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -303,6 +307,10 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	}
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+
+	if rejectNewFinalizers(w, "", "Secret", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
