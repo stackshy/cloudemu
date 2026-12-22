@@ -75,6 +75,69 @@ func TestFillOverSearchUsesSearchPeriod(t *testing.T) {
 	}
 }
 
+// The SEARCH period reaches FILL through every function and operator between
+// them. Each metric has one point, so its own spacing says nothing.
+func TestFillKeepsSearchPeriodThroughFunctions(t *testing.T) {
+	const (
+		search  = `SEARCH('{N,H}', 'Sum', 300)`
+		search1 = `SEARCH('{N,H}', 'Sum', 60)`
+		at300   = 4
+		at60    = 20
+	)
+
+	ids := []driver.MetricIdentifier{
+		{Namespace: "N", MetricName: "M", Dimensions: map[string]string{"H": "a"}},
+		{Namespace: "N", MetricName: "M", Dimensions: map[string]string{"H": "b"}},
+	}
+
+	for _, tc := range []struct {
+		expr string
+		want int
+	}{
+		{"FILL(SORT(" + search + ", AVG, DESC), 0)", at300},
+		{"FILL(SORT(" + search + ", AVG, DESC, 1), 0)", at300},
+		{"FILL(REMOVE_EMPTY(" + search + "), 0)", at300},
+		{"FILL(SLICE(" + search + ", 0, 1), 0)", at300},
+		{"FILL(SUM(" + search + "), 0)", at300},
+		{"FILL(AVG(" + search + "), 0)", at300},
+		{"FILL(MIN(" + search + "), 0)", at300},
+		{"FILL(MAX(" + search + "), 0)", at300},
+		{"FILL(STDDEV(" + search + "), 0)", at300},
+		{"FILL(DATAPOINT_COUNT(" + search + "), 0)", at300},
+		{"FILL(FIRST(" + search + "), 0)", at300},
+		{"FILL(LAST(" + search + "), 0)", at300},
+		{"FILL(FIRST(SLICE(" + search + ", 5)), 0)", at300},
+		{"FILL([SUM(" + search + "), MAX(" + search + ")], 0)", at300},
+		{"FILL(SUM(" + search + ") * 2, 0)", at300},
+		{"FILL(-SUM(" + search + "), 0)", at300},
+		{"FILL(SUM(" + search + ") / MAX(" + search + "), 0)", at300},
+		{"FILL(IF(SUM(" + search + ") > 1, 1, 0), 0)", at300},
+		{"HOUR(SUM(" + search + "))", at300},
+		// Operands read at different periods use the grid of the entry.
+		{"FILL(SUM(" + search + ") + SUM(" + search1 + "), 0)", at60},
+		{"FILL([SUM(" + search + "), SUM(" + search1 + ")], 0)", at60},
+		{"FILL(SUM(" + search + ") + m1, 0)", at60},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			qs := []driver.MetricDataQuery{
+				{ID: "m1", MetricStat: stat("A", 60)},
+				{ID: "e", Expression: tc.expr, Period: 60},
+			}
+
+			items, err := metricmath.New(qs, func(*driver.MetricStat, int) (metricmath.Series, error) {
+				return ser(5, 4), nil
+			}).WithSearch(func() ([]driver.MetricIdentifier, error) { return ids, nil }).
+				WithWindow(base, base.Add(20*time.Minute)).ResolveAll("e")
+			require.NoError(t, err)
+			require.NotEmpty(t, items)
+
+			for _, it := range items {
+				assert.Len(t, it.Values, tc.want)
+			}
+		})
+	}
+}
+
 func TestSearchPeriods(t *testing.T) {
 	assert.Equal(t, []float64{61, 300},
 		metricmath.SearchPeriods(`FILL(SEARCH('{N,H}', 'Sum', 61), 0) + SUM(SEARCH('{N,H}', 'Sum', 300))`))

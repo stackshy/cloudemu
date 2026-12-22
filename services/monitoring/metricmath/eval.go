@@ -76,16 +76,19 @@ type arrayNode struct{ elems []node }
 func (n arrayNode) evaluate(s scope) (result, error) {
 	var items []LabeledSeries
 
+	elems := make([]result, 0, len(n.elems))
+
 	for _, el := range n.elems {
 		r, err := el.evaluate(s)
 		if err != nil {
 			return result{}, err
 		}
 
+		elems = append(elems, r)
 		items = append(items, r.asItems()...)
 	}
 
-	return arrayResult(items), nil
+	return arrayResult(items).withPeriod(commonPeriod(elems...)), nil
 }
 
 // callNode is a function call.
