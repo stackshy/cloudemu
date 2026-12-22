@@ -38,7 +38,7 @@ func TestFamilyForVersionEditions(t *testing.T) {
 func TestIsKnownFamily(t *testing.T) {
 	for _, fam := range []string{"postgres15", "mysql8.0", "aurora-postgresql16", "oracle-ee-19",
 		"sqlserver-ee-15.0", "db2-se-11.5", "neptune1", "neptune1.3", "docdb5.0", "postgres9.6", "mysql5.7",
-		"mysql8.4", "mariadb10.6", "aurora-mysql5.7", "oracle-se2-cdb-21"} {
+		"mysql8.4", "mysql9.7", "mariadb10.6", "aurora-mysql5.7", "oracle-se2-cdb-21"} {
 		if !isKnownFamily(fam) {
 			t.Errorf("isKnownFamily(%q) = false, want true", fam)
 		}
@@ -231,7 +231,7 @@ func TestDefaultGroupNeedsKnownFamily(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	for _, name := range []string{"default.postgres16", "default.oracle-ee-19"} {
+	for _, name := range []string{"default.postgres16", "default.oracle-ee-19", "default.mysql9.7"} {
 		got, err := m.DescribeDBParameterGroups(ctx, []string{name})
 		requireNoError(t, err)
 		assertEqual(t, name, got[0].Name)
@@ -358,7 +358,10 @@ func TestListTagsForDefaultParameterGroups(t *testing.T) {
 		t.Fatalf("got %d groups and %d cluster groups, want 1 and 1", len(groups), len(clusterGroups))
 	}
 
-	for _, arn := range []string{groups[0].ARN, clusterGroups[0].ARN} {
+	for _, arn := range []string{
+		groups[0].ARN, clusterGroups[0].ARN,
+		parameterGroupARN("us-east-1", m.opts.AccountID, "default.mysql9.7"),
+	} {
 		tags, err := m.ListTagsForResource(ctx, arn)
 		requireNoError(t, err)
 
