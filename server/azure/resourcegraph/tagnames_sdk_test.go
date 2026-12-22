@@ -38,13 +38,19 @@ func TestSDKTagsList(t *testing.T) {
 		require.NoError(t, err)
 	}
 
+	_, err := p.Databricks.CreateWorkspace(ctx, dbxdriver.WorkspaceConfig{
+		Name: "ws-elsewhere", ResourceGroup: "rg9", Location: "eastus", SKUName: "premium", Subscription: "999999999999",
+		ManagedResourceGroupID: "/subscriptions/999999999999/resourceGroups/m-x", Tags: map[string]string{"foreign": "1"},
+	})
+	require.NoError(t, err)
+
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{
 		Databricks: p.Databricks, ResourceDiscovery: p.ResourceDiscovery, SubscriptionID: "123456789012",
 	}))
 	t.Cleanup(ts.Close)
 
 	rgs := newResourceGroupsClient(t, ts)
-	_, err := rgs.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{
+	_, err = rgs.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{
 		Location: to.Ptr("eastus"), Tags: map[string]*string{"env": to.Ptr("prod"), "owner": to.Ptr("me")},
 	}, nil)
 	require.NoError(t, err)
@@ -80,6 +86,7 @@ func TestSDKTagsList(t *testing.T) {
 		}
 	}
 
+	assert.NotContains(t, counts, "foreign", "a resource of another subscription is not counted")
 	assert.Equal(t, map[string]int32{"env": 4, "team": 1, "owner": 1}, counts)
 	assert.Equal(t, int32(3), valueCounts["env=prod"])
 	assert.Equal(t, int32(1), valueCounts["env=dev"])

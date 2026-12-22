@@ -169,10 +169,10 @@ func TestSDKKustoDatabaseUpdateMissing(t *testing.T) {
 	}
 }
 
-// TestSDKKustoClusterNameTakenInAnotherGroup pins that a cluster name, a DNS
-// label shared by every group, cannot be claimed from a second group and that
-// the owner is left unchanged.
-func TestSDKKustoClusterNameTakenInAnotherGroup(t *testing.T) {
+// TestSDKKustoClusterNameTakenInSameLocation pins that a cluster name is unique
+// per location: a second group cannot claim it in the same location, the owner
+// is left unchanged, and a different location may reuse it.
+func TestSDKKustoClusterNameTakenInSameLocation(t *testing.T) {
 	ts := newServer(t)
 	ctx := context.Background()
 
@@ -185,7 +185,7 @@ func TestSDKKustoClusterNameTakenInAnotherGroup(t *testing.T) {
 	ensureRG(t, ts, subID, "other-rg")
 
 	_, err = clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{
-		Location: to.Ptr("westus"),
+		Location: to.Ptr("eastus"),
 		SKU:      &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)},
 	}, nil)
 
@@ -201,5 +201,26 @@ func TestSDKKustoClusterNameTakenInAnotherGroup(t *testing.T) {
 
 	if *got.Location != "eastus" {
 		t.Errorf("owner location = %s, want eastus", *got.Location)
+	}
+
+	p, err := clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{
+		Location: to.Ptr("westus"),
+		SKU:      &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)},
+	}, nil)
+	if err != nil {
+		t.Fatalf("create in another location = %v, want success", err)
+	}
+
+	if _, err = p.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("poll: %v", err)
+	}
+
+	other, err := clusters.Get(ctx, "other-rg", clusterName, nil)
+	if err != nil || *other.Location != "westus" {
+		t.Errorf("same-named cluster in the other group = %v, %v", other.Location, err)
+	}
+
+	if again, gerr := clusters.Get(ctx, rgName, clusterName, nil); gerr != nil || *again.Location != "eastus" {
+		t.Errorf("owner after the second create = %v, %v", again.Location, gerr)
 	}
 }

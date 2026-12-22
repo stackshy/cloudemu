@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // GET /subscriptions/{sub}/tagNames lists every tag name in use in the
@@ -52,6 +53,11 @@ type tagDetails struct {
 	Values []tagValueDetails `json:"values"`
 }
 
+// tagsListResult is the TagsListResult envelope.
+type tagsListResult struct {
+	Value []tagDetails `json:"value"`
+}
+
 type tagTally struct {
 	name   string
 	total  int
@@ -81,7 +87,7 @@ func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request,
 	}
 
 	for i := range all {
-		if resourceToWire(&all[i], sub)[colType] == azureTypeSubnet {
+		if resourceToWire(&all[i], sub)[colType] == azureTypeSubnet || !h.countsIn(&all[i], sub) {
 			continue
 		}
 
@@ -94,7 +100,17 @@ func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": renderTagDetails(sub, tally)})
+	azurearm.WriteJSON(w, http.StatusOK, tagsListResult{Value: renderTagDetails(sub, tally)})
+}
+
+// countsIn reports whether a resource belongs to subscription sub for the tag
+// counts. The inventory is one estate that reports under whichever subscription
+// the caller uses, so a resource counts unless its id names a different
+// subscription than both the requested one and the estate's own.
+func (h *ResourcesHandler) countsIn(r *resourcediscovery.Resource, sub string) bool {
+	owner := extractSubscription(r.ARN)
+
+	return owner == "" || strings.EqualFold(owner, sub) || strings.EqualFold(owner, h.subscriptionID)
 }
 
 // renderTagDetails turns the tally into TagDetails sorted by name, values sorted

@@ -1362,13 +1362,15 @@ func New(d Drivers) http.Handler {
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
 
-	router := echoUnmodeledProperties(newAsyncOps(srv, config.RealClock{}), newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	ops := newAsyncOps(srv, config.RealClock{})
+	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
+
+	router := echoUnmodeledProperties(ops, newPropertyOverlay(d.PropertyOverlay), scopeTags)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
-	rgHandler.SetRouter(router)
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.

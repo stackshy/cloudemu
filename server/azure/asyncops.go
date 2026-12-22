@@ -1,6 +1,8 @@
 package azure
 
 import (
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -165,3 +167,54 @@ func (o *opRecorder) Flush() {
 
 // Unwrap lets http.ResponseController reach the underlying writer.
 func (o *opRecorder) Unwrap() http.ResponseWriter { return o.ResponseWriter }
+
+// persistedOp is one registry entry in a snapshot.
+type persistedOp struct {
+	Path string    `json:"path"`
+	At   time.Time `json:"at"`
+}
+
+// ExportState captures the registry, oldest first, so a poll for an operation
+// issued before a snapshot still finds it after the restore.
+func (a *asyncOps) ExportState() (json.RawMessage, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	out := make([]persistedOp, 0, len(a.order))
+	for _, k := range a.order {
+		out = append(out, persistedOp{Path: k, At: a.seen[k]})
+	}
+
+	raw, err := json.Marshal(out)
+	if err != nil {
+		return nil, fmt.Errorf("asyncops: export: %w", err)
+	}
+
+	return raw, nil
+}
+
+// ImportState replaces the registry with the exported entries, keeping the
+// newest maxTrackedOperations.
+func (a *asyncOps) ImportState(raw json.RawMessage) error {
+	var in []persistedOp
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return fmt.Errorf("asyncops: import: %w", err)
+	}
+
+	if len(in) > maxTrackedOperations {
+		in = in[len(in)-maxTrackedOperations:]
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	a.seen = make(map[string]time.Time, len(in))
+	a.order = make([]string, 0, len(in))
+
+	for _, op := range in {
+		a.seen[op.Path] = op.At
+		a.order = append(a.order, op.Path)
+	}
+
+	return nil
+}

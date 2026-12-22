@@ -326,3 +326,51 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 		assertSameReads(t, srcSrv, dstSrv, reads)
 	})
 }
+
+// TestAzureOperationPollSurvivesRestore: an operation issued before a snapshot
+// still polls after the restore instead of reading as unknown.
+func TestAzureOperationPollSurvivesRestore(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000af/resourceGroups/rg1"
+		apiVer = "?api-version=2021-04-01"
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+	mustWire(t, srcSrv, []wireCall{{http.MethodPut, rg + apiVer, `{"location":"eastus"}`}})
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, rg+apiVer, nil)
+	rec := httptest.NewRecorder()
+	srcSrv.ServeHTTP(rec, req)
+
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusAccepted || loc == "" {
+		t.Fatalf("DELETE = %d, Location %q", rec.Code, loc)
+	}
+
+	path := strings.TrimPrefix(loc, "http://example.com")
+
+	for _, order := range []string{"server before restore", "server after restore"} {
+		dst := cloudemu.NewAzure()
+
+		var dstSrv http.Handler
+		if order == "server before restore" {
+			dstSrv = azureserver.NewFromProvider(dst)
+		}
+
+		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+		if dstSrv == nil {
+			dstSrv = azureserver.NewFromProvider(dst)
+		}
+
+		if code, body := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: path}); code != http.StatusOK {
+			t.Errorf("%s: poll %s = %d %s, want 200", order, path, code, body)
+		}
+
+		bogus := strings.Replace(path, "/operationresults/", "/operationresults/never-", 1)
+		if code, _ := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: bogus}); code != http.StatusNotFound {
+			t.Errorf("%s: unknown poll = %d, want 404", order, code)
+		}
+	}
+}

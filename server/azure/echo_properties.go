@@ -498,8 +498,9 @@ func captureUnmodeled(
 // request-capture path and are correctly left alone.
 //
 // 2. Exact-match keys: the Notification Hubs PNS credential blocks, which
-// carry secrets but do not end in the suffixes, and the API Management delegation validationKey (served only by its listSecrets action). toHubJSON (notificationhubs)
-// models only name/registrationTtl and drops these; real Azure serves them only
+// carry secrets but do not end in the suffixes, and the API Management
+// delegation validationKey (served only by its listSecrets action). toHubJSON
+// (notificationhubs) models only name/registrationTtl and drops these; real Azure serves them only
 // via GetPnsCredentials, never the generic hub GET. Each is an object, so
 // denylisting the key skips the whole credential subtree.
 //

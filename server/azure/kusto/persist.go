@@ -50,7 +50,7 @@ func (h *Handler) ImportState(raw json.RawMessage) error {
 			c.Databases = map[string]*databaseState{}
 		}
 
-		h.clusters.Set(clusterKey(c.Name), c)
+		h.clusters.Set(clusterKey(c.Subscription, c.ResourceGroup, c.Name), c)
 	}
 
 	return nil

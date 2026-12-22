@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
@@ -136,12 +137,10 @@ type Handler struct {
 	engine *resourcediscovery.Engine
 	// purgers cascade a resource-group delete into the resources it contains.
 	purgers []ResourceGroupPurger
-	// router is the ARM router a resource move reads and recreates resources
-	// through. Nil until SetRouter.
-	router http.Handler
-	// ops records the outcome of deletes and moves for the Location poll.
+	// ops records the outcome of deletes for the Location poll.
 	opsMu sync.Mutex
 	ops   map[string]operation
+	clock config.Clock
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -161,7 +160,7 @@ func NewWithStore(store Store, engine *resourcediscovery.Engine, purgers ...Reso
 		store = azrg.New(nil)
 	}
 
-	return &Handler{store: store, engine: engine, purgers: purgers, ops: map[string]operation{}}
+	return &Handler{store: store, engine: engine, purgers: purgers, ops: map[string]operation{}, clock: config.RealClock{}}
 }
 
 // SetPurgers replaces the purgers a group delete cascades into. The server
@@ -177,13 +176,11 @@ func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 type routeKind int
 
 const (
-	kindNone         routeKind = iota
-	kindCollection             // /subscriptions/{sub}/resourcegroups
-	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation              // /subscriptions/{sub}/operationresults/{id}
-	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
-	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
+	kindNone       routeKind = iota
+	kindCollection           // /subscriptions/{sub}/resourcegroups
+	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindOperation            // /subscriptions/{sub}/operationresults/{id}
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -211,13 +208,8 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		switch {
-		case strings.EqualFold(parts[4], "exportTemplate"):
+		if strings.EqualFold(parts[4], "exportTemplate") {
 			return kindExport, sub, parts[3]
-		case strings.EqualFold(parts[4], "moveResources"):
-			return kindMove, sub, parts[3]
-		case strings.EqualFold(parts[4], "validateMoveResources"):
-			return kindValidateMove, sub, parts[3]
 		}
 	}
 
@@ -243,10 +235,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
-	case kindMove:
-		h.serveMove(w, r, sub, name, false)
-	case kindValidateMove:
-		h.serveMove(w, r, sub, name, true)
 	case kindOperation:
 		// The operation already ran synchronously; the poll is always terminal.
 		h.pollOperation(w, sub, name)
@@ -460,6 +448,15 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name strin
 // cascade fans a resource-group delete out to every registered purger so the
 // resources created under the group are torn down with it. Every purger runs
 // even when an earlier one fails; the errors are joined.
+//
+// Known limit: the delete is not transactional. A purger has no dry run, so
+// there is no way to ask all of them "would you block?" before any resource is
+// removed, and adding one means widening every ResourceGroupPurger (over two
+// hundred of them). When a purger fails, the group record is restored and the
+// operation reports ResourceGroupDeletionBlocked, but resources removed by the
+// purgers that ran before it stay removed, as with a real partial teardown. The
+// management-lock gate runs before dispatch and is the one blocker checked
+// before anything is deleted.
 func (h *Handler) cascade(ctx context.Context, sub, name string) error {
 	h.mu.RLock()
 	purgers := h.purgers
