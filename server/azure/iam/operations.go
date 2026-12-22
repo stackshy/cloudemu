@@ -79,7 +79,7 @@ func (h *Handler) createOrUpdateRoleDefinition(
 	h.defMu.Lock()
 	defer h.defMu.Unlock()
 
-	if h.rejectTakenRoleName(w, r.Context(), id, props.RoleName) {
+	if h.rejectTakenRoleName(r.Context(), w, id, props.RoleName) {
 		return
 	}
 
@@ -705,7 +705,7 @@ func writeCErr(w http.ResponseWriter, err error) {
 
 // rejectTakenRoleName answers 409 RoleDefinitionWithSameNameExists and returns
 // true when roleName belongs to a different role definition.
-func (h *Handler) rejectTakenRoleName(w http.ResponseWriter, ctx context.Context, id, roleName string) bool {
+func (h *Handler) rejectTakenRoleName(ctx context.Context, w http.ResponseWriter, id, roleName string) bool {
 	if !h.roleNameTaken(ctx, id, roleName) {
 		return false
 	}
