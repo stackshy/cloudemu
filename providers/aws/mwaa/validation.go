@@ -3,6 +3,7 @@ package mwaa
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/mwaa/driver"
 )
@@ -70,6 +71,10 @@ func validateNetwork(raw json.RawMessage) error {
 
 	if len(network.SubnetIDs) != environmentSubnets {
 		return validation("%s must have exactly %d SubnetIds", fieldNetworkConfiguration, environmentSubnets)
+	}
+
+	if slices.Contains(network.SubnetIDs, "") {
+		return validation("%s must not have an empty subnet id", fieldNetworkConfiguration)
 	}
 
 	return nil

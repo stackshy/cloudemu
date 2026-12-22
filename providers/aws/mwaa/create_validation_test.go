@@ -31,6 +31,8 @@ func TestCreateEnvironmentRequiredMembers(t *testing.T) {
 		{"network without subnets", "NetworkConfiguration", `{"SecurityGroupIds":["sg-1"]}`, false},
 		{"one subnet", "NetworkConfiguration", `{"SubnetIds":["subnet-1"]}`, false},
 		{"three subnets", "NetworkConfiguration", `{"SubnetIds":["subnet-1","subnet-2","subnet-3"]}`, false},
+		{"empty subnet id", "NetworkConfiguration", `{"SubnetIds":["subnet-1",""]}`, false},
+		{"null subnet id", "NetworkConfiguration", `{"SubnetIds":["subnet-1",null]}`, false},
 		{"two subnets, no security groups", "NetworkConfiguration", `{"SubnetIds":["subnet-1","subnet-2"]}`, true},
 	}
 
