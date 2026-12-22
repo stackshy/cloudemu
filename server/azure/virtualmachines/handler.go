@@ -25,6 +25,7 @@ package virtualmachines
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -196,11 +197,18 @@ func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
+	end := time.Now().UTC()
+
+	start, ok := azurearm.OperationStart(r.Context())
+	if !ok {
+		start = end
+	}
+
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
 		"name":      rp.SubResourceName,
 		"status":    provisioningSucceeded,
-		"startTime": "2024-01-01T00:00:00Z",
-		"endTime":   "2024-01-01T00:00:01Z",
+		"startTime": start.Format(time.RFC3339),
+		"endTime":   end.Format(time.RFC3339),
 	})
 }
 

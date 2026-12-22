@@ -62,7 +62,7 @@ func New() *Handler {
 
 // PurgeResourceGroup deletes every cluster, with its databases, in
 // subscription/resourceGroup, backing the resource-group cascade delete. The
-// clusters live in this handler and are not persisted.
+// clusters live in this handler and persist through ExportState.
 func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()

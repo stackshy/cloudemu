@@ -15,6 +15,8 @@ package resourcegroups
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"sort"
@@ -134,6 +136,12 @@ type Handler struct {
 	engine *resourcediscovery.Engine
 	// purgers cascade a resource-group delete into the resources it contains.
 	purgers []ResourceGroupPurger
+	// router is the ARM router a resource move reads and recreates resources
+	// through. Nil until SetRouter.
+	router http.Handler
+	// ops records the outcome of deletes and moves for the Location poll.
+	opsMu sync.Mutex
+	ops   map[string]operation
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -153,7 +161,7 @@ func NewWithStore(store Store, engine *resourcediscovery.Engine, purgers ...Reso
 		store = azrg.New(nil)
 	}
 
-	return &Handler{store: store, engine: engine, purgers: purgers}
+	return &Handler{store: store, engine: engine, purgers: purgers, ops: map[string]operation{}}
 }
 
 // SetPurgers replaces the purgers a group delete cascades into. The server
@@ -169,11 +177,13 @@ func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 type routeKind int
 
 const (
-	kindNone       routeKind = iota
-	kindCollection           // /subscriptions/{sub}/resourcegroups
-	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation            // /subscriptions/{sub}/operationresults/{id}
+	kindNone         routeKind = iota
+	kindCollection             // /subscriptions/{sub}/resourcegroups
+	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindOperation              // /subscriptions/{sub}/operationresults/{id}
+	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -201,8 +211,13 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		if strings.EqualFold(parts[4], "exportTemplate") {
+		switch {
+		case strings.EqualFold(parts[4], "exportTemplate"):
 			return kindExport, sub, parts[3]
+		case strings.EqualFold(parts[4], "moveResources"):
+			return kindMove, sub, parts[3]
+		case strings.EqualFold(parts[4], "validateMoveResources"):
+			return kindValidateMove, sub, parts[3]
 		}
 	}
 
@@ -228,9 +243,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
+	case kindMove:
+		h.serveMove(w, r, sub, name, false)
+	case kindValidateMove:
+		h.serveMove(w, r, sub, name, true)
 	case kindOperation:
-		// The delete already ran synchronously; the poll is always terminal.
-		w.WriteHeader(http.StatusOK)
+		// The operation already ran synchronously; the poll is always terminal.
+		h.pollOperation(w, sub, name)
 	case kindNone:
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
 	}
@@ -399,6 +418,7 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name string) {
 	h.mu.Lock()
+	group, _ := h.store.Get(sub, name)
 	existed := h.store.Delete(sub, name)
 	h.mu.Unlock()
 
@@ -412,31 +432,48 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name strin
 
 	// Cascade: a resource group is a container, so deleting it deletes every
 	// resource created under it. Each purger tears down its own service's
-	// resources in this group; a purge failure is best-effort (the group is
-	// already gone and the ARM delete contract is a fire-and-forget 202), so it
-	// does not fail the response.
-	h.cascade(r.Context(), sub, name)
+	// resources in this group. A purger that fails does not stop the others, and
+	// the failure is reported on the operation poll.
+	op := operation{status: http.StatusOK}
+
+	if err := h.cascade(r.Context(), sub, name); err != nil {
+		// Real ARM rolls the group back when part of it could not be deleted.
+		h.mu.Lock()
+		h.store.Put(sub, name, group)
+		h.mu.Unlock()
+
+		op.code = codeDeletionBlocked
+		op.message = "Deletion of resource group '" + name + "' failed as resources in it could not be deleted: " +
+			err.Error() + ". The provisioning state of the resource group will be rolled back."
+	}
+
+	h.recordOp(sub, strings.ToLower(name), op)
 
 	// Real ARM deletes a resource group asynchronously: 202 with a Location the
 	// SDK polls until it returns a terminal status. The delete already ran in
-	// memory, so the poll endpoint reports success immediately.
+	// memory, so the poll endpoint reports the outcome immediately.
 	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+strings.ToLower(name)))
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
 }
 
 // cascade fans a resource-group delete out to every registered purger so the
-// resources created under the group are torn down with it. Best-effort: a
-// purger error is swallowed (there is no channel to report it on an async
-// fire-and-forget delete, and a partial teardown must not block the rest).
-func (h *Handler) cascade(ctx context.Context, sub, name string) {
+// resources created under the group are torn down with it. Every purger runs
+// even when an earlier one fails; the errors are joined.
+func (h *Handler) cascade(ctx context.Context, sub, name string) error {
 	h.mu.RLock()
 	purgers := h.purgers
 	h.mu.RUnlock()
 
+	var errs []error
+
 	for _, p := range purgers {
-		_ = p.PurgeResourceGroup(ctx, sub, name)
+		if err := p.PurgeResourceGroup(ctx, sub, name); err != nil {
+			errs = append(errs, err)
+		}
 	}
+
+	return errors.Join(errs...)
 }
 
 // exportTemplateRequest is the exportTemplate POST body: see
@@ -669,6 +706,32 @@ func tagValue(tags any, key string) (string, bool) {
 // subscription, case-insensitively as ARM resolves it.
 func (h *Handler) Exists(sub, name string) bool {
 	return h.store.Exists(sub, name)
+}
+
+// Tags returns the tag set of every group in subscription sub that has tags.
+func (h *Handler) Tags(sub string) []map[string]string {
+	var out []map[string]string
+
+	for _, g := range h.store.List(sub) {
+		tags := map[string]string{}
+
+		switch raw := g["tags"].(type) {
+		case map[string]string:
+			maps.Copy(tags, raw)
+		case map[string]any:
+			for k, v := range raw {
+				if s, ok := v.(string); ok {
+					tags[k] = s
+				}
+			}
+		}
+
+		if len(tags) > 0 {
+			out = append(out, tags)
+		}
+	}
+
+	return out
 }
 
 func azureGroupID(sub, name string) string {

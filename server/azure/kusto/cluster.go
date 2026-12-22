@@ -48,6 +48,16 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, kp kusto
 	h.mu.Lock()
 
 	c, existed := h.clusters.Get(clusterKey(kp.cluster))
+	if existed && (!strings.EqualFold(c.Subscription, kp.sub) || !strings.EqualFold(c.ResourceGroup, kp.rg)) {
+		// Cluster names are DNS labels shared by every group, so a name that is
+		// taken elsewhere cannot be reused, and the owner is left untouched.
+		h.mu.Unlock()
+		azurearm.WriteError(w, http.StatusConflict, "Conflict",
+			"Cluster name '"+kp.cluster+"' is already in use in another resource group.")
+
+		return
+	}
+
 	if !existed {
 		c = &clusterState{
 			Name:          kp.cluster,

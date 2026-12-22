@@ -302,7 +302,7 @@ func (h *Handler) unregisterActionGroup(rp *azurearm.ResourcePath) {
 // alert and autoscale setting in subscription/resourceGroup, so a
 // resource-group delete cascades into them. The action-group in-use guard does
 // not apply: the alerts that reference a group go with it. The store lives in
-// this handler and is not persisted.
+// this handler and persists through ExportState.
 func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	for _, k := range h.store.purgeGroup(subscription, resourceGroup) {
 		rp := &azurearm.ResourcePath{Subscription: k.subscription, ResourceGroup: k.resourceGroup, ResourceName: k.name}

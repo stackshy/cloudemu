@@ -1,0 +1,167 @@
+package azure
+
+import (
+	"net/http"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+)
+
+// maxTrackedOperations bounds the registry; the oldest entries are dropped
+// first. A poll for an operation older than this reads as unknown.
+const maxTrackedOperations = 50000
+
+// opPollSegments are the path segments of ARM operation-status URLs.
+func opPollSegments() []string {
+	return []string{"/operationstatuses/", "/operationresults/", "/asyncoperations/"}
+}
+
+// asyncOps remembers every operation-status URL the server handed out in a
+// Location, Azure-AsyncOperation or Operation-Location header, with its issue
+// time. A GET of an operation-status URL nobody issued answers 404, as ARM does
+// for an unknown or expired operation, instead of reporting Succeeded; a known
+// one reaches its handler with the issue time in the request context.
+type asyncOps struct {
+	next  http.Handler
+	clock config.Clock
+
+	mu    sync.Mutex
+	seen  map[string]time.Time
+	order []string
+}
+
+func newAsyncOps(next http.Handler, clock config.Clock) *asyncOps {
+	return &asyncOps{next: next, clock: clock, seen: map[string]time.Time{}}
+}
+
+func isOpPoll(path string) bool {
+	lower := strings.ToLower(path)
+
+	for _, seg := range opPollSegments() {
+		if strings.Contains(lower, seg) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func opKey(path string) string { return strings.ToLower(strings.TrimRight(path, "/")) }
+
+func (a *asyncOps) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && isOpPoll(r.URL.Path) {
+		start, ok := a.lookup(r.URL.Path)
+		if !ok {
+			azurearm.WriteError(w, http.StatusNotFound, "NotFound",
+				"The async operation '"+r.URL.Path+"' could not be found.")
+
+			return
+		}
+
+		a.next.ServeHTTP(w, r.WithContext(azurearm.WithOperationStart(r.Context(), start)))
+
+		return
+	}
+
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		a.next.ServeHTTP(w, r)
+		return
+	}
+
+	a.next.ServeHTTP(&opRecorder{ResponseWriter: w, ops: a}, r)
+}
+
+func (a *asyncOps) lookup(path string) (time.Time, bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	t, ok := a.seen[opKey(path)]
+
+	return t, ok
+}
+
+func (a *asyncOps) record(header http.Header) {
+	for _, name := range []string{"Location", "Azure-AsyncOperation", "Operation-Location"} {
+		// Some handlers assign Azure-AsyncOperation straight into the map to
+		// keep ARM's spelling, which Header.Get's canonical form does not see.
+		raw := header.Get(name)
+		if v := header[name]; raw == "" && len(v) > 0 {
+			raw = v[0]
+		}
+
+		if raw == "" {
+			continue
+		}
+
+		u, err := url.Parse(raw)
+		if err != nil || !isOpPoll(u.Path) {
+			continue
+		}
+
+		a.add(u.Path)
+	}
+}
+
+func (a *asyncOps) add(path string) {
+	key := opKey(path)
+	now := a.clock.Now().UTC()
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+
+	if _, ok := a.seen[key]; ok {
+		return
+	}
+
+	if len(a.order) >= maxTrackedOperations {
+		delete(a.seen, a.order[0])
+		a.order = a.order[1:]
+	}
+
+	a.seen[key] = now
+	a.order = append(a.order, key)
+}
+
+// opRecorder notes the operation URLs of a response when its status line is
+// written, then passes everything through.
+type opRecorder struct {
+	http.ResponseWriter
+	ops  *asyncOps
+	done bool
+}
+
+func (o *opRecorder) WriteHeader(code int) {
+	o.note()
+	o.ResponseWriter.WriteHeader(code)
+}
+
+func (o *opRecorder) Write(b []byte) (int, error) {
+	o.note()
+
+	return o.ResponseWriter.Write(b)
+}
+
+func (o *opRecorder) note() {
+	if o.done {
+		return
+	}
+
+	o.done = true
+	o.ops.record(o.Header())
+}
+
+// Flush keeps streaming responses working through the wrapper.
+func (o *opRecorder) Flush() {
+	o.note()
+
+	if f, ok := o.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (o *opRecorder) Unwrap() http.ResponseWriter { return o.ResponseWriter }

@@ -29,6 +29,9 @@ type ResourcesHandler struct {
 	// (server/azure/rggate.go) cannot cover this path: it has no /providers/
 	// segment, so ParsePath returns Provider == "" and the gate exempts it.
 	rgExists func(sub, rg string) bool
+	// groupTags lists the tag sets of a subscription's resource groups for the
+	// tagNames listing. Nil counts resources only.
+	groupTags func(sub string) []map[string]string
 }
 
 // NewResources returns a generic-resources handler backed by engine.
@@ -79,12 +82,21 @@ func (*ResourcesHandler) Matches(r *http.Request) bool {
 		return false
 	}
 
+	if _, ok := tagNamesRoute(r.URL.Path); ok {
+		return true
+	}
+
 	_, _, ok := resourcesRoute(r.URL.Path)
 
 	return ok
 }
 
 func (h *ResourcesHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if sub, ok := tagNamesRoute(r.URL.Path); ok {
+		h.serveTagNames(w, r, sub)
+		return
+	}
+
 	sub, group, ok := resourcesRoute(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resources path: "+r.URL.Path)

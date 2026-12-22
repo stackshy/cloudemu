@@ -1,0 +1,123 @@
+package resourcegraph
+
+import (
+	"net/http"
+	"sort"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+)
+
+// GET /subscriptions/{sub}/tagNames lists every tag name in use in the
+// subscription with how many resources and groups carry it, and under each name
+// the values in use, see
+// https://learn.microsoft.com/en-us/rest/api/resources/tags/list
+//
+// The counts come from the same inventory the generic resources listing reads,
+// plus the tags of the resource groups themselves.
+
+const tagCountTotal = "Total"
+
+// tagNamesRoute reports the subscription of a /subscriptions/{sub}/tagNames path.
+func tagNamesRoute(urlPath string) (sub string, ok bool) {
+	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+	if len(parts) != 3 || !strings.EqualFold(parts[0], "subscriptions") || !strings.EqualFold(parts[2], "tagNames") {
+		return "", false
+	}
+
+	return parts[1], true
+}
+
+// SetResourceGroupTags installs the source of resource-group tags for the
+// tagNames listing: it returns the tag set of every group in a subscription.
+func (h *ResourcesHandler) SetResourceGroupTags(fn func(sub string) []map[string]string) {
+	h.groupTags = fn
+}
+
+type tagCount struct {
+	Type  string `json:"type"`
+	Value int    `json:"value"`
+}
+
+type tagValueDetails struct {
+	ID    string   `json:"id"`
+	Value string   `json:"tagValue"`
+	Count tagCount `json:"count"`
+}
+
+type tagDetails struct {
+	ID     string            `json:"id"`
+	Name   string            `json:"tagName"`
+	Count  tagCount          `json:"count"`
+	Values []tagValueDetails `json:"values"`
+}
+
+type tagTally struct {
+	name   string
+	total  int
+	values map[string]int
+}
+
+func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request, sub string) {
+	all, err := h.engine.ListAll(r.Context())
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	tally := map[string]*tagTally{}
+
+	add := func(tags map[string]string) {
+		for k, v := range tags {
+			t := tally[strings.ToLower(k)]
+			if t == nil {
+				t = &tagTally{name: k, values: map[string]int{}}
+				tally[strings.ToLower(k)] = t
+			}
+
+			t.total++
+			t.values[v]++
+		}
+	}
+
+	for i := range all {
+		if resourceToWire(&all[i], sub)[colType] == azureTypeSubnet {
+			continue
+		}
+
+		add(StripInternalTags(all[i].Tags))
+	}
+
+	if h.groupTags != nil {
+		for _, tags := range h.groupTags(sub) {
+			add(tags)
+		}
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, map[string]any{"value": renderTagDetails(sub, tally)})
+}
+
+// renderTagDetails turns the tally into TagDetails sorted by name, values sorted
+// within each name, so the listing is stable.
+func renderTagDetails(sub string, tally map[string]*tagTally) []tagDetails {
+	out := make([]tagDetails, 0, len(tally))
+
+	for _, t := range tally {
+		id := "/subscriptions/" + sub + "/tagNames/" + t.name
+		d := tagDetails{ID: id, Name: t.name, Count: tagCount{Type: tagCountTotal, Value: t.total}}
+
+		for v, n := range t.values {
+			d.Values = append(d.Values, tagValueDetails{
+				ID: id + "/tagValues/" + v, Value: v, Count: tagCount{Type: tagCountTotal, Value: n},
+			})
+		}
+
+		sort.Slice(d.Values, func(i, j int) bool { return d.Values[i].Value < d.Values[j].Value })
+
+		out = append(out, d)
+	}
+
+	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
+
+	return out
+}

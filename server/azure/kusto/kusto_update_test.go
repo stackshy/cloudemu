@@ -1,7 +1,11 @@
 package kusto_test
 
 import (
+	"errors"
+	"net/http"
+
 	"context"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -162,5 +166,40 @@ func TestSDKKustoDatabaseUpdateMissing(t *testing.T) {
 	}, nil)
 	if err == nil {
 		t.Fatal("expected error updating a missing database, got nil")
+	}
+}
+
+// TestSDKKustoClusterNameTakenInAnotherGroup pins that a cluster name, a DNS
+// label shared by every group, cannot be claimed from a second group and that
+// the owner is left unchanged.
+func TestSDKKustoClusterNameTakenInAnotherGroup(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+
+	clusters, err := armkusto.NewClustersClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatalf("NewClustersClient: %v", err)
+	}
+
+	createCluster(t, ctx, clusters)
+	ensureRG(t, ts, subID, "other-rg")
+
+	_, err = clusters.BeginCreateOrUpdate(ctx, "other-rg", clusterName, armkusto.Cluster{
+		Location: to.Ptr("westus"),
+		SKU:      &armkusto.AzureSKU{Name: to.Ptr(armkusto.AzureSKUNameStandardD11V2), Tier: to.Ptr(armkusto.AzureSKUTierStandard)},
+	}, nil)
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusConflict {
+		t.Fatalf("create in another group = %v, want a 409 ResponseError", err)
+	}
+
+	got, err := clusters.Get(ctx, rgName, clusterName, nil)
+	if err != nil {
+		t.Fatalf("Get owner: %v", err)
+	}
+
+	if *got.Location != "eastus" {
+		t.Errorf("owner location = %s, want eastus", *got.Location)
 	}
 }

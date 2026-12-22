@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
@@ -199,6 +200,10 @@ type Drivers struct {
 	AppInsights     *aiprov.Mock
 	ManagementLocks *lockprov.Mock
 	ScopeTags       *tagsatscope.Mock
+	// HandlerState persists the state of the handlers with no driver of their own
+	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
+	// Nil leaves that state in memory only.
+	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
 	ARMDeployments *armdeployprov.Mock
@@ -778,7 +783,9 @@ func New(d Drivers) http.Handler {
 	// those paths before the underlying resource's own handler. Registered first.
 	if d.Monitor != nil {
 		srv.Register(monitor.NewMetricsHandler(d.Monitor))
-		srv.Register(monitor.NewDiagnosticSettingsHandler())
+		diagSettings := monitor.NewDiagnosticSettingsHandler()
+		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
+		srv.Register(diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -910,7 +917,9 @@ func New(d Drivers) http.Handler {
 	// name from every other Azure handler, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if d.EventGrid != nil {
-		srv.Register(eventgridsrv.New(d.EventGrid))
+		egHandler := eventgridsrv.New(d.EventGrid)
+		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
+		srv.Register(egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.
 		srv.Register(eventgridsrv.NewPublishHandler(d.EventGrid))
@@ -943,7 +952,9 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.Monitor != nil {
-		srv.Register(monitor.New(d.Monitor))
+		monitorHandler := monitor.New(d.Monitor)
+		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
+		srv.Register(monitorHandler)
 	}
 
 	if d.Functions != nil {
@@ -967,7 +978,9 @@ func New(d Drivers) http.Handler {
 	// so registration order is unconstrained. It is a self-contained control-plane
 	// handler with no backing driver (its state is cluster-scoped ARM containers,
 	// like Event Hubs), so it is always registered.
-	srv.Register(kustosrv.New())
+	kustoHandler := kustosrv.New()
+	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
+	srv.Register(kustoHandler)
 
 	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
 	// paths clients POST to the cluster host. The paths collide with no other
@@ -1091,6 +1104,7 @@ func New(d Drivers) http.Handler {
 		// it has no /providers/ segment).
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
 		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
+		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		srv.Register(resourcesHandler)
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
@@ -1348,12 +1362,13 @@ func New(d Drivers) http.Handler {
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
 
-	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	router := echoUnmodeledProperties(newAsyncOps(srv, config.RealClock{}), newPropertyOverlay(d.PropertyOverlay), scopeTags)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+	rgHandler.SetRouter(router)
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
@@ -1389,4 +1404,15 @@ func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 	srv.Register(unitycatalog.New())
 	srv.Register(ucstorage.New())
 	srv.Register(scim.New())
+}
+
+// persistHandlerState registers h with the handler-state store so a snapshot
+// carries its state. A nil store leaves h in memory only; a restore that cannot
+// be applied leaves h empty rather than failing server construction.
+func persistHandlerState(store *handlerstate.Mock, name string, h handlerstate.Persister) {
+	if store == nil {
+		return
+	}
+
+	_ = store.Register(name, h)
 }
