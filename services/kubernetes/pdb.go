@@ -224,7 +224,7 @@ func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespac
 		return items[i].Name < items[j].Name
 	})
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}

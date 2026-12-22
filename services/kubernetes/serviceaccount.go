@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -76,12 +75,8 @@ func (s *ClusterState) serveServiceAccountCollection(w http.ResponseWriter, r *h
 }
 
 func (s *ClusterState) watchServiceAccounts(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wServiceAccounts, namespace, "v1", "ServiceAccount",
-		func() []corev1.ServiceAccount { return s.collectServiceAccountsLocked(namespace) },
-		func(sa corev1.ServiceAccount) bool {
-			return sel.Matches(labels.Set(sa.Labels)) && metaFieldsMatch(sa.Name, sa.Namespace, fields)
-		})
+		func() []corev1.ServiceAccount { return s.collectServiceAccountsLocked(namespace) })
 }
 
 func (s *ClusterState) serveServiceAccountItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -147,7 +142,7 @@ func (s *ClusterState) listServiceAccounts(w http.ResponseWriter, r *http.Reques
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectServiceAccountsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectServiceAccountsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -163,7 +158,7 @@ func (s *ClusterState) listServiceAccountsAllNamespaces(w http.ResponseWriter, r
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectServiceAccountsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectServiceAccountsLocked(""), w, r)
 	if !ok {
 		return
 	}

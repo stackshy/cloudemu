@@ -394,6 +394,12 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //
 //nolint:gocyclo // flat per-resource dispatch switch; one arm per typed kind.
 func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, route *Route) {
+	if s.isDeleteCollection(r, route) {
+		s.deleteCollection(w, r, route)
+
+		return
+	}
+
 	switch route.Resource {
 	case "namespaces":
 		s.serveNamespaces(w, r, route)

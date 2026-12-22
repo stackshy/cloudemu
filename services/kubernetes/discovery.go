@@ -304,6 +304,11 @@ type apiResource struct {
 // rwVerbs is what the implemented handlers actually support. Advertising
 // anything beyond this would have tooling attempt calls that 405.
 func rwVerbs() []string {
+	return []string{"get", "list", "watch", "create", "update", "patch", "delete", "deletecollection"}
+}
+
+// namespaceVerbs is rwVerbs without deletecollection, which namespaces lack.
+func namespaceVerbs() []string {
 	return []string{"get", "list", "watch", "create", "update", "patch", "delete"}
 }
 
@@ -320,7 +325,7 @@ func coreResourcesFrom(defs []*resourceDef) []apiResource {
 
 	res := make([]apiResource, 0, typedCoreKinds+len(reg))
 	res = append(res,
-		apiResource{"namespaces", "namespace", "Namespace", false, rwVerbs(), []string{"ns"}},
+		apiResource{"namespaces", "namespace", "Namespace", false, namespaceVerbs(), []string{"ns"}},
 		apiResource{"configmaps", "configmap", "ConfigMap", true, rwVerbs(), []string{"cm"}},
 		apiResource{"pods", "pod", "Pod", true, rwVerbs(), []string{"po"}},
 		apiResource{"secrets", "secret", "Secret", true, rwVerbs(), nil},
@@ -405,7 +410,7 @@ func policyResources() []apiResource {
 	// promised them.
 	return []apiResource{
 		{"poddisruptionbudgets", "poddisruptionbudget", "PodDisruptionBudget", true,
-			[]string{"get", "list", "create", "update", "delete"}, []string{"pdb"}},
+			[]string{"get", "list", "create", "update", "delete", "deletecollection"}, []string{"pdb"}},
 	}
 }
 

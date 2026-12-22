@@ -6,13 +6,11 @@ import (
 	"io"
 	"net/http"
 	"sort"
-	"strings"
 	"sync"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -40,6 +38,9 @@ type resourceDef struct {
 	// in registry_defs.go so a new registry kind carries its columns with it;
 	// nil falls back to the generic NAME/AGE table.
 	tableColumns *tableProjector
+	// selectableFields are the dot paths a CRD version declares usable in a
+	// fieldSelector (spec.versions[].selectableFields).
+	selectableFields []string
 }
 
 func (d *resourceDef) apiVersion() string {
@@ -234,9 +235,11 @@ func (s *ClusterState) serveRegistryItem(w http.ResponseWriter, r *http.Request,
 
 func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *registryStore, namespace string) {
 	if r.URL.Query().Get("watch") == watchQueryValue {
-		sel, fields := parseListSelectors(r)
-		keep := func(u unstructured.Unstructured) bool {
-			return sel.Matches(labels.Set(u.GetLabels())) && matchesFields(&u, fields)
+		sel, err := s.parseSelection(r)
+		if err != nil {
+			writeBadRequest(w, err.Error())
+
+			return
 		}
 
 		initial := watchSendInitialEvents(r)
@@ -244,7 +247,7 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 
 		s.mu.RLock()
 		sub := st.watch.subscribe(namespace)
-		items := st.snapshotLocked(namespace, r)
+		items := st.snapshotLocked(namespace)
 		rv := s.clusterRVLocked()
 		expired := s.watchExpiredLocked(r, resume)
 		s.mu.RUnlock()
@@ -252,7 +255,7 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 		ctx, cancel := watchContext(r)
 		defer cancel()
 
-		streamWatch(ctx, w, sub, items, keep, watchOpts{
+		streamWatch(ctx, w, sub, items, selectionFilter[unstructured.Unstructured](sel), watchOpts{
 			apiVersion:  st.def.apiVersion(),
 			resume:      resume,
 			expired:     expired,
@@ -267,9 +270,9 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := st.snapshotLocked(namespace, r)
+	items := st.snapshotLocked(namespace)
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -303,12 +306,9 @@ func registryBookmark(st *registryStore, rv string, initialEvents bool) *unstruc
 	return bm
 }
 
-// snapshotLocked returns a sorted, selector-filtered copy of the store's items
-// in namespace ("" = all). Callers hold s.mu.
-func (st *registryStore) snapshotLocked(namespace string, r *http.Request) []unstructured.Unstructured {
-	sel, _ := labels.Parse(r.URL.Query().Get("labelSelector"))
-	fields := parseFieldSelector(r.URL.Query().Get("fieldSelector"))
-
+// snapshotLocked returns a sorted copy of the store's items in namespace
+// ("" = all). Callers hold s.mu.
+func (st *registryStore) snapshotLocked(namespace string) []unstructured.Unstructured {
 	keys := make([]string, 0, len(st.items))
 	for k := range st.items {
 		keys = append(keys, k)
@@ -321,14 +321,6 @@ func (st *registryStore) snapshotLocked(namespace string, r *http.Request) []uns
 	for _, k := range keys {
 		obj := st.items[k]
 		if namespace != "" && obj.GetNamespace() != namespace {
-			continue
-		}
-
-		if sel != nil && !sel.Matches(labels.Set(obj.GetLabels())) {
-			continue
-		}
-
-		if !matchesFields(obj, fields) {
 			continue
 		}
 
@@ -811,87 +803,6 @@ func specChanged(a, b *unstructured.Unstructured) bool {
 	bb, _ := json.Marshal(bs)
 
 	return !bytes.Equal(ab, bb)
-}
-
-// parseFieldSelector parses a comma-separated key=value field selector. Only
-// the metadata.name / metadata.namespace / status.phase fields are honored,
-// the ones real clients actually select on for the supported kinds.
-func parseFieldSelector(sel string) map[string]string {
-	if sel == "" {
-		return nil
-	}
-
-	out := make(map[string]string)
-
-	for _, clause := range strings.Split(sel, ",") {
-		k, v, found := strings.Cut(clause, "=")
-		if found {
-			out[strings.TrimSpace(k)] = strings.TrimSpace(v)
-		}
-	}
-
-	return out
-}
-
-// Field selector keys the store can answer. Others fail closed (match nothing).
-const (
-	fieldMetadataName      = "metadata.name"
-	fieldMetadataNamespace = "metadata.namespace"
-	fieldStatusPhase       = "status.phase"
-	fieldSpecNodeName      = "spec.nodeName"
-	// Event field selectors: `kubectl get events --field-selector` and
-	// controllers filtering their own Events rely on these. Without them the
-	// generic store fell closed (returned nothing) for any Event filter.
-	fieldInvolvedName      = "involvedObject.name"
-	fieldInvolvedNamespace = "involvedObject.namespace"
-	fieldInvolvedKind      = "involvedObject.kind"
-	fieldInvolvedUID       = "involvedObject.uid"
-	fieldEventReason       = "reason"
-	fieldEventType         = "type"
-)
-
-func matchesFields(obj *unstructured.Unstructured, fields map[string]string) bool {
-	for k, v := range fields {
-		if !matchesField(obj, k, v) {
-			return false
-		}
-	}
-
-	return true
-}
-
-// matchesField answers a single field-selector clause. Unknown keys fail closed
-// (match nothing) rather than silently returning everything, a data-correctness
-// hazard for callers that expect the filter to be honored.
-func matchesField(obj *unstructured.Unstructured, key, want string) bool {
-	switch key {
-	case fieldMetadataName:
-		return obj.GetName() == want
-	case fieldMetadataNamespace:
-		return obj.GetNamespace() == want
-	case fieldStatusPhase:
-		return nestedStringField(obj, want, "status", "phase")
-	case fieldInvolvedName:
-		return nestedStringField(obj, want, "involvedObject", "name")
-	case fieldInvolvedNamespace:
-		return nestedStringField(obj, want, "involvedObject", "namespace")
-	case fieldInvolvedKind:
-		return nestedStringField(obj, want, "involvedObject", "kind")
-	case fieldInvolvedUID:
-		return nestedStringField(obj, want, "involvedObject", "uid")
-	case fieldEventReason:
-		return nestedStringField(obj, want, "reason")
-	case fieldEventType:
-		return nestedStringField(obj, want, "type")
-	default:
-		return false
-	}
-}
-
-func nestedStringField(obj *unstructured.Unstructured, want string, path ...string) bool {
-	got, _, _ := unstructured.NestedString(obj.Object, path...)
-
-	return got == want
 }
 
 // present returns an independent object in the requested served version.

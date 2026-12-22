@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -62,12 +61,8 @@ func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ClusterState) watchNamespaces(w http.ResponseWriter, r *http.Request) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wNamespaces, "", "v1", "Namespace",
-		s.collectNamespacesLocked,
-		func(n corev1.Namespace) bool {
-			return sel.Matches(labels.Set(n.Labels)) && metaFieldsMatch(n.Name, n.Namespace, fields)
-		})
+		s.collectNamespacesLocked)
 }
 
 // collectNamespacesLocked snapshots all namespaces. Callers hold s.mu.
@@ -143,7 +138,7 @@ func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
 		items = append(items, *s.namespaces[n].DeepCopy())
 	}
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
