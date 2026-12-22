@@ -25,8 +25,8 @@ import (
 const (
 	authProject = "proj"
 	adminBearer = "admin-secret"
-	authSAID    = "app"
-	authSAEmail = "app@proj.iam.gserviceaccount.com"
+	authSAID    = "app-account"
+	authSAEmail = "app-account@proj.iam.gserviceaccount.com"
 	saBase      = "/v1/projects/proj/serviceAccounts"
 	cloudScope  = "https://www.googleapis.com/auth/cloud-platform"
 )

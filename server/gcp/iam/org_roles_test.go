@@ -17,7 +17,7 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 
 	created, err := svc.Organizations.Roles.Create(org, &iamv1.CreateRoleRequest{
 		RoleId: "orgRole",
-		Role:   &iamv1.Role{Title: "org", IncludedPermissions: []string{"org.perm"}, Stage: "GA"},
+		Role:   &iamv1.Role{Title: "org", IncludedPermissions: []string{"storage.objects.get"}, Stage: "GA"},
 	}).Do()
 	if err != nil {
 		t.Fatalf("create org role: %v", err)
@@ -27,14 +27,14 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 		t.Fatalf("created name = %q, want %q", created.Name, name)
 	}
 
-	createProjectRole(t, svc, "p-a", "orgRole", "project.perm")
+	createProjectRole(t, svc, "p-a", "orgRole", "storage.objects.list")
 
 	got, err := svc.Organizations.Roles.Get(name).Do()
-	if err != nil || got.IncludedPermissions[0] != "org.perm" {
+	if err != nil || got.IncludedPermissions[0] != "storage.objects.get" {
 		t.Fatalf("get org role = %+v, %v", got, err)
 	}
 
-	if _, err := svc.Organizations.Roles.Patch(name, &iamv1.Role{Title: "renamed", IncludedPermissions: []string{"org.perm"}, Stage: "GA"}).Do(); err != nil {
+	if _, err := svc.Organizations.Roles.Patch(name, &iamv1.Role{Title: "renamed", IncludedPermissions: []string{"storage.objects.get"}, Stage: "GA"}).Do(); err != nil {
 		t.Fatalf("patch org role: %v", err)
 	}
 
@@ -56,9 +56,9 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 	}
 
 	held, err := svc.Projects.ServiceAccounts.TestIamPermissions(resource, &iamv1.TestIamPermissionsRequest{
-		Permissions: []string{"org.perm", "project.perm"},
+		Permissions: []string{"storage.objects.get", "storage.objects.list"},
 	}).Do()
-	if err != nil || len(held.Permissions) != 1 || held.Permissions[0] != "org.perm" {
+	if err != nil || len(held.Permissions) != 1 || held.Permissions[0] != "storage.objects.get" {
 		t.Fatalf("held = %+v, %v; want [org.perm]", held, err)
 	}
 
