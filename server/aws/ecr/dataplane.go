@@ -637,3 +637,40 @@ var operationNames = map[operationKey]string{
 	{routeUpload, http.MethodPatch}:    opUploadLayerPart,
 	{routeUpload, http.MethodPut}:      opCompleteLayerUpload,
 }
+
+// templateRepoCreator is the provider surface that creates a repository from a
+// matching repository creation template.
+type templateRepoCreator interface {
+	CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*crdriver.Repository, error)
+}
+
+// createOnPush creates a repository that does not exist yet when a push reaches
+// it and a repository creation template with CREATE_ON_PUSH matches the name. It
+// reports false after writing the error when creation fails (for instance a
+// template that needs a repository creation role has none): that is a DENIED or
+// UNKNOWN registry error carrying the reason, not NAME_UNKNOWN. When no template
+// applies it does nothing and the push fails with NAME_UNKNOWN, as on real ECR,
+// which does not create a repository with default settings.
+func (d *DataPlane) createOnPush(w http.ResponseWriter, r *http.Request, repo string) bool {
+	creator, ok := d.reg.(templateRepoCreator)
+	if !ok || !repoNamePattern.MatchString(repo) {
+		return true
+	}
+
+	if _, err := d.reg.GetRepository(r.Context(), repo); err == nil {
+		return true
+	}
+
+	_, err := creator.CreateRepositoryFromTemplate(r.Context(), repo, "CREATE_ON_PUSH")
+
+	switch {
+	case err == nil, isException(err, excRepositoryNotFound):
+		return true
+	case cerrors.GetCode(err) == cerrors.PermissionDenied:
+		writeOCIError(w, http.StatusForbidden, codeDenied, cerrors.Message(err), nil)
+	default:
+		writeOCIError(w, http.StatusBadRequest, codeUnknown, cerrors.Message(err), nil)
+	}
+
+	return false
+}
