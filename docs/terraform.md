@@ -73,6 +73,15 @@ provider "aws" {
 }
 ```
 
+Some resources take their Terraform id from the account id the provider
+resolves at startup, for example `aws_ecr_registry_scanning_configuration`. With
+`skip_requesting_account_id = true` that id is empty, so apply fails with
+"Provider produced inconsistent result after apply: Root object was present, but
+now absent". The provider behaves the same against real AWS in that mode. For
+those resources leave `skip_requesting_account_id` unset; CloudEmu answers the
+provider's STS `GetCallerIdentity` call on the same endpoint as long as `sts` is
+in the `endpoints` block.
+
 ## Azure and GCP
 
 CloudEmu serves Azure on `:4568` (HTTPS) and GCP on `:4569`. The HTTPS ports use

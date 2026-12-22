@@ -179,35 +179,41 @@ func (m *Mock) DeleteRepositoryCreationTemplate(
 // returns when create-on-push is not set up.
 func (m *Mock) CreateRepositoryFromTemplate(ctx context.Context, name, appliedFor string) (*driver.Repository, error) {
 	m.mu.Lock()
-	tpl := m.matchTemplateLocked(name, appliedFor)
-	m.mu.Unlock()
+	defer m.mu.Unlock()
 
+	tpl := m.matchTemplateLocked(name, appliedFor)
 	if tpl == nil {
 		return nil, apiErrf(excRepositoryNotFound, "repository %q not found", name)
 	}
 
-	cfg := driver.RepositoryConfig{
+	if err := validateRepositoryName(name); err != nil {
+		return nil, err
+	}
+
+	// ECR assumes the template's repository creation role to tag the repository
+	// and to use a KMS key, so a template that needs either without a role
+	// cannot create the repository.
+	if usesTagsOrKMS(tpl) && tpl.CustomRoleARN == "" {
+		return nil, errors.Newf(errors.PermissionDenied,
+			"repository creation template %q uses repository tags or KMS encryption but has no repository creation role (customRoleArn)",
+			tpl.Prefix)
+	}
+
+	repo, rd, err := m.createRepositoryLocked(ctx, driver.RepositoryConfig{
 		Name:               name,
 		Tags:               tpl.ResourceTags,
 		ImageTagMutability: tpl.ImageTagMutability,
 		Encryption:         tpl.Encryption,
-	}
-
-	repo, err := m.CreateRepository(ctx, cfg)
+	})
 	if err != nil {
 		if errors.IsAlreadyExists(err) {
-			return m.GetRepository(ctx, name)
+			existing, _ := m.repos.Get(name)
+			info := existing.info
+
+			return &info, nil
 		}
 
 		return nil, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	rd, ok := m.repos.Get(name)
-	if !ok {
-		return repo, nil
 	}
 
 	rd.repoPolicy = tpl.RepositoryPolicy
@@ -379,4 +385,8 @@ func copyTemplate(t *driver.RepositoryCreationTemplate) driver.RepositoryCreatio
 	}
 
 	return out
+}
+
+func usesTagsOrKMS(t *driver.RepositoryCreationTemplate) bool {
+	return len(t.ResourceTags) > 0 || (t.Encryption != nil && (t.Encryption.Type == encryptionKMS || t.Encryption.Type == encryptionKMSDSSE))
 }

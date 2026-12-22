@@ -156,6 +156,7 @@ func TestRegistryV2CreateOnPushUsesTemplate(t *testing.T) {
 		Prefix: aws.String("team"), AppliedFor: []ecrtypes.RCTAppliedFor{ecrtypes.RCTAppliedForCreateOnPush},
 		ImageTagMutability: ecrtypes.ImageTagMutabilityImmutable,
 		ResourceTags:       []ecrtypes.Tag{{Key: aws.String("owner"), Value: aws.String("platform")}},
+		CustomRoleArn:      aws.String("arn:aws:iam::123456789012:role/ecr-create"),
 	}); err != nil {
 		t.Fatalf("CreateRepositoryCreationTemplate: %v", err)
 	}
@@ -669,5 +670,32 @@ func TestRegistryV2PullRecordsLastPullTime(t *testing.T) {
 
 	if !after.ImageDetails[0].LastRecordedPullTime.Equal(registryNow) {
 		t.Fatalf("lastRecordedPullTime = %v, want %v", after.ImageDetails[0].LastRecordedPullTime, registryNow)
+	}
+}
+
+func TestRegistryV2CreateOnPushFailureIsNotNameUnknown(t *testing.T) {
+	r := newRegistry(t)
+
+	// Tags need a repository creation role; without one creating the repository
+	// fails, and the push is told why instead of NAME_UNKNOWN.
+	if _, err := r.client.CreateRepositoryCreationTemplate(context.Background(), &awsecr.CreateRepositoryCreationTemplateInput{
+		Prefix: aws.String("norole"), AppliedFor: []ecrtypes.RCTAppliedFor{ecrtypes.RCTAppliedForCreateOnPush},
+		ResourceTags: []ecrtypes.Tag{{Key: aws.String("k"), Value: aws.String("v")}},
+	}); err != nil {
+		t.Fatalf("CreateRepositoryCreationTemplate: %v", err)
+	}
+
+	blob := []byte("x-layer")
+	rep := r.do(t, http.MethodPost, "/v2/norole/app/blobs/uploads/?digest="+digestOf(blob), blob, nil)
+	wantOCIError(t, "create-on-push without a creation role", rep, http.StatusForbidden, "DENIED")
+
+	if !strings.Contains(string(rep.body), "customRoleArn") {
+		t.Fatalf("error should name the cause: %s", rep.body)
+	}
+
+	if _, err := r.client.DescribeRepositories(context.Background(), &awsecr.DescribeRepositoriesInput{
+		RepositoryNames: []string{"norole/app"},
+	}); err == nil {
+		t.Fatal("a failed create-on-push must not leave a repository behind")
 	}
 }

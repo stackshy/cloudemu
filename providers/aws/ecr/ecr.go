@@ -141,8 +141,17 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	repo, _, err := m.createRepositoryLocked(ctx, cfg)
+
+	return repo, err
+}
+
+// createRepositoryLocked validates cfg and stores the new repository. m.mu must
+// be held, so callers can finish configuring the repository before any reader
+// sees it.
+func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
 	if m.repos.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
+		return nil, nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
 	}
 
 	mutability := cfg.ImageTagMutability
@@ -151,7 +160,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	}
 
 	if !validTagMutability(mutability) {
-		return nil, errors.Newf(errors.InvalidArgument,
+		return nil, nil, errors.Newf(errors.InvalidArgument,
 			"invalid imageTagMutability %q; expected one of MUTABLE, IMMUTABLE, "+
 				"IMMUTABLE_WITH_EXCLUSION, MUTABLE_WITH_EXCLUSION", mutability)
 	}
@@ -163,7 +172,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 
 	encType, kmsKey, err := resolveEncryption(cfg.Encryption, region, m.opts.AccountID, cfg.Name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	info := driver.Repository{
@@ -193,7 +202,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 
 	result := info
 
-	return &result, nil
+	return &result, rd, nil
 }
 
 // resolveEncryption validates and resolves a repository's encryption
@@ -329,6 +338,11 @@ func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) erro
 	m.repos.Delete(name)
 	m.dropUploads(name)
 	delete(m.previews, name)
+	m.previewWindows.Clear(name)
+
+	for digest := range rd.scans.All() {
+		m.scanWindows.Clear(scanKey(name, digest))
+	}
 
 	return nil
 }
@@ -404,7 +418,9 @@ func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, er
 
 	rd.info.ImageCount = rd.images.Len()
 
-	if rd.scanOnPush {
+	// A re-tag of an image that was already scanned is not a new push of its
+	// content, so its scan and settle window are left as they are.
+	if rd.scanOnPush && !rd.scans.Has(digest) {
 		now := m.opts.Clock.Now()
 		autoScan(rd, digest, manifest.Repository, now)
 		m.scanWindows.Begin(scanKey(manifest.Repository, digest), scanStatusInProgress, now,
@@ -688,6 +704,13 @@ func (m *Mock) PreviewLifecyclePolicy(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.previewLocked(repository, override)
+}
+
+// previewLocked is PreviewLifecyclePolicy's core. m.mu must be held.
+func (m *Mock) previewLocked(
+	repository string, override *driver.LifecyclePolicy,
+) ([]driver.LifecyclePreviewResult, string, error) {
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, "", apiErrf(excRepositoryNotFound, "repository %q not found", repository)

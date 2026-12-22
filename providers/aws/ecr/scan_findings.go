@@ -239,8 +239,11 @@ type lifecyclePreview struct {
 // window has elapsed. Starting a preview while one is still running is
 // LifecyclePolicyPreviewInProgressException.
 func (m *Mock) StartLifecyclePolicyPreview(
-	ctx context.Context, repository string, override *driver.LifecyclePolicy,
+	_ context.Context, repository string, override *driver.LifecyclePolicy,
 ) (text, status string, err error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	now := m.opts.Clock.Now()
 
 	if m.previewWindows.State(repository, now, scanStatusComplete) == scanStatusInProgress {
@@ -248,15 +251,12 @@ func (m *Mock) StartLifecyclePolicyPreview(
 			"a lifecycle policy preview is already in progress for repository %q", repository)
 	}
 
-	results, text, err := m.PreviewLifecyclePolicy(ctx, repository, override)
+	results, text, err := m.previewLocked(repository, override)
 	if err != nil {
 		return "", "", err
 	}
 
-	m.mu.Lock()
 	m.previews[repository] = &lifecyclePreview{text: text, results: results}
-	m.mu.Unlock()
-
 	m.previewWindows.Begin(repository, scanStatusInProgress, now, m.opts.SettleDuration(settle.DefaultLifecyclePreviewSettle))
 
 	return text, scanStatusInProgress, nil

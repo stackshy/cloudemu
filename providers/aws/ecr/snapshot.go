@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -27,7 +28,16 @@ type ecrSnapshot struct {
 	RegistryScan    *driver.RegistryScanningConfiguration         `json:"registryScan,omitempty"`
 	AccountSettings map[string]string                             `json:"accountSettings,omitempty"`
 	Templates       map[string]*driver.RepositoryCreationTemplate `json:"templates,omitempty"`
+	Previews        map[string]*previewSnapshot                   `json:"previews,omitempty"`
 	PresignKey      []byte                                        `json:"presignKey,omitempty"`
+}
+
+// previewSnapshot is the exported form of a repository's latest lifecycle
+// policy preview. Its settle window is not persisted: a restored preview reads
+// as COMPLETE.
+type previewSnapshot struct {
+	Text    string                          `json:"text"`
+	Results []driver.LifecyclePreviewResult `json:"results,omitempty"`
 }
 
 // repoSnapshot mirrors repoData, promoting its unexported settings and nested
@@ -83,6 +93,13 @@ func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage,
 
 	if len(m.templates) > 0 {
 		snap.Templates = m.templates
+	}
+
+	if len(m.previews) > 0 {
+		snap.Previews = make(map[string]*previewSnapshot, len(m.previews))
+		for repo, p := range m.previews {
+			snap.Previews[repo] = &previewSnapshot{Text: p.text, Results: p.results}
+		}
 	}
 
 	if m.repos.Len() > 0 {
@@ -165,9 +182,20 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.accountSettings = snap.AccountSettings
 	}
 
-	if snap.Templates != nil {
-		m.templates = snap.Templates
+	// Templates and previews belong wholly to the snapshot: a restore replaces
+	// them, it does not merge into what is already there.
+	m.templates = snap.Templates
+	if m.templates == nil {
+		m.templates = make(map[string]*driver.RepositoryCreationTemplate)
 	}
+
+	m.previews = make(map[string]*lifecyclePreview, len(snap.Previews))
+	for repo, p := range snap.Previews {
+		m.previews[repo] = &lifecyclePreview{text: p.Text, results: p.Results}
+	}
+
+	m.previewWindows = settle.NewSet()
+	m.scanWindows = settle.NewSet()
 
 	if len(snap.PresignKey) > 0 {
 		m.presignKey = append([]byte(nil), snap.PresignKey...)

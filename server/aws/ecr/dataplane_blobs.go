@@ -223,7 +223,9 @@ func (d *DataPlane) serveUpload(w http.ResponseWriter, r *http.Request, rt route
 // (?mount=&from=), a monolithic upload (?digest= with the whole blob as the
 // body), or the start of a resumable upload.
 func (d *DataPlane) startUpload(w http.ResponseWriter, r *http.Request, repo string) {
-	d.createOnPush(r, repo)
+	if !d.createOnPush(w, r, repo) {
+		return
+	}
 
 	q := r.URL.Query()
 
