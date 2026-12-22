@@ -328,6 +328,12 @@ type vnicResponse struct {
 	TimeCreated         string   `json:"timeCreated,omitempty"`
 }
 
+// nsgVNICResponse is one entry of an NSG's vnics listing, which names the VNIC
+// rather than repeating it.
+type nsgVNICResponse struct {
+	VNICID string `json:"vnicId"`
+}
+
 type privateIPRequest struct {
 	VNICID        string  `json:"vnicId,omitempty"`
 	IPAddress     string  `json:"ipAddress,omitempty"`
