@@ -88,7 +88,7 @@ type Handler struct {
 	disabled      map[string]bool         // SA email -> disabled
 	keyDisabled   map[string]bool         // key id -> disabled
 	creating      map[string]bool         // SA email -> create not finished, no sign-in yet
-	creates       map[string]uint64       // SA email -> creates started, to spot one during a key lookup
+	replaced      map[string]uint64       // SA email -> creates and deletes, to spot one during a key lookup
 	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
 	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
 }
@@ -120,7 +120,7 @@ func New(drv iamdriver.IAM, opts ...Option) *Handler {
 		disabled:      make(map[string]bool),
 		keyDisabled:   make(map[string]bool),
 		creating:      make(map[string]bool),
-		creates:       make(map[string]uint64),
+		replaced:      make(map[string]uint64),
 		deletedSA:     make(map[string]*deletedSA),
 		deletedRole:   make(map[string]*deletedRole),
 	}

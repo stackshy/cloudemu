@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -856,6 +857,71 @@ func TestKeysReadBeforeRecreateDoNotVerify(t *testing.T) {
 	}
 }
 
+// Deleting a disabled account clears its disabled bit. A lookup that read the
+// keys before must not take the account for an enabled one.
+func TestDeleteDuringLookupDoesNotEnableKeys(t *testing.T) {
+	drv, h, email, call := recreateEnv(t)
+
+	if code := call(http.MethodPost, "/"+email+":disable", "{}"); code != http.StatusOK {
+		t.Fatalf("disable = %d", code)
+	}
+
+	drv.onListed = func() {
+		if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+			t.Errorf("delete = %d", code)
+		}
+	}
+
+	if keys, err := h.VerificationKeys(context.Background(), email, ""); err == nil {
+		t.Fatalf("%d keys of a disabled, deleted account verify", len(keys))
+	}
+}
+
+// A PATCH whose body is still arriving does not block other requests.
+func TestSlowPatchBodyDoesNotBlockDelete(t *testing.T) {
+	_, h, email, call := recreateEnv(t)
+
+	for _, path := range []string{"/serviceAccounts/" + email, "/roles/some.role"} {
+		body, send := io.Pipe()
+		reading := make(chan struct{})
+		patched := make(chan struct{})
+
+		go func() {
+			defer close(patched)
+
+			req := httptest.NewRequest(http.MethodPatch, "/v1/projects/"+testProject+path, body)
+			h.ServeHTTP(httptest.NewRecorder(), req)
+		}()
+
+		go func() {
+			// Returns once the handler reads, so it is inside the PATCH by then.
+			_, _ = send.Write([]byte("{"))
+			close(reading)
+		}()
+
+		<-reading
+
+		done := make(chan struct{})
+
+		go func() {
+			defer close(done)
+
+			call(http.MethodDelete, "/missing@"+testProject+".iam.gserviceaccount.com", "")
+		}()
+
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Errorf("delete waits for the body of PATCH %s", path)
+		}
+
+		_ = send.Close()
+
+		<-patched
+		<-done
+	}
+}
+
 // Neither the cleanup nor its rollback works: the account that is left stays
 // closed until it is deleted and created again.
 func TestRecreateFailedRollbackStaysClosed(t *testing.T) {
@@ -875,6 +941,15 @@ func TestRecreateFailedRollbackStaysClosed(t *testing.T) {
 
 	if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
 		t.Fatalf("old keys verify after a failed rollback: %d keys, %v", len(keys), err)
+	}
+
+	// Trying again conflicts with the account that was left, and must not open it.
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
+		t.Fatalf("create again = %d, want 409", code)
+	}
+
+	if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
+		t.Fatalf("old keys verify after a second create: %d keys, %v", len(keys), err)
 	}
 
 	up := func() error { return nil }
