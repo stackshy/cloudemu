@@ -31,9 +31,11 @@
 //
 // The version enable/disable/destroy verbs and secrets.patch each accept an
 // optional "etag" optimistic-concurrency precondition: a non-empty etag that
-// doesn't match the resource's currently stored one is rejected with 412
-// conditionNotMet and the request has no effect; an omitted etag always
-// succeeds.
+// doesn't match the resource's currently stored one is rejected with 409
+// ABORTED and the request has no effect; an omitted etag always succeeds.
+//
+// locations.list and locations.get are served for requests that do not name
+// another API.
 package secretmanager
 
 import (
@@ -112,28 +114,8 @@ func parseRoute(urlPath string) (route, bool) {
 		return route{}, false
 	}
 
-	parts := strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/")
-
-	var rt route
-
-	var rest []string
-
-	switch {
-	case len(parts) >= minSecretCollectionParts && parts[0] == projectsSeg && parts[2] == secretsSeg:
-		rt = route{project: parts[1], ctxProject: parts[1]}
-		rest = parts[minSecretCollectionParts:]
-	case len(parts) >= minRegionalCollectionParts && parts[0] == projectsSeg && parts[2] == locationsSeg &&
-		parts[4] == secretsSeg && parts[3] != "":
-		rt = route{
-			project:    parts[1] + "/" + locationsSeg + "/" + parts[3],
-			ctxProject: parts[1] + "@" + parts[3],
-		}
-		rest = parts[minRegionalCollectionParts:]
-	default:
-		return route{}, false
-	}
-
-	if parts[1] == "" {
+	rt, rest, ok := parseScope(strings.Split(strings.TrimPrefix(urlPath, "/v1/"), "/"))
+	if !ok {
 		return route{}, false
 	}
 
@@ -165,12 +147,21 @@ func parseRoute(urlPath string) (route, bool) {
 // among the /v1/projects/ family. Registered before Firestore's permissive
 // fallback.
 func (*Handler) Matches(r *http.Request) bool {
+	if _, ok := parseLocationPath(r); ok {
+		return true
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	return ok && rt.project != ""
 }
 
 // ServeHTTP routes on the parsed path and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if loc, ok := parseLocationPath(r); ok {
+		getOnly(w, r, func() { h.serveLocations(w, r, loc) })
+		return
+	}
+
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Secret Manager path")
@@ -284,4 +275,26 @@ func postOnly(w http.ResponseWriter, r *http.Request, fn func()) {
 	}
 
 	writeUnsupported(w)
+}
+
+// parseScope reads the global or regional "secrets" collection prefix and
+// returns the path segments below it.
+func parseScope(parts []string) (route, []string, bool) {
+	if len(parts) >= minSecretCollectionParts && parts[0] == projectsSeg && parts[1] != "" && parts[2] == secretsSeg {
+		return route{project: parts[1], ctxProject: parts[1]}, parts[minSecretCollectionParts:], true
+	}
+
+	if !isRegionalPath(parts) {
+		return route{}, nil, false
+	}
+
+	return route{
+		project:    parts[1] + "/" + locationsSeg + "/" + parts[3],
+		ctxProject: parts[1] + "@" + parts[3],
+	}, parts[minRegionalCollectionParts:], true
+}
+
+func isRegionalPath(parts []string) bool {
+	return len(parts) >= minRegionalCollectionParts && parts[0] == projectsSeg && parts[1] != "" &&
+		parts[2] == locationsSeg && parts[3] != "" && parts[4] == secretsSeg
 }

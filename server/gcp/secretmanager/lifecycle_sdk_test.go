@@ -229,8 +229,8 @@ func assertNoCodePrefix(t *testing.T, msg string) {
 }
 
 // TestSDKVersionLifecycleEtagPrecondition proves the enable/disable/destroy
-// verbs honor an optional etag precondition: a stale etag is rejected 412
-// conditionNotMet and leaves the version's state unchanged, the current etag
+// verbs honor an optional etag precondition: a stale etag is rejected 409
+// ABORTED and leaves the version's state unchanged, the current etag
 // succeeds and mints a fresh one, and an omitted etag always succeeds (audit:
 // version lifecycle etag optimistic concurrency).
 func TestSDKVersionLifecycleEtagPrecondition(t *testing.T) {
@@ -249,14 +249,14 @@ func TestSDKVersionLifecycleEtagPrecondition(t *testing.T) {
 		t.Fatal("version Etag empty, want an opaque tag")
 	}
 
-	// A stale etag is rejected 412 conditionNotMet and must not apply the
+	// A stale etag is rejected 409 ABORTED and must not apply the
 	// transition.
 	_, err = svc.Projects.Secrets.Versions.Disable(v1.Name,
 		&sm.DisableSecretVersionRequest{Etag: "stale-etag"}).Context(ctx).Do()
 
 	var gerr *googleapi.Error
-	if !errors.As(err, &gerr) || gerr.Code != 412 {
-		t.Fatalf("Disable(stale etag): got %v, want 412 conditionNotMet", err)
+	if !errors.As(err, &gerr) || gerr.Code != 409 {
+		t.Fatalf("Disable(stale etag): got %v, want 409 ABORTED", err)
 	}
 
 	meta, err := svc.Projects.Secrets.Versions.Get(v1.Name).Context(ctx).Do()
@@ -435,8 +435,8 @@ func TestSDKSecretPatchEtagPrecondition(t *testing.T) {
 	}).UpdateMask("labels").Context(ctx).Do()
 
 	var gerr *googleapi.Error
-	if !errors.As(err, &gerr) || gerr.Code != 412 {
-		t.Fatalf("Patch(stale etag): got %v, want 412 conditionNotMet", err)
+	if !errors.As(err, &gerr) || gerr.Code != 409 {
+		t.Fatalf("Patch(stale etag): got %v, want 409 ABORTED", err)
 	}
 
 	unchanged, err := svc.Projects.Secrets.Get(name).Context(ctx).Do()
