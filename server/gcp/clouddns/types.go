@@ -277,8 +277,10 @@ func visibilityToJSON(nets []dnsdriver.VisibilityNetwork) *privateVisibilityConf
 
 // visibilityFromJSON converts a wire privateVisibilityConfig to the driver's
 // visibility-network slice.
+// A present config with no networks yields an empty, non-nil slice so an update
+// clears the zone's networks.
 func visibilityFromJSON(j *privateVisibilityConfigJSON) []dnsdriver.VisibilityNetwork {
-	if j == nil || len(j.Networks) == 0 {
+	if j == nil {
 		return nil
 	}
 
@@ -303,6 +305,8 @@ type resourceRecordSetJSON struct {
 	Type    string   `json:"type"`
 	TTL     int64    `json:"ttl"`
 	Rrdatas []string `json:"rrdatas,omitempty"`
+
+	RoutingPolicy *dnsdriver.RoutingPolicy `json:"routingPolicy,omitempty"`
 }
 
 type resourceRecordSetsListResponse struct {
@@ -344,18 +348,24 @@ type changeJSON struct {
 	StartTime string                  `json:"startTime,omitempty"`
 }
 
+// visibilityPrivate is the ManagedZone visibility of a private zone.
+const (
+	visibilityPrivate = "private"
+	visibilityPublic  = "public"
+)
+
 // visibilityFor maps the driver's private flag to Cloud DNS visibility.
 func visibilityFor(private bool) string {
 	if private {
-		return "private"
+		return visibilityPrivate
 	}
 
-	return "public"
+	return visibilityPublic
 }
 
 // privateFor is the inverse of visibilityFor.
 func privateFor(visibility string) bool {
-	return visibility == "private"
+	return visibility == visibilityPrivate
 }
 
 // numericID folds the driver's zone-<uuid> id into a stable numeric string,
@@ -474,11 +484,12 @@ func apexRecordConfigs(zoneID, dnsName string) []dnsdriver.RecordConfig {
 
 func toRecordSetJSON(rec *dnsdriver.RecordInfo) resourceRecordSetJSON {
 	return resourceRecordSetJSON{
-		Kind:    kindResourceRecordSet,
-		Name:    rec.Name,
-		Type:    rec.Type,
-		TTL:     int64(rec.TTL),
-		Rrdatas: rec.Values,
+		Kind:          kindResourceRecordSet,
+		Name:          rec.Name,
+		Type:          rec.Type,
+		TTL:           int64(rec.TTL),
+		Rrdatas:       rec.Values,
+		RoutingPolicy: rec.RoutingPolicy,
 	}
 }
 

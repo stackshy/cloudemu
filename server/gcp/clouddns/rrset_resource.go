@@ -12,8 +12,9 @@ import (
 // rrsetPatchJSON is a resourceRecordSets.patch body; pointers distinguish an
 // omitted field from an explicit zero.
 type rrsetPatchJSON struct {
-	TTL     *int64   `json:"ttl"`
-	Rrdatas []string `json:"rrdatas"`
+	TTL           *int64                   `json:"ttl"`
+	Rrdatas       []string                 `json:"rrdatas"`
+	RoutingPolicy *dnsdriver.RoutingPolicy `json:"routingPolicy"`
 }
 
 // lockedZone resolves the zone and takes applyMu. The returned func releases it.
@@ -126,12 +127,19 @@ func (h *Handler) patchRRSet(w http.ResponseWriter, r *http.Request, rt *route) 
 		next.TTL = *req.TTL
 	}
 
+	// Static rrdatas and a routing policy replace each other.
 	if len(req.Rrdatas) > 0 {
-		next.Rrdatas = req.Rrdatas
+		next.Rrdatas, next.RoutingPolicy = req.Rrdatas, nil
+	}
+
+	if req.RoutingPolicy != nil {
+		req.RoutingPolicy.DropEmptyTargets()
+
+		next.RoutingPolicy, next.Rrdatas = req.RoutingPolicy, nil
 	}
 
 	// A patch that changes nothing returns the record as is, without a change.
-	if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) {
+	if next.TTL == old.TTL && slices.Equal(next.Rrdatas, old.Rrdatas) && sameRouting(next.RoutingPolicy, old.RoutingPolicy) {
 		gcprest.WriteJSON(w, http.StatusOK, old)
 
 		return

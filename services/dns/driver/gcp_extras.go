@@ -60,6 +60,15 @@ type ZoneOperation struct {
 	NewZone   *ZoneInfo
 }
 
+// GCPChange is one applied Cloud DNS change (changes.create): record sets added
+// and deleted together.
+type GCPChange struct {
+	ID        string
+	StartTime string
+	Additions []RecordInfo
+	Deletions []RecordInfo
+}
+
 // DNSKeyDigest is a DS digest of a key-signing key.
 type DNSKeyDigest struct {
 	Type   string // "sha1" | "sha256" | "sha384"
@@ -107,6 +116,16 @@ type GCPExtras interface {
 	RecordZoneOperation(ctx context.Context, zoneID string, op *ZoneOperation) (*ZoneOperation, error)
 	ListZoneOperations(ctx context.Context, zoneID string) ([]ZoneOperation, error)
 	GetZoneOperation(ctx context.Context, zoneID, id string) (*ZoneOperation, error)
+
+	// ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata
+	// syntax, routing policy) without storing anything.
+	ValidateRecordSet(config *RecordConfig) error
+
+	// AppendChange appends a change to the zone's log and assigns its id, the
+	// index in that log starting at "0".
+	AppendChange(ctx context.Context, zoneID string, change *GCPChange) (*GCPChange, error)
+	// ListChanges returns the zone's changes, oldest first.
+	ListChanges(ctx context.Context, zoneID string) ([]GCPChange, error)
 
 	// ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or
 	// transfer. digestTypes selects which DS digests the KSK carries; empty means

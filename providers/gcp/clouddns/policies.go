@@ -119,6 +119,45 @@ func clonePolicy(in *driver.GCPPolicy) *driver.GCPPolicy {
 	return &out
 }
 
+// networkID reduces a network URL to its projects/{p}/global/networks/{n} form,
+// so a full URL and a partial one compare equal.
+func networkID(url string) string {
+	if i := strings.Index(url, "projects/"); i >= 0 {
+		return url[i:]
+	}
+
+	return url
+}
+
+// sharedNetwork returns the first network of want that is also in have.
+func sharedNetwork(have, want []string) (string, bool) {
+	for _, w := range want {
+		for _, h := range have {
+			if networkID(h) == networkID(w) {
+				return w, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+// checkPolicyNetworks enforces that a VPC network references at most one DNS
+// server policy. The caller holds extMu.
+func (m *Mock) checkPolicyNetworks(self string, networks []string) error {
+	for k, p := range m.policies.All() {
+		if k == self {
+			continue
+		}
+
+		if n, ok := sharedNetwork(p.Networks, networks); ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "Network '%s' is already bound to policy '%s'.", n, p.Name)
+		}
+	}
+
+	return nil
+}
+
 func policyNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The 'parameters.policy' resource named '%s' does not exist.", name)
 }
@@ -129,10 +168,20 @@ func (m *Mock) CreatePolicy(_ context.Context, project string, p *driver.GCPPoli
 		return nil, err
 	}
 
+	m.extMu.Lock()
+	defer m.extMu.Unlock()
+
+	key := scopedKey(project, p.Name)
+	if !m.policies.Has(key) {
+		if err := m.checkPolicyNetworks(key, p.Networks); err != nil {
+			return nil, err
+		}
+	}
+
 	stored := clonePolicy(p)
 	stored.ID = numericID(idgen.GenerateID("policy-"))
 
-	if !m.policies.SetIfAbsent(scopedKey(project, p.Name), *stored) {
+	if !m.policies.SetIfAbsent(key, *stored) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "The resource 'entity.policy' named '%s' already exists", p.Name)
 	}
 
@@ -186,6 +235,10 @@ func (m *Mock) UpdatePolicy(_ context.Context, project string, p *driver.GCPPoli
 	cur, ok := m.policies.Get(key)
 	if !ok {
 		return nil, policyNotFound(p.Name)
+	}
+
+	if err := m.checkPolicyNetworks(key, p.Networks); err != nil {
+		return nil, err
 	}
 
 	stored := clonePolicy(p)
