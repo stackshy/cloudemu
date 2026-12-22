@@ -370,6 +370,38 @@ func TestSelfSignedJWTBearer(t *testing.T) {
 	}
 }
 
+// JWT claim names are case-sensitive, so a look-alike name is an unknown claim
+// and never stands in for the real one.
+func TestJWTClaimNamesAreCaseSensitive(t *testing.T) {
+	for _, tc := range []struct{ claim, alias string }{{"exp", "Exp"}, {"exp", "EXP"}, {"iss", "Iss"}, {"sub", "SUB"}} {
+		t.Run(tc.alias, func(t *testing.T) {
+			f := newFixture(t)
+			jwt := f.sign("kid1", f.claims(func(c map[string]any) {
+				c[tc.alias] = c[tc.claim]
+				delete(c, tc.claim)
+			}))
+
+			if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+				t.Errorf("bearer with %s instead of %s accepted", tc.alias, tc.claim)
+			}
+
+			// The token endpoint does not need sub.
+			if rec := f.exchange(jwt); tc.claim != "sub" && rec.Code != http.StatusBadRequest {
+				t.Errorf("assertion with %s instead of %s = %d, want 400", tc.alias, tc.claim, rec.Code)
+			}
+		})
+	}
+
+	// The look-alike does not override the real claim either: exp is past, Exp is not.
+	f := newFixture(t)
+	now := f.clock.Now().Unix()
+
+	jwt := f.sign("kid1", f.claims(func(c map[string]any) { c["exp"], c["Exp"], c["eXp"] = now-1, now+3600, now+3600 }))
+	if _, ok := f.auth.Authenticate(context.Background(), jwt); ok {
+		t.Error("expired JWT accepted because of a look-alike exp claim")
+	}
+}
+
 func TestStoreExpiryAndBound(t *testing.T) {
 	clock := config.NewFakeClock(time.Unix(1_700_000_000, 0))
 	s := oauth.NewStore(clock)
@@ -401,6 +433,25 @@ func TestStoreExpiryAndBound(t *testing.T) {
 
 	if s.Len() > 10000 {
 		t.Fatalf("store grew past its bound: %d", s.Len())
+	}
+}
+
+func TestStoreRevokeDropsOnlyThatAccount(t *testing.T) {
+	s := oauth.NewStore(nil)
+	a1, _, _ := s.Issue("a@x", time.Hour)
+	a2, _, _ := s.Issue("a@x", time.Hour)
+	b, _, _ := s.Issue("b@x", time.Hour)
+
+	s.Revoke("a@x")
+
+	for _, tok := range []string{a1, a2} {
+		if _, ok := s.Lookup(tok); ok {
+			t.Error("revoked token still valid")
+		}
+	}
+
+	if email, ok := s.Lookup(b); !ok || email != "b@x" {
+		t.Errorf("other account's token = %q %v", email, ok)
 	}
 }
 

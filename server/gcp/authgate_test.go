@@ -530,6 +530,70 @@ func TestSignedJwtSignsIn(t *testing.T) {
 	}
 }
 
+// signJwt caps exp at 12 hours. A payload that spells the claim "Exp" has no exp
+// claim, so the signed JWT must not work as a long-lived bearer.
+func TestSignedJwtCannotSkipExpLimit(t *testing.T) {
+	env := newAuthEnv(t, true)
+	env.mustOK(http.MethodPost, saBase, adminBearer, `{"accountId":"`+authSAID+`"}`)
+
+	claims := fmt.Sprintf(`{"iss":%q,"sub":%q,"Exp":%d}`, authSAEmail, authSAEmail, time.Now().AddDate(10, 0, 0).Unix())
+	body, _ := json.Marshal(map[string]string{"payload": claims})
+	out := env.mustOK(http.MethodPost, "/v1/projects/-/serviceAccounts/"+authSAEmail+":signJwt", adminBearer, string(body))
+
+	var got struct{ SignedJwt string }
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if code, _, _ := env.call(http.MethodGet, saBase, got.SignedJwt, ""); code != http.StatusUnauthorized {
+		t.Fatalf("JWT with a 10 year Exp as bearer = %d, want 401", code)
+	}
+}
+
+// A new account that reuses a deleted account's email is another account: the
+// old key file, JWTs signed with the old key and issued tokens do not work for it.
+func TestRecreatedAccountRejectsOldCredentials(t *testing.T) {
+	env := newAuthEnv(t, true)
+	keyJSON, _ := env.createKeyFile()
+
+	src, err := google.JWTAccessTokenSourceFromJSON(keyJSON, "https://iam.googleapis.com/")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	jwt, err := src.Token()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	issued, err := env.accessToken(keyJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	env.mustOK(http.MethodGet, saBase, jwt.AccessToken, "")
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+
+	// Undelete brings the same account back, so its token works again.
+	env.mustOK(http.MethodPost, saBase+"/"+authSAEmail+":undelete", adminBearer, "{}")
+	env.mustOK(http.MethodGet, saBase, issued.AccessToken, "")
+
+	env.mustOK(http.MethodDelete, saBase+"/"+authSAEmail, adminBearer, "")
+	env.mustOK(http.MethodPost, saBase, adminBearer, `{"accountId":"`+authSAID+`"}`)
+
+	if code, _, _ := env.call(http.MethodGet, saBase, issued.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Errorf("old access token on the re-created account = %d, want 401", code)
+	}
+
+	if code, _, _ := env.call(http.MethodGet, saBase, jwt.AccessToken, ""); code != http.StatusUnauthorized {
+		t.Errorf("old JWT on the re-created account = %d, want 401", code)
+	}
+
+	if _, err := env.accessToken(keyJSON); err == nil {
+		t.Error("old key file signed in to the re-created account")
+	}
+}
+
 // A real Google SDK client with a key file creates a bucket through the gate;
 // the same call without credentials is a 401.
 func TestStorageSDKWithKeyFileThroughGate(t *testing.T) {

@@ -1,6 +1,7 @@
 package iam
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -54,6 +55,11 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 
 	email := buildSAEmail(in.AccountID, project)
 
+	// updateServiceAccount deletes and re-creates the account; a create in that
+	// gap would drop the keys of a live account.
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	// Persist as a driver User. The SA email is the natural primary key.
 	if _, err := h.iam.CreateUser(r.Context(), iamdriver.UserConfig{
 		Name: email,
@@ -67,10 +73,47 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
+	if err := h.dropLeftoverKeys(r.Context(), email); err != nil {
+		// Never leave an account that a deleted account's keys can sign in to.
+		_ = h.iam.DeleteUser(r.Context(), email)
+
+		writeCErr(w, err)
+
+		return
+	}
+
+	if h.tokens != nil {
+		h.tokens.Revoke(email)
+	}
+
 	sa := in.ServiceAccount
 	sa.Etag = saEtag(email, 0)
 
 	writeJSON(w, toServiceAccountJSON(project, email, &sa))
+}
+
+// dropLeftoverKeys removes the keys a deleted account left under email. The
+// driver keeps them so undelete can bring them back, but a newly created account
+// is a different account and must not accept them.
+func (h *Handler) dropLeftoverKeys(ctx context.Context, email string) error {
+	keys, err := h.iam.ListAccessKeys(ctx, email)
+	if err != nil {
+		return err
+	}
+
+	for i := range keys {
+		id := keys[i].AccessKeyID
+
+		if err := h.iam.DeleteAccessKey(ctx, email, id); err != nil && !cerrors.IsNotFound(err) {
+			return err
+		}
+
+		h.mu.Lock()
+		delete(h.keyDisabled, id)
+		h.mu.Unlock()
+	}
+
+	return nil
 }
 
 func (h *Handler) getServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {

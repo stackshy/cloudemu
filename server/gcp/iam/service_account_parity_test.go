@@ -13,6 +13,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -590,6 +591,91 @@ func TestSystemManagedKeyInKeysAPI(t *testing.T) {
 
 	_, err = keys.Disable(sysName, &iamv1.DisableServiceAccountKeyRequest{}).Do()
 	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
+}
+
+// Undelete and patch keep an account's keys. Creating a new account under a
+// deleted account's email does not inherit them, and other accounts keep theirs.
+func TestAccountKeysAcrossLifecycle(t *testing.T) {
+	env := newSignEnv(t)
+	accounts := env.iam.Projects.ServiceAccounts
+	sa, other := newSA(t, env.iam, "keys-life"), newSA(t, env.iam, "keys-other")
+
+	keyNames := func(name string) string {
+		t.Helper()
+
+		list, err := accounts.Keys.List(name).Do()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		names := make([]string, 0, len(list.Keys))
+		for _, k := range list.Keys {
+			names = append(names, k.Name)
+		}
+
+		sort.Strings(names)
+
+		return strings.Join(names, " ")
+	}
+
+	for _, a := range []*iamv1.ServiceAccount{sa, other} {
+		if _, err := accounts.Keys.Create(a.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do(); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(env.x509Keys(a.Email)) != 2 {
+			t.Fatalf("%s: want a user key and a Google-managed key", a.Email)
+		}
+	}
+
+	before, otherBefore := keyNames(sa.Name), keyNames(other.Name)
+
+	remove := func() {
+		t.Helper()
+
+		if _, err := accounts.Delete(sa.Name).Do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := accounts.Patch(sa.Name, &iamv1.PatchServiceAccountRequest{
+		ServiceAccount: &iamv1.ServiceAccount{Description: "new"}, UpdateMask: "description",
+	}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := keyNames(sa.Name); got != before {
+		t.Fatalf("keys after patch = %s, want %s", got, before)
+	}
+
+	remove()
+
+	if _, err := accounts.Undelete(sa.Name, &iamv1.UndeleteServiceAccountRequest{}).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := keyNames(sa.Name); got != before {
+		t.Fatalf("keys after undelete = %s, want %s", got, before)
+	}
+
+	// A create that fails because the account is live must not touch its keys.
+	_, err := accounts.Create("projects/"+testProject, &iamv1.CreateServiceAccountRequest{AccountId: "keys-life"}).Do()
+	requireAPIError(t, err, http.StatusConflict, "ALREADY_EXISTS")
+
+	if got := keyNames(sa.Name); got != before {
+		t.Fatalf("keys after a failed create = %s, want %s", got, before)
+	}
+
+	remove()
+	newSA(t, env.iam, "keys-life")
+
+	if got := keyNames(sa.Name); got != "" {
+		t.Fatalf("re-created account has the old keys: %s", got)
+	}
+
+	if got := keyNames(other.Name); got != otherBefore {
+		t.Fatalf("other account's keys = %s, want %s", got, otherBefore)
+	}
 }
 
 func TestPublicKeyEndpoints(t *testing.T) {
