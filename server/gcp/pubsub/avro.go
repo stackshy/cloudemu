@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"strings"
 )
 
@@ -29,14 +30,13 @@ const (
 	avroUnion   = "union"
 
 	maxAvroDepth = 64
-	// maxAvroItems bounds block counts of zero-width items.
-	maxAvroItems = 1 << 20
 
-	// Decoding visits are budgeted per message: nested records of zero-width
-	// types grow exponentially without consuming input.
+	// Binary decoding visits are budgeted from the message length, because
+	// nested records of zero-width types grow exponentially without consuming
+	// input. Well-formed data needs a few visits per byte.
 	minAvroWork     = 1 << 14
-	avroWorkPerByte = 4
-	maxAvroWork     = 1 << 22
+	avroWorkPerByte = 16
+	maxAvroWork     = 1 << 26
 
 	floatBytes  = 4
 	doubleBytes = 8
@@ -52,6 +52,8 @@ type avroType struct {
 	items   *avroType // array items or map values
 	size    int
 	union   []*avroType
+	// zeroWidth marks types whose binary encoding is empty.
+	zeroWidth bool
 }
 
 type avroField struct {
@@ -103,7 +105,7 @@ func isAvroPrimitive(name string) bool {
 
 func (p *avroParser) ref(name string) (*avroType, error) {
 	if isAvroPrimitive(name) {
-		return &avroType{kind: name}, nil
+		return &avroType{kind: name, zeroWidth: name == avroNull}, nil
 	}
 
 	if t, ok := p.named[fullName(p.namespace, name)]; ok {
@@ -198,16 +200,24 @@ func (p *avroParser) parseNamed(kind string, o map[string]any, depth int) (*avro
 		return t, err
 	case avroFixed:
 		size, ok := o["size"].(float64)
-		if !ok || size < 0 || size > maxAvroItems {
+		if !ok || size < 0 || size > maxPublishBytes {
 			return nil, errAvroSchema
 		}
 
 		t.size = int(size)
+		t.zeroWidth = t.size == 0
 
 		return t, nil
 	}
 
-	return t, p.parseFields(t, o["fields"], depth)
+	if err := p.parseFields(t, o["fields"], depth); err != nil {
+		return nil, err
+	}
+
+	// Set after the fields, so a self reference counts as taking bytes.
+	t.zeroWidth = !slices.ContainsFunc(t.fields, func(f avroField) bool { return !f.typ.zeroWidth })
+
+	return t, nil
 }
 
 func (t *avroType) parseSymbols(v any) error {
@@ -507,8 +517,6 @@ func (t *avroType) binaryVarint(r *avroReader) bool {
 
 // binaryBlocks reads array or map blocks up to the zero terminator.
 func (t *avroType) binaryBlocks(r *avroReader, depth int) bool {
-	total := int64(0)
-
 	for {
 		n, ok := r.long()
 		if !ok || n == 0 {
@@ -524,16 +532,21 @@ func (t *avroType) binaryBlocks(r *avroReader, depth int) bool {
 			n = -n
 		}
 
-		if n < 0 || n > maxAvroItems-total {
-			return false
-		}
-
-		total += n
-
-		if !t.binaryItems(r, n, depth) {
+		if !t.countFits(r, n) || !t.binaryItems(r, n, depth) {
 			return false
 		}
 	}
+}
+
+// countFits bounds a block count. Each item takes at least one byte, except
+// array items of a zero-width type, which only the work budget bounds.
+func (t *avroType) countFits(r *avroReader, n int64) bool {
+	limit := len(r.data)
+	if t.kind == avroArray && t.items.zeroWidth {
+		limit = r.work
+	}
+
+	return n > 0 && n <= int64(limit)
 }
 
 func (t *avroType) binaryItems(r *avroReader, n int64, depth int) bool {

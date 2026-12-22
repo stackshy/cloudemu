@@ -292,7 +292,7 @@ func New(opts ...config.Option) *Provider {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	return []config.Tickable{p.CloudMonitoring}
+	return []config.Tickable{p.CloudMonitoring, p.PubSub}
 }
 
 // Close tears down any real engines wired into the provider via

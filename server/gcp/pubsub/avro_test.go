@@ -1,6 +1,9 @@
 package pubsub
 
-import "testing"
+import (
+	"encoding/binary"
+	"testing"
+)
 
 func TestAvroMatch(t *testing.T) {
 	const def = `{"type":"record","name":"R","fields":[
@@ -47,6 +50,20 @@ func TestAvroMatch(t *testing.T) {
 	for _, bad := range []string{`"nope"`, `{"type":"record","name":"R"}`, `[]`, `{"type":"enum","name":"E"}`, `{`} {
 		if _, err := parseAvro(bad); err == nil {
 			t.Errorf("parseAvro(%s) succeeded", bad)
+		}
+	}
+}
+
+func TestAvroZeroWidthArrays(t *testing.T) {
+	typ, err := parseAvro(`{"type":"array","items":"null"}`)
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	for n, want := range map[int64]bool{100: true, 1 << 40: false} {
+		data := append(binary.AppendVarint(nil, n), 0)
+		if got := typ.matchBinary(data); got != want {
+			t.Errorf("matchBinary(%d nulls) = %v, want %v", n, got, want)
 		}
 	}
 }

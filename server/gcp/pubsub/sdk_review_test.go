@@ -1,7 +1,9 @@
 package pubsub_test
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -9,7 +11,12 @@ import (
 	"testing"
 	"time"
 
+	"google.golang.org/api/option"
 	pubsubv1 "google.golang.org/api/pubsub/v1"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 )
 
 // Topic retention longer than the subscription's replays messages older than
@@ -127,8 +134,12 @@ func TestSDKPubSubAvroWorkBudget(t *testing.T) {
 	createAvroTopic(t, svc, def, "BINARY")
 
 	start := time.Now()
-	_, err := svc.Projects.Topics.Publish(retTopic,
-		&pubsubv1.PublishRequest{Messages: []*pubsubv1.PubsubMessage{{Attributes: map[string]string{"k": "v"}}}}).Do()
+	bombs := make([]*pubsubv1.PubsubMessage, 1000)
+	for i := range bombs {
+		bombs[i] = &pubsubv1.PubsubMessage{Attributes: map[string]string{"k": "v"}}
+	}
+
+	_, err := svc.Projects.Topics.Publish(retTopic, &pubsubv1.PublishRequest{Messages: bombs}).Do()
 	requireStatus(t, err, http.StatusBadRequest, "over budget")
 
 	if d := time.Since(start); d > 2*time.Second {
@@ -227,5 +238,112 @@ func createAvroTopic(t *testing.T, svc *pubsubv1.Service, def, encoding string) 
 		Schema: "projects/demo/schemas/avro", Encoding: encoding,
 	}}).Do(); err != nil {
 		t.Fatalf("create topic: %v", err)
+	}
+}
+
+// A missing dead letter topic keeps the message on the source subscription.
+func TestSDKPubSubDeadLetterTopicDeleted(t *testing.T) {
+	svc := newSDKService(t)
+	dlq := retTopic + "-dlq"
+
+	mustTopic(t, svc, dlq)
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{
+		Topic: retTopic, DeadLetterPolicy: &pubsubv1.DeadLetterPolicy{DeadLetterTopic: dlq},
+	})
+	publish(t, svc, retTopic, text("poison"))
+
+	if _, err := svc.Projects.Topics.Delete(dlq).Do(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	for range 7 {
+		nackAll(t, svc, retSub, wantData(t, svc, retSub, "poison"))
+	}
+
+	// Once the topic is back the spent message is forwarded.
+	mustTopic(t, svc, dlq)
+	mustSub(t, svc, retSub+"-dlq", &pubsubv1.Subscription{Topic: dlq})
+	wantData(t, svc, retSub, "")
+	wantData(t, svc, retSub+"-dlq", "poison")
+}
+
+// intArray is the Avro binary encoding of one block of n small ints.
+func intArray(n int) []byte {
+	out := binary.AppendVarint(nil, int64(n))
+	for range n {
+		out = append(out, 2)
+	}
+
+	return append(out, 0)
+}
+
+func TestSDKPubSubAvroLargeValidBinary(t *testing.T) {
+	tests := []struct {
+		name, fields string
+		items        int
+	}{
+		{"3MB of one int records", `{"name":"x","type":"int"}`, 3 << 20},
+		{"9MB of one int records", `{"name":"x","type":"int"}`, 9 << 20},
+		{"records with null fields", `{"name":"a","type":"null"},{"name":"b","type":"null"},` +
+			`{"name":"c","type":"null"},{"name":"d","type":"null"},{"name":"x","type":"int"}`, 100_000},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := newSDKService(t)
+			createAvroTopic(t, svc, `{"type":"array","items":{"type":"record","name":"R","fields":[`+tc.fields+`]}}`, "BINARY")
+
+			data := intArray(tc.items)
+			publish(t, svc, retTopic, &pubsubv1.PubsubMessage{Data: base64.StdEncoding.EncodeToString(data)})
+
+			// A truncated block is still rejected.
+			_, err := svc.Projects.Topics.Publish(retTopic, &pubsubv1.PublishRequest{Messages: []*pubsubv1.PubsubMessage{
+				{Data: base64.StdEncoding.EncodeToString(data[:len(data)/2])},
+			}}).Do()
+			requireStatus(t, err, http.StatusBadRequest, "truncated")
+		})
+	}
+}
+
+// The serve scheduler's Tick forwards a lapsed last attempt with no pull.
+func TestSDKPubSubDeadLetterTick(t *testing.T) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	cloud := cloudemu.NewGCP(config.WithClock(clock))
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{PubSub: cloud.PubSub}))
+	t.Cleanup(ts.Close)
+
+	svc, err := pubsubv1.NewService(context.Background(), option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+
+	dlq := retTopic + "-dlq"
+	pushed := make(chan struct{}, 1)
+	sink := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { pushed <- struct{}{} }))
+	t.Cleanup(sink.Close)
+
+	mustTopic(t, svc, dlq)
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub+"-push", &pubsubv1.Subscription{Topic: dlq, PushConfig: &pubsubv1.PushConfig{PushEndpoint: sink.URL}})
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{
+		Topic: retTopic, DeadLetterPolicy: &pubsubv1.DeadLetterPolicy{DeadLetterTopic: dlq},
+	})
+	publish(t, svc, retTopic, text("poison"))
+
+	for range 4 {
+		nackAll(t, svc, retSub, wantData(t, svc, retSub, "poison"))
+	}
+
+	wantData(t, svc, retSub, "poison")
+
+	if cloud.PubSub.Tick(clock.Now()) {
+		t.Fatal("tick reported a change before the deadline")
+	}
+
+	clock.Advance(11 * time.Second)
+
+	if !cloud.PubSub.Tick(clock.Now()) || len(pushed) != 1 {
+		t.Fatal("tick did not forward the lapsed message")
 	}
 }

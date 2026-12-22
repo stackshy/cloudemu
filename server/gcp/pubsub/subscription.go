@@ -414,7 +414,7 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 
-	h.expireDeadLetters(r.Context())
+	h.expireDeadLetters(r.Context(), h.now())
 
 	h.mu.Lock()
 
