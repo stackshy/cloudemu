@@ -5,9 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"net/http"
-	"slices"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -41,17 +39,22 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
 
 		AttributeUpdates map[string]attributeUpdate `json:"AttributeUpdates"`
+		legacyExpected
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
 		return
 	}
 
-	if req.AttributeUpdates != nil && req.UpdateExpression != "" {
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
-			"Can not use both expression and non-expression parameters in the same request: "+
-				"Non-expression parameters: {AttributeUpdates} Expression parameters: {UpdateExpression}")
+	if err := checkParameterMix(req.AttributeUpdates != nil, req.Expected != nil,
+		req.UpdateExpression != "", req.ConditionExpression != ""); err != nil {
+		writeErr(w, err)
+		return
+	}
 
+	actions, err := legacyActions(req.AttributeUpdates)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -68,6 +71,13 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		Values:     vals,
 	}
 
+	if req.Expected != nil {
+		if cond, err = req.legacyExpected.condition(); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	// The raw UpdateExpression flows to the driver, which parses and evaluates
 	// the full grammar (SET arithmetic, if_not_exists, list_append, ADD, DELETE)
 	// against the stored item. old is the pre-update image for
@@ -78,7 +88,7 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		UpdateExpression: req.UpdateExpression,
 		ExprNames:        req.ExpressionAttributeNames,
 		ExprValues:       vals,
-		Actions:          legacyActions(req.AttributeUpdates),
+		Actions:          actions,
 		AttributeUpdates: req.AttributeUpdates != nil,
 	}
 
@@ -94,39 +104,6 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 
 	addConsumedCapacity(resp, req.ReturnConsumedCapacity, req.TableName)
 	wire.WriteJSON(w, resp)
-}
-
-// attributeUpdate is one entry of UpdateItem's legacy AttributeUpdates map.
-type attributeUpdate struct {
-	Action string `json:"Action"`
-	Value  any    `json:"Value"`
-}
-
-// legacyActions translates AttributeUpdates into driver update actions: PUT (the
-// default) sets, DELETE without a value removes, DELETE with a set value and ADD
-// keep their names.
-func legacyActions(updates map[string]attributeUpdate) []dbdriver.UpdateAction {
-	actions := make([]dbdriver.UpdateAction, 0, len(updates))
-
-	for _, field := range slices.Sorted(maps.Keys(updates)) {
-		u := updates[field]
-		a := dbdriver.UpdateAction{Action: u.Action, Field: field}
-
-		switch {
-		case u.Action == "" || u.Action == "PUT":
-			a.Action = "SET"
-		case u.Action == "DELETE" && u.Value == nil:
-			a.Action = "REMOVE"
-		}
-
-		if u.Value != nil {
-			a.Value = dbdriver.UnmarshalAttributeValue(u.Value)
-		}
-
-		actions = append(actions, a)
-	}
-
-	return actions
 }
 
 // updateReturnValues resolves the UpdateItem ReturnValues mode into the

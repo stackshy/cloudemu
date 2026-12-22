@@ -127,7 +127,7 @@ func (m *Mock) PutItemConditional(
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	stored, err := preparePut(td.config, item)
+	stored, err := preparePut(&td.config, item)
 	if err != nil {
 		m.mu.Unlock()
 		return nil, err

@@ -387,10 +387,6 @@ const elementOverhead = 1
 // or Map attribute, regardless of its contents.
 const documentContainerOverhead = 3
 
-// numberSetElementSize is a nominal per-number byte cost used when sizing a
-// number set, whose elements are parsed floats with no retained source text.
-const numberSetElementSize = 8
-
 // valueSize approximates the on-the-wire byte size DynamoDB attributes to a
 // value, enough to enforce the 400 KB item ceiling. Scalars count their raw
 // bytes; documents recurse via collectionSize and charge a small per-element
@@ -400,7 +396,7 @@ func valueSize(val any) int {
 	case string:
 		return len(v)
 	case expr.Number:
-		return len(string(v))
+		return numberSize(v)
 	case []byte:
 		return len(v)
 	case bool, nil:
@@ -437,7 +433,7 @@ func collectionSize(val any) int {
 
 		return total
 	case expr.NumberSet:
-		return len(v) * numberSetElementSize
+		return numberSetSize(v)
 	case expr.BinarySet:
 		total := 0
 		for _, b := range v {
@@ -740,18 +736,12 @@ func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.Quer
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
 	}
 
-	if err := prepareQuery(&input); err != nil {
-		return nil, err
-	}
-
-	pkField, skField, err := resolveKeyFields(td, input.IndexName)
+	node, err := prepareQuery(&input)
 	if err != nil {
 		return nil, err
 	}
 
-	// Compile the FilterExpression up front so a malformed expression is
-	// rejected before any paging, matching AWS validation.
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, input.ExprValues)
+	pkField, skField, err := resolveKeyFields(td, input.IndexName)
 	if err != nil {
 		return nil, err
 	}
@@ -1012,11 +1002,12 @@ func sameKeyValue(a, b any) bool {
 	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
 }
 
-// prepareQuery validates and normalizes the values a query carries.
-func prepareQuery(input *driver.QueryInput) error {
+// prepareQuery validates and normalizes the values a query carries and compiles
+// its FilterExpression, so a malformed request is rejected before any paging.
+func prepareQuery(input *driver.QueryInput) (expr.Node, error) {
 	values, err := normalizeExprValues(input.ExprValues)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	input.ExprValues = values
@@ -1024,11 +1015,21 @@ func prepareQuery(input *driver.QueryInput) error {
 
 	for _, v := range []*any{&kc.PartitionVal, &kc.SortVal, &kc.SortValEnd} {
 		if *v, err = normalizeValue(*v); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	return nil
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
+}
+
+// compileScanFilter is prepareQuery for a scan.
+func compileScanFilter(input *driver.ScanInput) (expr.Node, error) {
+	values, err := normalizeExprValues(input.ExprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
 }
 
 // compileFilter parses a raw FilterExpression once per request. An empty
@@ -1155,12 +1156,7 @@ func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryR
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
 	}
 
-	values, err := normalizeExprValues(input.ExprValues)
-	if err != nil {
-		return nil, err
-	}
-
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, values)
+	node, err := compileScanFilter(&input)
 	if err != nil {
 		return nil, err
 	}
@@ -1220,7 +1216,7 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	items, err := preparePuts(td.config, items)
+	items, err := preparePuts(&td.config, items)
 	if err != nil {
 		m.mu.Unlock()
 		return err
@@ -1568,7 +1564,7 @@ func (m *Mock) TransactWriteItems(
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	puts, err := preparePuts(td.config, puts)
+	puts, err := preparePuts(&td.config, puts)
 	if err != nil {
 		return err
 	}

@@ -9,13 +9,13 @@ import (
 
 // preparePut validates an item about to be written and returns the normalized
 // copy to store.
-func preparePut(cfg driver.TableConfig, item map[string]any) (map[string]any, error) {
+func preparePut(cfg *driver.TableConfig, item map[string]any) (map[string]any, error) {
 	stored, err := normalizeItem(item)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := validateItemKeys(cfg, stored); err != nil {
+	if err := validateItemKeys(*cfg, stored); err != nil {
 		return nil, err
 	}
 
@@ -26,7 +26,7 @@ func preparePut(cfg driver.TableConfig, item map[string]any) (map[string]any, er
 	return stored, nil
 }
 
-func preparePuts(cfg driver.TableConfig, items []map[string]any) ([]map[string]any, error) {
+func preparePuts(cfg *driver.TableConfig, items []map[string]any) ([]map[string]any, error) {
 	out := make([]map[string]any, len(items))
 
 	for i := range items {
@@ -43,7 +43,12 @@ func preparePuts(cfg driver.TableConfig, items []map[string]any) ([]map[string]a
 
 // prepareCondition validates a condition's ExpressionAttributeValues.
 func prepareCondition(cond driver.Condition) (driver.Condition, error) {
-	values, err := normalizeExprValues(cond.Values)
+	normalize := normalizeExprValues
+	if cond.Legacy {
+		normalize = normalizeItem
+	}
+
+	values, err := normalize(cond.Values)
 	cond.Values = values
 
 	return cond, err
@@ -92,7 +97,7 @@ func (m *Mock) ValidateBatchWrite(_ context.Context, table string, puts, deletes
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	if _, err := preparePuts(td.config, puts); err != nil {
+	if _, err := preparePuts(&td.config, puts); err != nil {
 		return err
 	}
 

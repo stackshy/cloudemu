@@ -197,7 +197,7 @@ func normalizeNumber(n expr.Number) (expr.Number, error) {
 	}
 
 	m := numberPattern.FindStringSubmatch(raw)
-	if m == nil || m[2]+m[3] == "" {
+	if len(m) == 0 || m[2]+m[3] == "" {
 		return "", errValidation("The parameter cannot be converted to a numeric value: %s", raw)
 	}
 
@@ -315,4 +315,23 @@ func checkArithmetic(v any) error {
 	}
 
 	return nil
+}
+
+// numberSize is the item-size cost DynamoDB documents for a Number: one byte per
+// two significant digits plus one. Zeros that only place the decimal point cost
+// nothing.
+func numberSize(n expr.Number) int {
+	mantissa, _, _ := strings.Cut(strings.ToLower(string(n)), "e")
+	digits := strings.Trim(strings.NewReplacer("-", "", "+", "", ".", "").Replace(mantissa), "0")
+
+	return (len(digits)+1)/2 + 1
+}
+
+func numberSetSize(s expr.NumberSet) int {
+	total := 0
+	for _, n := range s {
+		total += numberSize(n)
+	}
+
+	return total
 }

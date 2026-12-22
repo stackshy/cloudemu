@@ -11,6 +11,7 @@ import (
 
 // Legacy (AttributeUpdates) actions that need the expression grammar.
 const (
+	actionSet    = "SET"
 	actionRemove = "REMOVE"
 	actionAdd    = "ADD"
 	actionDelete = "DELETE"
@@ -77,8 +78,11 @@ func updateTargets(input *driver.UpdateItemInput) ([]string, error) {
 	}
 
 	input.Actions = actions
+
 	if input.AttributeUpdates {
-		expressActions(input)
+		if err := expressActions(input); err != nil {
+			return nil, err
+		}
 	}
 
 	return names, nil
@@ -87,11 +91,17 @@ func updateTargets(input *driver.UpdateItemInput) ([]string, error) {
 // expressActions rewrites an AttributeUpdates action list that uses ADD or
 // DELETE into the equivalent UpdateExpression, so both forms share one
 // implementation.
-func expressActions(input *driver.UpdateItemInput) {
+func expressActions(input *driver.UpdateItemInput) error {
+	for _, a := range input.Actions {
+		if !slices.Contains([]string{actionSet, actionRemove, actionAdd, actionDelete}, a.Action) {
+			return errValidation("unsupported action: %s", a.Action)
+		}
+	}
+
 	if !slices.ContainsFunc(input.Actions, func(a driver.UpdateAction) bool {
 		return a.Action == actionAdd || a.Action == actionDelete
 	}) {
-		return
+		return nil
 	}
 
 	clauses := map[string][]string{}
@@ -103,11 +113,12 @@ func expressActions(input *driver.UpdateItemInput) {
 		input.ExprNames[name] = a.Field
 
 		term := name
+
 		if a.Action != actionRemove {
 			input.ExprValues[value] = a.Value
 			term = name + " " + value
 
-			if a.Action == "SET" {
+			if a.Action == actionSet {
 				term = name + " = " + value
 			}
 		}
@@ -117,7 +128,7 @@ func expressActions(input *driver.UpdateItemInput) {
 
 	parts := make([]string, 0, len(clauses))
 
-	for _, verb := range []string{"SET", actionRemove, actionAdd, actionDelete} {
+	for _, verb := range []string{actionSet, actionRemove, actionAdd, actionDelete} {
 		if terms := clauses[verb]; len(terms) > 0 {
 			parts = append(parts, verb+" "+strings.Join(terms, ", "))
 		}
@@ -125,4 +136,6 @@ func expressActions(input *driver.UpdateItemInput) {
 
 	input.UpdateExpression = strings.Join(parts, " ")
 	input.Actions = nil
+
+	return nil
 }

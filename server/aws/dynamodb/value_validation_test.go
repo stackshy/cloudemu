@@ -5,6 +5,7 @@ package dynamodb_test
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -231,4 +232,135 @@ func TestSizeOfSets(t *testing.T) {
 		})
 		require.NoError(t, err, name)
 	}
+}
+
+func TestLegacyExpected(t *testing.T) {
+	ctx := context.Background()
+	client, _ := newSuiteDDBEnv(t)
+	suiteDDBCreateTable(t, client, "v", "id", "")
+	key := attrs{"id": sAttr("a")}
+	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "n": nAttr("2"), "s": sAttr("hello")})
+
+	type expected = map[string]ddbtypes.ExpectedAttributeValue
+
+	compare := func(op ddbtypes.ComparisonOperator, args ...ddbtypes.AttributeValue) ddbtypes.ExpectedAttributeValue {
+		return ddbtypes.ExpectedAttributeValue{ComparisonOperator: op, AttributeValueList: args}
+	}
+	update := func(e expected, operator ddbtypes.ConditionalOperator) error {
+		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
+			TableName: aws.String("v"), Key: key, Expected: e, ConditionalOperator: operator,
+			AttributeUpdates: map[string]ddbtypes.AttributeValueUpdate{"touched": {Value: nAttr("1")}},
+		})
+
+		return err
+	}
+	failed := func(t *testing.T, err error) {
+		t.Helper()
+
+		var ccf *ddbtypes.ConditionalCheckFailedException
+
+		require.ErrorAs(t, err, &ccf)
+	}
+
+	passing := []expected{
+		{"n": {Value: nAttr("2.0")}},
+		{"n": {Exists: aws.Bool(true), Value: nAttr("2")}},
+		{"missing": {Exists: aws.Bool(false)}},
+		{"missing": compare("NE", nAttr("1"))},
+		{"missing": compare("NOT_CONTAINS", sAttr("x"))},
+		{"missing": compare("NULL")},
+		{"n": compare("NOT_NULL")},
+		{"n": compare("LE", nAttr("2"))},
+		{"n": compare("LT", nAttr("3"))},
+		{"n": compare("GE", nAttr("2"))},
+		{"n": compare("GT", nAttr("1"))},
+		{"n": compare("IN", nAttr("1"), nAttr("2"))},
+		{"n": compare("BETWEEN", nAttr("1"), nAttr("3"))},
+		{"s": compare("CONTAINS", sAttr("ell"))},
+		{"s": compare("BEGINS_WITH", sAttr("he"))},
+	}
+	for _, e := range passing {
+		require.NoError(t, update(e, ""), "%v", e)
+	}
+
+	wrong := expected{"n": {Value: nAttr("12345")}}
+	failed(t, update(wrong, ""))
+	failed(t, update(expected{"missing": {Value: nAttr("1")}}, ""))
+	failed(t, update(expected{"n": compare("EQ", nAttr("9")), "s": compare("EQ", sAttr("hello"))}, "AND"))
+	require.NoError(t, update(expected{"n": compare("EQ", nAttr("9")), "s": compare("EQ", sAttr("hello"))}, "OR"))
+
+	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("v"), Item: key, Expected: wrong})
+	failed(t, err)
+
+	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String("v"), Key: key, Expected: wrong})
+	failed(t, err)
+
+	got := suiteDDBGet(t, client, "v", key)
+	assert.Equal(t, "2", attrN(t, got.Item, "n"), "failed conditions must not write")
+
+	requireValidation(t, update(expected{"n": {Exists: aws.Bool(true)}}, ""),
+		"One or more parameter values were invalid: Value must be provided when Exists is true for Attribute: n")
+	requireValidation(t, update(expected{"n": compare("BETWEEN", nAttr("1"))}, ""),
+		"One or more parameter values were invalid: Invalid number of argument(s) for the BETWEEN ComparisonOperator")
+	requireValidation(t, update(expected{"n": {Value: nAttr("abc")}}, ""),
+		"The parameter cannot be converted to a numeric value: abc")
+}
+
+func TestLegacyParameterValidation(t *testing.T) {
+	ctx := context.Background()
+	client, _ := newSuiteDDBEnv(t)
+	suiteDDBCreateTable(t, client, "v", "id", "")
+	key := attrs{"id": sAttr("a")}
+	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "n": nAttr("2")})
+
+	mix := func(legacy, modern string) string {
+		return "Can not use both expression and non-expression parameters in the same request: " +
+			"Non-expression parameters: {" + legacy + "} Expression parameters: {" + modern + "}"
+	}
+	expected := map[string]ddbtypes.ExpectedAttributeValue{"n": {Value: nAttr("2")}}
+	updates := func(action ddbtypes.AttributeAction, v ddbtypes.AttributeValue) map[string]ddbtypes.AttributeValueUpdate {
+		return map[string]ddbtypes.AttributeValueUpdate{"n": {Action: action, Value: v}}
+	}
+	missing := "One or more parameter values were invalid: Only DELETE action is allowed when no attribute value is specified"
+
+	for _, tc := range []struct {
+		input dynamodb.UpdateItemInput
+		want  string
+	}{
+		{dynamodb.UpdateItemInput{AttributeUpdates: updates("PUT", nil)}, missing},
+		{dynamodb.UpdateItemInput{AttributeUpdates: updates("ADD", nil)}, missing},
+		{dynamodb.UpdateItemInput{AttributeUpdates: updates("", nil)}, missing},
+		{dynamodb.UpdateItemInput{AttributeUpdates: updates("REMOVE", nil)},
+			"1 validation error detected: Value 'REMOVE' at 'attributeUpdates.n.member.action' failed to satisfy constraint: " +
+				"Member must satisfy enum value set: [ADD, DELETE, PUT]"},
+		{dynamodb.UpdateItemInput{AttributeUpdates: updates("PUT", nAttr("9")), ConditionExpression: aws.String("n = n")},
+			mix("AttributeUpdates", "ConditionExpression")},
+		{dynamodb.UpdateItemInput{Expected: expected, UpdateExpression: aws.String("REMOVE n")},
+			mix("Expected", "UpdateExpression")},
+	} {
+		tc.input.TableName, tc.input.Key = aws.String("v"), key
+
+		_, err := client.UpdateItem(ctx, &tc.input)
+		requireValidation(t, err, tc.want)
+	}
+
+	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
+		TableName: aws.String("v"), Item: key, Expected: expected, ConditionExpression: aws.String("n = n"),
+	})
+	requireValidation(t, err, mix("Expected", "ConditionExpression"))
+
+	got := suiteDDBGet(t, client, "v", key)
+	assert.Equal(t, "2", attrN(t, got.Item, "n"))
+}
+
+func TestLargeExponentNumbersDoNotExceedItemSize(t *testing.T) {
+	client, _ := newSuiteDDBEnv(t)
+	suiteDDBCreateTable(t, client, "v", "id", "")
+
+	list := make([]ddbtypes.AttributeValue, 3999)
+	for i := range list {
+		list[i] = nAttr(strconv.Itoa(i+1) + "E120")
+	}
+
+	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "l": &ddbtypes.AttributeValueMemberL{Value: list}})
 }
