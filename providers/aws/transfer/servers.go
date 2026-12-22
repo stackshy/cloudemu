@@ -20,6 +20,10 @@ func (m *Mock) CreateServer(_ context.Context, in driver.Server) (string, error)
 
 	applyServerDefaults(&in)
 
+	if err := validateProtocolEndpoint(in.Protocols, in.EndpointType); err != nil {
+		return "", err
+	}
+
 	if err := m.checkWorkflowDetails(in.WorkflowDetails); err != nil {
 		return "", err
 	}
@@ -54,10 +58,72 @@ func validateServerInput(in *driver.Server) error {
 		return invalidRequest("at most %d protocols are allowed", maxProtocols)
 	}
 
+	seen := map[string]bool{}
+
 	for _, p := range in.Protocols {
 		if !validProtocol(p) {
 			return invalidRequest("invalid protocol %q", p)
 		}
+
+		if seen[p] {
+			return invalidRequest("duplicate protocol %q", p)
+		}
+
+		seen[p] = true
+	}
+
+	if in.EndpointType != "" && !validEndpointType(in.EndpointType) {
+		return invalidRequest("invalid EndpointType %q", in.EndpointType)
+	}
+
+	if in.IdentityProviderType != "" && !validIdentityProviderType(in.IdentityProviderType) {
+		return invalidRequest("invalid IdentityProviderType %q", in.IdentityProviderType)
+	}
+
+	return nil
+}
+
+func validEndpointType(t string) bool {
+	switch t {
+	case driver.EndpointTypePublic, driver.EndpointTypeVPC, driver.EndpointTypeVPCEndpoint:
+		return true
+	default:
+		return false
+	}
+}
+
+func validIdentityProviderType(t string) bool {
+	switch t {
+	case driver.IdentityProviderServiceManaged, driver.IdentityProviderAPIGateway,
+		driver.IdentityProviderDirectory, driver.IdentityProviderLambda:
+		return true
+	default:
+		return false
+	}
+}
+
+// validateProtocolEndpoint enforces the cross-field rules: AS2 cannot be
+// combined with SFTP, and FTP/FTPS require a VPC-hosted endpoint.
+func validateProtocolEndpoint(protocols []string, endpointType string) error {
+	var hasAS2, hasSFTP, hasFTP bool
+
+	for _, p := range protocols {
+		switch p {
+		case driver.ProtocolAS2:
+			hasAS2 = true
+		case driver.ProtocolSFTP:
+			hasSFTP = true
+		case driver.ProtocolFTP, driver.ProtocolFTPS:
+			hasFTP = true
+		}
+	}
+
+	if hasAS2 && hasSFTP {
+		return invalidRequest("AS2 cannot be combined with SFTP")
+	}
+
+	if hasFTP && endpointType == driver.EndpointTypePublic {
+		return invalidRequest("FTP and FTPS require a VPC or VPC_ENDPOINT endpoint type")
 	}
 
 	return nil
@@ -118,10 +184,21 @@ func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.Serve
 		return notFound("server %s does not exist", serverID)
 	}
 
-	if upd.Protocols != nil {
-		if err := validateServerInput(&driver.Server{Protocols: upd.Protocols}); err != nil {
+	if err := validateServerInput(&driver.Server{Protocols: upd.Protocols}); err != nil {
+		return err
+	}
+
+	if upd.EndpointType != nil {
+		if err := validateServerInput(&driver.Server{EndpointType: *upd.EndpointType}); err != nil {
 			return err
 		}
+	}
+
+	merged := copyServer(s)
+	applyServerUpdate(&merged, upd)
+
+	if err := validateProtocolEndpoint(merged.Protocols, merged.EndpointType); err != nil {
+		return err
 	}
 
 	if err := m.checkWorkflowDetails(upd.WorkflowDetails); err != nil {

@@ -254,7 +254,7 @@ func TestUpdateServerAndUser(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	id, _ := m.CreateServer(ctx, driver.Server{})
+	id, _ := m.CreateServer(ctx, driver.Server{EndpointType: driver.EndpointTypeVPC})
 
 	err := m.UpdateServer(ctx, id, driver.ServerUpdate{
 		Protocols:          []string{driver.ProtocolSFTP, driver.ProtocolFTP},
