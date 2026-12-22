@@ -133,6 +133,7 @@ type cacheClustersXML struct {
 }
 
 type describeCacheClustersResult struct {
+	Marker        string           `xml:"Marker,omitempty"`
 	CacheClusters cacheClustersXML `xml:"CacheClusters"`
 }
 
