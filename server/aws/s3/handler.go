@@ -197,7 +197,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 
 	result := listAllMyBucketsResult{
 		Xmlns: xmlns,
-		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 	}
 	for _, b := range buckets {
 		result.Buckets = append(result.Buckets, bucketXML{
@@ -495,92 +495,6 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, bucket st
 	}
 
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// wantsOwner reports whether an <Owner> element belongs on each listed object.
-// ListObjects v1 always includes it; only ListObjectsV2 (list-type=2) gates it
-// behind fetch-owner=true, omitting it by default.
-func wantsOwner(q url.Values) bool {
-	return q.Get("list-type") != "2" || q.Get("fetch-owner") == "true"
-}
-
-func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
-	q := r.URL.Query()
-
-	// A client-supplied continuation-token (ListObjectsV2) or marker
-	// (ListObjects v1) both resume paging; accept either.
-	pageToken := q.Get("continuation-token")
-	if pageToken == "" {
-		pageToken = q.Get("marker")
-	}
-
-	opts := driver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-		PageToken: pageToken,
-		// start-after (ListObjectsV2) begins the listing strictly after this key.
-		StartAfter: q.Get("start-after"),
-	}
-
-	// max-keys caps the page; an absent or unparseable value leaves the driver
-	// default in place. Previously ignored, so large buckets never truncated.
-	maxKeys := defaultMaxKeys
-	if v := q.Get("max-keys"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-			opts.MaxKeys = n
-			maxKeys = n
-		}
-	}
-
-	result, err := h.bucket.ListObjects(r.Context(), bucket, opts)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := listBucketResult{
-		Xmlns:       xmlns,
-		Name:        bucket,
-		Prefix:      opts.Prefix,
-		Delimiter:   opts.Delimiter,
-		MaxKeys:     maxKeys,
-		IsTruncated: result.IsTruncated,
-		// KeyCount counts returned keys AND rolled-up common prefixes, matching
-		// real S3 (a delimited listing reports both under KeyCount).
-		KeyCount: len(result.Objects) + len(result.CommonPrefixes),
-		// S3 echoes StartAfter in the response when it was sent with the request.
-		StartAfter: opts.StartAfter,
-	}
-
-	if result.NextPageToken != "" {
-		resp.NextContinuationToken = result.NextPageToken
-	}
-
-	var owner *aclOwnerXML
-	if wantsOwner(q) {
-		owner = &aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
-	}
-
-	withRestore := wantsRestoreStatus(r.Header)
-
-	for i := range result.Objects {
-		obj := &result.Objects[i]
-		resp.Contents = append(resp.Contents, objectXML{
-			Key:           obj.Key,
-			LastModified:  obj.LastModified,
-			ETag:          fmt.Sprintf("%q", obj.ETag),
-			Size:          int(obj.Size),
-			StorageClass:  storageClassOrDefault(obj.StorageClass),
-			Owner:         owner,
-			RestoreStatus: listRestoreStatus(withRestore, obj.Restore),
-		})
-	}
-
-	for _, p := range result.CommonPrefixes {
-		resp.CommonPrefixes = append(resp.CommonPrefixes, prefixXML{Prefix: p})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
 }
 
 func (h *Handler) putObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1301,6 +1215,8 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, bucket s
 // of every bucket/object (no per-account ACLs are modeled).
 const cannedOwnerID = "cloudemu00000000000000000000000000000000000000000000000000000000"
 
+const cannedOwnerName = "cloudemu"
+
 type aclOwnerXML struct {
 	ID          string `xml:"ID"`
 	DisplayName string `xml:"DisplayName"`
@@ -1328,12 +1244,12 @@ type accessControlPolicyXML struct {
 // falls through and overwrites the object or bucket, nor returns object bytes
 // instead of an ACL document.
 func writeCannedACL(w http.ResponseWriter) {
-	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
+	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName}
 	wire.WriteXML(w, http.StatusOK, accessControlPolicyXML{
 		Xmlns: xmlns,
 		Owner: owner,
 		Grants: []aclGrantXML{{
-			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 			Permission: "FULL_CONTROL",
 		}},
 	})
@@ -1875,21 +1791,6 @@ func (h *Handler) abortMultipartUpload(w http.ResponseWriter, r *http.Request, b
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// parseMaxItems reads a max-keys/max-parts/max-uploads value, falling back to
-// the S3 default page size of 1000 when it is absent, unparseable, or negative.
-func parseMaxItems(v string) int {
-	if v == "" {
-		return defaultMaxKeys
-	}
-
-	n, err := strconv.Atoi(v)
-	if err != nil || n < 0 {
-		return defaultMaxKeys
-	}
-
-	return n
-}
-
 // listParts lists the parts uploaded so far for a multipart upload, so
 // resumable-upload tooling can read back the parts it has already sent. It
 // honors max-parts and part-number-marker (parts are ordered ascending by
@@ -1904,10 +1805,18 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, bucket, key,
 	}
 
 	q := r.URL.Query()
-	maxParts := parseMaxItems(q.Get("max-parts"))
-	// part-number-marker: only parts strictly above it are listed. An absent or
-	// unparseable marker means 0 (list from the first part).
-	partNumberMarker, _ := strconv.Atoi(q.Get("part-number-marker"))
+
+	maxParts, ok := pageSize(w, q, "max-parts")
+	if !ok {
+		return
+	}
+
+	// part-number-marker: only parts strictly above it are listed. An absent
+	// marker means 0 (list from the first part).
+	partNumberMarker, _, ok := intParam(w, q, "part-number-marker")
+	if !ok {
+		return
+	}
 
 	result := listPartsResult{
 		Xmlns:            xmlns,
@@ -1962,6 +1871,17 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 	}
 
 	q := r.URL.Query()
+
+	enc, ok := encodingFor(w, q)
+	if !ok {
+		return
+	}
+
+	maxUploads, ok := pageSize(w, q, "max-uploads")
+	if !ok {
+		return
+	}
+
 	keyMarker := q.Get("key-marker")
 	uploadIDMarker := q.Get("upload-id-marker")
 	prefix := q.Get("prefix")
@@ -1976,7 +1896,7 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 		Prefix:         prefix,
 		KeyMarker:      keyMarker,
 		UploadIDMarker: uploadIDMarker,
-		MaxUploads:     parseMaxItems(q.Get("max-uploads")),
+		MaxUploads:     maxUploads,
 	}
 
 	if len(uploads) > resp.MaxUploads {
@@ -2006,6 +1926,7 @@ func (h *Handler) listMultipartUploads(w http.ResponseWriter, r *http.Request, b
 		})
 	}
 
+	enc.encodeUploads(&resp)
 	wire.WriteXML(w, http.StatusOK, resp)
 }
 
@@ -2185,146 +2106,6 @@ func (h *Handler) getBucketVersioning(w http.ResponseWriter, r *http.Request, bu
 	}
 
 	wire.WriteXML(w, http.StatusOK, versioningConfiguration{Xmlns: xmlns, Status: status})
-}
-
-// listObjectVersions handles GET /{bucket}?versions. When the driver retains
-// version history it returns the full history (versions + delete markers);
-// otherwise it falls back to listing current objects as the sole "null" version.
-// It honors max-keys, key-marker and version-id-marker: the driver returns the
-// full ordered history (keys ascending, newest version first within a key) and
-// the handler slices the requested page, echoing the markers and setting
-// IsTruncated / NextKeyMarker / NextVersionIdMarker as real S3 does.
-func (h *Handler) listObjectVersions(w http.ResponseWriter, r *http.Request, bucket string) {
-	q := r.URL.Query()
-	opts := driver.ListOptions{
-		Prefix:    q.Get("prefix"),
-		Delimiter: q.Get("delimiter"),
-	}
-
-	keyMarker := q.Get("key-marker")
-	versionIDMarker := q.Get("version-id-marker")
-
-	entries, commonPrefixes, err := h.collectObjectVersions(r.Context(), bucket, opts)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	resp := listVersionsResult{
-		Xmlns:           xmlns,
-		Name:            bucket,
-		Prefix:          opts.Prefix,
-		Delimiter:       opts.Delimiter,
-		KeyMarker:       keyMarker,
-		VersionIDMarker: versionIDMarker,
-		MaxKeys:         parseMaxItems(q.Get("max-keys")),
-	}
-
-	entries = skipToVersionMarker(entries, keyMarker, versionIDMarker)
-
-	if len(entries) > resp.MaxKeys {
-		next := entries[resp.MaxKeys]
-		resp.IsTruncated = true
-		resp.NextKeyMarker = next.Key
-		resp.NextVersionIDMarker = next.VersionID
-		entries = entries[:resp.MaxKeys]
-	}
-
-	for i := range entries {
-		v := &entries[i]
-		if v.DeleteMarker {
-			resp.DeleteMarkers = append(resp.DeleteMarkers, deleteMarkerXML{
-				Key: v.Key, VersionID: v.VersionID, IsLatest: v.IsLatest, LastModified: v.LastModified,
-			})
-			continue
-		}
-
-		resp.Versions = append(resp.Versions, objectVersionXML{
-			Key: v.Key, VersionID: v.VersionID, IsLatest: v.IsLatest, LastModified: v.LastModified,
-			ETag: fmt.Sprintf("%q", v.ETag), Size: v.Size, StorageClass: storageClassOrDefault(v.StorageClass),
-		})
-	}
-
-	// A CommonPrefix is echoed only when it is lexicographically greater than
-	// key-marker, so a resumed (truncated) listing does not re-return the same
-	// prefixes on every page. An empty key-marker keeps them all.
-	for _, p := range commonPrefixes {
-		if p <= keyMarker {
-			continue
-		}
-
-		resp.CommonPrefixes = append(resp.CommonPrefixes, prefixXML{Prefix: p})
-	}
-
-	wire.WriteXML(w, http.StatusOK, resp)
-}
-
-// collectObjectVersions returns the full ordered version history for a bucket
-// (keys ascending, newest version first within a key) and its rolled-up common
-// prefixes. It reads real history when the driver retains it, otherwise falls
-// back to listing current objects as the sole "null" version.
-func (h *Handler) collectObjectVersions(
-	ctx context.Context, bucket string, opts driver.ListOptions,
-) (entries []driver.ObjectVersion, commonPrefixes []string, err error) {
-	if h.versioned != nil {
-		result, verr := h.versioned.ListObjectVersions(ctx, bucket, opts)
-		if verr != nil {
-			return nil, nil, verr
-		}
-
-		return result.Versions, result.CommonPrefixes, nil
-	}
-
-	// Fallback: with no version history, list current objects as the "null" version.
-	result, lerr := h.bucket.ListObjects(ctx, bucket, opts)
-	if lerr != nil {
-		return nil, nil, lerr
-	}
-
-	entries = make([]driver.ObjectVersion, 0, len(result.Objects))
-
-	for i := range result.Objects {
-		obj := &result.Objects[i]
-		entries = append(entries, driver.ObjectVersion{
-			Key: obj.Key, VersionID: "null", IsLatest: true,
-			Size: obj.Size, ETag: obj.ETag, LastModified: obj.LastModified,
-			StorageClass: obj.StorageClass,
-		})
-	}
-
-	return entries, result.CommonPrefixes, nil
-}
-
-// skipToVersionMarker drops the entries that precede a key-marker/
-// version-id-marker pair so a resumed listing starts at the first not-yet-
-// returned version. With only a key-marker, listing resumes at keys strictly
-// greater than it; with both, it resumes at the entry matching the pair
-// (inclusive), which are the values S3 reports as NextKeyMarker/NextVersionIdMarker.
-func skipToVersionMarker(entries []driver.ObjectVersion, keyMarker, versionIDMarker string) []driver.ObjectVersion {
-	if keyMarker == "" {
-		return entries
-	}
-
-	for i := range entries {
-		e := &entries[i]
-		if versionIDMarker == "" {
-			if e.Key > keyMarker {
-				return entries[i:]
-			}
-
-			continue
-		}
-
-		if e.Key == keyMarker && e.VersionID == versionIDMarker {
-			return entries[i:]
-		}
-
-		if e.Key > keyMarker {
-			return entries[i:]
-		}
-	}
-
-	return nil
 }
 
 // extractSystemProps pulls the S3 system-defined object property request headers
