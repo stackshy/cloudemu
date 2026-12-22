@@ -445,13 +445,16 @@ func New(d Drivers) http.Handler {
 	// which implements it, so the assertion below always succeeds in
 	// practice; it fails fast at server construction, not at request time,
 	// if a future caller ever wires in some other iamdriver.IAM.
+	var iamHandler *iam.Handler
+
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
 		if !ok {
 			panic(fmt.Sprintf("azure: Drivers.IAM (%T) does not implement iam.Driver (role assignments)", d.IAM))
 		}
 
-		srv.Register(iam.New(drv))
+		iamHandler = iam.New(drv)
+		srv.Register(iamHandler)
 	}
 
 	// Build the per-service handlers that own resource-group-scoped resources up
@@ -1351,6 +1354,12 @@ func New(d Drivers) http.Handler {
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+
+	// Role assignments confirm their scope resource exists by reading it through
+	// the same router, so every resource type the server serves is covered.
+	if iamHandler != nil {
+		iamHandler.SetRouter(router)
+	}
 
 	return router
 }

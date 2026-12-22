@@ -76,6 +76,13 @@ func (h *Handler) createOrUpdateRoleDefinition(
 		props.Type = "CustomRole"
 	}
 
+	h.defMu.Lock()
+	defer h.defMu.Unlock()
+
+	if h.rejectTakenRoleName(w, r.Context(), id, props.RoleName) {
+		return
+	}
+
 	now := time.Now().UTC().Format(time.RFC3339)
 	props.UpdatedOn = now
 
@@ -108,33 +115,32 @@ func (h *Handler) createOrUpdateRoleDefinition(
 	// only 201 Created as success (per the Azure REST API spec for this
 	// specific endpoint, unlike e.g. managedClusters which returns 200 on
 	// update). So we always return 201 regardless of create-vs-update.
-	if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
-		Name:                id,
-		AssumeRolePolicyDoc: string(propsJSON),
-		Path:                scope,
-	}); err != nil {
-		if !cerrors.IsAlreadyExists(err) {
-			writeCErr(w, err)
-			return
-		}
-
-		if delErr := h.iam.DeleteRole(r.Context(), id); delErr != nil {
-			writeCErr(w, delErr)
-			return
-		}
-
-		if _, err := h.iam.CreateRole(r.Context(), iamdriver.RoleConfig{
-			Name:                id,
-			AssumeRolePolicyDoc: string(propsJSON),
-			Path:                scope,
-		}); err != nil {
-			writeCErr(w, err)
-			return
-		}
+	if err := h.upsertRole(r.Context(), scope, id, string(propsJSON)); err != nil {
+		writeCErr(w, err)
+		return
 	}
 
 	writeARMJSON(w, http.StatusCreated,
 		buildRoleDefinitionEnvelope(scope, id, &props))
+}
+
+// upsertRole creates the role, replacing an existing one stored under the same
+// id (see the caveat on createOrUpdateRoleDefinition).
+func (h *Handler) upsertRole(ctx context.Context, scope, id, propsJSON string) error {
+	cfg := iamdriver.RoleConfig{Name: id, AssumeRolePolicyDoc: propsJSON, Path: scope}
+
+	_, err := h.iam.CreateRole(ctx, cfg)
+	if err == nil || !cerrors.IsAlreadyExists(err) {
+		return err
+	}
+
+	if delErr := h.iam.DeleteRole(ctx, id); delErr != nil {
+		return delErr
+	}
+
+	_, err = h.iam.CreateRole(ctx, cfg)
+
+	return err
 }
 
 // priorCreatedOn returns the createdOn timestamp of an already-stored role
@@ -333,6 +339,11 @@ func (h *Handler) createRoleAssignment(
 
 	if props.Scope == "" {
 		props.Scope = scope
+	}
+
+	if identity, group, missing := h.scopeResourceMissing(r, scope); missing {
+		writeARMError(w, http.StatusNotFound, "ResourceNotFound", scopeNotFoundMessage(identity, group))
+		return
 	}
 
 	// Referential integrity: the roleDefinitionId must resolve to an existing
@@ -690,4 +701,51 @@ func writeCErr(w http.ResponseWriter, err error) {
 	default:
 		writeARMError(w, http.StatusInternalServerError, "InternalError", cerrors.Message(err))
 	}
+}
+
+// rejectTakenRoleName answers 409 RoleDefinitionWithSameNameExists and returns
+// true when roleName belongs to a different role definition.
+func (h *Handler) rejectTakenRoleName(w http.ResponseWriter, ctx context.Context, id, roleName string) bool {
+	if !h.roleNameTaken(ctx, id, roleName) {
+		return false
+	}
+
+	writeARMError(w, http.StatusConflict, "RoleDefinitionWithSameNameExists",
+		"A custom role with the same name already exists in the tenant: "+roleName)
+
+	return true
+}
+
+// roleNameTaken reports whether another role definition (a built-in, or a
+// custom role under a different id) already carries roleName. Real Azure keeps
+// role names unique across the tenant, compared case-insensitively; a role
+// updated under its own id may keep its name.
+func (h *Handler) roleNameTaken(ctx context.Context, id, roleName string) bool {
+	if roleName == "" {
+		return false
+	}
+
+	for bid := range h.builtins {
+		props := h.builtins[bid]
+		if strings.EqualFold(props.RoleName, roleName) {
+			return true
+		}
+	}
+
+	roles, err := h.iam.ListRoles(ctx)
+	if err != nil {
+		return false
+	}
+
+	for i := range roles {
+		if roles[i].Name == id {
+			continue
+		}
+
+		if props, perr := decodeRoleProperties(roles[i].AssumeRolePolicyDoc); perr == nil && strings.EqualFold(props.RoleName, roleName) {
+			return true
+		}
+	}
+
+	return false
 }
