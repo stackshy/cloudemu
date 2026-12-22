@@ -210,6 +210,48 @@ func TestMuxSharedAPIIDPrefersDefaultRegion(t *testing.T) {
 	assertRegion(base.Region)
 }
 
+// TestMuxExecuteAPIFallbacks proves the lookup of an API's region applies only
+// to an unsigned call for a known id: an unknown id goes to the default region,
+// and a signed call stays in its scope's region.
+func TestMuxExecuteAPIFallbacks(t *testing.T) {
+	base := cloudemu.NewAWS()
+	mux := awsserver.NewRegionMux(base.Region,
+		awsserver.RegionEntry{Server: regionHandler(base.Region), Provider: base},
+		func(region string) awsserver.RegionEntry {
+			p := awsprovider.NewRegional(base.Globals(), config.WithRegion(region))
+
+			return awsserver.RegionEntry{Server: regionHandler(region), Provider: p}
+		},
+	)
+
+	api, err := mux.GetOrCreate(regionWest).APIGatewayV2.CreateAPI(t.Context(),
+		&apigwv2driver.CreateAPIInput{Name: "a", ProtocolType: "HTTP"})
+	if err != nil {
+		t.Fatalf("CreateAPI: %v", err)
+	}
+
+	cases := []struct {
+		name, apiID string
+		req         *http.Request
+		want        string
+	}{
+		{"unsigned, known id", api.APIID, httptest.NewRequest(http.MethodGet, "/", nil), regionWest},
+		{"unsigned, unknown id", "missing", httptest.NewRequest(http.MethodGet, "/", nil), regionEast},
+		{"signed for another region", api.APIID, signedFor(regionEast), regionEast},
+	}
+
+	for _, tc := range cases {
+		tc.req.Host = tc.apiID + ".execute-api.localhost"
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, tc.req)
+
+		if rec.Body.String() != tc.want {
+			t.Errorf("%s: routed to %q, want %q", tc.name, rec.Body.String(), tc.want)
+		}
+	}
+}
+
 // TestMuxRegistryHostRouting proves an unsigned request to an ECR registry
 // Host (docker push/pull) routes to the Host's region, that a SigV4 scope
 // still wins over the Host, and that any other Host keeps the default region.
