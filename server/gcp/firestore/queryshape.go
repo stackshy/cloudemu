@@ -26,16 +26,24 @@ type sortKey struct {
 // shapeResults applies the non-WHERE parts of a StructuredQuery to the matched
 // documents in order: ORDER BY, startAt/endAt cursors, offset, limit, then the
 // select projection.
-func shapeResults(items []map[string]any, q *structuredQuery) []map[string]any {
-	orderBy := effectiveOrderBy(q)
-	keys := effectiveSortKeys(orderBy)
+func shapeResults(items []map[string]any, q *structuredQuery, lookup docLookup) []map[string]any {
+	order := effectiveOrdering(q)
+	keys := effectiveSortKeys(order.clauses)
 
-	items = filterOrderByPresent(items, orderBy)
+	// Only an ordering the client asked for excludes documents lacking a field;
+	// an inequality filter already requires its own.
+	items = filterOrderByPresent(items, q.OrderBy)
 
 	applyOrderBy(items, keys)
 
-	items = applyCursor(items, keys, q.StartAt, true)
-	items = applyCursor(items, keys, q.EndAt, false)
+	if c := q.StartAt; c != nil {
+		items = applyCursor(items, keys, resolveCursor(c, &order, keys, lookup), c.Before, true)
+	}
+
+	if c := q.EndAt; c != nil {
+		items = applyCursor(items, keys, resolveCursor(c, &order, keys, lookup), c.Before, false)
+	}
+
 	items = applyOffsetLimit(items, q.Offset, q.Limit)
 
 	return applySelect(items, q.Select)
@@ -155,54 +163,6 @@ func compareByKeys(a, b map[string]any, keys []sortKey) int {
 		}
 
 		if k.desc {
-			c = -c
-		}
-
-		if c != 0 {
-			return c
-		}
-	}
-
-	return 0
-}
-
-// applyCursor keeps the documents on the requested side of a startAt/endAt
-// boundary. isStart distinguishes startAt (lower bound) from endAt (upper).
-func applyCursor(items []map[string]any, keys []sortKey, cur *queryCursor, isStart bool) []map[string]any {
-	if cur == nil {
-		return items
-	}
-
-	vals := make([]any, len(cur.Values))
-	for i, v := range cur.Values {
-		vals[i] = firestoreValueToGo(v)
-	}
-
-	out := make([]map[string]any, 0, len(items))
-
-	for _, item := range items {
-		if cursorKeeps(compareToCursor(item, keys, vals), cur.Before, isStart) {
-			out = append(out, item)
-		}
-	}
-
-	return out
-}
-
-// compareToCursor compares a document's sort tuple against the cursor values,
-// over as many positions as the cursor supplies.
-func compareToCursor(item map[string]any, keys []sortKey, vals []any) int {
-	n := min(len(keys), len(vals))
-
-	for i := range n {
-		var c int
-		if keys[i].path == fieldName {
-			c = compareNames(itemName(item), cursorName(item, vals[i]))
-		} else {
-			c = dbdriver.CompareValues(resolveField(item, keys[i].path), vals[i])
-		}
-
-		if keys[i].desc {
 			c = -c
 		}
 

@@ -91,7 +91,7 @@ func validateQuery(q *structuredQuery) *apiError {
 		return invalidArgument("limit and offset must not be negative")
 	}
 
-	maxValues := len(effectiveSortKeys(effectiveOrderBy(q)))
+	maxValues := len(effectiveSortKeys(effectiveOrdering(q).clauses))
 	for _, c := range []*queryCursor{q.StartAt, q.EndAt} {
 		if c != nil && len(c.Values) > maxValues {
 			return invalidArgument("Cursor has too many values.")
@@ -184,7 +184,8 @@ func validateNameRefs(q *structuredQuery, scope firestorePath) *apiError {
 
 // cursorRefs returns the references the cursors give for __name__.
 func cursorRefs(q *structuredQuery) []string {
-	keys := effectiveSortKeys(effectiveOrderBy(q))
+	order := effectiveOrdering(q)
+	keys := effectiveSortKeys(order.clauses)
 
 	var out []string
 
@@ -193,8 +194,9 @@ func cursorRefs(q *structuredQuery) []string {
 			continue
 		}
 
-		for i := range min(len(keys), len(c.Values)) {
-			if ref := c.Values[i].ReferenceValue; keys[i].path == fieldName && ref != nil {
+		for i := range c.Values {
+			pos := order.position(i, len(c.Values))
+			if ref := c.Values[i].ReferenceValue; pos < len(keys) && keys[pos].path == fieldName && ref != nil {
 				out = append(out, *ref)
 			}
 		}
@@ -203,22 +205,25 @@ func cursorRefs(q *structuredQuery) []string {
 	return out
 }
 
-// effectiveOrderBy is the explicit orderBy followed by the inequality filter
-// fields it lacks, in field-name order and the last explicit direction, ahead
-// of any explicit __name__.
-func effectiveOrderBy(q *structuredQuery) []orderByClause {
+// ordering is the orderBy a query is really sorted by: the client's clauses with
+// the inequality filter fields they lack inserted at insertAt.
+type ordering struct {
+	clauses  []orderByClause
+	explicit int // number of clauses the client sent
+	insertAt int
+	inserted int
+}
+
+// effectiveOrdering adds the inequality filter fields the orderBy lacks, in
+// field-name order and the last explicit direction, ahead of any explicit
+// __name__ (nothing after a unique key could affect the order).
+func effectiveOrdering(q *structuredQuery) ordering {
 	var s filterSummary
 
 	summarize(q.Where, &s)
 
-	// Under an OR a matching document need not carry every filtered field, so
-	// no field ordering is implied there.
-	if s.hasOr {
-		return q.OrderBy
-	}
-
 	seen := map[string]bool{fieldName: true}
-	head, tail := q.OrderBy, []orderByClause(nil)
+	at := len(q.OrderBy)
 
 	var dir direction
 
@@ -227,7 +232,7 @@ func effectiveOrderBy(q *structuredQuery) []orderByClause {
 		dir = o.Direction
 
 		if o.Field.FieldPath == fieldName {
-			head, tail = q.OrderBy[:i], q.OrderBy[i:]
+			at = i
 		}
 	}
 
@@ -243,12 +248,17 @@ func effectiveOrderBy(q *structuredQuery) []orderByClause {
 
 	sort.Strings(paths)
 
-	out := slices.Clone(head)
+	clauses := slices.Clone(q.OrderBy[:at])
 	for _, p := range paths {
-		out = append(out, orderByClause{Field: fieldRef{FieldPath: p}, Direction: dir})
+		clauses = append(clauses, orderByClause{Field: fieldRef{FieldPath: p}, Direction: dir})
 	}
 
-	return append(out, tail...)
+	return ordering{
+		clauses:  append(clauses, q.OrderBy[at:]...),
+		explicit: len(q.OrderBy),
+		insertAt: at,
+		inserted: len(paths),
+	}
 }
 
 func isInequality(op fieldOp) bool {
