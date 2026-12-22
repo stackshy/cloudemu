@@ -181,3 +181,40 @@ func TestListObjectVersionsPrefixesAndErrors(t *testing.T) {
 	_, err = m.ListObjectVersions(ctx, "b", driver.ListOptions{VersionIDMarker: "1"})
 	assertError(t, err, true)
 }
+
+// Resuming after a deleted "null" version continues from its place in the
+// version order, and only issued version IDs are accepted as markers.
+func TestListObjectVersionsDeletedAndUnknownMarkers(t *testing.T) {
+	m := newListingMock(t)
+	ctx := context.Background()
+
+	for _, enabled := range []bool{true, false, true} {
+		requireNoError(t, m.SetBucketVersioning(ctx, "b", enabled))
+		requireNoError(t, m.PutObject(ctx, "b", "k", []byte("x"), "text/plain", nil))
+	}
+
+	opts := driver.ListOptions{MaxKeys: 2}
+	first, err := m.ListObjectVersions(ctx, "b", opts)
+	requireNoError(t, err)
+	assertEqual(t, nullVersionID, first.NextVersionIDMarker)
+
+	all, err := m.ListObjectVersions(ctx, "b", driver.ListOptions{})
+	requireNoError(t, err)
+
+	want := []string{"k@" + all.Versions[2].VersionID}
+
+	_, _, err = m.DeleteObjectVersion(ctx, "b", "k", nullVersionID)
+	requireNoError(t, err)
+
+	opts.KeyMarker, opts.VersionIDMarker = first.NextKeyMarker, first.NextVersionIDMarker
+	next, err := m.ListObjectVersions(ctx, "b", opts)
+	requireNoError(t, err)
+
+	if got := versionItems(next); !slices.Equal(got, want) {
+		t.Errorf("after deleted null = %v, want %v", got, want)
+	}
+
+	opts.VersionIDMarker = "garbage"
+	_, err = m.ListObjectVersions(ctx, "b", opts)
+	assertError(t, err, true)
+}

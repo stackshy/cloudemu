@@ -197,7 +197,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 
 	result := listAllMyBucketsResult{
 		Xmlns: xmlns,
-		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+		Owner: aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 	}
 	for _, b := range buckets {
 		result.Buckets = append(result.Buckets, bucketXML{
@@ -1215,6 +1215,8 @@ func (h *Handler) deleteObjects(w http.ResponseWriter, r *http.Request, bucket s
 // of every bucket/object (no per-account ACLs are modeled).
 const cannedOwnerID = "cloudemu00000000000000000000000000000000000000000000000000000000"
 
+const cannedOwnerName = "cloudemu"
+
 type aclOwnerXML struct {
 	ID          string `xml:"ID"`
 	DisplayName string `xml:"DisplayName"`
@@ -1242,12 +1244,12 @@ type accessControlPolicyXML struct {
 // falls through and overwrites the object or bucket, nor returns object bytes
 // instead of an ACL document.
 func writeCannedACL(w http.ResponseWriter) {
-	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
+	owner := aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName}
 	wire.WriteXML(w, http.StatusOK, accessControlPolicyXML{
 		Xmlns: xmlns,
 		Owner: owner,
 		Grants: []aclGrantXML{{
-			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: "cloudemu"},
+			Grantee:    aclGranteeXML{ID: cannedOwnerID, DisplayName: cannedOwnerName},
 			Permission: "FULL_CONTROL",
 		}},
 	})
@@ -1803,6 +1805,7 @@ func (h *Handler) listParts(w http.ResponseWriter, r *http.Request, bucket, key,
 	}
 
 	q := r.URL.Query()
+
 	maxParts, ok := pageSize(w, q, "max-parts")
 	if !ok {
 		return

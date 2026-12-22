@@ -203,3 +203,12 @@ func TestSDKListEncodingTypeURL(t *testing.T) {
 		t.Errorf("encoded = %v, want %v", got, want)
 	}
 }
+
+func TestSDKListObjectVersionsUnknownMarker(t *testing.T) {
+	client, bucket := newPagingBucket(t, "a")
+
+	_, err := client.ListObjectVersions(context.Background(), &awss3.ListObjectVersionsInput{
+		Bucket: &bucket, KeyMarker: aws.String("a"), VersionIdMarker: aws.String("garbage"),
+	})
+	assertInvalidArgument(t, err)
+}

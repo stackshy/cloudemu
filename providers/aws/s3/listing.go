@@ -14,12 +14,17 @@ import (
 
 // continuationPrefix tags a decoded continuation token, so that an arbitrary
 // base64 string is not mistaken for one of ours.
-const continuationPrefix = "after:"
+const (
+	continuationPrefix = "after:"
+	dimBucketName      = "BucketName"
+)
 
 // ListObjects returns one page of the bucket's keys and rolled-up common
 // prefixes, in lexicographic order. The listing starts strictly after
 // opts.StartAfter (the v1 marker and the v2 start-after), or after the position
 // held by opts.PageToken, which takes precedence.
+//
+//nolint:gocritic // opts is passed by value to satisfy driver.Bucket.
 func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -40,16 +45,16 @@ func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOpt
 	allKeys := bkt.objects.Keys()
 	slices.Sort(allKeys)
 
-	dims := map[string]string{"BucketName": bucket}
+	dims := map[string]string{dimBucketName: bucket}
 	m.emitMetric("AllRequests", 1, "Count", dims)
 	m.emitMetric("ListRequests", 1, "Count", dims)
 
-	return listPage(bkt, allKeys, opts, after, m.opts.Clock.Now()), nil
+	return listPage(bkt, allKeys, &opts, after, m.opts.Clock.Now()), nil
 }
 
 // pageLimit is the most items one page may hold. S3 never returns more than
 // 1000, whatever max-keys asks for.
-func pageLimit(opts driver.ListOptions) int {
+func pageLimit(opts *driver.ListOptions) int {
 	if opts.MaxKeys > s3DefaultMaxKeys || (opts.MaxKeys <= 0 && !opts.MaxKeysSet) {
 		return s3DefaultMaxKeys
 	}
@@ -58,7 +63,7 @@ func pageLimit(opts driver.ListOptions) int {
 }
 
 // rollUp returns the common prefix that key belongs to under the delimiter.
-func rollUp(key string, opts driver.ListOptions) (string, bool) {
+func rollUp(key string, opts *driver.ListOptions) (string, bool) {
 	if opts.Delimiter == "" {
 		return "", false
 	}
@@ -74,7 +79,7 @@ func rollUp(key string, opts driver.ListOptions) (string, bool) {
 // listPage fills one page from the sorted keys. Keys and common prefixes count
 // jointly toward the limit, and a common prefix is listed only when it sorts
 // after the resume position. A limit of zero is an empty, complete page.
-func listPage(bkt *bucketMeta, keys []string, opts driver.ListOptions, after string, now time.Time) *driver.ListResult {
+func listPage(bkt *bucketMeta, keys []string, opts *driver.ListOptions, after string, now time.Time) *driver.ListResult {
 	res := &driver.ListResult{Objects: []driver.ObjectInfo{}, CommonPrefixes: []string{}}
 	limit := pageLimit(opts)
 	last, lastPrefix := "", ""
@@ -84,7 +89,7 @@ func listPage(bkt *bucketMeta, keys []string, opts driver.ListOptions, after str
 			break
 		}
 
-		if !strings.HasPrefix(k, opts.Prefix) || k <= after {
+		if !inRange(k, opts.Prefix, after) {
 			continue
 		}
 
@@ -119,6 +124,12 @@ func listPage(bkt *bucketMeta, keys []string, opts driver.ListOptions, after str
 	return res
 }
 
+// inRange reports whether key matches the prefix and sorts after the resume
+// position.
+func inRange(key, prefix, after string) bool {
+	return key > after && strings.HasPrefix(key, prefix)
+}
+
 func listedObject(obj *s3Object, now time.Time) driver.ObjectInfo {
 	info := driver.ObjectInfo{
 		Key: obj.Key, Size: obj.Size, ContentType: obj.ContentType,
@@ -148,6 +159,8 @@ func decodeContinuation(token string) (string, error) {
 // newest version first within a key, resuming after opts.KeyMarker and
 // opts.VersionIDMarker. Versions, delete markers and common prefixes count
 // jointly toward MaxKeys.
+//
+//nolint:gocritic // opts is passed by value to satisfy driver.VersionedBucket.
 func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.ListOptions) (*driver.VersionListResult, error) {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -161,7 +174,11 @@ func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.
 	bkt.versionsMu.Lock()
 	defer bkt.versionsMu.Unlock()
 
-	page := versionPage{opts: opts, limit: pageLimit(opts), result: &driver.VersionListResult{}}
+	if !bkt.issuedVersionID(opts.KeyMarker, opts.VersionIDMarker) {
+		return nil, cerrors.New(cerrors.InvalidArgument, "Invalid version id specified")
+	}
+
+	page := versionPage{opts: &opts, limit: pageLimit(&opts), result: &driver.VersionListResult{}}
 
 	for _, k := range versionedKeys(bkt) {
 		if page.limit == 0 || page.result.IsTruncated {
@@ -189,7 +206,7 @@ func versionedKeys(bkt *bucketMeta) []string {
 
 // versionPage accumulates one ListObjectVersions page.
 type versionPage struct {
-	opts       driver.ListOptions
+	opts       *driver.ListOptions
 	limit      int
 	count      int
 	lastPrefix string
@@ -204,21 +221,20 @@ func (p *versionPage) addKey(bkt *bucketMeta, key string) {
 	}
 
 	if prefix, grouped := rollUp(key, p.opts); grouped {
-		if prefix != p.lastPrefix && prefix > p.opts.KeyMarker && p.take(prefix, "") {
-			p.lastPrefix = prefix
-			p.result.CommonPrefixes = append(p.result.CommonPrefixes, prefix)
-		}
-
+		p.addPrefix(prefix)
 		return
 	}
 
-	if key < p.opts.KeyMarker || (key == p.opts.KeyMarker && p.opts.VersionIDMarker == "") {
+	if p.passed(key) {
 		return
 	}
 
-	versions := keyVersions(bkt, key)
+	var versions []driver.ObjectVersion
+
 	if key == p.opts.KeyMarker {
-		versions = versionsAfter(versions, p.opts.VersionIDMarker)
+		versions = versionsAfter(bkt, key, p.opts.VersionIDMarker)
+	} else {
+		versions = keyVersions(bkt, key)
 	}
 
 	for i := range versions {
@@ -228,6 +244,18 @@ func (p *versionPage) addKey(bkt *bucketMeta, key string) {
 
 		p.result.Versions = append(p.result.Versions, versions[i])
 	}
+}
+
+func (p *versionPage) addPrefix(prefix string) {
+	if prefix != p.lastPrefix && prefix > p.opts.KeyMarker && p.take(prefix, "") {
+		p.lastPrefix = prefix
+		p.result.CommonPrefixes = append(p.result.CommonPrefixes, prefix)
+	}
+}
+
+// passed reports whether the markers put every version of key behind us.
+func (p *versionPage) passed(key string) bool {
+	return key < p.opts.KeyMarker || (key == p.opts.KeyMarker && p.opts.VersionIDMarker == "")
 }
 
 // take reserves room for one more item, marking the page truncated when full.
@@ -279,22 +307,44 @@ func keyVersions(bkt *bucketMeta, key string) []driver.ObjectVersion {
 	return versions
 }
 
-// versionsAfter drops the versions up to and including the marker. The marker
-// version may have been deleted since the previous page (emptying a bucket does
-// exactly that); version IDs ascend with age, so the older ones are those that
-// sort below it.
-func versionsAfter(versions []driver.ObjectVersion, marker string) []driver.ObjectVersion {
+// issuedVersionID reports whether versionID is one S3 would accept as key's
+// version-id-marker: none, "null", a retained version or a deleted one.
+// Callers hold versionsMu.
+func (b *bucketMeta) issuedVersionID(key, versionID string) bool {
+	if versionID == "" || versionID == nullVersionID || findVersion(b, key, versionID) != nil {
+		return true
+	}
+
+	_, removed := b.removed[key][versionID]
+
+	return removed
+}
+
+// versionsAfter lists the versions of key that are older than the marker, newest
+// first. The marker version may have been deleted since the previous page
+// (emptying a bucket does exactly that), so its remembered place in the chain is
+// used. A "null" marker the key never had lists every version.
+func versionsAfter(bkt *bucketMeta, key, marker string) []driver.ObjectVersion {
+	versions := keyVersions(bkt, key)
+
 	for i := range versions {
 		if versions[i].VersionID == marker {
 			return versions[i+1:]
 		}
 	}
 
-	if marker == nullVersionID {
+	seq, removed := bkt.removed[key][marker]
+	if !removed {
 		return versions
 	}
 
-	return slices.DeleteFunc(versions, func(v driver.ObjectVersion) bool {
-		return v.VersionID != nullVersionID && v.VersionID >= marker
-	})
+	older := 0
+
+	for _, v := range bkt.versions[key] {
+		if v.seq < seq {
+			older++
+		}
+	}
+
+	return versions[len(versions)-older:]
 }

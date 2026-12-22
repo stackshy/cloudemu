@@ -128,6 +128,8 @@ type s3Version struct {
 	lock objectLock
 	// restore is the version's RestoreObject state.
 	restore restoreState
+	// seq is the version's place in the bucket's write order.
+	seq uint64
 }
 
 type multipartUpload struct {
@@ -165,6 +167,11 @@ type bucketMeta struct {
 	versionStatus string
 	versionsMu    sync.Mutex
 	versions      map[string][]*s3Version
+	// removed keeps the seq of each permanently deleted version ID, so a listing
+	// can resume after it. versionSeq is the last seq handed out. Both are
+	// guarded by versionsMu.
+	removed       map[string]map[string]uint64
+	versionSeq    uint64
 	policy        *driver.BucketPolicy
 	corsConfig    *driver.CORSConfig
 	encryption    *driver.EncryptionConfig
@@ -725,19 +732,43 @@ func (b *bucketMeta) appendVersion(key string, v *s3Version) {
 	if b.versions == nil {
 		b.versions = make(map[string][]*s3Version)
 	}
+
+	b.number(v)
 	b.versions[key] = append(b.versions[key], v)
+}
+
+// number gives v the next place in the bucket's write order.
+func (b *bucketMeta) number(v *s3Version) {
+	b.versionSeq++
+	v.seq = b.versionSeq
+}
+
+// forget records a permanently deleted version's place in the write order.
+func (b *bucketMeta) forget(key string, v *s3Version) {
+	if b.removed == nil {
+		b.removed = make(map[string]map[string]uint64)
+	}
+
+	if b.removed[key] == nil {
+		b.removed[key] = make(map[string]uint64)
+	}
+
+	b.removed[key][v.versionID] = v.seq
 }
 
 func (b *bucketMeta) replaceNullVersion(key string, v *s3Version) {
 	if b.versions == nil {
 		b.versions = make(map[string][]*s3Version)
 	}
+
 	kept := make([]*s3Version, 0, len(b.versions[key])+1)
 	for _, ex := range b.versions[key] {
 		if ex.versionID != nullVersionID {
 			kept = append(kept, ex)
 		}
 	}
+
+	b.number(v)
 	b.versions[key] = append(kept, v)
 }
 
@@ -1816,6 +1847,7 @@ func (m *Mock) deleteObjectVersion(
 		return "", false, objectLockDeniedError()
 	}
 
+	bkt.forget(key, removed)
 	bkt.versions[key] = append(chain[:idx], chain[idx+1:]...)
 	if len(bkt.versions[key]) == 0 {
 		delete(bkt.versions, key)

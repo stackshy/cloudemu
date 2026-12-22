@@ -242,10 +242,10 @@ func lastListed(result *driver.ListResult) string {
 func listContents(objects []driver.ObjectInfo, withOwner, withRestore bool) []objectXML {
 	var owner *aclOwnerXML
 	if withOwner {
-		owner = &aclOwnerXML{ID: cannedOwnerID, DisplayName: "cloudemu"}
+		owner = &aclOwnerXML{ID: cannedOwnerID, DisplayName: cannedOwnerName}
 	}
 
-	var contents []objectXML
+	contents := make([]objectXML, 0, len(objects))
 
 	for i := range objects {
 		obj := &objects[i]
@@ -264,7 +264,7 @@ func listContents(objects []driver.ObjectInfo, withOwner, withRestore bool) []ob
 }
 
 func prefixList(prefixes []string) []prefixXML {
-	var out []prefixXML
+	out := make([]prefixXML, 0, len(prefixes))
 	for _, p := range prefixes {
 		out = append(out, prefixXML{Prefix: p})
 	}
@@ -284,7 +284,7 @@ func (h *Handler) listObjectVersions(w http.ResponseWriter, r *http.Request, buc
 	opts.KeyMarker = q.Get("key-marker")
 	opts.VersionIDMarker = q.Get("version-id-marker")
 
-	result, err := h.collectObjectVersions(r.Context(), bucket, opts)
+	result, err := h.collectObjectVersions(r.Context(), bucket, &opts)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -330,15 +330,15 @@ func addVersions(resp *listVersionsResult, versions []driver.ObjectVersion) {
 // collectObjectVersions returns one page of version history. A driver that
 // retains no history lists its current objects as the sole "null" version.
 func (h *Handler) collectObjectVersions(
-	ctx context.Context, bucket string, opts driver.ListOptions,
+	ctx context.Context, bucket string, opts *driver.ListOptions,
 ) (*driver.VersionListResult, error) {
 	if h.versioned != nil {
-		return h.versioned.ListObjectVersions(ctx, bucket, opts)
+		return h.versioned.ListObjectVersions(ctx, bucket, *opts)
 	}
 
 	opts.StartAfter = opts.KeyMarker
 
-	result, err := h.bucket.ListObjects(ctx, bucket, opts)
+	result, err := h.bucket.ListObjects(ctx, bucket, *opts)
 	if err != nil {
 		return nil, err
 	}
