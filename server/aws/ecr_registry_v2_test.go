@@ -478,6 +478,12 @@ func TestRegistryV2PresignedBlobUnderEnforceAuth(t *testing.T) {
 		t.Fatalf("PutBlob: %v", err)
 	}
 
+	if _, err := cloud.ECR.PutImage(ctx, &crdriver.ImageManifest{
+		Repository: "authapp", Tag: "v1", Manifest: `{"schemaVersion":2,"layers":[{"digest":"` + digest + `"}]}`,
+	}); err != nil {
+		t.Fatalf("PutImage: %v", err)
+	}
+
 	sdkCfg := func(creds aws.Credentials) aws.Config {
 		cfg, err := awsconfig.LoadDefaultConfig(ctx,
 			awsconfig.WithRegion(regionEast),

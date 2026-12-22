@@ -526,7 +526,7 @@ func (h *Handler) getDownloadURLForLayer(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	path, query, err := mgr.PresignBlobDownload(r.Context(), req.RegistryID, req.RepositoryName, req.LayerDigest)
+	path, query, err := mgr.PresignLayerDownload(r.Context(), req.RegistryID, req.RepositoryName, req.LayerDigest)
 	if err != nil {
 		writeErr(w, err)
 		return

@@ -7,6 +7,7 @@ import (
 	"encoding/xml"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -104,4 +105,25 @@ func WriteJSONErrorFields(w http.ResponseWriter, status int, errType, msg string
 	}
 
 	json.NewEncoder(w).Encode(body) //nolint:errcheck // best-effort response
+}
+
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+// RequestScheme is the scheme the client used. Behind a proxy that terminates
+// TLS the request reaches the emulator over plain HTTP, so the proxy's first
+// X-Forwarded-Proto value wins when it names http or https.
+func RequestScheme(r *http.Request) string {
+	forwarded, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	if proto := strings.ToLower(strings.TrimSpace(forwarded)); proto == schemeHTTP || proto == schemeHTTPS {
+		return proto
+	}
+
+	if r.TLS != nil {
+		return schemeHTTPS
+	}
+
+	return schemeHTTP
 }

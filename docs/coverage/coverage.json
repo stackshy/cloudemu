@@ -906,6 +906,153 @@
         "name": "UpdateStage"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "DomainNames",
+        "doc": "DomainNames is the custom domain name and API mapping sub-API.",
+        "operations": [
+          {
+            "name": "CreateAPIMapping"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteAPIMapping"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "GetAPIMapping"
+          },
+          {
+            "name": "GetAPIMappings"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "GetDomainNames"
+          },
+          {
+            "name": "UpdateAPIMapping"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
+      {
+        "name": "DomainResolver",
+        "doc": "DomainResolver maps a request Host and path to the API stage a custom domain",
+        "operations": [
+          {
+            "name": "HasDomain",
+            "doc": "HasDomain reports whether host is a registered custom domain."
+          },
+          {
+            "name": "ResolveDomain"
+          }
+        ]
+      },
+      {
+        "name": "ImportExport",
+        "doc": "ImportExport is the OpenAPI import and export sub-API for HTTP APIs.",
+        "operations": [
+          {
+            "name": "ExportAPI"
+          },
+          {
+            "name": "ImportAPI"
+          },
+          {
+            "name": "ReimportAPI"
+          }
+        ]
+      },
+      {
+        "name": "Models",
+        "doc": "Models is the model sub-API.",
+        "operations": [
+          {
+            "name": "CreateModel"
+          },
+          {
+            "name": "DeleteModel"
+          },
+          {
+            "name": "GetModel"
+          },
+          {
+            "name": "GetModelTemplate"
+          },
+          {
+            "name": "GetModels"
+          },
+          {
+            "name": "UpdateModel"
+          }
+        ]
+      },
+      {
+        "name": "Responses",
+        "doc": "Responses is the route response and integration response sub-API.",
+        "operations": [
+          {
+            "name": "CreateIntegrationResponse"
+          },
+          {
+            "name": "CreateRouteResponse"
+          },
+          {
+            "name": "DeleteIntegrationResponse"
+          },
+          {
+            "name": "DeleteRouteResponse"
+          },
+          {
+            "name": "GetIntegrationResponse"
+          },
+          {
+            "name": "GetIntegrationResponses"
+          },
+          {
+            "name": "GetRouteResponse"
+          },
+          {
+            "name": "GetRouteResponses"
+          },
+          {
+            "name": "UpdateIntegrationResponse"
+          },
+          {
+            "name": "UpdateRouteResponse"
+          }
+        ]
+      },
+      {
+        "name": "VpcLinks",
+        "doc": "VpcLinks is the VPC link sub-API of API Gateway v2.",
+        "operations": [
+          {
+            "name": "CreateVpcLink"
+          },
+          {
+            "name": "DeleteVpcLink"
+          },
+          {
+            "name": "GetVpcLink"
+          },
+          {
+            "name": "GetVpcLinks"
+          },
+          {
+            "name": "UpdateVpcLink"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "APIGatewayV2"
     }
