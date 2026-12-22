@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -67,27 +67,17 @@ func isGCFinalizer(f string) bool {
 // orphanDependentsLocked removes every reference to owner, so the cascade that
 // follows the owner's deletion leaves its dependents. Callers hold s.mu.
 func (s *ClusterState) orphanDependentsLocked(owner types.UID) {
-	without := func(refs []metav1.OwnerReference) []metav1.OwnerReference {
-		return slices.DeleteFunc(slices.Clone(refs), func(ref metav1.OwnerReference) bool { return ref.UID == owner })
-	}
-
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			if ownedBy(obj.GetOwnerReferences(), owner) {
-				obj.SetOwnerReferences(without(obj.GetOwnerReferences()))
-				s.stampRegistryRVLocked(obj)
-				st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-			}
+	for _, n := range s.objectsLocked() {
+		if ownedBy(n.obj.GetOwnerReferences(), owner) {
+			dropOwner(&n, owner)
 		}
 	}
+}
 
-	for _, key := range s.sortedPodKeysLocked() {
-		if pod := s.pods[key]; ownedBy(pod.OwnerReferences, owner) {
-			pod.OwnerReferences = without(pod.OwnerReferences)
-			pod.ResourceVersion = s.nextClusterRVLocked()
-			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
-		}
-	}
+func dropOwner(n *gcNode, owner types.UID) {
+	n.obj.SetOwnerReferences(slices.DeleteFunc(slices.Clone(n.obj.GetOwnerReferences()),
+		func(ref metav1.OwnerReference) bool { return ref.UID == owner }))
+	n.modified()
 }
 
 // hasDependentsLocked reports whether anything references owner; with
@@ -102,46 +92,19 @@ func (s *ClusterState) hasDependentsLocked(owner types.UID, blockingOnly bool) b
 	match := func(ref metav1.OwnerReference) bool {
 		return ref.UID == owner && (!blockingOnly || ref.BlockOwnerDeletion != nil && *ref.BlockOwnerDeletion)
 	}
+
 	// A dependent that also owns the owner, directly or not, cannot hold it up:
 	// each would wait for the other for ever.
-	holds := func(obj metav1.Object) bool {
-		return !cycle[obj.GetUID()] && slices.ContainsFunc(obj.GetOwnerReferences(), match)
-	}
-
-	return s.anyDependentLocked(holds)
-}
-
-// anyDependentLocked reports whether a registry object or Pod satisfies match.
-func (s *ClusterState) anyDependentLocked(match func(metav1.Object) bool) bool {
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			if match(obj) {
-				return true
-			}
-		}
-	}
-
-	for _, pod := range s.pods {
-		if match(pod) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(s.objectsLocked(), func(n gcNode) bool {
+		return !cycle[n.obj.GetUID()] && slices.ContainsFunc(n.obj.GetOwnerReferences(), match)
+	})
 }
 
 // ancestorsLocked returns start and everything that owns it, transitively.
 func (s *ClusterState) ancestorsLocked(start types.UID) map[types.UID]bool {
 	refs := map[types.UID][]metav1.OwnerReference{}
-
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			refs[obj.GetUID()] = obj.GetOwnerReferences()
-		}
-	}
-
-	for _, pod := range s.pods {
-		refs[pod.UID] = pod.OwnerReferences
+	for _, n := range s.objectsLocked() {
+		refs[n.obj.GetUID()] = n.obj.GetOwnerReferences()
 	}
 
 	seen := map[types.UID]bool{start: true}
@@ -159,40 +122,69 @@ func (s *ClusterState) ancestorsLocked(start types.UID) map[types.UID]bool {
 	return seen
 }
 
-// deleteDependentsLocked starts deleting owner's dependents, Pods first. One
-// with dependents of its own is deleted in the foreground too. It reports
-// whether it started any. Callers hold s.mu.
+// deleteDependentsLocked starts deleting owner's dependents. One with another
+// owner that is staying only lets go of this one, and one with dependents of
+// its own is deleted in the foreground too. It reports whether it changed
+// anything. Callers hold s.mu.
 func (s *ClusterState) deleteDependentsLocked(owner types.UID) bool {
-	started := false
+	nodes := s.objectsLocked()
+	idx := s.ownerIndexLocked(nodes, nil)
 
-	for _, key := range s.sortedPodKeysLocked() {
-		if pod, ok := s.pods[key]; ok && pod.DeletionTimestamp == nil && ownedBy(pod.OwnerReferences, owner) {
-			s.deletePodLocked(pod)
-
-			started = true
+	for _, n := range nodes {
+		if waitingOnDependents(n.obj) {
+			delete(idx.namespaces, n.obj.GetUID())
+			idx.deleted = setUID(idx.deleted, n.obj.GetUID())
 		}
 	}
 
-	for _, st := range s.reg.stores {
-		for key, obj := range st.items {
-			if obj.GetDeletionTimestamp() == nil && ownedBy(obj.GetOwnerReferences(), owner) {
-				s.deleteDependentLocked(st, key, obj)
+	started := false
 
-				started = true
-			}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.obj.GetDeletionTimestamp() != nil || !ownedBy(n.obj.GetOwnerReferences(), owner) {
+			continue
 		}
+
+		s.deleteDependentLocked(idx, n, owner)
+
+		started = true
 	}
 
 	return started
 }
 
-func (s *ClusterState) deleteDependentLocked(st *registryStore, key string, obj *unstructured.Unstructured) {
-	if s.hasDependentsLocked(obj.GetUID(), false) {
-		obj.SetFinalizers(append(obj.GetFinalizers(), metav1.FinalizerDeleteDependents))
+func setUID(set map[types.UID]bool, uid types.UID) map[types.UID]bool {
+	if set == nil {
+		set = map[types.UID]bool{}
+	}
+
+	set[uid] = true
+
+	return set
+}
+
+func (s *ClusterState) deleteDependentLocked(idx *ownerIndex, n *gcNode, owner types.UID) {
+	namespace := n.obj.GetNamespace()
+	staying := func(ref metav1.OwnerReference) bool { return idx.solid(&ref, namespace) }
+
+	if slices.ContainsFunc(n.obj.GetOwnerReferences(), staying) {
+		dropOwner(n, owner)
+
+		return
+	}
+
+	if pod, ok := n.obj.(*corev1.Pod); ok && n.pod {
+		s.deletePodLocked(pod)
+
+		return
+	}
+
+	if s.hasDependentsLocked(n.obj.GetUID(), false) {
+		n.obj.SetFinalizers(append(n.obj.GetFinalizers(), metav1.FinalizerDeleteDependents))
 		s.foregroundMayPend.Store(true)
 	}
 
-	s.reapRegistryObjectLocked(st, key, obj)
+	s.deleteNodeLocked(n)
 }
 
 // foregroundOwner is an object waiting on its dependents, with the route that

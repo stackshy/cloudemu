@@ -173,11 +173,13 @@ func (s *ClusterState) reapExpiredPods() bool {
 	return reaped
 }
 
-// settle completes the deletions that waited on time or on dependents. It
+// settle completes the deletions that waited on time or on dependents, and
+// those of objects left without an owner. It
 // reports whether anything changed.
 func (s *ClusterState) settle() bool {
 	reaped := s.reapExpiredPods()
 	finished := s.finishForeground()
+	collected := s.collectPendingGarbage()
 
-	return reaped || finished
+	return reaped || finished || collected
 }

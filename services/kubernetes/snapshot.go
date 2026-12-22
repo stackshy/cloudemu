@@ -278,6 +278,7 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	// The restored objects may hold deletions still waiting.
 	st.graceMayPend.Store(true)
 	st.foregroundMayPend.Store(true)
+	st.gcMayPend.Store(true)
 
 	return st, nil
 }

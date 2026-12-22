@@ -155,6 +155,8 @@ type ClusterState struct {
 	// on time or on dependents, so settle scans only while one may be waiting.
 	graceMayPend      atomic.Bool
 	foregroundMayPend atomic.Bool
+	// gcMayPend is set when a write may have left an object without an owner.
+	gcMayPend atomic.Bool
 
 	// flavor selects the served API surface. FlavorOpenShift additionally
 	// registers the *.openshift.io groups and seeds the OpenShift identity
@@ -354,7 +356,10 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.settle()
 
 	if r.Method != http.MethodGet {
-		defer s.settle()
+		defer func() {
+			s.gcMayPend.Store(true)
+			s.settle()
+		}()
 	}
 
 	// Discovery first: /api, /apis and the group-version lists are not

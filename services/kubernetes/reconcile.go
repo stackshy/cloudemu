@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -612,6 +613,7 @@ func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 	set("currentNumberScheduled")
 	set("numberReady")
 	set("numberAvailable")
+	set("updatedNumberScheduled")
 
 	_ = unstructured.SetNestedField(obj.Object, obj.GetGeneration(), "status", "observedGeneration")
 
@@ -791,13 +793,23 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 
 	_ = unstructured.SetNestedField(obj.Object, int64(succeeded), "status", "succeeded")
 	_ = unstructured.SetNestedField(obj.Object, int64(len(owned)-succeeded), "status", "active")
+	s.stampJobTimeLocked(obj, "startTime")
 
 	if completions > 0 && succeeded >= completions {
 		_ = unstructured.SetNestedSlice(obj.Object,
 			[]any{map[string]any{"type": "Complete", "status": "True"}}, "status", "conditions")
 
+		s.stampJobTimeLocked(obj, "completionTime")
+
 		s.recordEventLocked(objectReferenceForUnstructured(obj), "Completed",
 			"Job completed")
+	}
+}
+
+// stampJobTimeLocked sets a Job status timestamp the first time it is reached.
+func (s *ClusterState) stampJobTimeLocked(job *unstructured.Unstructured, field string) {
+	if at, _, _ := unstructured.NestedString(job.Object, "status", field); at == "" {
+		_ = unstructured.SetNestedField(job.Object, s.now().UTC().Format(time.RFC3339), "status", field)
 	}
 }
 
@@ -836,12 +848,12 @@ const (
 // ordinal) named "<template>-<sts>-<ordinal>". Ownership and scale-down deletion
 // honor spec.persistentVolumeClaimRetentionPolicy (default Retain/Retain):
 //   - whenDeleted=Delete stamps the StatefulSet as the PVC owner so
-//     garbageCollectLocked reaps the PVCs when the StatefulSet is deleted. The
+//     collectGarbageLocked reaps the PVCs when the StatefulSet is deleted. The
 //     default (Retain) leaves NO owner ref, so the volumes survive a delete /
 //     helm uninstall, matching real k8s, where data is not lost on uninstall.
 //   - whenScaled=Delete removes the PVCs whose ordinal falls outside the new
 //     replica count. This is an EXPLICIT reap: StatefulSet scale-down deletes
-//     Pods with a bare delete that never invokes garbageCollectLocked, so a Pod
+//     Pods with a bare delete that never invokes collectGarbageLocked, so a Pod
 //     owner ref would be inert here.
 func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured, replicas int) {
 	templates, found, _ := unstructured.NestedSlice(sts.Object, "spec", "volumeClaimTemplates")

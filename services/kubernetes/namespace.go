@@ -340,7 +340,7 @@ func (s *ClusterState) deleteNamespaceLocked(ns *corev1.Namespace) {
 // finalizer-bearing objects go Terminating and the rest are removed with a DELETED
 // event). Cluster-scoped registry objects (PVs, Nodes, CRDs) carry an empty
 // namespace and never match. Callers hold s.mu, and the set of stores only changes
-// under s.mu, so ranging s.reg.stores directly is safe (see garbageCollectLocked).
+// under s.mu, so ranging s.reg.stores directly is safe (see collectGarbageLocked).
 func (s *ClusterState) cascadeRegistryStoresLocked(namespace string) {
 	prefix := namespace + "/"
 

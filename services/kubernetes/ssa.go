@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
 
 // Server-side apply with field ownership. Each apply request carries a
@@ -69,7 +70,7 @@ func (s *ClusterState) serverSideApply(
 	}
 
 	applied := map[string]any{}
-	if err := json.Unmarshal(body, &applied); err != nil {
+	if err := utiljson.Unmarshal(body, &applied); err != nil {
 		writeBadRequest(w, "k8s api: decode apply body: "+err.Error())
 
 		return nil, false

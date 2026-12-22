@@ -68,6 +68,7 @@ var clusterStateRuntimeFields = map[string]struct{}{
 	"watchFloor":           {}, // derived: set to the restored rv
 	"graceMayPend":         {}, // derived: set on restore so settle rescans
 	"foregroundMayPend":    {}, // derived: set on restore so settle rescans
+	"gcMayPend":            {}, // derived: set on restore so settle rescans
 }
 
 // apiServerPersistedFields / apiServerRuntimeFields do the same classification
