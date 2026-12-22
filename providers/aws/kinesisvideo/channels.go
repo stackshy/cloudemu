@@ -28,6 +28,11 @@ func (m *Mock) CreateSignalingChannel(_ context.Context, in *driver.CreateChanne
 		return nil, invalid("ChannelType %s is not valid", channelType)
 	}
 
+	tags := tagMapFromList(in.Tags)
+	if len(tags) > maxTagsPerResource {
+		return nil, tagLimitExceeded(len(tags))
+	}
+
 	if m.channels.Has(in.ChannelName) {
 		return nil, inUse("signaling channel", in.ChannelName)
 	}
@@ -42,7 +47,7 @@ func (m *Mock) CreateSignalingChannel(_ context.Context, in *driver.CreateChanne
 		MessageTTLSeconds: messageTTL(in.SingleMasterConfiguration),
 		Version:           newVersion(),
 		CreationTime:      now,
-		Tags:              tagMapFromList(in.Tags),
+		Tags:              tags,
 	}
 
 	m.channels.Set(in.ChannelName, c)
@@ -77,11 +82,15 @@ func (m *Mock) UpdateSignalingChannel(_ context.Context, in *driver.UpdateChanne
 		return invalidResourceFormat(in.ChannelARN)
 	}
 
+	if in.CurrentVersion == "" {
+		return invalid("CurrentVersion is required")
+	}
+
 	var verErr error
 
 	updated := m.channels.Update(name, func(c driver.ChannelInfo) driver.ChannelInfo {
-		if in.CurrentVersion != "" && in.CurrentVersion != c.Version {
-			verErr = invalid("current version %s does not match channel version", in.CurrentVersion)
+		if in.CurrentVersion != c.Version {
+			verErr = versionMismatch("channel", in.CurrentVersion)
 
 			return c
 		}
@@ -115,7 +124,7 @@ func (m *Mock) DeleteSignalingChannel(_ context.Context, arn, currentVersion str
 	}
 
 	if currentVersion != "" && currentVersion != c.Version {
-		return invalid("current version %s does not match channel version", currentVersion)
+		return versionMismatch("channel", currentVersion)
 	}
 
 	m.channels.Delete(name)
