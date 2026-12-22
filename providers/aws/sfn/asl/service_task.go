@@ -3,6 +3,7 @@ package asl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -275,13 +276,18 @@ func (it *interp) awaitChild(ctx context.Context, st *State, tgt *taskTarget, ex
 	it.syncClock()
 
 	if err != nil {
-		// The parent no longer waits: abort the child, as real Step Functions does.
-		cause := "the parent execution was stopped while waiting on this child"
-		if ctx.Err() == nil {
-			cause = "the parent Task timed out while waiting on this child"
-		}
+		// The parent no longer waits: a real StopExecution or a Task timeout aborts
+		// the child, as real Step Functions does. The owner tearing the run down
+		// (Close/Restore, a different cancel cause) leaves the child's record alone.
+		timedOut := ctx.Err() == nil
+		if timedOut || errors.Is(context.Cause(ctx), context.Canceled) {
+			cause := "the parent execution was stopped while waiting on this child"
+			if timedOut {
+				cause = "the parent Task timed out while waiting on this child"
+			}
 
-		it.integ.StopExecution(context.WithoutCancel(ctx), execArn, "States.ParentAborted", cause)
+			it.integ.StopExecution(context.WithoutCancel(ctx), execArn, "States.ParentAborted", cause)
+		}
 
 		if ctx.Err() == nil {
 			it.emit(&driver.HistoryEvent{Type: evTaskTimedOut, Resource: st.Resource, Error: errTimeout})

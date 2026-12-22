@@ -230,6 +230,27 @@ type closedToken struct {
 	ClosedAt  time.Time `json:"closedAt"`
 }
 
+// UnmarshalJSON also accepts the earlier ledger shape, a plain execution ARN
+// string; such an entry has no close time and is the first to be pruned.
+func (c *closedToken) UnmarshalJSON(b []byte) error {
+	var legacy string
+	if json.Unmarshal(b, &legacy) == nil {
+		*c = closedToken{Execution: legacy}
+		return nil
+	}
+
+	type plain closedToken
+
+	var p plain
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+
+	*c = closedToken(p)
+
+	return nil
+}
+
 const (
 	// closedTokenTTL is how long a retired token is remembered.
 	closedTokenTTL = 24 * time.Hour

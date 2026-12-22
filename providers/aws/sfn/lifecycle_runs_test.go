@@ -185,3 +185,105 @@ func TestSyncChildAbortedWithParent(t *testing.T) {
 
 	waitChild(driver.ExecStatusAborted)
 }
+
+// Redrive of a RUNNING execution is rejected at once (no wait for a run exit).
+func TestRedriveRunningRejectsWithoutWaiting(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "busy", nil)
+	arn := startStandard(t, p, "busy", `{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"`+actArn+`","End":true}}}`, `{}`)
+
+	start := time.Now()
+	_, err := p.SFN.RedriveExecution(ctx, arn)
+
+	if !isException(err, driver.ExExecutionNotRedrivable) || time.Since(start) > 100*time.Millisecond {
+		t.Fatalf("redrive of RUNNING = %v after %s, want a fast ExecutionNotRedrivable", err, time.Since(start))
+	}
+}
+
+// If the stopped run's goroutine is stuck (a Lambda ignoring ctx), the redrive is
+// refused retryably instead of resuming from a stale point, and works once the
+// old run exits.
+func TestRedriveWhileOldRunStuck(t *testing.T) {
+	release := make(chan struct{})
+	p := newAWS(t)
+	p.SFN.SetLambdaSyncInvoker(fakeLambda{fn: func(_ context.Context, _ string, _ []byte) ([]byte, string, error) {
+		<-release
+
+		return []byte(`{}`), "", nil
+	}})
+
+	ctx := context.Background()
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "stuck", nil)
+	def := `{"StartAt":"L","States":{"L":{"Type":"Task","Resource":"` + lambdaFuncARN + `","Next":"W"},
+		"W":{"Type":"Task","Resource":"` + actArn + `","End":true}}}`
+	arn := startStandard(t, p, "stuck", def, `{}`)
+
+	if _, err := p.SFN.StopExecution(ctx, arn, "Halt", "stop"); err != nil {
+		t.Fatalf("StopExecution: %v", err)
+	}
+
+	if _, err := p.SFN.RedriveExecution(ctx, arn); !isException(err, driver.ExExecutionNotRedrivable) {
+		t.Fatalf("redrive with the old run still unwinding = %v, want ExecutionNotRedrivable", err)
+	}
+
+	close(release)
+
+	for deadline := time.Now().Add(3 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		_, err := p.SFN.RedriveExecution(ctx, arn)
+		if err == nil {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("redrive never succeeded: %v", err)
+		}
+	}
+
+	_ = p.Close()
+}
+
+// Close cancelling a .sync parent leaves the child's record alone.
+func TestCloseDoesNotStopSyncChild(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+
+	actArn, _, _ := p.SFN.CreateActivity(ctx, "kid", nil)
+	child := createMachine(t, p, "kid", driver.TypeStandard,
+		`{"StartAt":"W","States":{"W":{"Type":"Task","Resource":"`+actArn+`","End":true}}}`)
+	parent := `{"StartAt":"R","States":{"R":{"Type":"Task","Resource":"arn:aws:states:::states:startExecution.sync",
+		"Parameters":{"StateMachineArn":"` + child + `"},"End":true}}}`
+	startStandard(t, p, "kid-parent", parent, `{}`)
+
+	for d := time.Now().Add(3 * time.Second); time.Now().Before(d); time.Sleep(10 * time.Millisecond) {
+		if execs, _ := p.SFN.ListExecutions(ctx, child, ""); len(execs) == 1 {
+			break
+		}
+	}
+
+	if err := p.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	execs, _ := p.SFN.ListExecutions(ctx, child, "")
+	if len(execs) != 1 || execs[0].Status != driver.ExecStatusRunning {
+		t.Fatalf("child after owner Close = %+v, want untouched RUNNING", execs)
+	}
+}
+
+// Restore accepts the earlier closed-token ledger shape (token -> execution ARN).
+func TestRestoreAcceptsLegacyClosedTokenLedger(t *testing.T) {
+	p := newAWS(t)
+	ctx := context.Background()
+	token := "AQCEAAAAKgAAAAMAAAAAAAAAAelegacy"
+
+	legacy := `{"tasks":{"` + token + `":"arn:aws:states:us-east-1:000000000000:execution:sm:e"}}`
+	if err := p.SFN.Restore(ctx, []byte(legacy)); err != nil {
+		t.Fatalf("Restore of legacy snapshot: %v", err)
+	}
+
+	if err := p.SFN.SendTaskSuccess(ctx, token, `{}`); !isException(err, driver.ExTaskTimedOut) {
+		t.Fatalf("answering a legacy closed token = %v, want TaskTimedOut", err)
+	}
+}

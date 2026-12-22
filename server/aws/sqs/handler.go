@@ -45,7 +45,10 @@ const errNonExistentQueue = "QueueDoesNotExist"
 // errNonExistentQueue). Sourced from the SQS service model's per-shape
 // "error.code" (botocore sqs/2012-11-05/service-2.json); "Sender" marks a
 // client-fault error, matching every code below.
-const keyMD5OfMessageBody = "MD5OfMessageBody"
+const (
+	keyMD5OfMessageBody = "MD5OfMessageBody"
+	keyMessageID        = "MessageId"
+)
 
 const (
 	errQueryCodeNonExistentQueue     = "AWS.SimpleQueueService.NonExistentQueue;Sender"
@@ -340,7 +343,7 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"MessageId":         out.MessageID,
+		keyMessageID:        out.MessageID,
 		keyMD5OfMessageBody: mqdriver.MD5OfBody(req.MessageBody),
 	}
 	if md5Attrs := mqdriver.MD5OfMessageAttributes(msgAttrs); md5Attrs != "" {
@@ -412,7 +415,7 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 // emitting the MD5 checksums real clients validate.
 func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) map[string]any {
 	entry := map[string]any{
-		"MessageId":     msg.MessageID,
+		keyMessageID:    msg.MessageID,
 		"ReceiptHandle": msg.ReceiptHandle,
 		"Body":          msg.Body,
 		"MD5OfBody":     mqdriver.MD5OfBody(msg.Body),
@@ -646,7 +649,7 @@ func buildSendBatchSuccess(
 	for i := range entries {
 		entry := map[string]any{
 			"Id":                entries[i].ID,
-			"MessageId":         entries[i].MessageID,
+			keyMessageID:        entries[i].MessageID,
 			keyMD5OfMessageBody: mqdriver.MD5OfBody(bodyByID[entries[i].ID]),
 		}
 		if md5Attrs := mqdriver.MD5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {

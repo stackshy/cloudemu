@@ -531,7 +531,9 @@ func (m *Mock) RedriveExecution(ctx context.Context, arn string) (*driver.Redriv
 	// so the original failure is not lost behind the redrive.
 	m.settleClose(ctx, ed, m.now())
 
-	awaitRunExit(ctx, ed)
+	if werr := awaitRunExit(ctx, ed); werr != nil {
+		return nil, werr
+	}
 
 	redriven, background, err := m.redrive(ctx, ed)
 	if err != nil {
@@ -630,14 +632,18 @@ func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn 
 // goroutine to exit, so its resume point is recorded before it is read.
 const redriveExitWait = 2 * time.Second
 
-// awaitRunExit waits (bounded) for the previous run of ed to finish unwinding.
-func awaitRunExit(ctx context.Context, ed *execData) {
+// awaitRunExit waits (bounded) for the previous run of a closed execution to
+// finish unwinding, so its resume point is recorded before a redrive reads it.
+// A RUNNING execution needs no wait (the redrive rejects it). If the old run does
+// not exit in time the redrive is refused, retryably, rather than resuming from a
+// stale point.
+func awaitRunExit(ctx context.Context, ed *execData) error {
 	ed.mu.RLock()
-	h := ed.run
+	h, status := ed.run, ed.exec.Status
 	ed.mu.RUnlock()
 
-	if h == nil {
-		return
+	if h == nil || status == driver.ExecStatusRunning {
+		return nil
 	}
 
 	t := time.NewTimer(redriveExitWait)
@@ -645,7 +651,10 @@ func awaitRunExit(ctx context.Context, ed *execData) {
 
 	select {
 	case <-h.done:
+		return nil
 	case <-ctx.Done():
+		return ctx.Err()
 	case <-t.C:
+		return execNotRedrivable("Execution %s is still closing; retry the redrive shortly", ed.exec.ARN)
 	}
 }
