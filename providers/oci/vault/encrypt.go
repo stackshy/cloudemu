@@ -200,7 +200,7 @@ func (m *Mock) GenerateDataKey(in *DataKeyInput) (*DataKey, error) {
 		return nil, err
 	}
 
-	plaintext := randomBytes(in.Shape.Length)
+	plaintext := newAESKey(in.Shape.Length)
 
 	ciphertext, err := ck.seal(EncryptAES256GCM, plaintext, aad)
 	if err != nil {

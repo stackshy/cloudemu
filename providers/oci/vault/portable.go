@@ -230,7 +230,7 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 		VaultID:     v.ID,
 		DisplayName: defaultKeyName,
 		Shape:       shape,
-	}, ProtectionModeHSM, randomBytes(shape.Length))
+	}, ProtectionModeHSM, newAESKey(shape.Length))
 
 	m.defaultVaultID = v.ID
 	m.defaultKeyID = k.ID

@@ -18,13 +18,17 @@ const (
 	CurveP521 = "NIST_P521"
 )
 
-// RSA modulus sizes in bits, and the ECDSA key lengths in bytes. Each modulus
+// RSA modulus sizes in bits, and the AES and ECDSA key lengths in bytes. Each modulus
 // is passed to rsa.GenerateKey as a constant, so none is ever below 2048 bits.
 const (
 	rsaBits2048 = 2048
 	rsaBits3072 = 3072
 	rsaBits4096 = 4096
 	bitsPerByte = 8
+
+	lengthAES128 = 16
+	lengthAES192 = 24
+	lengthAES256 = 32
 
 	lengthP256 = 32
 	lengthP384 = 48
@@ -55,7 +59,7 @@ func newMaterial(shape KeyShape) ([]byte, error) {
 	case AlgorithmECDSA:
 		priv, err = newECDSAKey(shape.Length)
 	default:
-		return randomBytes(shape.Length), nil
+		return newAESKey(shape.Length), nil
 	}
 
 	if err != nil {
@@ -91,6 +95,19 @@ func newECDSAKey(length int) (*ecdsa.PrivateKey, error) {
 		return ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	default:
 		return ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	}
+}
+
+// newAESKey generates an AES key. Each size is a constant, so a length taken
+// from a request never sizes an allocation.
+func newAESKey(length int) []byte {
+	switch length {
+	case lengthAES128:
+		return randomBytes(lengthAES128)
+	case lengthAES192:
+		return randomBytes(lengthAES192)
+	default:
+		return randomBytes(lengthAES256)
 	}
 }
 
