@@ -86,5 +86,10 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 		return err
 	}
 
-	return validateRuntime("template.template.containers", cfg.Containers, cfg.ExecutionEnvironment)
+	if totalCPUMilli(cfg.Containers) < millisPerCPU {
+		return cerrors.New(cerrors.InvalidArgument,
+			"template.template.containers.resources.limits.cpu: a job requires at least 1 CPU.")
+	}
+
+	return validateRuntime("template.template.containers", cfg.Containers, cfg.ExecutionEnvironment, jobReservedEnv())
 }

@@ -28,7 +28,7 @@ func jobConfigFromV1(k *knRequest, body *knJob) driver.JobConfig {
 	spec := &body.Spec.Template.Spec
 	task := &spec.Template.Spec
 	cfg := driver.JobConfig{
-		Name: body.Metadata.Name, Location: location, Labels: labels, Annotations: ann,
+		Name: body.Metadata.Name, Location: location, Project: k.project, Labels: labels, Annotations: ann,
 		TaskCount: spec.TaskCount, Parallelism: spec.Parallelism,
 		ServiceAccount: task.ServiceAccountName, Containers: containersFromV1(task.Containers),
 	}

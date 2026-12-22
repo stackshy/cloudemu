@@ -76,13 +76,13 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	}
 
 	job.ExecutionCount++
-	maxRetries := job.MaxRetries
+	maxRetries, project := job.MaxRetries, job.Project
 
 	m.mu.Unlock()
 
 	// Run outside the lock: an engine-backed run blocks until the containers
 	// exit (RunToCompletion), and must not hold the store mutex meanwhile.
-	m.runExecution(ctx, exec, containers, maxRetries)
+	m.runExecution(ctx, exec, project, containers, maxRetries)
 
 	m.mu.Lock()
 	exec.CompletionTime = m.opts.Clock.Now()
@@ -108,7 +108,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 // (with the per-task CLOUD_RUN_TASK_* env the real service injects), and the
 // execution's counts aggregate the observed per-task outcomes.
 func (m *Mock) runExecution(
-	ctx context.Context, exec *driver.Execution, containers []driver.Container, maxRetries int,
+	ctx context.Context, exec *driver.Execution, project string, containers []driver.Container, maxRetries int,
 ) {
 	if m.opts.ContainerEngine == nil {
 		markSynthetic(exec)
@@ -123,6 +123,14 @@ func (m *Mock) runExecution(
 
 	if count < 0 {
 		count = 0
+	}
+
+	// Resolved values go only to the engine; the execution keeps the refs.
+	containers, secretErr := m.resolveSecrets(ctx, project, containers)
+	if secretErr != nil {
+		failExecution(exec, count, secretErr.Error())
+
+		return
 	}
 
 	// Not pre-sized from the request: count is capped above, and appending keeps
@@ -174,7 +182,7 @@ func (m *Mock) runTask(
 
 	spec := config.ContainerRunSpec{
 		Name:            runName,
-		Containers:      engineContainers(containers, taskIndex, exec.TaskCount),
+		Containers:      engineContainers(containers, exec, taskIndex, attempt),
 		RunToCompletion: true,
 	}
 
@@ -249,9 +257,9 @@ func aggregateExecution(exec *driver.Execution, tasks []driver.Task, succeeded i
 
 // engineContainers maps a job's containers onto the engine's neutral spec. The
 // engine models a single command list, so Cloud Run's command (entrypoint) and
-// args are concatenated, entrypoint first. taskIndex/taskCount are overlaid onto
-// each container's env as the CLOUD_RUN_TASK_* variables.
-func engineContainers(in []driver.Container, taskIndex, taskCount int) []config.ContainerSpec {
+// args are concatenated, entrypoint first. The job container contract variables
+// are overlaid onto each container's env.
+func engineContainers(in []driver.Container, exec *driver.Execution, taskIndex, attempt int) []config.ContainerSpec {
 	out := make([]config.ContainerSpec, 0, len(in))
 
 	for i := range in {
@@ -260,28 +268,41 @@ func engineContainers(in []driver.Container, taskIndex, taskCount int) []config.
 			Name:    in[i].Name,
 			Image:   in[i].Image,
 			Command: cmd,
-			Env:     taskEnv(in[i].Env, taskIndex, taskCount),
+			Env:     taskEnv(in[i].Env, exec, taskIndex, attempt),
 		})
 	}
 
 	return out
 }
 
-// taskEnv copies a container's env and overlays the CLOUD_RUN_TASK_INDEX and
-// CLOUD_RUN_TASK_COUNT variables the real Cloud Run injects for each task. The
-// engine consumes env as a map; later entries win on duplicate names.
-func taskEnv(base []driver.EnvVar, taskIndex, taskCount int) map[string]string {
-	const injectedVars = 2 // CLOUD_RUN_TASK_INDEX + CLOUD_RUN_TASK_COUNT
+const (
+	envJob         = "CLOUD_RUN_JOB"
+	envExecution   = "CLOUD_RUN_EXECUTION"
+	envTaskIndex   = "CLOUD_RUN_TASK_INDEX"
+	envTaskAttempt = "CLOUD_RUN_TASK_ATTEMPT"
+	envTaskCount   = "CLOUD_RUN_TASK_COUNT"
+)
 
-	env := make(map[string]string, len(base)+injectedVars)
+// taskEnv copies a container's env and overlays the variables Cloud Run injects
+// for each task attempt.
+func taskEnv(base []driver.EnvVar, exec *driver.Execution, taskIndex, attempt int) map[string]string {
+	env := make(map[string]string, len(base)+len(jobReservedEnv()))
 	for _, e := range base {
 		env[e.Name] = e.Value
 	}
 
-	env["CLOUD_RUN_TASK_INDEX"] = strconv.Itoa(taskIndex)
-	env["CLOUD_RUN_TASK_COUNT"] = strconv.Itoa(taskCount)
+	env[envJob] = exec.JobName
+	env[envExecution] = exec.Name
+	env[envTaskIndex] = strconv.Itoa(taskIndex)
+	env[envTaskAttempt] = strconv.Itoa(attempt)
+	env[envTaskCount] = strconv.Itoa(exec.TaskCount)
 
 	return env
+}
+
+// failExecution fails every task without running it.
+func failExecution(exec *driver.Execution, count int, msg string) {
+	aggregateExecution(exec, buildTasks(count, taskFailed, 1, nil), 0, msg)
 }
 
 // failureMessage builds a task-failure condition message, enriching it with the

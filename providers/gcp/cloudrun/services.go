@@ -55,6 +55,7 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 		Generation: 1,
 		CreateTime: now,
 		Location:   regionOrDefault(cfg.Location),
+		Project:    cfg.Project,
 	}
 	applyServiceConfig(svc, cfg)
 
@@ -141,13 +142,18 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		return nil, err
 	}
 
-	// Work on a copy so a rejected or validate-only update persists nothing.
-	svc = cloneService(svc)
+	return m.updateServiceLocked(svc, &cfg)
+}
+
+// updateServiceLocked applies cfg to a copy of stored, so a rejected or
+// validate-only update persists nothing.
+func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceConfig) (*driver.Service, error) {
+	svc := cloneService(stored)
 
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
 	before := snapshotTemplate(svc)
 
-	applyUpdate(svc, &cfg)
+	applyUpdate(svc, cfg)
 
 	if err := finalizeTemplate(svc); err != nil {
 		return nil, err
@@ -157,26 +163,8 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	now := m.opts.Clock.Now()
 	after := snapshotTemplate(svc)
 
-	// Real Cloud Run cuts a new revision only when the revision template changes.
-	// A traffic-, label-, or annotation-only update leaves the template intact,
-	// so we reconcile status without advancing the revision pointers.
-	var rev *driver.Revision
-
-	if !templatesEqual(&before, &after) {
-		svc.Generation = gen
-		rev = buildRevision(svc, now)
-
-		if err := m.checkNewRevision(rev); err != nil {
-			return nil, err
-		}
-	}
-
-	newName := ""
-	if rev != nil {
-		newName = rev.Name
-	}
-
-	if err := m.validateTraffic(svc, newName); err != nil {
+	rev, err := m.nextRevision(svc, &before, &after, gen, now)
+	if err != nil {
 		return nil, err
 	}
 
@@ -193,9 +181,30 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		reconcile(svc, rev, now, svc.Location)
 	}
 
-	m.services.Set(name, svc)
+	m.services.Set(svc.Name, svc)
 
 	return cloneService(svc), nil
+}
+
+// nextRevision returns the unstored revision this update cuts (nil when the
+// template is unchanged) and validates the traffic split against it. Real Cloud
+// Run cuts a revision only for a template change, never for a traffic-, label-
+// or annotation-only update.
+func (m *Mock) nextRevision(
+	svc *driver.Service, before, after *templateSnapshot, gen int64, now time.Time,
+) (*driver.Revision, error) {
+	if templatesEqual(before, after) {
+		return nil, m.validateTraffic(svc, "")
+	}
+
+	svc.Generation = gen
+	rev := buildRevision(svc, now)
+
+	if err := m.checkNewRevision(rev); err != nil {
+		return nil, err
+	}
+
+	return rev, m.validateTraffic(svc, rev.Name)
 }
 
 const (
@@ -241,15 +250,7 @@ func defaultConcurrencyFor(containers []driver.Container) int {
 		return defaultConcurrency
 	}
 
-	cpu := defaultContainerCPUMilli
-
-	if r := containers[0].Resources; r != nil {
-		if v, ok := r.Limits["cpu"]; ok {
-			cpu = parseCPUMilli(v)
-		}
-	}
-
-	if cpu >= millisPerCPU {
+	if totalCPUMilli(containers) >= millisPerCPU {
 		return defaultConcurrency
 	}
 
@@ -554,48 +555,35 @@ func mergeServiceExtras(svc *driver.Service, cfg *driver.ServiceConfig, mask fie
 }
 
 func mergeTemplateLevel(svc *driver.Service, cfg *driver.ServiceConfig, mask fieldMask) {
-	if mask.hasTemplate("revision") {
-		svc.Revision = cfg.Revision
+	for field, apply := range templateMergers() {
+		if mask.hasTemplate(field) {
+			apply(svc, cfg)
+		}
 	}
+}
 
-	if mask.hasTemplate("containers") {
-		svc.Containers = cloneContainers(cfg.Containers)
-	}
+type templateMerger func(svc *driver.Service, cfg *driver.ServiceConfig)
 
-	if mask.hasTemplate("scaling") {
-		svc.Scaling = cloneScaling(cfg.Scaling)
-	}
-
-	if mask.hasTemplate("vpcAccess") {
-		svc.VPCAccess = cloneVPCAccess(cfg.VPCAccess)
-	}
-
-	if mask.hasTemplate("serviceAccount") {
-		svc.ServiceAccount = cfg.ServiceAccount
-	}
-
-	if mask.hasTemplate("timeout") {
-		svc.Timeout = cfg.Timeout
-	}
-
-	if mask.hasTemplate("executionEnvironment") {
-		svc.ExecutionEnvironment = cfg.ExecutionEnvironment
-	}
-
-	if mask.hasTemplate("maxInstanceRequestConcurrency") {
-		svc.MaxInstanceRequestConcurrency = cfg.MaxInstanceRequestConcurrency
-	}
-
-	if mask.hasTemplate("sessionAffinity") {
-		svc.SessionAffinity = cfg.SessionAffinity
-	}
-
-	if mask.hasTemplate("labels") {
-		svc.TemplateLabels = cloneMap(cfg.TemplateLabels)
-	}
-
-	if mask.hasTemplate("annotations") {
-		svc.TemplateAnnotations = cloneMap(cfg.TemplateAnnotations)
+// templateMergers copies each revision-template field a PATCH mask can name.
+func templateMergers() map[string]templateMerger {
+	return map[string]templateMerger{
+		"revision":       func(s *driver.Service, c *driver.ServiceConfig) { s.Revision = c.Revision },
+		"containers":     func(s *driver.Service, c *driver.ServiceConfig) { s.Containers = cloneContainers(c.Containers) },
+		"scaling":        func(s *driver.Service, c *driver.ServiceConfig) { s.Scaling = cloneScaling(c.Scaling) },
+		"vpcAccess":      func(s *driver.Service, c *driver.ServiceConfig) { s.VPCAccess = cloneVPCAccess(c.VPCAccess) },
+		"serviceAccount": func(s *driver.Service, c *driver.ServiceConfig) { s.ServiceAccount = c.ServiceAccount },
+		"timeout":        func(s *driver.Service, c *driver.ServiceConfig) { s.Timeout = c.Timeout },
+		"executionEnvironment": func(s *driver.Service, c *driver.ServiceConfig) {
+			s.ExecutionEnvironment = c.ExecutionEnvironment
+		},
+		"maxInstanceRequestConcurrency": func(s *driver.Service, c *driver.ServiceConfig) {
+			s.MaxInstanceRequestConcurrency = c.MaxInstanceRequestConcurrency
+		},
+		"sessionAffinity": func(s *driver.Service, c *driver.ServiceConfig) { s.SessionAffinity = c.SessionAffinity },
+		"labels":          func(s *driver.Service, c *driver.ServiceConfig) { s.TemplateLabels = cloneMap(c.TemplateLabels) },
+		"annotations": func(s *driver.Service, c *driver.ServiceConfig) {
+			s.TemplateAnnotations = cloneMap(c.TemplateAnnotations)
+		},
 	}
 }
 

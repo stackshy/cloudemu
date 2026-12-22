@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
 func wantCode(t *testing.T, err error, code cerrors.Code, substr string) {
@@ -159,5 +160,112 @@ func requireNoError(t *testing.T, err error) {
 
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestCPUIsSummedAcrossContainers(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+	side := driver.Container{Name: "side", Image: "img", Resources: &driver.ResourceRequirements{
+		Limits: map[string]string{"cpu": "0.25"},
+	}}
+
+	cfg := svcCfg()
+	cfg.Containers = append(cfg.Containers, side)
+
+	svc, err := m.CreateService(ctx, cfg)
+	requireNoError(t, err)
+
+	if svc.MaxInstanceRequestConcurrency != defaultConcurrency {
+		t.Fatalf("concurrency = %d", svc.MaxInstanceRequestConcurrency)
+	}
+
+	busy := false
+	cfg.Name, cfg.MaxInstanceRequestConcurrency = "small", 1
+	cfg.Containers = []driver.Container{side}
+	cfg.Containers[0].Resources = &driver.ResourceRequirements{Limits: map[string]string{"cpu": "0.5"}, CPUIdle: &busy}
+	_, err = m.CreateService(ctx, cfg)
+	wantCode(t, err, cerrors.InvalidArgument, "cpuIdle")
+
+	job := jobCfg()
+	job.Containers = append(job.Containers, side)
+	_, err = m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	job.Name, job.Containers = "tiny", []driver.Container{side}
+	_, err = m.CreateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, "at least 1 CPU")
+}
+
+func TestReservedEnvPerKind(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	job := jobCfg()
+	job.Containers[0].Env = []driver.EnvVar{{Name: "PORT", Value: "1"}} // reserved for services only
+	_, err := m.CreateJob(ctx, job)
+	requireNoError(t, err)
+
+	job.Name = "other"
+	job.Containers[0].Env = []driver.EnvVar{{Name: envTaskAttempt, Value: "1"}}
+	_, err = m.CreateJob(ctx, job)
+	wantCode(t, err, cerrors.InvalidArgument, "reserved env")
+}
+
+type fakeSecrets map[string]string
+
+func (f fakeSecrets) GetSecretValue(_ context.Context, name, version string) (*secretsdriver.SecretVersion, error) {
+	v, ok := f[name+"@"+version]
+	if !ok {
+		return nil, cerrors.New(cerrors.NotFound, "no such version")
+	}
+
+	return &secretsdriver.SecretVersion{Value: []byte(v), VersionID: version}, nil
+}
+
+func TestEngineReceivesContractAndSecretEnv(t *testing.T) {
+	eng := &fakeEngine{handle: "h", statuses: []config.ContainerStatus{{Name: "worker", State: "exited", ExitCode: 1}}}
+	m := newMock(t, eng)
+	m.SetSecretSource(fakeSecrets{"s@": "latest-value", "s@2": "pinned"})
+	ctx := context.Background()
+
+	cfg := jobCfg()
+	cfg.MaxRetries = 1
+	cfg.Containers[0].Env = []driver.EnvVar{
+		{Name: "A", Secret: "s", SecretVersion: "latest"},
+		{Name: "B", Secret: "projects/demo/secrets/s", SecretVersion: "2"},
+	}
+	_, err := m.CreateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	exec, err := m.RunJob(ctx, "batch")
+	requireNoError(t, err)
+
+	env := eng.ranSpecs[1].Containers[0].Env
+	want := map[string]string{
+		"A": "latest-value", "B": "pinned", envJob: "batch", envExecution: exec.Name,
+		envTaskIndex: "0", envTaskAttempt: "1", envTaskCount: "1",
+	}
+
+	for k, v := range want {
+		if env[k] != v {
+			t.Errorf("env[%s] = %q, want %q", k, env[k], v)
+		}
+	}
+
+	if exec.Containers[0].Env[0].Value != "" {
+		t.Error("secret value leaked into the execution")
+	}
+
+	cfg.Name = "missing"
+	cfg.Containers[0].Env = []driver.EnvVar{{Name: "A", Secret: "none", SecretVersion: "latest"}}
+	_, err = m.CreateJob(ctx, cfg)
+	requireNoError(t, err)
+
+	exec, err = m.RunJob(ctx, "missing")
+	requireNoError(t, err)
+
+	if exec.FailedCount != 1 || !strings.Contains(exec.Conditions[0].Message, `secret "none"`) {
+		t.Fatalf("missing secret: %+v", exec.Conditions)
 	}
 }

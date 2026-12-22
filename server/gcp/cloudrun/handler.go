@@ -47,6 +47,7 @@
 package cloudrun
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -96,6 +97,9 @@ type Handler struct {
 	// ops records every operation this handler mints so a poll replays it and
 	// an unknown name is 404 NOT_FOUND, as real Cloud Run answers.
 	ops *lro.Registry
+	// iamRival reports whether another service that shares the v1
+	// services/{s}:verb path shape holds that exact resource.
+	iamRival func(ctx context.Context, project, location, id string) bool
 }
 
 // New returns a Cloud Run handler backed by cr.
@@ -105,6 +109,12 @@ func New(cr driver.CloudRun) *Handler {
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+
+// SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
+// service (Dataproc Metastore) that holds a same-named resource.
+func (h *Handler) SetServiceIAMRival(f func(ctx context.Context, project, location, id string) bool) {
+	h.iamRival = f
+}
 
 // SetOperationRegistry records this handler's operations in the server-wide
 // registry instead of its own.
@@ -239,6 +249,7 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 	cfg := jobConfigFromWire(name, &body)
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.Location = p.location
+	cfg.Project = p.project
 
 	job, err := h.cr.CreateJob(r.Context(), cfg)
 	if err != nil {
@@ -284,10 +295,19 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	jobs = slices.DeleteFunc(jobs, func(j driver.Job) bool { return !inLocation(j.Location, p.location) })
-	items, next := pageConvert(r, jobs, func(j *driver.Job) jobResource { return toJobResource(j, p.at(j.Location)) })
+	items, next := pageInLocation(r, p, jobs, func(j *driver.Job) string { return j.Location }, toJobResource)
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
+}
+
+// pageInLocation pages the resources stored in the requested location,
+// addressing each one under its own.
+func pageInLocation[S, W any](
+	r *http.Request, p *crPath, items []S, location func(*S) string, conv func(*S, *crPath) W,
+) (page []W, next string) {
+	items = slices.DeleteFunc(items, func(v S) bool { return !inLocation(location(&v), p.location) })
+
+	return pageConvert(r, items, func(v *S) W { return conv(v, p.at(location(v))) })
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud

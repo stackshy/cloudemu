@@ -2,7 +2,6 @@ package cloudrun
 
 import (
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -188,6 +187,7 @@ func (h *Handler) createService(w http.ResponseWriter, r *http.Request, p *crPat
 	cfg := serviceConfigFromWire(name, p.location, &body)
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.Etag = ""
+	cfg.Project = p.project
 
 	svc, err := h.cr.CreateService(r.Context(), cfg)
 	if err != nil {
@@ -208,6 +208,7 @@ func (h *Handler) updateService(w http.ResponseWriter, r *http.Request, p *crPat
 	cfg.UpdateMask = maskPaths(r.URL.Query().Get("updateMask"))
 	cfg.ValidateOnly = validateOnly(r)
 	cfg.AllowMissing = boolParam(r, "allowMissing")
+	cfg.Project = p.project
 
 	svc, err := h.cr.UpdateService(r.Context(), cfg)
 	if err != nil {
@@ -255,10 +256,8 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 		return
 	}
 
-	svcs = slices.DeleteFunc(svcs, func(s driver.Service) bool { return !inLocation(s.Location, p.location) })
-	items, next := pageConvert(r, svcs, func(s *driver.Service) serviceResource {
-		return toServiceResource(s, p.at(s.Location))
-	})
+	location := func(s *driver.Service) string { return s.Location }
+	items, next := pageInLocation(r, p, svcs, location, toServiceResource)
 
 	writeJSON(w, http.StatusOK, listServicesResponse{Services: items, NextPageToken: next})
 }

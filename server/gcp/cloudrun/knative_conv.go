@@ -108,6 +108,7 @@ func serviceConfigFromV1(k *knRequest, body *knService) driver.ServiceConfig {
 	cfg := driver.ServiceConfig{
 		Name:               body.Metadata.Name,
 		Location:           location,
+		Project:            k.project,
 		Description:        takeAnnotation(ann, annDescription),
 		Ingress:            ingressFromV1(takeAnnotation(ann, annIngress)),
 		LaunchStage:        takeAnnotation(ann, annLaunchStage),

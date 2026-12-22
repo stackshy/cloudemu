@@ -171,7 +171,7 @@ func validateServiceTemplate(svc *driver.Service) error {
 		return err
 	}
 
-	return validateRuntime("template.containers", svc.Containers, svc.ExecutionEnvironment)
+	return validateRuntime("template.containers", svc.Containers, svc.ExecutionEnvironment, serviceReservedEnv())
 }
 
 func validateScaling(svc *driver.Service) error {
@@ -210,16 +210,22 @@ func validateTimeout(field, v string, limit time.Duration) error {
 	return nil
 }
 
-func reservedEnv(name string) bool {
-	return slices.Contains([]string{"PORT", "K_SERVICE", "K_REVISION", "K_CONFIGURATION"}, name)
+// serviceReservedEnv and jobReservedEnv are the variables the container
+// contract sets itself. See https://cloud.google.com/run/docs/container-contract.
+func serviceReservedEnv() []string {
+	return []string{"PORT", "K_SERVICE", "K_REVISION", "K_CONFIGURATION"}
+}
+
+func jobReservedEnv() []string {
+	return []string{envJob, envExecution, envTaskIndex, envTaskAttempt, envTaskCount}
 }
 
 // validateRuntime checks each container's env names, ports and resource limits.
-func validateRuntime(path string, cs []driver.Container, execEnv string) error {
+func validateRuntime(path string, cs []driver.Container, execEnv string, reserved []string) error {
 	for i := range cs {
 		at := path + "[" + strconv.Itoa(i) + "]"
 
-		if err := validateEnv(at, cs[i].Env); err != nil {
+		if err := validateEnv(at, cs[i].Env, reserved); err != nil {
 			return err
 		}
 
@@ -239,11 +245,11 @@ func validateRuntime(path string, cs []driver.Container, execEnv string) error {
 	return nil
 }
 
-func validateEnv(at string, env []driver.EnvVar) error {
+func validateEnv(at string, env []driver.EnvVar, reserved []string) error {
 	seen := make(map[string]bool, len(env))
 
 	for _, e := range env {
-		if reservedEnv(e.Name) {
+		if slices.Contains(reserved, e.Name) {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"%s.env: The following reserved env names were provided: %s. These values are "+
 					"automatically set by the system.", at, e.Name)
@@ -354,17 +360,41 @@ func parseMemory(v string) (int64, bool) {
 	return int64(n * float64(unit)), true
 }
 
-// validateFractionalCPU rejects less than 1 vCPU with concurrency above 1.
-func validateFractionalCPU(svc *driver.Service) error {
-	for i := range svc.Containers {
-		r := svc.Containers[i].Resources
-		if r == nil || r.Limits["cpu"] == "" {
-			continue
+// totalCPUMilli sums the CPU of every container; one without a limit gets the
+// 1 vCPU default.
+func totalCPUMilli(cs []driver.Container) int {
+	total := 0
+
+	for i := range cs {
+		cpu := defaultContainerCPUMilli
+
+		if r := cs[i].Resources; r != nil && r.Limits["cpu"] != "" {
+			cpu = parseCPUMilli(r.Limits["cpu"])
 		}
 
-		if parseCPUMilli(r.Limits["cpu"]) < millisPerCPU && svc.MaxInstanceRequestConcurrency > 1 {
+		total += cpu
+	}
+
+	return total
+}
+
+// validateFractionalCPU enforces what a service with less than 1 vCPU in total
+// requires: concurrency 1 and request-based billing (cpuIdle).
+// See https://cloud.google.com/run/docs/configuring/services/cpu.
+func validateFractionalCPU(svc *driver.Service) error {
+	if len(svc.Containers) == 0 || totalCPUMilli(svc.Containers) >= millisPerCPU {
+		return nil
+	}
+
+	if svc.MaxInstanceRequestConcurrency > 1 {
+		return cerrors.New(cerrors.InvalidArgument,
+			"template.containers.resources.limits.cpu: Total cpu < 1 is not supported with concurrency > 1.")
+	}
+
+	for i := range svc.Containers {
+		if r := svc.Containers[i].Resources; r != nil && r.CPUIdle != nil && !*r.CPUIdle {
 			return cerrors.New(cerrors.InvalidArgument,
-				"template.containers.resources.limits.cpu: Total cpu < 1 is not supported with concurrency > 1.")
+				"template.containers.resources.cpuIdle: Total cpu < 1 requires request-based billing (cpuIdle true).")
 		}
 	}
 

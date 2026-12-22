@@ -166,6 +166,7 @@ type JobConfig struct {
 	MaxRetries           int    // 0 with MaxRetriesSet=false means the default of 3
 	MaxRetriesSet        bool   // the caller sent maxRetries explicitly
 	Location             string // region from the request path
+	Project              string // project from the request path
 	Etag                 string // update precondition; "" skips the check
 	Timeout              string // task timeout as a duration string, e.g. "600s"
 	ServiceAccount       string
@@ -255,6 +256,7 @@ type VpcNetworkInterface struct {
 type Job struct {
 	Name                   string
 	Location               string
+	Project                string
 	UID                    string
 	Generation             int64
 	ObservedGeneration     int64
@@ -342,6 +344,7 @@ type Condition struct {
 type ServiceConfig struct {
 	Name                 string
 	Location             string // GCP region from the request path, used for the *.run.app URL
+	Project              string // project from the request path
 	Description          string
 	Ingress              string // INGRESS_TRAFFIC_ALL / _INTERNAL_ONLY / _INTERNAL_LOAD_BALANCER
 	LaunchStage          string
@@ -402,6 +405,7 @@ type TrafficTarget struct {
 type Service struct {
 	Name                          string
 	Location                      string
+	Project                       string
 	Revision                      string // template.revision, when the caller named it
 	InvokerIAMDisabled            bool
 	CustomAudiences               []string

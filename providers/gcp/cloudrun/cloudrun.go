@@ -58,6 +58,9 @@ type Mock struct {
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	opts       *config.Options
+	// secrets resolves secret env refs for engine-backed executions; nil
+	// leaves them empty.
+	secrets SecretSource
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
@@ -109,6 +112,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job := &driver.Job{
 		Name:                 name,
 		Location:             regionOrDefault(cfg.Location),
+		Project:              cfg.Project,
 		UID:                  newID(uidBytes),
 		Generation:           1,
 		ObservedGeneration:   1,

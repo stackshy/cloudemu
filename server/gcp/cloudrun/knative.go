@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 )
 
 // This file routes the Cloud Run Admin API v1 (Knative style), which gcloud
@@ -229,29 +230,48 @@ func decodeKnative(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 // matchesProjectsV1 claims the v1 project-scoped Cloud Run paths (locations,
-// service list and IAM). Other services share these shapes, so a request is
-// claimed only when it is hinted for Cloud Run, or is an IAM call on a service
-// or job this backend holds.
+// service list and IAM). Other services share these shapes, so a request hinted
+// for Cloud Run is claimed; an unhinted one only when it is an IAM verb on a
+// service or job this backend holds at exactly that project and location.
+// Everything else falls through to the path's other owners.
 func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 	p, ok := parseProjectsV1(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	hinted := sharedpath.Is(r, sharedpath.CloudRun) || strings.Contains(r.UserAgent(), "gcloud.run.")
-	if hinted {
+	if sharedpath.Is(r, sharedpath.CloudRun) || strings.Contains(r.UserAgent(), "gcloud.run.") {
 		return true
 	}
 
-	if p.action == "" || sharedpath.API(r) != "" {
+	if !gcpiam.IsVerb(p.action) || sharedpath.API(r) != "" {
 		return false
 	}
 
-	if p.kind == servicesSeg {
-		return h.serviceExists(r, p.name) == nil
+	return h.holds(r, &p)
+}
+
+// holds reports whether p names a Run resource. A service that Dataproc
+// Metastore also holds stays with Metastore, the path's earlier owner.
+func (h *Handler) holds(r *http.Request, p *crPath) bool {
+	if p.kind == jobsSeg {
+		j, err := h.cr.GetJob(r.Context(), p.name)
+
+		return err == nil && sameScope(p, j.Project, j.Location)
 	}
 
-	return h.jobExists(r, p.name) == nil
+	s, err := h.cr.GetService(r.Context(), p.name)
+	if err != nil || !sameScope(p, s.Project, s.Location) {
+		return false
+	}
+
+	return h.iamRival == nil || !h.iamRival(r.Context(), p.project, p.location, p.name)
+}
+
+// sameScope compares a path's scope with a resource's. A resource created
+// through the library may carry no project.
+func sameScope(p *crPath, project, location string) bool {
+	return (project == "" || project == p.project) && location == p.location
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].

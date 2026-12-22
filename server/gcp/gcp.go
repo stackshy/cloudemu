@@ -7,6 +7,7 @@
 package gcp
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -634,6 +635,15 @@ func New(d Drivers) *server.Server {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
+
+		if ms := d.Metastore; ms != nil {
+			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
+				_, err := ms.GetService(ctx, project, location, id)
+
+				return err == nil
+			})
+		}
+
 		srv.Register(crH)
 	}
 
