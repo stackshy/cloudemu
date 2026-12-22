@@ -107,49 +107,75 @@ type keyVersionData struct {
 	TimeOfDeletion string
 	Etag           string
 	Scope          scope.Scope
+	// Material is the key itself: raw bytes for AES, PKCS#8 DER for RSA and
+	// ECDSA. It is persisted but never reported, never changes once set, and is
+	// nil only for a version from an older snapshot that no crypto used yet.
+	Material []byte
 }
 
 // CreateKey creates a master encryption key in a vault, along with its first
 // key version.
 func (m *Mock) CreateKey(spec *KeySpec) (*KeyInfo, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.mu.RLock()
+	_, err := m.checkKeySpecLocked(spec)
+	m.mu.RUnlock()
 
-	if spec.DisplayName == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "displayName is required")
-	}
-
-	if spec.VaultID == "" {
-		id, err := m.soleVaultLocked()
-		if err != nil {
-			return nil, err
-		}
-
-		spec.VaultID = id
-	}
-
-	if err := m.requireActiveVaultLocked(spec.VaultID); err != nil {
-		return nil, err
-	}
-
-	mode, err := protectionMode(spec.ProtectionMode)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := validateShape(spec.Shape); err != nil {
+	material, err := newMaterial(spec.Shape)
+	if err != nil {
 		return nil, err
 	}
 
-	k := m.newKeyLocked(spec, mode)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// The vault may have changed while the material was generated.
+	mode, err := m.checkKeySpecLocked(spec)
+	if err != nil {
+		return nil, err
+	}
+
+	k := m.newKeyLocked(spec, mode, material)
 
 	info := m.toKeyInfo(k)
 
 	return &info, nil
 }
 
-// newKeyLocked stores a key built from spec and mints its first version.
-func (m *Mock) newKeyLocked(spec *KeySpec, mode string) *keyData {
+// checkKeySpecLocked validates a key to create, fills in the vault when spec
+// names none, and returns the protection mode the key is stored under.
+func (m *Mock) checkKeySpecLocked(spec *KeySpec) (string, error) {
+	if spec.DisplayName == "" {
+		return "", cerrors.New(cerrors.InvalidArgument, "displayName is required")
+	}
+
+	if spec.VaultID == "" {
+		id, err := m.soleVaultLocked()
+		if err != nil {
+			return "", err
+		}
+
+		spec.VaultID = id
+	}
+
+	if err := m.requireActiveVaultLocked(spec.VaultID); err != nil {
+		return "", err
+	}
+
+	mode, err := protectionMode(spec.ProtectionMode)
+	if err != nil {
+		return "", err
+	}
+
+	return mode, validateShape(spec.Shape)
+}
+
+// newKeyLocked stores a key built from spec and mints its first version, which
+// holds material.
+func (m *Mock) newKeyLocked(spec *KeySpec, mode string, material []byte) *keyData {
 	id := m.newOCID(typeKey)
 	k := &keyData{
 		ID:             id,
@@ -165,13 +191,13 @@ func (m *Mock) newKeyLocked(spec *KeySpec, mode string) *keyData {
 	}
 
 	m.keys.Set(id, k)
-	k.CurrentVersion = m.newKeyVersionLocked(k).ID
+	k.CurrentVersion = m.newKeyVersionLocked(k, material).ID
 
 	return k
 }
 
 // newKeyVersionLocked mints a key version and points the key at it.
-func (m *Mock) newKeyVersionLocked(k *keyData) *keyVersionData {
+func (m *Mock) newKeyVersionLocked(k *keyData, material []byte) *keyVersionData {
 	kv := &keyVersionData{
 		ID:          m.newOCID(typeKeyVersion),
 		KeyID:       k.ID,
@@ -179,6 +205,7 @@ func (m *Mock) newKeyVersionLocked(k *keyData) *keyVersionData {
 		TimeCreated: m.now(),
 		Etag:        newEtag(),
 		Scope:       k.Scope,
+		Material:    material,
 	}
 
 	m.keyVersions.Set(kv.ID, kv)
@@ -341,6 +368,16 @@ func (m *Mock) ChangeKeyCompartment(id, compartmentID, ifMatch string) (string, 
 // CreateKeyVersion rotates a key: it mints a new version and makes it the
 // key's current one. Earlier versions stay readable, as in real OCI.
 func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
+	shape, err := m.rotatableShape(keyID)
+	if err != nil {
+		return nil, err
+	}
+
+	material, err := newMaterial(shape)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -349,13 +386,27 @@ func (m *Mock) CreateKeyVersion(keyID string) (*KeyVersionInfo, error) {
 		return nil, err
 	}
 
-	kv := m.newKeyVersionLocked(k)
+	kv := m.newKeyVersionLocked(k, material)
 	k.CurrentVersion = kv.ID
 	k.Etag = newEtag()
 
 	info := toKeyVersionInfo(kv)
 
 	return &info, nil
+}
+
+// rotatableShape is the shape of a key about to be rotated, which must be
+// ENABLED.
+func (m *Mock) rotatableShape(keyID string) (KeyShape, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	k, err := m.requireEnabledKeyLocked(keyID)
+	if err != nil {
+		return KeyShape{}, err
+	}
+
+	return k.Shape, nil
 }
 
 // GetKeyVersion returns one version of a key.
@@ -456,6 +507,11 @@ func validateShape(shape KeyShape) error {
 
 	if shape.Algorithm == AlgorithmECDSA && shape.CurveID == "" {
 		return cerrors.New(cerrors.InvalidArgument, "keyShape.curveId is required for an ECDSA key")
+	}
+
+	if curve := curveOfLength[shape.Length]; shape.Algorithm == AlgorithmECDSA && shape.CurveID != curve {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"keyShape.curveId %q is not %s, the curve of a %d-byte ECDSA key", shape.CurveID, curve, shape.Length)
 	}
 
 	if shape.Algorithm != AlgorithmECDSA && shape.CurveID != "" {

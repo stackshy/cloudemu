@@ -41,6 +41,16 @@ type KeyManagement interface {
 	CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
 }
 
+// KeyCrypto is the KMS crypto endpoint. The portable KMS driver addresses keys
+// and versions its own way, so it does not fit here either.
+type KeyCrypto interface {
+	Encrypt(in *vaultprovider.EncryptInput) (*vaultprovider.EncryptedData, error)
+	Decrypt(in *vaultprovider.DecryptInput) (*vaultprovider.DecryptedData, error)
+	GenerateDataKey(in *vaultprovider.DataKeyInput) (*vaultprovider.DataKey, error)
+	Sign(in *vaultprovider.SignInput) (*vaultprovider.SignedData, error)
+	Verify(in *vaultprovider.SignInput, signature []byte) (bool, error)
+}
+
 // SecretManagement is the OCI-shaped secret surface. The portable driver keys
 // secrets by name, lists them unscoped, deletes them outright and gives a
 // version nothing but an identifier; OCI addresses secrets by OCID, scopes
@@ -74,5 +84,6 @@ type SecretManagement interface {
 type Extras interface {
 	VaultManagement
 	KeyManagement
+	KeyCrypto
 	SecretManagement
 }

@@ -418,3 +418,152 @@ func TestVaultSDKKeyStatesAndEtags(t *testing.T) {
 	assert.Equal(t, keymanagement.KeyVersionLifecycleStateEnabled, restored.LifecycleState)
 	assert.Nil(t, restored.TimeOfDeletion)
 }
+
+// sdkCryptoClient is a stock KMS crypto client on a vault's own endpoint.
+func sdkCryptoClient(t *testing.T, cp common.ConfigurationProvider, v keymanagement.Vault) keymanagement.KmsCryptoClient {
+	t.Helper()
+
+	client, err := keymanagement.NewKmsCryptoClientWithConfigurationProvider(cp, *v.CryptoEndpoint)
+	require.NoError(t, err)
+
+	return client
+}
+
+// TestVaultSDKEnvelopeEncryption drives encrypt, decrypt and data key
+// generation through the SDK's KmsCryptoClient, across a rotation. It runs on
+// the shared address with a second vault present, and on label hosts.
+func TestVaultSDKEnvelopeEncryption(t *testing.T) {
+	for _, domain := range []string{"", "kms.localhost"} {
+		t.Run("domain="+domain, func(t *testing.T) {
+			ctx := context.Background()
+			d := ociserver.DriversFrom(ociprovider.New())
+			d.KMSEndpointDomain = domain
+
+			ts := httptest.NewServer(ociserver.New(d))
+			t.Cleanup(ts.Close)
+
+			cp := sdkConfig(t)
+			vault := createSDKVault(t, cp, ts.URL)
+
+			kms := sdkKMSClient(t, cp, vault)
+			kms.HTTPClient = loopbackClient(ts)
+
+			client := sdkCryptoClient(t, cp, vault)
+			client.HTTPClient = loopbackClient(ts)
+
+			key, err := createSDKKey(t, kms)
+			require.NoError(t, err)
+
+			createSDKVault(t, cp, ts.URL)
+
+			aad := map[string]string{"app": "billing"}
+			plaintext := common.String(base64.StdEncoding.EncodeToString([]byte("hunter2")))
+
+			enc, err := client.Encrypt(ctx, keymanagement.EncryptRequest{
+				EncryptDataDetails: keymanagement.EncryptDataDetails{
+					KeyId: key.Id, Plaintext: plaintext, AssociatedData: aad,
+				},
+			})
+			require.NoError(t, err)
+			assert.Equal(t, *key.CurrentKeyVersion, *enc.KeyVersionId)
+			assert.Equal(t, keymanagement.EncryptedDataEncryptionAlgorithmAes256Gcm, enc.EncryptionAlgorithm)
+
+			_, err = kms.CreateKeyVersion(ctx, keymanagement.CreateKeyVersionRequest{KeyId: key.Id})
+			require.NoError(t, err)
+
+			decrypt := keymanagement.DecryptRequest{
+				DecryptDataDetails: keymanagement.DecryptDataDetails{
+					KeyId: key.Id, Ciphertext: enc.Ciphertext, AssociatedData: aad,
+				},
+				RequestMetadata: common.RequestMetadata{RetryPolicy: &noRetry},
+			}
+
+			dec, err := client.Decrypt(ctx, decrypt)
+			require.NoError(t, err)
+			assert.Equal(t, *plaintext, *dec.Plaintext)
+			assert.Equal(t, *enc.KeyVersionId, *dec.KeyVersionId)
+			assert.NotEmpty(t, *dec.PlaintextChecksum)
+
+			decrypt.AssociatedData = nil
+			_, err = client.Decrypt(ctx, decrypt)
+			requireSDKStatus(t, err, http.StatusBadRequest, "InvalidParameter")
+
+			dek, err := client.GenerateDataEncryptionKey(ctx, keymanagement.GenerateDataEncryptionKeyRequest{
+				GenerateKeyDetails: keymanagement.GenerateKeyDetails{
+					KeyId: key.Id, IncludePlaintextKey: common.Bool(true),
+					KeyShape: &keymanagement.KeyShape{
+						Algorithm: keymanagement.KeyShapeAlgorithmAes, Length: common.Int(32),
+					},
+				},
+			})
+			require.NoError(t, err)
+
+			decrypt.Ciphertext = dek.Ciphertext
+			opened, err := client.Decrypt(ctx, decrypt)
+			require.NoError(t, err)
+			assert.Equal(t, *dek.Plaintext, *opened.Plaintext)
+
+			_, err = kms.DisableKey(ctx, keymanagement.DisableKeyRequest{KeyId: key.Id})
+			require.NoError(t, err)
+
+			_, err = client.Decrypt(ctx, decrypt)
+			requireSDKStatus(t, err, http.StatusConflict, "IncorrectState")
+		})
+	}
+}
+
+// TestVaultSDKSignAndVerify signs and verifies with an RSA and an ECDSA key
+// through the SDK's KmsCryptoClient.
+func TestVaultSDKSignAndVerify(t *testing.T) {
+	ctx := context.Background()
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(ociprovider.New())))
+	t.Cleanup(ts.Close)
+
+	cp := sdkConfig(t)
+	vault := createSDKVault(t, cp, ts.URL)
+	kms, client := sdkKMSClient(t, cp, vault), sdkCryptoClient(t, cp, vault)
+
+	for algorithm, shape := range map[keymanagement.SignDataDetailsSigningAlgorithmEnum]keymanagement.KeyShape{
+		keymanagement.SignDataDetailsSigningAlgorithmSha256RsaPkcsPss: {
+			Algorithm: keymanagement.KeyShapeAlgorithmRsa, Length: common.Int(256),
+		},
+		keymanagement.SignDataDetailsSigningAlgorithmEcdsaSha384: {
+			Algorithm: keymanagement.KeyShapeAlgorithmEcdsa, Length: common.Int(48),
+			CurveId: keymanagement.KeyShapeCurveIdP384,
+		},
+	} {
+		key, err := kms.CreateKey(ctx, keymanagement.CreateKeyRequest{
+			CreateKeyDetails: keymanagement.CreateKeyDetails{
+				CompartmentId: common.String(config.DefaultTenancyOCID),
+				DisplayName:   common.String("signer"),
+				KeyShape:      &shape,
+			},
+		})
+		require.NoError(t, err)
+
+		message := common.String(base64.StdEncoding.EncodeToString([]byte("pay 10")))
+
+		signed, err := client.Sign(ctx, keymanagement.SignRequest{
+			SignDataDetails: keymanagement.SignDataDetails{
+				KeyId: key.Id, Message: message, SigningAlgorithm: algorithm,
+			},
+		})
+		require.NoError(t, err)
+
+		verify := keymanagement.VerifyRequest{
+			VerifyDataDetails: keymanagement.VerifyDataDetails{
+				KeyId: key.Id, KeyVersionId: signed.KeyVersionId, Signature: signed.Signature, Message: message,
+				SigningAlgorithm: keymanagement.VerifyDataDetailsSigningAlgorithmEnum(algorithm),
+			},
+		}
+
+		verified, err := client.Verify(ctx, verify)
+		require.NoError(t, err)
+		assert.True(t, *verified.IsSignatureValid)
+
+		verify.Message = common.String(base64.StdEncoding.EncodeToString([]byte("pay 99")))
+		verified, err = client.Verify(ctx, verify)
+		require.NoError(t, err)
+		assert.False(t, *verified.IsSignatureValid)
+	}
+}

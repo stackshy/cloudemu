@@ -29,10 +29,14 @@
 //	GET /secretbundles/{secretId}/versions   — ListSecretBundleVersions
 //	POST /secretbundles/actions/getByName    — GetSecretBundleByName
 //
-// The KMS crypto endpoint — encrypt, decrypt, sign, verify and
-// generateDataEncryptionKey — shares the /20180608 prefix. CloudEmu stores no
-// key material, so those paths are claimed only to answer 501 naming the gap
-// rather than leaving a caller with a bare 404 (tracked in #1552).
+// The KMS crypto endpoint shares the /20180608 prefix and names its key in the
+// body:
+//
+//	POST /encrypt, /decrypt, /generateDataEncryptionKey — AES-GCM, and RSA-OAEP for the first two
+//	POST /sign, /verify                                 — RSA and ECDSA
+//
+// /exportKey is claimed only to answer 501 naming the gap rather than leaving a
+// caller with a bare 404.
 //
 // Single-resource responses carry an etag header, and a mutation carrying an
 // if-match that is not the resource's current etag is 412 NoEtagMatch.
@@ -77,7 +81,8 @@ const (
 	segActions     = "actions"
 )
 
-// Crypto endpoint operations, claimed only to report them as unemulated.
+// Crypto endpoint operations. exportKey is claimed only to report it as
+// unemulated.
 const (
 	segEncrypt   = "encrypt"
 	segDecrypt   = "decrypt"
@@ -241,16 +246,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segSecrets:
 		h.serveSecrets(w, r, rt)
 	default:
-		unemulatedCrypto(w, r, rt.seg(idxCollection))
+		h.serveCrypto(w, r, rt)
 	}
-}
-
-// unemulatedCrypto reports a crypto endpoint operation. CloudEmu stores no key
-// material — a master encryption key here is a record, not a cipher — so an
-// encrypt or sign call would have to invent a ciphertext.
-func unemulatedCrypto(w http.ResponseWriter, r *http.Request, operation string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		operation+" is not emulated: CloudEmu records master encryption keys but stores no key material")
 }
 
 // parsePath splits /{version}/{segments…}.

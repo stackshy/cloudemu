@@ -21,6 +21,10 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // stores: without them a restored mock would mint a second default vault on
 // the next portable CreateSecret and orphan every secret it had restored.
 //
+// A key version's material travels with it, so ciphertexts and signatures made
+// before a restart still decrypt and verify. A version from a snapshot older
+// than that field gets its material on first use.
+//
 // Every Vault value type has fully exported fields, so all four stores
 // round-trip through the generic memstore helper; the mutex and *config.Options
 // are not serialized.
