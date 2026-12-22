@@ -198,7 +198,7 @@ func Run(ctx context.Context, def *StateMachineDef, in *RunInput) *RunResult {
 		it.offset = in.SettleBase
 	}
 
-	res := it.walk(ctx, startAt, startInput)
+	res := it.walkRecovered(ctx, startAt, startInput)
 	res.History = it.hist
 	res.FailedState, res.FailedInput = it.failedState, it.failedInput
 	res.FailedPartial = it.failedPartialJSON()
@@ -218,6 +218,18 @@ func buildHandlers() map[string]handler {
 		TypeParallel: parallelHandler,
 		TypeMap:      mapHandler,
 	}
+}
+
+// walkRecovered is walk with a panic turned into a failed execution. A parked
+// run has its own goroutine, where a panic would stop the whole process.
+func (it *interp) walkRecovered(ctx context.Context, startAt string, input any) (res *RunResult) {
+	defer func() {
+		if r := recover(); r != nil {
+			res = it.fail(errRuntime, fmt.Sprintf("cloudemu: panic while running the state machine: %v", r))
+		}
+	}()
+
+	return it.walk(ctx, startAt, input)
 }
 
 // walk runs the top-level state graph and maps its outcome to a RunResult with
@@ -254,6 +266,10 @@ func (it *interp) runGraph(ctx context.Context, startAt string, states map[strin
 		}
 
 		st := states[cur]
+		if st == nil {
+			return nil, &stateError{Code: errRuntime, Cause: fmt.Sprintf("the definition has no state %q", cur)}
+		}
+
 		it.enterStateContext(st)
 
 		out, next, terminal, err := it.handlers[st.Type](ctx, it, st, raw)

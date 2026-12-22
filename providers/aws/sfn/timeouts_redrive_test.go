@@ -224,6 +224,189 @@ func TestRedriveParallelRerunsOnlyFailedBranches(t *testing.T) {
 	}
 }
 
+const oneTask = `{"StartAt":"T","States":{"T":{"Type":"Task","Resource":"` + lambdaFuncARN + `","End":true}}}`
+
+// update replaces the definition of the state machine exec ran on.
+func update(t *testing.T, m *sfn.Mock, exec *driver.Execution, def string) {
+	t.Helper()
+
+	if _, err := m.UpdateStateMachine(context.Background(), driver.UpdateStateMachineInput{
+		ARN: exec.StateMachineArn, Definition: def,
+	}); err != nil {
+		t.Fatalf("UpdateStateMachine: %v", err)
+	}
+}
+
+// A redrive runs the definition the execution started with, also when an update
+// removed the failed state, and also after a snapshot restore.
+func TestRedriveUsesOriginalDefinition(t *testing.T) {
+	for _, restored := range []bool{false, true} {
+		var (
+			calls atomic.Int32
+			seen  []string
+		)
+
+		ctx := context.Background()
+		m := taskMock(t, failOnce(1, &seen, &calls))
+		exec := startInput(t, m, "redrive-def", oneTask, `{"n":1}`)
+		update(t, m, exec, `{"StartAt":"Renamed","States":{"Renamed":{"Type":"Pass","Result":"new","End":true}}}`)
+
+		if restored {
+			raw, err := m.Snapshot(ctx, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			m = taskMock(t, failOnce(0, &seen, &calls))
+			if err := m.Restore(ctx, raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if _, err := m.RedriveExecution(ctx, exec.ARN); err != nil {
+			t.Fatalf("RedriveExecution: %v", err)
+		}
+
+		got, _ := m.DescribeExecution(ctx, exec.ARN)
+		if got.Status != driver.ExecStatusSucceeded || !jsonEqual(t, got.Output, `{"n":1}`) || calls.Load() != 2 {
+			t.Fatalf("restored=%v: redriven = %s %s (%s), %d Lambda calls", restored, got.Status, got.Output, got.Cause, calls.Load())
+		}
+	}
+}
+
+// A snapshot from before executions kept their definition redrives with the
+// current one. When that no longer has the failed state, the run fails.
+func TestRedriveOldSnapshotWithoutFailedState(t *testing.T) {
+	ctx := context.Background()
+	m := taskMock(t, fakeLambda{fn: func(context.Context, string, []byte) ([]byte, string, error) { return nil, "boom", nil }})
+	exec := startInput(t, m, "redrive-old", oneTask, `{}`)
+	update(t, m, exec, `{"StartAt":"Renamed","States":{"Renamed":{"Type":"Pass","End":true}}}`)
+
+	raw, err := m.Snapshot(ctx, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var snap map[string]map[string]map[string]any
+	if err = json.Unmarshal(raw, &snap); err != nil {
+		t.Fatal(err)
+	}
+
+	delete(snap["executions"][exec.ARN], "Definition")
+
+	if raw, err = json.Marshal(snap); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = m.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = m.RedriveExecution(ctx, exec.ARN); err != nil {
+		t.Fatalf("RedriveExecution: %v", err)
+	}
+
+	got, _ := m.DescribeExecution(ctx, exec.ARN)
+	if got.Status != driver.ExecStatusFailed || got.Error != "States.Runtime" {
+		t.Fatalf("redriven = %s %s (%s), want FAILED States.Runtime", got.Status, got.Error, got.Cause)
+	}
+}
+
+// A Lambda function a redriven execution runs can read, redrive and stop that
+// same execution.
+func TestRedriveLambdaCallsBack(t *testing.T) {
+	ctx := context.Background()
+
+	for _, stop := range []bool{false, true} {
+		var (
+			m     *sfn.Mock
+			calls atomic.Int32
+			arn   string
+		)
+
+		m = taskMock(t, fakeLambda{fn: func(context.Context, string, []byte) ([]byte, string, error) {
+			if calls.Add(1) == 1 {
+				return nil, "boom", nil
+			}
+
+			if got, err := m.DescribeExecution(ctx, arn); err != nil || got.Status != driver.ExecStatusRunning || !got.StopDate.IsZero() {
+				t.Errorf("describe from Lambda = %+v, %v, want RUNNING", got, err)
+			}
+
+			if _, err := m.RedriveExecution(ctx, arn); err == nil {
+				t.Error("redrive of a running execution succeeded")
+			}
+
+			if stop {
+				if _, err := m.StopExecution(ctx, arn, "Halt", "from lambda"); err != nil {
+					t.Errorf("StopExecution: %v", err)
+				}
+			}
+
+			return []byte(`{"ok":1}`), "", nil
+		}})
+
+		arn = startInput(t, m, "call-back", oneTask, `{}`).ARN
+		done := make(chan error, 1)
+
+		go func() {
+			_, err := m.RedriveExecution(ctx, arn)
+			done <- err
+		}()
+
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatalf("RedriveExecution: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("redrive deadlocked on a Lambda that reads the execution")
+		}
+
+		want, wantErr := driver.ExecStatusSucceeded, ""
+		if stop {
+			want, wantErr = driver.ExecStatusAborted, "Halt"
+		}
+
+		if got, _ := m.DescribeExecution(ctx, arn); got.Status != want || got.Error != wantErr {
+			t.Fatalf("stop=%v: final = %s %q, want %s %q", stop, got.Status, got.Error, want, wantErr)
+		}
+	}
+}
+
+// A panic while a definition runs fails that execution; it does not stop the
+// process, whether the run is inline or on a goroutine.
+func TestInterpreterPanicFailsExecution(t *testing.T) {
+	ctx := context.Background()
+	m := taskMock(t, fakeLambda{fn: func(context.Context, string, []byte) ([]byte, string, error) { panic("kaboom") }})
+	actArn, _, _ := m.CreateActivity(ctx, "parks", nil)
+
+	for name, next := range map[string]string{
+		"inline":     `{"Type":"Pass","End":true}`,
+		"background": `{"Type":"Task","Resource":"` + actArn + `","End":true}`,
+	} {
+		def := `{"StartAt":"T","States":{"T":{"Type":"Task","Resource":"` + lambdaFuncARN + `","Next":"N"},"N":` + next + `}}`
+		arn := startInput(t, m, name, def, `{}`).ARN
+
+		var got *driver.Execution
+		for range 100 {
+			if got, _ = m.DescribeExecution(ctx, arn); got.Status != driver.ExecStatusRunning {
+				break
+			}
+
+			time.Sleep(10 * time.Millisecond)
+		}
+
+		if got.Status != driver.ExecStatusFailed || got.Error != "States.Runtime" {
+			t.Fatalf("%s: %s %s, want FAILED States.Runtime", name, got.Status, got.Error)
+		}
+
+		if n := len(got.History); n < 3 || got.History[0].Type != "ExecutionStarted" || got.History[n-1].Type != "ExecutionFailed" {
+			t.Fatalf("%s: history = %+v", name, got.History)
+		}
+	}
+}
+
 // startInput creates a STANDARD machine and starts one execution with input.
 func startInput(t *testing.T, m *sfn.Mock, name, def, input string) *driver.Execution {
 	t.Helper()

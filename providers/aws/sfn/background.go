@@ -120,7 +120,7 @@ func (m *Mock) startBackground(
 	ed := &execData{
 		exec: driver.Execution{
 			ARN: arn, Name: name, StateMachineArn: in.StateMachineArn, Status: driver.ExecStatusRunning,
-			Input: in.Input, StartDate: now,
+			Input: in.Input, StartDate: now, Definition: spec.definition,
 		},
 		running: true, run: h, closeEmitted: true,
 	}
