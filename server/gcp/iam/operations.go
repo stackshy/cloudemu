@@ -63,8 +63,7 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	// Nobody signs in as the new account until the old credentials are gone. An
 	// account that exists stays usable: CreateUser refuses it below.
 	if _, err := h.iam.GetUser(r.Context(), email); err != nil {
-		h.setCreating(email, true)
-		defer h.setCreating(email, false)
+		h.closeSignIn(email)
 	}
 
 	// Persist as a driver User. The SA email is the natural primary key.
@@ -76,13 +75,19 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 			tagDescription: in.ServiceAccount.Description,
 		},
 	}); err != nil {
+		h.openSignIn(email)
 		writeCErr(w, err)
+
 		return
 	}
 
 	if err := h.dropLeftoverKeys(r.Context(), email); err != nil {
 		// Never leave an account that a deleted account's keys can sign in to.
-		_ = h.iam.DeleteUser(r.Context(), email)
+		// If the delete fails too, the account stays closed to sign-in.
+		derr := h.iam.DeleteUser(context.WithoutCancel(r.Context()), email)
+		if derr == nil || cerrors.IsNotFound(derr) {
+			h.openSignIn(email)
+		}
 
 		writeCErr(w, err)
 
@@ -92,6 +97,8 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	if h.tokens != nil {
 		h.tokens.Revoke(email)
 	}
+
+	h.openSignIn(email)
 
 	sa := in.ServiceAccount
 	sa.Etag = saEtag(email, 0)
@@ -184,6 +191,9 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 }
 
 func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, email string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	// Capture a tombstone before the hard delete so a subsequent undelete can
 	// restore the account (real GCP soft-deletes for ~30 days).
 	user, gerr := h.iam.GetUser(r.Context(), email)

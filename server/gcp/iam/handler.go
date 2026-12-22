@@ -75,7 +75,8 @@ type Handler struct {
 
 	// replaceMu serializes the read-modify-write updates that replace a stored
 	// account or role (delete then create), so concurrent PATCHes neither 404
-	// in the gap nor lose a revision bump.
+	// in the gap nor lose a revision bump. Every create, delete and undelete of
+	// an account takes it too, so an account cannot appear or go in between.
 	replaceMu sync.Mutex
 
 	// systemKeyMu makes the creation of an account's Google-managed key atomic.
@@ -86,7 +87,8 @@ type Handler struct {
 	policyVersion map[string]int          // SA email -> monotonic policy etag version
 	disabled      map[string]bool         // SA email -> disabled
 	keyDisabled   map[string]bool         // key id -> disabled
-	creating      map[string]bool         // SA email -> create in progress, no sign-in yet
+	creating      map[string]bool         // SA email -> create not finished, no sign-in yet
+	creates       map[string]uint64       // SA email -> creates started, to spot one during a key lookup
 	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
 	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
 }
@@ -118,6 +120,7 @@ func New(drv iamdriver.IAM, opts ...Option) *Handler {
 		disabled:      make(map[string]bool),
 		keyDisabled:   make(map[string]bool),
 		creating:      make(map[string]bool),
+		creates:       make(map[string]uint64),
 		deletedSA:     make(map[string]*deletedSA),
 		deletedRole:   make(map[string]*deletedRole),
 	}
