@@ -78,19 +78,17 @@ func (disp *dispatcher) acquire(d *httpDelivery) (ok, parked bool) {
 	return false, true
 }
 
-// release frees one of endpoint's slots and returns the next parked delivery
-// for it, if any.
+// release gives up one of endpoint's slots. When a delivery is parked for the
+// endpoint, the slot passes straight to it (returned with slotHeld set) so
+// deliveries to one endpoint keep their order; otherwise the slot is freed.
 func (disp *dispatcher) release(endpoint string) *httpDelivery {
 	disp.mu.Lock()
 	defer disp.mu.Unlock()
 
-	disp.inflight[endpoint]--
-	if disp.inflight[endpoint] <= 0 {
-		delete(disp.inflight, endpoint)
-	}
-
 	parked := disp.backlog[endpoint]
 	if len(parked) == 0 {
+		disp.freeSlotLocked(endpoint)
+
 		return nil
 	}
 
@@ -104,8 +102,24 @@ func (disp *dispatcher) release(endpoint string) *httpDelivery {
 	}
 
 	disp.backlogN--
+	next.slotHeld = true
 
 	return next
+}
+
+// freeSlot returns a slot that a handed-off delivery held but never used.
+func (disp *dispatcher) freeSlot(endpoint string) {
+	disp.mu.Lock()
+	defer disp.mu.Unlock()
+
+	disp.freeSlotLocked(endpoint)
+}
+
+func (disp *dispatcher) freeSlotLocked(endpoint string) {
+	disp.inflight[endpoint]--
+	if disp.inflight[endpoint] <= 0 {
+		delete(disp.inflight, endpoint)
+	}
 }
 
 // drainBacklog removes and returns every delivery parked for endpoint.
@@ -202,13 +216,16 @@ func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) bool {
 	}
 }
 
-// handOff queues the next parked delivery for an endpoint whose slot just freed.
-// If the queue is full the handoff chain would break and leave the rest of the
-// endpoint's backlog with nothing to release it, so the backlog is failed too.
+// handOff queues the next parked delivery, which already holds the slot its
+// predecessor gave up. If the queue is full the slot is freed and, since the
+// rest of the endpoint's backlog would have nothing to release it, the backlog
+// is failed too.
 func (m *Mock) handOff(disp *dispatcher, next *httpDelivery) {
 	if m.enqueue(disp, next) {
 		return
 	}
+
+	disp.freeSlot(next.endpoint)
 
 	for _, d := range disp.drainBacklog(next.endpoint) {
 		m.recordOutcome(d, false)
@@ -235,11 +252,7 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 
 	// A saturated endpoint doesn't get another worker; the delivery waits in
 	// that endpoint's backlog without holding one.
-	if ok, parked := disp.acquire(d); !ok {
-		if !parked {
-			m.recordOutcome(d, false)
-		}
-
+	if !m.takeSlot(disp, d) {
 		return
 	}
 
@@ -259,6 +272,24 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 	default:
 		m.recordOutcome(d, false)
 	}
+}
+
+// takeSlot gets d a concurrent-POST slot on its endpoint: the one handed to it
+// by release, or a free one. A saturated endpoint parks d in its backlog (or
+// drops it as failed when the backlog is full) and takeSlot reports false.
+func (m *Mock) takeSlot(disp *dispatcher, d *httpDelivery) bool {
+	if d.slotHeld {
+		d.slotHeld = false
+
+		return true
+	}
+
+	ok, parked := disp.acquire(d)
+	if !ok && !parked {
+		m.recordOutcome(d, false)
+	}
+
+	return ok
 }
 
 // recordOutcome emits the delivered/failed metric for a finished Notification.
