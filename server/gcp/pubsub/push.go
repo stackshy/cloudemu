@@ -131,7 +131,7 @@ func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
 	var subs []pushSub
 
 	for name, sub := range h.subs {
-		if sub.topic != topicKey || sub.cfg.Detached {
+		if sub.topic != topicKey || sub.cfg.Detached || sub.end != nil {
 			continue
 		}
 
@@ -168,7 +168,7 @@ func pushEndpoint(raw json.RawMessage) string {
 // best-effort: a topic that was never created still records the message so a
 // later pull sees it, and a nil data payload is delivered as an empty body.
 func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string, data []byte, attributes map[string]string) {
-	publishTime := time.Now().UTC()
+	publishTime := h.now()
 
 	topicKey := h.keyFor(project, topicShort)
 
@@ -180,8 +180,9 @@ func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string
 	}
 	id := h.appendMessageLocked(topicKey, &sm)
 	ts := h.topicLog(topicKey)
-	msg := publishedMessage{idx: len(ts.messages) - 1, msg: buildPubsubMessage(id, &sm)}
+	msg := publishedMessage{idx: ts.end() - 1, msg: buildPubsubMessage(id, &sm)}
 	pushSubs := h.pushSubscribersLocked(topicKey)
+	h.pruneLocked(topicKey)
 	h.mu.Unlock()
 
 	h.dispatchPublished(ctx, project, topicShort, []publishedMessage{msg}, pushSubs)

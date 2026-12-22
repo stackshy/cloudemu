@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -55,6 +54,8 @@ const (
 
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
+	// maxPublishBodyBytes leaves room for a 10 MB payload in base64.
+	maxPublishBodyBytes = 16 << 20
 
 	partsTypeOnly = 2 // /v1/projects/{p}/{type}
 	partsResource = 3 // /v1/projects/{p}/{type}/{name}
@@ -199,6 +200,11 @@ func (h *Handler) createTopic(w http.ResponseWriter, r *http.Request, project, n
 		return
 	}
 
+	if err := h.checkTopic(project, &body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	info, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: name, Tags: body.Labels})
 	if err != nil {
 		writeErr(w, err)
@@ -249,6 +255,11 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 		return
 	}
 
+	if err := h.checkTopicPatch(project, &req.Topic, masks); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	h.mu.Lock()
 	ts := h.topicLog(h.key(r, name))
 
@@ -268,11 +279,11 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 func applyTopicMask(ts *topicState, src *topic, masks []string) {
 	for _, m := range masks {
 		switch m {
-		case "labels":
+		case maskLabels:
 			ts.labels = copyLabels(src.Labels)
-		case "messageRetentionDuration":
+		case maskMessageRetention:
 			ts.msgRetentionDuration = src.MessageRetentionDuration
-		case "schemaSettings":
+		case maskSchemaSettings:
 			ts.schemaSettings = src.SchemaSettings
 		case "kmsKeyName":
 			ts.kmsKeyName = src.KmsKeyName
@@ -294,20 +305,29 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
-	// Detach subscriptions from the deleted topic (real Pub/Sub reports their
-	// topic as "_deleted-topic_"). The message log is kept so already-published
-	// messages can still drain.
-	topicKey := h.key(r, name)
+	h.orphanSubscriptions(h.key(r, name))
 
+	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// orphanSubscriptions detaches the subscriptions of a deleted topic: real
+// Pub/Sub reports their topic as "_deleted-topic_". The message log is kept so
+// published messages can still drain, but a topic recreated under the same name
+// does not reattach them.
+func (h *Handler) orphanSubscriptions(topicKey string) {
 	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	ts := h.topicLog(topicKey)
+	ts.iam, ts.msgRetentionDuration, ts.schemaSettings = nil, "", nil
+
 	for _, sub := range h.subs {
-		if sub.topic == topicKey {
+		if sub.topic == topicKey && sub.end == nil {
+			end := ts.end()
+			sub.end = &end
 			sub.cfg.Topic = deletedTopicName
 		}
 	}
-	h.mu.Unlock()
-
-	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, project string) {
@@ -339,7 +359,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 	}
 
 	var req publishRequest
-	if !decodeJSON(w, r, &req) {
+	if !decodeJSONLimit(w, r, &req, maxPublishBodyBytes) {
 		return
 	}
 
@@ -353,7 +373,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 		return
 	}
 
-	publishTime := time.Now().UTC()
+	publishTime := h.now()
 	out := publishResponse{MessageIDs: make([]string, 0, len(req.Messages))}
 	delivery := make([]publishedMessage, 0, len(req.Messages))
 
@@ -364,6 +384,13 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 	h.mu.Lock()
 	ts := h.topicLog(topicKey)
 
+	if err := h.checkSchemaLocked(project, ts, req.Messages); err != nil {
+		h.mu.Unlock()
+		writeErr(w, err)
+
+		return
+	}
+
 	for i := range req.Messages {
 		sm := storedMessage{
 			body:        decodeData(req.Messages[i].Data),
@@ -373,10 +400,11 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 		}
 		id := h.appendMessageLocked(topicKey, &sm)
 		out.MessageIDs = append(out.MessageIDs, id)
-		delivery = append(delivery, publishedMessage{idx: len(ts.messages) - 1, msg: buildPubsubMessage(id, &sm)})
+		delivery = append(delivery, publishedMessage{idx: ts.end() - 1, msg: buildPubsubMessage(id, &sm)})
 	}
 
 	pushSubs := h.pushSubscribersLocked(topicKey)
+	h.pruneLocked(topicKey)
 	h.mu.Unlock()
 
 	// Fan out to push endpoints and event-triggered functions outside the lock,
@@ -395,7 +423,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 func (h *Handler) PublishMessage(
 	ctx context.Context, project, topic string, data []byte, attributes map[string]string,
 ) string {
-	publishTime := time.Now().UTC()
+	publishTime := h.now()
 	sm := storedMessage{body: string(data), attributes: attributes, publishTime: publishTime}
 
 	topicKey := h.keyFor(project, topic)
@@ -403,8 +431,9 @@ func (h *Handler) PublishMessage(
 	h.mu.Lock()
 	ts := h.topicLog(topicKey)
 	id := h.appendMessageLocked(topicKey, &sm)
-	delivery := []publishedMessage{{idx: len(ts.messages) - 1, msg: buildPubsubMessage(id, &sm)}}
+	delivery := []publishedMessage{{idx: ts.end() - 1, msg: buildPubsubMessage(id, &sm)}}
 	pushSubs := h.pushSubscribersLocked(topicKey)
+	h.pruneLocked(topicKey)
 	h.mu.Unlock()
 
 	h.dispatchPublished(ctx, project, topic, delivery, pushSubs)
@@ -558,7 +587,11 @@ func decodeData(data string) string {
 }
 
 func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+	return decodeJSONLimit(w, r, v, maxBodyBytes)
+}
+
+func decodeJSONLimit(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
 
 	if err := json.NewDecoder(r.Body).Decode(v); err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid JSON: "+err.Error())
@@ -574,14 +607,17 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
-func writeError(w http.ResponseWriter, status int, reason, msg string) {
-	writeJSON(w, status, map[string]any{
-		"error": map[string]any{
-			"code":    status,
-			"message": msg,
-			"status":  reason,
-		},
-	})
+func writeError(w http.ResponseWriter, status int, reason, msg string, details ...any) {
+	body := map[string]any{
+		"code":    status,
+		"message": msg,
+		"status":  reason,
+	}
+	if len(details) > 0 {
+		body["details"] = details
+	}
+
+	writeJSON(w, status, map[string]any{"error": body})
 }
 
 // writeErr maps a CloudEmu canonical error to the matching GCP HTTP status and

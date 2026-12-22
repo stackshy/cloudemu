@@ -5,10 +5,12 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -30,6 +32,10 @@ const (
 	// deletedTopicName is what real Pub/Sub reports as a subscription's topic
 	// after the topic it was attached to is deleted.
 	deletedTopicName = "_deleted-topic_"
+
+	maskLabels           = "labels"
+	maskMessageRetention = "messageRetentionDuration"
+	maskSchemaSettings   = "schemaSettings"
 )
 
 // storedMessage is one message in a topic's append-only log. Every subscription
@@ -48,6 +54,7 @@ type storedMessage struct {
 // labels remain owned by the messagequeue driver (the provider layer); this is
 // the Pub/Sub-native state the SQS-style driver cannot express.
 type topicState struct {
+	base     int // index of messages[0]; see retention.go
 	messages []storedMessage
 	iam      *iamPolicy
 
@@ -83,6 +90,9 @@ type subState struct {
 	acked            map[int]bool      // message indices already acknowledged
 	outstanding      map[string]*lease // ackID -> leased message
 	deliveryAttempts map[int]int       // per-index delivery count (dead-letter surface)
+	notBefore        map[int]time.Time // retry-policy backoff per index
+	start            int               // first index published after the subscription was created
+	end              *int              // set when the topic is deleted: no later index is delivered
 	iam              *iamPolicy
 
 	// filter is the parsed (immutable) subscription filter. nil means no filter
@@ -125,6 +135,14 @@ type Handler struct {
 	functionInvoker FunctionInvoker
 
 	ackCounter atomic.Uint64
+
+	// now is the provider's clock when it has one.
+	now func() time.Time
+}
+
+// clocked is implemented by the provider mock to share its time source.
+type clocked interface {
+	Clock() config.Clock
 }
 
 // New returns a Pub/Sub handler backed by mq. defaultProject owns calls that
@@ -141,6 +159,11 @@ func New(mq mqdriver.MessageQueue, defaultProject string) *Handler {
 		snapshots:      make(map[string]*snapState),
 		schemas:        make(map[string]*schemaState),
 		pushDeliverer:  newHTTPPushDeliverer(),
+		now:            func() time.Time { return time.Now().UTC() },
+	}
+
+	if c, ok := mq.(clocked); ok && c.Clock() != nil {
+		h.now = func() time.Time { return c.Clock().Now().UTC() }
 	}
 
 	if a, ok := mq.(wireAttacher); ok {
@@ -215,21 +238,28 @@ func (h *Handler) appendMessageLocked(topicName string, msg *storedMessage) stri
 // the topic are treated as consumed, so it only receives future publishes
 // (matching real Pub/Sub, where a new subscription has no backlog).
 func (h *Handler) newSub(key, topicKey string, cfg *subscription, filter filterExpr) {
-	acked := make(map[int]bool)
+	h.subs[key] = h.emptySub(topicKey, cfg, filter)
 
-	if ts, ok := h.topics[topicKey]; ok {
-		for i := range ts.messages {
-			acked[i] = true
-		}
+	ts, ok := h.topics[topicKey]
+	if !ok {
+		return
 	}
 
-	h.subs[key] = &subState{
+	h.subs[key].start = ts.end()
+	for i := ts.base; i < ts.end(); i++ {
+		h.subs[key].acked[i] = true
+	}
+}
+
+func (h *Handler) emptySub(topicKey string, cfg *subscription, filter filterExpr) *subState {
+	return &subState{
 		cfg:              *cfg,
 		topic:            topicKey,
-		createTime:       time.Now().UTC(),
-		acked:            acked,
+		createTime:       h.now(),
+		acked:            make(map[int]bool),
 		outstanding:      make(map[string]*lease),
 		deliveryAttempts: make(map[int]int),
+		notBefore:        make(map[int]time.Time),
 		filter:           filter,
 	}
 }
@@ -250,7 +280,7 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 		return nil
 	}
 
-	now := time.Now().UTC()
+	now := h.now()
 	sweepExpired(sub, now)
 
 	leased := leasedIndices(sub)
@@ -263,7 +293,7 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 	// maxMessages, so the result stays bounded by the actual message count.
 	var out []receivedMessage
 
-	for idx := range ts.messages {
+	for idx := ts.base; idx < ts.end() && idx < sub.endOr(); idx++ {
 		if len(out) >= maxMessages {
 			break
 		}
@@ -272,12 +302,18 @@ func (h *Handler) deliver(sub *subState, maxMessages int) []receivedMessage {
 			continue
 		}
 
-		key := ts.messages[idx].orderingKey
+		// Unacked messages older than the retention duration are discarded.
+		if now.Sub(ts.at(idx).publishTime) > sub.retention() {
+			sub.acked[idx] = true
+			continue
+		}
+
+		key := ts.at(idx).orderingKey
 		if gate.blocked(key) {
 			continue
 		}
 
-		if leased[idx] {
+		if leased[idx] || now.Before(sub.notBefore[idx]) {
 			gate.hold(key)
 			continue
 		}
@@ -331,7 +367,7 @@ func (h *Handler) tryDeliver(
 ) (receivedMessage, bool) {
 	// A message the filter rejects is never delivered and never backlogged:
 	// real Pub/Sub auto-acknowledges it for this subscription.
-	if sub.filter != nil && !sub.filter.eval(ts.messages[idx].attributes) {
+	if sub.filter != nil && !sub.filter.eval(ts.at(idx).attributes) {
 		sub.acked[idx] = true
 		return receivedMessage{}, false
 	}
@@ -354,7 +390,7 @@ func (h *Handler) tryDeliver(
 		attempt = attempts
 	}
 
-	return buildReceived(ackID, &ts.messages[idx], attempt), true
+	return buildReceived(ackID, ts.at(idx), attempt), true
 }
 
 func leasedIndices(sub *subState) map[int]bool {
@@ -377,6 +413,7 @@ func effectiveAckDeadline(sub *subState) int {
 // routeToDeadLetter forwards message idx to the subscription's dead-letter topic
 // when its delivery attempts have exceeded the configured limit, returning true
 // when the message was dead-lettered (and must not be delivered on the source).
+// The forwarded copy carries the CloudPubSubDeadLetterSource* attributes.
 // The caller holds h.mu.
 func (h *Handler) routeToDeadLetter(sub *subState, idx, attempts int) bool {
 	dlqRef, maxAttempts, ok := parseDeadLetter(sub.cfg.DeadLetterPolicy)
@@ -385,17 +422,33 @@ func (h *Handler) routeToDeadLetter(sub *subState, idx, attempts int) bool {
 	}
 
 	src, ok := h.topics[sub.topic]
-	if !ok || idx >= len(src.messages) {
+	if !ok || idx < src.base || idx >= src.end() {
 		return false
 	}
 
-	msg := src.messages[idx]
+	msg := *src.at(idx)
 	subProject, _, _ := projectctx.Split(sub.topic)
-	h.appendMessageLocked(h.refKeyIn(subProject, dlqRef), &storedMessage{
+
+	if p := projectctx.FromPath(sub.cfg.Name); p != "" {
+		subProject = p
+	}
+
+	attrs := make(map[string]string, len(msg.attributes))
+	for k, v := range msg.attributes {
+		attrs[k] = v
+	}
+
+	attrs["CloudPubSubDeadLetterSourceDeliveryCount"] = strconv.Itoa(attempts - 1)
+	attrs["CloudPubSubDeadLetterSourceSubscription"] = shortName(sub.cfg.Name)
+	attrs["CloudPubSubDeadLetterSourceSubscriptionProject"] = subProject
+	attrs["CloudPubSubDeadLetterSourceTopicPublishTime"] = msg.publishTime.Format(time.RFC3339Nano)
+
+	dlqKey := h.refKeyIn(subProject, dlqRef)
+	h.appendMessageLocked(dlqKey, &storedMessage{
 		body:        msg.body,
-		attributes:  msg.attributes,
+		attributes:  attrs,
 		orderingKey: msg.orderingKey,
-		publishTime: time.Now().UTC(),
+		publishTime: h.now(),
 	})
 
 	return true
@@ -422,13 +475,30 @@ func parseDeadLetter(raw json.RawMessage) (topicRef string, maxAttempts int, ok 
 }
 
 // sweepExpired drops leases whose deadline has passed, making those messages
-// deliverable again. The caller holds h.mu.
+// deliverable again after any retry backoff. The caller holds h.mu.
 func sweepExpired(sub *subState, now time.Time) {
 	for id, l := range sub.outstanding {
 		if now.After(l.deadline) {
 			delete(sub.outstanding, id)
+			sub.backoff(l.msgIdx, l.deadline)
 		}
 	}
+}
+
+// backoff delays redelivery of idx per the retry policy: exponential from the
+// minimum, capped at the maximum, counted from when the delivery failed.
+func (s *subState) backoff(idx int, from time.Time) {
+	lo, hi, ok := backoffBounds(s.cfg.RetryPolicy)
+	if !ok {
+		return
+	}
+
+	d := lo
+	for i := 1; i < s.deliveryAttempts[idx] && d < hi; i++ {
+		d *= 2
+	}
+
+	s.notBefore[idx] = from.Add(min(d, hi))
 }
 
 func buildReceived(ackID string, msg *storedMessage, deliveryAttempt int) receivedMessage {
