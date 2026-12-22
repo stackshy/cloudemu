@@ -21,6 +21,9 @@ const (
 	// httpBacklogSize bounds deliveries parked behind saturated endpoints. A
 	// delivery that finds it full is dropped and counted as failed.
 	httpBacklogSize = 1024
+	// httpBacklogPerEndpoint caps one endpoint's share of the backlog, so a
+	// hung subscriber can't crowd out other saturated endpoints.
+	httpBacklogPerEndpoint = 256
 )
 
 // dispatcher is one generation of the delivery pipeline: a bounded queue drained
@@ -65,7 +68,7 @@ func (disp *dispatcher) acquire(d *httpDelivery) (ok, parked bool) {
 		return true, false
 	}
 
-	if disp.backlogN >= httpBacklogSize {
+	if disp.backlogN >= httpBacklogSize || len(disp.backlog[d.endpoint]) >= httpBacklogPerEndpoint {
 		return false, false
 	}
 
@@ -103,6 +106,18 @@ func (disp *dispatcher) release(endpoint string) *httpDelivery {
 	disp.backlogN--
 
 	return next
+}
+
+// drainBacklog removes and returns every delivery parked for endpoint.
+func (disp *dispatcher) drainBacklog(endpoint string) []*httpDelivery {
+	disp.mu.Lock()
+	defer disp.mu.Unlock()
+
+	parked := disp.backlog[endpoint]
+	delete(disp.backlog, endpoint)
+	disp.backlogN -= len(parked)
+
+	return parked
 }
 
 // requeueAfter puts d back on the queue after delay unless the generation has
@@ -176,10 +191,26 @@ func (m *Mock) sendHTTP(d *httpDelivery) {
 	m.enqueue(disp, d)
 }
 
-func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) {
+func (m *Mock) enqueue(disp *dispatcher, d *httpDelivery) bool {
 	select {
 	case disp.queue <- d:
+		return true
 	default:
+		m.recordOutcome(d, false)
+
+		return false
+	}
+}
+
+// handOff queues the next parked delivery for an endpoint whose slot just freed.
+// If the queue is full the handoff chain would break and leave the rest of the
+// endpoint's backlog with nothing to release it, so the backlog is failed too.
+func (m *Mock) handOff(disp *dispatcher, next *httpDelivery) {
+	if m.enqueue(disp, next) {
+		return
+	}
+
+	for _, d := range disp.drainBacklog(next.endpoint) {
 		m.recordOutcome(d, false)
 	}
 }
@@ -217,7 +248,7 @@ func (m *Mock) attempt(disp *dispatcher, d *httpDelivery) {
 	retry, ok := m.post(disp.ctx, d)
 
 	if next := disp.release(d.endpoint); next != nil && disp.ctx.Err() == nil {
-		m.enqueue(disp, next)
+		m.handOff(disp, next)
 	}
 
 	switch {
