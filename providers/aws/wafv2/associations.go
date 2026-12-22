@@ -66,6 +66,10 @@ func (m *Mock) AssociateWebACL(_ context.Context, webACLARN, resourceARN string)
 		return invalidParameter("WebACLArn and ResourceArn are required")
 	}
 
+	if err := validateResourceARN(resourceARN); err != nil {
+		return err
+	}
+
 	wd, ok := m.webACLByARN(webACLARN)
 	if !ok {
 		return nonexistent("web ACL %q not found", webACLARN)
@@ -85,6 +89,46 @@ func (m *Mock) AssociateWebACL(_ context.Context, webACLARN, resourceARN string)
 	m.assoc[resourceARN] = webACLARN
 
 	return nil
+}
+
+const (
+	svcELB     = "elasticloadbalancing"
+	svcAmplify = "amplify"
+)
+
+// associableARN lists the resource ARN shapes AWS WAF can protect: the service
+// and the resource-path prefix, from the AssociateWebACL API reference.
+var associableARN = []struct{ service, prefix string }{ //nolint:gochecknoglobals // read-only lookup table.
+	{svcELB, "loadbalancer/app/"},
+	{svcELB, "proxy/"},
+	{"apigateway", "/restapis/"},
+	{"appsync", "apis/"},
+	{"cognito-idp", "userpool/"},
+	{"apprunner", "service/"},
+	{"ec2", "verified-access-instance/"},
+	{svcAmplify, "apps/"},
+	{"amplifygen3", "app/"},
+	{"bedrock-agentcore", "gateway/"},
+}
+
+// validateResourceARN rejects ARNs of resources a web ACL cannot be associated
+// with. CloudFront distributions are associated through the distribution's own
+// configuration, never through AssociateWebACL.
+func validateResourceARN(arn string) error {
+	const arnFields = 6
+
+	parts := strings.SplitN(arn, ":", arnFields)
+	if len(parts) != arnFields || parts[0] != "arn" {
+		return invalidParameter("ResourceArn %q is not a valid ARN", arn)
+	}
+
+	for _, a := range associableARN {
+		if parts[2] == a.service && strings.HasPrefix(strings.TrimPrefix(parts[5], "/"), strings.TrimPrefix(a.prefix, "/")) {
+			return nil
+		}
+	}
+
+	return invalidParameter("ResourceArn %q is malformed or refers to a resource that a web ACL cannot be associated with", arn)
 }
 
 // DisassociateWebACL removes the web-ACL association for a resource.
@@ -156,7 +200,7 @@ func resourceMatchesType(arn, resourceType string) bool {
 	case "APPLICATION_LOAD_BALANCER":
 		return strings.Contains(arn, ":elasticloadbalancing:")
 	case "API_GATEWAY":
-		return strings.Contains(arn, ":apigateway:") || strings.Contains(arn, ":execute-api:")
+		return strings.Contains(arn, ":apigateway:")
 	case "APPSYNC":
 		return strings.Contains(arn, ":appsync:")
 	case "COGNITO_USER_POOL":
