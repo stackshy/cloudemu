@@ -4994,6 +4994,29 @@ func helperGetMetric(
 	return result.Values[0]
 }
 
+// helperGetLatestMetric sums a metric over the current minute only, skipping the
+// backfilled history a resource publishes on create.
+func helperGetLatestMetric(
+	t *testing.T,
+	ctx context.Context,
+	mon mondriver.Monitoring,
+	clk *config.FakeClock,
+	namespace, metricName string,
+	dims map[string]string,
+) float64 {
+	t.Helper()
+
+	result, err := mon.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: namespace, MetricName: metricName, Dimensions: dims,
+		StartTime: clk.Now().Add(-time.Second), EndTime: clk.Now().Add(time.Minute), Period: 60, Stat: "Sum",
+	})
+	if err != nil || len(result.Values) == 0 {
+		t.Fatalf("GetMetricData(%s/%s): %v (values %v)", namespace, metricName, err, result)
+	}
+
+	return result.Values[0]
+}
+
 func TestAWSMetricsEmission(t *testing.T) {
 	ctx := context.Background()
 	clk := config.NewFakeClock(time.Now())
@@ -5171,28 +5194,29 @@ func TestAWSMetricsEmission(t *testing.T) {
 			t.Fatalf("Get: %v", err)
 		}
 
-		dims := map[string]string{"CacheClusterId": "m-cache"}
+		dims := map[string]string{"CacheClusterId": "m-cache", "CacheNodeId": "0001"}
 		ns := "AWS/ElastiCache"
 
-		v := helperGetMetric(t, ctx, mon, clk, ns, "SetCommands", dims)
-		if v != 1.0 {
-			t.Errorf("SetCommands: expected 1, got %v", v)
+		// Create publishes the real node metric set; the data plane adds hits,
+		// misses and the item count. No command-name metrics are published.
+		for _, name := range []string{"CPUUtilization", "EngineCPUUtilization", "CurrConnections", "Evictions", "BytesUsedForCache"} {
+			helperGetMetric(t, ctx, mon, clk, ns, name, dims)
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "CacheHits", dims)
+		v := helperGetLatestMetric(t, ctx, mon, clk, ns, "CacheHits", dims)
 		if v != 1.0 {
 			t.Errorf("CacheHits: expected 1, got %v", v)
 		}
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "GetCommands", dims)
+		v = helperGetLatestMetric(t, ctx, mon, clk, ns, "CurrItems", dims)
 		if v != 1.0 {
-			t.Errorf("GetCommands: expected 1, got %v", v)
+			t.Errorf("CurrItems: expected 1, got %v", v)
 		}
 
 		// Get a missing key to trigger CacheMisses
 		_, _ = p.ElastiCache.Get(ctx, "m-cache", "no-key")
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "CacheMisses", dims)
+		v = helperGetLatestMetric(t, ctx, mon, clk, ns, "CacheMisses", dims)
 		if v < 1.0 {
 			t.Errorf("CacheMisses: expected >=1, got %v", v)
 		}
@@ -5493,7 +5517,7 @@ func TestAzureMetricsEmission(t *testing.T) {
 
 		_, _ = p.Cache.Get(ctx, "m-cache", "no-key")
 
-		v = helperGetMetric(t, ctx, mon, clk, ns, "CacheMisses", dims)
+		v = helperGetLatestMetric(t, ctx, mon, clk, ns, "CacheMisses", dims)
 		if v < 1.0 {
 			t.Errorf("CacheMisses: expected >=1, got %v", v)
 		}
