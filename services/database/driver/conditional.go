@@ -22,6 +22,9 @@ type Condition struct {
 	Expression string
 	Names      map[string]string
 	Values     map[string]any
+	// Legacy marks a condition translated from DynamoDB's legacy Expected map,
+	// whose invalid values are reported without naming a placeholder.
+	Legacy bool
 }
 
 // TransactOp kinds, mirroring the four DynamoDB TransactWriteItems actions.
