@@ -9199,6 +9199,38 @@
         "doc": "UpdateEventBus replaces the mutable fields (tags) of an existing"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "EventarcResources",
+        "doc": "EventarcResources serves GCP Eventarc's channels and Advanced resources.",
+        "operations": [
+          {
+            "name": "CreateEventarcResource",
+            "doc": "CreateEventarcResource validates and stores a resource."
+          },
+          {
+            "name": "DeleteEventarcResource",
+            "doc": "DeleteEventarcResource removes a resource and returns it."
+          },
+          {
+            "name": "EventarcProviders",
+            "doc": "EventarcProviders lists the event providers, ordered by id."
+          },
+          {
+            "name": "GetEventarcResource",
+            "doc": "GetEventarcResource returns one resource."
+          },
+          {
+            "name": "ListEventarcResources",
+            "doc": "ListEventarcResources lists one kind in a project and location."
+          },
+          {
+            "name": "UpdateEventarcResource",
+            "doc": "UpdateEventarcResource applies a field-masked update."
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "EventBridge",
       "azure": "EventGrid",

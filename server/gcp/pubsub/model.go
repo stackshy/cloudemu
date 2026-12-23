@@ -1,6 +1,7 @@
 package pubsub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -47,6 +48,11 @@ type storedMessage struct {
 	attributes  map[string]string
 	orderingKey string
 	publishTime time.Time
+	// depth is the delivery depth of the request that published the message.
+	depth int
+	// routed marks an event Eventarc put on a trigger's transport topic. No
+	// publisher can set it.
+	routed bool
 }
 
 // topicState holds a topic's message log and IAM policy. Topic existence and
@@ -94,6 +100,11 @@ type subState struct {
 	end              *int              // set when the topic is deleted: no later index is delivered
 	iam              *iamPolicy
 
+	// trigger names the Eventarc trigger that owns this subscription.
+	trigger string
+	// inflight marks the messages queued for or in delivery to the trigger.
+	inflight map[int]bool
+
 	// filter is the parsed (immutable) subscription filter. nil means no filter
 	// was set, so every message is deliverable.
 	filter filterExpr
@@ -132,6 +143,20 @@ type Handler struct {
 	// topic; nil until the server wires the Cloud Functions handler in.
 	pushDeliverer   PushDeliverer
 	functionInvoker FunctionInvoker
+	// triggers receives the messages of Eventarc's subscriptions, which wait
+	// in triggerQueue for one of triggerWorkers.
+	triggers       TriggerDeliverer
+	triggerQueue   []triggerJob
+	triggerWorkers int
+	// triggerGen changes when the state is replaced or the handler closes, so
+	// deliveries of the old state are dropped; triggerCancel aborts them.
+	triggerGen    uint64
+	triggerCtx    context.Context //nolint:containedctx // cancels the background deliveries
+	triggerCancel context.CancelFunc
+	closed        bool
+	// retryTimer wakes the earliest pending trigger retry at retryAt.
+	retryTimer *time.Timer
+	retryAt    time.Time
 
 	ackCounter atomic.Uint64
 
