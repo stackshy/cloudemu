@@ -24,6 +24,7 @@ package eventarc
 import (
 	"net/http"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
@@ -77,6 +78,9 @@ type Handler struct {
 	resources ebdriver.EventarcResources
 	transport Transport
 	iam       gcpiam.Store
+
+	// createMu serializes trigger creation.
+	createMu sync.Mutex
 }
 
 // New returns an Eventarc handler backed by b.

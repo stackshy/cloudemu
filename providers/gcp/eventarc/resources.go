@@ -205,6 +205,18 @@ func (m *Mock) setChannelState(res *driver.EventarcResource, state string) {
 	m.resources.Set(ch.Ref.Name(), &updated)
 }
 
+// channelConnected reports whether a connection to the channel remains. The
+// caller holds resMu.
+func (m *Mock) channelConnected(channel string) bool {
+	for _, res := range m.resources.All() {
+		if res.Ref.Kind == driver.EventarcChannelConnection && str(res.Spec, fieldChannel) == channel {
+			return true
+		}
+	}
+
+	return false
+}
+
 // checkRefs validates the resources a new or updated resource names. The caller
 // holds resMu.
 func (m *Mock) checkRefs(res *driver.EventarcResource) error {
@@ -407,8 +419,12 @@ func (m *Mock) DeleteEventarcResource(
 
 	if !validateOnly {
 		m.resources.Delete(ref.Name())
-		// A provider that disconnects leaves the channel unable to receive events.
-		m.setChannelState(res, channelInactive)
+
+		// A provider that disconnects leaves the channel unable to receive
+		// events, unless another connection still serves it.
+		if !m.channelConnected(str(res.Spec, fieldChannel)) {
+			m.setChannelState(res, channelInactive)
+		}
 	}
 
 	return publicResource(res), nil

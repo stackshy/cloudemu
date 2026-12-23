@@ -55,6 +55,7 @@ func TestEventarcCompat(t *testing.T) {
 	trigger := &eventarc.Trigger{
 		EventFilters: []*eventarc.EventFilter{
 			{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"},
+			{Attribute: "bucket", Value: "b"},
 		},
 		Destination: &eventarc.Destination{
 			CloudRun: &eventarc.CloudRun{Service: "compat-svc", Region: location},

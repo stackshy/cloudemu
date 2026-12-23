@@ -76,6 +76,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, rt *route, body
 		return
 	}
 
+	// The existence check and the store are one step, so of two concurrent
+	// creates of one id only the first succeeds.
+	h.createMu.Lock()
+	defer h.createMu.Unlock()
+
 	if _, getErr := h.rule(ctx, rt); getErr == nil {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists", name))
 		return
@@ -146,8 +151,13 @@ func (h *Handler) createTransport(ctx context.Context, rt *route, meta *triggerM
 		}
 	}
 
-	return h.transport.CreateManagedSubscription(ctx, meta.Subscription, meta.Topic,
+	err := h.transport.CreateManagedSubscription(ctx, meta.Subscription, meta.Topic,
 		triggerResourceName(rt.project, rt.location, rt.id))
+	if err != nil && meta.OwnsTopic {
+		h.transport.DeleteManagedTopic(ctx, meta.Topic)
+	}
+
+	return err
 }
 
 // newMeta builds the stored fields of a new trigger, including the names of
@@ -200,7 +210,7 @@ func (h *Handler) admit(ctx context.Context, rt *route, body *triggerJSON) (ebdr
 		return none, cerrors.Newf(cerrors.InvalidArgument, "invalid resource id %q", rt.id)
 	}
 
-	if msg := validateEventFilters(body.EventFilters); msg != "" {
+	if msg := validateTrigger(body); msg != "" {
 		return none, cerrors.New(cerrors.InvalidArgument, msg)
 	}
 
@@ -423,7 +433,7 @@ func (h *Handler) patched(
 		return nil, err
 	}
 
-	if msg := validateEventFilters(next.EventFilters); msg != "" {
+	if msg := validateTrigger(next); msg != "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, msg)
 	}
 
@@ -511,11 +521,11 @@ func (h *Handler) doneOperation(rt *route, target, verb string, response any) op
 	}
 }
 
-// writeCErr is gcprest.WriteCErr with a failed precondition reported as the
-// 400 FAILED_PRECONDITION Google APIs return.
+// writeCErr is gcprest.WriteCErr with a failed precondition, which Eventarc
+// raises only for a stale etag, reported as the 409 ABORTED of AIP-154.
 func writeCErr(w http.ResponseWriter, err error) {
 	if cerrors.IsFailedPrecondition(err) {
-		gcprest.WriteError(w, http.StatusBadRequest, "FAILED_PRECONDITION", cerrors.Message(err))
+		gcprest.WriteError(w, http.StatusConflict, "aborted", cerrors.Message(err))
 		return
 	}
 

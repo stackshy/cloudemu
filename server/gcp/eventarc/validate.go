@@ -2,6 +2,7 @@ package eventarc
 
 import (
 	"context"
+	"encoding/json"
 	"strconv"
 	"strings"
 
@@ -26,7 +27,43 @@ const (
 	filterAttrType        = "type"
 	filterAttrServiceName = "serviceName"
 	filterAttrMethodName  = "methodName"
+	filterAttrBucket      = "bucket"
 )
+
+// storageEventPrefix starts every Cloud Storage object event type.
+const storageEventPrefix = "google.cloud.storage.object.v1."
+
+// validateTrigger checks the eventFilters and retryPolicy of a trigger,
+// returning the first INVALID_ARGUMENT message or "".
+func validateTrigger(t *triggerJSON) string {
+	if msg := validateEventFilters(t.EventFilters); msg != "" {
+		return msg
+	}
+
+	return validateRetryPolicy(t.RetryPolicy)
+}
+
+// validateRetryPolicy checks a trigger's retryPolicy: maxAttempts, when set,
+// can only be 1.
+func validateRetryPolicy(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+
+	var p struct {
+		MaxAttempts *int `json:"maxAttempts"`
+	}
+
+	if json.Unmarshal(raw, &p) != nil {
+		return "invalid retryPolicy"
+	}
+
+	if p.MaxAttempts != nil && *p.MaxAttempts != 1 {
+		return "retryPolicy.maxAttempts: the only valid value is 1"
+	}
+
+	return ""
+}
 
 // validateEventFilters checks a trigger's eventFilters against Eventarc's own
 // admission-time rules: a required "type" filter (real Eventarc always
@@ -52,6 +89,12 @@ func validateEventFilters(filters []eventFilterJSON) string {
 	typeValue, hasType := filterValue(filters, filterAttrType)
 	if !hasType {
 		return "eventFilters must include a non-empty 'type' filter"
+	}
+
+	if strings.HasPrefix(typeValue, storageEventPrefix) {
+		if _, ok := filterValue(filters, filterAttrBucket); !ok {
+			return "a Cloud Storage trigger requires a non-empty 'bucket' filter"
+		}
 	}
 
 	if typeValue != eventTypeAuditLogWritten {

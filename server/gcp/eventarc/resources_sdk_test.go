@@ -127,7 +127,7 @@ func TestSDKAdvancedResources(t *testing.T) {
 	}
 
 	_, err = loc.MessageBuses.Delete(bus).Etag("stale").Context(ctx).Do()
-	wantGoogleAPIError(t, err, 400, "etag")
+	wantGoogleAPIError(t, err, 409, "etag")
 
 	if _, err := loc.MessageBuses.Delete(bus).Etag(got.Etag).Context(ctx).Do(); err != nil {
 		t.Fatalf("MessageBuses.Delete: %v", err)

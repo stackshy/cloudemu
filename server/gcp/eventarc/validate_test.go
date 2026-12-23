@@ -153,7 +153,7 @@ func TestSDKEventarcDestinationCloudRunNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "ghost-run", Region: testLocation}},
 	}
 
@@ -179,7 +179,7 @@ func TestSDKEventarcDestinationCloudFunctionNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudFunction: "ghost-fn"},
 	}
 
@@ -212,7 +212,7 @@ func TestSDKEventarcPatchValidation(t *testing.T) {
 	}
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "live", Region: testLocation}},
 	}
 
@@ -269,7 +269,7 @@ func TestSDKEventarcDestinationWorkflow(t *testing.T) {
 	wf := parent() + "/workflows/wf"
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{Workflow: wf},
 	}
 
