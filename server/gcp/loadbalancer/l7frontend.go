@@ -275,14 +275,28 @@ func (h *Handler) gcpResourceInUse(ctx context.Context, rp gcprest.ResourcePath)
 		return h.opaqueRefsField(ctx, rp, []string{https, ssl}, fieldSslPolicy)
 	case resourceSecurityPolicies:
 		return h.securityPolicyInUse(ctx, rp)
+	case resourceTargetPools:
+		return h.targetPoolInUse(ctx, rp)
 	case resourceTargetHTTPProxies, https, resourceTargetTCPProxies, ssl, resourceTargetGRPCProxies,
-		resourceTargetPools, resourceTargetInstances:
+		resourceTargetInstances:
 		return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
 	case resourceInstanceGroups, resourceRegionInstanceGroups, resourceNEGs:
 		return h.backendServiceRefGroup(ctx, rp)
 	default:
 		return ""
 	}
+}
+
+// targetPoolInUse returns the pool using this one as its backup, or the
+// forwarding rule targeting it.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) targetPoolInUse(ctx context.Context, rp gcprest.ResourcePath) string {
+	if pool := h.opaqueRefsField(ctx, rp, []string{resourceTargetPools}, "backupPool"); pool != "" {
+		return pool
+	}
+
+	return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
 }
 
 // securityPolicyInUse returns the backend service or backend bucket the policy
