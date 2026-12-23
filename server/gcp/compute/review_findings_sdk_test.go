@@ -119,9 +119,8 @@ func TestGCEInstanceFromSourceTemplate(t *testing.T) {
 			}
 		}
 
-		// labels is an object, so the patch keeps the template's.
-		if !strings.Contains(text, `"from":"tmpl"`) {
-			t.Errorf("%s: template label lost: %s", scope, text)
+		if strings.Contains(text, `"from":"tmpl"`) {
+			t.Errorf("%s: labels merged instead of replaced", scope)
 		}
 	}
 
@@ -220,7 +219,7 @@ func TestGCESourceTemplateMergePatch(t *testing.T) {
 		"shieldedInstanceConfig":{"enableSecureBoot":true,"enableVtpm":true},
 		"networkInterfaces":[{"network":"global/networks/default"}]}}`)
 	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances?sourceInstanceTemplate=global/instanceTemplates/t",
-		`{"name":"vm","tags":{"items":["c"]},"labels":{"drop":null,"own":"1"},
+		`{"name":"vm","tags":{"items":["c"]},"labels":{"own":"1"},
 		"scheduling":{"onHostMaintenance":"TERMINATE"},"shieldedInstanceConfig":{"enableIntegrityMonitoring":false}}`)
 
 	got := expectCode(t, ts, 200, http.MethodGet, zonesBase+"/instances/vm", "")
@@ -229,7 +228,7 @@ func TestGCESourceTemplateMergePatch(t *testing.T) {
 		"scheduling":             {`"provisioningModel":"SPOT"`, `"instanceTerminationAction":"STOP"`, `"onHostMaintenance":"TERMINATE"`},
 		"shieldedInstanceConfig": {`"enableSecureBoot":true`, `"enableIntegrityMonitoring":false`},
 		"tags":                   {`"items":["c"]`},
-		"labels":                 {`{"keep":"1","own":"1"}`},
+		"labels":                 {`{"own":"1"}`},
 	} {
 		text := toJSON(t, got[field])
 		for _, w := range want {

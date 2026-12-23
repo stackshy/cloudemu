@@ -15,7 +15,8 @@ const paramSourceTemplate = "sourceInstanceTemplate"
 // decodeInsert reads an instances.insert body. With sourceInstanceTemplate the
 // body is applied to the template's properties as a JSON merge patch
 // (RFC 7396): objects merge member by member, any other value replaces the
-// template's, and null removes it.
+// template's, and null removes it. labels is the exception: instances.insert
+// treats it as a repeated field, so the body's labels replace the template's.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) decodeInsert(
@@ -34,6 +35,10 @@ func (h *Handler) decodeInsert(
 	properties, ok := h.templateProperties(w, rp.Project, ref)
 	if !ok {
 		return false
+	}
+
+	if _, set := body["labels"]; set {
+		delete(properties, "labels")
 	}
 
 	raw, err := json.Marshal(mergePatchValue(properties, body))
