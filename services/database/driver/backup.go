@@ -3,11 +3,12 @@ package driver
 import "context"
 
 // Backup status/type constants a DynamoDB on-demand backup carries. A backup is
-// synchronous in the emulator, so it lands AVAILABLE immediately, and every
-// backup this surface creates is a user-initiated (USER) backup.
+// synchronous in the emulator, so it lands AVAILABLE immediately. A backup is
+// user-initiated (USER) or taken by the AWS Backup service (AWS_BACKUP).
 const (
 	BackupStatusAvailable = "AVAILABLE"
 	BackupTypeUser        = "USER"
+	BackupTypeAWSBackup   = "AWS_BACKUP"
 )
 
 // BackupInfo describes a single on-demand table backup. SourceTable is the
@@ -20,7 +21,7 @@ type BackupInfo struct {
 	BackupArn   string
 	BackupName  string
 	Status      string  // BackupStatusAvailable
-	Type        string  // BackupTypeUser
+	Type        string  // BackupTypeUser or BackupTypeAWSBackup
 	CreatedUnix float64 // backup creation time (Unix seconds)
 	SizeBytes   int64   // approximate on-the-wire size of the backed-up items
 	ItemCount   int64   // number of items captured

@@ -106,6 +106,7 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 		TableName               string `json:"TableName"`
 		Limit                   *int   `json:"Limit"`
 		ExclusiveStartBackupArn string `json:"ExclusiveStartBackupArn"`
+		BackupType              string `json:"BackupType"`
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
@@ -123,8 +124,28 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	infos = backupsAfter(infos, req.ExclusiveStartBackupArn)
+	infos = backupsAfter(backupsOfType(infos, req.BackupType), req.ExclusiveStartBackupArn)
 	wire.WriteJSON(w, listBackupsResponse(infos, req.Limit))
+}
+
+// backupsOfType keeps the backups a BackupType filter selects. The default is
+// USER, and ALL covers USER and SYSTEM backups; the ones AWS Backup took are
+// only listed when asked for.
+func backupsOfType(infos []dbdriver.BackupInfo, filter string) []dbdriver.BackupInfo {
+	want := filter
+	if want == "" || want == "ALL" {
+		want = dbdriver.BackupTypeUser
+	}
+
+	out := make([]dbdriver.BackupInfo, 0, len(infos))
+
+	for i := range infos {
+		if infos[i].Type == want {
+			out = append(out, infos[i])
+		}
+	}
+
+	return out
 }
 
 // backupsAfter drops every backup whose ARN is at or before start, resuming an

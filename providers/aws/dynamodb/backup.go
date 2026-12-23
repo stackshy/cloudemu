@@ -31,6 +31,58 @@ type backupData struct {
 
 // CreateBackup snapshots the table's schema and items under a fresh BackupArn.
 func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver.BackupInfo, error) {
+	return m.createBackup(table, backupName, driver.BackupTypeUser)
+}
+
+// CreateAWSBackup takes a backup on behalf of the AWS Backup service.
+func (m *Mock) CreateAWSBackup(_ context.Context, table, backupName string) (driver.BackupInfo, error) {
+	return m.createBackup(table, backupName, driver.BackupTypeAWSBackup)
+}
+
+// ImportBackupFrom copies a backup from src, which may serve another Region,
+// under a new BackupArn. AWS Backup copy jobs use it.
+func (m *Mock) ImportBackupFrom(_ context.Context, src *Mock, backupArn, backupName string) (driver.BackupInfo, error) {
+	info, items, err := src.exportBackup(backupArn)
+	if err != nil {
+		return driver.BackupInfo{}, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	table := idgen.AWSARN("dynamodb", m.opts.Region, m.opts.AccountID, "table/"+info.SourceTable.Name)
+	info.BackupArn = table + "/backup/" + m.newBackupID()
+	info.BackupName = backupName
+	info.Type = driver.BackupTypeAWSBackup
+	info.CreatedUnix = float64(m.opts.Clock.Now().Unix())
+
+	m.backups[info.BackupArn] = &backupData{info: info, items: items}
+
+	return info, nil
+}
+
+// exportBackup returns copies of a backup's description and items.
+func (m *Mock) exportBackup(backupArn string) (driver.BackupInfo, []map[string]any, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	b, ok := m.backups[backupArn]
+	if !ok {
+		return driver.BackupInfo{}, nil, cerrors.Newf(cerrors.NotFound, "Backup not found: %s", backupArn)
+	}
+
+	info := b.info
+	info.SourceTable = deepCopyTableConfig(&b.info.SourceTable)
+
+	items := make([]map[string]any, 0, len(b.items))
+	for _, it := range b.items {
+		items = append(items, deepCopyItem(it))
+	}
+
+	return info, items, nil
+}
+
+func (m *Mock) createBackup(table, backupName, backupType string) (driver.BackupInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -52,7 +104,7 @@ func (m *Mock) CreateBackup(_ context.Context, table, backupName string) (driver
 		BackupArn:   td.config.TableArn + "/backup/" + m.newBackupID(),
 		BackupName:  backupName,
 		Status:      driver.BackupStatusAvailable,
-		Type:        driver.BackupTypeUser,
+		Type:        backupType,
 		CreatedUnix: float64(m.opts.Clock.Now().Unix()),
 		SizeBytes:   size,
 		ItemCount:   int64(len(items)),
@@ -309,4 +361,23 @@ func deepCopyValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// TableSizeBytes returns the size of a table's items, computed the way a
+// backup's size is.
+func (m *Mock) TableSizeBytes(_ context.Context, table string) (int64, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	td, exists := m.tables[table]
+	if !exists {
+		return 0, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
+	}
+
+	var size int64
+	for _, it := range td.items.All() {
+		size += int64(itemSizeBytes(it))
+	}
+
+	return size, nil
 }
