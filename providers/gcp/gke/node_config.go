@@ -15,6 +15,7 @@ const (
 	taintsKey           = "taints"
 	kubeletConfigKey    = "kubeletConfig"
 	workloadMetadataKey = "workloadMetadataConfig"
+	nodeImageConfigKey  = "nodeImageConfig"
 )
 
 // taintEffects maps GKE's NodeTaint effect names to Kubernetes ones.

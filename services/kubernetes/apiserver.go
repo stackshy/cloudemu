@@ -60,6 +60,17 @@ type APIServer struct {
 	// seeds (see SetNodeCount). Default 0 is treated as 1 (single node). >1 opts
 	// clusters into the multi-node first-fit scheduler.
 	nodeCount int
+
+	// restoreHooks run after Restore has installed the snapshot (see OnRestore).
+	restoreHooks []func()
+}
+
+// OnRestore registers fn to run after each successful Restore, so a control
+// plane can bring the restored data plane in line with its own state.
+func (s *APIServer) OnRestore(fn func()) {
+	s.mu.Lock()
+	s.restoreHooks = append(s.restoreHooks, fn)
+	s.mu.Unlock()
 }
 
 // NewAPIServer returns an empty APIServer with no registered clusters.
@@ -276,6 +287,8 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	state.settleVersion()
 
 	// Rewrite the request URL so downstream handlers see the standard
 	// Kubernetes paths (/api/v1/..., /apis/apps/v1/...) without the cluster

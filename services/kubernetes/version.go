@@ -196,6 +196,21 @@ type pendingServerVersion struct {
 	at    time.Time
 }
 
+// settleVersion applies a scheduled version switch that has come due, so the
+// seeded nodes report the new version too.
+func (s *ClusterState) settleVersion() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p := s.pendingVersion
+	if p == nil || p.clock.Now().Before(p.at) {
+		return
+	}
+
+	s.serverVersion, s.pendingVersion = p.info, nil
+	s.setBootstrapKubeletLocked(p.info.GitVersion)
+}
+
 // ServerVersion returns what this cluster reports on /version.
 func (s *ClusterState) ServerVersion() version.Info {
 	s.mu.RLock()

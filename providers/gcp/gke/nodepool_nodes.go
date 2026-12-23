@@ -21,8 +21,9 @@ import (
 // A pool's node count is per zone, so each zone is synced as its own data-plane
 // group and moving a pool off a zone removes exactly that zone's nodes.
 //
-// Lock order: every sync runs under m.mu and calls into the data plane
-// (APIServer.Lookup, then ClusterState.SyncNodePool), which never calls back.
+// Nodes are built from a copy of the pool without m.mu held, so a large pool
+// does not block the control plane. Lock order is nodeMu -> mu, and the data
+// plane never calls back.
 
 const (
 	// maxNodeNamePrefix keeps "gke-<cluster>-<pool>" short enough that the
@@ -299,6 +300,27 @@ func shortHash(s string, n int) string {
 	return hex.EncodeToString(sum[:])[:n]
 }
 
+// syncedPool records what a pool's Nodes were last built from.
+type syncedPool struct {
+	zones []string
+	print string
+}
+
+// suffixAlphabet is the character set of a GKE node name suffix.
+const suffixAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+
+// nodeSuffix derives a node name's four characters; attempt redraws it.
+func nodeSuffix(ip string, attempt int) string {
+	sum := sha256.Sum256([]byte(ip + "/" + strconv.Itoa(attempt)))
+	out := make([]byte, nodeHashLen)
+
+	for i := range out {
+		out[i] = suffixAlphabet[int(sum[i])%len(suffixAlphabet)]
+	}
+
+	return string(out)
+}
+
 // dataPlanePool is the desired Node group for one zone of a node pool.
 func (m *Mock) dataPlanePool(np *NodePool, zone string, count int64) kubernetes.NodePool {
 	group := np.Name + "/" + zone
@@ -310,6 +332,7 @@ func (m *Mock) dataPlanePool(np *NodePool, zone string, count int64) kubernetes.
 
 	prefix += "-" + shortHash(np.ClusterName+"/"+group, nodeGroupHashLen) + "-"
 	capacity, allocatable := nodeResources(np)
+	lastIP, attempt := "", 0
 
 	return kubernetes.NodePool{
 		Name:        group,
@@ -320,7 +343,16 @@ func (m *Mock) dataPlanePool(np *NodePool, zone string, count int64) kubernetes.
 		Capacity:    capacity,
 		Allocatable: allocatable,
 		Info:        nodeInfoFor(np),
-		NodeName:    func(ip string) string { return prefix + shortHash(ip, nodeHashLen) },
+		// The data plane asks again when a name is taken.
+		NodeName: func(ip string) string {
+			if ip != lastIP {
+				lastIP, attempt = ip, 0
+			} else {
+				attempt++
+			}
+
+			return prefix + nodeSuffix(ip, attempt)
+		},
 		ProviderID: func(z, name string) string {
 			return "gce://" + m.opts.ProjectID + "/" + z + "/" + name
 		},
@@ -342,31 +374,101 @@ func (m *Mock) k8sStateLocked(key string) *kubernetes.ClusterState {
 	return m.k8sAPI.Lookup(uid)
 }
 
-// syncPoolNodesLocked converges the pool's Node objects: its per-zone count in
-// each of its zones, and none in the zones of before that it has left. Caller
-// holds m.mu.
-func (m *Mock) syncPoolNodesLocked(np *NodePool, before []string) {
-	state := m.k8sStateLocked(clusterKey(np.Location, np.ClusterName))
+// syncNodes converges the Node objects of a cluster's pools, including pools
+// that are gone. The caller must not hold m.mu.
+func (m *Mock) syncNodes(location, cluster string) {
+	m.nodeMu.Lock()
+	defer m.nodeMu.Unlock()
+
+	prefix := location + "/" + cluster + "/"
+
+	m.mu.RLock()
+	state := m.k8sStateLocked(clusterKey(location, cluster))
+	pools := m.poolsWithLocked(location, cluster, nil, nil)
+	m.mu.RUnlock()
+
+	live := make(map[string]bool, len(pools))
+	for i := range pools {
+		live[nodePoolKey(location, cluster, pools[i].Name)] = true
+	}
+
+	for key, last := range m.synced {
+		if hasPrefix(key, prefix) && !live[key] {
+			gone := NodePool{Name: key[len(prefix):], ClusterName: cluster, Location: location}
+			m.dropZones(state, &gone, last.zones)
+			delete(m.synced, key)
+		}
+	}
+
 	if state == nil {
 		return
 	}
 
-	current := np.Zones()
-
-	for _, zone := range before {
-		if indexOf(current, zone) < 0 {
-			state.SyncNodePool(m.dataPlanePool(np, zone, 0))
-		}
-	}
-
-	for _, zone := range current {
-		state.SyncNodePool(m.dataPlanePool(np, zone, np.NodeCount))
+	for i := range pools {
+		m.syncPool(state, &pools[i])
 	}
 }
 
-// removePoolNodesLocked deletes every Node of the pool. Caller holds m.mu.
-func (m *Mock) removePoolNodesLocked(np *NodePool) {
-	gone := *np
-	gone.NodeCount = 0
-	m.syncPoolNodesLocked(&gone, nil)
+// dropZones deletes the pool's Nodes in zones. Caller holds m.nodeMu.
+func (m *Mock) dropZones(state *kubernetes.ClusterState, np *NodePool, zones []string) {
+	if state == nil {
+		return
+	}
+
+	for _, zone := range zones {
+		state.SyncNodePool(m.dataPlanePool(np, zone, 0))
+	}
+}
+
+// syncPool builds one pool's Nodes unless nothing that shapes them has changed.
+// Caller holds m.nodeMu.
+func (m *Mock) syncPool(state *kubernetes.ClusterState, np *NodePool) {
+	key := nodePoolKey(np.Location, np.ClusterName, np.Name)
+	zones := np.Zones()
+	// NodePool holds only strings, numbers and raw JSON, so this cannot fail.
+	raw, _ := json.Marshal(np)
+	last := m.synced[key]
+
+	if last.print == string(raw) {
+		return
+	}
+
+	var left []string
+
+	for _, zone := range last.zones {
+		if indexOf(zones, zone) < 0 {
+			left = append(left, zone)
+		}
+	}
+
+	m.dropZones(state, np, left)
+
+	for _, zone := range zones {
+		state.SyncNodePool(m.dataPlanePool(np, zone, np.NodeCount))
+	}
+
+	m.synced[key] = syncedPool{zones: zones, print: string(raw)}
+}
+
+// resyncAllNodes rebuilds every cluster's Nodes after the data plane was
+// restored, so clusters saved without Nodes get them.
+func (m *Mock) resyncAllNodes() {
+	m.nodeMu.Lock()
+	clear(m.synced)
+	m.nodeMu.Unlock()
+
+	m.mu.RLock()
+	clusters := m.clusters.All()
+
+	for key := range clusters {
+		if state := m.k8sStateLocked(key); state != nil {
+			state.UseManagedNodes()
+		}
+	}
+	m.mu.RUnlock()
+
+	//nolint:gocritic // map values are copied once per restore.
+	for _, c := range clusters {
+		m.syncNodes(c.Location, c.Name)
+	}
 }

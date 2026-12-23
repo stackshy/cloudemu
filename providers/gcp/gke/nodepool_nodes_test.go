@@ -129,19 +129,127 @@ func TestNodePoolNodesFollowSizeZonesAndDelete(t *testing.T) {
 	}
 }
 
-func TestBootstrapNodeReportsClusterVersion(t *testing.T) {
-	ctx := context.Background()
+func TestZeroNodeClusterHasNoNodes(t *testing.T) {
 	m, _ := newNodeMock(t)
 
-	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+	if _, _, err := m.CreateCluster(context.Background(), &CreateClusterInput{
 		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(0),
 	}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
-	nodes := listK8sNodes(t, m.Endpoint("us-central1-a", "c1"))
-	if len(nodes) != 1 || nodes[0].Status.NodeInfo.KubeletVersion != "v"+StubMasterVer {
-		t.Fatalf("nodes = %+v", nodes)
+	if nodes := listK8sNodes(t, m.Endpoint("us-central1-a", "c1")); len(nodes) != 0 {
+		t.Fatalf("nodes = %d, want none", len(nodes))
+	}
+}
+
+func TestNodeCountLimits(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newNodeMock(t)
+	huge := int64Ptr(200000)
+
+	_, _, err := m.CreateCluster(ctx, &CreateClusterInput{Name: "c1", Location: nodeZoneRegion, InitialNodeCount: huge})
+	assertInvalid(t, "create", err)
+
+	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(1),
+	}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &NodePoolSpec{Name: "p", InitialNodeCount: huge})
+	assertInvalid(t, "create pool", err)
+
+	_, _, err = m.CreateNodePool(ctx, "us-central1-a", "c1", &NodePoolSpec{Name: "p", AutoscalingOn: true, AutoscalingMax: 1001})
+	assertInvalid(t, "autoscaling max", err)
+
+	_, err = m.SetNodePoolSize(ctx, "us-central1-a", "c1", "default-pool", 1001)
+	assertInvalid(t, "setSize", err)
+
+	_, err = m.SetNodePoolAutoscaling(ctx, "us-central1-a", "c1", "default-pool", true, 1, 1001)
+	assertInvalid(t, "setAutoscaling", err)
+
+	_, err = m.UpdateCluster(ctx, "us-central1-a", "c1", &UpdateClusterInput{
+		Autoscaling: &PoolAutoscaling{Enabled: true, MaxNodeCount: 1001},
+	})
+	assertInvalid(t, "desired autoscaling", err)
+
+	_, err = m.SetLocations(ctx, "us-central1-a", "c1", []string{"us-central1-a", "us-central1-a"})
+	assertInvalid(t, "repeated zone", err)
+
+	// 22 full pools over three zones pass the per-cluster limit.
+	pools := make([]NodePool, 22)
+	for i := range pools {
+		pools[i] = NodePool{Location: nodeZoneRegion, NodeCount: maxNodesPerPoolZone}
+	}
+
+	assertInvalid(t, "cluster total", checkClusterTotal(nil, pools))
+	assertInvalid(t, "autopilot total", checkClusterTotal(&Autopilot{Enabled: true}, pools[:2]))
+}
+
+func assertInvalid(t *testing.T, what string, err error) {
+	t.Helper()
+
+	if !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("%s: err = %v, want InvalidArgument", what, err)
+	}
+}
+
+func TestThousandNodesPerZoneHaveUniqueNames(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newNodeMock(t)
+
+	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+		Name: "c1", Location: "us-central1-a", InitialNodeCount: int64Ptr(maxNodesPerPoolZone),
+	}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	names := map[string]bool{}
+	for _, n := range listK8sNodes(t, m.Endpoint("us-central1-a", "c1")) {
+		names[n.Name] = true
+	}
+
+	if len(names) != maxNodesPerPoolZone {
+		t.Fatalf("unique names = %d, want %d", len(names), maxNodesPerPoolZone)
+	}
+
+	if _, err := m.DeleteNodePool(ctx, "us-central1-a", "c1", "default-pool"); err != nil {
+		t.Fatalf("DeleteNodePool: %v", err)
+	}
+
+	if nodes := listK8sNodes(t, m.Endpoint("us-central1-a", "c1")); len(nodes) != 0 {
+		t.Fatalf("nodes after delete = %d", len(nodes))
+	}
+}
+
+// A data plane restored from a snapshot without pool Nodes gets them.
+func TestRestoreBuildsMissingNodes(t *testing.T) {
+	ctx := context.Background()
+	m, api := newNodeMock(t)
+
+	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+		Name: "c1", Location: nodeZoneRegion, InitialNodeCount: int64Ptr(1),
+	}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	state := api.Lookup(m.k8sUIDs[clusterKey(nodeZoneRegion, "c1")])
+	for _, zone := range DefaultLocations(nodeZoneRegion) {
+		state.SyncNodePool(kubernetes.NodePool{Name: "default-pool/" + zone})
+	}
+
+	raw, err := api.Snapshot(ctx, true)
+	if err != nil {
+		t.Fatalf("Snapshot: %v", err)
+	}
+
+	if err := api.Restore(ctx, raw); err != nil {
+		t.Fatalf("Restore: %v", err)
+	}
+
+	if got := countByPool(listK8sNodes(t, m.Endpoint(nodeZoneRegion, "c1"))); got["default-pool"] != 3 {
+		t.Fatalf("after restore = %v, want 3", got)
 	}
 }
 

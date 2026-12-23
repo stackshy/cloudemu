@@ -83,6 +83,7 @@ var apiServerPersistedFields = map[string]struct{}{
 var apiServerRuntimeFields = map[string]struct{}{
 	"mu":                   {}, // lock, never serialized
 	"baseURL":              {}, // host/port differ per run, must NOT persist
+	"restoreHooks":         {}, // callbacks re-registered by the control planes
 	"clock":                {}, // config re-injected before restore
 	"admissionEnabled":     {}, // config re-injected before restore
 	"admissionClient":      {}, // runtime *http.Client
