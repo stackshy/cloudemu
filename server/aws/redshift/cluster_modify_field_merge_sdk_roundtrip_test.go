@@ -135,6 +135,12 @@ func TestSDKRedshiftModifyClusterSecurityGroups(t *testing.T) {
 		t.Fatalf("CreateCluster: %v", err)
 	}
 
+	if _, err := client.CreateClusterSecurityGroup(ctx, &awsredshift.CreateClusterSecurityGroupInput{
+		ClusterSecurityGroupName: aws.String("classic-sg-1"), Description: aws.String("legacy access"),
+	}); err != nil {
+		t.Fatalf("CreateClusterSecurityGroup: %v", err)
+	}
+
 	if _, err := client.ModifyCluster(ctx, &awsredshift.ModifyClusterInput{
 		ClusterIdentifier:     aws.String("classic-wh"),
 		ClusterSecurityGroups: []string{"classic-sg-1"},

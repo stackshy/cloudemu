@@ -1,6 +1,7 @@
 package redshift
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -61,11 +62,8 @@ func clusterConfigFromForm(form url.Values) rdbdriver.ClusterConfig {
 		Tags:                             parseRedshiftTags(form),
 		IAMRoles:                         awsquery.ListStrings(form, "IamRoles.IamRoleArn"),
 		DefaultIAMRoleARN:                form.Get("DefaultIamRoleArn"),
-	}
-
-	if form.Has("AllowVersionUpgrade") {
-		allow := formBool(form.Get("AllowVersionUpgrade"))
-		cfg.AllowVersionUpgrade = &allow
+		AllowVersionUpgrade:              optionalFormBool(form, "AllowVersionUpgrade"),
+		ManualSnapshotRetentionPeriod:    optionalFormInt(form, "ManualSnapshotRetentionPeriod"),
 	}
 
 	return cfg
@@ -168,30 +166,15 @@ func (h *Handler) modifyCluster(w http.ResponseWriter, r *http.Request) {
 		ClusterSecurityGroups:       awsquery.ListStrings(form, "ClusterSecurityGroups.ClusterSecurityGroupName"),
 		MaintenanceTrackName:        form.Get("MaintenanceTrackName"),
 		ElasticIP:                   form.Get("ElasticIp"),
+		KmsKeyID:                    form.Get("KmsKeyId"),
 		Tags:                        parseRedshiftTags(form),
-	}
 
-	// Retention is applied only when the client sends it; a pointer preserves an
-	// explicit 0 (disable automated snapshots) as distinct from "unchanged".
-	if form.Has("AutomatedSnapshotRetentionPeriod") {
-		retention := formInt(form.Get("AutomatedSnapshotRetentionPeriod"))
-		input.AutomatedSnapshotRetentionPeriod = &retention
-	}
-
-	// Booleans use a pointer so an explicit false is distinct from "not sent".
-	if form.Has("AllowVersionUpgrade") {
-		allow := formBool(form.Get("AllowVersionUpgrade"))
-		input.AllowVersionUpgrade = &allow
-	}
-
-	if form.Has("PubliclyAccessible") {
-		public := formBool(form.Get("PubliclyAccessible"))
-		input.PubliclyAccessible = &public
-	}
-
-	if form.Has("Encrypted") {
-		encrypted := formBool(form.Get("Encrypted"))
-		input.Encrypted = &encrypted
+		// Pointers keep an explicit 0 or false apart from "not sent".
+		AutomatedSnapshotRetentionPeriod: optionalFormInt(form, "AutomatedSnapshotRetentionPeriod"),
+		ManualSnapshotRetentionPeriod:    optionalFormInt(form, "ManualSnapshotRetentionPeriod"),
+		AllowVersionUpgrade:              optionalFormBool(form, "AllowVersionUpgrade"),
+		PubliclyAccessible:               optionalFormBool(form, "PubliclyAccessible"),
+		Encrypted:                        optionalFormBool(form, "Encrypted"),
 	}
 
 	cluster, err := h.db.ModifyCluster(r.Context(), id, input)
@@ -255,37 +238,14 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 	last := clusters[0]
 	last.State = rdbdriver.StateDeleting
 
-	// Unless SkipFinalClusterSnapshot is set, real Redshift takes a final manual
-	// snapshot before removing the cluster and requires a
-	// FinalClusterSnapshotIdentifier to name it (InvalidParameterCombination
-	// otherwise). The snapshot is visible in DescribeClusterSnapshots afterwards.
-	var finalID string
-
-	if !formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
-		finalID = r.Form.Get("FinalClusterSnapshotIdentifier")
-		if finalID == "" {
-			awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterCombination",
-				"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
-
-			return
-		}
-
-		if _, err := h.db.CreateClusterSnapshot(r.Context(),
-			rdbdriver.ClusterSnapshotConfig{ID: finalID, ClusterID: id}); err != nil {
-			writeErr(w, err)
-			return
-		}
+	if formBool(r.Form.Get("SkipFinalClusterSnapshot")) {
+		err = h.db.DeleteCluster(r.Context(), id)
+	} else {
+		err = h.deleteWithFinalSnapshot(r.Context(), id, r.Form)
 	}
 
-	if err := h.db.DeleteCluster(r.Context(), id); err != nil {
-		// DeleteCluster can still fail (engine deprovision, race); roll the final
-		// snapshot back so a rejected delete leaves no phantom snapshot behind.
-		if finalID != "" {
-			_ = h.db.DeleteClusterSnapshot(r.Context(), finalID)
-		}
-
+	if err != nil {
 		writeErr(w, err)
-
 		return
 	}
 
@@ -294,6 +254,39 @@ func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request) {
 		Result:   clusterResult{Cluster: toClusterXML(&last)},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
+}
+
+// deleteWithFinalSnapshot takes a final manual snapshot before removing the
+// cluster. Real Redshift does so unless SkipFinalClusterSnapshot is set, and
+// needs a FinalClusterSnapshotIdentifier to name it. The snapshot is visible in
+// DescribeClusterSnapshots afterwards.
+func (h *Handler) deleteWithFinalSnapshot(ctx context.Context, id string, form url.Values) error {
+	finalID := form.Get("FinalClusterSnapshotIdentifier")
+	if finalID == "" {
+		return rdbdriver.NewParameterCombinationError(
+			"FinalClusterSnapshotIdentifier is required unless SkipFinalClusterSnapshot is true")
+	}
+
+	retention := optionalFormInt(form, "FinalClusterSnapshotRetentionPeriod")
+
+	if d, ok := h.db.(finalSnapshotDeleter); ok {
+		return d.DeleteClusterWithFinalSnapshot(ctx, id, finalID, retention)
+	}
+
+	if _, err := h.db.CreateClusterSnapshot(ctx, rdbdriver.ClusterSnapshotConfig{
+		ID: finalID, ClusterID: id, ManualSnapshotRetentionPeriod: retention,
+	}); err != nil {
+		return err
+	}
+
+	// DeleteCluster can still fail (engine deprovision, race). Take the final
+	// snapshot back so a rejected delete leaves none behind.
+	err := h.db.DeleteCluster(ctx, id)
+	if err != nil {
+		_ = h.db.DeleteClusterSnapshot(ctx, finalID)
+	}
+
+	return err
 }
 
 func (h *Handler) rebootCluster(w http.ResponseWriter, r *http.Request) {
@@ -404,11 +397,38 @@ func (h *Handler) deleteClusterSnapshot(w http.ResponseWriter, r *http.Request) 
 func (h *Handler) restoreFromClusterSnapshot(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	// The snapshot is named by its identifier or its ARN, but not both.
+	snapshotID, snapshotARN := form.Get("SnapshotIdentifier"), form.Get("SnapshotArn")
+	if (snapshotID == "") == (snapshotARN == "") {
+		writeErr(w, rdbdriver.NewParameterCombinationError("specify either SnapshotIdentifier or SnapshotArn"))
+		return
+	}
+
 	input := rdbdriver.RestoreClusterInput{
 		NewClusterID: form.Get("ClusterIdentifier"),
-		SnapshotID:   form.Get("SnapshotIdentifier"),
+		SnapshotID:   snapshotID + snapshotARN,
 		KmsKeyID:     form.Get("KmsKeyId"),
 		Tags:         parseRedshiftTags(form),
+		Redshift: &rdbdriver.RedshiftRestoreOptions{
+			NodeType:                         form.Get("NodeType"),
+			NumberOfNodes:                    formInt(form.Get("NumberOfNodes")),
+			Port:                             formInt(form.Get("Port")),
+			Encrypted:                        formBool(form.Get("Encrypted")),
+			PubliclyAccessible:               formBool(form.Get("PubliclyAccessible")),
+			AvailabilityZone:                 form.Get("AvailabilityZone"),
+			SubnetGroupName:                  form.Get("ClusterSubnetGroupName"),
+			ParameterGroupName:               form.Get("ClusterParameterGroupName"),
+			VPCSecurityGroups:                awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
+			ClusterSecurityGroups:            awsquery.ListStrings(form, "ClusterSecurityGroups.ClusterSecurityGroupName"),
+			IAMRoles:                         awsquery.ListStrings(form, "IamRoles.IamRoleArn"),
+			DefaultIAMRoleARN:                form.Get("DefaultIamRoleArn"),
+			ElasticIP:                        form.Get("ElasticIp"),
+			AllowVersionUpgrade:              optionalFormBool(form, "AllowVersionUpgrade"),
+			MaintenanceTrackName:             form.Get("MaintenanceTrackName"),
+			PreferredMaintenanceWindow:       form.Get("PreferredMaintenanceWindow"),
+			AutomatedSnapshotRetentionPeriod: optionalFormInt(form, "AutomatedSnapshotRetentionPeriod"),
+			ManualSnapshotRetentionPeriod:    optionalFormInt(form, "ManualSnapshotRetentionPeriod"),
+		},
 	}
 
 	cluster, err := h.db.RestoreClusterFromSnapshot(r.Context(), input)
@@ -458,27 +478,6 @@ func (h *Handler) getClusterCredentials(w http.ResponseWriter, r *http.Request) 
 			DBPassword: synthesizedDBPassword,
 			Expiration: expiration.Format("2006-01-02T15:04:05.000Z"),
 		},
-		Metadata: responseMetadata{RequestID: awsquery.RequestID},
-	})
-}
-
-// describeLoggingStatus reports a cluster's audit-logging configuration.
-// Audit logging is not modeled, so an existing cluster always reports logging
-// disabled. Terraform's aws_redshift_cluster read calls this unconditionally to
-// populate its logging block, so a missing action fails the whole create.
-func (h *Handler) describeLoggingStatus(w http.ResponseWriter, r *http.Request) {
-	id := r.Form.Get("ClusterIdentifier")
-
-	// The cluster must exist; ClusterNotFound (404) otherwise, matching AWS.
-	clusters, err := h.db.DescribeClusters(r.Context(), []string{id})
-	if err != nil || len(clusters) == 0 {
-		writeErr(w, errClusterNotFound(id))
-		return
-	}
-
-	awsquery.WriteXMLResponse(w, describeLoggingStatusResponse{
-		Xmlns:    Namespace,
-		Result:   loggingStatusResult{LoggingEnabled: false},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }
@@ -559,6 +558,17 @@ func optionalFormInt(form url.Values, key string) *int {
 	}
 
 	v := formInt(form.Get(key))
+
+	return &v
+}
+
+// optionalFormBool returns the bool value of key, or nil when the form omits it.
+func optionalFormBool(form url.Values, key string) *bool {
+	if !form.Has(key) {
+		return nil
+	}
+
+	v := formBool(form.Get(key))
 
 	return &v
 }

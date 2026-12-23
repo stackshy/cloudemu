@@ -285,7 +285,7 @@ func (h *Handler) toEventSubscriptionXML(ctx context.Context, sub *redshiftprovi
 	}
 }
 
-// tagsMatch applies the TagKeys and TagValues filters. A subscription matches
+// tagsMatch applies the TagKeys and TagValues filters. A resource matches
 // when it has any of the keys and any of the values that were given.
 func tagsMatch(tags []tagXML, keys, values []string) bool {
 	return anyTag(tags, keys, func(t tagXML) string { return t.Key }) &&

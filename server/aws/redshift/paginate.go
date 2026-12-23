@@ -46,3 +46,22 @@ func clampMaxRecords(n int) int {
 		return n
 	}
 }
+
+// renderPage pages items by Marker and MaxRecords and renders each one. For a
+// bad Marker it writes the error itself and returns false.
+func renderPage[T, X any](
+	w http.ResponseWriter, r *http.Request, items []T, key func(T) string, render func(*T) X,
+) (out []X, marker string, ok bool) {
+	page, err := paginateRedshift(items, key, r.Form.Get("Marker"), r.Form.Get("MaxRecords"))
+	if err != nil {
+		writeInvalidMarker(w)
+		return nil, "", false
+	}
+
+	out = make([]X, 0, len(page.Items))
+	for i := range page.Items {
+		out = append(out, render(&page.Items[i]))
+	}
+
+	return out, page.NextPageToken, true
+}

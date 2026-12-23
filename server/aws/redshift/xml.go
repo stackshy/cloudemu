@@ -297,20 +297,6 @@ type getClusterCredentialsResponse struct {
 	Metadata responseMetadata         `xml:"ResponseMetadata"`
 }
 
-// loggingStatusResult mirrors the AWS LoggingStatus shape. Audit logging is not
-// modeled, so LoggingEnabled is always false and the S3/log-export fields stay
-// empty.
-type loggingStatusResult struct {
-	LoggingEnabled bool `xml:"LoggingEnabled"`
-}
-
-type describeLoggingStatusResponse struct {
-	XMLName  xml.Name            `xml:"DescribeLoggingStatusResponse"`
-	Xmlns    string              `xml:"xmlns,attr"`
-	Result   loggingStatusResult `xml:"DescribeLoggingStatusResult"`
-	Metadata responseMetadata    `xml:"ResponseMetadata"`
-}
-
 // ClusterAvailabilityStatus values (the availability of the cluster for
 // queries), distinct from ClusterStatus (the lifecycle state). Terraform's
 // aws_redshift_cluster create/update/delete waiters poll this field, not
@@ -325,11 +311,6 @@ const (
 	// azRelocationDisabled is the terminal AvailabilityZoneRelocationStatus for a
 	// cluster with AZ relocation off (the only mode modeled).
 	azRelocationDisabled = "disabled"
-
-	// defaultManualSnapshotRetainNone is the AWS account default reported for
-	// ManualSnapshotRetentionPeriod, which is not modeled, so terraform's
-	// matching schema default does not perpetually drift.
-	defaultManualSnapshotRetainNone = -1
 
 	// multiAZDisabled is the Redshift MultiAZ value for a single-AZ cluster, the
 	// only mode modeled. The field is an "Enabled"/"Disabled" string (not a bool);
@@ -365,7 +346,7 @@ func toClusterXML(cluster *rdbdriver.Cluster) clusterXML {
 		AllowVersionUpgrade:              cluster.AllowVersionUpgrade,
 		AutomatedSnapshotRetentionPeriod: cluster.AutomatedSnapshotRetentionPeriod,
 		PreferredMaintenanceWindow:       cluster.PreferredMaintenanceWindow,
-		ManualSnapshotRetentionPeriod:    defaultManualSnapshotRetainNone,
+		ManualSnapshotRetentionPeriod:    cluster.ManualSnapshotRetentionPeriod,
 		MaintenanceTrackName:             cluster.MaintenanceTrackName,
 		ClusterVersion:                   cluster.EngineVersion,
 		MasterUsername:                   cluster.MasterUsername,
