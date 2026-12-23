@@ -1237,16 +1237,22 @@ func (h *Handler) lifecycleAction(
 // Location headers pointing to our operationStatuses endpoint. The Azure SDK
 // poller will GET that URL and observe Succeeded immediately.
 func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, opID string) {
-	statusURL := requestScheme(r) + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName +
-		"/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
+	statusURL := asyncOperationURL(r, subscription, opID)
 
 	w.Header().Set("Azure-AsyncOperation", statusURL)
 	w.Header().Set("Location", statusURL)
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// asyncOperationURL is the operationStatuses URL of operation opID, which
+// always reports Succeeded.
+func asyncOperationURL(r *http.Request, subscription, opID string) string {
+	return requestScheme(r) + "://" + r.Host +
+		"/subscriptions/" + subscription +
+		"/providers/" + providerName +
+		"/locations/eastus/operationStatuses/" + opID +
+		"?api-version=2023-09-01"
 }
 
 // findByName looks up a VM by its ARM resource name within a resource group.
