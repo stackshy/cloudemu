@@ -17,12 +17,16 @@ import (
 //	startswith(tagName, 'prefix')
 //
 // Clauses join with "and" (binding tighter) and "or". Values compare
-// case-insensitively except tag values, as in ARM.
+// case-insensitively except tag values, as in ARM. A quote inside a value is
+// written twice, as OData escapes it ('it”s').
 var (
-	reFilterCompare   = regexp.MustCompile(`(?i)^(resourceType|name|location|resourceGroup|tagName|tagValue)\s+(eq|ne)\s+'([^']*)'$`)
-	reFilterSubstring = regexp.MustCompile(`(?i)^substringof\(\s*'([^']*)'\s*,\s*(name|resourceGroup)\s*\)$`)
-	reFilterStarts    = regexp.MustCompile(`(?i)^startswith\(\s*tagName\s*,\s*'([^']*)'\s*\)$`)
+	reFilterCompare   = regexp.MustCompile(`(?i)^(resourceType|name|location|resourceGroup|tagName|tagValue)\s+(eq|ne)\s+'((?:[^']|'')*)'$`)
+	reFilterSubstring = regexp.MustCompile(`(?i)^substringof\(\s*'((?:[^']|'')*)'\s*,\s*(name|resourceGroup)\s*\)$`)
+	reFilterStarts    = regexp.MustCompile(`(?i)^startswith\(\s*tagName\s*,\s*'((?:[^']|'')*)'\s*\)$`)
 )
+
+// unquote turns an OData literal's doubled quotes back into one.
+func unquote(v string) string { return strings.ReplaceAll(v, "''", "'") }
 
 const (
 	fieldTagName  = "tagname"
@@ -127,7 +131,7 @@ func parseAndGroup(expr string) (preds []rowPredicate, byTagValue bool, err erro
 // parseClause compiles one clause. Tag clauses fold into tag and return nil.
 func parseClause(clause string, tag *tagClause) (rowPredicate, error) {
 	if m := reFilterSubstring.FindStringSubmatch(clause); m != nil {
-		col, want := filterColumn(m[2]), strings.ToLower(m[1])
+		col, want := filterColumn(m[2]), strings.ToLower(unquote(m[1]))
 
 		return func(row map[string]any) bool {
 			return strings.Contains(strings.ToLower(valueString(row[col])), want)
@@ -135,7 +139,7 @@ func parseClause(clause string, tag *tagClause) (rowPredicate, error) {
 	}
 
 	if m := reFilterStarts.FindStringSubmatch(clause); m != nil {
-		tag.name, tag.prefix, tag.set = m[1], true, true
+		tag.name, tag.prefix, tag.set = unquote(m[1]), true, true
 		return nil, nil
 	}
 
@@ -144,7 +148,7 @@ func parseClause(clause string, tag *tagClause) (rowPredicate, error) {
 		return nil, invalid("invalid $filter clause %q", clause)
 	}
 
-	field, op, value := strings.ToLower(m[1]), strings.ToLower(m[2]), m[3]
+	field, op, value := strings.ToLower(m[1]), strings.ToLower(m[2]), unquote(m[3])
 
 	switch field {
 	case fieldTagName, fieldTagValue:

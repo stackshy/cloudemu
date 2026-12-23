@@ -31,7 +31,7 @@ func newQueryServer(t *testing.T) (*armresources.Client, *httptest.Server) {
 		tags     map[string]string
 	}{
 		{"ws-one", "rg-a", map[string]string{"env": "prod"}},
-		{"ws-two", "rg-a", map[string]string{"env": "dev", "team": "x"}},
+		{"ws-two", "rg-a", map[string]string{"env": "dev", "team": "x", "owner": "o'brien"}},
 		{"other", "rg-a", nil},
 		{"ws-b", "rg-b", map[string]string{"environment": "prod"}},
 	}
@@ -99,6 +99,7 @@ func TestSDKGenericResourcesFilter(t *testing.T) {
 		"tagName eq 'env' and tagValue eq 'prod'":           {"ws-one"},
 		"startswith(tagName, 'env')":                        {"ws-b", "ws-one", "ws-two"},
 		"name eq 'other' or name eq 'ws-b'":                 {"other", "ws-b"},
+		"tagName eq 'owner' and tagValue eq 'o''brien'":     {"ws-two"},
 		"resourceType eq 'Microsoft.Databricks/workspaces'": {"other", "ws-b", "ws-one", "ws-two"},
 	}
 
