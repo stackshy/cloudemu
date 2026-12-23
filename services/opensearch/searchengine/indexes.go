@@ -114,6 +114,9 @@ func (x *index) applyBody(req map[string]any) error {
 		return err
 	}
 
+	// A null setting asks for the default.
+	maps.DeleteFunc(x.settings, func(_ string, v any) bool { return v == nil })
+
 	if serr := x.readShardSettings(); serr != nil {
 		return serr
 	}
@@ -202,7 +205,7 @@ func flattenSettings(in map[string]any) (map[string]any, error) {
 			k = "index." + k
 		}
 
-		if err := checkSetting(k); err != nil {
+		if err := checkSetting(k, v == nil); err != nil {
 			return nil, err
 		}
 
@@ -228,11 +231,19 @@ func flattenInto(out map[string]any, prefix string, in map[string]any) {
 }
 
 // checkSetting rejects the settings that change what a request returns in a
-// way the engine does not implement, and those only the cluster sets.
-func checkSetting(key string) error {
+// way the engine does not implement, and those only the cluster sets. A null
+// value resets a setting to its default, which the engine does implement.
+func checkSetting(key string, isNull bool) error {
 	switch key {
 	case "index.uuid", "index.creation_date", "index.provided_name", "index.version.created":
 		return illegal("private index setting [%s] can not be set explicitly", key)
+	}
+
+	if isNull {
+		return nil
+	}
+
+	switch key {
 	case "index.default_pipeline", "index.final_pipeline", "index.search.default_pipeline":
 		return Unsupported("the index setting [%s]", key)
 	}
