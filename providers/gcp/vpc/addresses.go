@@ -78,10 +78,11 @@ func (m *Mock) GetGCPAddress(_ context.Context, project, scope, name string) (*d
 }
 
 // ListGCPAddresses returns a project's addresses in scope (every scope when
-// scope is empty), ordered by scope then name.
+// scope is empty; every project's when project is empty), ordered by scope then
+// name.
 func (m *Mock) ListGCPAddresses(_ context.Context, project, scope string) ([]driver.GCPAddress, error) {
 	matched := m.addresses.Filter(func(_ string, a *driver.GCPAddress) bool {
-		return a.Project == project && (scope == "" || a.Scope == scope)
+		return (project == "" || a.Project == project) && (scope == "" || a.Scope == scope)
 	})
 
 	out := make([]driver.GCPAddress, 0, len(matched))
@@ -135,7 +136,7 @@ func (m *Mock) SetGCPAddressLabels(_ context.Context, project, scope, name strin
 			return a
 		}
 
-		if fingerprint == "" || fingerprint != addressLabelFingerprint(labelsOf(obj)) {
+		if fingerprint == "" || !driver.GCPSameFingerprint(fingerprint, addressLabelFingerprint(labelsOf(obj))) {
 			opErr = cerrors.New(cerrors.FailedPrecondition,
 				"Labels fingerprint either invalid or resource labels have changed")
 
