@@ -17,10 +17,10 @@ import (
 	"time"
 )
 
-// Domain processing statuses reported via DomainProcessingStatus. The emulator
-// provisions and deletes deterministically, so only the terminal Active state
-// and the Deleting state a delete returns are modeled.
+// Domain processing statuses reported via DomainProcessingStatus. A domain is
+// Active at once unless config.Options.AsyncSettle opens a Creating window.
 const (
+	ProcessingCreating = "Creating"
 	ProcessingActive   = "Active"
 	ProcessingDeleting = "Deleting"
 )
@@ -453,11 +453,12 @@ type OpenSearch interface {
 	UpdateScheduledAction(ctx context.Context, domainName, actionID, actionType, scheduleAt string,
 		desiredStartTime int64) (map[string]json.RawMessage, error)
 
-	// Indexes (data-plane convenience).
-	CreateIndex(ctx context.Context, domainName, indexName string, settings map[string]json.RawMessage) (map[string]json.RawMessage, error)
+	// Indexes. They act on the indexes of the domain's data plane. schema is the
+	// IndexSchema document; the results are the response bodies.
+	CreateIndex(ctx context.Context, domainName, indexName string, schema map[string]json.RawMessage) (map[string]json.RawMessage, error)
 	DeleteIndex(ctx context.Context, domainName, indexName string) (map[string]json.RawMessage, error)
 	GetIndex(ctx context.Context, domainName, indexName string) (map[string]json.RawMessage, error)
-	UpdateIndex(ctx context.Context, domainName, indexName string, settings map[string]json.RawMessage) (map[string]json.RawMessage, error)
+	UpdateIndex(ctx context.Context, domainName, indexName string, schema map[string]json.RawMessage) (map[string]json.RawMessage, error)
 
 	// Insights.
 	ListInsights(ctx context.Context, page Page) ([]map[string]json.RawMessage, string, error)

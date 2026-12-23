@@ -29,6 +29,15 @@ func validation(format string, args ...any) error {
 	}
 }
 
+// dependencyFailure builds a DependencyFailureException-tagged error for a
+// domain whose cluster is not available.
+func dependencyFailure(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExDependencyFailure,
+		Err:       errors.Newf(errors.FailedPrecondition, format, args...),
+	}
+}
+
 // limitExceeded builds a LimitExceededException-tagged error for breaches of a
 // documented maximum (e.g. the per-domain tag cap).
 func limitExceeded(format string, args ...any) error {

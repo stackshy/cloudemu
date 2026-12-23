@@ -523,6 +523,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// MSK publishes DEFAULT-level AWS/Kafka metrics for each ACTIVE provisioned
 	// cluster once a minute, from the serve scheduler (see Tickables).
 	p.Kafka.SetMonitoring(p.CloudWatch)
+	p.OpenSearch.SetMonitoring(p.CloudWatch)
 	// CloudWatch alarm -> SNS: an alarm state transition fires its configured
 	// SNS-topic actions, fanning a notification out to the topic's subscribers.
 	p.CloudWatch.SetSNSPublisher(p.SNS)
@@ -676,10 +677,12 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
+	// SQS, EFS, Kafka, ELB, RDS, Athena, EMR and OpenSearch run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
-	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// AWS/RDS, AWS/Athena, AWS/ElasticMapReduce and AWS/ES metrics they just published.
+	return []config.Tickable{
+		p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.OpenSearch, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch,
+	}
 }
 
 // Close tears down any real engines wired into the provider via
