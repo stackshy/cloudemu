@@ -1296,6 +1296,16 @@ a fixed struct would silently drop whatever it had not been taught.
 | `GetTTL` | `(ctx, cacheName, key) (time.Duration, error)` |
 | `Persist` | `(ctx, cacheName, key) error` |
 
+### GCP Memorystore instance verbs
+
+The `redis.googleapis.com` v1 handler also serves `:upgrade`, `:failover`,
+`:export`, `:import`, `:rescheduleMaintenance` and `authString`, backed by the
+optional `RedisInstanceOps` driver interface. Export and import use the emulated
+Cloud Storage. An import can only read keys from a file that cloudemu exported;
+another RDB file is accepted and leaves the instance empty. cloudemu never
+schedules maintenance, so `rescheduleMaintenance` reports `FAILED_PRECONDITION`.
+Redis Cluster, Valkey and Memcached are not modeled.
+
 AWS ElastiCache `DescribeCacheClusters` returns `CacheNodes` only when
 `ShowCacheNodeInfo=true`; the Memcached `ConfigurationEndpoint` remains available
 without the flag, as shown in the [AWS API reference](https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_DescribeCacheClusters.html).
