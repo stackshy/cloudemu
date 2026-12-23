@@ -94,6 +94,28 @@ type Handler struct {
 	order []string // lowercased keys, stable list order
 	byKey map[string]*providerEntry
 	store *rpregistration.Mock
+	// inventory reports whether a subscription has resources of a namespace.
+	// Nil counts none.
+	inventory func(r *http.Request, sub, namespace string) bool
+}
+
+// SetInventory installs the check unregister uses to refuse a namespace the
+// subscription still has resources of.
+func (h *Handler) SetInventory(fn func(r *http.Request, sub, namespace string) bool) {
+	h.inventory = fn
+}
+
+func (h *Handler) inUse(r *http.Request, sub, namespace string) bool {
+	return h.inventory != nil && h.inventory(r, sub, namespace)
+}
+
+// Register registers a namespace for a subscription, the way a template
+// deployment registers the providers its resources use. Namespaces outside
+// the catalog are not tracked.
+func (h *Handler) Register(sub, namespace string) {
+	if e, ok := h.byKey[strings.ToLower(namespace)]; ok {
+		h.store.Register(sub, e.namespace)
+	}
 }
 
 // New returns a providers handler over store, seeded with the namespaces
@@ -253,7 +275,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if k == kindRegister {
 		h.store.Register(sub, e.namespace)
 	} else if k == kindUnregister {
-		h.store.Unregister(sub, e.namespace)
+		if err := h.store.Unregister(sub, e.namespace, h.inUse(r, sub, e.namespace)); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, h.render(sub, e))

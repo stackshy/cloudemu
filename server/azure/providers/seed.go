@@ -14,9 +14,9 @@ func defaultProviders() []providerEntry {
 
 	return []providerEntry{
 		newProvider("Microsoft.Resources", rpregistration.StateRegistered, global,
-			"resourceGroups", "subscriptions", "tenants", "providers"),
+			"resourceGroups", "subscriptions", "tenants", "providers", "deployments", "deployments/operations", "tags"),
 		newProvider("Microsoft.Authorization", rpregistration.StateRegistered, global,
-			"roleDefinitions", "roleAssignments"),
+			"roleDefinitions", "roleAssignments", "locks"),
 		newProvider("Microsoft.Insights", rpregistration.StateRegistered, regional,
 			"components", "metricAlerts", "diagnosticSettings"),
 		newProvider("Microsoft.Compute", rpregistration.StateRegistered, regional,

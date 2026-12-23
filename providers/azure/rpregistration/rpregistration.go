@@ -63,9 +63,18 @@ func (m *Mock) Register(sub, ns string) {
 }
 
 // Unregister marks a namespace Unregistered. Writes into it then fail with
-// FailedPrecondition until it is registered again.
-func (m *Mock) Unregister(sub, ns string) {
+// FailedPrecondition until it is registered again. inUse reports whether the
+// subscription still has resources of the namespace; ARM refuses to
+// unregister it then.
+func (m *Mock) Unregister(sub, ns string, inUse bool) error {
+	if inUse {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"The resource provider '%s' cannot be unregistered because the subscription still has resource types from it.", ns)
+	}
+
 	m.set(sub, ns, StateUnregistered, true)
+
+	return nil
 }
 
 func (m *Mock) set(sub, ns, state string, explicit bool) {

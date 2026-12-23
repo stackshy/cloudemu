@@ -25,7 +25,7 @@ func TestFirstUseRegisters(t *testing.T) {
 
 func TestUnregisterBlocksWrites(t *testing.T) {
 	m := New()
-	m.Unregister("s", "Microsoft.Storage")
+	_ = m.Unregister("s", "Microsoft.Storage", false)
 
 	if err := m.AdmitWrite("s", "Microsoft.Storage", StateRegistered); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("err = %v, want FailedPrecondition", err)
@@ -45,7 +45,7 @@ func TestUnregisterBlocksWrites(t *testing.T) {
 func TestSnapshotRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	m := New()
-	m.Unregister("s", "Microsoft.Storage")
+	_ = m.Unregister("s", "Microsoft.Storage", false)
 
 	data, err := m.Snapshot(ctx, false)
 	if err != nil {
@@ -59,5 +59,17 @@ func TestSnapshotRoundTrip(t *testing.T) {
 
 	if err := r.AdmitWrite("s", "Microsoft.Storage", StateRegistered); !cerrors.IsFailedPrecondition(err) {
 		t.Fatalf("restored state lost: %v", err)
+	}
+}
+
+func TestUnregisterRefusedWhileInUse(t *testing.T) {
+	m := New()
+
+	if err := m.Unregister("s", "Microsoft.Storage", true); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("err = %v, want FailedPrecondition", err)
+	}
+
+	if got := m.State("s", "Microsoft.Storage", StateRegistered); got != StateRegistered {
+		t.Fatalf("state = %s, want unchanged Registered", got)
 	}
 }

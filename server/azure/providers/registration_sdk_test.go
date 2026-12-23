@@ -172,3 +172,98 @@ func TestFeaturesListingIsEmpty(t *testing.T) {
 		assert.JSONEq(t, `{"value":[]}`, string(body), path)
 	}
 }
+
+// TestDeploymentRegistersTemplateProviders checks that a template deployment
+// registers the namespaces its resources use, while a direct write into the
+// same unregistered namespace is still refused.
+func TestDeploymentRegistersTemplateProviders(t *testing.T) {
+	ctx := context.Background()
+	ts, opts := fullServer(t)
+
+	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
+	require.NoError(t, err)
+
+	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+
+	_, err = client.Unregister(ctx, "Microsoft.Network", nil)
+	require.NoError(t, err)
+
+	code, _ := putVNet(t, ts, "direct")
+	require.Equal(t, http.StatusConflict, code)
+
+	deps, err := armresources.NewDeploymentsClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+
+	template := map[string]any{
+		"$schema":        "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+		"contentVersion": "1.0.0.0",
+		"resources": []any{map[string]any{
+			"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-04-01", "name": "viatemplate", "location": "eastus",
+			"properties": map[string]any{"addressSpace": map[string]any{"addressPrefixes": []any{"10.9.0.0/16"}}},
+		}},
+	}
+
+	poller, err := deps.BeginCreateOrUpdate(ctx, "rg1", "reg", armresources.Deployment{Properties: &armresources.DeploymentProperties{
+		Mode: to.Ptr(armresources.DeploymentModeIncremental), Template: template,
+	}}, nil)
+	require.NoError(t, err)
+
+	res, err := poller.PollUntilDone(ctx, nil)
+	require.NoError(t, err)
+	assert.Equal(t, armresources.ProvisioningStateSucceeded, *res.Properties.ProvisioningState)
+
+	got, err := client.Get(ctx, "Microsoft.Network", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "Registered", *got.RegistrationState)
+}
+
+// TestUnregisterRefusedWhileResourcesExist checks that a namespace the
+// subscription still has resources of cannot be unregistered.
+func TestUnregisterRefusedWhileResourcesExist(t *testing.T) {
+	ctx := context.Background()
+	ts, opts := fullServer(t)
+
+	groups, err := armresources.NewResourceGroupsClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+	_, err = groups.CreateOrUpdate(ctx, "rg1", armresources.ResourceGroup{Location: to.Ptr("eastus")}, nil)
+	require.NoError(t, err)
+
+	code, body := putVNet(t, ts, "inuse")
+	require.Less(t, code, http.StatusMultipleChoices, body)
+
+	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+
+	_, err = client.Unregister(ctx, "Microsoft.Network", nil)
+
+	var re *azcore.ResponseError
+	require.True(t, errors.As(err, &re), "err = %v", err)
+	assert.Equal(t, http.StatusConflict, re.StatusCode)
+
+	got, err := client.Get(ctx, "Microsoft.Network", nil)
+	require.NoError(t, err)
+	assert.Equal(t, "Registered", *got.RegistrationState)
+}
+
+// TestResourcesProviderListsDeployments checks that Microsoft.Resources lists
+// the deployments type: azurerm looks up its api-version before it deletes the
+// nested deployments a template deployment created.
+func TestResourcesProviderListsDeployments(t *testing.T) {
+	_, opts := fullServer(t)
+
+	client, err := armresources.NewProvidersClient(subID, fakeCred{}, opts)
+	require.NoError(t, err)
+
+	p, err := client.Get(context.Background(), "Microsoft.Resources", nil)
+	require.NoError(t, err)
+
+	var names []string
+	for _, rt := range p.ResourceTypes {
+		names = append(names, *rt.ResourceType)
+	}
+
+	assert.Contains(t, names, "deployments")
+}
