@@ -244,6 +244,7 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if in.Type == "" {
 		in.Type = cur.Type
@@ -260,8 +261,13 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	}
 
 	sec := in
-	s.secrets[key] = &sec
-	s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
+	if finalizersDrained(&sec.ObjectMeta) {
+		delete(s.secrets, key)
+		s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
+	} else {
+		s.secrets[key] = &sec
+		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &sec)
 }
 

@@ -261,6 +261,7 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 	in.Generation = generationFor(cur.Generation, &in.Spec, &cur.Spec)
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, &in) {
 		return
@@ -273,9 +274,15 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	}
 
 	dep := in
-	s.deployments[key] = &dep
-	s.reconcileDeploymentLocked(&dep)
-	s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
+	if finalizersDrained(&dep.ObjectMeta) {
+		delete(s.deployments, key)
+		s.collectGarbageLocked(dep.UID)
+		s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
+	} else {
+		s.deployments[key] = &dep
+		s.reconcileDeploymentLocked(&dep)
+		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &dep)
 }
 
@@ -333,7 +340,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	// the delete (the patch was merged onto cur, so it inherits deletionTimestamp).
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.deployments, key)
-		s.garbageCollectLocked(patched.UID)
+		s.collectGarbageLocked(patched.UID)
 		s.wDeployments.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
@@ -394,7 +401,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	delete(s.deployments, key)
 	// Cascade: garbage-collect the Pods this Deployment owns.
-	s.garbageCollectLocked(dep.UID)
+	s.collectGarbageLocked(dep.UID)
 	s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
 	writeJSON(w, http.StatusOK, dep.DeepCopy())
 }

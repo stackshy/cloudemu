@@ -195,7 +195,7 @@ func jobTerminal(job *unstructured.Unstructured) bool {
 func (s *ClusterState) deleteJobLocked(job *unstructured.Unstructured, jobStore *registryStore) {
 	s.stampRegistryRVLocked(job)
 	delete(jobStore.items, objKey(job.GetNamespace(), job.GetName()))
-	s.garbageCollectLocked(job.GetUID())
+	s.collectGarbageLocked(job.GetUID())
 	jobStore.watch.publish(EventDeleted, job.GetNamespace(), *job.DeepCopy())
 }
 
@@ -219,6 +219,12 @@ func (s *ClusterState) fireCronJobLocked(cj *unstructured.Unstructured, jobStore
 	job.SetUID(types.UID(newUID()))
 	job.SetCreationTimestamp(s.now())
 	job.SetOwnerReferences([]metav1.OwnerReference{ownerRefOf(cj)})
+
+	defaultJobSpec(job)
+
+	if !manualJobSelector(job) {
+		generateJobSelector(job)
+	}
 
 	s.stampRegistryRVLocked(job)
 	jobStore.items[objKey(ns, jobName)] = job

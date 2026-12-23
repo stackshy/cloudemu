@@ -148,7 +148,7 @@ func (s *ClusterState) retireOldDeploymentRSLocked(st *registryStore, dep *appsv
 	for _, rs := range old[:len(old)-limit] {
 		s.stampRegistryRVLocked(rs)
 		delete(st.items, objKey(rs.GetNamespace(), rs.GetName()))
-		s.garbageCollectLocked(rs.GetUID())
+		s.collectGarbageLocked(rs.GetUID())
 		st.watch.publish(EventDeleted, rs.GetNamespace(), *rs.DeepCopy())
 	}
 }

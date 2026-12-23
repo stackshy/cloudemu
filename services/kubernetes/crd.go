@@ -52,6 +52,8 @@ func onDeleteCRD(s *ClusterState, obj *unstructured.Unstructured) {
 			}
 		}
 
+		// Collect what the custom resources owned while their kind is known.
+		s.collectGarbageLocked()
 		s.reg.removeStore(d.group, d.version, d.plural)
 	}
 }

@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -64,30 +64,56 @@ func isGCFinalizer(f string) bool {
 	return f == metav1.FinalizerDeleteDependents || f == metav1.FinalizerOrphanDependents
 }
 
+// dependentsLocked returns the objects referencing owner, Pods first. A
+// cluster-scoped object naming a namespaced owner is not one of them.
+func (s *ClusterState) dependentsLocked(owner types.UID) []dependent {
+	var pods, others []dependent
+
+	for _, ref := range s.gc.dependentsOf(owner) {
+		n, ok := s.nodeLocked(ref)
+		if !ok || n.remove == nil {
+			continue
+		}
+
+		for _, held := range n.obj.GetOwnerReferences() {
+			if held.UID != owner || s.unresolvableLocked(&held, ref.namespace) {
+				continue
+			}
+
+			d := dependent{gcNode: n, namespace: ref.namespace, blocks: held.BlockOwnerDeletion != nil && *held.BlockOwnerDeletion}
+			if _, isPod := n.obj.(*corev1.Pod); isPod {
+				pods = append(pods, d)
+			} else {
+				others = append(others, d)
+			}
+
+			break
+		}
+	}
+
+	return append(pods, others...)
+}
+
+// dependent is an object referencing an owner.
+type dependent struct {
+	gcNode
+	namespace string
+	// blocks is set when the reference holds up a Foreground delete.
+	blocks bool
+}
+
 // orphanDependentsLocked removes every reference to owner, so the cascade that
 // follows the owner's deletion leaves its dependents. Callers hold s.mu.
 func (s *ClusterState) orphanDependentsLocked(owner types.UID) {
-	without := func(refs []metav1.OwnerReference) []metav1.OwnerReference {
-		return slices.DeleteFunc(slices.Clone(refs), func(ref metav1.OwnerReference) bool { return ref.UID == owner })
+	for _, d := range s.dependentsLocked(owner) {
+		dropOwner(&d.gcNode, owner)
 	}
+}
 
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			if ownedBy(obj.GetOwnerReferences(), owner) {
-				obj.SetOwnerReferences(without(obj.GetOwnerReferences()))
-				s.stampRegistryRVLocked(obj)
-				st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-			}
-		}
-	}
-
-	for _, key := range s.sortedPodKeysLocked() {
-		if pod := s.pods[key]; ownedBy(pod.OwnerReferences, owner) {
-			pod.OwnerReferences = without(pod.OwnerReferences)
-			pod.ResourceVersion = s.nextClusterRVLocked()
-			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
-		}
-	}
+func dropOwner(n *gcNode, owner types.UID) {
+	n.obj.SetOwnerReferences(slices.DeleteFunc(slices.Clone(n.obj.GetOwnerReferences()),
+		func(ref metav1.OwnerReference) bool { return ref.UID == owner }))
+	n.modified()
 }
 
 // hasDependentsLocked reports whether anything references owner; with
@@ -99,59 +125,23 @@ func (s *ClusterState) hasDependentsLocked(owner types.UID, blockingOnly bool) b
 		cycle = s.ancestorsLocked(owner)
 	}
 
-	match := func(ref metav1.OwnerReference) bool {
-		return ref.UID == owner && (!blockingOnly || ref.BlockOwnerDeletion != nil && *ref.BlockOwnerDeletion)
-	}
 	// A dependent that also owns the owner, directly or not, cannot hold it up:
 	// each would wait for the other for ever.
-	holds := func(obj metav1.Object) bool {
-		return !cycle[obj.GetUID()] && slices.ContainsFunc(obj.GetOwnerReferences(), match)
-	}
-
-	return s.anyDependentLocked(holds)
-}
-
-// anyDependentLocked reports whether a registry object or Pod satisfies match.
-func (s *ClusterState) anyDependentLocked(match func(metav1.Object) bool) bool {
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			if match(obj) {
-				return true
-			}
-		}
-	}
-
-	for _, pod := range s.pods {
-		if match(pod) {
-			return true
-		}
-	}
-
-	return false
+	return slices.ContainsFunc(s.dependentsLocked(owner), func(d dependent) bool {
+		return !cycle[d.obj.GetUID()] && (!blockingOnly || d.blocks)
+	})
 }
 
 // ancestorsLocked returns start and everything that owns it, transitively.
 func (s *ClusterState) ancestorsLocked(start types.UID) map[types.UID]bool {
-	refs := map[types.UID][]metav1.OwnerReference{}
-
-	for _, st := range s.reg.stores {
-		for _, obj := range st.items {
-			refs[obj.GetUID()] = obj.GetOwnerReferences()
-		}
-	}
-
-	for _, pod := range s.pods {
-		refs[pod.UID] = pod.OwnerReferences
-	}
-
 	seen := map[types.UID]bool{start: true}
 
 	for queue := []types.UID{start}; len(queue) > 0; queue = queue[1:] {
-		for _, ref := range refs[queue[0]] {
-			if !seen[ref.UID] {
-				seen[ref.UID] = true
+		for _, uid := range s.gc.ownersOf(queue[0]) {
+			if !seen[uid] {
+				seen[uid] = true
 
-				queue = append(queue, ref.UID)
+				queue = append(queue, uid)
 			}
 		}
 	}
@@ -159,40 +149,51 @@ func (s *ClusterState) ancestorsLocked(start types.UID) map[types.UID]bool {
 	return seen
 }
 
-// deleteDependentsLocked starts deleting owner's dependents, Pods first. One
-// with dependents of its own is deleted in the foreground too. It reports
-// whether it started any. Callers hold s.mu.
+// deleteDependentsLocked starts deleting owner's dependents. One with another
+// owner that is staying only lets go of this one, and one with dependents of
+// its own is deleted in the foreground too. It reports whether it changed
+// anything. Callers hold s.mu.
 func (s *ClusterState) deleteDependentsLocked(owner types.UID) bool {
 	started := false
 
-	for _, key := range s.sortedPodKeysLocked() {
-		if pod, ok := s.pods[key]; ok && pod.DeletionTimestamp == nil && ownedBy(pod.OwnerReferences, owner) {
-			s.deletePodLocked(pod)
-
-			started = true
+	for _, d := range s.dependentsLocked(owner) {
+		if d.obj.GetDeletionTimestamp() != nil {
+			continue
 		}
-	}
 
-	for _, st := range s.reg.stores {
-		for key, obj := range st.items {
-			if obj.GetDeletionTimestamp() == nil && ownedBy(obj.GetOwnerReferences(), owner) {
-				s.deleteDependentLocked(st, key, obj)
+		s.deleteDependentLocked(&d, owner)
 
-				started = true
-			}
-		}
+		started = true
 	}
 
 	return started
 }
 
-func (s *ClusterState) deleteDependentLocked(st *registryStore, key string, obj *unstructured.Unstructured) {
-	if s.hasDependentsLocked(obj.GetUID(), false) {
-		obj.SetFinalizers(append(obj.GetFinalizers(), metav1.FinalizerDeleteDependents))
+func (s *ClusterState) deleteDependentLocked(d *dependent, owner types.UID) {
+	staying := func(ref metav1.OwnerReference) bool {
+		obj, solid := s.ownerLocked(&ref, d.namespace, nil)
+
+		return solid && (obj == nil || !waitingOnDependents(obj))
+	}
+
+	if slices.ContainsFunc(d.obj.GetOwnerReferences(), staying) {
+		dropOwner(&d.gcNode, owner)
+
+		return
+	}
+
+	if pod, ok := d.obj.(*corev1.Pod); ok {
+		s.deletePodLocked(pod)
+
+		return
+	}
+
+	if s.hasDependentsLocked(d.obj.GetUID(), false) {
+		d.obj.SetFinalizers(append(d.obj.GetFinalizers(), metav1.FinalizerDeleteDependents))
 		s.foregroundMayPend.Store(true)
 	}
 
-	s.reapRegistryObjectLocked(st, key, obj)
+	s.deleteNodeLocked(&d.gcNode)
 }
 
 // foregroundOwner is an object waiting on its dependents, with the route that

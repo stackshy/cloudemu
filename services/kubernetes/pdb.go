@@ -6,6 +6,7 @@ import (
 
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // apiGroupPolicy is the API group PodDisruptionBudget lives under:
@@ -123,6 +124,7 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	}
 
 	s.pdbs[pdbKey(in.Namespace, in.Name)] = &in
+	s.observePDB(EventAdded, &in)
 
 	writeJSON(w, http.StatusCreated, &in)
 }
@@ -184,8 +186,10 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 
 	if finalizersDrained(&in.ObjectMeta) {
 		delete(s.pdbs, key)
+		s.observePDB(EventDeleted, &in)
 	} else {
 		s.pdbs[key] = &in
+		s.observePDB(EventModified, &in)
 	}
 
 	writeJSON(w, http.StatusOK, &in)
@@ -218,11 +222,19 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 
 	if !s.markForDeletion(&pdb.ObjectMeta) {
 		delete(s.pdbs, key)
+		s.observePDB(EventDeleted, pdb)
 	} else {
 		pdb.ResourceVersion = s.nextClusterRVLocked()
 	}
 
 	writePDBDeleted(w)
+}
+
+// observePDB tells the garbage collector of a change: PDBs have no watch.
+func (s *ClusterState) observePDB(event string, pdb *policyv1.PodDisruptionBudget) {
+	s.gc.observe(event, objRef{
+		kind: schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}, namespace: pdb.Namespace, name: pdb.Name,
+	}, pdb)
 }
 
 func writePDBDeleted(w http.ResponseWriter) {
