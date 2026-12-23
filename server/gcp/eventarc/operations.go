@@ -433,7 +433,9 @@ func (h *Handler) patched(
 		return nil, err
 	}
 
-	if msg := validateTrigger(next); msg != "" {
+	// Only the fields the patch changes are checked, so a trigger stored before
+	// a rule existed can still be patched elsewhere.
+	if msg := validatePatched(next, mask); msg != "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, msg)
 	}
 

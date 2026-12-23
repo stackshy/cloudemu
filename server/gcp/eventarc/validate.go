@@ -43,6 +43,21 @@ func validateTrigger(t *triggerJSON) string {
 	return validateRetryPolicy(t.RetryPolicy)
 }
 
+// validatePatched is validateTrigger for the fields an update mask touches.
+func validatePatched(t *triggerJSON, mask []string) string {
+	if touches(mask, "eventFilters") {
+		if msg := validateEventFilters(t.EventFilters); msg != "" {
+			return msg
+		}
+	}
+
+	if touches(mask, "retryPolicy") {
+		return validateRetryPolicy(t.RetryPolicy)
+	}
+
+	return ""
+}
+
 // validateRetryPolicy checks a trigger's retryPolicy: maxAttempts, when set,
 // can only be 1.
 func validateRetryPolicy(raw json.RawMessage) string {
