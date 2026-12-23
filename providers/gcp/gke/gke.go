@@ -148,11 +148,14 @@ type NodePool struct {
 	// ServiceAccount are computed (default COS_CONTAINERD / "default") so a bare
 	// pool still converges; Labels forces a cluster/pool replacement when it
 	// vanishes on read, so it must survive the round-trip.
-	ImageType             string
-	Tags                  []string
-	Metadata              map[string]string
-	ServiceAccount        string
-	Labels                map[string]string
+	ImageType      string
+	Tags           []string
+	Metadata       map[string]string
+	ServiceAccount string
+	Labels         map[string]string
+	// NodeConfigExtra holds the other node_config blocks (taints, kubeletConfig,
+	// workloadMetadataConfig, ...) as sent.
+	NodeConfigExtra       map[string]json.RawMessage
 	Version               string
 	AutoscalingMin        int64
 	AutoscalingMax        int64
@@ -170,6 +173,9 @@ type NodePool struct {
 	MaxPodsPerNode  int64
 	UpgradeSettings UpgradeSettings
 	NetworkConfig   map[string]json.RawMessage
+	// Extra holds the other pool blocks (maintenancePolicy, nodeDrainConfig,
+	// queuedProvisioning, ...) as sent.
+	Extra map[string]json.RawMessage
 }
 
 // Operation tracks GKE long-running operations. The mock completes every
@@ -215,6 +221,11 @@ type Mock struct {
 	k8sAPI *kubernetes.APIServer
 	// k8sUIDs maps "{location}/{name}" → the UID we registered with k8sAPI.
 	k8sUIDs map[string]string
+
+	// Node syncs run without mu held and are serialized per cluster, so a large
+	// resize does not stall other clusters. nodeMu guards only the syncs map.
+	nodeMu sync.Mutex
+	syncs  map[string]*clusterSync // keyed like clusters
 }
 
 // New creates a new GKE mock.
@@ -228,6 +239,7 @@ func New(opts *config.Options) *Mock {
 		opSettle:       settle.NewSet(),
 		opts:           opts,
 		k8sUIDs:        make(map[string]string),
+		syncs:          make(map[string]*clusterSync),
 	}
 }
 
@@ -263,6 +275,11 @@ func (m *Mock) SetK8sAPI(api *kubernetes.APIServer) {
 	m.mu.Lock()
 	m.k8sAPI = api
 	m.mu.Unlock()
+
+	if api != nil {
+		// A restored snapshot may hold clusters whose Nodes were never built.
+		api.OnRestore(m.resyncAllNodes)
+	}
 }
 
 // Endpoint returns the data-plane URL clients should target for a given
@@ -410,6 +427,7 @@ type NodeConfigSpec struct {
 	Metadata       map[string]string
 	ServiceAccount string
 	Labels         map[string]string
+	Extra          map[string]json.RawMessage
 }
 
 // NodePoolManagement captures the node auto-management flags a create request
@@ -445,6 +463,8 @@ type NodePoolSpec struct {
 	MaxPodsPerNode   *int64
 	UpgradeSettings  *UpgradeSettings
 	NetworkConfig    map[string]json.RawMessage
+	NodeConfigExtra  map[string]json.RawMessage
+	Extra            map[string]json.RawMessage
 }
 
 // CreateCluster registers a new cluster and any nested node pools.
@@ -460,6 +480,9 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	if err := validateClusterCreate(input); err != nil {
 		return nil, nil, err
 	}
+
+	// Deferred before the unlock so Nodes are built without m.mu held.
+	defer m.syncNodes(input.Location, input.Name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -493,31 +516,12 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	// standalone CreateNodePool window.
 	settleDur := m.opts.SettleDuration(settle.DefaultGKEClusterSettle)
 
-	for i := range pools {
-		np := nodePoolFromSpec(&pools[i], input.Name, input.Location, cluster.Locations, now)
-		npKey := nodePoolKey(input.Location, input.Name, np.Name)
-
-		// cluster.nodeConfig mirrors the default (first) pool's effective config,
-		// frozen at creation: real GKE keeps returning it even after the default
-		// pool is deleted (remove_default_node_pool).
-		if i == 0 {
-			cluster.NodeConfig = NodeConfigSpec{
-				MachineType:    np.MachineType,
-				DiskSizeGB:     np.DiskSizeGB,
-				OauthScopes:    np.OauthScopes,
-				ImageType:      np.ImageType,
-				Tags:           np.Tags,
-				Metadata:       np.Metadata,
-				ServiceAccount: np.ServiceAccount,
-				Labels:         np.Labels,
-			}
-		}
-
-		m.nodePools.Set(npKey, np)
-		m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
-
-		cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
+	built, err := buildPools(pools, &cluster, now)
+	if err != nil {
+		return nil, nil, err
 	}
+
+	m.storePoolsLocked(&cluster, built, now, settleDur)
 
 	// Wave 2: if a Kubernetes data-plane server is wired, register a fresh
 	// ClusterState and remember the UID so Endpoint() can return a working
@@ -537,6 +541,47 @@ func (m *Mock) CreateCluster(_ context.Context, input *CreateClusterInput) (*Clu
 	op.Status = m.opState(op.Name, op.Status)
 
 	return &out, &op, nil
+}
+
+// storePoolsLocked saves the new cluster's pools. Caller holds m.mu.
+func (m *Mock) storePoolsLocked(cluster *Cluster, pools []NodePool, now time.Time, settleDur time.Duration) {
+	for i := range pools {
+		np := pools[i]
+		npKey := nodePoolKey(cluster.Location, cluster.Name, np.Name)
+
+		// cluster.nodeConfig mirrors the default (first) pool's effective config,
+		// frozen at creation: real GKE keeps returning it even after the default
+		// pool is deleted (remove_default_node_pool).
+		if i == 0 {
+			cluster.NodeConfig = NodeConfigSpec{
+				MachineType:    np.MachineType,
+				DiskSizeGB:     np.DiskSizeGB,
+				OauthScopes:    np.OauthScopes,
+				ImageType:      np.ImageType,
+				Tags:           np.Tags,
+				Metadata:       np.Metadata,
+				ServiceAccount: np.ServiceAccount,
+				Labels:         np.Labels,
+				Extra:          np.NodeConfigExtra,
+			}
+		}
+
+		m.nodePools.Set(npKey, np)
+		m.nodePoolSettle.Begin(npKey, statusProvisioning, now, settleDur)
+
+		cluster.NodePoolNames = append(cluster.NodePoolNames, np.Name)
+	}
+}
+
+// buildPools turns the specs into the new cluster's pools and checks that they
+// fit in one cluster.
+func buildPools(specs []NodePoolSpec, c *Cluster, now time.Time) ([]NodePool, error) {
+	out := make([]NodePool, 0, len(specs))
+	for i := range specs {
+		out = append(out, nodePoolFromSpec(&specs[i], c.Name, c.Location, c.Locations, now))
+	}
+
+	return out, checkClusterTotal(c.Autopilot, out)
 }
 
 // resolveSpecVersions resolves each node pool spec's version against the new
@@ -567,7 +612,10 @@ func (m *Mock) registerK8sLocked(key, masterVersion string) {
 		return
 	}
 
-	uid, _ := m.k8sAPI.RegisterCluster()
+	uid, state := m.k8sAPI.RegisterCluster()
+	// A GKE cluster runs only the workers of its node pools.
+	state.UseManagedNodes()
+
 	m.k8sUIDs[key] = uid
 	m.syncK8sVersionLocked(key, masterVersion)
 }
@@ -642,6 +690,7 @@ func defaultPoolSpec(input *CreateClusterInput) NodePoolSpec {
 		spec.Metadata = nc.Metadata
 		spec.ServiceAccount = nc.ServiceAccount
 		spec.Labels = nc.Labels
+		spec.NodeConfigExtra = nc.Extra
 	}
 
 	return spec
@@ -685,6 +734,8 @@ func nodePoolFromSpec(spec *NodePoolSpec, clusterName, location string, clusterL
 		Metadata:        spec.Metadata,
 		ServiceAccount:  defaultIfEmpty(spec.ServiceAccount, defaultServiceAccount),
 		Labels:          spec.Labels,
+		NodeConfigExtra: spec.NodeConfigExtra,
+		Extra:           spec.Extra,
 		Version:         defaultIfEmpty(spec.Version, stubNodeVersion),
 		AutoscalingMin:  spec.AutoscalingMin,
 		AutoscalingMax:  spec.AutoscalingMax,
@@ -760,9 +811,24 @@ type UpdateClusterInput struct {
 	// ControlPlaneEndpointsConfig is the raw desiredControlPlaneEndpointsConfig
 	// (newer providers send authorized networks through it).
 	ControlPlaneEndpointsConfig json.RawMessage
+	// Patches replace individual cluster fields; RemovePodRanges drops
+	// additional pod ranges by name.
+	Patches         []FieldPatch
+	RemovePodRanges []string
+	// ImageType, NodeImage and Autoscaling apply to the pool NodePoolID names.
+	ImageType   string
+	NodeImage   json.RawMessage
+	Autoscaling *PoolAutoscaling
 	// NodePoolID scopes a desiredNodeVersion roll to a single pool; empty
 	// rolls every pool in the cluster (real GKE ClusterUpdate semantics).
 	NodePoolID string
+}
+
+// PoolAutoscaling is a node pool's autoscaling block.
+type PoolAutoscaling struct {
+	Enabled      bool
+	MinNodeCount int64
+	MaxNodeCount int64
 }
 
 // UpdateCluster applies a partial update. A desiredNodeVersion also rolls the
@@ -795,6 +861,8 @@ func (m *Mock) UpdateCluster(
 		m.setPoolLocations(location, name, input.Locations)
 	}
 
+	m.updatePools(location, name, &input)
+
 	return op, nil
 }
 
@@ -803,6 +871,10 @@ func (m *Mock) UpdateCluster(
 func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterInput) (string, error) {
 	if input.ReleaseChannel != nil && !validChannel(input.ReleaseChannel.Channel) {
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid release channel %q.", input.ReleaseChannel.Channel)
+	}
+
+	if err := m.checkUpdateLimits(location, name, input); err != nil {
+		return "", err
 	}
 
 	masterVersion, nodeVersion, err := m.resolveUpdateVersions(location, name, input)
@@ -814,6 +886,7 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 		if lerr := validateLocations(location, input.Locations); lerr != nil {
 			return "", lerr
 		}
+
 	}
 
 	input.MasterVersion, input.NodeVersion = masterVersion, nodeVersion
@@ -826,6 +899,22 @@ func (m *Mock) prepareClusterUpdate(location, name string, input *UpdateClusterI
 	default:
 		return "UPDATE_CLUSTER", nil
 	}
+}
+
+// checkUpdateLimits checks the node limits an update's new zones or
+// autoscaling maximum could break.
+func (m *Mock) checkUpdateLimits(location, name string, input *UpdateClusterInput) error {
+	if a := input.Autoscaling; a != nil {
+		if err := m.checkAutoscalingLimit(location, name, input.NodePoolID, a.MaxNodeCount); err != nil {
+			return err
+		}
+	}
+
+	if len(input.Locations) == 0 {
+		return nil
+	}
+
+	return m.checkLocationsLimit(location, name, input.Locations)
 }
 
 // resolveUpdateVersions resolves the desired master and node versions of an
@@ -908,6 +997,9 @@ func applyClusterBlockUpdates(c *Cluster, in *UpdateClusterInput) {
 		c.AddonsConfig = mergeAddons(c.AddonsConfig, in.AddonsConfig)
 	}
 
+	applyPatches(c, in.Patches)
+	removePodRanges(c, in.RemovePodRanges)
+
 	if len(in.ControlPlaneEndpointsConfig) > 0 {
 		setControlPlaneEndpoints(c, in.ControlPlaneEndpointsConfig)
 	}
@@ -917,11 +1009,13 @@ func applyClusterBlockUpdates(c *Cluster, in *UpdateClusterInput) {
 // nodePoolID is set only that pool rolls; otherwise every pool in the cluster
 // does.
 func (m *Mock) rollNodePoolVersions(location, clusterName, nodePoolID, version string) {
+	defer m.syncNodes(location, clusterName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	prefix := location + "/" + clusterName + "/"
-	for _, k := range m.nodePools.Keys() {
+	for _, k := range sortedKeys(m.nodePools) {
 		if !hasPrefix(k, prefix) {
 			continue
 		}
@@ -956,8 +1050,19 @@ func (m *Mock) syncK8sVersionLocked(key, masterVersion string) {
 	m.k8sAPI.SetClusterVersion(uid, kubernetes.DistributionGKE, masterVersion)
 }
 
+// sortedKeys returns the store's keys in order, so node addresses are assigned
+// the same way on every run.
+func sortedKeys(s *memstore.Store[NodePool]) []string {
+	keys := s.Keys()
+	sort.Strings(keys)
+
+	return keys
+}
+
 // DeleteCluster removes a cluster and its node pools.
 func (m *Mock) DeleteCluster(_ context.Context, location, name string) (*Operation, error) {
+	defer m.syncNodes(location, name)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1108,6 +1213,8 @@ func (m *Mock) CreateNodePool(
 		return nil, nil, err
 	}
 
+	defer m.syncNodes(location, clusterName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1144,6 +1251,10 @@ func (m *Mock) CreateNodePool(
 	}
 
 	np := nodePoolFromSpec(&poolSpec, clusterName, location, cluster.Locations, now)
+	if err := checkClusterTotal(cluster.Autopilot, m.poolsWithLocked(location, clusterName, &np, nil)); err != nil {
+		return nil, nil, err
+	}
+
 	m.nodePools.Set(npKey, np)
 
 	settleDur := m.opts.SettleDuration(settle.DefaultGKENodePoolSettle)
@@ -1229,6 +1340,15 @@ type UpdateNodePoolInput struct {
 	Tags            []string
 	Locations       []string
 	UpgradeSettings *UpgradeSettings
+	// Labels replaces the pool's node labels when non-nil. NodeConfigExtra
+	// replaces the node_config blocks it names.
+	Labels          map[string]string
+	NodeConfigExtra map[string]json.RawMessage
+	// NodeImage merges into node_config.nodeImageConfig. NetworkConfig and
+	// Extra replace the pool members they name.
+	NodeImage     json.RawMessage
+	NetworkConfig map[string]json.RawMessage
+	Extra         map[string]json.RawMessage
 }
 
 // UpdateNodePool applies a partial update.
@@ -1268,6 +1388,10 @@ func validateNodePoolUpdate(location string, in *UpdateNodePoolInput) error {
 		return err
 	}
 
+	if err := validateNodeConfigExtra(in.NodeConfigExtra); err != nil {
+		return err
+	}
+
 	return validateUpgradeSettings(in.UpgradeSettings)
 }
 
@@ -1295,6 +1419,18 @@ func applyNodePoolUpdate(np *NodePool, in *UpdateNodePoolInput) {
 
 	if in.UpgradeSettings != nil {
 		np.UpgradeSettings = upgradeSettingsOrDefault(in.UpgradeSettings)
+	}
+
+	if in.Labels != nil {
+		np.Labels = copyLabels(in.Labels)
+	}
+
+	np.NodeConfigExtra = mergeExtra(np.NodeConfigExtra, in.NodeConfigExtra)
+	np.NetworkConfig = mergeExtra(np.NetworkConfig, in.NetworkConfig)
+	np.Extra = mergeExtra(np.Extra, in.Extra)
+
+	if len(in.NodeImage) > 0 {
+		np.NodeConfigExtra = withExtra(np.NodeConfigExtra, nodeImageConfigKey, in.NodeImage)
 	}
 }
 
@@ -1360,6 +1496,8 @@ func masterOrStub(v string) string {
 
 // DeleteNodePool removes a node pool.
 func (m *Mock) DeleteNodePool(_ context.Context, location, clusterName, name string) (*Operation, error) {
+	defer m.syncNodes(location, clusterName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1401,6 +1539,15 @@ func (m *Mock) SetNodePoolSize(
 func (m *Mock) SetNodePoolAutoscaling(
 	_ context.Context, location, clusterName, name string, on bool, minNodes, maxNodes int64,
 ) (*Operation, error) {
+	current, err := m.GetNodePool(context.Background(), location, clusterName, name)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := checkPoolZoneCount("autoscaling.max_node_count", current.MachineType, maxNodes); err != nil {
+		return nil, err
+	}
+
 	return m.mutateNodePool(location, clusterName, name, "UPDATE_CLUSTER", func(np *NodePool) {
 		np.AutoscalingOn = on
 		np.AutoscalingMin = minNodes
@@ -1435,6 +1582,8 @@ func (m *Mock) RollbackNodePool(_ context.Context, location, clusterName, name s
 func (m *Mock) mutateNodePool(
 	location, clusterName, name, opType string, fn func(*NodePool),
 ) (*Operation, error) {
+	defer m.syncNodes(location, clusterName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -1446,6 +1595,15 @@ func (m *Mock) mutateNodePool(
 	}
 
 	fn(&np)
+
+	if err := m.checkResizeLocked(location, clusterName, func(p *NodePool) {
+		if p.Name == name {
+			*p = np
+		}
+	}); err != nil {
+		return nil, err
+	}
+
 	m.nodePools.Set(key, np)
 	m.touchClusterLocked(location, clusterName)
 

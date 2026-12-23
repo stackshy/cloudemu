@@ -44,7 +44,7 @@ const (
 
 // versionPattern matches "1.<minor>", "1.<minor>.<patch>" and GKE's
 // "1.<minor>.<patch>-gke.<n>", with an optional leading "v".
-var versionPattern = regexp.MustCompile(`^v?1\.(\d+)(?:\.(\d+))?(-gke\.\d+)?$`)
+var versionPattern = regexp.MustCompile(`^v?1\.(\d+)(?:\.(\d+))?(-gke\.(?:0|[1-9]\d*))?$`)
 
 // serverVersionFor builds the /version body for a cluster of distribution d at
 // Kubernetes version v. It reports false when v is not a concrete 1.x version
@@ -96,10 +96,29 @@ func serverVersionFor(d Distribution, v string) (version.Info, bool) {
 		GitCommit:    commit,
 		GitTreeState: "clean",
 		BuildDate:    buildDate,
-		GoVersion:    runtime.Version(),
+		GoVersion:    goVersionFor(minor),
 		Compiler:     runtime.Compiler,
 		Platform:     serverPlatform,
 	}, true
+}
+
+// releaseGoVersions is the Go release each Kubernetes minor is built with.
+var releaseGoVersions = map[string]string{ //nolint:gochecknoglobals // read-only table.
+	"28": "go1.21.13", "29": "go1.22.12", "30": go123, "31": go123,
+	"32": go123, "33": "go1.24.4", "34": "go1.24.6", "35": "go1.25.4",
+}
+
+// go123 built several minors.
+const go123 = "go1.23.8"
+
+// goVersionFor returns the Go release of a minor, or the emulator's own for a
+// minor outside the table.
+func goVersionFor(minor string) string {
+	if v, ok := releaseGoVersions[minor]; ok {
+		return v
+	}
+
+	return runtime.Version()
 }
 
 // defaultServerVersion is the /version of a cluster with no cloud parent.
@@ -137,6 +156,7 @@ func (s *APIServer) SetClusterVersion(uid string, d Distribution, v string) bool
 	state.mu.Lock()
 	state.serverVersion = info
 	state.pendingVersion = nil
+	state.setBootstrapKubeletLocked(info.GitVersion)
 	state.mu.Unlock()
 
 	return true
@@ -174,6 +194,21 @@ type pendingServerVersion struct {
 	info  version.Info
 	clock config.Clock
 	at    time.Time
+}
+
+// settleVersion applies a scheduled version switch that has come due, so the
+// seeded nodes report the new version too.
+func (s *ClusterState) settleVersion() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	p := s.pendingVersion
+	if p == nil || p.clock.Now().Before(p.at) {
+		return
+	}
+
+	s.serverVersion, s.pendingVersion = p.info, nil
+	s.setBootstrapKubeletLocked(p.info.GitVersion)
 }
 
 // ServerVersion returns what this cluster reports on /version.

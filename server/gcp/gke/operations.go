@@ -47,6 +47,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 			Metadata:       nc.Metadata,
 			ServiceAccount: nc.ServiceAccount,
 			Labels:         nc.Labels,
+			Extra:          nc.Extra,
 		}
 	}
 
@@ -116,6 +117,7 @@ func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
 		spec.Metadata = np.Config.Metadata
 		spec.ServiceAccount = np.Config.ServiceAccount
 		spec.Labels = np.Config.Labels
+		spec.NodeConfigExtra = np.Config.Extra
 	}
 
 	if np.Autoscaling != nil {
@@ -134,6 +136,7 @@ func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
 	spec.Locations = np.Locations
 	spec.UpgradeSettings = np.UpgradeSettings
 	spec.NetworkConfig = np.NetworkConfig
+	spec.Extra = np.Extra
 
 	if np.MaxPodsConstraint != nil {
 		n := int64(np.MaxPodsConstraint.MaxPodsPerNode)
@@ -196,6 +199,17 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.WorkloadIdentityConfig = body.Update.DesiredWorkloadIdentityConfig
 		in.AddonsConfig = body.Update.DesiredAddonsConfig
 		in.ControlPlaneEndpointsConfig = body.Update.DesiredControlPlaneEndpointsConfig
+		in.Patches = body.Update.Patches
+		in.ImageType = body.Update.DesiredImageType
+		in.NodeImage = nodeImageConfig(body.Update.DesiredImage, body.Update.DesiredImageProject)
+
+		if a := body.Update.DesiredNodePoolAutoscaling; a != nil {
+			in.Autoscaling = &gke.PoolAutoscaling{Enabled: a.Enabled, MinNodeCount: a.MinNodeCount, MaxNodeCount: a.MaxNodeCount}
+		}
+
+		if r := body.Update.RemovedPodRanges; r != nil {
+			in.RemovePodRanges = r.PodRangeNames
+		}
 	}
 
 	before := h.poolZones(r.Context(), p)
@@ -517,9 +531,20 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		NodeVersion:     body.NodeVersion,
 		MachineType:     body.MachineType,
 		ImageType:       body.ImageType,
-		DiskSizeGB:      body.DiskSizeGb,
+		DiskSizeGB:      int64(body.DiskSizeGb),
 		Locations:       body.Locations,
 		UpgradeSettings: body.UpgradeSettings,
+		NodeConfigExtra: body.nodeConfigExtra(),
+		NodeImage:       body.nodeImage(),
+		NetworkConfig:   objectOf(body.raw[nodeNetworkConfigKey]),
+		Extra:           body.pick(nodePoolUpdateKeys),
+	}
+
+	if body.Labels != nil {
+		in.Labels = body.Labels.Labels
+		if in.Labels == nil {
+			in.Labels = map[string]string{}
+		}
 	}
 
 	if body.Tags != nil {

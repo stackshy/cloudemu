@@ -91,14 +91,14 @@ func (h *Handler) pubsubTargetsLocked(project, topic string) (gen1, gen2 []strin
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	for key, meta := range h.gen1Meta {
-		if gen1PubsubTriggerMatches(meta.eventTrigger, topic, fullTopic) {
+	for _, key := range h.gen1Names() {
+		if meta := h.loadGen1(key); meta != nil && gen1PubsubTriggerMatches(meta.eventTrigger, topic, fullTopic) {
 			gen1 = append(gen1, lastSegment(key))
 		}
 	}
 
-	for _, fn := range h.gen2 {
-		if fn.EventTrigger != nil && topicRefMatches(fn.EventTrigger.PubsubTopic, topic, fullTopic) {
+	for _, name := range h.gen2Names() {
+		if fn := h.loadGen2(name); fn != nil && fn.EventTrigger != nil && topicRefMatches(fn.EventTrigger.PubsubTopic, topic, fullTopic) {
 			gen2 = append(gen2, lastSegment(fn.Name))
 		}
 	}

@@ -71,6 +71,10 @@ func (m *Mock) SetLocations(_ context.Context, location, name string, locations 
 		return nil, err
 	}
 
+	if err := m.checkLocationsLimit(location, name, locations); err != nil {
+		return nil, err
+	}
+
 	op, err := m.mutateCluster(location, name, func(c *Cluster) {
 		c.Locations = append([]string(nil), locations...)
 	})
@@ -83,13 +87,23 @@ func (m *Mock) SetLocations(_ context.Context, location, name string, locations 
 	return op, nil
 }
 
+// checkLocationsLimit checks the node limits for a cluster moved to locations.
+func (m *Mock) checkLocationsLimit(location, name string, locations []string) error {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	return m.checkResizeLocked(location, name, func(np *NodePool) { np.Locations = locations })
+}
+
 // setPoolLocations moves every node pool of the cluster to locations.
 func (m *Mock) setPoolLocations(location, clusterName string, locations []string) {
+	defer m.syncNodes(location, clusterName)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	prefix := location + "/" + clusterName + "/"
-	for _, k := range m.nodePools.Keys() {
+	for _, k := range sortedKeys(m.nodePools) {
 		if !hasPrefix(k, prefix) {
 			continue
 		}

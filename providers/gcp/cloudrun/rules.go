@@ -59,9 +59,10 @@ func notFound(kind, name string) error {
 
 // checkNewRevision validates an explicit template.revision name: it must be
 // prefixed by the service name and not already exist.
-func (m *Mock) checkNewRevision(rev *driver.Revision) error {
-	if !strings.HasPrefix(rev.Name, rev.Service+"-") || len(rev.Name) > maxRevisionNameLen ||
-		!resourceIDPattern.MatchString(rev.Name) {
+func (m *Mock) checkNewRevision(svc *driver.Service, rev *driver.Revision) error {
+	// A name generated for the long service of a function may pass the limit.
+	if svc.Revision != "" && (!strings.HasPrefix(rev.Name, rev.Service+"-") || len(rev.Name) > maxRevisionNameLen ||
+		!resourceIDPattern.MatchString(rev.Name)) {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"template.revision: %q must be prefixed with the service name %q, use lowercase letters, digits "+
 				"and dashes, and be at most %d characters.", rev.Name, rev.Service+"-", maxRevisionNameLen)

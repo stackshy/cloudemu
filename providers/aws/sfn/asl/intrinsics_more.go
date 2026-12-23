@@ -22,6 +22,7 @@ const (
 	maxBase64Input    = 10000
 	argsTwo           = 2
 	argsThree         = 3
+	maxExactInt       = 1 << 53
 	intrinsicMathMin  = math.MinInt32
 	intrinsicMathMax  = math.MaxInt32
 	jsonMergeShallowN = 3
@@ -93,6 +94,12 @@ func argInt(name string, v any) (int, error) {
 	f, ok := toFloat(v)
 	if !ok {
 		return 0, intrinsicErrf("%s: argument must be a number", name)
+	}
+
+	// Reject what a float64 cannot hold exactly, so that callers can add and
+	// subtract the result without overflow. The negated form also rejects NaN.
+	if !(math.Abs(f) <= maxExactInt) {
+		return 0, intrinsicErrf("%s: argument %v is out of range", name, f)
 	}
 
 	return int(math.Round(f)), nil

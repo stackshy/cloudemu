@@ -61,6 +61,8 @@ type Mock struct {
 	// secrets resolves secret env refs for engine-backed executions; nil
 	// leaves them empty.
 	secrets SecretSource
+	// functions runs function-backed services; nil leaves them on the stub.
+	functions FunctionInvoker
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
