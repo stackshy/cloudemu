@@ -315,8 +315,9 @@ func (m *Mock) setRuleState(eventBus, ruleName, state string) error {
 		return errors.Newf(errors.NotFound, "trigger %q not found on channel %q", ruleName, eventBus)
 	}
 
-	rd.rule.State = state
-	bd.rules.Set(ruleName, rd)
+	next := *rd
+	next.rule.State = state
+	bd.rules.Set(ruleName, &next)
 
 	return nil
 }
@@ -341,8 +342,10 @@ func (m *Mock) PutTargets(_ context.Context, eventBus, ruleName string, targets 
 		rd.targets.Set(t.ID, t)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	// A stored rule is never changed in place: deliveries read it unlocked.
+	next := *rd
+	next.rule.Targets = targetsFromStore(rd.targets)
+	bd.rules.Set(ruleName, &next)
 
 	return nil
 }
@@ -367,8 +370,9 @@ func (m *Mock) RemoveTargets(_ context.Context, eventBus, ruleName string, targe
 		rd.targets.Delete(id)
 	}
 
-	rd.rule.Targets = targetsFromStore(rd.targets)
-	bd.rules.Set(ruleName, rd)
+	next := *rd
+	next.rule.Targets = targetsFromStore(rd.targets)
+	bd.rules.Set(ruleName, &next)
 
 	return nil
 }
