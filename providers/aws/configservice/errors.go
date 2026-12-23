@@ -69,6 +69,14 @@ func noSuchStoredQuery(name string) error {
 	return tagged(driver.ExResourceNotFound, errors.NotFound, "the stored query %q does not exist", name)
 }
 
+func noSuchBucket(name string) error {
+	return tagged(driver.ExNoSuchBucket, errors.NotFound, "the bucket %q does not exist", name)
+}
+
+func invalidRecordingGroup(format string, args ...any) error {
+	return tagged(driver.ExInvalidRecordingGroup, errors.InvalidArgument, format, args...)
+}
+
 func invalidParameter(format string, args ...any) error {
 	return tagged(driver.ExInvalidParameterValue, errors.InvalidArgument, format, args...)
 }
@@ -118,7 +126,20 @@ func noRunningConfigurationRecorder() error {
 		"there is no configuration recorder running")
 }
 
-// errorCode names err for a delivery status: its canonical code.
+// s3ErrorCode names err for a snapshot delivery status with the code S3 uses.
+func s3ErrorCode(err error) string {
+	codes := map[errors.Code]string{
+		errors.NotFound: "NoSuchBucket", errors.PermissionDenied: "AccessDenied", errors.InvalidArgument: "InvalidArgument",
+	}
+
+	if code, ok := codes[errors.GetCode(err)]; ok {
+		return code
+	}
+
+	return "InternalError"
+}
+
+// errorCode names err for a notification delivery status: its canonical code.
 func errorCode(err error) string {
 	return errors.GetCode(err).String()
 }

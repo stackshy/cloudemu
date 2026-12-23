@@ -13,6 +13,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	cfgsdk "github.com/aws/aws-sdk-go-v2/service/configservice"
 	cfgtypes "github.com/aws/aws-sdk-go-v2/service/configservice/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/smithy-go"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -59,7 +60,10 @@ func newConfigClientWithDriver(t *testing.T) (*cfgsdk.Client, *cfgprovider.Mock)
 
 func TestSDKRecorderAndChannelLifecycle(t *testing.T) {
 	ctx := context.Background()
-	c := newConfigClient(t)
+	w := newWorld(t)
+	c := w.config
+
+	must(w.s3.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("my-config-bucket")}))(t)
 
 	_, err := c.PutConfigurationRecorder(ctx, &cfgsdk.PutConfigurationRecorderInput{
 		ConfigurationRecorder: &cfgtypes.ConfigurationRecorder{

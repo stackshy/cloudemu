@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -422,7 +423,7 @@ func (m *Mock) recordStream(channel string, err error) {
 
 	status, code, msg := driver.DeliverySuccess, "", ""
 	if err != nil {
-		status, code, msg = driver.DeliveryFailure, errorCode(err), err.Error()
+		status, code, msg = driver.DeliveryFailure, errorCode(err), errors.Message(err)
 	}
 
 	cd.mu.Lock()

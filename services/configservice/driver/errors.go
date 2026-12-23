@@ -14,6 +14,7 @@ const (
 	ExNoSuchOrganizationConformancePack         = "NoSuchOrganizationConformancePackException"
 	ExNoSuchRemediationConfiguration            = "NoSuchRemediationConfigurationException"
 	ExNoSuchRetentionConfiguration              = "NoSuchRetentionConfigurationException"
+	ExInvalidRecordingGroup                     = "InvalidRecordingGroupException"
 	ExInvalidParameterValue                     = "InvalidParameterValueException"
 	ExInvalidResultToken                        = "InvalidResultTokenException"
 	ExInvalidExpression                         = "InvalidExpressionException"

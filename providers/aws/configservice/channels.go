@@ -27,6 +27,10 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 		return noAvailableConfigurationRecorder()
 	}
 
+	if m.snapshotStore != nil && !m.snapshotStore.BucketExists(ch.S3BucketName) {
+		return noSuchBucket(ch.S3BucketName)
+	}
+
 	// Hold createMu across scan+insert so the single-channel cap holds under
 	// concurrent creates with DIFFERENT names. See Mock.createMu.
 	m.createMu.Lock()

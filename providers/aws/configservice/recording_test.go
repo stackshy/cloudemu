@@ -94,6 +94,8 @@ func (a *account) PutObject(_ context.Context, bucket, key string, data []byte, 
 	return nil
 }
 
+func (a *account) BucketExists(name string) bool { return name != "missing" }
+
 func (a *account) take(detailType string) []map[string]any {
 	a.mu.Lock()
 	defer a.mu.Unlock()

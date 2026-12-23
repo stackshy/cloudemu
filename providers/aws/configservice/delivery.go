@@ -9,6 +9,7 @@ import (
 	"path"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -16,10 +17,12 @@ import (
 // SnapshotStore writes the files Config delivers. The S3 mock satisfies it.
 type SnapshotStore interface {
 	PutObject(ctx context.Context, bucket, key string, data []byte, contentType string, metadata map[string]string) error
+	// BucketExists reports whether the bucket exists in any Region.
+	BucketExists(name string) bool
 }
 
 // SetSnapshotStore wires the S3 backend behind a delivery channel's bucket.
-// Unwired, a snapshot delivery fails.
+// Unwired, any bucket name is accepted and a snapshot delivery fails.
 func (m *Mock) SetSnapshotStore(s SnapshotStore) {
 	m.snapshotStore = s
 }
@@ -87,7 +90,7 @@ func (m *Mock) DeliverConfigSnapshot(ctx context.Context, channelName string) (s
 	if err := m.writeSnapshot(ctx, ch.S3BucketName, key, id); err != nil {
 		info = driver.DeliveryInfo{
 			LastStatus: driver.DeliveryFailure, LastAttemptTime: at,
-			LastErrorCode: errorCode(err), LastErrorMessage: err.Error(),
+			LastErrorCode: s3ErrorCode(err), LastErrorMessage: errors.Message(err),
 		}
 		outcome = &snapshotDeliveryDetail{
 			ConfigSnapshotID: id, MessageType: snapshotFailed,
@@ -131,7 +134,7 @@ func (m *Mock) snapshotKey(ch *driver.DeliveryChannel, id string, at time.Time) 
 
 func (m *Mock) writeSnapshot(ctx context.Context, bucket, key, id string) error {
 	if m.snapshotStore == nil {
-		return tagged(driver.ExNoSuchBucket, notFoundCode, "the bucket %q does not exist", bucket)
+		return noSuchBucket(bucket)
 	}
 
 	items := m.allItems()
