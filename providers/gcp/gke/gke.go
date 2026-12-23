@@ -222,10 +222,10 @@ type Mock struct {
 	// k8sUIDs maps "{location}/{name}" → the UID we registered with k8sAPI.
 	k8sUIDs map[string]string
 
-	// nodeMu serializes Node syncs, which run without mu held. synced holds
-	// what each pool's Nodes were last built from, keyed like nodePools.
+	// Node syncs run without mu held and are serialized per cluster, so a large
+	// resize does not stall other clusters. nodeMu guards only the syncs map.
 	nodeMu sync.Mutex
-	synced map[string]syncedPool
+	syncs  map[string]*clusterSync // keyed like clusters
 }
 
 // New creates a new GKE mock.
@@ -239,7 +239,7 @@ func New(opts *config.Options) *Mock {
 		opSettle:       settle.NewSet(),
 		opts:           opts,
 		k8sUIDs:        make(map[string]string),
-		synced:         make(map[string]syncedPool),
+		syncs:          make(map[string]*clusterSync),
 	}
 }
 

@@ -477,3 +477,56 @@ func TestNodePool_SnapshotKeepsManagedState(t *testing.T) {
 		}
 	}
 }
+
+func TestNodePool_ChunkedNodeListAndBulkRemoval(t *testing.T) {
+	_, state, base, closeFn := newPoolFixture(t)
+	defer closeFn()
+
+	state.SyncNodePool(testPool(25))
+
+	seen := map[string]bool{}
+
+	for cont := ""; ; {
+		resp := do(t, http.MethodGet, base+"/api/v1/nodes?limit=10&labelSelector=pool%3Dworkers&continue="+cont, nil)
+		list := decodeMap(t, resp.Body)
+
+		items, _ := list["items"].([]any)
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			meta, _ := item["metadata"].(map[string]any)
+
+			name, _ := meta["name"].(string)
+			if seen[name] || item["apiVersion"] != "v1" {
+				t.Fatalf("bad page item %q (%v)", name, item["apiVersion"])
+			}
+
+			seen[name] = true
+		}
+
+		meta, _ := list["metadata"].(map[string]any)
+		if cont, _ = meta["continue"].(string); cont == "" {
+			break
+		}
+	}
+
+	if len(seen) != 25 {
+		t.Fatalf("paged nodes = %d, want 25", len(seen))
+	}
+
+	state.SyncNodePool(testPool(0))
+
+	if nodes := nodeItems(t, base); len(nodes) != 0 {
+		t.Fatalf("nodes after resize to 0 = %d", len(nodes))
+	}
+}
+
+// BenchmarkNodePoolResize grows a pool to 3000 nodes and back to none.
+func BenchmarkNodePoolResize(b *testing.B) {
+	api := kubernetes.NewAPIServer()
+	_, state := api.RegisterCluster()
+
+	for range b.N {
+		state.SyncNodePool(testPool(3000))
+		state.SyncNodePool(testPool(0))
+	}
+}

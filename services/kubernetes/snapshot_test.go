@@ -57,6 +57,8 @@ var clusterStateRuntimeFields = map[string]struct{}{
 	"admissionClient":      {}, // runtime *http.Client, reconstructed
 	"eventIndex":           {}, // derived, rebuilt from the restored Event store
 	"taintEvictions":       {}, // runtime eviction timers; restart after a restore
+	"holdNodes":            {}, // set only while a scheduling sweep holds the lock
+	"heldNodes":            {}, // parse cache for that sweep
 	"wNamespaces":          {}, // watch broadcaster, live channels, rebuilt fresh
 	"wConfigMaps":          {}, // watch broadcaster, rebuilt fresh
 	"wPods":                {}, // watch broadcaster, rebuilt fresh

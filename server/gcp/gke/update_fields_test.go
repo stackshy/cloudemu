@@ -273,3 +273,25 @@ func TestEveryNodePoolUpdateFieldIsStored(t *testing.T) {
 		assertHolds(t, field, decoded(t, value), got)
 	}
 }
+
+// Beta APIs cannot be disabled, so an update naming only a new one adds it.
+func TestBetaAPIsAreAdditive(t *testing.T) {
+	h := newUpdateHandler(t)
+
+	enable := func(field, api string) {
+		serve(t, h, http.MethodPut, updateTestCluster, map[string]any{"update": map[string]any{
+			field: map[string]any{"enabledApis": []string{api}},
+		}})
+	}
+
+	const first, second = "storage.k8s.io/v1beta1/volumeattributesclasses", "networking.k8s.io/v1beta1/ipaddresses"
+
+	enable("desiredK8sBetaApis", first)
+	enable("desiredK8sBetaApis", second)
+	enable("enableK8sBetaApis", first)
+
+	got, _ := lookup(serve(t, h, http.MethodGet, updateTestCluster, nil), "enableK8sBetaApis.enabledApis")
+	if !reflect.DeepEqual(got, []any{first, second}) {
+		t.Fatalf("enabledApis = %v", got)
+	}
+}

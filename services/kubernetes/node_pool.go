@@ -151,6 +151,9 @@ func (s *ClusterState) SyncNodePool(p NodePool) {
 
 	s.drainAndRemoveNodesLocked(store, removal)
 
+	release := s.holdSchedNodesLocked()
+	defer release()
+
 	s.refanDaemonSetsLocked()
 	s.reschedulePendingPodsLocked()
 }
@@ -453,9 +456,12 @@ func (s *ClusterState) retireBootstrapNodesLocked(store *registryStore) {
 
 	sort.Strings(names)
 
+	retired := make([]*unstructured.Unstructured, 0, len(names))
 	for _, name := range names {
-		s.removeNodeLocked(store, store.items[objKey("", name)])
+		retired = append(retired, store.items[objKey("", name)])
 	}
+
+	s.removeNodesLocked(store, retired)
 }
 
 // drainAndRemoveNodesLocked cordons every node in the removal set first, then
@@ -467,9 +473,7 @@ func (s *ClusterState) drainAndRemoveNodesLocked(store *registryStore, nodes []*
 		s.cordonNodeLocked(store, node)
 	}
 
-	for _, node := range nodes {
-		s.removeNodeLocked(store, node)
-	}
+	s.removeNodesLocked(store, nodes)
 }
 
 // cordonNodeLocked marks a node unschedulable (spec.unschedulable plus the
@@ -489,15 +493,23 @@ func (s *ClusterState) cordonNodeLocked(store *registryStore, node *unstructured
 	store.watch.publish(EventModified, "", *node.DeepCopy())
 }
 
-// removeNodeLocked deletes a node through the same teardown the API delete runs:
-// its Pods are evacuated and its lease removed. Callers hold s.mu.
-func (s *ClusterState) removeNodeLocked(store *registryStore, node *unstructured.Unstructured) {
-	if node == nil {
-		return
+// removeNodesLocked deletes a set of Nodes and then evicts their Pods in one
+// pass, so removing thousands of nodes does not rescan the Pods for each one.
+func (s *ClusterState) removeNodesLocked(store *registryStore, nodes []*unstructured.Unstructured) {
+	removed := make(map[string]bool, len(nodes))
+
+	for _, node := range nodes {
+		if node == nil {
+			continue
+		}
+
+		s.stampRegistryRVLocked(node)
+		delete(store.items, objKey("", node.GetName()))
+		store.watch.publish(EventDeleted, "", *node.DeepCopy())
+		s.deleteNodeLeaseLocked(node.GetName())
+
+		removed[node.GetName()] = true
 	}
 
-	s.stampRegistryRVLocked(node)
-	delete(store.items, objKey("", node.GetName()))
-	store.watch.publish(EventDeleted, "", *node.DeepCopy())
-	nodeOnDelete(s, node)
+	s.evacuateNodesLocked(removed)
 }

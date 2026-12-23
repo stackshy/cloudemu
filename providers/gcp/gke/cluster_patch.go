@@ -26,6 +26,8 @@ func applyPatch(c *Cluster, path []string, value json.RawMessage) {
 	head, rest := path[0], path[1:]
 
 	switch {
+	case head == betaAPIsKey && len(rest) == 0:
+		c.Extra = withExtra(c.Extra, head, addBetaAPIs(c.Extra[head], value))
 	case len(rest) == 0:
 		c.Extra = withExtra(c.Extra, head, value)
 	case head == "networkConfig":
@@ -39,6 +41,35 @@ func applyPatch(c *Cluster, path []string, value json.RawMessage) {
 	default:
 		c.Extra = withExtra(c.Extra, head, patchRaw(c.Extra[head], rest, value))
 	}
+}
+
+// betaAPIsKey is the cluster's {"enabledApis": [...]} block.
+const betaAPIsKey = "enableK8sBetaApis"
+
+// addBetaAPIs adds the requested beta APIs to the enabled ones. GKE cannot
+// disable a beta API once enabled, so an update carries only what to add.
+func addBetaAPIs(enabled, requested json.RawMessage) json.RawMessage {
+	type block struct {
+		EnabledAPIs []string `json:"enabledApis"`
+	}
+
+	var have, want block
+	// A missing or malformed block adds nothing.
+	_ = json.Unmarshal(enabled, &have)
+	_ = json.Unmarshal(requested, &want)
+
+	for _, api := range want.EnabledAPIs {
+		if !slices.Contains(have.EnabledAPIs, api) {
+			have.EnabledAPIs = append(have.EnabledAPIs, api)
+		}
+	}
+
+	out, err := json.Marshal(have)
+	if err != nil {
+		return enabled
+	}
+
+	return out
 }
 
 // patchRaw sets value at path inside the JSON object raw.

@@ -146,6 +146,11 @@ type ClusterState struct {
 	// after a restore the timers restart.
 	taintEvictions map[types.UID]time.Time
 
+	// While holdNodes is set by a scheduling sweep, heldNodes keeps the parsed
+	// node set.
+	holdNodes bool
+	heldNodes []schedNode
+
 	// admissionEnabled and admissionClient configure the opt-in admission
 	// webhook chain (see APIServer.SetAdmissionEnabled and admission.go).
 	// Set once at registration; admissionClient is never nil.

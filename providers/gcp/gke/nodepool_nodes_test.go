@@ -292,3 +292,23 @@ func TestShapeAndReservations(t *testing.T) {
 		t.Fatalf("reservedMemoryMiB(8192) = %d", got)
 	}
 }
+
+// A long Node sync of one cluster must not stall the others.
+func TestNodeSyncIsPerCluster(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newNodeMock(t)
+
+	busy := m.clusterSyncFor(clusterKey("us-central1-a", "busy"))
+	busy.mu.Lock()
+	defer busy.mu.Unlock()
+
+	if _, _, err := m.CreateCluster(ctx, &CreateClusterInput{
+		Name: "other", Location: "us-central1-a", InitialNodeCount: int64Ptr(2),
+	}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	if nodes := listK8sNodes(t, m.Endpoint("us-central1-a", "other")); len(nodes) != 2 {
+		t.Fatalf("nodes = %d, want 2", len(nodes))
+	}
+}

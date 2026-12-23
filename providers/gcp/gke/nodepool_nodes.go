@@ -5,8 +5,11 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -22,8 +25,8 @@ import (
 // group and moving a pool off a zone removes exactly that zone's nodes.
 //
 // Nodes are built from a copy of the pool without m.mu held, so a large pool
-// does not block the control plane. Lock order is nodeMu -> mu, and the data
-// plane never calls back.
+// does not block the control plane. Lock order is clusterSync.mu -> mu, and the
+// data plane never calls back.
 
 const (
 	// maxNodeNamePrefix keeps "gke-<cluster>-<pool>" short enough that the
@@ -306,6 +309,13 @@ type syncedPool struct {
 	print string
 }
 
+// clusterSync serializes one cluster's Node syncs. synced holds what each
+// pool's Nodes were last built from, keyed like nodePools.
+type clusterSync struct {
+	mu     sync.Mutex
+	synced map[string]syncedPool
+}
+
 // suffixAlphabet is the character set of a GKE node name suffix.
 const suffixAlphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
 
@@ -374,11 +384,26 @@ func (m *Mock) k8sStateLocked(key string) *kubernetes.ClusterState {
 	return m.k8sAPI.Lookup(uid)
 }
 
+func (m *Mock) clusterSyncFor(key string) *clusterSync {
+	m.nodeMu.Lock()
+	defer m.nodeMu.Unlock()
+
+	cs := m.syncs[key]
+	if cs == nil {
+		cs = &clusterSync{synced: map[string]syncedPool{}}
+		m.syncs[key] = cs
+	}
+
+	return cs
+}
+
 // syncNodes converges the Node objects of a cluster's pools, including pools
 // that are gone. The caller must not hold m.mu.
 func (m *Mock) syncNodes(location, cluster string) {
-	m.nodeMu.Lock()
-	defer m.nodeMu.Unlock()
+	cs := m.clusterSyncFor(clusterKey(location, cluster))
+
+	cs.mu.Lock()
+	defer cs.mu.Unlock()
 
 	prefix := location + "/" + cluster + "/"
 
@@ -392,11 +417,11 @@ func (m *Mock) syncNodes(location, cluster string) {
 		live[nodePoolKey(location, cluster, pools[i].Name)] = true
 	}
 
-	for key, last := range m.synced {
+	for key, last := range cs.synced {
 		if hasPrefix(key, prefix) && !live[key] {
 			gone := NodePool{Name: key[len(prefix):], ClusterName: cluster, Location: location}
 			m.dropZones(state, &gone, last.zones)
-			delete(m.synced, key)
+			delete(cs.synced, key)
 		}
 	}
 
@@ -405,11 +430,11 @@ func (m *Mock) syncNodes(location, cluster string) {
 	}
 
 	for i := range pools {
-		m.syncPool(state, &pools[i])
+		m.syncPool(cs, state, &pools[i])
 	}
 }
 
-// dropZones deletes the pool's Nodes in zones. Caller holds m.nodeMu.
+// dropZones deletes the pool's Nodes in zones. Caller holds the cluster's sync lock.
 func (m *Mock) dropZones(state *kubernetes.ClusterState, np *NodePool, zones []string) {
 	if state == nil {
 		return
@@ -421,13 +446,13 @@ func (m *Mock) dropZones(state *kubernetes.ClusterState, np *NodePool, zones []s
 }
 
 // syncPool builds one pool's Nodes unless nothing that shapes them has changed.
-// Caller holds m.nodeMu.
-func (m *Mock) syncPool(state *kubernetes.ClusterState, np *NodePool) {
+// Caller holds cs.mu.
+func (m *Mock) syncPool(cs *clusterSync, state *kubernetes.ClusterState, np *NodePool) {
 	key := nodePoolKey(np.Location, np.ClusterName, np.Name)
 	zones := np.Zones()
 	// NodePool holds only strings, numbers and raw JSON, so this cannot fail.
 	raw, _ := json.Marshal(np)
-	last := m.synced[key]
+	last := cs.synced[key]
 
 	if last.print == string(raw) {
 		return
@@ -447,15 +472,21 @@ func (m *Mock) syncPool(state *kubernetes.ClusterState, np *NodePool) {
 		state.SyncNodePool(m.dataPlanePool(np, zone, np.NodeCount))
 	}
 
-	m.synced[key] = syncedPool{zones: zones, print: string(raw)}
+	cs.synced[key] = syncedPool{zones: zones, print: string(raw)}
 }
 
 // resyncAllNodes rebuilds every cluster's Nodes after the data plane was
 // restored, so clusters saved without Nodes get them.
 func (m *Mock) resyncAllNodes() {
 	m.nodeMu.Lock()
-	clear(m.synced)
+	syncs := slices.Collect(maps.Values(m.syncs))
 	m.nodeMu.Unlock()
+
+	for _, cs := range syncs {
+		cs.mu.Lock()
+		clear(cs.synced)
+		cs.mu.Unlock()
+	}
 
 	m.mu.RLock()
 	clusters := m.clusters.All()
