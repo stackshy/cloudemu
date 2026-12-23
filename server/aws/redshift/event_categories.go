@@ -5,12 +5,21 @@ type eventInfo struct {
 	id, category, severity, description string
 }
 
+// Event source types.
+const (
+	eventSourceCluster         = "cluster"
+	eventSourceParameterGroup  = "cluster-parameter-group"
+	eventSourceSecurityGroup   = "cluster-security-group"
+	eventSourceSnapshot        = "cluster-snapshot"
+	eventSourceScheduledAction = "scheduled-action"
+)
+
 // eventCatalogSourceTypes fixes the order DescribeEventCategories lists
 // source types in.
 //
 //nolint:gochecknoglobals // static lookup table
 var eventCatalogSourceTypes = []string{
-	"cluster", "cluster-parameter-group", "cluster-security-group", "cluster-snapshot", "scheduled-action",
+	eventSourceCluster, eventSourceParameterGroup, eventSourceSecurityGroup, eventSourceSnapshot, eventSourceScheduledAction,
 }
 
 // eventCatalog holds events from the Redshift event notification reference.
@@ -20,7 +29,7 @@ var eventCatalogSourceTypes = []string{
 //
 //nolint:gochecknoglobals // static lookup table
 var eventCatalog = map[string][]eventInfo{
-	"cluster": {
+	eventSourceCluster: {
 		{"REDSHIFT-EVENT-1000", "configuration", "INFO", "The parameter group [parameter group name] was updated at [time]. " +
 			"If you changed only dynamic parameters, associated clusters are being modified now. If you changed static parameters, " +
 			"all updates, including dynamic parameters, will be applied when you reboot the associated clusters."},
@@ -61,7 +70,7 @@ var eventCatalog = map[string][]eventInfo{
 		{"REDSHIFT-EVENT-4001", "security", "INFO", "The security group [security group name] was modified at [time]. " +
 			"The changes will take place for all associated clusters automatically."},
 	},
-	"cluster-parameter-group": {
+	eventSourceParameterGroup: {
 		{"REDSHIFT-EVENT-1002", "configuration", "INFO",
 			"The parameter [parameter name] was updated from [value] to [value] at [time]."},
 		{"REDSHIFT-EVENT-1003", "configuration", "INFO", "Cluster parameter group [group name] was created."},
@@ -70,13 +79,13 @@ var eventCatalog = map[string][]eventInfo{
 			"If you changed only dynamic parameters, associated clusters are being modified now. If you changed static parameters, " +
 			"all updates, including dynamic parameters, will be applied when you reboot the associated clusters."},
 	},
-	"cluster-security-group": {
+	eventSourceSecurityGroup: {
 		{"REDSHIFT-EVENT-4002", "security", "INFO", "Cluster security group [group name] was created."},
 		{"REDSHIFT-EVENT-4003", "security", "INFO", "Cluster security group [group name] was deleted."},
 		{"REDSHIFT-EVENT-4004", "security", "INFO", "Cluster security group [group name] was changed at [time]. " +
 			"Changes will be automatically applied to all associated clusters."},
 	},
-	"cluster-snapshot": {
+	eventSourceSnapshot: {
 		{"REDSHIFT-EVENT-2009", "management", "INFO", "A user snapshot [snapshot name] for Amazon Redshift Cluster [cluster name] " +
 			"started at [time]. To monitor snapshot progress, please visit the AWS Management Console."},
 		{"REDSHIFT-EVENT-2010", "management", "INFO",
@@ -100,7 +109,7 @@ var eventCatalog = map[string][]eventInfo{
 			"[cluster name] failed at [time]. The team is investigating the issue. " +
 			"Please visit the AWS Management Console to retry the operation."},
 	},
-	"scheduled-action": {
+	eventSourceScheduledAction: {
 		{"REDSHIFT-EVENT-3614", "management", "INFO", "The scheduled action [scheduled action name] was created at [time in UTC]. " +
 			"The first invocation is scheduled at [time in UTC]."},
 		{"REDSHIFT-EVENT-3616", "monitoring", "INFO",
