@@ -3659,15 +3659,17 @@ the referenced identity, configuration set, or template.
 AWS-only. Real `aws-sdk-go-v2/service/opensearch` clients (and the `aws opensearch`
 CLI) work against the SDK-compat server (`awsserver.Drivers{OpenSearch: cloud.OpenSearch}`).
 The handler gates on the `/2021-01-01/opensearch/` version prefix, so it never
-shadows the S3 catch-all. Full `aws-sdk-go-v2/service/opensearch` parity: every
+shadows the S3 catch-all; the domains' own data plane is described below. Full `aws-sdk-go-v2/service/opensearch` parity: every
 client method (except `Options`) is implemented. A few write-path capability
 helpers (`AuthorizeVpcEndpointAccess`, `RegisterCapability`, `AttachDataSource`)
 validate their inputs and echo a synthesized result without persisting state.
 
 **Domains behave realistically.** `CreateDomain` claims the domain name
 atomically (`ResourceAlreadyExistsException` on a duplicate) and returns a domain
-that is immediately `Active` with a synthesized endpoint (the emulator
-provisions deterministically, so there is no wall-clock `Processing` phase);
+that is immediately `Active` with a synthesized endpoint. With async settling on
+(`--async-settle`, `config.WithAsyncSettle()`) it is `Creating` without an
+endpoint first, and a deleted domain stays visible as `Deleting` until it is
+removed. A request without data nodes gets one `m3.medium.search`;
 `DescribeDomain`/`DescribeDomainConfig` reflect stored config; `UpdateDomainConfig`
 mutates it; reads deep-copy so concurrent tag/config mutations don't race.
 
@@ -3685,8 +3687,43 @@ mutates it; reads deep-copy so concurrent tag/config mutations don't race.
 | Scheduled actions / config | ListScheduledActions, UpdateScheduledAction, ListInstanceTypeDetails |
 | Tags | AddTags, RemoveTags, ListTags |
 
+| Indexes | CreateIndex, GetIndex, UpdateIndex, DeleteIndex (the same indexes as the data plane) |
+
 Read-only catalog/limit/insight ops return plausible synthesized results (the
-emulator models no real cluster hardware or search traffic), documented in code.
+emulator models no real cluster hardware), documented in code.
+
+**Data plane.** Each domain (OpenSearch, or Elasticsearch 7) serves a core of
+the OpenSearch REST API. Reach it with the domain's `Endpoint` as the `Host`
+header, or at `/_opensearch/<region>/<domain>/` on the emulator:
+
+```bash
+curl -X PUT localhost:4566/_opensearch/us-east-1/shop/books/_doc/1 \
+  -H 'Content-Type: application/json' -d '{"title":"Go in Action"}'
+curl 'localhost:4566/_opensearch/us-east-1/shop/books/_search' \
+  -H 'Content-Type: application/json' -d '{"query":{"match":{"title":"go"}}}'
+```
+
+| Area | Supported |
+|------|-----------|
+| Indexes | create, get, exists, delete, `_mapping`, `_settings`, `_refresh`, dynamic mapping |
+| Documents | `_doc`, `_create`, `_source`, `_update` (partial document, upsert), `_bulk`, `_mget`, `_delete_by_query`, `if_seq_no`/`if_primary_term` |
+| Search | `_search`, `_count`; `from`/`size`, `sort`, `search_after`, `_source`, `min_score`, `track_total_hits` |
+| Queries | `match_all`, `match_none`, `match`, `match_phrase`, `multi_match`, `term`, `terms`, `range`, `exists`, `prefix`, `wildcard`, `ids`, `bool`, `constant_score` |
+| Searchable field types | `text`, `keyword`, integers, `float`, `double`, `scaled_float`, `boolean`, `date` |
+| Cluster | `/`, `_cluster/health`, `_cat/indices` |
+
+Anything else (aggregations, highlighting, `query_string`, scroll, aliases,
+templates, other field types and analyzers, …) answers **501** with an
+`unsupported_operation_exception` that names it, instead of a wrong result.
+Writes are searchable at once. Scores use BM25 over the whole index, as a
+one-shard index does. Fine-grained access control and the domain access policy
+are not enforced; under `--enforce-auth` a request must be signed and is
+authorized as `es:ESHttp*` on `domain/<name>/<path>`. Documents are part of a
+snapshot.
+
+**Metrics.** `AWS/ES` metrics with the `DomainName` and `ClientId` dimensions:
+cluster status, shards, nodes and `SearchableDocuments` once a minute under
+`serve`, and `OpenSearchRequests`, `2xx`, `3xx`, `4xx`, `5xx` per data-plane request.
 
 **Total: 96 operations.**
 ---

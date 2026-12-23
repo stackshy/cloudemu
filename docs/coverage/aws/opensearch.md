@@ -19,7 +19,7 @@ AWS's `opensearch` service · portable interface `driver.OpenSearch` · [AWS ind
 | `CancelServiceSoftwareUpdate` |  |
 | `CreateApplication` | Applications. |
 | `CreateDomain` | Domains. |
-| `CreateIndex` | Indexes (data-plane convenience). |
+| `CreateIndex` | Indexes. They act on the indexes of the domain's data plane. schema is the |
 | `CreateOutboundConnection` | Cross-cluster connections. |
 | `CreatePackage` | Packages. |
 | `CreateVpcEndpoint` | VPC endpoints. |
@@ -106,4 +106,10 @@ AWS's `opensearch` service · portable interface `driver.OpenSearch` · [AWS ind
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- The domain data plane is a core of the OpenSearch REST API: index and document CRUD, `_bulk`, `_mget`, `_delete_by_query`, `_search`, `_count`, `_cat/indices` and `_cluster/health` (see `docs/services.md`). Aggregations, highlighting, `query_string`, scroll and point in time, aliases, templates, pipelines, scripts, nested queries, vector search, custom analyzers and the other field types are not implemented; a request that uses one gets a 501 `unsupported_operation_exception` that names it.
+- Writes are searchable at once, whatever `refresh` says. Scores use BM25 over the whole index, as a one-shard index does, so they differ from a real index with several shards. `store.size` is the size of the stored documents.
+- Elasticsearch domains before version 7 have no data plane.
+- The domain access policy and fine-grained access control are stored but not enforced on the data plane.
+- Semantic enrichment in an `IndexSchema` is stored; a query on such a field answers 501.
+- A domain created without a data node type gets `m3.medium.search`. AWS does not document its default; this is the one of the Terraform AWS provider.
+- CPU, memory, storage, latency and thread-pool `AWS/ES` metrics are not published, because no host runs.
