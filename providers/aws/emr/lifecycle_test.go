@@ -92,7 +92,7 @@ func wantStates(t *testing.T, m *emr.Mock, id, cluster string, want ...string) {
 }
 
 func TestTransientClusterEndsAfterItsSteps(t *testing.T) {
-	m, _ := newMock(t, false)
+	m, clock := newMock(t, false)
 
 	// Termination protection does not stop a cluster from ending by itself.
 	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
@@ -102,6 +102,13 @@ func TestTransientClusterEndsAfterItsSteps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	if c.State != "RUNNING" {
+		t.Errorf("state after RunJobFlow = %s, want RUNNING", c.State)
+	}
+
+	wantStates(t, m, c.ID, "RUNNING", "COMPLETED", "COMPLETED")
+	clock.Advance(10 * time.Second)
 
 	got := describe(t, m, c.ID)
 	if got.State != "TERMINATED" || got.StateChangeCode != "ALL_STEPS_COMPLETED" || got.End == nil {
@@ -117,6 +124,8 @@ func TestTransientClusterEndsAfterItsSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	wantStates(t, m, idle.ID, "RUNNING", "COMPLETED")
+	clock.Advance(10 * time.Second)
 	wantStates(t, m, idle.ID, "TERMINATED", "COMPLETED")
 
 	kept := launch(t, m, true, steps("a")...)
@@ -150,6 +159,7 @@ func TestAsyncClusterWalksItsLifecycle(t *testing.T) {
 	clock.Advance(5 * time.Second)
 	wantStates(t, m, c.ID, "RUNNING", "COMPLETED", "RUNNING")
 
+	// Seen RUNNING at 2s, so it may end at 12s, when the second step does.
 	clock.Advance(5 * time.Second)
 	wantStates(t, m, c.ID, "TERMINATING", "COMPLETED", "COMPLETED")
 
@@ -175,7 +185,8 @@ func TestAsyncClusterWalksItsLifecycle(t *testing.T) {
 	}
 }
 
-// A long gap between two calls must give the same timeline as many short ones.
+// A long gap between two calls plays the whole timeline: up at 2s, steps done at
+// 12s, one minute RUNNING because nobody looked, one second TERMINATING.
 func TestAsyncCatchesUpInOrder(t *testing.T) {
 	m, clock := newMock(t, true)
 	c := launch(t, m, false, steps("a", "b")...)
@@ -183,7 +194,7 @@ func TestAsyncCatchesUpInOrder(t *testing.T) {
 	clock.Advance(time.Hour)
 
 	got := describe(t, m, c.ID)
-	if got.State != "TERMINATED" || !got.End.Equal(testStart.Add(13*time.Second)) {
+	if got.State != "TERMINATED" || !got.End.Equal(testStart.Add(73*time.Second)) {
 		t.Errorf("state %s end %v", got.State, got.End)
 	}
 }
@@ -193,7 +204,13 @@ func TestAsyncTransientWithoutStepsTerminates(t *testing.T) {
 	c := launch(t, m, false)
 	kept := launch(t, m, true)
 
-	clock.Advance(3 * time.Second)
+	clock.Advance(2 * time.Second)
+
+	if got := describe(t, m, c.ID).State; got != "RUNNING" {
+		t.Errorf("transient after bootstrapping: %s", got)
+	}
+
+	clock.Advance(11 * time.Second)
 
 	if got := describe(t, m, c.ID); got.State != "TERMINATED" || got.StateChangeCode != "ALL_STEPS_COMPLETED" {
 		t.Errorf("transient: %s %s", got.State, got.StateChangeCode)
@@ -445,7 +462,7 @@ func TestSnapshotResumesLifecycle(t *testing.T) {
 	}
 
 	wantStates(t, dst, c.ID, "RUNNING", "RUNNING")
-	clock.Advance(6 * time.Second)
+	clock.Advance(11 * time.Second)
 
 	if !dst.Tick(clock.Now()) {
 		t.Error("Tick reported no change")

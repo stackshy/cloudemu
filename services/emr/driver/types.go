@@ -99,8 +99,12 @@ type Cluster struct {
 	// asynchronous settling was enabled when the cluster was created.
 	PhaseDuration time.Duration
 	StepDuration  time.Duration
-	// DueAt is when the cluster leaves STARTING, BOOTSTRAPPING or TERMINATING.
+	// DueAt is when the cluster leaves STARTING, BOOTSTRAPPING or TERMINATING, or
+	// when a transient one whose steps are done leaves RUNNING.
 	DueAt *time.Time
+	// RunningSeen is when DescribeCluster first reported the current RUNNING
+	// state, nil when it has not.
+	RunningSeen *time.Time
 }
 
 // ClusterOptions are the RunJobFlow settings EMR stores and reports back on

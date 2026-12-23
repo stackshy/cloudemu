@@ -119,6 +119,7 @@ func copyCluster(s *driver.Cluster) *driver.Cluster {
 	v.ClusterOptions = copyOptions(&s.ClusterOptions)
 	v.ManagedScaling = clonePtr(s.ManagedScaling)
 	v.DueAt = copyPointer(s.DueAt)
+	v.RunningSeen = copyPointer(s.RunningSeen)
 	v.End = copyPointer(s.End)
 	v.IdleTimeout = copyPointer(s.IdleTimeout)
 	v.Tags = slices.Clone(s.Tags)

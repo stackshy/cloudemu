@@ -17,6 +17,25 @@ import (
 // By default every duration is zero, so a new cluster is ready and its steps
 // have completed before RunJobFlow returns. With asynchronous settling the
 // durations are real and a client can observe, wait for and cancel the work.
+//
+// A transient cluster does not end the instant its last step does, in either
+// mode. Clients wait for a new cluster to be RUNNING before anything else, and
+// treat a terminated one as a failed launch, so it stays RUNNING until
+// DescribeCluster has reported that state and runningLinger has passed, or for
+// unseenRunningHold when nobody describes it. See holdRunning and observe.
+
+const (
+	// runningLinger is how long a finished transient cluster stays RUNNING after
+	// DescribeCluster first reported it so. Terraform describes a new cluster
+	// again right after its waiter succeeds and fails if it is gone by then. It is
+	// shorter than the 30 seconds between two polls of the SDK waiters, so waiting
+	// for the cluster to terminate takes one more poll.
+	runningLinger = 10 * time.Second
+
+	// unseenRunningHold is how long it stays RUNNING when nobody describes it. It
+	// is longer than the 30 seconds Terraform waits before its first poll.
+	unseenRunningHold = time.Minute
+)
 
 // StateChangeReason codes and messages.
 const (
@@ -55,7 +74,7 @@ func (s *Mock) advanceAll(now time.Time) bool {
 
 	for _, id := range s.order {
 		c, ok := s.clusters.Get(id)
-		if !ok || c == nil || (c.PhaseDuration == 0 && c.StepDuration == 0) {
+		if !ok || c == nil || (c.DueAt == nil && c.PhaseDuration == 0 && c.StepDuration == 0) {
 			continue
 		}
 
@@ -121,6 +140,8 @@ func (s *Mock) nextPhase(c *driver.Cluster, at time.Time) {
 		c.Ready = at
 		setNodeState(c, nodeRunning, at)
 		s.settleIdle(c, at)
+	case stateRunning:
+		s.terminate(c, reasonStepsDone, messageStepsDone, at)
 	case stateTerminating:
 		c.State = stateTerminated
 		c.End = &at
@@ -130,22 +151,15 @@ func (s *Mock) nextPhase(c *driver.Cluster, at time.Time) {
 }
 
 // settleIdle gives a cluster that just came up its first state: WAITING, unless
-// it has steps to run (schedule then takes it to RUNNING) or it is transient
-// with nothing to do.
+// it has steps to run or is transient, which make it RUNNING.
 //
 // The default zero-duration mode keeps a transient cluster without steps in
 // WAITING, where real EMR would end it. Callers that never set
 // KeepJobFlowAliveWhenNoSteps rely on using the cluster right after creation.
 func (s *Mock) settleIdle(c *driver.Cluster, at time.Time) {
 	pending, active := countSteps(c)
-	if pending+active > 0 {
+	if pending+active > 0 || (!c.KeepAlive && c.PhaseDuration > 0) {
 		s.toRunning(c, at)
-
-		return
-	}
-
-	if !c.KeepAlive && c.PhaseDuration > 0 {
-		s.terminate(c, reasonStepsDone, messageStepsDone, at)
 
 		return
 	}
@@ -158,11 +172,12 @@ func (s *Mock) settleIdle(c *driver.Cluster, at time.Time) {
 func (s *Mock) toRunning(c *driver.Cluster, at time.Time) {
 	c.State = stateRunning
 	c.StateChangeCode, c.StateChangeMessage = "", ""
+	c.RunningSeen = nil
 	s.enqueueClusterEvent(c, at)
 }
 
 // schedule starts pending steps while the cluster has free step slots, and
-// takes a RUNNING cluster whose steps have all ended to WAITING, or to
+// takes a RUNNING cluster whose steps have all ended to WAITING, or towards
 // termination when it is transient. Termination protection does not stop that.
 func (s *Mock) schedule(c *driver.Cluster, at time.Time) {
 	if c.State != stateRunning && c.State != stateWaiting {
@@ -177,19 +192,64 @@ func (s *Mock) schedule(c *driver.Cluster, at time.Time) {
 
 	active += s.startSteps(c, max(1, int(c.StepConcurrency))-active, at)
 
-	if active > 0 || c.State != stateRunning {
+	if c.State != stateRunning {
+		return
+	}
+
+	if active > 0 {
+		c.DueAt = nil // new steps arrived while the cluster was about to end
+
 		return
 	}
 
 	if !c.KeepAlive {
-		s.terminate(c, reasonStepsDone, messageStepsDone, at)
+		holdRunning(c, at)
 
 		return
 	}
 
+	c.DueAt = nil
 	c.State = stateWaiting
 	c.StateChangeCode, c.StateChangeMessage = "", messageStepDone
 	s.enqueueClusterEvent(c, at)
+}
+
+// holdRunning schedules the end of a transient cluster whose steps are done. A
+// cluster already waiting for its end keeps the time it has.
+func holdRunning(c *driver.Cluster, at time.Time) {
+	if c.DueAt != nil {
+		return
+	}
+
+	due := at.Add(unseenRunningHold)
+
+	if c.RunningSeen != nil {
+		due = c.RunningSeen.Add(runningLinger)
+		if due.Before(at) {
+			due = at
+		}
+	}
+
+	c.DueAt = &due
+}
+
+// observe records that a caller is being told cluster c is RUNNING. The first
+// time brings the end of a finished transient cluster to runningLinger from now.
+// The caller holds the provider mutex for writing, as begin takes it.
+func (s *Mock) observe(c *driver.Cluster, now time.Time) {
+	if c.State != stateRunning || c.RunningSeen != nil {
+		return
+	}
+
+	c = copyCluster(c)
+	c.RunningSeen = &now
+
+	if c.DueAt != nil {
+		due := now.Add(runningLinger)
+		c.DueAt = &due
+	}
+
+	s.saveCluster(c)
 }
 
 // startSteps starts up to slots pending steps, oldest first, and returns how

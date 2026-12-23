@@ -132,8 +132,9 @@ func isTerminal(state string) bool {
 }
 
 // RunJobFlow creates a cluster and returns it. By default the cluster is ready
-// and its steps have run by the time the call returns; with asynchronous
-// settling it starts in STARTING. Bad input is rejected before an id is used.
+// and its steps have run by the time the call returns, though a transient one
+// is still RUNNING (see lifecycle.go); with asynchronous settling it starts in
+// STARTING. Bad input is rejected before an id is used.
 func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 	if in == nil {
 		return nil, nullMember(memberName)
@@ -228,7 +229,10 @@ func applyInstances(c *driver.Cluster, in *driver.JobFlowInstancesConfig) {
 	applyPlacement(c, in)
 }
 
-// DescribeCluster returns a copy of a driver.Cluster.
+// DescribeCluster returns a copy of a driver.Cluster. Reporting a transient
+// cluster as RUNNING lets it end once its steps are done. ListClusters does not
+// count, so a dashboard that lists clusters cannot end one that another client is
+// about to wait for.
 func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
 	now, done := s.begin()
 	defer done()
@@ -237,6 +241,8 @@ func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
 	if !ok {
 		return nil, notFound(id)
 	}
+
+	s.observe(c, now)
 
 	return viewCluster(c, now), nil
 }
@@ -269,7 +275,7 @@ func notFound(clusterID string) error {
 }
 
 func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
-	_, done := s.begin()
+	now, done := s.begin()
 	defer done()
 
 	for _, id := range ids {
@@ -281,6 +287,7 @@ func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 	for _, id := range ids {
 		if c, _ := s.clusterCopy(id); !isTerminal(c.State) {
 			apply(c)
+			s.schedule(c, now) // KeepAlive decides where a RUNNING cluster goes next
 			s.saveCluster(c)
 		}
 	}

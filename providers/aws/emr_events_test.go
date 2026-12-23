@@ -40,7 +40,7 @@ func emrEvents(t *testing.T, opts ...config.Option) (string, []lifecycleEvent) {
 		t.Fatalf("RunJobFlow: %v", err)
 	}
 
-	clock.Advance(20 * time.Second)
+	clock.Advance(2 * time.Minute)
 	p.EMR.Tick(clock.Now())
 
 	return c.ID, drain()

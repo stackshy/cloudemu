@@ -24,10 +24,16 @@ import (
 func newAsyncEMRClient(t *testing.T) (*emr.Client, *config.FakeClock) {
 	t.Helper()
 
+	return newClockedEMRClient(t, true)
+}
+
+func newClockedEMRClient(t *testing.T, async bool) (*emr.Client, *config.FakeClock) {
+	t.Helper()
+
 	clock := config.NewFakeClock(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC))
 	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{
 		EMR: emrprovider.New(&config.Options{
-			AccountID: testAccountID, Region: "us-east-1", Clock: clock, AsyncSettle: true,
+			AccountID: testAccountID, Region: "us-east-1", Clock: clock, AsyncSettle: async,
 		}),
 		AccountID: testAccountID, Region: "us-east-1", Clock: clock,
 	}))
@@ -69,25 +75,45 @@ func jarStep(name string) emrtypes.StepConfig {
 	}
 }
 
-func TestSDKTransientClusterTerminates(t *testing.T) {
-	c := newEMRClient(t)
-	ctx := context.Background()
+// A batch pipeline, and Terraform, wait for the cluster to run, read it again
+// and later wait for it to end. Each first poll comes 30 seconds after the call
+// before it, as in Terraform.
+func TestSDKTransientClusterWaiters(t *testing.T) {
+	const pollDelay = 30 * time.Second
 
-	run := must[*emr.RunJobFlowOutput](t, "RunJobFlow")(c.RunJobFlow(ctx, &emr.RunJobFlowInput{
-		Name: aws.String("etl"), Steps: []emrtypes.StepConfig{jarStep("a")},
-		Instances: &emrtypes.JobFlowInstancesConfig{InstanceCount: aws.Int32(1), MasterInstanceType: aws.String("m5.xlarge")},
-	}))
+	for name, async := range map[string]bool{"default": false, "async": true} {
+		t.Run(name, func(t *testing.T) {
+			c, clock := newClockedEMRClient(t, async)
+			ctx := context.Background()
 
-	// The SDK's own waiter is what a batch pipeline blocks on.
-	w := emr.NewClusterTerminatedWaiter(c)
-	if err := w.Wait(ctx, &emr.DescribeClusterInput{ClusterId: run.JobFlowId}, 5*time.Second); err != nil {
-		t.Fatalf("waiter: %v", err)
-	}
+			run := must[*emr.RunJobFlowOutput](t, "RunJobFlow")(c.RunJobFlow(ctx, &emr.RunJobFlowInput{
+				Name: aws.String("etl"), Steps: []emrtypes.StepConfig{jarStep("a")},
+				Instances: &emrtypes.JobFlowInstancesConfig{InstanceCount: aws.Int32(1), MasterInstanceType: aws.String("m5.xlarge")},
+			}))
+			in := &emr.DescribeClusterInput{ClusterId: run.JobFlowId}
 
-	got := must[*emr.DescribeClusterOutput](t, "DescribeCluster")(
-		c.DescribeCluster(ctx, &emr.DescribeClusterInput{ClusterId: run.JobFlowId}))
-	if r := got.Cluster.Status.StateChangeReason; r.Code != emrtypes.ClusterStateChangeReasonCodeAllStepsCompleted {
-		t.Errorf("reason = %+v", r)
+			clock.Advance(pollDelay)
+
+			if err := emr.NewClusterRunningWaiter(c).Wait(ctx, in, 5*time.Second); err != nil {
+				t.Fatalf("running waiter: %v", err)
+			}
+
+			got := must[*emr.DescribeClusterOutput](t, "DescribeCluster")(c.DescribeCluster(ctx, in))
+			if s := got.Cluster.Status.State; s != emrtypes.ClusterStateRunning {
+				t.Errorf("state right after the waiter = %s, want RUNNING", s)
+			}
+
+			clock.Advance(pollDelay)
+
+			if err := emr.NewClusterTerminatedWaiter(c).Wait(ctx, in, 5*time.Second); err != nil {
+				t.Fatalf("terminated waiter: %v", err)
+			}
+
+			got = must[*emr.DescribeClusterOutput](t, "DescribeCluster")(c.DescribeCluster(ctx, in))
+			if r := got.Cluster.Status.StateChangeReason; r.Code != emrtypes.ClusterStateChangeReasonCodeAllStepsCompleted {
+				t.Errorf("reason = %+v", r)
+			}
+		})
 	}
 }
 
