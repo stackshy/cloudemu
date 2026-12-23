@@ -46,8 +46,12 @@ type Mock struct {
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 	functions  FunctionInvoker
-	cloudRun   CloudRunResolver
+	cloudRun   CloudRunInvoker
 	httpClient *http.Client
+
+	// resMu makes the check-then-write of a resource atomic.
+	resMu     sync.Mutex
+	resources *memstore.Store[*driver.EventarcResource]
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -62,10 +66,10 @@ func (m *Mock) SetFunctionInvoker(fi FunctionInvoker) {
 	m.functions = fi
 }
 
-// SetCloudRunInvoker wires the Cloud Run backend so a matching PutEvents delivers
-// the CloudEvent over HTTP to every trigger whose destination is a Cloud Run
-// service. Nil (the default) leaves Cloud Run delivery a graceful no-op.
-func (m *Mock) SetCloudRunInvoker(r CloudRunResolver) {
+// SetCloudRunInvoker wires the Cloud Run backend so a matching event invokes
+// every trigger whose destination is a Cloud Run service. Nil (the default)
+// leaves Cloud Run delivery a graceful no-op.
+func (m *Mock) SetCloudRunInvoker(r CloudRunInvoker) {
 	m.cloudRun = r
 }
 
@@ -90,8 +94,9 @@ func (m *Mock) emitMetric(ctx context.Context, metricName string, value float64,
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		buses:      memstore.New[*busData](),
+		resources:  memstore.New[*driver.EventarcResource](),
 		opts:       opts,
-		httpClient: &http.Client{Timeout: cloudRunDeliveryTimeout},
+		httpClient: &http.Client{Timeout: deliveryTimeout},
 	}
 }
 
@@ -437,8 +442,8 @@ func (m *Mock) emitEventMetrics(ctx context.Context, events []driver.Event) {
 	}
 
 	for channel, count := range channelCounts {
-		dims := map[string]string{"channel_name": channel}
-		m.emitMetric(ctx, "event_count", float64(count), dims)
+		dims := map[string]string{metricDimChannel: channel}
+		m.emitMetric(ctx, metricEventCount, float64(count), dims)
 
 		matchedCount := m.countMatchedEvents(events, channel)
 		m.emitMetric(ctx, "matched_event_count", float64(matchedCount), dims)
