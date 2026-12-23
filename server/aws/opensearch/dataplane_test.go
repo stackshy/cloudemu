@@ -312,8 +312,13 @@ func TestSDKIndexOperations(t *testing.T) {
 	_, err = d.client.GetIndex(ctx, &awsos.GetIndexInput{DomainName: shop, IndexName: name})
 
 	var missing *ostypes.ResourceNotFoundException
-	if !errors.As(err, &missing) {
-		t.Fatalf("GetIndex after delete = %v", err)
+	if !errors.As(err, &missing) || statusCode(err) != 409 {
+		t.Fatalf("GetIndex after delete = %v, want 409", err)
+	}
+
+	_, err = d.client.DescribeDomain(ctx, &awsos.DescribeDomainInput{DomainName: aws.String("nosuch")})
+	if !errors.As(err, &missing) || statusCode(err) != 409 {
+		t.Fatalf("DescribeDomain of a missing domain = %v, want 409", err)
 	}
 }
 

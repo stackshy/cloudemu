@@ -33,9 +33,8 @@ func writeError(w http.ResponseWriter, status int, errType, msg string) {
 // statusForException returns the HTTP status for an OpenSearch exception name.
 func statusForException(exception string) int {
 	switch exception {
-	case driver.ExResourceNotFound:
-		return http.StatusNotFound
-	case driver.ExResourceAlreadyExists, driver.ExLimitExceeded:
+	case driver.ExResourceNotFound, driver.ExResourceAlreadyExists, driver.ExLimitExceeded:
+		// The service model declares 409 for a missing resource too.
 		return http.StatusConflict
 	case driver.ExDependencyFailure:
 		return http.StatusFailedDependency
@@ -51,7 +50,7 @@ func statusForException(exception string) int {
 func exceptionForCode(err error) (status int, errType string) {
 	switch {
 	case cerrors.IsNotFound(err):
-		return http.StatusNotFound, driver.ExResourceNotFound
+		return http.StatusConflict, driver.ExResourceNotFound
 	case cerrors.IsAlreadyExists(err):
 		return http.StatusConflict, driver.ExResourceAlreadyExists
 	case cerrors.IsInvalidArgument(err):
