@@ -70,6 +70,16 @@ func (m *Mock) BucketSettingsGCS(
 	return bkt.defaultEventBasedHold, maps.Clone(bkt.extras), nil
 }
 
+// requestedHold is the event-based hold of a new object: the one the write
+// asked for, else the bucket default.
+func requestedHold(bkt *bucketMeta, requested *bool) bool {
+	if requested != nil {
+		return *requested
+	}
+
+	return bucketDefaultHold(bkt)
+}
+
 func bucketDefaultHold(bkt *bucketMeta) bool {
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()

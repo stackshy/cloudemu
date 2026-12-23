@@ -94,6 +94,7 @@ const (
 	// (leaving the bucket non-empty) if that call errors instead of returning a
 	// list.
 	subresAnywhereCaches = "anywhereCaches"
+	subresManagedFolders = "managedFolders"
 	// defaultLocation / defaultStorageClass are the GCS defaults a bucket reads
 	// back when none was set at create.
 	defaultLocation     = "US"
@@ -354,7 +355,9 @@ func (h *Handler) serveBucketSubcollection(w http.ResponseWriter, r *http.Reques
 	case subresNotificationConfigs:
 		h.notificationCollection(w, r, parts[1])
 	case subresAnywhereCaches:
-		h.listAnywhereCaches(w, r, parts[1])
+		h.listEmptyCollection(w, r, parts[1], "storage#anywhereCaches")
+	case subresManagedFolders:
+		h.listEmptyCollection(w, r, parts[1], "storage#managedFolders")
 	case subresACL:
 		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeBucket})
 	case subresDefaultObjectACL:
@@ -424,7 +427,9 @@ func (h *Handler) serveBucketSubresource(w http.ResponseWriter, r *http.Request,
 		// The Go storage client appends a trailing slash to the list URL
 		// (b/{bucket}/anywhereCaches/), which splits into a trailing empty
 		// segment; route it to the same empty-list handler.
-		h.listAnywhereCaches(w, r, parts[1])
+		h.listEmptyCollection(w, r, parts[1], "storage#anywhereCaches")
+	case parts[2] == subresManagedFolders && parts[3] == "":
+		h.listEmptyCollection(w, r, parts[1], "storage#managedFolders")
 	case parts[2] == subresNotificationConfigs:
 		h.notificationResourceOp(w, r, parts[1], parts[3])
 	case parts[2] == subresACL && len(parts) == pathACLEntity:
@@ -996,23 +1001,22 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name stri
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// listAnywhereCaches serves GET /b/{bucket}/anywhereCaches. cloudemu does not
-// model Anywhere Cache instances, so it always reports an empty list, the
-// correct response for a bucket that has no caches, and enough for the Terraform
-// google provider's force_destroy path (which lists caches before deleting a
-// bucket's objects and aborts that cleanup if the call errors) to proceed.
-func (h *Handler) listAnywhereCaches(w http.ResponseWriter, r *http.Request, name string) {
+// listEmptyCollection serves the list of a bucket sub-collection cloudemu does
+// not model (Anywhere Caches, managed folders). Terraform force_destroy and
+// `gcloud storage rm -r` list these before deleting a bucket, so an empty 200
+// lets them finish.
+func (h *Handler) listEmptyCollection(w http.ResponseWriter, r *http.Request, bucket, kind string) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 		return
 	}
 
-	if !h.bucketExists(r, name) {
-		writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")
+	if !h.bucketExists(r, bucket) {
+		writeError(w, http.StatusNotFound, "notFound", "bucket "+bucket+" not found")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, anywhereCachesListResponse{Kind: "storage#anywhereCaches"})
+	writeJSON(w, http.StatusOK, emptyListResponse{Kind: kind})
 }
 
 // bucketIAM serves /b/{bucket}/iam: GET returns the bucket's IAM policy (a
@@ -2125,6 +2129,11 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if err := h.hideHashesWithoutKey(r, info); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		w.Header().Set("Content-Type", info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
 		setObjectHeaders(w, info)
@@ -2315,6 +2324,8 @@ type uploadMetadata struct {
 	MD5Hash            string            `json:"md5Hash,omitempty"`
 	CRC32C             string            `json:"crc32c,omitempty"`
 	Retention          *retentionConfig  `json:"retention,omitempty"`
+	TemporaryHold      bool              `json:"temporaryHold,omitempty"`
+	EventBasedHold     *bool             `json:"eventBasedHold,omitempty"`
 }
 
 // parseMultipart extracts metadata, payload, and payload content-type from a
@@ -2365,11 +2376,9 @@ func parseMultipart(raw []byte, boundary string) (
 // writeResource writes a 200 JSON resource, honoring the `fields`
 // partial-response query parameter.
 func writeResource(w http.ResponseWriter, r *http.Request, v any) {
-	fields := r.URL.Query().Get("fields")
-
-	raw, err := gcprest.FilterFields(v, fields)
-	if err != nil || !knownFields(v, fields) {
-		writeError(w, http.StatusBadRequest, "invalidParameter", "Invalid field selection "+fields)
+	raw, err := gcprest.FilterFields(v, r.URL.Query().Get("fields"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid", "Invalid field selection "+r.URL.Query().Get("fields"))
 		return
 	}
 

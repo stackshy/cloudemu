@@ -167,6 +167,11 @@ func decodeRewriteBody(w http.ResponseWriter, r *http.Request, req *storagedrive
 
 	req.StorageClass = meta.StorageClass
 
+	// Holds, ACL and retention come only from the body.
+	extra := objectACLAttrs(uploadAttrs(&meta), "", meta.ACL)
+	req.TemporaryHold, req.EventBasedHold = extra.TemporaryHold, extra.EventBasedHold
+	req.Retention, req.ACLJSON = extra.Retention, extra.ACLJSON
+
 	edits := meta.ContentType + meta.CacheControl + meta.ContentEncoding + meta.ContentDisposition + meta.ContentLanguage
 	if edits != "" || meta.Metadata != nil {
 		req.Override = uploadAttrs(&meta)

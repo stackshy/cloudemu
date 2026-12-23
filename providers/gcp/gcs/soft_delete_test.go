@@ -2,6 +2,7 @@ package gcs
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -87,6 +88,75 @@ func TestObjectRetentionLockedMode(t *testing.T) {
 
 	clock.Advance(90 * 24 * time.Hour)
 	requireNoError(t, m.DeleteObject(ctx, "bkt", "k"))
+}
+
+// 20k put+delete pairs must not rescan the soft-deleted set: the quadratic
+// version took minutes. The bound is generous for -race and loaded CI.
+func TestSoftDeleteChurnIsNotQuadratic(t *testing.T) {
+	const pairs = 20000
+
+	ctx := context.Background()
+	m := New(config.NewOptions())
+	requireNoError(t, m.CreateBucket(ctx, "bkt"))
+
+	start := time.Now()
+
+	for i := range pairs {
+		key := "k" + strconv.Itoa(i%100)
+		requireNoError(t, m.PutObject(ctx, "bkt", key, []byte("x"), "text/plain", nil))
+		requireNoError(t, m.DeleteObject(ctx, "bkt", key))
+	}
+
+	if took := time.Since(start); took > 15*time.Second {
+		t.Fatalf("%d put+delete took %v", pairs, took)
+	}
+}
+
+func TestCopyObjectKeepsKeyComponentsAndDefaultHold(t *testing.T) {
+	ctx := context.Background()
+	m := New(config.NewOptions())
+	requireNoError(t, m.CreateBucket(ctx, "bkt"))
+	_, err := m.PutObjectGCS(ctx, "bkt", "a", []byte("x"), "text/plain", nil,
+		&driver.GCSObjectAttrs{CustomerKeySHA256: "sha"}, driver.GCSPrecondition{})
+	requireNoError(t, err)
+	_, err = m.ComposeWithAttrsGCS(ctx, "bkt", "c", []driver.GCSComposeSource{{Key: "a"}, {Key: "a"}},
+		"", nil, &driver.GCSObjectAttrs{CustomerKeySHA256: "sha"}, driver.GCSPrecondition{})
+	requireNoError(t, err)
+	requireNoError(t, m.SetBucketDefaultHoldGCS(ctx, "bkt", true))
+	requireNoError(t, m.CopyObject(ctx, "bkt", "copy", driver.CopySource{Bucket: "bkt", Key: "c"}))
+
+	info, err := m.HeadObject(ctx, "bkt", "copy")
+	requireNoError(t, err)
+	assertEqual(t, "sha", info.CustomerKeySHA256)
+	assertEqual(t, 2, info.ComponentCount)
+	assertEqual(t, true, info.EventBasedHold)
+}
+
+func TestNoEngineReadWhenNothingIsRetained(t *testing.T) {
+	ctx := context.Background()
+	eng := newFakeStorageEngine()
+	m := New(config.NewOptions(config.WithStorageEngine(eng)))
+	requireNoError(t, m.CreateBucket(ctx, "bkt"))
+	requireNoError(t, m.SetBucketSoftDeletePolicyGCS(ctx, "bkt", 0))
+	requireNoError(t, m.PutObject(ctx, "bkt", "k", []byte("one"), "text/plain", nil))
+
+	gets := &countingEngine{StorageEngine: eng}
+	m.opts.StorageEngine = gets
+
+	requireNoError(t, m.PutObject(ctx, "bkt", "k", []byte("two"), "text/plain", nil))
+	requireNoError(t, m.DeleteObject(ctx, "bkt", "k"))
+	assertEqual(t, 0, gets.gets)
+}
+
+type countingEngine struct {
+	config.StorageEngine
+	gets int
+}
+
+func (c *countingEngine) Get(ctx context.Context, ref config.StorageRef) (config.StorageObject, error) {
+	c.gets++
+
+	return c.StorageEngine.Get(ctx, ref)
 }
 
 func requireNoError(t *testing.T, err error) {

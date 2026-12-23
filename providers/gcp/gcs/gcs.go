@@ -176,6 +176,8 @@ type bucketMeta struct {
 	softDeleteSeconds   int64
 	softDeleteEffective string
 	softDeleted         map[string][]*gcsObject
+	// softExpiry orders the soft-deleted generations by hardDeleteTime.
+	softExpiry expiryQueue
 	// objectRetention reports whether objects may carry retention configs.
 	objectRetention       bool
 	defaultEventBasedHold bool
@@ -440,7 +442,7 @@ func (m *Mock) storeObject(
 	bkt.writeMu.Lock()
 	defer bkt.writeMu.Unlock()
 
-	current, exists, err := m.checkWrite(bkt, key, pre, oa.Retention)
+	current, exists, err := m.checkWrite(bkt, key, pre, &oa)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +501,8 @@ func (m *Mock) storeObject(
 		ACL:                objACL,
 		ComponentCount:     components,
 		CustomerKeySHA256:  oa.CustomerKeySHA256,
-		EventBasedHold:     bucketDefaultHold(bkt),
+		TemporaryHold:      oa.TemporaryHold,
+		EventBasedHold:     requestedHold(bkt, oa.EventBasedHold),
 	}
 
 	if oa.Retention != nil {
@@ -523,15 +526,15 @@ func (m *Mock) storeObject(
 // preconditions. A bad retention is rejected here, before any bytes reach the
 // storage engine. The caller holds bkt.writeMu.
 func (m *Mock) checkWrite(
-	bkt *bucketMeta, key string, pre driver.GCSPrecondition, retention *driver.GCSObjectRetention,
+	bkt *bucketMeta, key string, pre driver.GCSPrecondition, attrs *driver.GCSObjectAttrs,
 ) (current *gcsObject, exists bool, err error) {
 	current, exists = bkt.objects.Get(key)
 	if err := checkPrecondition(pre, current, exists); err != nil {
 		return nil, false, err
 	}
 
-	if retention != nil {
-		if err := m.checkRetention(bkt, bucketDefaultHold(bkt), retention); err != nil {
+	if attrs.Retention != nil {
+		if err := m.checkRetention(bkt, requestedHold(bkt, attrs.EventBasedHold), attrs.Retention); err != nil {
 			return nil, false, err
 		}
 	}
@@ -717,14 +720,14 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 		return err
 	}
 
-	gone, err := m.detach(ctx, bucket, current)
-	if err != nil {
-		return err
-	}
-
 	// Versioning-enabled live delete archives the current generation (it becomes
 	// noncurrent): real GCS retains it, listable via versions=true.
 	if bkt.versioning {
+		gone, err := m.detach(ctx, bucket, current)
+		if err != nil {
+			return err
+		}
+
 		now := m.opts.Clock.Now().UTC().Format(gcsTimeFormat)
 		archiveVersion(bkt, key, gone, true, now)
 		bkt.objects.Delete(key)
@@ -733,7 +736,10 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 		return nil
 	}
 
-	m.softDelete(bkt, gone)
+	if err := m.softDeletePermanent(ctx, bucket, bkt, current); err != nil {
+		return err
+	}
+
 	bkt.objects.Delete(key)
 
 	// Best-effort byte purge: the in-memory delete already succeeded, so a
@@ -761,12 +767,10 @@ func (m *Mock) deleteGeneration(
 			return err
 		}
 
-		gone, err := m.detach(ctx, bucket, current)
-		if err != nil {
+		if err := m.softDeletePermanent(ctx, bucket, bkt, current); err != nil {
 			return err
 		}
 
-		m.softDelete(bkt, gone)
 		bkt.objects.Delete(key)
 		m.purgeIfGone(ctx, bkt, bucket, key)
 		m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
@@ -1082,8 +1086,11 @@ func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src dri
 		MD5: srcObj.MD5, CRC32C: srcObj.CRC32C,
 		CacheControl: srcObj.CacheControl, ContentEncoding: srcObj.ContentEncoding,
 		ContentDisposition: srcObj.ContentDisposition, ContentLanguage: srcObj.ContentLanguage,
-		StorageClass: defaultObjectStorageClass(dstBkt, srcObj.StorageClass),
-		ACL:          dstACL,
+		StorageClass:      defaultObjectStorageClass(dstBkt, srcObj.StorageClass),
+		ACL:               dstACL,
+		ComponentCount:    srcObj.ComponentCount,
+		CustomerKeySHA256: srcObj.CustomerKeySHA256,
+		EventBasedHold:    bucketDefaultHold(dstBkt),
 	})
 
 	dims := map[string]string{"bucket_name": dstBucket}

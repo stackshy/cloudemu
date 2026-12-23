@@ -1340,6 +1340,10 @@ type GCSObjectAttrs struct {
 	CustomerKeySHA256 string
 	// Retention is the object's own retention configuration.
 	Retention *GCSObjectRetention
+	// TemporaryHold places a temporary hold on the new object; a nil
+	// EventBasedHold takes the bucket's default.
+	TemporaryHold  bool
+	EventBasedHold *bool
 	// PredefinedACL is the objects.insert predefinedAcl query value; ACLJSON is
 	// the request body's `acl` array verbatim. Both empty keeps the bucket's
 	// default object ACL.
@@ -1524,6 +1528,12 @@ type GCSRewriteRequest struct {
 	Override    *GCSObjectAttrs
 	ContentType string
 	Metadata    map[string]string
+	// Holds, Retention and ACLJSON are never copied from the source; they apply
+	// only when the request body carries them.
+	TemporaryHold  bool
+	EventBasedHold *bool
+	Retention      *GCSObjectRetention
+	ACLJSON        []byte
 	// StorageClass sets the destination class; empty keeps the source's.
 	StorageClass string
 	// SourceKeySHA256 / DestinationKeySHA256 are customer-supplied key hashes.

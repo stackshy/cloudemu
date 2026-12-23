@@ -21,6 +21,8 @@ func uploadAttrs(meta *uploadMetadata) *storagedriver.GCSObjectAttrs {
 		StorageClass:       meta.StorageClass,
 		ExpectedMD5:        meta.MD5Hash,
 		ExpectedCRC32C:     meta.CRC32C,
+		TemporaryHold:      meta.TemporaryHold,
+		EventBasedHold:     meta.EventBasedHold,
 	}
 
 	if r := meta.Retention; r != nil {

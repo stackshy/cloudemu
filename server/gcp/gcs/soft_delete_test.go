@@ -148,7 +148,12 @@ func TestSDKSoftDeleteAndRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, err = o.Generation(first.Generation).Restore(ctx, &storage.RestoreOptions{})
+	// Soft-deleted before the policy was disabled: still restorable.
+	if _, err := o.Generation(first.Generation).Restore(ctx, &storage.RestoreOptions{}); err != nil {
+		t.Fatalf("restore after disabling: %v", err)
+	}
+
+	_, err = o.Generation(first.Generation+999).Restore(ctx, &storage.RestoreOptions{})
 	wantAPIError(t, err, http.StatusPreconditionFailed, "softDeletePolicyNotSet")
 
 	_, err = b.Update(ctx, storage.BucketAttrsToUpdate{

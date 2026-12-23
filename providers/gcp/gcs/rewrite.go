@@ -122,6 +122,8 @@ func rewriteAttrs(
 	}
 
 	attrs.CustomerKeySHA256 = req.DestinationKeySHA256
+	attrs.TemporaryHold, attrs.EventBasedHold = req.TemporaryHold, req.EventBasedHold
+	attrs.Retention, attrs.ACLJSON = req.Retention, req.ACLJSON
 
 	return attrs, contentType, metadata
 }

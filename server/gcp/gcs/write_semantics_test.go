@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/storage"
 )
@@ -262,4 +263,61 @@ func TestSDKCustomerSuppliedKey(t *testing.T) {
 
 	_, err = b.Object("copy2").CopierFrom(b.Object("secret")).Run(ctx)
 	wantAPIError(t, err, http.StatusBadRequest, "resourceIsEncryptedWithCustomerEncryptionKey")
+}
+
+// A rewrite applies the holds, ACL and retention its body carries, and copies
+// none of them from the source.
+func TestSDKRewriteBodyHoldsACLRetention(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newParityClient(t)
+
+	b := c.Bucket("hold-bkt").SetObjectRetention(true)
+	if err := b.Create(ctx, "p1", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	write(t, b.Object("src"), "v")
+
+	until := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+	cp := b.Object("dst").CopierFrom(b.Object("src"))
+	cp.ContentType, cp.TemporaryHold = "text/plain", true
+	cp.Retention = &storage.ObjectRetention{Mode: "Unlocked", RetainUntil: until}
+	cp.ACL = []storage.ACLRule{{Entity: storage.AllAuthenticatedUsers, Role: storage.RoleReader}}
+
+	got, err := cp.Run(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !got.TemporaryHold || got.Retention == nil || !got.Retention.RetainUntil.Equal(until) ||
+		len(got.ACL) != 1 || got.ACL[0].Entity != storage.AllAuthenticatedUsers {
+		t.Fatalf("rewrite attrs = hold %v retention %+v acl %+v", got.TemporaryHold, got.Retention, got.ACL)
+	}
+
+	plain, err := b.Object("plain").CopierFrom(b.Object("dst")).Run(ctx)
+	if err != nil || plain.TemporaryHold || plain.Retention != nil {
+		t.Fatalf("plain copy = %+v %v", plain, err)
+	}
+}
+
+func TestHeadHidesHashesWithoutKey(t *testing.T) {
+	c, url := newParityClient(t)
+	b := parityBucket(t, c, "head-bkt", nil)
+	key := []byte("0123456789abcdef0123456789abcdef")
+	write(t, b.Object("s").Key(key), "secret")
+
+	_, _, hdr := rawStatus(t, http.MethodHead, url+"/head-bkt/s", "", nil)
+	if got := hdr.Get("X-Goog-Hash"); got != "" {
+		t.Errorf("X-Goog-Hash without key = %q", got)
+	}
+
+	sum := sha256.Sum256(key)
+	_, _, hdr = rawStatus(t, http.MethodHead, url+"/head-bkt/s", "", map[string]string{
+		"X-Goog-Encryption-Algorithm":  "AES256",
+		"X-Goog-Encryption-Key":        base64.StdEncoding.EncodeToString(key),
+		"X-Goog-Encryption-Key-Sha256": base64.StdEncoding.EncodeToString(sum[:]),
+	})
+	if hdr.Get("X-Goog-Hash") == "" {
+		t.Error("X-Goog-Hash with key missing")
+	}
 }

@@ -75,6 +75,22 @@ func (h *Handler) verifyKey(objectSHA, supplied string) error {
 	return h.keys.VerifyCustomerKeyGCS(objectSHA, supplied)
 }
 
+// hideHashesWithoutKey drops the digests of a customer-encrypted object unless
+// the request carries its key; a wrong key is an error.
+func (h *Handler) hideHashesWithoutKey(r *http.Request, info *storagedriver.ObjectInfo) error {
+	if info.CustomerKeySHA256 == "" {
+		return nil
+	}
+
+	if key := customerKeySHA(r); key != "" {
+		return h.verifyKey(info.CustomerKeySHA256, key)
+	}
+
+	info.MD5, info.CRC32C = "", ""
+
+	return nil
+}
+
 // showHashes restores the digests of a customer-encrypted object for a request
 // that proved it holds the key.
 func showHashes(res *objectResource, info *storagedriver.ObjectInfo) {

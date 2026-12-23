@@ -1,8 +1,10 @@
 package gcs
 
 import (
+	"container/heap"
 	"context"
 	"net/http"
+	"slices"
 	"sort"
 	"time"
 
@@ -58,22 +60,60 @@ func (m *Mock) BucketSoftDeletePolicyGCS(_ context.Context, bucket string) (seco
 	return bkt.softDeleteSeconds, bkt.softDeleteEffective, nil
 }
 
-// detach returns a copy of obj that owns its bytes, so it stays readable after
-// the storage engine entry for its key is overwritten or removed.
-func (m *Mock) detach(ctx context.Context, bucket string, obj *gcsObject) (*gcsObject, error) {
-	data, err := m.objectBytes(ctx, bucket, obj)
-	if err != nil {
-		return nil, err
-	}
+// expiryEntry schedules one soft-deleted generation for removal.
+type expiryEntry struct {
+	until time.Time
+	obj   *gcsObject
+}
 
+// expiryQueue is a min-heap on hardDeleteTime, so a write only ever touches the
+// entries that have actually expired.
+type expiryQueue []expiryEntry
+
+func (q expiryQueue) Len() int           { return len(q) }
+func (q expiryQueue) Less(i, j int) bool { return q[i].until.Before(q[j].until) }
+func (q expiryQueue) Swap(i, j int)      { q[i], q[j] = q[j], q[i] }
+func (q *expiryQueue) Push(x any)        { *q = append(*q, x.(expiryEntry)) }
+
+func (q *expiryQueue) Pop() any {
+	old := *q
+	last := old[len(old)-1]
+	old[len(old)-1] = expiryEntry{}
+	*q = old[:len(old)-1]
+
+	return last
+}
+
+// detach returns a copy of obj that stays readable after the storage engine
+// entry for its key is overwritten or removed. Stored bytes are never modified
+// in place, so in-memory data is shared; only engine-held bytes are read back.
+func (m *Mock) detach(ctx context.Context, bucket string, obj *gcsObject) (*gcsObject, error) {
 	cp := *obj
-	cp.Data = data
+
+	if cp.Data == nil && m.opts.StorageEngine != nil {
+		data, err := m.objectBytes(ctx, bucket, obj)
+		if err != nil {
+			return nil, err
+		}
+
+		// A nil Data would read the key's current engine content later.
+		cp.Data = append([]byte{}, data...)
+	}
 
 	return &cp, nil
 }
 
+// retainsReplaced reports whether an overwritten or live-deleted generation is
+// kept, as a noncurrent version or a soft-deleted one.
+func retainsReplaced(bkt *bucketMeta) bool {
+	bkt.mu.Lock()
+	defer bkt.mu.Unlock()
+
+	return bkt.versioning || bkt.softDeleteSeconds > 0
+}
+
 // prepareReplace enforces WORM protection on the live object about to be
-// overwritten and returns it with its bytes preserved, nil when none exists.
+// overwritten. It returns that object when it has to be retained, else nil.
 func (m *Mock) prepareReplace(
 	ctx context.Context, bucket string, bkt *bucketMeta, current *gcsObject, exists bool,
 ) (*gcsObject, error) {
@@ -83,6 +123,10 @@ func (m *Mock) prepareReplace(
 
 	if err := objectImmutable(m, bkt, current, bkt.versioning); err != nil {
 		return nil, err
+	}
+
+	if !retainsReplaced(bkt) {
+		return nil, nil //nolint:nilnil // nothing keeps the old generation
 	}
 
 	return m.detach(ctx, bucket, current)
@@ -101,6 +145,27 @@ func (m *Mock) retire(bkt *bucketMeta, key string, replaced *gcsObject, now stri
 	}
 
 	m.softDelete(bkt, replaced)
+}
+
+// softDeletePermanent soft-deletes a generation that is being removed for good,
+// reading nothing when the bucket retains nothing.
+func (m *Mock) softDeletePermanent(ctx context.Context, bucket string, bkt *bucketMeta, obj *gcsObject) error {
+	bkt.mu.Lock()
+	enabled := bkt.softDeleteSeconds > 0
+	bkt.mu.Unlock()
+
+	if !enabled {
+		return nil
+	}
+
+	gone, err := m.detach(ctx, bucket, obj)
+	if err != nil {
+		return err
+	}
+
+	m.softDelete(bkt, gone)
+
+	return nil
 }
 
 func (m *Mock) softDelete(bkt *bucketMeta, obj *gcsObject) {
@@ -124,32 +189,43 @@ func (m *Mock) softDeleteLocked(bkt *bucketMeta, obj *gcsObject) {
 	cp.SoftDeleteTime = now.Format(gcsTimeFormat)
 	cp.HardDeleteTime = now.Add(time.Duration(bkt.softDeleteSeconds) * time.Second).Format(gcsTimeFormat)
 
+	addSoftDeletedLocked(bkt, &cp)
+}
+
+func addSoftDeletedLocked(bkt *bucketMeta, obj *gcsObject) {
 	if bkt.softDeleted == nil {
 		bkt.softDeleted = make(map[string][]*gcsObject)
 	}
 
-	bkt.softDeleted[cp.Key] = append(bkt.softDeleted[cp.Key], &cp)
+	bkt.softDeleted[obj.Key] = append(bkt.softDeleted[obj.Key], obj)
+
+	until, _ := parseTime(obj.HardDeleteTime)
+	heap.Push(&bkt.softExpiry, expiryEntry{until: until, obj: obj})
 }
 
-// purgeExpiredLocked drops soft-deleted generations past their hardDeleteTime.
+// purgeExpiredLocked drops the soft-deleted generations past their
+// hardDeleteTime.
 func (m *Mock) purgeExpiredLocked(bkt *bucketMeta) {
 	now := m.opts.Clock.Now()
 
-	for key, list := range bkt.softDeleted {
-		kept := list[:0:0]
+	for len(bkt.softExpiry) > 0 && !now.Before(bkt.softExpiry[0].until) {
+		gone, _ := heap.Pop(&bkt.softExpiry).(expiryEntry)
+		key := gone.obj.Key
+		list := bkt.softDeleted[key]
 
-		for _, o := range list {
-			if until, ok := parseTime(o.HardDeleteTime); ok && now.Before(until) {
-				kept = append(kept, o)
-			}
+		// The oldest entry of a key normally expires first.
+		if i := slices.Index(list, gone.obj); i == 0 {
+			list = list[1:]
+		} else if i > 0 {
+			list = slices.Delete(list, i, i+1)
 		}
 
-		if len(kept) == 0 {
+		if len(list) == 0 {
 			delete(bkt.softDeleted, key)
 			continue
 		}
 
-		bkt.softDeleted[key] = kept
+		bkt.softDeleted[key] = list
 	}
 }
 
@@ -224,19 +300,11 @@ func (m *Mock) RestoreObjectGCS(
 		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
 	}
 
-	if seconds, _, err := m.BucketSoftDeletePolicyGCS(ctx, bucket); err != nil {
-		return nil, err
-	} else if seconds == 0 {
-		return nil, softDeleteError("softDeletePolicyNotSet", "The bucket does not have a soft delete policy.")
-	}
-
+	// A generation soft-deleted before the policy was disabled stays restorable
+	// until its recorded hardDeleteTime.
 	obj, ok := m.findSoftDeleted(bkt, key, generation)
 	if !ok {
-		if _, live := findGeneration(bkt, key, &generation); live {
-			return nil, softDeleteError("objectNotSoftDeleted", "The object is not soft deleted.")
-		}
-
-		return nil, cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bucket, key)
+		return nil, restoreMiss(bkt, key, generation)
 	}
 
 	data, err := m.objectBytes(ctx, bucket, obj)
@@ -248,6 +316,23 @@ func (m *Mock) RestoreObjectGCS(
 	attrs.StorageClass = gcsDefaultStorageClass
 
 	return m.storeObject(ctx, bucket, key, data, obj.ContentType, obj.Metadata, attrs, pre, obj.ComponentCount)
+}
+
+// restoreMiss explains why a generation cannot be restored.
+func restoreMiss(bkt *bucketMeta, key string, generation int64) error {
+	bkt.mu.Lock()
+	seconds := bkt.softDeleteSeconds
+	bkt.mu.Unlock()
+
+	if seconds == 0 {
+		return softDeleteError("softDeletePolicyNotSet", "The bucket does not have a soft delete policy.")
+	}
+
+	if _, live := findGeneration(bkt, key, &generation); live {
+		return softDeleteError("objectNotSoftDeleted", "The object is not soft deleted.")
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "No such object: %s/%s", bkt.Name, key)
 }
 
 func softDeleteError(reason, message string) error {

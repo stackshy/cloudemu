@@ -138,13 +138,9 @@ type bucketsListResponse struct {
 	NextPageToken string           `json:"nextPageToken,omitempty"`
 }
 
-// anywhereCachesListResponse is the Buckets anywhereCaches: list response. Its
-// items are always empty because cloudemu does not model Anywhere Cache
-// instances; the empty list is what a bucket with no caches returns.
-type anywhereCachesListResponse struct {
-	Kind          string `json:"kind"`
-	Items         []any  `json:"items,omitempty"`
-	NextPageToken string `json:"nextPageToken,omitempty"`
+// emptyListResponse is the list response of an unmodeled sub-collection.
+type emptyListResponse struct {
+	Kind string `json:"kind"`
 }
 
 type objectResource struct {

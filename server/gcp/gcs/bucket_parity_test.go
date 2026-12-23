@@ -119,16 +119,40 @@ func TestRawParityRoutes(t *testing.T) {
 		t.Errorf("download route = %d %q", code, body)
 	}
 
-	for _, fields := range []string{"bogus", "items(bogus)", "name,nope"} {
-		code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt?fields="+fields, "", nil)
-		if code != http.StatusBadRequest || !strings.Contains(body, "invalidParameter") {
-			t.Errorf("fields=%s: %d %s", fields, code, body)
+	// Well-formed names the resource does not have are just absent; only an
+	// unparsable selector is rejected.
+	for fields, want := range map[string]int{
+		"owner":                 http.StatusOK,
+		"satisfiesPZS,ipFilter": http.StatusOK,
+		"hierarchicalNamespace": http.StatusOK,
+		"customPlacementConfig": http.StatusOK,
+		"name,nope":             http.StatusOK,
+		"items(":                http.StatusBadRequest,
+	} {
+		if code, body, _ := rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt?fields="+fields, "", nil); code != want {
+			t.Errorf("bucket fields=%s: %d %s", fields, code, body)
 		}
 	}
 
-	code, _, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/o?fields=items(name,metadata/any),nextPageToken", "", nil)
-	if code != http.StatusOK {
-		t.Errorf("valid selector = %d", code)
+	// The selector gcloud storage rsync sends.
+	rsync := "items/name,items/size,items/kmsKeyName,items/customerEncryption,items/metadata,items/crc32c,nextPageToken"
+	code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/o?fields="+rsync, "", nil)
+	if code != http.StatusOK || !strings.Contains(body, `"name":"a.txt"`) {
+		t.Errorf("rsync selector = %d %s", code, body)
+	}
+
+	q := &storage.Query{}
+	if err := q.SetAttrSelection([]string{"Name", "Owner", "CustomTime", "KMSKeyName", "Contexts"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if a, err := b.Objects(ctx, q).Next(); err != nil || a.Name != "a.txt" {
+		t.Errorf("SetAttrSelection list = %+v %v", a, err)
+	}
+
+	code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/managedFolders", "", nil)
+	if code != http.StatusOK || !strings.Contains(body, "storage#managedFolders") {
+		t.Errorf("managedFolders = %d %s", code, body)
 	}
 
 	// gcloud sends booleans capitalized.

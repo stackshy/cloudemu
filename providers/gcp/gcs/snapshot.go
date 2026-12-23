@@ -277,7 +277,6 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		notifications:          bs.Notifications,
 		acl:                    bs.ACL,
 		defaultObjectACL:       bs.DefaultObjectACL,
-		softDeleted:            restoreVersions(bs.SoftDeleted),
 		softDeleteSeconds:      bs.SoftDeleteSeconds,
 		softDeleteEffective:    bs.SoftDeleteEffective,
 		objectRetention:        bs.ObjectRetention,
@@ -287,6 +286,12 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 
 	for key, os := range bs.Objects {
 		bkt.objects.Set(key, snapshotToObject(os))
+	}
+
+	for _, chain := range restoreVersions(bs.SoftDeleted) {
+		for _, obj := range chain {
+			addSoftDeletedLocked(bkt, obj)
+		}
 	}
 
 	return bkt
