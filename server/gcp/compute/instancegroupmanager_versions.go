@@ -9,9 +9,10 @@ type versionSize struct {
 	Calculated int      `json:"calculated"`
 }
 
-// versionTargetSizes reports targetSize.calculated on every version, as GCP
-// does: fixed as given, percent of the group size rounded up, and whatever is
-// left for the version without a target. Terraform requires the block.
+// versionTargetSizes reports targetSize.calculated on every version: fixed or
+// percent of the group size (rounded up, in favor of the explicit target),
+// never more than the instances still unassigned, and the rest for the version
+// without a target. Terraform requires the block.
 func versionTargetSizes(spec json.RawMessage, groupSize int) json.RawMessage {
 	var body map[string]json.RawMessage
 
@@ -26,6 +27,7 @@ func versionTargetSizes(spec json.RawMessage, groupSize int) json.RawMessage {
 
 	for i, v := range versions {
 		sizes[i] = sizeOfVersion(v["targetSize"], groupSize)
+		sizes[i].Calculated = min(sizes[i].Calculated, max(rest, 0))
 		rest -= sizes[i].Calculated
 	}
 

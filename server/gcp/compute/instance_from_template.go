@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 
@@ -9,14 +10,12 @@ import (
 
 // paramSourceTemplate is the instances.insert query parameter naming the
 // instance template to start from.
-const (
-	paramSourceTemplate = "sourceInstanceTemplate"
-	jsonNull            = "null"
-)
+const paramSourceTemplate = "sourceInstanceTemplate"
 
 // decodeInsert reads an instances.insert body. With sourceInstanceTemplate the
-// template's properties are the starting point and every field the body sets
-// replaces the template's field as a whole.
+// body is applied to the template's properties as a JSON merge patch
+// (RFC 7396): objects merge member by member, any other value replaces the
+// template's, and null removes it.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) decodeInsert(
@@ -27,23 +26,17 @@ func (h *Handler) decodeInsert(
 		return gcprest.DecodeJSON(w, r, req)
 	}
 
-	var body map[string]json.RawMessage
+	var body map[string]any
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return false
 	}
 
-	merged, ok := h.templateProperties(w, rp.Project, ref)
+	properties, ok := h.templateProperties(w, rp.Project, ref)
 	if !ok {
 		return false
 	}
 
-	for field, value := range body {
-		if string(value) != jsonNull {
-			merged[field] = value
-		}
-	}
-
-	raw, err := json.Marshal(merged)
+	raw, err := json.Marshal(mergePatchValue(properties, body))
 	if err == nil {
 		err = json.Unmarshal(raw, req)
 	}
@@ -56,9 +49,32 @@ func (h *Handler) decodeInsert(
 	return true
 }
 
+// mergePatchValue applies patch to target as RFC 7396 describes.
+func mergePatchValue(target, patch any) any {
+	fields, ok := patch.(map[string]any)
+	if !ok {
+		return patch
+	}
+
+	out, ok := target.(map[string]any)
+	if !ok {
+		out = map[string]any{}
+	}
+
+	for k, v := range fields {
+		if v == nil {
+			delete(out, k)
+		} else {
+			out[k] = mergePatchValue(out[k], v)
+		}
+	}
+
+	return out
+}
+
 // templateProperties returns the properties of the global or regional template
 // ref names, writing the error when there is none.
-func (h *Handler) templateProperties(w http.ResponseWriter, project, ref string) (map[string]json.RawMessage, bool) {
+func (h *Handler) templateProperties(w http.ResponseWriter, project, ref string) (map[string]any, bool) {
 	backend, ok := h.compute.(templateBackend)
 	if !ok {
 		writeNotImplemented(w, paramSourceTemplate)
@@ -74,11 +90,15 @@ func (h *Handler) templateProperties(w http.ResponseWriter, project, ref string)
 	}
 
 	var spec struct {
-		Properties map[string]json.RawMessage `json:"properties"`
+		Properties map[string]any `json:"properties"`
 	}
 
-	if err := json.Unmarshal(t.Spec, &spec); err != nil || spec.Properties == nil {
-		spec.Properties = map[string]json.RawMessage{}
+	// Numbers stay as written so large values survive the round trip.
+	dec := json.NewDecoder(bytes.NewReader(t.Spec))
+	dec.UseNumber()
+
+	if err := dec.Decode(&spec); err != nil || spec.Properties == nil {
+		spec.Properties = map[string]any{}
 	}
 
 	return spec.Properties, true

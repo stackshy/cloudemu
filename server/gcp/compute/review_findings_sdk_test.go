@@ -119,8 +119,9 @@ func TestGCEInstanceFromSourceTemplate(t *testing.T) {
 			}
 		}
 
-		if strings.Contains(text, `"from":"tmpl"`) {
-			t.Errorf("%s: labels merged instead of replaced", scope)
+		// labels is an object, so the patch keeps the template's.
+		if !strings.Contains(text, `"from":"tmpl"`) {
+			t.Errorf("%s: template label lost: %s", scope, text)
 		}
 	}
 
@@ -204,6 +205,52 @@ func TestGCEManagedGroupVersionsReportCalculatedSize(t *testing.T) {
 
 	got := toJSON(t, expectCode(t, ts, 200, http.MethodGet, zonesBase+"/instanceGroupManagers/m", "")["versions"])
 	for _, want := range []string{`"targetSize":{"calculated":2,"percent":30}`, `"targetSize":{"calculated":2}`} {
+		if !strings.Contains(got, want) {
+			t.Errorf("versions=%s missing %s", got, want)
+		}
+	}
+}
+
+func TestGCESourceTemplateMergePatch(t *testing.T) {
+	ts := reviewServer(t)
+
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/instanceTemplates", `{"name":"t","properties":{
+		"machineType":"e2-small","tags":{"items":["a","b"]},"labels":{"keep":"1","drop":"1"},
+		"scheduling":{"provisioningModel":"SPOT","instanceTerminationAction":"STOP","automaticRestart":false},
+		"shieldedInstanceConfig":{"enableSecureBoot":true,"enableVtpm":true},
+		"networkInterfaces":[{"network":"global/networks/default"}]}}`)
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances?sourceInstanceTemplate=global/instanceTemplates/t",
+		`{"name":"vm","tags":{"items":["c"]},"labels":{"drop":null,"own":"1"},
+		"scheduling":{"onHostMaintenance":"TERMINATE"},"shieldedInstanceConfig":{"enableIntegrityMonitoring":false}}`)
+
+	got := expectCode(t, ts, 200, http.MethodGet, zonesBase+"/instances/vm", "")
+
+	for field, want := range map[string][]string{
+		"scheduling":             {`"provisioningModel":"SPOT"`, `"instanceTerminationAction":"STOP"`, `"onHostMaintenance":"TERMINATE"`},
+		"shieldedInstanceConfig": {`"enableSecureBoot":true`, `"enableIntegrityMonitoring":false`},
+		"tags":                   {`"items":["c"]`},
+		"labels":                 {`{"keep":"1","own":"1"}`},
+	} {
+		text := toJSON(t, got[field])
+		for _, w := range want {
+			if !strings.Contains(text, w) {
+				t.Errorf("%s=%s missing %s", field, text, w)
+			}
+		}
+	}
+}
+
+func TestGCEManagedGroupFixedVersionCappedAtGroupSize(t *testing.T) {
+	ts := reviewServer(t)
+
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/instanceTemplates", `{"name":"t","properties":{"machineType":"e2-small"}}`)
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instanceGroupManagers",
+		`{"name":"m","baseInstanceName":"m","targetSize":2,"versions":[
+		{"name":"canary","instanceTemplate":"global/instanceTemplates/t","targetSize":{"fixed":5}},
+		{"name":"main","instanceTemplate":"global/instanceTemplates/t"}]}`)
+
+	got := toJSON(t, expectCode(t, ts, 200, http.MethodGet, zonesBase+"/instanceGroupManagers/m", "")["versions"])
+	for _, want := range []string{`"targetSize":{"calculated":2,"fixed":5}`, `"targetSize":{"calculated":0}`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("versions=%s missing %s", got, want)
 		}
