@@ -354,6 +354,7 @@ func New(opts ...config.Option) *Provider {
 				managedIdentityDiscovery{p.ManagedIdentity},
 				sqlVirtualMachineDiscovery{p.SQLVirtualMachine},
 				computePlacementDiscovery{p.VirtualMachines},
+				computeHostGalleryDiscovery{p.VirtualMachines},
 				containerAppsDiscovery{p.ContainerApps},
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},
