@@ -35,7 +35,7 @@ type setSecretAttributesJSON struct {
 
 // secretBundleJSON is a full Key Vault secret bundle: value, id and attributes.
 type secretBundleJSON struct {
-	Value       string            `json:"value"`
+	Value       *string           `json:"value,omitempty"`
 	ID          string            `json:"id"`
 	ContentType string            `json:"contentType,omitempty"`
 	Attributes  attributesJSON    `json:"attributes"`
@@ -135,9 +135,20 @@ func attributesOf(kv *secretsdriver.KVSecret) attributesJSON {
 	}
 }
 
+// toValueBundle is the bundle GetSecret and SetSecret return: the only two
+// operations whose response carries the secret value.
+func toValueBundle(r *http.Request, kv *secretsdriver.KVSecret) secretBundleJSON {
+	b := toBundle(r, kv)
+	v := string(kv.Value)
+	b.Value = &v
+
+	return b
+}
+
+// toBundle is a secret bundle without the value, as update, delete, recover
+// and restore return it.
 func toBundle(r *http.Request, kv *secretsdriver.KVSecret) secretBundleJSON {
 	b := secretBundleJSON{
-		Value:       string(kv.Value),
 		ID:          secretID(r, kv.Name, kv.Version),
 		ContentType: kv.ContentType,
 		Attributes:  attributesOf(kv),
