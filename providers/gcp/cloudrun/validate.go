@@ -28,8 +28,17 @@ func validateResourceID(kind, field, id string, maxLen int) error {
 	return nil
 }
 
-func validateServiceID(id string) error {
-	return validateResourceID("Service", "serviceId", id, maxServiceIDLen)
+// The service of a Cloud Function is named after it, and function names run to
+// 63 characters.
+const maxFunctionServiceIDLen = 63
+
+func validateServiceID(id string, annotations map[string]string) error {
+	limit := maxServiceIDLen
+	if annotations[driver.AnnotationFunctionID] != "" {
+		limit = maxFunctionServiceIDLen
+	}
+
+	return validateResourceID("Service", "serviceId", id, limit)
 }
 
 func validateJobID(id string) error {

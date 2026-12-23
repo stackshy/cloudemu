@@ -33,7 +33,7 @@ func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}
 
-	if err := validateServiceID(name); err != nil {
+	if err := validateServiceID(name, cfg.Annotations); err != nil {
 		return nil, err
 	}
 
@@ -66,7 +66,7 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 	}
 
 	rev := buildRevision(svc, now)
-	if err := m.checkNewRevision(rev); err != nil {
+	if err := m.checkNewRevision(svc, rev); err != nil {
 		return nil, err
 	}
 
@@ -130,7 +130,7 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	svc, ok := m.services.Get(name)
 	if !ok {
 		if cfg.AllowMissing {
-			if err := validateServiceID(name); err != nil {
+			if err := validateServiceID(name, cfg.Annotations); err != nil {
 				return nil, err
 			}
 
@@ -156,6 +156,7 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	before := snapshotTemplate(svc)
 
 	applyUpdate(svc, cfg)
+	keepFunctionAnnotation(svc, stored)
 
 	if err := finalizeTemplate(svc); err != nil {
 		return nil, err
@@ -188,6 +189,21 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	return cloneService(svc), nil
 }
 
+// keepFunctionAnnotation carries the system-managed annotation that ties a
+// service to its Cloud Function across an update that does not send it.
+func keepFunctionAnnotation(svc, stored *driver.Service) {
+	function := stored.Annotations[driver.AnnotationFunctionID]
+	if function == "" {
+		return
+	}
+
+	if svc.Annotations == nil {
+		svc.Annotations = map[string]string{}
+	}
+
+	svc.Annotations[driver.AnnotationFunctionID] = function
+}
+
 // nextRevision returns the unstored revision this update cuts (nil when the
 // template is unchanged) and validates the traffic split against it. Real Cloud
 // Run cuts a revision only for a template change, never for a traffic-, label-
@@ -202,7 +218,7 @@ func (m *Mock) nextRevision(
 	svc.Generation = gen
 	rev := buildRevision(svc, now)
 
-	if err := m.checkNewRevision(rev); err != nil {
+	if err := m.checkNewRevision(svc, rev); err != nil {
 		return nil, err
 	}
 

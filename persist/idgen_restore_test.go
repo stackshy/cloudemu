@@ -340,7 +340,7 @@ func TestRestoreAdvancesIDCounterGCP(t *testing.T) {
 		}},
 		{"cloud functions event source mapping", func(ctx context.Context, p *gcpprov.Provider, seq int) (string, error) {
 			fn := fmt.Sprintf("fn%d", seq)
-			if _, err := p.CloudFunctions.CreateFunction(ctx, sdriver.FunctionConfig{Name: fn}); err != nil {
+			if _, err := p.CloudFunctions.CreateFunction(ctx, sdriver.FunctionConfig{Name: fn, Runtime: "go121"}); err != nil {
 				return "", err
 			}
 

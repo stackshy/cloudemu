@@ -298,7 +298,7 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/secrets", "", "", "*secretmanager.Handler"},
 		{e, g, "/v1/projects/demo/serviceAccounts/sa:getIamPolicy", "", "", "*iam.Handler"},
 		{e, g, "/v3/projects/demo/metricDescriptors", "", "", "*monitoring.Handler"},
-		{e, g, "/v1/projects/demo/locations", "", "", "*firestore.Handler"},
+		{e, g, "/v1/projects/demo/locations", "", "", "*cloudfunctions.Handler"},
 		{e, g, "/v1/projects/demo/locations", "secretmanager.googleapis.com", "", "*secretmanager.Handler"},
 		{e, g, "/secretmanager.googleapis.com/v1/projects/demo/locations", "", "", "*secretmanager.Handler"},
 		{e, g, "/v1/projects/demo/policy", "", "", "*binaryauthorization.Handler"},
@@ -393,6 +393,24 @@ func TestRoutingGolden(t *testing.T) {
 		got := fmt.Sprintf("%T", servers[row.scenario].Match(req))
 		if got != row.want {
 			t.Errorf("%s: got %s, want %s", name, got, row.want)
+		}
+	}
+}
+
+// TestRoutingLocationsByGcloudCommand covers the locations list that Cloud
+// Functions and Cloud Run share: gcloud names its command in the user agent.
+func TestRoutingLocationsByGcloudCommand(t *testing.T) {
+	srv := goldenServers(t)["empty"]
+
+	for agent, want := range map[string]string{
+		"google-cloud-sdk command/gcloud.run.regions.list":       "*cloudrun.Handler",
+		"google-cloud-sdk command/gcloud.functions.regions.list": "*cloudfunctions.Handler",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/projects/demo/locations", nil)
+		req.Header.Set("User-Agent", agent)
+
+		if got := fmt.Sprintf("%T", srv.Match(req)); got != want {
+			t.Errorf("%s: got %s, want %s", agent, got, want)
 		}
 	}
 }
