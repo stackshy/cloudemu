@@ -1,0 +1,335 @@
+package searchengine
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+)
+
+// Special sort fields.
+const (
+	sortScore = "_score"
+	sortDoc   = "_doc"
+
+	orderAsc  = "asc"
+	orderDesc = "desc"
+
+	missingLast  = "_last"
+	missingFirst = "_first"
+)
+
+// sortKey is one element of a sort.
+type sortKey struct {
+	field        string
+	desc         bool
+	missingFirst bool
+	mode         string
+	unmappedType string
+}
+
+func parseSort(v any) ([]sortKey, error) {
+	list, ok := v.([]any)
+	if !ok {
+		list = []any{v}
+	}
+
+	out := make([]sortKey, 0, len(list))
+
+	for _, el := range list {
+		switch t := el.(type) {
+		case string:
+			out = append(out, newSortKey(t))
+		case map[string]any:
+			for name, spec := range t {
+				k, err := parseSortField(name, spec)
+				if err != nil {
+					return nil, err
+				}
+
+				out = append(out, k)
+			}
+		default:
+			return nil, illegal("malformed sort format, within the sort array, an object, or an actual string are allowed")
+		}
+	}
+
+	return out, nil
+}
+
+// newSortKey applies the default order: descending for the score only.
+func newSortKey(name string) sortKey { return sortKey{field: name, desc: name == sortScore} }
+
+func parseSortField(name string, spec any) (sortKey, error) {
+	k := newSortKey(name)
+
+	opts, ok := spec.(map[string]any)
+	if !ok {
+		opts = map[string]any{keyOrder: spec}
+	}
+
+	if name == "_geo_distance" || name == "_script" {
+		return k, Unsupported("the sort [%s]", name)
+	}
+
+	for opt, v := range opts {
+		if err := k.option(opt, scalarString(v)); err != nil {
+			return k, err
+		}
+	}
+
+	return k, nil
+}
+
+func (k *sortKey) option(opt, s string) error {
+	switch opt {
+	case keyOrder:
+		return k.order(strings.ToLower(s))
+	case "missing":
+		if s != missingLast && s != missingFirst {
+			return Unsupported("the sort option [missing: %s]", s)
+		}
+
+		k.missingFirst = s == missingFirst
+	case "mode":
+		if s != "min" && s != modeMax {
+			return Unsupported("the sort mode [%s]", s)
+		}
+
+		k.mode = s
+	case "unmapped_type":
+		k.unmappedType = s
+	default:
+		return Unsupported("the sort option [%s]", opt)
+	}
+
+	return nil
+}
+
+func (k *sortKey) order(s string) error {
+	if s != orderAsc && s != orderDesc {
+		return illegal("No enum constant org.opensearch.search.sort.SortOrder.%s", strings.ToUpper(s))
+	}
+
+	k.desc = s == orderDesc
+
+	return nil
+}
+
+// sortValue is the value of one document for one sort key.
+type sortValue struct {
+	missing bool
+	isText  bool
+	text    string
+	num     number
+}
+
+func (v sortValue) json() any {
+	switch {
+	case v.missing:
+		return nil
+	case v.isText:
+		return v.text
+	default:
+		return v.num.json()
+	}
+}
+
+// boundSort is a sort key resolved against one index's mapping.
+type boundSort struct {
+	key  sortKey
+	kind string
+}
+
+func (x *index) bindSort(keys []sortKey) ([]boundSort, error) {
+	out := make([]boundSort, 0, len(keys))
+
+	for _, k := range keys {
+		if k.field == sortScore || k.field == sortDoc {
+			out = append(out, boundSort{key: k})
+
+			continue
+		}
+
+		f := x.schema.fields[k.field]
+
+		switch {
+		case k.field == fieldID:
+			return nil, Unsupported("a sort on [%s]", fieldID)
+		case f == nil && k.unmappedType == "":
+			return nil, x.shardError("No mapping found for [%s] in order to sort on", k.field)
+		case f == nil:
+			out = append(out, boundSort{key: k})
+
+			continue
+		case f.unsupported != "":
+			return nil, Unsupported("a sort on the field [%s]: %s", k.field, f.unsupported)
+		case f.kind == kindText:
+			e := x.shardError("Text fields are not optimized for operations that require per-document field data like aggregations "+
+				"and sorting, so these operations are disabled by default. Please use a keyword field instead. Alternatively, set "+
+				"fielddata=true on [%s] in order to load field data by uninverting the inverted index. Note that this can use "+
+				"significant memory.", k.field)
+			e.Type = typeIllegalArgument
+
+			return nil, e
+		}
+
+		out = append(out, boundSort{key: k, kind: f.kind})
+	}
+
+	return out, nil
+}
+
+// value picks a document's sort value: the smallest of an array when ascending
+// and the largest when descending, unless mode says otherwise.
+func (b *boundSort) value(h *scored) sortValue {
+	switch b.key.field {
+	case sortScore:
+		return sortValue{num: number{f: h.score}}
+	case sortDoc:
+		return sortValue{num: intNumber(h.doc.seq)}
+	}
+
+	fd := h.doc.data[b.key.field]
+	if fd == nil {
+		return sortValue{missing: true}
+	}
+
+	if len(fd.nums) > 0 {
+		return sortValue{num: extreme(fd.nums, number.compare, b.largest())}
+	}
+
+	t := extreme(fd.tokens, func(a, b token) int { return cmp.Compare(a.term, b.term) }, b.largest())
+
+	switch {
+	case b.kind != kindBoolean:
+		return sortValue{isText: true, text: t.term}
+	case t.term == dynamicTrue: // a boolean sorts and reports as 0 or 1
+		return sortValue{num: intNumber(1)}
+	default:
+		return sortValue{num: intNumber(0)}
+	}
+}
+
+func (b *boundSort) largest() bool {
+	return b.key.mode == modeMax || (b.key.mode == "" && b.key.desc)
+}
+
+func extreme[T any](values []T, compare func(a, b T) int, largest bool) T {
+	if largest {
+		return slices.MaxFunc(values, compare)
+	}
+
+	return slices.MinFunc(values, compare)
+}
+
+// compareValues orders two values of one sort key.
+func (k *sortKey) compareValues(a, b sortValue) int {
+	switch {
+	case a.missing && b.missing:
+		return 0
+	case a.missing != b.missing:
+		if a.missing == k.missingFirst {
+			return -1
+		}
+
+		return 1
+	}
+
+	var c int
+	if a.isText || b.isText {
+		c = cmp.Compare(a.text, b.text)
+	} else {
+		c = a.num.compare(b.num)
+	}
+
+	if k.desc {
+		return -c
+	}
+
+	return c
+}
+
+// compare orders two hits; without a sort by score, then in index order.
+func (r *searchRequest) compare(a, b *scored) int {
+	if len(r.sort) == 0 {
+		if c := cmp.Compare(b.score, a.score); c != 0 {
+			return c
+		}
+	}
+
+	for i := range r.sort {
+		if c := r.sort[i].compareValues(a.keys[i], b.keys[i]); c != 0 {
+			return c
+		}
+	}
+
+	return cmp.Or(cmp.Compare(a.x.name, b.x.name), cmp.Compare(a.doc.seq, b.doc.seq))
+}
+
+// afterCursor drops the hits up to and including the search_after values.
+func (c *Cluster) afterCursor(hits []scored, req *searchRequest) ([]scored, error) {
+	if len(hits) == 0 {
+		return hits, nil
+	}
+
+	cursor := make([]sortValue, len(req.after))
+
+	for i, raw := range req.after {
+		v, err := c.cursorValue(hits[0].x, req.sort[i].field, raw)
+		if err != nil {
+			return nil, err
+		}
+
+		cursor[i] = v
+	}
+
+	return slices.DeleteFunc(hits, func(h scored) bool {
+		for i := range req.sort {
+			if c := req.sort[i].compareValues(h.keys[i], cursor[i]); c != 0 {
+				return c < 0
+			}
+		}
+
+		return true
+	}), nil
+}
+
+// cursorValue parses a search_after value as the sorted field reports it.
+func (c *Cluster) cursorValue(x *index, name string, raw any) (sortValue, error) {
+	if raw == nil {
+		return sortValue{missing: true}, nil
+	}
+
+	f := x.schema.fields[name]
+
+	switch {
+	case f != nil && f.kind == kindKeyword:
+		return sortValue{isText: true, text: scalarString(raw)}, nil
+	case f != nil && f.kind == kindDate:
+		// "sort" returned the value in milliseconds.
+		formats := f.formats + formatSeparator + formatEpochMillis
+
+		ms, ok := resolveDate(scalarString(raw), formats, c.clock.Now(), false)
+		if !ok {
+			return sortValue{}, illegal("Failed to parse search_after value for field [%s].", name)
+		}
+
+		return sortValue{num: intNumber(ms)}, nil
+	default:
+		return cursorNumber(name, raw)
+	}
+}
+
+func cursorNumber(name string, raw any) (sortValue, error) {
+	num := field{kind: kindDouble}
+	if _, isDouble := raw.(string); !isDouble && !strings.ContainsAny(scalarString(raw), ".eE") {
+		num.kind = kindLong
+	}
+
+	n, why := num.parseNumber(scalarString(raw), false)
+	if why != "" {
+		return sortValue{}, illegal("Failed to parse search_after value for field [%s].", name)
+	}
+
+	return sortValue{num: n}, nil
+}

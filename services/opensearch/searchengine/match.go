@@ -1,0 +1,396 @@
+package searchengine
+
+import (
+	"math"
+	"math/bits"
+	"slices"
+	"strings"
+)
+
+// BM25 parameters, the OpenSearch defaults.
+const (
+	bm25K1 = 1.2
+	bm25B  = 0.75
+)
+
+// fieldStats are the BM25 collection statistics of a field.
+type fieldStats struct {
+	docs   int     // documents with the field
+	avgLen float64 // mean number of terms
+}
+
+// stats scans the index once for a field's statistics and for how many
+// documents hold each of the terms.
+func (q *queryCompiler) stats(f *field, terms []string) (s fieldStats, docFreq map[string]int) {
+	docFreq = make(map[string]int, len(terms))
+	for _, t := range terms {
+		docFreq[t] = 0
+	}
+
+	total := 0
+
+	for _, d := range q.x.docs {
+		fd := d.data[f.name]
+		if fd == nil {
+			continue
+		}
+
+		s.docs++
+
+		seen := make(map[string]bool, len(terms))
+
+		for _, t := range fd.tokens {
+			if _, wanted := docFreq[t.term]; wanted && !seen[t.term] {
+				seen[t.term] = true
+				docFreq[t.term]++
+			}
+		}
+
+		if f.kind == kindText {
+			total += len(fd.tokens)
+		} else {
+			total += distinctTerms(fd)
+		}
+	}
+
+	if s.docs > 0 {
+		s.avgLen = float64(total) / float64(s.docs)
+	}
+
+	return s, docFreq
+}
+
+func distinctTerms(fd *fieldData) int {
+	if len(fd.tokens) <= 1 {
+		return len(fd.tokens)
+	}
+
+	seen := make(map[string]bool, len(fd.tokens))
+	for _, t := range fd.tokens {
+		seen[t.term] = true
+	}
+
+	return len(seen)
+}
+
+// idf is the BM25 inverse document frequency.
+func (s fieldStats) idf(docFreq int) float64 {
+	const half = 0.5
+
+	return math.Log(1 + (float64(s.docs)-float64(docFreq)+half)/(float64(docFreq)+half))
+}
+
+// termWeight scores freq occurrences of a term in a field of the document.
+func (s fieldStats) termWeight(f *field, fd *fieldData, idf float64, freq int) float64 {
+	length := 1
+
+	if f.kind == kindText && !f.noNorms {
+		length = storedLength(len(fd.tokens))
+	}
+
+	norm := bm25K1 * (1 - bm25B + bm25B*float64(length)/s.avgLen)
+
+	return idf * float64(freq) / (float64(freq) + norm)
+}
+
+// storedLength is the field length after Lucene's one-byte encoding, which is
+// exact up to 40 and keeps 4 significant bits of the rest.
+func storedLength(n int) int {
+	const (
+		exact        = 24
+		mantissaBits = 4
+	)
+
+	if n < exact {
+		return n
+	}
+
+	v := uint(n - exact)
+	if shift := bits.Len(v) - mantissaBits; shift > 0 {
+		v = v >> shift << shift
+	}
+
+	return exact + int(v)
+}
+
+// scoredTerms matches documents holding at least need of the terms and scores
+// them with BM25. A repeated term counts each time.
+func (q *queryCompiler) scoredTerms(f *field, terms []string, boost float64, need int) matcher {
+	stats, docFreq := q.stats(f, terms)
+
+	return func(d *document) (score float64, ok bool) {
+		fd := d.data[f.name]
+		if fd == nil {
+			return 0, false
+		}
+
+		matched := 0
+
+		for _, t := range terms {
+			freq := fd.count(t)
+			if freq == 0 {
+				continue
+			}
+
+			matched++
+
+			if f.kind != kindText {
+				freq = 1 // only text fields record frequencies
+			}
+
+			score += stats.termWeight(f, fd, stats.idf(docFreq[t]), freq)
+		}
+
+		return score * boost * q.scale, matched > 0 && matched >= need
+	}
+}
+
+func (fd *fieldData) count(term string) int {
+	n := 0
+
+	for _, t := range fd.tokens {
+		if t.term == term {
+			n++
+		}
+	}
+
+	return n
+}
+
+// matchQuery runs the match and match_phrase queries.
+func (q *queryCompiler) matchQuery(name string, body map[string]any) (matcher, error) {
+	var allowed []string
+	if name == queryMatch {
+		allowed = []string{keyOperator, keyMinMatch}
+	}
+
+	c, err := parseClause(name, keyQuery, body, allowed...)
+	if err != nil {
+		return nil, err
+	}
+
+	return q.matchField(c.field, c.params, c.boost, name == queryMatchPhrase)
+}
+
+// matchField matches one field against the query text in params.
+func (q *queryCompiler) matchField(name string, params map[string]any, boost float64, phrase bool) (matcher, error) {
+	if name == fieldID {
+		return idMatcher(stringList(params[keyQuery]), boost), nil
+	}
+
+	f, err := q.lookup(name)
+	if err != nil || f == nil {
+		return matchNone, err
+	}
+
+	if f.kind != kindText {
+		return q.exact(f, params[keyQuery], boost)
+	}
+
+	terms := analyze(f.searchAnalyzer, scalarString(params[keyQuery]))
+
+	need, err := neededTerms(params, len(terms))
+
+	switch {
+	case err != nil:
+		return nil, err
+	case len(terms) == 0:
+		return matchNone, nil
+	case len(terms) > maxClauseCount:
+		return nil, q.x.shardError("failed to create query: maxClauseCount is set to %d", maxClauseCount)
+	case phrase && len(terms) > 1:
+		return q.phrase(f, terms, boost), nil
+	default:
+		return q.scoredTerms(f, terms, boost, need), nil
+	}
+}
+
+// neededTerms is how many of n query terms a document must hold.
+func neededTerms(params map[string]any, n int) (int, error) {
+	and, err := operatorAnd(params)
+	if err != nil {
+		return 0, err
+	}
+
+	raw, ok := params[keyMinMatch]
+
+	switch {
+	case and:
+		return n, nil
+	case ok:
+		return minimumMatch(scalarString(raw), n)
+	default:
+		return 1, nil
+	}
+}
+
+func operatorAnd(params map[string]any) (bool, error) {
+	raw, ok := params[keyOperator]
+	if !ok {
+		return false, nil
+	}
+
+	switch s := strings.ToLower(scalarString(raw)); s {
+	case "and":
+		return true, nil
+	case "or":
+		return false, nil
+	default:
+		return false, illegal("No enum constant org.opensearch.index.query.Operator.%s", strings.ToUpper(s))
+	}
+}
+
+// phrase matches the terms at consecutive positions.
+func (q *queryCompiler) phrase(f *field, terms []string, boost float64) matcher {
+	stats, docFreq := q.stats(f, terms)
+
+	idf := 0.0
+	for _, t := range terms {
+		idf += stats.idf(docFreq[t])
+	}
+
+	return func(d *document) (float64, bool) {
+		fd := d.data[f.name]
+		if fd == nil {
+			return 0, false
+		}
+
+		freq := fd.phraseCount(terms)
+		if freq == 0 {
+			return 0, false
+		}
+
+		return boost * q.scale * stats.termWeight(f, fd, idf, freq), true
+	}
+}
+
+// phraseCount counts the places the terms occur in a row. Tokens are stored in
+// position order, one per position.
+func (fd *fieldData) phraseCount(terms []string) int {
+	n := 0
+
+	for i := range fd.tokens {
+		if i+len(terms) > len(fd.tokens) {
+			break
+		}
+
+		ok := true
+
+		for j, t := range terms {
+			if at := fd.tokens[i+j]; at.term != t || at.pos != fd.tokens[i].pos+j {
+				ok = false
+
+				break
+			}
+		}
+
+		if ok {
+			n++
+		}
+	}
+
+	return n
+}
+
+// Kinds of multi_match.
+const (
+	multiBest   = "best_fields"
+	multiMost   = "most_fields"
+	multiPhrase = "phrase"
+)
+
+func (q *queryCompiler) multiMatch(body map[string]any) (matcher, error) {
+	if err := onlyKeys("multi_match", body, keyQuery, keyFields, keyType, keyOperator, keyMinMatch, "tie_breaker", keyBoost); err != nil {
+		return nil, err
+	}
+
+	if body[keyQuery] == nil {
+		return nil, parsing("No text specified for multi_match query")
+	}
+
+	kind := multiBest
+	if raw, ok := body[keyType]; ok {
+		kind = scalarString(raw)
+	}
+
+	if !slices.Contains([]string{multiBest, multiMost, multiPhrase}, kind) {
+		return nil, Unsupported("the multi_match type [%s]", kind)
+	}
+
+	boost, err := readBoost(body)
+	if err != nil {
+		return nil, err
+	}
+
+	matchers, err := q.multiFields(body, kind == multiPhrase)
+	if err != nil {
+		return nil, err
+	}
+
+	tie := 0.0
+
+	if raw, ok := body["tie_breaker"]; ok {
+		if tie, err = parseBoost(scalarString(raw)); err != nil {
+			return nil, err
+		}
+	}
+
+	if kind == multiMost {
+		tie = 1
+	}
+
+	return bestOf(matchers, boost, tie), nil
+}
+
+func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher, error) {
+	fields := stringList(body[keyFields])
+	if len(fields) == 0 {
+		return nil, Unsupported("a multi_match query without [fields]")
+	}
+
+	out := make([]matcher, 0, len(fields))
+
+	for _, spec := range fields {
+		name, weight, weighted := strings.Cut(spec, "^")
+		if strings.Contains(name, "*") {
+			return nil, Unsupported("a wildcard in the multi_match field [%s]", name)
+		}
+
+		boost := 1.0
+
+		if weighted {
+			b, err := parseBoost(weight)
+			if err != nil {
+				return nil, err
+			}
+
+			boost = b
+		}
+
+		m, err := q.matchField(name, body, boost, phrase)
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, m)
+	}
+
+	return out, nil
+}
+
+// bestOf scores a document with its best field, plus tie times the others.
+func bestOf(matchers []matcher, boost, tie float64) matcher {
+	return func(d *document) (float64, bool) {
+		best, sum, ok := 0.0, 0.0, false
+
+		for _, m := range matchers {
+			if s, hit := m(d); hit {
+				ok = true
+				sum += s
+				best = max(best, s)
+			}
+		}
+
+		return boost * (best + tie*(sum-best)), ok
+	}
+}
