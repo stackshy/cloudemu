@@ -130,6 +130,9 @@ func rawString(b json.RawMessage) string {
 	return s
 }
 
+// autoscalingKey is the cluster-level node auto-provisioning block.
+const autoscalingKey = "autoscaling"
+
 // passthroughKeys are cluster blocks the emulator does not interpret but must
 // return unchanged so clients (Terraform) see their configuration echoed.
 var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
@@ -138,7 +141,8 @@ var passthroughKeys = []string{ //nolint:gochecknoglobals // read-only table.
 	"securityPostureConfig", "nodePoolDefaults", "nodePoolAutoConfig", "meshCertificates", "costManagementConfig",
 	"enableK8sBetaApis", "authenticatorGroupsConfig", "confidentialNodes", "identityServiceConfig",
 	"resourceUsageExportConfig", "fleet", "enterpriseConfig", "secretManagerConfig", "controlPlaneEndpointsConfig",
-	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig",
+	"userManagedKeysConfig", "anonymousAuthenticationConfig", "rbacBindingConfig", autoscalingKey, "clusterTelemetry",
+	"enableTpu", "tpuConfig", "podAutoscaling", "protectConfig", "gkeAutoUpgradeConfig",
 }
 
 type gkeClusterAlias gkeCluster
@@ -174,23 +178,7 @@ func (c *gkeCluster) UnmarshalJSON(b []byte) error {
 //
 //nolint:gocritic // value receiver: handlers encode a gkeCluster value, which would skip a pointer-receiver marshaler.
 func (c gkeCluster) MarshalJSON() ([]byte, error) {
-	b, err := json.Marshal(gkeClusterAlias(c))
-	if err != nil || len(c.Extra) == 0 {
-		return b, err
-	}
-
-	var out map[string]json.RawMessage
-	if err := json.Unmarshal(b, &out); err != nil {
-		return nil, err
-	}
-
-	for k, v := range c.Extra {
-		if _, taken := out[k]; !taken {
-			out[k] = v
-		}
-	}
-
-	return json.Marshal(out)
+	return marshalWithExtra(gkeClusterAlias(c), c.Extra)
 }
 
 type gkeMasterAuth struct {
@@ -257,6 +245,66 @@ type gkeNodeConfig struct {
 	Tags           []string          `json:"tags,omitempty"`
 	Metadata       map[string]string `json:"metadata,omitempty"`
 	ServiceAccount string            `json:"serviceAccount,omitempty"`
+
+	// Extra carries every other node_config block verbatim.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+// nodeConfigKeys are the NodeConfig members with a typed field above.
+var nodeConfigKeys = []string{ //nolint:gochecknoglobals // read-only table.
+	"machineType", "diskSizeGb", "oauthScopes", "labels", "imageType", "tags", "metadata", "serviceAccount",
+}
+
+type gkeNodeConfigAlias gkeNodeConfig
+
+// UnmarshalJSON decodes the typed fields and keeps the rest.
+func (c *gkeNodeConfig) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*gkeNodeConfigAlias)(c)); err != nil {
+		return err
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	for _, k := range nodeConfigKeys {
+		delete(raw, k)
+	}
+
+	if len(raw) > 0 {
+		c.Extra = raw
+	}
+
+	return nil
+}
+
+// MarshalJSON emits the typed fields plus the stored blocks.
+//
+//nolint:gocritic // value receiver so a gkeNodeConfig value marshals the same way.
+func (c gkeNodeConfig) MarshalJSON() ([]byte, error) {
+	return marshalWithExtra(gkeNodeConfigAlias(c), c.Extra)
+}
+
+// marshalWithExtra encodes v and adds the extra members v did not set.
+func marshalWithExtra(v any, extra map[string]json.RawMessage) ([]byte, error) {
+	b, err := json.Marshal(v)
+	if err != nil || len(extra) == 0 {
+		return b, err
+	}
+
+	var out map[string]json.RawMessage
+	if err := json.Unmarshal(b, &out); err != nil {
+		return nil, err
+	}
+
+	for k, raw := range extra {
+		if _, taken := out[k]; !taken {
+			out[k] = raw
+		}
+	}
+
+	return json.Marshal(out)
 }
 
 type gkeAutoscaling struct {
@@ -279,21 +327,59 @@ type createClusterReq struct {
 }
 
 type updateClusterReq struct {
-	Update *struct {
-		DesiredNodeVersion       string            `json:"desiredNodeVersion,omitempty"`
-		DesiredNodePoolID        string            `json:"desiredNodePoolId,omitempty"`
-		DesiredMasterVersion     string            `json:"desiredMasterVersion,omitempty"`
-		DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
-		DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
-		DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
-		DesiredLocations         []string          `json:"desiredLocations,omitempty"`
+	Update *clusterUpdate `json:"update,omitempty"`
+}
 
-		DesiredReleaseChannel                 *gke.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
-		DesiredMasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
-		DesiredWorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"desiredWorkloadIdentityConfig,omitempty"`
-		DesiredAddonsConfig                   map[string]json.RawMessage          `json:"desiredAddonsConfig,omitempty"`
-		DesiredControlPlaneEndpointsConfig    json.RawMessage                     `json:"desiredControlPlaneEndpointsConfig,omitempty"`
-	} `json:"update,omitempty"`
+type clusterUpdate struct {
+	DesiredNodeVersion       string            `json:"desiredNodeVersion,omitempty"`
+	DesiredNodePoolID        string            `json:"desiredNodePoolId,omitempty"`
+	DesiredMasterVersion     string            `json:"desiredMasterVersion,omitempty"`
+	DesiredLoggingService    string            `json:"desiredLoggingService,omitempty"`
+	DesiredMonitoringService string            `json:"desiredMonitoringService,omitempty"`
+	DesiredResourceLabels    map[string]string `json:"desiredResourceLabels,omitempty"`
+	DesiredLocations         []string          `json:"desiredLocations,omitempty"`
+
+	DesiredReleaseChannel                 *gke.ReleaseChannel                 `json:"desiredReleaseChannel,omitempty"`
+	DesiredMasterAuthorizedNetworksConfig *gke.MasterAuthorizedNetworksConfig `json:"desiredMasterAuthorizedNetworksConfig,omitempty"`
+	DesiredWorkloadIdentityConfig         *gke.WorkloadIdentityConfig         `json:"desiredWorkloadIdentityConfig,omitempty"`
+	DesiredAddonsConfig                   map[string]json.RawMessage          `json:"desiredAddonsConfig,omitempty"`
+	DesiredControlPlaneEndpointsConfig    json.RawMessage                     `json:"desiredControlPlaneEndpointsConfig,omitempty"`
+
+	// Extra holds desired* values of passthrough blocks, keyed by the cluster
+	// field each one replaces.
+	Extra map[string]json.RawMessage `json:"-"`
+}
+
+type clusterUpdateAlias clusterUpdate
+
+// UnmarshalJSON also collects the desired* members of passthrough blocks, e.g.
+// desiredLoggingConfig replaces loggingConfig.
+func (u *clusterUpdate) UnmarshalJSON(b []byte) error {
+	if err := json.Unmarshal(b, (*clusterUpdateAlias)(u)); err != nil {
+		return err
+	}
+
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return err
+	}
+
+	for _, k := range passthroughKeys {
+		desired := "desired" + strings.ToUpper(k[:1]) + k[1:]
+		if k == autoscalingKey {
+			desired = "desiredClusterAutoscaling"
+		}
+
+		if v, ok := raw[desired]; ok {
+			if u.Extra == nil {
+				u.Extra = map[string]json.RawMessage{}
+			}
+
+			u.Extra[k] = v
+		}
+	}
+
+	return nil
 }
 
 type setLoggingReq struct {
@@ -346,6 +432,19 @@ type createNodePoolReq struct {
 }
 
 type updateNodePoolReq struct {
+	// Blocks of a NodePool update the emulator stores on node_config.
+	Taints         *gkeNodeTaints  `json:"taints,omitempty"`
+	Labels         *gkeNodeLabels  `json:"labels,omitempty"`
+	ResourceLabels json.RawMessage `json:"resourceLabels,omitempty"`
+
+	KubeletConfig          json.RawMessage `json:"kubeletConfig,omitempty"`
+	WorkloadMetadataConfig json.RawMessage `json:"workloadMetadataConfig,omitempty"`
+	LinuxNodeConfig        json.RawMessage `json:"linuxNodeConfig,omitempty"`
+	DiskType               json.RawMessage `json:"diskType,omitempty"`
+	LoggingConfig          json.RawMessage `json:"loggingConfig,omitempty"`
+	GcfsConfig             json.RawMessage `json:"gcfsConfig,omitempty"`
+	Gvnic                  json.RawMessage `json:"gvnic,omitempty"`
+
 	NodeVersion     string               `json:"nodeVersion,omitempty"`
 	MachineType     string               `json:"machineType,omitempty"`
 	ImageType       string               `json:"imageType,omitempty"`
@@ -353,6 +452,55 @@ type updateNodePoolReq struct {
 	Tags            *gkeNetworkTags      `json:"tags,omitempty"`
 	Locations       []string             `json:"locations,omitempty"`
 	UpgradeSettings *gke.UpgradeSettings `json:"upgradeSettings,omitempty"`
+}
+
+// gkeNodeTaints mirrors container/v1.NodeTaints.
+type gkeNodeTaints struct {
+	Taints []gke.NodeTaint `json:"taints,omitempty"`
+}
+
+// gkeNodeLabels mirrors container/v1.NodeLabels.
+type gkeNodeLabels struct {
+	Labels map[string]string `json:"labels,omitempty"`
+}
+
+const resourceLabelsKey = "resourceLabels"
+
+// nodeConfigExtra gathers the node_config blocks the update replaces.
+func (u *updateNodePoolReq) nodeConfigExtra() map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+
+	for k, v := range map[string]json.RawMessage{
+		resourceLabelsKey: unwrapLabels(u.ResourceLabels), "kubeletConfig": u.KubeletConfig,
+		"workloadMetadataConfig": u.WorkloadMetadataConfig, "linuxNodeConfig": u.LinuxNodeConfig,
+		"diskType": u.DiskType, "loggingConfig": u.LoggingConfig, "gcfsConfig": u.GcfsConfig, "gvnic": u.Gvnic,
+	} {
+		if len(v) > 0 {
+			out[k] = v
+		}
+	}
+
+	if u.Taints != nil {
+		// NodeTaint is plain strings, so encoding cannot fail.
+		out["taints"], _ = json.Marshal(append([]gke.NodeTaint{}, u.Taints.Taints...))
+	}
+
+	return out
+}
+
+// unwrapLabels turns the ResourceLabels wrapper {"labels":{...}} into the bare
+// map node_config.resourceLabels holds.
+func unwrapLabels(raw json.RawMessage) json.RawMessage {
+	var w map[string]json.RawMessage
+	if json.Unmarshal(raw, &w) != nil {
+		return nil
+	}
+
+	if labels, ok := w["labels"]; ok {
+		return labels
+	}
+
+	return json.RawMessage(`{}`)
 }
 
 // gkeNetworkTags mirrors container/v1.NetworkTags.
@@ -443,9 +591,10 @@ func int64Ptr(v int64) *int64 { return &v }
 func toClusterResource(
 	c *gke.Cluster, ref apiRef, endpoint string, pools []gke.NodePool, igmURLsFor func(np *gke.NodePool) []string,
 ) gkeCluster {
+	// A pool's node count is per zone; the cluster reports the total.
 	var currentNodes int64
 	for i := range pools {
-		currentNodes += pools[i].NodeCount
+		currentNodes += pools[i].NodeCount * int64(len(pools[i].Zones()))
 	}
 
 	out := gkeCluster{
@@ -509,7 +658,7 @@ func clusterNodeConfig(c *gke.Cluster) *gkeNodeConfig {
 	nc := c.NodeConfig
 	if nc.MachineType == "" && nc.DiskSizeGB == 0 && len(nc.OauthScopes) == 0 &&
 		nc.ImageType == "" && nc.ServiceAccount == "" && len(nc.Labels) == 0 &&
-		len(nc.Tags) == 0 && len(nc.Metadata) == 0 {
+		len(nc.Tags) == 0 && len(nc.Metadata) == 0 && len(nc.Extra) == 0 {
 		return nil
 	}
 
@@ -522,6 +671,7 @@ func clusterNodeConfig(c *gke.Cluster) *gkeNodeConfig {
 		Tags:           nc.Tags,
 		Metadata:       nc.Metadata,
 		ServiceAccount: nc.ServiceAccount,
+		Extra:          nc.Extra,
 	}
 }
 
@@ -550,6 +700,7 @@ func toNodePoolResource(np *gke.NodePool, ref apiRef, igmUrls []string) gkeNodeP
 			Tags:           np.Tags,
 			Metadata:       np.Metadata,
 			ServiceAccount: np.ServiceAccount,
+			Extra:          np.NodeConfigExtra,
 		},
 		Management: &gkeNodeManagement{
 			AutoUpgrade: np.AutoUpgrade,

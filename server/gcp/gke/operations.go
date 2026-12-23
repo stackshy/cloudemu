@@ -47,6 +47,7 @@ func (h *Handler) createCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 			Metadata:       nc.Metadata,
 			ServiceAccount: nc.ServiceAccount,
 			Labels:         nc.Labels,
+			Extra:          nc.Extra,
 		}
 	}
 
@@ -116,6 +117,7 @@ func nodePoolSpecFromWire(np *gkeNodePool) gke.NodePoolSpec {
 		spec.Metadata = np.Config.Metadata
 		spec.ServiceAccount = np.Config.ServiceAccount
 		spec.Labels = np.Config.Labels
+		spec.NodeConfigExtra = np.Config.Extra
 	}
 
 	if np.Autoscaling != nil {
@@ -196,6 +198,7 @@ func (h *Handler) updateCluster(w http.ResponseWriter, r *http.Request, p *gkePa
 		in.WorkloadIdentityConfig = body.Update.DesiredWorkloadIdentityConfig
 		in.AddonsConfig = body.Update.DesiredAddonsConfig
 		in.ControlPlaneEndpointsConfig = body.Update.DesiredControlPlaneEndpointsConfig
+		in.Extra = body.Update.Extra
 	}
 
 	before := h.poolZones(r.Context(), p)
@@ -520,6 +523,14 @@ func (h *Handler) updateNodePool(w http.ResponseWriter, r *http.Request, p *gkeP
 		DiskSizeGB:      body.DiskSizeGb,
 		Locations:       body.Locations,
 		UpgradeSettings: body.UpgradeSettings,
+		NodeConfigExtra: body.nodeConfigExtra(),
+	}
+
+	if body.Labels != nil {
+		in.Labels = body.Labels.Labels
+		if in.Labels == nil {
+			in.Labels = map[string]string{}
+		}
 	}
 
 	if body.Tags != nil {

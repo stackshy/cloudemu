@@ -95,8 +95,10 @@ func (m *Mock) setPoolLocations(location, clusterName string, locations []string
 		}
 
 		if np, ok := m.nodePools.Get(k); ok {
+			before := np.Zones()
 			np.Locations = append([]string(nil), locations...)
 			m.nodePools.Set(k, np)
+			m.syncPoolNodesLocked(&np, before)
 		}
 	}
 }

@@ -237,6 +237,17 @@ func (*APIServer) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, pathPrefix)
 }
 
+// openAPIVersion is the version the OpenAPI document reports: the addressed
+// cluster's when the path names one, the default otherwise.
+func (s *APIServer) openAPIVersion(path string) string {
+	uid, _, _ := strings.Cut(strings.TrimPrefix(path, pathPrefix), "/")
+	if state := s.Lookup(uid); state != nil {
+		return state.ServerVersion().GitVersion
+	}
+
+	return defaultServerVersion().GitVersion
+}
+
 // ServeHTTP peels off /k8s/{uid} and dispatches the remainder of the URL
 // into the matching ClusterState's handler. Unknown UIDs return 404 in the
 // Kubernetes Status shape so client-go decodes the error correctly.
@@ -244,7 +255,7 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// OpenAPI is cluster-independent and its v3 serverRelativeURL follow-ups
 	// arrive without the /k8s/<uid> prefix, so answer them here before the UID
 	// dispatch (which would 404 on the missing cluster segment).
-	if serveOpenAPI(w, r) {
+	if serveOpenAPI(w, r, s.openAPIVersion(r.URL.Path)) {
 		return
 	}
 

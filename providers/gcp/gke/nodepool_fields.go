@@ -92,6 +92,10 @@ func validateNodePoolSpec(spec *NodePoolSpec) error {
 			"Invalid value for field 'node_pool.max_pods_constraint.max_pods_per_node': %d.", *spec.MaxPodsPerNode)
 	}
 
+	if err := validateNodeConfigExtra(spec.NodeConfigExtra); err != nil {
+		return err
+	}
+
 	return validateUpgradeSettings(spec.UpgradeSettings)
 }
 
@@ -103,6 +107,12 @@ func validateClusterCreate(in *CreateClusterInput) error {
 
 	if err := validateNodeCount("cluster.initial_node_count", in.InitialNodeCount); err != nil {
 		return err
+	}
+
+	if in.NodeConfig != nil {
+		if err := validateNodeConfigExtra(in.NodeConfig.Extra); err != nil {
+			return err
+		}
 	}
 
 	location := in.Location

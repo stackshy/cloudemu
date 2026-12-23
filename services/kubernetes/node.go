@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -53,7 +54,37 @@ const (
 	// kindDaemonSet is the DaemonSet Kind, matched on a Pod's ownerReference to
 	// decide a removed node's Pod is deleted (node-pinned) rather than rescheduled.
 	kindDaemonSet = "DaemonSet"
+	// kubeletVersionField and kubeProxyVersionField are status.nodeInfo members.
+	kubeletVersionField   = "kubeletVersion"
+	kubeProxyVersionField = "kubeProxyVersion"
 )
+
+// setBootstrapKubeletLocked makes the seeded nodes report the control plane's
+// version. Nodes of managed pools carry their pool's version instead. Callers
+// hold s.mu.
+func (s *ClusterState) setBootstrapKubeletLocked(gitVersion string) {
+	store := s.reg.getStore("", "v1", "nodes")
+	if store == nil {
+		return
+	}
+
+	for _, node := range store.items {
+		if _, managed := node.GetAnnotations()[nodePoolAnnotation]; managed || !strings.HasPrefix(node.GetName(), bootstrapNodePrefix) {
+			continue
+		}
+
+		if ustr(node, "status", "nodeInfo", kubeletVersionField) == gitVersion {
+			continue
+		}
+
+		for _, field := range []string{kubeletVersionField, kubeProxyVersionField} {
+			_ = unstructured.SetNestedField(node.Object, gitVersion, "status", "nodeInfo", field)
+		}
+
+		s.stampRegistryRVLocked(node)
+		store.watch.publish(EventModified, "", *node.DeepCopy())
+	}
+}
 
 // nodeNameForIndex returns the deterministic name of the i-th synthetic node.
 func nodeNameForIndex(i int) string {
@@ -157,8 +188,8 @@ func nodeResourceMap() map[string]any {
 // nodeInfoMap returns the static nodeInfo block reported by every synthetic node.
 func nodeInfoMap() map[string]any {
 	return map[string]any{
-		"kubeletVersion":          nodeKubeletVersion,
-		"kubeProxyVersion":        nodeKubeletVersion,
+		kubeletVersionField:       nodeKubeletVersion,
+		kubeProxyVersionField:     nodeKubeletVersion,
 		"osImage":                 "Cloudemu Linux",
 		"operatingSystem":         "linux",
 		"architecture":            "amd64",

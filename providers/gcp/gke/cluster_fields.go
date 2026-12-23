@@ -40,7 +40,7 @@ var channelDefaults = map[string]string{ //nolint:gochecknoglobals // read-only 
 	ChannelExtended: versionExtended,
 }
 
-var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|3\d)\.\d+-gke\.\d+$`)
+var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|[3-9]\d)\.(0|[1-9]\d*)-gke\.(0|[1-9]\d*)$`)
 
 // ValidVersions returns the versions getServerConfig advertises, newest first.
 func ValidVersions() []string { return append([]string(nil), validVersions...) }
