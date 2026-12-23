@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"math/big"
+	"sync"
 	"testing"
 	"time"
 
@@ -234,4 +235,110 @@ func TestImportedCertificateSurvivesSnapshot(t *testing.T) {
 	assert.Equal(t, c.Version, got.Version)
 	assert.JSONEq(t, string(c.PolicyRaw), string(got.PolicyRaw))
 	assert.Equal(t, secretValue(t, m, "default", "snap").Value, secretValue(t, fresh, "default", "snap").Value)
+}
+
+func TestImportPFXWithCAFirst(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	key, leaf := testLeaf(t)
+	otherKey, ca := testLeaf(t)
+
+	// The CA sits in the first certificate bag; the key belongs to the leaf.
+	pfx, err := pkcs12.LegacyDES.Encode(key, ca, []*x509.Certificate{leaf}, "")
+	require.NoError(t, err)
+
+	got, err := m.ImportCertificate(ctx, "default", "cafirst", &driver.KVImportCertificateParams{
+		Value: []byte(base64.StdEncoding.EncodeToString(pfx)), Attributes: driver.KVAttributes{Enabled: true},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, leaf.Raw, got.CER)
+
+	// No certificate matches the key.
+	pfx, err = pkcs12.LegacyDES.Encode(otherKey, leaf, nil, "")
+	require.NoError(t, err)
+
+	_, err = m.ImportCertificate(ctx, "default", "nomatch", &driver.KVImportCertificateParams{
+		Value: []byte(base64.StdEncoding.EncodeToString(pfx)),
+	})
+	assert.True(t, errors.IsInvalidArgument(err))
+}
+
+func TestConcurrentCertificateWritesKeepVersionsAligned(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	key, leaf := testLeaf(t)
+
+	pfx, err := pkcs12.LegacyDES.Encode(key, leaf, nil, "")
+	require.NoError(t, err)
+
+	value := []byte(base64.StdEncoding.EncodeToString(pfx))
+
+	const writers = 8
+
+	var wg sync.WaitGroup
+
+	for i := range writers {
+		wg.Add(1)
+
+		go func(i int) {
+			defer wg.Done()
+
+			if i%2 == 0 {
+				_, _ = m.CreateCertificate(ctx, "default", "race", createParams())
+				return
+			}
+
+			_, _ = m.ImportCertificate(ctx, "default", "race", &driver.KVImportCertificateParams{
+				Value: value, Attributes: driver.KVAttributes{Enabled: true},
+			})
+		}(i)
+	}
+
+	wg.Wait()
+
+	certs, err := m.ListCertificateVersions(ctx, "default", "race")
+	require.NoError(t, err)
+
+	secrets, err := m.ListKeyVaultSecretVersions(ctx, "default", "race")
+	require.NoError(t, err)
+
+	keys, err := m.ListKeyVersions(ctx, "default", "race")
+	require.NoError(t, err)
+
+	assert.Len(t, certs, writers)
+	assert.Len(t, secrets, writers)
+	assert.Len(t, keys, writers)
+
+	current := 0
+
+	for i := range certs {
+		if c, _ := m.GetCertificate(ctx, "default", "race", certs[i].Version); c != nil {
+			current++
+		}
+	}
+
+	assert.Equal(t, writers, current)
+}
+
+func TestRestoreCertificateDoesNotOverwriteSecret(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCertificate(ctx, "default", "rs", createParams())
+	require.NoError(t, err)
+
+	blob, err := m.BackupCertificate(ctx, "default", "rs")
+	require.NoError(t, err)
+
+	_, err = m.SetKeyVaultSecret(ctx, "other", "rs", driver.KVSetParams{Value: []byte("mine"), Attributes: driver.KVAttributes{Enabled: true}})
+	require.NoError(t, err)
+
+	_, err = m.RestoreCertificate(ctx, "other", blob)
+	assert.True(t, errors.IsAlreadyExists(err))
+
+	s := secretValue(t, m, "other", "rs")
+	assert.Equal(t, []byte("mine"), s.Value)
+
+	_, err = m.GetCertificate(ctx, "other", "rs", "")
+	assert.True(t, errors.IsNotFound(err), "no half-restored certificate")
 }

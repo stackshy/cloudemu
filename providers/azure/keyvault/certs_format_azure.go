@@ -120,7 +120,9 @@ func parseImportedCert(contentType string, value []byte, password string) (*pars
 		return nil, errInvalidPKCS12()
 	}
 
-	return &parsedCert{key: key, leaf: leaf, chain: chain}, nil
+	// A PFX may hold the CA before the leaf; the leaf is the certificate the
+	// private key belongs to.
+	return splitLeaf(key, append([]*x509.Certificate{leaf}, chain...))
 }
 
 func errInvalidPKCS12() error {

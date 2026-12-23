@@ -63,12 +63,6 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 		return nil, err
 	}
 
-	vd := m.vault(vault)
-
-	if err := certNameTaken(vd, name); err != nil {
-		return nil, err
-	}
-
 	b.Cert.DeletedAt, b.Cert.ScheduledPurge = time.Time{}, time.Time{}
 	cd := restoreCert(b.Cert)
 
@@ -77,17 +71,15 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 		return nil, err
 	}
 
-	if !vd.certs.SetIfAbsent(name, cd) {
-		return nil, errors.Newf(errors.AlreadyExists, "certificate %q already exists", name)
-	}
+	var sd *secretData
 
 	if b.Secret != nil {
 		b.Secret.DeletedAt, b.Secret.ScheduledPurge = time.Time{}, time.Time{}
-		vd.secrets.Set(name, restoreSecret(b.Secret))
+		sd = restoreSecret(b.Secret)
 	}
 
-	if kd != nil {
-		vd.keys.Set(name, kd)
+	if err := m.installRestored(m.vault(vault), name, cd, sd, kd); err != nil {
+		return nil, err
 	}
 
 	v := findCertVersion(cd, "")
@@ -98,6 +90,40 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 	kv := v.toKV(name)
 
 	return &kv, nil
+}
+
+// installRestored stores a restored certificate with its secret and key. It
+// holds the vault's certificate lock across the name check and the stores,
+// and adds each object only if its name is still free, undoing the others
+// when one is taken, so a concurrent secret or key write is never overwritten.
+func (*Mock) installRestored(vd *vaultData, name string, cd *certData, sd *secretData, kd *keyData) error {
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certNameTaken(vd, name); err != nil {
+		return err
+	}
+
+	if !vd.certs.SetIfAbsent(name, cd) {
+		return errors.Newf(errors.AlreadyExists, "certificate %q already exists", name)
+	}
+
+	if sd != nil && !vd.secrets.SetIfAbsent(name, sd) {
+		vd.certs.Delete(name)
+		return errors.Newf(errors.AlreadyExists, "secret %q already exists", name)
+	}
+
+	if kd != nil && !vd.keys.SetIfAbsent(name, kd) {
+		vd.certs.Delete(name)
+
+		if sd != nil {
+			vd.secrets.Delete(name)
+		}
+
+		return errors.Newf(errors.AlreadyExists, "key %q already exists", name)
+	}
+
+	return nil
 }
 
 // restoreBackupKey rebuilds the certificate's key from a backup, live. A

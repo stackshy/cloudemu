@@ -226,6 +226,10 @@ func (m *Mock) issueCertVersion(
 		return errors.Newf(errors.Internal, "encode certificate secret: %v", err)
 	}
 
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
 	if err := m.storeCertVersion(vault, name, v); err != nil {
 		return err
 	}
@@ -413,7 +417,11 @@ func (m *Mock) ListCertificateVersions(_ context.Context, vault, name string) ([
 
 // DeleteCertificate soft-deletes a certificate and returns its deleted view.
 func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver.KVDeletedCertificate, error) {
-	cd := liveCert(m.vault(vault).certs, name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	cd := liveCert(vd.certs, name)
 	if cd == nil {
 		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
 	}
@@ -515,7 +523,11 @@ func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) 
 
 // PurgeDeletedCertificate permanently removes a soft-deleted certificate.
 func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) error {
-	store := m.vault(vault).certs
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	store := vd.certs
 
 	cd, ok := store.Get(name)
 	if !ok {
