@@ -16,7 +16,6 @@ import (
 // Time format and mock constants.
 const (
 	timeFormat                = time.RFC3339
-	maxOctetValue             = 256
 	defaultFlowLogRecordLimit = 10
 )
 
