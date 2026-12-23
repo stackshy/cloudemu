@@ -210,7 +210,7 @@ func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, p *sqlPath
 	}
 
 	if len(insts) == 0 {
-		writeErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
+		writeErr(w, cerrors.Newf(cerrors.NotFound, "instance %q not found", p.name))
 		return
 	}
 
