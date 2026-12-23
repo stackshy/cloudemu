@@ -294,5 +294,16 @@ func (m *Mock) DeleteBucket(_ context.Context, project, location, name string) e
 		return errors.Newf(errors.NotFound, "bucket %q not found", name)
 	}
 
-	return guardErr
+	if guardErr != nil {
+		return guardErr
+	}
+
+	prefix := viewKey(project, location, name, "")
+	for _, viewID := range m.views.Keys() {
+		if strings.HasPrefix(viewID, prefix) {
+			m.views.Delete(viewID)
+		}
+	}
+
+	return nil
 }

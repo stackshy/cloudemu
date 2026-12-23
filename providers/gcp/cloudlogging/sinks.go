@@ -83,6 +83,10 @@ func (m *Mock) SetProjectNumbers(fn func(project string) string) {
 // ensureDefaultSinks provisions the _Required and _Default sinks every parent
 // has.
 func (m *Mock) ensureDefaultSinks(parent string) {
+	if m.sinks.Has(resourceKey(parent, requiredSinkID)) && m.sinks.Has(resourceKey(parent, defaultSinkID)) {
+		return
+	}
+
 	now := m.opts.Clock.Now().UTC()
 
 	for _, s := range []struct{ name, filter string }{
@@ -106,34 +110,68 @@ func checkFilter(filter string) error {
 }
 
 func checkSink(s *driver.LogSink) error {
-	if s.Destination == "" {
-		return errors.New(errors.InvalidArgument, "sink destination is required")
-	}
-
-	if !destinationPattern.MatchString(s.Destination) {
-		return errors.Newf(errors.InvalidArgument, "Invalid sink destination: %q", s.Destination)
+	if err := checkDestination(s.Destination); err != nil {
+		return err
 	}
 
 	if err := checkFilter(s.Filter); err != nil {
 		return err
 	}
 
-	if len(s.Exclusions) > maxSinkExclusions {
+	return checkExclusions(s.Exclusions)
+}
+
+// checkSinkUpdate validates the fields an update changes, so a sink stored
+// with a value that is no longer accepted can still be edited.
+func checkSinkUpdate(u *driver.SinkUpdate) error {
+	if u.SetDestination {
+		if err := checkDestination(u.Destination); err != nil {
+			return err
+		}
+	}
+
+	if u.SetFilter {
+		if err := checkFilter(u.Filter); err != nil {
+			return err
+		}
+	}
+
+	if u.SetExclusions {
+		return checkExclusions(u.Exclusions)
+	}
+
+	return nil
+}
+
+func checkDestination(destination string) error {
+	if destination == "" {
+		return errors.New(errors.InvalidArgument, "sink destination is required")
+	}
+
+	if !destinationPattern.MatchString(destination) {
+		return errors.Newf(errors.InvalidArgument, "Invalid sink destination: %q", destination)
+	}
+
+	return nil
+}
+
+func checkExclusions(list []driver.LogExclusion) error {
+	if len(list) > maxSinkExclusions {
 		return errors.Newf(errors.InvalidArgument, "A sink can have at most %d exclusions.", maxSinkExclusions)
 	}
 
 	seen := map[string]bool{}
 
-	for i := range s.Exclusions {
-		if err := checkExclusion(&s.Exclusions[i]); err != nil {
+	for i := range list {
+		if err := checkExclusion(&list[i]); err != nil {
 			return err
 		}
 
-		if seen[s.Exclusions[i].Name] {
-			return errors.Newf(errors.InvalidArgument, "Duplicate exclusion name %q.", s.Exclusions[i].Name)
+		if seen[list[i].Name] {
+			return errors.Newf(errors.InvalidArgument, "Duplicate exclusion name %q.", list[i].Name)
 		}
 
-		seen[s.Exclusions[i].Name] = true
+		seen[list[i].Name] = true
 	}
 
 	return nil
@@ -319,7 +357,7 @@ func (m *Mock) applySinkUpdate(
 		stampExclusions(next.Exclusions, existing.Exclusions, now)
 	}
 
-	if err := checkSink(next); err != nil {
+	if err := checkSinkUpdate(u); err != nil {
 		return nil, err
 	}
 
@@ -364,17 +402,17 @@ func (m *Mock) DeleteSink(_ context.Context, parent, name string) error {
 
 // sinkAccepts reports whether a sink takes an entry: enabled, its filter
 // matches and none of its exclusions do.
-func sinkAccepts(s *driver.LogSink, r *record) bool {
+func (m *Mock) sinkAccepts(s *driver.LogSink, r *record) bool {
 	if s.Disabled {
 		return false
 	}
 
-	if !matches(s.Filter, r) {
+	if !m.matches(s.Filter, r) {
 		return false
 	}
 
 	for i := range s.Exclusions {
-		if !s.Exclusions[i].Disabled && matches(s.Exclusions[i].Filter, r) {
+		if !s.Exclusions[i].Disabled && m.matches(s.Exclusions[i].Filter, r) {
 			return false
 		}
 	}
@@ -382,12 +420,23 @@ func sinkAccepts(s *driver.LogSink, r *record) bool {
 	return true
 }
 
-// matches evaluates a stored filter. An unparseable one (restored from an old
-// snapshot) matches nothing.
-func matches(filter string, r *record) bool {
-	n, err := parseFilter(filter)
+// matches evaluates a stored filter, parsing each text once. An unparseable
+// one (restored from an old snapshot) matches nothing.
+func (m *Mock) matches(filter string, r *record) bool {
+	cached, ok := m.filters.Load(filter)
+	if !ok {
+		n, err := parseFilter(filter)
+		cached, _ = m.filters.LoadOrStore(filter, parsedFilter{n, err == nil})
+	}
 
-	return err == nil && (n == nil || n.match(r))
+	p, _ := cached.(parsedFilter)
+
+	return p.ok && (p.n == nil || p.n.match(r))
+}
+
+type parsedFilter struct {
+	n  node
+	ok bool
 }
 
 // inBucket reports whether an entry is routed to a log bucket of the parent.
@@ -398,22 +447,21 @@ func (m *Mock) inBucket(parent, bucket string, r *record) bool {
 		return bucket == requiredBucketID && required
 	}
 
+	return m.anySink(parent, func(s *driver.LogSink) bool {
+		return strings.HasPrefix(s.Destination, loggingDestination+parentName(parent)+"/locations/") &&
+			strings.HasSuffix(s.Destination, "/buckets/"+bucket) && m.sinkAccepts(s, r)
+	})
+}
+
+// anySink reports whether pred holds for a sink of the parent.
+func (m *Mock) anySink(parent string, pred func(*driver.LogSink) bool) bool {
 	m.ensureDefaultSinks(parent)
 
-	suffix := "/locations/"
 	prefix := resourceKey(parent, "")
 
-	for key, s := range m.sinks.All() {
-		if !strings.HasPrefix(key, prefix) || !strings.HasPrefix(s.Destination, loggingDestination+parentName(parent)+suffix) {
-			continue
-		}
-
-		if strings.HasSuffix(s.Destination, "/buckets/"+bucket) && sinkAccepts(s, r) {
-			return true
-		}
-	}
-
-	return false
+	return m.sinks.Any(func(key string, s *driver.LogSink) bool {
+		return strings.HasPrefix(key, prefix) && pred(s)
+	})
 }
 
 // stored reports whether any log bucket keeps the entry. Audit logs always
@@ -423,20 +471,10 @@ func (m *Mock) stored(parent string, e *driver.GCPLogEntry) bool {
 		return true
 	}
 
-	m.ensureDefaultSinks(parent)
-
 	r := newRecord(e)
-	prefix := resourceKey(parent, "")
+	buckets := loggingDestination + parentName(parent) + "/locations/"
 
-	for key, s := range m.sinks.All() {
-		if s.Name == requiredSinkID || !strings.HasPrefix(key, prefix) {
-			continue
-		}
-
-		if strings.HasPrefix(s.Destination, loggingDestination+parentName(parent)+"/locations/") && sinkAccepts(s, r) {
-			return true
-		}
-	}
-
-	return false
+	return m.anySink(parent, func(s *driver.LogSink) bool {
+		return s.Name != requiredSinkID && strings.HasPrefix(s.Destination, buckets) && m.sinkAccepts(s, r)
+	})
 }

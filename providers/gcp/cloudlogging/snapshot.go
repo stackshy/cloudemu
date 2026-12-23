@@ -151,6 +151,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
+	for _, key := range m.metrics.Keys() {
+		m.metrics.Update(key, withDescriptorDefaults)
+	}
+
 	if err := loadInto(snap.Buckets, m.buckets.LoadSnapshot); err != nil {
 		return err
 	}

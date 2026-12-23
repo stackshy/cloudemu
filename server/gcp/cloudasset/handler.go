@@ -7,7 +7,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -224,19 +223,19 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 	pageSize := intParam(r, body, "pageSize")
 	assetTypes := searchAssetTypes(r, body)
 
-	parsed := parseFilter(filter)
-	if parsed.ForceEmpty {
-		writeJSON(w, http.StatusOK, map[string]any{"results": []any{}})
+	match, err := h.searchMatcher(r.Context(), filter, scope, assetTypes)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
 
-	results, err := h.engine.List(r.Context(), parsed.Query)
+	results, err := h.engine.List(r.Context(), resourcediscovery.Query{})
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	out := matchTerms(h.formatSearchResults(results, scope, assetTypes), parsed.Terms)
+	out := filterResults(h.formatSearchResults(results, scope, assetTypes), match)
 
 	// Offset-based pagination: pageToken carries the next start index.
 	start := decodePageToken(strParam(r, body, "pageToken"))
@@ -256,30 +255,6 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 	resp["results"] = page
 
 	writeJSON(w, http.StatusOK, resp)
-}
-
-// matchTerms keeps the results containing every free-text term, ignoring case.
-func matchTerms(results []map[string]any, terms []string) []map[string]any {
-	if len(terms) == 0 {
-		return results
-	}
-
-	out := make([]map[string]any, 0, len(results))
-
-	for _, res := range results {
-		b, err := json.Marshal(res)
-		if err != nil {
-			continue
-		}
-
-		text := strings.ToLower(string(b))
-
-		if !slices.ContainsFunc(terms, func(t string) bool { return !strings.Contains(text, t) }) {
-			out = append(out, res)
-		}
-	}
-
-	return out
 }
 
 // searchAssetTypes collects the assetTypes filter from repeated query params or

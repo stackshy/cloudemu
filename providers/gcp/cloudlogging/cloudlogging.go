@@ -59,6 +59,9 @@ type Mock struct {
 	views *memstore.Store[*driver.LogView]
 
 	projectNumber func(project string) string
+
+	// filters caches parsed sink and view filters by their text.
+	filters sync.Map
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -150,7 +153,9 @@ func (m *Mock) CreateLogGroup(ctx context.Context, cfg driver.LogGroupConfig) (*
 		subFilters:    memstore.New[*driver.SubscriptionFilterInfo](),
 	}
 
-	m.groups.Set(m.gkey(ctx, cfg.Name), g)
+	if !m.groups.SetIfAbsent(m.gkey(ctx, cfg.Name), g) {
+		return nil, errors.Newf(errors.AlreadyExists, "log group %q already exists", cfg.Name)
+	}
 
 	result := info
 
@@ -238,7 +243,9 @@ func (m *Mock) CreateLogStream(ctx context.Context, logGroup, streamName string)
 		events: make([]driver.LogEvent, 0),
 	}
 
-	g.streams.Set(streamName, s)
+	if !g.streams.SetIfAbsent(streamName, s) {
+		return nil, errors.Newf(errors.AlreadyExists, "log stream %q already exists in group %q", streamName, logGroup)
+	}
 
 	result := info
 

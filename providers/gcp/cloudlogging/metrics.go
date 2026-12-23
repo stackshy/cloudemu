@@ -48,6 +48,29 @@ func sorted[V any](s *memstore.Store[*V], prefix string, clone func(*V) V) []V {
 
 func deref[V any](v *V) V { return *v }
 
+func setDescriptorDefaults(mm *driver.LogBasedMetric) {
+	if mm.MetricKind == "" {
+		mm.MetricKind = kindDelta
+	}
+
+	if mm.ValueType == "" {
+		mm.ValueType = typeInt64
+	}
+
+	if mm.Unit == "" {
+		mm.Unit = "1"
+	}
+}
+
+// withDescriptorDefaults fills a metric restored from a snapshot that did not
+// record its descriptor.
+func withDescriptorDefaults(mm *driver.LogBasedMetric) *driver.LogBasedMetric {
+	out := *mm
+	setDescriptorDefaults(&out)
+
+	return &out
+}
+
 // normalizeMetric applies the descriptor defaults and validates a metric.
 func normalizeMetric(mm *driver.LogBasedMetric) error {
 	if !metricNamePattern.MatchString(mm.Name) {
@@ -62,17 +85,7 @@ func normalizeMetric(mm *driver.LogBasedMetric) error {
 		return err
 	}
 
-	if mm.MetricKind == "" {
-		mm.MetricKind = kindDelta
-	}
-
-	if mm.ValueType == "" {
-		mm.ValueType = typeInt64
-	}
-
-	if mm.Unit == "" {
-		mm.Unit = "1"
-	}
+	setDescriptorDefaults(mm)
 
 	if err := checkExtractors(mm); err != nil {
 		return err
@@ -212,12 +225,7 @@ func (m *Mock) UpdateLogMetric(_ context.Context, project string, metric *driver
 	)
 
 	found := m.metrics.Update(resourceKey(project, metric.Name), func(old *driver.LogBasedMetric) *driver.LogBasedMetric {
-		oldType := *old
-		if oldType.ValueType == "" {
-			oldType.ValueType = typeInt64
-		}
-
-		if oldType.ValueType != next.ValueType || old.MetricKind != "" && old.MetricKind != next.MetricKind {
+		if old.ValueType != next.ValueType || old.MetricKind != next.MetricKind {
 			opErr = errors.New(errors.InvalidArgument, "metric_kind and value_type cannot be changed")
 			return old
 		}

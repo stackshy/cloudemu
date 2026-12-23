@@ -53,6 +53,7 @@ func newRecord(e *driver.GCPLogEntry) *record {
 		fieldTimestamp: e.Timestamp.UTC().Format(time.RFC3339Nano),
 		fieldReceive:   e.ReceiveTimestamp.UTC().Format(time.RFC3339Nano),
 		fieldSeverity:  e.Severity,
+		fieldText:      e.TextPayload,
 		fieldInsertID:  e.InsertID,
 		fieldTrace:     e.Trace,
 		fieldSpanID:    e.SpanID,
@@ -65,10 +66,6 @@ func newRecord(e *driver.GCPLogEntry) *record {
 
 	if len(e.Labels) > 0 {
 		f[fieldLabels] = anyMap(e.Labels)
-	}
-
-	if e.TextPayload != "" {
-		f[fieldText] = e.TextPayload
 	}
 
 	for name, m := range map[string]map[string]any{
@@ -285,11 +282,7 @@ func (c compareNode) matchAny(values []any) bool {
 func (c compareNode) matchValue(v any) bool {
 	switch c.op {
 	case ":":
-		if c.value == "*" {
-			return true
-		}
-
-		return anyLeaf(v, func(s string) bool { return containsFold(s, c.value) })
+		return c.has(v)
 	case opMatch:
 		return c.re.MatchString(scalar(v))
 	}
@@ -319,6 +312,34 @@ func opHolds(op string, cmp int) bool {
 	default:
 		return false
 	}
+}
+
+// isDefault reports an unset string or bool field.
+func isDefault(v any) bool {
+	switch x := v.(type) {
+	case string:
+		return x == ""
+	case bool:
+		return !x
+	default:
+		return false
+	}
+}
+
+// has evaluates ":". "*" tests presence, where a top level field holding its
+// default is absent. On a map it also matches a key.
+func (c compareNode) has(v any) bool {
+	if c.value == "*" {
+		return len(c.path) > 1 || !isDefault(v)
+	}
+
+	if m, ok := v.(map[string]any); ok {
+		if _, found := m[c.value]; found {
+			return true
+		}
+	}
+
+	return anyLeaf(v, func(s string) bool { return containsFold(s, c.value) })
 }
 
 // compare orders v against the query value: by time for timestamps, by number
