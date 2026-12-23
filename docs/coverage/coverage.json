@@ -1307,6 +1307,10 @@
       {
         "name": "ListAzureApplicationGateways",
         "doc": "ListAzureApplicationGateways returns the gateways in rg, or all when rg is"
+      },
+      {
+        "name": "SetAzureApplicationGatewayOperationalState",
+        "doc": "SetAzureApplicationGatewayOperationalState applies the stop or start"
       }
     ],
     "providers": {
@@ -14869,6 +14873,28 @@
         ]
       },
       {
+        "name": "AzureNetworkResources",
+        "doc": "AzureNetworkResources is the Azure-only store for those resource types.",
+        "operations": [
+          {
+            "name": "DeleteAzureNetworkResource",
+            "doc": "DeleteAzureNetworkResource removes one resource, or returns NotFound."
+          },
+          {
+            "name": "GetAzureNetworkResource",
+            "doc": "GetAzureNetworkResource returns one resource, or NotFound."
+          },
+          {
+            "name": "ListAzureNetworkResources",
+            "doc": "ListAzureNetworkResources returns the resources of one type in a"
+          },
+          {
+            "name": "PutAzureNetworkResource",
+            "doc": "PutAzureNetworkResource validates res, applies the type's defaults and"
+          }
+        ]
+      },
+      {
         "name": "AzureNetworkTagReplacer",
         "doc": "AzureNetworkTagReplacer replaces the entire stored tag collection on the core",
         "operations": [
@@ -14891,6 +14917,28 @@
           {
             "name": "ReplaceVPCTags",
             "doc": "ReplaceVPCTags sets the virtual network's tags, keyed by its driver id."
+          }
+        ]
+      },
+      {
+        "name": "AzurePrivateDNSZoneGroups",
+        "doc": "AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a",
+        "operations": [
+          {
+            "name": "DeleteAzurePrivateDNSZoneGroup",
+            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound."
+          },
+          {
+            "name": "GetAzurePrivateDNSZoneGroup",
+            "doc": "GetAzurePrivateDNSZoneGroup returns one group, or NotFound."
+          },
+          {
+            "name": "ListAzurePrivateDNSZoneGroups",
+            "doc": "ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order."
+          },
+          {
+            "name": "PutAzurePrivateDNSZoneGroup",
+            "doc": "PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint,"
           }
         ]
       },
