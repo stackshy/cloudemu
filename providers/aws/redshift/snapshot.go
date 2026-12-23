@@ -4,8 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -27,6 +30,12 @@ type redshiftSnapshot struct {
 	SubnetGroups     json.RawMessage `json:"subnetGroups,omitempty"`
 	EventSubs        json.RawMessage `json:"eventSubscriptions,omitempty"`
 
+	Logging          json.RawMessage `json:"logging,omitempty"`
+	SecurityGroups   json.RawMessage `json:"clusterSecurityGroups,omitempty"`
+	ReservedNodes    json.RawMessage `json:"reservedNodes,omitempty"`
+	ScheduledActions json.RawMessage `json:"scheduledActions,omitempty"`
+	Events           []Event         `json:"events,omitempty"`
+
 	TagsByARN map[string]map[string]string `json:"tagsByArn,omitempty"`
 }
 
@@ -38,8 +47,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
+	m.events.mu.Lock()
+	snap.Events = slices.Clone(m.events.log)
+	m.events.mu.Unlock()
+
 	m.mu.RLock()
-	snap.TagsByARN = m.tagsByARN
+
+	snap.TagsByARN = make(map[string]map[string]string, len(m.tagsByARN))
+	for arn, tags := range m.tagsByARN {
+		snap.TagsByARN[arn] = copyTags(tags)
+	}
 	m.mu.RUnlock()
 
 	return json.Marshal(snap)
@@ -55,6 +72,10 @@ func (m *Mock) snapshotStores(snap *redshiftSnapshot) error {
 		{&snap.ParameterGroups, m.parameterGroups.Snapshot},
 		{&snap.SubnetGroups, m.subnetGroups.Snapshot},
 		{&snap.EventSubs, m.eventSubs.Snapshot},
+		{&snap.Logging, m.logging.Snapshot},
+		{&snap.SecurityGroups, m.securityGroups.Snapshot},
+		{&snap.ReservedNodes, m.reservedNodes.Snapshot},
+		{&snap.ScheduledActions, m.scheduledActions.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -83,14 +104,53 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	m.mu.Lock()
-	if snap.TagsByARN != nil {
-		m.tagsByARN = snap.TagsByARN
+
+	m.tagsByARN = snap.TagsByARN
+	if m.tagsByARN == nil {
+		m.tagsByARN = make(map[string]map[string]string)
 	}
 
 	m.moveRowTagsLocked()
+	m.upgradeRowsLocked()
 	m.mu.Unlock()
 
+	m.events.mu.Lock()
+	m.events.log = snap.Events
+	m.events.pending = nil
+	m.events.mu.Unlock()
+
 	return nil
+}
+
+// upgradeRowsLocked brings rows from older snapshots up to date: cluster
+// snapshot ARNs that did not name the cluster, with their tags, and clusters
+// stored as stopped, a state Redshift does not have. The caller holds m.mu.
+func (m *Mock) upgradeRowsLocked() {
+	snaps := m.clusterSnapshots.All()
+	for id := range snaps {
+		s := snaps[id]
+		if !strings.HasSuffix(s.ARN, ":snapshot:"+s.ID) {
+			continue
+		}
+
+		oldARN := s.ARN
+		s.ARN = strings.TrimSuffix(oldARN, s.ID) + s.ClusterID + "/" + s.ID
+		m.clusterSnapshots.Set(id, s)
+
+		if tags, ok := m.tagsByARN[oldARN]; ok {
+			delete(m.tagsByARN, oldARN)
+			m.tagsByARN[s.ARN] = tags
+		}
+	}
+
+	clusters := m.clusters.All()
+	for id := range clusters {
+		c := clusters[id]
+		if c.State == rdbdriver.StateStopped {
+			c.State = clusterStatePaused
+			m.clusters.Set(id, c)
+		}
+	}
 }
 
 // moveRowTagsLocked moves tags that older snapshots kept on cluster and
@@ -138,7 +198,19 @@ func (m *Mock) restoreStores(snap *redshiftSnapshot) error {
 		{snap.ParameterGroups, m.parameterGroups.LoadSnapshot},
 		{snap.SubnetGroups, m.subnetGroups.LoadSnapshot},
 		{snap.EventSubs, m.eventSubs.LoadSnapshot},
+		{snap.Logging, m.logging.LoadSnapshot},
+		{snap.SecurityGroups, m.securityGroups.LoadSnapshot},
+		{snap.ReservedNodes, m.reservedNodes.LoadSnapshot},
+		{snap.ScheduledActions, m.scheduledActions.LoadSnapshot},
 	}
+
+	// Stores an older snapshot does not have start out empty, or for security
+	// groups with only the default group.
+	m.logging.Clear()
+	m.reservedNodes.Clear()
+	m.scheduledActions.Clear()
+	m.securityGroups.Clear()
+	m.securityGroups.Set(defaultSecurityGroup, defaultGroup())
 
 	for _, l := range loads {
 		if len(l.src) == 0 {

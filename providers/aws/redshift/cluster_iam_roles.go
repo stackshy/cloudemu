@@ -57,10 +57,7 @@ func (m *Mock) ModifyClusterIamRoles(
 	cluster.DefaultIAMRoleARN = def
 	m.clusters.Set(id, cluster)
 
-	out := cluster
-	out.Tags = m.tagsLocked(out.ARN)
-
-	return &out, nil
+	return m.readClusterLocked(cluster), nil
 }
 
 func validateModifyRoleARNs(add, remove []string, defaultRole *string) error {
@@ -243,8 +240,8 @@ func (m *Mock) validateModifyIdentity(cluster *rdbdriver.Cluster, input *rdbdriv
 	return nil
 }
 
-// renameClusterLocked moves a cluster to newID, carrying its tags, settle
-// window and event-subscription source references. The caller holds m.mu and
+// renameClusterLocked moves a cluster to newID, carrying its tags, audit
+// logging and event-subscription source references. The caller holds m.mu and
 // has checked that newID is free.
 func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 	oldID, oldARN := cluster.ID, cluster.ARN
@@ -259,6 +256,11 @@ func (m *Mock) renameClusterLocked(cluster *rdbdriver.Cluster, newID string) {
 	if tags, ok := m.tagsByARN[oldARN]; ok {
 		delete(m.tagsByARN, oldARN)
 		m.tagsByARN[cluster.ARN] = tags
+	}
+
+	if status, ok := m.logging.Get(oldID); ok {
+		m.logging.Delete(oldID)
+		m.logging.Set(newID, status)
 	}
 
 	subs := m.eventSubs.All()

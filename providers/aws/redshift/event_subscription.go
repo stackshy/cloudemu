@@ -13,7 +13,7 @@ import (
 // Event subscription limits and defaults, from the Redshift API reference.
 const (
 	maxSubscriptionNameLen = 255
-	defaultSeverity        = "INFO"
+	defaultSeverity        = severityInfo
 	subscriptionActive     = "active"
 )
 
@@ -84,11 +84,11 @@ var eventSourceTypes = map[string]struct{}{
 
 //nolint:gochecknoglobals // static lookup table
 var eventCategories = map[string]struct{}{
-	"configuration": {}, "management": {}, "monitoring": {}, "security": {}, "pending": {},
+	categoryConfiguration: {}, categoryManagement: {}, categoryMonitoring: {}, categorySecurity: {}, "pending": {},
 }
 
 //nolint:gochecknoglobals // static lookup table
-var eventSeverities = map[string]struct{}{"ERROR": {}, "INFO": {}}
+var eventSeverities = map[string]struct{}{severityError: {}, severityInfo: {}}
 
 func eventSubscriptionARN(region, accountID, name string) string {
 	return idgen.AWSARN("redshift", region, accountID, "eventsubscription:"+name)
@@ -330,8 +330,7 @@ func (m *Mock) validateSubscription(sub *EventSubscription) error {
 	return nil
 }
 
-// sourceExists reports whether a source ID names a stored resource. Types
-// cloudemu does not store are accepted as given.
+// sourceExists reports whether a source ID names a stored resource.
 func (m *Mock) sourceExists(sourceType, id string) bool {
 	switch sourceType {
 	case sourceCluster:
@@ -340,8 +339,12 @@ func (m *Mock) sourceExists(sourceType, id string) bool {
 		return id == defaultParameterGroupName || m.parameterGroups.Has(id)
 	case sourceClusterSnapshot:
 		return m.clusterSnapshots.Has(id)
+	case sourceSecurityGroup:
+		return m.securityGroups.Has(id)
+	case sourceScheduledAction:
+		return m.scheduledActions.Has(id)
 	default:
-		return true
+		return false
 	}
 }
 

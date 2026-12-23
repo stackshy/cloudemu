@@ -47,6 +47,11 @@ func (m *Mock) readSnapshotLocked(snap rdbdriver.ClusterSnapshot) rdbdriver.Clus
 		snap.ManualSnapshotRemainingDays = &remaining
 	}
 
+	if snap.SourceSettings != nil {
+		settings := *snap.SourceSettings
+		snap.SourceSettings = &settings
+	}
+
 	return snap
 }
 

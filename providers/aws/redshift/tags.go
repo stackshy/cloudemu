@@ -1,12 +1,15 @@
 package redshift
 
 import (
+	"cmp"
 	"context"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 // Tags for every Redshift resource live in one ARN-keyed store (tagsByARN).
@@ -61,7 +64,7 @@ func (m *Mock) DeleteTags(_ context.Context, resourceName string, keys []string)
 }
 
 // DescribeTags returns the tags on an existing Redshift resource by ARN. An
-// empty name (a resource-type listing) is not modeled and returns no tags.
+// empty name returns no tags; DescribeTaggedResources lists across resources.
 func (m *Mock) DescribeTags(_ context.Context, resourceName string) (map[string]string, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
@@ -80,6 +83,136 @@ func (m *Mock) DescribeTags(_ context.Context, resourceName string) (map[string]
 	}
 
 	return out, nil
+}
+
+// Resource types as they are written in ARNs.
+const (
+	arnCluster           = sourceCluster
+	arnSnapshot          = "snapshot"
+	arnParameterGroup    = "parametergroup"
+	arnSubnetGroup       = "subnetgroup"
+	arnSecurityGroup     = "securitygroup"
+	arnEventSubscription = "eventsubscription"
+)
+
+// tagResourceTypes maps the ARN resource type to the resource type name
+// DescribeTags uses.
+//
+//nolint:gochecknoglobals // static lookup table
+var tagResourceTypes = map[string]string{
+	arnCluster:           sourceCluster,
+	arnSnapshot:          arnSnapshot,
+	arnParameterGroup:    "parameter group",
+	arnSubnetGroup:       "subnet group",
+	arnSecurityGroup:     "cluster security group",
+	arnEventSubscription: "event subscription",
+}
+
+// unstoredTagResourceTypes are valid DescribeTags types that cloudemu has no
+// resources for. Asking for one returns no tags.
+//
+//nolint:gochecknoglobals // static lookup table
+var unstoredTagResourceTypes = map[string]struct{}{
+	"cidr/ip": {}, "ec2 security group": {}, "hsm connection": {}, "hsm certificate": {}, "snapshot copy grant": {},
+	"integration": {},
+}
+
+// TagFilter selects tags for DescribeTaggedResources. Empty fields match
+// everything.
+type TagFilter struct {
+	ResourceName string
+	// ResourceType is matched without regard to case.
+	ResourceType string
+	Keys         []string
+	Values       []string
+}
+
+// TaggedResource is one tag of one resource.
+type TaggedResource struct {
+	ResourceName string
+	ResourceType string
+	Key          string
+	Value        string
+}
+
+// DescribeTaggedResources lists tags across resources, sorted by ARN and key.
+// It can name one resource or one resource type, but not both.
+func (m *Mock) DescribeTaggedResources(_ context.Context, f *TagFilter) ([]TaggedResource, error) {
+	wantType := strings.ToLower(f.ResourceType)
+	if err := validateTagFilter(f, wantType); err != nil {
+		return nil, err
+	}
+
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	if f.ResourceName != "" {
+		if err := m.requireTaggableLocked(f.ResourceName); err != nil {
+			return nil, err
+		}
+	}
+
+	out := []TaggedResource{}
+
+	for arn, tags := range m.tagsByARN {
+		kind := tagResourceType(arn)
+		if (f.ResourceName == "" || f.ResourceName == arn) && (wantType == "" || wantType == kind) {
+			out = append(out, f.matchingTags(arn, kind, tags)...)
+		}
+	}
+
+	slices.SortFunc(out, func(a, b TaggedResource) int {
+		return cmp.Or(strings.Compare(a.ResourceName, b.ResourceName), strings.Compare(a.Key, b.Key))
+	})
+
+	return out, nil
+}
+
+// matchingTags returns the resource's tags that pass the key and value filters.
+func (f *TagFilter) matchingTags(arn, kind string, tags map[string]string) []TaggedResource {
+	var out []TaggedResource
+
+	for k, v := range tags {
+		if matchesAny(f.Keys, k) && matchesAny(f.Values, v) {
+			out = append(out, TaggedResource{ResourceName: arn, ResourceType: kind, Key: k, Value: v})
+		}
+	}
+
+	return out
+}
+
+func validateTagFilter(f *TagFilter, name string) error {
+	if f.ResourceName != "" && name != "" {
+		return rdbdriver.NewParameterCombinationError("specify ResourceName or ResourceType, not both")
+	}
+
+	if name == "" {
+		return nil
+	}
+
+	for _, known := range tagResourceTypes {
+		if known == name {
+			return nil
+		}
+	}
+
+	if _, ok := unstoredTagResourceTypes[name]; ok {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument, "invalid ResourceType %q", name)
+}
+
+func tagResourceType(arn string) string {
+	parts := strings.SplitN(arn, ":", arnParts)
+	kind, _, _ := strings.Cut(parts[len(parts)-1], ":")
+
+	return tagResourceTypes[kind]
+}
+
+// matchesAny reports whether v is in accepted. An empty list accepts anything.
+func matchesAny(accepted []string, v string) bool {
+	return len(accepted) == 0 || slices.Contains(accepted, v)
 }
 
 // requireTaggableLocked checks that arn names a Redshift resource that exists
@@ -102,17 +235,23 @@ func (m *Mock) requireTaggableLocked(arn string) error {
 // resource type and id, and whether it exists. The caller holds m.mu.
 func (m *Mock) taggableARNLocked(kind, id string) (string, bool) {
 	switch kind {
-	case "cluster":
+	case arnCluster:
 		c, ok := m.clusters.Get(id)
 		return c.ARN, ok
-	case "snapshot":
-		s, ok := m.clusterSnapshots.Get(id)
+	case arnSnapshot:
+		// The id is <cluster>/<snapshot>. The caller compares the whole ARN, so a
+		// wrong cluster part does not match.
+		_, snapshotID, _ := strings.Cut(id, "/")
+		s, ok := m.clusterSnapshots.Get(snapshotID)
+
 		return s.ARN, ok
-	case "parametergroup":
+	case arnParameterGroup:
 		return m.parameterGroupARN(id), m.parameterGroups.Has(id)
-	case "subnetgroup":
+	case arnSubnetGroup:
 		return m.subnetGroupARN(id), m.subnetGroups.Has(id)
-	case "eventsubscription":
+	case arnSecurityGroup:
+		return m.securityGroupARN(id), m.securityGroups.Has(id)
+	case arnEventSubscription:
 		sub, ok := m.eventSubs.Get(id)
 		return sub.ARN, ok
 	default:
@@ -179,14 +318,6 @@ func (m *Mock) replaceTagsLocked(arn string, tags map[string]string) {
 // caller holds m.mu (read or write).
 func (m *Mock) tagsLocked(arn string) map[string]string {
 	return copyTags(m.tagsByARN[arn])
-}
-
-// tags is tagsLocked for callers that do not hold m.mu.
-func (m *Mock) tags(arn string) map[string]string {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return m.tagsLocked(arn)
 }
 
 func (m *Mock) parameterGroupARN(name string) string {
