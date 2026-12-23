@@ -216,6 +216,7 @@ func (m *Mock) restorePromoted(snap *configSnapshot) {
 	for k, rs := range snap.Recorders {
 		// Older snapshots hold recorders without the defaults Config reports.
 		if !isServiceLinkedRecorder(k) {
+			repairRecordingGroup(rs.Rec.RecordingGroup)
 			withRecordingDefaults(&rs.Rec)
 		}
 

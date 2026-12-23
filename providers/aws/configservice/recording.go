@@ -2,6 +2,7 @@ package configservice
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -96,12 +97,12 @@ func (m *Mock) recordChanges(ctx context.Context) []itemChange {
 	var changes []itemChange
 
 	for i := range found {
+		key := resourceKey(found[i].ResourceType, found[i].ResourceID)
+		seen[key] = true
+
 		if !groupRecords(group, found[i].ResourceType) {
 			continue
 		}
-
-		key := resourceKey(found[i].ResourceType, found[i].ResourceID)
-		seen[key] = true
 
 		if c, ok := m.recordItem(key, found[i]); ok {
 			changes = append(changes, c)
@@ -138,29 +139,35 @@ func (m *Mock) recordItem(key string, item driver.ConfigurationItem) (itemChange
 }
 
 // recordDeletions records the discovered resources the inventory no longer
-// lists. Types outside the recording group are left alone: the recorder does
-// not watch them. The caller holds recMu.
+// lists. A type that left the recording group keeps the items it had, but its
+// deletions are still captured, as ResourceDeletedNotRecorded. The caller holds
+// recMu.
 func (m *Mock) recordDeletions(group *driver.RecordingGroup, seen map[string]bool) []itemChange {
 	var changes []itemChange
 
 	for _, key := range sortedKeys(m.resources.Keys()) {
 		prev, ok := m.resources.Get(key)
-		if !ok || !prev.Discovered || seen[key] || !groupRecords(group, prev.ResourceType) {
+		if !ok || !prev.Discovered || seen[key] {
 			continue
 		}
 
-		changes = append(changes, m.deleteItem(key, prev))
+		status := driver.ItemStatusDeleted
+		if !groupRecords(group, prev.ResourceType) {
+			status = driver.ItemStatusDeletedNotRecorded
+		}
+
+		changes = append(changes, m.deleteItem(key, prev, status))
 	}
 
 	return changes
 }
 
-// deleteItem removes a resource from the current inventory and records a
-// ResourceDeleted item in its history. The caller holds recMu.
-func (m *Mock) deleteItem(key string, prev *driver.ConfigurationItem) itemChange {
+// deleteItem removes a resource from the current inventory and records an item
+// with the given deletion status in its history. The caller holds recMu.
+func (m *Mock) deleteItem(key string, prev *driver.ConfigurationItem, status string) itemChange {
 	p := copyItem(prev)
 	gone := copyItem(prev)
-	gone.ConfigurationState = driver.ItemStatusDeleted
+	gone.ConfigurationState = status
 	gone.Configuration = ""
 	gone.SupplementaryConfig = nil
 	gone.Tags = nil
@@ -265,6 +272,102 @@ func (m *Mock) activeRecordingGroup() *driver.RecordingGroup {
 	}
 
 	return nil
+}
+
+// evaluatedItems returns the items managed rules look at: those of the types the
+// recorder covers, whether or not it is recording right now. An item kept from
+// before its type left the recording group may be out of date.
+func (m *Mock) evaluatedItems() []driver.ConfigurationItem {
+	items := m.allItems()
+
+	recs := m.allRecorders()
+	for i := range recs {
+		if group := recs[i].RecordingGroup; group != nil {
+			return slices.DeleteFunc(items, func(it driver.ConfigurationItem) bool {
+				return !groupRecords(group, it.ResourceType)
+			})
+		}
+	}
+
+	return items
+}
+
+// recordingGroupChanged applies a new recording group: resources of the types it
+// added are recorded, and the managed rules follow the types it covers. The
+// caller must not hold any lock.
+func (m *Mock) recordingGroupChanged(ctx context.Context) {
+	m.syncResources(ctx)
+	m.evaluateRules(ctx, nil, false)
+}
+
+// validateRecordingGroup rejects the combinations the RecordingGroup and
+// RecordingStrategy API pages rule out. With the exclusion strategy the exclusion
+// list overrides resourceTypes and includeGlobalResourceTypes, so those pass.
+func validateRecordingGroup(g *driver.RecordingGroup) error {
+	if g == nil {
+		return nil
+	}
+
+	if !knownStrategy(g.RecordingStrategy) {
+		return invalidRecordingGroup("the recording strategy %q is not valid", g.RecordingStrategy)
+	}
+
+	if len(g.ExclusionByResources) > 0 && g.RecordingStrategy != strategyExclusion {
+		return invalidRecordingGroup("exclusionByResourceTypes requires the recording strategy %s", strategyExclusion)
+	}
+
+	switch {
+	case g.AllSupported:
+		return validateAllSupported(g)
+	case g.RecordingStrategy == strategyExclusion:
+		return nil
+	case g.RecordingStrategy == strategyAll:
+		return invalidRecordingGroup("the recording strategy %s requires allSupported to be true", strategyAll)
+	case g.IncludeGlobalResourceTypes:
+		return invalidRecordingGroup("includeGlobalResourceTypes requires allSupported to be true")
+	case len(g.ResourceTypes) == 0:
+		return invalidRecordingGroup("the recording group does not name any resource type to record")
+	}
+
+	return nil
+}
+
+func validateAllSupported(g *driver.RecordingGroup) error {
+	if len(g.ResourceTypes) > 0 {
+		return invalidRecordingGroup("resourceTypes must be empty when allSupported is true")
+	}
+
+	if g.RecordingStrategy != "" && g.RecordingStrategy != strategyAll {
+		return invalidRecordingGroup("the recording strategy %s cannot be used when allSupported is true", g.RecordingStrategy)
+	}
+
+	return nil
+}
+
+func knownStrategy(s string) bool {
+	switch s {
+	case "", strategyAll, strategyInclusion, strategyExclusion:
+		return true
+	default:
+		return false
+	}
+}
+
+// repairRecordingGroup makes a group from a snapshot taken before groups were
+// validated usable: an unknown strategy is dropped, to be derived from the other
+// fields, and a group that selects nothing becomes the default one.
+func repairRecordingGroup(g *driver.RecordingGroup) {
+	if g == nil {
+		return
+	}
+
+	if !knownStrategy(g.RecordingStrategy) {
+		g.RecordingStrategy = ""
+	}
+
+	if g.RecordingStrategy == "" && len(g.ResourceTypes) == 0 && len(g.ExclusionByResources) == 0 {
+		g.AllSupported = true
+	}
 }
 
 // isGlobalIAMType reports the resource types includeGlobalResourceTypes covers.

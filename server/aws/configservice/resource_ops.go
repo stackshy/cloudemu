@@ -118,12 +118,16 @@ type listDiscoveredReq struct {
 	ResourceIDs  []string `json:"resourceIds"`
 	NextToken    string   `json:"nextToken"`
 	Limit        int32    `json:"limit"`
+
+	ResourceName            string `json:"resourceName"`
+	IncludeDeletedResources bool   `json:"includeDeletedResources"`
 }
 
 func (h *Handler) listDiscoveredResources(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *listDiscoveredReq) (any, error) {
 		keys, next, err := h.cfg.ListDiscoveredResources(
-			ctx, req.ResourceType, req.ResourceIDs, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ResourceType, req.ResourceIDs, pageFrom(req.NextToken, req.Limit),
+			cfgdriver.DiscoveredFilter{ResourceName: req.ResourceName, IncludeDeleted: req.IncludeDeletedResources})
 		if err != nil {
 			return nil, err
 		}
@@ -132,6 +136,7 @@ func (h *Handler) listDiscoveredResources(w http.ResponseWriter, r *http.Request
 		for _, k := range keys {
 			out = append(out, resourceIdentifierJSON{
 				ResourceType: k.ResourceType, ResourceID: k.ResourceID, ResourceName: k.ResourceName,
+				ResourceDeletionTime: epochOrNil(k.DeletionTime),
 			})
 		}
 

@@ -209,6 +209,13 @@ type ComplianceFilter struct {
 	ResourceIDs     []string
 }
 
+// DiscoveredFilter narrows ListDiscoveredResources. ResourceName cannot be
+// combined with resource ids.
+type DiscoveredFilter struct {
+	ResourceName   string
+	IncludeDeleted bool
+}
+
 // HistoryWindow narrows and orders GetResourceConfigHistory. Zero times do not
 // bound the window; the default order is newest first.
 type HistoryWindow struct {
@@ -330,6 +337,9 @@ const (
 	ItemStatusOK         = "OK"
 	ItemStatusDiscovered = "ResourceDiscovered"
 	ItemStatusDeleted    = "ResourceDeleted"
+	// ItemStatusDeletedNotRecorded marks the deletion of a resource whose type the
+	// recorder no longer records.
+	ItemStatusDeletedNotRecorded = "ResourceDeletedNotRecorded"
 )
 
 // ConfigurationItem is a point-in-time record of a resource's configuration.
@@ -361,8 +371,10 @@ type ConfigurationItem struct {
 type ResourceKey struct {
 	ResourceType string
 	ResourceID   string
-	// ResourceName is set on list results only; it is not part of the identity.
+	// ResourceName and DeletionTime are set on list results only; they are not
+	// part of the identity. DeletionTime is zero unless the resource was deleted.
 	ResourceName string
+	DeletionTime time.Time
 }
 
 // ResourceCount is a per-type discovered-resource count.

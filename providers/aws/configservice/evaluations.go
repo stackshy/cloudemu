@@ -150,7 +150,7 @@ func (m *Mock) evaluateRules(ctx context.Context, names []string, refresh bool) 
 
 	m.evalMu.Lock()
 
-	items := m.allItems()
+	items := m.evaluatedItems()
 
 	var changes []complianceChange
 

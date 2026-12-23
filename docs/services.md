@@ -3869,7 +3869,10 @@ Explorer, for its own region, and stores a configuration item per change
 (`ResourceDiscovered`, `OK`, `ResourceDeleted`) with its history. This happens on
 every Config read and on the `serve` ticker, so several changes between two looks
 become one item. The recording group and its strategies are honoured; as in AWS,
-the IAM types are only recorded with `includeGlobalResourceTypes`. EC2 instances,
+the IAM types are only recorded with `includeGlobalResourceTypes`. A combination
+the `RecordingGroup` API page rules out is `InvalidRecordingGroupException`. When a
+type leaves the group its items stay, unchanged and no longer evaluated, until the
+resource is deleted (`ResourceDeletedNotRecorded`). EC2 instances,
 volumes, VPCs, subnets, security groups, network interfaces and Elastic IPs, S3
 buckets, DynamoDB tables, Lambda functions, RDS instances and clusters, KMS keys,
 SNS topics, SQS queues and IAM users, roles, groups and customer policies carry
@@ -3905,7 +3908,9 @@ default EventBridge bus (`Config Configuration Item Change`, `Config Rules
 Compliance Change`) and to the delivery channel's SNS topic.
 `DeliverConfigSnapshot` writes the gzipped snapshot to the channel's bucket under
 `AWSLogs/<account>/Config/<region>/...` and reports the outcome in
-`DescribeDeliveryChannelStatus`.
+`DescribeDeliveryChannelStatus`. `PutDeliveryChannel` accepts a bucket of any
+region and rejects a missing one with `NoSuchBucketException`; a snapshot can only
+be written to a bucket in the recorder's own region.
 
 **Simplifications.** Remediation is stored but never executed: there is no SSM
 Automation behind it, so `StartRemediationExecution` only validates and

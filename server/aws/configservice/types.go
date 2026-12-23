@@ -709,6 +709,8 @@ type resourceIdentifierJSON struct {
 	ResourceType string `json:"resourceType,omitempty"`
 	ResourceID   string `json:"resourceId,omitempty"`
 	ResourceName string `json:"resourceName,omitempty"`
+
+	ResourceDeletionTime *float64 `json:"resourceDeletionTime,omitempty"`
 }
 
 type resourceCountJSON struct {

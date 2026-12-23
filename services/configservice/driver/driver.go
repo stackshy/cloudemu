@@ -149,7 +149,9 @@ type Config interface {
 	) ([]ConfigurationItem, string, error)
 	DeleteResourceConfig(ctx context.Context, resourceType, resourceID string) error
 	BatchGetResourceConfig(ctx context.Context, keys []ResourceKey) ([]ConfigurationItem, []ResourceKey, error)
-	ListDiscoveredResources(ctx context.Context, resourceType string, ids []string, page Page) ([]ResourceKey, string, error)
+	ListDiscoveredResources(
+		ctx context.Context, resourceType string, ids []string, page Page, filter ...DiscoveredFilter,
+	) ([]ResourceKey, string, error)
 	GetDiscoveredResourceCounts(
 		ctx context.Context, resourceTypes []string, page Page,
 	) (total int64, counts []ResourceCount, next string, err error)

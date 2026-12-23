@@ -3,6 +3,7 @@ package configservice
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -157,7 +158,7 @@ func (m *Mock) DeleteResourceConfig(ctx context.Context, resourceType, resourceI
 		return nil
 	}
 
-	change := m.deleteItem(key, prev)
+	change := m.deleteItem(key, prev, driver.ItemStatusDeleted)
 	m.recMu.Unlock()
 
 	m.publishItemChanges(ctx, []itemChange{change})
@@ -222,13 +223,75 @@ func (m *Mock) listResourceKeys(
 	return paginate(out, page)
 }
 
-// ListDiscoveredResources lists recorded resource keys of a type.
+// ListDiscoveredResources lists the keys of the discovered resources of a type,
+// deleted ones only when the filter asks for them.
 func (m *Mock) ListDiscoveredResources(
-	ctx context.Context, resourceType string, ids []string, page driver.Page,
+	ctx context.Context, resourceType string, ids []string, page driver.Page, filter ...driver.DiscoveredFilter,
 ) ([]driver.ResourceKey, string, error) {
+	var f driver.DiscoveredFilter
+	if len(filter) > 0 {
+		f = filter[0]
+	}
+
+	if len(ids) > 0 && f.ResourceName != "" {
+		return nil, "", validation("specify either resourceIds or resourceName, not both")
+	}
+
 	m.syncResources(ctx)
 
-	return m.listResourceKeys(resourceType, ids, page)
+	items := m.matchingResources(resourceType, "")
+	if f.IncludeDeleted {
+		items = append(items, m.deletedItems(resourceType)...)
+	}
+
+	slices.SortFunc(items, func(a, b driver.ConfigurationItem) int {
+		return strings.Compare(resourceKey(a.ResourceType, a.ResourceID), resourceKey(b.ResourceType, b.ResourceID))
+	})
+
+	out := make([]driver.ResourceKey, 0, len(items))
+
+	for i := range items {
+		it := &items[i]
+		if !matches(ids, it.ResourceID) || (f.ResourceName != "" && f.ResourceName != it.ResourceName) {
+			continue
+		}
+
+		key := driver.ResourceKey{ResourceType: it.ResourceType, ResourceID: it.ResourceID, ResourceName: it.ResourceName}
+		if isDeleted(it) {
+			key.DeletionTime = it.CaptureTime
+		}
+
+		out = append(out, key)
+	}
+
+	return paginate(out, page)
+}
+
+func isDeleted(i *driver.ConfigurationItem) bool {
+	return i.ConfigurationState == driver.ItemStatusDeleted || i.ConfigurationState == driver.ItemStatusDeletedNotRecorded
+}
+
+// deletedItems returns the last item of every resource of a type (any when
+// empty) that was deleted and not recorded again.
+func (m *Mock) deletedItems(resourceType string) []driver.ConfigurationItem {
+	m.recMu.Lock()
+	defer m.recMu.Unlock()
+
+	var out []driver.ConfigurationItem
+
+	for _, key := range m.history.Keys() {
+		past, ok := m.history.Get(key)
+		if !ok || len(past) == 0 || m.resources.Has(key) {
+			continue
+		}
+
+		last := &past[len(past)-1]
+		if isDeleted(last) && (resourceType == "" || last.ResourceType == resourceType) {
+			out = append(out, copyItem(last))
+		}
+	}
+
+	return out
 }
 
 func (m *Mock) discoveredCounts(
