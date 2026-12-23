@@ -59,6 +59,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -155,6 +156,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
 		return
+	}
+
+	if r.Method == http.MethodPut && rp.ResourceName != "" {
+		existed := azurearm.Exists(r, h.ServeHTTP)
+		w = azurearm.NewPutWriter(w, !existed,
+			azurearm.OperationStatusURL(r, rp.Subscription, providerName, defaultLBLocation, idgen.UUID()))
 	}
 
 	// Collection list: no load balancer name (subscription- or RG-scoped list).
