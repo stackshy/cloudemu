@@ -52,6 +52,7 @@ type describeChannelStatusResp struct {
 	DeliveryChannelsStatus []channelStatusJSON `json:"DeliveryChannelsStatus"`
 }
 
+//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (h *Handler) describeDeliveryChannelStatus(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *channelNamesReq) (any, error) {
 		chs, err := h.cfg.DescribeDeliveryChannelStatus(ctx, req.DeliveryChannelNames)
@@ -61,7 +62,7 @@ func (h *Handler) describeDeliveryChannelStatus(w http.ResponseWriter, r *http.R
 
 		out := make([]channelStatusJSON, 0, len(chs))
 		for i := range chs {
-			out = append(out, channelStatusJSON{Name: chs[i].Name})
+			out = append(out, channelStatusToWire(&chs[i]))
 		}
 
 		return describeChannelStatusResp{DeliveryChannelsStatus: out}, nil

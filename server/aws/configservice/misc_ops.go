@@ -214,7 +214,7 @@ func (h *Handler) listConnectors(w http.ResponseWriter, r *http.Request) {
 			out = append(out, map[string]any{"Name": n})
 		}
 
-		return map[string]any{"Connectors": out, "NextToken": next}, nil
+		return map[string]any{"Connectors": out, keyNextToken: next}, nil
 	})
 }
 

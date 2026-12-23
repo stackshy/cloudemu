@@ -2,7 +2,9 @@ package configservice
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
 
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -14,6 +16,7 @@ type putPackReq struct {
 	DeliveryS3Bucket               string               `json:"DeliveryS3Bucket"`
 	DeliveryS3KeyPrefix            string               `json:"DeliveryS3KeyPrefix"`
 	ConformancePackInputParameters []packInputParamJSON `json:"ConformancePackInputParameters"`
+	Tags                           []tag                `json:"Tags"`
 }
 
 type putPackResp struct {
@@ -29,6 +32,7 @@ func (h *Handler) putConformancePack(w http.ResponseWriter, r *http.Request) {
 			DeliveryS3Bucket:    req.DeliveryS3Bucket,
 			DeliveryS3KeyPrefix: req.DeliveryS3KeyPrefix,
 			InputParameters:     packParamsToMap(req.ConformancePackInputParameters),
+			Tags:                tagsToMap(req.Tags),
 		}
 
 		arn, err := h.cfg.PutConformancePack(ctx, pack)
@@ -48,6 +52,15 @@ func packParamsToMap(in []packInputParamJSON) map[string]string {
 	out := make(map[string]string, len(in))
 	for _, p := range in {
 		out[p.ParameterName] = p.ParameterValue
+	}
+
+	return out
+}
+
+func packParamsToWire(in map[string]string) []packInputParamJSON {
+	out := make([]packInputParamJSON, 0, len(in))
+	for _, name := range slices.Sorted(maps.Keys(in)) {
+		out = append(out, packInputParamJSON{ParameterName: name, ParameterValue: in[name]})
 	}
 
 	return out
@@ -103,6 +116,7 @@ func (h *Handler) describeConformancePackStatus(w http.ResponseWriter, r *http.R
 				ConformancePackName:     packs[i].ConformancePackName,
 				ConformancePackState:    packs[i].State,
 				LastUpdateRequestedTime: epochOrNil(packs[i].LastUpdateRequestedTime),
+				LastUpdateCompletedTime: epochOrNil(packs[i].LastUpdateCompletedTime),
 			})
 		}
 
@@ -112,8 +126,6 @@ func (h *Handler) describeConformancePackStatus(w http.ResponseWriter, r *http.R
 
 type packNameReq struct {
 	ConformancePackName string `json:"ConformancePackName"`
-	NextToken           string `json:"NextToken"`
-	Limit               int32  `json:"Limit"`
 }
 
 func (h *Handler) deleteConformancePack(w http.ResponseWriter, r *http.Request) {
@@ -126,6 +138,26 @@ func (h *Handler) deleteConformancePack(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+// packComplianceReq is the shared shape of the per-pack compliance reads.
+type packComplianceReq struct {
+	ConformancePackName string `json:"ConformancePackName"`
+	Filters             struct {
+		ConfigRuleNames []string `json:"ConfigRuleNames"`
+		ComplianceType  string   `json:"ComplianceType"`
+		ResourceType    string   `json:"ResourceType"`
+		ResourceIDs     []string `json:"ResourceIds"`
+	} `json:"Filters"`
+	NextToken string `json:"NextToken"`
+	Limit     int32  `json:"Limit"`
+}
+
+func (q *packComplianceReq) filter() cfgdriver.ComplianceFilter {
+	return cfgdriver.ComplianceFilter{
+		ConfigRuleNames: q.Filters.ConfigRuleNames, ComplianceType: q.Filters.ComplianceType,
+		ResourceType: q.Filters.ResourceType, ResourceIDs: q.Filters.ResourceIDs,
+	}
+}
+
 type packComplianceDetailsResp struct {
 	ConformancePackName                  string                 `json:"ConformancePackName,omitempty"`
 	ConformancePackRuleEvaluationResults []evaluationResultJSON `json:"ConformancePackRuleEvaluationResults,omitempty"`
@@ -133,16 +165,16 @@ type packComplianceDetailsResp struct {
 }
 
 func (h *Handler) getConformancePackComplianceDetails(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packNameReq) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packComplianceReq) (any, error) {
 		evals, next, err := h.cfg.GetConformancePackComplianceDetails(
-			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit), req.filter())
 		if err != nil {
 			return nil, err
 		}
 
 		return packComplianceDetailsResp{
 			ConformancePackName:                  req.ConformancePackName,
-			ConformancePackRuleEvaluationResults: evalResults("", evals),
+			ConformancePackRuleEvaluationResults: evalResults(evals),
 			NextToken:                            next,
 		}, nil
 	})
@@ -177,7 +209,7 @@ func (h *Handler) getConformancePackComplianceSummary(w http.ResponseWriter, r *
 			resp.ConformancePackComplianceSummaryList = append(resp.ConformancePackComplianceSummaryList, struct {
 				ConformancePackName             string `json:"ConformancePackName,omitempty"`
 				ConformancePackComplianceStatus string `json:"ConformancePackComplianceStatus,omitempty"`
-			}{ConformancePackName: packs[i].ConformancePackName, ConformancePackComplianceStatus: "COMPLIANT"})
+			}{ConformancePackName: packs[i].ConformancePackName, ConformancePackComplianceStatus: packs[i].Compliance})
 		}
 
 		return resp, nil
@@ -194,9 +226,9 @@ type describePackComplianceResp struct {
 }
 
 func (h *Handler) describeConformancePackCompliance(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packNameReq) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *packComplianceReq) (any, error) {
 		rules, next, err := h.cfg.DescribeConformancePackCompliance(
-			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ConformancePackName, pageFrom(req.NextToken, req.Limit), req.filter())
 		if err != nil {
 			return nil, err
 		}
@@ -233,7 +265,7 @@ func (h *Handler) listConformancePackComplianceScores(w http.ResponseWriter, r *
 		for i := range packs {
 			out = append(out, packComplianceScoreJSON{
 				ConformancePackName: packs[i].ConformancePackName,
-				Score:               "100.00",
+				Score:               packs[i].Score,
 				LastUpdatedTime:     epochOrNil(packs[i].LastUpdateRequestedTime),
 			})
 		}

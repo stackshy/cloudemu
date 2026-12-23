@@ -76,6 +76,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		"unsupported Config operation: "+r.Header.Get("X-Amz-Target"))
 }
 
+// The continuation token's key in the two casings Config uses.
+const (
+	keyNextToken      = "NextToken"
+	keyNextTokenLower = "nextToken"
+)
+
 // dispatch decodes a JSON request of type Req, invokes call, and writes the
 // returned value as JSON (or maps the error).
 func dispatch[Req any](
@@ -92,6 +98,16 @@ func dispatch[Req any](
 		writeErr(w, err)
 
 		return
+	}
+
+	// Config leaves the continuation token out on the last page. Response structs
+	// use omitempty; the map responses are trimmed here.
+	if m, ok := out.(map[string]any); ok {
+		for _, k := range []string{keyNextToken, keyNextTokenLower} {
+			if m[k] == "" {
+				delete(m, k)
+			}
+		}
 	}
 
 	wire.WriteJSON(w, out)

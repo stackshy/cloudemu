@@ -161,7 +161,7 @@ func (h *Handler) describeRemediationExecutionStatus(w http.ResponseWriter, r *h
 			return nil, err
 		}
 
-		return map[string]any{"RemediationExecutionStatuses": []struct{}{}, "NextToken": next}, nil
+		return map[string]any{"RemediationExecutionStatuses": []struct{}{}, keyNextToken: next}, nil
 	})
 }
 
