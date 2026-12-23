@@ -3,6 +3,7 @@ package memorystore
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -285,4 +286,71 @@ func TestConcurrentCreateUpdate(t *testing.T) {
 	}
 
 	<-done
+}
+
+// stubEngine follows the real-engine contract: one server per cache ID, and
+// Deprovision stops it.
+type stubEngine struct {
+	mu          sync.Mutex
+	running     map[string]bool
+	provisioned int
+}
+
+func (e *stubEngine) Provision(_ context.Context, req config.CacheProvisionRequest) (config.ProvisionResult, error) {
+	time.Sleep(time.Millisecond) // widen the window between concurrent creates
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	e.running[req.CacheID] = true
+	e.provisioned++
+
+	return config.ProvisionResult{Host: "127.0.0.1", Port: 6379}, nil
+}
+
+func (e *stubEngine) Deprovision(_ context.Context, cacheID string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	delete(e.running, cacheID)
+
+	return nil
+}
+
+func TestConcurrentCreateKeepsWinnersEngine(t *testing.T) {
+	engine := &stubEngine{running: map[string]bool{}}
+	m := New(config.NewOptions(config.WithProjectID("p"), config.WithCacheEngine(engine)))
+	ctx := context.Background()
+
+	const racers = 8
+
+	var (
+		wg   sync.WaitGroup
+		mu   sync.Mutex
+		wins int
+	)
+
+	for range racers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "dup"}); err == nil {
+				mu.Lock()
+				wins++
+				mu.Unlock()
+			} else {
+				assert.True(t, errors.IsAlreadyExists(err), "%v", err)
+			}
+		}()
+	}
+
+	wg.Wait()
+
+	info, err := m.GetCache(ctx, "dup")
+	require.NoError(t, err)
+	assert.Equal(t, 1, wins)
+	assert.Equal(t, 1, engine.provisioned, "only the winner starts a server")
+	assert.Len(t, engine.running, 1, "the winner's server is still running: %s", info.Endpoint)
 }

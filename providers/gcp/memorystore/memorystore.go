@@ -38,6 +38,11 @@ const (
 // are derived from the instance name so Get/List report a stable address. Host
 // is placed at the .3 offset of a /29 block, mirroring GCP's allocation.
 func privateHostIP(name string) string {
+	return privateBlock(name) + ".3"
+}
+
+// privateBlock is the 10.x.y prefix derived from an instance name.
+func privateBlock(name string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(name))
 	sum := h.Sum32()
@@ -47,7 +52,7 @@ func privateHostIP(name string) string {
 	second := (sum >> 16) & octetMask
 	third := (sum >> 8) & octetMask
 
-	return fmt.Sprintf("10.%d.%d.3", second, third)
+	return fmt.Sprintf("10.%d.%d", second, third)
 }
 
 // Compile-time check that Mock implements driver.Cache.
@@ -78,6 +83,9 @@ type Mock struct {
 	// unless config.Options.AsyncSettle is set (SettleDuration returns 0 →
 	// inactive window → historical synchronous behavior). The Set has its own lock.
 	instSettle *settle.Set
+
+	// creating holds the names of creates in flight. Guarded by mu.
+	creating map[string]struct{}
 
 	opts       *config.Options
 	monitoring mondriver.Monitoring
@@ -112,6 +120,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:     memstore.New[*cacheData](),
 		instSettle: settle.NewSet(),
+		creating:   map[string]struct{}{},
 		opts:       opts,
 	}
 }
@@ -123,15 +132,40 @@ func (m *Mock) settleStatus(selfLink, final string) string {
 	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
 }
 
+// reserve claims a name for a create in flight.
+func (m *Mock) reserve(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, busy := m.creating[name]; busy || m.caches.Has(name) {
+		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
+	}
+
+	m.creating[name] = struct{}{}
+
+	return nil
+}
+
+func (m *Mock) unreserve(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.creating, name)
+}
+
 // CreateCache creates a new Memorystore instance.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
 
-	if m.caches.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
+	// Hold the name while the engine starts so a concurrent create of the same
+	// name fails before it provisions anything.
+	if err := m.reserve(cfg.Name); err != nil {
+		return nil, err
 	}
+
+	defer m.unreserve(cfg.Name)
 
 	engine := cfg.Engine
 	if engine == "" {
@@ -163,6 +197,8 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		if spec, err = resolveSpec(cfg.Redis, nil, tier, version, m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
+
+		allocateSecondaryRange(spec, cfg.Name)
 	}
 
 	selfLink := idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
@@ -203,13 +239,6 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	// A concurrent create of the same name may have won while the engine started.
-	if m.caches.Has(cfg.Name) {
-		_ = cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info)
-
-		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
-	}
 
 	m.caches.Set(cfg.Name, cd)
 
@@ -311,6 +340,8 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 			m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
+
+		allocateSecondaryRange(spec, cfg.Name)
 	}
 
 	if cfg.MaintenancePolicy != nil {
