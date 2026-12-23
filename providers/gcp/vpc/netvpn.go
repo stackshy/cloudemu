@@ -337,8 +337,18 @@ func vpnConnection(peer string, tunnels []any) map[string]any {
 		}
 	}
 
+	// Redundancy needs a tunnel on each of the gateway's two interfaces, not
+	// just two tunnels.
+	covered := map[any]bool{}
+
+	for _, t := range tunnels {
+		if m, ok := t.(map[string]any); ok {
+			covered[m["localGatewayInterface"]] = true
+		}
+	}
+
 	state := "CONNECTION_REDUNDANCY_MET"
-	if len(tunnels) < haInterfaceCount {
+	if len(covered) < haInterfaceCount {
 		state = "CONNECTION_REDUNDANCY_NOT_MET"
 	}
 

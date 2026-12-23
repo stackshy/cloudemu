@@ -1,6 +1,8 @@
 package vpc
 
 import (
+	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -19,6 +21,7 @@ const (
 	fieldBandwidth    = "bandwidth"
 	fieldStackType    = "stackType"
 	fieldOperational  = "operationalStatus"
+	fieldMTU          = "mtu"
 
 	stateActive       = "ACTIVE"
 	operationalActive = "OS_ACTIVE"
@@ -48,7 +51,7 @@ func interconnectSpec(collection string) netSpec {
 
 	return netSpec{
 		kind: "compute#interconnectAttachment", regional: true, labels: true, prepare: prepareAttachment,
-		patchable: []string{fieldDescription, fieldAdminEnabled, fieldBandwidth, "mtu", fieldRouter, fieldStackType},
+		patchable: []string{fieldDescription, fieldAdminEnabled, fieldBandwidth, fieldMTU, fieldRouter, fieldStackType},
 	}
 }
 
@@ -59,6 +62,22 @@ func prepareInterconnect(_ *Mock, key driver.GCPNetKey, obj map[string]any) erro
 		}
 	}
 
+	if err := checkInterconnect(obj); err != nil {
+		return err
+	}
+
+	setDefault(obj, fieldAdminEnabled, true)
+
+	obj[fieldState] = stateActive
+	obj[fieldOperational] = operationalActive
+	obj["googleReferenceId"] = "ic-" + strconv.FormatUint(uint64(hash32(netPath(key))), 10)
+
+	return nil
+}
+
+// checkInterconnect validates the fields an insert or a patch may set, and
+// provisions the requested link count.
+func checkInterconnect(obj map[string]any) error {
 	if err := checkEnum(obj, "interconnectType", "DEDICATED", "PARTNER", "IT_PRIVATE"); err != nil {
 		return err
 	}
@@ -68,17 +87,17 @@ func prepareInterconnect(_ *Mock, key driver.GCPNetKey, obj map[string]any) erro
 		return err
 	}
 
-	links, ok := num(obj, fieldLinkCount)
-	if !ok || links < 1 || links > maxLinkCount {
-		return invalidField("resource.requestedLinkCount", strconv.Itoa(int(links)), "Must be at least 1.")
+	if err := checkBool(obj, fieldAdminEnabled); err != nil {
+		return err
 	}
 
-	setDefault(obj, fieldAdminEnabled, true)
+	links, ok := num(obj, fieldLinkCount)
+	if !ok || links < 1 || links > maxLinkCount || links != math.Trunc(links) {
+		return invalidField("resource.requestedLinkCount", fmt.Sprint(obj[fieldLinkCount]),
+			"Must be a whole number between 1 and 8.")
+	}
 
 	obj["provisionedLinkCount"] = links
-	obj[fieldState] = stateActive
-	obj[fieldOperational] = operationalActive
-	obj["googleReferenceId"] = "ic-" + strconv.FormatUint(uint64(hash32(netPath(key))), 10)
 
 	return nil
 }
@@ -106,7 +125,7 @@ func prepareAttachment(m *Mock, key driver.GCPNetKey, obj map[string]any) error 
 	setDefault(obj, fieldAdminEnabled, true)
 	setDefault(obj, fieldStackType, "IPV4_ONLY")
 	setDefault(obj, "encryption", "NONE")
-	setDefault(obj, "mtu", defaultAttachmentMTU)
+	setDefault(obj, fieldMTU, float64(defaultAttachmentMTU))
 
 	obj["googleReferenceId"] = "attachment-" + strconv.FormatUint(uint64(hash32(netPath(key))), 10)
 
@@ -141,7 +160,37 @@ func checkAttachmentEnums(obj map[string]any) error {
 		}
 	}
 
-	return nil
+	if err := checkBool(obj, fieldAdminEnabled); err != nil {
+		return err
+	}
+
+	return checkAttachmentMTU(obj)
+}
+
+// checkAttachmentMTU accepts the MTUs a VLAN attachment supports.
+func checkAttachmentMTU(obj map[string]any) error {
+	raw, set := obj[fieldMTU]
+	if !set || raw == nil {
+		return nil
+	}
+
+	// mtu is an int64 field, which JSON clients may send as a string.
+	if t, ok := raw.(string); ok {
+		if n, err := strconv.ParseFloat(t, 64); err == nil {
+			raw = n
+			obj[fieldMTU] = n
+		}
+	}
+
+	if v, ok := raw.(float64); ok {
+		for _, allowed := range []float64{1440, 1460, 1500, 8896} {
+			if v == allowed {
+				return nil
+			}
+		}
+	}
+
+	return invalidField("resource.mtu", fmt.Sprint(raw), "Must be 1440, 1460, 1500 or 8896.")
 }
 
 // preparePartner leaves a Partner attachment waiting for the partner, who is

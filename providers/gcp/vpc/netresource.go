@@ -32,16 +32,18 @@ const (
 )
 
 const (
-	fieldName        = "name"
-	fieldID          = "id"
-	fieldKind        = "kind"
-	fieldNetwork     = "network"
-	fieldRegion      = "region"
-	fieldDescription = "description"
-	fieldFingerprint = "fingerprint"
-	fieldStatus      = "status"
-	fieldState       = "state"
-	fieldCreated     = "creationTimestamp"
+	// fieldDelegatedChildren lists an advertised prefix's delegated prefixes.
+	fieldDelegatedChildren = "publicDelegatedPrefixs"
+	fieldName              = "name"
+	fieldID                = "id"
+	fieldKind              = "kind"
+	fieldNetwork           = "network"
+	fieldRegion            = "region"
+	fieldDescription       = "description"
+	fieldFingerprint       = "fingerprint"
+	fieldStatus            = "status"
+	fieldState             = "state"
+	fieldCreated           = "creationTimestamp"
 )
 
 // netSpec is what differs between collections.
@@ -133,6 +135,16 @@ func outputFields() []string {
 	return []string{
 		fieldID, fieldKind, "selfLink", "selfLinkWithId", fieldCreated, fieldRegion,
 		fieldStatus, fieldState, "operationalStatus", "detailedStatus", "labelFingerprint",
+	}
+}
+
+// computedFields are filled by the provider or derived on read. A client that
+// sends a resource back as it read it repeats them, so a patch ignores them.
+func computedFields() []string {
+	return []string{
+		ColAttachments, fieldDelegatedChildren, "provisionedLinkCount", "googleReferenceId",
+		"cloudRouterIpAddress", "customerRouterIpAddress", "privateInterconnectInfo", "sharedSecretHash",
+		"pairingKey",
 	}
 }
 
@@ -273,7 +285,7 @@ func (m *Mock) decorate(rec *driver.GCPNetResource) *driver.GCPNetResource {
 	case ColInterconnects:
 		field, from, ref = ColAttachments, ColAttachments, "interconnect"
 	case ColAdvertised:
-		field, from, ref = "publicDelegatedPrefixs", ColDelegated, "parentPrefix"
+		field, from, ref = fieldDelegatedChildren, ColDelegated, "parentPrefix"
 	default:
 		return cloneRecord(rec)
 	}
@@ -443,7 +455,7 @@ func mergePatch(spec netSpec, obj, patch map[string]any) error {
 	}
 
 	ignored := map[string]bool{fieldFingerprint: true, fieldName: true}
-	for _, f := range outputFields() {
+	for _, f := range append(outputFields(), computedFields()...) {
 		ignored[f] = true
 	}
 

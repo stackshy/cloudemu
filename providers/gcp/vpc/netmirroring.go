@@ -1,6 +1,7 @@
 package vpc
 
 import (
+	"math"
 	"net"
 	"strconv"
 
@@ -36,7 +37,7 @@ func preparePacketMirroring(m *Mock, key driver.GCPNetKey, obj map[string]any) e
 
 	obj[fieldNetwork] = map[string]any{fieldURL: path, "canonicalUrl": path}
 
-	setDefault(obj, fieldPriority, defaultMirrorPriority)
+	setDefault(obj, fieldPriority, float64(defaultMirrorPriority))
 	setDefault(obj, "enable", "TRUE")
 
 	return m.checkMirroring(key, obj)
@@ -48,7 +49,11 @@ func (m *Mock) checkMirroring(key driver.GCPNetKey, obj map[string]any) error {
 		return err
 	}
 
-	if p, ok := num(obj, fieldPriority); ok && (p < 0 || p > maxMirrorPriority) {
+	if err := checkNumber(obj, fieldPriority); err != nil {
+		return err
+	}
+
+	if p, ok := num(obj, fieldPriority); ok && (p < 0 || p > maxMirrorPriority || p != math.Trunc(p)) {
 		return invalidField("resource.priority", strconv.Itoa(int(p)), "Must be between 0 and 65535.")
 	}
 
@@ -121,14 +126,18 @@ func (m *Mock) checkPatched(key driver.GCPNetKey, obj, patch map[string]any) err
 	switch key.Collection {
 	case ColPacketMirrorings:
 		return m.checkMirroring(key, obj)
+	case ColInterconnects:
+		return checkInterconnect(obj)
 	case ColAttachments:
 		if _, ok := patch[fieldRouter]; ok {
 			path, _, err := m.existing(str(obj, fieldRouter), driver.GCPNetKey{
 				Collection: ColRouters, Project: key.Project, Scope: key.Scope,
 			})
-			obj[fieldRouter] = path
+			if err != nil {
+				return err
+			}
 
-			return err
+			obj[fieldRouter] = path
 		}
 
 		return checkAttachmentEnums(obj)

@@ -168,8 +168,13 @@ func rulePriority(rule any) (int64, bool) {
 }
 
 func findRule(rules []any, priority int64) int {
+	return findRuleExcept(rules, priority, -1)
+}
+
+// findRuleExcept returns the index of a rule at priority other than skip, or -1.
+func findRuleExcept(rules []any, priority int64, skip int) int {
 	for i, r := range rules {
-		if p, ok := rulePriority(r); ok && p == priority {
+		if p, ok := rulePriority(r); ok && p == priority && i != skip {
 			return i
 		}
 	}
@@ -359,7 +364,7 @@ func (m *Mock) PatchGCPPolicyRule(_ context.Context, ref driver.GCPPolicyRuleRef
 		}
 
 		p, _ := rulePriority(rule)
-		if j := findRule(rules, p); j >= 0 && j != i {
+		if findRuleExcept(rules, p, i) >= 0 {
 			return cerrors.New(cerrors.InvalidArgument, "Cannot have rules with the same priorities.")
 		}
 

@@ -1,6 +1,7 @@
 package vpc
 
 import (
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -96,6 +97,28 @@ func checkEnum(obj map[string]any, field string, allowed ...string) error {
 	}
 
 	return invalidField("resource."+field, v, "Not a valid value for this field.")
+}
+
+// checkBool rejects a set field that is not a JSON boolean.
+func checkBool(obj map[string]any, field string) error {
+	if v, set := obj[field]; set && v != nil {
+		if _, ok := v.(bool); !ok {
+			return invalidField("resource."+field, fmt.Sprint(v), "Must be a boolean.")
+		}
+	}
+
+	return nil
+}
+
+// checkNumber rejects a set field that is not a JSON number.
+func checkNumber(obj map[string]any, field string) error {
+	if v, set := obj[field]; set && v != nil {
+		if _, ok := v.(float64); !ok {
+			return invalidField("resource."+field, fmt.Sprint(v), "Must be a number.")
+		}
+	}
+
+	return nil
 }
 
 // relativeRef turns a self link or partial reference into the relative
