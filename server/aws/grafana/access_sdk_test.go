@@ -281,3 +281,26 @@ func TestSDKCloudTrailEvents(t *testing.T) {
 		}
 	}
 }
+
+// TestSDKWorkspaceInputLimits checks the limits of ListWorkspaces and of a
+// workspace's name through the real client.
+func TestSDKWorkspaceInputLimits(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+
+	var invalid *gtypes.ValidationException
+
+	for _, n := range []int32{-1, 0, 101} {
+		if _, err := c.ListWorkspaces(ctx, &awsgrafana.ListWorkspacesInput{MaxResults: aws.Int32(n)}); !errors.As(err, &invalid) {
+			t.Errorf("ListWorkspaces(maxResults %d) = %v, want ValidationException", n, err)
+		}
+	}
+
+	if _, err := c.ListWorkspaces(ctx, &awsgrafana.ListWorkspacesInput{MaxResults: aws.Int32(100)}); err != nil {
+		t.Errorf("ListWorkspaces(maxResults 100) = %v", err)
+	}
+
+	if _, err := c.CreateWorkspace(ctx, createInput("bad name!!")); !errors.As(err, &invalid) {
+		t.Errorf("CreateWorkspace(bad name) = %v, want ValidationException", err)
+	}
+}

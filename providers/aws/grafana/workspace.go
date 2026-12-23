@@ -65,6 +65,20 @@ func validateCreate(in *driver.CreateWorkspaceInput) error {
 		return err
 	}
 
+	// The input cannot tell an empty name from an absent one, which is allowed.
+	var name *string
+	if in.Name != "" {
+		name = &in.Name
+	}
+
+	if err := validateNaming(name, &in.Description); err != nil {
+		return err
+	}
+
+	if err := validateTags(in.Tags); err != nil {
+		return err
+	}
+
 	if in.GrafanaVersion != "" && !slices.Contains(supportedVersions(), in.GrafanaVersion) {
 		return validation("grafanaVersion", "Grafana version %q is not supported", in.GrafanaVersion)
 	}
@@ -102,6 +116,10 @@ func (m *Mock) DescribeWorkspace(_ context.Context, id string) (*driver.Workspac
 // grafanaVersion, status and created are preserved; modified is bumped.
 func (m *Mock) UpdateWorkspace(_ context.Context, in *driver.UpdateWorkspaceInput) (*driver.Workspace, error) {
 	if err := validateAccessTypes(in.AccountAccessType, in.PermissionType); err != nil {
+		return nil, err
+	}
+
+	if err := validateNaming(in.Name, in.Description); err != nil {
 		return nil, err
 	}
 

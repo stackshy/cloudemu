@@ -2,6 +2,7 @@ package grafana
 
 import (
 	"encoding/json"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -18,6 +19,10 @@ const (
 	maxGrafanaTokenLen  = 36
 	maxSamlValueLen     = 256
 	maxIdpMetadataURL   = 2048
+	maxDescriptionLen   = 2048
+	maxTags             = 50
+	maxTagKeyLen        = 128
+	maxTagValueLen      = 256
 
 	// maxLoginValidity is 30 days in minutes, the documented maximum.
 	maxLoginValidity = 30 * 24 * 60
@@ -25,6 +30,43 @@ const (
 	// maxSecondsToLive is the 30 day limit on API keys and tokens.
 	maxSecondsToLive = 2592000
 )
+
+// workspaceNamePattern is the documented format of a workspace name.
+var workspaceNamePattern = regexp.MustCompile(`^[a-zA-Z0-9\-._~]{1,255}$`)
+
+// validateNaming checks the name and description that create and update share. A
+// nil value was omitted.
+func validateNaming(name, description *string) error {
+	if name != nil && !workspaceNamePattern.MatchString(*name) {
+		return validation("workspaceName", "workspaceName must match the pattern [a-zA-Z0-9-._~]{1,255}")
+	}
+
+	if description == nil {
+		return nil
+	}
+
+	return validateLength("workspaceDescription", *description, 0, maxDescriptionLen)
+}
+
+func validateTags(tags map[string]string) error {
+	const field = "tags"
+
+	if len(tags) > maxTags {
+		return validation(field, "%s must have at most %d items", field, maxTags)
+	}
+
+	for k, v := range tags {
+		if err := validateLength(field, k, 1, maxTagKeyLen); err != nil {
+			return err
+		}
+
+		if err := validateLength(field, v, 0, maxTagValueLen); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
 
 // validateEnum reports whether value is one of the allowed values.
 func validateEnum(field, value string, allowed ...string) error {

@@ -14,6 +14,10 @@ func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[strin
 		return err
 	}
 
+	if err := validateTags(tags); err != nil {
+		return err
+	}
+
 	return m.updateWorkspaceTags(id, resourceArn, func(t map[string]string) {
 		for k, v := range tags {
 			t[k] = v
