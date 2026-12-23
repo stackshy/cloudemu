@@ -642,7 +642,12 @@ The standalone server exposes these on the admin control plane as
 
 ## 15. Service quotas (`features/quota`)
 
-`features/quota` is a per-service quota registry. It holds default and overridden
-limits per `(serviceCode, quotaCode)`, records quota-increase requests
-(`RequestIncrease` returns a tracked `ChangeRequest`), and keeps their history.
-The AWS Service Quotas SDK-compat handler (`server/aws/servicequotas`) is built on it.
+`features/quota` is a per-service quota registry. It holds default and applied
+limits per `(serviceCode, quotaCode)`, at account level or for one resource,
+together with the tags on applied quotas and the quota request template.
+`RequestIncrease` returns a tracked `ChangeRequest` that is approved at once by
+default: the applied value changes. To control the outcome, call
+`SetReviewDelay(quota.ManualReview)` and then `ResolveRequest(ctx, id, status)`.
+An AWS provider carries its registry as `ServiceQuotas`, and it is part of
+snapshots. The AWS Service Quotas SDK-compat handler (`server/aws/servicequotas`)
+is built on it.

@@ -419,10 +419,9 @@ type Drivers struct {
 	// Resource Explorer to construct view/index ARNs.
 	ResourceDiscovery *resourcediscovery.Engine
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
-	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
-	// (features/quota). It reports quota values and increase-request history only;
-	// it does not enforce quotas against live resource usage. Leave nil to omit the
-	// handler.
+	// prefix "ServiceQuotasV20190624.") against a quota registry (features/quota).
+	// It does not enforce quotas against live resource usage. Leave nil to omit
+	// the handler.
 	ServiceQuotas *quota.Registry
 	// CostExplorer is the inventory the Cost Explorer JSON 1.1 handler prices
 	// (X-Amz-Target prefix "AWSInsightsIndexService."). A *resourcediscovery.Engine
@@ -576,7 +575,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
 		CostExplorer:        p.ResourceDiscovery,
-		ServiceQuotas:       quota.NewAWSDefaults(p.Clock),
+		ServiceQuotas:       p.ServiceQuotas,
 		AccountID:           p.AccountID,
 		Region:              p.Region,
 		EnforceAuth:         p.EnforceAuth,
@@ -903,7 +902,9 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Service Quotas matches the X-Amz-Target prefix "ServiceQuotasV20190624.",
 	// disjoint from the other JSON 1.1 services, so registration order is free.
 	if d.ServiceQuotas != nil {
-		srv.Register(rpc(servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region)))
+		quotasHandler := servicequotassrv.New(d.ServiceQuotas, d.AccountID, d.Region)
+		quotasHandler.SetIdentities(identities)
+		srv.Register(rpc(quotasHandler))
 	}
 
 	// EMR matches the X-Amz-Target prefix "ElasticMapReduce.", disjoint from the
