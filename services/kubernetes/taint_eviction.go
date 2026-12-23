@@ -290,6 +290,7 @@ func (s *ClusterState) evictForTaintLocked(pod *corev1.Pod) {
 	s.recordEventLocked(objectReferenceForPod(pod), reasonTaintManagerEviction,
 		"Marking for deletion Pod "+pod.Namespace+"/"+pod.Name)
 	s.deletePodLocked(pod)
+	s.syncPodOwnerLocked(pod)
 }
 
 // addDefaultTolerationSeconds is the DefaultTolerationSeconds admission plugin:

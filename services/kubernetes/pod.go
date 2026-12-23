@@ -6,17 +6,8 @@ import (
 	"sort"
 	"strings"
 
-	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/types"
-)
-
-// Pod-owning controller kinds matched on a Pod's controller ownerReference.
-const (
-	kindReplicaSet  = "ReplicaSet"
-	kindStatefulSet = "StatefulSet"
 )
 
 // servePods dispatches /api/v1/{namespaces/{ns}/pods|pods} requests.
@@ -523,103 +514,6 @@ func (s *ClusterState) deletePodLocked(pod *corev1.Pod) {
 	// A Service may have been pointing at this Pod, so refresh its endpoints.
 	s.resyncEndpointsForNamespaceLocked(namespace)
 	s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
-	// The owning controller replaces the Pod and refreshes its status now.
-	s.reconcilePodOwnerLocked(pod)
-}
-
-// reconcilePodOwnerLocked re-runs the controller that owned a Pod just removed
-// (ReplicaSet, StatefulSet or DaemonSet) so the replacement is created and the
-// owner's status shows the gap at once, not at its next write. A ReplicaSet's
-// Deployment is reconciled too, since the Deployment owns the status the API
-// reports. Callers hold s.mu.
-func (s *ClusterState) reconcilePodOwnerLocked(pod *corev1.Pod) {
-	ref, ok := controllerOwnerRef(pod.OwnerReferences)
-	if !ok {
-		return
-	}
-
-	plural := ownerPluralOf(ref.Kind)
-	if plural == "" {
-		return
-	}
-
-	st := s.reg.getStore(apiGroupApps, "v1", plural)
-	if st == nil || st.def.reconcile == nil {
-		return
-	}
-
-	owner := registryObjectByUIDLocked(st, ref.UID)
-	// An owner marked for deletion (finalizers pending) must not be repopulated.
-	if owner == nil || owner.GetDeletionTimestamp() != nil {
-		return
-	}
-
-	var dep *appsv1.Deployment
-
-	if ref.Kind == kindReplicaSet {
-		dep = s.ownerDeploymentLocked(owner)
-		if dep != nil && dep.DeletionTimestamp != nil {
-			return
-		}
-	}
-
-	st.def.reconcile(s, owner)
-	s.stampRegistryRVLocked(owner)
-	st.watch.publish(EventModified, owner.GetNamespace(), *owner.DeepCopy())
-
-	if dep != nil {
-		s.reconcileDeploymentLocked(dep)
-		s.wDeployments.publish(EventModified, dep.Namespace, *dep.DeepCopy())
-	}
-}
-
-// ownerDeploymentLocked returns the Deployment that owns a ReplicaSet, or nil.
-// Callers hold s.mu.
-func (s *ClusterState) ownerDeploymentLocked(rs *unstructured.Unstructured) *appsv1.Deployment {
-	for _, dep := range s.deployments {
-		if dep.Namespace == rs.GetNamespace() && ownedBy(rs.GetOwnerReferences(), dep.UID) {
-			return dep
-		}
-	}
-
-	return nil
-}
-
-// controllerOwnerRef returns the owner reference marked as controller, if any.
-func controllerOwnerRef(refs []metav1.OwnerReference) (metav1.OwnerReference, bool) {
-	for _, ref := range refs {
-		if ref.Controller != nil && *ref.Controller {
-			return ref, true
-		}
-	}
-
-	return metav1.OwnerReference{}, false
-}
-
-// ownerPluralOf maps a pod-owning apps/v1 kind to its registry plural, or "".
-func ownerPluralOf(kind string) string {
-	switch kind {
-	case kindReplicaSet:
-		return "replicasets"
-	case kindStatefulSet:
-		return "statefulsets"
-	case kindDaemonSet:
-		return "daemonsets"
-	default:
-		return ""
-	}
-}
-
-// registryObjectByUIDLocked returns the store object with the given UID, or nil.
-// Callers hold s.mu.
-func registryObjectByUIDLocked(st *registryStore, uid types.UID) *unstructured.Unstructured {
-	for _, obj := range st.items {
-		if obj.GetUID() == uid {
-			return obj
-		}
-	}
-
-	return nil
 }
 
 func podKey(namespace, name string) string {
