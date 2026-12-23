@@ -37,7 +37,7 @@ func statusForException(exception string) int {
 		return http.StatusNotFound
 	case driver.ExResourceInUse:
 		return http.StatusConflict
-	case driver.ExInvalidArgument, driver.ExInvalidResourceFormat:
+	case driver.ExInvalidArgument, driver.ExInvalidResourceFormat, driver.ExVersionMismatch, driver.ExTagsPerResourceExceeded:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
