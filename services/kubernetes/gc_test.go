@@ -2,13 +2,25 @@ package kubernetes_test
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
+	k8sapi "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 func (f delFixture) configMap(t *testing.T, name string, finalizers []string, owners ...metav1.OwnerReference) *corev1.ConfigMap {
@@ -135,4 +147,120 @@ func TestOwnerGC_OrphanAndForeground(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, f.hasConfigMap(t, "blocker"))
 	assert.False(t, f.hasConfigMap(t, "fg"))
+}
+
+// A cluster-scoped object cannot be owned by a namespaced one: upstream cannot
+// resolve the reference and keeps the object.
+func TestOwnerGC_ClusterScopedWithNamespacedOwner(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	roles := f.cs.RbacV1().ClusterRoles()
+	owner := f.configMap(t, "owner", nil)
+
+	for name, ref := range map[string]metav1.OwnerReference{
+		"live":     ownerOf("v1", "ConfigMap", owner),
+		"dangling": ownerOf("v1", "ConfigMap", &metav1.ObjectMeta{Name: "none", UID: "gone"}),
+	} {
+		_, err := roles.Create(ctx, &rbacv1.ClusterRole{
+			ObjectMeta: metav1.ObjectMeta{Name: name, OwnerReferences: []metav1.OwnerReference{ref}},
+		}, metav1.CreateOptions{})
+		require.NoError(t, err)
+	}
+
+	require.NoError(t, f.cs.CoreV1().ConfigMaps("default").Delete(ctx, "owner", propagate(metav1.DeletePropagationForeground)))
+	assert.False(t, f.hasConfigMap(t, "owner"), "an unresolvable reference holds nothing up")
+
+	for _, name := range []string{"live", "dangling"} {
+		role, err := roles.Get(ctx, name, metav1.GetOptions{})
+		require.NoError(t, err, name)
+		assert.Len(t, role.OwnerReferences, 1, name)
+	}
+}
+
+func TestOwnerGC_PodDisruptionBudgetAndAddedReference(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	cms := f.cs.CoreV1().ConfigMaps("default")
+	pdbs := f.cs.PolicyV1().PodDisruptionBudgets("default")
+	owner := f.configMap(t, "owner", nil)
+
+	pdb, err := pdbs.Create(ctx, &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{
+		Name: "p", OwnerReferences: []metav1.OwnerReference{ownerOf("v1", "ConfigMap", owner)},
+	}}, metav1.CreateOptions{})
+	require.NoError(t, err)
+	f.configMap(t, "under-pdb", nil, ownerOf("policy/v1", "PodDisruptionBudget", pdb))
+	// The reference is added after the object exists.
+	f.configMap(t, "adopted", nil)
+	_, err = cms.Patch(ctx, "adopted", types.MergePatchType, []byte(`{"metadata":{"ownerReferences":[{"apiVersion":"v1",`+
+		`"kind":"ConfigMap","name":"owner","uid":"`+string(owner.UID)+`"}]}}`), metav1.PatchOptions{})
+	require.NoError(t, err)
+
+	require.NoError(t, cms.Delete(ctx, "owner", metav1.DeleteOptions{}))
+
+	_, err = pdbs.Get(ctx, "p", metav1.GetOptions{})
+	assert.True(t, apierrors.IsNotFound(err), "pdb: %v", err)
+	assert.False(t, f.hasConfigMap(t, "under-pdb"))
+	assert.False(t, f.hasConfigMap(t, "adopted"))
+}
+
+func TestOwnerGC_AfterRestore(t *testing.T) {
+	f := newDelFixture(t)
+	ctx := context.Background()
+	owner := f.configMap(t, "owner", nil)
+	f.configMap(t, "owned", nil, ownerOf("v1", "ConfigMap", owner))
+
+	data, err := f.api.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	restored := k8sapi.NewAPIServer()
+	require.NoError(t, restored.Restore(ctx, data))
+
+	ts := httptest.NewServer(restored)
+	t.Cleanup(ts.Close)
+
+	g := newDelFixture(t)
+	g.cs, err = kubernetes.NewForConfig(&rest.Config{Host: ts.URL + f.base[strings.Index(f.base, "/k8s/"):]})
+	require.NoError(t, err)
+
+	require.NoError(t, g.cs.CoreV1().ConfigMaps("default").Delete(ctx, "owner", metav1.DeleteOptions{}))
+	assert.False(t, g.hasConfigMap(t, "owned"))
+}
+
+// createConfigMaps times n creates served without the network.
+func createConfigMaps(tb testing.TB, api *k8sapi.APIServer, path, prefix string, n int) time.Duration {
+	tb.Helper()
+
+	start := time.Now()
+
+	for i := range n {
+		body := `{"apiVersion":"v1","kind":"ConfigMap","metadata":{"name":"` + prefix + strconv.Itoa(i) + `"}}`
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		api.ServeHTTP(rec, req)
+		require.Equal(tb, http.StatusCreated, rec.Code, rec.Body.String())
+	}
+
+	return time.Since(start)
+}
+
+// The write path must not scan the objects already stored.
+func TestOwnerGC_CreatesStayLinear(t *testing.T) {
+	api := k8sapi.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+	path := "/k8s/" + uid + "/api/v1/namespaces/default/configmaps"
+
+	first := createConfigMaps(t, api, path, "a", 1000)
+	createConfigMaps(t, api, path, "b", 4000)
+	last := createConfigMaps(t, api, path, "c", 1000)
+
+	t.Logf("first 1000: %s, sixth 1000: %s", first, last)
+	// A scan per write makes the sixth batch about eleven times the first.
+	assert.Less(t, last, 4*first+500*time.Millisecond)
+}
+
+func BenchmarkConfigMapCreate(b *testing.B) {
+	api := k8sapi.NewAPIServer()
+	uid, _ := api.RegisterCluster()
+
+	createConfigMaps(b, api, "/k8s/"+uid+"/api/v1/namespaces/default/configmaps", "n", b.N)
 }

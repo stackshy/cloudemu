@@ -13,6 +13,7 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 
@@ -155,8 +156,8 @@ type ClusterState struct {
 	// on time or on dependents, so settle scans only while one may be waiting.
 	graceMayPend      atomic.Bool
 	foregroundMayPend atomic.Bool
-	// gcMayPend is set when a write may have left an object without an owner.
-	gcMayPend atomic.Bool
+	// gc is the ownership graph the garbage collector works from.
+	gc *gcIndex
 
 	// flavor selects the served API surface. FlavorOpenShift additionally
 	// registers the *.openshift.io groups and seeds the OpenShift identity
@@ -246,6 +247,8 @@ func newClusterState(
 		wEndpoints:           newBroadcaster(),
 	}
 
+	s.watchOwnership()
+
 	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
 		s.namespaces[name] = s.newNamespaceObject(name)
 		// Real apiserver auto-creates a "default" ServiceAccount in every
@@ -283,6 +286,21 @@ func newClusterState(
 	}
 
 	return s
+}
+
+// watchOwnership feeds the garbage collector's index from the broadcasters.
+func (s *ClusterState) watchOwnership() {
+	s.gc = newGCIndex()
+
+	for kind, b := range map[string]*broadcaster{
+		kindNamespace: s.wNamespaces, kindConfigMap: s.wConfigMaps, kindPod: s.wPods, kindSecret: s.wSecrets,
+		kindServiceAccount: s.wServiceAccounts, kindService: s.wServices, kindEndpoints: s.wEndpoints,
+	} {
+		b.observe = s.gc.hook(schema.GroupKind{Kind: kind})
+	}
+
+	s.wDeployments.observe = s.gc.hook(schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment})
+	s.reg.setObserver(s.gc.hook(schema.GroupKind{}))
 }
 
 // now returns the current time from the cluster's clock as a metav1.Time. Every
@@ -356,10 +374,7 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.settle()
 
 	if r.Method != http.MethodGet {
-		defer func() {
-			s.gcMayPend.Store(true)
-			s.settle()
-		}()
+		defer s.settle()
 	}
 
 	// Discovery first: /api, /apis and the group-version lists are not

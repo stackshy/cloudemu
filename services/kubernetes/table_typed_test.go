@@ -114,3 +114,37 @@ func TestTableColumnsFollowKubectl(t *testing.T) {
 		assert.Greater(t, len(getTable(t, f.base+path).ColumnDefinitions), 2, path)
 	}
 }
+
+func TestHPATargetsColumn(t *testing.T) {
+	f := newDelFixture(t)
+	path := f.base + "/apis/autoscaling/v2/namespaces/default/horizontalpodautoscalers"
+	metric := func(kind, body string) string { return `{"type":"` + kind + `",` + body + `}` }
+	average := `"target":{"type":"AverageValue","averageValue":"5"}`
+	value := `"target":{"type":"Value","value":"9"}`
+	cases := []struct{ name, metrics, status, want string }{
+		{
+			"object", metric("Object", `"object":{`+average+`}`),
+			metric("Object", `"object":{"current":{"averageValue":"2"}}`), "2/5 (avg)",
+		},
+		{
+			"external", metric("External", `"external":{`+value+`}`),
+			metric("External", `"external":{"current":{"value":"3"}}`), "3/9",
+		},
+		{"external-avg", metric("External", `"external":{`+average+`}`), "", "<unknown>/5 (avg)"},
+		{
+			"pods", metric("Pods", `"pods":{`+average+`}`),
+			metric("Pods", `"pods":{"current":{"averageValue":"4"}}`), "4/5",
+		},
+	}
+
+	for _, tc := range cases {
+		code, out := rawStatus(t, http.MethodPost, path, "application/json",
+			`{"apiVersion":"autoscaling/v2","kind":"HorizontalPodAutoscaler","metadata":{"name":"`+tc.name+`"},`+
+				`"spec":{"maxReplicas":3,"scaleTargetRef":{"kind":"Deployment","name":"none"},"metrics":[`+tc.metrics+`]},`+
+				`"status":{"currentMetrics":[`+tc.status+`]}}`)
+		require.Equal(t, http.StatusCreated, code, out)
+
+		table := getTable(t, path)
+		assert.Equal(t, tc.want, tableRowByName(t, table, tc.name)[columnIndex(t, table, "Targets")], tc.name)
+	}
+}

@@ -44,10 +44,27 @@ func TestJobSelectorIsGenerated(t *testing.T) {
 	assert.False(t, *job.Spec.ManualSelector)
 	assert.Equal(t, int32(6), *job.Spec.BackoffLimit)
 	assert.Equal(t, int32(1), *job.Spec.Completions)
+	assert.Equal(t, batchv1.TerminatingOrFailed, *job.Spec.PodReplacementPolicy)
 
-	pods := f.pods(t)
-	require.Len(t, pods, 1)
-	assert.Equal(t, uid, pods[0].Labels["batch.kubernetes.io/controller-uid"])
+	failing := testJob("policy")
+	failing.Spec.PodFailurePolicy = &batchv1.PodFailurePolicy{}
+	created, err := jobs.Create(ctx, failing, metav1.CreateOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, batchv1.Failed, *created.Spec.PodReplacementPolicy)
+
+	table := getTable(t, f.base+"/apis/batch/v1/namespaces/default/jobs")
+	assert.Equal(t, "batch.kubernetes.io/controller-uid="+uid,
+		tableRowByName(t, table, "once")[columnIndex(t, table, "Selector")])
+
+	var own []corev1.Pod
+
+	for _, pod := range f.pods(t) {
+		if pod.Labels["batch.kubernetes.io/controller-uid"] == uid {
+			own = append(own, pod)
+		}
+	}
+
+	require.Len(t, own, 1)
 
 	// A replacement that omits the immutable selector keeps it.
 	replacement := testJob("once")
@@ -67,6 +84,8 @@ func TestJobUserSelectorNeedsManualSelector(t *testing.T) {
 	bad.Spec.Selector = &metav1.LabelSelector{MatchLabels: map[string]string{"app": "sel"}}
 	_, err := jobs.Create(ctx, bad, metav1.CreateOptions{})
 	require.True(t, apierrors.IsInvalid(err), "got %v", err)
+	assert.Contains(t, err.Error(), "spec.selector: Invalid value: ")
+	assert.Contains(t, err.Error(), `MatchLabels:map[string]string{"app":"sel"`)
 	assert.Contains(t, err.Error(), "`selector` not auto-generated")
 
 	manual := true

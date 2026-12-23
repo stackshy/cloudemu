@@ -274,6 +274,7 @@ func jobTableProjector() *tableProjector {
 			ageCol(),
 			wideCol("Containers"),
 			wideCol("Images"),
+			wideCol("Selector"),
 		},
 		cellsAt: func(u *unstructured.Unstructured, now int64) []any {
 			completions := ustr(u, "spec", "completions")
@@ -285,6 +286,7 @@ func jobTableProjector() *tableProjector {
 
 			return []any{
 				u.GetName(), jobStatus(u), ratio, jobDuration(u, now), ageOf(u, now), containerNames(u), containerImages(u),
+				selectorString(u),
 			}
 		},
 	}

@@ -8,7 +8,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 )
 
-// The garbage collector. An object whose owners are all gone is deleted in the
+// The garbage collector. It is driven by an index of the ownership graph that
+// follows every published change, so a write costs nothing unless it deletes an
+// owner or adds or changes ownerReferences. An object whose owners are all gone is deleted in the
 // background; one that still has a live owner only loses the dangling
 // references. An owner recreated under the same name has a new UID, so the old
 // reference counts as gone. A reference to a kind the emulator does not serve
@@ -26,108 +28,134 @@ const (
 // gcNode is one stored object, of any kind, as the garbage collector sees it.
 type gcNode struct {
 	obj metav1.Object
-	// pod is set for Pods, which dependents' deletion stages differently.
-	pod bool
 	// modified records and publishes a change made to obj.
 	modified func()
-	// remove drops obj from its store and tears down what hangs off it.
+	// remove drops obj from its store and tears down what hangs off it. It is
+	// nil for a kind the collector never deletes.
 	remove func()
 }
 
-// objectsLocked lists every stored object that can own or be owned. Callers
-// hold s.mu.
-func (s *ClusterState) objectsLocked() []gcNode {
-	var out []gcNode
+// nodeLocked returns the stored object ref names. Callers hold s.mu.
+func (s *ClusterState) nodeLocked(ref objRef) (gcNode, bool) {
+	key := ref.namespace + "/" + ref.name
 
-	out = appendTypedNodes(s, out, s.configMaps, s.wConfigMaps, s.quotaRelease("ConfigMap", "configmaps"))
-	out = appendTypedNodes(s, out, s.secrets, s.wSecrets, s.quotaRelease("Secret", "secrets"))
-	out = appendTypedNodes(s, out, s.serviceAccounts, s.wServiceAccounts, s.quotaRelease("ServiceAccount", "serviceaccounts"))
-	out = appendTypedNodes(s, out, s.services, s.wServices, s.serviceRemoved)
-	out = appendTypedNodes(s, out, s.deployments, s.wDeployments, s.quotaRelease("Deployment", resourceDeployments))
-	out = appendTypedNodes(s, out, s.endpoints, s.wEndpoints, nil)
-	out = appendTypedNodes(s, out, s.pdbs, nil, s.quotaRelease("PodDisruptionBudget", "poddisruptionbudgets"))
+	switch ref.kind {
+	case schema.GroupKind{Kind: kindNamespace}:
+		ns, ok := s.namespaces[ref.name]
 
-	first := len(out)
-	out = appendTypedNodes(s, out, s.pods, s.wPods, s.podRemoved)
-
-	for i := first; i < len(out); i++ {
-		out[i].pod = true
+		return gcNode{obj: ns}, ok
+	case schema.GroupKind{Kind: kindConfigMap}:
+		return typedNode(s, ref, s.configMaps, key, s.wConfigMaps, s.quotaRelease(kindConfigMap, "configmaps"))
+	case schema.GroupKind{Kind: kindSecret}:
+		return typedNode(s, ref, s.secrets, key, s.wSecrets, s.quotaRelease(kindSecret, "secrets"))
+	case schema.GroupKind{Kind: kindServiceAccount}:
+		return typedNode(s, ref, s.serviceAccounts, key, s.wServiceAccounts,
+			s.quotaRelease(kindServiceAccount, "serviceaccounts"))
+	case schema.GroupKind{Kind: kindService}:
+		return typedNode(s, ref, s.services, key, s.wServices, s.serviceRemoved)
+	case schema.GroupKind{Kind: kindEndpoints}:
+		return typedNode(s, ref, s.endpoints, key, s.wEndpoints, nil)
+	case schema.GroupKind{Kind: kindPod}:
+		return typedNode(s, ref, s.pods, key, s.wPods, s.podRemoved)
+	case schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment}:
+		return typedNode(s, ref, s.deployments, key, s.wDeployments,
+			s.quotaRelease(hpaTargetKindDeployment, resourceDeployments))
+	case schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}:
+		return s.pdbNode(ref, key)
+	default:
+		return s.registryNode(ref, key)
 	}
-
-	return s.appendRegistryNodes(out)
 }
 
-func appendTypedNodes[V any, P deepCopier[V]](
-	s *ClusterState, out []gcNode, items map[string]P, watch *broadcaster, removed func(metav1.Object),
-) []gcNode {
-	keys := make([]string, 0, len(items))
-	for key := range items {
-		keys = append(keys, key)
+func typedNode[V any, P deepCopier[V]](
+	s *ClusterState, ref objRef, items map[string]P, key string, watch *broadcaster, removed func(metav1.Object),
+) (gcNode, bool) {
+	obj, ok := items[key]
+	if !ok {
+		return gcNode{}, false
 	}
 
-	slices.Sort(keys)
+	return gcNode{
+		obj: obj,
+		modified: func() {
+			obj.SetResourceVersion(s.nextClusterRVLocked())
+			watch.publish(EventModified, ref.namespace, *obj.DeepCopy())
+		},
+		remove: func() {
+			delete(items, key)
+			watch.publish(EventDeleted, ref.namespace, *obj.DeepCopy())
 
-	for _, key := range keys {
-		obj := items[key]
-		publish := func(event string) {
-			if watch != nil {
-				watch.publish(event, obj.GetNamespace(), *obj.DeepCopy())
+			if removed != nil {
+				removed(obj)
 			}
-		}
-
-		out = append(out, gcNode{
-			obj: obj,
-			modified: func() {
-				obj.SetResourceVersion(s.nextClusterRVLocked())
-				publish(EventModified)
-			},
-			remove: func() {
-				if items[key] != obj {
-					return
-				}
-
-				delete(items, key)
-				publish(EventDeleted)
-
-				if removed != nil {
-					removed(obj)
-				}
-			},
-		})
-	}
-
-	return out
+		},
+	}, true
 }
 
-func (s *ClusterState) appendRegistryNodes(out []gcNode) []gcNode {
-	for _, st := range s.reg.stores {
-		for key, obj := range st.items {
-			out = append(out, gcNode{
-				obj: obj,
-				modified: func() {
-					s.stampRegistryRVLocked(obj)
-					st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-				},
-				remove: func() {
-					if st.items[key] != obj {
-						return
-					}
+// pdbNode is typedNode for PodDisruptionBudgets, which have no watch.
+func (s *ClusterState) pdbNode(ref objRef, key string) (gcNode, bool) {
+	pdb, ok := s.pdbs[key]
+	if !ok {
+		return gcNode{}, false
+	}
 
-					s.stampRegistryRVLocked(obj)
-					delete(st.items, key)
-					st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
+	return gcNode{
+		obj: pdb,
+		modified: func() {
+			pdb.ResourceVersion = s.nextClusterRVLocked()
+			s.gc.observe(EventModified, ref, pdb)
+		},
+		remove: func() {
+			delete(s.pdbs, key)
+			s.gc.observe(EventDeleted, ref, pdb)
+			s.releaseQuotaLocked(ref.namespace, kindPDB, "poddisruptionbudgets")
+		},
+	}, true
+}
 
-					if st.def.onDelete != nil {
-						st.def.onDelete(s, obj)
-					}
+func (s *ClusterState) registryNode(ref objRef, key string) (gcNode, bool) {
+	st := s.reg.storeForKind(ref.kind)
+	if st == nil {
+		return gcNode{}, false
+	}
 
-					s.releaseQuotaLocked(obj.GetNamespace(), st.def.kind, st.def.plural)
-				},
-			})
+	obj, ok := st.items[key]
+	if !ok {
+		return gcNode{}, false
+	}
+
+	return gcNode{
+		obj: obj,
+		modified: func() {
+			s.stampRegistryRVLocked(obj)
+			st.watch.publish(EventModified, ref.namespace, *obj.DeepCopy())
+		},
+		remove: func() {
+			s.stampRegistryRVLocked(obj)
+			delete(st.items, key)
+			st.watch.publish(EventDeleted, ref.namespace, *obj.DeepCopy())
+
+			if st.def.onDelete != nil {
+				st.def.onDelete(s, obj)
+			}
+
+			s.releaseQuotaLocked(ref.namespace, st.def.kind, st.def.plural)
+		},
+	}, true
+}
+
+// storeForKind returns a store serving kind (any of its versions), or nil.
+func (r *registry) storeForKind(kind schema.GroupKind) *registryStore {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	for _, st := range r.stores {
+		if st.def.group == kind.Group && st.def.kind == kind.Kind {
+			return st
 		}
 	}
 
-	return out
+	return nil
 }
 
 func (s *ClusterState) quotaRelease(kind, plural string) func(metav1.Object) {
@@ -146,113 +174,130 @@ func (s *ClusterState) serviceRemoved(obj metav1.Object) {
 		s.wEndpoints.publish(EventDeleted, obj.GetNamespace(), *ep.DeepCopy())
 	}
 
-	s.releaseQuotaLocked(obj.GetNamespace(), "Service", "services")
+	s.releaseQuotaLocked(obj.GetNamespace(), kindService, "services")
 }
 
-// ownerKindsLocked is the set of kinds whose objects the emulator stores.
-func (s *ClusterState) ownerKindsLocked() map[schema.GroupKind]bool {
-	kinds := map[schema.GroupKind]bool{}
-
-	for _, kind := range []string{kindNamespace, kindConfigMap, kindSecret, kindServiceAccount, kindService, kindPod, kindEndpoints} {
-		kinds[schema.GroupKind{Kind: kind}] = true
+// ownerKind reports whether the emulator serves kind, and if it is namespaced.
+func (s *ClusterState) ownerKind(kind schema.GroupKind) (known, namespaced bool) {
+	switch kind {
+	case schema.GroupKind{Kind: kindNamespace}:
+		return true, false
+	case schema.GroupKind{Kind: kindConfigMap}, schema.GroupKind{Kind: kindSecret},
+		schema.GroupKind{Kind: kindServiceAccount}, schema.GroupKind{Kind: kindService},
+		schema.GroupKind{Kind: kindEndpoints}, schema.GroupKind{Kind: kindPod},
+		schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment},
+		schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}:
+		return true, true
 	}
 
-	kinds[schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment}] = true
-	kinds[schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}] = true
-
-	for _, st := range s.reg.stores {
-		kinds[schema.GroupKind{Group: st.def.group, Kind: st.def.kind}] = true
+	if st := s.reg.storeForKind(kind); st != nil {
+		return true, st.def.namespaced
 	}
 
-	return kinds
+	return false, false
 }
 
-// ownerIndex answers whether an owner reference still resolves.
-type ownerIndex struct {
-	// namespaces maps each live UID to its namespace ("" if cluster-scoped).
-	namespaces map[types.UID]string
-	kinds      map[schema.GroupKind]bool
-	// deleted holds UIDs known to be gone, whatever kind the reference names.
-	deleted map[types.UID]bool
-}
-
-func (s *ClusterState) ownerIndexLocked(nodes []gcNode, deleted map[types.UID]bool) *ownerIndex {
-	idx := &ownerIndex{namespaces: map[types.UID]string{}, kinds: s.ownerKindsLocked(), deleted: deleted}
-
-	for _, ns := range s.namespaces {
-		idx.namespaces[ns.UID] = ""
-	}
-
-	for _, n := range nodes {
-		idx.namespaces[n.obj.GetUID()] = n.obj.GetNamespace()
-	}
-
-	return idx
-}
-
-// solid reports whether ref, held by an object in namespace, has its owner.
-func (idx *ownerIndex) solid(ref *metav1.OwnerReference, namespace string) bool {
-	if idx.deleted[ref.UID] {
-		return false
-	}
-
-	if ns, ok := idx.namespaces[ref.UID]; ok {
-		return ns == "" || ns == namespace
-	}
-
+func refKind(ref *metav1.OwnerReference) schema.GroupKind {
 	gv, err := schema.ParseGroupVersion(ref.APIVersion)
+	if err != nil {
+		return schema.GroupKind{}
+	}
 
-	return ref.UID == "" || err != nil || !idx.kinds[schema.GroupKind{Group: gv.Group, Kind: ref.Kind}]
+	return schema.GroupKind{Group: gv.Group, Kind: ref.Kind}
 }
 
-// collectGarbageLocked deletes every object left without an owner, following
-// the chain down, and reports whether anything changed. UIDs in deleted are
-// treated as gone. Callers hold s.mu.
+// unresolvableLocked reports a reference no lookup can follow: a cluster-scoped
+// dependent naming a namespaced owner. Upstream keeps such an object.
+func (s *ClusterState) unresolvableLocked(ref *metav1.OwnerReference, namespace string) bool {
+	_, namespaced := s.ownerKind(refKind(ref))
+
+	return namespaced && namespace == ""
+}
+
+// ownerLocked resolves ref, held by an object in namespace. solid is false only
+// when the owner is known to be gone; owner is nil when there is nothing to
+// look at. UIDs in gone are gone whatever kind the reference names.
+func (s *ClusterState) ownerLocked(
+	ref *metav1.OwnerReference, namespace string, gone map[types.UID]bool,
+) (owner metav1.Object, solid bool) {
+	kind := refKind(ref)
+	known, namespaced := s.ownerKind(kind)
+
+	switch {
+	case s.unresolvableLocked(ref, namespace):
+		return nil, true
+	case gone[ref.UID]:
+		return nil, false
+	case !known || ref.UID == "":
+		return nil, true
+	}
+
+	if !namespaced {
+		namespace = ""
+	}
+
+	n, ok := s.nodeLocked(objRef{kind: kind, namespace: namespace, name: ref.Name})
+	if !ok || n.obj.GetUID() != ref.UID {
+		return nil, false
+	}
+
+	return n.obj, true
+}
+
+// collectGarbageLocked deletes the objects left without an owner by the changes
+// recorded since the last run, following the chain down, and reports whether
+// anything changed. UIDs in deleted are treated as gone. Callers hold s.mu.
 func (s *ClusterState) collectGarbageLocked(deleted ...types.UID) bool {
-	gone := make(map[types.UID]bool, len(deleted))
 	for _, uid := range deleted {
-		gone[uid] = true
+		s.gc.queue(uid)
 	}
 
+	gone := map[types.UID]bool{}
 	changed := false
-	for s.sweepLocked(gone) {
-		changed = true
-	}
 
-	return changed
+	for {
+		refs := s.gc.take(gone)
+		if len(refs) == 0 {
+			return changed
+		}
+
+		for _, ref := range refs {
+			changed = s.collectOneLocked(ref, gone) || changed
+		}
+	}
 }
 
-// sweepLocked makes one collection pass over the dependents.
-func (s *ClusterState) sweepLocked(gone map[types.UID]bool) bool {
-	nodes := s.objectsLocked()
-	if !slices.ContainsFunc(nodes, func(n gcNode) bool { return len(n.obj.GetOwnerReferences()) > 0 }) {
+// collectOneLocked deletes one dependent, or drops its dangling references.
+func (s *ClusterState) collectOneLocked(ref objRef, gone map[types.UID]bool) bool {
+	n, ok := s.nodeLocked(ref)
+	if !ok || n.remove == nil {
 		return false
 	}
 
-	idx := s.ownerIndexLocked(nodes, gone)
-	changed := false
+	refs := n.obj.GetOwnerReferences()
+	solid := slices.DeleteFunc(slices.Clone(refs), func(owner metav1.OwnerReference) bool {
+		_, ok := s.ownerLocked(&owner, ref.namespace, gone)
 
-	for i := range nodes {
-		n := &nodes[i]
-		refs := n.obj.GetOwnerReferences()
-		solid := slices.DeleteFunc(slices.Clone(refs), func(ref metav1.OwnerReference) bool {
-			return !idx.solid(&ref, n.obj.GetNamespace())
-		})
+		return !ok
+	})
 
-		switch {
-		case len(solid) == len(refs):
-		case len(solid) > 0:
-			n.obj.SetOwnerReferences(solid)
-			n.modified()
+	switch {
+	case len(solid) == len(refs):
+		return false
+	case len(solid) > 0:
+		n.obj.SetOwnerReferences(solid)
+		n.modified()
+	case n.obj.GetDeletionTimestamp() != nil:
+		return false
+	default:
+		uid := n.obj.GetUID()
 
-			changed = true
-		case n.obj.GetDeletionTimestamp() == nil:
-			gone[n.obj.GetUID()] = s.deleteNodeLocked(n)
-			changed = true
+		if s.deleteNodeLocked(&n) {
+			gone[uid] = true
 		}
 	}
 
-	return changed
+	return true
 }
 
 // deleteNodeLocked deletes a dependent, holding it Terminating while it has
@@ -272,9 +317,9 @@ func (s *ClusterState) deleteNodeLocked(n *gcNode) bool {
 	return false
 }
 
-// collectPendingGarbage runs the collector after a write.
+// collectPendingGarbage runs the collector if a write left it anything to check.
 func (s *ClusterState) collectPendingGarbage() bool {
-	if !s.gcMayPend.Swap(false) {
+	if !s.gc.hasPending() {
 		return false
 	}
 

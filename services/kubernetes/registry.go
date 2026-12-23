@@ -76,6 +76,8 @@ type registryStore struct {
 type registry struct {
 	mu     sync.RWMutex
 	stores map[string]*registryStore
+	// observe is set on every store's broadcaster.
+	observe func(eventType string, obj any)
 }
 
 func regKey(group, version, plural string) string { return group + "/" + version + "/" + plural }
@@ -141,7 +143,20 @@ func (r *registry) addStore(d *resourceDef) {
 		}
 	}
 
-	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: newBroadcaster()}
+	watch := newBroadcaster()
+	watch.observe = r.observe
+	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: watch}
+}
+
+// setObserver attaches observe to the stores' broadcasters, present and future.
+func (r *registry) setObserver(observe func(eventType string, obj any)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.observe = observe
+	for _, st := range r.stores {
+		st.watch.observe = observe
+	}
 }
 
 // removeStore drops a (CRD-defined) kind's store. Idempotent.

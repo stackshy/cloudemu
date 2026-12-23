@@ -187,35 +187,66 @@ func hpaTargets(hpa *autoscalingv2.HorizontalPodAutoscaler) string {
 }
 
 func hpaTarget(spec *autoscalingv2.MetricSpec, status *autoscalingv2.MetricStatus) string {
-	var observed autoscalingv2.MetricStatus
-	if status != nil {
-		observed = *status
-	}
+	current := hpaCurrent(status)
 
 	switch {
 	case spec.Resource != nil:
-		var current autoscalingv2.MetricValueStatus
-		if observed.Resource != nil {
-			current = observed.Resource.Current
-		}
-
 		return string(spec.Resource.Name) + ": " + hpaValue(&spec.Resource.Target, &current)
 	case spec.ContainerResource != nil:
-		var current autoscalingv2.MetricValueStatus
-		if observed.ContainerResource != nil {
-			current = observed.ContainerResource.Current
-		}
-
 		return string(spec.ContainerResource.Name) + ": " + hpaValue(&spec.ContainerResource.Target, &current)
 	case spec.Pods != nil:
-		return cellUnknown + "/" + hpaTargetValue(&spec.Pods.Target)
+		observed := cellUnknown
+		if current.AverageValue != nil {
+			observed = current.AverageValue.String()
+		}
+
+		return observed + "/" + hpaTargetValue(&spec.Pods.Target)
 	case spec.Object != nil:
-		return cellUnknown + "/" + hpaTargetValue(&spec.Object.Target)
+		return hpaTotalValue(&spec.Object.Target, &current)
 	case spec.External != nil:
-		return cellUnknown + "/" + hpaTargetValue(&spec.External.Target)
+		return hpaTotalValue(&spec.External.Target, &current)
 	default:
 		return "<unknown type>"
 	}
+}
+
+// hpaCurrent is the observed value of a metric status, empty without one.
+func hpaCurrent(status *autoscalingv2.MetricStatus) autoscalingv2.MetricValueStatus {
+	switch {
+	case status == nil:
+	case status.Resource != nil:
+		return status.Resource.Current
+	case status.ContainerResource != nil:
+		return status.ContainerResource.Current
+	case status.Pods != nil:
+		return status.Pods.Current
+	case status.Object != nil:
+		return status.Object.Current
+	case status.External != nil:
+		return status.External.Current
+	}
+
+	return autoscalingv2.MetricValueStatus{}
+}
+
+// hpaTotalValue renders an Object or External metric, marked "(avg)" when the
+// target is an average.
+func hpaTotalValue(target *autoscalingv2.MetricTarget, current *autoscalingv2.MetricValueStatus) string {
+	now := cellUnknown
+
+	if target.AverageValue != nil {
+		if current.AverageValue != nil {
+			now = current.AverageValue.String()
+		}
+
+		return now + "/" + target.AverageValue.String() + " (avg)"
+	}
+
+	if current.Value != nil {
+		now = current.Value.String()
+	}
+
+	return now + "/" + hpaTargetValue(target)
 }
 
 func hpaValue(target *autoscalingv2.MetricTarget, current *autoscalingv2.MetricValueStatus) string {

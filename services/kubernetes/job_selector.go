@@ -1,12 +1,16 @@
 package kubernetes
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 
+	batchv1 "k8s.io/api/batch/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 )
 
 // Job defaulting and selector generation (pkg/apis/batch/v1 defaults and
@@ -17,8 +21,6 @@ import (
 const (
 	kindJobDefaultBackoffLimit = int64(6)
 	jobCompletionNonIndexed    = "NonIndexed"
-	causeFieldSelector         = "spec.selector"
-	causeFieldTemplateLabels   = "spec.template.metadata.labels"
 )
 
 // prepareJob defaults a new Job, generates its selector and validates it. It
@@ -30,13 +32,20 @@ func prepareJob(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
 		generateJobSelector(obj)
 	}
 
-	causes := validateJobSelector(obj)
-	if len(causes) == 0 {
+	errs := validateJobSelector(obj)
+	if len(errs) == 0 {
 		return true
 	}
 
+	causes := make([]metav1.StatusCause, 0, len(errs))
+	for _, e := range errs {
+		causes = append(causes, metav1.StatusCause{
+			Type: metav1.CauseType(e.Type), Field: e.Field, Message: e.ErrorBody(),
+		})
+	}
+
 	writeInvalid(w, kindJob, obj.GetName(),
-		"Job.batch \""+obj.GetName()+"\" is invalid: "+causes[0].Field+": "+causes[0].Message, causes)
+		"Job.batch \""+obj.GetName()+"\" is invalid: "+errs.ToAggregate().Error(), causes)
 
 	return false
 }
@@ -62,6 +71,12 @@ func defaultJobSpec(obj *unstructured.Unstructured) {
 	setDefault("completionMode", jobCompletionNonIndexed)
 	setDefault("suspend", false)
 	setDefault("manualSelector", false)
+
+	if spec["podFailurePolicy"] != nil {
+		setDefault("podReplacementPolicy", string(batchv1.Failed))
+	} else {
+		setDefault("podReplacementPolicy", string(batchv1.TerminatingOrFailed))
+	}
 
 	if spec["backoffLimitPerIndex"] == nil {
 		setDefault("backoffLimit", kindJobDefaultBackoffLimit)
@@ -126,57 +141,54 @@ func generateJobSelector(obj *unstructured.Unstructured) {
 
 // validateJobSelector applies the apiserver's selector rules: the selector
 // matches the pod template and, when generated, only the generated labels.
-func validateJobSelector(obj *unstructured.Unstructured) []metav1.StatusCause {
-	selector, ok := jobSelector(obj)
+func validateJobSelector(obj *unstructured.Unstructured) field.ErrorList {
+	selectorPath := field.NewPath("spec", "selector")
+	labelsPath := field.NewPath("spec", "template", "metadata", "labels")
+
+	parsed, selector, ok := jobSelector(obj)
 	if !ok {
-		return []metav1.StatusCause{invalidCause(causeFieldSelector, "Required value")}
+		return field.ErrorList{field.Required(selectorPath, "")}
 	}
 
-	var causes []metav1.StatusCause
+	var errs field.ErrorList
 
 	lbls := jobTemplateLabels(obj)
 
 	if !manualJobSelector(obj) {
 		expected := generatedJobLabels(obj)
 
-		for key, value := range expected {
-			if lbls[key] != value {
-				causes = append(causes, invalidCause(causeFieldTemplateLabels+"["+key+"]",
-					"Invalid value: must be '"+value+"'"))
+		for _, key := range slices.Sorted(maps.Keys(expected)) {
+			if lbls[key] != expected[key] {
+				errs = append(errs, field.Invalid(labelsPath.Key(key), lbls[key], "must be '"+expected[key]+"'"))
 			}
 		}
 
 		if !selector.Matches(labels.Set(expected)) {
-			causes = append(causes, invalidCause(causeFieldSelector, "Invalid value: `selector` not auto-generated"))
+			errs = append(errs, field.Invalid(selectorPath, parsed, "`selector` not auto-generated"))
 		}
 	}
 
 	if !selector.Matches(labels.Set(lbls)) {
-		causes = append(causes, invalidCause(causeFieldTemplateLabels,
-			"Invalid value: `selector` does not match template `labels`"))
+		errs = append(errs, field.Invalid(labelsPath, lbls, "`selector` does not match template `labels`"))
 	}
 
-	return causes
+	return errs
 }
 
-func jobSelector(obj *unstructured.Unstructured) (labels.Selector, bool) {
+func jobSelector(obj *unstructured.Unstructured) (*metav1.LabelSelector, labels.Selector, bool) {
 	raw, found, _ := unstructured.NestedMap(obj.Object, "spec", "selector")
 	if !found {
-		return nil, false
+		return nil, nil, false
 	}
 
-	var parsed metav1.LabelSelector
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &parsed); err != nil {
-		return nil, false
+	parsed := &metav1.LabelSelector{}
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, parsed); err != nil {
+		return nil, nil, false
 	}
 
-	selector, err := metav1.LabelSelectorAsSelector(&parsed)
+	selector, err := metav1.LabelSelectorAsSelector(parsed)
 
-	return selector, err == nil
-}
-
-func invalidCause(field, message string) metav1.StatusCause {
-	return metav1.StatusCause{Type: metav1.CauseTypeFieldValueInvalid, Field: field, Message: message}
+	return parsed, selector, err == nil
 }
 
 // keepJobSelector carries the generated selector and template labels of cur
