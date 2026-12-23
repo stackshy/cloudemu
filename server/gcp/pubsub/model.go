@@ -47,6 +47,8 @@ type storedMessage struct {
 	attributes  map[string]string
 	orderingKey string
 	publishTime time.Time
+	// depth is the delivery depth of the request that published the message.
+	depth int
 }
 
 // topicState holds a topic's message log and IAM policy. Topic existence and
@@ -96,6 +98,8 @@ type subState struct {
 
 	// trigger names the Eventarc trigger that owns this subscription.
 	trigger string
+	// inflight marks the messages queued for or in delivery to the trigger.
+	inflight map[int]bool
 
 	// filter is the parsed (immutable) subscription filter. nil means no filter
 	// was set, so every message is deliverable.
@@ -135,8 +139,11 @@ type Handler struct {
 	// topic; nil until the server wires the Cloud Functions handler in.
 	pushDeliverer   PushDeliverer
 	functionInvoker FunctionInvoker
-	// triggers receives the messages of Eventarc's subscriptions.
-	triggers TriggerDeliverer
+	// triggers receives the messages of Eventarc's subscriptions, which wait
+	// in triggerQueue for one of triggerWorkers.
+	triggers       TriggerDeliverer
+	triggerQueue   []triggerJob
+	triggerWorkers int
 
 	ackCounter atomic.Uint64
 

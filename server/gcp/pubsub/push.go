@@ -34,9 +34,8 @@ type pushSub struct {
 	name     string
 	fullName string
 	endpoint string
-	// trigger and topic are set for an Eventarc trigger's subscription.
+	// trigger is set for an Eventarc trigger's subscription.
 	trigger string
-	topic   string
 }
 
 // publishedMessage pairs a just-stored message's topic-log index (so a
@@ -96,13 +95,9 @@ func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body [
 	return resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
 }
 
-// deliverOne hands one message to a subscription's consumer, reporting whether
-// it can be acked.
+// deliverOne POSTs one message to a push endpoint, reporting whether it can be
+// acked.
 func (h *Handler) deliverOne(ctx context.Context, ps *pushSub, msg *pubsubMessage) bool {
-	if ps.trigger != "" {
-		return h.deliverTrigger(ctx, ps, msg)
-	}
-
 	if h.pushDeliverer == nil {
 		return false
 	}
@@ -159,9 +154,7 @@ func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
 			continue
 		}
 
-		subs = append(subs, pushSub{
-			name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger, topic: sub.cfg.Topic,
-		})
+		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger})
 	}
 
 	return subs
@@ -197,12 +190,27 @@ func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string
 //   - every push subscription's endpoint is POSTed each message's push envelope;
 //     a message a push endpoint accepts (2xx) is auto-acked for that
 //     subscription so a fallback pull does not redeliver it, while an
-//     unaccepted message is left for redelivery / pull.
+//     unaccepted message is left for redelivery / pull;
+//   - Eventarc trigger subscriptions are queued for asynchronous delivery.
 func (h *Handler) dispatchPublished(
 	ctx context.Context, project, topicShort string, msgs []publishedMessage, pushSubs []pushSub,
 ) {
+	var plain, triggers []pushSub
+
+	for i := range pushSubs {
+		if pushSubs[i].trigger != "" {
+			triggers = append(triggers, pushSubs[i])
+		} else {
+			plain = append(plain, pushSubs[i])
+		}
+	}
+
+	if len(triggers) > 0 {
+		h.queueTriggers(triggers, msgs)
+	}
+
 	h.invokeFunctions(ctx, project, topicShort, msgs)
-	h.deliverPush(ctx, pushSubs, msgs)
+	h.deliverPush(ctx, plain, msgs)
 }
 
 func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort string, msgs []publishedMessage) {

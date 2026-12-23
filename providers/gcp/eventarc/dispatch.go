@@ -103,51 +103,68 @@ func (m *Mock) dispatchEvent(ctx context.Context, bd *busData, event *ebdriver.E
 	}
 }
 
-func (m *Mock) deliverRule(ctx context.Context, rule *ebdriver.Rule, event *ebdriver.Event) {
+// deliverRule delivers event to the rule's destination when it matches,
+// reporting whether the event is done with: delivered, filtered out, or past
+// the recursion limit. Only a destination that fails reports false.
+func (m *Mock) deliverRule(ctx context.Context, rule *ebdriver.Rule, event *ebdriver.Event) bool {
 	if rule.State != defaultTriggerState || !eventMatchesFilters(event, decodeFilters(rule.EventPattern)) {
-		return
+		return true
 	}
 
 	depth := recursionguard.Depth(ctx)
 	if depth >= recursionguard.MaxDepth {
-		return
+		return true
 	}
 
-	if dest := decodeDestination(rule.Targets); dest != nil {
-		m.dispatchDestination(recursionguard.WithDepth(ctx, depth+1), dest, event)
+	dest := decodeDestination(rule.Targets)
+	if dest == nil {
+		return true
 	}
+
+	return m.dispatchDestination(recursionguard.WithDepth(ctx, depth+1), dest, event)
 }
 
 // DeliverToTrigger delivers an event from a trigger's own transport (its
-// Pub/Sub subscription) to that trigger's destination.
-func (m *Mock) DeliverToTrigger(ctx context.Context, bus, trigger string, event *ebdriver.Event) {
+// Pub/Sub subscription) to that trigger's destination, reporting whether the
+// destination accepted it. An event for a trigger that is gone is dropped.
+func (m *Mock) DeliverToTrigger(ctx context.Context, bus, trigger string, event *ebdriver.Event) bool {
 	bd, ok := m.buses.Get(bus)
 	if !ok {
-		return
+		return true
 	}
 
 	rd, ok := bd.rules.Get(trigger)
 	if !ok {
-		return
+		return true
 	}
 
 	m.stamp(event)
-	m.deliverRule(ctx, &rd.rule, event)
 	m.emitMetric(ctx, metricEventCount, 1, map[string]string{metricDimChannel: bus})
+
+	return m.deliverRule(ctx, &rd.rule, event)
 }
 
-// DeliverDirectEvent delivers an event a Google source raised (such as a Cloud
-// Storage object change) to every trigger filtering on its type.
-func (m *Mock) DeliverDirectEvent(ctx context.Context, event *ebdriver.Event) {
-	m.stamp(event)
+// TriggerRef names a trigger by its backing bus and id.
+type TriggerRef struct {
+	Bus  string
+	Name string
+}
+
+// MatchingTriggers lists the enabled triggers whose eventFilters match event,
+// for a Google source (such as Cloud Storage) that routes events to them.
+func (m *Mock) MatchingTriggers(_ context.Context, event *ebdriver.Event) []TriggerRef {
+	var out []TriggerRef
 
 	for _, bd := range m.buses.SortedValues() {
 		for _, rd := range bd.rules.SortedValues() {
-			if len(decodeFilters(rd.rule.EventPattern)) > 0 {
-				m.deliverRule(ctx, &rd.rule, event)
+			filters := decodeFilters(rd.rule.EventPattern)
+			if rd.rule.State == defaultTriggerState && len(filters) > 0 && eventMatchesFilters(event, filters) {
+				out = append(out, TriggerRef{Bus: bd.info.Name, Name: rd.rule.Name})
 			}
 		}
 	}
+
+	return out
 }
 
 func (m *Mock) stamp(event *ebdriver.Event) {
@@ -160,39 +177,57 @@ func (m *Mock) stamp(event *ebdriver.Event) {
 	}
 }
 
-// dispatchDestination routes one event to a trigger destination. A nil peer is
-// skipped, and GKE and Workflows destinations have no runtime to receive it.
-func (m *Mock) dispatchDestination(ctx context.Context, dest *triggerDestination, event *ebdriver.Event) {
+// dispatchDestination routes one event to a trigger destination, reporting
+// whether it was accepted. A nil peer, and the GKE and Workflows destinations,
+// which have no runtime to receive the event, count as accepted.
+func (m *Mock) dispatchDestination(ctx context.Context, dest *triggerDestination, event *ebdriver.Event) bool {
 	switch {
 	case dest.CloudFunction != "":
-		name := lastSegment(dest.CloudFunction)
-		if m.functions == nil || name == "" {
-			return
-		}
-
-		_, _ = m.functions.Invoke(ctx, sdrv.InvokeInput{
-			FunctionName: name,
-			Payload:      renderCloudEvent(event),
-			InvokeType:   "Event",
-		})
+		return m.deliverFunction(ctx, lastSegment(dest.CloudFunction), event)
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":
-		if m.cloudRun == nil {
-			return
-		}
-
-		header, body := binaryCloudEvent(ctx, event)
-		reqPath := normalizePath(dest.CloudRun.Path)
-
-		if reqPath == "" {
-			reqPath = "/"
-		}
-
-		_, _ = m.cloudRun.Invoke(ctx, dest.CloudRun.Service, crdriver.InvokeRequest{
-			Method: http.MethodPost, Path: reqPath, Headers: header, Body: body,
-		})
+		return m.deliverCloudRun(ctx, dest.CloudRun, event)
 	case dest.HTTPEndpoint != nil && dest.HTTPEndpoint.URI != "":
-		m.deliverHTTP(ctx, dest.HTTPEndpoint.URI, event)
+		return m.deliverHTTP(ctx, dest.HTTPEndpoint.URI, event)
+	default:
+		return true
 	}
+}
+
+func (m *Mock) deliverFunction(ctx context.Context, name string, event *ebdriver.Event) bool {
+	if m.functions == nil || name == "" {
+		return true
+	}
+
+	out, err := m.functions.Invoke(ctx, sdrv.InvokeInput{
+		FunctionName: name,
+		Payload:      renderCloudEvent(event),
+		InvokeType:   "Event",
+	})
+
+	return err == nil && (out == nil || out.Error == "")
+}
+
+func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, event *ebdriver.Event) bool {
+	if m.cloudRun == nil {
+		return true
+	}
+
+	header, body := binaryCloudEvent(ctx, event)
+
+	reqPath := normalizePath(dest.Path)
+	if reqPath == "" {
+		reqPath = "/"
+	}
+
+	resp, err := m.cloudRun.Invoke(ctx, dest.Service, crdriver.InvokeRequest{
+		Method: http.MethodPost, Path: reqPath, Headers: header, Body: body,
+	})
+
+	return err == nil && resp != nil && accepted(resp.StatusCode)
+}
+
+func accepted(status int) bool {
+	return status >= http.StatusOK && status < http.StatusMultipleChoices
 }
 
 // binaryCloudEvent renders event in the CloudEvents binary content mode Eventarc
@@ -217,9 +252,9 @@ func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header http.H
 	return header, []byte(event.Detail)
 }
 
-// deliverHTTP POSTs the event to an HTTP endpoint destination (best-effort,
-// bounded).
-func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Event) {
+// deliverHTTP POSTs the event to an HTTP endpoint destination, bounded by
+// deliveryTimeout, reporting whether the endpoint answered 2xx.
+func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Event) bool {
 	header, body := binaryCloudEvent(ctx, event)
 
 	reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliveryTimeout)
@@ -227,18 +262,20 @@ func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Even
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, uri, bytes.NewReader(body))
 	if err != nil {
-		return
+		return false
 	}
 
 	req.Header = header
 
 	resp, err := m.httpClient.Do(req)
 	if err != nil {
-		return
+		return false
 	}
 	defer resp.Body.Close()
 
 	_, _ = io.Copy(io.Discard, resp.Body)
+
+	return accepted(resp.StatusCode)
 }
 
 // renderCloudEvent builds the structured CloudEvents 1.0 envelope delivered to a
