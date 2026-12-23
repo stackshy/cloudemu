@@ -16,6 +16,21 @@ const (
 	fieldSquares = "sumOfSquaredDeviation"
 	fieldOptions = "bucketOptions"
 	fieldBuckets = "bucketCounts"
+
+	kindExplicit    = "explicitBuckets"
+	kindLinear      = "linearBuckets"
+	kindExponential = "exponentialBuckets"
+	fieldNumFinite  = "numFiniteBuckets"
+	fieldBounds     = "bounds"
+	fieldWidth      = "width"
+	fieldGrowth     = "growthFactor"
+	fieldScale      = "scale"
+
+	// maxBuckets is the documented quota of histogram buckets per custom
+	// distribution metric, counting the underflow and overflow buckets.
+	maxBuckets       = 200
+	outerBuckets     = 2
+	maxFiniteBuckets = maxBuckets - outerBuckets
 )
 
 // histogram is a parsed Distribution. Bucket 0 is the underflow bucket and the
@@ -58,33 +73,149 @@ func parseHistogram(d map[string]any) histogram {
 	return h
 }
 
+// numFinite reads numFiniteBuckets, never above the bucket limit, so it is
+// safe to allocate by.
+func numFinite(o map[string]any) int {
+	return int(max(0, min(asFloat(o[fieldNumFinite]), maxFiniteBuckets)))
+}
+
 // bucketBounds lists the finite bucket boundaries of BucketOptions.
 func bucketBounds(o map[string]any) []float64 {
 	var out []float64
 
-	if e := obj(o, "explicitBuckets"); e != nil {
-		for _, b := range list(e, "bounds") {
+	if e := obj(o, kindExplicit); e != nil {
+		for _, b := range list(e, fieldBounds) {
 			out = append(out, asFloat(b))
 		}
 
 		return out
 	}
 
-	if l := obj(o, "linearBuckets"); l != nil {
-		for i := range int(asFloat(l["numFiniteBuckets"])) + 1 {
-			out = append(out, asFloat(l["offset"])+asFloat(l["width"])*float64(i))
+	if l := obj(o, kindLinear); l != nil {
+		for i := range numFinite(l) + 1 {
+			out = append(out, asFloat(l["offset"])+asFloat(l[fieldWidth])*float64(i))
 		}
 
 		return out
 	}
 
-	if x := obj(o, "exponentialBuckets"); x != nil {
-		for i := range int(asFloat(x["numFiniteBuckets"])) + 1 {
-			out = append(out, asFloat(x["scale"])*math.Pow(asFloat(x["growthFactor"]), float64(i)))
+	if x := obj(o, kindExponential); x != nil {
+		for i := range numFinite(x) + 1 {
+			out = append(out, asFloat(x[fieldScale])*math.Pow(asFloat(x[fieldGrowth]), float64(i)))
 		}
 	}
 
 	return out
+}
+
+func badDistribution(format string, args ...any) error {
+	return invalidField("points.value.distribution_value", format, args...)
+}
+
+// checkDistribution validates a written Distribution.
+func checkDistribution(d map[string]any) error {
+	count := asFloat(d[fieldCount])
+	if count < 0 {
+		return badDistribution("count must not be negative.")
+	}
+
+	if count == 0 && (asFloat(d[fieldMean]) != 0 || asFloat(d[fieldSquares]) != 0) {
+		return badDistribution("mean and sumOfSquaredDeviation must be zero when count is zero.")
+	}
+
+	buckets := 0
+
+	if o := obj(d, fieldOptions); o != nil {
+		var err error
+		if buckets, err = checkBucketOptions(o); err != nil {
+			return err
+		}
+
+		if slices.ContainsFunc(bucketBounds(o), func(b float64) bool { return math.IsInf(b, 0) }) {
+			return badDistribution("the bucket bounds must be finite.")
+		}
+	}
+
+	return checkBucketCounts(list(d, fieldBuckets), buckets, count)
+}
+
+func checkBucketCounts(counts []any, buckets int, count float64) error {
+	if len(counts) == 0 {
+		return nil
+	}
+
+	if len(counts) > buckets {
+		return badDistribution("%d bucketCounts for %d buckets.", len(counts), buckets)
+	}
+
+	total := 0.0
+
+	for _, c := range counts {
+		n := asFloat(c)
+		if n < 0 {
+			return badDistribution("bucketCounts must not be negative.")
+		}
+
+		total += n
+	}
+
+	if total != count {
+		return badDistribution("count must equal the sum of bucketCounts.")
+	}
+
+	return nil
+}
+
+// checkBucketOptions returns the number of buckets the options define.
+func checkBucketOptions(o map[string]any) (int, error) {
+	explicit, linear, exponential := obj(o, kindExplicit), obj(o, kindLinear), obj(o, kindExponential)
+	set := 0
+
+	for _, kind := range []map[string]any{explicit, linear, exponential} {
+		if kind != nil {
+			set++
+		}
+	}
+
+	switch {
+	case set != 1:
+		return 0, badDistribution("exactly one kind of bucketOptions must be set.")
+	case explicit != nil:
+		return checkExplicit(list(explicit, fieldBounds))
+	case linear != nil:
+		return checkFinite(linear, asFloat(linear[fieldWidth]) > 0, "width must be greater than 0.")
+	default:
+		ok := asFloat(exponential[fieldGrowth]) > 1 && asFloat(exponential[fieldScale]) > 0
+
+		return checkFinite(exponential, ok, "growthFactor must be greater than 1 and scale greater than 0.")
+	}
+}
+
+func checkExplicit(bounds []any) (int, error) {
+	if len(bounds) == 0 || len(bounds) >= maxBuckets {
+		return 0, badDistribution("bounds needs 1 to %d values.", maxBuckets-1)
+	}
+
+	for i := 1; i < len(bounds); i++ {
+		if asFloat(bounds[i]) <= asFloat(bounds[i-1]) {
+			return 0, badDistribution("bounds must be increasing.")
+		}
+	}
+
+	return len(bounds) + 1, nil
+}
+
+func checkFinite(o map[string]any, ok bool, rule string) (int, error) {
+	n := asFloat(o[fieldNumFinite])
+	if n < 1 || n > maxFiniteBuckets {
+		return 0, badDistribution("numFiniteBuckets must be between 1 and %d.", maxFiniteBuckets)
+	}
+
+	if !ok {
+		return 0, badDistribution("%s", rule)
+	}
+
+	return int(n) + outerBuckets, nil
 }
 
 func (h *histogram) bucket(i int) float64 {

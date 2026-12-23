@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -298,16 +299,16 @@ func TestDistributionAlignersAndRegexFilter(t *testing.T) {
 		`metric.labels.zone=monitoring.regex.full_match("us-.*")`: 1,
 		`metric.labels.zone=monitoring.regex.full_match("us")`:    0,
 		`metric.labels.zone=has_substring("east")`:                1,
-		`metric.labels.zone=one_of('us-east1', 'x')`:              1,
+		`metric.labels.zone=one_of("us-east1", "x")`:              1,
 		`metric.labels.zone!=starts_with("us")`:                   0,
-		`metric.labels.zone=ends_with('1')`:                       1,
+		`metric.labels.zone=ends_with("1")`:                       1,
 	} {
 		if got := listSeries(t, svc, "p1", `metric.type="`+metric+`" AND `+filter); len(got) != n {
 			t.Errorf("%s: %d series, want %d", filter, len(got), n)
 		}
 	}
 
-	for _, bad := range []string{`upper("US")`, `monitoring.regex.full_match("(")`} {
+	for _, bad := range []string{`upper("US")`, `'us-east1'`, `one_of('us-east1')`, `monitoring.regex.full_match("(")`} {
 		_, err := svc.Projects.TimeSeries.List(parent).
 			Filter(`metric.type="` + metric + `" AND metric.labels.zone=` + bad).IntervalEndTime(rfc(end)).Do()
 		wantCode(t, err, http.StatusBadRequest, "could not parse")
@@ -352,5 +353,65 @@ func TestManySeriesOnLongHistory(t *testing.T) {
 
 	if took := time.Since(began); took > 5*time.Second {
 		t.Fatalf("200 series took %v", took)
+	}
+}
+
+func TestDistributionBucketLimits(t *testing.T) {
+	svc := newScopedClient(t)
+	linear := func(n int64) *monitoring.BucketOptions {
+		return &monitoring.BucketOptions{LinearBuckets: &monitoring.Linear{NumFiniteBuckets: n, Width: 1}}
+	}
+	exponential := func(n int64, growth float64) *monitoring.BucketOptions {
+		return &monitoring.BucketOptions{ExponentialBuckets: &monitoring.Exponential{
+			NumFiniteBuckets: n, GrowthFactor: growth, Scale: 1,
+		}}
+	}
+	explicit := func(n int) *monitoring.BucketOptions {
+		bounds := make([]float64, n)
+		for i := range bounds {
+			bounds[i] = float64(i)
+		}
+
+		return &monitoring.BucketOptions{ExplicitBuckets: &monitoring.Explicit{Bounds: bounds}}
+	}
+
+	tests := []struct {
+		name   string
+		opts   *monitoring.BucketOptions
+		count  int64
+		counts []int64
+		want   string
+	}{
+		{"linear max", linear(198), 1, []int64{1}, ""},
+		{"explicit max", explicit(199), 1, []int64{1}, ""},
+		{"linear over", linear(2_000_000_000), 1, []int64{1}, "numFiniteBuckets"},
+		{"exponential over", exponential(199, 2), 1, []int64{1}, "numFiniteBuckets"},
+		{"explicit over", explicit(200), 1, []int64{1}, "bounds"},
+		{"overflowing bounds", exponential(198, 1e10), 1, []int64{1}, "finite"},
+		{"too many counts", linear(1), 4, []int64{1, 1, 1, 1}, "bucketCounts for"},
+		{"sum mismatch", linear(1), 5, []int64{1}, "sum of bucketCounts"},
+		{"counts without options", nil, 1, []int64{1}, "bucketCounts for"},
+	}
+
+	for i, tc := range tests {
+		s := &monitoring.TimeSeries{
+			Metric:   &monitoring.Metric{Type: "custom.googleapis.com/h" + strconv.Itoa(i)},
+			Resource: &monitoring.MonitoredResource{Type: "global"},
+			Points: []*monitoring.Point{{
+				Interval: &monitoring.TimeInterval{EndTime: rfc(time.Now())},
+				Value: &monitoring.TypedValue{DistributionValue: &monitoring.Distribution{
+					Count: tc.count, BucketOptions: tc.opts, BucketCounts: tc.counts,
+				}},
+			}},
+		}
+
+		err := write(svc, s)
+
+		switch {
+		case tc.want != "":
+			wantCode(t, err, http.StatusBadRequest, tc.want)
+		case err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		}
 	}
 }

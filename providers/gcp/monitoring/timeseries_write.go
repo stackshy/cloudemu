@@ -167,7 +167,7 @@ func checkSeriesShape(s *driver.GCPTimeSeries) error {
 		}
 	}
 
-	return nil
+	return checkDistribution(s.Points[0].Value.Distribution)
 }
 
 func valueTypeOf(v *driver.GCPValue) string {

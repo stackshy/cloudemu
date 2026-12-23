@@ -205,7 +205,10 @@ func lexFilter(s string) ([]token, bool) {
 // lexToken reads the token at the start of s. A zero length is a lex error.
 func lexToken(s string) (t token, n int) {
 	switch {
-	case s[0] == '"' || s[0] == '\'':
+	case s[0] == '\'':
+		// The filter language does not allow apostrophes to quote strings.
+		return token{}, 0
+	case s[0] == '"':
 		v, size, ok := lexString(s)
 		if !ok {
 			return token{}, 0
