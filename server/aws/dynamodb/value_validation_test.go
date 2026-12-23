@@ -38,7 +38,7 @@ func TestInvalidValuesRejected(t *testing.T) {
 
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
 
 	cases := []struct {
 		name  string
@@ -67,11 +67,11 @@ func TestInvalidValuesRejected(t *testing.T) {
 			values := attrs{":v": tc.value}
 			wrapped := "ExpressionAttributeValues contains invalid value: " + tc.want + " for key :v"
 
-			_, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("v"), Item: item})
+			_, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("vtab"), Item: item})
 			requireValidation(t, err, tc.want)
 
 			_, err = client.BatchWriteItem(ctx, &dynamodb.BatchWriteItemInput{RequestItems: map[string][]ddbtypes.WriteRequest{
-				"v": {
+				"vtab": {
 					{PutRequest: &ddbtypes.PutRequest{Item: attrs{"id": sAttr("good")}}},
 					{PutRequest: &ddbtypes.PutRequest{Item: item}},
 				},
@@ -79,30 +79,30 @@ func TestInvalidValuesRejected(t *testing.T) {
 			requireValidation(t, err, tc.want)
 
 			_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
-				{Put: &ddbtypes.Put{TableName: aws.String("v"), Item: item}},
+				{Put: &ddbtypes.Put{TableName: aws.String("vtab"), Item: item}},
 			}})
 			requireValidation(t, err, tc.want)
 
 			for _, expression := range []string{"SET a = :v", "ADD a :v", "DELETE a :v"} {
 				_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-					TableName: aws.String("v"), Key: key,
+					TableName: aws.String("vtab"), Key: key,
 					UpdateExpression: aws.String(expression), ExpressionAttributeValues: values,
 				})
 				requireValidation(t, err, wrapped)
 			}
 
 			_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{
-				TableName: aws.String("v"), Key: key,
+				TableName: aws.String("vtab"), Key: key,
 				ConditionExpression: aws.String("a = :v"), ExpressionAttributeValues: values,
 			})
 			requireValidation(t, err, wrapped)
 
 			_, err = client.Scan(ctx, &dynamodb.ScanInput{
-				TableName: aws.String("v"), FilterExpression: aws.String("a = :v"), ExpressionAttributeValues: values,
+				TableName: aws.String("vtab"), FilterExpression: aws.String("a = :v"), ExpressionAttributeValues: values,
 			})
 			requireValidation(t, err, wrapped)
 
-			out, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String("v")})
+			out, err := client.Scan(ctx, &dynamodb.ScanInput{TableName: aws.String("vtab")})
 			require.NoError(t, err)
 			assert.Zero(t, out.Count, "a rejected request must write nothing")
 		})
@@ -111,7 +111,7 @@ func TestInvalidValuesRejected(t *testing.T) {
 
 func TestNumbersReturnedNormalized(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
 
 	for in, want := range map[string]string{
 		"007.500": "7.5",
@@ -121,9 +121,9 @@ func TestNumbersReturnedNormalized(t *testing.T) {
 		"1E-130":  "0." + strings.Repeat("0", 129) + "1",
 		"9.9999999999999999999999999999999999999E+125": strings.Repeat("9", 38) + strings.Repeat("0", 88),
 	} {
-		suiteDDBPut(t, client, "v", attrs{"id": sAttr(in), "n": nAttr(in)})
+		suiteDDBPut(t, client, "vtab", attrs{"id": sAttr(in), "n": nAttr(in)})
 
-		got := suiteDDBGet(t, client, "v", attrs{"id": sAttr(in)})
+		got := suiteDDBGet(t, client, "vtab", attrs{"id": sAttr(in)})
 		assert.Equal(t, want, attrN(t, got.Item, "n"), in)
 	}
 }
@@ -131,10 +131,10 @@ func TestNumbersReturnedNormalized(t *testing.T) {
 func TestUpdateKeyAttributeRejected(t *testing.T) {
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "sk")
+	suiteDDBCreateTable(t, client, "vtab", "id", "sk")
 
 	key := attrs{"id": sAttr("a"), "sk": sAttr("1")}
-	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "sk": sAttr("1"), "n": nAttr("1")})
+	suiteDDBPut(t, client, "vtab", attrs{"id": sAttr("a"), "sk": sAttr("1"), "n": nAttr("1")})
 
 	message := func(name string) string {
 		return "One or more parameter values were invalid: Cannot update attribute " + name +
@@ -151,14 +151,14 @@ func TestUpdateKeyAttributeRejected(t *testing.T) {
 		}
 
 		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-			TableName: aws.String("v"), Key: key,
+			TableName: aws.String("vtab"), Key: key,
 			UpdateExpression: aws.String(expression), ExpressionAttributeValues: values,
 		})
 		requireValidation(t, err, message(name))
 
 		_, err = client.TransactWriteItems(ctx, &dynamodb.TransactWriteItemsInput{TransactItems: []ddbtypes.TransactWriteItem{
 			{Update: &ddbtypes.Update{
-				TableName: aws.String("v"), Key: key,
+				TableName: aws.String("vtab"), Key: key,
 				UpdateExpression: aws.String(expression), ExpressionAttributeValues: values,
 			}},
 		}})
@@ -166,23 +166,23 @@ func TestUpdateKeyAttributeRejected(t *testing.T) {
 	}
 
 	_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String("v"), Key: key,
+		TableName: aws.String("vtab"), Key: key,
 		AttributeUpdates: map[string]ddbtypes.AttributeValueUpdate{"id": {Value: sAttr("b")}},
 	})
 	requireValidation(t, err, message("id"))
 
-	got := suiteDDBGet(t, client, "v", key)
+	got := suiteDDBGet(t, client, "vtab", key)
 	assert.Equal(t, "1", attrN(t, got.Item, "n"), "a rejected update must leave the item unchanged")
 }
 
 func TestLegacyAttributeUpdates(t *testing.T) {
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
-	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "n": nAttr("1"), "old": sAttr("x"), "s": ssAttr("a", "b")})
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
+	suiteDDBPut(t, client, "vtab", attrs{"id": sAttr("a"), "n": nAttr("1"), "old": sAttr("x"), "s": ssAttr("a", "b")})
 
 	_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String("v"), Key: attrs{"id": sAttr("a")},
+		TableName: aws.String("vtab"), Key: attrs{"id": sAttr("a")},
 		AttributeUpdates: map[string]ddbtypes.AttributeValueUpdate{
 			"n":    {Action: ddbtypes.AttributeActionAdd, Value: nAttr("2")},
 			"old":  {Action: ddbtypes.AttributeActionDelete},
@@ -192,7 +192,7 @@ func TestLegacyAttributeUpdates(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	got := suiteDDBGet(t, client, "v", attrs{"id": sAttr("a")})
+	got := suiteDDBGet(t, client, "vtab", attrs{"id": sAttr("a")})
 	assert.Equal(t, "3", attrN(t, got.Item, "n"))
 	assert.NotContains(t, got.Item, "old")
 	assert.Equal(t, ssAttr("b"), got.Item["s"])
@@ -202,8 +202,8 @@ func TestLegacyAttributeUpdates(t *testing.T) {
 func TestSizeOfSets(t *testing.T) {
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
-	suiteDDBPut(t, client, "v", attrs{
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
+	suiteDDBPut(t, client, "vtab", attrs{
 		"id": sAttr("a"), "ss": ssAttr("x", "y"), "ns": nsAttr("1", "2"),
 		"bs": &ddbtypes.AttributeValueMemberBS{Value: [][]byte{[]byte("x"), []byte("y")}},
 	})
@@ -214,20 +214,20 @@ func TestSizeOfSets(t *testing.T) {
 		expression := aws.String("size(" + name + ") = :n")
 
 		scan, err := client.Scan(ctx, &dynamodb.ScanInput{
-			TableName: aws.String("v"), FilterExpression: expression, ExpressionAttributeValues: two,
+			TableName: aws.String("vtab"), FilterExpression: expression, ExpressionAttributeValues: two,
 		})
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, scan.Count, name)
 
 		query, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName: aws.String("v"), KeyConditionExpression: aws.String("id = :id"), FilterExpression: expression,
+			TableName: aws.String("vtab"), KeyConditionExpression: aws.String("id = :id"), FilterExpression: expression,
 			ExpressionAttributeValues: attrs{":id": sAttr("a"), ":n": nAttr("2")},
 		})
 		require.NoError(t, err)
 		assert.EqualValues(t, 1, query.Count, name)
 
 		_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-			TableName: aws.String("v"), Key: attrs{"id": sAttr("a")}, UpdateExpression: aws.String("SET ok = :n"),
+			TableName: aws.String("vtab"), Key: attrs{"id": sAttr("a")}, UpdateExpression: aws.String("SET ok = :n"),
 			ConditionExpression: expression, ExpressionAttributeValues: two,
 		})
 		require.NoError(t, err, name)
@@ -237,9 +237,9 @@ func TestSizeOfSets(t *testing.T) {
 func TestLegacyExpected(t *testing.T) {
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
 	key := attrs{"id": sAttr("a")}
-	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "n": nAttr("2"), "s": sAttr("hello")})
+	suiteDDBPut(t, client, "vtab", attrs{"id": sAttr("a"), "n": nAttr("2"), "s": sAttr("hello")})
 
 	type expected = map[string]ddbtypes.ExpectedAttributeValue
 
@@ -248,7 +248,7 @@ func TestLegacyExpected(t *testing.T) {
 	}
 	update := func(e expected, operator ddbtypes.ConditionalOperator) error {
 		_, err := client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-			TableName: aws.String("v"), Key: key, Expected: e, ConditionalOperator: operator,
+			TableName: aws.String("vtab"), Key: key, Expected: e, ConditionalOperator: operator,
 			AttributeUpdates: map[string]ddbtypes.AttributeValueUpdate{"touched": {Value: nAttr("1")}},
 		})
 
@@ -289,13 +289,13 @@ func TestLegacyExpected(t *testing.T) {
 	failed(t, update(expected{"n": compare("EQ", nAttr("9")), "s": compare("EQ", sAttr("hello"))}, "AND"))
 	require.NoError(t, update(expected{"n": compare("EQ", nAttr("9")), "s": compare("EQ", sAttr("hello"))}, "OR"))
 
-	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("v"), Item: key, Expected: wrong})
+	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{TableName: aws.String("vtab"), Item: key, Expected: wrong})
 	failed(t, err)
 
-	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String("v"), Key: key, Expected: wrong})
+	_, err = client.DeleteItem(ctx, &dynamodb.DeleteItemInput{TableName: aws.String("vtab"), Key: key, Expected: wrong})
 	failed(t, err)
 
-	got := suiteDDBGet(t, client, "v", key)
+	got := suiteDDBGet(t, client, "vtab", key)
 	assert.Equal(t, "2", attrN(t, got.Item, "n"), "failed conditions must not write")
 
 	requireValidation(t, update(expected{"n": {Exists: aws.Bool(true)}}, ""),
@@ -309,9 +309,9 @@ func TestLegacyExpected(t *testing.T) {
 func TestLegacyParameterValidation(t *testing.T) {
 	ctx := context.Background()
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
 	key := attrs{"id": sAttr("a")}
-	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "n": nAttr("2")})
+	suiteDDBPut(t, client, "vtab", attrs{"id": sAttr("a"), "n": nAttr("2")})
 
 	mix := func(legacy, modern string) string {
 		return "Can not use both expression and non-expression parameters in the same request: " +
@@ -338,29 +338,29 @@ func TestLegacyParameterValidation(t *testing.T) {
 		{dynamodb.UpdateItemInput{Expected: expected, UpdateExpression: aws.String("REMOVE n")},
 			mix("Expected", "UpdateExpression")},
 	} {
-		tc.input.TableName, tc.input.Key = aws.String("v"), key
+		tc.input.TableName, tc.input.Key = aws.String("vtab"), key
 
 		_, err := client.UpdateItem(ctx, &tc.input)
 		requireValidation(t, err, tc.want)
 	}
 
 	_, err := client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String("v"), Item: key, Expected: expected, ConditionExpression: aws.String("n = n"),
+		TableName: aws.String("vtab"), Item: key, Expected: expected, ConditionExpression: aws.String("n = n"),
 	})
 	requireValidation(t, err, mix("Expected", "ConditionExpression"))
 
-	got := suiteDDBGet(t, client, "v", key)
+	got := suiteDDBGet(t, client, "vtab", key)
 	assert.Equal(t, "2", attrN(t, got.Item, "n"))
 }
 
 func TestLargeExponentNumbersDoNotExceedItemSize(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
-	suiteDDBCreateTable(t, client, "v", "id", "")
+	suiteDDBCreateTable(t, client, "vtab", "id", "")
 
 	list := make([]ddbtypes.AttributeValue, 3999)
 	for i := range list {
 		list[i] = nAttr(strconv.Itoa(i+1) + "E120")
 	}
 
-	suiteDDBPut(t, client, "v", attrs{"id": sAttr("a"), "l": &ddbtypes.AttributeValueMemberL{Value: list}})
+	suiteDDBPut(t, client, "vtab", attrs{"id": sAttr("a"), "l": &ddbtypes.AttributeValueMemberL{Value: list}})
 }

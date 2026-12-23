@@ -364,6 +364,9 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// CreateTable accepts the table ARN in place of the name; keep only the name.
+	req.TableName = tableNameFromARN(req.TableName)
+
 	if err := validateTableName(req.TableName); err != nil {
 		writeErr(w, err)
 		return
@@ -461,6 +464,21 @@ const (
 )
 
 var tableNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// tableNameFromARN returns the table name of a DynamoDB table ARN
+// (arn:aws:dynamodb:<region>:<account>:table/<name>); any other value comes
+// back unchanged.
+func tableNameFromARN(name string) string {
+	if !strings.HasPrefix(name, "arn:") {
+		return name
+	}
+
+	if i := strings.Index(name, ":table/"); i >= 0 {
+		return name[i+len(":table/"):]
+	}
+
+	return name
+}
 
 // validateTableName rejects a CreateTable name DynamoDB would, with the wording
 // of its ValidationException.

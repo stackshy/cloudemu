@@ -436,7 +436,7 @@ func TestEnforceAuthAssumeRoleTrust(t *testing.T) {
 
 	ddb := dynamodb.NewFromConfig(cfg, func(o *dynamodb.Options) { o.BaseEndpoint = aws.String(endpoint) })
 	_, err = ddb.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName:            aws.String("t1"),
+		TableName:            aws.String("tab1"),
 		AttributeDefinitions: []ddbtypes.AttributeDefinition{{AttributeName: aws.String("pk"), AttributeType: ddbtypes.ScalarAttributeTypeS}},
 		KeySchema:            []ddbtypes.KeySchemaElement{{AttributeName: aws.String("pk"), KeyType: ddbtypes.KeyTypeHash}},
 		BillingMode:          ddbtypes.BillingModePayPerRequest,
