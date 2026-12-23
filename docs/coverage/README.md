@@ -31,7 +31,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `azureai` | - | [AI](./azure/ai.md) | - | - | 92 |
 | `azurefirewall` | - | [Firewall](./azure/firewall.md) | - | - | 12 |
 | `azuresearch` | - | [Search](./azure/search.md) | - | - | 53 |
-| `backup` | [Backup](./aws/backup.md) | - | - | - | 25 |
+| `backup` | [Backup](./aws/backup.md) | - | - | - | 77 |
 | `backupdr` | - | - | [BackupDR](./gcp/backupdr.md) | - | 6 |
 | `bastion` | - | [Bastion](./azure/bastion.md) | - | - | 4 |
 | `batch` | [Batch](./aws/batch.md) | - | - | - | 24 |

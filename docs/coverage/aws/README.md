@@ -14,7 +14,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [AppRunner](./apprunner.md) | `apprunner` | 27 |
 | [AppSync](./appsync.md) | `appsync` | 49 |
 | [Athena](./athena.md) | `athena` | 38 |
-| [Backup](./backup.md) | `backup` | 25 |
+| [Backup](./backup.md) | `backup` | 77 |
 | [Batch](./batch.md) | `batch` | 24 |
 | [Bedrock](./bedrock.md) | `bedrock` | 65 |
 | [BedrockAgent](./bedrockagent.md) | `bedrockagent` | 32 |
