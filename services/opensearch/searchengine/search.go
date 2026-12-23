@@ -319,7 +319,7 @@ func (c *Cluster) collect(found []*index, req *searchRequest) (hits []scored, sh
 		// Still reject a malformed query.
 		empty := &index{schema: &schema{fields: map[string]*field{}, objects: map[string]*object{}}}
 		q := c.newQuery(empty)
-		_, err = q.compile(query, 0)
+		_, err = q.compileQuery(query)
 
 		return nil, shards, err
 	}
@@ -338,7 +338,7 @@ func (c *Cluster) collect(found []*index, req *searchRequest) (hits []scored, sh
 
 		q := c.newQuery(x)
 
-		m, err := q.compile(query, 0)
+		m, err := q.compileQuery(query)
 		if err != nil {
 			return nil, shards, err
 		}

@@ -175,7 +175,7 @@ func (q *queryCompiler) matchQuery(name string, body map[string]any) (matcher, e
 // matchField matches one field against the query text in params.
 func (q *queryCompiler) matchField(name string, params map[string]any, boost float64, phrase bool) (matcher, error) {
 	if name == fieldID {
-		return idMatcher(stringList(params[keyQuery]), boost), nil
+		return q.idMatcher(stringList(params[keyQuery]), boost), nil
 	}
 
 	f, err := q.lookup(name)
@@ -199,8 +199,12 @@ func (q *queryCompiler) matchField(name string, params map[string]any, boost flo
 	case len(terms) > maxClauseCount:
 		return nil, q.x.shardError("failed to create query: maxClauseCount is set to %d", maxClauseCount)
 	case phrase && len(terms) > 1:
+		q.last = clauseShape{leaves: 1}
+
 		return q.phrase(f, terms, boost), nil
 	default:
+		q.last = termsShape(distinct(terms), need, boost)
+
 		return q.scoredTerms(f, terms, boost, need), nil
 	}
 }
@@ -349,6 +353,7 @@ func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher
 	}
 
 	out := make([]matcher, 0, len(fields))
+	leaves := 0
 
 	for _, spec := range fields {
 		name, weight, weighted := strings.Cut(spec, "^")
@@ -367,13 +372,18 @@ func (q *queryCompiler) multiFields(body map[string]any, phrase bool) ([]matcher
 			boost = b
 		}
 
+		q.last = clauseShape{}
+
 		m, err := q.matchField(name, body, boost, phrase)
 		if err != nil {
 			return nil, err
 		}
 
 		out = append(out, m)
+		leaves += q.last.leaves
 	}
+
+	q.last = clauseShape{leaves: leaves}
 
 	return out, nil
 }

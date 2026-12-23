@@ -46,6 +46,8 @@ type Error struct {
 	// Shard marks an error OpenSearch raises on the shards while it runs a
 	// search; it is reported inside a search_phase_execution_exception.
 	Shard bool
+	// shardIndex is the index of a shard error that does not carry it in Meta.
+	shardIndex string
 }
 
 func (e *Error) Error() string { return e.Type + ": " + e.Reason }
@@ -76,9 +78,14 @@ func (e *Error) Body() map[string]any {
 	}
 
 	if e.Shard {
+		index := e.Meta[keyIndex]
+		if e.shardIndex != "" {
+			index = e.shardIndex
+		}
+
 		obj = map[string]any{
 			keyType: typeSearchPhase, keyReason: reasonAllShardsFailed, "phase": "query", "grouped": true,
-			"failed_shards": []any{map[string]any{keyShard: 0, keyIndex: e.Meta[keyIndex], keyReason: obj}},
+			"failed_shards": []any{map[string]any{keyShard: 0, keyIndex: index, keyReason: obj}},
 		}
 	}
 

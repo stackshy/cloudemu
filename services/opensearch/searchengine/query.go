@@ -37,17 +37,29 @@ type queryCompiler struct {
 	now time.Time
 	// scale is the constant factor of the engine version's BM25 scores.
 	scale float64
+
+	// wholeLimit is set when the engine limits the clauses of a whole query.
+	wholeLimit bool
+	// last is the shape of the query compiled last.
+	last clauseShape
+	// overflow is the first clause limit error found; a malformed query is
+	// reported before it.
+	overflow *Error
 }
 
 // newQuery prepares the compilation of a query for one index.
 func (c *Cluster) newQuery(x *index) *queryCompiler {
-	const firstUnscaled = 3
+	const (
+		firstUnscaled   = 3
+		firstWholeLimit = 2
+	)
 
-	q := &queryCompiler{x: x, now: c.clock.Now(), scale: 1}
+	v := ParseVersion(c.profile.EngineVersion)
+	q := &queryCompiler{x: x, now: c.clock.Now(), scale: 1, wholeLimit: !v.Elasticsearch && v.Major >= firstWholeLimit}
 
 	// LegacyBM25Similarity multiplies by (k1 + 1). OpenSearch 3 replaced it
 	// (https://github.com/opensearch-project/OpenSearch/pull/17306).
-	if v := ParseVersion(c.profile.EngineVersion); v.Elasticsearch || v.Major < firstUnscaled {
+	if v.Elasticsearch || v.Major < firstUnscaled {
 		q.scale = bm25K1 + 1
 	}
 
@@ -69,6 +81,8 @@ func constant(boost float64, ok func(d *document) bool) matcher {
 
 // compile compiles a query object.
 func (q *queryCompiler) compile(raw any, depth int) (matcher, error) {
+	q.last = clauseShape{}
+
 	obj, ok := raw.(map[string]any)
 
 	switch {
@@ -166,7 +180,7 @@ func parseBoost(s string) (float64, error) {
 	return b, nil
 }
 
-func (*queryCompiler) matchAll(name string, body map[string]any) (matcher, error) {
+func (q *queryCompiler) matchAll(name string, body map[string]any) (matcher, error) {
 	if err := onlyKeys(name, body, keyBoost); err != nil {
 		return nil, err
 	}
@@ -175,6 +189,8 @@ func (*queryCompiler) matchAll(name string, body map[string]any) (matcher, error
 	if err != nil || name == queryMatchNone {
 		return matchNone, err
 	}
+
+	q.last = clauseShape{leaves: 1}
 
 	return constant(boost, func(*document) bool { return true }), nil
 }
@@ -197,6 +213,8 @@ func (q *queryCompiler) constantScore(body map[string]any, depth int) (matcher, 
 	if err != nil {
 		return nil, err
 	}
+
+	q.last.disjuncts = 0
 
 	return constant(boost, func(d *document) bool {
 		_, ok := inner(d)
@@ -227,10 +245,12 @@ func (q *queryCompiler) boolQuery(body map[string]any, depth int) (matcher, erro
 		err error
 	)
 
+	shape := &boolShape{listed: map[string]int{}}
+
 	for key, dst := range map[string]*[]matcher{
 		keyMust: &b.must, keyFilter: &b.filter, keyShould: &b.should, keyMustNot: &b.mustNot,
 	} {
-		if *dst, err = q.clauses(body[key], depth+1); err != nil {
+		if *dst, err = q.clauses(key, body[key], depth+1, shape); err != nil {
 			return nil, err
 		}
 	}
@@ -242,6 +262,8 @@ func (q *queryCompiler) boolQuery(body map[string]any, depth int) (matcher, erro
 	if raw, ok := body[keyMinMatch]; ok {
 		b.minShould, err = minimumMatch(scalarString(raw), len(b.should))
 	}
+
+	q.finishBool(shape, b.minShould, b.boost)
 
 	return b.matcher(), err
 }
@@ -261,7 +283,8 @@ func (b *boolClauses) matcher() matcher {
 	return b.match
 }
 
-func (q *queryCompiler) clauses(raw any, depth int) ([]matcher, error) {
+// clauses compiles one list of a bool query and adds it to the shape.
+func (q *queryCompiler) clauses(key string, raw any, depth int, shape *boolShape) ([]matcher, error) {
 	if raw == nil {
 		return nil, nil
 	}
@@ -271,11 +294,15 @@ func (q *queryCompiler) clauses(raw any, depth int) ([]matcher, error) {
 		list = []any{raw}
 	}
 
-	if len(list) > maxClauseCount {
+	shape.listed[key] = len(list)
+	shape.total += len(list)
+
+	if shape.total > maxClauseCount {
 		return nil, q.x.shardError("failed to create query: maxClauseCount is set to %d", maxClauseCount)
 	}
 
 	out := make([]matcher, 0, len(list))
+	seen := make(map[string]bool, len(list))
 
 	for _, c := range list {
 		m, err := q.compile(c, depth)
@@ -284,6 +311,12 @@ func (q *queryCompiler) clauses(raw any, depth int) ([]matcher, error) {
 		}
 
 		out = append(out, m)
+
+		if id := compactJSON(c); !seen[id] {
+			seen[id] = true
+
+			shape.add(key, q.last)
+		}
 	}
 
 	return out, nil
@@ -351,7 +384,7 @@ func minimumMatch(s string, n int) (int, error) {
 	return max(count, 0), nil
 }
 
-func (*queryCompiler) ids(body map[string]any) (matcher, error) {
+func (q *queryCompiler) ids(body map[string]any) (matcher, error) {
 	if err := onlyKeys("ids", body, "values", keyBoost); err != nil {
 		return nil, err
 	}
@@ -361,10 +394,12 @@ func (*queryCompiler) ids(body map[string]any) (matcher, error) {
 		return nil, err
 	}
 
-	return idMatcher(stringList(body["values"]), boost), nil
+	return q.idMatcher(stringList(body["values"]), boost), nil
 }
 
-func idMatcher(ids []string, boost float64) matcher {
+func (q *queryCompiler) idMatcher(ids []string, boost float64) matcher {
+	q.last = clauseShape{leaves: 1}
+
 	set := make(map[string]bool, len(ids))
 	for _, id := range ids {
 		set[id] = true
@@ -395,6 +430,12 @@ func (q *queryCompiler) exists(body map[string]any) (matcher, error) {
 	names, err := q.fieldsUnder(name)
 	if err != nil {
 		return nil, err
+	}
+
+	for _, n := range names {
+		if q.x.schema.fields[n] != nil {
+			q.last.leaves++
+		}
 	}
 
 	return constant(boost, func(d *document) bool {
@@ -499,7 +540,7 @@ func (q *queryCompiler) term(body map[string]any) (matcher, error) {
 	}
 
 	if c.field == fieldID {
-		return idMatcher(stringList(c.params[keyValue]), c.boost), nil
+		return q.idMatcher(stringList(c.params[keyValue]), c.boost), nil
 	}
 
 	f, err := q.lookup(c.field)
@@ -512,6 +553,8 @@ func (q *queryCompiler) term(body map[string]any) (matcher, error) {
 
 // exact matches one unanalyzed value.
 func (q *queryCompiler) exact(f *field, v any, boost float64) (matcher, error) {
+	q.last = clauseShape{leaves: 1}
+
 	switch f.kind {
 	case kindText, kindKeyword, kindBoolean:
 		s, err := q.termText(f, v)
@@ -620,7 +663,7 @@ func (q *queryCompiler) terms(body map[string]any) (matcher, error) {
 			return nil, q.x.shardError("failed to create query: The number of terms [%d] used in the Terms Query request has exceeded "+
 				"the allowed maximum of [%d].", len(list), maxTermsCount)
 		case name == fieldID:
-			return idMatcher(stringList(list), boost), nil
+			return q.idMatcher(stringList(list), boost), nil
 		}
 
 		return q.anyOf(name, list, boost)
@@ -636,6 +679,7 @@ func (q *queryCompiler) anyOf(name string, list []any, boost float64) (matcher, 
 		return matchNone, err
 	}
 
+	q.last = clauseShape{leaves: 1}
 	texts := map[string]bool{}
 
 	var ranges []*interval
@@ -713,6 +757,8 @@ func (q *queryCompiler) rangeQuery(body map[string]any) (matcher, error) {
 	if err != nil || f == nil {
 		return matchNone, err
 	}
+
+	q.last = clauseShape{leaves: 1}
 
 	if f.kind == kindText || f.kind == kindKeyword || f.kind == kindBoolean {
 		return textRange(f.name, c), nil
@@ -805,6 +851,7 @@ func (q *queryCompiler) pattern(name string, body map[string]any) (matcher, erro
 			name, f.name, f.kind)
 	}
 
+	q.last = clauseShape{leaves: 1}
 	want := scalarString(c.params[keyValue])
 
 	return anyTerm(f.name, c.boost, func(t string) bool {
