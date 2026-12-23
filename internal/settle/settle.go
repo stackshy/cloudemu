@@ -107,6 +107,8 @@ const (
 
 	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultResourceIndexSettle = 2 * time.Second // Resource Explorer index CREATING/UPDATING->ACTIVE
 )
 
 // Window is a read-time overlay describing a resource still settling into its
