@@ -57,6 +57,10 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
+	if err := gcecompute.ValidateLabelCount(len(req.Labels)); err != nil {
+		return err
+	}
+
 	if err := gcecompute.ValidateHostname(req.Hostname); err != nil {
 		return err
 	}

@@ -15,6 +15,9 @@ const resourceNamePattern = `[a-z]([-a-z0-9]{0,61}[a-z0-9])?`
 // maxHostnameLen is the longest fully qualified hostname an instance accepts.
 const maxHostnameLen = 253
 
+// MaxLabels is the most labels a Compute Engine resource can carry.
+const MaxLabels = 64
+
 var (
 	resourceNameRe = regexp.MustCompile(`^` + resourceNamePattern + `$`)
 
@@ -39,6 +42,16 @@ func ValidateResourceName(name string) error {
 
 	return cerrors.Newf(cerrors.InvalidArgument,
 		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
+}
+
+// ValidateLabelCount rejects a resource with more than MaxLabels labels.
+func ValidateLabelCount(n int) error {
+	if n <= MaxLabels {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field 'resource.labels': %d labels. A resource can have at most %d labels", n, MaxLabels)
 }
 
 // ValidateHostname checks a custom instance hostname: an RFC 1035 fully

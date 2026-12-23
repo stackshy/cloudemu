@@ -582,7 +582,7 @@ func startupScript(md metadataBlock) string {
 // labels, plus the internal keys that round-trip GCP-specific state (name,
 // disks, network tags, metadata, network self-link, launch zone).
 func insertTags(req *instanceRequest, zone string) map[string]string {
-	out := make(map[string]string, len(req.Labels)+internalTagCap)
+	out := make(map[string]string, internalTagCap)
 
 	for k, v := range req.Labels {
 		out[k] = v

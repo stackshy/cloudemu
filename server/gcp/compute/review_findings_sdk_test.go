@@ -255,3 +255,18 @@ func TestGCEManagedGroupFixedVersionCappedAtGroupSize(t *testing.T) {
 		}
 	}
 }
+
+func TestGCEInsertRejectsTooManyLabels(t *testing.T) {
+	ts := reviewServer(t)
+
+	labels := make([]string, 0, 65)
+	for i := range 65 {
+		labels = append(labels, fmt.Sprintf(`"k%d":"v"`, i))
+	}
+
+	body := `{"name":"vm","machineType":"zones/us-central1-a/machineTypes/e2-small","labels":{` + strings.Join(labels, ",") + `}}`
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances", body)
+
+	body = `{"name":"vm","machineType":"zones/us-central1-a/machineTypes/e2-small","labels":{` + strings.Join(labels[:64], ",") + `}}`
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances", body)
+}
