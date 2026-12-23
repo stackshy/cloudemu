@@ -407,10 +407,6 @@ func New(d Drivers) http.Handler {
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
 	providersHandler := providerssrv.New(d.RPRegistration)
-	if d.ResourceDiscovery != nil {
-		providersHandler.SetInventory(namespaceInUse(d.ResourceDiscovery))
-	}
-
 	srv.Register(providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
@@ -1121,6 +1117,9 @@ func New(d Drivers) http.Handler {
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
 		srv.Register(resourcesHandler)
+		// Unregister is refused while the subscription has resources of the
+		// namespace.
+		providersHandler.SetInventory(resourcesHandler.HasNamespace)
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.

@@ -6,7 +6,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/server/azure/providers"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
-	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
 // newRegistrationGate refuses a create, update or action on a resource whose
@@ -50,26 +49,4 @@ func isRegistrationAction(urlPath string) bool {
 	const actionParts = 5
 
 	return len(p) == actionParts && p[2] == segProviders && (p[4] == segRegister || p[4] == segUnregister)
-}
-
-// namespaceInUse reports whether the inventory holds a resource of namespace,
-// read off each resource's ARM id. The emulator serves one estate under the
-// caller's subscription, so the subscription is not compared.
-func namespaceInUse(engine *resourcediscovery.Engine) func(r *http.Request, sub, namespace string) bool {
-	return func(r *http.Request, _, namespace string) bool {
-		all, err := engine.ListAll(r.Context())
-		if err != nil {
-			return false
-		}
-
-		marker := "/providers/" + strings.ToLower(namespace) + "/"
-
-		for i := range all {
-			if strings.Contains(strings.ToLower(all[i].ARN), marker) {
-				return true
-			}
-		}
-
-		return false
-	}
 }

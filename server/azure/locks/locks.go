@@ -204,7 +204,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, scope, 
 		return
 	}
 
-	l, created, err := h.store.Put(scope, name, req.Properties.Level, req.Properties.Notes)
+	l, created, err := h.store.PutChecked(scope, name, req.Properties.Level, req.Properties.Notes)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return

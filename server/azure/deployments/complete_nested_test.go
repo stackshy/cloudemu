@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
 )
 
@@ -105,6 +106,86 @@ func TestWhatIfCompleteReportsNestedResources(t *testing.T) {
 	for _, c := range res.Properties.Changes {
 		if strings.Contains(strings.ToLower(*c.ResourceID), "/microsoft.resources/deployments/") {
 			t.Errorf("nested deployment reported as a change: %s %s", *c.ResourceID, *c.ChangeType)
+		}
+	}
+}
+
+// loopVNetTemplate deploys "count" vnets from a copy loop inside a nested
+// deployment.
+const loopVNetTemplate = `{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "parameters": {"count": {"type": "int"}},
+  "resources": [
+    {"type": "Microsoft.Resources/deployments", "apiVersion": "2022-09-01", "name": "loopdep",
+     "properties": {"mode": "Incremental", "expressionEvaluationOptions": {"scope": "inner"},
+       "parameters": {"count": {"value": "[parameters('count')]"}},
+       "template": {
+         "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+         "contentVersion": "1.0.0.0",
+         "parameters": {"count": {"type": "int"}},
+         "resources": [{"type": "Microsoft.Network/virtualNetworks", "apiVersion": "2023-04-01",
+           "name": "[concat('vnc-', copyIndex())]", "location": "eastus",
+           "copy": {"name": "vnets", "count": "[parameters('count')]"},
+           "properties": {"addressSpace": {"addressPrefixes": ["10.8.0.0/16"]}}}]}}}
+  ]
+}`
+
+func TestCompleteModeDeletesResourceDroppedFromNestedLoop(t *testing.T) {
+	e := newEnv(t)
+
+	if _, err := e.deploy(t, "two", complete(loopVNetTemplate, map[string]any{"count": 2})); err != nil {
+		t.Fatal(err)
+	}
+
+	if !e.vnetExists(t, "vnc-1") {
+		t.Fatal("the copy loop did not create vnc-1")
+	}
+
+	one := map[string]any{"count": 1}
+
+	preview, err := e.whatIf(t, complete(loopVNetTemplate, one))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	byName := changesByName(preview)
+	if c := byName["vnc-1"]; c == nil || *c.ChangeType != armresources.ChangeTypeDelete {
+		t.Fatalf("what-if for vnc-1 = %+v, want Delete", c)
+	}
+
+	if c := byName["vnc-0"]; c == nil || *c.ChangeType != armresources.ChangeTypeNoChange {
+		t.Fatalf("what-if for vnc-0 = %+v, want NoChange", c)
+	}
+
+	if _, err = e.deploy(t, "one", complete(loopVNetTemplate, one)); err != nil {
+		t.Fatal(err)
+	}
+
+	if e.vnetExists(t, "vnc-1") || !e.vnetExists(t, "vnc-0") {
+		t.Fatal("Complete mode must delete vnc-1, dropped from the loop, and keep vnc-0")
+	}
+}
+
+func TestDeploymentModeIsCaseInsensitive(t *testing.T) {
+	e := newEnv(t)
+
+	for name, mode := range map[string]string{"lower": "incremental", "mixed": "inCREmental", "complete": "complete"} {
+		p := incremental(keptVNetTemplate, nil)
+		p.Mode = to.Ptr(armresources.DeploymentMode(mode))
+
+		res, err := e.deploy(t, name, p)
+		if err != nil {
+			t.Fatalf("mode %q: %v", mode, err)
+		}
+
+		want := armresources.DeploymentModeIncremental
+		if strings.EqualFold(mode, "complete") {
+			want = armresources.DeploymentModeComplete
+		}
+
+		if res.Properties.Mode == nil || *res.Properties.Mode != want {
+			t.Errorf("mode %q stored as %v, want %s", mode, res.Properties.Mode, want)
 		}
 	}
 }

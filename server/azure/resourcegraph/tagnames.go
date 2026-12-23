@@ -165,3 +165,25 @@ func renderTagDetails(sub string, tally tagTallies) []tagDetails {
 
 	return out
 }
+
+// HasNamespace reports whether subscription sub has a resource of the provider
+// namespace. It uses the listings' ownership rule: a resource whose id names
+// another subscription does not count, while the estate's own resources (the
+// Azure provider keeps every resource under its one subscription id) count for
+// any caller subscription.
+func (h *ResourcesHandler) HasNamespace(r *http.Request, sub, namespace string) bool {
+	all, err := h.engine.ListAll(r.Context())
+	if err != nil {
+		return false
+	}
+
+	marker := "/providers/" + strings.ToLower(namespace) + "/"
+
+	for i := range all {
+		if h.countsIn(&all[i], sub) && strings.Contains(strings.ToLower(all[i].ARN), marker) {
+			return true
+		}
+	}
+
+	return false
+}

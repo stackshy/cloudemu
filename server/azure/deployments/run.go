@@ -141,15 +141,20 @@ func checkRequest(props *requestProperties, subscriptionScope bool) *apiError {
 			"templateLink and parametersLink are not supported: cloudemu cannot fetch a remote template. Send the template inline.")
 	}
 
-	switch props.Mode {
-	case modeIncremental:
-	case modeComplete:
+	// ARM takes the mode enum in any case (az's network commands send
+	// "incremental"); it is stored in the enum's casing.
+	switch {
+	case strings.EqualFold(props.Mode, modeIncremental):
+		props.Mode = modeIncremental
+	case strings.EqualFold(props.Mode, modeComplete):
+		props.Mode = modeComplete
+
 		if subscriptionScope {
 			return newAPIError(http.StatusBadRequest, codeInvalidContent,
 				"The deployment mode 'Complete' is not supported for subscription level deployments. "+
 					"Only resource group deployments support the 'Complete' mode.")
 		}
-	case "":
+	case props.Mode == "":
 		return newAPIError(http.StatusBadRequest, codeInvalidContent,
 			"The request content was invalid and could not be deserialized: 'Required property 'mode' not found in JSON.'.")
 	default:

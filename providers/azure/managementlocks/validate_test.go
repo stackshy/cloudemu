@@ -49,9 +49,7 @@ func TestAtScopeIncludesAncestors(t *testing.T) {
 		{Scope: "/subscriptions/s/resourceGroups/rg/providers/A.B/c/d", Name: "child", Level: LevelCanNotDelete},
 		{Scope: "/subscriptions/s10", Name: "other", Level: LevelCanNotDelete},
 	} {
-		if _, _, err := m.Put(l.Scope, l.Name, l.Level, ""); err != nil {
-			t.Fatal(err)
-		}
+		m.Put(l.Scope, l.Name, l.Level, "")
 	}
 
 	got := m.AtScope("/subscriptions/s/resourceGroups/rg")
@@ -60,14 +58,14 @@ func TestAtScopeIncludesAncestors(t *testing.T) {
 	}
 }
 
-func TestPutRejectsInvalidLocks(t *testing.T) {
+func TestPutCheckedRejectsInvalidLocks(t *testing.T) {
 	m := New()
 
-	if _, _, err := m.Put("/subscriptions/s", "l", "NotSpecified", ""); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.PutChecked("/subscriptions/s", "l", "NotSpecified", ""); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("Put with NotSpecified err = %v, want InvalidArgument", err)
 	}
 
-	if _, _, err := m.Put("/subscriptions/s", "a/b", LevelReadOnly, ""); !cerrors.IsInvalidArgument(err) {
+	if _, _, err := m.PutChecked("/subscriptions/s", "a/b", LevelReadOnly, ""); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("Put with a bad name err = %v, want InvalidArgument", err)
 	}
 
@@ -75,7 +73,7 @@ func TestPutRejectsInvalidLocks(t *testing.T) {
 		t.Fatal("a refused lock was stored")
 	}
 
-	l, _, err := m.Put("/subscriptions/s", "l", "readonly", "")
+	l, _, err := m.PutChecked("/subscriptions/s", "l", "readonly", "")
 	if err != nil || l.Level != LevelReadOnly {
 		t.Fatalf("Put = %+v, %v, want the enum casing", l, err)
 	}

@@ -79,7 +79,10 @@ func (h *Handler) declaredIDs(tree []planned) map[string]bool {
 	for _, t := range tree {
 		ids[strings.ToLower(t.res.ID)] = true
 
-		if strings.EqualFold(t.res.Type, deploymentType) {
+		// A nested deployment that expanded is covered by its plan; only one
+		// that could not be expanded falls back to what it last created, so
+		// what-if still reports a resource dropped from a nested template.
+		if strings.EqualFold(t.res.Type, deploymentType) && !t.expanded {
 			h.addRecordedOutputs(t.res.Subscription, t.res.ResourceGroup, t.res.Name, ids, 0)
 		}
 	}
