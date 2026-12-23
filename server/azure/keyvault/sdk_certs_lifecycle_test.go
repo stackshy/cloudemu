@@ -477,3 +477,84 @@ func TestSecretPatchWithoutVersion(t *testing.T) {
 		t.Fatalf("tags after update = %v (%v)", got.Tags, err)
 	}
 }
+
+// TestSecretValueOnlyOnGetAndSet checks that only GetSecret and SetSecret
+// return the value. Update, delete, recover and restore responses carry
+// attributes only, which matters most for a certificate's secret: its value
+// is the private key.
+func TestSecretValueOnlyOnGetAndSet(t *testing.T) {
+	env := newCertEnv(t)
+	ctx := context.Background()
+	secrets := env.secrets(t, "default")
+
+	createCert(t, env.certs(t, "default"), "leak", "application/x-pkcs12")
+
+	upd, err := secrets.UpdateSecretProperties(ctx, "leak", "", azsecrets.UpdateSecretPropertiesParameters{
+		Tags: map[string]*string{"a": to.Ptr("b")},
+	}, nil)
+	if err != nil || upd.Value != nil {
+		t.Fatalf("UpdateSecretProperties value = %v (%v), want none", upd.Value, err)
+	}
+
+	set, err := secrets.SetSecret(ctx, "plain", azsecrets.SetSecretParameters{Value: to.Ptr("v")}, nil)
+	if err != nil || set.Value == nil || *set.Value != "v" {
+		t.Fatalf("SetSecret value = %v (%v)", set.Value, err)
+	}
+
+	backup, err := secrets.BackupSecret(ctx, "plain", nil)
+	if err != nil {
+		t.Fatalf("BackupSecret: %v", err)
+	}
+
+	del, err := secrets.DeleteSecret(ctx, "plain", nil)
+	if err != nil || del.Value != nil {
+		t.Fatalf("DeleteSecret value = %v (%v), want none", del.Value, err)
+	}
+
+	gotDel, err := secrets.GetDeletedSecret(ctx, "plain", nil)
+	if err != nil || gotDel.Value != nil {
+		t.Fatalf("GetDeletedSecret value = %v (%v), want none", gotDel.Value, err)
+	}
+
+	rec, err := secrets.RecoverDeletedSecret(ctx, "plain", nil)
+	if err != nil || rec.Value != nil {
+		t.Fatalf("RecoverDeletedSecret value = %v (%v), want none", rec.Value, err)
+	}
+
+	restored, err := env.secrets(t, "vault2").RestoreSecret(ctx, azsecrets.RestoreSecretParameters{SecretBackup: backup.Value}, nil)
+	if err != nil || restored.Value != nil {
+		t.Fatalf("RestoreSecret value = %v (%v), want none", restored.Value, err)
+	}
+
+	// The certificate bundle never carries key material.
+	_, _, raw := certRoundTrip(t, env.ts.Client(), http.MethodGet, env.ts.URL+"/default/certificates/leak?api-version=7.4", "")
+	if strings.Contains(string(raw), `"value"`) || strings.Contains(string(raw), "PRIVATE") {
+		t.Fatalf("certificate bundle leaks the secret: %s", raw)
+	}
+}
+
+func TestSDKCancelCompletedCertificateOperation(t *testing.T) {
+	env := newCertEnv(t)
+	ctx := context.Background()
+	certs := env.certs(t, "default")
+
+	createCert(t, certs, "op", "application/x-pkcs12")
+
+	op, err := certs.UpdateCertificateOperation(ctx, "op", azcertificates.UpdateCertificateOperationParameter{
+		CancellationRequested: to.Ptr(true),
+	}, nil)
+	if err != nil {
+		t.Fatalf("UpdateCertificateOperation: %v", err)
+	}
+
+	if op.Status == nil || *op.Status != "completed" || op.CancellationRequested == nil || !*op.CancellationRequested {
+		t.Fatalf("operation = status %v cancel %v", op.Status, op.CancellationRequested)
+	}
+
+	_, err = certs.UpdateCertificateOperation(ctx, "missing", azcertificates.UpdateCertificateOperationParameter{
+		CancellationRequested: to.Ptr(true),
+	}, nil)
+	if statusCodeOf(err) != http.StatusNotFound {
+		t.Fatalf("cancel on a missing certificate: %v, want 404", err)
+	}
+}

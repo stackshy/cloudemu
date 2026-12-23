@@ -306,4 +306,11 @@ func TestSDKDeletedManagedHSMs(t *testing.T) {
 	if statusCodeOf(err) != http.StatusNotFound {
 		t.Fatalf("GetDeleted(nohsm) = %v, want 404", err)
 	}
+
+	// There is no location-level list in the API.
+	status, _, _ := certRoundTrip(t, ts.Client(), http.MethodGet, ts.URL+"/subscriptions/"+delSub+
+		"/providers/Microsoft.KeyVault/locations/"+delLocation+"/deletedManagedHSMs?api-version=2023-07-01", "")
+	if status != http.StatusNotFound {
+		t.Fatalf("location-level deletedManagedHSMs list = %d, want 404", status)
+	}
 }

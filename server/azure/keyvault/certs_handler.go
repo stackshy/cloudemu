@@ -19,6 +19,7 @@
 //	GET    /certificates/{name}/versions          : list versions
 //	GET    /certificates/{name}/policy            : get certificate policy
 //	GET    /certificates/{name}/pending           : get (completed) create operation
+//	PATCH  /certificates/{name}/pending           : request cancellation (the operation is already complete)
 //	GET    /certificates                          : list certificates
 //	PUT    /certificates/issuers/{name}           : set issuer (also GET, PATCH, DELETE); GET /certificates/issuers lists
 //	PUT    /certificates/contacts                 : set contacts (also GET, DELETE)
@@ -177,7 +178,9 @@ func (h *CertsHandler) routeReservedCertSub(w http.ResponseWriter, r *http.Reque
 	case sub == policySeg && r.Method == http.MethodPatch:
 		h.updateCertificatePolicy(w, r, name)
 	case sub == pendingSeg && r.Method == http.MethodGet:
-		h.getCertificateOperation(w, r, name)
+		h.getCertificateOperation(w, r, name, false)
+	case sub == pendingSeg && r.Method == http.MethodPatch:
+		h.updateCertificateOperation(w, r, name)
 	default:
 		return false
 	}

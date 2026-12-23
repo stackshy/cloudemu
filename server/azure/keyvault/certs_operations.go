@@ -130,8 +130,9 @@ func (h *CertsHandler) getCertificatePolicy(w http.ResponseWriter, r *http.Reque
 }
 
 // getCertificateOperation reports the create operation for name as completed,
-// since self-signed issuance is synchronous.
-func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
+// since self-signed issuance is synchronous. cancel echoes a cancellation
+// request, which has nothing left to stop.
+func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Request, name string, cancel bool) {
 	cert, err := h.kv.GetCertificate(r.Context(), vaultFromRequest(r), name, "")
 	if err != nil {
 		writeCertErr(w, err)
@@ -139,12 +140,33 @@ func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Re
 	}
 
 	writeJSON(w, certOperationJSON{
-		ID:            certID(r, name, pendingSeg),
-		Issuer:        defaultIssuer,
-		Status:        "completed",
-		StatusDetails: "self-signed certificate issued",
-		Target:        certID(r, cert.Name, cert.Version),
+		ID:                    certID(r, name, pendingSeg),
+		Issuer:                defaultIssuer,
+		CancellationRequested: cancel,
+		Status:                "completed",
+		StatusDetails:         "self-signed certificate issued",
+		Target:                certID(r, cert.Name, cert.Version),
 	})
+}
+
+// updateCertificateOperation handles PATCH /certificates/{name}/pending
+// (UpdateCertificateOperation). Issuance has already completed, so the
+// operation stays completed and only records the cancellation request.
+func (h *CertsHandler) updateCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
+	var req struct {
+		CancellationRequested *bool `json:"cancellation_requested"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.CancellationRequested == nil {
+		writeErr(w, http.StatusBadRequest, "BadParameter", "cancellation_requested is required")
+		return
+	}
+
+	h.getCertificateOperation(w, r, name, *req.CancellationRequested)
 }
 
 func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) {
