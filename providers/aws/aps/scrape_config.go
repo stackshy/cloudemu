@@ -13,9 +13,11 @@ import (
 
 // Restrictions of an APS managed collector on its scrape configuration.
 const (
-	minScrapeInterval  = 30 * time.Second
-	kubernetesAPIHost  = "kubernetes.default.svc"
-	serviceAccountFile = "/var/run/secrets/kubernetes.io/serviceaccount/token"
+	minScrapeInterval = 30 * time.Second
+	// defaultScrapeInterval is what Prometheus uses when no interval is set.
+	defaultScrapeInterval = time.Minute
+	kubernetesAPIHost     = "kubernetes.default.svc"
+	serviceAccountFile    = "/var/run/secrets/kubernetes.io/serviceaccount/token"
 
 	// exporterJobOpenSearch and exporterJobKafka are the job names a scrape
 	// configuration must contain when the scraper runs that managed exporter.
@@ -80,11 +82,12 @@ func checkScrapeConfiguration(blob string, source driver.ScraperSource, exporter
 	}
 
 	var file scrapeConfigFile
-	if err := decodeStrictYAML(raw, &file); err != nil {
+	if err = decodeStrictYAML(raw, &file); err != nil {
 		return invalidScrapeConfig("%v", err)
 	}
 
-	if err := checkScrapeTiming("global", file.Global.ScrapeInterval, file.Global.ScrapeTimeout); err != nil {
+	interval, err := checkScrapeTiming("global", file.Global.ScrapeInterval, file.Global.ScrapeTimeout, defaultScrapeInterval)
+	if err != nil {
 		return err
 	}
 
@@ -103,7 +106,7 @@ func checkScrapeConfiguration(blob string, source driver.ScraperSource, exporter
 
 		jobs[job.JobName] = true
 
-		if err := job.check(source.EKS != nil); err != nil {
+		if err := job.check(source.EKS != nil, interval); err != nil {
 			return err
 		}
 	}
@@ -127,31 +130,37 @@ func checkExporterJobs(jobs map[string]bool, exporters []driver.ScraperExporter)
 	return nil
 }
 
-// checkScrapeTiming checks an interval and timeout that may each be unset.
-func checkScrapeTiming(where, interval, timeout string) error {
+// checkScrapeTiming checks an interval and timeout that may each be unset, and
+// returns the interval in effect: its own, or else the inherited one.
+func checkScrapeTiming(where, interval, timeout string, inherited time.Duration) (time.Duration, error) {
 	every, ok := parsePromDuration(interval)
 	if interval != "" && !ok {
-		return invalidScrapeConfig("%s: not a valid duration string: %q", where, interval)
+		return 0, invalidScrapeConfig("%s: not a valid duration string: %q", where, interval)
 	}
 
 	if interval != "" && every < minScrapeInterval {
-		return invalidScrapeConfig("%s: scrape_interval must be at least %s", where, minScrapeInterval)
+		return 0, invalidScrapeConfig("%s: scrape_interval must be at least %s", where, minScrapeInterval)
+	}
+
+	if interval == "" {
+		every = inherited
 	}
 
 	limit, ok := parsePromDuration(timeout)
 	if timeout != "" && !ok {
-		return invalidScrapeConfig("%s: not a valid duration string: %q", where, timeout)
+		return 0, invalidScrapeConfig("%s: not a valid duration string: %q", where, timeout)
 	}
 
-	if interval != "" && limit > every {
-		return invalidScrapeConfig("%s: scrape timeout greater than scrape interval", where)
+	if limit > every {
+		return 0, invalidScrapeConfig("%s: scrape timeout greater than scrape interval", where)
 	}
 
-	return nil
+	return every, nil
 }
 
-func (j *scrapeJob) check(eks bool) error {
-	if err := checkScrapeTiming("job "+j.JobName, j.ScrapeInterval, j.ScrapeTimeout); err != nil {
+// check validates a job; interval is the one it inherits from the global section.
+func (j *scrapeJob) check(eks bool, interval time.Duration) error {
+	if _, err := checkScrapeTiming("job "+j.JobName, j.ScrapeInterval, j.ScrapeTimeout, interval); err != nil {
 		return err
 	}
 
