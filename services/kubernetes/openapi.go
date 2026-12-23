@@ -8,6 +8,9 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// openAPITitle is the info.title of the OpenAPI documents.
+const openAPITitle = "cloudemu-kubernetes"
+
 // serveOpenAPI answers the OpenAPI discovery endpoints (v2 and v3).
 //
 // kubectl (>=1.24) validates `apply`/`create` payloads against the server's
@@ -29,7 +32,7 @@ import (
 // /openapi/... path the v3 serverRelativeURL follow-ups use.
 //
 // Returns false when the path is not an OpenAPI request.
-func serveOpenAPI(w http.ResponseWriter, r *http.Request) bool {
+func serveOpenAPI(w http.ResponseWriter, r *http.Request, version string) bool {
 	if r.Method != http.MethodGet {
 		return false
 	}
@@ -54,7 +57,7 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request) bool {
 
 		return true
 	case path == "/openapi/v2":
-		serveOpenAPIV2(w, r)
+		serveOpenAPIV2(w, r, version)
 
 		return true
 	}
@@ -72,11 +75,11 @@ func serveOpenAPI(w http.ResponseWriter, r *http.Request) bool {
 // header) rejects the '@', failing the whole download. The consumer reads the
 // body as raw bytes and proto-unmarshals it, so the octet-stream type is
 // harmless and keeps the parser happy.
-func serveOpenAPIV2(w http.ResponseWriter, r *http.Request) {
+func serveOpenAPIV2(w http.ResponseWriter, r *http.Request, version string) {
 	if strings.Contains(r.Header.Get("Accept"), "protobuf") {
 		doc := &openapiv2.Document{
 			Swagger:     "2.0",
-			Info:        &openapiv2.Info{Title: "cloudemu-kubernetes", Version: "v1.29.0-cloudemu"},
+			Info:        &openapiv2.Info{Title: openAPITitle, Version: version},
 			Paths:       &openapiv2.Paths{},
 			Definitions: &openapiv2.Definitions{},
 		}
@@ -97,12 +100,20 @@ func serveOpenAPIV2(w http.ResponseWriter, r *http.Request) {
 
 	// helm and older tooling probe v2 as JSON; a minimal but valid Swagger 2.0
 	// envelope with no definitions means "nothing to contradict".
-	writeJSON(w, http.StatusOK, map[string]any{
-		"swagger":     "2.0",
-		"info":        map[string]any{"title": "cloudemu-kubernetes", "version": "v1.29.0-cloudemu"},
-		"paths":       map[string]any{},
-		"definitions": map[string]any{},
+	writeJSON(w, http.StatusOK, swaggerEnvelope{
+		Swagger:     "2.0",
+		Info:        &openapiv2.Info{Title: openAPITitle, Version: version},
+		Paths:       map[string]any{},
+		Definitions: map[string]any{},
 	})
+}
+
+// swaggerEnvelope is the minimal Swagger 2.0 document served as JSON.
+type swaggerEnvelope struct {
+	Swagger     string          `json:"swagger"`
+	Info        *openapiv2.Info `json:"info"`
+	Paths       map[string]any  `json:"paths"`
+	Definitions map[string]any  `json:"definitions"`
 }
 
 // openAPIV3Root lists a relative document URL per served group-version. kubectl
@@ -147,7 +158,7 @@ func openAPIV3Doc(gvPath string) map[string]any {
 
 	return map[string]any{
 		"openapi":    "3.0.0",
-		"info":       map[string]any{"title": "cloudemu-kubernetes", "version": "v1.29.0-cloudemu"},
+		"info":       map[string]any{"title": openAPITitle, "version": version},
 		"paths":      map[string]any{},
 		"components": map[string]any{"schemas": schemas},
 	}
