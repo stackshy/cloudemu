@@ -172,7 +172,7 @@ func (h *Handler) resolveIPAddress(ctx context.Context, rp gcprest.ResourcePath,
 		return "", cerrors.Newf(cerrors.InvalidArgument, "Invalid value for field 'resource.IPAddress': '%s'. Invalid IP address.", ref)
 	}
 
-	store, ok := h.net.(netdriver.GCPAddressStore)
+	store, ok := netdriver.NetworkingAs[netdriver.GCPAddressStore](h.net)
 	if !ok {
 		return ref, nil
 	}
@@ -268,7 +268,7 @@ func (h *Handler) heldIPs(ctx context.Context, project, region, name string) map
 // addReservedAddressIPs marks IPs of INTERNAL addresses reserved in the
 // subnetwork, which an ephemeral allocation must not take.
 func (h *Handler) addReservedAddressIPs(ctx context.Context, project, region, name string, used map[string]bool) {
-	store, ok := h.net.(netdriver.GCPAddressStore)
+	store, ok := netdriver.NetworkingAs[netdriver.GCPAddressStore](h.net)
 	if !ok {
 		return
 	}

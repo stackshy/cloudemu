@@ -2,7 +2,6 @@ package vpc
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"sort"
 
@@ -159,15 +158,8 @@ func (h *Handler) subnetUser(ctx context.Context, host, project, name, region st
 		return inst, err
 	}
 
-	for _, raw := range h.addresses.list(ctx, project, region) {
-		var a struct {
-			Name       string `json:"name"`
-			Subnetwork string `json:"subnetwork"`
-		}
-
-		if json.Unmarshal(raw, &a) == nil && a.Subnetwork != "" && subnetRefMatches(a.Subnetwork, name, region) {
-			return gcprest.SelfLink(host, project, gcprest.ScopeRegions, region, resourceAddresses, a.Name), nil
-		}
+	for _, a := range h.subnetAddresses(ctx, project, name, region) {
+		return gcprest.SelfLink(host, a.project, gcprest.ScopeRegions, region, resourceAddresses, a.Name), nil
 	}
 
 	return "", nil

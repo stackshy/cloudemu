@@ -14916,6 +14916,82 @@
         ]
       },
       {
+        "name": "GCPNetResourceStore",
+        "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
+        "operations": [
+          {
+            "name": "AddGCPPolicyAssociation"
+          },
+          {
+            "name": "AddGCPPolicyRule"
+          },
+          {
+            "name": "CloneGCPPolicyRules"
+          },
+          {
+            "name": "CreateGCPNetResource",
+            "doc": "CreateGCPNetResource validates body, fills the server-assigned fields and"
+          },
+          {
+            "name": "DeleteGCPNetResource",
+            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+          },
+          {
+            "name": "GCPEffectivePolicies",
+            "doc": "GCPEffectivePolicies returns the network firewall policies that apply to"
+          },
+          {
+            "name": "GCPNetworkUser",
+            "doc": "GCPNetworkUser returns the path of the first VPN gateway, packet"
+          },
+          {
+            "name": "GCPVPNGatewayStatus",
+            "doc": "GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by"
+          },
+          {
+            "name": "GetGCPNetResource"
+          },
+          {
+            "name": "GetGCPPolicyAssociation"
+          },
+          {
+            "name": "GetGCPPolicyRule"
+          },
+          {
+            "name": "ListGCPNetResources",
+            "doc": "ListGCPNetResources returns a collection ordered by scope then name. An"
+          },
+          {
+            "name": "ListGCPPolicyAssociations",
+            "doc": "ListGCPPolicyAssociations returns the associations of the organization"
+          },
+          {
+            "name": "MoveGCPFirewallPolicy",
+            "doc": "MoveGCPFirewallPolicy gives an organization firewall policy a new parent."
+          },
+          {
+            "name": "PatchGCPNetResource",
+            "doc": "PatchGCPNetResource merges patch into the resource. A stale fingerprint"
+          },
+          {
+            "name": "PatchGCPPolicyRule"
+          },
+          {
+            "name": "PutGCPNetResource",
+            "doc": "PutGCPNetResource stores body as given, replacing any resource under key."
+          },
+          {
+            "name": "RemoveGCPPolicyAssociation"
+          },
+          {
+            "name": "RemoveGCPPolicyRule"
+          },
+          {
+            "name": "SetGCPNetResourceLabels"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
@@ -15284,6 +15360,15 @@
           },
           {
             "name": "UpdateResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "NetworkingUnwrapper",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "operations": [
+          {
+            "name": "UnwrapNetworking"
           }
         ]
       },
