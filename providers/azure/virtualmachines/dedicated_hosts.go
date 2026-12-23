@@ -47,6 +47,19 @@ func allRunes(s string, ok func(rune) bool) bool {
 	return !strings.ContainsFunc(s, func(r rune) bool { return !ok(r) })
 }
 
+// sameZones compares two zone lists as sets: ARM does not care about order.
+func sameZones(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	x, y := slices.Clone(a), slices.Clone(b)
+	slices.Sort(x)
+	slices.Sort(y)
+
+	return slices.Equal(x, y)
+}
+
 // childKey keys a child resource by its parent's scope and its own name.
 func childKey(subscription, resourceGroup, parent, name string) string {
 	return scopedKey(subscription, resourceGroup, parent+"/"+name)
@@ -93,14 +106,21 @@ func (m *Mock) PutDedicatedHostGroup(
 			group.PlatformFaultDomainCount, minHostGroupFaultDomains, maxHostGroupFaultDomains)
 	}
 
+	if len(group.Zones) > 1 {
+		return nil, cerrors.New(cerrors.InvalidArgument, "A dedicated host group supports only a single availability zone.")
+	}
+
 	key := scopedKey(group.Subscription, group.ResourceGroup, group.Name)
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
 
 	if cur, ok := m.hostGroups.Get(key); ok {
 		if cur.PlatformFaultDomainCount != group.PlatformFaultDomainCount {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, errPropertyChangeNotAllowed, propPlatformFaultDomainCount)
 		}
 
-		if !slices.Equal(cur.Zones, group.Zones) {
+		if !sameZones(cur.Zones, group.Zones) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, errPropertyChangeNotAllowed, propZones)
 		}
 	}
@@ -141,6 +161,10 @@ func (m *Mock) ListDedicatedHostGroups(
 // DeleteDedicatedHostGroup removes an empty host group.
 func (m *Mock) DeleteDedicatedHostGroup(_ context.Context, subscription, resourceGroup, name string) error {
 	key := scopedKey(subscription, resourceGroup, name)
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if _, ok := m.hostGroups.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "host group %q not found", name)
 	}
@@ -169,6 +193,9 @@ func (m *Mock) hostsOf(subscription, resourceGroup, group string) []driver.Azure
 //
 //nolint:gocritic // host mirrors the interface's by-value request payload.
 func (m *Mock) PutDedicatedHost(_ context.Context, host driver.AzureDedicatedHost) (*driver.AzureDedicatedHost, error) {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	group, ok := m.hostGroups.Get(scopedKey(host.Subscription, host.ResourceGroup, host.HostGroup))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound,
@@ -188,12 +215,10 @@ func (m *Mock) PutDedicatedHost(_ context.Context, host driver.AzureDedicatedHos
 			return nil, err
 		}
 
-		host.HostID, host.TimeCreated = cur.HostID, cur.TimeCreated
+		host.HostID, host.TimeCreated, host.ProvisioningTime = cur.HostID, cur.TimeCreated, cur.ProvisioningTime
 	} else {
-		host.HostID, host.TimeCreated = idgen.UUID(), now
+		host.HostID, host.TimeCreated, host.ProvisioningTime = idgen.UUID(), now, now
 	}
-
-	host.ProvisioningTime = now
 
 	stored := cloneHost(&host)
 	m.dedicatedHosts.Set(key, &stored)
@@ -279,6 +304,9 @@ func (m *Mock) ListDedicatedHosts(
 
 // DeleteDedicatedHost removes a host.
 func (m *Mock) DeleteDedicatedHost(_ context.Context, subscription, resourceGroup, group, name string) error {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if !m.dedicatedHosts.Delete(childKey(subscription, resourceGroup, group, name)) {
 		return cerrors.Newf(cerrors.NotFound, "dedicated host %q not found", name)
 	}

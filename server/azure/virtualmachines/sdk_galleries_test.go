@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
@@ -360,4 +361,38 @@ func TestHostsReservationsGalleriesInventoryAndCascade(t *testing.T) {
 
 	_, err = crgs.Get(ctx, "rg-1", "crg-1", nil)
 	wantARMError(t, err, http.StatusNotFound, "ResourceNotFound")
+}
+
+// TestSDKGalleryNamesAndSourceIDs checks image definition name rules and that
+// a version's source id resolves case-insensitively within its subscription.
+func TestSDKGalleryNamesAndSourceIDs(t *testing.T) {
+	ts, _ := newPlacementServer(t)
+	ctx := context.Background()
+	c := newGalleryClients(t, ts)
+
+	if _, err := c.putGallery(ctx, "gal_1"); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := c.putImage(ctx, "gal_1", "-bad", "sku-0")
+	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
+
+	if _, err = c.putImage(ctx, "gal_1", "img-1", "sku-1"); err != nil {
+		t.Fatal(err)
+	}
+
+	snapID := c.seedSnapshot(ctx, t)
+
+	otherSub := strings.Replace(snapID, "/subscriptions/"+ppgSub+"/", "/subscriptions/other-sub/", 1)
+	_, err = c.putVersion(ctx, "1.0.0", otherSub)
+	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
+
+	v, err := c.putVersion(ctx, "1.0.0", strings.ToUpper(snapID))
+	if err != nil {
+		t.Fatalf("upper-cased source id: %v", err)
+	}
+
+	if got := *v.Properties.StorageProfile.OSDiskImage.SizeInGB; got != 16 {
+		t.Fatalf("sizeInGB = %d, want 16", got)
+	}
 }

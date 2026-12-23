@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -222,13 +223,17 @@ type Mock struct {
 	galleries            *memstore.Store[*driver.AzureGallery]
 	galleryImages        *memstore.Store[*driver.AzureGalleryImage]
 	galleryImageVersions *memstore.Store[*driver.AzureGalleryImageVersion]
-	sm                   *statemachine.Machine
-	opts                 *config.Options
-	ipCounter            atomic.Int64
-	volCounter           atomic.Int64
-	snapCounter          atomic.Int64
-	imgCounter           atomic.Int64
-	monitoring           mondriver.Monitoring
+	// treeMu makes each parent/child check and its write one step for host
+	// groups, reservation groups and galleries, so a child create cannot land
+	// in a parent that a concurrent delete has just found empty.
+	treeMu      sync.Mutex
+	sm          *statemachine.Machine
+	opts        *config.Options
+	ipCounter   atomic.Int64
+	volCounter  atomic.Int64
+	snapCounter atomic.Int64
+	imgCounter  atomic.Int64
+	monitoring  mondriver.Monitoring
 	// nicAttacher keeps a network interface's virtualMachine back-reference in
 	// sync with the VM lifecycle (attach on create, detach on terminate). nil
 	// until wired by the provider factory, in which case NIC attachment is

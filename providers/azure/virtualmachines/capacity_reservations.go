@@ -43,7 +43,10 @@ func (m *Mock) PutCapacityReservationGroup(
 ) (*driver.AzureCapacityReservationGroup, error) {
 	key := scopedKey(group.Subscription, group.ResourceGroup, group.Name)
 
-	if cur, ok := m.reservationGroups.Get(key); ok && !slices.Equal(cur.Zones, group.Zones) {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
+	if cur, ok := m.reservationGroups.Get(key); ok && !sameZones(cur.Zones, group.Zones) {
 		return nil, cerrors.Newf(cerrors.InvalidArgument, errPropertyChangeNotAllowed, propZones)
 	}
 
@@ -84,6 +87,10 @@ func (m *Mock) ListCapacityReservationGroups(
 // DeleteCapacityReservationGroup removes a group that holds no reservations.
 func (m *Mock) DeleteCapacityReservationGroup(_ context.Context, subscription, resourceGroup, name string) error {
 	key := scopedKey(subscription, resourceGroup, name)
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if _, ok := m.reservationGroups.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "capacity reservation group %q not found", name)
 	}
@@ -113,6 +120,9 @@ func (m *Mock) reservationsOf(subscription, resourceGroup, group string) []drive
 func (m *Mock) PutCapacityReservation(
 	_ context.Context, res driver.AzureCapacityReservation,
 ) (*driver.AzureCapacityReservation, error) {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	group, ok := m.reservationGroups.Get(scopedKey(res.Subscription, res.ResourceGroup, res.Group))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound,
@@ -132,7 +142,7 @@ func (m *Mock) PutCapacityReservation(
 			return nil, cerrors.Newf(cerrors.InvalidArgument, errPropertyChangeNotAllowed, "sku.name")
 		}
 
-		if !slices.Equal(cur.Zones, res.Zones) {
+		if !sameZones(cur.Zones, res.Zones) {
 			return nil, cerrors.Newf(cerrors.InvalidArgument, errPropertyChangeNotAllowed, propZones)
 		}
 
@@ -223,6 +233,9 @@ func (m *Mock) ListCapacityReservations(
 
 // DeleteCapacityReservation removes a reservation.
 func (m *Mock) DeleteCapacityReservation(_ context.Context, subscription, resourceGroup, group, name string) error {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if !m.capacityReservations.Delete(childKey(subscription, resourceGroup, group, name)) {
 		return cerrors.Newf(cerrors.NotFound, "capacity reservation %q not found", name)
 	}

@@ -274,7 +274,7 @@ func (h *Handler) resolveVersionSource(ctx context.Context, v *computedriver.Azu
 	notFound := &armError{http.StatusBadRequest, codeInvalidParameter,
 		"The source resource '" + src + "' of the gallery image version was not found."}
 
-	sp, ok := azurearm.ParsePath(src)
+	sp, ok := azurearm.ParsePath(foldIDKeywords(src))
 	if !ok || sp.ResourceName == "" || !strings.EqualFold(sp.Provider, providerName) {
 		return notFound
 	}
@@ -291,6 +291,20 @@ func (h *Handler) resolveVersionSource(ctx context.Context, v *computedriver.Azu
 	return nil
 }
 
+// foldIDKeywords lowercases the "subscriptions" and "providers" segments of
+// a resource id so a differently-cased id still parses. ARM ids are
+// case-insensitive and every later comparison ignores case.
+func foldIDKeywords(id string) string {
+	parts := strings.Split(id, "/")
+	for i, p := range parts {
+		if strings.EqualFold(p, "subscriptions") || strings.EqualFold(p, "providers") {
+			parts[i] = strings.ToLower(p)
+		}
+	}
+
+	return strings.Join(parts, "/")
+}
+
 // sourceSize looks up a gallery image version source and returns its size in
 // GB (0 when the source has none) and whether it exists.
 func (h *Handler) sourceSize(ctx context.Context, sp *azurearm.ResourcePath) (int, bool) {
@@ -302,8 +316,8 @@ func (h *Handler) sourceSize(ctx context.Context, sp *azurearm.ResourcePath) (in
 	case strings.EqualFold(sp.ResourceType, resourceTypeDisks):
 		return h.diskSize(ctx, sp)
 	case strings.EqualFold(sp.ResourceType, resourceType):
-		_, err := findByName(ctx, h.compute, sp.ResourceGroup, sp.ResourceName)
-		return 0, err == nil
+		vm, err := findByName(ctx, h.compute, sp.ResourceGroup, sp.ResourceName)
+		return 0, err == nil && inSubscription(vm.Tags, sp.Subscription)
 	case strings.EqualFold(sp.ResourceType, resourceTypeGalleries):
 		return h.galleryVersionSize(ctx, sp)
 	}
@@ -372,10 +386,19 @@ func (h *Handler) galleryVersionSize(ctx context.Context, sp *azurearm.ResourceP
 	return v.OSDiskSizeGB, true
 }
 
-// taggedAs reports whether a compute record's ARM name and resource group tags
-// match the parsed id.
+// taggedAs reports whether a compute record's ARM name, resource group and
+// subscription tags match the parsed id. ARM ids are case-insensitive.
 func taggedAs(tags map[string]string, nameTag string, sp *azurearm.ResourcePath) bool {
-	return tags[nameTag] == sp.ResourceName && strings.EqualFold(tags[azureRGTag], sp.ResourceGroup)
+	return strings.EqualFold(tags[nameTag], sp.ResourceName) && strings.EqualFold(tags[azureRGTag], sp.ResourceGroup) &&
+		inSubscription(tags, sp.Subscription)
+}
+
+// inSubscription reports whether a record's subscription tag matches. A record
+// with no tag (restored from an older snapshot) matches any subscription.
+func inSubscription(tags map[string]string, subscription string) bool {
+	sub := tags[subTag]
+
+	return sub == "" || strings.EqualFold(sub, subscription)
 }
 
 func toVersionResponse(v *computedriver.AzureGalleryImageVersion, withStatus bool) versionResponse {

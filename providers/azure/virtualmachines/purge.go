@@ -109,6 +109,9 @@ func (m *Mock) PurgeComputeResourceGroup(ctx context.Context, subscription, reso
 // (availability sets, placement groups, encryption sets, host groups, capacity
 // reservations and galleries, with their children) of resourceGroup.
 func (m *Mock) purgeScopedStores(subscription, resourceGroup string) {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	purgeScoped(m.availabilitySets, subscription, resourceGroup,
 		func(v *driver.AzureAvailabilitySet) (string, string) { return v.Subscription, v.ResourceGroup })
 	purgeScoped(m.proximityPlacementGroups, subscription, resourceGroup,

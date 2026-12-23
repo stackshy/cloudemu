@@ -174,6 +174,12 @@ func TestSDKDedicatedHostErrors(t *testing.T) {
 	}, nil)
 	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
 
+	_, err = groups.CreateOrUpdate(ctx, "rg-1", "hg-zones", armcompute.DedicatedHostGroup{
+		Location: to.Ptr("eastus"), Zones: []*string{to.Ptr("1"), to.Ptr("2")},
+		Properties: &armcompute.DedicatedHostGroupProperties{PlatformFaultDomainCount: to.Ptr[int32](1)},
+	}, nil)
+	wantARMError(t, err, http.StatusBadRequest, "InvalidParameter")
+
 	_, err = putHost(ctx, hosts, "missing", "h-1", "DSv3-Type1", 0)
 	wantARMError(t, err, http.StatusNotFound, "ParentResourceNotFound")
 

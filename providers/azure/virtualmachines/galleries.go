@@ -65,12 +65,20 @@ func cloneGalleryImageVersion(in *driver.AzureGalleryImageVersion) driver.AzureG
 
 // validGalleryName reports whether name is a valid gallery name: letters,
 // digits, periods and underscores, starting and ending with a letter or digit.
-func validGalleryName(name string) bool {
+func validGalleryName(name string) bool { return validNestedName(name, "._") }
+
+// validGalleryImageName reports whether name is a valid image definition
+// name: the gallery rules plus hyphens.
+func validGalleryImageName(name string) bool { return validNestedName(name, "._-") }
+
+// validNestedName reports whether name is 1 to 80 characters of letters,
+// digits and the given punctuation, starting and ending with a letter or digit.
+func validNestedName(name, punct string) bool {
 	if name == "" || len(name) > maxGalleryNameLen {
 		return false
 	}
 
-	nameRune := func(r rune) bool { return isASCIIAlnum(r) || r == '.' || r == '_' }
+	nameRune := func(r rune) bool { return isASCIIAlnum(r) || strings.ContainsRune(punct, r) }
 
 	return allRunes(name, nameRune) && isASCIIAlnum(rune(name[0])) && isASCIIAlnum(rune(name[len(name)-1]))
 }
@@ -91,6 +99,9 @@ func (m *Mock) PutGallery(_ context.Context, gallery driver.AzureGallery) (*driv
 		return nil, cerrors.Newf(cerrors.InvalidArgument,
 			"The sharingProfile permissions value '%s' is not valid.", gallery.SharingPermission)
 	}
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
 
 	stored := cloneGallery(&gallery)
 	m.galleries.Set(scopedKey(gallery.Subscription, gallery.ResourceGroup, gallery.Name), &stored)
@@ -124,6 +135,10 @@ func (m *Mock) ListGalleries(_ context.Context, subscription, resourceGroup stri
 // DeleteGallery removes a gallery that has no image definitions.
 func (m *Mock) DeleteGallery(_ context.Context, subscription, resourceGroup, name string) error {
 	key := scopedKey(subscription, resourceGroup, name)
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if _, ok := m.galleries.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "gallery %q not found", name)
 	}
@@ -155,6 +170,16 @@ func (m *Mock) galleryImageVersionsOf(subscription, resourceGroup, gallery, imag
 //
 //nolint:gocritic // image mirrors the interface's by-value request payload.
 func (m *Mock) PutGalleryImage(_ context.Context, image driver.AzureGalleryImage) (*driver.AzureGalleryImage, error) {
+	if !validGalleryImageName(image.Name) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument,
+			"The gallery image name '%s' is not valid. It can contain only letters, digits, hyphens, periods and "+
+				"underscores, must start and end with a letter or digit, and can be at most %d characters long.",
+			image.Name, maxGalleryNameLen)
+	}
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	gallery, ok := m.galleries.Get(scopedKey(image.Subscription, image.ResourceGroup, image.Gallery))
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound,
@@ -303,6 +328,10 @@ func (m *Mock) ListGalleryImages(
 // DeleteGalleryImage removes an image definition that has no versions.
 func (m *Mock) DeleteGalleryImage(_ context.Context, subscription, resourceGroup, gallery, name string) error {
 	key := childKey(subscription, resourceGroup, gallery, name)
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if _, ok := m.galleryImages.Get(key); !ok {
 		return cerrors.Newf(cerrors.NotFound, "gallery image %q not found", name)
 	}
@@ -349,6 +378,9 @@ func (m *Mock) PutGalleryImageVersion(
 			"The gallery image version name '%s' is not valid. It must be in the format Major.Minor.Patch "+
 				"with each part a 32-bit integer.", version.Name)
 	}
+
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
 
 	image, ok := m.galleryImages.Get(childKey(version.Subscription, version.ResourceGroup, version.Gallery, version.Image))
 	if !ok {
@@ -484,6 +516,9 @@ func (m *Mock) ListGalleryImageVersions(
 
 // DeleteGalleryImageVersion removes an image version.
 func (m *Mock) DeleteGalleryImageVersion(_ context.Context, subscription, resourceGroup, gallery, image, name string) error {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
 	if !m.galleryImageVersions.Delete(childKey(subscription, resourceGroup, gallery+"/"+image, name)) {
 		return cerrors.Newf(cerrors.NotFound, "gallery image version %q not found", name)
 	}
