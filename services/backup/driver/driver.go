@@ -3,10 +3,13 @@
 // notifications and Vault Lock configuration), backup plans (with rule bodies
 // and version history) and backup selections that assign resources to a plan.
 //
-// The emulator is control-plane only: there is NO backup-job / recovery-point
-// data plane. Every computed field (the vault and plan ARNs, the plan id, a
-// per-version VersionId, the selection id and all creation timestamps) is
-// minted once at create and stored, so repeated Describe/Get/List reads never
+// Backup, copy and restore jobs act on the emulated resources: a backup takes a
+// snapshot of the resource, and a restore creates a new resource from it. No
+// real data moves, and plan schedules never start jobs.
+//
+// Every computed field (the vault and plan ARNs, the plan id, a per-version
+// VersionId, the selection id and all creation timestamps) is minted once at
+// create and stored, so repeated Describe/Get/List reads never
 // drift. Rule, lifecycle, copy-action and selection-condition blocks round-trip
 // verbatim. Vault Lock is modeled as a state machine: a lock set with
 // ChangeableForDays (COMPLIANCE mode) records a future LockDate and becomes
@@ -163,6 +166,9 @@ type Vault struct {
 	MinRetentionDays *int64     `json:"minRetentionDays,omitempty"`
 	MaxRetentionDays *int64     `json:"maxRetentionDays,omitempty"`
 	LockDate         *time.Time `json:"lockDate,omitempty"`
+
+	// NumberOfRecoveryPoints is counted on every read.
+	NumberOfRecoveryPoints int64 `json:"-"`
 }
 
 // CreateVaultInput is the input to CreateBackupVault.
@@ -218,6 +224,13 @@ type CreateSelectionInput struct {
 
 // Backup is the AWS Backup control-plane surface.
 type Backup interface {
+	Jobs
+	RecoveryPoints
+	Settings
+	Audit
+	LegalHolds
+	RestoreTesting
+
 	// Vaults.
 	CreateBackupVault(ctx context.Context, in *CreateVaultInput) (*Vault, error)
 	DescribeBackupVault(ctx context.Context, name string) (*Vault, error)
@@ -245,6 +258,9 @@ type Backup interface {
 	DeleteBackupPlan(ctx context.Context, id string) (*Plan, error)
 	ListBackupPlans(ctx context.Context, page Page) (plans []*Plan, nextToken string, err error)
 	ListBackupPlanVersions(ctx context.Context, id string, page Page) (plan *Plan, versions []PlanVersion, nextToken string, err error)
+
+	// GetBackupPlanFromJSON validates a plan document without storing it.
+	GetBackupPlanFromJSON(ctx context.Context, body *PlanBody) (*PlanBody, error)
 
 	// Selections.
 	CreateBackupSelection(ctx context.Context, in *CreateSelectionInput) (*Selection, error)

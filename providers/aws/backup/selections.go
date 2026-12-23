@@ -10,6 +10,9 @@ import (
 // CreateBackupSelection assigns a set of resources to a plan. The selection id
 // and creation date are minted once and stored.
 func (m *Mock) CreateBackupSelection(_ context.Context, in *driver.CreateSelectionInput) (*driver.Selection, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !m.plans.Has(in.BackupPlanID) {
 		return nil, notFound("backup plan %s not found", in.BackupPlanID)
 	}

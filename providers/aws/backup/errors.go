@@ -46,3 +46,12 @@ func invalidRequest(format string, args ...any) error {
 		Err:       errors.Newf(errors.FailedPrecondition, format, args...),
 	}
 }
+
+// invalidState builds an InvalidResourceStateException-tagged error, used when a
+// resource is in a state that does not allow the operation.
+func invalidState(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExInvalidState,
+		Err:       errors.Newf(errors.FailedPrecondition, format, args...),
+	}
+}

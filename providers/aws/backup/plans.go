@@ -23,15 +23,41 @@ func (m *Mock) newVersion(body driver.PlanBody) driver.PlanVersion {
 	return v
 }
 
+func validatePlanBody(body *driver.PlanBody) error {
+	if body.BackupPlanName == "" {
+		return missingParam("BackupPlanName is required")
+	}
+
+	if len(body.Rules) == 0 {
+		return invalidParam("a backup plan must contain at least one rule")
+	}
+
+	return nil
+}
+
+// GetBackupPlanFromJSON validates a plan document and returns the plan it
+// describes, with a RuleId for every rule. Nothing is stored.
+func (m *Mock) GetBackupPlanFromJSON(_ context.Context, body *driver.PlanBody) (*driver.PlanBody, error) {
+	if err := validatePlanBody(body); err != nil {
+		return nil, err
+	}
+
+	for i := range body.Rules {
+		if body.Rules[i].RuleName == "" || body.Rules[i].TargetBackupVaultName == "" {
+			return nil, missingParam("RuleName and TargetBackupVaultName are required for every rule")
+		}
+	}
+
+	out := m.newVersion(*body).Body
+
+	return &out, nil
+}
+
 // CreateBackupPlan provisions a plan with stable computed fields (id, arn,
 // versionId, per-rule ruleId, creationDate) minted once and stored.
 func (m *Mock) CreateBackupPlan(_ context.Context, in *driver.CreatePlanInput) (*driver.Plan, error) {
-	if in.Body.BackupPlanName == "" {
-		return nil, missingParam("BackupPlanName is required")
-	}
-
-	if len(in.Body.Rules) == 0 {
-		return nil, invalidParam("a backup plan must contain at least one rule")
+	if err := validatePlanBody(&in.Body); err != nil {
+		return nil, err
 	}
 
 	id := idgen.UUID()
@@ -76,17 +102,16 @@ func (m *Mock) GetBackupPlan(_ context.Context, id, versionID string) (*driver.P
 // UpdateBackupPlan appends a new version to a plan, bumping its VersionId. The
 // plan id, arn and creation date of the first version are unchanged.
 func (m *Mock) UpdateBackupPlan(_ context.Context, in *driver.UpdatePlanInput) (*driver.Plan, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	p, ok := m.plans.Get(in.BackupPlanID)
 	if !ok {
 		return nil, notFound("backup plan %s not found", in.BackupPlanID)
 	}
 
-	if in.Body.BackupPlanName == "" {
-		return nil, missingParam("BackupPlanName is required")
-	}
-
-	if len(in.Body.Rules) == 0 {
-		return nil, invalidParam("a backup plan must contain at least one rule")
+	if err := validatePlanBody(&in.Body); err != nil {
+		return nil, err
 	}
 
 	p.Versions = append(copyVersions(p.Versions), m.newVersion(in.Body))
@@ -100,6 +125,9 @@ func (m *Mock) UpdateBackupPlan(_ context.Context, in *driver.UpdatePlanInput) (
 // DeleteBackupPlan removes a plan. A plan still referenced by a backup selection
 // cannot be deleted, matching the service.
 func (m *Mock) DeleteBackupPlan(_ context.Context, id string) (*driver.Plan, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	p, ok := m.plans.Get(id)
 	if !ok {
 		return nil, notFound("backup plan %s not found", id)

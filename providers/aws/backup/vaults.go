@@ -20,6 +20,9 @@ const hoursPerDay = 24
 // CreateBackupVault creates a logical container for backups with stable computed
 // fields (arn, creationDate) minted once and stored.
 func (m *Mock) CreateBackupVault(_ context.Context, in *driver.CreateVaultInput) (*driver.Vault, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	if !vaultNamePattern.MatchString(in.Name) {
 		return nil, invalidParam("invalid backup vault name: %q", in.Name)
 	}
@@ -45,13 +48,16 @@ func (m *Mock) CreateBackupVault(_ context.Context, in *driver.CreateVaultInput)
 }
 
 // DescribeBackupVault returns a copy of the named vault.
-func (m *Mock) DescribeBackupVault(_ context.Context, name string) (*driver.Vault, error) {
+func (m *Mock) DescribeBackupVault(ctx context.Context, name string) (*driver.Vault, error) {
+	m.sync(ctx)
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return nil, notFound("backup vault %s not found", name)
 	}
 
 	out := copyVault(&v)
+	out.NumberOfRecoveryPoints = m.pointCounts()[name]
 
 	return &out, nil
 }
@@ -59,6 +65,9 @@ func (m *Mock) DescribeBackupVault(_ context.Context, name string) (*driver.Vaul
 // DeleteBackupVault removes a vault. A vault whose Vault Lock has become
 // immutable cannot be deleted.
 func (m *Mock) DeleteBackupVault(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return notFound("backup vault %s not found", name)
@@ -68,13 +77,20 @@ func (m *Mock) DeleteBackupVault(_ context.Context, name string) error {
 		return invalidRequest("backup vault %s is locked and cannot be deleted", name)
 	}
 
+	if n := m.pointCounts()[name]; n > 0 {
+		return invalidRequest("Backup vault cannot be deleted because it contains %d recovery points", n)
+	}
+
 	m.vaults.Delete(name)
 
 	return nil
 }
 
 // ListBackupVaults returns a deterministic page of vaults ordered by name.
-func (m *Mock) ListBackupVaults(_ context.Context, page driver.Page) ([]*driver.Vault, string, error) {
+func (m *Mock) ListBackupVaults(ctx context.Context, page driver.Page) ([]*driver.Vault, string, error) {
+	m.sync(ctx)
+
+	counts := m.pointCounts()
 	stored := m.vaults.SortedValues()
 
 	start, end, next, err := paginate(len(stored), page)
@@ -86,6 +102,7 @@ func (m *Mock) ListBackupVaults(_ context.Context, page driver.Page) ([]*driver.
 
 	for i := start; i < end; i++ {
 		v := copyVault(&stored[i])
+		v.NumberOfRecoveryPoints = counts[v.Name]
 		out = append(out, &v)
 	}
 
@@ -100,6 +117,9 @@ func (m *Mock) lockImmutable(v *driver.Vault) bool {
 
 // PutBackupVaultAccessPolicy attaches a resource-based access policy to a vault.
 func (m *Mock) PutBackupVaultAccessPolicy(_ context.Context, name, policy string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return notFound("backup vault %s not found", name)
@@ -130,6 +150,9 @@ func (m *Mock) GetBackupVaultAccessPolicy(_ context.Context, name string) (*driv
 
 // DeleteBackupVaultAccessPolicy removes a vault's access policy.
 func (m *Mock) DeleteBackupVaultAccessPolicy(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return notFound("backup vault %s not found", name)
@@ -143,6 +166,9 @@ func (m *Mock) DeleteBackupVaultAccessPolicy(_ context.Context, name string) err
 
 // PutBackupVaultNotifications sets the SNS topic and events for a vault.
 func (m *Mock) PutBackupVaultNotifications(_ context.Context, in *driver.PutVaultNotificationsInput) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(in.Name)
 	if !ok {
 		return notFound("backup vault %s not found", in.Name)
@@ -209,6 +235,9 @@ func (m *Mock) GetBackupVaultNotifications(_ context.Context, name string) (*dri
 
 // DeleteBackupVaultNotifications clears a vault's notification config.
 func (m *Mock) DeleteBackupVaultNotifications(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return notFound("backup vault %s not found", name)
@@ -226,6 +255,9 @@ func (m *Mock) DeleteBackupVaultNotifications(_ context.Context, name string) er
 // absence selects GOVERNANCE mode. Once a COMPLIANCE lock's LockDate has passed
 // the configuration is immutable.
 func (m *Mock) PutBackupVaultLockConfiguration(_ context.Context, in *driver.PutVaultLockInput) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(in.Name)
 	if !ok {
 		return notFound("backup vault %s not found", in.Name)
@@ -258,6 +290,9 @@ func (m *Mock) PutBackupVaultLockConfiguration(_ context.Context, in *driver.Put
 // DeleteBackupVaultLockConfiguration removes Vault Lock. An immutable
 // COMPLIANCE-mode lock cannot be removed.
 func (m *Mock) DeleteBackupVaultLockConfiguration(_ context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	v, ok := m.vaults.Get(name)
 	if !ok {
 		return notFound("backup vault %s not found", name)
