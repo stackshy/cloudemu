@@ -119,7 +119,7 @@ func (m *Mock) PutResourcePolicy(ctx context.Context, in *driver.PutResourcePoli
 func (m *Mock) putPolicy(in *driver.PutResourcePolicyInput) (*driver.ResourcePolicy, error) {
 	var result *driver.ResourcePolicy
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		if err := checkRevision(in.WorkspaceID, w.Policy, in.RevisionID); err != nil {
 			return err
 		}
@@ -159,7 +159,7 @@ func (m *Mock) DescribeResourcePolicy(_ context.Context, workspaceID string) (*d
 // DeleteResourcePolicy detaches the workspace's resource policy. A revisionID
 // that is not the current one yields a ConflictException.
 func (m *Mock) DeleteResourcePolicy(_ context.Context, workspaceID, revisionID string) error {
-	return m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Policy == nil {
 			return policyNotFound(workspaceID)
 		}

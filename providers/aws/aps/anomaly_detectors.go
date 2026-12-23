@@ -73,7 +73,7 @@ func (m *Mock) CreateAnomalyDetector(ctx context.Context, in *driver.CreateAnoma
 func (m *Mock) createDetector(in *driver.CreateAnomalyDetectorInput) (*driver.AnomalyDetector, error) {
 	var result *driver.AnomalyDetector
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		now := m.now()
 		id := detectorIDPrefix + idgen.UUID()
 		d := driver.AnomalyDetector{
@@ -111,7 +111,7 @@ func (m *Mock) PutAnomalyDetector(_ context.Context, in *driver.PutAnomalyDetect
 
 	var result *driver.AnomalyDetector
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		d, ok := w.AnomalyDetectors[in.DetectorID]
 		if !ok {
 			return detectorNotFound(in.WorkspaceID, in.DetectorID)
@@ -165,7 +165,7 @@ func (m *Mock) DescribeAnomalyDetector(_ context.Context, workspaceID, detectorI
 
 // DeleteAnomalyDetector removes an anomaly detector from a workspace.
 func (m *Mock) DeleteAnomalyDetector(_ context.Context, workspaceID, detectorID string) error {
-	return m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if _, ok := w.AnomalyDetectors[detectorID]; !ok {
 			return detectorNotFound(workspaceID, detectorID)
 		}

@@ -46,7 +46,7 @@ func (m *Mock) setAlertManager(workspaceID, data string, replace bool) (*driver.
 
 	var result *driver.AlertManagerDefinition
 
-	err := m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		now := m.now()
 		def := &driver.AlertManagerDefinition{Data: data, Status: driver.StatusActive, CreatedAt: now, ModifiedAt: now}
 
@@ -86,7 +86,7 @@ func (m *Mock) DescribeAlertManagerDefinition(
 
 // DeleteAlertManagerDefinition removes the workspace's alert-manager definition.
 func (m *Mock) DeleteAlertManagerDefinition(_ context.Context, workspaceID string) error {
-	return m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.AlertManager == nil {
 			return alertManagerNotFound(workspaceID)
 		}

@@ -25,7 +25,7 @@ func (m *Mock) CreateLoggingConfiguration(
 ) (*driver.LoggingConfiguration, error) {
 	var result *driver.LoggingConfiguration
 
-	err := m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging != nil {
 			return conflict(kindWorkspace, workspaceID, "logging configuration already exists in workspace %s", workspaceID)
 		}
@@ -49,7 +49,7 @@ func (m *Mock) UpdateLoggingConfiguration(
 ) (*driver.LoggingConfiguration, error) {
 	var result *driver.LoggingConfiguration
 
-	err := m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging == nil {
 			return loggingNotFound(workspaceID)
 		}
@@ -83,7 +83,7 @@ func (m *Mock) DescribeLoggingConfiguration(
 
 // DeleteLoggingConfiguration removes the workspace's logging configuration.
 func (m *Mock) DeleteLoggingConfiguration(_ context.Context, workspaceID string) error {
-	return m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging == nil {
 			return loggingNotFound(workspaceID)
 		}

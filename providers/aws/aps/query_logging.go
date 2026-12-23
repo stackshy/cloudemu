@@ -59,7 +59,7 @@ func (m *Mock) CreateQueryLoggingConfiguration(
 func (m *Mock) createQueryLogging(in *driver.QueryLoggingConfigurationInput) (*driver.QueryLoggingConfiguration, error) {
 	var result *driver.QueryLoggingConfiguration
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		if w.QueryLogging != nil {
 			return conflict(kindWorkspace, in.WorkspaceID,
 				"query logging configuration already exists in workspace %s", in.WorkspaceID)
@@ -88,7 +88,7 @@ func (m *Mock) UpdateQueryLoggingConfiguration(
 
 	var result *driver.QueryLoggingConfiguration
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		if w.QueryLogging == nil {
 			return queryLoggingNotFound(in.WorkspaceID)
 		}
@@ -123,7 +123,7 @@ func (m *Mock) DescribeQueryLoggingConfiguration(
 // DeleteQueryLoggingConfiguration removes the workspace's query-logging
 // configuration.
 func (m *Mock) DeleteQueryLoggingConfiguration(_ context.Context, workspaceID string) error {
-	err := m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.QueryLogging == nil {
 			return queryLoggingNotFound(workspaceID)
 		}

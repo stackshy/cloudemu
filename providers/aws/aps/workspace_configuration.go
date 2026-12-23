@@ -81,7 +81,7 @@ func (m *Mock) UpdateWorkspaceConfiguration(
 
 	var result *driver.WorkspaceConfiguration
 
-	err := m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		cfg := configurationOf(w)
 
 		setIfPresent(&cfg.RetentionPeriodInDays, in.RetentionPeriodInDays)

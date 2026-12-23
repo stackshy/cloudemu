@@ -96,7 +96,7 @@ func (m *Mock) setNamespace(
 
 	var result *driver.RuleGroupsNamespace
 
-	err = m.updateWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
+	err = m.changeWorkspace(in.WorkspaceID, func(w *driver.Workspace) error {
 		ns, exists := w.RuleGroups[in.Name]
 		if exists && !replace {
 			return conflict(kindRuleGroupsNamespace, in.Name,
@@ -153,7 +153,7 @@ func (m *Mock) DescribeRuleGroupsNamespace(
 
 // DeleteRuleGroupsNamespace removes a rule-groups namespace from a workspace.
 func (m *Mock) DeleteRuleGroupsNamespace(_ context.Context, workspaceID, name string) error {
-	err := m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if _, exists := w.RuleGroups[name]; !exists {
 			return namespaceNotFound(workspaceID, name)
 		}

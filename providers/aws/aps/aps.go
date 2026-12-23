@@ -117,6 +117,27 @@ func (m *Mock) observe(final string, created, modified time.Time) string {
 	return settle.Pending(interim, modified, m.opts.SettleDuration(settle.DefaultPrometheusSettle)).Observe(m.now(), final)
 }
 
+// checkSettled refuses a write on a resource that is still CREATING or UPDATING.
+func checkSettled(kind, id, status string) error {
+	if status != driver.StatusActive {
+		return conflict(kind, id, "%s %s is in the %s state, it must be ACTIVE", kind, id, status)
+	}
+
+	return nil
+}
+
+// changeWorkspace is updateWorkspace for the operations that need the workspace
+// to be ACTIVE: all but tagging, which has no ConflictException.
+func (m *Mock) changeWorkspace(id string, fn func(w *driver.Workspace) error) error {
+	return m.updateWorkspace(id, func(w *driver.Workspace) error {
+		if err := checkSettled(kindWorkspace, id, m.viewWorkspace(w).Status); err != nil {
+			return err
+		}
+
+		return fn(w)
+	})
+}
+
 // updateWorkspace applies fn to a private deep copy of the workspace and stores
 // the result if fn succeeds. Stored maps are therefore never mutated in place,
 // so a reader still holding a previously fetched workspace cannot race a writer.

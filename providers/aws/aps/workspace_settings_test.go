@@ -314,6 +314,12 @@ func TestAsyncSettle(t *testing.T) {
 	ws := createWorkspace(t, m, "settle")
 	id := ws.WorkspaceID
 
+	if ws.Status != driver.StatusCreating {
+		t.Errorf("workspace status = %s, want CREATING", ws.Status)
+	}
+
+	clock.Advance(time.Minute)
+
 	_, err := m.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{WorkspaceID: id, Name: "ns", Data: b64(validRules)})
 	requireNoError(t, err)
 	_, err = m.CreateAlertManagerDefinition(ctx, id, b64(receiver("")))
@@ -369,7 +375,7 @@ func TestAsyncSettle(t *testing.T) {
 		}
 	}
 
-	expect(driver.StatusCreating)
+	expect(driver.StatusCreating, "workspace")
 
 	cfg, err := m.DescribeWorkspaceConfiguration(ctx, id)
 	requireNoError(t, err)
@@ -410,6 +416,92 @@ func TestAsyncSettle(t *testing.T) {
 	expect(driver.StatusUpdating, "workspace")
 	clock.Advance(time.Minute)
 	expect(driver.StatusActive)
+}
+
+// TestAsyncSettleRefusesWrites checks that a workspace or scraper that is still
+// settling refuses changes, but not tagging, reads and deletion.
+func TestAsyncSettleRefusesWrites(t *testing.T) {
+	ctx := context.Background()
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	m := aps.New(config.NewOptions(config.WithClock(clock), config.WithAsyncSettle()))
+	ws := createWorkspace(t, m, "settle")
+	id := ws.WorkspaceID
+
+	writes := map[string]func() error{
+		"alias": func() error { return m.UpdateWorkspaceAlias(ctx, id, "x") },
+		"rules": func() error {
+			_, err := m.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{WorkspaceID: id, Name: "ns", Data: b64(validRules)})
+			return err
+		},
+		"alertmanager": func() error {
+			_, err := m.PutAlertManagerDefinition(ctx, id, b64(receiver("")))
+			return err
+		},
+		"logging": func() error {
+			_, err := m.CreateLoggingConfiguration(ctx, id, logGroup)
+			return err
+		},
+		"query logging": func() error {
+			_, err := m.CreateQueryLoggingConfiguration(ctx, queryLogging(id, 1))
+			return err
+		},
+		"policy": func() error {
+			_, err := m.PutResourcePolicy(ctx, &driver.PutResourcePolicyInput{WorkspaceID: id, Document: policyJSON})
+			return err
+		},
+		"configuration": func() error {
+			_, err := m.UpdateWorkspaceConfiguration(ctx, &driver.UpdateWorkspaceConfigurationInput{
+				WorkspaceID: id, RetentionPeriodInDays: ptr(int32(10)),
+			})
+			return err
+		},
+		"detector": func() error {
+			_, err := m.CreateAnomalyDetector(ctx, detectorInput(id))
+			return err
+		},
+	}
+
+	for name, write := range writes {
+		t.Run(name, func(t *testing.T) { assertException(t, write(), driver.ExConflict) })
+	}
+
+	requireNoError(t, m.TagResource(ctx, ws.Arn, map[string]string{"a": "b"}))
+	clock.Advance(time.Minute)
+
+	for _, write := range writes {
+		requireNoError(t, write())
+	}
+
+	scraper, err := m.CreateScraper(ctx, scraperInput(ws.Arn))
+	requireNoError(t, err)
+
+	sid := scraper.ScraperID
+	rename := func() error {
+		_, err := m.UpdateScraper(ctx, &driver.UpdateScraperInput{ScraperID: sid, Alias: "renamed"})
+		return err
+	}
+	setLogging := func() error {
+		_, err := m.UpdateScraperLoggingConfiguration(ctx, &driver.UpdateScraperLoggingConfigurationInput{ScraperID: sid, LogGroupArn: logGroup})
+		return err
+	}
+
+	assertException(t, rename(), driver.ExConflict)
+	assertException(t, setLogging(), driver.ExConflict)
+	requireNoError(t, m.TagResource(ctx, scraper.Arn, map[string]string{"a": "b"}))
+
+	got, err := m.DescribeScraper(ctx, sid)
+	requireNoError(t, err)
+
+	if got.Status != driver.StatusCreating {
+		t.Errorf("status after refused writes = %s, want CREATING", got.Status)
+	}
+
+	clock.Advance(time.Minute)
+	requireNoError(t, rename())
+	assertException(t, rename(), driver.ExConflict) // now UPDATING
+
+	_, err = m.DeleteScraper(ctx, sid)
+	requireNoError(t, err)
 }
 
 // TestConcurrentReadsAndWrites runs under -race: readers hold results while

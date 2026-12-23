@@ -88,7 +88,7 @@ func (m *Mock) UpdateWorkspaceAlias(_ context.Context, workspaceID, alias string
 		return err
 	}
 
-	return m.updateWorkspace(workspaceID, func(w *driver.Workspace) error {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		w.Alias = alias
 
 		return nil

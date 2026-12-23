@@ -78,6 +78,18 @@ func (m *Mock) updateScraper(id string, fn func(s *driver.Scraper) error) error 
 	return err
 }
 
+// changeScraper is updateScraper for the operations that need the scraper to be
+// ACTIVE: all but tagging, which has no ConflictException.
+func (m *Mock) changeScraper(id string, fn func(s *driver.Scraper) error) error {
+	return m.updateScraper(id, func(s *driver.Scraper) error {
+		if err := checkSettled(kindScraper, id, m.viewScraper(s).Status); err != nil {
+			return err
+		}
+
+		return fn(s)
+	})
+}
+
 func (m *Mock) getScraper(id string) (driver.Scraper, error) {
 	s, ok := m.scrapers.Get(id)
 	if !ok {
@@ -178,7 +190,7 @@ func (m *Mock) UpdateScraper(_ context.Context, in *driver.UpdateScraperInput) (
 
 	var result *driver.Scraper
 
-	err := m.updateScraper(in.ScraperID, func(s *driver.Scraper) error {
+	err := m.changeScraper(in.ScraperID, func(s *driver.Scraper) error {
 		if in.Alias != "" {
 			s.Alias = in.Alias
 		}

@@ -67,7 +67,7 @@ func (m *Mock) UpdateScraperLoggingConfiguration(
 
 	var result *driver.ScraperLoggingConfiguration
 
-	err = m.updateScraper(in.ScraperID, func(s *driver.Scraper) error {
+	err = m.changeScraper(in.ScraperID, func(s *driver.Scraper) error {
 		now := m.now()
 		cfg := &driver.ScraperLoggingConfiguration{
 			LogGroupArn: in.LogGroupArn, Components: components, Status: driver.StatusActive, CreatedAt: now, ModifiedAt: now,
@@ -105,7 +105,7 @@ func (m *Mock) DescribeScraperLoggingConfiguration(
 
 // DeleteScraperLoggingConfiguration removes the scraper's logging configuration.
 func (m *Mock) DeleteScraperLoggingConfiguration(_ context.Context, scraperID string) error {
-	return m.updateScraper(scraperID, func(s *driver.Scraper) error {
+	return m.changeScraper(scraperID, func(s *driver.Scraper) error {
 		if s.Logging == nil {
 			return scraperLoggingNotFound(scraperID)
 		}
