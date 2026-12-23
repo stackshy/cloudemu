@@ -15,7 +15,8 @@ const (
 )
 
 const (
-	// maxActiveSteps is how many PENDING and RUNNING steps a cluster may have.
+	// maxActiveSteps is how many PENDING and RUNNING steps a cluster may have, and
+	// so also how many RunJobFlow accepts.
 	maxActiveSteps = 256
 	// maxCancelSteps is how many step ids one CancelSteps call accepts.
 	maxCancelSteps = 256
@@ -76,9 +77,11 @@ func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]s
 	return ids, nil
 }
 
-// validateNewSteps applies the AddJobFlowSteps limits.
+const actionContinue = "CONTINUE"
+
+// validateNewSteps checks steps about to be added to c.
 func validateNewSteps(c *driver.Cluster, steps []driver.StepConfig) error {
-	active := len(steps)
+	active := 0
 
 	for _, st := range c.Steps {
 		if st.State == stepPending || st.State == stepRunning {
@@ -86,17 +89,26 @@ func validateNewSteps(c *driver.Cluster, steps []driver.StepConfig) error {
 		}
 	}
 
-	if active > maxActiveSteps {
+	return validateSteps(steps, active, c.StepConcurrency)
+}
+
+// validateSteps checks new steps for a cluster that already has active steps
+// pending or running.
+func validateSteps(steps []driver.StepConfig, active int, concurrency int32) error {
+	if active+len(steps) > maxActiveSteps {
 		return validationErrorf("Maximum number of active steps (State = 'Running' or 'Pending') for cluster exceeded: %d.",
 			maxActiveSteps)
 	}
 
-	if c.StepConcurrency <= 1 {
-		return nil
-	}
-
 	for i := range steps {
-		if a := steps[i].ActionOnFailure; a != "" && a != "CONTINUE" {
+		a := steps[i].ActionOnFailure
+
+		if err := validateEnum("steps.actionOnFailure", a,
+			"TERMINATE_JOB_FLOW", "TERMINATE_CLUSTER", "CANCEL_AND_WAIT", actionContinue); err != nil {
+			return err
+		}
+
+		if concurrency > 1 && a != "" && a != actionContinue {
 			return validationErrorf("ActionOnFailure %s is not valid when StepConcurrencyLevel is greater than 1.", a)
 		}
 	}

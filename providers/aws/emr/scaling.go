@@ -37,7 +37,7 @@ func (s *Mock) PutManagedScalingPolicy(clusterID string, p *driver.ManagedScalin
 		return err
 	}
 
-	if err := validateManagedScaling(p, c.ReleaseLabel); err != nil {
+	if err := validateManagedScaling(p, c.ReleaseLabel, c.InstanceCollectionType); err != nil {
 		return err
 	}
 
@@ -77,7 +77,7 @@ func (s *Mock) RemoveManagedScalingPolicy(clusterID string) error {
 	return nil
 }
 
-func validateManagedScaling(p *driver.ManagedScalingPolicy, releaseLabel string) error {
+func validateManagedScaling(p *driver.ManagedScalingPolicy, releaseLabel, collection string) error {
 	if !supportsManagedScaling(releaseLabel) {
 		return validationErrorf("Managed scaling is not supported on release %s.", releaseLabel)
 	}
@@ -96,10 +96,10 @@ func validateManagedScaling(p *driver.ManagedScalingPolicy, releaseLabel string)
 		}
 	}
 
-	return validateComputeLimits(p.ComputeLimits)
+	return validateComputeLimits(p.ComputeLimits, collection)
 }
 
-func validateComputeLimits(l *driver.ComputeLimits) error {
+func validateComputeLimits(l *driver.ComputeLimits, collection string) error {
 	switch {
 	case l == nil:
 		return nil
@@ -116,12 +116,31 @@ func validateComputeLimits(l *driver.ComputeLimits) error {
 		return err
 	}
 
+	if err := validateUnitCollection(l.UnitType, collection); err != nil {
+		return err
+	}
+
 	if *l.MinimumCapacityUnits < 0 || *l.MinimumCapacityUnits > *l.MaximumCapacityUnits {
 		return validationErrorf("MinimumCapacityUnits (%d) must be between 0 and MaximumCapacityUnits (%d).",
 			*l.MinimumCapacityUnits, *l.MaximumCapacityUnits)
 	}
 
 	return nil
+}
+
+// validateUnitCollection checks that a limit is measured the way the cluster's
+// nodes are: in fleet units for instance fleets, and in instances or vCPU cores
+// for instance groups.
+func validateUnitCollection(unit, collection string) error {
+	switch {
+	case collection == collectionFleet && unit != unitFleet:
+		return validationErrorf("UnitType %s is not valid for a cluster that uses instance fleets. Use %s.", unit, unitFleet)
+	case collection != collectionFleet && unit == unitFleet:
+		return validationErrorf("UnitType %s is not valid for a cluster that uses instance groups. Use %s or %s.",
+			unit, unitInstances, unitVCPU)
+	default:
+		return nil
+	}
 }
 
 // PutAutoScalingPolicy creates or replaces the automatic scaling policy of a

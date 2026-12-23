@@ -184,6 +184,21 @@ func TestSDKAsyncStepsAndCancel(t *testing.T) {
 	}
 }
 
+func TestSDKRunJobFlowChecksItsSteps(t *testing.T) {
+	c := newEMRClient(t)
+
+	for _, action := range []emrtypes.ActionOnFailure{"BOGUS", emrtypes.ActionOnFailureTerminateCluster} {
+		st := jarStep("a")
+		st.ActionOnFailure = action
+
+		_, err := c.RunJobFlow(context.Background(), &emr.RunJobFlowInput{
+			Name: aws.String("etl"), StepConcurrencyLevel: aws.Int32(5), Steps: []emrtypes.StepConfig{st},
+			Instances: &emrtypes.JobFlowInstancesConfig{InstanceCount: aws.Int32(1), MasterInstanceType: aws.String("m5.xlarge")},
+		})
+		wantCode(t, "RunJobFlow with "+string(action), err, "ValidationException")
+	}
+}
+
 func TestSDKModifyCluster(t *testing.T) {
 	c := newEMRClient(t)
 	ctx := context.Background()
@@ -289,6 +304,14 @@ func TestSDKScalingPolicies(t *testing.T) {
 	ctx := context.Background()
 	id := aws.String(runCluster(t, c))
 
+	_, err := c.PutManagedScalingPolicy(ctx, &emr.PutManagedScalingPolicyInput{
+		ClusterId: id, ManagedScalingPolicy: &emrtypes.ManagedScalingPolicy{ComputeLimits: &emrtypes.ComputeLimits{
+			UnitType:             emrtypes.ComputeLimitsUnitTypeInstanceFleetUnits,
+			MinimumCapacityUnits: aws.Int32(2), MaximumCapacityUnits: aws.Int32(9),
+		}},
+	})
+	wantCode(t, "fleet units on instance groups", err, "ValidationException")
+
 	empty := must[*emr.GetManagedScalingPolicyOutput](t, "GetManagedScalingPolicy")(
 		c.GetManagedScalingPolicy(ctx, &emr.GetManagedScalingPolicyInput{ClusterId: id}))
 	if empty.ManagedScalingPolicy != nil {
@@ -342,7 +365,7 @@ func TestSDKScalingPolicies(t *testing.T) {
 		t.Errorf("listed policy: %+v", p)
 	}
 
-	_, err := c.PutAutoScalingPolicy(ctx, &emr.PutAutoScalingPolicyInput{
+	_, err = c.PutAutoScalingPolicy(ctx, &emr.PutAutoScalingPolicyInput{
 		ClusterId: id, InstanceGroupId: groups[0].Id, AutoScalingPolicy: policy,
 	})
 	wantCode(t, "MASTER group", err, "ValidationException")

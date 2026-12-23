@@ -107,20 +107,31 @@ func validateRunJobFlowOptions(in *driver.RunJobFlowInput) error {
 	}
 
 	if in.ManagedScalingPolicy != nil {
-		if err := validateManagedScaling(in.ManagedScalingPolicy, deref(in.ReleaseLabel)); err != nil {
+		collection := collectionGroup
+		if len(in.Instances.InstanceFleets) > 0 {
+			collection = collectionFleet
+		}
+
+		if err := validateManagedScaling(in.ManagedScalingPolicy, deref(in.ReleaseLabel), collection); err != nil {
 			return err
 		}
 	}
 
-	return validateReleaseAndConcurrency(in)
+	return validateReleaseAndSteps(in)
 }
 
-func validateReleaseAndConcurrency(in *driver.RunJobFlowInput) error {
+// validateReleaseAndSteps checks the release label, the step concurrency
+// and the steps, whose rules depend on it.
+func validateReleaseAndSteps(in *driver.RunJobFlowInput) error {
 	if in.ReleaseLabel != nil && !releaseLabelPattern.MatchString(*in.ReleaseLabel) {
 		return validationErrorf("The supplied release label is invalid: %s.", *in.ReleaseLabel)
 	}
 
-	return validateStepConcurrency(in.StepConcurrencyLevel)
+	if err := validateStepConcurrency(in.StepConcurrencyLevel); err != nil {
+		return err
+	}
+
+	return validateSteps(in.Steps, 0, derefInt32(in.StepConcurrencyLevel))
 }
 
 func validateStepConcurrency(n *int32) error {
