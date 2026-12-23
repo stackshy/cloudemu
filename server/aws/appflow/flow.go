@@ -196,3 +196,27 @@ func (h *Handler) describeFlowExecutionRecords(w http.ResponseWriter, r *http.Re
 
 	writeJSON(w, withNext(map[string]any{"flowExecutions": out}, next))
 }
+
+func (h *Handler) cancelFlowExecutions(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		FlowName     string   `json:"flowName"`
+		ExecutionIDs []string `json:"executionIds"`
+	}
+
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	invalid, err := h.af.CancelFlowExecutions(r.Context(), body.FlowName, body.ExecutionIDs)
+	if err != nil {
+		writeErr(w, err)
+
+		return
+	}
+
+	if invalid == nil {
+		invalid = []string{}
+	}
+
+	writeJSON(w, map[string]any{"invalidExecutions": invalid})
+}

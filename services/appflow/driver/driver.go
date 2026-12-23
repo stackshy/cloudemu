@@ -12,6 +12,9 @@
 // everything the caller sent. Actually running a flow and transferring data are
 // out of scope for this control-plane surface: StartFlow/StopFlow move the flow's
 // status and an on-demand StartFlow records an execution, but no data is moved.
+//
+// Custom connectors are registered against a Lambda function, which describes the
+// connector and its entities over the AppFlow custom connector protocol.
 package driver
 
 import (
@@ -62,6 +65,17 @@ type Flow struct {
 	LastUpdatedBy            string
 	Tags                     map[string]string
 	Extra                    map[string]json.RawMessage
+	// SchemaVersion starts at 1 and grows by one whenever the field mappings,
+	// field data types or partition keys change.
+	SchemaVersion int64
+	// LastRun describes the most recent run. It is derived on read, never stored.
+	LastRun *ExecutionDetails `json:",omitempty"`
+}
+
+// ExecutionDetails summarizes a flow's most recent run.
+type ExecutionDetails struct {
+	Status string
+	Time   time.Time
 }
 
 // ConnectorProfile is an AppFlow connector profile. connectorProfileArn and the
@@ -117,13 +131,16 @@ type UpdateConnectorProfileInput struct {
 
 // Execution status values reported by DescribeFlowExecutionRecords.
 const (
-	ExecutionStatusInProgress = "InProgress"
-	ExecutionStatusSuccessful = "Successful"
-	ExecutionStatusError      = "Error"
+	ExecutionStatusInProgress    = "InProgress"
+	ExecutionStatusSuccessful    = "Successful"
+	ExecutionStatusError         = "Error"
+	ExecutionStatusCancelStarted = "CancelStarted"
+	ExecutionStatusCanceled      = "Canceled"
 )
 
 // FlowExecution is one run of a flow, as listed by DescribeFlowExecutionRecords.
-// The emulator moves no data, so a run completes immediately with zero counts.
+// The emulator moves no data, so a run completes with zero counts: immediately, or
+// after a short InProgress window when async settling is on.
 type FlowExecution struct {
 	ExecutionID      string
 	ExecutionStatus  string
@@ -135,7 +152,7 @@ type FlowExecution struct {
 }
 
 // AppFlow is the AWS AppFlow control-plane surface: flows, connector profiles,
-// and resource tags.
+// connectors, and resource tags.
 type AppFlow interface {
 	CreateFlow(ctx context.Context, in *CreateFlowInput) (*Flow, error)
 	DescribeFlow(ctx context.Context, flowName string) (*Flow, error)
@@ -146,12 +163,28 @@ type AppFlow interface {
 	StopFlow(ctx context.Context, flowName string) (*Flow, error)
 	DescribeFlowExecutionRecords(ctx context.Context, flowName string,
 		page Page) (executions []FlowExecution, nextToken string, err error)
+	// CancelFlowExecutions cancels a flow's in-progress runs, or only the given
+	// ones, and returns the requested ids it could not cancel.
+	CancelFlowExecutions(ctx context.Context, flowName string, executionIDs []string) (invalid []string, err error)
 
 	CreateConnectorProfile(ctx context.Context, in *CreateConnectorProfileInput) (*ConnectorProfile, error)
 	UpdateConnectorProfile(ctx context.Context, in *UpdateConnectorProfileInput) (*ConnectorProfile, error)
 	DeleteConnectorProfile(ctx context.Context, name string, forceDelete bool) error
 	DescribeConnectorProfiles(ctx context.Context, names []string, connectorType string,
 		page Page) (profiles []ConnectorProfile, nextToken string, err error)
+
+	RegisterConnector(ctx context.Context, in *RegisterConnectorInput) (connectorArn string, err error)
+	UpdateConnectorRegistration(ctx context.Context, in *UpdateConnectorRegistrationInput) (connectorArn string, err error)
+	UnregisterConnector(ctx context.Context, label string, forceDelete bool) error
+	// ListConnectors lists the custom connectors registered in the account.
+	ListConnectors(ctx context.Context, page Page) (connectors []ConnectorConfiguration, nextToken string, err error)
+	// DescribeConnectors describes the connectors AppFlow itself provides.
+	DescribeConnectors(ctx context.Context, connectorTypes []string,
+		page Page) (connectors []ConnectorConfiguration, nextToken string, err error)
+	DescribeConnector(ctx context.Context, connectorType, label string) (*ConnectorConfiguration, error)
+	ListConnectorEntities(ctx context.Context, in *ListConnectorEntitiesInput) (
+		entities map[string][]ConnectorEntity, nextToken string, err error)
+	DescribeConnectorEntity(ctx context.Context, in *DescribeConnectorEntityInput) ([]ConnectorEntityField, error)
 
 	TagResource(ctx context.Context, resourceArn string, tags map[string]string) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error
