@@ -76,6 +76,11 @@ type Quota struct {
 type Registry struct {
 	mu     sync.RWMutex
 	quotas map[string]*Quota // keyed by key(serviceCode, quotaCode)
+	// builtIn returns a fresh copy of the built-in catalog's quotas.
+	builtIn func() map[string]*Quota
+	// services names the built-in services by code, including those without a
+	// quota in the catalog. It does not change after construction.
+	services map[string]string
 	// custom marks the quotas a caller added or replaced with Set, as opposed to
 	// the built-in catalog. A snapshot stores them whole.
 	custom map[string]bool
@@ -99,6 +104,8 @@ func New(clock config.Clock) *Registry {
 
 	return &Registry{
 		quotas:    make(map[string]*Quota),
+		builtIn:   func() map[string]*Quota { return make(map[string]*Quota) },
+		services:  make(map[string]string),
 		custom:    make(map[string]bool),
 		resources: make(map[string]map[string]float64),
 		tags:      make(map[string]map[string]string),

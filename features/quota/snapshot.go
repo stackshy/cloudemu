@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
@@ -85,13 +84,12 @@ func (r *Registry) Restore(_ context.Context, data json.RawMessage) error {
 }
 
 func (r *Registry) restoreQuotasLocked(snap *registrySnapshot) {
-	maps.DeleteFunc(r.quotas, func(k string, _ *Quota) bool { return r.custom[k] })
+	// Start from the catalog, so a built-in quota that Set replaced comes back.
+	r.quotas = r.builtIn()
 	clear(r.custom)
 
-	for k, q := range r.quotas {
-		q.Value = q.DefaultValue
-
-		if v, ok := snap.Applied[k]; ok {
+	for k, v := range snap.Applied {
+		if q, ok := r.quotas[k]; ok {
 			q.Value = v
 		}
 	}

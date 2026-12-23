@@ -366,3 +366,91 @@ func TestConcurrentUse(t *testing.T) {
 	wg.Wait()
 	assert.NotEmpty(t, r.History("ec2", ec2Standard))
 }
+
+// A service without catalog quotas is still a service of the registry. The codes
+// here are all of those the emulator serves that Service Quotas integrates with.
+func TestServicesWithoutCatalogQuotasAreKnown(t *testing.T) {
+	r := quota.NewAWSDefaults(nil)
+	names := map[string]string{}
+
+	for _, s := range r.Services() {
+		assert.NotContains(t, names, s.Code)
+		assert.NotEmpty(t, s.Name, s.Code)
+		names[s.Code] = s.Name
+	}
+
+	for _, code := range []string{
+		"aoss", "appflow", "appsync", "aps", "bedrock", "cassandra", "ce", "cloudtrail", "codeartifact", "config",
+		"elasticmapreduce", "firehose", "fis", "geo", "globalaccelerator", "grafana", "guardduty", "healthlake", "kendra",
+		"kinesis", "kinesisvideo", "memorydb", "redshift", "resource-explorer-2", "sagemaker", "scheduler",
+		"secretsmanager", "servicequotas", "sns", "sqs", "ssm", "states", "timestream", "vpc-lattice",
+	} {
+		assert.NotEmpty(t, names[code], code)
+		assert.True(t, r.HasService(code), code)
+		assert.Empty(t, r.List(code), code)
+	}
+
+	assert.Equal(t, "AWS Secrets Manager", names["secretsmanager"])
+	assert.False(t, quota.New(nil).HasService("sqs"), "an empty registry knows no service")
+
+	// A quota a caller adds does not rename or repeat the service.
+	r.Set(&quota.Quota{ServiceCode: "secretsmanager", ServiceName: "A", QuotaCode: "L-1", DefaultValue: 1})
+	assert.Len(t, r.Services(), len(names))
+	assert.Contains(t, r.Services(), quota.Service{Code: "secretsmanager", Name: "AWS Secrets Manager"})
+}
+
+func TestCatalogHasEC2SpotAndAcceleratedQuotas(t *testing.T) {
+	r := quota.NewAWSDefaults(nil)
+
+	for code, want := range map[string]float64{
+		"L-34B43A08": 5, // Standard Spot requests
+		"L-3819A6DF": 0, // G and VT Spot requests
+		"L-7212CCBC": 0, // P Spot requests
+		"L-DB2E81BA": 0, // On-Demand G and VT
+		"L-417A185B": 0, // On-Demand P
+	} {
+		q, err := r.Get("ec2", code)
+		require.NoError(t, err, code)
+		assert.InDelta(t, want, q.DefaultValue, 0, code)
+		assert.True(t, q.Adjustable, code)
+
+		_, err = r.RequestIncrease("ec2", code, 64)
+		require.NoError(t, err, code)
+
+		q, err = r.Get("ec2", code)
+		require.NoError(t, err, code)
+		assert.InDelta(t, 64, q.Value, 0, code)
+	}
+}
+
+func TestRestoreBringsBackAReplacedBuiltInQuota(t *testing.T) {
+	ctx := context.Background()
+
+	for name, override := range map[string]float64{"default value": 0, "applied value": 80} {
+		t.Run(name, func(t *testing.T) {
+			r := quota.NewAWSDefaults(nil)
+
+			if override != 0 {
+				_, err := r.SetOverride("ec2", ec2Standard, override)
+				require.NoError(t, err)
+			}
+
+			want, err := r.Get("ec2", ec2Standard)
+			require.NoError(t, err)
+
+			before, err := r.Snapshot(ctx, false)
+			require.NoError(t, err)
+
+			r.Set(&quota.Quota{ServiceCode: "ec2", ServiceName: "Mine", QuotaCode: ec2Standard, DefaultValue: 9})
+			require.NoError(t, r.Restore(ctx, before))
+
+			got, err := r.Get("ec2", ec2Standard)
+			require.NoError(t, err)
+			assert.Equal(t, want, got)
+
+			after, err := r.Snapshot(ctx, false)
+			require.NoError(t, err)
+			assert.JSONEq(t, string(before), string(after))
+		})
+	}
+}

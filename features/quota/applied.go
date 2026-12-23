@@ -2,25 +2,31 @@ package quota
 
 import (
 	"context"
+	"maps"
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// Service is a service that has quotas in the registry.
+// Service is a service the registry knows.
 type Service struct {
 	Code string
 	Name string
 }
 
-// Services returns every service with at least one quota, sorted by code.
+// Services returns the built-in services and every other service with at least
+// one quota, sorted by code. A built-in service can be without quotas.
 func (r *Registry) Services() []Service {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	names := make(map[string]string)
+	names := maps.Clone(r.services)
 
 	for _, q := range r.quotas {
+		if _, ok := r.services[q.ServiceCode]; ok {
+			continue
+		}
+
 		// Quotas of one service normally agree on its name. If they do not, the
 		// smallest non-empty one wins, so the result does not depend on map order.
 		if cur, ok := names[q.ServiceCode]; !ok || cur == "" || (q.ServiceName != "" && q.ServiceName < cur) {
@@ -38,10 +44,14 @@ func (r *Registry) Services() []Service {
 	return out
 }
 
-// HasService reports whether the registry has a quota for serviceCode.
+// HasService reports whether Services includes serviceCode.
 func (r *Registry) HasService(serviceCode string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
+
+	if _, ok := r.services[serviceCode]; ok {
+		return true
+	}
 
 	for _, q := range r.quotas {
 		if q.ServiceCode == serviceCode {

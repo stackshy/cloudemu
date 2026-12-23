@@ -101,6 +101,45 @@ func TestSDKQuotaListsPaginate(t *testing.T) {
 	assert.Equal(t, len(all.Quotas), seen)
 }
 
+// A valid service without catalog quotas lists nothing. Only an unknown service
+// code, or a quota that is not in the catalog, is an error.
+func TestSDKServiceWithoutCatalogQuotas(t *testing.T) {
+	ctx := context.Background()
+	c := newServiceQuotasClient(t)
+
+	for _, code := range []string{
+		"sqs", "sns", "secretsmanager", "ssm", "states", "kinesis", "firehose", "redshift", "sagemaker", "bedrock",
+	} {
+		svc := aws.String(code)
+
+		applied, err := c.ListServiceQuotas(ctx, &sq.ListServiceQuotasInput{ServiceCode: svc})
+		require.NoError(t, err, code)
+		assert.NotNil(t, applied.Quotas, code)
+		assert.Empty(t, applied.Quotas, code)
+
+		defaults, err := c.ListAWSDefaultServiceQuotas(ctx, &sq.ListAWSDefaultServiceQuotasInput{ServiceCode: svc})
+		require.NoError(t, err, code)
+		assert.Empty(t, defaults.Quotas, code)
+
+		history, err := c.ListRequestedServiceQuotaChangeHistory(ctx, &sq.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: svc})
+		require.NoError(t, err, code)
+		assert.Empty(t, history.RequestedQuotas, code)
+
+		_, err = c.GetServiceQuota(ctx, &sq.GetServiceQuotaInput{ServiceCode: svc, QuotaCode: aws.String("L-0")})
+		wantCode(t, err, "NoSuchResourceException")
+		_, err = c.RequestServiceQuotaIncrease(ctx, &sq.RequestServiceQuotaIncreaseInput{
+			ServiceCode: svc, QuotaCode: aws.String("L-0"), DesiredValue: aws.Float64(1),
+		})
+		wantCode(t, err, "NoSuchResourceException")
+	}
+
+	nope := aws.String("nope")
+	_, err := c.ListAWSDefaultServiceQuotas(ctx, &sq.ListAWSDefaultServiceQuotasInput{ServiceCode: nope})
+	wantCode(t, err, "NoSuchResourceException")
+	_, err = c.ListRequestedServiceQuotaChangeHistory(ctx, &sq.ListRequestedServiceQuotaChangeHistoryInput{ServiceCode: nope})
+	wantCode(t, err, "NoSuchResourceException")
+}
+
 func TestSDKQuotaInputErrors(t *testing.T) {
 	ctx := context.Background()
 	c := newServiceQuotasClient(t)
@@ -430,6 +469,31 @@ func TestSDKTemplate(t *testing.T) {
 	put.AwsRegion = aws.String("")
 	_, err = c.PutServiceQuotaIncreaseRequestIntoTemplate(ctx, put)
 	wantCode(t, err, "ValidationException")
+}
+
+// Only the shape of a Region is checked, so a Region newer than this code works.
+func TestSDKTemplateRejectsAnUnknownRegion(t *testing.T) {
+	ctx := context.Background()
+	c := newServiceQuotasClient(t)
+	put := func(region string) error {
+		_, err := c.PutServiceQuotaIncreaseRequestIntoTemplate(ctx, &sq.PutServiceQuotaIncreaseRequestIntoTemplateInput{
+			AwsRegion: aws.String(region), ServiceCode: aws.String("ec2"), QuotaCode: aws.String(ec2Standard), DesiredValue: aws.Float64(50),
+		})
+
+		return err
+	}
+
+	for _, region := range []string{"banana", "us-east", "us-east-1a", "xx-east-1", "us-gov-west-1", "cn-north-1"} {
+		wantCode(t, put(region), "IllegalArgumentException")
+	}
+
+	list, err := c.ListServiceQuotaIncreaseRequestsInTemplate(ctx, &sq.ListServiceQuotaIncreaseRequestsInTemplateInput{})
+	require.NoError(t, err)
+	assert.Empty(t, list.ServiceQuotaIncreaseRequestInTemplateList)
+
+	for _, region := range []string{"us-east-1", "ap-southeast-7", "il-central-1", "mx-central-1"} {
+		require.NoError(t, put(region), region)
+	}
 }
 
 func TestSDKTemplateOutsideUSEast1(t *testing.T) {
