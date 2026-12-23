@@ -19534,6 +19534,10 @@
             "doc": "BackupCertificate returns an opaque blob of the certificate, key and secret."
           },
           {
+            "name": "CancelCertificateOperation",
+            "doc": "CancelCertificateOperation records a cancellation request on the latest"
+          },
+          {
             "name": "CreateCertificate"
           },
           {

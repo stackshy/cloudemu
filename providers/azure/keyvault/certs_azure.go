@@ -49,7 +49,9 @@ type certData struct {
 	versions       []certVersion
 	deletedAt      time.Time
 	scheduledPurge time.Time
-	mu             sync.RWMutex
+	// cancelRequested is the cancellation flag of the latest create operation.
+	cancelRequested bool
+	mu              sync.RWMutex
 }
 
 func (v *certVersion) toKV(name string) driver.KVCertificate {
@@ -230,12 +232,47 @@ func (m *Mock) issueCertVersion(
 	vd.certMu.Lock()
 	defer vd.certMu.Unlock()
 
+	if err := nameHeldOutsideCert(vd, name); err != nil {
+		return err
+	}
+
 	if err := m.storeCertVersion(vault, name, v); err != nil {
 		return err
 	}
 
 	m.mintCertSecret(vault, name, v, value)
 	m.mintCertKey(vault, name, v, key)
+
+	return nil
+}
+
+// nameHeldOutsideCert reports the conflict Key Vault returns when a new
+// certificate's name is already used by a secret or key of its own: the
+// certificate's addressable secret and key need that name.
+func nameHeldOutsideCert(vd *vaultData, name string) error {
+	if _, ok := vd.certs.Get(name); ok {
+		return nil
+	}
+
+	if _, ok := vd.secrets.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists, "a secret named %q already exists; a certificate needs the name for its secret", name)
+	}
+
+	if _, ok := vd.keys.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists, "a key named %q already exists; a certificate needs the name for its key", name)
+	}
+
+	return nil
+}
+
+// certOwnsName reports a conflict when name belongs to a certificate, live or
+// soft-deleted: its secret and key change only through the certificate.
+// The caller holds vd.certMu.
+func certOwnsName(vd *vaultData, kind, name string) error {
+	if _, ok := vd.certs.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists,
+			"%s %q is managed by certificate %q; change it through the certificate", kind, name, name)
+	}
 
 	return nil
 }
@@ -259,6 +296,7 @@ func (m *Mock) storeCertVersion(vault, name string, v *certVersion) error {
 		}
 
 		cd.versions = append(cd.versions, *v)
+		cd.cancelRequested = false
 
 		return nil
 	}
@@ -372,6 +410,31 @@ func (m *Mock) GetCertificate(_ context.Context, vault, name, version string) (*
 	}
 
 	kv := v.toKV(name)
+	kv.CancellationRequested = cd.cancelRequested
+
+	return &kv, nil
+}
+
+// CancelCertificateOperation records a cancellation request on the latest
+// create operation and returns the current version.
+func (m *Mock) CancelCertificateOperation(_ context.Context, vault, name string, cancel bool) (*driver.KVCertificate, error) {
+	cd := liveCert(m.vault(vault).certs, name)
+	if cd == nil {
+		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
+	}
+
+	cd.mu.Lock()
+	defer cd.mu.Unlock()
+
+	v := findCertVersion(cd, "")
+	if v == nil {
+		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
+	}
+
+	cd.cancelRequested = cancel
+
+	kv := v.toKV(name)
+	kv.CancellationRequested = cancel
 
 	return &kv, nil
 }
@@ -494,7 +557,11 @@ func (m *Mock) ListDeletedCertificates(_ context.Context, vault string) ([]drive
 
 // RecoverDeletedCertificate clears the soft-delete state of a certificate.
 func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) (*driver.KVCertificate, error) {
-	cd, ok := m.vault(vault).certs.Get(name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	cd, ok := vd.certs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}

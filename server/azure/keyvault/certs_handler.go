@@ -178,7 +178,7 @@ func (h *CertsHandler) routeReservedCertSub(w http.ResponseWriter, r *http.Reque
 	case sub == policySeg && r.Method == http.MethodPatch:
 		h.updateCertificatePolicy(w, r, name)
 	case sub == pendingSeg && r.Method == http.MethodGet:
-		h.getCertificateOperation(w, r, name, false)
+		h.getCertificateOperation(w, r, name)
 	case sub == pendingSeg && r.Method == http.MethodPatch:
 		h.updateCertificateOperation(w, r, name)
 	default:

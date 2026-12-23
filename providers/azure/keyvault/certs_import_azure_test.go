@@ -9,6 +9,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"sync"
 	"testing"
@@ -341,4 +342,123 @@ func TestRestoreCertificateDoesNotOverwriteSecret(t *testing.T) {
 
 	_, err = m.GetCertificate(ctx, "other", "rs", "")
 	assert.True(t, errors.IsNotFound(err), "no half-restored certificate")
+}
+
+func TestConcurrentRestoreImportUpdate(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	key, leaf := testLeaf(t)
+
+	_, err := m.CreateCertificate(ctx, "default", "rr", createParams())
+	require.NoError(t, err)
+
+	blob, err := m.BackupCertificate(ctx, "default", "rr")
+	require.NoError(t, err)
+
+	pfx, err := pkcs12.LegacyDES.Encode(key, leaf, nil, "")
+	require.NoError(t, err)
+
+	value := []byte(base64.StdEncoding.EncodeToString(pfx))
+	off := false
+
+	// Writers spin on the name until restore publishes it, so their first
+	// successful write lands right after the certificate becomes visible.
+	for round := range 20 {
+		vault := fmt.Sprintf("rv%d", round)
+
+		var wg sync.WaitGroup
+
+		wg.Add(3)
+
+		go func() { defer wg.Done(); _, _ = m.RestoreCertificate(ctx, vault, blob) }()
+
+		go func() {
+			defer wg.Done()
+
+			for range 10000 {
+				if _, err := m.UpdateCertificate(ctx, vault, "rr", "", &driver.KVCertificatePatch{Enabled: &off}); err == nil {
+					return
+				}
+			}
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			for range 10000 {
+				if _, err := m.BackupCertificate(ctx, vault, "rr"); err == nil {
+					_, _ = m.ImportCertificate(ctx, vault, "rr", &driver.KVImportCertificateParams{Value: value})
+					return
+				}
+			}
+		}()
+
+		wg.Wait()
+	}
+}
+
+func TestConcurrentRecoverAndPurge(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for range 50 {
+		_, err := m.CreateCertificate(ctx, "default", "rp", createParams())
+		require.NoError(t, err)
+
+		_, err = m.DeleteCertificate(ctx, "default", "rp")
+		require.NoError(t, err)
+
+		var wg sync.WaitGroup
+
+		wg.Add(2)
+
+		go func() { defer wg.Done(); _, _ = m.RecoverDeletedCertificate(ctx, "default", "rp") }()
+		go func() { defer wg.Done(); _ = m.PurgeDeletedCertificate(ctx, "default", "rp") }()
+
+		wg.Wait()
+
+		vd := m.vault("default")
+		_, certLeft := vd.certs.Get("rp")
+		_, secretLeft := vd.secrets.Get("rp")
+		_, keyLeft := vd.keys.Get("rp")
+
+		require.Equal(t, certLeft, secretLeft, "secret outlived or lost its certificate")
+		require.Equal(t, certLeft, keyLeft, "key outlived or lost its certificate")
+
+		if certLeft {
+			_, err = m.DeleteCertificate(ctx, "default", "rp")
+			require.NoError(t, err)
+			require.NoError(t, m.PurgeDeletedCertificate(ctx, "default", "rp"))
+		}
+	}
+}
+
+func TestCertificateNameIsShared(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateCertificate(ctx, "default", "owned", createParams())
+	require.NoError(t, err)
+
+	_, err = m.SetKeyVaultSecret(ctx, "default", "owned", driver.KVSetParams{Value: []byte("x")})
+	assert.True(t, errors.IsAlreadyExists(err), "set secret on a certificate's secret")
+
+	_, err = m.CreateKey(ctx, "default", "owned", &driver.KVCreateKeyParams{Kty: ktyRSA, KeySize: 2048})
+	assert.True(t, errors.IsAlreadyExists(err), "create key on a certificate's key")
+
+	_, err = m.RotateKey(ctx, "default", "owned")
+	assert.True(t, errors.IsAlreadyExists(err), "rotate a certificate's key")
+
+	_, err = m.SetKeyVaultSecret(ctx, "default", "plain", driver.KVSetParams{Value: []byte("x")})
+	require.NoError(t, err)
+
+	_, err = m.CreateCertificate(ctx, "default", "plain", createParams())
+	assert.True(t, errors.IsAlreadyExists(err), "certificate over an existing secret")
+
+	_, err = m.CancelCertificateOperation(ctx, "default", "owned", true)
+	require.NoError(t, err)
+
+	c, err := m.GetCertificate(ctx, "default", "owned", "")
+	require.NoError(t, err)
+	assert.True(t, c.CancellationRequested)
 }

@@ -55,7 +55,15 @@ func (m *Mock) SetKeyVaultSecret(_ context.Context, vault, name string, params d
 		return nil, err
 	}
 
-	store := m.vault(vault).secrets
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "secret", name); err != nil {
+		return nil, err
+	}
+
+	store := vd.secrets
 
 	if sd, ok := store.Get(name); ok {
 		sd.mu.Lock()

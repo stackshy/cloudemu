@@ -33,6 +33,9 @@ type KVCertificate struct {
 	Created     int64
 	Updated     int64
 	PolicyRaw   []byte
+	// CancellationRequested reports whether cancellation was requested on the
+	// certificate's latest create operation.
+	CancellationRequested bool
 }
 
 // KVDeletedCertificate is a soft-deleted Azure Key Vault certificate with its
@@ -73,6 +76,9 @@ type KeyVaultCertificates interface {
 	// UpdateCertificatePolicy merges policy members into the stored policy.
 	// It returns the resulting policy.
 	UpdateCertificatePolicy(ctx context.Context, vault, name string, policy []byte) ([]byte, error)
+	// CancelCertificateOperation records a cancellation request on the latest
+	// create operation. Issuance is synchronous, so the operation stays complete.
+	CancelCertificateOperation(ctx context.Context, vault, name string, cancel bool) (*KVCertificate, error)
 	// BackupCertificate returns an opaque blob of the certificate, key and secret.
 	// Every version is included.
 	BackupCertificate(ctx context.Context, vault, name string) ([]byte, error)

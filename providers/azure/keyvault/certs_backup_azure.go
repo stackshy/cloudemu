@@ -78,16 +78,18 @@ func (m *Mock) RestoreCertificate(_ context.Context, vault string, backup []byte
 		sd = restoreSecret(b.Secret)
 	}
 
-	if err := m.installRestored(m.vault(vault), name, cd, sd, kd); err != nil {
-		return nil, err
-	}
-
+	// Build the response while cd is still private: once installRestored
+	// publishes it, other writers may change it under its own lock.
 	v := findCertVersion(cd, "")
 	if v == nil {
 		v = &cd.versions[len(cd.versions)-1]
 	}
 
 	kv := v.toKV(name)
+
+	if err := m.installRestored(m.vault(vault), name, cd, sd, kd); err != nil {
+		return nil, err
+	}
 
 	return &kv, nil
 }

@@ -558,3 +558,73 @@ func TestSDKCancelCompletedCertificateOperation(t *testing.T) {
 		t.Fatalf("cancel on a missing certificate: %v, want 404", err)
 	}
 }
+
+func TestSDKCertificateOwnsItsName(t *testing.T) {
+	env := newCertEnv(t)
+	ctx := context.Background()
+	certs := env.certs(t, "default")
+	secrets := env.secrets(t, "default")
+
+	createCert(t, certs, "owned", "application/x-pkcs12")
+
+	_, err := secrets.SetSecret(ctx, "owned", azsecrets.SetSecretParameters{Value: to.Ptr("x")}, nil)
+	if statusCodeOf(err) != http.StatusConflict {
+		t.Fatalf("SetSecret on a certificate's secret: %v, want 409", err)
+	}
+
+	if _, err = secrets.SetSecret(ctx, "plain", azsecrets.SetSecretParameters{Value: to.Ptr("x")}, nil); err != nil {
+		t.Fatalf("SetSecret: %v", err)
+	}
+
+	_, err = certs.CreateCertificate(ctx, "plain", azcertificates.CreateCertificateParameters{
+		CertificatePolicy: selfSignedCertPolicy("application/x-pkcs12"),
+	}, nil)
+	if statusCodeOf(err) != http.StatusConflict {
+		t.Fatalf("certificate over an existing secret: %v, want 409", err)
+	}
+
+	// A cancellation request is kept on the operation.
+	if _, err = certs.UpdateCertificateOperation(ctx, "owned", azcertificates.UpdateCertificateOperationParameter{
+		CancellationRequested: to.Ptr(true),
+	}, nil); err != nil {
+		t.Fatalf("UpdateCertificateOperation: %v", err)
+	}
+
+	op, err := certs.GetCertificateOperation(ctx, "owned", nil)
+	if err != nil || op.CancellationRequested == nil || !*op.CancellationRequested {
+		t.Fatalf("GetCertificateOperation cancellation = %v (%v), want true", op.CancellationRequested, err)
+	}
+
+	if op.IssuerParameters == nil || *op.IssuerParameters.Name != "Self" {
+		t.Fatalf("self-signed operation issuer = %+v", op.IssuerParameters)
+	}
+}
+
+func TestSDKImportedCertificateOperationIssuer(t *testing.T) {
+	env := newCertEnv(t)
+	ctx := context.Background()
+	certs := env.certs(t, "default")
+
+	leafKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, leaf := issuedChain(t, leafKey)
+
+	pfx, err := pkcs12.LegacyDES.Encode(leafKey, leaf, nil, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err = certs.ImportCertificate(ctx, "imp", azcertificates.ImportCertificateParameters{
+		Base64EncodedCertificate: to.Ptr(base64.StdEncoding.EncodeToString(pfx)),
+	}, nil); err != nil {
+		t.Fatalf("ImportCertificate: %v", err)
+	}
+
+	op, err := certs.GetCertificateOperation(ctx, "imp", nil)
+	if err != nil || op.IssuerParameters == nil || *op.IssuerParameters.Name != "Unknown" {
+		t.Fatalf("imported operation issuer = %+v (%v), want Unknown", op.IssuerParameters, err)
+	}
+}

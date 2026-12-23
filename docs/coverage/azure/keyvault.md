@@ -40,6 +40,7 @@ KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane
 | Operation | Description |
 | --- | --- |
 | `BackupCertificate` | BackupCertificate returns an opaque blob of the certificate, key and secret. |
+| `CancelCertificateOperation` | CancelCertificateOperation records a cancellation request on the latest |
 | `CreateCertificate` |  |
 | `DeleteCertificate` |  |
 | `GetCertificate` |  |
