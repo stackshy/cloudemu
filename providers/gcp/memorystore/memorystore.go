@@ -160,7 +160,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	var spec *driver.RedisSpec
 
 	if engine == engineRedis {
-		if spec, err = resolveSpec(cfg.Redis, nil, tier, version); err != nil {
+		if spec, err = resolveSpec(cfg.Redis, nil, tier, version, m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
 	}
@@ -199,6 +199,16 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	cd := &cacheData{
 		info:  info,
 		items: memstore.New[cacheItem](),
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// A concurrent create of the same name may have won while the engine started.
+	if m.caches.Has(cfg.Name) {
+		_ = cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info)
+
+		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
 	}
 
 	m.caches.Set(cfg.Name, cd)
@@ -297,7 +307,8 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 
 	spec := cd.info.Redis
 	if cd.info.Engine == engineRedis && (cfg.Redis != nil || spec == nil) {
-		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info)); err != nil {
+		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info),
+			m.opts.Clock.Now()); err != nil {
 			return nil, err
 		}
 	}

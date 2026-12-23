@@ -60,10 +60,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	defer m.mu.Unlock()
 
 	for name, cs := range snap.Caches {
-		// Older snapshots stored a capacity tier such as "M1" as the node type.
-		if validateTier(cs.Info.NodeType) != nil {
-			cs.Info.NodeType = tierBasic
-		}
+		migrateLegacy(&cs.Info)
 
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
 		if len(cs.Items) > 0 {

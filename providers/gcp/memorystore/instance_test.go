@@ -233,7 +233,10 @@ func TestRedisSpecRules(t *testing.T) {
 
 	info, err := m.CreateCache(ctx, driver.CacheConfig{Name: "lib"})
 	require.NoError(t, err)
-	assert.Equal(t, &driver.RedisSpec{MemorySizeGB: 1, ReadReplicasMode: readReplicasDisabled}, info.Redis)
+	assert.Equal(t, &driver.RedisSpec{
+		MemorySizeGB: 1, ReadReplicasMode: readReplicasDisabled,
+		Persistence: &driver.RedisPersistence{Mode: persistenceDisabled},
+	}, info.Redis)
 
 	_, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "lib", NodeType: tierStandardHA})
 	assert.True(t, errors.IsInvalidArgument(err), "tier change: %v", err)
@@ -255,4 +258,31 @@ func TestRedisSpecRules(t *testing.T) {
 	got, err := m.GetCache(ctx, "rr")
 	require.NoError(t, err)
 	assert.Equal(t, 5, got.Redis.ReplicaCount)
+}
+
+// TestConcurrentCreateUpdate runs under -race: create hands back a copy of the
+// stored info while updates rewrite it.
+func TestConcurrentCreateUpdate(t *testing.T) {
+	m, _ := newTestMock()
+	ctx := context.Background()
+
+	const rounds = 200
+
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		for range rounds {
+			_, _ = m.UpdateCache(ctx, driver.CacheConfig{Name: "race", Tags: map[string]string{"k": "v"}})
+		}
+	}()
+
+	for range rounds {
+		if _, err := m.CreateCache(ctx, driver.CacheConfig{Name: "race"}); err == nil {
+			require.NoError(t, m.DeleteCache(ctx, "race"))
+		}
+	}
+
+	<-done
 }
