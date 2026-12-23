@@ -32,6 +32,7 @@ type wireMessage struct {
 	Attributes  map[string]string `json:"attributes,omitempty"`
 	OrderingKey string            `json:"orderingKey,omitempty"`
 	PublishTime time.Time         `json:"publishTime"`
+	Routed      bool              `json:"routed,omitempty"`
 }
 
 type wireTopic struct {
@@ -95,6 +96,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 			m := &ts.messages[i]
 			wt.Messages = append(wt.Messages, wireMessage{
 				ID: m.id, Body: m.body, Attributes: m.attributes, OrderingKey: m.orderingKey, PublishTime: m.publishTime,
+				Routed: m.routed,
 			})
 		}
 
@@ -137,6 +139,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		for _, m := range wt.Messages {
 			ts.messages = append(ts.messages, storedMessage{
 				id: m.ID, body: m.Body, attributes: m.Attributes, orderingKey: m.OrderingKey, publishTime: m.PublishTime,
+				routed: m.Routed,
 			})
 		}
 
@@ -166,6 +169,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 	}
 
 	h.mu.Lock()
+	h.stopTriggersLocked()
 	h.topics, h.subs, h.snapshots = topics, subs, snaps
 	h.schemas = importSchemas(ws.Schemas)
 	h.ackCounter.Store(ws.Counter)

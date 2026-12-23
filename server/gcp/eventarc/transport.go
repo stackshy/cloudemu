@@ -60,10 +60,10 @@ type transportMessage struct {
 
 // DeliverPubSub delivers a message received on a trigger's subscription,
 // reporting whether the trigger's destination accepted it. message is the
-// PubsubMessage JSON. A message carrying ce-* attributes is an event a Google
-// source routed through the transport; any other message is a
-// messagePublished event.
-func (h *Handler) DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte) bool {
+// PubsubMessage JSON. A routed message is an event a Google source put on the
+// transport, described by its ce-* attributes; any other message, whatever its
+// attributes, is a messagePublished event.
+func (h *Handler) DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool {
 	d, ok := h.bus.(delivery)
 	// projects/{p}/locations/{l}/triggers/{id}
 	parts := strings.Split(trigger, "/")
@@ -73,8 +73,10 @@ func (h *Handler) DeliverPubSub(ctx context.Context, trigger, topic, subscriptio
 		return true
 	}
 
-	event := routedEvent(&msg)
-	if event == nil {
+	var event *ebdriver.Event
+	if routed {
+		event = routedEvent(&msg)
+	} else {
 		event = publishedEvent(&msg, topic, subscription, message)
 	}
 
@@ -85,13 +87,8 @@ func (h *Handler) DeliverPubSub(ctx context.Context, trigger, topic, subscriptio
 	return d.DeliverToTrigger(ctx, h.busFor(ctx, parts[1], parts[3]), parts[5], event)
 }
 
-// routedEvent rebuilds the CloudEvent a Google source put on the transport, or
-// returns nil when the message is not one.
+// routedEvent rebuilds the CloudEvent a Google source put on the transport.
 func routedEvent(msg *transportMessage) *ebdriver.Event {
-	if msg.Attributes[ceType] == "" {
-		return nil
-	}
-
 	data, err := base64.StdEncoding.DecodeString(msg.Data)
 	if err != nil {
 		return nil

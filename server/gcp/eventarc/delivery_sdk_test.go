@@ -39,6 +39,7 @@ func newDeliveryEnv(t *testing.T) *deliveryEnv {
 	cloud := cloudemu.NewGCP()
 	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(cloud)))
 	t.Cleanup(ts.Close)
+	t.Cleanup(func() { _ = cloud.PubSub.Close() })
 
 	opts := []option.ClientOption{option.WithEndpoint(ts.URL), option.WithoutAuthentication()}
 
@@ -182,6 +183,36 @@ func TestPubSubTriggerDelivers(t *testing.T) {
 
 	_, err = e.ps.Projects.Subscriptions.Get(sub).Context(e.ctx).Do()
 	wantGoogleAPIError(t, err, 404, "")
+}
+
+// TestPublishedCloudEventAttributes: a message a publisher sends with ce-*
+// attributes (a CloudEvent in binary content mode) is still a messagePublished
+// event, and its attributes reach the destination inside the message.
+func TestPublishedCloudEventAttributes(t *testing.T) {
+	e := newDeliveryEnv(t)
+	rec := e.receiver(t, "receiver")
+	trig := e.createTrigger(t, "ce", publishedFilter(), "receiver")
+
+	if _, err := e.ps.Projects.Topics.Publish(trig.Transport.Pubsub.Topic, &pubsub.PublishRequest{
+		Messages: []*pubsub.PubsubMessage{{Data: "aGk=", Attributes: map[string]string{
+			"ce-type": "com.example.order.created", "ce-source": "//example.com/orders", "ce-id": "order-1",
+		}}},
+	}).Context(e.ctx).Do(); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+
+	waitFor(t, "delivery", func() bool { return rec.count() == 1 })
+
+	got := rec.requests()[0]
+	if got.Headers["Ce-Type"][0] != pubsubPublished || got.Headers["Ce-Id"][0] == "order-1" {
+		t.Fatalf("headers = %v, want a messagePublished event", got.Headers)
+	}
+
+	for _, want := range []string{`"ce-type":"com.example.order.created"`, `"ce-source":"//example.com/orders"`, `"data":"aGk="`} {
+		if !strings.Contains(string(got.Body), want) {
+			t.Fatalf("body %s lacks %s", got.Body, want)
+		}
+	}
 }
 
 // TestTriggerRedeliversUntilAccepted: a destination that fails keeps the

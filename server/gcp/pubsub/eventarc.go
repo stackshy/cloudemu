@@ -24,20 +24,27 @@ const (
 	maxRedeliveriesPerTick = 100
 )
 
-// triggerRetryPolicy is the backoff Eventarc sets on the subscriptions it
-// creates for triggers.
-const triggerRetryPolicy = `{"minimumBackoff":"10s","maximumBackoff":"600s"}`
+// The backoff and retention Eventarc sets on the subscriptions it creates for
+// triggers: an event is retried for 24 hours.
+const (
+	triggerRetryPolicy = `{"minimumBackoff":"10s","maximumBackoff":"600s"}`
+	triggerRetention   = "86400s"
+)
 
 // TriggerDeliverer receives the messages of the subscriptions Eventarc manages,
-// reporting whether the trigger's destination accepted the message.
+// reporting whether the trigger's destination accepted the message. message is
+// the PubsubMessage JSON. routed is set for an event Eventarc itself put on the
+// transport topic (see PublishEvent); any other message is a publisher's.
 type TriggerDeliverer interface {
-	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte) bool
+	DeliverPubSub(ctx context.Context, trigger, topic, subscription string, message []byte, routed bool) bool
 }
 
-// triggerJob is one message waiting to be delivered to a trigger.
+// triggerJob is one message waiting to be delivered to a trigger, for the
+// state generation it was queued in.
 type triggerJob struct {
 	sub string
 	idx int
+	gen uint64
 }
 
 // SetTriggerDeliverer wires Eventarc, so a publish reaches the triggers
@@ -87,7 +94,7 @@ func (h *Handler) CreateManagedSubscription(ctx context.Context, subscriptionRef
 
 	cfg := subscription{
 		Name: subscriptionRef, Topic: topic, AckDeadlineSeconds: defaultAckDeadlineSeconds,
-		RetryPolicy: json.RawMessage(triggerRetryPolicy),
+		RetryPolicy: json.RawMessage(triggerRetryPolicy), MessageRetentionDuration: triggerRetention,
 	}
 	applySubscriptionDefaults(&cfg)
 
@@ -125,10 +132,55 @@ func (h *Handler) DeleteManagedSubscription(_ context.Context, subscriptionRef s
 	delete(h.subs, h.keyFor(projectctx.FromPath(subscriptionRef), shortName(subscriptionRef)))
 }
 
-// PublishEvent publishes a message to a topic given by full resource name. It
-// carries the events Eventarc routes through a trigger's transport topic.
+// PublishEvent publishes an event Eventarc routes through a trigger's transport
+// topic, given by full resource name. The message is marked routed.
 func (h *Handler) PublishEvent(ctx context.Context, topic string, data []byte, attributes map[string]string) {
-	h.PublishMessage(ctx, projectctx.FromPath(topic), shortName(topic), data, attributes)
+	h.publishStored(ctx, projectctx.FromPath(topic), shortName(topic),
+		&storedMessage{body: string(data), attributes: attributes, routed: true})
+}
+
+// Close stops trigger delivery: queued deliveries are dropped, the ones in
+// flight are canceled and the workers exit. The serve binary closes the
+// handler of a state it replaces on reset or restore.
+func (h *Handler) Close() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	h.stopTriggersLocked()
+	h.closed = true
+
+	return nil
+}
+
+// stopTriggersLocked drops the queued and pending trigger deliveries of the
+// current state and cancels the ones in flight. Workers finish the delivery
+// they are on and exit, so the pool is idle and ready for the next state.
+func (h *Handler) stopTriggersLocked() {
+	h.triggerGen++
+	h.triggerQueue = nil
+
+	if h.triggerCancel != nil {
+		h.triggerCancel()
+		h.triggerCtx, h.triggerCancel = nil, nil
+	}
+
+	if h.retryTimer != nil {
+		h.retryTimer.Stop()
+		h.retryTimer = nil
+	}
+
+	for _, sub := range h.subs {
+		sub.inflight = nil
+	}
+}
+
+// deliveryCtxLocked is the context deliveries of the current state run under.
+func (h *Handler) deliveryCtxLocked() context.Context {
+	if h.triggerCtx == nil {
+		h.triggerCtx, h.triggerCancel = context.WithCancel(context.Background())
+	}
+
+	return h.triggerCtx
 }
 
 // headerDepth is the delivery depth of a request made by an event destination,
@@ -180,8 +232,18 @@ func (h *Handler) redeliverTriggers(now time.Time) bool {
 			continue
 		}
 
-		for _, idx := range dueTriggerMessages(sub, ts, now) {
-			queued = h.enqueueTriggerLocked(key, sub, idx) || queued
+		due, next := dueTriggerMessages(sub, ts, now)
+		for _, idx := range due {
+			if !h.enqueueTriggerLocked(key, sub, idx) {
+				next = now
+				break
+			}
+
+			queued = true
+		}
+
+		if !next.IsZero() {
+			h.scheduleRetryLocked(next)
 		}
 	}
 
@@ -190,19 +252,27 @@ func (h *Handler) redeliverTriggers(now time.Time) bool {
 	return queued
 }
 
-// dueTriggerMessages lists the messages of a trigger subscription that
-// are waiting for a delivery attempt. Expired messages are dropped.
-func dueTriggerMessages(sub *subState, ts *topicState, now time.Time) []int {
+// dueTriggerMessages lists the messages of a trigger subscription that are
+// waiting for a delivery attempt, and when the next one not listed is due (zero
+// when none is). Expired messages are dropped.
+func dueTriggerMessages(sub *subState, ts *topicState, now time.Time) (due []int, next time.Time) {
 	leased := make(map[int]bool, len(sub.outstanding))
 	for _, l := range sub.outstanding {
 		leased[l.msgIdx] = true
 	}
 
-	var due []int
-
-	for idx := ts.base; idx < ts.end() && idx < sub.endOr() && len(due) < maxRedeliveriesPerTick; idx++ {
-		if sub.acked[idx] || sub.inflight[idx] || leased[idx] || now.Before(sub.notBefore[idx]) {
+	for idx := ts.base; idx < ts.end() && idx < sub.endOr(); idx++ {
+		if sub.acked[idx] || sub.inflight[idx] || leased[idx] {
 			continue
+		}
+
+		if at := sub.notBefore[idx]; now.Before(at) {
+			next = earliest(next, at)
+			continue
+		}
+
+		if len(due) == maxRedeliveriesPerTick {
+			return due, now
 		}
 
 		if !sub.holds(ts, now.Sub(ts.at(idx).publishTime)) {
@@ -213,13 +283,22 @@ func dueTriggerMessages(sub *subState, ts *topicState, now time.Time) []int {
 		due = append(due, idx)
 	}
 
-	return due
+	return due, next
+}
+
+// earliest is the earlier of two times, a zero next meaning none yet.
+func earliest(next, at time.Time) time.Time {
+	if next.IsZero() || at.Before(next) {
+		return at
+	}
+
+	return next
 }
 
 // enqueueTriggerLocked queues one delivery unless it is already in flight or
 // the queue is full; a message left out is picked up by a later Tick.
 func (h *Handler) enqueueTriggerLocked(key string, sub *subState, idx int) bool {
-	if sub.inflight[idx] || len(h.triggerQueue) >= maxTriggerQueue {
+	if h.closed || sub.inflight[idx] || len(h.triggerQueue) >= maxTriggerQueue {
 		return false
 	}
 
@@ -228,13 +307,13 @@ func (h *Handler) enqueueTriggerLocked(key string, sub *subState, idx int) bool 
 	}
 
 	sub.inflight[idx] = true
-	h.triggerQueue = append(h.triggerQueue, triggerJob{sub: key, idx: idx})
+	h.triggerQueue = append(h.triggerQueue, triggerJob{sub: key, idx: idx, gen: h.triggerGen})
 
 	return true
 }
 
 func (h *Handler) startTriggerWorkersLocked() {
-	if h.triggers == nil {
+	if h.triggers == nil || h.closed {
 		return
 	}
 
@@ -248,10 +327,12 @@ func (h *Handler) startTriggerWorkersLocked() {
 // triggerTarget is everything one delivery needs, read under h.mu.
 type triggerTarget struct {
 	deliverer TriggerDeliverer
+	ctx       context.Context //nolint:containedctx // the delivery's cancellable context
 	trigger   string
 	topic     string
 	sub       string
 	message   []byte
+	routed    bool
 	depth     int
 }
 
@@ -276,8 +357,8 @@ func (h *Handler) runTriggerWorker() {
 			continue
 		}
 
-		ctx := recursionguard.WithDepth(context.Background(), target.depth)
-		accepted := target.deliverer.DeliverPubSub(ctx, target.trigger, target.topic, target.sub, target.message)
+		ctx := recursionguard.WithDepth(target.ctx, target.depth)
+		accepted := target.deliverer.DeliverPubSub(ctx, target.trigger, target.topic, target.sub, target.message, target.routed)
 		h.settleTrigger(job, accepted)
 	}
 }
@@ -286,7 +367,7 @@ func (h *Handler) runTriggerWorker() {
 // acked, expired or its subscription is gone.
 func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
 	sub, ok := h.subs[job.sub]
-	if !ok {
+	if !ok || job.gen != h.triggerGen {
 		return triggerTarget{}, false
 	}
 
@@ -305,8 +386,8 @@ func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
 	}
 
 	return triggerTarget{
-		deliverer: h.triggers, trigger: sub.trigger, topic: sub.cfg.Topic, sub: sub.cfg.Name,
-		message: body, depth: stored.depth,
+		deliverer: h.triggers, ctx: h.deliveryCtxLocked(), trigger: sub.trigger, topic: sub.cfg.Topic,
+		sub: sub.cfg.Name, message: body, routed: stored.routed, depth: stored.depth,
 	}, true
 }
 
@@ -315,7 +396,7 @@ func (h *Handler) triggerTargetLocked(job triggerJob) (triggerTarget, bool) {
 func (h *Handler) settleTrigger(job triggerJob, accepted bool) {
 	h.mu.Lock()
 
-	if sub, ok := h.subs[job.sub]; ok {
+	if sub, ok := h.subs[job.sub]; ok && job.gen == h.triggerGen {
 		delete(sub.inflight, job.idx)
 
 		ts := h.topics[sub.topic]
@@ -329,10 +410,50 @@ func (h *Handler) settleTrigger(job triggerJob, accepted bool) {
 		default:
 			sub.deliveryAttempts[job.idx]++
 			h.deliveryFailed(sub, job.idx, h.now())
+			h.scheduleRetryLocked(sub.notBefore[job.idx])
 		}
 	}
 
 	h.mu.Unlock()
 
 	h.flushDeadLetters(context.Background())
+}
+
+// minRetryDelay spaces retries of a subscription that has no backoff.
+const minRetryDelay = time.Second
+
+// scheduleRetryLocked arms the retry timer for a failed delivery due at, so
+// retries also happen where nothing calls Tick (the Go library, or serve with
+// --tick-interval 0). One timer serves every subscription: it fires for the
+// earliest due retry and queues everything due by then.
+func (h *Handler) scheduleRetryLocked(at time.Time) {
+	now := h.now()
+	if at.Before(now.Add(minRetryDelay)) {
+		at = now.Add(minRetryDelay)
+	}
+
+	if h.closed || (h.retryTimer != nil && !h.retryAt.After(at)) {
+		return
+	}
+
+	if h.retryTimer != nil {
+		h.retryTimer.Stop()
+	}
+
+	gen := h.triggerGen
+	h.retryAt = at
+	h.retryTimer = time.AfterFunc(at.Sub(now), func() { h.retryFired(gen) })
+}
+
+func (h *Handler) retryFired(gen uint64) {
+	h.mu.Lock()
+	if gen != h.triggerGen {
+		h.mu.Unlock()
+		return
+	}
+
+	h.retryTimer = nil
+	h.mu.Unlock()
+
+	h.redeliverTriggers(h.now())
 }

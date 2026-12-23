@@ -257,7 +257,7 @@ func binaryCloudEvent(ctx context.Context, event *ebdriver.Event) (header http.H
 func (m *Mock) deliverHTTP(ctx context.Context, uri string, event *ebdriver.Event) bool {
 	header, body := binaryCloudEvent(ctx, event)
 
-	reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), deliveryTimeout)
+	reqCtx, cancel := context.WithTimeout(ctx, deliveryTimeout)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, uri, bytes.NewReader(body))

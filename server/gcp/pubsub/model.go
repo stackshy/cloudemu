@@ -1,6 +1,7 @@
 package pubsub
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -49,6 +50,9 @@ type storedMessage struct {
 	publishTime time.Time
 	// depth is the delivery depth of the request that published the message.
 	depth int
+	// routed marks an event Eventarc put on a trigger's transport topic. No
+	// publisher can set it.
+	routed bool
 }
 
 // topicState holds a topic's message log and IAM policy. Topic existence and
@@ -144,6 +148,15 @@ type Handler struct {
 	triggers       TriggerDeliverer
 	triggerQueue   []triggerJob
 	triggerWorkers int
+	// triggerGen changes when the state is replaced or the handler closes, so
+	// deliveries of the old state are dropped; triggerCancel aborts them.
+	triggerGen    uint64
+	triggerCtx    context.Context //nolint:containedctx // cancels the background deliveries
+	triggerCancel context.CancelFunc
+	closed        bool
+	// retryTimer wakes the earliest pending trigger retry at retryAt.
+	retryTimer *time.Timer
+	retryAt    time.Time
 
 	ackCounter atomic.Uint64
 
