@@ -42,7 +42,7 @@ func TestCreateCache(t *testing.T) {
 		{name: "success with defaults", cfg: driver.CacheConfig{Name: "my-cache"}},
 		{
 			name: "success with custom engine and node type",
-			cfg:  driver.CacheConfig{Name: "custom", Engine: "memcached", NodeType: "M3"},
+			cfg:  driver.CacheConfig{Name: "custom", Engine: "memcached", NodeType: "STANDARD_HA"},
 		},
 		{name: "empty name", cfg: driver.CacheConfig{}, expectErr: true},
 		{
@@ -87,7 +87,7 @@ func TestCreateCacheDefaults(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "redis", info.Engine)
-	assert.Equal(t, "M1", info.NodeType)
+	assert.Equal(t, "BASIC", info.NodeType)
 }
 
 func TestCreateCacheCustomValues(t *testing.T) {
@@ -97,12 +97,12 @@ func TestCreateCacheCustomValues(t *testing.T) {
 	info, err := m.CreateCache(ctx, driver.CacheConfig{
 		Name:     "custom-cache",
 		Engine:   "memcached",
-		NodeType: "M3",
+		NodeType: "STANDARD_HA",
 	})
 	require.NoError(t, err)
 
 	assert.Equal(t, "memcached", info.Engine)
-	assert.Equal(t, "M3", info.NodeType)
+	assert.Equal(t, "STANDARD_HA", info.NodeType)
 }
 
 func TestCreateCacheSelfLink(t *testing.T) {
