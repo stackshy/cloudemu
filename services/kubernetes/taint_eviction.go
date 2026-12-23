@@ -199,13 +199,12 @@ func (s *ClusterState) processNoExecuteLocked() bool {
 
 	for _, key := range s.sortedPodKeysLocked() {
 		pod := s.pods[key]
-		// An earlier eviction's owner reconcile may have removed this Pod already.
-		if pod == nil {
+		if !taintCandidate(pod) {
 			continue
 		}
 
 		taints := byNode[pod.Spec.NodeName]
-		if len(taints) == 0 || pod.DeletionTimestamp != nil || podTerminal(pod) {
+		if len(taints) == 0 {
 			continue
 		}
 
@@ -221,6 +220,13 @@ func (s *ClusterState) processNoExecuteLocked() bool {
 	}
 
 	return evicted
+}
+
+// taintCandidate reports whether the taint manager may judge pod. A nil pod is
+// one an earlier eviction's owner reconcile already removed; a Pod that is
+// terminating or finished is left alone.
+func taintCandidate(pod *corev1.Pod) bool {
+	return pod != nil && pod.DeletionTimestamp == nil && !podTerminal(pod)
 }
 
 // processPodTaintsLocked applies the eviction decision to one Pod: it reports

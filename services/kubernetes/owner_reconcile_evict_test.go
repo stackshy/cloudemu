@@ -5,7 +5,10 @@
 package kubernetes_test
 
 import (
+	"context"
+	"io"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -282,5 +285,57 @@ func TestOwnerReconcile_EvictionSubresourceReplacesPod(t *testing.T) {
 
 	if live := livePods(t, f.base); len(live) != 1 || live[0].Name == old.Name {
 		t.Fatalf("after eviction: live pods = %d, want 1 replacement", len(live))
+	}
+}
+
+// A direct delete of a Deployment pod publishes exactly one MODIFIED event for
+// the Deployment, so the owner is reconciled once per delete. The watch has no
+// history, so it is opened (and its headers received, which means it is
+// subscribed) before the delete.
+func TestOwnerReconcile_DirectDeleteDeploymentEmitsOneModified(t *testing.T) {
+	f := newEvictFixture(t, false)
+
+	resp := do(t, http.MethodPost, f.base+"/apis/apps/v1/namespaces/default/deployments",
+		mustJSON(t, makeDeployment("web", 3)))
+	resp.Body.Close()
+
+	deployURL := f.base + "/apis/apps/v1/namespaces/default/deployments"
+
+	resp = do(t, http.MethodGet, deployURL, nil)
+	list := decodeMap(t, resp.Body)
+	resp.Body.Close()
+
+	meta, _ := list["metadata"].(map[string]any)
+
+	rv, _ := meta["resourceVersion"].(string)
+	if rv == "" {
+		t.Fatal("deployment list has no resourceVersion")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		deployURL+"?watch=true&resourceVersion="+rv, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	watch, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("open deployment watch: %v", err)
+	}
+	defer watch.Body.Close()
+
+	deletePodByName(t, f.base, listDeploymentPods(t, f.base).Items[0].Name)
+
+	// Give the stream time to flush whatever the delete published, then stop it.
+	time.Sleep(300 * time.Millisecond)
+	cancel()
+
+	body, _ := io.ReadAll(watch.Body) // ends with the context error once cancelled
+
+	if n := strings.Count(string(body), `"type":"MODIFIED"`); n != 1 {
+		t.Fatalf("deployment MODIFIED events after one pod delete = %d, want 1", n)
 	}
 }
