@@ -58,6 +58,8 @@ func TestAsyncOpsRejectsUnknownAndServesIssued(t *testing.T) {
 	for _, p := range []string{
 		opSub + "/providers/Microsoft.Compute/locations/eastus/operationresults/op1",
 		opSub + "/providers/Microsoft.Compute/locations/eastus/operationStatuses/op2",
+		// azurerm joins an endpoint ending in "/" with the issued path.
+		"/" + opSub + "/providers/Microsoft.Compute/locations/eastus/operationStatuses/op2",
 	} {
 		rec := do(http.MethodGet, p)
 		if rec.Code != http.StatusOK || rec.Body.String() != "2030-05-06T07:08:09Z" {
