@@ -284,3 +284,26 @@ func TestSDKDataPlaneOfDeletedVaultIsGone(t *testing.T) {
 		t.Errorf("deleted vault data plane = %d %s, want 404 VaultNotFound", status, code)
 	}
 }
+
+// TestSDKDeletedManagedHSMs covers the deleted Managed HSM list that
+// `az keyvault list-deleted` reads beside deletedVaults: no Managed HSM is
+// emulated, so the list is empty and a named lookup is 404.
+func TestSDKDeletedManagedHSMs(t *testing.T) {
+	_, ts := newDeletedVaultsEnv(t)
+	ctx := context.Background()
+
+	hsms, err := armkeyvault.NewManagedHsmsClient(delSub, fakeCred{}, delARMOptions(ts))
+	if err != nil {
+		t.Fatalf("managed HSMs client: %v", err)
+	}
+
+	page, err := hsms.NewListDeletedPager(nil).NextPage(ctx)
+	if err != nil || len(page.Value) != 0 {
+		t.Fatalf("ListDeleted = %v, %v; want an empty list", page.Value, err)
+	}
+
+	_, err = hsms.GetDeleted(ctx, "nohsm", delLocation, nil)
+	if statusCodeOf(err) != http.StatusNotFound {
+		t.Fatalf("GetDeleted(nohsm) = %v, want 404", err)
+	}
+}
