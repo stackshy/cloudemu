@@ -204,7 +204,17 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, scope, 
 		return
 	}
 
-	l, created := h.store.Put(scope, name, req.Properties.Level, req.Properties.Notes)
+	level, err := lockprov.CanonicalLevel(req.Properties.Level)
+	if err == nil {
+		err = lockprov.ValidateLock(name, req.Properties.Notes)
+	}
+
+	if err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	l, created := h.store.Put(scope, name, level, req.Properties.Notes)
 
 	status := http.StatusOK
 	if created {
@@ -241,7 +251,13 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, scope string) {
 		return
 	}
 
+	// $filter=atScope() asks for the locks that apply at the scope: the ones
+	// on it and on every scope above it. Without it the listing is the scope
+	// and everything below it.
 	stored := h.store.List(scope)
+	if isAtScopeFilter(r.URL.Query().Get("$filter")) {
+		stored = h.store.AtScope(scope)
+	}
 
 	out := listResponse{Value: make([]lockResponse, 0, len(stored))}
 	for i := range stored {
@@ -313,4 +329,10 @@ func normalizeScope(raw string) string {
 	}
 
 	return "/" + strings.Join(kept, "/")
+}
+
+// isAtScopeFilter reports a $filter of atScope(), the one lock filter ARM
+// defines.
+func isAtScopeFilter(filter string) bool {
+	return strings.EqualFold(strings.ReplaceAll(filter, " ", ""), "atScope()")
 }
