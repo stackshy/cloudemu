@@ -44,7 +44,13 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 	subShort := shortName(body.Subscription)
 	key := h.keyFor(project, name)
 
+	if err := checkLabels(body.Labels); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	h.mu.Lock()
+	h.sweepSnapshotsLocked(h.now())
 
 	sub, ok := h.subs[h.refKeyIn(project, body.Subscription)]
 	if !ok {
@@ -61,12 +67,24 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 		return
 	}
 
+	// The lifetime is 7 days minus the age of the oldest unacked message.
+	now := h.now()
+	lifetime := snapshotTTL - h.oldestUnackedAge(sub, now)
+
+	if lifetime < minSnapshotLifetime {
+		h.mu.Unlock()
+		writeError(w, http.StatusBadRequest, reasonFailedPrecondition,
+			"the subscription's backlog is too old: the snapshot would expire in less than 1 hour")
+
+		return
+	}
+
 	snap := &snapState{
 		topic:      sub.topic,
 		acked:      copyIntSet(sub.acked),
 		labels:     body.Labels,
-		createTime: time.Now().UTC(),
-		expireTime: time.Now().UTC().Add(snapshotTTL),
+		createTime: now,
+		expireTime: now.Add(lifetime),
 	}
 	h.snapshots[key] = snap
 	h.mu.Unlock()
@@ -75,9 +93,10 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 }
 
 func (h *Handler) getSnapshot(w http.ResponseWriter, project, name string) {
-	h.mu.RLock()
+	h.mu.Lock()
+	h.sweepSnapshotsLocked(h.now())
 	snap, ok := h.snapshots[h.keyFor(project, name)]
-	h.mu.RUnlock()
+	h.mu.Unlock()
 
 	if !ok {
 		writeError(w, http.StatusNotFound, reasonNotFound, "snapshot "+name+" not found")
@@ -104,7 +123,8 @@ func (h *Handler) deleteSnapshot(w http.ResponseWriter, project, name string) {
 }
 
 func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project string) {
-	h.mu.RLock()
+	h.mu.Lock()
+	h.sweepSnapshotsLocked(h.now())
 	items := make([]snapshot, 0, len(h.snapshots))
 
 	for key, snap := range h.snapshots {
@@ -112,7 +132,7 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 			items = append(items, snapshotJSON(project, snapName, snap))
 		}
 	}
-	h.mu.RUnlock()
+	h.mu.Unlock()
 
 	page, err := pagination.PaginateSorted(items, func(a, b snapshot) bool { return a.Name < b.Name },
 		r.URL.Query().Get("pageToken"), pageSize(r))
@@ -125,7 +145,8 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 }
 
 func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort string) {
-	h.mu.RLock()
+	h.mu.Lock()
+	h.sweepSnapshotsLocked(h.now())
 	names := make([]string, 0)
 
 	topicKey := h.keyFor(project, topicShort)
@@ -136,7 +157,7 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 			names = append(names, snapshotName(snapProject, snapName))
 		}
 	}
-	h.mu.RUnlock()
+	h.mu.Unlock()
 
 	sort.Strings(names)
 	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
@@ -175,9 +196,15 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 
 	switch {
 	case req.Snapshot != "":
+		h.sweepSnapshotsLocked(h.now())
+
 		snap, sok := h.snapshots[h.refKeyIn(projectctx.ProjectOr(r.Context(), h.defaultProject), req.Snapshot)]
 		if !sok {
 			return http.StatusNotFound, reasonNotFound, "snapshot not found"
+		}
+
+		if snap.topic != sub.topic {
+			return http.StatusBadRequest, reasonFailedPrecondition, "the snapshot's topic does not match the subscription's topic"
 		}
 
 		sub.acked = copyIntSet(snap.acked)
@@ -187,30 +214,40 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 			return http.StatusBadRequest, reasonInvalidArgument, "invalid time: " + err.Error()
 		}
 
-		sub.acked = h.ackedBefore(sub.topic, t)
+		h.seekToTime(sub, t)
 	default:
 		return http.StatusBadRequest, reasonInvalidArgument, "seek requires time or snapshot"
 	}
 
 	sub.outstanding = make(map[string]*lease)
+	sub.notBefore = make(map[int]time.Time)
+	// A seek restarts delivery attempt counting.
+	sub.deliveryAttempts = make(map[int]int)
 
 	return http.StatusOK, "", ""
 }
 
-// ackedBefore returns the set of message indices published before t (marked
-// acknowledged after a time-based seek). The caller holds h.mu.
-func (h *Handler) ackedBefore(topicShort string, t time.Time) map[int]bool {
-	acked := make(map[int]bool)
-
-	if ts, ok := h.topics[topicShort]; ok {
-		for i := range ts.messages {
-			if ts.messages[i].publishTime.Before(t) {
-				acked[i] = true
-			}
-		}
+// seekToTime acks everything published before t and makes retained messages
+// published from t on unacked again. Acked messages that were not retained stay
+// acked. The caller holds h.mu.
+func (h *Handler) seekToTime(sub *subState, t time.Time) {
+	ts, ok := h.topics[sub.topic]
+	if !ok {
+		return
 	}
 
-	return acked
+	now := h.now()
+
+	for i := ts.base; i < ts.end(); i++ {
+		published := ts.at(i).publishTime
+
+		switch {
+		case published.Before(t):
+			sub.acked[i] = true
+		case sub.replayable(ts, i, now.Sub(published)):
+			delete(sub.acked, i)
+		}
+	}
 }
 
 func snapshotJSON(project, name string, snap *snapState) snapshot {

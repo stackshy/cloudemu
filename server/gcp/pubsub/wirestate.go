@@ -35,6 +35,7 @@ type wireMessage struct {
 }
 
 type wireTopic struct {
+	Base                 int               `json:"base,omitempty"`
 	Messages             []wireMessage     `json:"messages,omitempty"`
 	IAM                  *iamPolicy        `json:"iam,omitempty"`
 	Labels               map[string]string `json:"labels,omitempty"`
@@ -53,6 +54,10 @@ type wireSub struct {
 	Acked            map[int]bool `json:"acked,omitempty"`
 	DeliveryAttempts map[int]int  `json:"deliveryAttempts,omitempty"`
 	IAM              *iamPolicy   `json:"iam,omitempty"`
+
+	NotBefore map[int]time.Time `json:"notBefore,omitempty"`
+	Start     int               `json:"start,omitempty"`
+	End       *int              `json:"end,omitempty"`
 }
 
 type wireSnap struct {
@@ -80,7 +85,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 
 	for k, ts := range h.topics {
 		wt := &wireTopic{
-			IAM: ts.iam, Labels: ts.labels, LabelsSet: ts.labelsSet,
+			Base: ts.base, IAM: ts.iam, Labels: ts.labels, LabelsSet: ts.labelsSet,
 			MsgRetentionDuration: ts.msgRetentionDuration, SchemaSettings: ts.schemaSettings,
 			KmsKeyName: ts.kmsKeyName, MessageStoragePolicy: ts.messageStoragePolicy, SatisfiesPzs: ts.satisfiesPzs,
 		}
@@ -99,6 +104,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 		ws.Subs[k] = &wireSub{
 			Config: s.cfg, Topic: s.topic, CreateTime: s.createTime,
 			Acked: s.acked, DeliveryAttempts: s.deliveryAttempts, IAM: s.iam,
+			NotBefore: s.notBefore, Start: s.start, End: s.end,
 		}
 	}
 
@@ -122,7 +128,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 
 	for k, wt := range ws.Topics {
 		ts := &topicState{
-			iam: wt.IAM, labels: wt.Labels, labelsSet: wt.LabelsSet,
+			base: wt.Base, iam: wt.IAM, labels: wt.Labels, labelsSet: wt.LabelsSet,
 			msgRetentionDuration: wt.MsgRetentionDuration, schemaSettings: wt.SchemaSettings,
 			kmsKeyName: wt.KmsKeyName, messageStoragePolicy: wt.MessageStoragePolicy, satisfiesPzs: wt.SatisfiesPzs,
 		}
@@ -146,7 +152,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		subs[k] = &subState{
 			cfg: s.Config, topic: s.Topic, createTime: s.CreateTime, iam: s.IAM, filter: filter,
 			acked: orEmpty(s.Acked), deliveryAttempts: orEmpty(s.DeliveryAttempts),
-			outstanding: make(map[string]*lease),
+			outstanding: make(map[string]*lease), notBefore: orEmpty(s.NotBefore), start: s.Start, end: s.End,
 		}
 	}
 

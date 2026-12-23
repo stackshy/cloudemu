@@ -765,3 +765,19 @@ func removeByIndices(qd *queueData, indices []int) {
 		qd.messages = append(qd.messages[:idx], qd.messages[idx+1:]...)
 	}
 }
+
+// Clock is the configured time source. The REST handler shares it, so retention
+// and ack deadlines follow a FakeClock in the library and the server alike.
+func (m *Mock) Clock() config.Clock {
+	return m.opts.Clock
+}
+
+// Tick runs the attached handler's time-driven work, such as dead lettering
+// lapsed deliveries. It does nothing until a handler attaches.
+func (m *Mock) Tick(now time.Time) bool {
+	m.mu.RLock()
+	t, ok := m.wire.(config.Tickable)
+	m.mu.RUnlock()
+
+	return ok && t.Tick(now)
+}
