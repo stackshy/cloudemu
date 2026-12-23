@@ -93,6 +93,8 @@ func specs() []spec {
 			Package: "memorystore",
 			Tables: []table{
 				{Var: "instanceEnums", Root: (&redispb.Instance{}).ProtoReflect().Descriptor()},
+				{Var: "failoverEnums", Root: (&redispb.FailoverInstanceRequest{}).ProtoReflect().Descriptor()},
+				{Var: "rescheduleEnums", Root: (&redispb.RescheduleMaintenanceRequest{}).ProtoReflect().Descriptor()},
 			},
 		},
 	}

@@ -74,7 +74,7 @@ func TestGAPICInstanceNumericEnumsLifecycle(t *testing.T) {
 		Instance: &redispb.Instance{
 			DisplayName:           "v1",
 			Tier:                  redispb.Instance_STANDARD_HA,
-			MemorySizeGb:          1,
+			MemorySizeGb:          5,
 			ConnectMode:           redispb.Instance_PRIVATE_SERVICE_ACCESS,
 			TransitEncryptionMode: redispb.Instance_SERVER_AUTHENTICATION,
 			ReadReplicasMode:      redispb.Instance_READ_REPLICAS_ENABLED,
