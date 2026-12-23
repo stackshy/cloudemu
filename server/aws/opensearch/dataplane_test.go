@@ -351,6 +351,20 @@ func TestSDKSettleAndDefaults(t *testing.T) {
 	if desc, err = d.client.DescribeDomain(ctx, &awsos.DescribeDomainInput{DomainName: shop}); err != nil || !aws.ToBool(desc.DomainStatus.Deleted) {
 		t.Fatalf("while deleting = %+v, %v", desc, err)
 	}
+
+	var invalid *ostypes.ValidationException
+
+	_, err = d.client.UpdateDomainConfig(ctx, &awsos.UpdateDomainConfigInput{
+		DomainName: shop, ClusterConfig: &ostypes.ClusterConfig{InstanceCount: aws.Int32(3)},
+	})
+	if !errors.As(err, &invalid) {
+		t.Fatalf("UpdateDomainConfig while deleting = %v", err)
+	}
+
+	_, err = d.client.UpgradeDomain(ctx, &awsos.UpgradeDomainInput{DomainName: shop, TargetVersion: aws.String("OpenSearch_3.1")})
+	if !errors.As(err, &invalid) {
+		t.Fatalf("UpgradeDomain while deleting = %v", err)
+	}
 }
 
 func TestSDKTagLimitStatus(t *testing.T) {

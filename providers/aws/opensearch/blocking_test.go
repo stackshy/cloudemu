@@ -2,6 +2,7 @@ package opensearch_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -149,4 +150,34 @@ func TestRestoredDomainReportsItsConfig(t *testing.T) {
 	if err = checkProfile(c, 2, 1); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func TestDeletingDomainRefusesChanges(t *testing.T) {
+	m, clock := settling(t)
+	ctx := context.Background()
+	createDomain(t, m, "gone")
+	clock.Advance(time.Minute)
+
+	if _, err := m.DeleteDomain(ctx, "gone"); err != nil {
+		t.Fatal(err)
+	}
+
+	nodes := int32(3)
+	patch := &driver.ClusterConfigPatch{InstanceCount: &nodes}
+
+	for _, dryRun := range []bool{false, true} {
+		_, _, err := m.UpdateDomainConfig(ctx, driver.UpdateDomainConfigInput{DomainName: "gone", ClusterConfig: patch, DryRun: dryRun})
+		wantException(t, err, driver.ExValidation)
+	}
+
+	_, err := m.UpgradeDomain(ctx, "gone", "OpenSearch_3.1", true, nil)
+	wantException(t, err, driver.ExValidation)
+
+	st, err := m.DescribeDomain(ctx, "gone")
+	if err != nil || st.ClusterConfig.InstanceCount != 1 || st.EngineVersion == "OpenSearch_3.1" {
+		t.Fatalf("domain = %+v, %v, want it unchanged", st, err)
+	}
+
+	_, err = m.CreateIndex(ctx, "gone", "i", map[string]json.RawMessage{})
+	wantException(t, err, driver.ExDependencyFailure)
 }

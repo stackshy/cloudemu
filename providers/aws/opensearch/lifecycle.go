@@ -36,6 +36,16 @@ func domainStateAt(dd *domainData, t time.Time) string {
 	return dd.status.DomainProcessingStatus
 }
 
+// changeableLocked rejects a change to a domain that is being deleted. The
+// caller holds dd.mu.
+func changeableLocked(dd *domainData) error {
+	if dd.status.Deleted {
+		return validation("Domain is still being deleted: %s", dd.status.DomainName)
+	}
+
+	return nil
+}
+
 // observedStatus returns a deep copy of the domain's status as a client sees
 // it at t: a domain has no endpoint until its Creating window ends. The caller
 // holds dd.mu.

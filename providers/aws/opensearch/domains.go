@@ -332,6 +332,10 @@ func (m *Mock) UpdateDomainConfig(_ context.Context, in driver.UpdateDomainConfi
 	dd.mu.Lock()
 	defer dd.mu.Unlock()
 
+	if err := changeableLocked(dd); err != nil {
+		return nil, false, err
+	}
+
 	next := snapshotConfig(dd.config)
 	applyConfigPatch(&next, in)
 	next.UpdatedAt = m.now()
