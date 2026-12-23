@@ -99,7 +99,8 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
-		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs:
+		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
+		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
 	}
 
@@ -140,6 +141,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case resourceTypeDiskEncryptionSets:
 		h.serveDiskEncryptionSet(w, r, rp)
+		return
+	case resourceTypeHostGroups:
+		h.serveHostGroup(w, r, rp)
+		return
+	case resourceTypeCapacityReservationGroups:
+		h.serveCapacityReservationGroup(w, r, rp)
+		return
+	case resourceTypeGalleries:
+		h.serveGallery(w, r, rp)
 		return
 	}
 

@@ -42,6 +42,8 @@ type certDataSnapshot struct {
 	Versions       []certVersionSnapshot `json:"versions,omitempty"`
 	DeletedAt      time.Time             `json:"deletedAt,omitempty"`
 	ScheduledPurge time.Time             `json:"scheduledPurge,omitempty"`
+	// CancelRequested is the latest create operation's cancellation flag.
+	CancelRequested bool `json:"cancelRequested,omitempty"`
 }
 
 // certVersionSnapshot mirrors the unexported certVersion.
@@ -64,7 +66,9 @@ func snapshotCert(cd *certData) *certDataSnapshot {
 	cd.mu.RLock()
 	defer cd.mu.RUnlock()
 
-	cs := &certDataSnapshot{Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge}
+	cs := &certDataSnapshot{
+		Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge, CancelRequested: cd.cancelRequested,
+	}
 
 	for i := range cd.versions {
 		v := &cd.versions[i]
@@ -80,7 +84,9 @@ func snapshotCert(cd *certData) *certDataSnapshot {
 }
 
 func restoreCert(cs *certDataSnapshot) *certData {
-	cd := &certData{name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge}
+	cd := &certData{
+		name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge, cancelRequested: cs.CancelRequested,
+	}
 
 	for i := range cs.Versions {
 		v := &cs.Versions[i]
