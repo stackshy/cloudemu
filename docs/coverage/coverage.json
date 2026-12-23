@@ -8983,6 +8983,9 @@
     "interface": "EMR",
     "operations": [
       {
+        "name": "AddInstanceFleet"
+      },
+      {
         "name": "AddInstanceGroups"
       },
       {
@@ -8998,10 +9001,25 @@
         "name": "CreateSecurityConfiguration"
       },
       {
+        "name": "CreateStudio"
+      },
+      {
+        "name": "CreateStudioSessionMapping"
+      },
+      {
         "name": "DeleteSecurityConfiguration"
       },
       {
+        "name": "DeleteStudio"
+      },
+      {
+        "name": "DeleteStudioSessionMapping"
+      },
+      {
         "name": "DescribeCluster"
+      },
+      {
+        "name": "DescribeNotebookExecution"
       },
       {
         "name": "DescribeSecurityConfiguration"
@@ -9010,7 +9028,19 @@
         "name": "DescribeStep"
       },
       {
+        "name": "DescribeStudio"
+      },
+      {
         "name": "GetAutoTerminationPolicy"
+      },
+      {
+        "name": "GetBlockPublicAccessConfiguration"
+      },
+      {
+        "name": "GetManagedScalingPolicy"
+      },
+      {
+        "name": "GetStudioSessionMapping"
       },
       {
         "name": "ListBootstrapActions"
@@ -9019,10 +9049,19 @@
         "name": "ListClusters"
       },
       {
+        "name": "ListInstanceFleets"
+      },
+      {
         "name": "ListInstanceGroups"
       },
       {
         "name": "ListInstances"
+      },
+      {
+        "name": "ListNotebookExecutions"
+      },
+      {
+        "name": "ListReleaseLabels"
       },
       {
         "name": "ListSecurityConfigurations"
@@ -9031,13 +9070,43 @@
         "name": "ListSteps"
       },
       {
+        "name": "ListStudioSessionMappings"
+      },
+      {
+        "name": "ListStudios"
+      },
+      {
+        "name": "ListSupportedInstanceTypes"
+      },
+      {
+        "name": "ModifyCluster"
+      },
+      {
+        "name": "ModifyInstanceFleet"
+      },
+      {
         "name": "ModifyInstanceGroups"
+      },
+      {
+        "name": "PutAutoScalingPolicy"
       },
       {
         "name": "PutAutoTerminationPolicy"
       },
       {
+        "name": "PutBlockPublicAccessConfiguration"
+      },
+      {
+        "name": "PutManagedScalingPolicy"
+      },
+      {
+        "name": "RemoveAutoScalingPolicy"
+      },
+      {
         "name": "RemoveAutoTerminationPolicy"
+      },
+      {
+        "name": "RemoveManagedScalingPolicy"
       },
       {
         "name": "RemoveTags"
@@ -9058,7 +9127,19 @@
         "name": "SetVisibleToAllUsers"
       },
       {
+        "name": "StartNotebookExecution"
+      },
+      {
+        "name": "StopNotebookExecution"
+      },
+      {
         "name": "TerminateJobFlows"
+      },
+      {
+        "name": "UpdateStudio"
+      },
+      {
+        "name": "UpdateStudioSessionMapping"
       }
     ],
     "providers": {
