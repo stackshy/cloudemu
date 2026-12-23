@@ -24,6 +24,22 @@ func invalidState(format string, args ...any) error {
 	return &driver.APIError{Exception: driver.ExInvalidState, Err: errors.Newf(errors.FailedPrecondition, format, args...)}
 }
 
+// requestInProgress builds a RequestInProgressException-tagged error.
+func requestInProgress(arn string) error {
+	return &driver.APIError{
+		Exception: driver.ExRequestInProgress,
+		Err:       errors.Newf(errors.FailedPrecondition, "certificate %q has not been issued yet", arn),
+	}
+}
+
+// invalidDomainValidationOptions builds an InvalidDomainValidationOptionsException-tagged error.
+func invalidDomainValidationOptions(format string, args ...any) error {
+	return &driver.APIError{
+		Exception: driver.ExInvalidDomainValidationOptions,
+		Err:       errors.Newf(errors.InvalidArgument, format, args...),
+	}
+}
+
 // tooManyTags builds a TooManyTagsException-tagged error.
 func tooManyTags(format string, args ...any) error {
 	return &driver.APIError{Exception: driver.ExTooManyTags, Err: errors.Newf(errors.InvalidArgument, format, args...)}

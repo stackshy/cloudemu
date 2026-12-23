@@ -5,10 +5,12 @@ package driver
 // InvalidParameterException, …) that don't map one-to-one to canonical codes, so
 // errors carry the exception they concern.
 const (
-	ExInvalidArn       = "InvalidArnException"
-	ExInvalidParameter = "InvalidParameterException"
-	ExInvalidState     = "InvalidStateException"
-	ExTooManyTags      = "TooManyTagsException"
+	ExInvalidArn                     = "InvalidArnException"
+	ExInvalidDomainValidationOptions = "InvalidDomainValidationOptionsException"
+	ExInvalidParameter               = "InvalidParameterException"
+	ExInvalidState                   = "InvalidStateException"
+	ExRequestInProgress              = "RequestInProgressException"
+	ExTooManyTags                    = "TooManyTagsException"
 )
 
 // APIError tags a canonical cloudemu error with the ACM exception name it
