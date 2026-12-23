@@ -9,51 +9,70 @@ import (
 
 // selectQuery is the minimal parsed form of a SelectResourceConfig /
 // SelectAggregateResourceConfig expression the emulator supports: a projection
-// (either "*" or an explicit list of top-level fields) plus an optional
+// ("*", meaning the scalar fields, or an explicit list of top-level fields) plus an optional
 // WHERE resourceType = '...' equality filter.
 type selectQuery struct {
-	projectAll   bool
-	fields       []string // requested top-level fields when !projectAll
+	fields       []string // documented names of the projected top-level fields
 	resourceType string   // WHERE resourceType filter; empty = no filter
 	hasResFilter bool
 }
 
-// fieldResourceType is the projectable / filterable resourceType column name.
-const fieldResourceType = "resourcetype"
+// itemVersion is the version of the configuration item format.
+const itemVersion = "1.3"
 
-// selectFieldValue returns the projected value for a supported top-level field,
-// or ok=false if the field is not projectable.
-func selectFieldValue(field string, i *driver.ConfigurationItem) (value any, ok bool) {
-	switch field {
-	case fieldResourceType:
-		return i.ResourceType, true
-	case "resourceid":
-		return i.ResourceID, true
-	case "resourcename":
-		return i.ResourceName, true
-	case "arn":
-		return i.Arn, true
-	case "awsregion":
-		return i.AwsRegion, true
-	case "accountid":
-		return i.AccountID, true
-	case "configuration":
-		return json.RawMessage(orNull(i.Configuration)), true
-	case "configurationitemstatus":
-		return i.ConfigurationState, true
-	case "tags":
-		return i.Tags, true
-	default:
-		return nil, false
+// selectRow returns every projectable field of an item under its documented
+// name.
+func selectRow(i *driver.ConfigurationItem) map[string]any {
+	row := map[string]any{
+		"accountId":                    i.AccountID,
+		"arn":                          i.Arn,
+		"awsRegion":                    i.AwsRegion,
+		"configuration":                json.RawMessage(orNull(i.Configuration)),
+		"configurationItemCaptureTime": eventTime(i.CaptureTime),
+		"configurationItemStatus":      i.ConfigurationState,
+		"resourceId":                   i.ResourceID,
+		"resourceName":                 i.ResourceName,
+		"resourceType":                 i.ResourceType,
+		"supplementaryConfiguration":   rawValues(i.SupplementaryConfig),
+		"tags":                         i.Tags,
+		"version":                      itemVersion,
 	}
+
+	if i.AvailabilityZone != "" {
+		row["availabilityZone"] = i.AvailabilityZone
+	}
+
+	if !i.ResourceCreated.IsZero() {
+		row["resourceCreationTime"] = eventTime(i.ResourceCreated)
+	}
+
+	return row
 }
 
+// orNull returns s when it is JSON, and null when it is empty. A configuration
+// PutResourceConfig supplied as plain text is quoted.
 func orNull(s string) string {
 	if s == "" {
 		return "null"
 	}
 
+	if !json.Valid([]byte(s)) {
+		quoted, _ := json.Marshal(s)
+
+		return string(quoted)
+	}
+
 	return s
+}
+
+// rawValues renders a map whose values are themselves JSON documents.
+func rawValues(in map[string]string) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(in))
+	for k, v := range in {
+		out[k] = json.RawMessage(orNull(v))
+	}
+
+	return out
 }
 
 // invalidExpression returns a typed InvalidExpressionException.
@@ -109,20 +128,20 @@ func (q *selectQuery) parseProjection(selectPart string) error {
 		return invalidExpression("SELECT projection is empty")
 	}
 
-	if selectPart == "*" {
-		q.projectAll = true
+	if selectPart == driver.AllSelectFields {
+		q.fields = driver.ScalarSelectFields()
 
 		return nil
 	}
 
 	for _, f := range strings.Split(selectPart, ",") {
-		field := strings.ToLower(strings.TrimSpace(f))
-		if field == "" {
+		if strings.TrimSpace(f) == "" {
 			return invalidExpression("empty projected field")
 		}
 
-		if _, ok := selectFieldValue(field, &driver.ConfigurationItem{}); !ok {
-			return invalidExpression("unsupported projected field %q", field)
+		field, ok := driver.SelectField(f)
+		if !ok {
+			return invalidExpression("unsupported projected field %q", strings.TrimSpace(f))
 		}
 
 		q.fields = append(q.fields, field)
@@ -140,8 +159,8 @@ func (q *selectQuery) parseWhere(wherePart string) error {
 		return invalidExpression("unsupported WHERE clause %q", wherePart)
 	}
 
-	col := strings.ToLower(strings.TrimSpace(eq[0]))
-	if col != fieldResourceType {
+	col := strings.TrimSpace(eq[0])
+	if !strings.EqualFold(col, "resourceType") {
 		return invalidExpression("unsupported WHERE column %q (only resourceType is supported)", col)
 	}
 
@@ -184,19 +203,13 @@ func indexKeyword(s, kw string) int {
 
 // projectItem renders a single configuration item into the query's projection.
 func (q *selectQuery) projectItem(item *driver.ConfigurationItem) (string, error) {
-	if q.projectAll {
-		if item.Configuration == "" {
-			return "{}", nil
-		}
-
-		return item.Configuration, nil
-	}
-
+	all := selectRow(item)
 	row := make(map[string]any, len(q.fields))
 
 	for _, f := range q.fields {
-		v, _ := selectFieldValue(f, item)
-		row[f] = v
+		if v, ok := all[f]; ok {
+			row[f] = v
+		}
 	}
 
 	b, err := json.Marshal(row)

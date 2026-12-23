@@ -28,6 +28,8 @@ const (
 	ExInvalidNextToken                          = "InvalidNextTokenException"
 	ExNoAvailableConfigurationRecorder          = "NoAvailableConfigurationRecorderException"
 	ExNoAvailableDeliveryChannel                = "NoAvailableDeliveryChannelException"
+	ExNoRunningConfigurationRecorder            = "NoRunningConfigurationRecorderException"
+	ExConformancePackTemplateValidation         = "ConformancePackTemplateValidationException"
 	ExLastDeliveryChannelDeleteFailed           = "LastDeliveryChannelDeleteFailedException"
 	ExTooManyTags                               = "TooManyTagsException"
 )

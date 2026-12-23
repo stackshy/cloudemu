@@ -21,7 +21,10 @@ import (
 // localSourceAuthorized reports whether the emulator's local account/region is a
 // selected source of the named aggregator AND has a matching
 // AggregationAuthorization. Returns noSuchAggregator if the aggregator is absent.
-func (m *Mock) localSourceAuthorized(aggregatorName string) (bool, error) {
+//
+// It records pending resource changes first, so an aggregate read sees the same
+// state as a direct one.
+func (m *Mock) localSourceAuthorized(ctx context.Context, aggregatorName string) (bool, error) {
 	ad, ok := m.aggregators.Get(aggregatorName)
 	if !ok {
 		return false, noSuchAggregator(aggregatorName)
@@ -34,6 +37,8 @@ func (m *Mock) localSourceAuthorized(aggregatorName string) (bool, error) {
 	if !selected {
 		return false, nil
 	}
+
+	m.syncResources(ctx)
 
 	m.authMu.RLock()
 	defer m.authMu.RUnlock()
@@ -84,9 +89,9 @@ func containsString(hay []string, needle string) bool {
 // DescribeAggregateComplianceByConfigRules returns local rules as the aggregate,
 // gated on the local source being authorized.
 func (m *Mock) DescribeAggregateComplianceByConfigRules(
-	_ context.Context, aggregatorName string, page driver.Page,
+	ctx context.Context, aggregatorName string, page driver.Page,
 ) ([]driver.ConfigRule, string, error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -101,9 +106,9 @@ func (m *Mock) DescribeAggregateComplianceByConfigRules(
 // DescribeAggregateComplianceByConformancePacks returns local packs, gated on
 // the local source being authorized.
 func (m *Mock) DescribeAggregateComplianceByConformancePacks(
-	_ context.Context, aggregatorName string, page driver.Page,
+	ctx context.Context, aggregatorName string, page driver.Page,
 ) ([]driver.ConformancePack, string, error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -120,7 +125,7 @@ func (m *Mock) DescribeAggregateComplianceByConformancePacks(
 func (m *Mock) GetAggregateComplianceDetailsByConfigRule(
 	ctx context.Context, aggregatorName, ruleName, _, _ string, page driver.Page,
 ) ([]driver.Evaluation, string, error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -137,7 +142,7 @@ func (m *Mock) GetAggregateComplianceDetailsByConfigRule(
 func (m *Mock) GetAggregateConfigRuleComplianceSummary(
 	ctx context.Context, aggregatorName string, _ driver.Page,
 ) (compliant, nonCompliant int32, err error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -152,9 +157,9 @@ func (m *Mock) GetAggregateConfigRuleComplianceSummary(
 // GetAggregateConformancePackComplianceSummary summarizes local pack compliance,
 // gated on the local source being authorized.
 func (m *Mock) GetAggregateConformancePackComplianceSummary(
-	_ context.Context, aggregatorName string, _ driver.Page,
+	ctx context.Context, aggregatorName string, _ driver.Page,
 ) (compliant, nonCompliant int32, err error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return 0, 0, err
 	}
@@ -163,16 +168,25 @@ func (m *Mock) GetAggregateConformancePackComplianceSummary(
 		return 0, 0, nil
 	}
 
-	//nolint:gosec // pack count is small and non-negative; conversion cannot overflow int32.
-	return int32(m.packs.Len()), 0, nil
+	packs := m.allPacks()
+	for i := range packs {
+		switch packs[i].Compliance {
+		case driver.ComplianceCompliant:
+			compliant++
+		case driver.ComplianceNonCompliant:
+			nonCompliant++
+		}
+	}
+
+	return compliant, nonCompliant, nil
 }
 
 // GetAggregateDiscoveredResourceCounts returns local discovered-resource counts,
 // gated on the local source being authorized.
 func (m *Mock) GetAggregateDiscoveredResourceCounts(
-	_ context.Context, aggregatorName string, page driver.Page,
+	ctx context.Context, aggregatorName string, page driver.Page,
 ) (total int64, counts []driver.ResourceCount, next string, err error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return 0, nil, "", err
 	}
@@ -187,9 +201,9 @@ func (m *Mock) GetAggregateDiscoveredResourceCounts(
 // GetAggregateResourceConfig returns a locally-recorded resource item, gated on
 // the local source being authorized.
 func (m *Mock) GetAggregateResourceConfig(
-	_ context.Context, aggregatorName, resourceType, resourceID string,
+	ctx context.Context, aggregatorName, resourceType, resourceID string,
 ) (*driver.ConfigurationItem, error) {
-	authorized, err := m.localSourceAuthorized(aggregatorName)
+	authorized, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, err
 	}
@@ -213,9 +227,9 @@ func (m *Mock) GetAggregateResourceConfig(
 // BatchGetAggregateResourceConfig returns local items for the requested keys,
 // gated on the local source being authorized.
 func (m *Mock) BatchGetAggregateResourceConfig(
-	_ context.Context, aggregatorName string, keys []driver.ResourceKey,
+	ctx context.Context, aggregatorName string, keys []driver.ResourceKey,
 ) (found []driver.ConfigurationItem, unprocessed []driver.ResourceKey, err error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -232,9 +246,9 @@ func (m *Mock) BatchGetAggregateResourceConfig(
 // ListAggregateDiscoveredResources lists local resource keys, gated on the local
 // source being authorized.
 func (m *Mock) ListAggregateDiscoveredResources(
-	_ context.Context, aggregatorName, resourceType string, page driver.Page,
+	ctx context.Context, aggregatorName, resourceType string, page driver.Page,
 ) ([]driver.ResourceKey, string, error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, "", err
 	}
@@ -249,9 +263,9 @@ func (m *Mock) ListAggregateDiscoveredResources(
 // SelectAggregateResourceConfig runs a SQL-like query against local resources,
 // gated on the local source being authorized.
 func (m *Mock) SelectAggregateResourceConfig(
-	_ context.Context, aggregatorName, expression string, page driver.Page,
+	ctx context.Context, aggregatorName, expression string, page driver.Page,
 ) (rows []string, nextToken string, err error) {
-	ok, err := m.localSourceAuthorized(aggregatorName)
+	ok, err := m.localSourceAuthorized(ctx, aggregatorName)
 	if err != nil {
 		return nil, "", err
 	}

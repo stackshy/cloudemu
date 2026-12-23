@@ -2,15 +2,15 @@ package configservice
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
-// The resource-configuration query surface is backed by an in-memory store that
-// callers populate via PutResourceConfig. Real Config discovers resources
-// automatically; the emulator instead records what PutResourceConfig supplies
-// and answers queries from that. Read paths deep-copy items. Documented in
-// docs/services.md.
+// The resource-configuration query surface answers from the recorded items: the
+// ones the configuration recorder discovered (recording.go) and the ones callers
+// supplied with PutResourceConfig. Every read first records what changed since
+// the last one. Read paths deep-copy items.
 
 func copyItem(i *driver.ConfigurationItem) driver.ConfigurationItem {
 	out := *i
@@ -23,7 +23,7 @@ func copyItem(i *driver.ConfigurationItem) driver.ConfigurationItem {
 // PutResourceConfig records a custom resource's configuration item.
 //
 //nolint:gocritic // item taken by value to match the driver API.
-func (m *Mock) PutResourceConfig(_ context.Context, item driver.ConfigurationItem) error {
+func (m *Mock) PutResourceConfig(ctx context.Context, item driver.ConfigurationItem) error {
 	if item.ResourceType == "" || item.ResourceID == "" {
 		return invalidParameter("ResourceType and ResourceId are required")
 	}
@@ -32,26 +32,27 @@ func (m *Mock) PutResourceConfig(_ context.Context, item driver.ConfigurationIte
 		return invalidParameter("Configuration is required")
 	}
 
-	item.Tags = copyTags(item.Tags)
-	item.SupplementaryConfig = copyTags(item.SupplementaryConfig)
-
-	if item.CaptureTime.IsZero() {
-		item.CaptureTime = m.now()
-	}
-
-	if item.AccountID == "" {
-		item.AccountID = m.opts.AccountID
-	}
-
-	if item.AwsRegion == "" {
-		item.AwsRegion = m.opts.Region
-	}
+	key := resourceKey(item.ResourceType, item.ResourceID)
+	item.Discovered = false
 
 	if item.ConfigurationState == "" {
-		item.ConfigurationState = "OK"
+		item.ConfigurationState = driver.ItemStatusOK
 	}
 
-	m.resources.Set(resourceKey(item.ResourceType, item.ResourceID), &item)
+	m.recMu.Lock()
+
+	change := itemChange{kind: changeCreate}
+
+	if prev, ok := m.resources.Get(key); ok {
+		p := copyItem(prev)
+		change = itemChange{kind: changeUpdate, prev: &p}
+	}
+
+	m.storeItem(key, &item)
+	m.recMu.Unlock()
+
+	change.item = copyItem(&item)
+	m.publishItemChanges(ctx, []itemChange{change})
 
 	return nil
 }
@@ -91,30 +92,76 @@ func (m *Mock) matchingResources(resourceType, resourceID string) []driver.Confi
 	return out
 }
 
-// GetResourceConfigHistory returns the recorded item(s) for a resource.
+// GetResourceConfigHistory returns the items recorded for a resource, newest
+// first unless the window asks for the forward order. A deleted resource keeps
+// its history.
 func (m *Mock) GetResourceConfigHistory(
-	_ context.Context, resourceType, resourceID string, page driver.Page,
+	ctx context.Context, resourceType, resourceID string, page driver.Page, window ...driver.HistoryWindow,
 ) ([]driver.ConfigurationItem, string, error) {
 	if resourceType == "" || resourceID == "" {
 		return nil, "", invalidParameter("resourceType and resourceId are required")
 	}
 
-	items := m.matchingResources(resourceType, resourceID)
-	if len(items) == 0 {
+	m.syncResources(ctx)
+
+	past := m.historyOf(resourceKey(resourceType, resourceID))
+	if len(past) == 0 {
 		return nil, "", tagged(driver.ExResourceNotDiscovered, notFoundCode,
 			"resource %s/%s has not been discovered", resourceType, resourceID)
 	}
 
-	return paginate(items, page)
+	var w driver.HistoryWindow
+	if len(window) > 0 {
+		w = window[0]
+	}
+
+	return paginate(windowItems(past, w), page)
 }
 
-// DeleteResourceConfig removes a recorded resource item.
-func (m *Mock) DeleteResourceConfig(_ context.Context, resourceType, resourceID string) error {
+// windowItems copies the items inside w in the order it asks for. past is
+// oldest first.
+func windowItems(past []driver.ConfigurationItem, w driver.HistoryWindow) []driver.ConfigurationItem {
+	out := make([]driver.ConfigurationItem, 0, len(past))
+
+	for i := range past {
+		at := past[i].CaptureTime
+		if (!w.Earlier.IsZero() && at.Before(w.Earlier)) || (!w.Later.IsZero() && at.After(w.Later)) {
+			continue
+		}
+
+		out = append(out, copyItem(&past[i]))
+	}
+
+	if !w.Forward {
+		slices.Reverse(out)
+	}
+
+	return out
+}
+
+// DeleteResourceConfig records that a custom resource was deleted. Its history
+// keeps a ResourceDeleted item.
+func (m *Mock) DeleteResourceConfig(ctx context.Context, resourceType, resourceID string) error {
 	if resourceType == "" || resourceID == "" {
 		return invalidParameter("ResourceType and ResourceId are required")
 	}
 
-	m.resources.Delete(resourceKey(resourceType, resourceID))
+	key := resourceKey(resourceType, resourceID)
+
+	m.recMu.Lock()
+
+	prev, ok := m.resources.Get(key)
+	if !ok {
+		m.recMu.Unlock()
+
+		return nil
+	}
+
+	change := m.deleteItem(key, prev)
+	m.recMu.Unlock()
+
+	m.publishItemChanges(ctx, []itemChange{change})
+	m.dropDeletedEvaluations([]itemChange{change})
 
 	return nil
 }
@@ -136,11 +183,13 @@ func (m *Mock) batchGet(
 
 // BatchGetResourceConfig returns recorded items for the requested keys.
 func (m *Mock) BatchGetResourceConfig(
-	_ context.Context, keys []driver.ResourceKey,
+	ctx context.Context, keys []driver.ResourceKey,
 ) (found []driver.ConfigurationItem, unprocessed []driver.ResourceKey, err error) {
 	if len(keys) == 0 {
 		return nil, nil, invalidParameter("resourceKeys must not be empty")
 	}
+
+	m.syncResources(ctx)
 
 	return m.batchGet(keys)
 }
@@ -165,7 +214,9 @@ func (m *Mock) listResourceKeys(
 			continue
 		}
 
-		out = append(out, driver.ResourceKey{ResourceType: all[i].ResourceType, ResourceID: all[i].ResourceID})
+		out = append(out, driver.ResourceKey{
+			ResourceType: all[i].ResourceType, ResourceID: all[i].ResourceID, ResourceName: all[i].ResourceName,
+		})
 	}
 
 	return paginate(out, page)
@@ -173,8 +224,10 @@ func (m *Mock) listResourceKeys(
 
 // ListDiscoveredResources lists recorded resource keys of a type.
 func (m *Mock) ListDiscoveredResources(
-	_ context.Context, resourceType string, ids []string, page driver.Page,
+	ctx context.Context, resourceType string, ids []string, page driver.Page,
 ) ([]driver.ResourceKey, string, error) {
+	m.syncResources(ctx)
+
 	return m.listResourceKeys(resourceType, ids, page)
 }
 
@@ -221,8 +274,10 @@ func (m *Mock) discoveredCounts(
 
 // GetDiscoveredResourceCounts returns per-type counts of recorded resources.
 func (m *Mock) GetDiscoveredResourceCounts(
-	_ context.Context, resourceTypes []string, page driver.Page,
+	ctx context.Context, resourceTypes []string, page driver.Page,
 ) (total int64, counts []driver.ResourceCount, next string, err error) {
+	m.syncResources(ctx)
+
 	return m.discoveredCounts(resourceTypes, page)
 }
 
@@ -253,7 +308,7 @@ func (m *Mock) selectResultsFiltered(q selectQuery, page driver.Page) (rows []st
 // grammar (projection + WHERE resourceType=...) against the recorded items.
 // Unsupported syntax is a typed InvalidExpressionException.
 func (m *Mock) SelectResourceConfig(
-	_ context.Context, expression string, page driver.Page,
+	ctx context.Context, expression string, page driver.Page,
 ) (rows []string, nextToken string, err error) {
 	if expression == "" {
 		return nil, "", invalidParameter("Expression is required")
@@ -263,6 +318,8 @@ func (m *Mock) SelectResourceConfig(
 	if perr != nil {
 		return nil, "", perr
 	}
+
+	m.syncResources(ctx)
 
 	return m.selectResultsFiltered(q, page)
 }

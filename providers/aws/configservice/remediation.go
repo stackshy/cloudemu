@@ -172,7 +172,8 @@ func (m *Mock) DeleteRemediationExceptions(
 }
 
 // DescribeRemediationExecutionStatus returns per-resource execution status.
-// Synthesized empty (no remediation runs in the emulator).
+// It is always empty: remediation runs an SSM Automation document, which the
+// emulator does not have, so nothing is ever executed.
 func (m *Mock) DescribeRemediationExecutionStatus(
 	_ context.Context, ruleName string, _ []driver.ResourceKey, page driver.Page,
 ) ([]driver.ResourceKey, string, error) {
@@ -183,8 +184,9 @@ func (m *Mock) DescribeRemediationExecutionStatus(
 	return paginate([]driver.ResourceKey{}, page)
 }
 
-// StartRemediationExecution starts remediation for resources. Validates the rule
-// has a remediation configuration; returns the accepted keys.
+// StartRemediationExecution validates the request and that the rule has a
+// remediation configuration, but runs nothing: see
+// DescribeRemediationExecutionStatus.
 func (m *Mock) StartRemediationExecution(
 	_ context.Context, ruleName string, keys []driver.ResourceKey,
 ) ([]driver.ResourceKey, error) {

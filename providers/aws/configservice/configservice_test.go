@@ -632,8 +632,8 @@ func TestSelectResourceConfigProjection(t *testing.T) {
 		t.Fatalf("Select projection: err=%v rows=%v", err, rows)
 	}
 
-	if !strings.Contains(rows[0], `"resourceid":"b1"`) ||
-		!strings.Contains(rows[0], `"resourcetype":"AWS::S3::Bucket"`) {
+	if !strings.Contains(rows[0], `"resourceId":"b1"`) ||
+		!strings.Contains(rows[0], `"resourceType":"AWS::S3::Bucket"`) {
 		t.Fatalf("projection missing requested fields: %s", rows[0])
 	}
 }

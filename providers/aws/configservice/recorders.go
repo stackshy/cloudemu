@@ -27,6 +27,9 @@ func (m *Mock) PutConfigurationRecorder(_ context.Context, rec driver.Configurat
 		return err
 	}
 
+	rec = copyRecorder(&rec)
+	withRecordingDefaults(&rec)
+
 	now := m.now()
 
 	// Hold createMu across the scan+insert: the single-recorder cap is not atomic
@@ -199,7 +202,9 @@ func (m *Mock) DeleteConfigurationRecorder(_ context.Context, name string) error
 // StartConfigurationRecorder starts recording. Real Config requires a delivery
 // channel before recording can start; without one it is a
 // NoAvailableDeliveryChannelException.
-func (m *Mock) StartConfigurationRecorder(_ context.Context, name string) error {
+//
+// Starting records the resources that already exist.
+func (m *Mock) StartConfigurationRecorder(ctx context.Context, name string) error {
 	rd, ok := m.recorders.Get(name)
 	if !ok {
 		return noSuchRecorder(name)
@@ -218,15 +223,20 @@ func (m *Mock) StartConfigurationRecorder(_ context.Context, name string) error 
 	rd.rec.LastStatusChangeTime = now
 	rd.mu.Unlock()
 
+	m.syncResources(ctx)
+
 	return nil
 }
 
-// StopConfigurationRecorder stops recording.
-func (m *Mock) StopConfigurationRecorder(_ context.Context, name string) error {
+// StopConfigurationRecorder stops recording. Changes made before the stop are
+// recorded first; later ones are not seen until recording starts again.
+func (m *Mock) StopConfigurationRecorder(ctx context.Context, name string) error {
 	rd, ok := m.recorders.Get(name)
 	if !ok {
 		return noSuchRecorder(name)
 	}
+
+	m.syncResources(ctx)
 
 	now := m.now()
 
@@ -336,7 +346,7 @@ func mergeResourceTypes(rg *driver.RecordingGroup, types []string, add bool) *dr
 	return &driver.RecordingGroup{
 		AllSupported:      false,
 		ResourceTypes:     out,
-		RecordingStrategy: "INCLUSION_BY_RESOURCE_TYPES",
+		RecordingStrategy: strategyInclusion,
 	}
 }
 
@@ -349,7 +359,7 @@ func (m *Mock) PutServiceLinkedConfigurationRecorder(
 		return "", "", invalidParameter("ServicePrincipal is required")
 	}
 
-	name = "AWSConfigurationRecorderFor" + serviceShortName(principal)
+	name = serviceLinkedPrefix + serviceShortName(principal)
 
 	// Shares the recorders store with PutConfigurationRecorder, so it must hold
 	// the same createMu across scan+insert to preserve the single-recorder cap.
