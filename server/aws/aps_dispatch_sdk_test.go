@@ -2,6 +2,9 @@ package aws_test
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -59,4 +62,27 @@ func TestS3BucketNamedScrapers(t *testing.T) {
 	list, err := c.ListObjectsV2(ctx, &s3.ListObjectsV2Input{Bucket: aws.String("scrapers")})
 	require.NoError(t, err)
 	require.EqualValues(t, 0, aws.ToInt32(list.KeyCount))
+}
+
+// TestS3AnonymousReadBesideScrapers checks that an unsigned read of a bucket
+// named like an APS scraper root still reaches S3.
+func TestS3AnonymousReadBesideScrapers(t *testing.T) {
+	ctx := context.Background()
+	url := fullAWSServer(t).URL
+	c := s3.NewFromConfig(sdkConfig(t, url), func(o *s3.Options) { o.UsePathStyle = true })
+
+	for _, bucket := range []string{"scrapers", "scraperconfiguration"} {
+		_, err := c.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String(bucket)})
+		require.NoError(t, err)
+		_, err = c.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(bucket), Key: aws.String("obj.txt"), Body: strings.NewReader("hello")})
+		require.NoError(t, err)
+
+		resp, err := http.Get(url + "/" + bucket + "/obj.txt")
+		require.NoError(t, err)
+
+		body, err := io.ReadAll(resp.Body)
+		require.NoError(t, resp.Body.Close())
+		require.NoError(t, err)
+		require.Equal(t, "hello", string(body))
+	}
 }

@@ -9,9 +9,9 @@
 // APS routes by HTTP verb + path (e.g. POST /workspaces, GET
 // /workspaces/{workspaceId}, PUT /workspaces/{workspaceId}/rulegroupsnamespaces/
 // {name}); there is no X-Amz-Target header and no version prefix. Matches claims
-// the /workspaces, /scrapers and /scraperconfiguration trees and the /tags paths
-// that carry an APS (:aps:) ARN or are signed for APS, so it runs before the S3
-// catch-all and never shadows a sibling service's tag operations.
+// the /workspaces tree, the /scrapers and /scraperconfiguration trees when signed
+// for APS, and the /tags paths that carry an APS (:aps:) ARN or are signed for
+// APS, so it runs before the S3 catch-all and never shadows a sibling service's tag operations.
 package aps
 
 import (
@@ -105,9 +105,10 @@ func (*Handler) Matches(r *http.Request) bool {
 }
 
 // matchesScraper reports whether segs is a scraper operation. The roots are also
-// valid bucket names, so a request signed for another service is left alone.
+// valid bucket names, so a request that is not signed for APS, as every AWS SDK
+// signs it, is left to S3.
 func matchesScraper(service string, segs []string) bool {
-	if service != "" && service != sigV4ServiceAPS {
+	if service != sigV4ServiceAPS {
 		return false
 	}
 
