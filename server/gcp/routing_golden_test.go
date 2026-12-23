@@ -315,7 +315,7 @@ func goldenRows() []goldenRow {
 		{e, g, "/storage/v1/b?project=demo", "", "", "*gcs.Handler"},
 		{e, g, "/storage/v1/b/bkt/o", "", "", "*gcs.Handler"},
 		{e, p, "/upload/storage/v1/b/bkt/o?uploadType=media&name=x", "", "x", "*gcs.Handler"},
-		{e, g, "/download/storage/v1/b/bkt/o/x", "", "", "<nil>"},
+		{e, g, "/download/storage/v1/b/bkt/o/x", "", "", "*gcs.Handler"},
 		{e, g, "/bkt/obj", "", "", "*gcs.Handler"},
 		{e, g, "/compute/v1/projects/demo/zones/us-central1-a/instances", "", "", "*compute.Handler"},
 		{e, g, "/compute/v1/projects/demo/global/networks", "", "", "*vpc.Handler"},

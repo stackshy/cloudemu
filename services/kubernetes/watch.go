@@ -293,6 +293,8 @@ type subscriber struct {
 type broadcaster struct {
 	mu   sync.Mutex
 	subs []*subscriber
+	// observe, when set, sees every event before the subscribers do.
+	observe func(eventType string, obj any)
 }
 
 func newBroadcaster() *broadcaster {
@@ -321,6 +323,10 @@ func (b *broadcaster) subscribe(namespace string) *subscriber {
 // matches. Subscribers that have closed their done channel are pruned in
 // the same pass.
 func (b *broadcaster) publish(eventType, namespace string, obj any) {
+	if b.observe != nil {
+		b.observe(eventType, obj)
+	}
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 

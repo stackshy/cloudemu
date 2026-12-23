@@ -267,6 +267,7 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	// ClusterIP is immutable after Create (kubernetes apiserver semantics).
 	// Carry the allocated IP forward regardless of what the client sends.
@@ -280,6 +281,10 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 		in.Spec.Type = cur.Spec.Type
 	}
 
+	if rejectNewFinalizers(w, "", "Service", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -287,8 +292,14 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	svc := in
-	s.services[key] = &svc
-	s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
+	if finalizersDrained(&svc.ObjectMeta) {
+		delete(s.services, key)
+		s.serviceRemoved(&svc)
+		s.wServices.publish(EventDeleted, namespace, *svc.DeepCopy())
+	} else {
+		s.services[key] = &svc
+		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &svc)
 }
 
@@ -333,6 +344,10 @@ func (s *ClusterState) patchService(w http.ResponseWriter, r *http.Request, name
 	// Same ClusterIP-immutable rule as updateService.
 	patched.Spec.ClusterIP = cur.Spec.ClusterIP
 	patched.Spec.ClusterIPs = cur.Spec.ClusterIPs
+
+	if rejectNewFinalizers(w, "", "Service", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -380,6 +395,8 @@ func (s *ClusterState) deleteService(w http.ResponseWriter, r *http.Request, nam
 
 	// Finalizer-gated deletion: a Service with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "Service", svc)
+
 	if s.markForDeletion(&svc.ObjectMeta) {
 		svc.ResourceVersion = s.nextClusterRVLocked()
 		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())

@@ -3,7 +3,7 @@
 
 GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](./README.md)
 
-## Operations (23)
+## Operations (25)
 
 | Operation | Description |
 | --- | --- |
@@ -12,8 +12,10 @@ GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](
 | `CreateService` | CreateService stores a service spec and materializes its first Revision, |
 | `DeleteExecution` | DeleteExecution removes an execution and returns the removed value. |
 | `DeleteJob` | DeleteJob removes a job and stops any container workloads its executions |
+| `DeleteJobWithOptions` | DeleteJobWithOptions is DeleteJob with an etag precondition and |
 | `DeleteRevision` | DeleteRevision removes a single revision of a service. |
 | `DeleteService` | DeleteService removes a service and its revisions. |
+| `DeleteServiceWithOptions` | DeleteServiceWithOptions is DeleteService with an etag precondition and |
 | `GetExecution` | GetExecution returns an execution by name (bare execution id or a fully |
 | `GetJob` | GetJob returns a job by name. name may be the bare job id or a fully |
 | `GetRevision` | GetRevision returns a revision by name (bare revision id or a fully |

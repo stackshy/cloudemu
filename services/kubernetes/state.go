@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -12,6 +13,7 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 
@@ -150,6 +152,13 @@ type ClusterState struct {
 	admissionEnabled bool
 	admissionClient  *http.Client
 
+	// graceMayPend and foregroundMayPend are set when a deletion starts waiting
+	// on time or on dependents, so settle scans only while one may be waiting.
+	graceMayPend      atomic.Bool
+	foregroundMayPend atomic.Bool
+	// gc is the ownership graph the garbage collector works from.
+	gc *gcIndex
+
 	// flavor selects the served API surface. FlavorOpenShift additionally
 	// registers the *.openshift.io groups and seeds the OpenShift identity
 	// singletons; FlavorKubernetes (the default) serves only upstream groups.
@@ -238,6 +247,8 @@ func newClusterState(
 		wEndpoints:           newBroadcaster(),
 	}
 
+	s.watchOwnership()
+
 	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
 		s.namespaces[name] = s.newNamespaceObject(name)
 		// Real apiserver auto-creates a "default" ServiceAccount in every
@@ -275,6 +286,21 @@ func newClusterState(
 	}
 
 	return s
+}
+
+// watchOwnership feeds the garbage collector's index from the broadcasters.
+func (s *ClusterState) watchOwnership() {
+	s.gc = newGCIndex()
+
+	for kind, b := range map[string]*broadcaster{
+		kindNamespace: s.wNamespaces, kindConfigMap: s.wConfigMaps, kindPod: s.wPods, kindSecret: s.wSecrets,
+		kindServiceAccount: s.wServiceAccounts, kindService: s.wServices, kindEndpoints: s.wEndpoints,
+	} {
+		b.observe = s.gc.hook(schema.GroupKind{Kind: kind})
+	}
+
+	s.wDeployments.observe = s.gc.hook(schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment})
+	s.reg.setObserver(s.gc.hook(schema.GroupKind{}))
 }
 
 // now returns the current time from the cluster's clock as a metav1.Time. Every
@@ -339,6 +365,18 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !validWriteDryRun(w, r) {
+		return
+	}
+
+	// Deletions whose grace period ran out, or whose dependents are now gone,
+	// complete before the request reads or after it writes.
+	s.settle()
+
+	if r.Method != http.MethodGet {
+		defer s.settle()
+	}
+
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {
@@ -370,10 +408,8 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
-		eviction := route.Subresource == subresourceEviction
-
 		var ok bool
-		if r, ok = withDeleteOptions(w, r, eviction); !ok {
+		if r, ok = withDeleteOptions(w, r, route); !ok {
 			return
 		}
 	}

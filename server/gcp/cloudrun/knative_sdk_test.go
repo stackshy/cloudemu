@@ -1,0 +1,184 @@
+package cloudrun_test
+
+import (
+	"context"
+	"net/http"
+	"testing"
+
+	runv1 "google.golang.org/api/run/v1"
+	run "google.golang.org/api/run/v2"
+
+	"google.golang.org/api/option"
+)
+
+func v1Client(t *testing.T, url string) *runv1.APIService {
+	t.Helper()
+
+	svc, err := runv1.NewService(context.Background(), option.WithEndpoint(url), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("runv1.NewService: %v", err)
+	}
+
+	return svc
+}
+
+func knSpec(image string) *runv1.Service {
+	return &runv1.Service{
+		ApiVersion: "serving.knative.dev/v1",
+		Kind:       "Service",
+		Metadata:   &runv1.ObjectMeta{Name: "kn", Annotations: map[string]string{"run.googleapis.com/ingress": "internal"}},
+		Spec: &runv1.ServiceSpec{Template: &runv1.RevisionTemplate{
+			Metadata: &runv1.ObjectMeta{Annotations: map[string]string{"autoscaling.knative.dev/maxScale": "3"}},
+			Spec: &runv1.RevisionSpec{Containers: []*runv1.Container{{
+				Image: image,
+				Env: []*runv1.EnvVar{{Name: "S", ValueFrom: &runv1.EnvVarSource{
+					SecretKeyRef: &runv1.SecretKeySelector{Name: "sec", Key: "latest"},
+				}}},
+			}}},
+		}},
+	}
+}
+
+func TestSDKKnativeServiceLifecycle(t *testing.T) {
+	v2, url := newRunWithURL(t)
+	v1 := v1Client(t, url)
+	ctx := context.Background()
+	ns := "namespaces/" + project
+
+	created, err := v1.Namespaces.Services.Create(ns, knSpec("img:v1")).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if created.Status.Url == "" || created.Status.ObservedGeneration != created.Metadata.Generation ||
+		created.Spec.Template.Metadata.Annotations["autoscaling.knative.dev/maxScale"] != "3" {
+		t.Fatalf("created = %+v", created)
+	}
+
+	got, err := v2.Projects.Locations.Services.Get(parent + "/services/kn").Context(ctx).Do()
+	if err != nil || got.Ingress != "INGRESS_TRAFFIC_INTERNAL_ONLY" || got.Template.Scaling.MaxInstanceCount != 3 ||
+		got.Template.Containers[0].Env[0].ValueSource.SecretKeyRef.Secret != "sec" {
+		t.Fatalf("v2 view = %+v err=%v", got, err)
+	}
+
+	stale := knSpec("img:v2")
+	stale.Metadata.ResourceVersion = "nope"
+	_, err = v1.Namespaces.Services.ReplaceService(ns+"/services/kn", stale).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict, "etag")
+
+	if _, err = v1.Namespaces.Services.ReplaceService(ns+"/services/kn", knSpec("img:v2")).Context(ctx).Do(); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+
+	revs, err := v1.Namespaces.Revisions.List(ns).LabelSelector("serving.knative.dev/service = kn").Context(ctx).Do()
+	if err != nil || len(revs.Items) != 2 {
+		t.Fatalf("revisions = %v err=%v", revs, err)
+	}
+
+	list, err := v1.Projects.Locations.Services.List(parent).Context(ctx).Do()
+	if err == nil && len(list.Items) != 1 {
+		t.Logf("unhinted v1 project list is owned by another service: %v", list)
+	}
+
+	policy := &runv1.SetIamPolicyRequest{Policy: &runv1.Policy{Bindings: []*runv1.Binding{
+		{Role: "roles/run.invoker", Members: []string{"allUsers"}},
+	}}}
+	if _, err = v1.Projects.Locations.Services.SetIamPolicy(parent+"/services/kn", policy).Context(ctx).Do(); err != nil {
+		t.Fatalf("setIamPolicy: %v", err)
+	}
+
+	if _, err = v1.Namespaces.Services.Delete(ns + "/services/kn").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	_, err = v1.Namespaces.Services.Get(ns + "/services/kn").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "not found")
+}
+
+func TestSDKKnativeJobLifecycle(t *testing.T) {
+	_, url := newRunWithURL(t)
+	v1 := v1Client(t, url)
+	ctx := context.Background()
+	ns := "namespaces/" + project
+
+	job := &runv1.Job{
+		ApiVersion: "run.googleapis.com/v1", Kind: "Job", Metadata: &runv1.ObjectMeta{Name: "kj"},
+		Spec: &runv1.JobSpec{Template: &runv1.ExecutionTemplateSpec{Spec: &runv1.ExecutionSpec{
+			TaskCount: 2,
+			Template: &runv1.TaskTemplateSpec{Spec: &runv1.TaskSpec{
+				Containers: []*runv1.Container{{Image: "busybox"}},
+			}},
+		}}},
+	}
+
+	if _, err := v1.Namespaces.Jobs.Create(ns, job).Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if _, err := v1.Namespaces.Jobs.ReplaceJob(ns+"/jobs/kj", job).Context(ctx).Do(); err != nil {
+		t.Fatalf("replace: %v", err)
+	}
+
+	exec, err := v1.Namespaces.Jobs.Run(ns+"/jobs/kj", &runv1.RunJobRequest{}).Context(ctx).Do()
+	if err != nil || exec.Status.SucceededCount != 2 {
+		t.Fatalf("run = %+v err=%v", exec, err)
+	}
+
+	name := ns + "/executions/" + exec.Metadata.Name
+	if _, err = v1.Namespaces.Executions.Cancel(name, &runv1.CancelExecutionRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	tasks, err := v1.Namespaces.Tasks.List(ns).LabelSelector("run.googleapis.com/execution=" + exec.Metadata.Name).
+		Context(ctx).Do()
+	if err != nil || len(tasks.Items) != 2 {
+		t.Fatalf("tasks = %v err=%v", tasks, err)
+	}
+
+	if _, err = v1.Namespaces.Executions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete execution: %v", err)
+	}
+
+	if _, err = v1.Namespaces.Jobs.Delete(ns + "/jobs/kj").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete job: %v", err)
+	}
+}
+
+func TestSDKOperationsAndEtag(t *testing.T) {
+	v2, _ := newRunWithURL(t)
+	ctx := context.Background()
+	services := v2.Projects.Locations.Services
+
+	op, err := services.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	list, err := v2.Projects.Locations.Operations.List(parent).Context(ctx).Do()
+	if err != nil || len(list.Operations) != 1 || list.Operations[0].Name != op.Name {
+		t.Fatalf("operations = %v err=%v", list, err)
+	}
+
+	waited, err := v2.Projects.Locations.Operations.Wait(op.Name, &run.GoogleLongrunningWaitOperationRequest{}).Context(ctx).Do()
+	if err != nil || !waited.Done {
+		t.Fatalf("wait = %v err=%v", waited, err)
+	}
+
+	_, err = services.Delete(parent + "/services/web").Etag("stale").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict, "etag")
+
+	other, err := services.List("projects/" + project + "/locations/europe-west1").Context(ctx).Do()
+	if err != nil || len(other.Services) != 0 {
+		t.Fatalf("other region list = %v err=%v", other, err)
+	}
+}
+
+func TestSDKTestIamPermissionsOnMissingService(t *testing.T) {
+	v2, _ := newRunWithURL(t)
+
+	resp, err := v2.Projects.Locations.Services.TestIamPermissions(parent+"/services/none",
+		&run.GoogleIamV1TestIamPermissionsRequest{Permissions: []string{"run.services.get"}}).Context(context.Background()).Do()
+	if err != nil || len(resp.Permissions) != 0 {
+		t.Fatalf("resp = %v err=%v", resp, err)
+	}
+}

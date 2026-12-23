@@ -7,6 +7,7 @@
 package gcp
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -437,7 +438,8 @@ func New(d Drivers) *server.Server {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH.SetIAMStore(iamStore)
 		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 
@@ -634,6 +636,15 @@ func New(d Drivers) *server.Server {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
+
+		if ms := d.Metastore; ms != nil {
+			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
+				_, err := ms.GetService(ctx, project, location, id)
+
+				return err == nil
+			})
+		}
+
 		srv.Register(crH)
 	}
 
@@ -1206,7 +1217,7 @@ func New(d Drivers) *server.Server {
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring, d.ProjectID))
+		srv.Register(monitoring.New(d.Monitoring))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every

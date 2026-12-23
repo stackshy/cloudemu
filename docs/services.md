@@ -159,6 +159,14 @@ This is a hand-maintained reference for the core service categories on all three
 
 **Total: 33 operations**
 
+### GCS soft delete and memory use
+
+New GCS buckets have the real 7-day soft delete policy, so overwritten and
+deleted objects stay in memory until their retention ends. Long-running or
+high-churn workloads can turn this off per bucket with
+`softDeletePolicy.retentionDurationSeconds=0` (`gcloud storage buckets update
+gs://BUCKET --clear-soft-delete`, Terraform `soft_delete_policy`).
+
 ### OCI Object Storage
 
 **Optional capability:** `server/oci/objectstorage.Extras` — OCI roots every
@@ -2553,6 +2561,8 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 **Finalizers**: an object carrying `metadata.finalizers` goes **Terminating** on delete (`deletionTimestamp` stamped, object retained) and is removed only when the last finalizer is cleared via update/patch, on both the registry path and typed Namespace/Pod. Finalizers are also honored during cascade: a finalizer-bearing child reached by owner garbage-collection or namespace teardown goes Terminating rather than being reaped, until its finalizers drain. The server-owned `deletionTimestamp` survives a merge-patch; an RFC-7396 `null` cannot resurrect a Terminating object.
 
 **Pod subresources**: `pods/{name}/log` returns synthetic container output; `exec` and `attach` complete the WebSocket streaming upgrade (`v5.channel.k8s.io`, plus v4 and the base protocols) and run a deterministic synthetic session: a self-describing banner on stdout (exec also echoes the requested command) followed by a Success `Status` on the error channel (exit 0). There is no real container runtime, so no command actually runs and nothing is written to disk; a non-WebSocket (SPDY-only) client still gets a clean typed `Status`. `portforward` still returns a typed `501` (deferred). `pods/{name}/eviction` honors PodDisruptionBudgets.
+
+**Delete semantics**: `dryRun` accepts only `All` (otherwise 422). `propagationPolicy` Orphan, Background and Foreground are honored, with batch/v1 Jobs orphaning by default. A Pod delete or eviction with a positive `gracePeriodSeconds` stays Terminating until the grace ends; one that states none removes the Pod at once. A grace period ends on the next request or `APIServer.TickAll` (serve ticks it; library callers call it). An evicted or deleted Pod is replaced by its ReplicaSet, StatefulSet or DaemonSet; on a cordoned single node the replacement stays Pending until uncordon. DeleteOptions may be JSON, YAML, protobuf or query parameters.
 
 **Metrics & autoscaling**: `metrics.k8s.io/v1beta1` (`kubectl top`) serves synthetic Pod/Node metrics from the live pods + synthetic node; a HorizontalPodAutoscaler reconcile drives its target Deployment on a Resource CPU `averageUtilization` metric. It samples the target Pods' CPU from that metrics source and applying the real HPA ratio `desiredReplicas = ceil(currentReplicas × currentUtilization ÷ targetUtilization)`, clamped into `[minReplicas, maxReplicas]`. It falls back to a plain min/max clamp when no CPU metric is configured or the target Pods declare no CPU request, reporting `currentReplicas`/`desiredReplicas`/`currentMetrics` on status.
 

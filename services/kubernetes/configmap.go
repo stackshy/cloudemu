@@ -244,6 +244,11 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -252,8 +257,13 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	}
 
 	cm := in
-	s.configMaps[key] = &cm
-	s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	if finalizersDrained(&cm.ObjectMeta) {
+		delete(s.configMaps, key)
+		s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
+	} else {
+		s.configMaps[key] = &cm
+		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &cm)
 }
 
@@ -299,6 +309,10 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 	}
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -346,6 +360,8 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	// Finalizer-gated deletion: a ConfigMap with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "ConfigMap", cm)
+
 	if s.markForDeletion(&cm.ObjectMeta) {
 		cm.ResourceVersion = s.nextClusterRVLocked()
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())

@@ -33,6 +33,11 @@ type resourceDef struct {
 	// onDelete runs (under s.mu) after a successful delete. Used by the CRD kind
 	// to deregister the custom resource's store and cascade-delete its objects.
 	onDelete func(s *ClusterState, obj *unstructured.Unstructured)
+	// prepareCreate defaults and validates a new object before admission,
+	// writing the error itself when it returns false. prepareUpdate carries
+	// server-generated fields over to a replacement.
+	prepareCreate func(w http.ResponseWriter, obj *unstructured.Unstructured) bool
+	prepareUpdate func(cur, next *unstructured.Unstructured)
 	// tableColumns, when non-nil, defines this kind's server-side Table
 	// projection (the columns `kubectl get` prints). Declared next to the kind
 	// in registry_defs.go so a new registry kind carries its columns with it;
@@ -71,6 +76,8 @@ type registryStore struct {
 type registry struct {
 	mu     sync.RWMutex
 	stores map[string]*registryStore
+	// observe is set on every store's broadcaster.
+	observe func(eventType string, obj any)
 }
 
 func regKey(group, version, plural string) string { return group + "/" + version + "/" + plural }
@@ -136,7 +143,20 @@ func (r *registry) addStore(d *resourceDef) {
 		}
 	}
 
-	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: newBroadcaster()}
+	watch := newBroadcaster()
+	watch.observe = r.observe
+	r.stores[key] = &registryStore{def: d, items: make(map[string]*unstructured.Unstructured), watch: watch}
+}
+
+// setObserver attaches observe to the stores' broadcasters, present and future.
+func (r *registry) setObserver(observe func(eventType string, obj any)) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.observe = observe
+	for _, st := range r.stores {
+		st.watch.observe = observe
+	}
 }
 
 // removeStore drops a (CRD-defined) kind's store. Idempotent.
@@ -365,6 +385,10 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
+	if !st.prepareNew(w, obj) {
+		return
+	}
+
 	// Admission (opt-in) is the first gate, before dry-run echoes or quota is
 	// reserved, so a denied create leaks neither.
 	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
@@ -397,9 +421,7 @@ func (s *ClusterState) registryCreate(w http.ResponseWriter, r *http.Request, st
 
 	st.items[key] = obj
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, obj)
-	}
+	s.reconcileRegistryLocked(st, obj)
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
 	writeJSON(w, http.StatusCreated, st.present(obj))
@@ -447,6 +469,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	// deletionTimestamp is server-owned: a PUT can drop a finalizer but must not
 	// resurrect a Terminating object by omitting the timestamp.
 	in.SetDeletionTimestamp(cur.GetDeletionTimestamp())
+	st.carryOver(cur, in)
 	// Bump generation when the spec changed; controllers compare it against
 	// status.observedGeneration.
 	if specChanged(cur, in) {
@@ -462,6 +485,10 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
 	s.stampUpdateOwnership(in, managedFieldsOf(cur), updateFieldManager(r), st.def.apiVersion(), ownedLeaves(in.Object))
+
+	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, in) {
+		return
+	}
 
 	if isDryRun(r) {
 		in.SetResourceVersion(s.peekClusterRVLocked())
@@ -484,9 +511,7 @@ func (s *ClusterState) registryUpdate(w http.ResponseWriter, r *http.Request, st
 
 	st.items[objKey(namespace, name)] = in
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, in)
-	}
+	s.reconcileRegistryLocked(st, in)
 
 	st.watch.publish(EventModified, in.GetNamespace(), *in.DeepCopy())
 	writeJSON(w, http.StatusOK, st.present(in))
@@ -523,6 +548,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	patched.SetDeletionTimestamp(prevDeletion)
 	patched.SetUID(prevUID)
 	patched.SetCreationTimestamp(prevCreation)
+	st.carryOver(cur, patched)
 
 	// A non-apply patch takes/shares ownership: record an Update entry for its
 	// fieldManager covering the fields it changed. Apply-patch handled its own
@@ -537,6 +563,10 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 	}
 
 	if handled := s.admit(w, opUpdate, st.def.gvr(), patched); handled {
+		return
+	}
+
+	if rejectNewFinalizers(w, st.def.group, st.def.kind, cur, patched) {
 		return
 	}
 
@@ -562,9 +592,7 @@ func (s *ClusterState) registryPatch(w http.ResponseWriter, r *http.Request, st 
 
 	st.items[objKey(namespace, name)] = patched
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, patched)
-	}
+	s.reconcileRegistryLocked(st, patched)
 
 	st.watch.publish(EventModified, patched.GetNamespace(), *patched.DeepCopy())
 	writeJSON(w, http.StatusOK, st.present(patched))
@@ -615,6 +643,10 @@ func (s *ClusterState) registryApplyCreateLocked(
 	obj.SetCreationTimestamp(s.now())
 	obj.SetGeneration(1)
 
+	if !st.prepareNew(w, obj) {
+		return
+	}
+
 	if handled := s.admit(w, opCreate, st.def.gvr(), obj); handled {
 		return
 	}
@@ -641,9 +673,7 @@ func (s *ClusterState) registryApplyCreateLocked(
 	s.stampRegistryRVLocked(obj)
 	st.items[objKey(obj.GetNamespace(), name)] = obj
 
-	if st.def.reconcile != nil {
-		st.def.reconcile(s, obj)
-	}
+	s.reconcileRegistryLocked(st, obj)
 
 	st.watch.publish(EventAdded, obj.GetNamespace(), *obj.DeepCopy())
 	writeJSON(w, http.StatusCreated, st.present(obj))
@@ -675,6 +705,8 @@ func (s *ClusterState) registryDelete(w http.ResponseWriter, r *http.Request, st
 	// Finalizer-gated deletion: an object with finalizers goes Terminating
 	// (deletionTimestamp stamped) and stays until the last finalizer is removed
 	// via a later update/patch, rather than being deleted now.
+	s.applyPropagationLocked(r, st.def.group, st.def.kind, obj)
+
 	if s.markForDeletionUnstructured(obj) {
 		s.stampRegistryRVLocked(obj)
 		st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
@@ -702,7 +734,7 @@ func (s *ClusterState) teardownRegistryObjectLocked(st *registryStore, key strin
 
 	// Cascade: garbage-collect anything this object owns (its controlled Pods
 	// and any registry-backed children carrying its ownerReference).
-	s.garbageCollectLocked(obj.GetUID())
+	s.collectGarbageLocked(obj.GetUID())
 
 	// Kind-specific cleanup (the CRD kind deregisters its CR store here).
 	if st.def.onDelete != nil {
@@ -809,6 +841,16 @@ func specChanged(a, b *unstructured.Unstructured) bool {
 	bb, _ := json.Marshal(bs)
 
 	return !bytes.Equal(ab, bb)
+}
+
+func (st *registryStore) prepareNew(w http.ResponseWriter, obj *unstructured.Unstructured) bool {
+	return st.def.prepareCreate == nil || st.def.prepareCreate(w, obj)
+}
+
+func (st *registryStore) carryOver(cur, next *unstructured.Unstructured) {
+	if st.def.prepareUpdate != nil {
+		st.def.prepareUpdate(cur, next)
+	}
 }
 
 // present returns an independent object in the requested served version.

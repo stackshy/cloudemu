@@ -2,94 +2,12 @@ package kubernetes
 
 import (
 	"net/http"
+	"strings"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 )
-
-// garbageCollectLocked deletes every object controlled by owner, the
-// background-propagation cascade a real apiserver's garbage collector performs
-// when an owner is deleted. It recurses (Deployment -> ReplicaSet -> Pods) and
-// covers both registry-backed children and the typed Pod store. Callers hold
-// s.mu.
-func (s *ClusterState) garbageCollectLocked(owner types.UID) {
-	// Walk the ownership tree breadth-first. Deleting the current key from a map
-	// mid-range is legal in Go, but a naive recursive descent would re-range the
-	// same stores while an outer range is still live and make the result depend
-	// on Go's randomized iteration order; the explicit BFS queue makes the
-	// cascade order-independent. A registry child may own further registry
-	// children, so intermediate owners are enqueued as they're found.
-	// owners accumulates every UID whose direct children must be reaped:
-	// `owner` plus each collected registry object, so Pods owned by an
-	// intermediate controller (not just the root) are garbage-collected too.
-	owners := map[types.UID]bool{owner: true}
-	queue := []types.UID{owner}
-
-	for len(queue) > 0 {
-		cur := queue[0]
-		queue = queue[1:]
-
-		for _, st := range s.reg.stores {
-			for key, obj := range st.items {
-				if !ownedBy(obj.GetOwnerReferences(), cur) {
-					continue
-				}
-
-				// A child carrying finalizers goes Terminating (like a normal
-				// finalizer-gated delete), not hard-reaped. It keeps owning its own
-				// children until drained, so it is not enqueued as a deleted owner.
-				if s.markForDeletionUnstructured(obj) {
-					s.stampRegistryRVLocked(obj)
-					st.watch.publish(EventModified, obj.GetNamespace(), *obj.DeepCopy())
-
-					continue
-				}
-
-				uid := obj.GetUID()
-				owners[uid] = true
-
-				queue = append(queue, uid)
-
-				s.stampRegistryRVLocked(obj)
-				delete(st.items, key)
-				st.watch.publish(EventDeleted, obj.GetNamespace(), *obj.DeepCopy())
-			}
-		}
-	}
-
-	touched := map[string]bool{}
-
-	for key, pod := range s.pods {
-		if !ownedByAny(pod.OwnerReferences, owners) {
-			continue
-		}
-
-		// Same finalizer gating for owned Pods: a Pod with finalizers is marked
-		// Terminating and left in place until its finalizers drain.
-		if s.markForDeletion(&pod.ObjectMeta) {
-			pod.ResourceVersion = s.nextClusterRVLocked()
-			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
-
-			continue
-		}
-
-		delete(s.pods, key)
-
-		touched[pod.Namespace] = true
-
-		s.wPods.publish(EventDeleted, pod.Namespace, *pod.DeepCopy())
-	}
-
-	// The endpoints controller must drop the addresses of the Pods we just
-	// garbage-collected, or a Service keeps pointing at gone Pods; and the Pod
-	// quota's status.used must fall back to the live count in each namespace we
-	// reaped from.
-	for ns := range touched {
-		s.resyncEndpointsForNamespaceLocked(ns)
-		s.releaseQuotaLocked(ns, "Pod", resourcePods)
-	}
-}
 
 // reapRegistryObjectLocked deletes one registry object with the same
 // finalizer-gating and teardown a direct DELETE performs (registryDelete): a
@@ -113,16 +31,6 @@ func (s *ClusterState) reapRegistryObjectLocked(store *registryStore, key string
 func ownedBy(refs []metav1.OwnerReference, owner types.UID) bool {
 	for _, ref := range refs {
 		if ref.UID == owner {
-			return true
-		}
-	}
-
-	return false
-}
-
-func ownedByAny(refs []metav1.OwnerReference, owners map[types.UID]bool) bool {
-	for _, ref := range refs {
-		if owners[ref.UID] {
 			return true
 		}
 	}
@@ -162,6 +70,12 @@ func (s *ClusterState) registryStatus(w http.ResponseWriter, r *http.Request, st
 	cur, ok := st.items[objKey(namespace, name)]
 	if !ok {
 		writeNotFound(w, "k8s api: "+st.def.kind+" not found: "+objKey(namespace, name))
+
+		return
+	}
+
+	if isDryRun(r) && r.Method != http.MethodGet {
+		s.dryRunSubresourceLocked(w, r, cur)
 
 		return
 	}
@@ -211,6 +125,12 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 		return
 	}
 
+	if isDryRun(r) && r.Method != http.MethodGet {
+		s.dryRunSubresourceLocked(w, r, cur)
+
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, scaleFor(cur))
@@ -231,9 +151,7 @@ func (s *ClusterState) registryScale(w http.ResponseWriter, r *http.Request, st 
 
 		s.stampRegistryRVLocked(cur)
 
-		if st.def.reconcile != nil {
-			st.def.reconcile(s, cur)
-		}
+		s.reconcileRegistryLocked(st, cur)
 
 		st.watch.publish(EventModified, cur.GetNamespace(), *cur.DeepCopy())
 		writeJSON(w, http.StatusOK, scaleFor(cur))
@@ -292,4 +210,50 @@ func (s *ClusterState) scaleReplicasFromRequest(w http.ResponseWriter, r *http.R
 	replicas, _, _ := unstructured.NestedInt64(merged.Object, "spec", "replicas")
 
 	return replicas, false
+}
+
+// reconcileRegistryLocked runs the kind's controller, which creates nothing
+// for an owner that is being deleted. Callers hold s.mu.
+func (s *ClusterState) reconcileRegistryLocked(st *registryStore, obj *unstructured.Unstructured) {
+	if st.def.reconcile != nil && obj.GetDeletionTimestamp() == nil {
+		st.def.reconcile(s, obj)
+	}
+}
+
+// dryRunSubresourceLocked answers a dry-run write to /status or /scale with
+// the result on a copy, persisting nothing. Callers hold s.mu.
+func (s *ClusterState) dryRunSubresourceLocked(w http.ResponseWriter, r *http.Request, cur *unstructured.Unstructured) {
+	out := cur.DeepCopy()
+
+	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
+		writeMethodNotAllowed(w, "k8s api: subresource: method not allowed: "+r.Method)
+
+		return
+	}
+
+	if strings.HasSuffix(r.URL.Path, "/"+subresourceScale) {
+		replicas, failed := s.scaleReplicasFromRequest(w, r, out)
+		if !failed {
+			_ = unstructured.SetNestedField(out.Object, replicas, "spec", "replicas")
+			writeJSON(w, http.StatusOK, scaleFor(out))
+		}
+
+		return
+	}
+
+	in := &unstructured.Unstructured{}
+	if r.Method == http.MethodPut {
+		if !readJSON(w, r, in) {
+			return
+		}
+	} else {
+		var ok bool
+		if in, ok = s.applyUnstructuredPatch(w, r, out); !ok {
+			return
+		}
+	}
+
+	status, _, _ := unstructured.NestedFieldCopy(in.Object, "status")
+	_ = unstructured.SetNestedField(out.Object, status, "status")
+	writeJSON(w, http.StatusOK, out)
 }

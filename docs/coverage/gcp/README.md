@@ -20,7 +20,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [CloudIDS](./cloudids.md) | `cloudids` | 6 |
 | [CloudLogging](./cloudlogging.md) | `logging` | 17 |
 | [CloudMonitoring](./cloudmonitoring.md) | `monitoring` | 12 |
-| [CloudRun](./cloudrun.md) | `cloudrun` | 23 |
+| [CloudRun](./cloudrun.md) | `cloudrun` | 25 |
 | [CloudSQL](./cloudsql.md) | (provider-native) | 21 |
 | [CloudTasks](./cloudtasks.md) | `cloudtasks` | 16 |
 | [Cloudasset](./cloudasset.md) | (provider-native) | 11 |
