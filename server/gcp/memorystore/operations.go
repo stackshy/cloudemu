@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
-	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpenum"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -28,32 +27,27 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	tags := instanceTags(&body, nil, nil)
+	tags := instanceTags(&body, nil, nil, false)
 	tags[locationTag] = rt.location
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
-		Name:     instanceID,
-		Engine:   "redis",
-		NodeType: body.Tier,
-		Tags:     tags,
-		Scope:    scope.Scope{Project: rt.project},
+		Name:          instanceID,
+		Engine:        "redis",
+		NodeType:      body.Tier,
+		EngineVersion: body.RedisVersion,
+		AuthEnabled:   &body.AuthEnabled,
+		Redis:         createSpec(&body),
+		Tags:          tags,
+		Scope:         scope.Scope{Project: rt.project},
+
+		MaintenancePolicy: fromPolicyJSON(body.MaintenancePolicy),
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeError(w, err)
 		return
 	}
 
-	inst := toInstanceJSON(rt.project, rt.location, instanceID, info)
-
-	raw, mErr := instanceResponseAny(inst)
-	if mErr != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
-		return
-	}
-
-	op := h.doneOperation(rt.project, rt.location, opmeta.NewID(h.clock.Now()), raw)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	h.writeInstanceOperation(w, rt, instanceID, "create", info)
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
@@ -228,31 +222,34 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 
 	mask := parseFieldMask(r.URL.Query().Get("updateMask"))
 
-	nodeType := existing.NodeType
-	if mask.has("tier") && body.Tier != "" {
+	if msg := checkUpdateMask(mask); msg != "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", msg)
+		return
+	}
+
+	// Without a mask the body may carry the whole instance; only a tier that
+	// differs counts as a change.
+	nodeType := ""
+	if mask == nil && body.Tier != "" {
 		nodeType = body.Tier
 	}
 
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
-		Name:     rt.name,
-		Engine:   "redis",
-		NodeType: nodeType,
-		Tags:     instanceTags(&body, existing.Tags, mask),
+		Name:        rt.name,
+		Engine:      "redis",
+		NodeType:    nodeType,
+		AuthEnabled: patchedAuth(&body, mask),
+		Redis:       patchedSpec(&body, existing, mask),
+		Tags:        instanceTags(&body, existing.Tags, mask, true),
+
+		MaintenancePolicy: patchedPolicy(&body, mask),
 	})
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeError(w, err)
 		return
 	}
 
-	inst := toInstanceJSON(rt.project, rt.location, shortInstanceID(updated.Name), updated)
-
-	raw, mErr := instanceResponseAny(inst)
-	if mErr != nil {
-		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", mErr.Error())
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt.project, rt.location, opmeta.NewID(h.clock.Now()), raw))
+	h.writeInstanceOperation(w, rt, rt.name, "update", updated)
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
@@ -275,7 +272,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	op := h.doneOperation(rt.project, rt.location, opmeta.NewID(h.clock.Now()), emptyResponse)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	h.writeOperation(w, rt, rt.name, "delete", emptyResponse)
 }
