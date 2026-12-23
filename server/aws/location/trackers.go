@@ -33,7 +33,7 @@ func trackerToWire(info *driver.TrackerInfo) map[string]any {
 	putNonEmpty(out, "Description", info.Description)
 	putNonEmpty(out, "KmsKeyId", info.KmsKeyID)
 	putNonEmpty(out, "PricingPlan", info.PricingPlan)
-	putNonEmpty(out, "PricingPlanDataSource", info.PricingPlanDataSource)
+	out["PricingPlanDataSource"] = info.PricingPlanDataSource
 	putTags(out, info.Tags)
 
 	return out
@@ -116,7 +116,7 @@ func trackerEntryToWire(info *driver.TrackerInfo) map[string]any {
 
 	putNonEmpty(e, "Description", info.Description)
 	putNonEmpty(e, "PricingPlan", info.PricingPlan)
-	putNonEmpty(e, "PricingPlanDataSource", info.PricingPlanDataSource)
+	e["PricingPlanDataSource"] = info.PricingPlanDataSource
 
 	return e
 }
