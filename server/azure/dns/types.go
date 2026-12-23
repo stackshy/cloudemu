@@ -118,7 +118,8 @@ type zoneJSON struct {
 }
 
 type zoneListResult struct {
-	Value []zoneJSON `json:"value"`
+	Value    []zoneJSON `json:"value"`
+	NextLink string     `json:"nextLink,omitempty"`
 }
 
 // --- record-set JSON ---
@@ -206,7 +207,8 @@ type recordSetJSON struct {
 }
 
 type recordSetListResult struct {
-	Value []recordSetJSON `json:"value"`
+	Value    []recordSetJSON `json:"value"`
+	NextLink string          `json:"nextLink,omitempty"`
 }
 
 // zoneType maps the driver's private flag to Azure's ZoneType enum.
