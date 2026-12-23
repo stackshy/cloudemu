@@ -55,6 +55,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -742,6 +743,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	gcprest.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{"code": status, "message": msg, "status": reason},
 	})

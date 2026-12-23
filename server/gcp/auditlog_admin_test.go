@@ -2,6 +2,7 @@ package gcp_test
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,6 +13,27 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
+
+// The status of a failure comes from the shared error writer, not the body.
+func TestAuditLogRecordsHandlerError(t *testing.T) {
+	p := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
+	t.Cleanup(ts.Close)
+
+	do(t, ts, http.MethodDelete, "/v1/projects/p/topics/absent", "")
+
+	entries, _, err := p.CloudLogging.ListEntries(context.Background(), &logdriver.ListEntriesRequest{
+		ResourceNames: []string{"projects/p"}, Filter: `severity=ERROR`,
+	})
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("entries = %v, %v", entries, err)
+	}
+
+	status, ok := entries[0].ProtoPayload["status"].(map[string]any)
+	if !ok || fmt.Sprint(status["code"]) != "5" || status["message"] == "" {
+		t.Fatalf("status = %v, want NOT_FOUND with a message", status)
+	}
+}
 
 func TestAuditLogAdminActivityShape(t *testing.T) {
 	p := cloudemu.NewGCP()

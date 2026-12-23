@@ -39,7 +39,7 @@ const (
 	auditedResource     = "audited_resource"
 	subresourceACL      = "acl"
 
-	// maxAuditBody bounds how much of a request or error body is read.
+	// maxAuditBody bounds how much of a request body is read.
 	maxAuditBody = 1 << 16
 )
 
@@ -140,11 +140,12 @@ func (a *auditor) record(call *auditCall, rec *auditRecorder) {
 	})
 }
 
-// auditRecorder keeps the status of a response and the start of an error body.
+// auditRecorder keeps the status of a response and the error its handler
+// noted. It leaves Write to the underlying writer.
 type auditRecorder struct {
 	http.ResponseWriter
-	status int
-	body   bytes.Buffer
+	status          int
+	errName, errMsg string
 }
 
 func (a *auditRecorder) WriteHeader(status int) {
@@ -152,12 +153,9 @@ func (a *auditRecorder) WriteHeader(status int) {
 	a.ResponseWriter.WriteHeader(status)
 }
 
-func (a *auditRecorder) Write(b []byte) (int, error) {
-	if a.status >= http.StatusBadRequest && a.body.Len() < maxAuditBody {
-		a.body.Write(b)
-	}
-
-	return a.ResponseWriter.Write(b)
+// NoteError implements gcprest.ErrorNoter.
+func (a *auditRecorder) NoteError(status, message string) {
+	a.errName, a.errMsg = status, message
 }
 
 // Unwrap lets http.ResponseController reach the underlying writer.
@@ -170,18 +168,11 @@ func (a *auditRecorder) Flush() {
 	}
 }
 
-// rpcStatus is the google.rpc.Status of a failed response.
+// rpcStatus is the google.rpc.Status of a failed response. A handler that did
+// not note its error leaves the message empty and the code follows the HTTP
+// status.
 func (a *auditRecorder) rpcStatus() map[string]any {
-	var body struct {
-		Error struct {
-			Message string `json:"message"`
-			Status  string `json:"status"`
-		} `json:"error"`
-	}
-
-	_ = json.Unmarshal(a.body.Bytes(), &body)
-
-	return map[string]any{keyCode: rpcCode(a.status, body.Error.Status), keyMessage: body.Error.Message}
+	return map[string]any{keyCode: rpcCode(a.status, a.errName), keyMessage: a.errMsg}
 }
 
 // rpcCode is the google.rpc.Code of a failure, preferring the canonical name
