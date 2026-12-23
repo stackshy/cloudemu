@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -48,9 +49,12 @@ type Profile struct {
 type Cluster struct {
 	clock Clock
 
+	// profile has no part in mu, so a configuration change does not wait for a
+	// running search. A stored Profile is never modified.
+	profile atomic.Pointer[Profile]
+
 	mu      sync.RWMutex
 	uuid    string
-	profile Profile
 	indexes map[string]*index
 }
 
@@ -95,15 +99,21 @@ const (
 
 // New returns an empty cluster.
 func New(clock Clock) *Cluster {
-	return &Cluster{clock: clock, uuid: randomID(uuidBytes), indexes: map[string]*index{}}
+	c := &Cluster{clock: clock, uuid: randomID(uuidBytes), indexes: map[string]*index{}}
+	c.profile.Store(&Profile{})
+
+	return c
 }
 
-// SetProfile updates the domain configuration the cluster reports.
+// SetProfile updates the domain configuration the cluster reports. It never
+// waits for a running request.
 func (c *Cluster) SetProfile(p *Profile) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
+	if *c.profile.Load() == *p {
+		return
+	}
 
-	c.profile = *p
+	next := *p
+	c.profile.Store(&next)
 }
 
 func randomID(n int) string {
@@ -174,10 +184,7 @@ func (v Version) internalID() int {
 
 // Version returns the engine version.
 func (c *Cluster) Version() Version {
-	c.mu.RLock()
-	defer c.mu.RUnlock()
-
-	return ParseVersion(c.profile.EngineVersion)
+	return ParseVersion(c.profile.Load().EngineVersion)
 }
 
 // Info is the answer to GET /.
@@ -185,7 +192,8 @@ func (c *Cluster) Info() map[string]any {
 	c.mu.RLock()
 	defer c.mu.RUnlock()
 
-	v := ParseVersion(c.profile.EngineVersion)
+	p := c.profile.Load()
+	v := ParseVersion(p.EngineVersion)
 	version := map[string]any{"number": v.Number, "build_snapshot": false}
 	tagline := "The OpenSearch Project: https://opensearch.org/"
 
@@ -198,12 +206,12 @@ func (c *Cluster) Info() map[string]any {
 		version["minimum_index_compatibility_version"] = "7.0.0"
 	}
 
-	if c.profile.CompatVersion {
+	if p.CompatVersion {
 		version["number"] = compatVersion
 	}
 
 	return map[string]any{
-		"name": strings.ReplaceAll(c.profile.ClusterName, ":", "-") + "-0", "cluster_name": c.profile.ClusterName,
+		"name": strings.ReplaceAll(p.ClusterName, ":", "-") + "-0", "cluster_name": p.ClusterName,
 		"cluster_uuid": c.uuid, keyVersion: version, "tagline": tagline,
 	}
 }
@@ -299,12 +307,14 @@ func (c *Cluster) Health(names string) (*Health, error) {
 		return nil, err
 	}
 
+	p := c.profile.Load()
+
 	h := &Health{
-		ClusterName: c.profile.ClusterName, Status: healthGreen,
-		DataNodes: c.profile.DataNodes, Nodes: c.profile.DataNodes + c.profile.MasterNodes,
+		ClusterName: p.ClusterName, Status: healthGreen,
+		DataNodes: p.DataNodes, Nodes: p.DataNodes + p.MasterNodes,
 	}
 
-	if v := ParseVersion(c.profile.EngineVersion); !v.Elasticsearch {
+	if v := ParseVersion(p.EngineVersion); !v.Elasticsearch {
 		yes := true
 		h.DiscoveredMaster = &yes
 
@@ -314,7 +324,7 @@ func (c *Cluster) Health(names string) (*Health, error) {
 	}
 
 	for _, x := range found {
-		assigned := c.assignedReplicas(x)
+		assigned := p.assignedReplicas(x)
 		h.ActivePrimaryShards += x.shards
 		h.ActiveShards += x.shards * (1 + assigned)
 		h.UnassignedShards += x.shards * (x.replicas - assigned)
@@ -336,8 +346,8 @@ func (c *Cluster) Health(names string) (*Health, error) {
 
 // assignedReplicas is how many copies of each shard fit besides the primary:
 // a node never holds two copies of the same shard.
-func (c *Cluster) assignedReplicas(x *index) int {
-	return min(x.replicas, max(c.profile.DataNodes-1, 0))
+func (p *Profile) assignedReplicas(x *index) int {
+	return min(x.replicas, max(p.DataNodes-1, 0))
 }
 
 // Stats is the size of the cluster's data.
@@ -380,6 +390,8 @@ func (c *Cluster) CatIndices(names string) ([]CatIndex, error) {
 
 	out := make([]CatIndex, 0, len(found))
 
+	p := c.profile.Load()
+
 	for _, x := range found {
 		row := CatIndex{
 			Health: healthGreen, Index: x.name, UUID: x.uuid, Shards: x.shards, Replicas: x.replicas, Documents: len(x.docs),
@@ -389,7 +401,7 @@ func (c *Cluster) CatIndices(names string) ([]CatIndex, error) {
 			row.PrimaryBytes += int64(len(d.source))
 		}
 
-		assigned := c.assignedReplicas(x)
+		assigned := p.assignedReplicas(x)
 		row.StoreBytes = row.PrimaryBytes * int64(1+assigned)
 
 		if assigned < x.replicas {

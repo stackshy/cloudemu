@@ -54,7 +54,7 @@ func (c *Cluster) newQuery(x *index) *queryCompiler {
 		firstWholeLimit = 2
 	)
 
-	v := ParseVersion(c.profile.EngineVersion)
+	v := ParseVersion(c.profile.Load().EngineVersion)
 	q := &queryCompiler{x: x, now: c.clock.Now(), scale: 1, wholeLimit: !v.Elasticsearch && v.Major >= firstWholeLimit}
 
 	// LegacyBM25Similarity multiplies by (k1 + 1). OpenSearch 3 replaced it

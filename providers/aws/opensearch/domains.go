@@ -624,10 +624,12 @@ func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]
 	}
 
 	dd.mu.RLock()
-	defer dd.mu.RUnlock()
-
 	cfg := dd.status.ClusterConfig
+	processing := dd.status.Processing
+	creating := domainStateAt(dd, m.now()) == driver.ProcessingCreating
 	profile := m.profileLocked(dd)
+	dd.cluster.SetProfile(profile)
+	dd.mu.RUnlock()
 
 	const multiAZ = 2
 
@@ -646,7 +648,7 @@ func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]
 		"StandByAvailabilityZoneCount": rawString("0"),
 	}
 
-	if domainStateAt(dd, m.now()) == driver.ProcessingCreating {
+	if creating {
 		out["DomainState"] = rawString("Processing")
 		out["ClusterHealth"] = rawString("NotAvailable")
 		out["MasterNode"] = rawString("UnAvailable")
@@ -656,15 +658,14 @@ func (m *Mock) DescribeDomainHealth(_ context.Context, name string) (map[string]
 		return out, nil
 	}
 
-	dd.cluster.SetProfile(profile)
-
+	// Not under dd.mu: this waits for a running write.
 	h, err := dd.cluster.Health("")
 	if err != nil {
 		return nil, err
 	}
 
 	out["DomainState"] = rawString("Active")
-	if dd.status.Processing {
+	if processing {
 		out["DomainState"] = rawString("Processing")
 	}
 

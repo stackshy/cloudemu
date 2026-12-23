@@ -80,7 +80,7 @@ type GetResult struct {
 }
 
 func (c *Cluster) docType() string {
-	if ParseVersion(c.profile.EngineVersion).HasTypes() {
+	if ParseVersion(c.profile.Load().EngineVersion).HasTypes() {
 		return docType
 	}
 
@@ -242,7 +242,7 @@ func (x *index) checkConditions(id string, o WriteOptions) error {
 func (c *Cluster) writeResult(x *index, id string, version, seq int64, result string) *WriteResult {
 	return &WriteResult{
 		Index: x.name, Type: c.docType(), ID: id, Version: version, Result: result,
-		Shards: ShardResult{Total: 1 + x.replicas, Successful: 1 + c.assignedReplicas(x)},
+		Shards: ShardResult{Total: 1 + x.replicas, Successful: 1 + c.profile.Load().assignedReplicas(x)},
 		SeqNo:  seq, PrimaryTerm: primaryTerm,
 	}
 }

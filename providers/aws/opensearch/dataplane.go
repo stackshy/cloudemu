@@ -97,6 +97,7 @@ func (m *Mock) Cluster(_ context.Context, domainName string) (*searchengine.Clus
 		return nil, searchengine.Unsupported("the data plane of %s (use Elasticsearch 7 or OpenSearch)", dd.status.EngineVersion)
 	}
 
+	// Set under dd.mu, so an older configuration never replaces a newer one.
 	dd.cluster.SetProfile(m.profileLocked(dd))
 
 	return dd.cluster, nil

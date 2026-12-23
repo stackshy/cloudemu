@@ -88,7 +88,7 @@ func (c *Cluster) createIndex(name string, req map[string]any) error {
 
 	x := &index{
 		name: name, uuid: randomID(uuidBytes), created: c.clock.Now().UTC(),
-		createdBy: ParseVersion(c.profile.EngineVersion).internalID(),
+		createdBy: ParseVersion(c.profile.Load().EngineVersion).internalID(),
 		settings:  map[string]any{}, mapping: map[string]any{},
 		docs: map[string]*document{}, deleted: map[string]tombstone{},
 		shards: defaultShards, replicas: defaultReplicas,
@@ -482,7 +482,7 @@ func (c *Cluster) Refresh(names string, o ResolveOptions) (ShardResult, error) {
 
 	for _, x := range found {
 		out.Total += x.shards * (1 + x.replicas)
-		out.Successful += x.shards * (1 + c.assignedReplicas(x))
+		out.Successful += x.shards * (1 + c.profile.Load().assignedReplicas(x))
 	}
 
 	return out, nil

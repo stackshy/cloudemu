@@ -79,24 +79,35 @@ func (m *Mock) Tick(now time.Time) bool {
 	return reaped || len(data) > 0
 }
 
-// dueMetrics samples an Active domain's cluster metrics when they are due.
-func (m *Mock) dueMetrics(name string, dd *domainData, now time.Time) []mondriver.MetricDatum {
+// claimSample reports whether an Active domain's metrics are due, and marks
+// them taken.
+func (m *Mock) claimSample(dd *domainData, now time.Time) (warm int, due bool) {
 	dd.mu.Lock()
 	defer dd.mu.Unlock()
 
 	if domainStateAt(dd, now) != driver.ProcessingActive ||
 		(!dd.metricsSampleAt.IsZero() && now.Sub(dd.metricsSampleAt) < metricsInterval) {
-		return nil
+		return 0, false
 	}
 
+	dd.metricsSampleAt = now
 	dd.cluster.SetProfile(m.profileLocked(dd))
+
+	return warmNodes(&dd.status.ClusterConfig), true
+}
+
+// dueMetrics samples an Active domain's cluster metrics when they are due. It
+// reads the cluster without dd.mu, because that waits for a running write.
+func (m *Mock) dueMetrics(name string, dd *domainData, now time.Time) []mondriver.MetricDatum {
+	warm, due := m.claimSample(dd, now)
+	if !due {
+		return nil
+	}
 
 	h, err := dd.cluster.Health("")
 	if err != nil {
 		return nil
 	}
-
-	dd.metricsSampleAt = now
 
 	is := func(status string) float64 {
 		if h.Status == status {
@@ -119,7 +130,7 @@ func (m *Mock) dueMetrics(name string, dd *domainData, now time.Time) []mondrive
 		{"Shards.delayedUnassigned", float64(h.DelayedUnassigned)},
 		{"Shards.initializing", float64(h.InitializingShards)},
 		{"Shards.relocating", float64(h.RelocatingShards)},
-		{"Nodes", float64(h.Nodes + warmNodes(&dd.status.ClusterConfig))},
+		{"Nodes", float64(h.Nodes + warm)},
 		{"SearchableDocuments", float64(dd.cluster.Stats().Documents)},
 		{"ClusterIndexWritesBlocked", 0},
 	}
