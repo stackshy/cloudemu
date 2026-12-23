@@ -1250,22 +1250,26 @@ func New(d Drivers) *server.Server {
 	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
 	// trail reflects real API activity. This is the GCP analog of the AWS
 	// CloudTrail observer.
-	installAuditObserver(srv, d.CloudLogging, d.Clock)
+	installAuditObserver(srv, &d)
 
 	return srv
 }
 
-// installAuditObserver wires the Cloud Audit Log observer when Cloud Logging is
-// present. A nil sink leaves the server's request path unchanged; a nil clock
-// falls back to the real clock.
-func installAuditObserver(srv *server.Server, logs logdriver.Logging, clock config.Clock) {
-	if logs == nil {
+// installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging
+// is present. A nil sink leaves the server's request path unchanged; a nil
+// clock falls back to the real clock.
+func installAuditObserver(srv *server.Server, d *Drivers) {
+	logs, ok := d.CloudLogging.(logdriver.GCPLogging)
+	if !ok {
 		return
 	}
 
-	if clock == nil {
-		clock = config.RealClock{}
+	a := &auditor{logs: logs, defaultProject: d.ProjectID, clock: d.Clock}
+	if a.clock == nil {
+		a.clock = config.RealClock{}
 	}
 
-	srv.SetObserver(func(r *http.Request) { recordAuditLogEvent(logs, r, clock) })
+	a.buckets, _ = d.Storage.(bucketProjects)
+
+	srv.SetAround(a.serve)
 }
