@@ -146,12 +146,37 @@ func TestCompleteModeKeepsLockedResources(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	preview, err := e.whatIf(t, complete(keptVNetTemplate, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c := changesByName(preview)["stray"]; c == nil || *c.ChangeType != armresources.ChangeTypeIgnore {
+		t.Fatalf("what-if for a locked resource = %+v, want Ignore", c)
+	}
+
 	if _, err = e.deploy(t, "complete", complete(keptVNetTemplate, nil)); err != nil {
 		t.Fatal(err)
 	}
 
 	if !e.vnetExists(t, "stray") {
 		t.Fatal("a locked resource must survive a Complete deployment")
+	}
+
+	ops, err := armresources.NewDeploymentOperationsClient(testSub, fakeCred{}, e.opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := ops.NewListPager(testRG, "complete", nil).NextPage(e.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, op := range page.Value {
+		if op.Properties.ProvisioningOperation != nil && *op.Properties.ProvisioningOperation == armresources.ProvisioningOperationDelete {
+			t.Fatalf("a locked resource was recorded as a Delete operation: %+v", op.Properties.TargetResource)
+		}
 	}
 }
 

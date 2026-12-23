@@ -61,15 +61,24 @@ func (h *Handler) startWhatIf(w http.ResponseWriter, r *http.Request, rt *route)
 		return
 	}
 
-	res := whatIfResult{Status: stateSucceeded}
-	res.Properties.Changes = make([]whatIfChange, 0, len(p.plan))
+	tree := h.flatten(r, p, 0)
+	h.registerProviders(tree)
 
-	for _, planned := range p.plan {
-		res.Properties.Changes = append(res.Properties.Changes, h.previewResource(r, p, planned))
+	res := whatIfResult{Status: stateSucceeded}
+	res.Properties.Changes = make([]whatIfChange, 0, len(tree))
+
+	for _, t := range tree {
+		// A nested deployment that expanded is reported through the
+		// resources it deploys, which follow it in the tree.
+		if t.expanded {
+			continue
+		}
+
+		res.Properties.Changes = append(res.Properties.Changes, h.previewResource(r, t.p, t.res))
 	}
 
 	if !rt.subscriptionScope() {
-		res.Properties.Changes = append(res.Properties.Changes, h.previewUndeclared(r, rt, p)...)
+		res.Properties.Changes = append(res.Properties.Changes, h.previewUndeclared(r, rt, p, tree)...)
 	}
 
 	if settings := req.Properties.WhatIfSettings; settings != nil && strings.EqualFold(settings.ResultFormat, resultFormatIDOnly) {
@@ -127,21 +136,22 @@ func (h *Handler) previewResource(r *http.Request, p *prepared, planned *templat
 	return change
 }
 
-// previewUndeclared reports the group's resources the template does not
-// declare: Delete in Complete mode, Ignore in Incremental mode.
-func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared) []whatIfChange {
-	changeType := changeIgnore
-	if p.req.Properties.Mode == modeComplete {
-		changeType = changeDelete
-	}
-
-	stray := undeclared(h.groupResources(r, rt), p.plan)
+// previewUndeclared reports the group's resources the deployment tree does
+// not declare: Delete in Complete mode, Ignore in Incremental mode or when a
+// lock keeps the resource.
+func (h *Handler) previewUndeclared(r *http.Request, rt *route, p *prepared, tree []planned) []whatIfChange {
+	stray := undeclared(h.groupResources(r, rt), h.declaredIDs(tree))
 	out := make([]whatIfChange, 0, len(stray))
 
 	for _, g := range stray {
+		changeType := changeIgnore
+		if p.req.Properties.Mode == modeComplete && !h.isLocked(g.ID) {
+			changeType = changeDelete
+		}
+
 		change := whatIfChange{ResourceID: g.ID, ChangeType: changeType}
 
-		if rec := h.call(r, http.MethodGet, g.ID, apiVersionFor(g.Type, p.plan), nil); rec.Code == http.StatusOK {
+		if rec := h.call(r, http.MethodGet, g.ID, apiVersionFor(g.Type, tree), nil); rec.Code == http.StatusOK {
 			_ = json.Unmarshal(rec.Body.Bytes(), &change.Before)
 		}
 

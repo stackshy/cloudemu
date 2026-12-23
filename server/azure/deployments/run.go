@@ -287,6 +287,9 @@ func (h *Handler) put(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
+	// ARM registers the providers a template uses when it is deployed.
+	h.registerProviders(h.flatten(r, p, 0))
+
 	d := h.execute(r, rt, p)
 	existed := h.store.Put(d)
 

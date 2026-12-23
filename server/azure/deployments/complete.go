@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
-	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
 )
 
 // Complete mode, see
@@ -52,13 +51,9 @@ func (h *Handler) groupResources(r *http.Request, rt *route) []groupResource {
 	return page.Value
 }
 
-// undeclared returns the resources of the group the plan does not declare.
-func undeclared(existing []groupResource, plan []*template.Resource) []groupResource {
-	declared := make(map[string]bool, len(plan))
-	for _, res := range plan {
-		declared[strings.ToLower(res.ID)] = true
-	}
-
+// undeclared returns the resources of the group the deployment tree does
+// not declare.
+func undeclared(existing []groupResource, declared map[string]bool) []groupResource {
 	var out []groupResource
 
 	for _, g := range existing {
@@ -71,23 +66,39 @@ func undeclared(existing []groupResource, plan []*template.Resource) []groupReso
 }
 
 // apiVersionFor picks the api-version to address a resource of typ with: the
-// one the template uses for that type, else the Resource Manager default.
-func apiVersionFor(typ string, plan []*template.Resource) string {
-	for _, res := range plan {
-		if strings.EqualFold(res.Type, typ) && res.APIVersion != "" {
-			return res.APIVersion
+// one the deployment uses for that type, else the Resource Manager default.
+func apiVersionFor(typ string, tree []planned) string {
+	for _, t := range tree {
+		if strings.EqualFold(t.res.Type, typ) && t.res.APIVersion != "" {
+			return t.res.APIVersion
 		}
 	}
 
 	return groupAPIVersion
 }
 
-// deleteUndeclared removes the group's undeclared resources for a Complete
-// deployment and records each as a Delete operation. A resource that cannot
-// go yet (another one still uses it) is retried after the others; a locked
-// one is kept, as ARM does.
+// isLocked reports whether a management lock keeps a resource from being
+// deleted.
+func (h *Handler) isLocked(id string) bool {
+	return h.locked != nil && h.locked(id)
+}
+
+// deleteUndeclared removes the group's resources that the deployment tree
+// (the template and every nested or linked deployment) does not declare, and
+// records each as a Delete operation. A resource that cannot go yet (another
+// one still uses it) is retried after the others. A resource a lock protects
+// is kept and not attempted, as the deployment-modes page says complete mode
+// does not delete locked resources; what-if reports it as Ignore.
 func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *armdeployments.Deployment) {
-	pending := undeclared(h.groupResources(r, rt), p.plan)
+	tree := h.flatten(r, p, 0)
+
+	var pending []groupResource
+
+	for _, g := range undeclared(h.groupResources(r, rt), h.declaredIDs(tree)) {
+		if !h.isLocked(g.ID) {
+			pending = append(pending, g)
+		}
+	}
 
 	for len(pending) > 0 {
 		var retry []groupResource
@@ -95,10 +106,12 @@ func (h *Handler) deleteUndeclared(r *http.Request, rt *route, p *prepared, d *a
 		var failures []armdeployments.Operation
 
 		for _, g := range pending {
-			op := h.deleteResource(r, rt, g, apiVersionFor(g.Type, p.plan))
+			op := h.deleteResource(r, rt, g, apiVersionFor(g.Type, tree))
 
 			switch {
 			case op.ErrorCode == codeScopeLocked:
+				// Kept, as a pre-checked locked resource is; reached only
+				// when no lock check is installed.
 			case op.State == stateFailed:
 				retry = append(retry, g)
 				failures = append(failures, op)

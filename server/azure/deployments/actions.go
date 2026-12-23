@@ -25,6 +25,10 @@ func (h *Handler) validate(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
+	// Validation registers the template's providers too, so the validated
+	// deployment is not refused for a missing registration.
+	h.registerProviders(h.flatten(r, p, 0))
+
 	params := map[string]armdeployments.Parameter{}
 	for name, prm := range p.session.Parameters() {
 		params[name] = armdeployments.Parameter{Type: prm.Type, Value: prm.Value, Secure: prm.Secure}

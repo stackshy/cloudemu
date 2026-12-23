@@ -407,6 +407,10 @@ func New(d Drivers) http.Handler {
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
 	providersHandler := providerssrv.New(d.RPRegistration)
+	if d.ResourceDiscovery != nil {
+		providersHandler.SetInventory(namespaceInUse(d.ResourceDiscovery))
+	}
+
 	srv.Register(providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
@@ -1384,6 +1388,11 @@ func New(d Drivers) http.Handler {
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+	deploymentsHandler.SetRegistrar(providersHandler.Register)
+	deploymentsHandler.SetLockCheck(func(id string) bool {
+		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
+		return blocked
+	})
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
