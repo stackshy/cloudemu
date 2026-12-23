@@ -2,12 +2,12 @@ package compute
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -785,19 +785,9 @@ func tagOr(m map[string]string, key, fallback string) string {
 
 // numericID returns a stable numeric string derived from a driver resource
 // ID. GCP IDs in the wire protocol are uint64, but real ids fit int64 and the
-// Terraform provider parses them as int64, so the top bit is cleared.
+// Terraform provider parses them as int64.
 func numericID(driverID string) string {
-	const fnvOffset uint64 = 14695981039346656037
-
-	const fnvPrime uint64 = 1099511628211
-
-	h := fnvOffset
-	for i := 0; i < len(driverID); i++ {
-		h ^= uint64(driverID[i])
-		h *= fnvPrime
-	}
-
-	return strconv.FormatUint(h&math.MaxInt64, 10)
+	return idgen.GCPNumericID(driverID)
 }
 
 // gcpStatusFor maps driver states to GCP Compute Engine instance status.

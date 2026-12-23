@@ -2245,6 +2245,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	gcprest.NoteError(w, reason, msg)
 	writeJSON(w, status, errorEnvelope{
 		Error: errorBody{
 			Code:    status,
