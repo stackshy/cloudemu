@@ -203,6 +203,19 @@ const (
 	TypeDiskEncryptionSet       = "DiskEncryptionSet"
 )
 
+// Azure dedicated hosts, capacity reservations and Compute Gallery resources
+// (Microsoft.Compute/hostGroups, capacityReservationGroups and galleries, with
+// their children), emitted under ServiceCompute by the provider adapter.
+const (
+	TypeDedicatedHostGroup       = "DedicatedHostGroup"
+	TypeDedicatedHost            = "DedicatedHost"
+	TypeCapacityReservationGroup = "CapacityReservationGroup"
+	TypeCapacityReservation      = "CapacityReservation"
+	TypeGallery                  = "Gallery"
+	TypeGalleryImage             = "GalleryImage"
+	TypeGalleryImageVersion      = "GalleryImageVersion"
+)
+
 // Container Apps portable types (ServiceContainerApps). ManagedEnvironment is the
 // isolation boundary; ContainerApp is the workload. Both are Azure-only, so they
 // live in their own block rather than reflowing the shared type table above.
