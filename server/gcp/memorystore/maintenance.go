@@ -33,10 +33,13 @@ type timeOfDayJSON struct {
 	Nanos   int `json:"nanos,omitempty"`
 }
 
-// topLevelPolicy folds a mask path inside maintenancePolicy into the field.
-func topLevelPolicy(path string) string {
-	if strings.HasPrefix(path, policyField+".") {
-		return policyField
+// topLevelField folds a mask path inside maintenancePolicy or
+// persistenceConfig into the field.
+func topLevelField(path string) string {
+	for _, f := range []string{policyField, persistenceField} {
+		if strings.HasPrefix(path, f+".") {
+			return f
+		}
 	}
 
 	return path

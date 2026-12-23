@@ -26,6 +26,12 @@ func TestSDKMemorystoreCreateSizingRules(t *testing.T) {
 		"ha-two-replicas": {Tier: "STANDARD_HA", MemorySizeGb: 5, ReplicaCount: 2},
 		"unknown-config":  {Tier: "BASIC", MemorySizeGb: 1, RedisConfigs: map[string]string{"save": "60 1"}},
 		"config-too-new":  {Tier: "BASIC", MemorySizeGb: 1, RedisVersion: "REDIS_6_X", RedisConfigs: map[string]string{"maxmemory-clients": "10%"}},
+		"bad-policy":      {Tier: "BASIC", MemorySizeGb: 1, RedisConfigs: map[string]string{"maxmemory-policy": "bogus"}},
+		"bad-yes-no":      {Tier: "BASIC", MemorySizeGb: 1, RedisConfigs: map[string]string{"activedefrag": "banana"}},
+		"maxmemory-big":   {Tier: "BASIC", MemorySizeGb: 7, RedisConfigs: map[string]string{"maxmemory-gb": "999"}},
+		"bad-persistence": {Tier: "BASIC", MemorySizeGb: 1, PersistenceConfig: &redis.PersistenceConfig{
+			PersistenceMode: "RDB", RdbSnapshotStartTime: "tomorrow",
+		}},
 	}
 
 	for id, inst := range bad {
@@ -107,10 +113,15 @@ func TestSDKMemorystorePatchRules(t *testing.T) {
 	_, err := instances.Patch(instanceName("p"), &redis.Instance{Tier: "BASIC", MemorySizeGb: 5}).Context(ctx).Do()
 	assertHTTPCode(t, err, http.StatusBadRequest)
 
+	// Enabling read replicas on an existing instance needs secondaryIpRange.
+	_, err = instances.Patch(instanceName("p"), &redis.Instance{ReadReplicasMode: "READ_REPLICAS_ENABLED"}).
+		UpdateMask("readReplicasMode").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+
 	if _, err := instances.Patch(instanceName("p"), &redis.Instance{
-		MemorySizeGb: 8, ReadReplicasMode: "READ_REPLICAS_ENABLED", ReplicaCount: 3,
+		MemorySizeGb: 8, ReadReplicasMode: "READ_REPLICAS_ENABLED", ReplicaCount: 3, SecondaryIpRange: "auto",
 		RedisConfigs: map[string]string{"maxmemory-policy": "allkeys-lru"},
-	}).UpdateMask("memorySizeGb,readReplicasMode,replicaCount,redisConfigs").Context(ctx).Do(); err != nil {
+	}).UpdateMask("memorySizeGb,readReplicasMode,replicaCount,redisConfigs,secondaryIpRange").Context(ctx).Do(); err != nil {
 		t.Fatalf("Patch: %v", err)
 	}
 
@@ -125,7 +136,71 @@ func TestSDKMemorystorePatchRules(t *testing.T) {
 
 	if got.Tier != "STANDARD_HA" || got.MemorySizeGb != 8 || got.ReplicaCount != 3 ||
 		got.ReadReplicasMode != "READ_REPLICAS_ENABLED" || got.RedisConfigs["maxmemory-policy"] != "allkeys-lru" ||
-		got.ConnectMode != "DIRECT_PEERING" || got.ReadEndpoint == "" {
+		got.ConnectMode != "DIRECT_PEERING" || got.ReadEndpoint == "" || got.SecondaryIpRange != "auto" {
 		t.Errorf("after patch: %+v", got)
+	}
+}
+
+func TestSDKMemorystorePersistenceConfig(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	if _, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("pc").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	got, err := instances.Get(instanceName("pc")).Context(ctx).Do()
+	if err != nil || got.PersistenceConfig == nil || got.PersistenceConfig.PersistenceMode != "DISABLED" {
+		t.Fatalf("default persistence = %+v, %v", got.PersistenceConfig, err)
+	}
+
+	if _, err := instances.Patch(instanceName("pc"), &redis.Instance{PersistenceConfig: &redis.PersistenceConfig{
+		PersistenceMode: "RDB", RdbSnapshotPeriod: "SIX_HOURS",
+	}}).UpdateMask("persistenceConfig").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	got, err = instances.Get(instanceName("pc")).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if p := got.PersistenceConfig; p.PersistenceMode != "RDB" || p.RdbSnapshotPeriod != "SIX_HOURS" || p.RdbSnapshotStartTime == "" {
+		t.Errorf("persistence = %+v", p)
+	}
+
+	_, err = instances.Patch(instanceName("pc"), &redis.Instance{PersistenceConfig: &redis.PersistenceConfig{
+		PersistenceMode: "RDB", RdbSnapshotPeriod: "TWO_DAYS",
+	}}).UpdateMask("persistenceConfig").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
+}
+
+func TestSDKMemorystoreMaintenanceVersionAndNestedMask(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	if _, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1}).
+		InstanceId("mv").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if _, err := instances.Patch(instanceName("mv"), &redis.Instance{
+		MaintenanceVersion: "20250101_00_00",
+		PersistenceConfig:  &redis.PersistenceConfig{PersistenceMode: "RDB"},
+	}).UpdateMask("maintenance_version,persistence_config.persistence_mode").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	got, err := instances.Get(instanceName("mv")).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.MaintenanceVersion != "20250101_00_00" || got.PersistenceConfig.PersistenceMode != "RDB" ||
+		got.PersistenceConfig.RdbSnapshotPeriod != "TWENTY_FOUR_HOURS" {
+		t.Errorf("got maintenanceVersion=%q persistence=%+v", got.MaintenanceVersion, got.PersistenceConfig)
 	}
 }

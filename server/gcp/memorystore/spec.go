@@ -9,11 +9,41 @@ import (
 )
 
 const (
-	engineRedis           = "redis"
-	fieldDisplayName      = "displayName"
-	fieldReadReplicasMode = "readReplicasMode"
-	fieldRedisConfigs     = "redisConfigs"
+	engineRedis             = "redis"
+	fieldDisplayName        = "displayName"
+	fieldReadReplicasMode   = "readReplicasMode"
+	fieldRedisConfigs       = "redisConfigs"
+	fieldSecondaryIPRange   = "secondaryIpRange"
+	fieldMaintenanceVersion = "maintenanceVersion"
+	persistenceField        = "persistenceConfig"
 )
+
+// persistenceJSON mirrors redis/v1 PersistenceConfig.
+type persistenceJSON struct {
+	PersistenceMode      string `json:"persistenceMode,omitempty"`
+	RdbSnapshotPeriod    string `json:"rdbSnapshotPeriod,omitempty"`
+	RdbSnapshotStartTime string `json:"rdbSnapshotStartTime,omitempty"`
+}
+
+func fromPersistenceJSON(in *persistenceJSON) *cachedriver.RedisPersistence {
+	if in == nil {
+		return nil
+	}
+
+	return &cachedriver.RedisPersistence{
+		Mode: in.PersistenceMode, SnapshotPeriod: in.RdbSnapshotPeriod, SnapshotStartTime: in.RdbSnapshotStartTime,
+	}
+}
+
+func toPersistenceJSON(in *cachedriver.RedisPersistence) *persistenceJSON {
+	if in == nil {
+		return nil
+	}
+
+	return &persistenceJSON{
+		PersistenceMode: in.Mode, RdbSnapshotPeriod: in.SnapshotPeriod, RdbSnapshotStartTime: in.SnapshotStartTime,
+	}
+}
 
 // nodeJSON mirrors redis/v1 NodeInfo.
 type nodeJSON struct {
@@ -26,7 +56,8 @@ type nodeJSON struct {
 func updatableField(field string) bool {
 	switch field {
 	case fieldDisplayName, "labels", "memorySizeGb", fieldRedisConfigs, "replicaCount",
-		"authEnabled", policyField, fieldReadReplicasMode:
+		"authEnabled", policyField, fieldReadReplicasMode, fieldSecondaryIPRange, persistenceField,
+		fieldMaintenanceVersion:
 		return true
 	}
 
@@ -48,26 +79,16 @@ func checkUpdateMask(mask fieldMask) string {
 	return ""
 }
 
-// storedSpec is the instance's sizing. Older snapshots kept it in tags.
+// storedSpec is the instance's sizing.
 func storedSpec(info *cachedriver.CacheInfo) cachedriver.RedisSpec {
-	if info.Redis != nil {
-		spec := *info.Redis
-		spec.RedisConfigs = maps.Clone(info.Redis.RedisConfigs)
-
-		return spec
+	if info.Redis == nil {
+		return cachedriver.RedisSpec{MemorySizeGB: defaultMemorySizeGb}
 	}
 
-	size := int64(defaultMemorySizeGb)
-	if v, err := strconv.ParseInt(info.Tags[memorySizeTag], 10, 64); err == nil && v > 0 {
-		size = v
-	}
+	spec := *info.Redis
+	spec.RedisConfigs = maps.Clone(info.Redis.RedisConfigs)
 
-	return cachedriver.RedisSpec{
-		MemorySizeGB:     int(size),
-		ReplicaCount:     int(intFromTag(info.Tags[replicaCountTag])),
-		ReadReplicasMode: info.Tags[readReplicasModeTag],
-		RedisConfigs:     redisConfigsFromTags(info.Tags),
-	}
+	return spec
 }
 
 func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
@@ -76,6 +97,8 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 		ReplicaCount:     int(body.ReplicaCount),
 		ReadReplicasMode: body.ReadReplicasMode,
 		RedisConfigs:     maps.Clone(body.RedisConfigs),
+		SecondaryIPRange: body.SecondaryIPRange,
+		Persistence:      fromPersistenceJSON(body.PersistenceConfig),
 	}
 }
 
@@ -84,12 +107,12 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 // only values the body sets apply.
 func patchedSpec(body *instanceJSON, existing *cachedriver.CacheInfo, mask fieldMask) *cachedriver.RedisSpec {
 	spec := storedSpec(existing)
-	legacy := existing.Redis == nil // move a legacy instance off its tags
 
 	scalars := patchScalars(&spec, body, mask)
 	configs := patchRedisConfigs(&spec, body.RedisConfigs, mask.mapMode(fieldRedisConfigs))
+	extras := patchExtras(&spec, body, mask)
 
-	if !legacy && !scalars && !configs {
+	if !scalars && !configs && !extras {
 		return nil
 	}
 
@@ -111,6 +134,22 @@ func patchScalars(spec *cachedriver.RedisSpec, body *instanceJSON, mask fieldMas
 
 	if mask.explicit(fieldReadReplicasMode) || (mask == nil && body.ReadReplicasMode != "") {
 		spec.ReadReplicasMode, touched = body.ReadReplicasMode, true
+	}
+
+	return touched
+}
+
+// patchExtras folds secondaryIpRange and persistenceConfig in and reports
+// whether either applied.
+func patchExtras(spec *cachedriver.RedisSpec, body *instanceJSON, mask fieldMask) bool {
+	touched := false
+
+	if mask.explicit(fieldSecondaryIPRange) || (mask == nil && body.SecondaryIPRange != "") {
+		spec.SecondaryIPRange, touched = body.SecondaryIPRange, true
+	}
+
+	if mask.explicit(persistenceField) || (mask == nil && body.PersistenceConfig != nil) {
+		spec.Persistence, touched = fromPersistenceJSON(body.PersistenceConfig), true
 	}
 
 	return touched
@@ -141,14 +180,6 @@ func patchRedisConfigs(spec *cachedriver.RedisSpec, cfg map[string]string, mode 
 	}
 
 	return false
-}
-
-// dropLegacySpecTags removes the tags older snapshots used for the sizing the
-// backend now stores.
-func dropLegacySpecTags(tags map[string]string) {
-	for _, k := range []string{memorySizeTag, replicaCountTag, readReplicasModeTag, redisConfigsTag} {
-		delete(tags, k)
-	}
 }
 
 // alternativeZone is the standby zone of a STANDARD_HA instance: the requested

@@ -42,31 +42,35 @@ const (
 // (projects/{p}/locations/{l}/instances/{i}); `memorySizeGb` is required by the
 // API surface so a stub default is emitted.
 type instanceJSON struct {
-	Name              string            `json:"name,omitempty"`
-	DisplayName       string            `json:"displayName,omitempty"`
-	Tier              string            `json:"tier,omitempty"`
-	MemorySizeGb      int64             `json:"memorySizeGb,omitempty"`
-	RedisVersion      string            `json:"redisVersion,omitempty"`
-	State             string            `json:"state,omitempty"`
-	Host              string            `json:"host,omitempty"`
-	Port              int64             `json:"port,omitempty"`
-	CreateTime        string            `json:"createTime,omitempty"`
-	Labels            map[string]string `json:"labels,omitempty"`
-	LocationID        string            `json:"locationId,omitempty"`
-	AlternativeZone   string            `json:"alternativeLocationId,omitempty"`
-	CurrentLocationID string            `json:"currentLocationId,omitempty"`
-	ReservedIPRng     string            `json:"reservedIpRange,omitempty"`
-	AuthorizedNetwork string            `json:"authorizedNetwork,omitempty"`
-	ConnectMode       string            `json:"connectMode,omitempty"`
-	ReadEndpoint      string            `json:"readEndpoint,omitempty"`
-	ReadEndpointPort  int64             `json:"readEndpointPort,omitempty"`
-	PersistenceIAMID  string            `json:"persistenceIamIdentity,omitempty"`
-	RedisConfigs      map[string]string `json:"redisConfigs,omitempty"`
-	AuthEnabled       bool              `json:"authEnabled,omitempty"`
-	TransitEncryption string            `json:"transitEncryptionMode,omitempty"`
-	ReplicaCount      int64             `json:"replicaCount,omitempty"`
-	ReadReplicasMode  string            `json:"readReplicasMode,omitempty"`
-	Nodes             []nodeJSON        `json:"nodes,omitempty"`
+	Name               string            `json:"name,omitempty"`
+	DisplayName        string            `json:"displayName,omitempty"`
+	Tier               string            `json:"tier,omitempty"`
+	MemorySizeGb       int64             `json:"memorySizeGb,omitempty"`
+	RedisVersion       string            `json:"redisVersion,omitempty"`
+	State              string            `json:"state,omitempty"`
+	Host               string            `json:"host,omitempty"`
+	Port               int64             `json:"port,omitempty"`
+	CreateTime         string            `json:"createTime,omitempty"`
+	Labels             map[string]string `json:"labels,omitempty"`
+	LocationID         string            `json:"locationId,omitempty"`
+	AlternativeZone    string            `json:"alternativeLocationId,omitempty"`
+	CurrentLocationID  string            `json:"currentLocationId,omitempty"`
+	ReservedIPRng      string            `json:"reservedIpRange,omitempty"`
+	AuthorizedNetwork  string            `json:"authorizedNetwork,omitempty"`
+	ConnectMode        string            `json:"connectMode,omitempty"`
+	ReadEndpoint       string            `json:"readEndpoint,omitempty"`
+	ReadEndpointPort   int64             `json:"readEndpointPort,omitempty"`
+	PersistenceIAMID   string            `json:"persistenceIamIdentity,omitempty"`
+	RedisConfigs       map[string]string `json:"redisConfigs,omitempty"`
+	AuthEnabled        bool              `json:"authEnabled,omitempty"`
+	TransitEncryption  string            `json:"transitEncryptionMode,omitempty"`
+	ReplicaCount       int64             `json:"replicaCount,omitempty"`
+	ReadReplicasMode   string            `json:"readReplicasMode,omitempty"`
+	Nodes              []nodeJSON        `json:"nodes,omitempty"`
+	SecondaryIPRange   string            `json:"secondaryIpRange,omitempty"`
+	MaintenanceVersion string            `json:"maintenanceVersion,omitempty"`
+
+	PersistenceConfig *persistenceJSON `json:"persistenceConfig,omitempty"`
 
 	MaintenancePolicy *maintenancePolicyJSON `json:"maintenancePolicy,omitempty"`
 }
@@ -179,30 +183,33 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 	spec := storedSpec(info)
 
 	inst := instanceJSON{
-		Name:              instanceResourceName(project, location, instanceID),
-		DisplayName:       info.Tags[displayNameTag],
-		Tier:              tier,
-		MemorySizeGb:      int64(spec.MemorySizeGB),
-		RedisVersion:      redisVersion(info),
-		State:             stateOrReady(info.Status),
-		Host:              host,
-		Port:              port,
-		CreateTime:        info.CreatedAt,
-		Labels:            stripReservedTags(info.Tags),
-		LocationID:        zone,
-		AlternativeZone:   standby,
-		CurrentLocationID: currentZone(zone, standby, info),
-		ReservedIPRng:     info.Tags[reservedIPTag],
-		AuthorizedNetwork: authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
-		ConnectMode:       connectModeOrDefault(info.Tags[connectModeTag]),
-		PersistenceIAMID:  persistenceIAMIdentity(project),
-		RedisConfigs:      spec.RedisConfigs,
-		AuthEnabled:       info.AuthTokenEnabled || boolFromTag(info.Tags[authEnabledTag]),
-		TransitEncryption: info.Tags[transitEncryptionTag],
-		ReplicaCount:      int64(spec.ReplicaCount),
-		ReadReplicasMode:  spec.ReadReplicasMode,
-		Nodes:             instanceNodes(zone, standby, spec.ReplicaCount),
-		MaintenancePolicy: toPolicyJSON(info.MaintenancePolicy),
+		Name:               instanceResourceName(project, location, instanceID),
+		DisplayName:        info.Tags[displayNameTag],
+		Tier:               tier,
+		MemorySizeGb:       int64(spec.MemorySizeGB),
+		RedisVersion:       redisVersion(info),
+		State:              stateOrReady(info.Status),
+		Host:               host,
+		Port:               port,
+		CreateTime:         info.CreatedAt,
+		Labels:             stripReservedTags(info.Tags),
+		LocationID:         zone,
+		AlternativeZone:    standby,
+		CurrentLocationID:  currentZone(zone, standby, info),
+		ReservedIPRng:      info.Tags[reservedIPTag],
+		AuthorizedNetwork:  authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
+		ConnectMode:        connectModeOrDefault(info.Tags[connectModeTag]),
+		PersistenceIAMID:   persistenceIAMIdentity(project),
+		RedisConfigs:       spec.RedisConfigs,
+		AuthEnabled:        info.AuthTokenEnabled,
+		TransitEncryption:  info.Tags[transitEncryptionTag],
+		ReplicaCount:       int64(spec.ReplicaCount),
+		ReadReplicasMode:   spec.ReadReplicasMode,
+		Nodes:              instanceNodes(zone, standby, spec.ReplicaCount),
+		SecondaryIPRange:   spec.SecondaryIPRange,
+		PersistenceConfig:  toPersistenceJSON(spec.Persistence),
+		MaintenanceVersion: info.Tags[maintenanceVersionTag],
+		MaintenancePolicy:  toPolicyJSON(info.MaintenancePolicy),
 	}
 
 	// The read endpoint is provided only when read replicas are enabled (matching
@@ -215,52 +222,13 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 	return inst
 }
 
-// redisVersion reports the instance's Redis version. Older snapshots kept it in
-// a tag instead of EngineVersion.
+// redisVersion reports the instance's Redis version.
 func redisVersion(info *cachedriver.CacheInfo) string {
 	if info.EngineVersion != "" {
 		return info.EngineVersion
 	}
 
-	if v := info.Tags[redisVersionTag]; v != "" {
-		return v
-	}
-
 	return defaultRedisVersion
-}
-
-// redisConfigsFromTags decodes the JSON-encoded redisConfigs map round-tripped
-// through the reserved tag; a missing or malformed value yields no configs.
-func redisConfigsFromTags(tags map[string]string) map[string]string {
-	raw := tags[redisConfigsTag]
-	if raw == "" {
-		return nil
-	}
-
-	var cfg map[string]string
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return nil
-	}
-
-	return cfg
-}
-
-// boolFromTag parses a boolean reserved tag, treating any unparseable value as
-// false.
-func boolFromTag(v string) bool {
-	b, _ := strconv.ParseBool(v)
-	return b
-}
-
-// intFromTag parses an integer reserved tag, treating any unparseable value as
-// zero.
-func intFromTag(v string) int64 {
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
-		return 0
-	}
-
-	return n
 }
 
 // zoneForLocation resolves the instance's zone. Real Memorystore reports a zone
@@ -336,19 +304,14 @@ func readReplicaHost(host string) string {
 // Reserved tag keys carry GCP-specific fields the cache driver can't model, so
 // they round-trip through the cache's tags.
 const (
-	memorySizeTag        = "cloudemu:gcpMemorySizeGb"
-	redisVersionTag      = "cloudemu:gcpRedisVersion"
-	displayNameTag       = "cloudemu:gcpDisplayName"
-	reservedIPTag        = "cloudemu:gcpReservedIpRange"
-	authorizedNetworkTag = "cloudemu:gcpAuthorizedNetwork"
-	connectModeTag       = "cloudemu:gcpConnectMode"
-	locationIDTag        = "cloudemu:gcpLocationId"
-	redisConfigsTag      = "cloudemu:gcpRedisConfigs"
-	authEnabledTag       = "cloudemu:gcpAuthEnabled" // read only, for older snapshots
-	alternativeZoneTag   = "cloudemu:gcpAlternativeLocationId"
-	transitEncryptionTag = "cloudemu:gcpTransitEncryptionMode"
-	replicaCountTag      = "cloudemu:gcpReplicaCount"
-	readReplicasModeTag  = "cloudemu:gcpReadReplicasMode"
+	displayNameTag        = "cloudemu:gcpDisplayName"
+	reservedIPTag         = "cloudemu:gcpReservedIpRange"
+	authorizedNetworkTag  = "cloudemu:gcpAuthorizedNetwork"
+	connectModeTag        = "cloudemu:gcpConnectMode"
+	locationIDTag         = "cloudemu:gcpLocationId"
+	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
+	transitEncryptionTag  = "cloudemu:gcpTransitEncryptionMode"
+	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
 	// locationTag records the region (the path's location segment) the instance was
 	// created in, so Get/List scope by location and reconstruct the resource name
 	// from the instance's true location rather than the request path. Real
@@ -373,7 +336,7 @@ func parseFieldMask(raw string) fieldMask {
 
 	for _, f := range strings.Split(raw, ",") {
 		if f = strings.TrimSpace(f); f != "" {
-			m[topLevelPolicy(jsonFieldName(f))] = true
+			m[topLevelField(jsonFieldName(f))] = true
 		}
 	}
 
@@ -460,12 +423,6 @@ func instanceTags(body *instanceJSON, existing map[string]string, mask fieldMask
 
 	applyLabels(out, body, mask)
 	applyStringTags(out, body, mask, patch)
-	dropLegacySpecTags(out)
-
-	if mask.explicit("authEnabled") {
-		delete(out, authEnabledTag)
-	}
-
 	return out
 }
 
@@ -528,6 +485,7 @@ func stringTagFields(body *instanceJSON) []stringTagField {
 		{"locationId", locationIDTag, body.LocationID},
 		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
 		{"transitEncryptionMode", transitEncryptionTag, body.TransitEncryption},
+		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},
 	}
 }
 
