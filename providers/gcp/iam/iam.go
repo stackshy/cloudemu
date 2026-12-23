@@ -28,6 +28,9 @@ var _ driver.IAM = (*Mock)(nil)
 // Compile-time check that Mock can store caller-minted key material.
 var _ driver.AccessKeyImporter = (*Mock)(nil)
 
+// Compile-time check that Mock provides the GCP-only operations.
+var _ driver.GCPExtras = (*Mock)(nil)
+
 // Mock is an in-memory mock implementation of the GCP IAM service.
 type Mock struct {
 	users            *memstore.Store[*userData]

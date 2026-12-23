@@ -77,7 +77,7 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 
 // isDisabled reports whether the service account is disabled.
 func (h *Handler) isDisabled(email string) bool {
-	s, ok := h.iam.(Store)
+	s, ok := h.iam.(iamdriver.GCPExtras)
 	return ok && s.UserDisabled(email)
 }
 

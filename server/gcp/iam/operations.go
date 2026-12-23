@@ -266,7 +266,7 @@ func (h *Handler) getRole(w http.ResponseWriter, r *http.Request, project, roleI
 	dr, err := h.iam.GetRole(r.Context(), roleID)
 	deleted := false
 
-	if s, ok := h.iam.(Store); ok && cerrors.IsNotFound(err) {
+	if s, ok := h.iam.(iamdriver.GCPExtras); ok && cerrors.IsNotFound(err) {
 		if tomb, found := s.DeletedRole(r.Context(), roleID); found {
 			dr, err, deleted = tomb, nil, true
 		}
@@ -300,7 +300,7 @@ func (h *Handler) listRoles(w http.ResponseWriter, r *http.Request, project stri
 		return
 	}
 
-	if q.Get("showDeleted") == "true" {
+	if strings.EqualFold(q.Get("showDeleted"), "true") {
 		matched = append(matched, h.deletedRolesOf(r, project, full)...)
 	}
 
@@ -357,7 +357,7 @@ func (h *Handler) customRolesOf(r *http.Request, scope string, full bool) []role
 
 // deletedRolesOf lists the soft-deleted custom roles of scope, flagged deleted.
 func (h *Handler) deletedRolesOf(r *http.Request, scope string, full bool) []role {
-	s, ok := h.iam.(Store)
+	s, ok := h.iam.(iamdriver.GCPExtras)
 	if !ok {
 		return nil
 	}
@@ -556,7 +556,7 @@ func staleRoleEtag(etag, project, roleID string, props *roleProps) bool {
 
 // roleTombstoned reports whether the custom role is soft-deleted.
 func (h *Handler) roleTombstoned(r *http.Request, roleID string) bool {
-	s, ok := h.iam.(Store)
+	s, ok := h.iam.(iamdriver.GCPExtras)
 	if !ok {
 		return false
 	}
@@ -712,7 +712,7 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, email, keyID
 
 // isKeyDisabled reports whether keyID is disabled.
 func (h *Handler) isKeyDisabled(keyID string) bool {
-	s, ok := h.iam.(Store)
+	s, ok := h.iam.(iamdriver.GCPExtras)
 	return ok && s.AccessKeyDisabled(keyID)
 }
 

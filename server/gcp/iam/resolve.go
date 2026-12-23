@@ -5,6 +5,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	rolecatalog "github.com/stackshy/cloudemu/v2/providers/gcp/iam/catalog"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
 const wildcardProject = "-"
@@ -29,7 +30,7 @@ func (h *Handler) resolveAccountRequest(w http.ResponseWriter, r *http.Request, 
 		return r
 	}
 
-	if s, ok := h.iam.(Store); ok {
+	if s, ok := h.iam.(iamdriver.GCPExtras); ok {
 		if email, found := s.UserByUniqueID(rt.name); found {
 			rt.name = email
 		}

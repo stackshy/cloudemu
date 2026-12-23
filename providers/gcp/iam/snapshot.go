@@ -142,9 +142,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.groupUsers = snap.GroupUsers
 	}
 
+	m.adoptLegacyUserIDs()
 	projectctx.WarnAdopted("iam", m.adoptLegacyRoles(), m.opts.ProjectID)
 
 	return nil
+}
+
+// adoptLegacyUserIDs gives accounts restored from an older snapshot ("sa-..."
+// IDs) the uniqueId the API has always shown for them, so they can be looked up
+// and undeleted by it. Caller holds m.mu.
+func (m *Mock) adoptLegacyUserIDs() {
+	for name, u := range m.users.All() {
+		if len(u.ID) == uniqueIDDigits {
+			continue
+		}
+
+		next := *u
+		next.ID = uniqueID(name, 0)
+		m.users.Set(name, &next)
+	}
 }
 
 // adoptLegacyRoles rekeys custom roles restored from a snapshot taken before

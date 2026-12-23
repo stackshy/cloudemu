@@ -137,6 +137,13 @@ func TestCustomRoleRulesAndDeletedState(t *testing.T) {
 	_, err = create("badStage", "FINAL")
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
 
+	for _, long := range []*iamv1.Role{
+		{Title: strings.Repeat("t", 101)}, {Description: strings.Repeat("d", 301)},
+	} {
+		_, err = svc.Projects.Roles.Create(parent, &iamv1.CreateRoleRequest{RoleId: "longText", Role: long}).Do()
+		requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
+	}
+
 	r, err := create("goodRole", "GA")
 	if err != nil {
 		t.Fatalf("create: %v", err)

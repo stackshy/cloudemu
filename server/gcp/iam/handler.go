@@ -31,13 +31,12 @@
 //   - Driver AccessKeys back SA Keys (AccessKey.UserName == SA email,
 //     AccessKeyID == key id, AccessKey secret == the PEM RSA private key).
 //
-// Disable, undelete and in-place update need the optional Store methods, which
-// providers/gcp/iam implements. The resource policy of a service account lives
+// Disable, undelete and in-place update need the optional
+// iamdriver.GCPExtras, which providers/gcp/iam implements. The resource policy of a service account lives
 // in the shared google.iam.v1 policy store (see SetIAMStore).
 package iam
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"sync"
@@ -58,22 +57,6 @@ const (
 
 	undeleteVerb = "undelete"
 )
-
-// Store is the GCP-only part of the IAM backend. providers/gcp/iam.Mock
-// implements it.
-type Store interface {
-	UpdateUser(ctx context.Context, name string, tags map[string]string) (*iamdriver.UserInfo, error)
-	UndeleteUser(ctx context.Context, nameOrUniqueID string) (*iamdriver.UserInfo, error)
-	SetUserDisabled(ctx context.Context, name string, disabled bool) error
-	UserDisabled(name string) bool
-	UserByUniqueID(id string) (string, bool)
-	SetAccessKeyDisabled(ctx context.Context, userName, accessKeyID string, disabled bool) error
-	AccessKeyDisabled(accessKeyID string) bool
-	UpdateRole(ctx context.Context, name, doc string) (*iamdriver.RoleInfo, error)
-	DeletedRole(ctx context.Context, name string) (*iamdriver.RoleInfo, bool)
-	DeletedRoles(ctx context.Context) []iamdriver.RoleInfo
-	UndeleteRole(ctx context.Context, name string) (*iamdriver.RoleInfo, error)
-}
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
@@ -102,8 +85,8 @@ func (h *Handler) SetIAMStore(s gcpiam.Store) { h.policies = s }
 
 // store returns the GCP part of the backend, writing a 501 when the driver
 // does not provide it.
-func (h *Handler) store(w http.ResponseWriter) (Store, bool) {
-	s, ok := h.iam.(Store)
+func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
+	s, ok := h.iam.(iamdriver.GCPExtras)
 	if !ok {
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
 	}
