@@ -46,8 +46,21 @@ type Mock struct {
 	spokes     *memstore.Store[nccdriver.Resource]
 	operations *memstore.Store[nccdriver.Operation]
 
+	// projectByNumber maps a project number to its project ID. It is nil until
+	// SetProjectNumberResolver wires it to the Resource Manager mock.
+	projectByNumber func(number string) (string, bool)
+
 	opSeq atomic.Uint64
 	opts  *config.Options
+}
+
+// SetProjectNumberResolver lets a spoke's hub reference name its project by the
+// project's real number (as Resource Manager reports it), not only by ID.
+func (m *Mock) SetProjectNumberResolver(fn func(number string) (string, bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.projectByNumber = fn
 }
 
 // New creates a new Network Connectivity Center mock.
@@ -259,7 +272,7 @@ func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
 		return nil
 	}
 
-	project, location, id := hubRef(hub, cfg.Project)
+	project, location, id := m.hubRef(hub, cfg.Project)
 	if !m.hubs.Has(resourceName(hubsColl, project, location, id)) {
 		return notFoundErr(hubsColl, project, location, id)
 	}
@@ -270,9 +283,11 @@ func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
 // hubRef resolves a spoke's hub field to the project, location and hub id it
 // names. A bare id lives in the spoke's project at global. A full name may use
 // the project ID or the project number; every implicit project reports the same
-// number (mockProjectNumber), so that number resolves to the spoke's project. A
-// malformed full name resolves to an id no hub can have, so it reports NOT_FOUND.
-func hubRef(hub, specProject string) (project, location, id string) {
+// number (mockProjectNumber), so that number resolves to the spoke's project, and
+// any other number resolves through the Resource Manager mock. A malformed full
+// name resolves to an id no hub can have, so it reports NOT_FOUND. The caller
+// holds the write lock.
+func (m *Mock) hubRef(hub, specProject string) (project, location, id string) {
 	if !strings.HasPrefix(hub, "projects/") {
 		return specProject, "global", hub
 	}
@@ -283,8 +298,13 @@ func hubRef(hub, specProject string) (project, location, id string) {
 	}
 
 	project = parts[1]
-	if project == mockProjectNumber {
+	switch {
+	case project == mockProjectNumber:
 		project = specProject
+	case m.projectByNumber != nil:
+		if idOf, ok := m.projectByNumber(project); ok {
+			project = idOf
+		}
 	}
 
 	return project, parts[3], parts[5]

@@ -283,3 +283,36 @@ func TestSpokeHubNotFoundMessageUsesResolvedKey(t *testing.T) {
 		t.Errorf("err = %v, want message containing %q once", err, want)
 	}
 }
+
+func TestSpokeHubRealProjectNumber(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	m.SetProjectNumberResolver(func(number string) (string, bool) {
+		if number == "549260000001" {
+			return "real-proj-3", true
+		}
+
+		return "", false
+	})
+
+	if _, _, err := m.CreateHub(ctx, &nccdriver.Config{
+		Project: "real-proj-3", Location: "global", ID: "rh",
+	}); err != nil {
+		t.Fatalf("CreateHub: %v", err)
+	}
+
+	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s",
+		Fields: fields(map[string]string{"hub": "projects/549260000001/locations/global/hubs/rh"}),
+	}); err != nil {
+		t.Errorf("CreateSpoke with real project number: err = %v, want success", err)
+	}
+
+	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s2",
+		Fields: fields(map[string]string{"hub": "projects/549260000002/locations/global/hubs/rh"}),
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("CreateSpoke with unknown project number: err = %v, want NotFound", err)
+	}
+}
