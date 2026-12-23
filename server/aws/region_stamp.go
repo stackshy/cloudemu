@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	"github.com/stackshy/cloudemu/v2/server/wire/sigv4"
 )
 
 // newRegionStamp builds a pre-dispatch hook that reads the caller's region from
@@ -39,11 +40,16 @@ func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, b
 	}
 }
 
-// requestRegion is the region a request addresses: its SigV4 credential scope,
-// else the region of an ECR registry Host, else an ECR starport presigned
-// layer bucket path, else "" (the default region).
+// requestRegion is the region a request addresses: its SigV4 credential scope
+// (Authorization header, else presigned URL), else the region of an ECR
+// registry Host, else an ECR starport presigned layer bucket path, else ""
+// (the default region).
 func requestRegion(r *http.Request) string {
 	if region := awsquery.CredentialScopeRegion(r.Header.Get("Authorization")); region != "" {
+		return region
+	}
+
+	if region := sigv4.Region(r); region != "" {
 		return region
 	}
 
