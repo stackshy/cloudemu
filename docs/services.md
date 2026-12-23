@@ -3526,7 +3526,8 @@ create time (JSONPath only); the **`.sync`** and **`.waitForTaskToken`**
 service-integration patterns; and **service integrations other than Lambda**,
 including **Activity** tasks, so `GetActivityTask` still returns an empty token
 and `SendTaskSuccess/Failure/Heartbeat` reject any token as `InvalidToken`.
-`RedriveExecution` records a fresh redrive date rather than re-running.
+`RedriveExecution` resumes at the failed state with the definition the execution
+started with, even when the state machine was updated since.
 Distributed-map Map Runs are not produced by ordinary executions, so
 `ListMapRuns` returns empty and `DescribeMapRun`/`UpdateMapRun` operate on Map Run
 records seeded through the provider's `SeedMapRun` helper.
