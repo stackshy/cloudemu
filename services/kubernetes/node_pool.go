@@ -52,6 +52,9 @@ const (
 	// nodes' 10.0.0.x range.
 	managedNodeHostsPerOctet = 240
 	managedNodeFirstHost     = 10
+	octetSize                = 256
+	// maxNameDraws bounds the redraws of a taken node name.
+	maxNameDraws = 64
 )
 
 // NodePool is the desired state of one managed group of worker Nodes.
@@ -73,7 +76,8 @@ type NodePool struct {
 	Allocatable NodeResources
 	// Info is reported in each Node's status.nodeInfo.
 	Info NodeInfo
-	// NodeName builds a Node's name from its InternalIP. Nil uses the IP.
+	// NodeName builds a Node's name from its InternalIP. Nil uses the IP. It is
+	// called again for the same IP when the name is taken.
 	NodeName func(internalIP string) string
 	// ProviderID builds a Node's spec.providerID. Nil leaves it empty.
 	ProviderID func(zone, nodeName string) string
@@ -136,8 +140,7 @@ func (s *ClusterState) SyncNodePool(p NodePool) {
 	}
 
 	if count > len(members) && !s.managedNodes {
-		s.managedNodes = true
-		s.retireBootstrapNodesLocked(store)
+		s.useManagedNodesLocked(store)
 	}
 
 	// Remove the newest nodes first, after cordoning the whole set.
@@ -148,8 +151,29 @@ func (s *ClusterState) SyncNodePool(p NodePool) {
 
 	s.drainAndRemoveNodesLocked(store, removal)
 
+	release := s.holdSchedNodesLocked()
+	defer release()
+
 	s.refanDaemonSetsLocked()
 	s.reschedulePendingPodsLocked()
+}
+
+// UseManagedNodes marks the cluster as running only its node pools' workers: the
+// seeded nodes are retired, so a cluster with no pool nodes has none.
+func (s *ClusterState) UseManagedNodes() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if store := s.reg.getStore("", "v1", "nodes"); store != nil {
+		s.useManagedNodesLocked(store)
+		s.reschedulePendingPodsLocked()
+	}
+}
+
+// useManagedNodesLocked retires the seeded nodes. Callers hold s.mu.
+func (s *ClusterState) useManagedNodesLocked(store *registryStore) {
+	s.managedNodes = true
+	s.retireBootstrapNodesLocked(store)
 }
 
 // poolMembersLocked returns the pool's Nodes sorted by launch ordinal, oldest
@@ -177,7 +201,9 @@ func nodeOrdinal(obj *unstructured.Unstructured) int {
 
 // managedNodeIP returns the InternalIP of the managed node with ordinal o.
 func managedNodeIP(o uint32) string {
-	return fmt.Sprintf("10.0.%d.%d", 1+o/managedNodeHostsPerOctet, managedNodeFirstHost+o%managedNodeHostsPerOctet)
+	third := 1 + o/managedNodeHostsPerOctet
+
+	return fmt.Sprintf("10.%d.%d.%d", third/octetSize, third%octetSize, managedNodeFirstHost+o%managedNodeHostsPerOctet)
 }
 
 // addPoolNodeLocked launches the pool's node at position index (which picks its
@@ -188,10 +214,7 @@ func (s *ClusterState) addPoolNodeLocked(store *registryStore, p *NodePool, inde
 
 	ip := managedNodeIP(ordinal)
 
-	name := ip
-	if p.NodeName != nil {
-		name = p.NodeName(ip)
-	}
+	name := poolNodeName(store, p, ip)
 
 	zone := ""
 	if len(p.Zones) > 0 {
@@ -239,6 +262,25 @@ func (s *ClusterState) addPoolNodeLocked(store *registryStore, p *NodePool, inde
 	store.items[objKey("", name)] = node
 	store.watch.publish(EventAdded, "", *node.DeepCopy())
 	s.seedNodeLeaseLocked(name)
+}
+
+// poolNodeName names a new node, asking the pool again while the name is taken.
+func poolNodeName(store *registryStore, p *NodePool, ip string) string {
+	if p.NodeName == nil {
+		return ip
+	}
+
+	name := p.NodeName(ip)
+
+	for range maxNameDraws {
+		if _, taken := store.items[objKey("", name)]; !taken {
+			break
+		}
+
+		name = p.NodeName(ip)
+	}
+
+	return name
 }
 
 // kubeletPort is the kubelet's secure port, reported in daemonEndpoints.
@@ -414,9 +456,12 @@ func (s *ClusterState) retireBootstrapNodesLocked(store *registryStore) {
 
 	sort.Strings(names)
 
+	retired := make([]*unstructured.Unstructured, 0, len(names))
 	for _, name := range names {
-		s.removeNodeLocked(store, store.items[objKey("", name)])
+		retired = append(retired, store.items[objKey("", name)])
 	}
+
+	s.removeNodesLocked(store, retired)
 }
 
 // drainAndRemoveNodesLocked cordons every node in the removal set first, then
@@ -428,9 +473,7 @@ func (s *ClusterState) drainAndRemoveNodesLocked(store *registryStore, nodes []*
 		s.cordonNodeLocked(store, node)
 	}
 
-	for _, node := range nodes {
-		s.removeNodeLocked(store, node)
-	}
+	s.removeNodesLocked(store, nodes)
 }
 
 // cordonNodeLocked marks a node unschedulable (spec.unschedulable plus the
@@ -450,15 +493,23 @@ func (s *ClusterState) cordonNodeLocked(store *registryStore, node *unstructured
 	store.watch.publish(EventModified, "", *node.DeepCopy())
 }
 
-// removeNodeLocked deletes a node through the same teardown the API delete runs:
-// its Pods are evacuated and its lease removed. Callers hold s.mu.
-func (s *ClusterState) removeNodeLocked(store *registryStore, node *unstructured.Unstructured) {
-	if node == nil {
-		return
+// removeNodesLocked deletes a set of Nodes and then evicts their Pods in one
+// pass, so removing thousands of nodes does not rescan the Pods for each one.
+func (s *ClusterState) removeNodesLocked(store *registryStore, nodes []*unstructured.Unstructured) {
+	removed := make(map[string]bool, len(nodes))
+
+	for _, node := range nodes {
+		if node == nil {
+			continue
+		}
+
+		s.stampRegistryRVLocked(node)
+		delete(store.items, objKey("", node.GetName()))
+		store.watch.publish(EventDeleted, "", *node.DeepCopy())
+		s.deleteNodeLeaseLocked(node.GetName())
+
+		removed[node.GetName()] = true
 	}
 
-	s.stampRegistryRVLocked(node)
-	delete(store.items, objKey("", node.GetName()))
-	store.watch.publish(EventDeleted, "", *node.DeepCopy())
-	nodeOnDelete(s, node)
+	s.evacuateNodesLocked(removed)
 }

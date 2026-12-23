@@ -1781,12 +1781,16 @@ management, `/20190301` the secret-retrieval data plane.
 | `ListKeys` | `GET /keys` |
 | `GetKey` | `GET /keys/{keyId}` |
 | `UpdateKey` | `PUT /keys/{keyId}` |
+| `EnableKey` | `POST /keys/{keyId}/actions/enable` |
+| `DisableKey` | `POST /keys/{keyId}/actions/disable` |
 | `ScheduleKeyDeletion` | `POST /keys/{keyId}/actions/scheduleDeletion` |
 | `CancelKeyDeletion` | `POST /keys/{keyId}/actions/cancelDeletion` |
 | `ChangeKeyCompartment` | `POST /keys/{keyId}/actions/changeCompartment` |
 | `CreateKeyVersion` | `POST /keys/{keyId}/keyVersions` |
 | `ListKeyVersions` | `GET /keys/{keyId}/keyVersions` |
 | `GetKeyVersion` | `GET /keys/{keyId}/keyVersions/{keyVersionId}` |
+| `ScheduleKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/scheduleDeletion` |
+| `CancelKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/cancelDeletion` |
 
 The KMS management endpoint is per-vault in real OCI, where the vault is
 addressed by host and `CreateKey` / `ListKeys` send no `vaultId`. By default a
@@ -1846,7 +1850,20 @@ routes above return metadata only. The version is named by exactly one of
 `versionNumber`, `secretVersionName` or `stage` — more than one is rejected
 rather than silently ranked.
 
-**Total: 31 operations**
+#### Crypto (`/20180608`)
+
+| Operation | Route |
+|-----------|-------|
+| `Encrypt` | `POST /encrypt` |
+| `Decrypt` | `POST /decrypt` |
+| `GenerateDataEncryptionKey` | `POST /generateDataEncryptionKey` |
+| `Sign` | `POST /sign` |
+| `Verify` | `POST /verify` |
+
+A crypto request names its key in the body, so it works on the plain address
+with any number of vaults, as well as on a vault's label host.
+
+**Total: 40 operations**
 
 #### Behavior
 
@@ -1868,15 +1885,28 @@ The KMS surface and the secret surface report different live states, as real
 OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
 secret is `ACTIVE` and never `ENABLED`. This matters to consumers —
 `terraform-provider-oci`'s `oci_kms_key` waits for `ENABLED` after a create or
-rotate. `enableKey` / `disableKey` and the `ENABLING` / `DISABLING` / `DISABLED`
-states are not served, so a key's lifecycle here is `ENABLED ⇄ PENDING_DELETION`.
+rotate.
+
+`DisableKey` takes an `ENABLED` key to `DISABLED` and `EnableKey` takes it back;
+from any other state, or while the vault is pending deletion, either is
+`409 IncorrectState`. With `--async-settle` the key reports `DISABLING` or
+`ENABLING` for a second first. A key that is not `ENABLED` cannot be rotated,
+updated or named by a new secret. Its deletion can still be scheduled, and
+cancelling a deletion returns the key to the state it was in before.
+
+A single key version can be scheduled for deletion 7 to 30 days out, except the
+key's current version, which is a `409`: rotate the key first.
+
+Reads and mutations of one vault, key, key version, secret or secret version
+return its `etag`, which changes on every mutation. A mutation whose `if-match`
+is not the current etag is `412 NoEtagMatch` and changes nothing.
 
 With an identity service wired, creating a vault, key or secret in a
 compartment that does not exist, or moving one into such a compartment, is
 `404 NotAuthorizedOrNotFound`.
 
-Deletion is scheduled, never immediate. A vault, key, secret or secret version
-moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
+Deletion is scheduled, never immediate. A vault, key, key version, secret or
+secret version moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
 deletion is cancelled. Scheduling a vault's deletion moves every key in it that
 is not already pending to `PENDING_DELETION` with the vault's `timeOfDeletion`,
 and is refused with `409` if a key is already due after the vault; cancelling it
@@ -1910,11 +1940,31 @@ asynchronously record a work request and stamp `opc-work-request-id`;
 models no tag namespaces — use `freeformTags`. `autoKeyRotationDetails`,
 `externalKeyReference` and `desiredState` are rejected the same way.
 
-The KMS crypto endpoint — `encrypt`, `decrypt`, `sign`, `verify`, `exportKey`
-and `generateDataEncryptionKey` — is claimed only to answer `501` naming the
-gap rather than leaving a caller with a bare `404`. CloudEmu records master
-encryption keys but stores no key material, so there is no ciphertext to invent.
-Real crypto is tracked in #1552.
+Every key version holds real key material, generated at create and rotate. It is
+saved in snapshots, so treat a snapshot of a vault as secret, and it never
+appears in a response. Keys from an older snapshot get theirs on first use.
+
+- `encrypt` and `decrypt` use AES-GCM (`AES_256_GCM`) with an AES key and
+  RSA-OAEP (`RSA_OAEP_SHA_256` by default, or `RSA_OAEP_SHA_1`) with an RSA key.
+  ECDSA keys only sign. `associatedData` is bound to the ciphertext, so `decrypt`
+  must repeat it.
+- A ciphertext carries the key version that made it, so it still decrypts after a
+  rotation. The format is CloudEmu's own: it cannot be exchanged with real OCI.
+- `generateDataEncryptionKey` needs an AES master key and returns an AES key of
+  the requested length.
+- `sign` and `verify` cover all eleven RSA (PKCS #1 v1.5 and PSS) and ECDSA
+  algorithms. A `RAW` message is at most 4096 bytes and a `DIGEST` must have the
+  algorithm's hash length. A signature that does not match is a `200` with
+  `isSignatureValid: false`.
+- Crypto on a key that is not `ENABLED`, a key version pending deletion, or a key
+  whose vault is pending deletion is `409 IncorrectState`.
+
+`plaintextChecksum` is the CRC-32 of the plaintext in decimal. OCI does not
+document its algorithm. `loggingContext` is accepted and has no effect.
+`exportKey` answers `501`, and a key version does not report its `publicKey`.
+
+An ECDSA key's `curveId` must be the curve of its length: `NIST_P256` for 32,
+`NIST_P384` for 48 and `NIST_P521` for 66.
 
 ---
 
@@ -3486,7 +3536,8 @@ create time (JSONPath only); the **`.sync`** and **`.waitForTaskToken`**
 service-integration patterns; and **service integrations other than Lambda**,
 including **Activity** tasks, so `GetActivityTask` still returns an empty token
 and `SendTaskSuccess/Failure/Heartbeat` reject any token as `InvalidToken`.
-`RedriveExecution` records a fresh redrive date rather than re-running.
+`RedriveExecution` resumes at the failed state with the definition the execution
+started with, even when the state machine was updated since.
 Distributed-map Map Runs are not produced by ordinary executions, so
 `ListMapRuns` returns empty and `DescribeMapRun`/`UpdateMapRun` operate on Map Run
 records seeded through the provider's `SeedMapRun` helper.

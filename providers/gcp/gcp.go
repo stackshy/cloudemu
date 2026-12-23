@@ -255,6 +255,9 @@ func New(opts ...config.Option) *Provider {
 	p.Eventarc.SetFunctionInvoker(p.CloudFunctions)
 	p.Eventarc.SetCloudRunInvoker(p.CloudRun)
 	p.CloudRun.SetSecretSource(p.SecretManager)
+	// A 2nd gen function is served by a Cloud Run service of its own, so a
+	// request to that service runs the function.
+	p.CloudRun.SetFunctionInvoker(p.CloudFunctions)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
 	p.GKE.SetMonitoring(p.CloudMonitoring)

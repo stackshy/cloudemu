@@ -292,11 +292,15 @@ func (s *ClusterState) registryList(w http.ResponseWriter, r *http.Request, st *
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := st.snapshotLocked(namespace)
-
-	items, cont, ok := listPage(s, items, w, r)
+	// Filter and page before copying, so a chunked list of a large kind does
+	// not deep-copy every object for every page.
+	items, cont, ok := listPage(s, st.refsLocked(namespace), w, r)
 	if !ok {
 		return
+	}
+
+	for i := range items {
+		items[i] = *st.present(&items[i])
 	}
 
 	list := &unstructured.UnstructuredList{}
@@ -331,6 +335,17 @@ func registryBookmark(st *registryStore, rv string, initialEvents bool) *unstruc
 // snapshotLocked returns a sorted copy of the store's items in namespace
 // ("" = all). Callers hold s.mu.
 func (st *registryStore) snapshotLocked(namespace string) []unstructured.Unstructured {
+	out := st.refsLocked(namespace)
+	for i := range out {
+		out[i] = *st.present(&out[i])
+	}
+
+	return out
+}
+
+// refsLocked returns the stored objects in key order. They share their content
+// with the store, so callers must copy (present) one before handing it out.
+func (st *registryStore) refsLocked(namespace string) []unstructured.Unstructured {
 	keys := make([]string, 0, len(st.items))
 	for k := range st.items {
 		keys = append(keys, k)
@@ -346,7 +361,7 @@ func (st *registryStore) snapshotLocked(namespace string) []unstructured.Unstruc
 			continue
 		}
 
-		out = append(out, *st.present(obj))
+		out = append(out, *obj)
 	}
 
 	return out

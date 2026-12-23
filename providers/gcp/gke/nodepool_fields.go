@@ -92,7 +92,46 @@ func validateNodePoolSpec(spec *NodePoolSpec) error {
 			"Invalid value for field 'node_pool.max_pods_constraint.max_pods_per_node': %d.", *spec.MaxPodsPerNode)
 	}
 
+	if err := validatePoolLimits(spec); err != nil {
+		return err
+	}
+
+	if err := validateNodeConfigExtra(spec.NodeConfigExtra); err != nil {
+		return err
+	}
+
 	return validateUpgradeSettings(spec.UpgradeSettings)
+}
+
+// validatePoolLimits bounds the requested size and autoscaling maximum.
+func validatePoolLimits(spec *NodePoolSpec) error {
+	if spec.InitialNodeCount != nil {
+		if err := checkPoolZoneCount("node_pool.initial_node_count", spec.MachineType, *spec.InitialNodeCount); err != nil {
+			return err
+		}
+	}
+
+	return checkPoolZoneCount("node_pool.autoscaling.max_node_count", spec.MachineType, spec.AutoscalingMax)
+}
+
+// validateDefaultPool checks the cluster-level fields that shape the default
+// pool: its count against the zone limit and its node config.
+func validateDefaultPool(in *CreateClusterInput) error {
+	machineType := ""
+
+	if nc := in.NodeConfig; nc != nil {
+		if err := validateNodeConfigExtra(nc.Extra); err != nil {
+			return err
+		}
+
+		machineType = nc.MachineType
+	}
+
+	if in.InitialNodeCount == nil {
+		return nil
+	}
+
+	return checkPoolZoneCount("cluster.initial_node_count", machineType, *in.InitialNodeCount)
 }
 
 // validateClusterCreate checks a create request before anything is stored.
@@ -102,6 +141,10 @@ func validateClusterCreate(in *CreateClusterInput) error {
 	}
 
 	if err := validateNodeCount("cluster.initial_node_count", in.InitialNodeCount); err != nil {
+		return err
+	}
+
+	if err := validateDefaultPool(in); err != nil {
 		return err
 	}
 

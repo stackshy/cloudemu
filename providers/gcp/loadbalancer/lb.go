@@ -4,6 +4,7 @@ package loadbalancer
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -120,6 +121,10 @@ func (m *Mock) DescribeLoadBalancers(ctx context.Context, arns []string) ([]driv
 func (m *Mock) CreateTargetGroup(ctx context.Context, cfg driver.TargetGroupConfig) (*driver.TargetGroupInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "backend service name is required")
+	}
+
+	if err := checkEnum("protocol", strings.ToUpper(cfg.Protocol), backendProtocols()); err != nil {
+		return nil, err
 	}
 
 	id := idgen.GenerateID("bs-")

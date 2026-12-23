@@ -7,10 +7,12 @@ package kubernetes_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 
@@ -476,4 +478,131 @@ func TestNodePool_SnapshotKeepsManagedState(t *testing.T) {
 			t.Fatalf("restored cluster reused an earlier node address: %s", name)
 		}
 	}
+}
+
+func TestNodePool_ChunkedNodeListAndBulkRemoval(t *testing.T) {
+	_, state, base, closeFn := newPoolFixture(t)
+	defer closeFn()
+
+	state.SyncNodePool(testPool(25))
+
+	seen := map[string]bool{}
+
+	for cont := ""; ; {
+		resp := do(t, http.MethodGet, base+"/api/v1/nodes?limit=10&labelSelector=pool%3Dworkers&continue="+cont, nil)
+		list := decodeMap(t, resp.Body)
+
+		items, _ := list["items"].([]any)
+		for _, raw := range items {
+			item, _ := raw.(map[string]any)
+			meta, _ := item["metadata"].(map[string]any)
+
+			name, _ := meta["name"].(string)
+			if seen[name] || item["apiVersion"] != "v1" {
+				t.Fatalf("bad page item %q (%v)", name, item["apiVersion"])
+			}
+
+			seen[name] = true
+		}
+
+		meta, _ := list["metadata"].(map[string]any)
+		if cont, _ = meta["continue"].(string); cont == "" {
+			break
+		}
+	}
+
+	if len(seen) != 25 {
+		t.Fatalf("paged nodes = %d, want 25", len(seen))
+	}
+
+	state.SyncNodePool(testPool(0))
+
+	if nodes := nodeItems(t, base); len(nodes) != 0 {
+		t.Fatalf("nodes after resize to 0 = %d", len(nodes))
+	}
+}
+
+// BenchmarkNodePoolResize grows a pool to 3000 nodes and back to none.
+func BenchmarkNodePoolResize(b *testing.B) {
+	api := kubernetes.NewAPIServer()
+	_, state := api.RegisterCluster()
+
+	for range b.N {
+		state.SyncNodePool(testPool(3000))
+		state.SyncNodePool(testPool(0))
+	}
+}
+
+// A watcher that keeps reading sees every deletion of a large scale-down, even
+// though the batch publishes far more events at once than a channel holds.
+func TestNodePool_ScaleDownWatchSeesEveryDeletion(t *testing.T) {
+	_, state, base, closeFn := newPoolFixture(t)
+	defer closeFn()
+
+	const nodes = 3000
+
+	state.SyncNodePool(testPool(nodes))
+
+	podNames := len(itemNames(t, base+"/api/v1/pods"))
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+
+	defer cancel()
+
+	watch := func(path string) *json.Decoder {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+path+"?watch=true&resourceVersion=1000000000", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		t.Cleanup(func() { resp.Body.Close() })
+
+		return json.NewDecoder(resp.Body)
+	}
+
+	nodeWatch, podWatch := watch("/api/v1/nodes"), watch("/api/v1/pods")
+
+	state.SyncNodePool(testPool(0))
+
+	podsLeft := len(itemNames(t, base+"/api/v1/pods"))
+	if podsLeft == podNames {
+		t.Fatalf("scale-down removed no pods of %d", podNames)
+	}
+
+	for what, want := range map[*json.Decoder]int{nodeWatch: nodes, podWatch: podNames - podsLeft} {
+		for seen := 0; seen < want; {
+			var ev struct{ Type string }
+			if err := what.Decode(&ev); err != nil {
+				t.Fatalf("after %d of %d deletions: %v", seen, want, err)
+			}
+
+			switch ev.Type {
+			case "DELETED":
+				seen++
+			case "ERROR":
+				t.Fatalf("watch expired after %d of %d deletions", seen, want)
+			}
+		}
+	}
+}
+
+func itemNames(t *testing.T, url string) []string {
+	t.Helper()
+
+	list := decodeMap(t, do(t, http.MethodGet, url, nil).Body)
+	items, _ := list["items"].([]any)
+	out := make([]string, 0, len(items))
+
+	for _, raw := range items {
+		item, _ := raw.(map[string]any)
+		meta, _ := item["metadata"].(map[string]any)
+		name, _ := meta["name"].(string)
+		out = append(out, name)
+	}
+
+	return out
 }

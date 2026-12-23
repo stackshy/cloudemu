@@ -40,7 +40,7 @@ var channelDefaults = map[string]string{ //nolint:gochecknoglobals // read-only 
 	ChannelExtended: versionExtended,
 }
 
-var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|3\d)\.\d+-gke\.\d+$`)
+var patchVersionRE = regexp.MustCompile(`^1\.(2[89]|[3-9]\d)\.(0|[1-9]\d*)-gke\.(0|[1-9]\d*)$`)
 
 // ValidVersions returns the versions getServerConfig advertises, newest first.
 func ValidVersions() []string { return append([]string(nil), validVersions...) }
@@ -86,6 +86,10 @@ type IPAllocationPolicy struct {
 	StackType                  string          `json:"stackType,omitempty"`
 	IPv6AccessType             string          `json:"ipv6AccessType,omitempty"`
 	PodCIDROverprovisionConfig json.RawMessage `json:"podCidrOverprovisionConfig,omitempty"`
+	AdditionalPodRangesConfig  json.RawMessage `json:"additionalPodRangesConfig,omitempty"`
+	AdditionalIPRangesConfigs  json.RawMessage `json:"additionalIpRangesConfigs,omitempty"`
+	AutoIpamConfig             json.RawMessage `json:"autoIpamConfig,omitempty"`
+	NetworkTierConfig          json.RawMessage `json:"networkTierConfig,omitempty"`
 }
 
 // PrivateClusterConfig mirrors container/v1.PrivateClusterConfig. PrivateEndpoint,
@@ -98,6 +102,7 @@ type PrivateClusterConfig struct {
 	PublicEndpoint           string          `json:"publicEndpoint,omitempty"`
 	PeeringName              string          `json:"peeringName,omitempty"`
 	MasterGlobalAccessConfig json.RawMessage `json:"masterGlobalAccessConfig,omitempty"`
+	PrivateEndpointSubnet    string          `json:"privateEndpointSubnetwork,omitempty"`
 }
 
 // ReleaseChannel mirrors container/v1.ReleaseChannel.
@@ -112,7 +117,10 @@ type WorkloadIdentityConfig struct {
 
 // Autopilot mirrors container/v1.Autopilot.
 type Autopilot struct {
-	Enabled bool `json:"enabled"`
+	Enabled                   bool            `json:"enabled"`
+	WorkloadPolicyConfig      json.RawMessage `json:"workloadPolicyConfig,omitempty"`
+	ClusterPolicyConfig       json.RawMessage `json:"clusterPolicyConfig,omitempty"`
+	PrivilegedAdmissionConfig json.RawMessage `json:"privilegedAdmissionConfig,omitempty"`
 }
 
 // MasterAuthorizedNetworksConfig mirrors container/v1.MasterAuthorizedNetworksConfig.

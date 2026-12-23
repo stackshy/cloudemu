@@ -12611,6 +12611,16 @@
         ]
       },
       {
+        "name": "GCPBodyValidator",
+        "doc": "GCPBodyValidator is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "ValidateGCPBody",
+            "doc": "ValidateGCPBody rejects a request body with an invalid name or enum value."
+          }
+        ]
+      },
+      {
         "name": "GCPComputeResourceStore",
         "doc": "GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -12642,6 +12652,39 @@
         "operations": [
           {
             "name": "PatchGCPForwardingRule"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworkEndpointStore",
+        "doc": "GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AttachGCPNetworkEndpoints"
+          },
+          {
+            "name": "DetachGCPNetworkEndpoints"
+          },
+          {
+            "name": "ListGCPNetworkEndpoints"
+          }
+        ]
+      },
+      {
+        "name": "GCPSecurityPolicyRules",
+        "doc": "GCPSecurityPolicyRules is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AddGCPSecurityPolicyRule"
+          },
+          {
+            "name": "GetGCPSecurityPolicyRule"
+          },
+          {
+            "name": "PatchGCPSecurityPolicyRule"
+          },
+          {
+            "name": "RemoveGCPSecurityPolicyRule"
           }
         ]
       },
@@ -14871,6 +14914,82 @@
         ]
       },
       {
+        "name": "GCPNetResourceStore",
+        "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
+        "operations": [
+          {
+            "name": "AddGCPPolicyAssociation"
+          },
+          {
+            "name": "AddGCPPolicyRule"
+          },
+          {
+            "name": "CloneGCPPolicyRules"
+          },
+          {
+            "name": "CreateGCPNetResource",
+            "doc": "CreateGCPNetResource validates body, fills the server-assigned fields and"
+          },
+          {
+            "name": "DeleteGCPNetResource",
+            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+          },
+          {
+            "name": "GCPEffectivePolicies",
+            "doc": "GCPEffectivePolicies returns the network firewall policies that apply to"
+          },
+          {
+            "name": "GCPNetworkUser",
+            "doc": "GCPNetworkUser returns the path of the first VPN gateway, packet"
+          },
+          {
+            "name": "GCPVPNGatewayStatus",
+            "doc": "GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by"
+          },
+          {
+            "name": "GetGCPNetResource"
+          },
+          {
+            "name": "GetGCPPolicyAssociation"
+          },
+          {
+            "name": "GetGCPPolicyRule"
+          },
+          {
+            "name": "ListGCPNetResources",
+            "doc": "ListGCPNetResources returns a collection ordered by scope then name. An"
+          },
+          {
+            "name": "ListGCPPolicyAssociations",
+            "doc": "ListGCPPolicyAssociations returns the associations of the organization"
+          },
+          {
+            "name": "MoveGCPFirewallPolicy",
+            "doc": "MoveGCPFirewallPolicy gives an organization firewall policy a new parent."
+          },
+          {
+            "name": "PatchGCPNetResource",
+            "doc": "PatchGCPNetResource merges patch into the resource. A stale fingerprint"
+          },
+          {
+            "name": "PatchGCPPolicyRule"
+          },
+          {
+            "name": "PutGCPNetResource",
+            "doc": "PutGCPNetResource stores body as given, replacing any resource under key."
+          },
+          {
+            "name": "RemoveGCPPolicyAssociation"
+          },
+          {
+            "name": "RemoveGCPPolicyRule"
+          },
+          {
+            "name": "SetGCPNetResourceLabels"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
@@ -15239,6 +15358,15 @@
           },
           {
             "name": "UpdateResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "NetworkingUnwrapper",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "operations": [
+          {
+            "name": "UnwrapNetworking"
           }
         ]
       },
@@ -20468,6 +20596,18 @@
     "interface": "Spanner",
     "operations": [
       {
+        "name": "ApplyDatabaseDdl",
+        "doc": "ApplyDatabaseDdl is UpdateDatabaseDdl with a caller-chosen operation id."
+      },
+      {
+        "name": "CopyBackup",
+        "doc": "CopyBackup copies a backup (returns a completed LRO)."
+      },
+      {
+        "name": "CreateBackup",
+        "doc": "CreateBackup backs up a database (returns a completed LRO)."
+      },
+      {
         "name": "CreateDatabase",
         "doc": "CreateDatabase provisions a database under an instance (returns a completed LRO)."
       },
@@ -20476,12 +20616,20 @@
         "doc": "CreateInstance provisions a new instance (returns a completed LRO)."
       },
       {
+        "name": "DeleteBackup",
+        "doc": "DeleteBackup deletes a backup."
+      },
+      {
         "name": "DeleteInstance",
-        "doc": "DeleteInstance removes an instance and its databases (synchronous)."
+        "doc": "DeleteInstance removes an instance and its databases (synchronous). It"
       },
       {
         "name": "DropDatabase",
-        "doc": "DropDatabase deletes a database (synchronous)."
+        "doc": "DropDatabase deletes a database (synchronous). It fails while drop"
+      },
+      {
+        "name": "GetBackup",
+        "doc": "GetBackup returns a backup by full resource name."
       },
       {
         "name": "GetDatabase",
@@ -20496,16 +20644,48 @@
         "doc": "GetInstance returns an instance by full resource name."
       },
       {
+        "name": "GetInstanceConfig",
+        "doc": "GetInstanceConfig returns one instance configuration by full name."
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation resolves a (done) long-running operation by name."
+      },
+      {
+        "name": "ListBackups",
+        "doc": "ListBackups returns every backup under an instance (parent)."
+      },
+      {
+        "name": "ListDatabaseRoles",
+        "doc": "ListDatabaseRoles returns the role names of a database."
       },
       {
         "name": "ListDatabases",
         "doc": "ListDatabases returns every database under an instance (parent)."
       },
       {
+        "name": "ListInstanceConfigs",
+        "doc": "ListInstanceConfigs returns the built-in instance configurations."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "RestoreDatabase",
+        "doc": "RestoreDatabase creates a database from a backup (returns a completed LRO)."
+      },
+      {
+        "name": "UpdateBackupExpireTime",
+        "doc": "UpdateBackupExpireTime moves a backup's expiration."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase updates database settings (returns a completed LRO)."
       },
       {
         "name": "UpdateDatabaseDdl",

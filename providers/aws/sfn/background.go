@@ -73,6 +73,23 @@ type runHandle struct {
 	once   sync.Once
 }
 
+// callerContext returns a context for a run on the caller's goroutine: it has the
+// caller's values and cancellation, and ends with h. h.cancel then cancels it
+// before it returns, so a stopped run does not enter another state.
+func (h *runHandle) callerContext(ctx context.Context) context.Context {
+	rc, cancel := context.WithCancel(ctx)
+	unhook := context.AfterFunc(h.ctx, cancel)
+	cancelRun := h.cancel
+
+	h.cancel = func(cause error) {
+		cancelRun(cause)
+		cancel()
+		unhook()
+	}
+
+	return rc
+}
+
 func (h *runHandle) finish() { h.once.Do(func() { close(h.done) }) }
 
 // newRun registers a run under the mock's current run set. The run context
@@ -120,7 +137,7 @@ func (m *Mock) startBackground(
 	ed := &execData{
 		exec: driver.Execution{
 			ARN: arn, Name: name, StateMachineArn: in.StateMachineArn, Status: driver.ExecStatusRunning,
-			Input: in.Input, StartDate: now,
+			Input: in.Input, StartDate: now, Definition: spec.definition,
 		},
 		running: true, run: h, closeEmitted: true,
 	}
@@ -135,11 +152,7 @@ func (m *Mock) startBackground(
 
 	m.emitStartedMetric(ctx, in.StateMachineArn, now)
 
-	first := m.launch(ctx, ed, h, spec, "")
-
-	m.emitExecutionStarted(ctx, snapshotExec(ed), false)
-
-	<-first
+	<-m.launch(ctx, ed, h, spec, "")
 
 	return snapshotExec(ed), nil
 }
@@ -155,33 +168,65 @@ func snapshotExec(ed *execData) *driver.Execution {
 
 // launch starts the interpreter goroutine for run h of ed (already marked
 // running with h installed) and returns a channel closed once its first history
-// event is recorded. prefix is the close-metric prefix ("" or redrivenPrefix).
+// event is recorded and its RUNNING status event published. prefix is the
+// close-metric prefix ("" or redrivenPrefix).
 func (m *Mock) launch(ctx context.Context, ed *execData, h *runHandle, spec *runSpec, prefix string) <-chan struct{} {
-	var once sync.Once
-
 	first := make(chan struct{})
 	in := spec.input
 	in.Integrations = m.integrations()
 	in.Now = m.now
+	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &in, func() { close(first) })
+
+	go func() {
+		defer h.set.wg.Done()
+		defer h.finish()
+		defer announce()
+
+		res := interpret(h.ctx, spec.definition, &in)
+
+		announce()
+		m.finishBackground(context.WithoutCancel(ctx), ed, h, res, prefix)
+	}()
+
+	return first
+}
+
+// streamHistory makes in's events show up in ed's history while run h goes on.
+// After the first event it publishes the RUNNING status event and calls started,
+// before the run enters a state, so the event precedes whatever closes the
+// execution. The returned func does the same for a run that recorded no event.
+func (m *Mock) streamHistory(
+	ctx context.Context, ed *execData, h *runHandle, in *asl.RunInput, started func(),
+) (announce func()) {
+	running := snapshotExec(ed)
+
+	announce = sync.OnceFunc(func() {
+		defer started()
+
+		m.emitExecutionStatus(ctx, running, driver.ExecStatusRunning)
+	})
+
 	in.OnEvent = func(ev driver.HistoryEvent) {
 		ed.mu.Lock()
 		if ed.run == h && ed.exec.Status == driver.ExecStatusRunning {
 			ed.exec.History = append(ed.exec.History, ev)
 		}
 		ed.mu.Unlock()
-		once.Do(func() { close(first) })
+
+		announce()
 	}
 
-	go func() {
-		defer h.set.wg.Done()
-		defer h.finish()
-		defer once.Do(func() { close(first) })
+	return announce
+}
 
-		res := interpret(h.ctx, spec.definition, &in)
-		m.finishBackground(context.WithoutCancel(ctx), ed, h, res, prefix)
-	}()
+// recordResumePoint keeps where run res ended for the next redrive. A stopped run
+// that recorded none keeps the one it started from. The caller holds ed.mu.
+func (ed *execData) recordResumePoint(res *asl.RunResult) {
+	if ed.exec.Status != driver.ExecStatusRunning && res.FailedState == "" {
+		return
+	}
 
-	return first
+	ed.exec.FailedState, ed.exec.FailedStateInput, ed.exec.FailedStatePartial = res.FailedState, res.FailedInput, res.FailedPartial
 }
 
 // finishBackground records run h's outcome unless the execution was stopped
@@ -197,7 +242,7 @@ func (m *Mock) finishBackground(ctx context.Context, ed *execData, h *runHandle,
 	}
 
 	stopped := ed.exec.Status != driver.ExecStatusRunning
-	ed.exec.FailedState, ed.exec.FailedStateInput, ed.exec.FailedStatePartial = res.FailedState, res.FailedInput, res.FailedPartial
+	ed.recordResumePoint(res)
 
 	if !stopped {
 		ed.exec.Status, ed.exec.Output, ed.exec.Error, ed.exec.Cause = res.Status, res.Output, res.Error, res.Cause

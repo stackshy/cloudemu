@@ -226,8 +226,8 @@ func TestSDKGCEImageFromScratch(t *testing.T) {
 	op, err := imgClient.Insert(ctx, &computepb.InsertImageRequest{
 		Project: testProject,
 		ImageResource: &computepb.Image{
-			Name:       ptrStr("disk-img"),
-			SourceDisk: ptrStr("zones/" + testZone + "/disks/my-disk"),
+			Name:    ptrStr("disk-img"),
+			RawDisk: &computepb.RawDisk{Source: ptrStr("https://storage.googleapis.com/b/disk.tar.gz")},
 		},
 	})
 	if err != nil {

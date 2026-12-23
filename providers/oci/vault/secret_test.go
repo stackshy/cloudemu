@@ -149,7 +149,7 @@ func TestSecretScheduledDeletionAndCancellation(t *testing.T) {
 	m := newTestMock()
 	s := newSecret(t, m, testCompartment, "doomed", "v")
 
-	scheduled, err := m.ScheduleOCISecretDeletion(s.ID, "")
+	scheduled, err := m.ScheduleOCISecretDeletion(s.ID, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
@@ -160,19 +160,19 @@ func TestSecretScheduledDeletionAndCancellation(t *testing.T) {
 	require.Len(t, listed, 1)
 	assert.Equal(t, StatePendingDeletion, listed[0].LifecycleState)
 
-	_, err = m.ScheduleOCISecretDeletion(s.ID, "")
+	_, err = m.ScheduleOCISecretDeletion(s.ID, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	// A secret pending deletion cannot be updated.
 	_, err = m.UpdateOCISecret(s.ID, &SecretUpdate{})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelOCISecretDeletion(s.ID)
+	restored, err := m.CancelOCISecretDeletion(s.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 	assert.Empty(t, restored.TimeOfDeletion)
 
-	_, err = m.CancelOCISecretDeletion(s.ID)
+	_, err = m.CancelOCISecretDeletion(s.ID, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
 
@@ -182,7 +182,7 @@ func TestPendingSecretKeepsItsName(t *testing.T) {
 	m := newTestMock()
 	first := newSecret(t, m, testCompartment, "reused", "a")
 
-	_, err := m.ScheduleOCISecretDeletion(first.ID, "")
+	_, err := m.ScheduleOCISecretDeletion(first.ID, "", "")
 	require.NoError(t, err)
 
 	_, err = m.CreateOCISecret(&SecretSpec{
@@ -196,7 +196,7 @@ func TestPendingSecretKeepsItsName(t *testing.T) {
 	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(err))
 	assert.Contains(t, err.Error(), "already exists")
 
-	restored, err := m.CancelOCISecretDeletion(first.ID)
+	restored, err := m.CancelOCISecretDeletion(first.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 }
@@ -214,7 +214,7 @@ func TestSecretsRequireAnEnabledKey(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = m.ScheduleKeyDeletion(other.ID, "")
+	_, err = m.ScheduleKeyDeletion(other.ID, "", "")
 	require.NoError(t, err)
 
 	_, err = m.CreateOCISecret(&SecretSpec{
@@ -250,16 +250,17 @@ func TestChangeSecretCompartment(t *testing.T) {
 	m := newTestMock()
 	s := newSecret(t, m, testCompartment, "movable", "a")
 
-	require.NoError(t, m.ChangeSecretCompartment(s.ID, otherCompart))
+	_, err := m.ChangeSecretCompartment(s.ID, otherCompart, "")
+	require.NoError(t, err)
 	assert.Equal(t, otherCompart, m.SecretCompartment(s.ID))
 
 	left, err := m.ListOCISecrets(testCompartment, "", "")
 	require.NoError(t, err)
 	assert.Empty(t, left)
 
-	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(m.ChangeSecretCompartment(s.ID, "")))
+	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeSecretCompartment(s.ID, "", "")))
 	assert.Equal(t, cerrors.NotFound,
-		cerrors.GetCode(m.ChangeSecretCompartment("ocid1.vaultsecret.oc1.iad.x", otherCompart)))
+		errCode(m.ChangeSecretCompartment("ocid1.vaultsecret.oc1.iad.x", otherCompart, "")))
 	assert.Empty(t, m.SecretCompartment("ocid1.vaultsecret.oc1.iad.x"))
 }
 
@@ -312,7 +313,7 @@ func TestCancelDeletionAllowsTheSameNameInAnotherVault(t *testing.T) {
 	first := newSecret(t, m, testCompartment, "shared", "a")
 	vaultB, keyB := newVaultAndKey(t, m, testCompartment)
 
-	_, err := m.ScheduleOCISecretDeletion(first.ID, "")
+	_, err := m.ScheduleOCISecretDeletion(first.ID, "", "")
 	require.NoError(t, err)
 
 	_, err = m.CreateOCISecret(&SecretSpec{
@@ -322,7 +323,7 @@ func TestCancelDeletionAllowsTheSameNameInAnotherVault(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	restored, err := m.CancelOCISecretDeletion(first.ID)
+	restored, err := m.CancelOCISecretDeletion(first.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 }
@@ -333,7 +334,7 @@ func TestBundlesRefuseAPendingSecret(t *testing.T) {
 	m := newTestMock()
 	s := newSecret(t, m, testCompartment, "revoked", "a")
 
-	_, err := m.ScheduleOCISecretDeletion(s.ID, "")
+	_, err := m.ScheduleOCISecretDeletion(s.ID, "", "")
 	require.NoError(t, err)
 
 	_, err = m.GetSecretBundle(s.ID, BundleSelector{})
@@ -342,7 +343,7 @@ func TestBundlesRefuseAPendingSecret(t *testing.T) {
 	_, err = m.GetSecretBundleByName(s.VaultID, "revoked", BundleSelector{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
-	_, err = m.CancelOCISecretDeletion(s.ID)
+	_, err = m.CancelOCISecretDeletion(s.ID, "")
 	require.NoError(t, err)
 
 	got, err := m.GetSecretBundleByName(s.VaultID, "revoked", BundleSelector{})

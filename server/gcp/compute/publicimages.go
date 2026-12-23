@@ -119,7 +119,7 @@ func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageRespon
 	}
 
 	if img.Deprecated {
-		resp.Deprecated = &imageDeprecation{
+		resp.Deprecated = &gcecompute.ImageDeprecation{
 			State:       "DEPRECATED",
 			Replacement: gcprest.SelfLink(host, img.Project, gcprest.ScopeGlobal, "", "images", img.Replacement),
 		}

@@ -123,7 +123,7 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request) {
 
 	infos, err := h.extras.ListVaults(compartmentID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -133,10 +133,11 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getVault(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.extras.GetVault(id)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVaultResponse(r, info))
 }
 
@@ -154,6 +155,7 @@ func (h *Handler) updateVault(w http.ResponseWriter, r *http.Request, id string)
 	info, err := h.extras.UpdateVault(id, vaultprovider.Update{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
+		IfMatch:      ifMatch(r),
 	})
 
 	h.writeVault(w, r, info, err, opUpdateVault, workrequest.ActionUpdated)
@@ -165,13 +167,13 @@ func (h *Handler) scheduleVaultDeletion(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	info, err := h.extras.ScheduleVaultDeletion(id, at)
+	info, err := h.extras.ScheduleVaultDeletion(id, at, ifMatch(r))
 
 	h.writeVault(w, r, info, err, opScheduleVaultDeletion, workrequest.ActionUpdated)
 }
 
 func (h *Handler) cancelVaultDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelVaultDeletion(id)
+	info, err := h.extras.CancelVaultDeletion(id, ifMatch(r))
 
 	h.writeVault(w, r, info, err, opCancelVaultDeletion, workrequest.ActionUpdated)
 }
@@ -182,11 +184,12 @@ func (h *Handler) writeVault(
 	w http.ResponseWriter, r *http.Request, info *vaultprovider.VaultInfo, err error, operation, actionType string,
 ) {
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.accept(w, operation, info.CompartmentID, entityVault, actionType, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, h.toVaultResponse(r, info))
 }
 
