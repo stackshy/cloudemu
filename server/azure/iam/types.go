@@ -77,8 +77,12 @@ type roleAssignmentProperties struct {
 	PrincipalType    string `json:"principalType,omitempty"`
 	Scope            string `json:"scope,omitempty"`
 	Description      string `json:"description,omitempty"`
+	Condition        string `json:"condition,omitempty"`
+	ConditionVersion string `json:"conditionVersion,omitempty"`
 	CreatedOn        string `json:"createdOn,omitempty"`
 	UpdatedOn        string `json:"updatedOn,omitempty"`
+
+	DelegatedManagedIdentityResourceID string `json:"delegatedManagedIdentityResourceId,omitempty"`
 }
 
 type roleAssignmentEnvelope struct {

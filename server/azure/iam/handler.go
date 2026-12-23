@@ -44,7 +44,7 @@ import (
 type Driver interface {
 	iamdriver.IAM
 
-	CreateRoleAssignment(ctx context.Context, cfg azureiam.RoleAssignmentConfig) (*azureiam.RoleAssignmentInfo, error)
+	PutRoleAssignment(ctx context.Context, cfg *azureiam.RoleAssignmentConfig) (*azureiam.RoleAssignmentInfo, bool, error)
 	GetRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	DeleteRoleAssignment(ctx context.Context, id string) (*azureiam.RoleAssignmentInfo, error)
 	ListRoleAssignments(ctx context.Context) ([]azureiam.RoleAssignmentInfo, error)
@@ -118,7 +118,12 @@ func (*Handler) Matches(r *http.Request) bool {
 	// Exact resource-type match: roleAssignmentSchedules, roleEligibility* and
 	// the like share a prefix but are different ARM resources this handler does
 	// not serve, so they fall through to the dispatcher's not-implemented reply.
-	return kind == roleDefinitionsSuffix || kind == roleAssignmentsSuffix || kind == denyAssignmentsSuffix
+	switch kind {
+	case roleDefinitionsSuffix, roleAssignmentsSuffix, denyAssignmentsSuffix, classicAdministratorsSuffix, permissionsSuffix:
+		return true
+	default:
+		return false
+	}
 }
 
 // SetRouter installs the ARM router used to confirm that the resource a role
@@ -143,6 +148,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveRoleAssignments(w, r, scope, id)
 	case denyAssignmentsSuffix:
 		h.serveDenyAssignments(w, r, scope, id)
+	case classicAdministratorsSuffix:
+		serveClassicAdministrators(w, r, id)
+	case permissionsSuffix:
+		servePermissions(w, r, id)
 	default:
 		writeARMError(w, http.StatusNotFound, "ResourceNotFound",
 			"unknown Microsoft.Authorization resource: "+kind)
@@ -180,18 +189,10 @@ func parseAuthPath(urlPath string) (scope, kind, id string, ok bool) {
 }
 
 // normalizeScope canonicalizes the chunk of an ARM URL that precedes the
-// /providers/Microsoft.Authorization/ segment. Trailing slashes are trimmed,
-// a leading slash is added so callers always see a path-rooted scope, and
-// the empty path becomes "/" (subscription-less root for tenant-scoped ops).
+// /providers/Microsoft.Authorization/ segment. Leading and trailing slashes
+// are trimmed and exactly one leading slash is put back, so a scope always
+// reads "/subscriptions/..." even when a client sends "//subscriptions/..."
+// (azurerm does); the empty path becomes "/" (the tenant root).
 func normalizeScope(raw string) string {
-	trimmed := strings.TrimRight(raw, "/")
-	if trimmed == "" {
-		return "/"
-	}
-
-	if !strings.HasPrefix(trimmed, "/") {
-		return "/" + trimmed
-	}
-
-	return trimmed
+	return "/" + strings.Trim(raw, "/")
 }
