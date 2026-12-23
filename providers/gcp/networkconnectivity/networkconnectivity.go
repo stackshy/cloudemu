@@ -27,6 +27,9 @@ const (
 	hubsColl   = "hubs"
 	spokesColl = "spokes"
 
+	// mockProjectNumber is the projectNumber every implicit project reports.
+	mockProjectNumber = "123456789012"
+
 	// activeState is the lifecycle state a hub and a linked spoke are minted
 	// with. Real Network Connectivity Center auto-activates a hub and a VPC spoke,
 	// so a stable ACTIVE lets a Terraform refresh reconcile clean.
@@ -242,7 +245,7 @@ func (m *Mock) CreateSpoke(_ context.Context, cfg *nccdriver.Config) (*nccdriver
 }
 
 // checkSpokeHub rejects a spoke whose "hub" field names a hub that does not
-// exist. The field may be a full resource name (projects/{p}/locations/global/hubs/{h})
+// exist. The field may be a full resource name (projects/{p}/locations/{l}/hubs/{h})
 // or a bare hub id in the spoke's project. A spoke without a hub field is not
 // checked here. The caller holds the write lock.
 func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
@@ -256,16 +259,35 @@ func (m *Mock) checkSpokeHub(cfg *nccdriver.Config) error {
 		return nil
 	}
 
-	key := hub
-	if !strings.HasPrefix(hub, "projects/") {
-		key = resourceName(hubsColl, cfg.Project, "global", hub)
-	}
-
-	if !m.hubs.Has(key) {
-		return notFoundErr(hubsColl, cfg.Project, "global", hub)
+	project, location, id := hubRef(hub, cfg.Project)
+	if !m.hubs.Has(resourceName(hubsColl, project, location, id)) {
+		return notFoundErr(hubsColl, project, location, id)
 	}
 
 	return nil
+}
+
+// hubRef resolves a spoke's hub field to the project, location and hub id it
+// names. A bare id lives in the spoke's project at global. A full name may use
+// the project ID or the project number; every implicit project reports the same
+// number (mockProjectNumber), so that number resolves to the spoke's project. A
+// malformed full name resolves to an id no hub can have, so it reports NOT_FOUND.
+func hubRef(hub, specProject string) (project, location, id string) {
+	if !strings.HasPrefix(hub, "projects/") {
+		return specProject, "global", hub
+	}
+
+	parts := strings.Split(hub, "/")
+	if len(parts) != 6 || parts[0] != "projects" || parts[2] != "locations" || parts[4] != hubsColl {
+		return specProject, "global", hub
+	}
+
+	project = parts[1]
+	if project == mockProjectNumber {
+		project = specProject
+	}
+
+	return project, parts[3], parts[5]
 }
 
 // GetSpoke returns a spoke by identity.
