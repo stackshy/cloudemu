@@ -120,20 +120,20 @@ func dispatch[Req any](
 func writeErr(w http.ResponseWriter, err error) {
 	var apiErr *cfgdriver.APIError
 	if errors.As(err, &apiErr) {
-		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, apiErr.Exception, cerrors.Message(err))
 
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceNotFoundException", cerrors.Message(err))
 	case cerrors.IsInvalidArgument(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", cerrors.Message(err))
 	case cerrors.IsFailedPrecondition(err):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", err.Error())
+		wire.WriteJSONError(w, http.StatusBadRequest, "ResourceInUseException", cerrors.Message(err))
 	default:
-		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", err.Error())
+		wire.WriteJSONError(w, http.StatusInternalServerError, "InternalFailure", cerrors.Message(err))
 	}
 }
 

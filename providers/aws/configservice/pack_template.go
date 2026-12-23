@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/yamlconv"
 	cfn "github.com/stackshy/cloudemu/v2/services/cloudformation"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
@@ -65,12 +66,12 @@ func (m *Mock) planPack(ctx context.Context, pack *driver.ConformancePack) (*pac
 
 	doc, err := json.Marshal(top)
 	if err != nil {
-		return nil, templateError("the template cannot be read: %v", err)
+		return nil, templateError("the template cannot be read: %v", errors.Message(err))
 	}
 
 	t, err := cfn.ParseTemplate(string(doc))
 	if err != nil {
-		return nil, templateError("%v", err)
+		return nil, templateError("%v", errors.Message(err))
 	}
 
 	return m.resolvePack(pack, t)
@@ -96,7 +97,7 @@ func (m *Mock) packTemplate(ctx context.Context, pack *driver.ConformancePack) (
 
 	data, err := m.templates(ctx, bucket, key)
 	if err != nil {
-		return "", templateError("the template %s cannot be read: %v", pack.TemplateS3URI, err)
+		return "", templateError("the template %s cannot be read: %v", pack.TemplateS3URI, errors.Message(err))
 	}
 
 	if len(data) > maxTemplateS3Object {
@@ -117,12 +118,12 @@ func decodePackTemplate(body string) (map[string]any, error) {
 		dec.UseNumber()
 
 		if err := dec.Decode(&tree); err != nil {
-			return nil, templateError("the template is not valid JSON: %v", err)
+			return nil, templateError("the template is not valid JSON: %v", errors.Message(err))
 		}
 	} else {
 		var err error
 		if tree, err = yamlconv.Decode([]byte(body), longForm); err != nil {
-			return nil, templateError("the template is not valid YAML: %v", err)
+			return nil, templateError("the template is not valid YAML: %v", errors.Message(err))
 		}
 	}
 
@@ -178,12 +179,12 @@ func (m *Mock) resolvePack(pack *driver.ConformancePack, t *cfn.Template) (*pack
 
 	t, err = r.Prepare(t)
 	if err != nil {
-		return nil, templateError("%v", err)
+		return nil, templateError("%v", errors.Message(err))
 	}
 
 	order, err := cfn.OrderResources(t)
 	if err != nil {
-		return nil, templateError("%v", err)
+		return nil, templateError("%v", errors.Message(err))
 	}
 
 	plan := &packPlan{}
@@ -194,7 +195,7 @@ func (m *Mock) resolvePack(pack *driver.ConformancePack, t *cfn.Template) (*pack
 
 		props, rErr := r.Resolve(res.Properties)
 		if rErr != nil {
-			return nil, templateError("resource %s: %v", id, rErr)
+			return nil, templateError("resource %s: %v", id, errors.Message(rErr))
 		}
 
 		doc, _ := props.(map[string]any)
@@ -265,7 +266,7 @@ func packParameters(pack *driver.ConformancePack, t *cfn.Template) (map[string]s
 		}
 
 		if err := cfn.CheckParameterValue(name, &def, v); err != nil {
-			return nil, templateError("%v", err)
+			return nil, templateError("%v", errors.Message(err))
 		}
 
 		out[name] = v
@@ -309,13 +310,13 @@ func planRule(id string, props map[string]any) (driver.ConfigRule, error) {
 
 	input, err := inputParameters(props["InputParameters"])
 	if err != nil {
-		return rule, templateError("resource %s: %v", id, err)
+		return rule, templateError("resource %s: %v", id, errors.Message(err))
 	}
 
 	rule.InputParameters = input
 
 	if err := validateRule(&rule); err != nil {
-		return rule, templateError("resource %s: %v", id, err)
+		return rule, templateError("resource %s: %v", id, errors.Message(err))
 	}
 
 	return rule, nil

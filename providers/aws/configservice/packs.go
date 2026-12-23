@@ -268,16 +268,12 @@ func (m *Mock) DescribeConformancePacks(
 	return paginate(filtered, page)
 }
 
-// DescribeConformancePackStatus returns pack deployment status.
+// DescribeConformancePackStatus returns the deployment status of the named packs
+// that exist (all if empty). Unlike DescribeConformancePacks it has no error for
+// an unknown name; clients wait for a deletion by polling for an empty list.
 func (m *Mock) DescribeConformancePackStatus(
 	_ context.Context, names []string, page driver.Page,
 ) ([]driver.ConformancePack, string, error) {
-	for _, n := range names {
-		if !m.packs.Has(n) {
-			return nil, "", noSuchConformancePack(n)
-		}
-	}
-
 	filtered := filterByNames(m.allPacks(), func(p driver.ConformancePack) string { return p.ConformancePackName }, names)
 
 	return paginate(filtered, page)
