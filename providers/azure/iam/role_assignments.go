@@ -60,20 +60,37 @@ const (
 //   - a (principal, role definition, scope) triple is bound at most once
 //     (AlreadyExists for a second id).
 func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
-	if err := validateRoleAssignmentConfig(cfg); err != nil {
+	if !IsGUID(cfg.ID) {
+		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
+			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	}
+
+	return m.putRoleAssignment(cfg, true)
+}
+
+// CreateRoleAssignment stores a new role assignment and fails with
+// AlreadyExists when the id is taken or the (principal, role definition,
+// scope) triple is already bound. Unlike PutRoleAssignment it never updates
+// and accepts any non-empty id, as it always has for library callers.
+//
+// Deprecated: use PutRoleAssignment, which follows Azure's create-or-update
+// semantics and GUID naming rule.
+func (m *Mock) CreateRoleAssignment(_ context.Context, cfg RoleAssignmentConfig) (*RoleAssignmentInfo, error) {
+	if cfg.ID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "role assignment id is required")
+	}
+
+	info, _, err := m.putRoleAssignment(&cfg, false)
+
+	return info, err
+}
+
+// putRoleAssignment is PutRoleAssignment without the GUID name check. With
+// allowUpdate false an existing id is AlreadyExists instead of an update.
+func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*RoleAssignmentInfo, bool, error) {
+	cfg, err := normalizeRoleAssignmentConfig(in)
+	if err != nil {
 		return nil, false, err
-	}
-
-	// Work on a copy so the defaults below do not leak into the caller's value.
-	own := *cfg
-	cfg = &own
-
-	if cfg.PrincipalType == "" {
-		cfg.PrincipalType = defaultPrincipalType
-	}
-
-	if cfg.Condition != "" && cfg.ConditionVersion == "" {
-		cfg.ConditionVersion = conditionVersionV2
 	}
 
 	m.mu.Lock()
@@ -82,6 +99,10 @@ func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (
 	now := m.opts.Clock.Now().UTC().Format(timeFormat)
 
 	if existing, ok := m.roleAssignments[cfg.ID]; ok {
+		if !allowUpdate {
+			return nil, false, cerrors.Newf(cerrors.AlreadyExists, "a role assignment with id %q already exists", cfg.ID)
+		}
+
 		if !sameBinding(existing, cfg) {
 			return nil, false, cerrors.New(cerrors.FailedPrecondition,
 				"Tenant ID, application ID, principal ID, and scope are not allowed to be updated.")
@@ -126,18 +147,37 @@ func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (
 	return &out, true, nil
 }
 
-func validateRoleAssignmentConfig(cfg *RoleAssignmentConfig) error {
-	switch {
-	case !IsGUID(cfg.ID):
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
-	case cfg.RoleDefinitionID == "":
-		return cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
-	case cfg.PrincipalID == "":
-		return cerrors.New(cerrors.InvalidArgument, "principalId is required")
+// CanonicalScope returns scope with exactly one leading slash and no trailing
+// slash ("/" for the tenant root), so "//subscriptions/x/" and
+// "/subscriptions/x" name the same scope.
+func CanonicalScope(s string) string {
+	return "/" + strings.Trim(s, "/")
+}
+
+// normalizeRoleAssignmentConfig checks the required fields and returns a copy
+// of in with the canonical scope and Azure's defaults applied, so the caller's
+// value is never modified.
+func normalizeRoleAssignmentConfig(in *RoleAssignmentConfig) (*RoleAssignmentConfig, error) {
+	if in.RoleDefinitionID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
 	}
 
-	return nil
+	if in.PrincipalID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "principalId is required")
+	}
+
+	cfg := *in
+	cfg.Scope = CanonicalScope(cfg.Scope)
+
+	if cfg.PrincipalType == "" {
+		cfg.PrincipalType = defaultPrincipalType
+	}
+
+	if cfg.Condition != "" && cfg.ConditionVersion == "" {
+		cfg.ConditionVersion = conditionVersionV2
+	}
+
+	return &cfg, nil
 }
 
 // sameBinding reports whether a stored assignment binds the same principal to

@@ -189,10 +189,9 @@ func parseAuthPath(urlPath string) (scope, kind, id string, ok bool) {
 }
 
 // normalizeScope canonicalizes the chunk of an ARM URL that precedes the
-// /providers/Microsoft.Authorization/ segment. Leading and trailing slashes
-// are trimmed and exactly one leading slash is put back, so a scope always
-// reads "/subscriptions/..." even when a client sends "//subscriptions/..."
-// (azurerm does); the empty path becomes "/" (the tenant root).
+// /providers/Microsoft.Authorization/ segment: exactly one leading slash, so a
+// scope reads "/subscriptions/..." even when a client sends
+// "//subscriptions/..." (azurerm does); the empty path becomes "/".
 func normalizeScope(raw string) string {
-	return "/" + strings.Trim(raw, "/")
+	return azureiam.CanonicalScope(raw)
 }

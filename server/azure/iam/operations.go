@@ -15,7 +15,12 @@ import (
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-const maxBodyBytes = 1 << 20
+const (
+	maxBodyBytes = 1 << 20
+
+	// managementGroupScopePrefix starts every management group id (lower case).
+	managementGroupScopePrefix = "/providers/microsoft.management/managementgroups/"
+)
 
 // --- Role Definitions ---
 
@@ -188,7 +193,7 @@ func (h *Handler) getRoleDefinition(w http.ResponseWriter, r *http.Request, scop
 		return
 	}
 
-	scope = role.Path
+	scope = normalizeScope(role.Path)
 
 	props, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
 	if perr != nil {
@@ -224,7 +229,7 @@ func (h *Handler) listRoleDefinitions(w http.ResponseWriter, r *http.Request, sc
 
 	for i := range roles {
 		role := &roles[i]
-		if !scopeMatches(scope, role.Path) {
+		if !scopeMatches(scope, normalizeScope(role.Path)) {
 			continue
 		}
 
@@ -234,7 +239,7 @@ func (h *Handler) listRoleDefinitions(w http.ResponseWriter, r *http.Request, sc
 		}
 
 		out.Value = append(out.Value,
-			buildRoleDefinitionEnvelope(role.Path, role.Name, &props))
+			buildRoleDefinitionEnvelope(normalizeScope(role.Path), role.Name, &props))
 	}
 
 	writeARMJSON(w, http.StatusOK, out)
@@ -282,7 +287,7 @@ func (h *Handler) deleteRoleDefinition(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
-	priorScope := role.Path
+	priorScope := normalizeScope(role.Path)
 
 	priorProps, perr := decodeRoleProperties(role.AssumeRolePolicyDoc)
 	if perr != nil {
@@ -419,15 +424,24 @@ func (h *Handler) checkAssignableRole(ctx context.Context, w http.ResponseWriter
 }
 
 // assignableAt reports whether scope is one of assignableScopes or lies below
-// one of them. The root scope "/" (built-ins) covers everything.
+// one of them. The root scope "/" (built-ins) covers everything. A management
+// group covers any scope: CloudEmu does not model which subscriptions sit
+// under which group, so it cannot tell a scope outside the group from one
+// inside it.
 func assignableAt(assignableScopes []string, scope string) bool {
 	for _, s := range assignableScopes {
-		if s == "/" || scopeAtOrBelow(scope, s) {
+		s = normalizeScope(s)
+		if s == "/" || isManagementGroupScope(s) || scopeAtOrBelow(scope, s) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// isManagementGroupScope reports whether scope is a management group id.
+func isManagementGroupScope(scope string) bool {
+	return strings.HasPrefix(strings.ToLower(scope), managementGroupScopePrefix)
 }
 
 func writeRoleAssignmentPutErr(w http.ResponseWriter, err error) {
@@ -446,7 +460,7 @@ func writeRoleAssignmentPutErr(w http.ResponseWriter, err error) {
 // for at another scope is not found.
 func (h *Handler) findRoleAssignment(ctx context.Context, scope, id string) (*azureiam.RoleAssignmentInfo, bool) {
 	info, err := h.iam.GetRoleAssignment(ctx, id)
-	if err != nil || !strings.EqualFold(info.Scope, scope) {
+	if err != nil || !strings.EqualFold(normalizeScope(info.Scope), scope) {
 		return nil, false
 	}
 
@@ -513,15 +527,17 @@ func (h *Handler) deleteRoleAssignment(w http.ResponseWriter, r *http.Request, s
 // buildRoleAssignmentEnvelope returns the ARM JSON envelope for a single role
 // assignment, rooted at the scope it was created at.
 func buildRoleAssignmentEnvelope(info *azureiam.RoleAssignmentInfo) roleAssignmentEnvelope {
+	scope := normalizeScope(info.Scope)
+
 	return roleAssignmentEnvelope{
-		ID:   strings.TrimSuffix(info.Scope, "/") + providerSegmentCanonical + roleAssignmentsCanonical + "/" + info.ID,
+		ID:   strings.TrimSuffix(scope, "/") + providerSegmentCanonical + roleAssignmentsCanonical + "/" + info.ID,
 		Name: info.ID,
 		Type: typeRoleAssignment,
 		Properties: roleAssignmentProperties{
 			RoleDefinitionID:                   info.RoleDefinitionID,
 			PrincipalID:                        info.PrincipalID,
 			PrincipalType:                      info.PrincipalType,
-			Scope:                              info.Scope,
+			Scope:                              scope,
 			Description:                        info.Description,
 			Condition:                          info.Condition,
 			ConditionVersion:                   info.ConditionVersion,
@@ -564,11 +580,13 @@ func (f roleAssignmentFilter) matches(scope string, info *azureiam.RoleAssignmen
 		return false
 	}
 
+	stored := normalizeScope(info.Scope)
+
 	if f.atScope {
-		return scopeAtOrBelow(scope, info.Scope)
+		return scopeAtOrBelow(scope, stored)
 	}
 
-	return scopeAtOrBelow(scope, info.Scope) || scopeAtOrBelow(info.Scope, scope)
+	return scopeAtOrBelow(scope, stored) || scopeAtOrBelow(stored, scope)
 }
 
 // scopeAtOrBelow reports whether scope equals ancestor or lies below it,
@@ -703,7 +721,7 @@ func (h *Handler) lookupRoleDefinition(ctx context.Context, roleDefinitionID str
 	}
 
 	if len(props.AssignableScopes) == 0 {
-		props.AssignableScopes = []string{role.Path}
+		props.AssignableScopes = []string{normalizeScope(role.Path)}
 	}
 
 	return props, true
@@ -876,7 +894,7 @@ func validAssignableScope(s string) bool {
 
 	lower := strings.ToLower(s)
 
-	for _, prefix := range []string{"/subscriptions/", "/providers/microsoft.management/managementgroups/"} {
+	for _, prefix := range []string{"/subscriptions/", managementGroupScopePrefix} {
 		if name, ok := strings.CutPrefix(lower, prefix); ok {
 			first, _, _ := strings.Cut(name, "/")
 			return first != ""

@@ -110,3 +110,112 @@ func TestIsGUID(t *testing.T) {
 	assert.False(t, IsGUID("8e3af657-a8ff-443c-a75c-2fe8c4bcb63g"))
 	assert.False(t, IsGUID(""))
 }
+
+func TestCreateRoleAssignmentKeepsCreateOnlySemantics(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	cfg := putTestConfig()
+	cfg.ID = "legacy-name"
+
+	info, err := m.CreateRoleAssignment(ctx, cfg)
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-name", info.ID)
+
+	_, err = m.CreateRoleAssignment(ctx, cfg)
+	assert.True(t, cerrors.IsAlreadyExists(err), "same id again: %v", err)
+
+	cfg.ID = ""
+	_, err = m.CreateRoleAssignment(ctx, cfg)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
+func TestPutRoleAssignmentRequiredFields(t *testing.T) {
+	m := newTestMock()
+
+	cfg := putTestConfig()
+	cfg.RoleDefinitionID = ""
+	_, _, err := m.PutRoleAssignment(context.Background(), &cfg)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	cfg = putTestConfig()
+	cfg.PrincipalID = ""
+	_, _, err = m.PutRoleAssignment(context.Background(), &cfg)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
+func TestRoleAssignmentStoreLifecycle(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	seed := []RoleAssignmentConfig{
+		{ID: "0f0f0f0f-0000-0000-0000-00000000000a", RoleDefinitionID: putTestRole, PrincipalID: putTestUser, Scope: putTestScope},
+		{ID: "0f0f0f0f-0000-0000-0000-00000000000b", RoleDefinitionID: putTestRole, PrincipalID: putTestUser,
+			Scope: putTestScope + "/providers/Microsoft.KeyVault/vaults/kv"},
+		{ID: "0f0f0f0f-0000-0000-0000-00000000000c", RoleDefinitionID: "/providers/x/roleDefinitions/other",
+			PrincipalID: putTestUser, Scope: "//subscriptions/s1/"},
+	}
+
+	for i := range seed {
+		_, _, err := m.PutRoleAssignment(ctx, &seed[i])
+		require.NoError(t, err)
+	}
+
+	got, err := m.GetRoleAssignment(ctx, seed[2].ID)
+	require.NoError(t, err)
+	assert.Equal(t, "/subscriptions/s1", got.Scope, "scope stored canonical")
+
+	all, err := m.ListRoleAssignments(ctx)
+	require.NoError(t, err)
+	assert.Len(t, all, 3)
+	assert.Equal(t, seed[0].ID, all[0].ID, "sorted by id")
+
+	byRole, err := m.RoleAssignmentsForRoleDefinition(ctx, "acdd72a7-3385-48ef-bd42-f606fba81ae7")
+	require.NoError(t, err)
+	assert.Len(t, byRole, 2)
+
+	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+
+	all, err = m.ListRoleAssignments(ctx)
+	require.NoError(t, err)
+	assert.Len(t, all, 1, "RG and resource assignments purged, subscription one kept")
+
+	deleted, err := m.DeleteRoleAssignment(ctx, seed[2].ID)
+	require.NoError(t, err)
+	assert.Equal(t, seed[2].ID, deleted.ID)
+
+	_, err = m.DeleteRoleAssignment(ctx, seed[2].ID)
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.GetRoleAssignment(ctx, seed[2].ID)
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+// TestRestoreCanonicalizesLegacyScopes restores a snapshot written before
+// scopes were canonicalized, when azurerm's "//subscriptions/..." PUT path was
+// stored as is: the assignment must come back under the canonical scope.
+func TestRestoreCanonicalizesLegacyScopes(t *testing.T) {
+	ctx := context.Background()
+
+	legacy := `{"roleAssignments":{"0f0f0f0f-0000-0000-0000-0000000000dd":{"ID":"0f0f0f0f-0000-0000-0000-0000000000dd",` +
+		`"RoleDefinitionID":"` + putTestRole + `","PrincipalID":"` + putTestUser + `","PrincipalType":"User",` +
+		`"Scope":"//subscriptions/s1/resourceGroups/rg1","CreatedOn":"2025-01-01T00:00:00Z","UpdatedOn":"2025-01-01T00:00:00Z"}}}`
+
+	m := newTestMock()
+	require.NoError(t, m.Restore(ctx, []byte(legacy)))
+
+	got, err := m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
+	require.NoError(t, err)
+	assert.Equal(t, putTestScope, got.Scope)
+
+	require.NoError(t, m.PurgeResourceGroup(ctx, "s1", "rg1"))
+
+	_, err = m.GetRoleAssignment(ctx, "0f0f0f0f-0000-0000-0000-0000000000dd")
+	assert.True(t, cerrors.IsNotFound(err), "legacy assignment reachable by the RG cascade")
+}
+
+func TestCanonicalScope(t *testing.T) {
+	assert.Equal(t, "/", CanonicalScope(""))
+	assert.Equal(t, "/", CanonicalScope("//"))
+	assert.Equal(t, "/subscriptions/s1", CanonicalScope("///subscriptions/s1/"))
+}
