@@ -98,7 +98,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
 | `glue` | [Glue](./aws/glue.md) | - | - | - | 299 |
-| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 12 |
+| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 25 |
 | `guardduty` | [GuardDuty](./aws/guardduty.md) | - | - | - | 87 |
 | `healthcareapis` | - | [HealthcareApis](./azure/healthcareapis.md) | - | - | 16 |
 | `healthlake` | [HealthLake](./aws/healthlake.md) | - | - | - | 7 |
