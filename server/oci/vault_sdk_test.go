@@ -355,3 +355,66 @@ func mustPort(t *testing.T, u *url.URL) int {
 
 	return addr.Port
 }
+
+// TestVaultSDKKeyStatesAndEtags drives key enable/disable, key version
+// deletion and if-match through the SDK's typed clients.
+func TestVaultSDKKeyStatesAndEtags(t *testing.T) {
+	ctx := context.Background()
+	ts := httptest.NewServer(ociserver.New(ociserver.DriversFrom(ociprovider.New())))
+	t.Cleanup(ts.Close)
+
+	cp := sdkConfig(t)
+	kms := sdkKMSClient(t, cp, createSDKVault(t, cp, ts.URL))
+
+	key, err := createSDKKey(t, kms)
+	require.NoError(t, err)
+	require.NotNil(t, key.Etag)
+
+	noRetries := common.RequestMetadata{RetryPolicy: &noRetry}
+
+	disabled, err := kms.DisableKey(ctx, keymanagement.DisableKeyRequest{KeyId: key.Id, IfMatch: key.Etag})
+	require.NoError(t, err)
+	assert.Equal(t, keymanagement.KeyLifecycleStateDisabled, disabled.LifecycleState)
+
+	// The etag from before the disable no longer matches.
+	_, err = kms.EnableKey(ctx, keymanagement.EnableKeyRequest{
+		KeyId: key.Id, IfMatch: key.Etag, RequestMetadata: noRetries,
+	})
+	requireSDKStatus(t, err, http.StatusPreconditionFailed, "NoEtagMatch")
+
+	_, err = kms.CreateKeyVersion(ctx, keymanagement.CreateKeyVersionRequest{
+		KeyId: key.Id, RequestMetadata: noRetries,
+	})
+	requireSDKStatus(t, err, http.StatusConflict, "IncorrectState")
+
+	enabled, err := kms.EnableKey(ctx, keymanagement.EnableKeyRequest{KeyId: key.Id, IfMatch: disabled.Etag})
+	require.NoError(t, err)
+	assert.Equal(t, keymanagement.KeyLifecycleStateEnabled, enabled.LifecycleState)
+
+	first := key.CurrentKeyVersion
+
+	_, err = kms.ScheduleKeyVersionDeletion(ctx, keymanagement.ScheduleKeyVersionDeletionRequest{
+		KeyId: key.Id, KeyVersionId: first, RequestMetadata: noRetries,
+	})
+	requireSDKStatus(t, err, http.StatusConflict, "IncorrectState")
+
+	_, err = kms.CreateKeyVersion(ctx, keymanagement.CreateKeyVersionRequest{KeyId: key.Id})
+	require.NoError(t, err)
+
+	version, err := kms.GetKeyVersion(ctx, keymanagement.GetKeyVersionRequest{KeyId: key.Id, KeyVersionId: first})
+	require.NoError(t, err)
+
+	pending, err := kms.ScheduleKeyVersionDeletion(ctx, keymanagement.ScheduleKeyVersionDeletionRequest{
+		KeyId: key.Id, KeyVersionId: first, IfMatch: version.Etag,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, keymanagement.KeyVersionLifecycleStatePendingDeletion, pending.LifecycleState)
+	require.NotNil(t, pending.TimeOfDeletion)
+
+	restored, err := kms.CancelKeyVersionDeletion(ctx, keymanagement.CancelKeyVersionDeletionRequest{
+		KeyId: key.Id, KeyVersionId: first, IfMatch: pending.Etag,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, keymanagement.KeyVersionLifecycleStateEnabled, restored.LifecycleState)
+	assert.Nil(t, restored.TimeOfDeletion)
+}

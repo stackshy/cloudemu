@@ -123,13 +123,18 @@ func (m *Mock) ListSecrets(_ context.Context) ([]driver.SecretInfo, error) {
 	return out, nil
 }
 
-// PutSecretValue writes a new version of a secret and makes it CURRENT.
+// PutSecretValue writes a new version of a secret and makes it CURRENT. The
+// secret's key must be ENABLED.
 func (m *Mock) PutSecretValue(_ context.Context, name string, value []byte) (*driver.SecretVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	s, err := m.portableSecretLocked(name)
 	if err != nil {
+		return nil, err
+	}
+
+	if _, err := m.requireEnabledKeyLocked(s.KeyID); err != nil {
 		return nil, err
 	}
 
@@ -215,7 +220,7 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 	cur, vok := m.vaults.Get(m.defaultVaultID)
 	curKey, kok := m.keys.Get(m.defaultKeyID)
 
-	if vok && kok && cur.LifecycleState == StateActive && curKey.LifecycleState == StateEnabled {
+	if vok && kok && cur.LifecycleState == StateActive && m.keyStateLocked(curKey) == StateEnabled {
 		return m.defaultVaultID, m.defaultKeyID
 	}
 

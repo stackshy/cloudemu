@@ -123,7 +123,7 @@ func TestPortableDeleteSchedulesDeletion(t *testing.T) {
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.DeleteSecret(ctx, "soft")))
 
 	// Cancelling the OCI-side deletion brings it back to the portable view.
-	_, err = m.CancelOCISecretDeletion(created.ID)
+	_, err = m.CancelOCISecretDeletion(created.ID, "")
 	require.NoError(t, err)
 
 	back, err := m.GetSecret(ctx, "soft")
@@ -158,7 +158,7 @@ func TestPortableCreateReplacesAPendingDefaultVault(t *testing.T) {
 	old, err := m.GetOCISecret(first.ID)
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(old.VaultID, "")
+	_, err = m.ScheduleVaultDeletion(old.VaultID, "", "")
 	require.NoError(t, err)
 
 	second, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "b"}, []byte("v"))
@@ -303,7 +303,7 @@ func TestPortableRejectsAnAmbiguousName(t *testing.T) {
 	// Scheduling one for deletion releases its name, so the other resolves.
 	byName, err := m.GetSecretBundleByName(vaultA, "shared", BundleSelector{})
 	require.NoError(t, err)
-	_, err = m.ScheduleOCISecretDeletion(byName.SecretID, "")
+	_, err = m.ScheduleOCISecretDeletion(byName.SecretID, "", "")
 	require.NoError(t, err)
 
 	got, err := m.GetSecret(ctx, "shared")

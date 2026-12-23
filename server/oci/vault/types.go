@@ -85,6 +85,7 @@ type keyVersionResponse struct {
 	CompartmentID  string `json:"compartmentId"`
 	LifecycleState string `json:"lifecycleState"`
 	TimeCreated    string `json:"timeCreated"`
+	TimeOfDeletion string `json:"timeOfDeletion,omitempty"`
 }
 
 // secretContent is the base64 payload a create or update writes as a new
