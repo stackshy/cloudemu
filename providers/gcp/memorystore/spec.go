@@ -3,6 +3,7 @@ package memorystore
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
@@ -18,83 +19,110 @@ const (
 
 	readReplicasEnabled  = "READ_REPLICAS_ENABLED"
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
+
+	persistenceDisabled  = "DISABLED"
+	persistenceRDB       = "RDB"
+	defaultSnapshotEvery = "TWENTY_FOUR_HOURS"
 )
 
-// redisConfigSince maps each modifiable redisConfigs key to the first Redis
-// version that accepts it. Empty means every supported version.
-//
-//nolint:gochecknoglobals // immutable lookup table
-var redisConfigSince = map[string]string{
-	"maxmemory-gb":             "",
-	"maxmemory-policy":         "",
-	"notify-keyspace-events":   "",
-	"timeout":                  "",
-	"databases":                "",
-	"activedefrag":             redis40,
-	"lfu-decay-time":           redis40,
-	"lfu-log-factor":           redis40,
-	"stream-node-max-bytes":    redis50,
-	"stream-node-max-entries":  redis50,
-	"lazyfree-lazy-eviction":   redis70,
-	"lazyfree-lazy-expire":     redis70,
-	"lazyfree-lazy-user-del":   redis70,
-	"lazyfree-lazy-user-flush": redis70,
-	"maxmemory-clients":        redis70,
-}
-
-func versionAtLeast(version, floor string) bool {
-	return slices.Index(redisVersions, version) >= slices.Index(redisVersions, floor)
-}
-
 // resolveSpec checks a requested spec against the instance's tier and version
-// and fills the defaults. old is the stored spec, nil on create.
-func resolveSpec(req, old *driver.RedisSpec, tier, version string) (*driver.RedisSpec, error) {
-	if req == nil {
-		if old != nil {
-			return cloneSpec(old), nil
-		}
-
-		req = &driver.RedisSpec{MemorySizeGB: minMemoryGB}
+// and fills the defaults. old is the stored spec, nil on create. On update only
+// the fields that change are checked, as the real API does.
+func resolveSpec(req, old *driver.RedisSpec, tier, version string, now time.Time) (*driver.RedisSpec, error) {
+	if req == nil && old != nil {
+		return cloneSpec(old), nil
 	}
 
-	spec := cloneSpec(req)
+	spec := requestedSpec(req)
+	c := specChanges(spec, old)
+
+	if c.memory {
+		if err := checkMemory(spec.MemorySizeGB); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := checkReadReplicas(spec, old, c, tier, version); err != nil {
+		return nil, err
+	}
+
+	if c.replicas || c.mode {
+		if err := resolveReplicaCount(spec, old == nil, tier); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := checkRedisConfigs(spec, old, version); err != nil {
+		return nil, err
+	}
+
+	persistence, err := resolvePersistence(spec.Persistence, old, now)
+	spec.Persistence = persistence
+
+	return spec, err
+}
+
+func checkMemory(gb int) error {
+	if gb < minMemoryGB || gb > maxMemoryGB {
+		return errors.Newf(errors.InvalidArgument, "memorySizeGb must be between %d and %d, got %d", minMemoryGB, maxMemoryGB, gb)
+	}
+
+	return nil
+}
+
+// requestedSpec copies a request, defaulting an absent one to the smallest
+// instance and the read replicas mode to disabled.
+func requestedSpec(req *driver.RedisSpec) *driver.RedisSpec {
+	spec := &driver.RedisSpec{MemorySizeGB: minMemoryGB}
+	if req != nil {
+		spec = cloneSpec(req)
+	}
+
 	if spec.ReadReplicasMode == "" {
 		spec.ReadReplicasMode = readReplicasDisabled
 	}
 
-	if spec.MemorySizeGB < minMemoryGB || spec.MemorySizeGB > maxMemoryGB {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"memorySizeGb must be between %d and %d, got %d", minMemoryGB, maxMemoryGB, spec.MemorySizeGB)
-	}
-
-	if err := checkReadReplicas(spec, old, tier, version); err != nil {
-		return nil, err
-	}
-
-	if err := resolveReplicaCount(spec, old == nil, tier); err != nil {
-		return nil, err
-	}
-
-	if err := checkRedisConfigs(spec.RedisConfigs, version); err != nil {
-		return nil, err
-	}
-
-	return spec, nil
+	return spec
 }
 
-func checkReadReplicas(spec, old *driver.RedisSpec, tier, version string) error {
-	switch spec.ReadReplicasMode {
-	case readReplicasDisabled:
-		if old != nil && old.ReadReplicasMode == readReplicasEnabled {
-			return errors.New(errors.InvalidArgument, "read replicas cannot be disabled once they are enabled")
-		}
+// changes records which parts of a spec differ from the stored one. Every part
+// counts as changed on create.
+type changes struct {
+	memory, mode, replicas bool
+}
 
-		return nil
-	case readReplicasEnabled:
-	default:
+func specChanges(spec, old *driver.RedisSpec) changes {
+	if old == nil {
+		return changes{memory: true, mode: true, replicas: true}
+	}
+
+	return changes{
+		memory:   spec.MemorySizeGB != old.MemorySizeGB,
+		mode:     spec.ReadReplicasMode != old.ReadReplicasMode,
+		replicas: spec.ReplicaCount != old.ReplicaCount,
+	}
+}
+
+func checkReadReplicas(spec, old *driver.RedisSpec, c changes, tier, version string) error {
+	enabling := c.mode && spec.ReadReplicasMode == readReplicasEnabled
+
+	if c.mode && spec.ReadReplicasMode != readReplicasDisabled && !enabling {
 		return errors.Newf(errors.InvalidArgument, "invalid readReplicasMode %q", spec.ReadReplicasMode)
 	}
 
+	if err := checkReplicaMode(spec, old, c, enabling); err != nil {
+		return err
+	}
+
+	if spec.ReadReplicasMode != readReplicasEnabled || (!enabling && !c.memory) {
+		return nil
+	}
+
+	return checkReplicaRequirements(spec, tier, version)
+}
+
+// checkReplicaRequirements checks what an instance with read replicas needs.
+func checkReplicaRequirements(spec *driver.RedisSpec, tier, version string) error {
 	switch {
 	case tier != tierStandardHA:
 		return errors.New(errors.InvalidArgument, "read replicas are only supported on STANDARD_HA instances")
@@ -108,17 +136,41 @@ func checkReadReplicas(spec, old *driver.RedisSpec, tier, version string) error 
 	return nil
 }
 
+// checkReplicaMode checks a change of readReplicasMode and secondaryIpRange.
+func checkReplicaMode(spec, old *driver.RedisSpec, c changes, enabling bool) error {
+	if old == nil {
+		return nil
+	}
+
+	switch {
+	case c.mode && old.ReadReplicasMode == readReplicasEnabled:
+		return errors.New(errors.InvalidArgument, "read replicas cannot be disabled once they are enabled")
+	case spec.SecondaryIPRange != old.SecondaryIPRange && !enabling:
+		return errors.New(errors.InvalidArgument, "secondaryIpRange can only be set when read replicas are enabled")
+	case enabling && spec.SecondaryIPRange == "":
+		return errors.New(errors.InvalidArgument,
+			"secondaryIpRange is required when enabling read replicas on an existing instance")
+	}
+
+	return nil
+}
+
+// replicaRange is the default and valid replicaCount range for an instance.
+func replicaRange(tier, mode string) (want, lo, hi int) {
+	switch {
+	case tier == tierStandardHA && mode == readReplicasEnabled:
+		return defaultReadReplicas, 1, maxReadReplicas
+	case tier == tierStandardHA:
+		return 1, 1, 1
+	default:
+		return 0, 0, 0
+	}
+}
+
 // resolveReplicaCount applies the per-tier replicaCount rules. On create a zero
 // count takes the default: 0 for BASIC, 1 for STANDARD_HA, 2 with read replicas.
 func resolveReplicaCount(spec *driver.RedisSpec, create bool, tier string) error {
-	want, lo, hi := 0, 0, 0
-
-	switch {
-	case tier == tierStandardHA && spec.ReadReplicasMode == readReplicasEnabled:
-		want, lo, hi = defaultReadReplicas, 1, maxReadReplicas
-	case tier == tierStandardHA:
-		want, lo, hi = 1, 1, 1
-	}
+	want, lo, hi := replicaRange(tier, spec.ReadReplicasMode)
 
 	if create && spec.ReplicaCount == 0 {
 		spec.ReplicaCount = want
@@ -132,19 +184,47 @@ func resolveReplicaCount(spec *driver.RedisSpec, create bool, tier string) error
 	return nil
 }
 
-func checkRedisConfigs(cfg map[string]string, version string) error {
-	for _, k := range slices.Sorted(maps.Keys(cfg)) {
-		since, ok := redisConfigSince[k]
-		if !ok {
-			return errors.Newf(errors.InvalidArgument, "redisConfigs key %q is not supported", k)
-		}
-
-		if since != "" && !versionAtLeast(version, since) {
-			return errors.Newf(errors.InvalidArgument, "redisConfigs key %q needs %s or later", k, since)
-		}
+func resolvePersistence(req *driver.RedisPersistence, old *driver.RedisSpec, now time.Time) (*driver.RedisPersistence, error) {
+	if req == nil || req.Mode == "" || req.Mode == "PERSISTENCE_MODE_UNSPECIFIED" || req.Mode == persistenceDisabled {
+		return &driver.RedisPersistence{Mode: persistenceDisabled}, nil
 	}
 
-	return nil
+	if req.Mode != persistenceRDB {
+		return nil, errors.Newf(errors.InvalidArgument, "invalid persistenceMode %q", req.Mode)
+	}
+
+	out := *req
+
+	switch out.SnapshotPeriod {
+	case "", "SNAPSHOT_PERIOD_UNSPECIFIED":
+		out.SnapshotPeriod = defaultSnapshotEvery
+	case "ONE_HOUR", "SIX_HOURS", "TWELVE_HOURS", defaultSnapshotEvery:
+	default:
+		return nil, errors.Newf(errors.InvalidArgument, "invalid rdbSnapshotPeriod %q", out.SnapshotPeriod)
+	}
+
+	start, err := snapshotStart(out.SnapshotStartTime, old, now)
+	out.SnapshotStartTime = start
+
+	return &out, err
+}
+
+// snapshotStart checks a requested RDB start time. Without one the stored time
+// carries over, or the snapshots start now.
+func snapshotStart(req string, old *driver.RedisSpec, now time.Time) (string, error) {
+	if req != "" {
+		if _, err := time.Parse(time.RFC3339, req); err != nil {
+			return "", errors.New(errors.InvalidArgument, "rdbSnapshotStartTime must be an RFC 3339 timestamp")
+		}
+
+		return req, nil
+	}
+
+	if old != nil && old.Persistence != nil && old.Persistence.Mode == persistenceRDB {
+		return old.Persistence.SnapshotStartTime, nil
+	}
+
+	return now.UTC().Format(time.RFC3339), nil
 }
 
 func cloneSpec(s *driver.RedisSpec) *driver.RedisSpec {
@@ -155,5 +235,14 @@ func cloneSpec(s *driver.RedisSpec) *driver.RedisSpec {
 	out := *s
 	out.RedisConfigs = maps.Clone(s.RedisConfigs)
 
+	if s.Persistence != nil {
+		p := *s.Persistence
+		out.Persistence = &p
+	}
+
 	return &out
+}
+
+func versionAtLeast(version, floor string) bool {
+	return slices.Index(redisVersions, version) >= slices.Index(redisVersions, floor)
 }

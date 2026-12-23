@@ -16,6 +16,21 @@ type RedisSpec struct {
 	ReadReplicasMode string
 
 	RedisConfigs map[string]string
+
+	// SecondaryIPRange is the extra range read replicas are placed in: "auto",
+	// a CIDR or an allocated range name.
+	SecondaryIPRange string
+
+	// Persistence is the RDB snapshot setting; nil means disabled.
+	Persistence *RedisPersistence
+}
+
+// RedisPersistence is a GCP Memorystore for Redis persistence config.
+type RedisPersistence struct {
+	Mode           string // "DISABLED" or "RDB"
+	SnapshotPeriod string // "ONE_HOUR" through "TWENTY_FOUR_HOURS", RDB only
+	// SnapshotStartTime is RFC 3339, RDB only. The backend sets it when empty.
+	SnapshotStartTime string
 }
 
 // RedisMaintenancePolicy is a GCP Memorystore for Redis maintenance policy.
