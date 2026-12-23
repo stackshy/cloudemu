@@ -3,9 +3,6 @@ package eventarc
 import (
 	"context"
 	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"sync"
 	"testing"
 
@@ -38,17 +35,17 @@ func (f *fakeFunctionInvoker) count() int {
 	return len(f.calls)
 }
 
-// fakeCloudRunResolver returns a fixed service (or a not-found error).
-type fakeCloudRunResolver struct {
-	svc *crdriver.Service
+// fakeCloudRun records the requests delivered to a service.
+type fakeCloudRun struct {
+	name string
+	reqs []crdriver.InvokeRequest
 }
 
-func (f *fakeCloudRunResolver) GetService(_ context.Context, name string) (*crdriver.Service, error) {
-	if f.svc == nil || lastSegment(name) != f.svc.Name {
-		return nil, assert.AnError
-	}
+func (f *fakeCloudRun) Invoke(_ context.Context, name string, req crdriver.InvokeRequest) (*crdriver.InvokeResponse, error) {
+	f.name = name
+	f.reqs = append(f.reqs, req)
 
-	return f.svc, nil
+	return &crdriver.InvokeResponse{StatusCode: 200}, nil
 }
 
 const pubsubEventType = "google.cloud.pubsub.topic.v1.messagePublished"
@@ -151,32 +148,13 @@ func TestDispatchDisabledTriggerNotInvoked(t *testing.T) {
 }
 
 func TestDispatchToCloudRunDestination(t *testing.T) {
-	var (
-		mu       sync.Mutex
-		gotBody  []byte
-		gotPath  string
-		received bool
-	)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-
-		mu.Lock()
-		received = true
-		gotBody = body
-		gotPath = r.URL.Path
-		mu.Unlock()
-
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
 	m, _ := newTestMock()
-	m.SetCloudRunInvoker(&fakeCloudRunResolver{svc: &crdriver.Service{Name: "my-svc", URI: srv.URL}})
+	cr := &fakeCloudRun{}
+	m.SetCloudRunInvoker(cr)
 
 	createTestChannel(t, m, "eventarc-us-central1")
 	setTrigger(t, m, "eventarc-us-central1", "trg", typeFilterPattern(t, pubsubEventType),
-		&triggerDestination{CloudRun: &cloudRunDestination{Service: "my-svc", Path: "/events"}})
+		&triggerDestination{CloudRun: &cloudRunDestination{Service: "my-svc", Path: "events"}})
 
 	_, err := m.PutEvents(context.Background(), []driver.Event{{
 		EventBus:   "eventarc-us-central1",
@@ -185,14 +163,11 @@ func TestDispatchToCloudRunDestination(t *testing.T) {
 	}})
 	require.NoError(t, err)
 
-	mu.Lock()
-	defer mu.Unlock()
-	require.True(t, received, "cloud run endpoint should have received the event")
-	assert.Equal(t, "/events", gotPath)
-
-	var env cloudEventEnvelope
-	require.NoError(t, json.Unmarshal(gotBody, &env))
-	assert.Equal(t, pubsubEventType, env.Type)
+	require.Len(t, cr.reqs, 1, "cloud run service should have received the event")
+	assert.Equal(t, "my-svc", cr.name)
+	assert.Equal(t, "/events", cr.reqs[0].Path)
+	assert.Equal(t, []string{pubsubEventType}, cr.reqs[0].Headers["Ce-Type"])
+	assert.JSONEq(t, `{"k":"v"}`, string(cr.reqs[0].Body))
 }
 
 func TestDispatchNilPeersNoPanicStillStores(t *testing.T) {
@@ -231,4 +206,52 @@ func TestDispatchTriggerWithoutDestinationStores(t *testing.T) {
 
 	assert.Equal(t, 1, res.SuccessCount)
 	assert.Equal(t, 0, fn.count())
+}
+
+func TestMatchPathPattern(t *testing.T) {
+	cases := []struct {
+		pattern, value string
+		want           bool
+	}{
+		{"users/*", "users/alice", true},
+		{"users/*", "users/alice/posts", false},
+		{"users/{id}/posts/*", "users/alice/posts/p1", true},
+		{"users/**", "users", true},
+		{"users/**", "users/a/b/c", true},
+		{"objects/images/*.png", "objects/images/cat.png", true},
+		{"objects/images/*.png", "objects/images/cat.jpg", false},
+		{"**", "anything/at/all", true},
+	}
+
+	for _, c := range cases {
+		assert.Equal(t, c.want, MatchPathPattern(c.pattern, c.value), "%s vs %s", c.pattern, c.value)
+	}
+}
+
+func TestDispatchPathPatternFilter(t *testing.T) {
+	m, _ := newTestMock()
+	fn := &fakeFunctionInvoker{}
+	m.SetFunctionInvoker(fn)
+
+	createTestChannel(t, m, "eventarc-us-central1")
+
+	pattern, err := json.Marshal([]eventFilter{
+		{Attribute: "type", Value: "google.cloud.firestore.document.v1.written"},
+		{Attribute: "document", Operator: OperatorMatchPathPattern, Value: "users/{id}"},
+	})
+	require.NoError(t, err)
+
+	setTrigger(t, m, "eventarc-us-central1", "trg", string(pattern),
+		&triggerDestination{CloudFunction: "projects/p/locations/l/functions/my-fn"})
+
+	for _, doc := range []string{"users/alice", "users/alice/posts/p1", "orders/o1"} {
+		_, err := m.PutEvents(context.Background(), []driver.Event{{
+			EventBus:   "eventarc-us-central1",
+			DetailType: "google.cloud.firestore.document.v1.written",
+			Detail:     `{"document":"` + doc + `"}`,
+		}})
+		require.NoError(t, err)
+	}
+
+	assert.Equal(t, 1, fn.count())
 }

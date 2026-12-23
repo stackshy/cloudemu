@@ -34,6 +34,8 @@ type pushSub struct {
 	name     string
 	fullName string
 	endpoint string
+	// trigger is set for an Eventarc trigger's subscription.
+	trigger string
 }
 
 // publishedMessage pairs a just-stored message's topic-log index (so a
@@ -93,6 +95,18 @@ func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body [
 	return resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
 }
 
+// deliverOne POSTs one message to a push endpoint, reporting whether it can be
+// acked.
+func (h *Handler) deliverOne(ctx context.Context, ps *pushSub, msg *pubsubMessage) bool {
+	if h.pushDeliverer == nil {
+		return false
+	}
+
+	body, err := json.Marshal(pushEnvelope{Message: *msg, Subscription: ps.fullName})
+
+	return err == nil && h.pushDeliverer.Deliver(ctx, ps.endpoint, body)
+}
+
 // SetPushDeliverer overrides the push deliverer. Test seam: a test injects a
 // fake to observe delivery without a live receiver. New() already installs a
 // real-HTTP default, so production never calls this.
@@ -136,11 +150,11 @@ func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
 		}
 
 		endpoint := pushEndpoint(sub.cfg.PushConfig)
-		if endpoint == "" {
+		if endpoint == "" && sub.trigger == "" {
 			continue
 		}
 
-		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint})
+		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger})
 	}
 
 	return subs
@@ -176,12 +190,27 @@ func (h *Handler) PublishToTopic(ctx context.Context, project, topicShort string
 //   - every push subscription's endpoint is POSTed each message's push envelope;
 //     a message a push endpoint accepts (2xx) is auto-acked for that
 //     subscription so a fallback pull does not redeliver it, while an
-//     unaccepted message is left for redelivery / pull.
+//     unaccepted message is left for redelivery / pull;
+//   - Eventarc trigger subscriptions are queued for asynchronous delivery.
 func (h *Handler) dispatchPublished(
 	ctx context.Context, project, topicShort string, msgs []publishedMessage, pushSubs []pushSub,
 ) {
+	var plain, triggers []pushSub
+
+	for i := range pushSubs {
+		if pushSubs[i].trigger != "" {
+			triggers = append(triggers, pushSubs[i])
+		} else {
+			plain = append(plain, pushSubs[i])
+		}
+	}
+
+	if len(triggers) > 0 {
+		h.queueTriggers(triggers, msgs)
+	}
+
 	h.invokeFunctions(ctx, project, topicShort, msgs)
-	h.deliverPush(ctx, pushSubs, msgs)
+	h.deliverPush(ctx, plain, msgs)
 }
 
 func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort string, msgs []publishedMessage) {
@@ -200,10 +229,6 @@ func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort strin
 }
 
 func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []publishedMessage) {
-	if len(pushSubs) == 0 || h.pushDeliverer == nil {
-		return
-	}
-
 	type ack struct {
 		sub string
 		idx int
@@ -211,15 +236,10 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 
 	var acks []ack
 
-	for _, ps := range pushSubs {
-		for i := range msgs {
-			body, err := json.Marshal(pushEnvelope{Message: msgs[i].msg, Subscription: ps.fullName})
-			if err != nil {
-				continue
-			}
-
-			if h.pushDeliverer.Deliver(ctx, ps.endpoint, body) {
-				acks = append(acks, ack{sub: ps.name, idx: msgs[i].idx})
+	for i := range pushSubs {
+		for j := range msgs {
+			if h.deliverOne(ctx, &pushSubs[i], &msgs[j].msg) {
+				acks = append(acks, ack{sub: pushSubs[i].name, idx: msgs[j].idx})
 			}
 		}
 	}

@@ -308,6 +308,11 @@ func (p *Provider) Tickables() []config.Tickable {
 func (p *Provider) Close() error {
 	var errs []error
 
+	// Pub/Sub delivers to Eventarc triggers in the background.
+	if err := p.PubSub.Close(); err != nil {
+		errs = append(errs, err)
+	}
+
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {
 			errs = append(errs, err)
