@@ -23,6 +23,10 @@ func (m *Mock) viewLogging(l *driver.LoggingConfiguration) *driver.LoggingConfig
 func (m *Mock) CreateLoggingConfiguration(
 	_ context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
+	if err := checkLogGroupArn(logGroupArn); err != nil {
+		return nil, err
+	}
+
 	var result *driver.LoggingConfiguration
 
 	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
@@ -47,6 +51,10 @@ func (m *Mock) CreateLoggingConfiguration(
 func (m *Mock) UpdateLoggingConfiguration(
 	_ context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
+	if err := checkLogGroupArn(logGroupArn); err != nil {
+		return nil, err
+	}
+
 	var result *driver.LoggingConfiguration
 
 	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {

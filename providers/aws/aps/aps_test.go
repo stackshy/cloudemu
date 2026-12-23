@@ -235,6 +235,13 @@ func TestLoggingConfigurationLifecycle(t *testing.T) {
 		t.Fatalf("cfg = %+v", cfg)
 	}
 
+	for _, bad := range []string{"", "group", strings.TrimSuffix(lg, ":*")} {
+		_, err = m.UpdateLoggingConfiguration(ctx, ws.WorkspaceID, bad)
+		assertException(t, err, driver.ExValidation)
+		_, err = m.CreateLoggingConfiguration(ctx, ws.WorkspaceID, bad)
+		assertException(t, err, driver.ExValidation)
+	}
+
 	const lg2 = "arn:aws:logs:us-east-1:123456789012:log-group:aps2:*"
 
 	upd, err := m.UpdateLoggingConfiguration(ctx, ws.WorkspaceID, lg2)
@@ -306,7 +313,7 @@ func TestChildOpsOnMissingWorkspace(t *testing.T) {
 	_, err = m.CreateAlertManagerDefinition(ctx, "ws-missing", "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==")
 	assertException(t, err, driver.ExResourceNotFound)
 
-	_, err = m.CreateLoggingConfiguration(ctx, "ws-missing", "arn:aws:logs:::")
+	_, err = m.CreateLoggingConfiguration(ctx, "ws-missing", logGroup)
 	assertException(t, err, driver.ExResourceNotFound)
 }
 
