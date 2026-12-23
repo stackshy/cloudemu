@@ -1,6 +1,9 @@
 package redshift
 
-import "context"
+import (
+	"context"
+	"slices"
+)
 
 const (
 	clusterTypeSingleNode = "single-node"
@@ -37,24 +40,39 @@ type OrderableClusterOption struct {
 	AvailabilityZones []string
 }
 
-// orderableNodeTypes lists the node types in the Redshift management guide and
-// whether each can run as a single node.
+// maxNodesPerCluster is the largest node count of any node type.
+const maxNodesPerCluster = 128
+
+// nodeTypeInfo describes a node type that can be ordered.
+type nodeTypeInfo struct {
+	name       string
+	singleNode bool // can run as a single node
+	maxNodes   int  // the most nodes a cluster can reach, by create or resize
+}
+
+// orderableNodeTypes lists the node types in the Redshift management guide.
 //
 //nolint:gochecknoglobals // static lookup table
-var orderableNodeTypes = []struct {
-	name       string
-	singleNode bool
-}{
-	{"dc2.8xlarge", false},
-	{"dc2.large", true},
-	{nodeRA316XL, false},
-	{nodeRA34XL, false},
-	{nodeRA3Large, true},
-	{nodeRA3XLPlus, true},
-	{nodeRG12XL, false},
-	{nodeRG4XL, false},
-	{nodeRGLarge, true},
-	{nodeRGXL, false},
+var orderableNodeTypes = []nodeTypeInfo{
+	{"dc2.8xlarge", false, 128},
+	{"dc2.large", true, 32},
+	{nodeRA316XL, false, 128},
+	{nodeRA34XL, false, 64},
+	{nodeRA3Large, true, 16},
+	{nodeRA3XLPlus, true, 32},
+	{nodeRG12XL, false, 128},
+	{nodeRG4XL, false, 64},
+	{nodeRGLarge, true, 16},
+	{nodeRGXL, false, 32},
+}
+
+func findNodeType(name string) (nodeTypeInfo, bool) {
+	i := slices.IndexFunc(orderableNodeTypes, func(n nodeTypeInfo) bool { return n.name == name })
+	if i < 0 {
+		return nodeTypeInfo{}, false
+	}
+
+	return orderableNodeTypes[i], true
 }
 
 // DescribeClusterVersions returns the engine versions that match both filters.

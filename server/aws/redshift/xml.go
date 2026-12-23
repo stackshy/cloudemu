@@ -308,6 +308,9 @@ const (
 	availabilityModifying   = "Modifying"
 	availabilityUnavailable = "Unavailable"
 
+	// clusterStatusResizing is the ClusterStatus while the nodes change.
+	clusterStatusResizing = "resizing"
+
 	// azRelocationDisabled is the terminal AvailabilityZoneRelocationStatus for a
 	// cluster with AZ relocation off (the only mode modeled).
 	azRelocationDisabled = "disabled"
@@ -320,14 +323,14 @@ const (
 
 // clusterAvailabilityStatus derives the ClusterAvailabilityStatus (query
 // availability) from the ClusterStatus (lifecycle state): an available cluster
-// is "Available"; transient lifecycle states (creating/modifying/deleting/…)
+// is "Available"; transient lifecycle states (creating/modifying/resizing/…)
 // map to "Modifying" so terraform's waiter keeps polling; a paused or otherwise
 // non-serving cluster is "Unavailable".
 func clusterAvailabilityStatus(state string) string {
 	switch state {
 	case rdbdriver.StateAvailable:
 		return availabilityAvailable
-	case rdbdriver.StateCreating, rdbdriver.StateModifying, rdbdriver.StateDeleting:
+	case rdbdriver.StateCreating, rdbdriver.StateModifying, clusterStatusResizing, rdbdriver.StateDeleting:
 		return availabilityModifying
 	default:
 		return availabilityUnavailable

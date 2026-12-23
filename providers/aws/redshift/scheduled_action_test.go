@@ -94,7 +94,7 @@ func TestScheduledActionRuns(t *testing.T) {
 	got, err := m.DescribeClusters(ctx, []string{"c1"})
 	requireNoError(t, err)
 	assertEqual(t, 4, got[0].NumberOfNodes)
-	assertEqual(t, "modifying", got[0].State)
+	assertEqual(t, "resizing", got[0].State)
 
 	// A run that cannot work is reported as failed.
 	requireNoError(t, m.DeleteCluster(ctx, "c1"))

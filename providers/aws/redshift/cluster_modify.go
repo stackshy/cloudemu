@@ -51,16 +51,22 @@ func validateModifyInput(input *rdbdriver.ModifyInstanceInput) error {
 	}
 
 	if input.ManualSnapshotRetentionPeriod != nil {
-		return validateManualRetention(*input.ManualSnapshotRetentionPeriod)
+		if err := validateManualRetention(*input.ManualSnapshotRetentionPeriod); err != nil {
+			return err
+		}
 	}
 
-	return nil
+	return validateClusterSize(input.ClusterType, input.NumberOfNodes)
 }
 
 // validateModifyTarget checks a ModifyCluster input against the cluster. The
 // caller holds m.mu.
 func (m *Mock) validateModifyTarget(cluster *rdbdriver.Cluster, input *rdbdriver.ModifyInstanceInput) error {
 	if err := m.validateModifyIdentity(cluster, input); err != nil {
+		return err
+	}
+
+	if err := checkResize(cluster, input); err != nil {
 		return err
 	}
 
@@ -117,7 +123,7 @@ func (m *Mock) recordModifyEventsLocked(before, after *rdbdriver.Cluster, input 
 	}
 
 	// ModifyCluster always does a classic resize.
-	if before.NodeType != after.NodeType || before.NumberOfNodes != after.NumberOfNodes {
+	if nodesChanged(before, after) {
 		m.resizedLocked(id, true, m.opts.SettleDuration(settle.DefaultWarehouseResize))
 	}
 }

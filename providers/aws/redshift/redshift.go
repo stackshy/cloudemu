@@ -889,11 +889,15 @@ func (m *Mock) ModifyCluster(
 		m.replaceTagsLocked(cluster.ARN, input.Tags)
 	}
 
-	// Under AsyncSettle a modified cluster briefly reports modifying before
-	// settling back to available (ModifyCluster → modifying → available); a no-op
-	// when settle is off.
-	m.clusterSettle.Begin(cluster.ID, rdbdriver.StateModifying, m.opts.Clock.Now(),
-		m.opts.SettleDuration(settle.DefaultWarehouseResize))
+	// Under AsyncSettle a modified cluster briefly reports modifying, or resizing
+	// when its nodes changed, before settling back to available; a no-op when
+	// settle is off.
+	transient := rdbdriver.StateModifying
+	if nodesChanged(&before, &cluster) {
+		transient = clusterStateResizing
+	}
+
+	m.clusterSettle.Begin(cluster.ID, transient, m.opts.Clock.Now(), m.opts.SettleDuration(settle.DefaultWarehouseResize))
 	m.recordModifyEventsLocked(&before, &cluster, &input)
 
 	return m.readClusterLocked(cluster), nil
