@@ -25,6 +25,7 @@ const (
 	frIPVersionTag         = "cloudemu:gcpFrIPVersion"
 	frNetworkTierTag       = "cloudemu:gcpFrNetworkTier"
 	frAllowGlobalAccessTag = "cloudemu:gcpFrAllowGlobalAccess"
+	frMirroringTag         = "cloudemu:gcpFrIsMirroringCollector"
 	frGenerationTag        = "cloudemu:gcpFrGeneration"
 	bsGenerationTag        = "cloudemu:gcpBsGeneration"
 )
@@ -81,6 +82,10 @@ func mergeForwardingRuleExtraTags(tags map[string]string, req *forwardingRuleReq
 		tags[frAllowGlobalAccessTag] = strconv.FormatBool(*req.AllowGlobalAccess)
 	}
 
+	if req.IsMirroringCollector != nil {
+		tags[frMirroringTag] = strconv.FormatBool(*req.IsMirroringCollector)
+	}
+
 	if len(req.Ports) > 0 {
 		encodeJSONTag(tags, frPortsTag, req.Ports)
 	}
@@ -108,6 +113,7 @@ func applyForwardingRuleExtras(out *forwardingRuleResponse, lb *lbdriver.LBInfo,
 
 	out.AllPorts = boolTag(lb.Tags, frAllPortsTag)
 	out.AllowGlobalAccess = boolTag(lb.Tags, frAllowGlobalAccessTag)
+	out.IsMirroringCollector = boolTag(lb.Tags, frMirroringTag)
 	decodeJSONTag(lb.Tags, frPortsTag, &out.Ports)
 	decodeJSONTag(lb.Tags, frLabelsTag, &out.Labels)
 	out.IPVersion = lb.Tags[frIPVersionTag]

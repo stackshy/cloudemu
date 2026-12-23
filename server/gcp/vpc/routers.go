@@ -3,9 +3,8 @@ package vpc
 import (
 	"encoding/json"
 	"net/http"
-	"strings"
-	"sync"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
@@ -14,90 +13,6 @@ import (
 // subnet outbound access. A caller building a private network creates the
 // router, then patches NAT onto it, so without this the network step stops
 // after the subnets exist and before anything on them can reach out.
-//
-// Routers are held here rather than in the networking driver: the driver
-// models the portable subset shared across clouds, and a router with embedded
-// NAT blocks is specific to this provider's REST shape.
-type routerStore struct {
-	mu      sync.RWMutex
-	routers map[string]map[string]json.RawMessage // project/region -> name -> body
-}
-
-func newRouterStore() *routerStore {
-	return &routerStore{routers: map[string]map[string]json.RawMessage{}}
-}
-
-func (s *routerStore) scope(project, region string) string {
-	return project + "/" + region
-}
-
-func (s *routerStore) put(project, region, name string, body json.RawMessage) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	k := s.scope(project, region)
-	if s.routers[k] == nil {
-		s.routers[k] = map[string]json.RawMessage{}
-	}
-
-	s.routers[k][name] = body
-}
-
-func (s *routerStore) get(project, region, name string) (json.RawMessage, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	body, ok := s.routers[s.scope(project, region)][name]
-
-	return body, ok
-}
-
-func (s *routerStore) list(project, region string) []json.RawMessage {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	byName := s.routers[s.scope(project, region)]
-	out := make([]json.RawMessage, 0, len(byName))
-
-	for _, body := range byName {
-		out = append(out, body)
-	}
-
-	return out
-}
-
-// listProject returns every router of a project across all regions.
-func (s *routerStore) listProject(project string) []json.RawMessage {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	var out []json.RawMessage
-
-	for k, byName := range s.routers {
-		if strings.HasPrefix(k, project+"/") {
-			for _, body := range byName {
-				out = append(out, body)
-			}
-		}
-	}
-
-	return out
-}
-
-func (s *routerStore) delete(project, region, name string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	k := s.scope(project, region)
-	if _, ok := s.routers[k][name]; !ok {
-		return false
-	}
-
-	delete(s.routers[k], name)
-
-	return true
-}
-
 // routeRoutersAggregated serves aggregated/routers.
 //
 //nolint:gocritic // rp is a request-scoped value
@@ -174,8 +89,11 @@ func (h *Handler) insertRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	h.routers.put(rp.Project, rp.ScopeName, req.Name,
-		enrichRouter(body, rp, hostOf(r), req.Name, nil))
+	if err := h.routers.put(rp.Project, rp.ScopeName, req.Name,
+		enrichRouter(body, rp, hostOf(r), req.Name, nil)); err != nil {
+		writeNetError(w, err, false)
+		return
+	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
 		resourceRouters, req.Name, "insert")
@@ -236,8 +154,11 @@ func (h *Handler) patchRouter(w http.ResponseWriter, r *http.Request, rp gcprest
 		return
 	}
 
-	h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName, prior))
+	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
+		enrichRouter(mergeRouterPatch(prior, body), rp, hostOf(r), rp.ResourceName, prior)); err != nil {
+		writeNetError(w, err, false)
+		return
+	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
 		resourceRouters, rp.ResourceName, "patch")
@@ -261,8 +182,11 @@ func (h *Handler) updateRouter(w http.ResponseWriter, r *http.Request, rp gcpres
 		return
 	}
 
-	h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
-		enrichRouter(body, rp, hostOf(r), rp.ResourceName, prior))
+	if err := h.routers.put(rp.Project, rp.ScopeName, rp.ResourceName,
+		enrichRouter(body, rp, hostOf(r), rp.ResourceName, prior)); err != nil {
+		writeNetError(w, err, false)
+		return
+	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, gcprest.ScopeRegions, rp.ScopeName,
 		resourceRouters, rp.ResourceName, "update")
@@ -293,9 +217,15 @@ func (h *Handler) checkRouterNetwork(w http.ResponseWriter, r *http.Request, bod
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRouter(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !h.routers.delete(rp.Project, rp.ScopeName, rp.ResourceName) {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound",
-			"router "+rp.ResourceName+" not found")
+	if err := h.routers.delete(rp.Project, rp.ScopeName, rp.ResourceName); err != nil {
+		if cerrors.IsNotFound(err) {
+			gcprest.WriteError(w, http.StatusNotFound, "notFound",
+				"router "+rp.ResourceName+" not found")
+
+			return
+		}
+
+		writeNetError(w, err, true)
 
 		return
 	}
@@ -368,6 +298,7 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	applyNatDefaults(body)
+	dropNullElements(body)
 
 	enriched, err := json.Marshal(body)
 	if err != nil {
@@ -375,6 +306,30 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	}
 
 	return enriched
+}
+
+// dropNullElements removes null entries from every list in v. Terraform sends
+// md5AuthenticationKeys as [null] once a BGP peer's key is gone; Compute does
+// not store a null list entry, and serving one back crashes the provider.
+func dropNullElements(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, c := range t {
+			t[k] = dropNullElements(c)
+		}
+	case []any:
+		out := t[:0]
+
+		for _, c := range t {
+			if c != nil {
+				out = append(out, dropNullElements(c))
+			}
+		}
+
+		return out
+	}
+
+	return v
 }
 
 // routerCreationTimestamp keeps the creationTimestamp stable across a patch:
