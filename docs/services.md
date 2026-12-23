@@ -159,6 +159,14 @@ This is a hand-maintained reference for the core service categories on all three
 
 **Total: 33 operations**
 
+### GCS soft delete and memory use
+
+New GCS buckets have the real 7-day soft delete policy, so overwritten and
+deleted objects stay in memory until their retention ends. Long-running or
+high-churn workloads can turn this off per bucket with
+`softDeletePolicy.retentionDurationSeconds=0` (`gcloud storage buckets update
+gs://BUCKET --clear-soft-delete`, Terraform `soft_delete_policy`).
+
 ### OCI Object Storage
 
 **Optional capability:** `server/oci/objectstorage.Extras` — OCI roots every

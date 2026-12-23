@@ -54,6 +54,12 @@ type bucketSnapshot struct {
 	Notifications          map[string]driver.GCSNotificationConfig `json:"notifications,omitempty"`
 	ACL                    []aclEntry                              `json:"acl"`
 	DefaultObjectACL       []aclEntry                              `json:"defaultObjectAcl"`
+	SoftDeleteSeconds      int64                                   `json:"softDeleteSeconds,omitempty"`
+	SoftDeleteEffective    string                                  `json:"softDeleteEffective,omitempty"`
+	SoftDeleted            map[string][]*objectSnapshot            `json:"softDeleted,omitempty"`
+	ObjectRetention        bool                                    `json:"objectRetention,omitempty"`
+	DefaultEventBasedHold  bool                                    `json:"defaultEventBasedHold,omitempty"`
+	Extras                 map[string]json.RawMessage              `json:"extras,omitempty"`
 }
 
 // objectSnapshot mirrors gcsObject (all exported already), but Data is dropped
@@ -81,6 +87,12 @@ type objectSnapshot struct {
 	EventBasedHold     bool              `json:"eventBasedHold,omitempty"`
 	RetentionRef       string            `json:"retentionRef,omitempty"`
 	ACL                []aclEntry        `json:"acl,omitempty"`
+	ComponentCount     int               `json:"componentCount,omitempty"`
+	CustomerKeySHA256  string            `json:"customerKeySha256,omitempty"`
+	RetentionMode      string            `json:"retentionMode,omitempty"`
+	RetainUntil        string            `json:"retainUntil,omitempty"`
+	SoftDeleteTime     string            `json:"softDeleteTime,omitempty"`
+	HardDeleteTime     string            `json:"hardDeleteTime,omitempty"`
 }
 
 // Snapshot captures every bucket's state as JSON. When includeAssets is false
@@ -140,18 +152,11 @@ func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot,
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 
-	if len(bkt.versions) > 0 {
-		bs.Versions = make(map[string][]*objectSnapshot, len(bkt.versions))
-
-		for key, chain := range bkt.versions {
-			out := make([]*objectSnapshot, 0, len(chain))
-			for _, v := range chain {
-				out = append(out, objectToSnapshot(v, includeAssets))
-			}
-
-			bs.Versions[key] = out
-		}
-	}
+	bs.Versions = snapshotChains(bkt.versions, includeAssets)
+	bs.SoftDeleted = snapshotChains(bkt.softDeleted, includeAssets)
+	bs.SoftDeleteSeconds, bs.SoftDeleteEffective = bkt.softDeleteSeconds, bkt.softDeleteEffective
+	bs.ObjectRetention, bs.DefaultEventBasedHold = bkt.objectRetention, bkt.defaultEventBasedHold
+	bs.Extras = bkt.extras
 
 	bs.ACL = bkt.acl
 	bs.DefaultObjectACL = bkt.defaultObjectACL
@@ -162,6 +167,26 @@ func snapshotBucketVersionsAndNotifications(bkt *bucketMeta, bs *bucketSnapshot,
 			bs.Notifications[id] = cfg
 		}
 	}
+}
+
+// snapshotChains serializes per-key generation chains, nil when there are none.
+func snapshotChains(chains map[string][]*gcsObject, includeAssets bool) map[string][]*objectSnapshot {
+	if len(chains) == 0 {
+		return nil
+	}
+
+	out := make(map[string][]*objectSnapshot, len(chains))
+
+	for key, chain := range chains {
+		list := make([]*objectSnapshot, 0, len(chain))
+		for _, v := range chain {
+			list = append(list, objectToSnapshot(v, includeAssets))
+		}
+
+		out[key] = list
+	}
+
+	return out
 }
 
 // objectToSnapshot projects a stored gcsObject into its serializable form,
@@ -178,6 +203,9 @@ func objectToSnapshot(obj *gcsObject, includeAssets bool) *objectSnapshot {
 		ContentLanguage: obj.ContentLanguage, StorageClass: obj.StorageClass,
 		TemporaryHold: obj.TemporaryHold, EventBasedHold: obj.EventBasedHold,
 		RetentionRef: obj.RetentionRef, ACL: obj.ACL,
+		ComponentCount: obj.ComponentCount, CustomerKeySHA256: obj.CustomerKeySHA256,
+		RetentionMode: obj.RetentionMode, RetainUntil: obj.RetainUntil,
+		SoftDeleteTime: obj.SoftDeleteTime, HardDeleteTime: obj.HardDeleteTime,
 	}
 }
 
@@ -249,10 +277,21 @@ func restoreBucket(bs *bucketSnapshot) *bucketMeta {
 		notifications:          bs.Notifications,
 		acl:                    bs.ACL,
 		defaultObjectACL:       bs.DefaultObjectACL,
+		softDeleteSeconds:      bs.SoftDeleteSeconds,
+		softDeleteEffective:    bs.SoftDeleteEffective,
+		objectRetention:        bs.ObjectRetention,
+		defaultEventBasedHold:  bs.DefaultEventBasedHold,
+		extras:                 bs.Extras,
 	}
 
 	for key, os := range bs.Objects {
 		bkt.objects.Set(key, snapshotToObject(os))
+	}
+
+	for _, chain := range restoreVersions(bs.SoftDeleted) {
+		for _, obj := range chain {
+			addSoftDeletedLocked(bkt, obj)
+		}
 	}
 
 	return bkt
@@ -288,5 +327,8 @@ func snapshotToObject(os *objectSnapshot) *gcsObject {
 		ContentLanguage: os.ContentLanguage, StorageClass: os.StorageClass,
 		TemporaryHold: os.TemporaryHold, EventBasedHold: os.EventBasedHold,
 		RetentionRef: os.RetentionRef, ACL: os.ACL,
+		ComponentCount: os.ComponentCount, CustomerKeySHA256: os.CustomerKeySHA256,
+		RetentionMode: os.RetentionMode, RetainUntil: os.RetainUntil,
+		SoftDeleteTime: os.SoftDeleteTime, HardDeleteTime: os.HardDeleteTime,
 	}
 }

@@ -10,6 +10,7 @@ const (
 	verbCompose   = "compose"
 	verbRewriteTo = "rewriteTo"
 	verbCopyTo    = "copyTo"
+	verbRestore   = "restore"
 
 	// copyTailSegments is the minimum number of segments after a copy verb:
 	// b/{dstBucket}/o/{dstObject}.
@@ -24,7 +25,7 @@ type objectVerb struct {
 	tail []string
 }
 
-// objectVerbRoute finds a compose/rewriteTo/copyTo verb in the object part of a
+// objectVerbRoute finds a compose/restore/rewriteTo/copyTo verb in the object part of a
 // JSON API path. The raw (still percent-encoded) path is consulted so that an
 // object literally named "a/compose/b", sent as a%2Fcompose%2Fb, stays one
 // segment and is not mistaken for a verb. A verb is also only recognized in its
@@ -49,7 +50,7 @@ func objectVerbRoute(r *http.Request) (objectVerb, bool) {
 // isVerbAt reports whether segs[i] is a verb in its real position.
 func isVerbAt(segs []string, i int) bool {
 	switch segs[i] {
-	case verbCompose:
+	case verbCompose, verbRestore:
 		return i == len(segs)-1
 	case verbRewriteTo, verbCopyTo:
 		return len(segs)-i > copyTailSegments && segs[i+1] == "b" && segs[i+3] == "o"
