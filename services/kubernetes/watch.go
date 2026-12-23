@@ -234,12 +234,15 @@ func expiredWatchStatus() *metav1.Status {
 	}
 }
 
-// watchSubscriberBuffer is the per-subscriber channel capacity. Generous so
-// a slow client can fall a few events behind without blocking the publisher;
-// if a client falls past this, the publisher drops its events rather than
-// stalling other subscribers (real apiserver disconnects slow watchers; we
-// just shed load).
+// watchSubscriberBuffer is the per-subscriber channel capacity. Events beyond
+// it queue in the subscriber's backlog, so one bulk change (a node pool
+// resize) does not outrun a watcher that is still reading.
 const watchSubscriberBuffer = 64
+
+// watchWindow bounds the backlog. A watcher this far behind is expired, as
+// kube-apiserver does to one that falls out of its watch cache, whose capacity
+// tops out at the same figure.
+const watchWindow = 100 * 1024
 
 // watchEvent is one event on a watch stream. Object holds the published value
 // as-is (a typed struct or an unstructured.Unstructured) so selector filters can
@@ -273,23 +276,108 @@ func wireObject(obj any) any {
 
 // subscriber is one connected client waiting for events on a single resource
 // kind+namespace tuple. Caller closes done to unsubscribe; the publisher
-// drops events into ch and stops once done is closed.
+// pushes events toward ch and stops once done is closed.
 type subscriber struct {
 	namespace string // "" matches every namespace
 	ch        chan watchEvent
 	done      chan struct{}
-	// overflow is signaled (once) when the publisher had to drop an event
-	// because ch was full. streamWatch turns that into a 410 Gone so the client
-	// relists rather than running with a silently-divergent cache.
+	// overflow is signaled (once) when the backlog outgrew watchWindow and was
+	// discarded. streamWatch turns that into a 410 Gone so the client relists
+	// rather than running with a silently-divergent cache.
 	overflow chan struct{}
+
+	// mu guards the fields below. backlog holds, in order, the events ch had no
+	// room for; pumping is set while a goroutine is moving them into ch.
+	mu      sync.Mutex
+	backlog []watchEvent
+	pumping bool
+	expired bool
+}
+
+// push queues ev for the subscriber without ever blocking the publisher.
+func (sub *subscriber) push(ev watchEvent) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if sub.expired {
+		return
+	}
+
+	if len(sub.backlog) == 0 {
+		select {
+		case sub.ch <- ev:
+			return
+		default:
+		}
+	}
+
+	if len(sub.backlog) >= watchWindow {
+		sub.expired, sub.backlog = true, nil
+		sub.overflow <- struct{}{}
+
+		return
+	}
+
+	sub.backlog = append(sub.backlog, ev)
+
+	if !sub.pumping {
+		sub.pumping = true
+
+		go sub.pump()
+	}
+}
+
+// pump moves the backlog into ch as the watcher reads, and exits once the
+// backlog is empty or the watcher is gone.
+func (sub *subscriber) pump() {
+	for {
+		ev, ok := sub.head()
+		if !ok {
+			return
+		}
+
+		select {
+		case sub.ch <- ev:
+			sub.pop()
+		case <-sub.done:
+			return
+		}
+	}
+}
+
+// head returns the oldest queued event. Without one it marks the pump stopped.
+func (sub *subscriber) head() (watchEvent, bool) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if len(sub.backlog) == 0 {
+		sub.backlog, sub.pumping = nil, false
+
+		return watchEvent{}, false
+	}
+
+	return sub.backlog[0], true
+}
+
+// pop drops the event head returned, unless the backlog was since discarded.
+func (sub *subscriber) pop() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if len(sub.backlog) > 0 {
+		// Release the object before the slice is reallocated.
+		sub.backlog[0] = watchEvent{}
+		sub.backlog = sub.backlog[1:]
+	}
 }
 
 // broadcaster fans out resource mutations to every connected Watch
 // subscriber for a given resource kind. One broadcaster per kind (Pods,
 // Services, etc.) is owned by ClusterState.
 //
-// publish never blocks the caller: it drops events on full subscriber
-// channels rather than stalling other subscribers or the mutating handler.
+// publish never blocks the caller: a slow subscriber queues up to watchWindow
+// events and is then expired, without stalling the others or the mutating
+// handler.
 type broadcaster struct {
 	mu   sync.Mutex
 	subs []*subscriber
@@ -346,17 +434,7 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 			continue
 		}
 
-		// Channel full → don't block the publisher or other subscribers. Signal
-		// overflow (once, non-blocking) so streamWatch sends the client a 410
-		// Gone and it relists, instead of silently missing events forever.
-		select {
-		case sub.ch <- watchEvent{Type: eventType, Object: obj}:
-		default:
-			select {
-			case sub.overflow <- struct{}{}:
-			default:
-			}
-		}
+		sub.push(watchEvent{Type: eventType, Object: obj})
 
 		keep = append(keep, sub)
 	}
@@ -459,7 +537,7 @@ func streamWatch[T any](
 		case <-ctx.Done():
 			return
 		case <-sub.overflow:
-			// We dropped at least one event for this slow watcher. Send a 410
+			// This slow watcher fell out of the window and lost events. Send a 410
 			// Gone (Expired) like a real apiserver so the client-go reflector
 			// relists rather than running with a permanently-stale cache, then
 			// end the stream.
