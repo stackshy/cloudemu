@@ -161,13 +161,43 @@ func TestSearchGrammar(t *testing.T) {
 func TestSearchRejectsBadQueries(t *testing.T) {
 	m := newRegion(nil, east)
 
-	for _, q := range []string{"service:", "service:ec2,", "tag:env", "tag:=x", "resourcetype.supports:cost", string(make([]byte, 1281))} {
+	for _, q := range []string{"tag:env", "tag:=x", "tag:", "tag.key:", "tag.value:a,", string(make([]byte, 1281))} {
 		_, err := m.Search(context.Background(), driver.SearchInput{Query: q})
+		assertException(t, err, driver.ExValidation)
+	}
+
+	for _, q := range []string{"service:", "region:us-east-1,"} {
+		_, err := m.ListResources(context.Background(), driver.SearchInput{Query: q})
 		assertException(t, err, driver.ExValidation)
 	}
 
 	_, err := m.ListResources(context.Background(), driver.SearchInput{Query: "freetext"})
 	assertException(t, err, driver.ExValidation)
+}
+
+// TestSearchReadsMalformedFilterAsText checks that a filter without a usable
+// value is free text when the view includes tags, and an error when it does not.
+func TestSearchReadsMalformedFilterAsText(t *testing.T) {
+	ctx := context.Background()
+	m := newRegion(nil, east)
+
+	plain, err := m.CreateView(ctx, driver.CreateViewInput{Name: "plain"})
+	require.NoError(t, err)
+	tagged, err := m.CreateView(ctx, driver.CreateViewInput{Name: "tagged", IncludedProperties: []string{"tags"}})
+	require.NoError(t, err)
+
+	for _, q := range []string{"service:", "service:ec2,", "region:us-east-1,", "resourcetype.supports:cost", "application:"} {
+		_, err := m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
+		assertException(t, err, driver.ExValidation)
+
+		out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, Query: "billing-data " + q})
+		require.NoError(t, err, q)
+		assert.Contains(t, short(out.Resources), "bucket", "the rest of the query still applies")
+	}
+
+	out, err := m.Search(ctx, driver.SearchInput{ViewARN: tagged.ARN, Query: "service:"})
+	require.NoError(t, err)
+	assert.Empty(t, out.Resources)
 }
 
 func TestSearchRanksByKeywordsMatched(t *testing.T) {

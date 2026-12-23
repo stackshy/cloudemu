@@ -177,6 +177,11 @@ func (m *Mock) find(ctx context.Context, q *query, viewARN string) ([]hit, *sear
 		return nil, nil, validation("the query filters on tags, but the view does not include the tags property: %s", scope.viewARN)
 	}
 
+	// With tags in view, AWS reads a filter that is not valid as free text.
+	if q.malformed != nil && !scope.withTags {
+		return nil, nil, q.malformed
+	}
+
 	if m.inventory == nil {
 		return nil, scope, nil
 	}

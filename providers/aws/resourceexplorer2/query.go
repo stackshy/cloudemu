@@ -1,6 +1,7 @@
 package resourceexplorer2
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"unicode"
@@ -17,7 +18,9 @@ import (
 //	\*                 escaped special character
 //
 // Filters are joined with AND, keywords with OR. Matching ignores case. A term
-// that looks like a filter but has an unknown name is a keyword.
+// that looks like a filter but has an unknown name is a keyword. So is a filter
+// other than a tag filter that has no usable value, when Search runs through a
+// view that includes tags; everywhere else it is an error.
 //
 // tag.<key>:<value> is a CloudEmu extension that AWS does not have; the AWS
 // form is tag:<key>=<value>.
@@ -67,6 +70,9 @@ type query struct {
 	keywords []keyword
 	// usesTags is set when a filter needs the view to include tags.
 	usesTags bool
+	// malformed is the error of the first filter without a usable value. Such a
+	// filter is also in keywords, for the searches that read it as free text.
+	malformed error
 }
 
 // match reports whether d satisfies q, and how many keywords it matched.
@@ -248,6 +254,10 @@ func parseFilterString(s string) (*query, error) {
 		return nil, err
 	}
 
+	if q.malformed != nil {
+		return nil, q.malformed
+	}
+
 	if len(q.keywords) > 0 {
 		return nil, validation("FilterString supports only filters, not free-form text: %q", q.keywords[0].text)
 	}
@@ -264,7 +274,8 @@ func (q *query) addKeywords(t term, negate bool) {
 	}
 }
 
-// addFilter adds t to q when it is a filter.
+// addFilter adds t to q when it is a filter. Only a malformed tag filter is an
+// error at once: AWS may read any other one as free text.
 func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 	colon := slices.IndexFunc(t, func(c char) bool { return c.is(':') })
 	if colon < 0 {
@@ -282,8 +293,14 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 
 	for _, v := range value.split(',') {
 		m, err := build(name, v)
-		if err != nil {
+		if err != nil && isTagFilter(name) {
 			return true, err
+		}
+
+		if err != nil {
+			q.malformed = cmp.Or(q.malformed, err)
+
+			return false, nil
 		}
 
 		f.any = append(f.any, m)
@@ -297,6 +314,11 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 	}
 
 	return true, nil
+}
+
+// isTagFilter reports whether name is one of the filters AWS calls tag filters.
+func isTagFilter(name string) bool {
+	return name == filterTag || name == filterTagKey || name == filterTagValue
 }
 
 type buildFunc func(name string, value term) (matcher, error)
