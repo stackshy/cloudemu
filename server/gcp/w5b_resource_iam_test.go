@@ -45,7 +45,7 @@ func w5bCases() []w5bCase {
 		{
 			name: "spanner instance",
 			create: [][3]string{{http.MethodPost, sp,
-				`{"instanceId":"si1","instance":{"config":"regional-us-central1","displayName":"si1","nodeCount":1}}`}},
+				`{"instanceId":"si1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"si1-name","nodeCount":1}}`}},
 			resource: sp + "/si1",
 			missing:  sp + "/nope",
 			del:      [2]string{http.MethodDelete, sp + "/si1"},
@@ -54,7 +54,7 @@ func w5bCases() []w5bCase {
 			name: "spanner database",
 			create: [][3]string{
 				{http.MethodPost, sp,
-					`{"instanceId":"si2","instance":{"config":"regional-us-central1","displayName":"si2","nodeCount":1}}`},
+					`{"instanceId":"si2","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"si2-name","nodeCount":1}}`},
 				{http.MethodPost, sp + "/si2/databases", "{\"createStatement\":\"CREATE DATABASE `db1`\"}"},
 			},
 			resource: sp + "/si2/databases/db1",
