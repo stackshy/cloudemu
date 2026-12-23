@@ -54,7 +54,16 @@ type AzureAppGateway struct {
 	Collections   map[string][]AzureAppGatewayChild
 	OtherProps    map[string]any
 	ETag          string
+	// OperationalState is the read-only properties.operationalState: Running
+	// from creation, Stopped after a stop action, Running again after start.
+	OperationalState string
 }
+
+// Application Gateway operational states.
+const (
+	AppGatewayRunning = "Running"
+	AppGatewayStopped = "Stopped"
+)
 
 // AzureApplicationGateways is the Azure-only Application Gateway store, keyed by
 // (resourceGroup, name) to match ARM addressing. CreateOrUpdate is a full
@@ -77,4 +86,8 @@ type AzureApplicationGateways interface {
 	// ListAzureApplicationGateways returns the gateways in rg, or all when rg is
 	// empty (subscription-wide list), ordered by key.
 	ListAzureApplicationGateways(ctx context.Context, rg string) ([]AzureAppGateway, error)
+	// SetAzureApplicationGatewayOperationalState applies the stop or start
+	// action: state is AppGatewayStopped or AppGatewayRunning. NotFound when
+	// the gateway does not exist.
+	SetAzureApplicationGatewayOperationalState(ctx context.Context, rg, name, state string) (*AzureAppGateway, error)
 }
