@@ -34,7 +34,8 @@ type GCPAddressStore interface {
 	// GetGCPAddress returns the address, or NotFound.
 	GetGCPAddress(ctx context.Context, project, scope, name string) (*GCPAddress, error)
 	// ListGCPAddresses returns every address of a project in scope, or in every
-	// scope when scope is empty.
+	// scope when scope is empty. An empty project lists every project's, which
+	// Shared VPC needs to see the IPs service projects hold in a host subnet.
 	ListGCPAddresses(ctx context.Context, project, scope string) ([]GCPAddress, error)
 	// DeleteGCPAddress removes the address, or returns NotFound.
 	DeleteGCPAddress(ctx context.Context, project, scope, name string) error

@@ -31,6 +31,7 @@ type vpcSnapshot struct {
 	Endpoints      json.RawMessage `json:"endpoints,omitempty"`
 	Addresses      json.RawMessage `json:"addresses,omitempty"`
 	AddressIPSeq   uint32          `json:"addressIpSeq,omitempty"`
+	NetResources   json.RawMessage `json:"netResources,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -63,6 +64,7 @@ func (m *Mock) snapshotStores(snap *vpcSnapshot) error {
 		{&snap.RTAssocs, m.rtAssocs.Snapshot},
 		{&snap.Endpoints, m.endpoints.Snapshot},
 		{&snap.Addresses, m.addresses.Snapshot},
+		{&snap.NetResources, m.netResources.Snapshot},
 	}
 
 	snap.AddressIPSeq = m.addressIPSeq.Load()
@@ -116,6 +118,7 @@ func (m *Mock) restoreStores(snap *vpcSnapshot) error {
 		{snap.RTAssocs, m.rtAssocs.LoadSnapshot},
 		{snap.Endpoints, m.endpoints.LoadSnapshot},
 		{snap.Addresses, m.addresses.LoadSnapshot},
+		{snap.NetResources, m.netResources.LoadSnapshot},
 	}
 
 	m.addressIPSeq.Store(snap.AddressIPSeq)

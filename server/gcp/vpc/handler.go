@@ -55,7 +55,7 @@ const (
 	resourceRouters     = "routers"
 	resourceAddresses   = "addresses"
 	resourceRoutes      = "routes"
-	netNameTag          = "cloudemu:gcpNetName"
+	netNameTag          = netdriver.GCPNetworkNameTag
 	subnetNameTag       = "cloudemu:gcpSubnetName"
 	subnetNetworkTag    = "cloudemu:gcpSubnetNet"
 	autoSubnetTag       = "cloudemu:gcpAutoSubnet"
@@ -115,9 +115,11 @@ type Handler struct {
 	net       netdriver.Networking
 	reserver  ipalloc.Reserver
 	compute   instanceLister
-	routers   *routerStore
+	routers   bodyStore
 	addresses *addressStore
-	routes    *routeStore
+	routes    bodyStore
+	// netRes serves the GCP-only collections (netresources.go).
+	netRes netdriver.GCPNetResourceStore
 	// ops records the compute#operation names this handler mints so the compute
 	// handler's shared /operations route (which serves these polls) resolves a
 	// real operation and 404s a bogus one. Nil in a package-level server.
@@ -138,12 +140,15 @@ type Handler struct {
 // New returns a networks handler. compute is optional (may be nil): when
 // provided, deleteSubnetwork rejects deleting a subnet that still has instances.
 func New(n netdriver.Networking, compute instanceLister) *Handler {
+	netRes, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
+
 	return &Handler{
+		netRes:    netRes,
 		net:       n,
 		compute:   compute,
-		routers:   newRouterStore(),
+		routers:   newBodyStore(n, resourceRouters),
 		addresses: newAddressStore(n),
-		routes:    newRouteStore(),
+		routes:    newBodyStore(n, resourceRoutes),
 		iam:       resourceiam.New(),
 	}
 }
@@ -161,8 +166,12 @@ func (h *Handler) SetIPReserver(r ipalloc.Reserver) { h.reserver = r }
 // the compute handler's /operations poll route.
 func (h *Handler) SetOperationRegistry(reg *gcprest.OperationRegistry) { h.ops = reg }
 
-// Matches returns true for /compute/v1/.../networks|subnetworks|firewalls URLs.
-func (*Handler) Matches(r *http.Request) bool {
+// Matches returns true for the compute networking URLs.
+func (h *Handler) Matches(r *http.Request) bool {
+	if h.netRes != nil && isOrgPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -182,11 +191,16 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
-	return false
+	return h.netRes != nil && isNetCollection(rp.ResourceType)
 }
 
 // ServeHTTP routes the request based on resource type and method.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if h.netRes != nil && isOrgPath(r.URL.Path) {
+		h.serveOrg(w, r)
+		return
+	}
+
 	rp, ok := gcprest.ParsePath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed path")
@@ -209,7 +223,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case resourceRoutes:
 		h.routeRoutes(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		h.routeNetResources(w, r, rp)
 	}
 }
 
@@ -853,7 +867,7 @@ func (h *Handler) patchSubnetwork(w http.ResponseWriter, r *http.Request, rp gcp
 // fingerprint must be current (412 otherwise), the role valid for the purpose,
 // and any new secondary ranges free of overlap.
 func (h *Handler) checkSubnetPatch(w http.ResponseWriter, r *http.Request, s *netdriver.SubnetInfo, req *subnetworkRequest) bool {
-	if req.Fingerprint != "" && req.Fingerprint != subnetFingerprint(s) {
+	if req.Fingerprint != "" && !netdriver.GCPSameFingerprint(req.Fingerprint, subnetFingerprint(s)) {
 		gcprest.WriteError(w, http.StatusPreconditionFailed, "conditionNotMet", "Precondition Failed")
 		return false
 	}

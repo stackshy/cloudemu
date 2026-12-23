@@ -41,10 +41,19 @@ type effectiveFirewallsResponse struct {
 }
 
 // getEffectiveFirewalls serves networks.getEffectiveFirewalls: the classic
-// firewall rules whose network is this one, ordered by priority.
+// firewall rules whose network is this one, ordered by priority, and the
+// global network firewall policy associated with it.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) getEffectiveFirewalls(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	h.writeEffectiveFirewalls(w, r, rp, "")
+}
+
+// writeEffectiveFirewalls answers for the network named rp.ResourceName,
+// adding the network firewall policies of region when set.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) writeEffectiveFirewalls(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, region string) {
 	if _, err := findNetByName(r.Context(), h.net, rp.ResourceName); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -77,7 +86,45 @@ func (h *Handler) getEffectiveFirewalls(w http.ResponseWriter, r *http.Request, 
 		return out[i].Name < out[j].Name
 	})
 
-	gcprest.WriteJSON(w, http.StatusOK, effectiveFirewallsResponse{Firewalls: out})
+	policies, err := h.effectivePolicies(r, rp, region)
+	if err != nil {
+		writeNetError(w, err, false)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, effectiveFirewallsResponse{Firewalls: out, FirewallPolicies: policies})
+}
+
+// effectivePolicies returns the network firewall policies of the network with
+// references expanded.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) effectivePolicies(r *http.Request, rp gcprest.ResourcePath, region string) ([]json.RawMessage, error) {
+	if h.netRes == nil {
+		return nil, nil
+	}
+
+	path := "projects/" + rp.Project + "/global/networks/" + rp.ResourceName
+
+	policies, err := h.netRes.GCPEffectivePolicies(r.Context(), path, region)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range policies {
+		var obj map[string]any
+		if err = json.Unmarshal(policies[i], &obj); err != nil {
+			return nil, err
+		}
+
+		expandRefs(obj, "", hostOf(r)+gcprest.BasePrefix)
+
+		if policies[i], err = json.Marshal(obj); err != nil {
+			return nil, err
+		}
+	}
+
+	return policies, nil
 }
 
 type exchangedPeeringRoute struct {
@@ -243,10 +290,11 @@ func (h *Handler) switchToCustomMode(w http.ResponseWriter, r *http.Request, rp 
 
 // networkUser returns the project-relative path of the first resource that
 // still depends on the network and is not a subnetwork or firewall (those are
-// guarded by the provider): a stored route, a router, or a VPC_PEERING
-// address. It returns "" when none does.
+// guarded by the provider): a stored route, a router, a VPN gateway, packet
+// mirroring, firewall policy association or VPC_PEERING address. It returns ""
+// when none does.
 func (h *Handler) networkUser(ctx context.Context, project, netName string) string {
-	for _, raw := range h.routes.list(project) {
+	for _, raw := range h.routes.list(project, gcprest.ScopeGlobal) {
 		var b routeBody
 		if json.Unmarshal(raw, &b) == nil && lastSegment(b.Network) == netName {
 			return "projects/" + project + "/global/routes/" + rawName(raw)
@@ -257,12 +305,19 @@ func (h *Handler) networkUser(ctx context.Context, project, netName string) stri
 		return user
 	}
 
+	if h.netRes != nil {
+		path := "projects/" + project + "/global/networks/" + netName
+		if user := h.netRes.GCPNetworkUser(ctx, path); user != "" {
+			return user
+		}
+	}
+
 	return h.peeringAddressUser(ctx, project, netName)
 }
 
 // routerUser returns the path of the first router of the project on the network.
 func (h *Handler) routerUser(project, netName string) string {
-	for _, rt := range h.routers.listProject(project) {
+	for _, rt := range h.routers.list(project, "") {
 		var b struct {
 			Name    string `json:"name"`
 			Network string `json:"network"`

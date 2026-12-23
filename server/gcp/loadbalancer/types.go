@@ -125,6 +125,9 @@ type forwardingRuleRequest struct {
 	IPVersion         string            `json:"ipVersion,omitempty"`
 	NetworkTier       string            `json:"networkTier,omitempty"`
 	AllowGlobalAccess *bool             `json:"allowGlobalAccess,omitempty"`
+	// IsMirroringCollector marks an internal rule as a packet mirroring
+	// collector.
+	IsMirroringCollector *bool `json:"isMirroringCollector,omitempty"`
 }
 
 type forwardingRuleResponse struct {
@@ -154,6 +157,9 @@ type forwardingRuleResponse struct {
 	IPVersion         string            `json:"ipVersion,omitempty"`
 	NetworkTier       string            `json:"networkTier,omitempty"`
 	AllowGlobalAccess *bool             `json:"allowGlobalAccess,omitempty"`
+	// IsMirroringCollector marks an internal rule as a packet mirroring
+	// collector.
+	IsMirroringCollector *bool `json:"isMirroringCollector,omitempty"`
 }
 
 type forwardingRuleListResponse struct {

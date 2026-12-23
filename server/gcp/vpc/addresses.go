@@ -26,7 +26,7 @@ type addressStore struct {
 }
 
 func newAddressStore(n netdriver.Networking) *addressStore {
-	s, _ := n.(netdriver.GCPAddressStore)
+	s, _ := netdriver.NetworkingAs[netdriver.GCPAddressStore](n)
 
 	return &addressStore{store: s}
 }
