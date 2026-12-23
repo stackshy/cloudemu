@@ -135,7 +135,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	engine := cfg.Engine
 	if engine == "" {
-		engine = "redis"
+		engine = engineRedis
 	}
 
 	tier := cfg.NodeType
@@ -144,7 +144,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	}
 
 	version := cfg.EngineVersion
-	if version == "" && engine == "redis" {
+	if version == "" && engine == engineRedis {
 		version = defaultRedisVersion
 	}
 
@@ -159,7 +159,7 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 
 	var spec *driver.RedisSpec
 
-	if engine == "redis" {
+	if engine == engineRedis {
 		if spec, err = resolveSpec(cfg.Redis, nil, tier, version); err != nil {
 			return nil, err
 		}
@@ -296,7 +296,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	}
 
 	spec := cd.info.Redis
-	if cd.info.Engine == "redis" && (cfg.Redis != nil || spec == nil) {
+	if cd.info.Engine == engineRedis && (cfg.Redis != nil || spec == nil) {
 		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info)); err != nil {
 			return nil, err
 		}

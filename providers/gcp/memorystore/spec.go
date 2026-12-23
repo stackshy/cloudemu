@@ -14,7 +14,7 @@ const (
 	minReadReplicaMemoryGB = 5
 	maxReadReplicas        = 5
 	defaultReadReplicas    = 2
-	minReadReplicaVersion  = "REDIS_5_0"
+	minReadReplicaVersion  = redis50
 
 	readReplicasEnabled  = "READ_REPLICAS_ENABLED"
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
@@ -30,16 +30,16 @@ var redisConfigSince = map[string]string{
 	"notify-keyspace-events":   "",
 	"timeout":                  "",
 	"databases":                "",
-	"activedefrag":             "REDIS_4_0",
-	"lfu-decay-time":           "REDIS_4_0",
-	"lfu-log-factor":           "REDIS_4_0",
-	"stream-node-max-bytes":    "REDIS_5_0",
-	"stream-node-max-entries":  "REDIS_5_0",
-	"lazyfree-lazy-eviction":   "REDIS_7_0",
-	"lazyfree-lazy-expire":     "REDIS_7_0",
-	"lazyfree-lazy-user-del":   "REDIS_7_0",
-	"lazyfree-lazy-user-flush": "REDIS_7_0",
-	"maxmemory-clients":        "REDIS_7_0",
+	"activedefrag":             redis40,
+	"lfu-decay-time":           redis40,
+	"lfu-log-factor":           redis40,
+	"stream-node-max-bytes":    redis50,
+	"stream-node-max-entries":  redis50,
+	"lazyfree-lazy-eviction":   redis70,
+	"lazyfree-lazy-expire":     redis70,
+	"lazyfree-lazy-user-del":   redis70,
+	"lazyfree-lazy-user-flush": redis70,
+	"maxmemory-clients":        redis70,
 }
 
 func versionAtLeast(version, floor string) bool {

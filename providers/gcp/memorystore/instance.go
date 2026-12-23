@@ -21,7 +21,14 @@ const (
 	tierStandardHA = "STANDARD_HA"
 
 	// defaultRedisVersion is what a create without redisVersion gets.
-	defaultRedisVersion = "REDIS_7_0"
+	engineRedis = "redis"
+
+	redis40 = "REDIS_4_0"
+	redis50 = "REDIS_5_0"
+	redis70 = "REDIS_7_0"
+
+	// defaultRedisVersion is used when a create names none.
+	defaultRedisVersion = redis70
 	// legacyRedisVersion is what instances saved without a version ran.
 	legacyRedisVersion = "REDIS_6_X"
 
@@ -45,7 +52,7 @@ var _ driver.RedisInstanceOps = (*Mock)(nil)
 // redisVersions lists the supported versions from oldest to newest.
 //
 //nolint:gochecknoglobals // immutable lookup table
-var redisVersions = []string{"REDIS_3_2", "REDIS_4_0", "REDIS_5_0", legacyRedisVersion, defaultRedisVersion, "REDIS_7_2"}
+var redisVersions = []string{"REDIS_3_2", redis40, redis50, legacyRedisVersion, defaultRedisVersion, "REDIS_7_2"}
 
 // objectStore is the slice of Cloud Storage that export and import use.
 type objectStore interface {
@@ -72,7 +79,7 @@ func validateInstance(tier, version, engine string) error {
 		return err
 	}
 
-	if engine == "redis" && !slices.Contains(redisVersions, version) {
+	if engine == engineRedis && !slices.Contains(redisVersions, version) {
 		return errors.Newf(errors.InvalidArgument, "unsupported redis version %q", version)
 	}
 
@@ -340,7 +347,7 @@ func (m *Mock) ImportCache(ctx context.Context, name, uri string) (*driver.Cache
 	}
 
 	// Report a missing or busy instance before reading the file.
-	if _, _, err := m.dumpItems(name); err != nil {
+	if _, _, err = m.dumpItems(name); err != nil {
 		return nil, err
 	}
 
