@@ -9,6 +9,12 @@ import (
 )
 
 const (
+	fieldParentName = "parentName"
+
+	selectChildren    = "childrenOfGroup"
+	selectAncestors   = "ancestorsOfGroup"
+	selectDescendants = "descendantsOfGroup"
+
 	maxGoal          = 0.9999
 	day              = 24 * time.Hour
 	maxRollingPeriod = 30 * day
@@ -23,47 +29,133 @@ func (m *Mock) prepareGroupLocked(parent string, doc map[string]any) error {
 		return invalidField("group.filter", "a filter is required.")
 	}
 
-	p := str(doc, "parentName")
-	if p == "" {
+	return m.checkGroupParentLocked(parent, str(doc, fieldName), str(doc, fieldParentName))
+}
+
+// checkGroupParentLocked requires the parent to exist in the project and not to
+// be the group itself or one of its descendants.
+func (m *Mock) checkGroupParentLocked(project, name, parentName string) error {
+	if parentName == "" {
 		return nil
 	}
 
-	r, ok := m.lookupLocked(driver.GCPGroups, p)
-	if !ok || r.Parent != parent {
-		return notFound("Group", p)
+	if r, ok := m.lookupLocked(driver.GCPGroups, parentName); !ok || r.Parent != project {
+		return notFound("Group", parentName)
 	}
 
-	if p == str(doc, fieldName) {
-		return invalidField("group.parent_name", "a group cannot be its own parent.")
+	if name != "" && (parentName == name || slices.Contains(m.ancestorsLocked(parentName), name)) {
+		return invalidField("group.parent_name", "a group cannot be its own ancestor.")
 	}
 
 	return nil
 }
 
+// ancestorsLocked walks a group's parents, nearest first. The visited set ends
+// the walk on a cycle restored from an older snapshot.
+func (m *Mock) ancestorsLocked(name string) []string {
+	var out []string
+
+	visited := map[string]bool{name: true}
+
+	for {
+		r, ok := m.lookupLocked(driver.GCPGroups, name)
+		if !ok {
+			return out
+		}
+
+		name = str(r.Doc, fieldParentName)
+		if name == "" || visited[name] {
+			return out
+		}
+
+		visited[name] = true
+
+		out = append(out, name)
+	}
+}
+
+// childrenLocked indexes the groups by parent name.
+func (m *Mock) childrenLocked() map[string][]string {
+	out := map[string][]string{}
+
+	for n, r := range m.resources.All() {
+		if p := str(r.Doc, fieldParentName); r.Kind == driver.GCPGroups && p != "" {
+			out[p] = append(out[p], n)
+		}
+	}
+
+	return out
+}
+
+// descendantsLocked returns every group below name.
+func (m *Mock) descendantsLocked(name string) []string {
+	children := m.childrenLocked()
+	visited := map[string]bool{name: true}
+
+	var out []string
+
+	for queue := []string{name}; len(queue) > 0; queue = queue[1:] {
+		for _, c := range children[queue[0]] {
+			if !visited[c] {
+				visited[c] = true
+
+				out = append(out, c)
+				queue = append(queue, c)
+			}
+		}
+	}
+
+	return out
+}
+
 // deleteChildGroupsLocked removes a group's descendants when recursive, and
 // refuses the delete otherwise.
 func (m *Mock) deleteChildGroupsLocked(name string, recursive bool) error {
-	var children []string
-
-	for n, r := range m.resources.All() {
-		if r.Kind == driver.GCPGroups && str(r.Doc, "parentName") == name {
-			children = append(children, n)
-		}
-	}
-
-	if len(children) > 0 && !recursive {
+	below := m.descendantsLocked(name)
+	if len(below) > 0 && !recursive {
 		return cerrors.Newf(cerrors.FailedPrecondition, "Group %s has child groups and cannot be deleted.", name)
 	}
 
-	for _, c := range children {
-		if err := m.deleteChildGroupsLocked(c, recursive); err != nil {
-			return err
-		}
-
+	for _, c := range below {
 		m.resources.Delete(c)
 	}
 
 	return nil
+}
+
+// listGroupsLocked applies the childrenOfGroup, ancestorsOfGroup and
+// descendantsOfGroup selectors of groups.list.
+func (m *Mock) listGroupsLocked(parent string, clauses []clause) ([]map[string]any, []clause, error) {
+	docs := m.listLocked(driver.GCPGroups, parent)
+
+	var rest []clause
+
+	for _, c := range clauses {
+		var keep []string
+
+		of := c.values[0]
+
+		switch c.key {
+		case selectChildren:
+			keep = m.childrenLocked()[of]
+		case selectAncestors:
+			keep = m.ancestorsLocked(of)
+		case selectDescendants:
+			keep = m.descendantsLocked(of)
+		default:
+			rest = append(rest, c)
+
+			continue
+		}
+
+		if _, ok := m.lookupLocked(driver.GCPGroups, of); !ok {
+			return nil, nil, notFound("Group", of)
+		}
+
+		docs = slices.DeleteFunc(docs, func(d map[string]any) bool { return !slices.Contains(keep, str(d, fieldName)) })
+	}
+
+	return docs, rest, nil
 }
 
 func prepareService(doc map[string]any) error {

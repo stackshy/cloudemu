@@ -209,6 +209,8 @@ func (m *Mock) dropSeries(project, mtype string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	delete(m.latest, key)
+
 	data := m.metrics[key]
 	kept := data[:0:0]
 

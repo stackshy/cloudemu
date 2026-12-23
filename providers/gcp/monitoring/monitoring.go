@@ -72,8 +72,11 @@ type Mock struct {
 	channels *memstore.Store[*driver.NotificationChannelInfo]
 	// gcpMu makes each Cloud Monitoring resource or time series change atomic.
 	// It is never held while notifications are delivered.
-	gcpMu            sync.Mutex
-	resources        *memstore.Store[*resource]
+	gcpMu     sync.Mutex
+	resources *memstore.Store[*resource]
+	// latest holds, per metric, each series' newest timestamp. A missing entry
+	// is rebuilt from metrics on the next write. Guarded by mu.
+	latest           map[metricKey]map[string]time.Time
 	history          []driver.AlarmHistoryEntry
 	opts             *config.Options
 	webhookDeliverer WebhookDeliverer
@@ -87,6 +90,7 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		metrics:          make(map[metricKey][]driver.MetricDatum),
+		latest:           make(map[metricKey]map[string]time.Time),
 		alarms:           memstore.New[*alarmData](),
 		channels:         memstore.New[*driver.NotificationChannelInfo](),
 		resources:        memstore.New[*resource](),
@@ -108,6 +112,7 @@ func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error
 			MetricName: data[i].MetricName,
 		}
 		m.metrics[key] = append(m.metrics[key], data[i])
+		delete(m.latest, key)
 	}
 	m.mu.Unlock()
 
@@ -289,8 +294,22 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
+	fire, err := m.putAlarm(cfg)
+	if err != nil {
+		return err
+	}
+
+	m.deliver([]*incidentFire{fire})
+
+	return nil
+}
+
+// putAlarm stores and evaluates an alert policy, leaving delivery to the caller.
+//
+//nolint:gocritic // hugeParam: takes CreateAlarm's config unchanged.
+func (m *Mock) putAlarm(cfg driver.AlarmConfig) (*incidentFire, error) {
 	if cfg.Name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "alert policy name is required")
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "alert policy name is required")
 	}
 
 	dims := make(map[string]string, len(cfg.Dimensions))
@@ -330,9 +349,7 @@ func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
 	fire := m.evaluateLocked(alarm, now)
 	m.alarmMu.Unlock()
 
-	m.deliver([]*incidentFire{fire})
-
-	return nil
+	return fire, nil
 }
 
 // DeleteAlarm deletes the alert policy with the given name.

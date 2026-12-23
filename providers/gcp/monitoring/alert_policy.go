@@ -40,8 +40,8 @@ func conditionKinds() []string {
 
 // createPolicyAlarm registers the backing alarm that carries the policy's
 // notification channels and incident state.
-func (m *Mock) createPolicyAlarm(ctx context.Context, id string, doc map[string]any) error {
-	return m.CreateAlarm(ctx, driver.AlarmConfig{
+func (m *Mock) createPolicyAlarm(_ context.Context, id string, doc map[string]any) (*incidentFire, error) {
+	return m.putAlarm(driver.AlarmConfig{
 		Name:               id,
 		Namespace:          "gcp",
 		MetricName:         policyMetric,
@@ -182,8 +182,8 @@ func checkThreshold(field string, c map[string]any) error {
 	}
 
 	d, err := parseDuration(str(c, "duration"))
-	if err != nil || d%time.Minute != 0 {
-		return invalidField(field+".duration", "must be a multiple of 60 seconds.")
+	if str(c, "duration") == "" || err != nil || d%time.Minute != 0 {
+		return invalidField(field+".duration", "is required and must be a multiple of 60 seconds.")
 	}
 
 	return nil

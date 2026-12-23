@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
@@ -71,36 +70,9 @@ func (m *Mock) seriesOf(mtype string, d *driver.MetricDatum) seriesID {
 		metricKind: kindGauge, valueType: typeDouble,
 	}
 
-	splitDimensions(&s, d.Dimensions)
+	m.splitDimensions(&s, d.Dimensions)
 
 	return s
-}
-
-// splitDimensions sorts a datum's dimensions into resource and metric labels.
-// A datum with an instance_id belongs to a gce_instance.
-func splitDimensions(s *seriesID, dims map[string]string) {
-	_, isVM := dims[labelInstance]
-	if isVM {
-		s.resourceType = resourceGCE
-	}
-
-	for k, v := range dims {
-		switch {
-		case k == labelProject:
-		case isVM && k == labelInstance:
-			// The compute backend keys instances by path. The API reports the
-			// numeric instance id.
-			if strings.Contains(v, "/instances/") {
-				v = idgen.GCPNumericID(v)
-			}
-
-			s.resourceLabels[k] = v
-		case isVM && k == labelZone:
-			s.resourceLabels[k] = v
-		default:
-			s.metricLabels[k] = v
-		}
-	}
 }
 
 // GCPListTimeSeries returns the series matching the query, newest point first.
@@ -116,10 +88,7 @@ func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery
 	}
 
 	// Alignment windows reach one period before the interval.
-	from := start
-	if q.Aggregation != nil && q.Aggregation.AlignmentPeriod > 0 {
-		from = start.Add(-q.Aggregation.AlignmentPeriod)
-	}
+	from := firstPoint(q.Aggregation, start)
 
 	groups, types := m.collectSeries(q, clauses, from)
 	if types > 1 {
@@ -135,6 +104,19 @@ func (m *Mock) GCPListTimeSeries(_ context.Context, q *driver.GCPTimeSeriesQuery
 	}
 
 	return aggregate(out, q, start)
+}
+
+// firstPoint is the earliest timestamp a query reads. Alignment windows reach
+// one period before the interval, and a delta needs the point before that.
+func firstPoint(agg *driver.GCPAggregation, start time.Time) time.Time {
+	switch {
+	case agg == nil:
+		return start
+	case agg.PerSeriesAligner == alignPrefix+fnDelta || agg.PerSeriesAligner == alignPrefix+fnRate:
+		return time.Time{}
+	default:
+		return start.Add(-agg.AlignmentPeriod)
+	}
 }
 
 // collectSeries groups the matching points by series and counts the metric

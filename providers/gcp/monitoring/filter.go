@@ -1,6 +1,7 @@
 package monitoring
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 
@@ -21,6 +22,9 @@ const (
 	fnEndsWith     = "ends_with"
 	fnHasSubstring = "has_substring"
 	fnOneOf        = "one_of"
+	fnRegex        = "monitoring.regex.full_match"
+
+	maxOneOf = 100
 )
 
 // clause is one "key op value" term of a Cloud Monitoring filter. fn names the
@@ -30,12 +34,15 @@ type clause struct {
 	op     string
 	fn     string
 	values []string
+	re     *regexp.Regexp
 }
 
-func (c clause) matches(v string) bool {
+func (c *clause) matches(v string) bool {
 	var hit bool
 
 	switch {
+	case c.re != nil:
+		hit = c.re.MatchString(v)
 	case c.fn == fnStartsWith:
 		hit = strings.HasPrefix(v, c.values[0])
 	case c.fn == fnEndsWith:
@@ -115,9 +122,36 @@ func parseClause(toks []token, i int) (c clause, next int, ok bool) {
 	}
 
 	c.fn = v.text
+
 	c.values, next, ok = parseArgs(toks, i+1)
+	if !ok || c.op == opHas {
+		return c, 0, false
+	}
+
+	c.re, ok = compileCall(c.fn, c.values)
 
 	return c, next, ok
+}
+
+// compileCall checks a value function and its arguments, and compiles the
+// pattern of a regex match.
+func compileCall(fn string, args []string) (*regexp.Regexp, bool) {
+	switch fn {
+	case fnOneOf:
+		return nil, len(args) <= maxOneOf
+	case fnStartsWith, fnEndsWith, fnHasSubstring:
+		return nil, len(args) == 1
+	case fnRegex:
+		if len(args) != 1 {
+			return nil, false
+		}
+
+		re, err := regexp.Compile("^(?:" + args[0] + ")$")
+
+		return re, err == nil
+	default:
+		return nil, false
+	}
 }
 
 // parseArgs reads a value function's arguments up to the closing parenthesis.
@@ -171,7 +205,7 @@ func lexFilter(s string) ([]token, bool) {
 // lexToken reads the token at the start of s. A zero length is a lex error.
 func lexToken(s string) (t token, n int) {
 	switch {
-	case s[0] == '"':
+	case s[0] == '"' || s[0] == '\'':
 		v, size, ok := lexString(s)
 		if !ok {
 			return token{}, 0
@@ -183,7 +217,7 @@ func lexToken(s string) (t token, n int) {
 	case strings.IndexByte("=:(),", s[0]) >= 0:
 		return token{text: s[:1]}, 1
 	default:
-		n = strings.IndexAny(s, " \t\n\"=:!(),")
+		n = strings.IndexAny(s, " \t\n\"'=:!(),")
 		if n < 0 {
 			n = len(s)
 		}
@@ -193,18 +227,19 @@ func lexToken(s string) (t token, n int) {
 }
 
 // lexString reads a quoted string at the start of s and returns its value and
-// the bytes consumed.
+// the bytes consumed. A backslash escapes the quote or itself and is otherwise
+// kept, as regex patterns need it.
 func lexString(s string) (val string, n int, ok bool) {
+	quote := s[0]
+
 	var b strings.Builder
 
 	for i := 1; i < len(s); i++ {
-		switch s[i] {
-		case '\\':
-			if i+1 < len(s) {
-				i++
-				b.WriteByte(s[i])
-			}
-		case '"':
+		switch {
+		case s[i] == '\\' && i+1 < len(s) && (s[i+1] == quote || s[i+1] == '\\'):
+			i++
+			b.WriteByte(s[i])
+		case s[i] == quote:
 			return b.String(), i + 1, true
 		default:
 			b.WriteByte(s[i])

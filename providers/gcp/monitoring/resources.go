@@ -50,30 +50,47 @@ type resource struct {
 
 // GCPCreate validates doc, assigns its name and stores it.
 func (m *Mock) GCPCreate(ctx context.Context, kind, parent, id string, doc map[string]any) (map[string]any, error) {
-	doc = cloneDoc(doc)
+	out, fire, err := m.createUnderLock(ctx, kind, parent, id, cloneDoc(doc))
 
+	// A new policy may fire at once. Deliver after gcpMu is released.
+	m.deliver([]*incidentFire{fire})
+
+	return out, err
+}
+
+func (m *Mock) createUnderLock(
+	ctx context.Context, kind, parent, id string, doc map[string]any,
+) (map[string]any, *incidentFire, error) {
 	m.gcpMu.Lock()
 	defer m.gcpMu.Unlock()
 
+	var (
+		out  map[string]any
+		fire *incidentFire
+		err  error
+	)
+
 	switch kind {
 	case driver.GCPNotificationChannels:
-		return m.createChannelLocked(parent, doc)
+		out, err = m.createChannelLocked(parent, doc)
 	case driver.GCPMetricDescriptors:
-		return m.createDescriptorLocked(parent, doc)
+		out, err = m.createDescriptorLocked(parent, doc)
 	default:
-		return m.createResourceLocked(ctx, kind, parent, id, doc)
+		out, fire, err = m.createResourceLocked(ctx, kind, parent, id, doc)
 	}
+
+	return out, fire, err
 }
 
 func (m *Mock) createResourceLocked(
 	ctx context.Context, kind, parent, id string, doc map[string]any,
-) (map[string]any, error) {
+) (map[string]any, *incidentFire, error) {
 	if kind == driver.GCPServiceObjectives && !m.resources.Has(parent) {
-		return nil, notFound("Service", parent)
+		return nil, nil, notFound("Service", parent)
 	}
 
 	if err := m.prepareLocked(kind, parent, doc); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	newID, seq := nextID()
@@ -83,21 +100,24 @@ func (m *Mock) createResourceLocked(
 
 	name := parent + "/" + kind + "/" + id
 	if m.resources.Has(name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource %s already exists.", name)
+		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "Resource %s already exists.", name)
 	}
 
 	doc[fieldName] = name
 	m.stampLocked(kind, parent, doc)
 
+	var fire *incidentFire
+
 	if kind == driver.GCPAlertPolicies {
-		if err := m.createPolicyAlarm(ctx, id, doc); err != nil {
-			return nil, err
+		var err error
+		if fire, err = m.createPolicyAlarm(ctx, id, doc); err != nil {
+			return nil, nil, err
 		}
 	}
 
 	m.resources.Set(name, &resource{Kind: kind, Parent: parent, Seq: seq, Doc: doc})
 
-	return cloneDoc(doc), nil
+	return cloneDoc(doc), fire, nil
 }
 
 // assignedID is the server-chosen id. Uptime check ids lead with the display
@@ -151,6 +171,10 @@ func (m *Mock) GCPList(_ context.Context, kind, parent, filter string) ([]map[st
 		docs = m.listChannelsLocked(parent)
 	case driver.GCPMetricDescriptors:
 		return m.listDescriptorsLocked(parent, clauses)
+	case driver.GCPGroups:
+		if docs, clauses, err = m.listGroupsLocked(parent, clauses); err != nil {
+			return nil, err
+		}
 	default:
 		docs = m.listLocked(kind, parent)
 	}

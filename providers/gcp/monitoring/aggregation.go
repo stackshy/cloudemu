@@ -65,7 +65,9 @@ func aggregate(series []driver.GCPTimeSeries, q *driver.GCPTimeSeriesQuery, star
 		}
 
 		if red != "" {
-			series = reduceSeries(series, red, agg.GroupByFields)
+			if series, err = reduceSeries(series, red, agg.GroupByFields); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -115,21 +117,35 @@ func checkPerSeries(agg *driver.GCPAggregation) (string, error) {
 	return aligner, nil
 }
 
-func checkAligner(al string, s *driver.GCPTimeSeries) error {
-	numeric := s.ValueType == typeDouble || s.ValueType == typeInt64
-	ok := true
+// alignerRule is the metric kinds and value types an aligner accepts.
+type alignerRule struct {
+	kinds []string
+	types []string
+}
 
-	switch al {
-	case fnDelta, fnRate:
-		ok = numeric && s.MetricKind != kindGauge
-	case fnTrue, fnFalse, fnFraction:
-		ok = s.ValueType == typeBool
-	case fnCount, fnOlder:
-	default:
-		ok = numeric
+func alignerRules() map[string]alignerRule {
+	gauge := []string{kindGauge}
+	gaugeDelta := []string{kindGauge, kindDelta}
+	counters := []string{kindDelta, kindCumulative}
+	numeric := []string{typeDouble, typeInt64}
+	boolean := []string{typeBool}
+	dist := []string{typeDistribution}
+	summable := []string{typeDouble, typeInt64, typeDistribution}
+
+	return map[string]alignerRule{
+		fnDelta: {counters, summable}, fnRate: {counters, numeric},
+		fnMin: {gaugeDelta, numeric}, fnMax: {gaugeDelta, numeric}, fnMean: {gaugeDelta, numeric},
+		fnStddev: {gaugeDelta, numeric}, fnSum: {gaugeDelta, summable},
+		fnCount: {gaugeDelta, []string{typeDouble, typeInt64, typeBool}},
+		fnTrue:  {gauge, boolean}, fnFalse: {gauge, boolean}, fnFraction: {gauge, boolean},
+		fnOlder: {gauge, []string{typeDouble, typeInt64, typeBool, typeString, typeDistribution}},
+		fnP99:   {gaugeDelta, dist}, fnP95: {gaugeDelta, dist}, fnP50: {gaugeDelta, dist}, fnP05: {gaugeDelta, dist},
 	}
+}
 
-	if ok {
+func checkAligner(al string, s *driver.GCPTimeSeries) error {
+	rule := alignerRules()[al]
+	if slices.Contains(rule.kinds, s.MetricKind) && slices.Contains(rule.types, s.ValueType) {
 		return nil
 	}
 
@@ -151,27 +167,8 @@ func alignSeries(
 			return nil, err
 		}
 
-		buckets := map[int64][]driver.GCPPoint{}
-
-		for _, p := range s.Points {
-			k := int64(end.Sub(p.EndTime) / period)
-			if t := end.Add(-time.Duration(k) * period); !t.Before(start) {
-				buckets[k] = append(buckets[k], p)
-			}
-		}
-
-		s.ValueType = alignedType(al, s.ValueType)
-		s.Points = nil
-
-		if al == fnRate || al == fnDelta {
-			s.MetricKind = map[string]string{fnRate: kindGauge, fnDelta: kindDelta}[al]
-		} else if al != fnOlder {
-			s.MetricKind = kindGauge
-		}
-
-		for _, k := range slices.Sorted(maps.Keys(buckets)) {
-			t := end.Add(-time.Duration(k) * period)
-			s.Points = append(s.Points, alignedPoint(al, buckets[k], s.ValueType, s.MetricKind, t, period))
+		if err := alignOne(&s, al, period, start, end); err != nil {
+			return nil, err
 		}
 
 		if len(s.Points) > 0 {
@@ -180,6 +177,87 @@ func alignSeries(
 	}
 
 	return out, nil
+}
+
+// alignOne replaces a series' points with one per window in the interval.
+func alignOne(s *driver.GCPTimeSeries, al string, period time.Duration, start, end time.Time) error {
+	points := s.Points
+	if (al == fnDelta || al == fnRate) && s.MetricKind == kindCumulative {
+		points = increments(points)
+	}
+
+	buckets := map[int64][]driver.GCPPoint{}
+
+	for _, p := range points {
+		k := int64(end.Sub(p.EndTime) / period)
+		if t := end.Add(-time.Duration(k) * period); !t.Before(start) {
+			buckets[k] = append(buckets[k], p)
+		}
+	}
+
+	s.MetricKind, s.ValueType, s.Points = alignedKind(al, s.MetricKind), alignedType(al, s.ValueType), nil
+
+	for _, k := range slices.Sorted(maps.Keys(buckets)) {
+		t := end.Add(-time.Duration(k) * period)
+
+		p, err := alignedPoint(al, buckets[k], s.ValueType, period)
+		if err != nil {
+			return err
+		}
+
+		p.StartTime, p.EndTime = t, t
+		if s.MetricKind == kindDelta {
+			p.StartTime = t.Add(-period)
+		}
+
+		s.Points = append(s.Points, p)
+	}
+
+	return nil
+}
+
+// increments turns cumulative points, newest first, into the growth since the
+// point before each. The oldest point has no predecessor and is only the
+// baseline. A new start time or a falling value is a counter reset, after which
+// the whole value is new.
+func increments(points []driver.GCPPoint) []driver.GCPPoint {
+	var out []driver.GCPPoint
+
+	for i := 0; i+1 < len(points); i++ {
+		cur, prev := points[i], points[i+1]
+		if cur.StartTime.Equal(prev.StartTime) {
+			cur.Value = valueSince(cur.Value, prev.Value)
+		}
+
+		out = append(out, cur)
+	}
+
+	return out
+}
+
+// valueSince is cur minus prev, or cur when the counter was reset.
+func valueSince(cur, prev driver.GCPValue) driver.GCPValue {
+	switch {
+	case cur.Distribution != nil:
+		return driver.GCPValue{Distribution: distributionSince(cur.Distribution, prev.Distribution)}
+	case numberOf(&cur) < numberOf(&prev):
+		return cur
+	case cur.Int64 != nil:
+		return typedNumber(numberOf(&cur)-numberOf(&prev), typeInt64)
+	default:
+		return typedNumber(numberOf(&cur)-numberOf(&prev), typeDouble)
+	}
+}
+
+func alignedKind(al, in string) string {
+	switch {
+	case al == fnDelta, al == fnSum && in == kindDelta:
+		return kindDelta
+	case al == fnOlder:
+		return in
+	default:
+		return kindGauge
+	}
 }
 
 func alignedType(fn, in string) string {
@@ -194,49 +272,46 @@ func alignedType(fn, in string) string {
 }
 
 // alignedPoint combines one window's points, which are newest first.
-func alignedPoint(fn string, pts []driver.GCPPoint, valueType, kind string, t time.Time, period time.Duration) driver.GCPPoint {
-	out := driver.GCPPoint{StartTime: t, EndTime: t}
-	if kind == kindDelta {
-		out.StartTime = t.Add(-period)
-	}
-
+func alignedPoint(fn string, pts []driver.GCPPoint, valueType string, period time.Duration) (driver.GCPPoint, error) {
 	if fn == fnOlder {
-		out.Value = pts[0].Value
-
-		return out
+		return driver.GCPPoint{Value: pts[0].Value}, nil
 	}
 
-	values := make([]float64, len(pts))
+	values := make([]driver.GCPValue, len(pts))
 	for i := range pts {
-		values[i] = numberOf(&pts[i].Value)
+		values[i] = pts[i].Value
 	}
-
-	var v float64
 
 	switch fn {
-	case fnDelta, fnRate:
-		v = increase(pts, values)
-		if fn == fnRate {
-			v /= period.Seconds()
-		}
-	default:
-		v = combine(fn, values)
+	case fnDelta:
+		fn = fnSum
+	case fnRate:
+		v := typedNumber(sumValues(numbersOf(values))/period.Seconds(), valueType)
+
+		return driver.GCPPoint{Value: v}, nil
 	}
 
-	out.Value = typedNumber(v, valueType)
+	v, err := combineValues(fn, values, valueType)
+
+	return driver.GCPPoint{Value: v}, err
+}
+
+func numbersOf(values []driver.GCPValue) []float64 {
+	out := make([]float64, len(values))
+	for i := range values {
+		out[i] = numberOf(&values[i])
+	}
 
 	return out
 }
 
-// increase is the growth over a window. Cumulative points share a start time and
-// grow, so the newest minus the oldest. Delta points add up.
-func increase(pts []driver.GCPPoint, values []float64) float64 {
-	last := len(pts) - 1
-	if len(pts) > 1 && pts[0].StartTime.Equal(pts[last].StartTime) {
-		return values[0] - values[last]
+// combineValues applies an aligner or reducer to numbers or distributions.
+func combineValues(fn string, values []driver.GCPValue, valueType string) (driver.GCPValue, error) {
+	if values[0].Distribution != nil {
+		return combineDistributions(fn, values)
 	}
 
-	return sumValues(values)
+	return typedNumber(combine(fn, numbersOf(values)), valueType), nil
 }
 
 func combine(fn string, values []float64) float64 {
@@ -261,7 +336,9 @@ func combine(fn string, values []float64) float64 {
 
 		return math.Sqrt(sq / n)
 	case fnP99, fnP95, fnP50, fnP05:
-		return percentile(values, map[string]float64{fnP99: 0.99, fnP95: 0.95, fnP50: 0.5, fnP05: 0.05}[fn])
+		rank, _ := percentileRank(fn)
+
+		return percentile(values, rank)
 	default:
 		return sumValues(values) / n
 	}
@@ -305,9 +382,9 @@ func typedNumber(v float64, valueType string) driver.GCPValue {
 }
 
 // reduceSeries combines aligned series that share the group-by values.
-func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) []driver.GCPTimeSeries {
+func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) ([]driver.GCPTimeSeries, error) {
 	groups := map[string]*driver.GCPTimeSeries{}
-	values := map[string]map[time.Time][]float64{}
+	values := map[string]map[time.Time][]driver.GCPValue{}
 
 	for i := range series {
 		g := groupOf(&series[i], fn, groupBy)
@@ -317,11 +394,11 @@ func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) []
 		}).key()
 
 		if groups[id] == nil {
-			groups[id], values[id] = g, map[time.Time][]float64{}
+			groups[id], values[id] = g, map[time.Time][]driver.GCPValue{}
 		}
 
 		for _, p := range series[i].Points {
-			values[id][p.EndTime] = append(values[id][p.EndTime], numberOf(&p.Value))
+			values[id][p.EndTime] = append(values[id][p.EndTime], p.Value)
 		}
 	}
 
@@ -332,15 +409,18 @@ func reduceSeries(series []driver.GCPTimeSeries, fn string, groupBy []string) []
 		times := slices.SortedFunc(maps.Keys(values[id]), func(a, b time.Time) int { return b.Compare(a) })
 
 		for _, t := range times {
-			g.Points = append(g.Points, driver.GCPPoint{
-				StartTime: t, EndTime: t, Value: typedNumber(combine(fn, values[id][t]), g.ValueType),
-			})
+			v, err := combineValues(fn, values[id][t], g.ValueType)
+			if err != nil {
+				return nil, err
+			}
+
+			g.Points = append(g.Points, driver.GCPPoint{StartTime: t, EndTime: t, Value: v})
 		}
 
 		out = append(out, *g)
 	}
 
-	return out
+	return out, nil
 }
 
 // groupOf is the reduced series s falls into, keeping only the grouped labels.

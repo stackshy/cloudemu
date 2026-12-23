@@ -110,6 +110,25 @@ func respond(w http.ResponseWriter) func(map[string]any, error) {
 	}
 }
 
+// listFilter is the list filter, plus the hierarchy selectors of groups.list
+// written as filter terms.
+func listFilter(r *http.Request, kind string) string {
+	q := r.URL.Query()
+	filter := q.Get("filter")
+
+	if kind != mondriver.GCPGroups {
+		return filter
+	}
+
+	for _, p := range []string{"childrenOfGroup", "ancestorsOfGroup", "descendantsOfGroup"} {
+		if v := q.Get(p); v != "" {
+			filter = strings.TrimSpace(filter + " " + p + "=" + strconv.Quote(v))
+		}
+	}
+
+	return filter
+}
+
 // pageOf cuts the requested page out of items. A zero pageSize returns all.
 func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T, next string, ok bool) {
 	q := r.URL.Query()
@@ -139,7 +158,7 @@ func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page []T,
 }
 
 func listResources(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMonitoring, rt route) {
-	items, err := gcp.GCPList(r.Context(), rt.kind, rt.parent, r.URL.Query().Get("filter"))
+	items, err := gcp.GCPList(r.Context(), rt.kind, rt.parent, listFilter(r, rt.kind))
 	if err != nil {
 		writeErr(w, err)
 		return

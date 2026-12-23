@@ -123,6 +123,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	for _, e := range snap.Metrics {
 		m.metrics[e.Key] = e.Data
+		delete(m.latest, e.Key)
 	}
 
 	if len(snap.History) > 0 {

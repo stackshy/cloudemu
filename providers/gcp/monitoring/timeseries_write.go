@@ -74,6 +74,10 @@ func (m *Mock) writeSeriesLocked(project string, s *driver.GCPTimeSeries, seen m
 		return err
 	}
 
+	if p := s.ResourceLabels[labelProject]; p != "" && p != project {
+		return invalidField("resource.labels.project_id", "%q does not match the project %q of the request.", p, project)
+	}
+
 	point := s.Points[0]
 	name := descriptorName(project, s.MetricType)
 
@@ -261,16 +265,9 @@ func (m *Mock) appendPoint(id, mtype string, d *driver.MetricDatum) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	var latest time.Time
+	index := m.latestLocked(key, mtype)
 
-	for i := range m.metrics[key] {
-		old := &m.metrics[key][i]
-		if sid := m.seriesOf(mtype, old); old.Timestamp.After(latest) && sid.key() == id {
-			latest = old.Timestamp
-		}
-	}
-
-	if !latest.IsZero() {
+	if latest, ok := index[id]; ok {
 		if !d.Timestamp.After(latest) {
 			return cerrors.Newf(cerrors.InvalidArgument, "Points must be written in order. One or more of the points "+
 				"specified had an older end time than the most recent point")
@@ -283,8 +280,31 @@ func (m *Mock) appendPoint(id, mtype string, d *driver.MetricDatum) error {
 	}
 
 	m.metrics[key] = append(m.metrics[key], *d)
+	index[id] = d.Timestamp
 
 	return nil
+}
+
+// latestLocked returns the newest timestamp of each series of a metric.
+func (m *Mock) latestLocked(key metricKey, mtype string) map[string]time.Time {
+	if index, ok := m.latest[key]; ok {
+		return index
+	}
+
+	index := map[string]time.Time{}
+
+	for i := range m.metrics[key] {
+		d := &m.metrics[key][i]
+		s := m.seriesOf(mtype, d)
+
+		if id := s.key(); d.Timestamp.After(index[id]) {
+			index[id] = d.Timestamp
+		}
+	}
+
+	m.latest[key] = index
+
+	return index
 }
 
 // upsertAutoDescriptor creates the descriptor of a metric written for the first
