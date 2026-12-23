@@ -336,7 +336,13 @@ func parseFieldMask(raw string) fieldMask {
 
 	for _, f := range strings.Split(raw, ",") {
 		if f = strings.TrimSpace(f); f != "" {
-			m[topLevelField(jsonFieldName(f))] = true
+			path := jsonFieldName(f)
+			m[topLevelField(path)] = true
+
+			// persistenceConfig subfields merge into the stored config.
+			if strings.HasPrefix(path, persistenceField+".") {
+				m[path] = true
+			}
 		}
 	}
 

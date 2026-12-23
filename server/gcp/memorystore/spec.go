@@ -4,6 +4,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
@@ -71,6 +72,12 @@ func checkUpdateMask(mask fieldMask) string {
 	}
 
 	for _, f := range slices.Sorted(maps.Keys(mask)) {
+		if sub, ok := strings.CutPrefix(f, persistenceField+"."); ok {
+			if persistenceSubfield(sub) {
+				continue
+			}
+		}
+
 		if !updatableField(f) {
 			return "field " + f + " in updateMask cannot be updated"
 		}
@@ -149,10 +156,53 @@ func patchExtras(spec *cachedriver.RedisSpec, body *instanceJSON, mask fieldMask
 	}
 
 	if mask.explicit(persistenceField) || (mask == nil && body.PersistenceConfig != nil) {
-		spec.Persistence, touched = fromPersistenceJSON(body.PersistenceConfig), true
+		spec.Persistence, touched = patchedPersistence(spec.Persistence, body.PersistenceConfig, mask), true
 	}
 
 	return touched
+}
+
+func persistenceSubfield(name string) bool {
+	switch name {
+	case "persistenceMode", "rdbSnapshotPeriod", "rdbSnapshotStartTime":
+		return true
+	}
+
+	return false
+}
+
+// patchedPersistence is the persistence config a PATCH asks for. A mask that
+// names subfields changes only those and keeps the rest of the stored config;
+// otherwise the body replaces it.
+func patchedPersistence(stored *cachedriver.RedisPersistence, body *persistenceJSON, mask fieldMask) *cachedriver.RedisPersistence {
+	if body == nil {
+		body = &persistenceJSON{}
+	}
+
+	out := cachedriver.RedisPersistence{}
+	if stored != nil {
+		out = *stored
+	}
+
+	sub := func(name string) bool { return mask.explicit(persistenceField + "." + name) }
+
+	if !sub("persistenceMode") && !sub("rdbSnapshotPeriod") && !sub("rdbSnapshotStartTime") {
+		return fromPersistenceJSON(body)
+	}
+
+	if sub("persistenceMode") {
+		out.Mode = body.PersistenceMode
+	}
+
+	if sub("rdbSnapshotPeriod") {
+		out.SnapshotPeriod = body.RdbSnapshotPeriod
+	}
+
+	if sub("rdbSnapshotStartTime") {
+		out.SnapshotStartTime = body.RdbSnapshotStartTime
+	}
+
+	return &out
 }
 
 // patchRedisConfigs folds the request configs in: replace swaps the whole map,

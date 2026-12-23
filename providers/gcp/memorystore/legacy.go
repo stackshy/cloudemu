@@ -20,9 +20,9 @@ const (
 )
 
 // migrateLegacy moves an instance from an older snapshot onto the fields the
-// backend checks today, keeping what the instance reported. Settings that the
-// old build accepted but the API does not, such as two replicas without read
-// replicas, are brought into range so the instance can still be updated.
+// backend checks today, keeping what the instance reported. Settings the old
+// build accepted but the API does not, such as two replicas without read
+// replicas, are kept as they are: updates only check the fields they change.
 func migrateLegacy(info *driver.CacheInfo) {
 	// Older snapshots stored a capacity tier such as "M1" as the node type.
 	if validateTier(info.NodeType) != nil {
@@ -63,18 +63,16 @@ func legacySpec(tier string, tags map[string]string) *driver.RedisSpec {
 		Persistence:      &driver.RedisPersistence{Mode: persistenceDisabled},
 	}
 
-	if tier == tierStandardHA && tags[legacyReadReplicasTag] == readReplicasEnabled {
+	if tags[legacyReadReplicasTag] == readReplicasEnabled {
 		spec.ReadReplicasMode = readReplicasEnabled
 	}
 
-	count, _ := strconv.Atoi(tags[legacyReplicaCountTag])
-	want, lo, hi := replicaRange(tier, spec.ReadReplicasMode)
-
-	if count == 0 {
-		count = want
+	count, err := strconv.Atoi(tags[legacyReplicaCountTag])
+	if err != nil || count <= 0 {
+		count, _, _ = replicaRange(tier, spec.ReadReplicasMode)
 	}
 
-	spec.ReplicaCount = max(lo, min(count, hi))
+	spec.ReplicaCount = count
 
 	if raw := tags[legacyConfigsTag]; raw != "" {
 		_ = json.Unmarshal([]byte(raw), &spec.RedisConfigs)
@@ -89,5 +87,5 @@ func legacyMemory(raw string) int {
 		return minMemoryGB
 	}
 
-	return min(n, maxMemoryGB)
+	return n
 }

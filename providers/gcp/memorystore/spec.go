@@ -2,7 +2,9 @@ package memorystore
 
 import (
 	"maps"
+	"net/netip"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -20,6 +22,9 @@ const (
 	readReplicasEnabled  = "READ_REPLICAS_ENABLED"
 	readReplicasDisabled = "READ_REPLICAS_DISABLED"
 
+	autoRange          = "auto"
+	maxSecondaryPrefix = 28
+
 	persistenceDisabled  = "DISABLED"
 	persistenceRDB       = "RDB"
 	defaultSnapshotEvery = "TWENTY_FOUR_HOURS"
@@ -33,7 +38,8 @@ func resolveSpec(req, old *driver.RedisSpec, tier, version string, now time.Time
 		return cloneSpec(old), nil
 	}
 
-	spec := requestedSpec(req)
+	spec := requestedSpec(req, old)
+
 	c := specChanges(spec, old)
 
 	if c.memory {
@@ -72,10 +78,15 @@ func checkMemory(gb int) error {
 
 // requestedSpec copies a request, defaulting an absent one to the smallest
 // instance and the read replicas mode to disabled.
-func requestedSpec(req *driver.RedisSpec) *driver.RedisSpec {
+func requestedSpec(req, old *driver.RedisSpec) *driver.RedisSpec {
 	spec := &driver.RedisSpec{MemorySizeGB: minMemoryGB}
 	if req != nil {
 		spec = cloneSpec(req)
+	}
+
+	// "auto" asks for the range the instance already has, if any.
+	if old != nil && spec.SecondaryIPRange == autoRange && old.SecondaryIPRange != "" {
+		spec.SecondaryIPRange = old.SecondaryIPRange
 	}
 
 	if spec.ReadReplicasMode == "" {
@@ -152,7 +163,29 @@ func checkReplicaMode(spec, old *driver.RedisSpec, c changes, enabling bool) err
 			"secondaryIpRange is required when enabling read replicas on an existing instance")
 	}
 
+	return checkSecondaryRange(spec.SecondaryIPRange)
+}
+
+// checkSecondaryRange takes "auto", an allocated range name, or a CIDR of /28
+// or larger.
+func checkSecondaryRange(r string) error {
+	if !strings.Contains(r, "/") {
+		return nil
+	}
+
+	prefix, err := netip.ParsePrefix(r)
+	if err != nil || prefix.Bits() > maxSecondaryPrefix {
+		return errors.Newf(errors.InvalidArgument, "secondaryIpRange %q must be a /28 or larger CIDR range", r)
+	}
+
 	return nil
+}
+
+// allocateSecondaryRange picks a /28 for an "auto" secondaryIpRange.
+func allocateSecondaryRange(spec *driver.RedisSpec, name string) {
+	if spec != nil && spec.SecondaryIPRange == autoRange {
+		spec.SecondaryIPRange = privateBlock(name) + ".16/28"
+	}
 }
 
 // replicaRange is the default and valid replicaCount range for an instance.

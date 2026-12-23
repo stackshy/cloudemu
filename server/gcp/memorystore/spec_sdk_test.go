@@ -3,6 +3,7 @@ package memorystore_test
 import (
 	"context"
 	"net/http"
+	"strings"
 	"testing"
 
 	redis "google.golang.org/api/redis/v1"
@@ -136,7 +137,7 @@ func TestSDKMemorystorePatchRules(t *testing.T) {
 
 	if got.Tier != "STANDARD_HA" || got.MemorySizeGb != 8 || got.ReplicaCount != 3 ||
 		got.ReadReplicasMode != "READ_REPLICAS_ENABLED" || got.RedisConfigs["maxmemory-policy"] != "allkeys-lru" ||
-		got.ConnectMode != "DIRECT_PEERING" || got.ReadEndpoint == "" || got.SecondaryIpRange != "auto" {
+		got.ConnectMode != "DIRECT_PEERING" || got.ReadEndpoint == "" || !strings.HasSuffix(got.SecondaryIpRange, "/28") {
 		t.Errorf("after patch: %+v", got)
 	}
 }
@@ -203,4 +204,35 @@ func TestSDKMemorystoreMaintenanceVersionAndNestedMask(t *testing.T) {
 		got.PersistenceConfig.RdbSnapshotPeriod != "TWENTY_FOUR_HOURS" {
 		t.Errorf("got maintenanceVersion=%q persistence=%+v", got.MaintenanceVersion, got.PersistenceConfig)
 	}
+}
+
+func TestSDKMemorystorePersistenceSubfieldMask(t *testing.T) {
+	svc := newRedisService(t)
+	ctx := context.Background()
+	instances := svc.Projects.Locations.Instances
+
+	if _, err := instances.Create(parent(), &redis.Instance{Tier: "BASIC", MemorySizeGb: 1,
+		PersistenceConfig: &redis.PersistenceConfig{PersistenceMode: "RDB", RdbSnapshotPeriod: "ONE_HOUR"},
+	}).InstanceId("ps").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if _, err := instances.Patch(instanceName("ps"), &redis.Instance{
+		PersistenceConfig: &redis.PersistenceConfig{RdbSnapshotPeriod: "TWELVE_HOURS"},
+	}).UpdateMask("persistenceConfig.rdbSnapshotPeriod").Context(ctx).Do(); err != nil {
+		t.Fatalf("Patch: %v", err)
+	}
+
+	got, err := instances.Get(instanceName("ps")).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if p := got.PersistenceConfig; p.PersistenceMode != "RDB" || p.RdbSnapshotPeriod != "TWELVE_HOURS" {
+		t.Errorf("persistence = %+v, want RDB every twelve hours", p)
+	}
+
+	_, err = instances.Patch(instanceName("ps"), &redis.Instance{}).
+		UpdateMask("persistenceConfig.bogus").Context(ctx).Do()
+	assertHTTPCode(t, err, http.StatusBadRequest)
 }

@@ -90,7 +90,7 @@ func TestSDKMemorystoreLegacySnapshotRestore(t *testing.T) {
 		memory   int64
 		replicas int64
 	}{
-		"v72": {"REDIS_7_2", 5, 1}, "v40": {"REDIS_5_0", 1, 0}, "cfg70": {"REDIS_7_0", 1, 0}, "ha2": {"REDIS_6_X", 5, 1},
+		"v72": {"REDIS_7_2", 5, 1}, "v40": {"REDIS_5_0", 1, 0}, "cfg70": {"REDIS_7_0", 1, 0}, "ha2": {"REDIS_6_X", 5, 2},
 	}
 
 	for id, w := range want {
