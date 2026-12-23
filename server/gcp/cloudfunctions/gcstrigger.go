@@ -105,8 +105,8 @@ func (h *Handler) storageTargetsLocked(bucket, eventType string) (names []string
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	for _, fn := range h.gen2 {
-		if gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
+	for _, name := range h.gen2Names() {
+		if fn := h.loadGen2(name); fn != nil && gen2StorageTriggerMatches(fn.EventTrigger, bucket, eventType) {
 			names = append(names, lastSegment(fn.Name))
 		}
 	}

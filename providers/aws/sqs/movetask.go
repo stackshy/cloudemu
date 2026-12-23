@@ -44,13 +44,13 @@ type moveTask struct {
 // destination queue -- or, when destARN is empty, back to each message's original
 // source queue -- and records a COMPLETED task. It is AWS-specific and reached
 // via the SQS wire handler's optional messageMover interface.
-func (m *Mock) StartMessageMoveTask(_ context.Context, sourceARN, destARN string, maxRate int) (string, error) {
+func (m *Mock) StartMessageMoveTask(ctx context.Context, sourceARN, destARN string, maxRate int) (string, error) {
 	if sourceARN == "" {
 		return "", errors.New(errors.InvalidArgument, "SourceArn is required")
 	}
 
 	sourceURL := m.urlForARN(sourceARN)
-	if _, ok := m.accessQueue(sourceURL); !ok {
+	if _, ok := m.accessQueue(ctx, sourceURL); !ok {
 		return "", errors.Newf(errors.NotFound, "no queue found for source arn %q", sourceARN)
 	}
 

@@ -1,6 +1,7 @@
 package ecr
 
 import (
+	"encoding/json"
 	"time"
 
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
@@ -56,6 +57,17 @@ type imageDetailJSON struct {
 	ImageSizeInBytes int64                `json:"imageSizeInBytes,omitempty"`
 	ImagePushedAt    float64              `json:"imagePushedAt,omitempty"`
 	ImageScanStatus  *imageScanStatusJSON `json:"imageScanStatus,omitempty"`
+	// ImageScanFindingsSummary is present once a scan has completed.
+	ImageScanFindingsSummary *imageScanFindingsSummaryJSON `json:"imageScanFindingsSummary,omitempty"`
+	ImageManifestMediaType   string                        `json:"imageManifestMediaType,omitempty"`
+	ArtifactMediaType        string                        `json:"artifactMediaType,omitempty"`
+	LastRecordedPullTime     float64                       `json:"lastRecordedPullTime,omitempty"`
+}
+
+type imageScanFindingsSummaryJSON struct {
+	ImageScanCompletedAt         float64        `json:"imageScanCompletedAt"`
+	VulnerabilitySourceUpdatedAt float64        `json:"vulnerabilitySourceUpdatedAt"`
+	FindingSeverityCounts        map[string]int `json:"findingSeverityCounts"`
 }
 
 // imageScanStatusJSON mirrors ECR's ImageScanStatus object, echoed on
@@ -160,6 +172,17 @@ type batchGetImageResponse struct {
 	Failures []imageFailureJSON `json:"failures"`
 }
 
+type getDownloadURLForLayerRequest struct {
+	RegistryID     string `json:"registryId"`
+	RepositoryName string `json:"repositoryName"`
+	LayerDigest    string `json:"layerDigest"`
+}
+
+type getDownloadURLForLayerResponse struct {
+	DownloadURL string `json:"downloadUrl"`
+	LayerDigest string `json:"layerDigest"`
+}
+
 // epochSeconds converts an RFC3339 timestamp to Unix epoch seconds, the form
 // the AWS JSON protocol uses for timestamp fields. Returns 0 on parse failure.
 func epochSeconds(iso string) float64 {
@@ -205,7 +228,31 @@ func toImageDetailJSON(d *crdriver.ImageDetail) imageDetailJSON {
 		ImageTags:        d.Tags,
 		ImageSizeInBytes: d.SizeBytes,
 		ImagePushedAt:    epochSeconds(d.PushedAt),
+
+		ImageManifestMediaType: d.MediaType,
+		ArtifactMediaType:      artifactMediaType(d.Manifest),
+		LastRecordedPullTime:   epochSeconds(d.LastPulledAt),
 	}
+}
+
+// artifactMediaType is the media type of the manifest's config blob, which ECR
+// reports as the image's artifactMediaType. An image index has no config.
+func artifactMediaType(manifest string) string {
+	if manifest == "" {
+		return ""
+	}
+
+	var doc struct {
+		Config struct {
+			MediaType string `json:"mediaType"`
+		} `json:"config"`
+	}
+
+	if err := json.Unmarshal([]byte(manifest), &doc); err != nil {
+		return ""
+	}
+
+	return doc.Config.MediaType
 }
 
 // imageReference picks the digest if present, otherwise the tag, the form the

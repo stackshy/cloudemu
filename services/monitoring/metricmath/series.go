@@ -48,6 +48,9 @@ type result struct {
 	scalar float64
 	str    string
 	items  []LabeledSeries
+	// period is the period SEARCH read its series at. Functions and operators
+	// pass it on. It is 0 for other results and for a mix of periods.
+	period int
 }
 
 func scalarResult(v float64) result { return result{kind: tScalar, scalar: v} }
@@ -57,6 +60,33 @@ func seriesResult(s Series) result {
 }
 
 func arrayResult(items []LabeledSeries) result { return result{kind: tArray, items: items} }
+
+// withPeriod returns r with its series marked as read at period.
+func (r result) withPeriod(period int) result {
+	r.period = period
+
+	return r
+}
+
+// commonPeriod is the period the operands share, ignoring scalars. It is 0
+// when they differ, so FILL falls back to the grid of the entry.
+func commonPeriod(operands ...result) int {
+	period, seen := 0, false
+
+	for _, r := range operands {
+		if r.kind == tScalar {
+			continue
+		}
+
+		if seen && r.period != period {
+			return 0
+		}
+
+		period, seen = r.period, true
+	}
+
+	return period
+}
 
 // asItems renders a result as series. A scalar becomes a single point, so a
 // constant expression still returns a value row.
@@ -88,7 +118,7 @@ func (r result) mapItems(f func(LabeledSeries) LabeledSeries) result {
 		out[i] = f(it)
 	}
 
-	return result{kind: r.kind, items: out}
+	return result{kind: r.kind, items: out, period: r.period}
 }
 
 func emptySeries() Series { return Series{Timestamps: []time.Time{}, Values: []float64{}} }
@@ -246,7 +276,7 @@ func combine(op string, left, right result) (result, error) {
 		return scalarResult(v), nil
 	}
 
-	return seriesResult(combineOne(op, left, right)), nil
+	return seriesResult(combineOne(op, left, right)).withPeriod(commonPeriod(left, right)), nil
 }
 
 func resultOf(it LabeledSeries) result { return seriesResult(it.Series) }

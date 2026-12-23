@@ -1,6 +1,6 @@
 # CloudEmu Documentation
 
-CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes APIs. You can run it as a standalone server (`cloudemu serve` or the `ghcr.io/stackshy/cloudemu` Docker image) and point an app in any language at a local endpoint. From Go you can also use it in-process, through the SDK-compat HTTP server or the typed mock API. Either way you test and develop without a cloud account, network access or a bill. Drivers are in-memory by default; when you need real workloads, you can back them with opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) (real SQL, Redis or function code).
+CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes APIs. You can run it as a standalone server (`cloudemu serve` or the `ghcr.io/stackshy/cloudemu` Docker image) and point an app in any language at a local endpoint. From Go you can also use it in-process, through the SDK-compat HTTP server or the typed Go API. Either way you test and develop without a cloud account, network access or a bill. Drivers are in-memory by default; when you need real workloads, you can back them with opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) (real SQL, Redis or function code).
 
 ## Table of Contents
 
@@ -15,6 +15,9 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 - [Topology](topology.md): the network topology engine
 - [Chaos](chaos.md): fault, latency and throttling injection in the service layer
 - [Persistence](persistence.md): snapshot and restore the whole emulator's state (opt-in, keeps resource IDs)
+- [Service integrations](service-integrations.md): cross-service deliveries that run in server mode, and what is not wired
+- [Auth and IAM](auth.md): opt-in request authentication and IAM authorization (`--enforce-auth`)
+- [Real engines](real-engines.md): the `:engines` image and what each engine runs
 - [Getting Started](getting-started.md): installation, creating providers, basic examples, configuration
 - [OCI Conventions](oci-conventions.md): the rules every OCI service implementation follows
 - [Capability coverage](coverage/README.md): every service and operation, generated from the code
@@ -32,7 +35,9 @@ CloudEmu is an in-memory emulator for the AWS, Azure, GCP, OCI and Kubernetes AP
 | Auto-metric generation | [Features](features.md#1-auto-metric-generation) |
 | Error injection and rate limiting | [Features](features.md#8-portable-api-cross-cutting-concerns) |
 | Cost tracking | [Features](features.md#7-cost-tracking) |
-| Real data-plane engines | [Features](features.md#11-real-data-plane-engines-opt-in) |
+| Real data-plane engines | [Real engines](real-engines.md) |
+| Auth and IAM enforcement | [Auth and IAM](auth.md) |
+| Service integrations | [Service integrations](service-integrations.md) |
 | Snapshot & restore state | [Persistence](persistence.md) |
 | Configuration options | [Getting Started](getting-started.md#configuration-options) |
 | Package structure | [Architecture](architecture.md#package-map) |

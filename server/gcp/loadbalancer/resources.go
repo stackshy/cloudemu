@@ -2,10 +2,13 @@ package loadbalancer
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
 
+	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -37,6 +40,15 @@ var resourceKind = map[string]string{
 	resourceSslCertificates:      "compute#sslCertificate",
 	resourceInstanceGroups:       "compute#instanceGroup",
 	resourceRegionInstanceGroups: "compute#instanceGroup",
+	resourceNEGs:                 "compute#networkEndpointGroup",
+	resourceSecurityPolicies:     "compute#securityPolicy",
+	resourceSslPolicies:          "compute#sslPolicy",
+	resourceTargetTCPProxies:     "compute#targetTcpProxy",
+	resourceTargetSSLProxies:     "compute#targetSslProxy",
+	resourceTargetGRPCProxies:    "compute#targetGrpcProxy",
+	resourceTargetInstances:      "compute#targetInstance",
+	resourceHTTPHealthChecks:     "compute#httpHealthCheck",
+	resourceHTTPSHealthChecks:    "compute#httpsHealthCheck",
 }
 
 // gcpStore returns the store capability, or false when the backing driver does
@@ -74,8 +86,8 @@ func (h *Handler) routeGCPResource(w http.ResponseWriter, r *http.Request, rp gc
 		return
 	}
 
-	if r.Method == http.MethodPost && rp.ResourceType == resourceURLMaps && rp.Action == actionInvalidateCache {
-		h.invalidateURLMapCache(w, r, rp)
+	if rp.Action != "" {
+		h.routeResourceAction(w, r, rp)
 		return
 	}
 
@@ -101,12 +113,6 @@ func (h *Handler) routeGCPResource(w http.ResponseWriter, r *http.Request, rp gc
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, merge bool) {
-	store, ok := h.gcpStore()
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
-		return
-	}
-
 	var body map[string]any
 	if !gcprest.DecodeJSON(w, r, &body) {
 		return
@@ -117,31 +123,84 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName,
-		func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	mustMatch := rp.ResourceType == resourceSslPolicies || rp.ResourceType == resourceTargetGRPCProxies
+	if fp, _ := body[fieldFingerprint].(string); mustMatch && fp == "" {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
 		return
 	}
 
-	verb := "update"
+	verb := opUpdate
 	if merge {
-		verb = "patch"
+		verb = opPatch
 	}
 
+	h.editGCPResource(w, r, rp, verb, func(res *lbdriver.GCPResource) { applyBody(res, body, merge) })
+}
+
+// editGCPResource runs mutate on a stored resource and answers with a DONE
+// operation of type verb.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) editGCPResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string,
+	mutate func(*lbdriver.GCPResource),
+) {
+	store, ok := h.gcpStore()
+	if !ok {
+		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
+		return
+	}
+
+	if err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName, mutate); err != nil {
+		writeResourceErr(w, err)
+		return
+	}
+
+	h.writeResourceOp(w, r, rp, verb)
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) writeResourceOp(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, verb string) {
 	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, verb)
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
+// writeResourceErr maps a stale fingerprint to GCP's 412.
+func writeResourceErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, lbdriver.ErrGCPFingerprintMismatch) {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
+}
+
 // applyBody merges (patch) or replaces (update) a stored resource's body with
 // the request body, always preserving the resource name so a body that omits or
-// changes it can't orphan the record from its store key.
+// changes it can't orphan the record from its store key. A patch member sent as
+// null is removed. A replace keeps the server's reserved members.
 func applyBody(res *lbdriver.GCPResource, body map[string]any, merge bool) {
 	if !merge || res.Body == nil {
-		res.Body = map[string]any{}
+		kept := map[string]any{}
+
+		for k, v := range res.Body {
+			if strings.HasPrefix(k, reservedBodyPrefix) {
+				kept[k] = v
+			}
+		}
+
+		res.Body = kept
 	}
 
 	for k, v := range body {
+		if strings.HasPrefix(k, reservedBodyPrefix) {
+			continue
+		}
+
+		if v == nil {
+			delete(res.Body, k)
+			continue
+		}
+
 		res.Body[k] = v
 	}
 
@@ -250,10 +309,7 @@ func writeGCPResourceList(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		all = append(all, gcpResourceJSON(&items[i], scope, host))
 	}
 
-	page, next, ok := gcplist.FilterPage(w, r, all, func(m map[string]any) string {
-		name, _ := m["name"].(string)
-		return name
-	})
+	page, next, ok := gcplist.FilterPage(w, r, all, nameOfItem)
 	if !ok {
 		return
 	}
@@ -265,6 +321,11 @@ func writeGCPResourceList(w http.ResponseWriter, r *http.Request, rp gcprest.Res
 		NextPageToken: next,
 		SelfLink:      gcprest.SelfLink(host, rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, ""),
 	})
+}
+
+func nameOfItem(m map[string]any) string {
+	name, _ := m["name"].(string)
+	return name
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -316,6 +377,17 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 		out[k] = v
 	}
 
+	// Records restored from an older snapshot may still hold a certificate key.
+	if res.Collection == resourceSslCertificates {
+		delete(out, "privateKey")
+
+		if self, ok := out["selfManaged"].(map[string]any); ok {
+			self = maps.Clone(self)
+			delete(self, "privateKey")
+			out["selfManaged"] = self
+		}
+	}
+
 	out["kind"] = resourceKind[res.Collection]
 	out["id"] = res.ID
 	out["name"] = res.Name
@@ -329,10 +401,14 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 		out["zone"] = host + "/compute/v1/projects/" + rp.Project + "/zones/" + rp.ScopeName
 	}
 
-	// An instance group reports its member count as size, mirroring real GCP so a
-	// client can see membership changes without listing instances.
-	if res.Collection == resourceInstanceGroups || res.Collection == resourceRegionInstanceGroups {
+	// An instance group or network endpoint group reports its member count as
+	// size, so a client sees membership changes without listing them.
+	switch res.Collection {
+	case resourceInstanceGroups, resourceRegionInstanceGroups:
 		out["size"] = len(membersOf(res.Body))
+	case resourceNEGs:
+		endpoints, _ := res.Body[providerlb.GCPEndpointsKey].([]any)
+		out["size"] = len(endpoints)
 	}
 
 	return out

@@ -41,6 +41,7 @@ import (
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/providers/aws/elbv2"
+	"github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eventbridge"
 	"github.com/stackshy/cloudemu/v2/providers/aws/eventbridgescheduler"
 	"github.com/stackshy/cloudemu/v2/providers/aws/fis"
@@ -186,6 +187,7 @@ type Provider struct {
 	RDS                 *rds.Mock
 	Redshift            *redshift.Mock
 	EKS                 *eks.Mock
+	EMR                 *emr.Mock
 	Bedrock             *bedrock.Mock
 	BedrockAgent        *bedrockagent.Mock
 	BedrockAgentRuntime *bedrockagentruntime.Mock
@@ -341,6 +343,7 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		RDS:                 rds.New(o),
 		Redshift:            redshift.New(o),
 		EKS:                 eks.New(o),
+		EMR:                 emr.New(o),
 		Bedrock:             bedrock.New(o),
 		BedrockAgent:        bedrockagent.New(o),
 		BedrockAgentRuntime: bedrockagentruntime.New(o),
@@ -409,6 +412,7 @@ func wireBedrockAgentRuntime(p *Provider) {
 	p.BedrockAgentRuntime.SetObjectStore(p.S3)
 	p.TimestreamWrite.SetObjectStore(p.S3)
 	p.Route53Resolver.SetObjectStore(p.S3)
+	p.AppSync.SetCertificateResolver(p.ACM)
 }
 
 // newProvider builds a provider, using the supplied shared global services when
@@ -451,9 +455,12 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.AppRunner.SetNetworkResolver(p.VPC)
 	p.Kendra.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetMonitoring(p.CloudWatch)
+	p.APIGatewayV2.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetLogSink(p.CloudWatchLogs)
+	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs)
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
+	p.EMR.SetMonitoring(p.CloudWatch)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
@@ -546,11 +553,22 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// recursion-guarded InvokeSync seam, so a Task->Lambda->StartExecution->Task
 	// cycle terminates at recursionguard.MaxDepth instead of overflowing.
 	p.SFN.SetLambdaSyncInvoker(p.Lambda)
+	// Step Functions -> SQS/SNS/DynamoDB: the optimized (and aws-sdk) sqs:sendMessage,
+	// sns:publish and dynamodb:getItem/putItem/updateItem/deleteItem Task
+	// integrations act on the real backends through their driver surfaces.
+	p.SFN.SetQueueSender(p.SQS)
+	p.SFN.SetTopicPublisher(p.SNS)
+	p.SFN.SetItemStore(p.DynamoDB)
 	// API Gateway -> Lambda: a data-plane request to a deployed REST API resolves
 	// its AWS_PROXY integration to a Lambda ARN and invokes the function through
 	// the same recursion-guarded InvokeSync seam, returning the function's
 	// {statusCode,headers,body} as the HTTP response.
 	p.APIGateway.SetLambdaInvoker(p.Lambda)
+	// API Gateway v2 (HTTP APIs) invokes Lambda the same way, and the two flavors
+	// share the execute-api host namespace, so neither may mint an id the other uses.
+	p.APIGatewayV2.SetLambdaInvoker(p.Lambda)
+	p.APIGateway.SetIDReserved(p.APIGatewayV2.HasAPI)
+	p.APIGatewayV2.SetIDReserved(p.APIGateway.HasRestAPI)
 	wirePostBuildServices(o, p)
 
 	p.ResourceDiscovery = resourcediscovery.New(
@@ -620,6 +638,7 @@ func wireLifecycleEvents(p *Provider) {
 	p.CloudWatch.SetEventPublisher(p.EventBridge)
 	p.SageMaker.SetEventPublisher(p.EventBridge)
 	p.Batch.SetEventPublisher(p.EventBridge)
+	p.CodeArtifact.SetEventPublisher(p.EventBridge)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's
@@ -659,10 +678,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB, RDS and Athena run before CloudWatch so the alarms
+	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
-	// AWS/RDS and AWS/Athena metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via
@@ -671,6 +690,20 @@ func (p *Provider) Tickables() []config.Tickable {
 // safe to call more than once, since engine Close is idempotent.
 func (p *Provider) Close() error {
 	var errs []error
+
+	// Stop SNS http(s) deliveries so none is POSTed after a reset or shutdown.
+	if p.SNS != nil {
+		if err := p.SNS.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	// Stop Step Functions executions parked on a callback, activity or .sync wait.
+	if p.SFN != nil {
+		if err := p.SFN.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {

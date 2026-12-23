@@ -133,6 +133,7 @@ type cacheClustersXML struct {
 }
 
 type describeCacheClustersResult struct {
+	Marker        string           `xml:"Marker,omitempty"`
 	CacheClusters cacheClustersXML `xml:"CacheClusters"`
 }
 
@@ -283,9 +284,8 @@ func splitEndpoint(endpoint string) *endpointXML {
 
 // toCacheClusterXML converts a driver CacheInfo into its ElastiCache XML shape.
 // A Memcached cluster reports NumCacheNodes nodes (Redis reports 1); a
-// CacheNode carrying the endpoint is emitted per node (DescribeCacheClusters
-// populates them only when ShowCacheNodeInfo is set, but including them
-// unconditionally is harmless).
+// CacheNode carrying the endpoint is emitted per node. DescribeCacheClusters
+// omits these nodes unless ShowCacheNodeInfo is true.
 func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 	numNodes := info.NumCacheNodes
 	if numNodes < 1 {

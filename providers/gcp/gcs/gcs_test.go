@@ -30,7 +30,7 @@ func TestCreateBucket(t *testing.T) {
 		errSubstr string
 	}{
 		{name: "success", bucket: "my-bucket"},
-		{name: "empty name", bucket: "", wantErr: true, errSubstr: "empty"},
+		{name: "empty name", bucket: "", wantErr: true, errSubstr: "Invalid bucket name"},
 		{name: "duplicate", bucket: "my-bucket", wantErr: true, errSubstr: "already exists"},
 	}
 
@@ -52,7 +52,7 @@ func TestDeleteBucket(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	tests := []struct {
 		name      string
@@ -62,11 +62,11 @@ func TestDeleteBucket(t *testing.T) {
 		errSubstr string
 	}{
 		{name: "not found", bucket: "nonexistent", wantErr: true, errSubstr: "not found"},
-		{name: "not empty", bucket: "b1", setup: func() {
-			require.NoError(t, m.PutObject(ctx, "b1", "key", []byte("data"), "text/plain", nil))
+		{name: "not empty", bucket: "bucket1", setup: func() {
+			require.NoError(t, m.PutObject(ctx, "bucket1", "key", []byte("data"), "text/plain", nil))
 		}, wantErr: true, errSubstr: "not empty"},
-		{name: "success after cleanup", bucket: "b1", setup: func() {
-			require.NoError(t, m.DeleteObject(ctx, "b1", "key"))
+		{name: "success after cleanup", bucket: "bucket1", setup: func() {
+			require.NoError(t, m.DeleteObject(ctx, "bucket1", "key"))
 		}},
 	}
 
@@ -110,7 +110,7 @@ func TestPutAndGetObject(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	tests := []struct {
 		name      string
@@ -120,7 +120,7 @@ func TestPutAndGetObject(t *testing.T) {
 		wantErr   bool
 		errSubstr string
 	}{
-		{name: "success", bucket: "b1", key: "hello.txt", data: []byte("hello")},
+		{name: "success", bucket: "bucket1", key: "hello.txt", data: []byte("hello")},
 		{name: "bucket not found", bucket: "nope", key: "k", data: []byte("d"), wantErr: true, errSubstr: "not found"},
 	}
 
@@ -148,7 +148,7 @@ func TestGetObjectErrors(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	tests := []struct {
 		name      string
@@ -157,7 +157,7 @@ func TestGetObjectErrors(t *testing.T) {
 		errSubstr string
 	}{
 		{name: "bucket not found", bucket: "nope", key: "k", errSubstr: "not found"},
-		{name: "object not found", bucket: "b1", key: "missing", errSubstr: "not found"},
+		{name: "object not found", bucket: "bucket1", key: "missing", errSubstr: "not found"},
 	}
 
 	for _, tt := range tests {
@@ -173,8 +173,8 @@ func TestDeleteObject(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", []byte("d"), "", nil))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", []byte("d"), "", nil))
 
 	tests := []struct {
 		name      string
@@ -184,8 +184,8 @@ func TestDeleteObject(t *testing.T) {
 		errSubstr string
 	}{
 		{name: "bucket not found", bucket: "nope", key: "k", wantErr: true, errSubstr: "not found"},
-		{name: "object not found", bucket: "b1", key: "missing", wantErr: true, errSubstr: "not found"},
-		{name: "success", bucket: "b1", key: "k1"},
+		{name: "object not found", bucket: "bucket1", key: "missing", wantErr: true, errSubstr: "not found"},
+		{name: "success", bucket: "bucket1", key: "k1"},
 	}
 
 	for _, tt := range tests {
@@ -206,10 +206,10 @@ func TestListObjects(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.PutObject(ctx, "b1", "docs/a.txt", []byte("a"), "", nil))
-	require.NoError(t, m.PutObject(ctx, "b1", "docs/b.txt", []byte("b"), "", nil))
-	require.NoError(t, m.PutObject(ctx, "b1", "images/c.jpg", []byte("c"), "", nil))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "docs/a.txt", []byte("a"), "", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "docs/b.txt", []byte("bucket"), "", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "images/c.jpg", []byte("c"), "", nil))
 
 	tests := []struct {
 		name          string
@@ -220,10 +220,10 @@ func TestListObjects(t *testing.T) {
 		wantErr       bool
 		wantTruncated bool
 	}{
-		{name: "all objects", bucket: "b1", opts: driver.ListOptions{}, wantCount: 3},
-		{name: "with prefix", bucket: "b1", opts: driver.ListOptions{Prefix: "docs/"}, wantCount: 2},
-		{name: "with delimiter", bucket: "b1", opts: driver.ListOptions{Delimiter: "/"}, wantCount: 0, wantPrefixes: 2},
-		{name: "max keys truncation", bucket: "b1", opts: driver.ListOptions{MaxKeys: 1}, wantCount: 1, wantTruncated: true},
+		{name: "all objects", bucket: "bucket1", opts: driver.ListOptions{}, wantCount: 3},
+		{name: "with prefix", bucket: "bucket1", opts: driver.ListOptions{Prefix: "docs/"}, wantCount: 2},
+		{name: "with delimiter", bucket: "bucket1", opts: driver.ListOptions{Delimiter: "/"}, wantCount: 0, wantPrefixes: 2},
+		{name: "max keys truncation", bucket: "bucket1", opts: driver.ListOptions{MaxKeys: 1}, wantCount: 1, wantTruncated: true},
 		{name: "bucket not found", bucket: "nope", wantErr: true},
 	}
 
@@ -287,7 +287,7 @@ func TestGeneratePresignedURL(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	tests := []struct {
 		name      string
@@ -297,15 +297,15 @@ func TestGeneratePresignedURL(t *testing.T) {
 	}{
 		{
 			name: "GET success",
-			req:  driver.PresignedURLRequest{Bucket: "b1", Key: "obj.txt", Method: "GET"},
+			req:  driver.PresignedURLRequest{Bucket: "bucket1", Key: "obj.txt", Method: "GET"},
 		},
 		{
 			name: "PUT success",
-			req:  driver.PresignedURLRequest{Bucket: "b1", Key: "obj.txt", Method: "PUT", ExpiresIn: 10 * time.Minute},
+			req:  driver.PresignedURLRequest{Bucket: "bucket1", Key: "obj.txt", Method: "PUT", ExpiresIn: 10 * time.Minute},
 		},
 		{
 			name:      "invalid method",
-			req:       driver.PresignedURLRequest{Bucket: "b1", Key: "obj.txt", Method: "DELETE"},
+			req:       driver.PresignedURLRequest{Bucket: "bucket1", Key: "obj.txt", Method: "DELETE"},
 			wantErr:   true,
 			errSubstr: "GET or PUT",
 		},
@@ -317,7 +317,7 @@ func TestGeneratePresignedURL(t *testing.T) {
 		},
 		{
 			name:      "expiry too long",
-			req:       driver.PresignedURLRequest{Bucket: "b1", Key: "obj.txt", Method: "GET", ExpiresIn: 8 * 24 * time.Hour},
+			req:       driver.PresignedURLRequest{Bucket: "bucket1", Key: "obj.txt", Method: "GET", ExpiresIn: 8 * 24 * time.Hour},
 			wantErr:   true,
 			errSubstr: "exceeds maximum",
 		},
@@ -345,10 +345,10 @@ func TestBucketLifecycleConfig(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("no lifecycle config returns not found", func(t *testing.T) {
-		_, err := m.GetLifecycleConfig(ctx, "b1")
+		_, err := m.GetLifecycleConfig(ctx, "bucket1")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no lifecycle")
 	})
@@ -359,9 +359,9 @@ func TestBucketLifecycleConfig(t *testing.T) {
 				{ID: "expire-logs", Enabled: true, Prefix: "logs/", ExpirationDays: 30},
 			},
 		}
-		require.NoError(t, m.PutLifecycleConfig(ctx, "b1", cfg))
+		require.NoError(t, m.PutLifecycleConfig(ctx, "bucket1", cfg))
 
-		got, err := m.GetLifecycleConfig(ctx, "b1")
+		got, err := m.GetLifecycleConfig(ctx, "bucket1")
 		require.NoError(t, err)
 		require.Len(t, got.Rules, 1)
 		assert.Equal(t, "expire-logs", got.Rules[0].ID)
@@ -369,13 +369,13 @@ func TestBucketLifecycleConfig(t *testing.T) {
 	})
 
 	t.Run("evaluate lifecycle deletes expired objects", func(t *testing.T) {
-		require.NoError(t, m.PutObject(ctx, "b1", "logs/old.txt", []byte("old"), "", nil))
+		require.NoError(t, m.PutObject(ctx, "bucket1", "logs/old.txt", []byte("old"), "", nil))
 
 		// Advance clock past expiration
 		clk := m.opts.Clock.(*config.FakeClock)
 		clk.Advance(31 * 24 * time.Hour)
 
-		expired, err := m.EvaluateLifecycle(ctx, "b1")
+		expired, err := m.EvaluateLifecycle(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.Contains(t, expired, "logs/old.txt")
 	})
@@ -391,38 +391,38 @@ func TestMultipartUpload(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("full multipart upload flow", func(t *testing.T) {
-		mp, err := m.CreateMultipartUpload(ctx, "b1", "big-file.bin", "application/octet-stream")
+		mp, err := m.CreateMultipartUpload(ctx, "bucket1", "big-file.bin", "application/octet-stream")
 		require.NoError(t, err)
 		assert.NotEmpty(t, mp.UploadID)
-		assert.Equal(t, "b1", mp.Bucket)
+		assert.Equal(t, "bucket1", mp.Bucket)
 		assert.Equal(t, "big-file.bin", mp.Key)
 
-		part1, err := m.UploadPart(ctx, "b1", "big-file.bin", mp.UploadID, 1, []byte("part1-"))
+		part1, err := m.UploadPart(ctx, "bucket1", "big-file.bin", mp.UploadID, 1, []byte("part1-"))
 		require.NoError(t, err)
 		assert.Equal(t, 1, part1.PartNumber)
 		assert.NotEmpty(t, part1.ETag)
 
-		part2, err := m.UploadPart(ctx, "b1", "big-file.bin", mp.UploadID, 2, []byte("part2"))
+		part2, err := m.UploadPart(ctx, "bucket1", "big-file.bin", mp.UploadID, 2, []byte("part2"))
 		require.NoError(t, err)
 		assert.Equal(t, 2, part2.PartNumber)
 
-		err = m.CompleteMultipartUpload(ctx, "b1", "big-file.bin", mp.UploadID,
+		err = m.CompleteMultipartUpload(ctx, "bucket1", "big-file.bin", mp.UploadID,
 			[]driver.UploadPart{*part1, *part2})
 		require.NoError(t, err)
 
-		obj, err := m.GetObject(ctx, "b1", "big-file.bin")
+		obj, err := m.GetObject(ctx, "bucket1", "big-file.bin")
 		require.NoError(t, err)
 		assert.Equal(t, []byte("part1-part2"), obj.Data)
 	})
 
 	t.Run("list multipart uploads", func(t *testing.T) {
-		_, err := m.CreateMultipartUpload(ctx, "b1", "pending.bin", "")
+		_, err := m.CreateMultipartUpload(ctx, "bucket1", "pending.bin", "")
 		require.NoError(t, err)
 
-		uploads, err := m.ListMultipartUploads(ctx, "b1")
+		uploads, err := m.ListMultipartUploads(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, len(uploads), 1)
 	})
@@ -438,9 +438,9 @@ func TestAbortMultipartUpload(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
-	mp, err := m.CreateMultipartUpload(ctx, "b1", "abort-me.bin", "")
+	mp, err := m.CreateMultipartUpload(ctx, "bucket1", "abort-me.bin", "")
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -450,8 +450,8 @@ func TestAbortMultipartUpload(t *testing.T) {
 		wantErr   bool
 		errSubstr string
 	}{
-		{name: "success", bucket: "b1", uploadID: mp.UploadID},
-		{name: "upload not found after abort", bucket: "b1", uploadID: mp.UploadID, wantErr: true, errSubstr: "not found"},
+		{name: "success", bucket: "bucket1", uploadID: mp.UploadID},
+		{name: "upload not found after abort", bucket: "bucket1", uploadID: mp.UploadID, wantErr: true, errSubstr: "not found"},
 		{name: "bucket not found", bucket: "missing", uploadID: "x", wantErr: true, errSubstr: "not found"},
 	}
 
@@ -473,24 +473,24 @@ func TestBucketVersioning(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("default versioning is disabled", func(t *testing.T) {
-		enabled, err := m.GetBucketVersioning(ctx, "b1")
+		enabled, err := m.GetBucketVersioning(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.False(t, enabled)
 	})
 
 	t.Run("enable versioning", func(t *testing.T) {
-		require.NoError(t, m.SetBucketVersioning(ctx, "b1", true))
-		enabled, err := m.GetBucketVersioning(ctx, "b1")
+		require.NoError(t, m.SetBucketVersioning(ctx, "bucket1", true))
+		enabled, err := m.GetBucketVersioning(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.True(t, enabled)
 	})
 
 	t.Run("disable versioning", func(t *testing.T) {
-		require.NoError(t, m.SetBucketVersioning(ctx, "b1", false))
-		enabled, err := m.GetBucketVersioning(ctx, "b1")
+		require.NoError(t, m.SetBucketVersioning(ctx, "bucket1", false))
+		enabled, err := m.GetBucketVersioning(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.False(t, enabled)
 	})
@@ -517,15 +517,15 @@ func TestMetricsEmission(t *testing.T) {
 	m := New(opts)
 	m.SetMonitoring(mon)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("PutObject emits request and received bytes metrics", func(t *testing.T) {
-		require.NoError(t, m.PutObject(ctx, "b1", "k1", []byte("hello"), "text/plain", nil))
+		require.NoError(t, m.PutObject(ctx, "bucket1", "k1", []byte("hello"), "text/plain", nil))
 
 		result, err := mon.GetMetricData(ctx, mondriver.GetMetricInput{
 			Namespace:  "storage.googleapis.com",
 			MetricName: "api/request_count",
-			Dimensions: map[string]string{"bucket_name": "b1"},
+			Dimensions: map[string]string{"bucket_name": "bucket1"},
 			StartTime:  clk.Now().Add(-time.Minute),
 			EndTime:    clk.Now().Add(time.Minute),
 			Period:     60,
@@ -536,13 +536,13 @@ func TestMetricsEmission(t *testing.T) {
 	})
 
 	t.Run("GetObject emits request and sent bytes metrics", func(t *testing.T) {
-		_, err := m.GetObject(ctx, "b1", "k1")
+		_, err := m.GetObject(ctx, "bucket1", "k1")
 		require.NoError(t, err)
 
 		result, err := mon.GetMetricData(ctx, mondriver.GetMetricInput{
 			Namespace:  "storage.googleapis.com",
 			MetricName: "network/sent_bytes_count",
-			Dimensions: map[string]string{"bucket_name": "b1"},
+			Dimensions: map[string]string{"bucket_name": "bucket1"},
 			StartTime:  clk.Now().Add(-time.Minute),
 			EndTime:    clk.Now().Add(time.Minute),
 			Period:     60,
@@ -642,11 +642,11 @@ func TestHeadObject(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.PutObject(ctx, "b1", "doc.txt", []byte("hello world"), "text/plain", nil))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "doc.txt", []byte("hello world"), "text/plain", nil))
 
 	t.Run("success", func(t *testing.T) {
-		info, err := m.HeadObject(ctx, "b1", "doc.txt")
+		info, err := m.HeadObject(ctx, "bucket1", "doc.txt")
 		require.NoError(t, err)
 		assert.Equal(t, "doc.txt", info.Key)
 		assert.Equal(t, int64(11), info.Size)
@@ -654,7 +654,7 @@ func TestHeadObject(t *testing.T) {
 	})
 
 	t.Run("object not found", func(t *testing.T) {
-		_, err := m.HeadObject(ctx, "b1", "missing.txt")
+		_, err := m.HeadObject(ctx, "bucket1", "missing.txt")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 	})
@@ -670,7 +670,7 @@ func TestBucketPolicy(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("put and get policy", func(t *testing.T) {
 		policy := driver.BucketPolicy{
@@ -684,9 +684,9 @@ func TestBucketPolicy(t *testing.T) {
 				},
 			},
 		}
-		require.NoError(t, m.PutBucketPolicy(ctx, "b1", policy))
+		require.NoError(t, m.PutBucketPolicy(ctx, "bucket1", policy))
 
-		got, err := m.GetBucketPolicy(ctx, "b1")
+		got, err := m.GetBucketPolicy(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.Equal(t, "2012-10-17", got.Version)
 		require.Len(t, got.Statements, 1)
@@ -703,9 +703,9 @@ func TestBucketPolicy(t *testing.T) {
 	})
 
 	t.Run("delete policy", func(t *testing.T) {
-		require.NoError(t, m.DeleteBucketPolicy(ctx, "b1"))
+		require.NoError(t, m.DeleteBucketPolicy(ctx, "bucket1"))
 
-		_, err := m.GetBucketPolicy(ctx, "b1")
+		_, err := m.GetBucketPolicy(ctx, "bucket1")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no policy")
 	})
@@ -729,14 +729,14 @@ func TestObjectTagging(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.PutObject(ctx, "b1", "file.txt", []byte("data"), "text/plain", nil))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "file.txt", []byte("data"), "text/plain", nil))
 
 	t.Run("put and get tags", func(t *testing.T) {
 		tags := map[string]string{"env": "prod", "team": "backend"}
-		require.NoError(t, m.PutObjectTagging(ctx, "b1", "file.txt", tags))
+		require.NoError(t, m.PutObjectTagging(ctx, "bucket1", "file.txt", tags))
 
-		got, err := m.GetObjectTagging(ctx, "b1", "file.txt")
+		got, err := m.GetObjectTagging(ctx, "bucket1", "file.txt")
 		require.NoError(t, err)
 		assert.Equal(t, "prod", got["env"])
 		assert.Equal(t, "backend", got["team"])
@@ -745,38 +745,38 @@ func TestObjectTagging(t *testing.T) {
 
 	t.Run("replace tags", func(t *testing.T) {
 		newTags := map[string]string{"env": "staging"}
-		require.NoError(t, m.PutObjectTagging(ctx, "b1", "file.txt", newTags))
+		require.NoError(t, m.PutObjectTagging(ctx, "bucket1", "file.txt", newTags))
 
-		got, err := m.GetObjectTagging(ctx, "b1", "file.txt")
+		got, err := m.GetObjectTagging(ctx, "bucket1", "file.txt")
 		require.NoError(t, err)
 		assert.Equal(t, "staging", got["env"])
 		assert.Len(t, got, 1)
 	})
 
 	t.Run("delete tags", func(t *testing.T) {
-		require.NoError(t, m.DeleteObjectTagging(ctx, "b1", "file.txt"))
+		require.NoError(t, m.DeleteObjectTagging(ctx, "bucket1", "file.txt"))
 
-		got, err := m.GetObjectTagging(ctx, "b1", "file.txt")
+		got, err := m.GetObjectTagging(ctx, "bucket1", "file.txt")
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("object not found", func(t *testing.T) {
-		err := m.PutObjectTagging(ctx, "b1", "missing.txt", map[string]string{"a": "b"})
+		err := m.PutObjectTagging(ctx, "bucket1", "missing.txt", map[string]string{"a": "bucket"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 
-		_, err = m.GetObjectTagging(ctx, "b1", "missing.txt")
+		_, err = m.GetObjectTagging(ctx, "bucket1", "missing.txt")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 
-		err = m.DeleteObjectTagging(ctx, "b1", "missing.txt")
+		err = m.DeleteObjectTagging(ctx, "bucket1", "missing.txt")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 	})
 
 	t.Run("bucket not found", func(t *testing.T) {
-		err := m.PutObjectTagging(ctx, "no-bucket", "file.txt", map[string]string{"a": "b"})
+		err := m.PutObjectTagging(ctx, "no-bucket", "file.txt", map[string]string{"a": "bucket"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 
@@ -794,13 +794,13 @@ func TestBucketTagging(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("put and get tags", func(t *testing.T) {
 		tags := map[string]string{"env": "prod", "team": "infra"}
-		require.NoError(t, m.PutBucketTagging(ctx, "b1", tags))
+		require.NoError(t, m.PutBucketTagging(ctx, "bucket1", tags))
 
-		got, err := m.GetBucketTagging(ctx, "b1")
+		got, err := m.GetBucketTagging(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.Equal(t, "prod", got["env"])
 		assert.Equal(t, "infra", got["team"])
@@ -809,24 +809,24 @@ func TestBucketTagging(t *testing.T) {
 
 	t.Run("replace tags", func(t *testing.T) {
 		newTags := map[string]string{"env": "dev"}
-		require.NoError(t, m.PutBucketTagging(ctx, "b1", newTags))
+		require.NoError(t, m.PutBucketTagging(ctx, "bucket1", newTags))
 
-		got, err := m.GetBucketTagging(ctx, "b1")
+		got, err := m.GetBucketTagging(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.Equal(t, "dev", got["env"])
 		assert.Len(t, got, 1)
 	})
 
 	t.Run("delete tags", func(t *testing.T) {
-		require.NoError(t, m.DeleteBucketTagging(ctx, "b1"))
+		require.NoError(t, m.DeleteBucketTagging(ctx, "bucket1"))
 
-		got, err := m.GetBucketTagging(ctx, "b1")
+		got, err := m.GetBucketTagging(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.Empty(t, got)
 	})
 
 	t.Run("bucket not found", func(t *testing.T) {
-		err := m.PutBucketTagging(ctx, "no-bucket", map[string]string{"a": "b"})
+		err := m.PutBucketTagging(ctx, "no-bucket", map[string]string{"a": "bucket"})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "not found")
 
@@ -844,7 +844,7 @@ func TestCORSConfig(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("put and get", func(t *testing.T) {
 		cfg := driver.CORSConfig{
@@ -858,9 +858,9 @@ func TestCORSConfig(t *testing.T) {
 				},
 			},
 		}
-		require.NoError(t, m.PutCORSConfig(ctx, "b1", cfg))
+		require.NoError(t, m.PutCORSConfig(ctx, "bucket1", cfg))
 
-		got, err := m.GetCORSConfig(ctx, "b1")
+		got, err := m.GetCORSConfig(ctx, "bucket1")
 		require.NoError(t, err)
 		require.Len(t, got.Rules, 1)
 		assert.Equal(t, []string{"https://example.com"}, got.Rules[0].AllowedOrigins)
@@ -878,9 +878,9 @@ func TestCORSConfig(t *testing.T) {
 	})
 
 	t.Run("delete config", func(t *testing.T) {
-		require.NoError(t, m.DeleteCORSConfig(ctx, "b1"))
+		require.NoError(t, m.DeleteCORSConfig(ctx, "bucket1"))
 
-		_, err := m.GetCORSConfig(ctx, "b1")
+		_, err := m.GetCORSConfig(ctx, "bucket1")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "no CORS")
 	})
@@ -904,16 +904,16 @@ func TestEncryptionConfig(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
 	t.Run("put and get AES256", func(t *testing.T) {
 		cfg := driver.EncryptionConfig{
 			Enabled:   true,
 			Algorithm: "AES256",
 		}
-		require.NoError(t, m.PutEncryptionConfig(ctx, "b1", cfg))
+		require.NoError(t, m.PutEncryptionConfig(ctx, "bucket1", cfg))
 
-		got, err := m.GetEncryptionConfig(ctx, "b1")
+		got, err := m.GetEncryptionConfig(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.True(t, got.Enabled)
 		assert.Equal(t, "AES256", got.Algorithm)
@@ -926,9 +926,9 @@ func TestEncryptionConfig(t *testing.T) {
 			Algorithm: "aws:kms",
 			KeyID:     "projects/test-project/locations/global/keyRings/my-ring/cryptoKeys/my-key",
 		}
-		require.NoError(t, m.PutEncryptionConfig(ctx, "b1", cfg))
+		require.NoError(t, m.PutEncryptionConfig(ctx, "bucket1", cfg))
 
-		got, err := m.GetEncryptionConfig(ctx, "b1")
+		got, err := m.GetEncryptionConfig(ctx, "bucket1")
 		require.NoError(t, err)
 		assert.True(t, got.Enabled)
 		assert.Equal(t, "aws:kms", got.Algorithm)

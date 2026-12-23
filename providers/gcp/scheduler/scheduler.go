@@ -74,6 +74,10 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "job %q already exists", cfg.Name)
 	}
 
+	if err := validateSchedule(cfg.Schedule, cfg.TimeZone); err != nil {
+		return nil, err
+	}
+
 	job := jobFromConfig(cfg)
 	job.State = driver.StateEnabled
 	job.UserUpdateTime = m.opts.Clock.Now()
@@ -81,7 +85,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 
 	m.jobs.Set(cfg.Name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // GetJob returns a job by its full resource name.
@@ -94,7 +98,7 @@ func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // ListJobs returns every job under parent (projects/{p}/locations/{l}), in
@@ -110,7 +114,7 @@ func (m *Mock) ListJobs(_ context.Context, parent string) ([]driver.Job, error) 
 
 	for _, j := range all {
 		if strings.HasPrefix(j.Name, prefix) {
-			out = append(out, *cloneJob(j))
+			out = append(out, *m.view(j))
 		}
 	}
 
@@ -129,13 +133,17 @@ func (m *Mock) PatchJob(_ context.Context, cfg driver.JobConfig, mask []string) 
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", cfg.Name)
 	}
 
+	if err := validatePatchedSchedule(job, cfg, mask); err != nil {
+		return nil, err
+	}
+
 	applyMask(job, cfg, mask)
 	job.UserUpdateTime = m.opts.Clock.Now()
 	applyDefaults(job)
 
 	m.jobs.Set(cfg.Name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
 // DeleteJob removes a job by its full resource name.
@@ -175,11 +183,11 @@ func (m *Mock) setState(_ context.Context, name, state string) (*driver.Job, err
 	job.State = state
 	m.jobs.Set(name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
 }
 
-// RunJob force-runs a job. Dispatch is out of scope, so it only records the
-// attempt time.
+// RunJob force-runs a job. Dispatch is out of scope, so it records the attempt
+// time and an OK status for the attempt.
 func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -189,10 +197,47 @@ func (m *Mock) RunJob(_ context.Context, name string) (*driver.Job, error) {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
 	}
 
+	// Firing is out of scope, so the forced attempt is recorded as having
+	// succeeded: an OK google.rpc.Status, which renders as {} on the wire.
 	job.LastAttemptTime = m.opts.Clock.Now()
+	job.Status = &driver.Status{}
 	m.jobs.Set(name, job)
 
-	return cloneJob(job), nil
+	return m.view(job), nil
+}
+
+// view returns a copy of a stored job for the caller, with the output-only
+// scheduleTime computed from the clock: the next time the job's schedule fires.
+// It is derived on read rather than stored, so it always reflects "now".
+func (m *Mock) view(j *driver.Job) *driver.Job {
+	cp := cloneJob(j)
+	cp.ScheduleTime = nextScheduleTime(cp, m.opts.Clock.Now())
+
+	return cp
+}
+
+// validatePatchedSchedule checks the schedule and time zone the job would have
+// once the mask is applied, before anything is changed.
+//
+//nolint:gocritic // hugeParam: cfg mirrors the driver interface's value semantics.
+func validatePatchedSchedule(job *driver.Job, cfg driver.JobConfig, mask []string) error {
+	// A patch that leaves both fields alone (e.g. only description) is not
+	// blocked by a schedule stored before validation existed.
+	if !maskHas(mask, "schedule") && !maskHas(mask, "timeZone") {
+		return nil
+	}
+
+	schedule, tz := job.Schedule, job.TimeZone
+
+	if maskHas(mask, "schedule") {
+		schedule = cfg.Schedule
+	}
+
+	if maskHas(mask, "timeZone") {
+		tz = cfg.TimeZone
+	}
+
+	return validateSchedule(schedule, tz)
 }
 
 // applyDefaults fills the output defaults a real Cloud Scheduler server returns.

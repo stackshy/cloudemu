@@ -1,6 +1,7 @@
 // Package identity implements OCI's Identity and Access Management REST API
 // as a server.Handler. It serves the /20160918 identity surface: users,
-// groups, group memberships, statement policies and the compartment tree.
+// groups, group memberships, dynamic groups, statement policies and the
+// compartment tree.
 //
 // Coverage:
 //
@@ -16,6 +17,9 @@
 //	GET    /20160918/userGroupMemberships?compartmentId=…   ListUserGroupMemberships
 //	GET    /20160918/userGroupMemberships/{id}              GetUserGroupMembership
 //	DELETE /20160918/userGroupMemberships/{id}              RemoveUserFromGroup
+//	POST   /20160918/dynamicGroups                          CreateDynamicGroup
+//	GET    /20160918/dynamicGroups?compartmentId=…          ListDynamicGroups
+//	GET/PUT/DELETE /20160918/dynamicGroups/{dynamicGroupId} Get/Update/DeleteDynamicGroup
 //	POST   /20160918/policies                               CreatePolicy
 //	GET    /20160918/policies?compartmentId=…               ListPolicies
 //	GET/PUT/DELETE /20160918/policies/{policyId}            Get/Update/DeletePolicy
@@ -30,7 +34,7 @@
 //	ANY  /20181025/quotas…                                     the Quotas API
 //
 // The Identity API shares the 20160918 version prefix with OCI Core, so
-// Matches claims only the five identity collections and leaves the rest of
+// Matches claims only the six identity collections and leaves the rest of
 // that prefix to the compute and networking handlers. Nothing else claims
 // 20181025, which OCI reserves for Limits and Quotas.
 package identity
@@ -62,20 +66,22 @@ const (
 
 // The identity collections this handler owns.
 const (
-	segUsers        = "users"
-	segGroups       = "groups"
-	segMemberships  = "userGroupMemberships"
-	segPolicies     = "policies"
-	segCompartments = "compartments"
+	segUsers         = "users"
+	segGroups        = "groups"
+	segMemberships   = "userGroupMemberships"
+	segDynamicGroups = "dynamicGroups"
+	segPolicies      = "policies"
+	segCompartments  = "compartments"
 )
 
 // Resource kinds, as they appear in error messages and work requests.
 const (
-	kindUser        = "user"
-	kindGroup       = "group"
-	kindMembership  = "user group membership"
-	kindPolicy      = "policy"
-	kindCompartment = "compartment"
+	kindUser         = "user"
+	kindGroup        = "group"
+	kindMembership   = "user group membership"
+	kindDynamicGroup = "dynamic group"
+	kindPolicy       = "policy"
+	kindCompartment  = "compartment"
 )
 
 // Compartments is the compartment tree, OCI's resource container. No other
@@ -120,6 +126,21 @@ type OCIIdentity interface {
 	DeleteOCIGroupMembership(ctx context.Context, id string) error
 }
 
+// DynamicGroups is OCI's dynamic group surface: groups whose members are the
+// instances, functions and other resources a matching rule selects, rather
+// than users added one by one. The portable interface reaches the same records
+// as roles, keyed by name; OCI addresses them by OCID within a compartment.
+// The matching rule is stored as given and never evaluated.
+type DynamicGroups interface {
+	CreateOCIDynamicGroup(ctx context.Context, spec identityprovider.DynamicGroupSpec) (
+		*identityprovider.DynamicGroupInfo, error)
+	GetOCIDynamicGroup(ctx context.Context, id string) (*identityprovider.DynamicGroupInfo, error)
+	ListOCIDynamicGroups(ctx context.Context, compartmentID string) ([]identityprovider.DynamicGroupInfo, error)
+	UpdateOCIDynamicGroup(ctx context.Context, id string, upd identityprovider.DynamicGroupUpdate) (
+		*identityprovider.DynamicGroupInfo, error)
+	DeleteOCIDynamicGroup(ctx context.Context, id string) error
+}
+
 // StatementPolicies is OCI's policy surface: English-like statement strings
 // evaluated against a compartment subtree, not the JSON documents the portable
 // policy operations assume, so neither the document model nor policy
@@ -146,10 +167,11 @@ type StatementPolicies interface {
 // the OCI capabilities the driver may implement; a driver that implements none
 // answers 501 rather than a wrong shape.
 type Handler struct {
-	identity     OCIIdentity
-	compartments Compartments
-	policies     StatementPolicies
-	work         *workrequest.Store
+	identity      OCIIdentity
+	dynamicGroups DynamicGroups
+	compartments  Compartments
+	policies      StatementPolicies
+	work          *workrequest.Store
 }
 
 // New returns an Identity handler backed by drv, discovering the OCI-shaped
@@ -157,13 +179,14 @@ type Handler struct {
 func New(drv iamdriver.IAM, work *workrequest.Store) *Handler {
 	h := &Handler{work: work}
 	h.identity, _ = drv.(OCIIdentity)
+	h.dynamicGroups, _ = drv.(DynamicGroups)
 	h.compartments, _ = drv.(Compartments)
 	h.policies, _ = drv.(StatementPolicies)
 
 	return h
 }
 
-// Matches claims the five identity collections under /20160918/, plus the two
+// Matches claims the six identity collections under /20160918/, plus the two
 // surfaces it serves only to disclose.
 func (*Handler) Matches(r *http.Request) bool {
 	if isQuotasPath(r.URL.Path) {
@@ -176,7 +199,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch collection {
-	case segUsers, segGroups, segMemberships, segPolicies, segCompartments:
+	case segUsers, segGroups, segMemberships, segDynamicGroups, segPolicies, segCompartments:
 		return true
 	default:
 		return false
@@ -210,6 +233,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.routePrincipal(w, r, kindGroup, id)
 	case segMemberships:
 		h.routeMembership(w, r, id)
+	case segDynamicGroups:
+		h.routeDynamicGroup(w, r, id)
 	case segPolicies:
 		h.routePolicy(w, r, id)
 	case segCompartments:
@@ -339,6 +364,26 @@ func paginate[T any](items []T, r *http.Request) (window []T, next string) {
 	}
 
 	return items[offset:end], next
+}
+
+// writeNamedList converts infos to their wire shape, keeps only those named by
+// the name query parameter when it is present (OCI matches it exactly, before
+// pagination), and writes one page of the result.
+func writeNamedList[I, R any](
+	w http.ResponseWriter, r *http.Request, infos []I, nameOf func(*I) string, toResource func(*I) R,
+) {
+	name := r.URL.Query().Get("name")
+	out := make([]R, 0, len(infos))
+
+	for i := range infos {
+		if name != "" && nameOf(&infos[i]) != name {
+			continue
+		}
+
+		out = append(out, toResource(&infos[i]))
+	}
+
+	writeList(w, r, out)
 }
 
 // writeList writes one page of a list response.

@@ -77,7 +77,7 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 
 		akid := sigv4.AccessKeyID(r)
 		if akid == "" {
-			writeAuthError(w, r, &sigv4.AuthError{
+			writeGateAuthError(w, r, h, &sigv4.AuthError{
 				Code:       "MissingAuthenticationToken",
 				Message:    "Request is missing Authentication Token",
 				HTTPStatus: http.StatusForbidden,
@@ -92,9 +92,9 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 		// then authorized as its owner: a role session strictly against the
 		// role's policies, a GetSessionToken session as the user that minted it.
 		var (
-			principal   authctx.Principal
-			kind        stssrv.SessionKind
-			aerr        *sigv4.AuthError
+			principal authctx.Principal
+			kind      stssrv.SessionKind
+			aerr      *sigv4.AuthError
 		)
 
 		if strings.HasPrefix(akid, tempCredentialPrefix) {
@@ -106,7 +106,7 @@ func newAuthGate(g *gateConfig) func(http.ResponseWriter, *http.Request) (*http.
 		restore()
 
 		if aerr != nil {
-			writeAuthError(w, r, aerr)
+			writeGateAuthError(w, r, h, aerr)
 			return r, false
 		}
 
@@ -217,6 +217,24 @@ func drainBody(r *http.Request) []byte {
 
 func withPrincipal(r *http.Request, p authctx.Principal) *http.Request {
 	return r.WithContext(authctx.WithPrincipal(r.Context(), p))
+}
+
+// authErrorWriter is implemented by handlers whose clients expect an
+// authentication failure in their own wire shape: the ECR registry v2 data
+// plane answers docker with an OCI 401 and a Basic challenge.
+type authErrorWriter interface {
+	WriteAuthError(w http.ResponseWriter, r *http.Request, status int, code, msg string)
+}
+
+// writeGateAuthError renders an authentication failure for the handler
+// dispatch would pick, in its own shape when it has one.
+func writeGateAuthError(w http.ResponseWriter, r *http.Request, h server.Handler, aerr *sigv4.AuthError) {
+	if aw, ok := h.(authErrorWriter); ok {
+		aw.WriteAuthError(w, r, aerr.HTTPStatus, aerr.Code, aerr.Message)
+		return
+	}
+
+	writeAuthError(w, r, aerr)
 }
 
 // writeAuthError renders a 403 in the wire format the request expects: JSON for

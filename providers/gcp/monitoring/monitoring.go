@@ -11,7 +11,6 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/alarmeval"
 	"github.com/stackshy/cloudemu/v2/services/monitoring/driver"
@@ -66,11 +65,18 @@ type alarmData struct {
 type Mock struct {
 	// alarmMu guards every alarm field and is taken before mu. Notifications
 	// are delivered only after both are released.
-	alarmMu          sync.Mutex
-	mu               sync.RWMutex
-	metrics          map[metricKey][]driver.MetricDatum
-	alarms           *memstore.Store[*alarmData]
-	channels         *memstore.Store[*driver.NotificationChannelInfo]
+	alarmMu  sync.Mutex
+	mu       sync.RWMutex
+	metrics  map[metricKey][]driver.MetricDatum
+	alarms   *memstore.Store[*alarmData]
+	channels *memstore.Store[*driver.NotificationChannelInfo]
+	// gcpMu makes each Cloud Monitoring resource or time series change atomic.
+	// It is never held while notifications are delivered.
+	gcpMu     sync.Mutex
+	resources *memstore.Store[*resource]
+	// latest holds, per metric, each series' newest timestamp. A missing entry
+	// is rebuilt from metrics on the next write. Guarded by mu.
+	latest           map[metricKey]map[string]time.Time
 	history          []driver.AlarmHistoryEntry
 	opts             *config.Options
 	webhookDeliverer WebhookDeliverer
@@ -84,8 +90,10 @@ type Mock struct {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		metrics:          make(map[metricKey][]driver.MetricDatum),
+		latest:           make(map[metricKey]map[string]time.Time),
 		alarms:           memstore.New[*alarmData](),
 		channels:         memstore.New[*driver.NotificationChannelInfo](),
+		resources:        memstore.New[*resource](),
 		opts:             opts,
 		webhookDeliverer: newHTTPWebhookDeliverer(),
 	}
@@ -104,6 +112,7 @@ func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error
 			MetricName: data[i].MetricName,
 		}
 		m.metrics[key] = append(m.metrics[key], data[i])
+		delete(m.latest, key)
 	}
 	m.mu.Unlock()
 
@@ -281,49 +290,26 @@ func (m *Mock) ListMetrics(_ context.Context, namespace string) ([]string, error
 	return names, nil
 }
 
-// GCPSeriesKeys returns the (namespace, metricName) pairs that currently hold
-// metric data. It backs the GCP timeSeries.list / metricDescriptors surface,
-// which enumerates metric types independently of the AWS-shaped ListMetrics.
-func (m *Mock) GCPSeriesKeys() []driver.MetricIdentifier {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	keys := make([]driver.MetricIdentifier, 0, len(m.metrics))
-	for key := range m.metrics {
-		keys = append(keys, driver.MetricIdentifier{Namespace: key.Namespace, MetricName: key.MetricName})
-	}
-
-	sort.Slice(keys, func(i, j int) bool {
-		if keys[i].Namespace != keys[j].Namespace {
-			return keys[i].Namespace < keys[j].Namespace
-		}
-
-		return keys[i].MetricName < keys[j].MetricName
-	})
-
-	return keys
-}
-
-// GCPRawSeries returns a copy of every raw datum stored for namespace+metricName.
-// timeSeries.list groups these by their label set into individual series, which
-// the aggregated GetMetricData path cannot express.
-func (m *Mock) GCPRawSeries(namespace, metricName string) []driver.MetricDatum {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	src := m.metrics[metricKey{Namespace: namespace, MetricName: metricName}]
-	out := make([]driver.MetricDatum, len(src))
-	copy(out, src)
-
-	return out
-}
-
 // CreateAlarm creates or updates an alert policy with the given configuration.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
+	fire, err := m.putAlarm(cfg)
+	if err != nil {
+		return err
+	}
+
+	m.deliver([]*incidentFire{fire})
+
+	return nil
+}
+
+// putAlarm stores and evaluates an alert policy, leaving delivery to the caller.
+//
+//nolint:gocritic // hugeParam: takes CreateAlarm's config unchanged.
+func (m *Mock) putAlarm(cfg driver.AlarmConfig) (*incidentFire, error) {
 	if cfg.Name == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "alert policy name is required")
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "alert policy name is required")
 	}
 
 	dims := make(map[string]string, len(cfg.Dimensions))
@@ -363,9 +349,7 @@ func (m *Mock) CreateAlarm(_ context.Context, cfg driver.AlarmConfig) error {
 	fire := m.evaluateLocked(alarm, now)
 	m.alarmMu.Unlock()
 
-	m.deliver([]*incidentFire{fire})
-
-	return nil
+	return fire, nil
 }
 
 // DeleteAlarm deletes the alert policy with the given name.
@@ -474,8 +458,9 @@ func (m *Mock) CreateNotificationChannel(
 		tags[k] = v
 	}
 
+	id, _ := nextID()
 	ch := &driver.NotificationChannelInfo{
-		ID:       idgen.GenerateID("chan-"),
+		ID:       id,
 		Name:     cfg.Name,
 		Type:     cfg.Type,
 		Endpoint: cfg.Endpoint,

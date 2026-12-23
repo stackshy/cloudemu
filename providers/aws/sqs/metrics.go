@@ -199,8 +199,8 @@ func (qd *queueData) lastAccessedAt() time.Time {
 
 // accessQueue looks up the queue at url for an API action and records the
 // access, which keeps the queue active for its CloudWatch gauges.
-func (m *Mock) accessQueue(url string) (*queueData, bool) {
-	qd, ok := m.queues.Get(url)
+func (m *Mock) accessQueue(ctx context.Context, url string) (*queueData, bool) {
+	qd, ok := m.queues.Get(m.storedURL(ctx, url))
 	if ok {
 		qd.touch(m.opts.Clock.Now())
 	}

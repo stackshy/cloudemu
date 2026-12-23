@@ -296,8 +296,11 @@ type ModifyInstanceInput struct {
 	RestrictOutboundNetworkAccess string
 	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
 	// nil means "no change". NewInstanceID renames the instance (and its ARN).
-	NewInstanceID              string
-	BackupRetentionPeriod      int
+	NewInstanceID         string
+	BackupRetentionPeriod int
+	// BackupRetentionPeriodSet distinguishes an explicit 0 (disable automated
+	// backups) from an omitted BackupRetentionPeriod on ModifyInstance.
+	BackupRetentionPeriodSet   bool
 	PreferredBackupWindow      string
 	PreferredMaintenanceWindow string
 	StorageType                string
@@ -426,7 +429,7 @@ type PendingModifiedValues struct {
 	// MasterUserPassword is always MaskedPassword ("****") when a password
 	// change is pending; the plaintext is never echoed.
 	MasterUserPassword    string
-	BackupRetentionPeriod int
+	BackupRetentionPeriod *int
 	MultiAZ               *bool
 	Iops                  int
 	StorageType           string
@@ -436,7 +439,29 @@ type PendingModifiedValues struct {
 // a nil PendingModifiedValues (which reads as absent) instead of an empty one.
 func (p *PendingModifiedValues) IsEmpty() bool {
 	return p.InstanceClass == "" && p.AllocatedStorage == 0 && p.EngineVersion == "" &&
-		p.MasterUserPassword == "" && p.BackupRetentionPeriod == 0 && p.MultiAZ == nil &&
+		p.MasterUserPassword == "" && p.BackupRetentionPeriod == nil && p.MultiAZ == nil &&
+		p.Iops == 0 && p.StorageType == ""
+}
+
+// ClusterPendingModifiedValues records the deferrable ModifyDBCluster changes
+// that are scheduled but not yet applied (ApplyImmediately=false). It is an
+// AWS RDS concept; other engines leave it nil.
+type ClusterPendingModifiedValues struct {
+	EngineVersion                    string
+	MasterUserPassword               string
+	DBClusterIdentifier              string
+	AllocatedStorage                 int
+	BackupRetentionPeriod            int
+	IAMDatabaseAuthenticationEnabled *bool
+	Iops                             int
+	StorageType                      string
+}
+
+// IsEmpty reports whether no deferrable cluster change is pending.
+func (p *ClusterPendingModifiedValues) IsEmpty() bool {
+	return p.EngineVersion == "" && p.MasterUserPassword == "" &&
+		p.DBClusterIdentifier == "" && p.AllocatedStorage == 0 &&
+		p.BackupRetentionPeriod == 0 && p.IAMDatabaseAuthenticationEnabled == nil &&
 		p.Iops == 0 && p.StorageType == ""
 }
 
@@ -599,6 +624,10 @@ type Cluster struct {
 	// DBCluster AssociatedRoles). Empty for non-AWS engines and clusters without
 	// role associations.
 	AssociatedRoles []DBClusterRole
+	// PendingModifiedValues holds deferrable ModifyDBCluster changes (such as
+	// EngineVersion) scheduled with ApplyImmediately=false until the next
+	// maintenance window. Nil when nothing is pending (AWS RDS DBCluster).
+	PendingModifiedValues *ClusterPendingModifiedValues
 	// Scope records where an Azure SQL logical server lives (subscription/
 	// resource group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope

@@ -63,12 +63,8 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]policyResource, 0, len(infos))
-	for i := range infos {
-		out = append(out, toPolicyResource(&infos[i]))
-	}
-
-	writeList(w, r, out)
+	writeNamedList(w, r, infos, func(p *identityprovider.StatementPolicyInfo) string { return p.Name },
+		toPolicyResource)
 }
 
 func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, id string) {

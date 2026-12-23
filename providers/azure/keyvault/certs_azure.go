@@ -1,15 +1,16 @@
 package keyvault
 
 import (
-	"bytes"
 	"context"
+	"crypto"
+	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha1" //nolint:gosec // x5t is defined by Key Vault as the SHA-1 thumbprint of the DER cert
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/pem"
 	"math/big"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -48,7 +49,9 @@ type certData struct {
 	versions       []certVersion
 	deletedAt      time.Time
 	scheduledPurge time.Time
-	mu             sync.RWMutex
+	// cancelRequested is the cancellation flag of the latest create operation.
+	cancelRequested bool
+	mu              sync.RWMutex
 }
 
 func (v *certVersion) toKV(name string) driver.KVCertificate {
@@ -155,24 +158,18 @@ func generateSelfSigned(
 	return der, key, notBefore, notAfter, nil
 }
 
-// certAndKeyPEM encodes the certificate and its RSA private key as a PEM bundle,
-// the form Key Vault's addressable secret returns for an exportable certificate.
-func certAndKeyPEM(der []byte, key *rsa.PrivateKey) []byte {
-	var buf bytes.Buffer
-
-	_ = pem.Encode(&buf, &pem.Block{Type: "CERTIFICATE", Bytes: der})
-	_ = pem.Encode(&buf, &pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
-
-	return buf.Bytes()
-}
-
 // CreateCertificate generates a self-signed certificate and stores it as the
 // current version, appending a new version when the name already exists.
 func (m *Mock) CreateCertificate(
 	_ context.Context, vault, name string, params *driver.KVCreateCertificateParams,
 ) (*driver.KVCertificate, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "certificate name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
+	}
+
+	contentType, err := resolveContentType(params.ContentType)
+	if err != nil {
+		return nil, err
 	}
 
 	months := params.ValidityMonths
@@ -187,13 +184,18 @@ func (m *Mock) CreateCertificate(
 		return nil, errors.Newf(errors.Internal, "generate certificate: %v", err)
 	}
 
+	leaf, err := x509.ParseCertificate(der)
+	if err != nil {
+		return nil, errors.Newf(errors.Internal, "parse certificate: %v", err)
+	}
+
 	sum := sha1.Sum(der) //nolint:gosec // x5t is the SHA-1 thumbprint by Key Vault's definition
 
 	v := certVersion{
 		versionID:   hexVersion(),
 		cer:         der,
 		thumbprint:  sum[:],
-		contentType: params.ContentType,
+		contentType: contentType,
 		policyRaw:   copyBytes(params.PolicyRaw),
 		tags:        copyTags(params.Tags),
 		enabled:     params.Attributes.Enabled,
@@ -204,22 +206,75 @@ func (m *Mock) CreateCertificate(
 		current:     true,
 	}
 
-	if err := m.storeCertVersion(vault, name, &v); err != nil {
+	if err := m.issueCertVersion(vault, name, &v, key, leaf, nil); err != nil {
 		return nil, err
 	}
-
-	// A Key Vault certificate also creates an addressable key and secret with
-	// the same name and version: the secret returns the certificate value, the
-	// key exposes the certificate's key operations. Their attributes mirror the
-	// certificate's, so SID/KID on the certificate bundle resolve to real
-	// objects (Terraform azurerm_key_vault_certificate.secret_id, azcertificates
-	// CertificateBundle.SID/KID).
-	m.mintCertSecret(vault, name, &v, certAndKeyPEM(der, key))
-	m.mintCertKey(vault, name, &v, key)
 
 	kv := v.toKV(name)
 
 	return &kv, nil
+}
+
+// issueCertVersion stores v as the current certificate version and mints the
+// addressable key and secret Key Vault creates with the same name and version:
+// the secret holds the certificate and private key in the version's content
+// type, the key exposes the certificate's key operations. Their attributes
+// mirror the certificate's, so SID/KID on the certificate bundle resolve.
+func (m *Mock) issueCertVersion(
+	vault, name string, v *certVersion, key crypto.PrivateKey, leaf *x509.Certificate, chain []*x509.Certificate,
+) error {
+	value, err := certSecretValue(v.contentType, key, leaf, chain)
+	if err != nil {
+		return errors.Newf(errors.Internal, "encode certificate secret: %v", err)
+	}
+
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := nameHeldOutsideCert(vd, name); err != nil {
+		return err
+	}
+
+	if err := m.storeCertVersion(vault, name, v); err != nil {
+		return err
+	}
+
+	m.mintCertSecret(vault, name, v, value)
+	m.mintCertKey(vault, name, v, key)
+
+	return nil
+}
+
+// nameHeldOutsideCert reports the conflict Key Vault returns when a new
+// certificate's name is already used by a secret or key of its own: the
+// certificate's addressable secret and key need that name.
+func nameHeldOutsideCert(vd *vaultData, name string) error {
+	if _, ok := vd.certs.Get(name); ok {
+		return nil
+	}
+
+	if _, ok := vd.secrets.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists, "a secret named %q already exists; a certificate needs the name for its secret", name)
+	}
+
+	if _, ok := vd.keys.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists, "a key named %q already exists; a certificate needs the name for its key", name)
+	}
+
+	return nil
+}
+
+// certOwnsName reports a conflict when name belongs to a certificate, live or
+// soft-deleted: its secret and key change only through the certificate.
+// The caller holds vd.certMu.
+func certOwnsName(vd *vaultData, kind, name string) error {
+	if _, ok := vd.certs.Get(name); ok {
+		return errors.Newf(errors.AlreadyExists,
+			"%s %q is managed by certificate %q; change it through the certificate", kind, name, name)
+	}
+
+	return nil
 }
 
 // storeCertVersion appends v as the current version of name, creating the
@@ -241,6 +296,7 @@ func (m *Mock) storeCertVersion(vault, name string, v *certVersion) error {
 		}
 
 		cd.versions = append(cd.versions, *v)
+		cd.cancelRequested = false
 
 		return nil
 	}
@@ -251,13 +307,13 @@ func (m *Mock) storeCertVersion(vault, name string, v *certVersion) error {
 }
 
 // mintCertSecret inserts the managed addressable secret backing a certificate
-// version, carrying the certificate as a PEM bundle. The secret shares the
-// certificate's version id so the certificate's SID resolves to it.
-func (m *Mock) mintCertSecret(vault, name string, v *certVersion, pemBundle []byte) {
+// version. The secret shares the certificate's version id so the
+// certificate's SID resolves to it.
+func (m *Mock) mintCertSecret(vault, name string, v *certVersion, value []byte) {
 	sv := secretVersion{
 		versionID:   v.versionID,
-		value:       pemBundle,
-		contentType: "application/x-pem-file",
+		value:       value,
+		contentType: v.contentType,
 		enabled:     v.enabled,
 		expires:     v.expires,
 		notBefore:   v.notBefore,
@@ -296,14 +352,11 @@ func (m *Mock) mintCertSecret(vault, name string, v *certVersion, pemBundle []by
 }
 
 // mintCertKey inserts the managed addressable key backing a certificate
-// version, reusing the certificate's RSA key material. The key shares the
-// certificate's version id so the certificate's KID resolves to it.
-func (m *Mock) mintCertKey(vault, name string, v *certVersion, key *rsa.PrivateKey) {
+// version, reusing the certificate's RSA or EC key material. The key shares
+// the certificate's version id so the certificate's KID resolves to it.
+func (m *Mock) mintCertKey(vault, name string, v *certVersion, key crypto.PrivateKey) {
 	kvv := keyVersion{
 		versionID: v.versionID,
-		kty:       ktyRSA,
-		keyOps:    defaultKeyOps(ktyRSA),
-		rsaKey:    key,
 		enabled:   v.enabled,
 		expires:   v.expires,
 		notBefore: v.notBefore,
@@ -312,6 +365,15 @@ func (m *Mock) mintCertKey(vault, name string, v *certVersion, key *rsa.PrivateK
 		current:   true,
 		managed:   true,
 	}
+
+	switch k := key.(type) {
+	case *ecdsa.PrivateKey:
+		kvv.kty, kvv.curve, kvv.ecKey = ktyEC, curveName(k.Curve), k
+	case *rsa.PrivateKey:
+		kvv.kty, kvv.rsaKey = ktyRSA, k
+	}
+
+	kvv.keyOps = defaultKeyOps(kvv.kty)
 
 	store := m.vault(vault).keys
 
@@ -348,6 +410,31 @@ func (m *Mock) GetCertificate(_ context.Context, vault, name, version string) (*
 	}
 
 	kv := v.toKV(name)
+	kv.CancellationRequested = cd.cancelRequested
+
+	return &kv, nil
+}
+
+// CancelCertificateOperation records a cancellation request on the latest
+// create operation and returns the current version.
+func (m *Mock) CancelCertificateOperation(_ context.Context, vault, name string, cancel bool) (*driver.KVCertificate, error) {
+	cd := liveCert(m.vault(vault).certs, name)
+	if cd == nil {
+		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
+	}
+
+	cd.mu.Lock()
+	defer cd.mu.Unlock()
+
+	v := findCertVersion(cd, "")
+	if v == nil {
+		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
+	}
+
+	cd.cancelRequested = cancel
+
+	kv := v.toKV(name)
+	kv.CancellationRequested = cancel
 
 	return &kv, nil
 }
@@ -367,6 +454,8 @@ func (m *Mock) ListCertificates(_ context.Context, vault string) ([]driver.KVCer
 		}
 		cd.mu.RUnlock()
 	}
+
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 
 	return out, nil
 }
@@ -390,10 +479,12 @@ func (m *Mock) ListCertificateVersions(_ context.Context, vault, name string) ([
 }
 
 // DeleteCertificate soft-deletes a certificate and returns its deleted view.
-//
-//nolint:dupl // parallel certificate/key soft-delete; the shared shape is intentional
 func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver.KVDeletedCertificate, error) {
-	cd := liveCert(m.vault(vault).certs, name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	cd := liveCert(vd.certs, name)
 	if cd == nil {
 		return nil, errors.Newf(errors.NotFound, "certificate %q not found", name)
 	}
@@ -404,6 +495,8 @@ func (m *Mock) DeleteCertificate(_ context.Context, vault, name string) (*driver
 	now := m.opts.Clock.Now().UTC()
 	cd.deletedAt = now
 	cd.scheduledPurge = now.AddDate(0, 0, purgeWindowDays)
+
+	m.setManagedDeleted(vault, name, cd.deletedAt, cd.scheduledPurge)
 
 	return deletedCertView(cd), nil
 }
@@ -457,14 +550,18 @@ func (m *Mock) ListDeletedCertificates(_ context.Context, vault string) ([]drive
 		cd.mu.RUnlock()
 	}
 
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+
 	return out, nil
 }
 
 // RecoverDeletedCertificate clears the soft-delete state of a certificate.
-//
-//nolint:dupl // parallel certificate/secret recover; the shared shape is intentional
 func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) (*driver.KVCertificate, error) {
-	cd, ok := m.vault(vault).certs.Get(name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	cd, ok := vd.certs.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "deleted certificate %q not found", name)
 	}
@@ -479,6 +576,8 @@ func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) 
 	cd.deletedAt = time.Time{}
 	cd.scheduledPurge = time.Time{}
 
+	m.setManagedDeleted(vault, name, time.Time{}, time.Time{})
+
 	v := findCertVersion(cd, "")
 
 	var kv driver.KVCertificate
@@ -491,7 +590,11 @@ func (m *Mock) RecoverDeletedCertificate(_ context.Context, vault, name string) 
 
 // PurgeDeletedCertificate permanently removes a soft-deleted certificate.
 func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) error {
-	store := m.vault(vault).certs
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	store := vd.certs
 
 	cd, ok := store.Get(name)
 	if !ok {
@@ -508,5 +611,77 @@ func (m *Mock) PurgeDeletedCertificate(_ context.Context, vault, name string) er
 
 	store.Delete(name)
 
+	m.purgeManaged(vault, name)
+
 	return nil
+}
+
+// hasManagedSecret reports whether any version is certificate-managed.
+func hasManagedSecret(sd *secretData) bool {
+	for i := range sd.versions {
+		if sd.versions[i].managed {
+			return true
+		}
+	}
+
+	return false
+}
+
+func hasManagedKey(kd *keyData) bool {
+	for i := range kd.versions {
+		if kd.versions[i].managed {
+			return true
+		}
+	}
+
+	return false
+}
+
+// setManagedDeleted soft-deletes (zero deletedAt recovers) the secret and key
+// that back a certificate, which Key Vault deletes and recovers together with
+// the certificate.
+func (m *Mock) setManagedDeleted(vault, name string, deletedAt, purgeAt time.Time) {
+	vd := m.vault(vault)
+
+	if sd, ok := vd.secrets.Get(name); ok {
+		sd.mu.Lock()
+		if hasManagedSecret(sd) {
+			sd.deletedAt, sd.scheduledPurge = deletedAt, purgeAt
+		}
+		sd.mu.Unlock()
+	}
+
+	if kd, ok := vd.keys.Get(name); ok {
+		kd.mu.Lock()
+		if hasManagedKey(kd) {
+			kd.deletedAt, kd.scheduledPurge = deletedAt, purgeAt
+		}
+		kd.mu.Unlock()
+	}
+}
+
+// purgeManaged removes the soft-deleted secret and key that backed a purged
+// certificate.
+func (m *Mock) purgeManaged(vault, name string) {
+	vd := m.vault(vault)
+
+	if sd, ok := vd.secrets.Get(name); ok {
+		sd.mu.RLock()
+		drop := hasManagedSecret(sd) && !sd.deletedAt.IsZero()
+		sd.mu.RUnlock()
+
+		if drop {
+			vd.secrets.Delete(name)
+		}
+	}
+
+	if kd, ok := vd.keys.Get(name); ok {
+		kd.mu.RLock()
+		drop := hasManagedKey(kd) && !kd.deletedAt.IsZero()
+		kd.mu.RUnlock()
+
+		if drop {
+			vd.keys.Delete(name)
+		}
+	}
 }

@@ -37,3 +37,20 @@ func invalidResourceFormat(arn string) error {
 		Err:       errors.Newf(errors.InvalidArgument, "invalid resource ARN format: %s", arn),
 	}
 }
+
+// versionMismatch builds a VersionMismatchException-tagged error for a
+// CurrentVersion that is not the resource's latest version.
+func versionMismatch(what, version string) error {
+	return &driver.APIError{
+		Exception: driver.ExVersionMismatch,
+		Err:       errors.Newf(errors.FailedPrecondition, "current version %s does not match %s version", version, what),
+	}
+}
+
+// tagLimitExceeded builds a TagsPerResourceExceededLimitException-tagged error.
+func tagLimitExceeded(count int) error {
+	return &driver.APIError{
+		Exception: driver.ExTagsPerResourceExceeded,
+		Err:       errors.Newf(errors.ResourceExhausted, "a resource can have at most %d tags, got %d", maxTagsPerResource, count),
+	}
+}

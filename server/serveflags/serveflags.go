@@ -261,7 +261,10 @@ func registerEnforceAuthFlag(fs *flag.FlagSet, c *CommonConfig) {
 			"calls are refused. Azure: "+
 			"validate each request's Bearer token claims (accepted audience, expiry, a principal claim) and reject "+
 			"missing/malformed/expired/wrong-audience tokens with 401. The token signature is not verified (no Azure AD signing "+
-			"key), so this is claims-based authentication only; RBAC authorization is a follow-up. The /_cloudemu admin endpoints "+
+			"key), so this is claims-based authentication only; RBAC authorization is a follow-up. "+
+			"GCP: require a bearer token from the emulator's /token endpoint (service-account key, jwt-bearer grant), from "+
+			"generateAccessToken, a self-signed service-account JWT, or the --admin-token (401 otherwise); no role checks yet. "+
+			"The /_cloudemu admin endpoints "+
 			"(all but health) then require the --admin-token bearer token")
 }
 

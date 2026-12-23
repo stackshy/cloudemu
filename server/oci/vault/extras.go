@@ -13,9 +13,9 @@ type VaultManagement interface {
 	GetVault(id string) (*vaultprovider.VaultInfo, error)
 	ListVaults(compartmentID string) ([]vaultprovider.VaultInfo, error)
 	UpdateVault(id string, upd vaultprovider.Update) (*vaultprovider.VaultInfo, error)
-	ScheduleVaultDeletion(id, at string) (*vaultprovider.VaultInfo, error)
-	CancelVaultDeletion(id string) (*vaultprovider.VaultInfo, error)
-	ChangeVaultCompartment(id, compartmentID string) error
+	ScheduleVaultDeletion(id, at, ifMatch string) (*vaultprovider.VaultInfo, error)
+	CancelVaultDeletion(id, ifMatch string) (*vaultprovider.VaultInfo, error)
+	ChangeVaultCompartment(id, compartmentID, ifMatch string) (etag string, err error)
 	VaultIDByLabel(label string) (string, bool)
 }
 
@@ -28,13 +28,27 @@ type KeyManagement interface {
 	GetKey(id string) (*vaultprovider.KeyInfo, error)
 	ListKeys(compartmentID, vaultID string) ([]vaultprovider.KeyInfo, error)
 	UpdateKey(id string, upd vaultprovider.Update) (*vaultprovider.KeyInfo, error)
-	ScheduleKeyDeletion(id, at string) (*vaultprovider.KeyInfo, error)
-	CancelKeyDeletion(id string) (*vaultprovider.KeyInfo, error)
-	ChangeKeyCompartment(id, compartmentID string) error
+	EnableKey(id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	DisableKey(id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	ScheduleKeyDeletion(id, at, ifMatch string) (*vaultprovider.KeyInfo, error)
+	CancelKeyDeletion(id, ifMatch string) (*vaultprovider.KeyInfo, error)
+	ChangeKeyCompartment(id, compartmentID, ifMatch string) (etag string, err error)
 
 	CreateKeyVersion(keyID string) (*vaultprovider.KeyVersionInfo, error)
 	GetKeyVersion(keyID, versionID string) (*vaultprovider.KeyVersionInfo, error)
 	ListKeyVersions(keyID string) ([]vaultprovider.KeyVersionInfo, error)
+	ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
+	CancelKeyVersionDeletion(keyID, versionID, ifMatch string) (*vaultprovider.KeyVersionInfo, error)
+}
+
+// KeyCrypto is the KMS crypto endpoint. The portable KMS driver addresses keys
+// and versions its own way, so it does not fit here either.
+type KeyCrypto interface {
+	Encrypt(in *vaultprovider.EncryptInput) (*vaultprovider.EncryptedData, error)
+	Decrypt(in *vaultprovider.DecryptInput) (*vaultprovider.DecryptedData, error)
+	GenerateDataKey(in *vaultprovider.DataKeyInput) (*vaultprovider.DataKey, error)
+	Sign(in *vaultprovider.SignInput) (*vaultprovider.SignedData, error)
+	Verify(in *vaultprovider.SignInput, signature []byte) (bool, error)
 }
 
 // SecretManagement is the OCI-shaped secret surface. The portable driver keys
@@ -47,15 +61,17 @@ type SecretManagement interface {
 	GetOCISecret(id string) (*vaultprovider.SecretInfo, error)
 	ListOCISecrets(compartmentID, vaultID, name string) ([]vaultprovider.SecretInfo, error)
 	UpdateOCISecret(id string, upd *vaultprovider.SecretUpdate) (*vaultprovider.SecretInfo, error)
-	ScheduleOCISecretDeletion(id, at string) (*vaultprovider.SecretInfo, error)
-	CancelOCISecretDeletion(id string) (*vaultprovider.SecretInfo, error)
-	ChangeSecretCompartment(id, compartmentID string) error
+	ScheduleOCISecretDeletion(id, at, ifMatch string) (*vaultprovider.SecretInfo, error)
+	CancelOCISecretDeletion(id, ifMatch string) (*vaultprovider.SecretInfo, error)
+	ChangeSecretCompartment(id, compartmentID, ifMatch string) (etag string, err error)
 	SecretCompartment(id string) string
 
 	ListOCISecretVersions(secretID string) ([]vaultprovider.SecretVersionInfo, error)
 	GetOCISecretVersion(secretID string, number int64) (*vaultprovider.SecretVersionInfo, error)
-	ScheduleSecretVersionDeletion(secretID string, number int64, at string) (*vaultprovider.SecretVersionInfo, error)
-	CancelSecretVersionDeletion(secretID string, number int64) (*vaultprovider.SecretVersionInfo, error)
+	ScheduleSecretVersionDeletion(
+		secretID string, number int64, at, ifMatch string,
+	) (*vaultprovider.SecretVersionInfo, error)
+	CancelSecretVersionDeletion(secretID string, number int64, ifMatch string) (*vaultprovider.SecretVersionInfo, error)
 
 	GetSecretBundle(secretID string, sel vaultprovider.BundleSelector) (*vaultprovider.SecretBundle, error)
 	GetSecretBundleByName(vaultID, name string, sel vaultprovider.BundleSelector) (*vaultprovider.SecretBundle, error)
@@ -68,5 +84,6 @@ type SecretManagement interface {
 type Extras interface {
 	VaultManagement
 	KeyManagement
+	KeyCrypto
 	SecretManagement
 }

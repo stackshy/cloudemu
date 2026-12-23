@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -168,5 +169,83 @@ func TestStorageEngineOffByDefault(t *testing.T) {
 
 	if m := modeFor(t, modes, capStorage); m.status != modeOff {
 		t.Fatalf("storage status = %q, want %q", m.status, modeOff)
+	}
+}
+
+// uidProbe returns an effective-uid probe fixed to uid, so the root degrade path
+// runs the same on any host (a CI runner, a root container or a laptop).
+func uidProbe(uid int) func() int { return func() int { return uid } }
+
+// TestPostgresDegradesWhenRunningAsRoot covers #1819: initdb refuses to run as
+// root, so --db=postgres under uid 0 must not claim "real". The db falls back to
+// in-memory with the reason, and no database engine is wired.
+func TestPostgresDegradesWhenRunningAsRoot(t *testing.T) {
+	sel := engineSelection{db: dbPostgres, euid: uidProbe(0)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions returned error instead of degrading: %v", err)
+	}
+
+	m := modeFor(t, modes, capDB)
+	if m.status != modeMemory || m.detail != reasonPostgresRoot {
+		t.Fatalf("db mode = %q (%q), want %q (%q)", m.status, m.detail, modeMemory, reasonPostgresRoot)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine != nil {
+		t.Fatalf("db degraded but DatabaseEngine is wired")
+	}
+}
+
+// TestPostgresRealWhenNotRoot proves a non-root process keeps the embedded
+// Postgres engine and the "real" MODE row.
+func TestPostgresRealWhenNotRoot(t *testing.T) {
+	sel := engineSelection{db: dbPostgres, euid: uidProbe(10001)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions: %v", err)
+	}
+
+	if m := modeFor(t, modes, capDB); m.status != modeReal {
+		t.Fatalf("db status = %q, want %q", m.status, modeReal)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine == nil {
+		t.Fatalf("db=postgres as non-root wired no DatabaseEngine")
+	}
+}
+
+// TestBothKeepsMySQLWhenRunningAsRoot proves --db=both under uid 0 keeps the
+// Docker MySQL half real and reports the Postgres half as in-memory, instead of
+// dropping MySQL too or claiming both are real.
+func TestBothKeepsMySQLWhenRunningAsRoot(t *testing.T) {
+	sel := engineSelection{db: dbBoth, euid: uidProbe(0)}
+
+	opts, modes, err := sel.buildEngineOptions(withDocker)
+	if err != nil {
+		t.Fatalf("buildEngineOptions: %v", err)
+	}
+
+	m := modeFor(t, modes, capDB)
+	if m.status != modeReal || m.detail != detailMySQLOnlyRoot {
+		t.Fatalf("db mode = %q (%q), want %q (%q)", m.status, m.detail, modeReal, detailMySQLOnlyRoot)
+	}
+
+	if o := config.NewOptions(opts...); o.DatabaseEngine == nil {
+		t.Fatalf("db=both as root wired no DatabaseEngine for the MySQL half")
+	}
+}
+
+// TestWarnDegradedNamesRootReason proves the stderr warning (shown even under
+// --quiet) carries the root reason, so a user sees why Postgres is not real.
+func TestWarnDegradedNamesRootReason(t *testing.T) {
+	var buf strings.Builder
+
+	warnDegraded(&buf, []engineMode{{capDB, modeMemory, reasonPostgresRoot}})
+
+	want := "warning: db engine fell back to in-memory (" + reasonPostgresRoot + ")\n"
+	if buf.String() != want {
+		t.Fatalf("warning = %q, want %q", buf.String(), want)
 	}
 }

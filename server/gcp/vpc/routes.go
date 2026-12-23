@@ -2,76 +2,25 @@ package vpc
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
-	"sync"
+	"strconv"
+	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
+
+// routeKind is the kind of every route body.
+const routeKind = "compute#route"
 
 // Routes are custom static routes on a VPC network, the record that sends a
 // destination range to a next hop (gateway, IP, or instance). A caller
 // building a network with an internet or NAT route creates one here, so
 // without the collection the network step stops before egress works.
 //
-// Like routers and addresses, routes are held in the handler rather than the
-// networking driver: a route's next-hop shape is specific to this provider's
-// REST surface, not part of the portable subset. GCP routes are global.
-type routeStore struct {
-	mu     sync.RWMutex
-	routes map[string]map[string]json.RawMessage // project -> name -> body
-}
-
-func newRouteStore() *routeStore {
-	return &routeStore{routes: map[string]map[string]json.RawMessage{}}
-}
-
-func (s *routeStore) put(project, name string, body json.RawMessage) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.routes[project] == nil {
-		s.routes[project] = map[string]json.RawMessage{}
-	}
-
-	s.routes[project][name] = body
-}
-
-func (s *routeStore) get(project, name string) (json.RawMessage, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	b, ok := s.routes[project][name]
-
-	return b, ok
-}
-
-func (s *routeStore) list(project string) []json.RawMessage {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	byName := s.routes[project]
-	out := make([]json.RawMessage, 0, len(byName))
-
-	for _, b := range byName {
-		out = append(out, b)
-	}
-
-	return out
-}
-
-func (s *routeStore) delete(project, name string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if _, ok := s.routes[project][name]; !ok {
-		return false
-	}
-
-	delete(s.routes[project], name)
-
-	return true
-}
 
 //nolint:gocritic,dupl // rp is a request-scoped value; CRUD route shape is duplicate-by-design across resource types
 func (h *Handler) routeRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
@@ -85,6 +34,11 @@ func (h *Handler) routeRoutes(w http.ResponseWriter, r *http.Request, rp gcprest
 			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 		}
 
+		return
+	}
+
+	if rp.Action != "" {
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown route action "+rp.Action)
 		return
 	}
 
@@ -111,27 +65,35 @@ func (h *Handler) insertRoute(w http.ResponseWriter, r *http.Request, rp gcprest
 	}
 
 	name := rawName(raw)
-	if name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name is required")
+	if !checkResourceName(w, name) || !h.checkRouteBody(w, r, raw) {
 		return
 	}
 
-	if _, exists := h.routes.get(rp.Project, name); exists {
+	if _, exists := h.routes.get(rp.Project, gcprest.ScopeGlobal, name); exists {
 		gcprest.WriteError(w, http.StatusConflict, "alreadyExists", "route "+name+" already exists")
 		return
 	}
 
-	h.routes.put(rp.Project, name, enrichRoute(raw, rp, hostOf(r), name))
+	if err := h.routes.put(rp.Project, gcprest.ScopeGlobal, name, enrichRoute(raw, rp, hostOf(r), name)); err != nil {
+		writeNetError(w, err, false)
+		return
+	}
 
 	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostOf(r), rp.Project,
 		gcprest.ScopeGlobal, "", resourceRoutes, name, "insert"))
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) getRoute(w http.ResponseWriter, _ *http.Request, rp gcprest.ResourcePath) {
-	body, ok := h.routes.get(rp.Project, rp.ResourceName)
+func (h *Handler) getRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	body, ok := h.routes.get(rp.Project, gcprest.ScopeGlobal, rp.ResourceName)
 	if !ok {
+		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
+			gcprest.WriteJSON(w, http.StatusOK, sr.body)
+			return
+		}
+
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "route "+rp.ResourceName+" not found")
+
 		return
 	}
 
@@ -140,7 +102,7 @@ func (h *Handler) getRoute(w http.ResponseWriter, _ *http.Request, rp gcprest.Re
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	page, next, ok := gcplist.FilterPage(w, r, h.routes.list(rp.Project), rawName)
+	page, next, ok := gcplist.FilterPage(w, r, h.allRoutes(r.Context(), rp, hostOf(r)), rawName)
 	if !ok {
 		return
 	}
@@ -156,8 +118,14 @@ func (h *Handler) listRoutes(w http.ResponseWriter, r *http.Request, rp gcprest.
 
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteRoute(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if !h.routes.delete(rp.Project, rp.ResourceName) {
+	if err := h.routes.delete(rp.Project, gcprest.ScopeGlobal, rp.ResourceName); err != nil {
+		if sr, found := h.findSystemRoute(r.Context(), rp, hostOf(r)); found {
+			h.deleteSystemRoute(w, r, rp, sr)
+			return
+		}
+
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "route "+rp.ResourceName+" not found")
+
 		return
 	}
 
@@ -181,7 +149,7 @@ func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string
 		return raw
 	}
 
-	body["kind"] = "compute#route"
+	body["kind"] = routeKind
 	body["id"] = numericID(rp.Project + "/routes/" + name)
 	body["selfLink"] = gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", resourceRoutes, name)
 	body["creationTimestamp"] = nowRFC3339()
@@ -189,6 +157,7 @@ func enrichRoute(raw json.RawMessage, rp gcprest.ResourcePath, host, name string
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	qualifyGlobalRef(body, "nextHopNetwork", host, rp.Project, "networks")
 	qualifyGlobalRef(body, "nextHopGateway", host, rp.Project, "gateways")
+	qualifyTunnelRef(body, host, rp.Project)
 
 	enriched, err := json.Marshal(body)
 	if err != nil {
@@ -210,4 +179,168 @@ func qualifyGlobalRef(body map[string]any, field, host, project, collection stri
 	}
 
 	body[field] = gcprest.SelfLink(host, project, gcprest.ScopeGlobal, "", collection, lastSegment(raw))
+}
+
+// routeBody is the part of a route insert body the validation reads.
+type routeBody struct {
+	Network         string `json:"network"`
+	DestRange       string `json:"destRange"`
+	Priority        *int   `json:"priority"`
+	NextHopInstance string `json:"nextHopInstance"`
+	NextHopIP       string `json:"nextHopIp"`
+	NextHopGateway  string `json:"nextHopGateway"`
+	NextHopVPN      string `json:"nextHopVpnTunnel"`
+	NextHopILB      string `json:"nextHopIlb"`
+}
+
+// checkRouteBody applies the checks compute runs on routes.insert: a valid
+// destRange, a priority in range, exactly one next hop, an existing network
+// and, for nextHopInstance, an existing instance.
+func (h *Handler) checkRouteBody(w http.ResponseWriter, r *http.Request, raw json.RawMessage) bool {
+	var b routeBody
+	if err := json.Unmarshal(raw, &b); err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed route body")
+		return false
+	}
+
+	if !checkRouteFields(w, &b) {
+		return false
+	}
+
+	if b.Network == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'resource.network' not specified")
+		return false
+	}
+
+	if _, err := resolveNetwork(r.Context(), h.net, b.Network); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	if !h.checkNextHopTunnel(w, r, b.NextHopVPN) {
+		return false
+	}
+
+	return h.checkNextHopInstance(w, r, b.NextHopInstance)
+}
+
+// checkRouteFields validates the route fields that need no lookup: destRange,
+// priority and the single next hop.
+func checkRouteFields(w http.ResponseWriter, b *routeBody) bool {
+	if _, _, err := net.ParseCIDR(b.DestRange); err != nil {
+		writeInvalidField(w, "resource.destRange", b.DestRange, "Invalid IPv4 or IPv6 range.")
+		return false
+	}
+
+	if b.Priority != nil && (*b.Priority < 0 || *b.Priority > maxRoutePriority) {
+		writeInvalidField(w, "resource.priority", strconv.Itoa(*b.Priority), "Must be between 0 and 65535.")
+		return false
+	}
+
+	hops := 0
+
+	for _, v := range []string{b.NextHopInstance, b.NextHopIP, b.NextHopGateway, b.NextHopVPN, b.NextHopILB} {
+		if v != "" {
+			hops++
+		}
+	}
+
+	if hops != 1 {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			"Exactly one of nextHopInstance, nextHopIp, nextHopVpnTunnel, nextHopGateway or nextHopIlb must be specified.")
+
+		return false
+	}
+
+	if b.NextHopIP != "" && net.ParseIP(b.NextHopIP) == nil {
+		writeInvalidField(w, "resource.nextHopIp", b.NextHopIP, "Invalid IP address.")
+		return false
+	}
+
+	return true
+}
+
+// qualifyTunnelRef expands a partial nextHopVpnTunnel reference into its self
+// link.
+func qualifyTunnelRef(body map[string]any, host, project string) {
+	const field = "nextHopVpnTunnel"
+
+	ref, _ := body[field].(string)
+
+	switch {
+	case strings.HasPrefix(ref, "regions/"):
+		body[field] = host + gcprest.BasePrefix + "projects/" + project + "/" + ref
+	case strings.HasPrefix(ref, "projects/"):
+		body[field] = host + gcprest.BasePrefix + ref
+	}
+}
+
+// checkNextHopTunnel answers 404 when the VPN tunnel a route points at does
+// not exist.
+func (h *Handler) checkNextHopTunnel(w http.ResponseWriter, r *http.Request, ref string) bool {
+	if ref == "" || h.netRes == nil {
+		return true
+	}
+
+	region, name := subnetRefParts(ref, "")
+
+	_, err := h.netRes.GetGCPNetResource(r.Context(), netdriver.GCPNetKey{
+		Collection: netdriver.GCPColVPNTunnels, Project: refProject(ref, projectctx.ProjectOr(r.Context(), "")),
+		Scope: region, Name: name,
+	})
+	if err != nil {
+		writeNetError(w, err, false)
+		return false
+	}
+
+	return true
+}
+
+// checkNextHopInstance answers 404 when the instance a route points at does not
+// exist. Without a compute driver wired the reference cannot be checked.
+func (h *Handler) checkNextHopInstance(w http.ResponseWriter, r *http.Request, ref string) bool {
+	if ref == "" || h.compute == nil {
+		return true
+	}
+
+	instances, err := h.compute.DescribeInstances(projectctx.AllProjects(r.Context()), nil, nil)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	name := lastSegment(ref)
+	zone := zoneOfRef(ref)
+
+	for i := range instances {
+		if tagOr(instances[i].Tags, instNameTag, instances[i].ID) == name &&
+			(zone == "" || tagOr(instances[i].Tags, instZoneTag, "") == zone) {
+			return true
+		}
+	}
+
+	gcprest.WriteError(w, http.StatusNotFound, "notFound", "The resource '"+relativeRef(ref)+"' was not found")
+
+	return false
+}
+
+// zoneOfRef extracts the zone of a ".../zones/{z}/instances/{n}" reference.
+func zoneOfRef(ref string) string {
+	parts := strings.Split(ref, "/")
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == "zones" {
+			return parts[i+1]
+		}
+	}
+
+	return ""
+}
+
+// relativeRef trims a self-link to its "projects/..." form.
+func relativeRef(ref string) string {
+	if i := strings.Index(ref, "projects/"); i >= 0 {
+		return ref[i:]
+	}
+
+	return ref
 }

@@ -131,8 +131,8 @@ func curveFor(name string) (elliptic.Curve, error) {
 // CreateKey generates a new key (RSA or EC) with real key material and stores
 // it as the current version, creating a new version if the name already exists.
 func (m *Mock) CreateKey(_ context.Context, vault, name string, params *driver.KVCreateKeyParams) (*driver.KVKey, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "key name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	v, err := m.generateVersion(params)
@@ -140,7 +140,15 @@ func (m *Mock) CreateKey(_ context.Context, vault, name string, params *driver.K
 		return nil, err
 	}
 
-	return storeVersion(m.vault(vault).keys, name, v)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	return storeVersion(vd.keys, name, v)
 }
 
 func (m *Mock) generateVersion(params *driver.KVCreateKeyParams) (*keyVersion, error) {
@@ -261,7 +269,15 @@ func storeVersion(store *memstore.Store[*keyData], name string, v *keyVersion) (
 // the new version. When the key has a rotation policy with an expiry duration,
 // the new version's exp attribute is set from it (Key Vault's rotate actuator).
 func (m *Mock) RotateKey(_ context.Context, vault, name string) (*driver.KVKey, error) {
-	kd := liveKey(m.vault(vault).keys, name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	kd := liveKey(vd.keys, name)
 	if kd == nil {
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
@@ -343,8 +359,8 @@ func parseISO8601Duration(s string) (time.Duration, bool) {
 // ImportKey stores a caller-supplied key. RSA and EC keys are reconstructed
 // from their JWK components; oct keys keep their raw bytes.
 func (m *Mock) ImportKey(_ context.Context, vault, name string, params *driver.KVImportKeyParams) (*driver.KVKey, error) {
-	if name == "" {
-		return nil, errors.New(errors.InvalidArgument, "key name is required")
+	if err := validateObjectName(name); err != nil {
+		return nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()
@@ -377,7 +393,15 @@ func (m *Mock) ImportKey(_ context.Context, vault, name string, params *driver.K
 		v.kty = hsmVariant(v.kty)
 	}
 
-	return storeVersion(m.vault(vault).keys, name, v)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	return storeVersion(vd.keys, name, v)
 }
 
 func importMaterial(v *keyVersion, jwk *driver.KVImportJWK) error {

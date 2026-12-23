@@ -1,5 +1,7 @@
 package virtualmachines
 
+import "encoding/json"
+
 // ARM JSON request/response shapes for Microsoft.Compute/virtualMachines.
 //
 // We model the minimum surface needed for SDK clients to decode responses
@@ -78,6 +80,8 @@ type vmRequestProps struct {
 	// ProximityPlacementGroup must name an existing proximity placement group
 	// in the VM's location.
 	ProximityPlacementGroup *subResource `json:"proximityPlacementGroup,omitempty"`
+	// VirtualMachineScaleSet makes the VM a Flex scale-set member.
+	VirtualMachineScaleSet *subResource `json:"virtualMachineScaleSet,omitempty"`
 }
 
 // subResource is an ARM {"id": ...} reference.
@@ -147,6 +151,11 @@ type imageReference struct {
 
 type networkProfile struct {
 	NetworkInterfaces []networkInterfaceRef `json:"networkInterfaces,omitempty"`
+	// NetworkAPIVersion and NetworkInterfaceConfigurations are the newer way to
+	// declare a VM's NICs inline (templates, VMSS Flex). The configurations are
+	// kept opaque and echoed back unchanged.
+	NetworkAPIVersion              string            `json:"networkApiVersion,omitempty"`
+	NetworkInterfaceConfigurations []json.RawMessage `json:"networkInterfaceConfigurations,omitempty"`
 }
 
 type networkInterfaceRef struct {
@@ -212,6 +221,7 @@ type instanceViewStatus struct {
 	Code          string `json:"code"`
 	Level         string `json:"level"`
 	DisplayStatus string `json:"displayStatus"`
+	Message       string `json:"message,omitempty"`
 }
 
 // instanceViewResponse is the ARM VirtualMachineInstanceView returned by

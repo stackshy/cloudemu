@@ -328,20 +328,7 @@ func (m *Mock) customPolicies(kind string) []driver.Policy {
 // pageAfter returns up to maxItems policies after the one whose id is marker,
 // and the marker of the next page ("" on the last).
 func pageAfter(items []driver.Policy, marker string, maxItems int) (page []driver.Policy, next string) {
-	if marker != "" {
-		for i := range items {
-			if items[i].ID == marker {
-				items = items[i+1:]
-				break
-			}
-		}
-	}
-
-	if len(items) > maxItems {
-		return items[:maxItems], items[maxItems-1].ID
-	}
-
-	return items, ""
+	return pageAfterID(items, marker, maxItems, func(p *driver.Policy) string { return p.ID })
 }
 
 func policyPtr(p *driver.Policy) *driver.Policy {

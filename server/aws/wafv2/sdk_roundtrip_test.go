@@ -241,8 +241,8 @@ func TestSDKCheckCapacity(t *testing.T) {
 		t.Fatalf("CheckCapacity: %v", err)
 	}
 
-	if out.Capacity != 3 {
-		t.Fatalf("want capacity 3 for one rate-based rule, got %d", out.Capacity)
+	if out.Capacity != 2 {
+		t.Fatalf("want capacity 2 for one rate-based rule, got %d", out.Capacity)
 	}
 }
 

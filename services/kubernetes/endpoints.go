@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -84,7 +83,7 @@ func (s *ClusterState) listEndpoints(w http.ResponseWriter, r *http.Request, nam
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectEndpointsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectEndpointsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -100,7 +99,7 @@ func (s *ClusterState) listEndpointsAllNamespaces(w http.ResponseWriter, r *http
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectEndpointsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectEndpointsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -146,12 +145,8 @@ func (s *ClusterState) getEndpoints(w http.ResponseWriter, r *http.Request, name
 }
 
 func (s *ClusterState) watchEndpoints(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wEndpoints, namespace, "v1", "Endpoints",
-		func() []corev1.Endpoints { return s.collectEndpointsLocked(namespace) },
-		func(ep corev1.Endpoints) bool {
-			return sel.Matches(labels.Set(ep.Labels)) && metaFieldsMatch(ep.Name, ep.Namespace, fields)
-		})
+		func() []corev1.Endpoints { return s.collectEndpointsLocked(namespace) })
 }
 
 func endpointsKey(namespace, name string) string {

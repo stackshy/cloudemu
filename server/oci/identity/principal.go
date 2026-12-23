@@ -98,12 +98,8 @@ func (o *principalOps) serveList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]principalResource, 0, len(infos))
-	for i := range infos {
-		out = append(out, toPrincipalResource(&infos[i]))
-	}
-
-	writeList(w, r, out)
+	writeNamedList(w, r, infos, func(p *identityprovider.PrincipalInfo) string { return p.Name },
+		toPrincipalResource)
 }
 
 func (o *principalOps) serveGet(w http.ResponseWriter, r *http.Request, id string) {

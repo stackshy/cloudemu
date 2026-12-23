@@ -349,6 +349,50 @@ Other languages: set `AWS_ENDPOINT_URL=http://127.0.0.1:4566` (SDK v3 / CLI
 `--endpoint-url`). Any credentials are accepted, because cloudemu doesn't
 validate signatures unless you start it with `--enforce-auth`.
 
+### Docker push / pull to ECR (registry v2)
+
+The AWS endpoint also serves the ECR registry v2 API (the OCI distribution API
+that `docker`, `crane`, `oras` and buildx speak), so images pushed with docker
+show up in `DescribeImages`/`BatchGetImage` and vice versa. Docker treats
+`localhost` registries as plain HTTP, so no TLS or daemon setting is needed:
+
+```bash
+# A push to localhost:4566 reaches cloudemu's default region (us-east-1 unless
+# you started it with another), so create the repository there.
+aws ecr create-repository --repository-name app --region us-east-1   # with AWS_ENDPOINT_URL set
+aws ecr get-login-password --region us-east-1 | docker login -u AWS --password-stdin localhost:4566
+docker tag my-image localhost:4566/app:v1
+docker push localhost:4566/app:v1
+docker pull localhost:4566/app:v1
+```
+
+Create the repository with `CreateRepository` first, as on real ECR (a push to
+an unknown repository fails with `NAME_UNKNOWN`), in the region the push
+reaches: a `localhost` request uses cloudemu's default region, and a request
+addressed to `<account>.dkr.ecr.<region>.amazonaws.com` (or the dual-stack
+`<account>.dkr-ecr.<region>.on.aws`) is served by that region.
+
+Supported: chunked and monolithic uploads, manifests by tag or digest (Docker
+and OCI media types, image indexes / multi-arch), `tags/list` with `n`/`last`
+paging, ranged blob reads and `DELETE` of a manifest. Cross-repository blob
+mounts work once the `BLOB_MOUNTING` account setting is `ENABLED`
+(`aws ecr put-account-setting --name BLOB_MOUNTING --value ENABLED`), as on
+real ECR; otherwise docker uploads the layer again. Deleting an image releases
+the layers no other image in the repository uses. Layer bytes are kept in
+memory and are included in a snapshot only with assets. Abandoned upload
+sessions expire after 7 days.
+
+On the shared `localhost` endpoint, a repository whose first path component is
+exactly `apis` or `email` (such as `apis` or `email/app`, but not `apisvc`) is
+not reachable, because `/v2/apis` and `/v2/email` are API Gateway v2 and SES v2
+paths. Use another name, or reach it through the registry host, which needs
+that host to resolve to cloudemu (DNS or `/etc/hosts`) and to be listed in
+docker's `insecure-registries`. The account in a registry host is not checked:
+every account's host is served by cloudemu's own account. Under
+`--enforce-auth` registry requests are refused with a 401 (docker's Basic
+credential is not yet verified). The referrers API (`/v2/<name>/referrers/`) is
+not served yet, so clients fall back to the referrers tag schema.
+
 ### GCP (`cloud.google.com/go`)
 
 ```go
@@ -436,7 +480,7 @@ generated cert's SANs with `--tls-host <name>` and trust that cert in your clien
 | `--k8s-progression` | `false` | client-created Pods start Pending and move to Running on a ticker (env `CLOUDEMU_K8S_PROGRESSION`) |
 | `--k8s-progression-interval` | (built-in) | tick interval for `--k8s-progression` (env `CLOUDEMU_K8S_PROGRESSION_INTERVAL`) |
 | `--tick-interval` | `1s` | how often time-driven work runs, such as CloudWatch alarms, Azure Monitor metric alerts and GCP alert policies firing their actions; `0` turns it off (env `CLOUDEMU_TICK_INTERVAL`) |
-| `--enforce-auth` | `false` | require authentication: SigV4 verification for AWS (long-term IAM keys and STS temporary credentials), Bearer-token claim checks for Azure (see `cloudemu serve -h` for the exact scope). The `/_cloudemu` endpoints then need the admin token |
+| `--enforce-auth` | `false` | require authentication and authorization: SigV4 verification for AWS (long-term IAM keys and STS temporary credentials), then every AWS call is authorized against the caller's IAM policies (explicit deny wins; per operation for query/JSON-RPC services, per resource for S3, Lambda, Route 53 and CloudFront). Azure: Bearer-token claim checks. GCP/OCI are not checked. See `cloudemu serve -h` for the exact scope. The `/_cloudemu` endpoints then need the admin token |
 | `--admin-token` | (random) | with `--enforce-auth`, the bearer token for `/_cloudemu/*` except `health`; unset means a random token printed once on stderr (env `CLOUDEMU_ADMIN_TOKEN`) |
 | `--admin-token-file` | (none) | with `--enforce-auth`, write the admin token here (mode 0600) instead of printing it; `start` sets it to `~/.cloudemu/admin-token` (env `CLOUDEMU_ADMIN_TOKEN_FILE`) |
 | `--vcr` | (off) | record or replay the wire protocol: `record` \| `replay` (requires `--vcr-cassette`) |
@@ -554,7 +598,7 @@ cloudemu-server --all-real
 | `--functions` | `CLOUDEMU_FUNCTIONS` | `off` \| `subprocess` |
 | `--compute` | `CLOUDEMU_COMPUTE` | `off` \| `docker` |
 | `--containers` | `CLOUDEMU_CONTAINERS` | `off` \| `docker` |
-| `--storage` | `CLOUDEMU_STORAGE` | `off` \| `localfs` (object bytes on disk; see `--storage-dir`) |
+| `--storage` | `CLOUDEMU_STORAGE` | `off` \| `localfs` (object bytes on disk; see `--storage-dir`. Bucket and object metadata stay in memory, so add `--persist` to keep data across restarts) |
 | `--all-real` | (none) | shorthand: postgres + redis + subprocess + docker compute + docker containers + localfs storage |
 
 `--db`, `--cache`, `--functions` and `--storage` don't need Docker

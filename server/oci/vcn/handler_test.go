@@ -1050,8 +1050,8 @@ func TestVCNCIDRBlocks(t *testing.T) {
 	assert.Equal(t, vcnCIDR, body["cidrBlock"], "the first block is the primary one")
 	assert.Equal(t, []any{vcnCIDR, second}, body["cidrBlocks"])
 
-	addCIDR := "/20160918/vcns/" + id + "/actions/addVcnCidr"
-	removeCIDR := "/20160918/vcns/" + id + "/actions/removeVcnCidr"
+	addCIDR := "/20160918/vcns/" + id + "/actions/addCidr"
+	removeCIDR := "/20160918/vcns/" + id + "/actions/removeCidr"
 
 	newSubnet := func(t *testing.T, cidr string) *httptest.ResponseRecorder {
 		t.Helper()
@@ -1096,7 +1096,7 @@ func TestVCNCIDRBlocks(t *testing.T) {
 		assert.Len(t, after, len(before))
 	})
 
-	t.Run("addVcnCidr records a work request", func(t *testing.T) {
+	t.Run("addCidr records a work request", func(t *testing.T) {
 		w := f.do(http.MethodPost, addCIDR, map[string]any{"cidrBlock": third})
 		require.Equal(t, http.StatusAccepted, w.Code, w.Body.String())
 
@@ -1126,12 +1126,12 @@ func TestVCNCIDRBlocks(t *testing.T) {
 		assert.Equal(t, http.StatusBadRequest, w.Code)
 	})
 
-	t.Run("removeVcnCidr refuses a block still holding a subnet", func(t *testing.T) {
+	t.Run("removeCidr refuses a block still holding a subnet", func(t *testing.T) {
 		w := f.do(http.MethodPost, removeCIDR, map[string]any{"cidrBlock": second})
 		assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	})
 
-	t.Run("removeVcnCidr drops an empty block", func(t *testing.T) {
+	t.Run("removeCidr drops an empty block", func(t *testing.T) {
 		empty := f.do(http.MethodPost, addCIDR, map[string]any{"cidrBlock": "10.200.0.0/16"})
 		require.Equal(t, http.StatusAccepted, empty.Code)
 
@@ -1418,3 +1418,43 @@ func TestDriverWithoutOCICapabilitiesIsNotImplemented(t *testing.T) {
 // capabilities. The embedded interface is nil: the handler must refuse before
 // it reaches any method.
 type bareDriver struct{ netdriver.Networking }
+
+func TestListVCNsFilters(t *testing.T) {
+	f := newFixture(t)
+
+	for _, name := range []string{"v1", "v2"} {
+		w := f.do(http.MethodPost, "/20160918/vcns", map[string]any{
+			"compartmentId": compartment,
+			"cidrBlock":     vcnCIDR,
+			"displayName":   name,
+		})
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+
+	names := func(query string) []string {
+		w := f.do(http.MethodGet, "/20160918/vcns?compartmentId="+compartment+query, nil)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+		out := []string{}
+		for _, item := range decodeList(t, w) {
+			out = append(out, item["displayName"].(string))
+		}
+
+		return out
+	}
+
+	assert.ElementsMatch(t, []string{"v1", "v2"}, names(""))
+	assert.Equal(t, []string{"v2"}, names("&displayName=v2"))
+	assert.Empty(t, names("&displayName=V2"), "displayName is an exact match")
+	assert.Empty(t, names("&displayName=missing"))
+	assert.ElementsMatch(t, []string{"v1", "v2"}, names("&lifecycleState=AVAILABLE"))
+	assert.ElementsMatch(t, []string{"v1", "v2"}, names("&lifecycleState=available"))
+	assert.Empty(t, names("&lifecycleState=TERMINATED"))
+	assert.Equal(t, []string{"v1"}, names("&displayName=v1&lifecycleState=AVAILABLE"))
+	assert.Empty(t, names("&displayName=v1&lifecycleState=TERMINATED"))
+
+	w := f.do(http.MethodGet,
+		"/20160918/vcns?compartmentId="+compartment+"&lifecycleState=BOGUS", nil)
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+}

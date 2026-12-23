@@ -31,6 +31,10 @@ type vaultSnapshot struct {
 	Secrets map[string]*secretDataSnapshot `json:"secrets,omitempty"`
 	Keys    map[string]*keyDataSnapshot    `json:"keys,omitempty"`
 	Certs   map[string]*certDataSnapshot   `json:"certs,omitempty"`
+	// Issuers and Contacts are the certificate issuer/contact configuration.
+	Issuers     map[string]*driver.KVCertificateIssuer `json:"issuers,omitempty"`
+	Contacts    []driver.KVCertificateContact          `json:"contacts,omitempty"`
+	ContactsSet bool                                   `json:"contactsSet,omitempty"`
 }
 
 type certDataSnapshot struct {
@@ -38,6 +42,8 @@ type certDataSnapshot struct {
 	Versions       []certVersionSnapshot `json:"versions,omitempty"`
 	DeletedAt      time.Time             `json:"deletedAt,omitempty"`
 	ScheduledPurge time.Time             `json:"scheduledPurge,omitempty"`
+	// CancelRequested is the latest create operation's cancellation flag.
+	CancelRequested bool `json:"cancelRequested,omitempty"`
 }
 
 // certVersionSnapshot mirrors the unexported certVersion.
@@ -60,7 +66,9 @@ func snapshotCert(cd *certData) *certDataSnapshot {
 	cd.mu.RLock()
 	defer cd.mu.RUnlock()
 
-	cs := &certDataSnapshot{Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge}
+	cs := &certDataSnapshot{
+		Name: cd.name, DeletedAt: cd.deletedAt, ScheduledPurge: cd.scheduledPurge, CancelRequested: cd.cancelRequested,
+	}
 
 	for i := range cd.versions {
 		v := &cd.versions[i]
@@ -76,7 +84,9 @@ func snapshotCert(cd *certData) *certDataSnapshot {
 }
 
 func restoreCert(cs *certDataSnapshot) *certData {
-	cd := &certData{name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge}
+	cd := &certData{
+		name: cs.Name, deletedAt: cs.DeletedAt, scheduledPurge: cs.ScheduledPurge, cancelRequested: cs.CancelRequested,
+	}
 
 	for i := range cs.Versions {
 		v := &cs.Versions[i]
@@ -187,6 +197,18 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 		vs.Certs[cName] = snapshotCert(cd)
 	}
 
+	for iName, in := range vd.issuers.All() {
+		if vs.Issuers == nil {
+			vs.Issuers = map[string]*driver.KVCertificateIssuer{}
+		}
+
+		vs.Issuers[iName] = cloneIssuer(in)
+	}
+
+	if cp, ok := vd.contacts.Get(contactsKey); ok {
+		vs.Contacts, vs.ContactsSet = append([]driver.KVCertificateContact(nil), *cp...), true
+	}
+
 	for sName, sd := range vd.secrets.All() {
 		vs.Secrets[sName] = snapshotSecret(sd)
 	}
@@ -207,6 +229,15 @@ func snapshotVaultData(vd *vaultData) (*vaultSnapshot, error) {
 func restoreVaultData(vd *vaultData, vs *vaultSnapshot) error {
 	for name, cs := range vs.Certs {
 		vd.certs.Set(name, restoreCert(cs))
+	}
+
+	for name, in := range vs.Issuers {
+		vd.issuers.Set(name, cloneIssuer(in))
+	}
+
+	if vs.ContactsSet {
+		cp := append([]driver.KVCertificateContact{}, vs.Contacts...)
+		vd.contacts.Set(contactsKey, &cp)
 	}
 
 	for name, ss := range vs.Secrets {

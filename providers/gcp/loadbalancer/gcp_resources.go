@@ -22,6 +22,11 @@ var (
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) PutGCPResource(ctx context.Context, res driver.GCPResource) error {
+	res.Body = cloneBody(res.Body)
+	if err := m.prepareInsert(&res); err != nil {
+		return err
+	}
+
 	key := m.resourceKey(ctx, res.Collection, res.Scope, res.Name)
 	if !m.gcpResources.SetIfAbsent(key, res) {
 		return cerrors.Newf(cerrors.AlreadyExists, "%s %q already exists", res.Collection, res.Name)
@@ -37,19 +42,26 @@ func (m *Mock) GetGCPResource(ctx context.Context, collection, scope, name strin
 		return nil, cerrors.Newf(cerrors.NotFound, "%s %q not found", collection, name)
 	}
 
-	result := res
+	res.Body = cloneBody(res.Body)
 
-	return &result, nil
+	return &res, nil
 }
 
 // ListGCPResources returns every opaque resource in a (collection, scope)
-// bucket of the project ctx addresses.
+// bucket of the project ctx addresses. An empty scope lists every scope, which
+// aggregated lists use.
 func (m *Mock) ListGCPResources(ctx context.Context, collection, scope string) ([]driver.GCPResource, error) {
-	return filterToSlice(m.gcpResources, func(key string, res driver.GCPResource) bool {
+	out := filterToSlice(m.gcpResources, func(key string, res driver.GCPResource) bool {
 		project, _, _ := strings.Cut(key, keySep)
 
-		return res.Collection == collection && res.Scope == scope && m.inProject(ctx, project)
-	}), nil
+		return res.Collection == collection && (scope == "" || res.Scope == scope) && m.inProject(ctx, project)
+	})
+
+	for i := range out {
+		out[i].Body = cloneBody(out[i].Body)
+	}
+
+	return out, nil
 }
 
 // DeleteGCPResource removes an opaque resource, returning NotFound when absent.
@@ -61,21 +73,76 @@ func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name st
 	return nil
 }
 
-// UpdateGCPResource applies mutate to the stored opaque resource in place,
-// holding the store lock across the read-modify-write. Returns NotFound when no
-// resource with the (collection, scope, name) triple exists.
+// UpdateGCPResource applies mutate to a copy of the stored opaque resource,
+// holding the store lock across the read-modify-write, and stores the copy only
+// when it passes the collection's rules. Readers holding the old body never see
+// it change. Returns NotFound when the resource does not exist.
 func (m *Mock) UpdateGCPResource(ctx context.Context, collection, scope, name string, mutate func(*driver.GCPResource)) error {
-	key := m.resourceKey(ctx, collection, scope, name)
+	return m.editResource(ctx, collection, scope, name, func(res *driver.GCPResource) error {
+		old, _ := res.Body[fieldFingerprint].(string)
+		oldType := str(res.Body, fieldType)
 
-	updated := m.gcpResources.Update(key, func(res driver.GCPResource) driver.GCPResource {
-		mutate(&res)
-		return res
+		mutate(res)
+
+		if err := checkFingerprint(res, old); err != nil {
+			return err
+		}
+
+		if err := m.prepareUpdate(res); err != nil {
+			return err
+		}
+
+		// Set at creation only.
+		if res.Collection == collSecurityPolicies && str(res.Body, fieldType) != oldType {
+			return invalidField(fieldType, str(res.Body, fieldType))
+		}
+
+		return nil
 	})
+}
+
+// checkFingerprint rejects a change carrying a stale fingerprint. A URL map
+// update replaces the body, so one sent without the current fingerprint is
+// rejected the same way. old is kept in the
+// body so that the new fingerprint is computed over the content alone.
+func checkFingerprint(res *driver.GCPResource, old string) error {
+	sent, _ := res.Body[fieldFingerprint].(string)
+
+	switch {
+	case old == "":
+		return nil
+	case sent == "" && res.Collection == collURLMaps, sent != "" && !SameFingerprint(sent, old):
+		return driver.ErrGCPFingerprintMismatch
+	}
+
+	res.Body[fieldFingerprint] = old
+
+	return nil
+}
+
+// editResource is the copy-on-write update every opaque resource mutation goes
+// through. edit's error leaves the stored record unchanged.
+func (m *Mock) editResource(ctx context.Context, collection, scope, name string,
+	edit func(*driver.GCPResource) error,
+) error {
+	var editErr error
+
+	updated := m.gcpResources.Update(m.resourceKey(ctx, collection, scope, name),
+		func(res driver.GCPResource) driver.GCPResource {
+			next := res
+			next.Body = cloneBody(res.Body)
+
+			if editErr = edit(&next); editErr != nil {
+				return res
+			}
+
+			return next
+		})
 	if !updated {
 		return cerrors.Newf(cerrors.NotFound, "%s %q not found", collection, name)
 	}
 
-	return nil
+	return editErr
 }
 
 // PatchGCPForwardingRule applies mutate to the forwarding rule named name (its

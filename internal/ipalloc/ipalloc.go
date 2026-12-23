@@ -1,6 +1,6 @@
 // Package ipalloc hands out host addresses from an IPv4 subnet range the way
-// GCP does, so instances and reserved internal addresses draw from the same
-// rules and never collide.
+// GCP and Azure do, so every holder of a subnet address draws from the same
+// rules and never collides.
 package ipalloc
 
 import (

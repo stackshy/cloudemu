@@ -59,7 +59,8 @@ func (s *ClusterState) TickCronJobs() {
 // evaluateCronJobLocked runs the due-check + concurrency gates for one CronJob
 // and fires it at most once. Callers hold s.mu.
 func (s *ClusterState) evaluateCronJobLocked(cj *unstructured.Unstructured, jobStore *registryStore, now time.Time) {
-	if suspended, _, _ := unstructured.NestedBool(cj.Object, "spec", "suspend"); suspended {
+	suspended, _, _ := unstructured.NestedBool(cj.Object, "spec", "suspend")
+	if suspended || cj.GetDeletionTimestamp() != nil {
 		return
 	}
 
@@ -194,7 +195,7 @@ func jobTerminal(job *unstructured.Unstructured) bool {
 func (s *ClusterState) deleteJobLocked(job *unstructured.Unstructured, jobStore *registryStore) {
 	s.stampRegistryRVLocked(job)
 	delete(jobStore.items, objKey(job.GetNamespace(), job.GetName()))
-	s.garbageCollectLocked(job.GetUID())
+	s.collectGarbageLocked(job.GetUID())
 	jobStore.watch.publish(EventDeleted, job.GetNamespace(), *job.DeepCopy())
 }
 
@@ -218,6 +219,12 @@ func (s *ClusterState) fireCronJobLocked(cj *unstructured.Unstructured, jobStore
 	job.SetUID(types.UID(newUID()))
 	job.SetCreationTimestamp(s.now())
 	job.SetOwnerReferences([]metav1.OwnerReference{ownerRefOf(cj)})
+
+	defaultJobSpec(job)
+
+	if !manualJobSelector(job) {
+		generateJobSelector(job)
+	}
 
 	s.stampRegistryRVLocked(job)
 	jobStore.items[objKey(ns, jobName)] = job

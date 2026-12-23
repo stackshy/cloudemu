@@ -37,3 +37,29 @@ func TestCatalogSortedUniqueAndPinned(t *testing.T) {
 		t.Errorf("catalog changed: AsOf=%s len=%d; update the pin deliberately", AsOf, len(all))
 	}
 }
+
+func TestCommercial(t *testing.T) {
+	got := Commercial()
+
+	seen := map[string]bool{}
+	for _, r := range got {
+		seen[r] = true
+	}
+
+	for _, want := range []string{"us-east-1", "eu-west-1", "af-south-1", "mx-central-1"} {
+		if !seen[want] {
+			t.Errorf("Commercial() lacks %s", want)
+		}
+	}
+
+	for _, not := range []string{"cn-north-1", "us-gov-west-1", "us-iso-east-1", "us-isob-east-1", "us-isof-south-1", "eusc-de-east-1"} {
+		if seen[not] {
+			t.Errorf("Commercial() includes %s", not)
+		}
+	}
+
+	got[0] = "changed"
+	if Commercial()[0] == "changed" {
+		t.Error("Commercial() returned the catalog itself, not a copy")
+	}
+}

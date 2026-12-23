@@ -218,6 +218,7 @@ func eventsToWire(events []sfndriver.HistoryEvent) []historyEvent {
 func populateEventDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
 	populateExecutionDetails(he, e)
 	populateLambdaDetails(he, e)
+	populateTaskDetails(he, e)
 
 	if strings.HasSuffix(e.Type, "StateEntered") {
 		he.StateEnteredDetails = &stateEnteredDetails{Name: e.StateName, Input: e.Input}
@@ -266,4 +267,78 @@ func (h *Handler) describeStateMachineForExecution(w http.ResponseWriter, r *htt
 			UpdateDate: epoch(sm.CreationDate), RevisionID: sm.RevisionID,
 		}, nil
 	})
+}
+
+// populateTaskDetails fills the Task*/Activity* integration event details.
+func populateTaskDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
+	if strings.HasPrefix(e.Type, "Activity") {
+		populateActivityDetails(he, e)
+		return
+	}
+
+	task := &taskEventDetails{
+		ResourceType: integrationType(e.Resource), Resource: integrationName(e.Resource),
+		Parameters: e.Input, Output: e.Output, Error: e.Error, Cause: e.Cause,
+	}
+
+	switch e.Type {
+	case "TaskScheduled":
+		he.TaskScheduledDetails = task
+	case "TaskStarted":
+		he.TaskStartedDetails = task
+	case "TaskSubmitted":
+		he.TaskSubmittedDetails = task
+	case "TaskSucceeded":
+		he.TaskSucceededDetails = task
+	case "TaskFailed":
+		he.TaskFailedDetails = task
+	case "TaskTimedOut":
+		he.TaskTimedOutDetails = task
+	}
+}
+
+func populateActivityDetails(he *historyEvent, e *sfndriver.HistoryEvent) {
+	act := &activityEventDetails{Resource: e.Resource, Input: e.Input, Output: e.Output, Error: e.Error, Cause: e.Cause}
+
+	switch e.Type {
+	case "ActivityScheduled":
+		he.ActivityScheduledDetails = act
+	case "ActivityStarted":
+		he.ActivityStartedDetails = &activityEventDetails{}
+	case "ActivitySucceeded":
+		he.ActivitySucceededDetails = act
+	case "ActivityFailed":
+		he.ActivityFailedDetails = act
+	case "ActivityTimedOut":
+		he.ActivityTimedOutDetails = act
+	}
+}
+
+// integrationType and integrationName split an integration Resource such as
+// arn:aws:states:::sqs:sendMessage.waitForTaskToken into the service
+// (resourceType) and the action (resource) real history events report.
+func integrationType(res string) string {
+	rest := strings.TrimPrefix(res, "arn:aws:states:::")
+	rest = strings.TrimPrefix(rest, "aws-sdk:")
+
+	if i := strings.Index(rest, ":"); i >= 0 {
+		return rest[:i]
+	}
+
+	return rest
+}
+
+func integrationName(res string) string {
+	rest := strings.TrimPrefix(res, "arn:aws:states:::")
+	rest = strings.TrimPrefix(rest, "aws-sdk:")
+
+	if i := strings.Index(rest, ":"); i >= 0 {
+		rest = rest[i+1:]
+	}
+
+	if i := strings.IndexByte(rest, '.'); i >= 0 {
+		rest = rest[:i]
+	}
+
+	return rest
 }

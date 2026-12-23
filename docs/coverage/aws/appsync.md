@@ -3,21 +3,34 @@
 
 AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./README.md)
 
-## Operations (31)
+## Operations (49)
 
 | Operation | Description |
 | --- | --- |
+| `AssociateAPI` |  |
+| `CreateAPICache` |  |
 | `CreateAPIKey` |  |
 | `CreateDataSource` |  |
+| `CreateDomainName` |  |
+| `CreateFunction` |  |
 | `CreateGraphqlAPI` |  |
 | `CreateResolver` |  |
 | `CreateType` |  |
+| `DeleteAPICache` |  |
 | `DeleteAPIKey` |  |
 | `DeleteDataSource` |  |
+| `DeleteDomainName` |  |
+| `DeleteFunction` |  |
 | `DeleteGraphqlAPI` |  |
 | `DeleteResolver` |  |
 | `DeleteType` |  |
+| `DisassociateAPI` |  |
+| `FlushAPICache` |  |
+| `GetAPIAssociation` |  |
+| `GetAPICache` |  |
 | `GetDataSource` |  |
+| `GetDomainName` |  |
+| `GetFunction` |  |
 | `GetGraphqlAPI` |  |
 | `GetIntrospectionSchema` |  |
 | `GetResolver` |  |
@@ -25,6 +38,8 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `GetType` |  |
 | `ListAPIKeys` |  |
 | `ListDataSources` |  |
+| `ListDomainNames` |  |
+| `ListFunctions` |  |
 | `ListGraphqlAPIs` |  |
 | `ListResolvers` |  |
 | `ListResolversByFunction` |  |
@@ -33,8 +48,11 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 | `StartSchemaCreation` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
+| `UpdateAPICache` |  |
 | `UpdateAPIKey` |  |
 | `UpdateDataSource` |  |
+| `UpdateDomainName` |  |
+| `UpdateFunction` |  |
 | `UpdateGraphqlAPI` |  |
 | `UpdateResolver` |  |
 | `UpdateType` |  |
@@ -42,6 +60,38 @@ AWS's `appsync` service · portable interface `driver.AppSync` · [AWS index](./
 ## Optional capabilities
 
 Discovered by type assertion; only some providers implement these.
+
+### Domains
+
+Domains is the custom-domain-name surface of AppSync.
+
+| Operation | Description |
+| --- | --- |
+| `AssociateAPI` |  |
+| `CreateDomainName` |  |
+| `DeleteDomainName` |  |
+| `DisassociateAPI` |  |
+| `GetAPIAssociation` |  |
+| `GetDomainName` |  |
+| `ListDomainNames` |  |
+| `UpdateDomainName` |  |
+
+### FunctionsAndCache
+
+FunctionsAndCache is the pipeline-function and API-cache surface of AppSync.
+
+| Operation | Description |
+| --- | --- |
+| `CreateAPICache` |  |
+| `CreateFunction` |  |
+| `DeleteAPICache` |  |
+| `DeleteFunction` |  |
+| `FlushAPICache` |  |
+| `GetAPICache` |  |
+| `GetFunction` |  |
+| `ListFunctions` |  |
+| `UpdateAPICache` |  |
+| `UpdateFunction` |  |
 
 ### SchemaAndResolvers
 

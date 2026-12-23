@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -293,6 +295,94 @@ func TestSDKECRErrors(t *testing.T) {
 	var notFound *ecrtypes.RepositoryNotFoundException
 	if !errors.As(err, &notFound) {
 		t.Fatalf("put image on missing repo: want RepositoryNotFoundException, got %v", err)
+	}
+}
+
+// TestSDKECRGetDownloadUrlForLayer is a regression guard for #1713:
+// GetDownloadUrlForLayer must return a presigned starport S3 URL served by
+// cloudemu and emit RepositoryNotFoundException / LayersNotFoundException /
+// InvalidParameterException for invalid or missing inputs.
+func TestSDKECRGetDownloadUrlForLayer(t *testing.T) {
+	r := newRegistry(t)
+	ctx := context.Background()
+	r.createRepo(t, "dl-repo", "")
+
+	payload := []byte("layer-download-url-payload")
+	digest := r.pushMonolithic(t, "dl-repo", payload)
+	in := &awsecr.GetDownloadUrlForLayerInput{RepositoryName: aws.String("dl-repo"), LayerDigest: aws.String(digest)}
+
+	// An uploaded layer that no image references yet has no download URL, but a
+	// registry client can still read it.
+	_, err := r.client.GetDownloadUrlForLayer(ctx, in)
+
+	var inaccessible *ecrtypes.LayerInaccessibleException
+	if !errors.As(err, &inaccessible) {
+		t.Fatalf("unreferenced layer err = %v, want LayerInaccessibleException", err)
+	}
+
+	wantStatus(t, "v2 GET of an unreferenced layer", r.do(t, http.MethodGet, "/v2/dl-repo/blobs/"+digest, nil, nil), http.StatusOK)
+
+	putLayerImage(t, r.client, "dl-repo", digest)
+
+	out, err := r.client.GetDownloadUrlForLayer(ctx, in)
+	if err != nil {
+		t.Fatalf("GetDownloadUrlForLayer: %v", err)
+	}
+
+	if aws.ToString(out.LayerDigest) != digest {
+		t.Fatalf("LayerDigest = %q, want %q", aws.ToString(out.LayerDigest), digest)
+	}
+
+	dlURL := aws.ToString(out.DownloadUrl)
+	if !strings.Contains(dlURL, "/prod-us-east-1-starport-layer-bucket/") || !strings.Contains(dlURL, "X-Amz-Signature=") {
+		t.Fatalf("DownloadUrl = %q, want presigned starport S3 URL", dlURL)
+	}
+
+	// Missing repo -> RepositoryNotFoundException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("no-such-repo"),
+		LayerDigest:    aws.String(digest),
+	})
+
+	var repoNF *ecrtypes.RepositoryNotFoundException
+	if !errors.As(err, &repoNF) {
+		t.Fatalf("missing repo err = %v, want RepositoryNotFoundException", err)
+	}
+
+	// Missing layer -> LayersNotFoundException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("dl-repo"),
+		LayerDigest:    aws.String(digestOf([]byte("absent"))),
+	})
+
+	var layersNF *ecrtypes.LayersNotFoundException
+	if !errors.As(err, &layersNF) {
+		t.Fatalf("missing layer err = %v, want LayersNotFoundException", err)
+	}
+
+	// Invalid digest -> InvalidParameterException.
+	_, err = r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
+		RepositoryName: aws.String("dl-repo"),
+		LayerDigest:    aws.String("not-a-digest"),
+	})
+
+	var invalid *ecrtypes.InvalidParameterException
+	if !errors.As(err, &invalid) {
+		t.Fatalf("invalid digest err = %v, want InvalidParameterException", err)
+	}
+}
+
+// putLayerImage stores an image whose manifest references the layer digest.
+func putLayerImage(t *testing.T, client *awsecr.Client, repo, digest string) {
+	t.Helper()
+
+	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"layers":[{"mediaType":%q,"digest":%q,"size":1}]}`,
+		ociManifestType, ociLayerType, digest)
+
+	if _, err := client.PutImage(context.Background(), &awsecr.PutImageInput{
+		RepositoryName: aws.String(repo), ImageManifest: aws.String(manifest), ImageTag: aws.String("v1"),
+	}); err != nil {
+		t.Fatalf("PutImage: %v", err)
 	}
 }
 

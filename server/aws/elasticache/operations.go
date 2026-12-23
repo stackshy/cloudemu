@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -228,14 +229,29 @@ func (h *Handler) describeCacheClusters(w http.ResponseWriter, r *http.Request) 
 		infos = all
 	}
 
+	if flag := optionalBool(r.Form, "ShowCacheClustersNotInReplicationGroups"); flag != nil && *flag {
+		infos = slices.DeleteFunc(infos, func(c cachedriver.CacheInfo) bool { return c.ReplicationGroupID != "" })
+	}
+
+	infos, marker, err := pageOf(r.Form, infos)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := cacheClustersXML{CacheCluster: make([]cacheClusterXML, 0, len(infos))}
 	for i := range infos {
-		out.CacheCluster = append(out.CacheCluster, toCacheClusterXML(&infos[i]))
+		cluster := toCacheClusterXML(&infos[i])
+		if flag := optionalBool(r.Form, "ShowCacheNodeInfo"); flag == nil || !*flag {
+			cluster.CacheNodes = nil
+		}
+
+		out.CacheCluster = append(out.CacheCluster, cluster)
 	}
 
 	awsquery.WriteXMLResponse(w, describeCacheClustersResponse{
 		Xmlns:    Namespace,
-		Result:   describeCacheClustersResult{CacheClusters: out},
+		Result:   describeCacheClustersResult{CacheClusters: out, Marker: marker},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

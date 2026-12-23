@@ -2,98 +2,6 @@ package emr
 
 import "time"
 
-// --- Request inputs (the members the handler reads) ---
-
-// runJobFlowInput mirrors the members of the SDK RunJobFlowInput this handler
-// reads.
-type runJobFlowInput struct {
-	Name                     *string                      `json:"Name"`
-	ReleaseLabel             *string                      `json:"ReleaseLabel"`
-	LogURI                   *string                      `json:"LogUri"`
-	ServiceRole              *string                      `json:"ServiceRole"`
-	JobFlowRole              *string                      `json:"JobFlowRole"`
-	SecurityConfiguration    *string                      `json:"SecurityConfiguration"`
-	VisibleToAllUsers        *bool                        `json:"VisibleToAllUsers"`
-	UnhealthyNodeReplacement *bool                        `json:"UnhealthyNodeReplacement"`
-	Instances                *jobFlowInstancesConfig      `json:"Instances"`
-	Applications             []applicationInput           `json:"Applications"`
-	Tags                     []tagInput                   `json:"Tags"`
-	Steps                    []stepConfig                 `json:"Steps"`
-	BootstrapActions         []bootstrapActionConfigInput `json:"BootstrapActions"`
-	AutoTerminationPolicy    *autoTerminationPolicy       `json:"AutoTerminationPolicy"`
-	StepConcurrencyLevel     *int32                       `json:"StepConcurrencyLevel"`
-}
-
-// jobFlowInstancesConfig mirrors the read members of the SDK
-// JobFlowInstancesConfig.
-type jobFlowInstancesConfig struct {
-	Ec2SubnetID                 *string                    `json:"Ec2SubnetId"`
-	Ec2KeyName                  *string                    `json:"Ec2KeyName"`
-	MasterInstanceType          *string                    `json:"MasterInstanceType"`
-	SlaveInstanceType           *string                    `json:"SlaveInstanceType"`
-	InstanceCount               *int32                     `json:"InstanceCount"`
-	KeepJobFlowAliveWhenNoSteps *bool                      `json:"KeepJobFlowAliveWhenNoSteps"`
-	TerminationProtected        *bool                      `json:"TerminationProtected"`
-	InstanceGroups              []instanceGroupConfigInput `json:"InstanceGroups"`
-}
-
-// instanceGroupConfigInput mirrors the read members of the SDK
-// InstanceGroupConfig.
-type instanceGroupConfigInput struct {
-	Name          *string `json:"Name"`
-	InstanceRole  string  `json:"InstanceRole"`
-	InstanceType  *string `json:"InstanceType"`
-	InstanceCount *int32  `json:"InstanceCount"`
-	Market        string  `json:"Market"`
-	BidPrice      *string `json:"BidPrice"`
-}
-
-// bootstrapActionConfigInput mirrors the SDK BootstrapActionConfig.
-type bootstrapActionConfigInput struct {
-	Name                  *string                           `json:"Name"`
-	ScriptBootstrapAction *scriptBootstrapActionConfigInput `json:"ScriptBootstrapAction"`
-}
-
-// scriptBootstrapActionConfigInput mirrors the SDK ScriptBootstrapActionConfig.
-type scriptBootstrapActionConfigInput struct {
-	Path *string  `json:"Path"`
-	Args []string `json:"Args"`
-}
-
-// applicationInput mirrors the SDK Application on the request path.
-type applicationInput struct {
-	Name    *string  `json:"Name"`
-	Version *string  `json:"Version"`
-	Args    []string `json:"Args"`
-}
-
-// tagInput mirrors the SDK Tag on the request path.
-type tagInput struct {
-	Key   *string `json:"Key"`
-	Value *string `json:"Value"`
-}
-
-// stepConfig mirrors the SDK StepConfig.
-type stepConfig struct {
-	Name            *string              `json:"Name"`
-	ActionOnFailure string               `json:"ActionOnFailure"`
-	HadoopJarStep   *hadoopJarStepConfig `json:"HadoopJarStep"`
-}
-
-// hadoopJarStepConfig mirrors the SDK HadoopJarStepConfig.
-type hadoopJarStepConfig struct {
-	Jar        *string        `json:"Jar"`
-	MainClass  *string        `json:"MainClass"`
-	Args       []string       `json:"Args"`
-	Properties []keyValueWire `json:"Properties"`
-}
-
-// keyValueWire mirrors the SDK KeyValue.
-type keyValueWire struct {
-	Key   *string `json:"Key"`
-	Value *string `json:"Value"`
-}
-
 // describeClusterInput mirrors the SDK DescribeClusterInput.
 type describeClusterInput struct {
 	ClusterID *string `json:"ClusterId"`
@@ -171,13 +79,6 @@ type modifyInstanceGroupsInput struct {
 	InstanceGroups []instanceGroupModifyInput `json:"InstanceGroups"`
 }
 
-// instanceGroupModifyInput mirrors the read members of the SDK
-// InstanceGroupModifyConfig.
-type instanceGroupModifyInput struct {
-	InstanceGroupID *string `json:"InstanceGroupId"`
-	InstanceCount   *int32  `json:"InstanceCount"`
-}
-
 // listInstanceGroupsInput mirrors the SDK ListInstanceGroupsInput.
 type listInstanceGroupsInput struct {
 	ClusterID *string `json:"ClusterId"`
@@ -195,8 +96,6 @@ type listInstancesInput struct {
 type listBootstrapActionsInput struct {
 	ClusterID *string `json:"ClusterId"`
 }
-
-// --- Response outputs (AWS JSON 1.1 shapes the SDK decodes) ---
 
 // runJobFlowOutput mirrors the SDK RunJobFlowOutput.
 type runJobFlowOutput struct {
@@ -232,13 +131,6 @@ type describeStepOutput struct {
 // cancelStepsOutput mirrors the SDK CancelStepsOutput.
 type cancelStepsOutput struct {
 	CancelStepsInfoList []cancelStepsInfoWire `json:"CancelStepsInfoList"`
-}
-
-// cancelStepsInfoWire mirrors the SDK CancelStepsInfo.
-type cancelStepsInfoWire struct {
-	StepID string `json:"StepId"`
-	Status string `json:"Status"`
-	Reason string `json:"Reason,omitempty"`
 }
 
 // addInstanceGroupsOutput mirrors the SDK AddInstanceGroupsOutput.
@@ -410,92 +302,20 @@ type stepSummaryWire struct {
 	Status          stepStatusWire        `json:"Status"`
 }
 
-// --- Filters ---
-
-// clusterFilter carries the ListClusters state/creation-window predicate.
-type clusterFilter struct {
-	states        map[string]bool
-	createdAfter  *time.Time
-	createdBefore *time.Time
-}
-
-// matches reports whether cluster c passes the filter.
-func (f clusterFilter) matches(c *cluster) bool {
-	if len(f.states) > 0 && !f.states[c.state] {
-		return false
-	}
-
-	if f.createdAfter != nil && c.creation.Before(*f.createdAfter) {
-		return false
-	}
-
-	if f.createdBefore != nil && !c.creation.Before(*f.createdBefore) {
-		return false
-	}
-
-	return true
-}
-
-// stepFilter carries the ListSteps state/id predicate.
-type stepFilter struct {
-	states map[string]bool
-	ids    map[string]bool
-}
-
-// matches reports whether step st passes the filter.
-func (f stepFilter) matches(st *step) bool {
-	if len(f.states) > 0 && !f.states[st.state] {
-		return false
-	}
-
-	if len(f.ids) > 0 && !f.ids[st.id] {
-		return false
-	}
-
-	return true
-}
-
-// instanceFilter carries the ListInstances group/state predicate.
-type instanceFilter struct {
-	groupID    string
-	groupTypes map[string]bool
-	states     map[string]bool
-}
-
-// matchesGroup reports whether group g passes the group-scoped filter.
-func (f instanceFilter) matchesGroup(g *instanceGroup) bool {
-	if f.groupID != "" && g.id != f.groupID {
-		return false
-	}
-
-	if len(f.groupTypes) > 0 && !f.groupTypes[g.groupType] {
-		return false
-	}
-
-	return true
-}
-
-// matchesInstance reports whether instance inst passes the state filter.
-func (f instanceFilter) matchesInstance(inst *instance) bool {
-	return len(f.states) == 0 || f.states[inst.state]
-}
-
-// --- Domain -> wire mapping ---
-
 // toInstanceGroupWire renders an instance group as its ListInstanceGroups wire view.
 func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 	return instanceGroupWire{
-		ID:                     g.id,
-		Name:                   g.name,
-		InstanceGroupType:      g.groupType,
-		InstanceType:           g.instanceType,
-		Market:                 g.market,
-		BidPrice:               g.bidPrice,
-		RequestedInstanceCount: g.requested,
-		RunningInstanceCount:   g.running,
+		ID:                     g.ID,
+		Name:                   g.Name,
+		InstanceGroupType:      g.GroupType,
+		InstanceType:           g.InstanceType,
+		Market:                 g.Market,
+		BidPrice:               g.BidPrice,
+		RequestedInstanceCount: g.Requested,
+		RunningInstanceCount:   g.Running,
 		Status: statusWire{
-			State:    g.state,
-			Timeline: &timelineWire{CreationDateTime: epoch(g.created), ReadyDateTime: epoch(g.created)},
+			State:    g.State,
+			Timeline: &timelineWire{CreationDateTime: epoch(g.Created), ReadyDateTime: epoch(g.Created)},
 		},
 	}
 }
@@ -503,16 +323,16 @@ func toInstanceGroupWire(g *instanceGroup) instanceGroupWire {
 // toInstanceWire renders an instance as its ListInstances wire view.
 func toInstanceWire(inst *instance) instanceWire {
 	return instanceWire{
-		ID:              inst.id,
-		Ec2InstanceID:   inst.ec2InstanceID,
-		InstanceGroupID: inst.groupID,
-		InstanceType:    inst.instanceType,
-		Market:          inst.market,
-		PrivateDNSName:  inst.privateDNS,
-		PrivateIPAddr:   inst.privateIP,
+		ID:              inst.ID,
+		Ec2InstanceID:   inst.Ec2InstanceID,
+		InstanceGroupID: inst.GroupID,
+		InstanceType:    inst.InstanceType,
+		Market:          inst.Market,
+		PrivateDNSName:  inst.PrivateDNS,
+		PrivateIPAddr:   inst.PrivateIP,
 		Status: statusWire{
-			State:    inst.state,
-			Timeline: &timelineWire{CreationDateTime: epoch(inst.created), ReadyDateTime: epoch(inst.created)},
+			State:    inst.State,
+			Timeline: &timelineWire{CreationDateTime: epoch(inst.Created), ReadyDateTime: epoch(inst.Created)},
 		},
 	}
 }
@@ -520,38 +340,38 @@ func toInstanceWire(inst *instance) instanceWire {
 // toClusterWire renders a cluster as its DescribeCluster wire view.
 func toClusterWire(c *cluster) *clusterWire {
 	out := &clusterWire{
-		ID:                       c.id,
-		Name:                     c.name,
-		ClusterArn:               c.arn,
-		ReleaseLabel:             c.releaseLabel,
-		LogURI:                   c.logURI,
-		ServiceRole:              c.serviceRole,
-		SecurityConfiguration:    c.securityConfiguration,
-		MasterPublicDNSName:      c.masterPublicDNS,
+		ID:                       c.ID,
+		Name:                     c.Name,
+		ClusterArn:               c.ARN,
+		ReleaseLabel:             c.ReleaseLabel,
+		LogURI:                   c.LogURI,
+		ServiceRole:              c.ServiceRole,
+		SecurityConfiguration:    c.SecurityConfiguration,
+		MasterPublicDNSName:      c.MasterPublicDNS,
 		Status:                   toStatusWire(c),
 		InstanceCollectionType:   "INSTANCE_GROUP",
-		AutoTerminate:            c.autoTerminate,
-		TerminationProtected:     c.terminationProtected,
-		VisibleToAllUsers:        c.visibleToAll,
-		UnhealthyNodeReplacement: c.unhealthyNodeReplacement,
+		AutoTerminate:            c.AutoTerminate,
+		TerminationProtected:     c.TerminationProtected,
+		VisibleToAllUsers:        c.VisibleToAll,
+		UnhealthyNodeReplacement: c.UnhealthyNodeReplacement,
 		NormalizedInstanceHours:  0,
-		StepConcurrencyLevel:     c.stepConcurrency,
+		StepConcurrencyLevel:     c.StepConcurrency,
 	}
 
-	if c.ec2SubnetID != "" || c.ec2KeyName != "" || c.jobFlowRole != "" {
+	if c.Ec2SubnetID != "" || c.Ec2KeyName != "" || c.JobFlowRole != "" {
 		out.Ec2InstanceAttributes = &ec2AttributesWire{
-			Ec2SubnetID:        c.ec2SubnetID,
-			Ec2KeyName:         c.ec2KeyName,
-			IamInstanceProfile: c.jobFlowRole,
+			Ec2SubnetID:        c.Ec2SubnetID,
+			Ec2KeyName:         c.Ec2KeyName,
+			IamInstanceProfile: c.JobFlowRole,
 		}
 	}
 
-	for _, a := range c.applications {
-		out.Applications = append(out.Applications, applicationWire{Name: a.name, Version: a.version, Args: a.args})
+	for _, a := range c.Applications {
+		out.Applications = append(out.Applications, applicationWire{Name: a.Name, Version: a.Version, Args: a.Args})
 	}
 
-	for _, t := range c.tags {
-		out.Tags = append(out.Tags, tagWire{Key: t.key, Value: t.value})
+	for _, t := range c.Tags {
+		out.Tags = append(out.Tags, tagWire{Key: t.Key, Value: t.Value})
 	}
 
 	return out
@@ -560,9 +380,9 @@ func toClusterWire(c *cluster) *clusterWire {
 // toClusterSummaryWire renders a cluster as its ListClusters wire view.
 func toClusterSummaryWire(c *cluster) clusterSummaryWire {
 	return clusterSummaryWire{
-		ID:                      c.id,
-		Name:                    c.name,
-		ClusterArn:              c.arn,
+		ID:                      c.ID,
+		Name:                    c.Name,
+		ClusterArn:              c.ARN,
 		Status:                  toStatusWire(c),
 		NormalizedInstanceHours: 0,
 	}
@@ -571,16 +391,16 @@ func toClusterSummaryWire(c *cluster) clusterSummaryWire {
 // toStatusWire renders a cluster's ClusterStatus (state + reason + timeline).
 func toStatusWire(c *cluster) statusWire {
 	st := statusWire{
-		State:    c.state,
-		Timeline: &timelineWire{CreationDateTime: epoch(c.creation), ReadyDateTime: epoch(c.ready)},
+		State:    c.State,
+		Timeline: &timelineWire{CreationDateTime: epoch(c.Creation), ReadyDateTime: epoch(c.Ready)},
 	}
 
-	if c.end != nil {
-		st.Timeline.EndDateTime = epoch(*c.end)
+	if c.End != nil {
+		st.Timeline.EndDateTime = epoch(*c.End)
 	}
 
-	if c.stateChangeCode != "" || c.stateChangeMessage != "" {
-		st.StateChangeReason = &stateChangeReasonWire{Code: c.stateChangeCode, Message: c.stateChangeMessage}
+	if c.StateChangeCode != "" || c.StateChangeMessage != "" {
+		st.StateChangeReason = &stateChangeReasonWire{Code: c.StateChangeCode, Message: c.StateChangeMessage}
 	}
 
 	return st
@@ -589,10 +409,10 @@ func toStatusWire(c *cluster) statusWire {
 // toStepWire renders a step as its DescribeStep wire view.
 func toStepWire(st *step) *stepWire {
 	return &stepWire{
-		ID:              st.id,
-		Name:            st.name,
+		ID:              st.ID,
+		Name:            st.Name,
 		Config:          toStepConfigWire(st),
-		ActionOnFailure: st.actionOnFailure,
+		ActionOnFailure: st.ActionOnFailure,
 		Status:          toStepStatusWire(st),
 	}
 }
@@ -600,26 +420,26 @@ func toStepWire(st *step) *stepWire {
 // toStepSummaryWire renders a step as its ListSteps wire view.
 func toStepSummaryWire(st *step) stepSummaryWire {
 	return stepSummaryWire{
-		ID:              st.id,
-		Name:            st.name,
+		ID:              st.ID,
+		Name:            st.Name,
 		Config:          toStepConfigWire(st),
-		ActionOnFailure: st.actionOnFailure,
+		ActionOnFailure: st.ActionOnFailure,
 		Status:          toStepStatusWire(st),
 	}
 }
 
 // toStepConfigWire renders a step's HadoopStepConfig, or nil when it carries no jar.
 func toStepConfigWire(st *step) *hadoopStepConfigWire {
-	if st.jar == "" && st.mainClass == "" && len(st.args) == 0 && len(st.properties) == 0 {
+	if st.Jar == "" && st.MainClass == "" && len(st.Args) == 0 && len(st.Properties) == 0 {
 		return nil
 	}
 
-	cfg := &hadoopStepConfigWire{Jar: st.jar, MainClass: st.mainClass, Args: st.args}
+	cfg := &hadoopStepConfigWire{Jar: st.Jar, MainClass: st.MainClass, Args: st.Args}
 
-	if len(st.properties) > 0 {
-		cfg.Properties = make(map[string]string, len(st.properties))
-		for _, p := range st.properties {
-			cfg.Properties[p.key] = p.value
+	if len(st.Properties) > 0 {
+		cfg.Properties = make(map[string]string, len(st.Properties))
+		for _, p := range st.Properties {
+			cfg.Properties[p.Key] = p.Value
 		}
 	}
 
@@ -629,16 +449,14 @@ func toStepConfigWire(st *step) *hadoopStepConfigWire {
 // toStepStatusWire renders a step's StepStatus (state + collapsed timeline).
 func toStepStatusWire(st *step) stepStatusWire {
 	return stepStatusWire{
-		State: st.state,
+		State: st.State,
 		Timeline: &stepTimelineWire{
-			CreationDateTime: epoch(st.submitted),
-			StartDateTime:    epoch(st.submitted),
-			EndDateTime:      epoch(st.submitted),
+			CreationDateTime: epoch(st.Submitted),
+			StartDateTime:    epoch(st.Submitted),
+			EndDateTime:      epoch(st.Submitted),
 		},
 	}
 }
-
-// --- small helpers ---
 
 // deref returns the pointed-to string, or "" for a nil pointer.
 func deref(s *string) string {
@@ -649,22 +467,13 @@ func deref(s *string) string {
 	return *s
 }
 
-// derefBool returns the pointed-to bool, or def for a nil pointer.
-func derefBool(b *bool, def bool) bool {
+// derefBool returns the pointed-to bool, or false for a nil pointer.
+func derefBool(b *bool) bool {
 	if b == nil {
-		return def
+		return false
 	}
 
 	return *b
-}
-
-// derefInt32 returns the pointed-to int32, or 0 for a nil pointer.
-func derefInt32(v *int32) int32 {
-	if v == nil {
-		return 0
-	}
-
-	return *v
 }
 
 // epoch converts a time to a pointer to its epoch-seconds value (the AWS JSON

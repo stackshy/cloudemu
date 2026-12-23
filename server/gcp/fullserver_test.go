@@ -93,13 +93,14 @@ func TestFullServerLROOperationPolling(t *testing.T) {
 	// eventarc: the trigger below routes to Cloud Run service "s", which
 	// destination validation resolves against, so create it first.
 	if code, _ := do(t, ts, http.MethodPost,
-		"/v2/projects/demo/locations/us-central1/services?serviceId=s", `{}`); code != http.StatusOK {
+		"/v2/projects/demo/locations/us-central1/services?serviceId=s",
+		`{"template":{"containers":[{"image":"us-docker.pkg.dev/cloudrun/container/hello"}]}}`); code != http.StatusOK {
 		t.Fatalf("Cloud Run service create: %d", code)
 	}
 
 	code, eaBody := do(t, ts, http.MethodPost,
 		"/v1/projects/demo/locations/us-central1/triggers?triggerId=t1",
-		`{"eventFilters":[{"attribute":"type","value":"google.cloud.storage.object.v1.finalized"}],`+
+		`{"eventFilters":[{"attribute":"type","value":"google.cloud.storage.object.v1.finalized"},{"attribute":"bucket","value":"b"}],`+
 			`"destination":{"cloudRun":{"service":"s","region":"us-central1"}}}`)
 	if code != http.StatusOK {
 		t.Fatalf("eventarc create: code=%d body=%s", code, eaBody)
