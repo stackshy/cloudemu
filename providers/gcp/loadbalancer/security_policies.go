@@ -18,16 +18,44 @@ const (
 	kindSecurityRule    = "compute#securityPolicyRule"
 )
 
-const ruleAllow = "allow"
+const (
+	ruleAllow = "allow"
 
-func ruleActions() []string {
-	return []string{ruleAllow, "deny(403)", "deny(404)", "deny(502)", "throttle", "rate_based_ban", "redirect"}
+	armorBackend  = "CLOUD_ARMOR"
+	armorNetwork  = "CLOUD_ARMOR_NETWORK"
+	armorInternal = "CLOUD_ARMOR_INTERNAL_SERVICE"
+
+	fieldMatch        = "match"
+	fieldNetworkMatch = "networkMatch"
+	fieldSrcRanges    = "srcIpRanges"
+
+	actionThrottle = "throttle"
+	actionRateBan  = "rate_based_ban"
+)
+
+// ruleActions lists the actions a policy of the given type accepts. A network
+// policy drops packets, so it also takes a deny without a status.
+func ruleActions(policyType string) []string {
+	actions := []string{ruleAllow, "deny(403)", "deny(404)", "deny(502)", actionThrottle, actionRateBan}
+
+	switch policyType {
+	case armorBackend:
+		return append(actions, "redirect")
+	case armorNetwork:
+		return append(actions, "deny")
+	case armorInternal:
+		return append(actions, "fairshare")
+	}
+
+	return actions
 }
 
 func prepareSecurityPolicy(res *driver.GCPResource) error {
-	setDefault(res.Body, fieldType, "CLOUD_ARMOR")
+	setDefault(res.Body, fieldType, armorBackend)
 
-	err := checkEnum(fieldType, str(res.Body, fieldType), []string{"CLOUD_ARMOR", "CLOUD_ARMOR_EDGE", "CLOUD_ARMOR_NETWORK"})
+	policyType := str(res.Body, fieldType)
+
+	err := checkEnum(fieldType, policyType, []string{armorBackend, "CLOUD_ARMOR_EDGE", armorNetwork, armorInternal})
 	if err != nil {
 		return err
 	}
@@ -36,7 +64,7 @@ func prepareSecurityPolicy(res *driver.GCPResource) error {
 	seen := make(map[int]bool, len(rules))
 
 	for _, rule := range rules {
-		priority, err := checkRule(rule)
+		priority, err := checkRule(rule, policyType)
 		if err != nil {
 			return err
 		}
@@ -49,7 +77,7 @@ func prepareSecurityPolicy(res *driver.GCPResource) error {
 	}
 
 	if !seen[defaultRulePriority] {
-		rules = append(rules, defaultRule())
+		rules = append(rules, defaultRule(policyType))
 	}
 
 	storeRules(res.Body, rules)
@@ -57,31 +85,53 @@ func prepareSecurityPolicy(res *driver.GCPResource) error {
 	return nil
 }
 
-func defaultRule() map[string]any {
-	return map[string]any{
+// defaultRule is the allow-all rule every policy has. A network policy matches
+// packets through networkMatch.
+func defaultRule(policyType string) map[string]any {
+	rule := map[string]any{
 		"kind": kindSecurityRule, fieldPriority: defaultRulePriority, "action": ruleAllow, "preview": false,
 		"description": "default rule",
-		"match": map[string]any{
-			"versionedExpr": "SRC_IPS_V1",
-			"config":        map[string]any{"srcIpRanges": []any{"*"}},
-		},
 	}
+
+	if policyType == armorNetwork {
+		rule[fieldNetworkMatch] = map[string]any{fieldSrcRanges: []any{"*"}}
+	} else {
+		rule[fieldMatch] = map[string]any{
+			"versionedExpr": "SRC_IPS_V1",
+			"config":        map[string]any{fieldSrcRanges: []any{"*"}},
+		}
+	}
+
+	return rule
 }
 
 // checkRule validates one rule, fills its server fields and returns its priority.
-func checkRule(rule map[string]any) (int, error) {
+func checkRule(rule map[string]any, policyType string) (int, error) {
 	priority, ok := intOf(rule[fieldPriority])
 	if !ok || priority < 0 {
 		return 0, invalidField("rules.priority", rule[fieldPriority])
 	}
 
 	action := str(rule, "action")
-	if !slices.Contains(ruleActions(), action) {
+	if !slices.Contains(ruleActions(policyType), action) {
 		return 0, invalidField("rules.action", action)
 	}
 
-	if rule["match"] == nil {
-		return 0, requiredField("rules.match")
+	if (action == actionThrottle || action == actionRateBan) && rule["rateLimitOptions"] == nil {
+		return 0, requiredField("rules.rateLimitOptions")
+	}
+
+	want, other := fieldMatch, fieldNetworkMatch
+	if policyType == armorNetwork {
+		want, other = other, want
+	}
+
+	if rule[want] == nil {
+		return 0, requiredField("rules." + want)
+	}
+
+	if rule[other] != nil {
+		return 0, invalidField("rules."+other, "not allowed in a "+policyType+" policy")
 	}
 
 	rule["kind"] = kindSecurityRule

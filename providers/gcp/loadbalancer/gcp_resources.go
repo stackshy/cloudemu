@@ -80,19 +80,44 @@ func (m *Mock) DeleteGCPResource(ctx context.Context, collection, scope, name st
 func (m *Mock) UpdateGCPResource(ctx context.Context, collection, scope, name string, mutate func(*driver.GCPResource)) error {
 	return m.editResource(ctx, collection, scope, name, func(res *driver.GCPResource) error {
 		old, _ := res.Body[fieldFingerprint].(string)
+		oldType := str(res.Body, fieldType)
 
 		mutate(res)
 
-		if sent, _ := res.Body[fieldFingerprint].(string); old != "" && sent != "" && !SameFingerprint(sent, old) {
-			return driver.ErrGCPFingerprintMismatch
+		if err := checkFingerprint(res, old); err != nil {
+			return err
 		}
 
-		if old != "" {
-			res.Body[fieldFingerprint] = old
+		if err := m.prepareUpdate(res); err != nil {
+			return err
 		}
 
-		return m.prepareUpdate(res)
+		// Set at creation only.
+		if res.Collection == collSecurityPolicies && str(res.Body, fieldType) != oldType {
+			return invalidField(fieldType, str(res.Body, fieldType))
+		}
+
+		return nil
 	})
+}
+
+// checkFingerprint rejects a change carrying a stale fingerprint. A URL map
+// update replaces the body, so one sent without the current fingerprint is
+// rejected the same way. old is kept in the
+// body so that the new fingerprint is computed over the content alone.
+func checkFingerprint(res *driver.GCPResource, old string) error {
+	sent, _ := res.Body[fieldFingerprint].(string)
+
+	switch {
+	case old == "":
+		return nil
+	case sent == "" && res.Collection == collURLMaps, sent != "" && !SameFingerprint(sent, old):
+		return driver.ErrGCPFingerprintMismatch
+	}
+
+	res.Body[fieldFingerprint] = old
+
+	return nil
 }
 
 // editResource is the copy-on-write update every opaque resource mutation goes

@@ -177,11 +177,14 @@ func (h *Handler) validateProxyRefs(ctx context.Context, rp gcprest.ResourcePath
 		}
 	}
 
-	if rp.ResourceType != resourceTargetHTTPSProxies && rp.ResourceType != resourceTargetSSLProxies {
-		return nil
+	switch rp.ResourceType {
+	case resourceTargetGRPCProxies:
+		return h.validateGRPCProxy(ctx, rp, body)
+	case resourceTargetHTTPSProxies, resourceTargetSSLProxies:
+		return h.validateCertificateRefs(ctx, rp, body)
 	}
 
-	return h.validateCertificateRefs(ctx, rp, body)
+	return nil
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -193,6 +196,49 @@ func (h *Handler) validateCertificateRefs(ctx context.Context, rp gcprest.Resour
 
 		if err := h.requireGCPResource(ctx, rp, resourceSslCertificates, ref, fieldSslCertificates); err != nil {
 			return err
+		}
+	}
+
+	return nil
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) validateGRPCProxy(ctx context.Context, rp gcprest.ResourcePath, body map[string]any) error {
+	if ref, ok := body[fieldURLMap].(string); ok && ref != "" {
+		return h.requireGRPCServices(ctx, rp, lastPathSegment(ref))
+	}
+
+	return nil
+}
+
+// requireGRPCServices rejects a URL map that routes to a backend service whose
+// protocol is not GRPC.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) requireGRPCServices(ctx context.Context, rp gcprest.ResourcePath, urlMap string) error {
+	store, ok := h.gcpStore()
+	if !ok {
+		return nil
+	}
+
+	res, err := store.GetGCPResource(ctx, resourceURLMaps, scopeKeyOf(rp), urlMap)
+	if err != nil {
+		return err
+	}
+
+	var refs []namedRef
+
+	collectRefs(res.Body, urlMapServiceFields, &refs)
+
+	for _, ref := range refs {
+		if !isBackendServiceRef(ref.value) {
+			continue
+		}
+
+		tg, err := h.findTGByName(refContext(ctx, ref.value), rp, backendServiceName(ref.value))
+		if err == nil && tg.Protocol != "GRPC" {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field 'resource.urlMap': '%s'. Its backend services must use protocol GRPC.", urlMap)
 		}
 	}
 

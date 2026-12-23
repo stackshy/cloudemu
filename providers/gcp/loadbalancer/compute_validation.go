@@ -212,6 +212,8 @@ func (m *Mock) collectionPreparer(collection string) func(*driver.GCPResource) e
 		return prepareBackendProxy
 	case collTargetInstances:
 		return prepareTargetInstance
+	case collTargetPools:
+		return prepareTargetPool
 	}
 
 	return nil
@@ -245,7 +247,8 @@ func (m *Mock) prepareUpdate(res *driver.GCPResource) error {
 	}
 
 	switch res.Collection {
-	case collURLMaps, collTargetHTTPProxies, collTargetHTTPSProxies, collSecurityPolicies, collSSLPolicies:
+	case collURLMaps, collTargetHTTPProxies, collTargetHTTPSProxies, collTargetGRPCProxies,
+		collSecurityPolicies, collSSLPolicies:
 		res.Body[fieldFingerprint] = contentFingerprint(res)
 	}
 

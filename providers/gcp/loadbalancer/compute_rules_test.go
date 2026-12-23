@@ -105,3 +105,21 @@ func requireNoError(t *testing.T, err error) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// The nested private key is dropped at insert.
+func TestInsertDropsNestedPrivateKey(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	requireNoError(t, m.PutGCPResource(ctx, driver.GCPResource{
+		Collection: collSSLCertificates, Scope: scopeGlobal, Name: "c",
+		Body: map[string]any{"selfManaged": map[string]any{"certificate": "x", "privateKey": "secret"}},
+	}))
+
+	res, err := m.GetGCPResource(ctx, collSSLCertificates, scopeGlobal, "c")
+	requireNoError(t, err)
+
+	if self, _ := res.Body["selfManaged"].(map[string]any); self["privateKey"] != nil {
+		t.Errorf("private key stored: %v", self)
+	}
+}

@@ -110,6 +110,11 @@ func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if opType == opUpdate && req.Fingerprint == "" {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
+		return
+	}
+
 	if err := h.validateBackendServicePatch(r.Context(), rp, &req); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -919,7 +924,9 @@ func bodyRefsBackendService(v any, bsName, project string) bool {
 // recurses into its members.
 func mapRefsBackendService(m map[string]any, bsName, project string) bool {
 	for k, val := range m {
-		if k == "service" || k == "defaultService" {
+		// backendService is the member of weightedBackendServices and
+		// requestMirrorPolicy.
+		if k == fieldService || k == fieldDefaultService || k == "backendService" {
 			if s, ok := val.(string); ok && backendServiceName(s) == bsName && refInProject(s, project) {
 				return true
 			}

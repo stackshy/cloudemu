@@ -122,8 +122,11 @@ func TestSDKGCPBackendServiceExtraFieldsRoundTripPatchAndUpdate(t *testing.T) {
 		t.Fatalf("after patch: %v", got)
 	}
 
-	// PUT replaces.
-	put := must(t, ts, http.MethodPut, "/global/backendServices/bs", `{"name":"bs","protocol":"HTTPS","timeoutSec":10}`)
+	// PUT replaces, and needs the current fingerprint.
+	wantStatus(t, ts, http.MethodPut, "/global/backendServices/bs", `{"name":"bs"}`, http.StatusPreconditionFailed)
+
+	put := must(t, ts, http.MethodPut, "/global/backendServices/bs",
+		`{"name":"bs","protocol":"HTTPS","timeoutSec":10,"fingerprint":"`+got.GetFingerprint()+`"}`)
 	if put["operationType"] != "update" {
 		t.Errorf("PUT op type = %v", put["operationType"])
 	}

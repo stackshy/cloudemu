@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -281,17 +282,34 @@ func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if targetCollectionFor(req.Target) != "" {
-		if err := h.validateForwardingRuleTarget(r.Context(), rp, &forwardingRuleRequest{Target: req.Target}); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
+	if err := h.validateNewTarget(r.Context(), rp, req.Target); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
 	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
 			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
+}
+
+// validateNewTarget requires the new target of setTarget to exist and to be of
+// the same type as the rule's current one.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) validateNewTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
+	lb, err := h.findLBByName(ctx, rp, rp.ResourceName)
+	if err != nil {
+		return err
+	}
+
+	collection := targetCollectionFor(target)
+	if collection == "" || collection != targetCollectionFor(lb.Tags[frTargetTag]) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value for field 'target.target': '%s'. The new target must be of the same type as the old target.", target)
+	}
+
+	return h.validateForwardingRuleTarget(ctx, rp, &forwardingRuleRequest{Target: target})
 }
 
 // setTagIfChanged stores value under key and reports whether it differed.

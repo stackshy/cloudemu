@@ -3,6 +3,7 @@ package loadbalancer
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -119,6 +120,12 @@ func (h *Handler) mutateGCPResource(w http.ResponseWriter, r *http.Request, rp g
 
 	if err := h.validateGCPResourceRefs(r.Context(), rp, body); err != nil {
 		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	mustMatch := rp.ResourceType == resourceSslPolicies || rp.ResourceType == resourceTargetGRPCProxies
+	if fp, _ := body[fieldFingerprint].(string); mustMatch && fp == "" {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
 		return
 	}
 
@@ -373,6 +380,12 @@ func gcpResourceJSON(res *lbdriver.GCPResource, rp gcprest.ResourcePath, host st
 	// Records restored from an older snapshot may still hold a certificate key.
 	if res.Collection == resourceSslCertificates {
 		delete(out, "privateKey")
+
+		if self, ok := out["selfManaged"].(map[string]any); ok {
+			self = maps.Clone(self)
+			delete(self, "privateKey")
+			out["selfManaged"] = self
+		}
 	}
 
 	out["kind"] = resourceKind[res.Collection]

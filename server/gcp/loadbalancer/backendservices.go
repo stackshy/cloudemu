@@ -116,6 +116,7 @@ func mergeBackendServiceExtras(tags map[string]string, raw map[string]any) {
 		delete(cdn, "signedUrlKeyNames")
 	}
 
+	dropUnsentSecrets(patch)
 	mergePatch(extras, patch)
 	clearSentEmpty(tags, raw)
 
@@ -161,6 +162,7 @@ func backendServiceJSON(tg *lbdriver.TargetGroupInfo, rp gcprest.ResourcePath, h
 	extras := map[string]any{}
 	decodeJSONTag(tg.Tags, bsExtraTag, &extras)
 	mergePatch(out, extras)
+	redactSecrets(out)
 
 	if p := tg.Tags[bsSecurityPolicyTag]; p != "" {
 		out[fieldSecurityPolicy] = p
@@ -200,6 +202,7 @@ func replaceBackendService(tg *lbdriver.TargetGroupInfo, req *backendServiceRequ
 	}
 
 	mergeBackendServiceExtras(tags, raw)
+	keepStoredSecrets(tags, tg.Tags)
 	bumpGeneration(tags, bsGenerationTag)
 
 	tg.Tags, tg.Protocol, tg.Port = tags, req.Protocol, req.Port

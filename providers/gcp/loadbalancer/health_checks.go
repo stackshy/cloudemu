@@ -5,6 +5,7 @@ package loadbalancer
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -49,7 +50,16 @@ func prepareHealthCheck(res *driver.GCPResource) error {
 		return invalidField(fieldType, typ)
 	}
 
-	setCheckTimings(res.Body)
+	for name, other := range healthCheckKinds() {
+		if name != typ && res.Body[other.block] != nil {
+			return invalidField(other.block, "set on a health check of type "+typ)
+		}
+	}
+
+	if err := setCheckTimings(res.Body); err != nil {
+		return err
+	}
+
 	fillCheckBlock(res.Body, typ, kind)
 
 	return nil
@@ -79,8 +89,15 @@ func fillCheckBlock(body map[string]any, typ string, kind healthCheckKind) {
 }
 
 func prepareLegacyHealthCheck(res *driver.GCPResource) error {
-	setCheckTimings(res.Body)
+	if err := setCheckTimings(res.Body); err != nil {
+		return err
+	}
+
 	setDefault(res.Body, "requestPath", "/")
+
+	if path := str(res.Body, "requestPath"); strings.Contains(path, "?") {
+		return invalidField("requestPath", path)
+	}
 
 	port := portHTTP
 	if res.Collection == collHTTPSHealthChecks {
@@ -92,9 +109,18 @@ func prepareLegacyHealthCheck(res *driver.GCPResource) error {
 	return nil
 }
 
-func setCheckTimings(body map[string]any) {
+// setCheckTimings fills the timing defaults. The timeout may not exceed the
+// check interval.
+func setCheckTimings(body map[string]any) error {
 	setDefault(body, "checkIntervalSec", defaultCheckInterval)
 	setDefault(body, "timeoutSec", defaultCheckTimeout)
 	setDefault(body, "healthyThreshold", defaultThreshold)
 	setDefault(body, "unhealthyThreshold", defaultThreshold)
+
+	interval, _ := intOf(body["checkIntervalSec"])
+	if timeout, _ := intOf(body["timeoutSec"]); timeout > interval {
+		return invalidField("timeoutSec", timeout)
+	}
+
+	return nil
 }

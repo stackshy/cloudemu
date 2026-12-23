@@ -14,6 +14,10 @@ const (
 	profileModern     = "MODERN"
 	profileRestricted = "RESTRICTED"
 	profileCustom     = "CUSTOM"
+	profileFIPS       = "FIPS_202205"
+
+	tls12 = "TLS_1_2"
+	tls13 = "TLS_1_3"
 )
 
 // SSLPolicyFeatures returns the cipher suites a custom SSL policy may list
@@ -51,10 +55,14 @@ func prepareSSLPolicy(res *driver.GCPResource) error {
 	profile := str(res.Body, "profile")
 
 	err := checkEnums(res.Body, map[string][]string{
-		"profile":       {profileCompatible, profileModern, profileRestricted, profileCustom, "FIPS_202205"},
-		"minTlsVersion": {"TLS_1_0", "TLS_1_1", "TLS_1_2", "TLS_1_3"},
+		"profile":       {profileCompatible, profileModern, profileRestricted, profileCustom, profileFIPS},
+		"minTlsVersion": {"TLS_1_0", "TLS_1_1", tls12, tls13},
 	})
 	if err != nil {
+		return err
+	}
+
+	if err := checkTLSCombination(profile, str(res.Body, "minTlsVersion")); err != nil {
 		return err
 	}
 
@@ -81,6 +89,16 @@ func prepareSSLPolicy(res *driver.GCPResource) error {
 	}
 
 	res.Body["enabledFeatures"] = cloneValue(custom)
+
+	return nil
+}
+
+// checkTLSCombination rejects the profile and version pairs the API does not
+// allow: TLS 1.3 needs RESTRICTED, and FIPS_202205 needs TLS 1.2.
+func checkTLSCombination(profile, version string) error {
+	if (version == tls13 && profile != profileRestricted) || (profile == profileFIPS && version != tls12) {
+		return invalidField("minTlsVersion", version+" with profile "+profile)
+	}
 
 	return nil
 }
