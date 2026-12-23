@@ -18,8 +18,9 @@ var _ driver.EventarcResources = (*Mock)(nil)
 
 // Channel states.
 const (
-	channelPending = "PENDING"
-	channelActive  = "ACTIVE"
+	channelPending  = "PENDING"
+	channelActive   = "ACTIVE"
+	channelInactive = "INACTIVE"
 )
 
 // Spec field names.
@@ -406,7 +407,8 @@ func (m *Mock) DeleteEventarcResource(
 
 	if !validateOnly {
 		m.resources.Delete(ref.Name())
-		m.setChannelState(res, channelPending)
+		// A provider that disconnects leaves the channel unable to receive events.
+		m.setChannelState(res, channelInactive)
 	}
 
 	return publicResource(res), nil

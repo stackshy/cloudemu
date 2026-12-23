@@ -57,6 +57,14 @@ func TestSDKChannelLifecycle(t *testing.T) {
 		t.Fatalf("Channels.List = %+v, %v", list, err)
 	}
 
+	if _, err := conns.Delete(parent() + "/channelConnections/c1").Context(ctx).Do(); err != nil {
+		t.Fatalf("ChannelConnections.Delete: %v", err)
+	}
+
+	if ch, err = chans.Get(name).Context(ctx).Do(); err != nil || ch.State != "INACTIVE" {
+		t.Fatalf("channel state = %v, %v; want INACTIVE once the provider disconnects", ch, err)
+	}
+
 	policy, err := chans.GetIamPolicy(name).Context(ctx).Do()
 	if err != nil || policy.Etag == "" {
 		t.Fatalf("GetIamPolicy = %+v, %v", policy, err)
