@@ -463,7 +463,7 @@ func (f *field) parseNumber(s string, truncate bool) (n number, why string) {
 
 	v, err := strconv.ParseFloat(s, 64)
 	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) || strings.ContainsAny(s, "xX_") {
-		return number{}, `For input string: "` + s + `"`
+		return number{}, "For input string: " + strconv.Quote(s)
 	}
 
 	return f.convert(v, s, truncate, isInt)
