@@ -62,19 +62,17 @@ func (m *Mock) DescribeBackupVault(ctx context.Context, name string) (*driver.Va
 	return &out, nil
 }
 
-// DeleteBackupVault removes a vault. A vault whose Vault Lock has become
-// immutable cannot be deleted.
-func (m *Mock) DeleteBackupVault(_ context.Context, name string) error {
+// DeleteBackupVault removes an empty vault. A Vault Lock, even an immutable one,
+// only protects a vault that contains recovery points.
+func (m *Mock) DeleteBackupVault(ctx context.Context, name string) error {
+	// Recovery points whose retention has ended do not count.
+	m.sync(ctx)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, ok := m.vaults.Get(name)
-	if !ok {
+	if !m.vaults.Has(name) {
 		return notFound("backup vault %s not found", name)
-	}
-
-	if m.lockImmutable(&v) {
-		return invalidRequest("backup vault %s is locked and cannot be deleted", name)
 	}
 
 	if n := m.pointCounts()[name]; n > 0 {

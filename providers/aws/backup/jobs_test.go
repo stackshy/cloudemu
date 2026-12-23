@@ -444,18 +444,73 @@ func TestRecoveryPointLifecycle(t *testing.T) {
 	}
 }
 
-func TestImmutableVaultLockKeepsRecoveryPoints(t *testing.T) {
+// TestVaultLockKeepsRecoveryPoints covers every lock: AWS denies deletes and
+// lifecycle changes as soon as a vault is locked, grace time included.
+func TestVaultLockKeepsRecoveryPoints(t *testing.T) {
+	for name, tc := range map[string]struct {
+		changeable *int64
+		wait       time.Duration
+		removable  bool
+	}{
+		"governance":            {nil, 0, true},
+		"compliance in grace":   {days(3), 24 * time.Hour, true},
+		"compliance past grace": {days(3), 4 * 24 * time.Hour, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			j := e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = &driver.Lifecycle{DeleteAfterDays: days(60)} })
+
+			requireNoError(t, e.PutBackupVaultLockConfiguration(ctx, &driver.PutVaultLockInput{
+				Name: "vault", MinRetentionDays: days(30), ChangeableForDays: tc.changeable,
+			}))
+			e.clock.Advance(tc.wait)
+
+			requireException(t, e.DeleteRecoveryPoint(ctx, "vault", j.RecoveryPointArn), driver.ExInvalidRequest)
+
+			for _, d := range []int64{1, 90} {
+				_, err := e.UpdateRecoveryPointLifecycle(ctx, "vault", j.RecoveryPointArn, &driver.Lifecycle{DeleteAfterDays: days(d)})
+				requireException(t, err, driver.ExInvalidRequest)
+			}
+
+			requireException(t, e.DeleteBackupVault(ctx, "vault"), driver.ExInvalidRequest)
+
+			p, err := e.DescribeRecoveryPoint(ctx, "vault", j.RecoveryPointArn)
+			requireNoError(t, err)
+
+			if *p.Lifecycle.DeleteAfterDays != 60 || e.backend.count() != 1 {
+				t.Fatalf("recovery point = %+v with %d snapshots, want it untouched", p, e.backend.count())
+			}
+
+			err = e.DeleteBackupVaultLockConfiguration(ctx, "vault")
+			if !tc.removable {
+				requireException(t, err, driver.ExInvalidRequest)
+
+				return
+			}
+
+			// Terraform destroys the lock first, then the recovery points and the vault.
+			requireNoError(t, err)
+			requireNoError(t, e.DeleteRecoveryPoint(ctx, "vault", j.RecoveryPointArn))
+			requireNoError(t, e.DeleteBackupVault(ctx, "vault"))
+		})
+	}
+}
+
+// TestLockedVaultStillExpiresRecoveryPoints ends a retention period in an
+// immutable vault. The empty vault can then be deleted.
+func TestLockedVaultStillExpiresRecoveryPoints(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()
-	j := e.start(t)
+	e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = &driver.Lifecycle{DeleteAfterDays: days(10)} })
 
 	requireNoError(t, e.PutBackupVaultLockConfiguration(ctx, &driver.PutVaultLockInput{Name: "vault", ChangeableForDays: days(3)}))
-	e.clock.Advance(4 * 24 * time.Hour)
+	e.clock.Advance(11 * 24 * time.Hour)
+	requireNoError(t, e.DeleteBackupVault(ctx, "vault"))
 
-	requireException(t, e.DeleteRecoveryPoint(ctx, "vault", j.RecoveryPointArn), driver.ExInvalidRequest)
-
-	_, err := e.UpdateRecoveryPointLifecycle(ctx, "vault", j.RecoveryPointArn, &driver.Lifecycle{DeleteAfterDays: days(1)})
-	requireException(t, err, driver.ExInvalidRequest)
+	if e.backend.count() != 0 {
+		t.Fatal("the snapshot of an expired recovery point is still there")
+	}
 }
 
 func TestDeleteRecoveryPointKeepsItWhenSnapshotIsInUse(t *testing.T) {

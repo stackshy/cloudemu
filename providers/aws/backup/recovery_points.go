@@ -152,7 +152,8 @@ func (m *Mock) GetRecoveryPointRestoreMetadata(ctx context.Context, vaultName, r
 }
 
 // checkDeletable rejects deleting a recovery point that is still being written,
-// is locked in by an immutable Vault Lock or is under a legal hold.
+// is in a locked vault or is under a legal hold. Any Vault Lock counts, whatever
+// its mode and grace time, but an EXPIRED recovery point can still be deleted.
 func (m *Mock) checkDeletable(r *pointRecord) error {
 	p := r.view(m.now())
 
@@ -160,7 +161,7 @@ func (m *Mock) checkDeletable(r *pointRecord) error {
 		return invalidState("Recovery point %s is being created and cannot be deleted", p.RecoveryPointArn)
 	}
 
-	if v, ok := m.vaults.Get(p.BackupVaultName); ok && m.lockImmutable(&v) {
+	if v, ok := m.vaults.Get(p.BackupVaultName); ok && v.Locked && p.Status != driver.RecoveryPointExpired {
 		return invalidRequest("Recovery point %s cannot be deleted: backup vault %s is locked", p.RecoveryPointArn, v.Name)
 	}
 
@@ -263,7 +264,7 @@ func (m *Mock) UpdateRecoveryPointLifecycle(
 		return nil, err
 	}
 
-	if v, _ := m.vaults.Get(vaultName); m.lockImmutable(&v) {
+	if v, _ := m.vaults.Get(vaultName); v.Locked {
 		return nil, invalidRequest("The lifecycle of recovery point %s cannot be changed: backup vault %s is locked", recoveryPointArn, vaultName)
 	}
 
