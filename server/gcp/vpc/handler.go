@@ -140,7 +140,7 @@ type Handler struct {
 // New returns a networks handler. compute is optional (may be nil): when
 // provided, deleteSubnetwork rejects deleting a subnet that still has instances.
 func New(n netdriver.Networking, compute instanceLister) *Handler {
-	netRes, _ := n.(netdriver.GCPNetResourceStore)
+	netRes, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
 
 	return &Handler{
 		netRes:    netRes,

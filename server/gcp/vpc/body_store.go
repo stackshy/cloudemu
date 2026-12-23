@@ -22,7 +22,7 @@ type bodyStore struct {
 }
 
 func newBodyStore(n netdriver.Networking, collection string) bodyStore {
-	s, _ := n.(netdriver.GCPNetResourceStore)
+	s, _ := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](n)
 
 	return bodyStore{store: s, collection: collection}
 }

@@ -130,3 +130,30 @@ type GCPNetResourceStore interface {
 	// peer gateway.
 	GCPVPNGatewayStatus(ctx context.Context, key GCPNetKey) (json.RawMessage, error)
 }
+
+// NetworkingUnwrapper is implemented by a driver that wraps another one, such
+// as the chaos wrapper, so the optional capabilities of the inner driver stay
+// reachable through it.
+type NetworkingUnwrapper interface {
+	UnwrapNetworking() Networking
+}
+
+// NetworkingAs returns n, or the first driver it wraps, as a T.
+func NetworkingAs[T any](n Networking) (T, bool) {
+	for n != nil {
+		if t, ok := n.(T); ok {
+			return t, true
+		}
+
+		u, ok := n.(NetworkingUnwrapper)
+		if !ok {
+			break
+		}
+
+		n = u.UnwrapNetworking()
+	}
+
+	var zero T
+
+	return zero, false
+}

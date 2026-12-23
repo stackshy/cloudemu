@@ -15332,6 +15332,15 @@
         ]
       },
       {
+        "name": "NetworkingUnwrapper",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "operations": [
+          {
+            "name": "UnwrapNetworking"
+          }
+        ]
+      },
+      {
         "name": "PrefixLists",
         "doc": "PrefixLists is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
