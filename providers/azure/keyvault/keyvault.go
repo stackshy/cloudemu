@@ -63,6 +63,9 @@ type vaultData struct {
 	// configuration (certificates/issuers, certificates/contacts).
 	issuers  *memstore.Store[*driver.KVCertificateIssuer]
 	contacts *memstore.Store[*[]driver.KVCertificateContact]
+	// certMu serializes certificate writes (create, import, restore, delete,
+	// purge) so a certificate and its managed key and secret change together.
+	certMu sync.Mutex
 }
 
 func newVaultData() *vaultData {

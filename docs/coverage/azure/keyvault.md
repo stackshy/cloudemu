@@ -39,15 +39,21 @@ KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane
 
 | Operation | Description |
 | --- | --- |
+| `BackupCertificate` | BackupCertificate returns an opaque blob of the certificate, key and secret. |
+| `CancelCertificateOperation` | CancelCertificateOperation records a cancellation request on the latest |
 | `CreateCertificate` |  |
 | `DeleteCertificate` |  |
 | `GetCertificate` |  |
 | `GetDeletedCertificate` |  |
+| `ImportCertificate` | ImportCertificate stores a PKCS#12 or PEM certificate as a new version. |
 | `ListCertificateVersions` |  |
 | `ListCertificates` |  |
 | `ListDeletedCertificates` |  |
 | `PurgeDeletedCertificate` |  |
 | `RecoverDeletedCertificate` |  |
+| `RestoreCertificate` | RestoreCertificate recreates a certificate, key and secret from a backup. |
+| `UpdateCertificate` | UpdateCertificate changes the attributes, tags and policy of a version. |
+| `UpdateCertificatePolicy` | UpdateCertificatePolicy merges policy members into the stored policy. |
 
 ### KeyVaultKeys
 
