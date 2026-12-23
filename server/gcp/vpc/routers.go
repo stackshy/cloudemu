@@ -298,6 +298,7 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 
 	qualifyGlobalRef(body, "network", host, rp.Project, "networks")
 	applyNatDefaults(body)
+	dropNullElements(body)
 
 	enriched, err := json.Marshal(body)
 	if err != nil {
@@ -305,6 +306,30 @@ func enrichRouter(raw json.RawMessage, rp gcprest.ResourcePath, host, name strin
 	}
 
 	return enriched
+}
+
+// dropNullElements removes null entries from every list in v. Terraform sends
+// md5AuthenticationKeys as [null] once a BGP peer's key is gone; Compute does
+// not store a null list entry, and serving one back crashes the provider.
+func dropNullElements(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, c := range t {
+			t[k] = dropNullElements(c)
+		}
+	case []any:
+		out := t[:0]
+
+		for _, c := range t {
+			if c != nil {
+				out = append(out, dropNullElements(c))
+			}
+		}
+
+		return out
+	}
+
+	return v
 }
 
 // routerCreationTimestamp keeps the creationTimestamp stable across a patch:

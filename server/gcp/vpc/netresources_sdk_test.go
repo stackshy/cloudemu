@@ -353,3 +353,75 @@ func TestSubnetInsidePeeringRangeRejected(t *testing.T) {
 		`{"name":"s1","network":"global/networks/n1","ipCidrRange":"10.20.4.0/24"}`)
 	wantCode(t, "overlapping subnet", st, 400, b)
 }
+
+// A router patched with a null list entry, as Terraform sends once a BGP
+// peer's MD5 key is removed, is served without it.
+func TestRouterDropsNullListEntries(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "n1")
+
+	st, b := rawCall(t, ts, "POST", "regions/us-central1/routers", `{"name":"rt","network":"global/networks/n1"}`)
+	wantCode(t, "router", st, 200, b)
+
+	st, b = rawCall(t, ts, "PATCH", "regions/us-central1/routers/rt", `{"md5AuthenticationKeys":[null],`+
+		`"bgpPeers":[{"name":"p","peerIpAddress":"169.254.0.2","advertisedRoutePriority":null,"customLearnedIpRanges":[null]}]}`)
+	wantCode(t, "patch", st, 200, b)
+
+	c, err := compute.NewRoutersRESTClient(ctx, netClientOpts(ts)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rt, err := c.Get(ctx, &computepb.GetRouterRequest{Project: testProject, Region: testRegion, Router: "rt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rt.GetMd5AuthenticationKeys()) != 0 || len(rt.GetBgpPeers()) != 1 || len(rt.GetBgpPeers()[0].GetCustomLearnedIpRanges()) != 0 {
+		t.Errorf("router = %v", rt)
+	}
+}
+
+// An interconnect sent back as read, with its output-only attachment list,
+// patches cleanly.
+func TestInterconnectPatchAsRead(t *testing.T) {
+	ts := newGCPNetServer(t)
+	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "n1")
+
+	for _, s := range [][3]string{
+		{"POST", "regions/us-central1/routers", `{"name":"rt","network":"global/networks/n1"}`},
+		{"POST", "global/interconnects", `{"name":"ic","interconnectType":"DEDICATED",` +
+			`"linkType":"LINK_TYPE_ETHERNET_10G_LR","requestedLinkCount":1}`},
+		{"POST", "regions/us-central1/interconnectAttachments", `{"name":"at","router":"rt","interconnect":"ic"}`},
+	} {
+		st, b := rawCall(t, ts, s[0], s[1], s[2])
+		wantCode(t, s[1], st, 200, b)
+	}
+
+	c, err := compute.NewInterconnectsRESTClient(ctx, netClientOpts(ts)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ic, err := c.Get(ctx, &computepb.GetInterconnectRequest{Project: testProject, Interconnect: "ic"})
+	if err != nil || len(ic.GetInterconnectAttachments()) != 1 {
+		t.Fatalf("get = %v, %v", ic, err)
+	}
+
+	ic.Description = proto.String("changed")
+
+	op, err := c.Patch(ctx, &computepb.PatchInterconnectRequest{
+		Project: testProject, Interconnect: "ic", InterconnectResource: ic,
+	})
+	mustDo(t, "patch as read", op, err)
+
+	ic.RequestedLinkCount = proto.Int32(500)
+
+	if _, err = c.Patch(ctx, &computepb.PatchInterconnectRequest{
+		Project: testProject, Interconnect: "ic", InterconnectResource: ic,
+	}); err == nil {
+		t.Error("requestedLinkCount 500 was accepted")
+	}
+}
