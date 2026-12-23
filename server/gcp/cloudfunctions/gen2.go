@@ -365,7 +365,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	if err := h.createRunService(r.Context(), p, &fn); err != nil {
+	if err := h.deployRunService(r.Context(), p, &fn); err != nil {
 		_ = h.fn.DeleteFunction(r.Context(), name)
 
 		writeDeployErr(w, err)
@@ -374,7 +374,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	}
 
 	h.mu.Lock()
-	if _, exists := h.gen2[key]; exists {
+	if h.loadGen2(key) != nil {
 		h.mu.Unlock()
 		// The driver guards uniqueness, so this is unreachable in practice; roll
 		// back the driver registration to keep the two stores consistent.
@@ -384,8 +384,8 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.gen2[key] = &fn
-	resp := cloneGen2(&fn)
+	h.saveGen2(key, &fn)
+	resp := h.loadGen2(key)
 	h.mu.Unlock()
 
 	h.finishV2LRO(w, p, resp, opCreate())
@@ -393,7 +393,7 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
 	h.mu.RLock()
-	fn := cloneGen2(h.gen2[p.fullName()])
+	fn := h.loadGen2(p.fullName())
 	h.mu.RUnlock()
 
 	if fn == nil {
@@ -411,11 +411,12 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	}
 
 	h.mu.RLock()
-	fns := make([]gen2Function, 0, len(h.gen2))
 
-	for name, fn := range h.gen2 {
-		if inListScope(name, p) {
-			fns = append(fns, *cloneGen2(fn))
+	var fns []gen2Function
+
+	for _, name := range h.gen2Names() {
+		if fn := h.loadGen2(name); fn != nil && inListScope(name, p) {
+			fns = append(fns, *fn)
 		}
 	}
 	h.mu.RUnlock()
@@ -472,12 +473,11 @@ func (h *Handler) redeployGen2(
 
 	key := p.fullName()
 
-	stored := h.gen2[key]
-	if stored == nil {
+	fn := h.loadGen2(key)
+	if fn == nil {
 		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
 	}
 
-	fn := cloneGen2(stored)
 	fn.revisionSeq++
 
 	mergeGen2(fn, body, mask)
@@ -488,13 +488,13 @@ func (h *Handler) redeployGen2(
 
 	computeGen2Outputs(fn, p, false)
 
-	if err := h.updateRunService(ctx, p, fn); err != nil {
+	if err := h.deployRunService(ctx, p, fn); err != nil {
 		return nil, err
 	}
 
-	h.gen2[key] = fn
+	h.saveGen2(key, fn)
 
-	return cloneGen2(fn), nil
+	return fn, nil
 }
 
 // validateGen2 applies the v2 deploy rules to a function.
@@ -520,8 +520,8 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	h.mu.Lock()
 
-	fn := h.gen2[key]
-	delete(h.gen2, key)
+	fn := h.loadGen2(key)
+	h.docs.DeleteDocument(gen2DocPrefix + key)
 
 	h.mu.Unlock()
 
@@ -532,7 +532,7 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	h.iam.Delete(key)
 
-	if err := h.deleteRunService(r.Context(), p.name); err != nil {
+	if err := h.deleteRunService(r.Context(), p); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -657,7 +657,7 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 	}
 
 	h.mu.RLock()
-	_, ok := h.gen2[p.fullName()]
+	ok := h.loadGen2(p.fullName()) != nil
 	h.mu.RUnlock()
 
 	if !ok {
@@ -878,10 +878,6 @@ func completeEventTrigger(fn *gen2Function, p v2Path) {
 		et.ServiceAccountEmail = gen2ServiceAccount(p.project)
 	}
 
-	if et.RetryPolicy == "" {
-		et.RetryPolicy = retryPolicyDoNotRetry
-	}
-
 	if et.Trigger == "" {
 		et.Trigger = "projects/" + p.project + "/locations/" + et.TriggerRegion + "/triggers/" +
 			runServiceID(p.name) + "-" + randomToken()[:triggerSuffixLen]
@@ -947,78 +943,6 @@ func resourceAsResponseV2(fn *gen2Function) map[string]any {
 	_ = json.Unmarshal(b, &fields)
 
 	for k, v := range fields {
-		out[k] = v
-	}
-
-	return out
-}
-
-// cloneGen2 returns a deep copy of fn: the nested BuildConfig/ServiceConfig/
-// EventTrigger structs and every map are cloned, so the copy shares no mutable
-// state with the stored function. Readers clone under the lock and then marshal
-// the copy after releasing it, so a concurrent patchV2 (which mutates the stored
-// serviceConfig in place and reassigns nested pointers) can never be observed
-// mid-write. A shallow struct copy is not enough: it still aliases the nested
-// pointers and maps.
-func cloneGen2(fn *gen2Function) *gen2Function {
-	if fn == nil {
-		return nil
-	}
-
-	out := *fn
-	out.Labels = cloneStringMap(fn.Labels)
-
-	if fn.BuildConfig != nil {
-		bc := *fn.BuildConfig
-		bc.EnvironmentVariables = cloneStringMap(fn.BuildConfig.EnvironmentVariables)
-
-		if fn.BuildConfig.Source != nil {
-			src := *fn.BuildConfig.Source
-
-			if fn.BuildConfig.Source.StorageSource != nil {
-				ss := *fn.BuildConfig.Source.StorageSource
-				src.StorageSource = &ss
-			}
-
-			bc.Source = &src
-		}
-
-		out.BuildConfig = &bc
-	}
-
-	if fn.ServiceConfig != nil {
-		sc := *fn.ServiceConfig
-		sc.EnvironmentVariables = cloneStringMap(fn.ServiceConfig.EnvironmentVariables)
-
-		if fn.ServiceConfig.AllTrafficOnLatestRevision != nil {
-			sc.AllTrafficOnLatestRevision = boolPtr(*fn.ServiceConfig.AllTrafficOnLatestRevision)
-		}
-
-		sc.SecretEnvironmentVariables = slices.Clone(sc.SecretEnvironmentVariables)
-		sc.SecretVolumes = slices.Clone(sc.SecretVolumes)
-
-		out.ServiceConfig = &sc
-	}
-
-	if fn.EventTrigger != nil {
-		et := *fn.EventTrigger
-		if fn.EventTrigger.EventFilters != nil {
-			et.EventFilters = append([]gen2EventFilter(nil), fn.EventTrigger.EventFilters...)
-		}
-
-		out.EventTrigger = &et
-	}
-
-	return &out
-}
-
-func cloneStringMap(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-
-	out := make(map[string]string, len(m))
-	for k, v := range m {
 		out[k] = v
 	}
 

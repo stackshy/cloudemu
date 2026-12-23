@@ -375,6 +375,31 @@ type InvokeInput struct {
 	Qualifier string
 }
 
+// HTTPRequest describes the HTTP request behind an invocation of an HTTP
+// function, whose body is the InvokeInput payload. A registered handler or a
+// FunctionEngine reads it from the invocation's context.
+type HTTPRequest struct {
+	Method   string              `json:"method"`
+	Path     string              `json:"path"`
+	RawQuery string              `json:"rawQuery"`
+	Headers  map[string][]string `json:"headers"`
+}
+
+type httpRequestKey struct{}
+
+// WithHTTPRequest returns ctx carrying req.
+func WithHTTPRequest(ctx context.Context, req *HTTPRequest) context.Context {
+	return context.WithValue(ctx, httpRequestKey{}, req)
+}
+
+// HTTPRequestFrom returns the HTTP request of an invocation, if it came over
+// HTTP.
+func HTTPRequestFrom(ctx context.Context) (*HTTPRequest, bool) {
+	req, ok := ctx.Value(httpRequestKey{}).(*HTTPRequest)
+
+	return req, ok
+}
+
 // InvokeOutput is the result of a function invocation.
 type InvokeOutput struct {
 	StatusCode int

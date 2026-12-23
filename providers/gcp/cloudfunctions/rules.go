@@ -1,6 +1,56 @@
 package cloudfunctions
 
-import cerrors "github.com/stackshy/cloudemu/v2/errors"
+import (
+	"regexp"
+	"slices"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+// functionNamePattern is the name rule gcloud enforces: 1 to 63 characters,
+// starting with a letter and not ending with a hyphen or underscore.
+var functionNamePattern = regexp.MustCompile(`^[A-Za-z]([-_A-Za-z0-9]{0,61}[A-Za-z0-9])?$`)
+
+var gcpRegionPattern = regexp.MustCompile(`^[a-z]+-[a-z]+\d$`)
+
+// ValidateFunctionName rejects a function id outside the naming rule.
+func ValidateFunctionName(name string) error {
+	if !functionNamePattern.MatchString(name) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"function.name: %q must contain only letters, digits, underscores and hyphens, start with a letter, "+
+				"not end with a hyphen or underscore, and be at most 63 characters long.", name)
+	}
+
+	return nil
+}
+
+const defaultRegion = "us-central1"
+
+// Locations are the regions Cloud Functions is offered in that the emulator
+// lists, always including the mock's own.
+func (m *Mock) Locations() []string {
+	regions := []string{
+		"asia-east1", "asia-northeast1", "asia-south1", "asia-southeast1", "australia-southeast1",
+		"europe-north1", "europe-west1", "europe-west2", "europe-west3", "northamerica-northeast1",
+		"southamerica-east1", defaultRegion, "us-east1", "us-east4", "us-west1",
+	}
+
+	if own := m.DefaultLocation(); !slices.Contains(regions, own) {
+		regions = append(regions, own)
+	}
+
+	return regions
+}
+
+// DefaultLocation is the region of a function created without one, such as
+// through the Go library.
+func (m *Mock) DefaultLocation() string {
+	if m.opts.Region == "" || !gcpRegionPattern.MatchString(m.opts.Region) {
+		return defaultRegion
+	}
+
+	return m.opts.Region
+}
 
 // ValidateRuntime rejects a deploy that names no runtime. Real Cloud Functions
 // requires one when a function is first deployed (BuildConfig.runtime in v2,

@@ -73,6 +73,10 @@ type FunctionInvoker interface {
 func (m *Mock) SetFunctionInvoker(f FunctionInvoker) { m.functions = f }
 
 func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.InvokeRequest) (*driver.InvokeResponse, error) {
+	ctx = sdrv.WithHTTPRequest(ctx, &sdrv.HTTPRequest{
+		Method: req.Method, Path: req.Path, RawQuery: req.Query, Headers: req.Headers,
+	})
+
 	out, err := m.functions.Invoke(ctx, sdrv.InvokeInput{FunctionName: name, Payload: req.Body})
 	if err != nil {
 		return nil, err

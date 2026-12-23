@@ -45,71 +45,109 @@ func runServiceID(function string) string {
 	return strings.ReplaceAll(strings.ToLower(function), "_", "-")
 }
 
-// createRunService deploys the service of a new function and records it on fn.
-func (h *Handler) createRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
-	if h.run == nil {
-		return nil
-	}
-
-	svc, err := h.run.CreateService(ctx, runServiceConfig(p, fn))
-	if cerrors.IsAlreadyExists(err) {
-		return cerrors.Newf(cerrors.AlreadyExists,
-			"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
-				"Please redeploy the function with a different name.", runServiceID(p.name))
-	}
-
-	if err != nil {
-		return err
-	}
-
-	bindRunService(p, fn, svc)
-
-	return nil
+// backingService is what Cloud Run holds under a function's service name.
+type backingService struct {
+	// svc is nil when the name is free.
+	svc *rundrv.Service
+	// owned reports the service Cloud Functions deployed for this function.
+	owned bool
+	// elsewhere reports another owner's service in a different region or
+	// project, which does not clash with this function.
+	elsewhere bool
 }
 
-// updateRunService redeploys the service of a patched function, recreating it
-// if it was deleted directly through Cloud Run.
-func (h *Handler) updateRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
-	if h.run == nil {
-		return nil
-	}
-
-	cfg := runServiceConfig(p, fn)
-	cfg.AllowMissing = true
-
-	svc, err := h.run.UpdateService(ctx, cfg)
-	if err != nil {
-		return err
-	}
-
-	bindRunService(p, fn, svc)
-
-	return nil
-}
-
-// deleteRunService removes the service of a deleted function, leaving alone a
-// same-named service the function does not own.
-func (h *Handler) deleteRunService(ctx context.Context, function string) error {
-	if h.run == nil {
-		return nil
-	}
-
-	id := runServiceID(function)
-
-	svc, err := h.run.GetService(ctx, id)
+// lookupRunService finds the service of p's name and decides whose it is. Only
+// an owned service is ever updated or deleted.
+func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingService, error) {
+	svc, err := h.run.GetService(ctx, runServiceID(p.name))
 	if cerrors.IsNotFound(err) {
+		return backingService{}, nil
+	}
+
+	if err != nil {
+		return backingService{}, err
+	}
+
+	here := svc.Location == p.location && (svc.Project == "" || svc.Project == p.project)
+	owned := here && svc.Annotations[rundrv.AnnotationFunctionID] == p.name
+
+	return backingService{svc: svc, owned: owned, elsewhere: !here}, nil
+}
+
+// deployRunService creates or redeploys the service of a function and records
+// it on fn. A service the function already owns, left over from an earlier
+// deploy, is adopted. Another owner's service of the same name in the same
+// region fails the deploy untouched.
+//
+// Cloud Run here keys services by name alone, so beside a same-named service
+// in another region the function keeps its own uri and gets no service.
+func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
+	if h.run == nil {
 		return nil
+	}
+
+	found, err := h.lookupRunService(ctx, p)
+	if err != nil || found.elsewhere {
+		return err
+	}
+
+	var svc *rundrv.Service
+
+	switch {
+	case found.svc == nil:
+		svc, err = h.run.CreateService(ctx, runServiceConfig(p, fn))
+	case found.owned:
+		// The etag keeps a concurrent replacement of the service safe.
+		fn.revisionSeq = max(fn.revisionSeq, int(found.svc.Generation)+1)
+		cfg := runServiceConfig(p, fn)
+		cfg.Etag = found.svc.Etag
+		svc, err = h.run.UpdateService(ctx, cfg)
+	default:
+		return runNameTaken(p)
+	}
+
+	if cerrors.IsAlreadyExists(err) {
+		return runNameTaken(p)
 	}
 
 	if err != nil {
 		return err
 	}
 
-	if svc.Annotations[rundrv.AnnotationFunctionID] != function {
+	bindRunService(p, fn, svc)
+
+	return nil
+}
+
+func runNameTaken(p v2Path) error {
+	return cerrors.Newf(cerrors.AlreadyExists,
+		"Could not create Cloud Run service %s. A Cloud Run service with this name already exists. "+
+			"Please redeploy the function with a different name.", runServiceID(p.name))
+}
+
+// deleteRunService removes the service of a deleted function and its IAM
+// bindings, leaving alone a same-named service the function does not own.
+func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
+	if h.run == nil {
 		return nil
 	}
 
-	return h.run.DeleteService(ctx, id)
+	found, err := h.lookupRunService(ctx, p)
+	if err != nil || (found.svc != nil && !found.owned) {
+		return err
+	}
+
+	id := runServiceID(p.name)
+
+	if found.owned {
+		if err := h.run.DeleteService(ctx, id); err != nil {
+			return err
+		}
+	}
+
+	h.iam.Delete("projects/" + p.project + "/locations/" + p.location + "/services/" + id)
+
+	return nil
 }
 
 // writeDeployErr reports a failed Cloud Run deploy. A precondition failure,
