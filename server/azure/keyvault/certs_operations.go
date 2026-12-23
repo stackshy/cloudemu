@@ -154,12 +154,17 @@ func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	certs, next, ok := pageOf(w, r, certs)
+	if !ok {
+		return
+	}
+
 	items := make([]certItemJSON, 0, len(certs))
 	for i := range certs {
 		items = append(items, toCertItem(r, &certs[i]))
 	}
 
-	writeJSON(w, certListResponseJSON{Value: items})
+	writeJSON(w, certListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) listCertificateVersions(w http.ResponseWriter, r *http.Request, name string) {
@@ -169,12 +174,17 @@ func (h *CertsHandler) listCertificateVersions(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
+
 	items := make([]certItemJSON, 0, len(versions))
 	for i := range versions {
 		items = append(items, toCertItem(r, &versions[i]))
 	}
 
-	writeJSON(w, certListResponseJSON{Value: items})
+	writeJSON(w, certListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) deleteCertificate(w http.ResponseWriter, r *http.Request, name string) {
@@ -194,12 +204,17 @@ func (h *CertsHandler) listDeletedCertificates(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
+
 	items := make([]deletedCertItemJSON, 0, len(deleted))
 	for i := range deleted {
 		items = append(items, toDeletedCertItem(r, &deleted[i]))
 	}
 
-	writeJSON(w, deletedCertListResponseJSON{Value: items})
+	writeJSON(w, deletedCertListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) getDeletedCertificate(w http.ResponseWriter, r *http.Request, name string) {

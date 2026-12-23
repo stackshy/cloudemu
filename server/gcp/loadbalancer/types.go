@@ -98,11 +98,11 @@ type backendServiceGroupHealth struct {
 }
 
 type backendServiceListResponse struct {
-	Kind          string                   `json:"kind"`
-	ID            string                   `json:"id"`
-	Items         []backendServiceResponse `json:"items"`
-	NextPageToken string                   `json:"nextPageToken,omitempty"`
-	SelfLink      string                   `json:"selfLink"`
+	Kind          string           `json:"kind"`
+	ID            string           `json:"id"`
+	Items         []map[string]any `json:"items"`
+	NextPageToken string           `json:"nextPageToken,omitempty"`
+	SelfLink      string           `json:"selfLink"`
 }
 
 // --- forwarding rules (→ driver load balancers) ---

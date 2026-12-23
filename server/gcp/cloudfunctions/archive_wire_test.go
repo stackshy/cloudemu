@@ -33,9 +33,10 @@ func newArchiveServer(t *testing.T) (*httptest.Server, *recordingEngine, *gcppro
 func createFromArchive(t *testing.T, ts *httptest.Server, name, entryPoint, archiveURL string) int {
 	t.Helper()
 
-	body, _ := json.Marshal(map[string]string{
+	body, _ := json.Marshal(map[string]any{
 		"entryPoint":       entryPoint,
 		"runtime":          "python312",
+		"httpsTrigger":     map[string]any{},
 		"sourceArchiveUrl": archiveURL,
 	})
 

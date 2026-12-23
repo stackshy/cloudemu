@@ -99,18 +99,20 @@ func (m *Mock) BucketRetentionPolicyGCS(_ context.Context, bucket string) (*driv
 // objectImmutable takes bkt.mu and delegates to immutableLocked. Callers that
 // do not already hold bkt.mu use this variant. It returns a
 // *driver.GCSImmutableError when the object is protected, else nil.
-func objectImmutable(m *Mock, bkt *bucketMeta, obj *gcsObject) error {
+func objectImmutable(m *Mock, bkt *bucketMeta, obj *gcsObject, archiving bool) error {
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 
-	return m.immutableLocked(bkt, obj)
+	return m.immutableLocked(bkt, obj, archiving)
 }
 
 // immutableLocked reports whether obj is protected by an active hold or an
 // unelapsed retention period. The caller MUST hold bkt.mu. Object hold flags are
 // immutable per generation (written copy-on-write), so reading them without the
-// lock is safe; the retention period/effectiveTime are bkt.mu-guarded.
-func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject) error {
+// lock is safe; the retention period/effectiveTime are bkt.mu-guarded. archiving
+// means the generation is only becoming noncurrent, which object retention
+// permits.
+func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject, archiving bool) error {
 	if obj.TemporaryHold {
 		return &driver.GCSImmutableError{
 			Reason:  "objectUnderActiveHold",
@@ -122,6 +124,13 @@ func (m *Mock) immutableLocked(bkt *bucketMeta, obj *gcsObject) error {
 		return &driver.GCSImmutableError{
 			Reason:  "objectUnderActiveHold",
 			Message: "object is under an active event-based hold and cannot be deleted or overwritten",
+		}
+	}
+
+	if until, ok := parseTime(obj.RetainUntil); ok && !archiving && m.opts.Clock.Now().Before(until) {
+		return &driver.GCSImmutableError{
+			Reason:  "retentionPolicyNotMet",
+			Message: "object is under a retention configuration and cannot be deleted or overwritten until " + obj.RetainUntil,
 		}
 	}
 
@@ -151,13 +160,20 @@ func retentionExpiration(bkt *bucketMeta, obj *gcsObject) string {
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 
-	if bkt.retentionPeriod <= 0 || obj.EventBasedHold {
+	until, hasUntil := parseTime(obj.RetainUntil)
+
+	if bkt.retentionPeriod > 0 && !obj.EventBasedHold {
+		bucketUntil := retentionRefTime(obj).Add(time.Duration(bkt.retentionPeriod) * time.Second)
+		if !hasUntil || bucketUntil.After(until) {
+			return bucketUntil.UTC().Format(gcsTimeFormat)
+		}
+	}
+
+	if !hasUntil {
 		return ""
 	}
 
-	ref := retentionRefTime(obj)
-
-	return ref.Add(time.Duration(bkt.retentionPeriod) * time.Second).UTC().Format(gcsTimeFormat)
+	return until.UTC().Format(gcsTimeFormat)
 }
 
 // retentionRefTime resolves the instant from which retention is measured for an
@@ -165,14 +181,18 @@ func retentionExpiration(bkt *bucketMeta, obj *gcsObject) string {
 // back to Created, then to the zero time when neither parses.
 func retentionRefTime(obj *gcsObject) time.Time {
 	for _, s := range []string{obj.RetentionRef, obj.Created} {
-		if s == "" {
-			continue
-		}
-
-		if t, err := time.Parse(gcsTimeFormat, s); err == nil {
+		if t, ok := parseTime(s); ok {
 			return t
 		}
 	}
 
 	return time.Time{}
+}
+
+// parseTime parses an RFC3339 instant, reporting false for an empty or
+// malformed one.
+func parseTime(s string) (time.Time, bool) {
+	t, err := time.Parse(time.RFC3339, s)
+
+	return t, err == nil
 }

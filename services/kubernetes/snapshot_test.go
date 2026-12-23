@@ -57,6 +57,8 @@ var clusterStateRuntimeFields = map[string]struct{}{
 	"admissionClient":      {}, // runtime *http.Client, reconstructed
 	"eventIndex":           {}, // derived, rebuilt from the restored Event store
 	"taintEvictions":       {}, // runtime eviction timers; restart after a restore
+	"holdNodes":            {}, // set only while a scheduling sweep holds the lock
+	"heldNodes":            {}, // parse cache for that sweep
 	"wNamespaces":          {}, // watch broadcaster, live channels, rebuilt fresh
 	"wConfigMaps":          {}, // watch broadcaster, rebuilt fresh
 	"wPods":                {}, // watch broadcaster, rebuilt fresh
@@ -66,6 +68,9 @@ var clusterStateRuntimeFields = map[string]struct{}{
 	"wDeployments":         {}, // watch broadcaster, rebuilt fresh
 	"wEndpoints":           {}, // watch broadcaster, rebuilt fresh
 	"watchFloor":           {}, // derived: set to the restored rv
+	"graceMayPend":         {}, // derived: set on restore so settle rescans
+	"foregroundMayPend":    {}, // derived: set on restore so settle rescans
+	"gc":                   {}, // derived: rebuilt from the restored objects
 }
 
 // apiServerPersistedFields / apiServerRuntimeFields do the same classification
@@ -81,6 +86,7 @@ var apiServerPersistedFields = map[string]struct{}{
 var apiServerRuntimeFields = map[string]struct{}{
 	"mu":                   {}, // lock, never serialized
 	"baseURL":              {}, // host/port differ per run, must NOT persist
+	"restoreHooks":         {}, // callbacks re-registered by the control planes
 	"clock":                {}, // config re-injected before restore
 	"admissionEnabled":     {}, // config re-injected before restore
 	"admissionClient":      {}, // runtime *http.Client

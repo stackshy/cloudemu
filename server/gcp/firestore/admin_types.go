@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -147,7 +148,8 @@ func assignEnums(rec *dbRecord, body map[string]any) error {
 
 	for _, a := range assignments {
 		raw, present := body[a.key]
-		if !present {
+		// An *_UNSPECIFIED enum (gcloud sends them) keeps the default.
+		if name, _ := raw.(string); !present || strings.HasSuffix(name, "_UNSPECIFIED") {
 			continue
 		}
 
@@ -206,7 +208,7 @@ func renderDatabase(rec *dbRecord) map[string]any {
 // Operation response Any (adds the @type the GAPIC LRO poller needs).
 func databaseAnyResponse(rec *dbRecord) map[string]any {
 	out := renderDatabase(rec)
-	out["@type"] = "type.googleapis.com/google.firestore.admin.v1.Database"
+	out[keyType] = "type.googleapis.com/google.firestore.admin.v1.Database"
 
 	return out
 }

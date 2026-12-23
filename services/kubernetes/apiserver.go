@@ -60,6 +60,17 @@ type APIServer struct {
 	// seeds (see SetNodeCount). Default 0 is treated as 1 (single node). >1 opts
 	// clusters into the multi-node first-fit scheduler.
 	nodeCount int
+
+	// restoreHooks run after Restore has installed the snapshot (see OnRestore).
+	restoreHooks []func()
+}
+
+// OnRestore registers fn to run after each successful Restore, so a control
+// plane can bring the restored data plane in line with its own state.
+func (s *APIServer) OnRestore(fn func()) {
+	s.mu.Lock()
+	s.restoreHooks = append(s.restoreHooks, fn)
+	s.mu.Unlock()
 }
 
 // NewAPIServer returns an empty APIServer with no registered clusters.
@@ -161,6 +172,10 @@ func (s *APIServer) TickAll() bool {
 		if st.TickTaintEviction() {
 			changed = true
 		}
+
+		if st.settle() {
+			changed = true
+		}
 	}
 
 	return changed
@@ -233,6 +248,17 @@ func (*APIServer) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, pathPrefix)
 }
 
+// openAPIVersion is the version the OpenAPI document reports: the addressed
+// cluster's when the path names one, the default otherwise.
+func (s *APIServer) openAPIVersion(path string) string {
+	uid, _, _ := strings.Cut(strings.TrimPrefix(path, pathPrefix), "/")
+	if state := s.Lookup(uid); state != nil {
+		return state.ServerVersion().GitVersion
+	}
+
+	return defaultServerVersion().GitVersion
+}
+
 // ServeHTTP peels off /k8s/{uid} and dispatches the remainder of the URL
 // into the matching ClusterState's handler. Unknown UIDs return 404 in the
 // Kubernetes Status shape so client-go decodes the error correctly.
@@ -240,7 +266,7 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// OpenAPI is cluster-independent and its v3 serverRelativeURL follow-ups
 	// arrive without the /k8s/<uid> prefix, so answer them here before the UID
 	// dispatch (which would 404 on the missing cluster segment).
-	if serveOpenAPI(w, r) {
+	if serveOpenAPI(w, r, s.openAPIVersion(r.URL.Path)) {
 		return
 	}
 
@@ -261,6 +287,8 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 		return
 	}
+
+	state.settleVersion()
 
 	// Rewrite the request URL so downstream handlers see the standard
 	// Kubernetes paths (/api/v1/..., /apis/apps/v1/...) without the cluster

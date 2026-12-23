@@ -42,6 +42,10 @@ func validateAddresses(version string, addrs []string) error {
 		if (version == ipv4Version) != pfx.Addr().Is4() {
 			return invalidParameter("%q is not an %s address", a, version)
 		}
+
+		if pfx.Bits() == 0 {
+			return invalidParameter("%q: AWS WAF does not support /0 CIDR ranges", a)
+		}
 	}
 
 	return nil

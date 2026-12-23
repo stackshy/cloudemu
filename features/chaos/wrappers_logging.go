@@ -18,7 +18,38 @@ type chaosLogging struct {
 // WrapLogging returns a logging driver that consults engine on log-group and
 // event-ingest/query calls.
 func WrapLogging(inner logdriver.Logging, engine *Engine) logdriver.Logging {
-	return &chaosLogging{Logging: inner, engine: engine}
+	wrapped := &chaosLogging{Logging: inner, engine: engine}
+
+	if gcp, ok := inner.(logdriver.GCPLogging); ok {
+		return &chaosGCPLogging{chaosLogging: wrapped, GCPLogging: gcp}
+	}
+
+	return wrapped
+}
+
+// chaosGCPLogging keeps the Cloud Logging surface of a GCP backend visible
+// through the wrapper. Entry writes and reads consult the engine.
+type chaosGCPLogging struct {
+	*chaosLogging
+	logdriver.GCPLogging
+}
+
+func (c *chaosGCPLogging) WriteEntries(ctx context.Context, req *logdriver.WriteEntriesRequest) error {
+	if err := applyChaos(ctx, c.engine, "logging", "WriteEntries"); err != nil {
+		return err
+	}
+
+	return c.GCPLogging.WriteEntries(ctx, req)
+}
+
+func (c *chaosGCPLogging) ListEntries(
+	ctx context.Context, req *logdriver.ListEntriesRequest,
+) ([]logdriver.GCPLogEntry, string, error) {
+	if err := applyChaos(ctx, c.engine, "logging", "ListEntries"); err != nil {
+		return nil, "", err
+	}
+
+	return c.GCPLogging.ListEntries(ctx, req)
 }
 
 func (c *chaosLogging) CreateLogGroup(

@@ -46,6 +46,11 @@ const errNonExistentQueue = "QueueDoesNotExist"
 // "error.code" (botocore sqs/2012-11-05/service-2.json); "Sender" marks a
 // client-fault error, matching every code below.
 const (
+	keyMD5OfMessageBody = "MD5OfMessageBody"
+	keyMessageID        = "MessageId"
+)
+
+const (
 	errQueryCodeNonExistentQueue     = "AWS.SimpleQueueService.NonExistentQueue;Sender"
 	errQueryCodeQueueAlreadyExists   = "QueueAlreadyExists;Sender"
 	errQueryCodeEmptyBatchRequest    = "AWS.SimpleQueueService.EmptyBatchRequest;Sender"
@@ -338,14 +343,14 @@ func (h *Handler) sendMessage(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"MessageId":        out.MessageID,
-		"MD5OfMessageBody": md5OfBody(req.MessageBody),
+		keyMessageID:        out.MessageID,
+		keyMD5OfMessageBody: mqdriver.MD5OfBody(req.MessageBody),
 	}
-	if md5Attrs := md5OfMessageAttributes(msgAttrs); md5Attrs != "" {
+	if md5Attrs := mqdriver.MD5OfMessageAttributes(msgAttrs); md5Attrs != "" {
 		resp["MD5OfMessageAttributes"] = md5Attrs
 	}
 
-	if md5Sys := md5OfMessageAttributes(sysAttrs); md5Sys != "" {
+	if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrs); md5Sys != "" {
 		resp["MD5OfMessageSystemAttributes"] = md5Sys
 	}
 
@@ -410,10 +415,10 @@ func (h *Handler) receiveMessage(w http.ResponseWriter, r *http.Request) {
 // emitting the MD5 checksums real clients validate.
 func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) map[string]any {
 	entry := map[string]any{
-		"MessageId":     msg.MessageID,
+		keyMessageID:    msg.MessageID,
 		"ReceiptHandle": msg.ReceiptHandle,
 		"Body":          msg.Body,
-		"MD5OfBody":     md5OfBody(msg.Body),
+		"MD5OfBody":     mqdriver.MD5OfBody(msg.Body),
 	}
 
 	if sys := selectSystemAttributes(msg.SystemAttributes, sysNames); len(sys) > 0 {
@@ -422,7 +427,7 @@ func buildReceiveEntry(msg *mqdriver.Message, sysNames, msgAttrNames []string) m
 
 	if attrs := fromDriverMessageAttributes(msg.MessageAttributes, msgAttrNames); len(attrs) > 0 {
 		entry["MessageAttributes"] = attrs
-		entry["MD5OfMessageAttributes"] = md5OfMessageAttributes(msg.MessageAttributes)
+		entry["MD5OfMessageAttributes"] = mqdriver.MD5OfMessageAttributes(msg.MessageAttributes)
 	}
 
 	return entry
@@ -643,15 +648,15 @@ func buildSendBatchSuccess(
 
 	for i := range entries {
 		entry := map[string]any{
-			"Id":               entries[i].ID,
-			"MessageId":        entries[i].MessageID,
-			"MD5OfMessageBody": md5OfBody(bodyByID[entries[i].ID]),
+			"Id":                entries[i].ID,
+			keyMessageID:        entries[i].MessageID,
+			keyMD5OfMessageBody: mqdriver.MD5OfBody(bodyByID[entries[i].ID]),
 		}
-		if md5Attrs := md5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
+		if md5Attrs := mqdriver.MD5OfMessageAttributes(attrsByID[entries[i].ID]); md5Attrs != "" {
 			entry["MD5OfMessageAttributes"] = md5Attrs
 		}
 
-		if md5Sys := md5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
+		if md5Sys := mqdriver.MD5OfMessageAttributes(sysAttrsByID[entries[i].ID]); md5Sys != "" {
 			entry["MD5OfMessageSystemAttributes"] = md5Sys
 		}
 

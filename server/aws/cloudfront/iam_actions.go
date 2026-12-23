@@ -51,6 +51,14 @@ func (h *Handler) IAMChecksWithContext(r *http.Request, s awsauthz.Scope) ([]aws
 	}
 
 	if !ok {
+		rule, ok = entityRule(op)
+	}
+
+	if !ok {
+		rule, ok = refListRule(op)
+	}
+
+	if !ok {
 		return nil, nil, false
 	}
 
@@ -171,6 +179,45 @@ func policyRule(op opID) (iamRule, bool) {
 	return onPolicy, true
 }
 
+// entityRule returns the checks of an origin access identity, public key or key
+// group operation: Create and List take no resource, the others act on the entity.
+func entityRule(op opID) (iamRule, bool) {
+	_, verb, ok := entityOp(op)
+	if !ok {
+		return nil, false
+	}
+
+	if verb == verbCreate || verb == verbList {
+		return onAny, true
+	}
+
+	return func(c *checkSet, op opID) bool {
+		spec, _, _ := entityOp(op)
+		c.add(action(op), c.scope.GlobalARN(serviceName, spec.arnPrefix+c.args.id))
+
+		return true
+	}, true
+}
+
+// refListRule returns the checks of a ListDistributionsBy<X> operation, which
+// takes no resource.
+func refListRule(op opID) (iamRule, bool) {
+	for i := range refLists {
+		if refLists[i].op == op {
+			return onAny, true
+		}
+	}
+
+	return nil, false
+}
+
+// onFunction: the operation's own action on the function the request names.
+func onFunction(c *checkSet, op opID) bool {
+	c.add(action(op), c.scope.GlobalARN(serviceName, arnFunctionPrefix+c.args.id))
+
+	return true
+}
+
 // iamRules maps every operation the handler runs to its checks. Operations
 // absent here are the error paths, reported as unknown.
 //
@@ -192,6 +239,14 @@ var iamRules = map[opID]iamRule{
 	opGetOriginAccessControlConfig: onOAC,
 	opUpdateOriginAccessControl:    onOAC,
 	opDeleteOriginAccessControl:    onOAC,
+	opCreateFunction:               onAny,
+	opListFunctions:                onAny,
+	opGetFunction:                  onFunction,
+	opDescribeFunction:             onFunction,
+	opUpdateFunction:               onFunction,
+	opDeleteFunction:               onFunction,
+	opPublishFunction:              onFunction,
+	opTestFunction:                 onFunction,
 	opListTagsForResource:          taggingChecks,
 	opTagResource:                  taggingChecks,
 	opUntagResource:                taggingChecks,
@@ -220,7 +275,7 @@ func createWithTagsChecks(c *checkSet, _ opID) bool {
 // names. An ARN that is not a distribution ARN of this account names nothing
 // here; dispatch answers it with NoSuchResource.
 func taggingChecks(c *checkSet, op opID) bool {
-	if c.args.id == "" || c.args.resourceAccount != c.scope.AccountID {
+	if (c.args.id == "" && c.args.function == "") || c.args.resourceAccount != c.scope.AccountID {
 		return false
 	}
 
@@ -239,6 +294,12 @@ func taggingChecks(c *checkSet, op opID) bool {
 		}
 
 		c.tagKeys(req.Items)
+	}
+
+	if c.args.function != "" {
+		c.add(action(op), c.scope.GlobalARN(serviceName, arnFunctionPrefix+c.args.function))
+
+		return true
 	}
 
 	return onDistribution(c, op)

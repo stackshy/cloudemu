@@ -62,7 +62,7 @@ func New() *Handler {
 
 // PurgeResourceGroup deletes every cluster, with its databases, in
 // subscription/resourceGroup, backing the resource-group cascade delete. The
-// clusters live in this handler and are not persisted.
+// clusters live in this handler and persist through ExportState.
 func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -188,14 +188,16 @@ func (h *Handler) serveClusterChild(w http.ResponseWriter, r *http.Request, kp k
 
 func eq(a, b string) bool { return strings.EqualFold(a, b) }
 
-// clusterKey normalizes a cluster name to its store key; Kusto cluster names map
-// 1:1 to a DNS host, so real Azure treats them case-insensitively.
-func clusterKey(name string) string { return strings.ToLower(name) }
+// clusterKey is the store key of a cluster: its group and name, lower-cased
+// because ARM treats both case-insensitively. Names are unique per location, not
+// per group, so two groups may each hold a cluster of the same name in different
+// locations.
+func clusterKey(sub, rg, name string) string { return strings.ToLower(sub + "/" + rg + "/" + name) }
 
 // lookupCluster returns the cluster state if it exists and matches the request
 // scope. Callers hold h.mu.
 func (h *Handler) lookupCluster(kp kustoPath) (*clusterState, bool) {
-	c, ok := h.clusters.Get(clusterKey(kp.cluster))
+	c, ok := h.clusters.Get(clusterKey(kp.sub, kp.rg, kp.cluster))
 	if !ok {
 		return nil, false
 	}

@@ -40,6 +40,7 @@ type modifyCacheSubnetGroupResponse struct {
 }
 
 type cacheSubnetGroupsList struct {
+	Marker            string                `xml:"Marker,omitempty"`
 	CacheSubnetGroups []cacheSubnetGroupXML `xml:"CacheSubnetGroups>CacheSubnetGroup"`
 }
 
@@ -130,6 +131,12 @@ func (h *Handler) describeCacheSubnetGroups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	groups, marker, err := pageOf(r.Form, groups)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]cacheSubnetGroupXML, 0, len(groups))
 	for i := range groups {
 		out = append(out, toCacheSubnetGroupXML(&groups[i]))
@@ -137,7 +144,7 @@ func (h *Handler) describeCacheSubnetGroups(w http.ResponseWriter, r *http.Reque
 
 	awsquery.WriteXMLResponse(w, describeCacheSubnetGroupsResponse{
 		Xmlns:    Namespace,
-		Result:   cacheSubnetGroupsList{CacheSubnetGroups: out},
+		Result:   cacheSubnetGroupsList{Marker: marker, CacheSubnetGroups: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

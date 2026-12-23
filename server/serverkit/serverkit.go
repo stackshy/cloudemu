@@ -651,6 +651,7 @@ func (a *App) buildProvider(p string, k8s *kubernetes.APIServer) builtProvider {
 	case providerGCP:
 		cloud := cloudemu.NewGCP(a.baseOpts...)
 		d := gcpserver.DriversFrom(cloud)
+		d.AdminToken = a.adminToken
 		d.K8sAPI = k8s
 		cloud.GKE.SetK8sAPI(k8s)
 

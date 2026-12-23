@@ -101,18 +101,38 @@ _run()
 // object built here with the stdlib only (no Flask dependency) and returns a
 // Flask-coercible value (dict→JSON, str, or a (body, ...) tuple). The event
 // bytes arrive on stdin as the request body; get_json() parses them, .data
-// exposes the raw bytes, and .args/.headers are empty. The return value is
+// exposes the raw bytes, and .method, .path, .args and .headers describe the
+// HTTP request (POST / with none when invoked directly). The return value is
 // JSON-encoded into payload the way Flask would coerce it; a raised exception
 // becomes the function-error path.
 const pythonHTTPRunner = `import sys, os, json, importlib.util
+from urllib.parse import parse_qsl
+
+class _Headers(dict):
+    def __init__(self, items):
+        super().__init__((k.lower(), ", ".join(v)) for k, v in items.items())
+
+    def __getitem__(self, key):
+        return super().__getitem__(key.lower())
+
+    def __contains__(self, key):
+        return super().__contains__(key.lower())
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
 
 class _Request:
     def __init__(self, raw):
         self._raw = raw
         self.data = raw.encode("utf-8")
+        req = json.loads(os.environ.get("_CLOUDEMU_HTTP_REQUEST") or "{}")
+        self.method = req.get("method") or "POST"
+        self.path = req.get("path") or "/"
+        self.query_string = req.get("rawQuery", "").encode("utf-8")
         self.args = {}
-        self.headers = {}
-        self.method = "POST"
+        for k, v in parse_qsl(req.get("rawQuery", ""), keep_blank_values=True):
+            self.args.setdefault(k, v)
+        self.headers = _Headers(req.get("headers") or {})
 
     def get_json(self, silent=False, force=False):
         if not self._raw.strip():

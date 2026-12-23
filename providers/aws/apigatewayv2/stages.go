@@ -27,6 +27,10 @@ func (m *Mock) CreateStage(_ context.Context, apiID string, in *driver.CreateSta
 		return nil, err
 	}
 
+	if err := m.validateAccessLog(in.AccessLogSettings); err != nil {
+		return nil, err
+	}
+
 	ad.mu.Lock()
 	defer ad.mu.Unlock()
 
@@ -45,7 +49,8 @@ func (m *Mock) CreateStage(_ context.Context, apiID string, in *driver.CreateSta
 		StageVariables:       copyStrMap(in.StageVariables),
 		DefaultRouteSettings: copyRouteSettings(in.DefaultRouteSettings),
 		CreatedDate:          now, LastUpdatedDate: now,
-		Tags: copyStrMap(in.Tags),
+		Tags:              copyStrMap(in.Tags),
+		AccessLogSettings: copyAccessLog(in.AccessLogSettings),
 	}
 	ad.stages[in.StageName] = st
 
@@ -107,8 +112,25 @@ func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *drive
 		return nil, err
 	}
 
+	if err := m.validateAccessLog(in.AccessLogSettings); err != nil {
+		return nil, err
+	}
+
 	wasAuto := st.AutoDeploy
 
+	m.applyStageUpdate(st, in)
+
+	if st.AutoDeploy && !wasAuto {
+		m.deployStage(ad, st)
+	}
+
+	out := copyStage(st)
+
+	return &out, nil
+}
+
+// applyStageUpdate sets the non-nil fields of in on st.
+func (m *Mock) applyStageUpdate(st *driver.Stage, in *driver.UpdateStageInput) {
 	setString(&st.Description, in.Description)
 	setBool(&st.AutoDeploy, in.AutoDeploy)
 
@@ -124,15 +146,11 @@ func (m *Mock) UpdateStage(_ context.Context, apiID, stageName string, in *drive
 		st.DefaultRouteSettings = copyRouteSettings(in.DefaultRouteSettings)
 	}
 
-	st.LastUpdatedDate = m.now()
-
-	if st.AutoDeploy && !wasAuto {
-		m.deployStage(ad, st)
+	if in.AccessLogSettings != nil {
+		st.AccessLogSettings = copyAccessLog(in.AccessLogSettings) // an empty object clears
 	}
 
-	out := copyStage(st)
-
-	return &out, nil
+	st.LastUpdatedDate = m.now()
 }
 
 // DeleteStage removes a Stage.
@@ -230,6 +248,7 @@ func copyStage(s *driver.Stage) driver.Stage {
 	out.Tags = copyStrMap(s.Tags)
 	out.StageVariables = copyStrMap(s.StageVariables)
 	out.DefaultRouteSettings = copyRouteSettings(s.DefaultRouteSettings)
+	out.AccessLogSettings = copyAccessLog(s.AccessLogSettings)
 
 	return out
 }

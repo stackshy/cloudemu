@@ -27,6 +27,12 @@
 //	PublishBatch                  Notification.Publish per entry
 //	AddPermission                 snsExtras.AddTopicPermission
 //	RemovePermission              snsExtras.RemoveTopicPermission
+//	PutDataProtectionPolicy       snsExtras.PutDataProtectionPolicy
+//	GetDataProtectionPolicy       snsExtras.GetDataProtectionPolicy
+//
+// Two GET requests are also served, both addressed by the links http(s)
+// subscribers receive: the SubscribeURL (GET /?Action=ConfirmSubscription&...)
+// and the SigningCertURL (the PEM certificate messages are signed with).
 package sns
 
 import (
@@ -77,6 +83,8 @@ var snsActions = map[string]topicRef{
 	"PublishBatch":              refPublishTarget,
 	"AddPermission":             refTopicARN,
 	"RemovePermission":          refTopicARN,
+	"PutDataProtectionPolicy":   refResourceARN,
+	"GetDataProtectionPolicy":   refResourceARN,
 	"TagResource":               refResourceARN,
 	"UntagResource":             refResourceARN,
 	actionListTagsForResource:   refResourceARN,
@@ -108,6 +116,9 @@ type snsExtras interface {
 	ConfirmSubscription(ctx context.Context, topicName, token string) (*notifdriver.SubscriptionInfo, error)
 	AddTopicPermission(ctx context.Context, topicName, label string, accountIDs, actions []string) error
 	RemoveTopicPermission(ctx context.Context, topicName, label string) error
+	PutDataProtectionPolicy(ctx context.Context, topicName, policy string) error
+	GetDataProtectionPolicy(ctx context.Context, topicName string) (string, error)
+	SigningCertificatePEM() ([]byte, error)
 }
 
 // Handler serves SNS query-protocol requests against a notification driver.
@@ -127,6 +138,10 @@ func New(n notifdriver.Notification) *Handler {
 func (*Handler) Matches(r *http.Request) bool {
 	if r.Header.Get("X-Amz-Target") != "" {
 		return false
+	}
+
+	if r.Method == http.MethodGet {
+		return matchesSubscriberLink(r)
 	}
 
 	if r.Method != http.MethodPost {
@@ -163,6 +178,11 @@ func (*Handler) Matches(r *http.Request) bool {
 //
 //nolint:gocyclo // flat dispatch switch over the SNS action set
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet && isSigningCertPath(r.URL.Path) {
+		h.serveSigningCert(w)
+		return
+	}
+
 	action := r.Form.Get("Action")
 
 	switch action {
@@ -198,6 +218,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.addPermission(w, r)
 	case "RemovePermission":
 		h.removePermission(w, r)
+	case "PutDataProtectionPolicy":
+		h.putDataProtectionPolicy(w, r)
+	case "GetDataProtectionPolicy":
+		h.getDataProtectionPolicy(w, r)
 	case "TagResource":
 		h.tagResource(w, r)
 	case "UntagResource":

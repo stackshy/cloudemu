@@ -868,6 +868,21 @@ type AzureDiskAccessor interface {
 	RevokeDiskAccess(ctx context.Context, volumeID string) error
 }
 
+// AzureSnapshotController is an optional Azure-only capability for the managed
+// snapshot PATCH (tags, diskSizeGB) and beginGetAccess / endGetAccess actions.
+// Only the Azure VM mock implements it; the snapshots wire handler type-asserts
+// for it, so AWS/GCP are unaffected.
+type AzureSnapshotController interface {
+	// UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows
+	// its size when sizeGB is non-zero. Returns NotFound for an unknown id and
+	// InvalidArgument when sizeGB would shrink the snapshot.
+	UpdateSnapshot(ctx context.Context, id string, tags map[string]string, sizeGB int) (*SnapshotInfo, error)
+	// GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot.
+	GrantSnapshotAccess(ctx context.Context, id, access string, durationSeconds int) (string, error)
+	// RevokeSnapshotAccess revokes any SAS previously granted on the snapshot.
+	RevokeSnapshotAccess(ctx context.Context, id string) error
+}
+
 // AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 // PATCH Update operation, which updates a key resource's public key and/or tags
 // in place. Only the Azure VM mock implements it; the wire handler type-asserts

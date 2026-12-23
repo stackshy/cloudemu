@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
@@ -27,6 +28,7 @@ const (
 	immutableWithExclusion = "IMMUTABLE_WITH_EXCLUSION"
 	mutableWithExclusion   = "MUTABLE_WITH_EXCLUSION"
 	scanStatusComplete     = "COMPLETE"
+	scanStatusInProgress   = "IN_PROGRESS"
 
 	encryptionAES256  = "AES256"
 	encryptionKMS     = "KMS"
@@ -75,12 +77,24 @@ type Mock struct {
 	pullThrough     map[string]*driver.PullThroughCacheRule
 	registryScan    *driver.RegistryScanningConfiguration
 	accountSettings map[string]string
+	// templates holds the repository creation templates keyed by prefix
+	// ("ROOT" or the prefix without a trailing slash).
+	templates map[string]*driver.RepositoryCreationTemplate
+
+	// scanWindows and previewWindows hold the IN_PROGRESS to COMPLETE settle
+	// windows of image scans (keyed repository@digest) and lifecycle policy
+	// previews (keyed by repository). Inactive unless config.AsyncSettle is on.
+	scanWindows    *settle.Set
+	previewWindows *settle.Set
+	// previews is the latest lifecycle policy preview per repository.
+	previews map[string]*lifecyclePreview
 
 	// uploads holds the registry v2 resumable blob upload sessions, keyed by
 	// upload id. They are wire-flow state and are not snapshotted.
 	uploads *memstore.Store[*uploadSession]
 
 	// presignKey signs and verifies short-lived S3-style layer download URLs.
+	// Restore replaces it, so read it through downloadKey.
 	presignKey []byte
 }
 
@@ -110,6 +124,10 @@ func New(opts *config.Options) *Mock {
 		opts:            opts,
 		pullThrough:     make(map[string]*driver.PullThroughCacheRule),
 		accountSettings: make(map[string]string),
+		templates:       make(map[string]*driver.RepositoryCreationTemplate),
+		scanWindows:     settle.NewSet(),
+		previewWindows:  settle.NewSet(),
+		previews:        make(map[string]*lifecyclePreview),
 		uploads:         memstore.New[*uploadSession](),
 		presignKey:      newPresignKey(),
 	}
@@ -124,8 +142,17 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	repo, _, err := m.createRepositoryLocked(ctx, cfg)
+
+	return repo, err
+}
+
+// createRepositoryLocked validates cfg and stores the new repository. m.mu must
+// be held, so callers can finish configuring the repository before any reader
+// sees it.
+func (m *Mock) createRepositoryLocked(ctx context.Context, cfg driver.RepositoryConfig) (*driver.Repository, *repoData, error) {
 	if m.repos.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
+		return nil, nil, errors.Newf(errors.AlreadyExists, "repository %q already exists", cfg.Name)
 	}
 
 	mutability := cfg.ImageTagMutability
@@ -134,7 +161,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 	}
 
 	if !validTagMutability(mutability) {
-		return nil, errors.Newf(errors.InvalidArgument,
+		return nil, nil, errors.Newf(errors.InvalidArgument,
 			"invalid imageTagMutability %q; expected one of MUTABLE, IMMUTABLE, "+
 				"IMMUTABLE_WITH_EXCLUSION, MUTABLE_WITH_EXCLUSION", mutability)
 	}
@@ -146,7 +173,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 
 	encType, kmsKey, err := resolveEncryption(cfg.Encryption, region, m.opts.AccountID, cfg.Name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	info := driver.Repository{
@@ -176,7 +203,7 @@ func (m *Mock) CreateRepository(ctx context.Context, cfg driver.RepositoryConfig
 
 	result := info
 
-	return &result, nil
+	return &result, rd, nil
 }
 
 // resolveEncryption validates and resolves a repository's encryption
@@ -311,6 +338,12 @@ func (m *Mock) DeleteRepository(_ context.Context, name string, force bool) erro
 
 	m.repos.Delete(name)
 	m.dropUploads(name)
+	delete(m.previews, name)
+	m.previewWindows.Clear(name)
+
+	for digest := range rd.scans.All() {
+		m.scanWindows.Clear(scanKey(name, digest))
+	}
 
 	return nil
 }
@@ -386,8 +419,13 @@ func (m *Mock) putImage(manifest *driver.ImageManifest) (*driver.ImageDetail, er
 
 	rd.info.ImageCount = rd.images.Len()
 
-	if rd.scanOnPush {
-		autoScan(rd, digest, manifest.Repository, m.opts.Clock.Now())
+	// A re-tag of an image that was already scanned is not a new push of its
+	// content, so its scan and settle window are left as they are.
+	if rd.scanOnPush && !rd.scans.Has(digest) {
+		now := m.opts.Clock.Now()
+		autoScan(rd, digest, manifest.Repository, now)
+		m.scanWindows.Begin(scanKey(manifest.Repository, digest), scanStatusInProgress, now,
+			m.opts.SettleDuration(settle.DefaultImageScanSettle))
 	}
 
 	result := img.detail
@@ -435,6 +473,7 @@ func (m *Mock) GetImage(_ context.Context, repository, reference string) (*drive
 		return nil, err
 	}
 
+	m.recordPull(repository, result.Digest)
 	m.emitPull(repository)
 
 	return result, nil
@@ -666,6 +705,13 @@ func (m *Mock) PreviewLifecyclePolicy(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	return m.previewLocked(repository, override)
+}
+
+// previewLocked is PreviewLifecyclePolicy's core. m.mu must be held.
+func (m *Mock) previewLocked(
+	repository string, override *driver.LifecyclePolicy,
+) ([]driver.LifecyclePreviewResult, string, error) {
 	rd, ok := m.repos.Get(repository)
 	if !ok {
 		return nil, "", apiErrf(excRepositoryNotFound, "repository %q not found", repository)
@@ -698,10 +744,16 @@ func (m *Mock) StartImageScan(_ context.Context, repository, reference string) (
 		return nil, apiErrf(excImageNotFound, "image %q not found in repository %q", reference, repository)
 	}
 
-	scan := generateScanResult(repository, img.detail.Digest, m.opts.Clock.Now())
+	now := m.opts.Clock.Now()
+	scan := generateScanResult(repository, img.detail.Digest, now)
 	rd.scans.Set(img.detail.Digest, scan)
+	m.scanWindows.Begin(scanKey(repository, img.detail.Digest), scanStatusInProgress, now,
+		m.opts.SettleDuration(settle.DefaultImageScanSettle))
 
+	// Real StartImageScan always answers IN_PROGRESS; the scan is COMPLETE once
+	// its settle window (if async settling is on) has elapsed.
 	result := *scan
+	result.Status = scanStatusInProgress
 
 	return &result, nil
 }
@@ -730,6 +782,7 @@ func (m *Mock) GetImageScanResults(
 	}
 
 	result := *scan
+	result.Status = m.scanWindows.State(scanKey(repository, img.detail.Digest), m.opts.Clock.Now(), result.Status)
 
 	return &result, nil
 }
@@ -859,11 +912,11 @@ func generateScanResult(repository, digest string, now time.Time) *driver.ScanRe
 	hash := sha256.Sum256([]byte(digest))
 
 	findings := map[string]int{
-		"CRITICAL":      int(hash[0]) % 3,
-		"HIGH":          int(hash[1]) % 5,
-		"MEDIUM":        int(hash[2]) % 10,
-		"LOW":           int(hash[3]) % 15,
-		"INFORMATIONAL": int(hash[4]) % 8,
+		sevCritical:      int(hash[0]) % 3,
+		sevHigh:          int(hash[1]) % 5,
+		sevMedium:        int(hash[2]) % 10,
+		sevLow:           int(hash[3]) % 15,
+		sevInformational: int(hash[4]) % 8,
 	}
 
 	return &driver.ScanResult{

@@ -37,9 +37,24 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
 
 		ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
+
+		AttributeUpdates map[string]attributeUpdate `json:"AttributeUpdates"`
+		legacyExpected
 	}
 
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if err := checkParameterMix(req.AttributeUpdates != nil, req.Expected != nil,
+		req.UpdateExpression != "", req.ConditionExpression != ""); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	actions, err := legacyActions(req.AttributeUpdates)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -56,6 +71,13 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		Values:     vals,
 	}
 
+	if req.Expected != nil {
+		if cond, err = req.legacyExpected.condition(); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
 	// The raw UpdateExpression flows to the driver, which parses and evaluates
 	// the full grammar (SET arithmetic, if_not_exists, list_append, ADD, DELETE)
 	// against the stored item. old is the pre-update image for
@@ -66,6 +88,8 @@ func (h *Handler) updateItem(w http.ResponseWriter, r *http.Request) {
 		UpdateExpression: req.UpdateExpression,
 		ExprNames:        req.ExpressionAttributeNames,
 		ExprValues:       vals,
+		Actions:          actions,
+		AttributeUpdates: req.AttributeUpdates != nil,
 	}
 
 	updated, old, err := h.writer().UpdateItemConditional(r.Context(), input, cond)
@@ -238,6 +262,11 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	for table, requests := range req.RequestItems {
+		if err := h.validateBatch(r.Context(), table, requests); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		if err := h.checkBatchDuplicates(r.Context(), table, requests); err != nil {
 			writeErr(w, err)
 			return
@@ -259,6 +288,22 @@ func (h *Handler) batchWriteItem(w http.ResponseWriter, r *http.Request) {
 
 	finish()
 	wire.WriteJSON(w, map[string]any{"UnprocessedItems": map[string]any{}})
+}
+
+// validateBatch has the provider check one table's entries before any write.
+func (h *Handler) validateBatch(ctx context.Context, table string, requests []batchWriteRequest) error {
+	var puts, deletes []map[string]any
+
+	for i := range requests {
+		switch {
+		case requests[i].PutRequest != nil:
+			puts = append(puts, fromWireItem(requests[i].PutRequest.Item))
+		case requests[i].DeleteRequest != nil:
+			deletes = append(deletes, fromWireItem(requests[i].DeleteRequest.Key))
+		}
+	}
+
+	return h.writer().ValidateBatchWrite(ctx, table, puts, deletes)
 }
 
 // checkBatchDuplicates rejects a BatchWriteItem table whose request list targets

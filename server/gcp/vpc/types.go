@@ -67,6 +67,7 @@ type subnetworkRequest struct {
 	StackType             string           `json:"stackType,omitempty"`
 	PrivateIPGoogleAccess *bool            `json:"privateIpGoogleAccess,omitempty"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
+	Role                  string           `json:"role,omitempty"`
 	// Fingerprint is the concurrency token a caller echoes back on patch; GCP
 	// rejects a patch whose fingerprint no longer matches the live resource.
 	Fingerprint string `json:"fingerprint,omitempty"`
@@ -86,6 +87,7 @@ type subnetworkResponse struct {
 	StackType             string           `json:"stackType,omitempty"`
 	PrivateIPGoogleAccess bool             `json:"privateIpGoogleAccess"`
 	SecondaryIPRanges     []secondaryRange `json:"secondaryIpRanges,omitempty"`
+	Role                  string           `json:"role,omitempty"`
 	Fingerprint           string           `json:"fingerprint,omitempty"`
 	CreationTimestamp     string           `json:"creationTimestamp,omitempty"`
 }

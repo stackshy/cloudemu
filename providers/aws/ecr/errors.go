@@ -20,6 +20,7 @@ const (
 	excPullThroughRuleExists    = "PullThroughCacheRuleAlreadyExistsException"
 	excImageDigestDoesNotMatch  = "ImageDigestDoesNotMatchException"
 	excLayersNotFound           = "LayersNotFoundException"
+	excLayerInaccessible        = "LayerInaccessibleException"
 	excUploadNotFound           = "UploadNotFoundException"
 	excInvalidLayer             = "InvalidLayerException"
 	excInvalidLayerPart         = "InvalidLayerPartException"

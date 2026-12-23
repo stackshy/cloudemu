@@ -3,6 +3,8 @@ package iam
 import (
 	"encoding/json"
 	"net/http"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
 const contentTypeJSON = "application/json"
@@ -81,6 +83,7 @@ type roleProps struct {
 	Description         string   `json:"description,omitempty"`
 	IncludedPermissions []string `json:"includedPermissions,omitempty"`
 	Stage               string   `json:"stage,omitempty"`
+	Rev                 int      `json:"rev,omitempty"`
 }
 
 // --- ServiceAccountKey ---
@@ -128,6 +131,7 @@ func writeJSON(w http.ResponseWriter, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, statusStr, msg string) {
+	gcprest.NoteError(w, statusStr, msg)
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(gcpError{

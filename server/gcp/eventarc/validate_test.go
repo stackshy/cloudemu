@@ -158,7 +158,10 @@ func TestSDKEventarcDestinationCloudRunNotFound(t *testing.T) {
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-run").Context(ctx).Do()
 	wantGoogleAPIError(t, err, 404, "ghost-run")
 
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "ghost-run", Location: testLocation}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "ghost-run", Location: testLocation,
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 
@@ -181,7 +184,7 @@ func TestSDKEventarcDestinationCloudFunctionNotFound(t *testing.T) {
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-fn").Context(ctx).Do()
 	wantGoogleAPIError(t, err, 404, "ghost-fn")
 
-	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn"}); err != nil {
+	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn", Runtime: "go121"}); err != nil {
 		t.Fatalf("CloudFunctions.CreateFunction: %v", err)
 	}
 
@@ -199,7 +202,10 @@ func TestSDKEventarcPatchValidation(t *testing.T) {
 	svc, cloud := newFullEventarcService(t)
 	ctx := context.Background()
 
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "live", Location: testLocation}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "live", Location: testLocation,
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 

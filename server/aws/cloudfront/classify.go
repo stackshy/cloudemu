@@ -70,6 +70,9 @@ type opArgs struct {
 	// distribution id it names; both are empty when it is not a distribution
 	// ARN.
 	resourceAccount string
+	// function is the name of the function a tagging ARN names; empty when it
+	// is not a function ARN.
+	function string
 	// fail is the error branch of an opUnknown request.
 	fail failure
 }
@@ -85,6 +88,18 @@ func classify(r *http.Request) (opID, opArgs) {
 
 	if spec, tail, ok := policySpecFor(p); ok {
 		return classifyPolicy(spec, r.Method, tail)
+	}
+
+	if spec, tail, ok := entitySpecFor(p); ok {
+		return classifyEntity(spec, r.Method, tail)
+	}
+
+	if isFunctionPath(p) {
+		return classifyFunction(r.Method, strings.Trim(strings.TrimPrefix(p, functionPrefix), "/"))
+	}
+
+	if ref, id, ok := refListPath(p); ok {
+		return classifyRefList(r.Method, ref, id)
 	}
 
 	if p == oacPrefix || strings.HasPrefix(p, oacPrefix+"/") {
@@ -103,6 +118,10 @@ func classifyTagging(r *http.Request) (opID, opArgs) {
 	q := r.URL.Query()
 	a := opArgs{resource: q.Get("Resource")}
 	a.resourceAccount, a.id = parseDistributionARN(a.resource)
+
+	if a.id == "" {
+		a.resourceAccount, a.function = parseFunctionARN(a.resource)
+	}
 
 	switch {
 	case r.Method == http.MethodGet:
@@ -210,6 +229,17 @@ func classifyOAC(method, tail string) (opID, opArgs) {
 // arn:<partition>:cloudfront::<account>:distribution/<id>, or two empty
 // strings when arn is not a distribution ARN.
 func parseDistributionARN(arn string) (account, id string) {
+	return parseResourceARN(arn, arnDistributionPrefix)
+}
+
+// parseFunctionARN returns the account and function name of
+// arn:<partition>:cloudfront::<account>:function/<name>, or two empty strings
+// when arn is not a function ARN.
+func parseFunctionARN(arn string) (account, name string) {
+	return parseResourceARN(arn, arnFunctionPrefix)
+}
+
+func parseResourceARN(arn, prefix string) (account, id string) {
 	const fields = 6 // arn, partition, service, region, account, resource
 
 	parts := strings.SplitN(arn, ":", fields)
@@ -218,7 +248,7 @@ func parseDistributionARN(arn string) (account, id string) {
 		return "", ""
 	}
 
-	id, ok := strings.CutPrefix(parts[5], arnDistributionPrefix)
+	id, ok := strings.CutPrefix(parts[5], prefix)
 	if !ok || id == "" || strings.ContainsAny(id, "/:") {
 		return "", ""
 	}

@@ -13,7 +13,6 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -33,26 +32,17 @@ type authTokenProvider interface {
 
 // blobPresigner is the AWS-specific GetDownloadUrlForLayer surface.
 type blobPresigner interface {
-	PresignBlobDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
+	PresignLayerDownload(ctx context.Context, registryID, repository, digest string) (path string, query url.Values, err error)
 }
 
 // Handler serves ECR JSON-RPC requests against a ContainerRegistry driver.
 type Handler struct {
 	registry crdriver.ContainerRegistry
-
-	// previewMu guards previews, the Start/GetLifecyclePolicyPreview result
-	// cache. Real ECR splits that evaluation into an asynchronous Start call
-	// and a polled Get call; the emulator evaluates synchronously in Start and
-	// Get simply replays the cached result, keyed by repository name. This is
-	// wire-flow state (an artifact of the two-call protocol), not resource
-	// state, so it lives here rather than in the provider/persist layer.
-	previewMu sync.Mutex
-	previews  map[string]lifecyclePreviewCache
 }
 
 // New returns an ECR handler backed by reg.
 func New(reg crdriver.ContainerRegistry) *Handler {
-	return &Handler{registry: reg, previews: make(map[string]lifecyclePreviewCache)}
+	return &Handler{registry: reg}
 }
 
 // Matches returns true for ECR-shaped requests, identified by an X-Amz-Target
@@ -72,6 +62,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.routeRepositories, h.routeImages, h.routeTags, h.routeLifecycle, h.routeScanning,
 		h.routeRegistryPolicy, h.routeReplication, h.routePullThrough,
 		h.routeRegistryScanning, h.routeAccountSetting,
+		h.routeCreationTemplates, h.routeLayers, h.routeRegistryStatus,
 	}
 
 	for _, route := range routes {

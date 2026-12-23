@@ -2,7 +2,9 @@ package aws
 
 import (
 	"net/http"
+	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/endpointctx"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	ecrsrv "github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
@@ -18,12 +20,22 @@ import (
 // whose region is named by its <account>.dkr.ecr.<region>.amazonaws.com Host.
 func newRegionStamp() func(http.ResponseWriter, *http.Request) (*http.Request, bool) {
 	return func(_ http.ResponseWriter, r *http.Request) (*http.Request, bool) {
-		region := requestRegion(r)
-		if region == "" {
+		ctx := r.Context()
+		changed := false
+
+		if wantsBaseURL(r) {
+			ctx, changed = endpointctx.With(ctx, requestBaseURL(r)), true
+		}
+
+		if region := requestRegion(r); region != "" {
+			ctx, changed = regionctx.WithRegion(ctx, region), true
+		}
+
+		if !changed {
 			return r, true
 		}
 
-		return r.WithContext(regionctx.WithRegion(r.Context(), region)), true
+		return r.WithContext(ctx), true
 	}
 }
 
@@ -40,4 +52,29 @@ func requestRegion(r *http.Request) string {
 	}
 
 	return ecrsrv.StarportBucketRegion(r.URL.Path)
+}
+
+// requestBaseURL is the scheme://host the caller used to reach the emulator,
+// so a backend can hand out links (such as an SNS SubscribeURL) that point back
+// at it. It is "" when the request names no Host.
+func requestBaseURL(r *http.Request) string {
+	if r.Host == "" {
+		return ""
+	}
+
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+
+	return scheme + "://" + r.Host
+}
+
+// wantsBaseURL reports whether the request may need the emulator base URL: only
+// an SNS call (or an unsigned one) can hand a subscriber a link back to the
+// emulator, so every other request skips the allocation.
+func wantsBaseURL(r *http.Request) bool {
+	auth := r.Header.Get("Authorization")
+
+	return auth == "" || strings.Contains(auth, "/sns/")
 }

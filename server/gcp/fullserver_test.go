@@ -93,7 +93,8 @@ func TestFullServerLROOperationPolling(t *testing.T) {
 	// eventarc: the trigger below routes to Cloud Run service "s", which
 	// destination validation resolves against, so create it first.
 	if code, _ := do(t, ts, http.MethodPost,
-		"/v2/projects/demo/locations/us-central1/services?serviceId=s", `{}`); code != http.StatusOK {
+		"/v2/projects/demo/locations/us-central1/services?serviceId=s",
+		`{"template":{"containers":[{"image":"us-docker.pkg.dev/cloudrun/container/hello"}]}}`); code != http.StatusOK {
 		t.Fatalf("Cloud Run service create: %d", code)
 	}
 

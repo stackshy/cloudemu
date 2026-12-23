@@ -26,6 +26,7 @@ type cloudloggingSnapshot struct {
 	Sinks   json.RawMessage              `json:"sinks,omitempty"`
 	Metrics json.RawMessage              `json:"metrics,omitempty"`
 	Buckets json.RawMessage              `json:"buckets,omitempty"`
+	Views   json.RawMessage              `json:"views,omitempty"`
 }
 
 // logGroupSnapshot mirrors logGroup, promoting its nested stream store and the
@@ -68,6 +69,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	}
 
 	if err := dumpInto(&snap.Buckets, m.buckets.Snapshot); err != nil {
+		return nil, err
+	}
+
+	if err := dumpInto(&snap.Views, m.views.Snapshot); err != nil {
 		return nil, err
 	}
 
@@ -146,7 +151,15 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
-	return loadInto(snap.Buckets, m.buckets.LoadSnapshot)
+	for _, key := range m.metrics.Keys() {
+		m.metrics.Update(key, withDescriptorDefaults)
+	}
+
+	if err := loadInto(snap.Buckets, m.buckets.LoadSnapshot); err != nil {
+		return err
+	}
+
+	return loadInto(snap.Views, m.views.LoadSnapshot)
 }
 
 func restoreGroup(gs *logGroupSnapshot) (*logGroup, error) {

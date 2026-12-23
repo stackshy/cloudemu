@@ -5,13 +5,15 @@
 // per-state event history. It is driven by config.Clock so Wait timing is
 // deterministic under a FakeClock.
 //
-// Supported in this build: Pass, Choice, Wait, Succeed, Fail, Task (the
-// arn:aws:states:::lambda:invoke and bare Lambda-function-ARN forms, with Retry
-// and Catch), Parallel (branches run sequentially to completion), and Map
+// Supported in this build: Pass, Choice, Wait, Succeed, Fail, Task (Lambda in
+// both forms, the sqs/sns/dynamodb/states:startExecution integrations in their
+// request-response, .sync, .sync:2 and .waitForTaskToken patterns, the aws-sdk
+// forms of the same services, and activity ARNs, all with Retry and Catch),
+// Parallel (branches run sequentially to completion), and Map
 // (iterations run sequentially over the resolved items; MaxConcurrency is parsed
 // but not honored); the full InputPath -> Parameters -> Result -> ResultSelector
 // -> ResultPath -> OutputPath I/O pipeline; a reference/selection JSONPath
-// subset; the $$ context object; and a first-wave intrinsic set. JSONata query
+// subset; the $$ context object; and the full intrinsic function set. JSONata query
 // language, and JSONPath filters/wildcards/recursive-descent, are rejected
 // rather than silently mis-run.
 package asl
@@ -89,6 +91,14 @@ type State struct {
 	Resource string     `json:"Resource"`
 	Retry    []*Retrier `json:"Retry"`
 	Catch    []*Catcher `json:"Catch"`
+
+	// TimeoutSeconds bounds a callback/activity/.sync Task (States.Timeout) and
+	// HeartbeatSeconds the gap between heartbeats.
+	TimeoutSeconds   *int `json:"TimeoutSeconds"`
+	HeartbeatSeconds *int `json:"HeartbeatSeconds"`
+
+	TimeoutSecondsPath   string `json:"TimeoutSecondsPath"`
+	HeartbeatSecondsPath string `json:"HeartbeatSecondsPath"`
 
 	// Parallel: each branch is its own sub-state-machine run on the same input.
 	Branches []*StateMachineDef `json:"Branches"`

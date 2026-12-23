@@ -362,6 +362,12 @@ type FunctionInfo struct {
 	// Successful when creation completes). A backend that does not model the
 	// update lifecycle leaves it empty.
 	LastUpdateStatus string
+	// LastUpdateStatusReason / LastUpdateStatusReasonCode explain a
+	// LastUpdateStatus that is not Successful (AWS Lambda reports "The function
+	// is being created." / "Creating" while an update is InProgress). Empty
+	// otherwise.
+	LastUpdateStatusReason     string
+	LastUpdateStatusReasonCode string
 }
 
 // InvokeInput configures a function invocation.
@@ -373,6 +379,31 @@ type InvokeInput struct {
 	// alias to invoke instead of the mutable $LATEST code. Empty invokes
 	// $LATEST, matching the AWS Lambda Invoke Qualifier parameter.
 	Qualifier string
+}
+
+// HTTPRequest describes the HTTP request behind an invocation of an HTTP
+// function, whose body is the InvokeInput payload. A registered handler or a
+// FunctionEngine reads it from the invocation's context.
+type HTTPRequest struct {
+	Method   string              `json:"method"`
+	Path     string              `json:"path"`
+	RawQuery string              `json:"rawQuery"`
+	Headers  map[string][]string `json:"headers"`
+}
+
+type httpRequestKey struct{}
+
+// WithHTTPRequest returns ctx carrying req.
+func WithHTTPRequest(ctx context.Context, req *HTTPRequest) context.Context {
+	return context.WithValue(ctx, httpRequestKey{}, req)
+}
+
+// HTTPRequestFrom returns the HTTP request of an invocation, if it came over
+// HTTP.
+func HTTPRequestFrom(ctx context.Context) (*HTTPRequest, bool) {
+	req, ok := ctx.Value(httpRequestKey{}).(*HTTPRequest)
+
+	return req, ok
 }
 
 // InvokeOutput is the result of a function invocation.

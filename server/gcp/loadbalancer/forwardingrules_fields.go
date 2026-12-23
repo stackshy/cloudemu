@@ -1,6 +1,7 @@
 package loadbalancer
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -213,7 +215,7 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 
 			decodeJSONTag(lb.Tags, frLabelsTag, &cur)
 
-			if req.LabelFingerprint != "" && req.LabelFingerprint != labelFingerprint(cur) {
+			if req.LabelFingerprint != "" && !providerlb.SameFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
 				return false, errStaleFingerprint
 			}
 
@@ -241,7 +243,7 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 	h.mutateForwardingRule(w, r, rp, "patch",
 		"Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
-			if req.Fingerprint != "" && req.Fingerprint != generationFingerprint(lb.Name, lb.Tags, frGenerationTag) {
+			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
 			}
 
@@ -261,6 +263,53 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 
 			return changed, nil
 		})
+}
+
+// setForwardingRuleTarget serves forwardingRules.setTarget.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	var req struct {
+		Target string `json:"target"`
+	}
+
+	if !gcprest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.Target == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'target' not specified")
+		return
+	}
+
+	if err := h.validateNewTarget(r.Context(), rp, req.Target); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
+		func(lb *lbdriver.LBInfo) (bool, error) {
+			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
+		})
+}
+
+// validateNewTarget requires the new target of setTarget to exist and to be of
+// the same type as the rule's current one.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) validateNewTarget(ctx context.Context, rp gcprest.ResourcePath, target string) error {
+	lb, err := h.findLBByName(ctx, rp, rp.ResourceName)
+	if err != nil {
+		return err
+	}
+
+	collection := targetCollectionFor(target)
+	if collection == "" || collection != targetCollectionFor(lb.Tags[frTargetTag]) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value for field 'target.target': '%s'. The new target must be of the same type as the old target.", target)
+	}
+
+	return h.validateForwardingRuleTarget(ctx, rp, &forwardingRuleRequest{Target: target})
 }
 
 // setTagIfChanged stores value under key and reports whether it differed.

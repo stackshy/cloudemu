@@ -97,8 +97,16 @@ const (
 	// running job and call TerminateJob on it before it finishes.
 	DefaultBatchJobRunDwell = 5 * time.Second
 
+	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
+	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
+
 	DefaultLambdaCreateSettle = 1 * time.Second // Lambda function State Pending->Active
 	DefaultLambdaUpdateSettle = 1 * time.Second // Lambda LastUpdateStatus InProgress->Successful
+
+	DefaultKeyStateSettle = 1 * time.Second // OCI Vault key ENABLING->ENABLED, DISABLING->DISABLED
+
+	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
+	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
 )
 
 // Window is a read-time overlay describing a resource still settling into its
@@ -200,6 +208,16 @@ func (s *Set) Settled(id string, now time.Time) bool {
 	}
 
 	return true
+}
+
+// Window returns id's window, or the inactive zero Window when id has none. It
+// lets a dependent resource share the exact deadline of the window it is tied to
+// (for example a Lambda version cut during an update settles with that update).
+func (s *Set) Window(id string) Window {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return s.m[id]
 }
 
 // Clear drops id's window (on delete, or when a terminal state is reached and

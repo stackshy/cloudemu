@@ -169,6 +169,7 @@ type createCacheParameterGroupResponse struct {
 type describeCacheParameterGroupsResponse struct {
 	XMLName  xml.Name                 `xml:"DescribeCacheParameterGroupsResponse"`
 	Xmlns    string                   `xml:"xmlns,attr"`
+	Marker   string                   `xml:"DescribeCacheParameterGroupsResult>Marker,omitempty"`
 	Groups   []cacheParameterGroupXML `xml:"DescribeCacheParameterGroupsResult>CacheParameterGroups>CacheParameterGroup"`
 	Metadata responseMetadata         `xml:"ResponseMetadata"`
 }
@@ -260,6 +261,12 @@ func (h *Handler) describeCacheParameterGroups(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	groups, marker, err := pageOf(r.Form, groups)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	out := make([]cacheParameterGroupXML, 0, len(groups))
 	for i := range groups {
 		out = append(out, cacheParameterGroupXML{
@@ -272,6 +279,7 @@ func (h *Handler) describeCacheParameterGroups(w http.ResponseWriter, r *http.Re
 	awsquery.WriteXMLResponse(w, describeCacheParameterGroupsResponse{
 		Xmlns:    Namespace,
 		Groups:   out,
+		Marker:   marker,
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
 }

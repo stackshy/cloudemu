@@ -49,9 +49,9 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
-| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 31 |
+| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
-| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
+| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 25 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
 | `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 16 |
 | `cloudtrail` | [CloudTrail](./aws/cloudtrail.md) | - | - | - | 60 |
@@ -93,7 +93,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `filestore` | - | - | [Filestore](./gcp/filestore.md) | - | 5 |
 | `fis` | [FIS](./aws/fis.md) | - | - | - | 12 |
 | `frontdoor` | - | [FrontDoor](./azure/frontdoor.md) | - | - | 12 |
-| `gke` | - | - | [GKE](./gcp/gke.md) | - | 28 |
+| `gke` | - | - | [GKE](./gcp/gke.md) | - | 32 |
 | `gkebackup` | - | - | [GKEBackup](./gcp/gkebackup.md) | - | 11 |
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
@@ -136,6 +136,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `networkfirewall` | [NetworkFirewall](./aws/networkfirewall.md) | - | - | - | 23 |
 | `networking` | [VPC](./aws/vpc.md) | [VNet](./azure/vnet.md) | [VPC](./gcp/vpc.md) | [VCN](./oci/vcn.md) | 57 |
 | `notification` | [SNS](./aws/sns.md) | [NotificationHubs](./azure/notificationhubs.md) | [FCM](./gcp/fcm.md) | [Notifications](./oci/notifications.md) | 9 |
+| `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |

@@ -84,6 +84,11 @@ type Route struct {
 	AuthorizationScopes []string
 	OperationName       string
 	APIGatewayManaged   bool
+
+	RouteResponseSelectionExpression string
+	ModelSelectionExpression         string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // JWTConfiguration is the configuration of a JWT authorizer.
@@ -125,6 +130,11 @@ type Integration struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression string
 	PassthroughBehavior         string
+
+	ConnectionID            string
+	ContentHandlingStrategy string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // Stage is a named deployment stage of an API (e.g. "$default", "prod").
@@ -141,6 +151,7 @@ type Stage struct {
 	APIGatewayManaged    bool
 
 	LastDeploymentStatusMessage string
+	AccessLogSettings           *AccessLogSettings
 }
 
 // Deployment is an immutable snapshot of an API's routes and integrations
@@ -220,6 +231,11 @@ type CreateRouteInput struct {
 	AuthorizerID        string
 	AuthorizationScopes []string
 	OperationName       string
+
+	RouteResponseSelectionExpression string
+	ModelSelectionExpression         string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // UpdateRouteInput carries the mutable fields UpdateRoute accepts. A nil
@@ -232,6 +248,11 @@ type UpdateRouteInput struct {
 	AuthorizerID        *string
 	OperationName       *string
 	AuthorizationScopes []string
+
+	RouteResponseSelectionExpression *string
+	ModelSelectionExpression         *string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // CreateAuthorizerInput carries the fields CreateAuthorizer accepts.
@@ -278,6 +299,11 @@ type CreateIntegrationInput struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression string
 	PassthroughBehavior         string
+
+	ConnectionID            string
+	ContentHandlingStrategy string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // UpdateIntegrationInput carries the mutable fields UpdateIntegration accepts.
@@ -295,6 +321,11 @@ type UpdateIntegrationInput struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression *string
 	PassthroughBehavior         *string
+
+	ConnectionID            *string
+	ContentHandlingStrategy *string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      *string
 }
 
 // CreateStageInput carries the fields CreateStage accepts.
@@ -306,6 +337,7 @@ type CreateStageInput struct {
 	StageVariables       map[string]string
 	DefaultRouteSettings *RouteSettings
 	Tags                 map[string]string
+	AccessLogSettings    *AccessLogSettings
 }
 
 // UpdateStageInput carries the mutable fields UpdateStage accepts.
@@ -315,6 +347,7 @@ type UpdateStageInput struct {
 	DeploymentID         *string
 	StageVariables       map[string]string
 	DefaultRouteSettings *RouteSettings
+	AccessLogSettings    *AccessLogSettings
 }
 
 // InvokeInput is one request to an API's execute-api endpoint. Path is the raw
@@ -331,6 +364,10 @@ type InvokeInput struct {
 	Host      string
 	Protocol  string
 	UserAgent string
+
+	// Stage, when set, is the stage a custom domain mapping selected and Path is
+	// already relative to it.
+	Stage string
 }
 
 // InvokeOutput is the HTTP response API Gateway returns to the caller.

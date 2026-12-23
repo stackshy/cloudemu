@@ -29,7 +29,7 @@ func TestVersionLifecycleStateMachine(t *testing.T) {
 	assert.Nil(t, dis.Value, "lifecycle response carries metadata only")
 
 	_, err = m.GetSecretValue(ctx, info.Name, v1)
-	require.NoError(t, err, "GetSecretValue does not itself gate on state")
+	require.True(t, cerrors.IsFailedPrecondition(err), "a disabled version cannot be accessed: %v", err)
 
 	en, err := m.EnableSecretVersion(ctx, info.Name, v1, "")
 	require.NoError(t, err)
@@ -41,9 +41,12 @@ func TestVersionLifecycleStateMachine(t *testing.T) {
 	assert.NotEmpty(t, des.DestroyTime)
 
 	// The payload is wiped in the store, not just the response.
-	got, err := m.GetSecretValue(ctx, info.Name, v1)
+	_, err = m.GetSecretValue(ctx, info.Name, v1)
+	require.True(t, cerrors.IsFailedPrecondition(err), "a destroyed version cannot be accessed: %v", err)
+
+	got, err := m.GetSecretVersion(ctx, info.Name, v1)
 	require.NoError(t, err)
-	assert.Empty(t, got.Value)
+	assert.Equal(t, driver.VersionDestroyed, got.State)
 }
 
 func TestVersionLifecycleDestroyedIsTerminal(t *testing.T) {

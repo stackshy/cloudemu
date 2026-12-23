@@ -73,7 +73,8 @@ func putVM(t *testing.T, ts *httptest.Server, name string) map[string]any {
 			"storageProfile": {
 				"imageReference": {"publisher": "Canonical", "offer": "UbuntuServer", "sku": "22.04-LTS", "version": "latest"}
 			},
-			"osProfile": {"computerName": "` + name + `", "adminUsername": "azureuser"}
+			"osProfile": {"computerName": "` + name + `", "adminUsername": "azureuser"},
+			"networkProfile": {"networkInterfaces": [{"id": "/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/` + name + `-nic"}]}
 		}
 	}`)
 

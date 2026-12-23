@@ -170,13 +170,8 @@ func parseStarportBlobPath(path string) (region, accountID, repo, digest string,
 }
 
 func presignedURL(r *http.Request, path string, query url.Values) string {
-	scheme := "http"
-	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
-		scheme = "https"
-	}
-
 	u := url.URL{
-		Scheme:   scheme,
+		Scheme:   wire.RequestScheme(r),
 		Host:     r.Host,
 		Path:     path,
 		RawQuery: query.Encode(),
@@ -223,6 +218,10 @@ func (d *DataPlane) serveUpload(w http.ResponseWriter, r *http.Request, rt route
 // (?mount=&from=), a monolithic upload (?digest= with the whole blob as the
 // body), or the start of a resumable upload.
 func (d *DataPlane) startUpload(w http.ResponseWriter, r *http.Request, repo string) {
+	if !d.createOnPush(w, r, repo) {
+		return
+	}
+
 	q := r.URL.Query()
 
 	if mount, from := q.Get("mount"), q.Get("from"); mount != "" && from != "" {

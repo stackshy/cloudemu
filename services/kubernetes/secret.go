@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // serveSecrets dispatches /api/v1/{namespaces/{ns}/secrets|secrets} requests.
@@ -74,12 +73,8 @@ func (s *ClusterState) serveSecretCollection(w http.ResponseWriter, r *http.Requ
 }
 
 func (s *ClusterState) watchSecrets(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wSecrets, namespace, "v1", "Secret",
-		func() []corev1.Secret { return s.collectSecretsLocked(namespace) },
-		func(sec corev1.Secret) bool {
-			return sel.Matches(labels.Set(sec.Labels)) && metaFieldsMatch(sec.Name, sec.Namespace, fields)
-		})
+		func() []corev1.Secret { return s.collectSecretsLocked(namespace) })
 }
 
 func (s *ClusterState) serveSecretItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -118,6 +113,10 @@ func (s *ClusterState) createSecretLocked(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
+		return
+	}
+
 	in.Namespace = namespace
 
 	mergeStringData(in)
@@ -153,7 +152,7 @@ func (s *ClusterState) listSecrets(w http.ResponseWriter, r *http.Request, names
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectSecretsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectSecretsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -169,7 +168,7 @@ func (s *ClusterState) listSecretsAllNamespaces(w http.ResponseWriter, r *http.R
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectSecretsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectSecretsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -220,9 +219,9 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: secret name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 
@@ -245,9 +244,14 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if in.Type == "" {
 		in.Type = cur.Type
+	}
+
+	if rejectNewFinalizers(w, "", "Secret", cur, &in) {
+		return
 	}
 
 	if isDryRun(r) {
@@ -257,8 +261,13 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 	}
 
 	sec := in
-	s.secrets[key] = &sec
-	s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
+	if finalizersDrained(&sec.ObjectMeta) {
+		delete(s.secrets, key)
+		s.wSecrets.publish(EventDeleted, namespace, *sec.DeepCopy())
+	} else {
+		s.secrets[key] = &sec
+		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &sec)
 }
 
@@ -276,7 +285,8 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 	if !ok {
 		// Server-side apply to a missing object creates it (upstream SSA).
 		if r.Header.Get("Content-Type") == contentTypeApplyPatch {
-			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1, &corev1.Secret{})
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+				&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
 			if !aok {
 				return
 			}
@@ -297,7 +307,16 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+
+	if rejectNewFinalizers(w, "", "Secret", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -333,6 +352,10 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
+	if !checkPreconditions(w, r, "Secret", sec) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, sec.DeepCopy())
 
@@ -341,6 +364,8 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 
 	// Finalizer-gated deletion: a Secret with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "Secret", sec)
+
 	if s.markForDeletion(&sec.ObjectMeta) {
 		sec.ResourceVersion = s.nextClusterRVLocked()
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())

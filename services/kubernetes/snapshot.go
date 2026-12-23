@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -201,6 +202,21 @@ func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("kubernetes: parse snapshot: %w", err)
 	}
 
+	hooks, err := s.installClusters(&snap)
+	if err != nil {
+		return err
+	}
+
+	// Outside s.mu: the hooks call back into the server.
+	for _, fn := range hooks {
+		fn()
+	}
+
+	return nil
+}
+
+// installClusters loads the snapshot's clusters and returns the restore hooks.
+func (s *APIServer) installClusters(snap *apiServerSnapshot) ([]func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -209,13 +225,13 @@ func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
 
 		state, err := s.restoreClusterLocked(&cs)
 		if err != nil {
-			return fmt.Errorf("kubernetes: restore cluster %s: %w", uid, err)
+			return nil, fmt.Errorf("kubernetes: restore cluster %s: %w", uid, err)
 		}
 
 		s.clusters[uid] = state
 	}
 
-	return nil
+	return slices.Clone(s.restoreHooks), nil
 }
 
 // restoreClusterLocked builds one ClusterState from a snapshot. The caller holds
@@ -274,6 +290,11 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 	if cs.ServerVersion != nil && cs.ServerVersion.GitVersion != "" {
 		st.serverVersion = *cs.ServerVersion
 	}
+
+	// The restored objects may hold deletions still waiting.
+	st.graceMayPend.Store(true)
+	st.foregroundMayPend.Store(true)
+	st.reindexLocked()
 
 	return st, nil
 }

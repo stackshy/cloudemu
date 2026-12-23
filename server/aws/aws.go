@@ -489,6 +489,9 @@ type Drivers struct {
 	// Search fans out over every live region (the aggregator-index behavior);
 	// leave nil to use the per-region ResourceDiscovery engine (the default).
 	ResourceExplorerLister resourceexplorer2.ResourceLister
+	// ECRServeBlobsDirectly makes the ECR registry answer a blob GET with the
+	// bytes (200). The default, like real ECR, is a 307 to a presigned S3 URL.
+	ECRServeBlobsDirectly bool
 }
 
 // DriversFrom builds a Drivers bundle wiring every service handler to the
@@ -678,7 +681,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// DataPlane.Matches declines requests signed for another service, S3
 	// virtual-hosted and execute-api Hosts, and the /v2/apis and /v2/email roots.
 	if d.ECR != nil {
-		if dp, ok := ecr.NewDataPlane(d.ECR); ok {
+		if dp, ok := ecr.NewDataPlane(d.ECR, ecr.WithBlobRedirect(!d.ECRServeBlobsDirectly)); ok {
 			srv.Register(dp)
 		}
 	}
@@ -741,6 +744,14 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// through to the EC2 handler unchanged.
 	if d.RDS != nil {
 		srv.Register(rds.New(d.RDS))
+	}
+
+	// ElastiCache is another AWS query-protocol handler; register before the
+	// IAM and EC2 handlers. Its own actions are disjoint from theirs, and the
+	// verbs it shares (CreateUser/DeleteUser with IAM, snapshots with EC2) are
+	// claimed only for requests signed for elasticache, so no shadowing occurs.
+	if d.ElastiCache != nil {
+		srv.Register(elasticache.New(d.ElastiCache))
 	}
 
 	// IAM also speaks AWS query-protocol; its action set is disjoint from
@@ -1138,14 +1149,6 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// the EC2 handler doesn't claim ELBv2 form bodies first.
 	if d.ELB != nil {
 		srv.Register(elbv2.New(d.ELB))
-	}
-
-	// ElastiCache is another AWS query-protocol handler; register before the
-	// EC2 catch-all. Its action set (CreateCacheCluster, DescribeCacheClusters,
-	// DeleteCacheCluster) is disjoint from RDS, Redshift, IAM, and EC2, so no
-	// shadowing occurs.
-	if d.ElastiCache != nil {
-		srv.Register(elasticache.New(d.ElastiCache))
 	}
 
 	// MemoryDB speaks AWS JSON 1.1 and matches on the "AmazonMemoryDB." target

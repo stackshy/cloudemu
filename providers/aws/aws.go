@@ -455,7 +455,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.AppRunner.SetNetworkResolver(p.VPC)
 	p.Kendra.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetMonitoring(p.CloudWatch)
+	p.APIGatewayV2.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetLogSink(p.CloudWatchLogs)
+	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs)
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
 	p.EMR.SetMonitoring(p.CloudWatch)
@@ -549,6 +551,12 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// recursion-guarded InvokeSync seam, so a Task->Lambda->StartExecution->Task
 	// cycle terminates at recursionguard.MaxDepth instead of overflowing.
 	p.SFN.SetLambdaSyncInvoker(p.Lambda)
+	// Step Functions -> SQS/SNS/DynamoDB: the optimized (and aws-sdk) sqs:sendMessage,
+	// sns:publish and dynamodb:getItem/putItem/updateItem/deleteItem Task
+	// integrations act on the real backends through their driver surfaces.
+	p.SFN.SetQueueSender(p.SQS)
+	p.SFN.SetTopicPublisher(p.SNS)
+	p.SFN.SetItemStore(p.DynamoDB)
 	// API Gateway -> Lambda: a data-plane request to a deployed REST API resolves
 	// its AWS_PROXY integration to a Lambda ARN and invokes the function through
 	// the same recursion-guarded InvokeSync seam, returning the function's
@@ -680,6 +688,20 @@ func (p *Provider) Tickables() []config.Tickable {
 // safe to call more than once, since engine Close is idempotent.
 func (p *Provider) Close() error {
 	var errs []error
+
+	// Stop SNS http(s) deliveries so none is POSTed after a reset or shutdown.
+	if p.SNS != nil {
+		if err := p.SNS.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
+
+	// Stop Step Functions executions parked on a callback, activity or .sync wait.
+	if p.SFN != nil {
+		if err := p.SFN.Close(); err != nil {
+			errs = append(errs, err)
+		}
+	}
 
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {
