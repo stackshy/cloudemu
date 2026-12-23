@@ -41,18 +41,29 @@ func key(scope, name string) string {
 }
 
 // Put creates or replaces a lock, returning the stored value and whether it was
-// newly created (true) versus updated in place (false).
-func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
+// newly created (true) versus updated in place (false). The level is stored in
+// the enum's casing; an invalid level, name or notes is InvalidArgument and
+// stores nothing.
+func (m *Mock) Put(scope, name, level, notes string) (Lock, bool, error) {
+	canonical, err := CanonicalLevel(level)
+	if err != nil {
+		return Lock{}, false, err
+	}
+
+	if err := ValidateLock(name, notes); err != nil {
+		return Lock{}, false, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k := key(scope, name)
 	existed := m.store.Has(k)
 
-	l := Lock{Scope: scope, Name: name, Level: level, Notes: notes}
+	l := Lock{Scope: scope, Name: name, Level: canonical, Notes: notes}
 	m.store.Set(k, l)
 
-	return l, !existed
+	return l, !existed, nil
 }
 
 // Get returns the lock at (scope, name), if present.

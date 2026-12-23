@@ -204,17 +204,11 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, scope, 
 		return
 	}
 
-	level, err := lockprov.CanonicalLevel(req.Properties.Level)
-	if err == nil {
-		err = lockprov.ValidateLock(name, req.Properties.Notes)
-	}
-
+	l, created, err := h.store.Put(scope, name, req.Properties.Level, req.Properties.Notes)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
-
-	l, created := h.store.Put(scope, name, level, req.Properties.Notes)
 
 	status := http.StatusOK
 	if created {
