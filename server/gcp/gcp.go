@@ -625,6 +625,12 @@ func New(d Drivers) *server.Server {
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetOperationRegistry(opsReg)
 		cfHandler.SetIAMStore(iamStore)
+
+		if d.CloudRun != nil {
+			// A 2nd gen function deploys a Cloud Run service.
+			cfHandler.SetRunServices(d.CloudRun)
+		}
+
 		srv.Register(cfHandler)
 	}
 

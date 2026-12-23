@@ -130,6 +130,10 @@ type CloudRun interface {
 	RegisterHandler(name string, handler HandlerFunc)
 }
 
+// AnnotationFunctionID marks a service that backs a 2nd gen Cloud Function and
+// names that function. An invoke of such a service runs the function.
+const AnnotationFunctionID = "cloudfunctions.googleapis.com/function-id"
+
 // HandlerFunc is a Go handler standing in for a Cloud Run service's container
 // image. Cloud Run is HTTP request/response, not an event/payload contract
 // like Lambda or Cloud Functions, so the handler receives the inbound HTTP

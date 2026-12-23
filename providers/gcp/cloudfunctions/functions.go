@@ -132,6 +132,10 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
 	}
 
+	if err := ValidateRuntime("function.runtime", cfg.Runtime); err != nil {
+		return nil, err
+	}
+
 	arn := idgen.GCPID(m.opts.ProjectID, "functions", cfg.Name)
 
 	env := make(map[string]string, len(cfg.Environment))

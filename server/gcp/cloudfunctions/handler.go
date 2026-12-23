@@ -32,6 +32,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
@@ -48,6 +49,7 @@ const (
 	functionsSeg    = "functions"
 	locationsSeg    = "locations"
 	operationsSeg   = "operations"
+	runtimesSeg     = "runtimes"
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
 	// maxUploadBytes bounds a source-zip PUT; real gen1 caps uploads at 100 MiB.
@@ -92,6 +94,9 @@ const (
 	gen2DefaultTimeout     = 60
 	gen2DefaultConcurrency = 1
 	buildIDBytes           = 8
+	mebibyte               = 1 << 20
+	triggerSuffixLen       = 6
+	retryPolicyDoNotRetry  = "RETRY_POLICY_DO_NOT_RETRY"
 )
 
 // ObjectStore is the slice of the in-process GCS backend the handler needs to
@@ -114,6 +119,9 @@ type Handler struct {
 	objects ObjectStore
 	// mu guards gen1Meta and gen2.
 	mu sync.RWMutex
+	// run deploys the Cloud Run service behind a gen2 function; nil leaves
+	// serviceConfig's service and uri synthesized.
+	run RunServices
 	// iam stores function IAM policies keyed by canonical resource name (the
 	// standard way to grant roles/cloudfunctions.invoker to allUsers).
 	iam gcpiam.Store
@@ -180,19 +188,21 @@ func (h *Handler) writeGen1Op(w http.ResponseWriter, response map[string]any) {
 // path. The locations+functions segment guards us from shadowing Firestore's
 // /v1/projects/{p}/databases/... URLs.
 func (*Handler) Matches(r *http.Request) bool {
-	if strings.HasPrefix(r.URL.Path, "/v1/operations/") {
+	path := canonicalPath(r.URL.Path)
+
+	if strings.HasPrefix(path, "/v1/operations/") {
 		return true
 	}
 
-	if strings.HasPrefix(r.URL.Path, v2PathPrefix) {
-		return matchesV2(r.URL.Path)
+	if strings.HasPrefix(path, v2PathPrefix) {
+		return matchesV2(path)
 	}
 
-	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
+	if !strings.HasPrefix(path, pathPrefix) {
 		return false
 	}
 
-	rest := strings.TrimPrefix(r.URL.Path, pathPrefix)
+	rest := strings.TrimPrefix(path, pathPrefix)
 
 	// rest is "{project}/locations/{location}/functions[/...]"
 	parts := strings.Split(rest, "/")
@@ -219,8 +229,33 @@ func (*Handler) Matches(r *http.Request) bool {
 	return typePart == functionsSeg
 }
 
+// canonicalPath maps the preview API versions onto the version whose resource
+// shape they share: v2alpha and v2beta (gcloud alpha and beta, terraform
+// google-beta) onto v2, and the v1 betas onto v1. Root operation polls stay as
+// sent, since other services serve those under their own beta versions.
+func canonicalPath(path string) string {
+	for _, v := range []string{"/v2alpha/", "/v2beta/"} {
+		if rest, ok := strings.CutPrefix(path, v); ok {
+			return "/v2/" + rest
+		}
+	}
+
+	for _, v := range []string{"/v1beta/", "/v1beta1/", "/v1beta2/"} {
+		if rest, ok := strings.CutPrefix(path, v+"projects/"); ok {
+			return pathPrefix + rest
+		}
+	}
+
+	return path
+}
+
 // ServeHTTP routes requests by URL shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if path := canonicalPath(r.URL.Path); path != r.URL.Path {
+		r = r.Clone(r.Context())
+		r.URL.Path, r.URL.RawPath = path, ""
+	}
+
 	if strings.HasPrefix(r.URL.Path, v2PathPrefix) {
 		h.serveV2(w, r)
 		return
@@ -516,6 +551,11 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 		return
 	}
 
+	if err := validateGen1Create(&body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	cfg := sdrv.FunctionConfig{
 		Name:        name,
 		Runtime:     body.Runtime,
@@ -555,6 +595,21 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p functionPath)
 	resource := h.toCloudFunction(info, p)
 
 	h.writeGen1Op(w, resourceAsResponse(resource, "CloudFunction"))
+}
+
+// validateGen1Create applies the v1 create rules before any source is staged
+// or fetched.
+func validateGen1Create(body *cloudFunction) error {
+	if err := cfprov.ValidateRuntime("function.runtime", body.Runtime); err != nil {
+		return err
+	}
+
+	trigger := cfprov.Gen1Trigger{HTTPS: body.HTTPSTrigger != nil}
+	if et := body.EventTrigger; et != nil {
+		trigger.Event = &cfprov.EventTrigger{EventType: et.EventType, Resource: et.Resource}
+	}
+
+	return cfprov.ValidateGen1Trigger(trigger)
 }
 
 // applyGen1CreateDefaults fills availableMemoryMb and timeout with the values
