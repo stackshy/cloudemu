@@ -26,12 +26,12 @@ func (m *Mock) createListener(in *driver.CreateListenerInput) (*driver.Listener,
 		return nil, acceleratorNotFound(in.AcceleratorArn)
 	}
 
-	if len(in.PortRanges) == 0 {
-		return nil, invalidArgument("at least one port range is required")
+	if err := validatePortRanges(in.PortRanges); err != nil {
+		return nil, err
 	}
 
-	if in.Protocol == "" {
-		return nil, invalidArgument("Protocol is required")
+	if err := validateProtocol(in.Protocol); err != nil {
+		return nil, err
 	}
 
 	affinity := in.ClientAffinity
@@ -56,6 +56,28 @@ func (m *Mock) createListener(in *driver.CreateListenerInput) (*driver.Listener,
 	return &out, nil
 }
 
+func validateProtocol(protocol string) error {
+	if protocol != protocolTCP && protocol != protocolUDP {
+		return invalidArgument("Protocol must be TCP or UDP, got %q", protocol)
+	}
+
+	return nil
+}
+
+func validatePortRanges(ranges []driver.PortRange) error {
+	if len(ranges) == 0 || len(ranges) > maxPortRanges {
+		return invalidArgument("PortRanges must have 1 to %d items, got %d", maxPortRanges, len(ranges))
+	}
+
+	for _, r := range ranges {
+		if r.FromPort < minPort || r.ToPort > maxPort || r.FromPort > r.ToPort {
+			return invalidPortRange("port range %d-%d is not valid", r.FromPort, r.ToPort)
+		}
+	}
+
+	return nil
+}
+
 // DescribeListener returns the listener by ARN, or a ListenerNotFoundException.
 func (m *Mock) DescribeListener(_ context.Context, arn string) (*driver.Listener, error) {
 	l, ok := m.listeners.Get(arn)
@@ -76,10 +98,18 @@ func (m *Mock) UpdateListener(_ context.Context, in *driver.UpdateListenerInput)
 	}
 
 	if in.PortRanges != nil {
+		if err := validatePortRanges(in.PortRanges); err != nil {
+			return nil, err
+		}
+
 		l.PortRanges = copyPortRanges(in.PortRanges)
 	}
 
 	if in.Protocol != nil {
+		if err := validateProtocol(*in.Protocol); err != nil {
+			return nil, err
+		}
+
 		l.Protocol = *in.Protocol
 	}
 

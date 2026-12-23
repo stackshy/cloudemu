@@ -93,7 +93,7 @@ func (*Mock) DescribeDBEngineVersions(_ context.Context, engine, engineVersion s
 				Engine:                 eng,
 				EngineVersion:          v,
 				DBEngineDescription:    "Amazon RDS " + eng,
-				DBParameterGroupFamily: engineFamily[eng],
+				DBParameterGroupFamily: familyForVersion(eng, v),
 			})
 		}
 	}
@@ -239,12 +239,17 @@ func isGroupKind(kind string) bool {
 }
 
 // groupExists reports whether a parameter/option/subnet group named id exists.
+// The "default.<family>" parameter groups always exist, without being stored.
 func (m *Mock) groupExists(kind, id string) bool {
 	switch kind {
 	case arnKindParamGroup:
-		return m.paramGroups.Has(id)
+		_, isDefault := defaultGroupFamily(id)
+
+		return isDefault || m.paramGroups.Has(id)
 	case arnKindClusterParamGroup:
-		return m.clusterParamGroups.Has(id)
+		_, isDefault := defaultGroupFamily(id)
+
+		return isDefault || m.clusterParamGroups.Has(id)
 	case arnKindOptionGroup:
 		return m.optionGroups.Has(id)
 	case arnKindSubnetGroup:

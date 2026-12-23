@@ -15,6 +15,10 @@ func (m *Mock) CreateStream(_ context.Context, in *driver.CreateStreamInput) (*d
 		return nil, invalid("StreamName is required")
 	}
 
+	if len(in.Tags) > maxTagsPerResource {
+		return nil, tagLimitExceeded(len(in.Tags))
+	}
+
 	if m.streams.Has(in.StreamName) {
 		return nil, inUse("stream", in.StreamName)
 	}
@@ -111,14 +115,18 @@ func (m *Mock) UpdateDataRetention(_ context.Context, in *driver.UpdateDataReten
 	})
 }
 
-// mutateStream applies fn to the stored stream, enforcing the optional
+// mutateStream applies fn to the stored stream, enforcing the required
 // current-version guard and rotating the Version token.
 func (m *Mock) mutateStream(name, currentVersion string, fn func(*driver.StreamInfo)) error {
+	if currentVersion == "" {
+		return invalid("CurrentVersion is required")
+	}
+
 	var verErr error
 
 	ok := m.streams.Update(name, func(s driver.StreamInfo) driver.StreamInfo {
-		if currentVersion != "" && currentVersion != s.Version {
-			verErr = invalid("current version %s does not match stream version", currentVersion)
+		if currentVersion != s.Version {
+			verErr = versionMismatch("stream", currentVersion)
 
 			return s
 		}
@@ -148,7 +156,7 @@ func (m *Mock) DeleteStream(_ context.Context, ref driver.StreamRef, currentVers
 	}
 
 	if currentVersion != "" && currentVersion != s.Version {
-		return invalid("current version %s does not match stream version", currentVersion)
+		return versionMismatch("stream", currentVersion)
 	}
 
 	m.streams.Delete(name)

@@ -63,7 +63,7 @@ func TestSQLAdminV1ListNotSpanner(t *testing.T) {
 	}
 
 	code, body = do(t, ts, http.MethodPost, "/v1/projects/demo/instances",
-		`{"instanceId":"s1","instance":{"config":"regional-us-central1","displayName":"s1","nodeCount":1}}`)
+		`{"instanceId":"s1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"s-one","nodeCount":1}}`)
 	wantCode(t, "Spanner create", code, body, http.StatusOK, "")
 
 	code, body = do(t, ts, http.MethodGet, "/v1/projects/demo/instances?pageSize=10", "")
@@ -78,7 +78,7 @@ func TestSpannerMissingInstance404(t *testing.T) {
 	ts := fullServer(t)
 
 	code, body := do(t, ts, http.MethodPost, "/v1/projects/demo/instances/nope/databases",
-		`{"createStatement":"CREATE DATABASE d"}`)
+		`{"createStatement":"CREATE DATABASE db"}`)
 	wantCode(t, "create database on missing instance", code, body, http.StatusNotFound, "NOT_FOUND")
 
 	code, body = do(t, ts, http.MethodGet, "/v1/projects/demo/instances/nope/operations", "")
