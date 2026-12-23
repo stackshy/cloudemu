@@ -15678,7 +15678,7 @@
       },
       {
         "name": "CreateIndex",
-        "doc": "Indexes (data-plane convenience)."
+        "doc": "Indexes. They act on the indexes of the domain's data plane. schema is the"
       },
       {
         "name": "CreateOutboundConnection",

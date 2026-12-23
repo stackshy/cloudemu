@@ -66,11 +66,16 @@ func (m *Mock) UpgradeDomain(_ context.Context, name, targetVersion string, perf
 		return "", validation("TargetVersion is required")
 	}
 
+	dd.mu.Lock()
+	defer dd.mu.Unlock()
+
+	if err := changeableLocked(dd); err != nil {
+		return "", err
+	}
+
 	if perform {
-		dd.mu.Lock()
 		dd.status.EngineVersion = targetVersion
 		dd.config.EngineVersion = targetVersion
-		dd.mu.Unlock()
 	}
 
 	return idgen.GenerateID("upgrade-"), nil

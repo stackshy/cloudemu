@@ -92,7 +92,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*cloudtrail.Handler": "cloudtrail", "*glue.Handler": "glue", "*aoss.Handler": "aoss", "*kendra.Handler": "kendra",
 		"*athena.Handler": "athena", "*cognito.Handler": "cognito-idp", "*cognito.WellKnown": "cognito-idp", "*configservice.Handler": "config",
 		"*wafv2.Handler": "wafv2", "*ecs.Handler": "ecs", "*ecr.Handler": "ecr", "*route53resolver.Handler": "route53resolver",
-		"*ecr.DataPlane":       "ecr",
+		"*ecr.DataPlane": "ecr", "*opensearch.DataPlane": "es",
 		"*eventbridge.Handler": "events", "*cloudwatchlogs.Handler": "logs", "*secretsmanager.Handler": "secretsmanager",
 		"*keyspaces.Handler": "cassandra", "*keyspaces.CBORHandler": "cassandra", "*memorydb.Handler": "memorydb", "*networkfirewall.Handler": "network-firewall",
 		"*resourcegroupstaggingapi.Handler": "tag", "*transfer.Handler": "transfer", "*timestreamwrite.Handler": "timestream",
@@ -156,6 +156,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 func TestOpLevelRESTHandlersAreResolvers(t *testing.T) {
 	want := map[string]bool{
 		"*s3.Handler": true, "*lambda.Handler": true, "*route53.Handler": true, "*cloudfront.Handler": true,
+		"*opensearch.DataPlane": true,
 	}
 
 	srv, _ := fullServer(t)

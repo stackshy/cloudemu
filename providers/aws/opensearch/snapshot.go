@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/opensearch/driver"
+	"github.com/stackshy/cloudemu/v2/services/opensearch/searchengine"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -45,12 +48,23 @@ type domainSnapshot struct {
 	Config   driver.DomainConfig          `json:"config"`
 	Tags     map[string]string            `json:"tags,omitempty"`
 	DataSrcs map[string]driver.DataSource `json:"dataSrcs,omitempty"`
+	ReadyAt  time.Time                    `json:"readyAt,omitzero"`
+	DeleteAt time.Time                    `json:"deleteAt,omitzero"`
+	// Cluster is the domain's indexes and documents. Snapshots written before
+	// the data plane existed do not have it and restore an empty cluster.
+	Cluster json.RawMessage `json:"cluster,omitempty"`
 }
 
-// Snapshot captures the mock's entire state as JSON. includeAssets is unused. OpenSearch is
-// control-plane only and holds no bulk object bodies.
+// Snapshot captures the mock's entire state as JSON, the documents of every
+// domain included. includeAssets is unused: documents are the service's state,
+// not bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := opensearchSnapshot{Domains: m.snapshotDomains()}
+	domains, err := m.snapshotDomains()
+	if err != nil {
+		return nil, err
+	}
+
+	snap := opensearchSnapshot{Domains: domains}
 	if err := m.snapshotStores(&snap); err != nil {
 		return nil, err
 	}
@@ -62,22 +76,28 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	return json.Marshal(snap)
 }
 
-func (m *Mock) snapshotDomains() map[string]*domainSnapshot {
+func (m *Mock) snapshotDomains() (map[string]*domainSnapshot, error) {
 	if m.domains.Len() == 0 {
-		return nil
+		return nil, nil
 	}
 
 	out := make(map[string]*domainSnapshot, m.domains.Len())
 
 	for name, dd := range m.domains.All() {
+		cluster, err := dd.cluster.Snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("opensearch: snapshot domain %s: %w", name, err)
+		}
+
 		dd.mu.RLock()
 		out[name] = &domainSnapshot{
-			Status: dd.status, Config: dd.config, Tags: dd.tags, DataSrcs: dd.dataSrcs,
+			Status: snapshotStatus(dd.status), Config: snapshotConfig(dd.config), Tags: copyTags(dd.tags),
+			DataSrcs: maps.Clone(dd.dataSrcs), ReadyAt: dd.readyAt, DeleteAt: dd.deleteAt, Cluster: cluster,
 		}
 		dd.mu.RUnlock()
 	}
 
-	return out
+	return out, nil
 }
 
 func (m *Mock) snapshotStores(snap *opensearchSnapshot) error {
@@ -118,7 +138,9 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("opensearch: parse snapshot: %w", err)
 	}
 
-	m.restoreDomains(snap.Domains)
+	if err := m.restoreDomains(snap.Domains); err != nil {
+		return err
+	}
 
 	if err := m.restoreStores(&snap); err != nil {
 		return err
@@ -133,15 +155,26 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	return nil
 }
 
-func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) {
+func (m *Mock) restoreDomains(domains map[string]*domainSnapshot) error {
 	for name, ds := range domains {
-		dd := &domainData{status: ds.Status, config: ds.Config, tags: ds.Tags, dataSrcs: ds.DataSrcs}
+		dd := &domainData{
+			status: ds.Status, config: ds.Config, tags: ds.Tags, dataSrcs: ds.DataSrcs,
+			readyAt: ds.ReadyAt, deleteAt: ds.DeleteAt, cluster: searchengine.New(m.opts.Clock),
+		}
 		if dd.dataSrcs == nil {
 			dd.dataSrcs = map[string]driver.DataSource{}
 		}
 
+		if len(ds.Cluster) > 0 {
+			if err := dd.cluster.Restore(ds.Cluster); err != nil {
+				return fmt.Errorf("opensearch: restore domain %s: %w", name, err)
+			}
+		}
+
 		m.domains.Set(name, dd)
 	}
+
+	return nil
 }
 
 func (m *Mock) restoreStores(snap *opensearchSnapshot) error {

@@ -10,6 +10,9 @@ const (
 	ExLimitExceeded          = "LimitExceededException"
 	ExInternal               = "InternalException"
 	ExInvalidPaginationToken = "InvalidPaginationTokenException"
+	// ExDependencyFailure is what the index operations return when the domain's
+	// cluster cannot serve them.
+	ExDependencyFailure = "DependencyFailureException"
 )
 
 // APIError tags a canonical cloudemu error with the OpenSearch exception name

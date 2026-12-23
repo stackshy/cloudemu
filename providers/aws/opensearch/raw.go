@@ -21,3 +21,8 @@ func rawInt(n int) json.RawMessage {
 func rawFloat(f float64) json.RawMessage {
 	return json.RawMessage(strconv.FormatFloat(f, 'f', -1, 64))
 }
+
+// rawCount wraps a count the health API reports as a JSON string.
+func rawCount(n int) json.RawMessage {
+	return rawString(strconv.Itoa(n))
+}
