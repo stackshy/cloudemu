@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -213,7 +214,7 @@ func (h *Handler) setForwardingRuleLabels(w http.ResponseWriter, r *http.Request
 
 			decodeJSONTag(lb.Tags, frLabelsTag, &cur)
 
-			if req.LabelFingerprint != "" && req.LabelFingerprint != labelFingerprint(cur) {
+			if req.LabelFingerprint != "" && !providerlb.SameFingerprint(req.LabelFingerprint, labelFingerprint(cur)) {
 				return false, errStaleFingerprint
 			}
 
@@ -241,7 +242,7 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 	h.mutateForwardingRule(w, r, rp, "patch",
 		"Fingerprint either invalid or resource has changed",
 		func(lb *lbdriver.LBInfo) (bool, error) {
-			if req.Fingerprint != "" && req.Fingerprint != generationFingerprint(lb.Name, lb.Tags, frGenerationTag) {
+			if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(lb.Name, lb.Tags, frGenerationTag)) {
 				return false, errStaleFingerprint
 			}
 
@@ -260,6 +261,36 @@ func (h *Handler) patchForwardingRule(w http.ResponseWriter, r *http.Request, rp
 			}
 
 			return changed, nil
+		})
+}
+
+// setForwardingRuleTarget serves forwardingRules.setTarget.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) setForwardingRuleTarget(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	var req struct {
+		Target string `json:"target"`
+	}
+
+	if !gcprest.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.Target == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required", "Required field 'target' not specified")
+		return
+	}
+
+	if targetCollectionFor(req.Target) != "" {
+		if err := h.validateForwardingRuleTarget(r.Context(), rp, &forwardingRuleRequest{Target: req.Target}); err != nil {
+			gcprest.WriteCErr(w, err)
+			return
+		}
+	}
+
+	h.mutateForwardingRule(w, r, rp, actionSetTarget, "Fingerprint either invalid or resource has changed",
+		func(lb *lbdriver.LBInfo) (bool, error) {
+			return setTagIfChanged(lb.Tags, frTargetTag, req.Target), nil
 		})
 }
 
