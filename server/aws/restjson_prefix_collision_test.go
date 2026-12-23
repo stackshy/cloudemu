@@ -68,7 +68,11 @@ var restJSONTopLevelPrefixes = map[string][]string{
 	"resourceexplorer2": {
 		"CreateView", "DeleteView", "ListViews", "GetView", "Search", "ListResources",
 		"ListIndexes", "GetIndex", "CreateIndex", "GetDefaultView", "AssociateDefaultView",
-		"DisassociateDefaultView", "UpdateView", "DeleteIndex", "tags",
+		"DisassociateDefaultView", "UpdateView", "DeleteIndex", "UpdateIndexType", "BatchGetView",
+		"ListIndexesForMembers", "ListSupportedResourceTypes", "GetAccountLevelServiceConfiguration",
+		"ListManagedViews", "GetManagedView", "ListServiceIndexes", "GetServiceIndex",
+		"ListServiceViews", "GetServiceView", "ListStreamingAccessForServices",
+		"CreateResourceExplorerSetup", "GetResourceExplorerSetup", "DeleteResourceExplorerSetup", "tags",
 	},
 }
 
