@@ -31,16 +31,61 @@ func TestMatches(t *testing.T) {
 		{http.MethodPost, "/tags/arn:aws:aps:us-east-1:1:workspace%2Fws-abc", true},
 		{http.MethodGet, "/tags/arn:aws:airflow:us-east-1:1:environment%2Fe", false}, // sibling MWAA ARN
 		{http.MethodGet, "/tags/arn:aws:appflow:us-east-1:1:flow%2Ff", false},        // sibling AppFlow ARN
-		{http.MethodGet, "/workspaces/ws-abc/alertmanager", false},                   // incomplete alertmanager shape
-		{http.MethodGet, "/workspaces/ws-abc/unknown", false},                        // unknown sub-resource
-		{http.MethodGet, "/workspaces/ws-abc/rulegroupsnamespaces/r1/extra", false},  // too deep
-		{http.MethodGet, "/some-bucket", false},                                      // arbitrary bucket op
+		{http.MethodPost, "/workspaces/ws-abc/logging/query", true},
+		{http.MethodPut, "/workspaces/ws-abc/policy", true},
+		{http.MethodPatch, "/workspaces/ws-abc/configuration", true},
+		{http.MethodPost, "/workspaces/ws-abc/anomalydetectors", true},
+		{http.MethodPut, "/workspaces/ws-abc/anomalydetectors/ad-1", true},
+		{http.MethodPost, "/scrapers", true},
+		{http.MethodGet, "/scrapers/s-1", true},
+		{http.MethodPut, "/scrapers/s-1/logging-configuration", true},
+		{http.MethodGet, "/scraperconfiguration", true},
+		{http.MethodGet, "/scrapers/s-1/other", false},
+		{http.MethodGet, "/scraperconfiguration/x", false},
+		{http.MethodGet, "/workspaces/ws-abc/logging/other", false},
+		{http.MethodGet, "/workspaces/ws-abc/alertmanager", false},                  // incomplete alertmanager shape
+		{http.MethodGet, "/workspaces/ws-abc/unknown", false},                       // unknown sub-resource
+		{http.MethodGet, "/workspaces/ws-abc/rulegroupsnamespaces/r1/extra", false}, // too deep
+		{http.MethodGet, "/some-bucket", false},                                     // arbitrary bucket op
 	}
 
 	for _, tc := range cases {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if got := h.Matches(r); got != tc.want {
 			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+// TestMatchesBySignature covers the paths that belong to APS only when the
+// request is signed for it, or not signed for another service.
+func TestMatchesBySignature(t *testing.T) {
+	h := aps.New(nil)
+
+	for _, tc := range []struct {
+		path    string
+		service string
+		want    bool
+	}{
+		{"/tags/not-an-arn", "aps", true},
+		{"/tags/not-an-arn", "eks", false},
+		{"/tags/not-an-arn", "", false},
+		{"/scrapers", "aps", true},
+		{"/scrapers", "s3", false},
+		{"/scrapers/s-1", "s3", false},
+		{"/scraperconfiguration", "s3", false},
+		{"/workspaces/ws-1/configuration", "aps", true},
+		{"/workspaces/ws-1/configuration", "grafana", false},
+	} {
+		r := httptest.NewRequest(http.MethodGet, tc.path, nil)
+		if tc.service != "" {
+			r.Header.Set("X-Amz-Date", "20260101T000000Z")
+			r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=test/20260101/us-east-1/"+tc.service+
+				"/aws4_request, SignedHeaders=host, Signature=x")
+		}
+
+		if got := h.Matches(r); got != tc.want {
+			t.Errorf("Matches(%s signed for %q) = %v, want %v", tc.path, tc.service, got, tc.want)
 		}
 	}
 }

@@ -2,6 +2,9 @@ package aps
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
@@ -17,6 +20,37 @@ func epochOrNil(t time.Time) *float64 {
 	secs := float64(t.Unix())
 
 	return &secs
+}
+
+// Paging query parameters.
+const (
+	queryNextToken  = "nextToken"
+	queryMaxResults = "maxResults"
+)
+
+// maxPageSize is the largest maxResults of every APS list operation.
+const maxPageSize = 1000
+
+// pageParam reads the paging query parameters, writing a ValidationException if
+// maxResults is out of range.
+func pageParam(w http.ResponseWriter, q url.Values) (driver.Page, bool) {
+	page := driver.Page{NextToken: q.Get(queryNextToken)}
+
+	v := q.Get(queryMaxResults)
+	if v == "" {
+		return page, true
+	}
+
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil || n < 1 || n > maxPageSize {
+		writeValidation(w, http.StatusBadRequest, reasonFieldValidation, "maxResults must be between 1 and 1000")
+
+		return page, false
+	}
+
+	page.MaxResults = int32(n)
+
+	return page, true
 }
 
 // statusBlock renders a {statusCode: ...} status object.

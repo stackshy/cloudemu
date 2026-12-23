@@ -182,7 +182,7 @@ func TestAlertManagerDefinitionLifecycle(t *testing.T) {
 	ctx := context.Background()
 	ws := createWorkspace(t, m, "prod")
 
-	const data = "YWxlcnRtYW5hZ2VyX2NvbmZpZzoK"
+	const data = "YWxlcnRtYW5hZ2VyX2NvbmZpZzogfAogIHJvdXRlOgogICAgcmVjZWl2ZXI6IGRlZmF1bHQKICByZWNlaXZlcnM6CiAgICAtIG5hbWU6IGRlZmF1bHQK"
 
 	def, err := m.CreateAlertManagerDefinition(ctx, ws.WorkspaceID, data)
 	requireNoError(t, err)
@@ -195,7 +195,7 @@ func TestAlertManagerDefinitionLifecycle(t *testing.T) {
 	_, err = m.CreateAlertManagerDefinition(ctx, ws.WorkspaceID, data)
 	assertException(t, err, driver.ExConflict)
 
-	const data2 = "YWxlcnRtYW5hZ2VyX2NvbmZpZzogdXBkYXRlZAo="
+	const data2 = "YWxlcnRtYW5hZ2VyX2NvbmZpZzogfAogIHJvdXRlOgogICAgcmVjZWl2ZXI6IGRlZmF1bHQKICByZWNlaXZlcnM6CiAgICAtIG5hbWU6IGRlZmF1bHQKdGVtcGxhdGVfZmlsZXM6IHt9Cg=="
 
 	put, err := m.PutAlertManagerDefinition(ctx, ws.WorkspaceID, data2)
 	requireNoError(t, err)
@@ -279,7 +279,7 @@ func TestRuleGroupsNamespaceTagsByARN(t *testing.T) {
 	ws := createWorkspace(t, m, "prod")
 
 	ns, err := m.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
-		WorkspaceID: ws.WorkspaceID, Name: "rules", Data: "Zm9vCg==",
+		WorkspaceID: ws.WorkspaceID, Name: "rules", Data: "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==",
 		Tags: map[string]string{"k": "v"},
 	})
 	requireNoError(t, err)
@@ -299,11 +299,11 @@ func TestChildOpsOnMissingWorkspace(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := m.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
-		WorkspaceID: "ws-missing", Name: "rules", Data: "Zm9vCg==",
+		WorkspaceID: "ws-missing", Name: "rules", Data: "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==",
 	})
 	assertException(t, err, driver.ExResourceNotFound)
 
-	_, err = m.CreateAlertManagerDefinition(ctx, "ws-missing", "Zm9vCg==")
+	_, err = m.CreateAlertManagerDefinition(ctx, "ws-missing", "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==")
 	assertException(t, err, driver.ExResourceNotFound)
 
 	_, err = m.CreateLoggingConfiguration(ctx, "ws-missing", "arn:aws:logs:::")

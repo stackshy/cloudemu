@@ -198,7 +198,7 @@ func TestSDKAlertManagerDefinition(t *testing.T) {
 	}
 
 	id := aws.ToString(ws.WorkspaceId)
-	def := []byte("alertmanager_config: |\n  route:\n    receiver: default\n")
+	def := []byte("alertmanager_config: |\n  route:\n    receiver: default\n  receivers:\n    - name: default\n")
 
 	if _, err := c.CreateAlertManagerDefinition(ctx, &awsamp.CreateAlertManagerDefinitionInput{
 		WorkspaceId: aws.String(id), Data: def,

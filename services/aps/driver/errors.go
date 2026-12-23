@@ -18,6 +18,19 @@ const (
 type APIError struct {
 	Exception string
 	Err       error
+
+	// ResourceID and ResourceType identify the affected resource on
+	// ResourceNotFound, Conflict and ServiceQuotaExceeded exceptions.
+	ResourceID   string
+	ResourceType string
+
+	// Field names the offending input member of a ValidationException, if one
+	// is to blame.
+	Field string
+
+	// QuotaCode is the Service Quotas code (L-...) of the exceeded quota. It is
+	// empty for a quota AWS publishes no code for.
+	QuotaCode string
 }
 
 func (e *APIError) Error() string { return e.Err.Error() }

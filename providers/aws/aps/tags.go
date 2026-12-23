@@ -2,59 +2,56 @@ package aps
 
 import (
 	"context"
-	"strings"
+	"maps"
+	"regexp"
 
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
-// arnResource holds the parsed pieces of an APS resource ARN.
+// arnPattern matches the ARN of a taggable APS resource: a workspace or scraper
+// (one id), or a rule-groups namespace or anomaly detector (workspace id and
+// name).
+var arnPattern = regexp.MustCompile(
+	`^arn:aws[-a-z]*:aps:[-a-z0-9]+:[0-9]*:(?:(workspace|scraper)/([^/]+)|(rulegroupsnamespace|anomalydetector)/([^/]+)/(.+))$`)
+
+// arnResource holds the parsed pieces of an APS resource ARN. parent is the
+// workspace id of a child resource.
 type arnResource struct {
-	kind        string
-	workspaceID string
-	name        string
+	kind   string
+	parent string
+	id     string
 }
 
-// parseARN extracts the resource kind and identifiers from an APS resource ARN
-// of the form arn:aws:aps:{region}:{acct}:workspace/{id} or
-// arn:aws:aps:{region}:{acct}:rulegroupsnamespace/{id}/{name}.
+// parseARN extracts the resource kind and identifiers from an APS resource ARN.
 func parseARN(arn string) (arnResource, error) {
-	if !strings.Contains(arn, arnMarker) {
-		return arnResource{}, validation("invalid resource ARN: %q", arn)
+	parts := arnPattern.FindStringSubmatch(arn)
+	if parts == nil {
+		return arnResource{}, validation("resourceArn", "invalid resource ARN: %q", arn)
 	}
 
-	parts := strings.SplitN(arn, ":", arnFieldCount)
-	if len(parts) < arnFieldCount {
-		return arnResource{}, validation("invalid resource ARN: %q", arn)
+	kind, id, childKind, parent, name := parts[1], parts[2], parts[3], parts[4], parts[5]
+	if kind != "" {
+		return arnResource{kind: kind, id: id}, nil
 	}
 
-	segs := strings.Split(parts[arnFieldCount-1], "/")
-
-	switch {
-	case segs[0] == kindWorkspace && len(segs) == workspaceSegs:
-		return arnResource{kind: kindWorkspace, workspaceID: segs[1]}, nil
-	case segs[0] == kindRuleGroupsNamespace && len(segs) == rgNamespaceSegs:
-		return arnResource{kind: kindRuleGroupsNamespace, workspaceID: segs[1], name: segs[2]}, nil
-	default:
-		return arnResource{}, validation("invalid resource ARN: %q", arn)
-	}
+	return arnResource{kind: childKind, parent: parent, id: name}, nil
 }
 
-// TagResource adds or overwrites tags on a workspace or rule-groups namespace.
+// TagResource adds or overwrites tags on a workspace, rule-groups namespace,
+// anomaly detector or scraper.
 func (m *Mock) TagResource(_ context.Context, resourceArn string, tags map[string]string) error {
 	return m.mutateTags(resourceArn, func(t map[string]string) map[string]string {
 		if t == nil {
 			t = map[string]string{}
 		}
 
-		for k, v := range tags {
-			t[k] = v
-		}
+		maps.Copy(t, tags)
 
 		return t
 	})
 }
 
-// UntagResource removes tags by key from a workspace or rule-groups namespace.
+// UntagResource removes tags by key from a tagged resource.
 func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []string) error {
 	return m.mutateTags(resourceArn, func(t map[string]string) map[string]string {
 		for _, k := range tagKeys {
@@ -65,66 +62,93 @@ func (m *Mock) UntagResource(_ context.Context, resourceArn string, tagKeys []st
 	})
 }
 
-// ListTagsForResource returns a copy of a workspace's or rule-groups namespace's
-// tags.
+// ListTagsForResource returns a copy of a resource's tags.
 func (m *Mock) ListTagsForResource(_ context.Context, resourceArn string) (map[string]string, error) {
 	res, err := parseARN(resourceArn)
 	if err != nil {
 		return nil, err
 	}
 
-	w, ok := m.workspaces.Get(res.workspaceID)
-	if !ok {
-		return nil, notFound("workspace %s not found", res.workspaceID)
+	if res.kind == kindScraper {
+		s, scraperErr := m.getScraper(res.id)
+
+		return maps.Clone(s.Tags), scraperErr
 	}
 
+	workspaceID := res.parent
 	if res.kind == kindWorkspace {
-		return copyTags(w.Tags), nil
+		workspaceID = res.id
 	}
 
-	ns, ok := w.RuleGroups[res.name]
-	if !ok {
-		return nil, notFound("rule groups namespace %s not found in workspace %s", res.name, res.workspaceID)
+	w, err := m.getWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
 
-	return copyTags(ns.Tags), nil
+	switch res.kind {
+	case kindRuleGroupsNamespace:
+		ns, ok := w.RuleGroups[res.id]
+		if !ok {
+			return nil, namespaceNotFound(res.parent, res.id)
+		}
+
+		return maps.Clone(ns.Tags), nil
+	case kindAnomalyDetector:
+		d, ok := w.AnomalyDetectors[res.id]
+		if !ok {
+			return nil, detectorNotFound(res.parent, res.id)
+		}
+
+		return maps.Clone(d.Tags), nil
+	default:
+		return maps.Clone(w.Tags), nil
+	}
 }
 
 // mutateTags applies mutate to the tags of the resource named by resourceArn.
+// mutate owns the map it is given.
 func (m *Mock) mutateTags(resourceArn string, mutate func(map[string]string) map[string]string) error {
 	res, err := parseARN(resourceArn)
 	if err != nil {
 		return err
 	}
 
-	var missingNamespace bool
+	switch res.kind {
+	case kindScraper:
+		return m.updateScraper(res.id, func(s *driver.Scraper) error {
+			s.Tags = mutate(s.Tags)
 
-	ok := m.workspaces.Update(res.workspaceID, func(w driver.Workspace) driver.Workspace {
-		if res.kind == kindWorkspace {
+			return nil
+		})
+	case kindRuleGroupsNamespace:
+		return m.updateWorkspace(res.parent, func(w *driver.Workspace) error {
+			ns, ok := w.RuleGroups[res.id]
+			if !ok {
+				return namespaceNotFound(res.parent, res.id)
+			}
+
+			ns.Tags = mutate(ns.Tags)
+			w.RuleGroups[res.id] = ns
+
+			return nil
+		})
+	case kindAnomalyDetector:
+		return m.updateWorkspace(res.parent, func(w *driver.Workspace) error {
+			d, ok := w.AnomalyDetectors[res.id]
+			if !ok {
+				return detectorNotFound(res.parent, res.id)
+			}
+
+			d.Tags = mutate(d.Tags)
+			w.AnomalyDetectors[res.id] = d
+
+			return nil
+		})
+	default:
+		return m.updateWorkspace(res.id, func(w *driver.Workspace) error {
 			w.Tags = mutate(w.Tags)
 
-			return w
-		}
-
-		ns, exists := w.RuleGroups[res.name]
-		if !exists {
-			missingNamespace = true
-
-			return w
-		}
-
-		ns.Tags = mutate(ns.Tags)
-		w.RuleGroups[res.name] = ns
-
-		return w
-	})
-	if !ok {
-		return notFound("workspace %s not found", res.workspaceID)
+			return nil
+		})
 	}
-
-	if missingNamespace {
-		return notFound("rule groups namespace %s not found in workspace %s", res.name, res.workspaceID)
-	}
-
-	return nil
 }
