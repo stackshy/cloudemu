@@ -1,11 +1,13 @@
 package searchengine
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
 	"time"
+	"unicode/utf8"
 )
 
 // clusterSnapshot is the serialized state of a Cluster. The compiled schemas
@@ -32,7 +34,10 @@ type docSnapshot struct {
 	ID      string          `json:"id"`
 	Version int64           `json:"version"`
 	Seq     int64           `json:"seq"`
-	Source  json.RawMessage `json:"source"`
+	Source  json.RawMessage `json:"source,omitempty"`
+	// SourceText holds the source instead of Source when encoding it as raw
+	// JSON would rewrite its bytes: json.Marshal escapes "<", ">" and "&".
+	SourceText string `json:"sourceText,omitempty"`
 	// Fields names the indexed fields of a document older than the last mapping
 	// change, which may hold values the present mapping would index.
 	Fields []string `json:"fields,omitempty"`
@@ -67,7 +72,8 @@ func (x *index) snapshot() *indexSnapshot {
 
 	for _, id := range slices.Sorted(maps.Keys(x.docs)) {
 		d := x.docs[id]
-		ds := docSnapshot{ID: id, Version: d.version, Seq: d.seq, Source: d.source}
+		ds := docSnapshot{ID: id, Version: d.version, Seq: d.seq}
+		ds.setSource(d.source)
 
 		if d.seq < x.remapSeq {
 			ds.Fields = slices.Sorted(maps.Keys(d.data))
@@ -81,6 +87,24 @@ func (x *index) snapshot() *indexSnapshot {
 	}
 
 	return s
+}
+
+func (ds *docSnapshot) setSource(source json.RawMessage) {
+	const escaped = "<>&\u2028\u2029"
+
+	if bytes.ContainsAny(source, escaped) && utf8.Valid(source) {
+		ds.SourceText = string(source)
+	} else {
+		ds.Source = source
+	}
+}
+
+func (ds *docSnapshot) source() json.RawMessage {
+	if ds.SourceText != "" {
+		return json.RawMessage(ds.SourceText)
+	}
+
+	return ds.Source
 }
 
 // Restore replaces the cluster's state with a snapshot.
@@ -145,7 +169,9 @@ func (s *indexSnapshot) restore() (*index, error) {
 	}
 
 	for _, d := range s.Docs {
-		src, err := parseSource(d.Source)
+		source := d.source()
+
+		src, err := parseSource(source)
 		if err != nil {
 			return nil, err
 		}
@@ -159,7 +185,7 @@ func (s *indexSnapshot) restore() (*index, error) {
 			maps.DeleteFunc(data, func(name string, _ *fieldData) bool { return !slices.Contains(d.Fields, name) })
 		}
 
-		x.docs[d.ID] = &document{id: d.ID, source: compactSource(d.Source), version: d.Version, seq: d.Seq, data: data}
+		x.docs[d.ID] = &document{id: d.ID, source: compactSource(source), version: d.Version, seq: d.Seq, data: data}
 	}
 
 	for id, t := range s.Deleted {

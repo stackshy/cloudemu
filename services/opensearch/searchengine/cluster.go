@@ -15,6 +15,7 @@
 package searchengine
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
@@ -205,6 +206,21 @@ func (c *Cluster) Info() map[string]any {
 		"name": strings.ReplaceAll(c.profile.ClusterName, ":", "-") + "-0", "cluster_name": c.profile.ClusterName,
 		"cluster_uuid": c.uuid, keyVersion: version, "tagline": tagline,
 	}
+}
+
+// encodeJSON is json.Marshal without the escaping of "<", ">" and "&", which
+// OpenSearch does not do.
+func encodeJSON(v any) ([]byte, error) {
+	var buf bytes.Buffer
+
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+
+	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
 }
 
 // decode parses one JSON value, keeping numbers exact.

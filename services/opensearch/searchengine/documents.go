@@ -430,7 +430,7 @@ func (c *Cluster) insertUpdate(x *index, id string, u *updateRequest, o WriteOpt
 }
 
 func (c *Cluster) storeObject(name, id string, doc map[string]any) (*WriteResult, error) {
-	source, err := json.Marshal(doc)
+	source, err := encodeJSON(doc)
 	if err != nil {
 		return nil, mapperParsing("failed to serialize the document: %s", err)
 	}

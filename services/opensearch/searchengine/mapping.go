@@ -587,7 +587,7 @@ func cloneValue(v any) any {
 }
 
 func compactJSON(v any) string {
-	b, err := json.Marshal(v)
+	b, err := encodeJSON(v)
 	if err != nil {
 		return fmt.Sprint(v)
 	}

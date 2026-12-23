@@ -502,7 +502,7 @@ func (f SourceFilter) Apply(source json.RawMessage) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(FilterPaths(obj, f.Includes, f.Excludes))
+	return encodeJSON(FilterPaths(obj, f.Includes, f.Excludes))
 }
 
 // FilterPaths keeps the members of a JSON object whose dotted path matches an
