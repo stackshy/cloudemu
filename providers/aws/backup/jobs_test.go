@@ -513,6 +513,26 @@ func TestLockedVaultStillExpiresRecoveryPoints(t *testing.T) {
 	}
 }
 
+// TestResourceARNWithoutID checks the ARN of every resource type that names
+// its resource after a prefix.
+func TestResourceARNWithoutID(t *testing.T) {
+	e := newEnv(t)
+
+	for _, r := range []string{
+		"dynamodb:us-east-1:123456789012:table/", "ec2:us-east-1:123456789012:volume/", "ec2:us-east-1:123456789012:instance/",
+		"elasticfilesystem:us-east-1:123456789012:file-system/", "rds:us-east-1:123456789012:db:", "rds:us-east-1:123456789012:cluster:",
+		"s3:::", "fsx:us-east-1:123456789012:", "cloudformation:us-east-1:123456789012:stack/", "dsql:us-east-1:123456789012:cluster/",
+		"eks:us-east-1:123456789012:cluster/", "redshift:us-east-1:123456789012:cluster:", "redshift-serverless:us-east-1:123456789012:",
+		"ssm-sap:us-east-1:123456789012:", "storagegateway:us-east-1:123456789012:gateway/", "timestream:us-east-1:123456789012:database/",
+		"backup-gateway:us-east-1:123456789012:vm/",
+	} {
+		_, err := e.StartBackupJob(context.Background(), &driver.StartBackupJobInput{
+			BackupVaultName: "vault", ResourceArn: "arn:aws:" + r, IamRoleArn: testRole,
+		})
+		requireException(t, err, driver.ExInvalidParameter)
+	}
+}
+
 func TestDeleteRecoveryPointKeepsItWhenSnapshotIsInUse(t *testing.T) {
 	e := newEnv(t)
 	ctx := context.Background()

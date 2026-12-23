@@ -356,6 +356,33 @@ func TestEFSBackupAndRestore(t *testing.T) {
 	wantCode(t, err, "ResourceNotFoundException")
 }
 
+// TestEFSARNWithoutID sends ARNs whose last segment is empty, with and without a
+// file system that could be picked by mistake.
+func TestEFSARNWithoutID(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+
+	start := func(arn string) error {
+		_, err := s.backup.StartBackupJob(ctx, &backupapi.StartBackupJobInput{
+			BackupVaultName: aws.String("vault"), ResourceArn: &arn, IamRoleArn: aws.String(testRole),
+		})
+
+		return err
+	}
+
+	const prefix = "arn:aws:elasticfilesystem:us-east-1:123456789012:file-system/"
+
+	wantCode(t, start(prefix), "InvalidParameterValueException")
+	wantCode(t, start(prefix+"fs-1/"), "ResourceNotFoundException")
+
+	fs := must[*efs.CreateFileSystemOutput](t)(s.efs.CreateFileSystem(ctx, &efs.CreateFileSystemInput{CreationToken: aws.String("t")}))
+
+	wantCode(t, start(prefix), "InvalidParameterValueException")
+	wantCode(t, start(prefix+"fs-1/"), "ResourceNotFoundException")
+	wantCode(t, start(aws.ToString(fs.FileSystemArn)+"/"), "ResourceNotFoundException")
+}
+
 func TestCrossRegionCopy(t *testing.T) {
 	provider := cloudemu.NewAWS()
 	east := serve(t, provider)

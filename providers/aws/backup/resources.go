@@ -151,10 +151,11 @@ func parseARN(arn string) (parsedARN, bool) {
 	return parsedARN{service: p[2], region: p[3], account: p[4], resource: p[5]}, true
 }
 
-// resourceTypeOf derives the AWS Backup resource type from a resource ARN.
+// resourceTypeOf derives the AWS Backup resource type from a resource ARN. It
+// returns "" for an unsupported type and for an ARN that names no resource.
 func resourceTypeOf(a parsedARN) string {
 	for _, t := range arnTypes() {
-		if a.service == t.service && strings.HasPrefix(a.resource, t.prefix) {
+		if a.service == t.service && strings.HasPrefix(a.resource, t.prefix) && a.resource != t.prefix {
 			return t.resourceType
 		}
 	}

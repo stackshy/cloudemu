@@ -53,7 +53,7 @@ func (m *Mock) validateBackupJob(in *driver.StartBackupJobInput) (string, error)
 
 	resourceType := resourceTypeOf(arn)
 	if resourceType == "" {
-		return "", invalidParam("Unsupported resource type: %s", in.ResourceArn)
+		return "", invalidParam("Invalid or unsupported resource ARN: %s", in.ResourceArn)
 	}
 
 	// Some ARNs, such as an S3 bucket's, name no Region or account.

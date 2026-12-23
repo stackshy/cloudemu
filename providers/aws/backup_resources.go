@@ -82,6 +82,20 @@ func afterMarker(s, marker string) string {
 	return rest
 }
 
+// only returns the resource found by its id. The list is empty when the resource
+// was deleted while it was being looked up.
+func only[T any](found []T, err error) (*T, error) {
+	if err != nil {
+		return nil, err
+	}
+
+	if len(found) == 0 {
+		return nil, cerrors.New(cerrors.NotFound, "resource not found")
+	}
+
+	return &found[0], nil
+}
+
 func wrongRegionBackend() error {
 	return cerrors.New(cerrors.Internal, "the destination Region has no matching backup backend")
 }
@@ -213,12 +227,10 @@ func (b volumeBackup) arn(kind, id string) string {
 }
 
 func (b volumeBackup) Describe(ctx context.Context, resourceArn string) (*backup.Resource, error) {
-	found, err := b.ec2.DescribeVolumes(ctx, []string{afterMarker(resourceArn, ":volume/")})
+	v, err := only(b.ec2.DescribeVolumes(ctx, []string{afterMarker(resourceArn, ":volume/")}))
 	if err != nil {
 		return nil, err
 	}
-
-	v := &found[0]
 
 	return &backup.Resource{
 		Name: v.Tags["Name"], SizeBytes: int64(v.Size) * bytesPerGiB, Encrypted: v.Encrypted, KmsKeyArn: v.KmsKeyID, Tags: v.Tags,
@@ -253,12 +265,12 @@ func (b volumeBackup) CopyTo(
 		return "", wrongRegionBackend()
 	}
 
-	found, err := b.ec2.DescribeSnapshots(ctx, []string{lastSegment(snapshotArn, "/")})
+	snap, err := only(b.ec2.DescribeSnapshots(ctx, []string{lastSegment(snapshotArn, "/")}))
 	if err != nil {
 		return "", err
 	}
 
-	return to.arn("snapshot", to.ec2.ImportSnapshot(ctx, &found[0], snapshotDescription(jobID), tags).ID), nil
+	return to.arn("snapshot", to.ec2.ImportSnapshot(ctx, snap, snapshotDescription(jobID), tags).ID), nil
 }
 
 func (b volumeBackup) Restore(ctx context.Context, req *backup.RestoreRequest) (string, error) {
@@ -418,7 +430,7 @@ func (b instanceBackup) Restore(ctx context.Context, req *backup.RestoreRequest)
 func (b instanceBackup) Discard(ctx context.Context, snapshotArn string) error {
 	id := lastSegment(snapshotArn, "/")
 
-	images, err := b.ec2.DescribeImages(ctx, []string{id})
+	image, err := only(b.ec2.DescribeImages(ctx, []string{id}))
 	if err != nil {
 		return err
 	}
@@ -428,7 +440,7 @@ func (b instanceBackup) Discard(ctx context.Context, snapshotArn string) error {
 		return err
 	}
 
-	for _, d := range images[0].BlockDeviceMappings {
+	for _, d := range image.BlockDeviceMappings {
 		if err = b.ec2.DeleteSnapshot(ctx, d.SnapshotID); err != nil && !cerrors.IsNotFound(err) {
 			return err
 		}
@@ -441,13 +453,20 @@ func (b instanceBackup) Discard(ctx context.Context, snapshotArn string) error {
 // so a backup records their configuration and there is no snapshot.
 type fileSystemBackup struct{ m *efs.Mock }
 
+// find returns one file system. EFS lists every file system for an empty id.
+func (b fileSystemBackup) find(ctx context.Context, id string) (*efsdriver.FileSystem, error) {
+	if id == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "A file system id is required")
+	}
+
+	return only(b.m.DescribeFileSystems(ctx, id, ""))
+}
+
 func (b fileSystemBackup) Describe(ctx context.Context, resourceArn string) (*backup.Resource, error) {
-	found, err := b.m.DescribeFileSystems(ctx, lastSegment(resourceArn, "/"), "")
+	fs, err := b.find(ctx, afterMarker(resourceArn, ":file-system/"))
 	if err != nil {
 		return nil, err
 	}
-
-	fs := &found[0]
 
 	return &backup.Resource{
 		Name: fs.Name, SizeBytes: fs.SizeInBytes.Value, Encrypted: fs.Encrypted, KmsKeyArn: fs.KMSKeyID, Tags: fs.Tags,
@@ -504,12 +523,12 @@ func (b fileSystemBackup) Restore(ctx context.Context, req *backup.RestoreReques
 // existing returns the ARN of the file system a restore writes into. There are no
 // files to write.
 func (b fileSystemBackup) existing(ctx context.Context, id string) (string, error) {
-	found, err := b.m.DescribeFileSystems(ctx, id, "")
+	fs, err := b.find(ctx, id)
 	if err != nil {
 		return "", err
 	}
 
-	return found[0].ARN, nil
+	return fs.ARN, nil
 }
 
 func (fileSystemBackup) Discard(context.Context, string) error { return nil }
