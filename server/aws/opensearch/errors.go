@@ -35,12 +35,12 @@ func statusForException(exception string) int {
 	switch exception {
 	case driver.ExResourceNotFound:
 		return http.StatusNotFound
-	case driver.ExResourceAlreadyExists:
+	case driver.ExResourceAlreadyExists, driver.ExLimitExceeded:
 		return http.StatusConflict
+	case driver.ExDependencyFailure:
+		return http.StatusFailedDependency
 	case driver.ExValidation, driver.ExInvalidPaginationToken:
 		return http.StatusBadRequest
-	case driver.ExLimitExceeded:
-		return http.StatusTooManyRequests
 	default:
 		return http.StatusInternalServerError
 	}

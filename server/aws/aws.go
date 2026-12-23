@@ -686,6 +686,16 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 		}
 	}
 
+	// The OpenSearch data plane matches a domain endpoint Host
+	// (search-<name>-<id>.<region>.es.amazonaws.com) and /_opensearch/ paths, a
+	// root no S3 bucket name can have. It goes before the query-protocol handlers
+	// for the same reason as the data planes above.
+	if d.OpenSearch != nil {
+		if dp, ok := opensearchsrv.NewDataPlane(d.OpenSearch); ok {
+			srv.Register(dp)
+		}
+	}
+
 	// bedrock-agent-runtime shares the /agents, /knowledgebases, /flows and
 	// /tags roots with the bedrock-agent control plane (and /tags with EKS) but
 	// matches only its own path shapes and methods. It registers here, before
