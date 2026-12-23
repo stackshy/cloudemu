@@ -7,6 +7,7 @@
 package gcp
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -437,7 +438,8 @@ func New(d Drivers) *server.Server {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH.SetIAMStore(iamStore)
 		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
 
@@ -634,6 +636,15 @@ func New(d Drivers) *server.Server {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
+
+		if ms := d.Metastore; ms != nil {
+			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
+				_, err := ms.GetService(ctx, project, location, id)
+
+				return err == nil
+			})
+		}
+
 		srv.Register(crH)
 	}
 
@@ -1206,7 +1217,7 @@ func New(d Drivers) *server.Server {
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring, d.ProjectID))
+		srv.Register(monitoring.New(d.Monitoring))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
@@ -1239,22 +1250,26 @@ func New(d Drivers) *server.Server {
 	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
 	// trail reflects real API activity. This is the GCP analog of the AWS
 	// CloudTrail observer.
-	installAuditObserver(srv, d.CloudLogging, d.Clock)
+	installAuditObserver(srv, &d)
 
 	return srv
 }
 
-// installAuditObserver wires the Cloud Audit Log observer when Cloud Logging is
-// present. A nil sink leaves the server's request path unchanged; a nil clock
-// falls back to the real clock.
-func installAuditObserver(srv *server.Server, logs logdriver.Logging, clock config.Clock) {
-	if logs == nil {
+// installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging
+// is present. A nil sink leaves the server's request path unchanged; a nil
+// clock falls back to the real clock.
+func installAuditObserver(srv *server.Server, d *Drivers) {
+	logs, ok := d.CloudLogging.(logdriver.GCPLogging)
+	if !ok {
 		return
 	}
 
-	if clock == nil {
-		clock = config.RealClock{}
+	a := &auditor{logs: logs, defaultProject: d.ProjectID, clock: d.Clock}
+	if a.clock == nil {
+		a.clock = config.RealClock{}
 	}
 
-	srv.SetObserver(func(r *http.Request) { recordAuditLogEvent(logs, r, clock) })
+	a.buckets, _ = d.Storage.(bucketProjects)
+
+	srv.SetAround(a.serve)
 }

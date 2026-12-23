@@ -25,7 +25,7 @@ func TestCreateSinkWriterIdentity(t *testing.T) {
 			Destination: "storage.googleapis.com/b",
 		})
 		require.NoError(t, err)
-		assert.Equal(t, defaultSinkWriterIdentity, s.WriterIdentity)
+		assert.Equal(t, sharedWriterIdentity, s.WriterIdentity)
 	})
 
 	t.Run("caller-supplied identity preserved", func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestUpdateSinkPartialMask(t *testing.T) {
 	assert.Equal(t, "severity>=WARNING", updated.Filter, "filter updated")
 	assert.Equal(t, "storage.googleapis.com/keep", updated.Destination, "destination preserved")
 	assert.Equal(t, "keep me", updated.Description, "description preserved")
-	assert.Equal(t, defaultSinkWriterIdentity, updated.WriterIdentity, "writer identity preserved")
+	assert.Equal(t, sharedWriterIdentity, updated.WriterIdentity, "writer identity preserved")
 }
 
 // TestUpdateSinkWriterIdentityReplace guards that a non-empty WriterIdentity on

@@ -22,28 +22,29 @@
 //	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
 //	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
-// All state lives in the shared iamdriver.IAM:
+// All state lives in the IAM driver:
 //
-//   - Driver Users back ServiceAccounts (driver User.Name == SA email).
+//   - Driver Users back ServiceAccounts (driver User.Name == SA email, User.ID
+//     == uniqueId).
 //   - Driver Roles back custom Roles (the SA-style Permissions list is
 //     stashed in AssumeRolePolicyDoc as JSON).
 //   - Driver AccessKeys back SA Keys (AccessKey.UserName == SA email,
 //     AccessKeyID == key id, AccessKey secret == the PEM RSA private key).
 //
-// Resource-level IAM policy bindings (getIamPolicy / setIamPolicy on
-// projects, buckets, etc.) are out of scope, those live on individual
-// resources, not on iam.googleapis.com itself.
+// Disable, undelete and in-place update need the optional
+// iamdriver.GCPExtras, which providers/gcp/iam implements. The resource policy of a service account lives
+// in the shared google.iam.v1 policy store (see SetIAMStore).
 package iam
 
 import (
 	"net/http"
 	"strings"
 	"sync"
-	"time"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
@@ -58,66 +59,39 @@ const (
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
-//
-// Service-account resource policies, the enabled/disabled bit, per-key
-// disabled bit, policy etag versions and soft-deleted resources have no
-// place in the portable IAM driver, so they're tracked here keyed by SA
-// email / role id / key id. The driver hard-deletes, so undelete is served
-// from these local tombstones.
 type Handler struct {
-	iam    iamdriver.IAM
-	tokens *oauth.Store
-	clock  config.Clock
+	iam      iamdriver.IAM
+	tokens   *oauth.Store
+	policies gcpiam.Store
 
-	// replaceMu serializes the read-modify-write updates that replace a stored
-	// account or role (delete then create), so concurrent PATCHes neither 404
-	// in the gap nor lose a revision bump.
+	// replaceMu serializes the read-modify-write updates of an account or role,
+	// so concurrent PATCHes do not lose a change or a revision bump.
 	replaceMu sync.Mutex
-
-	mu            sync.RWMutex
-	saPolicy      map[string]*iamPolicy   // SA email -> resource policy
-	policyVersion map[string]int          // SA email -> monotonic policy etag version
-	disabled      map[string]bool         // SA email -> disabled
-	keyDisabled   map[string]bool         // key id -> disabled
-	deletedSA     map[string]*deletedSA   // SA email -> soft-deleted account
-	deletedRole   map[string]*deletedRole // role id -> soft-deleted role
-}
-
-// deletedSA is a tombstone captured at delete time so undelete can restore the
-// account with the same project, metadata and disabled bit.
-type deletedSA struct {
-	project     string
-	displayName string
-	description string
-	disabled    bool
-	deletedAt   time.Time
-}
-
-// deletedRole is a tombstone for a soft-deleted custom role.
-type deletedRole struct {
-	project   string
-	props     roleProps
-	deletedAt time.Time
 }
 
 // New returns an IAM handler backed by drv.
 func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{
-		iam:           drv,
-		clock:         config.RealClock{},
-		saPolicy:      make(map[string]*iamPolicy),
-		policyVersion: make(map[string]int),
-		disabled:      make(map[string]bool),
-		keyDisabled:   make(map[string]bool),
-		deletedSA:     make(map[string]*deletedSA),
-		deletedRole:   make(map[string]*deletedRole),
-	}
+	h := &Handler{iam: drv, policies: resourceiam.New()}
 
 	for _, opt := range opts {
 		opt(h)
 	}
 
 	return h
+}
+
+// SetIAMStore sets the store that keeps service account resource policies.
+func (h *Handler) SetIAMStore(s gcpiam.Store) { h.policies = s }
+
+// store returns the GCP part of the backend, writing a 501 when the driver
+// does not provide it.
+func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "the IAM driver does not support this method")
+	}
+
+	return s, ok
 }
 
 // Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]

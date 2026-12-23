@@ -267,6 +267,7 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	// ClusterIP is immutable after Create (kubernetes apiserver semantics).
 	// Carry the allocated IP forward regardless of what the client sends.
@@ -291,8 +292,14 @@ func (s *ClusterState) updateService(w http.ResponseWriter, r *http.Request, nam
 	}
 
 	svc := in
-	s.services[key] = &svc
-	s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
+	if finalizersDrained(&svc.ObjectMeta) {
+		delete(s.services, key)
+		s.serviceRemoved(&svc)
+		s.wServices.publish(EventDeleted, namespace, *svc.DeepCopy())
+	} else {
+		s.services[key] = &svc
+		s.wServices.publish(EventModified, namespace, *svc.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &svc)
 }
 

@@ -47,8 +47,9 @@ func TestSDKSinksLifecycle(t *testing.T) {
 		t.Fatalf("Sinks.List: %v", err)
 	}
 
-	if len(list.Sinks) != 1 || list.Sinks[0].Name != "my-sink" {
-		t.Fatalf("Sinks.List = %+v, want one my-sink", list.Sinks)
+	// Every project also has the _Default and _Required sinks.
+	if len(list.Sinks) != 3 || list.Sinks[2].Name != "my-sink" {
+		t.Fatalf("Sinks.List = %+v, want _Default, _Required, my-sink", list.Sinks)
 	}
 
 	updated, err := svc.Projects.Sinks.Update(sinkName, &logging.LogSink{
@@ -73,7 +74,7 @@ func TestSDKSinksLifecycle(t *testing.T) {
 		t.Fatalf("Sinks.List after delete: %v", err)
 	}
 
-	if len(after.Sinks) != 0 {
+	if len(after.Sinks) != 2 {
 		t.Fatalf("sink still present after delete: %+v", after.Sinks)
 	}
 }

@@ -244,6 +244,7 @@ func New(opts ...config.Option) *Provider {
 	p.PubSub.SetMonitoring(p.CloudMonitoring)
 	p.Memorystore.SetMonitoring(p.CloudMonitoring)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring)
+	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
 	p.FCM.SetMonitoring(p.CloudMonitoring)
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring)
 	p.Eventarc.SetMonitoring(p.CloudMonitoring)
@@ -252,6 +253,7 @@ func New(opts ...config.Option) *Provider {
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
 	p.Eventarc.SetFunctionInvoker(p.CloudFunctions)
 	p.Eventarc.SetCloudRunInvoker(p.CloudRun)
+	p.CloudRun.SetSecretSource(p.SecretManager)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
 	p.GKE.SetMonitoring(p.CloudMonitoring)

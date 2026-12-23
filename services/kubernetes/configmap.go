@@ -244,6 +244,7 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 
 	if rejectNewFinalizers(w, "", "ConfigMap", cur, &in) {
 		return
@@ -256,8 +257,13 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	}
 
 	cm := in
-	s.configMaps[key] = &cm
-	s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	if finalizersDrained(&cm.ObjectMeta) {
+		delete(s.configMaps, key)
+		s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
+	} else {
+		s.configMaps[key] = &cm
+		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &cm)
 }
 

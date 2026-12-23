@@ -196,7 +196,9 @@ func TestServeTickFiresGCPNotificationChannel(t *testing.T) {
 	s.putFutureDatum(t, mondriver.MetricDatum{Namespace: "gcp", MetricName: "metric", Value: 1})
 
 	s.call(t, http.MethodPost, "/v3/projects/p1/alertPolicies",
-		`{"displayName":"tick","notificationChannels":["`+name+`"]}`)
+		`{"displayName":"tick","combiner":"OR",`+
+			`"conditions":[{"displayName":"c","conditionMatchedLog":{"filter":"severity>=ERROR"}}],`+
+			`"notificationChannels":["`+name+`"]}`)
 
 	s.expectHookAfterAdvance(t)
 }

@@ -3,6 +3,7 @@ package cloudrun
 import (
 	"net/http"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 )
 
@@ -17,6 +18,13 @@ type existsFn func(r *http.Request, name string) error
 // to index the stored policy.
 func (h *Handler) serveIam(w http.ResponseWriter, r *http.Request, p *crPath, key string, exists existsFn) {
 	if err := exists(r, p.name); err != nil {
+		// testIamPermissions on a missing resource answers an empty permission
+		// set rather than NOT_FOUND (gcloud calls it before creating).
+		if p.action == actionTestIamPerms && cerrors.IsNotFound(err) {
+			writeJSON(w, http.StatusOK, map[string]any{})
+			return
+		}
+
 		writeErr(w, err)
 		return
 	}

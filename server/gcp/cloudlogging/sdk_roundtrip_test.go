@@ -182,12 +182,21 @@ func TestSDKCloudLoggingErrors(t *testing.T) {
 	svc := newLoggingService(t)
 	ctx := context.Background()
 
-	// Listing entries for a log that was never written is a not-found.
-	_, err := svc.Entries.List(&logging.ListLogEntriesRequest{
+	// A filter on a log that was never written matches nothing.
+	resp, err := svc.Entries.List(&logging.ListLogEntriesRequest{
 		ResourceNames: []string{"projects/" + testProject},
 		Filter:        `logName="projects/` + testProject + `/logs/missing"`,
 	}).Context(ctx).Do()
-	if err == nil {
-		t.Fatal("Entries.List(missing log): want error, got nil")
+	if err != nil {
+		t.Fatalf("Entries.List(missing log): %v", err)
+	}
+
+	if len(resp.Entries) != 0 {
+		t.Fatalf("Entries.List(missing log) = %d entries, want 0", len(resp.Entries))
+	}
+
+	// resourceNames is required.
+	if _, err := svc.Entries.List(&logging.ListLogEntriesRequest{}).Context(ctx).Do(); err == nil {
+		t.Fatal("Entries.List without resourceNames: want error, got nil")
 	}
 }

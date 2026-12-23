@@ -73,5 +73,23 @@ func validateJobConfig(cfg *driver.JobConfig) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "template.template.maxRetries: must not be negative, got %d.", cfg.MaxRetries)
 	}
 
-	return validateContainers("template.template.containers", cfg.Containers)
+	if cfg.MaxRetries > maxMaxRetries {
+		return cerrors.Newf(cerrors.InvalidArgument, "template.template.maxRetries: must be at most %d, got %d.",
+			maxMaxRetries, cfg.MaxRetries)
+	}
+
+	if err := validateTimeout("template.template.timeout", cfg.Timeout, maxJobTimeout); err != nil {
+		return err
+	}
+
+	if err := validateContainers("template.template.containers", cfg.Containers); err != nil {
+		return err
+	}
+
+	if totalCPUMilli(cfg.Containers) < millisPerCPU {
+		return cerrors.New(cerrors.InvalidArgument,
+			"template.template.containers.resources.limits.cpu: a job requires at least 1 CPU.")
+	}
+
+	return validateRuntime("template.template.containers", cfg.Containers, cfg.ExecutionEnvironment, jobReservedEnv())
 }

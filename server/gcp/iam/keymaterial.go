@@ -9,7 +9,6 @@ import (
 	"encoding/pem"
 	"errors"
 
-	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
@@ -17,6 +16,11 @@ import (
 const (
 	rsaKeyBits = 2048
 	keyIDBytes = 20 // 40 hex characters, like a Google key id
+
+	// keyAlgorithmHeader is the PEM header that records the keyAlgorithm a key
+	// was requested with. The portable driver has no field for it, and the
+	// header is persisted with the key.
+	keyAlgorithmHeader = "Key-Algorithm"
 )
 
 var (
@@ -31,16 +35,6 @@ type Option func(*Handler)
 // Without it generateAccessToken answers 501.
 func WithTokenStore(s *oauth.Store) Option {
 	return func(h *Handler) { h.tokens = s }
-}
-
-// WithClock sets the clock that ages soft-deleted accounts and roles, so a
-// FakeClock makes the retention windows deterministic.
-func WithClock(c config.Clock) Option {
-	return func(h *Handler) {
-		if c != nil {
-			h.clock = c
-		}
-	}
 }
 
 var _ oauth.Directory = (*Handler)(nil)
@@ -84,12 +78,10 @@ func (h *Handler) VerificationKeys(ctx context.Context, email, kid string) ([]*r
 	return out, nil
 }
 
-// isDisabled reports whether the service account carries the disabled bit.
+// isDisabled reports whether the service account is disabled.
 func (h *Handler) isDisabled(email string) bool {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	return h.disabled[email]
+	s, ok := h.iam.(iamdriver.GCPExtras)
+	return ok && s.UserDisabled(email)
 }
 
 // publicKeyFromPEM returns the public half of a stored PKCS#8 RSA private key,
@@ -113,9 +105,20 @@ func publicKeyFromPEM(secret string) *rsa.PublicKey {
 	return &priv.PublicKey
 }
 
-// mintKey generates an RSA key and stores it in the driver as the service
-// account's key, returning the driver record and the PEM private key.
-func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessKeyInfo, string, error) {
+// keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
+// without the header are KEY_ALG_RSA_2048.
+func keyAlgorithmOf(secret string) string {
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyAlgorithmHeader] != "" {
+		return block.Headers[keyAlgorithmHeader]
+	}
+
+	return keyAlgRSA2048
+}
+
+// mintKey generates a 2048-bit RSA key and stores it in the driver as the
+// service account's key, labeled with algorithm. It returns the driver record
+// and the PEM private key for the client, which carries no headers.
+func (h *Handler) mintKey(ctx context.Context, email, algorithm string) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
 	if !ok {
 		return nil, "", errNoKeyImporter
@@ -139,7 +142,11 @@ func (h *Handler) mintKey(ctx context.Context, email string) (*iamdriver.AccessK
 	keyID := hex.EncodeToString(idRaw)
 	privPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 
-	if importErr := importer.ImportAccessKey(ctx, email, keyID, privPEM); importErr != nil {
+	stored := string(pem.EncodeToMemory(&pem.Block{
+		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm}, Bytes: der,
+	}))
+
+	if importErr := importer.ImportAccessKey(ctx, email, keyID, stored); importErr != nil {
 		return nil, "", importErr
 	}
 

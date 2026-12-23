@@ -135,6 +135,21 @@ func (s *Store[V]) UpdateOrDelete(key string, fn func(V) (V, bool)) bool {
 	return true
 }
 
+// Any reports whether pred holds for some item, without copying the store.
+// pred runs under the read lock and must not call back into the store.
+func (s *Store[V]) Any(pred func(key string, value V) bool) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	for k, v := range s.items {
+		if pred(k, v) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // SetIfAbsent stores a value only if the key does not already exist. Returns true if set.
 func (s *Store[V]) SetIfAbsent(key string, value V) bool {
 	s.mu.Lock()
