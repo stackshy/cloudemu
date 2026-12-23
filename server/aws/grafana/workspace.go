@@ -63,12 +63,12 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, segs [
 }
 
 func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, _ []string) {
-	q := r.URL.Query()
+	page, ok := pageParams(w, r)
+	if !ok {
+		return
+	}
 
-	items, next, err := h.g.ListWorkspaces(r.Context(), driver.Page{
-		NextToken:  q.Get("nextToken"),
-		MaxResults: atoiDefault(q.Get("maxResults")),
-	})
+	items, next, err := h.g.ListWorkspaces(r.Context(), page)
 	if err != nil {
 		writeErr(w, err)
 
@@ -86,27 +86,4 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, _ []str
 	}
 
 	writeJSON(w, http.StatusOK, body)
-}
-
-// maxQueryInt bounds a parsed query integer so the result fits an int32 without
-// overflow; Grafana's maxResults tops out well below this.
-const maxQueryInt = 1 << 20
-
-// atoiDefault parses a non-negative query int32, returning 0 when empty or
-// invalid. It is bounded by maxQueryInt so the conversion cannot overflow.
-func atoiDefault(s string) int32 {
-	n := 0
-
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0
-		}
-
-		n = n*10 + int(c-'0')
-		if n > maxQueryInt {
-			return maxQueryInt
-		}
-	}
-
-	return int32(n)
 }
