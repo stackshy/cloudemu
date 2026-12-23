@@ -20,14 +20,10 @@ import (
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
-// wireBackup connects AWS Backup to the services whose resources it backs up,
-// and to EventBridge, CloudWatch and SNS.
+// wireBackup connects AWS Backup to the services whose resources it backs up.
 func wireBackup(p *Provider) {
 	clusters := clusterBackup{p.RDS}
 
-	p.Backup.SetEventPublisher(p.EventBridge)
-	p.Backup.SetMonitoring(p.CloudWatch)
-	p.Backup.SetSNS(backupTopics{p.SNS})
 	p.Backup.SetResourceBackend(backup.TypeDynamoDB, tableBackup{p.DynamoDB})
 	p.Backup.SetResourceBackend(backup.TypeEBS, volumeBackup{ec2: p.EC2, region: p.Region, account: p.AccountID})
 	p.Backup.SetResourceBackend(backup.TypeEC2, instanceBackup{ec2: p.EC2, region: p.Region, account: p.AccountID})

@@ -622,6 +622,11 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// AWS Backup state changes go to EventBridge, CloudWatch and the SNS topics
+	// of vault notifications.
+	p.Backup.SetEventPublisher(p.EventBridge)
+	p.Backup.SetMonitoring(p.CloudWatch)
+	p.Backup.SetSNS(backupTopics{p.SNS})
 	wireBackup(p)
 }
 
