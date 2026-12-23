@@ -20,8 +20,9 @@ func newHandlerWithInstance(t *testing.T) *Handler {
 	mock := spannerprovider.New(config.NewOptions(config.WithClock(fc), config.WithProjectID("p")))
 
 	if _, _, err := mock.CreateInstance(context.Background(), spdriver.CreateInstanceConfig{
-		Name:   "projects/p/instances/known",
-		Config: "projects/p/instanceConfigs/regional-us-central1",
+		Name:        "projects/p/instances/known",
+		Config:      "projects/p/instanceConfigs/regional-us-central1",
+		DisplayName: "Known",
 	}); err != nil {
 		t.Fatalf("seed instance: %v", err)
 	}

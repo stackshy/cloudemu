@@ -48,7 +48,7 @@ func validChildName(kind, name string) error {
 
 func (m *Mock) requireInstance(instance string) error {
 	if _, ok := m.instances.Get(instance); !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", instance)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", instance)
 	}
 
 	return nil
@@ -392,7 +392,7 @@ func (m *Mock) FailoverInstance(_ context.Context, id string) error {
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	if inst.ReadReplicaSource != "" {
@@ -413,7 +413,7 @@ func (m *Mock) PromoteReplica(_ context.Context, id string) error {
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	if inst.ReadReplicaSource == "" {
@@ -458,7 +458,7 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 
 	src, ok := m.instances.Get(sourceID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", sourceID)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", sourceID)
 	}
 
 	if _, ok := m.instances.Get(destID); ok {
