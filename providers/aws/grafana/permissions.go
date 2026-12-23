@@ -25,7 +25,7 @@ func permissionKey(u driver.User) string {
 // UpdatePermissions applies a batch of role changes in order. A user or group
 // holds one role in a workspace, so adding a role replaces the previous one.
 // Revoking a role the user does not hold changes nothing. The whole batch is
-// validated before any of it is applied.
+// validated before any of it is applied. The workspace must be active.
 func (m *Mock) UpdatePermissions(_ context.Context, workspaceID string, batch []driver.UpdateInstruction) error {
 	if err := validateInstructions(batch); err != nil {
 		return err
@@ -34,8 +34,8 @@ func (m *Mock) UpdatePermissions(_ context.Context, workspaceID string, batch []
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.lookup(workspaceID); !ok {
-		return notFound(workspaceID)
+	if _, err := m.requireActive(workspaceID); err != nil {
+		return withoutConflict(err)
 	}
 
 	permissions := m.accessFor(workspaceID).Permissions

@@ -62,10 +62,16 @@ func (m *Mock) DisassociateLicense(_ context.Context, workspaceID, licenseType s
 func (m *Mock) changeLicense(id, status string, change func(*driver.Workspace) error) (*driver.Workspace, error) {
 	w, err := m.changeWorkspace(id, status, change)
 
+	return w, withoutConflict(err)
+}
+
+// withoutConflict turns a ConflictException into a ValidationException, for the
+// operations that do not declare the first. It returns other errors as they are.
+func withoutConflict(err error) error {
 	var apiErr *driver.APIError
 	if errors.As(err, &apiErr) && apiErr.Exception == driver.ExConflict {
-		return nil, validation("workspaceId", "%s", cerrors.Message(err))
+		return validation("workspaceId", "%s", cerrors.Message(err))
 	}
 
-	return w, err
+	return err
 }

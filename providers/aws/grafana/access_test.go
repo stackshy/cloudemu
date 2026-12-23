@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -369,6 +370,52 @@ func TestEnumAndConfigurationValidation(t *testing.T) {
 	}
 }
 
+func TestNameDescriptionAndTagValidation(t *testing.T) {
+	m := newMock()
+	w := createVersion(t, m, "")
+
+	create := func(name, description string, tags map[string]string) error {
+		_, err := m.CreateWorkspace(bg, &driver.CreateWorkspaceInput{
+			AccountAccessType: driver.AccessCurrentAccount, PermissionType: driver.PermissionServiceManaged,
+			AuthenticationProviders: []string{driver.AuthSAML}, Name: name, Description: description, Tags: tags,
+		})
+
+		return err
+	}
+
+	many := map[string]string{}
+	for i := range 51 {
+		many[strconv.Itoa(i)] = ""
+	}
+
+	for _, name := range []string{"bad name!!", "a/b", strings.Repeat("a", 256), "ok\n"} {
+		requireException(t, create(name, "", nil), driver.ExValidation)
+
+		_, err := m.UpdateWorkspace(bg, &driver.UpdateWorkspaceInput{ID: w.ID, Name: &name})
+		requireException(t, err, driver.ExValidation)
+	}
+
+	long := strings.Repeat("é", 2049)
+	requireException(t, create("", long, nil), driver.ExValidation)
+	_, err := m.UpdateWorkspace(bg, &driver.UpdateWorkspaceInput{ID: w.ID, Description: &long})
+	requireException(t, err, driver.ExValidation)
+
+	for _, tags := range []map[string]string{
+		many, {"": "v"}, {strings.Repeat("k", 129): "v"}, {"k": strings.Repeat("v", 257)},
+	} {
+		requireException(t, create("", "", tags), driver.ExValidation)
+		requireException(t, m.TagResource(bg, w.Arn, tags), driver.ExValidation)
+	}
+
+	delete(many, "0")
+	requireNoError(t, create("Ok-1._~"+strings.Repeat("a", 248), strings.Repeat("é", 2048), many))
+	requireNoError(t, create("", "", map[string]string{strings.Repeat("k", 128): strings.Repeat("v", 256)}))
+
+	empty := ""
+	_, err = m.UpdateWorkspace(bg, &driver.UpdateWorkspaceInput{ID: w.ID, Description: &empty})
+	requireNoError(t, err)
+}
+
 func TestSamlConfiguration(t *testing.T) {
 	m := newMock()
 	w := createWS(t, m)
@@ -451,10 +498,22 @@ func TestAsyncSettleLifecycle(t *testing.T) {
 	_, err = m.AssociateLicense(bg, &driver.AssociateLicenseInput{WorkspaceID: id, LicenseType: "ENTERPRISE"})
 	requireException(t, err, driver.ExValidation)
 
+	grant := []driver.UpdateInstruction{{Action: "ADD", Role: "ADMIN", Users: []driver.User{{ID: userA, Type: "SSO_USER"}}}}
+	requireException(t, m.UpdatePermissions(bg, id, grant), driver.ExValidation)
+
+	entries, _, err := m.ListPermissions(bg, &driver.ListPermissionsInput{WorkspaceID: id})
+	requireNoError(t, err)
+
+	if len(entries) != 0 {
+		t.Fatalf("refused permissions were applied: %+v", entries)
+	}
+
 	fc.Advance(settle.DefaultGrafanaWorkspaceSettle - time.Millisecond)
 	requireStatus(driver.StatusCreating)
 	fc.Advance(time.Millisecond)
 	requireStatus(driver.StatusActive)
+
+	requireNoError(t, m.UpdatePermissions(bg, id, grant))
 
 	next := "13.2"
 	steps := map[string]func() error{
@@ -480,6 +539,7 @@ func TestAsyncSettleLifecycle(t *testing.T) {
 	_, err = m.DeleteWorkspace(bg, id)
 	requireNoError(t, err)
 	requireStatus(driver.StatusDeleting)
+	requireException(t, m.UpdatePermissions(bg, id, grant), driver.ExValidation)
 
 	// A snapshot taken now does not bring the workspace back.
 	data, err := m.Snapshot(bg, false)
