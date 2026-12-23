@@ -217,17 +217,9 @@ func TestSDKGen2RunSideEffects(t *testing.T) {
 	fns, runs, ts := serveFunctionsAndRun(t, cloud)
 	ctx := context.Background()
 	long := "f" + strings.Repeat("a", 62)
-	west := "projects/demo/locations/europe-west1"
 
-	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
-		ServiceId("shared").Context(ctx).Do(); err != nil {
-		t.Fatalf("create service elsewhere: %v", err)
-	}
-
-	for _, id := range []string{"shared", long} {
-		if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(id).Context(ctx).Do(); err != nil {
-			t.Fatalf("Create %s: %v", id, err)
-		}
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(long).Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
 	}
 
 	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(long + "a").Context(ctx).Do()
@@ -291,5 +283,27 @@ func TestSDKGen2RunSideEffects(t *testing.T) {
 	policy, err := runs.Projects.Locations.Services.GetIamPolicy(service).Context(ctx).Do()
 	if err != nil || len(policy.Bindings) != 0 {
 		t.Fatalf("policy after recreate = %+v, %v", policy, err)
+	}
+}
+
+func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
+	fns, runs, _ := newFunctionsAndRun(t)
+	ctx := context.Background()
+	west := "projects/demo/locations/europe-west1"
+
+	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
+		ServiceId("shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("create service elsewhere: %v", err)
+	}
+
+	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict)
+
+	_, err = fns.Projects.Locations.Functions.Get(runParent + "/functions/shared").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound)
+
+	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()
+	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
+		t.Fatalf("other region's service = %+v, %v", svc, err)
 	}
 }

@@ -216,8 +216,8 @@ func (*Handler) Matches(r *http.Request) bool {
 	)
 
 	if isLocationsList(parts) {
-		// A hint names another API's locations list.
-		return sharedpath.API(r) == ""
+		// Cloud Run shares this path: it gets hinted requests and gcloud run.
+		return sharedpath.API(r) == "" && !strings.Contains(r.UserAgent(), "gcloud.run.")
 	}
 
 	if len(parts) <= idxType {

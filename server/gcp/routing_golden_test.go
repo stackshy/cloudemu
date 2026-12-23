@@ -396,3 +396,21 @@ func TestRoutingGolden(t *testing.T) {
 		}
 	}
 }
+
+// TestRoutingLocationsByGcloudCommand covers the locations list that Cloud
+// Functions and Cloud Run share: gcloud names its command in the user agent.
+func TestRoutingLocationsByGcloudCommand(t *testing.T) {
+	srv := goldenServers(t)["empty"]
+
+	for agent, want := range map[string]string{
+		"google-cloud-sdk command/gcloud.run.regions.list":       "*cloudrun.Handler",
+		"google-cloud-sdk command/gcloud.functions.regions.list": "*cloudfunctions.Handler",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/projects/demo/locations", nil)
+		req.Header.Set("User-Agent", agent)
+
+		if got := fmt.Sprintf("%T", srv.Match(req)); got != want {
+			t.Errorf("%s: got %s, want %s", agent, got, want)
+		}
+	}
+}

@@ -51,8 +51,8 @@ type backingService struct {
 	svc *rundrv.Service
 	// owned reports the service Cloud Functions deployed for this function.
 	owned bool
-	// elsewhere reports another owner's service in a different region or
-	// project, which does not clash with this function.
+	// elsewhere reports a service of the same name in another region or
+	// project.
 	elsewhere bool
 }
 
@@ -79,15 +79,16 @@ func (h *Handler) lookupRunService(ctx context.Context, p v2Path) (backingServic
 // deploy, is adopted. Another owner's service of the same name in the same
 // region fails the deploy untouched.
 //
-// Cloud Run here keys services by name alone, so beside a same-named service
-// in another region the function keeps its own uri and gets no service.
+// Real service names are unique per region, but Cloud Run here keys them by
+// name alone, so a same-named service in another region fails the deploy too:
+// the function must not resolve to it.
 func (h *Handler) deployRunService(ctx context.Context, p v2Path, fn *gen2Function) error {
 	if h.run == nil {
 		return nil
 	}
 
 	found, err := h.lookupRunService(ctx, p)
-	if err != nil || found.elsewhere {
+	if err != nil {
 		return err
 	}
 
@@ -133,7 +134,7 @@ func (h *Handler) deleteRunService(ctx context.Context, p v2Path) error {
 	}
 
 	found, err := h.lookupRunService(ctx, p)
-	if err != nil || (found.svc != nil && !found.owned) {
+	if err != nil || (found.svc != nil && !found.owned && !found.elsewhere) {
 		return err
 	}
 
