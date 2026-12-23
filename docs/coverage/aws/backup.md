@@ -191,4 +191,5 @@ Settings is the account and Region settings surface. Updates merge into the
 - Logically air-gapped vaults, restore access vaults, recovery point indexes, malware scans, tiering and restore validation results are not implemented.
 - `ListBackupPlanTemplates` and `GetBackupPlanFromTemplate` are not implemented, because AWS does not document the ids and contents of its managed templates.
 - AWS does not document the following, so they are the emulator's choice: exception message texts, the SNS message texts of copy and restore jobs and of started and stopped jobs, the `BackupVaultName` metric dimension name, every resource type being opted in by default, and `ResourceNotFoundException` for a resource that does not exist.
+- A snapshot or AMI behind a recovery point can still be deleted through the service that owns it. AWS refuses `ec2 delete-snapshot` and `deregister-image` for those that AWS Backup manages.
 - IAM roles are checked for their ARN format only.
