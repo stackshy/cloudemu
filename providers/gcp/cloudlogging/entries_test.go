@@ -1,0 +1,197 @@
+package cloudlogging
+
+import (
+	"context"
+	stderrors "errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/logging/driver"
+)
+
+const entriesLog = "projects/" + testProject + "/logs/app"
+
+func write(m *Mock, entries ...driver.GCPLogEntry) error {
+	return m.WriteEntries(context.Background(), &driver.WriteEntriesRequest{LogName: entriesLog, Entries: entries})
+}
+
+func list(t *testing.T, m *Mock, filter string, names ...string) []driver.GCPLogEntry {
+	t.Helper()
+
+	if len(names) == 0 {
+		names = []string{"projects/" + testProject}
+	}
+
+	out, _, err := m.ListEntries(context.Background(), &driver.ListEntriesRequest{ResourceNames: names, Filter: filter})
+	require.NoError(t, err)
+
+	return out
+}
+
+func TestWriteEntriesValidation(t *testing.T) {
+	m := newTestMock()
+	future := m.opts.Clock.Now().Add(48 * time.Hour)
+	labels := map[string]string{}
+
+	for i := range maxLabels + 1 {
+		labels[strings.Repeat("k", i+1)] = "v"
+	}
+
+	for name, e := range map[string]driver.GCPLogEntry{
+		"oversized":    {TextPayload: strings.Repeat("x", maxEntryBytes)},
+		"future":       {Timestamp: future},
+		"severity":     {Severity: "LOUD"},
+		"labels":       {Labels: labels},
+		"bad log name": {LogName: "app"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.True(t, errors.IsInvalidArgument(write(m, e)))
+		})
+	}
+
+	err := m.WriteEntries(context.Background(), &driver.WriteEntriesRequest{SizeBytes: maxRequestBytes + 1})
+	assert.True(t, errors.IsInvalidArgument(err))
+}
+
+func TestWriteEntriesPartialSuccessAndDryRun(t *testing.T) {
+	m := newTestMock()
+	entries := []driver.GCPLogEntry{{TextPayload: "ok"}, {Severity: "LOUD"}}
+
+	require.Error(t, write(m, entries...))
+	assert.Empty(t, list(t, m, ""), "nothing is written without partialSuccess")
+
+	req := &driver.WriteEntriesRequest{LogName: entriesLog, Entries: entries, PartialSuccess: true, DryRun: true}
+
+	var partial *driver.EntryErrors
+
+	require.True(t, stderrors.As(m.WriteEntries(context.Background(), req), &partial))
+	assert.Contains(t, partial.Entries, 1)
+	assert.Empty(t, list(t, m, ""), "dryRun writes nothing")
+
+	req.DryRun = false
+	require.Error(t, m.WriteEntries(context.Background(), req))
+	assert.Len(t, list(t, m, ""), 1)
+}
+
+func TestListEntriesValidationAndPaging(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for _, req := range []driver.ListEntriesRequest{
+		{},
+		{ResourceNames: []string{"p"}},
+		{ResourceNames: []string{"projects/p"}, PageSize: -1},
+		{ResourceNames: []string{"projects/p"}, OrderBy: "severity"},
+		{ResourceNames: []string{"projects/p"}, PageToken: "!!"},
+		{ResourceNames: []string{"projects/p"}, Filter: "severity>="},
+	} {
+		_, _, err := m.ListEntries(ctx, &req)
+		assert.True(t, errors.IsInvalidArgument(err), "%+v: %v", req, err)
+	}
+
+	for range defaultPageSize + 1 {
+		require.NoError(t, write(m, driver.GCPLogEntry{TextPayload: "x"}))
+	}
+
+	page, next, err := m.ListEntries(ctx, &driver.ListEntriesRequest{ResourceNames: []string{"projects/" + testProject}})
+	require.NoError(t, err)
+	assert.Len(t, page, defaultPageSize)
+	assert.NotEmpty(t, next)
+}
+
+func TestExclusionsAndSinkRouting(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	_, err := m.CreateExclusion(ctx, testProject, &driver.LogExclusion{Name: "no-debug", Filter: "severity<INFO"})
+	require.NoError(t, err)
+	require.NoError(t, write(m, driver.GCPLogEntry{Severity: "DEBUG"}, driver.GCPLogEntry{Severity: "ERROR"}))
+	assert.Len(t, list(t, m, ""), 1, "excluded entries are not stored")
+
+	// A sink into a custom bucket still receives what _Default excludes.
+	_, err = m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "debug"})
+	require.NoError(t, err)
+	_, err = m.CreateSink(ctx, testProject, &driver.LogSink{
+		Name: "to-bucket", Filter: "severity=DEBUG",
+		Destination: "logging.googleapis.com/projects/" + testProject + "/locations/global/buckets/debug",
+	})
+	require.NoError(t, err)
+	require.NoError(t, write(m, driver.GCPLogEntry{Severity: "DEBUG"}))
+
+	view := "projects/" + testProject + "/locations/global/buckets/debug/views/_AllLogs"
+	assert.Len(t, list(t, m, "", view), 1)
+
+	_, err = m.UpdateExclusion(ctx, testProject, "no-debug", &driver.ExclusionUpdate{})
+	assert.True(t, errors.IsInvalidArgument(err), "an empty mask is rejected")
+	require.NoError(t, m.DeleteExclusion(ctx, testProject, "no-debug"))
+	assert.True(t, errors.IsNotFound(m.DeleteExclusion(ctx, testProject, "no-debug")))
+}
+
+func TestSystemSinksAreProtected(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	assert.True(t, errors.IsFailedPrecondition(m.DeleteSink(ctx, testProject, "_Default")))
+	_, err := m.UpdateSink(ctx, testProject, "_Required", &driver.SinkUpdate{Disabled: true, SetDisabled: true})
+	assert.True(t, errors.IsFailedPrecondition(err))
+}
+
+func TestViews(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	views, err := m.ListViews(ctx, testProject, "global", "_Default")
+	require.NoError(t, err)
+	assert.Len(t, views, 2)
+
+	_, err = m.CreateView(ctx, testProject, "global", "_Default", &driver.LogView{Name: "v", Filter: "severity=ERROR"})
+	assert.True(t, errors.IsInvalidArgument(err))
+
+	_, err = m.CreateView(ctx, testProject, "global", "_Default",
+		&driver.LogView{Name: "v", Filter: `resource.type="gce_instance" AND NOT LOG_ID("stdout")`})
+	require.NoError(t, err)
+
+	require.NoError(t, write(m,
+		driver.GCPLogEntry{Resource: &driver.MonitoredResource{Type: "gce_instance"}},
+		driver.GCPLogEntry{TextPayload: "global"}))
+	assert.Len(t, list(t, m, "", "projects/"+testProject+"/locations/global/buckets/_Default/views/v"), 1)
+
+	assert.True(t, errors.IsFailedPrecondition(m.DeleteView(ctx, testProject, "global", "_Default", "_AllLogs")))
+	require.NoError(t, m.DeleteView(ctx, testProject, "global", "_Default", "v"))
+	_, err = m.GetView(ctx, testProject, "global", "nope", "v")
+	assert.True(t, errors.IsNotFound(err))
+}
+
+func TestMetricAndBucketValidation(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	for _, mm := range []driver.LogBasedMetric{
+		{Name: "bad name", Filter: "severity=ERROR"},
+		{Name: "m", Filter: "severity>="},
+		{Name: "m", Filter: "severity=ERROR", ValueType: "DISTRIBUTION"},
+		{Name: "m", Filter: "severity=ERROR", ValueExtractor: "jsonPayload.x"},
+	} {
+		_, err := m.CreateLogMetric(ctx, testProject, &mm)
+		assert.True(t, errors.IsInvalidArgument(err), "%+v", mm)
+	}
+
+	_, err := m.CreateBucket(ctx, testProject, "global", &driver.LogBucket{Name: "b", RetentionDays: 3651})
+	assert.True(t, errors.IsInvalidArgument(err))
+}
+
+func TestUniqueWriterIdentityUsesProjectNumber(t *testing.T) {
+	m := newTestMock()
+	m.SetProjectNumbers(func(string) string { return "4242" })
+
+	s, err := m.CreateSink(context.Background(), testProject, &driver.LogSink{
+		Name: "s", Destination: "storage.googleapis.com/bkt", WriterIdentity: driver.UniqueWriterIdentity,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "serviceAccount:service-4242@gcp-sa-logging.iam.gserviceaccount.com", s.WriterIdentity)
+}
