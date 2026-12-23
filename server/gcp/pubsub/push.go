@@ -34,6 +34,9 @@ type pushSub struct {
 	name     string
 	fullName string
 	endpoint string
+	// trigger and topic are set for an Eventarc trigger's subscription.
+	trigger string
+	topic   string
 }
 
 // publishedMessage pairs a just-stored message's topic-log index (so a
@@ -93,6 +96,22 @@ func (d *httpPushDeliverer) Deliver(ctx context.Context, endpoint string, body [
 	return resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
 }
 
+// deliverOne hands one message to a subscription's consumer, reporting whether
+// it can be acked.
+func (h *Handler) deliverOne(ctx context.Context, ps *pushSub, msg *pubsubMessage) bool {
+	if ps.trigger != "" {
+		return h.deliverTrigger(ctx, ps, msg)
+	}
+
+	if h.pushDeliverer == nil {
+		return false
+	}
+
+	body, err := json.Marshal(pushEnvelope{Message: *msg, Subscription: ps.fullName})
+
+	return err == nil && h.pushDeliverer.Deliver(ctx, ps.endpoint, body)
+}
+
 // SetPushDeliverer overrides the push deliverer. Test seam: a test injects a
 // fake to observe delivery without a live receiver. New() already installs a
 // real-HTTP default, so production never calls this.
@@ -136,11 +155,13 @@ func (h *Handler) pushSubscribersLocked(topicKey string) []pushSub {
 		}
 
 		endpoint := pushEndpoint(sub.cfg.PushConfig)
-		if endpoint == "" {
+		if endpoint == "" && sub.trigger == "" {
 			continue
 		}
 
-		subs = append(subs, pushSub{name: name, fullName: sub.cfg.Name, endpoint: endpoint})
+		subs = append(subs, pushSub{
+			name: name, fullName: sub.cfg.Name, endpoint: endpoint, trigger: sub.trigger, topic: sub.cfg.Topic,
+		})
 	}
 
 	return subs
@@ -200,10 +221,6 @@ func (h *Handler) invokeFunctions(ctx context.Context, project, topicShort strin
 }
 
 func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []publishedMessage) {
-	if len(pushSubs) == 0 || h.pushDeliverer == nil {
-		return
-	}
-
 	type ack struct {
 		sub string
 		idx int
@@ -211,15 +228,10 @@ func (h *Handler) deliverPush(ctx context.Context, pushSubs []pushSub, msgs []pu
 
 	var acks []ack
 
-	for _, ps := range pushSubs {
-		for i := range msgs {
-			body, err := json.Marshal(pushEnvelope{Message: msgs[i].msg, Subscription: ps.fullName})
-			if err != nil {
-				continue
-			}
-
-			if h.pushDeliverer.Deliver(ctx, ps.endpoint, body) {
-				acks = append(acks, ack{sub: ps.name, idx: msgs[i].idx})
+	for i := range pushSubs {
+		for j := range msgs {
+			if h.deliverOne(ctx, &pushSubs[i], &msgs[j].msg) {
+				acks = append(acks, ack{sub: pushSubs[i].name, idx: msgs[j].idx})
 			}
 		}
 	}

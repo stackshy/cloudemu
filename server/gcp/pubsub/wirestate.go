@@ -58,6 +58,7 @@ type wireSub struct {
 	NotBefore map[int]time.Time `json:"notBefore,omitempty"`
 	Start     int               `json:"start,omitempty"`
 	End       *int              `json:"end,omitempty"`
+	Trigger   string            `json:"trigger,omitempty"`
 }
 
 type wireSnap struct {
@@ -104,7 +105,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 		ws.Subs[k] = &wireSub{
 			Config: s.cfg, Topic: s.topic, CreateTime: s.createTime,
 			Acked: s.acked, DeliveryAttempts: s.deliveryAttempts, IAM: s.iam,
-			NotBefore: s.notBefore, Start: s.start, End: s.end,
+			NotBefore: s.notBefore, Start: s.start, End: s.end, Trigger: s.trigger,
 		}
 	}
 
@@ -152,7 +153,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		subs[k] = &subState{
 			cfg: s.Config, topic: s.Topic, createTime: s.CreateTime, iam: s.IAM, filter: filter,
 			acked: orEmpty(s.Acked), deliveryAttempts: orEmpty(s.DeliveryAttempts),
-			outstanding: make(map[string]*lease), notBefore: orEmpty(s.NotBefore), start: s.Start, end: s.End,
+			outstanding: make(map[string]*lease), notBefore: orEmpty(s.NotBefore), start: s.Start, end: s.End, trigger: s.Trigger,
 		}
 	}
 

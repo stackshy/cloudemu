@@ -94,6 +94,9 @@ type subState struct {
 	end              *int              // set when the topic is deleted: no later index is delivered
 	iam              *iamPolicy
 
+	// trigger names the Eventarc trigger that owns this subscription.
+	trigger string
+
 	// filter is the parsed (immutable) subscription filter. nil means no filter
 	// was set, so every message is deliverable.
 	filter filterExpr
@@ -132,6 +135,8 @@ type Handler struct {
 	// topic; nil until the server wires the Cloud Functions handler in.
 	pushDeliverer   PushDeliverer
 	functionInvoker FunctionInvoker
+	// triggers receives the messages of Eventarc's subscriptions.
+	triggers TriggerDeliverer
 
 	ackCounter atomic.Uint64
 
