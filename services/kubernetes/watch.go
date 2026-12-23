@@ -239,9 +239,10 @@ func expiredWatchStatus() *metav1.Status {
 // resize) does not outrun a watcher that is still reading.
 const watchSubscriberBuffer = 64
 
-// watchWindow bounds the backlog. A watcher this far behind is expired, as
-// kube-apiserver does to one that falls out of its watch cache, whose capacity
-// tops out at the same figure.
+// watchWindow bounds the backlog. A watcher this far behind is expired. The
+// figure is the maximum capacity of kube-apiserver's watch cache; kube-apiserver
+// itself closes a slow watcher as soon as its small channel fills, while
+// cloudemu queues up to this bound so bulk changes reach every watcher.
 const watchWindow = 100 * 1024
 
 // watchEvent is one event on a watch stream. Object holds the published value
@@ -340,9 +341,19 @@ func (sub *subscriber) pump() {
 		case sub.ch <- ev:
 			sub.pop()
 		case <-sub.done:
+			sub.dropBacklog()
+
 			return
 		}
 	}
+}
+
+// dropBacklog releases the queued events of a watcher that has gone.
+func (sub *subscriber) dropBacklog() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	sub.backlog, sub.pumping = nil, false
 }
 
 // head returns the oldest queued event. Without one it marks the pump stopped.
@@ -439,6 +450,7 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 		keep = append(keep, sub)
 	}
 
+	clear(b.subs[len(keep):])
 	b.subs = keep
 }
 
