@@ -72,8 +72,7 @@ func (h *Handler) powerAction(
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", rp.ResourceName, opType))
+	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
 }
 
 // setDiskAutoDelete handles POST .../instances/{name}/setDiskAutoDelete?
