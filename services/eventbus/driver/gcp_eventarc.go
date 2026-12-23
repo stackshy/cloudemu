@@ -72,27 +72,28 @@ type EventarcProvider struct {
 	EventTypes  []EventarcEventType
 }
 
-// EventarcResources is an optional interface for GCP Eventarc's channel and
-// Eventarc Advanced resources. AWS and Azure event buses do not implement it.
+// EventarcResources serves GCP Eventarc's channels and Advanced resources.
+// AWS and Azure event buses do not implement it.
 type EventarcResources interface {
 	// EventarcProviders lists the event providers, ordered by id.
 	EventarcProviders(ctx context.Context) []EventarcProvider
-	// CreateEventarcResource validates and stores a resource. With
-	// validateOnly it returns what would be stored and changes nothing.
+	// CreateEventarcResource validates and stores a resource.
+	// With validateOnly it returns what would be stored and changes nothing.
 	CreateEventarcResource(
 		ctx context.Context, ref EventarcRef, spec map[string]any, validateOnly bool,
 	) (*EventarcResource, error)
+	// GetEventarcResource returns one resource.
 	GetEventarcResource(ctx context.Context, ref EventarcRef) (*EventarcResource, error)
-	// ListEventarcResources returns the resources of ref's project, location
-	// and kind, ordered by name. A location of "-" lists every location.
+	// ListEventarcResources lists one kind in a project and location.
+	// Results are ordered by name, and a location of "-" lists every location.
 	ListEventarcResources(ctx context.Context, ref EventarcRef) ([]EventarcResource, error)
-	// UpdateEventarcResource replaces the fields named by mask with the ones in
-	// spec. An empty mask replaces every field present in spec.
+	// UpdateEventarcResource applies a field-masked update.
+	// An empty mask replaces every field present in spec.
 	UpdateEventarcResource(
 		ctx context.Context, ref EventarcRef, spec map[string]any, mask []string, validateOnly bool,
 	) (*EventarcResource, error)
-	// DeleteEventarcResource removes a resource and returns it. A non-empty
-	// etag must match the stored one.
+	// DeleteEventarcResource removes a resource and returns it.
+	// A non-empty etag must match the stored one.
 	DeleteEventarcResource(
 		ctx context.Context, ref EventarcRef, etag string, validateOnly bool,
 	) (*EventarcResource, error)
