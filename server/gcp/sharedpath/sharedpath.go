@@ -41,6 +41,9 @@ const (
 	BackupDR            = "backupdr"
 	Dataform            = "dataform"
 	ArtifactRegistry    = "artifactregistry"
+	CloudRun            = "run"
+	CloudScheduler      = "cloudscheduler"
+	Metastore           = "metastore"
 	SecretManager       = "secretmanager"
 )
 
@@ -186,7 +189,8 @@ func IsZone(location string) bool {
 func known(label string) bool {
 	switch label {
 	case AlloyDB, Container, ManagedKafka, Spanner, SQLAdmin, AIPlatform, IntrusionDetection,
-		File, Redis, SecureSourceManager, DataFusion, GKEBackup, BackupDR, Dataform, ArtifactRegistry, SecretManager:
+		File, Redis, SecureSourceManager, DataFusion, GKEBackup, BackupDR, Dataform, ArtifactRegistry, CloudRun,
+		CloudScheduler, Metastore, SecretManager:
 		return true
 	default:
 		return false

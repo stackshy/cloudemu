@@ -5037,12 +5037,20 @@
         "doc": "DeleteJob removes a job and stops any container workloads its executions"
       },
       {
+        "name": "DeleteJobWithOptions",
+        "doc": "DeleteJobWithOptions is DeleteJob with an etag precondition and"
+      },
+      {
         "name": "DeleteRevision",
         "doc": "DeleteRevision removes a single revision of a service."
       },
       {
         "name": "DeleteService",
         "doc": "DeleteService removes a service and its revisions."
+      },
+      {
+        "name": "DeleteServiceWithOptions",
+        "doc": "DeleteServiceWithOptions is DeleteService with an etag precondition and"
       },
       {
         "name": "GetExecution",
