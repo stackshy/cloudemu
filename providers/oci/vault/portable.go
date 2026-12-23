@@ -225,11 +225,12 @@ func (m *Mock) defaultVaultLocked() (vaultID, keyID string) {
 	}
 
 	v := m.newVaultLocked(&VaultSpec{DisplayName: defaultVaultName}, VaultTypeDefault)
+	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
 	k := m.newKeyLocked(&KeySpec{
 		VaultID:     v.ID,
 		DisplayName: defaultKeyName,
-		Shape:       KeyShape{Algorithm: AlgorithmAES, Length: 32},
-	}, ProtectionModeHSM)
+		Shape:       shape,
+	}, ProtectionModeHSM, newAESKey(shape.Length))
 
 	m.defaultVaultID = v.ID
 	m.defaultKeyID = k.ID

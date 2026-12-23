@@ -160,7 +160,7 @@ func TestMatches(t *testing.T) {
 			path:   "/20180608/secrets/ocid1.vaultsecret.oc1.iad.a/version/2/actions/scheduleDeletion",
 			expect: true,
 		},
-		{name: "crypto endpoint is claimed to disclose it", path: "/20180608/encrypt", expect: true},
+		{name: "crypto endpoint", path: "/20180608/encrypt", expect: true},
 		{name: "sign is claimed to disclose it", path: "/20180608/sign", expect: true},
 
 		// The retrieval prefix.
@@ -813,18 +813,6 @@ func TestChangeCompartmentRecordsAWorkRequest(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, bad.Code)
 }
 
-// The KMS crypto endpoint shares the management prefix; CloudEmu stores no key
-// material, so it says so rather than inventing a ciphertext.
-func TestCryptoEndpointIsDisclosed(t *testing.T) {
-	f := newFixture(t)
-
-	for _, op := range []string{"encrypt", "decrypt", "sign", "verify", "generateDataEncryptionKey", "exportKey"} {
-		w := f.do(http.MethodPost, "/20180608/"+op, map[string]any{})
-		assert.Equal(t, http.StatusNotImplemented, w.Code, op)
-		assert.Contains(t, w.Body.String(), "stores no key material", op)
-	}
-}
-
 // portableOnly implements the portable driver and nothing else.
 type portableOnly struct{}
 
@@ -1139,6 +1127,24 @@ func (failingExtras) ListSecretBundleVersions(string) ([]vaultprovider.SecretVer
 	return nil, errDriver
 }
 
+func (failingExtras) Encrypt(*vaultprovider.EncryptInput) (*vaultprovider.EncryptedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Decrypt(*vaultprovider.DecryptInput) (*vaultprovider.DecryptedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) GenerateDataKey(*vaultprovider.DataKeyInput) (*vaultprovider.DataKey, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Sign(*vaultprovider.SignInput) (*vaultprovider.SignedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Verify(*vaultprovider.SignInput, []byte) (bool, error) { return false, errDriver }
+
 // Every route surfaces a driver failure rather than swallowing it or writing a
 // half-formed success.
 func TestDriverErrorsAreSurfaced(t *testing.T) {
@@ -1187,6 +1193,19 @@ func TestDriverErrorsAreSurfaced(t *testing.T) {
 		{name: "create key version", method: http.MethodPost, target: "/20180608/keys/k1/keyVersions"},
 		{name: "list key versions", method: http.MethodGet, target: "/20180608/keys/k1/keyVersions"},
 		{name: "get key version", method: http.MethodGet, target: "/20180608/keys/k1/keyVersions/kv1"},
+
+		{name: "encrypt", method: http.MethodPost, target: "/20180608/encrypt",
+			body: map[string]any{"keyId": "k1", "plaintext": "dg=="}},
+		{name: "decrypt", method: http.MethodPost, target: "/20180608/decrypt",
+			body: map[string]any{"keyId": "k1", "ciphertext": "dg=="}},
+		{name: "generate data key", method: http.MethodPost, target: "/20180608/generateDataEncryptionKey",
+			body: map[string]any{"keyId": "k1", "includePlaintextKey": true,
+				"keyShape": map[string]any{"algorithm": "AES", "length": 32}}},
+		{name: "sign", method: http.MethodPost, target: "/20180608/sign",
+			body: map[string]any{"keyId": "k1", "message": "dg==", "signingAlgorithm": "ECDSA_SHA_256"}},
+		{name: "verify", method: http.MethodPost, target: "/20180608/verify",
+			body: map[string]any{"keyId": "k1", "keyVersionId": "kv1", "message": "dg==", "signature": "dg==",
+				"signingAlgorithm": "ECDSA_SHA_256"}},
 
 		{name: "create secret", method: http.MethodPost, target: "/20180608/secrets",
 			body: map[string]any{"compartmentId": compartment, "vaultId": "v1", "keyId": "k1",
