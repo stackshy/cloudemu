@@ -23,19 +23,27 @@ func validateAutoTermination(p *driver.AutoTerminationPolicy) error {
 	return nil
 }
 
+// idleTimeout returns a copy of the policy's idle timeout, nil when it has none.
+func idleTimeout(p *driver.AutoTerminationPolicy) *int64 {
+	if p == nil {
+		return nil
+	}
+
+	return copyPointer(p.IdleTimeout)
+}
+
 // PutAutoTerminationPolicy stores a cluster's auto-termination policy.
 func (s *Mock) PutAutoTerminationPolicy(clusterID string, p *driver.AutoTerminationPolicy) error {
 	if p == nil {
-		return validationErrorf("1 validation error detected: Value null at 'autoTerminationPolicy' " +
-			"failed to satisfy constraint: Member must not be null")
+		return nullMember("autoTerminationPolicy")
 	}
 
 	if err := validateAutoTermination(p); err != nil {
 		return err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, done := s.begin()
+	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
 	if !ok {
@@ -43,20 +51,15 @@ func (s *Mock) PutAutoTerminationPolicy(clusterID string, p *driver.AutoTerminat
 	}
 	defer s.saveCluster(c)
 
-	c.IdleTimeout = nil
-
-	if p.IdleTimeout != nil {
-		t := *p.IdleTimeout
-		c.IdleTimeout = &t
-	}
+	c.IdleTimeout = idleTimeout(p)
 
 	return nil
 }
 
 // RemoveAutoTerminationPolicy removes a cluster's auto-termination policy.
 func (s *Mock) RemoveAutoTerminationPolicy(clusterID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	_, done := s.begin()
+	defer done()
 
 	c, ok := s.clusterCopy(clusterID)
 	if !ok {
@@ -72,8 +75,8 @@ func (s *Mock) RemoveAutoTerminationPolicy(clusterID string) error {
 // GetAutoTerminationPolicy returns a cluster's policy. IdleTimeout is nil when
 // the cluster has none.
 func (s *Mock) GetAutoTerminationPolicy(clusterID string) (driver.AutoTerminationPolicy, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	_, done := s.begin()
+	defer done()
 
 	c, ok := s.clusters.Get(clusterID)
 	if !ok {

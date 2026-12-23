@@ -18,10 +18,9 @@ func (s *Mock) CreateSecurityConfiguration(name, config string) (time.Time, erro
 		return time.Time{}, cerrors.New(cerrors.InvalidArgument, "The security configuration is required.")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	now, done := s.begin()
+	defer done()
 
-	now := s.clock.Now().UTC()
 	if !s.secConfig.SetIfAbsent(name, &driver.SecurityConfig{Name: name, Config: config, Created: now}) {
 		return time.Time{}, cerrors.Newf(cerrors.InvalidArgument, "Security configuration with name '%s' already exists.", name)
 	}

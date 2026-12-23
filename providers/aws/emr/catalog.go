@@ -1,0 +1,208 @@
+package emr
+
+import (
+	_ "embed" // the catalogs are embedded.
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
+)
+
+// releasesJSON lists the EMR releases, newest first, with their application
+// versions, from the "Application versions in Amazon EMR 4.x/5.x/6.x/7.x
+// releases" pages of the EMR Release Guide:
+// https://docs.aws.amazon.com/emr/latest/ReleaseGuide/emr-release-components.html
+//
+//go:embed catalog/releases.json
+var releasesJSON []byte
+
+// instanceTypesJSON lists the instance types EMR supports. "regions" maps each
+// Region to its types, keyed by the minimum releases that support them (one per
+// release series); "previousGeneration" types have no Region or minimum
+// release. Both come from
+// https://docs.aws.amazon.com/emr/latest/ManagementGuide/emr-supported-instance-types.html
+// and the sizes under "types" from the EC2 instance type specifications, which
+// no longer cover g3s, p2 and p3: those carry their published launch sizes.
+//
+//go:embed catalog/instance_types.json
+var instanceTypesJSON []byte
+
+type releaseEntry struct {
+	Label        string            `json:"label"`
+	Applications map[string]string `json:"applications"`
+}
+
+type instanceTypeEntry struct {
+	Type      string  `json:"type"`
+	MemoryGB  float32 `json:"memoryGB"`
+	VCPU      int32   `json:"vcpu"`
+	Disks     int32   `json:"disks"`
+	StorageGB int32   `json:"storageGB"`
+	Arch      string  `json:"arch"`
+	EBS       int     `json:"ebs"` // 0 not EBS-optimized, 1 available, 2 by default
+}
+
+type instanceTypeCatalog struct {
+	Types              []instanceTypeEntry          `json:"types"`
+	PreviousGeneration []string                     `json:"previousGeneration"`
+	Regions            map[string]map[string]string `json:"regions"`
+}
+
+// The catalogs are parsed on first use, since most callers never ask for them.
+//
+//nolint:gochecknoglobals // immutable catalogs, built once
+var (
+	loadReleases      = sync.OnceValue(parseReleases)
+	loadInstanceTypes = sync.OnceValue(parseInstanceTypes)
+)
+
+// A parse failure of an embedded catalog is a build defect, so it panics.
+func parseReleases() []releaseEntry {
+	var out []releaseEntry
+	if err := json.Unmarshal(releasesJSON, &out); err != nil {
+		panic(fmt.Sprintf("emr: releases.json: %v", err))
+	}
+
+	return out
+}
+
+func parseInstanceTypes() *instanceTypeCatalog {
+	out := &instanceTypeCatalog{}
+	if err := json.Unmarshal(instanceTypesJSON, out); err != nil {
+		panic(fmt.Sprintf("emr: instance_types.json: %v", err))
+	}
+
+	return out
+}
+
+// ListReleaseLabels returns the EMR release labels newest-first, filtered by
+// label prefix and by application ("spark" or "spark@3.5.0").
+func (*Mock) ListReleaseLabels(f driver.ReleaseLabelFilter) []string {
+	app, version, _ := strings.Cut(f.Application, "@")
+
+	out := []string{}
+
+	for _, r := range loadReleases() {
+		if strings.HasPrefix(r.Label, f.Prefix) && (app == "" || hasApplication(r.Applications, app, version)) {
+			out = append(out, r.Label)
+		}
+	}
+
+	return out
+}
+
+// hasApplication matches the name in any case. A version matches exactly or
+// without the "-amzn-N" suffix of EMR's own builds.
+func hasApplication(apps map[string]string, name, version string) bool {
+	for app, v := range apps {
+		if !strings.EqualFold(app, name) {
+			continue
+		}
+
+		return version == "" || v == version || strings.HasPrefix(v, version+"-amzn")
+	}
+
+	return false
+}
+
+// ListSupportedInstanceTypes returns the instance types a release supports in
+// the mock's Region.
+func (s *Mock) ListSupportedInstanceTypes(releaseLabel string) ([]driver.SupportedInstanceType, error) {
+	if releaseLabel == "" {
+		return nil, nullMember("releaseLabel")
+	}
+
+	if !knownRelease(releaseLabel) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "The supplied release label is invalid: %s.", releaseLabel)
+	}
+
+	catalog := loadInstanceTypes()
+	supported := map[string]bool{}
+
+	for _, t := range catalog.PreviousGeneration {
+		supported[t] = true
+	}
+
+	for minimums, types := range catalog.Regions[s.region] {
+		if !meetsMinimum(releaseLabel, minimums) {
+			continue
+		}
+
+		for family := range strings.FieldsSeq(types) {
+			name, sizes, _ := strings.Cut(family, ":")
+			for size := range strings.SplitSeq(sizes, ",") {
+				supported[name+"."+size] = true
+			}
+		}
+	}
+
+	out := make([]driver.SupportedInstanceType, 0, len(supported))
+
+	for i := range catalog.Types {
+		if t := &catalog.Types[i]; supported[t.Type] {
+			out = append(out, supportedType(t))
+		}
+	}
+
+	return out, nil
+}
+
+func knownRelease(label string) bool {
+	for _, r := range loadReleases() {
+		if r.Label == label {
+			return true
+		}
+	}
+
+	return false
+}
+
+// meetsMinimum reports whether a release is at or past the minimum listed for
+// its own series, e.g. emr-6.15.0 against "5.36.1 6.10.0 7.0.0".
+func meetsMinimum(label, minimums string) bool {
+	r, ok := parseRelease(label)
+	if !ok {
+		return false
+	}
+
+	for m := range strings.FieldsSeq(minimums) {
+		if least, _ := parseRelease(m); least[0] == r[0] {
+			return r.compare(least) >= 0
+		}
+	}
+
+	return false
+}
+
+func supportedType(t *instanceTypeEntry) driver.SupportedInstanceType {
+	const ebsDefault = 2
+
+	family, _, _ := strings.Cut(t.Type, ".")
+
+	return driver.SupportedInstanceType{
+		Type:                  t.Type,
+		MemoryGB:              t.MemoryGB,
+		StorageGB:             t.StorageGB,
+		VCPU:                  t.VCPU,
+		Is64BitsOnly:          !runs32Bit(t.Type),
+		InstanceFamilyID:      family,
+		EbsOptimizedAvailable: t.EBS > 0,
+		EbsOptimizedByDefault: t.EBS == ebsDefault,
+		NumberOfDisks:         t.Disks,
+		EbsStorageOnly:        t.Disks == 0,
+		Architecture:          t.Arch,
+	}
+}
+
+// runs32Bit names the listed types that also accept 32-bit AMIs.
+func runs32Bit(instanceType string) bool {
+	switch instanceType {
+	case "m1.small", "m1.medium", "c1.medium":
+		return true
+	default:
+		return false
+	}
+}

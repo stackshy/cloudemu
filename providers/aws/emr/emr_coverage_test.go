@@ -97,7 +97,7 @@ func TestProviderCRUDFiltersTagsAndValidation(t *testing.T) {
 	if err != nil || len(groups) != 2 {
 		t.Fatalf("ListInstanceGroups = %+v, %v", groups, err)
 	}
-	insts, err := m.ListInstances(c.ID, driver.InstanceFilter{GroupID: groups[0].ID, GroupTypes: map[string]bool{"MASTER": true}, States: map[string]bool{instanceStateRunning: true}})
+	insts, err := m.ListInstances(c.ID, driver.InstanceFilter{GroupID: groups[0].ID, GroupTypes: map[string]bool{"MASTER": true}, States: map[string]bool{nodeRunning: true}})
 	if err != nil || len(insts) != 1 {
 		t.Fatalf("ListInstances = %+v, %v", insts, err)
 	}

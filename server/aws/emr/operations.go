@@ -2,9 +2,15 @@ package emr
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
+
+// maxListStepIDs is how many step ids ListSteps accepts as a filter.
+const maxListStepIDs = 10
 
 // runJobFlow handles RunJobFlow: create a cluster (JobFlow) and return its id + ARN.
 func (h *Handler) runJobFlow(w http.ResponseWriter, r *http.Request) {
@@ -39,7 +45,12 @@ func (h *Handler) listClusters(w http.ResponseWriter, r *http.Request) {
 			CreatedBefore: epochToTime(in.CreatedBefore),
 		}
 
-		return listClustersOutput{Clusters: clusterSummaries(h.store.ListClusters(f))}, nil
+		items, marker, err := page(h.store.ListClusters(f), in.Marker, newestFirst, func(c *cluster) string { return c.ID })
+		if err != nil {
+			return nil, err
+		}
+
+		return listClustersOutput{Clusters: clusterSummaries(items), Marker: marker}, nil
 	})
 }
 
@@ -57,6 +68,10 @@ func (h *Handler) terminateJobFlows(w http.ResponseWriter, r *http.Request) {
 // addJobFlowSteps handles AddJobFlowSteps.
 func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *addJobFlowStepsInput) (any, error) {
+		for i := range in.Steps {
+			in.Steps[i].ExecutionRoleArn = deref(in.ExecutionRoleArn)
+		}
+
 		ids, err := h.store.AddJobFlowSteps(deref(in.JobFlowID), in.Steps)
 		if err != nil {
 			return nil, err
@@ -69,6 +84,10 @@ func (h *Handler) addJobFlowSteps(w http.ResponseWriter, r *http.Request) {
 // listSteps handles ListSteps with StepStates/StepIds filters.
 func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *listStepsInput) (any, error) {
+		if len(in.StepIDs) > maxListStepIDs {
+			return nil, &driver.ValidationError{Message: fmt.Sprintf("ListSteps accepts at most %d step ids.", maxListStepIDs)}
+		}
+
 		f := stepFilter{States: stateSet(in.StepStates), IDs: stateSet(in.StepIDs)}
 
 		steps, err := h.store.ListSteps(deref(in.ClusterID), f)
@@ -76,7 +95,12 @@ func (h *Handler) listSteps(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		return listStepsOutput{Steps: stepSummaries(steps)}, nil
+		items, marker, err := page(steps, in.Marker, newestFirst, func(st *step) string { return st.ID })
+		if err != nil {
+			return nil, err
+		}
+
+		return listStepsOutput{Steps: stepSummaries(items), Marker: marker}, nil
 	})
 }
 
@@ -95,6 +119,14 @@ func (h *Handler) describeStep(w http.ResponseWriter, r *http.Request) {
 // cancelSteps handles CancelSteps.
 func (h *Handler) cancelSteps(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, _ context.Context, in *cancelStepsInput) (any, error) {
+		// Both options end the same way here: a canceled step runs no process to
+		// interrupt or kill.
+		switch in.StepCancellationOption {
+		case "", "SEND_INTERRUPT", "TERMINATE_PROCESS":
+		default:
+			return nil, &driver.ValidationError{Message: "StepCancellationOption must be SEND_INTERRUPT or TERMINATE_PROCESS."}
+		}
+
 		info, err := h.store.CancelSteps(deref(in.ClusterID), in.StepIDs)
 		if err != nil {
 			return nil, err
@@ -135,7 +167,12 @@ func (h *Handler) listInstanceGroups(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		return listInstanceGroupsOutput{InstanceGroups: groupViews(groups)}, nil
+		items, marker, err := page(groups, in.Marker, listOrder, func(g *instanceGroup) string { return g.ID })
+		if err != nil {
+			return nil, err
+		}
+
+		return listInstanceGroupsOutput{InstanceGroups: groupViews(items), Marker: marker}, nil
 	})
 }
 
@@ -146,6 +183,8 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 			GroupID:    deref(in.InstanceGroupID),
 			GroupTypes: stateSet(in.InstanceGroupTypes),
 			States:     stateSet(in.InstanceStates),
+			FleetID:    deref(in.InstanceFleetID),
+			FleetType:  in.InstanceFleetType,
 		}
 
 		insts, err := h.store.ListInstances(deref(in.ClusterID), f)
@@ -153,7 +192,12 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		return listInstancesOutput{Instances: instanceViews(insts)}, nil
+		items, marker, err := pageOf(insts, in.Marker, instancesPageSize, listOrder, func(i *instance) string { return i.ID })
+		if err != nil {
+			return nil, err
+		}
+
+		return listInstancesOutput{Instances: instanceViews(items), Marker: marker}, nil
 	})
 }
 
