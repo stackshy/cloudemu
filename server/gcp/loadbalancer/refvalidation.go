@@ -42,8 +42,11 @@ func (h *Handler) validateGCPResourceRefs(ctx context.Context, rp gcprest.Resour
 	switch rp.ResourceType {
 	case resourceURLMaps:
 		return h.validateURLMapServiceRefs(ctx, rp, body)
-	case resourceTargetHTTPProxies, resourceTargetHTTPSProxies:
+	case resourceTargetHTTPProxies, resourceTargetHTTPSProxies, resourceTargetTCPProxies,
+		resourceTargetSSLProxies, resourceTargetGRPCProxies:
 		return h.validateProxyRefs(ctx, rp, body)
+	case resourceTargetPools:
+		return h.validatePoolHealthChecks(ctx, rp, body)
 	default:
 		return nil
 	}
@@ -154,27 +157,40 @@ func isBackendServiceRef(ref string) bool {
 	return !strings.Contains(ref, "/") || strings.Contains(ref, "/backendServices/")
 }
 
-// validateProxyRefs rejects a target-proxy body whose urlMap, or (https proxies
-// only) sslCertificates[], names a resource that does not exist in the same
-// scope.
+// validateProxyRefs rejects a target-proxy body whose urlMap, service,
+// sslPolicy or sslCertificates[] names a resource that does not exist in the
+// same scope.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) validateProxyRefs(ctx context.Context, rp gcprest.ResourcePath, body map[string]any) error {
-	if ref, ok := body[fieldURLMap].(string); ok && ref != "" {
-		if err := h.requireGCPResource(ctx, rp, resourceURLMaps, ref, fieldURLMap); err != nil {
+	if ref, ok := body[fieldService].(string); ok && ref != "" {
+		if err := h.requireBackendService(ctx, rp, namedRef{field: fieldService, value: ref}); err != nil {
 			return err
 		}
 	}
 
-	if rp.ResourceType != resourceTargetHTTPSProxies {
-		return nil
+	for field, collection := range map[string]string{fieldURLMap: resourceURLMaps, fieldSslPolicy: resourceSslPolicies} {
+		if ref, ok := body[field].(string); ok && ref != "" {
+			if err := h.requireGCPResource(ctx, rp, collection, ref, field); err != nil {
+				return err
+			}
+		}
 	}
 
-	certs, _ := body[fieldSslCertificates].([]any)
+	switch rp.ResourceType {
+	case resourceTargetGRPCProxies:
+		return h.validateGRPCProxy(ctx, rp, body)
+	case resourceTargetHTTPSProxies, resourceTargetSSLProxies:
+		return h.validateCertificateRefs(ctx, rp, body)
+	}
 
-	for _, c := range certs {
-		ref, ok := c.(string)
-		if !ok || ref == "" {
+	return nil
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) validateCertificateRefs(ctx context.Context, rp gcprest.ResourcePath, body map[string]any) error {
+	for _, ref := range stringList(body[fieldSslCertificates]) {
+		if ref == "" {
 			continue
 		}
 
@@ -186,25 +202,62 @@ func (h *Handler) validateProxyRefs(ctx context.Context, rp gcprest.ResourcePath
 	return nil
 }
 
-// validateProxySetRequest rejects a setUrlMap/setSslCertificates action body
-// whose reference names a resource that does not exist in the same scope.
-//
 //nolint:gocritic // rp is a request-scoped value
-func (h *Handler) validateProxySetRequest(ctx context.Context, rp gcprest.ResourcePath, req *setProxyRequest, list bool) error {
-	if !list {
-		if req.URLMap == "" {
-			return nil
-		}
-
-		return h.requireGCPResource(ctx, rp, resourceURLMaps, req.URLMap, fieldURLMap)
+func (h *Handler) validateGRPCProxy(ctx context.Context, rp gcprest.ResourcePath, body map[string]any) error {
+	if ref, ok := body[fieldURLMap].(string); ok && ref != "" {
+		return h.requireGRPCServices(ctx, rp, lastPathSegment(ref))
 	}
 
-	for _, cert := range req.SslCertificates {
-		if cert == "" {
+	return nil
+}
+
+// requireGRPCServices rejects a URL map that routes to a backend service whose
+// protocol is not GRPC.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) requireGRPCServices(ctx context.Context, rp gcprest.ResourcePath, urlMap string) error {
+	store, ok := h.gcpStore()
+	if !ok {
+		return nil
+	}
+
+	res, err := store.GetGCPResource(ctx, resourceURLMaps, scopeKeyOf(rp), urlMap)
+	if err != nil {
+		return err
+	}
+
+	var refs []namedRef
+
+	collectRefs(res.Body, urlMapServiceFields, &refs)
+
+	for _, ref := range refs {
+		if !isBackendServiceRef(ref.value) {
 			continue
 		}
 
-		if err := h.requireGCPResource(ctx, rp, resourceSslCertificates, cert, fieldSslCertificates); err != nil {
+		tg, err := h.findTGByName(refContext(ctx, ref.value), rp, backendServiceName(ref.value))
+		if err == nil && tg.Protocol != "GRPC" {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field 'resource.urlMap': '%s'. Its backend services must use protocol GRPC.", urlMap)
+		}
+	}
+
+	return nil
+}
+
+// validatePoolHealthChecks rejects a target pool naming a legacy HTTP health
+// check that does not exist. Legacy checks are global.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) validatePoolHealthChecks(ctx context.Context, rp gcprest.ResourcePath, body map[string]any) error {
+	global := gcprest.ResourcePath{Project: rp.Project, Scope: gcprest.ScopeGlobal}
+
+	for _, ref := range stringList(body[fieldHealthChecks]) {
+		if !strings.Contains(ref, "/"+resourceHTTPHealthChecks+"/") {
+			continue
+		}
+
+		if err := h.requireGCPResource(ctx, global, resourceHTTPHealthChecks, ref, fieldHealthChecks); err != nil {
 			return err
 		}
 	}
@@ -287,8 +340,15 @@ func (h *Handler) validateForwardingRuleTarget(ctx context.Context, rp gcprest.R
 	}
 
 	collection := targetCollectionFor(target)
-	if collection == "" {
+	switch collection {
+	case "":
 		return nil
+	case resourceTargetInstances:
+		// A target instance is zonal, so it is looked up in the zone it names.
+		zone, name := refZone(target)
+		zonal := gcprest.ResourcePath{Project: rp.Project, Scope: gcprest.ScopeZones, ScopeName: zone}
+
+		return h.requireGCPResource(ctx, zonal, collection, name, "target")
 	}
 
 	return h.requireGCPResource(ctx, rp, collection, target, "target")
@@ -297,7 +357,10 @@ func (h *Handler) validateForwardingRuleTarget(ctx context.Context, rp gcprest.R
 // targetCollectionFor extracts the collection segment of a forwarding rule's
 // target reference, recognizing only the collections this handler implements.
 func targetCollectionFor(ref string) string {
-	for _, c := range []string{resourceTargetHTTPProxies, resourceTargetHTTPSProxies, resourceTargetPools} {
+	for _, c := range []string{
+		resourceTargetHTTPProxies, resourceTargetHTTPSProxies, resourceTargetTCPProxies, resourceTargetSSLProxies,
+		resourceTargetGRPCProxies, resourceTargetPools, resourceTargetInstances,
+	} {
 		if strings.Contains(ref, "/"+c+"/") {
 			return c
 		}
@@ -306,11 +369,22 @@ func targetCollectionFor(ref string) string {
 	return ""
 }
 
+// refZone returns the zone and name of a zonal resource reference.
+func refZone(ref string) (zone, name string) {
+	parts := strings.Split(ref, "/")
+
+	for i := 0; i+1 < len(parts); i++ {
+		if parts[i] == gcprest.ScopeZones {
+			zone = parts[i+1]
+		}
+	}
+
+	return zone, parts[len(parts)-1]
+}
+
 // validateBackendRefs rejects a backend-service create/patch whose backends[]
-// names an instance group that does not exist, or sets an unrecognized
-// balancingMode. NEG and other non-instance-group backend shapes are not
-// modeled by the opaque instance-group store, so only instance-group
-// references (zonal/regional) are checked.
+// names an instance group or network endpoint group that does not exist, or
+// sets an unrecognized balancingMode.
 func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) error {
 	store, ok := h.gcpStore()
 
@@ -337,8 +411,8 @@ func (h *Handler) validateBackendRefs(ctx context.Context, backends []backend) e
 		if err != nil {
 			if cerrors.IsNotFound(err) {
 				return cerrors.Newf(cerrors.InvalidArgument,
-					"Invalid value for field 'resource.backends[%d].group': '%s'. The referenced instance group resource cannot be found.",
-					i, backends[i].Group)
+					"Invalid value for field 'resource.backends[%d].group': '%s'. The referenced %s resource cannot be found.",
+					i, backends[i].Group, singularOf(collection))
 			}
 
 			return err

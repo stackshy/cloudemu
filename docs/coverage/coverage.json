@@ -12581,6 +12581,16 @@
         ]
       },
       {
+        "name": "GCPBodyValidator",
+        "doc": "GCPBodyValidator is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "ValidateGCPBody",
+            "doc": "ValidateGCPBody rejects a request body with an invalid name or enum value."
+          }
+        ]
+      },
+      {
         "name": "GCPComputeResourceStore",
         "doc": "GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -12612,6 +12622,39 @@
         "operations": [
           {
             "name": "PatchGCPForwardingRule"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworkEndpointStore",
+        "doc": "GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AttachGCPNetworkEndpoints"
+          },
+          {
+            "name": "DetachGCPNetworkEndpoints"
+          },
+          {
+            "name": "ListGCPNetworkEndpoints"
+          }
+        ]
+      },
+      {
+        "name": "GCPSecurityPolicyRules",
+        "doc": "GCPSecurityPolicyRules is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AddGCPSecurityPolicyRule"
+          },
+          {
+            "name": "GetGCPSecurityPolicyRule"
+          },
+          {
+            "name": "PatchGCPSecurityPolicyRule"
+          },
+          {
+            "name": "RemoveGCPSecurityPolicyRule"
           }
         ]
       },
