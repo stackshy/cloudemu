@@ -11,9 +11,9 @@ import (
 )
 
 const (
-	// maxOperations bounds the retained operation history. Real Spanner keeps
-	// finished operations for about a week; this keeps a long-running emulator
-	// from growing without limit.
+	// maxOperations bounds the operation history of the whole emulator, across
+	// all projects. Real Spanner keeps finished operations for about a week;
+	// this keeps a long-running emulator from growing without limit.
 	maxOperations = 10000
 	// evictBatch is how many of the oldest operations one overflow drops.
 	evictBatch = 1000

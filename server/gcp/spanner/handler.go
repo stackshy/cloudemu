@@ -60,6 +60,7 @@ const (
 	segOperations       = "operations"
 	segDatabaseOps      = "databaseOperations"
 	segBackupOps        = "backupOperations"
+	segPartitionOps     = "instancePartitionOperations"
 	segDdl              = "ddl"
 	segRoles            = "databaseRoles"
 	segSessions         = "sessions"
@@ -251,6 +252,8 @@ func (h *Handler) serveInstanceLeaf(w http.ResponseWriter, r *http.Request, inst
 		h.listOperations(w, r, instance, childOperations(instance, segDatabases))
 	case segBackupOps:
 		h.listOperations(w, r, instance, childOperations(instance, segBackups))
+	case segPartitionOps:
+		h.listPartitionOperations(w, r, instance)
 	case segBackupsCopy:
 		h.copyBackup(w, r, instance)
 	case segDatabasesRestore:

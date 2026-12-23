@@ -44,6 +44,14 @@ func (m *Mock) view(in *spdriver.Database) *spdriver.Database {
 	return &d
 }
 
+// opView is the copy an operation keeps: it never reports the schema.
+func (m *Mock) opView(in *spdriver.Database) *spdriver.Database {
+	d := m.view(in)
+	d.DDL = nil
+
+	return d
+}
+
 // checkNewDatabase verifies that name is free under an existing instance. The
 // caller holds the lock.
 func (m *Mock) checkNewDatabase(instance, name string) error {
@@ -88,7 +96,7 @@ func (m *Mock) CreateDatabase(_ context.Context, cfg spdriver.CreateDatabaseConf
 
 	m.databases.Set(cfg.Name, db)
 
-	op := m.record(&spdriver.Operation{Type: spdriver.OpCreateDatabase, TargetName: cfg.Name, Database: m.view(&db)}, "")
+	op := m.record(&spdriver.Operation{Type: spdriver.OpCreateDatabase, TargetName: cfg.Name, Database: m.opView(&db)}, "")
 
 	return m.view(&db), op, nil
 }
@@ -156,7 +164,7 @@ func (m *Mock) UpdateDatabase(
 
 	op := m.record(&spdriver.Operation{
 		Type: spdriver.OpUpdateDatabase, TargetName: name,
-		Database: m.view(&db), UpdateMask: []string{"enable_drop_protection"},
+		Database: m.opView(&db), UpdateMask: []string{"enable_drop_protection"},
 	}, "")
 
 	return m.view(&db), op, nil

@@ -213,7 +213,8 @@ type Backup struct {
 	CreateTime      time.Time
 	VersionTime     time.Time
 	ExpireTime      time.Time
-	DDL             []string // schema captured when the backup was taken
+	MaxExpireTime   time.Time // a copy keeps its source's
+	DDL             []string  // schema captured when the backup was taken
 	DefaultLeader   string
 	Retention       string
 	KMSKeyName      string

@@ -2,7 +2,6 @@ package spanner
 
 import (
 	"net/http"
-	"strconv"
 	"strings"
 
 	"google.golang.org/api/googleapi"
@@ -122,7 +121,7 @@ func databasePayload(op *spdriver.Operation) (metadata, response googleapi.RawMe
 		metadata = typedAny(&sp.UpdateDatabaseMetadata{
 			Request: &sp.UpdateDatabaseRequest{
 				Database:   &sp.Database{Name: db.Name, EnableDropProtection: db.EnableDropProtection},
-				UpdateMask: strings.Join(op.UpdateMask, ","),
+				UpdateMask: wireFieldMask(op.UpdateMask),
 			},
 			Progress: progress(op),
 		}, databaseTypePrefix+"UpdateDatabaseMetadata")
@@ -132,6 +131,25 @@ func databasePayload(op *spdriver.Operation) (metadata, response googleapi.RawMe
 	}
 
 	return metadata, typedAny(db, databaseTypePrefix+"Database")
+}
+
+// wireFieldMask renders proto field paths as a proto3 JSON FieldMask, whose
+// paths are lowerCamelCase. protojson rejects snake_case.
+func wireFieldMask(paths []string) string {
+	out := make([]string, len(paths))
+
+	for i, path := range paths {
+		words := strings.Split(path, "_")
+		for j := 1; j < len(words); j++ {
+			if words[j] != "" {
+				words[j] = strings.ToUpper(words[j][:1]) + words[j][1:]
+			}
+		}
+
+		out[i] = strings.Join(words, "")
+	}
+
+	return strings.Join(out, ",")
 }
 
 // serveOperation resolves a long-running operation poll. The operation resource
@@ -165,7 +183,7 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent 
 		return
 	}
 
-	match, ok := parseFilter(w, r, fieldName, "done", "metadata.@type")
+	filter, ok := parseFilter(w, r, fieldName, "done", "error", "metadata", "response")
 	if !ok {
 		return
 	}
@@ -177,10 +195,7 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent 
 			continue
 		}
 
-		wireOp := toWireOperation(&all[i])
-		if match(map[string]string{
-			fieldName: wireOp.Name, "done": strconv.FormatBool(wireOp.Done), "metadata.@type": metadataType(wireOp),
-		}) {
+		if wireOp := toWireOperation(&all[i]); filter.Match(wireOp) {
 			ops = append(ops, wireOp)
 		}
 	}
@@ -191,6 +206,22 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, parent 
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, &sp.ListOperationsResponse{Operations: page, NextPageToken: next})
+}
+
+// listPartitionOperations answers an existing instance with an empty list:
+// instance partitions are not emulated, so there are no operations on them.
+func (h *Handler) listPartitionOperations(w http.ResponseWriter, r *http.Request, instance string) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	if _, err := h.db.GetInstance(r.Context(), instance); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, &sp.ListInstancePartitionOperationsResponse{})
 }
 
 // ownOperations keeps the operations on parent itself, not on its children.

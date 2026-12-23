@@ -29,6 +29,7 @@ func toWireBackup(in *spdriver.Backup) *sp.Backup {
 		CreateTime:      formatTime(in.CreateTime),
 		VersionTime:     formatTime(in.VersionTime),
 		ExpireTime:      formatTime(in.ExpireTime),
+		MaxExpireTime:   formatTime(in.MaxExpireTime),
 		EncryptionInfo:  firstEncryption(in.KMSKeyName, in.KMSKeyNames),
 	}
 }
@@ -139,7 +140,8 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, instance s
 		return
 	}
 
-	match, ok := parseFilter(w, r, fieldName, "database", "state")
+	filter, ok := parseFilter(w, r, fieldName, "database", "state",
+		"create_time", "expire_time", "version_time", "size_bytes", "backup_schedules")
 	if !ok {
 		return
 	}
@@ -147,8 +149,8 @@ func (h *Handler) listBackups(w http.ResponseWriter, r *http.Request, instance s
 	backups := make([]*sp.Backup, 0, len(all))
 
 	for i := range all {
-		if match(map[string]string{fieldName: all[i].Name, "database": all[i].Database, "state": all[i].State}) {
-			backups = append(backups, toWireBackup(&all[i]))
+		if b := toWireBackup(&all[i]); filter.Match(b) {
+			backups = append(backups, b)
 		}
 	}
 

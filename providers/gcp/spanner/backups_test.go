@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
@@ -196,5 +197,69 @@ func TestInstanceConfigCatalog(t *testing.T) {
 	all, err := m.ListInstanceConfigs(ctx, "p1")
 	if err != nil || len(all) != 72 {
 		t.Fatalf("catalog size = %d (%v)", len(all), err)
+	}
+}
+
+func TestRestoreNeedsSameProjectAndConfig(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+
+	mustInstance(t, m, "main", 1, 0)
+	db := mustDatabase(t, m, "main", "orders")
+	backup := instName("main") + "/backups/nightly"
+
+	if _, _, err := m.CreateBackup(ctx, &spdriver.CreateBackupConfig{
+		Name: backup, Database: db, ExpireTime: m.opts.Clock.Now().Add(24 * time.Hour),
+	}); err != nil {
+		t.Fatalf("CreateBackup: %v", err)
+	}
+
+	for name, config := range map[string]string{
+		"projects/other/instances/main": "projects/other/instanceConfigs/regional-us-central1",
+		instName("europe"):              "projects/p1/instanceConfigs/regional-europe-west1",
+	} {
+		if _, _, err := m.CreateInstance(ctx, spdriver.CreateInstanceConfig{
+			Name: name, Config: config, DisplayName: "Target " + config[len(config)-5:], NodeCount: 1,
+		}); err != nil {
+			t.Fatalf("CreateInstance %s: %v", name, err)
+		}
+
+		if _, _, err := m.RestoreDatabase(ctx, name+"/databases/copy", backup); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("restore into %s: got %v, want InvalidArgument", name, err)
+		}
+	}
+}
+
+func TestCopyBackupExpiryCappedAtSource(t *testing.T) {
+	m := newTestMock()
+	ctx := context.Background()
+	clock, _ := m.opts.Clock.(*config.FakeClock)
+
+	mustInstance(t, m, "main", 1, 0)
+	db := mustDatabase(t, m, "main", "orders", "CREATE TABLE t (id INT64) PRIMARY KEY(id)")
+	source := instName("main") + "/backups/source"
+	limit := clock.Now().Add(maxBackupLifetime)
+
+	_, op, err := m.CreateBackup(ctx, &spdriver.CreateBackupConfig{Name: source, Database: db, ExpireTime: limit})
+	if err != nil || op.Backup.DDL != nil {
+		t.Fatalf("CreateBackup: %v, operation DDL %v", err, op.Backup.DDL)
+	}
+
+	clock.Advance(48 * time.Hour)
+
+	cfg := spdriver.CopyBackupConfig{Name: instName("main") + "/backups/copied", SourceBackup: source, ExpireTime: limit.Add(time.Hour)}
+	if _, _, err := m.CopyBackup(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("copy past the source limit: got %v", err)
+	}
+
+	cfg.ExpireTime = limit
+
+	copied, _, err := m.CopyBackup(ctx, cfg)
+	if err != nil || !copied.MaxExpireTime.Equal(limit) {
+		t.Fatalf("CopyBackup: %v %+v", err, copied)
+	}
+
+	if _, err := m.UpdateBackupExpireTime(ctx, cfg.Name, limit.Add(time.Hour)); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("patch past max_expire_time: got %v", err)
 	}
 }
