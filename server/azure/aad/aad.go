@@ -96,8 +96,11 @@ func (*MetadataHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			KeyVaultDNS:       "vault.azure.net",
 			Storage:           "core.windows.net",
 		},
-		Batch:                    baseSlash,
-		ResourceManager:          baseSlash,
+		Batch: baseSlash,
+		// go-azure-sdk appends "/subscriptions/..." to resourceManager as is;
+		// with a trailing slash the doubled slash makes its delete poller drop
+		// the resource name and poll the parent collection forever.
+		ResourceManager:          base,
 		ActiveDirectoryDataLake:  baseSlash,
 		SQLManagement:            baseSlash,
 		MicrosoftGraphResourceID: baseSlash,

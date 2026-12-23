@@ -52,7 +52,17 @@ func isOpPoll(path string) bool {
 	return false
 }
 
-func opKey(path string) string { return strings.ToLower(strings.TrimRight(path, "/")) }
+// opKey normalizes an operation path. Repeated slashes collapse, as ARM
+// ignores them: a client that joins an endpoint ending in "/" with the issued
+// path polls "//subscriptions/...".
+func opKey(path string) string {
+	key := strings.ToLower(strings.TrimRight(path, "/"))
+	for strings.Contains(key, "//") {
+		key = strings.ReplaceAll(key, "//", "/")
+	}
+
+	return key
+}
 
 func (a *asyncOps) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet && isOpPoll(r.URL.Path) {
