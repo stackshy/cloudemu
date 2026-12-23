@@ -10,39 +10,19 @@ type tagResourceRequest struct {
 	Tags map[string]string `json:"tags"`
 }
 
-// serveTags routes /tags/{resourceArn}. The ARN spans multiple path segments
-// (it contains a slash), so rest is rejoined into the full ARN.
-//
-// TagResource is POST /tags/{resourceArn}, UntagResource is
-// DELETE /tags/{resourceArn}?tagKeys=..., ListTagsForResource is GET.
-func (h *Handler) serveTags(w http.ResponseWriter, r *http.Request, rest []string) {
-	if len(rest) == 0 {
-		notFoundPath(w, r.URL.Path)
-
-		return
-	}
-
-	resourceArn := strings.Join(rest, "/")
-
-	switch r.Method {
-	case http.MethodPost:
-		h.tagResource(w, r, resourceArn)
-	case http.MethodDelete:
-		h.untagResource(w, r, resourceArn)
-	case http.MethodGet:
-		h.listTagsForResource(w, r, resourceArn)
-	default:
-		methodNotAllowed(w)
-	}
+// tagARN rejoins the ARN of a /tags/{resourceArn} path, which spans several
+// segments when its slash is not escaped.
+func tagARN(segs []string) string {
+	return strings.Join(segs[1:], "/")
 }
 
-func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
+func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, segs []string) {
 	var req tagResourceRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 
-	if err := h.g.TagResource(r.Context(), resourceArn, req.Tags); err != nil {
+	if err := h.g.TagResource(r.Context(), tagARN(segs), req.Tags); err != nil {
 		writeErr(w, err)
 
 		return
@@ -51,10 +31,10 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, resourceAr
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
+func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, segs []string) {
 	tagKeys := r.URL.Query()["tagKeys"]
 
-	if err := h.g.UntagResource(r.Context(), resourceArn, tagKeys); err != nil {
+	if err := h.g.UntagResource(r.Context(), tagARN(segs), tagKeys); err != nil {
 		writeErr(w, err)
 
 		return
@@ -63,8 +43,8 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, resource
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
-	tags, err := h.g.ListTagsForResource(r.Context(), resourceArn)
+func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, segs []string) {
+	tags, err := h.g.ListTagsForResource(r.Context(), tagARN(segs))
 	if err != nil {
 		writeErr(w, err)
 

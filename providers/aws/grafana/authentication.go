@@ -2,37 +2,45 @@ package grafana
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
 // UpdateWorkspaceAuthentication replaces the workspace's authentication
-// providers and records whether a SAML configuration was supplied, which is
-// reflected in the authentication summary's samlConfigurationStatus.
+// providers and, when one is supplied, its SAML configuration. Dropping SAML
+// from the providers drops the configuration with it.
 func (m *Mock) UpdateWorkspaceAuthentication(_ context.Context, in *driver.UpdateAuthenticationInput) (*driver.Workspace, error) {
-	var updated driver.Workspace
+	if err := validateAuthProviders(in.AuthenticationProviders); err != nil {
+		return nil, err
+	}
 
-	ok := m.workspaces.Update(in.ID, func(w driver.Workspace) driver.Workspace {
-		if in.AuthenticationProviders != nil {
-			w.AuthenticationProviders = copyStrings(in.AuthenticationProviders)
+	usesSaml := slices.Contains(in.AuthenticationProviders, driver.AuthSAML)
+
+	if in.SamlConfiguration != nil {
+		if !usesSaml {
+			return nil, validation("samlConfiguration", "samlConfiguration needs SAML in authenticationProviders")
 		}
 
-		if in.SamlConfigured {
+		if err := validateSaml(in.SamlConfiguration); err != nil {
+			return nil, err
+		}
+	}
+
+	return m.changeWorkspace(in.ID, "", func(w *driver.Workspace) error {
+		w.AuthenticationProviders = copyStrings(in.AuthenticationProviders)
+
+		switch {
+		case !usesSaml:
+			w.SamlConfiguration = nil
+			w.SamlConfigurationStatus = driver.SamlNotConfigured
+		case in.SamlConfiguration != nil:
+			w.SamlConfiguration = copySaml(in.SamlConfiguration)
 			w.SamlConfigurationStatus = driver.SamlConfigured
 		}
 
-		w.Modified = m.now()
-		updated = w
-
-		return w
+		return nil
 	})
-	if !ok {
-		return nil, notFound(in.ID)
-	}
-
-	out := copyWorkspace(&updated)
-
-	return &out, nil
 }
 
 // DescribeWorkspaceAuthentication returns a copy of the workspace whose

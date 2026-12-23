@@ -1,10 +1,12 @@
 // Package driver defines the interface and types for the Amazon Managed Grafana
 // control-plane API (restJson1). It models Grafana workspaces plus their
-// configuration string, authentication summary and resource tags.
+// configuration string, authentication (including the SAML configuration),
+// license, API keys, service accounts and tokens, user permissions, and
+// resource tags.
 //
 // This is a control-plane-only surface: the emulator never runs a Grafana
-// server. A workspace is created directly in the ACTIVE state so an IaC waiter
-// that blocks on status does not hang. The computed fields clients and IaC
+// server. A workspace reports ACTIVE as soon as it is created, unless
+// config.Options.AsyncSettle asks for the real CREATING window first. The computed fields clients and IaC
 // tools read back (the id (g-[0-9a-f]{10}), the derived arn, the endpoint, the
 // grafanaVersion, the status and the created timestamp) are minted once at
 // create and stored, so repeated DescribeWorkspace/ListWorkspaces reads and a
@@ -28,14 +30,50 @@ type Page struct {
 	MaxResults int32
 }
 
-// Workspace status values. A newly created workspace is ACTIVE so an IaC create
-// waiter (which blocks until status is ACTIVE) completes without a multi-minute
-// real-cloud provisioning wait.
+// Workspace status values. The transitional ones are only observable when
+// config.Options.AsyncSettle is set; otherwise a workspace is always ACTIVE.
 const (
-	StatusActive   = "ACTIVE"
-	StatusCreating = "CREATING"
-	StatusUpdating = "UPDATING"
-	StatusDeleting = "DELETING"
+	StatusActive          = "ACTIVE"
+	StatusCreating        = "CREATING"
+	StatusUpdating        = "UPDATING"
+	StatusUpgrading       = "UPGRADING"
+	StatusVersionUpdating = "VERSION_UPDATING"
+	StatusDeleting        = "DELETING"
+)
+
+// Account access types.
+const (
+	AccessCurrentAccount = "CURRENT_ACCOUNT"
+	AccessOrganization   = "ORGANIZATION"
+)
+
+// Permission types.
+const (
+	PermissionCustomerManaged = "CUSTOMER_MANAGED"
+	PermissionServiceManaged  = "SERVICE_MANAGED"
+)
+
+// License types. AWS no longer offers the free trial, but it is still a valid
+// enum value.
+const (
+	LicenseEnterprise          = "ENTERPRISE"
+	LicenseEnterpriseFreeTrial = "ENTERPRISE_FREE_TRIAL"
+)
+
+// Grafana roles, used by API keys, service accounts and user permissions.
+const (
+	RoleAdmin  = "ADMIN"
+	RoleEditor = "EDITOR"
+	RoleViewer = "VIEWER"
+)
+
+// IAM Identity Center principal types and permission update actions.
+const (
+	UserTypeSSOUser  = "SSO_USER"
+	UserTypeSSOGroup = "SSO_GROUP"
+
+	ActionAdd    = "ADD"
+	ActionRevoke = "REVOKE"
 )
 
 // SAML configuration status values reported on a workspace's authentication
@@ -70,6 +108,9 @@ type Workspace struct {
 	PermissionType           string
 	AuthenticationProviders  []string
 	SamlConfigurationStatus  string
+	SamlConfiguration        *SamlConfiguration `json:",omitempty"`
+	LicenseType              string             `json:",omitempty"`
+	GrafanaToken             string             `json:",omitempty"`
 	DataSources              []string
 	NotificationDestinations []string
 	OrganizationalUnits      []string
@@ -137,17 +178,129 @@ type UpdateConfigurationInput struct {
 	GrafanaVersion *string
 }
 
-// UpdateAuthenticationInput is the input to UpdateWorkspaceAuthentication.
-// SamlConfigured records whether a SAML configuration was supplied, which the
-// authentication summary reports as its samlConfigurationStatus.
+// UpdateAuthenticationInput is the input to UpdateWorkspaceAuthentication. A
+// nil SamlConfiguration keeps the configuration the workspace already has.
 type UpdateAuthenticationInput struct {
-	ID                      string
-	AuthenticationProviders []string
-	SamlConfigured          bool
+	ID                      string             `json:"-"`
+	AuthenticationProviders []string           `json:"authenticationProviders"`
+	SamlConfiguration       *SamlConfiguration `json:"samlConfiguration"`
+}
+
+// SamlConfiguration is a workspace's SAML setup, in its request and response
+// wire shape.
+type SamlConfiguration struct {
+	IdpMetadata           IdpMetadata         `json:"idpMetadata"`
+	AssertionAttributes   AssertionAttributes `json:"assertionAttributes"`
+	RoleValues            RoleValues          `json:"roleValues"`
+	AllowedOrganizations  []string            `json:"allowedOrganizations,omitempty"`
+	LoginValidityDuration int32               `json:"loginValidityDuration,omitempty"` // minutes
+}
+
+// IdpMetadata is a union: exactly one of URL and XML is set.
+type IdpMetadata struct {
+	URL string `json:"url,omitempty"`
+	XML string `json:"xml,omitempty"`
+}
+
+// AssertionAttributes names the SAML assertion attributes that carry each piece
+// of user information.
+type AssertionAttributes struct {
+	Email  string `json:"email,omitempty"`
+	Groups string `json:"groups,omitempty"`
+	Login  string `json:"login,omitempty"`
+	Name   string `json:"name,omitempty"`
+	Org    string `json:"org,omitempty"`
+	Role   string `json:"role,omitempty"`
+}
+
+// RoleValues lists the assertion role values granted the Admin and Editor roles.
+type RoleValues struct {
+	Admin  []string `json:"admin,omitempty"`
+	Editor []string `json:"editor,omitempty"`
+}
+
+// AssociateLicenseInput is the input to AssociateLicense. GrafanaToken links the
+// account to a Grafana Labs account and is optional.
+type AssociateLicenseInput struct {
+	WorkspaceID  string
+	LicenseType  string
+	GrafanaToken string
+}
+
+// CreateAPIKeyInput is the input to CreateWorkspaceAPIKey.
+type CreateAPIKeyInput struct {
+	WorkspaceID   string `json:"-"`
+	Name          string `json:"keyName"`
+	Role          string `json:"keyRole"`
+	SecondsToLive int32  `json:"secondsToLive"`
+}
+
+// CreateServiceAccountInput is the input to CreateWorkspaceServiceAccount.
+type CreateServiceAccountInput struct {
+	WorkspaceID string `json:"-"`
+	Name        string `json:"name"`
+	Role        string `json:"grafanaRole"`
+}
+
+// ServiceAccount is a workspace service account.
+type ServiceAccount struct {
+	ID       string
+	Name     string
+	Role     string
+	Disabled bool
+}
+
+// CreateServiceAccountTokenInput is the input to
+// CreateWorkspaceServiceAccountToken.
+type CreateServiceAccountTokenInput struct {
+	WorkspaceID      string `json:"-"`
+	ServiceAccountID string `json:"-"`
+	Name             string `json:"name"`
+	SecondsToLive    int32  `json:"secondsToLive"`
+}
+
+// ServiceAccountToken describes a service account token. It never carries the
+// secret key, which only CreateWorkspaceServiceAccountToken returns.
+type ServiceAccountToken struct {
+	ID               string
+	ServiceAccountID string
+	Name             string
+	CreatedAt        time.Time
+	ExpiresAt        time.Time
+}
+
+// User is an IAM Identity Center user or group.
+type User struct {
+	ID   string `json:"id"`
+	Type string `json:"type"`
+}
+
+// UpdateInstruction adds a role to, or revokes it from, a list of users.
+type UpdateInstruction struct {
+	Action string `json:"action"`
+	Role   string `json:"role"`
+	Users  []User `json:"users"`
+}
+
+// PermissionEntry is the role a user or group holds in a workspace.
+type PermissionEntry struct {
+	User User   `json:"user"`
+	Role string `json:"role"`
+}
+
+// ListPermissionsInput is the input to ListPermissions. Empty filters match
+// everything.
+type ListPermissionsInput struct {
+	WorkspaceID string
+	UserType    string
+	UserID      string
+	GroupID     string
+	Page        Page
 }
 
 // Grafana is the Amazon Managed Grafana control-plane surface: workspaces, their
-// configuration string, their authentication summary, and resource tags.
+// configuration, authentication and license, the API keys, service accounts and
+// permissions inside them, and resource tags.
 type Grafana interface {
 	CreateWorkspace(ctx context.Context, in *CreateWorkspaceInput) (*Workspace, error)
 	DescribeWorkspace(ctx context.Context, id string) (*Workspace, error)
@@ -160,6 +313,31 @@ type Grafana interface {
 
 	UpdateWorkspaceAuthentication(ctx context.Context, in *UpdateAuthenticationInput) (*Workspace, error)
 	DescribeWorkspaceAuthentication(ctx context.Context, id string) (*Workspace, error)
+
+	// ListVersions lists the versions to create, or to upgrade a given workspace to.
+	ListVersions(ctx context.Context, workspaceID string, page Page) (versions []string, nextToken string, err error)
+
+	AssociateLicense(ctx context.Context, in *AssociateLicenseInput) (*Workspace, error)
+	DisassociateLicense(ctx context.Context, workspaceID, licenseType string) (*Workspace, error)
+
+	// CreateWorkspaceAPIKey returns the secret key, which cannot be read back.
+	CreateWorkspaceAPIKey(ctx context.Context, in *CreateAPIKeyInput) (key string, err error)
+	DeleteWorkspaceAPIKey(ctx context.Context, workspaceID, keyName string) error
+
+	CreateWorkspaceServiceAccount(ctx context.Context, in *CreateServiceAccountInput) (*ServiceAccount, error)
+	DeleteWorkspaceServiceAccount(ctx context.Context, workspaceID, serviceAccountID string) error
+	ListWorkspaceServiceAccounts(ctx context.Context, workspaceID string, page Page) (
+		accounts []ServiceAccount, nextToken string, err error)
+
+	// CreateWorkspaceServiceAccountToken returns the secret key, which cannot be read back.
+	CreateWorkspaceServiceAccountToken(ctx context.Context, in *CreateServiceAccountTokenInput) (
+		token *ServiceAccountToken, key string, err error)
+	DeleteWorkspaceServiceAccountToken(ctx context.Context, workspaceID, serviceAccountID, tokenID string) error
+	ListWorkspaceServiceAccountTokens(ctx context.Context, workspaceID, serviceAccountID string, page Page) (
+		tokens []ServiceAccountToken, nextToken string, err error)
+
+	UpdatePermissions(ctx context.Context, workspaceID string, batch []UpdateInstruction) error
+	ListPermissions(ctx context.Context, in *ListPermissionsInput) (entries []PermissionEntry, nextToken string, err error)
 
 	TagResource(ctx context.Context, resourceArn string, tags map[string]string) error
 	UntagResource(ctx context.Context, resourceArn string, tagKeys []string) error

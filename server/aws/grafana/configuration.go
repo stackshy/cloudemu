@@ -13,26 +13,14 @@ type configurationRequest struct {
 	GrafanaVersion *string `json:"grafanaVersion"`
 }
 
-// serveConfiguration routes the /workspaces/{id}/configuration sub-resource.
-func (h *Handler) serveConfiguration(w http.ResponseWriter, r *http.Request, id string) {
-	switch r.Method {
-	case http.MethodGet:
-		h.describeWorkspaceConfiguration(w, r, id)
-	case http.MethodPut:
-		h.updateWorkspaceConfiguration(w, r, id)
-	default:
-		methodNotAllowed(w)
-	}
-}
-
-func (h *Handler) updateWorkspaceConfiguration(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) updateWorkspaceConfiguration(w http.ResponseWriter, r *http.Request, segs []string) {
 	var req configurationRequest
 	if !decodeBody(w, r, &req) {
 		return
 	}
 
 	err := h.g.UpdateWorkspaceConfiguration(r.Context(), &driver.UpdateConfigurationInput{
-		ID:             id,
+		ID:             segs[segWorkspace],
 		Configuration:  req.Configuration,
 		GrafanaVersion: req.GrafanaVersion,
 	})
@@ -45,8 +33,8 @@ func (h *Handler) updateWorkspaceConfiguration(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusAccepted, map[string]any{})
 }
 
-func (h *Handler) describeWorkspaceConfiguration(w http.ResponseWriter, r *http.Request, id string) {
-	configuration, grafanaVersion, err := h.g.DescribeWorkspaceConfiguration(r.Context(), id)
+func (h *Handler) describeWorkspaceConfiguration(w http.ResponseWriter, r *http.Request, segs []string) {
+	configuration, grafanaVersion, err := h.g.DescribeWorkspaceConfiguration(r.Context(), segs[segWorkspace])
 	if err != nil {
 		writeErr(w, err)
 

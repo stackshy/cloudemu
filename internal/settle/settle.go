@@ -107,6 +107,8 @@ const (
 
 	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultGrafanaWorkspaceSettle = 2 * time.Second // Managed Grafana workspace CREATING/UPDATING/DELETING->settled
 )
 
 // Window is a read-time overlay describing a resource still settling into its

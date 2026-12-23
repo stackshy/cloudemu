@@ -52,8 +52,8 @@ func TestCreateComputedFields(t *testing.T) {
 		t.Fatalf("status = %q, want ACTIVE", w.Status)
 	}
 
-	if w.GrafanaVersion != "9.4" {
-		t.Fatalf("grafanaVersion = %q, want default 9.4", w.GrafanaVersion)
+	if w.GrafanaVersion != "13.2" {
+		t.Fatalf("grafanaVersion = %q, want default 13.2", w.GrafanaVersion)
 	}
 
 	if !strings.Contains(w.Arn, ":grafana:") || !strings.Contains(w.Arn, "/workspaces/"+w.ID) {
@@ -153,7 +153,7 @@ func TestUpdateRemoveVpc(t *testing.T) {
 func TestConfiguration(t *testing.T) {
 	m := newMock()
 	ctx := context.Background()
-	w := createWS(t, m)
+	w := createVersion(t, m, "9.4")
 
 	cfg, ver, err := m.DescribeWorkspaceConfiguration(ctx, w.ID)
 	requireNoError(t, err)
@@ -193,7 +193,7 @@ func TestAuthentication(t *testing.T) {
 	updated, err := m.UpdateWorkspaceAuthentication(ctx, &driver.UpdateAuthenticationInput{
 		ID:                      w.ID,
 		AuthenticationProviders: []string{driver.AuthAWSSSO, driver.AuthSAML},
-		SamlConfigured:          true,
+		SamlConfiguration:       &driver.SamlConfiguration{IdpMetadata: driver.IdpMetadata{XML: "<md/>"}},
 	})
 	requireNoError(t, err)
 

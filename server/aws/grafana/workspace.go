@@ -6,7 +6,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
-func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request, _ []string) {
 	var in driver.CreateWorkspaceInput
 	if !decodeBody(w, r, &in) {
 		return
@@ -19,27 +19,27 @@ func (h *Handler) createWorkspace(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, map[string]any{"workspace": workspaceToWire(out)})
+	writeJSON(w, http.StatusAccepted, workspaceResponse(out))
 }
 
-func (h *Handler) describeWorkspace(w http.ResponseWriter, r *http.Request, id string) {
-	out, err := h.g.DescribeWorkspace(r.Context(), id)
+func (h *Handler) describeWorkspace(w http.ResponseWriter, r *http.Request, segs []string) {
+	out, err := h.g.DescribeWorkspace(r.Context(), segs[segWorkspace])
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"workspace": workspaceToWire(out)})
+	writeJSON(w, http.StatusOK, workspaceResponse(out))
 }
 
-func (h *Handler) updateWorkspace(w http.ResponseWriter, r *http.Request, id string) {
+func (h *Handler) updateWorkspace(w http.ResponseWriter, r *http.Request, segs []string) {
 	var in driver.UpdateWorkspaceInput
 	if !decodeBody(w, r, &in) {
 		return
 	}
 
-	in.ID = id
+	in.ID = segs[segWorkspace]
 
 	out, err := h.g.UpdateWorkspace(r.Context(), &in)
 	if err != nil {
@@ -48,21 +48,21 @@ func (h *Handler) updateWorkspace(w http.ResponseWriter, r *http.Request, id str
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, map[string]any{"workspace": workspaceToWire(out)})
+	writeJSON(w, http.StatusAccepted, workspaceResponse(out))
 }
 
-func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, id string) {
-	out, err := h.g.DeleteWorkspace(r.Context(), id)
+func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, segs []string) {
+	out, err := h.g.DeleteWorkspace(r.Context(), segs[segWorkspace])
 	if err != nil {
 		writeErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusAccepted, map[string]any{"workspace": workspaceToWire(out)})
+	writeJSON(w, http.StatusAccepted, workspaceResponse(out))
 }
 
-func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, _ []string) {
 	q := r.URL.Query()
 
 	items, next, err := h.g.ListWorkspaces(r.Context(), driver.Page{

@@ -11,20 +11,30 @@ import (
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
 
-// grafanaSnapshot is the full serialized state of the Grafana mock. The store
-// holds exported driver types, so it serializes directly, keyed by workspace id.
-// The wired opts are not serialized.
+// grafanaSnapshot is the full serialized state of the Grafana mock, keyed by
+// workspace id. API key and token secrets are not in it because the mock never
+// keeps them. Transitional statuses are not saved: a restored workspace has
+// settled, and one that was being deleted is gone. Access is absent from
+// snapshots written before it existed.
 type grafanaSnapshot struct {
 	Workspaces map[string]driver.Workspace `json:"workspaces,omitempty"`
+	Access     map[string]*workspaceAccess `json:"access,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. Grafana is
 // control-plane only and holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := grafanaSnapshot{}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	if m.workspaces.Len() > 0 {
-		snap.Workspaces = m.workspaces.All()
+	snap := grafanaSnapshot{Workspaces: m.workspaces.All(), Access: map[string]*workspaceAccess{}}
+
+	for id := range snap.Workspaces {
+		if m.deleting[id] {
+			delete(snap.Workspaces, id)
+		} else if a, ok := m.access[id]; ok {
+			snap.Access[id] = a
+		}
 	}
 
 	b, err := json.Marshal(snap)
@@ -44,8 +54,16 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("grafana: parse snapshot: %w", err)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	for id := range snap.Workspaces {
+		m.remove(id)
 		m.workspaces.Set(id, snap.Workspaces[id])
+
+		if a := snap.Access[id]; a != nil {
+			m.access[id] = a.init()
+		}
 	}
 
 	return nil
