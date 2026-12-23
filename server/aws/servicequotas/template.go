@@ -1,12 +1,18 @@
 package servicequotas
 
 import (
+	"regexp"
+
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/features/quota"
 )
 
 // templateRegion is the only Region that serves the quota request template.
 const templateRegion = "us-east-1"
+
+// regionPattern is the Region pattern of the aws partition in the AWS SDKs. Only
+// the shape is checked, so a Region newer than this code is accepted.
+var regionPattern = regexp.MustCompile(`^(us|eu|ap|sa|ca|me|af|il|mx)-\w+-\d+$`)
 
 const (
 	associated    = "ASSOCIATED"
@@ -74,6 +80,10 @@ func (h *Handler) checkTemplateKey(in *templateRequestInput, more ...constraint)
 func (h *Handler) putTemplateRequest(in *templateRequestInput) (any, error) {
 	if err := h.checkTemplateKey(in, desiredValue(in.DesiredValue)); err != nil {
 		return nil, err
+	}
+
+	if !regionPattern.MatchString(in.AwsRegion) {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "%s is not an AWS Region", in.AwsRegion)
 	}
 
 	req, err := h.reg.PutTemplateRequest(in.AwsRegion, in.ServiceCode, in.QuotaCode, *in.DesiredValue)
