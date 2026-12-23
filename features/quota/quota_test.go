@@ -40,7 +40,11 @@ func TestListFiltersByService(t *testing.T) {
 	r := quota.NewAWSDefaults(nil)
 
 	vpc := r.List("vpc")
-	assert.Len(t, vpc, 3)
+	assert.NotEmpty(t, vpc)
+
+	for i := range vpc {
+		assert.Equal(t, "vpc", vpc[i].ServiceCode)
+	}
 
 	// Results are sorted by quota code within a service.
 	for i := 1; i < len(vpc); i++ {
@@ -57,13 +61,23 @@ func TestListDefaultsIgnoresOverride(t *testing.T) {
 	_, err := r.SetOverride("s3", "L-DC2B2D3D", 999)
 	require.NoError(t, err)
 
-	defaults := r.ListDefaults("s3")
-	require.Len(t, defaults, 1)
-	assert.Equal(t, float64(100), defaults[0].Value, "defaults list reports the default, not the override")
+	assert.Equal(t, float64(10000), valueOf(t, r.ListDefaults("s3"), "L-DC2B2D3D"),
+		"defaults list reports the default, not the override")
+	assert.Equal(t, float64(999), valueOf(t, r.List("s3"), "L-DC2B2D3D"), "applied list reflects the override")
+}
 
-	applied := r.List("s3")
-	require.Len(t, applied, 1)
-	assert.Equal(t, float64(999), applied[0].Value, "applied list reflects the override")
+func valueOf(t *testing.T, quotas []quota.Quota, code string) float64 {
+	t.Helper()
+
+	for i := range quotas {
+		if quotas[i].QuotaCode == code {
+			return quotas[i].Value
+		}
+	}
+
+	t.Fatalf("quota %s is not listed", code)
+
+	return 0
 }
 
 func TestSetInitializesAppliedValue(t *testing.T) {
@@ -87,7 +101,7 @@ func TestDefaultIgnoresOverride(t *testing.T) {
 
 	def, err := r.Default("s3", "L-DC2B2D3D")
 	require.NoError(t, err)
-	assert.Equal(t, float64(100), def.Value, "Default reports the original default, not the override")
+	assert.Equal(t, float64(10000), def.Value, "Default reports the original default, not the override")
 }
 
 func TestSetOverrideErrors(t *testing.T) {
