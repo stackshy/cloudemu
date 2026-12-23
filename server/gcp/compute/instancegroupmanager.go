@@ -262,8 +262,30 @@ type migCurrentActions struct {
 	Recreating             int `json:"recreating"`
 }
 
+// migStatus carries every block Terraform's flattener dereferences.
 type migStatus struct {
-	IsStable bool `json:"isStable"`
+	IsStable      bool             `json:"isStable"`
+	VersionTarget migVersionTarget `json:"versionTarget"`
+	Stateful      migStateful      `json:"stateful"`
+}
+
+type migVersionTarget struct {
+	IsReached bool `json:"isReached"`
+}
+
+type migStateful struct {
+	HasStatefulConfig  bool `json:"hasStatefulConfig"`
+	PerInstanceConfigs struct {
+		AllEffective bool `json:"allEffective"`
+	} `json:"perInstanceConfigs"`
+}
+
+// stableStatus is the status of a group whose instances match its template.
+func stableStatus() *migStatus {
+	s := &migStatus{IsStable: true, VersionTarget: migVersionTarget{IsReached: true}}
+	s.Stateful.PerInstanceConfigs.AllEffective = true
+
+	return s
 }
 
 type migListResponse struct {
@@ -417,6 +439,32 @@ func (h *Handler) serveMIGAction(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 }
 
+// decodeMIGInsert reads an insert body and checks its required fields.
+func decodeMIGInsert(w http.ResponseWriter, r *http.Request) (req migRequest, spec json.RawMessage, ok bool) {
+	if !gcprest.DecodeJSON(w, r, &spec) {
+		return req, nil, false
+	}
+
+	if err := json.Unmarshal(spec, &req); err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
+		return req, nil, false
+	}
+
+	if req.Name == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group manager name required")
+		return req, nil, false
+	}
+
+	if req.template() == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "required",
+			"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate")
+
+		return req, nil, false
+	}
+
+	return req, spec, true
+}
+
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, backend migBackend) {
 	h.tmplMu.Lock()
@@ -427,30 +475,12 @@ func (h *Handler) insertMIG(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
-	var spec json.RawMessage
-	if !gcprest.DecodeJSON(w, r, &spec) {
+	req, spec, ok := decodeMIGInsert(w, r)
+	if !ok {
 		return
 	}
 
-	var req migRequest
-	if err := json.Unmarshal(spec, &req); err != nil {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", err.Error())
-		return
-	}
-
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance group manager name required")
-		return
-	}
-
-	if req.template() == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "required",
-			"Required field 'instanceTemplate' not specified: set instanceTemplate or versions[].instanceTemplate")
-
-		return
-	}
-
-	spec, ok := h.resolveTemplates(w, rp.Project, &req, spec)
+	spec, ok = h.resolveTemplates(w, rp.Project, &req, spec)
 	if !ok {
 		return
 	}
@@ -674,9 +704,9 @@ func toMIGResponse(igm *gcecompute.InstanceGroupManager, project, host string) m
 		InstanceGroup:     gcprest.SelfLink(host, project, scope, scopeName, "instanceGroups", igm.Name),
 		TargetSize:        igm.TargetSize,
 		CurrentActions:    &migCurrentActions{None: igm.TargetSize},
-		Status:            &migStatus{IsStable: true},
+		Status:            stableStatus(),
 		SelfLink:          gcprest.SelfLink(host, project, scope, scopeName, "instanceGroupManagers", igm.Name),
-		spec:              linkVersionTemplates(igm.Spec, host, project),
+		spec:              versionTargetSizes(linkVersionTemplates(igm.Spec, host, project), igm.TargetSize),
 	}
 
 	if igm.Zone != "" {
