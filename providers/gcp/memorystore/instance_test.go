@@ -162,16 +162,17 @@ func TestRescheduleMaintenance(t *testing.T) {
 	assert.True(t, errors.IsNotFound(err))
 }
 
-func TestInstanceVerbsNeedReadyInstance(t *testing.T) {
+// TestInstanceVerbsDuringSettleWindow: create already reported its operation
+// done, so a verb right after it works and starts its own transient state.
+func TestInstanceVerbsDuringSettleWindow(t *testing.T) {
 	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
 	m := New(config.NewOptions(config.WithClock(fc), config.WithAsyncSettle()))
 	ctx := context.Background()
 	createTestCache(t, m, "a")
 
-	_, err := m.UpgradeRedisVersion(ctx, "a", "REDIS_7_2")
-	assert.True(t, errors.IsFailedPrecondition(err), "still CREATING: %v", err)
-
-	fc.Advance(time.Hour)
+	got, err := m.GetCache(ctx, "a")
+	require.NoError(t, err)
+	assert.Equal(t, stateCreating, got.Status)
 
 	info, err := m.UpgradeRedisVersion(ctx, "a", "REDIS_7_2")
 	require.NoError(t, err)

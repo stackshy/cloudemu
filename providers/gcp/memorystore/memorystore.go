@@ -323,7 +323,7 @@ func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.C
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.readyCache(cfg.Name)
+	cd, err := m.instanceCache(cfg.Name)
 	if err != nil {
 		return nil, err
 	}

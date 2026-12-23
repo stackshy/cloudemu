@@ -181,15 +181,14 @@ func (m *Mock) beginTransition(cd *cacheData, state string) {
 		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
 }
 
-// readyCache returns a cache that can take an instance verb. The caller holds mu.
-func (m *Mock) readyCache(name string) (*cacheData, error) {
+// instanceCache returns a cache that can take an instance verb. The caller
+// holds mu. The transient states under AsyncSettle do not block it: the
+// operation that started them was already reported done, so a client is
+// entitled to act on the instance.
+func (m *Mock) instanceCache(name string) (*cacheData, error) {
 	cd, ok := m.caches.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
-	}
-
-	if state := m.settleStatus(cd.info.Name, cd.info.Status); state != stateReady {
-		return nil, errors.Newf(errors.FailedPrecondition, "instance %q is not ready (state %s)", name, state)
 	}
 
 	return cd, nil
@@ -200,7 +199,7 @@ func (m *Mock) UpgradeRedisVersion(_ context.Context, name, version string) (*dr
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.readyCache(name)
+	cd, err := m.instanceCache(name)
 	if err != nil {
 		return nil, err
 	}
@@ -233,7 +232,7 @@ func (m *Mock) FailoverCache(_ context.Context, name, dataProtectionMode string)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.readyCache(name)
+	cd, err := m.instanceCache(name)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +323,7 @@ func (m *Mock) dumpItems(name string) (*driver.CacheInfo, []byte, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	cd, err := m.readyCache(name)
+	cd, err := m.instanceCache(name)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -362,7 +361,7 @@ func (m *Mock) ImportCache(ctx context.Context, name, uri string) (*driver.Cache
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cd, err := m.readyCache(name)
+	cd, err := m.instanceCache(name)
 	if err != nil {
 		return nil, err
 	}
