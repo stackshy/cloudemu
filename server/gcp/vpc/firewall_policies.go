@@ -338,6 +338,7 @@ func (h *Handler) routeOrgPolicy(w http.ResponseWriter, r *http.Request, key net
 		h.writePolicyOp(w, r, key, "", "patch")
 	case http.MethodDelete:
 		parent := h.policyParent(r, key)
+
 		if err := h.netRes.DeleteGCPNetResource(r.Context(), key); err != nil {
 			writeNetError(w, err, true)
 			return
