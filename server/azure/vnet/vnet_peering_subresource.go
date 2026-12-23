@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
 
@@ -49,7 +50,7 @@ func (h *Handler) routeVNetPeering(w http.ResponseWriter, r *http.Request, rp az
 func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{})
+		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{Value: []vnetPeeringResponse{}})
 		return
 	}
 
@@ -130,6 +131,17 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 	localID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeVNet, rp.ResourceName)
 
 	_, remoteAddrPrefixes := h.vnetLocationPrefixes(r.Context(), remoteVNet)
+	_, localAddrPrefixes := h.vnetLocationPrefixes(r.Context(), vnet)
+
+	if overlap := overlappingPrefixes(localAddrPrefixes, remoteAddrPrefixes); len(overlap) > 0 {
+		azurearm.WriteError(w, http.StatusBadRequest, vnetAddressSpacesOverlapCode,
+			"Cannot create or update peering "+localID+"/"+subResVNetPeerings+"/"+rp.SubResourceName+
+				". Virtual networks "+localID+" and "+remoteARMID+
+				" cannot be peered because their address spaces overlap. Overlapping address prefixes: "+
+				strings.Join(overlap, ", "))
+
+		return
+	}
 
 	peering := netdriver.AzureVNetPeering{
 		Name:                      rp.SubResourceName,
@@ -293,4 +305,35 @@ func boolOr(v *bool, def bool) bool {
 	}
 
 	return *v
+}
+
+// vnetAddressSpacesOverlapCode is ARM's 400 code for a peering between two
+// VNets whose address spaces overlap.
+const vnetAddressSpacesOverlapCode = "VnetAddressSpacesOverlap"
+
+// overlappingPrefixes returns the prefixes of local that overlap a prefix of
+// remote.
+func overlappingPrefixes(local, remote []string) []string {
+	var out []string
+
+	for _, l := range local {
+		_, ln, err := net.ParseCIDR(l)
+		if err != nil {
+			continue
+		}
+
+		for _, rm := range remote {
+			_, rn, rerr := net.ParseCIDR(rm)
+			if rerr != nil {
+				continue
+			}
+
+			if ln.Contains(rn.IP) || rn.Contains(ln.IP) {
+				out = append(out, l)
+				break
+			}
+		}
+	}
+
+	return out
 }

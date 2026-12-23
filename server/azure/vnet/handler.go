@@ -29,6 +29,7 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -153,7 +154,7 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
-	return false
+	return isNetResourceType(rp.ResourceType)
 }
 
 // ServeHTTP routes the request based on path shape.
@@ -168,7 +169,25 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == http.MethodPut && rp.ResourceName != "" {
+		w = h.putWriter(w, r, rp)
+	}
+
 	h.routeByResourceType(w, r, rp)
+}
+
+// putWriter answers a createOrUpdate PUT with 201 when it creates the resource
+// and 200 when it replaces one, each with an Azure-AsyncOperation header, as
+// the Network resource provider does.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) putWriter(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) http.ResponseWriter {
+	existed := azurearm.Exists(r, func(pw http.ResponseWriter, pr *http.Request) {
+		h.routeByResourceType(pw, pr, rp)
+	})
+
+	return azurearm.NewPutWriter(w, !existed,
+		azurearm.OperationStatusURL(r, rp.Subscription, providerName, defaultLoc, idgen.UUID()))
 }
 
 // routeByResourceType dispatches to the per-type router. Split out of ServeHTTP
@@ -212,7 +231,8 @@ func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeOptionalResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) bool {
-	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp)
+	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp) ||
+		h.routeNetResource(w, r, rp)
 }
 
 // routeGatewayResourceType dispatches the site-to-site VPN resource types
@@ -353,7 +373,12 @@ func (h *Handler) routeNSG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "defaultSecurityRules") {
+	if strings.EqualFold(rp.SubResource, subResDefaultSecurityRules) {
+		h.serveDefaultSecurityRules(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -393,6 +418,12 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
+	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
+		req.Properties.Subnets); verr != nil {
+		writeARMCodeError(w, verr)
+		return
+	}
+
 	info, err := h.upsertVNet(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -421,7 +452,7 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 			return
 		}
 
-		writeSubnetValidationError(w, err)
+		writeARMCodeError(w, err)
 
 		return
 	}
@@ -747,7 +778,7 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	out := vnetListResponse{}
+	out := vnetListResponse{Value: []vnetResponse{}}
 
 	for i := range infos {
 		// Skip anchors fabricated only to satisfy the driver's mandatory VPCID
@@ -848,6 +879,7 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup strin
 	h.purgePublicIPPrefixes(ctx, resourceGroup)
 	h.purgeNetworkGateways(ctx, resourceGroup)
 	h.purgePrivateLink(ctx, resourceGroup)
+	h.purgeNetResources(ctx, resourceGroup)
 
 	return firstErr
 }
@@ -1055,7 +1087,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	prefixes := req.Properties.addressPrefixList()
 
 	if verr := h.validateSubnetCIDRs(r.Context(), vnet.ID, rp.SubResourceName, prefixes); verr != nil {
-		writeSubnetValidationError(w, verr)
+		writeARMCodeError(w, verr)
 		return
 	}
 
@@ -1325,7 +1357,7 @@ func (h *Handler) listSubnets(w http.ResponseWriter, r *http.Request, rp azurear
 		return
 	}
 
-	out := subnetListResponse{}
+	out := subnetListResponse{Value: []subnetResponse{}}
 
 	for i := range infos {
 		if infos[i].VPCID != vnet.ID {
@@ -1357,9 +1389,12 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	// A subnet still bound to a NIC ipConfiguration cannot be deleted; real
 	// ARM answers 400 InUseSubnetCannotBeDeleted (verified against the real
 	// error: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/error-codes/publicipaddr-inusesubnet-netsecgrp-error).
-	if h.subnetInUseByNICs(r.Context(), info.ID) {
+	if nic, ipConfig, inUse := h.subnetUser(r.Context(), info.ID); inUse {
+		ipcID := azurearm.BuildResourceID(rp.Subscription, nic.ResourceGroup, providerName, typeNIC, nic.Name) +
+			"/" + subResIPConfigs + "/" + ipConfig
 		azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted",
-			"subnet "+rp.SubResourceName+" is in use by a network interface and cannot be deleted")
+			"Subnet "+rp.SubResourceName+" is in use by "+ipcID+" and cannot be deleted. In order to delete the subnet,"+
+				" delete all the resources within the subnet. See aka.ms/deletesubnet.")
 
 		return
 	}
@@ -1376,30 +1411,38 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 // references the subnet with the given driver id, resolving each NIC's
 // ARM subnet reference the same way subnetCIDR does.
 func (h *Handler) subnetInUseByNICs(ctx context.Context, subnetDriverID string) bool {
+	_, _, ok := h.subnetUser(ctx, subnetDriverID)
+
+	return ok
+}
+
+// subnetUser returns the first network interface ipConfiguration bound to the
+// subnet: the NIC's resource group and name and the ipConfiguration name.
+func (h *Handler) subnetUser(ctx context.Context, subnetDriverID string) (nic *netdriver.AzureNIC, ipConfig string, ok bool) {
 	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
 	if !ok {
-		return false
+		return nil, "", false
 	}
 
 	nics, err := svc.ListNetworkInterfaces(ctx, "")
 	if err != nil {
-		return false
+		return nil, "", false
 	}
 
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
-		return false
+		return nil, "", false
 	}
 
 	for i := range nics {
 		for j := range nics[i].IPConfigs {
 			if resolveSubnetDriverID(ctx, h.net, subs, nics[i].IPConfigs[j].SubnetID) == subnetDriverID {
-				return true
+				return &nics[i], nics[i].IPConfigs[j].Name, true
 			}
 		}
 	}
 
-	return false
+	return nil, "", false
 }
 
 // resolveSubnetDriverID maps an ARM subnet resource id
@@ -1443,7 +1486,7 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 	rules := toAzureNSGRules(req.Properties.SecurityRules)
 
 	if verr := validateSecurityRuleBatch(rules); verr != nil {
-		azurearm.WriteCErr(w, verr)
+		writeARMCodeError(w, verr)
 		return
 	}
 
@@ -1530,7 +1573,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	out := nsgListResponse{}
+	out := nsgListResponse{Value: []nsgResponse{}}
 
 	for i := range infos {
 		itemRG := tagOr(infos[i].Tags, armNSGRGTag, "")
@@ -1781,7 +1824,7 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	out := publicIPListResponse{}
+	out := publicIPListResponse{Value: []publicIPResponse{}}
 
 	for i := range infos {
 		if rp.ResourceGroup != "" && !strings.EqualFold(tagOr(infos[i].Tags, armPublicIPRGTag, ""), rp.ResourceGroup) {

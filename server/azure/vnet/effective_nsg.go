@@ -52,33 +52,47 @@ func (h *Handler) listEffectiveNSGs(w http.ResponseWriter, r *http.Request, rp a
 // on it (armSubnetNSGTag), or ("", "") when the NIC has no subnet reference or
 // that subnet has no associated NSG.
 func (h *Handler) nicSubnetNSG(ctx context.Context, nic *netdriver.AzureNIC) (subnetID, nsgID string) {
+	subnetID, sub, _ := h.nicPrimarySubnet(ctx, nic)
+	if sub == nil {
+		return "", ""
+	}
+
+	return subnetID, tagOr(sub.Tags, armSubnetNSGTag, "")
+}
+
+// nicPrimarySubnet resolves the subnet referenced by the NIC's primary (or
+// first) ipConfiguration: its ARM id, the stored subnet and its VNet. sub is
+// nil when the NIC has no subnet reference or the reference is stale.
+func (h *Handler) nicPrimarySubnet(ctx context.Context, nic *netdriver.AzureNIC) (
+	subnetID string, sub *netdriver.SubnetInfo, vnet *netdriver.VPCInfo,
+) {
 	candidate := primaryIPConfigSubnetID(nic)
 	if candidate == "" {
-		return "", ""
+		return "", nil, nil
 	}
 
 	sp, ok := azurearm.ParsePath(candidate)
 	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
-		return "", ""
+		return "", nil, nil
 	}
 
 	vnet, err := findVNetByName(ctx, h.net, sp.ResourceName)
 	if err != nil {
-		return "", ""
+		return "", nil, nil
 	}
 
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
-		return "", ""
+		return "", nil, nil
 	}
 
 	for i := range subs {
 		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return candidate, tagOr(subs[i].Tags, armSubnetNSGTag, "")
+			return candidate, &subs[i], vnet
 		}
 	}
 
-	return "", ""
+	return "", nil, nil
 }
 
 // primaryIPConfigSubnetID returns the ARM subnet id of nic's primary

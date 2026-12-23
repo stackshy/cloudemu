@@ -2,10 +2,14 @@ package virtualmachines_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
@@ -141,8 +145,12 @@ func TestSDKCreateVMSetsNICBackReference(t *testing.T) {
 	}
 
 	// A second VM cannot attach the same, already-attached NIC.
-	if _, err := createSDKVMWithNIC(t, vmClient, "vm-2", nicID); err == nil {
-		t.Fatal("expected creating a second VM with an already-attached NIC to fail")
+	_, err = createSDKVMWithNIC(t, vmClient, "vm-2", nicID)
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest || re.ErrorCode != "NicInUse" ||
+		!strings.Contains(err.Error(), "is used by existing resource "+vmID) {
+		t.Fatalf("second VM with an attached NIC: want 400 NicInUse naming %s, got %v", vmID, err)
 	}
 
 	// Deleting the owning VM must clear the NIC's back-reference.

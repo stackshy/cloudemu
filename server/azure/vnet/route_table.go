@@ -147,7 +147,7 @@ func (h *Handler) listRouteTables(w http.ResponseWriter, r *http.Request, rp azu
 		return
 	}
 
-	out := routeTableListResponse{}
+	out := routeTableListResponse{Value: []routeTableResponse{}}
 
 	for i := range infos {
 		name := tagOr(infos[i].Tags, armRouteTableTag, "")

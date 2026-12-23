@@ -3,6 +3,7 @@ package vnet
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -182,7 +183,12 @@ func (h *Handler) routePrivateEndpoint(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "privateDnsZoneGroups") {
+	if strings.EqualFold(rp.SubResource, subResDNSZoneGroups) {
+		h.routeDNSZoneGroup(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 

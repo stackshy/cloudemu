@@ -161,7 +161,7 @@ func (h *Handler) createNew(
 ) {
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeVMPutErr(w, rp.Subscription, err)
 		return
 	}
 
@@ -265,7 +265,7 @@ func (h *Handler) updateExisting(
 ) {
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		if err := ctrl.UpdateInstance(r.Context(), existing.ID, cfg); err != nil {
-			azurearm.WriteCErr(w, err)
+			writeVMPutErr(w, rp.Subscription, err)
 			return
 		}
 

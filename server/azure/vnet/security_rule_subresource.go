@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -17,6 +18,13 @@ import (
 const (
 	minSecurityRulePriority = 100
 	maxSecurityRulePriority = 4096
+)
+
+// ARM codes for a priority outside that range and for a priority already used
+// in the same direction.
+const (
+	securityRuleInvalidPriorityCode = "SecurityRuleInvalidPriority"
+	securityRuleConflictCode        = "SecurityRuleConflict"
 )
 
 // routeSecurityRule serves the SecurityRulesClient / azurerm_network_security_rule
@@ -117,7 +125,7 @@ func (h *Handler) putSecurityRule(w http.ResponseWriter, r *http.Request, rp azu
 	rule := toAzureNSGRules([]securityRule{body})[0]
 
 	if verr := validateSecurityRule(rule, h.customRules(r.Context(), info.ID)); verr != nil {
-		azurearm.WriteCErr(w, verr)
+		writeARMCodeError(w, verr)
 		return
 	}
 
@@ -210,8 +218,9 @@ func validateSecurityRuleBatch(rules []netdriver.AzureNSGRule) error {
 //nolint:gocritic // hugeParam: rule is a small value type passed by every caller in this file; a pointer buys nothing here.
 func validateSecurityRule(rule netdriver.AzureNSGRule, siblings []netdriver.AzureNSGRule) error {
 	if rule.Priority < minSecurityRulePriority || rule.Priority > maxSecurityRulePriority {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"priority %d is out of range: must be between %d and %d", rule.Priority, minSecurityRulePriority, maxSecurityRulePriority)
+		return armCodeError(securityRuleInvalidPriorityCode, fmt.Sprintf(
+			"Security rule has invalid Priority. Value provided: %d Allowed range %d-%d.",
+			rule.Priority, minSecurityRulePriority, maxSecurityRulePriority))
 	}
 
 	for i := range azureDefaultRules {
@@ -228,8 +237,8 @@ func validateSecurityRule(rule netdriver.AzureNSGRule, siblings []netdriver.Azur
 		}
 
 		if sib.Direction == rule.Direction && sib.Priority == rule.Priority {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"priority %d is already used by security rule %q in the %s direction", rule.Priority, sib.Name, rule.Direction)
+			return armCodeError(securityRuleConflictCode, "Security rule "+rule.Name+" conflicts with rule "+sib.Name+
+				". Rules cannot have the same Priority and Direction. To learn more, see aka.ms/nsgrules.")
 		}
 	}
 
