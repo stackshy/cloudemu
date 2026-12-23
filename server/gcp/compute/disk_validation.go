@@ -76,6 +76,7 @@ func (h *Handler) newDiskSizeGb(ctx context.Context, req *diskRequest, project, 
 }
 
 func (h *Handler) sourceSnapshotSizeGb(ctx context.Context, project, ref string) (int, error) {
+	ctx, project = refScope(ctx, project, ref)
 	name := lastSegment(ref)
 
 	snap, err := findSnapshotByName(ctx, h.compute, name)

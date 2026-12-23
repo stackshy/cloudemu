@@ -30,9 +30,11 @@ func (h *Handler) validateImage(ctx context.Context, req *imageRequest, project 
 	}
 
 	if req.SourceDisk != "" {
-		name := lastSegment(req.SourceDisk)
-		if _, err := findDiskByName(ctx, h.compute, name, zoneFromDiskURL(req.SourceDisk)); err != nil {
-			return resourceNotFound("projects/" + project + "/zones/" + zoneFromDiskURL(req.SourceDisk) + "/disks/" + name)
+		diskCtx, owner := refScope(ctx, project, req.SourceDisk)
+		name, zone := lastSegment(req.SourceDisk), zoneFromDiskURL(req.SourceDisk)
+
+		if _, err := findDiskByName(diskCtx, h.compute, name, zone); err != nil {
+			return resourceNotFound("projects/" + owner + "/zones/" + zone + "/disks/" + name)
 		}
 	}
 

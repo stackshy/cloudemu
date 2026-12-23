@@ -5,7 +5,9 @@ import "testing"
 func TestKnownMachineType(t *testing.T) {
 	for _, name := range []string{
 		"f1-micro", "e2-medium", "n1-standard-1", "n2-highmem-8", "c3-standard-4-lssd", "a2-highgpu-1g",
-		"m1-ultramem-40", "custom-4-8192", "n2-custom-4-8192-ext", "e2-custom-micro-1024",
+		"m1-ultramem-40",
+		"ct5lp-hightpu-4t", "ct4p-hightpu-4t", "ct6e-standard-4t", "x4-480-6t-metal", "x4-megamem-960-metal",
+		"a4x-maxgpu-4g-metal", "a3-ultragpu-8g", "z3-highmem-14-standardlssd", "c4d-standard-384-metal", "n4-highcpu-2", "custom-4-8192", "n2-custom-4-8192-ext", "e2-custom-micro-1024",
 	} {
 		if !KnownMachineType(name) {
 			t.Errorf("%s rejected", name)

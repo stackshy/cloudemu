@@ -2,6 +2,7 @@ package compute
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"reflect"
 	"strings"
@@ -23,6 +24,7 @@ const nicName = "nic0"
 // instanceUpdater is the GCE Mock's capability for changes that need a stopped
 // instance, and for simulated maintenance events.
 type instanceUpdater interface {
+	UpdateInstanceGCP(instanceID string, u *gcecompute.InstanceUpdateGCP) error
 	UpdateStoppedInstanceGCP(instanceID, what string, u *gcecompute.InstanceUpdateGCP) error
 	SimulateMaintenanceEventGCP(instanceID string) error
 }
@@ -349,26 +351,17 @@ func (h *Handler) moveNIC(
 		return
 	}
 
-	network := body.Network
-	if network == "" {
-		network = tagOr(inst.Tags, keyNetwork, "")
-	}
-
-	if err := h.checkNetwork(r.Context(), rp.Project, network); err != nil {
+	network, subnet, err := h.resolveNICTarget(r.Context(), rp.Project, rp.ScopeName, inst, body)
+	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
-	}
-
-	subnet := body.Subnetwork
-	if subnet == "" {
-		subnet = h.autoSubnetFor(r.Context(), network, rp.ScopeName)
 	}
 
 	if network != "" {
 		set[keyNetwork] = network
 	}
 
-	u := &gcecompute.InstanceUpdateGCP{Set: set, SubnetID: subnet}
+	u := &gcecompute.InstanceUpdateGCP{Set: set, SubnetID: subnet, ClearSubnet: true}
 
 	if subnet != "" {
 		region, name := parseSubnetRef(subnet, rp.ScopeName)
@@ -380,6 +373,42 @@ func (h *Handler) moveNIC(
 	}
 
 	h.finishInstanceOp(w, r, rp, inst.ID, rp.Action, updater.UpdateStoppedInstanceGCP(inst.ID, "network", u))
+}
+
+// resolveNICTarget validates the network and subnetwork an interface moves to
+// and fills in whichever of the two the body omits.
+func (h *Handler) resolveNICTarget(
+	ctx context.Context, project, zone string, inst *computedriver.Instance, body *networkInterface,
+) (network, subnet string, err error) {
+	network, subnet = body.Network, body.Subnetwork
+
+	if err := h.checkNetwork(ctx, project, network); err != nil {
+		return "", "", err
+	}
+
+	if subnet != "" {
+		parent, err := h.checkSubnetwork(ctx, project, zone, subnet, network)
+		if err != nil {
+			return "", "", err
+		}
+
+		if network == "" && parent != "" {
+			network = "global/networks/" + parent
+		}
+
+		return network, subnet, nil
+	}
+
+	if network == "" {
+		return tagOr(inst.Tags, keyNetwork, ""), inst.SubnetID, nil
+	}
+
+	subnet = h.autoSubnetFor(ctx, network, zone)
+	if subnet == "" && h.net != nil && lastSegment(network) != defaultNetworkName {
+		return "", "", requiredField("resource.subnetwork")
+	}
+
+	return network, subnet, nil
 }
 
 // instanceUpdateRequest is the instances.update body: a whole instance with the
@@ -396,9 +425,10 @@ type instanceChange struct {
 	restart bool
 }
 
-// updateInstance handles PUT .../instances/{name}. Labels, network tags and
-// metadata are replaced; the other blocks keep their value when omitted. A
-// change that needs a restart is refused on a running VM unless
+// updateInstance handles PUT .../instances/{name}. The body replaces the
+// instance: labels, network tags, metadata, scheduling and the shielded config
+// an omitted block resets to its default. It must carry the current
+// fingerprint. A change that needs a restart is refused on a running VM unless
 // mostDisruptiveAllowedAction=RESTART.
 //
 //nolint:gocritic // rp is a request-scoped value
@@ -413,20 +443,13 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	if req.Name != "" && req.Name != rp.ResourceName {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-			"Invalid value for field 'resource.name': '"+req.Name+"'. Use setName to rename an instance.")
+	current := h.toInstanceResponse(r.Context(), inst, rp.Project, hostFromRequest(r))
 
+	if !checkUpdateIdentity(w, rp.ResourceName, &req, current.Fingerprint) {
 		return
 	}
 
-	if current := h.toInstanceResponse(r.Context(), inst, rp.Project, hostFromRequest(r)); !fingerprintMatches(
-		req.Fingerprint, current.Fingerprint) {
-		writeConditionNotMet(w, "fingerprint")
-		return
-	}
-
-	change, err := planInstanceUpdate(inst, &req.instanceRequest, rp)
+	change, err := planInstanceUpdate(inst, &current, &req.instanceRequest, rp)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -442,7 +465,33 @@ func (h *Handler) updateInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
-	h.finishInstanceOp(w, r, rp, inst.ID, "update", h.applyInstanceUpdate(r.Context(), updater, inst.ID, change, running))
+	read := instanceFingerprint(inst)
+	change.update.Precondition = func(now *computedriver.Instance) bool { return instanceFingerprint(now) == read }
+
+	err = h.applyInstanceUpdate(r.Context(), updater, inst.ID, change, running)
+	if errors.Is(err, gcecompute.ErrStaleInstance) {
+		writeConditionNotMet(w, "fingerprint")
+		return
+	}
+
+	h.finishInstanceOp(w, r, rp, inst.ID, "update", err)
+}
+
+// checkUpdateIdentity checks that an update body names the instance it is sent
+// to and was read from its current state.
+func checkUpdateIdentity(w http.ResponseWriter, name string, req *instanceUpdateRequest, current string) bool {
+	switch {
+	case req.Name != "" && req.Name != name:
+		gcprest.WriteCErr(w, invalidField("resource.name", req.Name, "Use setName to rename an instance."))
+	case req.Fingerprint == "":
+		gcprest.WriteCErr(w, requiredField("resource.fingerprint"))
+	case !fingerprintMatches(req.Fingerprint, current):
+		writeConditionNotMet(w, "fingerprint")
+	default:
+		return true
+	}
+
+	return false
 }
 
 // applyInstanceUpdate writes the change, stopping and starting a running VM
@@ -453,15 +502,14 @@ func (h *Handler) applyInstanceUpdate(
 	u := &change.update
 
 	if !change.restart {
-		mutator, ok := h.compute.(instanceMutator)
-		if !ok {
-			return nil
-		}
-
-		return mutator.MutateInstanceGCP(instanceID, u.Set, u.Remove, u.MachineType)
+		return updater.UpdateInstanceGCP(instanceID, u)
 	}
 
 	if running {
+		// Stopping changes the state the fingerprint covers; the caller has
+		// already checked it.
+		u.Precondition = nil
+
 		if err := h.compute.StopInstances(ctx, []string{instanceID}); err != nil {
 			return err
 		}
@@ -483,9 +531,13 @@ func (h *Handler) applyInstanceUpdate(
 //
 //nolint:gocritic // rp is a request-scoped value
 func planInstanceUpdate(
-	inst *computedriver.Instance, req *instanceRequest, rp gcprest.ResourcePath,
+	inst *computedriver.Instance, current *instanceResponse, req *instanceRequest, rp gcprest.ResourcePath,
 ) (*instanceChange, error) {
 	change := &instanceChange{update: gcecompute.InstanceUpdateGCP{Set: map[string]string{}}}
+
+	if err := checkFixedOnUpdate(current, req); err != nil {
+		return nil, err
+	}
 
 	if err := planMachineAndCPU(change, inst, req, rp); err != nil {
 		return nil, err
@@ -531,26 +583,21 @@ func planMachineAndCPU(
 	return nil
 }
 
+// planSchedulingAndShielded replaces both blocks, an omitted one with the
+// defaults. Any difference from the current block needs a restart.
 func planSchedulingAndShielded(change *instanceChange, inst *computedriver.Instance, req *instanceRequest) error {
-	if req.Scheduling != nil {
-		current := decodeScheduling(inst.Tags)
-
-		sched, err := normalizeScheduling(req.Scheduling)
-		if err != nil {
-			return err
-		}
-
-		change.restart = change.restart || changesPreemption(current, sched)
-		change.update.Set[keyScheduling] = encodeJSON(sched)
+	sched, err := normalizeScheduling(req.Scheduling)
+	if err != nil {
+		return err
 	}
 
-	if req.ShieldedInstanceConfig != nil {
-		current := decodeShieldedConfig(inst.Tags)
-		merged := normalizeShielded(current, req.ShieldedInstanceConfig)
+	shielded := normalizeShielded(nil, req.ShieldedInstanceConfig)
 
-		change.restart = change.restart || !reflect.DeepEqual(current, merged)
-		change.update.Set[keyShielded] = encodeJSON(merged)
-	}
+	change.restart = change.restart ||
+		encodeJSON(sched) != encodeJSON(decodeScheduling(inst.Tags)) ||
+		!reflect.DeepEqual(decodeShieldedConfig(inst.Tags), shielded)
+	change.update.Set[keyScheduling] = encodeJSON(sched)
+	change.update.Set[keyShielded] = encodeJSON(shielded)
 
 	return nil
 }

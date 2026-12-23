@@ -41,7 +41,7 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 		NetworkInterfaces:  instanceNICs(inst, host, project, zone),
 		Labels:             labels,
 		LabelFingerprint:   labelFingerprintFor(labels),
-		Fingerprint:        fingerprint(inst.ID, inst.InstanceType, inst.State),
+		Fingerprint:        instanceFingerprint(inst),
 		Tags: &tagsBlock{
 			Items:       netTags,
 			Fingerprint: fingerprint(strings.Join(netTags, ",")),

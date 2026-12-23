@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // defaultNetworkName is the network every project has without creating it.
@@ -115,6 +116,52 @@ func (h *Handler) checkNetwork(ctx context.Context, project, network string) err
 	return resourceNotFound("projects/" + project + "/global/networks/" + name)
 }
 
+// checkSubnetwork rejects a subnetwork that does not exist, lies outside the
+// zone's region or belongs to another network than network. It returns the
+// subnetwork's network name.
+func (h *Handler) checkSubnetwork(ctx context.Context, project, zone, ref, network string) (string, error) {
+	if h.net == nil {
+		return "", nil
+	}
+
+	region, name := parseSubnetRef(ref, zone)
+	project = subnetProject(ref, project)
+	path := "projects/" + project + "/regions/" + region + "/subnetworks/" + name
+
+	if region != regionFromZone(zone) {
+		return "", invalidField("resource.subnetwork", ref, "The subnetwork must be in the instance's region.")
+	}
+
+	subnets, err := h.net.DescribeSubnets(projectctx.WithProject(ctx, project), nil)
+	if err != nil {
+		return "", err
+	}
+
+	found := findSubnet(subnets, region, name)
+	if found == nil {
+		return "", resourceNotFound(path)
+	}
+
+	parent := found.Tags[subnetNetworkTag]
+	if network != "" && parent != "" && lastSegment(network) != parent {
+		return "", invalidField("resource.subnetwork", ref, "The subnetwork does not belong to the network.")
+	}
+
+	return parent, nil
+}
+
+// findSubnet returns the subnetwork called name in region, or nil.
+func findSubnet(subnets []netdriver.SubnetInfo, region, name string) *netdriver.SubnetInfo {
+	for i := range subnets {
+		s := &subnets[i]
+		if tagOr(s.Tags, subnetNameTag, lastSegment(s.ID)) == name && (s.AvailabilityZone == "" || s.AvailabilityZone == region) {
+			return s
+		}
+	}
+
+	return nil
+}
+
 func (h *Handler) checkInitializeParams(ctx context.Context, project, zone string, p *diskInitializeParams) error {
 	if p == nil {
 		return nil
@@ -144,15 +191,26 @@ func checkDiskType(diskType, project, zone string) error {
 	return resourceNotFound("projects/" + project + "/zones/" + zone + "/diskTypes/" + name)
 }
 
+// refScope resolves the project a source reference names, falling back to the
+// request's, and returns a context that looks there.
+func refScope(ctx context.Context, project, ref string) (scoped context.Context, owner string) {
+	if owner := projectctx.FromPath(ref); owner != "" {
+		project = owner
+	}
+
+	return projectctx.WithProject(ctx, project), project
+}
+
 // sourceImageSizeGb returns the disk size of the image ref names, or 0 when it
-// is unknown. A missing image of the caller's own project is a 404. Images of
-// other projects are accepted as given, since the public catalog here lists
-// only a few of the real ones.
+// is unknown. A missing image of the caller's own project is a 404. A missing
+// one of another project is accepted as given, since the public catalog here
+// lists only a few of the real ones.
 func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (int, error) {
 	if ref == "" {
 		return 0, nil
 	}
 
+	requestProject := project
 	owner := projectctx.FromPath(ref)
 	name := lastSegment(ref)
 	family := strings.Contains(ref, "images/family/")
@@ -170,11 +228,18 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 		return img.DiskSizeGb, nil
 	}
 
-	if (owner != "" && owner != project) || !strings.Contains(ref, "global/images/") {
+	if !strings.Contains(ref, "global/images/") {
 		return 0, nil
 	}
 
-	return h.ownImageSizeGb(ctx, project, name, family)
+	ctx, project = refScope(ctx, project, ref)
+
+	size, err := h.ownImageSizeGb(ctx, project, name, family)
+	if cerrors.IsNotFound(err) && owner != "" && owner != requestProject {
+		return 0, nil
+	}
+
+	return size, err
 }
 
 func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, family bool) (int, error) {

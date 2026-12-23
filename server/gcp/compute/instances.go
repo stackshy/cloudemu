@@ -45,7 +45,7 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	var req instanceRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	if !h.decodeInsert(w, r, rp, &req) {
 		return
 	}
 
