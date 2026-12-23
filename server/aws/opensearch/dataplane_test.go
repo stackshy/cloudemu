@@ -368,3 +368,14 @@ func TestSDKTagLimitStatus(t *testing.T) {
 		t.Fatalf("51 tags = %v, want LimitExceededException with 409", err)
 	}
 }
+
+// The review case: a document nested 20 levels and many "**" in one request.
+func TestDataPlaneFilterPathWildcards(t *testing.T) {
+	d := newDataPlane(t)
+	d.want("PUT", "/deep/_doc/1", strings.Repeat(`{"o":`, 19)+"1"+strings.Repeat("}", 19), 201)
+
+	many := strings.Repeat("**.", 40)
+	d.want("POST", "/deep/_search?filter_path=hits.hits._source."+many+"zzz", "", 200, "{}")
+	d.want("POST", "/deep/_search?filter_path=-hits.hits._source."+many+"zzz", "", 200, `"_source":{"o":{"o":`)
+	d.want("POST", "/deep/_search?filter_path=hits.**._id,**.max_score", "", 200, `{"hits":{"hits":[{"_id":"1"}],"max_score":1}}`)
+}

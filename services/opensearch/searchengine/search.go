@@ -520,15 +520,36 @@ func FilterResponse(obj map[string]any, includes, excludes []string) map[string]
 	}).apply(obj, includes, excludes)
 }
 
+// anySegments is the filter_path element that crosses path elements.
+const anySegments = "**"
+
+// segmentsMatch matches path elements against a pattern in which "**" stands
+// for any number of them. As in globMatch only the last "**" is ever retried,
+// so the cost is at most len(pattern) * len(path).
 func segmentsMatch(pattern, path []string) bool {
-	switch {
-	case len(pattern) == 0:
-		return len(path) == 0
-	case pattern[0] == "**":
-		return segmentsMatch(pattern[1:], path) || (len(path) > 0 && segmentsMatch(pattern, path[1:]))
-	default:
-		return len(path) > 0 && globMatch(pattern[0], path[0], false) && segmentsMatch(pattern[1:], path[1:])
+	pi, ti, star, mark := 0, 0, -1, 0
+
+	for ti < len(path) {
+		switch {
+		case pi < len(pattern) && pattern[pi] == anySegments:
+			star, mark = pi, ti
+			pi++
+		case pi < len(pattern) && globMatch(pattern[pi], path[ti], false):
+			pi++
+			ti++
+		case star >= 0:
+			mark++
+			pi, ti = star+1, mark
+		default:
+			return false
+		}
 	}
+
+	for pi < len(pattern) && pattern[pi] == anySegments {
+		pi++
+	}
+
+	return pi == len(pattern)
 }
 
 // pathFilter filters a JSON value by dotted paths with its own meaning of a
