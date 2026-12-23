@@ -404,6 +404,28 @@ func TestSDKScraper(t *testing.T) {
 	}
 }
 
+// TestSDKClientToken checks the 1-64 length and [!-~]+ pattern of clientToken, in
+// the body and, for a DELETE, in the query.
+func TestSDKClientToken(t *testing.T) {
+	ctx := context.Background()
+	c := newClient(t)
+	ws := newWorkspace(t, c)
+
+	for _, bad := range []string{"", strings.Repeat("a", 65), "has space", "caf\u00e9"} {
+		token := aws.String(bad)
+
+		_, err := c.CreateWorkspace(ctx, &awsamp.CreateWorkspaceInput{ClientToken: token})
+		wantCode(t, err, "ValidationException", http.StatusBadRequest)
+		_, err = c.UpdateWorkspaceAlias(ctx, &awsamp.UpdateWorkspaceAliasInput{WorkspaceId: ws.WorkspaceId, Alias: aws.String("x"), ClientToken: token})
+		wantCode(t, err, "ValidationException", http.StatusBadRequest)
+		_, err = c.DeleteWorkspace(ctx, &awsamp.DeleteWorkspaceInput{WorkspaceId: ws.WorkspaceId, ClientToken: token})
+		wantCode(t, err, "ValidationException", http.StatusBadRequest)
+	}
+
+	_, err := c.DeleteWorkspace(ctx, &awsamp.DeleteWorkspaceInput{WorkspaceId: ws.WorkspaceId, ClientToken: aws.String(strings.Repeat("~", 64))})
+	must(t, err)
+}
+
 // TestKafkaExporterWire covers the exporter the pinned SDK has no type for.
 func TestKafkaExporterWire(t *testing.T) {
 	m := aps.New(config.NewOptions())

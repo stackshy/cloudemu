@@ -169,6 +169,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The DELETE operations carry their client token in the query.
+	if q := r.URL.Query(); r.Method == http.MethodDelete && q.Has(fieldClientToken) &&
+		!checkClientToken(w, q.Get(fieldClientToken)) {
+		return
+	}
+
 	switch segs[0] {
 	case rootWorkspaces:
 		h.serveWorkspaces(w, r, segs[1:])

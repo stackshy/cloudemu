@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"regexp"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
@@ -17,6 +18,10 @@ const (
 
 // serviceCode is the APS service code on quota and throttling exceptions.
 const serviceCode = "aps"
+
+const fieldClientToken = "clientToken"
+
+var clientTokenPattern = regexp.MustCompile(`^[\x21-\x7e]{1,64}$`)
 
 // ValidationException reasons.
 const (
@@ -140,18 +145,50 @@ func methodNotAllowed(w http.ResponseWriter) {
 }
 
 // decodeBody reads the request body into v, writing a ValidationException if it
-// is not JSON of that shape. An empty body leaves v as it is (e.g. a create with
+// is not JSON of that shape or its clientToken is malformed. An empty body leaves v as it is (e.g. a create with
 // no fields).
 func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
-	if err := json.NewDecoder(r.Body).Decode(v); err != nil && !errors.Is(err, io.EOF) {
+	var (
+		raw   json.RawMessage
+		token struct {
+			ClientToken *string `json:"clientToken"`
+		}
+	)
+
+	err := json.NewDecoder(r.Body).Decode(&raw)
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+
+	if err == nil {
+		err = errors.Join(json.Unmarshal(raw, v), json.Unmarshal(raw, &token))
+	}
+
+	if err != nil {
 		writeValidation(w, http.StatusBadRequest, reasonCannotParse, "invalid JSON: "+err.Error())
 
 		return false
 	}
 
-	return true
+	return token.ClientToken == nil || checkClientToken(w, *token.ClientToken)
+}
+
+// checkClientToken checks a client token that is present in a request, writing a
+// ValidationException if it is not 1-64 printable ASCII characters.
+func checkClientToken(w http.ResponseWriter, token string) bool {
+	if clientTokenPattern.MatchString(token) {
+		return true
+	}
+
+	writeErr(w, &driver.APIError{
+		Exception: driver.ExValidation,
+		Err:       cerrors.New(cerrors.InvalidArgument, "clientToken must be 1 to 64 characters long and match the pattern [!-~]+"),
+		Field:     fieldClientToken,
+	})
+
+	return false
 }
 
 // decodeBodyMap reads the request body into a map of raw fields.
