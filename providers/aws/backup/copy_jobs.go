@@ -134,6 +134,10 @@ func (m *Mock) StartCopyJob(ctx context.Context, in *driver.StartCopyJobInput) (
 		return nil, err
 	}
 
+	req := *in
+	req.Lifecycle = newLifecycle(in.Lifecycle)
+	in = &req
+
 	m.sync(ctx)
 
 	dst, vault, err := m.destination(in.DestinationBackupVaultArn)

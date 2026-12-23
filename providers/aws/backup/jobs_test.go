@@ -513,6 +513,52 @@ func TestLockedVaultStillExpiresRecoveryPoints(t *testing.T) {
 	}
 }
 
+// TestNoExpirySentinel starts and copies with -1, which AWS documents as keeping
+// a recovery point indefinitely.
+func TestNoExpirySentinel(t *testing.T) {
+	for name, lc := range map[string]*driver.Lifecycle{
+		"delete":        {DeleteAfterDays: days(-1)},
+		"cold":          {MoveToColdStorageAfterDays: days(-1), OptInToArchiveForSupportedResources: ptrTo(true)},
+		"both":          {MoveToColdStorageAfterDays: days(-1), DeleteAfterDays: days(-1), OptInToArchiveForSupportedResources: ptrTo(true)},
+		"cold and days": {MoveToColdStorageAfterDays: days(-1), DeleteAfterDays: days(5000), OptInToArchiveForSupportedResources: ptrTo(true)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t)
+			ctx := context.Background()
+			j := e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = lc })
+
+			c, err := e.StartCopyJob(ctx, &driver.StartCopyJobInput{
+				RecoveryPointArn: j.RecoveryPointArn, SourceBackupVaultName: "vault", DestinationBackupVaultArn: j.BackupVaultArn,
+				IamRoleArn: testRole, Lifecycle: lc,
+			})
+			requireNoError(t, err)
+			e.clock.Advance(1000 * 24 * time.Hour)
+
+			for _, arn := range []string{j.RecoveryPointArn, c.DestinationRecoveryPointArn} {
+				p, err := e.DescribeRecoveryPoint(ctx, "vault", arn)
+				requireNoError(t, err)
+
+				expires := lc.DeleteAfterDays != nil && *lc.DeleteAfterDays > 0
+				if p.MoveToColdStorageAt != nil || p.StorageClass != driver.StorageClassWarm || (p.DeleteAt != nil) != expires {
+					t.Fatalf("recovery point = %+v, want it warm, expiring: %v", p, expires)
+				}
+			}
+		})
+	}
+}
+
+// TestNoExpirySentinelBreaksMaximumRetention keeps a backup forever in a vault
+// that limits retention.
+func TestNoExpirySentinelBreaksMaximumRetention(t *testing.T) {
+	e := newEnv(t)
+	requireNoError(t, e.PutBackupVaultLockConfiguration(context.Background(), &driver.PutVaultLockInput{Name: "vault", MaxRetentionDays: days(30)}))
+
+	j := e.start(t, func(in *driver.StartBackupJobInput) { in.Lifecycle = &driver.Lifecycle{DeleteAfterDays: days(-1)} })
+	if j.State != driver.StateFailed {
+		t.Fatalf("job = %+v, want FAILED", j)
+	}
+}
+
 // TestResourceARNWithoutID checks the ARN of every resource type that names
 // its resource after a prefix.
 func TestResourceARNWithoutID(t *testing.T) {
@@ -532,6 +578,8 @@ func TestResourceARNWithoutID(t *testing.T) {
 		requireException(t, err, driver.ExInvalidParameter)
 	}
 }
+
+func ptrTo[T any](v T) *T { return &v }
 
 func TestDeleteRecoveryPointKeepsItWhenSnapshotIsInUse(t *testing.T) {
 	e := newEnv(t)

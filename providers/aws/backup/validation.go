@@ -17,7 +17,8 @@ const (
 	minWarmDays      = 1
 	minColdDays      = 90
 	maxRetentionDays = 36_500
-	// removeLifecycle clears a lifecycle member in UpdateRecoveryPointLifecycle.
+	// removeLifecycle in a lifecycle member means never: an update clears the
+	// member, and a new recovery point is made without it.
 	removeLifecycle = -1
 )
 

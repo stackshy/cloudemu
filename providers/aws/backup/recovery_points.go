@@ -236,6 +236,16 @@ func mergeLifecycle(current, update *driver.Lifecycle) *driver.Lifecycle {
 	return out
 }
 
+// newLifecycle is the lifecycle of a new recovery point. A -1 keeps it
+// indefinitely, like an absent member.
+func newLifecycle(in *driver.Lifecycle) *driver.Lifecycle {
+	if in == nil {
+		return nil
+	}
+
+	return mergeLifecycle(nil, in)
+}
+
 // UpdateRecoveryPointLifecycle changes when a recovery point moves to cold
 // storage and when it is deleted.
 func (m *Mock) UpdateRecoveryPointLifecycle(

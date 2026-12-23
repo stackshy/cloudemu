@@ -152,6 +152,10 @@ func (m *Mock) StartBackupJob(ctx context.Context, in *driver.StartBackupJobInpu
 		return nil, err
 	}
 
+	req := *in
+	req.Lifecycle = newLifecycle(in.Lifecycle)
+	in = &req
+
 	res, err := m.describeResource(ctx, resourceType, in.ResourceArn)
 	if err != nil {
 		return nil, err

@@ -383,6 +383,68 @@ func TestEFSARNWithoutID(t *testing.T) {
 	wantCode(t, start(aws.ToString(fs.FileSystemArn)+"/"), "ResourceNotFoundException")
 }
 
+// TestVaultLockOverWire checks a governance lock and the -1 lifecycle through the
+// SDK.
+func TestVaultLockOverWire(t *testing.T) {
+	s := serve(t, cloudemu.NewAWS())
+	ctx := context.Background()
+	s.vault(t, "vault")
+
+	table := s.table(t, "orders")
+	started := must[*backupapi.StartBackupJobOutput](t)(s.backup.StartBackupJob(ctx, &backupapi.StartBackupJobInput{
+		BackupVaultName: aws.String("vault"), ResourceArn: &table, IamRoleArn: aws.String(testRole),
+		Lifecycle: &backuptypes.Lifecycle{DeleteAfterDays: aws.Int64(-1), MoveToColdStorageAfterDays: aws.Int64(-1)},
+	}))
+
+	p := must[*backupapi.DescribeRecoveryPointOutput](t)(s.backup.DescribeRecoveryPoint(ctx, &backupapi.DescribeRecoveryPointInput{
+		BackupVaultName: aws.String("vault"), RecoveryPointArn: started.RecoveryPointArn,
+	}))
+	if p.CalculatedLifecycle != nil && (p.CalculatedLifecycle.DeleteAt != nil || p.CalculatedLifecycle.MoveToColdStorageAt != nil) {
+		t.Fatalf("calculated lifecycle = %+v, want no dates", p.CalculatedLifecycle)
+	}
+
+	must[*backupapi.PutBackupVaultLockConfigurationOutput](t)(s.backup.PutBackupVaultLockConfiguration(ctx,
+		&backupapi.PutBackupVaultLockConfigurationInput{BackupVaultName: aws.String("vault"), MinRetentionDays: aws.Int64(30)}))
+
+	del := &backupapi.DeleteRecoveryPointInput{BackupVaultName: aws.String("vault"), RecoveryPointArn: started.RecoveryPointArn}
+	_, err := s.backup.DeleteRecoveryPoint(ctx, del)
+	wantCode(t, err, "InvalidRequestException")
+
+	_, err = s.backup.UpdateRecoveryPointLifecycle(ctx, &backupapi.UpdateRecoveryPointLifecycleInput{
+		BackupVaultName: aws.String("vault"), RecoveryPointArn: started.RecoveryPointArn,
+		Lifecycle: &backuptypes.Lifecycle{DeleteAfterDays: aws.Int64(1)},
+	})
+	wantCode(t, err, "InvalidRequestException")
+
+	must[*backupapi.DeleteBackupVaultLockConfigurationOutput](t)(s.backup.DeleteBackupVaultLockConfiguration(ctx,
+		&backupapi.DeleteBackupVaultLockConfigurationInput{BackupVaultName: aws.String("vault")}))
+	must[*backupapi.DeleteRecoveryPointOutput](t)(s.backup.DeleteRecoveryPoint(ctx, del))
+	must[*backupapi.DeleteBackupVaultOutput](t)(s.backup.DeleteBackupVault(ctx, &backupapi.DeleteBackupVaultInput{BackupVaultName: aws.String("vault")}))
+}
+
+// TestPlanKeepsNoExpiryLifecycle stores -1 in a rule and its copy action.
+func TestPlanKeepsNoExpiryLifecycle(t *testing.T) {
+	c := newClient(t)
+	ctx := context.Background()
+	never := &backuptypes.Lifecycle{DeleteAfterDays: aws.Int64(-1), MoveToColdStorageAfterDays: aws.Int64(-1)}
+
+	in := samplePlanInput("forever")
+	in.Rules[0].Lifecycle = never
+	in.Rules[0].CopyActions = []backuptypes.CopyAction{{
+		DestinationBackupVaultArn: aws.String("arn:aws:backup:us-west-2:123456789012:backup-vault:copies"), Lifecycle: never,
+	}}
+
+	created := must[*backupapi.CreateBackupPlanOutput](t)(c.CreateBackupPlan(ctx, &backupapi.CreateBackupPlanInput{BackupPlan: in}))
+	must[*backupapi.UpdateBackupPlanOutput](t)(c.UpdateBackupPlan(ctx, &backupapi.UpdateBackupPlanInput{BackupPlanId: created.BackupPlanId, BackupPlan: in}))
+
+	rule := must[*backupapi.GetBackupPlanOutput](t)(c.GetBackupPlan(ctx, &backupapi.GetBackupPlanInput{BackupPlanId: created.BackupPlanId})).BackupPlan.Rules[0]
+	for _, lc := range []*backuptypes.Lifecycle{rule.Lifecycle, rule.CopyActions[0].Lifecycle} {
+		if aws.ToInt64(lc.DeleteAfterDays) != -1 || aws.ToInt64(lc.MoveToColdStorageAfterDays) != -1 {
+			t.Fatalf("lifecycle = %+v, want -1 kept", lc)
+		}
+	}
+}
+
 func TestCrossRegionCopy(t *testing.T) {
 	provider := cloudemu.NewAWS()
 	east := serve(t, provider)
