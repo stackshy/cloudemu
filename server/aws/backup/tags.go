@@ -79,7 +79,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, arn string
 }
 
 func (h *Handler) listTags(w http.ResponseWriter, r *http.Request, arn string) {
-	page, ok := strictPageFromQuery(w, r)
+	page, ok := strictPage(w, r, keyMaxResults, keyNextToken)
 	if !ok {
 		return
 	}
@@ -101,22 +101,22 @@ func (h *Handler) listTags(w http.ResponseWriter, r *http.Request, arn string) {
 	writeJSON(w, body)
 }
 
-// strictPageFromQuery reads maxResults/nextToken like pageFromQuery, but a
-// maxResults that is present and not a positive integer is rejected with
+// strictPage reads the named paging parameters like pageFromQuery, but a page
+// size that is present and not a positive integer is rejected with
 // InvalidParameterValueException instead of falling back to the default. The
 // provider enforces the upper bound.
-func strictPageFromQuery(w http.ResponseWriter, r *http.Request) (driver.Page, bool) {
+func strictPage(w http.ResponseWriter, r *http.Request, maxKey, tokenKey string) (driver.Page, bool) {
 	q := r.URL.Query()
-	page := driver.Page{NextToken: q.Get("nextToken")}
+	page := driver.Page{NextToken: q.Get(tokenKey)}
 
-	raw, present := q["maxResults"]
+	raw, present := q[maxKey]
 	if !present {
 		return page, true
 	}
 
 	n, err := strconv.ParseInt(raw[0], 10, 32)
 	if err != nil || n < 1 {
-		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, "maxResults must be a positive integer")
+		writeError(w, http.StatusBadRequest, driver.ExInvalidParameter, maxKey+" must be a positive integer")
 
 		return driver.Page{}, false
 	}

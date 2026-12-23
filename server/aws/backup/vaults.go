@@ -82,9 +82,9 @@ func (h *Handler) createVault(w http.ResponseWriter, r *http.Request, name strin
 	}
 
 	writeJSON(w, map[string]any{
-		"BackupVaultArn":  v.Arn,
-		"BackupVaultName": v.Name,
-		"CreationDate":    epochSeconds(v.CreationDate),
+		fieldBackupVaultArn:  v.Arn,
+		fieldBackupVaultName: v.Name,
+		fieldCreationDate:    epochSeconds(v.CreationDate),
 	})
 }
 
@@ -97,13 +97,13 @@ func (h *Handler) describeVault(w http.ResponseWriter, r *http.Request, name str
 	}
 
 	body := map[string]any{
-		"BackupVaultArn":         v.Arn,
-		"BackupVaultName":        v.Name,
-		"CreationDate":           epochSeconds(v.CreationDate),
-		"NumberOfRecoveryPoints": 0,
-		"Locked":                 v.Locked,
-		"VaultState":             vaultStateAvailable,
-		"VaultType":              vaultTypeBackup,
+		fieldBackupVaultArn:         v.Arn,
+		fieldBackupVaultName:        v.Name,
+		fieldCreationDate:           epochSeconds(v.CreationDate),
+		fieldNumberOfRecoveryPoints: v.NumberOfRecoveryPoints,
+		fieldLocked:                 v.Locked,
+		"VaultState":                vaultStateAvailable,
+		fieldVaultType:              vaultTypeBackup,
 	}
 
 	putString(body, "CreatorRequestId", v.CreatorRequestID)
@@ -146,11 +146,11 @@ func (h *Handler) listVaults(w http.ResponseWriter, r *http.Request) {
 
 	for _, v := range vaults {
 		item := map[string]any{
-			"BackupVaultArn":         v.Arn,
-			"BackupVaultName":        v.Name,
-			"CreationDate":           epochSeconds(v.CreationDate),
-			"NumberOfRecoveryPoints": 0,
-			"Locked":                 v.Locked,
+			fieldBackupVaultArn:         v.Arn,
+			fieldBackupVaultName:        v.Name,
+			fieldCreationDate:           epochSeconds(v.CreationDate),
+			fieldNumberOfRecoveryPoints: v.NumberOfRecoveryPoints,
+			fieldLocked:                 v.Locked,
 		}
 		putString(item, "EncryptionKeyArn", v.EncryptionKeyArn)
 		putString(item, "CreatorRequestId", v.CreatorRequestID)

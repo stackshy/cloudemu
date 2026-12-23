@@ -47,9 +47,9 @@ func (h *Handler) getAccessPolicy(w http.ResponseWriter, r *http.Request, name s
 	}
 
 	writeJSON(w, map[string]any{
-		"BackupVaultArn":  v.Arn,
-		"BackupVaultName": v.Name,
-		"Policy":          policy,
+		fieldBackupVaultArn:  v.Arn,
+		fieldBackupVaultName: v.Name,
+		"Policy":             policy,
 	})
 }
 
@@ -110,9 +110,9 @@ func (h *Handler) getNotifications(w http.ResponseWriter, r *http.Request, name 
 	}
 
 	body := map[string]any{
-		"BackupVaultArn":  v.Arn,
-		"BackupVaultName": v.Name,
-		"SNSTopicArn":     n.SNSTopicArn,
+		fieldBackupVaultArn:  v.Arn,
+		fieldBackupVaultName: v.Name,
+		"SNSTopicArn":        n.SNSTopicArn,
 	}
 	// An explicit empty list is valid (the model sets no minimum) and is echoed
 	// back as [].

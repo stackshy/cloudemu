@@ -1045,9 +1045,10 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// Backup (AWS Backup) uses REST-JSON verb + path routing at the root (e.g.
 	// PUT /backup-vaults/{name}, POST /backup/plans, GET /backup/plans/{id}). Its
 	// Matches claims the /backup-vaults and /backup/plans trees (distinctive to
-	// AWS Backup) and the shared /tags and /untag paths only when the ARN names a
-	// Backup (:backup:) resource, so it must run before the S3 catch-all and is
-	// disjoint from the other /tags claimants (FIS, Grafana, Scheduler, APS, ...),
+	// AWS Backup), the shared /tags and /untag paths when the ARN names a Backup
+	// (:backup:) resource, and those and its generic roots (/backup-jobs,
+	// /resources, /audit, ...) when the request is signed for Backup, so it must
+	// run before the S3 catch-all and is disjoint from the other /tags claimants (FIS, Grafana, Scheduler, APS, ...),
 	// which scope their claims to their own ARN markers.
 	if d.Backup != nil {
 		srv.Register(backupsrv.New(d.Backup))
