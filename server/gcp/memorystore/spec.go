@@ -8,6 +8,13 @@ import (
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
+const (
+	engineRedis           = "redis"
+	fieldDisplayName      = "displayName"
+	fieldReadReplicasMode = "readReplicasMode"
+	fieldRedisConfigs     = "redisConfigs"
+)
+
 // nodeJSON mirrors redis/v1 NodeInfo.
 type nodeJSON struct {
 	ID   string `json:"id"`
@@ -18,8 +25,8 @@ type nodeJSON struct {
 // are immutable or changed through a custom method.
 func updatableField(field string) bool {
 	switch field {
-	case "displayName", "labels", "memorySizeGb", "redisConfigs", "replicaCount",
-		"authEnabled", policyField, "readReplicasMode":
+	case fieldDisplayName, "labels", "memorySizeGb", fieldRedisConfigs, "replicaCount",
+		"authEnabled", policyField, fieldReadReplicasMode:
 		return true
 	}
 
@@ -77,7 +84,22 @@ func createSpec(body *instanceJSON) *cachedriver.RedisSpec {
 // only values the body sets apply.
 func patchedSpec(body *instanceJSON, existing *cachedriver.CacheInfo, mask fieldMask) *cachedriver.RedisSpec {
 	spec := storedSpec(existing)
-	touched := existing.Redis == nil // move a legacy instance off its tags
+	legacy := existing.Redis == nil // move a legacy instance off its tags
+
+	scalars := patchScalars(&spec, body, mask)
+	configs := patchRedisConfigs(&spec, body.RedisConfigs, mask.mapMode(fieldRedisConfigs))
+
+	if !legacy && !scalars && !configs {
+		return nil
+	}
+
+	return &spec
+}
+
+// patchScalars folds memorySizeGb, replicaCount and readReplicasMode in and
+// reports whether any applied.
+func patchScalars(spec *cachedriver.RedisSpec, body *instanceJSON, mask fieldMask) bool {
+	touched := false
 
 	if mask.explicit("memorySizeGb") || (mask == nil && body.MemorySizeGb > 0) {
 		spec.MemorySizeGB, touched = int(body.MemorySizeGb), true
@@ -87,31 +109,38 @@ func patchedSpec(body *instanceJSON, existing *cachedriver.CacheInfo, mask field
 		spec.ReplicaCount, touched = int(body.ReplicaCount), true
 	}
 
-	if mask.explicit("readReplicasMode") || (mask == nil && body.ReadReplicasMode != "") {
+	if mask.explicit(fieldReadReplicasMode) || (mask == nil && body.ReadReplicasMode != "") {
 		spec.ReadReplicasMode, touched = body.ReadReplicasMode, true
 	}
 
-	switch mask.mapMode("redisConfigs") {
+	return touched
+}
+
+// patchRedisConfigs folds the request configs in: replace swaps the whole map,
+// merge overlays the entries the request sets. It reports whether it changed
+// anything.
+func patchRedisConfigs(spec *cachedriver.RedisSpec, cfg map[string]string, mode mapFieldMode) bool {
+	switch mode {
 	case mapModeReplace:
-		spec.RedisConfigs, touched = maps.Clone(body.RedisConfigs), true
+		spec.RedisConfigs = maps.Clone(cfg)
+
+		return true
 	case mapModeMerge:
-		if len(body.RedisConfigs) > 0 {
-			if spec.RedisConfigs == nil {
-				spec.RedisConfigs = make(map[string]string, len(body.RedisConfigs))
-			}
-
-			maps.Copy(spec.RedisConfigs, body.RedisConfigs)
-
-			touched = true
+		if len(cfg) == 0 {
+			return false
 		}
+
+		if spec.RedisConfigs == nil {
+			spec.RedisConfigs = make(map[string]string, len(cfg))
+		}
+
+		maps.Copy(spec.RedisConfigs, cfg)
+
+		return true
 	case mapModePreserve:
 	}
 
-	if !touched {
-		return nil
-	}
-
-	return &spec
+	return false
 }
 
 // dropLegacySpecTags removes the tags older snapshots used for the sizing the

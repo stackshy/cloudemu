@@ -73,7 +73,7 @@ type instanceJSON struct {
 
 // listInstancesResponse mirrors redis/v1 ListInstancesResponse.
 type listInstancesResponse struct {
-	Instances     []instanceJSON `json:"instances"`
+	Instances     []instanceJSON `json:"instances,omitempty"`
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
@@ -392,7 +392,7 @@ func jsonFieldName(path string) string {
 
 	name := strings.Join(words, "")
 	if name == "redisConfig" {
-		return "redisConfigs"
+		return fieldRedisConfigs
 	}
 
 	return name
@@ -521,7 +521,7 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, 
 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
-		{"displayName", displayNameTag, body.DisplayName},
+		{fieldDisplayName, displayNameTag, body.DisplayName},
 		{"reservedIpRange", reservedIPTag, body.ReservedIPRng},
 		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork},
 		{"connectMode", connectModeTag, body.ConnectMode},
@@ -615,7 +615,7 @@ func (h *Handler) operationMetadata(target, verb string) json.RawMessage {
 // writeOperation answers a mutation with a completed google.longrunning.Operation
 // and records it with the shared LRO poller, so a client polling the returned
 // name resolves the same done operation in the full server.
-func (h *Handler) writeOperation(w http.ResponseWriter, rt route, instanceID, verb string, resp json.RawMessage) {
+func (h *Handler) writeOperation(w http.ResponseWriter, rt *route, instanceID, verb string, resp json.RawMessage) {
 	name := operationResourceName(rt.project, rt.location, opmeta.NewID(h.clock.Now()))
 	meta := h.operationMetadata(instanceResourceName(rt.project, rt.location, instanceID), verb)
 
@@ -626,7 +626,7 @@ func (h *Handler) writeOperation(w http.ResponseWriter, rt route, instanceID, ve
 
 // writeInstanceOperation is writeOperation with the instance as the response.
 func (h *Handler) writeInstanceOperation(
-	w http.ResponseWriter, rt route, instanceID, verb string, info *cachedriver.CacheInfo,
+	w http.ResponseWriter, rt *route, instanceID, verb string, info *cachedriver.CacheInfo,
 ) {
 	raw, err := instanceResponseAny(toInstanceJSON(rt.project, rt.location, instanceID, info))
 	if err != nil {
@@ -635,6 +635,23 @@ func (h *Handler) writeInstanceOperation(
 	}
 
 	h.writeOperation(w, rt, instanceID, verb, raw)
+}
+
+// lookup fetches the addressed instance, answering a miss in this project and
+// location with the full resource name.
+func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
+	info, err := h.cache.GetCache(r.Context(), rt.name)
+	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
+		writeInstanceNotFound(w, *rt)
+		return nil, false
+	}
+
+	if err != nil {
+		writeError(w, err)
+		return nil, false
+	}
+
+	return info, true
 }
 
 // writeError maps a driver error to the Google shape. FAILED_PRECONDITION is a

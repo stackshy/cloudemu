@@ -48,6 +48,7 @@ const (
 	instancesSeg     = "instances"
 	operationsSeg    = "operations"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
+	subResourceParts = 3 // [instances, {i}, authString]
 
 	authStringSeg  = "authString"
 	upgradeVerb    = "upgrade"
@@ -129,7 +130,7 @@ func parseRoute(urlPath string) (route, bool) {
 		}
 
 		return rt, true
-	case 3:
+	case subResourceParts:
 		if rt.resource != instancesSeg || rest[2] != authStringSeg {
 			return route{}, false
 		}
@@ -215,7 +216,7 @@ func (h *Handler) serveInstances(w http.ResponseWriter, r *http.Request, rt rout
 	}
 
 	if rt.verb != "" {
-		h.serveInstanceVerb(w, r, rt)
+		h.serveInstanceVerb(w, r, &rt)
 		return
 	}
 

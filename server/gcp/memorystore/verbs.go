@@ -47,7 +47,7 @@ type authStringResponse struct {
 type instanceVerb func(ctx context.Context, ops cachedriver.RedisInstanceOps, name string) (*cachedriver.CacheInfo, error)
 
 // serveInstanceVerb handles the custom instance methods and authString.
-func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt route) {
+func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt *route) {
 	ops, ok := h.cache.(cachedriver.RedisInstanceOps)
 
 	wantMethod := http.MethodPost
@@ -60,14 +60,7 @@ func (h *Handler) serveInstanceVerb(w http.ResponseWriter, r *http.Request, rt r
 		return
 	}
 
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		writeError(w, err)
-		return
-	}
-
-	if !instanceInScope(info, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	if _, found := h.lookup(w, r, rt); !found {
 		return
 	}
 

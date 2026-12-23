@@ -32,7 +32,7 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 
 	info, err := h.cache.CreateCache(r.Context(), cachedriver.CacheConfig{
 		Name:          instanceID,
-		Engine:        "redis",
+		Engine:        engineRedis,
 		NodeType:      body.Tier,
 		EngineVersion: body.RedisVersion,
 		AuthEnabled:   &body.AuthEnabled,
@@ -47,21 +47,15 @@ func (h *Handler) createInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeInstanceOperation(w, rt, instanceID, "create", info)
+	h.writeInstanceOperation(w, &rt, instanceID, "create", info)
 }
 
 // getInstance handles GET .../instances/{i}: Get. The instance id is unique
 // per (project, location), so an id that exists in a different location or
 // project is reported as not found here rather than surfacing the wrong resource.
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	info, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if !instanceInScope(info, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	info, ok := h.lookup(w, r, &rt)
+	if !ok {
 		return
 	}
 
@@ -181,7 +175,7 @@ func instanceFieldValue(inst *instanceJSON, field string) (value string, known b
 	switch field {
 	case "name":
 		return inst.Name, true
-	case "displayName":
+	case fieldDisplayName:
 		return inst.DisplayName, true
 	case "tier":
 		return inst.Tier, true
@@ -204,14 +198,8 @@ func instanceFieldValue(inst *instanceJSON, field string) (value string, known b
 // memorySizeGb, displayName, labels, redisConfigs, and replicaCount here, scoped
 // by the updateMask: a field outside the mask is left untouched.
 func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	existing, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if !instanceInScope(existing, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	existing, ok := h.lookup(w, r, &rt)
+	if !ok {
 		return
 	}
 
@@ -236,7 +224,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 
 	updated, err := h.cache.UpdateCache(r.Context(), cachedriver.CacheConfig{
 		Name:        rt.name,
-		Engine:      "redis",
+		Engine:      engineRedis,
 		NodeType:    nodeType,
 		AuthEnabled: patchedAuth(&body, mask),
 		Redis:       patchedSpec(&body, existing, mask),
@@ -249,21 +237,14 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, rt route
 		return
 	}
 
-	h.writeInstanceOperation(w, rt, rt.name, "update", updated)
+	h.writeInstanceOperation(w, &rt, rt.name, "update", updated)
 }
 
 // deleteInstance handles DELETE .../instances/{i}: Delete. The operation
 // completes inline, so a done=true Operation with a google.protobuf.Empty
 // response is returned.
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt route) {
-	existing, err := h.cache.GetCache(r.Context(), rt.name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	if !instanceInScope(existing, rt.project, rt.location) {
-		writeInstanceNotFound(w, rt)
+	if _, ok := h.lookup(w, r, &rt); !ok {
 		return
 	}
 
@@ -272,5 +253,5 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	h.writeOperation(w, rt, rt.name, "delete", emptyResponse)
+	h.writeOperation(w, &rt, rt.name, "delete", emptyResponse)
 }
