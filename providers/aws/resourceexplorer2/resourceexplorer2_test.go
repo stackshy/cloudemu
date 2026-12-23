@@ -271,8 +271,12 @@ func TestViewWithoutTagsHidesThem(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, out.Resources, "free text must not reach hidden tags")
 
-	_, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: "tag:env=prod"})
-	assertException(t, err, driver.ExValidation)
+	for _, q := range []string{"tag:env=prod", "tag.key:env", "tag.env:prod", "tag.env:p*", "tag.env:", "-tag.env:prod"} {
+		_, err = m.Search(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
+		assertException(t, err, driver.ExValidation)
+		_, err = m.ListResources(ctx, driver.SearchInput{ViewARN: plain.ARN, Query: q})
+		assertException(t, err, driver.ExValidation)
+	}
 
 	props := []string{"tags"}
 	_, err = m.UpdateView(ctx, driver.UpdateViewInput{ARN: plain.ARN, IncludedProperties: &props})

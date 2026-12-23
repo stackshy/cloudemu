@@ -291,7 +291,8 @@ func (q *query) addFilter(t term, negate bool) (isFilter bool, err error) {
 
 	q.filters = append(q.filters, f)
 
-	if name == filterTag || name == filterTagKey || name == filterTagValue || name == filterApp {
+	// tagExtPrefix covers tag.key, tag.value and the tag.<key> extension.
+	if name == filterTag || name == filterApp || strings.HasPrefix(name, tagExtPrefix) {
 		q.usesTags = true
 	}
 

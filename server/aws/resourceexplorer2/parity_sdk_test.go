@@ -119,6 +119,12 @@ func TestSDKDefaultViewAppliesToSearches(t *testing.T) {
 	_, err = client.AssociateDefaultView(ctx, &rex.AssociateDefaultViewInput{ViewArn: v.View.ViewArn})
 	require.NoError(t, err)
 
+	// The view hides tags, so no form of tag filter may probe them.
+	for _, q := range []string{"tag:env=prod", "tag.env:prod", "tag.env:p*"} {
+		_, err = client.Search(ctx, &rex.SearchInput{QueryString: aws.String(q)})
+		requireCode(t, err, "ValidationException")
+	}
+
 	pages := rex.NewSearchPaginator(client, &rex.SearchInput{QueryString: aws.String("*"), MaxResults: aws.Int32(1)})
 
 	var got []string
