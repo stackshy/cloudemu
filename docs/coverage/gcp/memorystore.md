@@ -25,6 +25,23 @@ GCP's `cache` service · portable interface `driver.Cache` · [GCP index](./READ
 | `Set` |  |
 | `UpdateCache` | UpdateCache replaces the mutable fields (node type, tags) of an |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### RedisInstanceOps
+
+RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for
+
+| Operation | Description |
+| --- | --- |
+| `AuthString` | AuthString returns the AUTH string, empty when AUTH is disabled. |
+| `ExportCache` | ExportCache writes the instance data to a gs://bucket/object URI. |
+| `FailoverCache` | FailoverCache swaps the primary of a STANDARD_HA instance. An empty |
+| `ImportCache` | ImportCache replaces the instance data with the gs://bucket/object file. |
+| `RescheduleMaintenance` | RescheduleMaintenance moves the instance's pending maintenance. scheduleTime |
+| `UpgradeRedisVersion` | UpgradeRedisVersion moves an instance to a newer Redis version. A version |
+
 ## Not in scope
 
 - AWS: ElastiCache clusters, replication groups, and subnet and parameter groups share one id namespace across regions, so the same id cannot exist in two regions at once (#1693).

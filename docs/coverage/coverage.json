@@ -4395,6 +4395,36 @@
         ]
       },
       {
+        "name": "RedisInstanceOps",
+        "doc": "RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for",
+        "operations": [
+          {
+            "name": "AuthString",
+            "doc": "AuthString returns the AUTH string, empty when AUTH is disabled."
+          },
+          {
+            "name": "ExportCache",
+            "doc": "ExportCache writes the instance data to a gs://bucket/object URI."
+          },
+          {
+            "name": "FailoverCache",
+            "doc": "FailoverCache swaps the primary of a STANDARD_HA instance. An empty"
+          },
+          {
+            "name": "ImportCache",
+            "doc": "ImportCache replaces the instance data with the gs://bucket/object file."
+          },
+          {
+            "name": "RescheduleMaintenance",
+            "doc": "RescheduleMaintenance moves the instance's pending maintenance. scheduleTime"
+          },
+          {
+            "name": "UpgradeRedisVersion",
+            "doc": "UpgradeRedisVersion moves an instance to a newer Redis version. A version"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroups",
         "doc": "ReplicationGroups is an OPTIONAL capability, discovered by type assertion.",
         "operations": [
