@@ -11112,6 +11112,45 @@
         ]
       },
       {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is an optional capability for GCP-only IAM operations.",
+        "operations": [
+          {
+            "name": "AccessKeyDisabled"
+          },
+          {
+            "name": "DeletedRole"
+          },
+          {
+            "name": "DeletedRoles"
+          },
+          {
+            "name": "SetAccessKeyDisabled"
+          },
+          {
+            "name": "SetUserDisabled"
+          },
+          {
+            "name": "UndeleteRole"
+          },
+          {
+            "name": "UndeleteUser"
+          },
+          {
+            "name": "UpdateRole"
+          },
+          {
+            "name": "UpdateUser"
+          },
+          {
+            "name": "UserByUniqueID"
+          },
+          {
+            "name": "UserDisabled"
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [
