@@ -65,7 +65,12 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	key := nicKey(resourceGroup, name)
 	existing, isUpdate := m.nics.Get(key)
 
-	ipConfigs, err := m.resolveIPConfigs(cfg.IPConfigs, key)
+	requested := cfg.IPConfigs
+	if isUpdate {
+		requested = keepDynamicIPs(requested, existing.IPConfigs)
+	}
+
+	ipConfigs, err := m.resolveIPConfigs(requested, key)
 	if err != nil {
 		return nil, err
 	}
@@ -263,6 +268,33 @@ func (m *Mock) resolveIPConfigs(configs []driver.AzureIPConfig, selfKey string) 
 	}
 
 	return out, nil
+}
+
+// keepDynamicIPs gives each Dynamic ipConfiguration of an update the private
+// IP it already holds in the same subnet: Azure keeps a dynamic address for
+// the life of the configuration, so an update does not move it, and an
+// address held from before (one restored from an older snapshot, say) is kept
+// rather than checked against the current allocation rules.
+func keepDynamicIPs(requested, current []driver.AzureIPConfig) []driver.AzureIPConfig {
+	out := make([]driver.AzureIPConfig, len(requested))
+	copy(out, requested)
+
+	for i := range out {
+		c := &out[i]
+		if c.PrivateIP != "" || (c.AllocationMethod != "" && c.AllocationMethod != allocationDynamic) {
+			continue
+		}
+
+		for j := range current {
+			prev := current[j]
+			if prev.Name == c.Name && prev.SubnetID == c.SubnetID && prev.PrivateIP != "" {
+				c.PrivateIP = prev.PrivateIP
+				break
+			}
+		}
+	}
+
+	return out
 }
 
 // enforcePrimary applies Azure's primary-ipConfiguration invariant to configs
