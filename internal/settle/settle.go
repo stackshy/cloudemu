@@ -107,6 +107,8 @@ const (
 
 	DefaultDistributionSettle = 2 * time.Second // CloudFront distribution InProgress->Deployed
 	DefaultInvalidationSettle = 1 * time.Second // CloudFront invalidation InProgress->Completed
+
+	DefaultQuotaReviewSettle = 3 * time.Second // Service Quotas increase request PENDING->APPROVED
 )
 
 // Window is a read-time overlay describing a resource still settling into its
