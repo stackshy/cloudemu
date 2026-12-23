@@ -55,7 +55,7 @@ func goldenSeed(t *testing.T, srv *server.Server) {
 		{http.MethodPost, goldenLoc + "/instances?instanceId=d1", `{"type":"BASIC"}`},
 		{http.MethodPost, goldenLoc + "/instances?instanceId=s1", `{}`},
 		{http.MethodPost, goldenLoc + "/endpoints?endpointId=ids1", `{"network":"default","severity":"INFORMATIONAL"}`},
-		{http.MethodPost, "/v1/projects/demo/instances", `{"instanceId":"sp1","instance":{"config":"regional-us-central1","displayName":"sp1","nodeCount":1}}`},
+		{http.MethodPost, "/v1/projects/demo/instances", `{"instanceId":"sp1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"sp1-name","nodeCount":1}}`},
 		{http.MethodPost, goldenLoc + "/repositories?repositoryId=df1", `{"gitRemoteSettings":{"url":"https://example.com/r.git","defaultBranch":"main"}}`},
 	}
 
@@ -248,7 +248,7 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/instances/i1/databases", "", "", "*cloudsql.Handler"},
 		{e, g, "/v1/projects/demo/instances/i1/operations", "", "", "*spanner.Handler"},
 		{e, g, "/v1/projects/demo/instances/i1/databases/db1/sessions", "", "", "*spanner.Handler"},
-		{e, g, "/v1/projects/demo/instanceConfigs", "", "", "*firestore.Handler"},
+		{e, g, "/v1/projects/demo/instanceConfigs", "", "", "*spanner.Handler"},
 
 		// Other /v1/projects/ handlers.
 		{e, g, "/v1/projects/demo/topics", "", "", "*pubsub.Handler"},

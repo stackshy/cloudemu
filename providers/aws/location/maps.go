@@ -15,13 +15,13 @@ func cloneMap(m *driver.MapInfo) driver.MapInfo {
 	out := *m
 	out.Meta = cloneMeta(&m.Meta)
 	out.Configuration.CustomLayers = append([]string(nil), m.Configuration.CustomLayers...)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
 
 	return out
 }
 
 // deriveMapDataSource maps a configured style to the data provider the real
-// service reports for it. An unrecognized style yields Esri, the default
-// provider.
+// service reports for it. Any other style yields Esri.
 func deriveMapDataSource(style string) string {
 	switch {
 	case strings.Contains(style, driver.DataSourceHere):
@@ -36,12 +36,16 @@ func deriveMapDataSource(style string) string {
 // CreateMap provisions a map with a stable ARN and matching create/update
 // timestamps. A duplicate name yields ConflictException.
 func (m *Mock) CreateMap(_ context.Context, in *driver.CreateMapInput) (*driver.MapInfo, error) {
-	if in.MapName == "" {
-		return nil, validation("MapName is required")
+	if err := validateName("MapName", in.MapName); err != nil {
+		return nil, err
 	}
 
-	if in.Configuration.Style == "" {
-		return nil, validation("Configuration.Style is required")
+	if err := validateMapStyle(in.Configuration.Style); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(in.PricingPlan); err != nil {
+		return nil, err
 	}
 
 	if m.maps.Has(in.MapName) {
@@ -52,7 +56,6 @@ func (m *Mock) CreateMap(_ context.Context, in *driver.CreateMapInput) (*driver.
 		Meta:          m.newMeta(kindMap, in.MapName, in.Description, in.Tags),
 		Configuration: in.Configuration,
 		DataSource:    deriveMapDataSource(in.Configuration.Style),
-		PricingPlan:   in.PricingPlan,
 	}
 
 	m.maps.Set(in.MapName, info)
@@ -67,16 +70,16 @@ func (m *Mock) DescribeMap(_ context.Context, name string) (*driver.MapInfo, err
 	return describeEntity(m.maps, "Map", name, cloneMap)
 }
 
-// UpdateMap applies description/pricing-plan changes and bumps UpdateTime. The
+// UpdateMap applies description changes and bumps UpdateTime. The
 // map style is immutable.
 func (m *Mock) UpdateMap(_ context.Context, in *driver.UpdateMapInput) (*driver.MapInfo, error) {
+	if err := validatePricingPlan(deref(in.PricingPlan)); err != nil {
+		return nil, err
+	}
+
 	return applyUpdate(m, m.maps, "Map", in.MapName, mapMeta, func(info *driver.MapInfo) {
 		if in.Description != nil {
 			info.Description = *in.Description
-		}
-
-		if in.PricingPlan != nil {
-			info.PricingPlan = *in.PricingPlan
 		}
 	}, cloneMap)
 }

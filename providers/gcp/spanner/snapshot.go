@@ -21,10 +21,11 @@ type spannerSnapshot struct {
 	Instances  json.RawMessage `json:"instances,omitempty"`
 	Databases  json.RawMessage `json:"databases,omitempty"`
 	Operations json.RawMessage `json:"operations,omitempty"`
+	Backups    json.RawMessage `json:"backups,omitempty"`
 	OpSeq      uint64          `json:"opSeq,omitempty"`
 }
 
-// Snapshot captures every instance, database, and operation as JSON.
+// Snapshot captures every instance, database, backup and operation as JSON.
 // includeAssets is unused: Spanner admin is control-plane only and holds no bulk
 // object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
@@ -40,6 +41,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		{&snap.Instances, m.instances.Snapshot},
 		{&snap.Databases, m.databases.Snapshot},
 		{&snap.Operations, m.operations.Snapshot},
+		{&snap.Backups, m.backups.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -74,6 +76,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		{snap.Instances, m.instances.LoadSnapshot},
 		{snap.Databases, m.databases.LoadSnapshot},
 		{snap.Operations, m.operations.LoadSnapshot},
+		{snap.Backups, m.backups.LoadSnapshot},
 	}
 
 	for _, l := range loads {

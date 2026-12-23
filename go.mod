@@ -20,6 +20,7 @@ require (
 	cloud.google.com/go/orchestration v1.11.10
 	cloud.google.com/go/redis v1.18.3
 	cloud.google.com/go/secretmanager v1.16.0
+	cloud.google.com/go/spanner v1.88.0
 	cloud.google.com/go/storage v1.62.1
 	github.com/Azure/azure-kusto-go v0.16.1
 	github.com/Azure/azure-sdk-for-go/sdk/ai/azopenai v0.7.2
