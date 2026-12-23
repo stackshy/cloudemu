@@ -250,8 +250,13 @@ func TestKeyVaultCertificateMintsSecretAndKey(t *testing.T) {
 		t.Fatalf("GetSecret(tls-cert): %v", err)
 	}
 
-	if sec.Value == nil || !strings.Contains(*sec.Value, "BEGIN CERTIFICATE") {
-		t.Fatalf("managed secret value does not carry the certificate PEM: %v", sec.Value)
+	// The policy asks for application/x-pkcs12, so the value is a base64 PFX.
+	if sec.ContentType == nil || *sec.ContentType != "application/x-pkcs12" || sec.Value == nil {
+		t.Fatalf("managed secret content type = %v, want application/x-pkcs12", sec.ContentType)
+	}
+
+	if sec.KID == nil || !strings.Contains(string(*sec.KID), "/keys/tls-cert/") {
+		t.Fatalf("managed secret kid = %v, want the certificate key", sec.KID)
 	}
 
 	if sec.Managed == nil || !*sec.Managed {

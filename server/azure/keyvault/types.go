@@ -40,6 +40,7 @@ type secretBundleJSON struct {
 	ContentType string            `json:"contentType,omitempty"`
 	Attributes  attributesJSON    `json:"attributes"`
 	Tags        map[string]string `json:"tags,omitempty"`
+	KID         string            `json:"kid,omitempty"`
 	Managed     *bool             `json:"managed,omitempty"`
 }
 
@@ -135,7 +136,7 @@ func attributesOf(kv *secretsdriver.KVSecret) attributesJSON {
 }
 
 func toBundle(r *http.Request, kv *secretsdriver.KVSecret) secretBundleJSON {
-	return secretBundleJSON{
+	b := secretBundleJSON{
 		Value:       string(kv.Value),
 		ID:          secretID(r, kv.Name, kv.Version),
 		ContentType: kv.ContentType,
@@ -143,6 +144,13 @@ func toBundle(r *http.Request, kv *secretsdriver.KVSecret) secretBundleJSON {
 		Tags:        kv.Tags,
 		Managed:     managedPtr(kv.Managed),
 	}
+
+	// A certificate's secret points at the key that backs the same version.
+	if kv.Managed {
+		b.KID = keyID(r, kv.Name, kv.Version)
+	}
+
+	return b
 }
 
 func toItem(r *http.Request, kv *secretsdriver.KVSecret) secretItemJSON {

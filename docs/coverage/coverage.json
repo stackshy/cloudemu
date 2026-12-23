@@ -19530,6 +19530,10 @@
         "doc": "KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane",
         "operations": [
           {
+            "name": "BackupCertificate",
+            "doc": "BackupCertificate returns an opaque blob of the certificate, key and secret."
+          },
+          {
             "name": "CreateCertificate"
           },
           {
@@ -19540,6 +19544,10 @@
           },
           {
             "name": "GetDeletedCertificate"
+          },
+          {
+            "name": "ImportCertificate",
+            "doc": "ImportCertificate stores a PKCS#12 or PEM certificate as a new version."
           },
           {
             "name": "ListCertificateVersions"
@@ -19555,6 +19563,18 @@
           },
           {
             "name": "RecoverDeletedCertificate"
+          },
+          {
+            "name": "RestoreCertificate",
+            "doc": "RestoreCertificate recreates a certificate, key and secret from a backup."
+          },
+          {
+            "name": "UpdateCertificate",
+            "doc": "UpdateCertificate changes the attributes, tags and policy of a version."
+          },
+          {
+            "name": "UpdateCertificatePolicy",
+            "doc": "UpdateCertificatePolicy merges policy members into the stored policy."
           }
         ]
       },
