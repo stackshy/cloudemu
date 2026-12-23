@@ -10,6 +10,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	"github.com/stackshy/cloudemu/v2/providers/aws/configservice"
+	"github.com/stackshy/cloudemu/v2/providers/aws/keyspaces"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	configdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	kmsdriver "github.com/stackshy/cloudemu/v2/services/kms/driver"
@@ -44,6 +45,7 @@ const (
 	cfgRole          = "AWS::IAM::Role"
 	cfgGroup         = "AWS::IAM::Group"
 	cfgPolicy        = "AWS::IAM::Policy"
+	cfgKeyspace      = "AWS::Cassandra::Keyspace"
 	cfgSecret        = "AWS::SecretsManager::Secret" //nolint:gosec // a resource type, not a credential
 )
 
@@ -155,7 +157,7 @@ func configTypes() map[string]configType {
 		"network-firewall/firewall":         {name: "AWS::NetworkFirewall::Firewall", arnID: true},
 		"network-firewall/firewall-policy":  {name: "AWS::NetworkFirewall::FirewallPolicy", arnID: true},
 		"network-firewall/rule-group":       {name: "AWS::NetworkFirewall::RuleGroup", arnID: true},
-		"cassandra/keyspace":                {name: "AWS::Cassandra::Keyspace"},
+		"cassandra/keyspace":                {name: cfgKeyspace},
 		"route53resolver/resolver-endpoint": {name: "AWS::Route53Resolver::ResolverEndpoint"},
 		"events/event-bus":                  {name: "AWS::Events::EventBus"},
 		"acm/certificate":                   {name: "AWS::ACM::Certificate", arnID: true},
@@ -206,7 +208,7 @@ func (c configInventory) list(ctx context.Context) ([]configdriver.Configuration
 
 	for i := range rows {
 		t, ok := types[rows[i].Service+"/"+rows[i].Type]
-		if !ok || !c.recordedHere(&t, rows[i].Region) {
+		if !ok || !c.recordedHere(&t, rows[i].Region) || builtIn(&t, rows[i].ID) {
 			continue
 		}
 
@@ -224,6 +226,12 @@ func (c configInventory) list(ctx context.Context) ([]configdriver.Configuration
 	}
 
 	return out, nil
+}
+
+// builtIn reports the resources AWS puts in every account, which are not the
+// account's own.
+func builtIn(t *configType, id string) bool {
+	return t.name == cfgKeyspace && keyspaces.IsSystemKeyspace(id)
 }
 
 // recordedHere reports whether this region's recorder sees the resource: S3

@@ -12,6 +12,7 @@ import (
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	ksdriver "github.com/stackshy/cloudemu/v2/services/keyspaces/driver"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -24,7 +25,7 @@ func check(t *testing.T, err error) {
 	}
 }
 
-func startConfig(t *testing.T, p *aws.Provider) {
+func startConfig(t *testing.T, p *aws.Provider, bucket string) {
 	t.Helper()
 
 	ctx := context.Background()
@@ -32,7 +33,7 @@ func startConfig(t *testing.T, p *aws.Provider) {
 		Name: "default", RoleARN: "arn:aws:iam::123456789012:role/config",
 		RecordingGroup: &cfgdriver.RecordingGroup{AllSupported: true, IncludeGlobalResourceTypes: true},
 	}))
-	check(t, p.Config.PutDeliveryChannel(ctx, cfgdriver.DeliveryChannel{Name: "default", S3BucketName: "b"}))
+	check(t, p.Config.PutDeliveryChannel(ctx, cfgdriver.DeliveryChannel{Name: "default", S3BucketName: bucket}))
 	check(t, p.Config.StartConfigurationRecorder(ctx, "default"))
 }
 
@@ -70,7 +71,7 @@ func TestConfigRecordsOtherServices(t *testing.T) {
 	ec2, err := p.EC2.RunInstances(ctx, computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t3.micro"}, 1)
 	check(t, err)
 
-	startConfig(t, p)
+	startConfig(t, p, "data")
 
 	for _, want := range []cfgdriver.ResourceKey{
 		{ResourceType: "AWS::S3::Bucket", ResourceID: "data", ResourceName: "data"},
@@ -119,7 +120,8 @@ func TestConfigIsRegional(t *testing.T) {
 	check(t, err)
 	check(t, east.S3.CreateBucket(ctx, "east-bucket"))
 
-	startConfig(t, west)
+	// The delivery bucket may live in another region.
+	startConfig(t, west, "east-bucket")
 
 	if got := recorded(t, west, "AWS::SQS::Queue"); len(got) != 0 {
 		t.Errorf("queues of another region: %v", got)
@@ -127,5 +129,26 @@ func TestConfigIsRegional(t *testing.T) {
 
 	if got := recorded(t, west, "AWS::S3::Bucket"); len(got) != 0 {
 		t.Errorf("buckets of another region: %v", got)
+	}
+}
+
+// TestConfigSkipsSystemKeyspaces checks that the keyspaces AWS creates in every
+// account are not recorded as the account's own.
+func TestConfigSkipsSystemKeyspaces(t *testing.T) {
+	ctx := context.Background()
+	p := aws.New(config.WithRegion("us-east-1"))
+
+	check(t, p.S3.CreateBucket(ctx, "data"))
+	startConfig(t, p, "data")
+
+	if got := recorded(t, p, "AWS::Cassandra::Keyspace"); len(got) != 0 {
+		t.Errorf("an empty account has keyspaces: %v", got)
+	}
+
+	_, err := p.Keyspaces.CreateKeyspace(ctx, ksdriver.CreateKeyspaceConfig{Name: "orders"})
+	check(t, err)
+
+	if got := recorded(t, p, "AWS::Cassandra::Keyspace"); len(got) != 1 || got[0].ResourceID != "orders" {
+		t.Errorf("keyspaces: %v", got)
 	}
 }

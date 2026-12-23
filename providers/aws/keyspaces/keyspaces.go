@@ -294,6 +294,10 @@ func systemKeyspaceNames() []string {
 	return []string{"system", "system_schema", "system_schema_mcs", "system_multiregion_info"}
 }
 
+// IsSystemKeyspace reports whether name is one of the keyspaces AWS creates in
+// every account.
+func IsSystemKeyspace(name string) bool { return isSystemKeyspace(name) }
+
 func isSystemKeyspace(name string) bool {
 	return containsStr(systemKeyspaceNames(), name)
 }
