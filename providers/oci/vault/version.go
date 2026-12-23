@@ -30,6 +30,7 @@ type SecretVersionInfo struct {
 	Stages         []string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
 }
 
 // SecretBundle is a secret version together with its content, which is what
@@ -42,6 +43,7 @@ type SecretBundle struct {
 	Content        []byte
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
 }
 
 // BundleSelector picks the version a bundle read returns. At most one field
@@ -59,6 +61,17 @@ type versionData struct {
 	Stages         []string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
+}
+
+// setStages replaces a version's stages, giving it a new etag when they change.
+func (v *versionData) setStages(stages []string) {
+	if slices.Equal(v.Stages, stages) {
+		return
+	}
+
+	v.Stages = stages
+	v.Etag = newEtag()
 }
 
 // ListOCISecretVersions returns every version of a secret, oldest first. Real
@@ -102,7 +115,9 @@ func (m *Mock) GetOCISecretVersion(secretID string, number int64) (*SecretVersio
 
 // ScheduleSecretVersionDeletion marks one version for deletion. OCI refuses to
 // schedule the CURRENT version, which would leave the secret unreadable.
-func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at string) (*SecretVersionInfo, error) {
+func (m *Mock) ScheduleSecretVersionDeletion(
+	secretID string, number int64, at, ifMatch string,
+) (*SecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -111,7 +126,7 @@ func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at s
 		return nil, err
 	}
 
-	v, err := versionByNumber(s, number)
+	v, err := versionMatching(s, number, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +147,7 @@ func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at s
 	}
 
 	v.TimeOfDeletion = when
+	v.Etag = newEtag()
 
 	info := toVersionInfo(s.ID, v)
 
@@ -139,7 +155,7 @@ func (m *Mock) ScheduleSecretVersionDeletion(secretID string, number int64, at s
 }
 
 // CancelSecretVersionDeletion clears a version's scheduled deletion.
-func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*SecretVersionInfo, error) {
+func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64, ifMatch string) (*SecretVersionInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -148,7 +164,7 @@ func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*Secr
 		return nil, err
 	}
 
-	v, err := versionByNumber(s, number)
+	v, err := versionMatching(s, number, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -159,6 +175,7 @@ func (m *Mock) CancelSecretVersionDeletion(secretID string, number int64) (*Secr
 	}
 
 	v.TimeOfDeletion = ""
+	v.Etag = newEtag()
 
 	info := toVersionInfo(s.ID, v)
 
@@ -223,6 +240,7 @@ func selectBundle(s *secretData, sel BundleSelector) (*SecretBundle, error) {
 		Content:        slices.Clone(v.Content),
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 	}, nil
 }
 
@@ -300,12 +318,13 @@ func (m *Mock) addVersionLocked(s *secretData, content []byte, name, stage strin
 		Name:        name,
 		Content:     slices.Clone(content),
 		TimeCreated: m.now(),
+		Etag:        newEtag(),
 	}
 	s.NextVersion++
 
 	// LATEST always follows the newest version.
 	for _, ex := range s.Versions {
-		ex.Stages = withoutStage(ex.Stages, StageLatest)
+		ex.setStages(withoutStage(ex.Stages, StageLatest))
 	}
 
 	if stage == StagePending {
@@ -321,6 +340,7 @@ func (m *Mock) addVersionLocked(s *secretData, content []byte, name, stage strin
 
 	s.Versions = append(s.Versions, v)
 	s.TimeUpdated = v.TimeCreated
+	s.Etag = newEtag()
 
 	return v
 }
@@ -346,10 +366,12 @@ func promoteVersion(s *secretData, number int64) error {
 
 	demoteCurrent(s)
 
-	v.Stages = []string{StageCurrent}
+	stages := []string{StageCurrent}
 	if latest {
-		v.Stages = append(v.Stages, StageLatest)
+		stages = append(stages, StageLatest)
 	}
+
+	v.setStages(stages)
 
 	s.CurrentVersion = number
 
@@ -362,9 +384,9 @@ func demoteCurrent(s *secretData) {
 	for _, ex := range s.Versions {
 		switch {
 		case slices.Contains(ex.Stages, StageCurrent):
-			ex.Stages = restage(ex.Stages, StageCurrent, StagePrevious)
+			ex.setStages(restage(ex.Stages, StageCurrent, StagePrevious))
 		case slices.Contains(ex.Stages, StagePrevious):
-			ex.Stages = restage(ex.Stages, StagePrevious, StageDeprecated)
+			ex.setStages(restage(ex.Stages, StagePrevious, StageDeprecated))
 		}
 	}
 }
@@ -374,7 +396,7 @@ func demoteCurrent(s *secretData) {
 func demotePending(s *secretData) {
 	for _, ex := range s.Versions {
 		if slices.Contains(ex.Stages, StagePending) {
-			ex.Stages = restage(ex.Stages, StagePending, StageDeprecated)
+			ex.setStages(restage(ex.Stages, StagePending, StageDeprecated))
 		}
 	}
 }
@@ -450,5 +472,6 @@ func toVersionInfo(secretID string, v *versionData) SecretVersionInfo {
 		Stages:         slices.Clone(v.Stages),
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 	}
 }

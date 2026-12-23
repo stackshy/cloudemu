@@ -6,6 +6,7 @@
 // Supported operations (instance lifecycle parity with AWS EC2):
 //
 //	POST   /compute/v1/projects/{p}/zones/{z}/instances              : insert
+//	PUT    /compute/v1/projects/{p}/zones/{z}/instances/{name}       : update
 //	GET    /compute/v1/projects/{p}/zones/{z}/instances/{name}       : get
 //	GET    /compute/v1/projects/{p}/zones/{z}/instances              : list
 //	DELETE /compute/v1/projects/{p}/zones/{z}/instances/{name}       : delete
@@ -52,6 +53,14 @@ const actionSetLabels = "setlabels"
 // actionResize is the lowercased resize verb, shared by the disk and instance-
 // group-manager POST-action routers.
 const actionResize = "resize"
+
+// Instance verbs the compute API exposes as PATCH, lower-cased.
+const (
+	verbUpdateShielded     = "updateshieldedinstanceconfig"
+	verbSetIntegrityPolicy = "setshieldedinstanceintegritypolicy"
+	verbUpdateNIC          = "updatenetworkinterface"
+	verbUpdateDisplay      = "updatedisplaydevice"
+)
 
 // Handler serves GCP Compute Engine REST requests for instances and zone
 // operations.
@@ -287,28 +296,51 @@ func (h *Handler) serveImagesRoute(w http.ResponseWriter, r *http.Request, rp gc
 	}
 
 	if rp.ResourceName == "" {
-		switch r.Method {
-		case http.MethodPost:
-			h.insertImage(w, r, rp)
-		case http.MethodGet:
-			h.listImages(w, r, rp)
-		default:
-			writeNotImplemented(w, r.Method+" "+r.URL.Path)
-		}
-
+		h.serveImageCollection(w, r, rp)
 		return
 	}
 
-	if r.Method == http.MethodPost && strings.EqualFold(rp.Action, "setLabels") {
-		h.setImageLabels(w, r, rp)
+	if r.Method == http.MethodPost && rp.Action != "" {
+		h.serveImageAction(w, r, rp)
 		return
 	}
 
+	h.serveImageItem(w, r, rp)
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) serveImageCollection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	switch r.Method {
+	case http.MethodPost:
+		h.insertImage(w, r, rp)
+	case http.MethodGet:
+		h.listImages(w, r, rp)
+	default:
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) serveImageItem(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	switch r.Method {
 	case http.MethodGet:
 		h.getImage(w, r, rp)
 	case http.MethodDelete:
 		h.deleteImage(w, r, rp)
+	case http.MethodPatch:
+		h.patchImage(w, r, rp)
+	default:
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) serveImageAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	switch strings.ToLower(rp.Action) {
+	case actionSetLabels:
+		h.setImageLabels(w, r, rp)
+	case "deprecate":
+		h.deprecateImage(w, r, rp)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -367,6 +399,8 @@ func (h *Handler) serveInstance(w http.ResponseWriter, r *http.Request, rp gcpre
 		h.getInstance(w, r, rp)
 	case http.MethodDelete:
 		h.deleteInstance(w, r, rp)
+	case http.MethodPut:
+		h.updateInstance(w, r, rp)
 	default:
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 	}
@@ -399,15 +433,23 @@ func (h *Handler) serveInstanceAction(w http.ResponseWriter, r *http.Request, rp
 		return
 	}
 
-	// updateShieldedInstanceConfig is the one instance verb the compute API
-	// exposes as PATCH; every other verb is POST.
-	isShieldedPatch := r.Method == http.MethodPatch && strings.EqualFold(rp.Action, "updateShieldedInstanceConfig")
-	if r.Method != http.MethodPost && !isShieldedPatch {
+	// A few verbs are PATCH in the compute API; every other one is POST.
+	isPatch := r.Method == http.MethodPatch && isPatchVerb(strings.ToLower(rp.Action))
+	if r.Method != http.MethodPost && !isPatch {
 		writeNotImplemented(w, r.Method+" "+r.URL.Path)
 		return
 	}
 
 	h.dispatchInstanceVerb(w, r, rp)
+}
+
+func isPatchVerb(action string) bool {
+	switch action {
+	case verbUpdateShielded, verbSetIntegrityPolicy, verbUpdateNIC, verbUpdateDisplay:
+		return true
+	default:
+		return false
+	}
 }
 
 // dispatchInstanceVerb routes the POST instance verbs (lifecycle + GCP-specific
@@ -457,18 +499,27 @@ type instanceVerb func(h *Handler, w http.ResponseWriter, r *http.Request, rp gc
 
 //nolint:gochecknoglobals // static dispatch table
 var instanceMutationVerbs = map[string]instanceVerb{
-	actionSetLabels:                (*Handler).setLabels,
-	"setmetadata":                  (*Handler).setMetadata,
-	"settags":                      (*Handler).setTags,
-	"setmachinetype":               (*Handler).setMachineType,
-	"attachdisk":                   (*Handler).attachDisk,
-	"detachdisk":                   (*Handler).detachDisk,
-	"addaccessconfig":              (*Handler).addAccessConfig,
-	"deleteaccessconfig":           (*Handler).deleteAccessConfig,
-	"setdeletionprotection":        (*Handler).setDeletionProtection,
-	"setdiskautodelete":            (*Handler).setDiskAutoDelete,
-	"setscheduling":                (*Handler).setScheduling,
-	"updateshieldedinstanceconfig": (*Handler).updateShieldedInstanceConfig,
+	actionSetLabels:         (*Handler).setLabels,
+	"setmetadata":           (*Handler).setMetadata,
+	"settags":               (*Handler).setTags,
+	"setmachinetype":        (*Handler).setMachineType,
+	"attachdisk":            (*Handler).attachDisk,
+	"detachdisk":            (*Handler).detachDisk,
+	"addaccessconfig":       (*Handler).addAccessConfig,
+	"deleteaccessconfig":    (*Handler).deleteAccessConfig,
+	"setdeletionprotection": (*Handler).setDeletionProtection,
+	"setdiskautodelete":     (*Handler).setDiskAutoDelete,
+	"setscheduling":         (*Handler).setScheduling,
+	verbUpdateShielded:      (*Handler).updateShieldedInstanceConfig,
+
+	"setserviceaccount":        (*Handler).setServiceAccount,
+	"setmincpuplatform":        (*Handler).setMinCPUPlatform,
+	"setname":                  (*Handler).setName,
+	"simulatemaintenanceevent": (*Handler).simulateMaintenanceEvent,
+	verbSetIntegrityPolicy:     (*Handler).setShieldedIntegrityPolicy,
+	verbUpdateNIC:              (*Handler).updateNetworkInterface,
+	"updateaccessconfig":       (*Handler).updateAccessConfig,
+	verbUpdateDisplay:          (*Handler).updateDisplayDevice,
 }
 
 func writeNotImplemented(w http.ResponseWriter, what string) {

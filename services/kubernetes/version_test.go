@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -239,5 +240,43 @@ func TestServerVersion_ScheduledSwitch(t *testing.T) {
 
 	if got := getServerVersion(t, api, uid).Minor; got != "32+" {
 		t.Fatalf("after overriding set minor = %q, want 32+", got)
+	}
+}
+
+func TestSetClusterVersionAt_UpdatesBootstrapKubelet(t *testing.T) {
+	fc := config.NewFakeClock(time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC))
+	api := NewAPIServer()
+
+	srv := httptest.NewServer(api)
+	defer srv.Close()
+
+	uid, _ := api.RegisterCluster()
+	if !api.SetClusterVersion(uid, DistributionAKS, "1.30") ||
+		!api.SetClusterVersionAt(uid, DistributionAKS, "1.31", fc, fc.Now().Add(time.Minute)) {
+		t.Fatal("SetClusterVersion failed")
+	}
+
+	kubelet := func() string {
+		resp, err := http.Get(srv.URL + "/k8s/" + uid + "/api/v1/nodes") //nolint:noctx // loopback test server
+		if err != nil {
+			t.Fatalf("list nodes: %v", err)
+		}
+
+		defer resp.Body.Close()
+
+		var list corev1.NodeList
+		if err := json.NewDecoder(resp.Body).Decode(&list); err != nil || len(list.Items) != 1 {
+			t.Fatalf("nodes = %d, err %v", len(list.Items), err)
+		}
+
+		return list.Items[0].Status.NodeInfo.KubeletVersion
+	}
+
+	if got := kubelet(); got != "v1.30.0" {
+		t.Fatalf("before the switch: %s", got)
+	}
+	fc.Advance(2 * time.Minute)
+	if got := kubelet(); got != "v1.31.0" {
+		t.Fatalf("after the switch: %s", got)
 	}
 }

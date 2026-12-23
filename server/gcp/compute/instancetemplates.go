@@ -206,7 +206,7 @@ func (h *Handler) insertTemplate(w http.ResponseWriter, r *http.Request, rp gcpr
 	}
 
 	if err := backend.CreateInstanceTemplateGCP(gcecompute.InstanceTemplate{
-		Project: rp.Project, Name: req.Name, Region: templateRegion(&rp), Spec: spec,
+		Project: rp.Project, Name: req.Name, Region: templateRegion(&rp), Spec: dropNullElements(spec),
 	}); err != nil {
 		gcprest.WriteCErr(w, err)
 		return

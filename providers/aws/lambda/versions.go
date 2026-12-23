@@ -86,14 +86,31 @@ func (m *Mock) publishVersion(
 		createdAt:   m.opts.Clock.Now().UTC().Format(time.RFC3339),
 		description: verDesc,
 		awsConfig:   cloneAWSConfig(&fd.awsConfig),
-		// Only the atomic Publish=true on CreateFunction can cut a version while
-		// the function is still Pending; a standalone PublishVersion is refused then.
-		cutWhilePending: !gate && m.isPending(functionName),
 	}
+	m.setVersionLifecycle(vd, functionName, gate)
+
 	fd.versions = append(fd.versions, vd)
 	m.funcs.Set(functionName, fd)
 
 	return m.versionResult(functionName, vd, ""), nil
+}
+
+// setVersionLifecycle records whether vd, being cut from function functionName,
+// reports Pending until a write completes. Only a version a write cut with
+// Publish=true (gate false) can: the one CreateFunction cut while the function
+// is still Pending, and the one UpdateFunctionCode cut while its update is
+// InProgress, which settles together with that update. A standalone
+// PublishVersion is refused in both states.
+func (m *Mock) setVersionLifecycle(vd *versionData, functionName string, gate bool) {
+	if gate {
+		return
+	}
+
+	vd.cutWhilePending = m.isPending(functionName)
+
+	if w := m.updateSettle.Window(functionName); !w.Settled(m.opts.Clock.Now()) {
+		vd.updateWindow = w
+	}
 }
 
 // versionResult renders a published version's driver.FunctionVersion, used both
@@ -134,12 +151,14 @@ func (m *Mock) versionInfo(functionName string, v *versionData) driver.FunctionV
 }
 
 // observeVersion sets a published version's lifecycle. A published version is
-// immutable, so an update of $LATEST (and its InProgress window) never reaches
-// it: it is Active with LastUpdateStatus Successful. The one exception is the
-// version CreateFunction(Publish=true) cut, which AWS reports Pending (reason
-// Creating, no LastUpdateStatus) until the function's creation completes.
+// immutable, so a later update of $LATEST (and its InProgress window) never
+// reaches it: it is Active with LastUpdateStatus Successful. The exceptions are
+// the versions a write cut with Publish=true: the one CreateFunction cut is
+// Pending (reason Creating, no LastUpdateStatus) until the function's creation
+// completes, and the one UpdateFunctionCode cut is Pending the same way until
+// that update completes, as real Lambda reports them.
 func (m *Mock) observeVersion(functionName string, v *versionData, out *driver.FunctionVersion) {
-	if v.cutWhilePending && m.isPending(functionName) {
+	if (v.cutWhilePending && m.isPending(functionName)) || !v.updateWindow.Settled(m.opts.Clock.Now()) {
 		out.State = statePending
 		out.StateReason = stateReasonCreating
 		out.StateReasonCode = stateReasonCodeCreating
@@ -212,10 +231,12 @@ func (m *Mock) GetVersionAWSConfig(ctx context.Context, name, version string) (d
 // can be removed, deleting $LATEST is rejected, and a version an alias still
 // references cannot be removed until the alias is deleted. It backs the AWS
 // server handler's version-scoped DeleteFunction (?Qualifier= or a
-// "name:qualifier" FunctionName); an unqualified DeleteFunction still removes the
-// whole function (all versions and aliases) via DeleteFunction. It has no Azure
-// Functions / GCP Cloud Functions equivalent, so it is an AWS-only capability
-// asserted by the handler rather than part of the portable Serverless driver.
+// "name:qualifier" FunctionName). Deleting a numbered version that does not
+// exist is a no-op success; a missing function is ResourceNotFoundException. An
+// unqualified DeleteFunction still removes the whole function (all versions and
+// aliases) via DeleteFunction. It has no Azure Functions / GCP Cloud Functions
+// equivalent, so it is an AWS-only capability asserted by the handler rather
+// than part of the portable Serverless driver.
 func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -239,7 +260,16 @@ func (m *Mock) DeleteVersion(ctx context.Context, name, qualifier string) error 
 	}
 
 	if !m.versionExists(&fd, qualifier) {
-		return cerrors.Newf(cerrors.NotFound, "function version %s not found", qualifier)
+		// Real Lambda treats deleting a numbered version the function does not
+		// have as a no-op success: version-scoped DeleteFunction is idempotent
+		// while the function exists. Any other unknown qualifier stays
+		// ResourceNotFoundException (real behavior for it is unverified), worded
+		// like the emulator's other not-found errors: the qualified function ARN.
+		if isVersionQualifier(qualifier) {
+			return nil
+		}
+
+		return m.errFunctionNotFound(ctx, name, qualifier)
 	}
 
 	if alias := aliasReferencing(&fd, qualifier); alias != "" {

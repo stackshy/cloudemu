@@ -2,15 +2,17 @@ package compute
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
+	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
-// diskTypeSpec is one entry in the static disk-type catalog. Like machineTypes,
-// diskTypes is a read-only reference catalog, so it is served from a fixed
-// table. Disk selfLinks (".../diskTypes/pd-ssd") resolve against it.
+// diskTypeSpec is one entry in the disk type catalog. Like machineTypes,
+// diskTypes is a read-only reference catalog; disk selfLinks
+// (".../diskTypes/pd-ssd") resolve against it.
 type diskTypeSpec struct {
 	name        string
 	description string
@@ -25,16 +27,16 @@ const (
 	diskSizeStandard   = "10GB-65536GB"
 )
 
-// zonalDiskTypes is the catalog GCP reports for a zone.
-var zonalDiskTypes = []diskTypeSpec{ //nolint:gochecknoglobals // static lookup table
-	{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", "4GB-65536GB", "100"},
-	{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", "1000"},
-	{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", "2048"},
-	{"local-ssd", "Local SSD", "375GB-375GB", "375"},
-	{diskTypePDBalanced, "Balanced Persistent Disk", diskSizeStandard, "100"},
-	{"pd-extreme", "Extreme Persistent Disk", "500GB-65536GB", "1000"},
-	{diskTypePDSSD, "SSD Persistent Disk", diskSizeStandard, "100"},
-	{diskTypePDStandard, "Standard Persistent Disk", diskSizeStandard, "500"},
+// zonalDiskTypes is the provider's zonal catalog in wire form.
+func zonalDiskTypes() []diskTypeSpec {
+	types := gcecompute.ZonalDiskTypes()
+	out := make([]diskTypeSpec, 0, len(types))
+
+	for _, t := range types {
+		out = append(out, diskTypeSpec{t.Name, t.Description, t.ValidSize, strconv.Itoa(t.DefaultSizeGb)})
+	}
+
+	return out
 }
 
 // regionalDiskTypes is the catalog GCP reports for a region.
@@ -130,7 +132,7 @@ func diskTypeCatalogFor(scope string) []diskTypeSpec {
 		return regionalDiskTypes
 	}
 
-	return zonalDiskTypes
+	return zonalDiskTypes()
 }
 
 //nolint:gocritic // rp is a request-scoped value
@@ -161,14 +163,16 @@ func listDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePa
 //nolint:gocritic // rp is a request-scoped value
 func aggregatedListDiskTypes(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	host := hostFromRequest(r)
-	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(zonalDiskTypes))
+	all := make([]gcplist.Scoped[diskTypeResponse], 0, len(regionCatalog)*avgZonesPerRegion*len(gcecompute.ZonalDiskTypes()))
 
 	for _, region := range regionCatalog {
 		for _, zone := range region.zoneNames() {
-			for i := range zonalDiskTypes {
+			zonal := zonalDiskTypes()
+
+			for i := range zonal {
 				all = append(all, gcplist.Scoped[diskTypeResponse]{
 					Scope: gcprest.ScopeZones + "/" + zone,
-					Item:  toDiskTypeResponse(&zonalDiskTypes[i], rp.Project, gcprest.ScopeZones, zone, host),
+					Item:  toDiskTypeResponse(&zonal[i], rp.Project, gcprest.ScopeZones, zone, host),
 				})
 			}
 		}
