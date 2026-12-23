@@ -613,12 +613,12 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 		return
 	}
 
-	bits, ok := keyBits(w, &in)
+	algorithm, ok := requestedKeyAlgorithm(w, &in)
 	if !ok {
 		return
 	}
 
-	k, privPEM, err := h.mintKey(r.Context(), email, bits)
+	k, privPEM, err := h.mintKey(r.Context(), email, algorithm)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -629,27 +629,29 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 	writeJSON(w, h.keyJSON(project, email, k, keyFile))
 }
 
-// keyBits validates the requested key format and algorithm and returns the RSA
-// size to generate. It writes the error and returns false for a bad request.
-func keyBits(w http.ResponseWriter, in *createKeyRequest) (int, bool) {
+// requestedKeyAlgorithm validates the requested key format and algorithm and
+// returns the keyAlgorithm to record. It writes the error and returns false for
+// a bad request. KEY_ALG_RSA_1024 is accepted and reported back, but the key
+// material is always 2048-bit.
+func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string, bool) {
 	switch in.PrivateKeyType {
 	case "", "TYPE_UNSPECIFIED", privateKeyTypeJSON:
 	case "TYPE_PKCS12_FILE":
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "cloudemu does not issue PKCS12 key files")
-		return 0, false
+		return "", false
 	default:
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for privateKeyType: "+in.PrivateKeyType)
-		return 0, false
+		return "", false
 	}
 
 	switch in.KeyAlgorithm {
 	case "", "KEY_ALG_UNSPECIFIED", keyAlgRSA2048:
-		return rsaKeyBits, true
+		return keyAlgRSA2048, true
 	case keyAlgRSA1024:
-		return rsaLegacyKeyBits, true
+		return keyAlgRSA1024, true
 	default:
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyAlgorithm: "+in.KeyAlgorithm)
-		return 0, false
+		return "", false
 	}
 }
 
@@ -657,9 +659,7 @@ func keyBits(w http.ResponseWriter, in *createKeyRequest) (int, bool) {
 func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, private string) serviceAccountKey {
 	out := toKeyJSON(project, email, k.AccessKeyID, private, k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
 
-	if pub := publicKeyFromPEM(k.SecretAccessKey); pub != nil && pub.N.BitLen() == rsaLegacyKeyBits {
-		out.KeyAlgorithm = keyAlgRSA1024
-	}
+	out.KeyAlgorithm = keyAlgorithmOf(k.SecretAccessKey)
 
 	return out
 }

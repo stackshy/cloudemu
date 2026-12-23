@@ -15,9 +15,12 @@ import (
 
 const (
 	rsaKeyBits = 2048
-	// rsaLegacyKeyBits backs the KEY_ALG_RSA_1024 option the API still offers.
-	rsaLegacyKeyBits = 1024
-	keyIDBytes       = 20 // 40 hex characters, like a Google key id
+	keyIDBytes = 20 // 40 hex characters, like a Google key id
+
+	// keyAlgorithmHeader is the PEM header that records the keyAlgorithm a key
+	// was requested with. The portable driver has no field for it, and the
+	// header is persisted with the key.
+	keyAlgorithmHeader = "Key-Algorithm"
 )
 
 var (
@@ -102,15 +105,26 @@ func publicKeyFromPEM(secret string) *rsa.PublicKey {
 	return &priv.PublicKey
 }
 
-// mintKey generates an RSA key and stores it in the driver as the service
-// account's key, returning the driver record and the PEM private key.
-func (h *Handler) mintKey(ctx context.Context, email string, bits int) (*iamdriver.AccessKeyInfo, string, error) {
+// keyAlgorithmOf returns the keyAlgorithm a stored key was requested with. Keys
+// without the header are KEY_ALG_RSA_2048.
+func keyAlgorithmOf(secret string) string {
+	if block, _ := pem.Decode([]byte(secret)); block != nil && block.Headers[keyAlgorithmHeader] != "" {
+		return block.Headers[keyAlgorithmHeader]
+	}
+
+	return keyAlgRSA2048
+}
+
+// mintKey generates a 2048-bit RSA key and stores it in the driver as the
+// service account's key, labeled with algorithm. It returns the driver record
+// and the PEM private key for the client, which carries no headers.
+func (h *Handler) mintKey(ctx context.Context, email, algorithm string) (*iamdriver.AccessKeyInfo, string, error) {
 	importer, ok := h.iam.(iamdriver.AccessKeyImporter)
 	if !ok {
 		return nil, "", errNoKeyImporter
 	}
 
-	priv, err := rsa.GenerateKey(rand.Reader, bits)
+	priv, err := rsa.GenerateKey(rand.Reader, rsaKeyBits)
 	if err != nil {
 		return nil, "", err
 	}
@@ -128,7 +142,11 @@ func (h *Handler) mintKey(ctx context.Context, email string, bits int) (*iamdriv
 	keyID := hex.EncodeToString(idRaw)
 	privPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}))
 
-	if importErr := importer.ImportAccessKey(ctx, email, keyID, privPEM); importErr != nil {
+	stored := string(pem.EncodeToMemory(&pem.Block{
+		Type: "PRIVATE KEY", Headers: map[string]string{keyAlgorithmHeader: algorithm}, Bytes: der,
+	}))
+
+	if importErr := importer.ImportAccessKey(ctx, email, keyID, stored); importErr != nil {
 		return nil, "", importErr
 	}
 

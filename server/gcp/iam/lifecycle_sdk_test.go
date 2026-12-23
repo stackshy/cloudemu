@@ -2,8 +2,11 @@ package iam_test
 
 import (
 	"context"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	iamv1 "google.golang.org/api/iam/v1"
 	"google.golang.org/api/option"
 )
@@ -97,12 +101,30 @@ func TestServiceAccountKeyLimitsAndAlgorithms(t *testing.T) {
 	}
 
 	var file struct {
-		ClientID string `json:"client_id"`
+		ClientID   string `json:"client_id"`
+		PrivateKey string `json:"private_key"`
 	}
 
 	if err = json.Unmarshal(raw, &file); err != nil || file.ClientID != sa.UniqueId {
 		t.Fatalf("client_id = %q, want %q (%v)", file.ClientID, sa.UniqueId, err)
 	}
+
+	// The label is 1024 as requested, the material is always 2048-bit.
+	block, _ := pem.Decode([]byte(file.PrivateKey))
+	if block == nil || len(block.Headers) != 0 {
+		t.Fatalf("private_key must be a headerless PEM: %q", file.PrivateKey)
+	}
+
+	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if priv, ok := parsed.(*rsa.PrivateKey); !ok || priv.N.BitLen() != 2048 {
+		t.Fatalf("key = %T, want a 2048-bit RSA key", parsed)
+	}
+
+	requireKeyAlgorithm(t, svc, small.Name, "KEY_ALG_RSA_1024")
 
 	_, err = create(&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_DSA"})
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
@@ -118,6 +140,77 @@ func TestServiceAccountKeyLimitsAndAlgorithms(t *testing.T) {
 
 	_, err = create(&iamv1.CreateServiceAccountKeyRequest{})
 	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
+}
+
+// requireKeyAlgorithm checks that get and list report want for the key.
+func requireKeyAlgorithm(t *testing.T, svc *iamv1.Service, name, want string) {
+	t.Helper()
+
+	got, err := svc.Projects.ServiceAccounts.Keys.Get(name).Do()
+	if err != nil || got.KeyAlgorithm != want {
+		t.Fatalf("get key = %+v, %v; want %s", got, err, want)
+	}
+
+	account, _, _ := strings.Cut(name, "/keys/")
+
+	list, err := svc.Projects.ServiceAccounts.Keys.List(account).Do()
+	if err != nil {
+		t.Fatalf("list keys: %v", err)
+	}
+
+	for _, k := range list.Keys {
+		if k.Name == name && k.KeyAlgorithm == want {
+			return
+		}
+	}
+
+	t.Fatalf("list keys = %+v, want %s as %s", list.Keys, name, want)
+}
+
+// TestKeyAlgorithmSurvivesSnapshot pins that the requested algorithm is stored
+// with the key, and that a key without it reads as 2048.
+func TestKeyAlgorithmSurvivesSnapshot(t *testing.T) {
+	ctx := context.Background()
+	serve := func(drv iamdriver.IAM) *iamv1.Service {
+		ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: drv}))
+		t.Cleanup(ts.Close)
+
+		svc, err := iamv1.NewService(ctx, option.WithEndpoint(ts.URL), option.WithoutAuthentication())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return svc
+	}
+
+	first := cloudemu.NewGCP()
+	svc := serve(first.IAM)
+	sa := newSA(t, svc, "alg-sa")
+
+	small, err := svc.Projects.ServiceAccounts.Keys.Create(sa.Name,
+		&iamv1.CreateServiceAccountKeyRequest{KeyAlgorithm: "KEY_ALG_RSA_1024"}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// A key from an older snapshot carries no algorithm.
+	if err = first.IAM.ImportAccessKey(ctx, sa.Email, "oldkey", "secret"); err != nil {
+		t.Fatal(err)
+	}
+
+	raw, err := first.IAM.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	second := cloudemu.NewGCP()
+	if err = second.IAM.Restore(ctx, raw); err != nil {
+		t.Fatal(err)
+	}
+
+	svc = serve(second.IAM)
+	requireKeyAlgorithm(t, svc, small.Name, "KEY_ALG_RSA_1024")
+	requireKeyAlgorithm(t, svc, sa.Name+"/keys/oldkey", "KEY_ALG_RSA_2048")
 }
 
 func TestCustomRoleRulesAndDeletedState(t *testing.T) {
