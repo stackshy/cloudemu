@@ -82,6 +82,33 @@ GCPAddressStore is the GCP-only reserved-address surface.
 | `ListGCPAddresses` | ListGCPAddresses returns every address of a project in scope, or in every |
 | `SetGCPAddressLabels` | SetGCPAddressLabels replaces the address's whole label set (an empty set |
 
+### GCPNetResourceStore
+
+GCPNetResourceStore is the GCP-only networking resource surface.
+
+| Operation | Description |
+| --- | --- |
+| `AddGCPPolicyAssociation` |  |
+| `AddGCPPolicyRule` |  |
+| `CloneGCPPolicyRules` |  |
+| `CreateGCPNetResource` | CreateGCPNetResource validates body, fills the server-assigned fields and |
+| `DeleteGCPNetResource` | DeleteGCPNetResource removes the resource, or returns FailedPrecondition |
+| `GCPEffectivePolicies` | GCPEffectivePolicies returns the network firewall policies that apply to |
+| `GCPNetworkUser` | GCPNetworkUser returns the path of the first VPN gateway, packet |
+| `GCPVPNGatewayStatus` | GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by |
+| `GetGCPNetResource` |  |
+| `GetGCPPolicyAssociation` |  |
+| `GetGCPPolicyRule` |  |
+| `ListGCPNetResources` | ListGCPNetResources returns a collection ordered by scope then name. An |
+| `ListGCPPolicyAssociations` | ListGCPPolicyAssociations returns the associations of the organization |
+| `MoveGCPFirewallPolicy` | MoveGCPFirewallPolicy gives an organization firewall policy a new parent. |
+| `PatchGCPNetResource` | PatchGCPNetResource merges patch into the resource. A stale fingerprint |
+| `PatchGCPPolicyRule` |  |
+| `PutGCPNetResource` | PutGCPNetResource stores body as given, replacing any resource under key. |
+| `RemoveGCPPolicyAssociation` |  |
+| `RemoveGCPPolicyRule` |  |
+| `SetGCPNetResourceLabels` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
