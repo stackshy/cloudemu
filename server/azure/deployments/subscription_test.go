@@ -279,7 +279,7 @@ func TestSubscriptionScopeValidateAndWhatIf(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := preview(); got != "Modify" {
+	if got := preview(); got != "NoChange" {
 		t.Errorf("whatIf after deploy = %s", got)
 	}
 }

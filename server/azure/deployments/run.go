@@ -41,6 +41,12 @@ type requestProperties struct {
 	Parameters     map[string]json.RawMessage `json:"parameters"`
 	ParametersLink json.RawMessage            `json:"parametersLink"`
 	Mode           string                     `json:"mode"`
+	WhatIfSettings *whatIfSettings            `json:"whatIfSettings"`
+}
+
+// whatIfSettings is the optional what-if result shape request.
+type whatIfSettings struct {
+	ResultFormat string `json:"resultFormat"`
 }
 
 func present(raw json.RawMessage) bool {
@@ -129,7 +135,7 @@ type prepared struct {
 
 // checkRequest rejects the request shapes cloudemu does not deploy and the
 // ones that are malformed, before the template is looked at.
-func checkRequest(props *requestProperties) *apiError {
+func checkRequest(props *requestProperties, subscriptionScope bool) *apiError {
 	if present(props.TemplateLink) || present(props.ParametersLink) {
 		return newAPIError(http.StatusNotImplemented, codeNotImplemented,
 			"templateLink and parametersLink are not supported: cloudemu cannot fetch a remote template. Send the template inline.")
@@ -138,8 +144,11 @@ func checkRequest(props *requestProperties) *apiError {
 	switch props.Mode {
 	case modeIncremental:
 	case modeComplete:
-		return newAPIError(http.StatusNotImplemented, codeNotImplemented,
-			"Deployment mode 'Complete' is not supported by cloudemu. Use 'Incremental'.")
+		if subscriptionScope {
+			return newAPIError(http.StatusBadRequest, codeInvalidContent,
+				"The deployment mode 'Complete' is not supported for subscription level deployments. "+
+					"Only resource group deployments support the 'Complete' mode.")
+		}
 	case "":
 		return newAPIError(http.StatusBadRequest, codeInvalidContent,
 			"The request content was invalid and could not be deserialized: 'Required property 'mode' not found in JSON.'.")
@@ -162,7 +171,7 @@ func checkRequest(props *requestProperties) *apiError {
 func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*prepared, *apiError) {
 	props := req.Properties
 
-	if apiErr := checkRequest(props); apiErr != nil {
+	if apiErr := checkRequest(props, rt.subscriptionScope()); apiErr != nil {
 		return nil, apiErr
 	}
 
@@ -358,9 +367,13 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		d.OutputResources = append(d.OutputResources, res.ID)
 	}
 
-	if len(failed) == 0 {
+	if len(failed) == 0 && d.Mode == modeComplete {
+		h.deleteUndeclared(r, rt, p, d)
+	}
+
+	if len(failed) == 0 && d.ErrorCode == "" {
 		evaluateOutputs(p, d)
-	} else {
+	} else if d.ErrorCode == "" {
 		d.ErrorCode, d.ErrorMessage = codeDeploymentFailed, failedMessage
 	}
 

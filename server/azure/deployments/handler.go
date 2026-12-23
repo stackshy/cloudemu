@@ -24,7 +24,8 @@
 // own endpoints, and resource-group, lock and authentication rules apply to
 // them exactly as they do to a direct call. Deployments run to completion
 // inside the PUT, so the first response already carries the terminal
-// provisioningState. Only Incremental mode is supported.
+// provisioningState. Incremental and, at resource-group scope, Complete mode
+// are supported.
 package deployments
 
 import (

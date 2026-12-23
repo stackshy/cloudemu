@@ -530,11 +530,6 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		wantCode string
 		wantHTTP int
 	}{
-		"complete mode": {
-			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeComplete),
-				Template: map[string]any{"$schema": "s", "contentVersion": "1", "resources": []any{}}},
-			wantCode: "NotImplemented", wantHTTP: http.StatusNotImplemented,
-		},
 		"template link": {
 			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeIncremental),
 				TemplateLink: &armresources.TemplateLink{URI: to.Ptr("https://example.invalid/t.json")}},
@@ -700,9 +695,20 @@ func TestWhatIf(t *testing.T) {
 		t.Fatalf("whatIf after deploy: %v", err)
 	}
 
+	// The same template again changes nothing but the storage account's
+	// deployedBy tag, which reads deployment().name ("wi" then "preview").
 	for _, c := range after.Properties.Changes {
-		if *c.ChangeType != armresources.ChangeTypeModify {
-			t.Errorf("after deploy: %s is %s, want Modify", *c.ResourceID, *c.ChangeType)
+		want := armresources.ChangeTypeNoChange
+		if strings.Contains(*c.ResourceID, "storageAccounts") {
+			want = armresources.ChangeTypeModify
+
+			if len(c.Delta) != 1 || *c.Delta[0].Path != "tags.deployedBy" {
+				t.Errorf("storage delta = %+v, want only tags.deployedBy", c.Delta)
+			}
+		}
+
+		if *c.ChangeType != want {
+			t.Errorf("after deploy: %s is %s, want %s", *c.ResourceID, *c.ChangeType, want)
 		}
 	}
 }
