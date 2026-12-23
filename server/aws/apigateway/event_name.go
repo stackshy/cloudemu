@@ -109,7 +109,7 @@ var literalSegments = map[string]bool{
 // for CloudTrail, or "" for the data plane (an API invocation) and for paths
 // that match no operation.
 func (h *Handler) OperationName(r *http.Request) string {
-	if isHostDataPlane(r) || isPathDataPlane(r) || h.isCustomDomain(r) {
+	if h.isInvocation(r) {
 		return ""
 	}
 

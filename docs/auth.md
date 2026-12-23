@@ -22,7 +22,7 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 
 | Cloud | Authentication | Authorization |
 |---|---|---|
-| AWS | SigV4 signature from a registered IAM access key or an STS temporary (`ASIA`) credential. Unknown or expired sessions are rejected, as are requests outside a 5-minute clock skew. Returns `403`. | IAM policies, explicit deny overriding allow. Per operation for query and JSON-RPC services; per resource for S3 (bucket and object ARNs), Lambda (including resource-based policies and function URLs), Route 53 and CloudFront; service level for other REST services. |
+| AWS | SigV4 signature from a registered IAM access key or an STS temporary (`ASIA`) credential. Unknown or expired sessions are rejected, as are requests outside a 5-minute clock skew. Returns `403`. | IAM policies, explicit deny overriding allow. Per operation for query and JSON-RPC services; per resource for S3 (bucket and object ARNs), Lambda (including resource-based policies and function URLs), Route 53, CloudFront and invokes of API Gateway REST methods with `AWS_IAM`; service level for other REST services. |
 | Azure | `Authorization: Bearer` token with an accepted audience, unexpired `exp` and a principal claim. Returns `401`. | Not enforced (no RBAC). |
 | GCP | `Authorization: Bearer` token: an access token from the emulator's `/token` endpoint or `generateAccessToken`, a self-signed service-account JWT, or the admin token. Returns `401` with Google's `UNAUTHENTICATED` body. | Not enforced yet (no IAM role checks). |
 | OCI, Kubernetes | Not enforced. | Not enforced. |

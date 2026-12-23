@@ -210,7 +210,7 @@ func (h *Handler) serveExport(w http.ResponseWriter, r *http.Request, segs []str
 	_, _ = w.Write(exp.Body)
 }
 
-// domainTarget is the API stage a custom domain request resolves to.
+// domainTarget is the API stage and path an invocation resolves to.
 type domainTarget struct {
 	apiID, stage, rest string
 }
@@ -238,16 +238,4 @@ func (h *Handler) isCustomDomain(r *http.Request) bool {
 	_, ok := h.resolveDomain(r)
 
 	return ok
-}
-
-// serveCustomDomain routes a request to a custom domain to the API stage its
-// base path mapping names.
-func (h *Handler) serveCustomDomain(w http.ResponseWriter, r *http.Request) {
-	t, ok := h.resolveDomain(r)
-	if !ok {
-		writeError(w, http.StatusForbidden, "ForbiddenException", "Missing Authentication Token")
-		return
-	}
-
-	h.route(w, r, t.apiID, t.stage, t.rest)
 }

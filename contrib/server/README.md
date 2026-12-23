@@ -278,8 +278,11 @@ actually run the request, so neither the SigV4 signing scope nor a forged
   `GetFederationToken`.
 - Signed `AssumeRoleWithWebIdentity` and `AssumeRoleWithSAML` calls are
   refused, because the token or assertion is not validated yet.
-- Operations AWS serves without credentials (Cognito sign-in, API Gateway
-  invoke) and the Kubernetes data plane are not IAM-authorized. The
+- Calls to an API Gateway REST method with authorization type `AWS_IAM` need a
+  valid signature and `execute-api:Invoke` on the method ARN. API resource
+  policies are not evaluated.
+- Operations AWS serves without credentials (Cognito sign-in, other API Gateway
+  invokes) and the Kubernetes data plane are not IAM-authorized. The
   `/_cloudemu/*` admin endpoints use the admin token instead (next section).
 
 ### Admin token and the first IAM user

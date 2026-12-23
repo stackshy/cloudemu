@@ -9,40 +9,53 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/apigateway/driver"
 )
 
-// serveHostDataPlane handles a request to "{apiId}.execute-api.<...>" whose path
-// is /{stage}/{resourcePath}.
-func (h *Handler) serveHostDataPlane(w http.ResponseWriter, r *http.Request) {
-	apiID := strings.Split(r.Host, executeAPIMarker)[0]
+// invokeTarget returns the API stage and resource path an invocation addresses:
+// a custom domain's base path mapping, "{apiId}.execute-api.<...>/{stage}/{path}"
+// or /restapis/{apiId}/{stage}/_user_request_/{path}. Authorization and dispatch
+// both use it.
+func (h *Handler) invokeTarget(r *http.Request) (domainTarget, bool) {
+	if t, ok := h.resolveDomain(r); ok {
+		return t, true
+	}
 
-	stage, resourcePath, ok := splitStagePath(r.URL.Path)
+	if isHostDataPlane(r) {
+		stage, resourcePath, ok := splitStagePath(r.URL.Path)
+
+		return domainTarget{apiID: strings.Split(r.Host, executeAPIMarker)[0], stage: stage, rest: resourcePath}, ok
+	}
+
+	if !isPathDataPlane(r) {
+		return domainTarget{}, false
+	}
+
+	// segs: {apiId}, {stage}, _user_request_, [resourcePath...]
+	const minSegs = 3
+
+	segs := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, controlPrefix), "/"), "/")
+
+	return domainTarget{apiID: segs[0], stage: segs[1], rest: "/" + strings.Join(segs[minSegs:], "/")}, true
+}
+
+// isInvocation reports whether r is an API invocation in any of its forms.
+func (h *Handler) isInvocation(r *http.Request) bool {
+	return isHostDataPlane(r) || isPathDataPlane(r) || h.isCustomDomain(r)
+}
+
+// serveInvocation runs the method an invocation addresses. failure is why the
+// caller was refused, or nil.
+func (h *Handler) serveInvocation(w http.ResponseWriter, r *http.Request, failure *driver.AuthFailure) {
+	t, ok := h.invokeTarget(r)
 	if !ok {
 		writeError(w, http.StatusForbidden, "ForbiddenException", "Missing Authentication Token")
 		return
 	}
 
-	h.route(w, r, apiID, stage, resourcePath)
-}
-
-// servePathDataPlane handles /restapis/{apiId}/{stage}/_user_request_/{resourcePath}.
-func (h *Handler) servePathDataPlane(w http.ResponseWriter, r *http.Request) {
-	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, controlPrefix), "/")
-	segs := strings.Split(rest, "/")
-
-	// segs: {apiId}, {stage}, _user_request_, [resourcePath...]
-	const minSegs = 3
-	if len(segs) < minSegs || segs[2] != userRequestMark {
-		writeError(w, http.StatusForbidden, "ForbiddenException", "Missing Authentication Token")
-		return
-	}
-
-	resourcePath := "/" + strings.Join(segs[minSegs:], "/")
-
-	h.route(w, r, segs[0], segs[1], resourcePath)
+	h.route(w, r, t, failure)
 }
 
 // route builds the proxy request, invokes the integration, and writes the mapped
 // response.
-func (h *Handler) route(w http.ResponseWriter, r *http.Request, apiID, stage, resourcePath string) {
+func (h *Handler) route(w http.ResponseWriter, r *http.Request, t domainTarget, failure *driver.AuthFailure) {
 	body, err := readBody(w, r)
 	if err != nil {
 		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLargeException", err.Error())
@@ -50,10 +63,10 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, apiID, stage, re
 	}
 
 	req := &driver.ProxyRequest{
-		RestAPIID:         apiID,
-		StageName:         stage,
+		RestAPIID:         t.apiID,
+		StageName:         t.stage,
 		HTTPMethod:        r.Method,
-		Path:              normalizePath(resourcePath),
+		Path:              normalizePath(t.rest),
 		Headers:           firstValues(r.Header),
 		MultiValueHeaders: map[string][]string(r.Header),
 		Query:             firstValues(r.URL.Query()),
@@ -62,6 +75,7 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, apiID, stage, re
 		SourceIP:          clientIP(r.RemoteAddr),
 		Host:              r.Host,
 		Protocol:          r.Proto,
+		AuthFailure:       failure,
 	}
 
 	resp, err := h.ag.InvokeRoute(r.Context(), req)

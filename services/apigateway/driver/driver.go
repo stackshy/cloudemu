@@ -314,6 +314,17 @@ type ProxyRequest struct {
 	SourceIP          string
 	Host              string
 	Protocol          string
+
+	// AuthFailure, when set, is why the server refused the caller of an AWS_IAM
+	// method; the API's gateway response for it is returned.
+	AuthFailure *AuthFailure
+}
+
+// AuthFailure is a refused AWS_IAM invocation: the SigV4 or IAM error code and
+// its message.
+type AuthFailure struct {
+	Code    string
+	Message string
 }
 
 // ProxyResponse is the HTTP response produced by routing a ProxyRequest,
