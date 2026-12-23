@@ -24,15 +24,29 @@ func TestRedisConfigValues(t *testing.T) {
 		{"activedefrag", "yes", redis70, true},
 		{"activedefrag", "banana", redis70, false},
 		{"timeout", "0", redis70, true},
+		{"timeout", "120", redis70, true},
+		{"timeout", "119", redis70, false},
 		{"timeout", "-1", redis70, false},
-		{"stream-node-max-bytes", "0", redis70, false},
-		{"databases", "16", redis70, true},
+		{"stream-node-max-bytes", "0", redis70, true},
+		{"stream-node-max-entries", "0", redis70, true},
+		{"stream-node-max-entries", "-1", redis70, false},
+		{"lfu-decay-time", "1", redis70, true},
+		{"lfu-log-factor", "0", redis70, false},
+		{"databases", "1", redis70, true},
+		{"databases", "100", redis70, true},
 		{"databases", "101", redis70, false},
 		{"maxmemory-gb", "3.5", redis70, true},
+		{"maxmemory-gb", "0.8", redis70, true},
+		{"maxmemory-gb", "0.7", redis70, false},
 		{"maxmemory-gb", "5", redis70, false},
 		{"maxmemory-gb", "1", "REDIS_3_2", false},
-		{"notify-keyspace-events", "Ex", redis70, true},
-		{"notify-keyspace-events", "", redis70, false},
+		{"notify-keyspace-events", "", redis70, true},
+		{"notify-keyspace-events", "KEA", redis70, true},
+		{"notify-keyspace-events", "Q", redis70, false},
+		{"maxmemory-clients", "0%", redis70, true},
+		{"maxmemory-clients", "100%", redis70, true},
+		{"maxmemory-clients", "101%", redis70, false},
+		{"maxmemory-clients", "10", redis70, false},
 		{"save", "60 1", redis70, false},
 	}
 
@@ -47,7 +61,7 @@ func TestRedisConfigOnlyChangedKeysChecked(t *testing.T) {
 
 	// Keys that do not change are not re-checked, even ones the version would refuse.
 	spec := &driver.RedisSpec{MemorySizeGB: 1, RedisConfigs: map[string]string{
-		"databases": "16", "lazyfree-lazy-eviction": "yes", "timeout": "30",
+		"databases": "16", "lazyfree-lazy-eviction": "yes", "timeout": "300",
 	}}
 	require.NoError(t, checkRedisConfigs(spec, old, legacyRedisVersion))
 
@@ -104,7 +118,21 @@ func TestSecondaryIPRangeRules(t *testing.T) {
 		MemorySizeGB: 5, ReplicaCount: 1, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "auto",
 	}})
 	require.NoError(t, err)
-	assert.Equal(t, "auto", info.Redis.SecondaryIPRange)
+	assert.Equal(t, privateBlock("ha")+".16/28", info.Redis.SecondaryIPRange)
+
+	// "auto" again keeps the allocated range; a CIDR smaller than /28 is refused.
+	info, err = m.UpdateCache(ctx, driver.CacheConfig{Name: "ha", Redis: &driver.RedisSpec{
+		MemorySizeGB: 6, ReplicaCount: 1, ReadReplicasMode: readReplicasEnabled, SecondaryIPRange: "auto",
+	}})
+	require.NoError(t, err)
+	assert.Equal(t, privateBlock("ha")+".16/28", info.Redis.SecondaryIPRange)
+
+	for _, bad := range []string{"10.0.0.0/29", "10.0.0.0/99"} {
+		assert.Error(t, checkSecondaryRange(bad), bad)
+	}
+
+	assert.NoError(t, checkSecondaryRange("10.0.0.0/28"))
+	assert.NoError(t, checkSecondaryRange("my-allocated-range"))
 }
 
 func TestRestoreLegacyInstances(t *testing.T) {
@@ -130,10 +158,10 @@ func TestRestoreLegacyInstances(t *testing.T) {
 		memory, count int
 	}{
 		"v72":  {"REDIS_7_2", readReplicasDisabled, 5, 1},
-		"ha2":  {legacyRedisVersion, readReplicasDisabled, 5, 1},
-		"rr9":  {legacyRedisVersion, readReplicasEnabled, maxMemoryGB, maxReadReplicas},
+		"ha2":  {legacyRedisVersion, readReplicasDisabled, 5, 2},
+		"rr9":  {legacyRedisVersion, readReplicasEnabled, 999, 9},
 		"m1":   {legacyRedisVersion, readReplicasDisabled, 1, 0},
-		"bsc2": {legacyRedisVersion, readReplicasDisabled, 1, 0},
+		"bsc2": {legacyRedisVersion, readReplicasEnabled, 1, 2},
 	}
 
 	for name, w := range want {

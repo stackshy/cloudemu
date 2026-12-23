@@ -4,54 +4,49 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
-// configKind says what values a redisConfigs key takes.
-type configKind int
-
-const (
-	configText configKind = iota
-	configYesNo
-	configCount    // a non-negative integer
-	configPositive // an integer above zero
-	configPolicy   // a maxmemory-policy name
-	configMemoryGB // a number no larger than memorySizeGb
-)
-
 // redisConfigRule is the first Redis version that accepts a key, empty for all
-// of them, and the values it takes.
+// of them, and a check of its value against the instance memory in GB.
 type redisConfigRule struct {
 	since string
-	kind  configKind
+	valid func(value string, memoryGB int, version string) bool
 }
 
 const (
-	maxDatabases = 100
 	keyDatabases = "databases"
+
+	maxDatabases       = 100
+	minTimeout         = 120
+	minMaxmemoryShare  = 0.2
+	maxPercent         = 100
+	notifyEventLetters = "KEg$lshzxeA"
 )
 
-// redisConfigRules lists the modifiable redisConfigs keys.
+// redisConfigRules lists the modifiable redisConfigs keys and the values the
+// supported-configurations page allows.
 //
 //nolint:gochecknoglobals // immutable lookup table
 var redisConfigRules = map[string]redisConfigRule{
-	"maxmemory-gb":             {redis40, configMemoryGB},
-	"maxmemory-policy":         {"", configPolicy},
-	"notify-keyspace-events":   {"", configText},
-	"timeout":                  {"", configCount},
-	keyDatabases:               {"", configPositive},
-	"activedefrag":             {redis40, configYesNo},
-	"lfu-decay-time":           {redis40, configCount},
-	"lfu-log-factor":           {redis40, configCount},
-	"stream-node-max-bytes":    {redis50, configPositive},
-	"stream-node-max-entries":  {redis50, configPositive},
-	"lazyfree-lazy-eviction":   {redis70, configYesNo},
-	"lazyfree-lazy-expire":     {redis70, configYesNo},
-	"lazyfree-lazy-user-del":   {redis70, configYesNo},
-	"lazyfree-lazy-user-flush": {redis70, configYesNo},
-	"maxmemory-clients":        {redis70, configText},
+	"maxmemory-gb":             {redis40, validMaxmemoryGB},
+	"maxmemory-policy":         {"", validPolicy},
+	"notify-keyspace-events":   {"", validNotifyEvents},
+	"timeout":                  {"", validTimeout},
+	keyDatabases:               {"", validDatabases},
+	"activedefrag":             {redis40, validYesNo},
+	"lfu-decay-time":           {redis40, validPositive},
+	"lfu-log-factor":           {redis40, validPositive},
+	"stream-node-max-bytes":    {redis50, validCount},
+	"stream-node-max-entries":  {redis50, validCount},
+	"lazyfree-lazy-eviction":   {redis70, validYesNo},
+	"lazyfree-lazy-expire":     {redis70, validYesNo},
+	"lazyfree-lazy-user-del":   {redis70, validYesNo},
+	"lazyfree-lazy-user-flush": {redis70, validYesNo},
+	"maxmemory-clients":        {redis70, validPercent},
 }
 
 // checkRedisConfigs checks the keys a request adds or changes. databases can
@@ -92,45 +87,75 @@ func checkRedisConfig(key, value string, memoryGB int, version string) error {
 		return errors.Newf(errors.InvalidArgument, "redisConfigs key %q needs %s or later", key, rule.since)
 	}
 
-	if !validConfigValue(rule.kind, key, value, memoryGB, version) {
+	if !rule.valid(value, memoryGB, version) {
 		return errors.Newf(errors.InvalidArgument, "invalid value %q for redisConfigs key %q", value, key)
 	}
 
 	return nil
 }
 
-func validConfigValue(kind configKind, key, value string, memoryGB int, version string) bool {
-	switch kind {
-	case configYesNo:
-		return value == "yes" || value == "no"
-	case configCount, configPositive:
-		return validCount(kind, key, value)
-	case configPolicy:
-		return validPolicy(value, version)
-	case configMemoryGB:
-		f, err := strconv.ParseFloat(value, 64)
+func parseLong(value string) (int64, bool) {
+	n, err := strconv.ParseInt(value, 10, 64)
 
-		return err == nil && f > 0 && f <= float64(memoryGB)
-	case configText:
-	}
-
-	return value != ""
+	return n, err == nil
 }
 
-func validCount(kind configKind, key, value string) bool {
-	n, err := strconv.Atoi(value)
+func validYesNo(value string, _ int, _ string) bool {
+	return value == "yes" || value == "no"
+}
 
-	switch {
-	case err != nil, n < 0, n == 0 && kind == configPositive:
-		return false
-	case key == keyDatabases:
-		return n <= maxDatabases
+func validCount(value string, _ int, _ string) bool {
+	n, ok := parseLong(value)
+
+	return ok && n >= 0
+}
+
+func validPositive(value string, _ int, _ string) bool {
+	n, ok := parseLong(value)
+
+	return ok && n > 0
+}
+
+func validDatabases(value string, _ int, _ string) bool {
+	n, ok := parseLong(value)
+
+	return ok && n >= 1 && n <= maxDatabases
+}
+
+// validTimeout takes 0 (never) or at least 120 seconds.
+func validTimeout(value string, _ int, _ string) bool {
+	n, ok := parseLong(value)
+
+	return ok && (n == 0 || n >= minTimeout)
+}
+
+// validMaxmemoryGB takes a size between 20% and all of the instance memory.
+func validMaxmemoryGB(value string, memoryGB int, _ string) bool {
+	f, err := strconv.ParseFloat(value, 64)
+
+	return err == nil && f >= minMaxmemoryShare*float64(memoryGB) && f <= float64(memoryGB)
+}
+
+// validPercent takes a whole percentage such as "10%".
+func validPercent(value string, _ int, _ string) bool {
+	digits, ok := strings.CutSuffix(value, "%")
+	n, isInt := parseLong(digits)
+
+	return ok && isInt && n >= 0 && n <= maxPercent
+}
+
+// validNotifyEvents takes "" (notifications off) or a set of event letters.
+func validNotifyEvents(value string, _ int, _ string) bool {
+	for _, r := range value {
+		if !strings.ContainsRune(notifyEventLetters, r) {
+			return false
+		}
 	}
 
 	return true
 }
 
-func validPolicy(policy, version string) bool {
+func validPolicy(policy string, _ int, version string) bool {
 	switch policy {
 	case "noeviction", "allkeys-lru", "volatile-lru", "allkeys-random", "volatile-random", "volatile-ttl":
 		return true
