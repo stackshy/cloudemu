@@ -856,9 +856,9 @@ func (m *Mock) ModifyCluster(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
-	if !ok {
-		return nil, errClusterNotFound(id)
+	cluster, err := m.availableClusterLocked(id)
+	if err != nil {
+		return nil, err
 	}
 
 	if err := m.validateModifyTarget(&cluster, &input); err != nil {
@@ -1000,7 +1000,7 @@ func (m *Mock) DeleteClusterWithFinalSnapshot(ctx context.Context, id, snapshotI
 
 	if _, err := m.createClusterSnapshot(rdbdriver.ClusterSnapshotConfig{
 		ID: snapshotID, ClusterID: id, ManualSnapshotRetentionPeriod: retention,
-	}); err != nil {
+	}, true); err != nil {
 		return err
 	}
 
@@ -1070,21 +1070,16 @@ func (m *Mock) StopCluster(ctx context.Context, id string) error {
 	return err
 }
 
-// RebootCluster cycles a cluster: emits running-value metrics and leaves it available.
+// RebootCluster cycles an available cluster: emits running-value metrics and
+// leaves it available.
 func (m *Mock) RebootCluster(ctx context.Context, id string) error {
 	defer m.flushEvents(ctx)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", id)
-	}
-
-	if cluster.State != rdbdriver.StateAvailable {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Redshift cluster %q is in state %q; reboot requires %q", id, cluster.State, rdbdriver.StateAvailable)
+	if _, err := m.availableClusterLocked(id); err != nil {
+		return err
 	}
 
 	m.emitRunningMetrics(id)
@@ -1224,13 +1219,13 @@ func (*Mock) RestoreInstanceFromSnapshot(
 	return nil, errInstanceOpsUnsupported
 }
 
-// CreateClusterSnapshot snapshots a Redshift cluster.
+// CreateClusterSnapshot snapshots an available Redshift cluster.
 func (m *Mock) CreateClusterSnapshot(
 	ctx context.Context, cfg rdbdriver.ClusterSnapshotConfig,
 ) (*rdbdriver.ClusterSnapshot, error) {
 	defer m.flushEvents(ctx)
 
-	snap, err := m.createClusterSnapshot(cfg)
+	snap, err := m.createClusterSnapshot(cfg, false)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,7 +1236,10 @@ func (m *Mock) CreateClusterSnapshot(
 	return snap, nil
 }
 
-func (m *Mock) createClusterSnapshot(cfg rdbdriver.ClusterSnapshotConfig) (*rdbdriver.ClusterSnapshot, error) {
+// createClusterSnapshot stores a manual snapshot. final is set for the snapshot
+// of a cluster being deleted, which can be paused; any other needs an available
+// cluster.
+func (m *Mock) createClusterSnapshot(cfg rdbdriver.ClusterSnapshotConfig, final bool) (*rdbdriver.ClusterSnapshot, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "SnapshotIdentifier is required")
 	}
@@ -1259,9 +1257,9 @@ func (m *Mock) createClusterSnapshot(cfg rdbdriver.ClusterSnapshotConfig) (*rdbd
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	cluster, ok := m.clusters.Get(cfg.ClusterID)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Redshift cluster %q not found", cfg.ClusterID)
+	cluster, err := m.availableClusterLocked(cfg.ClusterID)
+	if err != nil && (!final || !cerrors.IsFailedPrecondition(err)) {
+		return nil, err
 	}
 
 	if _, ok := m.clusterSnapshots.Get(cfg.ID); ok {
