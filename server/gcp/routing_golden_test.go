@@ -299,6 +299,8 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/serviceAccounts/sa:getIamPolicy", "", "", "*iam.Handler"},
 		{e, g, "/v3/projects/demo/metricDescriptors", "", "", "*monitoring.Handler"},
 		{e, g, "/v1/projects/demo/locations", "", "", "*firestore.Handler"},
+		{e, g, "/v1/projects/demo/locations", "secretmanager.googleapis.com", "", "*secretmanager.Handler"},
+		{e, g, "/secretmanager.googleapis.com/v1/projects/demo/locations", "", "", "*secretmanager.Handler"},
 		{e, g, "/v1/projects/demo/policy", "", "", "*binaryauthorization.Handler"},
 		{e, g, "/v1/projects/demo/logs", "", "", "*firestore.Handler"},
 		{e, g, "/v1/entries:list", "", "", "<nil>"},

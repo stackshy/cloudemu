@@ -171,6 +171,10 @@ func checkBindings(version int, in []Binding) ([]Binding, error) {
 				"policy version %d cannot contain the conditional binding for role %s; use version 3", version, b.Role)
 		}
 
+		if err := CheckMembers(b.Members); err != nil {
+			return nil, err
+		}
+
 		if len(b.Members) > 0 {
 			out = append(out, b)
 		}

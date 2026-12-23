@@ -67,22 +67,13 @@ type Handler struct {
 	// per-zone change ids, which are sequential within a zone's change log.
 	opSeq atomic.Uint64
 
-	// changes records applied changes per driver zone id so changes.list/get can
-	// replay them. Cloud DNS keeps this change log itself; the dns driver models
-	// only the end state, so the wire layer owns it. Change ids are the change's
-	// index within this per-zone log. Guarded by mu.
-	mu      sync.Mutex
-	changes map[string][]changeJSON
-
 	// applyMu serializes changes.create's validate-then-apply span and
 	// managedZones.delete's empty-check-then-delete span, both against
 	// concurrent callers and against each other. The dns driver has no
 	// multi-key transaction primitive, so Changes.create's atomic
 	// all-or-nothing semantics, and delete's refusal on a non-empty zone,
 	// only hold if no other wire-layer mutation can land in the window between
-	// a handler's validation read and its apply. Distinct from mu, which only
-	// guards the change-log slice: holding this lock across a call that
-	// (via recordChange) also takes mu would self-deadlock.
+	// a handler's validation read and its apply.
 	applyMu sync.Mutex
 
 	iam gcpiam.Store
@@ -90,7 +81,7 @@ type Handler struct {
 
 // New returns a Cloud DNS handler backed by d.
 func New(d dnsdriver.DNS) *Handler {
-	return &Handler{dns: d, changes: make(map[string][]changeJSON), iam: resourceiam.New()}
+	return &Handler{dns: d, iam: resourceiam.New()}
 }
 
 // SetIAMStore makes the handler keep managed zone policies in s, the store

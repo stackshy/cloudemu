@@ -27,8 +27,11 @@ type sortKey struct {
 // documents in order: ORDER BY, startAt/endAt cursors, offset, limit, then the
 // select projection.
 func shapeResults(items []map[string]any, q *structuredQuery) []map[string]any {
-	keys := effectiveSortKeys(q.OrderBy)
+	orderBy := effectiveOrderBy(q)
+	keys := effectiveSortKeys(orderBy)
 
+	// Only an ordering the client asked for excludes documents lacking a field;
+	// an inequality filter already requires its own.
 	items = filterOrderByPresent(items, q.OrderBy)
 
 	applyOrderBy(items, keys)
@@ -146,7 +149,13 @@ func applyOrderBy(items []map[string]any, keys []sortKey) {
 
 func compareByKeys(a, b map[string]any, keys []sortKey) int {
 	for _, k := range keys {
-		c := dbdriver.CompareValues(resolveField(a, k.path), resolveField(b, k.path))
+		var c int
+		if k.path == fieldName {
+			c = compareNames(itemName(a), itemName(b))
+		} else {
+			c = dbdriver.CompareValues(resolveField(a, k.path), resolveField(b, k.path))
+		}
+
 		if k.desc {
 			c = -c
 		}
@@ -188,7 +197,13 @@ func compareToCursor(item map[string]any, keys []sortKey, vals []any) int {
 	n := min(len(keys), len(vals))
 
 	for i := range n {
-		c := dbdriver.CompareValues(resolveField(item, keys[i].path), vals[i])
+		var c int
+		if keys[i].path == fieldName {
+			c = compareNames(itemName(item), cursorName(item, vals[i]))
+		} else {
+			c = dbdriver.CompareValues(resolveField(item, keys[i].path), vals[i])
+		}
+
 		if keys[i].desc {
 			c = -c
 		}

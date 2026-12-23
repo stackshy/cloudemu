@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -119,11 +120,52 @@ func clonePolicy(in *driver.GCPPolicy) *driver.GCPPolicy {
 	return &out
 }
 
+// networkID reduces a network URL to its projects/{p}/global/networks/{n} form,
+// so a full URL and a partial one compare equal.
+func networkID(url string) string {
+	if i := strings.Index(url, "projects/"); i >= 0 {
+		return url[i:]
+	}
+
+	return url
+}
+
+// sharedNetwork returns the first network of want that is also in have.
+func sharedNetwork(have, want []string) (string, bool) {
+	for _, w := range want {
+		for _, h := range have {
+			if networkID(h) == networkID(w) {
+				return w, true
+			}
+		}
+	}
+
+	return "", false
+}
+
+// checkPolicyNetworks enforces that a VPC network references at most one DNS
+// server policy. The caller holds extMu.
+func (m *Mock) checkPolicyNetworks(self string, networks []string) error {
+	for k, p := range m.policies.All() {
+		if k == self {
+			continue
+		}
+
+		if n, ok := sharedNetwork(p.Networks, networks); ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "Network '%s' is already bound to policy '%s'.", n, p.Name)
+		}
+	}
+
+	return nil
+}
+
 func policyNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "The 'parameters.policy' resource named '%s' does not exist.", name)
 }
 
 // CreatePolicy creates a Cloud DNS policy.
+//
+//nolint:dupl // policies and response policies are parallel resource kinds with the same shape
 func (m *Mock) CreatePolicy(_ context.Context, project string, p *driver.GCPPolicy) (*driver.GCPPolicy, error) {
 	if err := validatePolicy(p); err != nil {
 		return nil, err
@@ -131,9 +173,10 @@ func (m *Mock) CreatePolicy(_ context.Context, project string, p *driver.GCPPoli
 
 	stored := clonePolicy(p)
 	stored.ID = numericID(idgen.GenerateID("policy-"))
+	spec := boundResource{key: scopedKey(project, p.Name), entity: "entity.policy", name: p.Name, networks: p.Networks}
 
-	if !m.policies.SetIfAbsent(scopedKey(project, p.Name), *stored) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "The resource 'entity.policy' named '%s' already exists", p.Name)
+	if err := insertBound(&m.extMu, m.policies, stored, spec, m.checkPolicyNetworks); err != nil {
+		return nil, err
 	}
 
 	return clonePolicy(stored), nil
@@ -155,6 +198,33 @@ func (m *Mock) ListPolicies(_ context.Context, project string) ([]driver.GCPPoli
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 
 	return out, nil
+}
+
+// boundResource names a resource that binds to VPC networks.
+type boundResource struct {
+	key, entity, name string
+	networks          []string
+}
+
+// insertBound stores a new network-bound resource under mu after checking that
+// its networks are free. An existing name reports AlreadyExists first.
+func insertBound[V any](
+	mu *sync.Mutex, s *memstore.Store[V], v *V, r boundResource, check func(self string, networks []string) error,
+) error {
+	mu.Lock()
+	defer mu.Unlock()
+
+	if !s.Has(r.key) {
+		if err := check(r.key, r.networks); err != nil {
+			return err
+		}
+	}
+
+	if !s.SetIfAbsent(r.key, *v) {
+		return cerrors.Newf(cerrors.AlreadyExists, "The resource '%s' named '%s' already exists", r.entity, r.name)
+	}
+
+	return nil
 }
 
 // listScoped returns clones of every value in s whose key starts with prefix.
@@ -186,6 +256,10 @@ func (m *Mock) UpdatePolicy(_ context.Context, project string, p *driver.GCPPoli
 	cur, ok := m.policies.Get(key)
 	if !ok {
 		return nil, policyNotFound(p.Name)
+	}
+
+	if err := m.checkPolicyNetworks(key, p.Networks); err != nil {
+		return nil, err
 	}
 
 	stored := clonePolicy(p)

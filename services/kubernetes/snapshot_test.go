@@ -66,6 +66,8 @@ var clusterStateRuntimeFields = map[string]struct{}{
 	"wDeployments":         {}, // watch broadcaster, rebuilt fresh
 	"wEndpoints":           {}, // watch broadcaster, rebuilt fresh
 	"watchFloor":           {}, // derived: set to the restored rv
+	"graceMayPend":         {}, // derived: set on restore so settle rescans
+	"foregroundMayPend":    {}, // derived: set on restore so settle rescans
 }
 
 // apiServerPersistedFields / apiServerRuntimeFields do the same classification

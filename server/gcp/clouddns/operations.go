@@ -1,15 +1,20 @@
 package clouddns
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"errors"
 	"net"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	clouddnsprovider "github.com/stackshy/cloudemu/v2/providers/gcp/clouddns"
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dnsdriver "github.com/stackshy/cloudemu/v2/services/dns/driver"
@@ -50,6 +55,7 @@ func (h *Handler) createZone(w http.ResponseWriter, r *http.Request, rt *route) 
 
 	info, err := h.dns.CreateZone(r.Context(), dnsdriver.ZoneConfig{
 		Name:               req.Name,
+		DNSName:            req.DNSName,
 		Private:            privateFor(req.Visibility),
 		Tags:               tags,
 		Scope:              scope.Scope{Project: rt.project},
@@ -87,7 +93,15 @@ func validateZoneCreate(w http.ResponseWriter, req *managedZoneJSON) bool {
 		return false
 	}
 
-	return true
+	switch req.Visibility {
+	case "", visibilityPublic, visibilityPrivate:
+		return true
+	default:
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+			"Invalid value for 'entity.managedZone.visibility': '"+req.Visibility+"'")
+
+		return false
+	}
 }
 
 // validatePrivateConfig enforces the private-zone-only settings and writes a
@@ -142,6 +156,11 @@ func forwardingError(fwd *dnsdriver.ForwardingConfig) string {
 	return ""
 }
 
+const (
+	dnssecStateOff = "off"
+	dnssecNSEC3    = "nsec3"
+)
+
 // maxZoneNameLength is Cloud DNS's managed-zone name length cap.
 const maxZoneNameLength = 63
 
@@ -149,25 +168,21 @@ const maxZoneNameLength = 63
 // grammar [a-z]([-a-z0-9]*[a-z0-9])?: a lowercase-letter start, lowercase
 // alphanumeric or hyphen body, no trailing hyphen, and at most 63 characters.
 func isValidZoneName(name string) bool {
-	if name == "" || len(name) > maxZoneNameLength || name[0] < 'a' || name[0] > 'z' {
+	if name == "" || len(name) > maxZoneNameLength || !isLowerLetter(name[0]) || name[len(name)-1] == '-' {
 		return false
 	}
 
 	for i := 1; i < len(name); i++ {
 		c := name[i]
-
-		isLower := c >= 'a' && c <= 'z'
-		isDigit := c >= '0' && c <= '9'
-
-		if !isLower && !isDigit && c != '-' {
+		if !isLowerLetter(c) && (c < '0' || c > '9') && c != '-' {
 			return false
 		}
 	}
 
-	last := name[len(name)-1]
-
-	return last != '-'
+	return true
 }
+
+func isLowerLetter(c byte) bool { return c >= 'a' && c <= 'z' }
 
 // seedApexRecords creates the SOA and NS record sets Cloud DNS auto-provisions
 // at a new zone's apex, so rrsets.list on a fresh zone returns them (2 records)
@@ -190,7 +205,7 @@ func (h *Handler) seedApexRecords(r *http.Request, info *dnsdriver.ZoneInfo) {
 		Status:    changeStatusDone,
 		StartTime: time.Now().UTC().Format(time.RFC3339),
 	}
-	h.recordChange(info.ID, &change)
+	h.recordChange(r, info.ID, &change)
 }
 
 // apexDNSName returns the zone's DNS suffix (the reserved dnsName tag), falling
@@ -265,13 +280,14 @@ func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rt *route) {
 	})
 }
 
-// patchZone serves managedZones.patch/update. Cloud DNS returns an Operation
-// (not the zone) from both; the zone's mutable fields (description and labels)
-// are applied via the driver, preserving the reserved tags that carry dnsName
-// and creationTime.
+// patchZone serves managedZones.patch and update. Cloud DNS returns an
+// Operation (not the zone) from both. patch keeps every field the body omits,
+// update replaces the zone's mutable fields with the body.
 func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt *route) {
 	var req managedZoneJSON
-	if !gcprest.DecodeJSON(w, r, &req) {
+
+	raw, ok := decodeWithPresence(w, r, &req)
+	if !ok {
 		return
 	}
 
@@ -287,40 +303,115 @@ func (h *Handler) patchZone(w http.ResponseWriter, r *http.Request, rt *route) {
 		return
 	}
 
-	// Validate the zone as it will be after the patch: a field the request
-	// omits keeps its stored value.
-	fwd, peer := forwardingFromJSON(req.ForwardingConfig), peeringFromJSON(req.PeeringConfig)
-	if fwd == nil {
-		fwd = info.ForwardingConfig
-	}
+	cfg := zoneUpdateConfig(info, &req, raw, r.Method == http.MethodPut)
 
-	if peer == nil {
-		peer = info.PeeringConfig
-	}
-
-	if !validatePrivateConfig(w, info.Private, fwd, peer) {
+	// Validate the zone as it will be after the update: a field the request
+	// does not touch keeps its stored value.
+	if !validatePrivateConfig(w, info.Private, effectiveForwarding(info, &cfg), effectivePeering(info, &cfg)) {
 		return
 	}
 
-	tags := mergeZoneTags(info.Tags, &req)
-
-	updated, uerr := h.dns.UpdateZone(r.Context(), dnsdriver.ZoneConfig{
-		Name:               info.Name,
-		Private:            info.Private,
-		Tags:               tags,
-		Scope:              info.Scope,
-		DNSSECConfig:       dnssecFromJSON(req.DnssecConfig),
-		VisibilityNetworks: visibilityFromJSON(req.PrivateVisibilityConfig),
-		ForwardingConfig:   forwardingFromJSON(req.ForwardingConfig),
-		PeeringConfig:      peeringFromJSON(req.PeeringConfig),
-		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
-	})
+	updated, uerr := h.dns.UpdateZone(r.Context(), cfg)
 	if uerr != nil {
 		gcprest.WriteCErr(w, uerr)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, h.recordZoneOp(r, id, opTypeUpdate, info, updated))
+}
+
+// zoneUpdateConfig turns a patch or update body into the driver's update. A
+// field the body names (or any field of an update) is sent non-nil, so an empty
+// or null value clears it; an unnamed field stays nil and is preserved.
+func zoneUpdateConfig(info *dnsdriver.ZoneInfo, req *managedZoneJSON, raw map[string]any, replace bool) dnsdriver.ZoneConfig {
+	named := func(key string) bool {
+		_, ok := raw[key]
+		return ok || replace
+	}
+
+	cfg := dnsdriver.ZoneConfig{
+		Name:               info.Name,
+		Private:            info.Private,
+		Scope:              info.Scope,
+		Tags:               mergeZoneTags(info.Tags, req, named),
+		DNSSECConfig:       dnssecFromJSON(req.DnssecConfig),
+		VisibilityNetworks: visibilityFromJSON(req.PrivateVisibilityConfig),
+		ForwardingConfig:   forwardingFromJSON(req.ForwardingConfig),
+		PeeringConfig:      peeringFromJSON(req.PeeringConfig),
+		CloudLoggingConfig: loggingFromJSON(req.CloudLoggingConfig),
+	}
+
+	clearNamed(&cfg, named)
+
+	if replace {
+		completeDNSSEC(cfg.DNSSECConfig, req.DnssecConfig != nil)
+	}
+
+	return cfg
+}
+
+// completeDNSSEC fills the defaults into the sub-fields an update body left out,
+// so update replaces the stored config instead of merging into it.
+func completeDNSSEC(c *dnsdriver.DNSSECConfig, provided bool) {
+	if !provided {
+		return
+	}
+
+	if c.State == "" {
+		c.State = dnssecStateOff
+	}
+
+	if c.NonExistence == "" {
+		c.NonExistence = dnssecNSEC3
+	}
+
+	if c.DefaultKeySpecs == nil {
+		c.DefaultKeySpecs = []dnsdriver.DNSKeySpec{}
+	}
+}
+
+// clearNamed marks every named config the body left empty as cleared, which
+// the driver reads from a non-nil empty value.
+func clearNamed(cfg *dnsdriver.ZoneConfig, named func(string) bool) {
+	setEmpty(&cfg.DNSSECConfig, named("dnssecConfig"))
+	setEmpty(&cfg.ForwardingConfig, named("forwardingConfig"))
+	setEmpty(&cfg.PeeringConfig, named("peeringConfig"))
+	setEmpty(&cfg.CloudLoggingConfig, named("cloudLoggingConfig"))
+
+	if cfg.VisibilityNetworks == nil && named("privateVisibilityConfig") {
+		cfg.VisibilityNetworks = []dnsdriver.VisibilityNetwork{}
+	}
+}
+
+// setEmpty points a named, absent config at its zero value.
+func setEmpty[T any](p **T, named bool) {
+	if *p == nil && named {
+		*p = new(T)
+	}
+}
+
+// effectiveForwarding is the forwarding config the zone will have after cfg.
+func effectiveForwarding(info *dnsdriver.ZoneInfo, cfg *dnsdriver.ZoneConfig) *dnsdriver.ForwardingConfig {
+	switch {
+	case cfg.ForwardingConfig == nil:
+		return info.ForwardingConfig
+	case len(cfg.ForwardingConfig.TargetNameServers) == 0:
+		return nil
+	default:
+		return cfg.ForwardingConfig
+	}
+}
+
+// effectivePeering is the peering config the zone will have after cfg.
+func effectivePeering(info *dnsdriver.ZoneInfo, cfg *dnsdriver.ZoneConfig) *dnsdriver.PeeringConfig {
+	switch {
+	case cfg.PeeringConfig == nil:
+		return info.PeeringConfig
+	case cfg.PeeringConfig.TargetNetworkURL == "":
+		return nil
+	default:
+		return cfg.PeeringConfig
+	}
 }
 
 // isReservedTag reports whether k is a cloudemu-internal zone tag (dnsName,
@@ -330,16 +421,15 @@ func isReservedTag(k string) bool {
 }
 
 // mergeZoneTags applies a patch/update request's mutable fields onto the zone's
-// existing tags: labels replace the user label set when present, description
-// updates its reserved tag, and the dnsName/creationTime reserved tags are
-// always preserved.
-func mergeZoneTags(existing map[string]string, req *managedZoneJSON) map[string]string {
+// existing tags: a named labels map replaces the user label set, a named
+// description replaces its reserved tag, and the dnsName/creationTime reserved
+// tags are always preserved.
+func mergeZoneTags(existing map[string]string, req *managedZoneJSON, named func(string) bool) map[string]string {
 	tags := make(map[string]string, len(existing)+len(req.Labels))
+	newLabels := named("labels")
 
-	// Preserve the reserved tags; carry the old user labels forward only when the
-	// request omits labels (Cloud DNS replaces the whole label map when set).
 	for k, v := range existing {
-		if isReservedTag(k) || req.Labels == nil {
+		if isReservedTag(k) || !newLabels {
 			tags[k] = v
 		}
 	}
@@ -348,8 +438,12 @@ func mergeZoneTags(existing map[string]string, req *managedZoneJSON) map[string]
 		tags[k] = v
 	}
 
-	if req.Description != "" {
-		tags[descriptionTag] = req.Description
+	if named("description") {
+		delete(tags, descriptionTag)
+
+		if req.Description != "" {
+			tags[descriptionTag] = req.Description
+		}
 	}
 
 	return tags
@@ -414,7 +508,7 @@ func (h *Handler) rejectIfNotEmpty(w http.ResponseWriter, r *http.Request, id st
 // isApexRRSet reports whether name/rtype is the zone's apex NS or SOA record set,
 // which Cloud DNS auto-creates and protects from direct deletion.
 func isApexRRSet(name, rtype, dnsName string) bool {
-	return name == dnsName && (rtype == "NS" || rtype == "SOA")
+	return name == dnsName && (rtype == typeNS || rtype == typeSOA)
 }
 
 // createChange applies a batch of record additions and deletions atomically,
@@ -463,6 +557,9 @@ func (h *Handler) submitChange(w http.ResponseWriter, r *http.Request, id string
 func (h *Handler) commitChange(
 	w http.ResponseWriter, r *http.Request, id string, info *dnsdriver.ZoneInfo, req *changeJSON,
 ) (changeJSON, bool) {
+	dropEmptyTargets(req.Additions)
+	dropEmptyTargets(req.Deletions)
+
 	// A batch that names the same (name,type) twice within its own additions or
 	// deletions can never apply cleanly: the driver has no multi-key primitive,
 	// so the first occurrence would land (mutating the zone) before the second
@@ -486,7 +583,8 @@ func (h *Handler) commitChange(
 	// (deletions resolve and don't strip the apex, additions don't collide, and no
 	// name is left with a CNAME beside another type) before any mutation, so a
 	// bad batch fails cleanly without half-applying.
-	if !h.checkDeletions(w, r, id, dnsName, req) ||
+	if !h.checkRecordSets(w, id, req) ||
+		!h.checkDeletions(w, r, id, dnsName, req) ||
 		!h.checkAdditions(w, r, id, dnsName, req) ||
 		!h.checkCNAME(w, r, id, req) {
 		return changeJSON{}, false
@@ -504,9 +602,55 @@ func (h *Handler) commitChange(
 		StartTime: time.Now().UTC().Format(time.RFC3339),
 	}
 
-	h.recordChange(id, &change)
+	h.recordChange(r, id, &change)
 
 	return change, true
+}
+
+func dropEmptyTargets(sets []resourceRecordSetJSON) {
+	for i := range sets {
+		sets[i].RoutingPolicy.DropEmptyTargets()
+	}
+}
+
+// checkRecordSets applies the provider's record set rules to every addition
+// before anything is mutated, so a bad batch leaves the zone untouched. A driver
+// without the GCP extras is held to the same rules.
+func (h *Handler) checkRecordSets(w http.ResponseWriter, id string, req *changeJSON) bool {
+	validate := clouddnsprovider.ValidateRecordSet
+	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
+		validate = x.ValidateRecordSet
+	}
+
+	for i := range req.Additions {
+		cfg := recordConfigFrom(id, &req.Additions[i])
+
+		err := validate(&cfg)
+		if err == nil {
+			continue
+		}
+
+		var ae *dnsdriver.InvalidAddressError
+		if errors.As(err, &ae) {
+			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
+				"Invalid value for 'entity.change.additions["+strconv.Itoa(i)+"].rrdata["+strconv.Itoa(ae.Index)+"]': '"+
+					ae.Value+"'")
+
+			return false
+		}
+
+		gcprest.WriteCErr(w, err)
+
+		return false
+	}
+
+	return true
+}
+
+func recordConfigFrom(zoneID string, rr *resourceRecordSetJSON) dnsdriver.RecordConfig {
+	return dnsdriver.RecordConfig{
+		ZoneID: zoneID, Name: rr.Name, Type: rr.Type, TTL: int(rr.TTL), Values: rr.Rrdatas, RoutingPolicy: rr.RoutingPolicy,
+	}
 }
 
 // checkDeletions validates a change's deletions: each must resolve, and a pure
@@ -552,6 +696,10 @@ func rrsetDeletionMatches(rec *dnsdriver.RecordInfo, d *resourceRecordSetJSON) b
 		return false
 	}
 
+	if !sameRouting(rec.RoutingPolicy, d.RoutingPolicy) {
+		return false
+	}
+
 	if len(rec.Values) != len(d.Rrdatas) {
 		return false
 	}
@@ -569,6 +717,20 @@ func rrsetDeletionMatches(rec *dnsdriver.RecordInfo, d *resourceRecordSetJSON) b
 	}
 
 	return true
+}
+
+// sameRouting compares two routing policies by their wire form, so a nil and an
+// empty list are equal.
+func sameRouting(a, b *dnsdriver.RoutingPolicy) bool {
+	x, xerr := json.Marshal(a)
+	y, yerr := json.Marshal(b)
+
+	return xerr == nil && yerr == nil && bytes.Equal(x, y)
+}
+
+// completeAddition reports whether an addition has a name, type, ttl and data.
+func completeAddition(a *resourceRecordSetJSON) bool {
+	return a.Name != "" && a.Type != "" && (len(a.Rrdatas) > 0 || a.RoutingPolicy != nil) && a.TTL >= 0
 }
 
 // checkAdditions validates that no addition collides with an existing record
@@ -589,21 +751,9 @@ func (h *Handler) checkAdditions(w http.ResponseWriter, r *http.Request, id, dns
 		// has no batch primitive, so a malformed addition caught only at apply
 		// time would land after the deletions. Reject it up front so the batch
 		// fails cleanly and the zone is left untouched.
-		if a.Name == "" || a.Type == "" || len(a.Rrdatas) == 0 || a.TTL < 0 {
+		if !completeAddition(a) {
 			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
 				"an addition must have a name, type, a non-negative ttl, and at least one rrdata")
-			return false
-		}
-
-		// The provider also rejects a bad A or AAAA rrdata, but only when the
-		// addition applies, which is after the deletions. Check here first so
-		// one bad rrdata fails the whole change and the error names its index.
-		var ae *dnsdriver.InvalidAddressError
-		if errors.As(dnsdriver.ValidateAddresses(a.Type, a.Rrdatas), &ae) {
-			gcprest.WriteError(w, http.StatusBadRequest, "invalid",
-				"Invalid value for 'entity.change.additions["+strconv.Itoa(i)+"].rrdata["+strconv.Itoa(ae.Index)+"]': '"+
-					ae.Value+"'")
-
 			return false
 		}
 
@@ -675,27 +825,65 @@ func (h *Handler) checkCNAME(w http.ResponseWriter, r *http.Request, id string, 
 	return true
 }
 
-// applyChange performs the change's deletions then additions against the driver.
+// applyChange performs the change's deletions then additions. A driver with the
+// GCP extras applies them as one unit; otherwise a failure is rolled back.
 func (h *Handler) applyChange(w http.ResponseWriter, r *http.Request, id string, req *changeJSON) bool {
-	for i := range req.Deletions {
-		d := &req.Deletions[i]
-		if derr := h.dns.DeleteRecord(r.Context(), id, d.Name, d.Type); derr != nil {
-			gcprest.WriteCErr(w, derr)
-			return false
-		}
+	additions := make([]dnsdriver.RecordConfig, len(req.Additions))
+	for i := range req.Additions {
+		additions[i] = recordConfigFrom(id, &req.Additions[i])
 	}
 
-	for i := range req.Additions {
-		a := &req.Additions[i]
-		if _, aerr := h.dns.CreateRecord(r.Context(), dnsdriver.RecordConfig{
-			ZoneID: id, Name: a.Name, Type: a.Type, TTL: int(a.TTL), Values: a.Rrdatas,
-		}); aerr != nil {
-			gcprest.WriteCErr(w, aerr)
-			return false
-		}
+	var err error
+	if x, ok := h.dns.(dnsdriver.GCPExtras); ok {
+		err = x.ApplyChange(r.Context(), id, recordsFromJSON(id, req.Deletions), additions)
+	} else {
+		err = h.applyWithRollback(r.Context(), id, req.Deletions, additions)
+	}
+
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
 	}
 
 	return true
+}
+
+// applyWithRollback applies a change record by record and, on a failure, undoes
+// the steps already taken.
+func (h *Handler) applyWithRollback(
+	ctx context.Context, id string, deletions []resourceRecordSetJSON, additions []dnsdriver.RecordConfig,
+) error {
+	var undo []func()
+
+	rollback := func(err error) error {
+		for i := len(undo) - 1; i >= 0; i-- {
+			undo[i]()
+		}
+
+		return err
+	}
+
+	for i := range deletions {
+		d := &deletions[i]
+		if err := h.dns.DeleteRecord(ctx, id, d.Name, d.Type); err != nil {
+			return rollback(err)
+		}
+
+		old := recordConfigFrom(id, d)
+
+		undo = append(undo, func() { _, _ = h.dns.CreateRecord(ctx, old) })
+	}
+
+	for i := range additions {
+		a := additions[i]
+		if _, err := h.dns.CreateRecord(ctx, a); err != nil {
+			return rollback(err)
+		}
+
+		undo = append(undo, func() { _ = h.dns.DeleteRecord(ctx, id, a.Name, a.Type) })
+	}
+
+	return nil
 }
 
 // postApplyTypes computes, per record-set name, the set of record types present
@@ -742,57 +930,117 @@ func cnameConflict(byName map[string]map[string]bool) (string, bool) {
 	return "", false
 }
 
-// recordChange assigns the change its per-zone id (its index in the zone's
-// change log) and appends it, so changes are numbered sequentially per zone
-// starting at "0", independent of managed-zone operation ids.
-func (h *Handler) recordChange(zoneID string, change *changeJSON) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+// recordChange appends the change to the provider's per-zone log, which assigns
+// its id. A driver without the GCP extras keeps no log.
+func (h *Handler) recordChange(r *http.Request, zoneID string, change *changeJSON) {
+	x, ok := h.dns.(dnsdriver.GCPExtras)
+	if !ok {
+		return
+	}
 
-	change.ID = strconv.Itoa(len(h.changes[zoneID]))
-	h.changes[zoneID] = append(h.changes[zoneID], *change)
+	rec, err := x.AppendChange(r.Context(), zoneID, &dnsdriver.GCPChange{
+		StartTime: change.StartTime,
+		Additions: recordsFromJSON(zoneID, change.Additions),
+		Deletions: recordsFromJSON(zoneID, change.Deletions),
+	})
+	if err == nil {
+		change.ID = rec.ID
+	}
+}
+
+func recordsFromJSON(zoneID string, in []resourceRecordSetJSON) []dnsdriver.RecordInfo {
+	out := make([]dnsdriver.RecordInfo, 0, len(in))
+	for i := range in {
+		out = append(out, dnsdriver.RecordInfo{
+			ZoneID: zoneID, Name: in[i].Name, Type: in[i].Type, TTL: int(in[i].TTL),
+			Values: in[i].Rrdatas, RoutingPolicy: in[i].RoutingPolicy,
+		})
+	}
+
+	return out
+}
+
+func changeToJSON(c *dnsdriver.GCPChange) changeJSON {
+	out := changeJSON{Kind: kindChange, ID: c.ID, Status: changeStatusDone, StartTime: c.StartTime}
+
+	for i := range c.Additions {
+		out.Additions = append(out.Additions, toRecordSetJSON(&c.Additions[i]))
+	}
+
+	for i := range c.Deletions {
+		out.Deletions = append(out.Deletions, toRecordSetJSON(&c.Deletions[i]))
+	}
+
+	return out
+}
+
+// zoneChanges resolves the route's zone and returns its change log, writing the
+// error itself.
+func (h *Handler) zoneChanges(w http.ResponseWriter, r *http.Request, rt *route) ([]dnsdriver.GCPChange, bool) {
+	x, ok := h.extras(w)
+	if !ok {
+		return nil, false
+	}
+
+	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return nil, false
+	}
+
+	all, err := x.ListChanges(r.Context(), id)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return nil, false
+	}
+
+	return all, true
 }
 
 // listChanges serves changes.list: the zone's applied change log, oldest first,
 // with maxResults/pageToken paging.
 func (h *Handler) listChanges(w http.ResponseWriter, r *http.Request, rt *route) {
-	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	all, ok := h.zoneChanges(w, r, rt)
+	if !ok || !sortChanges(w, r, all) {
 		return
 	}
 
-	h.mu.Lock()
-	all := make([]changeJSON, len(h.changes[id]))
-	copy(all, h.changes[id])
-	h.mu.Unlock()
-
-	page, next, ok := paginate(w, r, len(all))
-	if !ok {
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, changesListResponse{
-		Kind:          kindChangesList,
-		Changes:       all[page.start:page.end],
-		NextPageToken: next,
+	writePage(w, r, all, changeToJSON, func(out []changeJSON, next string) {
+		gcprest.WriteJSON(w, http.StatusOK, changesListResponse{Kind: kindChangesList, Changes: out, NextPageToken: next})
 	})
+}
+
+// sortChanges orders the oldest-first change log by the request's sortBy (only
+// changeSequence) and sortOrder, writing a 400 on any other value.
+func sortChanges(w http.ResponseWriter, r *http.Request, all []dnsdriver.GCPChange) bool {
+	q := r.URL.Query()
+	if by := q.Get("sortBy"); by != "" && !strings.EqualFold(by, "changeSequence") {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortBy': '"+by+"'")
+		return false
+	}
+
+	switch order := q.Get("sortOrder"); order {
+	case "", "ascending":
+	case "descending":
+		slices.Reverse(all)
+	default:
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "Invalid value for 'parameters.sortOrder': '"+order+"'")
+		return false
+	}
+
+	return true
 }
 
 // getChange serves changes.get: a single applied change by its id.
 func (h *Handler) getChange(w http.ResponseWriter, r *http.Request, rt *route) {
-	id, err := h.resolveZoneID(r.Context(), rt.project, rt.zone)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	all, ok := h.zoneChanges(w, r, rt)
+	if !ok {
 		return
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	for _, c := range h.changes[id] {
-		if c.ID == rt.changeID {
-			gcprest.WriteJSON(w, http.StatusOK, c)
+	for i := range all {
+		if all[i].ID == rt.changeID {
+			gcprest.WriteJSON(w, http.StatusOK, changeToJSON(&all[i]))
 			return
 		}
 	}

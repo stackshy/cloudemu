@@ -120,7 +120,7 @@ func TestCreateRecord(t *testing.T) {
 		}},
 		{name: "CNAME record", cfg: driver.RecordConfig{
 			ZoneID: zone.ID, Name: "api.example.com", Type: "CNAME", TTL: 300,
-			Values: []string{"www.example.com"},
+			Values: []string{"www.example.com."},
 		}},
 		{name: "duplicate", cfg: driver.RecordConfig{
 			ZoneID: zone.ID, Name: "www.example.com", Type: "A",
@@ -213,7 +213,7 @@ func TestListResourceRecordSets(t *testing.T) {
 	require.NoError(t, err)
 	_, err = m.CreateRecord(ctx, driver.RecordConfig{
 		ZoneID: zone.ID, Name: "api.example.com", Type: "CNAME", TTL: 300,
-		Values: []string{"www.example.com"},
+		Values: []string{"www.example.com."},
 	})
 	require.NoError(t, err)
 

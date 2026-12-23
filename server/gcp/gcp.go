@@ -1210,8 +1210,9 @@ func New(d Drivers) *server.Server {
 		// and defers .../documents to the data plane. First-match-wins keeps the
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
-		srv.Register(firestore.NewAdmin())
-		srv.Register(firestore.New(d.Firestore))
+		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
+		srv.Register(firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
+		srv.Register(data)
 	}
 
 	if d.Monitoring != nil {

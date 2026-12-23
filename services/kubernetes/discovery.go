@@ -281,6 +281,12 @@ func apiResourceList(group, groupVersion string, res []apiResource) map[string]a
 			entry["shortNames"] = x.Short
 		}
 
+		// kubectl drain evicts only when the entry names the Eviction's group and
+		// version; without it, it deletes.
+		if x.Name == resourcePodsEviction {
+			entry["group"], entry["version"] = apiGroupPolicy, apiVersionV1
+		}
+
 		out = append(out, entry)
 	}
 
@@ -300,6 +306,11 @@ type apiResource struct {
 	Verbs      []string
 	Short      []string
 }
+
+const (
+	resourcePodsEviction = "pods/" + subresourceEviction
+	verbCreate           = "create"
+)
 
 // rwVerbs is what the implemented handlers actually support. Advertising
 // anything beyond this would have tooling attempt calls that 405.
@@ -327,13 +338,14 @@ func (s *ClusterState) coreResources() []apiResource {
 func coreResourcesFrom(defs []*resourceDef) []apiResource {
 	reg := registryAPIResourcesFrom(defs, "", "v1")
 
-	const typedCoreKinds = 7
+	const typedCoreKinds = 8
 
 	res := make([]apiResource, 0, typedCoreKinds+len(reg))
 	res = append(res,
 		apiResource{namespacesSegment, singularNamespace, kindNamespace, false, namespaceVerbs(), []string{"ns"}},
 		apiResource{"configmaps", "configmap", "ConfigMap", true, rwVerbs(), []string{"cm"}},
 		apiResource{"pods", "pod", "Pod", true, rwVerbs(), []string{"po"}},
+		apiResource{resourcePodsEviction, "", "Eviction", true, []string{verbCreate}, nil},
 		apiResource{"secrets", "secret", "Secret", true, rwVerbs(), nil},
 		apiResource{"serviceaccounts", "serviceaccount", "ServiceAccount", true, rwVerbs(), []string{"sa"}},
 		apiResource{"services", "service", "Service", true, rwVerbs(), []string{"svc"}},

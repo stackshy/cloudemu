@@ -39,6 +39,8 @@ func validateResponsePolicy(p *driver.GCPResponsePolicy) error {
 }
 
 // CreateResponsePolicy creates a response policy.
+//
+//nolint:dupl // policies and response policies are parallel resource kinds with the same shape
 func (m *Mock) CreateResponsePolicy(_ context.Context, project string, p *driver.GCPResponsePolicy) (*driver.GCPResponsePolicy, error) {
 	if err := validateResponsePolicy(p); err != nil {
 		return nil, err
@@ -46,12 +48,29 @@ func (m *Mock) CreateResponsePolicy(_ context.Context, project string, p *driver
 
 	stored := cloneResponsePolicy(p)
 	stored.ID = numericID(idgen.GenerateID("rpolicy-"))
+	spec := boundResource{key: scopedKey(project, p.Name), entity: "entity.responsePolicy", name: p.Name, networks: p.Networks}
 
-	if !m.responsePolicies.SetIfAbsent(scopedKey(project, p.Name), *stored) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "The resource 'entity.responsePolicy' named '%s' already exists", p.Name)
+	if err := insertBound(&m.extMu, m.responsePolicies, stored, spec, m.checkResponsePolicyNetworks); err != nil {
+		return nil, err
 	}
 
 	return cloneResponsePolicy(stored), nil
+}
+
+// checkResponsePolicyNetworks enforces that a VPC network has at most one
+// response policy. The caller holds extMu.
+func (m *Mock) checkResponsePolicyNetworks(self string, networks []string) error {
+	for k, p := range m.responsePolicies.All() {
+		if k == self {
+			continue
+		}
+
+		if n, ok := sharedNetwork(p.Networks, networks); ok {
+			return cerrors.Newf(cerrors.InvalidArgument, "Network '%s' is already bound to response policy '%s'.", n, p.Name)
+		}
+	}
+
+	return nil
 }
 
 // GetResponsePolicy returns the named response policy.
@@ -88,6 +107,10 @@ func (m *Mock) UpdateResponsePolicy(_ context.Context, project string, p *driver
 	cur, ok := m.responsePolicies.Get(key)
 	if !ok {
 		return nil, responsePolicyNotFound(p.Name)
+	}
+
+	if err := m.checkResponsePolicyNetworks(key, p.Networks); err != nil {
+		return nil, err
 	}
 
 	stored := cloneResponsePolicy(p)

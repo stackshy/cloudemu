@@ -249,6 +249,10 @@ func (s *ClusterState) updateSecret(w http.ResponseWriter, r *http.Request, name
 		in.Type = cur.Type
 	}
 
+	if rejectNewFinalizers(w, "", "Secret", cur, &in) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
 
@@ -304,6 +308,10 @@ func (s *ClusterState) patchSecret(w http.ResponseWriter, r *http.Request, names
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 
+	if rejectNewFinalizers(w, "", "Secret", cur, patched) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
 
@@ -350,6 +358,8 @@ func (s *ClusterState) deleteSecret(w http.ResponseWriter, r *http.Request, name
 
 	// Finalizer-gated deletion: a Secret with finalizers goes Terminating and is
 	// removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "Secret", sec)
+
 	if s.markForDeletion(&sec.ObjectMeta) {
 		sec.ResourceVersion = s.nextClusterRVLocked()
 		s.wSecrets.publish(EventModified, namespace, *sec.DeepCopy())

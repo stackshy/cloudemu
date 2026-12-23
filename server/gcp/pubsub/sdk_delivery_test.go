@@ -51,11 +51,11 @@ func pull(t *testing.T, svc *pubsubv1.Service, sub string, maxMsgs int64) *pubsu
 func TestSDKPubSubFanOut(t *testing.T) {
 	svc := newSDKService(t)
 
-	mustTopic(t, svc, "projects/demo/topics/fo")
-	mustSub(t, svc, "projects/demo/subscriptions/foa", &pubsubv1.Subscription{Topic: "projects/demo/topics/fo"})
-	mustSub(t, svc, "projects/demo/subscriptions/fob", &pubsubv1.Subscription{Topic: "projects/demo/topics/fo"})
+	mustTopic(t, svc, "projects/demo/topics/fo-id")
+	mustSub(t, svc, "projects/demo/subscriptions/foa", &pubsubv1.Subscription{Topic: "projects/demo/topics/fo-id"})
+	mustSub(t, svc, "projects/demo/subscriptions/fob", &pubsubv1.Subscription{Topic: "projects/demo/topics/fo-id"})
 
-	publish(t, svc, "projects/demo/topics/fo",
+	publish(t, svc, "projects/demo/topics/fo-id",
 		&pubsubv1.PubsubMessage{Data: base64.StdEncoding.EncodeToString([]byte("m1"))})
 
 	a := pull(t, svc, "projects/demo/subscriptions/foa", 10)
@@ -153,12 +153,12 @@ func TestSDKPubSubExtendedSubscriptionFields(t *testing.T) {
 func TestSDKPubSubDuplicateSubscription409(t *testing.T) {
 	svc := newSDKService(t)
 
-	mustTopic(t, svc, "projects/demo/topics/ds")
-	mustSub(t, svc, "projects/demo/subscriptions/ds",
-		&pubsubv1.Subscription{Topic: "projects/demo/topics/ds", AckDeadlineSeconds: 20})
+	mustTopic(t, svc, "projects/demo/topics/ds-id")
+	mustSub(t, svc, "projects/demo/subscriptions/ds-id",
+		&pubsubv1.Subscription{Topic: "projects/demo/topics/ds-id", AckDeadlineSeconds: 20})
 
-	_, err := svc.Projects.Subscriptions.Create("projects/demo/subscriptions/ds",
-		&pubsubv1.Subscription{Topic: "projects/demo/topics/ds", AckDeadlineSeconds: 99}).
+	_, err := svc.Projects.Subscriptions.Create("projects/demo/subscriptions/ds-id",
+		&pubsubv1.Subscription{Topic: "projects/demo/topics/ds-id", AckDeadlineSeconds: 99}).
 		Context(context.Background()).Do()
 	if err == nil {
 		t.Fatal("duplicate Subscription.Create returned nil error, want 409 ALREADY_EXISTS")

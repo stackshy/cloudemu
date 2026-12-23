@@ -298,11 +298,15 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 	// deletionTimestamp is server-owned, so preserve it across a PUT.
-	in.DeletionTimestamp = cur.DeletionTimestamp
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
 	in.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
 		ownedLeaves(objectMap(&in)), apiVersionV1, s.now())
+
+	if rejectNewFinalizers(w, "", "Pod", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -316,6 +320,7 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *in.DeepCopy())
+		s.syncPodOwnerLocked(&in)
 		writeJSON(w, http.StatusOK, &in)
 
 		return
@@ -412,7 +417,7 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating Pod, so carry it (and uid/creation) forward,
 	// mirroring updatePod.
-	patched.DeletionTimestamp = cur.DeletionTimestamp
+	patched.DeletionTimestamp, patched.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
 	// A non-apply patch takes/shares ownership: record an Update entry covering
@@ -421,6 +426,10 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	if !isApply {
 		patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
 			changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
+	}
+
+	if rejectNewFinalizers(w, "", "Pod", cur, patched) {
+		return
 	}
 
 	if isDryRun(r) {
@@ -436,6 +445,7 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *patched.DeepCopy())
+		s.syncPodOwnerLocked(patched)
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -471,7 +481,7 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	s.deletePodLocked(pod)
+	s.deletePodRequestLocked(r, pod)
 	writeJSON(w, http.StatusOK, pod.DeepCopy())
 }
 
