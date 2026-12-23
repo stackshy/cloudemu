@@ -158,7 +158,7 @@ func outputFields(res *ebdriver.EventarcResource) map[string]string {
 
 // resourceJSON renders a resource under its Eventarc v1 field names.
 func resourceJSON(res *ebdriver.EventarcResource) map[string]any {
-	out := make(map[string]any, len(res.Spec)+1)
+	out := make(map[string]any, len(res.Spec))
 	for k, v := range res.Spec {
 		out[k] = v
 	}
