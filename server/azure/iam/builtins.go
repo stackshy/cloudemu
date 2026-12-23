@@ -1,6 +1,9 @@
 package iam
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 const (
 	// builtInCreatedOn is a fixed timestamp for built-in roles. Real Azure
@@ -143,7 +146,7 @@ func builtInRoleCatalog() []builtInRole {
 // their fixed GUID. It is a constructor (not a package global) so it satisfies
 // the no-globals lint rule and so each Handler owns an independent copy.
 func builtInRoleDefinitions() map[string]roleDefinitionProperties {
-	catalog := builtInRoleCatalog()
+	catalog := slices.Concat(builtInRoleCatalog(), extraBuiltInRoles(), extraPlatformBuiltInRoles())
 	out := make(map[string]roleDefinitionProperties, len(catalog))
 
 	for i := range catalog {
