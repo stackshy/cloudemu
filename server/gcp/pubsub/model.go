@@ -33,9 +33,17 @@ const (
 	// after the topic it was attached to is deleted.
 	deletedTopicName = "_deleted-topic_"
 
-	maskLabels           = "labels"
-	maskMessageRetention = "messageRetentionDuration"
-	maskSchemaSettings   = "schemaSettings"
+	maskName              = "name"
+	maskTopic             = "topic"
+	maskFilter            = "filter"
+	maskState             = "state"
+	maskTags              = "tags"
+	maskLabels            = "labels"
+	maskMessageTransforms = "messageTransforms"
+	maskMessageRetention  = "messageRetentionDuration"
+	maskSchemaSettings    = "schemaSettings"
+	maskKmsKeyName        = "kmsKeyName"
+	maskStoragePolicy     = "messageStoragePolicy"
 )
 
 // storedMessage is one message in a topic's append-only log. Every subscription

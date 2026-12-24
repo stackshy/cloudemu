@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -163,5 +164,91 @@ func TestPubSubSubscriptionPatchEmptyMask(t *testing.T) {
 	b, _ := io.ReadAll(resp.Body)
 	if !strings.Contains(string(b), "updateMask") {
 		t.Errorf("empty-mask 400 body = %s, want mention of updateMask", b)
+	}
+}
+
+// TestPubSubPatchSnakeCaseMask guards that updateMask paths may use the proto
+// field names, and that the fields they name are validated and updated.
+func TestPubSubPatchSnakeCaseMask(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20})
+
+	sub, err := svc.Projects.Subscriptions.Patch(retSub, &pubsubv1.UpdateSubscriptionRequest{
+		Subscription: &pubsubv1.Subscription{AckDeadlineSeconds: 50, RetainAckedMessages: true},
+		UpdateMask:   "ack_deadline_seconds, retain_acked_messages",
+	}).Do()
+	if err != nil || sub.AckDeadlineSeconds != 50 || !sub.RetainAckedMessages {
+		t.Fatalf("patch subscription = %+v, %v; want ackDeadlineSeconds 50 and retainAckedMessages", sub, err)
+	}
+
+	topic, err := svc.Projects.Topics.Patch(retTopic, &pubsubv1.UpdateTopicRequest{
+		Topic: &pubsubv1.Topic{MessageRetentionDuration: "7200s"}, UpdateMask: "message_retention_duration",
+	}).Do()
+	if err != nil || topic.MessageRetentionDuration != "7200s" {
+		t.Fatalf("patch topic = %+v, %v; want messageRetentionDuration 7200s", topic, err)
+	}
+
+	_, err = svc.Projects.Subscriptions.Patch(retSub, &pubsubv1.UpdateSubscriptionRequest{
+		Subscription: &pubsubv1.Subscription{AckDeadlineSeconds: 5}, UpdateMask: "ack_deadline_seconds",
+	}).Do()
+	requireStatus(t, err, http.StatusBadRequest, "ack_deadline_seconds out of range")
+
+	_, err = svc.Projects.Topics.Patch(retTopic, &pubsubv1.UpdateTopicRequest{
+		Topic: &pubsubv1.Topic{MessageRetentionDuration: "1s"}, UpdateMask: "message_retention_duration",
+	}).Do()
+	requireStatus(t, err, http.StatusBadRequest, "message_retention_duration out of range")
+}
+
+// TestPubSubPatchUnknownMaskPath guards that a mask path that is not a field of
+// the resource is rejected by name, while every field the SDK knows is accepted.
+func TestPubSubPatchUnknownMaskPath(t *testing.T) {
+	svc := newSDKService(t)
+	mustTopic(t, svc, retTopic)
+	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic, AckDeadlineSeconds: 20})
+
+	patchTopic := func(mask string) error {
+		_, err := svc.Projects.Topics.Patch(retTopic,
+			&pubsubv1.UpdateTopicRequest{Topic: &pubsubv1.Topic{}, UpdateMask: mask}).Do()
+
+		return err
+	}
+	patchSub := func(mask string) error {
+		_, err := svc.Projects.Subscriptions.Patch(retSub, &pubsubv1.UpdateSubscriptionRequest{
+			Subscription: &pubsubv1.Subscription{AckDeadlineSeconds: 30}, UpdateMask: mask,
+		}).Do()
+
+		return err
+	}
+
+	for name, patch := range map[string]func(string) error{"topic": patchTopic, "subscription": patchSub} {
+		for _, path := range []string{"no_such_field", "noSuchField.child", "*"} {
+			err := patch("labels," + path)
+			requireStatus(t, err, http.StatusBadRequest, name+" mask "+path)
+
+			if !strings.Contains(err.Error(), "'"+path+"'") {
+				t.Errorf("%s mask %s: error %v does not name the path", name, path, err)
+			}
+		}
+	}
+
+	assertKnownFields(t, reflect.TypeOf(pubsubv1.Topic{}), patchTopic)
+	assertKnownFields(t, reflect.TypeOf(pubsubv1.Subscription{}), patchSub)
+}
+
+// assertKnownFields patches every field of an SDK resource type and fails when
+// one is reported as unknown.
+func assertKnownFields(t *testing.T, typ reflect.Type, patch func(mask string) error) {
+	t.Helper()
+
+	for i := range typ.NumField() {
+		field, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if field == "" || field == "-" {
+			continue
+		}
+
+		if err := patch(field); err != nil && strings.Contains(err.Error(), "not a known") {
+			t.Errorf("%s field %s: %v", typ.Name(), field, err)
+		}
 	}
 }

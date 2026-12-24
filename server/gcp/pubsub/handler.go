@@ -251,9 +251,9 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 		return
 	}
 
-	masks := maskFromRequest(r, req.UpdateMask)
-	if len(masks) == 0 {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "updateMask must be specified and non-empty")
+	masks, err := maskFromRequest(r, req.UpdateMask, "Topic", isTopicField)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -277,7 +277,7 @@ func (h *Handler) patchTopic(w http.ResponseWriter, r *http.Request, project, na
 }
 
 // applyTopicMask merges the fields named by masks from src into the stored topic
-// state. Unmodeled mask paths are ignored (mirrors real topics.patch tolerance).
+// state. Topic fields the emulator does not model are ignored.
 func applyTopicMask(ts *topicState, src *topic, masks []string) {
 	for _, m := range masks {
 		switch m {
@@ -287,9 +287,9 @@ func applyTopicMask(ts *topicState, src *topic, masks []string) {
 			ts.msgRetentionDuration = src.MessageRetentionDuration
 		case maskSchemaSettings:
 			ts.schemaSettings = src.SchemaSettings
-		case "kmsKeyName":
+		case maskKmsKeyName:
 			ts.kmsKeyName = src.KmsKeyName
-		case "messageStoragePolicy":
+		case maskStoragePolicy:
 			ts.messageStoragePolicy = src.MessageStoragePolicy
 		}
 	}
@@ -510,28 +510,62 @@ func (h *Handler) topicView(project, name string, fallbackTags map[string]string
 
 // maskFromRequest resolves the patch field mask, preferring the JSON body
 // updateMask (Go SDK path) and falling back to the ?updateMask= query parameter
-// that terraform and gcloud send. GCP field masks are comma-separated.
-func maskFromRequest(r *http.Request, bodyMask string) []string {
+// that terraform and gcloud send. GCP field masks are comma-separated. The paths
+// are returned in lowerCamelCase, whichever spelling the client used. An empty
+// mask, or a path that isField does not know as a field of the resource, is
+// INVALID_ARGUMENT.
+func maskFromRequest(r *http.Request, bodyMask, resource string, isField func(name string) bool) ([]string, error) {
 	mask := bodyMask
 	if mask == "" {
 		mask = r.URL.Query().Get("updateMask")
 	}
 
-	return parseMask(mask)
+	var out []string
+
+	for _, raw := range strings.Split(mask, ",") {
+		raw = strings.TrimSpace(raw)
+		if raw == "" {
+			continue
+		}
+
+		path := camelCase(raw)
+		if field, _, _ := strings.Cut(path, "."); !isField(field) {
+			return nil, invalidArg("Invalid update_mask provided in the Update%sRequest: '%s' is not a known %s field.",
+				resource, raw, resource)
+		}
+
+		out = append(out, path)
+	}
+
+	if len(out) == 0 {
+		return nil, invalidArg("updateMask must be specified and non-empty")
+	}
+
+	return out, nil
 }
 
-// parseMask splits a comma-separated updateMask into trimmed, non-empty paths.
-func parseMask(mask string) []string {
-	parts := strings.Split(mask, ",")
-	out := make([]string, 0, len(parts))
-
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
+// camelCase converts a snake_case field path to lowerCamelCase.
+func camelCase(path string) string {
+	parts := strings.Split(path, "_")
+	for i := 1; i < len(parts); i++ {
+		if parts[i] != "" {
+			parts[i] = strings.ToUpper(parts[i][:1]) + parts[i][1:]
 		}
 	}
 
-	return out
+	return strings.Join(parts, "")
+}
+
+// isTopicField reports whether name is a field of the Topic resource, modeled
+// here or not.
+func isTopicField(name string) bool {
+	switch name {
+	case maskName, maskLabels, maskMessageRetention, maskSchemaSettings, maskKmsKeyName, maskStoragePolicy,
+		maskState, maskTags, maskMessageTransforms, "satisfiesPzs", "ingestionDataSourceSettings":
+		return true
+	}
+
+	return false
 }
 
 func copyLabels(src map[string]string) map[string]string {
