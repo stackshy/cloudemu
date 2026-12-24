@@ -42,6 +42,7 @@ type logGroup struct {
 // Mock is an in-memory mock implementation of Azure Log Analytics.
 type Mock struct {
 	groups     *memstore.Store[*logGroup]
+	arm        *ARMState
 	opts       *config.Options
 	monitoring mondriver.Monitoring
 }
@@ -87,6 +88,7 @@ func metricUnit(name string) string {
 func New(opts *config.Options) *Mock {
 	return &Mock{
 		groups: memstore.New[*logGroup](),
+		arm:    NewARMState(),
 		opts:   opts,
 	}
 }

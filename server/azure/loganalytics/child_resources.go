@@ -2,96 +2,10 @@ package loganalytics
 
 import (
 	"net/http"
-	"sort"
-	"sync"
 
+	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
-
-// childResource is a stored workspace child (savedSearch / table / dataExport).
-// The properties are echoed verbatim; only the ARM envelope (id/name/type/etag)
-// is synthesized, so a client's CreateOrUpdate round-trips through Get/List.
-type childResource struct {
-	Name       string
-	Etag       string
-	Properties map[string]any
-}
-
-// childStore holds workspace child resources keyed by workspace, kind and name.
-type childStore struct {
-	mu sync.RWMutex
-	m  map[string]map[string]map[string]*childResource // workspace -> kind -> name
-}
-
-func newChildStore() *childStore {
-	return &childStore{m: make(map[string]map[string]map[string]*childResource)}
-}
-
-func (s *childStore) set(workspace, kind string, res *childResource) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	byKind := s.m[workspace]
-	if byKind == nil {
-		byKind = make(map[string]map[string]*childResource)
-		s.m[workspace] = byKind
-	}
-
-	byName := byKind[kind]
-	if byName == nil {
-		byName = make(map[string]*childResource)
-		byKind[kind] = byName
-	}
-
-	byName[res.Name] = res
-}
-
-func (s *childStore) get(workspace, kind, name string) (*childResource, bool) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	res, ok := s.m[workspace][kind][name]
-
-	return res, ok
-}
-
-func (s *childStore) delete(workspace, kind, name string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	byName := s.m[workspace][kind]
-	if _, ok := byName[name]; !ok {
-		return false
-	}
-
-	delete(byName, name)
-
-	return true
-}
-
-// list returns the children of a workspace/kind sorted by name for a stable
-// paging order.
-func (s *childStore) list(workspace, kind string) []*childResource {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	byName := s.m[workspace][kind]
-	out := make([]*childResource, 0, len(byName))
-
-	for _, res := range byName {
-		out = append(out, res)
-	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-
-	return out
-}
-
-func (s *childStore) deleteWorkspace(workspace string) {
-	s.mu.Lock()
-	delete(s.m, workspace)
-	s.mu.Unlock()
-}
 
 // childRequest is the inbound CreateOrUpdate body for a workspace child.
 type childRequest struct {
@@ -150,17 +64,20 @@ func (h *Handler) putChild(w http.ResponseWriter, r *http.Request, rp *azurearm.
 		return
 	}
 
-	res := &childResource{Name: rp.SubResourceName, Etag: req.Etag, Properties: req.Properties}
+	res := &laprov.ChildResource{
+		Workspace: workspaceKey(rp), Kind: rp.SubResource, Name: rp.SubResourceName,
+		Etag: req.Etag, Properties: req.Properties,
+	}
 	if rp.SubResource == subTables {
 		res.Properties = withProvisioningState(res.Properties)
 	}
 
-	h.children.set(workspaceKey(rp), rp.SubResource, res)
+	h.arm.SetChild(res)
 	azurearm.WriteJSON(w, http.StatusOK, h.childToJSON(rp, res))
 }
 
 func (h *Handler) getChild(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	res, ok := h.children.get(workspaceKey(rp), rp.SubResource, rp.SubResourceName)
+	res, ok := h.arm.Child(workspaceKey(rp), rp.SubResource, rp.SubResourceName)
 	if !ok {
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", rp.SubResource+" "+rp.SubResourceName+" not found")
 		return
@@ -176,7 +93,7 @@ func (h *Handler) getChild(w http.ResponseWriter, rp *azurearm.ResourcePath) {
 //   - savedSearches: only 200 is documented; a miss falls through to a 404
 //     ErrorResponse ("Other Status Codes")
 func (h *Handler) deleteChild(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	if h.children.delete(workspaceKey(rp), rp.SubResource, rp.SubResourceName) {
+	if h.arm.DeleteChild(workspaceKey(rp), rp.SubResource, rp.SubResourceName) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
@@ -190,7 +107,7 @@ func (h *Handler) deleteChild(w http.ResponseWriter, rp *azurearm.ResourcePath) 
 }
 
 func (h *Handler) listChildren(w http.ResponseWriter, rp *azurearm.ResourcePath) {
-	items := h.children.list(workspaceKey(rp), rp.SubResource)
+	items := h.arm.Children(workspaceKey(rp), rp.SubResource)
 	out := childListResult{Value: make([]childJSON, 0, len(items))}
 
 	for _, res := range items {
@@ -203,7 +120,7 @@ func (h *Handler) listChildren(w http.ResponseWriter, rp *azurearm.ResourcePath)
 // childToJSON renders a stored child as its ARM envelope. The id nests the child
 // under the workspace ARM id; the type is the parent/child dotted form real ARM
 // returns.
-func (*Handler) childToJSON(rp *azurearm.ResourcePath, res *childResource) childJSON {
+func (*Handler) childToJSON(rp *azurearm.ResourcePath, res *laprov.ChildResource) childJSON {
 	wsID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeWorkspaces, rp.ResourceName)
 
 	return childJSON{

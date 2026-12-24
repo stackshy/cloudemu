@@ -219,3 +219,38 @@ func TestSDKLogAnalyticsErrors(t *testing.T) {
 		t.Fatalf("Get(missing): got %v, want 404", err)
 	}
 }
+
+func TestSDKLogAnalyticsRetentionBounds(t *testing.T) {
+	client, _ := newWorkspacesClient(t)
+	ctx := context.Background()
+
+	ws := func(days int32) armoperationalinsights.Workspace {
+		return armoperationalinsights.Workspace{
+			Location:   to.Ptr("eastus"),
+			Properties: &armoperationalinsights.WorkspaceProperties{RetentionInDays: to.Ptr(days)},
+		}
+	}
+
+	for _, days := range []int32{5, 29, 731} {
+		_, err := client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(days), nil)
+
+		var respErr *azcore.ResponseError
+		if !errors.As(err, &respErr) || respErr.StatusCode != 400 || respErr.ErrorCode != "InvalidParameter" {
+			t.Fatalf("create with retention %d: got %v, want 400 InvalidParameter", days, err)
+		}
+	}
+
+	poller, err := client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(30), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := poller.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = client.BeginCreateOrUpdate(ctx, testRG, "retws", ws(1000), nil)
+	if err == nil {
+		t.Fatal("update to retention 1000 accepted")
+	}
+}

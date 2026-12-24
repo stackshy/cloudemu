@@ -21,6 +21,10 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // intentionally not serialized.
 type logAnalyticsSnapshot struct {
 	Groups map[string]*logGroupSnapshot `json:"groups,omitempty"`
+	// WorkspaceMeta and Children are the ARM-only workspace attributes and the
+	// savedSearches/tables/dataExports children.
+	WorkspaceMeta json.RawMessage `json:"workspaceMeta,omitempty"`
+	Children      json.RawMessage `json:"children,omitempty"`
 }
 
 // logGroupSnapshot is the exported form of logGroup.
@@ -49,6 +53,16 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		}
 
 		snap.Groups[name] = gs
+	}
+
+	var err error
+
+	if snap.WorkspaceMeta, err = m.arm.meta.Snapshot(); err != nil {
+		return nil, fmt.Errorf("loganalytics: snapshot workspace metadata: %w", err)
+	}
+
+	if snap.Children, err = m.arm.children.Snapshot(); err != nil {
+		return nil, fmt.Errorf("loganalytics: snapshot workspace children: %w", err)
 	}
 
 	return json.Marshal(snap)
@@ -99,6 +113,22 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		// The key is rebuilt from the record's own scope, which also migrates
 		// snapshots taken when workspaces were keyed by name alone.
 		m.groups.Set(m.groupKey(g.info.Scope, g.info.Name), g)
+	}
+
+	return m.restoreARM(&snap)
+}
+
+func (m *Mock) restoreARM(snap *logAnalyticsSnapshot) error {
+	if len(snap.WorkspaceMeta) > 0 {
+		if err := m.arm.meta.LoadSnapshot(snap.WorkspaceMeta); err != nil {
+			return fmt.Errorf("loganalytics: restore workspace metadata: %w", err)
+		}
+	}
+
+	if len(snap.Children) > 0 {
+		if err := m.arm.children.LoadSnapshot(snap.Children); err != nil {
+			return fmt.Errorf("loganalytics: restore workspace children: %w", err)
+		}
 	}
 
 	return nil
