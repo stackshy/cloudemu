@@ -173,21 +173,18 @@ func serveSessionReceive(
 
 	msg := msgs[0]
 
-	lockToken := ""
 	status := http.StatusOK
 
 	if peekLock {
-		lockToken = msg.ReceiptHandle
 		status = http.StatusCreated
 
 		// Settle a peek-locked session message via the plain message-lock URL: the
 		// message lock is separate from the session lock, and a /sessions/{sid}
 		// infix would not route back to serveLockedMessage for completion.
-		w.Header().Set("Location",
-			"/"+sessionEntityBase(url)+"/"+segMessages+"/"+msg.MessageID+"/"+msg.ReceiptHandle)
+		w.Header().Set("Location", requestBaseURL(r)+"/"+sessionEntityBase(url)+"/"+segMessages+lockedMessagePath(&msg))
 	}
 
-	w.Header().Set("BrokerProperties", brokerPropertiesHeader(&msg, lockToken))
+	w.Header().Set("Brokerproperties", brokerPropertiesHeader(&msg, peekLock))
 	writeMessage(w, &msg, status)
 }
 

@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -74,10 +75,18 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, sp sbPath,
 		return
 	}
 
+	rec, existed := ns.Queues[name]
+
+	if err := cmp.Or(checkQueueTier(ns, &req.Properties), checkQueueLimits(&req.Properties, rec)); err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
+
+		return
+	}
+
 	now := time.Now().UTC()
 	lockSeconds := lockDurationSeconds(req.Properties.LockDuration)
 
-	rec, existed := ns.Queues[name]
 	if !existed {
 		dlqURL, err := h.provisionDLQ(r, sp.namespace+"/"+name)
 		if err != nil {
@@ -233,7 +242,6 @@ func effectiveMaxDeliveryCount(p *queueProperties) int {
 // Service Bus queue reports when the client omits them.
 func buildQueueProps(in *queueProperties, created, updated time.Time) queueProperties {
 	out := *in
-	out.Status = statusActive
 
 	if out.LockDuration == "" {
 		out.LockDuration = defaultLockDuration
@@ -283,10 +291,7 @@ func defaultBatchedOps() *bool {
 func (h *Handler) toQueueResource(sp sbPath, rec *queueRecord) queueResource {
 	props := rec.Props
 
-	if info, err := h.mq.GetQueueInfo(context.Background(), rec.DriverURL); err == nil && info != nil {
-		props.MessageCount = int64(info.ApproxMessageCount)
-		props.CountDetails = &countDetails{ActiveMessageCount: int64(info.ApproxMessageCount)}
-	}
+	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
 
 	return queueResource{
 		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +

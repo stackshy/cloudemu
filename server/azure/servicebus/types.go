@@ -21,6 +21,13 @@ type namespaceProperties struct {
 	MetricID           string     `json:"metricId,omitempty"`
 	CreatedAt          *time.Time `json:"createdAt,omitempty"`
 	UpdatedAt          *time.Time `json:"updatedAt,omitempty"`
+	MinimumTLSVersion  string     `json:"minimumTlsVersion,omitempty"`
+	// PublicNetworkAccess, DisableLocalAuth, ZoneRedundant and
+	// PremiumMessagingPartitions echo the stored namespace settings.
+	PublicNetworkAccess        string `json:"publicNetworkAccess,omitempty"`
+	DisableLocalAuth           bool   `json:"disableLocalAuth"`
+	ZoneRedundant              bool   `json:"zoneRedundant"`
+	PremiumMessagingPartitions int    `json:"premiumMessagingPartitions,omitempty"`
 }
 
 type sbSKU struct {
@@ -50,6 +57,7 @@ type queueProperties struct {
 	SizeInBytes                         int64         `json:"sizeInBytes"`
 	MaxSizeInMegabytes                  int32         `json:"maxSizeInMegabytes,omitempty"`
 	MaxDeliveryCount                    int32         `json:"maxDeliveryCount,omitempty"`
+	MaxMessageSizeInKilobytes           int64         `json:"maxMessageSizeInKilobytes,omitempty"`
 	LockDuration                        string        `json:"lockDuration,omitempty"`
 	DefaultMessageTimeToLive            string        `json:"defaultMessageTimeToLive,omitempty"`
 	AutoDeleteOnIdle                    string        `json:"autoDeleteOnIdle,omitempty"`
@@ -87,6 +95,7 @@ type topicProperties struct {
 	Status                              string        `json:"status,omitempty"`
 	CountDetails                        *countDetails `json:"countDetails,omitempty"`
 	SubscriptionCount                   int32         `json:"subscriptionCount"`
+	MaxMessageSizeInKilobytes           int64         `json:"maxMessageSizeInKilobytes,omitempty"`
 	SizeInBytes                         int64         `json:"sizeInBytes"`
 	MaxSizeInMegabytes                  int32         `json:"maxSizeInMegabytes,omitempty"`
 	DefaultMessageTimeToLive            string        `json:"defaultMessageTimeToLive,omitempty"`
@@ -207,15 +216,17 @@ type listResponse struct {
 // Request bodies decoded from PUT/POST payloads.
 
 type createNamespaceRequest struct {
-	Location string            `json:"location"`
-	Tags     map[string]string `json:"tags,omitempty"`
-	SKU      *sbSKU            `json:"sku,omitempty"`
+	Location   string             `json:"location"`
+	Tags       map[string]string  `json:"tags,omitempty"`
+	SKU        *sbSKU             `json:"sku,omitempty"`
+	Properties *namespaceSettings `json:"properties,omitempty"`
 }
 
 type updateNamespaceRequest struct {
-	Location string            `json:"location,omitempty"`
-	Tags     map[string]string `json:"tags,omitempty"`
-	SKU      *sbSKU            `json:"sku,omitempty"`
+	Location   string             `json:"location,omitempty"`
+	Tags       map[string]string  `json:"tags,omitempty"`
+	SKU        *sbSKU             `json:"sku,omitempty"`
+	Properties *namespaceSettings `json:"properties,omitempty"`
 }
 
 type createQueueRequest struct {

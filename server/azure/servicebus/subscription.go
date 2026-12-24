@@ -67,10 +67,18 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, sp 
 		return
 	}
 
+	rec, existed := t.Subs[name]
+
+	if err := checkSubscriptionLimits(&req.Properties, rec); err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
+
+		return
+	}
+
 	now := time.Now().UTC()
 	lockSeconds := lockDurationSeconds(req.Properties.LockDuration)
 
-	rec, existed := t.Subs[name]
 	if !existed {
 		// Duplicate detection is a topic-level property; the subscription backing
 		// store inherits it so a repeated MessageId published to the topic is
@@ -241,7 +249,6 @@ func (h *Handler) lookupSub(sp sbPath, topic, name string) (*subscriptionRecord,
 
 func buildSubProps(in *subscriptionProperties, created, updated time.Time) subscriptionProperties {
 	out := *in
-	out.Status = statusActive
 
 	if out.LockDuration == "" {
 		out.LockDuration = defaultLockDuration
@@ -279,17 +286,10 @@ func buildSubProps(in *subscriptionProperties, created, updated time.Time) subsc
 }
 
 // toSubResource renders a subscription's ARM shape, refreshing its live message
-// counts from the backing stores (mirroring toQueueResource): activeMessageCount
-// from the subscription store and deadLetterMessageCount from its paired
-// $DeadLetterQueue, with messageCount as their sum.
+// counts from the backing stores (mirroring toQueueResource).
 func (h *Handler) toSubResource(sp sbPath, topic string, rec *subscriptionRecord) subscriptionResource {
 	props := rec.Props
-
-	active := h.approxCount(rec.DriverURL)
-	dead := h.approxCount(rec.DLQURL)
-
-	props.MessageCount = active + dead
-	props.CountDetails = &countDetails{ActiveMessageCount: active, DeadLetterMessageCount: dead}
+	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
 
 	return subscriptionResource{
 		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
@@ -300,18 +300,39 @@ func (h *Handler) toSubResource(sp sbPath, topic string, rec *subscriptionRecord
 	}
 }
 
-// approxCount reports the approximate visible-message count of a backing store,
-// or 0 when the URL is empty or the store is unavailable.
-func (h *Handler) approxCount(url string) int64 {
+// entityCounts reads an entity's live message counts from its backing store
+// and its $DeadLetterQueue store. Active messages are the deliverable and the
+// locked ones; scheduled messages are those not yet enqueued; messageCount is
+// the total of active, dead-lettered and scheduled messages, as Service Bus
+// reports it.
+func (h *Handler) entityCounts(url, dlqURL string) (int64, *countDetails) {
+	cd := &countDetails{}
+
+	if a := h.storeAttributes(url); a != nil {
+		cd.ScheduledMessageCount = int64(a.ApproximateDelayedCount)
+		cd.ActiveMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount - a.ApproximateDelayedCount)
+	}
+
+	if a := h.storeAttributes(dlqURL); a != nil {
+		cd.DeadLetterMessageCount = int64(a.ApproximateMessageCount + a.ApproximateNotVisibleCount)
+	}
+
+	return cd.ActiveMessageCount + cd.DeadLetterMessageCount + cd.ScheduledMessageCount, cd
+}
+
+// storeAttributes returns a backing store's attributes, or nil when the URL is
+// empty or the store is unavailable.
+func (h *Handler) storeAttributes(url string) *mqdriver.QueueAttributes {
 	if url == "" {
-		return 0
+		return nil
 	}
 
-	if info, err := h.mq.GetQueueInfo(context.Background(), url); err == nil && info != nil {
-		return int64(info.ApproxMessageCount)
+	a, err := h.mq.GetQueueAttributes(context.Background(), url)
+	if err != nil {
+		return nil
 	}
 
-	return 0
+	return a
 }
 
 // boolToInt encodes a bool as 0/1 for the int-only SetQueueAttributes map.

@@ -78,6 +78,7 @@ type pathKind int
 const (
 	kindResource pathKind = iota
 	kindCheckName
+	kindOpStatus
 )
 
 // parseSBPath parses a Service Bus ARM path. ok is false for non-Service-Bus
@@ -98,6 +99,12 @@ func parseSBPath(urlPath string) (sbPath, pathKind, bool) {
 	rest := parts[providerIdx+namePairLen:]
 	if len(rest) > 0 && strings.EqualFold(rest[0], checkNamePath) {
 		return sp, kindCheckName, true
+	}
+
+	if isOpStatusPath(rest) {
+		sp.segs = rest
+
+		return sp, kindOpStatus, true
 	}
 
 	if len(rest) == 0 || !strings.EqualFold(rest[0], resourceType) {
@@ -166,7 +173,7 @@ func parseScope(parts []string, providerIdx int) sbPath {
 // no Queue Storage counterpart, so they are always Service Bus's to serve.
 func (h *Handler) Matches(r *http.Request) bool {
 	if isDataPlanePath(r.URL.Path) {
-		return h.claimsDataPlane(r.URL.Path)
+		return h.claimsDataPlane(r)
 	}
 
 	if isSessionPlanePath(r.URL.Path) {
@@ -196,7 +203,7 @@ func (h *Handler) claimsSessionPlane(p string) bool {
 // topic of that name.
 func (h *Handler) holdsEntity(namespace, entity, sub string) bool {
 	if sub != "" {
-		_, ok := h.resolveTopicSubURLs(namespace, entity)
+		_, _, ok := h.resolveTopicSubURLs(namespace, entity)
 
 		return ok
 	}
@@ -205,9 +212,25 @@ func (h *Handler) holdsEntity(namespace, entity, sub string) bool {
 		return true
 	}
 
-	_, isTopic := h.resolveTopicSubURLs(namespace, entity)
+	_, _, isTopic := h.resolveTopicSubURLs(namespace, entity)
 
 	return isTopic
+}
+
+// holdsNamespace reports whether a namespace of that name exists.
+func (h *Handler) holdsNamespace(name string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	return h.namespaces.Has(nsKey(name))
+}
+
+// isStorageRequest reports whether a request carries the version marker every
+// Azure Storage client sends (x-ms-version, or sv in a SAS query). Service Bus
+// has neither, so a storage account that shares a namespace's name keeps its
+// path-style queues.
+func isStorageRequest(r *http.Request) bool {
+	return r.Header.Get("X-Ms-Version") != "" || r.URL.Query().Has("sv")
 }
 
 // claimsDataPlane reports whether a data-plane URL addresses a Service Bus
@@ -215,10 +238,19 @@ func (h *Handler) holdsEntity(namespace, entity, sub string) bool {
 // A flat "/{entity}/messages" path (which Queue Storage's azqueue SDK shares)
 // is claimed only when the entity resolves to a known Service Bus queue or
 // topic; an unknown entity is declined so Queue Storage can serve it.
-func (h *Handler) claimsDataPlane(p string) bool {
-	tgt, parsed := parseDataPlanePath(p)
+//
+// A request to a {namespace}.servicebus.windows.net host, or one addressing an
+// entity under a namespace this handler holds (/{namespace}/{entity}/messages),
+// is Service Bus's even when the entity is missing, so it gets the Service Bus
+// 404 instead of falling through to the storage handlers.
+func (h *Handler) claimsDataPlane(r *http.Request) bool {
+	tgt, parsed := parseDataPlanePath(r.URL.Path)
 	if !parsed || tgt.entity == "" {
 		return false
+	}
+
+	if hostNamespace(r.Host) != "" || (tgt.namespace != "" && h.holdsNamespace(tgt.namespace) && !isStorageRequest(r)) {
+		return true
 	}
 
 	// A "/{topic}/subscriptions/{sub}/messages" request is Service Bus's to serve
@@ -250,6 +282,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case kind == kindCheckName:
 		h.checkNameAvailability(w, r)
+	case kind == kindOpStatus:
+		serveOpStatus(w, r, sp)
 	case sp.namespace == "":
 		h.listNamespaces(w, r, sp)
 	case len(sp.segs) == 0:
