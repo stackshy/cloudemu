@@ -243,9 +243,10 @@ func (h *Handler) putBucketTagging(w http.ResponseWriter, r *http.Request, bucke
 		return
 	}
 
-	tags := make(map[string]string, len(body.TagSet))
-	for _, t := range body.TagSet {
-		tags[t.Key] = t.Value
+	tags, err := tagSetMap(body.TagSet)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
 	if err := h.bucket.PutBucketTagging(r.Context(), bucket, tags); err != nil {
