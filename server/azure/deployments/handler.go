@@ -24,7 +24,8 @@
 // own endpoints, and resource-group, lock and authentication rules apply to
 // them exactly as they do to a direct call. Deployments run to completion
 // inside the PUT, so the first response already carries the terminal
-// provisioningState. Only Incremental mode is supported.
+// provisioningState. Incremental and, at resource-group scope, Complete mode
+// are supported.
 package deployments
 
 import (
@@ -56,6 +57,10 @@ type Handler struct {
 	tenant string
 	router http.Handler
 	now    func() time.Time
+	// register registers a provider namespace for a subscription; locked
+	// reports whether a lock forbids deleting a resource. Both are optional.
+	register func(sub, namespace string)
+	locked   func(resourceID string) bool
 
 	mu         sync.Mutex
 	whatIf     map[string]whatIfResult
@@ -75,6 +80,14 @@ func New(store *armdeployments.Mock, tenantID string) *Handler {
 // SetRouter installs the ARM router that deployed resources are created
 // through. Until it is set, a deployment of any resource fails.
 func (h *Handler) SetRouter(router http.Handler) { h.router = router }
+
+// SetRegistrar installs the provider registration a deployment performs for
+// the namespaces of the resources it deploys.
+func (h *Handler) SetRegistrar(fn func(sub, namespace string)) { h.register = fn }
+
+// SetLockCheck installs the check Complete mode uses to keep resources a
+// management lock protects from deletion.
+func (h *Handler) SetLockCheck(fn func(resourceID string) bool) { h.locked = fn }
 
 // PurgeResourceGroup removes a resource group's deployment history, so deleting
 // the group does not leave its deployments readable.

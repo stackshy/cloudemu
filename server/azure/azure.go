@@ -16,6 +16,8 @@ import (
 	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
+	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
+	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
@@ -206,6 +208,12 @@ type Drivers struct {
 	// tests, solutions) and diagnostic settings. Nil gives a private one.
 	Insights  *insightsprov.Mock
 	ScopeTags *tagsatscope.Mock
+	// PredefinedTags holds the subscription's predefined tag names and values
+	// (PUT/DELETE tagNames). Nil gives the handler a private store.
+	PredefinedTags *predefinedtags.Mock
+	// RPRegistration holds each subscription's resource-provider registration
+	// state. Nil gives the providers handler a private store.
+	RPRegistration *rpregistration.Mock
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
@@ -399,12 +407,13 @@ func New(d Drivers) http.Handler {
 
 	// Resource-provider registration (Microsoft.Resources "providers" surface):
 	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and
-	// the register / unregister actions CLIs and IaC tools call at startup. It
-	// has no driver: the emulator holds registration state in memory. Registered
+	// the register / unregister actions CLIs and IaC tools call at startup. The
+	// registration state persists in providers/azure/rpregistration. Registered
 	// early so its strict path match wins; its Matches never claims the deeper
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
-	srv.Register(providerssrv.New())
+	providersHandler := providerssrv.New(d.RPRegistration)
+	srv.Register(providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
 	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
@@ -502,6 +511,10 @@ func New(d Drivers) http.Handler {
 
 	if d.Network != nil {
 		vnetHandler = vnet.New(d.Network)
+
+		if vmHandler != nil {
+			vnetHandler.SetVMPowerResolver(vmHandler.PowerState)
+		}
 	}
 
 	if d.LB != nil {
@@ -553,6 +566,10 @@ func New(d Drivers) http.Handler {
 	// cascade. Registered further below.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
+
+		if vnetHandler != nil {
+			vnetHandler.SetPrivateDNS(d.PrivateDNS)
+		}
 
 		if vnetHandler != nil {
 			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
@@ -1124,7 +1141,11 @@ func New(d Drivers) http.Handler {
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
 		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
+		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
 		srv.Register(resourcesHandler)
+		// Unregister is refused while the subscription has resources of the
+		// namespace.
+		providersHandler.SetInventory(resourcesHandler.HasNamespace)
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.
@@ -1368,7 +1389,9 @@ func New(d Drivers) http.Handler {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newResourceGroupGate(rgHandler), newLockGate(locksHandler)))
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(config.RealClock{}),
+		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
+		newLockGate(locksHandler)))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API
@@ -1411,6 +1434,11 @@ func New(d Drivers) http.Handler {
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+	deploymentsHandler.SetRegistrar(providersHandler.Register)
+	deploymentsHandler.SetLockCheck(func(id string) bool {
+		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
+		return blocked
+	})
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.

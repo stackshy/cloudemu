@@ -104,7 +104,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// whole-gateway handler sees it, so a child GET is never misparsed as a
 	// whole-gateway request scoped to the gateway's own name.
 	if rp.SubResource != "" {
+		if r.Method == http.MethodPost && rp.SubResourceName == "" {
+			h.serveAction(w, r, &rp)
+			return
+		}
+
 		h.serveSubResource(w, r, &rp)
+
 		return
 	}
 

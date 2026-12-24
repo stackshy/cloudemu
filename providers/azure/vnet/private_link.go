@@ -25,8 +25,19 @@ func privateLinkKey(resourceGroup, name string) string {
 //
 //nolint:gocritic // hugeParam: pe mirrors the AzurePrivateLink driver signature.
 func (m *Mock) PutAzurePrivateEndpoint(_ context.Context, pe driver.AzurePrivateEndpoint) driver.AzurePrivateEndpoint {
+	m.peMu.Lock()
+	defer m.peMu.Unlock()
+
+	key := privateLinkKey(pe.ResourceGroup, pe.Name)
+
 	stored := clonePrivateEndpoint(pe)
-	m.azurePrivateEndpoints.Set(privateLinkKey(pe.ResourceGroup, pe.Name), stored)
+	stored.DNSZoneGroups = nil
+
+	if prev, ok := m.azurePrivateEndpoints.Get(key); ok {
+		stored.DNSZoneGroups = cloneDNSZoneGroups(prev.DNSZoneGroups)
+	}
+
+	m.azurePrivateEndpoints.Set(key, stored)
 
 	return clonePrivateEndpoint(stored)
 }
@@ -45,6 +56,11 @@ func (m *Mock) GetAzurePrivateEndpoint(
 
 // DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
 func (m *Mock) DeleteAzurePrivateEndpoint(_ context.Context, resourceGroup, name string) bool {
+	// Serialized with the endpoint's other writers so a concurrent DNS zone
+	// group put cannot write a deleted endpoint back.
+	m.peMu.Lock()
+	defer m.peMu.Unlock()
+
 	return m.azurePrivateEndpoints.Delete(privateLinkKey(resourceGroup, name))
 }
 
@@ -120,6 +136,7 @@ func clonePrivateEndpoint(pe driver.AzurePrivateEndpoint) driver.AzurePrivateEnd
 	out.Tags = maybeCopyTags(pe.Tags)
 	out.PrivateLinkServiceConnections = cloneConnections(pe.PrivateLinkServiceConnections)
 	out.ManualConnections = cloneConnections(pe.ManualConnections)
+	out.DNSZoneGroups = cloneDNSZoneGroups(pe.DNSZoneGroups)
 
 	return out
 }

@@ -97,6 +97,15 @@ type Mock struct {
 	// cross-cloud equivalent.
 	azurePrivateEndpoints    *memstore.Store[driver.AzurePrivateEndpoint]
 	azurePrivateLinkServices *memstore.Store[driver.AzurePrivateLinkService]
+	// azureNetResources holds the verbatim Azure network resources (network
+	// watchers, DDoS protection plans, virtual WANs, IP groups, service
+	// endpoint policies), keyed by (type, resourceGroup, name); netResMu makes
+	// a put's per-region network watcher check and its write atomic.
+	azureNetResources *memstore.Store[driver.AzureNetworkResource]
+	netResMu          sync.Mutex
+	// peMu serializes private endpoint writes so a DNS zone group put and an
+	// endpoint put never drop each other's change.
+	peMu sync.Mutex
 	// nicMu serializes network-interface create/update, whose private-IP
 	// allocation is a read-modify-write across the nics store (memstore is
 	// per-op safe but can't make that sequence atomic).
@@ -145,6 +154,7 @@ func New(opts *config.Options) *Mock {
 
 		azurePrivateEndpoints:    memstore.New[driver.AzurePrivateEndpoint](),
 		azurePrivateLinkServices: memstore.New[driver.AzurePrivateLinkService](),
+		azureNetResources:        memstore.New[driver.AzureNetworkResource](),
 
 		opts: opts,
 	}

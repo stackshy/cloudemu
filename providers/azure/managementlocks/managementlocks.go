@@ -41,8 +41,9 @@ func key(scope, name string) string {
 	return strings.ToLower(scope) + "\x00" + strings.ToLower(name)
 }
 
-// Put creates or replaces a lock, returning the stored value and whether it was
-// newly created (true) versus updated in place (false).
+// Put creates or replaces a lock as given, returning the stored value and
+// whether it was newly created (true) versus updated in place (false). It does
+// not validate; PutChecked does.
 func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -54,6 +55,24 @@ func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
 	m.store.Set(k, l)
 
 	return l, !existed
+}
+
+// PutChecked is Put with Azure's validation: the level must be CanNotDelete or
+// ReadOnly in any case and is stored in the enum's casing, and the name and
+// notes must be valid. An invalid lock is InvalidArgument and stores nothing.
+func (m *Mock) PutChecked(lockScope, name, level, notes string) (Lock, bool, error) {
+	canonical, err := CanonicalLevel(level)
+	if err != nil {
+		return Lock{}, false, err
+	}
+
+	if err := ValidateLock(name, notes); err != nil {
+		return Lock{}, false, err
+	}
+
+	l, created := m.Put(lockScope, name, canonical, notes)
+
+	return l, created, nil
 }
 
 // Get returns the lock at (scope, name), if present.

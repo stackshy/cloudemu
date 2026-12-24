@@ -65,22 +65,50 @@ type tagTally struct {
 }
 
 func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request, sub string) {
-	all, err := h.engine.ListAll(r.Context())
+	tally, err := h.tagTally(r, sub)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	tally := map[string]*tagTally{}
+	// Predefined names and values are listed even while nothing carries them.
+	for _, n := range h.predefinedTags().List(sub) {
+		t := tally.entry(n.Name)
+		for _, v := range n.Values {
+			t.values[v] += 0
+		}
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, tagsListResult{Value: renderTagDetails(sub, tally)})
+}
+
+// tagTallies counts tag names and values by lower-cased name.
+type tagTallies map[string]*tagTally
+
+// entry returns the tally of a name, creating an empty one.
+func (t tagTallies) entry(name string) *tagTally {
+	e := t[strings.ToLower(name)]
+	if e == nil {
+		e = &tagTally{name: name, values: map[string]int{}}
+		t[strings.ToLower(name)] = e
+	}
+
+	return e
+}
+
+// tagTally counts the tags in use in a subscription: on its resources and on
+// its resource groups.
+func (h *ResourcesHandler) tagTally(r *http.Request, sub string) (tagTallies, error) {
+	all, err := h.engine.ListAll(r.Context())
+	if err != nil {
+		return nil, err
+	}
+
+	tally := tagTallies{}
 
 	add := func(tags map[string]string) {
 		for k, v := range tags {
-			t := tally[strings.ToLower(k)]
-			if t == nil {
-				t = &tagTally{name: k, values: map[string]int{}}
-				tally[strings.ToLower(k)] = t
-			}
-
+			t := tally.entry(k)
 			t.total++
 			t.values[v]++
 		}
@@ -100,7 +128,7 @@ func (h *ResourcesHandler) serveTagNames(w http.ResponseWriter, r *http.Request,
 		}
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, tagsListResult{Value: renderTagDetails(sub, tally)})
+	return tally, nil
 }
 
 // countsIn reports whether a resource belongs to subscription sub for the tag
@@ -115,7 +143,7 @@ func (h *ResourcesHandler) countsIn(r *resourcediscovery.Resource, sub string) b
 
 // renderTagDetails turns the tally into TagDetails sorted by name, values sorted
 // within each name, so the listing is stable.
-func renderTagDetails(sub string, tally map[string]*tagTally) []tagDetails {
+func renderTagDetails(sub string, tally tagTallies) []tagDetails {
 	out := make([]tagDetails, 0, len(tally))
 
 	for _, t := range tally {
@@ -136,4 +164,26 @@ func renderTagDetails(sub string, tally map[string]*tagTally) []tagDetails {
 	sort.Slice(out, func(i, j int) bool { return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name) })
 
 	return out
+}
+
+// HasNamespace reports whether subscription sub has a resource of the provider
+// namespace. It uses the listings' ownership rule: a resource whose id names
+// another subscription does not count, while the estate's own resources (the
+// Azure provider keeps every resource under its one subscription id) count for
+// any caller subscription.
+func (h *ResourcesHandler) HasNamespace(r *http.Request, sub, namespace string) bool {
+	all, err := h.engine.ListAll(r.Context())
+	if err != nil {
+		return false
+	}
+
+	marker := "/providers/" + strings.ToLower(namespace) + "/"
+
+	for i := range all {
+		if h.countsIn(&all[i], sub) && strings.Contains(strings.ToLower(all[i].ARN), marker) {
+			return true
+		}
+	}
+
+	return false
 }

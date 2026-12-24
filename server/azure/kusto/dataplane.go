@@ -118,9 +118,11 @@ func serveQueryNotImplemented(w http.ResponseWriter) {
 }
 
 // clusterFromHost resolves the cluster namespace from the request Host. A Kusto
-// cluster host (<cluster>[.region].kusto.windows.net) yields its leftmost label
-// with any ingest- prefix stripped; any other host (bare httptest IP, cloudemu
-// serve port) falls back to the single default cluster.
+// cluster host (<cluster>[.region].kusto.windows.net) yields its labels before
+// the DNS suffix, with any ingest- prefix stripped, so the query and ingestion
+// hosts of one cluster share tables while same-named clusters in two regions
+// (names are unique per location) stay apart. Any other host (bare httptest
+// IP, cloudemu serve port) falls back to the single default cluster.
 func clusterFromHost(host string) string {
 	if host == "" {
 		return defaultCluster
@@ -135,13 +137,8 @@ func clusterFromHost(host string) string {
 		return defaultCluster
 	}
 
-	label := host[:len(host)-len(kustoDNSSuffix)]
-	if dot := strings.IndexByte(label, '.'); dot >= 0 {
-		label = label[:dot]
-	}
-
-	label = strings.TrimPrefix(label, ingestLabelPrefix)
-	if label == "" {
+	label := strings.TrimPrefix(host[:len(host)-len(kustoDNSSuffix)], ingestLabelPrefix)
+	if label == "" || strings.HasPrefix(label, ".") {
 		return defaultCluster
 	}
 
