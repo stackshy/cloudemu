@@ -605,7 +605,14 @@ func containerETag(name, createdAt string) string {
 }
 
 func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, container string) {
-	if h.checkContainerLease(w, r, container, true) {
+	if ls, ok := h.bucket.(storagedriver.AzureLeases); ok {
+		if err := ls.DeleteLeasedContainer(r.Context(), container, r.Header.Get("X-Ms-Lease-Id")); err != nil {
+			h.writeBlobErr(w, r, container, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusAccepted)
+
 		return
 	}
 
@@ -664,9 +671,7 @@ func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request,
 
 	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
 		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
-			for k, v := range meta {
-				w.Header().Set("x-ms-meta-"+k, v)
-			}
+			azurearm.WriteStorageMetadata(w, meta)
 		}
 
 		if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
@@ -1455,9 +1460,7 @@ func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, siz
 	setIfNonEmpty(w, "Content-Language", info.ContentLanguage)
 	setIfNonEmpty(w, "Content-Disposition", info.ContentDisposition)
 
-	for k, v := range info.Metadata {
-		w.Header().Set("x-ms-meta-"+k, v)
-	}
+	azurearm.WriteStorageMetadata(w, info.Metadata)
 }
 
 // setIfNonEmpty sets header key to v only when v is non-empty, so an unset
@@ -1622,21 +1625,10 @@ func (h *Handler) extractCopySource(r *http.Request, src string) (container, blo
 	return storagedriver.AzureContainerKey(account, container), blob
 }
 
-// extractMetadata collects the x-ms-meta-{name} request headers. Azure
-// metadata names are case-preserving, so the name keeps the case the header
-// arrived with (after Go's header canonicalisation) instead of being
-// lower-cased.
+// extractMetadata collects the x-ms-meta-{name} request headers, or nil when
+// there are none.
 func extractMetadata(h http.Header) map[string]string {
-	const prefix = "x-ms-meta-"
-
-	meta := make(map[string]string)
-
-	for k, vals := range h {
-		if len(k) > len(prefix) && strings.EqualFold(k[:len(prefix)], prefix) && len(vals) > 0 {
-			meta[k[len(prefix):]] = vals[0]
-		}
-	}
-
+	meta := azurearm.StorageMetadata(h)
 	if len(meta) == 0 {
 		return nil
 	}

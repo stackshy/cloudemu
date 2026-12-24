@@ -4,6 +4,7 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
@@ -180,5 +181,33 @@ func SetStorageRequestIDs(w http.ResponseWriter, r *http.Request) {
 
 	if id := r.Header.Get("X-Ms-Client-Request-Id"); id != "" {
 		w.Header().Set("X-Ms-Client-Request-Id", id)
+	}
+}
+
+// storageMetaPrefix is the header prefix of a user-defined metadata pair.
+const storageMetaPrefix = "x-ms-meta-"
+
+// StorageMetadata collects the x-ms-meta-{name} request headers. Go's server
+// canonicalises header names (x-ms-meta-createdBy arrives as
+// X-Ms-Meta-Createdby), so the original case is lost; names are stored
+// lower-case, which matches real Azure for the usual all-lowercase names.
+func StorageMetadata(h http.Header) map[string]string {
+	meta := make(map[string]string)
+
+	for k, vals := range h {
+		if len(k) > len(storageMetaPrefix) && strings.EqualFold(k[:len(storageMetaPrefix)], storageMetaPrefix) && len(vals) > 0 {
+			meta[strings.ToLower(k[len(storageMetaPrefix):])] = vals[0]
+		}
+	}
+
+	return meta
+}
+
+// WriteStorageMetadata writes metadata as x-ms-meta-{name} response headers.
+// The header map is assigned directly so the names are not canonicalised and
+// reach the client in the case they are stored in.
+func WriteStorageMetadata(w http.ResponseWriter, meta map[string]string) {
+	for k, v := range meta {
+		w.Header()[storageMetaPrefix+k] = []string{v}
 	}
 }

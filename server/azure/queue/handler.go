@@ -277,9 +277,7 @@ func getQueueMetadata(w http.ResponseWriter, r *http.Request, svc mqdriver.Azure
 
 	w.Header().Set("x-ms-approximate-messages-count", strconv.Itoa(meta.ApproximateMessageCount))
 
-	for k, v := range meta.Metadata {
-		w.Header().Set("x-ms-meta-"+k, v)
-	}
+	azurearm.WriteStorageMetadata(w, meta.Metadata)
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -785,19 +783,7 @@ func readMessageText(w http.ResponseWriter, r *http.Request) (*string, error) {
 
 // metadataFromHeaders collects x-ms-meta-{name} request headers into a map.
 func metadataFromHeaders(h http.Header) map[string]string {
-	const prefix = "X-Ms-Meta-"
-
-	out := make(map[string]string)
-
-	for k, vals := range h {
-		if len(vals) == 0 || !strings.HasPrefix(k, prefix) {
-			continue
-		}
-
-		out[strings.TrimPrefix(k, prefix)] = vals[0]
-	}
-
-	return out
+	return azurearm.StorageMetadata(h)
 }
 
 func writeXML(w http.ResponseWriter, status int, v any) {
