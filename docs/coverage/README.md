@@ -22,7 +22,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
-| `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 4 |
+| `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |

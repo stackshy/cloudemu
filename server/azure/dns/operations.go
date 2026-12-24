@@ -147,7 +147,8 @@ func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rp *azurearm
 		out = append(out, toZoneJSON(rp, &infos[i]))
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, zoneListResult{Value: out})
+	page, next := azurearm.Paginate(r, out, azurearm.DefaultPageSize)
+	azurearm.WriteJSON(w, http.StatusOK, zoneListResult{Value: page, NextLink: next})
 }
 
 // --- record sets ---
@@ -453,5 +454,6 @@ func (h *Handler) writeRecordSetList(w http.ResponseWriter, r *http.Request,
 		out = append(out, toRecordSetJSON(rp, rp.ResourceName, &records[i]))
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, recordSetListResult{Value: out})
+	page, next := azurearm.Paginate(r, out, azurearm.DefaultPageSize)
+	azurearm.WriteJSON(w, http.StatusOK, recordSetListResult{Value: page, NextLink: next})
 }

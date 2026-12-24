@@ -1,6 +1,9 @@
 package vnet
 
 import (
+	"net/http"
+	"strings"
+
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
@@ -151,4 +154,50 @@ func (h *Handler) azureMeta() (netdriver.AzureNetworkMetadata, bool) {
 // weak-validator form (W/"...") the real ARM API emits for VNets/NSGs/subnets.
 func etagOf(id string) string {
 	return azurearm.WeakETag(id)
+}
+
+// subResDefaultSecurityRules is the read-only DefaultSecurityRulesClient
+// collection of an NSG; defaultRuleMaxDepth is its deepest route,
+// {nsg}/defaultSecurityRules/{name}.
+const (
+	subResDefaultSecurityRules = "defaultSecurityRules"
+	defaultRuleMaxDepth        = 3
+)
+
+// serveDefaultSecurityRules answers DefaultSecurityRulesClient List and Get:
+// the six built-in rules every NSG carries. They cannot be written.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) serveDefaultSecurityRules(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	if azurearm.TooDeep(w, r, &rp, defaultRuleMaxDepth) {
+		return
+	}
+
+	if r.Method != http.MethodGet {
+		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+		return
+	}
+
+	if _, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
+	nsgID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNSG, rp.ResourceName)
+	rules := defaultSecurityRules(nsgID)
+
+	if rp.SubResourceName == "" {
+		azurearm.WriteJSON(w, http.StatusOK, securityRuleListResponse{Value: rules})
+		return
+	}
+
+	for i := range rules {
+		if strings.EqualFold(rules[i].Name, rp.SubResourceName) {
+			azurearm.WriteJSON(w, http.StatusOK, rules[i])
+			return
+		}
+	}
+
+	azurearm.WriteError(w, http.StatusNotFound, "NotFound",
+		"Default security rule "+rp.SubResourceName+" not found in network security group "+rp.ResourceName+".")
 }

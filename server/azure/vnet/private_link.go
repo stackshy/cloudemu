@@ -3,6 +3,7 @@ package vnet
 import (
 	"context"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -182,7 +183,12 @@ func (h *Handler) routePrivateEndpoint(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "privateDnsZoneGroups") {
+	if strings.EqualFold(rp.SubResource, subResDNSZoneGroups) {
+		h.routeDNSZoneGroup(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -289,9 +295,10 @@ func (*Handler) getPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp az
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (*Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+func (h *Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateLink,
 ) {
+	h.removeEndpointRecords(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	svc.DeleteAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	writeAcceptedAsync(w, r, rp.Subscription, "pe-delete-"+rp.ResourceName, nil)
 }
@@ -619,6 +626,7 @@ func (h *Handler) purgePrivateLink(ctx context.Context, resourceGroup string) {
 
 	pes := svc.ListAzurePrivateEndpoints(ctx, resourceGroup)
 	for i := range pes {
+		h.removeEndpointRecords(ctx, pes[i].ResourceGroup, pes[i].Name)
 		svc.DeleteAzurePrivateEndpoint(ctx, pes[i].ResourceGroup, pes[i].Name)
 	}
 

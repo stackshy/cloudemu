@@ -241,7 +241,7 @@ func (h *Handler) listNATGateways(w http.ResponseWriter, r *http.Request, rp azu
 		return
 	}
 
-	out := natGatewayListResponse{}
+	out := natGatewayListResponse{Value: []natGatewayResponse{}}
 
 	for i := range infos {
 		if rp.ResourceGroup != "" && !strings.EqualFold(tagOr(infos[i].Tags, armNATGatewayRGTag, ""), rp.ResourceGroup) {

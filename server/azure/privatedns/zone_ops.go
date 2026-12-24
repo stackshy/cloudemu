@@ -100,6 +100,7 @@ func (h *Handler) listZones(w http.ResponseWriter, r *http.Request, rp *azurearm
 		out.Value = append(out.Value, toZoneJSON(&scope, &stored[i]))
 	}
 
+	out.Value, out.NextLink = azurearm.Paginate(r, out.Value, azurearm.DefaultPageSize)
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 

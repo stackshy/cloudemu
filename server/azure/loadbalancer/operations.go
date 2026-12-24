@@ -21,7 +21,10 @@ func (h *Handler) azureLB() (lbdriver.AzureLoadBalancers, bool) {
 
 // createOrUpdateLoadBalancer handles PUT .../loadBalancers/{name}. The whole
 // nested load balancer arrives in one body and fully REPLACES the stored state,
-// so any frontend / pool / rule / probe omitted from the body is removed,
+// so any frontend / pool / rule / probe left out of a collection the body sends
+// is removed. A child collection the body leaves out entirely is kept, which
+// is what lets azurerm_lb, whose PUT carries only frontends, coexist with the
+// separate azurerm_lb_backend_address_pool / _probe / _rule resources,
 // matching ARM's CreateOrUpdate semantics (no stale-child accumulation).
 //
 // LoadBalancers.CreateOrUpdate is an LRO in the SDK; returning 200 with the
@@ -42,6 +45,11 @@ func (h *Handler) createOrUpdateLoadBalancer(w http.ResponseWriter, r *http.Requ
 	}
 
 	azLB := buildAzureLB(&body)
+
+	if prev, gerr := az.GetAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName); gerr == nil {
+		keepOmittedChildren(body.Properties, &azLB, prev)
+	}
+
 	if verr := validateAzureLB(&azLB); verr != nil {
 		azurearm.WriteCErr(w, verr)
 		return
@@ -325,6 +333,7 @@ func buildProbes(in []probeJSON) []lbdriver.AzureLBProbe {
 			pr.RequestPath = p.RequestPath
 			pr.IntervalInSeconds = int(p.IntervalInSeconds)
 			pr.NumberOfProbes = int(p.NumberOfProbes)
+			pr.ProbeThreshold = int(p.ProbeThreshold)
 		}
 
 		if pr.IntervalInSeconds == 0 {
@@ -333,6 +342,10 @@ func buildProbes(in []probeJSON) []lbdriver.AzureLBProbe {
 
 		if pr.NumberOfProbes == 0 {
 			pr.NumberOfProbes = defaultProbeCount
+		}
+
+		if pr.ProbeThreshold == 0 {
+			pr.ProbeThreshold = defaultProbeThreshold
 		}
 
 		out = append(out, pr)
@@ -558,6 +571,7 @@ func probesJSON(lbID string, in []lbdriver.AzureLBProbe) []probeJSON {
 				RequestPath:       pr.RequestPath,
 				IntervalInSeconds: i32(pr.IntervalInSeconds),
 				NumberOfProbes:    i32(pr.NumberOfProbes),
+				ProbeThreshold:    i32(pr.ProbeThreshold),
 				ProvisioningState: provisioningStateSucceeded,
 			},
 		})
@@ -799,4 +813,41 @@ func firstNonEmpty(a, b string) string {
 //nolint:gosec // G115: these are small, non-negative port/interval/count/timeout inputs
 func i32(n int) int32 {
 	return int32(n)
+}
+
+// keepOmittedChildren carries over, on an update, each child collection the
+// PUT body leaves out entirely (JSON key absent), so only a collection the
+// caller sends, even an empty one, replaces what is stored.
+func keepOmittedChildren(props *loadBalancerProps, next, prev *lbdriver.AzureLoadBalancer) {
+	if props == nil {
+		props = &loadBalancerProps{}
+	}
+
+	if props.FrontendIPConfigurations == nil {
+		next.Frontends = prev.Frontends
+	}
+
+	if props.BackendAddressPools == nil {
+		next.BackendPools = prev.BackendPools
+	}
+
+	if props.LoadBalancingRules == nil {
+		next.Rules = prev.Rules
+	}
+
+	if props.Probes == nil {
+		next.Probes = prev.Probes
+	}
+
+	if props.InboundNatRules == nil {
+		next.NatRules = prev.NatRules
+	}
+
+	if props.InboundNatPools == nil {
+		next.NatPools = prev.NatPools
+	}
+
+	if props.OutboundRules == nil {
+		next.OutboundRules = prev.OutboundRules
+	}
 }

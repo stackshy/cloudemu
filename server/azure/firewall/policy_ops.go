@@ -31,7 +31,7 @@ func (h *Handler) createOrUpdatePolicy(w http.ResponseWriter, r *http.Request, r
 		status = http.StatusCreated
 	}
 
-	azurearm.WriteJSON(w, status, toPolicyJSON(rp, stored))
+	azurearm.WriteJSON(w, status, h.policyBody(r, rp, stored))
 }
 
 func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -41,7 +41,7 @@ func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toPolicyJSON(rp, stored))
+	azurearm.WriteJSON(w, http.StatusOK, h.policyBody(r, rp, stored))
 }
 
 // updatePolicyTags handles PATCH .../firewallPolicies/{name}:
@@ -70,7 +70,7 @@ func (h *Handler) updatePolicyTags(w http.ResponseWriter, r *http.Request, rp *a
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toPolicyJSON(rp, updated))
+	azurearm.WriteJSON(w, http.StatusOK, h.policyBody(r, rp, updated))
 }
 
 // deletePolicy removes the policy. FirewallPolicies.Delete is an LRO; a 200 with
@@ -106,7 +106,7 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request, rp *azure
 		scope := *rp
 		scope.ResourceGroup = stored[i].ResourceGroup
 		scope.ResourceName = stored[i].Name
-		out.Value = append(out.Value, toPolicyJSON(&scope, &stored[i]))
+		out.Value = append(out.Value, h.policyBody(r, &scope, &stored[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
@@ -118,7 +118,9 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request, rp *azure
 // OtherProps.
 //
 //nolint:gochecknoglobals // fixed, read-only registry of modeled property keys.
-var policyModeledKeys = []string{skuKey, threatIntelModeKey, provisioningStateKey}
+var policyModeledKeys = []string{
+	skuKey, threatIntelModeKey, provisioningStateKey, ruleCollectionGroupsKey, firewallsKey, childPoliciesKey,
+}
 
 // buildPolicy maps the ARM request body to the native store model. sku.tier and
 // threatIntelMode are extracted from properties; every other property (including
@@ -192,4 +194,65 @@ func (h *Handler) firewallUsingPolicy(r *http.Request, rp *azurearm.ResourcePath
 	}
 
 	return ""
+}
+
+// Read-only policy properties listing the resources that point at the policy.
+const (
+	ruleCollectionGroupsKey = "ruleCollectionGroups"
+	firewallsKey            = "firewalls"
+	childPoliciesKey        = "childPolicies"
+	basePolicyKey           = "basePolicy"
+)
+
+// policyBody is toPolicyJSON plus the read-only back-references ARM reports
+// on a policy: its rule collection groups, the firewalls using it and the
+// policies that name it as their basePolicy.
+func (h *Handler) policyBody(r *http.Request, rp *azurearm.ResourcePath, pol *fwdriver.FirewallPolicy) policyJSON {
+	out := toPolicyJSON(rp, pol)
+	ctx := r.Context()
+
+	groups := []subResource{}
+
+	if gs, err := h.fw.ListRuleCollectionGroups(ctx, rp.ResourceGroup, rp.ResourceName); err == nil {
+		for i := range gs {
+			groups = append(groups, subResource{ID: out.ID + "/" + subRuleCollectionGroups + "/" + gs[i].Name})
+		}
+	}
+
+	firewalls := []subResource{}
+
+	if fws, err := h.fw.ListAzureFirewalls(ctx, ""); err == nil {
+		for i := range fws {
+			if strings.EqualFold(fws[i].FirewallPolicyID, out.ID) {
+				firewalls = append(firewalls, subResource{ID: azurearm.BuildResourceID(
+					rp.Subscription, fws[i].ResourceGroup, providerName, typeAzureFirewalls, fws[i].Name)})
+			}
+		}
+	}
+
+	children := []subResource{}
+
+	if pols, err := h.fw.ListFirewallPolicies(ctx, ""); err == nil {
+		for i := range pols {
+			if strings.EqualFold(basePolicyID(pols[i].OtherProps), out.ID) {
+				children = append(children, subResource{ID: azurearm.BuildResourceID(
+					rp.Subscription, pols[i].ResourceGroup, providerName, typeFirewallPolicies, pols[i].Name)})
+			}
+		}
+	}
+
+	out.Properties[ruleCollectionGroupsKey] = groups
+	out.Properties[firewallsKey] = firewalls
+	out.Properties[childPoliciesKey] = children
+
+	return out
+}
+
+// basePolicyID reads properties.basePolicy.id from a policy's verbatim
+// properties.
+func basePolicyID(props map[string]any) string {
+	ref, _ := props[basePolicyKey].(map[string]any)
+	id, _ := ref["id"].(string)
+
+	return id
 }

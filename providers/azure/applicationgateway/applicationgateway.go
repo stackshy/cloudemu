@@ -50,11 +50,18 @@ func (m *Mock) CreateOrUpdateAzureApplicationGateway(
 		return nil, false, cerrors.New(cerrors.InvalidArgument, "application gateway name is required")
 	}
 
-	_, existed := m.gws.Get(gwKey(rg, name))
+	prev, existed := m.gws.Get(gwKey(rg, name))
 
 	stored := cloneGateway(gw)
 	stored.Name = name
 	stored.ResourceGroup = rg
+
+	// operationalState is read-only: a PUT keeps the current state, and a new
+	// gateway starts Running.
+	stored.OperationalState = driver.AppGatewayRunning
+	if existed && prev.OperationalState != "" {
+		stored.OperationalState = prev.OperationalState
+	}
 
 	m.gws.Set(gwKey(rg, name), stored)
 
@@ -71,6 +78,30 @@ func (m *Mock) GetAzureApplicationGateway(_ context.Context, rg, name string) (*
 	}
 
 	out := cloneGateway(gw)
+
+	return &out, nil
+}
+
+// SetAzureApplicationGatewayOperationalState records a stop or start action.
+func (m *Mock) SetAzureApplicationGatewayOperationalState(
+	_ context.Context, rg, name, state string,
+) (*driver.AzureAppGateway, error) {
+	if state != driver.AppGatewayRunning && state != driver.AppGatewayStopped {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "operational state %q is not Running or Stopped", state)
+	}
+
+	var out driver.AzureAppGateway
+
+	found := m.gws.Update(gwKey(rg, name), func(gw driver.AzureAppGateway) driver.AzureAppGateway {
+		cp := cloneGateway(gw)
+		cp.OperationalState = state
+		out = cloneGateway(cp)
+
+		return cp
+	})
+	if !found {
+		return nil, cerrors.Newf(cerrors.NotFound, "application gateway %q not found", name)
+	}
 
 	return &out, nil
 }

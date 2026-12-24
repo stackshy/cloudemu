@@ -2,8 +2,12 @@ package loadbalancer_test
 
 import (
 	"context"
+	"io"
+	"net/http"
+	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
 )
@@ -261,4 +265,65 @@ func hasSuffix(s, suffix string) bool {
 // real ARM API emits for Microsoft.Network resources.
 func isWeakETag(s string) bool {
 	return len(s) >= 4 && s[:3] == `W/"` && s[len(s)-1] == '"'
+}
+
+// A PUT that leaves a child collection out entirely keeps it (azurerm_lb sends
+// only frontends next to separate pool/probe/rule resources); an explicit empty
+// collection still clears it.
+func TestSDKLBPutKeepsOmittedCollections(t *testing.T) {
+	client := newLBClient(t)
+	ctx := context.Background()
+
+	put := func(props *armnetwork.LoadBalancerPropertiesFormat, tag string) armnetwork.LoadBalancer {
+		p, err := client.BeginCreateOrUpdate(ctx, testRG, "lb-keep", armnetwork.LoadBalancer{
+			Location: to.Ptr("eastus"), Tags: map[string]*string{"t": to.Ptr(tag)}, Properties: props,
+		}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		res, err := p.PollUntilDone(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return res.LoadBalancer
+	}
+
+	put(&armnetwork.LoadBalancerPropertiesFormat{
+		FrontendIPConfigurations: []*armnetwork.FrontendIPConfiguration{{
+			Name: to.Ptr("fe"), Properties: &armnetwork.FrontendIPConfigurationPropertiesFormat{
+				PrivateIPAllocationMethod: to.Ptr(armnetwork.IPAllocationMethodDynamic),
+			},
+		}},
+		BackendAddressPools: []*armnetwork.BackendAddressPool{{Name: to.Ptr("pool")}},
+		Probes: []*armnetwork.Probe{{Name: to.Ptr("probe"), Properties: &armnetwork.ProbePropertiesFormat{
+			Port: to.Ptr[int32](80), Protocol: to.Ptr(armnetwork.ProbeProtocolTCP),
+		}}},
+	}, "one")
+
+	kept := put(nil, "two")
+	if len(kept.Properties.FrontendIPConfigurations) != 1 {
+		t.Fatalf("frontends after a PUT without properties: %d", len(kept.Properties.FrontendIPConfigurations))
+	}
+
+	if len(kept.Properties.BackendAddressPools) != 1 || len(kept.Properties.Probes) != 1 || *kept.Tags["t"] != "two" {
+		t.Fatalf("after a PUT without children: pools %d probes %d", len(kept.Properties.BackendAddressPools), len(kept.Properties.Probes))
+	}
+
+	var raw *http.Response
+
+	if _, err := client.Get(runtime.WithCaptureResponse(ctx, &raw), testRG, "lb-keep", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if b, _ := io.ReadAll(raw.Body); !strings.Contains(string(b), `"probeThreshold":1`) {
+		t.Fatalf("probe has no default probeThreshold 1: %s", b)
+	}
+
+	cleared := put(&armnetwork.LoadBalancerPropertiesFormat{BackendAddressPools: []*armnetwork.BackendAddressPool{}}, "three")
+	if len(cleared.Properties.BackendAddressPools) != 0 || len(cleared.Properties.Probes) != 1 {
+		t.Fatalf("after an explicit empty pool list: pools %d probes %d",
+			len(cleared.Properties.BackendAddressPools), len(cleared.Properties.Probes))
+	}
 }

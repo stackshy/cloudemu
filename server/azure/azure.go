@@ -493,6 +493,10 @@ func New(d Drivers) http.Handler {
 
 	if d.Network != nil {
 		vnetHandler = vnet.New(d.Network)
+
+		if vmHandler != nil {
+			vnetHandler.SetVMPowerResolver(vmHandler.PowerState)
+		}
 	}
 
 	if d.LB != nil {
@@ -544,6 +548,10 @@ func New(d Drivers) http.Handler {
 	// cascade. Registered further below.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
+
+		if vnetHandler != nil {
+			vnetHandler.SetPrivateDNS(d.PrivateDNS)
+		}
 
 		if vnetHandler != nil {
 			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
