@@ -15,13 +15,24 @@ import (
 // capability the blob wire handler reaches by type assertion.
 var _ driver.AzureVersionedBlob = (*Mock)(nil)
 
-// versioningEnabled reports whether account-level blob versioning is on for the
-// single storage account this data plane models (Set Blob Service Properties,
-// isVersioningEnabled).
-func (m *Mock) versioningEnabled() bool {
-	props, _ := m.blobServiceProps.Get(AccountName)
+// versioningEnabled reports whether blob versioning is on for the storage
+// account that owns container (Set Blob Service Properties or the ARM
+// blobServices/default isVersioningEnabled).
+func (m *Mock) versioningEnabled(container string) bool {
+	return m.serviceProps(container).IsVersioningEnabled
+}
 
-	return props.IsVersioningEnabled
+// serviceProps returns the Blob service properties of the account that owns
+// the container key: the named ARM account, or the default account.
+func (m *Mock) serviceProps(container string) driver.BlobServiceProperties {
+	account, _ := driver.SplitAzureContainerKey(container)
+	if account == "" {
+		account = AccountName
+	}
+
+	props, _ := m.blobServiceProps.Get(account)
+
+	return props
 }
 
 // recordVersion mints a new immutable version of obj when account versioning is
@@ -33,7 +44,7 @@ func (m *Mock) versioningEnabled() bool {
 // not-yet-published object (whole-blob write paths) or the caller holds obj.mu
 // (in-place metadata/properties/tier/append mutators).
 func (m *Mock) recordVersion(ctr *containerMeta, obj *blobObject) {
-	if !m.versioningEnabled() {
+	if !m.versioningEnabled(ctr.Name) {
 		return
 	}
 
@@ -95,7 +106,7 @@ func (m *Mock) getContainerBlob(container, blob string) (*containerMeta, *blobOb
 
 // VersioningEnabled implements driver.AzureVersionedBlob.
 func (m *Mock) VersioningEnabled(_ context.Context) (bool, error) {
-	return m.versioningEnabled(), nil
+	return m.versioningEnabled(AccountName), nil
 }
 
 // getVersion fetches a stored version, erroring if the container or version is

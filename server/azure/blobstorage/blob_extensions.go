@@ -192,9 +192,26 @@ func (h *Handler) appendBlock(w http.ResponseWriter, r *http.Request, ext blobEx
 		return
 	}
 
-	offset, committed, info, err := ext.AppendBlock(r.Context(), container, blob, data)
+	cond, ok := appendConditions(w, r)
+	if !ok {
+		return
+	}
+
+	var (
+		offset    int64
+		committed int
+		info      *storagedriver.ObjectInfo
+		err       error
+	)
+
+	if ac, isCond := h.bucket.(storagedriver.AzureAppendConditions); isCond {
+		offset, committed, info, err = ac.AppendBlockWithConditions(r.Context(), container, blob, data, cond)
+	} else {
+		offset, committed, info, err = ext.AppendBlock(r.Context(), container, blob, data)
+	}
+
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, container, err)
 		return
 	}
 
@@ -203,11 +220,43 @@ func (h *Handler) appendBlock(w http.ResponseWriter, r *http.Request, ext blobEx
 	writeWriteResult(w, info, http.StatusCreated)
 }
 
+// appendConditions parses the Append Block x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos headers. A malformed value is 400
+// InvalidHeaderValue, already written when ok is false.
+func appendConditions(w http.ResponseWriter, r *http.Request) (storagedriver.AppendBlockConditions, bool) {
+	var cond storagedriver.AppendBlockConditions
+
+	for header, dst := range map[string]**int64{
+		"X-Ms-Blob-Condition-Maxsize":   &cond.MaxSize,
+		"X-Ms-Blob-Condition-Appendpos": &cond.AppendPosition,
+	} {
+		v := r.Header.Get(header)
+		if v == "" {
+			continue
+		}
+
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			writeError(w, http.StatusBadRequest, "InvalidHeaderValue",
+				"The value for one of the HTTP headers is not in the correct format.")
+			return cond, false
+		}
+
+		*dst = &n
+	}
+
+	return cond, true
+}
+
 // setContainerMetadata handles PUT /{container}?restype=container&comp=metadata.
 func (h *Handler) setContainerMetadata(w http.ResponseWriter, r *http.Request, container string) {
 	ext, ok := h.bucket.(blobExt)
 	if !ok {
 		writeError(w, http.StatusNotImplemented, "NotImplemented", "container metadata not supported")
+		return
+	}
+
+	if h.checkContainerLease(w, r, container, false) {
 		return
 	}
 

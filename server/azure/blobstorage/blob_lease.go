@@ -61,19 +61,12 @@ func (h *Handler) leaseBlob(w http.ResponseWriter, r *http.Request, ext blobExt,
 }
 
 func (*Handler) acquireLease(w http.ResponseWriter, r *http.Request, ext blobExt, container, blob string) {
-	durationHeader := r.Header.Get("X-Ms-Lease-Duration")
-	if durationHeader == "" {
-		writeError(w, http.StatusBadRequest, "MissingRequiredHeader", "x-ms-lease-duration is required for acquire")
+	duration, ok := leaseDuration(w, r)
+	if !ok {
 		return
 	}
 
-	n, err := strconv.ParseInt(durationHeader, 10, 32)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "invalid x-ms-lease-duration")
-		return
-	}
-
-	result, err := ext.AcquireLease(r.Context(), container, blob, int32(n), r.Header.Get("X-Ms-Proposed-Lease-Id"))
+	result, err := ext.AcquireLease(r.Context(), container, blob, duration, r.Header.Get("X-Ms-Proposed-Lease-Id"))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -114,17 +107,9 @@ func (*Handler) releaseLease(w http.ResponseWriter, r *http.Request, ext blobExt
 }
 
 func (*Handler) breakLease(w http.ResponseWriter, r *http.Request, ext blobExt, container, blob string) {
-	var period *int32
-
-	if v := r.Header.Get("X-Ms-Lease-Break-Period"); v != "" {
-		n, err := strconv.ParseInt(v, 10, 32)
-		if err != nil {
-			writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "invalid x-ms-lease-break-period")
-			return
-		}
-
-		p := int32(n)
-		period = &p
+	period, ok := breakPeriod(w, r)
+	if !ok {
+		return
 	}
 
 	leaseTime, err := ext.BreakLease(r.Context(), container, blob, period)
@@ -208,6 +193,14 @@ func (h *Handler) setContainerACL(w http.ResponseWriter, r *http.Request, contai
 	}
 
 	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
+	if !validPublicAccess(publicAccess) {
+		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "x-ms-blob-public-access must be container or blob")
+		return
+	}
+
+	if h.checkContainerLease(w, r, container, false) {
+		return
+	}
 
 	if err := ext.SetContainerAccessPolicy(r.Context(), container, publicAccess, identifiers); err != nil {
 		writeErr(w, err)

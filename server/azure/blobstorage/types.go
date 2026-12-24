@@ -22,11 +22,18 @@ type containersList struct {
 type containerXML struct {
 	Name       string            `xml:"Name"`
 	Properties containerPropsXML `xml:"Properties"`
+	Metadata   *metadataXML      `xml:"Metadata,omitempty"`
 }
 
 type containerPropsXML struct {
-	LastModified string `xml:"Last-Modified"`
-	ETag         string `xml:"Etag"`
+	LastModified          string `xml:"Last-Modified"`
+	ETag                  string `xml:"Etag"`
+	LeaseStatus           string `xml:"LeaseStatus,omitempty"`
+	LeaseState            string `xml:"LeaseState,omitempty"`
+	LeaseDuration         string `xml:"LeaseDuration,omitempty"`
+	PublicAccess          string `xml:"PublicAccess,omitempty"`
+	HasImmutabilityPolicy bool   `xml:"HasImmutabilityPolicy"`
+	HasLegalHold          bool   `xml:"HasLegalHold"`
 }
 
 // listBlobsResult is the body for GET /{container}?restype=container&comp=list.
@@ -66,6 +73,9 @@ type blobPropsXML struct {
 	ContentLength int64  `xml:"Content-Length"`
 	ContentType   string `xml:"Content-Type"`
 	BlobType      string `xml:"BlobType"`
+	LeaseStatus   string `xml:"LeaseStatus,omitempty"`
+	LeaseState    string `xml:"LeaseState,omitempty"`
+	LeaseDuration string `xml:"LeaseDuration,omitempty"`
 	AccessTier    string `xml:"AccessTier,omitempty"`
 	// DeletedTime and RemainingRetentionDays are emitted only for a soft-deleted
 	// blob (List Blobs include=deleted); a live blob leaves both empty.

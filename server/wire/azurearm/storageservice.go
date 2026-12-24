@@ -4,6 +4,8 @@ import (
 	"encoding/xml"
 	"net/http"
 	"net/url"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 )
 
 // storageAnalyticsVersion is the version Storage Analytics reports for the
@@ -169,4 +171,14 @@ func ServeStorageServiceOp(w http.ResponseWriter, r *http.Request) {
 // Properties.
 func IsStorageServicePropertiesOp(q url.Values) bool {
 	return q.Get("restype") == restypeService && q.Get("comp") == compProperties
+}
+
+// SetStorageRequestIDs stamps the x-ms-request-id every Azure Storage
+// data-plane response carries and echoes a caller's x-ms-client-request-id.
+func SetStorageRequestIDs(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("X-Ms-Request-Id", idgen.UUID())
+
+	if id := r.Header.Get("X-Ms-Client-Request-Id"); id != "" {
+		w.Header().Set("X-Ms-Client-Request-Id", id)
+	}
 }
