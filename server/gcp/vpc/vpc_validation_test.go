@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -272,7 +273,7 @@ func TestAddressEnumValidation(t *testing.T) {
 		`{"name":"ok1","addressType":"EXTERNAL","networkTier":"STANDARD"}`,
 		`{"name":"ok2","addressType":"INTERNAL","purpose":"GCE_ENDPOINT"}`,
 	} {
-		if st, b := rawCall(t, ts, "POST", "global/addresses", body); st != 200 {
+		if st, b := rawCall(t, ts, "POST", "regions/us-central1/addresses", body); st != 200 {
 			t.Errorf("%s: status %d (%s)", body, st, errMessage(b))
 		}
 	}
@@ -301,6 +302,58 @@ func TestAddressIPValidation(t *testing.T) {
 			if _, b = rawCall(t, ts, "GET", path+"/"+name, ""); b["address"] != ip {
 				t.Errorf("%s/%s address = %v, want %s", path, name, b["address"], ip)
 			}
+		}
+	}
+}
+
+// TestAddressScopeValidation covers the networkTier and purpose values that
+// depend on the scope and type of an address.
+func TestAddressScopeValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	const (
+		regional = "regions/us-central1/addresses"
+		global   = "global/addresses"
+		peering  = `"purpose":"VPC_PEERING","addressType":"INTERNAL","prefixLength":16,"network":"global/networks/n1"`
+	)
+
+	cases := []struct {
+		path, fields, badField string
+	}{
+		{global, `"networkTier":"STANDARD"`, "networkTier"},
+		{global, `"addressType":"INTERNAL","networkTier":"STANDARD"`, "networkTier"},
+		{regional, `"addressType":"INTERNAL","networkTier":"STANDARD"`, "networkTier"},
+		{global, `"addressType":"INTERNAL","purpose":"GCE_ENDPOINT"`, "purpose"},
+		{global, `"addressType":"INTERNAL","purpose":"DNS_RESOLVER"`, "purpose"},
+		{global, `"purpose":"NAT_AUTO"`, "purpose"},
+		{global, `"addressType":"INTERNAL","purpose":"IPSEC_INTERCONNECT","prefixLength":29`, "purpose"},
+		{global, `"addressType":"INTERNAL","purpose":"SHARED_LOADBALANCER_VIP"`, "purpose"},
+		{regional, peering, "purpose"},
+		{regional, `"addressType":"INTERNAL","purpose":"PRIVATE_SERVICE_CONNECT"`, "purpose"},
+		{regional, `"purpose":"PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP0"`, "purpose"},
+		{regional, `"purpose":"PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP1"`, "purpose"},
+
+		{global, `"networkTier":"PREMIUM"`, ""},
+		{regional, `"networkTier":"STANDARD"`, ""},
+		{regional, `"addressType":"INTERNAL","networkTier":"PREMIUM"`, ""},
+		{global, peering, ""},
+		{global, `"addressType":"INTERNAL","purpose":"PRIVATE_SERVICE_CONNECT"`, ""},
+		{global, `"purpose":"PASSTHROUGH_LOAD_BALANCER_AVAILABILITY_GROUP0"`, ""},
+		{regional, `"addressType":"INTERNAL","purpose":"GCE_ENDPOINT"`, ""},
+		{regional, `"addressType":"INTERNAL","purpose":"SHARED_LOADBALANCER_VIP"`, ""},
+	}
+
+	for i, c := range cases {
+		want := 200
+		if c.badField != "" {
+			want = 400
+		}
+
+		st, b := rawCall(t, ts, "POST", c.path, `{"name":"a`+strconv.Itoa(i)+`",`+c.fields+`}`)
+		if st != want {
+			t.Errorf("%s %s: status %d (%s), want %d", c.path, c.fields, st, errMessage(b), want)
+		} else if c.badField != "" && !strings.Contains(errMessage(b), "'resource."+c.badField+"'") {
+			t.Errorf("%s %s: msg %q does not name resource.%s", c.path, c.fields, errMessage(b), c.badField)
 		}
 	}
 }

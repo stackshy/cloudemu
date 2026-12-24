@@ -205,7 +205,7 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	if !checkAddressBody(w, named.Name, body) {
+	if !checkAddressBody(w, rp.Scope, named.Name, body) {
 		return
 	}
 
