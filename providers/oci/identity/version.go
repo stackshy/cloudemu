@@ -9,8 +9,9 @@ import (
 )
 
 // The portable policy-version operations map onto revisions of a policy's
-// statements: OCI stamps a policy with a versionDate rather than keeping
-// addressable documents, so each statement change is recorded as a revision.
+// statements: OCI keeps no addressable policy documents, so each statement
+// change is recorded as a revision. A revision never touches the policy's
+// versionDate, which is a caller-set evaluation date, not a change stamp.
 
 // CreatePolicyVersion records a new revision of a policy's statements.
 func (m *Mock) CreatePolicyVersion(
@@ -37,7 +38,6 @@ func (m *Mock) CreatePolicyVersion(
 	if cfg.SetAsDefault {
 		p.Statements = statements
 		p.parsed = parsed
-		p.VersionDate = now
 	}
 
 	m.policies.Set(cfg.PolicyARN, p)
@@ -136,7 +136,6 @@ func (m *Mock) SetDefaultPolicyVersion(_ context.Context, policyARN, versionID s
 	rev.IsDefault = true
 	p.Statements = copyStrings(rev.Statements)
 	p.parsed = parsed
-	p.VersionDate = m.now()
 	m.policies.Set(policyARN, p)
 
 	return nil
