@@ -24,15 +24,21 @@ type systemTopicDelivery interface {
 	DeleteSystemDeliveryRule(busName, ruleName string) error
 }
 
-// systemTopicBusName derives the delivery bus that backs a system topic from its
-// source: the trailing segment of the source resource id (the storage account
-// name for a Microsoft.Storage system topic), which is exactly the key the
-// source producer stamps on event.EventBus: the Blob Storage producer publishes
-// with EventBus = the account name. Empty when source is empty.
+// systemTopicBusName derives the delivery bus that backs an event source. For a
+// resource source it is the trailing segment of the resource id (the storage
+// account name for a Microsoft.Storage system topic), which is exactly the key
+// the source producer stamps on event.EventBus: the Blob Storage producer
+// publishes with EventBus = the account name. For a subscription or resource
+// group source it is the lowercased scope id, where Resource Manager events for
+// that scope are published. Empty when source is empty.
 func systemTopicBusName(source string) string {
 	trimmed := strings.TrimRight(source, "/")
 	if trimmed == "" {
 		return ""
+	}
+
+	if !isResourceScoped(trimmed) {
+		return strings.ToLower(trimmed)
 	}
 
 	if i := strings.LastIndex(trimmed, "/"); i >= 0 {

@@ -91,6 +91,8 @@ type Mock struct {
 	// body) enqueues by name) because the Azure Queue Storage provider is the
 	// same servicebus.Mock implementation, wired as a distinct instance.
 	storageQueue ServiceBusDeliverer
+	// namespaces holds the Event Grid namespaces (v2) and their pull queues.
+	namespaces *namespaceStore
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -143,6 +145,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		buses:       memstore.New[*busData](),
 		systemBuses: memstore.New[*busData](),
+		namespaces:  newNamespaceStore(),
 		opts:        opts,
 		httpClient:  &http.Client{Timeout: webhookDeliveryTimeout},
 	}
@@ -301,6 +304,8 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup
 			m.buses.Delete(name)
 		}
 	}
+
+	m.purgeNamespaces(subscription, resourceGroup)
 
 	return nil
 }

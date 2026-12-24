@@ -60,6 +60,9 @@ type Handler struct {
 	// it to apply an explicit "tags:{}" wipe that UpdateEventBus's cfg.Tags
 	// nil-gate cannot distinguish from "tags omitted."
 	tagWriter eventBusTagWriter
+	// namespaces is the optional Event Grid namespace (v2) capability of bus
+	// (the Azure eventgrid.Mock provides it).
+	namespaces namespaceBackend
 
 	mu           sync.RWMutex
 	systemTopics map[string]*systemTopicRecord
@@ -75,6 +78,11 @@ type Handler struct {
 	// the rotated key differs while the other is left untouched. Keyed by
 	// scope+name; a missing entry means both keys are at generation zero.
 	topicKeyGens map[string]*topicKeyGens
+
+	// router is the full ARM router, used to confirm that the resource an
+	// extension-scope event subscription or a system topic source names exists.
+	// Nil (no check) until SetRouter.
+	router http.Handler
 }
 
 // topicKeyGens tracks the generation counter of each of a topic's two shared
@@ -104,7 +112,27 @@ func New(b ebdriver.EventBus) *Handler {
 		h.tagWriter = tw
 	}
 
+	if nb, ok := b.(namespaceBackend); ok {
+		h.namespaces = nb
+	}
+
 	return h
+}
+
+// SetRouter installs the ARM router the handler reads other resources through.
+func (h *Handler) SetRouter(router http.Handler) {
+	h.router = router
+}
+
+// writeIfResourceMissing answers 404 ResourceNotFound and returns true when id
+// names a resource the server does not have.
+func (h *Handler) writeIfResourceMissing(w http.ResponseWriter, r *http.Request, id string) bool {
+	identity, group, missing := azurearm.ResourceMissing(r, h.router, id)
+	if missing {
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", azurearm.ResourceNotFoundMessage(identity, group))
+	}
+
+	return missing
 }
 
 // Matches claims ARM URLs targeting Microsoft.EventGrid topics, systemTopics,
@@ -119,6 +147,10 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
+	if isTopicTypesPath(r.URL.Path) {
+		return true
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
@@ -129,7 +161,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	switch rp.ResourceType {
-	case typeTopics, typeSystemTopics, typeDomains:
+	case typeTopics, typeSystemTopics, typeDomains, typeNamespaces:
 		return true
 	default:
 		return false
@@ -146,6 +178,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isTopicTypesPath(r.URL.Path) {
+		serveTopicTypes(w, r)
+		return
+	}
+
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "malformed ARM path")
@@ -158,6 +195,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case typeDomains:
 		h.serveDomains(w, r, &rp)
+		return
+	case typeNamespaces:
+		h.serveNamespaces(w, r, &rp)
 		return
 	}
 
