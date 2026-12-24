@@ -88,7 +88,7 @@ func (h *Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
 	if h.dataPlaneOnly {
-		return isHostDataPlane(r) || isPathDataPlane(r) || h.isCustomDomain(r)
+		return h.isInvocation(r)
 	}
 
 	return ownsControlPath(p) || strings.Contains(r.Host, executeAPIMarker) || h.isCustomDomain(r)
@@ -104,12 +104,8 @@ func ownsControlPath(p string) bool {
 // path) or the control plane.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
-	case h.isCustomDomain(r):
-		h.serveCustomDomain(w, r)
-	case isHostDataPlane(r):
-		h.serveHostDataPlane(w, r)
-	case isPathDataPlane(r):
-		h.servePathDataPlane(w, r)
+	case h.isInvocation(r):
+		h.serveInvocation(w, r, nil)
 	case r.URL.Path == accountPath:
 		h.serveAccount(w, r)
 	case r.URL.Path == certsPrefix || strings.HasPrefix(r.URL.Path, certsPrefix+"/"):
@@ -123,11 +119,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// PublicRequest reports whether r is an API invocation (either data-plane
-// form), which real API Gateway accepts without SigV4 unless the method uses
-// AWS_IAM authorization. Control-plane requests always need SigV4.
+// PublicRequest reports whether r is an API invocation the caller need not sign:
+// every one except a call to an AWS_IAM method. Control-plane requests always
+// need SigV4.
 func (h *Handler) PublicRequest(r *http.Request) bool {
-	return isHostDataPlane(r) || isPathDataPlane(r) || h.isCustomDomain(r)
+	if !h.isInvocation(r) {
+		return false
+	}
+
+	authType, _, ok := h.invokeAuthorization(r)
+
+	return !ok || authType != authTypeIAM
 }
 
 // isHostDataPlane reports a request addressed to an execute-api host.

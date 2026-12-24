@@ -610,6 +610,15 @@
         ]
       },
       {
+        "name": "InvokeAuthorizer",
+        "doc": "InvokeAuthorizer is the optional method authorization lookup capability.",
+        "operations": [
+          {
+            "name": "InvokeAuthorization"
+          }
+        ]
+      },
+      {
         "name": "Models",
         "doc": "Models is the optional model capability.",
         "operations": [

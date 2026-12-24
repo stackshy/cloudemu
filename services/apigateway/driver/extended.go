@@ -480,6 +480,13 @@ type DomainResolver interface {
 	ResolveDomain(host, path string) (restAPIID, stage, rest string, ok bool)
 }
 
+// InvokeAuthorizer is the optional method authorization lookup capability.
+// InvokeAuthorization returns the authorizationType of the deployed method req
+// routes to and its execute-api ARN; ok is false when req matches no method.
+type InvokeAuthorizer interface {
+	InvokeAuthorization(req *ProxyRequest) (authorizationType, methodARN string, ok bool)
+}
+
 // VpcLink is a VPC link to Network Load Balancers.
 type VpcLink struct {
 	ID            string
