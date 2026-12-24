@@ -16,13 +16,19 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
+	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 func newFactory(t *testing.T) *armnotificationhubs.ClientFactory {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{NotificationHubs: cloudP.NotificationHubs})
+	return factoryFor(t, cloudemu.NewAzure().NotificationHubs)
+}
+
+func factoryFor(t *testing.T, backend notifdriver.Notification) *armnotificationhubs.ClientFactory {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{NotificationHubs: backend})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
