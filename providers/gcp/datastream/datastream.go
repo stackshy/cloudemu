@@ -8,6 +8,7 @@ package datastream
 import (
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -26,6 +27,10 @@ const (
 	profilesColl = "connectionProfiles"
 	streamsColl  = "streams"
 )
+
+// idPattern is the GCP resource-id rule: a lowercase letter, then up to 61
+// lowercase letters, digits or hyphens, ending in a letter or digit.
+var idPattern = regexp.MustCompile(`^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
 // Mock is the in-memory Datastream control-plane implementation. Both resource
 // collections are keyed by their full GCP resource name.
@@ -89,6 +94,10 @@ func (m *Mock) create(store *memstore.Store[dsdriver.Resource], coll string, cfg
 ) {
 	if cfg.ID == "" {
 		return nil, nil, gcperr.MissingID(coll)
+	}
+
+	if !idPattern.MatchString(cfg.ID) {
+		return nil, nil, cerrors.Newf(cerrors.InvalidArgument, "invalid %s id %q", coll, cfg.ID)
 	}
 
 	if cfg.Location == "" {
