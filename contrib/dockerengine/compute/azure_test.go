@@ -43,6 +43,7 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 	cloud := cloudemu.NewAzure(config.WithComputeEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloud.VirtualMachines}))
 	t.Cleanup(ts.Close)
+	dtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	client, err := armcompute.NewVirtualMachinesClient("sub-1", dtest.FakeCred{}, dtest.ARMOptions(ts))
 	if err != nil {

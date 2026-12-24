@@ -37,6 +37,7 @@ func TestAzureMySQLFlexE2E(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithDatabaseEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{MySQLFlex: cloudP.MySQLFlex}))
 	t.Cleanup(ts.Close)
+	dtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	client, err := armmysqlflexibleservers.NewServersClient("sub-1", dtest.FakeCred{}, dtest.ARMOptions(ts))
 	if err != nil {

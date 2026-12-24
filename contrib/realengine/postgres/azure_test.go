@@ -31,6 +31,7 @@ func TestAzurePostgresFlexE2E(t *testing.T) {
 	cloudP := cloudemu.NewAzure(config.WithDatabaseEngine(eng))
 	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{PostgresFlex: cloudP.PostgresFlex}))
 	t.Cleanup(ts.Close)
+	rtest.CreateResourceGroup(t, ts, "sub-1", "rg-1")
 
 	client, err := armpostgresqlflexibleservers.NewServersClient("sub-1", rtest.AzureFakeCred{}, rtest.ARMOpts(ts))
 	if err != nil {
