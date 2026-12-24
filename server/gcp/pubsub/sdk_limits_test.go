@@ -66,6 +66,8 @@ func TestSDKPubSubSubscriptionLimits(t *testing.T) {
 		}, http.StatusBadRequest},
 		{"attempts low", &pubsubv1.Subscription{DeadLetterPolicy: dl(retTopic, 4)}, http.StatusBadRequest},
 		{"attempts high", &pubsubv1.Subscription{DeadLetterPolicy: dl(retTopic, 101)}, http.StatusBadRequest},
+		{"attempts low without topic", &pubsubv1.Subscription{DeadLetterPolicy: dl("", 2)}, http.StatusBadRequest},
+		{"attempts high without topic", &pubsubv1.Subscription{DeadLetterPolicy: dl("", 101)}, http.StatusBadRequest},
 		{"missing dead letter topic", &pubsubv1.Subscription{DeadLetterPolicy: dl(retTopic+"-nope", 5)}, http.StatusNotFound},
 	}
 
@@ -75,6 +77,7 @@ func TestSDKPubSubSubscriptionLimits(t *testing.T) {
 		requireStatus(t, err, tc.want, tc.name)
 	}
 
+	mustSub(t, svc, retSub+"-attempts", &pubsubv1.Subscription{Topic: retTopic, DeadLetterPolicy: dl("", 5)})
 	mustSub(t, svc, retSub, &pubsubv1.Subscription{Topic: retTopic})
 
 	_, err := svc.Projects.Subscriptions.Patch(retSub, &pubsubv1.UpdateSubscriptionRequest{

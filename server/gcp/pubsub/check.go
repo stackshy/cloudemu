@@ -240,12 +240,16 @@ func (h *Handler) checkDeadLetter(project string, raw json.RawMessage) error {
 		return invalidArg("invalid deadLetterPolicy")
 	}
 
-	if p == nil || p.DeadLetterTopic == "" {
+	if p == nil {
 		return nil
 	}
 
 	if n := p.MaxDeliveryAttempts; n != 0 && (n < minDeliveryAttempts || n > maxDeliveryAttempts) {
 		return invalidArg("maxDeliveryAttempts must be between 5 and 100, got %d", n)
+	}
+
+	if p.DeadLetterTopic == "" {
+		return nil
 	}
 
 	topicProject := projectctx.FromPath(p.DeadLetterTopic)
