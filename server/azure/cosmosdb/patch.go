@@ -260,12 +260,13 @@ func applyMove(doc map[string]any, op *patchOperation, segs []string, cfg *dbdri
 }
 
 // parsePatchPath splits a JSON Pointer ("/a/b/0") into unescaped segments.
-func parsePatchPath(path string) ([]string, error) {
-	if path == "" || path[0] != '/' || path == "/" {
-		return nil, patchInvalid("The patch path '%s' is invalid.", path)
+func parsePatchPath(pointer string) ([]string, error) {
+	rest, ok := strings.CutPrefix(pointer, "/")
+	if !ok || rest == "" {
+		return nil, patchInvalid("The patch path '%s' is invalid.", pointer)
 	}
 
-	segs := strings.Split(path[1:], "/")
+	segs := strings.Split(rest, "/")
 	for i, s := range segs {
 		segs[i] = strings.ReplaceAll(strings.ReplaceAll(s, "~1", "/"), "~0", "~")
 	}
