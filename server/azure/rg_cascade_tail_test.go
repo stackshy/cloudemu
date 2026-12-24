@@ -36,9 +36,12 @@ func seedTailFamilies(c *casClient, rg, guid string) (paths []string, tagScope s
 	domain := resPath(rg, "Microsoft.EventGrid/domains", "egd1")
 	c.mustPut(domain, loc)
 
+	// A system topic's source has to exist.
+	source := resPath(rg, "Microsoft.Storage/storageAccounts", "st"+sfx)
+	c.mustPut(source, `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`)
+
 	sysTopic := resPath(rg, "Microsoft.EventGrid/systemTopics", "egs1")
-	c.mustPut(sysTopic, `{"location":"global","properties":{"source":"`+
-		resPath(rg, "Microsoft.Storage/storageAccounts", "st"+sfx)+`","topicType":"Microsoft.Storage.StorageAccounts"}}`)
+	c.mustPut(sysTopic, `{"location":"global","properties":{"source":"`+source+`","topicType":"Microsoft.Storage.StorageAccounts"}}`)
 
 	scopedSub := rgPath(rg) + "/providers/Microsoft.EventGrid/eventSubscriptions/es1"
 	c.mustPut(scopedSub, `{"properties":{"destination":{"endpointType":"WebHook",`+

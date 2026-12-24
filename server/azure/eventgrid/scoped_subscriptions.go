@@ -129,7 +129,7 @@ func (h *Handler) serveScopedEventSubscription(w http.ResponseWriter, r *http.Re
 			SubResourceName:   sp.name,
 			SubResourceAction: sp.action,
 		}
-		h.serveEventSubscription(w, r, rp)
+		h.serveEventSubscription(w, withExtensionForm(r), rp)
 
 		return
 	}
@@ -183,6 +183,10 @@ func (h *Handler) putScopedEventSubscription(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	if isResourceScoped(sp.scope) && h.writeIfResourceMissing(w, r, sp.scope) {
+		return
+	}
+
 	rec := &scopedSubRecord{
 		scope:         sp.scope,
 		name:          sp.name,
@@ -194,6 +198,8 @@ func (h *Handler) putScopedEventSubscription(w http.ResponseWriter, r *http.Requ
 	h.mu.Lock()
 	h.scopedSubs[scopedSubKey(sp.scope, sp.name)] = rec
 	h.mu.Unlock()
+
+	h.registerScopedSubscription(rec)
 
 	azurearm.WriteJSON(w, http.StatusCreated, toScopedSubJSON(rec))
 }
@@ -223,6 +229,8 @@ func (h *Handler) patchScopedEventSubscription(w http.ResponseWriter, r *http.Re
 	out := toScopedSubJSON(rec)
 	h.mu.Unlock()
 
+	h.registerScopedSubscription(rec)
+
 	// The armeventgrid EventSubscriptions Update LRO poller accepts only 201;
 	// the enriched terminal provisioningState completes it inline.
 	azurearm.WriteJSON(w, http.StatusCreated, out)
@@ -248,9 +256,13 @@ func (h *Handler) deleteScopedEventSubscription(w http.ResponseWriter, sp *scope
 	key := scopedSubKey(sp.scope, sp.name)
 
 	h.mu.Lock()
-	_, ok := h.scopedSubs[key]
+	rec, ok := h.scopedSubs[key]
 	delete(h.scopedSubs, key)
 	h.mu.Unlock()
+
+	if ok {
+		h.unregisterScopedSubscription(rec)
+	}
 
 	if !ok {
 		w.WriteHeader(http.StatusNoContent)

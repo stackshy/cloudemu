@@ -32,8 +32,6 @@ func childPathNoChildren() map[string]string {
 		noChildren[pkg] = failClosedReason
 	}
 
-	noChildren["iam"] = "only reads the scope of a role assignment, it serves no resource type of its own"
-
 	return noChildren
 }
 

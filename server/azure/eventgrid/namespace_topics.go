@@ -1,0 +1,273 @@
+package eventgrid
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+)
+
+// Queue defaults Event Grid applies to a namespace subscription.
+const (
+	defaultLockSeconds      = 60
+	defaultMaxDeliveryCount = 10
+)
+
+// childJSON is the ARM shape of a namespace topic or topic event subscription.
+type childJSON struct {
+	ID         string          `json:"id"`
+	Name       string          `json:"name"`
+	Type       string          `json:"type"`
+	Properties json.RawMessage `json:"properties"`
+}
+
+// serveNamespaceTopicPath routes topics[/{t}[/listKeys|regenerateKey|eventSubscriptions[/{s}]]].
+func (h *Handler) serveNamespaceTopicPath(w http.ResponseWriter, r *http.Request, np *nsPath) {
+	rest := np.rest[1:]
+
+	switch {
+	case len(rest) == 0:
+		h.listNamespaceTopics(w, r, np)
+	case len(rest) == 1:
+		h.serveNamespaceTopic(w, r, np, rest[0])
+	case len(rest) == 2 && r.Method == http.MethodPost && !strings.EqualFold(rest[1], subEventSubscriptions):
+		h.serveNamespaceTopicKeys(w, r, np, rest[0], rest[1])
+	case len(rest) == 2 && strings.EqualFold(rest[1], subEventSubscriptions):
+		h.listNamespaceSubscriptions(w, r, np, rest[0])
+	case len(rest) == 3 && strings.EqualFold(rest[1], subEventSubscriptions):
+		h.serveNamespaceSubscription(w, r, np, rest[0], rest[2])
+	default:
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "unsupported Event Grid namespace topic sub-resource")
+	}
+}
+
+func (np *nsPath) topicID(topic string) string {
+	return np.id() + "/" + segTopics + "/" + topic
+}
+
+func (h *Handler) serveNamespaceTopic(w http.ResponseWriter, r *http.Request, np *nsPath, topic string) {
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch:
+		h.putNamespaceTopic(w, r, np, topic)
+	case http.MethodGet:
+		t, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic)
+		if err != nil {
+			writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, namespaceTopicJSON(np, t.Name, t.Properties))
+	case http.MethodDelete:
+		writeDeleteStatus(w, h.namespaces.DeleteNamespaceTopic(np.sub, np.rg, np.name, topic))
+	default:
+		writeMethodNotAllowed(w)
+	}
+}
+
+// putNamespaceTopic serves CreateOrUpdate (PUT) and Update (PATCH, properties
+// merged onto the stored ones).
+func (h *Handler) putNamespaceTopic(w http.ResponseWriter, r *http.Request, np *nsPath, topic string) {
+	var body struct {
+		Properties json.RawMessage `json:"properties"`
+	}
+
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	props := body.Properties
+
+	if r.Method == http.MethodPatch {
+		cur, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic)
+		if err != nil {
+			writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+			return
+		}
+
+		props = mergeRawProperties(cur.Properties, body.Properties)
+	}
+
+	t, created, err := h.namespaces.PutNamespaceTopic(np.sub, np.rg, np.name, topic, props)
+	if err != nil {
+		writeParentNotFound(w, "namespaces/topics", np.id())
+		return
+	}
+
+	azurearm.WriteJSON(w, createdStatus(created && r.Method == http.MethodPut), namespaceTopicJSON(np, t.Name, t.Properties))
+}
+
+func (h *Handler) listNamespaceTopics(w http.ResponseWriter, r *http.Request, np *nsPath) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	topics, err := h.namespaces.ListNamespaceTopics(np.sub, np.rg, np.name)
+	if err != nil {
+		writeNamespaceNotFound(w, np)
+		return
+	}
+
+	out := make([]childJSON, 0, len(topics))
+	for _, t := range topics {
+		out = append(out, namespaceTopicJSON(np, t.Name, t.Properties))
+	}
+
+	writeList(w, out)
+}
+
+// serveNamespaceTopicKeys serves NamespaceTopics.ListSharedAccessKeys and
+// RegenerateKey. A namespace topic authenticates with its namespace's keys.
+func (h *Handler) serveNamespaceTopicKeys(w http.ResponseWriter, r *http.Request, np *nsPath, topic, action string) {
+	if _, err := h.namespaces.GetNamespaceTopic(np.sub, np.rg, np.name, topic); err != nil {
+		writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+		return
+	}
+
+	h.serveNamespaceKeys(w, r, np, action)
+}
+
+func (h *Handler) serveNamespaceSubscription(w http.ResponseWriter, r *http.Request, np *nsPath, topic, name string) {
+	subID := np.topicID(topic) + "/" + subEventSubscriptions + "/" + name
+
+	switch r.Method {
+	case http.MethodPut, http.MethodPatch:
+		h.putNamespaceSubscription(w, r, np, topic, name)
+	case http.MethodGet:
+		es, err := h.namespaces.GetNamespaceSubscription(np.sub, np.rg, np.name, topic, name)
+		if err != nil {
+			writeChildNotFound(w, namespaceSubscriptionType, subID)
+			return
+		}
+
+		azurearm.WriteJSON(w, http.StatusOK, namespaceSubscriptionJSON(np, topic, es.Name, es.Properties))
+	case http.MethodDelete:
+		writeDeleteStatus(w, h.namespaces.DeleteNamespaceSubscription(np.sub, np.rg, np.name, topic, name))
+	default:
+		writeMethodNotAllowed(w)
+	}
+}
+
+// putNamespaceSubscription serves CreateOrUpdate (PUT) and Update (PATCH,
+// properties merged onto the stored ones).
+func (h *Handler) putNamespaceSubscription(w http.ResponseWriter, r *http.Request, np *nsPath, topic, name string) {
+	var body struct {
+		Properties json.RawMessage `json:"properties"`
+	}
+
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	props := body.Properties
+
+	if r.Method == http.MethodPatch {
+		cur, err := h.namespaces.GetNamespaceSubscription(np.sub, np.rg, np.name, topic, name)
+		if err != nil {
+			writeChildNotFound(w, namespaceSubscriptionType, np.topicID(topic)+"/"+subEventSubscriptions+"/"+name)
+			return
+		}
+
+		props = mergeRawProperties(cur.Properties, body.Properties)
+	}
+
+	es, created, err := h.namespaces.PutNamespaceSubscription(np.sub, np.rg, np.name, topic, name, props)
+	if err != nil {
+		writeParentNotFound(w, "namespaces/topics/eventSubscriptions", np.topicID(topic))
+		return
+	}
+
+	azurearm.WriteJSON(w, createdStatus(created && r.Method == http.MethodPut),
+		namespaceSubscriptionJSON(np, topic, es.Name, es.Properties))
+}
+
+func (h *Handler) listNamespaceSubscriptions(w http.ResponseWriter, r *http.Request, np *nsPath, topic string) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	subs, err := h.namespaces.ListNamespaceSubscriptions(np.sub, np.rg, np.name, topic)
+	if err != nil {
+		writeChildNotFound(w, namespaceTopicType, np.topicID(topic))
+		return
+	}
+
+	out := make([]childJSON, 0, len(subs))
+	for _, es := range subs {
+		out = append(out, namespaceSubscriptionJSON(np, topic, es.Name, es.Properties))
+	}
+
+	writeList(w, out)
+}
+
+func namespaceTopicJSON(np *nsPath, name string, raw json.RawMessage) childJSON {
+	props := decodeProps(raw)
+	props["provisioningState"] = provisioningSucceeded
+	setDefault(props, "publisherType", "Custom")
+	setDefault(props, "inputSchema", inputSchemaCloudEvents)
+	setDefault(props, "eventRetentionInDays", 1)
+
+	out, _ := json.Marshal(props)
+
+	return childJSON{ID: np.topicID(name), Name: name, Type: namespaceTopicType, Properties: out}
+}
+
+func namespaceSubscriptionJSON(np *nsPath, topic, name string, raw json.RawMessage) childJSON {
+	props := decodeProps(raw)
+	props["provisioningState"] = provisioningSucceeded
+	setDefault(props, "eventDeliverySchema", inputSchemaCloudEvents)
+
+	dc, _ := props["deliveryConfiguration"].(map[string]any)
+	if dc == nil {
+		dc = map[string]any{}
+	}
+
+	setDefault(dc, "deliveryMode", "Queue")
+
+	if dc["deliveryMode"] == "Queue" {
+		q, _ := dc["queue"].(map[string]any)
+		if q == nil {
+			q = map[string]any{}
+		}
+
+		setDefault(q, "receiveLockDurationInSeconds", defaultLockSeconds)
+		setDefault(q, "maxDeliveryCount", defaultMaxDeliveryCount)
+		setDefault(q, "eventTimeToLive", "P1D")
+		dc["queue"] = q
+	}
+
+	props["deliveryConfiguration"] = dc
+
+	out, _ := json.Marshal(props)
+
+	return childJSON{
+		ID:         np.topicID(topic) + "/" + subEventSubscriptions + "/" + name,
+		Name:       name,
+		Type:       namespaceSubscriptionType,
+		Properties: out,
+	}
+}
+
+func decodeProps(raw json.RawMessage) map[string]any {
+	props := map[string]any{}
+	if len(raw) > 0 {
+		_ = json.Unmarshal(raw, &props)
+	}
+
+	return props
+}
+
+func createdStatus(created bool) int {
+	if created {
+		return http.StatusCreated
+	}
+
+	return http.StatusOK
+}
+
+// writeChildNotFound answers a read of a missing child resource.
+func writeChildNotFound(w http.ResponseWriter, typ, id string) {
+	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", "The Resource '"+typ+"' with id '"+id+"' was not found.")
+}
