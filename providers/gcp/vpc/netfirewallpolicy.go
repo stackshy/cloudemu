@@ -3,7 +3,9 @@ package vpc
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -29,6 +31,8 @@ const (
 	fieldSrcRanges  = "srcIpRanges"
 	fieldDestRanges = "destIpRanges"
 	anyIPv6         = "::/0"
+
+	fieldLayer4 = "layer4Configs"
 
 	actionGotoNext = "goto_next"
 	directionIn    = "INGRESS"
@@ -143,8 +147,8 @@ func defaultRules() []any {
 			fieldKind: ruleKind, fieldPriority: float64(s.priority), fieldDirection: s.direction,
 			fieldAction: actionGotoNext, "enableLogging": false,
 			fieldMatch: map[string]any{
-				s.field:         []any{s.ranges},
-				"layer4Configs": []any{map[string]any{"ipProtocol": "all"}},
+				s.field:     []any{s.ranges},
+				fieldLayer4: []any{map[string]any{"ipProtocol": "all"}},
 			},
 		})
 	}
@@ -218,14 +222,65 @@ func (m *Mock) checkRule(rule map[string]any, project string, mirroring bool) er
 		return err
 	}
 
-	if len(list(object(rule, fieldMatch), "layer4Configs")) == 0 {
-		return requiredField("resource.match.layer4Configs")
+	if err := checkRuleMatch(object(rule, fieldMatch)); err != nil {
+		return err
 	}
 
 	rule[fieldKind] = ruleKind
 	setDefault(rule, "enableLogging", false)
 
 	return m.canonicalTargets(rule, project)
+}
+
+// checkRuleMatch requires a rule's match to name its protocols, and its IP
+// ranges and ports to be well formed.
+func checkRuleMatch(match map[string]any) error {
+	configs := list(match, fieldLayer4)
+	if len(configs) == 0 {
+		return requiredField("resource.match.layer4Configs")
+	}
+
+	for _, field := range []string{fieldSrcRanges, fieldDestRanges} {
+		for i, raw := range list(match, field) {
+			s := fmt.Sprint(raw)
+			if _, _, err := net.ParseCIDR(s); err != nil {
+				return invalidField(fmt.Sprintf("resource.match.%s[%d]", field, i), s, "Must be a CIDR range.")
+			}
+		}
+	}
+
+	for i, raw := range configs {
+		config, _ := raw.(map[string]any)
+
+		for j, port := range list(config, "ports") {
+			if s := fmt.Sprint(port); !validPortRange(s) {
+				return invalidField(fmt.Sprintf("resource.match.layer4Configs[%d].ports[%d]", i, j), s,
+					"Must be a port number between 0 and 65535 or a range of them.")
+			}
+		}
+	}
+
+	return nil
+}
+
+// validPortRange reports whether s is a port ("22") or an ascending port range
+// ("80-90").
+func validPortRange(s string) bool {
+	const portBits = 16
+
+	first, last, isRange := strings.Cut(s, "-")
+	if !isRange {
+		last = first
+	}
+
+	from, err := strconv.ParseUint(first, 10, portBits)
+	if err != nil {
+		return false
+	}
+
+	to, err := strconv.ParseUint(last, 10, portBits)
+
+	return err == nil && from <= to
 }
 
 func checkRuleAction(rule map[string]any, mirroring bool) error {

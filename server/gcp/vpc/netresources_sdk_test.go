@@ -425,3 +425,72 @@ func TestInterconnectPatchAsRead(t *testing.T) {
 		t.Error("requestedLinkCount 500 was accepted")
 	}
 }
+
+// TestFirewallPolicyRuleMatchValidation sends malformed match blocks to every
+// verb that writes a policy rule: ranges must be CIDR and ports must be a port
+// number or an ascending range of them.
+func TestFirewallPolicyRuleMatchValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	st, b := rawCall(t, ts, "POST", "global/firewallPolicies", `{"name":"pol"}`)
+	wantCode(t, "insert policy", st, 200, b)
+
+	rule := func(priority, match string) string {
+		return `{"priority":` + priority + `,"direction":"INGRESS","action":"allow","match":{` + match + `}}`
+	}
+	ports := func(p string) string {
+		return `"layer4Configs":[{"ipProtocol":"tcp"},{"ipProtocol":"tcp","ports":[` + p + `]}]`
+	}
+	ranges := func(field, r string) string {
+		return `"` + field + `":[` + r + `],"layer4Configs":[{"ipProtocol":"all"}]`
+	}
+
+	const portField = "'resource.match.layer4Configs[1].ports[0]': "
+
+	bad := []struct{ match, want string }{
+		{ranges("srcIpRanges", `"not-a-cidr"`), "'resource.match.srcIpRanges[0]': 'not-a-cidr'"},
+		{ranges("srcIpRanges", `"10.0.0.0/8","10.0.0.0/33"`), "'resource.match.srcIpRanges[1]': '10.0.0.0/33'"},
+		{ranges("destIpRanges", `"300.0.0.0/8"`), "'resource.match.destIpRanges[0]': '300.0.0.0/8'"},
+		{ports(`"99999"`), portField + "'99999'"},
+		{ports(`"-1"`), portField + "'-1'"},
+		{ports(`"http"`), portField + "'http'"},
+		{ports(`""`), portField + "''"},
+		{ports(`"90-80"`), portField + "'90-80'"},
+		{ports(`"80-65536"`), portField + "'80-65536'"},
+		{ports(`"80-90-100"`), portField + "'80-90-100'"},
+	}
+
+	for _, c := range bad {
+		for _, verb := range []string{"addRule", "addPacketMirroringRule"} {
+			body := rule("100", c.match)
+			if verb != "addRule" {
+				body = strings.Replace(body, `"allow"`, `"mirror"`, 1)
+			}
+
+			st, b := rawCall(t, ts, "POST", "global/firewallPolicies/pol/"+verb, body)
+			if st != 400 || !strings.Contains(errMessage(b), c.want) {
+				t.Errorf("%s %s: status %d msg %q, want 400 naming %s", verb, c.match, st, errMessage(b), c.want)
+			}
+		}
+	}
+
+	good := []string{
+		ranges("srcIpRanges", `"0.0.0.0/0","192.0.2.7/32"`), ranges("srcIpRanges", `"2001:db8::/32"`),
+		ports(`"0"`), ports(`"22","80-90","65535"`), ports(`"0-65535"`),
+	}
+
+	for i, match := range good {
+		st, b := rawCall(t, ts, "POST", "global/firewallPolicies/pol/addRule", rule(strconv.Itoa(200+i), match))
+		wantCode(t, match, st, 200, b)
+	}
+
+	st, b = rawCall(t, ts, "POST", "global/firewallPolicies/pol/patchRule?priority=200", `{"match":{`+bad[0].match+`}}`)
+	wantCode(t, "patchRule with a bad range", st, 400, b)
+
+	st, b = rawCall(t, ts, "GET", "global/firewallPolicies/pol/getRule?priority=200", "")
+	wantCode(t, "getRule", st, 200, b)
+
+	if got := b["match"].(map[string]any)["srcIpRanges"].([]any)[0]; got != "0.0.0.0/0" {
+		t.Errorf("srcIpRanges after a rejected patch = %v, want the original", got)
+	}
+}
