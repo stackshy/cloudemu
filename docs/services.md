@@ -3842,24 +3842,22 @@ AWS-only. Real `aws-sdk-go-v2/service/configservice` clients (and the
 The control-plane CRUD/state paths (configuration recorders, delivery channels,
 config rules, conformance packs, organization rules/packs, aggregators and
 authorizations, remediation, stored queries, and retention) are faithfully
-emulated. The compliance, evaluation, discovered-resource, and aggregate-query
-read/analytics surfaces are **synthesized approximations** (see below), not full
-parity: the emulator runs no real Config recording pipeline, so they answer from
-the emulator's own recorded state rather than from continuously discovered
-configuration data.
+emulated. The configuration recorder discovers the resources of the other
+emulated AWS services, a documented set of AWS-managed rules is evaluated against
+them, and conformance packs deploy the rules in their template (see below).
 
 | Family | Operations |
 |--------|-----------|
 | Configuration recorders | PutConfigurationRecorder, DescribeConfigurationRecorders, DescribeConfigurationRecorderStatus, DeleteConfigurationRecorder, StartConfigurationRecorder, StopConfigurationRecorder, ListConfigurationRecorders, PutServiceLinkedConfigurationRecorder, PutThirdPartyServiceLinkedConfigurationRecorder, DeleteServiceLinkedConfigurationRecorder, AssociateResourceTypes, DisassociateResourceTypes |
 | Delivery channels | PutDeliveryChannel, DescribeDeliveryChannels, DescribeDeliveryChannelStatus, DeleteDeliveryChannel, DeliverConfigSnapshot |
 | Config rules | PutConfigRule, DescribeConfigRules, DeleteConfigRule, DescribeConfigRuleEvaluationStatus, StartConfigRulesEvaluation, PutEvaluations, PutExternalEvaluation, DeleteEvaluationResults, GetCustomRulePolicy |
-| Compliance (synthesized) | DescribeComplianceByConfigRule, DescribeComplianceByResource, GetComplianceDetailsByConfigRule, GetComplianceDetailsByResource, GetComplianceSummaryByConfigRule, GetComplianceSummaryByResourceType |
+| Compliance | DescribeComplianceByConfigRule, DescribeComplianceByResource, GetComplianceDetailsByConfigRule, GetComplianceDetailsByResource, GetComplianceSummaryByConfigRule, GetComplianceSummaryByResourceType |
 | Conformance packs | PutConformancePack, DescribeConformancePacks, DescribeConformancePackStatus, DeleteConformancePack, GetConformancePackComplianceDetails, GetConformancePackComplianceSummary, DescribeConformancePackCompliance, ListConformancePackComplianceScores |
 | Organization rules/packs | PutOrganizationConfigRule, DescribeOrganizationConfigRules, DescribeOrganizationConfigRuleStatuses, DeleteOrganizationConfigRule, GetOrganizationConfigRuleDetailedStatus, GetOrganizationCustomRulePolicy, PutOrganizationConformancePack, DescribeOrganizationConformancePacks, DescribeOrganizationConformancePackStatuses, DeleteOrganizationConformancePack, GetOrganizationConformancePackDetailedStatus |
 | Aggregators / authorizations | PutConfigurationAggregator, DescribeConfigurationAggregators, DeleteConfigurationAggregator, DescribeConfigurationAggregatorSourcesStatus, PutAggregationAuthorization, DescribeAggregationAuthorizations, DeleteAggregationAuthorization, DescribePendingAggregationRequests, DeletePendingAggregationRequest |
-| Aggregate queries (synthesized) | DescribeAggregateComplianceByConfigRules, DescribeAggregateComplianceByConformancePacks, GetAggregateComplianceDetailsByConfigRule, GetAggregateConfigRuleComplianceSummary, GetAggregateConformancePackComplianceSummary, GetAggregateDiscoveredResourceCounts, GetAggregateResourceConfig, BatchGetAggregateResourceConfig, ListAggregateDiscoveredResources, SelectAggregateResourceConfig |
+| Aggregate queries (local account and region) | DescribeAggregateComplianceByConfigRules, DescribeAggregateComplianceByConformancePacks, GetAggregateComplianceDetailsByConfigRule, GetAggregateConfigRuleComplianceSummary, GetAggregateConformancePackComplianceSummary, GetAggregateDiscoveredResourceCounts, GetAggregateResourceConfig, BatchGetAggregateResourceConfig, ListAggregateDiscoveredResources, SelectAggregateResourceConfig |
 | Remediation | PutRemediationConfigurations, DescribeRemediationConfigurations, DeleteRemediationConfiguration, PutRemediationExceptions, DescribeRemediationExceptions, DeleteRemediationExceptions, DescribeRemediationExecutionStatus, StartRemediationExecution |
-| Resource config (synthesized) | PutResourceConfig, GetResourceConfigHistory, DeleteResourceConfig, BatchGetResourceConfig, ListDiscoveredResources, GetDiscoveredResourceCounts, SelectResourceConfig, StartResourceEvaluation, GetResourceEvaluationSummary, ListResourceEvaluations |
+| Resource config | PutResourceConfig, GetResourceConfigHistory, DeleteResourceConfig, BatchGetResourceConfig, ListDiscoveredResources, GetDiscoveredResourceCounts, SelectResourceConfig, StartResourceEvaluation, GetResourceEvaluationSummary, ListResourceEvaluations |
 | Stored queries / retention / connectors | PutStoredQuery, GetStoredQuery, ListStoredQueries, DeleteStoredQuery, PutRetentionConfiguration, DescribeRetentionConfigurations, DeleteRetentionConfiguration, PutConnector, GetConnector, ListConnectors, DeleteConnector |
 | Tags | TagResource, UntagResource, ListTagsForResource |
 
@@ -3878,27 +3876,69 @@ evaluations and roll a rule's aggregate compliance up from them (any
 NON_COMPLIANT wins). Batch mutations (`PutRemediationConfigurations`) validate
 every entry before applying any, so a bad entry never partially mutates.
 
-**Synthesized surfaces (a deliberate simplification).** The emulator runs no real
-recording pipeline, so the discovered-resource and query surfaces are backed by
-what callers supply via `PutResourceConfig`: `GetResourceConfigHistory`,
-`BatchGetResourceConfig`, `ListDiscoveredResources`, `GetDiscoveredResourceCounts`
-and `SelectResourceConfig` answer from that in-memory store (a resource never
-recorded is `ResourceNotDiscoveredException`). `SelectResourceConfig` /
-`SelectAggregateResourceConfig` parse a supported subset of the Config SQL SELECT
-grammar (a projection plus an optional `WHERE resourceType = '...'` equality);
-unsupported syntax is a typed `InvalidExpressionException`. Aggregate-query
-operations validate the aggregator exists and gate results on authorization: the
-local account/region contributes data only when the aggregator selects it AND a
-matching `AggregationAuthorization` exists. An unauthorized source contributes
-nothing. Compliance summaries are derived from reported evaluations.
-`PutEvaluations` validates an opaque result token (issued per rule at create time
-and refreshed by `StartConfigRulesEvaluation`); an unknown/malformed token is
-`InvalidResultTokenException`. `StartResourceEvaluation`/`GetResourceEvaluationSummary`,
-pending aggregation requests, and organization per-account detailed statuses
-return plausible synthesized results. Conformance-pack and organization-pack
-creation completes instantly (always `CREATE_COMPLETE`; the transient in-progress
-states are never observable). This preserves the SDK wire shapes for
-build-and-orchestrate testing without a dependency on real Config data.
+**Recording.** While a recorder is recording, it lists the account's resources
+through the same discovery engine as Resource Groups Tagging and Resource
+Explorer, for its own region, and stores a configuration item per change
+(`ResourceDiscovered`, `OK`, `ResourceDeleted`) with its history. This happens on
+every Config read and on the `serve` ticker, so several changes between two looks
+become one item. The recording group and its strategies are honoured; as in AWS,
+the IAM types are only recorded with `includeGlobalResourceTypes`. A combination
+the `RecordingGroup` API page rules out is `InvalidRecordingGroupException`. When a
+type leaves the group its items stay, unchanged and no longer evaluated, until the
+resource is deleted (`ResourceDeletedNotRecorded`). EC2 instances,
+volumes, VPCs, subnets, security groups, network interfaces and Elastic IPs, S3
+buckets, DynamoDB tables, Lambda functions, RDS instances and clusters, KMS keys,
+SNS topics, SQS queues and IAM users, roles, groups and customer policies carry
+their configuration; other discovered types carry identity and tags only.
+Resources supplied with `PutResourceConfig` are kept next to them.
+
+**Managed rules.** These identifiers are evaluated when the rule is put, when a
+resource changes, and by `StartConfigRulesEvaluation`: REQUIRED_TAGS,
+INCOMING_SSH_DISABLED, RESTRICTED_INCOMING_TRAFFIC,
+VPC_DEFAULT_SECURITY_GROUP_CLOSED, ENCRYPTED_VOLUMES, EC2_VOLUME_INUSE_CHECK,
+EIP_ATTACHED, EC2_IMDSV2_CHECK, EC2_INSTANCE_NO_PUBLIC_IP, DESIRED_INSTANCE_TYPE,
+INSTANCES_IN_VPC, S3_BUCKET_VERSIONING_ENABLED,
+S3_BUCKET_SERVER_SIDE_ENCRYPTION_ENABLED,
+S3_BUCKET_LEVEL_PUBLIC_ACCESS_PROHIBITED, S3_BUCKET_LOGGING_ENABLED,
+RDS_STORAGE_ENCRYPTED, RDS_INSTANCE_PUBLIC_ACCESS_CHECK, RDS_MULTI_AZ_SUPPORT,
+DB_INSTANCE_BACKUP_ENABLED, RDS_INSTANCE_DELETION_PROTECTION_ENABLED,
+DYNAMODB_PITR_ENABLED, CMK_BACKING_KEY_ROTATION_ENABLED,
+KMS_CMK_NOT_SCHEDULED_FOR_DELETION, SNS_ENCRYPTED_KMS, LAMBDA_INSIDE_VPC and
+LAMBDA_DLQ_CHECK. Any other managed rule, and every custom rule, is accepted and
+stays `INSUFFICIENT_DATA` until results arrive through `PutEvaluations` or
+`PutExternalEvaluation`; Config never guesses a result.
+
+**Conformance packs.** The template (JSON or YAML, inline or in S3) is resolved
+and its `AWS::Config::ConfigRule` and `AWS::Config::RemediationConfiguration`
+resources are deployed as `<rule name>-<pack id>`. Updating the pack updates,
+adds and removes them, and deleting it removes them. Changing such a rule
+directly is `ResourceInUseException`; an invalid template is
+`ConformancePackTemplateValidationException` and changes nothing. Pack compliance
+and scores come from the evaluations of its rules.
+
+**Notifications and delivery.** Item and compliance changes are published to the
+default EventBridge bus (`Config Configuration Item Change`, `Config Rules
+Compliance Change`) and to the delivery channel's SNS topic.
+`DeliverConfigSnapshot` writes the gzipped snapshot to the channel's bucket under
+`AWSLogs/<account>/Config/<region>/...` and reports the outcome in
+`DescribeDeliveryChannelStatus`. `PutDeliveryChannel` accepts a bucket of any
+region and rejects a missing one with `NoSuchBucketException`; a snapshot can only
+be written to a bucket in the recorder's own region.
+
+**Simplifications.** Remediation is stored but never executed: there is no SSM
+Automation behind it, so `StartRemediationExecution` only validates and
+`DescribeRemediationExecutionStatus` is empty. `DAILY` recording is stored but
+changes are recorded continuously, and no periodic snapshot or history files are
+delivered. `SelectResourceConfig` / `SelectAggregateResourceConfig` parse a subset
+of the Config SQL grammar (a projection plus an optional
+`WHERE resourceType = '...'`); other syntax is `InvalidExpressionException`.
+Aggregate queries cover the local account and region, which contributes data only
+when the aggregator selects it and a matching `AggregationAuthorization` exists.
+`PutEvaluations` validates an opaque result token (issued per rule and refreshed
+by `StartConfigRulesEvaluation`); an unknown one is `InvalidResultTokenException`.
+Proactive resource evaluations, pending aggregation requests and organization
+per-account statuses return synthesized results, and pack creation completes
+instantly.
 
 **Total: 102 operations.**
 ## 37. Data Integration (Glue)

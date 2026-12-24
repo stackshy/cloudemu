@@ -9,15 +9,21 @@ import (
 
 type cfgEvaluation = cfgdriver.Evaluation
 
+type complianceByRuleReq struct {
+	ConfigRuleNames []string `json:"ConfigRuleNames"`
+	ComplianceTypes []string `json:"ComplianceTypes"`
+	NextToken       string   `json:"NextToken"`
+}
+
 type describeComplianceByRuleResp struct {
 	ComplianceByConfigRules []complianceByRuleJSON `json:"ComplianceByConfigRules"`
 	NextToken               string                 `json:"NextToken,omitempty"`
 }
 
 func (h *Handler) describeComplianceByConfigRule(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *describeRulesReq) (any, error) {
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *complianceByRuleReq) (any, error) {
 		rules, next, err := h.cfg.DescribeComplianceByConfigRule(
-			ctx, req.ConfigRuleNames, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ConfigRuleNames, pageFrom(req.NextToken, 0), req.ComplianceTypes...)
 		if err != nil {
 			return nil, err
 		}
@@ -35,10 +41,11 @@ func (h *Handler) describeComplianceByConfigRule(w http.ResponseWriter, r *http.
 }
 
 type resourceComplianceReq struct {
-	ResourceType string `json:"ResourceType"`
-	ResourceID   string `json:"ResourceId"`
-	NextToken    string `json:"NextToken"`
-	Limit        int32  `json:"Limit"`
+	ResourceType    string   `json:"ResourceType"`
+	ResourceID      string   `json:"ResourceId"`
+	ComplianceTypes []string `json:"ComplianceTypes"`
+	NextToken       string   `json:"NextToken"`
+	Limit           int32    `json:"Limit"`
 }
 
 type complianceByResourceJSON struct {
@@ -55,7 +62,7 @@ type describeComplianceByResourceResp struct {
 func (h *Handler) describeComplianceByResource(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceComplianceReq) (any, error) {
 		items, next, err := h.cfg.DescribeComplianceByResource(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
 		if err != nil {
 			return nil, err
 		}
@@ -65,7 +72,7 @@ func (h *Handler) describeComplianceByResource(w http.ResponseWriter, r *http.Re
 			out = append(out, complianceByResourceJSON{
 				ResourceType: items[i].ResourceType,
 				ResourceID:   items[i].ResourceID,
-				Compliance:   &complianceJSON{ComplianceType: "COMPLIANT"},
+				Compliance:   &complianceJSON{ComplianceType: items[i].Compliance},
 			})
 		}
 
@@ -100,27 +107,24 @@ type complianceDetailsResp struct {
 func (h *Handler) getComplianceDetailsByConfigRule(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *ruleNamePageReq) (any, error) {
 		evals, next, err := h.cfg.GetComplianceDetailsByConfigRule(
-			ctx, req.ConfigRuleName, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ConfigRuleName, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
 		if err != nil {
 			return nil, err
 		}
 
-		return complianceDetailsResp{EvaluationResults: evalResults(req.ConfigRuleName, evals), NextToken: next}, nil
+		return complianceDetailsResp{EvaluationResults: evalResults(evals), NextToken: next}, nil
 	})
 }
 
 func (h *Handler) getComplianceDetailsByResource(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceComplianceReq) (any, error) {
 		evals, next, err := h.cfg.GetComplianceDetailsByResource(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit), req.ComplianceTypes...)
 		if err != nil {
 			return nil, err
 		}
 
-		// The by-resource driver call spans every rule and does not surface which
-		// rule produced each evaluation, so the qualifier's ConfigRuleName is left
-		// empty; ResourceType/ResourceId still come from the stored evaluation.
-		return complianceDetailsResp{EvaluationResults: evalResults("", evals), NextToken: next}, nil
+		return complianceDetailsResp{EvaluationResults: evalResults(evals), NextToken: next}, nil
 	})
 }
 
@@ -152,40 +156,54 @@ type summaryByTypeReq struct {
 	ResourceTypes []string `json:"ResourceTypes"`
 }
 
-type summaryByTypeResp struct {
-	ComplianceSummariesByResourceType []struct {
-		ResourceType      string                 `json:"ResourceType,omitempty"`
-		ComplianceSummary *complianceSummaryJSON `json:"ComplianceSummary,omitempty"`
-	} `json:"ComplianceSummariesByResourceType"`
+type summaryByTypeJSON struct {
+	ResourceType      string                 `json:"ResourceType,omitempty"`
+	ComplianceSummary *complianceSummaryJSON `json:"ComplianceSummary,omitempty"`
 }
 
+type summaryByTypeResp struct {
+	ComplianceSummariesByResourceType []summaryByTypeJSON `json:"ComplianceSummariesByResourceType"`
+}
+
+// getComplianceSummaryByResourceType returns one summary per requested type, or
+// one total without a type when the request names none.
 func (h *Handler) getComplianceSummaryByResourceType(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *summaryByTypeReq) (any, error) {
-		c, nc, err := h.cfg.GetComplianceSummaryByResourceType(ctx, req.ResourceTypes)
-		if err != nil {
-			return nil, err
+		types := req.ResourceTypes
+		if len(types) == 0 {
+			types = []string{""}
 		}
 
-		var resp summaryByTypeResp
-		resp.ComplianceSummariesByResourceType = append(resp.ComplianceSummariesByResourceType, struct {
-			ResourceType      string                 `json:"ResourceType,omitempty"`
-			ComplianceSummary *complianceSummaryJSON `json:"ComplianceSummary,omitempty"`
-		}{ResourceType: "", ComplianceSummary: summary(c, nc)})
+		out := make([]summaryByTypeJSON, 0, len(types))
 
-		return resp, nil
+		for _, t := range types {
+			var only []string
+			if t != "" {
+				only = []string{t}
+			}
+
+			c, nc, err := h.cfg.GetComplianceSummaryByResourceType(ctx, only)
+			if err != nil {
+				return nil, err
+			}
+
+			out = append(out, summaryByTypeJSON{ResourceType: t, ComplianceSummary: summary(c, nc)})
+		}
+
+		return summaryByTypeResp{ComplianceSummariesByResourceType: out}, nil
 	})
 }
 
 // evalResults converts driver evaluations into wire EvaluationResult records,
 // each carrying the EvaluationResultIdentifier that consumers key results by.
-func evalResults(configRuleName string, evals []cfgEvaluation) []evaluationResultJSON {
+func evalResults(evals []cfgEvaluation) []evaluationResultJSON {
 	out := make([]evaluationResultJSON, 0, len(evals))
 	for i := range evals {
 		ordering := epochOrNil(evals[i].OrderingTimestamp)
 		out = append(out, evaluationResultJSON{
 			EvaluationResultIdentifier: &evaluationResultIdentifierJSON{
 				EvaluationResultQualifier: &evaluationResultQualifierJSON{
-					ConfigRuleName: configRuleName,
+					ConfigRuleName: evals[i].ConfigRuleName,
 					ResourceType:   evals[i].ComplianceResourceType,
 					ResourceID:     evals[i].ComplianceResourceID,
 				},

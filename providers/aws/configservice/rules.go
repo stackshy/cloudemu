@@ -2,17 +2,110 @@ package configservice
 
 import (
 	"context"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
+// serviceConformancePacks creates the rules a conformance pack deploys.
+const serviceConformancePacks = "config-conforms.amazonaws.com"
+
 // PutConfigRule creates or updates a config rule (upsert semantics matching real
 // Config). A new rule is assigned an ARN, ID, and ACTIVE state; its compliance
-// starts as INSUFFICIENT_DATA until an evaluation is reported.
+// starts as INSUFFICIENT_DATA. A managed rule that is evaluated here is then
+// evaluated against the recorded resources at once. A rule that belongs to a
+// conformance pack can only be changed through the pack.
 //
 //nolint:gocritic // rule is the driver ConfigRule input, taken by value to match the driver API.
-func (m *Mock) PutConfigRule(_ context.Context, rule driver.ConfigRule) error {
+func (m *Mock) PutConfigRule(ctx context.Context, rule driver.ConfigRule) error {
+	if err := validateRule(&rule); err != nil {
+		return err
+	}
+
+	// createMu makes the limit check and the insert one step, and keeps a
+	// conformance pack from changing the rule meanwhile.
+	m.createMu.Lock()
+
+	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok && existing.packOwned() {
+		m.createMu.Unlock()
+
+		return packOwned(rule.ConfigRuleName)
+	}
+
+	if !m.rules.Has(rule.ConfigRuleName) && m.rules.Len() >= maxConfigRules {
+		m.createMu.Unlock()
+
+		return tagged(driver.ExMaxNumberOfConfigRulesExceeded, failedPreconditionCode,
+			"an account supports at most %d config rules", maxConfigRules)
+	}
+
+	m.upsertRule(&rule)
+	m.createMu.Unlock()
+
+	m.syncResources(ctx)
+	m.evaluateRules(ctx, []string{rule.ConfigRuleName}, true)
+
+	return nil
+}
+
+func packOwned(name string) error {
+	return resourceInUse("the config rule %q belongs to a conformance pack; change the pack instead", name)
+}
+
+// packOwned reports whether a conformance pack deployed the rule.
+func (rd *ruleData) packOwned() bool {
+	rd.mu.RLock()
+	defer rd.mu.RUnlock()
+
+	return rd.rule.CreatedBy == serviceConformancePacks
+}
+
+// upsertRule stores rule, keeping the identity and results of an existing one.
+// The caller holds createMu and has validated the rule.
+func (m *Mock) upsertRule(rule *driver.ConfigRule) {
+	next := copyRule(rule)
+	next.ConfigRuleState = driver.RuleStateActive
+
+	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok {
+		existing.mu.Lock()
+		defer existing.mu.Unlock()
+
+		next.ConfigRuleArn = existing.rule.ConfigRuleArn
+		next.ConfigRuleID = existing.rule.ConfigRuleID
+		next.CreatedBy = existing.rule.CreatedBy
+		next.Compliance = existing.rule.Compliance
+		next.LastSuccessfulEval = existing.rule.LastSuccessfulEval
+
+		// Results of a different check say nothing about the new one.
+		if sourceIdentifier(&existing.rule) != sourceIdentifier(&next) {
+			existing.evals = nil
+			next.Compliance = driver.ComplianceInsufficientData
+			next.LastSuccessfulEval = time.Time{}
+		}
+
+		existing.rule = next
+
+		return
+	}
+
+	next.ConfigRuleID = idgen.GenerateID("config-rule-")
+	next.ConfigRuleArn = m.arn("config-rule/" + next.ConfigRuleID)
+	next.Compliance = driver.ComplianceInsufficientData
+	next.LastSuccessfulEval = time.Time{}
+
+	m.rules.Set(next.ConfigRuleName, &ruleData{rule: next, resultToken: m.issueResultToken(next.ConfigRuleName)})
+}
+
+func sourceIdentifier(r *driver.ConfigRule) string {
+	if r.Source == nil {
+		return ""
+	}
+
+	return r.Source.Owner + "/" + r.Source.SourceIdentifier
+}
+
+func validateRule(rule *driver.ConfigRule) error {
 	if rule.ConfigRuleName == "" {
 		return invalidParameter("ConfigRuleName is required")
 	}
@@ -25,57 +118,7 @@ func (m *Mock) PutConfigRule(_ context.Context, rule driver.ConfigRule) error {
 		return err
 	}
 
-	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok {
-		existing.mu.Lock()
-		// Preserve the identity fields; update the mutable config.
-		rule.ConfigRuleArn = existing.rule.ConfigRuleArn
-		rule.ConfigRuleID = existing.rule.ConfigRuleID
-		rule.CreatedBy = existing.rule.CreatedBy
-		rule.ConfigRuleState = driver.RuleStateActive
-		rule.Compliance = existing.rule.Compliance
-		rule.Tags = copyTags(rule.Tags)
-		existing.rule = rule
-		existing.mu.Unlock()
-
-		return nil
-	}
-
-	// Cap creates under createMu so the limit check + insert is atomic and the
-	// per-account rule cap can't be raced past.
-	m.createMu.Lock()
-	defer m.createMu.Unlock()
-
-	// Re-check under the lock: a concurrent create of the SAME name must be an
-	// idempotent upsert, never a ResourceInUseException (real Config semantics).
-	if existing, ok := m.rules.Get(rule.ConfigRuleName); ok {
-		existing.mu.Lock()
-		rule.ConfigRuleArn = existing.rule.ConfigRuleArn
-		rule.ConfigRuleID = existing.rule.ConfigRuleID
-		rule.CreatedBy = existing.rule.CreatedBy
-		rule.ConfigRuleState = driver.RuleStateActive
-		rule.Compliance = existing.rule.Compliance
-		rule.Tags = copyTags(rule.Tags)
-		existing.rule = rule
-		existing.mu.Unlock()
-
-		return nil
-	}
-
-	if m.rules.Len() >= maxConfigRules {
-		return tagged(driver.ExMaxNumberOfConfigRulesExceeded, failedPreconditionCode,
-			"an account supports at most %d config rules", maxConfigRules)
-	}
-
-	rule.ConfigRuleID = idgen.GenerateID("config-rule-")
-	rule.ConfigRuleArn = m.arn("config-rule/" + rule.ConfigRuleID)
-	rule.ConfigRuleState = driver.RuleStateActive
-	rule.Compliance = driver.ComplianceInsufficientData
-	rule.Tags = copyTags(rule.Tags)
-
-	rd := &ruleData{rule: rule, resultToken: m.issueResultToken(rule.ConfigRuleName)}
-	m.rules.Set(rule.ConfigRuleName, rd)
-
-	return nil
+	return validateInputParameters(rule)
 }
 
 // validateRuleSource validates a rule's Source: Owner must be one of the known
@@ -86,7 +129,7 @@ func validateRuleSource(src *driver.RuleSource) error {
 	}
 
 	switch src.Owner {
-	case "AWS":
+	case ownerAWS:
 		if src.SourceIdentifier == "" {
 			return invalidParameter("Source.SourceIdentifier is required for AWS-managed rules")
 		}
@@ -154,27 +197,56 @@ func (m *Mock) allRules() []driver.ConfigRule {
 	return out
 }
 
-// DescribeConfigRules returns the named rules (all if empty), paginated. A
-// named-but-absent rule is a NoSuchConfigRuleException.
-func (m *Mock) DescribeConfigRules(
-	_ context.Context, names []string, page driver.Page,
-) ([]driver.ConfigRule, string, error) {
+// namedRules returns the named rules (all if empty). A named-but-absent rule is
+// a NoSuchConfigRuleException.
+func (m *Mock) namedRules(names []string) ([]driver.ConfigRule, error) {
 	for _, n := range names {
 		if !m.rules.Has(n) {
-			return nil, "", noSuchConfigRule(n)
+			return nil, noSuchConfigRule(n)
 		}
 	}
 
-	filtered := filterByNames(m.allRules(), func(r driver.ConfigRule) string { return r.ConfigRuleName }, names)
-
-	return paginate(filtered, page)
+	return filterByNames(m.allRules(), func(r driver.ConfigRule) string { return r.ConfigRuleName }, names), nil
 }
 
-// DeleteConfigRule removes a rule and any attached remediation configuration.
+// DescribeConfigRules returns the named rules (all if empty), paginated. A
+// named-but-absent rule is a NoSuchConfigRuleException. It must not record
+// resources: the inventory the recorder reads lists config rules through it.
+func (m *Mock) DescribeConfigRules(
+	_ context.Context, names []string, page driver.Page,
+) ([]driver.ConfigRule, string, error) {
+	rules, err := m.namedRules(names)
+	if err != nil {
+		return nil, "", err
+	}
+
+	return paginate(rules, page)
+}
+
+// DeleteConfigRule removes a rule and any attached remediation configuration. A
+// rule that belongs to a conformance pack is removed with the pack.
 func (m *Mock) DeleteConfigRule(_ context.Context, name string) error {
-	if !m.rules.Delete(name) {
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
+	rd, ok := m.rules.Get(name)
+	if !ok {
 		return noSuchConfigRule(name)
 	}
+
+	if rd.packOwned() {
+		return packOwned(name)
+	}
+
+	m.removeRule(name)
+
+	return nil
+}
+
+// removeRule deletes a rule with everything attached to it. The caller holds
+// createMu.
+func (m *Mock) removeRule(name string) {
+	m.rules.Delete(name)
 
 	// Release the dependent remediation config and exceptions so they aren't
 	// orphaned.
@@ -192,8 +264,6 @@ func (m *Mock) DeleteConfigRule(_ context.Context, name string) error {
 		}
 	}
 	m.tokenMu.Unlock()
-
-	return nil
 }
 
 // DescribeConfigRuleEvaluationStatus returns per-rule evaluation status (all if
@@ -201,22 +271,19 @@ func (m *Mock) DeleteConfigRule(_ context.Context, name string) error {
 func (m *Mock) DescribeConfigRuleEvaluationStatus(
 	_ context.Context, names []string, page driver.Page,
 ) ([]driver.ConfigRule, string, error) {
-	for _, n := range names {
-		if !m.rules.Has(n) {
-			return nil, "", noSuchConfigRule(n)
-		}
+	rules, err := m.namedRules(names)
+	if err != nil {
+		return nil, "", err
 	}
 
-	filtered := filterByNames(m.allRules(), func(r driver.ConfigRule) string { return r.ConfigRuleName }, names)
-
-	return paginate(filtered, page)
+	return paginate(rules, page)
 }
 
-// StartConfigRulesEvaluation triggers evaluation of the named rules. Real Config
-// dispatches a fresh opaque result token to each rule's evaluator; the emulator
-// issues a new token per named rule (validated before any mutation). Evaluations
-// then arrive via PutEvaluations carrying that token.
-func (m *Mock) StartConfigRulesEvaluation(_ context.Context, names []string) error {
+// StartConfigRulesEvaluation evaluates the named rules against the recorded
+// resources. Every named rule also gets a fresh opaque result token, the way
+// real Config hands one to a rule's evaluator; results of a rule that is not
+// evaluated here arrive through PutEvaluations carrying that token.
+func (m *Mock) StartConfigRulesEvaluation(ctx context.Context, names []string) error {
 	for _, n := range names {
 		if !m.rules.Has(n) {
 			return noSuchConfigRule(n)
@@ -235,6 +302,13 @@ func (m *Mock) StartConfigRulesEvaluation(_ context.Context, names []string) err
 		rd.resultToken = token
 		rd.mu.Unlock()
 	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	m.syncResources(ctx)
+	m.evaluateRules(ctx, names, true)
 
 	return nil
 }

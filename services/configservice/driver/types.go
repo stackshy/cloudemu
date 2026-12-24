@@ -95,9 +95,31 @@ type DeliveryChannel struct {
 	SnapshotDeliveryProps *ConfigSnapshotDeliveryProperties
 	Tags                  map[string]string
 
-	// Runtime status, synthesized.
+	// Runtime status. LastStatus is the outcome of the last notification sent to
+	// the channel's SNS topic.
 	LastStatus           string
 	LastStatusChangeTime time.Time
+	StreamErrorCode      string
+	StreamErrorMessage   string
+	// SnapshotDelivery is the outcome of the last configuration snapshot
+	// delivery, nil before the first one.
+	SnapshotDelivery *DeliveryInfo
+}
+
+// Delivery outcomes reported for a delivery channel.
+const (
+	DeliverySuccess       = "Success"
+	DeliveryFailure       = "Failure"
+	DeliveryNotApplicable = "Not_Applicable"
+)
+
+// DeliveryInfo is the outcome of the last delivery of one kind on a channel.
+type DeliveryInfo struct {
+	LastStatus         string
+	LastErrorCode      string
+	LastErrorMessage   string
+	LastAttemptTime    time.Time
+	LastSuccessfulTime time.Time
 }
 
 // RuleSource identifies how a rule is evaluated (AWS managed / custom Lambda /
@@ -140,6 +162,9 @@ type RuleScope struct {
 
 // Evaluation is a single compliance evaluation reported via PutEvaluations.
 type Evaluation struct {
+	// ConfigRuleName is the rule that produced the evaluation. It is filled on
+	// read; PutEvaluations takes the rule from the result token.
+	ConfigRuleName         string
 	ComplianceResourceType string
 	ComplianceResourceID   string
 	ComplianceType         string
@@ -161,6 +186,42 @@ type ConformancePack struct {
 	LastUpdateRequestedTime time.Time
 	State                   string
 	Tags                    map[string]string
+
+	// LastUpdateCompletedTime is when the last create or update finished.
+	LastUpdateCompletedTime time.Time
+	// Rules maps each rule name in the template to the name of the config rule
+	// deployed for it.
+	Rules map[string]string
+
+	// Computed on read from the evaluations of the pack's rules.
+	Compliance            string
+	Score                 string
+	CompliantRuleCount    int32
+	NonCompliantRuleCount int32
+}
+
+// ComplianceFilter narrows a conformance pack compliance read. Empty fields do
+// not filter.
+type ComplianceFilter struct {
+	ConfigRuleNames []string
+	ComplianceType  string
+	ResourceType    string
+	ResourceIDs     []string
+}
+
+// DiscoveredFilter narrows ListDiscoveredResources. ResourceName cannot be
+// combined with resource ids.
+type DiscoveredFilter struct {
+	ResourceName   string
+	IncludeDeleted bool
+}
+
+// HistoryWindow narrows and orders GetResourceConfigHistory. Zero times do not
+// bound the window; the default order is newest first.
+type HistoryWindow struct {
+	Earlier time.Time
+	Later   time.Time
+	Forward bool
 }
 
 // OrganizationConfigRule is an org-wide managed/custom rule.
@@ -271,7 +332,17 @@ type RetentionConfiguration struct {
 	RetentionPeriodInDays int32
 }
 
-// ConfigurationItem is a synthesized snapshot of a discovered resource.
+// Configuration item states.
+const (
+	ItemStatusOK         = "OK"
+	ItemStatusDiscovered = "ResourceDiscovered"
+	ItemStatusDeleted    = "ResourceDeleted"
+	// ItemStatusDeletedNotRecorded marks the deletion of a resource whose type the
+	// recorder no longer records.
+	ItemStatusDeletedNotRecorded = "ResourceDeletedNotRecorded"
+)
+
+// ConfigurationItem is a point-in-time record of a resource's configuration.
 type ConfigurationItem struct {
 	ResourceType        string
 	ResourceID          string
@@ -284,12 +355,26 @@ type ConfigurationItem struct {
 	Configuration       string
 	Tags                map[string]string
 	SupplementaryConfig map[string]string
+	AvailabilityZone    string
+	ResourceCreated     time.Time
+	// StateID orders the items of one resource (configurationStateId).
+	StateID string
+	// Discovered is true when the configuration recorder recorded the item, and
+	// false when the caller supplied it with PutResourceConfig.
+	Discovered bool
+	// Compliance is the resource's compliance across all rules. It is computed
+	// by DescribeComplianceByResource and empty elsewhere.
+	Compliance string
 }
 
 // ResourceKey identifies a resource for BatchGetResourceConfig.
 type ResourceKey struct {
 	ResourceType string
 	ResourceID   string
+	// ResourceName and DeletionTime are set on list results only; they are not
+	// part of the identity. DeletionTime is zero unless the resource was deleted.
+	ResourceName string
+	DeletionTime time.Time
 }
 
 // ResourceCount is a per-type discovered-resource count.

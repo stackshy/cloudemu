@@ -14,6 +14,7 @@ const (
 	ExNoSuchOrganizationConformancePack         = "NoSuchOrganizationConformancePackException"
 	ExNoSuchRemediationConfiguration            = "NoSuchRemediationConfigurationException"
 	ExNoSuchRetentionConfiguration              = "NoSuchRetentionConfigurationException"
+	ExInvalidRecordingGroup                     = "InvalidRecordingGroupException"
 	ExInvalidParameterValue                     = "InvalidParameterValueException"
 	ExInvalidResultToken                        = "InvalidResultTokenException"
 	ExInvalidExpression                         = "InvalidExpressionException"
@@ -28,6 +29,8 @@ const (
 	ExInvalidNextToken                          = "InvalidNextTokenException"
 	ExNoAvailableConfigurationRecorder          = "NoAvailableConfigurationRecorderException"
 	ExNoAvailableDeliveryChannel                = "NoAvailableDeliveryChannelException"
+	ExNoRunningConfigurationRecorder            = "NoRunningConfigurationRecorderException"
+	ExConformancePackTemplateValidation         = "ConformancePackTemplateValidationException"
 	ExLastDeliveryChannelDeleteFailed           = "LastDeliveryChannelDeleteFailedException"
 	ExTooManyTags                               = "TooManyTagsException"
 )

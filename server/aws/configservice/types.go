@@ -1,6 +1,7 @@
 package configservice
 
 import (
+	"encoding/json"
 	"time"
 
 	cfgdriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
@@ -56,7 +57,9 @@ func timeFromEpoch(secs *float64) time.Time {
 		return time.Time{}
 	}
 
-	return time.Unix(int64(*secs), 0).UTC()
+	const millis = 1000
+
+	return time.UnixMilli(int64(*secs * millis)).UTC()
 }
 
 // --- Recording group / recorder (lowerCamel document members) ---
@@ -64,12 +67,12 @@ func timeFromEpoch(secs *float64) time.Time {
 type recordingGroupJSON struct {
 	AllSupported               bool     `json:"allSupported"`
 	IncludeGlobalResourceTypes bool     `json:"includeGlobalResourceTypes"`
-	ResourceTypes              []string `json:"resourceTypes,omitempty"`
+	ResourceTypes              []string `json:"resourceTypes"`
 	RecordingStrategy          *struct {
 		UseOnly string `json:"useOnly,omitempty"`
 	} `json:"recordingStrategy,omitempty"`
 	ExclusionByResourceTypes *struct {
-		ResourceTypes []string `json:"resourceTypes,omitempty"`
+		ResourceTypes []string `json:"resourceTypes"`
 	} `json:"exclusionByResourceTypes,omitempty"`
 }
 
@@ -103,7 +106,7 @@ func recordingGroupToWire(g *cfgdriver.RecordingGroup) *recordingGroupJSON {
 	out := &recordingGroupJSON{
 		AllSupported:               g.AllSupported,
 		IncludeGlobalResourceTypes: g.IncludeGlobalResourceTypes,
-		ResourceTypes:              g.ResourceTypes,
+		ResourceTypes:              orEmpty(g.ResourceTypes),
 	}
 
 	if g.RecordingStrategy != "" {
@@ -112,15 +115,22 @@ func recordingGroupToWire(g *cfgdriver.RecordingGroup) *recordingGroupJSON {
 		}{UseOnly: g.RecordingStrategy}
 	}
 
-	// Re-emit the exclusion list when the group uses the exclusion strategy;
-	// otherwise describe would silently drop it (Terraform phantom drift).
-	if g.RecordingStrategy == "EXCLUSION_BY_RESOURCE_TYPES" && len(g.ExclusionByResources) > 0 {
-		out.ExclusionByResourceTypes = &struct {
-			ResourceTypes []string `json:"resourceTypes,omitempty"`
-		}{ResourceTypes: g.ExclusionByResources}
-	}
+	// Config always reports the exclusion list, empty unless the group uses the
+	// exclusion strategy.
+	out.ExclusionByResourceTypes = &struct {
+		ResourceTypes []string `json:"resourceTypes"`
+	}{ResourceTypes: orEmpty(g.ExclusionByResources)}
 
 	return out
+}
+
+// orEmpty makes a missing list encode as [] instead of null.
+func orEmpty(in []string) []string {
+	if in == nil {
+		return []string{}
+	}
+
+	return in
 }
 
 type recordingModeOverrideJSON struct {
@@ -277,7 +287,59 @@ func channelToWire(c *cfgdriver.DeliveryChannel) deliveryChannelJSON {
 }
 
 type channelStatusJSON struct {
-	Name string `json:"name,omitempty"`
+	Name                       string              `json:"name,omitempty"`
+	ConfigSnapshotDeliveryInfo *exportDeliveryJSON `json:"configSnapshotDeliveryInfo,omitempty"`
+	ConfigHistoryDeliveryInfo  *exportDeliveryJSON `json:"configHistoryDeliveryInfo,omitempty"`
+	ConfigStreamDeliveryInfo   *streamDeliveryJSON `json:"configStreamDeliveryInfo,omitempty"`
+}
+
+// exportDeliveryJSON is the outcome of a delivery to S3. It has no fields set
+// before the first one.
+type exportDeliveryJSON struct {
+	LastStatus         string   `json:"lastStatus,omitempty"`
+	LastErrorCode      string   `json:"lastErrorCode,omitempty"`
+	LastErrorMessage   string   `json:"lastErrorMessage,omitempty"`
+	LastAttemptTime    *float64 `json:"lastAttemptTime,omitempty"`
+	LastSuccessfulTime *float64 `json:"lastSuccessfulTime,omitempty"`
+}
+
+// streamDeliveryJSON is the outcome of the last notification sent to SNS.
+type streamDeliveryJSON struct {
+	LastStatus           string   `json:"lastStatus,omitempty"`
+	LastErrorCode        string   `json:"lastErrorCode,omitempty"`
+	LastErrorMessage     string   `json:"lastErrorMessage,omitempty"`
+	LastStatusChangeTime *float64 `json:"lastStatusChangeTime,omitempty"`
+}
+
+func channelStatusToWire(c *cfgdriver.DeliveryChannel) channelStatusJSON {
+	out := channelStatusJSON{
+		Name:                       c.Name,
+		ConfigSnapshotDeliveryInfo: &exportDeliveryJSON{},
+		// Configuration history files are not delivered.
+		ConfigHistoryDeliveryInfo: &exportDeliveryJSON{},
+		ConfigStreamDeliveryInfo: &streamDeliveryJSON{
+			LastStatus:           c.LastStatus,
+			LastErrorCode:        c.StreamErrorCode,
+			LastErrorMessage:     c.StreamErrorMessage,
+			LastStatusChangeTime: epochOrNil(c.LastStatusChangeTime),
+		},
+	}
+
+	if c.SnsTopicARN == "" {
+		out.ConfigStreamDeliveryInfo = &streamDeliveryJSON{LastStatus: cfgdriver.DeliveryNotApplicable}
+	}
+
+	if d := c.SnapshotDelivery; d != nil {
+		out.ConfigSnapshotDeliveryInfo = &exportDeliveryJSON{
+			LastStatus:         d.LastStatus,
+			LastErrorCode:      d.LastErrorCode,
+			LastErrorMessage:   d.LastErrorMessage,
+			LastAttemptTime:    epochOrNil(d.LastAttemptTime),
+			LastSuccessfulTime: epochOrNil(d.LastSuccessfulTime),
+		}
+	}
+
+	return out
 }
 
 // --- Config rule (PascalCase document members) ---
@@ -425,6 +487,8 @@ type conformancePackJSON struct {
 	DeliveryS3KeyPrefix     string   `json:"DeliveryS3KeyPrefix,omitempty"`
 	LastUpdateRequestedTime *float64 `json:"LastUpdateRequestedTime,omitempty"`
 	CreatedBy               string   `json:"CreatedBy,omitempty"`
+
+	ConformancePackInputParameters []packInputParamJSON `json:"ConformancePackInputParameters,omitempty"`
 }
 
 func packToWire(p *cfgdriver.ConformancePack) conformancePackJSON {
@@ -436,6 +500,8 @@ func packToWire(p *cfgdriver.ConformancePack) conformancePackJSON {
 		DeliveryS3KeyPrefix:     p.DeliveryS3KeyPrefix,
 		LastUpdateRequestedTime: epochOrNil(p.LastUpdateRequestedTime),
 		CreatedBy:               p.CreatedBy,
+
+		ConformancePackInputParameters: packParamsToWire(p.InputParameters),
 	}
 }
 
@@ -445,6 +511,7 @@ type packStatusJSON struct {
 	ConformancePackName     string   `json:"ConformancePackName,omitempty"`
 	ConformancePackState    string   `json:"ConformancePackState,omitempty"`
 	LastUpdateRequestedTime *float64 `json:"LastUpdateRequestedTime,omitempty"`
+	LastUpdateCompletedTime *float64 `json:"LastUpdateCompletedTime,omitempty"`
 }
 
 // --- Aggregators (PascalCase) ---
@@ -548,16 +615,16 @@ type retentionJSON struct {
 }
 
 type remediationConfigJSON struct {
-	Arn                      string            `json:"Arn,omitempty"`
-	ConfigRuleName           string            `json:"ConfigRuleName,omitempty"`
-	TargetType               string            `json:"TargetType,omitempty"`
-	TargetID                 string            `json:"TargetId,omitempty"`
-	TargetVersion            string            `json:"TargetVersion,omitempty"`
-	ResourceType             string            `json:"ResourceType,omitempty"`
-	Automatic                bool              `json:"Automatic"`
-	MaximumAutomaticAttempts int32             `json:"MaximumAutomaticAttempts,omitempty"`
-	RetryAttemptSeconds      int64             `json:"RetryAttemptSeconds,omitempty"`
-	Parameters               map[string]string `json:"-"`
+	Arn                      string                     `json:"Arn,omitempty"`
+	ConfigRuleName           string                     `json:"ConfigRuleName,omitempty"`
+	TargetType               string                     `json:"TargetType,omitempty"`
+	TargetID                 string                     `json:"TargetId,omitempty"`
+	TargetVersion            string                     `json:"TargetVersion,omitempty"`
+	ResourceType             string                     `json:"ResourceType,omitempty"`
+	Automatic                bool                       `json:"Automatic"`
+	MaximumAutomaticAttempts int32                      `json:"MaximumAutomaticAttempts,omitempty"`
+	RetryAttemptSeconds      int64                      `json:"RetryAttemptSeconds,omitempty"`
+	Parameters               map[string]json.RawMessage `json:"Parameters,omitempty"`
 }
 
 func remediationToWire(c *cfgdriver.RemediationConfiguration) remediationConfigJSON {
@@ -571,11 +638,29 @@ func remediationToWire(c *cfgdriver.RemediationConfiguration) remediationConfigJ
 		Automatic:                c.Automatic,
 		MaximumAutomaticAttempts: c.MaximumAutomaticAttempts,
 		RetryAttemptSeconds:      c.RetryAttemptSeconds,
-		Parameters:               c.Parameters,
+		Parameters:               rawParameters(c.Parameters),
 	}
 }
 
+// rawParameters renders the parameters, each stored as its JSON value.
+func rawParameters(in map[string]string) map[string]json.RawMessage {
+	out := make(map[string]json.RawMessage, len(in))
+
+	for k, v := range in {
+		if json.Valid([]byte(v)) {
+			out[k] = json.RawMessage(v)
+		}
+	}
+
+	return out
+}
+
 func (c *remediationConfigJSON) toDriver() cfgdriver.RemediationConfiguration {
+	params := make(map[string]string, len(c.Parameters))
+	for k, v := range c.Parameters {
+		params[k] = string(v)
+	}
+
 	return cfgdriver.RemediationConfiguration{
 		ConfigRuleName:           c.ConfigRuleName,
 		TargetType:               c.TargetType,
@@ -585,6 +670,7 @@ func (c *remediationConfigJSON) toDriver() cfgdriver.RemediationConfiguration {
 		Automatic:                c.Automatic,
 		MaximumAutomaticAttempts: c.MaximumAutomaticAttempts,
 		RetryAttemptSeconds:      c.RetryAttemptSeconds,
+		Parameters:               params,
 	}
 }
 
@@ -623,12 +709,17 @@ type resourceIdentifierJSON struct {
 	ResourceType string `json:"resourceType,omitempty"`
 	ResourceID   string `json:"resourceId,omitempty"`
 	ResourceName string `json:"resourceName,omitempty"`
+
+	ResourceDeletionTime *float64 `json:"resourceDeletionTime,omitempty"`
 }
 
 type resourceCountJSON struct {
 	ResourceType string `json:"resourceType,omitempty"`
 	Count        int64  `json:"count"`
 }
+
+// itemVersion is the configuration item schema version Config reports.
+const itemVersion = "1.3"
 
 type configurationItemJSON struct {
 	ResourceType                 string            `json:"resourceType,omitempty"`
@@ -641,6 +732,11 @@ type configurationItemJSON struct {
 	ConfigurationItemCaptureTime *float64          `json:"configurationItemCaptureTime,omitempty"`
 	Configuration                string            `json:"configuration,omitempty"`
 	Tags                         map[string]string `json:"tags,omitempty"`
+	Version                      string            `json:"version,omitempty"`
+	ConfigurationStateID         string            `json:"configurationStateId,omitempty"`
+	AvailabilityZone             string            `json:"availabilityZone,omitempty"`
+	ResourceCreationTime         *float64          `json:"resourceCreationTime,omitempty"`
+	SupplementaryConfiguration   map[string]string `json:"supplementaryConfiguration,omitempty"`
 }
 
 func itemToWire(i *cfgdriver.ConfigurationItem) configurationItemJSON {
@@ -655,6 +751,11 @@ func itemToWire(i *cfgdriver.ConfigurationItem) configurationItemJSON {
 		ConfigurationItemCaptureTime: epochOrNil(i.CaptureTime),
 		Configuration:                i.Configuration,
 		Tags:                         i.Tags,
+		Version:                      itemVersion,
+		ConfigurationStateID:         i.StateID,
+		AvailabilityZone:             i.AvailabilityZone,
+		ResourceCreationTime:         epochOrNil(i.ResourceCreated),
+		SupplementaryConfiguration:   i.SupplementaryConfig,
 	}
 }
 
@@ -666,7 +767,8 @@ func pageFrom(nextToken string, limit int32) cfgdriver.Page {
 // ruleNamePageReq is the shared shape for per-rule, paginated compliance/detail
 // requests.
 type ruleNamePageReq struct {
-	ConfigRuleName string `json:"ConfigRuleName"`
-	NextToken      string `json:"NextToken"`
-	Limit          int32  `json:"Limit"`
+	ConfigRuleName  string   `json:"ConfigRuleName"`
+	ComplianceTypes []string `json:"ComplianceTypes"`
+	NextToken       string   `json:"NextToken"`
+	Limit           int32    `json:"Limit"`
 }

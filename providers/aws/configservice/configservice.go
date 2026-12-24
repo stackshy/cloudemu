@@ -4,18 +4,23 @@
 // authorizations, remediation, stored queries, retention, and resource-config
 // queries.
 //
-// Behavioral surfaces (create/put/delete/start/stop lifecycles, uniqueness and
-// limit invariants, tagging) are fully modeled. Read-only compliance,
-// evaluation, and discovered-resource surfaces are synthesized from the
-// emulator's own recorded state (rules/evaluations/PutResourceConfig items) or
-// return plausible empty results, since the emulator runs no real Config recording
-// pipeline. Each synthesized method documents this on its declaration.
+// While a configuration recorder is recording, the resources of the account's
+// other services are recorded as configuration items with a history, a set of
+// AWS-managed rules is evaluated against them (see managed_rules.go), and
+// changes are published to EventBridge and the delivery channel's SNS topic.
+// Rules outside that set, custom Lambda rules and custom policy rules are never
+// evaluated here: they stay INSUFFICIENT_DATA until results are reported.
+//
+// Aggregate queries, organization statuses, proactive resource evaluations and
+// remediation executions stay synthesized. Each synthesized method documents
+// this on its declaration.
 package configservice
 
 import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -28,8 +33,9 @@ const (
 	maxTags        = 50
 	defaultPageLim = 100
 	maxPageLim     = 100
-	// maxConfigRules is the default per-account config-rule limit.
-	maxConfigRules = 150
+	// maxConfigRules is the default per-account, per-region config-rule limit. It
+	// includes the rules deployed by conformance packs.
+	maxConfigRules = 1000
 	// maxConformancePacks is the default per-account conformance-pack limit.
 	maxConformancePacks = 50
 	// defaultName is the name Config assigns to a customer-managed recorder,
@@ -89,6 +95,25 @@ type Mock struct {
 	resources   *memstore.Store[*driver.ConfigurationItem] // keyed by type/id (PutResourceConfig)
 	connectors  *memstore.Store[*connectorData]
 
+	// history holds every item recorded for a resource, oldest first, keyed like
+	// resources. It outlives the resource.
+	history *memstore.Store[[]driver.ConfigurationItem]
+
+	// recMu serializes changes to resources and history. It is held while the
+	// inventory is read, so nothing the inventory calls may take it.
+	recMu sync.Mutex
+
+	// evalMu serializes managed-rule evaluation, so an evaluation that read older
+	// items never overwrites the result of a newer one.
+	evalMu sync.Mutex
+
+	// The seams below are wired once by the provider factory. Each is optional.
+	inventory     Inventory
+	templates     TemplateFetcher
+	snapshotStore SnapshotStore
+	topics        TopicPublisher
+	events        awsevents.Emitter
+
 	// authMu guards the aggregation-authorization and remediation-exception
 	// secondary collections which are slices rather than keyed stores.
 	authMu         sync.RWMutex
@@ -136,6 +161,7 @@ func New(opts *config.Options) *Mock {
 		retention:     memstore.New[*driver.RetentionConfiguration](),
 		resources:     memstore.New[*driver.ConfigurationItem](),
 		connectors:    memstore.New[*connectorData](),
+		history:       memstore.New[[]driver.ConfigurationItem](),
 		remExceptions: map[string][]driver.RemediationException{},
 		evalTokens:    map[string]string{},
 		opts:          opts,

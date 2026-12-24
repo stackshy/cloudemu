@@ -18,7 +18,7 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 	}
 
 	if ch.S3BucketName == "" {
-		return tagged(driver.ExNoSuchBucket, invalidArgCode, "S3BucketName is required")
+		return invalidParameter("S3BucketName is required")
 	}
 
 	// Real Config requires a configuration recorder to exist before a delivery
@@ -27,7 +27,9 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 		return noAvailableConfigurationRecorder()
 	}
 
-	now := m.now()
+	if m.snapshotStore != nil && !m.snapshotStore.BucketExists(ch.S3BucketName) {
+		return noSuchBucket(ch.S3BucketName)
+	}
 
 	// Hold createMu across scan+insert so the single-channel cap holds under
 	// concurrent creates with DIFFERENT names. See Mock.createMu.
@@ -47,15 +49,14 @@ func (m *Mock) PutDeliveryChannel(_ context.Context, ch driver.DeliveryChannel) 
 		existing.ch.S3KmsKeyArn = ch.S3KmsKeyArn
 		existing.ch.SnsTopicARN = ch.SnsTopicARN
 		existing.ch.SnapshotDeliveryProps = ch.SnapshotDeliveryProps
-		existing.ch.LastStatusChangeTime = now
 		existing.mu.Unlock()
 
 		return nil
 	}
 
 	ch.Arn = m.arn("delivery-channel/" + ch.Name)
-	ch.LastStatus = "SUCCESS"
-	ch.LastStatusChangeTime = now
+	ch.LastStatus = ""
+	ch.SnapshotDelivery = nil
 	m.channels.Set(ch.Name, &channelData{ch: ch})
 
 	return nil
@@ -68,6 +69,11 @@ func copyChannel(c *driver.DeliveryChannel) driver.DeliveryChannel {
 	if c.SnapshotDeliveryProps != nil {
 		p := *c.SnapshotDeliveryProps
 		out.SnapshotDeliveryProps = &p
+	}
+
+	if c.SnapshotDelivery != nil {
+		d := *c.SnapshotDelivery
+		out.SnapshotDelivery = &d
 	}
 
 	return out
@@ -144,14 +150,4 @@ func (m *Mock) DeleteDeliveryChannel(_ context.Context, name string) error {
 	m.channels.Delete(name)
 
 	return nil
-}
-
-// DeliverConfigSnapshot triggers an on-demand snapshot delivery, returning a
-// synthesized snapshot ID. Requires an existing channel.
-func (m *Mock) DeliverConfigSnapshot(_ context.Context, channelName string) (string, error) {
-	if !m.channels.Has(channelName) {
-		return "", noSuchDeliveryChannel(channelName)
-	}
-
-	return "snapshot-" + m.now().UTC().Format("20060102T150405Z"), nil
 }

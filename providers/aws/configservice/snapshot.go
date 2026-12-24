@@ -33,6 +33,7 @@ type configSnapshot struct {
 	StoredQuery json.RawMessage `json:"storedQuery,omitempty"`
 	Retention   json.RawMessage `json:"retention,omitempty"`
 	Resources   json.RawMessage `json:"resources,omitempty"`
+	History     json.RawMessage `json:"history,omitempty"`
 
 	Authorizations []driver.AggregationAuthorization        `json:"authorizations,omitempty"`
 	RemExceptions  map[string][]driver.RemediationException `json:"remExceptions,omitempty"`
@@ -158,6 +159,7 @@ func (m *Mock) snapshotGeneric(snap *configSnapshot) error {
 		{&snap.StoredQuery, m.storedQuery.Snapshot},
 		{&snap.Retention, m.retention.Snapshot},
 		{&snap.Resources, m.resources.Snapshot},
+		{&snap.History, m.history.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -212,6 +214,12 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 func (m *Mock) restorePromoted(snap *configSnapshot) {
 	for k, rs := range snap.Recorders {
+		// Older snapshots hold recorders without the defaults Config reports.
+		if !isServiceLinkedRecorder(k) {
+			repairRecordingGroup(rs.Rec.RecordingGroup)
+			withRecordingDefaults(&rs.Rec)
+		}
+
 		m.recorders.Set(k, &recorderData{rec: rs.Rec})
 	}
 
@@ -247,6 +255,7 @@ func (m *Mock) restoreGeneric(snap *configSnapshot) error {
 		{snap.StoredQuery, m.storedQuery.LoadSnapshot},
 		{snap.Retention, m.retention.LoadSnapshot},
 		{snap.Resources, m.resources.LoadSnapshot},
+		{snap.History, m.history.LoadSnapshot},
 	}
 
 	for _, l := range loads {

@@ -618,6 +618,14 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// The AWS Config recorder records the resources the discovery engine lists,
+	// delivers snapshots to S3, notifies EventBridge and SNS, and reads
+	// conformance pack templates from S3.
+	p.Config.SetInventory(configInventory{p}.list)
+	p.Config.SetSnapshotStore(p.S3)
+	p.Config.SetEventPublisher(p.EventBridge)
+	p.Config.SetTopicPublisher(p.SNS)
+	p.Config.SetTemplateFetcher(configTemplateFetcher(p))
 }
 
 // wireLifecycleEvents points each service's native lifecycle events at the
@@ -681,7 +689,8 @@ func (p *Provider) Tickables() []config.Tickable {
 	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
 	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// Config runs last so it records what the others changed.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch, p.Config}
 }
 
 // Close tears down any real engines wired into the provider via

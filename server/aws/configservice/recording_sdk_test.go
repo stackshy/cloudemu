@@ -1,0 +1,440 @@
+package configservice_test
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	cfgsdk "github.com/aws/aws-sdk-go-v2/service/configservice"
+	cfgtypes "github.com/aws/aws-sdk-go-v2/service/configservice/types"
+	"github.com/aws/aws-sdk-go-v2/service/ec2"
+	ec2types "github.com/aws/aws-sdk-go-v2/service/ec2/types"
+	"github.com/aws/aws-sdk-go-v2/service/eventbridge"
+	ebtypes "github.com/aws/aws-sdk-go-v2/service/eventbridge/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/sns"
+	"github.com/aws/aws-sdk-go-v2/service/sqs"
+	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
+	"github.com/aws/smithy-go"
+
+	"github.com/stackshy/cloudemu/v2"
+	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+)
+
+// world is a whole emulated account behind real SDK clients.
+type world struct {
+	url    string
+	config *cfgsdk.Client
+	ec2    *ec2.Client
+	s3     *s3.Client
+	sns    *sns.Client
+	sqs    *sqs.Client
+	bus    *eventbridge.Client
+}
+
+func newWorld(t *testing.T) *world {
+	t.Helper()
+
+	ts := httptest.NewServer(awsserver.NewFromProvider(cloudemu.NewAWS()))
+	t.Cleanup(ts.Close)
+
+	cfg := aws.Config{
+		Region: "us-east-1", Credentials: credentials.NewStaticCredentialsProvider("test", "test", ""),
+		BaseEndpoint: aws.String(ts.URL),
+	}
+
+	return &world{
+		url: ts.URL, config: cfgsdk.NewFromConfig(cfg), ec2: ec2.NewFromConfig(cfg),
+		s3:  s3.NewFromConfig(cfg, func(o *s3.Options) { o.UsePathStyle = true }),
+		sns: sns.NewFromConfig(cfg), sqs: sqs.NewFromConfig(cfg), bus: eventbridge.NewFromConfig(cfg),
+	}
+}
+
+func must[T any](out T, err error) func(*testing.T) T {
+	return func(t *testing.T) T {
+		t.Helper()
+
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return out
+	}
+}
+
+func (w *world) record(t *testing.T, topic *string) {
+	t.Helper()
+
+	ctx := context.Background()
+	must(w.s3.CreateBucket(ctx, &s3.CreateBucketInput{Bucket: aws.String("cfg-logs")}))(t)
+	must(w.config.PutConfigurationRecorder(ctx, &cfgsdk.PutConfigurationRecorderInput{
+		ConfigurationRecorder: &cfgtypes.ConfigurationRecorder{
+			Name: aws.String("default"), RoleARN: aws.String("arn:aws:iam::123456789012:role/config"),
+		},
+	}))(t)
+	must(w.config.PutDeliveryChannel(ctx, &cfgsdk.PutDeliveryChannelInput{DeliveryChannel: &cfgtypes.DeliveryChannel{
+		Name: aws.String("default"), S3BucketName: aws.String("cfg-logs"), SnsTopicARN: topic,
+	}}))(t)
+	must(w.config.StartConfigurationRecorder(ctx, &cfgsdk.StartConfigurationRecorderInput{
+		ConfigurationRecorderName: aws.String("default"),
+	}))(t)
+}
+
+func (w *world) queue(t *testing.T, name string) (url, arn string) {
+	t.Helper()
+
+	ctx := context.Background()
+	url = *must(w.sqs.CreateQueue(ctx, &sqs.CreateQueueInput{QueueName: aws.String(name)}))(t).QueueUrl
+	attrs := must(w.sqs.GetQueueAttributes(ctx, &sqs.GetQueueAttributesInput{
+		QueueUrl: aws.String(url), AttributeNames: []sqstypes.QueueAttributeName{"QueueArn"},
+	}))(t)
+
+	return url, attrs.Attributes["QueueArn"]
+}
+
+// drain returns the bodies of every message waiting in a queue.
+func (w *world) drain(t *testing.T, url string) string {
+	t.Helper()
+
+	var all strings.Builder
+
+	for {
+		out := must(w.sqs.ReceiveMessage(context.Background(), &sqs.ReceiveMessageInput{
+			QueueUrl: aws.String(url), MaxNumberOfMessages: 10, VisibilityTimeout: 600,
+		}))(t)
+		if len(out.Messages) == 0 {
+			return all.String()
+		}
+
+		for i := range out.Messages {
+			all.WriteString(*out.Messages[i].Body + "\n")
+		}
+	}
+}
+
+func wantCode(t *testing.T, err error, code string) {
+	t.Helper()
+
+	var apiErr smithy.APIError
+	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != code {
+		t.Errorf("error %v, want %s", err, code)
+	}
+}
+
+func managedRule(name, id string) *cfgsdk.PutConfigRuleInput {
+	return &cfgsdk.PutConfigRuleInput{ConfigRule: &cfgtypes.ConfigRule{
+		ConfigRuleName: aws.String(name),
+		Source:         &cfgtypes.Source{Owner: cfgtypes.OwnerAws, SourceIdentifier: aws.String(id)},
+	}}
+}
+
+func (w *world) compliance(t *testing.T, rule string) cfgtypes.ComplianceType {
+	t.Helper()
+
+	out := must(w.config.DescribeComplianceByConfigRule(context.Background(), &cfgsdk.DescribeComplianceByConfigRuleInput{
+		ConfigRuleNames: []string{rule},
+	}))(t)
+
+	return out.ComplianceByConfigRules[0].Compliance.ComplianceType
+}
+
+func TestSDKRecorderEvaluatesRealResources(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+
+	// Both change events reach a queue through an EventBridge rule.
+	url, arn := w.queue(t, "events")
+	must(w.bus.PutRule(ctx, &eventbridge.PutRuleInput{
+		Name: aws.String("cfg"), EventPattern: aws.String(`{"source":["aws.config"]}`),
+	}))(t)
+	must(w.bus.PutTargets(ctx, &eventbridge.PutTargetsInput{
+		Rule: aws.String("cfg"), Targets: []ebtypes.Target{{Id: aws.String("q"), Arn: aws.String(arn)}},
+	}))(t)
+
+	vpc := must(w.ec2.CreateVpc(ctx, &ec2.CreateVpcInput{CidrBlock: aws.String("10.0.0.0/16")}))(t).Vpc.VpcId
+	sg := *must(w.ec2.CreateSecurityGroup(ctx, &ec2.CreateSecurityGroupInput{
+		GroupName: aws.String("web"), Description: aws.String("web"), VpcId: vpc,
+	}))(t).GroupId
+	ssh := []ec2types.IpPermission{{
+		IpProtocol: aws.String("tcp"), FromPort: aws.Int32(22), ToPort: aws.Int32(22),
+		IpRanges: []ec2types.IpRange{{CidrIp: aws.String("0.0.0.0/0")}},
+	}}
+	must(w.ec2.AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{
+		GroupId: aws.String(sg), IpPermissions: ssh,
+	}))(t)
+
+	w.record(t, nil)
+	must(w.config.PutConfigRule(ctx, managedRule("ssh", "INCOMING_SSH_DISABLED")))(t)
+	must(w.config.PutConfigRule(ctx, managedRule("versioned", "S3_BUCKET_VERSIONING_ENABLED")))(t)
+
+	found := must(w.config.ListDiscoveredResources(ctx, &cfgsdk.ListDiscoveredResourcesInput{
+		ResourceType: cfgtypes.ResourceTypeSecurityGroup,
+	}))(t)
+
+	listed := false
+	for _, r := range found.ResourceIdentifiers {
+		listed = listed || (*r.ResourceId == sg && aws.ToString(r.ResourceName) == "web")
+	}
+
+	if !listed || found.NextToken != nil {
+		t.Fatalf("the group was not discovered: %+v", found)
+	}
+
+	if got := w.compliance(t, "ssh"); got != cfgtypes.ComplianceTypeNonCompliant {
+		t.Fatalf("ssh: %s", got)
+	}
+
+	details := must(w.config.GetComplianceDetailsByResource(ctx, &cfgsdk.GetComplianceDetailsByResourceInput{
+		ResourceType: aws.String("AWS::EC2::SecurityGroup"), ResourceId: aws.String(sg),
+	}))(t)
+	if len(details.EvaluationResults) != 1 ||
+		*details.EvaluationResults[0].EvaluationResultIdentifier.EvaluationResultQualifier.ConfigRuleName != "ssh" {
+		t.Fatalf("details: %+v", details.EvaluationResults)
+	}
+
+	byResource := must(w.config.DescribeComplianceByResource(ctx, &cfgsdk.DescribeComplianceByResourceInput{
+		ComplianceTypes: []cfgtypes.ComplianceType{cfgtypes.ComplianceTypeNonCompliant},
+	}))(t)
+	if len(byResource.ComplianceByResources) != 2 {
+		t.Fatalf("non-compliant resources: %+v", byResource.ComplianceByResources)
+	}
+
+	must(w.ec2.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{
+		GroupId: aws.String(sg), IpPermissions: ssh,
+	}))(t)
+	must(w.s3.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+		Bucket:                  aws.String("cfg-logs"),
+		VersioningConfiguration: &s3types.VersioningConfiguration{Status: s3types.BucketVersioningStatusEnabled},
+	}))(t)
+	must(w.config.StartConfigRulesEvaluation(ctx, &cfgsdk.StartConfigRulesEvaluationInput{
+		ConfigRuleNames: []string{"ssh", "versioned"},
+	}))(t)
+
+	for _, rule := range []string{"ssh", "versioned"} {
+		if got := w.compliance(t, rule); got != cfgtypes.ComplianceTypeCompliant {
+			t.Errorf("%s after the fix: %s", rule, got)
+		}
+	}
+
+	history := must(w.config.GetResourceConfigHistory(ctx, &cfgsdk.GetResourceConfigHistoryInput{
+		ResourceType: cfgtypes.ResourceTypeSecurityGroup, ResourceId: aws.String(sg),
+		ChronologicalOrder: cfgtypes.ChronologicalOrderForward,
+	}))(t)
+	if n := len(history.ConfigurationItems); n != 2 ||
+		history.ConfigurationItems[0].ConfigurationItemStatus != cfgtypes.ConfigurationItemStatusResourceDiscovered {
+		t.Fatalf("history has %d items: %+v", n, history.ConfigurationItems)
+	}
+
+	events := w.drain(t, url)
+	for _, want := range []string{
+		"Config Configuration Item Change", "Config Rules Compliance Change", sg, `"changeType":"UPDATE"`,
+	} {
+		if !strings.Contains(events, want) {
+			t.Errorf("no %q among the events", want)
+		}
+	}
+}
+
+func TestSDKConformancePackFromS3(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+
+	template := `
+Resources:
+  Versioned:
+    Type: AWS::Config::ConfigRule
+    Properties:
+      ConfigRuleName: versioned
+      Source:
+        Owner: AWS
+        SourceIdentifier: S3_BUCKET_VERSIONING_ENABLED
+`
+	must(w.s3.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String("cfg-logs"), Key: aws.String("pack.yaml"), Body: strings.NewReader(template),
+	}))(t)
+
+	in := &cfgsdk.PutConformancePackInput{
+		ConformancePackName: aws.String("pack"), TemplateS3Uri: aws.String("s3://cfg-logs/pack.yaml"),
+	}
+	must(w.config.PutConformancePack(ctx, in))(t)
+
+	rules := must(w.config.DescribeConfigRules(ctx, &cfgsdk.DescribeConfigRulesInput{}))(t).ConfigRules
+	if len(rules) != 1 || !strings.HasPrefix(*rules[0].ConfigRuleName, "versioned-conformance-pack-") {
+		t.Fatalf("deployed rules: %+v", rules)
+	}
+
+	sum := must(w.config.GetConformancePackComplianceSummary(ctx, &cfgsdk.GetConformancePackComplianceSummaryInput{
+		ConformancePackNames: []string{"pack"},
+	}))(t).ConformancePackComplianceSummaryList
+	if sum[0].ConformancePackComplianceStatus != cfgtypes.ConformancePackComplianceTypeNonCompliant {
+		t.Errorf("summary: %+v", sum)
+	}
+
+	list := must(w.config.DescribeConformancePackCompliance(ctx, &cfgsdk.DescribeConformancePackComplianceInput{
+		ConformancePackName: aws.String("pack"),
+	}))(t).ConformancePackRuleComplianceList
+	if len(list) != 1 || list[0].ComplianceType != cfgtypes.ConformancePackComplianceTypeNonCompliant {
+		t.Errorf("rule compliance: %+v", list)
+	}
+
+	det := must(w.config.GetConformancePackComplianceDetails(ctx, &cfgsdk.GetConformancePackComplianceDetailsInput{
+		ConformancePackName: aws.String("pack"),
+	}))(t).ConformancePackRuleEvaluationResults
+	if len(det) != 1 || *det[0].EvaluationResultIdentifier.EvaluationResultQualifier.ResourceId != "cfg-logs" {
+		t.Errorf("details: %+v", det)
+	}
+
+	scores := must(w.config.ListConformancePackComplianceScores(ctx, &cfgsdk.ListConformancePackComplianceScoresInput{}))(t)
+	if *scores.ConformancePackComplianceScores[0].Score != "0.00" {
+		t.Errorf("score: %s", *scores.ConformancePackComplianceScores[0].Score)
+	}
+
+	_, err := w.config.DeleteConfigRule(ctx, &cfgsdk.DeleteConfigRuleInput{ConfigRuleName: rules[0].ConfigRuleName})
+	wantCode(t, err, "ResourceInUseException")
+
+	in.TemplateS3Uri = aws.String("s3://cfg-logs/missing.yaml")
+	_, err = w.config.PutConformancePack(ctx, in)
+	wantCode(t, err, "ConformancePackTemplateValidationException")
+
+	must(w.config.DeleteConformancePack(ctx, &cfgsdk.DeleteConformancePackInput{ConformancePackName: aws.String("pack")}))(t)
+
+	if left := must(w.config.DescribeConfigRules(ctx, &cfgsdk.DescribeConfigRulesInput{}))(t).ConfigRules; len(left) != 0 {
+		t.Errorf("rules left behind: %+v", left)
+	}
+}
+
+func TestSDKSnapshotDelivery(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+
+	topic := must(w.sns.CreateTopic(ctx, &sns.CreateTopicInput{Name: aws.String("cfg")}))(t).TopicArn
+	url, arn := w.queue(t, "mail")
+	must(w.sns.Subscribe(ctx, &sns.SubscribeInput{
+		TopicArn: topic, Protocol: aws.String("sqs"), Endpoint: aws.String(arn),
+	}))(t)
+	w.record(t, topic)
+
+	id := *must(w.config.DeliverConfigSnapshot(ctx, &cfgsdk.DeliverConfigSnapshotInput{
+		DeliveryChannelName: aws.String("default"),
+	}))(t).ConfigSnapshotId
+
+	objs := must(w.s3.ListObjectsV2(ctx, &s3.ListObjectsV2Input{
+		Bucket: aws.String("cfg-logs"), Prefix: aws.String("AWSLogs/"),
+	}))(t).Contents
+	if len(objs) != 1 || !strings.HasSuffix(*objs[0].Key, id+".json.gz") {
+		t.Fatalf("delivered objects: %+v", objs)
+	}
+
+	body := must(w.s3.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String("cfg-logs"), Key: objs[0].Key}))(t).Body
+	raw := must(io.ReadAll(body))(t)
+
+	var file struct {
+		ConfigurationItems []struct{ ResourceType string }
+	}
+	if err := json.NewDecoder(must(gzip.NewReader(bytes.NewReader(raw)))(t)).Decode(&file); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(file.ConfigurationItems) == 0 {
+		t.Error("the snapshot has no items")
+	}
+
+	if mail := w.drain(t, url); !strings.Contains(mail, "ConfigurationSnapshotDeliveryCompleted") ||
+		!strings.Contains(mail, "ConfigurationItemChangeNotification") {
+		t.Errorf("notifications: %.500s", mail)
+	}
+
+	status := must(w.config.DescribeDeliveryChannelStatus(ctx, &cfgsdk.DescribeDeliveryChannelStatusInput{}))(t)
+	if st := status.DeliveryChannelsStatus[0]; st.ConfigSnapshotDeliveryInfo.LastStatus != cfgtypes.DeliveryStatusSuccess ||
+		st.ConfigStreamDeliveryInfo.LastStatus != cfgtypes.DeliveryStatusSuccess {
+		t.Errorf("channel status: %+v", st)
+	}
+
+	_, err := w.config.DeliverConfigSnapshot(ctx, &cfgsdk.DeliverConfigSnapshotInput{DeliveryChannelName: aws.String("x")})
+	wantCode(t, err, "NoSuchDeliveryChannelException")
+
+	_, err = w.config.PutDeliveryChannel(ctx, &cfgsdk.PutDeliveryChannelInput{
+		DeliveryChannel: &cfgtypes.DeliveryChannel{Name: aws.String("default")},
+	})
+	wantCode(t, err, "InvalidParameterValueException")
+}
+
+func TestSDKRecorderDefaultsAndQueries(t *testing.T) {
+	ctx := context.Background()
+	w := newWorld(t)
+	w.record(t, nil)
+
+	rec := must(w.config.DescribeConfigurationRecorders(ctx, &cfgsdk.DescribeConfigurationRecordersInput{}))(t).ConfigurationRecorders[0]
+	if g := rec.RecordingGroup; g == nil || !g.AllSupported || g.IncludeGlobalResourceTypes || g.ResourceTypes == nil ||
+		g.RecordingStrategy.UseOnly != cfgtypes.RecordingStrategyTypeAllSupportedResourceTypes {
+		t.Errorf("recording group: %+v", g)
+	}
+
+	if m := rec.RecordingMode; m == nil || m.RecordingFrequency != cfgtypes.RecordingFrequencyContinuous {
+		t.Errorf("recording mode: %+v", m)
+	}
+
+	sel := must(w.config.SelectResourceConfig(ctx, &cfgsdk.SelectResourceConfigInput{
+		Expression: aws.String("SELECT resourceid, resourceType WHERE resourceType = 'AWS::S3::Bucket'"),
+	}))(t)
+	if len(sel.Results) != 1 || sel.Results[0] != `{"resourceId":"cfg-logs","resourceType":"AWS::S3::Bucket"}` {
+		t.Errorf("results: %v", sel.Results)
+	}
+
+	if q := sel.QueryInfo; q == nil || len(q.SelectFields) != 2 || *q.SelectFields[0].Name != "resourceId" {
+		t.Errorf("query info: %+v", q)
+	}
+
+	// The last page has no token at all, not an empty one.
+	must(w.config.PutAggregationAuthorization(ctx, &cfgsdk.PutAggregationAuthorizationInput{
+		AuthorizedAccountId: aws.String("123456789012"), AuthorizedAwsRegion: aws.String("us-east-1"),
+	}))(t)
+	must(w.config.PutConfigurationAggregator(ctx, &cfgsdk.PutConfigurationAggregatorInput{
+		ConfigurationAggregatorName: aws.String("agg"),
+		AccountAggregationSources: []cfgtypes.AccountAggregationSource{{
+			AccountIds: []string{"123456789012"}, AllAwsRegions: true,
+		}},
+	}))(t)
+
+	for op, body := range map[string]string{
+		"GetDiscoveredResourceCounts":          `{}`,
+		"GetAggregateDiscoveredResourceCounts": `{"ConfigurationAggregatorName":"agg"}`,
+	} {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, w.url, strings.NewReader(body))
+		req.Header.Set("X-Amz-Target", "StarlingDoveService."+op)
+		req.Header.Set("Content-Type", "application/x-amz-json-1.1")
+
+		resp := must(http.DefaultClient.Do(req))(t)
+		raw := string(must(io.ReadAll(resp.Body))(t))
+		_ = resp.Body.Close()
+
+		if resp.StatusCode != http.StatusOK || strings.Contains(strings.ToLower(raw), "nexttoken") {
+			t.Errorf("%s: %d %s", op, resp.StatusCode, raw)
+		}
+	}
+
+	counts := must(w.config.GetAggregateDiscoveredResourceCounts(ctx, &cfgsdk.GetAggregateDiscoveredResourceCountsInput{
+		ConfigurationAggregatorName: aws.String("agg"), GroupByKey: cfgtypes.ResourceCountGroupKeyResourceType,
+	}))(t)
+	if counts.TotalDiscoveredResources == 0 || len(counts.GroupedResourceCounts) == 0 || counts.GroupedResourceCounts[0].ResourceCount == 0 {
+		t.Errorf("aggregate counts: %+v", counts)
+	}
+
+	ids := must(w.config.ListAggregateDiscoveredResources(ctx, &cfgsdk.ListAggregateDiscoveredResourcesInput{
+		ConfigurationAggregatorName: aws.String("agg"), ResourceType: cfgtypes.ResourceTypeBucket,
+	}))(t).ResourceIdentifiers
+	if len(ids) != 1 || aws.ToString(ids[0].ResourceId) != "cfg-logs" {
+		t.Errorf("aggregate resources: %+v", ids)
+	}
+}

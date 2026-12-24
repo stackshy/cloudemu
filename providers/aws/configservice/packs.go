@@ -2,17 +2,20 @@ package configservice
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
 
-// PutConformancePack creates or updates a conformance pack (upsert). Exactly one
-// of TemplateBody / TemplateS3URI must be supplied.
+// PutConformancePack creates or updates a conformance pack (upsert) and deploys
+// the config rules and remediation configurations in its template. Exactly one of
+// TemplateBody / TemplateS3URI must be supplied. A template that cannot be
+// deployed changes nothing.
 //
 //nolint:gocritic // pack is the driver ConformancePack input, taken by value to match the driver API.
-func (m *Mock) PutConformancePack(_ context.Context, pack driver.ConformancePack) (string, error) {
+func (m *Mock) PutConformancePack(ctx context.Context, pack driver.ConformancePack) (string, error) {
 	if pack.ConformancePackName == "" {
 		return "", invalidParameter("ConformancePackName is required")
 	}
@@ -25,54 +28,85 @@ func (m *Mock) PutConformancePack(_ context.Context, pack driver.ConformancePack
 		return "", err
 	}
 
-	now := m.now()
-
-	if existing, ok := m.packs.Get(pack.ConformancePackName); ok {
-		existing.mu.Lock()
-		pack.ConformancePackArn = existing.pack.ConformancePackArn
-		pack.ConformancePackID = existing.pack.ConformancePackID
-		pack.State = driver.PackStateCreateComplete
-		pack.LastUpdateRequestedTime = now
-		pack.InputParameters = copyTags(pack.InputParameters)
-		pack.Tags = copyTags(existing.pack.Tags)
-		existing.pack = pack
-		existing.mu.Unlock()
-
-		return pack.ConformancePackArn, nil
+	if err := validateTags(pack.Tags); err != nil {
+		return "", err
 	}
 
-	// Cap creates atomically under createMu (upsert of the same name above is
-	// handled before the lock; a same-name race re-checks below).
+	plan, err := m.planPack(ctx, &pack)
+	if err != nil {
+		return "", err
+	}
+
+	stored, err := m.storePack(&pack, plan)
+	if err != nil {
+		return "", err
+	}
+
+	if len(stored.Rules) > 0 {
+		m.syncResources(ctx)
+		m.evaluateRules(ctx, deployedRules(&stored), true)
+	}
+
+	return stored.ConformancePackArn, nil
+}
+
+// storePack deploys plan and stores the pack, under createMu so that packs and
+// rules change together.
+func (m *Mock) storePack(in *driver.ConformancePack, plan *packPlan) (driver.ConformancePack, error) {
 	m.createMu.Lock()
 	defer m.createMu.Unlock()
 
-	if existing, ok := m.packs.Get(pack.ConformancePackName); ok {
-		existing.mu.Lock()
+	pack := copyPack(in)
+	existing, update := m.packs.Get(pack.ConformancePackName)
+
+	switch {
+	case update:
+		existing.mu.RLock()
 		pack.ConformancePackArn = existing.pack.ConformancePackArn
 		pack.ConformancePackID = existing.pack.ConformancePackID
-		pack.State = driver.PackStateCreateComplete
-		pack.LastUpdateRequestedTime = now
-		pack.InputParameters = copyTags(pack.InputParameters)
-		pack.Tags = copyTags(existing.pack.Tags)
-		existing.pack = pack
-		existing.mu.Unlock()
-
-		return pack.ConformancePackArn, nil
-	}
-
-	if m.packs.Len() >= maxConformancePacks {
-		return "", tagged(driver.ExMaxNumberOfConformancePacksExceeded, failedPreconditionCode,
+		pack.Rules = copyTags(existing.pack.Rules)
+		existing.mu.RUnlock()
+	case m.packs.Len() >= maxConformancePacks:
+		return pack, tagged(driver.ExMaxNumberOfConformancePacksExceeded, failedPreconditionCode,
 			"an account supports at most %d conformance packs", maxConformancePacks)
+	default:
+		pack.ConformancePackID = idgen.GenerateID("conformance-pack-")
+		pack.ConformancePackArn = m.arn("conformance-pack/" + pack.ConformancePackName + "-" + pack.ConformancePackID)
+		pack.Rules = nil
 	}
 
-	pack.ConformancePackID = idgen.GenerateID("conformance-pack-")
-	pack.ConformancePackArn = m.arn("conformance-pack/" + pack.ConformancePackName + "-" + pack.ConformancePackID)
-	pack.State = driver.PackStateCreateComplete
-	pack.LastUpdateRequestedTime = now
-	pack.InputParameters = copyTags(pack.InputParameters)
-	m.packs.Set(pack.ConformancePackName, &packData{pack: pack})
+	if err := m.deployPlan(&pack, plan); err != nil {
+		return pack, err
+	}
 
-	return pack.ConformancePackArn, nil
+	pack.State = driver.PackStateCreateComplete
+	pack.LastUpdateRequestedTime = m.now()
+	pack.LastUpdateCompletedTime = pack.LastUpdateRequestedTime
+
+	if !update {
+		m.packs.Set(pack.ConformancePackName, &packData{pack: pack})
+
+		return copyPack(&pack), nil
+	}
+
+	existing.mu.Lock()
+	defer existing.mu.Unlock()
+
+	// Tags are set when the pack is created; TagResource changes them later.
+	pack.Tags = copyTags(existing.pack.Tags)
+	existing.pack = pack
+
+	return copyPack(&pack), nil
+}
+
+// deployedRules returns the names of the config rules a pack deployed.
+func deployedRules(p *driver.ConformancePack) []string {
+	out := make([]string, 0, len(p.Rules))
+	for _, name := range p.Rules {
+		out = append(out, name)
+	}
+
+	return sortedKeys(out)
 }
 
 // validateTemplate performs a minimal validity check on a conformance-pack /
@@ -105,8 +139,97 @@ func copyPack(p *driver.ConformancePack) driver.ConformancePack {
 	out := *p
 	out.InputParameters = copyTags(p.InputParameters)
 	out.Tags = copyTags(p.Tags)
+	out.Rules = copyTags(p.Rules)
 
 	return out
+}
+
+// packRules returns the config rules a pack deployed.
+func (m *Mock) packRules(p *driver.ConformancePack) []driver.ConfigRule {
+	names := deployedRules(p)
+	out := make([]driver.ConfigRule, 0, len(names))
+
+	for _, name := range names {
+		if rd, ok := m.rules.Get(name); ok {
+			rd.mu.RLock()
+			out = append(out, copyRule(&rd.rule))
+			rd.mu.RUnlock()
+		}
+	}
+
+	return out
+}
+
+// packEvaluations returns the evaluations of a pack's rules.
+func (m *Mock) packEvaluations(p *driver.ConformancePack) []driver.Evaluation {
+	var out []driver.Evaluation
+
+	for _, name := range deployedRules(p) {
+		if rd, ok := m.rules.Get(name); ok {
+			out = append(out, rd.evaluations()...)
+		}
+	}
+
+	return out
+}
+
+// fillCompliance computes a pack's compliance and score. A pack is
+// NON_COMPLIANT when any rule is, COMPLIANT when some rule has a result, and
+// INSUFFICIENT_DATA when none has. The score is the percentage of compliant
+// rule-resource combinations.
+func (m *Mock) fillCompliance(p *driver.ConformancePack) {
+	p.CompliantRuleCount, p.NonCompliantRuleCount = 0, 0
+
+	rules := m.packRules(p)
+	for i := range rules {
+		switch rules[i].Compliance {
+		case driver.ComplianceCompliant:
+			p.CompliantRuleCount++
+		case driver.ComplianceNonCompliant:
+			p.NonCompliantRuleCount++
+		}
+	}
+
+	switch {
+	case p.NonCompliantRuleCount > 0:
+		p.Compliance = driver.ComplianceNonCompliant
+	case p.CompliantRuleCount > 0:
+		p.Compliance = driver.ComplianceCompliant
+	default:
+		p.Compliance = driver.ComplianceInsufficientData
+	}
+
+	compliant, total := 0, 0
+
+	for _, e := range m.packEvaluations(p) {
+		switch e.ComplianceType {
+		case driver.ComplianceCompliant:
+			compliant++
+			total++
+		case driver.ComplianceNonCompliant:
+			total++
+		}
+	}
+
+	p.Score = driver.ComplianceInsufficientData
+
+	if total > 0 {
+		const percent = 100
+		p.Score = strconv.FormatFloat(float64(compliant)*percent/float64(total), 'f', 2, 64)
+	}
+}
+
+// findPack returns a copy of a pack.
+func (m *Mock) findPack(name string) (driver.ConformancePack, error) {
+	pd, ok := m.packs.Get(name)
+	if !ok {
+		return driver.ConformancePack{}, noSuchConformancePack(name)
+	}
+
+	pd.mu.RLock()
+	defer pd.mu.RUnlock()
+
+	return copyPack(&pd.pack), nil
 }
 
 func (m *Mock) allPacks() []driver.ConformancePack {
@@ -120,8 +243,11 @@ func (m *Mock) allPacks() []driver.ConformancePack {
 		}
 
 		pd.mu.RLock()
-		out = append(out, copyPack(&pd.pack))
+		p := copyPack(&pd.pack)
 		pd.mu.RUnlock()
+
+		m.fillCompliance(&p)
+		out = append(out, p)
 	}
 
 	return out
@@ -142,66 +268,116 @@ func (m *Mock) DescribeConformancePacks(
 	return paginate(filtered, page)
 }
 
-// DescribeConformancePackStatus returns pack deployment status.
+// DescribeConformancePackStatus returns the deployment status of the named packs
+// that exist (all if empty). Unlike DescribeConformancePacks it has no error for
+// an unknown name; clients wait for a deletion by polling for an empty list.
 func (m *Mock) DescribeConformancePackStatus(
 	_ context.Context, names []string, page driver.Page,
 ) ([]driver.ConformancePack, string, error) {
-	for _, n := range names {
-		if !m.packs.Has(n) {
-			return nil, "", noSuchConformancePack(n)
-		}
-	}
-
 	filtered := filterByNames(m.allPacks(), func(p driver.ConformancePack) string { return p.ConformancePackName }, names)
 
 	return paginate(filtered, page)
 }
 
-// DeleteConformancePack removes a pack.
+// DeleteConformancePack removes a pack with the rules, remediation
+// configurations and evaluation results it deployed.
 func (m *Mock) DeleteConformancePack(_ context.Context, name string) error {
-	if !m.packs.Delete(name) {
-		return noSuchConformancePack(name)
+	m.createMu.Lock()
+	defer m.createMu.Unlock()
+
+	pack, err := m.findPack(name)
+	if err != nil {
+		return err
+	}
+
+	m.packs.Delete(name)
+
+	for _, rule := range deployedRules(&pack) {
+		m.removeRule(rule)
 	}
 
 	return nil
 }
 
-// GetConformancePackComplianceDetails returns per-rule evaluations for a pack.
-// Synthesized: empty until evaluations are reported.
+func firstFilter(filter []driver.ComplianceFilter) driver.ComplianceFilter {
+	if len(filter) == 0 {
+		return driver.ComplianceFilter{}
+	}
+
+	return filter[0]
+}
+
+// matches reports whether value passes a filter list; an empty list passes all.
+func matches(want []string, value string) bool {
+	return len(want) == 0 || containsString(want, value)
+}
+
+// GetConformancePackComplianceDetails returns the evaluations of a pack's rules.
 func (m *Mock) GetConformancePackComplianceDetails(
-	_ context.Context, name string, page driver.Page,
+	ctx context.Context, name string, page driver.Page, filter ...driver.ComplianceFilter,
 ) ([]driver.Evaluation, string, error) {
-	if !m.packs.Has(name) {
-		return nil, "", noSuchConformancePack(name)
+	pack, err := m.findPack(name)
+	if err != nil {
+		return nil, "", err
 	}
 
-	return paginate([]driver.Evaluation{}, page)
+	m.syncResources(ctx)
+
+	f := firstFilter(filter)
+	out := []driver.Evaluation{}
+
+	for _, e := range m.packEvaluations(&pack) {
+		if matches(f.ConfigRuleNames, e.ConfigRuleName) && matches(f.ResourceIDs, e.ComplianceResourceID) &&
+			(f.ComplianceType == "" || f.ComplianceType == e.ComplianceType) &&
+			(f.ResourceType == "" || f.ResourceType == e.ComplianceResourceType) {
+			out = append(out, e)
+		}
+	}
+
+	return paginate(out, page)
 }
 
-// GetConformancePackComplianceSummary returns compliance summaries for packs.
+// GetConformancePackComplianceSummary returns the compliance of the named packs
+// (all if empty). A named-but-absent pack is a NoSuchConformancePackException.
 func (m *Mock) GetConformancePackComplianceSummary(
-	_ context.Context, names []string, page driver.Page,
+	ctx context.Context, names []string, page driver.Page,
 ) ([]driver.ConformancePack, string, error) {
-	filtered := filterByNames(m.allPacks(), func(p driver.ConformancePack) string { return p.ConformancePackName }, names)
+	m.syncResources(ctx)
 
-	return paginate(filtered, page)
+	return m.DescribeConformancePacks(ctx, names, page)
 }
 
-// DescribeConformancePackCompliance returns per-rule compliance within a pack.
-// Synthesized: empty until rules within packs are evaluated.
+// DescribeConformancePackCompliance returns the compliance of each rule in a
+// pack.
 func (m *Mock) DescribeConformancePackCompliance(
-	_ context.Context, name string, page driver.Page,
+	ctx context.Context, name string, page driver.Page, filter ...driver.ComplianceFilter,
 ) ([]driver.ConfigRule, string, error) {
-	if !m.packs.Has(name) {
-		return nil, "", noSuchConformancePack(name)
+	pack, err := m.findPack(name)
+	if err != nil {
+		return nil, "", err
 	}
 
-	return paginate([]driver.ConfigRule{}, page)
+	m.syncResources(ctx)
+
+	f := firstFilter(filter)
+	out := []driver.ConfigRule{}
+
+	rules := m.packRules(&pack)
+	for i := range rules {
+		if matches(f.ConfigRuleNames, rules[i].ConfigRuleName) &&
+			(f.ComplianceType == "" || f.ComplianceType == rules[i].Compliance) {
+			out = append(out, rules[i])
+		}
+	}
+
+	return paginate(out, page)
 }
 
 // ListConformancePackComplianceScores returns compliance scores for all packs.
 func (m *Mock) ListConformancePackComplianceScores(
-	_ context.Context, page driver.Page,
+	ctx context.Context, page driver.Page,
 ) ([]driver.ConformancePack, string, error) {
+	m.syncResources(ctx)
+
 	return paginate(m.allPacks(), page)
 }

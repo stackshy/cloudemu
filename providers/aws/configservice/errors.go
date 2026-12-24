@@ -1,6 +1,8 @@
 package configservice
 
 import (
+	stderrors "errors"
+
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/configservice/driver"
 )
@@ -11,6 +13,9 @@ const (
 	failedPreconditionCode = errors.FailedPrecondition
 	notFoundCode           = errors.NotFound
 )
+
+// errTemplate marks a malformed value inside a conformance pack template.
+var errTemplate = stderrors.New("invalid template")
 
 // tagged builds a driver.APIError carrying a specific Config exception name over
 // a canonical cloudemu error (so HTTP status resolves via Unwrap).
@@ -64,6 +69,14 @@ func noSuchStoredQuery(name string) error {
 	return tagged(driver.ExResourceNotFound, errors.NotFound, "the stored query %q does not exist", name)
 }
 
+func noSuchBucket(name string) error {
+	return tagged(driver.ExNoSuchBucket, errors.NotFound, "the bucket %q does not exist", name)
+}
+
+func invalidRecordingGroup(format string, args ...any) error {
+	return tagged(driver.ExInvalidRecordingGroup, errors.InvalidArgument, format, args...)
+}
+
 func invalidParameter(format string, args ...any) error {
 	return tagged(driver.ExInvalidParameterValue, errors.InvalidArgument, format, args...)
 }
@@ -106,4 +119,27 @@ func noAvailableConfigurationRecorder() error {
 
 func invalidResultToken(token string) error {
 	return tagged(driver.ExInvalidResultToken, errors.InvalidArgument, "the result token %q is invalid", token)
+}
+
+func noRunningConfigurationRecorder() error {
+	return tagged(driver.ExNoRunningConfigurationRecorder, errors.FailedPrecondition,
+		"there is no configuration recorder running")
+}
+
+// s3ErrorCode names err for a snapshot delivery status with the code S3 uses.
+func s3ErrorCode(err error) string {
+	codes := map[errors.Code]string{
+		errors.NotFound: "NoSuchBucket", errors.PermissionDenied: "AccessDenied", errors.InvalidArgument: "InvalidArgument",
+	}
+
+	if code, ok := codes[errors.GetCode(err)]; ok {
+		return code
+	}
+
+	return "InternalError"
+}
+
+// errorCode names err for a notification delivery status: its canonical code.
+func errorCode(err error) string {
+	return errors.GetCode(err).String()
 }

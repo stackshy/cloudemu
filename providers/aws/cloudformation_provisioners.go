@@ -46,8 +46,8 @@ func cfnReplacementProperties() map[string][]string {
 	return map[string][]string{
 		"AWS::S3::Bucket":             {"BucketName", "ObjectLockEnabled"},
 		"AWS::DynamoDB::Table":        {"TableName", "KeySchema", "LocalSecondaryIndexes"},
-		"AWS::SQS::Queue":             {"QueueName", "FifoQueue"},
-		"AWS::SNS::Topic":             {"TopicName", "FifoTopic"},
+		"AWS::SQS::Queue":             {"QueueName", propFifoQueue},
+		"AWS::SNS::Topic":             {"TopicName", propFifoTopic},
 		"AWS::Lambda::Function":       {"FunctionName", "PackageType"},
 		"AWS::IAM::Role":              {"RoleName", "Path"},
 		"AWS::SecretsManager::Secret": {"Name"},
@@ -281,9 +281,9 @@ func dynamoTableConfig(name string, props map[string]any) dbdriver.TableConfig {
 	for _, k := range propList(props, "KeySchema") {
 		m := asMap(k)
 		switch cfn.PropString(m, "KeyType") {
-		case "HASH":
+		case keyTypeHash:
 			cfg.PartitionKey = cfn.PropString(m, "AttributeName")
-		case "RANGE":
+		case keyTypeRange:
 			cfg.SortKey = cfn.PropString(m, "AttributeName")
 		}
 	}
@@ -302,7 +302,7 @@ type sqsQueueProvisioner struct{ sqs mqdriver.MessageQueue }
 
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (p sqsQueueProvisioner) Create(ctx context.Context, req cfn.ResourceRequest) (*cfn.ProvisionedResource, error) {
-	fifo := propBool(req.Properties, "FifoQueue")
+	fifo := propBool(req.Properties, propFifoQueue)
 	name := cfn.PropString(req.Properties, "QueueName")
 
 	if name == "" {
@@ -426,7 +426,7 @@ func (p snsTopicProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 	info, err := p.sns.CreateTopic(ctx, notifdriver.TopicConfig{
 		Name:        name,
 		DisplayName: cfn.PropString(req.Properties, "DisplayName"),
-		FifoTopic:   propBool(req.Properties, "FifoTopic") || strings.HasSuffix(name, ".fifo"),
+		FifoTopic:   propBool(req.Properties, propFifoTopic) || strings.HasSuffix(name, ".fifo"),
 	})
 	if err != nil {
 		return nil, nameTaken(name, err)
@@ -436,7 +436,7 @@ func (p snsTopicProvisioner) Create(ctx context.Context, req cfn.ResourceRequest
 	return &cfn.ProvisionedResource{
 		PhysicalID: info.ResourceID,
 		DeleteID:   info.Name,
-		Attributes: map[string]string{"TopicArn": info.ResourceID, "TopicName": info.Name},
+		Attributes: map[string]string{propTopicArn: info.ResourceID, "TopicName": info.Name},
 	}, nil
 }
 

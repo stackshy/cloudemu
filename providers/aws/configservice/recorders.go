@@ -14,7 +14,7 @@ import (
 // recorder is an idempotent upsert (real Config's semantics).
 //
 //nolint:gocritic // rec is the driver ConfigurationRecorder input, taken by value to match the driver API.
-func (m *Mock) PutConfigurationRecorder(_ context.Context, rec driver.ConfigurationRecorder) error {
+func (m *Mock) PutConfigurationRecorder(ctx context.Context, rec driver.ConfigurationRecorder) error {
 	if rec.Name == "" {
 		rec.Name = defaultName
 	}
@@ -27,6 +27,27 @@ func (m *Mock) PutConfigurationRecorder(_ context.Context, rec driver.Configurat
 		return err
 	}
 
+	if err := validateRecordingGroup(rec.RecordingGroup); err != nil {
+		return err
+	}
+
+	rec = copyRecorder(&rec)
+	withRecordingDefaults(&rec)
+
+	// Changes made so far belong to the group that was in force.
+	m.syncResources(ctx)
+
+	if err := m.storeRecorder(&rec); err != nil {
+		return err
+	}
+
+	m.recordingGroupChanged(ctx)
+
+	return nil
+}
+
+// storeRecorder creates the recorder or updates the existing one of that name.
+func (m *Mock) storeRecorder(rec *driver.ConfigurationRecorder) error {
 	now := m.now()
 
 	// Hold createMu across the scan+insert: the single-recorder cap is not atomic
@@ -59,7 +80,7 @@ func (m *Mock) PutConfigurationRecorder(_ context.Context, rec driver.Configurat
 	rec.LastStatusChangeTime = now
 	rec.Recording = false
 
-	m.recorders.Set(rec.Name, &recorderData{rec: rec})
+	m.recorders.Set(rec.Name, &recorderData{rec: *rec})
 
 	return nil
 }
@@ -199,7 +220,9 @@ func (m *Mock) DeleteConfigurationRecorder(_ context.Context, name string) error
 // StartConfigurationRecorder starts recording. Real Config requires a delivery
 // channel before recording can start; without one it is a
 // NoAvailableDeliveryChannelException.
-func (m *Mock) StartConfigurationRecorder(_ context.Context, name string) error {
+//
+// Starting records the resources that already exist.
+func (m *Mock) StartConfigurationRecorder(ctx context.Context, name string) error {
 	rd, ok := m.recorders.Get(name)
 	if !ok {
 		return noSuchRecorder(name)
@@ -218,15 +241,20 @@ func (m *Mock) StartConfigurationRecorder(_ context.Context, name string) error 
 	rd.rec.LastStatusChangeTime = now
 	rd.mu.Unlock()
 
+	m.syncResources(ctx)
+
 	return nil
 }
 
-// StopConfigurationRecorder stops recording.
-func (m *Mock) StopConfigurationRecorder(_ context.Context, name string) error {
+// StopConfigurationRecorder stops recording. Changes made before the stop are
+// recorded first; later ones are not seen until recording starts again.
+func (m *Mock) StopConfigurationRecorder(ctx context.Context, name string) error {
 	rd, ok := m.recorders.Get(name)
 	if !ok {
 		return noSuchRecorder(name)
 	}
+
+	m.syncResources(ctx)
 
 	now := m.now()
 
@@ -259,38 +287,26 @@ func (m *Mock) recorderByArn(arn string) (*recorderData, error) {
 	return nil, validation("no configuration recorder with ARN %q", arn)
 }
 
-// AssociateResourceTypes adds resource types to a recorder's recording group,
-// switching it to INCLUSION_BY_RESOURCE_TYPES. Validation happens before any
-// mutation so a bad ARN never partially updates the group.
-//
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
+// AssociateResourceTypes makes a recorder record more resource types. It needs an
+// inclusion or exclusion strategy: one that records every type has no list to
+// change.
 func (m *Mock) AssociateResourceTypes(
-	_ context.Context, recorderArn string, resourceTypes []string,
+	ctx context.Context, recorderArn string, resourceTypes []string,
 ) (driver.ConfigurationRecorder, error) {
-	if len(resourceTypes) == 0 {
-		return driver.ConfigurationRecorder{}, invalidParameter("ResourceTypes must not be empty")
-	}
-
-	rd, err := m.recorderByArn(recorderArn)
-	if err != nil {
-		return driver.ConfigurationRecorder{}, err
-	}
-
-	rd.mu.Lock()
-	defer rd.mu.Unlock()
-
-	rd.rec.RecordingGroup = mergeResourceTypes(rd.rec.RecordingGroup, resourceTypes, true)
-
-	return copyRecorder(&rd.rec), nil
+	return m.changeResourceTypes(ctx, recorderArn, resourceTypes, true)
 }
 
-// DisassociateResourceTypes removes resource types from a recorder's group.
-//
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
+// DisassociateResourceTypes makes a recorder stop recording resource types.
 func (m *Mock) DisassociateResourceTypes(
-	_ context.Context, recorderArn string, resourceTypes []string,
+	ctx context.Context, recorderArn string, resourceTypes []string,
 ) (driver.ConfigurationRecorder, error) {
-	if len(resourceTypes) == 0 {
+	return m.changeResourceTypes(ctx, recorderArn, resourceTypes, false)
+}
+
+func (m *Mock) changeResourceTypes(
+	ctx context.Context, recorderArn string, types []string, record bool,
+) (driver.ConfigurationRecorder, error) {
+	if len(types) == 0 {
 		return driver.ConfigurationRecorder{}, invalidParameter("ResourceTypes must not be empty")
 	}
 
@@ -299,23 +315,56 @@ func (m *Mock) DisassociateResourceTypes(
 		return driver.ConfigurationRecorder{}, err
 	}
 
+	m.syncResources(ctx)
+
 	rd.mu.Lock()
-	defer rd.mu.Unlock()
 
-	rd.rec.RecordingGroup = mergeResourceTypes(rd.rec.RecordingGroup, resourceTypes, false)
+	group, err := withResourceTypes(rd.rec.RecordingGroup, types, record)
+	if err != nil {
+		rd.mu.Unlock()
 
-	return copyRecorder(&rd.rec), nil
+		return driver.ConfigurationRecorder{}, err
+	}
+
+	rd.rec.RecordingGroup = group
+	out := copyRecorder(&rd.rec)
+	rd.mu.Unlock()
+
+	m.recordingGroupChanged(ctx)
+
+	return out, nil
 }
 
-// mergeResourceTypes adds or removes types from a recording group, returning a
-// new group set to INCLUSION_BY_RESOURCE_TYPES.
-func mergeResourceTypes(rg *driver.RecordingGroup, types []string, add bool) *driver.RecordingGroup {
-	set := map[string]bool{}
+// withResourceTypes returns a new group that records the given types, or no
+// longer does. Under the exclusion strategy that edits the exclusion list the
+// other way round.
+func withResourceTypes(g *driver.RecordingGroup, types []string, record bool) (*driver.RecordingGroup, error) {
+	if g == nil {
+		g = &driver.RecordingGroup{RecordingStrategy: strategyInclusion}
+	}
 
-	if rg != nil {
-		for _, t := range rg.ResourceTypes {
-			set[t] = true
-		}
+	out := &driver.RecordingGroup{
+		RecordingStrategy: g.RecordingStrategy, IncludeGlobalResourceTypes: g.IncludeGlobalResourceTypes,
+	}
+
+	switch g.RecordingStrategy {
+	case strategyInclusion:
+		out.ResourceTypes = editTypes(g.ResourceTypes, types, record)
+	case strategyExclusion:
+		out.ExclusionByResources = editTypes(g.ExclusionByResources, types, !record)
+	default:
+		return nil, validation("the recording strategy %s does not allow resource types to be associated or disassociated",
+			g.RecordingStrategy)
+	}
+
+	return out, nil
+}
+
+// editTypes returns a sorted copy of list with types added or removed.
+func editTypes(list, types []string, add bool) []string {
+	set := map[string]bool{}
+	for _, t := range list {
+		set[t] = true
 	}
 
 	for _, t := range types {
@@ -331,13 +380,7 @@ func mergeResourceTypes(rg *driver.RecordingGroup, types []string, add bool) *dr
 		out = append(out, t)
 	}
 
-	sortedKeys(out)
-
-	return &driver.RecordingGroup{
-		AllSupported:      false,
-		ResourceTypes:     out,
-		RecordingStrategy: "INCLUSION_BY_RESOURCE_TYPES",
-	}
+	return sortedKeys(out)
 }
 
 // PutServiceLinkedConfigurationRecorder creates a service-linked recorder,
@@ -349,7 +392,7 @@ func (m *Mock) PutServiceLinkedConfigurationRecorder(
 		return "", "", invalidParameter("ServicePrincipal is required")
 	}
 
-	name = "AWSConfigurationRecorderFor" + serviceShortName(principal)
+	name = serviceLinkedPrefix + serviceShortName(principal)
 
 	// Shares the recorders store with PutConfigurationRecorder, so it must hold
 	// the same createMu across scan+insert to preserve the single-recorder cap.

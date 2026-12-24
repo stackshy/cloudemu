@@ -75,6 +75,8 @@ type ruleEvalStatusJSON struct {
 	ConfigRuleArn                string   `json:"ConfigRuleArn,omitempty"`
 	ConfigRuleID                 string   `json:"ConfigRuleId,omitempty"`
 	LastSuccessfulEvaluationTime *float64 `json:"LastSuccessfulEvaluationTime,omitempty"`
+	LastSuccessfulInvocationTime *float64 `json:"LastSuccessfulInvocationTime,omitempty"`
+	FirstEvaluationStarted       bool     `json:"FirstEvaluationStarted"`
 }
 
 type describeRuleEvalStatusResp struct {
@@ -82,7 +84,6 @@ type describeRuleEvalStatusResp struct {
 	NextToken                   string               `json:"NextToken,omitempty"`
 }
 
-//nolint:dupl // near-identical per-operation SDK dispatch/CRUD boilerplate; extracting a shared helper would obscure the per-op wire shape.
 func (h *Handler) describeConfigRuleEvaluationStatus(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *describeRulesReq) (any, error) {
 		rules, next, err := h.cfg.DescribeConfigRuleEvaluationStatus(
@@ -98,6 +99,8 @@ func (h *Handler) describeConfigRuleEvaluationStatus(w http.ResponseWriter, r *h
 				ConfigRuleArn:                rules[i].ConfigRuleArn,
 				ConfigRuleID:                 rules[i].ConfigRuleID,
 				LastSuccessfulEvaluationTime: epochOrNil(rules[i].LastSuccessfulEval),
+				LastSuccessfulInvocationTime: epochOrNil(rules[i].LastSuccessfulEval),
+				FirstEvaluationStarted:       !rules[i].LastSuccessfulEval.IsZero(),
 			})
 		}
 

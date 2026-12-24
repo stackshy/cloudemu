@@ -39,6 +39,10 @@ type resourceHistoryReq struct {
 	ResourceID   string `json:"resourceId"`
 	NextToken    string `json:"nextToken"`
 	Limit        int32  `json:"limit"`
+
+	ChronologicalOrder string   `json:"chronologicalOrder"`
+	EarlierTime        *float64 `json:"earlierTime"`
+	LaterTime          *float64 `json:"laterTime"`
 }
 
 type resourceHistoryResp struct {
@@ -49,7 +53,11 @@ type resourceHistoryResp struct {
 func (h *Handler) getResourceConfigHistory(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *resourceHistoryReq) (any, error) {
 		items, next, err := h.cfg.GetResourceConfigHistory(
-			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ResourceType, req.ResourceID, pageFrom(req.NextToken, req.Limit),
+			cfgdriver.HistoryWindow{
+				Earlier: timeFromEpoch(req.EarlierTime), Later: timeFromEpoch(req.LaterTime),
+				Forward: req.ChronologicalOrder == "Forward",
+			})
 		if err != nil {
 			return nil, err
 		}
@@ -110,22 +118,29 @@ type listDiscoveredReq struct {
 	ResourceIDs  []string `json:"resourceIds"`
 	NextToken    string   `json:"nextToken"`
 	Limit        int32    `json:"limit"`
+
+	ResourceName            string `json:"resourceName"`
+	IncludeDeletedResources bool   `json:"includeDeletedResources"`
 }
 
 func (h *Handler) listDiscoveredResources(w http.ResponseWriter, r *http.Request) {
 	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *listDiscoveredReq) (any, error) {
 		keys, next, err := h.cfg.ListDiscoveredResources(
-			ctx, req.ResourceType, req.ResourceIDs, pageFrom(req.NextToken, req.Limit))
+			ctx, req.ResourceType, req.ResourceIDs, pageFrom(req.NextToken, req.Limit),
+			cfgdriver.DiscoveredFilter{ResourceName: req.ResourceName, IncludeDeleted: req.IncludeDeletedResources})
 		if err != nil {
 			return nil, err
 		}
 
 		out := make([]resourceIdentifierJSON, 0, len(keys))
 		for _, k := range keys {
-			out = append(out, resourceIdentifierJSON{ResourceType: k.ResourceType, ResourceID: k.ResourceID})
+			out = append(out, resourceIdentifierJSON{
+				ResourceType: k.ResourceType, ResourceID: k.ResourceID, ResourceName: k.ResourceName,
+				ResourceDeletionTime: epochOrNil(k.DeletionTime),
+			})
 		}
 
-		return map[string]any{"resourceIdentifiers": out, "nextToken": next}, nil
+		return map[string]any{"resourceIdentifiers": out, keyNextTokenLower: next}, nil
 	})
 }
 
@@ -148,7 +163,7 @@ func (h *Handler) getDiscoveredResourceCounts(w http.ResponseWriter, r *http.Req
 			out = append(out, resourceCountJSON{ResourceType: counts[i].ResourceType, Count: counts[i].Count})
 		}
 
-		return map[string]any{"totalDiscoveredResources": total, "resourceCounts": out, "nextToken": next}, nil
+		return map[string]any{"totalDiscoveredResources": total, "resourceCounts": out, keyNextTokenLower: next}, nil
 	})
 }
 
@@ -165,8 +180,27 @@ func (h *Handler) selectResourceConfig(w http.ResponseWriter, r *http.Request) {
 			return nil, err
 		}
 
-		return map[string]any{"Results": rows, "NextToken": next}, nil
+		return selectResp(req.Expression, rows, next), nil
 	})
+}
+
+// selectResp is the response of both Select operations. QueryInfo names the
+// fields each result carries.
+func selectResp(expression string, rows []string, next string) map[string]any {
+	type fieldJSON struct {
+		Name string `json:"Name"`
+	}
+
+	names := cfgdriver.SelectedFields(expression)
+	fields := make([]fieldJSON, 0, len(names))
+
+	for _, name := range names {
+		fields = append(fields, fieldJSON{Name: name})
+	}
+
+	return map[string]any{
+		"QueryInfo": map[string]any{"SelectFields": fields}, "Results": rows, keyNextToken: next,
+	}
 }
 
 type startResourceEvalReq struct {
@@ -191,7 +225,7 @@ func (h *Handler) startResourceEvaluation(w http.ResponseWriter, r *http.Request
 			return nil, err
 		}
 
-		return map[string]any{"ResourceEvaluationID": id}, nil
+		return map[string]any{"ResourceEvaluationId": id}, nil
 	})
 }
 
@@ -207,7 +241,7 @@ func (h *Handler) getResourceEvaluationSummary(w http.ResponseWriter, r *http.Re
 		}
 
 		return map[string]any{
-			"ResourceEvaluationID": req.ResourceEvaluationID,
+			"ResourceEvaluationId": req.ResourceEvaluationID,
 			"EvaluationStatus":     map[string]any{"Status": status},
 			"ResourceDetails":      map[string]any{"ResourceType": resourceType},
 		}, nil
@@ -224,9 +258,9 @@ func (h *Handler) listResourceEvaluations(w http.ResponseWriter, r *http.Request
 
 		out := make([]map[string]any, 0, len(ids))
 		for _, id := range ids {
-			out = append(out, map[string]any{"ResourceEvaluationID": id})
+			out = append(out, map[string]any{"ResourceEvaluationId": id})
 		}
 
-		return map[string]any{"ResourceEvaluations": out, "NextToken": next}, nil
+		return map[string]any{"ResourceEvaluations": out, keyNextToken: next}, nil
 	})
 }
