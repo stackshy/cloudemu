@@ -281,4 +281,12 @@ func TestSDKPubSubListPageSize(t *testing.T) {
 	if err != nil || len(page.Snapshots) != 1 || page.NextPageToken != "" {
 		t.Fatalf("topic snapshots page 2 = %+v, %v; want the last name", page, err)
 	}
+
+	// An empty page is [], never null.
+	for _, list := range []string{"topics", "subscriptions", "snapshots", "schemas", "topics/none/subscriptions", "topics/none/snapshots"} {
+		body := readBody(t, doRequest(t, ts, http.MethodGet, "/v1/projects/empty/"+list, ""))
+		if !strings.Contains(body, ":[]") {
+			t.Errorf("empty %s = %s, want an empty array", list, body)
+		}
+	}
 }
