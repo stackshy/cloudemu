@@ -53,7 +53,7 @@ func TestDataPlaneRejectsInvalidResourceIDs(t *testing.T) {
 	ctx := context.Background()
 	// The SDK writes ids into its JSON without escaping, so a backslash id is
 	// covered with raw requests below instead.
-	bad := []string{"a/b", "a?b", "a#b", "trail ", "a\tb", "a\rb", "a\nb", strings.Repeat("x", 256)}
+	bad := []string{"a/b", "a?b", "a#b", strings.Repeat("x", 256)}
 
 	for _, id := range bad {
 		_, err := client.CreateDatabase(ctx, azcosmos.DatabaseProperties{ID: id}, nil)
@@ -80,16 +80,27 @@ func TestDataPlaneRejectsInvalidResourceIDs(t *testing.T) {
 	_, err = db.CreateContainer(ctx, azcosmos.ContainerProperties{ID: strings.Repeat("x", 255), PartitionKeyDefinition: pk}, nil)
 	require.NoError(t, err)
 
-	for _, path := range []string{"/dbs", "/dbs/appdb/colls"} {
-		body := `{"id":"a\\b","partitionKey":{"paths":["/pk"]}}`
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+path, strings.NewReader(body))
-		require.NoError(t, err)
-		req.Header.Set("Content-Type", "application/json")
+	// The whitespace ids are covered with raw requests too: they are what a
+	// raw REST caller (who never sees the SDKs' client-side checks) sends.
+	bodies := []string{
+		`{"id":"a\\b","partitionKey":{"paths":["/pk"]}}`,
+		`{"id":"trail ","partitionKey":{"paths":["/pk"]}}`,
+		`{"id":"a\tb","partitionKey":{"paths":["/pk"]}}`,
+		`{"id":"a\rb","partitionKey":{"paths":["/pk"]}}`,
+		`{"id":"a\nb","partitionKey":{"paths":["/pk"]}}`,
+	}
 
-		resp, err := ts.Client().Do(req)
-		require.NoError(t, err)
-		resp.Body.Close()
-		assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path)
+	for _, path := range []string{"/dbs", "/dbs/appdb/colls"} {
+		for _, body := range bodies {
+			req, err := http.NewRequestWithContext(ctx, http.MethodPost, ts.URL+path, strings.NewReader(body))
+			require.NoError(t, err)
+			req.Header.Set("Content-Type", "application/json")
+
+			resp, err := ts.Client().Do(req)
+			require.NoError(t, err)
+			resp.Body.Close()
+			assert.Equal(t, http.StatusBadRequest, resp.StatusCode, path+" "+body)
+		}
 	}
 }
 
