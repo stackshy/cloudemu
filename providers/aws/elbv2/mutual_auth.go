@@ -9,6 +9,12 @@ import (
 // TLS in verify mode (ALB quotas page, Trust stores).
 const maxVerifyListeners = 2
 
+// AdvertiseTrustStoreCaNames values (MutualAuthenticationAttributes reference).
+const (
+	advertiseCANamesOn  = "on"
+	advertiseCANamesOff = "off"
+)
+
 // lockForMutualAuth takes the trust store lock when a listener change touches
 // mutual authentication, so a trust store cannot be deleted between the check
 // that it exists and the listener being stored. The returned func unlocks.
@@ -37,8 +43,13 @@ func (m *Mock) resolveMutualAuth(lb *driver.LBInfo, protocol, listenerARN string
 		out.Mode = driver.MutualAuthOff
 	}
 
-	if out.AdvertiseCANames == "" {
-		out.AdvertiseCANames = "off"
+	switch out.AdvertiseCANames {
+	case "":
+		out.AdvertiseCANames = advertiseCANamesOff
+	case advertiseCANamesOn, advertiseCANamesOff:
+	default:
+		return nil, errors.Newf(errors.InvalidArgument,
+			"AdvertiseTrustStoreCaNames '%s' must be one of on, off", out.AdvertiseCANames)
 	}
 
 	switch out.Mode {
@@ -118,7 +129,7 @@ func cloneMutualAuth(ma *driver.MutualAuth) *driver.MutualAuth {
 // applyModifiedMutualAuth merges a ModifyListener mutual authentication request
 // into the listener. A request replaces the configuration; without one, an
 // existing verify configuration is kept but must still fit the listener's
-// (possibly new) protocol. The caller holds tsMu when req is non-nil.
+// (possibly new) protocol. The caller holds tsMu.
 func (m *Mock) applyModifiedMutualAuth(li *driver.ListenerInfo, req *driver.MutualAuth) error {
 	if req == nil {
 		if li.MutualAuth != nil && li.MutualAuth.Mode != driver.MutualAuthOff && li.Protocol != protocolHTTPS {

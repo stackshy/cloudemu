@@ -326,7 +326,7 @@ func TestSDKMutualAuthenticationAndInUse(t *testing.T) {
 	}
 
 	assoc, err := c.DescribeTrustStoreAssociations(ctx, &awselbv2.DescribeTrustStoreAssociationsInput{TrustStoreArn: aws.String(tsARN)})
-	if err != nil || len(assoc.TrustStoreAssociations) != 1 || aws.ToString(assoc.TrustStoreAssociations[0].ResourceArn) != lARN {
+	if err != nil || len(assoc.TrustStoreAssociations) != 1 || aws.ToString(assoc.TrustStoreAssociations[0].ResourceArn) != lbARN {
 		t.Fatalf("associations = %+v, %v", assoc, err)
 	}
 
@@ -337,14 +337,14 @@ func TestSDKMutualAuthenticationAndInUse(t *testing.T) {
 	}
 
 	_, err = c.DeleteSharedTrustStoreAssociation(ctx, &awselbv2.DeleteSharedTrustStoreAssociationInput{
-		TrustStoreArn: aws.String(tsARN), ResourceArn: aws.String(lARN),
+		TrustStoreArn: aws.String(tsARN), ResourceArn: aws.String(lbARN),
 	})
 	if apiCode(err) != "DeleteAssociationSameAccount" {
 		t.Fatalf("shared association: %v", err)
 	}
 
 	_, err = c.DeleteSharedTrustStoreAssociation(ctx, &awselbv2.DeleteSharedTrustStoreAssociationInput{
-		TrustStoreArn: aws.String(tsARN), ResourceArn: aws.String("arn:aws:elasticloadbalancing:us-east-1:1:listener/x"),
+		TrustStoreArn: aws.String(tsARN), ResourceArn: aws.String(lARN),
 	})
 	if apiCode(err) != "AssociationNotFound" {
 		t.Fatalf("unassociated: %v", err)
@@ -370,6 +370,17 @@ func TestSDKMutualAuthenticationAndInUse(t *testing.T) {
 	})
 	if apiCode(err) != "ValidationError" {
 		t.Fatalf("http mutual auth: %v", err)
+	}
+
+	// AdvertiseTrustStoreCaNames only takes on or off.
+	_, err = c.ModifyListener(ctx, &awselbv2.ModifyListenerInput{
+		ListenerArn: aws.String(lARN),
+		MutualAuthentication: &elbv2types.MutualAuthenticationAttributes{
+			Mode: aws.String("passthrough"), AdvertiseTrustStoreCaNames: elbv2types.AdvertiseTrustStoreCaNamesEnum("yes"),
+		},
+	})
+	if apiCode(err) != "ValidationError" {
+		t.Fatalf("advertise ca names: %v", err)
 	}
 }
 
@@ -421,6 +432,31 @@ func TestSDKCapacityReservationAndResourcePolicy(t *testing.T) {
 		LoadBalancerArn: lbARN, ResetCapacityReservation: aws.Bool(true),
 	}); err != nil {
 		t.Fatalf("reset: %v", err)
+	}
+
+	// Network and Gateway Load Balancers use the 2,750 LCU per zone minimum.
+	for _, lbType := range []elbv2types.LoadBalancerTypeEnum{elbv2types.LoadBalancerTypeEnumNetwork, elbv2types.LoadBalancerTypeEnumGateway} {
+		zonal, err := c.CreateLoadBalancer(ctx, &awselbv2.CreateLoadBalancerInput{
+			Name: aws.String("cap-" + string(lbType)), Type: lbType, Subnets: []string{"subnet-1"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		zARN := zonal.LoadBalancers[0].LoadBalancerArn
+
+		_, err = c.ModifyCapacityReservation(ctx, &awselbv2.ModifyCapacityReservationInput{
+			LoadBalancerArn: zARN, MinimumLoadBalancerCapacity: &elbv2types.MinimumLoadBalancerCapacity{CapacityUnits: aws.Int32(300)},
+		})
+		if !errors.As(err, &ic) {
+			t.Fatalf("%s below zonal minimum: %v", lbType, err)
+		}
+
+		if _, err = c.ModifyCapacityReservation(ctx, &awselbv2.ModifyCapacityReservationInput{
+			LoadBalancerArn: zARN, MinimumLoadBalancerCapacity: &elbv2types.MinimumLoadBalancerCapacity{CapacityUnits: aws.Int32(2750)},
+		}); err != nil {
+			t.Fatalf("%s reservation: %v", lbType, err)
+		}
 	}
 
 	_, err = c.GetResourcePolicy(ctx, &awselbv2.GetResourcePolicyInput{ResourceArn: aws.String("arn:aws:elasticloadbalancing:us-east-1:1:truststore/x/y")})

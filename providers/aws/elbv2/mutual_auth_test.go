@@ -2,6 +2,7 @@ package elbv2
 
 import (
 	"context"
+	"sync"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -164,5 +165,74 @@ func TestListenerMutualAuthTrustStoreNotReady(t *testing.T) {
 	})
 	if codeOf(err) != driver.ErrCodeTrustStoreNotReady {
 		t.Fatalf("err = %v, want TrustStoreNotReady", err)
+	}
+}
+
+func TestListenerMutualAuthAdvertiseCANamesValidation(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "adv", bundleSrc, nil)
+	requireNoError(t, err)
+
+	lb := createTestLB(m)
+
+	_, err = m.CreateListener(ctx, driver.ListenerConfig{
+		LBARN: lb.ARN, Protocol: "HTTPS", Port: 443, Certificates: testCerts,
+		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN, AdvertiseCANames: "yes"},
+	})
+	if !errors.IsInvalidArgument(err) {
+		t.Fatalf("create err = %v, want InvalidArgument", err)
+	}
+
+	li := mustListener(t, m, lb.ARN, &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN, AdvertiseCANames: "off"})
+
+	err = m.ModifyListener(ctx, driver.ModifyListenerInput{
+		ListenerARN: li.ARN, MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN, AdvertiseCANames: "ON"},
+	})
+	if !errors.IsInvalidArgument(err) {
+		t.Fatalf("modify err = %v, want InvalidArgument", err)
+	}
+}
+
+// A port-only ModifyListener racing a Mode=off modify and DeleteTrustStore must
+// never leave the listener pointing at a deleted trust store.
+func TestModifyListenerPortOnlyVersusTrustStoreDelete(t *testing.T) {
+	ctx := context.Background()
+
+	for i := 0; i < 2000; i++ {
+		m, _, _ := newTrustMock(t)
+
+		ts, err := m.CreateTrustStore(ctx, "race", bundleSrc, nil)
+		requireNoError(t, err)
+
+		lb := createTestLB(m)
+		li := mustListener(t, m, lb.ARN, &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN})
+
+		var wg sync.WaitGroup
+
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+
+			_ = m.ModifyListener(ctx, driver.ModifyListenerInput{ListenerARN: li.ARN, Port: 8443})
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			_ = m.ModifyListener(ctx, driver.ModifyListenerInput{ListenerARN: li.ARN, MutualAuth: &driver.MutualAuth{Mode: "off"}})
+			_ = m.DeleteTrustStore(ctx, ts.ARN)
+		}()
+
+		wg.Wait()
+
+		got, _ := m.GetListener(ctx, li.ARN)
+		_, stillThere := m.trustStores[ts.ARN]
+
+		if got.MutualAuth != nil && got.MutualAuth.TrustStoreARN == ts.ARN && !stillThere {
+			t.Fatalf("iteration %d: listener points at deleted trust store", i)
+		}
 	}
 }

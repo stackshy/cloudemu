@@ -346,6 +346,25 @@ func TestTrustStoreRevocationListLimit(t *testing.T) {
 	}
 }
 
+// An over-quota batch is rejected before any object is read, so missing objects
+// do not mask the quota error.
+func TestTrustStoreRevocationListLimitBeforeRead(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "fast", bundleSrc, nil)
+	requireNoError(t, err)
+
+	srcs := make([]driver.BundleSource, maxRevocationLists+1)
+	for i := range srcs {
+		srcs[i] = driver.BundleSource{Bucket: "crl", Key: "missing.pem"}
+	}
+
+	if _, err = m.AddTrustStoreRevocations(ctx, ts.ARN, srcs); codeOf(err) != driver.ErrCodeTooManyRevocationEntries {
+		t.Fatalf("err = %v, want TooManyTrustStoreRevocationEntries", err)
+	}
+}
+
 func TestTrustStoreResourcePolicyAndSharedAssociation(t *testing.T) {
 	ctx := context.Background()
 	m, _, _ := newTrustMock(t)
@@ -368,15 +387,38 @@ func TestTrustStoreResourcePolicyAndSharedAssociation(t *testing.T) {
 	lb := createTestLB(m)
 	li := mustListener(t, m, lb.ARN, &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN})
 
-	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, li.ARN); codeOf(err) != driver.ErrCodeDeleteAssociationSameAccount {
-		t.Fatalf("same account err = %v", err)
-	}
+	_, err = m.CreateListener(ctx, driver.ListenerConfig{
+		LBARN: lb.ARN, Protocol: "HTTPS", Port: 8443, Certificates: testCerts,
+		MutualAuth: &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN},
+	})
+	requireNoError(t, err)
 
+	// Associations are per load balancer, so two verify listeners give one entry.
 	assoc, err := m.DescribeTrustStoreAssociations(ctx, ts.ARN)
 	requireNoError(t, err)
 
-	if len(assoc) != 1 || assoc[0] != li.ARN {
-		t.Fatalf("associations = %v", assoc)
+	if len(assoc) != 1 || assoc[0] != lb.ARN {
+		t.Fatalf("associations = %v, want [%s]", assoc, lb.ARN)
+	}
+
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, lb.ARN); codeOf(err) != driver.ErrCodeDeleteAssociationSameAccount {
+		t.Fatalf("same account err = %v", err)
+	}
+
+	if err = m.DeleteSharedTrustStoreAssociation(ctx, ts.ARN, li.ARN); codeOf(err) != driver.ErrCodeAssociationNotFound {
+		t.Fatalf("listener arn err = %v", err)
+	}
+}
+
+func TestTrustStoreARNFormat(t *testing.T) {
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(context.Background(), "fmt", bundleSrc, nil)
+	requireNoError(t, err)
+
+	prefix := "arn:aws:elasticloadbalancing:" + m.opts.Region + ":" + m.opts.AccountID + ":truststore/fmt/"
+	if !strings.HasPrefix(ts.ARN, prefix) || len(ts.ARN) == len(prefix) {
+		t.Fatalf("arn = %s, want prefix %s", ts.ARN, prefix)
 	}
 }
 

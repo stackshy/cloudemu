@@ -1058,8 +1058,10 @@ func (m *Mock) DescribeRules(_ context.Context, listenerARN string) ([]driver.Ru
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInput) error {
-	unlock := m.lockForMutualAuth(input.MutualAuth)
-	defer unlock()
+	// Always take tsMu: the listener is read and written back whole, so even a
+	// port-only change must not interleave with DeleteTrustStore's in-use scan.
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
 
 	li, ok := m.listeners.Get(input.ListenerARN)
 	if !ok {

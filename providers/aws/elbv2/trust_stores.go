@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -276,7 +277,7 @@ func (m *Mock) CreateTrustStore(
 		return nil, err
 	}
 
-	arn := fmt.Sprintf("arn:aws:elasticloadbalancing:%s:%s:truststore/%s/%s", m.opts.Region, m.opts.AccountID, name, arnID())
+	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID, "truststore/"+name+"/"+arnID())
 	rec := &trustStoreRec{
 		Info: driver.TrustStore{
 			Name: name, ARN: arn, Status: driver.TrustStoreActive,
@@ -402,6 +403,33 @@ func (m *Mock) trustStoreListeners(arn string) []string {
 	return out
 }
 
+// trustStoreLoadBalancers returns the ARNs of the load balancers with a listener
+// that uses the trust store, each once. Associations are per load balancer: the
+// trust store sharing guide bills "per trust store association with an
+// Application Load Balancer" and lets owners "list all Application Load
+// Balancers using a shared trust store".
+func (m *Mock) trustStoreLoadBalancers(arn string) []string {
+	seen := map[string]struct{}{}
+
+	all := m.listeners.All()
+
+	for lArn := range all {
+		li := all[lArn]
+		if li.MutualAuth != nil && li.MutualAuth.TrustStoreARN == arn {
+			seen[li.LBARN] = struct{}{}
+		}
+	}
+
+	out := make([]string, 0, len(seen))
+	for lbARN := range seen {
+		out = append(out, lbARN)
+	}
+
+	sort.Strings(out)
+
+	return out
+}
+
 // DeleteTrustStore deletes a trust store that no listener uses. The in-use scan
 // and the delete run under the same lock listener attachment takes, so a
 // listener can never end up pointing at a deleted store.
@@ -441,9 +469,8 @@ func (m *Mock) GetTrustStoreBundle(_ context.Context, arn string) (*driver.Store
 	return &obj, nil
 }
 
-// DescribeTrustStoreAssociations returns the listeners that use the trust store.
-// Whether real ELBv2 reports listener or load balancer ARNs is not stated by the
-// API reference, so the listener ARN is used.
+// DescribeTrustStoreAssociations returns the load balancers that use the trust
+// store.
 func (m *Mock) DescribeTrustStoreAssociations(_ context.Context, arn string) ([]string, error) {
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
@@ -452,7 +479,7 @@ func (m *Mock) DescribeTrustStoreAssociations(_ context.Context, arn string) ([]
 		return nil, trustStoreNotFound(arn)
 	}
 
-	return m.trustStoreListeners(arn), nil
+	return m.trustStoreLoadBalancers(arn), nil
 }
 
 // DeleteSharedTrustStoreAssociation removes a cross-account association. No
@@ -465,8 +492,8 @@ func (m *Mock) DeleteSharedTrustStoreAssociation(_ context.Context, trustStoreAR
 		return trustStoreNotFound(trustStoreARN)
 	}
 
-	for _, l := range m.trustStoreListeners(trustStoreARN) {
-		if l == resourceARN {
+	for _, lbARN := range m.trustStoreLoadBalancers(trustStoreARN) {
+		if lbARN == resourceARN {
 			return &driver.CodedError{
 				Code:    driver.ErrCodeDeleteAssociationSameAccount,
 				Message: "The association cannot be deleted because the resource is in the same account as the trust store",

@@ -56,6 +56,11 @@ func (m *Mock) AddTrustStoreRevocations(
 		return nil, trustStoreNotFound(arn)
 	}
 
+	// Reject an over-quota batch before reading anything from S3.
+	if len(rec.Revocations)+len(srcs) > maxRevocationLists {
+		return nil, tooManyRevocations()
+	}
+
 	type pending struct {
 		src     driver.BundleSource
 		version string
@@ -88,11 +93,8 @@ func (m *Mock) AddTrustStoreRevocations(
 		batch = append(batch, pending{src, version, n})
 	}
 
-	if len(rec.Revocations)+len(batch) > maxRevocationLists || total > maxRevocationEntries {
-		return nil, &driver.CodedError{
-			Code:    driver.ErrCodeTooManyRevocationEntries,
-			Message: "The trust store has too many revocation lists or revocation entries",
-		}
+	if total > maxRevocationEntries {
+		return nil, tooManyRevocations()
 	}
 
 	out := make([]driver.TrustStoreRevocation, 0, len(batch))
@@ -113,6 +115,13 @@ func (m *Mock) AddTrustStoreRevocations(
 	}
 
 	return out, nil
+}
+
+func tooManyRevocations() error {
+	return &driver.CodedError{
+		Code:    driver.ErrCodeTooManyRevocationEntries,
+		Message: "The trust store has too many revocation lists or revocation entries",
+	}
 }
 
 func revocationNotFound(id int64) error {
