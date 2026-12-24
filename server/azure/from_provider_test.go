@@ -20,7 +20,7 @@ import (
 const (
 	fpSubID  = "00000000-0000-0000-0000-000000000000"
 	fpRGName = "rg-fp"
-	fpNSName = "ns-fp"
+	fpNSName = "sbns-fp"
 )
 
 // fakeCred is a static-token credential for tests.

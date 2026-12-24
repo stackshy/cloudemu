@@ -1007,7 +1007,9 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.ServiceBus != nil {
-		srv.Register(servicebus.New(d.ServiceBus))
+		sbHandler := servicebus.New(d.ServiceBus)
+		persistHandlerState(d.HandlerState, "azure/servicebus", sbHandler)
+		srv.Register(sbHandler)
 	}
 
 	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
