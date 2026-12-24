@@ -14,6 +14,7 @@ import (
 // Compile-time check that Mock satisfies the Azure storage-account namespace
 // capability the ARM storage-account handler reaches by type assertion.
 var _ driver.AzureStorageAccounts = (*Mock)(nil)
+var _ driver.AzureStorageAccountMover = (*Mock)(nil)
 
 // CreateStorageAccount registers a storage account. An account that already
 // exists in the same resource group is an update (created=false). A record with
@@ -123,6 +124,7 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 	m.blobServiceProps.Delete(name)
 	m.deleteAccountSettings(name)
 	m.accountEncryption.Delete(name)
+	m.deleteEncryptionScopes(name)
 	m.bucketAttrs.Delete(name)
 	m.accounts.Delete(name)
 
@@ -300,4 +302,28 @@ func (m *Mock) checkQualifiedContainer(key string) error {
 
 func isDefaultAccount(account string) bool {
 	return account == "" || account == AccountName
+}
+
+// MoveStorageAccount re-homes the named account into sub/rg, backing the ARM
+// moveResources action. Only the owning subscription and resource group change;
+// the account's containers, blobs, keys and settings stay with it, because
+// they are keyed by the globally unique account name.
+func (m *Mock) MoveStorageAccount(_ context.Context, name, sub, rg string) error {
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
+
+	ref, ok := m.accounts.Get(name)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "storage account %q not found", name)
+	}
+
+	ref.Subscription, ref.ResourceGroup = sub, rg
+	m.accounts.Set(name, ref)
+
+	m.bucketAttrs.Update(name, func(a driver.AccountAttributes) driver.AccountAttributes {
+		a.ResourceGroup = rg
+		return a
+	})
+
+	return nil
 }

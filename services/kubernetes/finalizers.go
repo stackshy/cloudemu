@@ -25,13 +25,19 @@ func (s *ClusterState) markForDeletion(meta *metav1.ObjectMeta) bool {
 		meta.DeletionTimestamp = &t
 	}
 
+	if meta.DeletionGracePeriodSeconds == nil {
+		meta.DeletionGracePeriodSeconds = new(int64)
+	}
+
 	return true
 }
 
 // finalizersDrained reports whether a Terminating object (deletionTimestamp set)
 // has had its last finalizer removed and should now be garbage-collected.
 func finalizersDrained(meta *metav1.ObjectMeta) bool {
-	return meta.DeletionTimestamp != nil && len(meta.Finalizers) == 0
+	grace := meta.DeletionGracePeriodSeconds
+
+	return meta.DeletionTimestamp != nil && len(meta.Finalizers) == 0 && (grace == nil || *grace == 0)
 }
 
 // markForDeletionUnstructured is the registry-path equivalent of markForDeletion.
@@ -43,6 +49,7 @@ func (s *ClusterState) markForDeletionUnstructured(obj *unstructured.Unstructure
 	if obj.GetDeletionTimestamp() == nil {
 		t := s.now()
 		obj.SetDeletionTimestamp(&t)
+		obj.SetDeletionGracePeriodSeconds(new(int64))
 	}
 
 	return true

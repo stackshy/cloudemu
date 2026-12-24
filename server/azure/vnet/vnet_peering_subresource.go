@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -49,7 +50,7 @@ func (h *Handler) routeVNetPeering(w http.ResponseWriter, r *http.Request, rp az
 func (h *Handler) listVNetPeerings(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	meta, ok := h.azureMeta()
 	if !ok {
-		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{})
+		azurearm.WriteJSON(w, http.StatusOK, vnetPeeringListResponse{Value: []vnetPeeringResponse{}})
 		return
 	}
 
@@ -146,16 +147,19 @@ func (h *Handler) putVNetPeering(w http.ResponseWriter, r *http.Request, rp azur
 	// remote VNet pointing back at this one) also exists, at which point real
 	// ARM reports both sides Connected; see the peeringState citation on
 	// AzureVNetPeering in services/networking/driver/azure_network_metadata.go.
-	if reciprocal := findReciprocalPeering(r.Context(), meta, remoteVNet.ID, localID); reciprocal != "" {
+	reciprocal := findReciprocalPeering(r.Context(), meta, remoteVNet.ID, localID)
+	if reciprocal != "" {
 		peering.PeeringState = netdriver.AzurePeeringStateConnected
-
-		_ = meta.SetAzureVNetPeeringState(r.Context(), remoteVNet.ID, reciprocal, netdriver.AzurePeeringStateConnected)
 	}
 
 	updated, err := meta.UpsertAzureVNetPeering(r.Context(), vnet.ID, peering)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writePeeringErr(w, err, localID+"/"+subResVNetPeerings+"/"+rp.SubResourceName, localID, remoteARMID)
 		return
+	}
+
+	if reciprocal != "" {
+		_ = meta.SetAzureVNetPeeringState(r.Context(), remoteVNet.ID, reciprocal, netdriver.AzurePeeringStateConnected)
 	}
 
 	writeAcceptedAsync(w, r, rp.Subscription, "peering-create-"+rp.SubResourceName, toVNetPeeringResponse(updated, rp))
@@ -293,4 +297,19 @@ func boolOr(v *bool, def bool) bool {
 	}
 
 	return *v
+}
+
+// writePeeringErr answers a refused peering; an address-space overlap gets
+// ARM's VnetAddressSpacesOverlap message naming both VNets.
+func writePeeringErr(w http.ResponseWriter, err error, peeringID, localID, remoteID string) {
+	var re *netdriver.AzureRuleError
+	if errors.As(err, &re) && re.Code == netdriver.AzureCodeVnetAddressSpacesOverlap {
+		azurearm.WriteError(w, http.StatusBadRequest, re.Code, "Cannot create or update peering "+peeringID+
+			". Virtual networks "+localID+" and "+remoteID+
+			" cannot be peered because their address spaces overlap. Overlapping address prefixes: "+strings.Join(re.Prefixes, ", "))
+
+		return
+	}
+
+	writeARMCodeError(w, err)
 }

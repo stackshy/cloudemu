@@ -11,7 +11,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
 )
 
 // serveWatch is the shared body of every typed watch handler: subscribe and
@@ -21,8 +21,15 @@ import (
 // list-level resourceVersion (client-go WatchList resume insurance).
 func serveWatch[T any](
 	s *ClusterState, w http.ResponseWriter, r *http.Request,
-	b *broadcaster, namespace, apiVersion, kind string, collect func() []T, keep func(T) bool,
+	b *broadcaster, namespace, apiVersion, kind string, collect func() []T,
 ) {
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		writeBadRequest(w, err.Error())
+
+		return
+	}
+
 	initial := watchSendInitialEvents(r)
 	resume := watchResume(r) && !initial
 
@@ -36,7 +43,7 @@ func serveWatch[T any](
 	ctx, cancel := watchContext(r)
 	defer cancel()
 
-	streamWatch(ctx, w, sub, items, keep, watchOpts{
+	streamWatch(ctx, w, sub, items, selectionFilter[T](sel), watchOpts{
 		resume:      resume,
 		bookmarks:   watchBookmarksEnabled(r) || initial,
 		bookmarkObj: typedBookmark(apiVersion, kind, rv, initial),
@@ -200,42 +207,6 @@ func watchSendInitialEvents(r *http.Request) bool {
 	return r.URL.Query().Get("sendInitialEvents") == watchQueryValue
 }
 
-// parseListSelectors extracts the labelSelector and fieldSelector from a list
-// or watch request. A malformed labelSelector degrades to match-everything
-// (matching the typed list path's existing behavior).
-func parseListSelectors(r *http.Request) (sel labels.Selector, fields map[string]string) {
-	sel, err := labels.Parse(r.URL.Query().Get("labelSelector"))
-	if err != nil {
-		sel = labels.Everything()
-	}
-
-	fields = parseFieldSelector(r.URL.Query().Get("fieldSelector"))
-
-	return sel, fields
-}
-
-// metaFieldsMatch answers the metadata.name / metadata.namespace field
-// selectors an object can satisfy from its ObjectMeta alone. Any other field
-// key matches nothing, the same fail-closed convention as matchesFields.
-func metaFieldsMatch(name, namespace string, fields map[string]string) bool {
-	for k, v := range fields {
-		switch k {
-		case fieldMetadataName:
-			if name != v {
-				return false
-			}
-		case fieldMetadataNamespace:
-			if namespace != v {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-
-	return true
-}
-
 // Watch event types per the Kubernetes API contract. Wire format is
 // {"type":"<EventType>","object":{...}} sent as one JSON object per chunk.
 const (
@@ -263,12 +234,16 @@ func expiredWatchStatus() *metav1.Status {
 	}
 }
 
-// watchSubscriberBuffer is the per-subscriber channel capacity. Generous so
-// a slow client can fall a few events behind without blocking the publisher;
-// if a client falls past this, the publisher drops its events rather than
-// stalling other subscribers (real apiserver disconnects slow watchers; we
-// just shed load).
+// watchSubscriberBuffer is the per-subscriber channel capacity. Events beyond
+// it queue in the subscriber's backlog, so one bulk change (a node pool
+// resize) does not outrun a watcher that is still reading.
 const watchSubscriberBuffer = 64
+
+// watchWindow bounds the backlog. A watcher this far behind is expired. The
+// figure is the maximum capacity of kube-apiserver's watch cache; kube-apiserver
+// itself closes a slow watcher as soon as its small channel fills, while
+// cloudemu queues up to this bound so bulk changes reach every watcher.
+const watchWindow = 100 * 1024
 
 // watchEvent is one event on a watch stream. Object holds the published value
 // as-is (a typed struct or an unstructured.Unstructured) so selector filters can
@@ -302,26 +277,123 @@ func wireObject(obj any) any {
 
 // subscriber is one connected client waiting for events on a single resource
 // kind+namespace tuple. Caller closes done to unsubscribe; the publisher
-// drops events into ch and stops once done is closed.
+// pushes events toward ch and stops once done is closed.
 type subscriber struct {
 	namespace string // "" matches every namespace
 	ch        chan watchEvent
 	done      chan struct{}
-	// overflow is signaled (once) when the publisher had to drop an event
-	// because ch was full. streamWatch turns that into a 410 Gone so the client
-	// relists rather than running with a silently-divergent cache.
+	// overflow is signaled (once) when the backlog outgrew watchWindow and was
+	// discarded. streamWatch turns that into a 410 Gone so the client relists
+	// rather than running with a silently-divergent cache.
 	overflow chan struct{}
+
+	// mu guards the fields below. backlog holds, in order, the events ch had no
+	// room for; pumping is set while a goroutine is moving them into ch.
+	mu      sync.Mutex
+	backlog []watchEvent
+	pumping bool
+	expired bool
+}
+
+// push queues ev for the subscriber without ever blocking the publisher.
+func (sub *subscriber) push(ev watchEvent) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if sub.expired {
+		return
+	}
+
+	if len(sub.backlog) == 0 {
+		select {
+		case sub.ch <- ev:
+			return
+		default:
+		}
+	}
+
+	if len(sub.backlog) >= watchWindow {
+		sub.expired, sub.backlog = true, nil
+		sub.overflow <- struct{}{}
+
+		return
+	}
+
+	sub.backlog = append(sub.backlog, ev)
+
+	if !sub.pumping {
+		sub.pumping = true
+
+		go sub.pump()
+	}
+}
+
+// pump moves the backlog into ch as the watcher reads, and exits once the
+// backlog is empty or the watcher is gone.
+func (sub *subscriber) pump() {
+	for {
+		ev, ok := sub.head()
+		if !ok {
+			return
+		}
+
+		select {
+		case sub.ch <- ev:
+			sub.pop()
+		case <-sub.done:
+			sub.dropBacklog()
+
+			return
+		}
+	}
+}
+
+// dropBacklog releases the queued events of a watcher that has gone.
+func (sub *subscriber) dropBacklog() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	sub.backlog, sub.pumping = nil, false
+}
+
+// head returns the oldest queued event. Without one it marks the pump stopped.
+func (sub *subscriber) head() (watchEvent, bool) {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if len(sub.backlog) == 0 {
+		sub.backlog, sub.pumping = nil, false
+
+		return watchEvent{}, false
+	}
+
+	return sub.backlog[0], true
+}
+
+// pop drops the event head returned, unless the backlog was since discarded.
+func (sub *subscriber) pop() {
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
+
+	if len(sub.backlog) > 0 {
+		// Release the object before the slice is reallocated.
+		sub.backlog[0] = watchEvent{}
+		sub.backlog = sub.backlog[1:]
+	}
 }
 
 // broadcaster fans out resource mutations to every connected Watch
 // subscriber for a given resource kind. One broadcaster per kind (Pods,
 // Services, etc.) is owned by ClusterState.
 //
-// publish never blocks the caller: it drops events on full subscriber
-// channels rather than stalling other subscribers or the mutating handler.
+// publish never blocks the caller: a slow subscriber queues up to watchWindow
+// events and is then expired, without stalling the others or the mutating
+// handler.
 type broadcaster struct {
 	mu   sync.Mutex
 	subs []*subscriber
+	// observe, when set, sees every event before the subscribers do.
+	observe func(eventType string, obj any)
 }
 
 func newBroadcaster() *broadcaster {
@@ -350,6 +422,10 @@ func (b *broadcaster) subscribe(namespace string) *subscriber {
 // matches. Subscribers that have closed their done channel are pruned in
 // the same pass.
 func (b *broadcaster) publish(eventType, namespace string, obj any) {
+	if b.observe != nil {
+		b.observe(eventType, obj)
+	}
+
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -369,21 +445,12 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 			continue
 		}
 
-		// Channel full → don't block the publisher or other subscribers. Signal
-		// overflow (once, non-blocking) so streamWatch sends the client a 410
-		// Gone and it relists, instead of silently missing events forever.
-		select {
-		case sub.ch <- watchEvent{Type: eventType, Object: obj}:
-		default:
-			select {
-			case sub.overflow <- struct{}{}:
-			default:
-			}
-		}
+		sub.push(watchEvent{Type: eventType, Object: obj})
 
 		keep = append(keep, sub)
 	}
 
+	clear(b.subs[len(keep):])
 	b.subs = keep
 }
 
@@ -412,7 +479,9 @@ func (b *broadcaster) publish(eventType, namespace string, obj any) {
 // streamWatch closes sub.done on return so broadcaster.publish can prune
 // the subscriber slice on the next publish.
 // keep, when non-nil, filters both the initial snapshot and streamed events to
-// the objects a client's labelSelector/fieldSelector matches. Without it a
+// the objects a client's labelSelector/fieldSelector matches, and an object
+// that moves into or out of the selection is reported as ADDED or DELETED, as
+// a real apiserver does. Without it a
 // selective watch (`kubectl get pods -l app=x -w`, or any informer built with a
 // selector) would receive non-matching objects, polluting reflector caches and
 // firing spurious reconciles, which the reconcile engine amplifies.
@@ -445,6 +514,7 @@ func streamWatch[T any](
 	flusher.Flush()
 
 	enc := json.NewEncoder(w)
+	view := newWatchView(keep, initial)
 
 	if opts.expired != nil {
 		encodeWatchEvent(enc, flusher, nil, watchEvent{Type: EventError, Object: opts.expired})
@@ -479,7 +549,7 @@ func streamWatch[T any](
 		case <-ctx.Done():
 			return
 		case <-sub.overflow:
-			// We dropped at least one event for this slow watcher. Send a 410
+			// This slow watcher fell out of the window and lost events. Send a 410
 			// Gone (Expired) like a real apiserver so the client-go reflector
 			// relists rather than running with a permanently-stale cache, then
 			// end the stream.
@@ -491,10 +561,8 @@ func streamWatch[T any](
 				return
 			}
 
-			// Streamed objects are published as the same concrete type as
-			// initial; apply the same selector filter. A type mismatch (never
-			// expected) passes through rather than silently dropping.
-			if obj, ok := ev.Object.(T); ok && keep != nil && !keep(obj) {
+			ev, ok = view.apply(ev)
+			if !ok {
 				continue
 			}
 
@@ -505,6 +573,91 @@ func streamWatch[T any](
 			}
 		}
 	}
+}
+
+// watchView tracks the last matching state of each object a selective watcher
+// holds, so a change that moves an object across the selector boundary is
+// reported as the watcher sees it.
+type watchView[T any] struct {
+	keep func(T) bool
+	held map[string]T
+}
+
+// newWatchView seeds the view from the current snapshot. No history is kept,
+// so a resumed watch misses transitions that happened between its
+// resourceVersion and the subscribe.
+func newWatchView[T any](keep func(T) bool, initial []T) watchView[T] {
+	v := watchView[T]{keep: keep, held: map[string]T{}}
+
+	for i := range initial {
+		if key, ok := objectKey(&initial[i]); ok && keep != nil && keep(initial[i]) {
+			v.held[key] = initial[i]
+		}
+	}
+
+	return v
+}
+
+// apply rewrites ev for this watcher, returning false when it must not be sent.
+// Streamed objects are published as the same concrete type as initial; a type
+// mismatch (never expected) passes through rather than silently dropping.
+func (v *watchView[T]) apply(ev watchEvent) (watchEvent, bool) {
+	obj, typed := ev.Object.(T)
+	if !typed || v.keep == nil {
+		return ev, true
+	}
+
+	key, _ := objectKey(&obj)
+	old, held := v.held[key]
+	match := v.keep(obj)
+
+	switch {
+	case ev.Type == EventDeleted:
+		delete(v.held, key)
+
+		return ev, held || match
+	case match:
+		v.held[key] = obj
+
+		if !held && ev.Type == EventModified {
+			ev.Type = EventAdded
+		}
+
+		return ev, true
+	case held:
+		delete(v.held, key)
+
+		return leftSelection(&old, &obj), true
+	default:
+		return ev, false
+	}
+}
+
+// leftSelection is the DELETED event for an object that stopped matching. As a
+// real apiserver does, it carries the last matching state at the resourceVersion
+// of the change. old is copied first: published objects are shared by watchers.
+func leftSelection[T any](old, cur *T) watchEvent {
+	ev := watchEvent{Type: EventDeleted, Object: *old}
+
+	src, ok := any(old).(runtime.Object)
+	if !ok {
+		return ev
+	}
+
+	out, ok := any(src.DeepCopyObject()).(*T)
+	now, meta := any(cur).(metav1.Object)
+
+	if !ok || !meta {
+		return ev
+	}
+
+	if obj, isObj := any(out).(metav1.Object); isObj {
+		obj.SetResourceVersion(now.GetResourceVersion())
+	}
+
+	ev.Object = *out
+
+	return ev
 }
 
 func presentWatchEvent(ev watchEvent, apiVersion string) watchEvent {

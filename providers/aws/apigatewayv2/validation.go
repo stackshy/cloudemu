@@ -58,8 +58,8 @@ var integrationTypes = map[string]bool{
 //
 //nolint:gochecknoglobals // read-only lookup table
 var authorizationTypes = map[string]map[string]bool{
-	driver.ProtocolHTTP:      {"NONE": true, "AWS_IAM": true, "CUSTOM": true, "JWT": true},
-	driver.ProtocolWebSocket: {"NONE": true, "AWS_IAM": true, "CUSTOM": true},
+	driver.ProtocolHTTP:      {defaultAuthorizationType: true, authTypeIAM: true, routeAuthCustom: true, routeAuthJWT: true},
+	driver.ProtocolWebSocket: {defaultAuthorizationType: true, authTypeIAM: true, routeAuthCustom: true},
 }
 
 func badRequest(format string, args ...any) error {

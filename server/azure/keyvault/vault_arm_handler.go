@@ -19,6 +19,7 @@
 //	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkNameAvailability : Vaults.CheckNameAvailability
 //	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkMhsmNameAvailability : same, for Managed HSM names
 //	GET    .../providers/Microsoft.KeyVault/deletedVaults                         : Vaults.ListDeleted
+//	GET    .../providers/Microsoft.KeyVault/deletedManagedHSMs                    : always empty (no Managed HSM)
 //	POST   .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}/purge : Vaults.BeginPurgeDeleted
 //	GET    .../resourceGroups/{rg}/providers/Microsoft.KeyVault/vaults : Vaults.ListByResourceGroup
 //	GET    .../subscriptions/{sub}/providers/Microsoft.KeyVault/vaults  : Vaults.ListBySubscription
@@ -58,7 +59,8 @@ func (*VaultARMHandler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp) || isNameCheckPath(&rp))
+	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp) ||
+		isDeletedHSMPath(&rp) || isNameCheckPath(&rp))
 }
 
 // ServeHTTP routes on the parsed path shape and method.
@@ -111,6 +113,8 @@ func (h *VaultARMHandler) serveSubscriptionLevel(w http.ResponseWriter, r *http.
 		h.checkNameAvailability(w, r, rp.ResourceType)
 	case isDeletedVaultsPath(rp):
 		h.serveDeletedVaults(w, r, rp)
+	case isDeletedHSMPath(rp):
+		h.serveDeletedHSMs(w, r, rp)
 	default:
 		return false
 	}

@@ -223,6 +223,7 @@ func TestRunJobAggregatesTaskFailuresAcrossCount(t *testing.T) {
 
 	cfg := jobCfg()
 	cfg.TaskCount = 2
+	cfg.MaxRetriesSet = true // no retries, so one engine run per task
 
 	if _, err := m.CreateJob(ctx, cfg); err != nil {
 		t.Fatalf("CreateJob: %v", err)

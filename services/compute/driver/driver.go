@@ -1018,6 +1018,246 @@ type AzureDiskEncryptionSets interface {
 	DeleteDiskEncryptionSet(ctx context.Context, subscription, resourceGroup, name string) error
 }
 
+// AzureDedicatedHostGroup is a Microsoft.Compute/hostGroups resource.
+type AzureDedicatedHostGroup struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	Zones         []string
+	// PlatformFaultDomainCount is the number of fault domains the group
+	// spans (1 to 5). It cannot change after creation.
+	PlatformFaultDomainCount  int
+	SupportAutomaticPlacement bool
+	UltraSSDEnabled           bool
+}
+
+// AzureDedicatedHost is a Microsoft.Compute/hostGroups/hosts resource.
+type AzureDedicatedHost struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	HostGroup     string
+	Location      string
+	Tags          map[string]string
+	// SKUName is the host type, e.g. "DSv3-Type1". It cannot change.
+	SKUName string
+	// PlatformFaultDomain is the host's fault domain in its group. It cannot
+	// change.
+	PlatformFaultDomain int
+	// AutoReplaceOnFailure is nil on input when the caller left it unset; the
+	// provider defaults it to true.
+	AutoReplaceOnFailure *bool
+	LicenseType          string
+	// HostID, TimeCreated and ProvisioningTime are set by the provider.
+	HostID           string
+	TimeCreated      string
+	ProvisioningTime string
+}
+
+// AzureDedicatedHosts is an optional Azure-only capability for dedicated host
+// groups and their hosts. Only the Azure VM mock implements it.
+//
+//nolint:dupl // same parent/child CRUD shape as the other Azure compute capabilities, different resource.
+type AzureDedicatedHosts interface {
+	// PutDedicatedHostGroup creates or replaces a group. A fault domain count
+	// out of range, or a change to it or to the zones, is InvalidArgument.
+	PutDedicatedHostGroup(ctx context.Context, group AzureDedicatedHostGroup) (*AzureDedicatedHostGroup, error)
+	GetDedicatedHostGroup(ctx context.Context, subscription, resourceGroup, name string) (*AzureDedicatedHostGroup, error)
+	// ListDedicatedHostGroups lists the groups of a subscription, narrowed to
+	// one resource group when resourceGroup is set.
+	ListDedicatedHostGroups(ctx context.Context, subscription, resourceGroup string) ([]AzureDedicatedHostGroup, error)
+	// DeleteDedicatedHostGroup is FailedPrecondition while the group still
+	// has hosts.
+	DeleteDedicatedHostGroup(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutDedicatedHost creates or replaces a host. The group must exist
+	// (NotFound otherwise).
+	PutDedicatedHost(ctx context.Context, host AzureDedicatedHost) (*AzureDedicatedHost, error)
+	GetDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) (*AzureDedicatedHost, error)
+	ListDedicatedHosts(ctx context.Context, subscription, resourceGroup, group string) ([]AzureDedicatedHost, error)
+	DeleteDedicatedHost(ctx context.Context, subscription, resourceGroup, group, name string) error
+}
+
+// AzureCapacityReservationGroup is a Microsoft.Compute/capacityReservationGroups
+// resource.
+type AzureCapacityReservationGroup struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	// Zones cannot change after creation.
+	Zones []string
+	// SharedSubscriptionIDs is sharingProfile.subscriptionIds.
+	SharedSubscriptionIDs []string
+}
+
+// AzureCapacityReservation is a
+// Microsoft.Compute/capacityReservationGroups/capacityReservations resource.
+type AzureCapacityReservation struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Group         string
+	Location      string
+	Tags          map[string]string
+	// Zones holds at most one zone, which must be one of the group's.
+	Zones []string
+	// SKUName is the VM size reserved; it cannot change.
+	SKUName  string
+	Capacity int64
+	// ReservationID, PlatformFaultDomainCount, TimeCreated and
+	// ProvisioningTime are set by the provider.
+	ReservationID            string
+	PlatformFaultDomainCount int
+	TimeCreated              string
+	ProvisioningTime         string
+}
+
+// AzureCapacityReservations is an optional Azure-only capability for capacity
+// reservation groups and their reservations. Only the Azure VM mock
+// implements it.
+//
+//nolint:dupl // same parent/child CRUD shape as the other Azure compute capabilities, different resource.
+type AzureCapacityReservations interface {
+	// PutCapacityReservationGroup creates or replaces a group. A change to
+	// the zones is InvalidArgument.
+	PutCapacityReservationGroup(
+		ctx context.Context, group AzureCapacityReservationGroup,
+	) (*AzureCapacityReservationGroup, error)
+	GetCapacityReservationGroup(
+		ctx context.Context, subscription, resourceGroup, name string,
+	) (*AzureCapacityReservationGroup, error)
+	ListCapacityReservationGroups(
+		ctx context.Context, subscription, resourceGroup string,
+	) ([]AzureCapacityReservationGroup, error)
+	// DeleteCapacityReservationGroup is FailedPrecondition while the group
+	// still has reservations.
+	DeleteCapacityReservationGroup(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutCapacityReservation creates or replaces a reservation. The group
+	// must exist (NotFound otherwise).
+	PutCapacityReservation(ctx context.Context, res AzureCapacityReservation) (*AzureCapacityReservation, error)
+	GetCapacityReservation(
+		ctx context.Context, subscription, resourceGroup, group, name string,
+	) (*AzureCapacityReservation, error)
+	ListCapacityReservations(
+		ctx context.Context, subscription, resourceGroup, group string,
+	) ([]AzureCapacityReservation, error)
+	DeleteCapacityReservation(ctx context.Context, subscription, resourceGroup, group, name string) error
+}
+
+// AzureGallery is a Microsoft.Compute/galleries (Azure Compute Gallery)
+// resource.
+type AzureGallery struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Location      string
+	Tags          map[string]string
+	Description   string
+	// SharingPermission is sharingProfile.permissions: Private, Groups or
+	// Community; empty when the gallery has no sharing profile.
+	SharingPermission string
+	// SoftDeleteEnabled is softDeletePolicy.isSoftDeleteEnabled; nil when
+	// the gallery has no policy.
+	SoftDeleteEnabled *bool
+}
+
+// AzureGalleryImage is a Microsoft.Compute/galleries/images (image
+// definition) resource.
+type AzureGalleryImage struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Gallery       string
+	Location      string
+	Tags          map[string]string
+	// OSType, OSState, the publisher/offer/sku identifier, HyperVGeneration
+	// and Architecture cannot change after creation.
+	OSType           string
+	OSState          string
+	Publisher        string
+	Offer            string
+	SKU              string
+	HyperVGeneration string
+	Architecture     string
+	// Properties holds the other definition properties (description, eula,
+	// features, recommended, ...) as the caller sent them.
+	Properties map[string]any
+}
+
+// AzureGalleryTargetRegion is one publishingProfile.targetRegions entry.
+type AzureGalleryTargetRegion struct {
+	Name                 string
+	RegionalReplicaCount int
+	StorageAccountType   string
+	ExcludeFromLatest    bool
+}
+
+// AzureGalleryImageVersion is a Microsoft.Compute/galleries/images/versions
+// resource.
+type AzureGalleryImageVersion struct {
+	Name          string
+	Subscription  string
+	ResourceGroup string
+	Gallery       string
+	Image         string
+	Location      string
+	Tags          map[string]string
+	// SourceID is storageProfile.source.id; OSDiskSourceID is
+	// storageProfile.osDiskImage.source.id. One of them is required and
+	// neither can change.
+	SourceID          string
+	OSDiskSourceID    string
+	OSDiskSizeGB      int
+	OSDiskHostCaching string
+	TargetRegions     []AzureGalleryTargetRegion
+	ReplicaCount      int
+	// StorageAccountType and ReplicationMode default to Standard_LRS and
+	// Full.
+	StorageAccountType string
+	ReplicationMode    string
+	ExcludeFromLatest  bool
+	EndOfLifeDate      string
+	// PublishedDate is set by the provider.
+	PublishedDate                      string
+	AllowDeletionOfReplicatedLocations bool
+}
+
+// AzureGalleries is an optional Azure-only capability for Azure Compute
+// Galleries, their image definitions and image versions. Only the Azure VM
+// mock implements it.
+type AzureGalleries interface {
+	// PutGallery creates or replaces a gallery. An invalid name is
+	// InvalidArgument.
+	PutGallery(ctx context.Context, gallery AzureGallery) (*AzureGallery, error)
+	GetGallery(ctx context.Context, subscription, resourceGroup, name string) (*AzureGallery, error)
+	ListGalleries(ctx context.Context, subscription, resourceGroup string) ([]AzureGallery, error)
+	// DeleteGallery is FailedPrecondition while the gallery has image
+	// definitions.
+	DeleteGallery(ctx context.Context, subscription, resourceGroup, name string) error
+	// PutGalleryImage creates or replaces an image definition. The gallery
+	// must exist (NotFound); a second definition with the same identifier is
+	// AlreadyExists.
+	PutGalleryImage(ctx context.Context, image AzureGalleryImage) (*AzureGalleryImage, error)
+	GetGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) (*AzureGalleryImage, error)
+	ListGalleryImages(ctx context.Context, subscription, resourceGroup, gallery string) ([]AzureGalleryImage, error)
+	// DeleteGalleryImage is FailedPrecondition while the definition has
+	// versions.
+	DeleteGalleryImage(ctx context.Context, subscription, resourceGroup, gallery, name string) error
+	// PutGalleryImageVersion creates or replaces a version. The image
+	// definition must exist (NotFound).
+	PutGalleryImageVersion(ctx context.Context, version AzureGalleryImageVersion) (*AzureGalleryImageVersion, error)
+	GetGalleryImageVersion(
+		ctx context.Context, subscription, resourceGroup, gallery, image, name string,
+	) (*AzureGalleryImageVersion, error)
+	ListGalleryImageVersions(
+		ctx context.Context, subscription, resourceGroup, gallery, image string,
+	) ([]AzureGalleryImageVersion, error)
+	DeleteGalleryImageVersion(ctx context.Context, subscription, resourceGroup, gallery, image, name string) error
+}
+
 // KeyPairGenerator is an optional Azure-only capability for the ARM
 // sshPublicKeys generateKeyPair action, which generates a fresh RSA key pair
 // server-side, stores the public key on the resource, and returns both the

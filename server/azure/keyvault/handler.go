@@ -187,6 +187,9 @@ func (h *Handler) routeBareSecret(w http.ResponseWriter, r *http.Request, name s
 		h.getSecret(w, r, name, "")
 	case http.MethodDelete:
 		h.deleteSecret(w, r, name)
+	case http.MethodPatch:
+		// UpdateSecret with an empty version targets the current version.
+		h.updateSecret(w, r, name, "")
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
 	}

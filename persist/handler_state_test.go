@@ -104,18 +104,18 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 	srcSrv := gcpserver.NewFromProvider(src)
 
 	mustWire(t, srcSrv, []wireCall{
-		{http.MethodPut, base + "topics/t1", `{"labels":{"env":"dev"}}`},
-		{http.MethodPatch, base + "topics/t1", `{"topic":{"labels":{"env":"prod"}},"updateMask":"labels"}`},
-		{http.MethodPut, base + "subscriptions/s1", `{"topic":"projects/p1/topics/t1","ackDeadlineSeconds":42,` +
+		{http.MethodPut, base + "topics/t1-id", `{"labels":{"env":"dev"}}`},
+		{http.MethodPatch, base + "topics/t1-id", `{"topic":{"labels":{"env":"prod"}},"updateMask":"labels"}`},
+		{http.MethodPut, base + "subscriptions/s1-id", `{"topic":"projects/p1/topics/t1-id","ackDeadlineSeconds":42,` +
 			`"labels":{"team":"a"},"filter":"attributes.k = \"v\"",` +
 			`"pushConfig":{"pushEndpoint":"https://example.com/push"}}`},
-		{http.MethodPut, base + "subscriptions/s2", `{"topic":"projects/p1/topics/t1"}`},
-		{http.MethodPut, base + "snapshots/snap1", `{"subscription":"projects/p1/subscriptions/s2","labels":{"x":"y"}}`},
-		{http.MethodPost, base + "topics/t1:publish", `{"messages":[{"data":"aGk=","attributes":{"k":"v"}}]}`},
+		{http.MethodPut, base + "subscriptions/s2-id", `{"topic":"projects/p1/topics/t1-id"}`},
+		{http.MethodPut, base + "snapshots/snap1", `{"subscription":"projects/p1/subscriptions/s2-id","labels":{"x":"y"}}`},
+		{http.MethodPost, base + "topics/t1-id:publish", `{"messages":[{"data":"aGk=","attributes":{"k":"v"}}]}`},
 	})
 
 	reads := []string{
-		base + "topics/t1", base + "subscriptions/s1", base + "subscriptions/s2",
+		base + "topics/t1-id", base + "subscriptions/s1-id", base + "subscriptions/s2-id",
 		base + "subscriptions", base + "snapshots/snap1",
 	}
 
@@ -126,7 +126,7 @@ func TestPubSubHandlerStateSurvivesRestore(t *testing.T) {
 		assertSameReads(t, srcSrv, dstSrv, reads)
 
 		// The published message survives too, so s2 still pulls it.
-		code, body := doWire(t, dstSrv, wireCall{http.MethodPost, base + "subscriptions/s2:pull", `{"maxMessages":5}`})
+		code, body := doWire(t, dstSrv, wireCall{http.MethodPost, base + "subscriptions/s2-id:pull", `{"maxMessages":5}`})
 		if code != http.StatusOK || !strings.Contains(body, `"data":"aGk="`) {
 			t.Fatalf("pull after restore = %d %s, want the published message", code, body)
 		}
@@ -255,5 +255,125 @@ func TestAzureDeploymentSnapshotHoldsNoSecureParameter(t *testing.T) {
 
 	if code, got := doWire(t, srcSrv, wireCall{method: http.MethodGet, path: dep + apiVer}); code != http.StatusOK || strings.Contains(got, secret) {
 		t.Fatalf("GET deployment = %d %s, want no secret", code, got)
+	}
+}
+
+// TestAzureDriverlessHandlerStateSurvivesRestore covers the handlers that keep
+// their state with no driver behind them: Kusto clusters and databases,
+// diagnostic settings, Event Grid system topics, domains and scope-bound event
+// subscriptions, and Azure Monitor action groups. Both restore orders run: into
+// a server that already exists and into one built afterwards.
+func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
+	const (
+		sub    = "/subscriptions/00000000-0000-0000-0000-0000000000ae"
+		rg     = sub + "/resourceGroups/rg1"
+		apiVer = "?api-version=2023-05-01"
+		prov   = rg + "/providers/"
+		diag   = prov + "Microsoft.Storage/storageAccounts/sa1/providers/microsoft.insights/diagnosticSettings/ds1"
+	)
+
+	reads := []string{
+		prov + "Microsoft.Kusto/clusters/kc1" + apiVer,
+		prov + "Microsoft.Kusto/clusters/kc1/databases/db1" + apiVer,
+		diag + apiVer,
+		prov + "Microsoft.EventGrid/systemTopics/st1" + apiVer,
+		prov + "Microsoft.EventGrid/domains/dom1" + apiVer,
+		prov + "Microsoft.Insights/actionGroups/ag1" + apiVer,
+		sub + "/providers/Microsoft.EventGrid/eventSubscriptions/scoped1" + apiVer,
+	}
+
+	putRG := wireCall{http.MethodPut, rg + apiVer, `{"location":"eastus"}`}
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		putRG,
+		{http.MethodPut, prov + "Microsoft.Kusto/clusters/kc1" + apiVer,
+			`{"location":"eastus","sku":{"name":"Dev(No SLA)_Standard_E2a_v4","tier":"Basic","capacity":1},"tags":{"a":"b"}}`},
+		{http.MethodPut, prov + "Microsoft.Kusto/clusters/kc1/databases/db1" + apiVer,
+			`{"location":"eastus","kind":"ReadWrite","properties":{"softDeletePeriod":"P7D"}}`},
+		{http.MethodPut, prov + "Microsoft.Storage/storageAccounts/sa1" + apiVer,
+			`{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`},
+		{http.MethodPut, diag + apiVer, `{"properties":{"marketplacePartnerId":"` + rg + `/providers/Microsoft.Datadog/monitors/dd1",` +
+			`"metrics":[{"category":"Transaction","enabled":true}]}}`},
+		{http.MethodPut, prov + "Microsoft.EventGrid/systemTopics/st1" + apiVer,
+			`{"location":"global","properties":{"source":"` + rg + `","topicType":"Microsoft.Resources.ResourceGroups"}}`},
+		{http.MethodPut, prov + "Microsoft.EventGrid/domains/dom1" + apiVer, `{"location":"eastus"}`},
+		{http.MethodPut, prov + "Microsoft.Insights/actionGroups/ag1" + apiVer,
+			`{"location":"global","properties":{"groupShortName":"ag","enabled":true}}`},
+		{http.MethodPut, sub + "/providers/Microsoft.EventGrid/eventSubscriptions/scoped1" + apiVer,
+			`{"properties":{"destination":{"endpointType":"WebHook","properties":{"endpointUrl":"https://example.com/h"}}}}`},
+	})
+
+	for _, p := range reads {
+		if code, body := doWire(t, srcSrv, wireCall{method: http.MethodGet, path: p}); code != http.StatusOK {
+			t.Fatalf("GET %s before restore = %d %s", p, code, body)
+		}
+	}
+
+	t.Run("server before restore", func(t *testing.T) {
+		dst := cloudemu.NewAzure()
+		dstSrv := azureserver.NewFromProvider(dst)
+		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+		mustWire(t, dstSrv, []wireCall{putRG})
+		assertSameReads(t, srcSrv, dstSrv, reads)
+	})
+
+	t.Run("server after restore", func(t *testing.T) {
+		dst := cloudemu.NewAzure()
+		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+		dstSrv := azureserver.NewFromProvider(dst)
+		mustWire(t, dstSrv, []wireCall{putRG})
+		assertSameReads(t, srcSrv, dstSrv, reads)
+	})
+}
+
+// TestAzureOperationPollSurvivesRestore: an operation issued before a snapshot
+// still polls after the restore instead of reading as unknown.
+func TestAzureOperationPollSurvivesRestore(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000af/resourceGroups/rg1"
+		apiVer = "?api-version=2021-04-01"
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+	mustWire(t, srcSrv, []wireCall{{http.MethodPut, rg + apiVer, `{"location":"eastus"}`}})
+
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodDelete, rg+apiVer, nil)
+	rec := httptest.NewRecorder()
+	srcSrv.ServeHTTP(rec, req)
+
+	loc := rec.Header().Get("Location")
+	if rec.Code != http.StatusAccepted || loc == "" {
+		t.Fatalf("DELETE = %d, Location %q", rec.Code, loc)
+	}
+
+	path := strings.TrimPrefix(loc, "http://example.com")
+
+	for _, order := range []string{"server before restore", "server after restore"} {
+		dst := cloudemu.NewAzure()
+
+		var dstSrv http.Handler
+		if order == "server before restore" {
+			dstSrv = azureserver.NewFromProvider(dst)
+		}
+
+		roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+		if dstSrv == nil {
+			dstSrv = azureserver.NewFromProvider(dst)
+		}
+
+		if code, body := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: path}); code != http.StatusOK {
+			t.Errorf("%s: poll %s = %d %s, want 200", order, path, code, body)
+		}
+
+		bogus := strings.Replace(path, "/operationresults/", "/operationresults/never-", 1)
+		if code, _ := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: bogus}); code != http.StatusNotFound {
+			t.Errorf("%s: unknown poll = %d, want 404", order, code)
+		}
 	}
 }

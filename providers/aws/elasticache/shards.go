@@ -306,8 +306,6 @@ func (m *Mock) SetReplicaCount(
 		return nil, err
 	}
 
-	before := len(rg.MemberClusters)
-
 	added, removed, err := m.applyReplicaChange(&rg, ch)
 	if err != nil {
 		m.mu.Unlock()
@@ -315,17 +313,11 @@ func (m *Mock) SetReplicaCount(
 		return nil, err
 	}
 
-	for _, r := range removed {
-		m.recordEvent(sourceCacheCluster, r.ClusterID, "Removed cache node "+r.NodeID+" in availability zone "+r.AvailabilityZone)
-	}
+	m.recordMemberChanges(added, removed)
 
-	for _, a := range added {
-		m.recordEvent(sourceCacheCluster, a.ClusterID, "Added cache node "+a.NodeID+" in availability zone "+a.AvailabilityZone)
-	}
-
+	// The node-count summary is documented as a cache-cluster (Memcached)
+	// event, so a replica change logs only the member clusters it adds or removes.
 	out := m.commitGroupChange(&rg)
-	m.recordEvent(sourceReplicationGroup, id,
-		fmt.Sprintf("Finished modifying number of nodes from %d to %d", before, len(out.MemberClusters)))
 	m.mu.Unlock()
 
 	ids := make([]string, 0, len(added))

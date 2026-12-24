@@ -24,7 +24,7 @@ func TestSDKMetricAlertPatchPreservesPropertiesReplacesTags(t *testing.T) {
 	client := newInsightsServer(t).metricAlerts(t)
 	ctx := context.Background()
 
-	create := metricAlertResource(80)
+	create := metricAlertResource(3)
 	create.Tags = map[string]*string{"team": to.Ptr("payments"), "env": to.Ptr("prod")}
 	create.Properties.Description = to.Ptr("cpu alert")
 
@@ -72,7 +72,7 @@ func TestSDKMetricAlertPatchOmittedTagsPreserved(t *testing.T) {
 	client := newInsightsServer(t).metricAlerts(t)
 	ctx := context.Background()
 
-	create := metricAlertResource(80)
+	create := metricAlertResource(3)
 	create.Tags = map[string]*string{"team": to.Ptr("payments")}
 
 	if _, err := client.CreateOrUpdate(ctx, "rg-1", "cpu", create, nil); err != nil {

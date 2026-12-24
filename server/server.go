@@ -41,6 +41,9 @@ type Server struct {
 	// handlerObserver is like observer but also receives the handler that
 	// served the request, so a hook can ask it about the operation it ran.
 	handlerObserver func(Handler, *http.Request)
+	// around, when set, serves a matched request in place of the handler's
+	// own ServeHTTP, and is expected to call it.
+	around func(Handler, http.ResponseWriter, *http.Request)
 	// preDispatch, when set, runs before handler matching. It may authenticate
 	// the request, replace it (e.g. attaching a resolved principal to the
 	// context), and report whether dispatch should proceed. When it returns
@@ -87,6 +90,13 @@ func (s *Server) SetHandlerObserver(fn func(Handler, *http.Request)) {
 	s.handlerObserver = fn
 }
 
+// SetAround installs a hook that runs a matched request: it is given the
+// handler and must call its ServeHTTP, so it can look at state before the
+// request and at the response after it. Passing nil disables it.
+func (s *Server) SetAround(fn func(Handler, http.ResponseWriter, *http.Request)) {
+	s.around = fn
+}
+
 // SetPreDispatch installs a hook that runs before handler matching. It may
 // authenticate the request and return a replacement request (e.g. with a
 // principal on its context); returning proceed=false stops dispatch after the
@@ -113,7 +123,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h := s.Match(r); h != nil {
-		h.ServeHTTP(w, r)
+		if s.around != nil {
+			s.around(h, w, r)
+		} else {
+			h.ServeHTTP(w, r)
+		}
 
 		if s.observer != nil {
 			s.observer(r)

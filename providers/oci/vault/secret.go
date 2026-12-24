@@ -35,6 +35,8 @@ type SecretUpdate struct {
 	// carrying none, so an empty secret value is storable.
 	ContentGiven bool
 	FreeformTags map[string]string
+	// IfMatch, when set, must equal the stored etag.
+	IfMatch string
 }
 
 // SecretInfo describes a secret as the OCI Vault API reports it.
@@ -49,6 +51,7 @@ type SecretInfo struct {
 	CurrentVersionNumber int64
 	TimeCreated          string
 	TimeOfDeletion       string
+	Etag                 string
 	FreeformTags         map[string]string
 }
 
@@ -62,6 +65,7 @@ type secretData struct {
 	TimeCreated    string
 	TimeUpdated    string
 	TimeOfDeletion string
+	Etag           string
 	CurrentVersion int64
 	NextVersion    int64
 	Versions       []*versionData
@@ -189,7 +193,7 @@ func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, err := m.secretLocked(id)
+	s, err := m.secretMatchLocked(id, upd.IfMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +215,7 @@ func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error
 	}
 
 	s.TimeUpdated = m.now()
+	s.Etag = newEtag()
 
 	info := toSecretInfo(s)
 
@@ -218,7 +223,8 @@ func (m *Mock) UpdateOCISecret(id string, upd *SecretUpdate) (*SecretInfo, error
 }
 
 // applySecretVersionUpdateLocked adds the version an update carries and
-// promotes the one it names.
+// promotes the one it names. New content is encrypted under the secret's key, so
+// that key must be ENABLED, as it must be to create the secret.
 func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) error {
 	if upd.ContentGiven {
 		stage, err := newVersionStage(upd.Stage)
@@ -229,6 +235,10 @@ func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) 
 		if versionNameTaken(s, upd.ContentName) {
 			return cerrors.Newf(cerrors.AlreadyExists,
 				"secret %s already has a version named %q", s.ID, upd.ContentName)
+		}
+
+		if _, err := m.requireEnabledKeyLocked(s.KeyID); err != nil {
+			return err
 		}
 
 		m.addVersionLocked(s, upd.Content, upd.ContentName, stage)
@@ -245,11 +255,11 @@ func (m *Mock) applySecretVersionUpdateLocked(s *secretData, upd *SecretUpdate) 
 // which must fall between 1 and 30 days out. An empty time takes the far end,
 // as real OCI does. Nothing reaps the secret: it stays PENDING_DELETION, and
 // keeps its OCID and versions, until the deletion is canceled.
-func (m *Mock) ScheduleOCISecretDeletion(id, at string) (*SecretInfo, error) {
+func (m *Mock) ScheduleOCISecretDeletion(id, at, ifMatch string) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, err := m.secretLocked(id)
+	s, err := m.secretMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -276,16 +286,17 @@ func scheduleSecret(s *secretData, when string) error {
 
 	s.LifecycleState = StatePendingDeletion
 	s.TimeOfDeletion = when
+	s.Etag = newEtag()
 
 	return nil
 }
 
 // CancelOCISecretDeletion returns a secret scheduled for deletion to ACTIVE.
-func (m *Mock) CancelOCISecretDeletion(id string) (*SecretInfo, error) {
+func (m *Mock) CancelOCISecretDeletion(id, ifMatch string) (*SecretInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	s, err := m.secretLocked(id)
+	s, err := m.secretMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -296,29 +307,25 @@ func (m *Mock) CancelOCISecretDeletion(id string) (*SecretInfo, error) {
 
 	s.LifecycleState = StateActive
 	s.TimeOfDeletion = ""
+	s.Etag = newEtag()
 
 	info := toSecretInfo(s)
 
 	return &info, nil
 }
 
-// ChangeSecretCompartment moves a secret to another compartment.
-func (m *Mock) ChangeSecretCompartment(id, compartmentID string) error {
+// ChangeSecretCompartment moves a secret to another compartment and returns
+// the secret's new etag.
+func (m *Mock) ChangeSecretCompartment(id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
-	}
-
 	s, err := m.secretLocked(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	s.Scope = scope.Scope{Compartment: compartmentID}
-
-	return nil
+	return moveCompartment(&s.Scope, &s.Etag, compartmentID, ifMatch)
 }
 
 // SecretCompartment returns the compartment a secret lives in, for the work
@@ -399,6 +406,7 @@ func toSecretInfo(s *secretData) SecretInfo {
 		CurrentVersionNumber: s.CurrentVersion,
 		TimeCreated:          s.TimeCreated,
 		TimeOfDeletion:       s.TimeOfDeletion,
+		Etag:                 s.Etag,
 		FreeformTags:         copyTags(s.FreeformTags),
 	}
 }

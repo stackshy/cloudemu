@@ -3,6 +3,7 @@ package loganalytics
 import (
 	"maps"
 
+	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
@@ -10,10 +11,6 @@ import (
 // poller treats it as done, so CreateOrUpdate/Delete complete on the first
 // response without a follow-up poll.
 const provisioningSucceeded = "Succeeded"
-
-// defaultSKUName is the SKU real Log Analytics defaults a workspace to when the
-// caller omits one (the current commitment-tier-less pricing SKU).
-const defaultSKUName = "PerGB2018"
 
 // workspaceSKU is the ARM Workspace SKU sub-object (properties.sku).
 type workspaceSKU struct {
@@ -79,13 +76,13 @@ type workspaceRequest struct {
 
 // settings returns the request's workspace settings. A PUT replaces them, so
 // anything the body leaves out reads back as the real default.
-func (req *workspaceRequest) settings() workspaceSettings {
+func (req *workspaceRequest) settings() laprov.WorkspaceSettings {
 	p := req.Properties
 	if p == nil {
-		return workspaceSettings{}
+		return laprov.WorkspaceSettings{}
 	}
 
-	ws := workspaceSettings{
+	ws := laprov.WorkspaceSettings{
 		Features:        maps.Clone(p.Features),
 		IngestionAccess: p.PublicNetworkAccessForIngestion,
 		QueryAccess:     p.PublicNetworkAccessForQuery,
@@ -120,7 +117,7 @@ func (req *workspaceRequest) skuName() string {
 
 // toWorkspaceJSON renders a driver log group as an ARM workspace, folding in the
 // Azure-only ARM fields (location, customerId GUID, sku) held in meta.
-func toWorkspaceJSON(info *logdriver.LogGroupInfo, meta *workspaceMeta) workspaceJSON {
+func toWorkspaceJSON(info *logdriver.LogGroupInfo, meta *laprov.WorkspaceMeta) workspaceJSON {
 	retention := int32(info.RetentionDays) //nolint:gosec // retention days is a small positive value
 
 	return workspaceJSON{
@@ -136,19 +133,11 @@ func toWorkspaceJSON(info *logdriver.LogGroupInfo, meta *workspaceMeta) workspac
 			SKU:               &workspaceSKU{Name: meta.SKU},
 			CreatedDate:       info.CreatedAt,
 
-			Features:                        meta.Settings.features(),
-			PublicNetworkAccessForIngestion: orDefault(meta.Settings.IngestionAccess, accessEnabled),
-			PublicNetworkAccessForQuery:     orDefault(meta.Settings.QueryAccess, accessEnabled),
+			Features:                        meta.Settings.EffectiveFeatures(),
+			PublicNetworkAccessForIngestion: laprov.Access(meta.Settings.IngestionAccess),
+			PublicNetworkAccessForQuery:     laprov.Access(meta.Settings.QueryAccess),
 			ForceCmkForQuery:                meta.Settings.ForceCmk,
-			WorkspaceCapping:                meta.Settings.capping(),
+			WorkspaceCapping:                workspaceCappingOutput{DailyQuotaGb: meta.Settings.DailyQuota(), DataIngestionStatus: "RespectQuota"},
 		},
 	}
-}
-
-func orDefault(v, def string) string {
-	if v == "" {
-		return def
-	}
-
-	return v
 }

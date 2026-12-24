@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -125,6 +126,45 @@ func (h *Handler) checkSubnetRanges(ctx context.Context, vpcID, selfID, primary 
 
 		if err := conflictWith(s, mine); err != nil {
 			return err
+		}
+	}
+
+	return h.checkPeeringRanges(ctx, vpcID, mine)
+}
+
+// checkPeeringRanges rejects a range overlapping a VPC_PEERING range reserved
+// on the same network.
+func (h *Handler) checkPeeringRanges(ctx context.Context, vpcID string, mine []candidate) error {
+	nets, err := h.net.DescribeVPCs(ctx, []string{vpcID})
+	if err != nil || len(nets) == 0 {
+		return err
+	}
+
+	network := nets[0].Tags[netNameTag]
+
+	for _, raw := range h.addresses.list(ctx, projectctx.ProjectOr(ctx, ""), gcprest.ScopeGlobal) {
+		var a struct {
+			Name         string `json:"name"`
+			Address      string `json:"address"`
+			PrefixLength int    `json:"prefixLength"`
+			Purpose      string `json:"purpose"`
+			Network      string `json:"network"`
+		}
+
+		if json.Unmarshal(raw, &a) != nil || a.Purpose != purposeVPCPeering || lastSegment(a.Network) != network {
+			continue
+		}
+
+		reserved, ok := parseCIDR(a.Address + "/" + strconv.Itoa(a.PrefixLength))
+		if !ok {
+			continue
+		}
+
+		for _, c := range mine {
+			if cidrsOverlap(c.n, reserved) {
+				return cerrors.Newf(cerrors.InvalidArgument,
+					"Invalid IPCidrRange: %s conflicts with the allocated IP range '%s'.", c.cidr, a.Name)
+			}
 		}
 	}
 

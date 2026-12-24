@@ -20,6 +20,9 @@ const (
 	// GCS object-change event types published to a notification config's topic.
 	eventTypeObjectFinalize = "OBJECT_FINALIZE"
 	eventTypeObjectDelete   = "OBJECT_DELETE"
+	// eventTypeObjectArchive fires when a live version becomes noncurrent.
+	eventTypeObjectArchive        = "OBJECT_ARCHIVE"
+	eventTypeObjectMetadataUpdate = "OBJECT_METADATA_UPDATE"
 
 	// pubsubTopicPrefix is the leading form the storage SDK uses for a
 	// notification's topic: //pubsub.googleapis.com/projects/{p}/topics/{t}.
@@ -33,6 +36,8 @@ const (
 	// above.
 	gen2StorageFinalizedType = "google.cloud.storage.object.v1.finalized"
 	gen2StorageDeletedType   = "google.cloud.storage.object.v1.deleted"
+	gen2StorageArchivedType  = "google.cloud.storage.object.v1.archived"
+	gen2StorageMetadataType  = "google.cloud.storage.object.v1.metadataUpdated"
 )
 
 // TopicPublisher emits an object-change event to a Pub/Sub topic. The Pub/Sub
@@ -237,7 +242,9 @@ func notificationView(r *http.Request, bucket string, cfg *storagedriver.GCSNoti
 // trigger binds directly to the bucket; it has no notificationConfig or
 // explicit topic). Best-effort throughout: a nil publisher/invoker, no
 // configs/bound functions, or a delivery failure never affects the object op.
-func (h *Handler) emitObjectEvent(r *http.Request, bucket string, res *objectResource, eventType string) {
+func (h *Handler) emitObjectEvent(
+	r *http.Request, bucket string, res *objectResource, eventType string, extra map[string]string,
+) {
 	h.emitToFunctions(r.Context(), bucket, res, eventType)
 
 	if h.publisher == nil || h.ext == nil {
@@ -250,14 +257,39 @@ func (h *Handler) emitObjectEvent(r *http.Request, bucket string, res *objectRes
 	}
 
 	for i := range cfgs {
-		h.emitToConfig(r.Context(), bucket, res, eventType, &cfgs[i])
+		h.emitToConfig(r.Context(), bucket, res, eventType, &cfgs[i], extra)
 	}
+}
+
+// emitWritten emits the events of a successful object write: when it replaced a
+// live object, an ARCHIVE (versioned) or DELETE for the old generation, then
+// OBJECT_FINALIZE for the new one.
+func (h *Handler) emitWritten(r *http.Request, bucket string, res, prev *objectResource, replaced bool) {
+	var extra map[string]string
+
+	if replaced {
+		event := eventTypeObjectDelete
+		if h.versioningEnabled(r.Context(), bucket) {
+			event = eventTypeObjectArchive
+		}
+
+		h.emitObjectEvent(r, bucket, prev, event, map[string]string{"overwrittenByGeneration": res.Generation})
+
+		extra = map[string]string{"overwroteGeneration": prev.Generation}
+	}
+
+	h.emitObjectEvent(r, bucket, res, eventTypeObjectFinalize, extra)
+}
+
+func (h *Handler) versioningEnabled(ctx context.Context, bucket string) bool {
+	enabled, err := h.bucket.GetBucketVersioning(ctx, bucket)
+
+	return err == nil && enabled
 }
 
 // emitToFunctions delivers res to h.functionInvoker as the gen2 CloudEvent
 // type corresponding to the legacy eventType. A nil invoker, an eventType
-// this package has no gen2 mapping for (archived/metadataUpdated are not
-// wired), or a marshal failure is a silent no-op.
+// with no gen2 mapping, or a marshal failure is a silent no-op.
 func (h *Handler) emitToFunctions(ctx context.Context, bucket string, res *objectResource, eventType string) {
 	if h.functionInvoker == nil {
 		return
@@ -284,6 +316,10 @@ func gen2FunctionEventType(legacy string) (string, bool) {
 		return gen2StorageFinalizedType, true
 	case eventTypeObjectDelete:
 		return gen2StorageDeletedType, true
+	case eventTypeObjectArchive:
+		return gen2StorageArchivedType, true
+	case eventTypeObjectMetadataUpdate:
+		return gen2StorageMetadataType, true
 	default:
 		return "", false
 	}
@@ -291,6 +327,7 @@ func gen2FunctionEventType(legacy string) (string, bool) {
 
 func (h *Handler) emitToConfig(
 	ctx context.Context, bucket string, res *objectResource, eventType string, cfg *storagedriver.GCSNotificationConfig,
+	extra map[string]string,
 ) {
 	if !eventTypeMatches(cfg.EventTypes, eventType) {
 		return
@@ -313,6 +350,10 @@ func (h *Handler) emitToConfig(
 		"payloadFormat":      cfg.PayloadFormat,
 		"notificationConfig": "projects/_/buckets/" + bucket + "/notificationConfigs/" + cfg.ID,
 		"eventTime":          time.Now().UTC().Format(time.RFC3339),
+	}
+
+	for k, v := range extra {
+		attrs[k] = v
 	}
 
 	for k, v := range cfg.CustomAttributes {

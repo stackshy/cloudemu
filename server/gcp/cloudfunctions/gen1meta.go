@@ -85,7 +85,7 @@ func applyGen1Defaults(m *gen1Meta, project string) {
 // putGen1Meta stores freshly created metadata under the function's canonical name.
 func (h *Handler) putGen1Meta(name string, m *gen1Meta) {
 	h.mu.Lock()
-	h.gen1Meta[name] = m
+	h.saveGen1(name, m)
 	h.mu.Unlock()
 }
 
@@ -98,7 +98,7 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	m := h.gen1Meta[name]
+	m := h.loadGen1(name)
 	if m == nil {
 		m = &gen1Meta{versionID: 1}
 		applyGen1Defaults(m, project)
@@ -122,7 +122,7 @@ func (h *Handler) bumpGen1Meta(name string, body *cloudFunction, project string,
 
 	m.versionID++
 	m.buildID = newBuildID()
-	h.gen1Meta[name] = m
+	h.saveGen1(name, m)
 }
 
 // applyGen1PatchFields applies the client-owned gen1 fields from a PATCH body
@@ -159,7 +159,7 @@ func applyGen1PatchFields(m *gen1Meta, body *cloudFunction, mask updateMask) {
 // created directly through the portable API rather than the wire handler.
 func (h *Handler) gen1MetaFor(name, project string) gen1Meta {
 	h.mu.RLock()
-	m := h.gen1Meta[name]
+	m := h.loadGen1(name)
 	h.mu.RUnlock()
 
 	if m != nil {

@@ -99,7 +99,7 @@ func TestCreateKeyRequiresAnActiveVault(t *testing.T) {
 	v, err := m.CreateVault(&VaultSpec{CompartmentID: testCompartment, DisplayName: "v"})
 	require.NoError(t, err)
 
-	_, err = m.ScheduleVaultDeletion(v.ID, "")
+	_, err = m.ScheduleVaultDeletion(v.ID, "", "")
 	require.NoError(t, err)
 
 	shape := KeyShape{Algorithm: AlgorithmAES, Length: 32}
@@ -141,23 +141,23 @@ func TestKeyScheduledDeletionAndCancellation(t *testing.T) {
 	m := newTestMock()
 	_, keyID := newVaultAndKey(t, m, testCompartment)
 
-	scheduled, err := m.ScheduleKeyDeletion(keyID, "")
+	scheduled, err := m.ScheduleKeyDeletion(keyID, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
 
-	_, err = m.ScheduleKeyDeletion(keyID, "")
+	_, err = m.ScheduleKeyDeletion(keyID, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	// A key pending deletion cannot be rotated.
 	_, err = m.CreateKeyVersion(keyID)
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelKeyDeletion(keyID)
+	restored, err := m.CancelKeyDeletion(keyID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateEnabled, restored.LifecycleState)
 
-	_, err = m.CancelKeyDeletion(keyID)
+	_, err = m.CancelKeyDeletion(keyID, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 }
 
@@ -204,14 +204,15 @@ func TestUpdateAndMoveKey(t *testing.T) {
 	assert.Equal(t, "renamed", got.DisplayName)
 	assert.Equal(t, "b", got.FreeformTags["a"])
 
-	require.NoError(t, m.ChangeKeyCompartment(keyID, otherCompart))
+	_, err = m.ChangeKeyCompartment(keyID, otherCompart, "")
+	require.NoError(t, err)
 
 	movedKey, err := m.GetKey(keyID)
 	require.NoError(t, err)
 	assert.Equal(t, otherCompart, movedKey.CompartmentID)
 
-	assert.Equal(t, cerrors.InvalidArgument, cerrors.GetCode(m.ChangeKeyCompartment(keyID, "")))
-	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(m.ChangeKeyCompartment("ocid1.key.oc1.iad.x", otherCompart)))
+	assert.Equal(t, cerrors.InvalidArgument, errCode(m.ChangeKeyCompartment(keyID, "", "")))
+	assert.Equal(t, cerrors.NotFound, errCode(m.ChangeKeyCompartment("ocid1.key.oc1.iad.x", otherCompart, "")))
 
 	_, err = m.UpdateKey("ocid1.key.oc1.iad.x", Update{})
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
@@ -292,7 +293,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 		m := newTestMock()
 		vaultID, keyID := newVaultAndKey(t, m, testCompartment)
 
-		_, err := m.ScheduleVaultDeletion(vaultID, "")
+		_, err := m.ScheduleVaultDeletion(vaultID, "", "")
 		require.NoError(t, err)
 
 		_, err = m.CreateKey(&KeySpec{CompartmentID: testCompartment, DisplayName: "k", Shape: shape})
@@ -315,7 +316,7 @@ func TestKeysWithoutAVaultResolveTheTenancysOnlyVault(t *testing.T) {
 			}},
 			{"one active, one pending", func(t *testing.T, m *Mock) {
 				retired, _ := newVaultAndKey(t, m, testCompartment)
-				_, err := m.ScheduleVaultDeletion(retired, "")
+				_, err := m.ScheduleVaultDeletion(retired, "", "")
 				require.NoError(t, err)
 				newVaultAndKey(t, m, testCompartment)
 			}},

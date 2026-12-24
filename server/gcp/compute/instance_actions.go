@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 )
 
@@ -110,6 +111,11 @@ func (h *Handler) setMachineType(w http.ResponseWriter, r *http.Request, rp gcpr
 		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
 			"Instance "+rp.ResourceName+" must be stopped before the machine type can be changed.")
 
+		return
+	}
+
+	if err := checkMachineType(body.MachineType, rp.Project, rp.ScopeName); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 
@@ -337,10 +343,7 @@ func (h *Handler) applyMutation(
 		return
 	}
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, instanceID, opType))
 }
 
 // fingerprintMatches enforces optimistic-concurrency on the update verbs: an
@@ -348,7 +351,7 @@ func (h *Handler) applyMutation(
 // fingerprint skips the check, matching real GCP's leniency when a client omits
 // it.
 func fingerprintMatches(incoming, current string) bool {
-	return incoming == "" || incoming == current
+	return incoming == "" || gcecompute.SameFingerprint(incoming, current)
 }
 
 // writeConditionNotMet responds with GCP's 412 conditionNotMet, returned when a

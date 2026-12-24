@@ -30,6 +30,10 @@
 //	POST   /v2/projects/{p}/locations/{l}/services/{svc}:{get,set}IamPolicy : Services IAM
 //	GET    /v2/projects/{p}/locations/{l}/operations/{op}                : Poll an LRO
 //
+//	GET    /v2/…/operations[/{op}], POST …/operations/{op}:wait         : Operations
+//	       /apis/{serving.knative.dev,run.googleapis.com}/v1/namespaces/…  : Knative v1 (knative.go)
+//	       /v1/projects/{p}/locations[/{l}/services…]                      : v1 lists and IAM
+//
 // All mutating endpoints return google.longrunning.Operation envelopes with
 // done=true so SDK pollers terminate on the first response.
 //
@@ -43,9 +47,12 @@
 package cloudrun
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -55,6 +62,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -90,6 +98,9 @@ type Handler struct {
 	// ops records every operation this handler mints so a poll replays it and
 	// an unknown name is 404 NOT_FOUND, as real Cloud Run answers.
 	ops *lro.Registry
+	// iamRival reports whether another service that shares the v1
+	// services/{s}:verb path shape holds that exact resource.
+	iamRival func(ctx context.Context, project, location, id string) bool
 }
 
 // New returns a Cloud Run handler backed by cr.
@@ -99,6 +110,12 @@ func New(cr driver.CloudRun) *Handler {
 
 // SetIAMStore wires the shared resource IAM store.
 func (h *Handler) SetIAMStore(s gcpiam.Store) { h.iam = s }
+
+// SetServiceIAMRival makes unhinted v1 service IAM calls yield to another
+// service (Dataproc Metastore) that holds a same-named resource.
+func (h *Handler) SetServiceIAMRival(f func(ctx context.Context, project, location, id string) bool) {
+	h.iamRival = f
+}
 
 // SetOperationRegistry records this handler's operations in the server-wide
 // registry instead of its own.
@@ -117,8 +134,12 @@ func (h *Handler) writeDoneOp(w http.ResponseWriter, p *crPath, response map[str
 // any request addressed to a deployed service's generated *.run.app host. The
 // locations+{jobs,services,operations} guard keeps the Admin API paths
 // disjoint from Cloud Logging's /v2/projects/{p}/logs paths.
-func (*Handler) Matches(r *http.Request) bool {
+func (h *Handler) Matches(r *http.Request) bool {
 	if isServiceHost(r.Host) {
+		return true
+	}
+
+	if isKnativePath(r.URL.Path) || h.matchesProjectsV1(r) {
 		return true
 	}
 
@@ -132,6 +153,16 @@ func (*Handler) Matches(r *http.Request) bool {
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if isServiceHost(r.Host) {
 		h.serveServiceInvoke(w, r)
+		return
+	}
+
+	if isKnativePath(r.URL.Path) {
+		h.serveKnative(w, r)
+		return
+	}
+
+	if strings.HasPrefix(r.URL.Path, projectsV1Prefix) {
+		h.serveProjectsV1(w, r)
 		return
 	}
 
@@ -218,6 +249,8 @@ func (h *Handler) create(w http.ResponseWriter, r *http.Request, p *crPath) {
 
 	cfg := jobConfigFromWire(name, &body)
 	cfg.ValidateOnly = validateOnly(r)
+	cfg.Location = p.location
+	cfg.Project = p.project
 
 	job, err := h.cr.CreateJob(r.Context(), cfg)
 	if err != nil {
@@ -263,26 +296,29 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, p *crPath) {
 		return
 	}
 
-	items, next := pageConvert(r, jobs, func(j *driver.Job) jobResource { return toJobResource(j, p) })
+	items, next := pageInLocation(r, p, jobs, func(j *driver.Job) string { return j.Location }, toJobResource)
 
 	writeJSON(w, http.StatusOK, listJobsResponse{Jobs: items, NextPageToken: next})
+}
+
+// pageInLocation pages the resources stored in the requested location,
+// addressing each one under its own.
+func pageInLocation[S, W any](
+	r *http.Request, p *crPath, items []S, location func(*S) string, conv func(*S, *crPath) W,
+) (page []W, next string) {
+	items = slices.DeleteFunc(items, func(v S) bool { return !inLocation(location(&v), p.location) })
+
+	return pageConvert(r, items, func(v *S) W { return conv(v, p.at(location(v))) })
 }
 
 // deleteJob inlines the deleted job in the LRO response, matching real Cloud
 // Run's Jobs.Delete (whose operation resolves to the removed Job, as the GAPIC
 // DeleteJobOperation.Wait expects).
 func (h *Handler) deleteJob(w http.ResponseWriter, r *http.Request, p *crPath) {
-	job, err := h.cr.GetJob(r.Context(), p.name)
+	job, err := h.cr.DeleteJobWithOptions(r.Context(), p.name, deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
-	}
-
-	if !validateOnly(r) {
-		if err := h.cr.DeleteJob(r.Context(), p.name); err != nil {
-			writeErr(w, err)
-			return
-		}
 	}
 
 	h.writeDoneOp(w, p, asResponse(toJobResource(job, p), jobTypeURL))
@@ -454,17 +490,6 @@ func (h *Handler) listExecutions(w http.ResponseWriter, r *http.Request, p *crPa
 		})
 }
 
-// serveOperation answers GET /v2/…/operations/{op} with the recorded
-// operation, or 404 for a name this handler never minted.
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, p *crPath) {
-	if r.Method != http.MethodGet {
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
-		return
-	}
-
-	lro.ServeGet(w, h.ops, "projects/"+p.project+"/locations/"+p.location+"/operations/"+p.name)
-}
-
 // crPath holds the parsed components of a Cloud Run v2 URL.
 type crPath struct {
 	project  string
@@ -503,11 +528,9 @@ func parsePath(path string) (crPath, bool) {
 
 	switch p.kind {
 	case operationsSeg:
-		if len(parts) <= idxName || parts[idxName] == "" {
-			return crPath{}, false
+		if len(parts) > idxName {
+			p.name, p.action, _ = splitColon(parts[idxName])
 		}
-
-		p.name = parts[idxName]
 
 		return p, true
 	case jobsSeg, servicesSeg:
@@ -581,6 +604,16 @@ func lastSegment(name string) string {
 	}
 
 	return name
+}
+
+// at returns p addressed to location, for resources listed across regions.
+func (p *crPath) at(location string) *crPath {
+	cp := *p
+	if location != "" {
+		cp.location = location
+	}
+
+	return &cp
 }
 
 func (p *crPath) jobName(id string) string {
@@ -742,6 +775,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	gcprest.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{"code": status, "message": msg, "status": reason},
 	})
@@ -755,6 +789,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
+	case errors.Is(err, driver.ErrAborted):
+		writeError(w, http.StatusConflict, "ABORTED", msg)
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
 	case cerrors.IsAlreadyExists(err):

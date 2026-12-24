@@ -1,50 +1,147 @@
 package spanner
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	sp "google.golang.org/api/spanner/v1"
 
-	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	spdriver "github.com/stackshy/cloudemu/v2/services/spanner/driver"
 )
 
 func toWireDatabase(in *spdriver.Database) *sp.Database {
-	return &sp.Database{
+	out := &sp.Database{
 		Name:                   in.Name,
 		State:                  in.State,
 		DatabaseDialect:        in.DatabaseDialect,
 		VersionRetentionPeriod: in.VersionRetentionPeriod,
 		EnableDropProtection:   in.EnableDropProtection,
 		CreateTime:             formatTime(in.CreateTime),
+		DefaultLeader:          in.DefaultLeader,
+		EarliestVersionTime:    formatTime(in.EarliestVersionTime),
+		EncryptionInfo:         encryptionInfo(in.KMSKeyName, in.KMSKeyNames),
 	}
+
+	if in.KMSKeyName != "" || len(in.KMSKeyNames) > 0 {
+		out.EncryptionConfig = &sp.EncryptionConfig{KmsKeyName: in.KMSKeyName, KmsKeyNames: in.KMSKeyNames}
+	}
+
+	if info := in.RestoreInfo; info != nil {
+		out.RestoreInfo = &sp.RestoreInfo{SourceType: sourceTypeBackup, BackupInfo: &sp.BackupInfo{
+			Backup:         info.Backup,
+			SourceDatabase: info.SourceDatabase,
+			VersionTime:    formatTime(info.VersionTime),
+			CreateTime:     formatTime(info.CreateTime),
+		}}
+	}
+
+	return out
+}
+
+// encryptionInfo reports customer managed keys. Real Spanner leaves it empty for
+// Google default encryption.
+func encryptionInfo(key string, keys []string) []*sp.EncryptionInfo {
+	if key != "" {
+		keys = append([]string{key}, keys...)
+	}
+
+	out := make([]*sp.EncryptionInfo, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, &sp.EncryptionInfo{
+			EncryptionType: "CUSTOMER_MANAGED_ENCRYPTION", KmsKeyVersion: k + "/cryptoKeyVersions/1",
+		})
+	}
+
+	return out
 }
 
 // Path-tail lengths after ".../instances/{i}/databases".
 const (
 	restDatabaseItem = 1 // {d}
-	restDatabaseDdl  = 2 // {d}/ddl
+	restDatabaseSub  = 2 // {d}/{ddl|operations|databaseRoles}
 	restDatabaseOp   = 3 // {d}/operations/{op}
-	idxRestSub       = 1 // rest[1] is the sub-segment (ddl | operations)
+	idxRestSub       = 1 // rest[1] is the sub-segment
 )
 
-// serveDatabases routes database, DDL, and database-operation requests. rest is
-// the path tail after ".../instances/{i}/databases".
+// serveDatabases routes database, DDL, role and database-operation requests.
+// rest is the path tail after ".../instances/{i}/databases".
 func (h *Handler) serveDatabases(w http.ResponseWriter, r *http.Request, instance string, rest []string) {
 	switch {
 	case len(rest) == 0:
 		h.serveDatabaseCollection(w, r, instance)
 	case len(rest) == restDatabaseItem:
 		h.serveDatabaseItem(w, r, databaseName(instance, rest[0]))
-	case len(rest) == restDatabaseDdl && rest[idxRestSub] == segDdl:
-		h.serveDatabaseDdl(w, r, databaseName(instance, rest[0]))
+	case len(rest) == restDatabaseSub:
+		h.serveDatabaseSub(w, r, databaseName(instance, rest[0]), rest[idxRestSub])
 	case len(rest) == restDatabaseOp && rest[idxRestSub] == segOperations:
 		h.serveOperation(w, r)
+	case rest[idxRestSub] == segSessions:
+		writeDataPlane(w)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Spanner database path")
+		writeUnrecognized(w)
 	}
+}
+
+func (h *Handler) serveDatabaseSub(w http.ResponseWriter, r *http.Request, name, sub string) {
+	switch {
+	case sub == segDdl:
+		h.serveDatabaseDdl(w, r, name)
+	case sub == segOperations:
+		h.listOperations(w, r, name, ownOperations(name))
+	case sub == segRoles:
+		h.listDatabaseRoles(w, r, name)
+	case sub == segSessions || strings.HasPrefix(sub, segSessions+":"):
+		writeDataPlane(w)
+	default:
+		writeUnrecognized(w)
+	}
+}
+
+func (h *Handler) listDatabaseRoles(w http.ResponseWriter, r *http.Request, name string) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	roles, err := h.db.ListDatabaseRoles(r.Context(), name)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	page, next, ok := paginate(w, r, roles)
+	if !ok {
+		return
+	}
+
+	out := make([]*sp.DatabaseRole, 0, len(page))
+	for _, role := range page {
+		out = append(out, &sp.DatabaseRole{Name: name + "/" + segRoles + "/" + role})
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, &sp.ListDatabaseRolesResponse{DatabaseRoles: out, NextPageToken: next})
+}
+
+func (h *Handler) restoreDatabase(w http.ResponseWriter, r *http.Request, instance string) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+
+	var body sp.RestoreDatabaseRequest
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	if body.DatabaseId == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "databaseId is required")
+		return
+	}
+
+	_, op, err := h.db.RestoreDatabase(r.Context(), databaseName(instance, body.DatabaseId), body.Backup)
+	writeOperation(w, op, err)
 }
 
 func databaseName(instance, id string) string {
@@ -76,65 +173,71 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, instanc
 		return
 	}
 
-	db, op, err := h.db.CreateDatabase(r.Context(), spdriver.CreateDatabaseConfig{
+	cfg := spdriver.CreateDatabaseConfig{
 		Parent:          instance,
 		Name:            databaseName(instance, dbID),
 		DatabaseDialect: body.DatabaseDialect,
 		ExtraStatements: body.ExtraStatements,
-	})
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+	}
+	if enc := body.EncryptionConfig; enc != nil {
+		cfg.KMSKeyName, cfg.KMSKeyNames = enc.KmsKeyName, enc.KmsKeyNames
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, toWireDatabase(db)))
+	_, op, err := h.db.CreateDatabase(r.Context(), cfg)
+	writeOperation(w, op, err)
 }
 
 func (h *Handler) listDatabases(w http.ResponseWriter, r *http.Request, instance string) {
 	dbs, err := h.db.ListDatabases(r.Context(), instance)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, &sp.ListDatabasesResponse{Databases: mapWire(dbs, toWireDatabase)})
+	page, next, ok := paginate(w, r, mapWire(dbs, toWireDatabase))
+	if !ok {
+		return
+	}
+
+	gcprest.WriteJSON(w, http.StatusOK, &sp.ListDatabasesResponse{Databases: page, NextPageToken: next})
 }
 
 func (h *Handler) serveDatabaseItem(w http.ResponseWriter, r *http.Request, name string) {
-	if db, verb := gcpiam.SplitVerb(name); verb != "" {
-		if _, err := h.db.GetDatabase(r.Context(), db); err != nil {
-			gcprest.WriteCErr(w, err)
-			return
-		}
-
-		gcpiam.Serve(w, r, verb, db, h.iam)
-
-		return
-	}
-
-	switch r.Method {
-	case http.MethodGet:
-		h.getDatabase(w, r, name)
-	case http.MethodDelete:
-		h.dropDatabase(w, r, name)
-	default:
-		writeMethodNotAllowed(w)
-	}
+	h.serveItem(w, r, name, itemOps{
+		lookup: func(ctx context.Context, resource string) error {
+			_, err := h.db.GetDatabase(ctx, resource)
+			return err
+		},
+		get: h.getDatabase, patch: h.patchDatabase, remove: h.dropDatabase,
+	})
 }
 
 func (h *Handler) getDatabase(w http.ResponseWriter, r *http.Request, name string) {
 	db, err := h.db.GetDatabase(r.Context(), name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
 	gcprest.WriteJSON(w, http.StatusOK, toWireDatabase(db))
 }
 
+func (h *Handler) patchDatabase(w http.ResponseWriter, r *http.Request, name string) {
+	var body sp.Database
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	_, op, err := h.db.UpdateDatabase(r.Context(), name, spdriver.UpdateDatabaseConfig{
+		EnableDropProtection: body.EnableDropProtection,
+		FieldMask:            normalizeMask(r.URL.Query().Get("updateMask")),
+	})
+	writeOperation(w, op, err)
+}
+
 func (h *Handler) dropDatabase(w http.ResponseWriter, r *http.Request, name string) {
 	if err := h.db.DropDatabase(r.Context(), name); err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -157,7 +260,7 @@ func (h *Handler) serveDatabaseDdl(w http.ResponseWriter, r *http.Request, name 
 func (h *Handler) getDatabaseDdl(w http.ResponseWriter, r *http.Request, name string) {
 	stmts, err := h.db.GetDatabaseDdl(r.Context(), name)
 	if err != nil {
-		gcprest.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -170,17 +273,10 @@ func (h *Handler) updateDatabaseDdl(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	db, op, err := h.db.UpdateDatabaseDdl(r.Context(), name, body.Statements)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	// Real Spanner's updateDdl operation carries a google.protobuf.Empty
-	// response, but clients such as the Terraform google provider wait on this
-	// operation and require a non-empty `response`; echoing the database keeps
-	// that wait from failing with "`resource` not set in operation response".
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, toWireDatabase(db)))
+	_, op, err := h.db.ApplyDatabaseDdl(r.Context(), name, spdriver.UpdateDdlConfig{
+		Statements: body.Statements, OperationID: body.OperationId,
+	})
+	writeOperation(w, op, err)
 }
 
 // databaseIDFromStatement extracts the database id from a
@@ -199,5 +295,11 @@ func databaseIDFromStatement(stmt string) string {
 		return ""
 	}
 
-	return strings.Trim(fields[2], "`\"")
+	// A hyphenated id has to be quoted.
+	id := strings.Trim(fields[2], "`\"")
+	if strings.Contains(id, "-") && id == fields[2] {
+		return ""
+	}
+
+	return id
 }

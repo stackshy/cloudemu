@@ -92,8 +92,8 @@ func TestSDKWebACLCapacityMatchesCheckCapacity(t *testing.T) {
 	}
 
 	got := getACL(t, c, "acl-cap", aws.ToString(created.Summary.Id))
-	if got.WebACL.Capacity != check.Capacity || got.WebACL.Capacity != 6 {
-		t.Fatalf("web ACL capacity = %d, CheckCapacity = %d, want both 6", got.WebACL.Capacity, check.Capacity)
+	if got.WebACL.Capacity != check.Capacity || got.WebACL.Capacity != 4 {
+		t.Fatalf("web ACL capacity = %d, CheckCapacity = %d, want both 4", got.WebACL.Capacity, check.Capacity)
 	}
 
 	empty, err := createACL(c, "acl-empty", nil)
@@ -128,8 +128,8 @@ func TestSDKWebACLRuleGroupReferenceCountsGroupCapacity(t *testing.T) {
 	}
 
 	got := getACL(t, c, "acl-ref", aws.ToString(created.Summary.Id))
-	if got.WebACL.Capacity != 53 || check.Capacity != 53 {
-		t.Fatalf("capacity = %d, CheckCapacity = %d, want 50 (group) + 3 (inline) = 53", got.WebACL.Capacity, check.Capacity)
+	if got.WebACL.Capacity != 52 || check.Capacity != 52 {
+		t.Fatalf("capacity = %d, CheckCapacity = %d, want 50 (group) + 2 (inline) = 52", got.WebACL.Capacity, check.Capacity)
 	}
 
 	_, err = createACL(c, "acl-missing-ref", []waftypes.Rule{
@@ -158,7 +158,7 @@ func TestSDKWebACLCapacityLimit(t *testing.T) {
 
 	created, err := createACL(c, "acl-ok", []waftypes.Rule{groupRefRule("ref", 0, aws.ToString(grp.ARN))})
 	if err != nil {
-		t.Fatalf("CreateWebACL at the 5000 ceiling: %v", err)
+		t.Fatalf("CreateWebACL at the 5000 maximum: %v", err)
 	}
 
 	id := aws.ToString(created.Summary.Id)
@@ -190,8 +190,8 @@ func TestSDKWebACLUpdateChangesCapacity(t *testing.T) {
 	id := aws.ToString(created.Summary.Id)
 	got := getACL(t, c, "acl-upd", id)
 
-	if got.WebACL.Capacity != 3 {
-		t.Fatalf("initial capacity = %d, want 3", got.WebACL.Capacity)
+	if got.WebACL.Capacity != 2 {
+		t.Fatalf("initial capacity = %d, want 2", got.WebACL.Capacity)
 	}
 
 	_, err = c.UpdateWebACL(ctx, &awswaf.UpdateWebACLInput{
@@ -205,8 +205,8 @@ func TestSDKWebACLUpdateChangesCapacity(t *testing.T) {
 		t.Fatalf("UpdateWebACL: %v", err)
 	}
 
-	if after := getACL(t, c, "acl-upd", id); after.WebACL.Capacity != 9 {
-		t.Fatalf("capacity after update = %d, want 9", after.WebACL.Capacity)
+	if after := getACL(t, c, "acl-upd", id); after.WebACL.Capacity != 6 {
+		t.Fatalf("capacity after update = %d, want 6", after.WebACL.Capacity)
 	}
 }
 
@@ -214,16 +214,16 @@ func TestSDKRuleGroupCapacityEnforced(t *testing.T) {
 	ctx := context.Background()
 	c := newWAFClient(t)
 
-	// Two rate-based rules need 6 WCU.
+	// Two rate-based rules need 4 WCU.
 	tooMany := []waftypes.Rule{rateRule("a", 0), rateRule("b", 1)}
 
-	_, err := createRuleGroup(t, c, "small", 5, tooMany)
+	_, err := createRuleGroup(t, c, "small", 3, tooMany)
 	wantLimitsExceeded(t, err)
 
 	_, err = createRuleGroup(t, c, "huge", 5001, nil)
 	wantLimitsExceeded(t, err)
 
-	grp, err := createRuleGroup(t, c, "fits", 6, tooMany)
+	grp, err := createRuleGroup(t, c, "fits", 4, tooMany)
 	if err != nil {
 		t.Fatalf("CreateRuleGroup within capacity: %v", err)
 	}
@@ -235,8 +235,8 @@ func TestSDKRuleGroupCapacityEnforced(t *testing.T) {
 		t.Fatalf("GetRuleGroup: %v", err)
 	}
 
-	if got.RuleGroup.Capacity == nil || *got.RuleGroup.Capacity != 6 {
-		t.Fatalf("rule group capacity = %v, want 6", got.RuleGroup.Capacity)
+	if got.RuleGroup.Capacity == nil || *got.RuleGroup.Capacity != 4 {
+		t.Fatalf("rule group capacity = %v, want 4", got.RuleGroup.Capacity)
 	}
 
 	rules := append(append([]waftypes.Rule{}, tooMany...), rateRule("c", 2))
@@ -252,7 +252,7 @@ func TestSDKRuleGroupCapacityEnforced(t *testing.T) {
 		t.Fatalf("GetRuleGroup: %v", err)
 	}
 
-	if len(after.RuleGroup.Rules) != 2 || *after.RuleGroup.Capacity != 6 {
+	if len(after.RuleGroup.Rules) != 2 || *after.RuleGroup.Capacity != 4 {
 		t.Fatalf("rejected update changed the rule group: rules=%d capacity=%d", len(after.RuleGroup.Rules), *after.RuleGroup.Capacity)
 	}
 

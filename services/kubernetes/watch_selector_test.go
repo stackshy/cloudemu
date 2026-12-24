@@ -21,7 +21,7 @@ func TestWatch_OverflowEmits410Gone(t *testing.T) {
 
 	// Publish more than the buffer holds without anyone draining, so at least
 	// one event is dropped and overflow is signaled.
-	for i := 0; i < watchSubscriberBuffer+5; i++ {
+	for i := 0; i < watchSubscriberBuffer+watchWindow+5; i++ {
 		b.publish(EventAdded, "", corev1.Pod{})
 	}
 

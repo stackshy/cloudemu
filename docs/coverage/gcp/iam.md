@@ -60,6 +60,24 @@ AccessKeyImporter is an optional capability: an IAM implementation that can
 | --- | --- |
 | `ImportAccessKey` |  |
 
+### GCPExtras
+
+GCPExtras is an optional capability for GCP-only IAM operations.
+
+| Operation | Description |
+| --- | --- |
+| `AccessKeyDisabled` |  |
+| `DeletedRole` |  |
+| `DeletedRoles` |  |
+| `SetAccessKeyDisabled` |  |
+| `SetUserDisabled` |  |
+| `UndeleteRole` |  |
+| `UndeleteUser` |  |
+| `UpdateRole` |  |
+| `UpdateUser` |  |
+| `UserByUniqueID` |  |
+| `UserDisabled` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

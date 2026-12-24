@@ -1,0 +1,218 @@
+package iam
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/iam/driver"
+)
+
+const lifeEmail = "robot-sa@p.iam.gserviceaccount.com"
+
+func newLifecycleMock() (*Mock, *config.FakeClock) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	return New(config.NewOptions(config.WithClock(clock), config.WithProjectID("p"))), clock
+}
+
+func createLifeAccount(t *testing.T, m *Mock) *driver.UserInfo {
+	t.Helper()
+
+	u, err := m.CreateUser(context.Background(), driver.UserConfig{Name: lifeEmail, Path: "p"})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	return u
+}
+
+func TestUndeleteUserRestoresKeysAndDisabled(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	u := createLifeAccount(t, m)
+
+	if len(u.ID) != uniqueIDDigits {
+		t.Fatalf("uniqueId = %q, want %d digits", u.ID, uniqueIDDigits)
+	}
+
+	key, err := m.CreateAccessKey(ctx, driver.AccessKeyConfig{UserName: lifeEmail})
+	if err != nil {
+		t.Fatalf("key: %v", err)
+	}
+
+	if err = m.SetAccessKeyDisabled(ctx, lifeEmail, key.AccessKeyID, true); err != nil {
+		t.Fatalf("disable key: %v", err)
+	}
+
+	if err = m.SetUserDisabled(ctx, lifeEmail, true); err != nil {
+		t.Fatalf("disable: %v", err)
+	}
+
+	if err = m.DeleteUser(ctx, lifeEmail); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	restored, err := m.UndeleteUser(ctx, u.ID)
+	if err != nil {
+		t.Fatalf("undelete: %v", err)
+	}
+
+	if restored.ID != u.ID || !m.UserDisabled(lifeEmail) || !m.AccessKeyDisabled(key.AccessKeyID) {
+		t.Fatalf("restored %+v lost its id, disabled bit or key state", restored)
+	}
+}
+
+func TestRecreatedUserStartsFresh(t *testing.T) {
+	ctx := context.Background()
+	m, clock := newLifecycleMock()
+	first := createLifeAccount(t, m)
+
+	if _, err := m.CreateAccessKey(ctx, driver.AccessKeyConfig{UserName: lifeEmail}); err != nil {
+		t.Fatalf("key: %v", err)
+	}
+
+	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	second := createLifeAccount(t, m)
+	keys, err := m.ListAccessKeys(ctx, lifeEmail)
+
+	if err != nil || len(keys) != 0 || second.ID == first.ID {
+		t.Fatalf("recreated account: id %s (was %s), keys %v, err %v", second.ID, first.ID, keys, err)
+	}
+
+	if _, err = m.UndeleteUser(ctx, first.ID); !cerrors.IsAlreadyExists(err) {
+		t.Fatalf("undelete over a live account: %v, want AlreadyExists", err)
+	}
+
+	clock.Advance(accountUndeleteWindow)
+
+	if _, err = m.UndeleteUser(ctx, first.ID); !cerrors.IsNotFound(err) {
+		t.Fatalf("undelete after 30 days: %v, want NotFound", err)
+	}
+}
+
+func TestUserKeyQuota(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	createLifeAccount(t, m)
+
+	for i := range maxUserKeys {
+		if err := m.ImportAccessKey(ctx, lifeEmail, fmt.Sprintf("k%d", i), "secret"); err != nil {
+			t.Fatalf("key %d: %v", i, err)
+		}
+	}
+
+	if err := m.ImportAccessKey(ctx, lifeEmail, "extra", "secret"); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("11th key: %v, want FailedPrecondition", err)
+	}
+
+	if _, err := m.CreateAccessKey(ctx, driver.AccessKeyConfig{UserName: lifeEmail}); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("11th created key: %v, want FailedPrecondition", err)
+	}
+
+	if err := m.ImportAccessKey(ctx, lifeEmail, "system", systemKeyMarker); err != nil {
+		t.Fatalf("a Google-managed key does not count: %v", err)
+	}
+}
+
+func TestRoleDeleteUndeleteWindows(t *testing.T) {
+	ctx := context.Background()
+	m, clock := newLifecycleMock()
+	cfg := driver.RoleConfig{Name: "myRole", Path: "p", AssumeRolePolicyDoc: "{}"}
+
+	if _, err := m.CreateRole(ctx, cfg); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	if _, err := m.UndeleteRole(ctx, "myRole"); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("undelete a live role: %v", err)
+	}
+
+	if err := m.DeleteRole(ctx, "myRole"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if _, err := m.CreateRole(ctx, cfg); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("reuse of a deleted id: %v, want FailedPrecondition", err)
+	}
+
+	clock.Advance(roleUndeleteWindow)
+
+	if _, err := m.UndeleteRole(ctx, "myRole"); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("undelete after 7 days: %v, want FailedPrecondition", err)
+	}
+
+	if got := m.DeletedRoles(ctx); len(got) != 1 {
+		t.Fatalf("deleted roles = %+v, want the one still reserved", got)
+	}
+
+	clock.Advance(roleIDReservation)
+
+	if _, err := m.CreateRole(ctx, cfg); err != nil {
+		t.Fatalf("id free after the reservation: %v", err)
+	}
+}
+
+func TestSnapshotKeepsTombstonesAndDisabled(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	u := createLifeAccount(t, m)
+
+	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if _, err := m.CreateRole(ctx, driver.RoleConfig{Name: "goneRole", Path: "p"}); err != nil {
+		t.Fatalf("role: %v", err)
+	}
+
+	if err := m.DeleteRole(ctx, "goneRole"); err != nil {
+		t.Fatalf("delete role: %v", err)
+	}
+
+	raw, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatalf("snapshot: %v", err)
+	}
+
+	next, _ := newLifecycleMock()
+	if err = next.Restore(ctx, raw); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	if _, err = next.UndeleteRole(ctx, "goneRole"); err != nil {
+		t.Fatalf("undelete role after restore: %v", err)
+	}
+
+	if recreated := createLifeAccount(t, next); recreated.ID == u.ID {
+		t.Fatal("generation counter lost across restore")
+	}
+}
+
+func TestRestoreNormalisesLegacyUserIDs(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newLifecycleMock()
+	legacy := `{"users":{"` + lifeEmail + `":{"Name":"` + lifeEmail + `","ID":"sa-0000001","Path":"p"}}}`
+
+	if err := m.Restore(ctx, []byte(legacy)); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	id := uniqueID(lifeEmail, 0)
+	if email, ok := m.UserByUniqueID(id); !ok || email != lifeEmail {
+		t.Fatalf("lookup by uniqueId: %q, %v", email, ok)
+	}
+
+	if err := m.DeleteUser(ctx, lifeEmail); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+
+	if u, err := m.UndeleteUser(ctx, id); err != nil || u.ID != id {
+		t.Fatalf("undelete by uniqueId: %+v, %v", u, err)
+	}
+}

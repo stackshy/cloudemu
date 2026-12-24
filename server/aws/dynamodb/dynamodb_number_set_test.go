@@ -126,20 +126,17 @@ func TestDDBNumberSetDelete(t *testing.T) {
 		"DELETE removes by numeric value, survivors keep exact strings")
 }
 
-// TestDDBNumberSetDuplicateDedup: numerically-equal elements in one NS collapse
-// to a single element (DynamoDB set semantics), keeping the first-seen string.
-func TestDDBNumberSetDuplicateDedup(t *testing.T) {
+// TestDDBNumberSetDuplicateRejected: numerically-equal elements in one NS are
+// duplicates, which DynamoDB rejects.
+func TestDDBNumberSetDuplicateRejected(t *testing.T) {
 	client, _ := newSuiteDDBEnv(t)
 	suiteDDBCreateTable(t, client, "nums", "id", "")
 
-	suiteDDBPut(t, client, "nums", map[string]ddbtypes.AttributeValue{
-		"id":  sAttr("x"),
-		"ids": nsAttr("1", "1.0", "2"),
+	_, err := client.PutItem(context.Background(), &dynamodb.PutItemInput{
+		TableName: aws.String("nums"),
+		Item:      map[string]ddbtypes.AttributeValue{"id": sAttr("x"), "ids": nsAttr("1", "1.0", "2")},
 	})
-
-	got := suiteDDBGet(t, client, "nums", map[string]ddbtypes.AttributeValue{"id": sAttr("x")})
-	assert.ElementsMatch(t, []string{"1", "2"}, attrNS(t, got.Item, "ids"),
-		"numerically-equal NS elements dedup to one")
+	require.ErrorContains(t, err, "Input collection contains duplicates")
 }
 
 // TestDDBScalarNumberStillRoundTrips: regression guard that the scalar N path

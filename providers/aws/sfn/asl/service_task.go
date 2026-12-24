@@ -79,7 +79,8 @@ func (it *interp) secondsField(fixed *int, path string, raw any) (time.Duration,
 
 // callWithTimeout runs fn, giving up with timedOut=true when d (0 = none)
 // elapses first. The abandoned call keeps running but its result is dropped, and
-// it must not touch interpreter state.
+// it must not touch interpreter state. A panic in fn is raised again here, on the
+// interpreter's goroutine, which turns it into a failed execution.
 func callWithTimeout[T any](ctx context.Context, d time.Duration, fn func(context.Context) T) (res T, timedOut bool) {
 	if d <= 0 {
 		return fn(ctx), false
@@ -88,13 +89,31 @@ func callWithTimeout[T any](ctx context.Context, d time.Duration, fn func(contex
 	cctx, cancel := context.WithTimeout(ctx, d)
 	defer cancel()
 
-	ch := make(chan T, 1)
+	type outcome struct {
+		res      T
+		panicked any
+	}
 
-	go func() { ch <- fn(cctx) }()
+	ch := make(chan outcome, 1)
+
+	go func() {
+		var o outcome
+
+		defer func() {
+			o.panicked = recover()
+			ch <- o
+		}()
+
+		o.res = fn(cctx)
+	}()
 
 	select {
-	case v := <-ch:
-		return v, false
+	case o := <-ch:
+		if o.panicked != nil {
+			panic(o.panicked)
+		}
+
+		return o.res, false
 	case <-cctx.Done():
 		return res, ctx.Err() == nil
 	}

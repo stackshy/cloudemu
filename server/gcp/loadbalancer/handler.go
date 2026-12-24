@@ -37,6 +37,7 @@ import (
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -102,22 +103,19 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// Aggregated-scope requests (aggregatedList) are not implemented for these
-	// load-balancer resources; leave them unmatched so the dispatcher's default
-	// applies rather than mis-serving them as a scoped list.
 	if rp.Scope == gcprest.ScopeAggregated {
-		return false
+		_, found := aggregatedKinds()[rp.ResourceType]
+		return found
 	}
 
 	switch rp.ResourceType {
-	case resourceBackendServices, resourceForwardingRules, resourceBackendBuckets, resourceServiceAttachments,
-		resourceHealthChecks, resourceTargetPools, resourceURLMaps,
-		resourceTargetHTTPProxies, resourceTargetHTTPSProxies, resourceSslCertificates,
-		resourceInstanceGroups, resourceRegionInstanceGroups:
+	case resourceBackendServices, resourceForwardingRules, resourceBackendBuckets, resourceServiceAttachments:
 		return true
 	}
 
-	return false
+	_, ok = resourceKind[rp.ResourceType]
+
+	return ok
 }
 
 // ServeHTTP routes the request based on resource type and method.
@@ -129,6 +127,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	r = r.WithContext(projectctx.WithProject(r.Context(), rp.Project))
+
+	if rp.Scope == gcprest.ScopeAggregated {
+		h.serveAggregated(w, r, rp)
+		return
+	}
 
 	if h.serveIAM(w, r, rp) {
 		return
@@ -143,13 +146,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.routeBackendBuckets(w, r, rp)
 	case resourceServiceAttachments:
 		h.routeServiceAttachments(w, r, rp)
-	case resourceHealthChecks, resourceTargetPools, resourceURLMaps:
-		h.routeGCPResource(w, r, rp)
-	case resourceTargetHTTPProxies, resourceTargetHTTPSProxies, resourceSslCertificates,
-		resourceInstanceGroups, resourceRegionInstanceGroups:
-		h.routeL7Resource(w, r, rp)
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		h.routeOpaqueResource(w, r, rp)
 	}
 }
 
@@ -168,23 +166,18 @@ func (h *Handler) routeBackendServices(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	// getHealth is a POST action on a named backend service, distinct from the
-	// resource-level verbs below.
-	if r.Method == http.MethodPost && rp.Action == actionGetHealth {
-		h.getBackendServiceHealth(w, r, rp)
-		return
-	}
-
-	if r.Method == http.MethodPost && isSignedURLKeyAction(rp.Action) {
-		h.backendServiceSignedURLKey(w, r, rp)
+	if rp.Action != "" {
+		h.backendServiceAction(w, r, rp)
 		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
 		h.getBackendService(w, r, rp)
-	case http.MethodPatch, http.MethodPut:
+	case http.MethodPatch:
 		h.patchBackendService(w, r, rp)
+	case http.MethodPut:
+		h.updateBackendService(w, r, rp)
 	case http.MethodDelete:
 		h.deleteBackendService(w, r, rp)
 	default:
@@ -207,13 +200,8 @@ func (h *Handler) routeForwardingRules(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if r.Method == http.MethodPost && rp.Action == actionSetLabels {
-		h.setForwardingRuleLabels(w, r, rp)
-		return
-	}
-
 	if rp.Action != "" {
-		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+		h.forwardingRuleAction(w, r, rp)
 		return
 	}
 
@@ -227,6 +215,51 @@ func (h *Handler) routeForwardingRules(w http.ResponseWriter, r *http.Request, r
 	default:
 		gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) forwardingRuleAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	switch {
+	case r.Method == http.MethodPost && rp.Action == actionSetLabels:
+		h.setForwardingRuleLabels(w, r, rp)
+	case r.Method == http.MethodPost && rp.Action == actionSetTarget:
+		h.setForwardingRuleTarget(w, r, rp)
+	default:
+		writeUnknownVerb(w, r)
+	}
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) backendServiceAction(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	switch {
+	case r.Method != http.MethodPost:
+		writeUnknownVerb(w, r)
+	case rp.Action == actionGetHealth:
+		h.getBackendServiceHealth(w, r, rp)
+	case isSignedURLKeyAction(rp.Action):
+		h.backendServiceSignedURLKey(w, r, rp)
+	case rp.Action == actionSetSecurityPolicy || rp.Action == actionSetEdgeSecurityPolicy:
+		h.setBackendServicePolicy(w, r, rp)
+	default:
+		writeUnknownVerb(w, r)
+	}
+}
+
+// routeOpaqueResource serves the collections kept in the opaque resource store.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) routeOpaqueResource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	if _, ok := resourceKind[rp.ResourceType]; !ok {
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown resource type")
+		return
+	}
+
+	if rp.ResourceType == resourceSslPolicies && rp.ResourceName == nameListAvailableFeatures && r.Method == http.MethodGet {
+		gcprest.WriteJSON(w, http.StatusOK, map[string]any{"features": providerlb.SSLPolicyFeatures()})
+		return
+	}
+
+	h.routeGCPResource(w, r, rp)
 }
 
 // parseLBPath parses a load-balancing request path, adding one form the generic
@@ -250,7 +283,9 @@ func parseLBPath(path string) (gcprest.ResourcePath, bool) {
 		return gcprest.ResourcePath{}, false
 	}
 
-	if parts[1] != resourceTargetHTTPProxies && parts[1] != resourceTargetHTTPSProxies {
+	switch parts[1] {
+	case resourceTargetHTTPProxies, resourceTargetHTTPSProxies:
+	default:
 		return gcprest.ResourcePath{}, false
 	}
 

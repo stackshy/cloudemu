@@ -15,7 +15,12 @@ func (e *Engine) Resolve(ctx context.Context, hostname string) ([]string, error)
 	}
 
 	for _, zone := range zones {
-		if !isSubdomain(hostname, zone.Name) {
+		suffix := zone.DNSName
+		if suffix == "" {
+			suffix = zone.Name
+		}
+
+		if !isSubdomain(hostname, suffix) {
 			continue
 		}
 
@@ -29,6 +34,10 @@ func (e *Engine) Resolve(ctx context.Context, hostname string) ([]string, error)
 			// hostname may omit it, so compare trailing-dot-insensitively.
 			if strings.TrimSuffix(rec.Name, ".") == strings.TrimSuffix(hostname, ".") &&
 				isResolvableType(rec.Type) {
+				if rec.RoutingPolicy != nil {
+					return rec.RoutingPolicy.Rrdatas(), nil
+				}
+
 				return rec.Values, nil
 			}
 		}

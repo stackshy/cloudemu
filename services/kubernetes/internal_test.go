@@ -433,7 +433,7 @@ func TestCRDVersionsShareObjects(t *testing.T) {
 		t.Fatal("served versions have separate objects")
 	}
 	for _, st := range []*registryStore{first, second} {
-		items := st.snapshotLocked("", httptest.NewRequest("GET", "/", nil))
+		items := st.snapshotLocked("")
 		if len(items) != 1 || items[0].GetAPIVersion() != st.def.apiVersion() {
 			t.Fatalf("versioned list = %v", items)
 		}

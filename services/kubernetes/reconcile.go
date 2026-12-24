@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"hash/fnv"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -211,6 +213,14 @@ func (s *ClusterState) podsOwnedByLocked(namespace string, owner types.UID) []*c
 	return owned
 }
 
+// activePodsOwnedByLocked is podsOwnedByLocked without the terminating Pods,
+// which a controller no longer counts as its replicas.
+func (s *ClusterState) activePodsOwnedByLocked(namespace string, owner types.UID) []*corev1.Pod {
+	return slices.DeleteFunc(s.podsOwnedByLocked(namespace, owner), func(p *corev1.Pod) bool {
+		return p.DeletionTimestamp != nil
+	})
+}
+
 // countRunningOwnedLocked returns how many of owner's Pods are actually Running.
 // Workload status uses this (rather than the materialized count) so a Pod left
 // Pending by a failed schedule is not counted as ready. Callers hold s.mu.
@@ -218,7 +228,8 @@ func (s *ClusterState) countRunningOwnedLocked(namespace string, owner types.UID
 	running := 0
 
 	for _, pod := range s.pods {
-		if pod.Namespace == namespace && ownedBy(pod.OwnerReferences, owner) && pod.Status.Phase == corev1.PodRunning {
+		if pod.Namespace == namespace && ownedBy(pod.OwnerReferences, owner) && pod.Status.Phase == corev1.PodRunning &&
+			pod.DeletionTimestamp == nil {
 			running++
 		}
 	}
@@ -238,14 +249,14 @@ func (s *ClusterState) syncScaledPods(
 	// controller's current template, so the top-up below recreates them on the
 	// new template. cloudemu converges instantly (no surge/unavailable pacing).
 	hash := podTemplateHash(tmpl)
-	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		if pod.Labels[podTemplateHashLabel] != hash {
 			delete(s.pods, podKey(namespace, pod.Name))
 			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
 		}
 	}
 
-	owned := s.podsOwnedByLocked(namespace, owner.UID)
+	owned := s.activePodsOwnedByLocked(namespace, owner.UID)
 
 	for len(owned) > desired {
 		last := owned[len(owned)-1]
@@ -282,7 +293,7 @@ func (s *ClusterState) syncStablePods(
 	}
 
 	hash := podTemplateHash(tmpl)
-	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		// Delete Pods that are no longer wanted (scale-down) OR whose template
 		// hash is stale (rolling update) so the loop below recreates them.
 		if !want[pod.Name] || pod.Labels[podTemplateHashLabel] != hash {
@@ -301,7 +312,14 @@ func (s *ClusterState) syncStablePods(
 		}
 	}
 
-	return len(names), s.countRunningOwnedLocked(namespace, owner.UID)
+	// A terminating Pod keeps its name until it is gone, but is not a replica.
+	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+		if pod.DeletionTimestamp != nil && want[pod.Name] {
+			total--
+		}
+	}
+
+	return total + len(names), s.countRunningOwnedLocked(namespace, owner.UID)
 }
 
 // --- Endpoints controller ---------------------------------------------------
@@ -495,6 +513,11 @@ func labelsMatch(selector, labels map[string]string) bool {
 // ReplicaSet object is not yet materialized; Pods are owned by the Deployment
 // directly, a documented simplification.) Callers hold s.mu.
 func (s *ClusterState) reconcileDeploymentLocked(dep *appsv1.Deployment) {
+	// A controller creates nothing for an owner that is being deleted.
+	if dep.DeletionTimestamp != nil {
+		return
+	}
+
 	defaultDeploymentStrategy(dep)
 	defaultDeploymentSpec(dep)
 
@@ -590,6 +613,7 @@ func reconcileDaemonSet(s *ClusterState, obj *unstructured.Unstructured) {
 	set("currentNumberScheduled")
 	set("numberReady")
 	set("numberAvailable")
+	set("updatedNumberScheduled")
 
 	_ = unstructured.SetNestedField(obj.Object, obj.GetGeneration(), "status", "observedGeneration")
 
@@ -646,7 +670,7 @@ func (s *ClusterState) syncDaemonSetPods(
 	}
 
 	hash := podTemplateHash(tmpl)
-	for _, pod := range s.podsOwnedByLocked(namespace, owner.UID) {
+	for _, pod := range s.activePodsOwnedByLocked(namespace, owner.UID) {
 		if !want[pod.Name] || pod.Labels[podTemplateHashLabel] != hash {
 			delete(s.pods, podKey(namespace, pod.Name))
 			s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
@@ -727,7 +751,7 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 	owner := ownerRefOf(obj)
 	tmpl := podTemplateFromUnstructured(obj)
 
-	owned := s.podsOwnedByLocked(ns, owner.UID)
+	owned := s.activePodsOwnedByLocked(ns, owner.UID)
 
 	// Shrink first: drop Pods above the desired completions (highest-sorted
 	// names) so a re-reconcile after a lowered completions cleans up.
@@ -769,13 +793,23 @@ func reconcileJob(s *ClusterState, obj *unstructured.Unstructured) {
 
 	_ = unstructured.SetNestedField(obj.Object, int64(succeeded), "status", "succeeded")
 	_ = unstructured.SetNestedField(obj.Object, int64(len(owned)-succeeded), "status", "active")
+	s.stampJobTimeLocked(obj, "startTime")
 
 	if completions > 0 && succeeded >= completions {
 		_ = unstructured.SetNestedSlice(obj.Object,
 			[]any{map[string]any{"type": "Complete", "status": "True"}}, "status", "conditions")
 
+		s.stampJobTimeLocked(obj, "completionTime")
+
 		s.recordEventLocked(objectReferenceForUnstructured(obj), "Completed",
 			"Job completed")
+	}
+}
+
+// stampJobTimeLocked sets a Job status timestamp the first time it is reached.
+func (s *ClusterState) stampJobTimeLocked(job *unstructured.Unstructured, field string) {
+	if at, _, _ := unstructured.NestedString(job.Object, "status", field); at == "" {
+		_ = unstructured.SetNestedField(job.Object, s.now().UTC().Format(time.RFC3339), "status", field)
 	}
 }
 
@@ -814,12 +848,12 @@ const (
 // ordinal) named "<template>-<sts>-<ordinal>". Ownership and scale-down deletion
 // honor spec.persistentVolumeClaimRetentionPolicy (default Retain/Retain):
 //   - whenDeleted=Delete stamps the StatefulSet as the PVC owner so
-//     garbageCollectLocked reaps the PVCs when the StatefulSet is deleted. The
+//     collectGarbageLocked reaps the PVCs when the StatefulSet is deleted. The
 //     default (Retain) leaves NO owner ref, so the volumes survive a delete /
 //     helm uninstall, matching real k8s, where data is not lost on uninstall.
 //   - whenScaled=Delete removes the PVCs whose ordinal falls outside the new
 //     replica count. This is an EXPLICIT reap: StatefulSet scale-down deletes
-//     Pods with a bare delete that never invokes garbageCollectLocked, so a Pod
+//     Pods with a bare delete that never invokes collectGarbageLocked, so a Pod
 //     owner ref would be inert here.
 func (s *ClusterState) syncStatefulSetPVCsLocked(sts *unstructured.Unstructured, replicas int) {
 	templates, found, _ := unstructured.NestedSlice(sts.Object, "spec", "volumeClaimTemplates")

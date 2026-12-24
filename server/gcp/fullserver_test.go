@@ -100,7 +100,7 @@ func TestFullServerLROOperationPolling(t *testing.T) {
 
 	code, eaBody := do(t, ts, http.MethodPost,
 		"/v1/projects/demo/locations/us-central1/triggers?triggerId=t1",
-		`{"eventFilters":[{"attribute":"type","value":"google.cloud.storage.object.v1.finalized"}],`+
+		`{"eventFilters":[{"attribute":"type","value":"google.cloud.storage.object.v1.finalized"},{"attribute":"bucket","value":"b"}],`+
 			`"destination":{"cloudRun":{"service":"s","region":"us-central1"}}}`)
 	if code != http.StatusOK {
 		t.Fatalf("eventarc create: code=%d body=%s", code, eaBody)
@@ -184,5 +184,19 @@ func TestFullServerGCSDoesNotSwallowAPIPaths(t *testing.T) {
 	code, body := do(t, ts, http.MethodGet, "/v1/roles", "")
 	if strings.Contains(body, "bucket") {
 		t.Errorf("/v1/roles misrouted to GCS: code=%d body=%s", code, body)
+	}
+}
+
+func TestPublicKeyPathLeavesGCSObject(t *testing.T) {
+	ts := fullServer(t)
+	for _, step := range []struct{ method, path, body string }{
+		{"POST", "/storage/v1/b?project=demo", `{"name":"service_accounts"}`},
+		{"POST", "/upload/storage/v1/b/service_accounts/o?uploadType=media&name=v1%2Fjwk%2Fobj", "object-data"},
+		{"GET", "/service_accounts/v1/jwk/obj", ""},
+	} {
+		code, body := do(t, ts, step.method, step.path, step.body)
+		if code != 200 || (step.method == "GET" && body != "object-data") {
+			t.Fatalf("%s = %d %s", step.path, code, body)
+		}
 	}
 }

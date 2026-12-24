@@ -105,12 +105,9 @@ func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 // parseEventFilter reads the DescribeEvents filters. Duration is a look-back in
 // minutes and cannot be combined with StartTime/EndTime.
 func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
+	// SourceIdentifier alone is accepted: the ElastiCache reference, unlike the
+	// RDS one, does not require SourceType with it.
 	f := cachedriver.EventFilter{SourceID: form.Get("SourceIdentifier"), SourceType: form.Get("SourceType")}
-
-	if f.SourceID != "" && f.SourceType == "" {
-		return f, ecprovider.NewFault(cerrors.InvalidArgument, ecprovider.FaultInvalidParameterCombination,
-			"SourceIdentifier requires SourceType")
-	}
 
 	if d := form.Get("Duration"); d != "" {
 		if form.Has("StartTime") || form.Has("EndTime") {
@@ -127,9 +124,15 @@ func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
 		return f, err
 	}
 
-	f.End, err = parseTimeParam(form, "EndTime")
+	if f.End, err = parseTimeParam(form, "EndTime"); err != nil {
+		return f, err
+	}
 
-	return f, err
+	if !f.Start.IsZero() && !f.End.IsZero() && f.Start.After(f.End) {
+		return f, paramValueError("StartTime must be before EndTime")
+	}
+
+	return f, nil
 }
 
 func parseTimeParam(form url.Values, key string) (time.Time, error) {

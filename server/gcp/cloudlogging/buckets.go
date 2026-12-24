@@ -3,176 +3,283 @@ package cloudlogging
 import (
 	"net/http"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
 
-// logBucketJSON is the Cloud Logging LogBucket resource shape.
+// logBucketJSON is the Cloud Logging LogBucket resource.
 type logBucketJSON struct {
-	Name           string `json:"name,omitempty"`
-	Description    string `json:"description,omitempty"`
-	RetentionDays  int32  `json:"retentionDays,omitempty"`
-	Locked         bool   `json:"locked,omitempty"`
-	LifecycleState string `json:"lifecycleState,omitempty"`
-	CreateTime     string `json:"createTime,omitempty"`
-	UpdateTime     string `json:"updateTime,omitempty"`
+	Name             string            `json:"name,omitempty"`
+	Description      string            `json:"description,omitempty"`
+	RetentionDays    int32             `json:"retentionDays,omitempty"`
+	Locked           bool              `json:"locked,omitempty"`
+	LifecycleState   string            `json:"lifecycleState,omitempty"`
+	AnalyticsEnabled bool              `json:"analyticsEnabled,omitempty"`
+	RestrictedFields []string          `json:"restrictedFields,omitempty"`
+	IndexConfigs     []indexConfigJSON `json:"indexConfigs,omitempty"`
+	CmekSettings     *cmekSettingsJSON `json:"cmekSettings,omitempty"`
+	CreateTime       string            `json:"createTime,omitempty"`
+	UpdateTime       string            `json:"updateTime,omitempty"`
 }
 
-type listBucketsResponse struct {
-	Buckets       []logBucketJSON `json:"buckets"`
-	NextPageToken string          `json:"nextPageToken,omitempty"`
+type indexConfigJSON struct {
+	FieldPath string `json:"fieldPath"`
+	Type      string `json:"type"`
 }
 
-// bucketNameFor builds the fully-qualified bucket resource name:
-// "projects/{project}/locations/{location}/buckets/{name}".
-func bucketNameFor(project, location, name string) string {
-	return "projects/" + project + "/locations/" + location + "/buckets/" + name
+type cmekSettingsJSON struct {
+	KmsKeyName string `json:"kmsKeyName,omitempty"`
 }
 
-func toBucketJSON(project, location string, b *logdriver.LogBucket) logBucketJSON {
-	out := logBucketJSON{
-		Name:           bucketNameFor(project, location, b.Name),
-		Description:    b.Description,
-		RetentionDays:  b.RetentionDays,
-		Locked:         b.Locked,
-		LifecycleState: b.LifecycleState,
-	}
+// logViewJSON is the Cloud Logging LogView resource.
+type logViewJSON struct {
+	Name        string `json:"name,omitempty"`
+	Description string `json:"description,omitempty"`
+	Filter      string `json:"filter,omitempty"`
+	CreateTime  string `json:"createTime,omitempty"`
+	UpdateTime  string `json:"updateTime,omitempty"`
+}
 
-	if !b.CreatedAt.IsZero() {
-		out.CreateTime = b.CreatedAt.UTC().Format(time.RFC3339Nano)
-	}
-
-	if !b.UpdatedAt.IsZero() {
-		out.UpdateTime = b.UpdatedAt.UTC().Format(time.RFC3339Nano)
+func (b *logBucketJSON) indexConfigs() []logdriver.LogIndexConfig {
+	out := make([]logdriver.LogIndexConfig, 0, len(b.IndexConfigs))
+	for _, c := range b.IndexConfigs {
+		out = append(out, logdriver.LogIndexConfig{FieldPath: c.FieldPath, Type: c.Type})
 	}
 
 	return out
 }
 
-// writeBucket writes a single bucket or the driver error that produced it.
-func writeBucket(w http.ResponseWriter, project, location string, b *logdriver.LogBucket, err error) {
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+func (b *logBucketJSON) kmsKey() string {
+	if b.CmekSettings == nil {
+		return ""
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toBucketJSON(project, location, b))
+	return b.CmekSettings.KmsKeyName
 }
 
-// routeBuckets serves the projects.locations.buckets collection:
-// GET/POST .../locations/{l}/buckets and GET/PATCH/DELETE .../buckets/{id}.
-func (h *Handler) routeBuckets(w http.ResponseWriter, r *http.Request, project, location, tail string) {
-	gcp, ok := h.gcpBackend(w)
-	if !ok {
-		return
+// bucketName is the resource name of a bucket under a parent.
+func bucketName(parent, location, id string) string {
+	if !strings.Contains(parent, "/") {
+		parent = projectsSeg + "/" + parent
 	}
 
-	if tail == "/" {
-		switch r.Method {
-		case http.MethodPost:
-			createBucket(w, r, gcp, project, location)
-		case http.MethodGet:
-			listBuckets(w, r, gcp, project, location)
-		default:
-			writeMethodNotAllowed(w)
+	return parent + "/" + locationsSeg + "/" + location + "/" + bucketsCollection + "/" + id
+}
+
+func bucketConverter(parent string) func(*logdriver.LogBucket) logBucketJSON {
+	return func(b *logdriver.LogBucket) logBucketJSON {
+		out := logBucketJSON{
+			Name: bucketName(parent, b.Location, b.Name), Description: b.Description,
+			RetentionDays: b.RetentionDays, Locked: b.Locked, LifecycleState: b.LifecycleState,
+			AnalyticsEnabled: b.AnalyticsEnabled, RestrictedFields: b.RestrictedFields,
+			CreateTime: formatTime(b.CreatedAt), UpdateTime: formatTime(b.UpdatedAt),
 		}
 
-		return
-	}
+		for _, c := range b.IndexConfigs {
+			out.IndexConfigs = append(out.IndexConfigs, indexConfigJSON{FieldPath: c.FieldPath, Type: c.Type})
+		}
 
-	bucketID := strings.TrimPrefix(tail, "/")
+		if b.CMEKKeyName != "" {
+			out.CmekSettings = &cmekSettingsJSON{KmsKeyName: b.CMEKKeyName}
+		}
 
-	switch r.Method {
-	case http.MethodGet:
-		b, err := gcp.GetBucket(r.Context(), project, location, bucketID)
-		writeBucket(w, project, location, b, err)
-	case http.MethodPatch, http.MethodPut:
-		updateBucket(w, r, gcp, project, location, bucketID)
-	case http.MethodDelete:
-		deleteResource(w, gcp.DeleteBucket(r.Context(), project, location, bucketID))
-	default:
-		writeMethodNotAllowed(w)
+		return out
 	}
 }
 
-// createBucket maps CreateBucket. The bucket id is a required "bucketId" query
-// param (the body's own name field is empty on create, matching the real API).
-func createBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, project, location string) {
-	var body logBucketJSON
-	if !gcprest.DecodeJSON(w, r, &body) {
+// serveBuckets serves a location's buckets and their views.
+func serveBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+	if bucket, rest, nested := strings.Cut(rt.id, "/"); nested {
+		collection, view, _ := strings.Cut(rest, "/")
+		if collection != viewsCollection {
+			gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+			return
+		}
+
+		serveViews(w, r, gcp, rt, bucket, view)
+
 		return
 	}
 
-	bucketID := r.URL.Query().Get("bucketId")
-	if bucketID == "" {
-		bucketID = body.Name
+	if rt.verb != "" {
+		serveAsyncBucket(w, r, gcp, rt)
+		return
 	}
 
-	b, err := gcp.CreateBucket(r.Context(), project, location, &logdriver.LogBucket{
-		Name:          bucketID,
-		Description:   body.Description,
-		RetentionDays: body.RetentionDays,
+	update := func() { updateBucket(w, r, gcp, rt) }
+
+	crud{
+		list: func() {
+			buckets, err := gcp.ListBuckets(r.Context(), rt.parent, rt.location)
+			respondList(w, r, "buckets", buckets, err, bucketConverter(rt.parent))
+		},
+		create: func() { createBucket(w, r, gcp, rt) },
+		get: func() {
+			b, err := gcp.GetBucket(r.Context(), rt.parent, rt.location, rt.id)
+			respond(w, b, err, bucketConverter(rt.parent))
+		},
+		patch:  update,
+		put:    update,
+		remove: func() { respondEmpty(w, gcp.DeleteBucket(r.Context(), rt.parent, rt.location, rt.id)) },
+	}.serve(w, r, rt.id)
+}
+
+// createBucket takes the id from the bucketId query parameter.
+func createBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+	if b, ok, err := createFromBody(w, r, gcp, rt); ok {
+		respond(w, b, err, bucketConverter(rt.parent))
+	}
+}
+
+// createFromBody creates the bucket the request describes. ok is false when
+// the body could not be decoded and the response is already written.
+func createFromBody(
+	w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route,
+) (*logdriver.LogBucket, bool, error) {
+	var body logBucketJSON
+	if !gcprest.DecodeJSON(w, r, &body) {
+		return nil, false, nil
+	}
+
+	id := r.URL.Query().Get("bucketId")
+	if id == "" {
+		id = body.Name
+	}
+
+	b, err := gcp.CreateBucket(r.Context(), rt.parent, rt.location, &logdriver.LogBucket{
+		Name: id, Description: body.Description, RetentionDays: body.RetentionDays, Locked: body.Locked,
+		AnalyticsEnabled: body.AnalyticsEnabled, RestrictedFields: body.RestrictedFields,
+		IndexConfigs: body.indexConfigs(), CMEKKeyName: body.kmsKey(),
 	})
-	writeBucket(w, project, location, b, err)
+
+	return b, true, err
 }
 
-func listBuckets(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, project, location string) {
-	buckets, err := gcp.ListBuckets(r.Context(), project, location)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
+// updateBucket applies the fields updateMask names. Without a mask only the
+// fields the body sets are applied.
+func updateBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+	if b, ok, err := updateFromBody(w, r, gcp, rt); ok {
+		respond(w, b, err, bucketConverter(rt.parent))
 	}
-
-	out := make([]logBucketJSON, 0, len(buckets))
-	for i := range buckets {
-		out = append(out, toBucketJSON(project, buckets[i].Location, &buckets[i]))
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, listBucketsResponse{Buckets: out})
 }
 
-// updateBucket maps UpdateBucket (PATCH). When the caller sends an
-// updateMask, only the named fields are applied. A caller with no mask falls
-// back to a presence heuristic (retentionDays/locked apply only when
-// non-zero/true), so a plain full-body PUT-style call cannot silently zero
-// out retention or unlock a bucket it never meant to touch.
-func updateBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, project, location, bucketID string) {
+func updateFromBody(
+	w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route,
+) (*logdriver.LogBucket, bool, error) {
 	var body logBucketJSON
 	if !gcprest.DecodeJSON(w, r, &body) {
-		return
+		return nil, false, nil
 	}
 
 	mask := r.URL.Query().Get("updateMask")
+	named := func(field string, present bool) bool {
+		if mask == "" {
+			return present
+		}
 
-	update := logdriver.BucketUpdate{
-		Description:   body.Description,
-		RetentionDays: body.RetentionDays,
-		Locked:        body.Locked,
+		return maskHas(mask, field)
 	}
 
-	if mask == "" {
-		update.SetDescription = body.Description != ""
-		update.SetRetentionDays = body.RetentionDays != 0
-		update.SetLocked = body.Locked
-	} else {
-		update.SetDescription = maskHas(mask, "description")
-		update.SetRetentionDays = maskHas(mask, "retentionDays") || maskHas(mask, "retention_days")
-		update.SetLocked = maskHas(mask, "locked")
-	}
+	b, err := gcp.UpdateBucket(r.Context(), rt.parent, rt.location, rt.id, &logdriver.BucketUpdate{
+		Description: body.Description, SetDescription: named("description", body.Description != ""),
+		RetentionDays: body.RetentionDays, SetRetentionDays: named("retentionDays", body.RetentionDays != 0),
+		Locked: body.Locked, SetLocked: named("locked", body.Locked),
+		AnalyticsEnabled: body.AnalyticsEnabled, SetAnalytics: named("analyticsEnabled", body.AnalyticsEnabled),
+		RestrictedFields: body.RestrictedFields, SetRestrictedFields: named("restrictedFields", body.RestrictedFields != nil),
+		IndexConfigs: body.indexConfigs(), SetIndexConfigs: named("indexConfigs", body.IndexConfigs != nil),
+		CMEKKeyName: body.kmsKey(),
+		SetCMEK:     named("cmekSettings", body.CmekSettings != nil) || named("cmekSettings.kmsKeyName", false),
+	})
 
-	b, err := gcp.UpdateBucket(r.Context(), project, location, bucketID, update)
-	writeBucket(w, project, location, b, err)
+	return b, true, err
 }
 
-// maskHas reports whether the comma-separated updateMask names field exactly.
-func maskHas(mask, field string) bool {
-	for _, p := range strings.Split(mask, ",") {
-		if strings.TrimSpace(p) == field {
-			return true
-		}
+// serveAsyncBucket serves createAsync and updateAsync, which finish at once
+// and return a done operation holding the bucket.
+func serveAsyncBucket(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route) {
+	run := createFromBody
+
+	switch {
+	case rt.verb == verbUpdateAsync && rt.id != "":
+		run = updateFromBody
+	case rt.verb != verbCreateAsync || rt.id != "":
+		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Cloud Logging path")
+		return
 	}
 
-	return false
+	if !allow(w, r, http.MethodPost) {
+		return
+	}
+
+	if b, ok, err := run(w, r, gcp, rt); ok {
+		respond(w, b, err, func(b *logdriver.LogBucket) map[string]any {
+			out := bucketConverter(rt.parent)(b)
+			return doneBucketOperation(rt.verb, &out)
+		})
+	}
+}
+
+func doneBucketOperation(verb string, b *logBucketJSON) map[string]any {
+	const typePrefix = "type.googleapis.com/google.logging.v2."
+
+	parent, id, _ := strings.Cut(b.Name, "/"+bucketsCollection+"/")
+
+	return map[string]any{
+		"name":     parent + "/operations/" + verb + "-" + id,
+		"done":     true,
+		"metadata": map[string]any{typeKey: typePrefix + "BucketMetadata", "state": "OPERATION_STATE_SUCCEEDED"},
+		"response": struct {
+			Type string `json:"@type"`
+			logBucketJSON
+		}{typePrefix + "LogBucket", *b},
+	}
+}
+
+func viewConverter(parent, location, bucket string) func(*logdriver.LogView) logViewJSON {
+	return func(v *logdriver.LogView) logViewJSON {
+		return logViewJSON{
+			Name:        bucketName(parent, location, bucket) + "/" + viewsCollection + "/" + v.Name,
+			Description: v.Description, Filter: v.Filter,
+			CreateTime: formatTime(v.CreatedAt), UpdateTime: formatTime(v.UpdatedAt),
+		}
+	}
+}
+
+func serveViews(w http.ResponseWriter, r *http.Request, gcp logdriver.GCPLogging, rt *route, bucket, id string) {
+	convert := viewConverter(rt.parent, rt.location, bucket)
+
+	crud{
+		list: func() {
+			views, err := gcp.ListViews(r.Context(), rt.parent, rt.location, bucket)
+			respondList(w, r, "views", views, err, convert)
+		},
+		create: func() {
+			var body logViewJSON
+			if gcprest.DecodeJSON(w, r, &body) {
+				v, err := gcp.CreateView(r.Context(), rt.parent, rt.location, bucket, &logdriver.LogView{
+					Name: r.URL.Query().Get("viewId"), Description: body.Description, Filter: body.Filter,
+				})
+				respond(w, v, err, convert)
+			}
+		},
+		get: func() {
+			v, err := gcp.GetView(r.Context(), rt.parent, rt.location, bucket, id)
+			respond(w, v, err, convert)
+		},
+		patch: func() {
+			var body logViewJSON
+			if gcprest.DecodeJSON(w, r, &body) {
+				mask := r.URL.Query().Get("updateMask")
+				if mask == "" {
+					mask = "filter,description"
+				}
+
+				v, err := gcp.UpdateView(r.Context(), rt.parent, rt.location, bucket, id,
+					&logdriver.LogView{Description: body.Description, Filter: body.Filter}, strings.Split(mask, ","))
+				respond(w, v, err, convert)
+			}
+		},
+		remove: func() { respondEmpty(w, gcp.DeleteView(r.Context(), rt.parent, rt.location, bucket, id)) },
+	}.serve(w, r, id)
 }

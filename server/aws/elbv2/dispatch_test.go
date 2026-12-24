@@ -58,3 +58,33 @@ func TestDescribeAccountLimitsScopeGated(t *testing.T) {
 		t.Error("cloudformation-scoped DescribeAccountLimits must NOT be claimed by elbv2")
 	}
 }
+
+// TestCapacityAndResourcePolicyScopeGated checks the capacity reservation verbs
+// (also EC2 actions) and GetResourcePolicy (also a Redshift action) are claimed
+// only for the elbv2 SigV4 scope.
+func TestCapacityAndResourcePolicyScopeGated(t *testing.T) {
+	h := elbv2pkg.New(cloudemu.NewAWS().ELB)
+
+	req := func(action, service string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader("Action="+action))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		r.Header.Set("Authorization",
+			"AWS4-HMAC-SHA256 Credential=t/20260101/us-east-1/"+service+"/aws4_request, SignedHeaders=host, Signature=x")
+
+		return r
+	}
+
+	for action, other := range map[string]string{
+		"ModifyCapacityReservation":   "ec2",
+		"DescribeCapacityReservation": "ec2",
+		"GetResourcePolicy":           "redshift",
+	} {
+		if !h.Matches(req(action, "elasticloadbalancing")) {
+			t.Errorf("elbv2-scoped %s should be claimed by elbv2", action)
+		}
+
+		if h.Matches(req(action, other)) {
+			t.Errorf("%s-scoped %s must NOT be claimed by elbv2", other, action)
+		}
+	}
+}

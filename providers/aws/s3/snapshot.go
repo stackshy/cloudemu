@@ -352,6 +352,10 @@ func restoreBucketVersions(bkt *bucketMeta, bs *bucketSnapshot) {
 			})
 		}
 
+		for _, v := range out {
+			bkt.number(v)
+		}
+
 		bkt.versions[key] = out
 	}
 }

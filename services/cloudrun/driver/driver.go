@@ -13,8 +13,19 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"time"
 )
+
+// ErrAborted marks a concurrency conflict: the caller's etag no longer matches
+// the stored resource. It maps to google.rpc.Code ABORTED (HTTP 409).
+var ErrAborted = errors.New("aborted")
+
+// DeleteOptions carries the delete request's concurrency and dry-run controls.
+type DeleteOptions struct {
+	Etag         string // when set it must match the stored etag
+	ValidateOnly bool
+}
 
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
 type CloudRun interface {
@@ -35,6 +46,10 @@ type CloudRun interface {
 	// DeleteJob removes a job and stops any container workloads its executions
 	// started on a configured ContainerEngine.
 	DeleteJob(ctx context.Context, name string) error
+
+	// DeleteJobWithOptions is DeleteJob with an etag precondition and
+	// validateOnly, returning the job as it was.
+	DeleteJobWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Job, error)
 
 	// RunJob creates and runs one Execution of the named job, blocking until
 	// its tasks complete, and returns the finished Execution.
@@ -85,6 +100,10 @@ type CloudRun interface {
 	// DeleteService removes a service and its revisions.
 	DeleteService(ctx context.Context, name string) error
 
+	// DeleteServiceWithOptions is DeleteService with an etag precondition and
+	// validateOnly, returning the service as it was.
+	DeleteServiceWithOptions(ctx context.Context, name string, opts DeleteOptions) (*Service, error)
+
 	// ListRevisions returns every stored revision of the named service.
 	ListRevisions(ctx context.Context, serviceName string) ([]Revision, error)
 
@@ -110,6 +129,10 @@ type CloudRun interface {
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
 }
+
+// AnnotationFunctionID marks a service that backs a 2nd gen Cloud Function and
+// names that function. An invoke of such a service runs the function.
+const AnnotationFunctionID = "cloudfunctions.googleapis.com/function-id"
 
 // HandlerFunc is a Go handler standing in for a Cloud Run service's container
 // image. Cloud Run is HTTP request/response, not an event/payload contract
@@ -144,7 +167,11 @@ type JobConfig struct {
 	Containers           []Container
 	TaskCount            int // tasks per execution; defaults to 1 when non-positive
 	Parallelism          int
-	MaxRetries           int
+	MaxRetries           int    // 0 with MaxRetriesSet=false means the default of 3
+	MaxRetriesSet        bool   // the caller sent maxRetries explicitly
+	Location             string // region from the request path
+	Project              string // project from the request path
+	Etag                 string // update precondition; "" skips the check
 	Timeout              string // task timeout as a duration string, e.g. "600s"
 	ServiceAccount       string
 	ExecutionEnvironment string // EXECUTION_ENVIRONMENT_GEN1 / _GEN2
@@ -163,6 +190,7 @@ type RunOptions struct {
 	Timeout            string // "" keeps the job's task timeout
 	ContainerOverrides []ContainerOverride
 	ValidateOnly       bool
+	Etag               string // job etag precondition
 }
 
 // ContainerOverride overrides one container of the job for a single run. Args
@@ -190,6 +218,10 @@ type Container struct {
 type EnvVar struct {
 	Name  string
 	Value string
+	// Secret and SecretVersion are set for a variable sourced from Secret
+	// Manager (valueSource.secretKeyRef) instead of a literal Value.
+	Secret        string
+	SecretVersion string
 }
 
 // ContainerPort is one exposed container port. Name is optional and selects the
@@ -226,7 +258,11 @@ type VpcNetworkInterface struct {
 // Job is a stored Cloud Run job. Name is the bare job id; the wire handler
 // composes the fully qualified resource name from the request path.
 type Job struct {
-	Name                   string
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted      bool
+	Project                string
 	UID                    string
 	Generation             int64
 	ObservedGeneration     int64
@@ -314,6 +350,7 @@ type Condition struct {
 type ServiceConfig struct {
 	Name                 string
 	Location             string // GCP region from the request path, used for the *.run.app URL
+	Project              string // project from the request path
 	Description          string
 	Ingress              string // INGRESS_TRAFFIC_ALL / _INTERNAL_ONLY / _INTERNAL_LOAD_BALANCER
 	LaunchStage          string
@@ -336,6 +373,18 @@ type ServiceConfig struct {
 	// touches. Empty means full replace (a maskless PUT, as Terraform sends);
 	// non-empty means merge only the named paths onto the existing service.
 	UpdateMask []string
+	// Revision is template.revision: an explicit name for the next revision.
+	Revision string
+	// Etag is the update precondition; "" skips the check.
+	Etag string
+	// AllowMissing turns an update of a missing service into a create.
+	AllowMissing       bool
+	InvokerIAMDisabled bool
+	CustomAudiences    []string
+	Client             string
+	ClientVersion      string
+	// MinInstances is the service-level scaling.minInstanceCount.
+	MinInstances int
 	// ValidateOnly validates the request and returns the defaulted service
 	// without persisting anything (create/patch validateOnly=true).
 	ValidateOnly bool
@@ -360,7 +409,17 @@ type TrafficTarget struct {
 // Service is a stored Cloud Run service serving HTTP ingress. Name is the bare
 // service id; the wire handler composes the fully qualified resource name.
 type Service struct {
-	Name                          string
+	Name     string
+	Location string
+	// LocationDefaulted marks a Location the create request did not name.
+	LocationDefaulted             bool
+	Project                       string
+	Revision                      string // template.revision, when the caller named it
+	InvokerIAMDisabled            bool
+	CustomAudiences               []string
+	Client                        string
+	ClientVersion                 string
+	MinInstances                  int
 	UID                           string
 	Generation                    int64
 	ObservedGeneration            int64
@@ -395,6 +454,8 @@ type Service struct {
 // Revision is one immutable revision materialized from a service's template.
 type Revision struct {
 	Name                          string
+	Labels                        map[string]string
+	Annotations                   map[string]string
 	UID                           string
 	Generation                    int64
 	Service                       string

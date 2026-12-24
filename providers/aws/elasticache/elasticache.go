@@ -395,7 +395,7 @@ func (m *Mock) commitCache(info *driver.CacheInfo) *driver.CacheInfo {
 	defer m.mu.Unlock()
 
 	delete(m.cacheRes, info.Name)
-	m.recordEvent(sourceCacheCluster, info.Name, "Cache cluster created")
+	m.recordClusterCreated(info.Name, m.clusterAZ(info.ARN), info.NumCacheNodes)
 
 	m.caches.Set(info.Name, &cacheData{info: *info, items: memstore.New[cacheItem]()})
 	m.seedTags(info.ARN, info.Tags)
@@ -533,7 +533,17 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
+	change, err := planNodeChange(nodeIDsOf(&cd.info), cfg.NumCacheNodes, cfg.CacheNodeIDsToRemove)
+	if err != nil {
+		return nil, err
+	}
+
 	applyCacheModify(&cd.info, &cfg)
+
+	if len(change.added)+len(change.removed) > 0 {
+		cd.info.CacheNodeIDs = change.next
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), &change)
+	}
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
 	// settling back to available (ModifyCacheCluster → modifying → available); a
@@ -587,7 +597,11 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 // path real deployments use to apply pending parameter-group changes. The
 // cluster stays available in the emulator; a reboot metric is emitted to mirror
 // the lifecycle event, after mu is released since monitoring is another service.
-func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, error) {
+//
+// nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
+// the original two-argument call working. Duplicates are ignored and an id the
+// cluster does not have is an InvalidParameterValue.
+func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 
 	cd, err := m.mutableCache(name)
@@ -597,10 +611,17 @@ func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, e
 		return nil, err
 	}
 
+	nodes, err := rebootNodes(nodeIDsOf(&cd.info), nodeIDs)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
 	result := cd.info
 	result.Tags = cloneTags(cd.info.Tags)
 
-	m.recordEvent(sourceCacheCluster, name, "Cache cluster nodes restarted")
+	m.recordReboot(name, nodes)
 	m.mu.Unlock()
 
 	m.emitClusterMetrics(name, true)

@@ -107,8 +107,14 @@ func (h *Handler) updateServiceGateway(w http.ResponseWriter, r *http.Request, i
 		return
 	}
 
+	// Left empty when the request omits it, which keeps the current setting.
+	var blockTraffic string
+	if req.BlockTraffic != nil {
+		blockTraffic = boolText(*req.BlockTraffic)
+	}
+
 	cfg := netdriver.VPCEndpointConfig{Tags: updatedTags(existing.Tags, req.FreeformTags,
-		tagDisplayName, req.DisplayName, tagServiceName, serviceNameOf(&req))}
+		tagDisplayName, req.DisplayName, tagServiceName, serviceNameOf(&req), tagBlockTraffic, blockTraffic)}
 
 	if len(req.Services) > 0 {
 		cfg.ServiceName = req.Services[0].ServiceID

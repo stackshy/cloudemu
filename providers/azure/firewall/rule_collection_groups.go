@@ -69,6 +69,60 @@ func validateGroupPriorities(g *driver.RuleCollectionGroup) error {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"rule collection %q priority must be between %d and %d", name, minRulePriority, maxRulePriority)
 		}
+
+		if err := validateCollectionRuleTypes(name, obj); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// Rule collection and rule types of FirewallPolicyRuleCollectionGroup.
+const (
+	natRuleCollection    = "FirewallPolicyNatRuleCollection"
+	filterRuleCollection = "FirewallPolicyFilterRuleCollection"
+	natRule              = "NatRule"
+	applicationRule      = "ApplicationRule"
+	networkRule          = "NetworkRule"
+	dnatAction           = "DNAT"
+)
+
+// validateCollectionRuleTypes enforces the pairing of a rule collection's type
+// with its rules: a NAT collection holds only NatRule items and its action is
+// DNAT; a filter collection holds only ApplicationRule and NetworkRule items.
+func validateCollectionRuleTypes(name string, obj map[string]any) error {
+	collType, _ := obj["ruleCollectionType"].(string)
+
+	allowed := map[string]bool{}
+
+	switch collType {
+	case natRuleCollection:
+		allowed[natRule] = true
+
+		action, _ := obj["action"].(map[string]any)
+		if t, _ := action["type"].(string); t != "" && !strings.EqualFold(t, dnatAction) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"rule collection %q of type %s must use action DNAT, not %s", name, natRuleCollection, t)
+		}
+	case filterRuleCollection:
+		allowed[applicationRule] = true
+		allowed[networkRule] = true
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "rule collection %q has unsupported ruleCollectionType %q", name, collType)
+	}
+
+	rules, _ := obj["rules"].([]any)
+	for _, raw := range rules {
+		rule, _ := raw.(map[string]any)
+		ruleType, _ := rule["ruleType"].(string)
+
+		if !allowed[ruleType] {
+			ruleName, _ := rule["name"].(string)
+
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"rule %q of type %q is not allowed in rule collection %q of type %s", ruleName, ruleType, name, collType)
+		}
 	}
 
 	return nil

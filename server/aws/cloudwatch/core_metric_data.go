@@ -2,6 +2,7 @@ package cloudwatch
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strconv"
 	"time"
@@ -140,9 +141,39 @@ func (h *Handler) validateQueryPeriods(queries []metricDataQueryCBR) error {
 				return invalidParameterError(err)
 			}
 		}
+
+		if err := validateSearchPeriods(v, queries[i].Expression); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// validateSearchPeriods checks the period argument of each SEARCH call the
+// way GetMetricStatistics checks Period. Reading a found metric already does
+// this, so the check makes a search that finds nothing fail the same way.
+func validateSearchPeriods(v periodValidator, expr string) error {
+	for _, p := range metricmath.SearchPeriods(expr) {
+		if err := v.ValidatePeriod("Period", periodInt(p)); err != nil {
+			return invalidParameterError(err)
+		}
+	}
+
+	return nil
+}
+
+// periodInt converts a period argument to an int, clamping values past the
+// int range so the conversion is the same on every platform.
+func periodInt(p float64) int {
+	switch {
+	case p >= math.MaxInt64:
+		return math.MaxInt64
+	case p <= math.MinInt64:
+		return math.MinInt64
+	default:
+		return int(p)
+	}
 }
 
 // invalidParameterError maps a driver InvalidArgument error to the

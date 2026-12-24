@@ -13,7 +13,7 @@ func TestTickablesRegistersCloudMonitoring(t *testing.T) {
 	p := gcp.New()
 
 	got := p.Tickables()
-	if len(got) != 1 || got[0] != config.Tickable(p.CloudMonitoring) {
-		t.Fatalf("Tickables() = %v, want only this provider's CloudMonitoring", got)
+	if len(got) != 2 || got[0] != config.Tickable(p.CloudMonitoring) || got[1] != config.Tickable(p.PubSub) {
+		t.Fatalf("Tickables() = %v, want this provider's CloudMonitoring and PubSub", got)
 	}
 }

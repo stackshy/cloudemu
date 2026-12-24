@@ -18,7 +18,6 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
@@ -129,6 +128,8 @@ type s3Version struct {
 	lock objectLock
 	// restore is the version's RestoreObject state.
 	restore restoreState
+	// seq is the version's place in the bucket's write order.
+	seq uint64
 }
 
 type multipartUpload struct {
@@ -166,6 +167,11 @@ type bucketMeta struct {
 	versionStatus string
 	versionsMu    sync.Mutex
 	versions      map[string][]*s3Version
+	// removed keeps the seq of each permanently deleted version ID, so a listing
+	// can resume after it. versionSeq is the last seq handed out. Both are
+	// guarded by versionsMu.
+	removed       map[string]map[string]uint64
+	versionSeq    uint64
 	policy        *driver.BucketPolicy
 	corsConfig    *driver.CORSConfig
 	encryption    *driver.EncryptionConfig
@@ -726,19 +732,43 @@ func (b *bucketMeta) appendVersion(key string, v *s3Version) {
 	if b.versions == nil {
 		b.versions = make(map[string][]*s3Version)
 	}
+
+	b.number(v)
 	b.versions[key] = append(b.versions[key], v)
+}
+
+// number gives v the next place in the bucket's write order.
+func (b *bucketMeta) number(v *s3Version) {
+	b.versionSeq++
+	v.seq = b.versionSeq
+}
+
+// forget records a permanently deleted version's place in the write order.
+func (b *bucketMeta) forget(key string, v *s3Version) {
+	if b.removed == nil {
+		b.removed = make(map[string]map[string]uint64)
+	}
+
+	if b.removed[key] == nil {
+		b.removed[key] = make(map[string]uint64)
+	}
+
+	b.removed[key][v.versionID] = v.seq
 }
 
 func (b *bucketMeta) replaceNullVersion(key string, v *s3Version) {
 	if b.versions == nil {
 		b.versions = make(map[string][]*s3Version)
 	}
+
 	kept := make([]*s3Version, 0, len(b.versions[key])+1)
 	for _, ex := range b.versions[key] {
 		if ex.versionID != nullVersionID {
 			kept = append(kept, ex)
 		}
 	}
+
+	b.number(v)
 	b.versions[key] = append(kept, v)
 }
 
@@ -944,139 +974,6 @@ func applySystemProps(info *driver.ObjectInfo, p *driver.ObjectSystemProps) {
 	info.ContentLanguage = p.ContentLanguage
 	info.Expires = p.Expires
 	info.StorageClass = p.StorageClass
-}
-
-func (m *Mock) ListObjects(_ context.Context, bucket string, opts driver.ListOptions) (*driver.ListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	allKeys := bkt.objects.Keys()
-	sort.Strings(allKeys)
-
-	matchedObjects, commonPrefixSet := matchListKeys(bkt, allKeys, opts, m.opts.Clock.Now())
-
-	maxKeys := opts.MaxKeys
-	if maxKeys <= 0 {
-		maxKeys = s3DefaultMaxKeys
-	}
-
-	// Real S3 caps object keys and rolled-up common prefixes JOINTLY by
-	// MaxKeys over a single lexicographically-ordered stream: each prefix is
-	// returned on exactly one page, and truncation carries an offset in the
-	// continuation token. Merge the two into one ordered stream, paginate
-	// that, then split the returned page back into keys and prefixes.
-	entries := mergeListEntries(matchedObjects, commonPrefixSet)
-
-	page, err := pagination.Paginate(entries, opts.PageToken, maxKeys)
-	if err != nil {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "invalid page token: %v", err)
-	}
-
-	objects := make([]driver.ObjectInfo, 0, len(page.Items))
-	commonPrefixes := make([]string, 0, len(page.Items))
-
-	for i := range page.Items {
-		e := &page.Items[i]
-		if e.isPrefix {
-			commonPrefixes = append(commonPrefixes, e.key)
-			continue
-		}
-
-		// Clone metadata only for the page actually returned. Cloning every
-		// match would make a paged scan O(bucket) allocations per request.
-		obj := e.obj
-		obj.Metadata = maps.Clone(obj.Metadata)
-		objects = append(objects, obj)
-	}
-
-	dims := map[string]string{"BucketName": bucket}
-	m.emitMetric("AllRequests", 1, "Count", dims)
-	m.emitMetric("ListRequests", 1, "Count", dims)
-
-	return &driver.ListResult{
-		Objects:        objects,
-		CommonPrefixes: commonPrefixes,
-		NextPageToken:  page.NextPageToken,
-		IsTruncated:    page.HasMore,
-	}, nil
-}
-
-// listEntry is one item in the combined listing stream: either an object key
-// or a rolled-up common prefix. S3 caps keys and common prefixes jointly by
-// MaxKeys over one lexicographic ordering, so pagination runs against the
-// merged stream rather than over keys alone.
-type listEntry struct {
-	key      string
-	isPrefix bool
-	obj      driver.ObjectInfo
-}
-
-// mergeListEntries builds the single lexicographically-sorted stream of object
-// keys and common prefixes. Keys are unique across the two sets. An object
-// that rolls up into a prefix is excluded from matchedObjects, so the merged
-// ordering is total and stable across paged calls, keeping offset tokens valid.
-func mergeListEntries(objects []driver.ObjectInfo, prefixSet map[string]struct{}) []listEntry {
-	entries := make([]listEntry, 0, len(objects)+len(prefixSet))
-
-	for i := range objects {
-		entries = append(entries, listEntry{key: objects[i].Key, obj: objects[i]})
-	}
-
-	for p := range prefixSet {
-		entries = append(entries, listEntry{key: p, isPrefix: true})
-	}
-
-	sort.Slice(entries, func(i, j int) bool { return entries[i].key < entries[j].key })
-
-	return entries
-}
-
-// matchListKeys applies the prefix, start-after, and delimiter filters to the
-// sorted key set, returning the matched objects and the rolled-up common
-// prefixes. start-after begins the listing strictly after the given key. It is
-// applied unconditionally so the filtered array stays identical across a paged
-// scan: our continuation is an offset into this array, and a real S3
-// continuation always resumes past the start-after key anyway, so re-applying
-// it on a resumed page is a correctness no-op that keeps the offset stable.
-func matchListKeys(
-	bkt *bucketMeta, allKeys []string, opts driver.ListOptions, now time.Time,
-) (matchedObjects []driver.ObjectInfo, commonPrefixSet map[string]struct{}) {
-	commonPrefixSet = make(map[string]struct{})
-
-	for _, k := range allKeys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
-			continue
-		}
-
-		if opts.StartAfter != "" && k <= opts.StartAfter {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				commonPrefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		obj, objOk := bkt.objects.Get(k)
-		if !objOk {
-			continue
-		}
-
-		info := driver.ObjectInfo{
-			Key: obj.Key, Size: obj.Size, ContentType: obj.ContentType,
-			ETag: obj.ETag, LastModified: obj.LastModified, Metadata: obj.Metadata,
-		}
-		applyObjectSystemProps(&info, obj, now)
-		matchedObjects = append(matchedObjects, info)
-	}
-
-	return matchedObjects, commonPrefixSet
 }
 
 func (m *Mock) CopyObject(ctx context.Context, dstBucket, dstKey string, src driver.CopySource) error {
@@ -1950,6 +1847,7 @@ func (m *Mock) deleteObjectVersion(
 		return "", false, objectLockDeniedError()
 	}
 
+	bkt.forget(key, removed)
 	bkt.versions[key] = append(chain[:idx], chain[idx+1:]...)
 	if len(bkt.versions[key]) == 0 {
 		delete(bkt.versions, key)
@@ -2157,85 +2055,6 @@ func (m *Mock) PutObjectLegalHold(_ context.Context, bucket, key, versionID stri
 	}
 
 	return nil
-}
-
-// ListObjectVersions returns the full version history matching opts, newest
-// version first within each key.
-func (m *Mock) ListObjectVersions(_ context.Context, bucket string, opts driver.ListOptions) (*driver.VersionListResult, error) {
-	bkt, ok := m.buckets.Get(bucket)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
-	}
-
-	bkt.versionsMu.Lock()
-	defer bkt.versionsMu.Unlock()
-
-	// Union of keys with history and keys present only as current objects
-	// (written before versioning was enabled → reported as the "null" version).
-	keySet := make(map[string]struct{})
-	for k := range bkt.versions {
-		keySet[k] = struct{}{}
-	}
-
-	for _, k := range bkt.objects.Keys() {
-		keySet[k] = struct{}{}
-	}
-
-	keys := make([]string, 0, len(keySet))
-	for k := range keySet {
-		keys = append(keys, k)
-	}
-
-	sort.Strings(keys)
-
-	result := &driver.VersionListResult{}
-	prefixSet := make(map[string]struct{})
-
-	for _, k := range keys {
-		if opts.Prefix != "" && !strings.HasPrefix(k, opts.Prefix) {
-			continue
-		}
-
-		if opts.Delimiter != "" {
-			rest := k[len(opts.Prefix):]
-			if idx := strings.Index(rest, opts.Delimiter); idx >= 0 {
-				prefixSet[opts.Prefix+rest[:idx+len(opts.Delimiter)]] = struct{}{}
-				continue
-			}
-		}
-
-		chain := bkt.versions[k]
-		if len(chain) == 0 {
-			if obj, has := bkt.objects.Get(k); has {
-				result.Versions = append(result.Versions, driver.ObjectVersion{
-					Key: k, VersionID: nullVersionID, IsLatest: true,
-					Size: obj.Size, ETag: obj.ETag,
-					ContentType: obj.ContentType, LastModified: obj.LastModified,
-					StorageClass: obj.SystemProps.StorageClass,
-				})
-			}
-
-			continue
-		}
-
-		for i := len(chain) - 1; i >= 0; i-- {
-			v := chain[i]
-			result.Versions = append(result.Versions, driver.ObjectVersion{
-				Key: k, VersionID: v.versionID, IsLatest: i == len(chain)-1,
-				DeleteMarker: v.deleteMarker, Size: v.size, ETag: v.etag,
-				ContentType: v.contentType, LastModified: v.lastModified,
-				StorageClass: v.systemProps.StorageClass,
-			})
-		}
-	}
-
-	for p := range prefixSet {
-		result.CommonPrefixes = append(result.CommonPrefixes, p)
-	}
-
-	sort.Strings(result.CommonPrefixes)
-
-	return result, nil
 }
 
 // recomputeCurrentLocked resets key's current object to its newest non-delete

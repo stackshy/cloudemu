@@ -128,9 +128,14 @@ func assembledServer(t *testing.T, d Drivers) *server.Server {
 		t.Fatal("New no longer returns the overlay handler")
 	}
 
-	srv, ok := oh.next.(*server.Server)
+	next := oh.next
+	if ops, isOps := next.(*asyncOps); isOps {
+		next = ops.next
+	}
+
+	srv, ok := next.(*server.Server)
 	if !ok {
-		t.Fatalf("overlay wraps %T, want *server.Server", oh.next)
+		t.Fatalf("overlay wraps %T, want *server.Server", next)
 	}
 
 	return srv

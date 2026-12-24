@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -53,7 +54,37 @@ const (
 	// kindDaemonSet is the DaemonSet Kind, matched on a Pod's ownerReference to
 	// decide a removed node's Pod is deleted (node-pinned) rather than rescheduled.
 	kindDaemonSet = "DaemonSet"
+	// kubeletVersionField and kubeProxyVersionField are status.nodeInfo members.
+	kubeletVersionField   = "kubeletVersion"
+	kubeProxyVersionField = "kubeProxyVersion"
 )
+
+// setBootstrapKubeletLocked makes the seeded nodes report the control plane's
+// version. Nodes of managed pools carry their pool's version instead. Callers
+// hold s.mu.
+func (s *ClusterState) setBootstrapKubeletLocked(gitVersion string) {
+	store := s.reg.getStore("", "v1", "nodes")
+	if store == nil {
+		return
+	}
+
+	for _, node := range store.items {
+		if _, managed := node.GetAnnotations()[nodePoolAnnotation]; managed || !strings.HasPrefix(node.GetName(), bootstrapNodePrefix) {
+			continue
+		}
+
+		if ustr(node, "status", "nodeInfo", kubeletVersionField) == gitVersion {
+			continue
+		}
+
+		for _, field := range []string{kubeletVersionField, kubeProxyVersionField} {
+			_ = unstructured.SetNestedField(node.Object, gitVersion, "status", "nodeInfo", field)
+		}
+
+		s.stampRegistryRVLocked(node)
+		store.watch.publish(EventModified, "", *node.DeepCopy())
+	}
+}
 
 // nodeNameForIndex returns the deterministic name of the i-th synthetic node.
 func nodeNameForIndex(i int) string {
@@ -157,8 +188,8 @@ func nodeResourceMap() map[string]any {
 // nodeInfoMap returns the static nodeInfo block reported by every synthetic node.
 func nodeInfoMap() map[string]any {
 	return map[string]any{
-		"kubeletVersion":          nodeKubeletVersion,
-		"kubeProxyVersion":        nodeKubeletVersion,
+		kubeletVersionField:       nodeKubeletVersion,
+		kubeProxyVersionField:     nodeKubeletVersion,
 		"osImage":                 "Cloudemu Linux",
 		"operatingSystem":         "linux",
 		"architecture":            "amd64",
@@ -186,6 +217,10 @@ type schedNode struct {
 // name so first-fit placement and DaemonSet fan-out are deterministic. Callers
 // hold s.mu.
 func (s *ClusterState) nodesLocked() []schedNode {
+	if s.heldNodes != nil {
+		return s.heldNodes
+	}
+
 	store := s.reg.getStore("", "v1", "nodes")
 	if store == nil {
 		return nil
@@ -198,7 +233,23 @@ func (s *ClusterState) nodesLocked() []schedNode {
 
 	sort.Slice(out, func(i, j int) bool { return out[i].name < out[j].name })
 
+	if s.holdNodes {
+		s.heldNodes = out
+	}
+
 	return out
+}
+
+// holdSchedNodesLocked makes a sweep that changes no Node parse the nodes at
+// most once, and returns the release. Callers hold s.mu.
+func (s *ClusterState) holdSchedNodesLocked() func() {
+	if s.holdNodes {
+		return func() {}
+	}
+
+	s.holdNodes = true
+
+	return func() { s.holdNodes, s.heldNodes = false, nil }
 }
 
 // parseSchedNode extracts the scheduling-relevant fields from a Node object.
@@ -322,7 +373,9 @@ func (s *ClusterState) scheduleNodeLocked(pod *corev1.Pod) bool {
 	// feasibility or taint gating, regardless of the manifest's requests, so
 	// every existing single-node test schedules exactly as before. A cluster
 	// whose nodes come from a managed pool always schedules strictly.
-	if !s.managedNodes && len(nodes) <= 1 {
+	// A cordoned node takes no new Pods, even the only one.
+	cordoned := len(nodes) == 1 && nodes[0].unschedulable
+	if !s.managedNodes && len(nodes) <= 1 && !cordoned {
 		name := nodeName
 		if len(nodes) == 1 {
 			name = nodes[0].name
@@ -358,8 +411,17 @@ func (s *ClusterState) recordScheduledLocked(pod *corev1.Pod, node string) {
 // no node can accept it.
 func (s *ClusterState) recordFailedSchedulingLocked(pod *corev1.Pod) {
 	s.recordEventLocked(objectReferenceForPod(pod), "FailedScheduling",
-		"0/"+fmt.Sprint(len(s.nodesLocked()))+" nodes are available: no node matches the pod's "+
+		"0/"+fmt.Sprint(s.nodeCountLocked())+" nodes are available: no node matches the pod's "+
 			"nodeSelector, tolerations, resource requests, affinity, or topology spread constraints.")
+}
+
+func (s *ClusterState) nodeCountLocked() int {
+	store := s.reg.getStore("", "v1", "nodes")
+	if store == nil {
+		return 0
+	}
+
+	return len(store.items)
 }
 
 // podToleratesTaints reports whether the pod's tolerations cover every
@@ -407,37 +469,46 @@ func tolerationMatchesTaint(tol *corev1.Toleration, taint *corev1.Taint) bool {
 	return tol.Key == taint.Key && tol.Value == taint.Value
 }
 
-// podFitsNodeLocked reports whether the pod's CPU/memory requests fit within the
-// node's allocatable capacity after accounting for the requests of the Pods
-// already scheduled there. Callers hold s.mu.
-func (s *ClusterState) podFitsNodeLocked(pod *corev1.Pod, n *schedNode) bool {
-	reqCPU, reqMem := podRequests(pod)
+// podFits reports whether the pod's CPU/memory requests fit within the node's
+// allocatable capacity on top of what is already scheduled there. A Pod that
+// requests nothing always fits, as in the real scheduler.
+func podFits(cpu, mem resource.Quantity, n *schedNode, used nodeUsage) bool {
+	if cpu.IsZero() && mem.IsZero() {
+		return true
+	}
 
-	usedCPU, usedMem := s.consumedOnNodeLocked(n.name)
-	usedCPU.Add(reqCPU)
-	usedMem.Add(reqMem)
+	taken := used[n.name]
+	cpu.Add(taken.cpu)
+	mem.Add(taken.mem)
 
-	return usedCPU.Cmp(n.allocCPU) <= 0 && usedMem.Cmp(n.allocMem) <= 0
+	return cpu.Cmp(n.allocCPU) <= 0 && mem.Cmp(n.allocMem) <= 0
 }
 
-// consumedOnNodeLocked sums the CPU/memory requests of every non-terminal Pod
-// already scheduled onto node. Callers hold s.mu.
-func (s *ClusterState) consumedOnNodeLocked(node string) (cpu, mem resource.Quantity) {
-	for _, pod := range s.pods {
-		if pod.Spec.NodeName != node {
-			continue
-		}
+// nodeUsage is the CPU/memory requested on each node.
+type nodeUsage map[string]struct{ cpu, mem resource.Quantity }
 
-		if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+// nodeUsageLocked sums the requests of every non-terminal Pod per node. Callers
+// hold s.mu.
+func (s *ClusterState) nodeUsageLocked() nodeUsage {
+	out := nodeUsage{}
+
+	for _, pod := range s.pods {
+		if pod.Spec.NodeName == "" || podTerminal(pod) {
 			continue
 		}
 
 		c, m := podRequests(pod)
-		cpu.Add(c)
-		mem.Add(m)
+		if c.IsZero() && m.IsZero() {
+			continue
+		}
+
+		u := out[pod.Spec.NodeName]
+		u.cpu.Add(c)
+		u.mem.Add(m)
+		out[pod.Spec.NodeName] = u
 	}
 
-	return cpu, mem
+	return out
 }
 
 // podRequests sums a Pod's container CPU and memory requests.
@@ -508,7 +579,12 @@ func nodeOnDelete(s *ClusterState, obj *unstructured.Unstructured) {
 // those that now fit and refreshing Endpoints for the namespaces that changed.
 // Callers hold s.mu.
 func (s *ClusterState) reschedulePendingPodsLocked() {
+	release := s.holdSchedNodesLocked()
+	defer release()
+
 	touched := map[string]bool{}
+
+	var placed []*corev1.Pod
 
 	for _, key := range s.sortedPodKeysLocked() {
 		pod := s.pods[key]
@@ -522,11 +598,18 @@ func (s *ClusterState) reschedulePendingPodsLocked() {
 			touched[pod.Namespace] = true
 			pod.ResourceVersion = s.nextClusterRVLocked()
 			s.wPods.publish(EventModified, pod.Namespace, *pod.DeepCopy())
+
+			placed = append(placed, pod)
 		}
 	}
 
 	for ns := range touched {
 		s.resyncEndpointsForNamespaceLocked(ns)
+	}
+
+	// The owners' status counts the Pods that just became Ready.
+	for _, pod := range placed {
+		s.syncPodOwnerLocked(pod)
 	}
 }
 
@@ -536,11 +619,24 @@ func (s *ClusterState) reschedulePendingPodsLocked() {
 // fitting node (Pending when none fits). Endpoints are refreshed for the
 // namespaces that changed. Callers hold s.mu.
 func (s *ClusterState) evacuateNodeLocked(node string) {
+	s.evacuateNodesLocked(map[string]bool{node: true})
+}
+
+// evacuateNodesLocked is evacuateNodeLocked for a set of nodes, visiting the
+// Pods once. Callers hold s.mu.
+func (s *ClusterState) evacuateNodesLocked(nodes map[string]bool) {
+	if len(nodes) == 0 {
+		return
+	}
+
+	release := s.holdSchedNodesLocked()
+	defer release()
+
 	touched := map[string]bool{}
 
 	for _, key := range s.sortedPodKeysLocked() {
 		pod := s.pods[key]
-		if pod.Spec.NodeName != node || podTerminal(pod) {
+		if !nodes[pod.Spec.NodeName] || podTerminal(pod) {
 			continue
 		}
 

@@ -211,7 +211,7 @@ func TestUndeleteKeepsTombstoneWhenRestoreFails(t *testing.T) {
 
 func TestUndeleteWindowExpiresAfterRetention(t *testing.T) {
 	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
-	cloud := cloudemu.NewGCP()
+	cloud := cloudemu.NewGCP(config.WithClock(clock))
 	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{IAM: cloud.IAM, Clock: clock}))
 
 	t.Cleanup(ts.Close)
@@ -576,7 +576,10 @@ func TestSystemManagedKeyInKeysAPI(t *testing.T) {
 		}
 
 		got := map[string]string{}
-		for _, k := range list.Keys {
+		for i, k := range list.Keys {
+			if i > 0 && list.Keys[i-1].Name >= k.Name {
+				t.Fatal("keys out of order")
+			}
 			got[k.Name] = k.KeyType
 		}
 
@@ -588,12 +591,15 @@ func TestSystemManagedKeyInKeysAPI(t *testing.T) {
 	_, err = keys.List(sa.Name).KeyTypes("NOPE").Do()
 	requireAPIError(t, err, http.StatusBadRequest, "INVALID_ARGUMENT")
 
-	if got, gerr := keys.Get(sysName).Do(); gerr != nil || got.KeyType != "SYSTEM_MANAGED" || got.PrivateKeyData != "" {
+	if got, gerr := keys.Get(sysName).Do(); gerr != nil || got.KeyType != "SYSTEM_MANAGED" || got.PrivateKeyData != "" || got.PublicKeyData != "" {
 		t.Fatalf("get system key = %+v, %v", got, gerr)
 	}
 
 	// Google owns the key: a user can neither delete nor disable it.
 	_, err = keys.Delete(sysName).Do()
+	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
+
+	_, err = keys.Enable(sysName, &iamv1.EnableServiceAccountKeyRequest{}).Do()
 	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
 
 	_, err = keys.Disable(sysName, &iamv1.DisableServiceAccountKeyRequest{}).Do()
@@ -688,17 +694,15 @@ func TestAccountKeysAcrossLifecycle(t *testing.T) {
 // hookedIAM runs a hook around the driver calls that create an account.
 type hookedIAM struct {
 	*gcpiam.Mock
-	onCreate     func()
-	createErr    error
-	onListed     func() // runs once, after the keys were read
-	onDeleteUser func() error
-	onDeleteKey  func() error
+	onCreate  func()
+	createErr error
+	onListed  func() // runs once, after the keys were read
+	getErr    error  // returned once by GetUser
+	onGot     func() // runs once, after the account was read
 }
 
 func newHookedIAM() *hookedIAM {
-	ok := func() error { return nil }
-
-	return &hookedIAM{Mock: gcpiam.New(config.NewOptions()), onCreate: func() {}, onDeleteUser: ok, onDeleteKey: ok}
+	return &hookedIAM{Mock: gcpiam.New(config.NewOptions()), onCreate: func() {}}
 }
 
 func (h *hookedIAM) ListAccessKeys(ctx context.Context, user string) ([]iamdriver.AccessKeyInfo, error) {
@@ -712,12 +716,20 @@ func (h *hookedIAM) ListAccessKeys(ctx context.Context, user string) ([]iamdrive
 	return keys, err
 }
 
-func (h *hookedIAM) DeleteUser(ctx context.Context, name string) error {
-	if err := h.onDeleteUser(); err != nil {
-		return err
+func (h *hookedIAM) GetUser(ctx context.Context, name string) (*iamdriver.UserInfo, error) {
+	if err := h.getErr; err != nil {
+		h.getErr = nil
+		return nil, err
 	}
 
-	return h.Mock.DeleteUser(ctx, name)
+	user, err := h.Mock.GetUser(ctx, name)
+
+	if hook := h.onGot; hook != nil {
+		h.onGot = nil
+		hook()
+	}
+
+	return user, err
 }
 
 func (h *hookedIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*iamdriver.UserInfo, error) {
@@ -730,92 +742,125 @@ func (h *hookedIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*
 	return h.Mock.CreateUser(ctx, cfg)
 }
 
-func (h *hookedIAM) DeleteAccessKey(ctx context.Context, user, id string) error {
-	if err := h.onDeleteKey(); err != nil {
-		return err
-	}
-
-	return h.Mock.DeleteAccessKey(ctx, user, id)
-}
-
-// No old key verifies while an account is being re-created, a failed cleanup
-// leaves no account behind, and creating an account that exists does not lock it.
+// A conflicting create leaves the live key usable. Delete moves it to the
+// driver's tombstone before a new account can use the same email.
 func TestRecreateNeverExposesOldKeys(t *testing.T) {
+	drv, h, email, call := recreateEnv(t)
 	ctx := context.Background()
-	drv := newHookedIAM()
-	h := iam.New(drv)
-	accounts := "/v1/projects/" + testProject + "/serviceAccounts"
-	email := "re-create@" + testProject + ".iam.gserviceaccount.com"
-
-	call := func(method, path, body string) int {
-		rec := httptest.NewRecorder()
-		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
-
-		return rec.Code
-	}
-	create := func() int { return call(http.MethodPost, accounts, `{"accountId":"re-create"}`) }
-
-	if code := create(); code != http.StatusOK {
-		t.Fatalf("create = %d", code)
-	}
-
-	if code := call(http.MethodPost, accounts+"/"+email+"/keys", "{}"); code != http.StatusOK {
-		t.Fatalf("create key = %d", code)
-	}
-
 	drv.onCreate = func() {
 		if _, err := h.VerificationKeys(ctx, email, ""); err != nil {
-			t.Errorf("a create that conflicts locked the live account: %v", err)
+			t.Errorf("live account locked: %v", err)
 		}
 	}
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
+		t.Fatalf("duplicate create = %d", code)
+	}
+	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
+		t.Fatalf("delete = %d", code)
+	}
+	drv.onCreate = func() {
+		if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
+			t.Errorf("deleted account lookup = %v", err)
+		}
+	}
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("recreate = %d", code)
+	}
+	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
+		t.Fatalf("new account lookup = %v", err)
+	}
+}
 
-	if code := create(); code != http.StatusConflict {
-		t.Fatalf("create of a live account = %d, want 409", code)
+// A failed account lookup during create still revokes the deleted account's
+// tokens: only a live account may keep them.
+func TestRecreateRevokesTokensWhenLookupFails(t *testing.T) {
+	drv, _, email, call, tokens := recreateTokenEnv(t)
+
+	old, _, err := tokens.Issue(email, time.Hour)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	drv.onCreate = func() {}
-
-	if code := call(http.MethodDelete, accounts+"/"+email, ""); code != http.StatusOK {
+	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
 		t.Fatalf("delete = %d", code)
 	}
 
-	checked := false
-	drv.onDeleteKey = func() error {
-		checked = true
+	drv.getErr = cerrors.New(cerrors.Throttled, "try again")
 
-		if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
-			t.Errorf("old keys verify during the re-create: %d keys, %v", len(keys), err)
-		}
-
-		return cerrors.New(cerrors.Unavailable, "driver down")
+	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
+		t.Fatalf("recreate = %d", code)
 	}
 
-	if code := create(); code == http.StatusOK || !checked {
-		t.Fatalf("create with a failing cleanup = %d (cleanup ran: %v), want an error", code, checked)
-	}
-
-	if _, err := drv.GetUser(ctx, email); err == nil {
-		t.Fatal("a failed cleanup left the account")
-	}
-
-	drv.onDeleteKey = func() error { return nil }
-
-	if code := create(); code != http.StatusOK {
-		t.Fatalf("create after the failure = %d", code)
-	}
-
-	// Usable again, and without the old key.
-	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
-		t.Fatalf("new account = %v, want no keys", err)
+	if _, ok := tokens.Lookup(old); ok {
+		t.Error("the deleted account's token works for the new account")
 	}
 }
 
+// A delete and re-create that overlaps generateAccessToken does not leave the
+// new account with a token that was issued to the old one.
+func TestTokenIssuedDuringRecreateIsRevoked(t *testing.T) {
+	drv, h, email, _, tokens := recreateTokenEnv(t)
+	base := "/v1/projects/" + testProject + "/serviceAccounts"
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+		return rec
+	}
+
+	replaced := make(chan struct{})
+
+	drv.onGot = func() {
+		go func() {
+			defer close(replaced)
+
+			send(http.MethodDelete, base+"/"+email, "")
+			send(http.MethodPost, base, recreateBody)
+		}()
+
+		select {
+		case <-replaced:
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+
+	rec := send(http.MethodPost, base+"/"+email+":generateAccessToken",
+		`{"scope":["https://www.googleapis.com/auth/cloud-platform"]}`)
+	<-replaced
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("generateAccessToken = %d %s", rec.Code, rec.Body)
+	}
+
+	var out struct {
+		AccessToken string `json:"accessToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil || out.AccessToken == "" {
+		t.Fatalf("token response %s: %v", rec.Body, err)
+	}
+
+	if _, ok := tokens.Lookup(out.AccessToken); ok {
+		t.Error("the old account's token works for the new account")
+	}
+}
+
+// recreateTokenEnv is recreateEnv with a token store.
+func recreateTokenEnv(t *testing.T) (drv *hookedIAM, h *iam.Handler, email string,
+	call func(method, path, body string) int, tokens *oauth.Store) {
+	t.Helper()
+
+	tokens = oauth.NewStore(nil)
+	drv, h, email, call = recreateEnv(t, iam.WithTokenStore(tokens))
+
+	return drv, h, email, call, tokens
+}
+
 // recreateEnv is a handler over a hooked driver holding one account with a key.
-func recreateEnv(t *testing.T) (drv *hookedIAM, h *iam.Handler, email string, call func(method, path, body string) int) {
+func recreateEnv(t *testing.T, opts ...iam.Option) (drv *hookedIAM, h *iam.Handler, email string, call func(method, path, body string) int) {
 	t.Helper()
 
 	drv = newHookedIAM()
-	h = iam.New(drv)
+	h = iam.New(drv, opts...)
 	email = "re-create@" + testProject + ".iam.gserviceaccount.com"
 	call = func(method, path, body string) int {
 		rec := httptest.NewRecorder()
@@ -922,52 +967,6 @@ func TestSlowPatchBodyDoesNotBlockDelete(t *testing.T) {
 	}
 }
 
-// Neither the cleanup nor its rollback works: the account that is left stays
-// closed until it is deleted and created again.
-func TestRecreateFailedRollbackStaysClosed(t *testing.T) {
-	ctx := context.Background()
-	drv, h, email, call := recreateEnv(t)
-
-	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
-		t.Fatalf("delete = %d", code)
-	}
-
-	down := func() error { return cerrors.New(cerrors.Unavailable, "driver down") }
-	drv.onDeleteKey, drv.onDeleteUser = down, down
-
-	if code := call(http.MethodPost, "", recreateBody); code == http.StatusOK {
-		t.Fatal("create with a failing cleanup succeeded")
-	}
-
-	if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
-		t.Fatalf("old keys verify after a failed rollback: %d keys, %v", len(keys), err)
-	}
-
-	// Trying again conflicts with the account that was left, and must not open it.
-	if code := call(http.MethodPost, "", recreateBody); code != http.StatusConflict {
-		t.Fatalf("create again = %d, want 409", code)
-	}
-
-	if keys, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrAccountNotFound) {
-		t.Fatalf("old keys verify after a second create: %d keys, %v", len(keys), err)
-	}
-
-	up := func() error { return nil }
-	drv.onDeleteKey, drv.onDeleteUser = up, up
-
-	if code := call(http.MethodDelete, "/"+email, ""); code != http.StatusOK {
-		t.Fatalf("delete = %d", code)
-	}
-
-	if code := call(http.MethodPost, "", recreateBody); code != http.StatusOK {
-		t.Fatalf("create = %d", code)
-	}
-
-	if _, err := h.VerificationKeys(ctx, email, ""); !errors.Is(err, oauth.ErrKeyNotFound) {
-		t.Fatalf("account created again = %v, want it open with no keys", err)
-	}
-}
-
 // A create that failed leaves nothing locked: the deleted account can still be
 // undeleted and used with its keys.
 func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
@@ -994,8 +993,7 @@ func TestFailedCreateDoesNotLockUndelete(t *testing.T) {
 	}
 }
 
-// A delete cannot slip between a create's existence check and the create itself,
-// which would re-create the account without closing it first.
+// Delete waits until create has finished checking for email-scoped tokens.
 func TestDeleteWaitsForCreate(t *testing.T) {
 	drv, _, email, call := recreateEnv(t)
 	deleted := make(chan int, 1)
@@ -1059,11 +1057,148 @@ func TestPublicKeyEndpoints(t *testing.T) {
 
 	for _, path := range []string{
 		"/service_accounts/v1/metadata/x509/nope@demo-project.iam.gserviceaccount.com",
-		"/service_accounts/v1/metadata/x509/",
 	} {
 		var e struct{ Error struct{ Status string } }
 		if code := env.getJSON(path, &e); code != http.StatusNotFound || e.Error.Status != "NOT_FOUND" {
 			t.Errorf("GET %s = %d %+v, want 404 NOT_FOUND", path, code, e)
 		}
+	}
+}
+
+func TestSignBlobByUniqueID(t *testing.T) {
+	env := newSignEnv(t)
+	sa := newSA(t, env.iam, "unique-signer")
+	got, err := env.creds.Projects.ServiceAccounts.SignBlob("projects/-/serviceAccounts/"+sa.UniqueId, &iamcredentials.SignBlobRequest{Payload: "aGk="}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sig, err := base64.StdEncoding.DecodeString(got.SignedBlob)
+	if err != nil {
+		t.Fatal(err)
+	}
+	verifyRS256(t, env.x509Keys(sa.Email)[got.KeyId], []byte("hi"), sig)
+}
+
+func TestSignAtUserKeyQuota(t *testing.T) {
+	env := newSignEnv(t)
+	sa := newSA(t, env.iam, "quota-signer")
+	keys := env.iam.Projects.ServiceAccounts.Keys
+	for range 10 {
+		if _, err := keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	signed, err := env.creds.Projects.ServiceAccounts.SignBlob(wildcardName(sa), &iamcredentials.SignBlobRequest{Payload: "aGk="}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := keys.List(sa.Name).KeyTypes("SYSTEM_MANAGED").Do()
+	if err != nil || len(list.Keys) != 1 || list.Keys[0].Name != sa.Name+"/keys/"+signed.KeyId {
+		t.Fatalf("system keys = %v, %v", list, err)
+	}
+	_, err = keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do()
+	requireAPIError(t, err, http.StatusBadRequest, "FAILED_PRECONDITION")
+}
+
+func TestGetPublicKeyData(t *testing.T) {
+	env := newSignEnv(t)
+	sa := newSA(t, env.iam, "public-data")
+	keys := env.iam.Projects.ServiceAccounts.Keys
+	user, err := keys.Create(sa.Name, &iamv1.CreateServiceAccountKeyRequest{}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, want := range env.x509Keys(sa.Email) {
+		name := sa.Name + "/keys/" + id
+		for _, format := range []string{"TYPE_NONE", "TYPE_X509_PEM_FILE", "TYPE_RAW_PUBLIC_KEY"} {
+			k, err := keys.Get(name).PublicKeyType(format).Do()
+			if err != nil || k.PrivateKeyData != "" {
+				t.Fatalf("get %s: %v", format, err)
+			}
+			if format == "TYPE_NONE" {
+				if k.PublicKeyData != "" {
+					t.Error("unexpected public key")
+				}
+				continue
+			}
+			data, err := base64.StdEncoding.DecodeString(k.PublicKeyData)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pub any
+			if format == "TYPE_X509_PEM_FILE" {
+				block, _ := pem.Decode(data)
+				if block == nil {
+					t.Fatal("missing certificate")
+				}
+				cert, err := x509.ParseCertificate(block.Bytes)
+				if err != nil {
+					t.Fatal(err)
+				}
+				pub = cert.PublicKey
+			} else {
+				pub, err = x509.ParsePKIXPublicKey(data)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !want.Equal(pub) {
+				t.Fatalf("wrong public key for %s", id)
+			}
+		}
+	}
+	_, err = keys.Get(user.Name).PublicKeyType("BAD").Do()
+	requireAPIError(t, err, 400, "INVALID_ARGUMENT")
+}
+
+func TestDuplicateKeyTypes(t *testing.T) {
+	env := newSignEnv(t)
+	sa := newSA(t, env.iam, "duplicate-filter")
+	_, err := env.iam.Projects.ServiceAccounts.Keys.List(sa.Name).KeyTypes("USER_MANAGED", "SYSTEM_MANAGED", "USER_MANAGED").Do()
+	requireAPIError(t, err, 400, "INVALID_ARGUMENT")
+}
+
+// A restored driver may already carry disabled state when the handler starts.
+func TestDriverDisabledSigningKey(t *testing.T) {
+	drv, _, email, call := recreateEnv(t)
+	path := "/" + email + ":signBlob"
+	const body = `{"payload":"aGk="}`
+	if code := call(http.MethodPost, path, body); code != http.StatusOK {
+		t.Fatalf("sign = %d", code)
+	}
+
+	ctx := context.Background()
+	keys, err := drv.ListAccessKeys(ctx, email)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	for _, key := range keys {
+		block, _ := pem.Decode([]byte(key.SecretAccessKey))
+		if block == nil || block.Headers["Key-Algorithm"] != "KEY_ALG_RSA_2048" {
+			t.Fatal("missing stored key algorithm")
+		}
+		if block.Headers["Key-Type"] == "SYSTEM_MANAGED" {
+			id = key.AccessKeyID
+		}
+	}
+	if id == "" {
+		t.Fatal("missing system key")
+	}
+	if err = drv.SetAccessKeyDisabled(ctx, email, id, true); err != nil {
+		t.Fatal(err)
+	}
+
+	h := iam.New(drv)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/projects/-/serviceAccounts"+path, strings.NewReader(body)))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "FAILED_PRECONDITION") {
+		t.Fatalf("disabled signature = %d %s", rec.Code, rec.Body)
+	}
+
+	rec = httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/service_accounts/v1/jwk/"+email, nil))
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), id) {
+		t.Fatalf("disabled key publication = %d %s", rec.Code, rec.Body)
 	}
 }

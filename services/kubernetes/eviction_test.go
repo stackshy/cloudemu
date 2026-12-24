@@ -89,8 +89,8 @@ func TestEviction_Allowed(t *testing.T) {
 	createWebPod(t, base, "web-2")
 
 	resp := do(t, http.MethodPost, base+"/api/v1/namespaces/default/pods/web-1/eviction", nil)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("evict status: got %d, want 200", resp.StatusCode)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("evict status: got %d, want 201", resp.StatusCode)
 	}
 
 	resp.Body.Close()

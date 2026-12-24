@@ -231,12 +231,8 @@ func decodeNumberSet(v any) any {
 		}
 	}
 
-	// Dedup by numeric value (union with an empty set) so equal forms such as
-	// "1" and "1.0" collapse to one element, matching DynamoDB set semantics,
-	// while values that differ beyond float64 precision are preserved distinct.
-	deduped, _ := expr.UnionSets(nil, out)
-
-	return deduped
+	// Duplicates are kept so the provider can reject them as DynamoDB does.
+	return out
 }
 
 func decodeBinarySet(v any) any {

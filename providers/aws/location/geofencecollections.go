@@ -11,6 +11,8 @@ func geofenceCollectionMeta(c *driver.GeofenceCollectionInfo) *driver.Meta { ret
 func cloneGeofenceCollection(c *driver.GeofenceCollectionInfo) driver.GeofenceCollectionInfo {
 	out := *c
 	out.Meta = cloneMeta(&c.Meta)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
+	out.PricingPlanDataSource = ""
 
 	return out
 }
@@ -20,8 +22,12 @@ func cloneGeofenceCollection(c *driver.GeofenceCollectionInfo) driver.GeofenceCo
 func (m *Mock) CreateGeofenceCollection(
 	_ context.Context, in *driver.CreateGeofenceCollectionInput,
 ) (*driver.GeofenceCollectionInfo, error) {
-	if in.CollectionName == "" {
-		return nil, validation("CollectionName is required")
+	if err := validateName("CollectionName", in.CollectionName); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(in.PricingPlan); err != nil {
+		return nil, err
 	}
 
 	if m.collections.Has(in.CollectionName) {
@@ -29,10 +35,8 @@ func (m *Mock) CreateGeofenceCollection(
 	}
 
 	info := driver.GeofenceCollectionInfo{
-		Meta:                  m.newMeta(kindGeofenceCollection, in.CollectionName, in.Description, in.Tags),
-		KmsKeyID:              in.KmsKeyID,
-		PricingPlan:           in.PricingPlan,
-		PricingPlanDataSource: in.PricingPlanDataSource,
+		Meta:     m.newMeta(kindGeofenceCollection, in.CollectionName, in.Description, in.Tags),
+		KmsKeyID: in.KmsKeyID,
 	}
 
 	m.collections.Set(in.CollectionName, info)
@@ -47,23 +51,19 @@ func (m *Mock) DescribeGeofenceCollection(_ context.Context, name string) (*driv
 	return describeEntity(m.collections, "GeofenceCollection", name, cloneGeofenceCollection)
 }
 
-// UpdateGeofenceCollection applies description/pricing changes and bumps
+// UpdateGeofenceCollection applies description changes and bumps
 // UpdateTime.
 func (m *Mock) UpdateGeofenceCollection(
 	_ context.Context, in *driver.UpdateGeofenceCollectionInput,
 ) (*driver.GeofenceCollectionInfo, error) {
+	if err := validatePricingPlan(deref(in.PricingPlan)); err != nil {
+		return nil, err
+	}
+
 	return applyUpdate(m, m.collections, "GeofenceCollection", in.CollectionName, geofenceCollectionMeta,
 		func(info *driver.GeofenceCollectionInfo) {
 			if in.Description != nil {
 				info.Description = *in.Description
-			}
-
-			if in.PricingPlan != nil {
-				info.PricingPlan = *in.PricingPlan
-			}
-
-			if in.PricingPlanDataSource != nil {
-				info.PricingPlanDataSource = *in.PricingPlanDataSource
 			}
 		}, cloneGeofenceCollection)
 }

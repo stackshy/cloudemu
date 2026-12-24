@@ -31,7 +31,7 @@ type execTemplate struct {
 // taskTemplate is the per-task container spec plus its execution settings.
 type taskTemplate struct {
 	Containers           []container `json:"containers,omitempty"`
-	MaxRetries           int         `json:"maxRetries,omitempty"`
+	MaxRetries           *int        `json:"maxRetries,omitempty"`
 	Timeout              string      `json:"timeout,omitempty"`
 	ServiceAccount       string      `json:"serviceAccount,omitempty"`
 	ExecutionEnvironment string      `json:"executionEnvironment,omitempty"`
@@ -62,8 +62,18 @@ type containerPort struct {
 }
 
 type envVar struct {
-	Name  string `json:"name"`
-	Value string `json:"value,omitempty"`
+	Name        string          `json:"name"`
+	Value       string          `json:"value,omitempty"`
+	ValueSource *envValueSource `json:"valueSource,omitempty"`
+}
+
+type envValueSource struct {
+	SecretKeyRef *secretKeySelector `json:"secretKeyRef,omitempty"`
+}
+
+type secretKeySelector struct {
+	Secret  string `json:"secret,omitempty"`
+	Version string `json:"version,omitempty"`
 }
 
 type vpcAccess struct {

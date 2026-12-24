@@ -13,6 +13,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
 )
 
@@ -223,19 +224,19 @@ func (h *Handler) searchAllResources(w http.ResponseWriter, r *http.Request, sco
 	pageSize := intParam(r, body, "pageSize")
 	assetTypes := searchAssetTypes(r, body)
 
-	parsed := parseFilter(filter)
-	if parsed.ForceEmpty {
-		writeJSON(w, http.StatusOK, map[string]any{"results": []any{}})
+	match, err := h.searchMatcher(r.Context(), filter, scope, assetTypes)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
 		return
 	}
 
-	results, err := h.engine.List(r.Context(), parsed.Query)
+	results, err := h.engine.List(r.Context(), resourcediscovery.Query{})
 	if err != nil {
 		writeCErr(w, err)
 		return
 	}
 
-	out := h.formatSearchResults(results, scope, assetTypes)
+	out := filterResults(h.formatSearchResults(results, scope, assetTypes), match)
 
 	// Offset-based pagination: pageToken carries the next start index.
 	start := decodePageToken(strParam(r, body, "pageToken"))
@@ -1002,6 +1003,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 // substring matching against the SDK's error.Error() string can still
 // recognize it. The googleapi error helper surfaces message, not status.
 func writeError(w http.ResponseWriter, status int, code, msg string) {
+	gcprest.NoteError(w, code, code+": "+msg)
 	combined := code + ": " + msg
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{

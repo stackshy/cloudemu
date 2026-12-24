@@ -13,6 +13,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Mock maps a resource id to its unmodeled properties.
@@ -89,4 +90,23 @@ func clone(props map[string]any) map[string]any {
 	}
 
 	return out
+}
+
+// MoveTree re-keys the entry of a resource that moved to another resource
+// group, and every entry nested under it, into the new group. Only the group
+// root of each key changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for _, key := range m.store.Keys() {
+		moved, ok := mv.Apply(key)
+		if !ok || moved == key {
+			continue
+		}
+
+		props, _ := m.store.Get(key)
+		m.store.Delete(key)
+		m.store.Set(moved, props)
+	}
 }

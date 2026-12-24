@@ -44,3 +44,7 @@ func associatedEndpointGroupFound(arn string) error {
 func invalidArgument(format string, args ...any) error {
 	return tagged(driver.ExInvalidArgument, errors.InvalidArgument, format, args...)
 }
+
+func invalidPortRange(format string, args ...any) error {
+	return tagged(driver.ExInvalidPortRange, errors.InvalidArgument, format, args...)
+}

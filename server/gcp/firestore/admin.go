@@ -37,10 +37,13 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // Admin API path segments.
 const (
+	keyType             = "@type"
+	defaultDatabaseID   = "(default)"
 	segCollectionGroups = "collectionGroups"
 	segIndexes          = "indexes"
 	segFields           = "fields"
@@ -93,16 +96,66 @@ type AdminHandler struct {
 	ops       *memstore.Store[operationRec]
 
 	opSeq atomic.Uint64
+
+	data    *Handler             // document plane, for database lifecycle and export/import
+	objects storagedriver.Bucket // destination of exports, source of imports
+}
+
+// AdminOption configures an AdminHandler.
+type AdminOption func(*AdminHandler)
+
+// WithData connects the admin API to the document data plane, so databases it
+// creates are served and can be exported and imported.
+func WithData(data *Handler) AdminOption { return func(h *AdminHandler) { h.data = data } }
+
+// WithObjectStore sets the Cloud Storage backend that export and import use.
+func WithObjectStore(objects storagedriver.Bucket) AdminOption {
+	return func(h *AdminHandler) { h.objects = objects }
 }
 
 // NewAdmin returns a Firestore Admin API handler with empty stores.
-func NewAdmin() *AdminHandler {
-	return &AdminHandler{
+func NewAdmin(opts ...AdminOption) *AdminHandler {
+	h := &AdminHandler{
 		databases: memstore.New[dbRecord](),
 		indexes:   memstore.New[indexRecord](),
 		fields:    memstore.New[fieldRecord](),
 		ops:       memstore.New[operationRec](),
 	}
+
+	for _, o := range opts {
+		o(h)
+	}
+
+	if h.data != nil {
+		if holder, ok := h.data.db.(adminStateHolder); ok {
+			holder.RegisterAdminState(h)
+		}
+	}
+
+	return h
+}
+
+// registry returns the data plane's database registry, when it keeps one.
+func (h *AdminHandler) registry() (databaseRegistry, bool) {
+	if h.data == nil {
+		return nil, false
+	}
+
+	reg, ok := h.data.db.(databaseRegistry)
+
+	return reg, ok
+}
+
+// databaseExists reports whether index and field operations may target a
+// database: the (default) one, or any created through this API or restored.
+func (h *AdminHandler) databaseExists(project, database string) bool {
+	if database == defaultDatabaseID || h.databases.Has(dbKey(project, database)) {
+		return true
+	}
+
+	reg, ok := h.registry()
+
+	return ok && reg.DatabaseExists(project, database)
 }
 
 // adminPath is a parsed Firestore Admin URL.
@@ -204,6 +257,10 @@ func parseCollectionGroupPath(parts []string, p *adminPath) bool {
 // Matches claims exactly the Firestore Admin shapes and defers everything else
 // (including the data-plane's .../documents paths) to the document handler.
 func (*AdminHandler) Matches(r *http.Request) bool {
+	if _, _, ok := parseTransferPath(r.URL.Path); ok {
+		return true
+	}
+
 	// A colon custom-method suffix (e.g. databases/{db}:exportDocuments,
 	// documents:commit) is never an admin CRUD path handled here.
 	if strings.Contains(lastSegment(r.URL.Path), ":") {
@@ -226,6 +283,11 @@ func lastSegment(urlPath string) string {
 
 // ServeHTTP dispatches an admin request by parsed shape and method.
 func (h *AdminHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if target, verb, ok := parseTransferPath(r.URL.Path); ok {
+		h.serveTransfer(w, r, &target, verb)
+		return
+	}
+
 	p, ok := parseAdminPath(r.URL.Path)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unknown firestore admin path")
@@ -310,6 +372,10 @@ func (h *AdminHandler) createDatabase(w http.ResponseWriter, r *http.Request, p 
 	if !h.databases.SetIfAbsent(dbKey(p.project, databaseID), rec) {
 		gcprest.WriteCErr(w, cerrors.Newf(cerrors.AlreadyExists, "database %q already exists", databaseID))
 		return
+	}
+
+	if reg, ok := h.registry(); ok {
+		reg.RegisterDatabase(p.project, databaseID)
 	}
 
 	h.writeDoneOperation(w, p.project, databaseID, databaseAnyResponse(&rec))
@@ -410,8 +476,32 @@ func (h *AdminHandler) deleteDatabase(w http.ResponseWriter, r *http.Request, p 
 	}
 
 	h.databases.Delete(key)
+	h.dropDatabaseRecords(key)
+
+	if reg, ok := h.registry(); ok {
+		reg.DropDatabase(p.project, p.database)
+	}
+
 	// DeleteDatabase's LRO response is the deleted Database.
 	h.writeDoneOperation(w, p.project, p.database, databaseAnyResponse(&rec))
+}
+
+// dropDatabaseRecords removes the index and field records of a deleted
+// database, so a database recreated under the same id starts without them.
+func (h *AdminHandler) dropDatabaseRecords(database string) {
+	prefix := database + "/" + segCollectionGroups + "/"
+
+	for _, key := range h.indexes.Keys() {
+		if strings.HasPrefix(key, prefix) {
+			h.indexes.Delete(key)
+		}
+	}
+
+	for _, key := range h.fields.Keys() {
+		if strings.HasPrefix(key, prefix) {
+			h.fields.Delete(key)
+		}
+	}
 }
 
 // serveOperation handles GET (poll) and DELETE on an admin operation name.

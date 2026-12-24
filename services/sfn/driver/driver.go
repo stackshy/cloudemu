@@ -133,6 +133,9 @@ type Execution struct {
 	// FailedStatePartial is the JSON array of branch/iteration outputs that had
 	// completed when a Parallel/Map state failed; a redrive re-runs only the rest.
 	FailedStatePartial string
+	// Definition is the state machine definition the execution started with,
+	// which a redrive runs again. Empty in snapshots from before it was kept.
+	Definition string
 	// History is the full per-state event list the interpreter produced, stored
 	// on the execution so it round-trips through snapshot/persist for free.
 	History []HistoryEvent

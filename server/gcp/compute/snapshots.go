@@ -136,7 +136,7 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, rp gcpre
 	})
 }
 
-//nolint:gocritic // rp is a request-scoped value
+//nolint:gocritic,dupl // rp is a request-scoped value
 func (h *Handler) deleteSnapshot(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	snap, err := findSnapshotByName(r.Context(), h.compute, rp.ResourceName)
 	if err != nil {

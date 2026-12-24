@@ -63,6 +63,11 @@ type CacheInfo struct {
 	NumCacheNodes   int
 	SubnetGroupName string
 
+	// CacheNodeIDs are a Memcached cluster's node ids once a resize has made
+	// them other than "0001".."NNNN"; nil means that default numbering.
+	// AWS-only.
+	CacheNodeIDs []string
+
 	// ReplicationGroupID is set on a cache cluster that is a member node of an
 	// AWS ElastiCache replication group ("<groupId>-001", "<groupId>-002", …);
 	// empty for a standalone cluster. Real ElastiCache exposes each member as a
@@ -120,6 +125,18 @@ type CacheInfo struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// FailedOver is set on a GCP Memorystore STANDARD_HA instance whose primary
+	// currently runs in the alternative zone after a failover. GCP-only.
+	FailedOver bool
+
+	// MaintenancePolicy is the GCP Memorystore maintenance window, nil when
+	// none is set. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis is the GCP Memorystore sizing and replica settings, nil for other
+	// clouds. GCP-only.
+	Redis *RedisSpec
 }
 
 // CacheConfig describes a cache instance to create.
@@ -208,6 +225,19 @@ type CacheConfig struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// AuthEnabled turns GCP Memorystore AUTH on or off; nil leaves it unchanged.
+	// GCP-only.
+	AuthEnabled *bool
+
+	// MaintenancePolicy sets the GCP Memorystore maintenance policy; nil leaves
+	// it unchanged and an empty value removes it. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis sets the GCP Memorystore sizing and replica settings. On update it
+	// is the whole desired value; nil leaves the stored value unchanged.
+	// GCP-only.
+	Redis *RedisSpec
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache
@@ -222,6 +252,10 @@ type ModifyCacheConfig struct {
 	// NumCacheNodes rescales a Memcached cluster; zero leaves the node count
 	// unchanged. The backend re-validates it against the cluster's engine.
 	NumCacheNodes int
+
+	// CacheNodeIDsToRemove names the nodes a Memcached scale-down removes
+	// (CacheNodeIdsToRemove); empty removes the highest-numbered ones.
+	CacheNodeIDsToRemove []string
 
 	// AutoMinorVersionUpgrade updates the automatic-minor-upgrade flag; nil
 	// leaves the stored value unchanged.

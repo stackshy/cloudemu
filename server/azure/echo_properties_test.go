@@ -984,3 +984,34 @@ func ensureNIC(t *testing.T, c *http.Client, vmURL string) string {
 
 	return id
 }
+
+// TestAccountKeyDenylistIsScopedToAzureFile pins that accountKey is write-only
+// only inside a Container Apps environment storage's azureFile block: an
+// unmodeled accountKey on any other resource round-trips like other properties.
+func TestAccountKeyDenylistIsScopedToAzureFile(t *testing.T) {
+	ts, c := echoTestServer(t)
+	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-07-01"
+
+	putVM(t, c, url, map[string]any{
+		"location": "eastus",
+		"properties": map[string]any{
+			"hardwareProfile": map[string]any{"vmSize": "Standard_D2s_v5"},
+			"accountKey":      "plain-key",
+			"azureFile":       map[string]any{"accountKey": "write-only-key", "shareName": "s"},
+		},
+	})
+
+	gp := props(t, getJSON(t, c, url))
+	if gp["accountKey"] != "plain-key" {
+		t.Errorf("accountKey outside azureFile was dropped: %v", gp["accountKey"])
+	}
+
+	file, _ := gp["azureFile"].(map[string]any)
+	if _, leaked := file["accountKey"]; leaked {
+		t.Errorf("azureFile.accountKey was echoed: %v", file)
+	}
+
+	if file["shareName"] != "s" {
+		t.Errorf("azureFile.shareName = %v, want s", file["shareName"])
+	}
+}

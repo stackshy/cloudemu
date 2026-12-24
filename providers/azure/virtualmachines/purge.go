@@ -100,25 +100,48 @@ func (m *Mock) PurgeComputeResourceGroup(ctx context.Context, subscription, reso
 	purgeTagged(m.images, subscription, resourceGroup, func(i *driver.ImageInfo) map[string]string { return i.Tags })
 	purgeTagged(m.keyPairs, subscription, resourceGroup, func(k *driver.KeyPairInfo) map[string]string { return k.Tags })
 
-	for key, set := range m.availabilitySets.All() {
-		if inGroup(set.Subscription, set.ResourceGroup, subscription, resourceGroup) {
-			m.availabilitySets.Delete(key)
-		}
-	}
-
-	for key, ppg := range m.proximityPlacementGroups.All() {
-		if inGroup(ppg.Subscription, ppg.ResourceGroup, subscription, resourceGroup) {
-			m.proximityPlacementGroups.Delete(key)
-		}
-	}
-
-	for key, des := range m.diskEncryptionSets.All() {
-		if inGroup(des.Subscription, des.ResourceGroup, subscription, resourceGroup) {
-			m.diskEncryptionSets.Delete(key)
-		}
-	}
+	m.purgeScopedStores(subscription, resourceGroup)
 
 	return errors.Join(errs...)
+}
+
+// purgeScopedStores drops the resource-group-scoped Azure resources
+// (availability sets, placement groups, encryption sets, host groups, capacity
+// reservations and galleries, with their children) of resourceGroup.
+func (m *Mock) purgeScopedStores(subscription, resourceGroup string) {
+	m.treeMu.Lock()
+	defer m.treeMu.Unlock()
+
+	purgeScoped(m.availabilitySets, subscription, resourceGroup,
+		func(v *driver.AzureAvailabilitySet) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.proximityPlacementGroups, subscription, resourceGroup,
+		func(v *driver.AzureProximityPlacementGroup) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.diskEncryptionSets, subscription, resourceGroup,
+		func(v *driver.AzureDiskEncryptionSet) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.dedicatedHosts, subscription, resourceGroup,
+		func(v *driver.AzureDedicatedHost) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.hostGroups, subscription, resourceGroup,
+		func(v *driver.AzureDedicatedHostGroup) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.capacityReservations, subscription, resourceGroup,
+		func(v *driver.AzureCapacityReservation) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.reservationGroups, subscription, resourceGroup,
+		func(v *driver.AzureCapacityReservationGroup) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.galleryImageVersions, subscription, resourceGroup,
+		func(v *driver.AzureGalleryImageVersion) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.galleryImages, subscription, resourceGroup,
+		func(v *driver.AzureGalleryImage) (string, string) { return v.Subscription, v.ResourceGroup })
+	purgeScoped(m.galleries, subscription, resourceGroup,
+		func(v *driver.AzureGallery) (string, string) { return v.Subscription, v.ResourceGroup })
+}
+
+// purgeScoped deletes every record in store that owner places in
+// resourceGroup of subscription.
+func purgeScoped[T any](store *memstore.Store[*T], subscription, resourceGroup string, owner func(*T) (string, string)) {
+	for key, v := range store.All() {
+		if sub, rg := owner(v); inGroup(sub, rg, subscription, resourceGroup) {
+			store.Delete(key)
+		}
+	}
 }
 
 // purgeTagged deletes every record in store whose resource-group and

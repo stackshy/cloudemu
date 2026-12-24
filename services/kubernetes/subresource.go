@@ -57,6 +57,14 @@ func (s *ClusterState) deploymentScale(w http.ResponseWriter, r *http.Request, n
 			return
 		}
 
+		if isDryRun(r) {
+			out := dep.DeepCopy()
+			out.Spec.Replicas = &replicas
+			writeJSON(w, http.StatusOK, deploymentScaleObject(out))
+
+			return
+		}
+
 		dep.Spec.Replicas = &replicas
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.reconcileDeploymentLocked(dep)
@@ -91,6 +99,14 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 
+		if isDryRun(r) {
+			dep = dep.DeepCopy()
+			dep.Status = in.Status
+			writeJSON(w, http.StatusOK, dep)
+
+			return
+		}
+
 		dep.Status = in.Status
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
@@ -101,6 +117,14 @@ func (s *ClusterState) deploymentStatus(w http.ResponseWriter, r *http.Request, 
 			return
 		}
 		// Only the status stanza is persisted through /status.
+		if isDryRun(r) {
+			dep = dep.DeepCopy()
+			dep.Status = patched.Status
+			writeJSON(w, http.StatusOK, dep)
+
+			return
+		}
+
 		dep.Status = patched.Status
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())

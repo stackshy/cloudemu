@@ -129,6 +129,17 @@ func (h *Handler) routeNIC(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
+	if strings.EqualFold(rp.SubResource, subResEffectiveRoutes) && rp.SubResourceName == "" {
+		if r.Method != http.MethodPost {
+			azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+			return
+		}
+
+		h.getEffectiveRouteTable(w, r, rp, svc)
+
+		return
+	}
+
 	if strings.EqualFold(rp.SubResource, subResIPConfigs) && r.Method == http.MethodGet {
 		h.getNICIPConfigs(w, r, rp, svc)
 		return
@@ -272,10 +283,15 @@ func (*Handler) deleteNIC(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	svc netdriver.AzureNetworkInterfaces,
 ) {
 	if err := svc.DeleteNetworkInterface(r.Context(), rp.ResourceGroup, rp.ResourceName); err != nil {
-		// A NIC attached to a VM: ARM answers 400 with this specific code, which
-		// armnetwork clients switch on, not the generic 409 WriteCErr would emit.
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteError(w, http.StatusBadRequest, "InUseNetworkInterfaceCannotBeDeleted", cerrors.Message(err))
+		// A NIC attached to a VM: ARM answers 400 NicInUse, not the generic 409
+		// WriteCErr would emit.
+		var inUse *netdriver.AzureNICInUseError
+		if errors.As(err, &inUse) {
+			nicID := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNIC, rp.ResourceName)
+			azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
+				" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
+				" dissociated from the resource. To learn more, see aka.ms/deletenic.")
+
 			return
 		}
 

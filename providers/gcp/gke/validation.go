@@ -76,8 +76,15 @@ func DefaultLocations(location string) []string {
 // cluster's region.
 func validateLocations(clusterLocation string, locations []string) error {
 	region := regionOf(clusterLocation)
+	seen := make(map[string]bool, len(locations))
 
 	for _, l := range locations {
+		if seen[l] {
+			return cerrors.Newf(cerrors.InvalidArgument, "Location %q is listed more than once.", l)
+		}
+
+		seen[l] = true
+
 		if !IsZone(l) || regionOf(l) != region {
 			return cerrors.Newf(cerrors.InvalidArgument,
 				"Location %q is invalid. Locations must be zones in region %q.", l, region)

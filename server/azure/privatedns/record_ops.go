@@ -67,7 +67,7 @@ func (h *Handler) listRecordsByType(w http.ResponseWriter, r *http.Request, rp *
 		return
 	}
 
-	h.writeRecordList(w, rp, stored)
+	h.writeRecordList(w, r, rp, stored)
 }
 
 func (h *Handler) listRecordsAll(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -77,22 +77,25 @@ func (h *Handler) listRecordsAll(w http.ResponseWriter, r *http.Request, rp *azu
 		return
 	}
 
-	h.writeRecordList(w, rp, stored)
+	h.writeRecordList(w, r, rp, stored)
 }
 
 // writeRecordList renders a record-set list envelope, stamping each record's
 // per-type URL segment and name.
-func (*Handler) writeRecordList(w http.ResponseWriter, rp *azurearm.ResourcePath, stored []pddriver.RecordSet) {
-	out := recordListResult{Value: make([]recordJSON, 0, len(stored))}
+func (*Handler) writeRecordList(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath,
+	stored []pddriver.RecordSet,
+) {
+	all := make([]recordJSON, 0, len(stored))
 
 	for i := range stored {
 		scope := *rp
 		scope.SubResource = stored[i].RecordType
 		scope.SubResourceName = stored[i].Name
-		out.Value = append(out.Value, toRecordJSON(&scope, &stored[i]))
+		all = append(all, toRecordJSON(&scope, &stored[i]))
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, out)
+	page, next := azurearm.Paginate(r, all, azurearm.DefaultPageSize)
+	azurearm.WriteJSON(w, http.StatusOK, recordListResult{Value: page, NextLink: next})
 }
 
 // buildRecord maps the ARM request body to the native model: ttl is extracted as

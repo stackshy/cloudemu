@@ -2,6 +2,7 @@ package cloudlogging
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -25,10 +26,15 @@ const (
 	requiredBucketRetentionDays = 400
 
 	bucketLifecycleActive = "ACTIVE"
+
+	minRetentionDays = 1
+	maxRetentionDays = 3650
 )
 
+var bucketNamePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_\-.]{0,99}$`)
+
 func bucketKey(project, location, name string) string {
-	return project + "/" + location + "/" + name
+	return storeProject(project) + "/" + location + "/" + name
 }
 
 // ensureDefaultBuckets lazily provisions the _Default and _Required buckets
@@ -77,17 +83,24 @@ func (m *Mock) CreateBucket(_ context.Context, project, location string, bucket 
 		return nil, errors.Newf(errors.InvalidArgument, "bucket id %q is reserved", bucket.Name)
 	}
 
-	m.ensureDefaultBuckets(project, location)
+	if !bucketNamePattern.MatchString(bucket.Name) {
+		return nil, errors.Newf(errors.InvalidArgument, "Invalid bucket id: %q", bucket.Name)
+	}
 
-	key := bucketKey(project, location, bucket.Name)
-	if m.buckets.Has(key) {
-		return nil, errors.Newf(errors.AlreadyExists, "bucket %q already exists", bucket.Name)
+	if location == anyLocation {
+		return nil, errors.New(errors.InvalidArgument, "a bucket must be created in a specific location")
 	}
 
 	retention := bucket.RetentionDays
 	if retention == 0 {
 		retention = defaultBucketRetentionDays
 	}
+
+	if err := checkRetention(retention); err != nil {
+		return nil, err
+	}
+
+	m.ensureDefaultBuckets(project, location)
 
 	now := m.opts.Clock.Now().UTC()
 
@@ -98,11 +111,22 @@ func (m *Mock) CreateBucket(_ context.Context, project, location string, bucket 
 	stored.CreatedAt = now
 	stored.UpdatedAt = now
 
-	m.buckets.Set(key, &stored)
+	if !m.buckets.SetIfAbsent(bucketKey(project, location, bucket.Name), &stored) {
+		return nil, errors.Newf(errors.AlreadyExists, "bucket %q already exists", bucket.Name)
+	}
 
 	result := stored
 
 	return &result, nil
+}
+
+func checkRetention(days int32) error {
+	if days < minRetentionDays || days > maxRetentionDays {
+		return errors.Newf(errors.InvalidArgument,
+			"retention_days must be between %d and %d, got %d", minRetentionDays, maxRetentionDays, days)
+	}
+
+	return nil
 }
 
 // GetBucket returns the bucket named name under project/location.
@@ -123,7 +147,7 @@ func (m *Mock) GetBucket(_ context.Context, project, location, name string) (*dr
 // location "-" lists buckets across every location, mirroring the wildcard
 // real Cloud Logging (and gcloud) accepts.
 func (m *Mock) ListBuckets(_ context.Context, project, location string) ([]driver.LogBucket, error) {
-	prefix := project + "/"
+	prefix := storeProject(project) + "/"
 
 	if location == anyLocation {
 		m.ensureDefaultBuckets(project, globalLocation)
@@ -151,7 +175,7 @@ func (m *Mock) ListBuckets(_ context.Context, project, location string) ([]drive
 // fields, atomically under the store lock so the guard checks and the write
 // cannot be split by a concurrent update. See applyBucketUpdate for the
 // invariants enforced.
-func (m *Mock) UpdateBucket(_ context.Context, project, location, name string, update driver.BucketUpdate) (*driver.LogBucket, error) {
+func (m *Mock) UpdateBucket(_ context.Context, project, location, name string, update *driver.BucketUpdate) (*driver.LogBucket, error) {
 	m.ensureDefaultBuckets(project, location)
 
 	key := bucketKey(project, location, name)
@@ -186,40 +210,58 @@ func (m *Mock) UpdateBucket(_ context.Context, project, location, name string, u
 }
 
 // applyBucketUpdate computes the new value of existing for a partial update.
-// _Required cannot be modified at all; a locked bucket's retention cannot be
-// reduced, and a locked bucket can never be unlocked; both are
-// FailedPrecondition, mirroring real Cloud Logging.
-func applyBucketUpdate(existing *driver.LogBucket, update driver.BucketUpdate, name string, now time.Time) (*driver.LogBucket, error) {
-	if existing.Name == requiredBucketID {
-		return nil, errors.Newf(errors.FailedPrecondition, "bucket %q cannot be modified", name)
+func applyBucketUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, name string, now time.Time) (*driver.LogBucket, error) {
+	if err := checkBucketUpdate(existing, update, name); err != nil {
+		return nil, err
 	}
 
 	updated := *existing
 
-	if update.SetRetentionDays {
-		if existing.Locked && update.RetentionDays < existing.RetentionDays {
-			return nil, errors.Newf(errors.FailedPrecondition,
-				"retention period of locked bucket %q cannot be reduced", name)
-		}
-
-		updated.RetentionDays = update.RetentionDays
-	}
-
-	if update.SetDescription {
-		updated.Description = update.Description
-	}
-
-	if update.SetLocked {
-		if existing.Locked && !update.Locked {
-			return nil, errors.Newf(errors.FailedPrecondition, "bucket %q is locked and cannot be unlocked", name)
-		}
-
-		updated.Locked = update.Locked
-	}
+	setIf(update.SetRetentionDays, &updated.RetentionDays, update.RetentionDays)
+	setIf(update.SetLocked, &updated.Locked, update.Locked)
+	setIf(update.SetAnalytics, &updated.AnalyticsEnabled, update.AnalyticsEnabled)
+	setIf(update.SetDescription, &updated.Description, update.Description)
+	setIf(update.SetRestrictedFields, &updated.RestrictedFields, update.RestrictedFields)
+	setIf(update.SetIndexConfigs, &updated.IndexConfigs, update.IndexConfigs)
+	setIf(update.SetCMEK, &updated.CMEKKeyName, update.CMEKKeyName)
 
 	updated.UpdatedAt = now
 
 	return &updated, nil
+}
+
+// checkBucketUpdate enforces that _Required is immutable and that a lock and
+// log analytics are one way.
+func checkBucketUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, name string) error {
+	if existing.Name == requiredBucketID {
+		return errors.Newf(errors.FailedPrecondition, "bucket %q cannot be modified", name)
+	}
+
+	if update.SetAnalytics && existing.AnalyticsEnabled && !update.AnalyticsEnabled {
+		return errors.Newf(errors.FailedPrecondition, "log analytics of bucket %q cannot be disabled", name)
+	}
+
+	if existing.Locked {
+		return checkLockedUpdate(existing, update, name)
+	}
+
+	if update.SetRetentionDays {
+		return checkRetention(update.RetentionDays)
+	}
+
+	return nil
+}
+
+func checkLockedUpdate(existing *driver.LogBucket, update *driver.BucketUpdate, name string) error {
+	if update.SetRetentionDays && update.RetentionDays != existing.RetentionDays {
+		return errors.Newf(errors.FailedPrecondition, "retention period of locked bucket %q cannot be changed", name)
+	}
+
+	if update.SetLocked && !update.Locked {
+		return errors.Newf(errors.FailedPrecondition, "bucket %q is locked and cannot be unlocked", name)
+	}
+
+	return nil
 }
 
 // DeleteBucket removes a user-defined bucket, atomically checking the guard
@@ -252,5 +294,16 @@ func (m *Mock) DeleteBucket(_ context.Context, project, location, name string) e
 		return errors.Newf(errors.NotFound, "bucket %q not found", name)
 	}
 
-	return guardErr
+	if guardErr != nil {
+		return guardErr
+	}
+
+	prefix := viewKey(project, location, name, "")
+	for _, viewID := range m.views.Keys() {
+		if strings.HasPrefix(viewID, prefix) {
+			m.views.Delete(viewID)
+		}
+	}
+
+	return nil
 }

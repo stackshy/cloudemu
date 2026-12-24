@@ -1,0 +1,309 @@
+package cloudfunctions_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	cloudfunctions "google.golang.org/api/cloudfunctions/v1"
+	cloudfunctions2 "google.golang.org/api/cloudfunctions/v2"
+	"google.golang.org/api/option"
+	run "google.golang.org/api/run/v2"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/persist"
+	gcpprov "github.com/stackshy/cloudemu/v2/providers/gcp"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+)
+
+func serveFunctionsAndRun(t *testing.T, cloud *gcpprov.Provider) (*cloudfunctions2.Service, *run.Service, *httptest.Server) {
+	t.Helper()
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{
+		CloudFunctions: cloud.CloudFunctions,
+		CloudRun:       cloud.CloudRun,
+	}))
+	t.Cleanup(ts.Close)
+
+	opts := []option.ClientOption{option.WithEndpoint(ts.URL), option.WithoutAuthentication()}
+
+	fns, err := cloudfunctions2.NewService(context.Background(), opts...)
+	if err != nil {
+		t.Fatalf("functions client: %v", err)
+	}
+
+	runs, err := run.NewService(context.Background(), opts...)
+	if err != nil {
+		t.Fatalf("run client: %v", err)
+	}
+
+	return fns, runs, ts
+}
+
+func userService(image string) *run.GoogleCloudRunV2Service {
+	return &run.GoogleCloudRunV2Service{
+		Template: &run.GoogleCloudRunV2RevisionTemplate{
+			Containers: []*run.GoogleCloudRunV2Container{{Image: image}},
+		},
+	}
+}
+
+func TestSDKGen2LeavesOtherOwnersServiceAlone(t *testing.T) {
+	fns, runs, _ := newFunctionsAndRun(t)
+	ctx := context.Background()
+	name := runParent + "/functions/api"
+	service := runParent + "/services/api"
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("api").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	if _, err := runs.Projects.Locations.Services.Delete(service).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete service: %v", err)
+	}
+
+	if _, err := runs.Projects.Locations.Services.Create(runParent, userService("gcr.io/demo/mine")).
+		ServiceId("api").Context(ctx).Do(); err != nil {
+		t.Fatalf("create own service: %v", err)
+	}
+
+	patch := &cloudfunctions2.Function{ServiceConfig: &cloudfunctions2.ServiceConfig{AvailableMemory: "1Gi"}}
+	_, err := fns.Projects.Locations.Functions.Patch(name, patch).
+		UpdateMask("service_config.available_memory").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict)
+
+	if _, err := fns.Projects.Locations.Functions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("delete function: %v", err)
+	}
+
+	svc, err := runs.Projects.Locations.Services.Get(service).Context(ctx).Do()
+	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/mine" || len(svc.Annotations) != 0 {
+		t.Fatalf("user's service = %+v, %v", svc, err)
+	}
+}
+
+func TestSDKGen2SurvivesRestartAndAdoptsService(t *testing.T) {
+	ctx := context.Background()
+	src := cloudemu.NewGCP()
+	fns, _, ts := serveFunctionsAndRun(t, src)
+	name := runParent + "/functions/kept"
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("kept").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	v1 := v1Client(t, ts.URL)
+	if _, err := v1.Projects.Locations.Functions.Create(runParent, &cloudfunctions.CloudFunction{
+		Name: runParent + "/functions/old", Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		Description: "kept too",
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("Create v1: %v", err)
+	}
+
+	dst := cloudemu.NewGCP()
+	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"gcp": src.SnapshotServices()}, persist.Options{})
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err := persist.RestoreAll(ctx, &snap, map[string]persist.Services{"gcp": dst.SnapshotServices()}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	fns, _, ts = serveFunctionsAndRun(t, dst)
+
+	got, err := fns.Projects.Locations.Functions.Get(name).Context(ctx).Do()
+	if err != nil || got.ServiceConfig.Service != runParent+"/services/kept" {
+		t.Fatalf("gen2 after restart = %+v, %v", got, err)
+	}
+
+	old, err := v1Client(t, ts.URL).Projects.Locations.Functions.Get(runParent + "/functions/old").Context(ctx).Do()
+	if err != nil || old.Description != "kept too" {
+		t.Fatalf("gen1 after restart = %+v, %v", old, err)
+	}
+
+	// A function lost while its service remained is redeployed onto it.
+	dst.CloudFunctions.DeleteDocument("gen2/" + name)
+
+	if err := dst.CloudFunctions.DeleteFunction(ctx, "kept"); err != nil {
+		t.Fatalf("drop function: %v", err)
+	}
+
+	body := gen2Body()
+	body.ServiceConfig = &cloudfunctions2.ServiceConfig{EnvironmentVariables: map[string]string{"NEW": "1"}}
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, body).FunctionId("kept").Context(ctx).Do(); err != nil {
+		t.Fatalf("redeploy: %v", err)
+	}
+
+	svc, err := dst.CloudRun.GetService(ctx, "kept")
+	if err != nil || len(svc.Containers[0].Env) != 1 || svc.Containers[0].Env[0].Name != "NEW" {
+		t.Fatalf("adopted service = %+v, %v", svc, err)
+	}
+}
+
+func v1Client(t *testing.T, url string) *cloudfunctions.Service {
+	t.Helper()
+
+	v1, err := cloudfunctions.NewService(context.Background(), option.WithEndpoint(url), option.WithoutAuthentication())
+	if err != nil {
+		t.Fatalf("v1 client: %v", err)
+	}
+
+	return v1
+}
+
+func TestSDKV1ListFirstGenOnly(t *testing.T) {
+	fns, _, ts := newFunctionsAndRun(t)
+	ctx := context.Background()
+	v1 := v1Client(t, ts.URL)
+	west := "projects/demo/locations/europe-west1"
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("second").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create gen2: %v", err)
+	}
+
+	for parent, id := range map[string]string{runParent: "here", west: "there"} {
+		if _, err := v1.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
+			Name: parent + "/functions/" + id, Runtime: "go121", HttpsTrigger: &cloudfunctions.HttpsTrigger{},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+
+	all, err := v1.Projects.Locations.Functions.List("projects/demo/locations/-").Context(ctx).Do()
+	if err != nil || len(all.Functions) != 2 || all.Functions[0].Name != runParent+"/functions/here" ||
+		all.Functions[1].Name != west+"/functions/there" {
+		t.Fatalf("list across locations = %+v, %v", all, err)
+	}
+
+	one, err := v1.Projects.Locations.Functions.List(west).Context(ctx).Do()
+	if err != nil || len(one.Functions) != 1 {
+		t.Fatalf("list of one location = %+v, %v", one, err)
+	}
+
+	query := url.Values{"filter": {`name="` + west + `/functions/there"`}}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
+		ts.URL+"/v1/projects/demo/locations/-/functions?"+query.Encode(), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("filtered list: %v", err)
+	}
+
+	defer resp.Body.Close()
+
+	body, _ := io.ReadAll(resp.Body)
+	if !strings.Contains(string(body), "/functions/there") || strings.Contains(string(body), "/functions/here") {
+		t.Fatalf("filtered list = %d %s", resp.StatusCode, body)
+	}
+
+	locs, err := v1.Projects.Locations.List("projects/demo").Context(ctx).Do()
+	if err != nil || len(locs.Locations) == 0 || !strings.HasPrefix(locs.Locations[0].Name, "projects/demo/locations/") {
+		t.Fatalf("locations = %+v, %v", locs, err)
+	}
+}
+
+func TestSDKGen2RunSideEffects(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	fns, runs, ts := serveFunctionsAndRun(t, cloud)
+	ctx := context.Background()
+	long := "f" + strings.Repeat("a", 62)
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(long).Context(ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(long + "a").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest)
+
+	service := runParent + "/services/" + long
+	if _, err := runs.Projects.Locations.Services.Patch(service, userService("gcr.io/demo/new")).Context(ctx).Do(); err != nil {
+		t.Fatalf("maskless patch: %v", err)
+	}
+
+	svc, err := runs.Projects.Locations.Services.Get(service).Context(ctx).Do()
+	if err != nil || svc.Annotations["cloudfunctions.googleapis.com/function-id"] != long {
+		t.Fatalf("annotations after patch = %+v, %v", svc.Annotations, err)
+	}
+
+	binding := &run.GoogleIamV1SetIamPolicyRequest{Policy: &run.GoogleIamV1Policy{
+		Bindings: []*run.GoogleIamV1Binding{{Role: "roles/run.invoker", Members: []string{"allUsers"}}},
+	}}
+	if _, err := runs.Projects.Locations.Services.SetIamPolicy(service, binding).Context(ctx).Do(); err != nil {
+		t.Fatalf("set policy: %v", err)
+	}
+
+	var seen *sdrv.HTTPRequest
+
+	cloud.CloudFunctions.RegisterHandler(long, func(ctx context.Context, body []byte) ([]byte, error) {
+		seen, _ = sdrv.HTTPRequestFrom(ctx)
+
+		return body, nil
+	})
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, ts.URL+"/items/7?q=a", strings.NewReader("body"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Host = strings.TrimPrefix(svc.Uri, "https://")
+	req.Header.Set("X-Trace", "abc")
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("invoke: %v", err)
+	}
+
+	defer resp.Body.Close()
+
+	out, _ := io.ReadAll(resp.Body)
+	if string(out) != "body" || seen == nil || seen.Method != http.MethodPut || seen.Path != "/items/7" ||
+		seen.RawQuery != "q=a" || http.Header(seen.Headers).Get("X-Trace") != "abc" {
+		t.Fatalf("invoke = %d %q, request %+v", resp.StatusCode, out, seen)
+	}
+
+	name := runParent + "/functions/" + long
+	if _, err := fns.Projects.Locations.Functions.Delete(name).Context(ctx).Do(); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if _, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId(long).Context(ctx).Do(); err != nil {
+		t.Fatalf("recreate: %v", err)
+	}
+
+	policy, err := runs.Projects.Locations.Services.GetIamPolicy(service).Context(ctx).Do()
+	if err != nil || len(policy.Bindings) != 0 {
+		t.Fatalf("policy after recreate = %+v, %v", policy, err)
+	}
+}
+
+func TestSDKGen2ServiceNameTakenInAnotherRegion(t *testing.T) {
+	fns, runs, _ := newFunctionsAndRun(t)
+	ctx := context.Background()
+	west := "projects/demo/locations/europe-west1"
+
+	if _, err := runs.Projects.Locations.Services.Create(west, userService("gcr.io/demo/w")).
+		ServiceId("shared").Context(ctx).Do(); err != nil {
+		t.Fatalf("create service elsewhere: %v", err)
+	}
+
+	_, err := fns.Projects.Locations.Functions.Create(runParent, gen2Body()).FunctionId("shared").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict)
+
+	_, err = fns.Projects.Locations.Functions.Get(runParent + "/functions/shared").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound)
+
+	svc, err := runs.Projects.Locations.Services.Get(west + "/services/shared").Context(ctx).Do()
+	if err != nil || svc.Template.Containers[0].Image != "gcr.io/demo/w" {
+		t.Fatalf("other region's service = %+v, %v", svc, err)
+	}
+}

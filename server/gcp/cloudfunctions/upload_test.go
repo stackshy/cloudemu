@@ -106,9 +106,10 @@ func put(t *testing.T, url string, body []byte) int {
 func createFn(t *testing.T, ts *httptest.Server, name, entryPoint, uploadURL string) int {
 	t.Helper()
 
-	body, _ := json.Marshal(map[string]string{
+	body, _ := json.Marshal(map[string]any{
 		"entryPoint":      entryPoint,
 		"runtime":         "python312",
+		"httpsTrigger":    map[string]any{},
 		"sourceUploadUrl": uploadURL,
 	})
 

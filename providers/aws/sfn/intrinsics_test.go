@@ -79,6 +79,8 @@ func TestIntrinsicFailures(t *testing.T) {
 		`States.JsonMerge($.a, $.b, true)`,
 		`States.StringToJson('{not json')`,
 		`States.MathAdd('a', 1)`,
+		`States.MathRandom(-9000000000000000000, 9000000000000000000)`,
+		`States.ArrayPartition($.list, 9223372036854775807)`,
 		`States.NoSuchFunction(1)`,
 	} {
 		exec := runIntrinsic(t, expr)

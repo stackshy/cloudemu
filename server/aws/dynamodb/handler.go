@@ -183,6 +183,7 @@ type conditionalWriter interface {
 		ctx context.Context, input dbdriver.UpdateItemInput, cond dbdriver.Condition,
 	) (updated, old map[string]any, err error)
 	TransactWrite(ctx context.Context, ops []dbdriver.TransactOp, clientRequestToken string) error
+	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
 }
 
 // Handler serves DynamoDB JSON-RPC requests against a database.Database driver.
@@ -926,15 +927,25 @@ type writeItemRequest struct {
 	ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
 
 	ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
+	legacyExpected
 }
 
-// condition builds the driver Condition carried down for atomic evaluation.
-func (req *writeItemRequest) condition() dbdriver.Condition {
+// condition builds the driver Condition carried down for atomic evaluation, from
+// either ConditionExpression or the legacy Expected map.
+func (req *writeItemRequest) condition() (dbdriver.Condition, error) {
+	if err := checkParameterMix(false, req.Expected != nil, false, req.ConditionExpression != ""); err != nil {
+		return dbdriver.Condition{}, err
+	}
+
+	if req.Expected != nil {
+		return req.legacyExpected.condition()
+	}
+
 	return dbdriver.Condition{
 		Expression: req.ConditionExpression,
 		Names:      req.ExpressionAttributeNames,
 		Values:     fromWireItem(req.ExpressionAttributeValues),
-	}
+	}, nil
 }
 
 // writeConditionalResult writes the response shared by PutItem and DeleteItem: it
@@ -964,7 +975,13 @@ func (h *Handler) putItem(w http.ResponseWriter, r *http.Request) {
 	// The condition is evaluated and the write applied atomically inside the
 	// provider (single lock hold), so two concurrent conditional puts on one key
 	// cannot both succeed.
-	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), req.condition())
+	cond, err := req.condition()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), cond)
 	writeConditionalResult(w, &req, old, err)
 }
 
@@ -1045,7 +1062,13 @@ func (h *Handler) deleteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Condition eval + delete are atomic inside the provider (single lock hold).
-	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), req.condition())
+	cond, err := req.condition()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), cond)
 	writeConditionalResult(w, &req, old, err)
 }
 

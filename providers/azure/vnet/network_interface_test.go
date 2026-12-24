@@ -221,3 +221,45 @@ func TestNICStaticAddressInUse(t *testing.T) {
 		t.Errorf("err=%v want InvalidArgument for a static IP another NIC holds", err)
 	}
 }
+
+func TestNICUpdateKeepsDynamicIP(t *testing.T) {
+	m := newNICMock(t)
+	ctx := context.Background()
+
+	const subnet, cidr = "subnet-1", "10.0.1.0/29"
+
+	// The NIC holds the broadcast address, as one restored from a snapshot
+	// taken before the broadcast address was reserved could.
+	held := dynamicConfig(subnet, cidr)
+	held.IPConfigs[0].AllocationMethod = "Static"
+	held.IPConfigs[0].PrivateIP = "10.0.1.7"
+
+	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", held); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	for _, n := range []string{"nic-a", "nic-b", "nic-c"} {
+		if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", n, dynamicConfig(subnet, cidr)); err != nil {
+			t.Fatalf("fill %s: %v", n, err)
+		}
+	}
+
+	// The subnet is now full; re-putting a dynamic config keeps the held IP.
+	nic, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-old", dynamicConfig(subnet, cidr))
+	if err != nil {
+		t.Fatalf("re-put in a full subnet: %v", err)
+	}
+
+	if got := nic.IPConfigs[0].PrivateIP; got != "10.0.1.7" {
+		t.Errorf("privateIP=%q want 10.0.1.7 kept", got)
+	}
+
+	b, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-b", dynamicConfig(subnet, cidr))
+	if err != nil || b.IPConfigs[0].PrivateIP != "10.0.1.5" {
+		t.Errorf("re-put nic-b = %+v, %v; want 10.0.1.5 kept", b, err)
+	}
+
+	if _, err := m.CreateOrUpdateNetworkInterface(ctx, "rg-1", "nic-new", dynamicConfig(subnet, cidr)); cerrors.GetCode(err) != cerrors.ResourceExhausted {
+		t.Errorf("new NIC in a full subnet: err=%v, want ResourceExhausted", err)
+	}
+}

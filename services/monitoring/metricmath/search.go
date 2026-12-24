@@ -147,7 +147,35 @@ func (e *Evaluator) searchResults(q *searchQuery, ids []driver.MetricIdentifier,
 		items = append(items, LabeledSeries{Series: ser, Label: searchLabel(id)})
 	}
 
-	return arrayResult(items), nil
+	r := arrayResult(items)
+	r.period = period
+
+	return r, nil
+}
+
+// SearchPeriods returns the period arguments of the SEARCH calls in expr that
+// are written as numbers. GetMetricData checks them as metric periods, so a
+// bad one fails whether or not the search finds a metric.
+func SearchPeriods(expr string) []float64 {
+	n, err := parseExpression(expr)
+	if err != nil {
+		return nil
+	}
+
+	var out []float64
+
+	walk(n, func(n node) {
+		c, ok := n.(callNode)
+		if !ok || c.name != fnSearch || len(c.args) != searchArgsWithPer {
+			return
+		}
+
+		if num, ok := c.args[searchArgsWithPer-1].(numberNode); ok {
+			out = append(out, num.val)
+		}
+	})
+
+	return out
 }
 
 func identityKey(id driver.MetricIdentifier) string {
