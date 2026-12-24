@@ -416,6 +416,12 @@ func (m *Mock) putObject(
 	ctx context.Context, bucket, key string, data []byte, contentType string,
 	metadata map[string]string, attrs *driver.GCSObjectAttrs, pre driver.GCSPrecondition,
 ) (*driver.ObjectInfo, error) {
+	if attrs != nil {
+		if err := validateStorageClass(attrs.StorageClass); err != nil {
+			return nil, err
+		}
+	}
+
 	return m.storeObject(ctx, bucket, key, data, contentType, metadata, attrs, pre, 0)
 }
 

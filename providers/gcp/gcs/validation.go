@@ -43,6 +43,19 @@ func validateLabels(labels map[string]string) error {
 	return nil
 }
 
+// validateStorageClass checks the storage class a write asks for; empty selects
+// the bucket's default. The names are those of
+// https://cloud.google.com/storage/docs/storage-classes, legacy ones included.
+func validateStorageClass(class string) error {
+	switch class {
+	case "", gcsDefaultStorageClass, "NEARLINE", "COLDLINE", "ARCHIVE", "RAPID",
+		"MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY":
+		return nil
+	default:
+		return cerrors.Newf(cerrors.InvalidArgument, "Invalid storage class: '%s'", class)
+	}
+}
+
 // verifyChecksums rejects an upload whose declared MD5 or CRC32C does not match
 // the received bytes.
 func verifyChecksums(data []byte, wantMD5, wantCRC32C string) error {

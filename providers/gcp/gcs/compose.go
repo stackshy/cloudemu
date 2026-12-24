@@ -47,6 +47,10 @@ func (m *Mock) ComposeWithAttrsGCS(
 	)
 
 	if attrs != nil {
+		if err := validateStorageClass(attrs.StorageClass); err != nil {
+			return nil, err
+		}
+
 		keySHA = attrs.CustomerKeySHA256
 	}
 

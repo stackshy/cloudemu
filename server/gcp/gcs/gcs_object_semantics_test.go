@@ -2,6 +2,7 @@ package gcs_test
 
 import (
 	"bytes"
+	"context"
 	"crypto/md5" //nolint:gosec // verifying the GCS md5Hash content digest, not a security primitive
 	"errors"
 	"hash/crc32"
@@ -471,5 +472,58 @@ func TestGCSObjectStorageClass(t *testing.T) {
 
 	if a.StorageClass != "NEARLINE" {
 		t.Errorf("StorageClass = %q, want NEARLINE (bucket default)", a.StorageClass)
+	}
+}
+
+// TestObjectStorageClassValidation checks that every write that names a storage
+// class rejects one GCS does not have, without storing an object.
+func TestObjectStorageClassValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("classes")
+	g.upload("classes", "src", "data")
+
+	const objects = "/storage/v1/b/classes/o/"
+
+	insert := func(class string) error {
+		w := g.client.Bucket("classes").Object("dst").NewWriter(context.Background())
+		w.StorageClass = class
+
+		if _, err := w.Write([]byte("data")); err != nil {
+			return err
+		}
+
+		return w.Close()
+	}
+
+	var apiErr *googleapi.Error
+	if err := insert("NOT_A_CLASS"); !errors.As(err, &apiErr) || apiErr.Code != http.StatusBadRequest {
+		t.Errorf("insert: got %v, want 400", err)
+	} else if apiErr.Message != "Invalid storage class: 'NOT_A_CLASS'" {
+		t.Errorf("insert message: %q", apiErr.Message)
+	}
+
+	for name, req := range map[string][2]string{
+		"rewrite":         {objects + "src/rewriteTo/b/classes/o/dst", `{"storageClass":"NOT_A_CLASS"}`},
+		"chunked rewrite": {objects + "src/rewriteTo/b/classes/o/dst?maxBytesRewrittenPerCall=1048576", `{"storageClass":"NOT_A_CLASS"}`},
+		"copy":            {objects + "src/copyTo/b/classes/o/dst", `{"storageClass":"NOT_A_CLASS"}`},
+		"compose": {
+			objects + "dst/compose", `{"sourceObjects":[{"name":"src"}],"destination":{"storageClass":"NOT_A_CLASS"}}`,
+		},
+	} {
+		if status, _, body := g.do(http.MethodPost, req[0], req[1]); status != http.StatusBadRequest {
+			t.Errorf("%s: got %d %s, want 400", name, status, body)
+		}
+	}
+
+	if status, _, _ := g.do(http.MethodGet, objects+"dst", ""); status != http.StatusNotFound {
+		t.Errorf("a rejected write stored the object: %d", status)
+	}
+
+	for _, class := range []string{
+		"", "STANDARD", "NEARLINE", "COLDLINE", "ARCHIVE", "RAPID", "MULTI_REGIONAL", "REGIONAL", "DURABLE_REDUCED_AVAILABILITY",
+	} {
+		if err := insert(class); err != nil {
+			t.Errorf("insert with class %q: %v", class, err)
+		}
 	}
 }
