@@ -156,7 +156,10 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	created, uid, gen := svc.CreateTime, svc.UID, svc.Generation+1
 	before := snapshotTemplate(svc)
 
-	applyUpdate(svc, cfg)
+	if err := applyUpdate(svc, cfg); err != nil {
+		return nil, err
+	}
+
 	keepFunctionAnnotation(svc, stored)
 
 	if err := finalizeTemplate(svc); err != nil {
@@ -291,18 +294,6 @@ func parseCPUMilli(v string) (milli int, ok bool) {
 	}
 
 	return int(f * millisPerCPU), true
-}
-
-// applyUpdate overlays cfg onto svc: a maskless config (Terraform's full PUT)
-// replaces every mutable field; a masked config merges only the named paths,
-// preserving everything the caller did not send.
-func applyUpdate(svc *driver.Service, cfg *driver.ServiceConfig) {
-	if len(cfg.UpdateMask) == 0 {
-		applyServiceConfig(svc, cfg)
-		return
-	}
-
-	mergeServiceConfig(svc, cfg, newFieldMask(cfg.UpdateMask))
 }
 
 // DeleteService removes a service, all of its revisions, and any Go handler
@@ -460,19 +451,9 @@ func checkRevisionDeletable(svc *driver.Service, id string, siblingCount int) er
 // applyServiceConfig overlays cfg's mutable fields onto svc, defaulting ingress
 // and launch stage when the caller omitted them.
 func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
-	ingress := cfg.Ingress
-	if ingress == "" {
-		ingress = ingressDefault
-	}
-
-	launchStage := cfg.LaunchStage
-	if launchStage == "" {
-		launchStage = launchStageGA
-	}
-
 	svc.Description = cfg.Description
-	svc.Ingress = ingress
-	svc.LaunchStage = launchStage
+	svc.Ingress = orDefault(cfg.Ingress, ingressDefault)
+	svc.LaunchStage = orDefault(cfg.LaunchStage, launchStageGA)
 	svc.Containers = cloneContainers(cfg.Containers)
 	svc.ServiceAccount = cfg.ServiceAccount
 	svc.Timeout = cfg.Timeout
@@ -492,117 +473,6 @@ func applyServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig) {
 	svc.Client = cfg.Client
 	svc.ClientVersion = cfg.ClientVersion
 	svc.MinInstances = cfg.MinInstances
-}
-
-// fieldMask is a parsed FieldMask over a Service PATCH body. A top-level path
-// (e.g. "traffic") gates its field; a "template" (or "template.<sub>") path
-// gates a revision-template field.
-type fieldMask map[string]bool
-
-func newFieldMask(paths []string) fieldMask {
-	m := make(fieldMask, len(paths))
-	for _, p := range paths {
-		m[p] = true
-	}
-
-	return m
-}
-
-func (m fieldMask) has(field string) bool { return m[field] }
-
-// hasTemplate reports whether the template as a whole ("template") or the named
-// template subfield ("template.<sub>") is masked.
-func (m fieldMask) hasTemplate(sub string) bool {
-	return m["template"] || m["template."+sub]
-}
-
-// mergeServiceConfig overlays only the masked paths of cfg onto svc, leaving
-// every unmasked field (containers, scaling, description, …) untouched.
-func mergeServiceConfig(svc *driver.Service, cfg *driver.ServiceConfig, mask fieldMask) {
-	mergeServiceLevel(svc, cfg, mask)
-	mergeServiceExtras(svc, cfg, mask)
-	mergeTemplateLevel(svc, cfg, mask)
-}
-
-func mergeServiceLevel(svc *driver.Service, cfg *driver.ServiceConfig, mask fieldMask) {
-	if mask.has("description") {
-		svc.Description = cfg.Description
-	}
-
-	if mask.has("ingress") {
-		if cfg.Ingress != "" {
-			svc.Ingress = cfg.Ingress
-		} else {
-			svc.Ingress = ingressDefault
-		}
-	}
-
-	if mask.has("labels") {
-		svc.Labels = cloneMap(cfg.Labels)
-	}
-
-	if mask.has("annotations") {
-		svc.Annotations = cloneMap(cfg.Annotations)
-	}
-
-	if mask.has("traffic") {
-		svc.Traffic = cloneTraffic(cfg.Traffic)
-	}
-}
-
-func mergeServiceExtras(svc *driver.Service, cfg *driver.ServiceConfig, mask fieldMask) {
-	if mask.has("invokerIamDisabled") {
-		svc.InvokerIAMDisabled = cfg.InvokerIAMDisabled
-	}
-
-	if mask.has("customAudiences") {
-		svc.CustomAudiences = append([]string(nil), cfg.CustomAudiences...)
-	}
-
-	if mask.has("client") {
-		svc.Client = cfg.Client
-	}
-
-	if mask.has("clientVersion") {
-		svc.ClientVersion = cfg.ClientVersion
-	}
-
-	if mask.has("scaling") || mask.has("scaling.minInstanceCount") {
-		svc.MinInstances = cfg.MinInstances
-	}
-}
-
-func mergeTemplateLevel(svc *driver.Service, cfg *driver.ServiceConfig, mask fieldMask) {
-	for field, apply := range templateMergers() {
-		if mask.hasTemplate(field) {
-			apply(svc, cfg)
-		}
-	}
-}
-
-type templateMerger func(svc *driver.Service, cfg *driver.ServiceConfig)
-
-// templateMergers copies each revision-template field a PATCH mask can name.
-func templateMergers() map[string]templateMerger {
-	return map[string]templateMerger{
-		"revision":       func(s *driver.Service, c *driver.ServiceConfig) { s.Revision = c.Revision },
-		"containers":     func(s *driver.Service, c *driver.ServiceConfig) { s.Containers = cloneContainers(c.Containers) },
-		"scaling":        func(s *driver.Service, c *driver.ServiceConfig) { s.Scaling = cloneScaling(c.Scaling) },
-		"vpcAccess":      func(s *driver.Service, c *driver.ServiceConfig) { s.VPCAccess = cloneVPCAccess(c.VPCAccess) },
-		"serviceAccount": func(s *driver.Service, c *driver.ServiceConfig) { s.ServiceAccount = c.ServiceAccount },
-		"timeout":        func(s *driver.Service, c *driver.ServiceConfig) { s.Timeout = c.Timeout },
-		"executionEnvironment": func(s *driver.Service, c *driver.ServiceConfig) {
-			s.ExecutionEnvironment = c.ExecutionEnvironment
-		},
-		"maxInstanceRequestConcurrency": func(s *driver.Service, c *driver.ServiceConfig) {
-			s.MaxInstanceRequestConcurrency = c.MaxInstanceRequestConcurrency
-		},
-		"sessionAffinity": func(s *driver.Service, c *driver.ServiceConfig) { s.SessionAffinity = c.SessionAffinity },
-		"labels":          func(s *driver.Service, c *driver.ServiceConfig) { s.TemplateLabels = cloneMap(c.TemplateLabels) },
-		"annotations": func(s *driver.Service, c *driver.ServiceConfig) {
-			s.TemplateAnnotations = cloneMap(c.TemplateAnnotations)
-		},
-	}
 }
 
 // templateSnapshot captures the revision-defining fields of a service so an

@@ -370,8 +370,9 @@ type ServiceConfig struct {
 	Annotations                   map[string]string
 	TemplateLabels                map[string]string // revisionTemplate.labels
 	TemplateAnnotations           map[string]string // revisionTemplate.annotations (autoscaling.knative.dev/*)
-	// UpdateMask names the top-level (or dotted template.*) field paths a PATCH
-	// touches. Empty means full replace (a maskless PUT, as Terraform sends);
+	// UpdateMask names the Service field paths a PATCH touches, nested ones
+	// dotted (template.scaling.maxInstanceCount). A path that is no field of
+	// Service is an InvalidArgument error. Empty means full replace (a maskless PUT, as Terraform sends);
 	// non-empty means merge only the named paths onto the existing service.
 	UpdateMask []string
 	// Revision is template.revision: an explicit name for the next revision.
