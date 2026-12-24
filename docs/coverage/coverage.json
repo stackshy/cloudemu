@@ -17214,6 +17214,18 @@
         ]
       },
       {
+        "name": "DatabaseRetentionPatches",
+        "doc": "DatabaseRetentionPatches is an OPTIONAL Azure SQL capability, discovered by",
+        "operations": [
+          {
+            "name": "PatchLongTermRetention"
+          },
+          {
+            "name": "PatchShortTermRetention"
+          }
+        ]
+      },
+      {
         "name": "DatabaseRetentionPolicies",
         "doc": "DatabaseRetentionPolicies is an OPTIONAL Azure SQL capability, discovered by",
         "operations": [
@@ -17536,11 +17548,50 @@
         ]
       },
       {
+        "name": "ScopedClusters",
+        "doc": "ScopedClusters is an OPTIONAL capability, discovered by type assertion. It",
+        "operations": [
+          {
+            "name": "DeleteClusterInScope"
+          },
+          {
+            "name": "ModifyClusterInScope"
+          }
+        ]
+      },
+      {
         "name": "ScopedDelete",
         "doc": "ScopedDelete is an OPTIONAL capability, discovered by type assertion. It lets",
         "operations": [
           {
             "name": "DeleteInstanceInScope"
+          }
+        ]
+      },
+      {
+        "name": "ScopedManagedInstances",
+        "doc": "ScopedManagedInstances is the managed instance side of ScopedClusters.",
+        "operations": [
+          {
+            "name": "DeleteManagedInstanceInScope"
+          }
+        ]
+      },
+      {
+        "name": "ServerAdministrators",
+        "doc": "ServerAdministrators is an OPTIONAL PostgreSQL Flexible Server capability,",
+        "operations": [
+          {
+            "name": "DeleteServerAdministrator"
+          },
+          {
+            "name": "GetServerAdministrator"
+          },
+          {
+            "name": "ListServerAdministrators"
+          },
+          {
+            "name": "SetServerAdministrator"
           }
         ]
       },
@@ -17553,6 +17604,15 @@
           },
           {
             "name": "SetConnectionPolicy"
+          }
+        ]
+      },
+      {
+        "name": "ServerNameChecker",
+        "doc": "ServerNameChecker is an OPTIONAL capability, discovered by type assertion.",
+        "operations": [
+          {
+            "name": "CheckServerName"
           }
         ]
       },
@@ -17659,6 +17719,27 @@
           },
           {
             "name": "ListVNetRules"
+          }
+        ]
+      },
+      {
+        "name": "VirtualEndpoints",
+        "doc": "VirtualEndpoints is an OPTIONAL PostgreSQL Flexible Server capability,",
+        "operations": [
+          {
+            "name": "DeleteVirtualEndpoint"
+          },
+          {
+            "name": "GetVirtualEndpoint"
+          },
+          {
+            "name": "ListVirtualEndpoints"
+          },
+          {
+            "name": "SetVirtualEndpoint"
+          },
+          {
+            "name": "UpdateVirtualEndpoint"
           }
         ]
       }
