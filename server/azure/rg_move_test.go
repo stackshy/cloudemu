@@ -431,7 +431,7 @@ func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 	c.mustPut(rgPath("cssrc"), mvLocation)
 	c.mustPut(rgPath("csdst"), mvLocation)
 
-	const raGUID = "[REDACTED-PAN]"
+	const raGUID = "6f0c2b1e-4d3a-4f6b-9c2e-8a7d5e1b3c90"
 
 	acct := acctPath("cssrc", "caseacct")
 	ra := acct + "/providers/Microsoft.Authorization/roleAssignments/" + raGUID
