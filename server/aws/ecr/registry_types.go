@@ -54,19 +54,6 @@ type pullThroughRuleJSON struct {
 	UpdatedAt           float64 `json:"updatedAt,omitempty"`
 }
 
-// pullThroughValidationJSON models ECR's ValidatePullThroughCacheRule response.
-// isValid is always serialized, including when false.
-type pullThroughValidationJSON struct {
-	CredentialARN       string `json:"credentialArn,omitempty"`
-	CustomRoleARN       string `json:"customRoleArn,omitempty"`
-	ECRRepositoryPrefix string `json:"ecrRepositoryPrefix"`
-	Failure             string `json:"failure,omitempty"`
-	IsValid             bool   `json:"isValid"`
-	RegistryID          string `json:"registryId,omitempty"`
-	UpstreamRegistryURL string `json:"upstreamRegistryUrl,omitempty"`
-	UpstreamRepoPrefix  string `json:"upstreamRepositoryPrefix,omitempty"`
-}
-
 func replicationToDriver(in replicationConfigJSON) crdriver.ReplicationConfiguration {
 	out := crdriver.ReplicationConfiguration{Rules: make([]crdriver.ReplicationRule, 0, len(in.Rules))}
 
@@ -171,19 +158,5 @@ func pullThroughToJSON(in *crdriver.PullThroughCacheRule) pullThroughRuleJSON {
 		RegistryID:          in.RegistryID,
 		CreatedAt:           epochSeconds(in.CreatedAt),
 		UpdatedAt:           epochSeconds(in.UpdatedAt),
-	}
-}
-
-// pullThroughValidationToJSON renders a ValidatePullThroughCacheRule result,
-// omitting unset optional fields the same way Describe does.
-func pullThroughValidationToJSON(in *crdriver.PullThroughCacheRule, isValid bool) pullThroughValidationJSON {
-	return pullThroughValidationJSON{
-		CredentialARN:       in.CredentialARN,
-		CustomRoleARN:       in.CustomRoleARN,
-		ECRRepositoryPrefix: in.ECRRepositoryPrefix,
-		IsValid:             isValid,
-		RegistryID:          in.RegistryID,
-		UpstreamRegistryURL: in.UpstreamRegistryURL,
-		UpstreamRepoPrefix:  in.UpstreamRepositoryPrefix,
 	}
 }
