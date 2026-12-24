@@ -175,6 +175,7 @@ func childPathRows() []childPathRow {
 			`{"location":"westus","kind":"web","tags":{"k":"v"},"properties":{"Application_Type":"web"}}`)},
 		{pkg: "containerapps", parent: env, setup: put(env, cpTagged)},
 		{pkg: "containerapps", parent: cpRes("Microsoft.App/containerApps", "app1")},
+		{pkg: "containerapps", parent: cpRes("Microsoft.App/jobs", "job1")},
 		{pkg: "monitor", parent: cpRes("Microsoft.Insights/actionGroups", "ag1"), setup: put(
 			cpRes("Microsoft.Insights/actionGroups", "ag1"),
 			`{"location":"global","tags":{"k":"v"},"properties":{"groupShortName":"ag","enabled":true}}`)},
@@ -294,6 +295,7 @@ func childPathRows() []childPathRow {
 			put(acr+"/replications/westus2", `{"location":"westus2"}`))},
 		{pkg: "loadbalancer", child: true, parent: lb + "/backendAddressPools/bp1"},
 		{pkg: "containerapps", child: true, parent: cpRes("Microsoft.App/containerApps", "app1") + "/revisions/r1"},
+		{pkg: "containerapps", child: true, parent: cpRes("Microsoft.App/jobs", "job1") + "/executions/e1"},
 	}
 }
 

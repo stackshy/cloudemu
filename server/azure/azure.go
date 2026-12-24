@@ -266,7 +266,7 @@ type Drivers struct {
 	// SQLVirtualMachine serves Microsoft.SqlVirtualMachine/sqlVirtualMachines:
 	// the SQL-management overlay on a compute VM.
 	SQLVirtualMachine sqlvirtualmachinesrv.Store
-	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
+	// ContainerApps serves Microsoft.App managedEnvironments, containerApps and jobs.
 	ContainerApps containerappssrv.Store
 	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
 	// OpenShift) on the shared Kubernetes data plane.
@@ -1287,7 +1287,7 @@ func New(d Drivers) http.Handler {
 		srv.Register(sqlVMHandler)
 	}
 
-	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps}: a
+	// Container Apps claim Microsoft.App/{managedEnvironments,containerApps,jobs}: a
 	// distinct ARM provider name from every other Azure handler, so registration
 	// order is unconstrained. Registered before the BlobStorage fallback.
 	if containerAppsHandler != nil {

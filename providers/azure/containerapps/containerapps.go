@@ -1,21 +1,23 @@
 // Package containerapps provides an in-memory mock of Azure Container Apps
-// (Microsoft.App): managed environments and the container apps that run inside
-// them.
+// (Microsoft.App): managed environments and the container apps and jobs that run
+// inside them.
 //
 // A managed environment is the isolation boundary a set of container apps share
 // (a Log Analytics workspace, a default DNS domain, a static ingress IP). A
 // container app runs one revision's worth of containers behind an optional
-// ingress. Both are Azure-only ARM resources with no cross-cloud portable
-// driver, so their state lives here on a provider mock, exactly like Azure
-// user-assigned managed identities. The values a discoverer prices on, a
-// container's cpu/memory and the app's scale.minReplicas, are preserved
-// verbatim from create so they survive a create -> discover round trip.
+// ingress; a job runs containers to completion. All are Azure-only ARM
+// resources with no cross-cloud portable driver, so their state lives here on a
+// provider mock, exactly like Azure user-assigned managed identities. The values
+// a discoverer prices on, a container's cpu/memory and the app's
+// scale.minReplicas, are preserved verbatim from create so they survive a
+// create -> discover round trip.
 package containerapps
 
 import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"maps"
 	"slices"
 	"sort"
@@ -32,7 +34,7 @@ import (
 const (
 	// providerNamespace is the ARM provider namespace both resource types share.
 	providerNamespace = "Microsoft.App"
-	// typeEnvironments / typeContainerApps are the two ARM resource-type segments.
+	// typeEnvironments and typeContainerApps are ARM resource-type segments.
 	typeEnvironments  = "managedEnvironments"
 	typeContainerApps = "containerApps"
 
@@ -74,6 +76,17 @@ type Environment struct {
 	AppLogs       *AppLogsConfiguration `json:"appLogs,omitempty"`
 	DefaultDomain string                `json:"defaultDomain"`
 	StaticIP      string                `json:"staticIp"`
+	// PeerMTLS and PeerEncryption secure the traffic between the environment's apps.
+	PeerMTLS       bool `json:"peerMtls,omitempty"`
+	PeerEncryption bool `json:"peerEncryption,omitempty"`
+}
+
+// DomainVerificationID is the value Azure asks for in a TXT record to prove who
+// owns a custom domain. Every environment of a subscription has the same one.
+func (e *Environment) DomainVerificationID() string {
+	sum := sha256.Sum256([]byte("domain-verification/" + strings.ToLower(e.Subscription)))
+
+	return strings.ToUpper(hex.EncodeToString(sum[:]))
 }
 
 // ARMID returns the fully-qualified ARM id for the environment.
@@ -123,6 +136,15 @@ type Ingress struct {
 	Transport     string          `json:"transport,omitempty"`
 	AllowInsecure bool            `json:"allowInsecure,omitempty"`
 	Traffic       []TrafficWeight `json:"traffic,omitempty"`
+}
+
+// ManagedIdentity is the managed-identity block of a resource, with the values
+// Azure fills in.
+type ManagedIdentity struct {
+	IdentityType           string                          `json:"identityType,omitempty"`
+	PrincipalID            string                          `json:"principalId,omitempty"`
+	TenantID               string                          `json:"tenantId,omitempty"`
+	UserAssignedIdentities map[string]UserAssignedIdentity `json:"userAssignedIdentities,omitempty"`
 }
 
 // UserAssignedIdentity is the principal/client pair Azure synthesizes for one
@@ -182,6 +204,14 @@ func (m *Mock) ListAppSecrets(_ context.Context, sub, rg, name string) ([]AppSec
 	return slices.Clone(app.Secrets), nil
 }
 
+// Identity returns the app's managed-identity block.
+func (a *ContainerApp) Identity() ManagedIdentity {
+	return ManagedIdentity{
+		IdentityType: a.IdentityType, PrincipalID: a.PrincipalID, TenantID: a.TenantID,
+		UserAssignedIdentities: a.UserAssignedIdentities,
+	}
+}
+
 // ARMID returns the fully-qualified ARM id for the container app.
 func (a *ContainerApp) ARMID() string {
 	return armID(a.Subscription, a.ResourceGroup, typeContainerApps, a.Name)
@@ -189,9 +219,11 @@ func (a *ContainerApp) ARMID() string {
 
 // EnvironmentInput carries the mutable fields of an environment create/update.
 type EnvironmentInput struct {
-	Location string
-	Tags     map[string]string
-	AppLogs  *AppLogsConfiguration
+	Location       string
+	Tags           map[string]string
+	AppLogs        *AppLogsConfiguration
+	PeerMTLS       bool
+	PeerEncryption bool
 }
 
 // AppInput carries the mutable fields of a container-app create/update.
@@ -220,6 +252,10 @@ type Mock struct {
 	// children, keyed by the environment key plus "/" and the child name.
 	dapr     *memstore.Store[envChildRecord[DaprComponent]]
 	storages *memstore.Store[envChildRecord[EnvStorage]]
+	jobs     *memstore.Store[Job]
+	// executions holds the jobs' executions, keyed by the job key plus "/" and
+	// the execution name.
+	executions *memstore.Store[executionRecord]
 }
 
 // New creates an empty Container Apps mock. The clock stamps revision createdTime
@@ -232,11 +268,13 @@ func New(opts *config.Options) *Mock {
 	}
 
 	return &Mock{
-		clock:    clock,
-		envs:     memstore.New[Environment](),
-		apps:     memstore.New[ContainerApp](),
-		dapr:     memstore.New[envChildRecord[DaprComponent]](),
-		storages: memstore.New[envChildRecord[EnvStorage]](),
+		clock:      clock,
+		envs:       memstore.New[Environment](),
+		apps:       memstore.New[ContainerApp](),
+		dapr:       memstore.New[envChildRecord[DaprComponent]](),
+		storages:   memstore.New[envChildRecord[EnvStorage]](),
+		jobs:       memstore.New[Job](),
+		executions: memstore.New[executionRecord](),
 	}
 }
 
@@ -271,6 +309,36 @@ func (m *Mock) CreateOrUpdateEnvironment(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	env, created := m.putEnvironmentLocked(sub, rg, name, in)
+
+	return env, created, nil
+}
+
+// UpdateEnvironment changes an existing environment. change gets the current
+// one and returns the new input; it runs under the lock and must not call back
+// into the mock.
+func (m *Mock) UpdateEnvironment(
+	_ context.Context, sub, rg, name string, change func(Environment) (EnvironmentInput, error),
+) (Environment, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	env, ok := m.envs.Get(key(sub, rg, typeEnvironments, name))
+	if !ok {
+		return Environment{}, cerrors.Newf(cerrors.NotFound, "managed environment %q not found", name)
+	}
+
+	in, err := change(env)
+	if err != nil {
+		return Environment{}, err
+	}
+
+	env, _ = m.putEnvironmentLocked(sub, rg, name, in)
+
+	return env, nil
+}
+
+func (m *Mock) putEnvironmentLocked(sub, rg, name string, in EnvironmentInput) (Environment, bool) {
 	k := key(sub, rg, typeEnvironments, name)
 
 	env, existed := m.envs.Get(k)
@@ -286,10 +354,12 @@ func (m *Mock) CreateOrUpdateEnvironment(
 	env.Location = in.Location
 	env.Tags = maps.Clone(in.Tags)
 	env.AppLogs = cloneAppLogs(in.AppLogs)
+	env.PeerMTLS = in.PeerMTLS
+	env.PeerEncryption = in.PeerEncryption
 
 	m.envs.Set(k, env)
 
-	return env, created, nil
+	return env, created
 }
 
 // GetEnvironment returns the environment or a NotFound error.
@@ -305,12 +375,17 @@ func (m *Mock) GetEnvironment(_ context.Context, sub, rg, name string) (Environm
 	return env, nil
 }
 
-// DeleteEnvironment removes an environment, reporting whether it existed.
+// DeleteEnvironment removes an environment, reporting whether it existed. An
+// environment that still hosts container apps or jobs is FailedPrecondition.
 func (m *Mock) DeleteEnvironment(_ context.Context, sub, rg, name string) (bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	k := key(sub, rg, typeEnvironments, name)
+	if err := m.checkEnvironmentUnusedLocked(k); err != nil {
+		return false, err
+	}
+
 	m.deleteEnvChildrenLocked(k)
 
 	return m.envs.Delete(k), nil
@@ -332,13 +407,45 @@ func (m *Mock) ListEnvironmentsBySubscription(_ context.Context, sub string) ([]
 
 // CreateOrUpdateApp creates or updates a container app. Fqdn and
 // LatestRevisionName are minted only on first create and preserved on update;
-// the fqdn is derived from the referenced environment's default domain when that
-// environment exists.
+// the fqdn is derived from the referenced environment's default domain. An
+// environment that does not exist is NotFound.
 func (m *Mock) CreateOrUpdateApp(
 	_ context.Context, sub, rg, name string, in *AppInput,
 ) (ContainerApp, bool, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	return m.putAppLocked(sub, rg, name, in)
+}
+
+// UpdateApp changes an existing container app. change gets the current one,
+// secret values included, and returns the new input; it runs under the lock and
+// must not call back into the mock.
+func (m *Mock) UpdateApp(
+	_ context.Context, sub, rg, name string, change func(ContainerApp) (*AppInput, error),
+) (ContainerApp, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	app, ok := m.apps.Get(key(sub, rg, typeContainerApps, name))
+	if !ok {
+		return ContainerApp{}, cerrors.Newf(cerrors.NotFound, "container app %q not found", name)
+	}
+
+	in, err := change(app)
+	if err != nil {
+		return ContainerApp{}, err
+	}
+
+	app, _, err = m.putAppLocked(sub, rg, name, in)
+
+	return app, err
+}
+
+func (m *Mock) putAppLocked(sub, rg, name string, in *AppInput) (ContainerApp, bool, error) {
+	if err := m.checkEnvironmentLocked(in.EnvironmentID, in.Location); err != nil {
+		return ContainerApp{}, false, err
+	}
 
 	k := key(sub, rg, typeContainerApps, name)
 
@@ -362,7 +469,9 @@ func (m *Mock) CreateOrUpdateApp(
 	app.Secrets = slices.Clone(in.Secrets)
 	app.Template = cloneTemplate(in.Template)
 	applyAppDefaults(&app)
-	applyAppIdentity(&app, in.IdentityType, in.UserAssignedIDs)
+	identity := newManagedIdentity("principal/containerApp/"+app.ARMID(), in.IdentityType, in.UserAssignedIDs)
+	app.IdentityType, app.PrincipalID, app.TenantID = identity.IdentityType, identity.PrincipalID, identity.TenantID
+	app.UserAssignedIdentities = identity.UserAssignedIdentities
 	app.Fqdn = m.appFqdnLocked(name, in.EnvironmentID, app.Ingress)
 
 	if err := m.materializeRevisionLocked(&app); err != nil {
@@ -423,19 +532,13 @@ func (m *Mock) DiscoverApps(_ context.Context) ([]ContainerApp, error) {
 	return m.filterApps(func(*ContainerApp) bool { return true }), nil
 }
 
-// PurgeResourceGroup deletes every environment and container app under sub/rg, so
-// a resource-group delete cascades into its Container Apps resources.
+// PurgeResourceGroup deletes every container app, job and environment under
+// sub/rg, so a resource-group delete cascades into its Container Apps resources.
+// An environment that still hosts apps or jobs of another group stays and is
+// reported.
 func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	envs := m.envs.All()
-	for k := range envs {
-		if strings.EqualFold(envs[k].Subscription, sub) && strings.EqualFold(envs[k].ResourceGroup, rg) {
-			m.deleteEnvChildrenLocked(k)
-			m.envs.Delete(k)
-		}
-	}
 
 	apps := m.apps.All()
 	for k := range apps {
@@ -444,7 +547,83 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 		}
 	}
 
-	return nil
+	jobs := m.jobs.All()
+	for k := range jobs {
+		if strings.EqualFold(jobs[k].Subscription, sub) && strings.EqualFold(jobs[k].ResourceGroup, rg) {
+			m.deleteJobLocked(k)
+		}
+	}
+
+	var errs []error
+
+	envs := m.envs.All()
+	for k := range envs {
+		if !strings.EqualFold(envs[k].Subscription, sub) || !strings.EqualFold(envs[k].ResourceGroup, rg) {
+			continue
+		}
+
+		if err := m.checkEnvironmentUnusedLocked(k); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+
+		m.deleteEnvChildrenLocked(k)
+		m.envs.Delete(k)
+	}
+
+	return errors.Join(errs...)
+}
+
+// checkEnvironmentLocked rejects an environment id that names no environment. A
+// location other than the environment's gets the same answer, as in Azure.
+// Callers hold m.mu.
+func (m *Mock) checkEnvironmentLocked(environmentID, location string) error {
+	if environmentID == "" {
+		return nil
+	}
+
+	if sub, rg, name, ok := parseEnvironmentID(environmentID); ok {
+		env, found := m.envs.Get(key(sub, rg, typeEnvironments, name))
+		if found && (location == "" || env.Location == "" || defaultRegion(location) == defaultRegion(env.Location)) {
+			return nil
+		}
+	}
+
+	return cerrors.Newf(cerrors.NotFound, "Environment %s was not found.", environmentID)
+}
+
+// checkEnvironmentUnusedLocked rejects deleting an environment that container
+// apps or jobs still run in. Callers hold m.mu.
+func (m *Mock) checkEnvironmentUnusedLocked(envKey string) error {
+	hosted := 0
+
+	uses := func(environmentID string) bool {
+		sub, rg, name, ok := parseEnvironmentID(environmentID)
+
+		return ok && key(sub, rg, typeEnvironments, name) == envKey
+	}
+
+	apps := m.apps.All()
+	for k := range apps {
+		if uses(apps[k].EnvironmentID) {
+			hosted++
+		}
+	}
+
+	jobs := m.jobs.All()
+	for k := range jobs {
+		if uses(jobs[k].EnvironmentID) {
+			hosted++
+		}
+	}
+
+	env, ok := m.envs.Get(envKey)
+	if !ok || hosted == 0 {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.FailedPrecondition,
+		"The specified environment %s cannot be deleted because it still contains %d ContainerApps", env.Name, hosted)
 }
 
 // appFqdnLocked derives an app's ingress fqdn from the referenced environment's
@@ -606,38 +785,33 @@ func applyAppDefaults(app *ContainerApp) {
 	}
 }
 
-// applyAppIdentity records the app's managed-identity block, synthesizing the
-// read-only values real Azure fills in: a deterministic principal id and the
-// emulator tenant id for a system-assigned identity, and a principal/client pair
-// per attached user-assigned identity. An empty or "None" type clears the block
-// so a create-without-identity (or an update that removes it) reports no identity,
-// matching real Azure. Called under m.mu with a freshly rebuilt app, so it fully
-// replaces any previous identity rather than merging.
-func applyAppIdentity(app *ContainerApp, identityType string, userAssigned []string) {
-	app.IdentityType = identityType
-	app.PrincipalID = ""
-	app.TenantID = ""
-	app.UserAssignedIdentities = nil
-
+// newManagedIdentity builds the managed-identity block of a resource, with the
+// read-only values real Azure fills in: a principal id and the tenant id for a
+// system-assigned identity, and a principal/client pair per user-assigned one.
+// An empty or "None" type means no identity.
+func newManagedIdentity(principalSeed, identityType string, userAssigned []string) ManagedIdentity {
 	if identityType == "" || strings.EqualFold(identityType, identityNone) {
-		app.IdentityType = ""
-		return
+		return ManagedIdentity{}
 	}
 
+	out := ManagedIdentity{IdentityType: identityType}
+
 	if strings.Contains(identityType, "SystemAssigned") {
-		app.PrincipalID = idgen.SyntheticGUID("principal/containerApp/" + app.ARMID())
-		app.TenantID = emulatorTenantID
+		out.PrincipalID = idgen.SyntheticGUID(principalSeed)
+		out.TenantID = emulatorTenantID
 	}
 
 	if strings.Contains(identityType, "UserAssigned") && len(userAssigned) > 0 {
-		app.UserAssignedIdentities = make(map[string]UserAssignedIdentity, len(userAssigned))
+		out.UserAssignedIdentities = make(map[string]UserAssignedIdentity, len(userAssigned))
 		for _, id := range userAssigned {
-			app.UserAssignedIdentities[id] = UserAssignedIdentity{
+			out.UserAssignedIdentities[id] = UserAssignedIdentity{
 				PrincipalID: idgen.SyntheticGUID("uai-principal/" + id),
 				ClientID:    idgen.SyntheticGUID("uai-client/" + id),
 			}
 		}
 	}
+
+	return out
 }
 
 func cloneAppLogs(in *AppLogsConfiguration) *AppLogsConfiguration {

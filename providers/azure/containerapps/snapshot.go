@@ -3,8 +3,10 @@ package containerapps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 )
 
@@ -21,6 +23,9 @@ type caSnapshot struct {
 	// written before they existed has neither key.
 	DaprComponents json.RawMessage `json:"daprComponents,omitempty"`
 	Storages       json.RawMessage `json:"storages,omitempty"`
+	// Jobs and Executions came later still.
+	Jobs       json.RawMessage `json:"jobs,omitempty"`
+	Executions json.RawMessage `json:"executions,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -49,10 +54,23 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("containerapps: snapshot storages: %w", err)
 	}
 
-	return json.Marshal(caSnapshot{Environments: envs, Apps: apps, DaprComponents: dapr, Storages: storages})
+	jobs, err := m.jobs.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("containerapps: snapshot jobs: %w", err)
+	}
+
+	executions, err := m.executions.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("containerapps: snapshot executions: %w", err)
+	}
+
+	return json.Marshal(caSnapshot{
+		Environments: envs, Apps: apps, DaprComponents: dapr, Storages: storages, Jobs: jobs, Executions: executions,
+	})
 }
 
-// Restore rebuilds every environment and container app under its original id.
+// Restore replaces the state with the snapshot. A kind of resource the snapshot
+// does not have, as in one from an older version, ends up empty.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap caSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
@@ -62,28 +80,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if len(snap.Environments) > 0 {
-		if err := m.envs.LoadSnapshot(snap.Environments); err != nil {
-			return fmt.Errorf("containerapps: restore environments: %w", err)
-		}
+	return errors.Join(
+		restoreStore(m.envs, snap.Environments, "environments"),
+		restoreStore(m.apps, snap.Apps, "apps"),
+		restoreStore(m.dapr, snap.DaprComponents, "dapr components"),
+		restoreStore(m.storages, snap.Storages, "storages"),
+		restoreStore(m.jobs, snap.Jobs, "jobs"),
+		restoreStore(m.executions, snap.Executions, "executions"),
+	)
+}
+
+func restoreStore[V any](s *memstore.Store[V], data json.RawMessage, what string) error {
+	s.Clear()
+
+	if len(data) == 0 {
+		return nil
 	}
 
-	if len(snap.Apps) > 0 {
-		if err := m.apps.LoadSnapshot(snap.Apps); err != nil {
-			return fmt.Errorf("containerapps: restore apps: %w", err)
-		}
-	}
-
-	if len(snap.DaprComponents) > 0 {
-		if err := m.dapr.LoadSnapshot(snap.DaprComponents); err != nil {
-			return fmt.Errorf("containerapps: restore dapr components: %w", err)
-		}
-	}
-
-	if len(snap.Storages) > 0 {
-		if err := m.storages.LoadSnapshot(snap.Storages); err != nil {
-			return fmt.Errorf("containerapps: restore storages: %w", err)
-		}
+	if err := s.LoadSnapshot(data); err != nil {
+		return fmt.Errorf("containerapps: restore %s: %w", what, err)
 	}
 
 	return nil
