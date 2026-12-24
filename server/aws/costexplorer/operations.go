@@ -31,7 +31,7 @@ func (h *Handler) doGetCostAndUsage(ctx context.Context, in *getCostAndUsageInpu
 		return nil, err
 	}
 
-	pred, err := compileFilter(in.Filter)
+	pred, err := compileFilter(in.Filter, h.accountID())
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +119,7 @@ func (h *Handler) doGetCostForecast(ctx context.Context, in *getCostForecastInpu
 		return nil, err
 	}
 
-	pred, err := compileFilter(in.Filter)
+	pred, err := compileFilter(in.Filter, h.accountID())
 	if err != nil {
 		return nil, err
 	}

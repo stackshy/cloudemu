@@ -2,6 +2,7 @@ package cost
 
 import (
 	"context"
+	"maps"
 
 	"github.com/stackshy/cloudemu/v2/services/pricing"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
@@ -18,9 +19,10 @@ type Inventory interface {
 }
 
 // Line is one always-on resource with its estimated monthly USD cost. The
-// discovery attributes (Provider/Service/Type/Region) are carried through so a
-// wire handler can group the lines by whichever cloud-native dimension its API
-// exposes (service name, resource type, region, …) without re-pricing.
+// discovery attributes (Provider/Service/Type/Region/Tags) are carried through
+// so a wire handler can filter or group the lines by whichever cloud-native
+// dimension its API exposes (service name, resource type, region, tags, …)
+// without re-pricing.
 type Line struct {
 	Provider   string
 	Service    string
@@ -29,6 +31,7 @@ type Line struct {
 	ARN        string
 	Region     string
 	SKU        string
+	Tags       map[string]string
 	MonthlyUSD float64
 }
 
@@ -68,6 +71,7 @@ func Estimate(ctx context.Context, inv Inventory) ([]Line, float64, error) {
 			ARN:        r.ARN,
 			Region:     r.Region,
 			SKU:        r.SKU,
+			Tags:       maps.Clone(r.Tags),
 			MonthlyUSD: est,
 		})
 		total += est

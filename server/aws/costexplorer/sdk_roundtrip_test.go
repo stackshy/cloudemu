@@ -245,13 +245,14 @@ func newMultiRegionCostExplorerClient(t *testing.T) *ce.Client {
 	west := awsprovider.NewRegional(east.Globals(), config.WithRegion("eu-west-1"))
 
 	if _, err := east.EC2.RunInstances(ctx,
-		computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t3.micro"}, 1); err != nil {
+		computedriver.InstanceConfig{ImageID: "ami-1", InstanceType: "t3.micro", Tags: map[string]string{"env": "dev"}}, 1); err != nil {
 		t.Fatalf("east RunInstances: %v", err)
 	}
 
 	if _, err := east.RDS.CreateInstance(ctx, rdsdriver.InstanceConfig{
 		ID: "db-east", Engine: "postgres", InstanceClass: "db.t3.micro",
 		MasterUsername: "admin", MasterUserPassword: "Password123!",
+		Tags: map[string]string{"env": "prod"},
 	}); err != nil {
 		t.Fatalf("east CreateInstance: %v", err)
 	}
@@ -268,7 +269,10 @@ func newMultiRegionCostExplorerClient(t *testing.T) *ce.Client {
 	inv := awsserver.NewAggregatingInventory(func() []*resourcediscovery.Engine {
 		return []*resourcediscovery.Engine{east.ResourceDiscovery, west.ResourceDiscovery}
 	})
-	srv := awsserver.New(awsserver.Drivers{CostExplorer: inv})
+	srv := awsserver.New(awsserver.Drivers{
+		AccountID:    "000000000000",
+		CostExplorer: inv,
+	})
 
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
@@ -536,6 +540,134 @@ func TestSDKGetCostAndUsageFilter(t *testing.T) {
 		}
 	})
 
+	t.Run("match_options_equals_and_case_sensitive", func(t *testing.T) {
+		eastOnly := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRegion, Values: []string{"us-east-1"}},
+		})
+
+		cases := []struct {
+			name string
+			opts []cetypes.MatchOption
+		}{
+			{name: "equals_only", opts: []cetypes.MatchOption{cetypes.MatchOptionEquals}},
+			{name: "case_sensitive_only", opts: []cetypes.MatchOption{cetypes.MatchOptionCaseSensitive}},
+			{name: "equals_and_case_sensitive", opts: []cetypes.MatchOption{cetypes.MatchOptionEquals, cetypes.MatchOptionCaseSensitive}},
+		}
+
+		for _, tc := range cases {
+			t.Run(tc.name, func(t *testing.T) {
+				got := queryMonthlyAmount(t, c, &cetypes.Expression{
+					Dimensions: &cetypes.DimensionValues{
+						Key:          cetypes.DimensionRegion,
+						Values:       []string{"us-east-1"},
+						MatchOptions: tc.opts,
+					},
+				})
+				if !approxEqual(got, eastOnly) {
+					t.Fatalf("MatchOptions=%v cost = %v, want %v", tc.opts, got, eastOnly)
+				}
+			})
+		}
+
+		// Matching is case sensitive.
+		wrongCase := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{
+				Key:          cetypes.DimensionRegion,
+				Values:       []string{"US-EAST-1"},
+				MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionEquals, cetypes.MatchOptionCaseSensitive},
+			},
+		})
+		if wrongCase != 0 {
+			t.Fatalf("uppercase region cost = %v, want 0", wrongCase)
+		}
+	})
+
+	t.Run("record_type", func(t *testing.T) {
+		notCreditRefund := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Not: &cetypes.Expression{
+				Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRecordType, Values: []string{"Credit", "Refund"}},
+			},
+		})
+		if !approxEqual(notCreditRefund, total) {
+			t.Fatalf("Not(RECORD_TYPE in [Credit, Refund]) = %v, want %v", notCreditRefund, total)
+		}
+
+		usageOnly := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRecordType, Values: []string{"Usage"}},
+		})
+		if !approxEqual(usageOnly, total) {
+			t.Fatalf("RECORD_TYPE=Usage = %v, want %v", usageOnly, total)
+		}
+
+		creditOnly := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRecordType, Values: []string{"Credit"}},
+		})
+		if creditOnly != 0 {
+			t.Fatalf("RECORD_TYPE=Credit = %v, want 0", creditOnly)
+		}
+	})
+
+	t.Run("linked_account", func(t *testing.T) {
+		match := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionLinkedAccount, Values: []string{"000000000000"}},
+		})
+		if !approxEqual(match, total) {
+			t.Fatalf("LINKED_ACCOUNT=000000000000 = %v, want %v", match, total)
+		}
+
+		other := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionLinkedAccount, Values: []string{"111111111111"}},
+		})
+		if other != 0 {
+			t.Fatalf("LINKED_ACCOUNT=111111111111 = %v, want 0", other)
+		}
+	})
+
+	t.Run("tags", func(t *testing.T) {
+		rdsOnly := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionService, Values: []string{svcRDS}},
+		})
+		dev := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"dev"}},
+		})
+		if dev <= 0 {
+			t.Fatalf("Tags env=dev = %v, want > 0", dev)
+		}
+
+		prod := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"prod"}},
+		})
+		if !approxEqual(prod, rdsOnly) {
+			t.Fatalf("Tags env=prod = %v, want %v", prod, rdsOnly)
+		}
+
+		prodExplicit := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{
+				Key:          aws.String("env"),
+				Values:       []string{"prod"},
+				MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionEquals, cetypes.MatchOptionCaseSensitive},
+			},
+		})
+		if !approxEqual(prodExplicit, rdsOnly) {
+			t.Fatalf("Tags env=prod explicit MatchOptions = %v, want %v", prodExplicit, rdsOnly)
+		}
+
+		wrongCase := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"PROD"}},
+		})
+		if wrongCase != 0 {
+			t.Fatalf("Tags env=PROD = %v, want 0", wrongCase)
+		}
+
+		absent := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("env"), MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent}},
+		})
+		if absent <= 0 || !approxEqual(prod+dev+absent, total) {
+			t.Fatalf("Tags env ABSENT = %v (prod=%v, dev=%v, total=%v), want >0 and prod+dev+absent=total",
+				absent, prod, dev, total)
+		}
+	})
+
 	t.Run("nested_and_or_not", func(t *testing.T) {
 		ec2East := queryMonthlyAmount(t, c, &cetypes.Expression{
 			And: []cetypes.Expression{
@@ -622,6 +754,73 @@ func TestSDKGetCostForecastFilter(t *testing.T) {
 		t.Fatalf("empty forecast Total = %s %s, want 0 USD",
 			aws.ToString(emptyForecast.Total.Amount), aws.ToString(emptyForecast.Total.Unit))
 	}
+
+	t.Run("record_type_and_linked_account_and_tags", func(t *testing.T) {
+		fcNotCredit, err := c.GetCostForecast(ctx, &ce.GetCostForecastInput{
+			Granularity: cetypes.GranularityMonthly,
+			Metric:      cetypes.MetricUnblendedCost,
+			TimePeriod:  tp,
+			Filter: &cetypes.Expression{
+				Not: &cetypes.Expression{
+					Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRecordType, Values: []string{"Credit", "Refund"}},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatalf("GetCostForecast Not(RECORD_TYPE): %v", err)
+		}
+		if !approxEqual(amount(t, fcNotCredit.Total.Amount), wantMax) {
+			t.Fatalf("forecast Not(RECORD_TYPE) = %v, want %v", amount(t, fcNotCredit.Total.Amount), wantMax)
+		}
+
+		fcAcct, err := c.GetCostForecast(ctx, &ce.GetCostForecastInput{
+			Granularity: cetypes.GranularityMonthly,
+			Metric:      cetypes.MetricUnblendedCost,
+			TimePeriod:  tp,
+			Filter: &cetypes.Expression{
+				Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionLinkedAccount, Values: []string{"000000000000"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("GetCostForecast LINKED_ACCOUNT match: %v", err)
+		}
+		if !approxEqual(amount(t, fcAcct.Total.Amount), wantMax) {
+			t.Fatalf("forecast LINKED_ACCOUNT match = %v, want %v", amount(t, fcAcct.Total.Amount), wantMax)
+		}
+
+		fcOtherAcct, err := c.GetCostForecast(ctx, &ce.GetCostForecastInput{
+			Granularity: cetypes.GranularityMonthly,
+			Metric:      cetypes.MetricUnblendedCost,
+			TimePeriod:  tp,
+			Filter: &cetypes.Expression{
+				Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionLinkedAccount, Values: []string{"999999999999"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("GetCostForecast LINKED_ACCOUNT other: %v", err)
+		}
+		if amount(t, fcOtherAcct.Total.Amount) != 0 {
+			t.Fatalf("forecast LINKED_ACCOUNT other = %v, want 0", amount(t, fcOtherAcct.Total.Amount))
+		}
+
+		rdsMonthly := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionService, Values: []string{"Amazon Relational Database Service"}},
+		})
+		fcTag, err := c.GetCostForecast(ctx, &ce.GetCostForecastInput{
+			Granularity: cetypes.GranularityMonthly,
+			Metric:      cetypes.MetricUnblendedCost,
+			TimePeriod:  tp,
+			Filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"prod"}},
+			},
+		})
+		if err != nil {
+			t.Fatalf("GetCostForecast Tags: %v", err)
+		}
+		if !approxEqual(amount(t, fcTag.Total.Amount), 2*rdsMonthly) {
+			t.Fatalf("forecast Tags env=prod = %v, want %v", amount(t, fcTag.Total.Amount), 2*rdsMonthly)
+		}
+	})
 }
 
 func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
@@ -635,11 +834,6 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 		wantMsg string
 	}{
 		{
-			name:    "tags_filter_unsupported",
-			filter:  &cetypes.Expression{Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"prod"}}},
-			wantMsg: "Filter by Tags is not supported by the emulator",
-		},
-		{
 			name:    "cost_categories_unsupported",
 			filter:  &cetypes.Expression{CostCategories: &cetypes.CostCategoryValues{Key: aws.String("team"), Values: []string{"core"}}},
 			wantMsg: "Filter by CostCategories is not supported by the emulator",
@@ -649,7 +843,7 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 			filter: &cetypes.Expression{
 				Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionAz, Values: []string{"us-east-1a"}},
 			},
-			wantMsg: `Filter dimension "AZ" is not supported by the emulator; supported dimensions are SERVICE, REGION`,
+			wantMsg: `Filter dimension "AZ" is not supported by the emulator; supported dimensions are SERVICE, REGION, RECORD_TYPE, LINKED_ACCOUNT`,
 		},
 		{
 			name: "match_options_contains_unsupported",
@@ -660,7 +854,18 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionContains},
 				},
 			},
-			wantMsg: `MatchOption "CONTAINS" is not supported by the emulator; only EQUALS is supported`,
+			wantMsg: `MatchOption "CONTAINS" is not supported by the emulator; only EQUALS, CASE_SENSITIVE are supported`,
+		},
+		{
+			name: "match_options_case_insensitive_unsupported",
+			filter: &cetypes.Expression{
+				Dimensions: &cetypes.DimensionValues{
+					Key:          cetypes.DimensionRegion,
+					Values:       []string{"us-east-1"},
+					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionCaseInsensitive},
+				},
+			},
+			wantMsg: `MatchOption "CASE_INSENSITIVE" is not supported by the emulator; only EQUALS, CASE_SENSITIVE are supported`,
 		},
 		{
 			name: "malformed_two_operators_at_one_level",
@@ -671,12 +876,12 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 				},
 				Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRegion, Values: []string{"eu-west-1"}},
 			},
-			wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories",
+			wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories, ProductAttributes",
 		},
 		{
 			name:    "malformed_empty_expression",
 			filter:  &cetypes.Expression{},
-			wantMsg: "Expression must specify one of: And, Or, Not, Dimensions, Tags, CostCategories",
+			wantMsg: "Expression must specify one of: And, Or, Not, Dimensions, Tags, CostCategories, ProductAttributes",
 		},
 		{
 			name:    "malformed_and_empty_list",
@@ -703,14 +908,50 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 			wantMsg: `Dimensions.Values is required for dimension "REGION"`,
 		},
 		{
+			name: "malformed_tags_no_key",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{Values: []string{"prod"}},
+			},
+			wantMsg: "Tags.Key is required",
+		},
+		{
+			name: "malformed_tags_no_values",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{Key: aws.String("env")},
+			},
+			wantMsg: `Tags.Values is required for tag "env"`,
+		},
+		{
+			name: "malformed_tags_absent_with_values",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{
+					Key:          aws.String("env"),
+					Values:       []string{"prod"},
+					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent},
+				},
+			},
+			wantMsg: `Tags.Values must be omitted when MatchOptions contains ABSENT`,
+		},
+		{
+			name: "tags_match_option_contains_unsupported",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{
+					Key:          aws.String("env"),
+					Values:       []string{"prod"},
+					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionContains},
+				},
+			},
+			wantMsg: `MatchOption "CONTAINS" is not supported for Tags by the emulator; only EQUALS, ABSENT, CASE_SENSITIVE are supported`,
+		},
+		{
 			name: "or_with_second_branch_unsupported_not_ignored",
 			filter: &cetypes.Expression{
 				Or: []cetypes.Expression{
 					{Dimensions: &cetypes.DimensionValues{Key: cetypes.DimensionRegion, Values: []string{"us-east-1"}}},
-					{Tags: &cetypes.TagValues{Key: aws.String("env"), Values: []string{"prod"}}},
+					{CostCategories: &cetypes.CostCategoryValues{Key: aws.String("team"), Values: []string{"core"}}},
 				},
 			},
-			wantMsg: "Filter by Tags is not supported by the emulator",
+			wantMsg: "Filter by CostCategories is not supported by the emulator",
 		},
 	}
 
@@ -835,7 +1076,17 @@ func TestSDKCostExplorerFilterInventoryErrorAndWireEmptyLists(t *testing.T) {
 			{
 				name:    "multi_root_exact_message",
 				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"And":[{"Dimensions":{"Key":"REGION","Values":["us-east-1"]}}],"Not":{"Dimensions":{"Key":"REGION","Values":["eu-west-1"]}}}}`,
-				wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories",
+				wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories, ProductAttributes",
+			},
+			{
+				name:    "product_attributes_alone_unsupported",
+				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"ProductAttributes":{"Key":"model","Values":["claude"]}}}`,
+				wantMsg: "Filter by ProductAttributes is not supported by the emulator",
+			},
+			{
+				name:    "dimensions_and_product_attributes_multi_root",
+				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"Dimensions":{"Key":"REGION","Values":["us-east-1"]},"ProductAttributes":{"Key":"model","Values":["claude"]}}}`,
+				wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories, ProductAttributes",
 			},
 		}
 

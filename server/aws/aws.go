@@ -881,7 +881,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	}
 
 	if d.CostExplorer != nil {
-		var ceOpts []costexplorersrv.Option
+		ceOpts := []costexplorersrv.Option{costexplorersrv.WithAccountID(d.AccountID)}
 		if spHandler != nil {
 			ceOpts = append(ceOpts, costexplorersrv.WithSavingsPlans(spHandler.RangeCommitments(), d.AccountID, d.Clock))
 		}

@@ -105,6 +105,13 @@ func invalid(format string, args ...any) error {
 // Option configures a Handler.
 type Option func(*Handler)
 
+// WithAccountID sets the account ID used for LINKED_ACCOUNT filter evaluation.
+func WithAccountID(accountID string) Option {
+	return func(h *Handler) {
+		h.account = accountID
+	}
+}
+
 // WithSavingsPlans gives the Savings Plans coverage/utilization operations their
 // source of purchased plans. accountID is the account the plans belong to (the
 // LINKED_ACCOUNT dimension); clock (nil = real clock) bounds reporting windows to
@@ -112,6 +119,9 @@ type Option func(*Handler)
 func WithSavingsPlans(src cost.RangeCommitments, accountID string, clock config.Clock) Option {
 	return func(h *Handler) {
 		h.sp = &spSource{src: src, accountID: accountID, clock: clock}
+		if h.account == "" {
+			h.account = accountID
+		}
 	}
 }
 
@@ -130,6 +140,10 @@ func (h *Handler) now() time.Time {
 }
 
 func (h *Handler) accountID() string {
+	if h.account != "" {
+		return h.account
+	}
+
 	if h.sp == nil {
 		return ""
 	}
