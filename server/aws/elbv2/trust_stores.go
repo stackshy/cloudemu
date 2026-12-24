@@ -303,17 +303,36 @@ func revocationsResultOf(revs []lbdriver.TrustStoreRevocation, next string) revo
 	return res
 }
 
-// revocationIDs parses a RevocationIds.member list.
-func revocationIDs(r *http.Request) []int64 {
-	var ids []int64
-
-	for _, s := range awsquery.ListStrings(r.Form, "RevocationIds.member") {
-		if n, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil {
-			ids = append(ids, n)
-		}
+// parseRevocationID parses one revocation id (a Long in the API model).
+func parseRevocationID(name, raw string) (int64, error) {
+	n, err := strconv.ParseInt(strings.TrimSpace(raw), 10, 64)
+	if err != nil {
+		return 0, cerrors.Newf(cerrors.InvalidArgument, "%s '%s' is not a valid revocation id", name, raw)
 	}
 
-	return ids
+	return n, nil
+}
+
+// revocationIDs parses the RevocationIds.member list, which RemoveTrustStoreRevocations
+// requires and DescribeTrustStoreRevocations treats as an optional filter.
+func revocationIDs(r *http.Request, required bool) ([]int64, error) {
+	raw := awsquery.ListStrings(r.Form, "RevocationIds.member")
+	if len(raw) == 0 && required {
+		return nil, cerrors.New(cerrors.InvalidArgument, "RevocationIds must contain at least one revocation id")
+	}
+
+	ids := make([]int64, 0, len(raw))
+
+	for _, s := range raw {
+		n, err := parseRevocationID("RevocationIds", s)
+		if err != nil {
+			return nil, err
+		}
+
+		ids = append(ids, n)
+	}
+
+	return ids, nil
 }
 
 func (h *Handler) removeTrustStoreRevocations(w http.ResponseWriter, r *http.Request) {
@@ -322,7 +341,13 @@ func (h *Handler) removeTrustStoreRevocations(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if err := ts.RemoveTrustStoreRevocations(r.Context(), r.Form.Get("TrustStoreArn"), revocationIDs(r)); err != nil {
+	ids, err := revocationIDs(r, true)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if err := ts.RemoveTrustStoreRevocations(r.Context(), r.Form.Get("TrustStoreArn"), ids); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -341,7 +366,13 @@ func (h *Handler) describeTrustStoreRevocations(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	revs, err := ts.DescribeTrustStoreRevocations(r.Context(), r.Form.Get("TrustStoreArn"), revocationIDs(r))
+	ids, err := revocationIDs(r, false)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	revs, err := ts.DescribeTrustStoreRevocations(r.Context(), r.Form.Get("TrustStoreArn"), ids)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -362,7 +393,11 @@ func (h *Handler) getTrustStoreRevocationContent(w http.ResponseWriter, r *http.
 		return
 	}
 
-	id, _ := strconv.ParseInt(r.Form.Get("RevocationId"), 10, 64)
+	id, err := parseRevocationID("RevocationId", r.Form.Get("RevocationId"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 
 	obj, err := ts.GetTrustStoreRevocationContent(r.Context(), r.Form.Get("TrustStoreArn"), id)
 	if err != nil {

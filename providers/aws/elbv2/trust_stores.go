@@ -356,7 +356,8 @@ func (m *Mock) trustStoreReady(rec *trustStoreRec) error {
 }
 
 // ModifyTrustStore replaces the CA bundle of a trust store. Revocation lists are
-// kept.
+// kept. The reference does not list TrustStoreNotReady for this operation, so a
+// store still being created can be modified.
 func (m *Mock) ModifyTrustStore(ctx context.Context, arn string, src driver.BundleSource) (*driver.TrustStore, error) {
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
@@ -364,10 +365,6 @@ func (m *Mock) ModifyTrustStore(ctx context.Context, arn string, src driver.Bund
 	rec, ok := m.trustStores[arn]
 	if !ok {
 		return nil, trustStoreNotFound(arn)
-	}
-
-	if err := m.trustStoreReady(rec); err != nil {
-		return nil, err
 	}
 
 	version, n, err := m.loadBundle(ctx, src)

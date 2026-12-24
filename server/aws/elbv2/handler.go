@@ -142,7 +142,10 @@ func (*Handler) Matches(r *http.Request) bool {
 	// DescribeTags and the capacity reservation verbs (shared with EC2),
 	// DescribeAccountLimits (CloudFormation) and GetResourcePolicy (Redshift) are
 	// query verbs other services use too. Claim them only when the SigV4 credential
-	// scope names elbv2, so the other service's handler gets its own calls.
+	// scope names elbv2, so the other service's handler gets its own calls. An
+	// unsigned call has no scope and falls through to the other service: real AWS
+	// tells the services apart by endpoint host and rejects unsigned ELBv2 calls
+	// anyway, so on the shared port only the scope can decide.
 	if _, shared := sharedQueryActions[action]; shared {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
 	}

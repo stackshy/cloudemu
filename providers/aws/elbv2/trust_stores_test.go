@@ -241,7 +241,8 @@ func TestTrustStoreAsyncSettle(t *testing.T) {
 		t.Fatalf("status = %s, want CREATING", ts.Status)
 	}
 
-	if _, err = m.ModifyTrustStore(ctx, ts.ARN, bundleSrc); codeOf(err) != driver.ErrCodeTrustStoreNotReady {
+	// ModifyTrustStore does not list TrustStoreNotReady, so it works while CREATING.
+	if _, err = m.ModifyTrustStore(ctx, ts.ARN, bundleSrc); err != nil {
 		t.Fatalf("modify while creating: %v", err)
 	}
 
