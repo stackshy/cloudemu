@@ -28,7 +28,7 @@ func seedTailFamilies(c *casClient, rg, guid string) (paths []string, tagScope s
 		`"condition":{"allOf":[{"field":"category","equals":"Administrative"}]},"actions":{"actionGroups":[]}}}`)
 
 	diag := ag + "/providers/microsoft.insights/diagnosticSettings/ds1"
-	c.mustPut(diag, `{"properties":{"logs":[]}}`)
+	c.mustPut(diag, partnerDiagBody)
 
 	topic := resPath(rg, "Microsoft.EventGrid/topics", "egt"+sfx)
 	c.mustPut(topic, loc)
