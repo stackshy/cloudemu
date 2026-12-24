@@ -17,17 +17,17 @@ func TestDeleteBucketRefusesNoncurrentVersions(t *testing.T) {
 	ctx := context.Background()
 	m := newTestMock()
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
-	require.NoError(t, m.SetBucketVersioning(ctx, "b1", true))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
+	require.NoError(t, m.SetBucketVersioning(ctx, "bucket1", true))
 
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", []byte("v1"), "text/plain", nil))
-	require.NoError(t, m.PutObject(ctx, "b1", "k1", []byte("v2"), "text/plain", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", []byte("v1"), "text/plain", nil))
+	require.NoError(t, m.PutObject(ctx, "bucket1", "k1", []byte("v2"), "text/plain", nil))
 
 	// Deleting the live object archives the current generation as noncurrent, so
 	// no live object remains but a noncurrent version does.
-	require.NoError(t, m.DeleteObject(ctx, "b1", "k1"))
+	require.NoError(t, m.DeleteObject(ctx, "bucket1", "k1"))
 
-	err := m.DeleteBucket(ctx, "b1")
+	err := m.DeleteBucket(ctx, "bucket1")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not empty")
 }
@@ -39,16 +39,16 @@ func TestUpdateObjectBumpsUpdatedNotCreated(t *testing.T) {
 	m := newTestMock()
 	clk := m.opts.Clock.(*config.FakeClock)
 
-	require.NoError(t, m.CreateBucket(ctx, "b1"))
+	require.NoError(t, m.CreateBucket(ctx, "bucket1"))
 
-	created, err := m.PutObjectGCS(ctx, "b1", "k1", []byte("data"), "text/plain", nil, nil, driver.GCSPrecondition{})
+	created, err := m.PutObjectGCS(ctx, "bucket1", "k1", []byte("data"), "text/plain", nil, nil, driver.GCSPrecondition{})
 	require.NoError(t, err)
 	require.Equal(t, created.Created, created.LastModified, "a fresh write has equal created and updated")
 
 	clk.Advance(time.Hour)
 
 	val := "bar"
-	patched, err := m.UpdateObjectGCS(ctx, "b1", "k1", driver.GCSObjectUpdate{
+	patched, err := m.UpdateObjectGCS(ctx, "bucket1", "k1", driver.GCSObjectUpdate{
 		Metadata: map[string]*string{"foo": &val},
 	}, driver.GCSPrecondition{})
 	require.NoError(t, err)

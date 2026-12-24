@@ -107,7 +107,10 @@ type FunctionEngine interface {
 // FunctionDeployment describes the code and runtime contract a FunctionEngine
 // must be able to execute.
 type FunctionDeployment struct {
-	Name    string            // function name (the Invoke/Remove key)
+	// Name is the Invoke/Remove key: the function name. Under AsyncSettle an
+	// AWS Lambda code update deploys to "<name>.update-<id>" instead, so the
+	// previous deployment keeps serving invocations until the update completes.
+	Name    string
 	Runtime string            // e.g. "python3.12", "nodejs20.x"
 	Handler string            // e.g. "main.handler" (file.function)
 	Code    []byte            // deployment package (a .zip archive)
@@ -127,6 +130,7 @@ type FunctionResult struct {
 	Payload       []byte // the JSON the handler returned
 	Logs          string // stdout/stderr the invocation produced
 	FunctionError string // non-empty if the handler raised; mirrors X-Amz-Function-Error
+	ErrorType     string // the raised exception's type (e.g. "ValueError"), when the runtime reports one
 }
 
 // ComputeEngine optionally backs virtual-machine instances with a real backing

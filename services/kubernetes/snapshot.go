@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -64,6 +66,13 @@ type clusterSnapshot struct {
 	// ServerVersion is what the cluster reports on /version. Older snapshots
 	// lack it and restore with the default.
 	ServerVersion *version.Info `json:"serverVersion,omitempty"`
+	// Flavor is the served API surface. An OpenShift cluster must restore as
+	// OpenShift, or its *.openshift.io stores are skipped as unknown. Older
+	// snapshots lack it and restore as Kubernetes, which is what they were.
+	Flavor Flavor `json:"flavor,omitempty"`
+	// OAuthTokens maps each minted OAuth access token to its user, so a client
+	// that ran `oc login` still resolves to that user after a restore.
+	OAuthTokens map[string]string `json:"oauthTokens,omitempty"`
 
 	// ManagedNodes and NextNodeOrdinal carry the managed node pool state: that
 	// the bootstrap nodes were retired (strict scheduling) and the node IP
@@ -131,6 +140,8 @@ func (s *ClusterState) snapshot() clusterSnapshot {
 		NextClusterIP: s.nextClusterIP,
 		NextPodIP:     s.nextPodIP,
 		ServerVersion: &serverVersion,
+		Flavor:        s.flavor,
+		OAuthTokens:   maps.Clone(s.oauthTokens),
 
 		ManagedNodes:    s.managedNodes,
 		NextNodeOrdinal: s.nextNodeOrdinal,
@@ -191,6 +202,21 @@ func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("kubernetes: parse snapshot: %w", err)
 	}
 
+	hooks, err := s.installClusters(&snap)
+	if err != nil {
+		return err
+	}
+
+	// Outside s.mu: the hooks call back into the server.
+	for _, fn := range hooks {
+		fn()
+	}
+
+	return nil
+}
+
+// installClusters loads the snapshot's clusters and returns the restore hooks.
+func (s *APIServer) installClusters(snap *apiServerSnapshot) ([]func(), error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -199,13 +225,13 @@ func (s *APIServer) Restore(_ context.Context, data json.RawMessage) error {
 
 		state, err := s.restoreClusterLocked(&cs)
 		if err != nil {
-			return fmt.Errorf("kubernetes: restore cluster %s: %w", uid, err)
+			return nil, fmt.Errorf("kubernetes: restore cluster %s: %w", uid, err)
 		}
 
 		s.clusters[uid] = state
 	}
 
-	return nil
+	return slices.Clone(s.restoreHooks), nil
 }
 
 // restoreClusterLocked builds one ClusterState from a snapshot. The caller holds
@@ -218,7 +244,7 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 		return nil, err
 	}
 
-	st := newClusterState(s.clock, s.admissionEnabled, s.admissionClient, s.lifecycleProgression, s.nodeCount)
+	st := newClusterState(s.clock, s.admissionEnabled, s.admissionClient, s.lifecycleProgression, s.nodeCount, cs.Flavor)
 
 	// Wholesale-replace the typed maps: the snapshot is the source of truth, so
 	// the fresh seed (including its throwaway UIDs) is discarded entirely.
@@ -255,9 +281,20 @@ func (s *APIServer) restoreClusterLocked(cs *clusterSnapshot) (*ClusterState, er
 		st.nextPodIP = cs.NextPodIP
 	}
 
+	maps.Copy(st.oauthTokens, cs.OAuthTokens)
+
+	// A snapshot saved before Projects were kept in step with namespaces has the
+	// namespaces but no Project objects; give each namespace its project.
+	st.backfillProjectsLocked()
+
 	if cs.ServerVersion != nil && cs.ServerVersion.GitVersion != "" {
 		st.serverVersion = *cs.ServerVersion
 	}
+
+	// The restored objects may hold deletions still waiting.
+	st.graceMayPend.Store(true)
+	st.foregroundMayPend.Store(true)
+	st.reindexLocked()
 
 	return st, nil
 }
@@ -292,7 +329,20 @@ func restoreRegistryStores(st *ClusterState, stores map[string]registryStoreSnap
 			continue
 		}
 
-		store.items = nonNilMap(rs.Items)
+		if store.items == nil {
+			store.items = make(map[string]*unstructured.Unstructured)
+		}
+		// Copy first: the CRD definition store can alias its snapshot map.
+		restored := make(map[string]*unstructured.Unstructured, len(rs.Items))
+		for itemKey, obj := range rs.Items {
+			restored[itemKey] = obj
+		}
+
+		clear(store.items)
+
+		for itemKey, obj := range restored {
+			store.items[itemKey] = obj
+		}
 	}
 }
 

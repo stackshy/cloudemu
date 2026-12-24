@@ -1,10 +1,14 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	dockercompute "github.com/stackshy/cloudemu/v2/contrib/dockerengine/compute"
@@ -56,6 +60,19 @@ const (
 // but the docker socket/CLI is absent.
 const reasonNoDocker = "no docker socket"
 
+// reasonPostgresRoot is the degrade reason when --db=postgres is selected but the
+// server runs as root: Postgres' initdb refuses to run as root, so the embedded
+// engine could never start (#1819).
+const reasonPostgresRoot = "embedded postgres cannot run as root"
+
+// detailMySQLOnlyRoot is the --db=both MODE detail when the server runs as root:
+// the Docker MySQL half is real, the Postgres half stays in-memory.
+const detailMySQLOnlyRoot = "docker mysql; postgres in-memory, cannot run as root"
+
+// dockerSocketHint follows the degrade warnings when a Docker-backed engine fell
+// back because no daemon answered.
+const dockerSocketHint = "hint: to use Docker-backed engines in a container, add -v /var/run/docker.sock:/var/run/docker.sock"
+
 // defaultEnginePort lets a Docker/embedded engine pick its standard port.
 const defaultEnginePort = 0
 
@@ -78,6 +95,10 @@ type engineSelection struct {
 	containers string
 	storage    string
 	storageDir string // root dir for --storage=localfs; empty picks a temp dir
+
+	// euid reports the process's effective uid; nil uses os.Geteuid. Tests set
+	// it to force the root and non-root paths on any host.
+	euid func() int
 }
 
 // engineMode is one capability's resolved backing for the startup MODE banner:
@@ -152,7 +173,7 @@ func (s *engineSelection) buildEngineOptions(dockerAvailable func() bool) ([]con
 
 	// A zero-value selection field means "off" (in-memory): the flag path always
 	// resolves to "off", but a directly-constructed selection may leave it empty.
-	if err := addErr(databaseOption(orOff(s.db), dockerAvailable)); err != nil {
+	if err := addErr(databaseOption(orOff(s.db), dockerAvailable, s.runningAsRoot())); err != nil {
 		return nil, nil, err
 	}
 
@@ -175,12 +196,18 @@ func (s *engineSelection) buildEngineOptions(dockerAvailable func() bool) ([]con
 }
 
 // databaseOption builds the database-engine option for the selection. mysql/both
-// need Docker; without it they degrade to in-memory.
-func databaseOption(v string, dockerAvailable func() bool) (config.Option, engineMode, error) {
+// need Docker; without it they degrade to in-memory. The embedded Postgres engine
+// cannot run as root: asRoot degrades postgres to in-memory and narrows both to
+// MySQL only.
+func databaseOption(v string, dockerAvailable func() bool, asRoot bool) (config.Option, engineMode, error) {
 	switch v {
 	case engineOff:
 		return nil, engineMode{capDB, modeOff, ""}, nil
 	case dbPostgres:
+		if asRoot {
+			return nil, engineMode{capDB, modeMemory, reasonPostgresRoot}, nil
+		}
+
 		return config.WithDatabaseEngine(realpostgres.New(defaultEnginePort)),
 			engineMode{capDB, modeReal, "embedded postgres"}, nil
 	case dbMySQL:
@@ -193,6 +220,20 @@ func databaseOption(v string, dockerAvailable func() bool) (config.Option, engin
 	case dbBoth:
 		if !dockerAvailable() {
 			return nil, engineMode{capDB, modeMemory, reasonNoDocker}, nil
+		}
+
+		if asRoot {
+			// Keep MySQL real; Postgres-family requests match no entry, which the
+			// dispatcher treats as a no-op, so they stay in-memory.
+			my := dockermysql.New(defaultEnginePort)
+			eng := closableDB{
+				DatabaseEngine: dbengine.NewMultiEngine(
+					dbengine.FamilyEngine{Match: dbengine.IsMySQLFamily, Engine: my},
+				),
+				backings: []io.Closer{my},
+			}
+
+			return config.WithDatabaseEngine(eng), engineMode{capDB, modeReal, detailMySQLOnlyRoot}, nil
 		}
 
 		pg, my := realpostgres.New(defaultEnginePort), dockermysql.New(defaultEnginePort)
@@ -294,13 +335,42 @@ func orOff(v string) string {
 	return v
 }
 
-// dockerAvailable reports whether the docker CLI is on PATH. The dockerengine
-// module gates on this too, but its check lives in an internal package that
-// another module cannot import, so this mirrors that one-line probe.
-func dockerAvailable() bool {
-	_, err := exec.LookPath("docker")
+// runningAsRoot reports whether the server runs as uid 0, where the embedded
+// Postgres engine cannot start (initdb refuses root). os.Geteuid is -1 on
+// Windows, which counts as non-root.
+func (s *engineSelection) runningAsRoot() bool {
+	if s.euid != nil {
+		return s.euid() == 0
+	}
 
-	return err == nil
+	return os.Geteuid() == 0
+}
+
+// dockerProbeTimeout bounds the startup check that the Docker daemon answers.
+const dockerProbeTimeout = 3 * time.Second
+
+// dockerAvailable reports whether a Docker daemon is reachable. The :engines
+// image always ships the docker CLI, so finding it on PATH is not enough: with
+// no socket mounted the first container launch would fail at request time. The
+// probe goes through the CLI, so DOCKER_HOST, contexts, Colima, Podman and
+// Docker Desktop socket paths all work.
+func dockerAvailable() bool {
+	return dockerDaemonReachable("docker", dockerProbeTimeout)
+}
+
+// dockerDaemonReachable runs `<bin> version --format {{.Server.Version}}` and
+// reports whether it succeeded with a server version before timeout. The
+// command fails when the CLI is missing or the daemon cannot be reached.
+func dockerDaemonReachable(bin string, timeout time.Duration) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	out, err := exec.CommandContext(ctx, bin, "version", "--format", "{{.Server.Version}}").Output()
+	if err != nil {
+		return false
+	}
+
+	return strings.TrimSpace(string(out)) != ""
 }
 
 // closableDB adds Close over the two backings behind dbengine.NewMultiEngine:

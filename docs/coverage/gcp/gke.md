@@ -3,7 +3,7 @@
 
 provider-native `gke` wire service (GCP-only) · no portable driver · [GCP index](./README.md)
 
-## Operations (28)
+## Operations (32)
 
 | Operation | Description |
 | --- | --- |
@@ -22,9 +22,11 @@ provider-native `gke` wire service (GCP-only) · no portable driver · [GCP inde
 | `ListNodePools` |  |
 | `ListOperations` |  |
 | `RollbackNodePool` |  |
+| `SetAddons` |  |
 | `SetClusterLogging` |  |
 | `SetClusterMonitoring` |  |
 | `SetLegacyAbac` |  |
+| `SetLocations` |  |
 | `SetMaintenancePolicy` |  |
 | `SetMasterAuth` |  |
 | `SetNetworkPolicy` |  |
@@ -34,7 +36,9 @@ provider-native `gke` wire service (GCP-only) · no portable driver · [GCP inde
 | `SetResourceLabels` |  |
 | `StartIPRotation` |  |
 | `UpdateCluster` |  |
+| `UpdateMaster` |  |
 | `UpdateNodePool` |  |
+| `Zones` |  |
 
 ## Not in scope
 

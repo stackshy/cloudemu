@@ -17,15 +17,16 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `aoss` | [AOSS](./aws/aoss.md) | - | - | - | 29 |
 | `apigateway` | [APIGateway](./aws/apigateway.md) | - | - | - | 58 |
 | `apigatewaygcp` | - | - | [APIGateway](./gcp/apigateway.md) | - | 16 |
-| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 33 |
+| `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 34 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 4 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
-| `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 41 |
+| `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |
+| `aro` | - | [ARO](./azure/aro.md) | - | - | 11 |
 | `athena` | [Athena](./aws/athena.md) | - | - | - | 38 |
 | `azureai` | - | [AI](./azure/ai.md) | - | - | 92 |
 | `azurefirewall` | - | [Firewall](./azure/firewall.md) | - | - | 12 |
@@ -48,9 +49,9 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `cloudbilling` | - | - | [Cloudbilling](./gcp/cloudbilling.md) | - | 14 |
 | `clouddeploy` | - | - | [CloudDeploy](./gcp/clouddeploy.md) | - | 11 |
 | `cloudformation` | [CloudFormation](./aws/cloudformation.md) | - | - | - | 26 |
-| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 31 |
+| `cloudfront` | [CloudFront](./aws/cloudfront.md) | - | - | - | 44 |
 | `cloudids` | - | - | [CloudIDS](./gcp/cloudids.md) | - | 6 |
-| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 18 |
+| `cloudrun` | - | - | [CloudRun](./gcp/cloudrun.md) | - | 25 |
 | `cloudsql` | - | - | [CloudSQL](./gcp/cloudsql.md) | - | 21 |
 | `cloudtasks` | - | - | [CloudTasks](./gcp/cloudtasks.md) | - | 16 |
 | `cloudtrail` | [CloudTrail](./aws/cloudtrail.md) | - | - | - | 60 |
@@ -92,7 +93,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `filestore` | - | - | [Filestore](./gcp/filestore.md) | - | 5 |
 | `fis` | [FIS](./aws/fis.md) | - | - | - | 12 |
 | `frontdoor` | - | [FrontDoor](./azure/frontdoor.md) | - | - | 12 |
-| `gke` | - | - | [GKE](./gcp/gke.md) | - | 28 |
+| `gke` | - | - | [GKE](./gcp/gke.md) | - | 32 |
 | `gkebackup` | - | - | [GKEBackup](./gcp/gkebackup.md) | - | 11 |
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
@@ -135,6 +136,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `networkfirewall` | [NetworkFirewall](./aws/networkfirewall.md) | - | - | - | 23 |
 | `networking` | [VPC](./aws/vpc.md) | [VNet](./azure/vnet.md) | [VPC](./gcp/vpc.md) | [VCN](./oci/vcn.md) | 57 |
 | `notification` | [SNS](./aws/sns.md) | [NotificationHubs](./azure/notificationhubs.md) | [FCM](./gcp/fcm.md) | [Notifications](./oci/notifications.md) | 9 |
+| `oauth` | - | - | [OAuth](./gcp/oauth.md) | - | 1 |
 | `opensearch` | [OpenSearch](./aws/opensearch.md) | - | - | - | 96 |
 | `parameterstore` | [SSM](./aws/ssm.md) | - | - | - | 9 |
 | `postgresflex` | - | [PostgresFlex](./azure/postgresflex.md) | - | - | 21 |
@@ -167,7 +169,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |
 | `signalr` | - | [SignalR](./azure/signalr.md) | - | - | 10 |
 | `snapshots` | - | [Snapshots](./azure/snapshots.md) | - | - | 5 |
-| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 12 |
+| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 25 |
 | `sql` | - | [SQL](./azure/sql.md) | - | - | 21 |
 | `sqlvirtualmachine` | - | [SQLVirtualMachine](./azure/sqlvirtualmachine.md) | - | - | 9 |
 | `sshpublickeys` | - | [Sshpublickeys](./azure/sshpublickeys.md) | - | - | 7 |

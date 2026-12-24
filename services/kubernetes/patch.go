@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	jsonpatch "gopkg.in/evanphx/json-patch.v4"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
 )
 
@@ -122,11 +123,11 @@ func mergePatch(target, patch []byte) ([]byte, error) {
 		patchVal  any
 	)
 
-	if err := json.Unmarshal(target, &targetVal); err != nil {
+	if err := utiljson.Unmarshal(target, &targetVal); err != nil {
 		return nil, err
 	}
 
-	if err := json.Unmarshal(patch, &patchVal); err != nil {
+	if err := utiljson.Unmarshal(patch, &patchVal); err != nil {
 		return nil, err
 	}
 

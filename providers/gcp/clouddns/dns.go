@@ -5,6 +5,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"sync"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -14,8 +15,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// Compile-time check that Mock implements driver.DNS.
-var _ driver.DNS = (*Mock)(nil)
+// Compile-time checks that Mock implements driver.DNS and the GCP extras.
+var (
+	_ driver.DNS       = (*Mock)(nil)
+	_ driver.GCPExtras = (*Mock)(nil)
+)
 
 // Mock is an in-memory mock implementation of the GCP Cloud DNS service.
 type Mock struct {
@@ -23,6 +27,15 @@ type Mock struct {
 	records      *memstore.Store[driver.RecordInfo]
 	healthChecks *memstore.Store[driver.HealthCheckInfo]
 	opts         *config.Options
+
+	// extMu serializes the check-then-write spans of the GCP-only extras
+	// (policies, response policies, rules, zone operations).
+	extMu            sync.Mutex
+	policies         *memstore.Store[driver.GCPPolicy]
+	responsePolicies *memstore.Store[driver.GCPResponsePolicy]
+	rules            *memstore.Store[driver.GCPResponsePolicyRule]
+	zoneOps          *memstore.Store[driver.ZoneOperation]
+	changes          *memstore.Store[[]driver.GCPChange]
 }
 
 // New creates a new Cloud DNS mock with the given configuration options.
@@ -32,6 +45,12 @@ func New(opts *config.Options) *Mock {
 		records:      memstore.New[driver.RecordInfo](),
 		healthChecks: memstore.New[driver.HealthCheckInfo](),
 		opts:         opts,
+
+		policies:         memstore.New[driver.GCPPolicy](),
+		responsePolicies: memstore.New[driver.GCPResponsePolicy](),
+		rules:            memstore.New[driver.GCPResponsePolicyRule](),
+		zoneOps:          memstore.New[driver.ZoneOperation](),
+		changes:          memstore.New[[]driver.GCPChange](),
 	}
 }
 
@@ -71,18 +90,9 @@ func cloneNetworks(in []driver.VisibilityNetwork) []driver.VisibilityNetwork {
 	return append([]driver.VisibilityNetwork(nil), in...)
 }
 
-// mergeDNSSEC returns the incoming DNSSEC config (cloned) when a patch carries
-// one, else preserves the existing value, so a patch that omits it is a no-op.
-func mergeDNSSEC(existing, incoming *driver.DNSSECConfig) *driver.DNSSECConfig {
-	if incoming == nil {
-		return existing
-	}
-
-	return cloneDNSSEC(incoming)
-}
-
-// mergeNetworks returns the incoming visibility networks (cloned) when a patch
-// carries them, else preserves the existing slice.
+// mergeNetworks, mergeForwarding, mergePeering and mergeLogging keep the stored
+// value when an update omits the field (nil). A non-nil but empty value clears
+// it.
 func mergeNetworks(existing, incoming []driver.VisibilityNetwork) []driver.VisibilityNetwork {
 	if incoming == nil {
 		return existing
@@ -91,8 +101,6 @@ func mergeNetworks(existing, incoming []driver.VisibilityNetwork) []driver.Visib
 	return cloneNetworks(incoming)
 }
 
-// mergeForwarding, mergePeering and mergeLogging keep the stored value when a
-// patch omits the field and replace it (cloned) when the patch carries it.
 func mergeForwarding(existing, incoming *driver.ForwardingConfig) *driver.ForwardingConfig {
 	if incoming == nil {
 		return existing
@@ -102,7 +110,7 @@ func mergeForwarding(existing, incoming *driver.ForwardingConfig) *driver.Forwar
 }
 
 func cloneForwarding(in *driver.ForwardingConfig) *driver.ForwardingConfig {
-	if in == nil {
+	if in == nil || len(in.TargetNameServers) == 0 {
 		return nil
 	}
 
@@ -114,13 +122,17 @@ func mergePeering(existing, incoming *driver.PeeringConfig) *driver.PeeringConfi
 		return existing
 	}
 
-	out := *incoming
-
-	return &out
+	return clonePeering(incoming)
 }
 
 func clonePeering(in *driver.PeeringConfig) *driver.PeeringConfig {
-	return mergePeering(nil, in)
+	if in == nil || in.TargetNetworkURL == "" {
+		return nil
+	}
+
+	out := *in
+
+	return &out
 }
 
 func mergeLogging(existing, incoming *driver.CloudLoggingConfig) *driver.CloudLoggingConfig {
@@ -137,6 +149,10 @@ func mergeLogging(existing, incoming *driver.CloudLoggingConfig) *driver.CloudLo
 func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.ZoneInfo, error) {
 	if cfg.Name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "zone name is required")
+	}
+
+	if err := validateDNSSEC(cfg.DNSSECConfig); err != nil {
+		return nil, err
 	}
 
 	// Managed-zone names are unique within a project. Reject a duplicate in the
@@ -164,6 +180,7 @@ func (m *Mock) CreateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 		Name:               cfg.Name,
 		Private:            cfg.Private,
 		RecordCount:        0,
+		DNSName:            cfg.DNSName,
 		Tags:               tags,
 		Scope:              cfg.Scope,
 		DNSSECConfig:       cloneDNSSEC(cfg.DNSSECConfig),
@@ -185,6 +202,9 @@ func (m *Mock) DeleteZone(_ context.Context, id string) error {
 	if !m.zones.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "managed zone %q not found", id)
 	}
+
+	m.deleteZoneOperations(id)
+	m.changes.Delete(id)
 
 	// Delete all resource record sets belonging to this zone.
 	all := m.records.All()
@@ -238,16 +258,22 @@ func (m *Mock) UpdateZone(_ context.Context, cfg driver.ZoneConfig) (*driver.Zon
 			continue
 		}
 
+		dnssec := mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		if err := checkDNSSECUpdate(z.DNSSECConfig, dnssec); err != nil {
+			return nil, err
+		}
+
 		if cfg.Tags != nil {
 			z.Tags = maps.Clone(cfg.Tags)
 		}
+
 		if !cfg.Scope.IsZero() {
 			z.Scope = cfg.Scope
 		}
 
 		// Preserve the GCP-only zone config across a patch that omits it; a patch
 		// that carries it replaces the stored value.
-		z.DNSSECConfig = mergeDNSSEC(z.DNSSECConfig, cfg.DNSSECConfig)
+		z.DNSSECConfig = dnssec
 		z.VisibilityNetworks = mergeNetworks(z.VisibilityNetworks, cfg.VisibilityNetworks)
 
 		z.ForwardingConfig = mergeForwarding(z.ForwardingConfig, cfg.ForwardingConfig)
@@ -280,7 +306,7 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.New(cerrors.InvalidArgument, "record type is required")
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := m.ValidateRecordSet(&cfg); err != nil {
 		return nil, err
 	}
 
@@ -297,13 +323,14 @@ func (m *Mock) CreateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	}
 
 	rec := driver.RecordInfo{
-		ZoneID: cfg.ZoneID,
-		Name:   cfg.Name,
-		Type:   cfg.Type,
-		TTL:    cfg.TTL,
-		Values: values,
-		Weight: weight,
-		SetID:  cfg.SetID,
+		ZoneID:        cfg.ZoneID,
+		Name:          cfg.Name,
+		Type:          cfg.Type,
+		TTL:           cfg.TTL,
+		Values:        values,
+		Weight:        weight,
+		SetID:         cfg.SetID,
+		RoutingPolicy: cloneRouting(cfg.RoutingPolicy),
 	}
 
 	// SetIfAbsent makes the existence-check-then-create a single atomic
@@ -425,7 +452,7 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 		return nil, cerrors.Newf(cerrors.NotFound, "managed zone %q not found", cfg.ZoneID)
 	}
 
-	if err := driver.ValidateAddresses(cfg.Type, cfg.Values); err != nil {
+	if err := m.ValidateRecordSet(&cfg); err != nil {
 		return nil, err
 	}
 
@@ -442,13 +469,14 @@ func (m *Mock) UpdateRecord(_ context.Context, cfg driver.RecordConfig) (*driver
 	}
 
 	rec := driver.RecordInfo{
-		ZoneID: cfg.ZoneID,
-		Name:   cfg.Name,
-		Type:   cfg.Type,
-		TTL:    cfg.TTL,
-		Values: values,
-		Weight: weight,
-		SetID:  cfg.SetID,
+		ZoneID:        cfg.ZoneID,
+		Name:          cfg.Name,
+		Type:          cfg.Type,
+		TTL:           cfg.TTL,
+		Values:        values,
+		Weight:        weight,
+		SetID:         cfg.SetID,
+		RoutingPolicy: cloneRouting(cfg.RoutingPolicy),
 	}
 
 	// Update replaces the value only if the key still exists, all under the

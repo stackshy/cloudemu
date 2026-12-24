@@ -39,10 +39,17 @@ func (it *interp) runParallel(ctx context.Context, st *State, raw any) (any, *st
 	}
 
 	results := make([]any, 0, len(st.Branches))
+	memo := it.takeResumeMemo(st)
 
-	for _, br := range st.Branches {
+	for i, br := range st.Branches {
+		if i < len(memo) {
+			results = append(results, memo[i])
+			continue
+		}
+
 		branchOut, bse := it.runGraph(ctx, br.StartAt, br.States, input)
 		if bse != nil {
+			it.notePartial(st, results)
 			return nil, bse
 		}
 

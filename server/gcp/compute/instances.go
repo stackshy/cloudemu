@@ -2,12 +2,12 @@ package compute
 
 import (
 	"context"
-	"math"
 	"net/http"
 	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -39,43 +39,19 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		return
 	}
 
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	var req instanceRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	if !h.decodeInsert(w, r, rp, &req) {
 		return
 	}
 
-	if req.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance name required")
+	if !h.prepareInsert(w, r, rp, &req) {
 		return
 	}
-
-	// Real GCP rejects a duplicate name in the same zone with 409 alreadyExists.
-	if existing, err := findInZone(r.Context(), h.compute, req.Name, rp.ScopeName); err == nil && existing != nil {
-		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
-			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists")
-
-		return
-	}
-
-	// Pre-flight the disks that reference an existing disk by source, BEFORE any
-	// instance/disk is created: real GCP creates NO instance when a referenced
-	// disk source is missing or already attached, so a retry with the same name
-	// still succeeds. Validating up front (rather than rolling back after) keeps
-	// the store free of orphaned instances or half-materialized disks.
-	if err := h.validateDiskSources(r.Context(), req.Disks, rp.ScopeName); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	sched, err := normalizeScheduling(req.Scheduling)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	req.Scheduling = sched
-	req.ShieldedInstanceConfig = normalizeShielded(nil, req.ShieldedInstanceConfig)
 
 	subnet := firstSubnet(req.NetworkInterfaces)
 	if subnet == "" {
@@ -127,6 +103,54 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 		"instances", req.Name, numericID(instances[0].ID), "insert")
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
+}
+
+// prepareInsert runs every check of an insert body before anything is created,
+// filling the scheduling and shielded defaults. It writes the error and returns
+// false when the request is refused.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) prepareInsert(
+	w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, req *instanceRequest,
+) bool {
+	if req.Name == "" {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "instance name required")
+		return false
+	}
+
+	// Real GCP rejects a duplicate name in the same zone with 409 alreadyExists.
+	if existing, err := findInZone(r.Context(), h.compute, req.Name, rp.ScopeName); err == nil && existing != nil {
+		gcprest.WriteError(w, http.StatusConflict, "alreadyExists",
+			"The resource 'projects/"+rp.Project+"/zones/"+rp.ScopeName+"/instances/"+req.Name+"' already exists")
+
+		return false
+	}
+
+	// Pre-flight the disks that reference an existing disk by source, BEFORE any
+	// instance/disk is created: real GCP creates NO instance when a referenced
+	// disk source is missing or already attached, so a retry with the same name
+	// still succeeds. Validating up front (rather than rolling back after) keeps
+	// the store free of orphaned instances or half-materialized disks.
+	if err := h.validateDiskSources(r.Context(), req.Disks, rp.ScopeName); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	if err := h.validateInsert(r.Context(), req, rp.Project, rp.ScopeName); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	sched, err := normalizeScheduling(req.Scheduling)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	req.Scheduling = sched
+	req.ShieldedInstanceConfig = normalizeShielded(nil, req.ShieldedInstanceConfig)
+
+	return true
 }
 
 // instanceDiskAttacher is a GCP-local capability the GCE Mock implements: it
@@ -252,8 +276,13 @@ func (h *Handler) diskVolumeID(
 		return vol.ID, nil
 	}
 
+	size, err := h.initializeDiskSize(ctx, d, rp.Project)
+	if err != nil {
+		return "", err
+	}
+
 	cfg := computedriver.VolumeConfig{
-		Size:             initializeDiskSize(d),
+		Size:             size,
 		VolumeType:       initializeDiskType(d),
 		AvailabilityZone: rp.ScopeName,
 		Tags:             mergeDiskTags(nil, diskName, initializeSourceImage(d)),
@@ -287,24 +316,22 @@ func insertDiskName(d *attachedDisk, instanceName string, index int) string {
 	return instanceName + "-disk-" + strconv.Itoa(index)
 }
 
-// initializeDiskSize parses the requested disk size (GiB), defaulting to GCP's
-// 10 GiB when the request names none.
-func initializeDiskSize(d *attachedDisk) int {
-	const defaultSizeGb = 10
-
-	if d.InitializeParams != nil && d.InitializeParams.DiskSizeGb != "" {
-		if n, err := strconv.Atoi(d.InitializeParams.DiskSizeGb); err == nil && n > 0 {
-			return n
-		}
+// initializeDiskSize is the size of a disk created with an instance: the
+// requested one, else the source image's, else the disk type's default.
+func (h *Handler) initializeDiskSize(ctx context.Context, d *attachedDisk, project string) (int, error) {
+	requested := atoiOrZero(d.DiskSizeGb)
+	if d.InitializeParams != nil && atoiOrZero(d.InitializeParams.DiskSizeGb) > 0 {
+		requested = atoiOrZero(d.InitializeParams.DiskSizeGb)
 	}
 
-	if d.DiskSizeGb != "" {
-		if n, err := strconv.Atoi(d.DiskSizeGb); err == nil && n > 0 {
-			return n
-		}
+	source := initializeSourceImage(d)
+
+	imageGb, err := h.sourceImageSizeGb(ctx, project, source)
+	if err != nil {
+		return 0, err
 	}
 
-	return defaultSizeGb
+	return diskSizeFromSource(requested, imageGb, source != "", initializeDiskType(d))
 }
 
 // initializeDiskType resolves the disk type (e.g. "pd-ssd") from initializeParams.
@@ -448,10 +475,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, rp gcpr
 
 	h.dropPolicy(rp)
 
-	op := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", rp.ResourceName, "delete")
-
-	gcprest.WriteJSON(w, http.StatusOK, op)
+	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, "delete"))
 }
 
 // startInstance handles POST .../instances/{name}/start.
@@ -493,10 +517,7 @@ func (h *Handler) action(
 		return
 	}
 
-	doneOp := h.ops.RecordDone(hostFromRequest(r), rp.Project, rp.Scope, rp.ScopeName,
-		"instances", rp.ResourceName, opType)
-
-	gcprest.WriteJSON(w, http.StatusOK, doneOp)
+	gcprest.WriteJSON(w, http.StatusOK, h.instanceOp(r, rp, inst.ID, opType))
 }
 
 // getSerialPortOutput handles GET .../instances/{name}/serialPort.
@@ -561,7 +582,7 @@ func startupScript(md metadataBlock) string {
 // labels, plus the internal keys that round-trip GCP-specific state (name,
 // disks, network tags, metadata, network self-link, launch zone).
 func insertTags(req *instanceRequest, zone string) map[string]string {
-	out := make(map[string]string, len(req.Labels)+internalTagCap)
+	out := make(map[string]string, internalTagCap)
 
 	for k, v := range req.Labels {
 		out[k] = v
@@ -570,43 +591,42 @@ func insertTags(req *instanceRequest, zone string) map[string]string {
 	out[gcpNameTag] = req.Name
 	out[keyZone] = zone
 
-	if len(req.Disks) > 0 {
-		out[keyDisks] = encodeJSON(req.Disks)
-	}
-
-	if len(req.Tags.Items) > 0 {
-		out[keyNetTags] = encodeJSON(req.Tags.Items)
-	}
-
-	if len(req.Metadata.Items) > 0 {
-		out[keyMetadata] = encodeJSON(req.Metadata.Items)
-	}
-
 	if net := firstNetwork(req.NetworkInterfaces); net != "" {
 		out[keyNetwork] = net
-	}
-
-	if acs := accessConfigsFor(req.NetworkInterfaces, req.Name); len(acs) > 0 {
-		out[keyAccessConfigs] = encodeJSON(acs)
-	}
-
-	if len(req.ServiceAccounts) > 0 {
-		out[keyServiceAccts] = encodeJSON(req.ServiceAccounts)
 	}
 
 	if req.DeletionProtection {
 		out[keyDeletionProtection] = tagValueTrue
 	}
 
-	if req.Scheduling != nil {
-		out[keyScheduling] = encodeJSON(req.Scheduling)
-	}
-
-	if req.ShieldedInstanceConfig != nil {
-		out[keyShielded] = encodeJSON(req.ShieldedInstanceConfig)
-	}
+	putInsertBlocks(out, req)
 
 	return out
+}
+
+// putInsertBlocks stores the JSON blocks of an insert body that are present.
+func putInsertBlocks(out map[string]string, req *instanceRequest) {
+	acs := accessConfigsFor(req.NetworkInterfaces, req.Name)
+	blocks := []struct {
+		key     string
+		present bool
+		value   any
+	}{
+		{keyDisks, len(req.Disks) > 0, req.Disks},
+		{keyNetTags, len(req.Tags.Items) > 0, req.Tags.Items},
+		{keyMetadata, len(req.Metadata.Items) > 0, req.Metadata.Items},
+		{keyAccessConfigs, len(acs) > 0, acs},
+		{keyExtras, req.instanceExtras != (instanceExtras{}), req.instanceExtras},
+		{keyServiceAccts, len(req.ServiceAccounts) > 0, req.ServiceAccounts},
+		{keyScheduling, req.Scheduling != nil, req.Scheduling},
+		{keyShielded, req.ShieldedInstanceConfig != nil, req.ShieldedInstanceConfig},
+	}
+
+	for _, b := range blocks {
+		if b.present {
+			out[b.key] = encodeJSON(b.value)
+		}
+	}
 }
 
 // deletionProtection reports whether the instance was created (or later set,
@@ -765,19 +785,9 @@ func tagOr(m map[string]string, key, fallback string) string {
 
 // numericID returns a stable numeric string derived from a driver resource
 // ID. GCP IDs in the wire protocol are uint64, but real ids fit int64 and the
-// Terraform provider parses them as int64, so the top bit is cleared.
+// Terraform provider parses them as int64.
 func numericID(driverID string) string {
-	const fnvOffset uint64 = 14695981039346656037
-
-	const fnvPrime uint64 = 1099511628211
-
-	h := fnvOffset
-	for i := 0; i < len(driverID); i++ {
-		h ^= uint64(driverID[i])
-		h *= fnvPrime
-	}
-
-	return strconv.FormatUint(h&math.MaxInt64, 10)
+	return idgen.GCPNumericID(driverID)
 }
 
 // gcpStatusFor maps driver states to GCP Compute Engine instance status.
@@ -787,6 +797,9 @@ func gcpStatusFor(state string) string {
 		return statusRunning
 	case "pending":
 		return "PROVISIONING"
+	case "resuming":
+		// GCE has no RESUMING status; a resuming VM reports STAGING.
+		return "STAGING"
 	case "stopping":
 		return "STOPPING"
 	case "stopped", "terminated":

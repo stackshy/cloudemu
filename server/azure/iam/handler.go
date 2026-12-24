@@ -29,9 +29,11 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 
 	azureiam "github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Driver is what this handler needs from its backing IAM mock: the
@@ -58,6 +60,21 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 	return h.iam.PurgeResourceGroup(ctx, subscription, resourceGroup)
 }
 
+// orphanDeleter is the optional driver capability MoveTree uses.
+// *providers/azure/iam.Mock implements it.
+type orphanDeleter interface {
+	DeleteRoleAssignmentsUnder(id string)
+}
+
+// MoveTree deletes the role assignments scoped at a resource that moved to
+// another resource group, and under it (resourcegroups.IDRekeyer). Azure does
+// not move role assignments with a resource: they are orphaned and removed.
+func (h *Handler) MoveTree(mv scope.Move) {
+	if d, ok := h.iam.(orphanDeleter); ok {
+		d.DeleteRoleAssignmentsUnder(mv.ResourceID)
+	}
+}
+
 const (
 	// providerSegment is the lower-case marker we search for in URLs.
 	// Real SDKs vary in case, so URL matching always lower-cases the path.
@@ -75,6 +92,14 @@ const (
 
 // Handler serves Microsoft.Authorization ARM RBAC requests.
 type Handler struct {
+	// router is the ARM router a role assignment reads its scope resource
+	// through (SetRouter); nil skips the scope-existence check.
+	router http.Handler
+
+	// defMu serializes role definition writes so the roleName uniqueness check
+	// and the write are one step.
+	defMu sync.Mutex
+
 	iam             Driver
 	denyAssignments *denyAssignmentStore
 	builtins        map[string]roleDefinitionProperties
@@ -104,11 +129,18 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	tail := lower[idx+len(providerSegment):]
+	kind, _, _ := strings.Cut(lower[idx+len(providerSegment):], "/")
 
-	return strings.HasPrefix(tail, roleDefinitionsSuffix) ||
-		strings.HasPrefix(tail, roleAssignmentsSuffix) ||
-		strings.HasPrefix(tail, denyAssignmentsSuffix)
+	// Exact resource-type match: roleAssignmentSchedules, roleEligibility* and
+	// the like share a prefix but are different ARM resources this handler does
+	// not serve, so they fall through to the dispatcher's not-implemented reply.
+	return kind == roleDefinitionsSuffix || kind == roleAssignmentsSuffix || kind == denyAssignmentsSuffix
+}
+
+// SetRouter installs the ARM router used to confirm that the resource a role
+// assignment is scoped to exists.
+func (h *Handler) SetRouter(router http.Handler) {
+	h.router = router
 }
 
 // ServeHTTP routes by resource type (definitions vs assignments) and HTTP verb.

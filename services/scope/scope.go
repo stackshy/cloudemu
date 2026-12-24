@@ -77,3 +77,54 @@ func IDInResourceGroup(id, subscription, resourceGroup string) bool {
 
 	return got == want || strings.HasPrefix(got, want+"/")
 }
+
+// Move describes one ARM resource moving to another resource group or
+// subscription, for re-keying state kept by its id.
+type Move struct {
+	// ResourceID is the resource's id before the move, in any casing.
+	ResourceID string
+	// OldRoot is "/subscriptions/{sub}/resourceGroups/{rg}" the resource left.
+	OldRoot string
+	// NewRoot is the group the resource joined, spelled the way that group
+	// spells itself.
+	NewRoot string
+}
+
+// Apply re-roots id when it is the moved resource or nested under it: only
+// the group root changes, so the rest of id keeps its own spelling whatever
+// casing the move request used. ok is false for any other id.
+func (mv Move) Apply(id string) (string, bool) {
+	if _, ok := MovedID(id, mv.ResourceID, mv.ResourceID); !ok {
+		return "", false
+	}
+
+	return MovedID(id, mv.OldRoot, mv.NewRoot)
+}
+
+// MovedID re-roots id from oldRoot onto newRoot, for an ARM resource that moved
+// to another resource group or subscription: an id at or under oldRoot gets
+// newRoot in place of that prefix and keeps the rest byte for byte. Leading
+// and trailing slashes on the roots are ignored, the prefix compares
+// case-insensitively and stops at a segment boundary, and id keeps its own
+// leading-slash style. ok is false when id is not at or under oldRoot.
+func MovedID(id, oldRoot, newRoot string) (string, bool) {
+	lead := strings.HasPrefix(id, "/")
+	bare := strings.Trim(id, "/")
+	oldBare := strings.Trim(oldRoot, "/")
+
+	if oldBare == "" || len(bare) < len(oldBare) || !strings.EqualFold(bare[:len(oldBare)], oldBare) {
+		return "", false
+	}
+
+	rest := bare[len(oldBare):]
+	if rest != "" && !strings.HasPrefix(rest, "/") {
+		return "", false
+	}
+
+	out := strings.Trim(newRoot, "/") + rest
+	if lead {
+		out = "/" + out
+	}
+
+	return out, true
+}

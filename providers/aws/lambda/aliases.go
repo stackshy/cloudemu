@@ -11,13 +11,13 @@ import (
 )
 
 // CreateAlias creates a new alias pointing to a specific function version.
-func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+func (m *Mock) CreateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, "")
 	}
 
 	if fd.aliases.Has(cfg.Name) {
@@ -25,10 +25,10 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 	}
 
 	if !m.versionExists(&fd, cfg.FunctionVersion) {
-		return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
+		return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
 	}
 
-	if err := m.validateRoutingConfig(&fd, cfg.FunctionVersion, cfg.RoutingConfig); err != nil {
+	if err := m.validateRoutingConfig(ctx, &fd, cfg.FunctionVersion, cfg.RoutingConfig); err != nil {
 		return nil, err
 	}
 
@@ -56,18 +56,19 @@ func (m *Mock) CreateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 }
 
 // UpdateAlias updates an existing alias configuration.
-func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
+func (m *Mock) UpdateAlias(ctx context.Context, cfg driver.AliasConfig) (*driver.Alias, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(cfg.FunctionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", cfg.FunctionName)
+		return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, "")
 	}
 
 	ad, ok := fd.aliases.Get(cfg.Name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "alias %s not found", cfg.Name)
+		// Real Lambda's UpdateAlias text names the alias-qualified function ARN.
+		return nil, cerrors.Newf(cerrors.NotFound, "Alias not found: %s:%s", fd.info.ARN, cfg.Name)
 	}
 
 	// ad is a shared pointer held in the store; guard the read-validate-mutate of
@@ -82,7 +83,7 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 
 	if cfg.FunctionVersion != "" {
 		if !m.versionExists(&fd, cfg.FunctionVersion) {
-			return nil, cerrors.Newf(cerrors.NotFound, "version %s not found", cfg.FunctionVersion)
+			return nil, m.errFunctionNotFound(ctx, cfg.FunctionName, cfg.FunctionVersion)
 		}
 
 		effectiveVersion = cfg.FunctionVersion
@@ -91,7 +92,7 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 	if cfg.RoutingConfig != nil {
 		// Validate the routing config against the prospective FunctionVersion,
 		// which is the effective primary target for this alias.
-		if err := m.validateRoutingConfig(&fd, effectiveVersion, cfg.RoutingConfig); err != nil {
+		if err := m.validateRoutingConfig(ctx, &fd, effectiveVersion, cfg.RoutingConfig); err != nil {
 			return nil, err
 		}
 	}
@@ -121,17 +122,22 @@ func (m *Mock) UpdateAlias(_ context.Context, cfg driver.AliasConfig) (*driver.A
 // provisioned concurrency config and event invoke config. Real Lambda keeps
 // these as sub-resources of the alias ARN, so a later alias with the same name
 // starts with none of them instead of inheriting the old grants.
-func (m *Mock) DeleteAlias(_ context.Context, functionName, aliasName string) error {
+//
+// Deleting an alias the function does not have succeeds without changing
+// anything, as real Lambda does (HTTP 204; ResourceNotFoundException is not in
+// the DeleteAlias error list). A missing function is still
+// ResourceNotFoundException.
+func (m *Mock) DeleteAlias(ctx context.Context, functionName, aliasName string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return m.errFunctionNotFound(ctx, functionName, "")
 	}
 
 	if !fd.aliases.Has(aliasName) {
-		return cerrors.Newf(cerrors.NotFound, "alias %s not found", aliasName)
+		return nil
 	}
 
 	fd.aliases.Delete(aliasName)
@@ -166,15 +172,16 @@ func withoutKey[V any](src map[string]V, key string) map[string]V {
 }
 
 // GetAlias retrieves a specific alias for a function.
-func (m *Mock) GetAlias(_ context.Context, functionName, aliasName string) (*driver.Alias, error) {
+func (m *Mock) GetAlias(ctx context.Context, functionName, aliasName string) (*driver.Alias, error) {
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(ctx, functionName, "")
 	}
 
 	ad, ok := fd.aliases.Get(aliasName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "alias %s not found", aliasName)
+		// Real Lambda's GetAlias text names the alias-qualified function ARN.
+		return nil, cerrors.Newf(cerrors.NotFound, "Cannot find alias arn: %s:%s", fd.info.ARN, aliasName)
 	}
 
 	ad.mu.Lock()
@@ -185,10 +192,10 @@ func (m *Mock) GetAlias(_ context.Context, functionName, aliasName string) (*dri
 }
 
 // ListAliases returns all aliases for a function.
-func (m *Mock) ListAliases(_ context.Context, functionName string) ([]driver.Alias, error) {
+func (m *Mock) ListAliases(ctx context.Context, functionName string) ([]driver.Alias, error) {
 	fd, ok := m.funcs.Get(functionName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", functionName)
+		return nil, m.errFunctionNotFound(ctx, functionName, "")
 	}
 
 	all := fd.aliases.All()
@@ -227,7 +234,9 @@ func copyRoutingConfig(rc *driver.AliasRoutingConfig) *driver.AliasRoutingConfig
 // [0.0, 1.0], and the additional weights must sum to at most 1.0
 // (InvalidParameterValueException). effectiveVersion is the alias's own
 // FunctionVersion after the operation. An empty weights map is a no-op.
-func (m *Mock) validateRoutingConfig(fd *funcData, effectiveVersion string, rc *driver.AliasRoutingConfig) error {
+func (m *Mock) validateRoutingConfig(
+	ctx context.Context, fd *funcData, effectiveVersion string, rc *driver.AliasRoutingConfig,
+) error {
 	if rc == nil || len(rc.AdditionalVersionWeights) == 0 {
 		return nil
 	}
@@ -249,7 +258,7 @@ func (m *Mock) validateRoutingConfig(fd *funcData, effectiveVersion string, rc *
 		}
 
 		if !m.versionExists(fd, version) {
-			return cerrors.Newf(cerrors.NotFound, "version %s not found", version)
+			return m.errFunctionNotFound(ctx, fd.info.Name, version)
 		}
 
 		if weight < driver.MinVersionWeight || weight > driver.MaxVersionWeight {

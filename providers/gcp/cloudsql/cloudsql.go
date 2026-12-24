@@ -131,10 +131,10 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuFrac, connections float
 }
 
 func defaultPortFor(engine string) int {
-	switch engine {
-	case "POSTGRES_15", "POSTGRES_14", "POSTGRES_13", "postgres", "postgresql":
+	switch {
+	case dbengine.IsPostgresFamily(engine):
 		return defaultPortPostgres
-	case "SQLSERVER_2019_STANDARD", "SQLSERVER_2017_STANDARD", "sqlserver":
+	case strings.HasPrefix(strings.ToUpper(engine), "SQLSERVER"):
 		return defaultPortSQLServer
 	default:
 		return defaultPortMySQL
@@ -200,6 +200,12 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 
 	if cfg.Engine == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "databaseVersion is required")
+	}
+
+	cfg.Engine = normalizeDatabaseVersion(cfg.Engine)
+
+	if err := validateInstanceConfig(m.opts.ProjectID, &cfg); err != nil {
+		return nil, err
 	}
 
 	inst, err := m.reserveInstance(cfg)
@@ -322,6 +328,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		GCPIPConfig:          cfg.GCPIPConfig,
 		GCPSettingsExtra:     cfg.GCPSettingsExtra,
 		GCPStorageAutoResize: autoResize,
+		GCPSettingsVersion:   initialSettingsVersion,
 	}
 }
 
@@ -393,7 +400,7 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 	for _, id := range ids {
 		inst, ok := m.instances.Get(id)
 		if !ok {
-			return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+			return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 		}
 
 		c := cloneInstance(inst)
@@ -415,7 +422,11 @@ func (m *Mock) ModifyInstance(
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
+	}
+
+	if err := m.checkModifyLocked(&inst, &input); err != nil {
+		return nil, err
 	}
 
 	// Rotate the master password on the backing engine so the new credential
@@ -461,7 +472,17 @@ func (m *Mock) ModifyInstance(
 		inst.Tags = copyTags(input.Tags)
 	}
 
+	inst.GCPSettingsVersion = max(inst.GCPSettingsVersion, initialSettingsVersion) + 1
+
 	m.instances.Set(id, inst)
+
+	// checkModifyLocked accepted the activationPolicy, so the transition cannot
+	// fail here.
+	if err := m.applyActivationLocked(id, input.GCPActivationPolicy); err != nil {
+		return nil, err
+	}
+
+	inst, _ = m.instances.Get(id)
 
 	// Under AsyncSettle a patched instance briefly reports MAINTENANCE (via the
 	// StateModifying → MAINTENANCE wire mapping) before settling back to RUNNABLE.
@@ -544,7 +565,7 @@ func (m *Mock) DeleteInstance(ctx context.Context, id string) error {
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	// Deletion protection blocks the delete until the guard is cleared, matching
@@ -641,17 +662,11 @@ func (m *Mock) StopInstance(_ context.Context, id string) error {
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
-	if inst.ReadReplicaSource != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead", id)
-	}
-
-	if reps := m.liveReplicas(&inst); len(reps) > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first", id, reps)
+	if err := m.stopGuardLocked(&inst); err != nil {
+		return err
 	}
 
 	return m.transitionInstanceLocked(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")
@@ -685,7 +700,7 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	if inst.State != rdsdriver.StateAvailable {
@@ -710,7 +725,7 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 func (m *Mock) transitionInstanceLocked(id, from, to string, cpu, conns float64, verb string) error {
 	inst, ok := m.instances.Get(id)
 	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", id)
+		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
 	if inst.State == to {
@@ -779,7 +794,7 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg rdsdriver.SnapshotConfig) (
 
 	inst, ok := m.instances.Get(cfg.InstanceID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", cfg.InstanceID)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", cfg.InstanceID)
 	}
 
 	// Cloud SQL generates the backup-run ID server-side; derive one
@@ -954,7 +969,7 @@ func (m *Mock) RestoreBackup(
 
 	inst, ok := m.instances.Get(targetInstanceID)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", targetInstanceID)
+		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", targetInstanceID)
 	}
 
 	inst.Engine = snap.Engine

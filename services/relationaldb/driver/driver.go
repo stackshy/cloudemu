@@ -260,6 +260,10 @@ type Instance struct {
 	// read. It is resolved to a concrete value on create (defaulting to true),
 	// so a Get always reports it. False/unused for AWS RDS / Redshift.
 	GCPStorageAutoResize bool
+	// GCPSettingsVersion is Cloud SQL's server-managed settings.settingsVersion:
+	// 1 on create, incremented by every successful settings update. Zero for
+	// AWS RDS / Redshift (and for state persisted before the field existed).
+	GCPSettingsVersion int64
 	// AzureFlex echoes the Azure Flexible Server storage and backup toggles,
 	// resolved to concrete values on create. Zero for other engines.
 	AzureFlex AzureFlexOptions
@@ -296,8 +300,11 @@ type ModifyInstanceInput struct {
 	RestrictOutboundNetworkAccess string
 	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
 	// nil means "no change". NewInstanceID renames the instance (and its ARN).
-	NewInstanceID              string
-	BackupRetentionPeriod      int
+	NewInstanceID         string
+	BackupRetentionPeriod int
+	// BackupRetentionPeriodSet distinguishes an explicit 0 (disable automated
+	// backups) from an omitted BackupRetentionPeriod on ModifyInstance.
+	BackupRetentionPeriodSet   bool
 	PreferredBackupWindow      string
 	PreferredMaintenanceWindow string
 	StorageType                string
@@ -371,6 +378,16 @@ type ModifyInstanceInput struct {
 	// GCPStorageAutoResize updates the Cloud SQL settings.storageAutoResize flag; a
 	// nil pointer means "no change". Cloud SQL-only; RDS/Redshift ignore it.
 	GCPStorageAutoResize *bool
+	// GCPActivationPolicy is the Cloud SQL settings.activationPolicy of an
+	// update: "ALWAYS" starts a stopped instance, "NEVER" stops it, empty means
+	// "no change". It is applied together with the other changes, after every
+	// check has passed. Cloud SQL-only.
+	GCPActivationPolicy string
+	// GCPSettingsVersion is the settings.settingsVersion the caller last read.
+	// A non-zero value that is not the instance's current version fails the
+	// update with ErrSettingsVersionMismatch; zero applies it unconditionally.
+	// Cloud SQL-only.
+	GCPSettingsVersion int64
 	// AzureFlex updates the Azure Flexible Server storage and backup toggles;
 	// an empty field means "no change". Other engines ignore it.
 	AzureFlex AzureFlexOptions
@@ -392,6 +409,10 @@ type ModifyInstanceInput struct {
 // individually but not together (AWS InvalidParameterCombination, HTTP 400).
 // Use errors.Is to detect it.
 var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
+
+// ErrSettingsVersionMismatch marks a Cloud SQL update whose settingsVersion is
+// not the instance's current one (HTTP 412). Use errors.Is to detect it.
+var ErrSettingsVersionMismatch = errors.New("SettingsVersionMismatch")
 
 // ParameterCombinationError carries the human-readable message of an
 // ErrInvalidParameterCombination failure.
@@ -426,7 +447,7 @@ type PendingModifiedValues struct {
 	// MasterUserPassword is always MaskedPassword ("****") when a password
 	// change is pending; the plaintext is never echoed.
 	MasterUserPassword    string
-	BackupRetentionPeriod int
+	BackupRetentionPeriod *int
 	MultiAZ               *bool
 	Iops                  int
 	StorageType           string
@@ -436,7 +457,29 @@ type PendingModifiedValues struct {
 // a nil PendingModifiedValues (which reads as absent) instead of an empty one.
 func (p *PendingModifiedValues) IsEmpty() bool {
 	return p.InstanceClass == "" && p.AllocatedStorage == 0 && p.EngineVersion == "" &&
-		p.MasterUserPassword == "" && p.BackupRetentionPeriod == 0 && p.MultiAZ == nil &&
+		p.MasterUserPassword == "" && p.BackupRetentionPeriod == nil && p.MultiAZ == nil &&
+		p.Iops == 0 && p.StorageType == ""
+}
+
+// ClusterPendingModifiedValues records the deferrable ModifyDBCluster changes
+// that are scheduled but not yet applied (ApplyImmediately=false). It is an
+// AWS RDS concept; other engines leave it nil.
+type ClusterPendingModifiedValues struct {
+	EngineVersion                    string
+	MasterUserPassword               string
+	DBClusterIdentifier              string
+	AllocatedStorage                 int
+	BackupRetentionPeriod            int
+	IAMDatabaseAuthenticationEnabled *bool
+	Iops                             int
+	StorageType                      string
+}
+
+// IsEmpty reports whether no deferrable cluster change is pending.
+func (p *ClusterPendingModifiedValues) IsEmpty() bool {
+	return p.EngineVersion == "" && p.MasterUserPassword == "" &&
+		p.DBClusterIdentifier == "" && p.AllocatedStorage == 0 &&
+		p.BackupRetentionPeriod == 0 && p.IAMDatabaseAuthenticationEnabled == nil &&
 		p.Iops == 0 && p.StorageType == ""
 }
 
@@ -599,6 +642,10 @@ type Cluster struct {
 	// DBCluster AssociatedRoles). Empty for non-AWS engines and clusters without
 	// role associations.
 	AssociatedRoles []DBClusterRole
+	// PendingModifiedValues holds deferrable ModifyDBCluster changes (such as
+	// EngineVersion) scheduled with ApplyImmediately=false until the next
+	// maintenance window. Nil when nothing is pending (AWS RDS DBCluster).
+	PendingModifiedValues *ClusterPendingModifiedValues
 	// Scope records where an Azure SQL logical server lives (subscription/
 	// resource group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope

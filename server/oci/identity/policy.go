@@ -41,6 +41,7 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 		Name:          body.Name,
 		Description:   body.Description,
 		Statements:    body.Statements,
+		VersionDate:   body.VersionDate,
 		FreeformTags:  body.FreeformTags,
 	})
 	if err != nil {
@@ -63,12 +64,8 @@ func (h *Handler) listPolicies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := make([]policyResource, 0, len(infos))
-	for i := range infos {
-		out = append(out, toPolicyResource(&infos[i]))
-	}
-
-	writeList(w, r, out)
+	writeNamedList(w, r, infos, func(p *identityprovider.StatementPolicyInfo) string { return p.Name },
+		toPolicyResource)
 }
 
 func (h *Handler) getPolicy(w http.ResponseWriter, r *http.Request, id string) {

@@ -20,8 +20,9 @@ func newHandlerWithInstance(t *testing.T) *Handler {
 	mock := spannerprovider.New(config.NewOptions(config.WithClock(fc), config.WithProjectID("p")))
 
 	if _, _, err := mock.CreateInstance(context.Background(), spdriver.CreateInstanceConfig{
-		Name:   "projects/p/instances/known",
-		Config: "projects/p/instanceConfigs/regional-us-central1",
+		Name:        "projects/p/instances/known",
+		Config:      "projects/p/instanceConfigs/regional-us-central1",
+		DisplayName: "Known",
 	}); err != nil {
 		t.Fatalf("seed instance: %v", err)
 	}
@@ -72,6 +73,35 @@ func TestMatchesDisambiguation(t *testing.T) {
 				t.Fatalf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
 			}
 		})
+	}
+}
+
+// TestSharedMatchesLeavesCloudSQLSubpaths: with Cloud SQL mounted alongside, a
+// Spanner instance that shares a Cloud SQL instance's ID must not capture the
+// paths only Cloud SQL serves.
+func TestSharedMatchesLeavesCloudSQLSubpaths(t *testing.T) {
+	h := newHandlerWithInstance(t)
+	h.SetSharedPath()
+
+	cases := []struct {
+		method, path string
+		want         bool
+	}{
+		{http.MethodGet, "/v1/projects/p/instances/known", true},
+		{http.MethodGet, "/v1/projects/p/instances/known/databases", true},
+		{http.MethodGet, "/v1/projects/p/instances/known/backups", true},
+		{http.MethodGet, "/v1/projects/p/instances/known/operations/op-1", true},
+		{http.MethodGet, "/v1/projects/p/instances/known/users", false},
+		{http.MethodGet, "/v1/projects/p/instances/known/connectSettings", false},
+		{http.MethodGet, "/v1/projects/p/instances/known/listServerCas", false},
+		{http.MethodGet, "/v1/projects/p/instances/known/sslCerts", false},
+		{http.MethodPost, "/v1/projects/p/instances/known/restart", false},
+	}
+
+	for _, tc := range cases {
+		if got := h.Matches(req(tc.method, tc.path, "")); got != tc.want {
+			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
 	}
 }
 

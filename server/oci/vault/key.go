@@ -13,11 +13,16 @@ import (
 // Work request operations the key mutations record.
 const (
 	opCreateKey            = "CREATE_KEY"
+	opEnableKey            = "ENABLE_KEY"
+	opDisableKey           = "DISABLE_KEY"
 	opUpdateKey            = "UPDATE_KEY"
 	opScheduleKeyDeletion  = "SCHEDULE_KEY_DELETION"
 	opCancelKeyDeletion    = "CANCEL_KEY_DELETION"
 	opChangeKeyCompartment = "CHANGE_KEY_COMPARTMENT"
 	opCreateKeyVersion     = "CREATE_KEY_VERSION"
+
+	opScheduleKeyVersionDeletion = "SCHEDULE_KEY_VERSION_DELETION"
+	opCancelKeyVersionDeletion   = "CANCEL_KEY_VERSION_DELETION"
 )
 
 // Resource kinds a key work request names.
@@ -35,10 +40,22 @@ func (h *Handler) serveKeys(w http.ResponseWriter, r *http.Request, rt route) {
 		h.serveKeyResource(w, r, rt.seg(idxID))
 	case isAction(rt):
 		h.keyAction(w, r, rt.seg(idxID), rt.seg(idxSubID))
-	case rt.count() == lenSub && rt.seg(idxSub) == segKeyVersions:
+	default:
+		h.serveKeyVersions(w, r, rt)
+	}
+}
+
+// serveKeyVersions routes the versions of one key.
+func (h *Handler) serveKeyVersions(w http.ResponseWriter, r *http.Request, rt route) {
+	switch {
+	case rt.seg(idxSub) != segKeyVersions:
+		notFound(w, r)
+	case rt.count() == lenSub:
 		h.serveKeyVersionCollection(w, r, rt.seg(idxID))
-	case rt.count() == lenSubID && rt.seg(idxSub) == segKeyVersions:
+	case rt.count() == lenSubID:
 		h.getKeyVersion(w, r, rt.seg(idxID), rt.seg(idxSubID))
+	case rt.count() == lenSubAction && rt.seg(idxSubActions) == segActions:
+		h.keyVersionAction(w, r, rt.seg(idxID), rt.seg(idxSubID), rt.seg(idxSubAction))
 	default:
 		notFound(w, r)
 	}
@@ -85,6 +102,12 @@ func (h *Handler) keyAction(w http.ResponseWriter, r *http.Request, id, action s
 	}
 
 	switch action {
+	case actionEnable:
+		info, err := h.extras.EnableKey(id, ifMatch(r))
+		h.writeKey(w, r, info, err, opEnableKey, workrequest.ActionUpdated)
+	case actionDisable:
+		info, err := h.extras.DisableKey(id, ifMatch(r))
+		h.writeKey(w, r, info, err, opDisableKey, workrequest.ActionUpdated)
 	case actionScheduleDeletion:
 		h.scheduleKeyDeletion(w, r, id)
 	case actionCancelDeletion:
@@ -149,7 +172,7 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 
 	infos, err := h.extras.ListKeys(compartmentID, h.keyVaultID(r))
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -159,10 +182,11 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.extras.GetKey(id)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyResponse(info))
 }
 
@@ -187,6 +211,7 @@ func (h *Handler) updateKey(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.extras.UpdateKey(id, vaultprovider.Update{
 		DisplayName:  req.DisplayName,
 		FreeformTags: req.FreeformTags,
+		IfMatch:      ifMatch(r),
 	})
 
 	h.writeKey(w, r, info, err, opUpdateKey, workrequest.ActionUpdated)
@@ -198,13 +223,13 @@ func (h *Handler) scheduleKeyDeletion(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 
-	info, err := h.extras.ScheduleKeyDeletion(id, at)
+	info, err := h.extras.ScheduleKeyDeletion(id, at, ifMatch(r))
 
 	h.writeKey(w, r, info, err, opScheduleKeyDeletion, workrequest.ActionUpdated)
 }
 
 func (h *Handler) cancelKeyDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelKeyDeletion(id)
+	info, err := h.extras.CancelKeyDeletion(id, ifMatch(r))
 
 	h.writeKey(w, r, info, err, opCancelKeyDeletion, workrequest.ActionUpdated)
 }
@@ -215,11 +240,12 @@ func (h *Handler) writeKey(
 	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyInfo, err error, operation, actionType string,
 ) {
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.accept(w, operation, info.CompartmentID, entityKey, actionType, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyResponse(info))
 }
 
@@ -227,12 +253,47 @@ func (h *Handler) writeKey(
 // key version becomes the key's current one.
 func (h *Handler) createKeyVersion(w http.ResponseWriter, r *http.Request, keyID string) {
 	info, err := h.extras.CreateKeyVersion(keyID)
-	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+
+	h.writeKeyVersion(w, r, info, err, opCreateKeyVersion, workrequest.ActionCreated)
+}
+
+// keyVersionAction serves the scheduled deletion of a single key version.
+func (h *Handler) keyVersionAction(w http.ResponseWriter, r *http.Request, keyID, versionID, action string) {
+	if r.Method != http.MethodPost {
+		methodNotAllowed(w, r)
 		return
 	}
 
-	h.accept(w, opCreateKeyVersion, info.CompartmentID, entityKeyVersion, workrequest.ActionCreated, info.ID)
+	switch action {
+	case actionScheduleDeletion:
+		at, ok := decodeDeletion(w, r)
+		if !ok {
+			return
+		}
+
+		info, err := h.extras.ScheduleKeyVersionDeletion(keyID, versionID, at, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err, opScheduleKeyVersionDeletion, workrequest.ActionUpdated)
+	case actionCancelDeletion:
+		info, err := h.extras.CancelKeyVersionDeletion(keyID, versionID, ifMatch(r))
+		h.writeKeyVersion(w, r, info, err, opCancelKeyVersionDeletion, workrequest.ActionUpdated)
+	default:
+		unknownAction(w, r, action)
+	}
+}
+
+// writeKeyVersion records the work request for a key version mutation and
+// writes the version it produced.
+func (h *Handler) writeKeyVersion(
+	w http.ResponseWriter, r *http.Request, info *vaultprovider.KeyVersionInfo, err error,
+	operation, actionType string,
+) {
+	if err != nil {
+		writeDriverError(w, r, err)
+		return
+	}
+
+	h.accept(w, operation, info.CompartmentID, entityKeyVersion, actionType, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyVersionResponse(info))
 }
 
@@ -241,7 +302,7 @@ func (h *Handler) createKeyVersion(w http.ResponseWriter, r *http.Request, keyID
 func (h *Handler) listKeyVersions(w http.ResponseWriter, r *http.Request, keyID string) {
 	infos, err := h.extras.ListKeyVersions(keyID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -256,10 +317,11 @@ func (h *Handler) getKeyVersion(w http.ResponseWriter, r *http.Request, keyID, v
 
 	info, err := h.extras.GetKeyVersion(keyID, versionID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toKeyVersionResponse(info))
 }
 
@@ -345,5 +407,6 @@ func toKeyVersionResponse(info *vaultprovider.KeyVersionInfo) keyVersionResponse
 		CompartmentID:  info.CompartmentID,
 		LifecycleState: info.LifecycleState,
 		TimeCreated:    info.TimeCreated,
+		TimeOfDeletion: info.TimeOfDeletion,
 	}
 }

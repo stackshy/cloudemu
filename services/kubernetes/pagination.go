@@ -71,7 +71,7 @@ func resumeIndex[T any](items []T, lastKey string) int {
 	})
 }
 
-// listPage slices items for a `?limit=&continue=` list request (client-go's
+// listPage applies the request's selectors, then slices items for a `?limit=&continue=` list request (client-go's
 // chunked pager / kubectl chunked listing). When limit is absent or non-positive
 // the full slice is returned with an empty token, preserving the unpaginated
 // default. The returned string is the value for list metadata.continue ("" on
@@ -85,7 +85,17 @@ func resumeIndex[T any](items []T, lastKey string) int {
 // client-go contract, instead of silently returning the full list. A well-formed token
 // whose key was since deleted is NOT an error: resume proceeds from the next
 // greater key.
-func listPage[T any](items []T, w http.ResponseWriter, r *http.Request) (page []T, cont string, ok bool) {
+func listPage[T any](s *ClusterState, items []T, w http.ResponseWriter, r *http.Request) (page []T, cont string, ok bool) {
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		writeBadRequest(w, err.Error())
+
+		return nil, "", false
+	}
+
+	// Filter before paging so limit counts matching objects only.
+	items = filterSelected(items, sel)
+
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 {
 		return items, "", true

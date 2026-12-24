@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2"
@@ -98,7 +99,7 @@ func TestEchoUnmodeledPropertiesRoundTrip(t *testing.T) {
 	ts, c := echoTestServer(t)
 	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-07-01"
 
-	created := putJSON(t, c, url, map[string]any{
+	created := putVM(t, c, url, map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			"hardwareProfile": map[string]any{
@@ -149,7 +150,7 @@ func TestEchoDoesNotOverrideModeledFields(t *testing.T) {
 	ts, c := echoTestServer(t)
 	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm2?api-version=2023-07-01"
 
-	created := putJSON(t, c, url, map[string]any{
+	created := putVM(t, c, url, map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			"hardwareProfile":   map[string]any{"vmSize": "Standard_D2s_v5"},
@@ -356,7 +357,7 @@ func TestEchoDoesNotLeakVMAdminPassword(t *testing.T) {
 	ts, c := echoTestServer(t)
 	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/pwvm1?api-version=2023-07-01"
 
-	putJSON(t, c, url, map[string]any{
+	putVM(t, c, url, map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			"hardwareProfile": map[string]any{"vmSize": "Standard_D2s_v5"},
@@ -548,7 +549,7 @@ func TestEchoStripsSecretNestedDeepInArray(t *testing.T) {
 	ts, c := echoTestServer(t)
 	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/deepvm?api-version=2023-07-01"
 
-	putJSON(t, c, url, map[string]any{
+	putVM(t, c, url, map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			// wholly unmodeled array of objects, each with a nested auth object
@@ -630,7 +631,7 @@ func TestEchoSuffixRuleIsEndsWithNotContains(t *testing.T) {
 	ts, c := echoTestServer(t)
 	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/suffixvm?api-version=2023-07-01"
 
-	putJSON(t, c, url, map[string]any{
+	putVM(t, c, url, map[string]any{
 		"location": "eastus",
 		"properties": map[string]any{
 			"customCreds": map[string]any{
@@ -906,7 +907,7 @@ func TestEchoVMAdditionalCapabilitiesShape(t *testing.T) {
 			url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/" +
 				tc.vm + "?api-version=2024-03-01"
 
-			putJSON(t, c, url, map[string]any{
+			putVM(t, c, url, map[string]any{
 				"location": "eastus",
 				"properties": map[string]any{
 					"hardwareProfile":        map[string]any{"vmSize": "Standard_B1s"},
@@ -934,5 +935,83 @@ func TestEchoVMAdditionalCapabilitiesShape(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// putVM PUTs a VM body, first filling in the properties real Compute requires
+// (size, image storage profile, osProfile, a NIC) wherever the test left them out.
+func putVM(t *testing.T, c *http.Client, url string, body map[string]any) map[string]any {
+	t.Helper()
+
+	props, _ := body["properties"].(map[string]any)
+	defaults := map[string]any{
+		"hardwareProfile": map[string]any{"vmSize": "Standard_B1s"},
+		"storageProfile": map[string]any{"imageReference": map[string]any{
+			"publisher": "Canonical", "offer": "ubuntu", "sku": "22_04-lts", "version": "latest",
+		}},
+		"osProfile": map[string]any{"computerName": "vm", "adminUsername": "azureuser"},
+		"networkProfile": map[string]any{"networkInterfaces": []any{map[string]any{
+			"id": ensureNIC(t, c, url),
+		}}},
+	}
+
+	for k, v := range defaults {
+		if _, ok := props[k]; !ok {
+			props[k] = v
+		}
+	}
+
+	return putJSON(t, c, url, body)
+}
+
+// ensureNIC creates the NIC "nic-<vm>" beside the VM at vmURL and returns its
+// ARM id, so the VM's networkProfile references a NIC that exists.
+func ensureNIC(t *testing.T, c *http.Client, vmURL string) string {
+	t.Helper()
+
+	const vmSeg = "/Microsoft.Compute/virtualMachines/"
+
+	i := strings.Index(vmURL, vmSeg)
+	name, query, _ := strings.Cut(vmURL[i+len(vmSeg):], "?")
+	nicURL := vmURL[:i] + "/Microsoft.Network/networkInterfaces/nic-" + name + "?" + query
+
+	putJSON(t, c, nicURL, map[string]any{"location": "eastus", "properties": map[string]any{
+		"ipConfigurations": []any{map[string]any{"name": "ip", "properties": map[string]any{"primary": true}}},
+	}})
+
+	id := nicURL[strings.Index(nicURL, "/subscriptions/"):]
+	id, _, _ = strings.Cut(id, "?")
+
+	return id
+}
+
+// TestAccountKeyDenylistIsScopedToAzureFile pins that accountKey is write-only
+// only inside a Container Apps environment storage's azureFile block: an
+// unmodeled accountKey on any other resource round-trips like other properties.
+func TestAccountKeyDenylistIsScopedToAzureFile(t *testing.T) {
+	ts, c := echoTestServer(t)
+	url := ts.URL + "/subscriptions/sub1/resourceGroups/rg1/providers/Microsoft.Compute/virtualMachines/vm1?api-version=2023-07-01"
+
+	putVM(t, c, url, map[string]any{
+		"location": "eastus",
+		"properties": map[string]any{
+			"hardwareProfile": map[string]any{"vmSize": "Standard_D2s_v5"},
+			"accountKey":      "plain-key",
+			"azureFile":       map[string]any{"accountKey": "write-only-key", "shareName": "s"},
+		},
+	})
+
+	gp := props(t, getJSON(t, c, url))
+	if gp["accountKey"] != "plain-key" {
+		t.Errorf("accountKey outside azureFile was dropped: %v", gp["accountKey"])
+	}
+
+	file, _ := gp["azureFile"].(map[string]any)
+	if _, leaked := file["accountKey"]; leaked {
+		t.Errorf("azureFile.accountKey was echoed: %v", file)
+	}
+
+	if file["shareName"] != "s" {
+		t.Errorf("azureFile.shareName = %v, want s", file["shareName"])
 	}
 }

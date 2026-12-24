@@ -12,6 +12,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -35,6 +36,7 @@ type gcpErrorBody struct {
 
 // writeError writes a GCP-style JSON error response.
 func writeError(w http.ResponseWriter, status int, gcpStatus, msg string) {
+	gcprest.NoteError(w, gcpStatus, msg)
 	writeJSON(w, status, gcpError{Error: gcpErrorBody{Code: status, Message: msg, Status: gcpStatus}})
 }
 

@@ -59,19 +59,66 @@ type membershipResource struct {
 	LifecycleState string `json:"lifecycleState"`
 }
 
-// createPolicyBody is the request body of CreatePolicy.
+// createDynamicGroupBody is the request body of CreateDynamicGroup.
+type createDynamicGroupBody struct {
+	CompartmentID string            `json:"compartmentId"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description"`
+	MatchingRule  string            `json:"matchingRule"`
+	FreeformTags  map[string]string `json:"freeformTags"`
+}
+
+// updateDynamicGroupBody is the request body of UpdateDynamicGroup. OCI does
+// not rename a dynamic group, so the body carries no name. The pointers tell
+// an absent field, which is left alone, from an explicit "", which clears the
+// description (terraform-provider-oci sends one) and is refused for the rule.
+type updateDynamicGroupBody struct {
+	Description  *string           `json:"description"`
+	MatchingRule *string           `json:"matchingRule"`
+	FreeformTags map[string]string `json:"freeformTags"`
+}
+
+// dynamicGroupUpdate maps the request body onto the driver's update struct.
+func (b *updateDynamicGroupBody) dynamicGroupUpdate() identityprovider.DynamicGroupUpdate {
+	return identityprovider.DynamicGroupUpdate{
+		Description:  b.Description,
+		MatchingRule: b.MatchingRule,
+		FreeformTags: b.FreeformTags,
+	}
+}
+
+// dynamicGroupResource is OCI's DynamicGroup response shape.
+type dynamicGroupResource struct {
+	ID             string            `json:"id"`
+	CompartmentID  string            `json:"compartmentId"`
+	Name           string            `json:"name"`
+	Description    string            `json:"description"`
+	MatchingRule   string            `json:"matchingRule"`
+	TimeCreated    string            `json:"timeCreated"`
+	LifecycleState string            `json:"lifecycleState"`
+	FreeformTags   map[string]string `json:"freeformTags"`
+	DefinedTags    definedTags       `json:"definedTags"`
+}
+
+// createPolicyBody is the request body of CreatePolicy. versionDate is an
+// optional YYYY-MM-DD date.
 type createPolicyBody struct {
 	CompartmentID string            `json:"compartmentId"`
 	Name          string            `json:"name"`
 	Description   string            `json:"description"`
 	Statements    []string          `json:"statements"`
+	VersionDate   string            `json:"versionDate"`
 	FreeformTags  map[string]string `json:"freeformTags"`
 }
 
-// updatePolicyBody is the request body of UpdatePolicy.
+// updatePolicyBody is the request body of UpdatePolicy. An absent or null
+// versionDate leaves the stored one alone, as OCI updates treat any omitted
+// field; an empty string clears it. That split is this emulator's reading:
+// the SDKs and Terraform send the field only when they set a date.
 type updatePolicyBody struct {
 	Description  string            `json:"description"`
 	Statements   []string          `json:"statements"`
+	VersionDate  *string           `json:"versionDate"`
 	FreeformTags map[string]string `json:"freeformTags"`
 }
 
@@ -80,11 +127,13 @@ func (b *updatePolicyBody) policyUpdate() identityprovider.PolicyUpdate {
 	return identityprovider.PolicyUpdate{
 		Description:  b.Description,
 		Statements:   b.Statements,
+		VersionDate:  b.VersionDate,
 		FreeformTags: b.FreeformTags,
 	}
 }
 
-// policyResource is OCI's Policy response shape.
+// policyResource is OCI's Policy response shape. versionDate is a YYYY-MM-DD
+// date, or null when the policy has none, as OCI returns it.
 type policyResource struct {
 	ID             string            `json:"id"`
 	CompartmentID  string            `json:"compartmentId"`
@@ -92,7 +141,7 @@ type policyResource struct {
 	Description    string            `json:"description"`
 	Statements     []string          `json:"statements"`
 	TimeCreated    string            `json:"timeCreated"`
-	VersionDate    string            `json:"versionDate"`
+	VersionDate    *string           `json:"versionDate"`
 	LifecycleState string            `json:"lifecycleState"`
 	FreeformTags   map[string]string `json:"freeformTags"`
 	DefinedTags    definedTags       `json:"definedTags"`
@@ -144,6 +193,20 @@ func toMembershipResource(m *identityprovider.MembershipInfo) membershipResource
 	}
 }
 
+func toDynamicGroupResource(dg *identityprovider.DynamicGroupInfo) dynamicGroupResource {
+	return dynamicGroupResource{
+		ID:             dg.ID,
+		CompartmentID:  dg.CompartmentID,
+		Name:           dg.Name,
+		Description:    dg.Description,
+		MatchingRule:   dg.MatchingRule,
+		TimeCreated:    dg.TimeCreated,
+		LifecycleState: dg.LifecycleState,
+		FreeformTags:   nonNilTags(dg.FreeformTags),
+		DefinedTags:    definedTags{},
+	}
+}
+
 func toPolicyResource(p *identityprovider.StatementPolicyInfo) policyResource {
 	return policyResource{
 		ID:             p.ID,
@@ -152,7 +215,7 @@ func toPolicyResource(p *identityprovider.StatementPolicyInfo) policyResource {
 		Description:    p.Description,
 		Statements:     p.Statements,
 		TimeCreated:    p.TimeCreated,
-		VersionDate:    p.VersionDate,
+		VersionDate:    nullableString(p.VersionDate),
 		LifecycleState: p.LifecycleState,
 		FreeformTags:   nonNilTags(p.FreeformTags),
 		DefinedTags:    definedTags{},
@@ -180,4 +243,14 @@ func nonNilTags(tags map[string]string) map[string]string {
 	}
 
 	return tags
+}
+
+// nullableString maps an empty value to JSON null, which is how OCI reports an
+// unset optional field such as a policy's versionDate.
+func nullableString(s string) *string {
+	if s == "" {
+		return nil
+	}
+
+	return &s
 }

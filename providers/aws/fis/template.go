@@ -44,6 +44,18 @@ func (m *Mock) createExperimentTemplate(
 		return nil, validation("at least one action is required")
 	}
 
+	if err := validateStopConditions(in.StopConditions); err != nil {
+		return nil, err
+	}
+
+	if err := validateStartAfter(in.Actions); err != nil {
+		return nil, err
+	}
+
+	if err := validateActionTargets(in.Actions, in.Targets); err != nil {
+		return nil, err
+	}
+
 	id := templateID()
 
 	t := driver.ExperimentTemplate{
@@ -66,6 +78,46 @@ func (m *Mock) createExperimentTemplate(
 	out := copyTemplate(&t)
 
 	return &out, nil
+}
+
+// validateStopConditions rejects a stop condition with an unknown source.
+func validateStopConditions(conditions []driver.StopCondition) error {
+	for _, sc := range conditions {
+		if sc.Source != stopSourceAlarm && sc.Source != stopSourceNone {
+			return validation("invalid stop condition source %q: must be %s or %s",
+				sc.Source, stopSourceAlarm, stopSourceNone)
+		}
+	}
+
+	return nil
+}
+
+// validateActionTargets rejects an action that names a target the template does
+// not define.
+func validateActionTargets(actions map[string]driver.Action, targets map[string]driver.Target) error {
+	for name, a := range actions {
+		for _, target := range a.Targets {
+			if _, ok := targets[target]; !ok {
+				return validation("action %q refers to undefined target %q", name, target)
+			}
+		}
+	}
+
+	return nil
+}
+
+// validateStartAfter rejects an action that starts after one the template does
+// not define.
+func validateStartAfter(actions map[string]driver.Action) error {
+	for name, a := range actions {
+		for _, pred := range a.StartAfter {
+			if _, ok := actions[pred]; !ok {
+				return validation("action %q starts after undefined action %q", name, pred)
+			}
+		}
+	}
+
+	return nil
 }
 
 // resolveExperimentOptions applies the real-service defaults for an experiment
@@ -104,15 +156,66 @@ func (m *Mock) GetExperimentTemplate(_ context.Context, id string) (*driver.Expe
 }
 
 // UpdateExperimentTemplate replaces the members present in the request and
-// advances lastUpdateTime. id, arn and creationTime are stable.
+// advances lastUpdateTime. id, arn and creationTime are stable. A rejected
+// update leaves the template unchanged.
 func (m *Mock) UpdateExperimentTemplate(
 	_ context.Context, in *driver.UpdateExperimentTemplateInput,
 ) (*driver.ExperimentTemplate, error) {
-	t, ok := m.templates.Get(in.ID)
-	if !ok {
+	var (
+		out driver.ExperimentTemplate
+		err error
+	)
+
+	now := m.now()
+
+	found := m.templates.Update(in.ID, func(cur driver.ExperimentTemplate) driver.ExperimentTemplate {
+		t := cur
+		applyTemplateUpdate(&t, in)
+
+		if err = validateTemplateUpdate(&t, in); err != nil {
+			return cur
+		}
+
+		t.LastUpdateTime = now
+		out = copyTemplate(&t)
+
+		return t
+	})
+	if !found {
 		return nil, notFound("experiment template %s not found", in.ID)
 	}
 
+	if err != nil {
+		return nil, err
+	}
+
+	return &out, nil
+}
+
+// validateTemplateUpdate checks the updated template t, but only the members in
+// touches, so a template restored from an older snapshot stays editable.
+func validateTemplateUpdate(t *driver.ExperimentTemplate, in *driver.UpdateExperimentTemplateInput) error {
+	if in.StopConditions != nil {
+		if err := validateStopConditions(t.StopConditions); err != nil {
+			return err
+		}
+	}
+
+	if in.Actions != nil {
+		if err := validateStartAfter(t.Actions); err != nil {
+			return err
+		}
+	}
+
+	if in.Actions != nil || in.Targets != nil {
+		return validateActionTargets(t.Actions, t.Targets)
+	}
+
+	return nil
+}
+
+// applyTemplateUpdate replaces the members of t that are present in the request.
+func applyTemplateUpdate(t *driver.ExperimentTemplate, in *driver.UpdateExperimentTemplateInput) {
 	if in.Description != nil {
 		t.Description = *in.Description
 	}
@@ -140,14 +243,6 @@ func (m *Mock) UpdateExperimentTemplate(
 	if in.ExperimentOptions != nil {
 		t.ExperimentOptions = mergeExperimentOptions(t.ExperimentOptions, in.ExperimentOptions)
 	}
-
-	t.LastUpdateTime = m.now()
-
-	m.templates.Set(in.ID, t)
-
-	out := copyTemplate(&t)
-
-	return &out, nil
 }
 
 // mergeExperimentOptions overlays the non-empty fields of an update onto the

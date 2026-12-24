@@ -76,6 +76,14 @@ const (
 	// volume that names none (matching the CreateVolume default).
 	defaultVolumeType = "gp3"
 
+	// EBS volume size limits (GiB) that CreateVolume enforces, as real EC2 does.
+	// A volume restored from a snapshot may omit the size. io2 volumes reach
+	// 64 TiB, magnetic (standard) volumes 1 TiB, and the other types 16 TiB.
+	minVolumeSizeGiB         = 1
+	maxVolumeSizeGiB         = 16384
+	maxIo2VolumeSizeGiB      = 65536
+	maxStandardVolumeSizeGiB = 1024
+
 	// EBS performance defaults real AWS reports for a volume created without
 	// explicit provisioning. gp3 baselines at 3000 IOPS / 125 MiB/s; gp2 derives
 	// its IOPS from size at 3 IOPS/GiB, floored at 100 and capped at 16000. SDK
@@ -1699,16 +1707,45 @@ func ebsPerformanceDefaults(volType string, size, iops, throughput int) (resolve
 	return iops, throughput
 }
 
+// validateVolumeSize rejects a CreateVolume size that real EC2 refuses: a
+// missing or zero size without a source snapshot, a negative size, or a size
+// above the volume type's maximum.
+func validateVolumeSize(volType string, size int, snapshotID string) error {
+	if size == 0 && snapshotID != "" {
+		return nil
+	}
+
+	maxSize := maxVolumeSizeGiB
+
+	switch volType {
+	case "io2":
+		maxSize = maxIo2VolumeSizeGiB
+	case "standard":
+		maxSize = maxStandardVolumeSizeGiB
+	}
+
+	if size < minVolumeSizeGiB || size > maxSize {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Volume of size %dGiB is invalid for a %s volume. Valid sizes are %d-%dGiB.", size, volType, minVolumeSizeGiB, maxSize)
+	}
+
+	return nil
+}
+
 // CreateVolume creates a new EBS volume.
 //
 //nolint:gocritic // hugeParam: interface method signature cannot be changed.
 func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver.VolumeInfo, error) {
-	id := fmt.Sprintf("vol-%012d", m.volCounter.Add(1))
-
 	volType := cfg.VolumeType
 	if volType == "" {
 		volType = "gp3"
 	}
+
+	if err := validateVolumeSize(volType, cfg.Size, cfg.SnapshotID); err != nil {
+		return nil, err
+	}
+
+	id := fmt.Sprintf("vol-%012d", m.volCounter.Add(1))
 
 	iops, throughput := ebsPerformanceDefaults(volType, cfg.Size, cfg.IOPS, cfg.Throughput)
 

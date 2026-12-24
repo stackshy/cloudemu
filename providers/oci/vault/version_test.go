@@ -230,14 +230,14 @@ func TestSecretVersionScheduledDeletionAndCancellation(t *testing.T) {
 	addVersion(t, m, s.ID, "two", "", StageCurrent)
 
 	// The CURRENT version cannot be scheduled: it would leave the secret unreadable.
-	_, err := m.ScheduleSecretVersionDeletion(s.ID, 2, "")
+	_, err := m.ScheduleSecretVersionDeletion(s.ID, 2, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	scheduled, err := m.ScheduleSecretVersionDeletion(s.ID, 1, "")
+	scheduled, err := m.ScheduleSecretVersionDeletion(s.ID, 1, "", "")
 	require.NoError(t, err)
 	assert.Equal(t, "2026-01-31T00:00:00Z", scheduled.TimeOfDeletion)
 
-	_, err = m.ScheduleSecretVersionDeletion(s.ID, 1, "")
+	_, err = m.ScheduleSecretVersionDeletion(s.ID, 1, "", "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
 	// A version pending deletion cannot be promoted back to CURRENT.
@@ -245,14 +245,14 @@ func TestSecretVersionScheduledDeletionAndCancellation(t *testing.T) {
 	_, err = m.UpdateOCISecret(s.ID, &SecretUpdate{CurrentVersionNumber: &one})
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	restored, err := m.CancelSecretVersionDeletion(s.ID, 1)
+	restored, err := m.CancelSecretVersionDeletion(s.ID, 1, "")
 	require.NoError(t, err)
 	assert.Empty(t, restored.TimeOfDeletion)
 
-	_, err = m.CancelSecretVersionDeletion(s.ID, 1)
+	_, err = m.CancelSecretVersionDeletion(s.ID, 1, "")
 	assert.Equal(t, cerrors.FailedPrecondition, cerrors.GetCode(err))
 
-	_, err = m.ScheduleSecretVersionDeletion(s.ID, 99, "")
+	_, err = m.ScheduleSecretVersionDeletion(s.ID, 99, "", "")
 	assert.Equal(t, cerrors.NotFound, cerrors.GetCode(err))
 
 	got, err := m.GetOCISecretVersion(s.ID, 1)

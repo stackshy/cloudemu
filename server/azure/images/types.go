@@ -23,6 +23,7 @@ type imageRequestOSDisk struct {
 	OSType      string       `json:"osType,omitempty"`
 	OSState     string       `json:"osState,omitempty"`
 	ManagedDisk *resourceRef `json:"managedDisk,omitempty"`
+	Snapshot    *resourceRef `json:"snapshot,omitempty"`
 	DiskSizeGB  int          `json:"diskSizeGB,omitempty"`
 }
 
@@ -55,6 +56,7 @@ type imageOSDisk struct {
 	OSType             string       `json:"osType,omitempty"`
 	OSState            string       `json:"osState,omitempty"`
 	ManagedDisk        *resourceRef `json:"managedDisk,omitempty"`
+	Snapshot           *resourceRef `json:"snapshot,omitempty"`
 	DiskSizeGB         int          `json:"diskSizeGB,omitempty"`
 	StorageAccountType string       `json:"storageAccountType,omitempty"`
 }

@@ -1,0 +1,228 @@
+package cloudrun_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"testing"
+
+	"google.golang.org/api/googleapi"
+	run "google.golang.org/api/run/v2"
+)
+
+func wantAPIError(t *testing.T, err error, code int, substr string) {
+	t.Helper()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != code || !strings.Contains(apiErr.Message, substr) {
+		t.Fatalf("err = %v, want %d containing %q", err, code, substr)
+	}
+}
+
+func jobWith(taskCount, parallelism int64, images ...string) *run.GoogleCloudRunV2Job {
+	var cs []*run.GoogleCloudRunV2Container
+	for _, img := range images {
+		cs = append(cs, &run.GoogleCloudRunV2Container{Name: "main", Image: img})
+	}
+
+	return &run.GoogleCloudRunV2Job{Template: &run.GoogleCloudRunV2ExecutionTemplate{
+		TaskCount: taskCount, Parallelism: parallelism,
+		Template: &run.GoogleCloudRunV2TaskTemplate{Containers: cs},
+	}}
+}
+
+func TestSDKInputValidation(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs, svcs := svc.Projects.Locations.Jobs, svc.Projects.Locations.Services
+
+	_, err := svcs.Create(parent, sdkService()).ServiceId("Bad_Name").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "serviceId")
+
+	_, err = svcs.Create(parent, sdkService()).ServiceId("a" + strings.Repeat("b", 49)).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "49 characters")
+
+	empty := sdkService()
+	empty.Template.Containers = nil
+	_, err = svcs.Create(parent, empty).ServiceId("empty").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "at least one container")
+
+	noImage := sdkService()
+	noImage.Template.Containers = []*run.GoogleCloudRunV2Container{{Name: "x"}}
+	_, err = svcs.Create(parent, noImage).ServiceId("noimage").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "image")
+
+	_, err = jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("Bad").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "jobId")
+
+	_, err = jobs.Create(parent, jobWith(-1, 0, "busybox")).JobId("neg").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "taskCount")
+
+	_, err = jobs.Create(parent, jobWith(1, -1, "busybox")).JobId("neg").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "parallelism")
+
+	_, err = jobs.Create(parent, jobWith(1, 0)).JobId("neg").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "at least one container")
+
+	// Nothing above was persisted.
+	list, err := jobs.List(parent).Context(ctx).Do()
+	if err != nil || len(list.Jobs) != 0 {
+		t.Fatalf("jobs after rejected creates = %v err=%v", list, err)
+	}
+}
+
+func TestSDKValidateOnly(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs, svcs := svc.Projects.Locations.Jobs, svc.Projects.Locations.Services
+
+	if _, err := svcs.Create(parent, sdkService()).ServiceId("vsvc").ValidateOnly(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("service validateOnly create: %v", err)
+	}
+
+	_, err := svcs.Get(parent + "/services/vsvc").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "vsvc")
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("vjob").ValidateOnly(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("job validateOnly create: %v", err)
+	}
+
+	_, err = jobs.Get(parent + "/jobs/vjob").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "vjob")
+
+	// validateOnly update and delete leave the real job untouched.
+	if _, err := jobs.Create(parent, jobWith(2, 0, "busybox")).JobId("real").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := jobs.Patch(parent+"/jobs/real", jobWith(5, 0, "busybox")).ValidateOnly(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("validateOnly patch: %v", err)
+	}
+
+	if _, err := jobs.Delete(parent + "/jobs/real").ValidateOnly(true).Context(ctx).Do(); err != nil {
+		t.Fatalf("validateOnly delete: %v", err)
+	}
+
+	got, err := jobs.Get(parent + "/jobs/real").Context(ctx).Do()
+	if err != nil || got.Template.TaskCount != 2 || got.Generation != 1 {
+		t.Fatalf("job after validateOnly patch/delete = %+v err=%v", got, err)
+	}
+
+	_, err = jobs.Delete(parent + "/jobs/nope").ValidateOnly(true).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "nope")
+}
+
+func TestSDKRunOverridesTasksCancelDelete(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+
+	j := jobWith(2, 0, "busybox")
+	j.Template.Template.Timeout = "600s"
+	j.Template.Template.Containers[0].Args = []string{"old"}
+	j.Template.Template.Containers[0].Env = []*run.GoogleCloudRunV2EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}}
+
+	if _, err := jobs.Create(parent, j).JobId("batch").Context(ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	// validateOnly run creates nothing.
+	if _, err := jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{ValidateOnly: true}).Context(ctx).Do(); err != nil {
+		t.Fatalf("validateOnly run: %v", err)
+	}
+
+	execs, err := jobs.Executions.List(parent + "/jobs/batch").Context(ctx).Do()
+	if err != nil || len(execs.Executions) != 0 {
+		t.Fatalf("executions after validateOnly run = %v err=%v", execs, err)
+	}
+
+	// An override of an unknown container is rejected.
+	_, err = jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{Overrides: &run.GoogleCloudRunV2Overrides{
+		ContainerOverrides: []*run.GoogleCloudRunV2ContainerOverride{{Name: "ghost"}},
+	}}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusBadRequest, "ghost")
+
+	op, err := jobs.Run(parent+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{Overrides: &run.GoogleCloudRunV2Overrides{
+		TaskCount: 3,
+		Timeout:   "10s",
+		ContainerOverrides: []*run.GoogleCloudRunV2ContainerOverride{{
+			Name: "main", Args: []string{"new", "args"}, Env: []*run.GoogleCloudRunV2EnvVar{{Name: "B", Value: "9"}, {Name: "C", Value: "3"}},
+		}},
+	}}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("run with overrides: %v", err)
+	}
+
+	if len(op.Metadata) == 0 {
+		t.Error("operation metadata is empty")
+	}
+
+	execs, err = jobs.Executions.List(parent + "/jobs/batch").Context(ctx).Do()
+	if err != nil || len(execs.Executions) != 1 {
+		t.Fatalf("executions = %v err=%v", execs, err)
+	}
+
+	e := execs.Executions[0]
+	c := e.Template.Containers[0]
+
+	if e.TaskCount != 3 || e.Template.Timeout != "10s" || strings.Join(c.Args, ",") != "new,args" {
+		t.Fatalf("execution = taskCount %d timeout %q args %v", e.TaskCount, e.Template.Timeout, c.Args)
+	}
+
+	env := map[string]string{}
+	for _, v := range c.Env {
+		env[v.Name] = v.Value
+	}
+
+	if len(env) != 3 || env["A"] != "1" || env["B"] != "9" || env["C"] != "3" {
+		t.Fatalf("env = %v, want A=1 B=9 C=3 merged", env)
+	}
+
+	// The job itself is untouched by a run's overrides.
+	got, _ := jobs.Get(parent + "/jobs/batch").Context(ctx).Do()
+	if got.Template.TaskCount != 2 || got.Template.Template.Timeout != "600s" {
+		t.Fatalf("job mutated by overrides: %+v", got.Template)
+	}
+
+	tasks, err := jobs.Executions.Tasks.List(e.Name).Context(ctx).Do()
+	if err != nil || len(tasks.Tasks) != 3 {
+		t.Fatalf("tasks = %v err=%v", tasks, err)
+	}
+
+	tk := tasks.Tasks[1]
+	if tk.Index != 1 || tk.Job != parent+"/jobs/batch" || tk.Execution != e.Name || !strings.HasSuffix(tk.Name, "/tasks/"+lastSeg(e.Name)+"-1") ||
+		tk.CompletionTime == "" || len(tk.Conditions) != 1 || tk.Conditions[0].State != "CONDITION_SUCCEEDED" {
+		t.Fatalf("task = %+v", tk)
+	}
+
+	one, err := jobs.Executions.Tasks.Get(tk.Name).Context(ctx).Do()
+	if err != nil || one.Name != tk.Name {
+		t.Fatalf("task get = %+v err=%v", one, err)
+	}
+
+	_, err = jobs.Executions.Tasks.Get(e.Name + "/tasks/" + lastSeg(e.Name) + "-9").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "not found")
+
+	// Cancelling a finished execution leaves its outcome intact.
+	if _, err := jobs.Executions.Cancel(e.Name, &run.GoogleCloudRunV2CancelExecutionRequest{}).Context(ctx).Do(); err != nil {
+		t.Fatalf("cancel: %v", err)
+	}
+
+	after, _ := jobs.Executions.Get(e.Name).Context(ctx).Do()
+	if after.SucceededCount != 3 || after.CancelledCount != 0 {
+		t.Fatalf("finished execution changed by cancel: %+v", after)
+	}
+
+	_, err = jobs.Executions.Cancel(parent+"/jobs/batch/executions/missing", &run.GoogleCloudRunV2CancelExecutionRequest{}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "missing")
+
+	if _, err := jobs.Executions.Delete(e.Name).Context(ctx).Do(); err != nil {
+		t.Fatalf("execution delete: %v", err)
+	}
+
+	_, err = jobs.Executions.Get(e.Name).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "not found")
+}
+
+func lastSeg(s string) string { return s[strings.LastIndex(s, "/")+1:] }

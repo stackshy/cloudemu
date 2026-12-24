@@ -185,9 +185,14 @@ func responsePayload(out *driver.InvokeOutput, success bool) []byte {
 		return eventBody(out.Payload)
 	}
 
+	errType, errMsg := "HandlerError", out.Error
+	if out.ErrorType != "" {
+		errType, errMsg = out.ErrorType, strings.TrimPrefix(out.Error, out.ErrorType+": ")
+	}
+
 	body, err := json.Marshal(map[string]string{
-		"errorType":    "HandlerError",
-		"errorMessage": out.Error,
+		"errorType":    errType,
+		"errorMessage": errMsg,
 	})
 	if err != nil {
 		return []byte(`{"errorMessage":"unknown error"}`)

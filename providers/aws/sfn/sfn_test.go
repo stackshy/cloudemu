@@ -373,8 +373,12 @@ func TestActivities(t *testing.T) {
 		t.Fatalf("ListActivities: %v len=%d", err, len(acts))
 	}
 
-	// No task is ever scheduled: GetActivityTask returns an empty token.
-	token, _, err := m.GetActivityTask(ctx, arn, "w")
+	// No task is scheduled: the long poll ends (here, on the caller's deadline)
+	// with an empty token.
+	pollCtx, cancelPoll := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer cancelPoll()
+
+	token, _, err := m.GetActivityTask(pollCtx, arn, "w")
 	if err != nil || token != "" {
 		t.Fatalf("GetActivityTask: token=%q err=%v", token, err)
 	}
@@ -452,10 +456,28 @@ func requireNotRedrivable(t *testing.T, m *sfn.Mock, arn string) {
 }
 
 func TestRedriveExecution(t *testing.T) {
-	m := newMock(t)
 	ctx := context.Background()
 
-	failed := startIn(t, m, "redrive", driver.TypeStandard, failDefinition)
+	// The function fails on its first call and succeeds afterwards, so a redrive
+	// that really re-runs the failed state succeeds the second time.
+	calls := 0
+	m := newMock(t)
+	m.SetLambdaSyncInvoker(fakeLambda{fn: func(_ context.Context, _ string, _ []byte) ([]byte, string, error) {
+		calls++
+		if calls == 1 {
+			return nil, "boom", nil
+		}
+
+		return []byte(`{"ok":true}`), "", nil
+	}})
+
+	def := `{"StartAt":"Prep","States":{"Prep":{"Type":"Pass","Result":{"x":1},"Next":"Call"},` +
+		`"Call":{"Type":"Task","Resource":"` + lambdaFuncARN + `","End":true}}}`
+	failed := startIn(t, m, "redrive", driver.TypeStandard, def)
+
+	if failed.Status != driver.ExecStatusFailed || failed.Error == "" {
+		t.Fatalf("first run = %+v, want FAILED", failed)
+	}
 
 	res, err := m.RedriveExecution(ctx, failed.ARN)
 	if err != nil || res == nil || res.RedriveDate.IsZero() {
@@ -463,8 +485,31 @@ func TestRedriveExecution(t *testing.T) {
 	}
 
 	got, err := m.DescribeExecution(ctx, failed.ARN)
-	if err != nil || got.Status != driver.ExecStatusSucceeded || got.RedriveCount != 1 || got.Error != "" {
-		t.Fatalf("redriven execution = %+v (%v), want SUCCEEDED, redriveCount 1, no error", got, err)
+	if err != nil || got.Status != driver.ExecStatusSucceeded || got.RedriveCount != 1 || got.Error != "" || got.Cause != "" {
+		t.Fatalf("redriven execution = %+v (%v), want SUCCEEDED, redriveCount 1, no error/cause", got, err)
+	}
+
+	if !jsonEqual(t, got.Output, `{"ok":true}`) {
+		t.Fatalf("redriven output = %q", got.Output)
+	}
+
+	// The successful Prep state was not re-run: it appears once, followed by an
+	// ExecutionRedriven marker, and the Call state ran twice in total.
+	hist, _ := m.GetExecutionHistory(ctx, failed.ARN, false)
+	preps, redriven := 0, 0
+
+	for i := range hist {
+		if hist[i].Type == "PassStateEntered" && hist[i].StateName == "Prep" {
+			preps++
+		}
+
+		if hist[i].Type == "ExecutionRedriven" {
+			redriven++
+		}
+	}
+
+	if preps != 1 || redriven != 1 || calls != 2 {
+		t.Fatalf("Prep entered %d times, redriven %d, calls %d; want 1, 1, 2", preps, redriven, calls)
 	}
 
 	// Now SUCCEEDED, the same execution can no longer be redriven.
@@ -473,6 +518,28 @@ func TestRedriveExecution(t *testing.T) {
 	if _, err := m.RedriveExecution(ctx,
 		"arn:aws:states:us-east-1:000000000000:execution:sm:missing"); !errors.IsNotFound(err) {
 		t.Fatalf("redrive missing execution should be NotFound, got %v", err)
+	}
+}
+
+// TestRedriveExecutionFailsAgain pins that a redrive really re-runs the failed
+// state: a Fail state fails the same way again, with the redrive still counted.
+func TestRedriveExecutionFailsAgain(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+	failed := startIn(t, m, "again", driver.TypeStandard, failDefinition)
+
+	if _, err := m.RedriveExecution(ctx, failed.ARN); err != nil {
+		t.Fatalf("RedriveExecution: %v", err)
+	}
+
+	got, _ := m.DescribeExecution(ctx, failed.ARN)
+	if got.Status != driver.ExecStatusFailed || got.Error != "Bad" || got.RedriveCount != 1 {
+		t.Fatalf("redriven = %+v, want FAILED/Bad, redriveCount 1", got)
+	}
+
+	// It is FAILED again, so it can be redriven again.
+	if _, err := m.RedriveExecution(ctx, failed.ARN); err != nil {
+		t.Fatalf("second RedriveExecution: %v", err)
 	}
 }
 

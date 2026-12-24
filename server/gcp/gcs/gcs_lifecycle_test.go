@@ -13,7 +13,7 @@ package gcs_test
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -147,10 +147,6 @@ func isSDKNotFound(err error) bool {
 	return errors.As(err, &gerr) && gerr.Code == http.StatusNotFound
 }
 
-func sha256Hex(data []byte) string {
-	return fmt.Sprintf("%x", sha256.Sum256(data))
-}
-
 // TestStorageFullLifecycle covers the primary user journey:
 // create bucket -> upload objects of varied content types and sizes
 // (including empty and ~1MB) -> stat -> download -> list -> copy across
@@ -228,9 +224,9 @@ func TestStorageFullLifecycle(t *testing.T) {
 		t.Errorf("Attrs.Metadata = %v, want team=e2e run=suite", attrs.Metadata)
 	}
 
-	// Survey: ETag is hex sha256 of the body (not MD5 like real GCS/S3).
-	if attrs.Etag != sha256Hex(textBody) {
-		t.Errorf("Attrs.Etag = %q, want sha256 %q", attrs.Etag, sha256Hex(textBody))
+	// ETag is the opaque base64 generation/metageneration token, as in real GCS.
+	if raw, decErr := base64.StdEncoding.DecodeString(attrs.Etag); decErr != nil || len(raw) < 4 {
+		t.Errorf("Attrs.Etag = %q, want opaque base64 etag", attrs.Etag)
 	}
 
 	// Downloads round-trip byte-for-byte.
@@ -275,8 +271,8 @@ func TestStorageFullLifecycle(t *testing.T) {
 		t.Fatalf("Copier.Run: %v", err)
 	}
 
-	if copied.Etag != attrs.Etag {
-		t.Errorf("copy ETag = %q, want preserved %q", copied.Etag, attrs.Etag)
+	if copied.Etag == attrs.Etag {
+		t.Errorf("copy ETag = %q, want a new etag for the new generation", copied.Etag)
 	}
 
 	if copied.ContentType != "text/plain" {
@@ -645,10 +641,6 @@ func TestStorageOverwriteSemantics(t *testing.T) {
 
 	if second.Etag == first.Etag {
 		t.Errorf("overwrite did not change ETag (%q)", second.Etag)
-	}
-
-	if second.Etag != sha256Hex(v2) {
-		t.Errorf("overwritten Etag = %q, want sha256 %q", second.Etag, sha256Hex(v2))
 	}
 
 	if got := readObject(t, ctx, bkt, "obj"); !bytes.Equal(got, v2) {

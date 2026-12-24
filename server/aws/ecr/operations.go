@@ -1,6 +1,7 @@
 package ecr
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -109,13 +110,6 @@ func (h *Handler) deleteRepository(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-
-	// A stale lifecycle-policy-preview result must not survive the repository
-	// it was computed against. Clear it so a later Get on a same-named
-	// repository (recreated after this delete) cannot replay it.
-	h.previewMu.Lock()
-	delete(h.previews, req.RepositoryName)
-	h.previewMu.Unlock()
 
 	wire.WriteJSON(w, deleteRepositoryResponse{Repository: toRepositoryJSON(repo)})
 }
@@ -239,15 +233,7 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 
-		detail := toImageDetailJSON(&images[i])
-
-		// Real ECR includes imageScanStatus once an image has scan results
-		// (scanOnPush or an explicit StartImageScan); it is omitted until then.
-		if scan, serr := h.registry.GetImageScanResults(r.Context(), req.RepositoryName, images[i].Digest); serr == nil {
-			detail.ImageScanStatus = &imageScanStatusJSON{Status: scan.Status}
-		}
-
-		details = append(details, detail)
+		details = append(details, h.imageDetailWithScan(r.Context(), req.RepositoryName, &images[i]))
 	}
 
 	page, err := pagination.PaginateSorted(details,
@@ -259,6 +245,30 @@ func (h *Handler) describeImages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	wire.WriteJSON(w, describeImagesResponse{ImageDetails: page.Items, NextToken: page.NextPageToken})
+}
+
+// imageDetailWithScan renders an image and, once it has scan results (scanOnPush
+// or an explicit StartImageScan), its imageScanStatus and findings summary; real
+// ECR omits both until then.
+func (h *Handler) imageDetailWithScan(ctx context.Context, repository string, img *crdriver.ImageDetail) imageDetailJSON {
+	detail := toImageDetailJSON(img)
+
+	scan, err := h.registry.GetImageScanResults(ctx, repository, img.Digest)
+	if err != nil {
+		return detail
+	}
+
+	detail.ImageScanStatus = &imageScanStatusJSON{Status: scan.Status}
+
+	if scan.Status == statusComplete {
+		detail.ImageScanFindingsSummary = &imageScanFindingsSummaryJSON{
+			ImageScanCompletedAt:         epochSeconds(scan.CompletedAt),
+			VulnerabilitySourceUpdatedAt: epochSeconds(scan.CompletedAt),
+			FindingSeverityCounts:        scan.FindingCounts,
+		}
+	}
+
+	return detail
 }
 
 // firstUnmatchedID returns the first requested image id that matches no image,
@@ -503,4 +513,27 @@ func containsTag(tags []string, tag string) bool {
 	}
 
 	return false
+}
+
+func (h *Handler) getDownloadURLForLayer(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := assertMgr[blobPresigner](h, w, "download URL for layer not supported")
+	if !ok {
+		return
+	}
+
+	var req getDownloadURLForLayerRequest
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	path, query, err := mgr.PresignLayerDownload(r.Context(), req.RegistryID, req.RepositoryName, req.LayerDigest)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	wire.WriteJSON(w, getDownloadURLForLayerResponse{
+		DownloadURL: presignedURL(r, path, query),
+		LayerDigest: req.LayerDigest,
+	})
 }

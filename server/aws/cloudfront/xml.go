@@ -106,6 +106,7 @@ type distributionListResponse struct {
 	XMLName     xml.Name                 `xml:"DistributionList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -158,6 +159,7 @@ type invalidationListResponse struct {
 	XMLName     xml.Name                 `xml:"InvalidationList"`
 	Xmlns       string                   `xml:"xmlns,attr"`
 	Marker      string                   `xml:"Marker"`
+	NextMarker  string                   `xml:"NextMarker,omitempty"`
 	MaxItems    int                      `xml:"MaxItems"`
 	IsTruncated bool                     `xml:"IsTruncated"`
 	Quantity    int                      `xml:"Quantity"`
@@ -257,6 +259,25 @@ var errTable = []struct {
 	{cfdriver.ErrNoSuchResponseHeadersPolicy, http.StatusNotFound, "NoSuchResponseHeadersPolicy"},
 	{cfdriver.ErrResponseHeadersPolicyAlreadyExists, http.StatusConflict, "ResponseHeadersPolicyAlreadyExists"},
 	{cfdriver.ErrResponseHeadersPolicyInUse, http.StatusConflict, "ResponseHeadersPolicyInUse"},
+	{cfdriver.ErrNoSuchOriginAccessIdentity, http.StatusNotFound, "NoSuchCloudFrontOriginAccessIdentity"},
+	{cfdriver.ErrOriginAccessIdentityAlreadyExists, http.StatusConflict, "CloudFrontOriginAccessIdentityAlreadyExists"},
+	{cfdriver.ErrOriginAccessIdentityInUse, http.StatusConflict, "CloudFrontOriginAccessIdentityInUse"},
+	{cfdriver.ErrInvalidOriginAccessIdentity, http.StatusBadRequest, "InvalidOriginAccessIdentity"},
+	{cfdriver.ErrNoSuchPublicKey, http.StatusNotFound, "NoSuchPublicKey"},
+	{cfdriver.ErrPublicKeyAlreadyExists, http.StatusConflict, "PublicKeyAlreadyExists"},
+	{cfdriver.ErrPublicKeyInUse, http.StatusConflict, "PublicKeyInUse"},
+	{cfdriver.ErrKeyGroupAlreadyExists, http.StatusConflict, "KeyGroupAlreadyExists"},
+	{cfdriver.ErrKeyGroupInUse, http.StatusConflict, "ResourceInUse"},
+	{cfdriver.ErrTrustedKeyGroupDoesNotExist, http.StatusNotFound, "TrustedKeyGroupDoesNotExist"},
+	{cfdriver.ErrNoSuchOrigin, http.StatusNotFound, "NoSuchOrigin"},
+	{cfdriver.ErrCNAMEAlreadyExists, http.StatusConflict, "CNAMEAlreadyExists"},
+	{cfdriver.ErrNoSuchFunctionExists, http.StatusNotFound, "NoSuchFunctionExists"},
+	{cfdriver.ErrFunctionAlreadyExists, http.StatusConflict, "FunctionAlreadyExists"},
+	{cfdriver.ErrFunctionInUse, http.StatusConflict, "FunctionInUse"},
+	{cfdriver.ErrFunctionSizeLimitExceeded, http.StatusRequestEntityTooLarge, "FunctionSizeLimitExceeded"},
+	{cfdriver.ErrInvalidFunctionAssociation, http.StatusBadRequest, "InvalidFunctionAssociation"},
+	{cfdriver.ErrCannotChangeImmutablePublicKeyFields, http.StatusBadRequest, "CannotChangeImmutablePublicKeyFields"},
+	{cfdriver.ErrTestFunctionFailed, http.StatusInternalServerError, "TestFunctionFailed"},
 	{cfdriver.ErrInvalidArgument, http.StatusBadRequest, "InvalidArgument"},
 	{cfdriver.ErrNoSuchResource, http.StatusNotFound, "NoSuchResource"},
 	{errMalformedXML, http.StatusBadRequest, "MalformedXML"},

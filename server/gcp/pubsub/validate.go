@@ -12,7 +12,8 @@ import (
 const (
 	maxResourceIDLen = 255
 	maxPublishCount  = 1000
-	maxPublishBytes  = 10 * 1000 * 1000
+	maxPublishBytes  = 10 << 20
+	minResourceIDLen = 3
 	reservedIDPrefix = "goog"
 )
 
@@ -24,8 +25,8 @@ var resourceIDPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9\-_.~+%]*$`)
 // INVALID_ARGUMENT message to report, or "" when the id is valid.
 func validateResourceID(kind, id string) string {
 	switch {
-	case len(id) > maxResourceIDLen:
-		return "Invalid resource name: " + kind + " id must be at most 255 characters"
+	case len(id) < minResourceIDLen || len(id) > maxResourceIDLen:
+		return "Invalid resource name: " + kind + " id must be between 3 and 255 characters"
 	case !resourceIDPattern.MatchString(id):
 		return "Invalid resource name: " + kind + " id must start with a letter and contain only " +
 			"letters, numbers and - _ . ~ + %"
@@ -62,7 +63,7 @@ func validatePublish(msgs []pubsubMessage) string {
 	total := 0
 
 	for i := range msgs {
-		total += len(msgs[i].Data) * 3 / 4
+		total += messageSize(&msgs[i])
 		if total > maxPublishBytes {
 			return "Request payload size exceeds the limit: 10485760 bytes."
 		}
@@ -74,9 +75,27 @@ func validatePublish(msgs []pubsubMessage) string {
 		if _, err := base64.StdEncoding.DecodeString(msgs[i].Data); err != nil {
 			return "The data field of a message must be valid base64."
 		}
+
+		if msg := checkMessageLimits(&msgs[i]); msg != "" {
+			return msg
+		}
 	}
 
 	return ""
+}
+
+// messageSize is what a message counts against the publish request size limit:
+// its data, attributes and ordering key.
+func messageSize(m *pubsubMessage) int {
+	n := base64.StdEncoding.DecodedLen(len(m.Data))
+	n -= len(m.Data) - len(strings.TrimRight(m.Data, "="))
+	n += len(m.OrderingKey)
+
+	for k, v := range m.Attributes {
+		n += len(k) + len(v)
+	}
+
+	return n
 }
 
 // deliveryConfigCount counts how many of the mutually exclusive delivery

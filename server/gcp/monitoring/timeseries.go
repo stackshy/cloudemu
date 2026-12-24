@@ -1,9 +1,8 @@
 package monitoring
 
 import (
-	"encoding/json"
 	"net/http"
-	"sort"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -11,106 +10,48 @@ import (
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// seriesReader is the GCP-specific optional interface a monitoring backend
-// implements to expose raw, per-label metric series for timeSeries.list. It is
-// kept out of the shared driver.Monitoring interface so AWS/Azure need not
-// implement it.
-type seriesReader interface {
-	GCPSeriesKeys() []mondriver.MetricIdentifier
-	GCPRawSeries(namespace, metricName string) []mondriver.MetricDatum
-}
+const (
+	viewFull    = "FULL"
+	viewHeaders = "HEADERS"
+)
 
 // serveTimeSeries routes /v3/projects/{p}/timeSeries (list on GET, ingest on POST).
-func (h *Handler) serveTimeSeries(w http.ResponseWriter, r *http.Request, project string) {
-	switch r.Method {
-	case http.MethodGet:
-		h.listTimeSeries(w, r, project)
-	case http.MethodPost:
-		h.createTimeSeries(w, r, project)
+func serveTimeSeries(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMonitoring, rt route) {
+	_, project, _ := strings.Cut(rt.parent, "/")
+
+	switch {
+	case rt.id != "":
+		writeError(w, http.StatusNotFound, statusMissing, "unknown path")
+	case r.Method == http.MethodGet:
+		listTimeSeries(w, r, gcp, project)
+	case r.Method == http.MethodPost:
+		createTimeSeries(w, r, gcp, project)
 	default:
-		writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+		methodNotAllowed(w)
 	}
 }
 
-// projectLabel is the monitored-resource label naming the project a series
-// belongs to.
-const projectLabel = "project_id"
-
-// projectSeries returns the raw datums of key that belong to project. A datum
-// with no project_id label was written before project scoping and belongs to
-// the default project.
-func (h *Handler) projectSeries(reader seriesReader, key mondriver.MetricIdentifier, project string) []mondriver.MetricDatum {
-	raw := reader.GCPRawSeries(key.Namespace, key.MetricName)
-	out := raw[:0]
-
-	for i := range raw {
-		owner := raw[i].Dimensions[projectLabel]
-		if owner == "" {
-			owner = h.defaultProject
-		}
-
-		if owner == project {
-			out = append(out, raw[i])
-		}
-	}
-
-	return out
-}
-
-// withProject returns labels with project_id set to project unless the writer
-// already named one. labels is not modified.
-func withProject(labels map[string]string, project string) map[string]string {
-	if labels[projectLabel] != "" {
-		return labels
-	}
-
-	out := make(map[string]string, len(labels)+1)
-	for k, v := range labels {
-		out[k] = v
-	}
-
-	out[projectLabel] = project
-
-	return out
-}
-
-func (h *Handler) createTimeSeries(w http.ResponseWriter, r *http.Request, project string) {
+func createTimeSeries(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMonitoring, project string) {
 	var body createTimeSeriesRequest
-
-	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
+	if !decodeBody(w, r, &body) {
 		return
 	}
 
-	if len(body.TimeSeries) == 0 {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "timeSeries is required")
-		return
-	}
+	series := make([]mondriver.GCPTimeSeries, len(body.TimeSeries))
 
-	var data []mondriver.MetricDatum
+	for i := range body.TimeSeries {
+		s, err := toDriverSeries(&body.TimeSeries[i])
+		if err != nil {
+			writeError(w, http.StatusBadRequest, statusInvalid,
+				"Field timeSeries["+strconv.Itoa(i)+"] had an invalid value: "+err.Error())
 
-	for _, ts := range body.TimeSeries {
-		ns, metric := splitMetricType(ts.Metric.Type)
-		if metric == "" {
-			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "metric.type is required")
 			return
 		}
 
-		labels := withProject(ts.Metric.Labels, project)
-
-		for _, p := range ts.Points {
-			data = append(data, mondriver.MetricDatum{
-				Namespace:  ns,
-				MetricName: metric,
-				Value:      pointValue(p.Value),
-				Dimensions: labels,
-				Timestamp:  pointTimestamp(p.Interval),
-			})
-		}
+		series[i] = s
 	}
 
-	if err := h.mon.PutMetricData(r.Context(), data); err != nil {
+	if err := gcp.GCPWriteTimeSeries(r.Context(), project, series); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -118,200 +59,133 @@ func (h *Handler) createTimeSeries(w http.ResponseWriter, r *http.Request, proje
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-func (h *Handler) listTimeSeries(w http.ResponseWriter, r *http.Request, project string) {
-	reader, ok := h.mon.(seriesReader)
-	if !ok {
-		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "timeSeries.list unsupported")
+func listTimeSeries(w http.ResponseWriter, r *http.Request, gcp mondriver.GCPMonitoring, project string) {
+	q := r.URL.Query()
+	view := q.Get("view")
+
+	query, err := seriesQuery(q, project)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, statusInvalid, err.Error())
 		return
 	}
 
-	q := r.URL.Query()
-	filter := parseSeriesFilter(q.Get("filter"))
-	start := parseRFC3339(q.Get("interval.startTime"))
-	end := parseRFC3339(q.Get("interval.endTime"))
-
-	if end.IsZero() {
-		end = time.Now()
+	series, err := gcp.GCPListTimeSeries(r.Context(), query)
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	out := listTimeSeriesResponse{TimeSeries: []timeSeries{}}
+	out := listTimeSeriesResponse{}
 
-	for _, key := range reader.GCPSeriesKeys() {
-		fullType := metricType(key.Namespace, key.MetricName)
-		if !filter.matchesType(fullType) {
-			continue
+	var ok bool
+
+	if view == viewHeaders {
+		for i := range series {
+			series[i].Points = nil
 		}
 
-		raw := h.projectSeries(reader, key, project)
-		out.TimeSeries = append(out.TimeSeries, buildSeries(fullType, raw, filter, start, end)...)
+		series, out.NextPageToken, ok = pageOf(w, r, series)
+	} else {
+		series, out.NextPageToken, ok = pagePoints(w, r, series)
+	}
+
+	if !ok {
+		return
+	}
+
+	for i := range series {
+		out.TimeSeries = append(out.TimeSeries, toWireSeries(&series[i]))
 	}
 
 	writeJSON(w, http.StatusOK, out)
 }
 
-// buildSeries groups raw datums by their label set into one timeSeries each,
-// keeping only points inside [start,end] whose labels satisfy the filter.
-func buildSeries(fullType string, raw []mondriver.MetricDatum, f seriesFilter, start, end time.Time) []timeSeries {
-	groups := make(map[string][]mondriver.MetricDatum)
-	order := []string{}
+// pagePoints pages a FULL view, where pageSize counts points across series.
+func pagePoints(
+	w http.ResponseWriter, r *http.Request, series []mondriver.GCPTimeSeries,
+) (page []mondriver.GCPTimeSeries, next string, ok bool) {
+	type ref struct{ series, point int }
 
-	for i := range raw {
-		d := raw[i]
-		if !inWindow(d.Timestamp, start, end) || !f.matchesLabels(d.Dimensions) {
-			continue
+	var refs []ref
+
+	for i := range series {
+		for j := range series[i].Points {
+			refs = append(refs, ref{i, j})
 		}
-
-		k := labelKey(d.Dimensions)
-		if _, seen := groups[k]; !seen {
-			order = append(order, k)
-		}
-
-		groups[k] = append(groups[k], d)
 	}
 
-	series := make([]timeSeries, 0, len(order))
-
-	for _, k := range order {
-		series = append(series, oneSeries(fullType, groups[k]))
-	}
-
-	return series
-}
-
-func oneSeries(fullType string, data []mondriver.MetricDatum) timeSeries {
-	// Cloud Monitoring returns points newest-first.
-	sort.Slice(data, func(i, j int) bool { return data[i].Timestamp.After(data[j].Timestamp) })
-
-	pts := make([]point, 0, len(data))
-
-	for i := range data {
-		ts := data[i].Timestamp.UTC().Format(time.RFC3339)
-		val := data[i].Value
-		pts = append(pts, point{
-			Interval: timeInterval{StartTime: ts, EndTime: ts},
-			Value:    typedValue{DoubleValue: &val},
-		})
-	}
-
-	labels := map[string]string{}
-	if len(data) > 0 {
-		labels = data[0].Dimensions
-	}
-
-	return timeSeries{
-		Metric:     metricRef{Type: fullType, Labels: labels},
-		Resource:   resourceFor(labels),
-		MetricKind: "GAUGE",
-		ValueType:  "DOUBLE",
-		Points:     pts,
-	}
-}
-
-// resourceFor derives a datum's monitored resource from its label set. A datum
-// carrying an instance_id is a gce_instance whose resource labels are
-// project_id, instance_id and zone (whichever were emitted), the same labels
-// Cloud Monitoring filters like resource.labels.zone=… match against, so a
-// filtered timeSeries.list returns the series. Anything else is the global
-// resource.
-func resourceFor(labels map[string]string) monitoredRes {
-	id, ok := labels["instance_id"]
+	cut, next, ok := pageOf(w, r, refs)
 	if !ok {
-		return monitoredRes{Type: "global"}
+		return nil, "", false
 	}
 
-	resLabels := map[string]string{"instance_id": id}
+	last := -1
 
-	for _, key := range []string{"project_id", "zone"} {
-		if v, ok := labels[key]; ok {
-			resLabels[key] = v
+	for _, c := range cut {
+		if c.series != last {
+			s := series[c.series]
+			s.Points = nil
+			page = append(page, s)
+			last = c.series
 		}
+
+		p := &page[len(page)-1]
+		p.Points = append(p.Points, series[c.series].Points[c.point])
 	}
 
-	return monitoredRes{Type: "gce_instance", Labels: resLabels}
+	return page, next, true
 }
 
-func inWindow(ts, start, end time.Time) bool {
-	if !start.IsZero() && ts.Before(start) {
-		return false
+func seriesQuery(q url.Values, project string) (*mondriver.GCPTimeSeriesQuery, error) {
+	if view := q.Get("view"); view != "" && view != viewFull && view != viewHeaders {
+		return nil, fieldError("view", view)
 	}
 
-	if !end.IsZero() && ts.After(end) {
-		return false
+	if order := q.Get("orderBy"); order != "" {
+		return nil, fieldError("order_by", order)
 	}
 
-	return true
+	out := &mondriver.GCPTimeSeriesQuery{Project: project, Filter: q.Get("filter")}
+
+	var err error
+
+	if out.StartTime, err = parseTime("interval.start_time", q.Get("interval.startTime")); err != nil {
+		return nil, err
+	}
+
+	if out.EndTime, err = parseTime("interval.end_time", q.Get("interval.endTime")); err != nil {
+		return nil, err
+	}
+
+	if out.Aggregation, err = aggregationParam(q, "aggregation."); err != nil {
+		return nil, err
+	}
+
+	out.Secondary, err = aggregationParam(q, "secondaryAggregation.")
+
+	return out, err
 }
 
-func labelKey(labels map[string]string) string {
-	keys := make([]string, 0, len(labels))
-	for k := range labels {
-		keys = append(keys, k)
+func aggregationParam(q url.Values, prefix string) (*mondriver.GCPAggregation, error) {
+	agg := &mondriver.GCPAggregation{
+		PerSeriesAligner:   q.Get(prefix + "perSeriesAligner"),
+		CrossSeriesReducer: q.Get(prefix + "crossSeriesReducer"),
+		GroupByFields:      q[prefix+"groupByFields"],
+	}
+	period := q.Get(prefix + "alignmentPeriod")
+
+	if period == "" && agg.PerSeriesAligner == "" && agg.CrossSeriesReducer == "" {
+		return nil, nil
 	}
 
-	sort.Strings(keys)
+	if period != "" {
+		d, err := time.ParseDuration(period)
+		if err != nil {
+			return nil, fieldError(prefix+"alignmentPeriod", period)
+		}
 
-	var b strings.Builder
-
-	for _, k := range keys {
-		b.WriteString(k)
-		b.WriteByte('=')
-		b.WriteString(labels[k])
-		b.WriteByte(';')
+		agg.AlignmentPeriod = d
 	}
 
-	return b.String()
-}
-
-// metricType joins a namespace and metric name into a Cloud Monitoring
-// metric.type; splitMetricType is its inverse (split at the first slash).
-func metricType(namespace, metricName string) string {
-	return namespace + "/" + metricName
-}
-
-func splitMetricType(t string) (namespace, metricName string) {
-	i := strings.Index(t, "/")
-	if i < 0 {
-		return t, ""
-	}
-
-	return t[:i], t[i+1:]
-}
-
-func pointValue(v typedValue) float64 {
-	if v.DoubleValue != nil {
-		return *v.DoubleValue
-	}
-
-	if v.Int64Value != nil {
-		f, _ := strconv.ParseFloat(*v.Int64Value, 64)
-
-		return f
-	}
-
-	return 0
-}
-
-func pointTimestamp(iv timeInterval) time.Time {
-	if t := parseRFC3339(iv.EndTime); !t.IsZero() {
-		return t
-	}
-
-	if t := parseRFC3339(iv.StartTime); !t.IsZero() {
-		return t
-	}
-
-	return time.Now()
-}
-
-func parseRFC3339(s string) time.Time {
-	if s == "" {
-		return time.Time{}
-	}
-
-	t, err := time.Parse(time.RFC3339, s)
-	if err != nil {
-		return time.Time{}
-	}
-
-	return t
+	return agg, nil
 }

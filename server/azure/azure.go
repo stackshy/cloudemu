@@ -12,6 +12,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
+	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
@@ -24,6 +25,7 @@ import (
 	appconfigsrv "github.com/stackshy/cloudemu/v2/server/azure/appconfiguration"
 	appinsightssrv "github.com/stackshy/cloudemu/v2/server/azure/appinsights"
 	appgatewaysrv "github.com/stackshy/cloudemu/v2/server/azure/applicationgateway"
+	aroserver "github.com/stackshy/cloudemu/v2/server/azure/aro"
 	bastionsrv "github.com/stackshy/cloudemu/v2/server/azure/bastion"
 	batchsrv "github.com/stackshy/cloudemu/v2/server/azure/batch"
 	"github.com/stackshy/cloudemu/v2/server/azure/blobstorage"
@@ -137,6 +139,7 @@ import (
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -198,6 +201,10 @@ type Drivers struct {
 	AppInsights     *aiprov.Mock
 	ManagementLocks *lockprov.Mock
 	ScopeTags       *tagsatscope.Mock
+	// HandlerState persists the state of the handlers with no driver of their own
+	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
+	// Nil leaves that state in memory only.
+	HandlerState *handlerstate.Mock
 	// ARMDeployments holds Microsoft.Resources/deployments records; nil gives the
 	// deployments handler a private, unpersisted store.
 	ARMDeployments *armdeployprov.Mock
@@ -248,8 +255,11 @@ type Drivers struct {
 	SQLVirtualMachine sqlvirtualmachinesrv.Store
 	// ContainerApps serves Microsoft.App managedEnvironments and containerApps.
 	ContainerApps containerappssrv.Store
-	IAM           iamdriver.IAM
-	ACR           crdriver.ContainerRegistry
+	// ARO serves Microsoft.RedHatOpenShift/openShiftClusters (Azure Red Hat
+	// OpenShift) on the shared Kubernetes data plane.
+	ARO aroserver.Backend
+	IAM iamdriver.IAM
+	ACR crdriver.ContainerRegistry
 	// ContainerInstances serves the Azure Container Instances
 	// (Microsoft.ContainerInstance/containerGroups) ARM API against the
 	// containerinstances driver.
@@ -400,6 +410,14 @@ func New(d Drivers) http.Handler {
 	// fallback, and shadow nothing.
 	srv.Register(aad.NewMetadata())
 	srv.Register(aad.NewToken(tenantID))
+	// OpenID Connect discovery (/{tenant}/[v2.0/].well-known/openid-configuration)
+	// and its keys: MSAL, and so `az login`, fetches the document to find the
+	// token endpoint above. Its paths are disjoint from ARM and from path-style
+	// blob URLs (see OpenIDHandler.Matches).
+	srv.Register(aad.NewOpenID())
+	// The device code, authorize and logout endpoints the documents name answer
+	// an Entra-style JSON error (the emulator supports only client credentials).
+	srv.Register(aad.NewUnsupportedFlow())
 
 	// Management locks (Microsoft.Authorization/locks) attach at any scope,
 	// including a nested .../providers/{ns}/{type}/{name}/providers/Microsoft.
@@ -433,13 +451,16 @@ func New(d Drivers) http.Handler {
 	// which implements it, so the assertion below always succeeds in
 	// practice; it fails fast at server construction, not at request time,
 	// if a future caller ever wires in some other iamdriver.IAM.
+	var iamHandler *iam.Handler
+
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
 		if !ok {
 			panic(fmt.Sprintf("azure: Drivers.IAM (%T) does not implement iam.Driver (role assignments)", d.IAM))
 		}
 
-		srv.Register(iam.New(drv))
+		iamHandler = iam.New(drv)
+		srv.Register(iamHandler)
 	}
 
 	// Build the per-service handlers that own resource-group-scoped resources up
@@ -735,6 +756,7 @@ func New(d Drivers) http.Handler {
 	// the purgers (collected once every handler is registered) cascade a group
 	// delete into its resources.
 	rgHandler := resourcegroups.NewWithStore(d.ResourceGroups, d.ResourceDiscovery)
+	persistHandlerState(d.HandlerState, "azure/resourcegroup-operations", rgHandler)
 	srv.Register(rgHandler)
 
 	// Tags resource provider (Microsoft.Resources/tags/default). Resource-group
@@ -763,7 +785,9 @@ func New(d Drivers) http.Handler {
 	// those paths before the underlying resource's own handler. Registered first.
 	if d.Monitor != nil {
 		srv.Register(monitor.NewMetricsHandler(d.Monitor))
-		srv.Register(monitor.NewDiagnosticSettingsHandler())
+		diagSettings := monitor.NewDiagnosticSettingsHandler()
+		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
+		srv.Register(diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -895,7 +919,9 @@ func New(d Drivers) http.Handler {
 	// name from every other Azure handler, so registration order is
 	// unconstrained. Registered before the BlobStorage fallback.
 	if d.EventGrid != nil {
-		srv.Register(eventgridsrv.New(d.EventGrid))
+		egHandler := eventgridsrv.New(d.EventGrid)
+		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
+		srv.Register(egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.
 		srv.Register(eventgridsrv.NewPublishHandler(d.EventGrid))
@@ -928,7 +954,9 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.Monitor != nil {
-		srv.Register(monitor.New(d.Monitor))
+		monitorHandler := monitor.New(d.Monitor)
+		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
+		srv.Register(monitorHandler)
 	}
 
 	if d.Functions != nil {
@@ -952,7 +980,9 @@ func New(d Drivers) http.Handler {
 	// so registration order is unconstrained. It is a self-contained control-plane
 	// handler with no backing driver (its state is cluster-scoped ARM containers,
 	// like Event Hubs), so it is always registered.
-	srv.Register(kustosrv.New())
+	kustoHandler := kustosrv.New()
+	persistHandlerState(d.HandlerState, "azure/kusto", kustoHandler)
+	srv.Register(kustoHandler)
 
 	// Kusto query data plane serves the globally-unique /v1|v2/rest/{mgmt,query}
 	// paths clients POST to the cluster host. The paths collide with no other
@@ -1001,6 +1031,12 @@ func New(d Drivers) http.Handler {
 	// is unconstrained.
 	if d.AKS != nil {
 		srv.Register(aksserver.New(d.AKS))
+	}
+
+	// ARO matches on Microsoft.RedHatOpenShift: a distinct ARM provider, so
+	// registration order relative to AKS/compute/etc. is unconstrained.
+	if d.ARO != nil {
+		srv.Register(aroserver.New(d.ARO))
 	}
 
 	// Databricks matches on Microsoft.Databricks/workspaces: a distinct ARM
@@ -1070,6 +1106,7 @@ func New(d Drivers) http.Handler {
 		// it has no /providers/ segment).
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
 		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
+		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
 		srv.Register(resourcesHandler)
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
@@ -1326,13 +1363,43 @@ func New(d Drivers) http.Handler {
 
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
+	// The same handler list backs moveResources: every handler that implements
+	// ResourceMover can re-scope its resources into another group.
+	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
+	rgHandler.SetLockChecker(locksHandler)
 
-	router := echoUnmodeledProperties(srv, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	ops := newAsyncOps(srv, config.RealClock{})
+	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
+
+	overlay := newPropertyOverlay(d.PropertyOverlay)
+
+	// A moved resource takes what the server keeps by its id along: its
+	// unmodeled properties, its management locks and its scope tags.
+	// Every handler that implements IDRekeyer (locks, diagnostic settings)
+	// joins automatically.
+	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
+
+	rgHandler.SetMoveObserver(func(mv scope.Move) {
+		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
+
+		for _, k := range rekeyers {
+			k.MoveTree(mv)
+		}
+	})
+
+	router := echoUnmodeledProperties(ops, overlay, scopeTags)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+
+	// Role assignments confirm their scope resource exists by reading it through
+	// the same router, so every resource type the server serves is covered.
+	if iamHandler != nil {
+		iamHandler.SetRouter(router)
+	}
 
 	return router
 }
@@ -1362,4 +1429,15 @@ func registerDatabricksDataPlane(srv *server.Server, d *Drivers) {
 	srv.Register(unitycatalog.New())
 	srv.Register(ucstorage.New())
 	srv.Register(scim.New())
+}
+
+// persistHandlerState registers h with the handler-state store so a snapshot
+// carries its state. A nil store leaves h in memory only; a restore that cannot
+// be applied leaves h empty rather than failing server construction.
+func persistHandlerState(store *handlerstate.Mock, name string, h handlerstate.Persister) {
+	if store == nil {
+		return
+	}
+
+	_ = store.Register(name, h)
 }

@@ -120,6 +120,18 @@ type CacheInfo struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// FailedOver is set on a GCP Memorystore STANDARD_HA instance whose primary
+	// currently runs in the alternative zone after a failover. GCP-only.
+	FailedOver bool
+
+	// MaintenancePolicy is the GCP Memorystore maintenance window, nil when
+	// none is set. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis is the GCP Memorystore sizing and replica settings, nil for other
+	// clouds. GCP-only.
+	Redis *RedisSpec
 }
 
 // CacheConfig describes a cache instance to create.
@@ -208,6 +220,19 @@ type CacheConfig struct {
 	SnapshotRetentionLimit     int
 	SnapshotWindow             string
 	PreferredMaintenanceWindow string
+
+	// AuthEnabled turns GCP Memorystore AUTH on or off; nil leaves it unchanged.
+	// GCP-only.
+	AuthEnabled *bool
+
+	// MaintenancePolicy sets the GCP Memorystore maintenance policy; nil leaves
+	// it unchanged and an empty value removes it. GCP-only.
+	MaintenancePolicy *RedisMaintenancePolicy
+
+	// Redis sets the GCP Memorystore sizing and replica settings. On update it
+	// is the whole desired value; nil leaves the stored value unchanged.
+	// GCP-only.
+	Redis *RedisSpec
 }
 
 // ModifyCacheConfig carries the mutable fields of an AWS ElastiCache
@@ -338,6 +363,19 @@ type ReplicationGroup struct {
 	// SecurityGroupIDs are the VPC security groups attached to the group; its
 	// member clusters report them as active SecurityGroups. AWS-only.
 	SecurityGroupIDs []string
+
+	// ClusterMode is "enabled", "disabled" or "compatible"; ClusterEnabled is
+	// true for cluster mode enabled. NodeGroups are the shards (one for cluster
+	// mode disabled). ConfigurationAddress/Port is the cluster-mode-enabled
+	// configuration endpoint. MultiAZ is "enabled"/"disabled". UserGroupIDs are
+	// the associated RBAC user groups. AWS-only.
+	ClusterMode          string
+	ClusterEnabled       bool
+	NodeGroups           []NodeGroup
+	ConfigurationAddress string
+	ConfigurationPort    int
+	MultiAZ              string
+	UserGroupIDs         []string
 }
 
 // LogDeliveryConfiguration is one engine log stream (slow-log or engine-log) a
@@ -405,6 +443,17 @@ type ReplicationGroupConfig struct {
 	// accepted but not read. Both are AWS-only and left empty by other callers.
 	SnapshotName string
 	SnapshotArns []string
+
+	// NumNodeGroups, ReplicasPerNodeGroup and NodeGroups describe a cluster-mode
+	// enabled group's shards. ReplicasPerNodeGroup is nil when unset. ClusterMode
+	// is the requested mode ("" when omitted). MultiAZEnabled and UserGroupIDs
+	// are the Multi-AZ flag and RBAC user groups. AWS-only.
+	NumNodeGroups        int
+	ReplicasPerNodeGroup *int
+	NodeGroups           []NodeGroupConfig
+	ClusterMode          string
+	MultiAZEnabled       bool
+	UserGroupIDs         []string
 }
 
 // DeleteReplicationGroupOptions carries the optional delete-time behaviors of
@@ -493,35 +542,6 @@ type Snapshots interface {
 	// DeleteSnapshot removes a snapshot and returns its last state (marked
 	// "deleting"). A missing snapshot reports SnapshotNotFoundFault.
 	DeleteSnapshot(ctx context.Context, name string) (*Snapshot, error)
-}
-
-// Event is one entry in an ElastiCache event timeline.
-type Event struct {
-	SourceIdentifier string
-	SourceType       string
-	Message          string
-	Date             time.Time
-}
-
-// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
-// supplied".
-type DescribeEventsInput struct {
-	SourceType       string
-	SourceIdentifier string
-	StartTime        time.Time
-	EndTime          time.Time
-	// Duration is the window length in minutes ending at EndTime (or now).
-	Duration   int
-	MaxRecords int
-	Marker     string
-}
-
-// Events is an OPTIONAL capability, discovered by type assertion. ElastiCache
-// keeps a per-account event timeline of lifecycle changes; other clouds'
-// cache services do not expose one.
-type Events interface {
-	// DescribeEvents returns matching events oldest first plus the next-page Marker.
-	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
 }
 
 // AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure

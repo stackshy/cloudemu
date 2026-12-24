@@ -8,7 +8,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // servePods dispatches /api/v1/{namespaces/{ns}/pods|pods} requests.
@@ -75,10 +74,8 @@ func (s *ClusterState) servePodCollection(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ClusterState) watchPods(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wPods, namespace, "v1", "Pod",
-		func() []corev1.Pod { return s.collectPodsLocked(namespace) },
-		func(p corev1.Pod) bool { return sel.Matches(labels.Set(p.Labels)) && podMatchesFields(&p, fields) })
+		func() []corev1.Pod { return s.collectPodsLocked(namespace) })
 }
 
 func (s *ClusterState) servePodItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -102,18 +99,28 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.createPodLocked(w, r, namespace, &in)
+}
+
+// createPodLocked runs the shared Pod create path for POST and for a
+// server-side apply to a Pod that does not exist yet. Callers hold s.mu.
+func (s *ClusterState) createPodLocked(w http.ResponseWriter, r *http.Request, namespace string, in *corev1.Pod) {
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: pod: metadata.name is required")
 
 		return
 	}
 
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
+		return
+	}
+
 	in.Namespace = namespace
 
 	key := podKey(namespace, in.Name)
-
-	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	if _, ok := s.pods[key]; ok {
 		writeAlreadyExists(w, "k8s api: pod already exists: "+key)
@@ -123,7 +130,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	// LimitRange defaulting/validation runs before dry-run so the echoed object
 	// reflects applied defaults.
-	if status := s.applyLimitRange(namespace, &in); status != nil {
+	if status := s.applyLimitRange(namespace, in); status != nil {
 		writeJSON(w, int(status.Code), status)
 
 		return
@@ -134,7 +141,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 
 	// Admission webhooks (opt-in) validate/mutate before dry-run echoes or the
 	// object is persisted.
-	if handled := s.admit(w, opCreate, gvrPods(), &in); handled {
+	if handled := s.admit(w, opCreate, gvrPods(), in); handled {
 		return
 	}
 
@@ -147,7 +154,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 			return
 		}
 
-		writeJSON(w, http.StatusCreated, &in)
+		writeJSON(w, http.StatusCreated, in)
 
 		return
 	}
@@ -160,7 +167,7 @@ func (s *ClusterState) createPod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	pod := in
+	pod := *in
 	addDefaultTolerationSeconds(&pod.Spec)
 	s.materializeNewPodLocked(&pod)
 
@@ -192,9 +199,9 @@ func (s *ClusterState) listPods(w http.ResponseWriter, r *http.Request, namespac
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := filterPods(s.collectPodsLocked(namespace), r)
+	items := s.collectPodsLocked(namespace)
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -210,9 +217,9 @@ func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Requ
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items := filterPods(s.collectPodsLocked(""), r)
+	items := s.collectPodsLocked("")
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -222,53 +229,6 @@ func (s *ClusterState) listPodsAllNamespaces(w http.ResponseWriter, r *http.Requ
 		ListMeta: metav1.ListMeta{Continue: cont},
 		Items:    items,
 	})
-}
-
-// filterPods applies the request's labelSelector and the metadata.name /
-// status.phase fieldSelectors to a Pod list (kubectl get pods -l / --field-
-// selector). An empty/absent selector returns everything.
-func filterPods(pods []corev1.Pod, r *http.Request) []corev1.Pod {
-	sel, fields := parseListSelectors(r)
-
-	out := make([]corev1.Pod, 0, len(pods))
-
-	for i := range pods {
-		p := &pods[i]
-		if sel.Matches(labels.Set(p.Labels)) && podMatchesFields(p, fields) {
-			out = append(out, *p)
-		}
-	}
-
-	return out
-}
-
-func podMatchesFields(p *corev1.Pod, fields map[string]string) bool {
-	for k, v := range fields {
-		switch k {
-		case fieldMetadataName:
-			if p.Name != v {
-				return false
-			}
-		case fieldMetadataNamespace:
-			if p.Namespace != v {
-				return false
-			}
-		case fieldStatusPhase:
-			if string(p.Status.Phase) != v {
-				return false
-			}
-		case fieldSpecNodeName:
-			// Every reconciler-materialized Pod is scheduled to the single
-			// synthetic node, so this is a common and answerable selector.
-			if p.Spec.NodeName != v {
-				return false
-			}
-		default:
-			return false
-		}
-	}
-
-	return true
 }
 
 func (s *ClusterState) collectPodsLocked(namespace string) []corev1.Pod {
@@ -310,9 +270,9 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: pod name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 
@@ -338,11 +298,15 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 	// deletionTimestamp is server-owned, so preserve it across a PUT.
-	in.DeletionTimestamp = cur.DeletionTimestamp
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 	// A plain PUT takes/shares ownership: preserve prior managedFields and record
 	// an Update entry for this fieldManager covering the fields it set.
 	in.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
 		ownedLeaves(objectMap(&in)), apiVersionV1, s.now())
+
+	if rejectNewFinalizers(w, "", "Pod", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -356,6 +320,7 @@ func (s *ClusterState) updatePod(w http.ResponseWriter, r *http.Request, namespa
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *in.DeepCopy())
+		s.syncPodOwnerLocked(&in)
 		writeJSON(w, http.StatusOK, &in)
 
 		return
@@ -410,15 +375,41 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	isApply := r.Header.Get("Content-Type") == contentTypeApplyPatch
+
 	cur, ok := s.pods[key]
 	if !ok {
+		// Server-side apply to a missing object creates it (upstream SSA).
+		if isApply {
+			in, aok := serverSideApplyTyped(s, w, r, apiVersionV1,
+				&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace}})
+			if !aok {
+				return
+			}
+
+			in.Name = name
+			s.createPodLocked(w, r, namespace, in)
+
+			return
+		}
+
 		writeNotFound(w, "k8s api: pod not found: "+key)
 
 		return
 	}
 
-	patched, ok := applyJSONPatch(w, r, cur)
+	patched, ok := applyOrPatchTyped(s, w, r, apiVersionV1, cur)
 	if !ok {
+		return
+	}
+
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
+	// spec.nodeName is immutable once bound, for patches as for PUT.
+	if enforcePodNodeNameImmutable(w, cur, patched) {
 		return
 	}
 
@@ -426,13 +417,20 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating Pod, so carry it (and uid/creation) forward,
 	// mirroring updatePod.
-	patched.DeletionTimestamp = cur.DeletionTimestamp
+	patched.DeletionTimestamp, patched.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
-	// A patch takes/shares ownership: record an Update entry covering the fields it
-	// changed. (Pods have no apply-patch handler, so every patch takes this path.)
-	patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
-		changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
+	// A non-apply patch takes/shares ownership: record an Update entry covering
+	// the fields it changed. An apply-patch already carries the managedFields the
+	// SSA engine computed (its Apply entry), so leave those as they are.
+	if !isApply {
+		patched.ManagedFields = upsertTypedUpdateEntry(cur.ManagedFields, updateFieldManager(r),
+			changedLeaves(objectMap(cur), objectMap(patched)), apiVersionV1, s.now())
+	}
+
+	if rejectNewFinalizers(w, "", "Pod", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -447,6 +445,7 @@ func (s *ClusterState) patchPod(w http.ResponseWriter, r *http.Request, namespac
 		s.releaseQuotaLocked(namespace, "Pod", resourcePods)
 		s.resyncEndpointsForNamespaceLocked(namespace)
 		s.wPods.publish(EventDeleted, namespace, *patched.DeepCopy())
+		s.syncPodOwnerLocked(patched)
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -472,13 +471,17 @@ func (s *ClusterState) deletePod(w http.ResponseWriter, r *http.Request, namespa
 		return
 	}
 
+	if !checkPreconditions(w, r, "Pod", pod) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, pod.DeepCopy())
 
 		return
 	}
 
-	s.deletePodLocked(pod)
+	s.deletePodRequestLocked(r, pod)
 	writeJSON(w, http.StatusOK, pod.DeepCopy())
 }
 

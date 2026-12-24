@@ -208,6 +208,8 @@ func childPathRows() []childPathRow {
 		{pkg: "functions", parent: cpRes("Microsoft.Web/serverfarms", "plan1"), setup: put(
 			cpRes("Microsoft.Web/serverfarms", "plan1"),
 			`{"location":"westus","tags":{"k":"v"},"kind":"linux","sku":{"name":"B1"},"properties":{"reserved":true}}`)},
+		{pkg: "aro", parent: cpRes("Microsoft.RedHatOpenShift/openShiftClusters", "aro1"),
+			setup: put(cpRes("Microsoft.RedHatOpenShift/openShiftClusters", "aro1"), cpTagged)},
 		{pkg: "vnet", parent: vnet, setup: withVNet},
 		{pkg: "vnet", parent: nsg, setup: put(nsg, cpTagged)},
 		{pkg: "vnet", parent: rt, setup: put(rt, cpTagged)},

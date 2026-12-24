@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
@@ -21,24 +22,38 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type ecrSnapshot struct {
 	Repos map[string]*repoSnapshot `json:"repos,omitempty"`
 	// Registry-level (not per-repository) state.
-	RegistryPolicy  string                                  `json:"registryPolicy,omitempty"`
-	Replication     *driver.ReplicationConfiguration        `json:"replication,omitempty"`
-	PullThrough     map[string]*driver.PullThroughCacheRule `json:"pullThrough,omitempty"`
-	RegistryScan    *driver.RegistryScanningConfiguration   `json:"registryScan,omitempty"`
-	AccountSettings map[string]string                       `json:"accountSettings,omitempty"`
+	RegistryPolicy  string                                        `json:"registryPolicy,omitempty"`
+	Replication     *driver.ReplicationConfiguration              `json:"replication,omitempty"`
+	PullThrough     map[string]*driver.PullThroughCacheRule       `json:"pullThrough,omitempty"`
+	RegistryScan    *driver.RegistryScanningConfiguration         `json:"registryScan,omitempty"`
+	AccountSettings map[string]string                             `json:"accountSettings,omitempty"`
+	Templates       map[string]*driver.RepositoryCreationTemplate `json:"templates,omitempty"`
+	Previews        map[string]*previewSnapshot                   `json:"previews,omitempty"`
+	PresignKey      []byte                                        `json:"presignKey,omitempty"`
+}
+
+// previewSnapshot is the exported form of a repository's latest lifecycle
+// policy preview. Its settle window is not persisted: a restored preview reads
+// as COMPLETE.
+type previewSnapshot struct {
+	Text    string                          `json:"text"`
+	Results []driver.LifecyclePreviewResult `json:"results,omitempty"`
 }
 
 // repoSnapshot mirrors repoData, promoting its unexported settings and nested
 // stores. Images carries an exported form because imageData is unexported;
 // scans round-trips through the generic helper.
 type repoSnapshot struct {
-	Info          driver.Repository         `json:"info"`
-	Images        map[string]*imageSnapshot `json:"images,omitempty"`
-	Scans         json.RawMessage           `json:"scans,omitempty"`
-	Policy        *driver.LifecyclePolicy   `json:"policy,omitempty"`
-	RepoPolicy    string                    `json:"repoPolicy,omitempty"`
-	ScanOnPush    bool                      `json:"scanOnPush,omitempty"`
-	TagMutability string                    `json:"tagMutability,omitempty"`
+	Info   driver.Repository         `json:"info"`
+	Images map[string]*imageSnapshot `json:"images,omitempty"`
+	// Blobs are the registry v2 layer bytes, keyed by digest. They are large,
+	// so they are captured only when the snapshot includes assets.
+	Blobs         map[string][]byte       `json:"blobs,omitempty"`
+	Scans         json.RawMessage         `json:"scans,omitempty"`
+	Policy        *driver.LifecyclePolicy `json:"policy,omitempty"`
+	RepoPolicy    string                  `json:"repoPolicy,omitempty"`
+	ScanOnPush    bool                    `json:"scanOnPush,omitempty"`
+	TagMutability string                  `json:"tagMutability,omitempty"`
 }
 
 // imageSnapshot mirrors imageData (whose fields are exported but whose type is
@@ -48,9 +63,16 @@ type imageSnapshot struct {
 	Layers []driver.LayerInfo `json:"layers,omitempty"`
 }
 
-// Snapshot captures every repository's state as JSON. includeAssets is unused.
-// ECR stores image manifests/metadata, not object bodies.
-func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+// Snapshot captures every repository's state as JSON. Layer bytes pushed
+// through the registry v2 API are included only when includeAssets is set;
+// without them a restored image keeps its manifest but its layers must be
+// pushed again before it can be pulled. In-flight upload sessions are never
+// captured.
+func (m *Mock) Snapshot(_ context.Context, includeAssets bool) (json.RawMessage, error) {
+	// Snapshots run periodically under --persist; dropping expired upload
+	// sessions here keeps abandoned upload buffers from living forever.
+	m.purgeExpiredUploads()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -58,6 +80,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		RegistryPolicy: m.registryPolicy,
 		Replication:    m.replication,
 		RegistryScan:   m.registryScan,
+		PresignKey:     append([]byte(nil), m.presignKey...),
 	}
 
 	if len(m.pullThrough) > 0 {
@@ -68,11 +91,22 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		snap.AccountSettings = m.accountSettings
 	}
 
+	if len(m.templates) > 0 {
+		snap.Templates = m.templates
+	}
+
+	if len(m.previews) > 0 {
+		snap.Previews = make(map[string]*previewSnapshot, len(m.previews))
+		for repo, p := range m.previews {
+			snap.Previews[repo] = &previewSnapshot{Text: p.text, Results: p.results}
+		}
+	}
+
 	if m.repos.Len() > 0 {
 		snap.Repos = make(map[string]*repoSnapshot, m.repos.Len())
 
 		for name, rd := range m.repos.All() {
-			rs, err := snapshotRepo(rd)
+			rs, err := snapshotRepo(rd, includeAssets)
 			if err != nil {
 				return nil, err
 			}
@@ -84,7 +118,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	return json.Marshal(snap)
 }
 
-func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
+func snapshotRepo(rd *repoData, includeAssets bool) (*repoSnapshot, error) {
 	rs := &repoSnapshot{
 		Info: rd.info, Policy: rd.policy, RepoPolicy: rd.repoPolicy,
 		ScanOnPush: rd.scanOnPush, TagMutability: rd.tagMutability,
@@ -105,6 +139,10 @@ func snapshotRepo(rd *repoData) (*repoSnapshot, error) {
 		}
 	}
 
+	if includeAssets && rd.blobs.Len() > 0 {
+		rs.Blobs = rd.blobs.All()
+	}
+
 	return rs, nil
 }
 
@@ -118,6 +156,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
+
+	// Upload sessions are wire-flow state that is never snapshotted; a session
+	// opened before the restore would complete into restored state.
+	m.dropUploads("")
 
 	for name, rs := range snap.Repos {
 		rd, err := restoreRepo(rs)
@@ -140,6 +182,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.accountSettings = snap.AccountSettings
 	}
 
+	// Templates and previews belong wholly to the snapshot: a restore replaces
+	// them, it does not merge into what is already there.
+	m.templates = snap.Templates
+	if m.templates == nil {
+		m.templates = make(map[string]*driver.RepositoryCreationTemplate)
+	}
+
+	m.previews = make(map[string]*lifecyclePreview, len(snap.Previews))
+	for repo, p := range snap.Previews {
+		m.previews[repo] = &lifecyclePreview{text: p.Text, results: p.Results}
+	}
+
+	m.previewWindows = settle.NewSet()
+	m.scanWindows = settle.NewSet()
+
+	if len(snap.PresignKey) > 0 {
+		m.presignKey = append([]byte(nil), snap.PresignKey...)
+	}
+
 	return nil
 }
 
@@ -147,6 +208,7 @@ func restoreRepo(rs *repoSnapshot) (*repoData, error) {
 	rd := &repoData{
 		info:          rs.Info,
 		images:        memstore.New[*imageData](),
+		blobs:         newBlobStore(),
 		scans:         memstore.New[*driver.ScanResult](),
 		policy:        rs.Policy,
 		repoPolicy:    rs.RepoPolicy,
@@ -162,6 +224,10 @@ func restoreRepo(rs *repoSnapshot) (*repoData, error) {
 
 	for key, is := range rs.Images {
 		rd.images.Set(key, &imageData{detail: is.Detail, layers: is.Layers})
+	}
+
+	for digest, data := range rs.Blobs {
+		rd.blobs.Set(digest, data)
 	}
 
 	return rd, nil

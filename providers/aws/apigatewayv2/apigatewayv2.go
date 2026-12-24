@@ -14,11 +14,21 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/apigatewayv2/driver"
+	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
+	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 // Compile-time check that Mock implements driver.APIGatewayV2.
-var _ driver.APIGatewayV2 = (*Mock)(nil)
+var (
+	_ driver.APIGatewayV2 = (*Mock)(nil)
+	_ driver.VpcLinks     = (*Mock)(nil)
+	_ driver.DomainNames  = (*Mock)(nil)
+	_ driver.Responses    = (*Mock)(nil)
+	_ driver.Models       = (*Mock)(nil)
+	_ driver.ImportExport = (*Mock)(nil)
+)
 
 // idLen is the length of an apigatewayv2 generated id (10 lowercase
 // alphanumeric characters), matching the real API/Route/Integration id shape.
@@ -54,6 +64,26 @@ type apiData struct {
 	authorizers  map[string]*driver.Authorizer
 	stages       map[string]*driver.Stage
 	deployments  map[string]*deploymentRecord
+	models       map[string]*driver.Model
+	// routeResps and integrationResps hold WebSocket responses keyed by the
+	// owning route or integration id, then by response id.
+	routeResps       map[string]map[string]*driver.RouteResponse
+	integrationResps map[string]map[string]*driver.IntegrationResponse
+}
+
+// newAPIData returns an empty tree around api.
+func newAPIData(api *driver.API) *apiData {
+	return &apiData{
+		api:              *api,
+		routes:           map[string]*driver.Route{},
+		integrations:     map[string]*driver.Integration{},
+		authorizers:      map[string]*driver.Authorizer{},
+		stages:           map[string]*driver.Stage{},
+		deployments:      map[string]*deploymentRecord{},
+		models:           map[string]*driver.Model{},
+		routeResps:       map[string]map[string]*driver.RouteResponse{},
+		integrationResps: map[string]map[string]*driver.IntegrationResponse{},
+	}
 }
 
 // Mock is an in-memory implementation of Amazon API Gateway v2.
@@ -61,6 +91,21 @@ type Mock struct {
 	apis   *memstore.Store[*apiData]
 	opts   *config.Options
 	region string
+
+	// lambda is the AWS_PROXY invoke seam; nil until SetLambdaInvoker wires it.
+	lambda LambdaInvoker
+	// idReserved, when set, reports ids another API Gateway flavor already uses so a
+	// new API never shares an execute-api host label with a REST API.
+	idReserved func(id string) bool
+
+	// Account-level state, guarded by acctMu: VPC links and custom domains are
+	// not owned by one API.
+	acctMu     sync.RWMutex
+	vpcLinks   map[string]*vpcLinkRecord
+	vpcSettle  *settle.Set
+	domains    map[string]*domainRecord
+	logs       logdriver.Logging
+	monitoring mondriver.Monitoring
 }
 
 // New creates a new API Gateway v2 mock.
@@ -70,7 +115,10 @@ func New(opts *config.Options) *Mock {
 		region = config.DefaultRegion
 	}
 
-	return &Mock{apis: memstore.New[*apiData](), opts: opts, region: region}
+	return &Mock{
+		apis: memstore.New[*apiData](), opts: opts, region: region,
+		vpcLinks: map[string]*vpcLinkRecord{}, vpcSettle: settle.NewSet(), domains: map[string]*domainRecord{},
+	}
 }
 
 func (m *Mock) now() int64 { return m.opts.Clock.Now().UTC().Unix() }
@@ -109,7 +157,7 @@ func (m *Mock) CreateAPI(_ context.Context, in *driver.CreateAPIInput) (*driver.
 		return nil, badRequest("RouteSelectionExpression is required for WEBSOCKET protocol")
 	}
 
-	apiID := genID()
+	apiID := m.newAPIID()
 	api := driver.API{
 		APIID: apiID, Name: in.Name, ProtocolType: in.ProtocolType,
 		Description: in.Description, Version: in.Version,
@@ -134,14 +182,7 @@ func (m *Mock) CreateAPI(_ context.Context, in *driver.CreateAPIInput) (*driver.
 		return nil, err
 	}
 
-	ad := &apiData{
-		api:          api,
-		routes:       map[string]*driver.Route{},
-		integrations: map[string]*driver.Integration{},
-		authorizers:  map[string]*driver.Authorizer{},
-		stages:       map[string]*driver.Stage{},
-		deployments:  map[string]*deploymentRecord{},
-	}
+	ad := newAPIData(&api)
 
 	if in.Target != "" {
 		m.quickCreate(ad, in.Target, in.RouteKey, in.CredentialsArn)
@@ -298,4 +339,34 @@ func copyAPI(a *driver.API) driver.API {
 	out.CorsConfiguration = copyCors(a.CorsConfiguration)
 
 	return out
+}
+
+// SetIDReserved wires the check CreateAPI uses to avoid ids already taken by
+// API Gateway REST (v1) APIs: both flavors share the execute-api host namespace.
+func (m *Mock) SetIDReserved(f func(id string) bool) { m.idReserved = f }
+
+// maxIDAttempts bounds the regenerate-on-collision loop.
+const maxIDAttempts = 16
+
+// newAPIID returns a fresh API id that is neither stored here nor reserved.
+func (m *Mock) newAPIID() string {
+	id := genID()
+
+	for i := 0; i < maxIDAttempts; i++ {
+		_, taken := m.apis.Get(id)
+		if !taken && (m.idReserved == nil || !m.idReserved(id)) {
+			return id
+		}
+
+		id = genID()
+	}
+
+	return id
+}
+
+// HasAPI reports whether an API with this id exists.
+func (m *Mock) HasAPI(id string) bool {
+	_, ok := m.apis.Get(id)
+
+	return ok
 }

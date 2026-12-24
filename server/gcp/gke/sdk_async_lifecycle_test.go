@@ -176,9 +176,9 @@ func TestSDKGKEAsyncClusterAndNodePoolLifecycle(t *testing.T) {
 		t.Fatalf("Clusters.Get after resize: %v", err)
 	}
 
-	// default-pool (1 node) + workers (3 nodes) = 4.
-	if gotCluster.CurrentNodeCount != 4 {
-		t.Fatalf("currentNodeCount after resize = %d, want 4", gotCluster.CurrentNodeCount)
+	// Counts are per zone: (default-pool 1 + workers 3) in three zones = 12.
+	if gotCluster.CurrentNodeCount != 12 {
+		t.Fatalf("currentNodeCount after resize = %d, want 12", gotCluster.CurrentNodeCount)
 	}
 
 	fc.Advance(time.Second)

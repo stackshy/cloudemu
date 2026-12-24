@@ -31,12 +31,20 @@ const metadataPath = "/metadata/endpoints"
 // contentTypeJSON is the response content type for both endpoints.
 const contentTypeJSON = "application/json"
 
-// IsBootstrapPath reports whether path is one of the AAD bootstrap endpoints
-// (metadata discovery or an OAuth2 token endpoint). The Azure auth gate uses it
-// to exempt these paths from bearer-token enforcement: a caller cannot present a
-// token to the endpoint that issues tokens, and discovery precedes auth.
-func IsBootstrapPath(p string) bool {
-	return path.Clean(p) == metadataPath || isTokenPath(p)
+// IsBootstrapRequest reports whether r is one an AAD bootstrap handler serves:
+// GET metadata discovery, POST to an OAuth2 token endpoint, GET OpenID Connect
+// discovery and its keys, or an unsupported interactive sign-in endpoint (which
+// answers an error). The Azure auth gate uses it to exempt these
+// requests from bearer-token enforcement: a caller cannot present a token to the
+// endpoint that issues tokens, and discovery precedes auth.
+//
+// It uses the handlers' own Matches, so the method counts as well as the path.
+// A request on one of these paths with another method (PUT /{container}/oauth2/
+// token, for example) is not served by an AAD handler and would reach the blob
+// fallback, so it must go through the gate like any other request.
+func IsBootstrapRequest(r *http.Request) bool {
+	return (&MetadataHandler{}).Matches(r) || (&TokenHandler{}).Matches(r) || (&OpenIDHandler{}).Matches(r) ||
+		(&UnsupportedFlowHandler{}).Matches(r)
 }
 
 // MetadataHandler serves GET /metadata/endpoints. It returns an Azure
@@ -88,8 +96,11 @@ func (*MetadataHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			KeyVaultDNS:       "vault.azure.net",
 			Storage:           "core.windows.net",
 		},
-		Batch:                    baseSlash,
-		ResourceManager:          baseSlash,
+		Batch: baseSlash,
+		// go-azure-sdk appends "/subscriptions/..." to resourceManager as is;
+		// with a trailing slash the doubled slash makes its delete poller drop
+		// the resource name and poll the parent collection forever.
+		ResourceManager:          base,
 		ActiveDirectoryDataLake:  baseSlash,
 		SQLManagement:            baseSlash,
 		MicrosoftGraphResourceID: baseSlash,

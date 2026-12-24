@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 var (
@@ -162,8 +163,9 @@ func (s *Subprocess) Close() error {
 
 // runResult is the JSON the runner scripts write to the result file.
 type runResult struct {
-	Error   string `json:"error"`
-	Payload string `json:"payload"`
+	Error     string `json:"error"`
+	ErrorType string `json:"errorType"`
+	Payload   string `json:"payload"`
 }
 
 func (fn *deployedFunc) run(ctx context.Context, event []byte) (config.FunctionResult, error) {
@@ -185,8 +187,10 @@ func (fn *deployedFunc) run(ctx context.Context, event []byte) (config.FunctionR
 	runCtx, cancel := context.WithTimeout(ctx, fn.timeout)
 	defer cancel()
 
-	handlerFile := filepath.Join(fn.dir, file+fn.rt.ext)
+	handlerFile := fn.handlerPath(file)
 	cmd, logs := fn.buildCmd(runCtx, fn.runnerPath, handlerFile, function, resultPath, event)
+	addHTTPRequest(ctx, cmd)
+
 	runErr := cmd.Run()
 
 	res, readErr := readRunResult(resultPath)
@@ -201,7 +205,36 @@ func (fn *deployedFunc) run(ctx context.Context, event []byte) (config.FunctionR
 		Payload:       []byte(res.Payload),
 		Logs:          logs.String(),
 		FunctionError: res.Error,
+		ErrorType:     res.ErrorType,
 	}, nil
+}
+
+// addHTTPRequest hands the runner the method, path, query and headers of an
+// invocation that came over HTTP.
+func addHTTPRequest(ctx context.Context, cmd *exec.Cmd) {
+	req, ok := sdrv.HTTPRequestFrom(ctx)
+	if !ok {
+		return
+	}
+
+	if raw, err := json.Marshal(req); err == nil {
+		cmd.Env = append(cmd.Env, "_CLOUDEMU_HTTP_REQUEST="+string(raw))
+	}
+}
+
+// handlerPath returns the handler source file for file (a path without an
+// extension): the first of the runtime's extensions that exists in the
+// deployment, or the first extension when none does, so the runner reports the
+// missing module.
+func (fn *deployedFunc) handlerPath(file string) string {
+	base := filepath.Join(fn.dir, file)
+	for _, ext := range fn.rt.exts {
+		if _, err := os.Stat(base + ext); err == nil {
+			return base + ext
+		}
+	}
+
+	return base + fn.rt.exts[0]
 }
 
 // buildCmd assembles the interpreter command that runs the bootstrap runner: the

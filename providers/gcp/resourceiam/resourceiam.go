@@ -113,8 +113,18 @@ func (m *Mock) Set(name string, p Policy, updateMask string) (Policy, error) {
 		return Policy{}, ErrAborted
 	}
 
-	next := Policy{Version: version, Bindings: cur.Bindings, AuditConfigs: cur.AuditConfigs}
 	fields := maskFields(updateMask)
+
+	// A caller that sends the etag but an old version would drop conditions it
+	// never saw (https://cloud.google.com/iam/docs/reference/rest/v1/Policy).
+	// Without an etag, or when the mask leaves the bindings alone, the write is
+	// allowed.
+	if p.Etag != "" && version < conditionalVersion && fields["bindings"] && hasCondition(cur.Bindings) {
+		return Policy{}, cerrors.New(cerrors.InvalidArgument,
+			"the existing policy has conditional bindings; set policy version 3 to change it")
+	}
+
+	next := Policy{Version: version, Bindings: cur.Bindings, AuditConfigs: cur.AuditConfigs}
 
 	if fields["bindings"] {
 		next.Bindings = bindings
@@ -122,6 +132,11 @@ func (m *Mock) Set(name string, p Policy, updateMask string) (Policy, error) {
 
 	if fields["auditconfigs"] {
 		next.AuditConfigs = p.AuditConfigs
+	}
+
+	// Kept conditional bindings still make this a version 3 policy.
+	if hasCondition(next.Bindings) {
+		next.Version = conditionalVersion
 	}
 
 	next.Etag = NextEtag(curEtag)
@@ -171,12 +186,26 @@ func checkBindings(version int, in []Binding) ([]Binding, error) {
 				"policy version %d cannot contain the conditional binding for role %s; use version 3", version, b.Role)
 		}
 
+		if err := CheckMembers(b.Members); err != nil {
+			return nil, err
+		}
+
 		if len(b.Members) > 0 {
 			out = append(out, b)
 		}
 	}
 
 	return out, nil
+}
+
+func hasCondition(bindings []Binding) bool {
+	for _, b := range bindings {
+		if b.Condition != nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // maskFields returns the lowercased, underscore-free field names of mask, or

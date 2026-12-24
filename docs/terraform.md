@@ -73,6 +73,15 @@ provider "aws" {
 }
 ```
 
+Some resources take their Terraform id from the account id the provider
+resolves at startup, for example `aws_ecr_registry_scanning_configuration`. With
+`skip_requesting_account_id = true` that id is empty, so apply fails with
+"Provider produced inconsistent result after apply: Root object was present, but
+now absent". The provider behaves the same against real AWS in that mode. For
+those resources leave `skip_requesting_account_id` unset; CloudEmu answers the
+provider's STS `GetCallerIdentity` call on the same endpoint as long as `sts` is
+in the `endpoints` block.
+
 ## Azure and GCP
 
 CloudEmu serves Azure on `:4568` (HTTPS) and GCP on `:4569`. The HTTPS ports use
@@ -207,6 +216,35 @@ provider "azurerm" {
 
 `init → apply → plan(no-diff) → destroy` then runs unchanged. This was checked
 with `azurerm` v4 against `azurerm_resource_group` and `azurerm_storage_account`.
+
+### Azure CLI (`az login`)
+
+The Azure CLI logs in through MSAL, which reads the tenant's OpenID Connect
+discovery document (`/{tenant}/v2.0/.well-known/openid-configuration`) to find
+the token endpoint. CloudEmu serves that document, so `az cloud register` and
+`az login --service-principal` work against `cloudemu serve` with no extra shim.
+Use the cert from step 1 above (the CLI is Python and reads its CA bundle from
+`REQUESTS_CA_BUNDLE`):
+
+```sh
+export REQUESTS_CA_BUNDLE=$PWD/cert.pem
+
+# MSAL otherwise asks login.microsoftonline.com whether the login host is a
+# known Microsoft host, which an emulator is not. This setting turns that check
+# off (it is the setting the CLI documents for Azure Stack).
+az config set core.instance_discovery=false
+
+az cloud register -n cloudemu --endpoint-resource-manager https://127.0.0.1:4568/
+az cloud set -n cloudemu
+az login --service-principal -u 00000000-0000-0000-0000-000000000001 -p any \
+  --tenant 11111111-1111-1111-1111-111111111111
+az group create -n demo -l eastus
+```
+
+`core.instance_discovery` is a global CLI setting. Set `AZURE_CONFIG_DIR` to a
+separate directory first if you also use the CLI against real Azure, or run
+`az config unset core.instance_discovery` and `az cloud set -n AzureCloud` when
+you are done.
 
 > AWS is the most tested provider today and the only one with an automated
 > idempotency suite. The GCP block above works, and the Azure recipe was tested

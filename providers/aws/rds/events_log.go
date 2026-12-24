@@ -2,12 +2,15 @@ package rds
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/eventlog"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
@@ -155,23 +158,9 @@ type SNSPublisher interface {
 // lock beyond the caller's.
 type eventState struct {
 	mu      sync.Mutex
-	log     *eventlog.Log[eventRecord]
+	log     []eventRecord
 	pending []pendingDelivery
 	sns     SNSPublisher
-}
-
-// newEventLog builds the RDS timeline with the documented DescribeEvents limits.
-func newEventLog() *eventlog.Log[eventRecord] {
-	return eventlog.New(eventlog.Config{
-		Cap:                  maxEventLog,
-		Retention:            eventRetention,
-		DefaultWindowMinutes: defaultEventWindowMinutes,
-		MaxDurationMinutes:   maxEventDurationMinutes,
-		MinRecords:           minEventMaxRecords,
-		MaxRecords:           maxEventMaxRecords,
-		DefaultRecords:       defaultEventMaxRecords,
-		MarkerPrefix:         eventMarkerPrefix,
-	}, func(e *eventRecord) time.Time { return e.Date })
 }
 
 // SetSNSPublisher wires the SNS backend that receives event-subscription
@@ -208,10 +197,13 @@ func (m *Mock) recordEvent(ctx context.Context, id, sourceID, sourceARN string, 
 	subs := m.eventSubs.SortedValues()
 	region := regionctx.RegionOr(ctx, m.opts.Region)
 
-	m.events.log.Append(ev)
-
 	m.events.mu.Lock()
 	defer m.events.mu.Unlock()
+
+	m.events.log = append(m.events.log, ev)
+	if over := len(m.events.log) - maxEventLog; over > 0 {
+		m.events.log = append([]eventRecord(nil), m.events.log[over:]...)
+	}
 
 	for i := range subs {
 		if subscriptionMatches(&subs[i], &ev) {
@@ -311,31 +303,104 @@ func identifierLink(ev *eventRecord, region string) string {
 //
 //nolint:gocritic // in matches the driver interface signature.
 func (m *Mock) DescribeEvents(_ context.Context, in rdsdriver.DescribeEventsInput) ([]rdsdriver.Event, string, error) {
-	if in.SourceIdentifier != "" && in.SourceType == "" {
-		return nil, "", rdsdriver.NewParameterCombinationError("SourceType must be supplied when SourceIdentifier is supplied.")
-	}
-
-	q := eventlog.Query{
-		StartTime: in.StartTime, EndTime: in.EndTime, Duration: in.Duration,
-		MaxRecords: in.MaxRecords, Marker: in.Marker,
-	}
-
-	recs, marker, err := m.events.log.Query(m.opts.Clock.Now(), &q,
-		func(r *eventRecord) bool { return eventMatches(&r.Event, &in) },
-		func(r eventRecord) eventRecord { r.Event = cloneEvent(&r.Event); return r })
+	start, end, limit, offset, err := m.resolveEventQuery(&in)
 	if err != nil {
 		return nil, "", err
 	}
 
-	out := make([]rdsdriver.Event, len(recs))
-	for i := range recs {
-		out[i] = recs[i].Event
+	m.events.mu.Lock()
+	matched := make([]rdsdriver.Event, 0)
+
+	for i := range m.events.log {
+		ev := &m.events.log[i].Event
+		if eventMatches(ev, &in, start, end) {
+			matched = append(matched, cloneEvent(ev))
+		}
+	}
+	m.events.mu.Unlock()
+
+	if offset > len(matched) {
+		offset = len(matched)
 	}
 
-	return out, marker, nil
+	matched = matched[offset:]
+	if len(matched) <= limit {
+		return matched, "", nil
+	}
+
+	return matched[:limit], encodeEventMarker(offset + limit), nil
 }
 
-func eventMatches(ev *rdsdriver.Event, in *rdsdriver.DescribeEventsInput) bool {
+func (m *Mock) resolveEventQuery(in *rdsdriver.DescribeEventsInput) (start, end time.Time, limit, offset int, err error) {
+	if verr := validateEventQuery(in); verr != nil {
+		return start, end, 0, 0, verr
+	}
+
+	limit = in.MaxRecords
+	if limit == 0 {
+		limit = defaultEventMaxRecords
+	}
+
+	offset, err = decodeEventMarker(in.Marker)
+	if err != nil {
+		return start, end, 0, 0, err
+	}
+
+	now := m.opts.Clock.Now().UTC()
+
+	end = in.EndTime
+	if end.IsZero() {
+		end = now
+	}
+
+	start = in.StartTime
+	if start.IsZero() {
+		minutes := in.Duration
+		if minutes == 0 {
+			minutes = defaultEventWindowMinutes
+		}
+
+		start = end.Add(-time.Duration(minutes) * time.Minute)
+	}
+
+	if floor := now.Add(-eventRetention); start.Before(floor) {
+		start = floor
+	}
+
+	return start, end, limit, offset, nil
+}
+
+// validateEventQuery applies the documented DescribeEvents constraints.
+func validateEventQuery(in *rdsdriver.DescribeEventsInput) error {
+	if in.SourceIdentifier != "" && in.SourceType == "" {
+		return rdsdriver.NewParameterCombinationError("SourceType must be supplied when SourceIdentifier is supplied.")
+	}
+
+	if in.MaxRecords != 0 && (in.MaxRecords < minEventMaxRecords || in.MaxRecords > maxEventMaxRecords) {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"MaxRecords must be between %d and %d", minEventMaxRecords, maxEventMaxRecords)
+	}
+
+	return validateEventWindow(in)
+}
+
+func validateEventWindow(in *rdsdriver.DescribeEventsInput) error {
+	if in.Duration < 0 || in.Duration > maxEventDurationMinutes {
+		return cerrors.Newf(cerrors.InvalidArgument, "Duration must be between 0 and %d minutes", maxEventDurationMinutes)
+	}
+
+	if !in.StartTime.IsZero() && !in.EndTime.IsZero() && in.StartTime.After(in.EndTime) {
+		return cerrors.New(cerrors.InvalidArgument, "StartTime must be before EndTime")
+	}
+
+	return nil
+}
+
+func eventMatches(ev *rdsdriver.Event, in *rdsdriver.DescribeEventsInput, start, end time.Time) bool {
+	if ev.Date.Before(start) || ev.Date.After(end) {
+		return false
+	}
+
 	if in.SourceType != "" && ev.SourceType != in.SourceType {
 		return false
 	}
@@ -352,6 +417,28 @@ func cloneEvent(e *rdsdriver.Event) rdsdriver.Event {
 	out.EventCategories = cloneSlice(e.EventCategories)
 
 	return out
+}
+
+func encodeEventMarker(offset int) string {
+	return base64.StdEncoding.EncodeToString([]byte(eventMarkerPrefix + strconv.Itoa(offset)))
+}
+
+func decodeEventMarker(marker string) (int, error) {
+	if marker == "" {
+		return 0, nil
+	}
+
+	raw, err := base64.StdEncoding.DecodeString(marker)
+	if err != nil || !strings.HasPrefix(string(raw), eventMarkerPrefix) {
+		return 0, cerrors.New(cerrors.InvalidArgument, "Invalid Marker")
+	}
+
+	n, err := strconv.Atoi(strings.TrimPrefix(string(raw), eventMarkerPrefix))
+	if err != nil || n < 0 {
+		return 0, cerrors.New(cerrors.InvalidArgument, "Invalid Marker")
+	}
+
+	return n, nil
 }
 
 // recordModifyEvents records the configuration-change events for the attributes
@@ -399,7 +486,7 @@ func (m *Mock) recordBackupAndCredentialEvents(
 		m.recordEvent(ctx, evBackupsEnabled, after.ID, after.ARN)
 	}
 
-	if input.ApplyImmediately && input.MasterUserPassword != "" {
+	if input.MasterUserPassword != "" {
 		m.recordEvent(ctx, evMasterReset, after.ID, after.ARN)
 	}
 }

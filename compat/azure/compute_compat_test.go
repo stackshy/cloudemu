@@ -74,9 +74,29 @@ func TestAzureComputeCompat(t *testing.T) {
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
+				StorageProfile: &armcompute.StorageProfile{
+					ImageReference: &armcompute.ImageReference{
+						Publisher: to.Ptr("Canonical"),
+						Offer:     to.Ptr("0001-com-ubuntu-server-jammy"),
+						SKU:       to.Ptr("22_04-lts-gen2"),
+						Version:   to.Ptr("latest"),
+					},
+				},
 				OSProfile: &armcompute.OSProfile{
 					ComputerName:  to.Ptr(vmNm),
 					AdminUsername: to.Ptr("azureuser"),
+				},
+				NetworkProfile: &armcompute.NetworkProfile{
+					NetworkAPIVersion: to.Ptr(armcompute.NetworkAPIVersionTwoThousandTwenty1101),
+					NetworkInterfaceConfigurations: []*armcompute.VirtualMachineNetworkInterfaceConfiguration{{
+						Name: to.Ptr(vmNm + "-nic"),
+						Properties: &armcompute.VirtualMachineNetworkInterfaceConfigurationProperties{
+							Primary: to.Ptr(true),
+							IPConfigurations: []*armcompute.VirtualMachineNetworkInterfaceIPConfiguration{{
+								Name: to.Ptr("ipconfig1"),
+							}},
+						},
+					}},
 				},
 			},
 		}, nil)

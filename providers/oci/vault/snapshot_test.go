@@ -137,7 +137,7 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 
 	s := newSecret(t, src, testCompartment, "doomed", "v")
 
-	scheduled, err := src.ScheduleOCISecretDeletion(s.ID, "")
+	scheduled, err := src.ScheduleOCISecretDeletion(s.ID, "", "")
 	require.NoError(t, err)
 	require.Equal(t, StatePendingDeletion, scheduled.LifecycleState)
 
@@ -151,7 +151,7 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, err = src.ScheduleVaultDeletion(otherVault.ID, "")
+	_, err = src.ScheduleVaultDeletion(otherVault.ID, "", "")
 	require.NoError(t, err)
 
 	data, err := src.Snapshot(ctx, false)
@@ -171,12 +171,12 @@ func TestSnapshotPreservesScheduledDeletion(t *testing.T) {
 
 	// The restored secret is still restorable, which proves the pending state
 	// came back as state rather than as a frozen projection.
-	restored, err := dst.CancelOCISecretDeletion(s.ID)
+	restored, err := dst.CancelOCISecretDeletion(s.ID, "")
 	require.NoError(t, err)
 	assert.Equal(t, StateActive, restored.LifecycleState)
 
 	// The keys the vault's deletion moved are still known as moved.
-	_, err = dst.CancelVaultDeletion(otherVault.ID)
+	_, err = dst.CancelVaultDeletion(otherVault.ID, "")
 	require.NoError(t, err)
 
 	gotKey, err := dst.GetKey(cascaded.ID)

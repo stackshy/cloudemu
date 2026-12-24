@@ -1,6 +1,6 @@
 # Provider Resource Reference
 
-This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (173 service interfaces and 3,700+ operations: 76 AWS · 75 Azure · 55 GCP), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
+This is a hand-maintained reference for the core service categories on all three cloud providers. For the complete, current list of every service and operation (179 service interfaces and 4,200+ operations: 77 AWS · 78 Azure · 57 GCP · 10 OCI), see the generated [capability coverage](coverage/README.md). It is built from the driver interfaces, so it always matches the code.
 
 > Every operation here is served from an in-memory backend by default. Selected data-plane services (relational database, cache, functions, compute, containers, object storage) can additionally be backed by opt-in [real engines](features.md#11-real-data-plane-engines-opt-in) for real SQL/Redis/function execution.
 
@@ -25,12 +25,12 @@ This is a hand-maintained reference for the core service categories on all three
 | 14 | Notification | `sns` | `notificationhubs` | `fcm` |
 | 15 | Container Registry | `ecr` | `acr` | `artifactregistry` |
 | 16 | Event Bus | `eventbridge` | `eventgrid` | `eventarc` |
-| 17 | Relational Database | `rds` (+ Aurora/Neptune/DocumentDB engines), `redshift` | `sql` (+ Transparent Data Encryption), `postgresflex`, `mysqlflex` | `cloudsql`, `alloydb` |
+| 17 | Relational Database | `rds` (+ Aurora/Neptune/DocumentDB engines; `ScheduleMaintenanceAction` test hook), `redshift` | `sql` (+ Transparent Data Encryption), `postgresflex`, `mysqlflex` | `cloudsql`, `alloydb` |
 | 17a | In-memory Database (Redis/Valkey) | `memorydb` | - | - |
 | 17b | Wide-column (Cassandra) | `keyspaces` | `managedcassandra` | - |
 | 17c | Wide-column (Bigtable) | - | - | `bigtable` |
 | 17d | Distributed PostgreSQL (Citus) | - | `cosmospostgresql` | - |
-| 18 | Kubernetes | `eks` + shared `services/kubernetes/` | `aks` + shared `services/kubernetes/` | `gke` + shared `services/kubernetes/` |
+| 18 | Kubernetes | `eks`, ROSA (`openshift/ocm`) + shared `services/kubernetes/` | `aks`, `aro` + shared `services/kubernetes/` | `gke` + shared `services/kubernetes/` |
 | 19 | Resource Discovery | `resourceexplorer2` + `resourcegroupstaggingapi` | `resourcegraph` (incl. SqlVirtualMachine discovery) | `cloudasset` |
 | 20 | Generative AI | `bedrock` (+ `bedrock-runtime`), `bedrock-agent` (+ `bedrock-agent-runtime`) | - | - |
 | 21 | Databricks | - | `databricks` | - |
@@ -158,6 +158,14 @@ This is a hand-maintained reference for the core service categories on all three
 | `DeleteBucketTagging` | `(ctx, bucket) error` |
 
 **Total: 33 operations**
+
+### GCS soft delete and memory use
+
+New GCS buckets have the real 7-day soft delete policy, so overwritten and
+deleted objects stay in memory until their retention ends. Long-running or
+high-churn workloads can turn this off per bucket with
+`softDeletePolicy.retentionDurationSeconds=0` (`gcloud storage buckets update
+gs://BUCKET --clear-soft-delete`, Terraform `soft_delete_policy`).
 
 ### OCI Object Storage
 
@@ -1288,6 +1296,21 @@ a fixed struct would silently drop whatever it had not been taught.
 | `GetTTL` | `(ctx, cacheName, key) (time.Duration, error)` |
 | `Persist` | `(ctx, cacheName, key) error` |
 
+### GCP Memorystore instance verbs
+
+The `redis.googleapis.com` v1 handler also serves `:upgrade`, `:failover`,
+`:export`, `:import`, `:rescheduleMaintenance` and `authString`, backed by the
+optional `RedisInstanceOps` driver interface. Export and import use the emulated
+Cloud Storage. An import can only read keys from a file that cloudemu exported;
+another RDB file is accepted and leaves the instance empty. cloudemu never
+schedules maintenance, so `rescheduleMaintenance` reports `FAILED_PRECONDITION`.
+Redis Cluster, Valkey and Memcached are not modeled.
+
+AWS ElastiCache `DescribeCacheClusters` returns `CacheNodes` only when
+`ShowCacheNodeInfo=true`; the Memcached `ConfigurationEndpoint` remains available
+without the flag, as shown in the [AWS API reference](https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_DescribeCacheClusters.html).
+This response-shaping flag applies only to the wire API; the Go library API is unchanged.
+
 ### Atomic Counters
 
 | Operation | Signature |
@@ -1758,12 +1781,16 @@ management, `/20190301` the secret-retrieval data plane.
 | `ListKeys` | `GET /keys` |
 | `GetKey` | `GET /keys/{keyId}` |
 | `UpdateKey` | `PUT /keys/{keyId}` |
+| `EnableKey` | `POST /keys/{keyId}/actions/enable` |
+| `DisableKey` | `POST /keys/{keyId}/actions/disable` |
 | `ScheduleKeyDeletion` | `POST /keys/{keyId}/actions/scheduleDeletion` |
 | `CancelKeyDeletion` | `POST /keys/{keyId}/actions/cancelDeletion` |
 | `ChangeKeyCompartment` | `POST /keys/{keyId}/actions/changeCompartment` |
 | `CreateKeyVersion` | `POST /keys/{keyId}/keyVersions` |
 | `ListKeyVersions` | `GET /keys/{keyId}/keyVersions` |
 | `GetKeyVersion` | `GET /keys/{keyId}/keyVersions/{keyVersionId}` |
+| `ScheduleKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/scheduleDeletion` |
+| `CancelKeyVersionDeletion` | `POST /keys/{keyId}/keyVersions/{keyVersionId}/actions/cancelDeletion` |
 
 The KMS management endpoint is per-vault in real OCI, where the vault is
 addressed by host and `CreateKey` / `ListKeys` send no `vaultId`. By default a
@@ -1823,7 +1850,20 @@ routes above return metadata only. The version is named by exactly one of
 `versionNumber`, `secretVersionName` or `stage` — more than one is rejected
 rather than silently ranked.
 
-**Total: 31 operations**
+#### Crypto (`/20180608`)
+
+| Operation | Route |
+|-----------|-------|
+| `Encrypt` | `POST /encrypt` |
+| `Decrypt` | `POST /decrypt` |
+| `GenerateDataEncryptionKey` | `POST /generateDataEncryptionKey` |
+| `Sign` | `POST /sign` |
+| `Verify` | `POST /verify` |
+
+A crypto request names its key in the body, so it works on the plain address
+with any number of vaults, as well as on a vault's label host.
+
+**Total: 40 operations**
 
 #### Behavior
 
@@ -1839,21 +1879,34 @@ silently picking one, every portable operation that keys by name fails with
 `InvalidArgument` naming both vaults, and `CreateSecret` refuses to mint a name
 another vault already holds. `ListSecrets` is unaffected — it addresses nothing
 by name. With one vault in play, which is all the AWS, Azure and GCP secret
-mocks can have, none of this is observable.
+backends can have, none of this is observable.
 
 The KMS surface and the secret surface report different live states, as real
 OCI does: a key or key version is `ENABLED` and never `ACTIVE`, while a vault or
 secret is `ACTIVE` and never `ENABLED`. This matters to consumers —
 `terraform-provider-oci`'s `oci_kms_key` waits for `ENABLED` after a create or
-rotate. `enableKey` / `disableKey` and the `ENABLING` / `DISABLING` / `DISABLED`
-states are not served, so a key's lifecycle here is `ENABLED ⇄ PENDING_DELETION`.
+rotate.
+
+`DisableKey` takes an `ENABLED` key to `DISABLED` and `EnableKey` takes it back;
+from any other state, or while the vault is pending deletion, either is
+`409 IncorrectState`. With `--async-settle` the key reports `DISABLING` or
+`ENABLING` for a second first. A key that is not `ENABLED` cannot be rotated,
+updated or named by a new secret. Its deletion can still be scheduled, and
+cancelling a deletion returns the key to the state it was in before.
+
+A single key version can be scheduled for deletion 7 to 30 days out, except the
+key's current version, which is a `409`: rotate the key first.
+
+Reads and mutations of one vault, key, key version, secret or secret version
+return its `etag`, which changes on every mutation. A mutation whose `if-match`
+is not the current etag is `412 NoEtagMatch` and changes nothing.
 
 With an identity service wired, creating a vault, key or secret in a
 compartment that does not exist, or moving one into such a compartment, is
 `404 NotAuthorizedOrNotFound`.
 
-Deletion is scheduled, never immediate. A vault, key, secret or secret version
-moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
+Deletion is scheduled, never immediate. A vault, key, key version, secret or
+secret version moves to `PENDING_DELETION` and stays there — nothing reaps it — until the
 deletion is cancelled. Scheduling a vault's deletion moves every key in it that
 is not already pending to `PENDING_DELETION` with the vault's `timeOfDeletion`,
 and is refused with `409` if a key is already due after the vault; cancelling it
@@ -1863,7 +1916,7 @@ creating the same name in that vault is `400 InvalidParameter`, and neither
 `DeleteSecret` schedules at the soonest OCI permits, one day out; the portable
 operations treat the secret as gone from that moment and `CreateSecret` of the
 name fails with `FailedPrecondition`, which is the same soft-delete the AWS
-Secrets Manager mock exposes.
+Secrets Manager backend exposes.
 
 A secret's key must be `ENABLED` at `CreateSecret`, and is fixed from then on:
 `UpdateSecret` refuses a `keyId` with `400`, as `UpdateSecretDetails` has none. If the portable driver's default vault or key is no longer usable,
@@ -1887,11 +1940,31 @@ asynchronously record a work request and stamp `opc-work-request-id`;
 models no tag namespaces — use `freeformTags`. `autoKeyRotationDetails`,
 `externalKeyReference` and `desiredState` are rejected the same way.
 
-The KMS crypto endpoint — `encrypt`, `decrypt`, `sign`, `verify`, `exportKey`
-and `generateDataEncryptionKey` — is claimed only to answer `501` naming the
-gap rather than leaving a caller with a bare `404`. CloudEmu records master
-encryption keys but stores no key material, so there is no ciphertext to invent.
-Real crypto is tracked in #1552.
+Every key version holds real key material, generated at create and rotate. It is
+saved in snapshots, so treat a snapshot of a vault as secret, and it never
+appears in a response. Keys from an older snapshot get theirs on first use.
+
+- `encrypt` and `decrypt` use AES-GCM (`AES_256_GCM`) with an AES key and
+  RSA-OAEP (`RSA_OAEP_SHA_256` by default, or `RSA_OAEP_SHA_1`) with an RSA key.
+  ECDSA keys only sign. `associatedData` is bound to the ciphertext, so `decrypt`
+  must repeat it.
+- A ciphertext carries the key version that made it, so it still decrypts after a
+  rotation. The format is CloudEmu's own: it cannot be exchanged with real OCI.
+- `generateDataEncryptionKey` needs an AES master key and returns an AES key of
+  the requested length.
+- `sign` and `verify` cover all eleven RSA (PKCS #1 v1.5 and PSS) and ECDSA
+  algorithms. A `RAW` message is at most 4096 bytes and a `DIGEST` must have the
+  algorithm's hash length. A signature that does not match is a `200` with
+  `isSignatureValid: false`.
+- Crypto on a key that is not `ENABLED`, a key version pending deletion, or a key
+  whose vault is pending deletion is `409 IncorrectState`.
+
+`plaintextChecksum` is the CRC-32 of the plaintext in decimal. OCI does not
+document its algorithm. `loggingContext` is accepted and has no effect.
+`exportKey` answers `501`, and a key version does not report its `publicKey`.
+
+An ECDSA key's `curveId` must be the curve of its length: `NIST_P256` for 32,
+`NIST_P384` for 48 and `NIST_P521` for 66.
 
 ---
 
@@ -2414,7 +2487,7 @@ actions. Like the RDS capabilities above, these are kept out of the core
 `RelationalDB` interface and discovered by type assertion, so a driver only
 answers for the resources its cloud actually has; others return `InvalidAction`.
 The server handlers reach them the way real SDK clients do (ARM sub-resource
-routes for Azure, sqladmin sub-collections for Cloud SQL), and the mocks
+routes for Azure, sqladmin sub-collections for Cloud SQL), and the backends
 cascade-delete children when their parent server/instance is deleted.
 
 | Capability | Operations | Implemented by |
@@ -2460,7 +2533,7 @@ maps to a real resource and answers `InvalidAction` otherwise.
 
 ## 18. Kubernetes
 
-**Control plane:** AWS `eks`, Azure `aks`, GCP `gke`: cluster, node-pool, and addon / Fargate-profile / maintenance-config lifecycle, driven by the real cloud SDKs.
+**Control plane:** AWS `eks`, Azure `aks`, GCP `gke`: cluster, node-pool, and addon / Fargate-profile / maintenance-config lifecycle, driven by the real cloud SDKs. Managed OpenShift: ROSA through the Red Hat OpenShift Cluster Manager (OCM) REST API on the AWS endpoint, and Azure Red Hat OpenShift (`Microsoft.RedHatOpenShift`).
 **Data plane:** the shared `services/kubernetes/` package, an in-memory Kubernetes API server registered by every cluster across all three providers. Kubeconfigs returned by the control plane point at `<base>/k8s/<cluster-uid>` so `client-go` and `kubectl` operate end-to-end.
 
 Each provider exposes its native control-plane API. The data plane has no portable driver. Clients connect via the kubeconfig the control plane hands out, then talk standard Kubernetes REST.
@@ -2497,6 +2570,30 @@ Operations: **18**
 
 Operations: **26**
 
+### ROSA: OpenShift Cluster Manager (`providers/openshift/ocm`)
+
+Served on the AWS endpoint (ROSA is AWS-hosted), so `rosa` pointed at the emulator works. Only `cloudemu serve` wires it; `awsserver.NewFromProvider` does not, the same as the Kubernetes data plane.
+
+| Resource | Operations |
+|----------|-----------|
+| SSO | Token (`POST /auth/realms/{realm}/protocol/openid-connect/token`, `rosa login`): an unsigned JWT, which rosa parses but nothing verifies |
+| Cloud providers | ListRegions for `aws` (the commercial regions; rosa checks its AWS region against them) |
+| Clusters | CreateCluster (a name is a lowercase DNS label of at most 54 characters that starts with a letter, and names are unique; `properties` and `aws.sts` role ARNs are stored and returned), ListClusters (with `search`, `page` and `size`: `=`, `!=`, `LIKE`/`ILIKE` with `%` and `_`, `AND`/`OR` and parentheses over id, name, state, product, region, version, `aws.sts.role_arn` and `properties.<key>`, so `rosa`'s lookup by id or name with its creator clause resolves exactly one cluster), DescribeCluster, GetClusterStatus (`rosa delete cluster` reads it), DeleteCluster. The data plane's ClusterVersion reports the requested version. With the real `rosa` CLI, `login`, `list clusters` and `delete cluster` work; `describe cluster` also reads machine pools, upgrade policies and other sub-resources the emulator does not serve |
+| Credentials | GetCredentials: a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane |
+
+Operations: **8**
+
+### Azure Red Hat OpenShift (`providers/azure/aro`)
+
+| Resource | Operations |
+|----------|-----------|
+| OpenShift Clusters | CreateOrUpdateCluster (201 on create, 200 on update; a re-PUT without a version keeps the stored one), UpdateCluster (PATCH of tags), GetCluster, DeleteCluster (idempotent: 204 for a missing cluster), ListClustersByResourceGroup, ListClusters. As in the ARO RP update policy, a PUT or PATCH that changes the location or `clusterProfile.version` is refused with 400 `PropertyChangeNotAllowed`; upgrades happen inside the cluster. Subscription, resource group and resource names are case-insensitive. The data plane's ClusterVersion reports the version the cluster was created with. Clusters appear in the cross-service inventory (`az resource list`, Resource Graph). `apiserverProfile.url` is the data-plane URL when one is wired |
+| Credentials | `listAdminCredentials` (a kubeconfig pointing at an OpenShift-flavored cluster on the in-memory data plane, or the `ARO-DATAPLANE-NOT-IMPLEMENTED.cloudemu.local` sentinel when no APIServer is wired), `listCredentials` (static kubeadmin placeholder) |
+
+Operations: **8**
+
+An OpenShift-flavored cluster is a Kubernetes cluster plus the `*.openshift.io` groups (routes, builds, image streams, projects, templates, deployment configs, OAuth, users and others), so `oc login`, `oc new-project`, `oc process` and `oc start-build` work against it. `oc process` substitutes `${PARAM}` in one pass, `${{PARAM}}` only when it is the whole value, refuses a required parameter with no value (422), and generates values from `[class]{n}` expressions, including the `\w`, `\d`, `\a` and `\A` escapes. Discovery lists every served version of a group, so the v1beta1 machine API (`oc get machinesets`) resolves next to v1. Projects mirror namespaces (every namespace is a project, creating a project creates its namespace with the `openshift.io/sa.scc.*` annotations, and deleting a project deletes its namespace), and RBAC objects stay on `rbac.authorization.k8s.io`. Vanilla EKS/AKS/GKE clusters never serve those groups.
+
 ### Data plane (`services/kubernetes/`)
 
 Shared in-memory K8s API server registered by every cluster from any provider. URL: `<base>/k8s/<cluster-uid>/...`. Served over **real TLS**: the control plane advertises a shared CA (`internal/k8spki`) that certifies the serving cert, so `client-go` and `kubectl` validate the connection normally; kubeconfigs carry `certificate-authority-data`, not `insecure-skip-tls-verify`.
@@ -2509,7 +2606,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 
 **Core (`core/v1`)**: Namespace, ConfigMap, Secret (StringData merged into Data), ServiceAccount (`default` auto-created per namespace), Pod (driven **Running** with a synthetic Pod IP; a directly-created Pod with a terminal phase is preserved), Service (ClusterIP from 10.96.0.0/12, immutable on update), Endpoints (get/list/watch only, managed automatically per Service), PersistentVolumeClaim (→ Bound), PersistentVolume (→ Available), Node, Event, ResourceQuota, LimitRange.
 
-**Workload controllers (`apps/v1`)**: Deployment, ReplicaSet, StatefulSet (stable `-0..-N` names + one Bound PVC per `volumeClaimTemplate`), DaemonSet (one Pod per node whose labels satisfy the template `nodeSelector` **and whose taints the pod tolerates**; zero Pods when nothing matches; under multi-node it fans out one Pod per matching+tolerated node, e.g. kube-proxy on all N). A **Deployment interposes a ReplicaSet** per pod-template revision (Deployment→RS→Pod, matching real topology), and a template change creates a new ReplicaSet and deletes the old one outright, an instant swap (no `revisionHistoryLimit`, no `kubectl rollout undo`, no surge/unavailable pacing). All materialize Running Pods owned via `ownerReferences`; deleting a controller cascade-deletes the chain and drains Endpoints. Deployments/StatefulSets expose **`/scale`** and **`/status`** subresources. CronJob scheduling fires on the wall-clock progression ticker when `--k8s-progression` is running, and via `TickCronJobs()` on the deterministic/test path; either way it performs real due-evaluation against the cluster clock: it parses the standard 5-field `spec.schedule` (`*`, `*/n`, lists, `a-b` ranges) and materializes a Job only when a scheduled time falls in `(status.lastScheduleTime, now]`. It advances `lastScheduleTime` to the fired slot, so re-ticking the same instant never creates a second Job, and it honors `concurrencyPolicy` (`Forbid`/`Replace`/`Allow`) and `startingDeadlineSeconds`.
+**Workload controllers (`apps/v1`)**: Deployment, ReplicaSet, StatefulSet (stable `-0..-N` names + one Bound PVC per `volumeClaimTemplate`), DaemonSet (one Pod per node whose labels satisfy the template `nodeSelector` **and whose taints the pod tolerates**; zero Pods when nothing matches; under multi-node it fans out one Pod per matching+tolerated node, e.g. kube-proxy on all N). A **Deployment interposes a ReplicaSet** per pod-template revision (Deployment→RS→Pod, matching real topology). Any template change, including the annotation `kubectl rollout restart` sets, creates a new ReplicaSet and scales the old one to zero. Old ReplicaSets keep their `deployment.kubernetes.io/revision` and are trimmed to `revisionHistoryLimit` (default 10), so `kubectl rollout history` and `kubectl rollout undo` work; a rollback scales the old ReplicaSet back up under a new revision. The swap is instant (no surge/unavailable pacing). All materialize Running Pods owned via `ownerReferences`; deleting a controller cascade-deletes the chain and drains Endpoints. Deployments/StatefulSets expose **`/scale`** and **`/status`** subresources. CronJob scheduling fires on the wall-clock progression ticker when `--k8s-progression` is running, and via `TickCronJobs()` on the deterministic/test path; either way it performs real due-evaluation against the cluster clock: it parses the standard 5-field `spec.schedule` (`*`, `*/n`, lists, `a-b` ranges) and materializes a Job only when a scheduled time falls in `(status.lastScheduleTime, now]`. It advances `lastScheduleTime` to the fired slot, so re-ticking the same instant never creates a second Job, and it honors `concurrencyPolicy` (`Forbid`/`Replace`/`Allow`) and `startingDeadlineSeconds`.
 
 **Other groups** (registry-backed CRUD + list/watch/patch/delete): `batch/v1` Job (→ Succeeded Pods) / CronJob; `networking.k8s.io/v1` Ingress (→ load-balancer IP) / IngressClass / NetworkPolicy; `rbac.authorization.k8s.io/v1` Role / RoleBinding / ClusterRole / ClusterRoleBinding; `storage.k8s.io/v1` StorageClass; `autoscaling/v2` HorizontalPodAutoscaler; `discovery.k8s.io/v1` EndpointSlice; `policy/v1` PodDisruptionBudget; `apiextensions.k8s.io/v1` CustomResourceDefinition; `admissionregistration.k8s.io/v1` Mutating/ValidatingWebhookConfiguration.
 
@@ -2524,6 +2621,8 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 **Finalizers**: an object carrying `metadata.finalizers` goes **Terminating** on delete (`deletionTimestamp` stamped, object retained) and is removed only when the last finalizer is cleared via update/patch, on both the registry path and typed Namespace/Pod. Finalizers are also honored during cascade: a finalizer-bearing child reached by owner garbage-collection or namespace teardown goes Terminating rather than being reaped, until its finalizers drain. The server-owned `deletionTimestamp` survives a merge-patch; an RFC-7396 `null` cannot resurrect a Terminating object.
 
 **Pod subresources**: `pods/{name}/log` returns synthetic container output; `exec` and `attach` complete the WebSocket streaming upgrade (`v5.channel.k8s.io`, plus v4 and the base protocols) and run a deterministic synthetic session: a self-describing banner on stdout (exec also echoes the requested command) followed by a Success `Status` on the error channel (exit 0). There is no real container runtime, so no command actually runs and nothing is written to disk; a non-WebSocket (SPDY-only) client still gets a clean typed `Status`. `portforward` still returns a typed `501` (deferred). `pods/{name}/eviction` honors PodDisruptionBudgets.
+
+**Delete semantics**: `dryRun` accepts only `All` (otherwise 422). `propagationPolicy` Orphan, Background and Foreground are honored, with batch/v1 Jobs orphaning by default. A Pod delete or eviction with a positive `gracePeriodSeconds` stays Terminating until the grace ends; one that states none removes the Pod at once. A grace period ends on the next request or `APIServer.TickAll` (serve ticks it; library callers call it). An evicted or deleted Pod is replaced by its ReplicaSet, StatefulSet or DaemonSet; on a cordoned single node the replacement stays Pending until uncordon. DeleteOptions may be JSON, YAML, protobuf or query parameters.
 
 **Metrics & autoscaling**: `metrics.k8s.io/v1beta1` (`kubectl top`) serves synthetic Pod/Node metrics from the live pods + synthetic node; a HorizontalPodAutoscaler reconcile drives its target Deployment on a Resource CPU `averageUtilization` metric. It samples the target Pods' CPU from that metrics source and applying the real HPA ratio `desiredReplicas = ceil(currentReplicas × currentUtilization ÷ targetUtilization)`, clamped into `[minReplicas, maxReplicas]`. It falls back to a plain min/max clamp when no CPU metric is configured or the target Pods declare no CPU request, reporting `currentReplicas`/`desiredReplicas`/`currentMetrics` on status.
 
@@ -2572,7 +2671,7 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 | `kubernetes/Cluster` | `kubernetes:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
 | `kubernetes/NodeGroup` | `kubernetes:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
 
-Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster mock.
+Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster backend.
 
 Relational databases follow the same pattern via a `RelationalDatabases` adapter: AWS RDS/Aurora instances, clusters, and snapshots surface through **Resource Explorer 2** (filter `service:rds`) via the `rdsDiscovery` adapter. GCP Cloud SQL and Azure SQL discovery are not yet wired.
 
@@ -2933,7 +3032,7 @@ rates integrate Vertex with the cross-cutting layers like every other service.
 
 ### Azure: Azure AI
 
-**Driver interface:** `services/ai/driver/`. It spans both ARM providers plus the data planes.
+**Driver interface:** `services/azureai/driver/`. It spans both ARM providers plus the data planes.
 **Azure:** Azure AI Foundry / AI Studio / Azure OpenAI (`Microsoft.CognitiveServices`) and
 Azure Machine Learning (`Microsoft.MachineLearningServices`).
 
@@ -2971,7 +3070,7 @@ integrate Azure AI with the cross-cutting layers like every other service.
 
 ## 23. AI Search
 
-**Driver interface:** `services/search/driver/`: `Microsoft.Search/searchServices` (ARM control
+**Driver interface:** `services/azuresearch/driver/`: `Microsoft.Search/searchServices` (ARM control
 plane) plus the `{service}.search.windows.net` data plane.
 **Azure:** Azure AI Search (the RAG / retrieval backbone). **AWS / GCP:** _not applicable_.
 
@@ -3437,7 +3536,8 @@ create time (JSONPath only); the **`.sync`** and **`.waitForTaskToken`**
 service-integration patterns; and **service integrations other than Lambda**,
 including **Activity** tasks, so `GetActivityTask` still returns an empty token
 and `SendTaskSuccess/Failure/Heartbeat` reject any token as `InvalidToken`.
-`RedriveExecution` records a fresh redrive date rather than re-running.
+`RedriveExecution` resumes at the failed state with the definition the execution
+started with, even when the state machine was updated since.
 Distributed-map Map Runs are not produced by ordinary executions, so
 `ListMapRuns` returns empty and `DescribeMapRun`/`UpdateMapRun` operate on Map Run
 records seeded through the provider's `SeedMapRun` helper.
@@ -3984,6 +4084,8 @@ delete) is still enforced.
 | Kubernetes: AWS EKS (control plane) | 21 |
 | Kubernetes: Azure AKS (control plane) | 18 |
 | Kubernetes: GCP GKE (control plane) | 26 |
+| Kubernetes: ROSA / OpenShift Cluster Manager (control plane) | 8 |
+| Kubernetes: Azure Red Hat OpenShift (control plane) | 8 |
 | Kubernetes: data plane (30 resources, most × 7 verbs incl. Watch, + /scale and /status subresources) | 249 |
 | Resource Discovery (engine + AWS + Azure + GCP handlers) | 26 |
 | Generative AI: AWS Bedrock (control plane + runtime) | 65 |
@@ -4009,7 +4111,7 @@ delete) is still enforced.
 | Data Integration: AWS Glue | 299 |
 | Threat Detection: Amazon GuardDuty | 87 |
 | Streaming: Amazon MSK | 59 |
-| **Grand Total** | **2845** (+257 optional) |
+| **Grand Total** | **2861** (+257 optional) |
 
 Optional operations are capabilities a driver may implement but is not required
 to; see the sections marked "optional capability". They are counted separately

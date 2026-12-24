@@ -61,7 +61,7 @@ func TestSDKGCSResumableUpload(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
 
 	t.Cleanup(func() { _ = client.Close() })
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -149,7 +149,7 @@ func TestResumableGappedChunkDoesNotTruncate(t *testing.T) {
 
 	// Initialise a resumable session and read back its session URI.
 	initReq, _ := http.NewRequestWithContext(ctx, http.MethodPost,
-		ts.URL+"/upload/storage/v1/b/b1/o?uploadType=resumable&name=gapped",
+		ts.URL+"/upload/storage/v1/b/bucket1/o?uploadType=resumable&name=gapped",
 		strings.NewReader(`{"name":"gapped"}`))
 	initReq.Header.Set("Content-Type", "application/json")
 
@@ -214,7 +214,7 @@ func TestSDKGCSRangeReader(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -260,7 +260,7 @@ func TestSDKGCSListDelimiterPagination(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", nil); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}
@@ -313,7 +313,7 @@ func TestSDKGCSDeleteBucketWithNoncurrentVersions(t *testing.T) {
 	client := newGCSTestClient(t)
 	ctx := context.Background()
 
-	bucket := client.Bucket("b1")
+	bucket := client.Bucket("bucket1")
 	if err := bucket.Create(ctx, "p1", &storage.BucketAttrs{VersioningEnabled: true}); err != nil {
 		t.Fatalf("bucket.Create: %v", err)
 	}

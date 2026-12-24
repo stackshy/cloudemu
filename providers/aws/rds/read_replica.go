@@ -45,6 +45,13 @@ func (m *Mock) CreateDBInstanceReadReplica(ctx context.Context, cfg rdsdriver.Re
 		return nil, cerrors.Newf(cerrors.NotFound, "DB instance %q not found", cfg.SourceInstanceID)
 	}
 
+	// The replica runs the source's engine version, so a group named on the
+	// request must be of that family. An inherited group already is.
+	if err := checkGroupFamily(cfg.DBParameterGroupName, src.Engine, src.EngineVersion,
+		groupTargetInstance, m.instanceGroupFamily); err != nil {
+		return nil, err
+	}
+
 	instanceClass := cfg.InstanceClass
 	if instanceClass == "" {
 		instanceClass = src.InstanceClass

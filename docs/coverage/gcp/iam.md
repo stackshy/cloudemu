@@ -48,6 +48,36 @@ GCP's `iam` service · portable interface `driver.IAM` · [GCP index](./README.m
 | `RemoveUserFromGroup` |  |
 | `SetDefaultPolicyVersion` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### AccessKeyImporter
+
+AccessKeyImporter is an optional capability: an IAM implementation that can
+
+| Operation | Description |
+| --- | --- |
+| `ImportAccessKey` |  |
+
+### GCPExtras
+
+GCPExtras is an optional capability for GCP-only IAM operations.
+
+| Operation | Description |
+| --- | --- |
+| `AccessKeyDisabled` |  |
+| `DeletedRole` |  |
+| `DeletedRoles` |  |
+| `SetAccessKeyDisabled` |  |
+| `SetUserDisabled` |  |
+| `UndeleteRole` |  |
+| `UndeleteUser` |  |
+| `UpdateRole` |  |
+| `UpdateUser` |  |
+| `UserByUniqueID` |  |
+| `UserDisabled` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

@@ -2,6 +2,7 @@ package cloudsql
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -94,6 +95,8 @@ func modifyInputFromBody(body *sqlInstance, replace bool) rdsdriver.ModifyInstan
 	// A PATCH merges the named extra sub-fields onto the stored blob (siblings
 	// survive); a PUT wholesale replaces it.
 	input.GCPSettingsExtraMerge = !replace
+	input.GCPActivationPolicy = s.ActivationPolicy
+	input.GCPSettingsVersion = int64(s.SettingsVersion)
 
 	applyModifySettings(&input, s, replace)
 
@@ -161,11 +164,18 @@ func (h *Handler) insertInstance(w http.ResponseWriter, r *http.Request, p *sqlP
 		return
 	}
 
+	if body.DatabaseVersion != "" && !enumShaped(body.DatabaseVersion) {
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT",
+			"Invalid request: Invalid value for databaseVersion: "+strconv.Quote(body.DatabaseVersion)+".")
+
+		return
+	}
+
 	cfg := instanceFromBody(&body)
 
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 
@@ -205,12 +215,12 @@ func (h *Handler) listInstances(w http.ResponseWriter, r *http.Request, p *sqlPa
 func (h *Handler) getInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	insts, err := h.db.DescribeInstances(r.Context(), []string{p.name})
 	if err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 
 	if len(insts) == 0 {
-		writeErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
+		writeInstanceErr(w, cerrors.Newf(cerrors.NotFound, "instance %q not found", p.name))
 		return
 	}
 
@@ -226,24 +236,11 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 		return
 	}
 
-	// Cloud SQL emulates start/stop by patching settings.activationPolicy.
-	if body.Settings != nil && body.Settings.ActivationPolicy != "" {
-		switch body.Settings.ActivationPolicy {
-		case activationAlways:
-			if err := h.db.StartInstance(r.Context(), p.name); err != nil {
-				writeErr(w, err)
-				return
-			}
-		case activationNever:
-			if err := h.db.StopInstance(r.Context(), p.name); err != nil {
-				writeErr(w, err)
-				return
-			}
-		}
-	}
-
+	// settingsVersion (optimistic concurrency) and activationPolicy (start/stop)
+	// travel with the other changes, so the provider checks everything before it
+	// applies anything.
 	if _, err := h.db.ModifyInstance(r.Context(), p.name, modifyInputFromBody(&body, replace)); err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 
@@ -254,7 +251,7 @@ func (h *Handler) patchInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 
 func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	if err := h.db.DeleteInstance(r.Context(), p.name); err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 
@@ -265,7 +262,7 @@ func (h *Handler) deleteInstance(w http.ResponseWriter, r *http.Request, p *sqlP
 
 func (h *Handler) restartInstance(w http.ResponseWriter, r *http.Request, p *sqlPath) {
 	if err := h.db.RebootInstance(r.Context(), p.name); err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 
@@ -356,4 +353,12 @@ func (h *Handler) deleteBackupRun(w http.ResponseWriter, r *http.Request, p *sql
 		p.project, "delete-backup-"+p.subName, "DELETE",
 		"instances/"+p.name+"/backupRuns", p.subName,
 	)
+}
+
+// enumShaped reports whether v is spelled like a SqlDatabaseVersion enum token
+// (upper case with underscores, e.g. POSTGRES_16). The provider also accepts
+// the family names of the typed Go API ("postgres", "mysql"), which are not
+// valid on the wire; the provider checks the version itself.
+func enumShaped(v string) bool {
+	return strings.Contains(v, "_") && v == strings.ToUpper(v)
 }

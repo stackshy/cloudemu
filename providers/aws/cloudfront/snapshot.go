@@ -19,6 +19,8 @@ type cloudfrontSnapshot struct {
 	Distributions        json.RawMessage                           `json:"distributions,omitempty"`
 	OriginAccessControls json.RawMessage                           `json:"originAccessControls,omitempty"`
 	Policies             json.RawMessage                           `json:"policies,omitempty"`
+	Entities             json.RawMessage                           `json:"entities,omitempty"`
+	Functions            json.RawMessage                           `json:"functions,omitempty"`
 	Invalidations        map[string]map[string]driver.Invalidation `json:"invalidations,omitempty"`
 	Seq                  int64                                     `json:"seq,omitempty"`
 }
@@ -41,7 +43,19 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, fmt.Errorf("cloudfront: snapshot policies: %w", err)
 	}
 
+	entities, err := m.entities.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("cloudfront: snapshot entities: %w", err)
+	}
+
+	functions, err := m.functions.Snapshot()
+	if err != nil {
+		return nil, fmt.Errorf("cloudfront: snapshot functions: %w", err)
+	}
+
 	snap := cloudfrontSnapshot{
+		Entities:             entities,
+		Functions:            functions,
 		Policies:             policies,
 		Distributions:        dists,
 		OriginAccessControls: oacs,
@@ -89,21 +103,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("cloudfront: parse snapshot: %w", err)
 	}
 
-	if len(snap.Distributions) != 0 {
-		if err := m.dists.LoadSnapshot(snap.Distributions); err != nil {
-			return fmt.Errorf("cloudfront: restore distributions: %w", err)
-		}
+	stores := []struct {
+		name string
+		raw  json.RawMessage
+		into interface{ LoadSnapshot([]byte) error }
+	}{
+		{"distributions", snap.Distributions, m.dists},
+		{"origin access controls", snap.OriginAccessControls, m.oacs},
+		{"policies", snap.Policies, m.policies},
+		{"entities", snap.Entities, m.entities},
+		{"functions", snap.Functions, m.functions},
 	}
 
-	if len(snap.OriginAccessControls) != 0 {
-		if err := m.oacs.LoadSnapshot(snap.OriginAccessControls); err != nil {
-			return fmt.Errorf("cloudfront: restore origin access controls: %w", err)
+	for _, st := range stores {
+		if len(st.raw) == 0 {
+			continue
 		}
-	}
 
-	if len(snap.Policies) != 0 {
-		if err := m.policies.LoadSnapshot(snap.Policies); err != nil {
-			return fmt.Errorf("cloudfront: restore policies: %w", err)
+		if err := st.into.LoadSnapshot(st.raw); err != nil {
+			return fmt.Errorf("cloudfront: restore %s: %w", st.name, err)
 		}
 	}
 

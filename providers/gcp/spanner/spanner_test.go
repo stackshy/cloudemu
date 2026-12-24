@@ -30,7 +30,7 @@ func mustInstance(t *testing.T, m *Mock, id string, nodeCount, pu int64) *spdriv
 	inst, op, err := m.CreateInstance(context.Background(), spdriver.CreateInstanceConfig{
 		Name:            instName(id),
 		Config:          cfgURL,
-		DisplayName:     id,
+		DisplayName:     "Instance " + id,
 		NodeCount:       nodeCount,
 		ProcessingUnits: pu,
 	})
@@ -49,7 +49,7 @@ func TestCreateInstanceReadyAndCapacityDerivation(t *testing.T) {
 	m := newTestMock()
 
 	// node_count=1 must derive processing_units=1000 AND report READY at once.
-	inst := mustInstance(t, m, "byNodes", 1, 0)
+	inst := mustInstance(t, m, "by-nodes", 1, 0)
 	if inst.State != spdriver.StateReady {
 		t.Fatalf("state = %q, want READY", inst.State)
 	}
@@ -58,12 +58,12 @@ func TestCreateInstanceReadyAndCapacityDerivation(t *testing.T) {
 		t.Fatalf("derivation from node_count: got nodes=%d pu=%d, want 1/1000", inst.NodeCount, inst.ProcessingUnits)
 	}
 
-	if inst.Config != cfgURL || inst.DisplayName != "byNodes" {
+	if inst.Config != cfgURL || inst.DisplayName != "Instance by-nodes" {
 		t.Fatalf("config/displayName not echoed: %+v", inst)
 	}
 
 	// processing_units=2000 must derive node_count=2.
-	pu := mustInstance(t, m, "byPU", 0, 2000)
+	pu := mustInstance(t, m, "by-pu", 0, 2000)
 	if pu.NodeCount != 2 || pu.ProcessingUnits != 2000 {
 		t.Fatalf("derivation from processing_units: got nodes=%d pu=%d, want 2/2000", pu.NodeCount, pu.ProcessingUnits)
 	}
@@ -94,8 +94,8 @@ func TestGetListDeleteInstance(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	mustInstance(t, m, "a", 1, 0)
-	mustInstance(t, m, "b", 1, 0)
+	mustInstance(t, m, "alpha", 1, 0)
+	mustInstance(t, m, "beta", 1, 0)
 
 	if _, err := m.GetInstance(ctx, instName("missing")); !cerrors.IsNotFound(err) {
 		t.Fatalf("get missing: got %v, want NotFound", err)
@@ -108,20 +108,20 @@ func TestGetListDeleteInstance(t *testing.T) {
 
 	// Delete cascades databases.
 	if _, _, err := m.CreateDatabase(ctx, spdriver.CreateDatabaseConfig{
-		Parent: instName("a"), Name: instName("a") + "/databases/d1",
+		Parent: instName("alpha"), Name: instName("alpha") + "/databases/d1",
 	}); err != nil {
 		t.Fatalf("CreateDatabase: %v", err)
 	}
 
-	if err := m.DeleteInstance(ctx, instName("a")); err != nil {
+	if err := m.DeleteInstance(ctx, instName("alpha")); err != nil {
 		t.Fatalf("DeleteInstance: %v", err)
 	}
 
-	if _, err := m.GetDatabase(ctx, instName("a")+"/databases/d1"); !cerrors.IsNotFound(err) {
+	if _, err := m.GetDatabase(ctx, instName("alpha")+"/databases/d1"); !cerrors.IsNotFound(err) {
 		t.Fatalf("database not cascade-deleted: %v", err)
 	}
 
-	if err := m.DeleteInstance(ctx, instName("a")); !cerrors.IsNotFound(err) {
+	if err := m.DeleteInstance(ctx, instName("alpha")); !cerrors.IsNotFound(err) {
 		t.Fatalf("delete missing: got %v, want NotFound", err)
 	}
 }
@@ -129,10 +129,10 @@ func TestGetListDeleteInstance(t *testing.T) {
 func TestUpdateInstanceMasked(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
-	mustInstance(t, m, "u", 1, 0)
+	mustInstance(t, m, "upd", 1, 0)
 
 	// Mask only node_count: display name must be untouched, PU re-derived.
-	inst, op, err := m.UpdateInstance(ctx, instName("u"), spdriver.UpdateInstanceConfig{
+	inst, op, err := m.UpdateInstance(ctx, instName("upd"), spdriver.UpdateInstanceConfig{
 		DisplayName: "ignored", NodeCount: 3, FieldMask: []string{"nodecount"},
 	})
 	if err != nil || !op.Done {
@@ -143,12 +143,12 @@ func TestUpdateInstanceMasked(t *testing.T) {
 		t.Fatalf("masked node_count update: got %d/%d, want 3/3000", inst.NodeCount, inst.ProcessingUnits)
 	}
 
-	if inst.DisplayName != "u" {
+	if inst.DisplayName != "Instance upd" {
 		t.Fatalf("displayName changed despite mask omission: %q", inst.DisplayName)
 	}
 
 	// Mask displayName only.
-	inst, _, err = m.UpdateInstance(ctx, instName("u"), spdriver.UpdateInstanceConfig{
+	inst, _, err = m.UpdateInstance(ctx, instName("upd"), spdriver.UpdateInstanceConfig{
 		DisplayName: "renamed", FieldMask: []string{"displayname"},
 	})
 	if err != nil {
@@ -163,19 +163,19 @@ func TestUpdateInstanceMasked(t *testing.T) {
 func TestDatabaseLifecycleAndDDL(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
-	mustInstance(t, m, "i", 1, 0)
+	mustInstance(t, m, "main", 1, 0)
 
-	dbName := instName("i") + "/databases/orders"
+	dbName := instName("main") + "/databases/orders"
 
 	// Create under a missing instance fails.
 	if _, _, err := m.CreateDatabase(ctx, spdriver.CreateDatabaseConfig{
-		Parent: instName("nope"), Name: instName("nope") + "/databases/x",
+		Parent: instName("nope"), Name: instName("nope") + "/databases/xx",
 	}); !cerrors.IsNotFound(err) {
 		t.Fatalf("create db under missing instance: got %v, want NotFound", err)
 	}
 
 	db, op, err := m.CreateDatabase(ctx, spdriver.CreateDatabaseConfig{
-		Parent:          instName("i"),
+		Parent:          instName("main"),
 		Name:            dbName,
 		ExtraStatements: []string{"CREATE TABLE t (id INT64) PRIMARY KEY(id)"},
 	})
@@ -205,7 +205,7 @@ func TestDatabaseLifecycleAndDDL(t *testing.T) {
 		t.Fatalf("GetDatabaseDdl: got %v (%v), want 2 statements", ddl, err)
 	}
 
-	dbs, err := m.ListDatabases(ctx, instName("i"))
+	dbs, err := m.ListDatabases(ctx, instName("main"))
 	if err != nil || len(dbs) != 1 {
 		t.Fatalf("ListDatabases: got %d (%v), want 1", len(dbs), err)
 	}

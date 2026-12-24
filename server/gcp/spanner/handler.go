@@ -4,25 +4,21 @@
 // google provider configured with a custom endpoint (option.WithEndpoint /
 // spanner_custom_endpoint) hit this handler unchanged.
 //
-// Coverage (instance + database control plane only):
+// Coverage (admin control plane only; paths below /v1/projects/{p}):
 //
-//	POST   /v1/projects/{p}/instances                             : CreateInstance (LRO)
-//	GET    /v1/projects/{p}/instances                             : ListInstances
-//	GET    /v1/projects/{p}/instances/{i}                         : GetInstance
-//	PATCH  /v1/projects/{p}/instances/{i}                         : UpdateInstance (LRO, body fieldMask)
-//	DELETE /v1/projects/{p}/instances/{i}                         : DeleteInstance (sync)
-//	POST   /v1/projects/{p}/instances/{i}/databases              : CreateDatabase (LRO)
-//	GET    /v1/projects/{p}/instances/{i}/databases              : ListDatabases
-//	GET    /v1/projects/{p}/instances/{i}/databases/{d}          : GetDatabase
-//	DELETE /v1/projects/{p}/instances/{i}/databases/{d}          : DropDatabase (sync)
-//	GET    /v1/projects/{p}/instances/{i}/databases/{d}/ddl      : GetDatabaseDdl
-//	PATCH  /v1/projects/{p}/instances/{i}/databases/{d}/ddl      : UpdateDatabaseDdl (LRO)
-//	GET    .../instances/{i}[/databases/{d}]/operations/{op}     : poll (always done)
+//	instanceConfigs[/{c}]                         : list, get
+//	instances[/{i}]                               : create, list, get, patch, delete
+//	instances/{i}/databases[/{d}]                 : create, list, get, patch, drop
+//	instances/{i}/databases:restore               : restore from a backup
+//	instances/{i}/databases/{d}/ddl               : get, update
+//	instances/{i}/databases/{d}/databaseRoles     : list
+//	instances/{i}/backups[/{b}], backups:copy     : create, list, get, patch, delete, copy
+//	.../operations[/{op}]                         : list, get
+//	instances/{i}/{databaseOperations,backupOperations} : list
 //
-// Every mutating RPC returns a google.longrunning.Operation with done=true and
-// the resulting resource in `response`, and a created resource is READY
-// immediately, so an SDK or Terraform LRO wait terminates on the first poll
-// instead of hanging.
+// Sessions and the rest of the data plane answer 501. Every mutating RPC that is
+// a long-running operation returns it already done, so an SDK or Terraform wait
+// terminates on the first poll.
 //
 // Path collision with Cloud SQL: Spanner shares the /v1/projects/{p}/instances
 // URL space with Cloud SQL (both real services live on the same collapsed host).
@@ -38,13 +34,12 @@
 package spanner
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 
-	"google.golang.org/api/googleapi"
-	sp "google.golang.org/api/spanner/v1"
-
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire"
@@ -57,17 +52,25 @@ const (
 	pathPrefix   = "/v1/projects/"
 	maxBodyBytes = 1 << 20
 
-	segInstances  = "instances"
-	segDatabases  = "databases"
-	segOperations = "operations"
-	segDdl        = "ddl"
-	segBackups    = "backups"
+	segInstances        = "instances"
+	segInstanceConfigs  = "instanceConfigs"
+	segConfigOperations = "instanceConfigOperations"
+	segDatabases        = "databases"
+	segDatabasesRestore = "databases:restore"
+	segOperations       = "operations"
+	segDatabaseOps      = "databaseOperations"
+	segBackupOps        = "backupOperations"
+	segPartitionOps     = "instancePartitionOperations"
+	segDdl              = "ddl"
+	segRoles            = "databaseRoles"
+	segSessions         = "sessions"
+	segBackups          = "backups"
+	segBackupsCopy      = "backups:copy"
 
 	// Path-segment counts below the /v1/projects/ prefix.
 	partsCollection = 2 // {p}/instances
 	partsItem       = 3 // {p}/instances/{i}
-	partsOperation  = 5 // {p}/instances/{i}/operations/{op}
-	idxDatabases    = 3 // parts[3] == "databases" for a database-scoped path
+	idxSub          = 3 // parts[3] is the instance's sub-collection
 )
 
 // mapWire converts a slice of driver values to their wire form.
@@ -113,36 +116,56 @@ func (h *Handler) Matches(r *http.Request) bool {
 	parts := trimParts(r.URL.Path)
 
 	const idxResource = 1
-	if len(parts) <= idxResource || parts[idxResource] != segInstances ||
-		sharedpath.Yield(r, sharedpath.Spanner, sharedpath.SQLAdmin) {
+	if len(parts) <= idxResource {
 		return false
 	}
 
-	// Collection: /v1/projects/{p}/instances: a list is Spanner's unless it
-	// is shared with Cloud SQL (see shared.go); a create POST is Spanner's only
-	// when the body carries the CreateInstanceRequest shape.
-	if len(parts) == idxResource+1 {
-		switch r.Method {
-		case http.MethodGet:
-			return h.matchesSharedList(r, parts[0])
-		case http.MethodPost:
-			return bodyLooksLikeSpanner(r)
-		default:
-			return false
-		}
+	// Instance configurations exist only on Spanner.
+	if isConfigCollection(parts[idxResource]) {
+		return true
 	}
 
-	// Item or sub-resource: claimed only when this Spanner store owns the
-	// instance, so Cloud SQL's own instance traffic falls through.
+	if parts[idxResource] != segInstances || sharedpath.Yield(r, sharedpath.Spanner, sharedpath.SQLAdmin) {
+		return false
+	}
+
+	if len(parts) == idxResource+1 {
+		return h.matchesCollection(r, parts[0])
+	}
+
+	return h.matchesItem(r, parts)
+}
+
+// matchesItem claims an instance or sub-resource path only when this Spanner
+// store owns the instance, so Cloud SQL's own instance traffic falls through.
+func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
 	const idxInstanceID = 2
 
 	instanceID, _, _ := strings.Cut(parts[idxInstanceID], ":")
-	if instanceID == "" {
+	if instanceID == "" || (h.shared && !spannerShape(parts)) {
 		return false
 	}
 
 	return h.ownsInstance(r, parts[0], instanceID) ||
 		(h.shared && (sharedpath.Is(r, sharedpath.Spanner) || spannerOnlySub(r, parts)))
+}
+
+func isConfigCollection(segment string) bool {
+	return segment == segInstanceConfigs || segment == segConfigOperations
+}
+
+// matchesCollection decides /v1/projects/{p}/instances: a list is Spanner's
+// unless it is shared with Cloud SQL (see shared.go), and a create POST is
+// Spanner's only when the body carries the CreateInstanceRequest shape.
+func (h *Handler) matchesCollection(r *http.Request, project string) bool {
+	switch r.Method {
+	case http.MethodGet:
+		return h.matchesSharedList(r, project)
+	case http.MethodPost:
+		return bodyLooksLikeSpanner(r)
+	default:
+		return false
+	}
 }
 
 // ownsInstance reports whether this Spanner store holds the named instance.
@@ -184,79 +207,91 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	parts := trimParts(r.URL.Path)
 
 	const idxResource = 1
-	if len(parts) <= idxResource || parts[idxResource] != segInstances {
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Spanner path")
+	if len(parts) <= idxResource {
+		writeUnrecognized(w)
 		return
 	}
-
-	project := parts[0]
 
 	switch {
+	case isConfigCollection(parts[idxResource]):
+		h.serveInstanceConfigs(w, r, parts)
+	case parts[idxResource] != segInstances:
+		writeUnrecognized(w)
 	case len(parts) == partsCollection:
-		h.serveInstanceCollection(w, r, project)
+		h.serveInstanceCollection(w, r, parts[0])
 	case len(parts) == partsItem:
-		h.serveInstanceItem(w, r, instanceName(project, parts[2]))
-	case len(parts) == partsOperation && parts[idxDatabases] == segOperations:
-		h.serveOperation(w, r)
-	case parts[idxDatabases] == segDatabases:
-		h.serveDatabases(w, r, instanceName(project, parts[2]), parts[partsItem+1:])
-	case len(parts) == partsItem+1 && parts[idxDatabases] == segBackups:
-		h.listBackups(w, r, instanceName(project, parts[2]))
+		h.serveInstanceItem(w, r, instanceName(parts[0], parts[2]))
 	default:
-		gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Spanner path")
+		h.serveInstanceSub(w, r, instanceName(parts[0], parts[2]), parts[idxSub], parts[idxSub+1:])
 	}
 }
 
-// serveOperation resolves a (done) long-running operation poll. The operation
-// resource name is the request path without the /v1/ version prefix.
-//
-// The completed operation re-embeds the affected resource in `response` (fetched
-// live from the store), because clients such as the Terraform google provider
-// re-poll the operation by name after create and read that response to populate
-// the resource. A done operation with an empty response makes them fail with
-// "`resource` not set in operation response".
-func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeMethodNotAllowed(w)
-		return
+// serveInstanceSub routes the collections below an instance.
+func (h *Handler) serveInstanceSub(w http.ResponseWriter, r *http.Request, instance, sub string, rest []string) {
+	switch {
+	case sub == segDatabases:
+		h.serveDatabases(w, r, instance, rest)
+	case sub == segBackups:
+		h.serveBackups(w, r, instance, rest)
+	case sub == segOperations && len(rest) == 1:
+		h.serveOperation(w, r)
+	case len(rest) != 0:
+		writeUnrecognized(w)
+	default:
+		h.serveInstanceLeaf(w, r, instance, sub)
 	}
-
-	name := strings.TrimPrefix(r.URL.Path, "/v1/")
-
-	op, err := h.db.GetOperation(r.Context(), name)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	gcprest.WriteJSON(w, http.StatusOK, doneOperation(op.Name, h.operationResponse(r, name)))
 }
 
-// operationResponse re-fetches the resource an operation acted on so a poll can
-// replay it. The operation name is ".../operations/{op}"; the segment before
-// "/operations/" is the resource name: a database when it contains
-// "/databases/", otherwise an instance. A resource already deleted yields nil.
-func (h *Handler) operationResponse(r *http.Request, opName string) any {
-	idx := strings.Index(opName, "/"+segOperations+"/")
-	if idx < 0 {
-		return nil
+// serveInstanceLeaf routes the paths that end right after the instance's
+// sub-collection.
+func (h *Handler) serveInstanceLeaf(w http.ResponseWriter, r *http.Request, instance, sub string) {
+	switch sub {
+	case segOperations:
+		h.listOperations(w, r, instance, ownOperations(instance))
+	case segDatabaseOps:
+		h.listOperations(w, r, instance, childOperations(instance, segDatabases))
+	case segBackupOps:
+		h.listOperations(w, r, instance, childOperations(instance, segBackups))
+	case segPartitionOps:
+		h.listPartitionOperations(w, r, instance)
+	case segBackupsCopy:
+		h.copyBackup(w, r, instance)
+	case segDatabasesRestore:
+		h.restoreDatabase(w, r, instance)
+	default:
+		writeUnrecognized(w)
 	}
+}
 
-	resource := opName[:idx]
+// itemOps are the calls one kind of item resource answers.
+type itemOps struct {
+	lookup             func(ctx context.Context, name string) error
+	get, patch, remove func(w http.ResponseWriter, r *http.Request, name string)
+}
 
-	if strings.Contains(resource, "/"+segDatabases+"/") {
-		if db, err := h.db.GetDatabase(r.Context(), resource); err == nil {
-			return toWireDatabase(db)
+// serveItem serves an instance, database or backup, including its IAM verbs.
+func (h *Handler) serveItem(w http.ResponseWriter, r *http.Request, name string, ops itemOps) {
+	if resource, verb := gcpiam.SplitVerb(name); verb != "" {
+		if err := ops.lookup(r.Context(), resource); err != nil {
+			writeErr(w, err)
+			return
 		}
 
-		return nil
+		gcpiam.Serve(w, r, verb, resource, h.iam)
+
+		return
 	}
 
-	if inst, err := h.db.GetInstance(r.Context(), resource); err == nil {
-		return toWireInstance(inst)
+	switch r.Method {
+	case http.MethodGet:
+		ops.get(w, r, name)
+	case http.MethodPatch:
+		ops.patch(w, r, name)
+	case http.MethodDelete:
+		ops.remove(w, r, name)
+	default:
+		writeMethodNotAllowed(w)
 	}
-
-	return nil
 }
 
 // instanceName builds the full instance resource name.
@@ -264,34 +299,33 @@ func instanceName(project, instanceID string) string {
 	return "projects/" + project + "/instances/" + instanceID
 }
 
-// Spanner Any type URLs a done operation's response carries.
-const (
-	instanceTypeURL = "type.googleapis.com/google.spanner.admin.instance.v1.Instance"
-	databaseTypeURL = "type.googleapis.com/google.spanner.admin.database.v1.Database"
-)
-
-// doneOperation builds a completed LRO envelope carrying response as a typed
-// Any, so an SDK or Terraform caller observes a terminal operation at once and
-// a GAPIC op.Wait() can decode it.
-func doneOperation(name string, response any) *sp.Operation {
-	op := &sp.Operation{Name: name, Done: true}
-
-	var typeURL string
-
-	switch response.(type) {
-	case *sp.Instance:
-		typeURL = instanceTypeURL
-	case *sp.Database:
-		typeURL = databaseTypeURL
-	default:
-		return op
+// writeOperation answers a mutating call with its finished operation.
+func writeOperation(w http.ResponseWriter, op *spdriver.Operation, err error) {
+	if err != nil {
+		writeErr(w, err)
+		return
 	}
 
-	if raw, err := gcprest.TypedAny(response, typeURL); err == nil {
-		op.Response = googleapi.RawMessage(raw)
+	gcprest.WriteJSON(w, http.StatusOK, toWireOperation(op))
+}
+
+// writeErr is gcprest.WriteCErr with the 400 real Spanner sends for
+// FAILED_PRECONDITION.
+func writeErr(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
 	}
 
-	return op
+	gcprest.WriteCErr(w, err)
+}
+
+func writeUnrecognized(w http.ResponseWriter) {
+	gcprest.WriteError(w, http.StatusNotFound, "notFound", "unrecognized Spanner path")
+}
+
+func writeDataPlane(w http.ResponseWriter) {
+	gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "the Spanner data plane is not emulated")
 }
 
 func writeMethodNotAllowed(w http.ResponseWriter) {

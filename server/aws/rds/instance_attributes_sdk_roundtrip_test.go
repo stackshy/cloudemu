@@ -221,8 +221,10 @@ func TestSDKRDSModifyPendingModifiedValues(t *testing.T) {
 		t.Fatalf("PendingModifiedValues.AllocatedStorage=%d, want 50", aws.ToInt32(pmv.AllocatedStorage))
 	}
 
-	if aws.ToString(pmv.MasterUserPassword) != "****" {
-		t.Fatalf("PendingModifiedValues.MasterUserPassword=%q, want masked ****", aws.ToString(pmv.MasterUserPassword))
+	// MasterUserPassword applies ASAP regardless of ApplyImmediately and does
+	// not wait in PendingModifiedValues.
+	if pmv.MasterUserPassword != nil {
+		t.Fatalf("PendingModifiedValues.MasterUserPassword=%q, want nil (applied ASAP)", aws.ToString(pmv.MasterUserPassword))
 	}
 }
 

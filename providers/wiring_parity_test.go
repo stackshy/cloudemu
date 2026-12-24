@@ -110,6 +110,13 @@ var awsExemptions = []exemption{
 			"that does not follow redirects, so targets reach their endpoints without any " +
 			"aws.go wiring. SetHTTPClient only swaps in a fake or instrumented client.",
 	},
+	{
+		field:  "SNS",
+		method: "SetHTTPClient",
+		reason: "sns.New defaults http(s) subscription delivery to a real net/http client with a " +
+			"timeout that does not follow redirects, so subscribers are reached without any " +
+			"aws.go wiring. SetHTTPClient only swaps in a fake or instrumented client.",
+	},
 }
 
 // azureExemptions lists Azure's one deliberate non-wiring.
