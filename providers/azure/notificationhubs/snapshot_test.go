@@ -67,3 +67,62 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	assert.True(t, bytes.Equal(data, data2))
 }
+
+// TestRestoreReplacesState confirms that state the snapshot does not have is
+// cleared.
+func TestRestoreReplacesState(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	createTestTopic(t, m, "ns1")
+	createTestTopic(t, m, "ns1/hub1")
+	require.NoError(t, m.SetPnsCredentials(ctx, "ns1/hub1", `{"gcmCredential":{}}`))
+	_, err := m.CreateRegistration(ctx, "ns1/hub1", driver.AzureRegistration{Platform: "gcm"})
+	require.NoError(t, err)
+
+	require.NoError(t, m.Restore(ctx, []byte(`{}`)))
+
+	assert.Zero(t, m.topics.Len())
+	assert.Zero(t, m.sasRules.Len())
+	assert.Zero(t, m.registrations.Len())
+	assert.Zero(t, m.pnsCreds.Len())
+}
+
+// TestRestoreOlderSnapshot loads a snapshot taken when keys kept the caller's
+// casing and default rules were not stored.
+func TestRestoreOlderSnapshot(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	old := `{"topics":{"MyNs":{"info":{"Name":"MyNs"}},"MyNs/Hub1":{"info":{"Name":"MyNs/Hub1"}}},` +
+		`"nsMeta":{"MyNs":{"SKU":"Standard"}},` +
+		`"sasRules":{"MyNs\u0000Sender":{"Rights":["Send"],"PrimaryKey":"p1","SecondaryKey":"s1"}},` +
+		`"pnsCreds":{"MyNs/Hub1":"{}"}}`
+	require.NoError(t, m.Restore(ctx, []byte(old)))
+
+	info, err := m.GetTopic(ctx, "myns/hub1")
+	require.NoError(t, err)
+	assert.Equal(t, "MyNs/Hub1", info.Name)
+
+	meta, err := m.GetNamespaceMeta(ctx, "MyNs")
+	require.NoError(t, err)
+	assert.Equal(t, "Standard", meta.SKU)
+
+	rule, err := m.GetSASRule(ctx, "MyNs", "Sender")
+	require.NoError(t, err)
+	assert.Equal(t, "p1", rule.PrimaryKey)
+
+	_, err = m.GetSASRule(ctx, "MyNs", "RootManageSharedAccessKey")
+	require.NoError(t, err)
+
+	// A default rule deleted after the upgrade stays deleted.
+	require.NoError(t, m.DeleteSASRule(ctx, "MyNs", "RootManageSharedAccessKey"))
+
+	data, err := m.Snapshot(ctx, false)
+	require.NoError(t, err)
+
+	again := newTestMock()
+	require.NoError(t, again.Restore(ctx, data))
+	_, err = again.GetSASRule(ctx, "MyNs", "RootManageSharedAccessKey")
+	require.Error(t, err)
+}

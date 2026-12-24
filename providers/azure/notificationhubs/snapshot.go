@@ -3,7 +3,11 @@ package notificationhubs
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -25,6 +29,9 @@ type nhSnapshot struct {
 	SASRules      json.RawMessage           `json:"sasRules,omitempty"`
 	Registrations json.RawMessage           `json:"registrations,omitempty"`
 	PNSCreds      json.RawMessage           `json:"pnsCreds,omitempty"`
+	// DefaultRules says the SAS rules include the default ones. A snapshot
+	// without it was taken when they were only added on first use.
+	DefaultRules bool `json:"defaultRules,omitempty"`
 }
 
 // topicSnapshot mirrors topicData, promoting its nested subscription store and
@@ -38,7 +45,10 @@ type topicSnapshot struct {
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
 // Notification Hubs holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	snap := nhSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len())}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	snap := nhSnapshot{Topics: make(map[string]*topicSnapshot, m.topics.Len()), DefaultRules: true}
 
 	for name, td := range m.topics.All() {
 		ts, err := snapshotTopic(td)
@@ -102,45 +112,80 @@ func snapshotTopic(td *topicData) (*topicSnapshot, error) {
 	return ts, nil
 }
 
-// Restore rebuilds every topic under its original name (subscriptions under
-// their original ids) and every Azure store under its original keys.
+// Restore replaces the mock's state with the snapshot. State the snapshot does
+// not have is cleared.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap nhSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("notificationhubs: parse snapshot: %w", err)
 	}
 
-	for name, ts := range snap.Topics {
-		td, err := restoreTopic(ts)
+	topics := make(map[string]*topicData, len(snap.Topics))
+
+	// Sorted, so an older snapshot with two names that differ only in case
+	// always resolves to the same one.
+	for _, name := range slices.Sorted(maps.Keys(snap.Topics)) {
+		td, err := restoreTopic(snap.Topics[name])
 		if err != nil {
 			return err
 		}
 
-		m.topics.Set(name, td)
+		topics[topicKey(name)] = td
 	}
 
-	return m.restoreAzureStores(&snap)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	m.topics.Clear()
+
+	for key, td := range topics {
+		m.topics.Set(key, td)
+	}
+
+	if err := m.restoreAzureStores(&snap); err != nil {
+		return err
+	}
+
+	if !snap.DefaultRules {
+		for _, td := range topics {
+			m.seedDefaultRules(td.info.Name)
+		}
+	}
+
+	return nil
 }
 
 func (m *Mock) restoreAzureStores(snap *nhSnapshot) error {
-	loads := []struct {
-		src json.RawMessage
-		fn  func([]byte) error
-	}{
-		{snap.NSMeta, m.nsMeta.LoadSnapshot},
-		{snap.SASRules, m.sasRules.LoadSnapshot},
-		{snap.Registrations, m.registrations.LoadSnapshot},
-		{snap.PNSCreds, m.pnsCreds.LoadSnapshot},
-	}
+	return errors.Join(
+		loadStore(m.nsMeta, snap.NSMeta),
+		loadStore(m.sasRules, snap.SASRules),
+		loadStore(m.registrations, snap.Registrations),
+		loadStore(m.pnsCreds, snap.PNSCreds),
+	)
+}
 
-	for _, l := range loads {
-		if len(l.src) == 0 {
-			continue
-		}
+// loadStore replaces a store's content. Older snapshots kept the resource part
+// of a key in the caller's casing, so it is normalized here.
+func loadStore[V any](s *memstore.Store[V], data json.RawMessage) error {
+	var entries map[string]V
 
-		if err := l.fn(l.src); err != nil {
+	if len(data) > 0 {
+		if err := json.Unmarshal(data, &entries); err != nil {
 			return fmt.Errorf("notificationhubs: restore store: %w", err)
 		}
+	}
+
+	s.Clear()
+
+	for _, k := range slices.Sorted(maps.Keys(entries)) {
+		resource, rest, composite := strings.Cut(k, sasCompositeSep)
+
+		key := topicKey(resource)
+		if composite {
+			key += sasCompositeSep + rest
+		}
+
+		s.Set(key, entries[k])
 	}
 
 	return nil
