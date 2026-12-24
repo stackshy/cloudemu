@@ -61,6 +61,10 @@ const (
 	keysSeg            = "keys"
 
 	undeleteVerb = "undelete"
+
+	// domainSep splits the domain from the ID of a domain-scoped project
+	// ("example.com:my-project").
+	domainSep = ":"
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
@@ -149,9 +153,9 @@ func parseRoute(urlPath string) (route, bool) {
 
 	// GCP one-off methods are POSTs to "…/{resource}:method". Split the trailing
 	// ":method" off the final segment before path splitting (SA emails and role
-	// ids contain no ':').
+	// ids contain no ':', but a domain-scoped project does).
 	var verb string
-	if i := strings.LastIndex(tail, ":"); i >= 0 {
+	if i := strings.LastIndex(tail, ":"); i > strings.LastIndex(tail, "/") {
 		verb = tail[i+1:]
 		tail = tail[:i]
 	}

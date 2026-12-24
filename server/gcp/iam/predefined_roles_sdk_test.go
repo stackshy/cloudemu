@@ -244,7 +244,7 @@ func TestRoleListShowDeletedAndView(t *testing.T) {
 
 func TestOrganizationRoleParityWithProjectRoles(t *testing.T) {
 	svc := newSDKService(t)
-	parent := "organizations/o-1"
+	parent := "organizations/101"
 
 	if _, err := svc.Organizations.Roles.Create(parent, &iamv1.CreateRoleRequest{
 		RoleId: "orgRole",

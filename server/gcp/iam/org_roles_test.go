@@ -3,9 +3,12 @@ package iam_test
 import (
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/server/gcp/iam"
 	iamv1 "google.golang.org/api/iam/v1"
 )
 
@@ -111,4 +114,64 @@ func TestCustomRoleQuotaError(t *testing.T) {
 			t.Errorf("%s: error does not name the limit: %v", scope, err)
 		}
 	}
+}
+
+// TestCreateRejectsInvalidParent pins GCP-057: roles and service accounts are
+// only created under a complete project or organization ID.
+func TestCreateRejectsInvalidParent(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+	role := `{"roleId":"Reader","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
+	account := `{"accountId":"worker-1"}`
+
+	for _, tc := range []struct {
+		parent string
+		ok     bool
+	}{
+		{"projects/*", false},
+		{"projects/-", false},
+		{"projects/UPPER_bad", false},
+		{"projects/9lives", false},
+		{"projects/ends-", false},
+		{"projects/" + strings.Repeat("a", 31), false},
+		{"projects/nodomain:my-project", false},
+		{"projects/example.com:Bad", false},
+		{"organizations/*", false},
+		{"organizations/-", false},
+		{"organizations/company-name", false},
+		{"projects/demo", true},
+		{"projects/" + strings.Repeat("a", 30), true},
+		{"projects/415104041262", true},
+		{"projects/example.com:my-project", true},
+		{"organizations/845301245771", true},
+	} {
+		bodies := map[string]string{"/roles": role}
+		if strings.HasPrefix(tc.parent, "projects/") {
+			bodies["/serviceAccounts"] = account
+		}
+
+		for collection, body := range bodies {
+			code, out := call(h, http.MethodPost, "/v1/"+tc.parent+collection, body)
+
+			switch {
+			case tc.ok && code != http.StatusOK:
+				t.Errorf("POST %s%s = %d %s, want 200", tc.parent, collection, code, out)
+			case !tc.ok && (code != http.StatusBadRequest || !strings.Contains(out, "INVALID_ARGUMENT") || !strings.Contains(out, tc.parent)):
+				t.Errorf("POST %s%s = %d %s, want 400 naming the parent", tc.parent, collection, code, out)
+			}
+		}
+	}
+
+	// A domain-scoped project gives its accounts a reversed domain.
+	email := "worker-1@my-project.example.com.iam.gserviceaccount.com"
+	if code, out := call(h, http.MethodGet, "/v1/projects/example.com:my-project/serviceAccounts/"+email, ""); code != http.StatusOK {
+		t.Errorf("get account of a domain-scoped project = %d %s", code, out)
+	}
+}
+
+// call sends one request to h and returns the status and body.
+func call(h http.Handler, method, path, body string) (code int, out string) {
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(method, path, strings.NewReader(body)))
+
+	return rec.Code, rec.Body.String()
 }
