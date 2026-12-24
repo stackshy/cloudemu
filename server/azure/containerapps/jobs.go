@@ -103,7 +103,7 @@ func (h *Handler) serveJob(w http.ResponseWriter, r *http.Request, rp *azurearm.
 		h.stopJob(w, r, rp)
 	case sub == actionStart && rp.Depth <= childDepth:
 		h.startJob(w, r, rp)
-	case sub == strings.ToLower(actionListSecrets) && rp.Depth <= childDepth:
+	case strings.EqualFold(sub, actionListSecrets) && rp.Depth <= childDepth:
 		h.listJobSecrets(w, r, rp)
 	case azurearm.GuardLeaf(w, r, rp, "authConfigs", "detectors"):
 	default:

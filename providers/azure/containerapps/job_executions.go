@@ -83,6 +83,7 @@ func (m *Mock) StartJob(_ context.Context, sub, rg, name string, override *JobTe
 	}
 
 	tmpl := cloneJobTemplate(&job.Template)
+
 	if override != nil && len(override.Containers)+len(override.InitContainers) > 0 {
 		o := cloneJobTemplate(override)
 		tmpl.Containers, tmpl.InitContainers = o.Containers, o.InitContainers
@@ -173,9 +174,10 @@ func (m *Mock) StopJob(_ context.Context, sub, rg, name string) ([]JobExecution,
 
 	stopped := []JobExecution{}
 
-	for _, exec := range m.sortedExecutionsLocked(k) {
-		if m.stopExecutionLocked(k, &exec) {
-			stopped = append(stopped, exec.view(job.ARMID(), m.clock.Now()))
+	records := m.sortedExecutionsLocked(k)
+	for i := range records {
+		if m.stopExecutionLocked(k, &records[i]) {
+			stopped = append(stopped, records[i].view(job.ARMID(), m.clock.Now()))
 		}
 	}
 
@@ -267,13 +269,16 @@ func (m *Mock) trimExecutionsLocked(jobKey string) {
 	now := m.clock.Now()
 	finished := 0
 
-	for _, exec := range m.sortedExecutionsLocked(jobKey) {
-		if exec.running(now) {
+	records := m.sortedExecutionsLocked(jobKey)
+	for i := range records {
+		if records[i].running(now) {
 			continue
 		}
 
-		if finished++; finished > executionHistory {
-			m.executions.Delete(childKey(jobKey, exec.Name))
+		finished++
+
+		if finished > executionHistory {
+			m.executions.Delete(childKey(jobKey, records[i].Name))
 		}
 	}
 }

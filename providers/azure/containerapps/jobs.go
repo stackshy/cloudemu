@@ -11,13 +11,15 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
+// Trigger types of a job. Any job can also be started by hand.
 const (
-	typeJobs = "jobs"
-
-	// The three ways a job starts. Any job can also be started by hand.
 	TriggerManual   = "Manual"
 	TriggerSchedule = "Schedule"
 	TriggerEvent    = "Event"
+)
+
+const (
+	typeJobs = "jobs"
 
 	// Documented defaults of the trigger settings.
 	defaultJobReplicas     = 1

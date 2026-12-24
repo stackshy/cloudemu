@@ -14,17 +14,21 @@ func applyPatch(current any, patch map[string]any, out any) error {
 	}
 
 	var doc map[string]any
-	if err = json.Unmarshal(raw, &doc); err != nil {
+
+	err = json.Unmarshal(raw, &doc)
+	if err != nil {
 		return err
 	}
 
 	mergePatch(doc, patch)
 
-	if raw, err = json.Marshal(doc); err != nil {
+	raw, err = json.Marshal(doc)
+	if err != nil {
 		return err
 	}
 
-	if err = json.Unmarshal(raw, out); err != nil {
+	err = json.Unmarshal(raw, out)
+	if err != nil {
 		return cerrors.New(cerrors.InvalidArgument, err.Error())
 	}
 
