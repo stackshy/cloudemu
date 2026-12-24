@@ -92,20 +92,23 @@ func (m *Mock) deleteTags(arn string) {
 
 // resourceExists reports whether arn names a live server, user, or workflow.
 func (m *Mock) resourceExists(arn string) bool {
-	for _, s := range m.servers.All() {
-		if s.Arn == arn {
+	servers := m.servers.All()
+	for id := range servers {
+		if servers[id].Arn == arn {
 			return true
 		}
 	}
 
-	for _, u := range m.users.All() {
-		if u.Arn == arn {
+	users := m.users.All()
+	for key := range users {
+		if users[key].Arn == arn {
 			return true
 		}
 	}
 
-	for _, w := range m.workflows.All() {
-		if w.Arn == arn {
+	workflows := m.workflows.All()
+	for id := range workflows {
+		if workflows[id].Arn == arn {
 			return true
 		}
 	}

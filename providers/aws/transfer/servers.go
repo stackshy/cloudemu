@@ -20,7 +20,7 @@ func (m *Mock) CreateServer(_ context.Context, in driver.Server) (string, error)
 
 	applyServerDefaults(&in)
 
-	if err := validateProtocolEndpoint(in.Protocols, in.EndpointType); err != nil {
+	if err := validateProtocolRules(&in); err != nil {
 		return "", err
 	}
 
@@ -102,28 +102,50 @@ func validIdentityProviderType(t string) bool {
 	}
 }
 
-// validateProtocolEndpoint enforces the cross-field rules: AS2 cannot be
-// combined with SFTP, and FTP/FTPS require a VPC-hosted endpoint.
-func validateProtocolEndpoint(protocols []string, endpointType string) error {
-	var hasAS2, hasSFTP, hasFTP bool
+// validateProtocolRules enforces AWS Transfer cross-field rules on the
+// effective server state (defaults applied on create, delta merged on update).
+func validateProtocolRules(s *driver.Server) error {
+	var hasAS2, hasSFTP, hasFTP, hasFTPS bool
 
-	for _, p := range protocols {
+	for _, p := range s.Protocols {
 		switch p {
 		case driver.ProtocolAS2:
 			hasAS2 = true
 		case driver.ProtocolSFTP:
 			hasSFTP = true
-		case driver.ProtocolFTP, driver.ProtocolFTPS:
+		case driver.ProtocolFTP:
 			hasFTP = true
+		case driver.ProtocolFTPS:
+			hasFTPS = true
 		}
 	}
 
-	if hasAS2 && hasSFTP {
-		return invalidRequest("AS2 cannot be combined with SFTP")
+	if hasAS2 {
+		if hasSFTP {
+			return invalidRequest("AS2 cannot be combined with SFTP")
+		}
+
+		if s.EndpointType != driver.EndpointTypeVPC {
+			return invalidRequest("AS2 requires EndpointType VPC")
+		}
+
+		if s.Domain != driver.DomainS3 {
+			return invalidRequest("AS2 requires Domain S3")
+		}
 	}
 
-	if hasFTP && endpointType == driver.EndpointTypePublic {
-		return invalidRequest("FTP and FTPS require a VPC or VPC_ENDPOINT endpoint type")
+	if hasFTP || hasFTPS {
+		if s.EndpointType != driver.EndpointTypeVPC {
+			return invalidRequest("FTP and FTPS require EndpointType VPC")
+		}
+
+		if s.IdentityProviderType == driver.IdentityProviderServiceManaged {
+			return invalidRequest("FTP and FTPS require AWS_DIRECTORY_SERVICE, AWS_LAMBDA, or API_GATEWAY IdentityProviderType")
+		}
+	}
+
+	if hasFTPS && s.Certificate == "" {
+		return invalidRequest("FTPS requires a Certificate")
 	}
 
 	return nil
@@ -188,16 +210,14 @@ func (m *Mock) UpdateServer(_ context.Context, serverID string, upd driver.Serve
 		return err
 	}
 
-	if upd.EndpointType != nil {
-		if err := validateServerInput(&driver.Server{EndpointType: *upd.EndpointType}); err != nil {
-			return err
-		}
+	if upd.EndpointType != nil && !validEndpointType(*upd.EndpointType) {
+		return invalidRequest("invalid EndpointType %q", *upd.EndpointType)
 	}
 
 	merged := copyServer(s)
 	applyServerUpdate(&merged, upd)
 
-	if err := validateProtocolEndpoint(merged.Protocols, merged.EndpointType); err != nil {
+	if err := validateProtocolRules(&merged); err != nil {
 		return err
 	}
 
