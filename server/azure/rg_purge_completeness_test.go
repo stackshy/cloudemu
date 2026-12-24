@@ -302,7 +302,7 @@ func TestRGScopedTypesRouteToPurger(t *testing.T) {
 		"Microsoft.Insights/actionGroups", "Microsoft.EventGrid/topics",
 		"Microsoft.NotificationHubs/namespaces", "Microsoft.Databricks/workspaces",
 		"Microsoft.Kusto/clusters", "Microsoft.CognitiveServices/accounts",
-		"Microsoft.App/containerApps", "Microsoft.Synapse/workspaces", "Microsoft.Insights/components",
+		"Microsoft.App/containerApps", "Microsoft.App/jobs", "Microsoft.Synapse/workspaces", "Microsoft.Insights/components",
 		"Microsoft.DataFactory/factories", "Microsoft.ApiManagement/service", "Microsoft.Logic/workflows",
 	}
 
