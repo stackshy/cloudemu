@@ -9,54 +9,61 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/awsevents"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
-// Cluster lifecycle states (a subset of the EMR ClusterState enum). RunJobFlow
-// creates a driver.Cluster that is immediately WAITING (up, healthy and ready to run
-// steps); TerminateJobFlows moves it to TERMINATED. The emulator runs steps
-// instantly, so a live driver.Cluster is always WAITING (idle) rather than lingering
-// in RUNNING.
+// Cluster lifecycle states (the EMR ClusterState enum without
+// TERMINATED_WITH_ERRORS, which the emulator never reaches because nothing
+// fails). See lifecycle.go for how a cluster moves between them.
 const (
-	stateWaiting     = "WAITING"
-	stateTerminating = "TERMINATING"
-	stateTerminated  = "TERMINATED"
+	stateStarting      = "STARTING"
+	stateBootstrapping = "BOOTSTRAPPING"
+	stateRunning       = "RUNNING"
+	stateWaiting       = "WAITING"
+	stateTerminating   = "TERMINATING"
+	stateTerminated    = "TERMINATED"
 )
 
-// Step states. Submitted steps execute instantly and land in COMPLETED;
-// CancelSteps moves a still-PENDING/RUNNING driver.Step to the canceled state.
+// Step states.
 const (
-	stepPending   = "PENDING"
-	stepRunning   = "RUNNING"
-	stepCompleted = "COMPLETED"
-	stepCancelled = "CANCELLED" //nolint:misspell // EMR StepState wire value is spelled CANCELLED
+	stepPending       = "PENDING"
+	stepRunning       = "RUNNING"
+	stepCompleted     = "COMPLETED"
+	stepCancelPending = "CANCEL_PENDING"
+	stepCancelled     = "CANCELLED" //nolint:misspell // EMR StepState wire value is spelled CANCELLED
 )
 
-// Instance-group / driver.Instance states. Groups and instances come up RUNNING (the
-// driver.Cluster is up) and stay there until the driver.Cluster is terminated.
+// Instance-group, instance-fleet and instance states. Nodes follow their
+// cluster: they provision and bootstrap with it, run while it is up and end
+// with it.
 const (
-	igStateRunning       = "RUNNING"
-	instanceStateRunning = "RUNNING"
-	marketOnDemand       = "ON_DEMAND"
-)
-
-// cancelSubmitted / cancelFailed are the CancelStepsInfo request-status values.
-const (
-	cancelSubmitted = "SUBMITTED"
-	cancelFailed    = "FAILED"
+	nodeProvisioning  = "PROVISIONING"
+	nodeBootstrapping = "BOOTSTRAPPING"
+	nodeRunning       = "RUNNING"
+	nodeTerminating   = "TERMINATING"
+	nodeTerminated    = "TERMINATED"
 )
 
 const (
-	// idHexWidth is the width of the uppercase-hex suffix in a generated
-	// driver.Cluster/driver.Step id (j-XXXXXXXXXXXXX), matching EMR's 13-character shape.
-	idHexWidth = 13
-	// reasonUserRequest is the StateChangeReason code EMR reports when a driver.Cluster
-	// is terminated by TerminateJobFlows.
-	reasonUserRequest = "USER_REQUEST"
+	marketOnDemand = "ON_DEMAND"
+	marketSpot     = "SPOT"
+
+	roleMaster = "MASTER"
+	roleCore   = "CORE"
+	roleTask   = "TASK"
+
+	collectionGroup = "INSTANCE_GROUP"
+	collectionFleet = "INSTANCE_FLEET"
 )
+
+// idHexWidth is the width of the uppercase-hex suffix in a generated
+// cluster/step id (j-XXXXXXXXXXXXX), matching EMR's 13-character shape.
+const idHexWidth = 13
 
 // Mock is the in-memory EMR backend. The mutex protects compound operations
 // across clusters and instance-group indexes.
@@ -74,6 +81,17 @@ type Mock struct {
 	sampleMu   sync.Mutex
 	monitoring mondriver.Monitoring
 	lastSample map[string]time.Time
+
+	events awsevents.Emitter
+	outbox []clusterEvent // events of the current operation, published after mu is released
+
+	phaseDuration time.Duration
+	stepDuration  time.Duration
+
+	blockPublicAccess *driver.BlockPublicAccess
+	studios           []*driver.Studio
+	sessionMappings   []*driver.StudioSessionMapping
+	notebooks         []*driver.NotebookExecution
 }
 
 // New returns an empty EMR backend. A nil clock falls back to the real clock.
@@ -83,7 +101,7 @@ func New(opts *config.Options) *Mock {
 		clock = config.RealClock{}
 	}
 
-	return &Mock{
+	s := &Mock{
 		clock:      clock,
 		accountID:  accountID,
 		region:     region,
@@ -91,7 +109,13 @@ func New(opts *config.Options) *Mock {
 		groups:     memstore.New[*driver.InstanceGroup](),
 		secConfig:  memstore.New[*driver.SecurityConfig](),
 		lastSample: map[string]time.Time{},
+
+		phaseDuration: opts.SettleDuration(settle.DefaultEMRPhase),
+		stepDuration:  opts.SettleDuration(settle.DefaultEMRStepRun),
 	}
+	s.blockPublicAccess = s.defaultBlockPublicAccess()
+
+	return s
 }
 
 // newID returns the next monotonic id with the given prefix (j- for clusters,
@@ -107,54 +131,27 @@ func isTerminal(state string) bool {
 	return state == stateTerminating || state == stateTerminated
 }
 
-// RunJobFlow creates a driver.Cluster in WAITING and returns it. Steps carried in the
-// request execute instantly. Bad input is rejected before an id is used.
+// RunJobFlow creates a cluster and returns it. By default the cluster is ready
+// and its steps have run by the time the call returns, though a transient one
+// is still RUNNING (see lifecycle.go); with asynchronous settling it starts in
+// STARTING. Bad input is rejected before an id is used.
 func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 	if in == nil {
-		return nil, validationErrorf("1 validation error detected: Value null at 'name' failed to satisfy constraint: " +
-			"Member must not be null")
+		return nil, nullMember(memberName)
 	}
 
 	if err := validateRunJobFlow(in); err != nil {
 		return nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	now, done := s.begin()
+	defer done()
 
-	now := s.clock.Now().UTC()
-	id := s.newID("j-")
-
-	c := &driver.Cluster{
-		ID:                       id,
-		Name:                     deref(in.Name),
-		ARN:                      idgen.AWSARN("elasticmapreduce", s.region, s.accountID, "cluster/"+id),
-		ReleaseLabel:             deref(in.ReleaseLabel),
-		LogURI:                   deref(in.LogURI),
-		ServiceRole:              deref(in.ServiceRole),
-		JobFlowRole:              deref(in.JobFlowRole),
-		SecurityConfiguration:    deref(in.SecurityConfiguration),
-		State:                    stateWaiting,
-		StateChangeMessage:       "Cluster ready to run steps.",
-		Creation:                 now,
-		Ready:                    now,
-		VisibleToAll:             derefBool(in.VisibleToAllUsers, true),
-		UnhealthyNodeReplacement: derefBool(in.UnhealthyNodeReplacement, false),
-		StepConcurrency:          1,
-	}
-
-	if in.StepConcurrencyLevel != nil {
-		c.StepConcurrency = *in.StepConcurrencyLevel
-	}
-
-	if p := in.AutoTerminationPolicy; p != nil && p.IdleTimeout != nil {
-		t := *p.IdleTimeout
-		c.IdleTimeout = &t
-	}
+	c := s.newCluster(in, now)
 
 	applyInstances(c, in.Instances)
 	c.AutoTerminate = !c.KeepAlive
-	s.buildInstanceGroups(c, in.Instances, now)
+	s.buildNodes(c, in.Instances, now)
 	c.MasterPublicDNS = masterPublicDNS(c)
 	recordBootstrap(c, in.BootstrapActions)
 
@@ -167,14 +164,53 @@ func (s *Mock) RunJobFlow(in *driver.RunJobFlowInput) (*driver.Cluster, error) {
 		c.Tags = append(c.Tags, driver.Tag{Key: deref(t.Key), Value: deref(t.Value)})
 	}
 
+	s.enqueueClusterEvent(c, now)
+
 	for _, sc := range in.Steps {
-		c.Steps = append(c.Steps, s.newStep(sc, now))
+		sc.ExecutionRoleArn = deref(in.StepExecutionRoleArn)
+		c.Steps = append(c.Steps, s.newStep(c, &sc, now))
 	}
 
-	s.clusters.Set(id, c)
-	s.order = append(s.order, id)
+	s.advance(c, now)
+	s.saveCluster(c)
+	s.order = append(s.order, c.ID)
 
-	return copyCluster(c), nil
+	return viewCluster(c, now), nil
+}
+
+// newCluster builds the STARTING cluster record of a RunJobFlow request.
+func (s *Mock) newCluster(in *driver.RunJobFlowInput, now time.Time) *driver.Cluster {
+	id := s.newID("j-")
+	due := now.Add(s.phaseDuration)
+
+	c := &driver.Cluster{
+		ID:                       id,
+		Name:                     deref(in.Name),
+		ARN:                      idgen.AWSARN("elasticmapreduce", s.region, s.accountID, "cluster/"+id),
+		ReleaseLabel:             deref(in.ReleaseLabel),
+		LogURI:                   deref(in.LogURI),
+		ServiceRole:              deref(in.ServiceRole),
+		JobFlowRole:              deref(in.JobFlowRole),
+		SecurityConfiguration:    deref(in.SecurityConfiguration),
+		State:                    stateStarting,
+		Creation:                 now,
+		VisibleToAll:             derefBool(in.VisibleToAllUsers, true),
+		UnhealthyNodeReplacement: derefBool(in.UnhealthyNodeReplacement, false),
+		StepConcurrency:          1,
+		IdleTimeout:              idleTimeout(in.AutoTerminationPolicy),
+		ClusterOptions:           clusterOptions(in),
+		InstanceCollectionType:   collectionGroup,
+		ManagedScaling:           clonePtr(in.ManagedScalingPolicy),
+		PhaseDuration:            s.phaseDuration,
+		StepDuration:             s.stepDuration,
+		DueAt:                    &due,
+	}
+
+	if in.StepConcurrencyLevel != nil {
+		c.StepConcurrency = *in.StepConcurrencyLevel
+	}
+
+	return c
 }
 
 // applyInstances copies the EC2/driver.Instance shape of a RunJobFlow request onto c.
@@ -189,154 +225,33 @@ func applyInstances(c *driver.Cluster, in *driver.JobFlowInstancesConfig) {
 	c.InstanceCount = derefInt32(in.InstanceCount)
 	c.KeepAlive = derefBool(in.KeepJobFlowAliveWhenNoSteps, false)
 	c.TerminationProtected = derefBool(in.TerminationProtected, false)
+	c.UnhealthyNodeReplacement = derefBool(in.UnhealthyNodeReplacement, c.UnhealthyNodeReplacement)
+	applyPlacement(c, in)
 }
 
-// newStep builds a driver.Step in the COMPLETED state (instant execution).
-func (s *Mock) newStep(sc driver.StepConfig, now time.Time) *driver.Step {
-	st := &driver.Step{
-		ID:              s.newID("s-"),
-		Name:            deref(sc.Name),
-		ActionOnFailure: sc.ActionOnFailure,
-		State:           stepCompleted,
-		Submitted:       now,
-	}
-
-	if h := sc.HadoopJarStep; h != nil {
-		st.Jar = deref(h.Jar)
-		st.MainClass = deref(h.MainClass)
-		st.Args = slices.Clone(h.Args)
-
-		for _, p := range h.Properties {
-			st.Properties = append(st.Properties, driver.KeyValue{Key: deref(p.Key), Value: deref(p.Value)})
-		}
-	}
-
-	return st
-}
-
-// AddJobFlowSteps appends steps to a live driver.Cluster and returns their ids.
-func (s *Mock) AddJobFlowSteps(clusterID string, steps []driver.StepConfig) ([]string, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	c, ok := s.clusterCopy(clusterID)
-	if !ok {
-		return nil, notFound(clusterID)
-	}
-
-	if isTerminal(c.State) {
-		return nil, cerrors.Newf(cerrors.FailedPrecondition, "Cluster '%s' is terminated.", clusterID)
-	}
-
-	now := s.clock.Now().UTC()
-	ids := make([]string, 0, len(steps))
-
-	for _, sc := range steps {
-		st := s.newStep(sc, now)
-		c.Steps = append(c.Steps, st)
-		ids = append(ids, st.ID)
-	}
-
-	s.saveCluster(c)
-
-	return ids, nil
-}
-
-// CancelSteps requests cancellation of the named steps on a driver.Cluster. A
-// PENDING/RUNNING driver.Step is canceled (request SUBMITTED); a driver.Step already in a
-// terminal state (steps run instantly, so COMPLETED) reports FAILED with a
-// not-cancelable reason, matching real EMR.
-func (s *Mock) CancelSteps(clusterID string, stepIDs []string) ([]driver.CancelStepsInfo, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	c, ok := s.clusterCopy(clusterID)
-	if !ok {
-		return nil, notFound(clusterID)
-	}
-	defer s.saveCluster(c)
-
-	out := make([]driver.CancelStepsInfo, 0, len(stepIDs))
-	for _, id := range stepIDs {
-		out = append(out, cancelStep(c, id))
-	}
-
-	return out, nil
-}
-
-// cancelStep applies a cancellation request to one driver.Step and returns its outcome.
-func cancelStep(c *driver.Cluster, id string) driver.CancelStepsInfo {
-	for _, st := range c.Steps {
-		if st.ID != id {
-			continue
-		}
-
-		if st.State == stepPending || st.State == stepRunning {
-			st.State = stepCancelled
-
-			return driver.CancelStepsInfo{StepID: id, Status: cancelSubmitted}
-		}
-
-		return driver.CancelStepsInfo{
-			StepID: id, Status: cancelFailed,
-			Reason: "Step is in " + st.State + " state and cannot be canceled.",
-		}
-	}
-
-	return driver.CancelStepsInfo{StepID: id, Status: cancelFailed, Reason: "Step does not exist."}
-}
-
-// TerminateJobFlows moves each named live driver.Cluster to TERMINATED. Unknown or
-// already-terminated ids are ignored, matching TerminateJobFlows' idempotency.
-func (s *Mock) TerminateJobFlows(ids []string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	// Real EMR refuses the whole call when any live target is protected, so
-	// nothing is terminated in that case.
-	for _, id := range ids {
-		if c, ok := s.clusters.Get(id); ok && !isTerminal(c.State) && c.TerminationProtected {
-			return validationErrorf("Could not shut down one or more job flows since they are termination protected.")
-		}
-	}
-
-	now := s.clock.Now().UTC()
-
-	for _, id := range ids {
-		c, ok := s.clusterCopy(id)
-		if !ok || isTerminal(c.State) {
-			continue
-		}
-
-		end := now
-		c.State = stateTerminated
-		c.StateChangeCode = reasonUserRequest
-		c.StateChangeMessage = "Terminated by user request"
-		c.End = &end
-		s.saveCluster(c)
-	}
-
-	return nil
-}
-
-// DescribeCluster returns a copy of a driver.Cluster.
+// DescribeCluster returns a copy of a driver.Cluster. Reporting a transient
+// cluster as RUNNING lets it end once its steps are done. ListClusters does not
+// count, so a dashboard that lists clusters cannot end one that another client is
+// about to wait for.
 func (s *Mock) DescribeCluster(id string) (*driver.Cluster, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	now, done := s.begin()
+	defer done()
 
 	c, ok := s.clusters.Get(id)
 	if !ok {
 		return nil, notFound(id)
 	}
 
-	return copyCluster(c), nil
+	s.observe(c, now)
+
+	return viewCluster(c, now), nil
 }
 
 // ListClusters returns driver.Cluster summaries newest-first, filtered by state and
 // creation window.
 func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	now, done := s.begin()
+	defer done()
 
 	out := make([]*driver.Cluster, 0, len(s.order))
 
@@ -347,53 +262,11 @@ func (s *Mock) ListClusters(f driver.ClusterFilter) []*driver.Cluster {
 		}
 
 		if matchesCluster(f, c) {
-			out = append(out, copyCluster(c))
+			out = append(out, viewCluster(c, now))
 		}
 	}
 
 	return out
-}
-
-// ListSteps returns driver.Step summaries for a driver.Cluster newest-first, filtered by state
-// and id.
-func (s *Mock) ListSteps(clusterID string, f driver.StepFilter) ([]*driver.Step, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	c, ok := s.clusters.Get(clusterID)
-	if !ok {
-		return nil, notFound(clusterID)
-	}
-
-	out := make([]*driver.Step, 0, len(c.Steps))
-
-	for i := len(c.Steps) - 1; i >= 0; i-- {
-		st := c.Steps[i]
-		if matchesStep(f, st) {
-			out = append(out, copyStep(st))
-		}
-	}
-
-	return out, nil
-}
-
-// DescribeStep returns a copy of a single driver.Step on a driver.Cluster.
-func (s *Mock) DescribeStep(clusterID, stepID string) (*driver.Step, error) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	c, ok := s.clusters.Get(clusterID)
-	if !ok {
-		return nil, notFound(clusterID)
-	}
-
-	for _, st := range c.Steps {
-		if st.ID == stepID {
-			return copyStep(st), nil
-		}
-	}
-
-	return nil, cerrors.Newf(cerrors.InvalidArgument, "Step id '%s' is not valid.", stepID)
 }
 
 // notFound builds the InvalidRequestException EMR returns for an unknown driver.Cluster.
@@ -402,8 +275,8 @@ func notFound(clusterID string) error {
 }
 
 func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	now, done := s.begin()
+	defer done()
 
 	for _, id := range ids {
 		if _, ok := s.clusters.Get(id); !ok {
@@ -414,6 +287,7 @@ func (s *Mock) setClusterFlag(ids []string, apply func(*driver.Cluster)) error {
 	for _, id := range ids {
 		if c, _ := s.clusterCopy(id); !isTerminal(c.State) {
 			apply(c)
+			s.schedule(c, now) // KeepAlive decides where a RUNNING cluster goes next
 			s.saveCluster(c)
 		}
 	}

@@ -20,12 +20,13 @@ import (
 //   - IsIdle (1 when no step is RUNNING, 0 otherwise)
 //   - AppsPending, AppsRunning, AppsCompleted
 //   - ContainerAllocated (running steps) and ContainerPending (pending steps)
-//   - CoreNodesRunning, CoreNodesPending (only when a CORE group exists)
-//   - TotalNodesRunning, TotalNodesRequested (only when an auto-termination policy is enabled)
+//   - CoreNodesRunning, CoreNodesPending (only when a CORE group or fleet exists)
+//   - TotalNodesRunning, TotalNodesRequested (only when an auto-termination or
+//     managed scaling policy is enabled)
 //
 // Hadoop-1-only metrics (JobsRunning, TaskNodesRunning, TaskNodesPending) are
 // omitted because cloudemu models release-label (YARN / Hadoop 2.x+) clusters
-// rather than legacy AMI 2.x clusters, and managed scaling is not modeled.
+// rather than legacy AMI 2.x clusters.
 // HDFS storage/I/O metrics (HDFSUtilization, HDFSBytesRead, MissingBlocks),
 // YARN memory host telemetry (MemoryTotalMB, ...), and S3 throughput metrics are
 // omitted because cloudemu models the EMR control plane rather than running
@@ -37,21 +38,19 @@ const (
 
 	// metricInterval is EMR's documented 5-minute CloudWatch emission period.
 	metricInterval = 5 * time.Minute
-
-	groupTypeCore = "CORE"
 )
 
 type clusterMetricSummary struct {
-	id                 string
-	appsPending        int
-	appsRunning        int
-	appsCompleted      int
-	hasAutoTermination bool
-	totalRunning       int
-	totalReq           int
-	hasCore            bool
-	coreRunning        int
-	corePending        int
+	id            string
+	appsPending   int
+	appsRunning   int
+	appsCompleted int
+	reportsTotals bool
+	totalRunning  int
+	totalReq      int
+	hasCore       bool
+	coreRunning   int
+	corePending   int
 }
 
 // SetMonitoring wires the CloudWatch backend that receives AWS/ElasticMapReduce
@@ -62,10 +61,25 @@ func (s *Mock) SetMonitoring(mon mondriver.Monitoring) {
 	s.sampleMu.Unlock()
 }
 
-// Tick publishes AWS/ElasticMapReduce metrics for every live cluster whose last
+// Tick applies the cluster, step and notebook transitions that have come due,
+// then publishes AWS/ElasticMapReduce metrics for every live cluster whose last
 // sample is at least 5 minutes old (or has not yet been sampled). It satisfies
 // config.Tickable for the serve scheduler; library mode drives it directly.
 func (s *Mock) Tick(now time.Time) bool {
+	if now.IsZero() {
+		now = s.clock.Now()
+	}
+
+	now = now.UTC()
+
+	s.mu.Lock()
+	changed := s.advanceAll(now)
+	s.finish()
+
+	return s.publishMetrics(now) || changed
+}
+
+func (s *Mock) publishMetrics(now time.Time) bool {
 	s.sampleMu.Lock()
 	mon := s.monitoring
 	s.sampleMu.Unlock()
@@ -73,12 +87,6 @@ func (s *Mock) Tick(now time.Time) bool {
 	if mon == nil {
 		return false
 	}
-
-	if now.IsZero() {
-		now = s.clock.Now()
-	}
-
-	now = now.UTC()
 
 	live, summaries := s.collectLiveSummaries()
 	data := s.sampleDueMetrics(live, summaries, now)
@@ -142,8 +150,8 @@ func (s *Mock) sampleDueMetrics(
 
 func summarizeClusterMetrics(c *driver.Cluster) clusterMetricSummary {
 	sum := clusterMetricSummary{
-		id:                 c.ID,
-		hasAutoTermination: c.IdleTimeout != nil,
+		id:            c.ID,
+		reportsTotals: c.IdleTimeout != nil || c.ManagedScaling != nil,
 	}
 
 	for _, st := range c.Steps {
@@ -158,20 +166,25 @@ func summarizeClusterMetrics(c *driver.Cluster) clusterMetricSummary {
 	}
 
 	for _, g := range c.InstanceGroups {
-		running := int(g.Running)
-		requested := int(g.Requested)
-		pending := max(0, requested-running)
-		sum.totalRunning += running
-		sum.totalReq += requested
+		sum.addNodes(g.GroupType, int(g.Running), int(g.Requested))
+	}
 
-		if g.GroupType == groupTypeCore {
-			sum.hasCore = true
-			sum.coreRunning += running
-			sum.corePending += pending
-		}
+	for _, f := range c.InstanceFleets {
+		sum.addNodes(f.FleetType, int(runningNodes(f.Instances)), len(f.Instances))
 	}
 
 	return sum
+}
+
+func (sum *clusterMetricSummary) addNodes(role string, running, requested int) {
+	sum.totalRunning += running
+	sum.totalReq += requested
+
+	if role == roleCore {
+		sum.hasCore = true
+		sum.coreRunning += running
+		sum.corePending += max(0, requested-running)
+	}
 }
 
 func clusterMetricData(sum *clusterMetricSummary, now time.Time) []mondriver.MetricDatum {
@@ -201,7 +214,7 @@ func clusterMetricData(sum *clusterMetricSummary, now time.Time) []mondriver.Met
 		datum("ContainerPending", float64(sum.appsPending)),
 	}
 
-	if sum.hasAutoTermination {
+	if sum.reportsTotals {
 		data = append(data,
 			datum("TotalNodesRunning", float64(sum.totalRunning)),
 			datum("TotalNodesRequested", float64(sum.totalReq)),

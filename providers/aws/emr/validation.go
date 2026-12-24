@@ -3,6 +3,8 @@ package emr
 import (
 	"fmt"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
@@ -27,17 +29,34 @@ func validationErrorf(format string, args ...any) error {
 	return &driver.ValidationError{Message: fmt.Sprintf(format, args...)}
 }
 
+// memberName is the Name member as EMR validation errors spell it.
+const memberName = "name"
+
+// nullMember is the error for a missing required request member.
+func nullMember(member string) error {
+	return validationErrorf(
+		"1 validation error detected: Value null at '%s' failed to satisfy constraint: Member must not be null", member)
+}
+
+// validateEnum rejects a non-empty value outside allowed.
+func validateEnum(member, value string, allowed ...string) error {
+	if value == "" || slices.Contains(allowed, value) {
+		return nil
+	}
+
+	return validationErrorf("1 validation error detected: Value '%s' at '%s' failed to satisfy constraint: "+
+		"Member must satisfy enum value set: [%s]", value, member, strings.Join(allowed, ", "))
+}
+
 // validateRunJobFlow checks the fields RunJobFlow needs before a driver.Cluster is
 // created. Name and Instances are required. Name may be empty.
 func validateRunJobFlow(in *driver.RunJobFlowInput) error {
 	if in.Name == nil {
-		return validationErrorf("1 validation error detected: Value null at 'name' failed to satisfy constraint: " +
-			"Member must not be null")
+		return nullMember(memberName)
 	}
 
 	if in.Instances == nil {
-		return validationErrorf("1 validation error detected: Value null at 'instances' failed to satisfy constraint: " +
-			"Member must not be null")
+		return nullMember("instances")
 	}
 
 	if err := validateRunJobFlowOptions(in); err != nil {
@@ -49,7 +68,27 @@ func validateRunJobFlow(in *driver.RunJobFlowInput) error {
 			maxUniformClusterInstances, *n)
 	}
 
-	return validateGroupCounts(in.Instances.InstanceGroups, 1)
+	return validateNodes(in)
+}
+
+// validateNodes checks the instance groups or instance fleets of a RunJobFlow
+// request. A cluster uses one or the other.
+func validateNodes(in *driver.RunJobFlowInput) error {
+	groups, fleets := in.Instances.InstanceGroups, in.Instances.InstanceFleets
+
+	if len(fleets) > 0 {
+		if len(groups) > 0 || in.Instances.MasterInstanceType != nil || in.Instances.InstanceCount != nil {
+			return validationErrorf("Instance fleets and instance groups are mutually exclusive.")
+		}
+
+		return validateFleets(fleets, deref(in.ReleaseLabel))
+	}
+
+	if err := validateGroupCounts(groups, 1); err != nil {
+		return err
+	}
+
+	return validateGroupPolicies(groups)
 }
 
 // validateRunJobFlowOptions checks the optional RunJobFlow settings.
@@ -58,12 +97,46 @@ func validateRunJobFlowOptions(in *driver.RunJobFlowInput) error {
 		return err
 	}
 
-	if n := in.StepConcurrencyLevel; n != nil && (*n < 1 || *n > maxStepConcurrency) {
-		return validationErrorf("StepConcurrencyLevel must be between 1 and %d, got %d.", maxStepConcurrency, *n)
+	if err := validateEnum("scaleDownBehavior", in.ScaleDownBehavior,
+		"TERMINATE_AT_INSTANCE_HOUR", "TERMINATE_AT_TASK_COMPLETION"); err != nil {
+		return err
 	}
 
+	if err := validateEnum("repoUpgradeOnBoot", in.RepoUpgradeOnBoot, "SECURITY", "NONE"); err != nil {
+		return err
+	}
+
+	if in.ManagedScalingPolicy != nil {
+		collection := collectionGroup
+		if len(in.Instances.InstanceFleets) > 0 {
+			collection = collectionFleet
+		}
+
+		if err := validateManagedScaling(in.ManagedScalingPolicy, deref(in.ReleaseLabel), collection); err != nil {
+			return err
+		}
+	}
+
+	return validateReleaseAndSteps(in)
+}
+
+// validateReleaseAndSteps checks the release label, the step concurrency
+// and the steps, whose rules depend on it.
+func validateReleaseAndSteps(in *driver.RunJobFlowInput) error {
 	if in.ReleaseLabel != nil && !releaseLabelPattern.MatchString(*in.ReleaseLabel) {
 		return validationErrorf("The supplied release label is invalid: %s.", *in.ReleaseLabel)
+	}
+
+	if err := validateStepConcurrency(in.StepConcurrencyLevel); err != nil {
+		return err
+	}
+
+	return validateSteps(in.Steps, 0, derefInt32(in.StepConcurrencyLevel))
+}
+
+func validateStepConcurrency(n *int32) error {
+	if n != nil && (*n < 1 || *n > maxStepConcurrency) {
+		return validationErrorf("StepConcurrencyLevel must be between 1 and %d, got %d.", maxStepConcurrency, *n)
 	}
 
 	return nil

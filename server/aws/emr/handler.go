@@ -67,6 +67,38 @@ func NewWithDriver(d driver.EMR) *Handler {
 		"DescribeSecurityConfiguration": h.describeSecurityConfiguration,
 		"DeleteSecurityConfiguration":   h.deleteSecurityConfiguration,
 		"ListSecurityConfigurations":    h.listSecurityConfigurations,
+
+		"ModifyCluster":       h.modifyCluster,
+		"AddInstanceFleet":    h.addInstanceFleet,
+		"ModifyInstanceFleet": h.modifyInstanceFleet,
+		"ListInstanceFleets":  h.listInstanceFleets,
+
+		"PutManagedScalingPolicy":    h.putManagedScalingPolicy,
+		"GetManagedScalingPolicy":    h.getManagedScalingPolicy,
+		"RemoveManagedScalingPolicy": h.removeManagedScalingPolicy,
+		"PutAutoScalingPolicy":       h.putAutoScalingPolicy,
+		"RemoveAutoScalingPolicy":    h.removeAutoScalingPolicy,
+
+		"GetBlockPublicAccessConfiguration": h.getBlockPublicAccess,
+		"PutBlockPublicAccessConfiguration": h.putBlockPublicAccess,
+		"ListReleaseLabels":                 h.listReleaseLabels,
+		"ListSupportedInstanceTypes":        h.listSupportedInstanceTypes,
+
+		"CreateStudio":               h.createStudio,
+		"DescribeStudio":             h.describeStudio,
+		"UpdateStudio":               h.updateStudio,
+		"DeleteStudio":               h.deleteStudio,
+		"ListStudios":                h.listStudios,
+		"CreateStudioSessionMapping": h.createStudioSessionMapping,
+		"GetStudioSessionMapping":    h.getStudioSessionMapping,
+		"UpdateStudioSessionMapping": h.updateStudioSessionMapping,
+		"DeleteStudioSessionMapping": h.deleteStudioSessionMapping,
+		"ListStudioSessionMappings":  h.listStudioSessionMappings,
+
+		"StartNotebookExecution":    h.startNotebookExecution,
+		"DescribeNotebookExecution": h.describeNotebookExecution,
+		"StopNotebookExecution":     h.stopNotebookExecution,
+		"ListNotebookExecutions":    h.listNotebookExecutions,
 	}
 
 	return h

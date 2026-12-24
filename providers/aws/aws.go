@@ -460,7 +460,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs)
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
-	p.EMR.SetMonitoring(p.CloudWatch)
+	wireEMR(p)
 	wireBedrockAgentRuntime(p)
 	p.RDS.SetSubnetResolver(p.VPC)
 	p.ElastiCache.SetSubnetResolver(p.VPC)
@@ -639,6 +639,13 @@ func wireLifecycleEvents(p *Provider) {
 	p.SageMaker.SetEventPublisher(p.EventBridge)
 	p.Batch.SetEventPublisher(p.EventBridge)
 	p.CodeArtifact.SetEventPublisher(p.EventBridge)
+}
+
+// wireEMR connects EMR to CloudWatch for its cluster metrics and to the default
+// EventBridge bus for its cluster and step state changes.
+func wireEMR(p *Provider) {
+	p.EMR.SetMonitoring(p.CloudWatch)
+	p.EMR.SetEventPublisher(p.EventBridge)
 }
 
 // awsDrivers assembles the resource-discovery driver set from the provider's

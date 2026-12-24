@@ -70,6 +70,7 @@ func TestTickPublishesAtFiveMinutePeriod(t *testing.T) {
 	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
 		Name: strp("metrics-cluster"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
@@ -129,8 +130,9 @@ func TestTickDerivedValuesAndGroupPresence(t *testing.T) {
 	c, err := m.RunJobFlow(&driver.RunJobFlowInput{
 		Name: strp("master-only"),
 		Instances: &driver.JobFlowInstancesConfig{
-			InstanceCount:      i32p(1),
-			MasterInstanceType: strp("m5.xlarge"),
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
+			InstanceCount:               i32p(1),
+			MasterInstanceType:          strp("m5.xlarge"),
 		},
 		Steps: []driver.StepConfig{
 			{Name: strp("s1"), HadoopJarStep: &driver.HadoopJarStepConfig{Jar: strp("a.jar")}},
@@ -220,6 +222,7 @@ func TestTickOmitsHadoop1MetricsForReleaseLabelCluster(t *testing.T) {
 		Name:         strp("yarn-cluster"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},
@@ -270,6 +273,7 @@ func TestTickEmitsTotalNodesOnlyWithAutoTermination(t *testing.T) {
 		Name:         strp("auto-term-metrics"),
 		ReleaseLabel: strp("emr-7.1.0"),
 		Instances: &driver.JobFlowInstancesConfig{
+			KeepJobFlowAliveWhenNoSteps: ptrBool(true),
 			InstanceGroups: []driver.InstanceGroupConfigInput{
 				{Name: strp("Master"), InstanceRole: "MASTER", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(1)},
 				{Name: strp("Core"), InstanceRole: "CORE", InstanceType: strp("m5.xlarge"), InstanceCount: i32p(2)},

@@ -37,6 +37,7 @@ type deleteSecurityConfigurationInput struct {
 // listSecurityConfigurationsOutput mirrors the SDK ListSecurityConfigurationsOutput.
 type listSecurityConfigurationsOutput struct {
 	SecurityConfigurations []securityConfigurationSummaryResponse `json:"SecurityConfigurations"`
+	Marker                 string                                 `json:"Marker,omitempty"`
 }
 
 // createSecurityConfiguration handles CreateSecurityConfiguration.
@@ -80,7 +81,13 @@ func (h *Handler) deleteSecurityConfiguration(w http.ResponseWriter, r *http.Req
 
 // listSecurityConfigurations handles ListSecurityConfigurations.
 func (h *Handler) listSecurityConfigurations(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(h *Handler, _ context.Context, _ *struct{}) (any, error) {
-		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(h.store.ListSecurityConfigurations())}, nil
+	dispatch(h, w, r, func(h *Handler, _ context.Context, in *markerInput) (any, error) {
+		items, marker, err := page(h.store.ListSecurityConfigurations(), in.Marker, listOrder,
+			func(sc securityConfigurationSummaryWire) string { return sc.Name })
+		if err != nil {
+			return nil, err
+		}
+
+		return listSecurityConfigurationsOutput{SecurityConfigurations: securityViews(items), Marker: marker}, nil
 	})
 }

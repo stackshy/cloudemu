@@ -22,6 +22,15 @@ type EMR interface {
 	) (*Cluster, []string, error)
 	ModifyInstanceGroups(configs []InstanceGroupModifyInput) error
 	ListInstanceGroups(clusterID string) ([]*InstanceGroup, error)
+	AddInstanceFleet(clusterID string, fleet *InstanceFleetConfig) (*Cluster, string, error)
+	ModifyInstanceFleet(clusterID string, fleet *InstanceFleetModifyConfig) error
+	ListInstanceFleets(clusterID string) ([]*InstanceFleet, error)
+	ModifyCluster(clusterID string, in ModifyClusterInput) (*Cluster, error)
+	PutManagedScalingPolicy(clusterID string, p *ManagedScalingPolicy) error
+	GetManagedScalingPolicy(clusterID string) (*ManagedScalingPolicy, error)
+	RemoveManagedScalingPolicy(clusterID string) error
+	PutAutoScalingPolicy(clusterID, groupID string, p *AutoScalingPolicy) (*Cluster, *InstanceGroup, error)
+	RemoveAutoScalingPolicy(clusterID, groupID string) error
 	ListInstances(clusterID string, f InstanceFilter) ([]*Instance, error)
 	ListBootstrapActions(clusterID string) ([]BootstrapAction, error)
 	SetTerminationProtection(ids []string, protected bool) error
@@ -37,6 +46,24 @@ type EMR interface {
 	DescribeSecurityConfiguration(name string) (*SecurityConfig, error)
 	DeleteSecurityConfiguration(name string) error
 	ListSecurityConfigurations() []SecurityConfigurationSummary
+	GetBlockPublicAccessConfiguration() *BlockPublicAccess
+	PutBlockPublicAccessConfiguration(cfg *BlockPublicAccessConfiguration) error
+	ListReleaseLabels(f ReleaseLabelFilter) []string
+	ListSupportedInstanceTypes(releaseLabel string) ([]SupportedInstanceType, error)
+	CreateStudio(in *CreateStudioInput) (*Studio, error)
+	DescribeStudio(id string) (*Studio, error)
+	UpdateStudio(in *UpdateStudioInput) error
+	DeleteStudio(id string) error
+	ListStudios() []*Studio
+	CreateStudioSessionMapping(in *StudioSessionMappingInput) error
+	GetStudioSessionMapping(in *StudioSessionMappingInput) (*StudioSessionMapping, error)
+	UpdateStudioSessionMapping(in *StudioSessionMappingInput) error
+	DeleteStudioSessionMapping(in *StudioSessionMappingInput) error
+	ListStudioSessionMappings(studioID, identityType string) ([]*StudioSessionMapping, error)
+	StartNotebookExecution(in *StartNotebookExecutionInput) (*NotebookExecution, error)
+	DescribeNotebookExecution(id string) (*NotebookExecution, error)
+	StopNotebookExecution(id string) error
+	ListNotebookExecutions(f NotebookExecutionFilter) []*NotebookExecution
 }
 
 // ValidationError maps to the EMR ValidationException on the wire while

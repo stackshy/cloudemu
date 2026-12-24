@@ -97,6 +97,15 @@ const (
 	// running job and call TerminateJob on it before it finishes.
 	DefaultBatchJobRunDwell = 5 * time.Second
 
+	// DefaultEMRPhase is how long an EMR cluster dwells in STARTING,
+	// BOOTSTRAPPING and TERMINATING, a canceled running step in CANCEL_PENDING
+	// and a notebook execution in each of its phases.
+	DefaultEMRPhase = 1 * time.Second
+
+	// DefaultEMRStepRun is how long an EMR step stays RUNNING. Like
+	// DefaultBatchJobRunDwell it leaves a client time to cancel it.
+	DefaultEMRStepRun = 5 * time.Second
+
 	DefaultImageScanSettle        = 2 * time.Second // ECR image scan IN_PROGRESS->COMPLETE
 	DefaultLifecyclePreviewSettle = 1 * time.Second // ECR lifecycle policy preview IN_PROGRESS->COMPLETE
 

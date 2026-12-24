@@ -15,7 +15,7 @@ func TestClusterAndStepsLifecycle(t *testing.T) {
 	now := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
 	clock := config.NewFakeClock(now)
 	m := emr.New(&config.Options{AccountID: "123456789012", Region: "us-east-1", Clock: clock})
-	input := &driver.RunJobFlowInput{Name: ptr("test"), Instances: &driver.JobFlowInstancesConfig{InstanceCount: ptr(int32(1)), MasterInstanceType: ptr("m5.xlarge")}, Applications: []driver.ApplicationInput{{Name: ptr("Spark"), Args: []string{"original"}}}}
+	input := &driver.RunJobFlowInput{Name: ptr("test"), Instances: &driver.JobFlowInstancesConfig{KeepJobFlowAliveWhenNoSteps: ptr(true), InstanceCount: ptr(int32(1)), MasterInstanceType: ptr("m5.xlarge")}, Applications: []driver.ApplicationInput{{Name: ptr("Spark"), Args: []string{"original"}}}}
 	c, err := m.RunJobFlow(input)
 	if err != nil {
 		t.Fatal(err)

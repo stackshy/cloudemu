@@ -34,6 +34,10 @@ func matchesStep(f driver.StepFilter, st *driver.Step) bool {
 
 // matchesGroup reports whether group g passes the group-scoped filter.
 func matchesGroup(f driver.InstanceFilter, g *driver.InstanceGroup) bool {
+	if f.HasFleet() {
+		return false
+	}
+
 	if f.GroupID != "" && g.ID != f.GroupID {
 		return false
 	}
@@ -43,6 +47,15 @@ func matchesGroup(f driver.InstanceFilter, g *driver.InstanceGroup) bool {
 	}
 
 	return true
+}
+
+// matchesFleet reports whether fleet fl passes the fleet-scoped filter.
+func matchesFleet(f driver.InstanceFilter, fl *driver.InstanceFleet) bool {
+	if f.HasGroup() {
+		return false
+	}
+
+	return (f.FleetID == "" || fl.ID == f.FleetID) && (f.FleetType == "" || fl.FleetType == f.FleetType)
 }
 
 // matchesInstance reports whether driver.Instance inst passes the state filter.

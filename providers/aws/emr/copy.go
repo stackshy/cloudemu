@@ -1,6 +1,7 @@
 package emr
 
 import (
+	"encoding/json"
 	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/emr/driver"
@@ -15,23 +16,99 @@ func copyPointer[T any](p *T) *T {
 
 	return &v
 }
+
+// clonePtr deep-copies a request structure through its JSON form. These types
+// nest pointers several levels down, and only the members JSON carries matter.
+func clonePtr[T any](p *T) *T {
+	if p == nil {
+		return nil
+	}
+
+	raw, err := json.Marshal(p)
+	if err != nil {
+		return copyPointer(p)
+	}
+
+	out := new(T)
+	if err := json.Unmarshal(raw, out); err != nil {
+		return copyPointer(p)
+	}
+
+	return out
+}
+
+// cloneSlice deep-copies a list of request structures.
+func cloneSlice[T any](in []T) []T {
+	if len(in) == 0 {
+		return nil
+	}
+
+	return *clonePtr(&in)
+}
 func copyStep(s *driver.Step) *driver.Step {
 	v := *s
 	v.Args = slices.Clone(s.Args)
 	v.Properties = slices.Clone(s.Properties)
+	v.Started = copyPointer(s.Started)
+	v.Ended = copyPointer(s.Ended)
+	v.DueAt = copyPointer(s.DueAt)
 
 	return &v
 }
-func copyInstance(s *driver.Instance) *driver.Instance { v := *s; return &v }
-func copyGroup(s *driver.InstanceGroup) *driver.InstanceGroup {
+func copyInstance(s *driver.Instance) *driver.Instance {
 	v := *s
-	v.Instances = slices.Clone(s.Instances)
-
-	for i, inst := range v.Instances {
-		v.Instances[i] = copyInstance(inst)
-	}
+	v.Ready = copyPointer(s.Ready)
+	v.End = copyPointer(s.End)
 
 	return &v
+}
+func copyInstances(in []*driver.Instance) []*driver.Instance {
+	out := slices.Clone(in)
+	for i, inst := range out {
+		out[i] = copyInstance(inst)
+	}
+
+	return out
+}
+func copyGroup(s *driver.InstanceGroup) *driver.InstanceGroup {
+	v := *s
+	v.Ready = copyPointer(s.Ready)
+	v.End = copyPointer(s.End)
+	v.Instances = copyInstances(s.Instances)
+	v.Configurations = cloneSlice(s.Configurations)
+	v.EbsConfiguration = clonePtr(s.EbsConfiguration)
+	v.AutoScaling = clonePtr(s.AutoScaling)
+
+	return &v
+}
+func copyFleet(s *driver.InstanceFleet) *driver.InstanceFleet {
+	v := *s
+	v.Ready = copyPointer(s.Ready)
+	v.End = copyPointer(s.End)
+	v.Instances = copyInstances(s.Instances)
+	v.InstanceTypeConfigs = cloneSlice(s.InstanceTypeConfigs)
+	v.LaunchSpecifications = clonePtr(s.LaunchSpecifications)
+	v.ResizeSpecifications = clonePtr(s.ResizeSpecifications)
+
+	return &v
+}
+func copyOptions(s *driver.ClusterOptions) driver.ClusterOptions {
+	v := *s
+	v.EbsRootVolumeSize = copyPointer(s.EbsRootVolumeSize)
+	v.EbsRootVolumeIops = copyPointer(s.EbsRootVolumeIops)
+	v.EbsRootVolumeThroughput = copyPointer(s.EbsRootVolumeThroughput)
+	v.ExtendedSupport = copyPointer(s.ExtendedSupport)
+	v.SessionEnabled = copyPointer(s.SessionEnabled)
+	v.Configurations = cloneSlice(s.Configurations)
+	v.KerberosAttributes = clonePtr(s.KerberosAttributes)
+	v.PlacementGroups = slices.Clone(s.PlacementGroups)
+	v.MonitoringConfiguration = clonePtr(s.MonitoringConfiguration)
+	v.RequestedAvailabilityZones = slices.Clone(s.RequestedAvailabilityZones)
+	v.RequestedSubnetIDs = slices.Clone(s.RequestedSubnetIDs)
+	v.AdditionalMasterSecurityGroups = slices.Clone(s.AdditionalMasterSecurityGroups)
+	v.AdditionalSlaveSecurityGroups = slices.Clone(s.AdditionalSlaveSecurityGroups)
+
+	return v
 }
 func copyBootstrap(s driver.BootstrapAction) driver.BootstrapAction {
 	s.Args = slices.Clone(s.Args)
@@ -39,6 +116,10 @@ func copyBootstrap(s driver.BootstrapAction) driver.BootstrapAction {
 }
 func copyCluster(s *driver.Cluster) *driver.Cluster {
 	v := *s
+	v.ClusterOptions = copyOptions(&s.ClusterOptions)
+	v.ManagedScaling = clonePtr(s.ManagedScaling)
+	v.DueAt = copyPointer(s.DueAt)
+	v.RunningSeen = copyPointer(s.RunningSeen)
 	v.End = copyPointer(s.End)
 	v.IdleTimeout = copyPointer(s.IdleTimeout)
 	v.Tags = slices.Clone(s.Tags)
@@ -56,6 +137,11 @@ func copyCluster(s *driver.Cluster) *driver.Cluster {
 	v.InstanceGroups = slices.Clone(s.InstanceGroups)
 	for i, g := range v.InstanceGroups {
 		v.InstanceGroups[i] = copyGroup(g)
+	}
+
+	v.InstanceFleets = slices.Clone(s.InstanceFleets)
+	for i, f := range v.InstanceFleets {
+		v.InstanceFleets[i] = copyFleet(f)
 	}
 
 	v.BootstrapActions = slices.Clone(s.BootstrapActions)
