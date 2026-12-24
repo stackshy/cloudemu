@@ -19,6 +19,14 @@ func (h *VaultARMHandler) createOrUpdateVault(w http.ResponseWriter, r *http.Req
 		return
 	}
 
+	if !validVaultName(rp.ResourceName) {
+		azurearm.WriteError(w, http.StatusBadRequest, "VaultNameNotValid",
+			"The vault name '"+rp.ResourceName+"' is invalid. The name must be 3-24 characters of letters, digits and hyphens, "+
+				"start with a letter, end with a letter or digit and have no consecutive hyphens.")
+
+		return
+	}
+
 	existing, getErr := h.vaults.GetVault(r.Context(), rp.ResourceName)
 	existed := getErr == nil
 

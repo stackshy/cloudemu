@@ -20,7 +20,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `apigatewayv2` | [APIGatewayV2](./aws/apigatewayv2.md) | - | - | - | 34 |
 | `apimanagement` | - | [APIManagement](./azure/apimanagement.md) | - | - | 35 |
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
-| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
+| `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 24 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
 | `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
@@ -98,7 +98,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `gkehub` | - | - | [GKEHub](./gcp/gkehub.md) | - | 16 |
 | `globalaccelerator` | [GlobalAccelerator](./aws/globalaccelerator.md) | - | - | - | 20 |
 | `glue` | [Glue](./aws/glue.md) | - | - | - | 299 |
-| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 12 |
+| `grafana` | [Grafana](./aws/grafana.md) | - | - | - | 25 |
 | `guardduty` | [GuardDuty](./aws/guardduty.md) | - | - | - | 87 |
 | `healthcareapis` | - | [HealthcareApis](./azure/healthcareapis.md) | - | - | 16 |
 | `healthlake` | [HealthLake](./aws/healthlake.md) | - | - | - | 7 |

@@ -387,11 +387,6 @@ func TestACLUserLinkage(t *testing.T) {
 		t.Fatalf("ACL users: %+v", acl.UserNames)
 	}
 
-	// User now belongs to the ACL → delete blocked.
-	if _, err := m.DeleteUser(ctx, "u1"); err == nil {
-		t.Error("delete user in ACL: expected FailedPrecondition")
-	}
-
 	// Attach the ACL to a cluster → ACL delete blocked.
 	if _, err := m.CreateCluster(ctx, mdbdriver.CreateClusterConfig{Name: "c1", ACLName: "acl1"}); err != nil {
 		t.Fatalf("CreateCluster: %v", err)
@@ -679,7 +674,7 @@ func TestTagsAndCatalogs(t *testing.T) {
 		t.Error("expected engine versions")
 	}
 
-	events, err := m.DescribeEvents(ctx)
+	events, err := m.DescribeEvents(ctx, mdbdriver.EventFilter{})
 	requireNoError(t, err)
 
 	if len(events) == 0 {

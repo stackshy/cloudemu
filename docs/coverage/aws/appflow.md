@@ -3,26 +3,41 @@
 
 AWS's `appflow` service · portable interface `driver.AppFlow` · [AWS index](./README.md)
 
-## Operations (15)
+## Operations (24)
 
 | Operation | Description |
 | --- | --- |
+| `CancelFlowExecutions` | CancelFlowExecutions cancels a flow's in-progress runs, or only the given |
 | `CreateConnectorProfile` |  |
 | `CreateFlow` |  |
 | `DeleteConnectorProfile` |  |
 | `DeleteFlow` |  |
+| `DescribeConnector` |  |
+| `DescribeConnectorEntity` |  |
 | `DescribeConnectorProfiles` |  |
+| `DescribeConnectors` | DescribeConnectors describes the connectors AppFlow itself provides. |
 | `DescribeFlow` |  |
 | `DescribeFlowExecutionRecords` |  |
+| `ListConnectorEntities` |  |
+| `ListConnectors` | ListConnectors lists the custom connectors registered in the account. |
 | `ListFlows` |  |
 | `ListTagsForResource` |  |
+| `RegisterConnector` |  |
 | `StartFlow` |  |
 | `StopFlow` |  |
 | `TagResource` |  |
+| `UnregisterConnector` |  |
 | `UntagResource` |  |
 | `UpdateConnectorProfile` |  |
+| `UpdateConnectorRegistration` |  |
 | `UpdateFlow` |  |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- No data is moved: a run of an on-demand flow succeeds with zero records and bytes. It completes at once, or stays `InProgress` for a few seconds with `--async-settle`, which is when `CancelFlowExecutions` has a run to cancel. Scheduled and event-triggered flows can be activated and stopped, but their trigger never fires, so they have no runs.
+- EventBridge receives `AppFlow Start Flow Run Report` and `AppFlow End Flow Run Report`. A canceled run publishes no end report, because AWS does not document one. The deactivation, event flow and field import reports are not published: nothing here makes AppFlow deactivate a flow, so `flowStatusMessage` is always absent as well.
+- `DescribeConnectors` and `DescribeConnector` describe the connectors AppFlow provides with the facts in the AppFlow user guide (source or destination, supported destinations, schedules, triggers, PrivateLink). Fields AWS does not document per connector, such as the owner, version and logo, are left out.
+- `ListConnectorEntities` and `DescribeConnectorEntity` work for custom connectors only, by calling the connector's Lambda function. For a connector AppFlow provides they return `ConnectorServerException`, because the emulator does not connect to the SaaS application or AWS service behind it.
+- A custom connector's function describes the connector at registration. If the function's code does not run (no Lambda function engine), the connector is registered with its label, description and function only. The function receives the ARN of the profile's credentials, but no such secret is created in Secrets Manager.
+- `RegisterConnector` requires a `connectorLabel`; AWS documents it as optional without saying which label is used when it is missing.
+- `ResetConnectorMetadataCache` is not implemented.

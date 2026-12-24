@@ -47,11 +47,11 @@ var connectorProfileModeledKeys = []string{
 	"connectorProfileName", "connectorType", "connectorLabel", "connectionMode",
 }
 
-// pageBody carries the body-borne pagination parameters shared by ListFlows and
-// DescribeConnectorProfiles.
+// pageBody carries the body-borne pagination parameters shared by the list
+// operations.
 type pageBody struct {
-	MaxResults int32  `json:"maxResults"`
 	NextToken  string `json:"nextToken"`
+	MaxResults int32  `json:"maxResults"`
 }
 
 // extraFrom returns the raw request fields not owned by a modeled struct.
@@ -103,6 +103,11 @@ func flowToWire(f *driver.Flow) map[string]any {
 	out["lastUpdatedAt"] = epochOrNil(f.LastUpdatedAt)
 	out["createdBy"] = f.CreatedBy
 	out["lastUpdatedBy"] = f.LastUpdatedBy
+	out["schemaVersion"] = f.SchemaVersion
+
+	if f.LastRun != nil {
+		out["lastRunExecutionDetails"] = lastRunToWire(f.LastRun)
+	}
 
 	if f.Description != "" {
 		out["description"] = f.Description
@@ -119,6 +124,14 @@ func flowToWire(f *driver.Flow) map[string]any {
 	return out
 }
 
+// lastRunToWire renders an ExecutionDetails restJson1 object.
+func lastRunToWire(d *driver.ExecutionDetails) map[string]any {
+	return map[string]any{
+		"mostRecentExecutionStatus": d.Status,
+		"mostRecentExecutionTime":   epochOrNil(d.Time),
+	}
+}
+
 // flowDefinitionToWire renders a flow as its ListFlows FlowDefinition summary.
 func flowDefinitionToWire(f *driver.Flow) map[string]any {
 	out := map[string]any{
@@ -129,6 +142,10 @@ func flowDefinitionToWire(f *driver.Flow) map[string]any {
 		"lastUpdatedAt": epochOrNil(f.LastUpdatedAt),
 		"createdBy":     f.CreatedBy,
 		"lastUpdatedBy": f.LastUpdatedBy,
+	}
+
+	if f.LastRun != nil {
+		out["lastRunExecutionDetails"] = lastRunToWire(f.LastRun)
 	}
 
 	if f.Description != "" {

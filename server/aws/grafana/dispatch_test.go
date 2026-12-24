@@ -29,6 +29,12 @@ func TestMatches(t *testing.T) {
 		{http.MethodPut, "/workspaces/g-0123456789/configuration", true},             // UpdateWorkspaceConfiguration
 		{http.MethodGet, "/workspaces/g-0123456789/authentication", true},            // DescribeWorkspaceAuthentication
 		{http.MethodPost, "/workspaces/g-0123456789/authentication", true},           // UpdateWorkspaceAuthentication
+		{http.MethodPost, "/workspaces/g-0123456789/apikeys", true},                  // CreateWorkspaceApiKey
+		{http.MethodDelete, "/workspaces/g-0123456789/apikeys/a%2Fb", true},          // DeleteWorkspaceApiKey
+		{http.MethodGet, "/workspaces/g-0123456789/serviceaccounts/1/tokens", true},  // ListWorkspaceServiceAccountTokens
+		{http.MethodPost, "/workspaces/g-0123456789/licenses/ENTERPRISE", true},      // AssociateLicense
+		{http.MethodPatch, "/workspaces/g-0123456789/permissions", true},             // UpdatePermissions
+		{http.MethodGet, "/versions", false},                                         // unsigned: an S3 bucket named versions
 		{http.MethodGet, gArn, true},                                                 // ListTagsForResource
 		{http.MethodPost, gArn, true},                                                // TagResource
 		{http.MethodGet, "/tags/arn:aws:airflow:us-east-1:1:environment%2Fx", false}, // sibling MWAA ARN
@@ -43,6 +49,23 @@ func TestMatches(t *testing.T) {
 		r := httptest.NewRequest(tc.method, tc.path, nil)
 		if got := h.Matches(r); got != tc.want {
 			t.Errorf("Matches(%s %s) = %v, want %v", tc.method, tc.path, got, tc.want)
+		}
+	}
+}
+
+// TestVersionsPathIsScopedBySignature checks that GET /versions reaches Grafana
+// only when signed for it: the same path lists an S3 bucket named "versions".
+func TestVersionsPathIsScopedBySignature(t *testing.T) {
+	h := grafana.New(nil)
+
+	for service, want := range map[string]bool{"grafana": true, "s3": false} {
+		r := httptest.NewRequest(http.MethodGet, "/versions", nil)
+		r.Header.Set("X-Amz-Date", "20260101T000000Z")
+		r.Header.Set("Authorization", "AWS4-HMAC-SHA256 Credential=AKID/20260101/us-east-1/"+service+
+			"/aws4_request, SignedHeaders=host;x-amz-date, Signature=00")
+
+		if got := h.Matches(r); got != want {
+			t.Errorf("Matches(GET /versions signed for %s) = %v, want %v", service, got, want)
 		}
 	}
 }

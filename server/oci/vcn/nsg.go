@@ -152,7 +152,12 @@ func (h *Handler) listSecurityRules(w http.ResponseWriter, r *http.Request, id s
 		rules = filtered
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, rules))
+	page, ok := paginate(w, r, rules)
+	if !ok {
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, page)
 }
 
 // listNSGVNICs answers the NSG's vnics sub-collection.
@@ -173,7 +178,12 @@ func (h *Handler) listNSGVNICs(w http.ResponseWriter, r *http.Request, id string
 		out = append(out, nsgVNICResponse{VNICID: vnics[i].ID})
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, out))
+	page, ok := paginate(w, r, out)
+	if !ok {
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, page)
 }
 
 // nsgAction serves the rule mutations, which OCI models as actions rather

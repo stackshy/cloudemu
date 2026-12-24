@@ -62,7 +62,7 @@ func (m *Mock) CreateSnapshot(_ context.Context, cfg mdbdriver.CreateSnapshotCon
 
 	c, ok := m.clusters.Get(cfg.ClusterName)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "cluster %q not found", cfg.ClusterName)
+		return nil, &mdbdriver.NotFoundError{Kind: "Cluster", Name: cfg.ClusterName}
 	}
 
 	if m.snapshots.Has(cfg.Name) {

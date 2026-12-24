@@ -35,6 +35,12 @@ func TestGlobalNameInAnotherGroupIsRejected(t *testing.T) {
 			wantCode: http.StatusConflict, wantErr: "Conflict", field: "location", want: "westus",
 		},
 		{
+			name: "notification hubs namespace", typ: "Microsoft.NotificationHubs/namespaces", res: "nhdup",
+			body1:    `{"location":"westus","sku":{"name":"Standard"}}`,
+			body2:    `{"location":"japaneast","sku":{"name":"Standard"}}`,
+			wantCode: http.StatusConflict, wantErr: "Conflict", field: "location", want: "westus",
+		},
+		{
 			name: "cosmos account", typ: "Microsoft.DocumentDB/databaseAccounts", res: "cosdup",
 			body1: `{"location":"westus","properties":{"databaseAccountOfferType":"Standard",` +
 				`"locations":[{"locationName":"westus"}]}}`,

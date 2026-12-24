@@ -16,12 +16,13 @@
 //
 // Coverage:
 //
-//	PUT/GET/DELETE .../namespaces/{ns}                                     : Namespaces CRUD
+//	PUT/GET/PATCH/DELETE .../namespaces/{ns}                               : Namespaces CRUD
 //	GET            .../namespaces                                          : Namespaces List / ListAll
 //	POST           .../checkNamespaceAvailability                          : Namespaces.CheckAvailability
 //	PUT/GET/DELETE .../namespaces/{ns}/AuthorizationRules/{rule}           : namespace SAS rules
 //	POST           .../namespaces/{ns}/AuthorizationRules/{rule}/listKeys  : namespace SAS keys
-//	PUT/GET/DELETE .../namespaces/{ns}/notificationHubs/{h}                : hubs CRUD
+//	POST           .../namespaces/{ns}/checkNotificationHubAvailability    : NotificationHubs.CheckAvailability
+//	PUT/GET/PATCH/DELETE .../namespaces/{ns}/notificationHubs/{h}          : hubs CRUD
 //	PUT/GET/DELETE .../namespaces/{ns}/notificationHubs/{h}/AuthorizationRules/{rule}
 //	POST           .../namespaces/{ns}/notificationHubs/{h}/AuthorizationRules/{rule}/listKeys
 package notificationhubs
@@ -112,6 +113,9 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 		h.serveNamespaceCollection(w, r, rp)
 	case len(seg) == 1:
 		h.serveNamespace(w, r, rp)
+	case !h.requireParent(w, r, rp, rp.ResourceName, rp.ResourceName):
+	case len(seg) == 2 && eq(seg[1], actionCheckHubAvail):
+		h.checkHubAvailability(w, r, rp)
 	case len(seg) == 2 && eq(seg[1], subAuthorizationRules):
 		h.listNamespaceAuthRules(w, r, rp)
 	case len(seg) == 3 && eq(seg[1], subAuthorizationRules):
@@ -135,6 +139,10 @@ func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.Res
 // AuthorizationRules tree (delegated to routeHubAuthRule).
 func (h *Handler) routeHubSub(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, seg []string) {
 	hub := seg[2]
+
+	if !h.requireParent(w, r, rp, hubKey(rp.ResourceName, hub), rp.ResourceName+"/"+hub) {
+		return
+	}
 
 	switch {
 	case len(seg) == segHubOneSub && eq(seg[3], subDebugSend):
@@ -180,6 +188,8 @@ func (h *Handler) serveNamespace(w http.ResponseWriter, r *http.Request, rp *azu
 	switch r.Method {
 	case http.MethodPut:
 		h.createOrUpdateNamespace(w, r, rp)
+	case http.MethodPatch:
+		h.patchNamespace(w, r, rp)
 	case http.MethodGet:
 		h.getNamespace(w, r, rp)
 	case http.MethodDelete:
@@ -202,6 +212,8 @@ func (h *Handler) serveHub(w http.ResponseWriter, r *http.Request, rp *azurearm.
 	switch r.Method {
 	case http.MethodPut:
 		h.createOrUpdateHub(w, r, rp)
+	case http.MethodPatch:
+		h.patchHub(w, r, rp)
 	case http.MethodGet:
 		h.getHub(w, r, rp)
 	case http.MethodDelete:
