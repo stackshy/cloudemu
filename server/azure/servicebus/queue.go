@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -8,7 +9,6 @@ import (
 	"sort"
 	"time"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -74,56 +74,36 @@ func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, sp sbPath,
 		return
 	}
 
-	now := time.Now().UTC()
-	lockSeconds := lockDurationSeconds(req.Properties.LockDuration)
-
 	rec, existed := ns.Queues[name]
-	if !existed {
-		dlqURL, err := h.provisionDLQ(r, sp.namespace+"/"+name)
-		if err != nil {
-			h.mu.Unlock()
-			azurearm.WriteCErr(w, err)
 
-			return
-		}
+	if err := cmp.Or(checkQueueTier(ns, &req.Properties), checkQueueLimits(&req.Properties, rec)); err != nil {
+		h.mu.Unlock()
+		writeRequestError(w, err)
 
-		info, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{
-			Name:              sp.namespace + "/" + name,
-			VisibilityTimeout: lockSeconds,
-			DeadLetterQueue: &mqdriver.DeadLetterConfig{
-				TargetQueueURL:  dlqURL,
-				MaxReceiveCount: effectiveMaxDeliveryCount(&req.Properties),
-			},
-			DeadLetterOnExpiration:     req.Properties.DeadLetteringOnExpiration,
-			RequiresDuplicateDetection: req.Properties.RequiresDuplicateDetection,
-			DuplicateDetectionWindow:   dupDetectionWindow(req.Properties.DuplicateDetectionHistoryTimeWindow),
-			RequiresSession:            req.Properties.RequiresSession,
-		})
-		if err != nil && !cerrors.IsAlreadyExists(err) {
-			h.mu.Unlock()
-			azurearm.WriteCErr(w, err)
-
-			return
-		}
-
-		url := ""
-		if info != nil {
-			url = info.URL
-		}
-
-		rec = &queueRecord{Name: name, DriverURL: url, DLQURL: dlqURL, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
-		ns.Queues[name] = rec
-	} else if rec.DriverURL != "" {
-		// PUT is create-or-update: propagate a LockDuration, MaxDeliveryCount or
-		// deadLetteringOnMessageExpiration change onto the backing store so, e.g.,
-		// lowering maxDeliveryCount dead-letters at the new threshold.
-		_ = h.mq.SetQueueAttributes(r.Context(), rec.DriverURL, map[string]int{
-			"VisibilityTimeout":      lockSeconds,
-			"MaxDeliveryCount":       effectiveMaxDeliveryCount(&req.Properties),
-			"DeadLetterOnExpiration": boolToInt(req.Properties.DeadLetteringOnExpiration),
-		})
+		return
 	}
 
+	now := time.Now().UTC()
+	cfg := queueStoreConfig(sp.namespace+"/"+name, &req.Properties)
+	maxDelivery := effectiveMaxDeliveryCount(&req.Properties)
+
+	var err error
+
+	if !existed {
+		rec = &queueRecord{Name: name, AuthRules: map[string]*authRuleRecord{}, CreatedAt: now}
+		rec.DriverURL, rec.DLQURL, err = h.ensureEntityStores(r.Context(), cfg, maxDelivery)
+	} else {
+		err = h.updateEntityStores(r.Context(), rec.DriverURL, rec.DLQURL, cfg, maxDelivery)
+	}
+
+	if err != nil {
+		h.mu.Unlock()
+		azurearm.WriteCErr(w, err)
+
+		return
+	}
+
+	ns.Queues[name] = rec
 	rec.Props = buildQueueProps(&req.Properties, rec.CreatedAt, now)
 	rec.UpdatedAt = now
 
@@ -203,20 +183,16 @@ func (h *Handler) deleteQueue(w http.ResponseWriter, sp sbPath, name string) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// provisionDLQ creates the backing store for an entity's $DeadLetterQueue
-// sub-queue and returns its driver URL. The DLQ store carries no onward
-// dead-lettering of its own. Callers hold h.mu.
-func (h *Handler) provisionDLQ(r *http.Request, entityName string) (string, error) {
-	info, err := h.mq.CreateQueue(r.Context(), mqdriver.QueueConfig{Name: entityName + "/" + dlqSuffix})
-	if err != nil && !cerrors.IsAlreadyExists(err) {
-		return "", err
+// queueStoreConfig is the backing-store configuration of a queue.
+func queueStoreConfig(name string, p *queueProperties) *mqdriver.QueueConfig {
+	return &mqdriver.QueueConfig{
+		Name:                       name,
+		VisibilityTimeout:          lockDurationSeconds(p.LockDuration),
+		DeadLetterOnExpiration:     p.DeadLetteringOnExpiration,
+		RequiresDuplicateDetection: p.RequiresDuplicateDetection,
+		DuplicateDetectionWindow:   dupDetectionWindow(p.DuplicateDetectionHistoryTimeWindow),
+		RequiresSession:            p.RequiresSession,
 	}
-
-	if info != nil {
-		return info.URL, nil
-	}
-
-	return "", nil
 }
 
 // effectiveMaxDeliveryCount is the delivery-attempt ceiling after which a
@@ -233,7 +209,6 @@ func effectiveMaxDeliveryCount(p *queueProperties) int {
 // Service Bus queue reports when the client omits them.
 func buildQueueProps(in *queueProperties, created, updated time.Time) queueProperties {
 	out := *in
-	out.Status = statusActive
 
 	if out.LockDuration == "" {
 		out.LockDuration = defaultLockDuration
@@ -283,10 +258,7 @@ func defaultBatchedOps() *bool {
 func (h *Handler) toQueueResource(sp sbPath, rec *queueRecord) queueResource {
 	props := rec.Props
 
-	if info, err := h.mq.GetQueueInfo(context.Background(), rec.DriverURL); err == nil && info != nil {
-		props.MessageCount = int64(info.ApproxMessageCount)
-		props.CountDetails = &countDetails{ActiveMessageCount: int64(info.ApproxMessageCount)}
-	}
+	props.MessageCount, props.CountDetails = h.entityCounts(rec.DriverURL, rec.DLQURL)
 
 	return queueResource{
 		ID: azurearm.BuildResourceID(sp.sub, sp.rg, providerName, resourceType, sp.namespace) +
