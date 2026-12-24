@@ -503,10 +503,6 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Persist configuration supplied at create so it round-trips on read.
-	if len(body.Labels) > 0 {
-		_ = h.bucket.PutBucketTagging(r.Context(), body.Name, body.Labels)
-	}
-
 	if body.Versioning != nil {
 		_ = h.bucket.SetBucketVersioning(r.Context(), body.Name, body.Versioning.Enabled)
 	}
@@ -523,8 +519,8 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		_ = h.putCORS(r.Context(), body.Name, body.Cors)
 	}
 
-	// A rejected setting or ACL (bad value, bad predefinedAcl, any ACL on a UBLA
-	// bucket) fails the whole insert, so the half-created bucket is removed.
+	// A rejected label, setting or ACL (bad value, bad predefinedAcl, any ACL on
+	// a UBLA bucket) fails the whole insert, so the half-created bucket is removed.
 	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
 

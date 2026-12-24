@@ -1,11 +1,47 @@
 package gcs
 
 import (
+	"maps"
 	"net/http"
+	"regexp"
+	"slices"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
+
+// maxBucketLabels is the most labels one bucket accepts.
+const maxBucketLabels = 64
+
+// The label rules of https://cloud.google.com/storage/docs/tags-and-labels:
+// at most 63 lowercase or international letters, digits, underscores and
+// dashes; a key is not empty and starts with a letter.
+var (
+	labelKeyPattern   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValuePattern = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
+)
+
+// validateLabels checks a bucket's complete label set.
+func validateLabels(labels map[string]string) error {
+	if len(labels) > maxBucketLabels {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"A bucket can have at most %d labels, got %d.", maxBucketLabels, len(labels))
+	}
+
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyPattern.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid label key %q: a key must start with a lowercase letter "+
+				"and contain at most 63 lowercase letters, digits, underscores or dashes.", k)
+		}
+
+		if v := labels[k]; !labelValuePattern.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument, "Invalid value %q for label %q: a value can contain "+
+				"at most 63 lowercase letters, digits, underscores or dashes.", v, k)
+		}
+	}
+
+	return nil
+}
 
 // verifyChecksums rejects an upload whose declared MD5 or CRC32C does not match
 // the received bytes.

@@ -74,6 +74,12 @@ func (h *Handler) withBucketSettings(ctx context.Context, name string, res *buck
 func (h *Handler) applyCreateSettings(r *http.Request, body *bucketResource) error {
 	ctx := r.Context()
 
+	if len(body.Labels) > 0 {
+		if err := h.bucket.PutBucketTagging(ctx, body.Name, body.Labels); err != nil {
+			return err
+		}
+	}
+
 	if err := h.applyIAMConfig(ctx, body.Name, body.IamConfiguration); err != nil {
 		return err
 	}

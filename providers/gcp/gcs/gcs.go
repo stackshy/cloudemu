@@ -1569,11 +1569,15 @@ func (m *Mock) DeleteObjectTagging(_ context.Context, bucket, key string) error 
 	return nil
 }
 
-// PutBucketTagging sets labels on a bucket.
+// PutBucketTagging replaces the labels on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
+	}
+
+	if err := validateLabels(tags); err != nil {
+		return err
 	}
 
 	copied := make(map[string]string, len(tags))

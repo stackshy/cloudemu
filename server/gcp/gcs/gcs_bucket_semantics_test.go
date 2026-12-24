@@ -3,6 +3,7 @@ package gcs_test
 import (
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/storage"
@@ -200,5 +201,57 @@ func TestGCSBucketPatchMetagenerationPrecondition(t *testing.T) {
 
 	if !a3.VersioningEnabled {
 		t.Errorf("versioning not enabled after a correctly preconditioned update")
+	}
+}
+
+// TestBucketLabelValidation checks that insert, patch and update reject labels
+// GCS rejects, and leave no partial state behind.
+func TestBucketLabelValidation(t *testing.T) {
+	g := newRawGCS(t)
+	g.createBucket("labels")
+
+	const path = "/storage/v1/b/labels"
+
+	long := strings.Repeat("a", 64)
+
+	invalid := map[string]string{
+		"uppercase key":    `{"UPPER":"x"}`,
+		"leading digit":    `{"1bad":"x"}`,
+		"leading dash":     `{"-bad":"x"}`,
+		"empty key":        `{"":"x"}`,
+		"space in key":     `{"a b":"x"}`,
+		"long key":         `{"` + long + `":"x"}`,
+		"uppercase value":  `{"ok":"BAD"}`,
+		"space in value":   `{"ok":"a b"}`,
+		"long value":       `{"ok":"` + long + `"}`,
+		"one bad of these": `{"ok":"x","Bad":"x"}`,
+	}
+
+	for name, labels := range invalid {
+		t.Run(name, func(t *testing.T) {
+			body := `{"name":"labels-new","labels":` + labels + `}`
+
+			for _, req := range []struct{ method, path string }{
+				{http.MethodPatch, path}, {http.MethodPut, path}, {http.MethodPost, "/storage/v1/b?project=p"},
+			} {
+				status, _, resp := g.do(req.method, req.path, body)
+				if status != http.StatusBadRequest || !strings.Contains(resp, `"reason":"invalid"`) {
+					t.Errorf("%s %s: got %d %s, want 400 invalid", req.method, req.path, status, resp)
+				}
+			}
+
+			if status, _, _ := g.do(http.MethodGet, "/storage/v1/b/labels-new", ""); status != http.StatusNotFound {
+				t.Errorf("rejected insert left the bucket behind: %d", status)
+			}
+		})
+	}
+
+	if _, _, resp := g.do(http.MethodGet, path, ""); strings.Contains(resp, `"labels":{`) {
+		t.Errorf("rejected labels were stored: %s", resp)
+	}
+
+	valid := `{"labels":{"a":"","equipe_1-x":"1-a_b","équipe":"été","` + long[1:] + `":"` + long[1:] + `"}}`
+	if status, _, resp := g.do(http.MethodPatch, path, valid); status != http.StatusOK {
+		t.Errorf("valid labels: got %d %s", status, resp)
 	}
 }
