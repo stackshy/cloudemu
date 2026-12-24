@@ -179,3 +179,62 @@ func TestGCEDiskSizeRange(t *testing.T) {
 func instanceWithDiskSize(size string) string {
 	return `{"name":"sized","machineType":"e2-micro","disks":[{"boot":true,"initializeParams":{"diskSizeGb":"` + size + `"}}]}`
 }
+
+// TestGCESourceIDsNameTheSource checks that the source ids of images and disks
+// are the ids of the resources they were created from, also after the source is
+// deleted and recreated under the same name.
+func TestGCESourceIDsNameTheSource(t *testing.T) {
+	ts := reviewServer(t)
+
+	idOf := func(path string) any {
+		t.Helper()
+		return expectCode(t, ts, 200, http.MethodGet, path, "")["id"]
+	}
+
+	check := func(path, field string, want any) {
+		t.Helper()
+
+		if got := expectCode(t, ts, 200, http.MethodGet, path, "")[field]; got != want {
+			t.Errorf("%s %s=%v want %v", path, field, got, want)
+		}
+	}
+
+	disk, snap, image := zonesBase+"/disks/src", globalBase+"/snapshots/snap", globalBase+"/images/img"
+	public := "/compute/v1/projects/debian-cloud/global/images/family/debian-12"
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks", `{"name":"src","sizeGb":"10"}`)
+	expectCode(t, ts, 200, http.MethodPost, disk+"/createSnapshot", `{"name":"snap"}`)
+	expectCode(t, ts, 200, http.MethodPost, globalBase+"/images",
+		`{"name":"img","family":"fam","sourceDisk":"projects/p1/zones/us-central1-a/disks/src"}`)
+
+	for name, source := range map[string]string{
+		"from-snap":   `"sourceSnapshot":"global/snapshots/snap"`,
+		"from-img":    `"sourceImage":"global/images/img"`,
+		"from-fam":    `"sourceImage":"projects/p1/global/images/family/fam"`,
+		"from-public": `"sourceImage":"projects/debian-cloud/global/images/family/debian-12"`,
+	} {
+		expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks", `{"name":"`+name+`",`+source+`}`)
+	}
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-micro","disks":[{"boot":true,"initializeParams":{"sourceImage":"global/images/img"}}]}`)
+
+	diskID, snapID, imageID := idOf(disk), idOf(snap), idOf(image)
+
+	check(image, "sourceDiskId", diskID)
+	check(snap, "sourceDiskId", diskID)
+	check(zonesBase+"/disks/from-snap", "sourceSnapshotId", snapID)
+	check(zonesBase+"/disks/from-img", "sourceImageId", imageID)
+	check(zonesBase+"/disks/from-fam", "sourceImageId", imageID)
+	check(zonesBase+"/disks/vm", "sourceImageId", imageID)
+	check(zonesBase+"/disks/from-public", "sourceImageId", idOf(public))
+
+	expectCode(t, ts, 200, http.MethodDelete, disk, "")
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/disks", `{"name":"src","sizeGb":"10"}`)
+
+	if idOf(disk) == diskID {
+		t.Fatal("the recreated disk kept its id")
+	}
+
+	check(image, "sourceDiskId", diskID)
+}

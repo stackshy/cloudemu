@@ -245,13 +245,14 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 	name := tagOr(img.Tags, gcpImageNameTag, img.Name)
 	sourceDisk := img.Tags[gcpImageSourceDiskTag]
 
-	resp := imageResponse{
+	return imageResponse{
 		Kind:              imageKind,
 		ID:                numericID(img.ID),
 		Name:              name,
 		Status:            diskStatusReady,
 		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeGlobal, "", "images", name),
 		SourceDisk:        sourceDisk,
+		SourceDiskID:      recordedSourceID(img.Tags, gcpImageSourceDiskIDTag, sourceDisk),
 		SourceSnapshot:    img.Tags[gcpImageSourceSnapshotTag],
 		Family:            img.Tags[gcecompute.ImageFamilyTag],
 		DiskSizeGb:        img.Tags[gcpImageDiskSizeGbTag],
@@ -261,12 +262,6 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 		Description:       img.Tags[gcpImageDescriptionTag],
 		Deprecated:        gcecompute.ImageDeprecationOf(img.Tags),
 	}
-
-	if sourceDisk != "" {
-		resp.SourceDiskID = numericID(sourceDisk)
-	}
-
-	return resp
 }
 
 // mergeImageTags builds the image's tag map: user labels plus the internal tags
@@ -283,6 +278,7 @@ func (h *Handler) mergeImageTags(ctx context.Context, in map[string]string, req 
 	out[gcpImageNameTag] = req.Name
 
 	putIfSet(out, gcpImageSourceDiskTag, req.SourceDisk)
+	putIfSet(out, gcpImageSourceDiskIDTag, h.sourceDiskID(ctx, projectctx.ProjectOr(ctx, ""), req.SourceDisk))
 	putIfSet(out, gcpImageSourceSnapshotTag, req.SourceSnapshot)
 	putIfSet(out, gcecompute.ImageFamilyTag, req.Family)
 	putIfSet(out, gcpImageDescriptionTag, req.Description)

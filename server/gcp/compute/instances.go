@@ -281,11 +281,15 @@ func (h *Handler) diskVolumeID(
 		return "", err
 	}
 
+	sourceImage := initializeSourceImage(d)
+	tags := mergeDiskTags(nil, diskName, sourceImage)
+	putIfSet(tags, gcpDiskSourceImageIDTag, h.sourceImageID(ctx, rp.Project, sourceImage))
+
 	cfg := computedriver.VolumeConfig{
 		Size:             size,
 		VolumeType:       initializeDiskType(d),
 		AvailabilityZone: rp.ScopeName,
-		Tags:             mergeDiskTags(nil, diskName, initializeSourceImage(d)),
+		Tags:             tags,
 	}
 
 	vol, err := h.compute.CreateVolume(ctx, cfg)

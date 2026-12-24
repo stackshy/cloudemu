@@ -105,10 +105,15 @@ func writeImageFamilyNotFound(w http.ResponseWriter, rp gcprest.ResourcePath) {
 		"The resource 'projects/"+rp.Project+"/global/images/family/"+rp.Action+"' was not found")
 }
 
+// publicImageID is the id of an image in a public image project.
+func publicImageID(project, name string) string {
+	return numericID(project + "/" + name)
+}
+
 func toPublicImageResponse(img *gcecompute.PublicImage, host string) imageResponse {
 	resp := imageResponse{
 		Kind:              imageKind,
-		ID:                numericID(img.Project + "/" + img.Name),
+		ID:                publicImageID(img.Project, img.Name),
 		Name:              img.Name,
 		Status:            diskStatusReady,
 		SelfLink:          gcprest.SelfLink(host, img.Project, gcprest.ScopeGlobal, "", "images", img.Name),

@@ -9,6 +9,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
@@ -251,28 +252,35 @@ func (h *Handler) sourceImageSizeGb(ctx context.Context, project, ref string) (i
 }
 
 func (h *Handler) ownImageSizeGb(ctx context.Context, project, name string, family bool) (int, error) {
-	if family {
-		lookup, ok := h.compute.(imageFamilyLookup)
-		if !ok {
-			return 0, nil
-		}
-
-		img, found := lookup.ImageFromFamilyGCP(ctx, name)
-		if !found {
-			return 0, resourceNotFound("projects/" + project + "/global/images/family/" + name)
-		}
-
-		return atoiOrZero(img.Tags[gcpImageDiskSizeGbTag]), nil
-	}
-
-	img, err := findImageByName(ctx, h.compute, name)
-	if cerrors.IsNotFound(err) {
-		return 0, resourceNotFound("projects/" + project + "/global/images/" + name)
-	}
-
-	if err != nil {
+	img, err := h.ownImage(ctx, project, name, family)
+	if err != nil || img == nil {
 		return 0, err
 	}
 
 	return atoiOrZero(img.Tags[gcpImageDiskSizeGbTag]), nil
+}
+
+// ownImage finds a stored image by name, or the newest one of a family. It
+// returns nil when the driver cannot resolve families.
+func (h *Handler) ownImage(ctx context.Context, project, name string, family bool) (*computedriver.ImageInfo, error) {
+	if family {
+		lookup, ok := h.compute.(imageFamilyLookup)
+		if !ok {
+			return nil, nil
+		}
+
+		img, found := lookup.ImageFromFamilyGCP(ctx, name)
+		if !found {
+			return nil, resourceNotFound("projects/" + project + "/global/images/family/" + name)
+		}
+
+		return &img, nil
+	}
+
+	img, err := findImageByName(ctx, h.compute, name)
+	if cerrors.IsNotFound(err) {
+		return nil, resourceNotFound("projects/" + project + "/global/images/" + name)
+	}
+
+	return img, err
 }

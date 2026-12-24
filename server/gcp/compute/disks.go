@@ -96,7 +96,9 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	}
 
 	tags := mergeDiskTags(req.Labels, req.Name, req.SourceImage)
+	putIfSet(tags, gcpDiskSourceImageIDTag, h.sourceImageID(r.Context(), rp.Project, req.SourceImage))
 	putIfSet(tags, gcpDiskSourceSnapshotTag, req.SourceSnapshot)
+	putIfSet(tags, gcpDiskSourceSnapshotIDTag, h.sourceSnapshotID(r.Context(), rp.Project, req.SourceSnapshot))
 	putIfSet(tags, gcpDiskDescriptionTag, req.Description)
 
 	cfg := computedriver.VolumeConfig{
@@ -479,6 +481,7 @@ const diskStatusReady = "READY"
 func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host string, users []string) diskResponse {
 	name := tagOr(vol.Tags, gcpDiskNameTag, rp.ResourceName)
 	sourceImage := vol.Tags[gcpDiskSourceImageTag]
+	sourceSnapshot := vol.Tags[gcpDiskSourceSnapshotTag]
 
 	// A disk is zonal: its identity (zone, selfLink, type link) derives from the
 	// disk's own AvailabilityZone, not the request scope, so a read never
@@ -488,7 +491,7 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		zone = rp.ScopeName
 	}
 
-	resp := diskResponse{
+	return diskResponse{
 		Kind:              "compute#disk",
 		ID:                numericID(vol.ID),
 		Name:              name,
@@ -498,23 +501,15 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		Zone:              host + "/compute/v1/projects/" + rp.Project + "/zones/" + zone,
 		SelfLink:          gcprest.SelfLink(host, rp.Project, gcprest.ScopeZones, zone, "disks", name),
 		SourceImage:       sourceImage,
+		SourceImageID:     recordedSourceID(vol.Tags, gcpDiskSourceImageIDTag, sourceImage),
 		Users:             users,
 		Labels:            userLabels(vol.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(vol.Tags)),
 		CreationTimestamp: vol.CreatedAt,
-		SourceSnapshot:    vol.Tags[gcpDiskSourceSnapshotTag],
+		SourceSnapshot:    sourceSnapshot,
+		SourceSnapshotID:  recordedSourceID(vol.Tags, gcpDiskSourceSnapshotIDTag, sourceSnapshot),
 		Description:       vol.Tags[gcpDiskDescriptionTag],
 	}
-
-	if resp.SourceSnapshot != "" {
-		resp.SourceSnapshotID = numericID(resp.SourceSnapshot)
-	}
-
-	if sourceImage != "" {
-		resp.SourceImageID = numericID(sourceImage)
-	}
-
-	return resp
 }
 
 // diskUsersByName maps each disk name to the self-links of the instances it is
