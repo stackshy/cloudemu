@@ -22,7 +22,11 @@
 //	DELETE /v1/projects/{p}/roles/{roleId}                                        : Delete role
 //	PATCH  /v1/projects/{p}/roles/{roleId}                                        : Update role
 //
-// All state lives in the IAM driver:
+// iamcredentials.googleapis.com shares the service-account paths
+// (:generateAccessToken, :signBlob, :signJwt). The public keys that verify the
+// signatures are served on the www.googleapis.com paths of publicKeyPrefixes.
+//
+// All state lives in the shared iamdriver.IAM:
 //
 //   - Driver Users back ServiceAccounts (driver User.Name == SA email, User.ID
 //     == uniqueId).
@@ -41,6 +45,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/providers/gcp/resourceiam"
 	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
@@ -60,9 +65,11 @@ const (
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
 type Handler struct {
-	iam      iamdriver.IAM
-	tokens   *oauth.Store
-	policies gcpiam.Store
+	clock       config.Clock
+	systemKeyMu sync.Mutex // serializes first use of the Google-managed key
+	iam         iamdriver.IAM
+	tokens      *oauth.Store
+	policies    gcpiam.Store
 
 	// replaceMu serializes the read-modify-write updates of an account or role,
 	// so concurrent PATCHes do not lose a change or a revision bump.
@@ -71,7 +78,7 @@ type Handler struct {
 
 // New returns an IAM handler backed by drv.
 func New(drv iamdriver.IAM, opts ...Option) *Handler {
-	h := &Handler{iam: drv, policies: resourceiam.New()}
+	h := &Handler{iam: drv, clock: config.RealClock{}, policies: resourceiam.New()}
 
 	for _, opt := range opts {
 		opt(h)
@@ -94,12 +101,9 @@ func (h *Handler) store(w http.ResponseWriter) (iamdriver.GCPExtras, bool) {
 	return s, ok
 }
 
-// Matches returns true for any /v1/projects/{p}/{serviceAccounts|roles}[/…]
-// path. The catch-all match is safe because the GCP server registers more
-// specific handlers (compute, networks, gcs, …) ahead of this one. There's
-// no other IAM handler in the GCP namespace that this would shadow.
+// Matches recognizes IAM resources and public keys addressed by account email.
 func (*Handler) Matches(r *http.Request) bool {
-	if isGlobalPath(r.URL.Path) {
+	if isGlobalPath(r.URL.Path) || IsPublicKeyPath(r.URL.Path) {
 		return true
 	}
 
@@ -186,6 +190,11 @@ func parseRoute(urlPath string) (route, bool) {
 
 // ServeHTTP routes by URL shape and HTTP verb.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if IsPublicKeyPath(r.URL.Path) {
+		h.servePublicKeys(w, r)
+		return
+	}
+
 	if isGlobalPath(r.URL.Path) {
 		h.serveGlobal(w, r)
 		return

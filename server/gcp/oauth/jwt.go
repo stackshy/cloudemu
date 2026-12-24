@@ -12,18 +12,18 @@ import (
 
 // jwtHeader is the part of a JWT header the verifier reads.
 type jwtHeader struct {
-	Alg string `json:"alg"`
-	Kid string `json:"kid"`
+	Alg string
+	Kid string
 }
 
 // Claims is the part of a service-account JWT the emulator reads.
 type Claims struct {
-	Iss   string `json:"iss"`
-	Sub   string `json:"sub"`
-	Aud   string `json:"aud"`
-	Scope string `json:"scope"`
-	Iat   int64  `json:"iat"`
-	Exp   int64  `json:"exp"`
+	Iss   string
+	Sub   string
+	Aud   string
+	Scope string
+	Iat   int64
+	Exp   int64
 }
 
 // parsedJWT is a JWT split into its decoded parts, signature unverified.
@@ -47,11 +47,16 @@ func parseJWT(token string) (*parsedJWT, error) {
 
 	var out parsedJWT
 
-	if err := decodeJSONSegment(parts[0], &out.header); err != nil {
+	if err := decodeJSONSegment(parts[0], map[string]any{
+		"alg": &out.header.Alg, "kid": &out.header.Kid,
+	}); err != nil {
 		return nil, errMalformedJWT
 	}
 
-	if err := decodeJSONSegment(parts[1], &out.claims); err != nil {
+	if err := decodeJSONSegment(parts[1], map[string]any{
+		"iss": &out.claims.Iss, "sub": &out.claims.Sub, "aud": &out.claims.Aud,
+		"scope": &out.claims.Scope, "iat": &out.claims.Iat, "exp": &out.claims.Exp,
+	}); err != nil {
 		return nil, errMalformedJWT
 	}
 
@@ -70,13 +75,29 @@ func parseJWT(token string) (*parsedJWT, error) {
 	return &out, nil
 }
 
-func decodeJSONSegment(seg string, v any) error {
+// decodeJSONSegment decodes the named members of a JSON object into the pointers
+// of fields. Names match exactly, as RFC 7519 requires; decoding into a struct
+// would also take "Exp" for "exp".
+func decodeJSONSegment(seg string, fields map[string]any) error {
 	raw, err := base64.RawURLEncoding.DecodeString(strings.TrimRight(seg, "="))
 	if err != nil {
 		return err
 	}
 
-	return json.Unmarshal(raw, v)
+	var members map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &members); err != nil {
+		return err
+	}
+
+	for name, dst := range fields {
+		if v, ok := members[name]; ok {
+			if err := json.Unmarshal(v, dst); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
 }
 
 // verify checks the RS256 signature against any of the keys.

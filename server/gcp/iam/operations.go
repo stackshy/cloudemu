@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -63,6 +64,18 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 
 	email := buildSAEmail(in.AccountID, project)
 
+	// Serialize creation with delete and undelete so only a new identity
+	// loses the previous account's email-scoped tokens.
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
+	// Any lookup error revokes: only an account known to be live keeps its tokens.
+	if h.tokens != nil {
+		if _, err := h.iam.GetUser(r.Context(), email); err != nil {
+			h.tokens.Revoke(email)
+		}
+	}
+
 	// Persist as a driver User. The SA email is the natural primary key.
 	user, err := h.iam.CreateUser(r.Context(), iamdriver.UserConfig{
 		Name: email,
@@ -74,6 +87,7 @@ func (h *Handler) createServiceAccount(w http.ResponseWriter, r *http.Request, p
 	})
 	if err != nil {
 		writeCErr(w, err)
+
 		return
 	}
 
@@ -140,6 +154,9 @@ func (h *Handler) listServiceAccounts(w http.ResponseWriter, r *http.Request, pr
 // deleteServiceAccount deletes the account. The driver keeps it recoverable for
 // UndeleteServiceAccount.
 func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, email string) {
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
+
 	if err := h.iam.DeleteUser(r.Context(), email); err != nil {
 		writeCErr(w, err)
 		return
@@ -156,9 +173,6 @@ func (h *Handler) deleteServiceAccount(w http.ResponseWriter, r *http.Request, e
 // (displayName, description); an empty mask or "*" replaces both, and an
 // unknown path is a 400.
 func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, project, email string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	var in patchServiceAccountRequest
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -169,6 +183,10 @@ func (h *Handler) updateServiceAccount(w http.ResponseWriter, r *http.Request, p
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
 		return
 	}
+
+	// Taken after the body is read, so a slow client does not block the others.
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
 
 	existing, err := h.iam.GetUser(r.Context(), email)
 	if err != nil {
@@ -457,9 +475,6 @@ func writeStaleRole(w http.ResponseWriter) {
 // and an unknown path is a 400. A non-empty body etag must match the stored
 // one or the call fails 409 ABORTED. A soft-deleted role cannot be patched.
 func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, roleID string) {
-	h.replaceMu.Lock()
-	defer h.replaceMu.Unlock()
-
 	var in role
 	if !decodeJSONBody(w, r, &in) {
 		return
@@ -471,6 +486,9 @@ func (h *Handler) updateRole(w http.ResponseWriter, r *http.Request, project, ro
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", merr.Error())
 		return
 	}
+
+	h.replaceMu.Lock()
+	defer h.replaceMu.Unlock()
 
 	if h.roleTombstoned(r, roleID) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
@@ -618,7 +636,7 @@ func (h *Handler) createKey(w http.ResponseWriter, r *http.Request, project, ema
 		return
 	}
 
-	k, privPEM, err := h.mintKey(r.Context(), email, algorithm)
+	k, privPEM, err := h.mintKey(r.Context(), email, algorithm, keyTypeUserManaged)
 	if err != nil {
 		writeCErr(w, err)
 		return
@@ -659,6 +677,7 @@ func requestedKeyAlgorithm(w http.ResponseWriter, in *createKeyRequest) (string,
 func (h *Handler) keyJSON(project, email string, k *iamdriver.AccessKeyInfo, private string) serviceAccountKey {
 	out := toKeyJSON(project, email, k.AccessKeyID, private, k.CreatedAt, h.isKeyDisabled(k.AccessKeyID))
 
+	out.KeyType = keyTypeOf(k.SecretAccessKey)
 	out.KeyAlgorithm = keyAlgorithmOf(k.SecretAccessKey)
 
 	return out
@@ -671,20 +690,33 @@ func (h *Handler) getKey(w http.ResponseWriter, r *http.Request, project, email,
 		return
 	}
 
-	for i := range keys {
-		if keys[i].AccessKeyID == keyID {
-			// Empty private-key body on GET: GCP only returns the private
-			// material once at create time.
-			writeJSON(w, h.keyJSON(project, email, &keys[i], ""))
+	k := keyByID(keys, keyID)
+	if k == nil {
+		writeError(w, http.StatusNotFound, "NOT_FOUND",
+			"service account key "+keyID+" not found")
+
+		return
+	}
+
+	// Empty private-key body on GET: GCP only returns the private material once
+	// at create time.
+	out := h.keyJSON(project, email, k, "")
+	if !addPublicKey(w, &out, email, k, r.URL.Query().Get("publicKeyType")) {
+		return
+	}
+
+	writeJSON(w, out)
+}
+
+func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, project, email string) {
+	types := r.URL.Query()["keyTypes"]
+	for i, t := range types {
+		if (t != keyTypeUserManaged && t != keyTypeSystemManaged) || slices.Contains(types[:i], t) {
+			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for keyTypes: "+t)
 			return
 		}
 	}
 
-	writeError(w, http.StatusNotFound, "NOT_FOUND",
-		"service account key "+keyID+" not found")
-}
-
-func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, project, email string) {
 	keys, err := h.iam.ListAccessKeys(r.Context(), email)
 	if err != nil {
 		writeCErr(w, err)
@@ -694,14 +726,22 @@ func (h *Handler) listKeys(w http.ResponseWriter, r *http.Request, project, emai
 	sort.Slice(keys, func(i, j int) bool { return keys[i].AccessKeyID < keys[j].AccessKeyID })
 
 	out := listKeysResponse{Keys: make([]serviceAccountKey, 0, len(keys))}
+
 	for i := range keys {
-		out.Keys = append(out.Keys, h.keyJSON(project, email, &keys[i], ""))
+		key := h.keyJSON(project, email, &keys[i], "")
+		if len(types) == 0 || slices.Contains(types, key.KeyType) {
+			out.Keys = append(out.Keys, key)
+		}
 	}
 
 	writeJSON(w, out)
 }
 
 func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, email, keyID string) {
+	if !h.mutableKey(w, r, email, keyID) {
+		return
+	}
+
 	if err := h.iam.DeleteAccessKey(r.Context(), email, keyID); err != nil {
 		writeCErr(w, err)
 		return
@@ -710,7 +750,25 @@ func (h *Handler) deleteKey(w http.ResponseWriter, r *http.Request, email, keyID
 	writeJSON(w, struct{}{})
 }
 
-// isKeyDisabled reports whether keyID is disabled.
+// mutableKey guards all user mutations of Google-managed keys.
+func (h *Handler) mutableKey(w http.ResponseWriter, r *http.Request, email, keyID string) bool {
+	keys, err := h.iam.ListAccessKeys(r.Context(), email)
+	if err != nil {
+		writeCErr(w, err)
+		return false
+	}
+
+	if k := keyByID(keys, keyID); k != nil && keyTypeOf(k.SecretAccessKey) == keyTypeSystemManaged {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
+			"Google-managed service account keys cannot be deleted, disabled or enabled.")
+		return false
+	}
+
+	return true
+}
+
+// isKeyDisabled reports whether keyID currently carries the disabled bit set
+// via keys.disable (and not since cleared by keys.enable).
 func (h *Handler) isKeyDisabled(keyID string) bool {
 	s, ok := h.iam.(iamdriver.GCPExtras)
 	return ok && s.AccessKeyDisabled(keyID)
@@ -846,9 +904,7 @@ func toRoleJSON(project, roleID string, props *roleProps) role {
 
 // toKeyJSON builds the wire envelope for a service-account key. private is
 // only populated on create (GCP returns the private key material exactly
-// once); GET / LIST pass an empty string. createdAt (RFC3339) drives the
-// validity window; a zero value means "now". disabled reflects the handler's
-// keys.disable/enable state, since the driver has no such field.
+// once). GET and LIST pass an empty string.
 func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) serviceAccountKey {
 	validAfter := createdAt
 	if validAfter == "" {
@@ -869,7 +925,6 @@ func toKeyJSON(project, email, keyID, private, createdAt string, disabled bool) 
 		ValidAfterTime:  validAfter,
 		ValidBeforeTime: validBefore,
 		KeyOrigin:       "GOOGLE_PROVIDED",
-		KeyType:         "USER_MANAGED",
 		Disabled:        disabled,
 	}
 
