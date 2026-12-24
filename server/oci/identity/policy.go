@@ -41,6 +41,7 @@ func (h *Handler) createPolicy(w http.ResponseWriter, r *http.Request) {
 		Name:          body.Name,
 		Description:   body.Description,
 		Statements:    body.Statements,
+		VersionDate:   body.VersionDate,
 		FreeformTags:  body.FreeformTags,
 	})
 	if err != nil {

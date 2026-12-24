@@ -24,7 +24,7 @@ func TestPolicyCRUD(t *testing.T) {
 	})
 	require.NoError(t, err)
 	assert.Equal(t, []string{manageAllInDev}, created.Statements)
-	assert.Equal(t, created.TimeCreated, created.VersionDate)
+	assert.Empty(t, created.VersionDate, "OCI leaves versionDate unset unless the caller gives one")
 
 	got, err := m.GetStatementPolicy(ctx, created.ID)
 	require.NoError(t, err)
