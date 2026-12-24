@@ -23,12 +23,8 @@ const (
 // overrides applied: args replace (or clear), env is merged by name. An
 // override naming no container of the job is rejected.
 func applyOverrides(base []driver.Container, opts *driver.RunOptions) ([]driver.Container, error) {
-	if opts.TaskCount < 0 {
-		return nil, cerrors.New(cerrors.InvalidArgument, "overrides.taskCount must not be negative")
-	}
-
-	if opts.TaskCount > maxTaskCount {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "overrides.taskCount must be at most %d", maxTaskCount)
+	if err := validateOverrides(opts); err != nil {
+		return nil, err
 	}
 
 	out := cloneContainers(base)
@@ -54,6 +50,31 @@ func applyOverrides(base []driver.Container, opts *driver.RunOptions) ([]driver.
 	}
 
 	return out, nil
+}
+
+// validateOverrides holds a run's overrides to the rules of the job fields they
+// replace.
+func validateOverrides(opts *driver.RunOptions) error {
+	if opts.TaskCount < 0 {
+		return cerrors.New(cerrors.InvalidArgument, "overrides.taskCount must not be negative")
+	}
+
+	if opts.TaskCount > maxTaskCount {
+		return cerrors.Newf(cerrors.InvalidArgument, "overrides.taskCount must be at most %d", maxTaskCount)
+	}
+
+	if err := validateTimeout("overrides.timeout", opts.Timeout, maxJobTimeout); err != nil {
+		return err
+	}
+
+	for i := range opts.ContainerOverrides {
+		at := "overrides.containerOverrides[" + strconv.Itoa(i) + "]"
+		if err := validateEnv(at, opts.ContainerOverrides[i].Env, jobReservedEnv()); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 // overrideTarget finds the container an override addresses. An unnamed override

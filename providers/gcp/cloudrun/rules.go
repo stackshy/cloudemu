@@ -197,15 +197,19 @@ func validateScaling(svc *driver.Service) error {
 	return nil
 }
 
+// durationPattern is the JSON form of a google.protobuf.Duration: seconds with
+// up to nine fractional digits, ending with "s".
+var durationPattern = regexp.MustCompile(`^\d+(\.\d{1,9})?s$`)
+
 func validateTimeout(field, v string, limit time.Duration) error {
 	if v == "" {
 		return nil
 	}
 
 	d, err := time.ParseDuration(v)
-	if err != nil || !strings.HasSuffix(v, "s") || d <= 0 || d > limit {
+	if err != nil || !durationPattern.MatchString(v) || d <= 0 || d > limit {
 		return cerrors.Newf(cerrors.InvalidArgument,
-			"%s: %q must be a duration in seconds greater than 0 and at most %ds.", field, v, int(limit.Seconds()))
+			"%s: %q must be a duration in seconds ending with 's', greater than 0 and at most %ds.", field, v, int(limit.Seconds()))
 	}
 
 	return nil

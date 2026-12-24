@@ -293,3 +293,61 @@ func TestResourceUIDsAreUUID4(t *testing.T) {
 
 	check("task", tasks.Tasks[0].Uid)
 }
+
+// TestSDKRunOverridesValidated holds jobs.run overrides to the rules jobs.create
+// applies to the same fields.
+func TestSDKRunOverridesValidated(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	jobs := svc.Projects.Locations.Jobs
+
+	if _, err := jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("ov").Context(ctx).Do(); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	env := func(names ...string) []*run.GoogleCloudRunV2ContainerOverride {
+		co := &run.GoogleCloudRunV2ContainerOverride{}
+		for _, n := range names {
+			co.Env = append(co.Env, &run.GoogleCloudRunV2EnvVar{Name: n, Value: "h"})
+		}
+
+		return []*run.GoogleCloudRunV2ContainerOverride{co}
+	}
+
+	for name, tc := range map[string]struct {
+		overrides *run.GoogleCloudRunV2Overrides
+		want      string // "" accepts the run
+	}{
+		"not a duration": {&run.GoogleCloudRunV2Overrides{Timeout: "banana"}, "overrides.timeout: \"banana\""},
+		"minutes":        {&run.GoogleCloudRunV2Overrides{Timeout: "1m30s"}, "overrides.timeout: \"1m30s\""},
+		"milliseconds":   {&run.GoogleCloudRunV2Overrides{Timeout: "500ms"}, "overrides.timeout: \"500ms\""},
+		"over 168 hours": {&run.GoogleCloudRunV2Overrides{Timeout: "604801s"}, "at most 604800s"},
+		"reserved env":   {&run.GoogleCloudRunV2Overrides{ContainerOverrides: env("OK", "CLOUD_RUN_JOB")}, "CLOUD_RUN_JOB"},
+		"fractional":     {&run.GoogleCloudRunV2Overrides{Timeout: "3.5s"}, ""},
+		"longest":        {&run.GoogleCloudRunV2Overrides{Timeout: "604800s"}, ""},
+		"service env":    {&run.GoogleCloudRunV2Overrides{ContainerOverrides: env("PORT")}, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := jobs.Run(parent+"/jobs/ov", &run.GoogleCloudRunV2RunJobRequest{Overrides: tc.overrides}).Context(ctx).Do()
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("run: %v", err)
+				}
+
+				return
+			}
+
+			wantInvalidArgument(t, err, tc.want)
+		})
+	}
+}
+
+func wantInvalidArgument(t *testing.T, err error, want string) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != http.StatusBadRequest || !strings.Contains(gerr.Body, "INVALID_ARGUMENT") ||
+		!strings.Contains(gerr.Message, want) {
+		t.Fatalf("error = %v, want 400 INVALID_ARGUMENT containing %q", err, want)
+	}
+}
