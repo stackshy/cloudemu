@@ -160,6 +160,11 @@ type InstanceConfig struct {
 	// an empty field means "use the service default". Other engines ignore it.
 	AzureFlex AzureFlexOptions
 	Tags      map[string]string
+	// ReadReplicaSource names the server an Azure PostgreSQL Flexible Server
+	// replicates from; empty for a primary. PublicNetworkAccess is its network
+	// setting (Enabled/Disabled), defaulted to Enabled. Other engines ignore both.
+	ReadReplicaSource   string
+	PublicNetworkAccess string
 	// Scope records where the resource lives (Azure subscription/resource
 	// group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope
@@ -240,6 +245,11 @@ type Instance struct {
 	// replica identifiers reading from this instance.
 	ReadReplicaSource  string
 	ReadReplicaTargets []string
+	// ReplicationRole and PublicNetworkAccess are the Azure PostgreSQL Flexible
+	// Server replication role (Primary/AsyncReplica/GeoAsyncReplica) and network
+	// setting. Empty for other engines.
+	ReplicationRole     string
+	PublicNetworkAccess string
 	// PendingModifiedValues holds the deferrable ModifyDBInstance changes that
 	// have been requested with ApplyImmediately=false but not yet applied. It is
 	// nil when nothing is pending (AWS RDS DBInstance.PendingModifiedValues).
@@ -1018,7 +1028,7 @@ type ShortTermRetentionPolicy struct {
 }
 
 // LongTermRetentionPolicy is a database's backupLongTermRetentionPolicies/
-// default. Retentions are ISO-8601 durations, stored verbatim.
+// default. Retentions are ISO-8601 durations, kept as the caller wrote them.
 type LongTermRetentionPolicy struct {
 	Server           string
 	Database         string
@@ -1090,6 +1100,15 @@ type Configuration struct {
 	DefaultValue  string
 	AllowedValues string
 	ARN           string
+
+	// Description, DocumentationLink and the flags below are Azure PostgreSQL
+	// Flexible Server metadata. A static parameter (IsDynamicConfig false)
+	// takes effect after a restart; until then IsConfigPendingRestart is set.
+	Description            string
+	DocumentationLink      string
+	IsDynamicConfig        bool
+	IsReadOnly             bool
+	IsConfigPendingRestart bool
 }
 
 // Configurations is an OPTIONAL capability for reading and setting server

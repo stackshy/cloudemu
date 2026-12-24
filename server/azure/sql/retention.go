@@ -30,7 +30,7 @@ type policyBody struct {
 
 // serveSingletonPolicy routes a modeled singleton collection or its "default"
 // item: GET lists or reads, PUT and PATCH write through write, and DELETE is
-// not part of the API. get and write return the current properties.
+// not part of the API. get returns the current properties, write the stored ones.
 func serveSingletonPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, name string,
 	get func() (retentionProps, error), write policyWriter,
 ) {
@@ -43,13 +43,28 @@ func serveSingletonPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.R
 		return
 	}
 
-	cur, err := get()
-	if err != nil {
-		azurearm.WriteCErr(w, err)
+	var (
+		cur retentionProps
+		err error
+	)
+
+	switch r.Method {
+	case http.MethodGet:
+		cur, err = get()
+	case http.MethodPut, http.MethodPatch:
+		var body policyBody
+		if !azurearm.DecodeJSON(w, r, &body) {
+			return
+		}
+
+		cur, err = write(&body.Properties, r.Method == http.MethodPatch)
+	default:
+		writeMethodNotAllowed(w)
 		return
 	}
 
-	if r.Method != http.MethodGet && !writePolicy(w, r, &cur, write) {
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
 
@@ -64,37 +79,16 @@ func serveSingletonPolicy(w http.ResponseWriter, r *http.Request, rp *azurearm.R
 	azurearm.WriteJSON(w, http.StatusOK, singletonEnvelope(id, singletonDefault, rp, cur))
 }
 
-// writePolicy applies a PUT or PATCH body through write; it reports false
-// once it has written an error response.
-func writePolicy(w http.ResponseWriter, r *http.Request, cur *retentionProps, write policyWriter) bool {
-	if r.Method != http.MethodPut && r.Method != http.MethodPatch {
-		writeMethodNotAllowed(w)
-		return false
-	}
-
-	var body policyBody
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return false
-	}
-
-	out, err := write(cur, &body.Properties, r.Method == http.MethodPatch)
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return false
-	}
-
-	*cur = out
-
-	return true
-}
-
-// policyWriter stores in (merged onto cur for a PATCH) and returns the result.
-type policyWriter func(cur, in *retentionProps, merge bool) (retentionProps, error)
+// policyWriter stores in and returns the result. A patch keeps the stored value
+// of every field in leaves out.
+type policyWriter func(in *retentionProps, patch bool) (retentionProps, error)
 
 // serveRetention answers databases/{d}/backup{Short,Long}TermRetentionPolicies.
 func (h *Handler) serveRetention(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	ret, ok := h.db.(rdsdriver.DatabaseRetentionPolicies)
-	if !ok {
+	patches, canPatch := h.db.(rdsdriver.DatabaseRetentionPatches)
+
+	if !ok || (r.Method == http.MethodPatch && !canPatch) {
 		writeUnsupported(w, rp.SubResourceAction)
 		return
 	}
@@ -103,49 +97,31 @@ func (h *Handler) serveRetention(w http.ResponseWriter, r *http.Request, rp *azu
 
 	if strings.EqualFold(rp.SubResourceAction, subSTR) {
 		serveSingletonPolicy(w, r, rp, rp.Rest, func() (retentionProps, error) {
-			p, err := ret.GetShortTermRetention(ctx, server, db)
-			if err != nil {
-				return retentionProps{}, err
+			return strProps(ret.GetShortTermRetention(ctx, server, db))
+		}, func(in *retentionProps, patch bool) (retentionProps, error) {
+			p := &rdsdriver.ShortTermRetentionPolicy{Server: server, Database: db,
+				RetentionDays: in.RetentionDays, DiffBackupIntervalInHours: in.DiffBackupIntervalInHours}
+			if patch {
+				return strProps(patches.PatchShortTermRetention(ctx, p))
 			}
 
-			return retentionProps{RetentionDays: p.RetentionDays, DiffBackupIntervalInHours: p.DiffBackupIntervalInHours}, nil
-		}, func(cur, in *retentionProps, merge bool) (retentionProps, error) {
-			if merge {
-				mergeInts(cur, in)
-			}
-
-			p, err := ret.SetShortTermRetention(ctx, &rdsdriver.ShortTermRetentionPolicy{Server: server, Database: db,
-				RetentionDays: in.RetentionDays, DiffBackupIntervalInHours: in.DiffBackupIntervalInHours})
-			if err != nil {
-				return retentionProps{}, err
-			}
-
-			return retentionProps{RetentionDays: p.RetentionDays, DiffBackupIntervalInHours: p.DiffBackupIntervalInHours}, nil
+			return strProps(ret.SetShortTermRetention(ctx, p))
 		})
 
 		return
 	}
 
 	serveSingletonPolicy(w, r, rp, rp.Rest, func() (retentionProps, error) {
-		p, err := ret.GetLongTermRetention(ctx, server, db)
-		if err != nil {
-			return retentionProps{}, err
-		}
-
-		return ltrProps(p), nil
-	}, func(cur, in *retentionProps, merge bool) (retentionProps, error) {
-		if merge {
-			mergeLTR(cur, in)
-		}
-
-		p, err := ret.SetLongTermRetention(ctx, &rdsdriver.LongTermRetentionPolicy{Server: server, Database: db,
+		return ltrProps(ret.GetLongTermRetention(ctx, server, db))
+	}, func(in *retentionProps, patch bool) (retentionProps, error) {
+		p := &rdsdriver.LongTermRetentionPolicy{Server: server, Database: db,
 			WeeklyRetention: in.WeeklyRetention, MonthlyRetention: in.MonthlyRetention,
-			YearlyRetention: in.YearlyRetention, WeekOfYear: in.WeekOfYear})
-		if err != nil {
-			return retentionProps{}, err
+			YearlyRetention: in.YearlyRetention, WeekOfYear: in.WeekOfYear}
+		if patch {
+			return ltrProps(patches.PatchLongTermRetention(ctx, p))
 		}
 
-		return ltrProps(p), nil
+		return ltrProps(ret.SetLongTermRetention(ctx, p))
 	})
 }
 
@@ -162,9 +138,10 @@ func (h *Handler) serveConnectionPolicy(w http.ResponseWriter, r *http.Request, 
 	serveSingletonPolicy(w, r, rp, rp.SubResourceName, func() (retentionProps, error) {
 		v, err := cp.GetConnectionPolicy(ctx, server)
 		return retentionProps{ConnectionType: v}, err
-	}, func(cur, in *retentionProps, merge bool) (retentionProps, error) {
-		if merge && in.ConnectionType == "" {
-			return *cur, nil
+	}, func(in *retentionProps, patch bool) (retentionProps, error) {
+		if patch && in.ConnectionType == "" {
+			v, err := cp.GetConnectionPolicy(ctx, server)
+			return retentionProps{ConnectionType: v}, err
 		}
 
 		v, err := cp.SetConnectionPolicy(ctx, server, in.ConnectionType)
@@ -173,35 +150,19 @@ func (h *Handler) serveConnectionPolicy(w http.ResponseWriter, r *http.Request, 
 	})
 }
 
-func ltrProps(p *rdsdriver.LongTermRetentionPolicy) retentionProps {
+func strProps(p *rdsdriver.ShortTermRetentionPolicy, err error) (retentionProps, error) {
+	if err != nil {
+		return retentionProps{}, err
+	}
+
+	return retentionProps{RetentionDays: p.RetentionDays, DiffBackupIntervalInHours: p.DiffBackupIntervalInHours}, nil
+}
+
+func ltrProps(p *rdsdriver.LongTermRetentionPolicy, err error) (retentionProps, error) {
+	if err != nil {
+		return retentionProps{}, err
+	}
+
 	return retentionProps{WeeklyRetention: p.WeeklyRetention, MonthlyRetention: p.MonthlyRetention,
-		YearlyRetention: p.YearlyRetention, WeekOfYear: p.WeekOfYear}
-}
-
-// mergeInts fills the PATCH request's unset short-term fields from cur.
-func mergeInts(cur, in *retentionProps) {
-	if in.RetentionDays == 0 {
-		in.RetentionDays = cur.RetentionDays
-	}
-
-	if in.DiffBackupIntervalInHours == 0 {
-		in.DiffBackupIntervalInHours = cur.DiffBackupIntervalInHours
-	}
-}
-
-// mergeLTR fills the PATCH request's unset long-term fields from cur.
-func mergeLTR(cur, in *retentionProps) {
-	for _, f := range []struct{ dst, src *string }{
-		{&in.WeeklyRetention, &cur.WeeklyRetention},
-		{&in.MonthlyRetention, &cur.MonthlyRetention},
-		{&in.YearlyRetention, &cur.YearlyRetention},
-	} {
-		if *f.dst == "" {
-			*f.dst = *f.src
-		}
-	}
-
-	if in.WeekOfYear == 0 {
-		in.WeekOfYear = cur.WeekOfYear
-	}
+		YearlyRetention: p.YearlyRetention, WeekOfYear: p.WeekOfYear}, nil
 }

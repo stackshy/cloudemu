@@ -2,7 +2,6 @@ package sql
 
 import (
 	"context"
-	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
@@ -51,7 +50,11 @@ func (m *Mock) CreateManagedInstance(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, ok := m.managedInstances.Get(cfg.Name); ok {
+	if existing, ok := m.managedInstances.Get(cfg.Name); ok {
+		if !inScope(existing.Scope, cfg.Scope) {
+			return nil, nameTaken(cfg.Name + managedInstanceDomain)
+		}
+
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "managed instance %q already exists", cfg.Name)
 	}
 
@@ -69,7 +72,7 @@ func (m *Mock) CreateManagedInstance(
 		// GeoRedundant when the request omits it.
 		StorageAccountType: orDefault(cfg.StorageAccountType, "GeoRedundant"),
 		State:              miStateReady,
-		FQDN:               cfg.Name + ".managed.database.windows.net",
+		FQDN:               cfg.Name + managedInstanceDomain,
 		ARN:                m.miARN(cfg.Name),
 		Tags:               copyTags(cfg.Tags),
 		Scope:              cfg.Scope,
@@ -106,7 +109,8 @@ func (m *Mock) emitManagedInstanceMetrics(name string) {
 }
 
 // UpdateManagedInstance applies the non-zero fields of cfg to an existing
-// managed instance (PATCH merge semantics).
+// managed instance (PATCH merge semantics). An instance of another resource
+// group than cfg.Scope is reported as NotFound.
 //
 //nolint:gocritic // cfg matches the ManagedInstances capability interface signature.
 func (m *Mock) UpdateManagedInstance(
@@ -116,7 +120,7 @@ func (m *Mock) UpdateManagedInstance(
 	defer m.mu.Unlock()
 
 	mi, ok := m.managedInstances.Get(cfg.Name)
-	if !ok {
+	if !ok || !inScope(mi.Scope, cfg.Scope) {
 		return nil, cerrors.Newf(cerrors.NotFound, "managed instance %q not found", cfg.Name)
 	}
 
@@ -131,6 +135,8 @@ func (m *Mock) UpdateManagedInstance(
 	mi.StorageGB = orDefaultInt(cfg.StorageGB, mi.StorageGB)
 	mi.StorageAccountType = orDefault(cfg.StorageAccountType, mi.StorageAccountType)
 
+	// An instance restored from a snapshot older than the scope field has none;
+	// the first group that updates it owns it.
 	if mi.Scope.IsZero() {
 		mi.Scope = cfg.Scope
 	}
@@ -184,14 +190,22 @@ func (m *Mock) ListManagedInstances(_ context.Context) ([]rdsdriver.ManagedInsta
 
 // DeleteManagedInstance removes a managed instance and cascades to its managed
 // databases.
-func (m *Mock) DeleteManagedInstance(_ context.Context, name string) error {
+func (m *Mock) DeleteManagedInstance(ctx context.Context, name string) error {
+	return m.DeleteManagedInstanceInScope(ctx, name, scope.Scope{})
+}
+
+// DeleteManagedInstanceInScope is DeleteManagedInstance for an instance that
+// must belong to filter; one of another resource group is reported as NotFound.
+func (m *Mock) DeleteManagedInstanceInScope(_ context.Context, name string, filter scope.Scope) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.managedInstances.Delete(name) {
+	mi, ok := m.managedInstances.Get(name)
+	if !ok || !inScope(mi.Scope, filter) {
 		return cerrors.Newf(cerrors.NotFound, "managed instance %q not found", name)
 	}
 
+	m.managedInstances.Delete(name)
 	deleteByPrefix(m.managedDatabases, name+"/")
 
 	return nil
@@ -207,34 +221,6 @@ func (m *Mock) purgeManagedInstancesLocked(subscription, resourceGroup string) {
 			deleteByPrefix(m.managedDatabases, name+"/")
 		}
 	}
-}
-
-// migrateManagedInstanceScopes fills the scope of managed instances restored
-// from a snapshot taken before the scope was recorded. The instance's subnet
-// is the only id it kept: it carries the subscription and, in the common
-// layout, the instance's own resource group.
-func (m *Mock) migrateManagedInstanceScopes() {
-	for _, name := range m.managedInstances.Keys() {
-		mi, ok := m.managedInstances.Get(name)
-		if !ok || !mi.Scope.IsZero() {
-			continue
-		}
-
-		if s, ok := scopeFromID(mi.SubnetID); ok {
-			mi.Scope = s
-			m.managedInstances.Set(name, mi)
-		}
-	}
-}
-
-// scopeFromID returns the subscription and resource group of an ARM id.
-func scopeFromID(id string) (scope.Scope, bool) {
-	parts := strings.Split(strings.Trim(id, "/"), "/")
-	if len(parts) < 4 || !strings.EqualFold(parts[0], "subscriptions") || !strings.EqualFold(parts[2], "resourceGroups") {
-		return scope.Scope{}, false
-	}
-
-	return scope.Scope{Subscription: parts[1], ResourceGroup: parts[3]}, true
 }
 
 // StartManagedInstance moves a stopped managed instance back to ready.

@@ -49,14 +49,14 @@ func TestPurgeResourceGroupManagedInstances(t *testing.T) {
 	}
 }
 
-// TestRestoreMigratesManagedInstanceScope covers a snapshot taken before
-// managed instances recorded their scope: restore derives it from the subnet,
-// so the restored instance still joins the resource-group cascade.
-func TestRestoreMigratesManagedInstanceScope(t *testing.T) {
+// TestRestoreKeepsManagedInstanceScopeUnknown covers a snapshot taken before
+// managed instances recorded their scope. The network of an instance may live in
+// another resource group, so a purge of the network's group must not take it.
+func TestRestoreKeepsManagedInstanceScopeUnknown(t *testing.T) {
 	ctx := context.Background()
 	src := newTestMock()
 
-	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", SubnetID: subnetIn("rg1")})
+	_, err := src.CreateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", SubnetID: subnetIn("net-rg")})
 	requireNoError(t, err)
 
 	data, err := src.Snapshot(ctx, true)
@@ -64,14 +64,21 @@ func TestRestoreMigratesManagedInstanceScope(t *testing.T) {
 
 	dst := newTestMock()
 	requireNoError(t, dst.Restore(ctx, data))
+	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "net-rg"))
 
 	mi, err := dst.GetManagedInstance(ctx, "legacy")
 	requireNoError(t, err)
-	assertEqual(t, scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}, mi.Scope)
+	assertEqual(t, scope.Scope{}, mi.Scope)
 
-	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "rg1"))
+	// The first group that writes to it owns it, and its purge removes it.
+	app := scope.Scope{Subscription: "s1", ResourceGroup: "app-rg"}
+
+	mi, err = dst.UpdateManagedInstance(ctx, rdsdriver.ManagedInstanceConfig{Name: "legacy", Scope: app})
+	requireNoError(t, err)
+	assertEqual(t, app, mi.Scope)
+	requireNoError(t, dst.PurgeResourceGroup(ctx, "s1", "app-rg"))
 
 	if _, err := dst.GetManagedInstance(ctx, "legacy"); err == nil {
-		t.Error("migrated instance survived its group's purge")
+		t.Error("claimed instance survived its group's purge")
 	}
 }

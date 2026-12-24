@@ -75,12 +75,7 @@ func (h *Handler) serveFirewallRule(w http.ResponseWriter, r *http.Request, rp *
 	case http.MethodGet:
 		h.getOrListFirewall(w, r, rp, fw, false)
 	case http.MethodDelete:
-		if err := fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -102,7 +97,7 @@ func (*Handler) putFirewallRule(
 
 	out, err := fw.CreateFirewallRule(r.Context(), cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -187,12 +182,7 @@ func (h *Handler) serveVNetRule(w http.ResponseWriter, r *http.Request, rp *azur
 	case http.MethodGet:
 		h.getOrListVNet(w, r, rp, vr, false)
 	case http.MethodDelete:
-		if err := vr.DeleteVNetRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, vr.DeleteVNetRule(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -311,12 +301,7 @@ func (h *Handler) serveElasticPool(w http.ResponseWriter, r *http.Request, rp *a
 	case http.MethodGet:
 		h.getOrListPool(w, r, rp, ep, false)
 	case http.MethodDelete:
-		if err := ep.DeleteElasticPool(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, ep.DeleteElasticPool(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -466,12 +451,7 @@ func (h *Handler) serveFailoverGroup(w http.ResponseWriter, r *http.Request, rp 
 	case http.MethodPost: // .../failoverGroups/{name}/failover (and force/tryPlanned variants)
 		h.doFailover(w, r, rp, fg)
 	case http.MethodDelete:
-		if err := fg.DeleteFailoverGroup(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, fg.DeleteFailoverGroup(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}
@@ -635,12 +615,7 @@ func (h *Handler) serveAADAdmin(w http.ResponseWriter, r *http.Request, rp *azur
 
 		azurearm.WriteJSON(w, http.StatusOK, toARMAADAdmin(out, rp))
 	case http.MethodDelete:
-		if err := aad.DeleteAADAdmin(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusOK)
+		writeDeleted(w, aad.DeleteAADAdmin(r.Context(), rp.ResourceName, rp.SubResourceName))
 	default:
 		writeMethodNotAllowed(w)
 	}
