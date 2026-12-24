@@ -34,3 +34,21 @@ func TestConnectorProfileToWireOmitsCredentials(t *testing.T) {
 		t.Fatalf("connectorProfileProperties missing from describe output: %s", body)
 	}
 }
+
+func TestConnectorProfileToWireOmitsCreateOnlyFields(t *testing.T) {
+	p := &driver.ConnectorProfile{
+		ConnectorProfileName: "sf",
+		Extra: map[string]json.RawMessage{
+			"clientToken": json.RawMessage(`"tok-123"`),
+			"kmsArn":      json.RawMessage(`"arn:aws:kms:us-east-1:111111111111:key/abc"`),
+		},
+	}
+
+	out := connectorProfileToWire(p)
+
+	for _, k := range []string{"clientToken", "kmsArn", "connectorProfileConfig"} {
+		if _, ok := out[k]; ok {
+			t.Fatalf("create-only field %q echoed in describe output: %v", k, out)
+		}
+	}
+}

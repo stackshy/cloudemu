@@ -164,6 +164,17 @@ type connectorProfileConfigBody struct {
 	ConnectorProfileProperties json.RawMessage `json:"connectorProfileProperties"`
 }
 
+// connectorProfileCreateOnlyKeys are create-request fields that are not part of
+// the ConnectorProfile model, so Describe must not echo them: the config block,
+// the idempotency token and the KMS key ARN.
+//
+//nolint:gochecknoglobals // immutable key set, read-only after init.
+var connectorProfileCreateOnlyKeys = map[string]struct{}{
+	connectorProfileConfigKey: {},
+	"clientToken":             {},
+	"kmsArn":                  {},
+}
+
 // connectorProfileToWire renders a connector profile as its
 // DescribeConnectorProfiles restJson1 object. The properties are lifted to the
 // top-level connectorProfileProperties field; credentials are never echoed.
@@ -171,7 +182,7 @@ func connectorProfileToWire(p *driver.ConnectorProfile) map[string]any {
 	out := map[string]any{}
 
 	for k, v := range p.Extra {
-		if k == connectorProfileConfigKey {
+		if _, skip := connectorProfileCreateOnlyKeys[k]; skip {
 			continue
 		}
 
