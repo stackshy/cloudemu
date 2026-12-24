@@ -5,7 +5,6 @@ import (
 	"sort"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
@@ -134,17 +133,17 @@ func (h *Handler) listSnapshots(w http.ResponseWriter, r *http.Request, project 
 	}
 	h.mu.Unlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b snapshot) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
 	writeJSON(w, http.StatusOK, listSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
-func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort string) {
+func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, project, topicShort string) {
 	h.mu.Lock()
 	h.sweepSnapshotsLocked(h.now())
 	names := make([]string, 0)
@@ -160,7 +159,13 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, project, topicShort 
 	h.mu.Unlock()
 
 	sort.Strings(names)
-	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: names})
+
+	page, ok := pageOf(w, r, names)
+	if !ok {
+		return
+	}
+
+	writeJSON(w, http.StatusOK, listTopicSnapshotsResponse{Snapshots: page.Items, NextPageToken: page.NextPageToken})
 }
 
 // seek rewinds a subscription's ack cursor to a snapshot or a timestamp.

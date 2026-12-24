@@ -24,6 +24,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -159,7 +160,7 @@ func (h *Handler) serveNested(w http.ResponseWriter, r *http.Request, project, b
 	case resSubscriptions:
 		h.listTopicSubscriptions(w, r, project, name)
 	case resSnapshots:
-		h.listTopicSnapshots(w, project, name)
+		h.listTopicSnapshots(w, r, project, name)
 	default:
 		writeError(w, http.StatusNotFound, reasonNotFound, "unsupported nested collection: "+sub)
 	}
@@ -344,10 +345,10 @@ func (h *Handler) listTopics(w http.ResponseWriter, r *http.Request, project str
 		items = append(items, h.topicView(project, queues[i].Name, queues[i].Tags))
 	}
 
-	page, err := pagination.PaginateSorted(items, func(a, b topic) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -605,14 +606,41 @@ func (h *Handler) findQueueByName(r *http.Request, name string) (*mqdriver.Queue
 	return nil, cerrors.Newf(cerrors.NotFound, "%s not found", name)
 }
 
-func pageSize(r *http.Request) int {
-	if v := r.URL.Query().Get("pageSize"); v != "" {
-		if n, err := strconv.Atoi(v); err == nil && n > 0 {
-			return n
-		}
+// pageOf cuts the page the request asks for out of the ordered items. On an
+// invalid pageSize or pageToken it writes a 400 and returns ok false.
+func pageOf[T any](w http.ResponseWriter, r *http.Request, items []T) (page pagination.Page[T], ok bool) {
+	size, err := pageSize(r)
+	if err != nil {
+		writeErr(w, err)
+		return page, false
 	}
 
-	return 0
+	page, err = pagination.Paginate(items, r.URL.Query().Get("pageToken"), size)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+		return page, false
+	}
+
+	return page, true
+}
+
+// pageSize reads the int32 ?pageSize. Absent and 0 both mean the default size.
+func pageSize(r *http.Request) (int, error) {
+	v := r.URL.Query().Get("pageSize")
+	if v == "" {
+		return 0, nil
+	}
+
+	n, err := strconv.ParseInt(v, 10, 32)
+	if err != nil {
+		return 0, invalidArg("Invalid value at 'page_size' (TYPE_INT32), %q", v)
+	}
+
+	if n < 0 {
+		return 0, invalidArg("page_size must not be negative, got %d", n)
+	}
+
+	return int(n), nil
 }
 
 func encodeData(raw string) string {

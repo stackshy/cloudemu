@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 
@@ -224,5 +225,60 @@ func TestSDKPubSubSnapshotsAndSeek(t *testing.T) {
 
 	if _, err := svc.Projects.Snapshots.Delete("projects/demo/snapshots/snap1").Context(ctx).Do(); err != nil {
 		t.Fatalf("Snapshots.Delete: %v", err)
+	}
+}
+
+// TestSDKPubSubListPageSize guards that every list method rejects a negative or
+// non-numeric pageSize, and accepts 0 and sizes above the number of items.
+func TestSDKPubSubListPageSize(t *testing.T) {
+	ts, svc := newRawServer(t)
+
+	mustTopic(t, svc, retTopic)
+
+	for _, id := range []string{"one", "two"} {
+		mustSub(t, svc, retSub+id, &pubsubv1.Subscription{Topic: retTopic})
+
+		if _, err := svc.Projects.Snapshots.Create("projects/demo/snapshots/"+id,
+			&pubsubv1.CreateSnapshotRequest{Subscription: retSub + id}).Do(); err != nil {
+			t.Fatalf("create snapshot: %v", err)
+		}
+	}
+
+	if _, err := svc.Projects.Schemas.Create("projects/demo",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("sized").Do(); err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	want := map[string]int{
+		"-1": http.StatusBadRequest, "abc": http.StatusBadRequest, "1.5": http.StatusBadRequest,
+		"2147483648": http.StatusBadRequest, "": http.StatusOK, "0": http.StatusOK, "5000": http.StatusOK,
+	}
+
+	for _, list := range []string{
+		"topics", "subscriptions", "snapshots", "schemas", "schemas/sized:listRevisions",
+		"topics/ret-topic/subscriptions", "topics/ret-topic/snapshots",
+	} {
+		for size, code := range want {
+			resp := doRequest(t, ts, http.MethodGet, "/v1/projects/demo/"+list+"?pageSize="+size, "")
+			body := readBody(t, resp)
+
+			if resp.StatusCode != code {
+				t.Errorf("%s pageSize=%q: status %d, want %d; body=%s", list, size, resp.StatusCode, code, body)
+			}
+
+			if code == http.StatusBadRequest && (!strings.Contains(body, "INVALID_ARGUMENT") || !strings.Contains(body, "page_size")) {
+				t.Errorf("%s pageSize=%q: body=%s, want INVALID_ARGUMENT naming page_size", list, size, body)
+			}
+		}
+	}
+
+	page, err := svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).Do()
+	if err != nil || len(page.Snapshots) != 1 || page.NextPageToken == "" {
+		t.Fatalf("topic snapshots page 1 = %+v, %v; want one name and a token", page, err)
+	}
+
+	page, err = svc.Projects.Topics.Snapshots.List(retTopic).PageSize(1).PageToken(page.NextPageToken).Do()
+	if err != nil || len(page.Snapshots) != 1 || page.NextPageToken != "" {
+		t.Fatalf("topic snapshots page 2 = %+v, %v; want the last name", page, err)
 	}
 }

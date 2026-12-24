@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
@@ -285,10 +284,10 @@ func (h *Handler) listSchemas(w http.ResponseWriter, r *http.Request, project st
 	}
 	h.mu.RUnlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b schema) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -374,9 +373,8 @@ func (h *Handler) listSchemaRevisions(w http.ResponseWriter, r *http.Request, pr
 		return
 	}
 
-	page, err := pagination.Paginate(items, r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 

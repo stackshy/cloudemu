@@ -6,7 +6,6 @@ import (
 	"sort"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 )
 
@@ -377,10 +376,10 @@ func (h *Handler) listSubscriptions(w http.ResponseWriter, r *http.Request, proj
 	}
 	h.mu.RUnlock()
 
-	page, err := pagination.PaginateSorted(items, func(a, b subscription) bool { return a.Name < b.Name },
-		r.URL.Query().Get("pageToken"), pageSize(r))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
+
+	page, ok := pageOf(w, r, items)
+	if !ok {
 		return
 	}
 
@@ -402,10 +401,9 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 	h.mu.RUnlock()
 
 	sort.Strings(names)
-	page, err := pagination.Paginate(names, r.URL.Query().Get("pageToken"), pageSize(r))
 
-	if err != nil {
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid pageToken")
+	page, ok := pageOf(w, r, names)
+	if !ok {
 		return
 	}
 
