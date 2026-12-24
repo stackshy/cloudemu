@@ -3066,12 +3066,12 @@ func TestAWSECRPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
 		t.Fatalf("UpdatePullThroughCacheRule = %+v", updated)
 	}
 
-	validated, ok, err := awsP.ECR.ValidatePullThroughCacheRule(ctx, "ecr-public")
+	validated, err := awsP.ECR.ValidatePullThroughCacheRule(ctx, "ecr-public")
 	if err != nil {
 		t.Fatalf("ValidatePullThroughCacheRule: %v", err)
 	}
-	if !ok || validated.CustomRoleARN != newRole || validated.UpstreamRepositoryPrefix != "library" {
-		t.Fatalf("ValidatePullThroughCacheRule = %+v valid=%v", validated, ok)
+	if !validated.IsValid || validated.Rule.CustomRoleARN != newRole || validated.Rule.UpstreamRepositoryPrefix != "library" {
+		t.Fatalf("ValidatePullThroughCacheRule = %+v", validated)
 	}
 }
 

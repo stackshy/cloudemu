@@ -153,11 +153,11 @@ func TestPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
 	assert.Equal(t, credARN, updated.CredentialARN)
 	assert.Equal(t, "library", updated.UpstreamRepositoryPrefix)
 
-	validated, ok, err := m.ValidatePullThroughCacheRule(ctx, "ecr-public")
+	validated, err := m.ValidatePullThroughCacheRule(ctx, "ecr-public")
 	require.NoError(t, err)
-	assert.True(t, ok)
-	assert.Equal(t, newRole, validated.CustomRoleARN)
-	assert.Equal(t, "library", validated.UpstreamRepositoryPrefix)
+	assert.True(t, validated.IsValid)
+	assert.Equal(t, newRole, validated.Rule.CustomRoleARN)
+	assert.Equal(t, "library", validated.Rule.UpstreamRepositoryPrefix)
 
 	empty := ""
 	cleared, err := m.UpdatePullThroughCacheRule(ctx, "ecr-public", nil, &empty)
@@ -196,11 +196,11 @@ func TestPullThroughCacheRuleFieldValidation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, _, err = m.ValidatePullThroughCacheRule(ctx, "missing")
+	_, err = m.ValidatePullThroughCacheRule(ctx, "missing")
 	require.Error(t, err)
 	assert.Equal(t, excPullThroughRuleNotFound, ecrException(err))
 
-	_, _, err = m.ValidatePullThroughCacheRule(ctx, "")
+	_, err = m.ValidatePullThroughCacheRule(ctx, "")
 	require.Error(t, err)
 	assert.True(t, cerrors.IsInvalidArgument(err))
 }
