@@ -58,6 +58,7 @@ func (m *Mock) createSnapshotLocked(ctx context.Context, cfg cachedriver.Snapsho
 
 	m.snapshots.Set(name, snap)
 	m.seedTags(snap.ARN, cfg.Tags)
+	m.recordSnapshot(&snap)
 
 	return &snap, nil
 }
