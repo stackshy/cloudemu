@@ -146,11 +146,10 @@ func TestSDKPremiumFileAccountHasNoAccessTier(t *testing.T) {
 	assert.Nil(t, got.Properties.AccessTier, "FileStorage accounts report no access tier")
 }
 
-func TestSDKPremiumBlockBlobAccountReportsPremiumTier(t *testing.T) {
+func TestSDKPremiumBlockBlobAccountHasNoAccessTier(t *testing.T) {
 	accounts := newStorageFactory(t, armstorage.KindBlockBlobStorage, armstorage.SKUNamePremiumLRS).NewAccountsClient()
 
 	got, err := accounts.GetProperties(context.Background(), "rg-1", "stsas1", nil)
 	require.NoError(t, err)
-	require.NotNil(t, got.Properties.AccessTier)
-	assert.Equal(t, armstorage.AccessTierPremium, *got.Properties.AccessTier)
+	assert.Nil(t, got.Properties.AccessTier, "BlockBlobStorage accounts report no access tier")
 }

@@ -72,7 +72,6 @@ const (
 	// explicitly, so TLS1_2 matches the documented example, causes no Terraform
 	// drift, and reflects modern Azure hardening.
 	defaultMinTLSVersion       = "TLS1_2"
-	accessTierPremium          = "Premium"
 	defaultPublicNetworkAccess = "Enabled"
 	defaultHTTPSTrafficOnly    = true
 	defaultBlobPublicAccess    = false
@@ -1188,16 +1187,13 @@ func (h *Handler) accountCreatedAt(ctx context.Context, name string) string {
 	return a.CreatedAt
 }
 
-// reportedAccessTier is the accessTier an account reports. FileStorage
-// accounts have none, and premium block blob (BlockBlobStorage) accounts always
-// report Premium, which cannot be changed.
-// https://learn.microsoft.com/en-us/rest/api/storagerp/storage-accounts/get-properties#accesstier
+// reportedAccessTier is the accessTier an account reports. Premium file and
+// block blob accounts (FileStorage, BlockBlobStorage) report none: azurerm
+// rejects a planned access_tier on a BlockBlobStorage account, so reporting
+// Premium there breaks the next terraform plan.
 func reportedAccessTier(kind, tier string) *string {
-	switch {
-	case strings.EqualFold(kind, "FileStorage"):
+	if strings.EqualFold(kind, "FileStorage") || strings.EqualFold(kind, "BlockBlobStorage") {
 		return nil
-	case strings.EqualFold(kind, "BlockBlobStorage"):
-		tier = accessTierPremium
 	}
 
 	if tier == "" {
