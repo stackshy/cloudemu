@@ -146,9 +146,17 @@ func validateAccountDetails(d *driver.AccountDetails) error {
 		return cerrors.New(cerrors.InvalidArgument, "ContactLanguage must be EN or JA")
 	case len(d.UseCaseDescription) > maxUseCaseDescription:
 		return cerrors.Newf(cerrors.InvalidArgument, "UseCaseDescription must have at most %d characters", maxUseCaseDescription)
-	case len(d.AdditionalContactEmailAddresses) > maxAdditionalContacts:
+	}
+
+	return validateContacts(d.AdditionalContactEmailAddresses)
+}
+
+func validateContacts(addrs []string) error {
+	if len(addrs) > maxAdditionalContacts {
 		return cerrors.Newf(cerrors.InvalidArgument, "AdditionalContactEmailAddresses must have at most %d items", maxAdditionalContacts)
-	case slices.ContainsFunc(d.AdditionalContactEmailAddresses, invalidContact):
+	}
+
+	if slices.ContainsFunc(addrs, invalidContact) {
 		return cerrors.Newf(cerrors.InvalidArgument,
 			"AdditionalContactEmailAddresses must be email addresses of %d to %d characters", minContactAddress, maxContactAddress)
 	}
