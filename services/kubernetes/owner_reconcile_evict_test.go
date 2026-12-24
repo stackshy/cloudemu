@@ -327,13 +327,21 @@ func TestOwnerReconcile_DirectDeleteDeploymentEmitsOneModified(t *testing.T) {
 	}
 	defer watch.Body.Close()
 
+	// Start reading before the delete so events are not lost when the
+	// cancelled request closes its connection.
+	read := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(watch.Body) // ends with the context error once cancelled
+		read <- b
+	}()
+
 	deletePodByName(t, f.base, listDeploymentPods(t, f.base).Items[0].Name)
 
 	// Give the stream time to flush whatever the delete published, then stop it.
 	time.Sleep(300 * time.Millisecond)
 	cancel()
 
-	body, _ := io.ReadAll(watch.Body) // ends with the context error once cancelled
+	body := <-read
 
 	if n := strings.Count(string(body), `"type":"MODIFIED"`); n != 1 {
 		t.Fatalf("deployment MODIFIED events after one pod delete = %d, want 1", n)
