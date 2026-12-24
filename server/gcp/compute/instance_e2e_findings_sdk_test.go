@@ -2,10 +2,13 @@ package compute_test
 
 import (
 	"context"
+	"errors"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/api/googleapi"
 
 	"github.com/stackshy/cloudemu/v2"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
@@ -196,5 +199,83 @@ func TestSDKDeletionProtection(t *testing.T) {
 
 	if err := delOp.Wait(ctx); err != nil {
 		t.Fatalf("Delete wait: %v", err)
+	}
+}
+
+// accessConfigVM starts an instance and returns verbs that add and delete an
+// access config on it and one that lists the names nic0 has.
+func accessConfigVM(t *testing.T) (add, del func(nic, name string) error, names func() []string) {
+	t.Helper()
+
+	instances := newSDKInstancesClient(t, reviewServer(t))
+	ctx := context.Background()
+
+	mustInsert(t, instances, testZone, &computepb.Instance{
+		Name:              ptrStr("vm"),
+		MachineType:       ptrStr("zones/" + testZone + "/machineTypes/n1-standard-1"),
+		NetworkInterfaces: []*computepb.NetworkInterface{{Network: ptrStr("global/networks/default")}},
+	})
+
+	add = func(nic, name string) error {
+		_, err := instances.AddAccessConfig(ctx, &computepb.AddAccessConfigInstanceRequest{
+			Project: testProject, Zone: testZone, Instance: "vm", NetworkInterface: nic,
+			AccessConfigResource: &computepb.AccessConfig{Name: ptrStr(name)},
+		})
+
+		return err
+	}
+
+	del = func(nic, name string) error {
+		_, err := instances.DeleteAccessConfig(ctx, &computepb.DeleteAccessConfigInstanceRequest{
+			Project: testProject, Zone: testZone, Instance: "vm", NetworkInterface: nic, AccessConfig: name,
+		})
+
+		return err
+	}
+
+	names = func() []string {
+		out := []string{}
+		for _, ac := range mustGet(t, instances, testZone, "vm").GetNetworkInterfaces()[0].GetAccessConfigs() {
+			out = append(out, ac.GetName())
+		}
+
+		return out
+	}
+
+	return add, del, names
+}
+
+func wantBadRequest(t *testing.T, err error, text string) {
+	t.Helper()
+
+	var apiErr *googleapi.Error
+	if !errors.As(err, &apiErr) || apiErr.Code != 400 || !strings.Contains(apiErr.Message, text) {
+		t.Errorf("err=%v want a 400 containing %q", err, text)
+	}
+}
+
+// TestSDKAccessConfigUnknownInterface checks that access config verbs refuse a
+// network interface the instance does not have.
+func TestSDKAccessConfigUnknownInterface(t *testing.T) {
+	add, del, names := accessConfigVM(t)
+
+	wantBadRequest(t, add("nic99", "x"), "Invalid value for field 'networkInterface': 'nic99'")
+
+	if got := names(); len(got) != 0 {
+		t.Fatalf("access configs=%v want none", got)
+	}
+
+	if err := add("nic0", "x"); err != nil {
+		t.Fatal(err)
+	}
+
+	wantBadRequest(t, del("nic99", "x"), "Invalid value for field 'networkInterface': 'nic99'")
+
+	if got := names(); len(got) != 1 {
+		t.Errorf("access configs=%v want x", got)
+	}
+
+	if err := del("nic0", "x"); err != nil {
+		t.Error(err)
 	}
 }

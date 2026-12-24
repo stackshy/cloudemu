@@ -234,9 +234,8 @@ func (h *Handler) detachDriverVolume(
 
 // addAccessConfig handles POST .../instances/{name}/addAccessConfig?
 // networkInterface=nic0, appending an external-IP accessConfig to the
-// instance's network interface. CloudEmu models a single nic0, so
-// networkInterface is accepted (and validated when non-empty) but not used to
-// select among multiple NICs. Server-side defaults (type/name/networkTier,
+// instance's network interface. CloudEmu models a single nic0, so any other
+// networkInterface is refused. Server-side defaults (type/name/networkTier,
 // and a synthesized ephemeral natIP when the caller left it empty) are filled
 // the same way instances.insert fills them, so a client that adds an
 // accessConfig with no natIP gets one back on the next Get.
@@ -248,9 +247,8 @@ func (h *Handler) addAccessConfig(w http.ResponseWriter, r *http.Request, rp gcp
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	inst, ok := h.nicTarget(w, r, rp)
+	if !ok {
 		return
 	}
 
@@ -276,9 +274,8 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
-	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
-	if err != nil {
-		gcprest.WriteCErr(w, err)
+	inst, ok := h.nicTarget(w, r, rp)
+	if !ok {
 		return
 	}
 
