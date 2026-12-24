@@ -3027,6 +3027,54 @@ func TestContainerRegistryImageScan(t *testing.T) {
 	}
 }
 
+// TestAWSECRPullThroughCacheRuleCustomRoleAndPrefix covers the AWS-specific
+// pull-through cache rule surface: customRoleArn and upstreamRepositoryPrefix
+// survive Create, Describe, Update, and Validate.
+func TestAWSECRPullThroughCacheRuleCustomRoleAndPrefix(t *testing.T) {
+	ctx := context.Background()
+	awsP := NewAWS()
+
+	const role = "arn:aws:iam::123456789012:role/ptc"
+
+	created, err := awsP.ECR.CreatePullThroughCacheRule(ctx, &crdriver.PullThroughCacheRule{
+		ECRRepositoryPrefix:      "ecr-public",
+		UpstreamRegistryURL:      "public.ecr.aws",
+		CustomRoleARN:            role,
+		UpstreamRepositoryPrefix: "library",
+	})
+	if err != nil {
+		t.Fatalf("CreatePullThroughCacheRule: %v", err)
+	}
+	if created.CustomRoleARN != role || created.UpstreamRepositoryPrefix != "library" {
+		t.Fatalf("CreatePullThroughCacheRule = %+v", created)
+	}
+
+	rules, _, err := awsP.ECR.DescribePullThroughCacheRules(ctx, nil)
+	if err != nil {
+		t.Fatalf("DescribePullThroughCacheRules: %v", err)
+	}
+	if len(rules) != 1 || rules[0].CustomRoleARN != role || rules[0].UpstreamRepositoryPrefix != "library" {
+		t.Fatalf("DescribePullThroughCacheRules = %+v", rules)
+	}
+
+	newRole := "arn:aws:iam::123456789012:role/ptc-2"
+	updated, err := awsP.ECR.UpdatePullThroughCacheRule(ctx, "ecr-public", nil, &newRole)
+	if err != nil {
+		t.Fatalf("UpdatePullThroughCacheRule: %v", err)
+	}
+	if updated.CustomRoleARN != newRole || updated.UpstreamRepositoryPrefix != "library" {
+		t.Fatalf("UpdatePullThroughCacheRule = %+v", updated)
+	}
+
+	validated, ok, err := awsP.ECR.ValidatePullThroughCacheRule(ctx, "ecr-public")
+	if err != nil {
+		t.Fatalf("ValidatePullThroughCacheRule: %v", err)
+	}
+	if !ok || validated.CustomRoleARN != newRole || validated.UpstreamRepositoryPrefix != "library" {
+		t.Fatalf("ValidatePullThroughCacheRule = %+v valid=%v", validated, ok)
+	}
+}
+
 // Event Bus Tests
 func TestEventBusOperations(t *testing.T) {
 	ctx := context.Background()

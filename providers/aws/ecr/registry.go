@@ -87,8 +87,16 @@ func (m *Mock) DescribeRegistry(_ context.Context) (registryID string, cfg drive
 func (m *Mock) CreatePullThroughCacheRule(
 	_ context.Context, rule *driver.PullThroughCacheRule,
 ) (driver.PullThroughCacheRule, error) {
-	if rule.ECRRepositoryPrefix == "" {
-		return driver.PullThroughCacheRule{}, errors.New(errors.InvalidArgument, "ecrRepositoryPrefix is required")
+	if err := validatePullThroughPrefix(ptcPrefixField, rule.ECRRepositoryPrefix, true); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if err := validatePullThroughPrefix(ptcUpstreamPrefixFld, rule.UpstreamRepositoryPrefix, false); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if err := validateCustomRoleARN(rule.CustomRoleARN); err != nil {
+		return driver.PullThroughCacheRule{}, err
 	}
 
 	m.mu.Lock()
@@ -118,6 +126,16 @@ func (m *Mock) CreatePullThroughCacheRule(
 func (m *Mock) UpdatePullThroughCacheRule(
 	_ context.Context, prefix string, credentialARN, customRoleARN *string,
 ) (driver.PullThroughCacheRule, error) {
+	if err := validatePullThroughPrefix(ptcPrefixField, prefix, true); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if customRoleARN != nil {
+		if err := validateCustomRoleARN(*customRoleARN); err != nil {
+			return driver.PullThroughCacheRule{}, err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -178,6 +196,30 @@ func (m *Mock) allPullThroughRules() []driver.PullThroughCacheRule {
 	sortPullThrough(rules)
 
 	return rules
+}
+
+// ValidatePullThroughCacheRule looks up an existing rule and reports whether it
+// is usable. The emulator does not contact the upstream registry, so a found
+// rule is valid. The returned rule carries customRoleArn and
+// upstreamRepositoryPrefix so Validate can echo them. A missing prefix is
+// PullThroughCacheRuleNotFound.
+func (m *Mock) ValidatePullThroughCacheRule(
+	_ context.Context, prefix string,
+) (rule driver.PullThroughCacheRule, isValid bool, err error) {
+	if err := validatePullThroughPrefix(ptcPrefixField, prefix, true); err != nil {
+		return driver.PullThroughCacheRule{}, false, err
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	stored, ok := m.pullThrough[prefix]
+	if !ok {
+		return driver.PullThroughCacheRule{}, false, apiErrf(excPullThroughRuleNotFound,
+			"pull through cache rule for prefix %q not found", prefix)
+	}
+
+	return *stored, true, nil
 }
 
 // DeletePullThroughCacheRule removes a rule and returns the deleted rule, or
