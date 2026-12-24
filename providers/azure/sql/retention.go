@@ -139,7 +139,7 @@ func (m *Mock) SetLongTermRetention(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.storeLongTermLocked(*in)
+	return m.storeLongTermLocked(in)
 }
 
 // PatchLongTermRetention stores the fields in sets and keeps the others.
@@ -161,11 +161,14 @@ func (m *Mock) PatchLongTermRetention(
 	p.YearlyRetention = orDefault(p.YearlyRetention, cur.YearlyRetention)
 	p.WeekOfYear = orDefaultInt(p.WeekOfYear, cur.WeekOfYear)
 
-	return m.storeLongTermLocked(p)
+	return m.storeLongTermLocked(&p)
 }
 
-// storeLongTermLocked validates and stores p. The caller holds the write lock.
-func (m *Mock) storeLongTermLocked(p rdsdriver.LongTermRetentionPolicy) (*rdsdriver.LongTermRetentionPolicy, error) {
+// storeLongTermLocked validates in and stores a copy. The caller holds the write
+// lock.
+func (m *Mock) storeLongTermLocked(in *rdsdriver.LongTermRetentionPolicy) (*rdsdriver.LongTermRetentionPolicy, error) {
+	p := *in
+
 	if err := m.requireDatabase(p.Server, p.Database); err != nil {
 		return nil, err
 	}

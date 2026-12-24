@@ -13,6 +13,8 @@ var _ rdsdriver.ServerAdministrators = (*Mock)(nil)
 
 // SetServerAdministrator adds a Microsoft Entra administrator, or replaces the
 // one with the same object id.
+//
+//nolint:gocritic // cfg matches the ServerAdministrators capability interface signature.
 func (m *Mock) SetServerAdministrator(
 	_ context.Context, cfg rdsdriver.ServerAdministratorConfig,
 ) (*rdsdriver.ServerAdministrator, error) {

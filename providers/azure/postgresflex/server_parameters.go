@@ -213,9 +213,7 @@ func (p *serverParameter) allows(value string) bool {
 	case typeBoolean, typeEnumeration:
 		return p.lists(value)
 	case typeSet:
-		return value == "" || !slices.ContainsFunc(strings.Split(value, ","), func(item string) bool {
-			return !p.lists(strings.TrimSpace(item))
-		})
+		return p.listsAll(value)
 	case typeString:
 		ok, err := regexp.MatchString("^(?:"+p.Allowed+")$", value)
 		return err != nil || ok
@@ -227,6 +225,13 @@ func (p *serverParameter) allows(value string) bool {
 // lists reports whether value is one of the comma-separated allowed values.
 func (p *serverParameter) lists(value string) bool {
 	return slices.ContainsFunc(strings.Split(p.Allowed, ","), func(a string) bool { return strings.EqualFold(a, value) })
+}
+
+// listsAll reports whether every item of a comma-separated value is allowed.
+func (p *serverParameter) listsAll(value string) bool {
+	return value == "" || !slices.ContainsFunc(strings.Split(value, ","), func(item string) bool {
+		return !p.lists(strings.TrimSpace(item))
+	})
 }
 
 // inRange checks n against an allowed range "min-max", or a single value.
