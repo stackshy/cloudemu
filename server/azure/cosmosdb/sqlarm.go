@@ -115,6 +115,8 @@ const (
 	kindContainer
 	kindContainerThroughput
 	kindContainerMigrate
+	kindScriptList
+	kindScript
 )
 
 // sqlTarget is a parsed database-subtree request (the "container" field holds
@@ -124,6 +126,10 @@ type sqlTarget struct {
 	db        string
 	container string
 	migrate   string // "migratetoautoscale" | "migratetomanualthroughput"
+	// scriptSeg and script name a server-side script collection
+	// (storedProcedures, triggers, userDefinedFunctions) and one script in it.
+	scriptSeg string
+	script    string
 }
 
 // ServeHTTP parses the ARM path, verifies the parent account exists, then
@@ -132,6 +138,11 @@ type sqlTarget struct {
 func (a *ARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	serveARMSubtree(a.h, w, r, sqlDatabasesSeg, containersSeg, "unsupported Cosmos SQL resource path",
 		func(rp *azurearm.ResourcePath, t *sqlTarget) {
+			if t.kind == kindScriptList || t.kind == kindScript {
+				a.serveScripts(w, r, rp, t)
+				return
+			}
+
 			armDispatch(a.h, w, r, rp, t, a.spec, "unsupported Cosmos SQL resource path", childOps{
 				list:   a.listContainers,
 				single: a.containerResource,
@@ -203,6 +214,15 @@ func parseChildTail(db string, seg []string) (sqlTarget, bool) {
 		return parseThroughputTail(db, container, rest, kindContainerThroughput, kindContainerMigrate)
 	}
 
+	if _, ok := armScriptFamily(rest[0]); ok {
+		switch len(rest) {
+		case 1:
+			return sqlTarget{kind: kindScriptList, db: db, container: container, scriptSeg: rest[0]}, true
+		case scriptItemDepth:
+			return sqlTarget{kind: kindScript, db: db, container: container, scriptSeg: rest[0], script: rest[1]}, true
+		}
+	}
+
 	return sqlTarget{}, false
 }
 
@@ -240,9 +260,8 @@ func (a *ARMHandler) containerResource(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, container string,
 ) {
 	armServeChild(a.h, w, r, rp, db, container, singleChildOps{
-		put:     a.createOrUpdateContainer,
-		render:  a.renderContainerAny,
-		cleanup: a.h.attrs.delete,
+		put:    a.createOrUpdateContainer,
+		render: a.renderContainerAny,
 	})
 }
 
@@ -334,7 +353,7 @@ func (a *ARMHandler) renderContainer(
 				DefaultTTL:      attrs.defaultTTL,
 				UniqueKeyPolicy: uniqueKeyPolicyFromDef(attrs.uniqueKeys),
 				IndexingPolicy:  attrs.indexingPolicy,
-				RID:             containerRID(table),
+				RID:             resourceRID(table),
 				TS:              a.h.clock.Now().Unix(),
 				ETag:            azurearm.ETag(id),
 			},

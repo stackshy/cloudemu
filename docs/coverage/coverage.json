@@ -14079,13 +14079,22 @@
         "name": "CreateOrUpdateCluster"
       },
       {
+        "name": "CreateOrUpdateFirewallRule"
+      },
+      {
         "name": "DeleteCluster"
+      },
+      {
+        "name": "DeleteFirewallRule"
       },
       {
         "name": "DiscoverClusters"
       },
       {
         "name": "GetCluster"
+      },
+      {
+        "name": "GetFirewallRule"
       },
       {
         "name": "ListClustersByResourceGroup"
@@ -14095,6 +14104,9 @@
       },
       {
         "name": "ListConnectionStrings"
+      },
+      {
+        "name": "ListFirewallRules"
       },
       {
         "name": "PurgeResourceGroup"

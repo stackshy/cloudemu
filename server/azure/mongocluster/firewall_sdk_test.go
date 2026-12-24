@@ -1,0 +1,139 @@
+package mongocluster_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/arm"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/cloud"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/policy"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
+	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/mongocluster/armmongocluster"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/azure/mongocluster"
+	mongoclustersrv "github.com/stackshy/cloudemu/v2/server/azure/mongocluster"
+)
+
+type fakeCred struct{}
+
+func (fakeCred) GetToken(context.Context, policy.TokenRequestOptions) (azcore.AccessToken, error) {
+	return azcore.AccessToken{Token: "fake", ExpiresOn: time.Now().Add(time.Hour)}, nil
+}
+
+func newSDKClients(t *testing.T) (*armmongocluster.FirewallRulesClient, *armmongocluster.MongoClustersClient, *mongocluster.Mock) {
+	t.Helper()
+
+	mock := mongocluster.New(config.NewOptions())
+	ts := httptest.NewTLSServer(mongoclustersrv.New(mock))
+	t.Cleanup(ts.Close)
+
+	opts := &arm.ClientOptions{ClientOptions: azcore.ClientOptions{
+		Cloud: cloud.Configuration{Services: map[cloud.ServiceName]cloud.ServiceConfiguration{
+			cloud.ResourceManager: {Endpoint: ts.URL, Audience: "https://management.azure.com"},
+		}},
+		Transport: ts.Client(),
+		Retry:     policy.RetryOptions{MaxRetries: -1},
+	}}
+
+	rules, err := armmongocluster.NewFirewallRulesClient("sub1", fakeCred{}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	clusters, err := armmongocluster.NewMongoClustersClient("sub1", fakeCred{}, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return rules, clusters, mock
+}
+
+func putRule(ctx context.Context, c *armmongocluster.FirewallRulesClient, cluster, name, start, end string) (
+	armmongocluster.FirewallRulesClientCreateOrUpdateResponse, error,
+) {
+	poller, err := c.BeginCreateOrUpdate(ctx, "rg1", cluster, name, armmongocluster.FirewallRule{
+		Properties: &armmongocluster.FirewallRuleProperties{StartIPAddress: to.Ptr(start), EndIPAddress: to.Ptr(end)},
+	}, nil)
+	if err != nil {
+		return armmongocluster.FirewallRulesClientCreateOrUpdateResponse{}, err
+	}
+
+	return poller.PollUntilDone(ctx, nil)
+}
+
+func wantSDKStatus(t *testing.T, err error, status int, op string) {
+	t.Helper()
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != status {
+		t.Errorf("%s: got %v, want status %d", op, err, status)
+	}
+}
+
+func TestSDKFirewallRules(t *testing.T) {
+	ctx := context.Background()
+	rules, clusters, mock := newSDKClients(t)
+
+	_, err := putRule(ctx, rules, "mc1", "office", "10.0.0.1", "10.0.0.9")
+	wantSDKStatus(t, err, http.StatusNotFound, "rule on a missing cluster")
+
+	if _, _, err := mock.CreateOrUpdateCluster(ctx, "sub1", "rg1", "mc1", "eastus", &mongocluster.ClusterInput{}); err != nil {
+		t.Fatal(err)
+	}
+
+	created, err := putRule(ctx, rules, "mc1", "office", "10.0.0.1", "10.0.0.9")
+	if err != nil {
+		t.Fatalf("create rule: %v", err)
+	}
+
+	if *created.Properties.ProvisioningState != armmongocluster.ProvisioningStateSucceeded ||
+		*created.Type != "Microsoft.DocumentDB/mongoClusters/firewallRules" {
+		t.Errorf("created rule: %+v", created.FirewallRule)
+	}
+
+	if _, err := putRule(ctx, rules, "mc1", "office", "10.0.0.1", "10.0.0.50"); err != nil {
+		t.Fatalf("update rule: %v", err)
+	}
+
+	got, err := rules.Get(ctx, "rg1", "mc1", "office", nil)
+	if err != nil || *got.Properties.EndIPAddress != "10.0.0.50" {
+		t.Fatalf("get rule: %+v %v", got, err)
+	}
+
+	_, err = putRule(ctx, rules, "mc1", "bad", "10.0.0.9", "10.0.0.1")
+	wantSDKStatus(t, err, http.StatusBadRequest, "start above end")
+
+	pager := rules.NewListByMongoClusterPager("rg1", "mc1", nil)
+
+	page, err := pager.NextPage(ctx)
+	if err != nil || len(page.Value) != 1 {
+		t.Fatalf("list rules: %v %v", page.Value, err)
+	}
+
+	del, err := rules.BeginDelete(ctx, "rg1", "mc1", "office", nil)
+	if err != nil {
+		t.Fatalf("delete rule: %v", err)
+	}
+
+	if _, err := del.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("delete rule poll: %v", err)
+	}
+
+	_, err = rules.Get(ctx, "rg1", "mc1", "office", nil)
+	wantSDKStatus(t, err, http.StatusNotFound, "get a deleted rule")
+
+	delCluster, err := clusters.BeginDelete(ctx, "rg1", "mc1", nil)
+	if err != nil {
+		t.Fatalf("delete cluster: %v", err)
+	}
+
+	if _, err := delCluster.PollUntilDone(ctx, nil); err != nil {
+		t.Fatalf("delete cluster poll: %v", err)
+	}
+}
