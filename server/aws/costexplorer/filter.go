@@ -177,35 +177,17 @@ func compileDimension(d *dimensionValue, accountID string) (linePredicate, error
 }
 
 func compileTags(t *tagValues) (linePredicate, error) {
+	absent, err := parseTagMatchOptions(t.MatchOptions)
+	if err != nil {
+		return nil, err
+	}
+
+	if absent {
+		return compileTagsAbsent(t)
+	}
+
 	if t.Key == "" {
 		return nil, invalid("Tags.Key is required")
-	}
-
-	// API_GetCostAndUsage.html documents EQUALS, ABSENT, and CASE_SENSITIVE
-	// as the valid MatchOptions for Tags (default EQUALS, CASE_SENSITIVE).
-	hasAbsent := false
-
-	for _, opt := range t.MatchOptions {
-		switch opt {
-		case matchOptionEquals, matchOptionCaseSensitive:
-		case matchOptionAbsent:
-			hasAbsent = true
-		default:
-			return nil, invalid("MatchOption %q is not supported for Tags by the emulator; only %s, %s, %s are supported",
-				opt, matchOptionEquals, matchOptionAbsent, matchOptionCaseSensitive)
-		}
-	}
-
-	if hasAbsent {
-		if len(t.Values) > 0 {
-			return nil, invalid("Tags.Values must be omitted when MatchOptions contains ABSENT")
-		}
-
-		return func(l cost.Line) bool {
-			v, ok := l.Tags[t.Key]
-
-			return !ok || v == ""
-		}, nil
 	}
 
 	if len(t.Values) == 0 {
@@ -218,6 +200,44 @@ func compileTags(t *tagValues) (linePredicate, error) {
 		v, ok := l.Tags[t.Key]
 
 		return ok && vals[v]
+	}, nil
+}
+
+// parseTagMatchOptions reports whether opts contains ABSENT.
+// API_GetCostAndUsage.html documents EQUALS, ABSENT, and CASE_SENSITIVE
+// as the valid MatchOptions for Tags (default EQUALS, CASE_SENSITIVE).
+func parseTagMatchOptions(opts []string) (absent bool, err error) {
+	for _, opt := range opts {
+		switch opt {
+		case matchOptionEquals, matchOptionCaseSensitive:
+		case matchOptionAbsent:
+			absent = true
+		default:
+			return false, invalid("MatchOption %q is not supported for Tags by the emulator; only %s, %s, %s are supported",
+				opt, matchOptionEquals, matchOptionAbsent, matchOptionCaseSensitive)
+		}
+	}
+
+	return absent, nil
+}
+
+// compileTagsAbsent matches lines without the tag key, or lines with no tags
+// at all when Key is omitted (API_TagValues.html).
+func compileTagsAbsent(t *tagValues) (linePredicate, error) {
+	if len(t.Values) > 0 {
+		return nil, invalid("Tags.Values must be omitted when MatchOptions contains ABSENT")
+	}
+
+	if t.Key == "" {
+		return func(l cost.Line) bool {
+			return len(l.Tags) == 0
+		}, nil
+	}
+
+	return func(l cost.Line) bool {
+		v, ok := l.Tags[t.Key]
+
+		return !ok || v == ""
 	}, nil
 }
 

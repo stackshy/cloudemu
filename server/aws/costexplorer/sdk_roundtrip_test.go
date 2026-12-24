@@ -262,7 +262,7 @@ func newMultiRegionCostExplorerClient(t *testing.T) *ce.Client {
 		t.Fatalf("west RunInstances: %v", err)
 	}
 
-	if _, err := west.VPC.AllocateAddress(ctx, netdriver.ElasticIPConfig{}); err != nil {
+	if _, err := west.VPC.AllocateAddress(ctx, netdriver.ElasticIPConfig{Tags: map[string]string{"team": "net"}}); err != nil {
 		t.Fatalf("west AllocateAddress: %v", err)
 	}
 
@@ -668,6 +668,33 @@ func TestSDKGetCostAndUsageFilter(t *testing.T) {
 		}
 	})
 
+	t.Run("tags_absent_without_key", func(t *testing.T) {
+		envAbsent := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("env"), MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent}},
+		})
+		// The Elastic IP has a tag, but not "env": it is in envAbsent and not in untagged.
+		otherTag := queryMonthlyAmount(t, c, &cetypes.Expression{
+			Tags: &cetypes.TagValues{Key: aws.String("team"), Values: []string{"net"}},
+		})
+		if otherTag <= 0 {
+			t.Fatalf("Tags team=net = %v, want > 0", otherTag)
+		}
+
+		noKey := &cetypes.Expression{
+			Tags: &cetypes.TagValues{MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent}},
+		}
+
+		untagged := queryMonthlyAmount(t, c, noKey)
+		if untagged <= 0 || !approxEqual(untagged, envAbsent-otherTag) {
+			t.Fatalf("Tags ABSENT without Key = %v, want %v", untagged, envAbsent-otherTag)
+		}
+
+		tagged := queryMonthlyAmount(t, c, &cetypes.Expression{Not: noKey})
+		if !approxEqual(tagged, total-untagged) {
+			t.Fatalf("Not(Tags ABSENT without Key) = %v, want %v", tagged, total-untagged)
+		}
+	})
+
 	t.Run("nested_and_or_not", func(t *testing.T) {
 		ec2East := queryMonthlyAmount(t, c, &cetypes.Expression{
 			And: []cetypes.Expression{
@@ -820,6 +847,24 @@ func TestSDKGetCostForecastFilter(t *testing.T) {
 		if !approxEqual(amount(t, fcTag.Total.Amount), 2*rdsMonthly) {
 			t.Fatalf("forecast Tags env=prod = %v, want %v", amount(t, fcTag.Total.Amount), 2*rdsMonthly)
 		}
+
+		untagged := &cetypes.Expression{
+			Tags: &cetypes.TagValues{MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent}},
+		}
+
+		fcUntagged, err := c.GetCostForecast(ctx, &ce.GetCostForecastInput{
+			Granularity: cetypes.GranularityMonthly,
+			Metric:      cetypes.MetricUnblendedCost,
+			TimePeriod:  tp,
+			Filter:      untagged,
+		})
+		if err != nil {
+			t.Fatalf("GetCostForecast Tags ABSENT without Key: %v", err)
+		}
+
+		if want := 2 * queryMonthlyAmount(t, c, untagged); !approxEqual(amount(t, fcUntagged.Total.Amount), want) {
+			t.Fatalf("forecast Tags ABSENT without Key = %v, want %v", amount(t, fcUntagged.Total.Amount), want)
+		}
 	})
 }
 
@@ -926,6 +971,16 @@ func TestSDKCostExplorerFilterValidationErrors(t *testing.T) {
 			filter: &cetypes.Expression{
 				Tags: &cetypes.TagValues{
 					Key:          aws.String("env"),
+					Values:       []string{"prod"},
+					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent},
+				},
+			},
+			wantMsg: `Tags.Values must be omitted when MatchOptions contains ABSENT`,
+		},
+		{
+			name: "malformed_tags_absent_with_values_no_key",
+			filter: &cetypes.Expression{
+				Tags: &cetypes.TagValues{
 					Values:       []string{"prod"},
 					MatchOptions: []cetypes.MatchOption{cetypes.MatchOptionAbsent},
 				},
