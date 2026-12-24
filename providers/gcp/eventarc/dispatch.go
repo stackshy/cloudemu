@@ -99,14 +99,14 @@ type cloudEventEnvelope struct {
 // destination, or a failing delivery is swallowed so a publish never fails.
 func (m *Mock) dispatchEvent(ctx context.Context, bd *busData, event *ebdriver.Event) {
 	for _, rd := range bd.rules.All() {
-		m.deliverRule(ctx, &rd.rule, event)
+		m.deliverRule(ctx, bd, &rd.rule, event)
 	}
 }
 
 // deliverRule delivers event to the rule's destination when it matches,
 // reporting whether the event is done with: delivered, filtered out, or past
 // the recursion limit. Only a destination that fails reports false.
-func (m *Mock) deliverRule(ctx context.Context, rule *ebdriver.Rule, event *ebdriver.Event) bool {
+func (m *Mock) deliverRule(ctx context.Context, bd *busData, rule *ebdriver.Rule, event *ebdriver.Event) bool {
 	if rule.State != defaultTriggerState || !eventMatchesFilters(event, decodeFilters(rule.EventPattern)) {
 		return true
 	}
@@ -121,7 +121,12 @@ func (m *Mock) deliverRule(ctx context.Context, rule *ebdriver.Rule, event *ebdr
 		return true
 	}
 
-	return m.dispatchDestination(recursionguard.WithDepth(ctx, depth+1), dest, event)
+	project := bd.info.Scope.Project
+	if project == "" {
+		project = m.opts.ProjectID
+	}
+
+	return m.dispatchDestination(recursionguard.WithDepth(ctx, depth+1), project, dest, event)
 }
 
 // DeliverToTrigger delivers an event from a trigger's own transport (its
@@ -141,7 +146,7 @@ func (m *Mock) DeliverToTrigger(ctx context.Context, bus, trigger string, event 
 	m.stamp(event)
 	m.emitMetric(ctx, metricEventCount, 1, map[string]string{metricDimChannel: bus})
 
-	return m.deliverRule(ctx, &rd.rule, event)
+	return m.deliverRule(ctx, bd, &rd.rule, event)
 }
 
 // TriggerRef names a trigger by its backing bus and id.
@@ -177,15 +182,18 @@ func (m *Mock) stamp(event *ebdriver.Event) {
 	}
 }
 
-// dispatchDestination routes one event to a trigger destination, reporting
+// dispatchDestination routes one event to the destination of a trigger in
+// project, reporting
 // whether it was accepted. A nil peer, and the GKE and Workflows destinations,
 // which have no runtime to receive the event, count as accepted.
-func (m *Mock) dispatchDestination(ctx context.Context, dest *triggerDestination, event *ebdriver.Event) bool {
+func (m *Mock) dispatchDestination(
+	ctx context.Context, project string, dest *triggerDestination, event *ebdriver.Event,
+) bool {
 	switch {
 	case dest.CloudFunction != "":
 		return m.deliverFunction(ctx, lastSegment(dest.CloudFunction), event)
 	case dest.CloudRun != nil && dest.CloudRun.Service != "":
-		return m.deliverCloudRun(ctx, dest.CloudRun, event)
+		return m.deliverCloudRun(ctx, project, dest.CloudRun, event)
 	case dest.HTTPEndpoint != nil && dest.HTTPEndpoint.URI != "":
 		return m.deliverHTTP(ctx, dest.HTTPEndpoint.URI, event)
 	default:
@@ -207,7 +215,20 @@ func (m *Mock) deliverFunction(ctx context.Context, name string, event *ebdriver
 	return err == nil && (out == nil || out.Error == "")
 }
 
-func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, event *ebdriver.Event) bool {
+// CloudRunServiceName is the full name of the Cloud Run service a trigger in
+// project addresses; Eventarc reaches only services of the trigger's project. A
+// destination that names no region keeps the bare id.
+func CloudRunServiceName(project, region, service string) string {
+	if region == "" || strings.Contains(service, "/") {
+		return service
+	}
+
+	return "projects/" + project + "/locations/" + region + "/services/" + service
+}
+
+func (m *Mock) deliverCloudRun(
+	ctx context.Context, project string, dest *cloudRunDestination, event *ebdriver.Event,
+) bool {
 	if m.cloudRun == nil {
 		return true
 	}
@@ -219,7 +240,7 @@ func (m *Mock) deliverCloudRun(ctx context.Context, dest *cloudRunDestination, e
 		reqPath = "/"
 	}
 
-	resp, err := m.cloudRun.Invoke(ctx, dest.Service, crdriver.InvokeRequest{
+	resp, err := m.cloudRun.Invoke(ctx, CloudRunServiceName(project, dest.Region, dest.Service), crdriver.InvokeRequest{
 		Method: http.MethodPost, Path: reqPath, Headers: header, Body: body,
 	})
 

@@ -236,11 +236,11 @@ func deleteOptions(r *http.Request) driver.DeleteOptions {
 // inLocation reports whether a resource stored in have belongs to a request for
 // want; "-" spans every location.
 func inLocation(have, want string) bool {
-	return want == "-" || have == "" || have == want
+	return want == "-" || have == want
 }
 
 func (h *Handler) getService(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svc, err := h.cr.GetService(r.Context(), p.name)
+	svc, err := h.cr.GetService(r.Context(), p.serviceName(p.name))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -256,8 +256,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 		return
 	}
 
-	location := func(s *driver.Service) string { return s.Location }
-	items, next := pageInLocation(r, p, svcs, location, toServiceResource)
+	items, next := pageInScope(r, p, svcs, serviceScope, toServiceResource)
 
 	writeJSON(w, http.StatusOK, listServicesResponse{Services: items, NextPageToken: next})
 }
@@ -267,7 +266,7 @@ func (h *Handler) listServices(w http.ResponseWriter, r *http.Request, p *crPath
 // DeleteServiceOperation.Wait unmarshals the operation response into a Service,
 // erroring on an empty payload.
 func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPath) {
-	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.name, deleteOptions(r))
+	svc, err := h.cr.DeleteServiceWithOptions(r.Context(), p.serviceName(p.name), deleteOptions(r))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -278,7 +277,7 @@ func (h *Handler) deleteService(w http.ResponseWriter, r *http.Request, p *crPat
 
 func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPath) {
 	listPaged(w, r,
-		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.name) },
+		func() ([]driver.Revision, error) { return h.cr.ListRevisions(r.Context(), p.serviceName(p.name)) },
 		func(rev *driver.Revision) revisionResource { return toRevisionResource(rev, p) },
 		func(items []revisionResource, next string) listRevisionsResponse {
 			return listRevisionsResponse{Revisions: items, NextPageToken: next}
@@ -286,7 +285,7 @@ func (h *Handler) listRevisions(w http.ResponseWriter, r *http.Request, p *crPat
 }
 
 func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.GetRevision(r.Context(), p.subName)
+	rev, err := h.cr.GetRevision(r.Context(), revName(p, p.name, p.subName))
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -299,14 +298,14 @@ func (h *Handler) getRevision(w http.ResponseWriter, r *http.Request, p *crPath)
 // real Cloud Run's Revisions.Delete (whose operation resolves to the removed
 // Revision, as the GAPIC DeleteRevisionOperation.Wait expects).
 func (h *Handler) deleteRevision(w http.ResponseWriter, r *http.Request, p *crPath) {
-	rev, err := h.cr.GetRevision(r.Context(), p.subName)
+	rev, err := h.cr.GetRevision(r.Context(), revName(p, p.name, p.subName))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if !validateOnly(r) {
-		if err := h.cr.DeleteRevision(r.Context(), p.subName); err != nil {
+		if err := h.cr.DeleteRevision(r.Context(), revName(p, p.name, p.subName)); err != nil {
 			writeErr(w, err)
 			return
 		}

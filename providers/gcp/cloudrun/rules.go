@@ -77,7 +77,7 @@ func (m *Mock) checkNewRevision(svc *driver.Service, rev *driver.Revision) error
 				"and dashes, and be at most %d characters.", rev.Name, rev.Service+"-", maxRevisionNameLen)
 	}
 
-	if m.revisions.Has(rev.Name) {
+	if m.revisions.Has(revisionKey(rev)) {
 		return cerrors.Newf(cerrors.AlreadyExists,
 			"Revision with different configuration already exists: %q.", rev.Name)
 	}
@@ -144,7 +144,8 @@ func (m *Mock) validateTarget(svc *driver.Service, t *driver.TrafficTarget, i in
 		return nil
 	}
 
-	if rev, ok := m.revisions.Get(t.Revision); ok && rev.Service == svc.Name {
+	key := resourceRef{svc.Project, svc.Location, t.Revision}.key()
+	if rev, ok := m.revisions.Get(key); ok && rev.Service == svc.Name {
 		return nil
 	}
 

@@ -375,3 +375,106 @@ func TestSDKContainerPortNumber(t *testing.T) {
 	_, err = svcs.Create(parent, in).ServiceId("zero").Context(ctx).Do()
 	wantInvalidArgument(t, err, "containerPort: 0")
 }
+
+// TestSDKResourcesAreScopedToProjectAndLocation covers one service id and one
+// job id used in three scopes: each is its own resource.
+func TestSDKResourcesAreScopedToProjectAndLocation(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs, jobs := svc.Projects.Locations.Services, svc.Projects.Locations.Jobs
+
+	const (
+		europe  = "projects/" + project + "/locations/europe-west1"
+		other   = "projects/other/locations/" + location
+		nowhere = "projects/other/locations/asia-east1"
+	)
+
+	for _, at := range []string{parent, europe, other} {
+		in := sdkService()
+		in.Template.Containers[0].Image = at
+
+		if _, err := svcs.Create(at, in).ServiceId("web").Context(ctx).Do(); err != nil {
+			t.Fatalf("create service in %s: %v", at, err)
+		}
+
+		if _, err := jobs.Create(at, jobWith(1, 0, at)).JobId("batch").Context(ctx).Do(); err != nil {
+			t.Fatalf("create job in %s: %v", at, err)
+		}
+	}
+
+	_, err := svcs.Create(parent, sdkService()).ServiceId("web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusConflict, "already exists")
+
+	// A scope that holds neither finds, changes and deletes nothing.
+	_, err = svcs.Get(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.Patch(nowhere+"/services/web", sdkService()).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.Delete(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = svcs.GetIamPolicy(nowhere + "/services/web").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "web")
+	_, err = jobs.Get(nowhere + "/jobs/batch").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Patch(nowhere+"/jobs/batch", jobWith(1, 0, "x")).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Run(nowhere+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+	_, err = jobs.Delete(nowhere + "/jobs/batch").Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "batch")
+
+	if list, err := svcs.List(nowhere).Context(ctx).Do(); err != nil || len(list.Services) != 0 {
+		t.Fatalf("services of an empty scope = %+v, %v", list, err)
+	}
+
+	all, err := svcs.List("projects/" + project + "/locations/-").Context(ctx).Do()
+	if err != nil || len(all.Services) != 2 || all.Services[0].Name != europe+"/services/web" ||
+		all.Services[1].Name != parent+"/services/web" {
+		t.Fatalf("services across locations = %+v, %v", all, err)
+	}
+
+	runOp, err := jobs.Run(europe+"/jobs/batch", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	if exec.Template.Containers[0].Image != europe {
+		t.Fatalf("ran the job of another scope: %+v", exec.Template.Containers[0])
+	}
+
+	_, err = jobs.Executions.Get(parent + "/jobs/batch/executions/" + lastSeg(exec.Name)).Context(ctx).Do()
+	wantAPIError(t, err, http.StatusNotFound, "execution")
+
+	// Deleting one leaves its namesakes, their revisions and executions.
+	if _, err := svcs.Delete(parent + "/services/web").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete service: %v", err)
+	}
+
+	if _, err := jobs.Delete(parent + "/jobs/batch").Context(ctx).Do(); err != nil {
+		t.Fatalf("delete job: %v", err)
+	}
+
+	for _, at := range []string{europe, other} {
+		got, err := svcs.Get(at + "/services/web").Context(ctx).Do()
+		if err != nil || got.Template.Containers[0].Image != at {
+			t.Fatalf("service in %s = %+v, %v", at, got, err)
+		}
+
+		revs, err := svcs.Revisions.List(at + "/services/web").Context(ctx).Do()
+		if err != nil || len(revs.Revisions) != 1 || revs.Revisions[0].Containers[0].Image != at {
+			t.Fatalf("revisions in %s = %+v, %v", at, revs, err)
+		}
+
+		if job, err := jobs.Get(at + "/jobs/batch").Context(ctx).Do(); err != nil ||
+			job.Template.Template.Containers[0].Image != at {
+			t.Fatalf("job in %s = %+v, %v", at, job, err)
+		}
+	}
+
+	if execs, err := jobs.Executions.List(europe + "/jobs/batch").Context(ctx).Do(); err != nil || len(execs.Executions) != 1 {
+		t.Fatalf("executions = %+v, %v", execs, err)
+	}
+}

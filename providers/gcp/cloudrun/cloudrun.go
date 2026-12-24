@@ -48,13 +48,14 @@ type Mock struct {
 	executions *memstore.Store[*driver.Execution]
 	services   *memstore.Store[*driver.Service]
 	revisions  *memstore.Store[*driver.Revision]
-	// engineHandles maps a job id to the ContainerEngine handles its executions
+	// engineHandles maps a job key to the ContainerEngine handles its executions
 	// started. A present, non-empty entry is the engine-backed marker DeleteJob
 	// consults to tear down real containers; an absent entry means the job's
 	// executions were synthetic (no engine wired).
 	engineHandles *memstore.Store[[]string]
-	// handlersMu guards handlers, a Go handler registered per service id
-	// standing in for its container image (see Invoke/RegisterHandler).
+	// handlersMu guards handlers, the Go handlers standing in for container
+	// images, each registered under a bare service id (that id in every project
+	// and location) or a service key (see Invoke/RegisterHandler).
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	opts       *config.Options
@@ -82,8 +83,9 @@ func New(opts *config.Options) *Mock {
 // CreateJob stores a job spec without running it.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
-	name := lastSegment(cfg.Name)
+func (m *Mock) CreateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
+	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
+	name := ref.id
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
@@ -106,16 +108,16 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if m.jobs.Has(name) {
+	if m.jobs.Has(ref.key()) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
 	}
 
 	now := m.opts.Clock.Now()
 	job := &driver.Job{
 		Name:                 name,
-		Location:             regionOrDefault(cfg.Location),
-		LocationDefaulted:    cfg.Location == "",
-		Project:              cfg.Project,
+		Location:             ref.location,
+		LocationDefaulted:    parseRef(cfg.Name, "", cfg.Location).location == "",
+		Project:              ref.project,
 		UID:                  idgen.UUID(),
 		Generation:           1,
 		ObservedGeneration:   1,
@@ -138,7 +140,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	}
 
 	if !cfg.ValidateOnly {
-		m.jobs.Set(name, job)
+		m.jobs.Set(jobKey(job), job)
 	}
 
 	return cloneJob(job), nil
@@ -148,7 +150,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 // generation, and returns the mutated job.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, error) {
+func (m *Mock) UpdateJob(ctx context.Context, cfg driver.JobConfig) (*driver.Job, error) {
 	name := lastSegment(cfg.Name)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
@@ -162,7 +164,7 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(name)
+	job, ok := m.jobs.Get(m.resolve(ctx, m.jobs.Keys(), parseRef(cfg.Name, cfg.Project, cfg.Location)))
 	if !ok {
 		return nil, notFound("job", name)
 	}
@@ -197,28 +199,26 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job.Etag = newEtag(now, job.Generation)
 
 	if !cfg.ValidateOnly {
-		m.jobs.Set(name, job)
+		m.jobs.Set(jobKey(job), job)
 	}
 
 	return cloneJob(job), nil
 }
 
 // ListExecutions returns every stored execution of the named job.
-func (m *Mock) ListExecutions(_ context.Context, jobName string) ([]driver.Execution, error) {
-	id := lastSegment(jobName)
-
+func (m *Mock) ListExecutions(ctx context.Context, jobName string) ([]driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.jobs.Has(id) {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", id)
+	_, key, ok := find(ctx, m, m.jobs, jobName)
+	if !ok {
+		return nil, notFound("job", lastSegment(jobName))
 	}
 
-	return collectByParent(m.executions.SortedValues(), id,
-		func(e *driver.Execution) string { return e.JobName }, cloneExecution), nil
+	return collectByParent(m.executions.SortedValues(), key, executionJobKey, cloneExecution), nil
 }
 
-// collectByParent returns clones of every value whose parent id matches.
+// collectByParent returns clones of every value whose parent key matches.
 func collectByParent[T any](values []*T, parent string, parentOf func(*T) string, clone func(*T) *T) []T {
 	out := make([]T, 0, len(values))
 
@@ -232,11 +232,11 @@ func collectByParent[T any](values []*T, parent string, parentOf func(*T) string
 }
 
 // GetJob returns a job by id or fully qualified name.
-func (m *Mock) GetJob(_ context.Context, name string) (*driver.Job, error) {
+func (m *Mock) GetJob(ctx context.Context, name string) (*driver.Job, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	job, ok := m.jobs.Get(lastSegment(name))
+	job, _, ok := find(ctx, m, m.jobs, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", lastSegment(name))
 	}
@@ -275,7 +275,7 @@ func (m *Mock) DeleteJobWithOptions(
 
 	m.mu.Lock()
 
-	job, ok := m.jobs.Get(id)
+	job, key, ok := find(ctx, m, m.jobs, name)
 	if !ok {
 		m.mu.Unlock()
 
@@ -296,14 +296,14 @@ func (m *Mock) DeleteJobWithOptions(
 		return removed, nil
 	}
 
-	handles, _ := m.engineHandles.Get(id)
+	handles, _ := m.engineHandles.Get(key)
 
-	m.jobs.Delete(id)
-	m.engineHandles.Delete(id)
+	m.jobs.Delete(key)
+	m.engineHandles.Delete(key)
 
-	for _, key := range m.executions.Keys() {
-		if exec, ok := m.executions.Get(key); ok && exec.JobName == id {
-			m.executions.Delete(key)
+	for _, exec := range m.executions.All() {
+		if executionJobKey(exec) == key {
+			m.executions.Delete(executionKey(exec))
 		}
 	}
 
@@ -315,11 +315,11 @@ func (m *Mock) DeleteJobWithOptions(
 }
 
 // GetExecution returns an execution by id or fully qualified name.
-func (m *Mock) GetExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) GetExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(lastSegment(name))
+	exec, _, ok := find(ctx, m, m.executions, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}

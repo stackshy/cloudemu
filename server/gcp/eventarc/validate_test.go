@@ -161,7 +161,7 @@ func TestSDKEventarcDestinationCloudRunNotFound(t *testing.T) {
 	wantGoogleAPIError(t, err, 404, "ghost-run")
 
 	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
-		Name: "ghost-run", Location: testLocation,
+		Name: "ghost-run", Project: testProject, Location: testLocation,
 		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
 	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
@@ -205,7 +205,7 @@ func TestSDKEventarcPatchValidation(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
-		Name: "live", Location: testLocation,
+		Name: "live", Project: testProject, Location: testLocation,
 		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
 	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)

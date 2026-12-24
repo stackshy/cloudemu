@@ -28,8 +28,9 @@ const (
 // returns the reconciled service serving traffic at a stable URL.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
-	name := lastSegment(cfg.Name)
+func (m *Mock) CreateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
+	ref := m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location)
+	name := ref.id
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
 	}
@@ -41,24 +42,24 @@ func (m *Mock) CreateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.createServiceLocked(name, &cfg)
+	return m.createServiceLocked(ref, &cfg)
 }
 
-func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*driver.Service, error) {
-	if m.services.Has(name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
+func (m *Mock) createServiceLocked(ref resourceRef, cfg *driver.ServiceConfig) (*driver.Service, error) {
+	if m.services.Has(ref.key()) {
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", ref.id)
 	}
 
 	now := m.opts.Clock.Now()
 	svc := &driver.Service{
-		Name:       name,
+		Name:       ref.id,
 		UID:        idgen.UUID(),
 		Generation: 1,
 		CreateTime: now,
-		Location:   regionOrDefault(cfg.Location),
+		Location:   ref.location,
 
-		LocationDefaulted: cfg.Location == "",
-		Project:           cfg.Project,
+		LocationDefaulted: parseRef(cfg.Name, "", cfg.Location).location == "",
+		Project:           ref.project,
 	}
 	applyServiceConfig(svc, cfg)
 
@@ -79,20 +80,20 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 		return cloneService(svc), nil
 	}
 
-	m.revisions.Set(rev.Name, rev)
+	m.revisions.Set(revisionKey(rev), rev)
 	reconcile(svc, rev, now, svc.Location)
 
-	m.services.Set(name, svc)
+	m.services.Set(ref.key(), svc)
 
 	return cloneService(svc), nil
 }
 
 // GetService returns a service by id or fully qualified name.
-func (m *Mock) GetService(_ context.Context, name string) (*driver.Service, error) {
+func (m *Mock) GetService(ctx context.Context, name string) (*driver.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	svc, ok := m.services.Get(lastSegment(name))
+	svc, _, ok := find(ctx, m, m.services, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", lastSegment(name))
 	}
@@ -100,7 +101,7 @@ func (m *Mock) GetService(_ context.Context, name string) (*driver.Service, erro
 	return cloneService(svc), nil
 }
 
-// ListServices returns every stored service, sorted by id.
+// ListServices returns every stored service, sorted by project, location and id.
 func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -119,7 +120,7 @@ func (m *Mock) ListServices(_ context.Context) ([]driver.Service, error) {
 // the generation, and returns the reconciled service.
 //
 //nolint:gocritic // hugeParam: cfg is passed by value to satisfy the CloudRun driver interface.
-func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
+func (m *Mock) UpdateService(ctx context.Context, cfg driver.ServiceConfig) (*driver.Service, error) {
 	name := lastSegment(cfg.Name)
 	if name == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "service name is required")
@@ -128,14 +129,16 @@ func (m *Mock) UpdateService(_ context.Context, cfg driver.ServiceConfig) (*driv
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	svc, ok := m.services.Get(name)
+	ref := parseRef(cfg.Name, cfg.Project, cfg.Location)
+
+	svc, ok := m.services.Get(m.resolve(ctx, m.services.Keys(), ref))
 	if !ok {
 		if cfg.AllowMissing {
 			if err := validateServiceID(name, cfg.Annotations); err != nil {
 				return nil, err
 			}
 
-			return m.createServiceLocked(name, &cfg)
+			return m.createServiceLocked(m.newRef(ctx, cfg.Name, cfg.Project, cfg.Location), &cfg)
 		}
 
 		return nil, notFound("service", name)
@@ -184,11 +187,11 @@ func (m *Mock) updateServiceLocked(stored *driver.Service, cfg *driver.ServiceCo
 	if rev == nil {
 		reconcileStatus(svc, now, svc.Location)
 	} else {
-		m.revisions.Set(rev.Name, rev)
+		m.revisions.Set(revisionKey(rev), rev)
 		reconcile(svc, rev, now, svc.Location)
 	}
 
-	m.services.Set(svc.Name, svc)
+	m.services.Set(serviceKey(svc), svc)
 
 	return cloneService(svc), nil
 }
@@ -309,13 +312,13 @@ func (m *Mock) DeleteService(ctx context.Context, name string) error {
 // DeleteServiceWithOptions is DeleteService with an etag precondition and
 // validateOnly.
 func (m *Mock) DeleteServiceWithOptions(
-	_ context.Context, name string, opts driver.DeleteOptions,
+	ctx context.Context, name string, opts driver.DeleteOptions,
 ) (*driver.Service, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 
-	svc, ok := m.services.Get(id)
+	svc, key, ok := find(ctx, m, m.services, name)
 	if !ok {
 		m.mu.Unlock()
 
@@ -336,44 +339,50 @@ func (m *Mock) DeleteServiceWithOptions(
 		return removed, nil
 	}
 
-	m.services.Delete(id)
+	m.services.Delete(key)
 
-	for _, key := range m.revisions.Keys() {
-		if rev, ok := m.revisions.Get(key); ok && rev.Service == id {
-			m.revisions.Delete(key)
+	for _, rev := range m.revisions.All() {
+		if revisionServiceKey(rev) == key {
+			m.revisions.Delete(revisionKey(rev))
 		}
 	}
+
+	lastOfID := !m.services.Any(func(_ string, s *driver.Service) bool { return s.Name == id })
 
 	m.mu.Unlock()
 
 	m.handlersMu.Lock()
-	delete(m.handlers, id)
-	m.handlersMu.Unlock()
+	defer m.handlersMu.Unlock()
+
+	delete(m.handlers, key)
+
+	// A handler registered by bare id serves every service of that id.
+	if lastOfID {
+		delete(m.handlers, id)
+	}
 
 	return removed, nil
 }
 
 // ListRevisions returns every stored revision of the named service, sorted by id.
-func (m *Mock) ListRevisions(_ context.Context, serviceName string) ([]driver.Revision, error) {
-	id := lastSegment(serviceName)
-
+func (m *Mock) ListRevisions(ctx context.Context, serviceName string) ([]driver.Revision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if !m.services.Has(id) {
-		return nil, cerrors.Newf(cerrors.NotFound, "service %q not found", id)
+	_, key, ok := find(ctx, m, m.services, serviceName)
+	if !ok {
+		return nil, notFound("service", lastSegment(serviceName))
 	}
 
-	return collectByParent(m.revisions.SortedValues(), id,
-		func(r *driver.Revision) string { return r.Service }, cloneRevision), nil
+	return collectByParent(m.revisions.SortedValues(), key, revisionServiceKey, cloneRevision), nil
 }
 
 // GetRevision returns a revision by id or fully qualified name.
-func (m *Mock) GetRevision(_ context.Context, name string) (*driver.Revision, error) {
+func (m *Mock) GetRevision(ctx context.Context, name string) (*driver.Revision, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rev, ok := m.revisions.Get(lastSegment(name))
+	rev, _, ok := find(ctx, m, m.revisions, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "revision %q not found", lastSegment(name))
 	}
@@ -387,22 +396,22 @@ func (m *Mock) GetRevision(_ context.Context, name string) (*driver.Revision, er
 // of those would leave the service's own revision/traffic pointers dangling
 // at a revision that no longer exists. See
 // https://docs.cloud.google.com/run/docs/managing/revisions.
-func (m *Mock) DeleteRevision(_ context.Context, name string) error {
+func (m *Mock) DeleteRevision(ctx context.Context, name string) error {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	rev, ok := m.revisions.Get(id)
+	rev, key, ok := find(ctx, m, m.revisions, name)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "revision %q not found", id)
 	}
 
-	if svc, ok := m.services.Get(rev.Service); ok {
+	if svc, ok := m.services.Get(revisionServiceKey(rev)); ok {
 		siblings := 0
 
 		for _, r := range m.revisions.SortedValues() {
-			if r.Service == rev.Service {
+			if revisionServiceKey(r) == revisionServiceKey(rev) {
 				siblings++
 			}
 		}
@@ -412,7 +421,7 @@ func (m *Mock) DeleteRevision(_ context.Context, name string) error {
 		}
 	}
 
-	m.revisions.Delete(id)
+	m.revisions.Delete(key)
 
 	return nil
 }
@@ -525,6 +534,8 @@ func buildRevision(svc *driver.Service, now time.Time) *driver.Revision {
 		UID:                  idgen.UUID(),
 		Generation:           svc.Generation,
 		Service:              svc.Name,
+		Project:              svc.Project,
+		Location:             svc.Location,
 		CreateTime:           now,
 		UpdateTime:           now,
 		LaunchStage:          svc.LaunchStage,

@@ -1,0 +1,130 @@
+package cloudrun
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+)
+
+// resourceRef addresses a job, execution, service or revision. An empty project
+// or location was left out by the caller.
+type resourceRef struct {
+	project, location, id string
+}
+
+// parseRef reads a bare id or a projects/{p}/locations/{l}/.../{id} name. A
+// name that carries its own scope wins over the given project and location.
+func parseRef(name, project, location string) resourceRef {
+	const projectAt, locationAt, minParts = 1, 3, 5
+
+	parts := strings.Split(name, "/")
+	if len(parts) > minParts && parts[0] == "projects" && parts[2] == "locations" {
+		project, location = parts[projectAt], parts[locationAt]
+	}
+
+	return resourceRef{project: project, location: location, id: parts[len(parts)-1]}
+}
+
+// key is the store key of a resource: its ids are unique per project and
+// location, as real Cloud Run resource names are.
+func (r resourceRef) key() string { return r.project + "/" + r.location + "/" + r.id }
+
+// newRef is parseRef for a resource about to be created: a missing project is
+// the caller's and a missing location is the default region.
+func (m *Mock) newRef(ctx context.Context, name, project, location string) resourceRef {
+	ref := parseRef(name, project, location)
+	if ref.project == "" {
+		ref.project = projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	}
+
+	ref.location = regionOrDefault(ref.location)
+
+	return ref
+}
+
+// resolve finds the key among keys that ref addresses, or the key a new
+// resource of that name would get when there is none. A full name matches
+// exactly. A bare id, from the Go API or a request that names no region,
+// matches within the context's project when it carries one. Among several it
+// prefers the default project, then the default region, then the first by name.
+func (m *Mock) resolve(ctx context.Context, keys []string, ref resourceRef) string {
+	if ref.project == "" {
+		ref.project, _ = projectctx.Lookup(ctx)
+	}
+
+	if ref.project != "" && ref.location != "" {
+		return ref.key()
+	}
+
+	slices.Sort(keys)
+
+	const projectRank, regionRank = 2, 1
+
+	best, bestRank := "", -1
+
+	for _, key := range keys {
+		at := splitKey(key)
+		if at.id != ref.id || (ref.project != "" && at.project != ref.project) ||
+			(ref.location != "" && at.location != ref.location) {
+			continue
+		}
+
+		rank := 0
+		if at.project == m.opts.ProjectID {
+			rank += projectRank
+		}
+
+		if at.location == regionOrDefault("") {
+			rank += regionRank
+		}
+
+		if rank > bestRank {
+			best, bestRank = key, rank
+		}
+	}
+
+	if best == "" {
+		return m.newRef(ctx, ref.id, ref.project, ref.location).key()
+	}
+
+	return best
+}
+
+// find returns the stored resource name addresses (see resolve) and its key.
+func find[V any](ctx context.Context, m *Mock, store *memstore.Store[V], name string) (v V, key string, ok bool) {
+	key = m.resolve(ctx, store.Keys(), parseRef(name, "", ""))
+	v, ok = store.Get(key)
+
+	return v, key, ok
+}
+
+func splitKey(key string) resourceRef {
+	project, rest, _ := strings.Cut(key, "/")
+	location, id, _ := strings.Cut(rest, "/")
+
+	return resourceRef{project: project, location: location, id: id}
+}
+
+// The keys of a stored resource, and of the parent an execution or revision
+// belongs to.
+func jobKey(j *driver.Job) string { return resourceRef{j.Project, j.Location, j.Name}.key() }
+
+func serviceKey(s *driver.Service) string { return resourceRef{s.Project, s.Location, s.Name}.key() }
+
+func executionKey(e *driver.Execution) string {
+	return resourceRef{e.Project, e.Location, e.Name}.key()
+}
+
+func executionJobKey(e *driver.Execution) string {
+	return resourceRef{e.Project, e.Location, e.JobName}.key()
+}
+
+func revisionKey(r *driver.Revision) string { return resourceRef{r.Project, r.Location, r.Name}.key() }
+
+func revisionServiceKey(r *driver.Revision) string {
+	return resourceRef{r.Project, r.Location, r.Service}.key()
+}

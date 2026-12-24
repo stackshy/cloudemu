@@ -139,11 +139,11 @@ func nameTasks(exec *driver.Execution) {
 // CancelExecution marks every task that has not finished as canceled and
 // records the canceled count. Tasks that already succeeded or failed keep
 // their outcome, so canceling a finished execution changes nothing.
-func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) CancelExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(lastSegment(name))
+	exec, _, ok := find(ctx, m, m.executions, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", lastSegment(name))
 	}
@@ -170,30 +170,30 @@ func (m *Mock) CancelExecution(_ context.Context, name string) (*driver.Executio
 }
 
 // DeleteExecution removes an execution and returns the removed value.
-func (m *Mock) DeleteExecution(_ context.Context, name string) (*driver.Execution, error) {
+func (m *Mock) DeleteExecution(ctx context.Context, name string) (*driver.Execution, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id)
+	exec, key, ok := find(ctx, m, m.executions, name)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
 
-	m.executions.Delete(id)
+	m.executions.Delete(key)
 
 	return cloneExecution(exec), nil
 }
 
 // ListTasks returns the tasks of the named execution in index order.
-func (m *Mock) ListTasks(_ context.Context, executionName string) ([]driver.Task, error) {
+func (m *Mock) ListTasks(ctx context.Context, executionName string) ([]driver.Task, error) {
 	id := lastSegment(executionName)
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id)
+	exec, _, ok := find(ctx, m, m.executions, executionName)
 	if !ok {
 		return nil, cerrors.Newf(cerrors.NotFound, "execution %q not found", id)
 	}
@@ -202,7 +202,7 @@ func (m *Mock) ListTasks(_ context.Context, executionName string) ([]driver.Task
 }
 
 // GetTask returns a task by id ({execution}-{index}) or resource name.
-func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
+func (m *Mock) GetTask(ctx context.Context, name string) (*driver.Task, error) {
 	id := lastSegment(name)
 
 	cut := strings.LastIndex(id, "-")
@@ -218,7 +218,7 @@ func (m *Mock) GetTask(_ context.Context, name string) (*driver.Task, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	exec, ok := m.executions.Get(id[:cut])
+	exec, _, ok := find(ctx, m, m.executions, strings.TrimSuffix(name, id[cut:]))
 	if !ok || idx < 0 || idx >= len(exec.Tasks) {
 		return nil, cerrors.Newf(cerrors.NotFound, "task %q not found", id)
 	}

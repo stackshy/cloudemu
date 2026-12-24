@@ -1,0 +1,164 @@
+package cloudrun
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+)
+
+func webIn(project, location string) driver.ServiceConfig {
+	cfg := svcCfg()
+	cfg.Project, cfg.Location = project, location
+	cfg.Containers[0].Image = project + "/" + location
+
+	return cfg
+}
+
+func TestServiceNameResolution(t *testing.T) {
+	m := newMock(t, nil) // default project mock-project
+	ctx := context.Background()
+
+	for _, at := range [][2]string{{"a", "europe-west1"}, {"a", "us-central1"}, {"a", "asia-east1"}, {"b", "us-east1"}} {
+		_, err := m.CreateService(ctx, webIn(at[0], at[1]))
+		requireNoError(t, err)
+	}
+
+	image := func(ctx context.Context, name string) string {
+		t.Helper()
+
+		svc, err := m.GetService(ctx, name)
+		requireNoError(t, err)
+
+		return svc.Containers[0].Image
+	}
+
+	for name, want := range map[string]string{
+		"web": "a/us-central1", // the default region wins over the first by name
+		"projects/a/locations/europe-west1/services/web": "a/europe-west1",
+		"projects/b/locations/us-east1/services/web":     "b/us-east1",
+	} {
+		if got := image(ctx, name); got != want {
+			t.Errorf("GetService(%q) = %s, want %s", name, got, want)
+		}
+	}
+
+	if got := image(projectctx.WithProject(ctx, "b"), "web"); got != "b/us-east1" {
+		t.Errorf("bare id in project b = %s", got)
+	}
+
+	_, err := m.GetService(projectctx.WithProject(ctx, "c"), "web")
+	wantCode(t, err, cerrors.NotFound, "web")
+	_, err = m.GetService(ctx, "projects/b/locations/us-central1/services/web")
+	wantCode(t, err, cerrors.NotFound, "web")
+
+	// The default project wins over every other.
+	bare := webIn("", "")
+	_, err = m.CreateService(ctx, bare)
+	requireNoError(t, err)
+
+	svc, err := m.GetService(ctx, "web")
+	requireNoError(t, err)
+
+	if svc.Project != "mock-project" || svc.Location != "us-central1" || !svc.LocationDefaulted {
+		t.Fatalf("bare create = %s/%s defaulted=%v", svc.Project, svc.Location, svc.LocationDefaulted)
+	}
+
+	_, err = m.CreateService(ctx, bare)
+	wantCode(t, err, cerrors.AlreadyExists, "web")
+}
+
+func TestHandlerScope(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+	answer := func(body string) driver.HandlerFunc {
+		return func(context.Context, driver.InvokeRequest) (driver.InvokeResponse, error) {
+			return driver.InvokeResponse{Body: []byte(body)}, nil
+		}
+	}
+
+	const (
+		one = "projects/a/locations/us-east1/services/web"
+		two = "projects/a/locations/us-west1/services/web"
+	)
+
+	for _, region := range []string{"us-east1", "us-west1"} {
+		_, err := m.CreateService(ctx, webIn("a", region))
+		requireNoError(t, err)
+	}
+
+	invoke := func(name string) string {
+		t.Helper()
+
+		resp, err := m.Invoke(ctx, name, driver.InvokeRequest{})
+		requireNoError(t, err)
+
+		return string(resp.Body)
+	}
+
+	m.RegisterHandler("web", answer("any"))
+	m.RegisterHandler(two, answer("west"))
+
+	if a, b := invoke(one), invoke(two); a != "any" || b != "west" {
+		t.Fatalf("invoke = %q, %q", a, b)
+	}
+
+	// The bare handler lives until the last service of that id is gone.
+	requireNoError(t, m.DeleteService(ctx, two))
+
+	if got := invoke(one); got != "any" {
+		t.Fatalf("after deleting the namesake = %q", got)
+	}
+
+	requireNoError(t, m.DeleteService(ctx, one))
+
+	_, err := m.CreateService(ctx, webIn("a", "us-west1"))
+	requireNoError(t, err)
+
+	if got := invoke(two); !strings.HasPrefix(got, "Hello from") {
+		t.Fatalf("recreated service inherited a handler: %q", got)
+	}
+}
+
+// TestRestoreLegacySnapshot loads a snapshot written when resources were keyed
+// by bare id and executions and revisions carried no scope.
+func TestRestoreLegacySnapshot(t *testing.T) {
+	const legacy = `{
+		"jobs": {"batch": {"Name": "batch", "Project": "p", "Location": "europe-west1"}},
+		"executions": {"batch-1": {"Name": "batch-1", "JobName": "batch", "Tasks": [{"Index": 0}]}},
+		"services": {"web": {"Name": "web", "Project": "p", "Location": "europe-west1"},
+			"lib": {"Name": "lib", "Location": "us-central1"}},
+		"revisions": {"web-1": {"Name": "web-1", "Service": "web"}},
+		"engineHandles": {"batch": ["h1"]}
+	}`
+
+	eng := &fakeEngine{}
+	m := newMock(t, eng)
+	ctx := context.Background()
+	at := "projects/p/locations/europe-west1/"
+
+	requireNoError(t, m.Restore(ctx, json.RawMessage(legacy)))
+
+	revs, err := m.ListRevisions(ctx, at+"services/web")
+	requireNoError(t, err)
+
+	execs, err := m.ListExecutions(ctx, at+"jobs/batch")
+	requireNoError(t, err)
+
+	if len(revs) != 1 || len(execs) != 1 || len(execs[0].Tasks[0].UID) != 36 {
+		t.Fatalf("revisions = %+v, executions = %+v", revs, execs)
+	}
+
+	_, err = m.GetService(ctx, "projects/mock-project/locations/us-central1/services/lib")
+	requireNoError(t, err)
+
+	requireNoError(t, m.DeleteJob(ctx, at+"jobs/batch"))
+
+	if len(eng.stopped) != 1 || eng.stopped[0] != "h1" {
+		t.Fatalf("stopped = %v", eng.stopped)
+	}
+}

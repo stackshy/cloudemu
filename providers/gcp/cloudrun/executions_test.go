@@ -37,7 +37,7 @@ func TestCancelExecutionCancelsUnfinishedTasks(t *testing.T) {
 
 	// Simulate an in-flight execution: one task done, one still running.
 	m.mu.Lock()
-	stored, _ := m.executions.Get(exec.Name)
+	stored, _ := m.executions.Get(executionKey(exec))
 	stored.Tasks[1].State = taskRunning
 	stored.SucceededCount, stored.RunningCount = 1, 1
 	m.mu.Unlock()
@@ -69,7 +69,7 @@ func TestTasksAndDeleteExecution(t *testing.T) {
 		t.Fatalf("tasks = %+v err=%v", tasks, err)
 	}
 
-	task, err := m.GetTask(ctx, "projects/p/locations/l/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
+	task, err := m.GetTask(ctx, "projects/mock-project/locations/us-central1/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
 	if err != nil || task.Index != 0 {
 		t.Fatalf("task = %+v err=%v", task, err)
 	}

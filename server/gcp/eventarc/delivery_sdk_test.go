@@ -110,7 +110,7 @@ func (e *deliveryEnv) receiver(t *testing.T, name string, statuses ...int) *reco
 	t.Helper()
 
 	if _, err := e.cloud.CloudRun.CreateService(e.ctx, crdriver.ServiceConfig{
-		Name: name, Containers: []crdriver.Container{{Image: "gcr.io/demo/x"}},
+		Name: name, Project: testProject, Containers: []crdriver.Container{{Image: "gcr.io/demo/x"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestSDKTriggerValidateOnlyAndNestedMask(t *testing.T) {
 	ctx := context.Background()
 
 	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
-		Name: "s", Containers: []crdriver.Container{{Image: "gcr.io/demo/x"}},
+		Name: "s", Project: testProject, Containers: []crdriver.Container{{Image: "gcr.io/demo/x"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -495,4 +495,53 @@ func TestSDKTriggerFieldRules(t *testing.T) {
 
 	_, err = triggers.Delete(trig.Name).Etag("stale").Context(e.ctx).Do()
 	wantGoogleAPIError(t, err, 409, "etag")
+}
+
+// TestSDKTriggerReachesServiceOfItsRegion covers two services of one name: a
+// trigger delivers to the one in its project and destination region.
+func TestSDKTriggerReachesServiceOfItsRegion(t *testing.T) {
+	e := newDeliveryEnv(t)
+	topic := "projects/" + testProject + "/topics/orders"
+
+	if _, err := e.ps.Projects.Topics.Create(topic, &pubsub.Topic{}).Context(e.ctx).Do(); err != nil {
+		t.Fatal(err)
+	}
+
+	recs := map[string]*recorder{}
+
+	for _, scope := range []string{
+		testProject + "/europe-west1", testProject + "/" + testLocation, "other/" + testLocation,
+	} {
+		project, region, _ := strings.Cut(scope, "/")
+		if _, err := e.cloud.CloudRun.CreateService(e.ctx, crdriver.ServiceConfig{
+			Name: "dup", Project: project, Location: region, Containers: []crdriver.Container{{Image: "i"}},
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		recs[scope] = &recorder{}
+		e.cloud.CloudRun.RegisterHandler("projects/"+project+"/locations/"+region+"/services/dup", recs[scope].handle)
+	}
+
+	trigger := &eventarc.Trigger{
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.pubsub.topic.v1.messagePublished"}},
+		Transport:    &eventarc.Transport{Pubsub: &eventarc.Pubsub{Topic: topic}},
+		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "dup", Region: "europe-west1"}},
+	}
+	if _, err := e.ea.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("t").Context(e.ctx).Do(); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+
+	e.publish(t, topic, "aGk=")
+	waitFor(t, "the event in europe-west1", func() bool { return recs[testProject+"/europe-west1"].count() == 1 })
+
+	for scope, rec := range recs {
+		if scope != testProject+"/europe-west1" && rec.count() != 0 {
+			t.Errorf("service in %s received the event", scope)
+		}
+	}
+
+	trigger.Destination.CloudRun.Region = "asia-east1"
+	_, err := e.ea.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("none").Context(e.ctx).Do()
+	wantGoogleAPIError(t, err, 404, "dup")
 }

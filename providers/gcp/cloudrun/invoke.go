@@ -28,7 +28,7 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	id := lastSegment(name)
 
 	m.mu.Lock()
-	svc, ok := m.services.Get(id)
+	svc, key, ok := find(ctx, m, m.services, name)
 
 	var function string
 	if ok {
@@ -42,7 +42,12 @@ func (m *Mock) Invoke(ctx context.Context, name string, req driver.InvokeRequest
 	}
 
 	m.handlersMu.RLock()
-	h := m.handlers[id]
+
+	h := m.handlers[key]
+	if h == nil {
+		h = m.handlers[id]
+	}
+
 	m.handlersMu.RUnlock()
 
 	if h == nil && function != "" && m.functions != nil {
@@ -89,10 +94,15 @@ func (m *Mock) invokeFunction(ctx context.Context, name string, req *driver.Invo
 	return &driver.InvokeResponse{StatusCode: out.StatusCode, Body: out.Payload}, nil
 }
 
-// RegisterHandler plugs a Go handler in for the named service id, standing in
-// for its container image. Registering nil clears a previously registered
+// RegisterHandler plugs a Go handler in for the named service, standing in for
+// its container image: a bare id covers the service in every project and
+// location, a fully qualified name only that one. Registering nil clears a previously registered
 // handler, reverting the service to the echo stub.
 func (m *Mock) RegisterHandler(name string, handler driver.HandlerFunc) {
+	if ref := parseRef(name, "", ""); ref.project != "" {
+		name = ref.key()
+	}
+
 	m.handlersMu.Lock()
 	defer m.handlersMu.Unlock()
 

@@ -28,6 +28,13 @@ type DeleteOptions struct {
 }
 
 // CloudRun is the control-plane surface for Cloud Run Jobs and Services.
+//
+// Every resource belongs to one project and location, so the same id may exist
+// in several. A fully qualified projects/{p}/locations/{l}/... name addresses
+// exactly one resource. A bare id is for callers with a single scope: on create
+// it lands in the project and location of the config (by default the
+// configured project and us-central1), and on lookup it matches in any scope,
+// preferring that default one.
 type CloudRun interface {
 	// CreateJob stores a job spec. It does not run anything; RunJob does.
 	CreateJob(ctx context.Context, cfg JobConfig) (*Job, error)
@@ -36,7 +43,7 @@ type CloudRun interface {
 	// qualified projects/…/jobs/{id} resource name.
 	GetJob(ctx context.Context, name string) (*Job, error)
 
-	// ListJobs returns every stored job.
+	// ListJobs returns every stored job, across projects and locations.
 	ListJobs(ctx context.Context) ([]Job, error)
 
 	// UpdateJob applies an in-place update to an existing job, bumping its
@@ -90,7 +97,7 @@ type CloudRun interface {
 	// qualified projects/…/services/{id} resource name).
 	GetService(ctx context.Context, name string) (*Service, error)
 
-	// ListServices returns every stored service.
+	// ListServices returns every stored service, across projects and locations.
 	ListServices(ctx context.Context) ([]Service, error)
 
 	// UpdateService applies an in-place update, materializing a new Revision
@@ -123,9 +130,9 @@ type CloudRun interface {
 	// handler.
 	Invoke(ctx context.Context, name string, req InvokeRequest) (*InvokeResponse, error)
 
-	// RegisterHandler plugs a Go handler in for the named service (bare id),
-	// standing in for its container image so Invoke actually runs code instead
-	// of returning the echo stub. Registering nil clears a previously
+	// RegisterHandler plugs a Go handler in for the named service, standing in for its container image so Invoke actually runs code instead
+	// of returning the echo stub. A bare id covers the service in every project
+	// and location, a fully qualified name only that one. Registering nil clears a previously
 	// registered handler.
 	RegisterHandler(name string, handler HandlerFunc)
 }
@@ -300,6 +307,8 @@ type ExecutionReference struct {
 type Execution struct {
 	Name           string
 	JobName        string
+	Project        string
+	Location       string
 	UID            string
 	Generation     int64
 	CreateTime     time.Time
@@ -461,6 +470,8 @@ type Revision struct {
 	UID                           string
 	Generation                    int64
 	Service                       string
+	Project                       string
+	Location                      string
 	CreateTime                    time.Time
 	UpdateTime                    time.Time
 	LaunchStage                   string

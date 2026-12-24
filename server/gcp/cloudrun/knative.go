@@ -1,6 +1,7 @@
 package cloudrun
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"regexp"
@@ -8,6 +9,8 @@ import (
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 )
@@ -98,9 +101,20 @@ func (k *knRequest) path(location string) *crPath {
 	return &crPath{project: k.project, location: location}
 }
 
-// visible reports whether a resource in location is served by this endpoint.
-func (k *knRequest) visible(location string) bool {
-	return k.region == "" || location == "" || location == k.region
+// visible reports whether a resource of project in location is served by this
+// endpoint.
+func (k *knRequest) visible(project, location string) bool {
+	return project == k.project && (k.region == "" || location == k.region)
+}
+
+// lookup returns the context and name that find a resource by id: its full name
+// on a regional endpoint, else its bare id within the project.
+func (k *knRequest) lookup(r *http.Request, kind, id string) (ctx context.Context, name string) {
+	if k.region == "" {
+		return projectctx.WithProject(r.Context(), k.project), id
+	}
+
+	return r.Context(), "projects/" + k.project + "/locations/" + k.region + "/" + kind + "/" + id
 }
 
 func (h *Handler) serveKnative(w http.ResponseWriter, r *http.Request) {
@@ -140,7 +154,7 @@ func knStatus() map[string]any {
 // knListVisible converts the stored resources this endpoint serves and writes
 // them as a v1 list.
 func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knRequest, apiVersion, kind string,
-	list func() ([]D, error), location func(*D) string, conv func(*D) W, meta func(*W) *knMeta,
+	list func() ([]D, error), scope func(*D) (project, location string), conv func(*D) W, meta func(*W) *knMeta,
 ) {
 	items, err := list()
 	if err != nil {
@@ -151,7 +165,7 @@ func knListVisible[D, W any](w http.ResponseWriter, r *http.Request, k *knReques
 	out := make([]W, 0, len(items))
 
 	for i := range items {
-		if k.visible(location(&items[i])) {
+		if k.visible(scope(&items[i])) {
 			out = append(out, conv(&items[i]))
 		}
 	}
@@ -255,25 +269,54 @@ func (h *Handler) matchesProjectsV1(r *http.Request) bool {
 // Metastore also holds stays with Metastore, the path's earlier owner.
 func (h *Handler) holds(r *http.Request, p *crPath) bool {
 	if p.kind == jobsSeg {
-		j, err := h.cr.GetJob(r.Context(), p.name)
-
-		return err == nil && sameScope(p, j.Project, j.Location, j.LocationDefaulted)
+		return h.v1JobExists(r, p.jobName(p.name)) == nil
 	}
 
-	s, err := h.cr.GetService(r.Context(), p.name)
-	if err != nil || !sameScope(p, s.Project, s.Location, s.LocationDefaulted) {
+	if h.v1ServiceExists(r, p.serviceName(p.name)) != nil {
 		return false
 	}
 
 	return h.iamRival == nil || !h.iamRival(r.Context(), p.project, p.location, p.name)
 }
 
-// sameScope compares a path's scope with a resource's. A resource created
-// through the library may carry no project. A v1 create with no regional host
-// or location label (Terraform behind an endpoint override) names no region, so
-// such a resource matches any location.
-func sameScope(p *crPath, project, location string, defaulted bool) bool {
-	return (project == "" || project == p.project) && (defaulted || location == p.location)
+// v1ServiceExists reports whether a v1 IAM call may address the service of that
+// full name. A v1 create with no regional host or location label (Terraform
+// behind an endpoint override) names no region, so such a service answers for
+// any location of its project.
+func (h *Handler) v1ServiceExists(r *http.Request, name string) error {
+	err := h.serviceExists(r, name)
+	if !cerrors.IsNotFound(err) {
+		return err
+	}
+
+	s, bareErr := h.cr.GetService(inProjectOf(r.Context(), name), lastSegment(name))
+	if bareErr == nil && s.LocationDefaulted {
+		return nil
+	}
+
+	return err
+}
+
+// v1JobExists is v1ServiceExists for a job.
+func (h *Handler) v1JobExists(r *http.Request, name string) error {
+	err := h.jobExists(r, name)
+	if !cerrors.IsNotFound(err) {
+		return err
+	}
+
+	j, bareErr := h.cr.GetJob(inProjectOf(r.Context(), name), lastSegment(name))
+	if bareErr == nil && j.LocationDefaulted {
+		return nil
+	}
+
+	return err
+}
+
+// inProjectOf scopes a bare id lookup to the project of a full resource name.
+func inProjectOf(ctx context.Context, name string) context.Context {
+	project, _, _ := strings.Cut(strings.TrimPrefix(name, "projects/"), "/")
+
+	return projectctx.WithProject(ctx, project)
 }
 
 // parseProjectsV1 parses /v1/projects/{p}/locations[/{l}/{services|jobs}[/{name}[:verb]]].
@@ -339,9 +382,9 @@ func (h *Handler) serveProjectsV1(w http.ResponseWriter, r *http.Request) {
 
 		writeJSON(w, http.StatusOK, map[string]any{"locations": out})
 	case p.action != "" && p.kind == servicesSeg:
-		h.serveIam(w, r, &p, p.serviceName(p.name), h.serviceExists)
+		h.serveIam(w, r, &p, p.serviceName(p.name), h.v1ServiceExists)
 	case p.action != "":
-		h.serveIam(w, r, &p, p.jobName(p.name), h.jobExists)
+		h.serveIam(w, r, &p, p.jobName(p.name), h.v1JobExists)
 	case r.Method == http.MethodGet:
 		k := knRequest{project: p.project, region: strings.TrimSuffix(p.location, "-")}
 		h.knListServices(w, r, &k)

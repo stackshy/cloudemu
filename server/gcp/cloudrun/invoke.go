@@ -80,8 +80,9 @@ func (h *Handler) serveServiceInvoke(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := recursionguard.WithDepth(r.Context(), depth+1)
+	name := (&crPath{project: svc.Project, location: svc.Location}).serviceName(svc.Name)
 
-	resp, err := h.cr.Invoke(ctx, svc.Name, driver.InvokeRequest{
+	resp, err := h.cr.Invoke(ctx, name, driver.InvokeRequest{
 		Method:  r.Method,
 		Path:    r.URL.EscapedPath(),
 		Query:   r.URL.RawQuery,
