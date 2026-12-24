@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -133,6 +134,8 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		topics[topicKey(name)] = td
 	}
 
+	m.adoptHubs(topics)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -153,6 +156,48 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return nil
+}
+
+// adoptHubs puts every hub under a namespace of its own scope. Older versions
+// accepted a hub whose namespace did not exist or was in another resource group,
+// and such a hub could be listed but not read or deleted.
+func (m *Mock) adoptHubs(topics map[string]*topicData) {
+	for _, key := range slices.Sorted(maps.Keys(topics)) {
+		nsKey, _, isHub := strings.Cut(key, hubSep)
+		if !isHub {
+			continue
+		}
+
+		hub := &topics[key].info
+
+		ns, ok := topics[nsKey]
+		if !ok {
+			ns = m.namespaceOf(hub)
+			topics[nsKey] = ns
+		}
+
+		if !inScope(hub.Scope, ns.info.Scope) {
+			hub.Scope = ns.info.Scope
+			hub.ResourceID = m.resourceID(&driver.TopicConfig{Name: hub.Name, Scope: hub.Scope})
+		}
+	}
+}
+
+// namespaceOf builds the namespace a stored hub lacks, in the hub's scope.
+func (m *Mock) namespaceOf(hub *driver.TopicInfo) *topicData {
+	name, _, _ := strings.Cut(hub.Name, hubSep)
+
+	return &topicData{
+		info: driver.TopicInfo{
+			ID:         idgen.GenerateID("topic-"),
+			Name:       name,
+			Scope:      hub.Scope,
+			ResourceID: m.resourceID(&driver.TopicConfig{Name: name, Scope: hub.Scope}),
+			Tags:       map[string]string{},
+			Region:     hub.Region,
+		},
+		subscriptions: memstore.New[driver.SubscriptionInfo](),
+	}
 }
 
 func (m *Mock) restoreAzureStores(snap *nhSnapshot) error {

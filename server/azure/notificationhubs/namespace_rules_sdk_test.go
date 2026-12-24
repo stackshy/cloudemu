@@ -10,6 +10,8 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/notificationhubs/armnotificationhubs"
+
+	cloudemu "github.com/stackshy/cloudemu/v2"
 )
 
 const otherRG = "rg-alpha"
@@ -202,4 +204,53 @@ func TestSDKHubAvailabilityAndRules(t *testing.T) {
 
 	_, err = ns.NewListAuthorizationRulesPager(testRG, "ghost", nil).NextPage(ctx)
 	wantARMError(t, "rules of a missing namespace", err, http.StatusNotFound, "ParentResourceNotFound")
+}
+
+// A hub that an older version saved without its namespace can be listed, read
+// and deleted after a restore.
+func TestSDKHubFromOldSnapshot(t *testing.T) {
+	ctx := context.Background()
+	backend := cloudemu.NewAzure().NotificationHubs
+
+	old := `{"topics":{"lost/hub1":{"info":{"Name":"lost/hub1","Region":"eastus",` +
+		`"Scope":{"Subscription":"` + testSub + `","ResourceGroup":"` + testRG + `"}}}}}`
+	if err := backend.Restore(ctx, []byte(old)); err != nil {
+		t.Fatal(err)
+	}
+
+	cf := factoryFor(t, backend)
+	hubs := cf.NewClient()
+
+	namespaces, err := cf.NewNamespacesClient().NewListPager(testRG, nil).NextPage(ctx)
+	if err != nil || len(namespaces.Value) != 1 || *namespaces.Value[0].Name != "lost" {
+		t.Fatalf("namespaces = %+v, %v", namespaces.Value, err)
+	}
+
+	count := func() int {
+		page, err := hubs.NewListPager(testRG, "lost", nil).NextPage(ctx)
+		if err != nil {
+			t.Fatalf("list hubs: %v", err)
+		}
+
+		return len(page.Value)
+	}
+
+	if n := count(); n != 1 {
+		t.Fatalf("hubs = %d, want 1", n)
+	}
+
+	if _, err := hubs.Get(ctx, testRG, "lost", "hub1", nil); err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if _, err := hubs.Delete(ctx, testRG, "lost", "hub1", nil); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+
+	if n := count(); n != 0 {
+		t.Fatalf("hubs after delete = %d, want 0", n)
+	}
+
+	_, err = hubs.Get(ctx, testRG, "lost", "hub1", nil)
+	wantARMError(t, "Get after delete", err, http.StatusNotFound, "ResourceNotFound")
 }

@@ -20,6 +20,13 @@ var _ driver.AzureNotificationHubs = (*Mock)(nil)
 
 const sasCompositeSep = "\x00"
 
+// Rights of an authorization rule.
+const (
+	rightListen = "Listen"
+	rightManage = "Manage"
+	rightSend   = "Send"
+)
+
 // sasRuleKey builds the composite store key for a SAS rule.
 func sasRuleKey(resourceKey, ruleName string) string {
 	return topicKey(resourceKey) + sasCompositeSep + ruleName
@@ -67,12 +74,12 @@ func (m *Mock) GetNamespaceMeta(_ context.Context, namespace string) (driver.Azu
 func defaultSASRules(topicName string) map[string][]string {
 	if strings.Contains(topicName, hubSep) {
 		return map[string][]string{
-			"DefaultFullSharedAccessSignature":   {"Listen", "Manage", "Send"},
-			"DefaultListenSharedAccessSignature": {"Listen"},
+			"DefaultFullSharedAccessSignature":   {rightListen, rightManage, rightSend},
+			"DefaultListenSharedAccessSignature": {rightListen},
 		}
 	}
 
-	return map[string][]string{"RootManageSharedAccessKey": {"Listen", "Manage", "Send"}}
+	return map[string][]string{"RootManageSharedAccessKey": {rightListen, rightManage, rightSend}}
 }
 
 // seedDefaultRules adds the default rules a topic does not have yet.
