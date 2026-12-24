@@ -56,6 +56,13 @@ type createClusterSubnetGroupResponse struct {
 	Metadata responseMetadata      `xml:"ResponseMetadata"`
 }
 
+type modifyClusterSubnetGroupResponse struct {
+	XMLName  xml.Name              `xml:"ModifyClusterSubnetGroupResponse"`
+	Xmlns    string                `xml:"xmlns,attr"`
+	Group    clusterSubnetGroupXML `xml:"ModifyClusterSubnetGroupResult>ClusterSubnetGroup"`
+	Metadata responseMetadata      `xml:"ResponseMetadata"`
+}
+
 type describeClusterParameterGroupsResponse struct {
 	XMLName  xml.Name                   `xml:"DescribeClusterParameterGroupsResponse"`
 	Xmlns    string                     `xml:"xmlns,attr"`
@@ -297,6 +304,27 @@ func (h *Handler) createClusterSubnetGroup(w http.ResponseWriter, r *http.Reques
 	}
 
 	awsquery.WriteXMLResponse(w, createClusterSubnetGroupResponse{
+		Xmlns:    Namespace,
+		Group:    toClusterSubnetGroupXML(sg),
+		Metadata: responseMetadata{RequestID: awsquery.RequestID},
+	})
+}
+
+func (h *Handler) modifyClusterSubnetGroup(w http.ResponseWriter, r *http.Request) {
+	mgr, ok := h.clusterGroups()
+	if !ok {
+		writeErr(w, cerrors.New(cerrors.Unimplemented, "subnet groups not supported"))
+		return
+	}
+
+	sg, err := mgr.ModifyClusterSubnetGroup(r.Context(), r.Form.Get("ClusterSubnetGroupName"),
+		optionalFormString(r.Form, "Description"), awsquery.ListStrings(r.Form, "SubnetIds.SubnetIdentifier"))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	awsquery.WriteXMLResponse(w, modifyClusterSubnetGroupResponse{
 		Xmlns:    Namespace,
 		Group:    toClusterSubnetGroupXML(sg),
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},

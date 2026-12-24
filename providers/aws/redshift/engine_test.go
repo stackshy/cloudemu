@@ -50,7 +50,7 @@ func TestCreateClusterUsesEngineEndpoint(t *testing.T) {
 	ctx := context.Background()
 
 	c, err := m.CreateCluster(ctx, rdbdriver.ClusterConfig{
-		ID: "warehouse", MasterUsername: "admin", MasterUserPassword: "secret", DatabaseName: "app",
+		ID: "warehouse", MasterUsername: "admin", MasterUserPassword: "Secret123", DatabaseName: "app",
 	})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)

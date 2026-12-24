@@ -517,6 +517,10 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.Redshift.SetSubnetResolver(p.VPC)
 	// A Redshift event subscription checks that its SNS topic exists.
 	p.Redshift.SetTopicLookup(p.SNS)
+	// Redshift events go to the SNS topics of the matching subscriptions.
+	p.Redshift.SetSNSPublisher(p.SNS)
+	// Redshift EnableLogging checks that its log bucket exists.
+	p.Redshift.SetBucketLookup(p.S3)
 	p.EKS.SetMonitoring(p.CloudWatch)
 	// An EKS cluster's resourcesVpcConfig.vpcId is derived from its subnets,
 	// matching real EKS (which auto-creates the cluster SG and infers the VPC).
@@ -678,10 +682,10 @@ func awsDrivers(p *Provider) *resourcediscovery.Drivers {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
+	// SQS, EFS, Kafka, ELB, RDS, Redshift, Athena and EMR run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
-	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	// AWS/RDS, AWS/Redshift, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Redshift, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
 }
 
 // Close tears down any real engines wired into the provider via

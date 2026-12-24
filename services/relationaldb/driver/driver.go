@@ -354,6 +354,10 @@ type ModifyInstanceInput struct {
 	AllowVersionUpgrade *bool
 	PubliclyAccessible  *bool
 	Encrypted           *bool
+	// KmsKeyID / ManualSnapshotRetentionPeriod are the Redshift ModifyCluster
+	// inputs of the same name; empty / nil means "no change". Redshift-only.
+	KmsKeyID                      string
+	ManualSnapshotRetentionPeriod *int
 	// MaintenanceTrackName / ElasticIP are the Redshift ModifyCluster
 	// MaintenanceTrackName / ElasticIp inputs; empty means "no change".
 	// Redshift-only.
@@ -543,6 +547,10 @@ type ClusterConfig struct {
 	AllowVersionUpgrade   *bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// ManualSnapshotRetentionPeriod is the retention (days, or -1 for no limit)
+	// new manual snapshots of a Redshift cluster get; nil means the AWS default
+	// of -1. Redshift-only.
+	ManualSnapshotRetentionPeriod *int
 	// IAMRoles / DefaultIAMRoleARN are the Redshift CreateCluster IamRoles and
 	// DefaultIamRoleArn inputs; empty for RDS/Aurora/Azure/GCP.
 	IAMRoles          []string
@@ -627,6 +635,10 @@ type Cluster struct {
 	AllowVersionUpgrade   bool
 	MaintenanceTrackName  string
 	ElasticIP             string
+	// ManualSnapshotRetentionPeriod is the Redshift default retention for new
+	// manual snapshots, in days; -1 keeps them forever. Zero is never valid and
+	// reads as -1. Zero for RDS/Aurora/Azure/GCP.
+	ManualSnapshotRetentionPeriod int
 	// IAMRoles are the IAM role ARNs associated with a Redshift cluster
 	// (ClusterIamRoles on describe) and DefaultIAMRoleARN is the one of them
 	// marked as the cluster default. Empty for non-Redshift engines.
@@ -758,6 +770,9 @@ type ClusterSnapshot struct {
 	// snapshot passes its retention period. Worked out on read, never stored,
 	// and nil when the snapshot is kept forever.
 	ManualSnapshotRemainingDays *int `json:"-"`
+	// SourceSettings are the Redshift cluster settings a restore inherits. Nil on
+	// rows saved before they were captured, and unused outside Redshift.
+	SourceSettings *RedshiftSnapshotSettings `json:",omitempty"`
 	// AllocatedStorage / EngineMode capture the source cluster's shape at
 	// snapshot time so RestoreDBClusterFromSnapshot can reproduce it instead of
 	// leaving the restored cluster with the Go zero value. Zero/empty on
@@ -802,6 +817,9 @@ type RestoreInstanceInput struct {
 
 // RestoreClusterInput configures restoring a cluster from a snapshot.
 type RestoreClusterInput struct {
+	// Redshift holds the RestoreFromClusterSnapshot overrides. Nil restores the
+	// cluster with the snapshot's own settings. Unused outside Redshift.
+	Redshift     *RedshiftRestoreOptions
 	NewClusterID string
 	SnapshotID   string
 	// KmsKeyID overrides the encryption key on the restored cluster. When empty,
@@ -809,6 +827,38 @@ type RestoreClusterInput struct {
 	// RestoreFromClusterSnapshot KmsKeyId). Zero for RDS/Aurora/Azure/GCP.
 	KmsKeyID string
 	Tags     map[string]string
+}
+
+// RedshiftSnapshotSettings are the source cluster settings a Redshift snapshot
+// carries so a restore can start from them.
+type RedshiftSnapshotSettings struct {
+	Port                             int
+	AutomatedSnapshotRetentionPeriod int
+	PreferredMaintenanceWindow       string
+	MaintenanceTrackName             string
+}
+
+// RedshiftRestoreOptions are the settings RestoreFromClusterSnapshot can
+// change on the new cluster. A zero or nil field keeps the default.
+type RedshiftRestoreOptions struct {
+	NodeType                         string
+	NumberOfNodes                    int
+	Port                             int
+	Encrypted                        bool
+	PubliclyAccessible               bool
+	AvailabilityZone                 string
+	SubnetGroupName                  string
+	ParameterGroupName               string
+	VPCSecurityGroups                []string
+	ClusterSecurityGroups            []string
+	IAMRoles                         []string
+	DefaultIAMRoleARN                string
+	ElasticIP                        string
+	AllowVersionUpgrade              *bool
+	MaintenanceTrackName             string
+	PreferredMaintenanceWindow       string
+	AutomatedSnapshotRetentionPeriod *int
+	ManualSnapshotRetentionPeriod    *int
 }
 
 // RelationalDB is the interface that relational-database providers must satisfy.

@@ -40,7 +40,8 @@ func clusterState(t *testing.T, m *Mock, id string) string {
 }
 
 // TestAsyncSettleCreateModify pins the AsyncSettle transitions: a cluster reports
-// creating then available on create, and modifying then available on modify.
+// creating then available on create, and resizing or modifying then available on
+// modify.
 func TestAsyncSettleCreateModify(t *testing.T) {
 	m, fc := newAsyncMock()
 	ctx := context.Background()
@@ -72,24 +73,34 @@ func TestAsyncSettleCreateModify(t *testing.T) {
 		t.Fatalf("settled state = %q, want %q", got, rdbdriver.StateAvailable)
 	}
 
-	// Modify → modifying → available.
+	// Changing the nodes → resizing → available.
 	modified, err := m.ModifyCluster(ctx, "c1", rdbdriver.ModifyInstanceInput{NodeType: "dc2.large"})
 	if err != nil {
 		t.Fatalf("modify cluster: %v", err)
 	}
 
-	if modified.State != rdbdriver.StateModifying {
-		t.Fatalf("modify state = %q, want %q", modified.State, rdbdriver.StateModifying)
+	if modified.State != clusterStateResizing {
+		t.Fatalf("modify state = %q, want %q", modified.State, clusterStateResizing)
 	}
 
-	if got := clusterState(t, m, "c1"); got != rdbdriver.StateModifying {
-		t.Fatalf("post-modify describe state = %q, want %q", got, rdbdriver.StateModifying)
+	if got := clusterState(t, m, "c1"); got != clusterStateResizing {
+		t.Fatalf("post-modify describe state = %q, want %q", got, clusterStateResizing)
 	}
 
 	fc.Advance(settle.DefaultWarehouseResize)
 
 	if got := clusterState(t, m, "c1"); got != rdbdriver.StateAvailable {
 		t.Fatalf("post-modify settled state = %q, want %q", got, rdbdriver.StateAvailable)
+	}
+
+	// Any other change → modifying.
+	modified, err = m.ModifyCluster(ctx, "c1", rdbdriver.ModifyInstanceInput{Port: 5440})
+	if err != nil {
+		t.Fatalf("modify port: %v", err)
+	}
+
+	if modified.State != rdbdriver.StateModifying {
+		t.Fatalf("modify port state = %q, want %q", modified.State, rdbdriver.StateModifying)
 	}
 }
 

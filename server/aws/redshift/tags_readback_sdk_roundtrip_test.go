@@ -146,7 +146,7 @@ func TestSDKRedshiftTagGhostARN(t *testing.T) {
 
 	// Other resource types and other accounts are checked the same way.
 	for _, other := range []string{
-		tagARNPrefix + "snapshot:nope",
+		tagARNPrefix + "snapshot:src/nope",
 		tagARNPrefix + "parametergroup:nope",
 		tagARNPrefix + "subnetgroup:nope",
 		tagARNPrefix + "eventsubscription:nope",
@@ -225,7 +225,7 @@ func TestSDKRedshiftTagLimits(t *testing.T) {
 func TestSDKRedshiftSnapshotTagsReadBack(t *testing.T) {
 	client := newSDKClient(t)
 	ctx := context.Background()
-	arn := tagARNPrefix + "snapshot:snap1"
+	arn := tagARNPrefix + "snapshot:src/snap1"
 
 	if _, err := client.CreateCluster(ctx, &awsredshift.CreateClusterInput{
 		ClusterIdentifier:  aws.String("src"),
@@ -279,7 +279,7 @@ func TestSDKRedshiftGroupTagsReadBack(t *testing.T) {
 	if _, err := client.CreateClusterSubnetGroup(ctx, &awsredshift.CreateClusterSubnetGroupInput{
 		ClusterSubnetGroupName: aws.String("sg1"),
 		Description:            aws.String("sg"),
-		SubnetIds:              []string{"subnet-1"},
+		SubnetIds:              testSubnets(t, client, 1),
 		Tags:                   sdkTags("env", "dev"),
 	}); err != nil {
 		t.Fatalf("CreateClusterSubnetGroup: %v", err)

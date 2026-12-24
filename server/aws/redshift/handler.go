@@ -14,6 +14,7 @@ package redshift
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -49,7 +50,6 @@ var redshiftActions = map[string]struct{}{ //nolint:gochecknoglobals // static l
 	"DeleteClusterSnapshot":          {},
 	"RestoreFromClusterSnapshot":     {},
 	"GetClusterCredentials":          {},
-	"DescribeLoggingStatus":          {},
 	"PauseCluster":                   {},
 	"ResumeCluster":                  {},
 	"CreateClusterParameterGroup":    {},
@@ -91,6 +91,9 @@ type clusterGroupManager interface {
 		ctx context.Context, name, description string, subnetIDs []string, tags map[string]string,
 	) (*redshiftprovider.SubnetGroup, error)
 	DescribeClusterSubnetGroups(ctx context.Context, names []string) ([]redshiftprovider.SubnetGroup, error)
+	ModifyClusterSubnetGroup(
+		ctx context.Context, name string, description *string, subnetIDs []string,
+	) (*redshiftprovider.SubnetGroup, error)
 	DeleteClusterSubnetGroup(ctx context.Context, name string) error
 }
 
@@ -119,6 +122,12 @@ type resourceTagger interface {
 	CreateTags(ctx context.Context, resourceName string, tags map[string]string) error
 	DeleteTags(ctx context.Context, resourceName string, keys []string) error
 	DescribeTags(ctx context.Context, resourceName string) (map[string]string, error)
+	DescribeTaggedResources(ctx context.Context, f *redshiftprovider.TagFilter) ([]redshiftprovider.TaggedResource, error)
+}
+
+// finalSnapshotDeleter deletes a cluster after taking its final snapshot.
+type finalSnapshotDeleter interface {
+	DeleteClusterWithFinalSnapshot(ctx context.Context, id, snapshotID string, retention *int) error
 }
 
 // Handler serves Redshift query-protocol requests.
@@ -154,7 +163,7 @@ func (*Handler) Matches(r *http.Request) bool {
 	}
 
 	action := r.Form.Get("Action")
-	if _, ok := redshiftActions[action]; !ok {
+	if !knownAction(action) {
 		return false
 	}
 
@@ -224,8 +233,6 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.restoreFromClusterSnapshot(w, r)
 	case "GetClusterCredentials":
 		h.getClusterCredentials(w, r)
-	case "DescribeLoggingStatus":
-		h.describeLoggingStatus(w, r)
 	case "PauseCluster":
 		h.pauseCluster(w, r)
 	case "ResumeCluster":
@@ -267,8 +274,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "DescribeEventCategories":
 		h.describeEventCategories(w, r)
 	default:
-		awsquery.WriteXMLError(w, http.StatusBadRequest,
-			"InvalidAction", "unknown Redshift action: "+action)
+		h.serveFeature(w, r, action)
 	}
 }
 
@@ -276,7 +282,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
+	var fault *redshiftprovider.FaultError
+
 	switch {
+	case errors.As(err, &fault):
+		awsquery.WriteXMLError(w, faultStatus(fault.AWSCode), fault.AWSCode, msg)
+	case errors.Is(err, rdbdriver.ErrInvalidParameterCombination):
+		awsquery.WriteXMLError(w, http.StatusBadRequest, codeInvalidCombination, msg)
 	case cerrors.IsNotFound(err):
 		awsquery.WriteXMLError(w, http.StatusNotFound, notFoundCode(err), msg)
 	case cerrors.IsAlreadyExists(err):
@@ -289,6 +301,19 @@ func writeErr(w http.ResponseWriter, err error) {
 		awsquery.WriteXMLError(w, http.StatusBadRequest, "TagLimitExceededFault", msg)
 	default:
 		awsquery.WriteXMLError(w, http.StatusInternalServerError, "InternalFailure", msg)
+	}
+}
+
+// codeInvalidCombination is the error for parameters that do not go together.
+const codeInvalidCombination = "InvalidParameterCombination"
+
+// faultStatus is the HTTP status the API reference gives for an error code.
+func faultStatus(code string) int {
+	switch code {
+	case "ClusterSecurityGroupNotFound", "AuthorizationNotFound", "ReservedNodeNotFound", "ReservedNodeOfferingNotFound":
+		return http.StatusNotFound
+	default:
+		return http.StatusBadRequest
 	}
 }
 

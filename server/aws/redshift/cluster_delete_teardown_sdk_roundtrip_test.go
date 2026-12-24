@@ -124,7 +124,7 @@ func TestSDKRedshiftGroupInUseGuards(t *testing.T) {
 	if _, err := client.CreateClusterSubnetGroup(ctx, &awsredshift.CreateClusterSubnetGroupInput{
 		ClusterSubnetGroupName: aws.String("sng"),
 		Description:            aws.String("desc"),
-		SubnetIds:              []string{"subnet-1"},
+		SubnetIds:              testSubnets(t, client, 1),
 	}); err != nil {
 		t.Fatalf("CreateClusterSubnetGroup: %v", err)
 	}
