@@ -41,6 +41,7 @@ type queueSnapshot struct {
 	Metadata               map[string]string        `json:"metadata,omitempty"`
 	RequiresSession        bool                     `json:"requiresSession,omitempty"`
 	Sessions               map[string]*sessionState `json:"sessions,omitempty"`
+	LastSequence           int64                    `json:"lastSequence,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -71,6 +72,7 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 		DupDetectionWindow: qd.dupDetectionWindow, DedupByMessageID: qd.dedupByMessageID,
 		DLQConfig: qd.dlqConfig, DeadLetterOnExpiration: qd.deadLetterOnExpiration,
 		Metadata: qd.metadata, RequiresSession: qd.requiresSession, Sessions: qd.sessions,
+		LastSequence: qd.lastSequence,
 	}
 
 	if len(qd.messages) > 0 {
@@ -105,6 +107,7 @@ func restoreQueue(qs *queueSnapshot) *queueData {
 		dupDetectionWindow: qs.DupDetectionWindow, dedupByMessageID: qs.DedupByMessageID,
 		dlqConfig: qs.DLQConfig, deadLetterOnExpiration: qs.DeadLetterOnExpiration,
 		metadata: qs.Metadata, requiresSession: qs.RequiresSession, sessions: qs.Sessions,
+		lastSequence: qs.LastSequence,
 	}
 
 	if qd.deduplicationIndex == nil {
