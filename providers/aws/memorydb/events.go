@@ -2,6 +2,7 @@ package memorydb
 
 import (
 	"context"
+	"math"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -10,8 +11,10 @@ import (
 
 const (
 	defaultEventMinutes = 60
-	// maxEventMinutes is how far back MemoryDB returns events (14 days).
-	maxEventMinutes = 14 * 24 * 60
+	// eventRetention is how far back MemoryDB returns events.
+	eventRetention = 14 * 24 * time.Hour
+	// maxDurationMinutes is the longest look-back a time.Duration can hold.
+	maxDurationMinutes = int(math.MaxInt64 / time.Minute)
 )
 
 func validSourceType(s string) bool {
@@ -66,10 +69,10 @@ func eventInterval(f *mdbdriver.EventFilter, now time.Time) (start, end time.Tim
 			mins = defaultEventMinutes
 		}
 
-		start = end.Add(-time.Duration(min(mins, maxEventMinutes)) * time.Minute)
+		start = end.Add(-time.Duration(min(mins, maxDurationMinutes)) * time.Minute)
 	}
 
-	if oldest := now.Add(-maxEventMinutes * time.Minute); start.Before(oldest) {
+	if oldest := now.Add(-eventRetention); start.Before(oldest) {
 		start = oldest
 	}
 

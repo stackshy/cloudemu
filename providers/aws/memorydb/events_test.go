@@ -43,6 +43,7 @@ func TestDescribeEventsFilters(t *testing.T) {
 		{"start and end", mdbdriver.EventFilter{StartTime: c2, EndTime: c3.Add(-time.Second)}, []string{"c2"}},
 		{"end only", mdbdriver.EventFilter{EndTime: c2}, []string{"c2"}},
 		{"end and duration", mdbdriver.EventFilter{EndTime: c3, DurationMinutes: 120}, []string{"c2", "c3"}},
+		{"future end and long duration", mdbdriver.EventFilter{EndTime: c3.AddDate(5, 0, 0), DurationMinutes: math.MaxInt32}, []string{"c2", "c3"}},
 		{"source name", mdbdriver.EventFilter{SourceName: "c2", DurationMinutes: 150}, []string{"c2"}},
 		{"source type", mdbdriver.EventFilter{SourceType: mdbdriver.SourceTypeCluster}, []string{"c3"}},
 		{"other source type", mdbdriver.EventFilter{SourceType: mdbdriver.SourceTypeACL}, nil},
