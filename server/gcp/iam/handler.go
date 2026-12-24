@@ -42,6 +42,7 @@ package iam
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -65,6 +66,11 @@ const (
 	// domainSep splits the domain from the ID of a domain-scoped project
 	// ("example.com:my-project").
 	domainSep = ":"
+
+	// Path segments after /v1/projects/ of the deepest resource of each kind:
+	// {p}/roles/{role} and {p}/serviceAccounts/{email}/keys/{key}.
+	maxRoleSegments = 3
+	maxKeySegments  = 5
 )
 
 // Handler serves iam.googleapis.com v1 REST requests against the IAM driver.
@@ -141,8 +147,9 @@ type route struct {
 	verb    string // trailing ":method" (getIamPolicy, signBlob, …), or ""
 }
 
-// parseRoute splits the URL after /v1/projects/. Returns ok=false if the
-// shape doesn't match what the IAM v1 SDK emits.
+// parseRoute splits the URL after /v1/projects/. Returns ok=false when no IAM
+// v1 method has that shape, so a call on an unknown child ("…/roles/{r}/x")
+// never reaches its parent.
 func parseRoute(urlPath string) (route, bool) {
 	tail, org := strings.CutPrefix(urlPath, orgPathPrefix)
 	if !org {
@@ -162,6 +169,16 @@ func parseRoute(urlPath string) (route, bool) {
 
 	parts := strings.Split(tail, "/")
 	if len(parts) < 2 { //nolint:mnd // need at least project + kind
+		return route{}, false
+	}
+
+	limit := maxKeySegments
+	if parts[1] == rolesSeg {
+		limit = maxRoleSegments
+	}
+
+	// An empty segment would make the rest of the path look like the parent.
+	if len(parts) > limit || slices.Contains(parts, "") {
 		return route{}, false
 	}
 
@@ -206,7 +223,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	rt, ok := parseRoute(r.URL.Path)
 	if !ok {
-		writeError(w, http.StatusBadRequest, "invalidArgument", "malformed IAM v1 path")
+		writeError(w, http.StatusNotFound, "NOT_FOUND", "Method not found: "+r.Method+" "+r.URL.Path)
 		return
 	}
 

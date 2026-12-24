@@ -1,6 +1,7 @@
 package iam_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -165,6 +166,59 @@ func TestCreateRejectsInvalidParent(t *testing.T) {
 	email := "worker-1@my-project.example.com.iam.gserviceaccount.com"
 	if code, out := call(h, http.MethodGet, "/v1/projects/example.com:my-project/serviceAccounts/"+email, ""); code != http.StatusOK {
 		t.Errorf("get account of a domain-scoped project = %d %s", code, out)
+	}
+}
+
+// TestUnknownChildPathLeavesParentAlone pins GCP-059: a request on a path below
+// a role, account or key is a 404 and does not act on that resource.
+func TestUnknownChildPathLeavesParentAlone(t *testing.T) {
+	h := iam.New(cloudemu.NewGCP().IAM)
+
+	must := func(method, path, body string) string {
+		t.Helper()
+
+		code, out := call(h, method, path, body)
+		if code != http.StatusOK {
+			t.Fatalf("%s %s = %d %s", method, path, code, out)
+		}
+
+		return out
+	}
+
+	role := `{"roleId":"Reader","role":{"title":"r","includedPermissions":["storage.objects.get"]}}`
+	accounts := "/v1/projects/demo/serviceAccounts"
+	account := accounts + "/worker-1@demo.iam.gserviceaccount.com"
+
+	must(http.MethodPost, "/v1/projects/demo/roles", role)
+	must(http.MethodPost, "/v1/organizations/123/roles", role)
+	must(http.MethodPost, accounts, `{"accountId":"worker-1"}`)
+
+	var key struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal([]byte(must(http.MethodPost, account+"/keys", "{}")), &key); err != nil {
+		t.Fatal(err)
+	}
+
+	for parent, children := range map[string][]string{
+		"/v1/projects/demo/roles/Reader":     {"/bindings", "//bindings", "/a/b/c", "/bindings:undelete"},
+		"/v1/organizations/123/roles/Reader": {"/bindings"},
+		"/v1/" + key.Name:                    {"/versions", "/versions/1", "/versions/1:disable"},
+		account:                              {"/bogus", "//keys", "/keys//x"},
+	} {
+		before := must(http.MethodGet, parent, "")
+
+		for _, child := range children {
+			for _, method := range []string{http.MethodDelete, http.MethodGet, http.MethodPatch, http.MethodPost} {
+				if code, out := call(h, method, parent+child, "{}"); code != http.StatusNotFound {
+					t.Errorf("%s %s%s = %d %s, want 404", method, parent, child, code, out)
+				}
+			}
+		}
+
+		if after := must(http.MethodGet, parent, ""); after != before {
+			t.Errorf("%s changed: %s, was %s", parent, after, before)
+		}
 	}
 }
 
