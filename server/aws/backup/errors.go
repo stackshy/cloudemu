@@ -37,7 +37,8 @@ func statusForException(exception string) int {
 	case driver.ExServiceUnavail:
 		return http.StatusInternalServerError
 	case driver.ExResourceNotFound, driver.ExAlreadyExists, driver.ExInvalidParameter,
-		driver.ExInvalidRequest, driver.ExMissingParameter, driver.ExLimitExceeded:
+		driver.ExInvalidRequest, driver.ExMissingParameter, driver.ExLimitExceeded,
+		driver.ExInvalidState:
 		return http.StatusBadRequest
 	default:
 		return http.StatusInternalServerError
@@ -105,9 +106,12 @@ func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
 }
 
 // writeJSON writes a 200 restJson1 success body.
-func writeJSON(w http.ResponseWriter, v any) {
+func writeJSON(w http.ResponseWriter, v any) { writeStatus(w, http.StatusOK, v) }
+
+// writeStatus writes a restJson1 success body with the given status.
+func writeStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", contentTypeJSON)
-	w.WriteHeader(http.StatusOK)
+	w.WriteHeader(status)
 
 	_ = json.NewEncoder(w).Encode(v)
 }

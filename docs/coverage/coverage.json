@@ -3028,6 +3028,10 @@
     "interface": "Backup",
     "operations": [
       {
+        "name": "CancelLegalHold",
+        "doc": "CancelLegalHold releases a hold."
+      },
+      {
         "name": "CreateBackupPlan",
         "doc": "Plans."
       },
@@ -3038,6 +3042,21 @@
       {
         "name": "CreateBackupVault",
         "doc": "Vaults."
+      },
+      {
+        "name": "CreateFramework"
+      },
+      {
+        "name": "CreateLegalHold"
+      },
+      {
+        "name": "CreateReportPlan"
+      },
+      {
+        "name": "CreateRestoreTestingPlan"
+      },
+      {
+        "name": "CreateRestoreTestingSelection"
       },
       {
         "name": "DeleteBackupPlan"
@@ -3058,10 +3077,56 @@
         "name": "DeleteBackupVaultNotifications"
       },
       {
+        "name": "DeleteFramework"
+      },
+      {
+        "name": "DeleteRecoveryPoint"
+      },
+      {
+        "name": "DeleteReportPlan"
+      },
+      {
+        "name": "DeleteRestoreTestingPlan"
+      },
+      {
+        "name": "DeleteRestoreTestingSelection"
+      },
+      {
+        "name": "DescribeBackupJob"
+      },
+      {
         "name": "DescribeBackupVault"
       },
       {
+        "name": "DescribeCopyJob"
+      },
+      {
+        "name": "DescribeFramework"
+      },
+      {
+        "name": "DescribeGlobalSettings"
+      },
+      {
+        "name": "DescribeProtectedResource"
+      },
+      {
+        "name": "DescribeRecoveryPoint"
+      },
+      {
+        "name": "DescribeRegionSettings"
+      },
+      {
+        "name": "DescribeReportPlan"
+      },
+      {
+        "name": "DescribeRestoreJob"
+      },
+      {
         "name": "GetBackupPlan"
+      },
+      {
+        "name": "GetBackupPlanFromJSON",
+        "doc": "GetBackupPlanFromJSON validates a plan document without storing it."
       },
       {
         "name": "GetBackupSelection"
@@ -3071,6 +3136,30 @@
       },
       {
         "name": "GetBackupVaultNotifications"
+      },
+      {
+        "name": "GetLegalHold"
+      },
+      {
+        "name": "GetRecoveryPointRestoreMetadata",
+        "doc": "GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata."
+      },
+      {
+        "name": "GetRestoreJobMetadata",
+        "doc": "GetRestoreJobMetadata returns the metadata StartRestoreJob was called with."
+      },
+      {
+        "name": "GetRestoreTestingPlan"
+      },
+      {
+        "name": "GetRestoreTestingSelection"
+      },
+      {
+        "name": "GetSupportedResourceTypes",
+        "doc": "GetSupportedResourceTypes lists the resource types AWS Backup supports."
+      },
+      {
+        "name": "ListBackupJobs"
       },
       {
         "name": "ListBackupPlanVersions"
@@ -3083,6 +3172,46 @@
       },
       {
         "name": "ListBackupVaults"
+      },
+      {
+        "name": "ListCopyJobs"
+      },
+      {
+        "name": "ListFrameworks"
+      },
+      {
+        "name": "ListLegalHolds"
+      },
+      {
+        "name": "ListProtectedResources"
+      },
+      {
+        "name": "ListProtectedResourcesByBackupVault"
+      },
+      {
+        "name": "ListRecoveryPointsByBackupVault"
+      },
+      {
+        "name": "ListRecoveryPointsByLegalHold"
+      },
+      {
+        "name": "ListRecoveryPointsByResource"
+      },
+      {
+        "name": "ListReportPlans"
+      },
+      {
+        "name": "ListRestoreJobs"
+      },
+      {
+        "name": "ListRestoreJobsByProtectedResource",
+        "doc": "ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn."
+      },
+      {
+        "name": "ListRestoreTestingPlans"
+      },
+      {
+        "name": "ListRestoreTestingSelections"
       },
       {
         "name": "ListTags"
@@ -3100,6 +3229,18 @@
         "doc": "Vault notifications."
       },
       {
+        "name": "StartBackupJob"
+      },
+      {
+        "name": "StartCopyJob"
+      },
+      {
+        "name": "StartRestoreJob"
+      },
+      {
+        "name": "StopBackupJob"
+      },
+      {
         "name": "TagResource",
         "doc": "Tagging."
       },
@@ -3108,6 +3249,223 @@
       },
       {
         "name": "UpdateBackupPlan"
+      },
+      {
+        "name": "UpdateFramework"
+      },
+      {
+        "name": "UpdateGlobalSettings"
+      },
+      {
+        "name": "UpdateRecoveryPointLifecycle"
+      },
+      {
+        "name": "UpdateRegionSettings"
+      },
+      {
+        "name": "UpdateReportPlan"
+      },
+      {
+        "name": "UpdateRestoreTestingPlan"
+      },
+      {
+        "name": "UpdateRestoreTestingSelection"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "Audit",
+        "doc": "Audit is the framework and report plan surface of AWS Backup Audit Manager.",
+        "operations": [
+          {
+            "name": "CreateFramework"
+          },
+          {
+            "name": "CreateReportPlan"
+          },
+          {
+            "name": "DeleteFramework"
+          },
+          {
+            "name": "DeleteReportPlan"
+          },
+          {
+            "name": "DescribeFramework"
+          },
+          {
+            "name": "DescribeReportPlan"
+          },
+          {
+            "name": "ListFrameworks"
+          },
+          {
+            "name": "ListReportPlans"
+          },
+          {
+            "name": "UpdateFramework"
+          },
+          {
+            "name": "UpdateReportPlan"
+          }
+        ]
+      },
+      {
+        "name": "Jobs",
+        "doc": "Jobs is the backup, copy and restore job surface.",
+        "operations": [
+          {
+            "name": "DescribeBackupJob"
+          },
+          {
+            "name": "DescribeCopyJob"
+          },
+          {
+            "name": "DescribeRestoreJob"
+          },
+          {
+            "name": "GetRestoreJobMetadata",
+            "doc": "GetRestoreJobMetadata returns the metadata StartRestoreJob was called with."
+          },
+          {
+            "name": "ListBackupJobs"
+          },
+          {
+            "name": "ListCopyJobs"
+          },
+          {
+            "name": "ListRestoreJobs"
+          },
+          {
+            "name": "ListRestoreJobsByProtectedResource",
+            "doc": "ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn."
+          },
+          {
+            "name": "StartBackupJob"
+          },
+          {
+            "name": "StartCopyJob"
+          },
+          {
+            "name": "StartRestoreJob"
+          },
+          {
+            "name": "StopBackupJob"
+          }
+        ]
+      },
+      {
+        "name": "LegalHolds",
+        "doc": "LegalHolds is the legal hold surface.",
+        "operations": [
+          {
+            "name": "CancelLegalHold",
+            "doc": "CancelLegalHold releases a hold."
+          },
+          {
+            "name": "CreateLegalHold"
+          },
+          {
+            "name": "GetLegalHold"
+          },
+          {
+            "name": "ListLegalHolds"
+          },
+          {
+            "name": "ListRecoveryPointsByLegalHold"
+          }
+        ]
+      },
+      {
+        "name": "RecoveryPoints",
+        "doc": "RecoveryPoints is the recovery point and protected resource surface.",
+        "operations": [
+          {
+            "name": "DeleteRecoveryPoint"
+          },
+          {
+            "name": "DescribeProtectedResource"
+          },
+          {
+            "name": "DescribeRecoveryPoint"
+          },
+          {
+            "name": "GetRecoveryPointRestoreMetadata",
+            "doc": "GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata."
+          },
+          {
+            "name": "GetSupportedResourceTypes",
+            "doc": "GetSupportedResourceTypes lists the resource types AWS Backup supports."
+          },
+          {
+            "name": "ListProtectedResources"
+          },
+          {
+            "name": "ListProtectedResourcesByBackupVault"
+          },
+          {
+            "name": "ListRecoveryPointsByBackupVault"
+          },
+          {
+            "name": "ListRecoveryPointsByResource"
+          },
+          {
+            "name": "UpdateRecoveryPointLifecycle"
+          }
+        ]
+      },
+      {
+        "name": "RestoreTesting",
+        "doc": "RestoreTesting is the restore testing plan and selection surface.",
+        "operations": [
+          {
+            "name": "CreateRestoreTestingPlan"
+          },
+          {
+            "name": "CreateRestoreTestingSelection"
+          },
+          {
+            "name": "DeleteRestoreTestingPlan"
+          },
+          {
+            "name": "DeleteRestoreTestingSelection"
+          },
+          {
+            "name": "GetRestoreTestingPlan"
+          },
+          {
+            "name": "GetRestoreTestingSelection"
+          },
+          {
+            "name": "ListRestoreTestingPlans"
+          },
+          {
+            "name": "ListRestoreTestingSelections"
+          },
+          {
+            "name": "UpdateRestoreTestingPlan"
+          },
+          {
+            "name": "UpdateRestoreTestingSelection"
+          }
+        ]
+      },
+      {
+        "name": "Settings",
+        "doc": "Settings is the account and Region settings surface. Updates merge into the",
+        "operations": [
+          {
+            "name": "DescribeGlobalSettings"
+          },
+          {
+            "name": "DescribeRegionSettings"
+          },
+          {
+            "name": "UpdateGlobalSettings"
+          },
+          {
+            "name": "UpdateRegionSettings"
+          }
+        ]
       }
     ],
     "providers": {

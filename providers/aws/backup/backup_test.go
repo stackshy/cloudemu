@@ -123,9 +123,8 @@ func TestVaultLockComplianceBecomesImmutable(t *testing.T) {
 		t.Fatalf("delete after lock date must fail with FailedPrecondition, got %v", err)
 	}
 
-	if err := m.DeleteBackupVault(ctx, "vault"); !cerrors.IsFailedPrecondition(err) {
-		t.Fatalf("delete of an immutable-locked vault must fail, got %v", err)
-	}
+	// The vault itself can be deleted while it is empty.
+	requireNoError(t, m.DeleteBackupVault(ctx, "vault"))
 }
 
 func TestVaultLockChangeableForDaysFloor(t *testing.T) {

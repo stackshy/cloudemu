@@ -270,6 +270,9 @@ type GlobalServices struct {
 	CloudFront        *cloudfront.Mock
 	GlobalAccelerator *globalaccelerator.Mock
 	S3Names           *s3.NameReservation
+	// Backup holds the account-wide AWS Backup settings and lets copy jobs reach
+	// the vaults of other Regions.
+	Backup *backup.Account
 }
 
 // newGlobalServices constructs a fresh set of shared global services. Called
@@ -282,6 +285,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		CloudFront:        cloudfront.New(o),
 		GlobalAccelerator: globalaccelerator.New(o),
 		S3Names:           s3.NewNameReservation(),
+		Backup:            backup.NewAccount(),
 	}
 }
 
@@ -294,6 +298,7 @@ func (p *Provider) Globals() *GlobalServices {
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
 		S3Names:           p.S3.NameReservation(),
+		Backup:            p.Backup.Account(),
 	}
 }
 
@@ -429,6 +434,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// S3 is regional but shares the global bucket-name namespace, so a name taken
 	// in any region blocks a create in another (BucketAlreadyExists).
 	p.S3.SetNameReservation(g.S3Names)
+	p.Backup.JoinAccount(g.Backup)
 	p.EC2.SetMonitoring(p.CloudWatch)
 	p.S3.SetMonitoring(p.CloudWatch)
 	p.DynamoDB.SetMonitoring(p.CloudWatch)
@@ -618,6 +624,12 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// AWS Backup state changes go to EventBridge, CloudWatch and the SNS topics
+	// of vault notifications.
+	p.Backup.SetEventPublisher(p.EventBridge)
+	p.Backup.SetMonitoring(p.CloudWatch)
+	p.Backup.SetSNS(backupTopics{p.SNS})
+	wireBackup(p)
 }
 
 // wireLifecycleEvents points each service's native lifecycle events at the
@@ -681,7 +693,7 @@ func (p *Provider) Tickables() []config.Tickable {
 	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
 	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch, p.Backup}
 }
 
 // Close tears down any real engines wired into the provider via

@@ -3,36 +3,193 @@
 
 AWS's `backup` service · portable interface `driver.Backup` · [AWS index](./README.md)
 
-## Operations (25)
+## Operations (77)
 
 | Operation | Description |
 | --- | --- |
+| `CancelLegalHold` | CancelLegalHold releases a hold. |
 | `CreateBackupPlan` | Plans. |
 | `CreateBackupSelection` | Selections. |
 | `CreateBackupVault` | Vaults. |
+| `CreateFramework` |  |
+| `CreateLegalHold` |  |
+| `CreateReportPlan` |  |
+| `CreateRestoreTestingPlan` |  |
+| `CreateRestoreTestingSelection` |  |
 | `DeleteBackupPlan` |  |
 | `DeleteBackupSelection` |  |
 | `DeleteBackupVault` |  |
 | `DeleteBackupVaultAccessPolicy` |  |
 | `DeleteBackupVaultLockConfiguration` |  |
 | `DeleteBackupVaultNotifications` |  |
+| `DeleteFramework` |  |
+| `DeleteRecoveryPoint` |  |
+| `DeleteReportPlan` |  |
+| `DeleteRestoreTestingPlan` |  |
+| `DeleteRestoreTestingSelection` |  |
+| `DescribeBackupJob` |  |
 | `DescribeBackupVault` |  |
+| `DescribeCopyJob` |  |
+| `DescribeFramework` |  |
+| `DescribeGlobalSettings` |  |
+| `DescribeProtectedResource` |  |
+| `DescribeRecoveryPoint` |  |
+| `DescribeRegionSettings` |  |
+| `DescribeReportPlan` |  |
+| `DescribeRestoreJob` |  |
 | `GetBackupPlan` |  |
+| `GetBackupPlanFromJSON` | GetBackupPlanFromJSON validates a plan document without storing it. |
 | `GetBackupSelection` |  |
 | `GetBackupVaultAccessPolicy` |  |
 | `GetBackupVaultNotifications` |  |
+| `GetLegalHold` |  |
+| `GetRecoveryPointRestoreMetadata` | GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata. |
+| `GetRestoreJobMetadata` | GetRestoreJobMetadata returns the metadata StartRestoreJob was called with. |
+| `GetRestoreTestingPlan` |  |
+| `GetRestoreTestingSelection` |  |
+| `GetSupportedResourceTypes` | GetSupportedResourceTypes lists the resource types AWS Backup supports. |
+| `ListBackupJobs` |  |
 | `ListBackupPlanVersions` |  |
 | `ListBackupPlans` |  |
 | `ListBackupSelections` |  |
 | `ListBackupVaults` |  |
+| `ListCopyJobs` |  |
+| `ListFrameworks` |  |
+| `ListLegalHolds` |  |
+| `ListProtectedResources` |  |
+| `ListProtectedResourcesByBackupVault` |  |
+| `ListRecoveryPointsByBackupVault` |  |
+| `ListRecoveryPointsByLegalHold` |  |
+| `ListRecoveryPointsByResource` |  |
+| `ListReportPlans` |  |
+| `ListRestoreJobs` |  |
+| `ListRestoreJobsByProtectedResource` | ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn. |
+| `ListRestoreTestingPlans` |  |
+| `ListRestoreTestingSelections` |  |
 | `ListTags` |  |
 | `PutBackupVaultAccessPolicy` | Vault access policy. |
 | `PutBackupVaultLockConfiguration` | Vault Lock. |
 | `PutBackupVaultNotifications` | Vault notifications. |
+| `StartBackupJob` |  |
+| `StartCopyJob` |  |
+| `StartRestoreJob` |  |
+| `StopBackupJob` |  |
 | `TagResource` | Tagging. |
 | `UntagResource` |  |
 | `UpdateBackupPlan` |  |
+| `UpdateFramework` |  |
+| `UpdateGlobalSettings` |  |
+| `UpdateRecoveryPointLifecycle` |  |
+| `UpdateRegionSettings` |  |
+| `UpdateReportPlan` |  |
+| `UpdateRestoreTestingPlan` |  |
+| `UpdateRestoreTestingSelection` |  |
+
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### Audit
+
+Audit is the framework and report plan surface of AWS Backup Audit Manager.
+
+| Operation | Description |
+| --- | --- |
+| `CreateFramework` |  |
+| `CreateReportPlan` |  |
+| `DeleteFramework` |  |
+| `DeleteReportPlan` |  |
+| `DescribeFramework` |  |
+| `DescribeReportPlan` |  |
+| `ListFrameworks` |  |
+| `ListReportPlans` |  |
+| `UpdateFramework` |  |
+| `UpdateReportPlan` |  |
+
+### Jobs
+
+Jobs is the backup, copy and restore job surface.
+
+| Operation | Description |
+| --- | --- |
+| `DescribeBackupJob` |  |
+| `DescribeCopyJob` |  |
+| `DescribeRestoreJob` |  |
+| `GetRestoreJobMetadata` | GetRestoreJobMetadata returns the metadata StartRestoreJob was called with. |
+| `ListBackupJobs` |  |
+| `ListCopyJobs` |  |
+| `ListRestoreJobs` |  |
+| `ListRestoreJobsByProtectedResource` | ListRestoreJobsByProtectedResource lists the restores of filter.ResourceArn. |
+| `StartBackupJob` |  |
+| `StartCopyJob` |  |
+| `StartRestoreJob` |  |
+| `StopBackupJob` |  |
+
+### LegalHolds
+
+LegalHolds is the legal hold surface.
+
+| Operation | Description |
+| --- | --- |
+| `CancelLegalHold` | CancelLegalHold releases a hold. |
+| `CreateLegalHold` |  |
+| `GetLegalHold` |  |
+| `ListLegalHolds` |  |
+| `ListRecoveryPointsByLegalHold` |  |
+
+### RecoveryPoints
+
+RecoveryPoints is the recovery point and protected resource surface.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteRecoveryPoint` |  |
+| `DescribeProtectedResource` |  |
+| `DescribeRecoveryPoint` |  |
+| `GetRecoveryPointRestoreMetadata` | GetRecoveryPointRestoreMetadata returns a recovery point with its RestoreMetadata. |
+| `GetSupportedResourceTypes` | GetSupportedResourceTypes lists the resource types AWS Backup supports. |
+| `ListProtectedResources` |  |
+| `ListProtectedResourcesByBackupVault` |  |
+| `ListRecoveryPointsByBackupVault` |  |
+| `ListRecoveryPointsByResource` |  |
+| `UpdateRecoveryPointLifecycle` |  |
+
+### RestoreTesting
+
+RestoreTesting is the restore testing plan and selection surface.
+
+| Operation | Description |
+| --- | --- |
+| `CreateRestoreTestingPlan` |  |
+| `CreateRestoreTestingSelection` |  |
+| `DeleteRestoreTestingPlan` |  |
+| `DeleteRestoreTestingSelection` |  |
+| `GetRestoreTestingPlan` |  |
+| `GetRestoreTestingSelection` |  |
+| `ListRestoreTestingPlans` |  |
+| `ListRestoreTestingSelections` |  |
+| `UpdateRestoreTestingPlan` |  |
+| `UpdateRestoreTestingSelection` |  |
+
+### Settings
+
+Settings is the account and Region settings surface. Updates merge into the
+
+| Operation | Description |
+| --- | --- |
+| `DescribeGlobalSettings` |  |
+| `DescribeRegionSettings` |  |
+| `UpdateGlobalSettings` |  |
+| `UpdateRegionSettings` |  |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- Backup jobs work for DynamoDB tables, EBS volumes, EC2 instances, RDS instances, Aurora, DocumentDB and Neptune clusters, and EFS file systems: the job takes the service's own snapshot, and a restore job creates a new resource from it. Emulated EFS file systems hold no files, so their recovery points record only the configuration. A job for any other resource type (S3, FSx, Redshift, ...) ends `FAILED` with a status message.
+- Plan schedules never start jobs, so continuous backups (and `DisassociateRecoveryPoint`), composite recovery points and jobs created by a plan do not exist. Restore testing plans, frameworks and report plans are stored but never run: no control is evaluated and no report is delivered, and `StartReportJob` and the job summary operations are not implemented.
+- Item-level and file-level restores are not emulated; those restore jobs end `FAILED`.
+- Copy jobs work within the account, in one Region or across Regions. Copies to another account are not emulated: they are refused unless `isCrossAccountBackupEnabled` is on, and then report the vault as missing.
+- Logically air-gapped vaults, restore access vaults, recovery point indexes, malware scans, tiering and restore validation results are not implemented.
+- `ListBackupPlanTemplates` and `GetBackupPlanFromTemplate` are not implemented, because AWS does not document the ids and contents of its managed templates.
+- AWS does not document the following, so they are the emulator's choice: exception message texts, the SNS message texts of copy and restore jobs and of started and stopped jobs, the `BackupVaultName` metric dimension name, every resource type being opted in by default, and `ResourceNotFoundException` for a resource that does not exist.
+- A snapshot or AMI behind a recovery point can still be deleted through the service that owns it. AWS refuses `ec2 delete-snapshot` and `deregister-image` for those that AWS Backup manages.
+- IAM roles are checked for their ARN format only.
