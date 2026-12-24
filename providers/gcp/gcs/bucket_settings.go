@@ -24,9 +24,15 @@ func (m *Mock) SetBucketDefaultHoldGCS(_ context.Context, bucket string, on bool
 	return nil
 }
 
-// SetBucketExtrasGCS merges bucket settings stored verbatim (website, logging,
-// billing, ...); a JSON null removes one.
-func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[string]json.RawMessage) error {
+const (
+	extraEncryption = "encryption"
+	jsonNull        = "null"
+)
+
+// SetBucketExtrasGCS sets bucket settings stored as raw JSON (website, logging,
+// billing, ...); a JSON null removes one. With replace, settings absent from
+// patch are removed too.
+func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[string]json.RawMessage, replace bool) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
@@ -35,13 +41,22 @@ func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[st
 	bkt.mu.Lock()
 	defer bkt.mu.Unlock()
 
-	next := maps.Clone(bkt.extras)
-	if next == nil {
-		next = make(map[string]json.RawMessage)
+	next := make(map[string]json.RawMessage)
+	if !replace {
+		maps.Copy(next, bkt.extras)
 	}
 
 	for k, v := range patch {
-		if string(v) == "null" {
+		if k == extraEncryption {
+			merged, err := mergeEncryption(next[k], v)
+			if err != nil {
+				return err
+			}
+
+			v = merged
+		}
+
+		if string(v) == jsonNull {
 			delete(next, k)
 			continue
 		}
@@ -52,6 +67,43 @@ func (m *Mock) SetBucketExtrasGCS(_ context.Context, bucket string, patch map[st
 	bkt.extras = next
 
 	return nil
+}
+
+// mergeEncryption applies an encryption patch to the bucket's current
+// encryption settings. A null or empty field is removed, and the result is JSON
+// null once no field is left, so the bucket reads back without encryption.
+func mergeEncryption(current, patch json.RawMessage) (json.RawMessage, error) {
+	var sent map[string]json.RawMessage
+	if err := json.Unmarshal(patch, &sent); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid value for encryption: %v", err)
+	}
+
+	if sent == nil {
+		return json.RawMessage(jsonNull), nil
+	}
+
+	merged := make(map[string]json.RawMessage)
+
+	if len(current) > 0 {
+		if err := json.Unmarshal(current, &merged); err != nil {
+			return nil, cerrors.Newf(cerrors.Internal, "stored encryption settings are unreadable: %v", err)
+		}
+	}
+
+	for k, v := range sent {
+		if s := string(v); s == jsonNull || s == `""` {
+			delete(merged, k)
+			continue
+		}
+
+		merged[k] = v
+	}
+
+	if len(merged) == 0 {
+		return json.RawMessage(jsonNull), nil
+	}
+
+	return json.Marshal(merged)
 }
 
 // BucketSettingsGCS returns the default event-based hold and the verbatim

@@ -186,3 +186,63 @@ func TestRawParityRoutes(t *testing.T) {
 		t.Errorf("preflight headers = %v", hdr)
 	}
 }
+
+const testKMSKey = "projects/p/locations/us/keyRings/r/cryptoKeys/k"
+
+// TestSDKClearDefaultKMSKey checks that clearing the default key removes the
+// encryption block from the bucket.
+func TestSDKClearDefaultKMSKey(t *testing.T) {
+	ctx := context.Background()
+	c, url := newParityClient(t)
+	b := parityBucket(t, c, "kms-bkt", &storage.BucketAttrs{Encryption: &storage.BucketEncryption{DefaultKMSKeyName: testKMSKey}})
+
+	attrs, err := b.Attrs(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if attrs.Encryption == nil || attrs.Encryption.DefaultKMSKeyName != testKMSKey {
+		t.Fatalf("encryption after create = %+v", attrs.Encryption)
+	}
+
+	if _, err = b.Update(ctx, storage.BucketAttrsToUpdate{Encryption: &storage.BucketEncryption{}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, body, _ := rawStatus(t, http.MethodGet, url+"/storage/v1/b/kms-bkt", "", nil); strings.Contains(body, `"encryption"`) {
+		t.Errorf("encryption still present after clearing the key: %s", body)
+	}
+}
+
+// TestRawEncryptionPatchSemantics checks that a PATCH merges into the
+// encryption settings while a PUT replaces them.
+func TestRawEncryptionPatchSemantics(t *testing.T) {
+	c, url := newParityClient(t)
+	parityBucket(t, c, "enc-bkt", nil)
+
+	const (
+		withKey     = `"defaultKmsKeyName":"` + testKMSKey + `"`
+		enforcement = `"googleManagedEncryptionEnforcementConfig":{"restrictionMode":"FullyRestricted"}`
+	)
+
+	for _, step := range []struct{ name, method, body, want string }{
+		{"set both", http.MethodPatch, `{"encryption":{` + withKey + `,` + enforcement + `}}`, `"encryption":{` + withKey + `,` + enforcement + `}`},
+		{"unrelated patch", http.MethodPatch, `{"labels":{"a":"b"}}`, `"encryption":{` + withKey + `,` + enforcement + `}`},
+		{"clear only the key", http.MethodPatch, `{"encryption":{"defaultKmsKeyName":null}}`, `"encryption":{` + enforcement + `}`},
+		{"replace", http.MethodPut, `{"encryption":{` + withKey + `}}`, `"encryption":{` + withKey + `}`},
+		{"clear with an empty name", http.MethodPatch, `{"encryption":{"defaultKmsKeyName":""}}`, ""},
+		{"set again", http.MethodPatch, `{"encryption":{` + withKey + `}}`, `"encryption":{` + withKey + `}`},
+		{"null block", http.MethodPatch, `{"encryption":null}`, ""},
+		{"set before update", http.MethodPatch, `{"encryption":{` + withKey + `}}`, `"encryption":{` + withKey + `}`},
+		{"update without encryption", http.MethodPut, `{}`, ""},
+	} {
+		if code, body, _ := rawStatus(t, step.method, url+"/storage/v1/b/enc-bkt", step.body, nil); code != http.StatusOK {
+			t.Fatalf("%s: %d %s", step.name, code, body)
+		}
+
+		_, body, _ := rawStatus(t, http.MethodGet, url+"/storage/v1/b/enc-bkt", "", nil)
+		if step.want == "" && strings.Contains(body, `"encryption"`) || !strings.Contains(body, step.want) {
+			t.Errorf("%s: got %s, want %q", step.name, body, step.want)
+		}
+	}
+}

@@ -17,7 +17,7 @@ const (
 	etagMetagenerationTag = 0x08
 )
 
-// verbatimSettings are the bucket fields stored and returned as sent.
+// verbatimSettings are the bucket fields stored and returned as raw JSON.
 func verbatimSettings(res *bucketResource) map[string]*json.RawMessage {
 	return map[string]*json.RawMessage{
 		"website":    &res.Website,
@@ -145,12 +145,10 @@ func (h *Handler) applyVerbatimSettings(
 	for key := range verbatimSettings(body) {
 		if v, ok := sent[key]; ok {
 			patch[key] = v
-		} else if replace {
-			patch[key] = json.RawMessage("null")
 		}
 	}
 
-	return h.settings.SetBucketExtrasGCS(ctx, name, patch)
+	return h.settings.SetBucketExtrasGCS(ctx, name, patch, replace)
 }
 
 func (h *Handler) applySoftDelete(ctx context.Context, name string, p *softDeletePolicy) error {
