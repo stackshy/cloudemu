@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Lock is one management lock. Scope and Name preserve their original casing so
@@ -109,4 +110,25 @@ func (m *Mock) List(scope string) []Lock {
 	})
 
 	return out
+}
+
+// MoveTree moves every lock on a resource that moved to another resource
+// group, or on a scope nested under it, into the new group: a lock on a
+// resource is an extension of it and moves with it. Only the group root of
+// each scope changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for k, l := range m.store.All() {
+		moved, ok := mv.Apply(l.Scope)
+		if !ok || moved == l.Scope {
+			continue
+		}
+
+		m.store.Delete(k)
+
+		l.Scope = moved
+		m.store.Set(key(l.Scope, l.Name), l)
+	}
 }

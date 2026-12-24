@@ -47,6 +47,33 @@ func (h *DiagnosticSettingsHandler) PurgeResourceGroup(_ context.Context, subscr
 	return nil
 }
 
+// MoveTree moves the diagnostic settings of a resource that moved to another
+// resource group, and of anything nested under it, into the new group, so
+// they answer at the new id and a new resource at the old id does not
+// inherit them (resourcegroups.IDRekeyer).
+func (h *DiagnosticSettingsHandler) MoveTree(mv scope.Move) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	for uri, byName := range h.m {
+		moved, ok := mv.Apply(uri)
+		if !ok || moved == uri {
+			continue
+		}
+
+		delete(h.m, uri)
+
+		if h.m[moved] == nil {
+			h.m[moved] = byName
+			continue
+		}
+
+		for name, props := range byName {
+			h.m[moved][name] = props
+		}
+	}
+}
+
 // Matches claims any path whose (lowercased) form carries the
 // /providers/microsoft.insights/diagnosticSettings segment.
 func (*DiagnosticSettingsHandler) Matches(r *http.Request) bool {
