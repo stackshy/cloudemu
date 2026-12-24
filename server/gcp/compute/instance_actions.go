@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
@@ -306,10 +307,21 @@ func (h *Handler) deleteAccessConfig(w http.ResponseWriter, r *http.Request, rp 
 
 // setDeletionProtection handles POST .../instances/{name}/
 // setDeletionProtection?deletionProtection=true|false, toggling whether
-// instances.delete refuses to remove the instance.
+// instances.delete refuses to remove the instance. The parameter defaults to
+// true.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	enabled := true
+
+	if raw := r.URL.Query().Get("deletionProtection"); raw != "" {
+		var err error
+		if enabled, err = strconv.ParseBool(raw); err != nil {
+			gcprest.WriteCErr(w, invalidField("deletionProtection", raw, "Must be true or false."))
+			return
+		}
+	}
+
 	inst, err := findInZone(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
@@ -320,7 +332,7 @@ func (h *Handler) setDeletionProtection(w http.ResponseWriter, r *http.Request, 
 
 	var remove []string
 
-	if r.URL.Query().Get("deletionProtection") == tagValueTrue {
+	if enabled {
 		set[keyDeletionProtection] = tagValueTrue
 	} else {
 		remove = append(remove, keyDeletionProtection)

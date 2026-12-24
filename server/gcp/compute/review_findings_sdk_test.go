@@ -320,3 +320,32 @@ func TestGCELabelFormat(t *testing.T) {
 	body["labels"] = map[string]any{"Bad": "v"}
 	expectCode(t, ts, 400, http.MethodPut, vms+"/base", toJSON(t, body))
 }
+
+// TestGCEDeletionProtectionParameter checks that setDeletionProtection refuses
+// a value that is not a boolean and defaults to true without one.
+func TestGCEDeletionProtectionParameter(t *testing.T) {
+	ts := reviewServer(t)
+	vm := zonesBase + "/instances/vm"
+
+	expectCode(t, ts, 200, http.MethodPost, zonesBase+"/instances",
+		`{"name":"vm","machineType":"e2-micro","deletionProtection":true}`)
+
+	for _, step := range []struct {
+		query string
+		code  int
+		want  bool
+	}{
+		{"?deletionProtection=banana", 400, true},
+		{"?deletionProtection=false", 200, false},
+		{"?deletionProtection=banana", 400, false},
+		{"?deletionProtection=true", 200, true},
+		{"?deletionProtection=false", 200, false},
+		{"", 200, true},
+	} {
+		expectCode(t, ts, step.code, http.MethodPost, vm+"/setDeletionProtection"+step.query, "")
+
+		if got, _ := expectCode(t, ts, 200, http.MethodGet, vm, "")["deletionProtection"].(bool); got != step.want {
+			t.Errorf("after %q deletionProtection=%v want %v", step.query, got, step.want)
+		}
+	}
+}
