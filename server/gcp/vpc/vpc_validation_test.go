@@ -277,3 +277,30 @@ func TestAddressEnumValidation(t *testing.T) {
 		}
 	}
 }
+
+// TestAddressIPValidation requires resource.address to be an IP address in
+// both scopes, and keeps the IPv4 and IPv6 addresses callers may ask for.
+func TestAddressIPValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, path := range []string{"regions/us-central1/addresses", "global/addresses"} {
+		for _, ip := range []string{"999.999.999.999", "not-an-ip", "10.0.0.0/24", "1.2.3"} {
+			st, b := rawCall(t, ts, "POST", path, `{"name":"bad","address":"`+ip+`"}`)
+			if want := "'resource.address': '" + ip + "'"; st != 400 || !strings.Contains(errMessage(b), want) {
+				t.Errorf("%s %s: status %d msg %q, want 400 naming %s", path, ip, st, errMessage(b), want)
+			}
+		}
+
+		st, b := rawCall(t, ts, "GET", path+"/bad", "")
+		wantCode(t, "get a rejected address", st, 404, b)
+
+		for name, ip := range map[string]string{"v4": "34.10.20.30", "v6": "2600:1900::1"} {
+			st, b := rawCall(t, ts, "POST", path, `{"name":"`+name+`","address":"`+ip+`"}`)
+			wantCode(t, path+" "+ip, st, 200, b)
+
+			if _, b = rawCall(t, ts, "GET", path+"/"+name, ""); b["address"] != ip {
+				t.Errorf("%s/%s address = %v, want %s", path, name, b["address"], ip)
+			}
+		}
+	}
+}

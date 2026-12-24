@@ -55,9 +55,14 @@ const (
 	fieldPurpose     = "purpose"
 )
 
-// checkAddressBody validates the name and the enum fields of an address insert.
+// checkAddressBody validates the name, IP address and enum fields of an address insert.
 func checkAddressBody(w http.ResponseWriter, name string, body map[string]any) bool {
 	if !checkResourceName(w, name) {
+		return false
+	}
+
+	if ip, _ := body["address"].(string); ip != "" && net.ParseIP(ip) == nil {
+		writeInvalidField(w, "resource.address", ip, "Must be a valid IPv4 or IPv6 address.")
 		return false
 	}
 
