@@ -1083,6 +1083,8 @@ func writeCErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 	case cerrors.IsFailedPrecondition(err):
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
+	case cerrors.GetCode(err) == cerrors.ResourceExhausted:
+		writeError(w, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED", msg)
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
 	}

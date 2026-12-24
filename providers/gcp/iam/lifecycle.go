@@ -35,6 +35,10 @@ const (
 	// systemKeyMarker is the PEM header line of a Google-managed key, which does
 	// not count against maxUserKeys.
 	systemKeyMarker = "Key-Type: SYSTEM_MANAGED"
+
+	// maxCustomRoles is the number of custom roles one project or organization
+	// may hold. https://cloud.google.com/iam/quotas
+	maxCustomRoles = 300
 )
 
 // deletedUser is a soft-deleted service account with everything undelete
@@ -277,6 +281,33 @@ func (m *Mock) checkKeyQuota(userName string) error {
 
 	if n >= maxUserKeys {
 		return cerrors.New(cerrors.FailedPrecondition, "Precondition check failed.")
+	}
+
+	return nil
+}
+
+// checkRoleQuota rejects a custom role past the limit of the request scope. A
+// deleted role counts until its undelete window ends. Caller holds m.life.
+// https://cloud.google.com/iam/docs/creating-custom-roles
+func (m *Mock) checkRoleQuota(ctx context.Context) error {
+	scope := projectctx.ProjectOr(ctx, m.opts.ProjectID)
+	now := m.opts.Clock.Now()
+	n := 0
+
+	for _, key := range m.roles.Keys() {
+		if p, _, _ := projectctx.Split(key); p == scope {
+			n++
+		}
+	}
+
+	for key, t := range m.deletedRoles.All() {
+		if p, _, _ := projectctx.Split(key); p == scope && now.Sub(t.DeletedAt) < roleUndeleteWindow {
+			n++
+		}
+	}
+
+	if n >= maxCustomRoles {
+		return cerrors.Newf(cerrors.ResourceExhausted, "Maximum number of roles reached. Maximum is: %d", maxCustomRoles)
 	}
 
 	return nil

@@ -1,6 +1,9 @@
 package iam_test
 
 import (
+	"fmt"
+	"net/http"
+	"strings"
 	"testing"
 
 	iamv1 "google.golang.org/api/iam/v1"
@@ -75,5 +78,37 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 
 	if _, err := svc.Organizations.Roles.Undelete(name, &iamv1.UndeleteRoleRequest{}).Do(); err != nil {
 		t.Fatalf("undelete org role: %v", err)
+	}
+}
+
+// TestCustomRoleQuotaError pins GCP-058: role 301 of a project or organization
+// fails with 429 RESOURCE_EXHAUSTED.
+func TestCustomRoleQuotaError(t *testing.T) {
+	svc := newSDKService(t)
+
+	create := map[string]func(id string) error{
+		"project": func(id string) error {
+			_, err := svc.Projects.Roles.Create("projects/"+testProject, &iamv1.CreateRoleRequest{RoleId: id}).Do()
+			return err
+		},
+		"organization": func(id string) error {
+			_, err := svc.Organizations.Roles.Create("organizations/1234", &iamv1.CreateRoleRequest{RoleId: id}).Do()
+			return err
+		},
+	}
+
+	for scope, do := range create {
+		for i := range 300 {
+			if err := do(fmt.Sprintf("Reader_%d", i)); err != nil {
+				t.Fatalf("%s role %d: %v", scope, i, err)
+			}
+		}
+
+		err := do("Reader_300")
+		requireAPIError(t, err, http.StatusTooManyRequests, "RESOURCE_EXHAUSTED")
+
+		if err == nil || !strings.Contains(err.Error(), "Maximum is: 300") {
+			t.Errorf("%s: error does not name the limit: %v", scope, err)
+		}
 	}
 }
