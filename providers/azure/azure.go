@@ -41,6 +41,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iam"
+	"github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iothub"
 	"github.com/stackshy/cloudemu/v2/providers/azure/keyvault"
@@ -208,6 +209,7 @@ type Provider struct {
 	DigitalTwins       *digitaltwins.Mock
 	ManagedGrafana     *managedgrafana.Mock
 	AppInsights        *insightscomponents.Mock
+	Insights           *insights.Mock
 	ManagementLocks    *managementlocks.Mock
 	ARMDeployments     *armdeployments.Mock
 	ScopeTags          *tagsatscope.Mock
@@ -302,6 +304,7 @@ func New(opts ...config.Option) *Provider {
 		DigitalTwins:       digitaltwins.New(o),
 		ManagedGrafana:     managedgrafana.New(o),
 		AppInsights:        insightscomponents.New(),
+		Insights:           insights.New(o),
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.New(),

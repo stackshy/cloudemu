@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
+	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
@@ -202,7 +203,11 @@ type Drivers struct {
 	// gives that handler a private, unpersisted one.
 	AppInsights     *aiprov.Mock
 	ManagementLocks *lockprov.Mock
-	ScopeTags       *tagsatscope.Mock
+	// Insights is the persisted store behind the Azure Monitor ARM resources
+	// (alerts, action groups, autoscale, query rules, data collection rules, web
+	// tests, solutions) and diagnostic settings. Nil gives a private one.
+	Insights  *insightsprov.Mock
+	ScopeTags *tagsatscope.Mock
 	// PredefinedTags holds the subscription's predefined tag names and values
 	// (PUT/DELETE tagNames). Nil gives the handler a private store.
 	PredefinedTags *predefinedtags.Mock
@@ -461,6 +466,10 @@ func New(d Drivers) http.Handler {
 	// practice; it fails fast at server construction, not at request time,
 	// if a future caller ever wires in some other iamdriver.IAM.
 	var iamHandler *iam.Handler
+
+	// The Azure Monitor handlers read other resources (a diagnostic setting's
+	// target and destinations, a metric's resource region) through the router.
+	var monitorRouted []interface{ SetRouter(router http.Handler) }
 
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
@@ -801,10 +810,16 @@ func New(d Drivers) http.Handler {
 	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
 	// those paths before the underlying resource's own handler. Registered first.
 	if d.Monitor != nil {
-		srv.Register(monitor.NewMetricsHandler(d.Monitor))
-		diagSettings := monitor.NewDiagnosticSettingsHandler()
+		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
+		srv.Register(metricsHandler)
+
+		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
+		// Settings persist in the insights store; the handler stays registered
+		// so snapshots from before that still load.
 		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
 		srv.Register(diagSettings)
+
+		monitorRouted = append(monitorRouted, metricsHandler, diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -971,9 +986,11 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.Monitor != nil {
-		monitorHandler := monitor.New(d.Monitor)
+		monitorHandler := monitor.New(d.Monitor, d.Insights)
 		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
 		srv.Register(monitorHandler)
+
+		monitorRouted = append(monitorRouted, monitorHandler)
 	}
 
 	if d.Functions != nil {
@@ -1427,6 +1444,10 @@ func New(d Drivers) http.Handler {
 	// the same router, so every resource type the server serves is covered.
 	if iamHandler != nil {
 		iamHandler.SetRouter(router)
+	}
+
+	for _, h := range monitorRouted {
+		h.SetRouter(router)
 	}
 
 	return router
