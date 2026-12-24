@@ -98,14 +98,15 @@ func overrideTarget(cs []driver.Container, name string) int {
 }
 
 // mergeEnv overlays add onto base by variable name, keeping base order and
-// appending new names.
+// appending new names. An overridden variable takes its whole source, literal or
+// secret, from add.
 func mergeEnv(base, add []driver.EnvVar) []driver.EnvVar {
 	for _, e := range add {
 		replaced := false
 
 		for i := range base {
 			if base[i].Name == e.Name {
-				base[i].Value = e.Value
+				base[i] = e
 				replaced = true
 
 				break

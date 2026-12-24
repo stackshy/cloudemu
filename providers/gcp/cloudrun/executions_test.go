@@ -2,6 +2,7 @@ package cloudrun
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -171,5 +172,37 @@ func TestValidationRejectsBadInput(t *testing.T) {
 
 	if _, err := m.CreateJob(ctx, driver.JobConfig{Name: "ok-1", Containers: ok}); err != nil {
 		t.Fatalf("valid job: %v", err)
+	}
+}
+
+func TestRunOverrideReplacesEnvSource(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+
+	_, err := m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: []driver.Container{{
+		Image: "i",
+		Env: []driver.EnvVar{
+			{Name: "TOKEN", Value: "lit"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Secret: "old", SecretVersion: "2"},
+		},
+	}}})
+	requireNoError(t, err)
+
+	exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{ContainerOverrides: []driver.ContainerOverride{{
+		Env: []driver.EnvVar{{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "PLAIN", Value: "v"}},
+	}}})
+	requireNoError(t, err)
+
+	want := []driver.EnvVar{
+		{Name: "TOKEN", Secret: "s", SecretVersion: "1"}, {Name: "KEEP", Value: "k"}, {Name: "PLAIN", Value: "v"},
+	}
+	if got := exec.Containers[0].Env; !slices.Equal(got, want) {
+		t.Fatalf("env = %+v, want %+v", got, want)
+	}
+
+	job, err := m.GetJob(ctx, "j")
+	requireNoError(t, err)
+
+	if got := job.Containers[0].Env[0]; got.Value != "lit" || got.Secret != "" {
+		t.Fatalf("override changed the job: %+v", got)
 	}
 }
