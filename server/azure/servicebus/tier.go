@@ -247,8 +247,8 @@ func checkQueueTier(ns *namespaceState, p *queueProperties) error {
 			prop string
 			set  bool
 		}{
-			{"RequiresSession", p.RequiresSession},
-			{"RequiresDuplicateDetection", p.RequiresDuplicateDetection},
+			{propRequiresSession, p.RequiresSession},
+			{propRequiresDupDetect, p.RequiresDuplicateDetection},
 			{"ForwardTo", p.ForwardTo != ""},
 			{"ForwardDeadLetteredMessagesTo", p.ForwardDeadLetteredTo != ""},
 		} {

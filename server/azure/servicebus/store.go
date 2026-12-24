@@ -68,17 +68,21 @@ func (h *Handler) updateEntityStores(ctx context.Context, url, dlqURL string, cf
 	return h.mq.SetQueueAttributes(ctx, dlqURL, map[string]int{attrVisibilityTimeout: cfg.VisibilityTimeout})
 }
 
-const attrVisibilityTimeout = "VisibilityTimeout"
+const (
+	attrVisibilityTimeout = "VisibilityTimeout"
+	propRequiresSession   = "RequiresSession"
+	propRequiresDupDetect = "RequiresDuplicateDetection"
+)
 
 // storeSettings is a store's configuration in the int-only form
 // SetQueueAttributes takes.
 func storeSettings(cfg *mqdriver.QueueConfig) map[string]int {
 	out := map[string]int{
-		attrVisibilityTimeout:        cfg.VisibilityTimeout,
-		"DeadLetterOnExpiration":     boolToInt(cfg.DeadLetterOnExpiration),
-		"RequiresSession":            boolToInt(cfg.RequiresSession),
-		"RequiresDuplicateDetection": boolToInt(cfg.RequiresDuplicateDetection),
-		"DuplicateDetectionWindow":   int(cfg.DuplicateDetectionWindow / time.Second),
+		attrVisibilityTimeout:      cfg.VisibilityTimeout,
+		"DeadLetterOnExpiration":   boolToInt(cfg.DeadLetterOnExpiration),
+		propRequiresSession:        boolToInt(cfg.RequiresSession),
+		propRequiresDupDetect:      boolToInt(cfg.RequiresDuplicateDetection),
+		"DuplicateDetectionWindow": int(cfg.DuplicateDetectionWindow / time.Second),
 	}
 
 	if cfg.DeadLetterQueue != nil {
