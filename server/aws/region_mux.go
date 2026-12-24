@@ -2,7 +2,10 @@ package aws
 
 import (
 	"context"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
@@ -32,7 +35,8 @@ type regionHolder struct {
 // caller addressed (via the SigV4 credential scope), building and caching a
 // fresh regional backend on first touch. An unsigned request, or one whose
 // scope names the default region, routes to the pre-built default entry, so the
-// single-region path is byte-identical to a non-muxed server.
+// single-region path is byte-identical to a non-muxed server. The exception is
+// an unsigned API Gateway invocation, which routes to the region of its API.
 //
 // Global services (IAM, STS, Route 53, CloudFront, Global Accelerator) need no
 // special routing: every region's provider shares the SAME global instances, so
@@ -66,17 +70,44 @@ func NewRegionMux(defaultRegion string, defaultEntry RegionEntry, build func(reg
 	return m
 }
 
-// regionOf returns the region the request addressed, defaulting to the mux's
-// default region when the request is unsigned or its scope is malformed. An
-// unsigned ECR registry v2 request (docker push/pull) addresses the region of
-// its <account>.dkr.ecr.<region>.amazonaws.com Host.
+// regionOf returns the region the request addressed: the one requestRegion
+// reads from its scope or registry Host, else the region of the API an unsigned
+// execute-api request invokes, else the mux's default region.
 func (m *RegionMux) regionOf(r *http.Request) string {
-	region := requestRegion(r)
-	if region == "" {
+	if region := requestRegion(r); region != "" {
+		return region
+	}
+
+	if apiID, _, ok := strings.Cut(r.Host, ".execute-api."); ok {
+		return m.apiRegion(apiID)
+	}
+
+	return m.defaultRegion
+}
+
+// apiRegion returns the live region that owns the REST or HTTP API apiID, or
+// the default region when none does. If several hold the id, the default region
+// wins, then the first by name. It looks the id up instead of reading the
+// Host, because "{apiId}.execute-api.localhost" names no region.
+func (m *RegionMux) apiRegion(apiID string) string {
+	providers := m.LiveProviders()
+	owns := func(region string) bool {
+		p := providers[region]
+
+		return p != nil && (p.APIGatewayV2.HasAPI(apiID) || p.APIGateway.HasRestAPI(apiID))
+	}
+
+	if owns(m.defaultRegion) {
 		return m.defaultRegion
 	}
 
-	return region
+	for _, region := range slices.Sorted(maps.Keys(providers)) {
+		if owns(region) {
+			return region
+		}
+	}
+
+	return m.defaultRegion
 }
 
 // holder returns the region's holder, creating an empty one under the map lock.
