@@ -20,6 +20,10 @@ Instead, please email **[connect@cloudemu.info](mailto:connect@cloudemu.info)** 
 
 We will acknowledge receipt within 48 hours and aim to provide a fix within 7 days for critical issues.
 
+## Bug Bounty
+
+CloudEmu is a free, open-source project and does not run a bug bounty program. We cannot offer payment or rewards for reports. With your permission, we credit reporters in the release notes and in the security advisory for the fix.
+
 ## Scope
 
 CloudEmu is an in-memory local emulator and does not handle production traffic, secrets, or real cloud credentials. However, we still take security seriously in the following areas:
