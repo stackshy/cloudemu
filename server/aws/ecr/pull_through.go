@@ -105,29 +105,6 @@ func (h *Handler) describePullThroughCacheRules(w http.ResponseWriter, r *http.R
 	wire.WriteJSON(w, map[string]any{"pullThroughCacheRules": out, "registryId": registryID})
 }
 
-func (h *Handler) validatePullThroughCacheRule(w http.ResponseWriter, r *http.Request) {
-	mgr, ok := h.pullThroughMgr(w)
-	if !ok {
-		return
-	}
-
-	var req struct {
-		ECRRepositoryPrefix string `json:"ecrRepositoryPrefix"`
-	}
-
-	if !wire.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	rule, isValid, err := mgr.ValidatePullThroughCacheRule(r.Context(), req.ECRRepositoryPrefix)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	wire.WriteJSON(w, pullThroughValidationToJSON(&rule, isValid))
-}
-
 func (h *Handler) deletePullThroughCacheRule(w http.ResponseWriter, r *http.Request) {
 	mgr, ok := h.pullThroughMgr(w)
 	if !ok {

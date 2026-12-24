@@ -198,30 +198,6 @@ func (m *Mock) allPullThroughRules() []driver.PullThroughCacheRule {
 	return rules
 }
 
-// ValidatePullThroughCacheRule looks up an existing rule and reports whether it
-// is usable. The emulator does not contact the upstream registry, so a found
-// rule is valid. The returned rule carries customRoleArn and
-// upstreamRepositoryPrefix so Validate can echo them. A missing prefix is
-// PullThroughCacheRuleNotFound.
-func (m *Mock) ValidatePullThroughCacheRule(
-	_ context.Context, prefix string,
-) (rule driver.PullThroughCacheRule, isValid bool, err error) {
-	if err := validatePullThroughPrefix(ptcPrefixField, prefix, true); err != nil {
-		return driver.PullThroughCacheRule{}, false, err
-	}
-
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	stored, ok := m.pullThrough[prefix]
-	if !ok {
-		return driver.PullThroughCacheRule{}, false, apiErrf(excPullThroughRuleNotFound,
-			"pull through cache rule for prefix %q not found", prefix)
-	}
-
-	return *stored, true, nil
-}
-
 // DeletePullThroughCacheRule removes a rule and returns the deleted rule, or
 // PullThroughCacheRuleNotFound when the prefix has no rule.
 func (m *Mock) DeletePullThroughCacheRule(_ context.Context, prefix string) (driver.PullThroughCacheRule, error) {
