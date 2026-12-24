@@ -2,17 +2,16 @@
 // control-plane API (REST-JSON, awsRestjson1) as a server.Handler. Point the
 // real aws-sdk-go-v2/service/amp client (or the `aws amp` CLI, or the
 // aws_prometheus_workspace / aws_prometheus_rule_group_namespace /
-// aws_prometheus_alert_manager_definition Terraform resources) at a Server
-// registered with this handler and the workspace, rule-groups-namespace,
-// alert-manager-definition, logging and tagging operations work end-to-end
-// against an in-memory driver.
+// aws_prometheus_alert_manager_definition / aws_prometheus_scraper Terraform
+// resources) at a Server registered with this handler and every APS
+// control-plane operation works end-to-end against an in-memory driver.
 //
 // APS routes by HTTP verb + path (e.g. POST /workspaces, GET
 // /workspaces/{workspaceId}, PUT /workspaces/{workspaceId}/rulegroupsnamespaces/
 // {name}); there is no X-Amz-Target header and no version prefix. Matches claims
-// the /workspaces tree and the /tags paths carrying an APS (:aps:) ARN, so it
-// runs before the S3 catch-all and never shadows a sibling service's tag
-// operations.
+// the /workspaces tree, the /scrapers and /scraperconfiguration trees when signed
+// for APS, and the /tags paths that carry an APS (:aps:) ARN or are signed for
+// APS, so it runs before the S3 catch-all and never shadows a sibling service's tag operations.
 package aps
 
 import (
@@ -29,10 +28,15 @@ import (
 // /workspaces, so APS yields that tree when the request is signed for Grafana.
 const sigV4ServiceGrafana = "grafana"
 
+// sigV4ServiceAPS is the SigV4 credential-scope service the APS SDK signs under.
+const sigV4ServiceAPS = "aps"
+
 // Path roots at the service root.
 const (
-	rootWorkspaces = "workspaces"
-	rootTags       = "tags"
+	rootWorkspaces           = "workspaces"
+	rootScrapers             = "scrapers"
+	rootScraperConfiguration = "scraperconfiguration"
+	rootTags                 = "tags"
 )
 
 // Sub-resource segments under a workspace.
@@ -42,6 +46,21 @@ const (
 	subRuleGroupsNamespaces = "rulegroupsnamespaces"
 	subAlertManager         = "alertmanager"
 	subDefinition           = "definition"
+	subQuery                = "query"
+	subConfiguration        = "configuration"
+	subPolicy               = "policy"
+	subAnomalyDetectors     = "anomalydetectors"
+)
+
+// subLoggingConfiguration is the one sub-resource of a scraper.
+const subLoggingConfiguration = "logging-configuration"
+
+// Path depths below a root.
+const (
+	depthCollection = iota
+	depthItem
+	depthSub
+	depthSubLeaf
 )
 
 // arnMarker scopes the shared /tags root to APS ARNs.
@@ -76,11 +95,39 @@ func (*Handler) Matches(r *http.Request) bool {
 		}
 
 		return matchesWorkspace(segs[1:])
+	case rootScrapers, rootScraperConfiguration:
+		return matchesScraper(sigv4.Service(r), segs)
 	case rootTags:
-		return len(segs) >= 2 && strings.Contains(strings.Join(segs[1:], "/"), arnMarker)
+		return len(segs) >= 2 && matchesTags(sigv4.Service(r), strings.Join(segs[1:], "/"))
 	default:
 		return false
 	}
+}
+
+// matchesScraper reports whether segs is a scraper operation. The roots are also
+// valid bucket names, so a request that is not signed for APS, as every AWS SDK
+// signs it, is left to S3.
+func matchesScraper(service string, segs []string) bool {
+	if service != sigV4ServiceAPS {
+		return false
+	}
+
+	switch below := segs[1:]; len(below) {
+	case depthCollection:
+		return true
+	case depthItem:
+		return segs[0] == rootScrapers
+	case depthSub:
+		return segs[0] == rootScrapers && below[1] == subLoggingConfiguration
+	default:
+		return false
+	}
+}
+
+// matchesTags claims the tag operations on an APS ARN, and any that are signed
+// for APS, so a malformed ARN is answered by APS itself.
+func matchesTags(service, resourceArn string) bool {
+	return service == sigV4ServiceAPS || strings.Contains(resourceArn, arnMarker)
 }
 
 // matchesWorkspace reports whether rest (the segments below /workspaces) is a
@@ -88,22 +135,23 @@ func (*Handler) Matches(r *http.Request) bool {
 // catch-all.
 func matchesWorkspace(rest []string) bool {
 	switch len(rest) {
-	case 0, 1:
-		// /workspaces (collection) and /workspaces/{id} (item).
+	case depthCollection, depthItem:
 		return true
-	case 2: //nolint:mnd // /workspaces/{id}/{sub}.
+	case depthSub:
 		switch rest[1] {
-		case subAlias, subLogging, subRuleGroupsNamespaces:
+		case subAlias, subLogging, subRuleGroupsNamespaces, subConfiguration, subPolicy, subAnomalyDetectors:
 			return true
 		default:
 			return false
 		}
-	case 3: //nolint:mnd // /workspaces/{id}/{sub}/{leaf}.
-		switch {
-		case rest[1] == subRuleGroupsNamespaces:
+	case depthSubLeaf:
+		switch rest[1] {
+		case subRuleGroupsNamespaces, subAnomalyDetectors:
 			return true
-		case rest[1] == subAlertManager && rest[2] == subDefinition:
-			return true
+		case subAlertManager:
+			return rest[2] == subDefinition
+		case subLogging:
+			return rest[2] == subQuery
 		default:
 			return false
 		}
@@ -121,9 +169,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The DELETE operations carry their client token in the query.
+	if q := r.URL.Query(); r.Method == http.MethodDelete && q.Has(fieldClientToken) &&
+		!checkClientToken(w, q.Get(fieldClientToken)) {
+		return
+	}
+
 	switch segs[0] {
 	case rootWorkspaces:
 		h.serveWorkspaces(w, r, segs[1:])
+	case rootScrapers:
+		h.serveScrapers(w, r, segs[1:])
+	case rootScraperConfiguration:
+		h.serveDefaultScraperConfiguration(w, r)
 	case rootTags:
 		h.serveTags(w, r, segs[1:])
 	default:
@@ -134,13 +192,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // serveWorkspaces routes the /workspaces tree.
 func (h *Handler) serveWorkspaces(w http.ResponseWriter, r *http.Request, rest []string) {
 	switch len(rest) {
-	case 0:
+	case depthCollection:
 		h.serveWorkspaceCollection(w, r)
-	case 1:
+	case depthItem:
 		h.serveWorkspaceItem(w, r, rest[0])
-	case 2: //nolint:mnd // /workspaces/{id}/{sub}.
+	case depthSub:
 		h.serveWorkspaceSub(w, r, rest[0], rest[1])
-	case 3: //nolint:mnd // /workspaces/{id}/{sub}/{leaf}.
+	case depthSubLeaf:
 		h.serveWorkspaceSubLeaf(w, r, rest[0], rest[1], rest[2])
 	default:
 		notFoundPath(w, r.URL.Path)
@@ -181,6 +239,12 @@ func (h *Handler) serveWorkspaceSub(w http.ResponseWriter, r *http.Request, id, 
 		h.serveLogging(w, r, id)
 	case subRuleGroupsNamespaces:
 		h.serveRuleGroupsCollection(w, r, id)
+	case subConfiguration:
+		h.serveConfiguration(w, r, id)
+	case subPolicy:
+		h.servePolicy(w, r, id)
+	case subAnomalyDetectors:
+		h.serveAnomalyDetectorCollection(w, r, id)
 	default:
 		notFoundPath(w, r.URL.Path)
 	}
@@ -193,6 +257,10 @@ func (h *Handler) serveWorkspaceSubLeaf(w http.ResponseWriter, r *http.Request, 
 		h.serveRuleGroupsItem(w, r, id, leaf)
 	case sub == subAlertManager && leaf == subDefinition:
 		h.serveAlertManager(w, r, id)
+	case sub == subLogging && leaf == subQuery:
+		h.serveQueryLogging(w, r, id)
+	case sub == subAnomalyDetectors:
+		h.serveAnomalyDetectorItem(w, r, id, leaf)
 	default:
 		notFoundPath(w, r.URL.Path)
 	}

@@ -3,32 +3,59 @@
 
 AWS's `aps` service · portable interface `driver.APS` · [AWS index](./README.md)
 
-## Operations (21)
+## Operations (44)
 
 | Operation | Description |
 | --- | --- |
 | `CreateAlertManagerDefinition` |  |
+| `CreateAnomalyDetector` |  |
 | `CreateLoggingConfiguration` |  |
+| `CreateQueryLoggingConfiguration` |  |
 | `CreateRuleGroupsNamespace` |  |
+| `CreateScraper` |  |
 | `CreateWorkspace` |  |
 | `DeleteAlertManagerDefinition` |  |
+| `DeleteAnomalyDetector` |  |
 | `DeleteLoggingConfiguration` |  |
+| `DeleteQueryLoggingConfiguration` |  |
+| `DeleteResourcePolicy` |  |
 | `DeleteRuleGroupsNamespace` |  |
+| `DeleteScraper` |  |
+| `DeleteScraperLoggingConfiguration` |  |
 | `DeleteWorkspace` |  |
 | `DescribeAlertManagerDefinition` |  |
+| `DescribeAnomalyDetector` |  |
 | `DescribeLoggingConfiguration` |  |
+| `DescribeQueryLoggingConfiguration` |  |
+| `DescribeResourcePolicy` |  |
 | `DescribeRuleGroupsNamespace` |  |
+| `DescribeScraper` |  |
+| `DescribeScraperLoggingConfiguration` |  |
 | `DescribeWorkspace` |  |
+| `DescribeWorkspaceConfiguration` |  |
+| `GetDefaultScraperConfiguration` |  |
+| `ListAnomalyDetectors` |  |
 | `ListRuleGroupsNamespaces` |  |
+| `ListScrapers` |  |
 | `ListTagsForResource` |  |
 | `ListWorkspaces` |  |
 | `PutAlertManagerDefinition` |  |
+| `PutAnomalyDetector` |  |
+| `PutResourcePolicy` |  |
 | `PutRuleGroupsNamespace` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateLoggingConfiguration` |  |
+| `UpdateQueryLoggingConfiguration` |  |
+| `UpdateScraper` |  |
+| `UpdateScraperLoggingConfiguration` |  |
 | `UpdateWorkspaceAlias` |  |
+| `UpdateWorkspaceConfiguration` |  |
 
 ## Not in scope
 
-_Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._
+- **Control plane only:** metrics cannot be ingested (remote write), scraped or queried. Scrapers store and validate their configuration but collect nothing, and the default scrape configuration is the sample from the AWS user guide rather than the exact bytes AWS returns.
+- **Rules, alerts and anomaly detectors are not evaluated:** rules files and alert manager definitions are checked for structure, names, durations and quotas. PromQL expressions, matchers and message templates are not parsed.
+- **Resource policies are stored, not enforced.**
+- **A scraper's source is not looked up:** the EKS cluster, subnets and security groups are checked for format only. AWS requires them to exist. The destination workspace must exist when it is in the same account.
+- **Request throttling:** the API rate quota is not enforced, so `ThrottlingException` is only returned for injected faults. The resource quotas (workspaces, scrapers, rules per workspace, ...) are enforced at their defaults.

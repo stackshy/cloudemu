@@ -60,7 +60,7 @@ func (h *Handler) createRuleGroupsNamespace(w http.ResponseWriter, r *http.Reque
 		body["tags"] = ns.Tags
 	}
 
-	writeJSON(w, body)
+	writeJSON(w, http.StatusAccepted, body)
 }
 
 func (h *Handler) putRuleGroupsNamespace(w http.ResponseWriter, r *http.Request, workspaceID, name string) {
@@ -89,7 +89,7 @@ func (h *Handler) putRuleGroupsNamespace(w http.ResponseWriter, r *http.Request,
 		body["tags"] = ns.Tags
 	}
 
-	writeJSON(w, body)
+	writeJSON(w, http.StatusAccepted, body)
 }
 
 func (h *Handler) describeRuleGroupsNamespace(w http.ResponseWriter, r *http.Request, workspaceID, name string) {
@@ -100,7 +100,7 @@ func (h *Handler) describeRuleGroupsNamespace(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	writeJSON(w, map[string]any{"ruleGroupsNamespace": ruleGroupsNamespaceToWire(ns)})
+	writeJSON(w, http.StatusOK, map[string]any{"ruleGroupsNamespace": ruleGroupsNamespaceToWire(ns)})
 }
 
 func (h *Handler) deleteRuleGroupsNamespace(w http.ResponseWriter, r *http.Request, workspaceID, name string) {
@@ -110,16 +110,18 @@ func (h *Handler) deleteRuleGroupsNamespace(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	w.WriteHeader(http.StatusAccepted)
 }
 
 func (h *Handler) listRuleGroupsNamespaces(w http.ResponseWriter, r *http.Request, workspaceID string) {
 	q := r.URL.Query()
 
-	namespaces, next, err := h.aps.ListRuleGroupsNamespaces(r.Context(), workspaceID, q.Get("name"), driver.Page{
-		NextToken:  q.Get("nextToken"),
-		MaxResults: atoiDefault(q.Get("maxResults")),
-	})
+	page, ok := pageParam(w, q)
+	if !ok {
+		return
+	}
+
+	namespaces, next, err := h.aps.ListRuleGroupsNamespaces(r.Context(), workspaceID, q.Get("name"), page)
 	if err != nil {
 		writeErr(w, err)
 
@@ -136,5 +138,5 @@ func (h *Handler) listRuleGroupsNamespaces(w http.ResponseWriter, r *http.Reques
 		body["nextToken"] = next
 	}
 
-	writeJSON(w, body)
+	writeJSON(w, http.StatusOK, body)
 }

@@ -31,7 +31,7 @@ func (h *Handler) createLoggingConfiguration(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, map[string]any{"status": statusBlock(cfg.Status)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(cfg.Status)})
 }
 
 func (h *Handler) updateLoggingConfiguration(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -47,7 +47,7 @@ func (h *Handler) updateLoggingConfiguration(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, map[string]any{"status": statusBlock(cfg.Status)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(cfg.Status)})
 }
 
 func (h *Handler) describeLoggingConfiguration(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -58,7 +58,7 @@ func (h *Handler) describeLoggingConfiguration(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, map[string]any{"loggingConfiguration": loggingToWire(workspaceID, cfg)})
+	writeJSON(w, http.StatusOK, map[string]any{"loggingConfiguration": loggingToWire(workspaceID, cfg)})
 }
 
 func (h *Handler) deleteLoggingConfiguration(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -68,5 +68,5 @@ func (h *Handler) deleteLoggingConfiguration(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	w.WriteHeader(http.StatusAccepted)
 }

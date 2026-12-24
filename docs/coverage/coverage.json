@@ -1746,10 +1746,19 @@
         "name": "CreateAlertManagerDefinition"
       },
       {
+        "name": "CreateAnomalyDetector"
+      },
+      {
         "name": "CreateLoggingConfiguration"
       },
       {
+        "name": "CreateQueryLoggingConfiguration"
+      },
+      {
         "name": "CreateRuleGroupsNamespace"
+      },
+      {
+        "name": "CreateScraper"
       },
       {
         "name": "CreateWorkspace"
@@ -1758,10 +1767,25 @@
         "name": "DeleteAlertManagerDefinition"
       },
       {
+        "name": "DeleteAnomalyDetector"
+      },
+      {
         "name": "DeleteLoggingConfiguration"
       },
       {
+        "name": "DeleteQueryLoggingConfiguration"
+      },
+      {
+        "name": "DeleteResourcePolicy"
+      },
+      {
         "name": "DeleteRuleGroupsNamespace"
+      },
+      {
+        "name": "DeleteScraper"
+      },
+      {
+        "name": "DeleteScraperLoggingConfiguration"
       },
       {
         "name": "DeleteWorkspace"
@@ -1770,16 +1794,43 @@
         "name": "DescribeAlertManagerDefinition"
       },
       {
+        "name": "DescribeAnomalyDetector"
+      },
+      {
         "name": "DescribeLoggingConfiguration"
+      },
+      {
+        "name": "DescribeQueryLoggingConfiguration"
+      },
+      {
+        "name": "DescribeResourcePolicy"
       },
       {
         "name": "DescribeRuleGroupsNamespace"
       },
       {
+        "name": "DescribeScraper"
+      },
+      {
+        "name": "DescribeScraperLoggingConfiguration"
+      },
+      {
         "name": "DescribeWorkspace"
       },
       {
+        "name": "DescribeWorkspaceConfiguration"
+      },
+      {
+        "name": "GetDefaultScraperConfiguration"
+      },
+      {
+        "name": "ListAnomalyDetectors"
+      },
+      {
         "name": "ListRuleGroupsNamespaces"
+      },
+      {
+        "name": "ListScrapers"
       },
       {
         "name": "ListTagsForResource"
@@ -1789,6 +1840,12 @@
       },
       {
         "name": "PutAlertManagerDefinition"
+      },
+      {
+        "name": "PutAnomalyDetector"
+      },
+      {
+        "name": "PutResourcePolicy"
       },
       {
         "name": "PutRuleGroupsNamespace"
@@ -1803,7 +1860,19 @@
         "name": "UpdateLoggingConfiguration"
       },
       {
+        "name": "UpdateQueryLoggingConfiguration"
+      },
+      {
+        "name": "UpdateScraper"
+      },
+      {
+        "name": "UpdateScraperLoggingConfiguration"
+      },
+      {
         "name": "UpdateWorkspaceAlias"
+      },
+      {
+        "name": "UpdateWorkspaceConfiguration"
       }
     ],
     "providers": {

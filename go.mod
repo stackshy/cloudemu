@@ -77,7 +77,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/config v1.32.14
 	github.com/aws/aws-sdk-go-v2/credentials v1.19.14
 	github.com/aws/aws-sdk-go-v2/service/acm v1.38.3
-	github.com/aws/aws-sdk-go-v2/service/amp v1.30.0
+	github.com/aws/aws-sdk-go-v2/service/amp v1.53.0
 	github.com/aws/aws-sdk-go-v2/service/apigateway v1.39.3
 	github.com/aws/aws-sdk-go-v2/service/apigatewayv2 v1.41.0
 	github.com/aws/aws-sdk-go-v2/service/appflow v1.59.0

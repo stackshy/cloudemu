@@ -43,7 +43,7 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request, resourceAr
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
@@ -55,7 +55,7 @@ func (h *Handler) untagResource(w http.ResponseWriter, r *http.Request, resource
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, resourceArn string) {
@@ -70,5 +70,5 @@ func (h *Handler) listTagsForResource(w http.ResponseWriter, r *http.Request, re
 		tags = map[string]string{}
 	}
 
-	writeJSON(w, map[string]any{"tags": tags})
+	writeJSON(w, http.StatusOK, map[string]any{"tags": tags})
 }

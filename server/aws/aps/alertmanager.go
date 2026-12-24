@@ -31,7 +31,7 @@ func (h *Handler) createAlertManagerDefinition(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, map[string]any{"status": statusBlock(def.Status)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(def.Status)})
 }
 
 func (h *Handler) putAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -47,7 +47,7 @@ func (h *Handler) putAlertManagerDefinition(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	writeJSON(w, map[string]any{"status": statusBlock(def.Status)})
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": statusBlock(def.Status)})
 }
 
 func (h *Handler) describeAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -58,7 +58,7 @@ func (h *Handler) describeAlertManagerDefinition(w http.ResponseWriter, r *http.
 		return
 	}
 
-	writeJSON(w, map[string]any{"alertManagerDefinition": alertManagerToWire(def)})
+	writeJSON(w, http.StatusOK, map[string]any{"alertManagerDefinition": alertManagerToWire(def)})
 }
 
 func (h *Handler) deleteAlertManagerDefinition(w http.ResponseWriter, r *http.Request, workspaceID string) {
@@ -68,5 +68,5 @@ func (h *Handler) deleteAlertManagerDefinition(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, map[string]any{})
+	w.WriteHeader(http.StatusAccepted)
 }

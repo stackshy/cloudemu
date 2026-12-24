@@ -6,48 +6,24 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
+func alertManagerNotFound(workspaceID string) error {
+	return notFound(kindWorkspace, workspaceID, "alert manager definition not found in workspace %s", workspaceID)
+}
+
+func (m *Mock) viewAlertManager(d *driver.AlertManagerDefinition) *driver.AlertManagerDefinition {
+	out := clone(d)
+	out.Status = m.observe(d.Status, d.CreatedAt, d.ModifiedAt)
+
+	return out
+}
+
 // CreateAlertManagerDefinition sets the workspace's alert-manager definition,
-// directly in the ACTIVE state. The definition blob is stored verbatim. A
-// definition already present yields a ConflictException.
-//
-//nolint:dupl // parallel-shaped to CreateLoggingConfiguration but a distinct sub-resource type.
+// directly in the ACTIVE state. The definition is validated and then stored
+// verbatim. A definition already present yields a ConflictException.
 func (m *Mock) CreateAlertManagerDefinition(
 	_ context.Context, workspaceID, data string,
 ) (*driver.AlertManagerDefinition, error) {
-	var (
-		result driver.AlertManagerDefinition
-		dupErr error
-	)
-
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
-		if w.AlertManager != nil {
-			dupErr = conflict("alert manager definition already exists in workspace %s", workspaceID)
-
-			return w
-		}
-
-		now := m.now()
-		w.AlertManager = &driver.AlertManagerDefinition{
-			Data:       data,
-			Status:     driver.StatusActive,
-			CreatedAt:  now,
-			ModifiedAt: now,
-		}
-		result = *w.AlertManager
-
-		return w
-	})
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
-	}
-
-	if dupErr != nil {
-		return nil, dupErr
-	}
-
-	out := result
-
-	return &out, nil
+	return m.setAlertManager(workspaceID, data, false)
 }
 
 // PutAlertManagerDefinition creates or replaces the workspace's alert-manager
@@ -56,33 +32,39 @@ func (m *Mock) CreateAlertManagerDefinition(
 func (m *Mock) PutAlertManagerDefinition(
 	_ context.Context, workspaceID, data string,
 ) (*driver.AlertManagerDefinition, error) {
-	var result driver.AlertManagerDefinition
+	return m.setAlertManager(workspaceID, data, true)
+}
 
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
-		now := m.now()
-
-		created := now
-		if w.AlertManager != nil {
-			created = w.AlertManager.CreatedAt
-		}
-
-		w.AlertManager = &driver.AlertManagerDefinition{
-			Data:       data,
-			Status:     driver.StatusActive,
-			CreatedAt:  created,
-			ModifiedAt: now,
-		}
-		result = *w.AlertManager
-
-		return w
-	})
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
+func (m *Mock) setAlertManager(workspaceID, data string, replace bool) (*driver.AlertManagerDefinition, error) {
+	if _, err := m.getWorkspace(workspaceID); err != nil {
+		return nil, err
 	}
 
-	out := result
+	if err := checkAlertManagerDefinition(workspaceID, data); err != nil {
+		return nil, err
+	}
 
-	return &out, nil
+	var result *driver.AlertManagerDefinition
+
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
+		now := m.now()
+		def := &driver.AlertManagerDefinition{Data: data, Status: driver.StatusActive, CreatedAt: now, ModifiedAt: now}
+
+		if w.AlertManager != nil {
+			if !replace {
+				return conflict(kindWorkspace, workspaceID, "alert manager definition already exists in workspace %s", workspaceID)
+			}
+
+			def.CreatedAt = w.AlertManager.CreatedAt
+		}
+
+		w.AlertManager = def
+		result = m.viewAlertManager(def)
+
+		return nil
+	})
+
+	return result, err
 }
 
 // DescribeAlertManagerDefinition returns a copy of the workspace's alert-manager
@@ -90,42 +72,27 @@ func (m *Mock) PutAlertManagerDefinition(
 func (m *Mock) DescribeAlertManagerDefinition(
 	_ context.Context, workspaceID string,
 ) (*driver.AlertManagerDefinition, error) {
-	w, ok := m.workspaces.Get(workspaceID)
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
+	w, err := m.getWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
 
 	if w.AlertManager == nil {
-		return nil, notFound("alert manager definition not found in workspace %s", workspaceID)
+		return nil, alertManagerNotFound(workspaceID)
 	}
 
-	out := *w.AlertManager
-
-	return &out, nil
+	return m.viewAlertManager(w.AlertManager), nil
 }
 
 // DeleteAlertManagerDefinition removes the workspace's alert-manager definition.
 func (m *Mock) DeleteAlertManagerDefinition(_ context.Context, workspaceID string) error {
-	var missing bool
-
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.AlertManager == nil {
-			missing = true
-
-			return w
+			return alertManagerNotFound(workspaceID)
 		}
 
 		w.AlertManager = nil
 
-		return w
+		return nil
 	})
-	if !ok {
-		return notFound("workspace %s not found", workspaceID)
-	}
-
-	if missing {
-		return notFound("alert manager definition not found in workspace %s", workspaceID)
-	}
-
-	return nil
 }

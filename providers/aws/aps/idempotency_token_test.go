@@ -46,7 +46,7 @@ func TestCreateRuleGroupsNamespaceClientToken(t *testing.T) {
 	m := newMock()
 	ws := createWorkspace(t, m, "prod")
 
-	in := &driver.RuleGroupsNamespaceInput{WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "ZGF0YQ==", ClientToken: "tok-1"}
+	in := &driver.RuleGroupsNamespaceInput{WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==", ClientToken: "tok-1"}
 
 	first, err := m.CreateRuleGroupsNamespace(ctx, in)
 	requireNoError(t, err)
@@ -88,7 +88,7 @@ func TestCreateRuleGroupsNamespaceTokenAfterDelete(t *testing.T) {
 	m := newMock()
 	ws := createWorkspace(t, m, "prod")
 
-	in := &driver.RuleGroupsNamespaceInput{WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "ZGF0YQ==", ClientToken: "tok-1"}
+	in := &driver.RuleGroupsNamespaceInput{WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==", ClientToken: "tok-1"}
 
 	_, err := m.CreateRuleGroupsNamespace(ctx, in)
 	requireNoError(t, err)
@@ -217,7 +217,7 @@ func TestCreateRuleGroupsNamespaceTokenConcurrent(t *testing.T) {
 			<-start
 
 			_, errs[i] = m.CreateRuleGroupsNamespace(ctx, &driver.RuleGroupsNamespaceInput{
-				WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "ZGF0YQ==", ClientToken: "burst",
+				WorkspaceID: ws.WorkspaceID, Name: "rg", Data: "Z3JvdXBzOgogIC0gbmFtZTogZwogICAgcnVsZXM6CiAgICAgIC0gcmVjb3JkOiB1cDpzdW0KICAgICAgICBleHByOiBzdW0odXApCg==", ClientToken: "burst",
 			})
 		}()
 	}

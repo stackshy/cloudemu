@@ -6,48 +6,44 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/aps/driver"
 )
 
+func loggingNotFound(workspaceID string) error {
+	return notFound(kindWorkspace, workspaceID, "logging configuration not found in workspace %s", workspaceID)
+}
+
+func (m *Mock) viewLogging(l *driver.LoggingConfiguration) *driver.LoggingConfiguration {
+	out := clone(l)
+	out.Status = m.observe(l.Status, l.CreatedAt, l.ModifiedAt)
+
+	return out
+}
+
 // CreateLoggingConfiguration sets the workspace's logging configuration,
 // directly in the ACTIVE state. A configuration already present yields a
 // ConflictException.
-//
-//nolint:dupl // parallel-shaped to CreateAlertManagerDefinition but a distinct sub-resource type.
 func (m *Mock) CreateLoggingConfiguration(
 	_ context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
-	var (
-		result driver.LoggingConfiguration
-		dupErr error
-	)
+	if err := checkLogGroupArn(logGroupArn); err != nil {
+		return nil, err
+	}
 
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
+	var result *driver.LoggingConfiguration
+
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging != nil {
-			dupErr = conflict("logging configuration already exists in workspace %s", workspaceID)
-
-			return w
+			return conflict(kindWorkspace, workspaceID, "logging configuration already exists in workspace %s", workspaceID)
 		}
 
 		now := m.now()
 		w.Logging = &driver.LoggingConfiguration{
-			LogGroupArn: logGroupArn,
-			Status:      driver.StatusActive,
-			CreatedAt:   now,
-			ModifiedAt:  now,
+			LogGroupArn: logGroupArn, Status: driver.StatusActive, CreatedAt: now, ModifiedAt: now,
 		}
-		result = *w.Logging
+		result = m.viewLogging(w.Logging)
 
-		return w
+		return nil
 	})
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
-	}
 
-	if dupErr != nil {
-		return nil, dupErr
-	}
-
-	out := result
-
-	return &out, nil
+	return result, err
 }
 
 // UpdateLoggingConfiguration replaces the log-group ARN of an existing logging
@@ -55,40 +51,25 @@ func (m *Mock) CreateLoggingConfiguration(
 func (m *Mock) UpdateLoggingConfiguration(
 	_ context.Context, workspaceID, logGroupArn string,
 ) (*driver.LoggingConfiguration, error) {
-	var (
-		result  driver.LoggingConfiguration
-		missing bool
-	)
+	if err := checkLogGroupArn(logGroupArn); err != nil {
+		return nil, err
+	}
 
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
+	var result *driver.LoggingConfiguration
+
+	err := m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging == nil {
-			missing = true
-
-			return w
+			return loggingNotFound(workspaceID)
 		}
 
-		now := m.now()
-		w.Logging = &driver.LoggingConfiguration{
-			LogGroupArn: logGroupArn,
-			Status:      driver.StatusActive,
-			CreatedAt:   w.Logging.CreatedAt,
-			ModifiedAt:  now,
-		}
-		result = *w.Logging
+		w.Logging.LogGroupArn = logGroupArn
+		w.Logging.ModifiedAt = m.now()
+		result = m.viewLogging(w.Logging)
 
-		return w
+		return nil
 	})
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
-	}
 
-	if missing {
-		return nil, notFound("logging configuration not found in workspace %s", workspaceID)
-	}
-
-	out := result
-
-	return &out, nil
+	return result, err
 }
 
 // DescribeLoggingConfiguration returns a copy of the workspace's logging
@@ -96,42 +77,27 @@ func (m *Mock) UpdateLoggingConfiguration(
 func (m *Mock) DescribeLoggingConfiguration(
 	_ context.Context, workspaceID string,
 ) (*driver.LoggingConfiguration, error) {
-	w, ok := m.workspaces.Get(workspaceID)
-	if !ok {
-		return nil, notFound("workspace %s not found", workspaceID)
+	w, err := m.getWorkspace(workspaceID)
+	if err != nil {
+		return nil, err
 	}
 
 	if w.Logging == nil {
-		return nil, notFound("logging configuration not found in workspace %s", workspaceID)
+		return nil, loggingNotFound(workspaceID)
 	}
 
-	out := *w.Logging
-
-	return &out, nil
+	return m.viewLogging(w.Logging), nil
 }
 
 // DeleteLoggingConfiguration removes the workspace's logging configuration.
 func (m *Mock) DeleteLoggingConfiguration(_ context.Context, workspaceID string) error {
-	var missing bool
-
-	ok := m.workspaces.Update(workspaceID, func(w driver.Workspace) driver.Workspace {
+	return m.changeWorkspace(workspaceID, func(w *driver.Workspace) error {
 		if w.Logging == nil {
-			missing = true
-
-			return w
+			return loggingNotFound(workspaceID)
 		}
 
 		w.Logging = nil
 
-		return w
+		return nil
 	})
-	if !ok {
-		return notFound("workspace %s not found", workspaceID)
-	}
-
-	if missing {
-		return notFound("logging configuration not found in workspace %s", workspaceID)
-	}
-
-	return nil
 }

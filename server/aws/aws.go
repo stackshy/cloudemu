@@ -1092,10 +1092,10 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// APS (Amazon Managed Service for Prometheus) uses REST-JSON verb + path
 	// routing at the root (e.g. POST /workspaces, GET /workspaces/{id}, PUT
 	// /workspaces/{id}/rulegroupsnamespaces/{name}). Its Matches claims the
-	// /workspaces tree and /tags paths carrying an APS (:aps:) ARN, so it must
-	// run before the S3 catch-all and is disjoint from the other /tags claimants
-	// (AppFlow, MWAA, AppSync, Batch, Kafka), which scope their claims to their
-	// own ARN markers.
+	// /workspaces and /scrapers trees and /tags paths carrying an APS (:aps:) ARN
+	// or signed for APS, so it must run before the S3 catch-all and is disjoint
+	// from the other /tags claimants (AppFlow, MWAA, AppSync, Batch, Kafka), which
+	// scope their claims to their own ARN markers.
 	if d.APS != nil {
 		srv.Register(apssrv.New(d.APS))
 	}
