@@ -25,7 +25,7 @@ const gcpDiskSourceImageTag = "cloudemu:gcpDiskSourceImage"
 // diskRequest mirrors the subset of GCP compute#disk we accept on insert.
 type diskRequest struct {
 	Name        string            `json:"name"`
-	SizeGb      flexInt           `json:"sizeGb,omitempty"`
+	SizeGb      *flexInt          `json:"sizeGb,omitempty"`
 	Type        string            `json:"type,omitempty"`
 	SourceImage string            `json:"sourceImage,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
@@ -236,6 +236,11 @@ func (h *Handler) resizeDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 	newSize := int(req.SizeGb)
 	if newSize < vol.Size {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk size cannot be reduced")
+		return
+	}
+
+	if err := gcecompute.ValidateDiskSize("sizeGb", vol.VolumeType, newSize); err != nil {
+		gcprest.WriteCErr(w, err)
 		return
 	}
 

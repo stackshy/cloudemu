@@ -14,6 +14,9 @@ const (
 	gcpDiskDescriptionTag    = "cloudemu:gcpDiskDescription"
 )
 
+// fieldDiskSizeGb is the size field of a disks.insert body, as errors name it.
+const fieldDiskSizeGb = "resource.sizeGb"
+
 func atoiOrZero(s string) int {
 	n, err := strconv.Atoi(s)
 	if err != nil || n < 0 {
@@ -30,8 +33,8 @@ func diskSizeFromSource(requested, sourceGb int, hasSource bool, diskType string
 	switch {
 	case requested > 0 && requested < sourceGb:
 		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"Invalid value for field 'resource.sizeGb': '%d'. Requested disk size cannot be smaller than the source size (%d GB).",
-			requested, sourceGb)
+			"Invalid value for field '%s': '%d'. Requested disk size cannot be smaller than the source size (%d GB).",
+			fieldDiskSizeGb, requested, sourceGb)
 	case requested > 0:
 		return requested, nil
 	case sourceGb > 0:
@@ -58,6 +61,16 @@ func (h *Handler) newDiskSizeGb(ctx context.Context, req *diskRequest, project, 
 		return 0, err
 	}
 
+	requested := 0
+
+	if req.SizeGb != nil {
+		requested = int(*req.SizeGb)
+
+		if err := gcecompute.ValidateDiskSize(fieldDiskSizeGb, lastSegment(req.Type), requested); err != nil {
+			return 0, err
+		}
+	}
+
 	sourceGb, err := h.sourceImageSizeGb(ctx, project, req.SourceImage)
 	if err != nil {
 		return 0, err
@@ -72,7 +85,26 @@ func (h *Handler) newDiskSizeGb(ctx context.Context, req *diskRequest, project, 
 
 	hasSource := req.SourceImage != "" || req.SourceSnapshot != ""
 
-	return diskSizeFromSource(int(req.SizeGb), sourceGb, hasSource, lastSegment(req.Type))
+	return diskSizeFromSource(requested, sourceGb, hasSource, lastSegment(req.Type))
+}
+
+// checkInitializeDiskSize validates the requested size of a disk created with
+// an instance. The size of a local SSD depends on the machine type, so it is
+// not checked here.
+func checkInitializeDiskSize(p *diskInitializeParams) error {
+	const field = "resource.disks[].initializeParams.diskSizeGb"
+
+	diskType := lastSegment(p.DiskType)
+	if p.DiskSizeGb == "" || diskType == gcecompute.DiskTypeLocalSSD {
+		return nil
+	}
+
+	size, err := strconv.Atoi(p.DiskSizeGb)
+	if err != nil {
+		return invalidField(field, p.DiskSizeGb, "The size must be a whole number of GB.")
+	}
+
+	return gcecompute.ValidateDiskSize(field, diskType, size)
 }
 
 func (h *Handler) sourceSnapshotSizeGb(ctx context.Context, project, ref string) (int, error) {

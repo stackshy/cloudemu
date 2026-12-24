@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"fmt"
 	"regexp"
 	"sort"
 	"strings"
@@ -113,27 +114,50 @@ func ValidateMinCPUPlatform(platform string) error {
 type DiskType struct {
 	Name          string
 	Description   string
-	ValidSize     string
+	MinSizeGb     int
+	MaxSizeGb     int
 	DefaultSizeGb int
 }
 
+// ValidSize is the size range as diskTypes reports it, e.g. "10GB-65536GB".
+func (t DiskType) ValidSize() string {
+	return fmt.Sprintf("%dGB-%dGB", t.MinSizeGb, t.MaxSizeGb)
+}
+
 const (
-	standardDiskRange = "10GB-65536GB"
+	minStandardDiskGb = 10
+	maxDiskGb         = 65536
 	diskTypeStandard  = "pd-standard"
 )
+
+// DiskTypeLocalSSD is the disk type of the SSDs physically attached to a VM.
+const DiskTypeLocalSSD = "local-ssd"
 
 // ZonalDiskTypes is the disk type catalog of a zone.
 func ZonalDiskTypes() []DiskType {
 	return []DiskType{
-		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", "4GB-65536GB", 100},
-		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", "64GB-65536GB", 1000},
-		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", "2048GB-32768GB", 2048},
-		{"local-ssd", "Local SSD", "375GB-375GB", 375},
-		{"pd-balanced", "Balanced Persistent Disk", standardDiskRange, 100},
-		{"pd-extreme", "Extreme Persistent Disk", "500GB-65536GB", 1000},
-		{"pd-ssd", "SSD Persistent Disk", standardDiskRange, 100},
-		{diskTypeStandard, "Standard Persistent Disk", standardDiskRange, 500},
+		{"hyperdisk-balanced", "Hyperdisk Balanced Persistent Disk", 4, maxDiskGb, 100},
+		{"hyperdisk-extreme", "Hyperdisk Extreme Persistent Disk", 64, maxDiskGb, 1000},
+		{"hyperdisk-throughput", "Hyperdisk Throughput Persistent Disk", 2048, 32768, 2048},
+		{DiskTypeLocalSSD, "Local SSD", 375, 375, 375},
+		{"pd-balanced", "Balanced Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
+		{"pd-extreme", "Extreme Persistent Disk", 500, maxDiskGb, 1000},
+		{"pd-ssd", "SSD Persistent Disk", minStandardDiskGb, maxDiskGb, 100},
+		{diskTypeStandard, "Standard Persistent Disk", minStandardDiskGb, maxDiskGb, 500},
 	}
+}
+
+// ValidateDiskSize rejects a disk size outside the range of its type. An empty
+// diskType is pd-standard; a type missing from the catalog is not checked.
+func ValidateDiskSize(field, diskType string, sizeGb int) error {
+	t, ok := FindDiskType(diskType)
+	if !ok || (sizeGb >= t.MinSizeGb && sizeGb <= t.MaxSizeGb) {
+		return nil
+	}
+
+	return cerrors.Newf(cerrors.InvalidArgument,
+		"Invalid value for field '%s': '%d'. The size of a %s disk must be between %d GB and %d GB.",
+		field, sizeGb, t.Name, t.MinSizeGb, t.MaxSizeGb)
 }
 
 // FindDiskType looks up a zonal disk type; an empty name is pd-standard.

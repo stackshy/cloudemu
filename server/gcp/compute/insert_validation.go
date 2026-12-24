@@ -181,6 +181,10 @@ func (h *Handler) checkInitializeParams(ctx context.Context, project, zone strin
 		return err
 	}
 
+	if err := checkInitializeDiskSize(p); err != nil {
+		return err
+	}
+
 	_, err := h.sourceImageSizeGb(ctx, project, p.SourceImage)
 
 	return err
