@@ -121,6 +121,7 @@ type subState struct {
 // snapState captures a subscription's ack cursor for later seek/replay.
 type snapState struct {
 	topic      string // projectctx key of the snapshotted topic
+	end        *int   // set when that topic is deleted, as in subState
 	acked      map[int]bool
 	labels     map[string]string
 	createTime time.Time

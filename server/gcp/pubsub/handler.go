@@ -316,19 +316,25 @@ func (h *Handler) deleteTopic(w http.ResponseWriter, r *http.Request, name strin
 // orphanSubscriptions detaches the subscriptions of a deleted topic: real
 // Pub/Sub reports their topic as "_deleted-topic_". The message log is kept so
 // published messages can still drain, but a topic recreated under the same name
-// does not reattach them.
+// does not reattach them. The topic's snapshots stay with those subscriptions.
 func (h *Handler) orphanSubscriptions(topicKey string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
 	ts := h.topicLog(topicKey)
 	ts.iam, ts.msgRetentionDuration, ts.schemaSettings = nil, "", nil
+	end := ts.end()
 
 	for _, sub := range h.subs {
 		if sub.topic == topicKey && sub.end == nil {
-			end := ts.end()
 			sub.end = &end
 			sub.cfg.Topic = deletedTopicName
+		}
+	}
+
+	for _, snap := range h.snapshots {
+		if snap.topic == topicKey && snap.end == nil {
+			snap.end = &end
 		}
 	}
 }

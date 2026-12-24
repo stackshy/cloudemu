@@ -64,6 +64,7 @@ type wireSub struct {
 
 type wireSnap struct {
 	Topic      string            `json:"topic"`
+	End        *int              `json:"end,omitempty"`
 	Acked      map[int]bool      `json:"acked,omitempty"`
 	Labels     map[string]string `json:"labels,omitempty"`
 	CreateTime time.Time         `json:"createTime"`
@@ -113,7 +114,8 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 
 	for k, s := range h.snapshots {
 		ws.Snapshots[k] = &wireSnap{
-			Topic: s.topic, Acked: s.acked, Labels: s.labels, CreateTime: s.createTime, ExpireTime: s.expireTime, IAM: s.iam,
+			Topic: s.topic, End: s.end, Acked: s.acked, Labels: s.labels,
+			CreateTime: s.createTime, ExpireTime: s.expireTime, IAM: s.iam,
 		}
 	}
 
@@ -164,7 +166,8 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 
 	for k, s := range ws.Snapshots {
 		snaps[k] = &snapState{
-			topic: s.Topic, acked: orEmpty(s.Acked), labels: s.Labels, createTime: s.CreateTime, expireTime: s.ExpireTime, iam: s.IAM,
+			topic: s.Topic, end: s.End, acked: orEmpty(s.Acked), labels: s.Labels,
+			createTime: s.CreateTime, expireTime: s.ExpireTime, iam: s.IAM,
 		}
 	}
 

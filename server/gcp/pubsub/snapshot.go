@@ -80,6 +80,7 @@ func (h *Handler) createSnapshot(w http.ResponseWriter, r *http.Request, project
 
 	snap := &snapState{
 		topic:      sub.topic,
+		end:        sub.end,
 		acked:      copyIntSet(sub.acked),
 		labels:     body.Labels,
 		createTime: now,
@@ -151,7 +152,7 @@ func (h *Handler) listTopicSnapshots(w http.ResponseWriter, r *http.Request, pro
 	topicKey := h.keyFor(project, topicShort)
 
 	for key, snap := range h.snapshots {
-		if snap.topic == topicKey {
+		if snap.topic == topicKey && snap.end == nil {
 			snapProject, snapName, _ := projectctx.Split(key)
 			names = append(names, snapshotName(snapProject, snapName))
 		}
@@ -208,7 +209,7 @@ func (h *Handler) applySeek(r *http.Request, name string, req seekRequest) (stat
 			return http.StatusNotFound, reasonNotFound, "snapshot not found"
 		}
 
-		if snap.topic != sub.topic {
+		if snap.topic != sub.topic || endOr(snap.end) != endOr(sub.end) {
 			return http.StatusBadRequest, reasonFailedPrecondition, "the snapshot's topic does not match the subscription's topic"
 		}
 

@@ -36,12 +36,15 @@ func (s *subState) retention() time.Duration {
 
 // endOr is the first index this subscription will never receive: the log length
 // at the time its topic was deleted.
-func (s *subState) endOr() int {
-	if s.end == nil {
+func (s *subState) endOr() int { return endOr(s.end) }
+
+// endOr is the log length at which a topic was deleted, or noEnd while it exists.
+func endOr(end *int) int {
+	if end == nil {
 		return noEnd
 	}
 
-	return *s.end
+	return *end
 }
 
 // holds reports whether a message of this age is still in the backlog: within

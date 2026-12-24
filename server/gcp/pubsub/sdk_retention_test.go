@@ -198,3 +198,72 @@ func TestSDKPubSubRecreatedTopicDoesNotReattach(t *testing.T) {
 		t.Fatalf("subscriptions = %v, %v; want none", list, err)
 	}
 }
+
+// A topic recreated under a deleted topic's name does not list the old topic's
+// snapshots, and its subscriptions cannot seek to them. The old subscription
+// still can, also after a restore.
+func TestSDKPubSubRecreatedTopicHasNoSnapshots(t *testing.T) {
+	const (
+		topic  = "projects/p-a/topics/reborn"
+		oldSub = "projects/p-a/subscriptions/reborn-old"
+		newSub = "projects/p-a/subscriptions/reborn-new"
+		before = "projects/p-a/snapshots/before-delete"
+		after  = "projects/p-a/snapshots/after-delete"
+		fresh  = "projects/p-a/snapshots/fresh"
+	)
+
+	svc, h := newScopedService(t)
+
+	snapshot := func(name, sub string) {
+		if _, err := svc.Projects.Snapshots.Create(name, &pubsubv1.CreateSnapshotRequest{Subscription: sub}).Do(); err != nil {
+			t.Fatalf("create snapshot %s: %v", name, err)
+		}
+	}
+	seek := func(sub, snap string) error {
+		_, err := svc.Projects.Subscriptions.Seek(sub, &pubsubv1.SeekRequest{Snapshot: snap}).Do()
+
+		return err
+	}
+
+	mustTopic(t, svc, topic)
+	mustSub(t, svc, oldSub, &pubsubv1.Subscription{Topic: topic})
+	publish(t, svc, topic, text("old"))
+	snapshot(before, oldSub)
+
+	if _, err := svc.Projects.Topics.Delete(topic).Do(); err != nil {
+		t.Fatalf("delete topic: %v", err)
+	}
+
+	mustTopic(t, svc, topic)
+	mustSub(t, svc, newSub, &pubsubv1.Subscription{Topic: topic})
+	snapshot(after, oldSub)
+	snapshot(fresh, newSub)
+
+	state, err := h.ExportWire()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err = h.ImportWire(state); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	list, err := svc.Projects.Topics.Snapshots.List(topic).Do()
+	if err != nil || len(list.Snapshots) != 1 || list.Snapshots[0] != fresh {
+		t.Fatalf("snapshots of the recreated topic = %+v, %v; want only %s", list, err, fresh)
+	}
+
+	all, err := svc.Projects.Snapshots.List("projects/p-a").Do()
+	if err != nil || len(all.Snapshots) != 3 {
+		t.Fatalf("project snapshots = %+v, %v; want all 3 kept", all, err)
+	}
+
+	requireStatus(t, seek(newSub, before), http.StatusBadRequest, "seek to the deleted topic's snapshot")
+	ack(t, svc, oldSub, wantData(t, svc, oldSub, "old"))
+
+	if err = seek(oldSub, before); err != nil {
+		t.Fatalf("seek the old subscription: %v", err)
+	}
+
+	wantData(t, svc, oldSub, "old")
+}
