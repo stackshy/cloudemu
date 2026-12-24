@@ -28,6 +28,7 @@ const (
 // schemaRevision is one committed revision of a schema.
 type schemaRevision struct {
 	id         string
+	seq        int // position in the schema's history, counting deleted revisions
 	typ        string
 	definition string
 	createTime time.Time
@@ -37,6 +38,9 @@ type schemaRevision struct {
 type schemaState struct {
 	revisions []schemaRevision
 	counter   int
+	// deleted maps a deleted revision's id to its seq: a topic's revision range
+	// may still name it.
+	deleted map[string]int
 }
 
 // schema is the Pub/Sub Schema resource shape.
@@ -202,6 +206,7 @@ func (st *schemaState) addRevision(now time.Time, key, typ, def string) schemaRe
 	st.counter++
 	rev := schemaRevision{
 		id:         fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s/%d", key, st.counter)))),
+		seq:        st.counter,
 		typ:        typ,
 		definition: def,
 		createTime: now,
@@ -428,6 +433,11 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, p
 		return
 	}
 
+	if st.deleted == nil {
+		st.deleted = make(map[string]int)
+	}
+
+	st.deleted[revID] = st.revisions[idx].seq
 	st.revisions = append(st.revisions[:idx], st.revisions[idx+1:]...)
 	cur := st.revisions[len(st.revisions)-1]
 	h.mu.Unlock()
@@ -438,10 +448,12 @@ func (h *Handler) deleteSchemaRevision(w http.ResponseWriter, r *http.Request, p
 type wireSchema struct {
 	Revisions []wireSchemaRevision `json:"revisions"`
 	Counter   int                  `json:"counter"`
+	Deleted   map[string]int       `json:"deleted,omitempty"`
 }
 
 type wireSchemaRevision struct {
 	ID         string    `json:"id"`
+	Seq        int       `json:"seq,omitempty"`
 	Type       string    `json:"type"`
 	Definition string    `json:"definition"`
 	CreateTime time.Time `json:"createTime"`
@@ -458,9 +470,11 @@ func exportSchemas(src map[string]*schemaState) map[string]*wireSchema {
 	out := make(map[string]*wireSchema, len(src))
 
 	for _, k := range keys {
-		ws := &wireSchema{Counter: src[k].counter}
+		ws := &wireSchema{Counter: src[k].counter, Deleted: src[k].deleted}
 		for _, rv := range src[k].revisions {
-			ws.Revisions = append(ws.Revisions, wireSchemaRevision{ID: rv.id, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime})
+			ws.Revisions = append(ws.Revisions, wireSchemaRevision{
+				ID: rv.id, Seq: rv.seq, Type: rv.typ, Definition: rv.definition, CreateTime: rv.createTime,
+			})
 		}
 
 		out[k] = ws
@@ -473,9 +487,18 @@ func importSchemas(src map[string]*wireSchema) map[string]*schemaState {
 	out := make(map[string]*schemaState, len(src))
 
 	for k, ws := range src {
-		st := &schemaState{counter: ws.Counter}
-		for _, rv := range ws.Revisions {
-			st.revisions = append(st.revisions, schemaRevision{id: rv.ID, typ: rv.Type, definition: rv.Definition, createTime: rv.CreateTime})
+		st := &schemaState{counter: ws.Counter, deleted: ws.Deleted}
+
+		for i, rv := range ws.Revisions {
+			// State saved before revisions carried a seq is in commit order.
+			seq := rv.Seq
+			if seq == 0 {
+				seq = i + 1
+			}
+
+			st.revisions = append(st.revisions, schemaRevision{
+				id: rv.ID, seq: seq, typ: rv.Type, definition: rv.Definition, createTime: rv.CreateTime,
+			})
 		}
 
 		if len(st.revisions) > 0 {

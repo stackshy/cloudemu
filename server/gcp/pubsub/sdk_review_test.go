@@ -347,3 +347,85 @@ func TestSDKPubSubDeadLetterTick(t *testing.T) {
 		t.Fatal("tick did not forward the lapsed message")
 	}
 }
+
+// Deleting the revision a topic's range starts or ends with moves that end to
+// the nearest revision still in the range. The range survives a restore, and
+// publishing fails only once every revision in it is gone.
+func TestSDKPubSubDeletedRevisionNarrowsRange(t *testing.T) {
+	const (
+		name  = "projects/p-a/schemas/ranged"
+		topic = "projects/p-a/topics/ranged"
+	)
+
+	svc, h := newScopedService(t)
+
+	commit := func(def string) string {
+		rev, err := svc.Projects.Schemas.Commit(name, &pubsubv1.CommitSchemaRequest{
+			Schema: &pubsubv1.Schema{Name: name, Type: "AVRO", Definition: def},
+		}).Do()
+		if err != nil {
+			t.Fatalf("commit %s: %v", def, err)
+		}
+
+		return rev.RevisionId
+	}
+	remove := func(rev string) {
+		if _, err := svc.Projects.Schemas.DeleteRevision(name).RevisionId(rev).Do(); err != nil {
+			t.Fatalf("delete revision: %v", err)
+		}
+	}
+	send := func(data string) error {
+		_, err := svc.Projects.Topics.Publish(topic,
+			&pubsubv1.PublishRequest{Messages: []*pubsubv1.PubsubMessage{text(data)}}).Do()
+
+		return err
+	}
+	settings := func(first, last string) *pubsubv1.SchemaSettings {
+		return &pubsubv1.SchemaSettings{Schema: name, Encoding: "JSON", FirstRevisionId: first, LastRevisionId: last}
+	}
+
+	created, err := svc.Projects.Schemas.Create("projects/p-a",
+		&pubsubv1.Schema{Type: "AVRO", Definition: `"string"`}).SchemaId("ranged").Do()
+	if err != nil {
+		t.Fatalf("create schema: %v", err)
+	}
+
+	first, middle, last := created.RevisionId, commit(`"int"`), commit(`"boolean"`)
+
+	if _, err = svc.Projects.Topics.Create(topic, &pubsubv1.Topic{SchemaSettings: settings(first, last)}).Do(); err != nil {
+		t.Fatalf("create topic: %v", err)
+	}
+
+	remove(first)
+
+	for _, valid := range []string{`1`, `true`} {
+		if err = send(valid); err != nil {
+			t.Fatalf("publish %s after deleting the first revision: %v", valid, err)
+		}
+	}
+
+	requireStatus(t, send(`"s"`), http.StatusBadRequest, "message of the deleted first revision")
+	remove(last)
+	commit(`"string"`)
+
+	state, err := h.ExportWire()
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+
+	if err = h.ImportWire(state); err != nil {
+		t.Fatalf("import: %v", err)
+	}
+
+	if err = send(`1`); err != nil {
+		t.Fatalf("publish after deleting the last revision: %v", err)
+	}
+
+	requireStatus(t, send(`true`), http.StatusBadRequest, "message of the deleted last revision")
+	requireStatus(t, send(`"s"`), http.StatusBadRequest, "message of a revision after the range")
+	remove(middle)
+	requireStatus(t, send(`1`), http.StatusBadRequest, "publish with no revision left in the range")
+
+	_, err = svc.Projects.Topics.Create(topic+"-two", &pubsubv1.Topic{SchemaSettings: settings(first, "")}).Do()
+	requireStatus(t, err, http.StatusNotFound, "new topic naming a deleted revision")
+}
