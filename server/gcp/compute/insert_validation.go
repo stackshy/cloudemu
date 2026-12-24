@@ -3,6 +3,7 @@ package compute
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -81,6 +82,10 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
+	if err := checkAccessConfigs(req.NetworkInterfaces); err != nil {
+		return err
+	}
+
 	for i := range req.Disks {
 		if err := h.checkInitializeParams(ctx, project, zone, req.Disks[i].InitializeParams); err != nil {
 			return err
@@ -88,6 +93,22 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 	}
 
 	return nil
+}
+
+// checkAccessConfigs rejects a network interface with more than one access
+// config.
+func checkAccessConfigs(nics []networkInterface) error {
+	for i := range nics {
+		if configs := nics[i].AccessConfigs; len(configs) > 1 {
+			return tooManyAccessConfigs("resource.networkInterfaces["+strconv.Itoa(i)+"].accessConfigs", configs[1].Name)
+		}
+	}
+
+	return nil
+}
+
+func tooManyAccessConfigs(field, value string) error {
+	return invalidField(field, value, "At most one access config currently supported per network interface.")
 }
 
 func checkMachineType(machineType, project, zone string) error {

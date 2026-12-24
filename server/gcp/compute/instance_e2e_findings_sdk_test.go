@@ -3,6 +3,7 @@ package compute_test
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -278,4 +279,46 @@ func TestSDKAccessConfigUnknownInterface(t *testing.T) {
 	if err := del("nic0", "x"); err != nil {
 		t.Error(err)
 	}
+}
+
+// TestSDKSecondAccessConfigRefused checks that an interface holds one access
+// config, also when several are added at once or given on insert.
+func TestSDKSecondAccessConfigRefused(t *testing.T) {
+	add, del, names := accessConfigVM(t)
+
+	const adders = 8
+
+	errs := make(chan error, adders)
+	for range adders {
+		go func() { errs <- add("nic0", "External NAT") }()
+	}
+
+	added := 0
+
+	for range adders {
+		if err := <-errs; err == nil {
+			added++
+		} else {
+			wantBadRequest(t, err, "At most one access config")
+		}
+	}
+
+	if got := names(); added != 1 || len(got) != 1 {
+		t.Fatalf("%d adds succeeded, access configs=%v, want one", added, got)
+	}
+
+	wantBadRequest(t, add("nic0", "other"), "At most one access config")
+
+	if err := del("nic0", "External NAT"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := add("nic0", "other"); err != nil {
+		t.Errorf("add after delete: %v", err)
+	}
+
+	ts := reviewServer(t)
+	expectCode(t, ts, 400, http.MethodPost, zonesBase+"/instances",
+		`{"name":"two","machineType":"e2-micro","networkInterfaces":[{"accessConfigs":[{"name":"a"},{"name":"b"}]}]}`)
+	expectCode(t, ts, 404, http.MethodGet, zonesBase+"/instances/two", "")
 }
