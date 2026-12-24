@@ -101,7 +101,9 @@ type armAccountList struct {
 }
 
 type armAccountProps struct {
-	AccessTier        string        `json:"accessTier,omitempty"`
+	// AccessTier is null, not omitted, for kinds without a tier, so the
+	// property overlay does not echo a tier the request sent.
+	AccessTier        *string       `json:"accessTier"`
 	ProvisioningState string        `json:"provisioningState,omitempty"`
 	PrimaryEndpoints  *armEndpoints `json:"primaryEndpoints,omitempty"`
 	PrimaryLocation   string        `json:"primaryLocation,omitempty"`

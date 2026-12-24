@@ -27,11 +27,24 @@ func scopeKey(account, name string) string {
 }
 
 // PutEncryptionScope creates or replaces an encryption scope. The account must
-// exist; a Key Vault scope needs a key URI.
+// exist, the name follows the encryption scope naming rule (the same rule as a
+// queue name), and a Key Vault scope needs a key URI.
+// https://learn.microsoft.com/en-us/rest/api/storagerp/encryption-scopes/put
 func (m *Mock) PutEncryptionScope(
 	_ context.Context, account string, in *driver.EncryptionScope,
 ) (driver.EncryptionScope, bool, error) {
 	scope := *in
+
+	if !driver.ValidAzureQueueName(scope.Name) {
+		return driver.EncryptionScope{}, false, cerrors.Newf(cerrors.InvalidArgument,
+			"encryption scope name %q must be 3-63 lower-case letters, numbers and dashes, "+
+				"each dash preceded and followed by a letter or number", scope.Name)
+	}
+
+	// accountMu makes the existence check and the write one step, against a
+	// concurrent create of the same scope and against the account's delete.
+	m.accountMu.Lock()
+	defer m.accountMu.Unlock()
 
 	if !m.accounts.Has(account) {
 		return driver.EncryptionScope{}, false, cerrors.Newf(cerrors.NotFound, "storage account %q not found", account)

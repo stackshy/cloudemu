@@ -44,6 +44,9 @@ func newStorageFactory(t *testing.T, kind armstorage.Kind, sku armstorage.SKUNam
 
 	poller, err := f.NewAccountsClient().BeginCreate(context.Background(), "rg-1", "stsas1", armstorage.AccountCreateParameters{
 		Kind: to.Ptr(kind), Location: to.Ptr("eastus"), SKU: &armstorage.SKU{Name: to.Ptr(sku)},
+		// The tier is sent for every kind, as az does with --access-tier, so the
+		// tier tests also prove the request value does not override the kind.
+		Properties: &armstorage.AccountPropertiesCreateParameters{AccessTier: to.Ptr(armstorage.AccessTierHot)},
 	}, nil)
 	require.NoError(t, err)
 
@@ -129,7 +132,7 @@ func TestSDKEncryptionScopes(t *testing.T) {
 	_, err = scopes.Patch(ctx, "rg-1", "stsas1", "missing", armstorage.EncryptionScope{}, nil)
 	require.Error(t, err, "PATCH needs an existing scope")
 
-	_, err = scopes.Put(ctx, "rg-1", "stsas1", "kv", armstorage.EncryptionScope{
+	_, err = scopes.Put(ctx, "rg-1", "stsas1", "kvscope", armstorage.EncryptionScope{
 		EncryptionScopeProperties: &armstorage.EncryptionScopeProperties{Source: to.Ptr(armstorage.EncryptionScopeSourceMicrosoftKeyVault)},
 	}, nil)
 	require.Error(t, err, "a Key Vault scope needs a key URI")
@@ -141,4 +144,13 @@ func TestSDKPremiumFileAccountHasNoAccessTier(t *testing.T) {
 	got, err := accounts.GetProperties(context.Background(), "rg-1", "stsas1", nil)
 	require.NoError(t, err)
 	assert.Nil(t, got.Properties.AccessTier, "FileStorage accounts report no access tier")
+}
+
+func TestSDKPremiumBlockBlobAccountReportsPremiumTier(t *testing.T) {
+	accounts := newStorageFactory(t, armstorage.KindBlockBlobStorage, armstorage.SKUNamePremiumLRS).NewAccountsClient()
+
+	got, err := accounts.GetProperties(context.Background(), "rg-1", "stsas1", nil)
+	require.NoError(t, err)
+	require.NotNil(t, got.Properties.AccessTier)
+	assert.Equal(t, armstorage.AccessTierPremium, *got.Properties.AccessTier)
 }

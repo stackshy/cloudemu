@@ -72,6 +72,7 @@ const (
 	// explicitly, so TLS1_2 matches the documented example, causes no Terraform
 	// drift, and reflects modern Azure hardening.
 	defaultMinTLSVersion       = "TLS1_2"
+	accessTierPremium          = "Premium"
 	defaultPublicNetworkAccess = "Enabled"
 	defaultHTTPSTrafficOnly    = true
 	defaultBlobPublicAccess    = false
@@ -1187,18 +1188,26 @@ func (h *Handler) accountCreatedAt(ctx context.Context, name string) string {
 	return a.CreatedAt
 }
 
-// strOr returns v when non-empty, else the real-Azure default def.
-// reportedAccessTier is the accessTier an account reports: premium file and
-// block blob accounts (FileStorage, BlockBlobStorage) have no access tier.
-// https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview
-func reportedAccessTier(kind, tier string) string {
-	if strings.EqualFold(kind, "FileStorage") || strings.EqualFold(kind, "BlockBlobStorage") {
-		return ""
+// reportedAccessTier is the accessTier an account reports. FileStorage
+// accounts have none, and premium block blob (BlockBlobStorage) accounts always
+// report Premium, which cannot be changed.
+// https://learn.microsoft.com/en-us/rest/api/storagerp/storage-accounts/get-properties#accesstier
+func reportedAccessTier(kind, tier string) *string {
+	switch {
+	case strings.EqualFold(kind, "FileStorage"):
+		return nil
+	case strings.EqualFold(kind, "BlockBlobStorage"):
+		tier = accessTierPremium
 	}
 
-	return tier
+	if tier == "" {
+		return nil
+	}
+
+	return &tier
 }
 
+// strOr returns v when non-empty, else the real-Azure default def.
 func strOr(v, def string) string {
 	if v == "" {
 		return def

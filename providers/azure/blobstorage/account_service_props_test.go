@@ -3,6 +3,7 @@ package blobstorage
 import (
 	"context"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -84,18 +85,18 @@ func TestEncryptionScopes(t *testing.T) {
 	ctx := context.Background()
 	m, clk := newMock()
 
-	_, _, err := m.PutEncryptionScope(ctx, "nope", &driver.EncryptionScope{Name: "s1"})
+	_, _, err := m.PutEncryptionScope(ctx, "nope", &driver.EncryptionScope{Name: "scope1"})
 	require.Error(t, err, "account must exist")
 
 	mustCreateAccount(t, m, "acct1", "s1", "rg1")
 
-	out, created, err := m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: "s1"})
+	out, created, err := m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: "scope1"})
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Equal(t, "Microsoft.Storage", out.Source)
 	assert.Equal(t, "Enabled", out.State)
 
-	_, _, err = m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: "kv", Source: "Microsoft.KeyVault"})
+	_, _, err = m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: "kvscope", Source: "Microsoft.KeyVault"})
 	require.Error(t, err, "a Key Vault scope needs a key URI")
 
 	clk.Advance(time.Second)
@@ -118,7 +119,7 @@ func TestEncryptionScopes(t *testing.T) {
 	restored, _ := newMock()
 	require.NoError(t, restored.Restore(ctx, snap))
 
-	got, err := restored.GetEncryptionScope(ctx, "acct1", "s1")
+	got, err := restored.GetEncryptionScope(ctx, "acct1", "scope1")
 	require.NoError(t, err)
 	assert.Equal(t, upd, got)
 
@@ -126,4 +127,41 @@ func TestEncryptionScopes(t *testing.T) {
 
 	list, _ = m.ListEncryptionScopes(ctx, "acct1")
 	assert.Empty(t, list, "deleting the account drops its scopes")
+}
+
+func TestEncryptionScopeNameAndConcurrentCreate(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	mustCreateAccount(t, m, "acct1", "s1", "rg1")
+
+	for _, name := range []string{"ab", "Upper", "bad_name", "-lead", "trail-", "dou--ble"} {
+		_, _, err := m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: name})
+		require.Error(t, err, "name %q", name)
+	}
+
+	const racers = 8
+
+	var (
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		created int
+	)
+
+	for range racers {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			_, c, err := m.PutEncryptionScope(ctx, "acct1", &driver.EncryptionScope{Name: "scope-1"})
+			if err == nil && c {
+				mu.Lock()
+				created++
+				mu.Unlock()
+			}
+		}()
+	}
+
+	wg.Wait()
+	assert.Equal(t, 1, created, "exactly one concurrent PUT reports a create")
 }
