@@ -41,6 +41,9 @@ type Component struct {
 	// first write (a read then returns the defaults). It lives and dies with the
 	// component.
 	Billing map[string]any
+
+	// APIKeys are the component's API keys, in creation order.
+	APIKeys []APIKey
 }
 
 // Mock is the component store, keyed case-insensitively by the component's full

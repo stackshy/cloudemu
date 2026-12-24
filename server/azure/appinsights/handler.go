@@ -68,7 +68,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "ProactiveDetectionConfigs", "ApiKeys", "exportconfiguration", "analyticsItems") {
+	if strings.EqualFold(rp.SubResource, subAPIKeys) && rp.Depth <= apiKeyMaxDepth {
+		h.serveAPIKeys(w, r, &rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp, "ProactiveDetectionConfigs", "exportconfiguration", "analyticsItems") {
 		return
 	}
 
@@ -120,6 +125,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		cs.TenantID = existing.TenantID
 		cs.CreationDate = existing.CreationDate
 		cs.Billing = existing.Billing
+		cs.APIKeys = existing.APIKeys
 	} else {
 		id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeComponent, rp.ResourceName)
 		cs.InstrumentationKey = newInstrumentationKey(id)
