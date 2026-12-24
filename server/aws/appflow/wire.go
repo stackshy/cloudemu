@@ -154,12 +154,46 @@ func flowDefinitionToWire(f *driver.Flow) map[string]any {
 	return out
 }
 
+// connectorProfileConfigKey is the request block that carries the profile's
+// properties and credentials. Describe never returns the block itself.
+const connectorProfileConfigKey = "connectorProfileConfig"
+
+// connectorProfileConfigBody is the part of a stored connectorProfileConfig that
+// Describe returns. connectorProfileCredentials is deliberately not modeled.
+type connectorProfileConfigBody struct {
+	ConnectorProfileProperties json.RawMessage `json:"connectorProfileProperties"`
+}
+
+// connectorProfileCreateOnlyKeys are create-request fields that are not part of
+// the ConnectorProfile model, so Describe must not echo them: the config block,
+// the idempotency token and the KMS key ARN.
+//
+//nolint:gochecknoglobals // immutable key set, read-only after init.
+var connectorProfileCreateOnlyKeys = map[string]struct{}{
+	connectorProfileConfigKey: {},
+	"clientToken":             {},
+	"kmsArn":                  {},
+}
+
 // connectorProfileToWire renders a connector profile as its
-// DescribeConnectorProfiles restJson1 object.
+// DescribeConnectorProfiles restJson1 object. The properties are lifted to the
+// top-level connectorProfileProperties field; credentials are never echoed.
 func connectorProfileToWire(p *driver.ConnectorProfile) map[string]any {
 	out := map[string]any{}
+
 	for k, v := range p.Extra {
+		if _, skip := connectorProfileCreateOnlyKeys[k]; skip {
+			continue
+		}
+
 		out[k] = v
+	}
+
+	if raw, ok := p.Extra[connectorProfileConfigKey]; ok {
+		var cfg connectorProfileConfigBody
+		if json.Unmarshal(raw, &cfg) == nil && len(cfg.ConnectorProfileProperties) > 0 {
+			out["connectorProfileProperties"] = cfg.ConnectorProfileProperties
+		}
 	}
 
 	out["connectorProfileArn"] = p.ConnectorProfileArn
