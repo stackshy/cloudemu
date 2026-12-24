@@ -604,6 +604,7 @@ func writeOnlyProperty(parent, key string) bool {
 	switch lower {
 	case "gcmcredential", "apnscredential", "wnscredential",
 		"admcredential", "baiducredential", "mpnscredential",
+		"browsercredential", "xiaomicredential",
 		// API Management delegation settings: the validation key is accepted on
 		// PUT and served only by portalsettings/delegation/listSecrets.
 		"validationkey",

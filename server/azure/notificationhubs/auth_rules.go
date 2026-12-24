@@ -1,19 +1,14 @@
 package notificationhubs
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	notifdriver "github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
-
-// Default authorization rules Azure auto-creates. ListKeys on one of these
-// succeeds even without an explicit CreateOrUpdate.
-var defaultRuleRights = map[string][]string{ //nolint:gochecknoglobals // static lookup table
-	"RootManageSharedAccessKey":          {"Listen", "Manage", "Send"},
-	"DefaultFullSharedAccessSignature":   {"Listen", "Manage", "Send"},
-	"DefaultListenSharedAccessSignature": {"Listen"},
-}
 
 // requireAz resolves the Azure-only capability or writes a 501.
 func (h *Handler) requireAz(w http.ResponseWriter) (notifdriver.AzureNotificationHubs, bool) {
@@ -35,11 +30,6 @@ func (h *Handler) serveNamespaceAuthRule(
 ) {
 	az, ok := h.requireAz(w)
 	if !ok {
-		return
-	}
-
-	if _, err := h.notif.GetTopic(r.Context(), rp.ResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
 		return
 	}
 
@@ -83,14 +73,8 @@ func (h *Handler) serveHubAuthRule(
 		return
 	}
 
-	key := hubKey(rp.ResourceName, hub)
-	if _, err := h.notif.GetTopic(r.Context(), key); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
 	h.serveAuthRule(w, r, az, authRuleCtx{
-		resourceKey: key,
+		resourceKey: hubKey(rp.ResourceName, hub),
 		ruleName:    ruleName,
 		id:          hubAuthRuleID(rp, hub, ruleName),
 		typ:         hubAuthRuleType,
@@ -143,7 +127,13 @@ func (h *Handler) serveAuthRule(
 
 		azurearm.WriteJSON(w, http.StatusOK, toAuthRuleJSON(c, rule))
 	case http.MethodDelete:
-		if err := az.DeleteSASRule(r.Context(), c.resourceKey, c.ruleName); err != nil {
+		err := az.DeleteSASRule(r.Context(), c.resourceKey, c.ruleName)
+		if cerrors.IsNotFound(err) {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if err != nil {
 			azurearm.WriteCErr(w, err)
 			return
 		}
@@ -180,6 +170,11 @@ func (*Handler) listAuthRules(
 	w http.ResponseWriter, r *http.Request, az notifdriver.AzureNotificationHubs,
 	resourceKey string, idType func(string) (string, string),
 ) {
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w)
+		return
+	}
+
 	rules, err := az.ListSASRules(r.Context(), resourceKey)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -187,33 +182,29 @@ func (*Handler) listAuthRules(
 	}
 
 	out := make([]authRuleJSON, 0, len(rules))
-	for name, rule := range rules {
+
+	for _, name := range slices.Sorted(maps.Keys(rules)) {
 		id, typ := idType(name)
-		out = append(out, toAuthRuleJSON(authRuleCtx{ruleName: name, id: id, typ: typ}, rule))
+		out = append(out, toAuthRuleJSON(authRuleCtx{ruleName: name, id: id, typ: typ}, rules[name]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, authRuleListResult{Value: out})
 }
 
-// writeKeys resolves and writes the ListKeys response for a rule, lazily
-// materializing a recognized default rule so its keys are always available.
+// writeKeys serves ListKeys for a rule.
 func (*Handler) writeKeys(
 	w http.ResponseWriter, r *http.Request, az notifdriver.AzureNotificationHubs,
 	resourceKey, ruleName, namespace string,
 ) {
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w)
+		return
+	}
+
 	rule, err := az.GetSASRule(r.Context(), resourceKey, ruleName)
 	if err != nil {
-		rights, isDefault := defaultRuleRights[ruleName]
-		if !isDefault {
-			azurearm.WriteCErr(w, err)
-			return
-		}
-
-		rule, err = az.PutSASRule(r.Context(), resourceKey, ruleName, notifdriver.AzureSASRule{Rights: rights})
-		if err != nil {
-			azurearm.WriteCErr(w, err)
-			return
-		}
+		azurearm.WriteCErr(w, err)
+		return
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, resourceListKeys{
@@ -247,25 +238,4 @@ func nsAuthRuleID(rp *azurearm.ResourcePath, ruleName string) string {
 func hubAuthRuleID(rp *azurearm.ResourcePath, hub, ruleName string) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeNamespaces, rp.ResourceName) +
 		"/" + subHubs + "/" + hub + "/" + subAuthorizationRules + "/" + ruleName
-}
-
-// checkNamespaceAvailability serves Namespaces.CheckAvailability. The emulator
-// treats every non-empty name as available.
-func (h *Handler) checkNamespaceAvailability(w http.ResponseWriter, r *http.Request, _ *azurearm.ResourcePath) {
-	if r.Method != http.MethodPost {
-		writeMethodNotAllowed(w)
-		return
-	}
-
-	var body checkAvailabilityBody
-	if !azurearm.DecodeJSON(w, r, &body) {
-		return
-	}
-
-	_, err := h.notif.GetTopic(r.Context(), body.Name)
-
-	azurearm.WriteJSON(w, http.StatusOK, checkAvailabilityResult{
-		Name:         body.Name,
-		IsAvailiable: err != nil,
-	})
 }
