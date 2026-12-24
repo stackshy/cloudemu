@@ -151,8 +151,8 @@ func (h *Handler) releaseAutoSubnets(w http.ResponseWriter, r *http.Request, rp 
 	return true
 }
 
-// subnetUser returns the self-link of the first instance or reserved address
-// using the subnetwork, or "" when none does.
+// subnetUser returns the self-link of the first instance, reserved address or
+// router with a Cloud NAT gateway using the subnetwork, or "" when none does.
 func (h *Handler) subnetUser(ctx context.Context, host, project, name, region string) (string, error) {
 	if inst, err := h.instanceInSubnet(ctx, host, project, name, region); err != nil || inst != "" {
 		return inst, err
@@ -160,6 +160,10 @@ func (h *Handler) subnetUser(ctx context.Context, host, project, name, region st
 
 	for _, a := range h.subnetAddresses(ctx, project, name, region) {
 		return gcprest.SelfLink(host, a.project, gcprest.ScopeRegions, region, resourceAddresses, a.Name), nil
+	}
+
+	if router := h.natRouterOfSubnet(project, name, region); router != "" {
+		return gcprest.SelfLink(host, project, gcprest.ScopeRegions, region, resourceRouters, router), nil
 	}
 
 	return "", nil
