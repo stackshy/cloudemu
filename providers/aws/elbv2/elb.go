@@ -940,6 +940,7 @@ func (m *Mock) GetListener(_ context.Context, listenerARN string) (*driver.Liste
 	}
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
 }
@@ -950,9 +951,15 @@ func (m *Mock) DescribeListeners(_ context.Context, lbARN string) ([]driver.List
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
 	}
 
-	return filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
+	out := filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
 		return li.LBARN == lbARN
-	}), nil
+	})
+
+	for i := range out {
+		out[i].MutualAuth = cloneMutualAuth(out[i].MutualAuth)
+	}
+
+	return out, nil
 }
 
 // CreateRule creates a new listener rule.

@@ -28,11 +28,38 @@ func (m *Mock) lockForMutualAuth(ma *driver.MutualAuth) func() {
 	return m.tsMu.Unlock
 }
 
+// checkMutualAuthListener reports whether a listener can use a mutual TLS mode
+// other than off. CreateListener documents MutualAuthentication for "[HTTPS and
+// TLS listeners]" and MutualAuthenticationAttributes lists off, passthrough and
+// verify for Application Load Balancers but only off and verify for Network Load
+// Balancers. The error texts are best-effort; the reference gives none.
+func checkMutualAuthListener(lbType, protocol, mode string) error {
+	if lbType == lbTypeNetwork {
+		if protocol != protocolTLS {
+			return errors.Newf(errors.InvalidArgument,
+				"Mutual authentication mode '%s' is only supported on TLS listeners of a Network Load Balancer", mode)
+		}
+
+		if mode == driver.MutualAuthPassthrough {
+			return errors.New(errors.InvalidArgument,
+				"Mutual authentication mode 'passthrough' is not supported by Network Load Balancers")
+		}
+
+		return nil
+	}
+
+	if protocol != protocolHTTPS {
+		return errors.Newf(errors.InvalidArgument,
+			"Mutual authentication mode '%s' is only supported on HTTPS listeners of an Application Load Balancer", mode)
+	}
+
+	return nil
+}
+
 // resolveMutualAuth validates a listener's requested mutual TLS configuration
-// and returns the value to store. MutualAuthenticationAttributes: the mode
-// defaults to off, mutual TLS applies to HTTPS listeners only (CreateListener
-// reference: "[HTTPS listeners]"), and verify needs a trust store. The caller
-// holds tsMu.
+// and returns the value to store. The mode defaults to off, the listener must
+// allow the mode (checkMutualAuthListener), and verify needs a trust store. The
+// caller holds tsMu.
 func (m *Mock) resolveMutualAuth(lb *driver.LBInfo, protocol, listenerARN string, req *driver.MutualAuth) (*driver.MutualAuth, error) {
 	out := &driver.MutualAuth{
 		Mode: req.Mode, TrustStoreARN: req.TrustStoreARN,
@@ -62,9 +89,8 @@ func (m *Mock) resolveMutualAuth(lb *driver.LBInfo, protocol, listenerARN string
 			"Mutual authentication mode '%s' must be one of off, passthrough, verify", out.Mode)
 	}
 
-	if protocol != protocolHTTPS {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"Mutual authentication mode '%s' is only supported on HTTPS listeners", out.Mode)
+	if err := checkMutualAuthListener(lb.Type, protocol, out.Mode); err != nil {
+		return nil, err
 	}
 
 	if out.Mode == driver.MutualAuthPassthrough {
@@ -132,9 +158,8 @@ func cloneMutualAuth(ma *driver.MutualAuth) *driver.MutualAuth {
 // (possibly new) protocol. The caller holds tsMu.
 func (m *Mock) applyModifiedMutualAuth(li *driver.ListenerInfo, req *driver.MutualAuth) error {
 	if req == nil {
-		if li.MutualAuth != nil && li.MutualAuth.Mode != driver.MutualAuthOff && li.Protocol != protocolHTTPS {
-			return errors.Newf(errors.InvalidArgument,
-				"Mutual authentication mode '%s' is only supported on HTTPS listeners", li.MutualAuth.Mode)
+		if li.MutualAuth != nil && li.MutualAuth.Mode != driver.MutualAuthOff {
+			return checkMutualAuthListener(m.lbType(li.LBARN), li.Protocol, li.MutualAuth.Mode)
 		}
 
 		return nil

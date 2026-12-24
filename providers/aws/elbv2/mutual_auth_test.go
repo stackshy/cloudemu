@@ -236,3 +236,97 @@ func TestModifyListenerPortOnlyVersusTrustStoreDelete(t *testing.T) {
 		}
 	}
 }
+
+// Network Load Balancers take off and verify on TLS listeners only
+// (MutualAuthenticationAttributes; CreateListener "[HTTPS and TLS listeners]").
+func TestListenerMutualAuthNetworkLoadBalancer(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "nlb", bundleSrc, nil)
+	requireNoError(t, err)
+
+	nlb, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "nlb", Type: "network", Subnets: []string{"subnet-1"}})
+	requireNoError(t, err)
+
+	alb := createTestLB(m)
+
+	create := func(lbARN, proto string, port int, ma *driver.MutualAuth) (*driver.ListenerInfo, error) {
+		cfg := driver.ListenerConfig{LBARN: lbARN, Protocol: proto, Port: port, MutualAuth: ma}
+		if proto == "HTTPS" || proto == "TLS" {
+			cfg.Certificates = testCerts
+		}
+
+		if proto != "HTTPS" {
+			cfg.DefaultActions = []driver.RuleAction{{Type: "fixed-response"}}
+		}
+
+		return m.CreateListener(ctx, cfg)
+	}
+
+	verify := &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN}
+
+	li, err := create(nlb.ARN, "TLS", 443, verify)
+	requireNoError(t, err)
+
+	if li.MutualAuth.Mode != "verify" || li.MutualAuth.TrustStoreARN != ts.ARN {
+		t.Fatalf("nlb tls mutual auth = %+v", li.MutualAuth)
+	}
+
+	invalid := []struct {
+		name  string
+		lb    string
+		proto string
+		ma    *driver.MutualAuth
+	}{
+		{"nlb passthrough", nlb.ARN, "TLS", &driver.MutualAuth{Mode: "passthrough"}},
+		{"nlb tcp verify", nlb.ARN, "TCP", verify},
+		{"nlb udp verify", nlb.ARN, "UDP", verify},
+		{"alb http verify", alb.ARN, "HTTP", verify},
+	}
+
+	for i, tc := range invalid {
+		if _, err = create(tc.lb, tc.proto, 1000+i, tc.ma); !errors.IsInvalidArgument(err) {
+			t.Errorf("%s: err = %v, want InvalidArgument", tc.name, err)
+		}
+	}
+
+	if _, err = create(nlb.ARN, "TCP", 2000, &driver.MutualAuth{Mode: "off"}); err != nil {
+		t.Fatalf("nlb tcp off: %v", err)
+	}
+
+	// Switching the verify listener to TCP without touching mutual auth fails.
+	err = m.ModifyListener(ctx, driver.ModifyListenerInput{ListenerARN: li.ARN, Protocol: "TCP"})
+	if !errors.IsInvalidArgument(err) {
+		t.Fatalf("modify to tcp: %v", err)
+	}
+
+	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+		t.Fatalf("delete in use by nlb listener: %v", err)
+	}
+}
+
+// Read paths return copies, so a caller editing the result cannot clear the
+// stored trust store and slip past TrustStoreInUse.
+func TestListenerReadsCopyMutualAuth(t *testing.T) {
+	ctx := context.Background()
+	m, _, _ := newTrustMock(t)
+
+	ts, err := m.CreateTrustStore(ctx, "copy", bundleSrc, nil)
+	requireNoError(t, err)
+
+	lb := createTestLB(m)
+	li := mustListener(t, m, lb.ARN, &driver.MutualAuth{Mode: "verify", TrustStoreARN: ts.ARN})
+
+	listed, err := m.DescribeListeners(ctx, lb.ARN)
+	requireNoError(t, err)
+	listed[0].MutualAuth.TrustStoreARN = ""
+
+	got, err := m.GetListener(ctx, li.ARN)
+	requireNoError(t, err)
+	got.MutualAuth.TrustStoreARN = ""
+
+	if err = m.DeleteTrustStore(ctx, ts.ARN); codeOf(err) != driver.ErrCodeTrustStoreInUse {
+		t.Fatalf("delete after editing returned copies: %v", err)
+	}
+}
