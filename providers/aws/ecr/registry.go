@@ -87,8 +87,16 @@ func (m *Mock) DescribeRegistry(_ context.Context) (registryID string, cfg drive
 func (m *Mock) CreatePullThroughCacheRule(
 	_ context.Context, rule *driver.PullThroughCacheRule,
 ) (driver.PullThroughCacheRule, error) {
-	if rule.ECRRepositoryPrefix == "" {
-		return driver.PullThroughCacheRule{}, errors.New(errors.InvalidArgument, "ecrRepositoryPrefix is required")
+	if err := validatePullThroughPrefix(ptcPrefixField, rule.ECRRepositoryPrefix, true); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if err := validatePullThroughPrefix(ptcUpstreamPrefixFld, rule.UpstreamRepositoryPrefix, false); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if err := validateCustomRoleARN(rule.CustomRoleARN); err != nil {
+		return driver.PullThroughCacheRule{}, err
 	}
 
 	m.mu.Lock()
@@ -118,6 +126,16 @@ func (m *Mock) CreatePullThroughCacheRule(
 func (m *Mock) UpdatePullThroughCacheRule(
 	_ context.Context, prefix string, credentialARN, customRoleARN *string,
 ) (driver.PullThroughCacheRule, error) {
+	if err := validatePullThroughPrefix(ptcPrefixField, prefix, true); err != nil {
+		return driver.PullThroughCacheRule{}, err
+	}
+
+	if customRoleARN != nil {
+		if err := validateCustomRoleARN(*customRoleARN); err != nil {
+			return driver.PullThroughCacheRule{}, err
+		}
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
