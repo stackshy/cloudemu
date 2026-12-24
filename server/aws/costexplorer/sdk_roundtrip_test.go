@@ -1080,12 +1080,12 @@ func TestSDKCostExplorerFilterInventoryErrorAndWireEmptyLists(t *testing.T) {
 			},
 			{
 				name:    "product_attributes_alone_unsupported",
-				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"ProductAttributes":{"Key":"model","Values":["claude"]}}}`,
+				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"ProductAttributes":{"Key":"instanceType","Values":["t3.micro"]}}}`,
 				wantMsg: "Filter by ProductAttributes is not supported by the emulator",
 			},
 			{
 				name:    "dimensions_and_product_attributes_multi_root",
-				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"Dimensions":{"Key":"REGION","Values":["us-east-1"]},"ProductAttributes":{"Key":"model","Values":["claude"]}}}`,
+				body:    `{"TimePeriod":{"Start":"2024-01-01","End":"2024-02-01"},"Granularity":"MONTHLY","Metrics":["UnblendedCost"],"Filter":{"Dimensions":{"Key":"REGION","Values":["us-east-1"]},"ProductAttributes":{"Key":"instanceType","Values":["t3.micro"]}}}`,
 				wantMsg: "Expression has more than one roots. Only one root operator is allowed for each expression: And, Or, Not, Dimensions, Tags, CostCategories, ProductAttributes",
 			},
 		}
