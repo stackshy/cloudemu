@@ -1,74 +1,131 @@
 package quota
 
-import "github.com/stackshy/cloudemu/v2/config"
+import (
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"sync"
 
-// awsDefaultQuotas is a representative set of well-known AWS service quotas with
-// their real service-code / quota-code identifiers and default values. It is not
-// exhaustive (real AWS exposes thousands of quotas) but covers the common
-// services an application is likely to probe (EC2, VPC, Lambda, S3, DynamoDB,
-// IAM, KMS).
+	"github.com/stackshy/cloudemu/v2/config"
+)
+
+// unitNone is the unit AWS reports for a quota that is a plain count.
+const unitNone = "None"
+
+// awsCatalogJSON lists adjustable AWS quotas with their service code, quota
+// code, name and default value as published in the quota tables of the AWS
+// General Reference
+// (https://docs.aws.amazon.com/general/latest/gr/aws-service-information.html).
 //
-//nolint:gochecknoglobals // static seed table for NewAWSDefaults.
-var awsDefaultQuotas = []Quota{
-	{
-		ServiceCode: "ec2", ServiceName: "Amazon Elastic Compute Cloud (Amazon EC2)",
-		QuotaCode: "L-1216C47A", QuotaName: "Running On-Demand Standard (A, C, D, H, I, M, R, T, Z) instances",
-		Unit: "None", DefaultValue: 5, Adjustable: true,
-	},
-	{
-		ServiceCode: "ec2", ServiceName: "Amazon Elastic Compute Cloud (Amazon EC2)",
-		QuotaCode: "L-0263D0A3", QuotaName: "EC2-VPC Elastic IPs",
-		Unit: "None", DefaultValue: 5, Adjustable: true,
-	},
-	{
-		ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
-		QuotaCode: "L-F678F1CE", QuotaName: "VPCs per Region",
-		Unit: "None", DefaultValue: 5, Adjustable: true,
-	},
-	{
-		ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
-		QuotaCode: "L-407747CB", QuotaName: "Subnets per VPC",
-		Unit: "None", DefaultValue: 200, Adjustable: true,
-	},
-	{
-		ServiceCode: "vpc", ServiceName: "Amazon Virtual Private Cloud (Amazon VPC)",
-		QuotaCode: "L-E79EC296", QuotaName: "VPC security groups per Region",
-		Unit: "None", DefaultValue: 2500, Adjustable: true,
-	},
-	{
-		ServiceCode: "lambda", ServiceName: "AWS Lambda",
-		QuotaCode: "L-B99A9384", QuotaName: "Concurrent executions",
-		Unit: "None", DefaultValue: 1000, Adjustable: true,
-	},
-	{
-		ServiceCode: "s3", ServiceName: "Amazon Simple Storage Service (Amazon S3)",
-		QuotaCode: "L-DC2B2D3D", QuotaName: "General purpose buckets",
-		Unit: "None", DefaultValue: 100, Adjustable: true,
-	},
-	{
-		ServiceCode: "dynamodb", ServiceName: "Amazon DynamoDB",
-		QuotaCode: "L-F98FE922", QuotaName: "Maximum number of tables",
-		Unit: "None", DefaultValue: 2500, Adjustable: true,
-	},
-	{
-		ServiceCode: "iam", ServiceName: "AWS Identity and Access Management (IAM)",
-		QuotaCode: "L-FE177D64", QuotaName: "Roles per account",
-		Unit: "None", DefaultValue: 1000, Adjustable: true, GlobalQuota: true,
-	},
-	{
-		ServiceCode: "kms", ServiceName: "AWS Key Management Service (AWS KMS)",
-		QuotaCode: "L-C2F1777E", QuotaName: "Customer managed keys",
-		Unit: "None", DefaultValue: 100000, Adjustable: true,
-	},
+// It holds only quotas whose default is one plain number in every Region.
+// Quotas with a per-Region default or a size unit are left out, and so are
+// quotas that are not adjustable, because the reference gives no code for them.
+// The EC2 On-Demand and Spot instance quotas come from the EC2 user guide, where
+// the reference points for them
+// (https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-on-demand-instances.html
+// and .../using-spot-limits.html).
+//
+//go:embed aws_catalog.json
+var awsCatalogJSON []byte
+
+// awsServicesJSON lists the other services integrated with Service Quotas: those
+// without a quota in awsCatalogJSON. Each code is in the Service Quotas console
+// links of the AWS General Reference, or in an export of the live ListServices
+// result for us-east-1 (https://github.com/fanovilla/aws-default-service-quotas,
+// June 2025), which also gives the names. Services neither source has, such as
+// AWS STS and Savings Plans, are left out.
+//
+//go:embed aws_services.json
+var awsServicesJSON []byte
+
+// awsCatalog and awsServices parse the embedded files once.
+//
+//nolint:gochecknoglobals // caches the parsed form of embedded constants.
+var (
+	awsCatalog  = sync.OnceValue(func() []catalogService { return mustParse(awsCatalogJSON) })
+	awsServices = sync.OnceValue(func() []catalogService { return mustParse(awsServicesJSON) })
+)
+
+// mustParse decodes an embedded file. The file is part of the build, so a parse
+// failure is a programming error.
+func mustParse(data []byte) []catalogService {
+	var services []catalogService
+	if err := json.Unmarshal(data, &services); err != nil {
+		panic(fmt.Sprintf("quota: embedded AWS catalog: %v", err))
+	}
+
+	return services
 }
 
-// NewAWSDefaults returns a registry seeded with the representative AWS default
-// quota set. Callers can further Set or SetOverride entries afterwards.
+// catalogService is one service of the seed catalog.
+type catalogService struct {
+	Code   string         `json:"code"`
+	Name   string         `json:"name"`
+	Global bool           `json:"global"` // the quotas apply to the account in every Region
+	Quotas []catalogQuota `json:"quotas"`
+}
+
+// catalogQuota is one quota of the seed catalog. Every entry is adjustable.
+type catalogQuota struct {
+	Code      string  `json:"code"`
+	Name      string  `json:"name"`
+	Value     float64 `json:"value"`
+	PerSecond bool    `json:"perSecond"`
+	// ResourceType is set for a resource-level quota: the type of resource the
+	// quota applies to.
+	ResourceType string `json:"resourceType"`
+}
+
+// quota expands the catalog entry into the Quota the registry stores.
+func (c *catalogQuota) quota(svc *catalogService) Quota {
+	q := Quota{
+		ServiceCode: svc.Code, ServiceName: svc.Name,
+		QuotaCode: c.Code, QuotaName: c.Name,
+		Unit: unitNone, DefaultValue: c.Value, Value: c.Value,
+		Adjustable: true, GlobalQuota: svc.Global,
+	}
+
+	if c.PerSecond {
+		q.Period = Period{Unit: PeriodSecond, Value: 1}
+	}
+
+	if c.ResourceType != "" {
+		q.Context = Context{ID: ContextAll, Scope: LevelResource, ScopeType: c.ResourceType}
+	}
+
+	return q
+}
+
+// NewAWSDefaults returns a registry seeded with the AWS default quota catalog.
+// Callers can further Set or SetOverride entries afterwards.
 func NewAWSDefaults(clock config.Clock) *Registry {
 	r := New(clock)
-	for i := range awsDefaultQuotas {
-		r.Set(&awsDefaultQuotas[i])
+	r.builtIn = awsDefaultQuotas
+	r.quotas = r.builtIn()
+
+	for _, services := range [][]catalogService{awsCatalog(), awsServices()} {
+		for i := range services {
+			r.services[services[i].Code] = services[i].Name
+		}
 	}
 
 	return r
+}
+
+// awsDefaultQuotas returns a fresh copy of the catalog's quotas at their default
+// values.
+func awsDefaultQuotas() map[string]*Quota {
+	quotas := make(map[string]*Quota)
+
+	catalog := awsCatalog()
+	for i := range catalog {
+		svc := &catalog[i]
+
+		for j := range svc.Quotas {
+			q := svc.Quotas[j].quota(svc)
+			quotas[key(q.ServiceCode, q.QuotaCode)] = &q
+		}
+	}
+
+	return quotas
 }

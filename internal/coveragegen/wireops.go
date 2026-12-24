@@ -3,6 +3,7 @@ package main
 import "sort"
 
 const (
+	opListServices        = "ListServices"
 	opListTagsForResource = "ListTagsForResource"
 	opTagResource         = "TagResource"
 	opUntagResource       = "UntagResource"
@@ -46,9 +47,13 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
 	"aws/servicequotas": {
-		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
-		"ListRequestedServiceQuotaChangeHistory", "ListServiceQuotas",
-		"RequestServiceQuotaIncrease",
+		"AssociateServiceQuotaTemplate", "CreateSupportCase", "DeleteServiceQuotaIncreaseRequestFromTemplate",
+		"DisassociateServiceQuotaTemplate", "GetAWSDefaultServiceQuota", "GetAssociationForServiceQuotaTemplate",
+		"GetRequestedServiceQuotaChange", "GetServiceQuota", "GetServiceQuotaIncreaseRequestFromTemplate",
+		"ListAWSDefaultServiceQuotas", "ListRequestedServiceQuotaChangeHistory",
+		"ListRequestedServiceQuotaChangeHistoryByQuota", "ListServiceQuotaIncreaseRequestsInTemplate",
+		"ListServiceQuotas", opListServices, opListTagsForResource, "PutServiceQuotaIncreaseRequestIntoTemplate",
+		"RequestServiceQuotaIncrease", opTagResource, opUntagResource,
 	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
@@ -160,7 +165,7 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"gcp/cloudbilling": {
 		"CreateBillingAccount", "CreateBudget", "DeleteBudget", "GetBillingAccount",
 		"GetBudget", "GetProjectBillingInfo", "ListBillingAccounts", "ListBudgets",
-		"ListProjectBillingInfo", "ListServices", "ListSkus", "PatchBillingAccount",
+		"ListProjectBillingInfo", opListServices, "ListSkus", "PatchBillingAccount",
 		"PatchBudget", "UpdateProjectBillingInfo",
 	},
 

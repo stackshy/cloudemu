@@ -1,6 +1,7 @@
-// Package quota provides a provider-agnostic registry of cloud service quotas
-// (a.k.a. service limits): the per service-code + quota-code default value, an
-// optional applied override, and a history of requested increases.
+// Package quota provides a registry of cloud service quotas (a.k.a. service
+// limits): the per service-code + quota-code default value, an optional applied
+// value for the account or for one resource, the history of requested increases,
+// the tags on applied quotas and the quota request template.
 //
 // It is the backing store for CloudEmu's AWS Service Quotas wire handler
 // (server/aws/servicequotas) and can be consulted directly by Go callers. The
@@ -11,8 +12,8 @@
 package quota
 
 import (
+	"context"
 	"sort"
-	"strconv"
 	"sync"
 	"time"
 
@@ -20,17 +21,37 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
 
-// Status values for a requested quota increase, mirroring AWS Service Quotas.
+// Levels a quota value or an increase request applies at.
 const (
-	// StatusPending is the initial status of a newly requested increase.
-	StatusPending = "PENDING"
-	// StatusCaseOpened indicates a support case was opened for the request.
-	StatusCaseOpened = "CASE_OPENED"
-	// StatusApproved indicates the requested increase was approved.
-	StatusApproved = "APPROVED"
-	// StatusDenied indicates the requested increase was denied.
-	StatusDenied = "DENIED"
+	// LevelAccount is a value that applies to the whole account.
+	LevelAccount = "ACCOUNT"
+	// LevelResource is a value that applies to one resource.
+	LevelResource = "RESOURCE"
+	// LevelAll selects both levels when filtering.
+	LevelAll = "ALL"
 )
+
+// ContextAll is the context ID of the account-level value of a resource-level
+// quota: it applies to every resource without a value of its own.
+const ContextAll = "*"
+
+// PeriodSecond is the period unit of a per-second rate quota.
+const PeriodSecond = "SECOND"
+
+// Period is the time span a rate quota is measured over. The zero value means
+// the quota is not a rate.
+type Period struct {
+	Unit  string
+	Value int
+}
+
+// Context describes the resource a resource-level quota applies to. The zero
+// value means the quota is account-level.
+type Context struct {
+	ID        string // a resource ARN, or ContextAll
+	Scope     string
+	ScopeType string // the resource type, such as AWS::OpenSearchService::Domain
+}
 
 // Quota describes a single service quota: its identity, its AWS default value,
 // and the currently applied value (the default unless an override is set).
@@ -44,30 +65,34 @@ type Quota struct {
 	Value        float64 // applied value; equals DefaultValue until overridden
 	Adjustable   bool
 	GlobalQuota  bool
-}
-
-// ChangeRequest records a requested quota increase and its lifecycle.
-type ChangeRequest struct {
-	ID           string
-	ServiceCode  string
-	ServiceName  string
-	QuotaCode    string
-	QuotaName    string
-	Unit         string
-	DesiredValue float64
-	Status       string
-	GlobalQuota  bool
-	Created      time.Time
-	LastUpdated  time.Time
+	Period       Period
+	Context      Context
+	// AppliedAtLevel is the level Value applies at. The registry sets it on the
+	// quotas it returns.
+	AppliedAtLevel string
 }
 
 // Registry is a thread-safe store of quotas and increase requests.
 type Registry struct {
-	mu      sync.RWMutex
-	quotas  map[string]*Quota // keyed by serviceCode + "\x00" + quotaCode
-	history []ChangeRequest   // newest first
-	seq     int
-	clock   config.Clock
+	mu     sync.RWMutex
+	quotas map[string]*Quota // keyed by key(serviceCode, quotaCode)
+	// builtIn returns a fresh copy of the built-in catalog's quotas.
+	builtIn func() map[string]*Quota
+	// services names the built-in services by code, including those without a
+	// quota in the catalog. It does not change after construction.
+	services map[string]string
+	// custom marks the quotas a caller added or replaced with Set, as opposed to
+	// the built-in catalog. A snapshot stores them whole.
+	custom map[string]bool
+	// resources holds resource-level values: quota key -> context ID -> value.
+	resources map[string]map[string]float64
+	tags      map[string]map[string]string // keyed by quota key
+	requests  []*changeRecord              // newest first
+	template  template
+	clock     config.Clock
+
+	reviewDelay time.Duration
+	onStatus    func(ctx context.Context, cr ChangeRequest)
 }
 
 // New returns an empty registry. Callers seed it with Set, or use NewAWSDefaults
@@ -77,11 +102,20 @@ func New(clock config.Clock) *Registry {
 		clock = config.RealClock{}
 	}
 
-	return &Registry{quotas: make(map[string]*Quota), clock: clock}
+	return &Registry{
+		quotas:    make(map[string]*Quota),
+		builtIn:   func() map[string]*Quota { return make(map[string]*Quota) },
+		services:  make(map[string]string),
+		custom:    make(map[string]bool),
+		resources: make(map[string]map[string]float64),
+		tags:      make(map[string]map[string]string),
+		template:  template{requests: make(map[string]TemplateRequest)},
+		clock:     clock,
+	}
 }
 
 func key(serviceCode, quotaCode string) string {
-	return serviceCode + "\x00" + quotaCode
+	return serviceCode + "/" + quotaCode
 }
 
 // Set inserts or replaces a quota. The applied Value is initialized to
@@ -95,11 +129,15 @@ func (r *Registry) Set(q *Quota) {
 		stored.Value = stored.DefaultValue
 	}
 
-	r.quotas[key(stored.ServiceCode, stored.QuotaCode)] = &stored
+	k := key(stored.ServiceCode, stored.QuotaCode)
+	r.quotas[k] = &stored
+	r.custom[k] = true
 }
 
 // Get returns the applied quota for a service-code + quota-code.
 func (r *Registry) Get(serviceCode, quotaCode string) (Quota, error) {
+	r.settle(context.Background())
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -108,7 +146,15 @@ func (r *Registry) Get(serviceCode, quotaCode string) (Quota, error) {
 		return Quota{}, notFound(serviceCode, quotaCode)
 	}
 
-	return *q, nil
+	return accountLevel(q), nil
+}
+
+// accountLevel copies q out as its account-level value.
+func accountLevel(q *Quota) Quota {
+	out := *q
+	out.AppliedAtLevel = LevelAccount
+
+	return out
 }
 
 // Default returns the AWS default quota (ignoring any applied override).
@@ -118,14 +164,26 @@ func (r *Registry) Default(serviceCode, quotaCode string) (Quota, error) {
 		return Quota{}, err
 	}
 
-	q.Value = q.DefaultValue
+	return asDefault(q), nil
+}
 
-	return q, nil
+// asDefault reports q's default value. A default is not applied at any level,
+// so neither the level nor the context ID is set.
+//
+//nolint:gocritic // q is a private copy that is modified and returned.
+func asDefault(q Quota) Quota {
+	q.Value = q.DefaultValue
+	q.AppliedAtLevel = ""
+	q.Context.ID = ""
+
+	return q
 }
 
 // List returns every applied quota for serviceCode, sorted by quota code. An
 // empty serviceCode lists all quotas across every service.
 func (r *Registry) List(serviceCode string) []Quota {
+	r.settle(context.Background())
+
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
@@ -133,7 +191,7 @@ func (r *Registry) List(serviceCode string) []Quota {
 
 	for _, q := range r.quotas {
 		if serviceCode == "" || q.ServiceCode == serviceCode {
-			out = append(out, *q)
+			out = append(out, accountLevel(q))
 		}
 	}
 
@@ -154,7 +212,7 @@ func (r *Registry) List(serviceCode string) []Quota {
 func (r *Registry) ListDefaults(serviceCode string) []Quota {
 	out := r.List(serviceCode)
 	for i := range out {
-		out[i].Value = out[i].DefaultValue
+		out[i] = asDefault(out[i])
 	}
 
 	return out
@@ -178,76 +236,7 @@ func (r *Registry) SetOverride(serviceCode, quotaCode string, value float64) (Qu
 
 	q.Value = value
 
-	return *q, nil
-}
-
-// RequestIncrease records a requested quota increase and returns it. The desired
-// value must exceed the currently applied value, matching AWS behavior.
-func (r *Registry) RequestIncrease(serviceCode, quotaCode string, desired float64) (ChangeRequest, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	q, ok := r.quotas[key(serviceCode, quotaCode)]
-	if !ok {
-		return ChangeRequest{}, notFound(serviceCode, quotaCode)
-	}
-
-	if !q.Adjustable {
-		return ChangeRequest{}, cerrors.Newf(cerrors.InvalidArgument,
-			"quota %s/%s is not adjustable", serviceCode, quotaCode)
-	}
-
-	if desired <= q.Value {
-		return ChangeRequest{}, cerrors.Newf(cerrors.InvalidArgument,
-			"desired value %v must exceed the applied quota value %v", desired, q.Value)
-	}
-
-	now := r.clock.Now().UTC()
-	r.seq++
-
-	cr := ChangeRequest{
-		ID:           strconv.Itoa(r.seq),
-		ServiceCode:  q.ServiceCode,
-		ServiceName:  q.ServiceName,
-		QuotaCode:    q.QuotaCode,
-		QuotaName:    q.QuotaName,
-		Unit:         q.Unit,
-		DesiredValue: desired,
-		Status:       StatusPending,
-		GlobalQuota:  q.GlobalQuota,
-		Created:      now,
-		LastUpdated:  now,
-	}
-
-	// Newest first, matching ListRequestedServiceQuotaChangeHistory ordering.
-	r.history = append([]ChangeRequest{cr}, r.history...)
-
-	return cr, nil
-}
-
-// History returns the requested quota changes, newest first. A non-empty
-// serviceCode filters to that service; a non-empty quotaCode filters further.
-func (r *Registry) History(serviceCode, quotaCode string) []ChangeRequest {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	out := make([]ChangeRequest, 0, len(r.history))
-
-	for i := range r.history {
-		cr := &r.history[i]
-
-		if serviceCode != "" && cr.ServiceCode != serviceCode {
-			continue
-		}
-
-		if quotaCode != "" && cr.QuotaCode != quotaCode {
-			continue
-		}
-
-		out = append(out, *cr)
-	}
-
-	return out
+	return accountLevel(q), nil
 }
 
 func notFound(serviceCode, quotaCode string) error {

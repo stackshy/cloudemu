@@ -20280,10 +20280,31 @@
     "interface": "provider-native",
     "operations": [
       {
+        "name": "AssociateServiceQuotaTemplate"
+      },
+      {
+        "name": "CreateSupportCase"
+      },
+      {
+        "name": "DeleteServiceQuotaIncreaseRequestFromTemplate"
+      },
+      {
+        "name": "DisassociateServiceQuotaTemplate"
+      },
+      {
         "name": "GetAWSDefaultServiceQuota"
       },
       {
+        "name": "GetAssociationForServiceQuotaTemplate"
+      },
+      {
+        "name": "GetRequestedServiceQuotaChange"
+      },
+      {
         "name": "GetServiceQuota"
+      },
+      {
+        "name": "GetServiceQuotaIncreaseRequestFromTemplate"
       },
       {
         "name": "ListAWSDefaultServiceQuotas"
@@ -20292,10 +20313,31 @@
         "name": "ListRequestedServiceQuotaChangeHistory"
       },
       {
+        "name": "ListRequestedServiceQuotaChangeHistoryByQuota"
+      },
+      {
+        "name": "ListServiceQuotaIncreaseRequestsInTemplate"
+      },
+      {
         "name": "ListServiceQuotas"
       },
       {
+        "name": "ListServices"
+      },
+      {
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "PutServiceQuotaIncreaseRequestIntoTemplate"
+      },
+      {
         "name": "RequestServiceQuotaIncrease"
+      },
+      {
+        "name": "TagResource"
+      },
+      {
+        "name": "UntagResource"
       }
     ],
     "providers": {

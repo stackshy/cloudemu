@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/features/quota"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/providers/aws/acm"
 	"github.com/stackshy/cloudemu/v2/providers/aws/aoss"
@@ -233,6 +234,7 @@ type Provider struct {
 	APIGatewayV2        *apigatewayv2.Mock
 	CloudFormation      *cloudformation.Mock
 	CloudFront          *cloudfront.Mock
+	ServiceQuotas       *quota.Registry
 	ResourceDiscovery   *resourcediscovery.Engine
 	AccountID           string
 	Region              string
@@ -388,6 +390,7 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		APIGateway:          apigateway.New(o),
 		APIGatewayV2:        apigatewayv2.New(o),
 		CloudFront:          g.CloudFront,
+		ServiceQuotas:       newServiceQuotas(o),
 		AccountID:           o.AccountID,
 		Region:              o.Region,
 		EnforceAuth:         o.EnforceAuth,
@@ -618,6 +621,9 @@ func wirePostBuildServices(o *config.Options, p *Provider) {
 	p.CloudFormation.SetRegistry(cloudformationRegistry(p))
 	p.CloudFormation.SetTemplateFetcher(cloudformationTemplateFetcher(p))
 	p.CloudFormation.SetParameterReader(cloudformationParameterReader(p))
+	// Service Quotas reports request status changes through CloudTrail, which
+	// passes them on to the default EventBridge bus.
+	p.ServiceQuotas.OnStatusChange(p.publishQuotaRequestStatus)
 }
 
 // wireLifecycleEvents points each service's native lifecycle events at the
@@ -681,7 +687,10 @@ func (p *Provider) Tickables() []config.Tickable {
 	// SQS, EFS, Kafka, ELB, RDS, Athena and EMR run before CloudWatch so the alarms
 	// evaluated in the same tick see the queue gauges and AWS/EFS, AWS/Kafka, ELB,
 	// AWS/RDS, AWS/Athena and AWS/ElasticMapReduce metrics they just published.
-	return []config.Tickable{p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch}
+	return []config.Tickable{
+		p.SQS, p.EFS, p.Kafka, p.ELB, p.RDS, p.Athena, p.EMR, p.CloudWatch, p.SSM, p.CloudFormation, p.Batch,
+		p.ServiceQuotas,
+	}
 }
 
 // Close tears down any real engines wired into the provider via
