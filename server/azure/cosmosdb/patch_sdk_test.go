@@ -3,6 +3,7 @@ package cosmosdb_test
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -140,5 +141,55 @@ func TestSDKPatchItemErrors(t *testing.T) {
 
 	if got := readDoc(ctx, t, cc, "p1", "d1"); got["s"] != "text" {
 		t.Errorf("failed patches changed the document: %v", got)
+	}
+}
+
+// TestSDKPatchAndReplaceHonorUniqueKeys checks that patch and replace run the
+// container's unique key policy like create does: a write that would give two
+// documents in one partition the same /email is a 409 and changes nothing.
+func TestSDKPatchAndReplaceHonorUniqueKeys(t *testing.T) {
+	ctx := context.Background()
+	env := newCosmosEnv(t)
+	cc := uniqueKeyContainer(ctx, t, env, "ukpatchdb", "users")
+
+	createDoc(ctx, t, cc, "p1", map[string]any{"id": "d1", "pk": "p1", "email": "e1"})
+	createDoc(ctx, t, cc, "p1", map[string]any{"id": "d2", "pk": "p1", "email": "e2"})
+
+	dup := azcosmos.PatchOperations{}
+	dup.AppendSet("/email", "e2")
+	_, _, err := patchDoc(ctx, cc, "d1", dup, nil)
+	wantRespErr(t, err, 409, "patch to a duplicate unique key")
+
+	same := azcosmos.PatchOperations{}
+	same.AppendSet("/email", "e1")
+
+	if _, _, err := patchDoc(ctx, cc, "d1", same, nil); err != nil {
+		t.Fatalf("patch keeping its own unique key: %v", err)
+	}
+
+	body, _ := json.Marshal(map[string]any{"id": "d1", "pk": "p1", "email": "e2"})
+	_, err = cc.ReplaceItem(ctx, azcosmos.NewPartitionKeyString("p1"), "d1", body, nil)
+	wantRespErr(t, err, 409, "replace to a duplicate unique key")
+
+	if got := readDoc(ctx, t, cc, "p1", "d1"); got["email"] != "e1" {
+		t.Errorf("rejected writes changed the document: %v", got)
+	}
+}
+
+// TestSDKPatchPastSizeLimit checks a patch whose result exceeds 2 MB is a 413.
+func TestSDKPatchPastSizeLimit(t *testing.T) {
+	ctx := context.Background()
+	env := newCosmosEnv(t)
+	cc := env.container(ctx, t, "patchbig", "items")
+
+	createDoc(ctx, t, cc, "p1", map[string]any{"id": "d1", "pk": "p1", "a": strings.Repeat("x", 1<<20)})
+
+	ops := azcosmos.PatchOperations{}
+	ops.AppendSet("/b", strings.Repeat("y", 1<<20+1024))
+	_, _, err := patchDoc(ctx, cc, "d1", ops, nil)
+	wantRespErr(t, err, 413, "patch past the item size limit")
+
+	if got := readDoc(ctx, t, cc, "p1", "d1"); got["b"] != nil {
+		t.Error("rejected patch was stored")
 	}
 }

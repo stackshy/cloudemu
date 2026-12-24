@@ -23,6 +23,7 @@ package cosmosdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -928,6 +929,10 @@ func (h *Handler) replaceDocument(
 		return "", cerr
 	}
 
+	if uerr := h.checkUniqueKeys(ctx, coll, cfg, item); uerr != nil {
+		return "", uerr
+	}
+
 	etag := h.stampWrite(item)
 
 	if perr := h.db.PutItem(ctx, coll, item); perr != nil {
@@ -1575,6 +1580,8 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errDocumentTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NotFound", cerrors.Message(err))
 	case cerrors.IsAlreadyExists(err):

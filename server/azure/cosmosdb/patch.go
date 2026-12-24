@@ -8,6 +8,7 @@ package cosmosdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -41,6 +42,24 @@ const (
 	patchRemove  = "remove"
 	patchMove    = "move"
 )
+
+// errDocumentTooLarge marks a write whose resulting document exceeds the
+// item size limit; writeErr maps it to 413.
+var errDocumentTooLarge = errors.New("document exceeds the maximum item size")
+
+// checkDocumentSize rejects a patched document larger than maxDocumentBytes.
+func checkDocumentSize(doc map[string]any) error {
+	raw, err := json.Marshal(doc)
+	if err != nil {
+		return patchInvalid("The patched document is not valid JSON.")
+	}
+
+	if len(raw) > maxDocumentBytes {
+		return errDocumentTooLarge
+	}
+
+	return nil
+}
 
 func patchInvalid(format string, args ...any) error {
 	return cerrors.Newf(cerrors.InvalidArgument, format, args...)
@@ -100,12 +119,9 @@ func (h *Handler) patchDocument(
 		return nil, "", cerr
 	}
 
-	doc, _ = copyJSONValue(existing).(map[string]any)
-
-	for i := range req.Operations {
-		if aerr := applyPatchOperation(doc, &req.Operations[i], cfg); aerr != nil {
-			return nil, "", aerr
-		}
+	doc, err = h.patchedDocument(ctx, coll, cfg, existing, req.Operations)
+	if err != nil {
+		return nil, "", err
 	}
 
 	etag = h.stampWrite(doc)
@@ -117,6 +133,30 @@ func (h *Handler) patchDocument(
 	h.attrs.recordWrite(coll, cfg, doc)
 
 	return doc, etag, nil
+}
+
+// patchedDocument applies ops to a copy of existing and checks the result
+// against the item size limit and the container's unique keys.
+func (h *Handler) patchedDocument(
+	ctx context.Context, coll string, cfg *dbdriver.TableConfig, existing map[string]any, ops []patchOperation,
+) (map[string]any, error) {
+	doc, _ := copyJSONValue(existing).(map[string]any)
+
+	for i := range ops {
+		if err := applyPatchOperation(doc, &ops[i], cfg); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := checkDocumentSize(doc); err != nil {
+		return nil, err
+	}
+
+	if err := h.checkUniqueKeys(ctx, coll, cfg, doc); err != nil {
+		return nil, err
+	}
+
+	return doc, nil
 }
 
 // checkPatchCondition evaluates the optional "FROM c WHERE ..." predicate

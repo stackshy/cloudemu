@@ -9,8 +9,6 @@ import (
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
-// Rid sizes in bytes before encoding. Real Cosmos uses 4 bytes for a
-// database, 8 for a container and 16 for a document.
 // Path segments and system properties shared by the data-plane resources.
 const (
 	segDBs      = "dbs"
@@ -26,6 +24,10 @@ const (
 	sysCount = "_count"
 )
 
+// Rid sizes in bytes before encoding: databases and containers get 8,
+// documents 16. Each rid is an independent hash of the resource's key, not
+// the hierarchical form real Cosmos uses (where a container rid starts with
+// its database rid), which azcosmos does not depend on.
 const (
 	ridResourceBytes = 8
 	ridDocumentBytes = 16
