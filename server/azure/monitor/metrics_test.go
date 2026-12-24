@@ -195,14 +195,16 @@ func TestMetricDefinitions(t *testing.T) {
 func TestDiagnosticSettings(t *testing.T) {
 	ts, _ := newMonitorServer(t)
 
+	putVM(t, ts, "vm1")
+
 	url := vmURI + "/providers/microsoft.insights/diagnosticSettings/mysetting?api-version=2021-05-01-preview"
 
 	body := `{"properties":{
 		"workspaceId":"/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.OperationalInsights/workspaces/ws1",
-		"logs":[{"categoryGroup":"allLogs","enabled":true}]}}`
+		"metrics":[{"category":"AllMetrics","enabled":true}]}}`
 
-	if code, _ := doJSON(t, ts, http.MethodPut, url, body); code != http.StatusOK {
-		t.Fatalf("PUT diagnosticSettings status = %d, want 200", code)
+	if code, resp := doJSON(t, ts, http.MethodPut, url, body); code != http.StatusOK {
+		t.Fatalf("PUT diagnosticSettings status = %d, want 200: %v", code, resp)
 	}
 
 	code, got := doJSON(t, ts, http.MethodGet, url, "")

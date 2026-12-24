@@ -34,9 +34,12 @@ const (
 	mvVNetBody  = `{"location":"eastus","properties":{"addressSpace":{"addressPrefixes":["10.0.0.0/16"]}}}`
 	mvErrorCode = "code"
 	mvDiag      = "/providers/microsoft.insights/diagnosticSettings/ds1?api-version=2021-05-01-preview"
-	mvLockAPI   = "?api-version=2016-09-01"
-	mvEventSubs = "/providers/Microsoft.EventGrid/eventSubscriptions"
-	mvRoleAPI   = "?api-version=2022-04-01"
+	// partnerDiagBody is a diagnostic setting with a destination the server
+	// does not look up, so it needs no workspace or storage account.
+	partnerDiagBody = `{"properties":{"marketplacePartnerId":"/subscriptions/s/resourceGroups/r/providers/Microsoft.Datadog/monitors/m"}}`
+	mvLockAPI       = "?api-version=2016-09-01"
+	mvEventSubs     = "/providers/Microsoft.EventGrid/eventSubscriptions"
+	mvRoleAPI       = "?api-version=2022-04-01"
 )
 
 func rgPathIn(sub, rg string) string { return "/subscriptions/" + sub + "/resourceGroups/" + rg }
@@ -349,7 +352,7 @@ func TestMoveResourcesMovesDiagnosticSettings(t *testing.T) {
 
 	acct := acctPath("dgsrc", "diagacct")
 	c.mustPut(acct, mvAcctBody)
-	c.mustPut(acct+mvDiag, `{"properties":{"logs":[]}}`)
+	c.mustPut(acct+mvDiag, partnerDiagBody)
 
 	if code, out := c.do(http.MethodPost, rgPath("dgsrc")+"/moveResources", moveBody(rgPath("dgdst"), acct)); code != http.StatusAccepted {
 		t.Fatalf("move: %d %v", code, out)
@@ -438,7 +441,7 @@ func TestMoveResourcesReKeysByTheResourcesOwnSpelling(t *testing.T) {
 	lock := "/providers/Microsoft.Authorization/locks/keep" + mvLockAPI
 
 	c.mustPut(acct, `{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"},"properties":{"madeUpProp":"kept"}}`)
-	c.mustPut(acct+mvDiag, `{"properties":{"logs":[]}}`)
+	c.mustPut(acct+mvDiag, partnerDiagBody)
 	c.mustPut(acct+lock, `{"properties":{"level":"CanNotDelete"}}`)
 	c.mustPut(ra, `{"properties":{"roleDefinitionId":"/subscriptions/`+casSub+
 		`/providers/Microsoft.Authorization/roleDefinitions/acdd72a7-3385-48ef-bd42-f606fba81ae7",`+

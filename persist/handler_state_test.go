@@ -293,7 +293,10 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 			`{"location":"eastus","sku":{"name":"Dev(No SLA)_Standard_E2a_v4","tier":"Basic","capacity":1},"tags":{"a":"b"}}`},
 		{http.MethodPut, prov + "Microsoft.Kusto/clusters/kc1/databases/db1" + apiVer,
 			`{"location":"eastus","kind":"ReadWrite","properties":{"softDeletePeriod":"P7D"}}`},
-		{http.MethodPut, diag + apiVer, `{"properties":{"workspaceId":"w1","logs":[{"category":"StorageRead","enabled":true}]}}`},
+		{http.MethodPut, prov + "Microsoft.Storage/storageAccounts/sa1" + apiVer,
+			`{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`},
+		{http.MethodPut, diag + apiVer, `{"properties":{"marketplacePartnerId":"` + rg + `/providers/Microsoft.Datadog/monitors/dd1",` +
+			`"metrics":[{"category":"Transaction","enabled":true}]}}`},
 		{http.MethodPut, prov + "Microsoft.EventGrid/systemTopics/st1" + apiVer,
 			`{"location":"global","properties":{"source":"` + rg + `","topicType":"Microsoft.Resources.ResourceGroups"}}`},
 		{http.MethodPut, prov + "Microsoft.EventGrid/domains/dom1" + apiVer, `{"location":"eastus"}`},

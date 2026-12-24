@@ -1,28 +1,32 @@
-// Package monitor implements the Azure microsoft.insights ARM resources
-// (metricAlerts, actionGroups, activityLogAlerts) and the microsoft.insights
-// data-plane (metrics, metricDefinitions) plus diagnosticSettings against a
-// CloudEmu monitoring driver. Real armmonitor clients hit these handlers the
-// same way they hit management.azure.com.
+// Package monitor implements the Azure Monitor ARM resources (metricAlerts,
+// actionGroups, activityLogAlerts, autoscaleSettings, scheduledQueryRules,
+// dataCollectionRules, webtests and Microsoft.OperationsManagement/solutions),
+// the microsoft.insights data plane (metrics, metricDefinitions,
+// metricNamespaces) and diagnosticSettings against the persisted insights store
+// and a CloudEmu monitoring driver. Real armmonitor clients hit these handlers
+// the same way they hit management.azure.com.
 package monitor
 
 import (
 	"context"
 	"net/http"
-	"sort"
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 const (
 	providerName    = "microsoft.insights"
-	typeAlerts      = "metricAlerts"
-	typeActionGroup = "actionGroups"
-	typeActivityLog = "activityLogAlerts"
-	typeAutoscale   = "autoscaleSettings"
+	typeAlerts      = insightsprov.TypeMetricAlerts
+	typeActionGroup = insightsprov.TypeActionGroups
+	typeActivityLog = insightsprov.TypeActivityLogAlerts
 	defaultLocation = "global"
+
+	subCreateNotifications = "createNotifications"
+	subNotificationStatus  = "notificationStatus"
 )
 
 // actionGroupRegistrar is the optional driver capability that lets the handler
@@ -34,54 +38,94 @@ type actionGroupRegistrar interface {
 	UnregisterActionGroup(id string)
 }
 
-// Handler serves the microsoft.insights ARM resource types: metricAlerts,
-// actionGroups, activityLogAlerts and autoscaleSettings. Each is stored in full
-// so reads round-trip the caller's definition; metricAlerts additionally
-// register the named metric with the driver so the alarm evaluates, and
-// actionGroups register their receivers so a breach delivers to them.
+// Handler serves the Azure Monitor ARM resource types. Resources live in the
+// insights store, which validates them and fills in computed fields;
+// metricAlerts additionally register the named metric with the driver so the
+// alarm evaluates, and actionGroups register their receivers so a breach
+// delivers to them.
 type Handler struct {
-	mon   mondriver.Monitoring
-	store *resourceStore
+	mon    mondriver.Monitoring
+	store  *insightsprov.Mock
+	router http.Handler
 }
 
-// New returns a monitor handler.
-func New(m mondriver.Monitoring) *Handler {
-	return &Handler{mon: m, store: newResourceStore()}
+// New returns a monitor handler over store. A nil store gives the handler a
+// private one.
+func New(m mondriver.Monitoring, store *insightsprov.Mock) *Handler {
+	if store == nil {
+		store = insightsprov.New(nil)
+	}
+
+	return &Handler{mon: m, store: store}
 }
 
-// armType returns the ARM "type" string for a stored resource type.
-func armType(resourceType string) string {
-	return "Microsoft.Insights/" + resourceType
+// SetRouter installs the ARM router used to confirm that a resource a
+// solution links to exists.
+func (h *Handler) SetRouter(router http.Handler) {
+	h.router = router
 }
 
-// canonicalType maps an incoming (case-insensitive) resource type to the stored
+// servedType is one (provider, type) pair this handler serves.
+type servedType struct {
+	provider string // namespace used in ids
+	armNS    string // namespace used in the ARM type
+	typ      string
+}
+
+func servedTypes() []servedType {
+	insightsTypes := []string{
+		typeAlerts, typeActionGroup, typeActivityLog, insightsprov.TypeAutoscaleSettings,
+		insightsprov.TypeScheduledQueryRules, insightsprov.TypeDataCollectionRules, insightsprov.TypeWebTests,
+	}
+
+	out := make([]servedType, 0, len(insightsTypes)+1)
+	out = append(out, servedType{
+		provider: insightsprov.ProviderOperations, armNS: insightsprov.ProviderOperations, typ: insightsprov.TypeSolutions,
+	})
+
+	for _, t := range insightsTypes {
+		out = append(out, servedType{provider: providerName, armNS: insightsprov.ProviderInsights, typ: t})
+	}
+
+	return out
+}
+
+// lookupType maps a request's provider and type (case-insensitive) to the
+// served type.
+func lookupType(provider, resourceType string) (servedType, bool) {
+	for _, st := range servedTypes() {
+		if strings.EqualFold(st.armNS, provider) && strings.EqualFold(st.typ, resourceType) {
+			return st, true
+		}
+	}
+
+	return servedType{}, false
+}
+
+// canonicalType maps an incoming Microsoft.Insights resource type to the stored
 // kind, or "" when this handler does not serve it.
 func canonicalType(resourceType string) string {
-	switch strings.ToLower(resourceType) {
-	case strings.ToLower(typeAlerts):
-		return typeAlerts
-	case strings.ToLower(typeActionGroup):
-		return typeActionGroup
-	case strings.ToLower(typeActivityLog):
-		return typeActivityLog
-	case strings.ToLower(typeAutoscale):
-		return typeAutoscale
-	default:
+	st, ok := lookupType(insightsprov.ProviderInsights, resourceType)
+	if !ok {
 		return ""
 	}
+
+	return st.typ
 }
 
-// Matches returns true for ARM URLs targeting a microsoft.insights resource type
-// this handler serves. The provider name is matched case-insensitively because
-// real armmonitor clients emit "Microsoft.Insights" while other tooling emits
-// the lowercase form.
+// Matches returns true for ARM URLs targeting a resource type this handler
+// serves. The provider name is matched case-insensitively because real
+// armmonitor clients emit "Microsoft.Insights" while other tooling emits the
+// lowercase form.
 func (*Handler) Matches(r *http.Request) bool {
 	rp, ok := azurearm.ParsePath(r.URL.Path)
 	if !ok {
 		return false
 	}
 
-	return strings.EqualFold(rp.Provider, providerName) && canonicalType(rp.ResourceType) != ""
+	_, ok = lookupType(rp.Provider, rp.ResourceType)
+
+	return ok
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -91,14 +135,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	kind := canonicalType(rp.ResourceType)
-	if kind == "" {
-		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource type")
+	st, _ := lookupType(rp.Provider, rp.ResourceType)
+
+	if rp.ResourceName == "" {
+		h.list(w, &rp, st)
 		return
 	}
 
-	if rp.ResourceName == "" {
-		h.list(w, &rp, kind)
+	if st.typ == typeActionGroup && h.serveActionGroupChild(w, r, &rp) {
 		return
 	}
 
@@ -108,91 +152,128 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodPut:
-		h.createOrUpdate(w, r, &rp, kind)
+		h.createOrUpdate(w, r, &rp, st)
 	case http.MethodPatch:
-		h.patch(w, r, &rp, kind)
+		h.patch(w, r, &rp, st)
 	case http.MethodGet:
-		h.get(w, &rp, kind)
+		h.get(w, &rp, st)
 	case http.MethodDelete:
-		h.delete(w, &rp, kind)
+		h.delete(w, &rp, st)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
 }
 
-func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
+func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, st servedType) {
 	if rp.ResourceGroup == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
 		return
 	}
 
-	var req resourceRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	var body map[string]any
+	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	res := &armResource{Location: req.Location, Tags: req.Tags, Properties: req.Properties}
-	if kind == typeAlerts {
-		res.Properties = withMetricAlertDefaults(res.Properties)
-	}
+	res := resourceFromBody(rp, st, body)
 
-	if err := h.applySideEffects(r, rp, kind, res.Properties); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	existed := h.store.set(rp.Subscription, rp.ResourceGroup, kind, rp.ResourceName, res)
-
-	// Metric Alerts - Create Or Update documents a single response: 200 OK,
-	// for both a first create and a subsequent update (unlike actionGroups and
-	// activityLogAlerts, which the REST reference documents as 201 Created on
-	// first create / 200 OK on update).
-	status := http.StatusOK
-	if kind != typeAlerts && !existed {
-		status = http.StatusCreated
-	}
-
-	azurearm.WriteJSON(w, status, toResourceJSON(rp, kind, res))
-}
-
-func (h *Handler) get(w http.ResponseWriter, rp *azurearm.ResourcePath, kind string) {
-	res, ok := h.store.get(rp.Subscription, rp.ResourceGroup, kind, rp.ResourceName)
+	created, ok := h.save(w, r, rp, res)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", kind+" "+rp.ResourceName+" not found")
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toResourceJSON(rp, kind, res))
+	azurearm.WriteJSON(w, createStatus(st.typ, created), toResourceJSON(st, res))
 }
 
-func (h *Handler) list(w http.ResponseWriter, rp *azurearm.ResourcePath, kind string) {
-	all := h.store.all(rp.Subscription, rp.ResourceGroup, kind)
-
-	names := make([]string, 0, len(all))
-	for name := range all {
-		names = append(names, name)
+// createStatus is the documented Create Or Update status: metricAlerts and
+// webtests answer 200 for a create and an update; the others 201 on create.
+func createStatus(typ string, created bool) int {
+	if !created || typ == typeAlerts || typ == insightsprov.TypeWebTests {
+		return http.StatusOK
 	}
 
-	sort.Strings(names)
+	return http.StatusCreated
+}
 
-	out := resourceListResponse{Value: make([]resourceResponse, 0, len(names))}
+// save checks references, stores res and runs the driver-side wiring. On a
+// wiring failure the previous version is put back.
+func (h *Handler) save(
+	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, res *insightsprov.Resource,
+) (created, ok bool) {
+	if err := h.checkReferences(r, res); err != nil {
+		writeErr(w, err)
+		return false, false
+	}
 
-	for _, name := range names {
-		scoped := *rp
-		scoped.ResourceName = name
-		out.Value = append(out.Value, toResourceJSON(&scoped, kind, all[name]))
+	prev, hadPrev := h.store.Get(res.Subscription, res.ResourceGroup, res.Type, res.Name)
+
+	_, created, err := h.store.Put(res, r.URL.Query().Get("api-version"))
+	if err != nil {
+		writeErr(w, err)
+		return false, false
+	}
+
+	if err := h.applySideEffects(r, rp, res.Type, res.Properties); err != nil {
+		if hadPrev {
+			h.store.Import([]*insightsprov.Resource{prev}, nil)
+		} else {
+			h.store.Delete(res.Subscription, res.ResourceGroup, res.Type, res.Name)
+		}
+
+		writeErr(w, err)
+
+		return false, false
+	}
+
+	return created, true
+}
+
+// checkReferences validates the resources a definition links to: a metric
+// alert's action groups, and a solution's workspace.
+func (h *Handler) checkReferences(r *http.Request, res *insightsprov.Resource) error {
+	switch res.Type {
+	case typeAlerts:
+		return h.validateActionGroupRefs(actionGroupIDs(res.Properties))
+	case insightsprov.TypeSolutions:
+		ws, _ := res.Properties["workspaceResourceId"].(string)
+		if ws != "" && resourceMissing(r, h.router, ws) {
+			return cerrors.Newf(cerrors.InvalidArgument, "The workspace '%s' was not found.", ws)
+		}
+	}
+
+	return nil
+}
+
+func (h *Handler) get(w http.ResponseWriter, rp *azurearm.ResourcePath, st servedType) {
+	res, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, st.typ, rp.ResourceName)
+	if !ok {
+		writeNotFound(w, rp, st)
+		return
+	}
+
+	azurearm.WriteJSON(w, http.StatusOK, toResourceJSON(st, res))
+}
+
+func writeNotFound(w http.ResponseWriter, rp *azurearm.ResourcePath, st servedType) {
+	azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound",
+		"The Resource '"+st.armNS+"/"+st.typ+"/"+rp.ResourceName+"' under resource group '"+rp.ResourceGroup+"' was not found.")
+}
+
+func (h *Handler) list(w http.ResponseWriter, rp *azurearm.ResourcePath, st servedType) {
+	all := h.store.List(rp.Subscription, rp.ResourceGroup, st.typ)
+
+	out := resourceListResponse{Value: make([]resourceResponse, 0, len(all))}
+	for _, res := range all {
+		out.Value = append(out.Value, toResourceJSON(st, res))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
-func (h *Handler) delete(w http.ResponseWriter, rp *azurearm.ResourcePath, kind string) {
+func (h *Handler) delete(w http.ResponseWriter, rp *azurearm.ResourcePath, st servedType) {
 	// Deleting an action group still referenced by a metricAlert or
-	// activityLogAlert is rejected, matching real Azure Monitor: a breach could
-	// no longer resolve the action group, and matching the azurelb backend-pool
-	// in-use guard convention (409/FailedPrecondition, not a silently dangling
-	// reference).
-	if kind == typeActionGroup {
+	// activityLogAlert is rejected: a breach could no longer resolve it.
+	if st.typ == typeActionGroup {
 		if ref := h.actionGroupInUse(actionGroupID(rp)); ref != "" {
 			azurearm.WriteCErr(w, cerrors.Newf(cerrors.FailedPrecondition,
 				"action group %q is in use by %s and cannot be deleted", rp.ResourceName, ref))
@@ -201,18 +282,18 @@ func (h *Handler) delete(w http.ResponseWriter, rp *azurearm.ResourcePath, kind 
 		}
 	}
 
-	// Azure DELETE is idempotent: a missing metricAlert/actionGroup/activityLogAlert
-	// returns 204 No Content ("resource does not exist"), not a 404 error body.
-	if !h.store.delete(rp.Subscription, rp.ResourceGroup, kind, rp.ResourceName) {
+	// Azure DELETE is idempotent: a missing resource returns 204 No Content.
+	if !h.store.Delete(rp.Subscription, rp.ResourceGroup, st.typ, rp.ResourceName) {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
 
-	if kind == typeAlerts {
-		_ = h.mon.DeleteAlarm(context.Background(), rp.ResourceName)
-	}
-
-	if kind == typeActionGroup {
+	switch st.typ {
+	case typeAlerts:
+		if !h.alertNameInUse(rp.ResourceName) {
+			_ = h.mon.DeleteAlarm(context.Background(), rp.ResourceName)
+		}
+	case typeActionGroup:
 		h.unregisterActionGroup(rp)
 	}
 
@@ -220,55 +301,41 @@ func (h *Handler) delete(w http.ResponseWriter, rp *azurearm.ResourcePath, kind 
 }
 
 // patch applies an ARM Update (HTTP PATCH) over a stored resource under nil-mask
-// semantics: omitted top-level fields (location, tags, properties) are
-// preserved, supplied ones are merged over the stored value. metricAlerts and
-// actionGroups re-run their side-effect wiring against the merged properties so
-// an updated threshold or receiver set takes effect. Update on a missing
-// resource is a 404, matching the real ARM Update contract.
-func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, kind string) {
+// semantics: omitted top-level fields are preserved, supplied ones are merged
+// over the stored value, then the result is validated and stored like a PUT.
+// Update on a missing resource is a 404.
+func (h *Handler) patch(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, st servedType) {
 	if rp.ResourceGroup == "" {
 		azurearm.WriteError(w, http.StatusBadRequest, "InvalidPath", "missing resourceGroups segment")
 		return
 	}
 
-	existing, ok := h.store.get(rp.Subscription, rp.ResourceGroup, kind, rp.ResourceName)
+	existing, ok := h.store.Get(rp.Subscription, rp.ResourceGroup, st.typ, rp.ResourceName)
 	if !ok {
-		azurearm.WriteError(w, http.StatusNotFound, "ResourceNotFound", kind+" "+rp.ResourceName+" not found")
+		writeNotFound(w, rp, st)
 		return
 	}
 
-	var req resourceRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	var body map[string]any
+	if !azurearm.DecodeJSON(w, r, &body) {
 		return
 	}
 
-	merged := mergeResource(existing, &req)
-	if kind == typeAlerts {
-		merged.Properties = withMetricAlertDefaults(merged.Properties)
-	}
+	merged := mergeResource(existing, resourceFromBody(rp, st, body), body)
 
-	if err := h.applySideEffects(r, rp, kind, merged.Properties); err != nil {
-		azurearm.WriteCErr(w, err)
+	if _, ok := h.save(w, r, rp, merged); !ok {
 		return
 	}
 
-	h.store.set(rp.Subscription, rp.ResourceGroup, kind, rp.ResourceName, merged)
-
-	azurearm.WriteJSON(w, http.StatusOK, toResourceJSON(rp, kind, merged))
+	azurearm.WriteJSON(w, http.StatusOK, toResourceJSON(st, merged))
 }
 
 // applySideEffects runs the driver-side wiring a resource's stored properties
-// imply: metricAlerts validate their action-group references then
-// register/refresh the evaluated alarm, actionGroups register/refresh their
-// receivers. Other kinds (activityLogAlerts, autoscaleSettings) are pure
-// round-trip resources with no side effect.
+// imply: metricAlerts register/refresh the evaluated alarm, actionGroups
+// register/refresh their receivers.
 func (h *Handler) applySideEffects(r *http.Request, rp *azurearm.ResourcePath, kind string, props map[string]any) error {
 	switch kind {
 	case typeAlerts:
-		if err := h.validateActionGroupRefs(actionGroupIDs(props)); err != nil {
-			return err
-		}
-
 		return h.registerAlarm(r, rp.ResourceName, props)
 	case typeActionGroup:
 		h.registerActionGroup(rp, props)
@@ -298,21 +365,20 @@ func (h *Handler) unregisterActionGroup(rp *azurearm.ResourcePath) {
 	reg.UnregisterActionGroup(actionGroupID(rp))
 }
 
-// PurgeResourceGroup deletes every metric alert, action group, activity-log
-// alert and autoscale setting in subscription/resourceGroup, so a
-// resource-group delete cascades into them. The action-group in-use guard does
-// not apply: the alerts that reference a group go with it. The store lives in
-// this handler and persists through ExportState.
+// PurgeResourceGroup deletes every resource and diagnostic setting in
+// subscription/resourceGroup, so a resource-group delete cascades into them.
+// The action-group in-use guard does not apply: the alerts that reference a
+// group go with it.
 func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGroup string) error {
-	for _, k := range h.store.purgeGroup(subscription, resourceGroup) {
-		rp := &azurearm.ResourcePath{Subscription: k.subscription, ResourceGroup: k.resourceGroup, ResourceName: k.name}
+	for _, res := range h.store.PurgeResourceGroup(subscription, resourceGroup) {
+		rp := &azurearm.ResourcePath{Subscription: res.Subscription, ResourceGroup: res.ResourceGroup, ResourceName: res.Name}
 
-		switch k.kind {
+		switch res.Type {
 		case typeAlerts:
 			// The alarm engine keys on the bare name, so keep it while another
 			// group still holds a same-named alert.
-			if !h.alertNameInUse(k.name) {
-				_ = h.mon.DeleteAlarm(context.Background(), k.name)
+			if !h.alertNameInUse(res.Name) {
+				_ = h.mon.DeleteAlarm(context.Background(), res.Name)
 			}
 		case typeActionGroup:
 			h.unregisterActionGroup(rp)
@@ -323,8 +389,8 @@ func (h *Handler) PurgeResourceGroup(_ context.Context, subscription, resourceGr
 }
 
 func (h *Handler) alertNameInUse(name string) bool {
-	for k := range h.store.allOfKind(typeAlerts) {
-		if k.name == name {
+	for _, res := range h.store.ListType(typeAlerts) {
+		if res.Name == name {
 			return true
 		}
 	}
@@ -336,4 +402,14 @@ func (h *Handler) alertNameInUse(name string) bool {
 // group by (properties.actions[].actionGroupId).
 func actionGroupID(rp *azurearm.ResourcePath) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeActionGroup, rp.ResourceName)
+}
+
+// writeErr writes a store error, using the ARM code it carries when it has one.
+func writeErr(w http.ResponseWriter, err error) {
+	if code := insightsprov.ARMCode(err); code != "" {
+		azurearm.WriteError(w, http.StatusBadRequest, code, cerrors.Message(err))
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }

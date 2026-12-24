@@ -38,8 +38,8 @@ func (h *Handler) validateActionGroupRefs(ids []string) error {
 // actionGroupExists reports whether agID resolves to a stored actionGroups
 // resource, comparing canonical ARM ids case-insensitively.
 func (h *Handler) actionGroupExists(agID string) bool {
-	for key := range h.store.allOfKind(typeActionGroup) {
-		candidate := azurearm.BuildResourceID(key.subscription, key.resourceGroup, providerName, typeActionGroup, key.name)
+	for _, res := range h.store.ListType(typeActionGroup) {
+		candidate := azurearm.BuildResourceID(res.Subscription, res.ResourceGroup, providerName, typeActionGroup, res.Name)
 		if strings.EqualFold(candidate, agID) {
 			return true
 		}
@@ -86,15 +86,15 @@ func activityLogActionGroupIDs(props map[string]any) []string {
 // references it, matching the azurelb poolReferencedBy convention: an empty
 // string means "safe to delete".
 func (h *Handler) actionGroupInUse(agID string) string {
-	for key, res := range h.store.allOfKind(typeAlerts) {
+	for _, res := range h.store.ListType(typeAlerts) {
 		if idsContain(actionGroupIDs(res.Properties), agID) {
-			return fmt.Sprintf("metric alert %q", key.name)
+			return fmt.Sprintf("metric alert %q", res.Name)
 		}
 	}
 
-	for key, res := range h.store.allOfKind(typeActivityLog) {
+	for _, res := range h.store.ListType(typeActivityLog) {
 		if idsContain(activityLogActionGroupIDs(res.Properties), agID) {
-			return fmt.Sprintf("activity log alert %q", key.name)
+			return fmt.Sprintf("activity log alert %q", res.Name)
 		}
 	}
 

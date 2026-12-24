@@ -1,24 +1,14 @@
 package monitor
 
-import "github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+import (
+	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+)
 
-// resourceRequest is the inbound CreateOrUpdate body shared by every
-// microsoft.insights ARM resource type. The whole properties object is captured
-// as-is so it round-trips untouched.
-type resourceRequest struct {
-	Location   string            `json:"location"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	Properties map[string]any    `json:"properties"`
-}
-
-// resourceResponse is the ARM resource envelope.
-type resourceResponse struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Type       string            `json:"type"`
-	Location   string            `json:"location"`
-	Tags       map[string]string `json:"tags,omitempty"`
-	Properties map[string]any    `json:"properties"`
+// extraFields are the top-level fields besides location, tags and properties
+// that a served type carries and that must round-trip.
+func extraFields() []string {
+	return []string{"kind", "plan", "identity", "etag"}
 }
 
 // resourceListResponse is the ARM list envelope. Value is always a non-nil slice
@@ -27,8 +17,61 @@ type resourceListResponse struct {
 	Value []resourceResponse `json:"value"`
 }
 
-// toResourceJSON renders a stored resource under the request's path scope.
-func toResourceJSON(rp *azurearm.ResourcePath, kind string, res *armResource) resourceResponse {
+// resourceResponse is the ARM resource envelope.
+type resourceResponse map[string]any
+
+// resourceFromBody builds the stored resource a request body describes.
+func resourceFromBody(rp *azurearm.ResourcePath, st servedType, body map[string]any) *insightsprov.Resource {
+	res := &insightsprov.Resource{
+		Subscription:  rp.Subscription,
+		ResourceGroup: rp.ResourceGroup,
+		Type:          st.typ,
+		Name:          rp.ResourceName,
+		Tags:          stringMap(body["tags"]),
+	}
+
+	res.Location, _ = body["location"].(string)
+	res.Properties, _ = body["properties"].(map[string]any)
+
+	for _, f := range extraFields() {
+		if v, ok := body[f]; ok && v != nil {
+			if res.Extra == nil {
+				res.Extra = map[string]any{}
+			}
+
+			res.Extra[f] = v
+		}
+	}
+
+	return res
+}
+
+func stringMap(v any) map[string]string {
+	m, ok := v.(map[string]any)
+	if !ok {
+		return nil
+	}
+
+	out := make(map[string]string, len(m))
+
+	for k, val := range m {
+		s, _ := val.(string)
+		out[k] = s
+	}
+
+	return out
+}
+
+// JSON field names shared by the resource envelopes.
+const (
+	fieldID         = "id"
+	fieldName       = "name"
+	fieldType       = "type"
+	fieldProperties = "properties"
+)
+
+// toResourceJSON renders a stored resource.
+func toResourceJSON(st servedType, res *insightsprov.Resource) resourceResponse {
 	location := res.Location
 	if location == "" {
 		location = defaultLocation
@@ -39,65 +82,49 @@ func toResourceJSON(rp *azurearm.ResourcePath, kind string, res *armResource) re
 		props = map[string]any{}
 	}
 
-	return resourceResponse{
-		ID:         azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, kind, rp.ResourceName),
-		Name:       rp.ResourceName,
-		Type:       armType(kind),
-		Location:   location,
-		Tags:       res.Tags,
-		Properties: props,
+	out := resourceResponse{
+		fieldID:         azurearm.BuildResourceID(res.Subscription, res.ResourceGroup, st.provider, st.typ, res.Name),
+		fieldName:       res.Name,
+		fieldType:       st.armNS + "/" + st.typ,
+		"location":      location,
+		fieldProperties: props,
 	}
+
+	if res.Tags != nil {
+		out["tags"] = res.Tags
+	}
+
+	for k, v := range res.Extra {
+		out[k] = v
+	}
+
+	return out
 }
 
-// withMetricAlertDefaults injects the server-applied defaults a real metric
-// alert carries into its properties when the caller omitted them, so a
-// state-refresh read sees the same settled resource Azure returns:
-//   - provisioningState=Succeeded (a metricAlert create is synchronous), so a
-//     refresh sees a terminal state.
-//   - autoMitigate=true: the documented default for a metricAlert whose request
-//     omits it (Metric Alerts - Create Or Update returns "autoMitigate": true).
-//     A raw armmonitor client that never set AutoMitigate reads it back as true
-//     against real Azure, so the emulator must apply the same default rather than
-//     leaving the field absent (nil).
-func withMetricAlertDefaults(props map[string]any) map[string]any {
-	if props == nil {
-		props = map[string]any{}
-	}
-
-	if _, ok := props["provisioningState"]; !ok {
-		props["provisioningState"] = "Succeeded"
-	}
-
-	if _, ok := props["autoMitigate"]; !ok {
-		props["autoMitigate"] = true
-	}
-
-	return props
-}
-
-// mergeResource applies a PATCH body over a stored resource. location and
-// properties follow nil-mask semantics: a field the caller omits is preserved
-// from the stored resource, a supplied one applies (properties merged
-// key-by-key over the stored value). tags do not merge: real ARM resource-level
-// PATCH (metricAlerts/actionGroups/activityLogAlerts/autoscaleSettings Update,
-// same as the compute/network/loadbalancer Update and UpdateTags operations
-// already fixed elsewhere in this codebase) SETS the tag collection wholesale
-// when the request carries a tags key: a populated map replaces the stored
-// set, an explicit tags:{} wipes it, and an absent tags key leaves the stored
-// set untouched. The merge is a fresh resource, so the stored one is not
-// mutated until the caller commits it.
-func mergeResource(existing *armResource, patch *resourceRequest) *armResource {
-	merged := &armResource{
-		Location:   existing.Location,
-		Tags:       existing.Tags,
-		Properties: mergeAnyMap(existing.Properties, patch.Properties),
+// mergeResource applies a PATCH body over a stored resource. location,
+// properties and the extra top-level fields follow nil-mask semantics: a field
+// the caller omits is preserved, a supplied one applies (properties merged
+// key-by-key). tags do not merge: a resource-level PATCH sets the tag
+// collection wholesale when the request carries a tags key (a populated map
+// replaces, tags:{} wipes, an absent key leaves the stored set). The merge is
+// a fresh resource, so the stored one is not mutated.
+func mergeResource(existing, patch *insightsprov.Resource, body map[string]any) *insightsprov.Resource {
+	merged := &insightsprov.Resource{
+		Subscription:  existing.Subscription,
+		ResourceGroup: existing.ResourceGroup,
+		Type:          existing.Type,
+		Name:          existing.Name,
+		Location:      existing.Location,
+		Tags:          existing.Tags,
+		Properties:    mergeAnyMap(existing.Properties, patch.Properties),
+		Extra:         mergeAnyMap(existing.Extra, patch.Extra),
 	}
 
 	if patch.Location != "" {
 		merged.Location = patch.Location
 	}
 
-	if patch.Tags != nil {
+	if v, ok := body["tags"]; ok && v != nil {
 		merged.Tags = replacementTags(patch.Tags)
 	}
 
@@ -105,19 +132,13 @@ func mergeResource(existing *armResource, patch *resourceRequest) *armResource {
 }
 
 // replacementTags normalizes a PATCH body's tags for wholesale replacement: a
-// populated map is cloned (so the store never aliases the request body), an
-// empty map ({}) wipes the stored set to nil.
+// populated map is kept, an empty map ({}) wipes the stored set to nil.
 func replacementTags(in map[string]string) map[string]string {
 	if len(in) == 0 {
 		return nil
 	}
 
-	out := make(map[string]string, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-
-	return out
+	return in
 }
 
 // mergeAnyMap overlays overlay onto a copy of base, preserving base keys the
