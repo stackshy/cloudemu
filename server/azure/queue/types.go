@@ -1,6 +1,9 @@
 package queue
 
-import "encoding/xml"
+import (
+	"encoding/xml"
+	"sort"
+)
 
 // Azure Queue Storage XML wire shapes. Child element names match the
 // azqueue SDK's generated models exactly; the SDK unmarshals into structs and
@@ -48,12 +51,13 @@ type peekMessageXML struct {
 
 // listQueuesResult is the EnumerationResults body for GET /?comp=list.
 type listQueuesResult struct {
-	XMLName    xml.Name   `xml:"EnumerationResults"`
-	Prefix     string     `xml:"Prefix,omitempty"`
-	Marker     string     `xml:"Marker,omitempty"`
-	MaxResults int        `xml:"MaxResults,omitempty"`
-	Queues     queuesList `xml:"Queues"`
-	NextMarker string     `xml:"NextMarker"`
+	XMLName         xml.Name   `xml:"EnumerationResults"`
+	ServiceEndpoint string     `xml:"ServiceEndpoint,attr,omitempty"`
+	Prefix          string     `xml:"Prefix,omitempty"`
+	Marker          string     `xml:"Marker,omitempty"`
+	MaxResults      int        `xml:"MaxResults,omitempty"`
+	Queues          queuesList `xml:"Queues"`
+	NextMarker      string     `xml:"NextMarker"`
 }
 
 type queuesList struct {
@@ -61,7 +65,35 @@ type queuesList struct {
 }
 
 type queueXML struct {
-	Name string `xml:"Name"`
+	Name     string       `xml:"Name"`
+	Metadata *metadataXML `xml:"Metadata,omitempty"`
+}
+
+// metadataXML encodes a metadata map as one child element per item.
+type metadataXML struct {
+	Items map[string]string
+}
+
+// MarshalXML emits each metadata item as a child element, in name order.
+func (m metadataXML) MarshalXML(e *xml.Encoder, start xml.StartElement) error {
+	if err := e.EncodeToken(start); err != nil {
+		return err
+	}
+
+	keys := make([]string, 0, len(m.Items))
+	for k := range m.Items {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	for _, k := range keys {
+		if err := e.EncodeElement(m.Items[k], xml.StartElement{Name: xml.Name{Local: k}}); err != nil {
+			return err
+		}
+	}
+
+	return e.EncodeToken(xml.EndElement{Name: start.Name})
 }
 
 // errorXML is the Azure Storage error envelope.

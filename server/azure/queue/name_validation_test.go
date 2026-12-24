@@ -3,6 +3,7 @@ package queue_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -20,10 +21,18 @@ func TestSDKCreateQueueInvalidName(t *testing.T) {
 	svc, _ := newFullServerClient(t)
 	ctx := context.Background()
 
-	for _, name := range []string{"Bad_Q", "ab", "-lead", "dou--ble", "trail-"} {
+	for _, name := range []string{"Bad_Q", "-lead", "dou--ble", "trail-"} {
 		_, err := svc.CreateQueue(ctx, name, nil)
 		if !hasErrorCode(err, "InvalidResourceName") {
 			t.Errorf("create queue %q: want InvalidResourceName, got %v", name, err)
+		}
+	}
+
+	// A length violation is OutOfRangeInput, not InvalidResourceName.
+	for _, name := range []string{"ab", strings.Repeat("q", 64)} {
+		_, err := svc.CreateQueue(ctx, name, nil)
+		if !hasErrorCode(err, "OutOfRangeInput") {
+			t.Errorf("create queue %q: want OutOfRangeInput, got %v", name, err)
 		}
 	}
 

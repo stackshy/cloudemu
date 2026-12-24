@@ -532,7 +532,7 @@ func buildSendMessage(input *driver.SendMessageInput, sessionID string, now time
 	}
 
 	return &sbMessage{
-		ID:              idgen.GenerateID("sb-msg-"),
+		ID:              idgen.SyntheticGUID(idgen.GenerateID("sb-msg-")),
 		Body:            input.Body,
 		GroupID:         input.GroupID,
 		DeduplicationID: input.DeduplicationID,
@@ -541,7 +541,7 @@ func buildSendMessage(input *driver.SendMessageInput, sessionID string, now time
 		SessionID:       sessionID,
 		// A pop receipt minted at enqueue lets the message be deleted/updated with
 		// the Put Message-returned receipt before its first dequeue.
-		ReceiptHandle: idgen.GenerateID("sb-lock-"),
+		ReceiptHandle: idgen.SyntheticGUID(idgen.GenerateID("sb-lock-")),
 		VisibleAt:     visibleAt,
 		SentAt:        now,
 		ExpiresAt:     computeExpiry(visibleAt, input.MessageTTLSeconds),
@@ -795,7 +795,7 @@ func (m *Mock) deadLetterExhausted(qd *queueData, msg *sbMessage) (exceeded, mov
 
 func buildReceivedMessage(msg *sbMessage, visibilityTimeout int, now time.Time) driver.Message {
 	// Generate a new receipt handle (lock token) for this receive.
-	receiptHandle := idgen.GenerateID("sb-lock-")
+	receiptHandle := idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
 	msg.ReceiptHandle = receiptHandle
 	msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
 
