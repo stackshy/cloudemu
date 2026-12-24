@@ -611,7 +611,7 @@
       },
       {
         "name": "InvokeAuthorizer",
-        "doc": "InvokeAuthorizer is the optional data-plane hook that reports the",
+        "doc": "InvokeAuthorizer is the optional method authorization lookup capability.",
         "operations": [
           {
             "name": "InvokeAuthorization"

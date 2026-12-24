@@ -133,7 +133,7 @@ GatewayResponses is the optional gateway response capability.
 
 ### InvokeAuthorizer
 
-InvokeAuthorizer is the optional data-plane hook that reports the
+InvokeAuthorizer is the optional method authorization lookup capability.
 
 | Operation | Description |
 | --- | --- |

@@ -2,7 +2,9 @@ package aws
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +13,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	v4 "github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 	awssts "github.com/aws/aws-sdk-go-v2/service/sts"
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
@@ -139,6 +142,38 @@ func TestIAMMethodNeedsASignature(t *testing.T) {
 
 		if status, body := doSigned(t, ts, creds, rq); status != http.StatusOK {
 			t.Errorf("%s signed: %d %s", form, status, body)
+		}
+	}
+}
+
+func TestIAMMethodAcceptsAPresignedURL(t *testing.T) {
+	ts, cloud := enforcedServer(t)
+	apiID := iamAuthAPI(t, cloud)
+	url := ts.URL + invokeForms(apiID, "iam")["path"].path + "?X-Amz-Expires=300"
+	noBody := sha256.Sum256(nil)
+
+	for action, want := range map[string]int{"execute-api:Invoke": http.StatusOK, "s3:*": http.StatusForbidden} {
+		creds := userWithPolicy(t, cloud, strings.ReplaceAll(strings.Trim(action, ":*"), ":", "-"), allow(action))
+
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		signed, _, err := v4.NewSigner().PresignHTTP(req.Context(), creds, req, hex.EncodeToString(noBody[:]),
+			"execute-api", "us-east-1", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		path := strings.TrimPrefix(signed, ts.URL)
+		if status, body := doRaw(t, ts, rawReq{method: http.MethodGet, path: path}); status != want {
+			t.Errorf("%s: %d %s, want %d", action, status, body, want)
+		}
+
+		tampered := path[:len(path)-1] + "x"
+		if status, body := doRaw(t, ts, rawReq{method: http.MethodGet, path: tampered}); status != http.StatusForbidden {
+			t.Errorf("%s with a changed signature: %d %s", action, status, body)
 		}
 	}
 }
