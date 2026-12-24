@@ -2,26 +2,24 @@ package grafana
 
 import (
 	"context"
+	"slices"
 
 	"github.com/stackshy/cloudemu/v2/services/grafana/driver"
 )
 
-// CreateWorkspace provisions a new workspace directly in the ACTIVE state with
+// CreateWorkspace provisions a new workspace with
 // stable computed fields (id, arn, endpoint, grafanaVersion, created). The
 // nested vpcConfiguration and networkAccessControl blocks are carried verbatim
 // so a DescribeWorkspace reflects exactly what the caller sent.
 func (m *Mock) CreateWorkspace(_ context.Context, in *driver.CreateWorkspaceInput) (*driver.Workspace, error) {
-	if in.AccountAccessType == "" {
-		return nil, validation("accountAccessType is required")
+	if err := validateCreate(in); err != nil {
+		return nil, err
 	}
 
-	if len(in.AuthenticationProviders) == 0 {
-		return nil, validation("authenticationProviders is required")
-	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
 
-	if in.PermissionType == "" {
-		return nil, validation("permissionType is required")
-	}
+	m.purgeDeleted()
 
 	id := newID()
 	now := m.now()
@@ -53,45 +51,83 @@ func (m *Mock) CreateWorkspace(_ context.Context, in *driver.CreateWorkspaceInpu
 	}
 
 	m.workspaces.Set(id, ws)
+	m.beginStatus(id, driver.StatusCreating)
 
-	out := copyWorkspace(&ws)
+	return m.describe(id)
+}
 
-	return &out, nil
+func validateCreate(in *driver.CreateWorkspaceInput) error {
+	if err := validateAccessTypes(&in.AccountAccessType, &in.PermissionType); err != nil {
+		return err
+	}
+
+	if err := validateAuthProviders(in.AuthenticationProviders); err != nil {
+		return err
+	}
+
+	// The input cannot tell an empty name from an absent one, which is allowed.
+	var name *string
+	if in.Name != "" {
+		name = &in.Name
+	}
+
+	if err := validateNaming(name, &in.Description); err != nil {
+		return err
+	}
+
+	if err := validateTags(in.Tags); err != nil {
+		return err
+	}
+
+	if in.GrafanaVersion != "" && !slices.Contains(supportedVersions(), in.GrafanaVersion) {
+		return validation("grafanaVersion", "Grafana version %q is not supported", in.GrafanaVersion)
+	}
+
+	if in.Configuration == "" {
+		return nil
+	}
+
+	return validateConfiguration(in.Configuration)
+}
+
+// validateAccessTypes checks the two enums that create and update share. A nil
+// value was omitted from an update.
+func validateAccessTypes(accountAccess, permission *string) error {
+	if err := validateOptionalEnum("accountAccessType", accountAccess,
+		driver.AccessCurrentAccount, driver.AccessOrganization); err != nil {
+		return err
+	}
+
+	return validateOptionalEnum("permissionType", permission,
+		driver.PermissionCustomerManaged, driver.PermissionServiceManaged)
 }
 
 // DescribeWorkspace returns a copy of the workspace. The stored computed fields
 // are returned unchanged so repeated reads never drift.
 func (m *Mock) DescribeWorkspace(_ context.Context, id string) (*driver.Workspace, error) {
-	w, ok := m.workspaces.Get(id)
-	if !ok {
-		return nil, notFound(id)
-	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 
-	out := copyWorkspace(&w)
-
-	return &out, nil
+	return m.describe(id)
 }
 
 // UpdateWorkspace merges the fields the request supplied, leaving omitted
 // optional parameters unchanged. The computed id, arn, endpoint,
 // grafanaVersion, status and created are preserved; modified is bumped.
 func (m *Mock) UpdateWorkspace(_ context.Context, in *driver.UpdateWorkspaceInput) (*driver.Workspace, error) {
-	var updated driver.Workspace
-
-	ok := m.workspaces.Update(in.ID, func(w driver.Workspace) driver.Workspace {
-		applyWorkspaceUpdate(&w, in)
-		w.Modified = m.now()
-		updated = w
-
-		return w
-	})
-	if !ok {
-		return nil, notFound(in.ID)
+	if err := validateAccessTypes(in.AccountAccessType, in.PermissionType); err != nil {
+		return nil, err
 	}
 
-	out := copyWorkspace(&updated)
+	if err := validateNaming(in.Name, in.Description); err != nil {
+		return nil, err
+	}
 
-	return &out, nil
+	return m.changeWorkspace(in.ID, driver.StatusUpdating, func(w *driver.Workspace) error {
+		applyWorkspaceUpdate(w, in)
+
+		return nil
+	})
 }
 
 // applyWorkspaceUpdate applies the present fields of an UpdateWorkspaceInput onto
@@ -124,20 +160,25 @@ func applyWorkspaceUpdate(w *driver.Workspace, in *driver.UpdateWorkspaceInput) 
 	}
 }
 
-// DeleteWorkspace removes a workspace and returns its final description with a
-// DELETING status, matching the async DeleteWorkspace response. A subsequent
-// DescribeWorkspace yields ResourceNotFoundException so an IaC delete waiter
-// completes.
+// DeleteWorkspace removes a workspace, with everything in it, and returns its
+// final description with a DELETING status. With config.Options.AsyncSettle the
+// workspace stays visible as DELETING until it settles; otherwise the next
+// DescribeWorkspace already yields ResourceNotFoundException.
 func (m *Mock) DeleteWorkspace(_ context.Context, id string) (*driver.Workspace, error) {
-	w, ok := m.workspaces.Get(id)
-	if !ok {
-		return nil, notFound(id)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	w, err := m.requireActive(id)
+	if err != nil {
+		return nil, err
 	}
 
-	m.workspaces.Delete(id)
-
-	out := copyWorkspace(&w)
+	out := copyWorkspace(w)
 	out.Status = driver.StatusDeleting
+
+	m.beginStatus(id, driver.StatusDeleting)
+	m.deleting[id] = true
+	m.purgeDeleted()
 
 	return &out, nil
 }
@@ -145,7 +186,16 @@ func (m *Mock) DeleteWorkspace(_ context.Context, id string) (*driver.Workspace,
 // ListWorkspaces returns a deterministic page of workspace summaries ordered by
 // id.
 func (m *Mock) ListWorkspaces(_ context.Context, page driver.Page) (workspaces []driver.Workspace, nextToken string, err error) {
-	stored := m.workspaces.SortedValues()
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
+	stored := make([]driver.Workspace, 0, m.workspaces.Len())
+
+	for _, id := range slices.Sorted(slices.Values(m.workspaces.Keys())) {
+		if w, ok := m.lookup(id); ok {
+			stored = append(stored, w)
+		}
+	}
 
 	start, end, next := paginate(len(stored), page)
 

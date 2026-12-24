@@ -41,7 +41,7 @@ Services cloudemu emulates for AWS, by native name. Back to the [cross-provider 
 | [FIS](./fis.md) | `fis` | 12 |
 | [GlobalAccelerator](./globalaccelerator.md) | `globalaccelerator` | 20 |
 | [Glue](./glue.md) | `glue` | 299 |
-| [Grafana](./grafana.md) | `grafana` | 12 |
+| [Grafana](./grafana.md) | `grafana` | 25 |
 | [GuardDuty](./guardduty.md) | `guardduty` | 87 |
 | [HealthLake](./healthlake.md) | `healthlake` | 7 |
 | [IAM](./iam.md) | `iam` | 40 |
