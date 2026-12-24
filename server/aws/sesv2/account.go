@@ -106,6 +106,7 @@ func (h *Handler) putAccountVdm(w http.ResponseWriter, r *http.Request) {
 
 		if in.GuardianAttributes != nil {
 			attrs.OptimizedSharedDelivery = in.GuardianAttributes.OptimizedSharedDelivery
+			attrs.GuardianActionMode = in.GuardianAttributes.ActionMode
 		}
 	}
 
@@ -119,8 +120,10 @@ func vdmToWire(v driver.VdmAttributes) vdmAttributesJSON {
 		out.DashboardAttributes = &dashboardAttributesJSON{EngagementMetrics: v.EngagementMetrics}
 	}
 
-	if v.OptimizedSharedDelivery != "" {
-		out.GuardianAttributes = &guardianAttributesJSON{OptimizedSharedDelivery: v.OptimizedSharedDelivery}
+	if v.OptimizedSharedDelivery != "" || v.GuardianActionMode != "" {
+		out.GuardianAttributes = &guardianAttributesJSON{
+			OptimizedSharedDelivery: v.OptimizedSharedDelivery, ActionMode: v.GuardianActionMode,
+		}
 	}
 
 	return out

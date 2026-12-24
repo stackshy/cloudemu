@@ -69,6 +69,10 @@ func TestAccountDetails(t *testing.T) {
 	}
 }
 
+func contacts(addrs ...string) func(*driver.PutAccountDetailsInput) {
+	return func(in *driver.PutAccountDetailsInput) { in.AdditionalContactEmailAddresses = addrs }
+}
+
 func TestAccountDetailsValidation(t *testing.T) {
 	ctx := context.Background()
 
@@ -83,8 +87,13 @@ func TestAccountDetailsValidation(t *testing.T) {
 		"website of 1001":        {func(in *driver.PutAccountDetailsInput) { in.WebsiteURL = strings.Repeat("a", 1001) }, false},
 		"no language":            {func(in *driver.PutAccountDetailsInput) { in.ContactLanguage = "" }, true},
 		"unknown language":       {func(in *driver.PutAccountDetailsInput) { in.ContactLanguage = "FR" }, false},
-		"4 contacts":             {func(in *driver.PutAccountDetailsInput) { in.AdditionalContactEmailAddresses = make([]string, 4) }, true},
-		"5 contacts":             {func(in *driver.PutAccountDetailsInput) { in.AdditionalContactEmailAddresses = make([]string, 5) }, false},
+		"4 contacts":             {contacts("a@b.co", "a@b.co", "a@b.co", "a@b.co"), true},
+		"5 contacts":             {contacts("a@b.co", "a@b.co", "a@b.co", "a@b.co", "a@b.co"), false},
+		"contact of 5":           {contacts("a@b.c"), false},
+		"contact of 254":         {contacts("a@" + strings.Repeat("b", 252)), true},
+		"contact of 255":         {contacts("a@" + strings.Repeat("b", 253)), false},
+		"contact without @":      {contacts("example.com"), false},
+		"contact without domain": {contacts("someone@"), false},
 		"description of 5000":    {func(in *driver.PutAccountDetailsInput) { in.UseCaseDescription = strings.Repeat("a", 5000) }, true},
 		"description of 5001":    {func(in *driver.PutAccountDetailsInput) { in.UseCaseDescription = strings.Repeat("a", 5001) }, false},
 		"no production decision": {func(in *driver.PutAccountDetailsInput) { in.ProductionAccessEnabled = nil }, true},
@@ -112,7 +121,10 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 		t.Fatalf("new account: vdm %+v, warm-up %v", a.Vdm, a.DedicatedIPAutoWarmup)
 	}
 
-	vdm := driver.VdmAttributes{Status: driver.FeatureEnabled, EngagementMetrics: driver.FeatureEnabled, OptimizedSharedDelivery: driver.FeatureDisabled}
+	vdm := driver.VdmAttributes{
+		Status: driver.FeatureEnabled, EngagementMetrics: driver.FeatureEnabled,
+		OptimizedSharedDelivery: driver.FeatureDisabled, GuardianActionMode: driver.ActionModeAuto,
+	}
 	if err := m.PutAccountVdmAttributes(ctx, vdm); err != nil {
 		t.Fatalf("PutAccountVdmAttributes: %v", err)
 	}
@@ -126,6 +138,7 @@ func TestAccountVdmAndWarmup(t *testing.T) {
 		{Status: "on"},
 		{Status: driver.FeatureEnabled, EngagementMetrics: "on"},
 		{Status: driver.FeatureEnabled, OptimizedSharedDelivery: "on"},
+		{Status: driver.FeatureEnabled, GuardianActionMode: "on"},
 	} {
 		if err := m.PutAccountVdmAttributes(ctx, bad); !errors.IsInvalidArgument(err) {
 			t.Errorf("%+v: err = %v, want InvalidArgument", bad, err)

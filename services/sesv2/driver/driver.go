@@ -137,9 +137,10 @@ type Account struct {
 	EnforcementStatus       string
 
 	// Details is nil until PutAccountDetails is called.
-	Details               *AccountDetails
-	Vdm                   VdmAttributes
-	DedicatedIPAutoWarmup bool
+	Details *AccountDetails
+	// Saved files keep these two apart from the account.
+	Vdm                   VdmAttributes `json:"-"`
+	DedicatedIPAutoWarmup bool          `json:"-"`
 }
 
 // Mail types and contact languages of the account details.
@@ -174,12 +175,19 @@ const (
 )
 
 // VdmAttributes is the account-wide Virtual Deliverability Manager
-// configuration. The two optional statuses are empty when not set.
+// configuration. All but Status are empty when not set.
 type VdmAttributes struct {
 	Status                  string
 	EngagementMetrics       string
 	OptimizedSharedDelivery string
+	GuardianActionMode      string
 }
+
+// Guardian action modes.
+const (
+	ActionModeManual = "MANUAL"
+	ActionModeAuto   = "AUTO"
+)
 
 // CreateIdentityInput describes an identity to create.
 type CreateIdentityInput struct {

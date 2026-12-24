@@ -19,6 +19,8 @@ const (
 	maxWebsiteURL         = 1000
 	maxUseCaseDescription = 5000
 	maxAdditionalContacts = 4
+	minContactAddress     = 6
+	maxContactAddress     = 254
 )
 
 // GetAccount returns the account-level SES attributes.
@@ -146,9 +148,18 @@ func validateAccountDetails(d *driver.AccountDetails) error {
 		return cerrors.Newf(cerrors.InvalidArgument, "UseCaseDescription must have at most %d characters", maxUseCaseDescription)
 	case len(d.AdditionalContactEmailAddresses) > maxAdditionalContacts:
 		return cerrors.Newf(cerrors.InvalidArgument, "AdditionalContactEmailAddresses must have at most %d items", maxAdditionalContacts)
+	case slices.ContainsFunc(d.AdditionalContactEmailAddresses, invalidContact):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"AdditionalContactEmailAddresses must be email addresses of %d to %d characters", minContactAddress, maxContactAddress)
 	}
 
 	return nil
+}
+
+func invalidContact(addr string) bool {
+	at := strings.LastIndex(addr, "@")
+
+	return len(addr) < minContactAddress || len(addr) > maxContactAddress || at < 1 || at == len(addr)-1
 }
 
 // PutAccountVdmAttributes sets the account-wide VDM configuration.
@@ -159,6 +170,10 @@ func (m *Mock) PutAccountVdmAttributes(_ context.Context, attrs driver.VdmAttrib
 
 	if !validFeatureStatus(attrs.EngagementMetrics) || !validFeatureStatus(attrs.OptimizedSharedDelivery) {
 		return cerrors.New(cerrors.InvalidArgument, "EngagementMetrics and OptimizedSharedDelivery must be ENABLED or DISABLED")
+	}
+
+	if mode := attrs.GuardianActionMode; mode != "" && mode != driver.ActionModeManual && mode != driver.ActionModeAuto {
+		return cerrors.New(cerrors.InvalidArgument, "ActionMode must be MANUAL or AUTO")
 	}
 
 	m.dashMu.Lock()

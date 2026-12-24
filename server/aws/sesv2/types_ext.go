@@ -263,6 +263,7 @@ type dashboardAttributesJSON struct {
 
 type guardianAttributesJSON struct {
 	OptimizedSharedDelivery string `json:"OptimizedSharedDelivery,omitempty"`
+	ActionMode              string `json:"ActionMode,omitempty"`
 }
 
 type putAccountVdmRequest struct {
