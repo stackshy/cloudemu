@@ -454,11 +454,13 @@ func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name strin
 	existed := h.store.Delete(sub, name)
 	h.mu.Unlock()
 
-	// Deleting a group that is already gone is the caller's desired end state,
-	// and a teardown retry must not fail on its second pass. There is nothing to
-	// poll, so answer synchronously.
+	// Real ARM answers a delete of a group that does not exist with 404
+	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
+	// poller surfaces that as an error.
 	if !existed {
-		w.WriteHeader(http.StatusNoContent)
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
+			"Resource group '"+name+"' could not be found.")
+
 		return
 	}
 

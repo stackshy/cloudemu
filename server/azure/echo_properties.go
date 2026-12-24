@@ -135,7 +135,8 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
+		isGenericResourceListing(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}

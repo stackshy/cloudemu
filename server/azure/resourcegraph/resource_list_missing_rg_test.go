@@ -32,7 +32,7 @@ func TestGenericResourcesListMissingResourceGroup(t *testing.T) {
 	base := ts.URL + "/subscriptions/" + missingRGSub
 
 	t.Run("nonexistent group returns 404 ResourceGroupNotFound", func(t *testing.T) {
-		status, body := doGet(t, client, base+"/resourceGroups/ghost-rg/resources")
+		status, body := doGet(t, client, base+"/resourceGroups/ghost-rg/resources?api-version=2021-04-01")
 		assert.Equal(t, http.StatusNotFound, status)
 		assert.Equal(t, "ResourceGroupNotFound", errorCode(t, body))
 	})
@@ -40,13 +40,13 @@ func TestGenericResourcesListMissingResourceGroup(t *testing.T) {
 	t.Run("existing group returns 200", func(t *testing.T) {
 		createRGWire(t, client, ts.URL, "real-rg")
 
-		status, body := doGet(t, client, base+"/resourceGroups/real-rg/resources")
+		status, body := doGet(t, client, base+"/resourceGroups/real-rg/resources?api-version=2021-04-01")
 		assert.Equal(t, http.StatusOK, status)
 		assert.Contains(t, string(body), `"value"`)
 	})
 
 	t.Run("subscription-wide list is not gated", func(t *testing.T) {
-		status, _ := doGet(t, client, base+"/resources")
+		status, _ := doGet(t, client, base+"/resources?api-version=2021-04-01")
 		assert.Equal(t, http.StatusOK, status)
 	})
 }
