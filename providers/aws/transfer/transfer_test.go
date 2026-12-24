@@ -93,7 +93,7 @@ func TestCreateServerEchoesProtocolsAndEndpointDetails(t *testing.T) {
 		Protocols:            []string{driver.ProtocolSFTP, driver.ProtocolFTPS},
 		EndpointType:         driver.EndpointTypeVPC,
 		IdentityProviderType: driver.IdentityProviderDirectory,
-		Certificate:          "arn:aws:acm:us-east-1:123456789012:certificate/abc",
+		Certificate:          testCertARN,
 		EndpointDetails: &driver.EndpointDetails{
 			VpcID:     "vpc-123",
 			SubnetIDs: []string{"subnet-a", "subnet-b"},
