@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
 
 	"google.golang.org/api/googleapi"
@@ -29,6 +30,7 @@ func TestSDKCloudSQLInsertValidation(t *testing.T) {
 		inst sqladmin.DatabaseInstance
 	}{
 		{"bad-version", sqladmin.DatabaseInstance{Name: "bad-version", DatabaseVersion: "FOO", Region: "us-central1"}},
+		{"family-name", sqladmin.DatabaseInstance{Name: "family-name", DatabaseVersion: "postgres", Region: "us-central1"}},
 		{"BadName", sqladmin.DatabaseInstance{Name: "BadName", DatabaseVersion: "POSTGRES_15", Region: "us-central1"}},
 		{"trailing-", sqladmin.DatabaseInstance{Name: "trailing-", DatabaseVersion: "POSTGRES_15", Region: "us-central1"}},
 		{"bad-tier", sqladmin.DatabaseInstance{
@@ -130,5 +132,158 @@ func TestSDKCloudSQLConnectSettingsAndServerCas(t *testing.T) {
 
 	if _, err := svc.Connect.Get(project, "missing").Context(ctx).Do(); err == nil {
 		t.Fatal("connect.get on missing instance must fail")
+	}
+}
+
+func wantAPIError(t *testing.T, what string, err error, code int, reason string) {
+	t.Helper()
+
+	var gerr *googleapi.Error
+	if !errors.As(err, &gerr) || gerr.Code != code {
+		t.Fatalf("%s: err = %v, want HTTP %d", what, err, code)
+	}
+
+	if len(gerr.Errors) == 0 || gerr.Errors[0].Reason != reason {
+		t.Fatalf("%s: error.errors = %+v, want reason %q", what, gerr.Errors, reason)
+	}
+}
+
+func TestSDKCloudSQLInstanceErrorReasons(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	insertParityInstance(t, svc, project, "dup")
+
+	_, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{
+		Name: "dup", DatabaseVersion: "POSTGRES_15", Region: "us-central1",
+	}).Context(ctx).Do()
+	wantAPIError(t, "duplicate insert", err, http.StatusConflict, "instanceAlreadyExists")
+
+	_, err = svc.Instances.Get(project, "missing").Context(ctx).Do()
+	wantAPIError(t, "get missing", err, http.StatusNotFound, "instanceDoesNotExist")
+
+	_, err = svc.Instances.Patch(project, "missing", &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{Tier: "db-f1-micro"},
+	}).Context(ctx).Do()
+	wantAPIError(t, "patch missing", err, http.StatusNotFound, "instanceDoesNotExist")
+
+	_, err = svc.Instances.Update(project, "dup", &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{Tier: "db-f1-micro", SettingsVersion: 7},
+	}).Context(ctx).Do()
+	wantAPIError(t, "stale update", err, http.StatusPreconditionFailed, "staleData")
+}
+
+// TestSDKCloudSQLRejectedPatchChangesNothing: a patch that fails validation must
+// not have started or stopped the instance first.
+func TestSDKCloudSQLRejectedPatchChangesNothing(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	insertParityInstance(t, svc, project, "atomic")
+
+	_, err := svc.Instances.Patch(project, "atomic", &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{ActivationPolicy: "NEVER", Tier: "huge"},
+	}).Context(ctx).Do()
+	wantAPIError(t, "bad tier with NEVER", err, http.StatusBadRequest, "invalid")
+
+	got, err := svc.Instances.Get(project, "atomic").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	if got.State != "RUNNABLE" || got.Settings.Tier != "db-custom-2-7680" || got.Settings.SettingsVersion != 1 {
+		t.Fatalf("after rejected patch state=%s tier=%s version=%d, want RUNNABLE db-custom-2-7680 1",
+			got.State, got.Settings.Tier, got.Settings.SettingsVersion)
+	}
+
+	_, err = svc.Instances.Patch(project, "atomic", &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{ActivationPolicy: "NEVER", SettingsVersion: 9},
+	}).Context(ctx).Do()
+	wantAPIError(t, "stale NEVER", err, http.StatusPreconditionFailed, "staleData")
+
+	if _, err := svc.Instances.Patch(project, "atomic", &sqladmin.DatabaseInstance{
+		Settings: &sqladmin.Settings{ActivationPolicy: "NEVER", SettingsVersion: 1},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+
+	got, err = svc.Instances.Get(project, "atomic").Context(ctx).Do()
+	if err != nil || got.State != "SUSPENDED" || got.Settings.SettingsVersion != 2 {
+		t.Fatalf("after stop: %+v err=%v, want SUSPENDED version 2", got, err)
+	}
+}
+
+// TestCloudSQLSettingsVersionAsJSONNumber: Google APIs accept an int64 as a
+// JSON number as well as a string.
+func TestCloudSQLSettingsVersionAsJSONNumber(t *testing.T) {
+	svc, project := newSDKClient(t)
+
+	insertParityInstance(t, svc, project, "num")
+
+	url := strings.TrimSuffix(svc.BasePath, "/") + "/v1/projects/" + project + "/instances/num"
+
+	patch := func(body string) int {
+		req, err := http.NewRequestWithContext(context.Background(), http.MethodPatch, url, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		req.Header.Set("Content-Type", "application/json")
+
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		_ = resp.Body.Close()
+
+		return resp.StatusCode
+	}
+
+	if code := patch(`{"settings":{"tier":"db-f1-micro","settingsVersion":1}}`); code != http.StatusOK {
+		t.Fatalf("numeric current settingsVersion: HTTP %d, want 200", code)
+	}
+
+	if code := patch(`{"settings":{"tier":"db-g1-small","settingsVersion":1}}`); code != http.StatusPreconditionFailed {
+		t.Fatalf("numeric stale settingsVersion: HTTP %d, want 412", code)
+	}
+
+	if code := patch(`{"settings":{"tier":"db-g1-small","settingsVersion":"2"}}`); code != http.StatusOK {
+		t.Fatalf("string settingsVersion: HTTP %d, want 200", code)
+	}
+
+	if code := patch(`{"settings":{"settingsVersion":"two"}}`); code != http.StatusBadRequest {
+		t.Fatalf("non-numeric settingsVersion: HTTP %d, want 400", code)
+	}
+}
+
+func TestSDKCloudSQLCloneValidatesName(t *testing.T) {
+	svc, project := newSDKClient(t)
+	ctx := context.Background()
+
+	insertParityInstance(t, svc, project, "src")
+
+	for range 2 {
+		if _, err := svc.Instances.Patch(project, "src", &sqladmin.DatabaseInstance{
+			Settings: &sqladmin.Settings{Tier: "db-f1-micro"},
+		}).Context(ctx).Do(); err != nil {
+			t.Fatalf("Patch: %v", err)
+		}
+	}
+
+	_, err := svc.Instances.Clone(project, "src", &sqladmin.InstancesCloneRequest{
+		CloneContext: &sqladmin.CloneContext{DestinationInstanceName: "Bad_Clone"},
+	}).Context(ctx).Do()
+	wantAPIError(t, "clone bad name", err, http.StatusBadRequest, "invalid")
+
+	if _, err := svc.Instances.Clone(project, "src", &sqladmin.InstancesCloneRequest{
+		CloneContext: &sqladmin.CloneContext{DestinationInstanceName: "good-clone"},
+	}).Context(ctx).Do(); err != nil {
+		t.Fatalf("clone: %v", err)
+	}
+
+	got, err := svc.Instances.Get(project, "good-clone").Context(ctx).Do()
+	if err != nil || got.Settings.SettingsVersion != 1 {
+		t.Fatalf("clone settingsVersion = %+v err=%v, want 1", got, err)
 	}
 }

@@ -453,6 +453,10 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 		return nil, cerrors.New(cerrors.InvalidArgument, "destinationInstanceName is required")
 	}
 
+	if err := validateInstanceName(m.opts.ProjectID, destID); err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -479,6 +483,8 @@ func (m *Mock) CloneInstance(ctx context.Context, sourceID, destID string) (*rds
 	// A clone is a standalone primary, not part of the source's replica chain.
 	clone.ReadReplicaSource = ""
 	clone.ReadReplicaTargets = nil
+	// The clone is a new instance, so its settings history starts over.
+	clone.GCPSettingsVersion = initialSettingsVersion
 
 	clone.VPCSecurityGroups = append([]string(nil), src.VPCSecurityGroups...)
 	clone.Tags = copyTags(src.Tags)

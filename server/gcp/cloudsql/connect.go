@@ -27,12 +27,12 @@ type serverCasList struct {
 func (h *Handler) describeOne(w http.ResponseWriter, r *http.Request, p *sqlPath) *rdsdriver.Instance {
 	insts, err := h.db.DescribeInstances(r.Context(), []string{p.name})
 	if err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return nil
 	}
 
 	if len(insts) == 0 {
-		writeErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
+		writeInstanceErr(w, cerrors.Newf(cerrors.NotFound, "Cloud SQL instance %q not found", p.name))
 		return nil
 	}
 

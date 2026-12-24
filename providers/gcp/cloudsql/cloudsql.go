@@ -131,10 +131,10 @@ func (m *Mock) emitInstanceMetrics(instanceID string, cpuFrac, connections float
 }
 
 func defaultPortFor(engine string) int {
-	switch engine {
-	case "POSTGRES_15", "POSTGRES_14", "POSTGRES_13", "postgres", "postgresql":
+	switch {
+	case dbengine.IsPostgresFamily(engine):
 		return defaultPortPostgres
-	case "SQLSERVER_2019_STANDARD", "SQLSERVER_2017_STANDARD", "sqlserver":
+	case strings.HasPrefix(strings.ToUpper(engine), "SQLSERVER"):
 		return defaultPortSQLServer
 	default:
 		return defaultPortMySQL
@@ -202,7 +202,9 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, cerrors.New(cerrors.InvalidArgument, "databaseVersion is required")
 	}
 
-	if err := validateInstanceConfig(&cfg); err != nil {
+	cfg.Engine = normalizeDatabaseVersion(cfg.Engine)
+
+	if err := validateInstanceConfig(m.opts.ProjectID, &cfg); err != nil {
 		return nil, err
 	}
 
@@ -423,6 +425,10 @@ func (m *Mock) ModifyInstance(
 		return nil, cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
+	if err := m.checkModifyLocked(&inst, &input); err != nil {
+		return nil, err
+	}
+
 	// Rotate the master password on the backing engine so the new credential
 	// actually authenticates.
 	if input.MasterUserPassword != "" {
@@ -433,15 +439,7 @@ func (m *Mock) ModifyInstance(
 		m.rootPasswords[id] = input.MasterUserPassword
 	}
 
-	if input.EngineVersion != "" && !validDatabaseVersion(input.EngineVersion) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid request: Invalid value for databaseVersion: %q.", input.EngineVersion)
-	}
-
 	if input.InstanceClass != "" {
-		if !validTier(input.InstanceClass) {
-			return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid request: Invalid Tier (%s) for (ENTERPRISE) Edition.", input.InstanceClass)
-		}
-
 		inst.InstanceClass = input.InstanceClass
 	}
 
@@ -477,6 +475,14 @@ func (m *Mock) ModifyInstance(
 	inst.GCPSettingsVersion = max(inst.GCPSettingsVersion, initialSettingsVersion) + 1
 
 	m.instances.Set(id, inst)
+
+	// checkModifyLocked accepted the activationPolicy, so the transition cannot
+	// fail here.
+	if err := m.applyActivationLocked(id, input.GCPActivationPolicy); err != nil {
+		return nil, err
+	}
+
+	inst, _ = m.instances.Get(id)
 
 	// Under AsyncSettle a patched instance briefly reports MAINTENANCE (via the
 	// StateModifying → MAINTENANCE wire mapping) before settling back to RUNNABLE.
@@ -659,14 +665,8 @@ func (m *Mock) StopInstance(_ context.Context, id string) error {
 		return cerrors.Newf(cerrors.NotFound, "instance %q not found", id)
 	}
 
-	if inst.ReadReplicaSource != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q is a read replica and cannot be stopped; promote or delete it instead", id)
-	}
-
-	if reps := m.liveReplicas(&inst); len(reps) > 0 {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"Cloud SQL instance %q cannot be stopped because it has read replicas %v; delete them first", id, reps)
+	if err := m.stopGuardLocked(&inst); err != nil {
+		return err
 	}
 
 	return m.transitionInstanceLocked(id, rdsdriver.StateAvailable, rdsdriver.StateStopped, cpuMetricStopped, 0, "stop")

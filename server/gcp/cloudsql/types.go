@@ -5,8 +5,11 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -95,9 +98,8 @@ type sqlInstance struct {
 type sqlSettings struct {
 	Tier string `json:"tier,omitempty"`
 	// SettingsVersion is server-managed optimistic-concurrency state: Cloud SQL
-	// reports it on every read and rejects an update carrying a stale value. It
-	// is an int64, so it travels as a JSON string.
-	SettingsVersion  int64             `json:"settingsVersion,string,omitempty"`
+	// reports it on every read and rejects an update carrying a stale value.
+	SettingsVersion  int64String       `json:"settingsVersion,omitempty"`
 	ActivationPolicy string            `json:"activationPolicy,omitempty"`
 	DataDiskSizeGb   int               `json:"dataDiskSizeGb,string,omitempty"`
 	DataDiskType     string            `json:"dataDiskType,omitempty"`
@@ -126,6 +128,34 @@ type sqlSettings struct {
 	// so those fields round-trip instead of being silently dropped, a perpetual
 	// Terraform drift source. It carries no json tag: the (Un)marshalers handle it.
 	extra map[string]json.RawMessage
+}
+
+// errInvalidInt64 reports a JSON int64 field that is not a number.
+var errInvalidInt64 = errors.New("invalid int64 value")
+
+// int64String is an int64 that is written as a JSON string, the way Google APIs
+// encode int64, and read from either a string or a number, as they accept both.
+type int64String int64
+
+func (v int64String) MarshalJSON() ([]byte, error) {
+	return json.Marshal(strconv.FormatInt(int64(v), 10))
+}
+
+func (v *int64String) UnmarshalJSON(b []byte) error {
+	s := strings.Trim(string(b), `"`)
+	if s == "" || s == "null" {
+		*v = 0
+		return nil
+	}
+
+	n, err := strconv.ParseInt(s, 10, 64)
+	if err != nil {
+		return fmt.Errorf("%w %s", errInvalidInt64, b)
+	}
+
+	*v = int64String(n)
+
+	return nil
 }
 
 // isModeledSettingsKey reports whether a settings JSON key is one this wire type
@@ -317,7 +347,7 @@ func toSQLInstance(inst *rdsdriver.Instance, project string) sqlInstance {
 		},
 		Settings: &sqlSettings{
 			Tier:                      inst.InstanceClass,
-			SettingsVersion:           currentSettingsVersion(inst),
+			SettingsVersion:           int64String(currentSettingsVersion(inst)),
 			DataDiskSizeGb:            inst.AllocatedStorage,
 			DataDiskType:              inst.StorageType,
 			UserLabels:                inst.Tags,
@@ -515,6 +545,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	writeErrorReason(w, status, reason, legacyReason(status), msg)
+}
+
+// writeErrorReason writes the error envelope with an explicit errors[].reason.
+func writeErrorReason(w http.ResponseWriter, status int, reason, legacy, msg string) {
 	gcprest.NoteError(w, reason, msg)
 	writeJSON(w, status, map[string]any{
 		"error": map[string]any{
@@ -526,7 +561,7 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 			"errors": []map[string]string{{
 				"message": msg,
 				"domain":  "global",
-				"reason":  legacyReason(status),
+				"reason":  legacy,
 			}},
 		},
 	})
@@ -541,7 +576,7 @@ func legacyReason(status int) string {
 	case http.StatusConflict:
 		return "conflict"
 	case http.StatusPreconditionFailed:
-		return "conditionNotMet"
+		return "staleData"
 	case http.StatusMethodNotAllowed:
 		return "httpMethodNotAllowed"
 	case http.StatusBadRequest:
@@ -558,6 +593,8 @@ func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
 	switch {
+	case errors.Is(err, rdsdriver.ErrSettingsVersionMismatch):
+		writeError(w, http.StatusPreconditionFailed, "FAILED_PRECONDITION", msg)
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
 	case cerrors.IsAlreadyExists(err):
@@ -570,5 +607,20 @@ func writeErr(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
+	}
+}
+
+// writeInstanceErr is writeErr for a request about an instance itself: a
+// missing or taken instance carries Cloud SQL's own errors[].reason. The
+// Terraform google provider retries every Cloud SQL 409 unless the body says
+// instanceAlreadyExists.
+func writeInstanceErr(w http.ResponseWriter, err error) {
+	switch {
+	case cerrors.IsNotFound(err):
+		writeErrorReason(w, http.StatusNotFound, "NOT_FOUND", "instanceDoesNotExist", cerrors.Message(err))
+	case cerrors.IsAlreadyExists(err):
+		writeErrorReason(w, http.StatusConflict, "ALREADY_EXISTS", "instanceAlreadyExists", cerrors.Message(err))
+	default:
+		writeErr(w, err)
 	}
 }
