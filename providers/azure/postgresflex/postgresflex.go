@@ -397,6 +397,7 @@ func (m *Mock) ModifyInstance(
 
 	if input.PromoteReplica {
 		inst.ReadReplicaSource, inst.ReplicationRole = "", rolePrimary
+
 		m.dropMemberLocked(id)
 	}
 
@@ -421,7 +422,11 @@ func (m *Mock) modifiableLocked(id string, input *rdsdriver.ModifyInstanceInput)
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	return inst, checkModify(&inst, input)
+	if err := checkModify(&inst, input); err != nil {
+		return rdsdriver.Instance{}, err
+	}
+
+	return inst, nil
 }
 
 // rotatePassword sets a new administrator password on the engine and returns the

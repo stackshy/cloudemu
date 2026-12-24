@@ -59,18 +59,28 @@ func (m *Mock) SetVirtualEndpoint(
 		return nil, invalidEndpoint("server %q is a read replica: virtual endpoints belong to the primary server", cfg.Server)
 	}
 
+	if err := m.endpointTakenLocked(&cfg); err != nil {
+		return nil, err
+	}
+
+	return m.storeEndpointLocked(&cfg)
+}
+
+// endpointTakenLocked returns an error when the server already has another
+// virtual endpoint, or another server uses the name. The caller holds the lock.
+func (m *Mock) endpointTakenLocked(cfg *rdsdriver.VirtualEndpointConfig) error {
 	for _, e := range m.virtualEndpoints.SortedValues() {
 		same := strings.EqualFold(e.Name, cfg.Name)
 
 		switch {
 		case e.Server == cfg.Server && !same:
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "server %q already has the virtual endpoint %q", cfg.Server, e.Name)
+			return cerrors.Newf(cerrors.AlreadyExists, "server %q already has the virtual endpoint %q", cfg.Server, e.Name)
 		case e.Server != cfg.Server && same:
-			return nil, cerrors.Newf(cerrors.AlreadyExists, "virtual endpoint name %q is already in use", cfg.Name)
+			return cerrors.Newf(cerrors.AlreadyExists, "virtual endpoint name %q is already in use", cfg.Name)
 		}
 	}
 
-	return m.storeEndpointLocked(&cfg)
+	return nil
 }
 
 // UpdateVirtualEndpoint changes the endpoint type or the read-only target of an
