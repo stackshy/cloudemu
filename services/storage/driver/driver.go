@@ -348,6 +348,82 @@ type BlobLeaseResult struct {
 	LastModified string
 }
 
+// LeaseProperties is a blob's or container's lease as Get Blob Properties,
+// Get Container Properties and the List operations report it. Status is
+// "locked" or "unlocked"; State is "available", "leased", "expired",
+// "breaking" or "broken"; Duration is "infinite" or "fixed" while leased and
+// empty otherwise.
+type LeaseProperties struct {
+	Status   string
+	State    string
+	Duration string
+}
+
+// AzureLeases is an OPTIONAL Azure-specific capability, discovered by type
+// assertion, covering Lease Container (?restype=container&comp=lease) and the
+// lease state reads of blobs and containers. The container lease actions
+// follow the same state machine as Lease Blob.
+type AzureLeases interface {
+	AcquireContainerLease(ctx context.Context, container string, durationSeconds int32, proposedLeaseID string) (*BlobLeaseResult, error)
+	RenewContainerLease(ctx context.Context, container, leaseID string) (*BlobLeaseResult, error)
+	ChangeContainerLease(ctx context.Context, container, leaseID, proposedLeaseID string) (*BlobLeaseResult, error)
+	ReleaseContainerLease(ctx context.Context, container, leaseID string) (*BlobLeaseResult, error)
+	BreakContainerLease(ctx context.Context, container string, breakPeriod *int32) (leaseTimeSeconds int32, err error)
+	// CheckContainerLease validates a container operation's x-ms-lease-id
+	// against the container's lease, returning a 412 *BlobOpError when it does
+	// not match. requireID is true for Delete Container, which must name the
+	// lease while the container is leased.
+	CheckContainerLease(ctx context.Context, container, headerLeaseID string, requireID bool) error
+	// DeleteLeasedContainer is Delete Container: it checks headerLeaseID
+	// against the lease and deletes the container with its blobs as one step,
+	// so a lease acquired concurrently cannot be bypassed.
+	DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error
+	ContainerLease(ctx context.Context, container string) (LeaseProperties, error)
+	BlobLease(ctx context.Context, container, blob string) (LeaseProperties, error)
+}
+
+// AppendBlockConditions are the Append Block x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos headers. A nil field was not sent.
+type AppendBlockConditions struct {
+	MaxSize        *int64
+	AppendPosition *int64
+}
+
+// AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered
+// by type assertion: Append Block with its size and position preconditions,
+// checked atomically with the append. A failed condition is a 412
+// *BlobOpError (MaxBlobSizeConditionNotMet / AppendPositionConditionNotMet).
+type AzureAppendConditions interface {
+	AppendBlockWithConditions(
+		ctx context.Context, container, blob string, data []byte, cond AppendBlockConditions,
+	) (offset int64, committedBlocks int, info *ObjectInfo, err error)
+}
+
+// EncryptionScope is a storage account encryption scope
+// (Microsoft.Storage/storageAccounts/encryptionScopes). Source is
+// "Microsoft.Storage" or "Microsoft.KeyVault" (then KeyURI is set); State is
+// "Enabled" or "Disabled". Times are RFC3339, set by the provider.
+type EncryptionScope struct {
+	Name                            string
+	Source                          string
+	State                           string
+	KeyURI                          string
+	RequireInfrastructureEncryption bool
+	CreationTime                    string
+	LastModifiedTime                string
+}
+
+// AzureEncryptionScopes is an OPTIONAL Azure-specific capability, discovered by
+// type assertion, holding a storage account's encryption scopes. Real Azure has
+// no delete for an encryption scope: it is disabled instead.
+type AzureEncryptionScopes interface {
+	// PutEncryptionScope creates or replaces a scope, applying the defaults
+	// (Microsoft.Storage, Enabled). created reports whether it was new.
+	PutEncryptionScope(ctx context.Context, account string, scope *EncryptionScope) (out EncryptionScope, created bool, err error)
+	GetEncryptionScope(ctx context.Context, account, name string) (EncryptionScope, error)
+	ListEncryptionScopes(ctx context.Context, account string) ([]EncryptionScope, error)
+}
+
 // SignedIdentifier is one stored access policy entry on a container (Set/Get
 // Container ACL, ?restype=container&comp=acl). Start/Expiry are RFC3339
 // timestamps, empty when unset.

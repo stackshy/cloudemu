@@ -21266,6 +21266,15 @@
         ]
       },
       {
+        "name": "AzureAppendConditions",
+        "doc": "AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered",
+        "operations": [
+          {
+            "name": "AppendBlockWithConditions"
+          }
+        ]
+      },
+      {
         "name": "AzureBlobExtensions",
         "doc": "AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,",
         "operations": [
@@ -21360,6 +21369,22 @@
         ]
       },
       {
+        "name": "AzureEncryptionScopes",
+        "doc": "AzureEncryptionScopes is an OPTIONAL Azure-specific capability, discovered by",
+        "operations": [
+          {
+            "name": "GetEncryptionScope"
+          },
+          {
+            "name": "ListEncryptionScopes"
+          },
+          {
+            "name": "PutEncryptionScope",
+            "doc": "PutEncryptionScope creates or replaces a scope, applying the defaults"
+          }
+        ]
+      },
+      {
         "name": "AzureFindBlobsByTags",
         "doc": "AzureFindBlobsByTags is an OPTIONAL Azure-specific capability, discovered by",
         "operations": [
@@ -21387,6 +21412,41 @@
           {
             "name": "SetBlobLegalHold",
             "doc": "SetBlobLegalHold sets or clears the blob's legal hold."
+          }
+        ]
+      },
+      {
+        "name": "AzureLeases",
+        "doc": "AzureLeases is an OPTIONAL Azure-specific capability, discovered by type",
+        "operations": [
+          {
+            "name": "AcquireContainerLease"
+          },
+          {
+            "name": "BlobLease"
+          },
+          {
+            "name": "BreakContainerLease"
+          },
+          {
+            "name": "ChangeContainerLease"
+          },
+          {
+            "name": "CheckContainerLease",
+            "doc": "CheckContainerLease validates a container operation's x-ms-lease-id"
+          },
+          {
+            "name": "ContainerLease"
+          },
+          {
+            "name": "DeleteLeasedContainer",
+            "doc": "DeleteLeasedContainer is Delete Container: it checks headerLeaseID"
+          },
+          {
+            "name": "ReleaseContainerLease"
+          },
+          {
+            "name": "RenewContainerLease"
           }
         ]
       },

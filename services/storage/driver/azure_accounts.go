@@ -158,6 +158,14 @@ var (
 	tableNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{2,62}$`)
 )
 
+// AzureStorageNameLengthOK reports whether a container or queue name has a
+// legal length (3-63 characters). Real Azure answers a length violation with
+// OutOfRangeInput and a bad character with InvalidResourceName, so the wire
+// handlers check the length first.
+func AzureStorageNameLengthOK(name string) bool {
+	return len(name) >= minAzureContainerNameLen && len(name) <= maxAzureContainerNameLen
+}
+
 // ValidAzureQueueName reports whether name is a legal Azure queue name.
 func ValidAzureQueueName(name string) bool {
 	return len(name) >= minAzureContainerNameLen && len(name) <= maxAzureContainerNameLen && queueNamePattern.MatchString(name)

@@ -56,6 +56,7 @@ type armContainerProperties struct {
 	LastModifiedTime       string `json:"lastModifiedTime,omitempty"`
 	LeaseState             string `json:"leaseState,omitempty"`
 	LeaseStatus            string `json:"leaseStatus,omitempty"`
+	LeaseDuration          string `json:"leaseDuration,omitempty"`
 	HasImmutabilityPolicy  *bool  `json:"hasImmutabilityPolicy,omitempty"`
 	HasLegalHold           *bool  `json:"hasLegalHold,omitempty"`
 	Deleted                *bool  `json:"deleted,omitempty"`
@@ -328,6 +329,8 @@ func (h *Handler) renderContainer(
 		RemainingRetentionDays:      &zero,
 	}
 
+	h.applyContainerLease(ctx, key, props)
+
 	id := azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, resourceType, account) +
 		"/blobServices/default/containers/" + name
 
@@ -382,6 +385,33 @@ func writeContainerErr(w http.ResponseWriter, err error) {
 	}
 
 	azurearm.WriteCErr(w, err)
+}
+
+// applyContainerLease reports the container's Lease Container state in the
+// ARM shape (Leased/Locked/Infinite, title case).
+func (h *Handler) applyContainerLease(ctx context.Context, key string, props *armContainerProperties) {
+	ls, ok := h.containers.(storagedriver.AzureLeases)
+	if !ok {
+		return
+	}
+
+	lease, err := ls.ContainerLease(ctx, key)
+	if err != nil {
+		return
+	}
+
+	props.LeaseState = titleCase(lease.State)
+	props.LeaseStatus = titleCase(lease.Status)
+	props.LeaseDuration = titleCase(lease.Duration)
+}
+
+// titleCase upper-cases the first letter of an ASCII enum value.
+func titleCase(v string) string {
+	if v == "" {
+		return ""
+	}
+
+	return strings.ToUpper(v[:1]) + v[1:]
 }
 
 // toDataPlaneAccess maps the ARM publicAccess enum (None/Blob/Container) to the

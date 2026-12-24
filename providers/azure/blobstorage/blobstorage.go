@@ -90,19 +90,8 @@ type blobObject struct {
 	// indices and Clear Page removes them. Guarded by mu alongside Data.
 	pages map[int64]bool
 
-	// Lease Blob state. leaseState is one of leaseStateAvailable (""),
-	// leaseStateLeased, leaseStateBreaking, or leaseStateBroken; a "leased" or
-	// "breaking" state additionally transitions to expired/broken lazily (see
-	// effectiveLeaseState) once its deadline passes, without a background timer.
-	leaseState       string
-	leaseID          string
-	leaseDurationSec int32
-	leaseExpiresAt   time.Time
-	leaseBreakAt     time.Time
-	// leaseModTimeAtAcquire is the blob's LastModified at the last successful
-	// Acquire/Renew, used to detect "blob modified since lease" on a Renew of
-	// an expired-but-unreleased lease.
-	leaseModTimeAtAcquire string
+	// leaseRecord is the Lease Blob state, guarded by mu.
+	leaseRecord
 
 	// Immutable-storage (WORM) state, guarded by mu. immutabilityMode is one of
 	// driver.BlobImmutabilityUnlocked/Locked (empty when no time-based policy is
@@ -174,6 +163,11 @@ type containerMeta struct {
 	mu          sync.Mutex
 	snapshotSeq int
 	versionSeq  int
+	// lease is the Lease Container state, guarded by mu.
+	lease leaseRecord
+	// deleting is set, under mu, once Delete Container has passed its lease
+	// check, so no lease can be taken while its blobs are being removed.
+	deleting bool
 }
 
 // blockStaging buffers the uncommitted blocks staged for one blob before a
@@ -210,6 +204,9 @@ type Mock struct {
 	// configuration (Properties.Encryption), for the AccountEncryptionConfig
 	// capability. Kept separate from bucketAttrs so that struct stays small.
 	accountEncryption *memstore.Store[driver.AccountEncryption]
+	// encryptionScopes holds the accounts' encryption scopes keyed
+	// account/scope.
+	encryptionScopes *memstore.Store[driver.EncryptionScope]
 	// acctSettings holds the account-level settings documents (queue, table
 	// and file service properties, management policy) keyed account/kind.
 	acctSettings *memstore.Store[driver.AccountSetting]
@@ -289,6 +286,7 @@ func New(opts *config.Options) *Mock {
 		accountKeys:       memstore.New[[]driver.AccountKey](),
 		blobServiceProps:  memstore.New[driver.BlobServiceProperties](),
 		accountEncryption: memstore.New[driver.AccountEncryption](),
+		encryptionScopes:  memstore.New[driver.EncryptionScope](),
 		acctSettings:      memstore.New[driver.AccountSetting](),
 		opts:              opts,
 	}
@@ -503,8 +501,7 @@ func (m *Mock) putBlockBlobInternal(
 	}
 
 	if props != nil && props.AccessTier != "" && !validAccessTier(props.AccessTier) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", props.AccessTier)
+		return nil, invalidTierError(props.AccessTier)
 	}
 
 	size := int64(len(data))
@@ -644,7 +641,7 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 	// all) in the container's soft-deleted store rather than removing it, so
 	// Undelete can restore it within the retention window. The active byte purge
 	// below is skipped precisely because the bytes must survive.
-	if retentionDays, soft := m.softDeleteActive(); soft {
+	if retentionDays, soft := m.softDeleteActive(bucket); soft {
 		m.softDeleteObject(ctr, key, obj, retentionDays)
 		m.emitMetric(bucket, map[string]float64{"Transactions": 1})
 		m.emitBlobDeleted(ctx, obj, bucket)
