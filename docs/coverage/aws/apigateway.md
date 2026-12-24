@@ -131,6 +131,14 @@ GatewayResponses is the optional gateway response capability.
 | `PutGatewayResponse` |  |
 | `UpdateGatewayResponse` |  |
 
+### InvokeAuthorizer
+
+InvokeAuthorizer is the optional method authorization lookup capability.
+
+| Operation | Description |
+| --- | --- |
+| `InvokeAuthorization` |  |
+
 ### Models
 
 Models is the optional model capability.
@@ -205,7 +213,7 @@ VpcLinks is the optional VPC link capability.
 
 ## Not in scope
 
-- Method authorization is checked for CUSTOM (Lambda TOKEN and REQUEST authorizers, with the result cache) and COGNITO_USER_POOLS (a user pool token is checked for structure, expiry, issuer and scopes; the signature is **not** verified because the emulator has no pool signing keys). `AWS_IAM` methods are not authorized against IAM policies on the data plane.
+- Method authorization is checked for CUSTOM (Lambda TOKEN and REQUEST authorizers, with the result cache) and COGNITO_USER_POOLS (a user pool token is checked for structure, expiry, issuer and scopes; the signature is **not** verified because the emulator has no pool signing keys). `AWS_IAM` methods are checked under `--enforce-auth` only: the call needs a valid SigV4 signature and an identity policy that allows `execute-api:Invoke` on the method ARN. An API resource policy is stored but never evaluated, so a caller only the resource policy allows is refused. SigV4a signatures are not verified and are refused like unsigned calls, and the caller is not passed to the integration in `requestContext.identity`.
 - Lambda integrations run whatever the Lambda mock runs. A function with an uploaded zip but no real engine or registered handler gets the Lambda mock's echo stub: API Gateway returns that echo as a 200 JSON body with an `X-Cloudemu-Lambda-Stub: true` header instead of a malformed-response 502, because it cannot tell a stub from a real function. A real function that returns something other than a proxy response still gets the 502.
 - `HTTP` and `HTTP_PROXY` integrations make a real outbound HTTP(S) request to the configured URI (no redirects followed, the stage's client certificate is not presented, responses over 10 MB are truncated). A `VPC_LINK` connection is validated (the link must exist) but the request still goes straight to the URI: there is no private network.
 - Usage plans enforce throttle (a token bucket per plan and key on the mock's clock; only a per-method override in the plan stage gets its own bucket per resource path and method) and quota (per day, week or month), and count usage for `GetUsage`. Stage method throttling treats a rate and burst of 0 as unset (real API Gateway uses -1 for unlimited). `UpdateUsage`, `ImportApiKeys` and `GenerateDistinctId` are not implemented. An API key with no usage plan that lists the stage is rejected with 403, as in AWS.

@@ -37,12 +37,18 @@ const (
 	msgForbiddenImplicit = "User is not authorized to access this resource"
 	msgInternal          = "Internal server error"
 	msgUnauthorized      = "Unauthorized"
+	msgMissingToken      = "Missing Authentication Token"
 	statusUnauthorized   = 401
 )
 
 // authorize runs the method's authorizer: a Lambda authorizer for CUSTOM, a
-// Cognito token check for COGNITO_USER_POOLS. AWS_IAM and NONE pass.
+// Cognito token check for COGNITO_USER_POOLS. NONE passes, and so does AWS_IAM
+// unless the server refused the caller (AuthFailure).
 func (m *Mock) authorize(ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, reqID string) *driver.ProxyResponse {
+	if req.AuthFailure != nil {
+		return m.authFailureResponse(req, route, reqID)
+	}
+
 	switch route.method.AuthorizationType {
 	case authTypeCustom:
 		if route.authorizer == nil || route.authorizer.Type == driver.AuthorizerCognito {

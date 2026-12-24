@@ -454,7 +454,8 @@ type Drivers struct {
 	// only when that policy grants public access. Route 53 is checked per
 	// operation on hosted zone, health check and change ARNs, with the record
 	// set and VPC condition keys; CloudFront per operation on distribution
-	// ARNs. The other REST services are checked at service level for now: only a grant covering
+	// ARNs. Invoking an API Gateway REST method with AWS_IAM authorization needs
+	// execute-api:Invoke on the method ARN. The other REST services are checked at service level for now: only a grant covering
 	// every action of the service (such as s3:* or AdministratorAccess) lets a
 	// request through, so a fine-grained or resource-scoped REST policy fails
 	// closed until that service gets per-operation checks. The account root and
@@ -668,7 +669,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// (often application/x-www-form-urlencoded), which the query-protocol handlers
 	// below would otherwise claim by content type and reject as InvalidAction.
 	if d.APIGateway != nil {
-		srv.Register(apigatewaysrv.NewDataPlane(d.APIGateway))
+		srv.Register(&apigatewaysrv.DataPlane{Handler: apigatewaysrv.NewDataPlane(d.APIGateway)})
 	}
 
 	// The ECR registry v2 data plane (docker push/pull) routes on /v2/<name>/

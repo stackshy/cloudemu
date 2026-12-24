@@ -82,7 +82,7 @@ func (m *Mock) serveResolved(
 	ctx context.Context, req *driver.ProxyRequest, route *resolvedRoute, ok bool, reqID string,
 ) (*driver.ProxyResponse, time.Duration) {
 	if !ok {
-		return m.gatewayResponse(route, req, reqID, respMissingToken, "Missing Authentication Token"), noIntegration
+		return m.gatewayResponse(route, req, reqID, respMissingToken, msgMissingToken), noIntegration
 	}
 
 	lg := m.newExecLog(route, req, reqID)
