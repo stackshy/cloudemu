@@ -1453,6 +1453,20 @@ func TestPagination(t *testing.T) {
 	assert.Empty(t, second.Header().Get(ocirest.HeaderNextPage), "the last page sets no cursor")
 }
 
+func TestPaginationRejectsInvalidPageToken(t *testing.T) {
+	f := newFixture(t)
+
+	// /vcns goes through scopedList; /publicIps is a direct paginate caller,
+	// so cover both shapes.
+	for _, path := range []string{"/20160918/vcns", "/20160918/publicIps"} {
+		for _, token := range []string{"garbage", "-1"} {
+			w := f.do(http.MethodGet, path+"?compartmentId="+compartment+"&page="+token, nil)
+			require.Equal(t, http.StatusBadRequest, w.Code, "%s page=%s: %s", path, token, w.Body.String())
+			assert.Equal(t, "InvalidParameter", decode(t, w)["code"])
+		}
+	}
+}
+
 func TestMalformedBody(t *testing.T) {
 	f := newFixture(t)
 
