@@ -345,7 +345,7 @@ func TestSetConfigurationValidatesParameter(t *testing.T) {
 		t.Error("SetConfiguration with empty value: expected InvalidArgument")
 	}
 
-	if _, err := m.SetConfiguration(ctx, rdsdriver.ConfigurationConfig{Server: "srv", Name: "work_mem", Value: "4MB"}); err != nil {
+	if _, err := m.SetConfiguration(ctx, rdsdriver.ConfigurationConfig{Server: "srv", Name: "work_mem", Value: "8192"}); err != nil {
 		t.Errorf("SetConfiguration with known parameter: %v", err)
 	}
 

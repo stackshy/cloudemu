@@ -46,6 +46,10 @@ type armServerProps struct {
 	HighAvailability           *armHighAvailability `json:"highAvailability,omitempty"`
 	CreateMode                 string               `json:"createMode,omitempty"`
 	SourceServerResourceID     string               `json:"sourceServerResourceId,omitempty"`
+	Network                    *armNetwork          `json:"network,omitempty"`
+	ReplicationRole            string               `json:"replicationRole,omitempty"`
+	ReplicaCapacity            *int                 `json:"replicaCapacity,omitempty"`
+	Replica                    *armReplica          `json:"replica,omitempty"`
 }
 
 // armHighAvailability mirrors properties.highAvailability on a PostgreSQL
@@ -85,6 +89,12 @@ func toARMServer(inst *rdsdriver.Instance, subscription, resourceGroup string) a
 		FullyQualifiedDomainName: inst.Endpoint,
 		AvailabilityZone:         inst.AvailabilityZone,
 		HighAvailability:         highAvailability(inst),
+	}
+
+	addReplication(props, inst)
+
+	if inst.PublicNetworkAccess != "" {
+		props.Network = &armNetwork{PublicNetworkAccess: inst.PublicNetworkAccess}
 	}
 
 	if inst.AllocatedStorage > 0 {

@@ -15,6 +15,7 @@
 package postgresflex
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -63,6 +64,10 @@ type Mock struct {
 	databases      *memstore.Store[rdsdriver.Database]
 	firewallRules  *memstore.Store[rdsdriver.FirewallRule]
 	configurations *memstore.Store[rdsdriver.Configuration]
+	// administrators key = "server/object id"
+	administrators *memstore.Store[rdsdriver.ServerAdministrator]
+	// virtualEndpoints key = "server/name"
+	virtualEndpoints *memstore.Store[rdsdriver.VirtualEndpoint]
 
 	// instSettle overlays a transient Starting / Updating window over a server's
 	// stored available state so create/modify/restart report the real Azure
@@ -78,13 +83,15 @@ type Mock struct {
 // New creates a new Postgres Flex mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		instances:      memstore.New[rdsdriver.Instance](),
-		snapshots:      memstore.New[rdsdriver.Snapshot](),
-		databases:      memstore.New[rdsdriver.Database](),
-		firewallRules:  memstore.New[rdsdriver.FirewallRule](),
-		configurations: memstore.New[rdsdriver.Configuration](),
-		instSettle:     settle.NewSet(),
-		opts:           opts,
+		instances:        memstore.New[rdsdriver.Instance](),
+		snapshots:        memstore.New[rdsdriver.Snapshot](),
+		databases:        memstore.New[rdsdriver.Database](),
+		firewallRules:    memstore.New[rdsdriver.FirewallRule](),
+		configurations:   memstore.New[rdsdriver.Configuration](),
+		administrators:   memstore.New[rdsdriver.ServerAdministrator](),
+		virtualEndpoints: memstore.New[rdsdriver.VirtualEndpoint](),
+		instSettle:       settle.NewSet(),
+		opts:             opts,
 	}
 }
 
@@ -136,7 +143,7 @@ func flexibleServerResourceID(region, server string) string {
 // flexibleServerEndpoint returns the public DNS endpoint Azure assigns to a
 // Postgres Flex server.
 func flexibleServerEndpoint(server string) string {
-	return server + ".postgres.database.azure.com"
+	return server + serverDomain
 }
 
 func copyTags(src map[string]string) map[string]string {
@@ -208,6 +215,7 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 	}
 
 	inst := m.newInstance(cfg)
+	m.joinReplicationLocked(&inst, &cfg)
 	m.instances.Set(cfg.ID, inst)
 
 	return inst, nil
@@ -276,6 +284,7 @@ func (m *Mock) newInstance(cfg rdsdriver.InstanceConfig) rdsdriver.Instance {
 		AvailabilityZone:        cfg.AvailabilityZone,
 		HighAvailabilityMode:    cfg.HighAvailabilityMode,
 		StandbyAvailabilityZone: cfg.StandbyAvailabilityZone,
+		PublicNetworkAccess:     cmp.Or(cfg.PublicNetworkAccess, publicNetworkEnabled),
 		CreatedAt:               m.opts.Clock.Now().UTC(),
 		Tags:                    copyTags(cfg.Tags),
 		Scope:                   cfg.Scope,
@@ -406,6 +415,10 @@ func applyModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput)
 
 	applyModifyHA(inst, input)
 
+	if input.PublicNetworkAccess != "" {
+		inst.PublicNetworkAccess = input.PublicNetworkAccess
+	}
+
 	if input.Tags != nil {
 		inst.Tags = copyTags(input.Tags)
 	}
@@ -487,27 +500,25 @@ func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope
 	return nil
 }
 
-// deleteChildren removes the databases, firewall rules and configurations that
-// belong to server id, matching Azure's cascade delete on server removal. The
-// caller already holds the write lock.
+// deleteChildren removes everything that belongs to server id, matching Azure's
+// cascade delete on server removal, and drops the server from the virtual
+// endpoints of its primary. The caller already holds the write lock.
 func (m *Mock) deleteChildren(server string) {
 	prefix := server + "/"
 
-	for key := range m.databases.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.databases.Delete(key)
-		}
-	}
+	deleteByPrefix(m.databases, prefix)
+	deleteByPrefix(m.firewallRules, prefix)
+	deleteByPrefix(m.configurations, prefix)
+	deleteByPrefix(m.administrators, prefix)
+	deleteByPrefix(m.virtualEndpoints, prefix)
 
-	for key := range m.firewallRules.All() {
-		if strings.HasPrefix(key, prefix) {
-			m.firewallRules.Delete(key)
-		}
-	}
+	m.dropMemberLocked(server)
+}
 
-	for key := range m.configurations.All() {
+func deleteByPrefix[V any](store *memstore.Store[V], prefix string) {
+	for _, key := range store.Keys() {
 		if strings.HasPrefix(key, prefix) {
-			m.configurations.Delete(key)
+			store.Delete(key)
 		}
 	}
 }
@@ -538,6 +549,7 @@ func (m *Mock) RebootInstance(_ context.Context, id string) error {
 	}
 
 	m.instances.Set(id, inst)
+	m.applyPendingLocked(id)
 
 	// A restart briefly reports Updating (StateRebooting → Updating) before
 	// settling back to Ready under AsyncSettle; a no-op when settle is off.
@@ -569,6 +581,10 @@ func (m *Mock) transitionInstance(id, from, to string, cpu, conns float64, verb 
 
 	inst.State = to
 	m.instances.Set(id, inst)
+
+	if to == rdsdriver.StateAvailable {
+		m.applyPendingLocked(id)
+	}
 
 	// A start/stop transition supersedes any post-create settle window, so the
 	// new terminal state is observed immediately.

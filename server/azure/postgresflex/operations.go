@@ -2,6 +2,7 @@ package postgresflex
 
 import (
 	"net/http"
+	"path"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
@@ -92,6 +93,14 @@ func instanceFromBody(body *armServer, rp *azurearm.ResourcePath) rdsdriver.Inst
 			cfg.HighAvailabilityMode = ha.Mode
 			cfg.StandbyAvailabilityZone = ha.StandbyAvailabilityZone
 		}
+
+		if body.Properties.CreateMode == createModeReplica {
+			cfg.ReadReplicaSource = path.Base(body.Properties.SourceServerResourceID)
+		}
+
+		if body.Properties.Network != nil {
+			cfg.PublicNetworkAccess = body.Properties.Network.publicAccess()
+		}
 	}
 
 	return cfg
@@ -149,8 +158,9 @@ func (h *Handler) upsertOnNameCollision(
 	}
 
 	if len(existing) == 0 || !existing[0].Scope.Matches(requestScope(rp)) {
-		azurearm.WriteError(w, http.StatusConflict, "Conflict",
-			"server name "+rp.ResourceName+" is already in use")
+		azurearm.WriteError(w, http.StatusConflict, rdsdriver.AzureCodeServerNameAlreadyExists,
+			"Specified server name is already used.")
+
 		return nil, false
 	}
 
@@ -187,6 +197,10 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 		if ha := body.Properties.HighAvailability; ha != nil {
 			input.HighAvailabilityMode = ha.Mode
 			input.StandbyAvailabilityZone = ha.StandbyAvailabilityZone
+		}
+
+		if body.Properties.Network != nil {
+			input.PublicNetworkAccess = body.Properties.Network.PublicNetworkAccess
 		}
 	}
 
@@ -228,6 +242,10 @@ func (h *Handler) updateServer(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
+	if !h.promoted(w, r, rp, &body) {
+		return
+	}
+
 	inst, err := h.db.ModifyInstance(r.Context(), rp.ResourceName, modifyInputFromBody(&body))
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -264,12 +282,7 @@ func (h *Handler) deleteServer(w http.ResponseWriter, r *http.Request, rp *azure
 		err = h.db.DeleteInstance(r.Context(), rp.ResourceName)
 	}
 
-	if err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, rp, nil)
+	writeDeleted(w, r, rp, err)
 }
 
 // listServers handles GET on the collection (Servers.ListByResourceGroup /

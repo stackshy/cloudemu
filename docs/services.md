@@ -2495,6 +2495,8 @@ cascade-delete children when their parent server/instance is deleted.
 | `Databases` | Create / Get / List / Delete | `mysqlflex`, `postgresflex`, `cloudsql`, `alloydb` |
 | `FirewallRules` | Create / Get / List / Delete | `mysqlflex`, `postgresflex`, `sql` |
 | `Configurations` | Set / Get / List (server parameters) | `mysqlflex`, `postgresflex` |
+| `ServerAdministrators` | Set / Get / List / Delete (Microsoft Entra administrators) | `postgresflex` |
+| `VirtualEndpoints` | Set / Get / List / Delete | `postgresflex` |
 | `Failover` | `FailoverInstance` | `mysqlflex`, `cloudsql` |
 | `VNetRules` | Create / Get / List / Delete | `sql` |
 | `ElasticPools` | Create / Get / List / Delete | `sql` |
@@ -2503,7 +2505,7 @@ cascade-delete children when their parent server/instance is deleted.
 | `Users` | Create / Get / List / Update / Delete | `cloudsql`, `alloydb` |
 | `SslCerts` | Create / Get / List / Delete | `cloudsql` |
 | `Clonable` | `CloneInstance` | `cloudsql` |
-| `ReplicaPromotion` | `PromoteReplica` | `cloudsql` |
+| `ReplicaPromotion` | `PromoteReplica` | `cloudsql`, `postgresflex` |
 | `ManagedInstances` | managed-instance CRUD + Start/Stop/Failover, managed-database CRUD/List | `sql` |
 | `AlloyDB` | AlloyDB cluster/instance create, CreateSecondary/Promote, instance Failover/Restart, `*Info` accessors | `alloydb` |
 

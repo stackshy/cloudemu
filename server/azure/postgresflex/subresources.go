@@ -41,11 +41,17 @@ type armConfiguration struct {
 }
 
 type armConfigCfg struct {
-	Value         string `json:"value,omitempty"`
-	Source        string `json:"source,omitempty"`
-	DataType      string `json:"dataType,omitempty"`
-	DefaultValue  string `json:"defaultValue,omitempty"`
-	AllowedValues string `json:"allowedValues,omitempty"`
+	// An empty value is a real one, such as no azure.extensions.
+	Value                  string `json:"value"`
+	Source                 string `json:"source,omitempty"`
+	Description            string `json:"description,omitempty"`
+	DataType               string `json:"dataType,omitempty"`
+	DefaultValue           string `json:"defaultValue"`
+	AllowedValues          string `json:"allowedValues,omitempty"`
+	DocumentationLink      string `json:"documentationLink,omitempty"`
+	IsDynamicConfig        bool   `json:"isDynamicConfig"`
+	IsReadOnly             bool   `json:"isReadOnly"`
+	IsConfigPendingRestart bool   `json:"isConfigPendingRestart"`
 }
 
 func childResourceID(rp *azurearm.ResourcePath, subType, name string) string {
@@ -150,12 +156,7 @@ func (*Handler) getDatabase(w http.ResponseWriter, r *http.Request, rp *azurearm
 func (*Handler) deleteDatabase(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db rdsdriver.Databases,
 ) {
-	if err := db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, rp, nil)
+	writeDeleted(w, r, rp, db.DeleteDatabase(r.Context(), rp.ResourceName, rp.SubResourceName))
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -260,12 +261,7 @@ func (*Handler) getFirewallRule(
 func (*Handler) deleteFirewallRule(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, fw rdsdriver.FirewallRules,
 ) {
-	if err := fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName); err != nil {
-		azurearm.WriteCErr(w, err)
-		return
-	}
-
-	writeAccepted(w, r, rp, nil)
+	writeDeleted(w, r, rp, fw.DeleteFirewallRule(r.Context(), rp.ResourceName, rp.SubResourceName))
 }
 
 //nolint:dupl // mirrors the sibling list handler by design.
@@ -347,7 +343,7 @@ func (*Handler) putConfiguration(
 
 	out, err := cf.SetConfiguration(r.Context(), cfg)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeErr(w, err)
 		return
 	}
 
@@ -390,11 +386,16 @@ func toARMConfiguration(c *rdsdriver.Configuration, rp *azurearm.ResourcePath) a
 		Name: c.Name,
 		Type: providerName + "/" + resourceFlexibleServers + "/" + subConfigurations,
 		Properties: &armConfigCfg{
-			Value:         c.Value,
-			Source:        c.Source,
-			DataType:      c.DataType,
-			DefaultValue:  c.DefaultValue,
-			AllowedValues: c.AllowedValues,
+			Value:                  c.Value,
+			Source:                 c.Source,
+			Description:            c.Description,
+			DataType:               c.DataType,
+			DefaultValue:           c.DefaultValue,
+			AllowedValues:          c.AllowedValues,
+			DocumentationLink:      c.DocumentationLink,
+			IsDynamicConfig:        c.IsDynamicConfig,
+			IsReadOnly:             c.IsReadOnly,
+			IsConfigPendingRestart: c.IsConfigPendingRestart,
 		},
 	}
 }
