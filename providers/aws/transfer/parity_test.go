@@ -7,20 +7,23 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/transfer/driver"
 )
 
+const testCertARN = "arn:aws:acm:us-east-1:123456789012:certificate/abc"
+
 func TestCreateServerRejectsInvalidCombinations(t *testing.T) {
 	cases := map[string]driver.Server{
-		"bad endpoint type":    {EndpointType: "BOGUS"},
-		"bad idp type":         {IdentityProviderType: "BOGUS"},
-		"duplicate proto":      {Protocols: []string{"SFTP", "SFTP"}},
-		"as2 with sftp":        {Protocols: []string{"AS2", "SFTP"}, EndpointType: "VPC"},
-		"as2 on public":        {Protocols: []string{"AS2"}},
-		"as2 on vpc_endpoint":  {Protocols: []string{"AS2"}, EndpointType: "VPC_ENDPOINT"},
-		"as2 with efs domain":  {Protocols: []string{"AS2"}, EndpointType: "VPC", Domain: "EFS"},
-		"ftp on public":        {Protocols: []string{"FTP"}, IdentityProviderType: "API_GATEWAY"},
-		"ftp on vpc_endpoint":  {Protocols: []string{"FTP"}, EndpointType: "VPC_ENDPOINT", IdentityProviderType: "API_GATEWAY"},
-		"ftp service managed":  {Protocols: []string{"FTP"}, EndpointType: "VPC"},
-		"ftps on public":       {Protocols: []string{"FTPS"}, EndpointType: "PUBLIC", IdentityProviderType: "API_GATEWAY", Certificate: "arn:aws:acm:us-east-1:123456789012:certificate/abc"},
-		"ftps service managed": {Protocols: []string{"FTPS"}, EndpointType: "VPC", Certificate: "arn:aws:acm:us-east-1:123456789012:certificate/abc"},
+		"bad endpoint type":   {EndpointType: "BOGUS"},
+		"bad idp type":        {IdentityProviderType: "BOGUS"},
+		"duplicate proto":     {Protocols: []string{"SFTP", "SFTP"}},
+		"as2 with sftp":       {Protocols: []string{"AS2", "SFTP"}, EndpointType: "VPC"},
+		"as2 on public":       {Protocols: []string{"AS2"}},
+		"as2 on vpc_endpoint": {Protocols: []string{"AS2"}, EndpointType: "VPC_ENDPOINT"},
+		"as2 with efs domain": {Protocols: []string{"AS2"}, EndpointType: "VPC", Domain: "EFS"},
+		"ftp on public":       {Protocols: []string{"FTP"}, IdentityProviderType: "API_GATEWAY"},
+		"ftp on vpc_endpoint": {Protocols: []string{"FTP"}, EndpointType: "VPC_ENDPOINT", IdentityProviderType: "API_GATEWAY"},
+		"ftp service managed": {Protocols: []string{"FTP"}, EndpointType: "VPC"},
+		"ftps on public": {Protocols: []string{"FTPS"}, EndpointType: "PUBLIC", IdentityProviderType: "AWS_LAMBDA",
+			Certificate: testCertARN},
+		"ftps service managed": {Protocols: []string{"FTPS"}, EndpointType: "VPC", Certificate: testCertARN},
 		"ftps without cert":    {Protocols: []string{"FTPS"}, EndpointType: "VPC", IdentityProviderType: "API_GATEWAY"},
 	}
 
@@ -42,7 +45,7 @@ func TestCreateServerRejectsInvalidCombinations(t *testing.T) {
 			Protocols:            []string{"FTPS"},
 			EndpointType:         "VPC",
 			IdentityProviderType: "AWS_LAMBDA",
-			Certificate:          "arn:aws:acm:us-east-1:123456789012:certificate/abc",
+			Certificate:          testCertARN,
 		},
 		"vpc as2 s3": {
 			Protocols:    []string{"AS2"},
@@ -98,7 +101,7 @@ func TestUpdateServerValidatesMergedState(t *testing.T) {
 	requireNoError(t, m.UpdateServer(ctx, id, driver.ServerUpdate{
 		EndpointType: ptr("VPC"),
 		Protocols:    []string{"FTP", "FTPS"},
-		Certificate:  ptr("arn:aws:acm:us-east-1:123456789012:certificate/abc"),
+		Certificate:  ptr(testCertARN),
 	}), "valid FTP+FTPS update")
 
 	smID, err := m.CreateServer(ctx, driver.Server{EndpointType: driver.EndpointTypeVPC})
