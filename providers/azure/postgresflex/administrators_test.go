@@ -16,11 +16,20 @@ func serversMock(t *testing.T, names ...string) *Mock {
 	m := newTestMock()
 
 	for _, name := range names {
-		_, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: name})
+		_, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: name, SKUTier: "GeneralPurpose"})
 		requireNoError(t, err)
 	}
 
 	return m
+}
+
+func addReplicas(t *testing.T, m *Mock, source string, names ...string) {
+	t.Helper()
+
+	for _, name := range names {
+		_, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: name, ReadReplicaSource: source})
+		requireNoError(t, err)
+	}
 }
 
 func TestServerAdministrators(t *testing.T) {
@@ -63,7 +72,9 @@ func TestServerAdministrators(t *testing.T) {
 
 func TestVirtualEndpoints(t *testing.T) {
 	ctx := context.Background()
-	m := serversMock(t, "main", "replica", "other")
+	m := serversMock(t, "main", "stranger")
+	addReplicas(t, m, "main", "replica", "other")
+
 	cfg := rdsdriver.VirtualEndpointConfig{Server: "main", Name: "ve-1", EndpointType: "ReadWrite", Members: []string{"replica"}}
 
 	e, err := m.SetVirtualEndpoint(ctx, cfg)
@@ -78,6 +89,8 @@ func TestVirtualEndpoints(t *testing.T) {
 		"trailing dash":  {Server: "main", Name: "abc-", EndpointType: "ReadWrite"},
 		"type":           {Server: "main", Name: "ve-1", EndpointType: "ReadOnly"},
 		"unknown member": {Server: "main", Name: "ve-1", EndpointType: "ReadWrite", Members: []string{"none"}},
+		"not a replica":  {Server: "main", Name: "ve-1", EndpointType: "ReadWrite", Members: []string{"stranger"}},
+		"on a replica":   {Server: "replica", Name: "ve-3", EndpointType: "ReadWrite"},
 		"two members":    {Server: "main", Name: "ve-1", EndpointType: "ReadWrite", Members: []string{"replica", "other"}},
 	} {
 		if _, err := m.SetVirtualEndpoint(ctx, bad); armCode(err) != "InvalidParameterValue" {
@@ -87,7 +100,7 @@ func TestVirtualEndpoints(t *testing.T) {
 
 	for name, taken := range map[string]rdsdriver.VirtualEndpointConfig{
 		"second on the server": {Server: "main", Name: "ve-2", EndpointType: "ReadWrite"},
-		"name of another":      {Server: "other", Name: "VE-1", EndpointType: "ReadWrite"},
+		"name of another":      {Server: "stranger", Name: "VE-1", EndpointType: "ReadWrite"},
 	} {
 		if _, err := m.SetVirtualEndpoint(ctx, taken); !cerrors.IsAlreadyExists(err) {
 			t.Errorf("%s: %v", name, err)

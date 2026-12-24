@@ -112,7 +112,7 @@ func TestSDKVirtualEndpoints(t *testing.T) {
 	ctx := context.Background()
 	cf := newV4Factory(t)
 	putServer(t, cf, "rg-team-a", "main")
-	putServer(t, cf, "rg-team-a", "replica")
+	putReplica(t, cf, "rg-team-a", "replica", "rg-team-a", "main")
 
 	eps := cf.NewVirtualEndpointsClient()
 	props := &pgv4.VirtualEndpointResourceProperties{

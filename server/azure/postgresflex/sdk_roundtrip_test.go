@@ -17,6 +17,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
@@ -62,8 +63,13 @@ const subID = "sub-1"
 func newClientOpts(t *testing.T, opts ...config.Option) *arm.ClientOptions {
 	t.Helper()
 
-	cloudP := cloudemu.NewAzure(opts...)
-	srv := azureserver.New(azureserver.Drivers{PostgresFlex: cloudP.PostgresFlex})
+	return clientOptsFor(t, cloudemu.NewAzure(opts...).PostgresFlex)
+}
+
+func clientOptsFor(t *testing.T, provider *postgresflex.Mock) *arm.ClientOptions {
+	t.Helper()
+
+	srv := azureserver.New(azureserver.Drivers{PostgresFlex: provider})
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)

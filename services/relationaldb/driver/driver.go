@@ -161,10 +161,12 @@ type InstanceConfig struct {
 	AzureFlex AzureFlexOptions
 	Tags      map[string]string
 	// ReadReplicaSource names the server an Azure PostgreSQL Flexible Server
-	// replicates from; empty for a primary. PublicNetworkAccess is its network
-	// setting (Enabled/Disabled), defaulted to Enabled. Other engines ignore both.
-	ReadReplicaSource   string
-	PublicNetworkAccess string
+	// replicates from, and ReadReplicaSourceScope the resource group it must be
+	// in; empty for a primary. PublicNetworkAccess is its network setting
+	// (Enabled/Disabled), defaulted to Enabled. Other engines ignore them.
+	ReadReplicaSource      string
+	ReadReplicaSourceScope scope.Scope
+	PublicNetworkAccess    string
 	// Scope records where the resource lives (Azure subscription/resource
 	// group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope
@@ -250,6 +252,10 @@ type Instance struct {
 	// setting. Empty for other engines.
 	ReplicationRole     string
 	PublicNetworkAccess string
+	// EngineDatabase is the id of the server whose real engine database this one
+	// uses, set on an Azure PostgreSQL read replica and kept when it is promoted.
+	// Empty means its own.
+	EngineDatabase string
 	// PendingModifiedValues holds the deferrable ModifyDBInstance changes that
 	// have been requested with ApplyImmediately=false but not yet applied. It is
 	// nil when nothing is pending (AWS RDS DBInstance.PendingModifiedValues).
@@ -398,6 +404,9 @@ type ModifyInstanceInput struct {
 	// update with ErrSettingsVersionMismatch; zero applies it unconditionally.
 	// Cloud SQL-only.
 	GCPSettingsVersion int64
+	// PromoteReplica turns an Azure PostgreSQL read replica into an independent
+	// server, together with the other changes. Other engines ignore it.
+	PromoteReplica bool
 	// AzureFlex updates the Azure Flexible Server storage and backup toggles;
 	// an empty field means "no change". Other engines ignore it.
 	AzureFlex AzureFlexOptions

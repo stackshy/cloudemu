@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/relationaldb/dbengine"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
@@ -16,43 +17,125 @@ const (
 	roleGeoAsyncReplica = "GeoAsyncReplica"
 
 	publicNetworkEnabled = "Enabled"
+	tierBurstable        = "Burstable"
+
+	// maxReplicas is the number of replicas one server can be the source of.
+	maxReplicas = 5
+	// minCascadeVersion is the first version whose replicas can have replicas.
+	minCascadeVersion = 14
 )
 
 var _ rdsdriver.ReplicaPromotion = (*Mock)(nil)
 
+func invalidReplica(format string, args ...any) error {
+	return rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue, format, args...)
+}
+
+// replicasLocked returns the servers that replicate from source. The caller
+// holds the lock.
+func (m *Mock) replicasLocked(source string) []string {
+	var out []string
+
+	for _, id := range m.instances.Keys() {
+		if inst, ok := m.instances.Get(id); ok && inst.ReadReplicaSource == source {
+			out = append(out, id)
+		}
+	}
+
+	return out
+}
+
+// replicaSourceLocked returns the server a new replica reads from, after the
+// checks Azure documents for one. See
+// https://learn.microsoft.com/azure/postgresql/read-replica/concepts-read-replicas.
+func (m *Mock) replicaSourceLocked(cfg *rdsdriver.InstanceConfig) (*rdsdriver.Instance, error) {
+	source, ok := m.instances.Get(cfg.ReadReplicaSource)
+	if !ok || !source.Scope.VisibleIn(cfg.ReadReplicaSourceScope) {
+		return nil, cerrors.Newf(cerrors.NotFound, "source server %q not found", cfg.ReadReplicaSource)
+	}
+
+	if strings.EqualFold(source.SKUTier, tierBurstable) || strings.EqualFold(cfg.SKUTier, tierBurstable) {
+		return nil, invalidReplica("read replicas are not supported on the Burstable compute tier")
+	}
+
+	if len(m.replicasLocked(source.ID)) >= maxReplicas {
+		return nil, invalidReplica("server %q already has %d read replicas, the maximum", source.ID, maxReplicas)
+	}
+
+	return &source, m.checkCascadeLocked(&source)
+}
+
+// checkCascadeLocked refuses a replica of a replica below the documented version
+// and beyond the second level.
+func (m *Mock) checkCascadeLocked(source *rdsdriver.Instance) error {
+	if source.ReadReplicaSource == "" {
+		return nil
+	}
+
+	if major, _ := parametersFor(source); major < minCascadeVersion {
+		return invalidReplica("a replica of a replica needs PostgreSQL %d or later", minCascadeVersion)
+	}
+
+	if parent, ok := m.instances.Get(source.ReadReplicaSource); ok && parent.ReadReplicaSource != "" {
+		return invalidReplica("server %q is a second-level replica and cannot have replicas", source.ID)
+	}
+
+	return nil
+}
+
 // joinReplicationLocked sets the replication role of a new server. A read
-// replica takes the version, login, sku and storage of its source unless the
-// request names them; a replica in another region is a geo replica. The caller
-// holds the write lock.
-func (m *Mock) joinReplicationLocked(inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig) {
+// replica takes the version, login, sku, storage and server parameters of its
+// source; the request can name another size. A replica in another region is a
+// geo replica. The caller holds the write lock.
+func (m *Mock) joinReplicationLocked(inst *rdsdriver.Instance, cfg *rdsdriver.InstanceConfig) error {
 	inst.ReplicationRole = rolePrimary
 
 	if cfg.ReadReplicaSource == "" {
-		return
+		return nil
+	}
+
+	source, err := m.replicaSourceLocked(cfg)
+	if err != nil {
+		return err
 	}
 
 	inst.ReplicationRole = roleAsyncReplica
-	inst.ReadReplicaSource = cfg.ReadReplicaSource
-
-	source, ok := m.instances.Get(cfg.ReadReplicaSource)
-	if !ok {
-		return
-	}
+	inst.ReadReplicaSource = source.ID
 
 	if !strings.EqualFold(source.Location, inst.Location) {
 		inst.ReplicationRole = roleGeoAsyncReplica
 	}
 
 	inst.EngineVersion = cmp.Or(cfg.EngineVersion, source.EngineVersion)
-	inst.MasterUsername = cmp.Or(cfg.MasterUsername, source.MasterUsername)
+	inst.MasterUsername = source.MasterUsername
 	inst.InstanceClass = cmp.Or(cfg.InstanceClass, source.InstanceClass)
 	inst.SKUTier = cmp.Or(cfg.SKUTier, source.SKUTier)
 	inst.AllocatedStorage = cmp.Or(cfg.AllocatedStorage, source.AllocatedStorage)
 
+	m.copyParametersLocked(source.ID, inst.ID)
+
 	// With a real engine the replica serves the data of its source, so it takes
 	// the source's address and gets no database of its own.
-	if m.opts.DatabaseEngine != nil && hasEngineAddress(&source) {
-		inst.Endpoint, inst.Port = source.Endpoint, source.Port
+	if m.opts.DatabaseEngine != nil && hasEngineAddress(source) {
+		inst.Endpoint, inst.Port, inst.DBName = source.Endpoint, source.Port, source.DBName
+		inst.EngineDatabase = engineDatabase(source)
+	}
+
+	return nil
+}
+
+// copyParametersLocked gives a new replica the parameter values of its source.
+// Later changes on either side stay separate.
+func (m *Mock) copyParametersLocked(source, replica string) {
+	for _, key := range m.configurations.Keys() {
+		conf, ok := m.configurations.Get(key)
+		if !ok || conf.Server != source {
+			continue
+		}
+
+		conf.Server, conf.ARN = replica, m.childARN(replica, subConfigurations, conf.Name)
+		conf.IsConfigPendingRestart = false
+		m.configurations.Set(parameterKey(replica, conf.Name), conf)
 	}
 }
 
@@ -62,25 +145,48 @@ func hasEngineAddress(inst *rdsdriver.Instance) bool {
 	return inst.Endpoint != flexibleServerEndpoint(inst.ID)
 }
 
+// engineDatabase returns the id the engine knows the database of inst by: its
+// own, or that of the server it was a replica of.
+func engineDatabase(inst *rdsdriver.Instance) string {
+	return cmp.Or(inst.EngineDatabase, inst.ID)
+}
+
+// dropEngineDatabaseLocked removes the real database behind inst, unless another
+// server still uses it. The caller holds the write lock.
+func (m *Mock) dropEngineDatabaseLocked(ctx context.Context, inst *rdsdriver.Instance) error {
+	target := *inst
+	target.ID = engineDatabase(inst)
+
+	for _, id := range m.instances.Keys() {
+		if other, ok := m.instances.Get(id); ok && id != inst.ID && engineDatabase(&other) == target.ID {
+			return nil
+		}
+	}
+
+	return dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &target)
+}
+
 // PromoteReplica turns a read replica into an independent server and drops it
 // from the virtual endpoints of its source.
-func (m *Mock) PromoteReplica(_ context.Context, id string) error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+func (m *Mock) PromoteReplica(ctx context.Context, id string) error {
+	_, err := m.ModifyInstance(ctx, id, rdsdriver.ModifyInstanceInput{PromoteReplica: true})
 
-	inst, ok := m.instances.Get(id)
-	if !ok {
-		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+	return err
+}
+
+// checkModify refuses the changes a read replica does not support. The password
+// is that of the source, also in a request that promotes the replica.
+func checkModify(inst *rdsdriver.Instance, input *rdsdriver.ModifyInstanceInput) error {
+	replica := inst.ReadReplicaSource != ""
+
+	if input.PromoteReplica && !replica {
+		return cerrors.Newf(cerrors.InvalidArgument, "server %q is not a read replica", inst.ID)
 	}
 
-	if inst.ReadReplicaSource == "" {
-		return cerrors.Newf(cerrors.InvalidArgument, "server %q is not a read replica", id)
+	if input.MasterUserPassword != "" && replica {
+		return invalidReplica("the administrator password of the read replica %q cannot be changed: "+
+			"promote it first, then change the password in a second request", inst.ID)
 	}
-
-	inst.ReadReplicaSource = ""
-	inst.ReplicationRole = rolePrimary
-	m.instances.Set(id, inst)
-	m.dropMemberLocked(id)
 
 	return nil
 }

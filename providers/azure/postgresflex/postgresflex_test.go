@@ -140,10 +140,10 @@ func TestDescribeAll(t *testing.T) {
 	m := newTestMock()
 	ctx := context.Background()
 
-	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "a"})
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv-a"})
 	requireNoError(t, err)
 
-	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "b"})
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv-b"})
 	requireNoError(t, err)
 
 	all, err := m.DescribeInstances(ctx, nil)

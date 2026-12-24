@@ -58,6 +58,10 @@ var (
 type Mock struct {
 	mu sync.RWMutex
 
+	// engineMu serializes password changes and deletes on the real engine. It is
+	// taken before mu.
+	engineMu sync.Mutex
+
 	instances *memstore.Store[rdsdriver.Instance]
 	snapshots *memstore.Store[rdsdriver.Snapshot]
 
@@ -216,8 +220,17 @@ func (m *Mock) reserveInstance(cfg rdsdriver.InstanceConfig) (rdsdriver.Instance
 		return rdsdriver.Instance{}, cerrors.Newf(cerrors.AlreadyExists, "Postgres Flex server %q already exists", cfg.ID)
 	}
 
+	// Checked for new servers only: an older snapshot can hold other names.
+	if !validServerName(cfg.ID) {
+		return rdsdriver.Instance{}, rdsdriver.AzureErrorf(cerrors.InvalidArgument, rdsdriver.AzureCodeInvalidParameterValue, invalidNameMessage)
+	}
+
 	inst := m.newInstance(cfg)
-	m.joinReplicationLocked(&inst, &cfg)
+
+	if err := m.joinReplicationLocked(&inst, &cfg); err != nil {
+		return rdsdriver.Instance{}, err
+	}
+
 	m.instances.Set(cfg.ID, inst)
 
 	return inst, nil
@@ -358,21 +371,34 @@ func (m *Mock) DescribeInstances(_ context.Context, ids []string) ([]rdsdriver.I
 func (m *Mock) ModifyInstance(
 	ctx context.Context, id string, input rdsdriver.ModifyInstanceInput,
 ) (*rdsdriver.Instance, error) {
+	if input.MasterUserPassword != "" {
+		m.engineMu.Lock()
+		defer m.engineMu.Unlock()
+	}
+
+	rotated, err := m.rotatePassword(ctx, id, &input)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	inst, ok := m.instances.Get(id)
-	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
-	}
-
-	// Rotate the administrator password on the backing engine (a no-op when the
-	// request carries none) so the new credential actually authenticates.
-	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+	inst, err := m.modifiableLocked(id, &input)
+	if err != nil {
 		return nil, err
 	}
 
 	applyModify(&inst, &input)
+
+	if rotated != nil {
+		inst.Endpoint, inst.Port = rotated.Endpoint, rotated.Port
+	}
+
+	if input.PromoteReplica {
+		inst.ReadReplicaSource, inst.ReplicationRole = "", rolePrimary
+		m.dropMemberLocked(id)
+	}
 
 	m.instances.Set(id, inst)
 
@@ -385,6 +411,45 @@ func (m *Mock) ModifyInstance(
 	out.State = m.settleState(id, out.State)
 
 	return &out, nil
+}
+
+// modifiableLocked returns the server when it can take input. The caller holds
+// the lock.
+func (m *Mock) modifiableLocked(id string, input *rdsdriver.ModifyInstanceInput) (rdsdriver.Instance, error) {
+	inst, ok := m.instances.Get(id)
+	if !ok {
+		return rdsdriver.Instance{}, cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
+	}
+
+	return inst, checkModify(&inst, input)
+}
+
+// rotatePassword sets a new administrator password on the engine and returns the
+// address the engine gave, or nil when the request has no password. It leaves
+// the provider lock free during the engine call, so other requests go on. The
+// caller holds engineMu, which keeps a delete from running in between.
+func (m *Mock) rotatePassword(
+	ctx context.Context, id string, input *rdsdriver.ModifyInstanceInput,
+) (*rdsdriver.Instance, error) {
+	if input.MasterUserPassword == "" {
+		return nil, nil //nolint:nilnil // nothing to change is not an error
+	}
+
+	m.mu.RLock()
+	inst, err := m.modifiableLocked(id, input)
+	m.mu.RUnlock()
+
+	if err != nil {
+		return nil, err
+	}
+
+	inst.ID = engineDatabase(&inst)
+
+	if err := dbengine.RotatePassword(ctx, m.opts.DatabaseEngine, &inst, input.MasterUserPassword); err != nil {
+		return nil, err
+	}
+
+	return &inst, nil
 }
 
 // applyModify overlays the non-empty fields of input onto inst; a zero-valued
@@ -457,41 +522,57 @@ func (m *Mock) DeleteInstanceInScope(ctx context.Context, id string, filter scop
 	return m.deleteInstanceScoped(ctx, id, filter)
 }
 
-// deleteInstanceScoped performs the get-check-delete under a single lock
-// acquisition so the scope check and the delete are atomic. A zero filter
-// matches any scope (see scope.Scope.Matches), so DeleteInstance's unscoped
-// callers are unaffected.
 // PurgeResourceGroup deletes every server recorded under the resource group,
-// with its databases, firewall rules and configurations. It backs the ARM
-// resource-group delete cascade. An unscoped server is never selected.
+// with everything that belongs to it. It backs the ARM resource-group delete
+// cascade. An unscoped server is never selected. A server goes after its
+// replicas; one with a replica in another group stays and is an error.
 func (m *Mock) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
-	var errs []error
+	for {
+		var errs []error
 
-	for _, id := range m.instances.Keys() {
-		inst, ok := m.instances.Get(id)
-		if !ok || !inst.Scope.InResourceGroup(subscription, resourceGroup) {
-			continue
+		deleted := false
+
+		for _, id := range m.instances.Keys() {
+			inst, ok := m.instances.Get(id)
+			if !ok || !inst.Scope.InResourceGroup(subscription, resourceGroup) {
+				continue
+			}
+
+			if err := m.deleteInstanceScoped(ctx, id, inst.Scope); err == nil {
+				deleted = true
+			} else if !cerrors.IsNotFound(err) {
+				errs = append(errs, err)
+			}
 		}
 
-		if err := m.deleteInstanceScoped(ctx, id, inst.Scope); err != nil && !cerrors.IsNotFound(err) {
-			errs = append(errs, err)
+		if !deleted || len(errs) == 0 {
+			return errors.Join(errs...)
 		}
 	}
-
-	return errors.Join(errs...)
 }
 
+// deleteInstanceScoped performs the get-check-delete under a single lock
+// acquisition so the scope check and the delete are atomic. A zero filter
+// matches any scope (see scope.Scope.VisibleIn), so DeleteInstance's unscoped
+// callers are unaffected.
 func (m *Mock) deleteInstanceScoped(ctx context.Context, id string, filter scope.Scope) error {
+	m.engineMu.Lock()
+	defer m.engineMu.Unlock()
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	inst, ok := m.instances.Get(id)
-	if !ok || !inst.Scope.Matches(filter) {
+	if !ok || !inst.Scope.VisibleIn(filter) {
 		return cerrors.Newf(cerrors.NotFound, "Postgres Flex server %q not found", id)
 	}
 
-	// Tear down the real database backing the server, if any.
-	if err := dbengine.Deprovision(ctx, m.opts.DatabaseEngine, &inst); err != nil {
+	if replicas := m.replicasLocked(id); len(replicas) > 0 {
+		return cerrors.Newf(cerrors.FailedPrecondition,
+			"server %q has read replicas (%s): delete them first", id, strings.Join(replicas, ", "))
+	}
+
+	if err := m.dropEngineDatabaseLocked(ctx, &inst); err != nil {
 		return err
 	}
 

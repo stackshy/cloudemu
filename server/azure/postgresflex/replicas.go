@@ -1,7 +1,10 @@
 package postgresflex
 
 import (
+	"cmp"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
@@ -15,6 +18,8 @@ const (
 	// block of the newer API versions.
 	roleNone          = "None"
 	promoteStandalone = "standalone"
+
+	publicNetworkEnabled = "Enabled"
 
 	// maxReplicas is the number of read replicas one server can have.
 	maxReplicas = 5
@@ -57,27 +62,66 @@ func addReplication(props *armServerProps, inst *rdsdriver.Instance) {
 	props.Replica = &armReplica{Role: role, Capacity: &capacity}
 }
 
-// promoted runs the promotion a server update asks for, if any. It writes the
-// wire error and returns false when the promotion fails.
-func (h *Handler) promoted(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, body *armServer) bool {
+// promotes reports whether an update asks to make a replica independent.
+func promotes(body *armServer) bool {
 	if body.Properties == nil {
-		return true
-	}
-
-	replica := body.Properties.Replica
-	if body.Properties.ReplicationRole != roleNone && (replica == nil || replica.PromoteMode != promoteStandalone) {
-		return true
-	}
-
-	db, ok := h.db.(rdsdriver.ReplicaPromotion)
-	if !ok {
-		return true
-	}
-
-	if err := db.PromoteReplica(r.Context(), rp.ResourceName); err != nil {
-		writeErr(w, err)
 		return false
 	}
 
+	replica := body.Properties.Replica
+
+	return body.Properties.ReplicationRole == roleNone || replica != nil && replica.PromoteMode == promoteStandalone
+}
+
+func text(s *string) string {
+	if s == nil {
+		return ""
+	}
+
+	return *s
+}
+
+// readReplicaSource puts the source server of a replica create in cfg. It
+// writes the wire error and returns false when the id is not that of a flexible
+// server.
+func readReplicaSource(w http.ResponseWriter, body *armServer, cfg *rdsdriver.InstanceConfig) bool {
+	if body.Properties == nil || text(body.Properties.CreateMode) != createModeReplica {
+		return true
+	}
+
+	id := text(body.Properties.SourceServerResourceID)
+
+	source, ok := azurearm.ParsePath(id)
+	if !ok || source.ResourceGroup == "" || source.ResourceName == "" || source.SubResource != "" ||
+		!strings.EqualFold(source.Provider, providerName) || !strings.EqualFold(source.ResourceType, resourceFlexibleServers) {
+		azurearm.WriteError(w, http.StatusBadRequest, rdsdriver.AzureCodeInvalidParameterValue,
+			fmt.Sprintf("sourceServerResourceId %q is not the resource id of a flexible server.", id))
+
+		return false
+	}
+
+	cfg.ReadReplicaSource, cfg.ReadReplicaSourceScope = source.ResourceName, requestScope(&source)
+
 	return true
+}
+
+// render converts inst to ARM JSON. A replica also names its source, by the
+// resource group the source is in now.
+func (h *Handler) render(r *http.Request, inst *rdsdriver.Instance, subscription, resourceGroup string) armServer {
+	out := toARMServer(inst, subscription, resourceGroup)
+	if inst.ReadReplicaSource == "" {
+		return out
+	}
+
+	sources, err := h.db.DescribeInstances(r.Context(), []string{inst.ReadReplicaSource})
+	if err != nil || len(sources) == 0 {
+		return out
+	}
+
+	owner := sources[0].Scope
+	id := azurearm.BuildResourceID(cmp.Or(owner.Subscription, subscription), cmp.Or(owner.ResourceGroup, resourceGroup),
+		providerName, resourceFlexibleServers, inst.ReadReplicaSource)
+	out.Properties.SourceServerResourceID = &id
+
+	return out
 }

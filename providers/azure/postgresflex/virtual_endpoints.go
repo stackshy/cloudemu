@@ -21,6 +21,9 @@ const (
 
 	minNameLength = 3
 	maxNameLength = 63
+
+	invalidNameMessage = "Server name must have 3 to 63 lower-case letters, digits or hyphens, " +
+		"and can't start or end with a hyphen."
 )
 
 func cloneEndpoint(e *rdsdriver.VirtualEndpoint) *rdsdriver.VirtualEndpoint {
@@ -50,6 +53,10 @@ func (m *Mock) SetVirtualEndpoint(
 
 	if err := m.requireServer(cfg.Server); err != nil {
 		return nil, err
+	}
+
+	if inst, _ := m.instances.Get(cfg.Server); inst.ReadReplicaSource != "" {
+		return nil, invalidEndpoint("server %q is a read replica: virtual endpoints belong to the primary server", cfg.Server)
 	}
 
 	for _, e := range m.virtualEndpoints.SortedValues() {
@@ -107,8 +114,8 @@ func (m *Mock) storeEndpointLocked(cfg *rdsdriver.VirtualEndpointConfig) (*rdsdr
 			continue
 		}
 
-		if _, ok := m.instances.Get(name); !ok {
-			return nil, invalidEndpoint("member server %q not found", name)
+		if member, ok := m.instances.Get(name); !ok || member.ReadReplicaSource != cfg.Server {
+			return nil, invalidEndpoint("member %q is not server %q or one of its read replicas", name, cfg.Server)
 		}
 
 		members = append(members, name)
@@ -196,12 +203,16 @@ func (m *Mock) DeleteVirtualEndpoint(_ context.Context, server, name string) err
 	return nil
 }
 
+func validServerName(name string) bool {
+	ok, _ := regexp.MatchString(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`, name)
+
+	return ok && len(name) >= minNameLength && len(name) <= maxNameLength
+}
+
 // CheckServerName reports whether a new flexible server can take name.
 func (m *Mock) CheckServerName(_ context.Context, name string) (*rdsdriver.NameAvailability, error) {
-	valid, _ := regexp.MatchString(`^[a-z0-9][a-z0-9-]*[a-z0-9]$`, name)
-	if !valid || len(name) < minNameLength || len(name) > maxNameLength {
-		return &rdsdriver.NameAvailability{Name: name, Reason: "Invalid",
-			Message: "Server name must have 3 to 63 lower-case letters, digits or hyphens, and can't start or end with a hyphen."}, nil
+	if !validServerName(name) {
+		return &rdsdriver.NameAvailability{Name: name, Reason: "Invalid", Message: invalidNameMessage}, nil
 	}
 
 	m.mu.RLock()
