@@ -9,83 +9,215 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
-// RoleAssignmentConfig is the input to CreateRoleAssignment: an Azure RBAC
+// RoleAssignmentConfig is the input to PutRoleAssignment: an Azure RBAC
 // (principal, roleDefinition, scope) binding. It has no AWS-shaped equivalent,
 // so it lives on the concrete Mock rather than the driver.IAM interface: the
 // Azure wire server (server/azure/iam) calls these methods directly.
 type RoleAssignmentConfig struct {
-	ID               string // the assignment GUID (the ARM {id} path segment)
-	RoleDefinitionID string // relative or fully scope-qualified roleDefinitions id
-	PrincipalID      string
-	PrincipalType    string
-	Scope            string
-	Description      string
+	ID                                 string // the assignment GUID (the ARM {id} path segment)
+	RoleDefinitionID                   string // relative or fully scope-qualified roleDefinitions id
+	PrincipalID                        string
+	PrincipalType                      string
+	Scope                              string
+	Description                        string
+	Condition                          string
+	ConditionVersion                   string
+	DelegatedManagedIdentityResourceID string
 }
 
 // RoleAssignmentInfo is the stored state of an Azure role assignment,
 // returned by every RoleAssignment* method.
 type RoleAssignmentInfo struct {
-	ID               string
-	RoleDefinitionID string
-	PrincipalID      string
-	PrincipalType    string
-	Scope            string
-	Description      string
-	CreatedOn        string
-	UpdatedOn        string
+	ID                                 string
+	RoleDefinitionID                   string
+	PrincipalID                        string
+	PrincipalType                      string
+	Scope                              string
+	Description                        string
+	Condition                          string
+	ConditionVersion                   string
+	DelegatedManagedIdentityResourceID string
+	CreatedOn                          string
+	UpdatedOn                          string
 }
 
-// CreateRoleAssignment stores a new role assignment. It enforces, atomically
-// under m.mu, the two uniqueness invariants real Azure applies: the
-// assignment id (GUID) must be unused, and the (principalId, roleDefinition,
-// scope) triple must not already be bound under a different id.
+const (
+	// defaultPrincipalType is what Azure records when principalType is omitted.
+	defaultPrincipalType = "User"
+
+	// conditionVersionV2 is the only condition language version Azure accepts,
+	// and the one it applies when a condition is given without a version.
+	conditionVersionV2 = "2.0"
+)
+
+// PutRoleAssignment creates the role assignment, or updates it when the id is
+// already taken, and reports whether it was created. It enforces atomically
+// the rules real Azure applies:
+//   - the id must be a GUID (InvalidArgument);
+//   - an existing assignment keeps its principal, role definition and scope;
+//     only description, condition, conditionVersion, principalType and the
+//     delegated identity may change (FailedPrecondition otherwise);
+//   - a (principal, role definition, scope) triple is bound at most once
+//     (AlreadyExists for a second id).
+func (m *Mock) PutRoleAssignment(_ context.Context, cfg *RoleAssignmentConfig) (*RoleAssignmentInfo, bool, error) {
+	if !IsGUID(cfg.ID) {
+		return nil, false, cerrors.Newf(cerrors.InvalidArgument,
+			"The role assignment ID '%s' is not valid. The role assignment ID must be a GUID.", cfg.ID)
+	}
+
+	return m.putRoleAssignment(cfg, true)
+}
+
+// CreateRoleAssignment stores a new role assignment and fails with
+// AlreadyExists when the id is taken or the (principal, role definition,
+// scope) triple is already bound. Unlike PutRoleAssignment it never updates
+// and accepts any non-empty id, as it always has for library callers.
+//
+// Deprecated: use PutRoleAssignment, which follows Azure's create-or-update
+// semantics and GUID naming rule.
 func (m *Mock) CreateRoleAssignment(_ context.Context, cfg RoleAssignmentConfig) (*RoleAssignmentInfo, error) {
 	if cfg.ID == "" {
 		return nil, cerrors.New(cerrors.InvalidArgument, "role assignment id is required")
 	}
 
-	if cfg.RoleDefinitionID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
-	}
+	info, _, err := m.putRoleAssignment(&cfg, false)
 
-	if cfg.PrincipalID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "principalId is required")
-	}
+	return info, err
+}
 
-	wantGUID := roleAssignmentGUID(cfg.RoleDefinitionID)
+// putRoleAssignment is PutRoleAssignment without the GUID name check. With
+// allowUpdate false an existing id is AlreadyExists instead of an update.
+func (m *Mock) putRoleAssignment(in *RoleAssignmentConfig, allowUpdate bool) (*RoleAssignmentInfo, bool, error) {
+	cfg, err := normalizeRoleAssignmentConfig(in)
+	if err != nil {
+		return nil, false, err
+	}
 
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if _, exists := m.roleAssignments[cfg.ID]; exists {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "a role assignment with id %q already exists", cfg.ID)
+	now := m.opts.Clock.Now().UTC().Format(timeFormat)
+
+	if existing, ok := m.roleAssignments[cfg.ID]; ok {
+		if !allowUpdate {
+			return nil, false, cerrors.Newf(cerrors.AlreadyExists, "a role assignment with id %q already exists", cfg.ID)
+		}
+
+		if !sameBinding(existing, cfg) {
+			return nil, false, cerrors.New(cerrors.FailedPrecondition,
+				"Tenant ID, application ID, principal ID, and scope are not allowed to be updated.")
+		}
+
+		existing.PrincipalType = cfg.PrincipalType
+		existing.Description = cfg.Description
+		existing.Condition = cfg.Condition
+		existing.ConditionVersion = cfg.ConditionVersion
+		existing.DelegatedManagedIdentityResourceID = cfg.DelegatedManagedIdentityResourceID
+		existing.UpdatedOn = now
+
+		out := *existing
+
+		return &out, false, nil
 	}
 
 	for _, a := range m.roleAssignments {
-		if a.PrincipalID == cfg.PrincipalID && a.Scope == cfg.Scope && roleAssignmentGUID(a.RoleDefinitionID) == wantGUID {
-			return nil, cerrors.New(cerrors.AlreadyExists,
-				"the role assignment already exists for this principal, role and scope")
+		if sameBinding(a, cfg) {
+			return nil, false, cerrors.New(cerrors.AlreadyExists, "The role assignment already exists.")
 		}
 	}
 
-	now := m.opts.Clock.Now().UTC().Format(timeFormat)
-
 	info := &RoleAssignmentInfo{
-		ID:               cfg.ID,
-		RoleDefinitionID: cfg.RoleDefinitionID,
-		PrincipalID:      cfg.PrincipalID,
-		PrincipalType:    cfg.PrincipalType,
-		Scope:            cfg.Scope,
-		Description:      cfg.Description,
-		CreatedOn:        now,
-		UpdatedOn:        now,
+		ID:                                 cfg.ID,
+		RoleDefinitionID:                   cfg.RoleDefinitionID,
+		PrincipalID:                        cfg.PrincipalID,
+		PrincipalType:                      cfg.PrincipalType,
+		Scope:                              cfg.Scope,
+		Description:                        cfg.Description,
+		Condition:                          cfg.Condition,
+		ConditionVersion:                   cfg.ConditionVersion,
+		DelegatedManagedIdentityResourceID: cfg.DelegatedManagedIdentityResourceID,
+		CreatedOn:                          now,
+		UpdatedOn:                          now,
 	}
 
 	m.roleAssignments[cfg.ID] = info
 
 	out := *info
 
-	return &out, nil
+	return &out, true, nil
+}
+
+// CanonicalScope returns scope with exactly one leading slash and no trailing
+// slash ("/" for the tenant root), so "//subscriptions/x/" and
+// "/subscriptions/x" name the same scope.
+func CanonicalScope(s string) string {
+	return "/" + strings.Trim(s, "/")
+}
+
+// normalizeRoleAssignmentConfig checks the required fields and returns a copy
+// of in with the canonical scope and Azure's defaults applied, so the caller's
+// value is never modified.
+func normalizeRoleAssignmentConfig(in *RoleAssignmentConfig) (*RoleAssignmentConfig, error) {
+	if in.RoleDefinitionID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "roleDefinitionId is required")
+	}
+
+	if in.PrincipalID == "" {
+		return nil, cerrors.New(cerrors.InvalidArgument, "principalId is required")
+	}
+
+	cfg := *in
+	cfg.Scope = CanonicalScope(cfg.Scope)
+
+	if cfg.PrincipalType == "" {
+		cfg.PrincipalType = defaultPrincipalType
+	}
+
+	if cfg.Condition != "" && cfg.ConditionVersion == "" {
+		cfg.ConditionVersion = conditionVersionV2
+	}
+
+	return &cfg, nil
+}
+
+// sameBinding reports whether a stored assignment binds the same principal to
+// the same role definition at the same scope as cfg. Scopes and ids compare
+// case-insensitively, as ARM resource ids do.
+func sameBinding(a *RoleAssignmentInfo, cfg *RoleAssignmentConfig) bool {
+	return strings.EqualFold(a.PrincipalID, cfg.PrincipalID) &&
+		strings.EqualFold(a.Scope, cfg.Scope) &&
+		strings.EqualFold(roleAssignmentGUID(a.RoleDefinitionID), roleAssignmentGUID(cfg.RoleDefinitionID))
+}
+
+// IsGUID reports whether s is a GUID in the 8-4-4-4-12 hex form Azure uses
+// for role assignment and role definition names.
+func IsGUID(s string) bool {
+	const guidLen = 36
+
+	if len(s) != guidLen {
+		return false
+	}
+
+	for i := range len(s) {
+		c := s[i]
+
+		switch i {
+		case 8, 13, 18, 23: //nolint:mnd // dash positions of the 8-4-4-4-12 form
+			if c != '-' {
+				return false
+			}
+		default:
+			if !isHexDigit(c) {
+				return false
+			}
+		}
+	}
+
+	return true
+}
+
+func isHexDigit(c byte) bool {
+	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
 }
 
 // GetRoleAssignment returns the role assignment with the given id.
