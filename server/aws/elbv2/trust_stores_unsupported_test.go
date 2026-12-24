@@ -24,6 +24,8 @@ func TestTrustStoreOpsUnsupportedBackend(t *testing.T) {
 	} {
 		req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(url.Values{"Action": {op}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Authorization",
+			"AWS4-HMAC-SHA256 Credential=t/20260101/us-east-1/elasticloadbalancing/aws4_request, SignedHeaders=host, Signature=x")
 
 		if !h.Matches(req) {
 			t.Fatalf("%s: handler does not claim the action", op)

@@ -103,8 +103,11 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 //
 //nolint:gochecknoglobals // read-only lookup table
 var sharedQueryActions = map[string]struct{}{
-	"DescribeTags":          {},
-	opDescribeAccountLimits: {},
+	"DescribeTags":                {},
+	opDescribeAccountLimits:       {},
+	opModifyCapacityReservation:   {},
+	opDescribeCapacityReservation: {},
+	opGetResourcePolicy:           {},
 }
 
 // Matches returns true if the request looks like an AWS ELBv2 query-protocol
@@ -136,10 +139,10 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// DescribeTags (shared with EC2) and DescribeAccountLimits (shared with
-	// CloudFormation) are query verbs other services use too. Claim them only when
-	// the SigV4 credential scope names elbv2, so the other service's handler gets
-	// its own calls.
+	// DescribeTags and the capacity reservation verbs (shared with EC2),
+	// DescribeAccountLimits (CloudFormation) and GetResourcePolicy (Redshift) are
+	// query verbs other services use too. Claim them only when the SigV4 credential
+	// scope names elbv2, so the other service's handler gets its own calls.
 	if _, shared := sharedQueryActions[action]; shared {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
 	}
