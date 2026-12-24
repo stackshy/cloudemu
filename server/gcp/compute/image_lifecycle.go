@@ -107,6 +107,11 @@ func (h *Handler) patchImage(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, body.Labels); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	if !fingerprintMatches(body.LabelFingerprint, labelFingerprintFor(userLabels(img.Tags))) {
 		writeConditionNotMet(w, "labelFingerprint")
 		return

@@ -25,6 +25,11 @@ func (h *Handler) setLabels(w http.ResponseWriter, r *http.Request, rp gcprest.R
 		return
 	}
 
+	if err := gcecompute.ValidateLabels(fieldSetLabels, body.Labels); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	if !fingerprintMatches(body.LabelFingerprint, labelFingerprintFor(userLabels(inst.Tags))) {
 		writeConditionNotMet(w, "labelFingerprint")
 		return

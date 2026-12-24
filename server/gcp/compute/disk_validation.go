@@ -61,6 +61,10 @@ func (h *Handler) newDiskSizeGb(ctx context.Context, req *diskRequest, project, 
 		return 0, err
 	}
 
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
+		return 0, err
+	}
+
 	requested := 0
 
 	if req.SizeGb != nil {

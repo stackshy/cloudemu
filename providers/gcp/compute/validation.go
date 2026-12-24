@@ -2,7 +2,9 @@ package compute
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -21,6 +23,10 @@ const MaxLabels = 64
 
 var (
 	resourceNameRe = regexp.MustCompile(`^` + resourceNamePattern + `$`)
+
+	// Label keys and values allow international letters that have no upper case.
+	labelKeyRe   = regexp.MustCompile(`^[\p{Ll}\p{Lo}][\p{Ll}\p{Lo}\p{N}_-]{0,62}$`)
+	labelValueRe = regexp.MustCompile(`^[\p{Ll}\p{Lo}\p{N}_-]{0,63}$`)
 
 	// machineTypeRe covers the predefined shapes ({series}-{class}-{size}) of
 	// the published machine families (TPU VMs included), the shared-core and
@@ -45,14 +51,31 @@ func ValidateResourceName(name string) error {
 		"Invalid value for field 'resource.name': '%s'. Must be a match of regex '(?:%s)'", name, resourceNamePattern)
 }
 
-// ValidateLabelCount rejects a resource with more than MaxLabels labels.
-func ValidateLabelCount(n int) error {
-	if n <= MaxLabels {
-		return nil
+// ValidateLabels checks the number and the format of a resource's labels. field
+// is the request field they came from, as the error names it.
+func ValidateLabels(field string, labels map[string]string) error {
+	if len(labels) > MaxLabels {
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"Invalid value for field '%s': %d labels. A resource can have at most %d labels", field, len(labels), MaxLabels)
 	}
 
-	return cerrors.Newf(cerrors.InvalidArgument,
-		"Invalid value for field 'resource.labels': %d labels. A resource can have at most %d labels", n, MaxLabels)
+	for _, k := range slices.Sorted(maps.Keys(labels)) {
+		if !labelKeyRe.MatchString(k) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field '%s': '%s'. Label keys must start with a lowercase letter, contain only lowercase letters, "+
+					"numeric characters, underscores and dashes, and be 1 to 63 characters long. International characters are allowed.",
+				field, k)
+		}
+
+		if v := labels[k]; !labelValueRe.MatchString(v) {
+			return cerrors.Newf(cerrors.InvalidArgument,
+				"Invalid value for field '%s': '%s'. The value of label '%s' can contain only lowercase letters, numeric characters, "+
+					"underscores and dashes, and be at most 63 characters long. International characters are allowed.",
+				field, v, k)
+		}
+	}
+
+	return nil
 }
 
 // ValidateHostname checks a custom instance hostname: an RFC 1035 fully

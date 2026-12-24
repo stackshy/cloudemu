@@ -19,6 +19,13 @@ const defaultNetworkName = "default"
 // defaultImageSizeGb is the boot disk size of an image whose size is unknown.
 const defaultImageSizeGb = 10
 
+// The labels field of an insert or update body and of a setLabels body, as
+// errors name it.
+const (
+	fieldResourceLabels = "resource.labels"
+	fieldSetLabels      = "labels"
+)
+
 // vpcNameTag mirrors the tag the VPC handler stores a network's name under.
 const vpcNameTag = "cloudemu:gcpNetName"
 
@@ -58,7 +65,7 @@ func (h *Handler) validateInsert(ctx context.Context, req *instanceRequest, proj
 		return err
 	}
 
-	if err := gcecompute.ValidateLabelCount(len(req.Labels)); err != nil {
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
 		return err
 	}
 

@@ -284,6 +284,11 @@ func (h *Handler) applyResourceSetLabels(
 	body setLabelsRequest, currentTags map[string]string, resourceType string,
 	mutate func(set map[string]string, remove []string) error,
 ) {
+	if err := gcecompute.ValidateLabels(fieldSetLabels, body.Labels); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	if !fingerprintMatches(body.LabelFingerprint, labelFingerprintFor(userLabels(currentTags))) {
 		writeConditionNotMet(w, "labelFingerprint")
 		return
@@ -355,6 +360,11 @@ func (h *Handler) createSnapshotFromDisk(w http.ResponseWriter, r *http.Request,
 
 	vol, err := findDiskByName(r.Context(), h.compute, rp.ResourceName, rp.ScopeName)
 	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	if err := gcecompute.ValidateLabels(fieldResourceLabels, req.Labels); err != nil {
 		gcprest.WriteCErr(w, err)
 		return
 	}

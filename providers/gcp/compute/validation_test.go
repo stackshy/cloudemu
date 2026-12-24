@@ -1,6 +1,10 @@
 package compute
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 func TestKnownMachineType(t *testing.T) {
 	for _, name := range []string{
@@ -35,6 +39,31 @@ func TestValidateNamesAndPlatforms(t *testing.T) {
 	} {
 		if err == nil {
 			t.Error("invalid value accepted")
+		}
+	}
+}
+
+func TestValidateLabels(t *testing.T) {
+	long := strings.Repeat("é", 63)
+
+	assertNil(t, ValidateLabels("labels", nil))
+	assertNil(t, ValidateLabels("labels", map[string]string{"a": "", "env-1_b": "1-_", "日本": "語", long: long}))
+
+	full := map[string]string{}
+	for i := range MaxLabels {
+		full[fmt.Sprintf("k%d", i)] = "v"
+	}
+
+	assertNil(t, ValidateLabels("labels", full))
+
+	full["one-more"] = "v"
+
+	for _, bad := range []map[string]string{
+		full, {"": "v"}, {"Env": "v"}, {"1a": "v"}, {"-a": "v"}, {"a.b": "v"}, {long + "a": "v"},
+		{"a": "V"}, {"a": "b c"}, {"a": long + "a"}, {"a\n": "v"}, {"a": "v\n"},
+	} {
+		if ValidateLabels("labels", bad) == nil {
+			t.Errorf("%v accepted", bad)
 		}
 	}
 }
