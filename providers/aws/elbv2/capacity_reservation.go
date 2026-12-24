@@ -13,15 +13,20 @@ import (
 
 var _ driver.CapacityReservationManager = (*Mock)(nil)
 
-// Capacity reservation limits. The 100 LCU minimum is from
-// https://docs.aws.amazon.com/elasticloadbalancing/latest/application/capacity-unit-reservation.html
-// and the 15,000 per-load-balancer maximum from the ALB quotas page. The
-// per-Region quota (0 by default on real AWS) is not enforced, or the operation
-// would be unusable locally. The daily decrease allowance is not published on the
-// pages consulted; the value is a best-effort constant.
+// Capacity reservation limits per load balancer type. ALB: at least 100 LCU in
+// total and at most 15,000 per load balancer
+// (https://docs.aws.amazon.com/elasticloadbalancing/latest/application/capacity-unit-reservation.html
+// and the ALB quotas page). NLB and GWLB: at least 2,750 LCU per Availability
+// Zone (network/ and gateway/ capacity-unit-reservation.html); NLB at most 45,000
+// per Availability Zone (NLB quotas page). GWLB publishes no per-load-balancer
+// maximum. The per-Region quotas (0 by default on real AWS) are not enforced, or
+// the operation would be unusable locally. The daily decrease allowance is not
+// published on the pages consulted; the value is a best-effort constant.
 const (
-	minCapacityUnits        = 100
-	maxCapacityUnits        = 15000
+	minALBCapacityUnits     = 100
+	maxALBCapacityUnits     = 15000
+	minZonalCapacityUnits   = 2750
+	maxNLBZoneCapacityUnits = 45000
 	dailyCapacityDecreases  = 10
 	capacityStateProvisoned = "provisioned"
 	capacityStatePending    = "pending"
@@ -124,10 +129,6 @@ func (m *Mock) ModifyCapacityReservation(
 			"You must specify exactly one of MinimumLoadBalancerCapacity or ResetCapacityReservation")
 	}
 
-	if lb.Type == lbTypeGateway {
-		return nil, invalidConfig("Capacity reservations are not supported for Gateway Load Balancers")
-	}
-
 	m.tsMu.Lock()
 	defer m.tsMu.Unlock()
 
@@ -149,7 +150,7 @@ func (m *Mock) ModifyCapacityReservation(
 		target = *minUnits
 	}
 
-	if err := checkCapacityUnits(target, minUnits != nil); err != nil {
+	if err := checkCapacityUnits(lb.Type, len(m.capacityZones(&lb)), target, minUnits != nil); err != nil {
 		return nil, err
 	}
 
@@ -167,16 +168,33 @@ func (m *Mock) ModifyCapacityReservation(
 	return m.capacityView(&lb, rec), nil
 }
 
-func checkCapacityUnits(units int32, set bool) error {
-	switch {
-	case !set:
+// capacityLimits returns the minimum and maximum reservation for a load balancer
+// of the given type spanning zones Availability Zones. A zero maximum means none.
+func capacityLimits(lbType string, zones int) (minUnits, maxUnits int64) {
+	switch lbType {
+	case lbTypeNetwork:
+		return int64(minZonalCapacityUnits) * int64(zones), int64(maxNLBZoneCapacityUnits) * int64(zones)
+	case lbTypeGateway:
+		return int64(minZonalCapacityUnits) * int64(zones), 0
+	default:
+		return minALBCapacityUnits, maxALBCapacityUnits
+	}
+}
+
+func checkCapacityUnits(lbType string, zones int, units int32, set bool) error {
+	if !set {
 		return nil
-	case units < minCapacityUnits:
-		return invalidConfig("The total capacity reservation must be at least %d LCU", minCapacityUnits)
-	case units > maxCapacityUnits:
+	}
+
+	minUnits, maxUnits := capacityLimits(lbType, zones)
+
+	switch {
+	case int64(units) < minUnits:
+		return invalidConfig("The total capacity reservation must be at least %d LCU", minUnits)
+	case maxUnits > 0 && int64(units) > maxUnits:
 		return &driver.CodedError{
 			Code:    driver.ErrCodeCapacityUnitsLimitExceeded,
-			Message: fmt.Sprintf("You cannot reserve more than %d capacity units for a load balancer", maxCapacityUnits),
+			Message: fmt.Sprintf("You cannot reserve more than %d capacity units for this load balancer", maxUnits),
 		}
 	}
 

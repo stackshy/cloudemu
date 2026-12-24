@@ -624,6 +624,5 @@ const (
 	ErrCodeCapacityReservationPending    = "CapacityReservationPending"
 	ErrCodeCapacityDecreaseLimitExceeded = "CapacityDecreaseRequestLimitExceeded"
 	ErrCodeInvalidConfigurationRequest   = "InvalidConfigurationRequest"
-	ErrCodeValidationError               = "ValidationError"
 	ErrCodeLoadBalancerNotFound          = "LoadBalancerNotFound"
 )

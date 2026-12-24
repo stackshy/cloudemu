@@ -81,7 +81,7 @@ func TestCapacityReservationErrors(t *testing.T) {
 		{"unknown lb", "arn:nope", i32(100), false, driver.ErrCodeLoadBalancerNotFound},
 		{"below minimum", lb.ARN, i32(99), false, driver.ErrCodeInvalidConfigurationRequest},
 		{"above maximum", lb.ARN, i32(15001), false, driver.ErrCodeCapacityUnitsLimitExceeded},
-		{"gateway", gw.ARN, i32(100), false, driver.ErrCodeInvalidConfigurationRequest},
+		{"gateway below zonal minimum", gw.ARN, i32(2749), false, driver.ErrCodeInvalidConfigurationRequest},
 		{"neither", lb.ARN, nil, false, "invalid"},
 		{"both", lb.ARN, i32(100), true, "invalid"},
 	}
@@ -149,5 +149,56 @@ func TestCapacityReservationPendingAndDecreaseLimit(t *testing.T) {
 
 	if len(m.capacity) != 0 {
 		t.Fatal("reservation outlived its load balancer")
+	}
+}
+
+func TestCapacityReservationLimitsByType(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	nlb, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "nlb", Type: "network", Subnets: []string{"subnet-1", "subnet-2"}})
+	requireNoError(t, err)
+
+	// Two Availability Zones: the NLB limits scale per zone.
+	stored, _ := m.lbs.Get(nlb.ARN)
+	stored.SubnetAZs = map[string]string{"subnet-1": "us-east-1a", "subnet-2": "us-east-1b"}
+	m.lbs.Set(nlb.ARN, stored)
+
+	gw, err := m.CreateLoadBalancer(ctx, driver.LBConfig{Name: "gw", Type: "gateway", Subnets: []string{"subnet-1"}})
+	requireNoError(t, err)
+
+	tests := []struct {
+		name  string
+		arn   string
+		units int32
+		code  string
+	}{
+		{"nlb alb minimum rejected", nlb.ARN, 100, driver.ErrCodeInvalidConfigurationRequest},
+		{"nlb below two-zone minimum", nlb.ARN, 5499, driver.ErrCodeInvalidConfigurationRequest},
+		{"nlb above two-zone maximum", nlb.ARN, 90001, driver.ErrCodeCapacityUnitsLimitExceeded},
+		{"nlb above alb maximum accepted", nlb.ARN, 20000, ""},
+		{"gateway accepted", gw.ARN, 2750, ""},
+		{"gateway has no per-lb maximum", gw.ARN, 200000, ""},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m.capSettle.Clear(tc.arn)
+
+			got, err := m.ModifyCapacityReservation(ctx, tc.arn, i32(tc.units), false)
+			if tc.code != "" {
+				if codeOf(err) != tc.code {
+					t.Fatalf("err = %v, want %s", err, tc.code)
+				}
+
+				return
+			}
+
+			requireNoError(t, err)
+
+			if got.MinUnits != tc.units {
+				t.Fatalf("min units = %d, want %d", got.MinUnits, tc.units)
+			}
+		})
 	}
 }
