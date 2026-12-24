@@ -17,9 +17,9 @@ import (
 	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
-// TestAzurePostgresFlexReplicaE2E runs a server through a read replica, a taken
-// name, a password change and a resource group delete, and checks after each
-// step what a real Postgres client can still do.
+// TestAzurePostgresFlexReplicaE2E runs a server through read replicas, a taken
+// name, password changes, a promotion and deletes, and checks after each step
+// what a real Postgres client can still do.
 func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 	eng := postgres.New(0)
 	t.Cleanup(func() { _ = eng.Close() })
@@ -40,7 +40,9 @@ func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 
 	create := func(rg, name string, props *armpostgresqlflexibleservers.ServerProperties) error {
 		p, err := client.BeginCreate(ctx, rg, name,
-			armpostgresqlflexibleservers.Server{Location: to.Ptr("eastus"), Properties: props}, nil)
+			armpostgresqlflexibleservers.Server{Location: to.Ptr("eastus"), Properties: props, SKU: &armpostgresqlflexibleservers.SKU{
+				Name: to.Ptr("Standard_D2s_v3"), Tier: to.Ptr(armpostgresqlflexibleservers.SKUTierGeneralPurpose),
+			}}, nil)
 		if err == nil {
 			_, err = p.PollUntilDone(ctx, nil)
 		}
@@ -89,11 +91,14 @@ func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 
 	want("created", "main", "0ldPassw0rd")
 
-	if err := create("rg-1", "copy", &armpostgresqlflexibleservers.ServerProperties{
+	replica := &armpostgresqlflexibleservers.ServerProperties{
 		CreateMode:             to.Ptr(armpostgresqlflexibleservers.CreateMode("Replica")),
 		SourceServerResourceID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.DBforPostgreSQL/flexibleServers/main"),
-	}); err != nil {
-		t.Fatal(err)
+	}
+	for _, name := range []string{"copy", "copy2"} {
+		if err := create("rg-1", name, replica); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	want("replica", "copy", "0ldPassw0rd")
@@ -106,25 +111,43 @@ func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 
 	want("taken name", "main", "0ldPassw0rd")
 
-	del, err := client.BeginDelete(ctx, "rg-1", "copy", nil)
-	if err != nil {
-		t.Fatal(err)
+	remove := func(name string) error {
+		p, err := client.BeginDelete(ctx, "rg-1", name, nil)
+		if err == nil {
+			_, err = p.PollUntilDone(ctx, nil)
+		}
+
+		return err
+	}
+	update := func(name string, props *armpostgresqlflexibleservers.ServerPropertiesForUpdate) error {
+		p, err := client.BeginUpdate(ctx, "rg-1", name, armpostgresqlflexibleservers.ServerForUpdate{Properties: props}, nil)
+		if err == nil {
+			_, err = p.PollUntilDone(ctx, nil)
+		}
+
+		return err
+	}
+	password := func(value string) *armpostgresqlflexibleservers.ServerPropertiesForUpdate {
+		return &armpostgresqlflexibleservers.ServerPropertiesForUpdate{AdministratorLoginPassword: to.Ptr(value)}
 	}
 
-	if _, err := del.PollUntilDone(ctx, nil); err != nil {
+	if err := update("copy", password("Repl1caPassw0rd")); err == nil {
+		t.Error("a password change on a replica was accepted")
+	}
+
+	want("password refused on the replica", "main", "0ldPassw0rd")
+
+	if err := remove("main"); err == nil {
+		t.Error("a primary with replicas was deleted")
+	}
+
+	if err := remove("copy2"); err != nil {
 		t.Fatal(err)
 	}
 
 	want("replica deleted", "main", "0ldPassw0rd")
 
-	upd, err := client.BeginUpdate(ctx, "rg-1", "main", armpostgresqlflexibleservers.ServerForUpdate{
-		Properties: &armpostgresqlflexibleservers.ServerPropertiesForUpdate{AdministratorLoginPassword: to.Ptr("N3wPassw0rd")},
-	}, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if _, err := upd.PollUntilDone(ctx, nil); err != nil {
+	if err := update("main", password("N3wPassw0rd")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -134,11 +157,27 @@ func TestAzurePostgresFlexReplicaE2E(t *testing.T) {
 		t.Error("the old password still works")
 	}
 
+	if err := cloudP.PostgresFlex.PromoteReplica(ctx, "copy"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := remove("main"); err != nil {
+		t.Fatal(err)
+	}
+
+	want("old source deleted", "copy", "N3wPassw0rd")
+
+	if err := update("copy", password("L4stPassw0rd")); err != nil {
+		t.Fatal(err)
+	}
+
+	want("password changed after promotion", "copy", "L4stPassw0rd")
+
 	if err := cloudP.PostgresFlex.PurgeResourceGroup(ctx, "sub-1", "rg-1"); err != nil {
 		t.Fatal(err)
 	}
 
-	gone, err := sql.Open("postgres", "host=127.0.0.1 port=5432 user=pgadmin password=N3wPassw0rd dbname=main sslmode=disable")
+	gone, err := sql.Open("postgres", "host=127.0.0.1 port=5432 user=pgadmin password=L4stPassw0rd dbname=main sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}

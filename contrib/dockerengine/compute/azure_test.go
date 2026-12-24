@@ -68,6 +68,18 @@ func TestComputeAzureVMBootDiagnosticsE2E(t *testing.T) {
 			HardwareProfile: &armcompute.HardwareProfile{
 				VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 			},
+			StorageProfile: &armcompute.StorageProfile{
+				ImageReference: &armcompute.ImageReference{
+					Publisher: to.Ptr("Canonical"), Offer: to.Ptr("0001-com-ubuntu-server-jammy"),
+					SKU: to.Ptr("22_04-lts-gen2"), Version: to.Ptr("latest"),
+				},
+				OSDisk: &armcompute.OSDisk{CreateOption: to.Ptr(armcompute.DiskCreateOptionTypesFromImage)},
+			},
+			NetworkProfile: &armcompute.NetworkProfile{
+				NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{
+					ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/az-vm-nic"),
+				}},
+			},
 			OSProfile: &armcompute.OSProfile{
 				ComputerName:  to.Ptr(vmName),
 				AdminUsername: to.Ptr("azureuser"),
