@@ -277,21 +277,20 @@ func defaultConcurrencyFor(containers []driver.Container) int {
 }
 
 // parseCPUMilli parses a Kubernetes-style CPU quantity ("2", "0.5", "500m")
-// into millicores, returning the 1 vCPU default for anything unparseable.
-func parseCPUMilli(v string) int {
-	if strings.HasSuffix(v, "m") {
-		if n, err := strconv.Atoi(strings.TrimSuffix(v, "m")); err == nil {
-			return n
-		}
+// into millicores.
+func parseCPUMilli(v string) (milli int, ok bool) {
+	if n, found := strings.CutSuffix(v, "m"); found {
+		milli, err := strconv.Atoi(n)
 
-		return defaultContainerCPUMilli
+		return milli, err == nil
 	}
 
-	if f, err := strconv.ParseFloat(v, 64); err == nil {
-		return int(f * millisPerCPU)
+	f, err := strconv.ParseFloat(v, 64)
+	if err != nil || f < 0 || f > maxCPU {
+		return 0, false
 	}
 
-	return defaultContainerCPUMilli
+	return int(f * millisPerCPU), true
 }
 
 // applyUpdate overlays cfg onto svc: a maskless config (Terraform's full PUT)

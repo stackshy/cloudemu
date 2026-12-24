@@ -88,6 +88,62 @@ func limits(cpu, mem string) func(*driver.ServiceConfig) {
 	}
 }
 
+func TestContainerFieldRules(t *testing.T) {
+	m := newMock(t, nil)
+	ctx := context.Background()
+
+	port := func(ports ...driver.ContainerPort) driver.Container {
+		return driver.Container{Image: "i", Ports: ports}
+	}
+	env := func(vars ...driver.EnvVar) driver.Container { return driver.Container{Image: "i", Env: vars} }
+	limit := func(kv ...string) driver.Container {
+		l := map[string]string{}
+		for i := 0; i < len(kv); i += 2 {
+			l[kv[i]] = kv[i+1]
+		}
+
+		return driver.Container{Image: "i", Resources: &driver.ResourceRequirements{Limits: l}}
+	}
+
+	for name, tc := range map[string]struct {
+		container driver.Container
+		want      string // "" accepts the container
+	}{
+		"two ports":         {port(driver.ContainerPort{ContainerPort: 8080}, driver.ContainerPort{ContainerPort: 9090}), "single port"},
+		"port zero":         {port(driver.ContainerPort{}), "containerPort: 0"},
+		"port too high":     {port(driver.ContainerPort{ContainerPort: 65536}), "containerPort: 65536"},
+		"port name":         {port(driver.ContainerPort{Name: "ftp", ContainerPort: 21}), `"ftp"`},
+		"unnamed env":       {env(driver.EnvVar{Name: "A"}, driver.EnvVar{Value: "x"}), "env[1].name"},
+		"value and secret":  {env(driver.EnvVar{Name: "X", Value: "v", Secret: "s", SecretVersion: "1"}), "only one of value and valueSource"},
+		"limit key":         {limit("disk", "5"), `"disk" is not supported`},
+		"cpu text":          {limit("cpu", "abc"), `"abc"`},
+		"cpu empty":         {limit("cpu", ""), "limits.cpu"},
+		"cpu infinite":      {limit("cpu", "inf"), `"inf"`},
+		"cpu milli text":    {limit("cpu", "xm"), `"xm"`},
+		"4 cpu, no memory":  {limit("cpu", "4"), "at least 2048Mi"},
+		"8 cpu, no memory":  {limit("cpu", "8000m"), "at least 4096Mi"},
+		"highest port":      {port(driver.ContainerPort{Name: "http1", ContainerPort: 65535}), ""},
+		"h2c":               {port(driver.ContainerPort{Name: "h2c", ContainerPort: 1}), ""},
+		"empty value":       {env(driver.EnvVar{Name: "A"}, driver.EnvVar{Name: "S", Secret: "s", SecretVersion: "1"}), ""},
+		"2 cpu, no memory":  {limit("cpu", "2"), ""},
+		"4 cpu, 2Gi memory": {limit("cpu", "4", "memory", "2Gi", "nvidia.com/gpu", "1"), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cs := []driver.Container{tc.container}
+			_, svcErr := m.CreateService(ctx, driver.ServiceConfig{Name: "s", Containers: cs, ValidateOnly: true})
+			_, jobErr := m.CreateJob(ctx, driver.JobConfig{Name: "j", Containers: cs, ValidateOnly: true})
+
+			for _, err := range []error{svcErr, jobErr} {
+				if tc.want == "" {
+					requireNoError(t, err)
+				} else {
+					wantCode(t, err, cerrors.InvalidArgument, tc.want)
+				}
+			}
+		})
+	}
+}
+
 func TestRevisionNameAndEtagAndAllowMissing(t *testing.T) {
 	m := newMock(t, nil)
 	ctx := context.Background()

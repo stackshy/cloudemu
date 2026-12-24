@@ -351,3 +351,27 @@ func wantInvalidArgument(t *testing.T, err error, want string) {
 		t.Fatalf("error = %v, want 400 INVALID_ARGUMENT containing %q", err, want)
 	}
 }
+
+// TestSDKContainerPortNumber covers a port that names only its protocol, which
+// listens on 8080, against an explicit 0, which is not a port.
+func TestSDKContainerPortNumber(t *testing.T) {
+	svc := newRun(t, nil)
+	ctx := context.Background()
+	svcs := svc.Projects.Locations.Services
+
+	in := sdkService()
+	in.Template.Containers[0].Ports = []*run.GoogleCloudRunV2ContainerPort{{Name: "h2c"}}
+
+	if _, err := svcs.Create(parent, in).ServiceId("h2c").Context(ctx).Do(); err != nil {
+		t.Fatalf("create with a protocol only: %v", err)
+	}
+
+	got, err := svcs.Get(parent + "/services/h2c").Context(ctx).Do()
+	if err != nil || len(got.Template.Containers[0].Ports) != 1 || got.Template.Containers[0].Ports[0].ContainerPort != 8080 {
+		t.Fatalf("ports = %+v, %v; want 8080", got, err)
+	}
+
+	in.Template.Containers[0].Ports[0].ForceSendFields = []string{"ContainerPort"}
+	_, err = svcs.Create(parent, in).ServiceId("zero").Context(ctx).Do()
+	wantInvalidArgument(t, err, "containerPort: 0")
+}

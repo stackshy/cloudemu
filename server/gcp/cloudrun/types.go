@@ -58,7 +58,7 @@ type resourceRequirements struct {
 
 type containerPort struct {
 	Name          string `json:"name,omitempty"`
-	ContainerPort int    `json:"containerPort,omitempty"`
+	ContainerPort *int   `json:"containerPort,omitempty"`
 }
 
 type envVar struct {
