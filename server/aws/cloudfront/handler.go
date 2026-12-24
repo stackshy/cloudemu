@@ -36,6 +36,24 @@
 // The origin-request-policy and response-headers-policy paths serve the same
 // six operations for OriginRequestPolicy and ResponseHeadersPolicy.
 //
+// Origin access identities (/origin-access-identity/cloudfront), public keys
+// (/public-key) and key groups (/key-group) serve Create, List, Get, GetConfig,
+// Update and Delete; an identity or public key updates on /{Id}/config and a
+// key group on /{Id}. CloudFront Functions:
+//
+//	POST   /2020-05-31/function                         CreateFunction
+//	GET    /2020-05-31/function                         ListFunctions (Stage, Marker, MaxItems)
+//	GET    /2020-05-31/function/{Name}                  GetFunction (Stage), the code
+//	PUT    /2020-05-31/function/{Name}                  UpdateFunction (If-Match)
+//	DELETE /2020-05-31/function/{Name}                  DeleteFunction (If-Match)
+//	GET    /2020-05-31/function/{Name}/describe         DescribeFunction (Stage)
+//	POST   /2020-05-31/function/{Name}/publish          PublishFunction (If-Match)
+//	POST   /2020-05-31/function/{Name}/test             TestFunction (always TestFunctionFailed: no JS engine)
+//
+// GET /2020-05-31/distributionsBy{CachePolicyId,OriginRequestPolicyId,
+// ResponseHeadersPolicyId,KeyGroupId}/{Id} lists the distributions that
+// reference a policy or key group.
+//
 //	GET    /2020-05-31/tagging?Resource=<arn>           ListTagsForResource
 //	POST   /2020-05-31/tagging?Operation=Tag&Resource=<arn>     TagResource
 //	POST   /2020-05-31/tagging?Operation=Untag&Resource=<arn>   UntagResource
@@ -97,6 +115,14 @@ func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
 
 	if _, _, ok := policySpecFor(p); ok {
+		return true
+	}
+
+	if _, _, ok := entitySpecFor(p); ok || isFunctionPath(p) {
+		return true
+	}
+
+	if _, _, ok := refListPath(p); ok {
 		return true
 	}
 
@@ -167,7 +193,8 @@ func (h *Handler) serveOAC(w http.ResponseWriter, r *http.Request, op opID, id s
 	case opDeleteOriginAccessControl:
 		h.deleteOriginAccessControl(w, r, id)
 	default:
-		return h.servePolicy(w, r, op, id)
+		return h.servePolicy(w, r, op, id) || h.serveEntity(w, r, op, id) || h.serveFunction(w, r, op, id) ||
+			h.serveRefList(w, r, op, id)
 	}
 
 	return true

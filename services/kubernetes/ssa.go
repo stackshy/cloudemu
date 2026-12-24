@@ -12,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	utiljson "k8s.io/apimachinery/pkg/util/json"
 )
 
 // Server-side apply with field ownership. Each apply request carries a
@@ -69,7 +70,7 @@ func (s *ClusterState) serverSideApply(
 	}
 
 	applied := map[string]any{}
-	if err := json.Unmarshal(body, &applied); err != nil {
+	if err := utiljson.Unmarshal(body, &applied); err != nil {
 		writeBadRequest(w, "k8s api: decode apply body: "+err.Error())
 
 		return nil, false
@@ -90,7 +91,7 @@ func (s *ClusterState) serverSideApply(
 	// applied body's values (e.g. the `creationTimestamp: null` kubectl sends).
 	prevUID := cur.GetUID()
 	prevCreation := cur.GetCreationTimestamp()
-	prevDeletion := cur.GetDeletionTimestamp()
+	prevDeletion, prevGrace := cur.GetDeletionTimestamp(), cur.GetDeletionGracePeriodSeconds()
 
 	manager := r.URL.Query().Get("fieldManager")
 	if manager == "" {
@@ -108,7 +109,9 @@ func (s *ClusterState) serverSideApply(
 		return nil, false
 	}
 
-	merged, mok := decodeUnstructuredMap(w, mergeRFC7396(cur.Object, applied))
+	// Merge into a copy: cur may be the stored object, which a refused or
+	// dry-run apply must leave as it was and which the caller compares against.
+	merged, mok := decodeUnstructuredMap(w, mergeRFC7396(cur.DeepCopy().Object, applied))
 	if !mok {
 		return nil, false
 	}
@@ -122,6 +125,7 @@ func (s *ClusterState) serverSideApply(
 	merged.SetUID(prevUID)
 	merged.SetCreationTimestamp(prevCreation)
 	merged.SetDeletionTimestamp(prevDeletion)
+	merged.SetDeletionGracePeriodSeconds(prevGrace)
 
 	setManagedFields(merged, updateManagedFields(cur, manager, appliedLeaves, apiVersion, s.now()))
 	// Upstream apply removes fields this manager previously owned but now omits,

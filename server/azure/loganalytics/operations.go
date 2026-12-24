@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -32,6 +33,16 @@ func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request
 
 	key := workspaceKey(rp)
 
+	sku := req.skuName()
+	if sku == "" {
+		sku = h.arm.SKU(key)
+	}
+
+	if err := laprov.ValidateWorkspace(sku, cfg.RetentionDays); err != nil {
+		azurearm.WriteCErr(w, err)
+		return
+	}
+
 	if _, err := h.workspace(r.Context(), rp); err == nil {
 		info, uerr := h.logs.UpdateLogGroup(r.Context(), cfg)
 		if uerr != nil {
@@ -39,7 +50,7 @@ func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request
 			return
 		}
 
-		meta := h.meta.upsert(key, info.ResourceID, req.Location, req.skuName(), req.settings())
+		meta := h.arm.UpsertMeta(key, info.ResourceID, req.Location, req.skuName(), req.settings())
 		azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(info, meta))
 
 		return
@@ -51,7 +62,7 @@ func (h *Handler) createOrUpdateWorkspace(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	meta := h.meta.upsert(key, info.ResourceID, req.Location, req.skuName(), req.settings())
+	meta := h.arm.UpsertMeta(key, info.ResourceID, req.Location, req.skuName(), req.settings())
 	azurearm.WriteJSON(w, http.StatusCreated, toWorkspaceJSON(info, meta))
 }
 
@@ -62,7 +73,7 @@ func (h *Handler) getWorkspace(w http.ResponseWriter, r *http.Request, rp *azure
 		return
 	}
 
-	meta := h.meta.get(workspaceKey(rp), info.ResourceID)
+	meta := h.arm.Meta(workspaceKey(rp), info.ResourceID)
 	azurearm.WriteJSON(w, http.StatusOK, toWorkspaceJSON(info, meta))
 }
 
@@ -82,8 +93,7 @@ func (h *Handler) deleteWorkspace(w http.ResponseWriter, r *http.Request, rp *az
 		return
 	}
 
-	h.meta.delete(workspaceKey(rp))
-	h.children.deleteWorkspace(workspaceKey(rp))
+	h.arm.DeleteWorkspace(workspaceKey(rp))
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -113,8 +123,7 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 		}
 
 		key := scopedKey(sc.Subscription, sc.ResourceGroup, infos[i].Name)
-		h.meta.delete(key)
-		h.children.deleteWorkspace(key)
+		h.arm.DeleteWorkspace(key)
 	}
 
 	return errors.Join(errs...)
@@ -132,7 +141,7 @@ func (h *Handler) listWorkspaces(w http.ResponseWriter, r *http.Request, rp *azu
 
 	for i := range infos {
 		sc := infos[i].Scope
-		meta := h.meta.get(scopedKey(sc.Subscription, sc.ResourceGroup, infos[i].Name), infos[i].ResourceID)
+		meta := h.arm.Meta(scopedKey(sc.Subscription, sc.ResourceGroup, infos[i].Name), infos[i].ResourceID)
 		out = append(out, toWorkspaceJSON(&infos[i], meta))
 	}
 

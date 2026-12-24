@@ -17,11 +17,47 @@ const executeAPIMarker = ".execute-api."
 // service, so REST (v1) invocations and unknown ids fall through to the v1
 // data plane. It must register before that handler.
 type DataPlane struct {
-	ag driver.APIGatewayV2
+	ag  driver.APIGatewayV2
+	res driver.DomainResolver // custom domain routing; nil when the backend has none
 }
 
 // NewDataPlane returns the HTTP API data-plane handler backed by d.
-func NewDataPlane(d driver.APIGatewayV2) *DataPlane { return &DataPlane{ag: d} }
+func NewDataPlane(d driver.APIGatewayV2) *DataPlane {
+	dp := &DataPlane{ag: d}
+	dp.res, _ = d.(driver.DomainResolver)
+
+	return dp
+}
+
+// target is the API, stage and path a request addresses.
+type target struct {
+	apiID, stage, path string
+}
+
+// resolve picks the API a request addresses: an execute-api host names it
+// directly, otherwise a custom domain's API mapping does.
+func (d *DataPlane) resolve(r *http.Request) (target, bool) {
+	if id, ok := apiIDFromHost(r.Host); ok {
+		_, err := d.ag.GetAPI(context.Background(), id)
+
+		return target{apiID: id, path: r.URL.EscapedPath()}, err == nil
+	}
+
+	if d.res == nil {
+		return target{}, false
+	}
+
+	apiID, stage, rest, ok := d.res.ResolveDomain(r.Host, r.URL.EscapedPath())
+	if !ok {
+		return target{}, d.res.HasDomain(r.Host)
+	}
+
+	if _, err := d.ag.GetAPI(context.Background(), apiID); err != nil {
+		return target{}, true
+	}
+
+	return target{apiID: apiID, stage: stage, path: rest}, true
+}
 
 // apiIDFromHost returns the API id label of an execute-api Host, port removed.
 func apiIDFromHost(host string) (string, bool) {
@@ -34,16 +70,12 @@ func apiIDFromHost(host string) (string, bool) {
 	return id, found && id != "" && !strings.Contains(id, ".")
 }
 
-// Matches claims an execute-api request addressed to an existing HTTP API.
+// Matches claims an execute-api request addressed to an existing HTTP API, or a
+// request to a custom domain whose API mapping selects one.
 func (d *DataPlane) Matches(r *http.Request) bool {
-	id, ok := apiIDFromHost(r.Host)
-	if !ok {
-		return false
-	}
+	_, ok := d.resolve(r)
 
-	_, err := d.ag.GetAPI(context.Background(), id)
-
-	return err == nil
+	return ok
 }
 
 // PublicRequest reports that an API invocation needs no SigV4: route-level
@@ -58,7 +90,11 @@ func (*DataPlane) OperationName(*http.Request) string { return "" }
 
 // ServeHTTP forwards the request to the driver and writes its response.
 func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	id, _ := apiIDFromHost(r.Host)
+	tgt, _ := d.resolve(r)
+	if tgt.apiID == "" {
+		writeMessage(w, http.StatusForbidden, "Forbidden")
+		return
+	}
 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBodyBytes))
 	if err != nil {
@@ -67,7 +103,7 @@ func (d *DataPlane) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	out, err := d.ag.InvokeAPI(r.Context(), &driver.InvokeInput{
-		APIID: id, Method: r.Method, Path: r.URL.EscapedPath(), RawQuery: r.URL.RawQuery,
+		APIID: tgt.apiID, Method: r.Method, Path: tgt.path, Stage: tgt.stage, RawQuery: r.URL.RawQuery,
 		Headers: withHost(r), Body: body, SourceIP: clientIP(r.RemoteAddr),
 		Host: r.Host, Protocol: r.Proto, UserAgent: r.UserAgent(),
 	})

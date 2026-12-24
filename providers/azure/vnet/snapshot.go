@@ -44,6 +44,7 @@ type vnetSnapshot struct {
 
 	AzurePrivateEndpoints    json.RawMessage `json:"azurePrivateEndpoints,omitempty"`
 	AzurePrivateLinkServices json.RawMessage `json:"azurePrivateLinkServices,omitempty"`
+	AzureNetResources        json.RawMessage `json:"azureNetworkResources,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused:
@@ -87,6 +88,7 @@ func (m *Mock) snapshotStores(snap *vnetSnapshot) error {
 		{&snap.AzureGWConnections, m.azureGWConnections.Snapshot},
 		{&snap.AzurePrivateEndpoints, m.azurePrivateEndpoints.Snapshot},
 		{&snap.AzurePrivateLinkServices, m.azurePrivateLinkServices.Snapshot},
+		{&snap.AzureNetResources, m.azureNetResources.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -142,6 +144,7 @@ func (m *Mock) restoreStores(snap *vnetSnapshot) error {
 		{snap.AzureGWConnections, m.azureGWConnections.LoadSnapshot},
 		{snap.AzurePrivateEndpoints, m.azurePrivateEndpoints.LoadSnapshot},
 		{snap.AzurePrivateLinkServices, m.azurePrivateLinkServices.LoadSnapshot},
+		{snap.AzureNetResources, m.azureNetResources.LoadSnapshot},
 	}
 
 	for _, l := range loads {

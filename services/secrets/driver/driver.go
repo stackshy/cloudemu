@@ -50,6 +50,9 @@ type SecretConfig struct {
 	// VersionAliases maps GCP Secret Manager version aliases to version ids.
 	// Ignored by AWS/Azure.
 	VersionAliases map[string]string
+	// VersionDestroyTTL is the GCP Secret Manager delayed-destruction window (a
+	// duration such as "86400s"). Ignored by AWS/Azure.
+	VersionDestroyTTL string
 	// AddReplicaRegions are the AWS Secrets Manager Regions (and optional
 	// per-replica KMS keys) to replicate the new secret to (CreateSecret
 	// AddReplicaRegions). Ignored by Azure/GCP.
@@ -67,7 +70,8 @@ type SecretInfo struct {
 	Tags        map[string]string
 	// KMSKeyID is the customer KMS key the secret is encrypted with (AWS Secrets
 	// Manager), echoed on DescribeSecret. Empty when the default
-	// aws/secretsmanager key is used. Ignored by Azure/GCP.
+	// aws/secretsmanager key is used. GCP regional secrets report their CMEK
+	// key name here. Ignored by Azure.
 	KMSKeyID string
 	// Etag is an opaque optimistic-concurrency tag (GCP Secret Manager), echoed
 	// on the secret resource. Empty for providers that don't model it.
@@ -102,6 +106,9 @@ type SecretInfo struct {
 	// The slice is replaced, never mutated in place, so copies of SecretInfo
 	// may share it safely.
 	ReplicationStatus []SecretReplicationStatus
+	// VersionDestroyTTL is the GCP Secret Manager delayed-destruction window.
+	// Empty when versions are destroyed immediately.
+	VersionDestroyTTL string
 }
 
 // SecretReplicaRegion is one AWS Secrets Manager replica target
@@ -164,6 +171,12 @@ type SecretVersion struct {
 	// Etag is an opaque optimistic-concurrency tag (GCP Secret Manager), echoed
 	// on the version resource. Empty for providers that don't model it.
 	Etag string
+	// ScheduledDestroyTime is the RFC3339 time a delayed destroy takes effect
+	// (GCP Secret Manager); empty unless a destroy is pending.
+	ScheduledDestroyTime string
+	// ClientSpecifiedChecksum reports that the caller supplied a CRC32C with
+	// the payload (GCP Secret Manager).
+	ClientSpecifiedChecksum bool
 }
 
 // SecretRotationRules is the AWS Secrets Manager RotateSecret rotation-schedule
@@ -221,8 +234,19 @@ type GCPSecretPatch struct {
 	VersionAliases    map[string]string
 	SetVersionAliases bool
 
-	Rotation    *GCPRotation
-	SetRotation bool
+	// SetRotation replaces the whole policy; SetRotationPeriod and
+	// SetNextRotationTime change one field of it (nested update-mask paths).
+	Rotation            *GCPRotation
+	SetRotation         bool
+	SetRotationPeriod   bool
+	SetNextRotationTime bool
+
+	VersionDestroyTTL    string
+	SetVersionDestroyTTL bool
+
+	// KMSKeyName is the CMEK key of a regional secret.
+	KMSKeyName    string
+	SetKMSKeyName bool
 
 	// ExpireTime / TTL carry the new expiry: TTL (a duration such as "3600s") is
 	// resolved against the provider clock, ExpireTime is an explicit RFC3339
@@ -238,19 +262,18 @@ type GCPSecretPatch struct {
 }
 
 // GCPSecretPreconditionError signals a caller-supplied etag precondition (on a
-// version lifecycle verb or secrets.patch) that did not match the currently
-// stored resource's etag. Real Secret Manager answers 412 Precondition Failed
-// with reason "conditionNotMet", matching GCS/Compute Engine's fingerprint
-// convention elsewhere in cloudemu, which does NOT map to the canonical
-// FailedPrecondition→409 the gcprest default uses, so providers return this
-// typed error and the handler matches it with errors.As to emit the exact 412.
+// version lifecycle verb, secrets.patch or secrets.delete) that did not match
+// the currently stored resource's etag. Secret Manager answers
+// FAILED_PRECONDITION with HTTP 400, while the shared gcprest mapping sends
+// that code as 409, so providers return this typed error and the handler
+// matches it with errors.As.
 type GCPSecretPreconditionError struct {
 	Message string
 }
 
 func (e *GCPSecretPreconditionError) Error() string {
 	if e.Message == "" {
-		return "conditionNotMet"
+		return "etag mismatch"
 	}
 
 	return e.Message
@@ -269,10 +292,26 @@ type GCPIAMPolicy struct {
 	Etag     string
 }
 
+// GCPLocation is one location Secret Manager is available in.
+type GCPLocation struct {
+	ID          string
+	DisplayName string
+}
+
 // GCPSecrets is the GCP Secret Manager-specific surface kept off the shared
 // Secrets interface (a type-asserted optional interface) so the AWS and Azure
 // providers need not model version lifecycle, secret patch, or IAM semantics.
 type GCPSecrets interface {
+	// AddSecretVersion adds a version, verifying the caller's CRC32C checksum of
+	// the payload when one is given.
+	AddSecretVersion(ctx context.Context, name string, value []byte, crc32c *int64) (*SecretVersion, error)
+	// GetSecretVersion returns a version's metadata, resolving "latest" (empty
+	// id) and version aliases.
+	GetSecretVersion(ctx context.Context, name, versionID string) (*SecretVersion, error)
+	// DeleteSecretWithEtag deletes a secret; a non-empty etag must match.
+	DeleteSecretWithEtag(ctx context.Context, name, etag string) error
+	// ListSecretLocations returns the locations of the request project.
+	ListSecretLocations(ctx context.Context) ([]GCPLocation, error)
 	// EnableSecretVersion moves a version to ENABLED. It is idempotent on an
 	// already-enabled version and fails on a DESTROYED one. A non-empty etag
 	// must match the version's currently stored etag or the call fails with a
@@ -284,7 +323,8 @@ type GCPSecrets interface {
 	// always succeeds.
 	DisableSecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)
 	// DestroySecretVersion moves a version to DESTROYED, wipes its payload, and
-	// stamps its destroyTime. It fails on an already-DESTROYED version. A
+	// stamps its destroyTime. With a versionDestroyTtl on the secret it instead
+	// disables the version and schedules the destruction. It fails on an already-DESTROYED version. A
 	// non-empty etag must match the version's currently stored etag or the call
 	// fails with a *GCPSecretPreconditionError; an empty etag always succeeds.
 	DestroySecretVersion(ctx context.Context, name, versionID, etag string) (*SecretVersion, error)

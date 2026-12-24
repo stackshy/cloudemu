@@ -12,9 +12,10 @@
 //	POST                 /vaults/{vaultId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
 //	POST/GET             /keys                                — CreateKey, ListKeys
 //	GET/PUT              /keys/{keyId}                        — GetKey, UpdateKey
-//	POST                 /keys/{keyId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
+//	POST                 /keys/{keyId}/actions/{enable,disable,scheduleDeletion,cancelDeletion,changeCompartment}
 //	POST/GET             /keys/{keyId}/keyVersions            — CreateKeyVersion (rotation), ListKeyVersions
 //	GET                  /keys/{keyId}/keyVersions/{id}       — GetKeyVersion
+//	POST                 /keys/{keyId}/keyVersions/{id}/actions/{scheduleDeletion,cancelDeletion}
 //	POST/GET             /secrets                             — CreateSecret, ListSecrets
 //	GET/PUT              /secrets/{secretId}                  — GetSecret, UpdateSecret
 //	POST                 /secrets/{secretId}/actions/{scheduleDeletion,cancelDeletion,changeCompartment}
@@ -28,21 +29,31 @@
 //	GET /secretbundles/{secretId}/versions   — ListSecretBundleVersions
 //	POST /secretbundles/actions/getByName    — GetSecretBundleByName
 //
-// The KMS crypto endpoint — encrypt, decrypt, sign, verify and
-// generateDataEncryptionKey — shares the /20180608 prefix. CloudEmu stores no
-// key material, so those paths are claimed only to answer 501 naming the gap
-// rather than leaving a caller with a bare 404 (tracked in #1552).
+// The KMS crypto endpoint shares the /20180608 prefix and names its key in the
+// body:
 //
-// Deletion is scheduled, never immediate: a vault, key, secret or secret
-// version moves to PENDING_DELETION and stays there, since nothing reaps it,
+//	POST /encrypt, /decrypt, /generateDataEncryptionKey — AES-GCM, and RSA-OAEP for the first two
+//	POST /sign, /verify                                 — RSA and ECDSA
+//
+// /exportKey is claimed only to answer 501 naming the gap rather than leaving a
+// caller with a bare 404.
+//
+// Single-resource responses carry an etag header, and a mutation carrying an
+// if-match that is not the resource's current etag is 412 NoEtagMatch.
+//
+// Deletion is scheduled, never immediate: a vault, key, key version, secret or
+// secret version moves to PENDING_DELETION and stays there, since nothing reaps it,
 // until the deletion is canceled.
 package vault
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	vaultprovider "github.com/stackshy/cloudemu/v2/providers/oci/vault"
 	"github.com/stackshy/cloudemu/v2/server/oci/workrequest"
 	"github.com/stackshy/cloudemu/v2/server/wire/ocirest"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -70,7 +81,8 @@ const (
 	segActions     = "actions"
 )
 
-// Crypto endpoint operations, claimed only to report them as unemulated.
+// Crypto endpoint operations. exportKey is claimed only to report it as
+// unemulated.
 const (
 	segEncrypt   = "encrypt"
 	segDecrypt   = "decrypt"
@@ -86,6 +98,8 @@ const (
 	actionCancelDeletion    = "cancelDeletion"
 	actionChangeCompartment = "changeCompartment"
 	actionGetByName         = "getByName"
+	actionEnable            = "enable"
+	actionDisable           = "disable"
 )
 
 // Error codes the handler raises itself.
@@ -94,6 +108,7 @@ const (
 	codeMethodNotAllowed = "MethodNotAllowed"
 	codeNotImplemented   = "NotImplemented"
 	codeNotFound         = "NotAuthorizedOrNotFound"
+	codeNoEtagMatch      = "NoEtagMatch"
 )
 
 // maxPathSegments is /{version}/secrets/{id}/versions/{n}/actions/{action}.
@@ -231,16 +246,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case segSecrets:
 		h.serveSecrets(w, r, rt)
 	default:
-		unemulatedCrypto(w, r, rt.seg(idxCollection))
+		h.serveCrypto(w, r, rt)
 	}
-}
-
-// unemulatedCrypto reports a crypto endpoint operation. CloudEmu stores no key
-// material — a master encryption key here is a record, not a cipher — so an
-// encrypt or sign call would have to invent a ciphertext.
-func unemulatedCrypto(w http.ResponseWriter, r *http.Request, operation string) {
-	ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented,
-		operation+" is not emulated: CloudEmu records master encryption keys but stores no key material")
 }
 
 // parsePath splits /{version}/{segments…}.
@@ -267,6 +274,23 @@ func parsePath(urlPath string) (route, bool) {
 func isAction(rt route) bool {
 	return rt.count() == lenSubID && rt.seg(idxSub) == segActions
 }
+
+// writeDriverError writes a provider error, turning a failed if-match into 412
+// NoEtagMatch.
+func writeDriverError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, vaultprovider.ErrNoEtagMatch) {
+		ocirest.WriteError(w, r, http.StatusPreconditionFailed, codeNoEtagMatch, cerrors.Message(err))
+		return
+	}
+
+	ocirest.WriteDriverError(w, r, err)
+}
+
+// ifMatch is the caller's if-match precondition; empty is unconditional.
+func ifMatch(r *http.Request) string { return r.Header.Get("If-Match") }
+
+// setEtag stamps the etag header the SDK reads a response's Etag from.
+func setEtag(w http.ResponseWriter, etag string) { w.Header().Set("ETag", etag) }
 
 // methodNotAllowed is the response for a verb a collection does not serve.
 func methodNotAllowed(w http.ResponseWriter, r *http.Request) {
@@ -318,7 +342,7 @@ func decodeDeletion(w http.ResponseWriter, r *http.Request) (string, bool) {
 // asynchronously and answers with nothing but the work request a waiter polls.
 func (h *Handler) changeCompartment(
 	w http.ResponseWriter, r *http.Request, id, operation, entity string,
-	move func(id, compartmentID string) error,
+	move func(id, compartmentID, ifMatch string) (string, error),
 ) {
 	if h.work == nil {
 		ocirest.WriteError(w, r, http.StatusNotImplemented, codeNotImplemented, "work requests are not configured")
@@ -330,11 +354,13 @@ func (h *Handler) changeCompartment(
 		return
 	}
 
-	if err := move(id, compartmentID); err != nil {
-		ocirest.WriteDriverError(w, r, err)
+	etag, err := move(id, compartmentID, ifMatch(r))
+	if err != nil {
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, etag)
 	h.accept(w, operation, compartmentID, entity, workrequest.ActionUpdated, id)
 	ocirest.WriteJSON(w, r, http.StatusAccepted, nil)
 }

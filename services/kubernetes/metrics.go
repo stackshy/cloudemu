@@ -43,13 +43,13 @@ func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
 
 	parts := splitPath(strings.TrimPrefix(r.URL.Path, metricsAPIPrefix))
 
-	if s.serveMetricsTopLevel(w, parts) {
+	if s.serveMetricsTopLevel(w, r, parts) {
 		return
 	}
 
 	if namespace, name, ok := parseNamespacedPodMetricsPath(parts); ok {
 		if name == "" {
-			s.servePodMetricsList(w, namespace)
+			s.servePodMetricsList(w, r, namespace)
 		} else {
 			s.servePodMetricsItem(w, namespace, name)
 		}
@@ -64,14 +64,14 @@ func (s *ClusterState) serveMetrics(w http.ResponseWriter, r *http.Request) {
 // paths: the group-version discovery document, the all-namespaces Pod
 // metrics list, and the single synthetic Node's metrics (list or item).
 // Reports whether it served parts.
-func (s *ClusterState) serveMetricsTopLevel(w http.ResponseWriter, parts []string) bool {
+func (s *ClusterState) serveMetricsTopLevel(w http.ResponseWriter, r *http.Request, parts []string) bool {
 	switch {
 	case len(parts) == 0:
 		writeJSON(w, http.StatusOK, metricsAPIResourceList())
 	case len(parts) == 1 && parts[0] == metricsResourcePods:
-		s.servePodMetricsList(w, "")
+		s.servePodMetricsList(w, r, "")
 	case len(parts) == 1 && parts[0] == metricsResourceNodes:
-		s.serveNodeMetricsList(w)
+		s.serveNodeMetricsList(w, r)
 	case len(parts) == 2 && parts[0] == metricsResourceNodes:
 		s.serveNodeMetricsItem(w, parts[1])
 	default:
@@ -128,9 +128,16 @@ func metricsAPIResourceList() map[string]any {
 	}
 }
 
-func (s *ClusterState) servePodMetricsList(w http.ResponseWriter, namespace string) {
+func (s *ClusterState) servePodMetricsList(w http.ResponseWriter, r *http.Request, namespace string) {
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		writeBadRequest(w, err.Error())
+
+		return
+	}
+
 	s.mu.RLock()
-	items := s.collectPodMetricsLocked(namespace, s.now())
+	items := s.collectPodMetricsLocked(namespace, s.now(), sel)
 	s.mu.RUnlock()
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -162,11 +169,11 @@ func (s *ClusterState) servePodMetricsItem(w http.ResponseWriter, namespace, nam
 // collectPodMetricsLocked returns PodMetrics for every live Pod in namespace
 // ("" = all namespaces), sorted by "<namespace>/<name>" for a stable list
 // order. Callers hold s.mu (at least RLock).
-func (s *ClusterState) collectPodMetricsLocked(namespace string, now metav1.Time) []map[string]any {
+func (s *ClusterState) collectPodMetricsLocked(namespace string, now metav1.Time, sel selection) []map[string]any {
 	keys := make([]string, 0, len(s.pods))
 
 	for k, pod := range s.pods {
-		if namespace == "" || pod.Namespace == namespace {
+		if (namespace == "" || pod.Namespace == namespace) && sel.matches(pod) {
 			keys = append(keys, k)
 		}
 	}
@@ -204,7 +211,14 @@ func podMetricsObject(pod *corev1.Pod, now metav1.Time) map[string]any {
 	}
 }
 
-func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter) {
+func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter, r *http.Request) {
+	sel, err := s.parseSelection(r)
+	if err != nil {
+		writeBadRequest(w, err.Error())
+
+		return
+	}
+
 	s.mu.RLock()
 	now := s.now()
 
@@ -212,7 +226,9 @@ func (s *ClusterState) serveNodeMetricsList(w http.ResponseWriter) {
 	items := make([]map[string]any, 0, len(nodes))
 
 	for i := range nodes {
-		items = append(items, nodeMetricsObject(nodes[i].name, now))
+		if sel.matches(&metav1.ObjectMeta{Name: nodes[i].name, Labels: nodes[i].labels}) {
+			items = append(items, nodeMetricsObject(nodes[i].name, now))
+		}
 	}
 	s.mu.RUnlock()
 

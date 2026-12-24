@@ -1,10 +1,14 @@
 package kinesisvideo
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/services/kinesisvideo/driver"
 )
+
+// maxTagItems caps the TagResource Tags list, repeated keys included.
+const maxTagItems = 50
 
 // tagMapFromList folds a Tag list (the resource-level tagging body shape) into
 // the string-to-string map the driver takes.
@@ -24,6 +28,13 @@ func (h *Handler) tagResource(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !decodeBody(w, r, &req) {
+		return
+	}
+
+	if len(req.Tags) > maxTagItems {
+		writeError(w, http.StatusBadRequest, driver.ExTagsPerResourceExceeded,
+			fmt.Sprintf("Tags can have at most %d items, got %d", maxTagItems, len(req.Tags)))
+
 		return
 	}
 

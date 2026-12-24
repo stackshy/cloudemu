@@ -31,6 +31,7 @@ func (h *Handler) createStage(w http.ResponseWriter, r *http.Request, apiID stri
 		DeploymentID: req.DeploymentID, StageVariables: req.StageVariables,
 		DefaultRouteSettings: routeSettingsToDriver(req.DefaultRouteSettings),
 		Tags:                 req.Tags,
+		AccessLogSettings:    accessLogToDriver(req.AccessLogSettings),
 	})
 	if err != nil {
 		writeErr(w, err)
@@ -60,6 +61,7 @@ func (h *Handler) updateStage(w http.ResponseWriter, r *http.Request, apiID, sta
 		Description: req.Description, AutoDeploy: req.AutoDeploy, DeploymentID: req.DeploymentID,
 		StageVariables:       req.StageVariables,
 		DefaultRouteSettings: routeSettingsToDriver(req.DefaultRouteSettings),
+		AccessLogSettings:    accessLogToDriver(req.AccessLogSettings),
 	})
 	if err != nil {
 		writeErr(w, err)

@@ -44,6 +44,8 @@ type subscription struct {
 	// State is output-only: real Pub/Sub always reports ACTIVE for a healthy
 	// subscription. It is server-assigned and ignored on create/patch input.
 	State string `json:"state,omitempty"`
+	// TopicMessageRetentionDuration is output-only.
+	TopicMessageRetentionDuration string `json:"topicMessageRetentionDuration,omitempty"`
 }
 
 // updateTopicRequest is PATCH topics/{name} (topics.patch): the topic fields to

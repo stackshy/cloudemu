@@ -8,6 +8,7 @@
 package rds
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -468,6 +469,12 @@ func (m *Mock) reserveInstance(ctx context.Context, cfg rdsdriver.InstanceConfig
 	}
 
 	inst := m.newInstance(ctx, cfg)
+
+	if err := checkGroupFamily(cfg.DBParameterGroupName, inst.Engine, inst.EngineVersion,
+		groupTargetInstance, m.instanceGroupFamily); err != nil {
+		return rdsdriver.Instance{}, createPlan{}, err
+	}
+
 	m.instances.Set(cfg.ID, inst)
 	m.rootPasswords[cfg.ID] = cfg.MasterUserPassword
 	m.instSettle.Begin(cfg.ID, rdsdriver.StateCreating, m.opts.Clock.Now(),
@@ -507,10 +514,7 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 		instanceClass = defaultInstanceClass
 	}
 
-	engineVersion := cfg.EngineVersion
-	if engineVersion == "" {
-		engineVersion = defaultEngineVersion(cfg.Engine)
-	}
+	engineVersion := m.instanceEngineVersion(&cfg)
 
 	// Real RDS assigns the account-default DB parameter group ("default.<family>")
 	// and places the instance in an Availability Zone when the caller supplies
@@ -565,6 +569,23 @@ func (m *Mock) newInstance(ctx context.Context, cfg rdsdriver.InstanceConfig) rd
 		CreatedAt:                  m.opts.Clock.Now().UTC(),
 		Tags:                       copyTags(cfg.Tags),
 	}
+}
+
+// instanceEngineVersion resolves a new instance's engine version: the requested
+// one, else (for an Aurora cluster member) the cluster's version, which the
+// cluster owns, else the engine's default version. The caller holds m.mu.
+func (m *Mock) instanceEngineVersion(cfg *rdsdriver.InstanceConfig) string {
+	if cfg.EngineVersion != "" {
+		return cfg.EngineVersion
+	}
+
+	if cfg.ClusterID != "" {
+		if cluster, ok := m.clusters.Get(cfg.ClusterID); ok && cluster.EngineVersion != "" {
+			return cluster.EngineVersion
+		}
+	}
+
+	return defaultEngineVersion(cfg.Engine)
 }
 
 // defaultParameterGroupName returns the DB parameter group real RDS assigns to
@@ -757,6 +778,10 @@ func (m *Mock) validateModifyInstanceLocked(
 	}
 
 	if err := m.validateInstanceVersion(inst, input); err != nil {
+		return err
+	}
+
+	if err := m.checkModifyInstanceGroup(inst, input); err != nil {
 		return err
 	}
 
@@ -1306,6 +1331,11 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 
 	cluster := m.buildCluster(ctx, cfg)
 
+	if err := checkGroupFamily(cluster.DBClusterParameterGroupName, cluster.Engine, cluster.EngineVersion,
+		groupTargetCluster, m.clusterGroupFamily); err != nil {
+		return nil, err
+	}
+
 	m.clusters.Set(cfg.ID, cluster)
 	m.clusterCreds[cfg.ID] = clusterCred{user: cfg.MasterUsername, pass: cfg.MasterUserPassword}
 	m.recordEvent(ctx, evClusterCreated, cfg.ID, cluster.ARN)
@@ -1317,38 +1347,21 @@ func (m *Mock) CreateCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) (
 
 //nolint:gocritic // cfg matches the driver interface signature.
 func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rdsdriver.Cluster {
-	port := cfg.Port
-	if port == 0 {
-		port = defaultPortFor(cfg.Engine)
-	}
-
-	engineMode := cfg.EngineMode
-	if engineMode == "" {
-		engineMode = defaultEngineMode
-	}
-
-	allocatedStorage := cfg.AllocatedStorage
-	if allocatedStorage == 0 {
-		allocatedStorage = auroraAllocatedStorage
-	}
-
-	backupRetention := cfg.BackupRetentionPeriod
-	if backupRetention == 0 {
-		backupRetention = defaultBackupRetention
-	}
-
+	port := cmp.Or(cfg.Port, defaultPortFor(cfg.Engine))
+	engineMode := cmp.Or(cfg.EngineMode, defaultEngineMode)
+	allocatedStorage := cmp.Or(cfg.AllocatedStorage, auroraAllocatedStorage)
+	backupRetention := cmp.Or(cfg.BackupRetentionPeriod, defaultBackupRetention)
 	backupWindow, maintenanceWindow := resolveCreateWindows(
 		cfg.PreferredBackupWindow, cfg.PreferredMaintenanceWindow,
 	)
 
+	// Real RDS assigns the engine's default version when EngineVersion is
+	// omitted and reports it on the cluster.
+	engineVersion := cmp.Or(cfg.EngineVersion, defaultEngineVersion(cfg.Engine))
+
 	clusterGroup := cfg.DBClusterParameterGroupName
 	if clusterGroup == "" {
-		famVersion := cfg.EngineVersion
-		if famVersion == "" {
-			famVersion = defaultEngineVersion(cfg.Engine)
-		}
-
-		clusterGroup = defaultParameterGroupName(cfg.Engine, famVersion)
+		clusterGroup = defaultParameterGroupName(cfg.Engine, engineVersion)
 	}
 
 	region := regionctx.RegionOr(ctx, m.opts.Region)
@@ -1357,7 +1370,7 @@ func (m *Mock) buildCluster(ctx context.Context, cfg rdsdriver.ClusterConfig) rd
 		ID:                               cfg.ID,
 		ARN:                              clusterARN(region, m.opts.AccountID, cfg.ID),
 		Engine:                           cfg.Engine,
-		EngineVersion:                    cfg.EngineVersion,
+		EngineVersion:                    engineVersion,
 		MasterUsername:                   cfg.MasterUsername,
 		DatabaseName:                     cfg.DatabaseName,
 		Endpoint:                         endpointFor(cfg.ID, region, "cluster"),
@@ -1474,6 +1487,10 @@ func (m *Mock) ModifyCluster(
 		if err := validateBackupRetentionPeriod(input.BackupRetentionPeriod); err != nil {
 			return nil, err
 		}
+	}
+
+	if err := m.checkModifyClusterGroup(&cluster, &input); err != nil {
+		return nil, err
 	}
 
 	// An Aurora cluster owns the shared database, so its master password is

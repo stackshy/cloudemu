@@ -14,9 +14,86 @@ type chaosIAM struct {
 }
 
 // WrapIAM returns an IAM driver that consults engine on principal/policy
-// management and permission checks.
+// management and permission checks. The optional GCP operations and access key
+// import of inner stay available on the result.
 func WrapIAM(inner iamdriver.IAM, engine *Engine) iamdriver.IAM {
-	return &chaosIAM{IAM: inner, engine: engine}
+	wrapped := &chaosIAM{IAM: inner, engine: engine}
+	importer, canImport := inner.(iamdriver.AccessKeyImporter)
+
+	if x, ok := inner.(iamdriver.GCPExtras); ok {
+		gcp := &chaosGCPIAM{chaosIAM: wrapped, GCPExtras: x}
+		if canImport {
+			return &chaosGCPImporterIAM{chaosGCPIAM: gcp, AccessKeyImporter: importer}
+		}
+
+		return gcp
+	}
+
+	if canImport {
+		return &chaosImporterIAM{chaosIAM: wrapped, AccessKeyImporter: importer}
+	}
+
+	return wrapped
+}
+
+// chaosImporterIAM is chaosIAM over a driver that can import access keys, which
+// delegates through like the other access key calls.
+type chaosImporterIAM struct {
+	*chaosIAM
+	iamdriver.AccessKeyImporter
+}
+
+// chaosGCPIAM is chaosIAM over a driver with the GCP extras. Account and role
+// changes take faults; lookups and access key calls delegate through.
+type chaosGCPIAM struct {
+	*chaosIAM
+	iamdriver.GCPExtras
+}
+
+// chaosGCPImporterIAM is chaosGCPIAM plus access key import.
+type chaosGCPImporterIAM struct {
+	*chaosGCPIAM
+	iamdriver.AccessKeyImporter
+}
+
+func (c *chaosGCPIAM) UpdateUser(ctx context.Context, name string, tags map[string]string) (*iamdriver.UserInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "UpdateUser"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.UpdateUser(ctx, name, tags)
+}
+
+func (c *chaosGCPIAM) SetUserDisabled(ctx context.Context, name string, disabled bool) error {
+	if err := applyChaos(ctx, c.engine, "iam", "SetUserDisabled"); err != nil {
+		return err
+	}
+
+	return c.GCPExtras.SetUserDisabled(ctx, name, disabled)
+}
+
+func (c *chaosGCPIAM) UndeleteUser(ctx context.Context, nameOrUniqueID string) (*iamdriver.UserInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "UndeleteUser"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.UndeleteUser(ctx, nameOrUniqueID)
+}
+
+func (c *chaosGCPIAM) UpdateRole(ctx context.Context, name, doc string) (*iamdriver.RoleInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "UpdateRole"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.UpdateRole(ctx, name, doc)
+}
+
+func (c *chaosGCPIAM) UndeleteRole(ctx context.Context, name string) (*iamdriver.RoleInfo, error) {
+	if err := applyChaos(ctx, c.engine, "iam", "UndeleteRole"); err != nil {
+		return nil, err
+	}
+
+	return c.GCPExtras.UndeleteRole(ctx, name)
 }
 
 func (c *chaosIAM) CreateUser(ctx context.Context, cfg iamdriver.UserConfig) (*iamdriver.UserInfo, error) {

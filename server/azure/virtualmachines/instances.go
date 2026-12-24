@@ -161,7 +161,7 @@ func (h *Handler) createNew(
 ) {
 	instances, err := h.compute.RunInstances(r.Context(), cfg, 1)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeVMPutErr(w, rp.Subscription, err)
 		return
 	}
 
@@ -265,7 +265,7 @@ func (h *Handler) updateExisting(
 ) {
 	if ctrl, ok := h.compute.(computedriver.AzureVMController); ok {
 		if err := ctrl.UpdateInstance(r.Context(), existing.ID, cfg); err != nil {
-			azurearm.WriteCErr(w, err)
+			writeVMPutErr(w, rp.Subscription, err)
 			return
 		}
 
@@ -1237,16 +1237,22 @@ func (h *Handler) lifecycleAction(
 // Location headers pointing to our operationStatuses endpoint. The Azure SDK
 // poller will GET that URL and observe Succeeded immediately.
 func writeAcceptedAsync(w http.ResponseWriter, r *http.Request, subscription, opID string) {
-	statusURL := requestScheme(r) + "://" + r.Host +
-		"/subscriptions/" + subscription +
-		"/providers/" + providerName +
-		"/locations/eastus/operationStatuses/" + opID +
-		"?api-version=2023-09-01"
+	statusURL := asyncOperationURL(r, subscription, opID)
 
 	w.Header().Set("Azure-AsyncOperation", statusURL)
 	w.Header().Set("Location", statusURL)
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
+}
+
+// asyncOperationURL is the operationStatuses URL of operation opID, which
+// always reports Succeeded.
+func asyncOperationURL(r *http.Request, subscription, opID string) string {
+	return requestScheme(r) + "://" + r.Host +
+		"/subscriptions/" + subscription +
+		"/providers/" + providerName +
+		"/locations/eastus/operationStatuses/" + opID +
+		"?api-version=2023-09-01"
 }
 
 // findByName looks up a VM by its ARM resource name within a resource group.
@@ -1694,4 +1700,20 @@ func osNameFor(osType string) string {
 	default:
 		return osType
 	}
+}
+
+// PowerState reports the ARM power state ("running", "stopped",
+// "deallocated", ...) of the VM with ARM id vmID, and whether it exists.
+func (h *Handler) PowerState(ctx context.Context, vmID string) (string, bool) {
+	rp, ok := azurearm.ParsePath(vmID)
+	if !ok || rp.ResourceName == "" {
+		return "", false
+	}
+
+	inst, err := findByName(ctx, h.compute, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		return "", false
+	}
+
+	return powerCode(inst), true
 }

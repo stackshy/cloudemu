@@ -26,6 +26,7 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 	metaItems := decodeMetadata(inst.Tags)
 
 	resp := instanceResponse{
+		instanceExtras:     decodeExtras(inst.Tags),
 		Kind:               "compute#instance",
 		ID:                 numericID(inst.ID),
 		Name:               name,
@@ -34,13 +35,13 @@ func (h *Handler) toInstanceResponse(ctx context.Context, inst *computedriver.In
 		Zone:               host + "/compute/v1/projects/" + project + "/zones/" + zone,
 		SelfLink:           zoneLink(host, project, zone, "instances", name),
 		CreationTimestamp:  inst.LaunchTime,
-		CPUPlatform:        defaultCPUPlatform,
+		CPUPlatform:        cpuPlatform(decodeExtras(inst.Tags).MinCPUPlatform),
 		DeletionProtection: deletionProtection(inst.Tags),
 		Disks:              h.resolveDisks(ctx, inst, host, project, zone, name),
 		NetworkInterfaces:  instanceNICs(inst, host, project, zone),
 		Labels:             labels,
 		LabelFingerprint:   labelFingerprintFor(labels),
-		Fingerprint:        fingerprint(inst.ID, inst.InstanceType, inst.State),
+		Fingerprint:        instanceFingerprint(inst),
 		Tags: &tagsBlock{
 			Items:       netTags,
 			Fingerprint: fingerprint(strings.Join(netTags, ",")),
@@ -113,6 +114,13 @@ func (h *Handler) resolveDisks(ctx context.Context, inst *computedriver.Instance
 			d.DiskSizeGb = size
 		}
 
+		// initializeParams is input only.
+		d.InitializeParams = nil
+
+		if d.Interface == "" {
+			d.Interface = "SCSI"
+		}
+
 		out = append(out, d)
 	}
 
@@ -169,13 +177,25 @@ func instanceNICs(inst *computedriver.Instance, host, project, zone string) []ne
 		accessConfigs[i].Kind = "compute#accessConfig"
 	}
 
+	extras := decodeNICExtras(inst.Tags)
+	stack := extras.StackType
+
+	if stack == "" {
+		stack = "IPV4_ONLY"
+	}
+
 	return []networkInterface{{
-		Name:          "nic0",
+		Name:          nicName,
 		Network:       network,
 		Subnetwork:    subnet,
 		NetworkIP:     inst.PrivateIP,
-		StackType:     "IPV4_ONLY",
+		StackType:     stack,
+		AliasIPRanges: extras.AliasIPRanges,
 		AccessConfigs: accessConfigs,
+		// Changes with the interface, so updateNetworkInterface can detect a
+		// stale read. Host independent: only the resource names are hashed.
+		Fingerprint: fingerprint(lastSegment(network), lastSegment(subnet), inst.PrivateIP, stack,
+			string(extras.AliasIPRanges), encodeJSON(accessConfigs)),
 	}}
 }
 

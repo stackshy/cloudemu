@@ -144,6 +144,10 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 		return
 	}
 
+	h.issueVerifiedToken(w, r, j)
+}
+
+func (h *Handler) issueVerifiedToken(w http.ResponseWriter, r *http.Request, j *parsedJWT) {
 	token, _, err := h.store.Issue(j.claims.Iss, TokenLifetime)
 	if err != nil {
 		writeOAuthError(w, http.StatusInternalServerError, "server_error", "could not issue a token")
@@ -152,7 +156,7 @@ func (h *Handler) jwtBearer(w http.ResponseWriter, r *http.Request, assertion st
 
 	// Checked again: if the account was deleted and re-created since the first
 	// lookup, its tokens were revoked before this one was stored.
-	if keys, err = h.dir.VerificationKeys(r.Context(), j.claims.Iss, j.header.Kid); err != nil || !j.verify(keys) {
+	if keys, err := h.dir.VerificationKeys(r.Context(), j.claims.Iss, j.header.Kid); err != nil || !j.verify(keys) {
 		h.store.drop(token)
 		writeOAuthError(w, http.StatusBadRequest, "invalid_grant", badSignatureMsg)
 

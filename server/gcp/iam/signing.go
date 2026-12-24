@@ -71,7 +71,7 @@ func (h *Handler) signJwt(w http.ResponseWriter, r *http.Request, email string) 
 		return
 	}
 
-	if msg := validateJwtPayload(body.Payload, h.now()); msg != "" {
+	if msg := validateJwtPayload(body.Payload, h.clock.Now()); msg != "" {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
 		return
 	}
@@ -111,6 +111,11 @@ func (h *Handler) signingKey(w http.ResponseWriter, r *http.Request, email strin
 		return "", nil, false
 	}
 
+	if h.isKeyDisabled(keyID) {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "The signing key is disabled.")
+		return "", nil, false
+	}
+
 	return keyID, priv, true
 }
 
@@ -130,7 +135,7 @@ func (h *Handler) ensureSystemKey(ctx context.Context, email string) (string, *r
 		return id, priv, err
 	}
 
-	k, privPEM, err := h.mintKey(ctx, email, keyTypeSystemManaged)
+	k, privPEM, err := h.mintKey(ctx, email, keyAlgRSA2048, keyTypeSystemManaged)
 	if err != nil {
 		return "", nil, err
 	}

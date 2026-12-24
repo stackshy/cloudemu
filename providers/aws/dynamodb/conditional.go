@@ -114,6 +114,11 @@ func (m *Mock) PutItemConditional(
 ) (map[string]any, error) {
 	start := m.opts.Clock.Now()
 
+	cond, err := prepareCondition(cond)
+	if err != nil {
+		return nil, err
+	}
+
 	m.mu.Lock()
 
 	td, exists := m.tables[table]
@@ -122,17 +127,13 @@ func (m *Mock) PutItemConditional(
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	if err := validateItemKeys(td.config, item); err != nil {
+	stored, err := preparePut(&td.config, item)
+	if err != nil {
 		m.mu.Unlock()
 		return nil, err
 	}
 
-	if err := validateItemSize(item); err != nil {
-		m.mu.Unlock()
-		return nil, err
-	}
-
-	key := itemKey(td.config, item)
+	key := itemKey(td.config, stored)
 	oldItem, hadOld := td.items.Get(key)
 
 	if err := checkConditionLocked(cond, oldItem, hadOld); err != nil {
@@ -140,7 +141,6 @@ func (m *Mock) PutItemConditional(
 		return nil, err
 	}
 
-	stored := maps.Clone(item)
 	td.items.Set(key, stored)
 	m.recordStreamEvent(td, oldItem, stored, hadOld)
 	m.mu.Unlock()
@@ -159,6 +159,11 @@ func (m *Mock) DeleteItemConditional(
 	ctx context.Context, table string, key map[string]any, cond driver.Condition,
 ) (map[string]any, error) {
 	start := m.opts.Clock.Now()
+
+	cond, err := prepareCondition(cond)
+	if err != nil {
+		return nil, err
+	}
 
 	m.mu.Lock()
 
@@ -207,6 +212,10 @@ func (m *Mock) UpdateItemConditional(
 ) (updated, old map[string]any, err error) {
 	start := m.opts.Clock.Now()
 
+	if cond, err = prepareCondition(cond); err != nil {
+		return nil, nil, err
+	}
+
 	m.mu.Lock()
 
 	td, exists := m.tables[input.Table]
@@ -215,9 +224,10 @@ func (m *Mock) UpdateItemConditional(
 		return nil, nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
 	}
 
-	if verr := validateKeySchema(td.config, input.Key); verr != nil {
+	input, perr := prepareUpdate(td.config, input)
+	if perr != nil {
 		m.mu.Unlock()
-		return nil, nil, verr
+		return nil, nil, perr
 	}
 
 	k := itemKey(td.config, input.Key)
@@ -236,7 +246,7 @@ func (m *Mock) UpdateItemConditional(
 		return nil, nil, aerr
 	}
 
-	if verr := validateItemSize(result); verr != nil {
+	if verr := validateUpdateResult(result); verr != nil {
 		m.mu.Unlock()
 		return nil, nil, verr
 	}
@@ -269,6 +279,11 @@ func updateBaseImage(item map[string]any, present bool, key map[string]any) (bas
 // *driver.TransactionCanceled naming the failed operations and writes nothing.
 func (m *Mock) TransactWrite(ctx context.Context, ops []driver.TransactOp, clientRequestToken string) error {
 	start := m.opts.Clock.Now()
+
+	ops, err := prepareTransactOps(ops)
+	if err != nil {
+		return err
+	}
 
 	committed, err := m.transactWriteLocked(ctx, ops, clientRequestToken)
 	if err != nil {
@@ -464,7 +479,31 @@ func validateTransactOp(td *tableData, op *driver.TransactOp) error {
 		return validateItemSize(op.Item)
 	}
 
+	if op.Kind == driver.TransactUpdate {
+		_, err := prepareUpdate(td.config, transactUpdateInput(op))
+		return err
+	}
+
 	return validateKeySchema(td.config, op.Key)
+}
+
+func transactUpdateInput(op *driver.TransactOp) driver.UpdateItemInput {
+	return driver.UpdateItemInput{
+		Table:            op.Table,
+		Key:              op.Key,
+		UpdateExpression: op.UpdateExpression,
+		ExprNames:        op.ExprNames,
+		ExprValues:       op.ExprValues,
+	}
+}
+
+// validateUpdateResult checks the item an update produced before it is stored.
+func validateUpdateResult(result map[string]any) error {
+	if err := checkArithmetic(result); err != nil {
+		return err
+	}
+
+	return validateItemSize(result)
 }
 
 // opKeySource returns the attributes that identify an operation's target item:
@@ -558,18 +597,12 @@ func planTransactUpdate(td *tableData, op *driver.TransactOp) (txMutation, error
 	item, ok := td.items.Get(key)
 	base, oldItem := updateBaseImage(item, ok, op.Key)
 
-	result, err := driver.ApplyUpdate(base, driver.UpdateItemInput{
-		Table:            op.Table,
-		Key:              op.Key,
-		UpdateExpression: op.UpdateExpression,
-		ExprNames:        op.ExprNames,
-		ExprValues:       op.ExprValues,
-	})
+	result, err := driver.ApplyUpdate(base, transactUpdateInput(op))
 	if err != nil {
 		return txMutation{}, err
 	}
 
-	if err := validateItemSize(result); err != nil {
+	if err := validateUpdateResult(result); err != nil {
 		return txMutation{}, err
 	}
 

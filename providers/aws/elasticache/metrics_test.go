@@ -101,18 +101,19 @@ func TestEventsRecordedAndFiltered(t *testing.T) {
 	// Default window is the last hour.
 	events, err := m.DescribeEvents(ctx, &driver.EventFilter{})
 	require.NoError(t, err)
-	require.Len(t, events, 1)
-	assert.Equal(t, "Cache cluster nodes restarted", events[0].Message)
+	require.Len(t, events, 2)
+	assert.Equal(t, "Cache node 0001 shutdown", events[0].Message)
+	assert.Equal(t, "Cache node 0001 restarted", events[1].Message)
 	assert.Equal(t, "cache-cluster", events[0].SourceType)
 
 	events, _ = m.DescribeEvents(ctx, &driver.EventFilter{Window: 3 * time.Hour})
-	assert.Len(t, events, 2)
+	assert.Len(t, events, 4)
 
 	events, _ = m.DescribeEvents(ctx, &driver.EventFilter{Window: 3 * time.Hour, SourceType: "replication-group"})
 	assert.Empty(t, events)
 
 	events, _ = m.DescribeEvents(ctx, &driver.EventFilter{Window: 3 * time.Hour, SourceID: "c1", SourceType: "cache-cluster"})
-	assert.Len(t, events, 2)
+	assert.Len(t, events, 4)
 
 	// Events older than 14 days are gone.
 	fc.Advance(15 * 24 * time.Hour)

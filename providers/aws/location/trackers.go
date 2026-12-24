@@ -11,6 +11,8 @@ func trackerMeta(t *driver.TrackerInfo) *driver.Meta { return &t.Meta }
 func cloneTracker(t *driver.TrackerInfo) driver.TrackerInfo {
 	out := *t
 	out.Meta = cloneMeta(&t.Meta)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
+	out.PricingPlanDataSource = ""
 
 	return out
 }
@@ -18,8 +20,16 @@ func cloneTracker(t *driver.TrackerInfo) driver.TrackerInfo {
 // CreateTracker provisions a tracker. An absent PositionFiltering defaults to
 // TimeBased, matching the real service.
 func (m *Mock) CreateTracker(_ context.Context, in *driver.CreateTrackerInput) (*driver.TrackerInfo, error) {
-	if in.TrackerName == "" {
-		return nil, validation("TrackerName is required")
+	if err := validateName("TrackerName", in.TrackerName); err != nil {
+		return nil, err
+	}
+
+	if err := validatePositionFiltering(in.PositionFiltering); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(in.PricingPlan); err != nil {
+		return nil, err
 	}
 
 	if m.trackers.Has(in.TrackerName) {
@@ -37,8 +47,6 @@ func (m *Mock) CreateTracker(_ context.Context, in *driver.CreateTrackerInput) (
 		PositionFiltering:             filtering,
 		EventBridgeEnabled:            in.EventBridgeEnabled,
 		KmsKeyEnableGeospatialQueries: in.KmsKeyEnableGeospatialQueries,
-		PricingPlan:                   in.PricingPlan,
-		PricingPlanDataSource:         in.PricingPlanDataSource,
 	}
 
 	m.trackers.Set(in.TrackerName, info)
@@ -53,9 +61,17 @@ func (m *Mock) DescribeTracker(_ context.Context, name string) (*driver.TrackerI
 	return describeEntity(m.trackers, "Tracker", name, cloneTracker)
 }
 
-// UpdateTracker applies description/filtering/pricing changes and bumps
+// UpdateTracker applies description/filtering/EventBridge changes and bumps
 // UpdateTime.
 func (m *Mock) UpdateTracker(_ context.Context, in *driver.UpdateTrackerInput) (*driver.TrackerInfo, error) {
+	if err := validatePositionFiltering(deref(in.PositionFiltering)); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(deref(in.PricingPlan)); err != nil {
+		return nil, err
+	}
+
 	return applyUpdate(m, m.trackers, "Tracker", in.TrackerName, trackerMeta, func(info *driver.TrackerInfo) {
 		if in.Description != nil {
 			info.Description = *in.Description
@@ -67,14 +83,6 @@ func (m *Mock) UpdateTracker(_ context.Context, in *driver.UpdateTrackerInput) (
 
 		if in.EventBridgeEnabled != nil {
 			info.EventBridgeEnabled = *in.EventBridgeEnabled
-		}
-
-		if in.PricingPlan != nil {
-			info.PricingPlan = *in.PricingPlan
-		}
-
-		if in.PricingPlanDataSource != nil {
-			info.PricingPlanDataSource = *in.PricingPlanDataSource
 		}
 	}, cloneTracker)
 }

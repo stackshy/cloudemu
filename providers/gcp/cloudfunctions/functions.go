@@ -60,6 +60,7 @@ type funcData struct {
 
 // Mock is an in-memory mock implementation of Google Cloud Functions.
 type Mock struct {
+	*Documents
 	funcs      *memstore.Store[funcData]
 	layers     *memstore.Store[*layerData]
 	mappings   *memstore.Store[*driver.EventSourceMappingInfo]
@@ -114,11 +115,12 @@ func metricUnit(name string) string {
 // New creates a new Cloud Functions mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		funcs:    memstore.New[funcData](),
-		layers:   memstore.New[*layerData](),
-		mappings: memstore.New[*driver.EventSourceMappingInfo](),
-		opts:     opts,
-		handlers: make(map[string]driver.HandlerFunc),
+		Documents: NewDocuments(),
+		funcs:     memstore.New[funcData](),
+		layers:    memstore.New[*layerData](),
+		mappings:  memstore.New[*driver.EventSourceMappingInfo](),
+		opts:      opts,
+		handlers:  make(map[string]driver.HandlerFunc),
 	}
 }
 
@@ -128,8 +130,16 @@ func (m *Mock) CreateFunction(ctx context.Context, cfg driver.FunctionConfig) (*
 	// duplicate-name case, but does not by itself prevent two concurrent
 	// creates of the same name both passing. That guard is the SetIfAbsent
 	// below, which is the atomic compare-and-set under the store lock.
+	if err := ValidateFunctionName(cfg.Name); err != nil {
+		return nil, err
+	}
+
 	if _, ok := m.funcs.Get(cfg.Name); ok {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "function %s already exists", cfg.Name)
+	}
+
+	if err := ValidateRuntime("function.runtime", cfg.Runtime); err != nil {
+		return nil, err
 	}
 
 	arn := idgen.GCPID(m.opts.ProjectID, "functions", cfg.Name)

@@ -243,7 +243,9 @@ func New(opts ...config.Option) *Provider {
 	p.CloudFunctions.SetLogSink(p.CloudLogging)
 	p.PubSub.SetMonitoring(p.CloudMonitoring)
 	p.Memorystore.SetMonitoring(p.CloudMonitoring)
+	p.Memorystore.SetStorage(p.GCS)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring)
+	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
 	p.FCM.SetMonitoring(p.CloudMonitoring)
 	p.ArtifactRegistry.SetMonitoring(p.CloudMonitoring)
 	p.Eventarc.SetMonitoring(p.CloudMonitoring)
@@ -252,6 +254,10 @@ func New(opts ...config.Option) *Provider {
 	// the service URL), mirroring the Pub/Sub -> Cloud Functions wiring.
 	p.Eventarc.SetFunctionInvoker(p.CloudFunctions)
 	p.Eventarc.SetCloudRunInvoker(p.CloudRun)
+	p.CloudRun.SetSecretSource(p.SecretManager)
+	// A 2nd gen function is served by a Cloud Run service of its own, so a
+	// request to that service runs the function.
+	p.CloudRun.SetFunctionInvoker(p.CloudFunctions)
 	p.CloudSQL.SetMonitoring(p.CloudMonitoring)
 	p.AlloyDB.SetMonitoring(p.CloudMonitoring)
 	p.GKE.SetMonitoring(p.CloudMonitoring)
@@ -292,7 +298,7 @@ func New(opts ...config.Option) *Provider {
 // background ticker calls each one on its interval. New time-driven services
 // register here.
 func (p *Provider) Tickables() []config.Tickable {
-	return []config.Tickable{p.CloudMonitoring}
+	return []config.Tickable{p.CloudMonitoring, p.PubSub}
 }
 
 // Close tears down any real engines wired into the provider via
@@ -301,6 +307,11 @@ func (p *Provider) Tickables() []config.Tickable {
 // safe to call more than once, since engine Close is idempotent.
 func (p *Provider) Close() error {
 	var errs []error
+
+	// Pub/Sub delivers to Eventarc triggers in the background.
+	if err := p.PubSub.Close(); err != nil {
+		errs = append(errs, err)
+	}
 
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {

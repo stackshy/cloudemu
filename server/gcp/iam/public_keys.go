@@ -21,6 +21,8 @@ import (
 // certSerialBytes is the certificate serial length Google uses (8 bytes).
 const certSerialBytes = 8
 
+const rsaAlgorithm = "RSA"
+
 type publicKeyFormat int
 
 const (
@@ -58,8 +60,9 @@ func parsePublicKeyPath(path string) (format publicKeyFormat, email string, ok b
 	}
 
 	format, ok = publicKeyPrefixes[path[:i+1]]
+	email = path[i+1:]
 
-	return format, path[i+1:], ok
+	return format, email, ok && strings.Contains(email, "@")
 }
 
 // publishedKey is one enabled key of an account, with the private half that
@@ -90,7 +93,7 @@ type jsonWebKey struct {
 // for an unknown account and for any method but GET.
 func (h *Handler) servePublicKeys(w http.ResponseWriter, r *http.Request) {
 	format, email, ok := parsePublicKeyPath(r.URL.Path)
-	if !ok || email == "" || r.Method != http.MethodGet {
+	if !ok || r.Method != http.MethodGet {
 		writePublicKeysNotFound(w)
 		return
 	}
@@ -156,7 +159,7 @@ func writeRawKeys(w http.ResponseWriter, keys []publishedKey) {
 	for i := range keys {
 		n, e := publicNumbers(&keys[i].priv.PublicKey)
 		out = append(out, rawPublicKey{
-			Algorithm: "RSA",
+			Algorithm: rsaAlgorithm,
 			KeyID:     keys[i].id,
 			Modulus:   base64.StdEncoding.EncodeToString(n),
 			Exponent:  base64.StdEncoding.EncodeToString(e),
@@ -175,7 +178,7 @@ func writeJWKs(w http.ResponseWriter, keys []publishedKey) {
 			Alg: "RS256",
 			E:   base64.RawURLEncoding.EncodeToString(e),
 			Kid: keys[i].id,
-			Kty: "RSA",
+			Kty: rsaAlgorithm,
 			N:   base64.RawURLEncoding.EncodeToString(n),
 			Use: "sig",
 		})
@@ -244,4 +247,49 @@ func certSerial(keyID string) *big.Int {
 	}
 
 	return new(big.Int).Add(new(big.Int).SetBytes(raw), big.NewInt(1))
+}
+
+// addPublicKey supplies only the public material explicitly requested by keys.get.
+func addPublicKey(w http.ResponseWriter, out *serviceAccountKey, email string, k *iamdriver.AccessKeyInfo, format string) bool {
+	const (
+		x509PEM = "TYPE_X509_PEM_FILE"
+		rawKey  = "TYPE_RAW_PUBLIC_KEY"
+	)
+
+	switch format {
+	case "", "TYPE_NONE":
+		return true
+	case x509PEM, rawKey:
+	default:
+		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid value for publicKeyType: "+format)
+		return false
+	}
+
+	priv := privateKeyFromPEM(k.SecretAccessKey)
+	if priv == nil {
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", "Public key material is unavailable.")
+		return false
+	}
+
+	var (
+		data []byte
+		err  error
+	)
+
+	if format == x509PEM {
+		var cert string
+		cert, err = certificatePEM(email, &publishedKey{id: k.AccessKeyID, priv: priv, createdAt: k.CreatedAt})
+		data = []byte(cert)
+	} else {
+		data, err = x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	}
+
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "INTERNAL", "Could not encode the public key.")
+		return false
+	}
+
+	out.PublicKeyData = base64.StdEncoding.EncodeToString(data)
+
+	return true
 }

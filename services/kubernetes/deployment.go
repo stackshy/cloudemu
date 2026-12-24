@@ -8,7 +8,6 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 )
 
 // apiGroupApps is the API group Deployments (and other workload controllers)
@@ -90,12 +89,8 @@ func (s *ClusterState) serveDeploymentCollection(w http.ResponseWriter, r *http.
 }
 
 func (s *ClusterState) watchDeployments(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wDeployments, namespace, apiVersionAppsV1, "Deployment",
-		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) },
-		func(d appsv1.Deployment) bool {
-			return sel.Matches(labels.Set(d.Labels)) && metaFieldsMatch(d.Name, d.Namespace, fields)
-		})
+		func() []appsv1.Deployment { return s.collectDeploymentsLocked(namespace) })
 }
 
 func (s *ClusterState) serveDeploymentItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -175,7 +170,7 @@ func (s *ClusterState) listDeployments(w http.ResponseWriter, r *http.Request, n
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectDeploymentsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectDeploymentsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -191,7 +186,7 @@ func (s *ClusterState) listDeploymentsAllNamespaces(w http.ResponseWriter, r *ht
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectDeploymentsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectDeploymentsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -266,6 +261,11 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
 	in.Generation = generationFor(cur.Generation, &in.Spec, &cur.Spec)
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -274,9 +274,15 @@ func (s *ClusterState) updateDeployment(w http.ResponseWriter, r *http.Request, 
 	}
 
 	dep := in
-	s.deployments[key] = &dep
-	s.reconcileDeploymentLocked(&dep)
-	s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
+	if finalizersDrained(&dep.ObjectMeta) {
+		delete(s.deployments, key)
+		s.collectGarbageLocked(dep.UID)
+		s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
+	} else {
+		s.deployments[key] = &dep
+		s.reconcileDeploymentLocked(&dep)
+		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &dep)
 }
 
@@ -320,6 +326,10 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	patched.Generation = generationFor(cur.Generation, &patched.Spec, &cur.Spec)
 
+	if rejectNewFinalizers(w, apiGroupApps, "Deployment", cur, patched) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
 
@@ -330,7 +340,7 @@ func (s *ClusterState) patchDeployment(w http.ResponseWriter, r *http.Request, n
 	// the delete (the patch was merged onto cur, so it inherits deletionTimestamp).
 	if finalizersDrained(&patched.ObjectMeta) {
 		delete(s.deployments, key)
-		s.garbageCollectLocked(patched.UID)
+		s.collectGarbageLocked(patched.UID)
 		s.wDeployments.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
@@ -367,6 +377,10 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
+	if !checkPreconditions(w, r, "Deployment", dep) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, dep.DeepCopy())
 
@@ -375,6 +389,8 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	// Finalizer-gated deletion: a Deployment with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, apiGroupApps, "Deployment", dep)
+
 	if s.markForDeletion(&dep.ObjectMeta) {
 		dep.ResourceVersion = s.nextClusterRVLocked()
 		s.wDeployments.publish(EventModified, namespace, *dep.DeepCopy())
@@ -385,7 +401,7 @@ func (s *ClusterState) deleteDeployment(w http.ResponseWriter, r *http.Request, 
 
 	delete(s.deployments, key)
 	// Cascade: garbage-collect the Pods this Deployment owns.
-	s.garbageCollectLocked(dep.UID)
+	s.collectGarbageLocked(dep.UID)
 	s.wDeployments.publish(EventDeleted, namespace, *dep.DeepCopy())
 	writeJSON(w, http.StatusOK, dep.DeepCopy())
 }

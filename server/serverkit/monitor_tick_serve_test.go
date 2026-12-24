@@ -70,13 +70,18 @@ func startTickServe(t *testing.T, provider string, tick time.Duration) *tickServ
 	}))
 	t.Cleanup(hook.Close)
 
-	if len(app.tickables) != 1 {
-		t.Fatalf("%s tickables = %d, want 1", provider, len(app.tickables))
+	var metrics metricPutter
+
+	for _, tk := range app.tickables {
+		if m, ok := tk.(metricPutter); ok {
+			metrics = m
+
+			break
+		}
 	}
 
-	metrics, ok := app.tickables[0].(metricPutter)
-	if !ok {
-		t.Fatalf("%s tickable %T does not take metric data", provider, app.tickables[0])
+	if metrics == nil {
+		t.Fatalf("%s has no tickable that takes metric data (tickables: %d)", provider, len(app.tickables))
 	}
 
 	return &tickServe{app: app, clock: clock, api: api, hook: hook, hits: hits, metrics: metrics}
@@ -191,7 +196,9 @@ func TestServeTickFiresGCPNotificationChannel(t *testing.T) {
 	s.putFutureDatum(t, mondriver.MetricDatum{Namespace: "gcp", MetricName: "metric", Value: 1})
 
 	s.call(t, http.MethodPost, "/v3/projects/p1/alertPolicies",
-		`{"displayName":"tick","notificationChannels":["`+name+`"]}`)
+		`{"displayName":"tick","combiner":"OR",`+
+			`"conditions":[{"displayName":"c","conditionMatchedLog":{"filter":"severity>=ERROR"}}],`+
+			`"notificationChannels":["`+name+`"]}`)
 
 	s.expectHookAfterAdvance(t)
 }

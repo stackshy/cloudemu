@@ -20,6 +20,7 @@ import (
 const (
 	headerContentType = "Content-Type"
 	headerLambdaStub  = "X-Cloudemu-Lambda-Stub"
+	headerUnsupported = "X-Cloudemu-Unsupported"
 	contentTypeJSON   = "application/json"
 )
 
@@ -48,7 +49,10 @@ func (m *Mock) serveLambda(ctx context.Context, in *driver.InvokeInput, t *targe
 		return messageResponse(http.StatusRequestEntityTooLarge, "Request Entity Too Large")
 	}
 
+	invokeStart := m.opts.Clock.Now()
 	out, status := m.invokeFunction(ctx, apigwcommon.ExtractLambdaTarget(uri), event, t.integration.TimeoutInMillis)
+	t.integrationLatency = m.opts.Clock.Since(invokeStart)
+
 	if status != 0 {
 		return messageResponse(status, http.StatusText(status))
 	}
@@ -100,7 +104,7 @@ func (m *Mock) buildEvent(in *driver.InvokeInput, t *target, format string, jwt 
 	stageVars := nilIfEmpty(t.stage.StageVariables)
 	host := in.Host
 	prefix, _, _ := strings.Cut(host, ".")
-	reqID := idgen.UUID()
+	reqID := orDefault(t.requestID, idgen.UUID())
 
 	if format == payloadFormatV1 {
 		return json.Marshal(eventV1{

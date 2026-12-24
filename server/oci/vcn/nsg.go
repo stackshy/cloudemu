@@ -168,9 +168,9 @@ func (h *Handler) listNSGVNICs(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 
-	out := make([]vnicResponse, 0, len(vnics))
+	out := make([]nsgVNICResponse, 0, len(vnics))
 	for i := range vnics {
-		out = append(out, h.toVNICResponse(&vnics[i]))
+		out = append(out, nsgVNICResponse{VNICID: vnics[i].ID})
 	}
 
 	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, out))

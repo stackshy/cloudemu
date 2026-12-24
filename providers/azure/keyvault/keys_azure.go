@@ -140,7 +140,15 @@ func (m *Mock) CreateKey(_ context.Context, vault, name string, params *driver.K
 		return nil, err
 	}
 
-	return storeVersion(m.vault(vault).keys, name, v)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	return storeVersion(vd.keys, name, v)
 }
 
 func (m *Mock) generateVersion(params *driver.KVCreateKeyParams) (*keyVersion, error) {
@@ -261,7 +269,15 @@ func storeVersion(store *memstore.Store[*keyData], name string, v *keyVersion) (
 // the new version. When the key has a rotation policy with an expiry duration,
 // the new version's exp attribute is set from it (Key Vault's rotate actuator).
 func (m *Mock) RotateKey(_ context.Context, vault, name string) (*driver.KVKey, error) {
-	kd := liveKey(m.vault(vault).keys, name)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	kd := liveKey(vd.keys, name)
 	if kd == nil {
 		return nil, errors.Newf(errors.NotFound, "key %q not found", name)
 	}
@@ -377,7 +393,15 @@ func (m *Mock) ImportKey(_ context.Context, vault, name string, params *driver.K
 		v.kty = hsmVariant(v.kty)
 	}
 
-	return storeVersion(m.vault(vault).keys, name, v)
+	vd := m.vault(vault)
+	vd.certMu.Lock()
+	defer vd.certMu.Unlock()
+
+	if err := certOwnsName(vd, "key", name); err != nil {
+		return nil, err
+	}
+
+	return storeVersion(vd.keys, name, v)
 }
 
 func importMaterial(v *keyVersion, jwk *driver.KVImportJWK) error {

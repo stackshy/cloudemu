@@ -8,7 +8,10 @@
 //	POST   /v1/projects/{p}/locations/{l}/instances?instanceId={i}  : Create (LRO)
 //	GET    /v1/projects/{p}/locations/{l}/instances/{i}             : Get
 //	GET    /v1/projects/{p}/locations/{l}/instances                 : List
+//	PATCH  /v1/projects/{p}/locations/{l}/instances/{i}             : Update (LRO)
 //	DELETE /v1/projects/{p}/locations/{l}/instances/{i}             : Delete (LRO)
+//	POST   .../instances/{i}:upgrade|failover|export|import|rescheduleMaintenance (LRO)
+//	GET    .../instances/{i}/authString                             : GetAuthString
 //	GET    /v1/projects/{p}/locations/{l}/operations/{op}           : Operations.Get
 //
 // Mutating ops return a google.longrunning.Operation with done=true so SDK
@@ -24,7 +27,8 @@
 //
 // Only the instance control plane is mapped: the real Memorystore SDK manages
 // instances, not the Redis data plane. The driver's data-plane methods
-// (Set/Get/Incr/…) have no cloud-SDK surface and are out of scope.
+// (Set/Get/Incr/…) have no cloud-SDK surface and are out of scope. Redis
+// Cluster, Valkey and Memcached are separate APIs and are not modeled.
 package memorystore
 
 import (
@@ -44,6 +48,14 @@ const (
 	instancesSeg     = "instances"
 	operationsSeg    = "operations"
 	minResourceParts = 4 // [projects, {p}, locations, {l}]
+	subResourceParts = 3 // [instances, {i}, authString]
+
+	authStringSeg  = "authString"
+	upgradeVerb    = "upgrade"
+	failoverVerb   = "failover"
+	exportVerb     = "export"
+	importVerb     = "import"
+	rescheduleVerb = "rescheduleMaintenance"
 )
 
 // Handler serves redis.googleapis.com v1 requests against a cache driver.
@@ -81,6 +93,7 @@ type route struct {
 	location string
 	resource string // "instances" or "operations"
 	name     string // instance id or operation id; empty for the collection
+	verb     string // instance verb: "upgrade", "failover", …, or "authString"
 }
 
 // parseRoute extracts the components of a Memorystore v1 path. It recognizes
@@ -112,10 +125,38 @@ func parseRoute(urlPath string) (route, bool) {
 		return rt, true
 	case 2:
 		rt.name = rest[1]
+		if rt.resource == instancesSeg {
+			rt.name, rt.verb = splitVerb(rest[1])
+		}
+
+		return rt, true
+	case subResourceParts:
+		if rt.resource != instancesSeg || rest[2] != authStringSeg {
+			return route{}, false
+		}
+
+		rt.name, rt.verb = rest[1], authStringSeg
+
 		return rt, true
 	default:
 		return route{}, false
 	}
+}
+
+// splitVerb separates a known custom verb from an instance id. An unknown suffix
+// stays part of the id.
+func splitVerb(segment string) (name, verb string) {
+	id, suffix, ok := strings.Cut(segment, ":")
+	if !ok {
+		return segment, ""
+	}
+
+	switch suffix {
+	case upgradeVerb, failoverVerb, exportVerb, importVerb, rescheduleVerb:
+		return id, suffix
+	}
+
+	return segment, ""
 }
 
 // Matches claims /v1/projects/{p}/locations/{l}/{instances|operations}[/...]
@@ -174,6 +215,11 @@ func (h *Handler) serveInstances(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
+	if rt.verb != "" {
+		h.serveInstanceVerb(w, r, &rt)
+		return
+	}
+
 	switch r.Method {
 	case http.MethodGet:
 		h.getInstance(w, r, rt)
@@ -196,7 +242,10 @@ func (h *Handler) serveOperation(w http.ResponseWriter, r *http.Request, rt rout
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, h.doneOperation(rt.project, rt.location, rt.name, nil))
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{
+		Name: operationResourceName(rt.project, rt.location, rt.name),
+		Done: true,
+	})
 }
 
 func writeUnsupported(w http.ResponseWriter) {

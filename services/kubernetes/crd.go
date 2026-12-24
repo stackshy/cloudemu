@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"strings"
+
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
@@ -50,6 +52,8 @@ func onDeleteCRD(s *ClusterState, obj *unstructured.Unstructured) {
 			}
 		}
 
+		// Collect what the custom resources owned while their kind is known.
+		s.collectGarbageLocked()
 		s.reg.removeStore(d.group, d.version, d.plural)
 	}
 }
@@ -99,7 +103,28 @@ func crdResourceDefs(obj *unstructured.Unstructured) []*resourceDef {
 		out = append(out, &resourceDef{
 			group: group, version: name, kind: kind, listKind: listKind,
 			plural: plural, namespaced: namespaced, hasStatus: hasStatus, hasScale: hasScale,
+			custom: true, selectableFields: crdSelectableFields(vm),
 		})
+	}
+
+	return out
+}
+
+// crdSelectableFields reads a CRD version's selectableFields as dot paths.
+func crdSelectableFields(version map[string]any) []string {
+	declared, _, _ := unstructured.NestedSlice(version, "selectableFields")
+
+	var out []string
+
+	for _, d := range declared {
+		m, ok := d.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		if path, _ := m["jsonPath"].(string); path != "" {
+			out = append(out, strings.TrimPrefix(path, "."))
+		}
 	}
 
 	return out

@@ -16,6 +16,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/cloudfront/driver"
 )
 
@@ -58,6 +59,15 @@ type Mock struct {
 	// by id, guarded by mu. managed holds the read-only AWS managed policies.
 	policies *memstore.Store[driver.Policy]
 	managed  []driver.Policy
+	// entities holds origin access identities, public keys and key groups by
+	// kind/id; functions holds CloudFront Functions by name. Both are guarded by mu.
+	entities  *memstore.Store[driver.Entity]
+	functions *memstore.Store[functionRecord]
+
+	// distSettle and invSettle overlay the InProgress state a distribution or
+	// invalidation reports right after a change under AsyncSettle. They are no-ops otherwise.
+	distSettle *settle.Set
+	invSettle  *settle.Set
 
 	// invMu guards the per-distribution invalidation maps.
 	invMu sync.Mutex
@@ -77,6 +87,10 @@ func New(opts *config.Options) *Mock {
 		oacs:          memstore.New[driver.OriginAccessControl](),
 		policies:      memstore.New[driver.Policy](),
 		managed:       managedPolicies(),
+		distSettle:    settle.NewSet(),
+		invSettle:     settle.NewSet(),
+		entities:      memstore.New[driver.Entity](),
+		functions:     memstore.New[functionRecord](),
 		invalidations: map[string]map[string]driver.Invalidation{},
 	}
 }
@@ -156,7 +170,7 @@ func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributi
 		}
 	}
 
-	if err := m.checkConfigRefs(in.ConfigXML); err != nil {
+	if err := m.checkConfigRefs(in.ConfigXML, ""); err != nil {
 		return nil, err
 	}
 
@@ -179,18 +193,45 @@ func (m *Mock) CreateDistribution(_ context.Context, in *driver.CreateDistributi
 	}
 
 	m.dists.Set(id, dist)
+	m.beginDeploy(id)
 
-	return distPtr(&dist), nil
+	return m.observe(&dist), nil
+}
+
+// beginDeploy starts the InProgress window of a distribution that was just
+// created or changed. It is inactive unless AsyncSettle is on.
+func (m *Mock) beginDeploy(id string) {
+	m.distSettle.Begin(id, driver.StatusInProgress, m.now(), m.settleFor(settle.DefaultDistributionSettle))
+}
+
+func (m *Mock) settleFor(d time.Duration) time.Duration {
+	if m.opts == nil {
+		return 0
+	}
+
+	return m.opts.SettleDuration(d)
+}
+
+// observe returns a copy of dist with the status a read sees right now.
+func (m *Mock) observe(dist *driver.Distribution) *driver.Distribution {
+	cp := distPtr(dist)
+	cp.Status = m.distSettle.State(dist.ID, m.now(), driver.StatusDeployed)
+
+	return cp
 }
 
 // checkConfigRefs validates the origin access control and policy ids a
 // distribution config names. The caller holds m.mu.
-func (m *Mock) checkConfigRefs(configXML []byte) error {
+func (m *Mock) checkConfigRefs(configXML []byte, selfID string) error {
 	if err := m.checkOACRefs(configXML); err != nil {
 		return err
 	}
 
-	return m.checkPolicyRefs(configXML)
+	if err := m.checkPolicyRefs(configXML); err != nil {
+		return err
+	}
+
+	return m.checkDistributionRefs(configXML, selfID)
 }
 
 // GetDistribution returns a distribution by id.
@@ -200,7 +241,7 @@ func (m *Mock) GetDistribution(_ context.Context, id string) (*driver.Distributi
 		return nil, driver.ErrNoSuchDistribution
 	}
 
-	return distPtr(&dist), nil
+	return m.observe(&dist), nil
 }
 
 // UpdateDistribution replaces a distribution's config. It requires a matching
@@ -226,7 +267,7 @@ func (m *Mock) UpdateDistribution(_ context.Context, in *driver.UpdateDistributi
 		return nil, driver.ErrCallerReferenceImmutable
 	}
 
-	if err := m.checkConfigRefs(in.ConfigXML); err != nil {
+	if err := m.checkConfigRefs(in.ConfigXML, in.ID); err != nil {
 		return nil, err
 	}
 
@@ -238,8 +279,9 @@ func (m *Mock) UpdateDistribution(_ context.Context, in *driver.UpdateDistributi
 	dist.Status = driver.StatusDeployed
 
 	m.dists.Set(in.ID, dist)
+	m.beginDeploy(in.ID)
 
-	return distPtr(&dist), nil
+	return m.observe(&dist), nil
 }
 
 // DeleteDistribution removes a distribution. It requires a matching If-Match
@@ -266,8 +308,13 @@ func (m *Mock) DeleteDistribution(_ context.Context, id, ifMatch string) error {
 	}
 
 	m.dists.Delete(id)
+	m.distSettle.Clear(id)
 
 	m.invMu.Lock()
+	for invID := range m.invalidations[id] {
+		m.invSettle.Clear(invKey(id, invID))
+	}
+
 	delete(m.invalidations, id)
 	m.invMu.Unlock()
 
@@ -281,7 +328,7 @@ func (m *Mock) ListDistributions(_ context.Context) ([]driver.Distribution, erro
 
 	for k := range all {
 		d := all[k]
-		out = append(out, *distPtr(&d))
+		out = append(out, *m.observe(&d))
 	}
 
 	sortBySeq(out)

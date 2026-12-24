@@ -25,6 +25,7 @@ type blobSnapshot struct {
 	BlobServiceProps  json.RawMessage               `json:"blobServiceProps,omitempty"`
 	AccountEncryption json.RawMessage               `json:"accountEncryption,omitempty"`
 	AccountSettings   json.RawMessage               `json:"accountSettings,omitempty"`
+	EncryptionScopes  json.RawMessage               `json:"encryptionScopes,omitempty"`
 	// Accounts is the storage-account store. A snapshot written before
 	// accounts were their own resource has no such key; Restore then migrates
 	// every attributed account (see migrateLegacyAccounts).
@@ -53,6 +54,8 @@ type containerSnapshot struct {
 	Snapshots       map[string]*blobObjectSnapshot   `json:"snapshots,omitempty"`
 	Versions        map[string]*blobObjectSnapshot   `json:"versions,omitempty"`
 	SoftDeleted     map[string]*blobObjectSnapshot   `json:"softDeleted,omitempty"`
+	// Lease is the Lease Container state, nil when the container has none.
+	Lease *leaseSnapshot `json:"lease,omitempty"`
 }
 
 // blobObjectSnapshot mirrors blobObject, promoting its meaningful unexported
@@ -116,6 +119,7 @@ func (m *Mock) snapshotAccountStores(snap *blobSnapshot) error {
 		{&snap.BlobServiceProps, m.blobServiceProps.Snapshot},
 		{&snap.AccountEncryption, m.accountEncryption.Snapshot},
 		{&snap.AccountSettings, m.acctSettings.Snapshot},
+		{&snap.EncryptionScopes, m.encryptionScopes.Snapshot},
 		{&snap.Accounts, m.accounts.Snapshot},
 	}
 
@@ -146,6 +150,7 @@ func snapshotContainer(c *containerMeta, includeAssets bool) *containerSnapshot 
 	c.mu.Lock()
 	cs.SnapshotSeq = c.snapshotSeq
 	cs.VersionSeq = c.versionSeq
+	cs.Lease = c.lease.snapshot()
 
 	if c.encryptionScope != (driver.ContainerEncryptionScope{}) {
 		scope := c.encryptionScope
@@ -255,6 +260,7 @@ func (m *Mock) restoreAccountStores(snap *blobSnapshot) error {
 		{snap.BlobServiceProps, m.blobServiceProps.LoadSnapshot},
 		{snap.AccountEncryption, m.accountEncryption.LoadSnapshot},
 		{snap.AccountSettings, m.acctSettings.LoadSnapshot},
+		{snap.EncryptionScopes, m.encryptionScopes.LoadSnapshot},
 		{snap.Accounts, m.accounts.LoadSnapshot},
 	}
 
@@ -286,6 +292,7 @@ func restoreContainer(cs *containerSnapshot) *containerMeta {
 		softDeleted: memstore.New[*blobObject](),
 		snapshotSeq: cs.SnapshotSeq,
 		versionSeq:  cs.VersionSeq,
+		lease:       restoreLease(cs.Lease),
 	}
 
 	if cs.EncryptionScope != nil {
@@ -319,12 +326,14 @@ func restoreBlob(os *blobObjectSnapshot) *blobObject {
 		DeletedTime: os.DeletedTime, deletedRetentionDays: os.DeletedRetentionDays,
 		ContentLanguage: os.ContentLanguage, ContentDisposition: os.ContentDisposition,
 		CacheControl: os.CacheControl, CommittedBlocks: os.CommittedBlocks, appendBlocks: os.AppendBlocks,
-		pages:      maps.Clone(os.Pages),
-		leaseState: os.LeaseState, leaseID: os.LeaseID, leaseDurationSec: os.LeaseDurationSec,
-		leaseExpiresAt: os.LeaseExpiresAt, leaseBreakAt: os.LeaseBreakAt,
-		leaseModTimeAtAcquire: os.LeaseModTimeAtAcquire,
-		immutabilityMode:      os.ImmutabilityMode,
-		immutabilityExpiry:    os.ImmutabilityExpiry,
-		legalHold:             os.LegalHold,
+		pages: maps.Clone(os.Pages),
+		leaseRecord: leaseRecord{
+			leaseState: os.LeaseState, leaseID: os.LeaseID, leaseDurationSec: os.LeaseDurationSec,
+			leaseExpiresAt: os.LeaseExpiresAt, leaseBreakAt: os.LeaseBreakAt,
+			leaseModTimeAtAcquire: os.LeaseModTimeAtAcquire,
+		},
+		immutabilityMode:   os.ImmutabilityMode,
+		immutabilityExpiry: os.ImmutabilityExpiry,
+		legalHold:          os.LegalHold,
 	}
 }

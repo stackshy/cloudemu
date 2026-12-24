@@ -171,7 +171,7 @@ func (m *Mock) UpdateMessage(
 		}
 
 		msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
-		msg.ReceiptHandle = idgen.GenerateID("sb-lock-")
+		msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
 
 		return driver.AzureUpdateMessageResult{
 			PopReceipt:      msg.ReceiptHandle,

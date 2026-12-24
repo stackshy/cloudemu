@@ -126,29 +126,47 @@ func TestBroadcaster_NamespaceFilter(t *testing.T) {
 	}
 }
 
-func TestBroadcaster_DropsOnFullChannel(t *testing.T) {
+func TestBroadcaster_ExpiresPastWindow(t *testing.T) {
 	b := newBroadcaster()
 	sub := b.subscribe("")
 
-	// Fill the subscriber's channel past its buffer.
-	for i := 0; i < watchSubscriberBuffer+8; i++ {
+	defer close(sub.done)
+
+	// A watcher that reads nothing may fall a full window behind.
+	for i := range watchSubscriberBuffer + watchWindow {
 		b.publish(EventAdded, "", i)
 	}
 
-	drained := 0
+	select {
+	case <-sub.overflow:
+		t.Fatal("expired inside the window")
+	default:
+	}
 
-	for {
-		select {
-		case <-sub.ch:
-			drained++
-		default:
-			// Channel drained; verify we got exactly the buffer's worth
-			// (publisher dropped the overflow rather than blocking).
-			if drained != watchSubscriberBuffer {
-				t.Fatalf("drained %d events, want %d (= buffer size)", drained, watchSubscriberBuffer)
-			}
+	b.publish(EventAdded, "", -1)
 
-			return
+	select {
+	case <-sub.overflow:
+	default:
+		t.Fatal("not expired past the window")
+	}
+}
+
+func TestBroadcaster_BurstKeepsOrder(t *testing.T) {
+	b := newBroadcaster()
+	sub := b.subscribe("")
+
+	defer close(sub.done)
+
+	const burst = watchSubscriberBuffer * 100
+
+	for i := range burst {
+		b.publish(EventAdded, "", i)
+	}
+
+	for i := range burst {
+		if ev := mustReceive(t, sub, time.Second); ev.Object != i {
+			t.Fatalf("event %d = %v", i, ev.Object)
 		}
 	}
 }
@@ -456,7 +474,7 @@ func TestWatch_ErrorEventCarriesStatusObject(t *testing.T) {
 	b := newBroadcaster()
 	sub := b.subscribe("")
 
-	for i := 0; i < watchSubscriberBuffer+1; i++ {
+	for i := 0; i < watchSubscriberBuffer+watchWindow+1; i++ {
 		b.publish(EventAdded, "", unstructuredNode("n"))
 	}
 

@@ -8,19 +8,23 @@
 // The handler models the real lifecycle a client depends on: a create returns
 // 201 (an update 200) and requires a location; lookups and updates are case-
 // insensitive on the group name; PATCH merges tags; delete is an async
-// long-running operation (202 + Location) the SDK polls; and exportTemplate
-// returns an ARM template skeleton.
+// long-running operation (202 + Location) the SDK polls; exportTemplate
+// returns an ARM template skeleton; and moveResources / validateMoveResources
+// re-scope resources into another group (see move.go).
 package resourcegroups
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"maps"
 	"net/http"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	azrg "github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegraph"
 	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
@@ -43,7 +47,7 @@ const resourceGroupType = "Microsoft.Resources/resourceGroups"
 const (
 	partsCollection = 3 // /subscriptions/{sub}/resourcegroups
 	partsGroup      = 4 // /subscriptions/{sub}/resourcegroups/{name}
-	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/{exportTemplate|moveResources|validateMoveResources}
 	partsOperation  = 4 // /subscriptions/{sub}/operationresults/{id}
 )
 
@@ -134,6 +138,27 @@ type Handler struct {
 	engine *resourcediscovery.Engine
 	// purgers cascade a resource-group delete into the resources it contains.
 	purgers []ResourceGroupPurger
+	// movers re-scope the resources a moveResources request lists into the
+	// target group.
+	movers []ResourceMover
+	// moveObserver re-keys server-side state kept by resource id after a
+	// resource moves. Nil skips it.
+	moveObserver MoveObserver
+	// locks are the management locks a move checks on its target group (and,
+	// through it, the target subscription). Nil checks none.
+	locks LockChecker
+	// moveMu serializes move requests, so a move's check and re-scope see the
+	// same inventory, and a group delete waits for a move in progress. Unlike
+	// Azure, writes to resources inside the source and target groups are not
+	// held off during a move; a move runs in memory and is over in
+	// microseconds, and a write that does land in between can make a later
+	// resource of the move fail, which leaves the move partial as a provider
+	// failure does in Azure.
+	moveMu sync.RWMutex
+	// ops records the outcome of deletes for the Location poll.
+	opsMu sync.Mutex
+	ops   map[string]operation
+	clock config.Clock
 }
 
 // New returns a resource-group handler. engine is the cross-service inventory
@@ -153,7 +178,7 @@ func NewWithStore(store Store, engine *resourcediscovery.Engine, purgers ...Reso
 		store = azrg.New(nil)
 	}
 
-	return &Handler{store: store, engine: engine, purgers: purgers}
+	return &Handler{store: store, engine: engine, purgers: purgers, ops: map[string]operation{}, clock: config.RealClock{}}
 }
 
 // SetPurgers replaces the purgers a group delete cascades into. The server
@@ -169,11 +194,13 @@ func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 type routeKind int
 
 const (
-	kindNone       routeKind = iota
-	kindCollection           // /subscriptions/{sub}/resourcegroups
-	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation            // /subscriptions/{sub}/operationresults/{id}
+	kindNone         routeKind = iota
+	kindCollection             // /subscriptions/{sub}/resourcegroups
+	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindOperation              // /subscriptions/{sub}/operationresults/{id}
+	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -201,12 +228,24 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		if strings.EqualFold(parts[4], "exportTemplate") {
-			return kindExport, sub, parts[3]
-		}
+		return actionKind(parts[4]), sub, parts[3]
 	}
 
 	return kindNone, "", ""
+}
+
+// actionKind classifies the POST action segment after a resource group.
+func actionKind(action string) routeKind {
+	switch {
+	case strings.EqualFold(action, "exportTemplate"):
+		return kindExport
+	case strings.EqualFold(action, "moveResources"):
+		return kindMove
+	case strings.EqualFold(action, "validateMoveResources"):
+		return kindValidateMove
+	}
+
+	return kindNone
 }
 
 // Matches claims resource-group requests and the delete operation-result poll.
@@ -228,9 +267,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
+	case kindMove:
+		h.serveMove(w, r, sub, name, true)
+	case kindValidateMove:
+		h.serveMove(w, r, sub, name, false)
 	case kindOperation:
-		// The delete already ran synchronously; the poll is always terminal.
-		w.WriteHeader(http.StatusOK)
+		// The operation (a delete or a move) already ran synchronously; the
+		// poll is always terminal. A move's poll answers 204, as Azure
+		// documents.
+		h.pollOperation(w, sub, name)
 	case kindNone:
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
 	}
@@ -398,45 +443,80 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name string) {
+	// A delete waits for a move in progress, and a move waits for the delete,
+	// the way Azure locks both groups for a move: otherwise a resource could
+	// be moved into a group being deleted and outlive it.
+	h.moveMu.RLock()
+	defer h.moveMu.RUnlock()
+
 	h.mu.Lock()
+	group, _ := h.store.Get(sub, name)
 	existed := h.store.Delete(sub, name)
 	h.mu.Unlock()
 
-	// Deleting a group that is already gone is the caller's desired end state,
-	// and a teardown retry must not fail on its second pass. There is nothing to
-	// poll, so answer synchronously.
+	// Real ARM answers a delete of a group that does not exist with 404
+	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
+	// poller surfaces that as an error.
 	if !existed {
-		w.WriteHeader(http.StatusNoContent)
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
+			"Resource group '"+name+"' could not be found.")
+
 		return
 	}
 
 	// Cascade: a resource group is a container, so deleting it deletes every
 	// resource created under it. Each purger tears down its own service's
-	// resources in this group; a purge failure is best-effort (the group is
-	// already gone and the ARM delete contract is a fire-and-forget 202), so it
-	// does not fail the response.
-	h.cascade(r.Context(), sub, name)
+	// resources in this group. A purger that fails does not stop the others, and
+	// the failure is reported on the operation poll.
+	op := operation{status: http.StatusOK}
+
+	if err := h.cascade(r.Context(), sub, name); err != nil {
+		// Real ARM rolls the group back when part of it could not be deleted.
+		h.mu.Lock()
+		h.store.Put(sub, name, group)
+		h.mu.Unlock()
+
+		op.code = codeDeletionBlocked
+		op.message = "Deletion of resource group '" + name + "' failed as resources in it could not be deleted: " +
+			err.Error() + ". The provisioning state of the resource group will be rolled back."
+	}
+
+	h.recordOp(sub, strings.ToLower(name), op)
 
 	// Real ARM deletes a resource group asynchronously: 202 with a Location the
 	// SDK polls until it returns a terminal status. The delete already ran in
-	// memory, so the poll endpoint reports success immediately.
+	// memory, so the poll endpoint reports the outcome immediately.
 	w.Header().Set("Location", absoluteURL(r, "/subscriptions/"+sub+"/operationresults/"+strings.ToLower(name)))
 	w.Header().Set("Retry-After", "0")
 	w.WriteHeader(http.StatusAccepted)
 }
 
 // cascade fans a resource-group delete out to every registered purger so the
-// resources created under the group are torn down with it. Best-effort: a
-// purger error is swallowed (there is no channel to report it on an async
-// fire-and-forget delete, and a partial teardown must not block the rest).
-func (h *Handler) cascade(ctx context.Context, sub, name string) {
+// resources created under the group are torn down with it. Every purger runs
+// even when an earlier one fails; the errors are joined.
+//
+// Known limit: the delete is not transactional. A purger has no dry run, so
+// there is no way to ask all of them "would you block?" before any resource is
+// removed, and adding one means widening every ResourceGroupPurger (over two
+// hundred of them). When a purger fails, the group record is restored and the
+// operation reports ResourceGroupDeletionBlocked, but resources removed by the
+// purgers that ran before it stay removed, as with a real partial teardown. The
+// management-lock gate runs before dispatch and is the one blocker checked
+// before anything is deleted.
+func (h *Handler) cascade(ctx context.Context, sub, name string) error {
 	h.mu.RLock()
 	purgers := h.purgers
 	h.mu.RUnlock()
 
+	var errs []error
+
 	for _, p := range purgers {
-		_ = p.PurgeResourceGroup(ctx, sub, name)
+		if err := p.PurgeResourceGroup(ctx, sub, name); err != nil {
+			errs = append(errs, err)
+		}
 	}
+
+	return errors.Join(errs...)
 }
 
 // exportTemplateRequest is the exportTemplate POST body: see
@@ -669,6 +749,32 @@ func tagValue(tags any, key string) (string, bool) {
 // subscription, case-insensitively as ARM resolves it.
 func (h *Handler) Exists(sub, name string) bool {
 	return h.store.Exists(sub, name)
+}
+
+// Tags returns the tag set of every group in subscription sub that has tags.
+func (h *Handler) Tags(sub string) []map[string]string {
+	var out []map[string]string
+
+	for _, g := range h.store.List(sub) {
+		tags := map[string]string{}
+
+		switch raw := g["tags"].(type) {
+		case map[string]string:
+			maps.Copy(tags, raw)
+		case map[string]any:
+			for k, v := range raw {
+				if s, ok := v.(string); ok {
+					tags[k] = s
+				}
+			}
+		}
+
+		if len(tags) > 0 {
+			out = append(out, tags)
+		}
+	}
+
+	return out
 }
 
 func azureGroupID(sub, name string) string {

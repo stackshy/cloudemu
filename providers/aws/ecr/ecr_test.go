@@ -1039,7 +1039,8 @@ func TestImageScan(t *testing.T) {
 	t.Run("start scan", func(t *testing.T) {
 		result, err := m.StartImageScan(ctx, "scan-repo", "v1")
 		require.NoError(t, err)
-		assert.Equal(t, scanStatusComplete, result.Status)
+		// Real StartImageScan always answers IN_PROGRESS.
+		assert.Equal(t, scanStatusInProgress, result.Status)
 		assert.Equal(t, "scan-repo", result.Repository)
 		assert.NotEmpty(t, result.Digest)
 		assert.NotEmpty(t, result.CompletedAt)

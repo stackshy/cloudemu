@@ -29,6 +29,9 @@ type diskRequest struct {
 	Type        string            `json:"type,omitempty"`
 	SourceImage string            `json:"sourceImage,omitempty"`
 	Labels      map[string]string `json:"labels,omitempty"`
+
+	SourceSnapshot string `json:"sourceSnapshot,omitempty"`
+	Description    string `json:"description,omitempty"`
 }
 
 // diskResponse mirrors the subset of compute#disk we return.
@@ -47,6 +50,9 @@ type diskResponse struct {
 	Labels            map[string]string `json:"labels,omitempty"`
 	LabelFingerprint  string            `json:"labelFingerprint,omitempty"`
 	CreationTimestamp string            `json:"creationTimestamp,omitempty"`
+	SourceSnapshot    string            `json:"sourceSnapshot,omitempty"`
+	SourceSnapshotID  string            `json:"sourceSnapshotId,omitempty"`
+	Description       string            `json:"description,omitempty"`
 }
 
 type diskListResponse struct {
@@ -70,6 +76,10 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
+	if !checkZone(w, rp.Project, rp.ScopeName) {
+		return
+	}
+
 	if req.Name == "" {
 		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "disk name required")
 		return
@@ -79,14 +89,24 @@ func (h *Handler) insertDisk(w http.ResponseWriter, r *http.Request, rp gcprest.
 		return
 	}
 
-	cfg := computedriver.VolumeConfig{
-		Size:             int(req.SizeGb),
-		VolumeType:       lastSegment(req.Type),
-		AvailabilityZone: rp.ScopeName,
-		Tags:             mergeDiskTags(req.Labels, req.Name, req.SourceImage),
+	size, err := h.newDiskSizeGb(r.Context(), &req, rp.Project, rp.ScopeName)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
 	}
 
-	_, err := h.compute.CreateVolume(r.Context(), cfg)
+	tags := mergeDiskTags(req.Labels, req.Name, req.SourceImage)
+	putIfSet(tags, gcpDiskSourceSnapshotTag, req.SourceSnapshot)
+	putIfSet(tags, gcpDiskDescriptionTag, req.Description)
+
+	cfg := computedriver.VolumeConfig{
+		Size:             size,
+		VolumeType:       lastSegment(req.Type),
+		AvailabilityZone: rp.ScopeName,
+		Tags:             tags,
+	}
+
+	_, err = h.compute.CreateVolume(r.Context(), cfg)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -477,6 +497,12 @@ func toDiskResponse(vol *computedriver.VolumeInfo, rp gcprest.ResourcePath, host
 		Labels:            userLabels(vol.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(vol.Tags)),
 		CreationTimestamp: vol.CreatedAt,
+		SourceSnapshot:    vol.Tags[gcpDiskSourceSnapshotTag],
+		Description:       vol.Tags[gcpDiskDescriptionTag],
+	}
+
+	if resp.SourceSnapshot != "" {
+		resp.SourceSnapshotID = numericID(resp.SourceSnapshot)
 	}
 
 	if sourceImage != "" {

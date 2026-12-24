@@ -25,8 +25,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/firestorevalue"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/expr"
 )
@@ -75,18 +78,19 @@ const (
 	// reconstruct each document's owning collection path. Matched documents
 	// come from many different subcollections, not the query's base collection.
 	fieldCollPath = "\x00collPath"
+	// fieldNameKey is a transient key holding a queried document's full name in
+	// the form __name__ filters compare against.
+	fieldNameKey = "\x00nameKey"
 )
 
 // isReservedKey reports whether k is a handler-internal item key that must not
 // be emitted as a Firestore document field.
 func isReservedKey(k string) bool {
-	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime || k == fieldCollPath
+	return k == fieldID || k == fieldCreateTime || k == fieldUpdateTime || k == fieldCollPath || k == fieldNameKey
 }
 
-// reference is a Go carrier for a Firestore referenceValue: a document
-// resource path. A distinct type keeps it from round-tripping as a plain
-// stringValue (which would lose the reference type through the SDK).
-type reference string
+// reference is the Go carrier for a referenceValue.
+type reference = firestorevalue.Reference
 
 // Handler serves Firestore REST API requests against a database driver.
 type Handler struct {
@@ -109,11 +113,34 @@ type Handler struct {
 	// Only :commit takes it; other handler reads (GetItem, batchGet,
 	// runQuery, ...) are unaffected.
 	commitMu sync.Mutex
+
+	clock      config.Clock
+	timeMu     sync.Mutex
+	lastCommit time.Time
+}
+
+// Option configures a Handler.
+type Option func(*Handler)
+
+// WithClock sets the clock that stamps commit, read and transaction times.
+func WithClock(c config.Clock) Option {
+	return func(h *Handler) {
+		if c != nil {
+			h.clock = c
+		}
+	}
 }
 
 // New returns a Firestore handler backed by db.
-func New(db dbdriver.Database) *Handler {
-	return &Handler{db: db, txns: newTransactionRegistry()}
+func New(db dbdriver.Database, opts ...Option) *Handler {
+	h := &Handler{db: db, clock: config.RealClock{}}
+	for _, o := range opts {
+		o(h)
+	}
+
+	h.txns = newTransactionRegistry(h.clock)
+
+	return h
 }
 
 // Matches returns true for /v1/projects/.../databases/.../documents paths.
@@ -123,6 +150,10 @@ func (*Handler) Matches(r *http.Request) bool {
 
 // ServeHTTP routes the request based on URL path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if !h.checkDatabase(w, r.URL.Path) {
+		return
+	}
+
 	// Batched write API: POST .../documents:commit, .../documents:batchGet,
 	// .../documents:runQuery. These end with `:action`.
 	if action, base, ok := splitActionSuffix(r.URL.Path); ok {
@@ -193,6 +224,10 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	switch action {
 	case "commit":
 		h.commit(w, r, base)
+	case "batchWrite":
+		h.batchWrite(w, r, base)
+	case "partitionQuery":
+		h.partitionQuery(w, r, base)
 	case "batchGet":
 		h.batchGet(w, r, base)
 	case "runQuery":
@@ -200,7 +235,7 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	case "runAggregationQuery":
 		h.runAggregationQuery(w, r, base)
 	case "beginTransaction":
-		h.beginTransaction(w, r)
+		h.beginTransaction(w, base)
 	case "rollback":
 		h.rollback(w, r)
 	case "listCollectionIds":
@@ -208,22 +243,6 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, base, acti
 	default:
 		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "action not implemented: "+action)
 	}
-}
-
-// commitRequest mirrors the subset of Firestore's CommitRequest we accept.
-type commitRequest struct {
-	Writes      []writeOp `json:"writes"`
-	Transaction string    `json:"transaction,omitempty"`
-}
-
-type writeOp struct {
-	Update           *document        `json:"update,omitempty"`
-	Delete           string           `json:"delete,omitempty"`
-	CurrentDocument  *precondition    `json:"currentDocument,omitempty"`
-	UpdateTransforms []fieldTransform `json:"updateTransforms,omitempty"`
-	UpdateMask       *struct {
-		FieldPaths []string `json:"fieldPaths"`
-	} `json:"updateMask,omitempty"`
 }
 
 // fieldTransform mirrors google.firestore.v1.DocumentTransform.FieldTransform:
@@ -275,104 +294,6 @@ func (s *serverValue) UnmarshalJSON(b []byte) error {
 type precondition struct {
 	Exists     *bool   `json:"exists,omitempty"`
 	UpdateTime *string `json:"updateTime,omitempty"`
-}
-
-type commitResponse struct {
-	WriteResults []writeResult `json:"writeResults"`
-	CommitTime   string        `json:"commitTime"`
-}
-
-type writeResult struct {
-	UpdateTime       string  `json:"updateTime"`
-	TransformResults []value `json:"transformResults,omitempty"`
-}
-
-// stagedWrite is one document write held in the commit's working set before it
-// is persisted: a put carries the computed item; a delete carries only its
-// target. table is the full parent-path namespace.
-type stagedWrite struct {
-	table    string
-	id       string
-	item     map[string]any // the item to put; nil when isDelete
-	isDelete bool
-}
-
-// stageKey uniquely names a document across collections for the commit overlay.
-func stageKey(table, id string) string { return table + "\x00" + id }
-
-// commit handles POST .../documents:commit, the batch-write endpoint the REST
-// SDK uses for Set / Update / Delete. A `transaction` field, when present,
-// identifies the transaction this commit belongs to: its recorded read-set
-// (populated by batchGet while the transaction was open) is checked for
-// conflicting writes before anything is applied: see
-// checkTransactionConflict.
-//
-// The batch is applied atomically. Phase 1 validates every write's precondition
-// against a working snapshot (an overlay reflecting earlier writes in the same
-// batch) and computes each resulting item WITHOUT persisting anything; phase 2
-// applies the staged writes. So a precondition failure on write N aborts the
-// whole commit with writes 1..N-1 left unpersisted, matching real Firestore.
-func (h *Handler) commit(w http.ResponseWriter, r *http.Request, _ string) {
-	var req commitRequest
-
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	// Hold commitMu for the whole check-stage-apply sequence below so it runs
-	// as one atomic section relative to every other commit -- see commitMu's
-	// doc comment on Handler for why this closes the lost-update race.
-	h.commitMu.Lock()
-	defer h.commitMu.Unlock()
-
-	// The transaction is terminal after this commit attempt either way: on
-	// success it is done, and on an aborted/conflicting commit the SDK's
-	// RunTransaction begins a brand-new transaction to retry. So the read-set
-	// is captured and discarded up front rather than kept around.
-	reads := h.txns.reads(req.Transaction)
-	h.txns.end(req.Transaction)
-
-	if !h.checkTransactionConflict(w, r, reads) {
-		return
-	}
-
-	now := commitTime()
-	nowStr := now.Format(time.RFC3339Nano)
-	out := commitResponse{CommitTime: nowStr}
-
-	overlay := make(map[string]*stagedWrite, len(req.Writes))
-	order := make([]string, 0, len(req.Writes))
-
-	for i := range req.Writes {
-		op := &req.Writes[i]
-
-		switch {
-		case op.Update != nil:
-			sw, results, ok := h.stageUpdate(w, r, op, now, overlay)
-			if !ok {
-				return
-			}
-
-			order = trackStaged(order, overlay, sw)
-			out.WriteResults = append(out.WriteResults,
-				writeResult{UpdateTime: nowStr, TransformResults: results})
-		case op.Delete != "":
-			sw, ok := h.stageDelete(w, r, op, overlay)
-			if !ok {
-				return
-			}
-
-			order = trackStaged(order, overlay, sw)
-			out.WriteResults = append(out.WriteResults, writeResult{UpdateTime: nowStr})
-		}
-	}
-
-	if err := h.applyStaged(r.Context(), order, overlay); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, out)
 }
 
 // checkTransactionConflict enforces optimistic concurrency for a transactional
@@ -462,49 +383,6 @@ func (h *Handler) stagedExisting(
 	return existing, true, nil
 }
 
-// stageUpdate validates and computes one Update write, returning the staged
-// write plus its transform results, or a false ok when it has already written
-// an error response and the caller must stop.
-//
-// A write that carries field transforms is always treated as a MERGE against the
-// stored document: a transform-only write (empty update.fields, empty mask) must
-// increment/append/stamp its target fields WITHOUT wiping the rest of the
-// document. Only a plain Set (no mask, no transforms) replaces wholesale.
-func (h *Handler) stageUpdate(
-	w http.ResponseWriter, r *http.Request, op *writeOp, now time.Time, overlay map[string]*stagedWrite,
-) (*stagedWrite, []value, bool) {
-	p, id, err := splitDocumentName(op.Update.Name)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
-		return nil, nil, false
-	}
-
-	existing, exists, gerr := h.stagedExisting(r.Context(), overlay, p.tableKey(), id)
-	if gerr != nil {
-		writeErr(w, gerr)
-		return nil, nil, false
-	}
-
-	updateTime := existingUpdateTime(existing)
-	if !checkPrecondition(w, op.CurrentDocument, exists, updateTime, op.Update.Name) {
-		return nil, nil, false
-	}
-
-	body := fieldsToMap(op.Update.Fields)
-	body[fieldID] = id
-
-	item := mergeUpdateBase(existing, body, id, op)
-
-	var results []value
-	if len(op.UpdateTransforms) > 0 {
-		results = applyTransforms(item, existing, op.UpdateTransforms, now)
-	}
-
-	stampTimes(item, existing, now)
-
-	return &stagedWrite{table: p.tableKey(), id: id, item: item}, results, true
-}
-
 // applyStaged persists the staged writes, grouped by collection so each
 // collection's puts and deletes land through the atomic TransactWriteItems.
 // Preconditions were already checked against the snapshot in phase 1, so the
@@ -559,33 +437,6 @@ func mergeUpdateBase(existing, body map[string]any, id string, op *writeOp) map[
 	}
 }
 
-// stageDelete validates one Delete write and stages it, returning false when an
-// error response has already been written. A currentDocument precondition is
-// enforced (a Delete guarded by exists=true on a missing document → NOT_FOUND,
-// an updateTime guard on a stale document → FAILED_PRECONDITION).
-func (h *Handler) stageDelete(
-	w http.ResponseWriter, r *http.Request, op *writeOp, overlay map[string]*stagedWrite,
-) (*stagedWrite, bool) {
-	p, id, err := splitDocumentName(op.Delete)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", err.Error())
-		return nil, false
-	}
-
-	existing, exists, gerr := h.stagedExisting(r.Context(), overlay, p.tableKey(), id)
-	if gerr != nil {
-		writeErr(w, gerr)
-		return nil, false
-	}
-
-	updateTime := existingUpdateTime(existing)
-	if !checkPrecondition(w, op.CurrentDocument, exists, updateTime, op.Delete) {
-		return nil, false
-	}
-
-	return &stagedWrite{table: p.tableKey(), id: id, isDelete: true}, true
-}
-
 // existingUpdateTime reads the stored commit timestamp of a document, returning
 // the zero time when the item is absent or predates timestamp tracking.
 func existingUpdateTime(item map[string]any) time.Time {
@@ -596,62 +447,42 @@ func existingUpdateTime(item map[string]any) time.Time {
 	return time.Time{}
 }
 
-// checkPrecondition enforces a currentDocument precondition, writing the
-// matching Firestore error and returning false on violation. An exists check
+// checkPrecondition enforces a currentDocument precondition. An exists check
 // gates presence; an updateTime check enforces optimistic concurrency (the
 // stored commit time must match exactly).
-func checkPrecondition(w http.ResponseWriter, pc *precondition, exists bool, updateTime time.Time, name string) bool {
+func checkPrecondition(pc *precondition, exists bool, updateTime time.Time, name string) *apiError {
 	if pc == nil {
-		return true
+		return nil
 	}
 
-	if !checkExistsPrecondition(w, pc, exists, name) {
-		return false
+	if pc.Exists != nil && !*pc.Exists && exists {
+		return &apiError{http.StatusConflict, statusAlreadyExists, "document already exists: " + name}
 	}
 
-	return checkUpdateTimePrecondition(w, pc, exists, updateTime, name)
-}
-
-// checkExistsPrecondition enforces currentDocument.exists.
-func checkExistsPrecondition(w http.ResponseWriter, pc *precondition, exists bool, name string) bool {
-	if pc.Exists == nil {
-		return true
+	if pc.Exists != nil && *pc.Exists && !exists {
+		return &apiError{http.StatusNotFound, statusNotFound, "no document to update: " + name}
 	}
 
-	if !*pc.Exists && exists {
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", "document already exists: "+name)
-		return false
-	}
-
-	if *pc.Exists && !exists {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "no document to update: "+name)
-		return false
-	}
-
-	return true
+	return checkUpdateTimePrecondition(pc, exists, updateTime, name)
 }
 
 // checkUpdateTimePrecondition enforces currentDocument.updateTime: the stored
 // commit time must exist and match exactly (optimistic concurrency).
-func checkUpdateTimePrecondition(w http.ResponseWriter, pc *precondition, exists bool, updateTime time.Time, name string) bool {
+func checkUpdateTimePrecondition(pc *precondition, exists bool, updateTime time.Time, name string) *apiError {
 	if pc.UpdateTime == nil {
-		return true
+		return nil
 	}
 
 	want, perr := time.Parse(time.RFC3339Nano, *pc.UpdateTime)
 	if perr != nil {
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid updateTime precondition: "+*pc.UpdateTime)
-		return false
+		return invalidArgument("invalid updateTime precondition: " + *pc.UpdateTime)
 	}
 
 	if !exists || !updateTime.Equal(want) {
-		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION",
-			"document update time mismatch: "+name)
-
-		return false
+		return &apiError{http.StatusBadRequest, statusFailedPrecondition, "document update time mismatch: " + name}
 	}
 
-	return true
+	return nil
 }
 
 // mergeMasked builds the merged item for a masked update: it starts from the
@@ -790,6 +621,9 @@ func cloneStringMap(v any) map[string]any {
 type batchGetRequest struct {
 	Documents   []string `json:"documents"`
 	Transaction string   `json:"transaction,omitempty"`
+	Mask        *struct {
+		FieldPaths []string `json:"fieldPaths"`
+	} `json:"mask,omitempty"`
 }
 
 type batchGetResponseEntry struct {
@@ -798,14 +632,25 @@ type batchGetResponseEntry struct {
 	ReadTime string    `json:"readTime"`
 }
 
-func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, _ string) {
+func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, base string) {
 	var req batchGetRequest
 
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 
-	now := time.Now().UTC().Format(time.RFC3339Nano)
+	scope := requestScope(base)
+	if aerr := checkNames(scope, req.Documents...); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	if req.Transaction != "" && !h.txns.open(req.Transaction, scope.namespacePrefix()) {
+		errUnknownTransaction().write(w)
+		return
+	}
+
+	now := h.readTime()
 
 	// REST batchGet returns ONE JSON array containing an entry per requested
 	// document; emitting separate arrays would truncate the client's decode
@@ -813,11 +658,7 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, _ string) {
 	entries := make([]batchGetResponseEntry, 0, len(req.Documents))
 
 	for _, docName := range req.Documents {
-		p, id, err := splitDocumentName(docName)
-		if err != nil {
-			entries = append(entries, batchGetResponseEntry{Missing: docName, ReadTime: now})
-			continue
-		}
+		p, id, _ := splitDocumentName(docName) // validated by checkNames
 
 		item, gerr := h.db.GetItem(r.Context(), p.tableKey(), map[string]any{fieldID: id})
 		if gerr != nil {
@@ -830,6 +671,10 @@ func (h *Handler) batchGet(w http.ResponseWriter, r *http.Request, _ string) {
 		h.txns.recordRead(req.Transaction, docName, true, existingUpdateTime(item))
 
 		doc := mapToDocument(item, p, id)
+		if req.Mask != nil {
+			applyFieldMask(&doc, req.Mask.FieldPaths)
+		}
+
 		entries = append(entries, batchGetResponseEntry{Found: &doc, ReadTime: now})
 	}
 
@@ -1048,6 +893,16 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 
 	from := req.StructuredQuery.From[0]
 
+	if aerr := validateQuery(&req.StructuredQuery); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	if aerr := validateNameRefs(&req.StructuredQuery, p); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
 	node, ferr := buildFilterNode(req.StructuredQuery.Where)
 	if ferr != nil {
 		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", cerrors.Message(ferr))
@@ -1072,7 +927,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 	result, err := h.db.Scan(r.Context(), dbdriver.ScanInput{Table: p.tableKey(), Limit: allResults})
 	if err != nil {
 		if cerrors.IsNotFound(err) {
-			streamQueryResults(w, nil, p)
+			streamQueryResults(w, nil, p, h.readTime())
 			return
 		}
 
@@ -1080,7 +935,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 		return
 	}
 
-	matched, merr := filterDocuments(result.Items, node)
+	matched, merr := filterDocuments(tagItems(result.Items, p.collection), node)
 	if merr != nil {
 		writeErr(w, merr)
 		return
@@ -1089,7 +944,7 @@ func (h *Handler) runQuery(w http.ResponseWriter, r *http.Request, base string) 
 	// Shape the matched set: order by, cursors, offset/limit, then select.
 	matched = shapeResults(matched, &req.StructuredQuery)
 
-	streamQueryResults(w, matched, p)
+	streamQueryResults(w, matched, p, h.readTime())
 }
 
 // runGroupQuery serves a collection-group runQuery (from.allDescendants=true).
@@ -1116,7 +971,7 @@ func (h *Handler) runGroupQuery(
 
 	matched = shapeResults(matched, q)
 
-	streamGroupResults(w, matched, base.project, base.database)
+	streamGroupResults(w, matched, base.project, base.database, h.readTime())
 }
 
 // scanCollectionItems returns every document in a single collection table. A
@@ -1176,11 +1031,7 @@ func (h *Handler) scanCollectionGroup(
 			return nil, serr
 		}
 
-		for _, it := range res.Items {
-			tagged := maps.Clone(it)
-			tagged[fieldCollPath] = coll
-			items = append(items, tagged)
-		}
+		items = append(items, tagItems(res.Items, coll)...)
 	}
 
 	return items, nil
@@ -1194,6 +1045,21 @@ func lastPathSegment(path string) string {
 	}
 
 	return path
+}
+
+// tagItems clones queried documents, recording the collection each belongs to.
+func tagItems(items []map[string]any, coll string) []map[string]any {
+	out := make([]map[string]any, len(items))
+
+	for i, it := range items {
+		tagged := maps.Clone(it)
+		tagged[fieldCollPath] = coll
+		id, _ := it[fieldID].(string)
+		tagged[fieldNameKey] = nameKey(joinPath(coll, id))
+		out[i] = tagged
+	}
+
+	return out
 }
 
 // filterDocuments keeps the items matching node (a nil node matches all).
@@ -1219,9 +1085,7 @@ func filterDocuments(items []map[string]any, node expr.Node) ([]map[string]any, 
 	return out, nil
 }
 
-func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firestorePath) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-
+func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firestorePath, now string) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
@@ -1244,9 +1108,7 @@ func streamQueryResults(w http.ResponseWriter, items []map[string]any, p firesto
 // tagged (in runGroupQuery) with fieldCollPath (its owning collection path)
 // so every document's resource name is rebuilt from its own subcollection
 // rather than a single shared collection.
-func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, database string) {
-	now := time.Now().UTC().Format(time.RFC3339Nano)
-
+func streamGroupResults(w http.ResponseWriter, items []map[string]any, project, database, now string) {
 	w.Header().Set("Content-Type", contentTypeJSON)
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte("[")) //nolint:errcheck // best-effort streaming response
@@ -1433,9 +1295,12 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 
 	explicitID := docID != ""
 	if !explicitID {
-		// Auto-generate an ID; Firestore's default IDs are 20-char IDs but
-		// any string is fine for our purposes.
-		docID = "auto-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+		docID = autoID()
+	}
+
+	if aerr := validateDocumentPath(p.collection, docID); aerr != nil {
+		aerr.write(w)
+		return
 	}
 
 	var inDoc document
@@ -1457,7 +1322,7 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, p fires
 
 	item := fieldsToMap(inDoc.Fields)
 	item[fieldID] = docID
-	stampTimes(item, nil, commitTime())
+	stampTimes(item, nil, h.commitTime())
 
 	// Firestore creates a collection lazily on first write; the driver requires
 	// the "table" to exist, so ensure it before writing.
@@ -1495,7 +1360,9 @@ func (h *Handler) getDocument(w http.ResponseWriter, r *http.Request, p firestor
 		return
 	}
 
-	writeJSON(w, http.StatusOK, mapToDocument(item, p, p.documentID))
+	doc := mapToDocument(item, p, p.documentID)
+	applyFieldMask(&doc, r.URL.Query()["mask.fieldPaths"])
+	writeJSON(w, http.StatusOK, doc)
 }
 
 // listDocuments handles GET .../{collection}, the ListDocuments RPC. It honors
@@ -1643,6 +1510,13 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		return
 	}
 
+	if inDoc.Name != "" {
+		if aerr := checkNames(p, inDoc.Name); aerr != nil {
+			aerr.write(w)
+			return
+		}
+	}
+
 	// Hold commitMu so the precondition check and the write are one atomic
 	// section relative to every :commit and other PATCH/DELETE.
 	h.commitMu.Lock()
@@ -1657,7 +1531,17 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 	exists := err == nil
 
 	pc, ok := preconditionFromQuery(w, r)
-	if !ok || !checkPrecondition(w, pc, exists, existingUpdateTime(existing), p.documentName()) {
+	if !ok {
+		return
+	}
+
+	if aerr := checkPrecondition(pc, exists, existingUpdateTime(existing), p.documentName()); aerr != nil {
+		aerr.write(w)
+		return
+	}
+
+	if aerr := validateDocumentPath(p.collection, p.documentID); aerr != nil {
+		aerr.write(w)
 		return
 	}
 
@@ -1672,7 +1556,7 @@ func (h *Handler) updateDocument(w http.ResponseWriter, r *http.Request, p fires
 		item = mergeMasked(existing, item, p.documentID, mask)
 	}
 
-	stampTimes(item, existing, commitTime())
+	stampTimes(item, existing, h.commitTime())
 
 	h.ensureCollection(r.Context(), p.tableKey())
 
@@ -1707,7 +1591,8 @@ func (h *Handler) deleteDocument(w http.ResponseWriter, r *http.Request, p fires
 			return
 		}
 
-		if !checkPrecondition(w, pc, err == nil, existingUpdateTime(existing), p.documentName()) {
+		if aerr := checkPrecondition(pc, err == nil, existingUpdateTime(existing), p.documentName()); aerr != nil {
+			aerr.write(w)
 			return
 		}
 	}
@@ -1728,7 +1613,8 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*preconditio
 	q := r.URL.Query()
 	pc := &precondition{}
 
-	if v := q.Get("currentDocument.exists"); v != "" {
+	if q.Has("currentDocument.exists") {
+		v := q.Get("currentDocument.exists")
 		b, err := strconv.ParseBool(v)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid currentDocument.exists: "+v)
@@ -1738,7 +1624,13 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*preconditio
 		pc.Exists = &b
 	}
 
-	if v := q.Get("currentDocument.updateTime"); v != "" {
+	if q.Has("currentDocument.updateTime") {
+		v := q.Get("currentDocument.updateTime")
+		if _, err := time.Parse(time.RFC3339Nano, v); err != nil {
+			invalidArgument("invalid currentDocument.updateTime: " + v).write(w)
+			return nil, false
+		}
+
 		pc.UpdateTime = &v
 	}
 
@@ -1751,9 +1643,25 @@ func preconditionFromQuery(w http.ResponseWriter, r *http.Request) (*preconditio
 
 // commitTime is the timestamp stamped on a write. Firestore timestamps have
 // microsecond precision, so it is truncated: the updateTime a client reads
-// back and echoes in a precondition then matches the stored value exactly.
-func commitTime() time.Time {
-	return time.Now().UTC().Truncate(time.Microsecond)
+// back and echoes in a precondition then matches the stored value exactly. Like
+// Firestore's, commit times strictly increase, even under a frozen clock.
+func (h *Handler) commitTime() time.Time {
+	h.timeMu.Lock()
+	defer h.timeMu.Unlock()
+
+	now := h.clock.Now().UTC().Truncate(time.Microsecond)
+	if !now.After(h.lastCommit) {
+		now = h.lastCommit.Add(time.Microsecond)
+	}
+
+	h.lastCommit = now
+
+	return now
+}
+
+// readTime is the microsecond-precision timestamp reported on reads.
+func (h *Handler) readTime() string {
+	return h.clock.Now().UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
 }
 
 // mapToDocument converts a driver-shaped item map into a Firestore document.
@@ -1998,7 +1906,7 @@ func firestoreTypedScalarToGo(v value) (any, bool) {
 
 		return *v.TimestampValue, true
 	case v.BytesValue != nil:
-		if b, err := base64.StdEncoding.DecodeString(*v.BytesValue); err == nil {
+		if b, err := decodeBytes(*v.BytesValue); err == nil {
 			return b, true
 		}
 
@@ -2030,6 +1938,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, statusCode, msg string) {
+	gcprest.NoteError(w, statusCode, msg)
 	writeJSON(w, status, errorEnvelope{
 		Error: errorBody{
 			Code:    status,
@@ -2045,17 +1954,4 @@ func writeError(w http.ResponseWriter, status int, statusCode, msg string) {
 // embeds the raw namespaced driver table key (project+database+collection
 // joined with NUL bytes), neither of which a real Firestore error message
 // ever contains.
-func writeErr(w http.ResponseWriter, err error) {
-	msg := cerrors.Message(err)
-
-	switch {
-	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
-	case cerrors.IsAlreadyExists(err):
-		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
-	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
-	default:
-		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
-	}
-}
+func writeErr(w http.ResponseWriter, err error) { errFromDriver(err).write(w) }

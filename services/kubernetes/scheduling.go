@@ -30,9 +30,15 @@ import (
 // that pass every hard scheduling predicate for pod. Callers hold s.mu.
 func (s *ClusterState) feasibleNodesLocked(pod *corev1.Pod, nodes []schedNode) []schedNode {
 	out := make([]schedNode, 0, len(nodes))
+	cpu, mem := podRequests(pod)
+
+	var used nodeUsage
+	if !cpu.IsZero() || !mem.IsZero() {
+		used = s.nodeUsageLocked()
+	}
 
 	for i := range nodes {
-		if s.nodeFitsPodLocked(pod, &nodes[i], nodes) {
+		if podFits(cpu.DeepCopy(), mem.DeepCopy(), &nodes[i], used) && s.nodeFitsPodLocked(pod, &nodes[i], nodes) {
 			out = append(out, nodes[i])
 		}
 	}
@@ -54,10 +60,6 @@ func (s *ClusterState) nodeFitsPodLocked(pod *corev1.Pod, n *schedNode, nodes []
 	}
 
 	if !podToleratesTaints(pod.Spec.Tolerations, n.taints) {
-		return false
-	}
-
-	if !s.podFitsNodeLocked(pod, n) {
 		return false
 	}
 

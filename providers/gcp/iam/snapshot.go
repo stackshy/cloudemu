@@ -27,6 +27,10 @@ type iamSnapshot struct {
 	AccessKeys       json.RawMessage `json:"accessKeys,omitempty"`
 	InstanceProfiles json.RawMessage `json:"instanceProfiles,omitempty"`
 
+	DeletedUsers json.RawMessage `json:"deletedUsers,omitempty"`
+	DeletedRoles json.RawMessage `json:"deletedRoles,omitempty"`
+	Generations  json.RawMessage `json:"generations,omitempty"`
+
 	UserPolicies map[string]map[string]bool `json:"userPolicies,omitempty"`
 	RolePolicies map[string]map[string]bool `json:"rolePolicies,omitempty"`
 	GroupUsers   map[string]map[string]bool `json:"groupUsers,omitempty"`
@@ -48,6 +52,9 @@ type policySnapshot struct {
 // Snapshot captures the entire IAM state as JSON. includeAssets is unused: IAM
 // holds no bulk object bodies, so everything is always captured.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+	m.life.Lock()
+	defer m.life.Unlock()
+
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
@@ -89,6 +96,9 @@ func (m *Mock) snapshotStores(snap *iamSnapshot) error {
 		{&snap.Groups, m.groups.Snapshot},
 		{&snap.AccessKeys, m.accessKeys.Snapshot},
 		{&snap.InstanceProfiles, m.instanceProfiles.Snapshot},
+		{&snap.DeletedUsers, m.deletedUsers.Snapshot},
+		{&snap.DeletedRoles, m.deletedRoles.Snapshot},
+		{&snap.Generations, m.generations.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -132,9 +142,25 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.groupUsers = snap.GroupUsers
 	}
 
+	m.adoptLegacyUserIDs()
 	projectctx.WarnAdopted("iam", m.adoptLegacyRoles(), m.opts.ProjectID)
 
 	return nil
+}
+
+// adoptLegacyUserIDs gives accounts restored from an older snapshot ("sa-..."
+// IDs) the uniqueId the API has always shown for them, so they can be looked up
+// and undeleted by it. Caller holds m.mu.
+func (m *Mock) adoptLegacyUserIDs() {
+	for name, u := range m.users.All() {
+		if len(u.ID) == uniqueIDDigits {
+			continue
+		}
+
+		next := *u
+		next.ID = uniqueID(name, 0)
+		m.users.Set(name, &next)
+	}
 }
 
 // adoptLegacyRoles rekeys custom roles restored from a snapshot taken before
@@ -191,6 +217,9 @@ func (m *Mock) restoreStores(snap *iamSnapshot) error {
 		{snap.Groups, m.groups.LoadSnapshot},
 		{snap.AccessKeys, m.accessKeys.LoadSnapshot},
 		{snap.InstanceProfiles, m.instanceProfiles.LoadSnapshot},
+		{snap.DeletedUsers, m.deletedUsers.LoadSnapshot},
+		{snap.DeletedRoles, m.deletedRoles.LoadSnapshot},
+		{snap.Generations, m.generations.LoadSnapshot},
 	}
 
 	for _, l := range loads {

@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -77,12 +76,8 @@ func (s *ClusterState) serveConfigMapCollection(w http.ResponseWriter, r *http.R
 }
 
 func (s *ClusterState) watchConfigMaps(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wConfigMaps, namespace, "v1", "ConfigMap",
-		func() []corev1.ConfigMap { return s.collectConfigMapsLocked(namespace) },
-		func(cm corev1.ConfigMap) bool {
-			return sel.Matches(labels.Set(cm.Labels)) && metaFieldsMatch(cm.Name, cm.Namespace, fields)
-		})
+		func() []corev1.ConfigMap { return s.collectConfigMapsLocked(namespace) })
 }
 
 func (s *ClusterState) serveConfigMapItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -157,7 +152,7 @@ func (s *ClusterState) listConfigMaps(w http.ResponseWriter, r *http.Request, na
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectConfigMapsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectConfigMapsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -173,7 +168,7 @@ func (s *ClusterState) listConfigMapsAllNamespaces(w http.ResponseWriter, r *htt
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectConfigMapsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectConfigMapsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -249,6 +244,11 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -257,8 +257,13 @@ func (s *ClusterState) updateConfigMap(w http.ResponseWriter, r *http.Request, n
 	}
 
 	cm := in
-	s.configMaps[key] = &cm
-	s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	if finalizersDrained(&cm.ObjectMeta) {
+		delete(s.configMaps, key)
+		s.wConfigMaps.publish(EventDeleted, namespace, *cm.DeepCopy())
+	} else {
+		s.configMaps[key] = &cm
+		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())
+	}
 	writeJSON(w, http.StatusOK, &cm)
 }
 
@@ -305,6 +310,10 @@ func (s *ClusterState) patchConfigMap(w http.ResponseWriter, r *http.Request, na
 
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 
+	if rejectNewFinalizers(w, "", "ConfigMap", cur, patched) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
 
@@ -339,6 +348,10 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
+	if !checkPreconditions(w, r, "ConfigMap", cm) {
+		return
+	}
+
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, cm.DeepCopy())
 
@@ -347,6 +360,8 @@ func (s *ClusterState) deleteConfigMap(w http.ResponseWriter, r *http.Request, n
 
 	// Finalizer-gated deletion: a ConfigMap with finalizers goes Terminating and
 	// is removed only when the last finalizer is dropped via update/patch.
+	s.applyPropagationLocked(r, "", "ConfigMap", cm)
+
 	if s.markForDeletion(&cm.ObjectMeta) {
 		cm.ResourceVersion = s.nextClusterRVLocked()
 		s.wConfigMaps.publish(EventModified, namespace, *cm.DeepCopy())

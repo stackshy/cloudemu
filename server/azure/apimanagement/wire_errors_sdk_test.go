@@ -77,7 +77,7 @@ func TestWireRoutesAndErrors(t *testing.T) {
 			http.StatusNotFound, "ResourceNotFound"},
 		{"check name bad method", http.MethodGet, subProv + "/checkNameAvailability", "", nil, http.StatusMethodNotAllowed, "MethodNotAllowed"},
 		{"check name malformed", http.MethodPost, subProv + "/checkNameAvailability", "{", nil, http.StatusBadRequest, "InvalidRequestContent"},
-		{"other locations type", http.MethodGet, subProv + "/locations/eastus/operationResults/x", "", nil, http.StatusNotImplemented, ""},
+		{"unknown operation result", http.MethodGet, subProv + "/locations/eastus/operationResults/x", "", nil, http.StatusNotFound, "NotFound"},
 		{"no rg on PUT", http.MethodPut, subProv + "/service/x", "{}", nil, http.StatusBadRequest, "InvalidPath"},
 	}
 

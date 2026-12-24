@@ -46,6 +46,13 @@ func TestCloudMonitoringCompat(t *testing.T) {
 		created, cerr := svc.Projects.AlertPolicies.Create(parent, &monitoring.AlertPolicy{
 			DisplayName: displayName,
 			Combiner:    "OR",
+			Conditions: []*monitoring.Condition{{
+				DisplayName: "cpu",
+				ConditionThreshold: &monitoring.MetricThreshold{
+					Filter:     `metric.type="compute.googleapis.com/instance/cpu/utilization" AND resource.type="gce_instance"`,
+					Comparison: "COMPARISON_GT", ThresholdValue: 0.8, Duration: "60s",
+				},
+			}},
 		}).Context(ctx).Do()
 		if cerr != nil {
 			return cerr
@@ -131,8 +138,8 @@ func TestGCEInstanceMonitoredResourceLabels(t *testing.T) {
 	}
 
 	now := time.Now().UTC()
-	resp, err := mon.Projects.TimeSeries.List("projects/"+compat.GCPProject).
-		Filter(`metric.type = "compute.googleapis.com/instance/cpu/utilization" AND resource.labels.zone = "`+zone+`"`).
+	resp, err := mon.Projects.TimeSeries.List("projects/" + compat.GCPProject).
+		Filter(`metric.type = "compute.googleapis.com/instance/cpu/utilization" AND resource.labels.zone = "` + zone + `"`).
 		IntervalStartTime(now.Add(-1 * time.Hour).Format(time.RFC3339)).
 		IntervalEndTime(now.Add(1 * time.Minute).Format(time.RFC3339)).
 		Context(ctx).Do()

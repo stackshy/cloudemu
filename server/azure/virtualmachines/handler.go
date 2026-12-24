@@ -25,6 +25,7 @@ package virtualmachines
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -98,7 +99,8 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
-		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs:
+		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
+		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
 	}
 
@@ -139,6 +141,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case resourceTypeDiskEncryptionSets:
 		h.serveDiskEncryptionSet(w, r, rp)
+		return
+	case resourceTypeHostGroups:
+		h.serveHostGroup(w, r, rp)
+		return
+	case resourceTypeCapacityReservationGroups:
+		h.serveCapacityReservationGroup(w, r, rp)
+		return
+	case resourceTypeGalleries:
+		h.serveGallery(w, r, rp)
 		return
 	}
 
@@ -196,11 +207,18 @@ func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
+	end := time.Now().UTC()
+
+	start, ok := azurearm.OperationStart(r.Context())
+	if !ok {
+		start = end
+	}
+
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
 		"name":      rp.SubResourceName,
 		"status":    provisioningSucceeded,
-		"startTime": "2024-01-01T00:00:00Z",
-		"endTime":   "2024-01-01T00:00:01Z",
+		"startTime": start.Format(time.RFC3339),
+		"endTime":   end.Format(time.RFC3339),
 	})
 }
 

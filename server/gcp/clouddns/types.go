@@ -16,7 +16,7 @@ import (
 // round-trip through the zone's tags: the DNS suffix (dnsName), the
 // human-readable description, and the RFC3339 creation time.
 const (
-	dnsNameTag      = "cloudemu:gcpDnsName"
+	dnsNameTag      = dnsdriver.GCPDNSNameTag
 	descriptionTag  = "cloudemu:gcpDescription"
 	creationTimeTag = "cloudemu:gcpCreationTime"
 )
@@ -277,8 +277,10 @@ func visibilityToJSON(nets []dnsdriver.VisibilityNetwork) *privateVisibilityConf
 
 // visibilityFromJSON converts a wire privateVisibilityConfig to the driver's
 // visibility-network slice.
+// A present config with no networks yields an empty, non-nil slice so an update
+// clears the zone's networks.
 func visibilityFromJSON(j *privateVisibilityConfigJSON) []dnsdriver.VisibilityNetwork {
-	if j == nil || len(j.Networks) == 0 {
+	if j == nil {
 		return nil
 	}
 
@@ -303,6 +305,8 @@ type resourceRecordSetJSON struct {
 	Type    string   `json:"type"`
 	TTL     int64    `json:"ttl"`
 	Rrdatas []string `json:"rrdatas,omitempty"`
+
+	RoutingPolicy *dnsdriver.RoutingPolicy `json:"routingPolicy,omitempty"`
 }
 
 type resourceRecordSetsListResponse struct {
@@ -344,18 +348,24 @@ type changeJSON struct {
 	StartTime string                  `json:"startTime,omitempty"`
 }
 
+// visibilityPrivate is the ManagedZone visibility of a private zone.
+const (
+	visibilityPrivate = "private"
+	visibilityPublic  = "public"
+)
+
 // visibilityFor maps the driver's private flag to Cloud DNS visibility.
 func visibilityFor(private bool) string {
 	if private {
-		return "private"
+		return visibilityPrivate
 	}
 
-	return "public"
+	return visibilityPublic
 }
 
 // privateFor is the inverse of visibilityFor.
 func privateFor(visibility string) bool {
-	return visibility == "private"
+	return visibility == visibilityPrivate
 }
 
 // numericID folds the driver's zone-<uuid> id into a stable numeric string,
@@ -459,6 +469,12 @@ func stripReservedTags(in map[string]string) map[string]string {
 // apexTTL is the TTL Cloud DNS gives the auto-created apex SOA and NS records.
 const apexTTL = 21600
 
+// Apex record types.
+const (
+	typeNS  = "NS"
+	typeSOA = "SOA"
+)
+
 // apexRecordConfigs returns the SOA and NS record sets Cloud DNS auto-creates at
 // a new zone's apex (dnsName). The NS record advertises the zone's delegation
 // name servers; the SOA names the first of them as primary.
@@ -467,18 +483,19 @@ func apexRecordConfigs(zoneID, dnsName string) []dnsdriver.RecordConfig {
 	soa := ns[0] + " cloud-dns-hostmaster.google.com. 1 21600 3600 259200 300"
 
 	return []dnsdriver.RecordConfig{
-		{ZoneID: zoneID, Name: dnsName, Type: "NS", TTL: apexTTL, Values: ns},
-		{ZoneID: zoneID, Name: dnsName, Type: "SOA", TTL: apexTTL, Values: []string{soa}},
+		{ZoneID: zoneID, Name: dnsName, Type: typeNS, TTL: apexTTL, Values: ns},
+		{ZoneID: zoneID, Name: dnsName, Type: typeSOA, TTL: apexTTL, Values: []string{soa}},
 	}
 }
 
 func toRecordSetJSON(rec *dnsdriver.RecordInfo) resourceRecordSetJSON {
 	return resourceRecordSetJSON{
-		Kind:    kindResourceRecordSet,
-		Name:    rec.Name,
-		Type:    rec.Type,
-		TTL:     int64(rec.TTL),
-		Rrdatas: rec.Values,
+		Kind:          kindResourceRecordSet,
+		Name:          rec.Name,
+		Type:          rec.Type,
+		TTL:           int64(rec.TTL),
+		Rrdatas:       rec.Values,
+		RoutingPolicy: rec.RoutingPolicy,
 	}
 }
 

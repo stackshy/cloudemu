@@ -38,6 +38,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -121,6 +122,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("X-Ms-Version", xmsVersion)
+	azurearm.SetStorageRequestIDs(w, r)
 
 	if enforceSAS(w, r, blob) {
 		return
@@ -250,6 +252,8 @@ func (h *Handler) containerOp(w http.ResponseWriter, r *http.Request, container 
 			h.setContainerMetadata(w, r, container)
 		case compACL:
 			h.setContainerACL(w, r, container)
+		case compLease:
+			h.leaseContainer(w, r, container)
 		default:
 			h.createContainer(w, r, container)
 		}
@@ -437,28 +441,80 @@ func (h *Handler) listContainers(w http.ResponseWriter, r *http.Request, account
 		NextMarker: page.NextPageToken,
 	}
 
+	includeMetadata := includesOption(q.Get("include"), "metadata")
+
 	for i := range page.Items {
 		b := &page.Items[i]
 
-		out.Containers.Containers = append(out.Containers.Containers, containerXML{
-			Name: b.Name,
-			Properties: containerPropsXML{
-				LastModified: httpDate(b.CreatedAt),
-				ETag:         containerETag(b.Name, b.CreatedAt),
-			},
-		})
+		out.Containers.Containers = append(out.Containers.Containers,
+			h.listedContainer(r, storagedriver.AzureContainerKey(account, b.Name), b, includeMetadata))
 	}
 
 	writeXML(w, out)
 }
 
+// listedContainer renders one List Containers entry with its lease, public
+// access level and, for include=metadata, its metadata.
+func (h *Handler) listedContainer(
+	r *http.Request, key string, b *storagedriver.BucketInfo, includeMetadata bool,
+) containerXML {
+	cx := containerXML{
+		Name: b.Name,
+		Properties: containerPropsXML{
+			LastModified: httpDate(b.CreatedAt),
+			ETag:         containerETag(key, b.CreatedAt),
+		},
+	}
+
+	if props, ok := h.leaseProps(r, key, ""); ok {
+		cx.Properties.LeaseStatus = props.Status
+		cx.Properties.LeaseState = props.State
+		cx.Properties.LeaseDuration = props.Duration
+	}
+
+	ext, ok := h.bucket.(blobExt)
+	if !ok {
+		return cx
+	}
+
+	if access, _, err := ext.ContainerAccessPolicy(r.Context(), key); err == nil {
+		cx.Properties.PublicAccess = access
+	}
+
+	if includeMetadata {
+		if meta, err := ext.ContainerMetadata(r.Context(), key); err == nil && len(meta) > 0 {
+			cx.Metadata = &metadataXML{Items: meta}
+		}
+	}
+
+	return cx
+}
+
 func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, container string) {
-	if !storagedriver.ValidAzureContainerName(bareContainerName(container)) {
-		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+	name := bareContainerName(container)
+	if !storagedriver.ValidAzureContainerName(name) {
+		writeNameError(w, name)
+		return
+	}
+
+	publicAccess := r.Header.Get("X-Ms-Blob-Public-Access")
+	if !validPublicAccess(publicAccess) {
+		writeError(w, http.StatusBadRequest, "InvalidHeaderValue", "x-ms-blob-public-access must be container or blob")
 		return
 	}
 
 	if err := h.bucket.CreateBucket(r.Context(), container); err != nil {
+		if cerrors.IsAlreadyExists(err) {
+			writeError(w, http.StatusConflict, "ContainerAlreadyExists", "The specified container already exists.")
+			return
+		}
+
+		writeErr(w, err)
+
+		return
+	}
+
+	if err := h.applyCreateContainerSettings(r, container, publicAccess); err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -467,6 +523,38 @@ func (h *Handler) createContainer(w http.ResponseWriter, r *http.Request, contai
 	w.Header().Set("ETag", containerETag(container, created))
 	w.Header().Set("Last-Modified", httpDate(created))
 	w.WriteHeader(http.StatusCreated)
+}
+
+// applyCreateContainerSettings stores the metadata and public access level a
+// Create Container request carries (x-ms-meta-*, x-ms-blob-public-access).
+func (h *Handler) applyCreateContainerSettings(r *http.Request, container, publicAccess string) error {
+	ext, ok := h.bucket.(blobExt)
+	if !ok {
+		return nil
+	}
+
+	if meta := extractMetadata(r.Header); len(meta) > 0 {
+		if err := ext.SetContainerMetadata(r.Context(), container, meta); err != nil {
+			return err
+		}
+	}
+
+	if publicAccess != "" {
+		return ext.SetContainerAccessPolicy(r.Context(), container, publicAccess, nil)
+	}
+
+	return nil
+}
+
+// writeNameError writes the error real Azure returns for an illegal container
+// name: OutOfRangeInput for a bad length, InvalidResourceName otherwise.
+func writeNameError(w http.ResponseWriter, name string) {
+	if !storagedriver.AzureStorageNameLengthOK(name) && !strings.HasPrefix(name, "$") {
+		writeError(w, http.StatusBadRequest, "OutOfRangeInput", "The specified resource name length is not within the permissible limits.")
+		return
+	}
+
+	writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
 }
 
 // containerCreatedAt looks up a container's creation time from the driver.
@@ -517,6 +605,17 @@ func containerETag(name, createdAt string) string {
 }
 
 func (h *Handler) deleteContainer(w http.ResponseWriter, r *http.Request, container string) {
+	if ls, ok := h.bucket.(storagedriver.AzureLeases); ok {
+		if err := ls.DeleteLeasedContainer(r.Context(), container, r.Header.Get("X-Ms-Lease-Id")); err != nil {
+			h.writeBlobErr(w, r, container, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusAccepted)
+
+		return
+	}
+
 	err := h.bucket.DeleteBucket(r.Context(), container)
 
 	// Real Azure deletes a container together with its blobs; the portable
@@ -572,12 +671,17 @@ func (h *Handler) getContainerProperties(w http.ResponseWriter, r *http.Request,
 
 	if ext, ok := h.bucket.(storagedriver.AzureBlobExtensions); ok {
 		if meta, err := ext.ContainerMetadata(r.Context(), container); err == nil {
-			for k, v := range meta {
-				w.Header().Set("x-ms-meta-"+k, v)
-			}
+			azurearm.WriteStorageMetadata(w, meta)
+		}
+
+		if access, _, err := ext.ContainerAccessPolicy(r.Context(), container); err == nil {
+			setIfNonEmpty(w, "X-Ms-Blob-Public-Access", access)
 		}
 	}
 
+	h.writeLeaseHeaders(w, r, container, "")
+	w.Header().Set("X-Ms-Has-Immutability-Policy", "false")
+	w.Header().Set("X-Ms-Has-Legal-Hold", "false")
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -612,6 +716,7 @@ func (h *Handler) listBlobs(w http.ResponseWriter, r *http.Request, container st
 
 	includeMetadata := includesOption(q.Get("include"), "metadata")
 	out.Blobs.Blobs = appendLiveBlobs(nil, result.Objects, includeMetadata)
+	h.fillBlobLeases(r, container, out.Blobs.Blobs)
 
 	for _, p := range result.CommonPrefixes {
 		out.Blobs.BlobPrefixes = append(out.Blobs.BlobPrefixes, blobPrefixXML{Name: p})
@@ -1064,6 +1169,7 @@ func (h *Handler) getBlob(w http.ResponseWriter, r *http.Request, container, blo
 	}
 
 	h.writeImmutabilityHeaders(w, r, container, blob)
+	h.writeLeaseHeaders(w, r, container, blob)
 	serveBlobContent(w, r, &obj.Info, obj.Data)
 }
 
@@ -1302,6 +1408,7 @@ func (h *Handler) headBlob(w http.ResponseWriter, r *http.Request, container, bl
 	}
 
 	h.writeImmutabilityHeaders(w, r, container, blob)
+	h.writeLeaseHeaders(w, r, container, blob)
 	writeBlobHeaders(w, info, info.Size)
 	w.WriteHeader(http.StatusOK)
 }
@@ -1353,9 +1460,7 @@ func writeBlobHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo, siz
 	setIfNonEmpty(w, "Content-Language", info.ContentLanguage)
 	setIfNonEmpty(w, "Content-Disposition", info.ContentDisposition)
 
-	for k, v := range info.Metadata {
-		w.Header().Set("x-ms-meta-"+k, v)
-	}
+	azurearm.WriteStorageMetadata(w, info.Metadata)
 }
 
 // setIfNonEmpty sets header key to v only when v is non-empty, so an unset
@@ -1470,7 +1575,7 @@ func (h *Handler) copyBlob(w http.ResponseWriter, r *http.Request, container, bl
 		return
 	}
 
-	w.Header().Set("X-Ms-Copy-Id", "00000000-0000-0000-0000-000000000001")
+	w.Header().Set("X-Ms-Copy-Id", idgen.UUID())
 	w.Header().Set("X-Ms-Copy-Status", "success")
 	if info, err := h.bucket.HeadObject(r.Context(), container, blob); err == nil {
 		w.Header().Set("ETag", fmt.Sprintf("%q", info.ETag))
@@ -1520,16 +1625,10 @@ func (h *Handler) extractCopySource(r *http.Request, src string) (container, blo
 	return storagedriver.AzureContainerKey(account, container), blob
 }
 
+// extractMetadata collects the x-ms-meta-{name} request headers, or nil when
+// there are none.
 func extractMetadata(h http.Header) map[string]string {
-	meta := make(map[string]string)
-
-	for k, vals := range h {
-		lower := strings.ToLower(k)
-		if strings.HasPrefix(lower, "x-ms-meta-") && len(vals) > 0 {
-			meta[strings.TrimPrefix(lower, "x-ms-meta-")] = vals[0]
-		}
-	}
-
+	meta := azurearm.StorageMetadata(h)
 	if len(meta) == 0 {
 		return nil
 	}

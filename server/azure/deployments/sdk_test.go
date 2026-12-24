@@ -120,6 +120,7 @@ const storageVNetTemplate = `{
     "location": {"type": "string", "defaultValue": "[resourceGroup().location]"},
     "storagePrefix": {"type": "string", "minLength": 2, "maxLength": 11},
     "addressPrefix": {"type": "string", "defaultValue": "10.10.0.0/16"},
+    "subnetPrefix": {"type": "string", "defaultValue": "10.10.1.0/24"},
     "sku": {"type": "string", "defaultValue": "Standard_LRS", "allowedValues": ["Standard_LRS", "Standard_GRS"]}
   },
   "variables": {
@@ -135,7 +136,7 @@ const storageVNetTemplate = `{
       "dependsOn": ["[resourceId('Microsoft.Storage/storageAccounts', variables('storageName'))]"],
       "properties": {
         "addressSpace": {"addressPrefixes": ["[parameters('addressPrefix')]"]},
-        "subnets": [{"name": "default", "properties": {"addressPrefix": "10.10.1.0/24"}}]
+        "subnets": [{"name": "default", "properties": {"addressPrefix": "[parameters('subnetPrefix')]"}}]
       }
     },
     {
@@ -351,7 +352,9 @@ func TestRedeployUpdatesTheDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := e.deploy(t, "app", incremental(storageVNetTemplate, map[string]any{"storagePrefix": "cemu", "addressPrefix": "10.20.0.0/16"}))
+	res, err := e.deploy(t, "app", incremental(storageVNetTemplate, map[string]any{
+		"storagePrefix": "cemu", "addressPrefix": "10.20.0.0/16", "subnetPrefix": "10.20.1.0/24",
+	}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -530,11 +533,6 @@ func TestInvalidRequestsAreRejected(t *testing.T) {
 		wantCode string
 		wantHTTP int
 	}{
-		"complete mode": {
-			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeComplete),
-				Template: map[string]any{"$schema": "s", "contentVersion": "1", "resources": []any{}}},
-			wantCode: "NotImplemented", wantHTTP: http.StatusNotImplemented,
-		},
 		"template link": {
 			props: armresources.DeploymentProperties{Mode: to.Ptr(armresources.DeploymentModeIncremental),
 				TemplateLink: &armresources.TemplateLink{URI: to.Ptr("https://example.invalid/t.json")}},
@@ -700,9 +698,20 @@ func TestWhatIf(t *testing.T) {
 		t.Fatalf("whatIf after deploy: %v", err)
 	}
 
+	// The same template again changes nothing but the storage account's
+	// deployedBy tag, which reads deployment().name ("wi" then "preview").
 	for _, c := range after.Properties.Changes {
-		if *c.ChangeType != armresources.ChangeTypeModify {
-			t.Errorf("after deploy: %s is %s, want Modify", *c.ResourceID, *c.ChangeType)
+		want := armresources.ChangeTypeNoChange
+		if strings.Contains(*c.ResourceID, "storageAccounts") {
+			want = armresources.ChangeTypeModify
+
+			if len(c.Delta) != 1 || *c.Delta[0].Path != "tags.deployedBy" {
+				t.Errorf("storage delta = %+v, want only tags.deployedBy", c.Delta)
+			}
+		}
+
+		if *c.ChangeType != want {
+			t.Errorf("after deploy: %s is %s, want %s", *c.ResourceID, *c.ChangeType, want)
 		}
 	}
 }

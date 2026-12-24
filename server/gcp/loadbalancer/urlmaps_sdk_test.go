@@ -131,10 +131,17 @@ func TestSDKGCPURLMapUpdate(t *testing.T) {
 		t.Fatalf("Insert wait: %v", err)
 	}
 
+	current, err := client.Get(ctx, &computepb.GetUrlMapRequest{Project: testProject, UrlMap: "edit-map"})
+	if err != nil {
+		t.Fatalf("Get before update: %v", err)
+	}
+
 	updOp, err := client.Update(ctx, &computepb.UpdateUrlMapRequest{
-		Project:        testProject,
-		UrlMap:         "edit-map",
-		UrlMapResource: &computepb.UrlMap{Name: ptrStr("edit-map"), DefaultService: ptrStr(svcB)},
+		Project: testProject,
+		UrlMap:  "edit-map",
+		UrlMapResource: &computepb.UrlMap{
+			Name: ptrStr("edit-map"), DefaultService: ptrStr(svcB), Fingerprint: current.Fingerprint,
+		},
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)

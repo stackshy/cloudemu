@@ -28,6 +28,7 @@ func TestProjectScopeAlertPoliciesIsolated(t *testing.T) {
 	svc := newScopedClient(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p-a", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "cpu", Combiner: "OR",
 	}).Do()
 	if err != nil {

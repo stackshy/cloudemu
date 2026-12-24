@@ -51,10 +51,11 @@ func (h *Handler) getBundle(w http.ResponseWriter, r *http.Request, secretID str
 
 	bundle, err := h.extras.GetSecretBundle(secretID, sel)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, bundle.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toBundleResponse(bundle))
 }
 
@@ -71,7 +72,7 @@ func (h *Handler) getBundleByName(w http.ResponseWriter, r *http.Request, action
 
 	bundle, err := h.extras.GetSecretBundleByName(vaultIDOf(r), r.URL.Query().Get("secretName"), sel)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -81,7 +82,7 @@ func (h *Handler) getBundleByName(w http.ResponseWriter, r *http.Request, action
 func (h *Handler) listBundleVersions(w http.ResponseWriter, r *http.Request, secretID string) {
 	infos, err := h.extras.ListSecretBundleVersions(secretID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 

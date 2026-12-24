@@ -67,7 +67,7 @@ func TestOpaqueResourcesPerProject(t *testing.T) {
 	m := newTestMock()
 	ctxA := projectctx.WithProject(context.Background(), "p-a")
 	ctxB := projectctx.WithProject(context.Background(), "p-b")
-	res := driver.GCPResource{Collection: "healthChecks", Scope: "global", Name: "hc"}
+	res := driver.GCPResource{Collection: "healthChecks", Scope: "global", Name: "hc", Body: map[string]any{"type": "TCP"}}
 
 	for _, ctx := range []context.Context{ctxA, ctxB} {
 		if err := m.PutGCPResource(ctx, res); err != nil {

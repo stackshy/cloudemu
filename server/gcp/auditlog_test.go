@@ -10,6 +10,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -32,7 +33,7 @@ func TestAuditLogRecordsMutatingOp(t *testing.T) {
 		t.Fatalf("create topic: status %d", code)
 	}
 
-	events, err := p.CloudLogging.GetLogEvents(context.Background(), &logdriver.LogQueryInput{
+	events, err := p.CloudLogging.GetLogEvents(projectctx.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
 		LogGroup: auditLogName,
 	})
 	if err != nil {
@@ -69,7 +70,7 @@ func TestAuditLogUsesInjectedClock(t *testing.T) {
 		t.Fatalf("create topic: status %d", code)
 	}
 
-	events, err := p.CloudLogging.GetLogEvents(context.Background(), &logdriver.LogQueryInput{
+	events, err := p.CloudLogging.GetLogEvents(projectctx.WithProject(context.Background(), "demo"), &logdriver.LogQueryInput{
 		LogGroup: auditLogName,
 	})
 	if err != nil {
@@ -105,5 +106,37 @@ func TestAuditLogSkipsReads(t *testing.T) {
 	// equivalent to "no audit entries".
 	if err == nil && len(events) != 0 {
 		t.Fatalf("expected no audit entries for a read, got %d", len(events))
+	}
+}
+
+// TestAuditLogEntryShape checks the entry matches a Cloud Audit Log: severity
+// NOTICE, a protoPayload, a per-service name and the project's own log.
+func TestAuditLogEntryShape(t *testing.T) {
+	p := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.DriversFrom(p)))
+	t.Cleanup(ts.Close)
+
+	do(t, ts, http.MethodPut, "/v1/projects/demo/topics/shape-topic", `{}`)
+
+	entries, _, err := p.CloudLogging.ListEntries(context.Background(), &logdriver.ListEntriesRequest{
+		ResourceNames: []string{"projects/demo"},
+		Filter:        `severity=NOTICE AND protoPayload.serviceName="pubsub.googleapis.com"`,
+	})
+	if err != nil || len(entries) != 1 {
+		t.Fatalf("ListEntries = %+v, %v; want one audit entry", entries, err)
+	}
+
+	e := entries[0]
+	if e.TextPayload != "" || e.InsertID == "" || e.ReceiveTimestamp.IsZero() ||
+		e.ProtoPayload["methodName"] != "pubsub.topics.create" ||
+		e.ProtoPayload["resourceName"] != "projects/demo/topics/shape-topic" {
+		t.Fatalf("unexpected audit entry: %+v", e)
+	}
+
+	other, _, err := p.CloudLogging.ListEntries(context.Background(), &logdriver.ListEntriesRequest{
+		ResourceNames: []string{"projects/other"},
+	})
+	if err != nil || len(other) != 0 {
+		t.Fatalf("another project sees %d entries, %v", len(other), err)
 	}
 }

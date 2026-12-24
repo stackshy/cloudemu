@@ -11,11 +11,18 @@ import (
 func jobConfigFromWire(name string, body *jobResource) driver.JobConfig {
 	tt := body.Template.Template
 
+	retries, retriesSet := 0, tt.MaxRetries != nil
+	if retriesSet {
+		retries = *tt.MaxRetries
+	}
+
 	return driver.JobConfig{
 		Name:                 name,
 		TaskCount:            body.Template.TaskCount,
 		Parallelism:          body.Template.Parallelism,
-		MaxRetries:           tt.MaxRetries,
+		MaxRetries:           retries,
+		MaxRetriesSet:        retriesSet,
+		Etag:                 body.Etag,
 		Timeout:              tt.Timeout,
 		ServiceAccount:       tt.ServiceAccount,
 		ExecutionEnvironment: tt.ExecutionEnvironment,
@@ -76,7 +83,13 @@ func toDriverEnv(in []envVar) []driver.EnvVar {
 
 	out := make([]driver.EnvVar, 0, len(in))
 	for _, e := range in {
-		out = append(out, driver.EnvVar{Name: e.Name, Value: e.Value})
+		v := driver.EnvVar{Name: e.Name, Value: e.Value}
+		if e.ValueSource != nil && e.ValueSource.SecretKeyRef != nil {
+			v.Secret = e.ValueSource.SecretKeyRef.Secret
+			v.SecretVersion = e.ValueSource.SecretKeyRef.Version
+		}
+
+		out = append(out, v)
 	}
 
 	return out
@@ -89,7 +102,12 @@ func toWireEnv(in []driver.EnvVar) []envVar {
 
 	out := make([]envVar, 0, len(in))
 	for _, e := range in {
-		out = append(out, envVar{Name: e.Name, Value: e.Value})
+		v := envVar{Name: e.Name, Value: e.Value}
+		if e.Secret != "" {
+			v.ValueSource = &envValueSource{SecretKeyRef: &secretKeySelector{Secret: e.Secret, Version: e.SecretVersion}}
+		}
+
+		out = append(out, v)
 	}
 
 	return out
@@ -204,7 +222,7 @@ func toJobResource(j *driver.Job, p *crPath) jobResource {
 			TaskCount:   j.TaskCount,
 			Template: taskTemplate{
 				Containers:           toContainers(j.Containers),
-				MaxRetries:           j.MaxRetries,
+				MaxRetries:           &j.MaxRetries,
 				Timeout:              j.Timeout,
 				ServiceAccount:       j.ServiceAccount,
 				ExecutionEnvironment: j.ExecutionEnvironment,
@@ -275,7 +293,7 @@ func formatTime(t time.Time) string {
 }
 
 func runOptionsFromWire(body *runRequest, queryValidateOnly bool) driver.RunOptions {
-	opts := driver.RunOptions{ValidateOnly: body.ValidateOnly || queryValidateOnly}
+	opts := driver.RunOptions{ValidateOnly: body.ValidateOnly || queryValidateOnly, Etag: body.Etag}
 
 	if body.Overrides == nil {
 		return opts

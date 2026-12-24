@@ -161,3 +161,22 @@ func TestWrapNetworkingAddEgressRuleChaos(t *testing.T) {
 		t.Error("expected chaos error on AddEgressRule")
 	}
 }
+
+func TestChaosNetworkingKeepsCapabilities(t *testing.T) {
+	e := chaos.New(config.RealClock{})
+	t.Cleanup(e.Stop)
+
+	wrapped := chaos.WrapNetworking(cloudemu.NewGCP().VPC, e)
+
+	if _, ok := wrapped.(netdriver.GCPAddressStore); ok {
+		t.Fatal("the wrapper itself should not claim the capability")
+	}
+
+	if _, ok := netdriver.NetworkingAs[netdriver.GCPNetResourceStore](wrapped); !ok {
+		t.Error("GCPNetResourceStore not reachable through the wrapper")
+	}
+
+	if _, ok := netdriver.NetworkingAs[netdriver.AzureNetworkInterfaces](wrapped); ok {
+		t.Error("a GCP driver reported an Azure capability")
+	}
+}

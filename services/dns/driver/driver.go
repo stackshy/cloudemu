@@ -66,6 +66,9 @@ type CloudLoggingConfig struct {
 type ZoneConfig struct {
 	Name    string
 	Private bool
+	// DNSName is the GCP Cloud DNS suffix of the zone ("example.com."), whose
+	// Name is only a label. Other providers leave it empty.
+	DNSName string
 	Tags    map[string]string
 	// CallerReference is the AWS Route 53 caller-supplied idempotency token,
 	// persisted and returned verbatim on Get/List. Other providers leave it
@@ -101,6 +104,9 @@ type ZoneInfo struct {
 	Private     bool
 	RecordCount int
 	Tags        map[string]string
+	// DNSName is the GCP Cloud DNS suffix of the zone. Other providers leave it
+	// empty and use Name.
+	DNSName string
 	// CallerReference is the AWS Route 53 caller-supplied idempotency token as
 	// stored on create. Other providers leave it empty.
 	CallerReference string
@@ -179,6 +185,9 @@ type RecordConfig struct {
 	// SOA reads back the edited values. Nil for non-SOA records and for the
 	// auto-created apex SOA (which reads back platform defaults).
 	SOA *SOARecord
+	// RoutingPolicy is the GCP Cloud DNS routing policy of a record set that
+	// has no static Values. Other providers ignore it.
+	RoutingPolicy *RoutingPolicy
 }
 
 // RecordInfo describes a DNS record.
@@ -200,6 +209,8 @@ type RecordInfo struct {
 	// SOA carries the editable Azure SOA timing fields as stored. Nil for
 	// non-SOA records and for the auto-created apex SOA.
 	SOA *SOARecord
+	// RoutingPolicy is the GCP Cloud DNS routing policy, nil otherwise.
+	RoutingPolicy *RoutingPolicy
 	// ETag is the Azure DNS record set's current entity tag, minted fresh on
 	// every create/update so an If-Match/If-None-Match precondition on a later
 	// write has something to compare against. Other providers leave it empty.

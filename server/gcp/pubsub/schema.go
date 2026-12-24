@@ -1,7 +1,6 @@
 package pubsub
 
 import (
-	"encoding/json"
 	"fmt"
 	"hash/crc32"
 	"net/http"
@@ -129,8 +128,7 @@ func validateSchemaBody(s *schema) string {
 
 	switch s.Type {
 	case schemaTypeAvro:
-		var v any
-		if err := json.Unmarshal([]byte(def), &v); err != nil {
+		if _, err := parseAvro(def); err != nil {
 			return "Invalid Avro schema: " + err.Error()
 		}
 	case schemaTypeProtobuf:
@@ -192,7 +190,7 @@ func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request, project s
 	}
 
 	st := &schemaState{}
-	rev := st.addRevision(key, body.Type, body.Definition)
+	rev := st.addRevision(h.now(), key, body.Type, body.Definition)
 	h.schemas[key] = st
 	h.mu.Unlock()
 
@@ -200,13 +198,13 @@ func (h *Handler) createSchema(w http.ResponseWriter, r *http.Request, project s
 }
 
 // addRevision appends a revision and returns it. The caller holds h.mu.
-func (st *schemaState) addRevision(key, typ, def string) schemaRevision {
+func (st *schemaState) addRevision(now time.Time, key, typ, def string) schemaRevision {
 	st.counter++
 	rev := schemaRevision{
 		id:         fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(fmt.Sprintf("%s/%d", key, st.counter)))),
 		typ:        typ,
 		definition: def,
-		createTime: time.Now().UTC(),
+		createTime: now,
 	}
 	st.revisions = append(st.revisions, rev)
 
@@ -298,6 +296,10 @@ func (h *Handler) deleteSchema(w http.ResponseWriter, project, name string) {
 	h.mu.Lock()
 	_, ok := h.schemas[key]
 	delete(h.schemas, key)
+
+	if ok {
+		h.markSchemaDeletedLocked(project, name)
+	}
 	h.mu.Unlock()
 
 	if !ok {
@@ -341,7 +343,7 @@ func (h *Handler) commitSchema(w http.ResponseWriter, r *http.Request, project, 
 		return
 	}
 
-	rev := st.addRevision(key, req.Schema.Type, req.Schema.Definition)
+	rev := st.addRevision(h.now(), key, req.Schema.Type, req.Schema.Definition)
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))
@@ -397,7 +399,7 @@ func (h *Handler) rollbackSchema(w http.ResponseWriter, r *http.Request, project
 	}
 
 	src := st.revisions[idx]
-	rev := st.addRevision(key, src.typ, src.definition)
+	rev := st.addRevision(h.now(), key, src.typ, src.definition)
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, schemaJSON(project, name, &rev, true))

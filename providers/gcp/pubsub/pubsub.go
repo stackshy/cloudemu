@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,20 @@ type Mock struct {
 type WireState interface {
 	ExportWire() (json.RawMessage, error)
 	ImportWire(data json.RawMessage) error
+}
+
+// Close stops the background work of the attached handler, such as Eventarc
+// trigger deliveries, when this state is replaced or shut down.
+func (m *Mock) Close() error {
+	m.mu.RLock()
+	c, ok := m.wire.(io.Closer)
+	m.mu.RUnlock()
+
+	if !ok {
+		return nil
+	}
+
+	return c.Close()
 }
 
 // AttachWireState registers the handler whose native state Snapshot and Restore
@@ -764,4 +779,20 @@ func removeByIndices(qd *queueData, indices []int) {
 		idx := indices[i]
 		qd.messages = append(qd.messages[:idx], qd.messages[idx+1:]...)
 	}
+}
+
+// Clock is the configured time source. The REST handler shares it, so retention
+// and ack deadlines follow a FakeClock in the library and the server alike.
+func (m *Mock) Clock() config.Clock {
+	return m.opts.Clock
+}
+
+// Tick runs the attached handler's time-driven work, such as dead lettering
+// lapsed deliveries. It does nothing until a handler attaches.
+func (m *Mock) Tick(now time.Time) bool {
+	m.mu.RLock()
+	t, ok := m.wire.(config.Tickable)
+	m.mu.RUnlock()
+
+	return ok && t.Tick(now)
 }

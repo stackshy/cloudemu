@@ -32,6 +32,9 @@ type cacheSnapshot struct {
 // Snapshot captures every cache and its items as JSON. Cache values are the
 // service's whole state, so they are always captured regardless of includeAssets.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	snap := memorystoreSnapshot{Caches: make(map[string]*cacheSnapshot, m.caches.Len())}
 
 	for name, cd := range m.caches.All() {
@@ -53,7 +56,12 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("memorystore: parse snapshot: %w", err)
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	for name, cs := range snap.Caches {
+		migrateLegacy(&cs.Info)
+
 		cd := &cacheData{info: cs.Info, items: memstore.New[cacheItem]()}
 		if len(cs.Items) > 0 {
 			if err := cd.items.LoadSnapshot(cs.Items); err != nil {

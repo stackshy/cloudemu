@@ -34,6 +34,8 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 
 | Operation | Description |
 | --- | --- |
+| `AppendChange` | AppendChange appends a change to the zone's log and assigns its id, the |
+| `ApplyChange` | ApplyChange deletes and then adds record sets as one unit: every |
 | `CreatePolicy` |  |
 | `CreateResponsePolicy` |  |
 | `CreateResponsePolicyRule` |  |
@@ -44,6 +46,7 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 | `GetResponsePolicy` |  |
 | `GetResponsePolicyRule` |  |
 | `GetZoneOperation` |  |
+| `ListChanges` | ListChanges returns the zone's changes, oldest first. |
 | `ListDNSKeys` | ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or |
 | `ListPolicies` |  |
 | `ListResponsePolicies` |  |
@@ -53,6 +56,7 @@ GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS
 | `UpdatePolicy` | UpdatePolicy replaces the stored policy of the same name with p. |
 | `UpdateResponsePolicy` |  |
 | `UpdateResponsePolicyRule` |  |
+| `ValidateRecordSet` | ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata |
 
 ## Not in scope
 

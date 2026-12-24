@@ -109,12 +109,12 @@ func TestPubSubTopicPatchQueryMask(t *testing.T) {
 	ts, svc := newRawServer(t)
 	ctx := context.Background()
 
-	if _, err := svc.Projects.Topics.Create("projects/demo/topics/tq",
+	if _, err := svc.Projects.Topics.Create("projects/demo/topics/tq-id",
 		&pubsubv1.Topic{Labels: map[string]string{"env": "old", "keep": "yes"}}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Topic.Create: %v", err)
 	}
 
-	url := ts.URL + "/v1/projects/demo/topics/tq?alt=json&updateMask=labels"
+	url := ts.URL + "/v1/projects/demo/topics/tq-id?alt=json&updateMask=labels"
 	body := `{"topic":{"labels":{"env":"new","keep":"yes"}}}`
 
 	resp := rawPatch(t, url, body)
@@ -125,7 +125,7 @@ func TestPubSubTopicPatchQueryMask(t *testing.T) {
 		t.Fatalf("PATCH status = %d, want 200; body=%s", resp.StatusCode, b)
 	}
 
-	got, err := svc.Projects.Topics.Get("projects/demo/topics/tq").Context(ctx).Do()
+	got, err := svc.Projects.Topics.Get("projects/demo/topics/tq-id").Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Get: %v", err)
 	}
@@ -144,9 +144,9 @@ func TestPubSubTopicPatchQueryMask(t *testing.T) {
 func TestPubSubSubscriptionPatchEmptyMask(t *testing.T) {
 	ts, svc := newRawServer(t)
 
-	mustTopic(t, svc, "projects/demo/topics/em")
+	mustTopic(t, svc, "projects/demo/topics/em-id")
 	mustSub(t, svc, "projects/demo/subscriptions/em-sub", &pubsubv1.Subscription{
-		Topic: "projects/demo/topics/em",
+		Topic: "projects/demo/topics/em-id",
 	})
 
 	url := ts.URL + "/v1/projects/demo/subscriptions/em-sub?alt=json"

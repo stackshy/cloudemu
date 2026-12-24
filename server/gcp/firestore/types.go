@@ -1,5 +1,7 @@
 package firestore
 
+import "github.com/stackshy/cloudemu/v2/internal/firestorevalue"
+
 // Firestore REST JSON shapes (https://firestore.googleapis.com/v1/).
 
 // document is the wire shape of a Firestore document.
@@ -26,10 +28,7 @@ type value struct {
 	MapValue       *mapValue   `json:"mapValue,omitempty"`
 }
 
-type geoPoint struct {
-	Latitude  float64 `json:"latitude"`
-	Longitude float64 `json:"longitude"`
-}
+type geoPoint = firestorevalue.GeoPoint
 
 type arrayValue struct {
 	Values []value `json:"values,omitempty"`

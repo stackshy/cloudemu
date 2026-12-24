@@ -19,8 +19,8 @@ type deliveryRule struct{ bus, name string }
 // PurgeResourceGroup deletes every topic, system topic, domain and scope-bound
 // event subscription in subscription/resourceGroup, so a resource-group delete
 // cascades into them. Topics live in the driver. System topics, domains,
-// scoped subscriptions and topic key generations live in this handler and are
-// not persisted.
+// scoped subscriptions and topic key generations live in this handler and persist
+// through ExportState.
 func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
 	if p, ok := h.bus.(rgPurger); ok {
 		if err := p.PurgeResourceGroup(ctx, subscription, resourceGroup); err != nil {

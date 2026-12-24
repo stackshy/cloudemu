@@ -34,6 +34,30 @@ func newClient(t *testing.T, ts *httptest.Server) *monitoring.Service {
 	return svc
 }
 
+func newChannel(t *testing.T, svc *monitoring.Service, email string) string {
+	t.Helper()
+
+	ch, err := svc.Projects.NotificationChannels.Create("projects/p1", &monitoring.NotificationChannel{
+		Type: "email", Labels: map[string]string{"email_address": email},
+	}).Do()
+	if err != nil {
+		t.Fatalf("channel create: %v", err)
+	}
+
+	return ch.Name
+}
+
+// testCondition is a minimal valid threshold condition.
+func testCondition() *monitoring.Condition {
+	return &monitoring.Condition{
+		DisplayName: "cpu>80",
+		ConditionThreshold: &monitoring.MetricThreshold{
+			Filter:     `metric.type="compute.googleapis.com/instance/cpu/utilization" AND resource.type="gce_instance"`,
+			Comparison: "COMPARISON_GT", ThresholdValue: 0.8, Duration: "60s",
+		},
+	}
+}
+
 // TestTimeSeriesListAutoMetrics guards the BLOCKER: GCE auto-metrics emitted on
 // RunInstances must be readable via timeSeries.list (was 501: the only wire
 // read path for every metric).
@@ -227,6 +251,7 @@ func TestNotificationChannels(t *testing.T) {
 
 	// A policy may now reference the channel that actually exists.
 	if _, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:           []*monitoring.Condition{testCondition()},
 		DisplayName:          "cpu",
 		Combiner:             "OR",
 		NotificationChannels: []string{created.Name},
@@ -250,7 +275,7 @@ func TestAlertPolicyOpaqueIDAndRecords(t *testing.T) {
 		return &monitoring.AlertPolicy{
 			DisplayName: "high-cpu",
 			Combiner:    "OR",
-			Conditions:  []*monitoring.Condition{{DisplayName: "cpu>80"}},
+			Conditions:  []*monitoring.Condition{testCondition()},
 		}
 	}
 
@@ -297,6 +322,7 @@ func TestAlertPolicyPatch(t *testing.T) {
 	svc := newClient(t, ts)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "editable",
 		Combiner:    "AND",
 		Enabled:     true,
@@ -335,10 +361,12 @@ func TestAlertPolicyPatchResyncsChannels(t *testing.T) {
 	svc := newClient(t, ts)
 	ctx := context.Background()
 
-	const chanA = "projects/p1/notificationChannels/chanA"
-	const chanB = "projects/p1/notificationChannels/chanB"
+	chanA := newChannel(t, svc, "a@example.com")
+	chanB := newChannel(t, svc, "b@example.com")
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:           []*monitoring.Condition{testCondition()},
+		Combiner:             "OR",
 		DisplayName:          "editable",
 		NotificationChannels: []string{chanA},
 	}).Do()
@@ -452,6 +480,7 @@ func TestAlertPolicyEnabledDefaultsToTrue(t *testing.T) {
 	svc, _ := newMonServer(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:  []*monitoring.Condition{testCondition()},
 		DisplayName: "no-enabled",
 		Combiner:    "OR",
 	}).Do()
@@ -480,6 +509,7 @@ func TestAlertPolicyEnabledFalseRoundTrips(t *testing.T) {
 	svc, ts := newMonServer(t)
 
 	created, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+		Conditions:      []*monitoring.Condition{testCondition()},
 		DisplayName:     "disabled",
 		Combiner:        "OR",
 		Enabled:         false,
@@ -530,6 +560,7 @@ func TestAlertPoliciesListDeterministicOrder(t *testing.T) {
 
 	for i := 0; i < n; i++ {
 		pol, err := svc.Projects.AlertPolicies.Create("projects/p1", &monitoring.AlertPolicy{
+			Conditions:  []*monitoring.Condition{testCondition()},
 			DisplayName: "p",
 			Combiner:    "OR",
 		}).Do()

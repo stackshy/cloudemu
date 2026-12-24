@@ -387,10 +387,6 @@ const elementOverhead = 1
 // or Map attribute, regardless of its contents.
 const documentContainerOverhead = 3
 
-// numberSetElementSize is a nominal per-number byte cost used when sizing a
-// number set, whose elements are parsed floats with no retained source text.
-const numberSetElementSize = 8
-
 // valueSize approximates the on-the-wire byte size DynamoDB attributes to a
 // value, enough to enforce the 400 KB item ceiling. Scalars count their raw
 // bytes; documents recurse via collectionSize and charge a small per-element
@@ -400,7 +396,7 @@ func valueSize(val any) int {
 	case string:
 		return len(v)
 	case expr.Number:
-		return len(string(v))
+		return numberSize(v)
 	case []byte:
 		return len(v)
 	case bool, nil:
@@ -437,7 +433,7 @@ func collectionSize(val any) int {
 
 		return total
 	case expr.NumberSet:
-		return len(v) * numberSetElementSize
+		return numberSetSize(v)
 	case expr.BinarySet:
 		total := 0
 		for _, b := range v {
@@ -475,6 +471,10 @@ func validateKeySchema(cfg driver.TableConfig, key map[string]any) error {
 	for name, val := range key {
 		if _, ok := want[name]; !ok {
 			return newKeySchemaMismatch()
+		}
+
+		if _, err := normalizeValue(val); err != nil {
+			return err
 		}
 
 		if err := validateKeyNotEmpty(name, val); err != nil {
@@ -736,14 +736,12 @@ func (m *Mock) Query(ctx context.Context, input driver.QueryInput) (*driver.Quer
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
 	}
 
-	pkField, skField, err := resolveKeyFields(td, input.IndexName)
+	node, err := prepareQuery(&input)
 	if err != nil {
 		return nil, err
 	}
 
-	// Compile the FilterExpression up front so a malformed expression is
-	// rejected before any paging, matching AWS validation.
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, input.ExprValues)
+	pkField, skField, err := resolveKeyFields(td, input.IndexName)
 	if err != nil {
 		return nil, err
 	}
@@ -971,9 +969,12 @@ func applyFilter(node expr.Node, legacy []driver.ScanFilter, result *driver.Quer
 }
 
 func matchesKeyCondition(item map[string]any, pkField, skField string, input *driver.QueryInput) bool {
-	pkVal := fmt.Sprintf("%v", item[pkField])
-	if pkVal != fmt.Sprintf("%v", input.KeyCondition.PartitionVal) {
+	if !sameKeyValue(item[pkField], input.KeyCondition.PartitionVal) {
 		return false
+	}
+
+	if input.KeyCondition.SortOp == OpEqual && skField != "" {
+		return sameKeyValue(item[skField], input.KeyCondition.SortVal)
 	}
 
 	if input.KeyCondition.SortOp != "" && skField != "" {
@@ -986,6 +987,49 @@ func matchesKeyCondition(item map[string]any, pkField, skField string, input *dr
 	}
 
 	return true
+}
+
+// sameKeyValue compares two key values, matching numbers by value so an item
+// stored under another spelling of a number is still found.
+func sameKeyValue(a, b any) bool {
+	an, aok := a.(expr.Number)
+	bn, bok := b.(expr.Number)
+
+	if aok && bok {
+		return an.Canonical() == bn.Canonical()
+	}
+
+	return fmt.Sprintf("%v", a) == fmt.Sprintf("%v", b)
+}
+
+// prepareQuery validates and normalizes the values a query carries and compiles
+// its FilterExpression, so a malformed request is rejected before any paging.
+func prepareQuery(input *driver.QueryInput) (expr.Node, error) {
+	values, err := normalizeExprValues(input.ExprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	input.ExprValues = values
+	kc := &input.KeyCondition
+
+	for _, v := range []*any{&kc.PartitionVal, &kc.SortVal, &kc.SortValEnd} {
+		if *v, err = normalizeValue(*v); err != nil {
+			return nil, err
+		}
+	}
+
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
+}
+
+// compileScanFilter is prepareQuery for a scan.
+func compileScanFilter(input *driver.ScanInput) (expr.Node, error) {
+	values, err := normalizeExprValues(input.ExprValues)
+	if err != nil {
+		return nil, err
+	}
+
+	return compileFilter(input.FilterExpression, input.ExprNames, values)
 }
 
 // compileFilter parses a raw FilterExpression once per request. An empty
@@ -1112,7 +1156,7 @@ func (m *Mock) Scan(ctx context.Context, input driver.ScanInput) (*driver.QueryR
 		return nil, cerrors.Newf(cerrors.NotFound, "table %s not found", input.Table)
 	}
 
-	node, err := compileFilter(input.FilterExpression, input.ExprNames, input.ExprValues)
+	node, err := compileScanFilter(&input)
 	if err != nil {
 		return nil, err
 	}
@@ -1172,22 +1216,15 @@ func (m *Mock) BatchPutItems(ctx context.Context, table string, items []map[stri
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	for _, item := range items {
-		if err := validateItemKeys(td.config, item); err != nil {
-			m.mu.Unlock()
-			return err
-		}
-
-		if err := validateItemSize(item); err != nil {
-			m.mu.Unlock()
-			return err
-		}
+	items, err := preparePuts(&td.config, items)
+	if err != nil {
+		m.mu.Unlock()
+		return err
 	}
 
 	for _, item := range items {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
 		td.items.Set(key, item)
 
 		m.recordStreamEvent(td, oldItem, item, hadOld)
@@ -1527,14 +1564,9 @@ func (m *Mock) TransactWriteItems(
 		return cerrors.Newf(cerrors.NotFound, "table %s not found", table)
 	}
 
-	for _, item := range puts {
-		if err := validateItemKeys(td.config, item); err != nil {
-			return err
-		}
-
-		if err := validateItemSize(item); err != nil {
-			return err
-		}
+	puts, err := preparePuts(&td.config, puts)
+	if err != nil {
+		return err
 	}
 
 	for _, key := range deletes {
@@ -1553,7 +1585,6 @@ func (m *Mock) applyTransactPuts(td *tableData, puts []map[string]any) {
 	for _, item := range puts {
 		key := itemKey(td.config, item)
 		oldItem, hadOld := td.items.Get(key)
-		item = maps.Clone(item)
 		td.items.Set(key, item)
 		m.recordStreamEvent(td, oldItem, item, hadOld)
 	}

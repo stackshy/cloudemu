@@ -59,7 +59,7 @@ func TestAsyncSettleCreateUpdate(t *testing.T) {
 	assert.Equal(t, stateReady, got.Status)
 
 	// Update → UPDATING → READY.
-	updated, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "cache1", NodeType: "M3"})
+	updated, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "cache1", Tags: map[string]string{"env": "dev"}})
 	require.NoError(t, err)
 	assert.Equal(t, stateUpdating, updated.Status)
 
@@ -86,7 +86,7 @@ func TestAsyncSettleDefaultOff(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, stateReady, got.Status)
 
-	updated, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "cache1", NodeType: "M3"})
+	updated, err := m.UpdateCache(ctx, driver.CacheConfig{Name: "cache1", Tags: map[string]string{"env": "dev"}})
 	require.NoError(t, err)
 	assert.Equal(t, stateReady, updated.Status)
 }

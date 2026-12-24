@@ -38,6 +38,40 @@ type AzurePrivateEndpoint struct {
 	CustomNetworkInterfaceName    string
 	PrivateLinkServiceConnections []AzurePrivateLinkServiceConnection
 	ManualConnections             []AzurePrivateLinkServiceConnection
+	// DNSZoneGroups are the endpoint's privateDnsZoneGroups children. A
+	// PutAzurePrivateEndpoint keeps the stored groups: they change only through
+	// AzurePrivateDNSZoneGroups.
+	DNSZoneGroups []AzurePrivateDNSZoneGroup
+}
+
+// AzurePrivateDNSZoneConfig is one privateDnsZoneConfigs entry of a DNS zone
+// group: the private DNS zone the endpoint's records go into.
+type AzurePrivateDNSZoneConfig struct {
+	Name             string
+	PrivateDNSZoneID string
+}
+
+// AzurePrivateDNSZoneGroup is one Microsoft.Network/privateEndpoints/
+// privateDnsZoneGroups child.
+type AzurePrivateDNSZoneGroup struct {
+	Name    string
+	Configs []AzurePrivateDNSZoneConfig
+}
+
+// AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a
+// private endpoint, an OPTIONAL capability next to AzurePrivateLink. Each
+// method returns NotFound when the endpoint does not exist.
+type AzurePrivateDNSZoneGroups interface {
+	// PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint,
+	// reporting whether it was created.
+	PutAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint string,
+		group AzurePrivateDNSZoneGroup) (stored AzurePrivateDNSZoneGroup, created bool, err error)
+	// GetAzurePrivateDNSZoneGroup returns one group, or NotFound.
+	GetAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) (AzurePrivateDNSZoneGroup, error)
+	// DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound.
+	DeleteAzurePrivateDNSZoneGroup(ctx context.Context, resourceGroup, endpoint, name string) error
+	// ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order.
+	ListAzurePrivateDNSZoneGroups(ctx context.Context, resourceGroup, endpoint string) ([]AzurePrivateDNSZoneGroup, error)
 }
 
 // AzurePrivateLinkServiceIPConfiguration is one ipConfigurations entry of a

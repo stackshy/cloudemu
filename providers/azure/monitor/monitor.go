@@ -112,6 +112,16 @@ func New(opts *config.Options) *Mock {
 	}
 }
 
+// Clock exposes the injected clock so the wire layer reads query windows from
+// the same clock that stamps datapoints.
+func (m *Mock) Clock() config.Clock {
+	if m.opts == nil || m.opts.Clock == nil {
+		return config.RealClock{}
+	}
+
+	return m.opts.Clock
+}
+
 // PutMetricData stores metric data points and evaluates any matching alarms.
 func (m *Mock) PutMetricData(_ context.Context, data []driver.MetricDatum) error {
 	if len(data) == 0 {
@@ -208,7 +218,7 @@ func (m *Mock) GetMetricData(_ context.Context, input driver.GetMetricInput) (*d
 		period = 60
 	}
 
-	return buildMetricResult(filtered, input.StartTime, input.EndTime, period, input.Stat), nil
+	return buildMetricResult(filtered, input.StartTime, period, input.Stat), nil
 }
 
 func filterByTimeAndDimensions(
@@ -232,7 +242,7 @@ func filterByTimeAndDimensions(
 	return filtered
 }
 
-func buildMetricResult(filtered []driver.MetricDatum, startTime, endTime time.Time, period int, stat string) *driver.MetricDataResult {
+func buildMetricResult(filtered []driver.MetricDatum, startTime time.Time, period int, stat string) *driver.MetricDataResult {
 	result := &driver.MetricDataResult{}
 
 	if len(filtered) == 0 {
@@ -247,24 +257,21 @@ func buildMetricResult(filtered []driver.MetricDatum, startTime, endTime time.Ti
 
 	periodDur := time.Duration(period) * time.Second
 
-	// Walk through periods from StartTime to EndTime.
-	for periodStart := startTime; periodStart.Before(endTime); periodStart = periodStart.Add(periodDur) {
+	// filtered is sorted by timestamp, so each period's datapoints are a
+	// contiguous run. Grouping the runs costs O(n) whatever the window, where
+	// stepping through every period of a wide window did not.
+	for i := 0; i < len(filtered); {
+		periodStart := startTime.Add(filtered[i].Timestamp.Sub(startTime) / periodDur * periodDur)
 		periodEnd := periodStart.Add(periodDur)
-		periodValues := collectPeriodValues(filtered, periodStart, periodEnd)
 
-		if len(periodValues) == 0 {
-			continue
+		var values []float64
+
+		for ; i < len(filtered) && filtered[i].Timestamp.Before(periodEnd); i++ {
+			values = append(values, filtered[i].Value)
 		}
 
-		s := computeStat(periodValues, stat)
-
 		result.Timestamps = append(result.Timestamps, periodStart)
-		result.Values = append(result.Values, s)
-	}
-
-	if result.Timestamps == nil {
-		result.Timestamps = []time.Time{}
-		result.Values = []float64{}
+		result.Values = append(result.Values, computeStat(values, stat))
 	}
 
 	return result
@@ -279,18 +286,6 @@ func unitOf(data []driver.MetricDatum) string {
 	}
 
 	return ""
-}
-
-func collectPeriodValues(filtered []driver.MetricDatum, periodStart, periodEnd time.Time) []float64 {
-	var values []float64
-
-	for i := range filtered {
-		if !filtered[i].Timestamp.Before(periodStart) && filtered[i].Timestamp.Before(periodEnd) {
-			values = append(values, filtered[i].Value)
-		}
-	}
-
-	return values
 }
 
 // ListMetrics returns unique metric names for the given namespace.

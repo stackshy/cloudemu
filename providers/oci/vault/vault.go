@@ -13,6 +13,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/scope"
 	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
@@ -31,12 +32,13 @@ const day = 24 * time.Hour
 // KeyLifecycleStateEnum a key or key version is ENABLED, never ACTIVE, while
 // VaultLifecycleStateEnum and SecretLifecycleStateEnum both use ACTIVE.
 // terraform-provider-oci's oci_kms_key waits on ENABLED, so the distinction is
-// load-bearing. The rest of KeyLifecycleStateEnum — ENABLING, DISABLING,
-// DISABLED — arrives with the enableKey/disableKey operations, which this
-// handler does not serve.
+// load-bearing. ENABLING and DISABLING are reported only under AsyncSettle.
 const (
 	StateActive          = "ACTIVE"
+	StateEnabling        = "ENABLING"
 	StateEnabled         = "ENABLED"
+	StateDisabling       = "DISABLING"
+	StateDisabled        = "DISABLED"
 	StatePendingDeletion = "PENDING_DELETION"
 )
 
@@ -85,6 +87,8 @@ type VaultSpec struct {
 type Update struct {
 	DisplayName  *string
 	FreeformTags map[string]string
+	// IfMatch, when set, must equal the stored etag.
+	IfMatch string
 }
 
 // VaultInfo describes a vault.
@@ -102,6 +106,7 @@ type VaultInfo struct {
 	LifecycleState string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
 	FreeformTags   map[string]string
 }
 
@@ -113,6 +118,7 @@ type vaultData struct {
 	LifecycleState string
 	TimeCreated    string
 	TimeOfDeletion string
+	Etag           string
 	Scope          scope.Scope
 	FreeformTags   map[string]string
 }
@@ -131,6 +137,9 @@ type Mock struct {
 	keyVersions *memstore.Store[*keyVersionData]
 	secrets     *memstore.Store[*secretData]
 
+	// keySettle holds the ENABLING and DISABLING windows, keyed by key OCID.
+	keySettle *settle.Set
+
 	// The vault and key the portable driver puts its secrets in, created on
 	// the first portable CreateSecret. OCI has no secret outside a vault.
 	defaultVaultID string
@@ -146,6 +155,7 @@ func New(opts *config.Options) *Mock {
 		keys:        memstore.New[*keyData](),
 		keyVersions: memstore.New[*keyVersionData](),
 		secrets:     memstore.New[*secretData](),
+		keySettle:   settle.NewSet(),
 		opts:        opts,
 	}
 }
@@ -198,6 +208,7 @@ func (m *Mock) newVaultLocked(spec *VaultSpec, vaultType string) *vaultData {
 		WrappingKeyID:  m.newOCID(typeKey),
 		LifecycleState: StateActive,
 		TimeCreated:    m.now(),
+		Etag:           newEtag(),
 		Scope:          scope.Scope{Compartment: m.compartmentOr(spec.CompartmentID)},
 		FreeformTags:   copyTags(spec.FreeformTags),
 	}
@@ -246,7 +257,7 @@ func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultLocked(id)
+	v, err := m.vaultMatchLocked(id, upd.IfMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -259,6 +270,8 @@ func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 		v.FreeformTags = copyTags(upd.FreeformTags)
 	}
 
+	v.Etag = newEtag()
+
 	info := m.toVaultInfo(v)
 
 	return &info, nil
@@ -269,11 +282,11 @@ func (m *Mock) UpdateVault(id string, upd Update) (*VaultInfo, error) {
 // real OCI does. Every key in the vault not already pending deletion follows
 // it; a key already due after the vault is refused. Nothing reaps the vault:
 // it stays PENDING_DELETION until the deletion is canceled.
-func (m *Mock) ScheduleVaultDeletion(id, at string) (*VaultInfo, error) {
+func (m *Mock) ScheduleVaultDeletion(id, at, ifMatch string) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultLocked(id)
+	v, err := m.vaultMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -301,13 +314,12 @@ func (m *Mock) ScheduleVaultDeletion(id, at string) (*VaultInfo, error) {
 			continue
 		}
 
-		k.LifecycleState = StatePendingDeletion
-		k.TimeOfDeletion = when
-		k.PendingWithVault = true
+		m.markKeyPendingLocked(k, when, true)
 	}
 
 	v.LifecycleState = StatePendingDeletion
 	v.TimeOfDeletion = when
+	v.Etag = newEtag()
 
 	info := m.toVaultInfo(v)
 
@@ -315,12 +327,12 @@ func (m *Mock) ScheduleVaultDeletion(id, at string) (*VaultInfo, error) {
 }
 
 // CancelVaultDeletion returns a vault scheduled for deletion to ACTIVE, and
-// restores the keys its scheduling moved.
-func (m *Mock) CancelVaultDeletion(id string) (*VaultInfo, error) {
+// restores the keys its scheduling moved to the states they were in.
+func (m *Mock) CancelVaultDeletion(id, ifMatch string) (*VaultInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	v, err := m.vaultLocked(id)
+	v, err := m.vaultMatchLocked(id, ifMatch)
 	if err != nil {
 		return nil, err
 	}
@@ -331,14 +343,13 @@ func (m *Mock) CancelVaultDeletion(id string) (*VaultInfo, error) {
 
 	for _, k := range m.vaultKeysLocked(id) {
 		if k.PendingWithVault {
-			k.LifecycleState = StateEnabled
-			k.TimeOfDeletion = ""
-			k.PendingWithVault = false
+			restoreKey(k)
 		}
 	}
 
 	v.LifecycleState = StateActive
 	v.TimeOfDeletion = ""
+	v.Etag = newEtag()
 
 	info := m.toVaultInfo(v)
 
@@ -347,22 +358,17 @@ func (m *Mock) CancelVaultDeletion(id string) (*VaultInfo, error) {
 
 // ChangeVaultCompartment moves a vault to another compartment. The keys and
 // secrets it holds keep the compartment they were created in, as in real OCI.
-func (m *Mock) ChangeVaultCompartment(id, compartmentID string) error {
+// It returns the vault's new etag.
+func (m *Mock) ChangeVaultCompartment(id, compartmentID, ifMatch string) (string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	if compartmentID == "" {
-		return cerrors.New(cerrors.InvalidArgument, "compartmentId is required")
-	}
-
 	v, err := m.vaultLocked(id)
 	if err != nil {
-		return err
+		return "", err
 	}
 
-	v.Scope = scope.Scope{Compartment: compartmentID}
-
-	return nil
+	return moveCompartment(&v.Scope, &v.Etag, compartmentID, ifMatch)
 }
 
 // vaultLocked reads a vault, reporting OCI's not-found for an unknown OCID.
@@ -503,6 +509,7 @@ func (*Mock) toVaultInfo(v *vaultData) VaultInfo {
 		LifecycleState: v.LifecycleState,
 		TimeCreated:    v.TimeCreated,
 		TimeOfDeletion: v.TimeOfDeletion,
+		Etag:           v.Etag,
 		FreeformTags:   copyTags(v.FreeformTags),
 	}
 }

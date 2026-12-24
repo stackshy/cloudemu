@@ -2,9 +2,14 @@ package memorystore
 
 import (
 	"encoding/json"
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/gcp/opmeta"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
@@ -12,6 +17,7 @@ const (
 	defaultRedisPort    = 6379
 	defaultRedisVersion = "REDIS_6_X"
 	defaultTier         = "BASIC"
+	tierStandardHA      = "STANDARD_HA"
 	defaultConnectMode  = "DIRECT_PEERING"
 	defaultNetwork      = "default"
 	defaultZoneSuffix   = "-a"
@@ -36,34 +42,42 @@ const (
 // (projects/{p}/locations/{l}/instances/{i}); `memorySizeGb` is required by the
 // API surface so a stub default is emitted.
 type instanceJSON struct {
-	Name              string            `json:"name,omitempty"`
-	DisplayName       string            `json:"displayName,omitempty"`
-	Tier              string            `json:"tier,omitempty"`
-	MemorySizeGb      int64             `json:"memorySizeGb,omitempty"`
-	RedisVersion      string            `json:"redisVersion,omitempty"`
-	State             string            `json:"state,omitempty"`
-	Host              string            `json:"host,omitempty"`
-	Port              int64             `json:"port,omitempty"`
-	CreateTime        string            `json:"createTime,omitempty"`
-	Labels            map[string]string `json:"labels,omitempty"`
-	LocationID        string            `json:"locationId,omitempty"`
-	CurrentLocationID string            `json:"currentLocationId,omitempty"`
-	ReservedIPRng     string            `json:"reservedIpRange,omitempty"`
-	AuthorizedNetwork string            `json:"authorizedNetwork,omitempty"`
-	ConnectMode       string            `json:"connectMode,omitempty"`
-	ReadEndpoint      string            `json:"readEndpoint,omitempty"`
-	ReadEndpointPort  int64             `json:"readEndpointPort,omitempty"`
-	PersistenceIAMID  string            `json:"persistenceIamIdentity,omitempty"`
-	RedisConfigs      map[string]string `json:"redisConfigs,omitempty"`
-	AuthEnabled       bool              `json:"authEnabled,omitempty"`
-	TransitEncryption string            `json:"transitEncryptionMode,omitempty"`
-	ReplicaCount      int64             `json:"replicaCount,omitempty"`
-	ReadReplicasMode  string            `json:"readReplicasMode,omitempty"`
+	Name               string            `json:"name,omitempty"`
+	DisplayName        string            `json:"displayName,omitempty"`
+	Tier               string            `json:"tier,omitempty"`
+	MemorySizeGb       int64             `json:"memorySizeGb,omitempty"`
+	RedisVersion       string            `json:"redisVersion,omitempty"`
+	State              string            `json:"state,omitempty"`
+	Host               string            `json:"host,omitempty"`
+	Port               int64             `json:"port,omitempty"`
+	CreateTime         string            `json:"createTime,omitempty"`
+	Labels             map[string]string `json:"labels,omitempty"`
+	LocationID         string            `json:"locationId,omitempty"`
+	AlternativeZone    string            `json:"alternativeLocationId,omitempty"`
+	CurrentLocationID  string            `json:"currentLocationId,omitempty"`
+	ReservedIPRng      string            `json:"reservedIpRange,omitempty"`
+	AuthorizedNetwork  string            `json:"authorizedNetwork,omitempty"`
+	ConnectMode        string            `json:"connectMode,omitempty"`
+	ReadEndpoint       string            `json:"readEndpoint,omitempty"`
+	ReadEndpointPort   int64             `json:"readEndpointPort,omitempty"`
+	PersistenceIAMID   string            `json:"persistenceIamIdentity,omitempty"`
+	RedisConfigs       map[string]string `json:"redisConfigs,omitempty"`
+	AuthEnabled        bool              `json:"authEnabled,omitempty"`
+	TransitEncryption  string            `json:"transitEncryptionMode,omitempty"`
+	ReplicaCount       int64             `json:"replicaCount,omitempty"`
+	ReadReplicasMode   string            `json:"readReplicasMode,omitempty"`
+	Nodes              []nodeJSON        `json:"nodes,omitempty"`
+	SecondaryIPRange   string            `json:"secondaryIpRange,omitempty"`
+	MaintenanceVersion string            `json:"maintenanceVersion,omitempty"`
+
+	PersistenceConfig *persistenceJSON `json:"persistenceConfig,omitempty"`
+
+	MaintenancePolicy *maintenancePolicyJSON `json:"maintenancePolicy,omitempty"`
 }
 
 // listInstancesResponse mirrors redis/v1 ListInstancesResponse.
 type listInstancesResponse struct {
-	Instances     []instanceJSON `json:"instances"`
+	Instances     []instanceJSON `json:"instances,omitempty"`
 	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
@@ -71,6 +85,7 @@ type listInstancesResponse struct {
 // inline, so `done` is always true; `response` carries the resulting resource.
 type operationJSON struct {
 	Name     string          `json:"name"`
+	Metadata json.RawMessage `json:"metadata,omitempty"`
 	Done     bool            `json:"done"`
 	Response json.RawMessage `json:"response,omitempty"`
 }
@@ -164,29 +179,37 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 	// passed). Legacy instances without the tag fall back to the request location.
 	location = resolveLocation(location, info.Tags)
 	zone := zoneForLocation(location, info.Tags[locationIDTag])
+	standby := alternativeZone(location, zone, tier, info.Tags)
+	spec := storedSpec(info)
 
 	inst := instanceJSON{
-		Name:              instanceResourceName(project, location, instanceID),
-		DisplayName:       info.Tags[displayNameTag],
-		Tier:              tier,
-		MemorySizeGb:      memorySizeFromTags(info.Tags),
-		RedisVersion:      redisVersionFromTags(info.Tags),
-		State:             stateOrReady(info.Status),
-		Host:              host,
-		Port:              port,
-		CreateTime:        info.CreatedAt,
-		Labels:            stripReservedTags(info.Tags),
-		LocationID:        zone,
-		CurrentLocationID: zone,
-		ReservedIPRng:     info.Tags[reservedIPTag],
-		AuthorizedNetwork: authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
-		ConnectMode:       connectModeOrDefault(info.Tags[connectModeTag]),
-		PersistenceIAMID:  persistenceIAMIdentity(project),
-		RedisConfigs:      redisConfigsFromTags(info.Tags),
-		AuthEnabled:       boolFromTag(info.Tags[authEnabledTag]),
-		TransitEncryption: info.Tags[transitEncryptionTag],
-		ReplicaCount:      intFromTag(info.Tags[replicaCountTag]),
-		ReadReplicasMode:  info.Tags[readReplicasModeTag],
+		Name:               instanceResourceName(project, location, instanceID),
+		DisplayName:        info.Tags[displayNameTag],
+		Tier:               tier,
+		MemorySizeGb:       int64(spec.MemorySizeGB),
+		RedisVersion:       redisVersion(info),
+		State:              stateOrReady(info.Status),
+		Host:               host,
+		Port:               port,
+		CreateTime:         info.CreatedAt,
+		Labels:             stripReservedTags(info.Tags),
+		LocationID:         zone,
+		AlternativeZone:    standby,
+		CurrentLocationID:  currentZone(zone, standby, info),
+		ReservedIPRng:      info.Tags[reservedIPTag],
+		AuthorizedNetwork:  authorizedNetworkOrDefault(project, info.Tags[authorizedNetworkTag]),
+		ConnectMode:        connectModeOrDefault(info.Tags[connectModeTag]),
+		PersistenceIAMID:   persistenceIAMIdentity(project),
+		RedisConfigs:       spec.RedisConfigs,
+		AuthEnabled:        info.AuthTokenEnabled,
+		TransitEncryption:  info.Tags[transitEncryptionTag],
+		ReplicaCount:       int64(spec.ReplicaCount),
+		ReadReplicasMode:   spec.ReadReplicasMode,
+		Nodes:              instanceNodes(zone, standby, spec.ReplicaCount),
+		SecondaryIPRange:   spec.SecondaryIPRange,
+		PersistenceConfig:  toPersistenceJSON(spec.Persistence),
+		MaintenanceVersion: info.Tags[maintenanceVersionTag],
+		MaintenancePolicy:  toPolicyJSON(info.MaintenancePolicy),
 	}
 
 	// The read endpoint is provided only when read replicas are enabled (matching
@@ -199,58 +222,13 @@ func toInstanceJSON(project, location, instanceID string, info *cachedriver.Cach
 	return inst
 }
 
-// memorySizeFromTags reads the round-tripped memorySizeGb, defaulting to the
-// stub the API surface requires when unset.
-func memorySizeFromTags(tags map[string]string) int64 {
-	if v, err := strconv.ParseInt(tags[memorySizeTag], 10, 64); err == nil && v > 0 {
-		return v
-	}
-
-	return defaultMemorySizeGb
-}
-
-// redisVersionFromTags reads the round-tripped redisVersion, defaulting to the
-// stub version when unset.
-func redisVersionFromTags(tags map[string]string) string {
-	if v := tags[redisVersionTag]; v != "" {
-		return v
+// redisVersion reports the instance's Redis version.
+func redisVersion(info *cachedriver.CacheInfo) string {
+	if info.EngineVersion != "" {
+		return info.EngineVersion
 	}
 
 	return defaultRedisVersion
-}
-
-// redisConfigsFromTags decodes the JSON-encoded redisConfigs map round-tripped
-// through the reserved tag; a missing or malformed value yields no configs.
-func redisConfigsFromTags(tags map[string]string) map[string]string {
-	raw := tags[redisConfigsTag]
-	if raw == "" {
-		return nil
-	}
-
-	var cfg map[string]string
-	if err := json.Unmarshal([]byte(raw), &cfg); err != nil {
-		return nil
-	}
-
-	return cfg
-}
-
-// boolFromTag parses a boolean reserved tag, treating any unparseable value as
-// false.
-func boolFromTag(v string) bool {
-	b, _ := strconv.ParseBool(v)
-	return b
-}
-
-// intFromTag parses an integer reserved tag, treating any unparseable value as
-// zero.
-func intFromTag(v string) int64 {
-	n, err := strconv.ParseInt(v, 10, 64)
-	if err != nil {
-		return 0
-	}
-
-	return n
 }
 
 // zoneForLocation resolves the instance's zone. Real Memorystore reports a zone
@@ -263,6 +241,16 @@ func zoneForLocation(region, override string) string {
 	}
 
 	return region + defaultZoneSuffix
+}
+
+// currentZone is the zone serving the primary: the standby zone after a
+// failover.
+func currentZone(zone, standby string, info *cachedriver.CacheInfo) string {
+	if info.FailedOver && standby != "" {
+		return standby
+	}
+
+	return zone
 }
 
 // authorizedNetworkOrDefault normalizes the instance's authorized VPC network to
@@ -316,25 +304,19 @@ func readReplicaHost(host string) string {
 // Reserved tag keys carry GCP-specific fields the cache driver can't model, so
 // they round-trip through the cache's tags.
 const (
-	memorySizeTag        = "cloudemu:gcpMemorySizeGb"
-	redisVersionTag      = "cloudemu:gcpRedisVersion"
-	displayNameTag       = "cloudemu:gcpDisplayName"
-	reservedIPTag        = "cloudemu:gcpReservedIpRange"
-	authorizedNetworkTag = "cloudemu:gcpAuthorizedNetwork"
-	connectModeTag       = "cloudemu:gcpConnectMode"
-	locationIDTag        = "cloudemu:gcpLocationId"
-	redisConfigsTag      = "cloudemu:gcpRedisConfigs"
-	authEnabledTag       = "cloudemu:gcpAuthEnabled"
-	transitEncryptionTag = "cloudemu:gcpTransitEncryptionMode"
-	replicaCountTag      = "cloudemu:gcpReplicaCount"
-	readReplicasModeTag  = "cloudemu:gcpReadReplicasMode"
+	displayNameTag        = "cloudemu:gcpDisplayName"
+	reservedIPTag         = "cloudemu:gcpReservedIpRange"
+	authorizedNetworkTag  = "cloudemu:gcpAuthorizedNetwork"
+	connectModeTag        = "cloudemu:gcpConnectMode"
+	locationIDTag         = "cloudemu:gcpLocationId"
+	alternativeZoneTag    = "cloudemu:gcpAlternativeLocationId"
+	transitEncryptionTag  = "cloudemu:gcpTransitEncryptionMode"
+	maintenanceVersionTag = "cloudemu:gcpMaintenanceVersion"
 	// locationTag records the region (the path's location segment) the instance was
 	// created in, so Get/List scope by location and reconstruct the resource name
 	// from the instance's true location rather than the request path. Real
 	// Memorystore instance names are unique per (project, location).
 	locationTag = "cloudemu:gcpLocation"
-	// tagTrue is the stored value for a set boolean reserved tag.
-	tagTrue = "true"
 )
 
 // fieldMask is the set of instance fields a PATCH updateMask selects. A nil mask
@@ -342,7 +324,9 @@ const (
 type fieldMask map[string]bool
 
 // parseFieldMask parses an updateMask query value into a set of field paths. An
-// empty value yields a nil mask, meaning "apply all provided fields".
+// empty value yields a nil mask, meaning "apply all provided fields". gcloud
+// sends proto field names (memory_size_gb) and the client libraries send JSON
+// names (memorySizeGb); both select the same field.
 func parseFieldMask(raw string) fieldMask {
 	if strings.TrimSpace(raw) == "" {
 		return nil
@@ -352,11 +336,35 @@ func parseFieldMask(raw string) fieldMask {
 
 	for _, f := range strings.Split(raw, ",") {
 		if f = strings.TrimSpace(f); f != "" {
-			m[f] = true
+			path := jsonFieldName(f)
+			m[topLevelField(path)] = true
+
+			// persistenceConfig subfields merge into the stored config.
+			if strings.HasPrefix(path, persistenceField+".") {
+				m[path] = true
+			}
 		}
 	}
 
 	return m
+}
+
+// jsonFieldName turns a proto field path into its JSON name. The API reference
+// also spells redisConfigs as redisConfig.
+func jsonFieldName(path string) string {
+	words := strings.Split(path, "_")
+	for i := 1; i < len(words); i++ {
+		if words[i] != "" {
+			words[i] = strings.ToUpper(words[i][:1]) + words[i][1:]
+		}
+	}
+
+	name := strings.Join(words, "")
+	if name == "redisConfig" {
+		return fieldRedisConfigs
+	}
+
+	return name
 }
 
 // has reports whether field is selected. A nil mask selects every field.
@@ -415,15 +423,12 @@ type stringTagField struct {
 // untouched, and whole-replaces the map fields it names so a removed entry
 // disappears. A nil mask (Create, or a PATCH without updateMask) applies every
 // provided field and MERGES the map fields forward, so unspecified labels /
-// redisConfigs survive.
-func instanceTags(body *instanceJSON, existing map[string]string, mask fieldMask) map[string]string {
+// redisConfigs survive. A patch never touches the fields fixed at create.
+func instanceTags(body *instanceJSON, existing map[string]string, mask fieldMask, patch bool) map[string]string {
 	out := carryForwardTags(existing, mask)
 
 	applyLabels(out, body, mask)
-	applyStringTags(out, body, mask)
-	applyScalarTags(out, body, mask)
-	applyRedisConfigs(out, body, mask)
-
+	applyStringTags(out, body, mask, patch)
 	return out
 }
 
@@ -465,8 +470,12 @@ func applyLabels(out map[string]string, body *instanceJSON, mask fieldMask) {
 }
 
 // applyStringTags folds the simple string fields in, honoring the mask.
-func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask) {
+func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask, patch bool) {
 	for _, f := range stringTagFields(body) {
+		if patch && !updatableField(f.field) {
+			continue
+		}
+
 		if mask.has(f.field) && f.value != "" {
 			out[f.tag] = f.value
 		}
@@ -475,114 +484,26 @@ func applyStringTags(out map[string]string, body *instanceJSON, mask fieldMask) 
 
 func stringTagFields(body *instanceJSON) []stringTagField {
 	return []stringTagField{
-		{"redisVersion", redisVersionTag, body.RedisVersion},
-		{"displayName", displayNameTag, body.DisplayName},
+		{fieldDisplayName, displayNameTag, body.DisplayName},
 		{"reservedIpRange", reservedIPTag, body.ReservedIPRng},
 		{"authorizedNetwork", authorizedNetworkTag, body.AuthorizedNetwork},
 		{"connectMode", connectModeTag, body.ConnectMode},
 		{"locationId", locationIDTag, body.LocationID},
+		{"alternativeLocationId", alternativeZoneTag, body.AlternativeZone},
 		{"transitEncryptionMode", transitEncryptionTag, body.TransitEncryption},
-		{"readReplicasMode", readReplicasModeTag, body.ReadReplicasMode},
+		{fieldMaintenanceVersion, maintenanceVersionTag, body.MaintenanceVersion},
 	}
 }
 
-// applyScalarTags folds the numeric and boolean fields in, honoring the mask.
-func applyScalarTags(out map[string]string, body *instanceJSON, mask fieldMask) {
-	if mask.has("memorySizeGb") && body.MemorySizeGb > 0 {
-		out[memorySizeTag] = strconv.FormatInt(body.MemorySizeGb, 10)
+// patchedAuth resolves the AUTH change a PATCH asks for. An explicit mask sets
+// or clears it; with no mask an omitted false cannot be told from an intended
+// one, so only true applies.
+func patchedAuth(body *instanceJSON, mask fieldMask) *bool {
+	if mask.explicit("authEnabled") || (mask == nil && body.AuthEnabled) {
+		return &body.AuthEnabled
 	}
 
-	applyReplicaCount(out, body, mask)
-	applyAuthEnabled(out, body, mask)
-}
-
-// applyReplicaCount folds replicaCount in. An explicit mask applies the value
-// including 0 (a valid "no replicas" setting, so it can be cleared); a nil mask
-// can't distinguish an omitted 0 from an intentional one, so it applies only a
-// positive value and otherwise preserves the existing count.
-func applyReplicaCount(out map[string]string, body *instanceJSON, mask fieldMask) {
-	if mask.explicit("replicaCount") {
-		out[replicaCountTag] = strconv.FormatInt(body.ReplicaCount, 10)
-
-		return
-	}
-
-	if mask == nil && body.ReplicaCount > 0 {
-		out[replicaCountTag] = strconv.FormatInt(body.ReplicaCount, 10)
-	}
-}
-
-// applyAuthEnabled folds authEnabled in. An explicit mask sets or clears it; a
-// nil mask can't distinguish an omitted false from an intentional one, so it sets
-// only a true value and otherwise preserves the existing flag.
-func applyAuthEnabled(out map[string]string, body *instanceJSON, mask fieldMask) {
-	if mask.explicit("authEnabled") {
-		setBoolTag(out, authEnabledTag, body.AuthEnabled)
-
-		return
-	}
-
-	if mask == nil && body.AuthEnabled {
-		out[authEnabledTag] = tagTrue
-	}
-}
-
-// setBoolTag records a true boolean and clears the tag when false.
-func setBoolTag(out map[string]string, key string, val bool) {
-	if val {
-		out[key] = tagTrue
-
-		return
-	}
-
-	delete(out, key)
-}
-
-// applyRedisConfigs folds the JSON-encoded redisConfigs map in per its mask mode:
-// preserve leaves the stored value untouched, replace whole-replaces it (an empty
-// map clears it), and merge overlays the request onto the existing configs so
-// unspecified entries survive a no-updateMask PATCH.
-func applyRedisConfigs(out map[string]string, body *instanceJSON, mask fieldMask) {
-	switch mask.mapMode("redisConfigs") {
-	case mapModePreserve:
-		return
-	case mapModeReplace:
-		setRedisConfigs(out, body.RedisConfigs)
-	case mapModeMerge:
-		mergeRedisConfigs(out, body.RedisConfigs)
-	}
-}
-
-// setRedisConfigs whole-replaces the redisConfigs tag; an empty map clears it.
-func setRedisConfigs(out, cfg map[string]string) {
-	delete(out, redisConfigsTag)
-
-	if len(cfg) == 0 {
-		return
-	}
-
-	if raw, err := json.Marshal(cfg); err == nil {
-		out[redisConfigsTag] = string(raw)
-	}
-}
-
-// mergeRedisConfigs overlays the request configs onto the existing ones, leaving
-// the stored value untouched when the request supplies none.
-func mergeRedisConfigs(out, cfg map[string]string) {
-	if len(cfg) == 0 {
-		return
-	}
-
-	merged := redisConfigsFromTags(out)
-	if merged == nil {
-		merged = make(map[string]string, len(cfg))
-	}
-
-	for k, v := range cfg {
-		merged[k] = v
-	}
-
-	setRedisConfigs(out, merged)
+	return nil
 }
 
 // stripReservedTags returns user labels without cloudemu-internal keys.
@@ -636,17 +557,74 @@ func instanceResponseAny(inst instanceJSON) (json.RawMessage, error) {
 	}{Type: "type.googleapis.com/google.cloud.redis.v1.Instance", instanceJSON: inst})
 }
 
-// doneOperation builds a completed google.longrunning.Operation for the given
-// operation id and records it with the shared LRO poller so a client polling the
-// returned name resolves the same done operation (with its response) in the full
-// server. When resp is non-nil it is embedded as the operation response.
-func (h *Handler) doneOperation(project, location, operationID string, resp json.RawMessage) operationJSON {
-	name := operationResourceName(project, location, operationID)
-	h.ops.Register(name, resp)
+// operationMetadata is google.cloud.redis.v1.OperationMetadata as an Any.
+func (h *Handler) operationMetadata(target, verb string) json.RawMessage {
+	now := h.clock.Now().UTC().Format(time.RFC3339Nano)
 
-	return operationJSON{
-		Name:     name,
-		Done:     true,
-		Response: resp,
+	raw, err := json.Marshal(map[string]string{
+		"@type":      "type.googleapis.com/google.cloud.redis.v1.OperationMetadata",
+		"createTime": now,
+		"endTime":    now,
+		"target":     target,
+		"verb":       verb,
+		"apiVersion": "v1",
+	})
+	if err != nil {
+		return nil
 	}
+
+	return raw
+}
+
+// writeOperation answers a mutation with a completed google.longrunning.Operation
+// and records it with the shared LRO poller, so a client polling the returned
+// name resolves the same done operation in the full server.
+func (h *Handler) writeOperation(w http.ResponseWriter, rt *route, instanceID, verb string, resp json.RawMessage) {
+	name := operationResourceName(rt.project, rt.location, opmeta.NewID(h.clock.Now()))
+	meta := h.operationMetadata(instanceResourceName(rt.project, rt.location, instanceID), verb)
+
+	h.ops.RegisterWithMetadata(name, resp, meta)
+
+	gcprest.WriteJSON(w, http.StatusOK, operationJSON{Name: name, Metadata: meta, Done: true, Response: resp})
+}
+
+// writeInstanceOperation is writeOperation with the instance as the response.
+func (h *Handler) writeInstanceOperation(
+	w http.ResponseWriter, rt *route, instanceID, verb string, info *cachedriver.CacheInfo,
+) {
+	raw, err := instanceResponseAny(toInstanceJSON(rt.project, rt.location, instanceID, info))
+	if err != nil {
+		gcprest.WriteError(w, http.StatusInternalServerError, "internalError", err.Error())
+		return
+	}
+
+	h.writeOperation(w, rt, instanceID, verb, raw)
+}
+
+// lookup fetches the addressed instance, answering a miss in this project and
+// location with the full resource name.
+func (h *Handler) lookup(w http.ResponseWriter, r *http.Request, rt *route) (*cachedriver.CacheInfo, bool) {
+	info, err := h.cache.GetCache(r.Context(), rt.name)
+	if cerrors.IsNotFound(err) || (err == nil && !instanceInScope(info, rt.project, rt.location)) {
+		writeInstanceNotFound(w, *rt)
+		return nil, false
+	}
+
+	if err != nil {
+		writeError(w, err)
+		return nil, false
+	}
+
+	return info, true
+}
+
+// writeError maps a driver error to the Google shape. FAILED_PRECONDITION is a
+// 400 on this API.
+func writeError(w http.ResponseWriter, err error) {
+	if cerrors.IsFailedPrecondition(err) {
+		gcprest.WriteError(w, http.StatusBadRequest, "failedPrecondition", cerrors.Message(err))
+		return
+	}
+
+	gcprest.WriteCErr(w, err)
 }

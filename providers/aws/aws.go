@@ -455,7 +455,9 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.AppRunner.SetNetworkResolver(p.VPC)
 	p.Kendra.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetMonitoring(p.CloudWatch)
+	p.APIGatewayV2.SetMonitoring(p.CloudWatch)
 	p.APIGateway.SetLogSink(p.CloudWatchLogs)
+	p.APIGatewayV2.SetLogSink(p.CloudWatchLogs)
 	p.Athena.SetMonitoring(p.CloudWatch)
 	p.Athena.SetCatalog(p.Glue)
 	p.EMR.SetMonitoring(p.CloudWatch)
@@ -476,6 +478,8 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	// RegisterTargets checks instance and lambda targets exist, as ELBv2 does.
 	p.ELB.SetInstanceResolver(p.EC2)
 	p.ELB.SetFunctionResolver(p.Lambda)
+	// Trust stores read CA bundles and revocation lists from S3.
+	p.ELB.SetObjectStore(p.S3)
 	// EFS mount targets derive their VpcId and AZ from the subnet, so all mount
 	// targets of a file system share a VpcId and each reflects its subnet's zone.
 	p.EFS.SetSubnetResolver(p.VPC)

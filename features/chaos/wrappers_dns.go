@@ -15,8 +15,41 @@ type chaosDNS struct {
 }
 
 // WrapDNS returns a DNS driver that consults engine on zone and record calls.
+// The GCP Cloud DNS extras of inner stay available on the result.
 func WrapDNS(inner dnsdriver.DNS, engine *Engine) dnsdriver.DNS {
-	return &chaosDNS{DNS: inner, engine: engine}
+	wrapped := &chaosDNS{DNS: inner, engine: engine}
+	if x, ok := inner.(dnsdriver.GCPExtras); ok {
+		return &chaosGCPDNS{chaosDNS: wrapped, GCPExtras: x}
+	}
+
+	return wrapped
+}
+
+// chaosGCPDNS is chaosDNS over a driver with the GCP extras, which delegate
+// through except for record changes.
+type chaosGCPDNS struct {
+	*chaosDNS
+	dnsdriver.GCPExtras
+}
+
+// ApplyChange injects the record faults once, before the change applies, so an
+// injected fault never leaves half a change behind.
+func (c *chaosGCPDNS) ApplyChange(
+	ctx context.Context, zoneID string, deletions []dnsdriver.RecordInfo, additions []dnsdriver.RecordConfig,
+) error {
+	if len(deletions) > 0 {
+		if err := applyChaos(ctx, c.engine, "dns", "DeleteRecord"); err != nil {
+			return err
+		}
+	}
+
+	if len(additions) > 0 {
+		if err := applyChaos(ctx, c.engine, "dns", "CreateRecord"); err != nil {
+			return err
+		}
+	}
+
+	return c.GCPExtras.ApplyChange(ctx, zoneID, deletions, additions)
 }
 
 func (c *chaosDNS) CreateZone(ctx context.Context, cfg dnsdriver.ZoneConfig) (*dnsdriver.ZoneInfo, error) {

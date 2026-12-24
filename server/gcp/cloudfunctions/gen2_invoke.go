@@ -10,7 +10,7 @@ import (
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
-// gen2 functions live in the wire handler's h.gen2 map as a rich v2 resource
+// gen2 functions live in the handler's document store as a rich v2 resource
 // (buildConfig/serviceConfig/eventTrigger), but they are ALSO registered in the
 // shared serverless driver keyed by their short name, exactly like gen1, so
 // the invoke data plane resolves them: the v2 :call action and event delivery
@@ -115,7 +115,7 @@ func (h *Handler) registerGen2Driver(ctx context.Context, name string, fn *gen2F
 // always has a driver entry, and the only way UpdateFunction sees NotFound is a
 // delete that raced this patch (patchV2 releases h.mu before this call). In that
 // case the correct real-GCP response is a 404. Resurrecting the driver entry
-// here would leave a zombie with no h.gen2 map entry, permanently poisoning the
+// here would leave a zombie with no gen2 document, permanently poisoning the
 // name (future create ALREADY_EXISTS; :call/GET 404). So the NotFound is
 // propagated unchanged for patchV2 to surface.
 func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Function) error {
@@ -135,31 +135,10 @@ func (h *Handler) syncGen2Driver(ctx context.Context, name string, fn *gen2Funct
 // but is managed only through the v2 API.
 func (h *Handler) isGen2(fullName string) bool {
 	h.mu.RLock()
-	_, ok := h.gen2[fullName]
+	ok := h.loadGen2(fullName) != nil
 	h.mu.RUnlock()
 
 	return ok
-}
-
-// excludeGen2 drops gen2 functions from a v1 ListFunctions result: they share the
-// driver store so the invoke path resolves them, but real GCP never lists a gen2
-// function through the v1 API.
-func (h *Handler) excludeGen2(p functionPath, infos []sdrv.FunctionInfo) []sdrv.FunctionInfo {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	out := make([]sdrv.FunctionInfo, 0, len(infos))
-
-	for i := range infos {
-		scope := p
-		scope.name = infos[i].Name
-
-		if _, ok := h.gen2[scope.fullName()]; !ok {
-			out = append(out, infos[i])
-		}
-	}
-
-	return out
 }
 
 // serveV2Call answers the gen2 invoke path, POST .../functions/{name}:call. gen2

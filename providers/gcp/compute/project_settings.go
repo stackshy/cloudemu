@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"hash/fnv"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -63,6 +64,14 @@ func (p *ProjectSettings) clone() *ProjectSettings {
 	return &cp
 }
 
+// SameFingerprint compares two fingerprints. The field is bytes on the wire and
+// gcloud re-encodes it with the URL-safe base64 alphabet, which the API accepts.
+func SameFingerprint(a, b string) bool {
+	std := strings.NewReplacer("-", "+", "_", "/", "=", "")
+
+	return std.Replace(a) == std.Replace(b)
+}
+
 // GetProjectSettingsGCP returns the Compute settings of project. A project that
 // was never written reports empty metadata and the PREMIUM tier. GCP-specific;
 // reached via a type assertion from the GCE handler.
@@ -86,7 +95,7 @@ func (m *Mock) SetCommonInstanceMetadataGCP(project, fingerprint string, items [
 
 	m.projectSettings.SetIfAbsent(project, &ProjectSettings{})
 	m.projectSettings.Update(project, func(cur *ProjectSettings) *ProjectSettings {
-		if fingerprint != "" && fingerprint != cur.Fingerprint() {
+		if fingerprint != "" && !SameFingerprint(fingerprint, cur.Fingerprint()) {
 			opErr = cerrors.New(cerrors.FailedPrecondition, "common instance metadata fingerprint does not match")
 			return cur
 		}

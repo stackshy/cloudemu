@@ -55,7 +55,7 @@ func goldenSeed(t *testing.T, srv *server.Server) {
 		{http.MethodPost, goldenLoc + "/instances?instanceId=d1", `{"type":"BASIC"}`},
 		{http.MethodPost, goldenLoc + "/instances?instanceId=s1", `{}`},
 		{http.MethodPost, goldenLoc + "/endpoints?endpointId=ids1", `{"network":"default","severity":"INFORMATIONAL"}`},
-		{http.MethodPost, "/v1/projects/demo/instances", `{"instanceId":"sp1","instance":{"config":"regional-us-central1","displayName":"sp1","nodeCount":1}}`},
+		{http.MethodPost, "/v1/projects/demo/instances", `{"instanceId":"sp1","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1","displayName":"sp1-name","nodeCount":1}}`},
 		{http.MethodPost, goldenLoc + "/repositories?repositoryId=df1", `{"gitRemoteSettings":{"url":"https://example.com/r.git","defaultBranch":"main"}}`},
 	}
 
@@ -248,7 +248,7 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/instances/i1/databases", "", "", "*cloudsql.Handler"},
 		{e, g, "/v1/projects/demo/instances/i1/operations", "", "", "*spanner.Handler"},
 		{e, g, "/v1/projects/demo/instances/i1/databases/db1/sessions", "", "", "*spanner.Handler"},
-		{e, g, "/v1/projects/demo/instanceConfigs", "", "", "*firestore.Handler"},
+		{e, g, "/v1/projects/demo/instanceConfigs", "", "", "*spanner.Handler"},
 
 		// Other /v1/projects/ handlers.
 		{e, g, "/v1/projects/demo/topics", "", "", "*pubsub.Handler"},
@@ -298,7 +298,9 @@ func goldenRows() []goldenRow {
 		{e, g, "/v1/projects/demo/secrets", "", "", "*secretmanager.Handler"},
 		{e, g, "/v1/projects/demo/serviceAccounts/sa:getIamPolicy", "", "", "*iam.Handler"},
 		{e, g, "/v3/projects/demo/metricDescriptors", "", "", "*monitoring.Handler"},
-		{e, g, "/v1/projects/demo/locations", "", "", "*firestore.Handler"},
+		{e, g, "/v1/projects/demo/locations", "", "", "*cloudfunctions.Handler"},
+		{e, g, "/v1/projects/demo/locations", "secretmanager.googleapis.com", "", "*secretmanager.Handler"},
+		{e, g, "/secretmanager.googleapis.com/v1/projects/demo/locations", "", "", "*secretmanager.Handler"},
 		{e, g, "/v1/projects/demo/policy", "", "", "*binaryauthorization.Handler"},
 		{e, g, "/v1/projects/demo/logs", "", "", "*firestore.Handler"},
 		{e, g, "/v1/entries:list", "", "", "<nil>"},
@@ -313,7 +315,7 @@ func goldenRows() []goldenRow {
 		{e, g, "/storage/v1/b?project=demo", "", "", "*gcs.Handler"},
 		{e, g, "/storage/v1/b/bkt/o", "", "", "*gcs.Handler"},
 		{e, p, "/upload/storage/v1/b/bkt/o?uploadType=media&name=x", "", "x", "*gcs.Handler"},
-		{e, g, "/download/storage/v1/b/bkt/o/x", "", "", "<nil>"},
+		{e, g, "/download/storage/v1/b/bkt/o/x", "", "", "*gcs.Handler"},
 		{e, g, "/bkt/obj", "", "", "*gcs.Handler"},
 		{e, g, "/compute/v1/projects/demo/zones/us-central1-a/instances", "", "", "*compute.Handler"},
 		{e, g, "/compute/v1/projects/demo/global/networks", "", "", "*vpc.Handler"},
@@ -391,6 +393,24 @@ func TestRoutingGolden(t *testing.T) {
 		got := fmt.Sprintf("%T", servers[row.scenario].Match(req))
 		if got != row.want {
 			t.Errorf("%s: got %s, want %s", name, got, row.want)
+		}
+	}
+}
+
+// TestRoutingLocationsByGcloudCommand covers the locations list that Cloud
+// Functions and Cloud Run share: gcloud names its command in the user agent.
+func TestRoutingLocationsByGcloudCommand(t *testing.T) {
+	srv := goldenServers(t)["empty"]
+
+	for agent, want := range map[string]string{
+		"google-cloud-sdk command/gcloud.run.regions.list":       "*cloudrun.Handler",
+		"google-cloud-sdk command/gcloud.functions.regions.list": "*cloudfunctions.Handler",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/v1/projects/demo/locations", nil)
+		req.Header.Set("User-Agent", agent)
+
+		if got := fmt.Sprintf("%T", srv.Match(req)); got != want {
+			t.Errorf("%s: got %s, want %s", agent, got, want)
 		}
 	}
 }

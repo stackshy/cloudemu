@@ -40,6 +40,9 @@ type MetricDatum struct {
 	StatisticValues *StatisticSet
 	Values          []float64
 	Counts          []float64
+	// GCP carries the Cloud Monitoring series identity of a point written
+	// through timeSeries.create. Nil for every other writer.
+	GCP *GCPPointMeta `json:",omitempty"`
 }
 
 // GetMetricInput configures a metric retrieval operation.

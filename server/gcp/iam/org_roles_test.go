@@ -1,7 +1,6 @@
 package iam_test
 
 import (
-	"net/http"
 	"testing"
 
 	iamv1 "google.golang.org/api/iam/v1"
@@ -66,8 +65,8 @@ func TestOrgCustomRoleLifecycle(t *testing.T) {
 		t.Fatalf("delete org role: %v", err)
 	}
 
-	if _, err := svc.Organizations.Roles.Get(name).Do(); !roleIsStatus(err, http.StatusNotFound) {
-		t.Fatalf("get after delete: err = %v, want 404", err)
+	if gone, err := svc.Organizations.Roles.Get(name).Do(); err != nil || !gone.Deleted {
+		t.Fatalf("get after delete: %+v, %v; want deleted=true", gone, err)
 	}
 
 	if _, err := svc.Projects.Roles.Get("projects/p-a/roles/orgRole").Do(); err != nil {

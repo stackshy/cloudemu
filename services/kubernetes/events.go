@@ -28,6 +28,8 @@ const (
 	// maxStoredEvents bounds the Event store. Aggregation keeps the live count
 	// low in practice; the cap is a backstop against a pathological reconcile.
 	maxStoredEvents = 2000
+	// trimmedEvents is what a full store is cut back to.
+	trimmedEvents = maxStoredEvents * 9 / 10
 )
 
 // recordEventLocked emits (or aggregates) a Normal core/v1 Event about involved.
@@ -125,7 +127,8 @@ func (s *ClusterState) capEventsLocked(store *registryStore) {
 
 	sort.Slice(all, func(i, j int) bool { return all[i].stamp < all[j].stamp })
 
-	for _, a := range all[:len(store.items)-maxStoredEvents] {
+	// Evict a batch so a burst of Events does not sort the store on every one.
+	for _, a := range all[:len(store.items)-trimmedEvents] {
 		ev := store.items[a.key]
 		delete(store.items, a.key)
 		delete(s.eventIndex, eventDedupKeyFromEvent(ev))

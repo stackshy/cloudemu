@@ -44,6 +44,12 @@ const (
 	actionsModeRunAll      = "run-all"
 )
 
+// Stop condition sources.
+const (
+	stopSourceAlarm = "aws:cloudwatch:alarm"
+	stopSourceNone  = "none"
+)
+
 // Experiment and action state values.
 const (
 	statusRunning = "running"

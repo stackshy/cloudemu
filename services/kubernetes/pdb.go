@@ -6,6 +6,7 @@ import (
 
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 )
 
 // apiGroupPolicy is the API group PodDisruptionBudget lives under:
@@ -123,13 +124,14 @@ func (s *ClusterState) createPDB(w http.ResponseWriter, r *http.Request, route *
 	}
 
 	s.pdbs[pdbKey(in.Namespace, in.Name)] = &in
+	s.observePDB(EventAdded, &in)
 
 	writeJSON(w, http.StatusCreated, &in)
 }
 
 func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Route) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	pdb, ok := s.pdbs[pdbKey(route.Namespace, route.Name)]
 	if !ok {
@@ -138,6 +140,7 @@ func (s *ClusterState) getPDB(w http.ResponseWriter, r *http.Request, route *Rou
 		return
 	}
 
+	s.refreshPDBStatusLocked(pdb)
 	s.writeObject(w, r, pdb)
 }
 
@@ -169,6 +172,11 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = metav1.TypeMeta{Kind: "PodDisruptionBudget", APIVersion: "policy/v1"}
 	in.Status = existing.Status
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = existing.DeletionTimestamp, existing.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, apiGroupPolicy, "PodDisruptionBudget", existing, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -176,7 +184,13 @@ func (s *ClusterState) replacePDB(w http.ResponseWriter, r *http.Request, route 
 		return
 	}
 
-	s.pdbs[key] = &in
+	if finalizersDrained(&in.ObjectMeta) {
+		delete(s.pdbs, key)
+		s.observePDB(EventDeleted, &in)
+	} else {
+		s.pdbs[key] = &in
+		s.observePDB(EventModified, &in)
+	}
 
 	writeJSON(w, http.StatusOK, &in)
 }
@@ -186,32 +200,59 @@ func (s *ClusterState) deletePDB(w http.ResponseWriter, r *http.Request, route *
 	defer s.mu.Unlock()
 
 	key := pdbKey(route.Namespace, route.Name)
-	if _, ok := s.pdbs[key]; !ok {
+
+	pdb, ok := s.pdbs[key]
+	if !ok {
 		writeNotFound(w, "k8s api: poddisruptionbudget not found: "+route.Name)
 
 		return
 	}
 
+	if !checkPreconditions(w, r, "PodDisruptionBudget", pdb) {
+		return
+	}
+
 	if isDryRun(r) {
-		writeJSON(w, http.StatusOK, &metav1.Status{Status: metav1.StatusSuccess})
+		writePDBDeleted(w)
 
 		return
 	}
 
-	delete(s.pdbs, key)
+	s.applyPropagationLocked(r, apiGroupPolicy, "PodDisruptionBudget", pdb)
 
-	writeJSON(w, http.StatusOK, &metav1.Status{Status: metav1.StatusSuccess})
+	if !s.markForDeletion(&pdb.ObjectMeta) {
+		delete(s.pdbs, key)
+		s.observePDB(EventDeleted, pdb)
+	} else {
+		pdb.ResourceVersion = s.nextClusterRVLocked()
+	}
+
+	writePDBDeleted(w)
+}
+
+// observePDB tells the garbage collector of a change: PDBs have no watch.
+func (s *ClusterState) observePDB(event string, pdb *policyv1.PodDisruptionBudget) {
+	s.gc.observe(event, objRef{
+		kind: schema.GroupKind{Group: apiGroupPolicy, Kind: kindPDB}, namespace: pdb.Namespace, name: pdb.Name,
+	}, pdb)
+}
+
+func writePDBDeleted(w http.ResponseWriter) {
+	writeJSON(w, http.StatusOK, &metav1.Status{
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}, Status: metav1.StatusSuccess,
+	})
 }
 
 // listPDBs lists one namespace, or every namespace when namespace is "".
 func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespace string) {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
 	items := make([]policyv1.PodDisruptionBudget, 0, len(s.pdbs))
 
 	for _, pdb := range s.pdbs {
 		if namespace == "" || pdb.Namespace == namespace {
+			s.refreshPDBStatusLocked(pdb)
 			items = append(items, *pdb)
 		}
 	}
@@ -224,7 +265,7 @@ func (s *ClusterState) listPDBs(w http.ResponseWriter, r *http.Request, namespac
 		return items[i].Name < items[j].Name
 	})
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
