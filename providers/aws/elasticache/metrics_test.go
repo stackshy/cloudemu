@@ -95,7 +95,7 @@ func TestEventsRecordedAndFiltered(t *testing.T) {
 
 	createTestCache(t, m, "c1")
 	fc.Advance(2 * time.Hour)
-	_, err := m.RebootCache(ctx, "c1", nil)
+	_, err := m.RebootCache(ctx, "c1")
 	require.NoError(t, err)
 
 	// Default window is the last hour.

@@ -533,12 +533,16 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
-	before := cd.info.NumCacheNodes
+	change, err := planNodeChange(nodeIDsOf(&cd.info), cfg.NumCacheNodes, cfg.CacheNodeIDsToRemove)
+	if err != nil {
+		return nil, err
+	}
 
 	applyCacheModify(&cd.info, &cfg)
 
-	if cd.info.Engine == engineMemcached {
-		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), before, cd.info.NumCacheNodes)
+	if len(change.added)+len(change.removed) > 0 {
+		cd.info.CacheNodeIDs = change.next
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), &change)
 	}
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
@@ -594,9 +598,10 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 // cluster stays available in the emulator; a reboot metric is emitted to mirror
 // the lifecycle event, after mu is released since monitoring is another service.
 //
-// nodeIDs are the CacheNodeIdsToReboot; empty reboots every node. An id the
+// nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
+// the original two-argument call working. Duplicates are ignored and an id the
 // cluster does not have is an InvalidParameterValue.
-func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs []string) (*driver.CacheInfo, error) {
+func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 
 	cd, err := m.mutableCache(name)
@@ -606,7 +611,7 @@ func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs []string) (*d
 		return nil, err
 	}
 
-	nodes, err := rebootNodes(cd.info.NumCacheNodes, nodeIDs)
+	nodes, err := rebootNodes(nodeIDsOf(&cd.info), nodeIDs)
 	if err != nil {
 		m.mu.Unlock()
 

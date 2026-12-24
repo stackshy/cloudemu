@@ -489,12 +489,7 @@ func (m *Mock) resizeGroup(rg *cachedriver.ReplicationGroup, numCacheNodes int) 
 	syncShape(rg)
 
 	after := rg.NodeGroups[0].Members
-	if len(after) == len(before) {
-		return
-	}
-
 	m.recordMemberChanges(membersNotIn(after, before), membersNotIn(before, after))
-	m.recordEvent(sourceReplicationGroup, rg.ID, fmt.Sprintf(msgNodesFinished, len(before), len(after)))
 }
 
 // ModifyReplicationGroupDescription replaces a replication group's

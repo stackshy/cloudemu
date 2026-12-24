@@ -41,7 +41,7 @@ func TestEventsClusterCreateModifyReboot(t *testing.T) {
 	require.NoError(t, err)
 	_, err = m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "mc", NumCacheNodes: 1})
 	require.NoError(t, err)
-	_, err = m.RebootCache(ctx, "mc", nil)
+	_, err = m.RebootCache(ctx, "mc")
 	require.NoError(t, err)
 
 	got := eventMessages(t, m, sourceCacheCluster, "mc")[3:]
@@ -72,15 +72,65 @@ func TestEventsRebootNamedNodes(t *testing.T) {
 	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "mc", Engine: "memcached", NumCacheNodes: 3})
 	require.NoError(t, err)
 
-	_, err = m.RebootCache(ctx, "mc", []string{"0002"})
+	_, err = m.RebootCache(ctx, "mc", "0002")
 	require.NoError(t, err)
 
 	got := eventMessages(t, m, sourceCacheCluster, "mc")
 	assert.Equal(t, []string{"Cache node 0002 shutdown", "Cache node 0002 restarted"}, got[len(got)-2:])
 
-	_, err = m.RebootCache(ctx, "mc", []string{"0004"})
+	_, err = m.RebootCache(ctx, "mc", "0004")
 	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
 	assert.Len(t, eventMessages(t, m, sourceCacheCluster, "mc"), len(got))
+
+	// A repeated id reboots the node once.
+	_, err = m.RebootCache(ctx, "mc", "0001", "0001")
+	require.NoError(t, err)
+
+	got = eventMessages(t, m, sourceCacheCluster, "mc")
+	assert.Equal(t, []string{"Cache node 0001 shutdown", "Cache node 0001 restarted"}, got[len(got)-2:])
+	assert.NotEqual(t, "Cache node 0001 shutdown", got[len(got)-3])
+}
+
+func TestEventsMemcachedRemoveNamedNodes(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newTestMock()
+
+	_, err := m.CreateCache(ctx, driver.CacheConfig{Name: "mc", Engine: "memcached", NumCacheNodes: 3})
+	require.NoError(t, err)
+
+	bad := []driver.ModifyCacheConfig{
+		{Name: "mc", NumCacheNodes: 1, CacheNodeIDsToRemove: []string{"0001"}},
+		{Name: "mc", NumCacheNodes: 2, CacheNodeIDsToRemove: []string{"0009"}},
+		{Name: "mc", NumCacheNodes: 1, CacheNodeIDsToRemove: []string{"0001", "0001"}},
+		{Name: "mc", NumCacheNodes: 4, CacheNodeIDsToRemove: []string{"0001"}},
+		{Name: "mc", CacheNodeIDsToRemove: []string{"0001"}},
+	}
+	for _, cfg := range bad {
+		_, err = m.ModifyCache(ctx, cfg)
+		assert.Equal(t, FaultInvalidParameterValue, faultCode(err), "%+v", cfg)
+	}
+
+	info, err := m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "mc", NumCacheNodes: 1, CacheNodeIDsToRemove: []string{"0001", "0003"}})
+	require.NoError(t, err)
+	assert.Equal(t, 1, info.NumCacheNodes)
+	assert.Equal(t, []string{"0002"}, info.CacheNodeIDs)
+
+	info, err = m.ModifyCache(ctx, driver.ModifyCacheConfig{Name: "mc", NumCacheNodes: 2})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"0002", "0003"}, info.CacheNodeIDs)
+
+	_, err = m.RebootCache(ctx, "mc", "0001")
+	assert.Equal(t, FaultInvalidParameterValue, faultCode(err))
+
+	got := eventMessages(t, m, sourceCacheCluster, "mc")[4:]
+	assert.Equal(t, []string{
+		"Removed cache node 0001 in availability zone us-east-1a",
+		"Removed cache node 0003 in availability zone us-east-1a",
+		"Finished modifying number of nodes from 3 to 1",
+		"Increasing number of requested nodes",
+		"Added cache node 0003 in availability zone us-east-1a",
+		"Finished modifying number of nodes from 1 to 2",
+	}, got)
 }
 
 func TestEventsReplicationGroupLifecycle(t *testing.T) {
@@ -116,9 +166,11 @@ func TestEventsReplicationGroupLifecycle(t *testing.T) {
 	_, err = m.ModifyReplicationGroup(ctx, "rg", 2)
 	require.NoError(t, err)
 
-	rgMsgs := eventMessages(t, m, sourceReplicationGroup, "rg")
-	assert.Contains(t, rgMsgs, "Finished modifying number of nodes from 2 to 3")
-	assert.Contains(t, rgMsgs, "Finished modifying number of nodes from 4 to 2")
+	// The node-count summary is a cache-cluster event only.
+	for _, msg := range eventMessages(t, m, sourceReplicationGroup, "rg") {
+		assert.NotContains(t, msg, "Finished modifying number of nodes")
+	}
+
 	assert.Contains(t, eventMessages(t, m, sourceCacheCluster, "rg-004"), "Removed cache node 0001 in availability zone us-east-1d")
 
 	_, err = m.CreateSnapshot(ctx, driver.SnapshotConfig{SnapshotName: "s1", ReplicationGroupID: "rg"})
@@ -128,7 +180,7 @@ func TestEventsReplicationGroupLifecycle(t *testing.T) {
 
 	require.NoError(t, m.DeleteReplicationGroup(ctx, "rg", driver.DeleteReplicationGroupOptions{}))
 
-	rgMsgs = eventMessages(t, m, sourceReplicationGroup, "rg")
+	rgMsgs := eventMessages(t, m, sourceReplicationGroup, "rg")
 	assert.Equal(t, "Replication group rg deleted", rgMsgs[len(rgMsgs)-1])
 }
 
