@@ -56,7 +56,7 @@ type Mock struct {
 
 	dashMu            sync.RWMutex
 	dashboardEnabled  bool
-	vdmEnabled        bool
+	vdm               driver.VdmAttributes
 	autoWarmupEnabled bool
 
 	opts *config.Options
@@ -114,7 +114,9 @@ func New(opts *config.Options) *Mock {
 			SuppressedReasons:       []string{driver.SuppressionReasonBounce, driver.SuppressionReasonComplaint},
 			EnforcementStatus:       "HEALTHY",
 		},
-		opts: opts,
+		vdm:               driver.VdmAttributes{Status: driver.FeatureDisabled},
+		autoWarmupEnabled: true,
+		opts:              opts,
 	}
 }
 
