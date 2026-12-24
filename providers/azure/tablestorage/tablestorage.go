@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -425,46 +424,10 @@ func page(ordered []*storedEntity, opts *driver.QueryOptions, pred predicate) dr
 			return res
 		}
 
-		res.Entities = append(res.Entities, project(se.render(), opts.Select))
+		res.Entities = append(res.Entities, driver.ProjectEntity(se.render(), opts.Select))
 	}
 
 	return res
-}
-
-// project restricts an entity to the property names listed in a raw
-// comma-separated $select value, always keeping the system properties
-// (PartitionKey, RowKey, Timestamp, odata.etag) the real Table service
-// returns regardless of $select. An empty select returns e unchanged.
-func project(e driver.Entity, selectRaw string) driver.Entity {
-	if strings.TrimSpace(selectRaw) == "" {
-		return e
-	}
-
-	keep := map[string]bool{
-		"PartitionKey": true,
-		"RowKey":       true,
-		timestampProp:  true,
-		etagProp:       true,
-	}
-
-	for _, name := range strings.Split(selectRaw, ",") {
-		if name = strings.TrimSpace(name); name != "" {
-			keep[name] = true
-			// Keep the "<name>@odata.type" companion so a selected typed
-			// property (e.g. Edm.Int64) retains its OData type annotation.
-			keep[name+odataTypeSuffix] = true
-		}
-	}
-
-	out := make(driver.Entity, len(keep))
-
-	for k, v := range e {
-		if keep[k] {
-			out[k] = v
-		}
-	}
-
-	return out
 }
 
 // afterContinuation reports whether (pk, rk) sorts at or after the continuation

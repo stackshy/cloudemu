@@ -149,6 +149,7 @@ func isJSONContentType(ct string) bool {
 // ServeHTTP routes on the parsed path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
+	azurearm.SetStorageRequestIDs(w, r)
 	w.Header().Set("Dataserviceversion", "3.0")
 
 	account, resolved := h.resolve(r)
@@ -372,7 +373,7 @@ func (h *Handler) getEntity(w http.ResponseWriter, r *http.Request, table, pk, r
 		return
 	}
 
-	out := entityToJSON(ent)
+	out := entityToJSON(driver.ProjectEntity(ent, r.URL.Query().Get("$select")))
 	out["odata.metadata"] = fmt.Sprintf("%s://%s/$metadata#%s/@Element", scheme(r), r.Host, tableName(table))
 
 	if etag := asString(ent[etagProp]); etag != "" {
