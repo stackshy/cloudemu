@@ -144,6 +144,7 @@ AzureLeases is an OPTIONAL Azure-specific capability, discovered by type
 | `ChangeContainerLease` |  |
 | `CheckContainerLease` | CheckContainerLease validates a container operation's x-ms-lease-id |
 | `ContainerLease` |  |
+| `DeleteLeasedContainer` | DeleteLeasedContainer is Delete Container: it checks headerLeaseID |
 | `ReleaseContainerLease` |  |
 | `RenewContainerLease` |  |
 
@@ -237,6 +238,6 @@ StorageAccountKeys is an OPTIONAL Azure-specific capability, discovered by
 - Azure: the storage account name `cloudemu` is reserved for the default account that serves the bare emulator host. A storage account of that name cannot be created through ARM, and `cloudemu.blob.core.windows.net` always addresses the default account.
 - Azure: on the bare emulator host, a path-style request `/{name}/...` is read as account `{name}` only when an ARM storage account of that name exists and the default account has no container called `{name}`. A default-account container of the same name shadows the account, so its existing URLs keep working.
 - Azure: a snapshot written before storage accounts became their own resource, holding an ARM account named `cloudemu`, restores without that account record: the reserved default account takes the name. Its containers stay in the default account.
-- Azure: metadata names keep the case they arrive with after Go's HTTP header canonicalisation, so `x-ms-meta-color` and `x-ms-meta-Color` are both stored as `Color`, and `x-ms-meta-myColor` as `Mycolor`. Azure treats metadata names case-insensitively, so lookups still match.
+- Azure: metadata names are stored and returned lower-case. Go's HTTP server canonicalises request header names, so the case a client sent is lost; `x-ms-meta-createdBy` comes back as `createdby`. Real Azure keeps the case it was sent, which matters only for mixed-case names, and Azure matches metadata names case-insensitively.
 - Azure: SAS tokens are checked for permissions and expiry, but their signature is not verified, in line with the emulator accepting any credential. `ListAccountSas` and `ListServiceSas` sign with the account key so the tokens are well formed.
 - Azure: encryption scopes are stored and reported, but blobs are not encrypted with them, and Key Vault key rotation is not modeled.

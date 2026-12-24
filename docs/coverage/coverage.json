@@ -21337,6 +21337,10 @@
             "name": "ContainerLease"
           },
           {
+            "name": "DeleteLeasedContainer",
+            "doc": "DeleteLeasedContainer is Delete Container: it checks headerLeaseID"
+          },
+          {
             "name": "ReleaseContainerLease"
           },
           {
