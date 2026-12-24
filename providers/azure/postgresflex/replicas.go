@@ -48,6 +48,18 @@ func (m *Mock) joinReplicationLocked(inst *rdsdriver.Instance, cfg *rdsdriver.In
 	inst.InstanceClass = cmp.Or(cfg.InstanceClass, source.InstanceClass)
 	inst.SKUTier = cmp.Or(cfg.SKUTier, source.SKUTier)
 	inst.AllocatedStorage = cmp.Or(cfg.AllocatedStorage, source.AllocatedStorage)
+
+	// With a real engine the replica serves the data of its source, so it takes
+	// the source's address and gets no database of its own.
+	if m.opts.DatabaseEngine != nil && hasEngineAddress(&source) {
+		inst.Endpoint, inst.Port = source.Endpoint, source.Port
+	}
+}
+
+// hasEngineAddress reports whether inst already has the address of a real
+// database instead of its Azure host name.
+func hasEngineAddress(inst *rdsdriver.Instance) bool {
+	return inst.Endpoint != flexibleServerEndpoint(inst.ID)
 }
 
 // PromoteReplica turns a read replica into an independent server and drops it

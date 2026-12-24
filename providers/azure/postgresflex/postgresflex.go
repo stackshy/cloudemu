@@ -181,9 +181,11 @@ func (m *Mock) CreateInstance(ctx context.Context, cfg rdsdriver.InstanceConfig)
 		return nil, err
 	}
 
-	if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &cfg); err != nil {
-		m.rollbackReserved(cfg.ID)
-		return nil, err
+	if !hasEngineAddress(&inst) {
+		if err := dbengine.Provision(ctx, m.opts.DatabaseEngine, &inst, &cfg); err != nil {
+			m.rollbackReserved(cfg.ID)
+			return nil, err
+		}
 	}
 
 	out := m.finalizeInstance(cfg.ID, inst)

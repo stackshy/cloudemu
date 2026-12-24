@@ -173,3 +173,38 @@ func TestModifyServerRotatesPassword(t *testing.T) {
 		t.Fatalf("a modify without a password must not touch the engine, got %d extra", len(eng.provisioned)-before)
 	}
 }
+
+// A replica serves the database of its source: it takes the source's address,
+// also after promotion, and the engine gets no database for it.
+func TestReplicaUsesSourceDatabase(t *testing.T) {
+	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+	ctx := context.Background()
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "main", MasterUsername: "adm", MasterUserPassword: "pw"})
+	requireNoError(t, err)
+
+	_, err = m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "copy", ReadReplicaSource: "main"})
+	requireNoError(t, err)
+
+	check := func(when string) {
+		t.Helper()
+
+		got, err := m.DescribeInstances(ctx, []string{"copy"})
+		requireNoError(t, err)
+
+		if got[0].Endpoint != "127.0.0.1" || got[0].Port != 55432 || got[0].MasterUsername != "adm" {
+			t.Errorf("%s: replica = %s@%s:%d", when, got[0].MasterUsername, got[0].Endpoint, got[0].Port)
+		}
+
+		if len(eng.provisioned) != 1 {
+			t.Errorf("%s: provisioned = %+v, want only the source", when, eng.provisioned)
+		}
+	}
+
+	check("created")
+	requireNoError(t, m.StopInstance(ctx, "copy"))
+	requireNoError(t, m.StartInstance(ctx, "copy"))
+	requireNoError(t, m.PromoteReplica(ctx, "copy"))
+	check("promoted")
+}

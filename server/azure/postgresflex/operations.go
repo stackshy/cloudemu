@@ -185,6 +185,7 @@ func modifyInputFromBody(body *armServer) rdsdriver.ModifyInstanceInput {
 
 	if body.Properties != nil {
 		input.EngineVersion = body.Properties.Version
+		input.MasterUserPassword = body.Properties.AdministratorLoginPassword
 
 		if body.Properties.Storage != nil && body.Properties.Storage.StorageSizeGB > 0 {
 			input.AllocatedStorage = body.Properties.Storage.StorageSizeGB
