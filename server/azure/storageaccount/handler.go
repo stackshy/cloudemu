@@ -251,7 +251,7 @@ func (h *Handler) serveNonAccountRoute(w http.ResponseWriter, r *http.Request, r
 func deferredAccountChildren() []string {
 	return []string{
 		"inventoryPolicies", "objectReplicationPolicies", "privateEndpointConnections",
-		"privateLinkResources", "encryptionScopes", "localUsers",
+		"privateLinkResources", "localUsers",
 		"networkSecurityPerimeterConfigurations", "storageTaskAssignments",
 	}
 }
@@ -260,8 +260,7 @@ func deferredAccountChildren() []string {
 // action real Azure has that cloudemu does not model.
 func isDeferredAccountAction(action string) bool {
 	for _, a := range []string{
-		"failover", "listAccountSas", "listServiceSas", "restoreBlobRanges",
-		"revokeUserDelegationKeys", "hnsonmigration", "aborthnsonmigration", "startAccountMigration",
+		"failover", "restoreBlobRanges", "hnsonmigration", "aborthnsonmigration", "startAccountMigration",
 	} {
 		if strings.EqualFold(a, action) {
 			return true
@@ -282,6 +281,7 @@ func (h *Handler) subResourceRoutes() map[string]func(http.ResponseWriter, *http
 		kindFileServices:     h.serveServiceSettings,
 		"managementpolicies": h.serveManagementPolicy,
 		"accountmigrations":  h.serveAccountMigrations,
+		"encryptionscopes":   h.serveEncryptionScopes,
 	}
 }
 
@@ -333,7 +333,8 @@ func accountTail(urlPath string) []string {
 	return nil
 }
 
-// serveAction routes the POST action sub-resources (listKeys, regenerateKey).
+// serveAction routes the POST action sub-resources (listKeys, regenerateKey,
+// ListAccountSas, ListServiceSas, revokeUserDelegationKeys).
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	if _, ok := h.lookup(w, r, rp); !ok {
 		return
@@ -344,6 +345,12 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 		h.listKeys(w, r, rp)
 	case "regeneratekey":
 		h.regenerateKey(w, r, rp)
+	case "listaccountsas":
+		h.listAccountSas(w, r, rp)
+	case "listservicesas":
+		h.listServiceSas(w, r, rp)
+	case "revokeuserdelegationkeys":
+		h.revokeUserDelegationKeys(w, r, rp)
 	default:
 		if isDeferredAccountAction(rp.SubResource) {
 			azurearm.WriteChildNotImplemented(w, rp)
@@ -996,7 +1003,7 @@ func (h *Handler) toARMAccount(ctx context.Context, rp *azurearm.ResourcePath) a
 	}
 
 	props := &armAccountProps{
-		AccessTier:               attrs.AccessTier,
+		AccessTier:               reportedAccessTier(attrs.Kind, attrs.AccessTier),
 		ProvisioningState:        "Succeeded",
 		PrimaryLocation:          location,
 		StatusOfPrimary:          "available",
@@ -1181,6 +1188,17 @@ func (h *Handler) accountCreatedAt(ctx context.Context, name string) string {
 }
 
 // strOr returns v when non-empty, else the real-Azure default def.
+// reportedAccessTier is the accessTier an account reports: premium file and
+// block blob accounts (FileStorage, BlockBlobStorage) have no access tier.
+// https://learn.microsoft.com/en-us/azure/storage/common/storage-account-overview
+func reportedAccessTier(kind, tier string) string {
+	if strings.EqualFold(kind, "FileStorage") || strings.EqualFold(kind, "BlockBlobStorage") {
+		return ""
+	}
+
+	return tier
+}
+
 func strOr(v, def string) string {
 	if v == "" {
 		return def
