@@ -2,6 +2,8 @@ package notificationhubs
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,13 +11,15 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
+
+// adoptedIDBytes is the length of the id of a namespace made on restore.
+const adoptedIDBytes = 8
 
 // nhSnapshot is the full serialized state of the Notification Hubs mock: every
 // topic (hub) keyed by name, plus the Azure-only namespace metadata, SAS rules,
@@ -121,17 +125,16 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return fmt.Errorf("notificationhubs: parse snapshot: %w", err)
 	}
 
-	topics := make(map[string]*topicData, len(snap.Topics))
+	kept := keptNames(snap.Topics)
+	topics := make(map[string]*topicData, len(kept))
 
-	// Sorted, so an older snapshot with two names that differ only in case
-	// always resolves to the same one.
-	for _, name := range slices.Sorted(maps.Keys(snap.Topics)) {
+	for key, name := range kept {
 		td, err := restoreTopic(snap.Topics[name])
 		if err != nil {
 			return err
 		}
 
-		topics[topicKey(name)] = td
+		topics[key] = td
 	}
 
 	m.adoptHubs(topics)
@@ -145,7 +148,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		m.topics.Set(key, td)
 	}
 
-	if err := m.restoreAzureStores(&snap); err != nil {
+	if err := m.restoreAzureStores(&snap, kept); err != nil {
 		return err
 	}
 
@@ -156,6 +159,42 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	}
 
 	return nil
+}
+
+// keptNames maps the key of every topic to restore to its name in the snapshot.
+// Older versions told names apart by case. Of the hubs that now have the same
+// name, one in the resource group of its namespace is kept; otherwise, and for
+// namespaces, it is the name that sorts last.
+func keptNames(topics map[string]*topicSnapshot) map[string]string {
+	names := slices.Sorted(maps.Keys(topics))
+	kept := make(map[string]string, len(names))
+
+	for _, name := range names {
+		if !strings.Contains(name, hubSep) {
+			kept[topicKey(name)] = name
+		}
+	}
+
+	for _, name := range names {
+		key := topicKey(name)
+
+		nsKey, _, isHub := strings.Cut(key, hubSep)
+		if !isHub {
+			continue
+		}
+
+		current, taken := kept[key]
+		if namespace, ok := kept[nsKey]; ok && taken {
+			home := topics[namespace].Info.Scope
+			if inScope(topics[current].Info.Scope, home) && !inScope(topics[name].Info.Scope, home) {
+				continue
+			}
+		}
+
+		kept[key] = name
+	}
+
+	return kept
 }
 
 // adoptHubs puts every hub under a namespace of its own scope. Older versions
@@ -183,13 +222,15 @@ func (m *Mock) adoptHubs(topics map[string]*topicData) {
 	}
 }
 
-// namespaceOf builds the namespace a stored hub lacks, in the hub's scope.
+// namespaceOf builds the namespace a stored hub lacks, in the hub's scope. Its
+// id follows from the name, so restoring a snapshot again gives the same state.
 func (m *Mock) namespaceOf(hub *driver.TopicInfo) *topicData {
 	name, _, _ := strings.Cut(hub.Name, hubSep)
+	sum := sha256.Sum256([]byte(topicKey(name)))
 
 	return &topicData{
 		info: driver.TopicInfo{
-			ID:         idgen.GenerateID("topic-"),
+			ID:         "topic-" + hex.EncodeToString(sum[:adoptedIDBytes]),
 			Name:       name,
 			Scope:      hub.Scope,
 			ResourceID: m.resourceID(&driver.TopicConfig{Name: name, Scope: hub.Scope}),
@@ -200,18 +241,26 @@ func (m *Mock) namespaceOf(hub *driver.TopicInfo) *topicData {
 	}
 }
 
-func (m *Mock) restoreAzureStores(snap *nhSnapshot) error {
+// restoreAzureStores loads what belongs to the topics. An older snapshot can
+// also hold entries of deleted hubs and of names that are not kept; those must
+// not reach the hub that has the name now, so only exact names are loaded.
+func (m *Mock) restoreAzureStores(snap *nhSnapshot, kept map[string]string) error {
+	wanted := func(resource string) bool {
+		return snap.DefaultRules || kept[topicKey(resource)] == resource
+	}
+
 	return errors.Join(
-		loadStore(m.nsMeta, snap.NSMeta),
-		loadStore(m.sasRules, snap.SASRules),
-		loadStore(m.registrations, snap.Registrations),
-		loadStore(m.pnsCreds, snap.PNSCreds),
+		loadStore(m.nsMeta, snap.NSMeta, wanted),
+		loadStore(m.sasRules, snap.SASRules, wanted),
+		loadStore(m.registrations, snap.Registrations, wanted),
+		loadStore(m.pnsCreds, snap.PNSCreds, wanted),
 	)
 }
 
-// loadStore replaces a store's content. Older snapshots kept the resource part
-// of a key in the caller's casing, so it is normalized here.
-func loadStore[V any](s *memstore.Store[V], data json.RawMessage) error {
+// loadStore replaces a store's content with the entries of wanted resources.
+// Older snapshots kept the resource part of a key in the caller's casing, so it
+// is normalized here.
+func loadStore[V any](s *memstore.Store[V], data json.RawMessage, wanted func(resource string) bool) error {
 	var entries map[string]V
 
 	if len(data) > 0 {
@@ -222,15 +271,18 @@ func loadStore[V any](s *memstore.Store[V], data json.RawMessage) error {
 
 	s.Clear()
 
-	for _, k := range slices.Sorted(maps.Keys(entries)) {
+	for k, v := range entries {
 		resource, rest, composite := strings.Cut(k, sasCompositeSep)
+		if !wanted(resource) {
+			continue
+		}
 
 		key := topicKey(resource)
 		if composite {
 			key += sasCompositeSep + rest
 		}
 
-		s.Set(key, entries[k])
+		s.Set(key, v)
 	}
 
 	return nil

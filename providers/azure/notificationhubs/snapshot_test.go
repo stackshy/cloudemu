@@ -3,6 +3,9 @@ package notificationhubs
 import (
 	"bytes"
 	"context"
+	"maps"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
@@ -167,25 +170,65 @@ func TestRestoreHubWithoutNamespace(t *testing.T) {
 	require.Error(t, err)
 }
 
-// TestRestoreHubsWithTheSameName loads two hubs whose names differ only in case,
-// from two resource groups. One hub is left, with its own credentials, in the
-// namespace that is kept.
+// oldTopic is a topic as an older version saved it. The tag names its group.
+func oldTopic(name, rg string) string {
+	return `"` + name + `":{"info":{"Name":"` + name + `","Tags":{"from":"` + rg + `"},` +
+		`"Scope":{"Subscription":"s1","ResourceGroup":"` + rg + `"}}}`
+}
+
+// oldSnapshot saves every topic with its own SKU, rule, registration and
+// credentials, each marked with the exact name it belongs to. extra names have
+// that state but no topic, as a deleted hub had.
+func oldSnapshot(topics map[string]string, extra ...string) []byte {
+	var infos, meta, rules, regs, creds []string
+
+	for _, name := range slices.Sorted(maps.Keys(topics)) {
+		infos = append(infos, oldTopic(name, topics[name]))
+		extra = append(extra, name)
+	}
+
+	for _, name := range extra {
+		meta = append(meta, `"`+name+`":{"SKU":"`+name+`"}`)
+		rules = append(rules, `"`+name+`\u0000rule-`+name+`":{"Rights":["Send"],"PrimaryKey":"`+name+`"}`)
+		regs = append(regs, `"`+name+`\u0000reg-`+name+`":{"RegistrationID":"reg-`+name+`","Platform":"gcm"}`)
+		creds = append(creds, `"`+name+`":"`+name+`"`)
+	}
+
+	return []byte(`{"topics":{` + strings.Join(infos, ",") + `},"nsMeta":{` + strings.Join(meta, ",") +
+		`},"sasRules":{` + strings.Join(rules, ",") + `},"registrations":{` + strings.Join(regs, ",") +
+		`},"pnsCreds":{` + strings.Join(creds, ",") + `}}`)
+}
+
+// customRules lists the rules of a topic that are not default ones.
+func customRules(t *testing.T, m *Mock, topic string) []string {
+	t.Helper()
+
+	rules, err := m.ListSASRules(context.Background(), topic)
+	require.NoError(t, err)
+
+	return slices.DeleteFunc(slices.Sorted(maps.Keys(rules)), func(name string) bool {
+		return !strings.HasPrefix(name, "rule-")
+	})
+}
+
+// TestRestoreHubsWithTheSameName loads hubs whose names differ only in case.
+// One is kept, and nothing of the other one reaches it.
 func TestRestoreHubsWithTheSameName(t *testing.T) {
 	ctx := context.Background()
 
-	hub := func(name, rg string) string {
-		return `"` + name + `":{"info":{"Name":"` + name + `","Scope":{"Subscription":"s1","ResourceGroup":"` + rg + `"}}}`
-	}
-	creds := `},"pnsCreds":{"NS/hub":"from rg1","ns/hub":"from rg2"}}`
-
-	for name, tc := range map[string]struct{ topics, wantRG string }{
-		"no namespace":        {hub("NS/hub", "rg1") + "," + hub("ns/hub", "rg2"), "rg2"},
-		"two namespaces":      {hub("NS", "rg1") + "," + hub("NS/hub", "rg1") + "," + hub("ns", "rg2") + "," + hub("ns/hub", "rg2"), "rg2"},
-		"namespace elsewhere": {hub("NS", "rg1") + "," + hub("NS/hub", "rg1") + "," + hub("ns/hub", "rg2"), "rg1"},
+	for name, tc := range map[string]struct {
+		topics       map[string]string
+		kept, wantRG string
+	}{
+		"no namespace":            {map[string]string{"NS/hub": "rg1", "ns/hub": "rg2"}, "ns/hub", "rg2"},
+		"two namespaces":          {map[string]string{"NS": "rg1", "NS/hub": "rg1", "ns": "rg2", "ns/hub": "rg2"}, "ns/hub", "rg2"},
+		"first at its namespace":  {map[string]string{"NS": "rg1", "NS/hub": "rg1", "ns/hub": "rg2"}, "NS/hub", "rg1"},
+		"second at its namespace": {map[string]string{"NS": "rg2", "NS/hub": "rg1", "ns/hub": "rg2"}, "ns/hub", "rg2"},
+		"both at their namespace": {map[string]string{"NS": "rg1", "NS/hub": "rg1", "ns/hub": "rg1"}, "ns/hub", "rg1"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := newTestMock()
-			require.NoError(t, m.Restore(ctx, []byte(`{"topics":{`+tc.topics+creds)))
+			require.NoError(t, m.Restore(ctx, oldSnapshot(tc.topics)))
 
 			all, err := m.ListTopics(ctx, scope.Scope{})
 			require.NoError(t, err)
@@ -195,13 +238,78 @@ func TestRestoreHubsWithTheSameName(t *testing.T) {
 				assert.Equal(t, tc.wantRG, topic.Scope.ResourceGroup, topic.Name)
 			}
 
-			got, err := m.GetTopic(ctx, "ns/hub")
+			hub, err := m.GetTopic(ctx, "ns/hub")
 			require.NoError(t, err)
-			assert.Equal(t, "ns/hub", got.Name)
+			assert.Equal(t, tc.kept, hub.Name)
+			assert.Equal(t, tc.topics[tc.kept], hub.Tags["from"])
 
-			pns, err := m.GetPnsCredentials(ctx, "ns/hub")
+			creds, err := m.GetPnsCredentials(ctx, "ns/hub")
 			require.NoError(t, err)
-			assert.Equal(t, "from rg2", pns)
+			assert.Equal(t, tc.kept, creds)
+
+			meta, err := m.GetNamespaceMeta(ctx, "ns/hub")
+			require.NoError(t, err)
+			assert.Equal(t, tc.kept, meta.SKU)
+
+			assert.Equal(t, []string{"rule-" + tc.kept}, customRules(t, m, "ns/hub"))
+
+			regs, err := m.ListRegistrations(ctx, "ns/hub")
+			require.NoError(t, err)
+			require.Len(t, regs, 1)
+			assert.Equal(t, "reg-"+tc.kept, regs[0].RegistrationID)
 		})
 	}
+}
+
+// TestRestoreDropsStateOfDeletedHubs loads rules and credentials that an older
+// version left behind when their hub was deleted. A new hub does not get them.
+func TestRestoreDropsStateOfDeletedHubs(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	require.NoError(t, m.Restore(ctx, oldSnapshot(map[string]string{"ns": "rg1"}, "ns/gone", "old", "old/hub")))
+
+	for _, name := range []string{"ns/gone", "old", "old/hub"} {
+		_, err := m.CreateTopic(ctx, driver.TopicConfig{Name: name, Scope: scope.Scope{Subscription: "s1", ResourceGroup: "rg1"}})
+		require.NoError(t, err)
+		assert.Empty(t, customRules(t, m, name), name)
+
+		creds, err := m.GetPnsCredentials(ctx, name)
+		require.NoError(t, err)
+		assert.NotContains(t, creds, name)
+
+		regs, err := m.ListRegistrations(ctx, name)
+		require.NoError(t, err)
+		assert.Empty(t, regs, name)
+
+		meta, err := m.GetNamespaceMeta(ctx, name)
+		require.NoError(t, err)
+		assert.Empty(t, meta.SKU, name)
+	}
+
+	assert.Equal(t, []string{"rule-ns"}, customRules(t, m, "ns"))
+}
+
+// TestRestoreOlderSnapshotTwice confirms that the result depends only on the
+// snapshot, and that saving and loading it again changes nothing.
+func TestRestoreOlderSnapshotTwice(t *testing.T) {
+	ctx := context.Background()
+	old := oldSnapshot(map[string]string{
+		"NS": "rg1", "NS/hub": "rg1", "ns/hub": "rg2", "ns/other": "rg2", "Lost/hub": "rg3", "lost/hub": "rg4",
+	}, "ns/gone")
+
+	restore := func(m *Mock, data []byte) string {
+		require.NoError(t, m.Restore(ctx, data))
+
+		out, err := m.Snapshot(ctx, false)
+		require.NoError(t, err)
+
+		return string(out)
+	}
+
+	m := newTestMock()
+	first := restore(m, old)
+
+	assert.Equal(t, first, restore(m, old), "same instance")
+	assert.Equal(t, first, restore(newTestMock(), old), "new instance")
+	assert.Equal(t, first, restore(newTestMock(), []byte(first)), "saved again")
 }
