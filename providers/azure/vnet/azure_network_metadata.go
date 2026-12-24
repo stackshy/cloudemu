@@ -48,6 +48,10 @@ func (m *Mock) DeleteAzureVNetMetadata(_ context.Context, id string) {
 // ResourceGUID is assigned on first write and preserved across every later
 // PUT, matching PutAzureVNetMetadata.
 func (m *Mock) PutAzureNSGMetadata(_ context.Context, id string, meta driver.AzureNSGMetadata) error {
+	if err := driver.ValidateAzureNSGRules(meta.SecurityRules); err != nil {
+		return err
+	}
+
 	if existing, ok := m.azureNSGMeta.Get(id); ok && existing.ResourceGUID != "" {
 		meta.ResourceGUID = existing.ResourceGUID
 	} else {
@@ -81,9 +85,16 @@ func (m *Mock) DeleteAzureNSGMetadata(_ context.Context, id string) {
 //
 //nolint:gocritic,dupl // hugeParam: fixed interface sig; dupl: parallels UpsertAzureRoute's COW clone-one-subresource shape by design.
 func (m *Mock) UpsertAzureNSGRule(_ context.Context, id string, rule driver.AzureNSGRule) (driver.AzureNSGMetadata, error) {
-	var updated driver.AzureNSGMetadata
+	var (
+		updated driver.AzureNSGMetadata
+		verr    error
+	)
 
 	ok := m.azureNSGMeta.Update(id, func(meta driver.AzureNSGMetadata) driver.AzureNSGMetadata {
+		if verr = driver.ValidateAzureNSGRule(&rule, meta.SecurityRules); verr != nil {
+			return meta
+		}
+
 		rules := append([]driver.AzureNSGRule(nil), meta.SecurityRules...)
 
 		replaced := false
@@ -108,6 +119,10 @@ func (m *Mock) UpsertAzureNSGRule(_ context.Context, id string, rule driver.Azur
 	})
 	if !ok {
 		return driver.AzureNSGMetadata{}, cerrors.Newf(cerrors.NotFound, "network security group %q not found", id)
+	}
+
+	if verr != nil {
+		return driver.AzureNSGMetadata{}, verr
 	}
 
 	return updated, nil

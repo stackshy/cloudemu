@@ -120,7 +120,7 @@ func (m *Mock) GetNetworkInterface(_ context.Context, resourceGroup, name string
 }
 
 // DeleteNetworkInterface removes a NIC. A NIC attached to a VM cannot be
-// deleted, matching ARM's InUseNetworkInterfaceCannotBeDeleted.
+// deleted, matching ARM's 400 NicInUse.
 func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
@@ -133,8 +133,7 @@ func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name str
 	}
 
 	if nic.VirtualMachineID != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"network interface %q cannot be deleted because it is attached to %q", name, nic.VirtualMachineID)
+		return &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
 	}
 
 	m.nics.Delete(key)
@@ -156,8 +155,7 @@ func (m *Mock) AttachNetworkInterface(_ context.Context, resourceGroup, name, vm
 
 	found := m.nics.Update(nicKey(resourceGroup, name), func(nic *nicData) *nicData {
 		if nic.VirtualMachineID != "" && nic.VirtualMachineID != vmID {
-			opErr = cerrors.Newf(cerrors.FailedPrecondition,
-				"network interface %q is already attached to %q", name, nic.VirtualMachineID)
+			opErr = &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
 
 			return nic
 		}

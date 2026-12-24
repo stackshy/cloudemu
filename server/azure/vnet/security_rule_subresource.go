@@ -4,19 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
-)
-
-// Real ARM accepts a security-rule priority only in this range and rejects a
-// duplicate priority within the same direction (both documented in "Azure
-// network security groups overview", learn.microsoft.com/azure/virtual-network/
-// network-security-groups-overview: "A number between 100 and 4096 ... You
-// can't create two security rules with the same priority and direction.").
-const (
-	minSecurityRulePriority = 100
-	maxSecurityRulePriority = 4096
 )
 
 // routeSecurityRule serves the SecurityRulesClient / azurerm_network_security_rule
@@ -116,14 +105,9 @@ func (h *Handler) putSecurityRule(w http.ResponseWriter, r *http.Request, rp azu
 
 	rule := toAzureNSGRules([]securityRule{body})[0]
 
-	if verr := validateSecurityRule(rule, h.customRules(r.Context(), info.ID)); verr != nil {
-		azurearm.WriteCErr(w, verr)
-		return
-	}
-
 	updated, err := meta.UpsertAzureNSGRule(r.Context(), info.ID, rule)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeARMCodeError(w, err)
 		return
 	}
 
@@ -178,60 +162,4 @@ func (h *Handler) customRules(ctx context.Context, nsgDriverID string) []netdriv
 	}
 
 	return md.SecurityRules
-}
-
-// validateSecurityRuleBatch applies validateSecurityRule to every rule in a
-// whole-NSG PUT body against its siblings in the same body: the
-// createNSG/whole-NSG-replace counterpart of putSecurityRule's single-rule
-// check against the already-stored rules.
-func validateSecurityRuleBatch(rules []netdriver.AzureNSGRule) error {
-	for i := range rules {
-		siblings := make([]netdriver.AzureNSGRule, 0, len(rules)-1)
-
-		for j := range rules {
-			if j != i {
-				siblings = append(siblings, rules[j])
-			}
-		}
-
-		if err := validateSecurityRule(rules[i], siblings); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-// validateSecurityRule checks a single rule the way real ARM does before ever
-// storing it: priority in [100, 4096], no duplicate priority with another
-// rule in the same direction, and no name collision with one of the six
-// reserved default-rule names (a custom rule can never shadow a default one).
-//
-//nolint:gocritic // hugeParam: rule is a small value type passed by every caller in this file; a pointer buys nothing here.
-func validateSecurityRule(rule netdriver.AzureNSGRule, siblings []netdriver.AzureNSGRule) error {
-	if rule.Priority < minSecurityRulePriority || rule.Priority > maxSecurityRulePriority {
-		return cerrors.Newf(cerrors.InvalidArgument,
-			"priority %d is out of range: must be between %d and %d", rule.Priority, minSecurityRulePriority, maxSecurityRulePriority)
-	}
-
-	for i := range azureDefaultRules {
-		if rule.Name == azureDefaultRules[i].name {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"security rule name %q conflicts with a reserved default security rule", rule.Name)
-		}
-	}
-
-	for i := range siblings {
-		sib := &siblings[i]
-		if sib.Name == rule.Name {
-			continue
-		}
-
-		if sib.Direction == rule.Direction && sib.Priority == rule.Priority {
-			return cerrors.Newf(cerrors.InvalidArgument,
-				"priority %d is already used by security rule %q in the %s direction", rule.Priority, sib.Name, rule.Direction)
-		}
-	}
-
-	return nil
 }

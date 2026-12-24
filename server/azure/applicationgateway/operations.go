@@ -192,7 +192,7 @@ func splitProperties(
 	rest := make(map[string]any)
 
 	for k, v := range props {
-		if k == provisioningStateKey || k == "sku" {
+		if k == provisioningStateKey || k == operationalStateKey || k == "sku" {
 			continue
 		}
 
@@ -288,6 +288,7 @@ func assembleProps(gwID string, gw *agdriver.AzureAppGateway) map[string]any {
 	}
 
 	props[provisioningStateKey] = provisioningStateSucceeded
+	props[operationalStateKey] = firstNonEmpty(gw.OperationalState, agdriver.AppGatewayRunning)
 
 	return props
 }
