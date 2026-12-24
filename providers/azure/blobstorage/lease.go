@@ -3,6 +3,7 @@ package blobstorage
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -15,6 +16,13 @@ var _ driver.AzureLeases = (*Mock)(nil)
 
 // Lease status and duration values reported by Get Properties and List.
 const (
+	// leaseBreakMaxSec is the longest x-ms-lease-break-period.
+	leaseBreakMaxSec = 60
+	// guidDigits and guidHyphenatedLen are the lengths of a GUID written as
+	// 32 hex digits and in 8-4-4-4-12 form.
+	guidDigits        = 32
+	guidHyphenatedLen = 36
+
 	leaseStatusLocked       = "locked"
 	leaseStatusUnlocked     = "unlocked"
 	leaseStateAvailableWire = "available"
@@ -161,10 +169,93 @@ func validLeaseDuration(d int32) error {
 		return nil
 	}
 
+	return invalidLeaseHeader("x-ms-lease-duration", "must be -1 or 15-60")
+}
+
+// invalidLeaseHeader is the 400 InvalidHeaderValue a malformed lease header
+// gets.
+func invalidLeaseHeader(header, rule string) error {
 	return &driver.BlobOpError{
 		Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
-		Message: "The value for one of the HTTP headers is not in the correct format: x-ms-lease-duration must be -1 or 15-60.",
+		Message: "The value for one of the HTTP headers is not in the correct format: " + header + " " + rule + ".",
 	}
+}
+
+// validProposedLeaseID checks x-ms-proposed-lease-id is a GUID, in any of the
+// string forms .NET Guid.Parse accepts (hyphenated, 32 digits, or wrapped in
+// braces or parentheses).
+func validProposedLeaseID(id string) error {
+	if isGUID(id) {
+		return nil
+	}
+
+	return invalidLeaseHeader("x-ms-proposed-lease-id", "must be a GUID")
+}
+
+func isGUID(s string) bool {
+	s = unwrapGUID(s)
+
+	switch len(s) {
+	case guidDigits:
+		return isHex(s)
+	case guidHyphenatedLen:
+		return s[8] == '-' && s[13] == '-' && s[18] == '-' && s[23] == '-' &&
+			isHex(s[:8]+s[9:13]+s[14:18]+s[19:23]+s[24:])
+	default:
+		return false
+	}
+}
+
+// canonicalGUID writes a GUID in the lower-case 8-4-4-4-12 form Azure
+// returns, whichever accepted form it arrived in; anything else is returned
+// unchanged.
+func canonicalGUID(s string) string {
+	if !isGUID(s) {
+		return s
+	}
+
+	h := strings.ToLower(strings.ReplaceAll(unwrapGUID(s), "-", ""))
+
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:]
+}
+
+// isLease reports whether id names this lease, comparing GUIDs by value so
+// {A...} and a... match.
+func (l *leaseRecord) isLease(id string) bool {
+	return id != "" && canonicalGUID(id) == canonicalGUID(l.leaseID)
+}
+
+// unwrapGUID strips the braces or parentheses a GUID string may be wrapped in.
+func unwrapGUID(s string) string {
+	if s == "" {
+		return s
+	}
+
+	if (s[0] == '{' && s[len(s)-1] == '}') || (s[0] == '(' && s[len(s)-1] == ')') {
+		return s[1 : len(s)-1]
+	}
+
+	return s
+}
+
+func isHex(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') && (c < 'A' || c > 'F') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// validBreakPeriod checks an x-ms-lease-break-period is 0-60 seconds.
+func validBreakPeriod(breakPeriod *int32) error {
+	if breakPeriod != nil && (*breakPeriod < 0 || *breakPeriod > leaseBreakMaxSec) {
+		return invalidLeaseHeader("x-ms-lease-break-period", "must be 0-60")
+	}
+
+	return nil
 }
 
 // acquire follows the acquire-outcome table of the Lease Blob doc
@@ -174,17 +265,23 @@ func (l *leaseRecord) acquire(now time.Time, durationSeconds int32, proposedLeas
 		return "", err
 	}
 
+	if proposedLeaseID != "" {
+		if err := validProposedLeaseID(proposedLeaseID); err != nil {
+			return "", err
+		}
+	}
+
 	switch l.effectiveState(now) {
 	case leaseStateBreaking:
 		return "", leaseManagementError("LeaseIsBreakingAndCannotBeAcquired",
 			"There is already a lease present and the lease is breaking, so it cannot be acquired.")
 	case leaseStateLeased:
-		if proposedLeaseID == "" || proposedLeaseID != l.leaseID {
+		if proposedLeaseID == "" || !l.isLease(proposedLeaseID) {
 			return "", leaseManagementError("LeaseAlreadyPresent", "There is already a lease present.")
 		}
 	}
 
-	leaseID := proposedLeaseID
+	leaseID := canonicalGUID(proposedLeaseID)
 	if leaseID == "" {
 		leaseID = idgen.SyntheticGUID(idgen.GenerateID("lease-"))
 	}
@@ -203,7 +300,7 @@ func (l *leaseRecord) renew(now time.Time, leaseID, lastModified string) error {
 	switch {
 	case state == leaseStateAvailable:
 		return leaseNotPresent()
-	case leaseID == "" || leaseID != l.leaseID:
+	case leaseID == "" || !l.isLease(leaseID):
 		return leaseMismatch()
 	case state == leaseStateBroken || state == leaseStateBreaking:
 		return leaseManagementError("LeaseIsBrokenAndCannotBeRenewed",
@@ -224,26 +321,30 @@ func (l *leaseRecord) change(now time.Time, leaseID, proposedLeaseID string) err
 		return cerrors.New(cerrors.InvalidArgument, "x-ms-proposed-lease-id is required for change")
 	}
 
+	if err := validProposedLeaseID(proposedLeaseID); err != nil {
+		return err
+	}
+
 	state := l.effectiveState(now)
 
 	switch {
 	case state == leaseStateAvailable || state == leaseStateExpired || state == leaseStateBroken:
 		return leaseNotPresent()
-	case leaseID != l.leaseID && proposedLeaseID != l.leaseID:
+	case !l.isLease(leaseID) && !l.isLease(proposedLeaseID):
 		return leaseMismatch()
 	case state == leaseStateBreaking:
 		return leaseManagementError("LeaseIsBreakingAndCannotBeChanged",
 			"The lease ID matched, but the lease is currently in breaking state and cannot be changed.")
 	}
 
-	l.leaseID = proposedLeaseID
+	l.leaseID = canonicalGUID(proposedLeaseID)
 
 	return nil
 }
 
 // release frees the lease so a new Acquire succeeds at once.
 func (l *leaseRecord) release(now time.Time, leaseID string) error {
-	if l.effectiveState(now) == leaseStateAvailable || leaseID == "" || leaseID != l.leaseID {
+	if l.effectiveState(now) == leaseStateAvailable || leaseID == "" || !l.isLease(leaseID) {
 		return leaseMismatch()
 	}
 
@@ -337,7 +438,7 @@ func (l *leaseRecord) check(now time.Time, headerLeaseID, subject string, requir
 				"There is currently a lease on the "+subjectNoun(subject)+" and no lease ID was specified in the request.")
 		}
 
-		if headerLeaseID != l.leaseID {
+		if !l.isLease(headerLeaseID) {
 			return writeLeaseError("LeaseIdMismatchWith"+subject+"Operation",
 				"The lease ID specified did not match the lease ID for the "+subjectNoun(subject)+".")
 		}
@@ -453,6 +554,10 @@ func (m *Mock) ReleaseLease(_ context.Context, container, blob, leaseID string) 
 
 // BreakLease breaks the blob's current lease.
 func (m *Mock) BreakLease(_ context.Context, container, blob string, breakPeriod *int32) (int32, error) {
+	if err := validBreakPeriod(breakPeriod); err != nil {
+		return 0, err
+	}
+
 	obj, err := m.getBlobObject(container, blob)
 	if err != nil {
 		return 0, err
@@ -509,6 +614,18 @@ func (m *Mock) withContainerLease(container string, fn func(c *containerMeta, no
 	return fn(ctr, m.opts.Clock.Now().UTC())
 }
 
+// mutateContainerLease is withContainerLease for the lease actions, which a
+// container being deleted refuses with 409 ContainerBeingDeleted.
+func (m *Mock) mutateContainerLease(container string, fn func(c *containerMeta, now time.Time) error) error {
+	return m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+		if c.deleting {
+			return containerBeingDeleted()
+		}
+
+		return fn(c, now)
+	})
+}
+
 // AcquireContainerLease acquires a lease on a container (Lease Container).
 // https://learn.microsoft.com/en-us/rest/api/storageservices/lease-container
 func (m *Mock) AcquireContainerLease(
@@ -516,7 +633,7 @@ func (m *Mock) AcquireContainerLease(
 ) (*driver.BlobLeaseResult, error) {
 	var res *driver.BlobLeaseResult
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		id, err := c.lease.acquire(now, durationSeconds, proposedLeaseID, c.CreatedAt)
 		res = leaseResult(id, "", c.CreatedAt)
 
@@ -533,7 +650,7 @@ func (m *Mock) AcquireContainerLease(
 func (m *Mock) RenewContainerLease(_ context.Context, container, leaseID string) (*driver.BlobLeaseResult, error) {
 	var res *driver.BlobLeaseResult
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		res = leaseResult(leaseID, "", c.CreatedAt)
 
 		return c.lease.renew(now, leaseID, c.CreatedAt)
@@ -551,7 +668,7 @@ func (m *Mock) ChangeContainerLease(
 ) (*driver.BlobLeaseResult, error) {
 	var res *driver.BlobLeaseResult
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		res = leaseResult(proposedLeaseID, "", c.CreatedAt)
 
 		return c.lease.change(now, leaseID, proposedLeaseID)
@@ -567,7 +684,7 @@ func (m *Mock) ChangeContainerLease(
 func (m *Mock) ReleaseContainerLease(_ context.Context, container, leaseID string) (*driver.BlobLeaseResult, error) {
 	var res *driver.BlobLeaseResult
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		res = leaseResult("", "", c.CreatedAt)
 
 		return c.lease.release(now, leaseID)
@@ -581,9 +698,13 @@ func (m *Mock) ReleaseContainerLease(_ context.Context, container, leaseID strin
 
 // BreakContainerLease breaks a container's lease.
 func (m *Mock) BreakContainerLease(_ context.Context, container string, breakPeriod *int32) (int32, error) {
+	if err := validBreakPeriod(breakPeriod); err != nil {
+		return 0, err
+	}
+
 	var leaseTime int32
 
-	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+	err := m.mutateContainerLease(container, func(c *containerMeta, now time.Time) error {
 		var err error
 		leaseTime, err = c.lease.breakLease(now, breakPeriod)
 
@@ -598,6 +719,67 @@ func (m *Mock) CheckContainerLease(_ context.Context, container, headerLeaseID s
 	return m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
 		return c.lease.check(now, headerLeaseID, leaseSubjectContainer, requireID)
 	})
+}
+
+// DeleteLeasedContainer deletes a container and its blobs once headerLeaseID
+// passes the lease check. The check and the deleting mark are taken under the
+// container lock, so a lease acquired after the check is refused with 409
+// ContainerBeingDeleted instead of being silently deleted.
+func (m *Mock) DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error {
+	err := m.withContainerLease(container, func(c *containerMeta, now time.Time) error {
+		if c.deleting {
+			return containerBeingDeleted()
+		}
+
+		if err := c.lease.check(now, headerLeaseID, leaseSubjectContainer, true); err != nil {
+			return err
+		}
+
+		c.deleting = true
+
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	if err := m.deleteContainerBlobs(ctx, container); err != nil {
+		_ = m.withContainerLease(container, func(c *containerMeta, _ time.Time) error {
+			c.deleting = false
+			return nil
+		})
+
+		return err
+	}
+
+	m.containers.Delete(container)
+	m.endLegacy(container)
+
+	return nil
+}
+
+// deleteContainerBlobs removes every blob through DeleteObject, so soft
+// delete, immutability, byte purge and events apply as for Delete Blob.
+func (m *Mock) deleteContainerBlobs(ctx context.Context, container string) error {
+	ctr, ok := m.containers.Get(container)
+	if !ok {
+		return cerrors.Newf(cerrors.NotFound, "container %q not found", container)
+	}
+
+	for _, key := range ctr.objects.Keys() {
+		if err := m.DeleteObject(ctx, container, key); err != nil && !cerrors.IsNotFound(err) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func containerBeingDeleted() error {
+	return &driver.BlobOpError{
+		Status: http.StatusConflict, Code: "ContainerBeingDeleted",
+		Message: "The specified container is being deleted.",
+	}
 }
 
 // ContainerLease reports a container's lease state.

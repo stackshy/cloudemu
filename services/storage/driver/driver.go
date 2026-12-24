@@ -374,6 +374,10 @@ type AzureLeases interface {
 	// not match. requireID is true for Delete Container, which must name the
 	// lease while the container is leased.
 	CheckContainerLease(ctx context.Context, container, headerLeaseID string, requireID bool) error
+	// DeleteLeasedContainer is Delete Container: it checks headerLeaseID
+	// against the lease and deletes the container with its blobs as one step,
+	// so a lease acquired concurrently cannot be bypassed.
+	DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error
 	ContainerLease(ctx context.Context, container string) (LeaseProperties, error)
 	BlobLease(ctx context.Context, container, blob string) (LeaseProperties, error)
 }

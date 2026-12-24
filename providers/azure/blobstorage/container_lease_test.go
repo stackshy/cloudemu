@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -149,4 +150,121 @@ func TestContainerLeaseSnapshotRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "leased", props.State)
 	require.NoError(t, restored.CheckContainerLease(ctx, "ctr", res.LeaseID, true))
+}
+
+func TestLeaseHeaderValidation(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	require.NoError(t, m.CreateBucket(ctx, "ctr"))
+
+	_, err := m.AcquireContainerLease(ctx, "ctr", -1, "notaguid")
+	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+
+	for _, id := range []string{
+		"11111111-1111-1111-1111-111111111111",
+		"{11111111-1111-1111-1111-111111111111}",
+		"(11111111111111111111111111111111)",
+	} {
+		_, err = m.AcquireContainerLease(ctx, "ctr", -1, id)
+		require.NoError(t, err, "GUID form %q", id)
+
+		_, err = m.ReleaseContainerLease(ctx, "ctr", id)
+		require.NoError(t, err)
+	}
+
+	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "")
+	require.NoError(t, err)
+
+	_, err = m.ChangeContainerLease(ctx, "ctr", res.LeaseID, "1111-zzzz")
+	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+
+	for _, p := range []int32{-1, 61} {
+		period := p
+		_, err = m.BreakContainerLease(ctx, "ctr", &period)
+		requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+	}
+
+	require.NoError(t, m.PutObject(ctx, "ctr", "b", []byte("x"), "text/plain", nil))
+
+	_, err = m.AcquireLease(ctx, "ctr", "b", -1, "bad")
+	requireOpError(t, err, http.StatusBadRequest, "InvalidHeaderValue")
+}
+
+// Delete Container checks the lease and deletes as one step: whichever of a
+// concurrent Acquire and Delete wins, a container is never deleted while a
+// lease granted to the other caller is active.
+func TestDeleteLeasedContainerIsAtomic(t *testing.T) {
+	ctx := context.Background()
+
+	for i := 0; i < 200; i++ {
+		m, _ := newMock()
+		require.NoError(t, m.CreateBucket(ctx, "ctr"))
+		require.NoError(t, m.PutObject(ctx, "ctr", "b", []byte("x"), "text/plain", nil))
+
+		var (
+			wg               sync.WaitGroup
+			acqErr, deleteEr error
+		)
+
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+
+			_, acqErr = m.AcquireContainerLease(ctx, "ctr", -1, "")
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			deleteEr = m.DeleteLeasedContainer(ctx, "ctr", "")
+		}()
+
+		wg.Wait()
+
+		if acqErr == nil {
+			// The lease was granted, so the delete must have been refused.
+			require.Error(t, deleteEr, "run %d: container deleted under a granted lease", i)
+
+			_, err := m.ContainerLease(ctx, "ctr")
+			require.NoError(t, err, "run %d: leased container is gone", i)
+		}
+	}
+}
+
+func TestDeleteLeasedContainerRemovesBlobs(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	require.NoError(t, m.CreateBucket(ctx, "ctr"))
+	require.NoError(t, m.PutObject(ctx, "ctr", "b", []byte("x"), "text/plain", nil))
+
+	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "")
+	require.NoError(t, err)
+
+	requireOpError(t, m.DeleteLeasedContainer(ctx, "ctr", ""), http.StatusPreconditionFailed, "LeaseIdMissing")
+	require.NoError(t, m.DeleteLeasedContainer(ctx, "ctr", res.LeaseID))
+
+	_, err = m.ContainerLease(ctx, "ctr")
+	require.Error(t, err)
+
+	require.NoError(t, m.CreateBucket(ctx, "ctr"))
+
+	list, err := m.ListObjects(ctx, "ctr", driver.ListOptions{})
+	require.NoError(t, err)
+	assert.Empty(t, list.Objects, "a recreated container starts empty")
+}
+
+// A proposed lease id in any GUID form is stored and returned in the
+// lower-case hyphenated form, and later requests match it by value.
+func TestLeaseIDsCompareAsGUIDs(t *testing.T) {
+	ctx := context.Background()
+	m, _ := newMock()
+	require.NoError(t, m.CreateBucket(ctx, "ctr"))
+
+	res, err := m.AcquireContainerLease(ctx, "ctr", -1, "{AAAAAAAA-1111-1111-1111-111111111111}")
+	require.NoError(t, err)
+	assert.Equal(t, "aaaaaaaa-1111-1111-1111-111111111111", res.LeaseID)
+
+	require.NoError(t, m.CheckContainerLease(ctx, "ctr", "AAAAAAAA111111111111111111111111", true))
+	require.NoError(t, m.DeleteLeasedContainer(ctx, "ctr", "aaaaaaaa-1111-1111-1111-111111111111"))
 }

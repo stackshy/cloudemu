@@ -165,6 +165,9 @@ type containerMeta struct {
 	versionSeq  int
 	// lease is the Lease Container state, guarded by mu.
 	lease leaseRecord
+	// deleting is set, under mu, once Delete Container has passed its lease
+	// check, so no lease can be taken while its blobs are being removed.
+	deleting bool
 }
 
 // blockStaging buffers the uncommitted blocks staged for one blob before a
