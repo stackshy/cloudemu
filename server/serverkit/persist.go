@@ -7,7 +7,7 @@ import (
 	"os"
 
 	"github.com/stackshy/cloudemu/v2/persist"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // restoreState loads the snapshot at path (if any) into the freshly-built

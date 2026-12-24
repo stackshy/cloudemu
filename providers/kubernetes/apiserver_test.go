@@ -14,7 +14,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func TestAPIServer_RegisterAndLookup(t *testing.T) {

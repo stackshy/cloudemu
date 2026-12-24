@@ -17,8 +17,8 @@ import (
 
 	cloudemu "github.com/stackshy/cloudemu/v2"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // sreq is one signed request in the authorization matrix.
@@ -546,8 +546,8 @@ func TestAuthzMatrixSTSTrust(t *testing.T) {
 	boot := userWithPolicy(t, cloud, "boot", "")
 
 	roles := map[string]string{
-		"rootonly": `{"AWS":"` + acct + `:root"}`,
-		"dynnamed": `{"AWS":"` + acct + `:user/dyn"}`,
+		"rootonly":  `{"AWS":"` + acct + `:root"}`,
+		"dynnamed":  `{"AWS":"` + acct + `:user/dyn"}`,
 		"otheruser": `{"AWS":"` + acct + `:user/someone"}`,
 		"federated": `{"Federated":"*"}`,
 	}

@@ -23,7 +23,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2/config"
-	k8sapi "github.com/stackshy/cloudemu/v2/services/kubernetes"
+	k8sapi "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 type delFixture struct {

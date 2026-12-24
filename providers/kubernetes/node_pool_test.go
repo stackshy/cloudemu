@@ -16,7 +16,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func newPoolFixture(t *testing.T) (*kubernetes.APIServer, *kubernetes.ClusterState, string, func()) {

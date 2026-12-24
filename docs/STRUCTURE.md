@@ -21,6 +21,8 @@ server/<cloud>/<service>/        # SDK-compat wire handler for one cloud
 ```
 
 - `<cloud>` is one of `aws`, `azure`, `gcp`.
+- `providers/kubernetes` is the in-memory Kubernetes data plane (API server and its state).
+  It belongs to no single cloud: EKS, AKS, GKE, OKE, ARO and ROSA clusters all register with it.
 - Not every service has all three layers. A product-specific mock (e.g. `bedrock`)
   may have no cross-cloud `services/` abstraction, and some services have no wire
   handler yet. The naming rules below still apply to whichever layers exist.
@@ -155,7 +157,6 @@ types.go                # wire DTOs + mapping to/from the driver
 Every portable-API service in `services/` puts its interface in a `driver/`
 subpackage. These are not portable-API services, so they have no `driver/`:
 
-- `services/kubernetes`: a self-contained data-plane engine with its own HTTP surface.
 - `services/resourcediscovery`: a cross-service engine that consumes other drivers.
 - `services/cost`, `services/pricing`, `services/scope`: cross-cutting utilities, not a cloud capability (`pricing` is the rate-table lookup that feeds the `cost` estimate model).
 

@@ -4,7 +4,7 @@
 // part of the normal `go test ./...` gate: it needs a real kubectl binary
 // on PATH and is meant to be run explicitly:
 //
-//	go test -tags kubectl ./services/kubernetes/... -run TestKubectlSmoke -v
+//	go test -tags kubectl ./providers/kubernetes/... -run TestKubectlSmoke -v
 //
 // CI WIRING NOTE (not implemented here; this file intentionally does not
 // touch .github/workflows): a workflow job that wants this test needs to
@@ -13,7 +13,7 @@
 //   - uses: azure/setup-kubectl@v4
 //     with:
 //     version: 'v1.29.0'
-//   - run: go test -tags kubectl ./services/kubernetes/... -run TestKubectlSmoke -v
+//   - run: go test -tags kubectl ./providers/kubernetes/... -run TestKubectlSmoke -v
 //
 // COVERAGE: the emulator here is served over plain HTTP via httptest.NewServer
 // (no TLS), so this test drives real kubectl against it directly: discovery
@@ -39,7 +39,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func TestKubectlSmoke(t *testing.T) {

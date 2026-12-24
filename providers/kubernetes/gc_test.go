@@ -20,7 +20,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 
-	k8sapi "github.com/stackshy/cloudemu/v2/services/kubernetes"
+	k8sapi "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 func (f delFixture) configMap(t *testing.T, name string, finalizers []string, owners ...metav1.OwnerReference) *corev1.ConfigMap {

@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/internal/k8spki"
-	"github.com/stackshy/cloudemu/v2/services/kubernetes"
+	"github.com/stackshy/cloudemu/v2/providers/kubernetes"
 )
 
 // ocBinary returns the path to a real `oc` CLI to exercise, or "" if none is

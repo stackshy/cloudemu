@@ -21,8 +21,8 @@ import (
 	"k8s.io/client-go/rest"
 
 	"github.com/stackshy/cloudemu/v2"
+	cloudkube "github.com/stackshy/cloudemu/v2/providers/kubernetes"
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
-	cloudkube "github.com/stackshy/cloudemu/v2/services/kubernetes"
 )
 
 // TestSDKGKEDataPlane_FullWorkloadStack drives the full path:
