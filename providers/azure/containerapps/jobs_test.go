@@ -3,6 +3,7 @@ package containerapps_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -255,6 +256,147 @@ func TestScheduledJobFollowsClock(t *testing.T) {
 	}
 }
 
+// Reading the executions again must not record a stopped run a second time.
+func TestStoppedScheduledRunStaysStopped(t *testing.T) {
+	m, clock := clockMock() // 10:00:30
+	ctx := context.Background()
+	env := mustEnv(t, m)
+	mustJob(t, m, jobInput(env.ARMID(), scheduled("*/15 * * * *")))
+	clock.Advance(14*time.Minute + 35*time.Second) // 10:15:05
+
+	stopped, err := m.StopJob(ctx, sub, rg, jobNm)
+	if err != nil || len(stopped) != 1 {
+		t.Fatalf("StopJob = %+v, %v", stopped, err)
+	}
+
+	clock.Advance(time.Minute)
+
+	if execs := executions(t, m); len(execs) != 1 || execs[0].Status != containerapps.ExecutionStopped {
+		t.Fatalf("executions = %+v, want the stopped run", execs)
+	}
+}
+
+func TestDeleteJobDeletesExecutions(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	env := mustEnv(t, m)
+	in := jobInput(env.ARMID(), containerapps.JobConfiguration{})
+	mustJob(t, m, in)
+
+	if _, err := m.StartJob(ctx, sub, rg, jobNm, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if existed, err := m.DeleteJob(ctx, sub, rg, jobNm); err != nil || !existed {
+		t.Fatalf("DeleteJob = %v, %v", existed, err)
+	}
+
+	mustJob(t, m, in)
+
+	if execs := executions(t, m); len(execs) != 0 {
+		t.Fatalf("a job created again has executions: %+v", execs)
+	}
+}
+
+func TestUpdateJobDropsOldTrigger(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tc := range []struct {
+		from, to containerapps.JobConfiguration
+	}{
+		{containerapps.JobConfiguration{}, scheduled("0 * * * *")},
+		{scheduled("0 * * * *"), containerapps.JobConfiguration{TriggerType: containerapps.TriggerEvent}},
+		{containerapps.JobConfiguration{TriggerType: containerapps.TriggerEvent}, containerapps.JobConfiguration{}},
+	} {
+		m := newMock()
+		env := mustEnv(t, m)
+		mustJob(t, m, jobInput(env.ARMID(), tc.from))
+
+		job, err := m.UpdateJob(ctx, sub, rg, jobNm, func(cur containerapps.Job) (*containerapps.JobInput, error) {
+			cfg := cur.Configuration
+			cfg.TriggerType = tc.to.TriggerType
+
+			if tc.to.ScheduleTriggerConfig != nil {
+				cfg.ScheduleTriggerConfig = tc.to.ScheduleTriggerConfig
+			}
+
+			return jobInput(env.ARMID(), cfg), nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c := job.Configuration
+		if (c.ManualTriggerConfig != nil) != (c.TriggerType == containerapps.TriggerManual) ||
+			(c.ScheduleTriggerConfig != nil) != (c.TriggerType == containerapps.TriggerSchedule) ||
+			(c.EventTriggerConfig != nil) != (c.TriggerType == containerapps.TriggerEvent) {
+			t.Errorf("%q to %q: configuration = %+v", tc.from.TriggerType, tc.to.TriggerType, c)
+		}
+	}
+}
+
+func TestUpdateJobKeepsTriggerSettings(t *testing.T) {
+	m := newMock()
+	env := mustEnv(t, m)
+	three := int32(3)
+	mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{
+		ManualTriggerConfig: &containerapps.JobReplicas{Parallelism: &three},
+	}))
+
+	job, err := m.UpdateJob(context.Background(), sub, rg, jobNm,
+		func(cur containerapps.Job) (*containerapps.JobInput, error) {
+			cur.Configuration.TriggerType = "" // the default, Manual
+
+			return jobInput(env.ARMID(), cur.Configuration), nil
+		})
+	if err != nil || *job.Configuration.ManualTriggerConfig.Parallelism != three {
+		t.Fatalf("job = %+v, %v", job.Configuration.ManualTriggerConfig, err)
+	}
+}
+
+func TestLocationCannotChange(t *testing.T) {
+	m := newMock()
+	ctx := context.Background()
+	env := mustEnv(t, m)
+	job := jobInput(env.ARMID(), containerapps.JobConfiguration{})
+
+	put := map[string]func(location string) (string, error){
+		"environment": func(location string) (string, error) {
+			got, _, err := m.CreateOrUpdateEnvironment(ctx, sub, rg, envNm, containerapps.EnvironmentInput{Location: location})
+
+			return got.Location, err
+		},
+		"app": func(location string) (string, error) {
+			got, _, err := m.CreateOrUpdateApp(ctx, sub, rg, appNm,
+				&containerapps.AppInput{Location: location, EnvironmentID: env.ARMID()})
+
+			return got.Location, err
+		},
+		"job": func(location string) (string, error) {
+			job.Location = location
+			got, _, err := m.CreateOrUpdateJob(ctx, sub, rg, jobNm, job)
+
+			return got.Location, err
+		},
+	}
+
+	for _, what := range []string{"environment", "app", "job"} {
+		for _, same := range []string{region, "East US", ""} {
+			if got, err := put[what](same); err != nil || got != region {
+				t.Errorf("%s in %q = %q, %v", what, same, got, err)
+			}
+		}
+
+		if _, err := put[what]("westus"); !errors.Is(err, containerapps.ErrLocationMismatch) || !cerrors.IsAlreadyExists(err) {
+			t.Errorf("%s to westus: %v", what, err)
+		}
+	}
+
+	if got, err := m.GetEnvironment(ctx, sub, rg, envNm); err != nil || got.Location != region {
+		t.Errorf("environment after the refused move = %+v, %v", got, err)
+	}
+}
+
 func TestExecutionHistoryIsBounded(t *testing.T) {
 	m, clock := clockMock()
 	env := mustEnv(t, m)
@@ -356,6 +498,34 @@ func TestRestoreClearsWhatSnapshotLacks(t *testing.T) {
 
 	if len(dapr)+len(apps)+len(jobs) != 0 {
 		t.Fatalf("left after restore: dapr %v, apps %v, jobs %v", dapr, apps, jobs)
+	}
+}
+
+// A snapshot with one bad store must not replace or clear any of them.
+func TestFailedRestoreKeepsState(t *testing.T) {
+	ctx := context.Background()
+
+	for _, kind := range []string{"environments", "apps", "daprComponents", "storages", "jobs", "executions"} {
+		m, _ := clockMock()
+		env := mustEnv(t, m)
+		mustJob(t, m, jobInput(env.ARMID(), containerapps.JobConfiguration{}))
+
+		if _, err := m.StartJob(ctx, sub, rg, jobNm, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		before, err := m.Snapshot(ctx, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err = m.Restore(ctx, json.RawMessage(`{"`+kind+`":[]}`)); err == nil {
+			t.Fatalf("restore with a bad %s store succeeded", kind)
+		}
+
+		if after, err := m.Snapshot(ctx, false); err != nil || string(after) != string(before) {
+			t.Errorf("bad %s store changed the state to %s, %v", kind, after, err)
+		}
 	}
 }
 

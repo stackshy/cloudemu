@@ -12,6 +12,7 @@ package containerapps
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
@@ -192,7 +193,7 @@ func (h *Handler) putEnvironment(w http.ResponseWriter, r *http.Request, rp *azu
 	env, created, err := h.store.CreateOrUpdateEnvironment(
 		r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName, toEnvInput(&req))
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writePutErr(w, err)
 		return
 	}
 
@@ -216,7 +217,7 @@ func (h *Handler) patchEnvironment(w http.ResponseWriter, r *http.Request, rp *a
 			return toEnvInput(&merged), nil
 		})
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writePutErr(w, err)
 		return
 	}
 
@@ -351,6 +352,17 @@ func (h *Handler) patchApp(w http.ResponseWriter, r *http.Request, rp *azurearm.
 func writeEnvironmentErr(w http.ResponseWriter, err error) {
 	if cerrors.IsNotFound(err) {
 		azurearm.WriteError(w, http.StatusNotFound, codeEnvNotFound, cerrors.Message(err))
+		return
+	}
+
+	writePutErr(w, err)
+}
+
+// writePutErr maps a rejected create or update. A changed location is ARM's
+// InvalidResourceLocation.
+func writePutErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, containerapps.ErrLocationMismatch) {
+		azurearm.WriteError(w, http.StatusConflict, "InvalidResourceLocation", cerrors.Message(err))
 		return
 	}
 

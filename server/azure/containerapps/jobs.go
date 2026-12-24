@@ -165,6 +165,9 @@ func (h *Handler) patchJob(w http.ResponseWriter, r *http.Request, rp *azurearm.
 		return
 	}
 
+	// Unlike an app or an environment, a job patch has no location.
+	delete(patch, "location")
+
 	job, err := h.store.UpdateJob(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName,
 		func(cur containerapps.Job) (*containerapps.JobInput, error) {
 			body := jobBody(&cur)

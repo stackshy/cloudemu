@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -405,6 +407,146 @@ func TestSDKPatchKeepsTheRest(t *testing.T) {
 	}, nil)
 	if env := done(t, envPoller, err).ManagedEnvironment; env.Tags["a"] == nil || env.Tags["team"] == nil {
 		t.Fatalf("patched environment tags = %v", env.Tags)
+	}
+}
+
+// rawPatch sends a body the SDK cannot build, such as one with a null.
+func rawPatch(t *testing.T, ts *httptest.Server, path, body string) (int, string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPatch,
+		ts.URL+path+"?api-version=2024-03-01", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+
+	out, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return resp.StatusCode, string(out)
+}
+
+// createAll puts the environment, app and job and returns their paths.
+func createAll(t *testing.T, ts *httptest.Server) map[string]string {
+	t.Helper()
+	createEnv(t, ts)
+
+	apps, err := armappcontainers.NewContainerAppsClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	putRevisionApp(t, context.Background(), apps, envIDPath, "v1", "nginx:1", nil)
+	putJob(t, jobsClient(t, ts), scheduledJob())
+
+	return map[string]string{
+		"environment": envIDPath,
+		"app":         strings.Replace(jobsPath, "jobs", "containerApps", 1) + "/" + appName,
+		"job":         jobsPath + "/" + jobName,
+	}
+}
+
+func TestPatchTagsMerge(t *testing.T) {
+	ts := newServer(t)
+
+	for what, id := range createAll(t, ts) {
+		for _, step := range []struct {
+			body string
+			want map[string]string
+		}{
+			{`{"tags":{"team":"core"}}`, map[string]string{"team": "core"}},
+			{`{"tags":{"stage":"prod"}}`, map[string]string{"team": "core", "stage": "prod"}},
+			{`{"tags":{"team":null}}`, map[string]string{"stage": "prod"}},
+		} {
+			status, body := rawPatch(t, ts, id, step.body)
+
+			var got struct{ Tags map[string]string }
+			if err := json.Unmarshal([]byte(body), &got); err != nil || status != http.StatusOK || !maps.Equal(got.Tags, step.want) {
+				t.Errorf("%s: PATCH %s = %d, tags %v, want %v", what, step.body, status, got.Tags, step.want)
+			}
+		}
+	}
+}
+
+func TestSDKLocationCannotChange(t *testing.T) {
+	ts := newServer(t)
+	ctx := context.Background()
+	ids := createAll(t, ts)
+
+	envs, err := armappcontainers.NewManagedEnvironmentsClient(subID, fakeCred{}, clientOpts(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = envs.BeginCreateOrUpdate(ctx, rgName, envName, armappcontainers.ManagedEnvironment{Location: to.Ptr("westus")}, nil)
+	wantCode(t, "PUT environment", err, http.StatusConflict, "InvalidResourceLocation")
+
+	job := scheduledJob()
+	job.Location = to.Ptr("westus")
+	_, err = jobsClient(t, ts).BeginCreateOrUpdate(ctx, rgName, jobName, job, nil)
+	wantCode(t, "PUT job", err, http.StatusConflict, "InvalidResourceLocation")
+
+	for _, what := range []string{"environment", "app"} {
+		if status, body := rawPatch(t, ts, ids[what], `{"location":"West US"}`); status != http.StatusConflict ||
+			!strings.Contains(body, "InvalidResourceLocation") {
+			t.Errorf("PATCH %s to another location = %d %s", what, status, body)
+		}
+
+		if status, body := rawPatch(t, ts, ids[what], `{"location":"East US"}`); status != http.StatusOK {
+			t.Errorf("PATCH %s to the same location = %d %s", what, status, body)
+		}
+	}
+
+	// JobPatchProperties has no location, so one in the body has no effect.
+	if status, body := rawPatch(t, ts, ids["job"], `{"location":"westus"}`); status != http.StatusOK ||
+		!strings.Contains(body, `"location":"eastus"`) {
+		t.Errorf("PATCH job with a location = %d %s", status, body)
+	}
+}
+
+func TestSDKJobPatchChangesTrigger(t *testing.T) {
+	ts := newServer(t)
+	id := createAll(t, ts)["job"]
+	event := `{"properties":{"configuration":{"triggerType":"Event","eventTriggerConfig":{"parallelism":2}}}}`
+
+	if status, body := rawPatch(t, ts, id, event); status != http.StatusOK {
+		t.Fatalf("PATCH to Event = %d %s", status, body)
+	}
+
+	got, err := jobsClient(t, ts).Get(context.Background(), rgName, jobName, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if c := got.Properties.Configuration; c.ScheduleTriggerConfig != nil || c.ManualTriggerConfig != nil ||
+		*c.TriggerType != armappcontainers.TriggerTypeEvent || *c.EventTriggerConfig.Parallelism != 2 {
+		t.Errorf("configuration after the change = %+v", c)
+	}
+}
+
+// A merge patch keeps the revision suffix it does not name. The Azure CLI sends
+// null to get a generated one.
+func TestPatchImageKeepsRevisionSuffix(t *testing.T) {
+	ts := newServer(t)
+	id := createAll(t, ts)["app"]
+	image := `"containers":[{"name":"main","image":"nginx:2"}]`
+
+	if status, body := rawPatch(t, ts, id, `{"properties":{"template":{`+image+`}}}`); status != http.StatusBadRequest ||
+		!strings.Contains(body, "already exists") {
+		t.Errorf("new image under the old suffix = %d %s", status, body)
+	}
+
+	status, body := rawPatch(t, ts, id, `{"properties":{"template":{"revisionSuffix":null,`+image+`}}}`)
+	if status != http.StatusOK || strings.Contains(body, `"latestRevisionName":"`+appName+`--v1"`) {
+		t.Errorf("new image with a null suffix = %d %s", status, body)
 	}
 }
 

@@ -1,6 +1,7 @@
 package containerapps
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"maps"
@@ -198,6 +199,8 @@ func (m *Mock) UpdateJob(
 		return Job{}, err
 	}
 
+	dropOldTrigger(&in.Configuration, job.Configuration.TriggerType)
+
 	job, _, err = m.putJobLocked(sub, rg, name, in)
 
 	return job, err
@@ -209,13 +212,19 @@ func (m *Mock) putJobLocked(sub, rg, name string, in *JobInput) (Job, bool, erro
 		return Job{}, false, err
 	}
 
-	if err := m.checkEnvironmentLocked(in.EnvironmentID, in.Location); err != nil {
-		return Job{}, false, err
-	}
-
 	k := key(sub, rg, typeJobs, name)
 
 	job, existed := m.jobs.Get(k)
+
+	location, err := keepLocation(rg, name, job.Location, in.Location)
+	if err != nil {
+		return Job{}, false, err
+	}
+
+	if err := m.checkEnvironmentLocked(in.EnvironmentID, location); err != nil {
+		return Job{}, false, err
+	}
+
 	if existed {
 		// Runs that were due under the old schedule still happened.
 		m.recordDueRunsLocked(k, &job)
@@ -223,7 +232,7 @@ func (m *Mock) putJobLocked(sub, rg, name string, in *JobInput) (Job, bool, erro
 		job = Job{Subscription: sub, ResourceGroup: rg, Name: name}
 	}
 
-	job.Location = in.Location
+	job.Location = location
 	job.Tags = maps.Clone(in.Tags)
 	job.EnvironmentID = in.EnvironmentID
 	job.WorkloadProfileName = in.WorkloadProfileName
@@ -307,6 +316,23 @@ func (m *Mock) filterJobs(pred func(*Job) bool) []Job {
 
 func jobNotFound(name string) error {
 	return cerrors.Newf(cerrors.NotFound, "container apps job %q not found", name)
+}
+
+// dropOldTrigger removes the settings of the previous trigger type when an update
+// changes the type.
+func dropOldTrigger(cfg *JobConfiguration, oldType string) {
+	if cmp.Or(cfg.TriggerType, TriggerManual) == oldType {
+		return
+	}
+
+	switch oldType {
+	case TriggerManual:
+		cfg.ManualTriggerConfig = nil
+	case TriggerSchedule:
+		cfg.ScheduleTriggerConfig = nil
+	case TriggerEvent:
+		cfg.EventTriggerConfig = nil
+	}
 }
 
 // prepareJobConfiguration checks the trigger settings and fills in the

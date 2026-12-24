@@ -70,36 +70,56 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 }
 
 // Restore replaces the state with the snapshot. A kind of resource the snapshot
-// does not have, as in one from an older version, ends up empty.
+// does not have, as in one from an older version, ends up empty. A snapshot that
+// does not decode leaves the state as it was.
 func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap caSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("containerapps: parse snapshot: %w", err)
 	}
 
+	envs, envsErr := decodeStore[Environment](snap.Environments, "environments")
+	apps, appsErr := decodeStore[ContainerApp](snap.Apps, "apps")
+	dapr, daprErr := decodeStore[envChildRecord[DaprComponent]](snap.DaprComponents, "dapr components")
+	storages, storagesErr := decodeStore[envChildRecord[EnvStorage]](snap.Storages, "storages")
+	jobs, jobsErr := decodeStore[Job](snap.Jobs, "jobs")
+	executions, executionsErr := decodeStore[executionRecord](snap.Executions, "executions")
+
+	if err := errors.Join(envsErr, appsErr, daprErr, storagesErr, jobsErr, executionsErr); err != nil {
+		return err
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return errors.Join(
-		restoreStore(m.envs, snap.Environments, "environments"),
-		restoreStore(m.apps, snap.Apps, "apps"),
-		restoreStore(m.dapr, snap.DaprComponents, "dapr components"),
-		restoreStore(m.storages, snap.Storages, "storages"),
-		restoreStore(m.jobs, snap.Jobs, "jobs"),
-		restoreStore(m.executions, snap.Executions, "executions"),
-	)
+	replaceStore(m.envs, envs)
+	replaceStore(m.apps, apps)
+	replaceStore(m.dapr, dapr)
+	replaceStore(m.storages, storages)
+	replaceStore(m.jobs, jobs)
+	replaceStore(m.executions, executions)
+
+	return nil
 }
 
-func restoreStore[V any](s *memstore.Store[V], data json.RawMessage, what string) error {
-	s.Clear()
+func replaceStore[V any](dst, src *memstore.Store[V]) {
+	dst.Clear()
+
+	for k, v := range src.All() {
+		dst.Set(k, v)
+	}
+}
+
+func decodeStore[V any](data json.RawMessage, what string) (*memstore.Store[V], error) {
+	s := memstore.New[V]()
 
 	if len(data) == 0 {
-		return nil
+		return s, nil
 	}
 
 	if err := s.LoadSnapshot(data); err != nil {
-		return fmt.Errorf("containerapps: restore %s: %w", what, err)
+		return nil, fmt.Errorf("containerapps: restore %s: %w", what, err)
 	}
 
-	return nil
+	return s, nil
 }

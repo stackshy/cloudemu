@@ -14,6 +14,7 @@
 package containerapps
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -58,6 +59,10 @@ const (
 	// system-assigned identity reports, matching the ACR/managed-identity mocks.
 	emulatorTenantID = "11111111-1111-1111-1111-111111111111"
 )
+
+// ErrLocationMismatch marks a write that names another location than the one the
+// resource was created in.
+var ErrLocationMismatch = errors.New("resource exists in another location")
 
 // AppLogsConfiguration mirrors the managed environment's log-export setting.
 type AppLogsConfiguration struct {
@@ -309,9 +314,7 @@ func (m *Mock) CreateOrUpdateEnvironment(
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	env, created := m.putEnvironmentLocked(sub, rg, name, in)
-
-	return env, created, nil
+	return m.putEnvironmentLocked(sub, rg, name, in)
 }
 
 // UpdateEnvironment changes an existing environment. change gets the current
@@ -333,12 +336,12 @@ func (m *Mock) UpdateEnvironment(
 		return Environment{}, err
 	}
 
-	env, _ = m.putEnvironmentLocked(sub, rg, name, in)
+	env, _, err = m.putEnvironmentLocked(sub, rg, name, in)
 
-	return env, nil
+	return env, err
 }
 
-func (m *Mock) putEnvironmentLocked(sub, rg, name string, in EnvironmentInput) (Environment, bool) {
+func (m *Mock) putEnvironmentLocked(sub, rg, name string, in EnvironmentInput) (Environment, bool, error) {
 	k := key(sub, rg, typeEnvironments, name)
 
 	env, existed := m.envs.Get(k)
@@ -349,9 +352,16 @@ func (m *Mock) putEnvironmentLocked(sub, rg, name string, in EnvironmentInput) (
 		h := shortHash(env.ARMID())
 		env.DefaultDomain = strings.ToLower(name) + "-" + h + "." + defaultRegion(in.Location) + domainSuffix
 		env.StaticIP = staticIP(h)
+		env.Location = in.Location
+	} else {
+		location, err := keepLocation(rg, name, cmp.Or(env.Location, defaultRegion("")), in.Location)
+		if err != nil {
+			return Environment{}, false, err
+		}
+
+		env.Location = location
 	}
 
-	env.Location = in.Location
 	env.Tags = maps.Clone(in.Tags)
 	env.AppLogs = cloneAppLogs(in.AppLogs)
 	env.PeerMTLS = in.PeerMTLS
@@ -359,7 +369,7 @@ func (m *Mock) putEnvironmentLocked(sub, rg, name string, in EnvironmentInput) (
 
 	m.envs.Set(k, env)
 
-	return env, created
+	return env, created, nil
 }
 
 // GetEnvironment returns the environment or a NotFound error.
@@ -443,14 +453,19 @@ func (m *Mock) UpdateApp(
 }
 
 func (m *Mock) putAppLocked(sub, rg, name string, in *AppInput) (ContainerApp, bool, error) {
-	if err := m.checkEnvironmentLocked(in.EnvironmentID, in.Location); err != nil {
-		return ContainerApp{}, false, err
-	}
-
 	k := key(sub, rg, typeContainerApps, name)
 
 	app, existed := m.apps.Get(k)
 	created := !existed
+
+	location, err := keepLocation(rg, name, app.Location, in.Location)
+	if err != nil {
+		return ContainerApp{}, false, err
+	}
+
+	if err := m.checkEnvironmentLocked(in.EnvironmentID, location); err != nil {
+		return ContainerApp{}, false, err
+	}
 
 	if created {
 		app = ContainerApp{Subscription: sub, ResourceGroup: rg, Name: name}
@@ -461,7 +476,7 @@ func (m *Mock) putAppLocked(sub, rg, name string, in *AppInput) (ContainerApp, b
 		app.Revisions = cloneRevisions(app.Revisions)
 	}
 
-	app.Location = in.Location
+	app.Location = location
 	app.Tags = maps.Clone(in.Tags)
 	app.EnvironmentID = in.EnvironmentID
 	app.ActiveRevMode = in.ActiveRevMode
@@ -590,6 +605,23 @@ func (m *Mock) checkEnvironmentLocked(environmentID, location string) error {
 	}
 
 	return cerrors.Newf(cerrors.NotFound, "Environment %s was not found.", environmentID)
+}
+
+// keepLocation returns the location a write of an existing resource leaves it
+// with: the current one, as a resource cannot move. current is empty for a new
+// resource. "East US" and "eastus" are the same location.
+func keepLocation(rg, name, current, requested string) (string, error) {
+	switch {
+	case current == "":
+		return requested, nil
+	case requested == "" || defaultRegion(requested) == defaultRegion(current):
+		return current, nil
+	}
+
+	return "", errors.Join(ErrLocationMismatch, cerrors.Newf(cerrors.AlreadyExists,
+		"The resource '%s' already exists in location '%s' in resource group '%s'. "+
+			"A resource with the same name cannot be created in location '%s'. Please select a new resource name.",
+		name, current, rg, requested))
 }
 
 // checkEnvironmentUnusedLocked rejects deleting an environment that container
