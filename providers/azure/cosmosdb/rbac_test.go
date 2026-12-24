@@ -1,0 +1,160 @@
+package cosmosdb
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+const (
+	testAccountID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.DocumentDB/databaseAccounts/acc1"
+	testRoleID    = "11111111-1111-1111-1111-111111111111"
+	testPrincipal = "22222222-2222-2222-2222-222222222222"
+)
+
+func customRole() *RoleDefinition {
+	return &RoleDefinition{
+		ID:               testRoleID,
+		RoleName:         "reader",
+		AssignableScopes: []string{testAccountID + "/dbs/db1"},
+		Permissions:      []RolePermission{{DataActions: []string{"Microsoft.DocumentDB/databaseAccounts/readMetadata"}}},
+	}
+}
+
+func TestRoleDefinitionLifecycle(t *testing.T) {
+	s := NewMeta()
+
+	got, created, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, RoleTypeCustom, got.Type)
+
+	upd := customRole()
+	upd.RoleName = "renamed"
+	_, created, err = s.PutRoleDefinition("acc1", testAccountID, upd)
+	require.NoError(t, err)
+	assert.False(t, created)
+
+	list := s.ListRoleDefinitions("acc1", testAccountID)
+	require.Len(t, list, 3)
+	assert.Equal(t, builtInDataReaderID, list[0].ID)
+	assert.Equal(t, RoleTypeBuiltIn, list[1].Type)
+	assert.Equal(t, "renamed", list[2].RoleName)
+
+	require.NoError(t, s.DeleteRoleDefinition("acc1", testAccountID, testRoleID))
+	_, err = s.GetRoleDefinition("acc1", testAccountID, testRoleID)
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+func TestRoleDefinitionValidation(t *testing.T) {
+	tests := []struct {
+		name   string
+		mutate func(*RoleDefinition)
+	}{
+		{"bad id", func(d *RoleDefinition) { d.ID = "not-a-guid" }},
+		{"no name", func(d *RoleDefinition) { d.RoleName = "" }},
+		{"built-in type", func(d *RoleDefinition) { d.Type = RoleTypeBuiltIn }},
+		{"no scopes", func(d *RoleDefinition) { d.AssignableScopes = nil }},
+		{"foreign scope", func(d *RoleDefinition) { d.AssignableScopes = []string{"/subscriptions/s1/resourceGroups/rg1"} }},
+		{"no permissions", func(d *RoleDefinition) { d.Permissions = nil }},
+		{"empty data actions", func(d *RoleDefinition) { d.Permissions = []RolePermission{{}} }},
+		{"overwrite built-in", func(d *RoleDefinition) { d.ID = builtInDataContributorID }},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			d := customRole()
+			tc.mutate(d)
+
+			_, _, err := NewMeta().PutRoleDefinition("acc1", testAccountID, d)
+			assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+		})
+	}
+
+	err := NewMeta().DeleteRoleDefinition("acc1", testAccountID, builtInDataReaderID)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+}
+
+func TestRoleDefinitionRelativeScope(t *testing.T) {
+	d := customRole()
+	d.AssignableScopes = []string{"/"}
+
+	_, _, err := NewMeta().PutRoleDefinition("acc1", testAccountID, d)
+	require.NoError(t, err)
+}
+
+func TestRoleAssignmentLifecycle(t *testing.T) {
+	s := NewMeta()
+	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
+	require.NoError(t, err)
+
+	ra := &RoleAssignment{
+		ID:               "33333333-3333-3333-3333-333333333333",
+		RoleDefinitionID: testAccountID + "/sqlRoleDefinitions/" + testRoleID,
+		Scope:            testAccountID + "/dbs/db1/colls/c1",
+		PrincipalID:      testPrincipal,
+	}
+
+	_, created, err := s.PutRoleAssignment("acc1", testAccountID, ra)
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Len(t, s.ListRoleAssignments("acc1"), 1)
+
+	builtIn := *ra
+	builtIn.ID = "44444444-4444-4444-4444-444444444444"
+	builtIn.RoleDefinitionID = testAccountID + "/sqlRoleDefinitions/" + builtInDataContributorID
+	builtIn.Scope = testAccountID
+	_, _, err = s.PutRoleAssignment("acc1", testAccountID, &builtIn)
+	require.NoError(t, err)
+
+	require.NoError(t, s.DeleteRoleAssignment("acc1", ra.ID))
+	_, err = s.GetRoleAssignment("acc1", ra.ID)
+	assert.True(t, cerrors.IsNotFound(err))
+
+	s.PurgeAccount("acc1")
+	assert.Empty(t, s.ListRoleAssignments("acc1"))
+	assert.Len(t, s.ListRoleDefinitions("acc1", testAccountID), 2)
+}
+
+func TestRoleAssignmentValidation(t *testing.T) {
+	s := NewMeta()
+	_, _, err := s.PutRoleDefinition("acc1", testAccountID, customRole())
+	require.NoError(t, err)
+
+	valid := RoleAssignment{
+		ID:               "33333333-3333-3333-3333-333333333333",
+		RoleDefinitionID: testAccountID + "/sqlRoleDefinitions/" + testRoleID,
+		Scope:            testAccountID + "/dbs/db1",
+		PrincipalID:      testPrincipal,
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*RoleAssignment)
+	}{
+		{"bad id", func(a *RoleAssignment) { a.ID = "x" }},
+		{"bad principal", func(a *RoleAssignment) { a.PrincipalID = "nobody" }},
+		{"scope outside account", func(a *RoleAssignment) { a.Scope = "/subscriptions/s1" }},
+		{"scope outside role", func(a *RoleAssignment) { a.Scope = testAccountID + "/dbs/db2" }},
+		{"missing role", func(a *RoleAssignment) {
+			a.RoleDefinitionID = testAccountID + "/sqlRoleDefinitions/99999999-9999-9999-9999-999999999999"
+		}},
+		{"role of another account", func(a *RoleAssignment) {
+			a.RoleDefinitionID = "/subscriptions/s1/resourceGroups/rg1/providers/Microsoft.DocumentDB/" +
+				"databaseAccounts/other/sqlRoleDefinitions/" + testRoleID
+		}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			a := valid
+			tc.mutate(&a)
+
+			_, _, perr := s.PutRoleAssignment("acc1", testAccountID, &a)
+			assert.True(t, cerrors.IsInvalidArgument(perr), "got %v", perr)
+		})
+	}
+}

@@ -68,6 +68,15 @@ type Mock struct {
 	// binding, mirroring Cosmos's change feed. Wired via
 	// SetFunctionTriggerSink; nil (the default) disables delivery.
 	functionSink CosmosFunctionTriggerSink
+	// meta holds the Cosmos resource state beside the item tables (databases,
+	// offers, container settings, RBAC, scripts).
+	meta *Meta
+}
+
+// Meta returns the Cosmos resource state store the wire layer reads and
+// writes.
+func (m *Mock) Meta() *Meta {
+	return m.meta
 }
 
 // Compile-time check that Mock satisfies the optional TableAttributes
@@ -193,7 +202,7 @@ func (m *Mock) emitMetric(container string, metrics map[string]float64) {
 
 // New creates a new Cosmos DB mock.
 func New(opts *config.Options) *Mock {
-	return &Mock{tables: make(map[string]*tableData), opts: opts}
+	return &Mock{tables: make(map[string]*tableData), opts: opts, meta: NewMeta()}
 }
 
 func itemKey(cfg driver.TableConfig, item map[string]any) string {
