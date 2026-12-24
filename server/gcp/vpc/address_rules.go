@@ -62,12 +62,7 @@ const (
 // checkAddressBody validates the name, IP address and enum fields of an
 // address insert.
 func checkAddressBody(w http.ResponseWriter, scope, name string, body map[string]any) bool {
-	if !checkResourceName(w, name) {
-		return false
-	}
-
-	if ip, _ := body["address"].(string); ip != "" && net.ParseIP(ip) == nil {
-		writeInvalidField(w, "resource.address", ip, "Must be a valid IPv4 or IPv6 address.")
+	if !checkResourceName(w, name) || !checkAddressIP(w, body) {
 		return false
 	}
 
@@ -84,6 +79,15 @@ func checkAddressBody(w http.ResponseWriter, scope, name string, body map[string
 	}
 
 	return checkAddressScope(w, scope, body) && checkPeeringFields(w, body)
+}
+
+func checkAddressIP(w http.ResponseWriter, body map[string]any) bool {
+	if ip, _ := body["address"].(string); ip != "" && net.ParseIP(ip) == nil {
+		writeInvalidField(w, "resource.address", ip, "Must be a valid IPv4 or IPv6 address.")
+		return false
+	}
+
+	return true
 }
 
 // checkAddressScope rejects a networkTier or purpose the address cannot have
