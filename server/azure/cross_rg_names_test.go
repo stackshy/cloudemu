@@ -23,7 +23,7 @@ func TestGlobalNameInAnotherGroupIsRejected(t *testing.T) {
 		want     string
 	}{
 		{
-			name: "service bus namespace", typ: "Microsoft.ServiceBus/namespaces", res: "sbdup",
+			name: "service bus namespace", typ: "Microsoft.ServiceBus/namespaces", res: "sbns-dup",
 			body1:    `{"location":"westus","sku":{"name":"Standard"}}`,
 			body2:    `{"location":"japaneast","sku":{"name":"Premium"}}`,
 			wantCode: http.StatusConflict, wantErr: "Conflict", field: "location", want: "westus",
