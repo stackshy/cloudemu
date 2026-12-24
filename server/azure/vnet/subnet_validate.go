@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 
@@ -107,6 +108,12 @@ func armCodeError(code, msg string) error {
 func writeARMCodeError(w http.ResponseWriter, err error) {
 	if se, ok := err.(*armCodeErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
 		azurearm.WriteError(w, http.StatusBadRequest, se.code, se.msg)
+		return
+	}
+
+	var re *netdriver.AzureRuleError
+	if errors.As(err, &re) {
+		azurearm.WriteError(w, http.StatusBadRequest, re.Code, re.Message)
 		return
 	}
 

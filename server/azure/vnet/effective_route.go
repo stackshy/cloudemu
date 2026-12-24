@@ -60,6 +60,13 @@ func (h *Handler) getEffectiveRouteTable(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	if !h.onRunningVM(r.Context(), nic.VirtualMachineID) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "Effective routes of network interface "+rp.ResourceName+
+			" are only available while it is attached to a running virtual machine.")
+
+		return
+	}
+
 	out := effectiveRouteListResponse{Value: []effectiveRoute{}}
 
 	_, sub, vnet := h.nicPrimarySubnet(r.Context(), nic)
@@ -184,4 +191,22 @@ func (h *Handler) subnetUserRoutes(ctx context.Context, sub *netdriver.SubnetInf
 	disableBGP := md.DisableBgpRoutePropagation != nil && *md.DisableBgpRoutePropagation
 
 	return out, disableBGP
+}
+
+// onRunningVM reports whether vmID names a running VM. Azure returns effective
+// routes only in that case ("Output is only returned if the VM is in the
+// running state", learn.microsoft.com/azure/virtual-network/diagnose-network-routing-problem).
+// Without a VM resolver, being attached is enough.
+func (h *Handler) onRunningVM(ctx context.Context, vmID string) bool {
+	if vmID == "" {
+		return false
+	}
+
+	if h.vmPower == nil {
+		return true
+	}
+
+	state, ok := h.vmPower(ctx, vmID)
+
+	return ok && state == "running"
 }

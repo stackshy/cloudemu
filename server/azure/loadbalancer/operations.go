@@ -823,6 +823,10 @@ func keepOmittedChildren(props *loadBalancerProps, next, prev *lbdriver.AzureLoa
 		props = &loadBalancerProps{}
 	}
 
+	if props.FrontendIPConfigurations == nil {
+		next.Frontends = prev.Frontends
+	}
+
 	if props.BackendAddressPools == nil {
 		next.BackendPools = prev.BackendPools
 	}

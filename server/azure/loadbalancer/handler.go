@@ -159,11 +159,21 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodPut && rp.ResourceName != "" {
-		existed := azurearm.Exists(r, h.ServeHTTP)
-		w = azurearm.NewPutWriter(w, !existed,
-			azurearm.OperationStatusURL(r, rp.Subscription, providerName, defaultLBLocation, idgen.UUID()))
+		azurearm.ServePut(w, r, rp,
+			azurearm.PutTarget{Provider: providerName, DefaultLocation: defaultLBLocation, OperationID: idgen.UUID},
+			func(pw http.ResponseWriter, pr *http.Request) {
+				prp, _ := azurearm.ParsePath(pr.URL.Path)
+				h.route(pw, pr, &prp)
+			})
+
+		return
 	}
 
+	h.route(w, r, &rp)
+}
+
+// route dispatches a parsed request to the list, child or whole-LB handlers.
+func (h *Handler) route(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
 	// Collection list: no load balancer name (subscription- or RG-scoped list).
 	if rp.ResourceName == "" {
 		if r.Method != http.MethodGet {
@@ -171,7 +181,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		h.listLoadBalancers(w, r, &rp)
+		h.listLoadBalancers(w, r, rp)
 
 		return
 	}
@@ -184,19 +194,19 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// be misparsed as a whole-LB request scoped to rp.ResourceName, silently
 	// wiping or deleting every other child.
 	if rp.SubResource != "" {
-		h.serveSubResource(w, r, &rp)
+		h.serveSubResource(w, r, rp)
 		return
 	}
 
 	switch r.Method {
 	case http.MethodPut:
-		h.createOrUpdateLoadBalancer(w, r, &rp)
+		h.createOrUpdateLoadBalancer(w, r, rp)
 	case http.MethodGet:
-		h.getLoadBalancer(w, r, &rp)
+		h.getLoadBalancer(w, r, rp)
 	case http.MethodPatch:
-		h.updateLoadBalancerTags(w, r, &rp)
+		h.updateLoadBalancerTags(w, r, rp)
 	case http.MethodDelete:
-		h.deleteLoadBalancer(w, r, &rp)
+		h.deleteLoadBalancer(w, r, rp)
 	default:
 		writeMethodNotAllowed(w)
 	}

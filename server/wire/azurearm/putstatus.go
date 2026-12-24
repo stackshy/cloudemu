@@ -1,7 +1,10 @@
 package azurearm
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/http"
+	"strings"
 )
 
 // Headers of an ARM long-running operation reply. Azure-AsyncOperation is kept
@@ -9,95 +12,161 @@ import (
 const (
 	asyncOperationHeader = "Azure-AsyncOperation"
 	retryAfterHeader     = "Retry-After"
+	contentTypeHeader    = "Content-Type"
+	contentLengthHeader  = "Content-Length"
 )
 
-// statusProbe is a ResponseWriter that keeps only the status code.
-type statusProbe struct {
+// recorder is a ResponseWriter that keeps the reply in memory.
+type recorder struct {
 	header http.Header
 	status int
+	body   bytes.Buffer
 }
 
-func (p *statusProbe) Header() http.Header { return p.header }
+func newRecorder() *recorder { return &recorder{header: http.Header{}} }
 
-func (p *statusProbe) Write(b []byte) (int, error) {
-	if p.status == 0 {
-		p.status = http.StatusOK
+func (rec *recorder) Header() http.Header { return rec.header }
+
+func (rec *recorder) Write(b []byte) (int, error) {
+	if rec.status == 0 {
+		rec.status = http.StatusOK
 	}
 
-	return len(b), nil
+	return rec.body.Write(b)
 }
 
-func (p *statusProbe) WriteHeader(status int) {
-	if p.status == 0 {
-		p.status = status
+func (rec *recorder) WriteHeader(status int) {
+	if rec.status == 0 {
+		rec.status = status
 	}
 }
 
-// Exists reports whether a GET of r's URL, served by serve, answers 200. A
-// createOrUpdate PUT uses it to tell a create from a replace before it writes.
-func Exists(r *http.Request, serve http.HandlerFunc) bool {
-	get := r.Clone(r.Context())
-	get.Method = http.MethodGet
-	get.Body = http.NoBody
-	get.ContentLength = 0
+// get serves a GET of path through serve and records the reply.
+func get(r *http.Request, path string, serve http.HandlerFunc) *recorder {
+	req := r.Clone(r.Context())
+	req.Method = http.MethodGet
+	req.Body = http.NoBody
+	req.ContentLength = 0
 
-	probe := &statusProbe{header: http.Header{}}
-	serve(probe, get)
-
-	return probe.status == http.StatusOK
-}
-
-// putWriter rewrites a createOrUpdate reply the way ARM sends it: 201 when the
-// PUT created the resource, 200 when it replaced one, and an
-// Azure-AsyncOperation header on either.
-type putWriter struct {
-	http.ResponseWriter
-
-	created bool
-	opURL   string
-	wrote   bool
-}
-
-// NewPutWriter wraps w for a createOrUpdate PUT. created says whether the
-// resource was absent before the request; opURL, when set, is the
-// operation-status URL sent in Azure-AsyncOperation on a 200 or 201. Error and
-// 202 replies pass through unchanged.
-func NewPutWriter(w http.ResponseWriter, created bool, opURL string) http.ResponseWriter {
-	return &putWriter{ResponseWriter: w, created: created, opURL: opURL}
-}
-
-func (p *putWriter) WriteHeader(status int) {
-	if p.wrote {
-		return
+	if path != "" {
+		u := *r.URL
+		u.Path = path
+		u.RawPath = ""
+		req.URL = &u
 	}
 
-	p.wrote = true
+	rec := newRecorder()
+	serve(rec, req)
+
+	return rec
+}
+
+// PutTarget names the operation-status endpoint of a resource provider.
+type PutTarget struct {
+	Provider        string // e.g. "Microsoft.Network"
+	DefaultLocation string // used when neither the resource nor its parent has a location
+	OperationID     func() string
+}
+
+// ServePut serves a createOrUpdate PUT the way ARM answers it. Before the
+// write it checks with a GET whether the resource exists; the reply is then
+// 201 for a create and 200 for a replace, each with an Azure-AsyncOperation
+// header naming the resource's region. Other replies (errors, 202) keep their
+// status. Bodies leave only as JSON.
+//
+//nolint:gocritic // rp is a request-scoped value
+func ServePut(w http.ResponseWriter, r *http.Request, rp ResourcePath, target PutTarget, serve http.HandlerFunc) {
+	created := get(r, "", serve).status != http.StatusOK
+
+	rec := newRecorder()
+	serve(rec, r)
+
+	status := rec.status
+	if status == 0 {
+		status = http.StatusOK
+	}
+
+	copyHeaders(w.Header(), rec.header)
 
 	if status == http.StatusOK || status == http.StatusCreated {
-		if p.created {
+		status = http.StatusOK
+		if created {
 			status = http.StatusCreated
 		}
 
-		//nolint:staticcheck // handlers may set the header under ARM's spelling, a non-canonical key
-		if p.opURL != "" && len(p.Header()[asyncOperationHeader]) == 0 && p.Header().Get(asyncOperationHeader) == "" {
-			p.Header()[asyncOperationHeader] = []string{p.opURL}
-
-			// The operation has already finished; tell pollers not to wait.
-			if p.Header().Get(retryAfterHeader) == "" {
-				p.Header().Set(retryAfterHeader, "0")
-			}
-		}
+		setAsyncOperation(w.Header(), func() string {
+			return OperationStatusURL(r, rp.Subscription, target.Provider, putLocation(r, rp, rec, target, serve), target.OperationID())
+		})
 	}
 
-	p.ResponseWriter.WriteHeader(status)
+	writeRecorded(w, status, rec.body.Bytes())
 }
 
-func (p *putWriter) Write(b []byte) (int, error) {
-	if !p.wrote {
-		p.WriteHeader(http.StatusOK)
+// copyHeaders copies the recorded headers except the body framing, which the
+// JSON writer sets again.
+func copyHeaders(dst, src http.Header) {
+	for k, v := range src {
+		if k != contentTypeHeader && k != contentLengthHeader {
+			dst[k] = v
+		}
+	}
+}
+
+// putLocation is the region of the resource a PUT wrote: its own location,
+// else its parent's, else the provider default.
+//
+//nolint:gocritic // rp is a request-scoped value
+func putLocation(r *http.Request, rp ResourcePath, rec *recorder, target PutTarget, serve http.HandlerFunc) string {
+	loc := locationOf(rec.body.Bytes())
+	if loc == "" && rp.SubResource != "" {
+		parent := BuildResourceID(rp.Subscription, rp.ResourceGroup, rp.Provider, rp.ResourceType, rp.ResourceName)
+		loc = locationOf(get(r, parent, serve).body.Bytes())
 	}
 
-	return p.ResponseWriter.Write(b)
+	if loc == "" {
+		loc = target.DefaultLocation
+	}
+
+	return loc
+}
+
+// setAsyncOperation adds Azure-AsyncOperation and Retry-After: 0 (the
+// operation has already finished) unless the handler set them.
+func setAsyncOperation(h http.Header, opURL func() string) {
+	//nolint:staticcheck // handlers may set the header under ARM's spelling, a non-canonical key
+	if len(h[asyncOperationHeader]) > 0 || h.Get(http.CanonicalHeaderKey(asyncOperationHeader)) != "" {
+		return
+	}
+
+	h[asyncOperationHeader] = []string{opURL()}
+
+	if h.Get(retryAfterHeader) == "" {
+		h.Set(retryAfterHeader, "0")
+	}
+}
+
+// writeRecorded sends a recorded reply. A JSON body goes out through the JSON
+// encoder; anything else is dropped, since every ARM reply body is JSON.
+func writeRecorded(w http.ResponseWriter, status int, body []byte) {
+	if len(bytes.TrimSpace(body)) == 0 || !json.Valid(body) {
+		w.WriteHeader(status)
+		return
+	}
+
+	WriteJSON(w, status, json.RawMessage(body))
+}
+
+// locationOf reads the top-level location of a JSON resource body.
+func locationOf(body []byte) string {
+	var res struct {
+		Location string `json:"location"`
+	}
+
+	if json.Unmarshal(body, &res) != nil {
+		return ""
+	}
+
+	return strings.ReplaceAll(strings.ToLower(res.Location), " ", "")
 }
 
 // OperationStatusURL is the locations/{location}/operationStatuses URL of an

@@ -3,6 +3,7 @@ package vnet
 import (
 	"context"
 	"sort"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
@@ -14,8 +15,22 @@ import (
 //
 //nolint:gocritic // hugeParam: peering is a small value type; interface method signature cannot be changed.
 func (m *Mock) UpsertAzureVNetPeering(_ context.Context, vnetID string, peering driver.AzureVNetPeering) (driver.AzureVNetPeering, error) {
-	if !m.vpcs.Has(vnetID) {
+	vpc, ok := m.vpcs.Get(vnetID)
+	if !ok {
 		return driver.AzureVNetPeering{}, cerrors.Newf(cerrors.NotFound, "virtual network %q not found", vnetID)
+	}
+
+	local := []string{vpc.CIDRBlock}
+	if meta, found := m.azureVNetMeta.Get(vnetID); found && len(meta.AddressPrefixes) > 0 {
+		local = meta.AddressPrefixes
+	}
+
+	// Peered VNets cannot share address space.
+	if overlap := driver.OverlappingAzurePrefixes(local, peering.RemoteAddressSpace); len(overlap) > 0 {
+		return driver.AzureVNetPeering{}, &driver.AzureRuleError{
+			Code: driver.AzureCodeVnetAddressSpacesOverlap, Prefixes: overlap,
+			Message: "virtual networks cannot be peered because their address spaces overlap: " + strings.Join(overlap, ", "),
+		}
 	}
 
 	// Ensure the key exists so the Update below always finds it: a VNet's

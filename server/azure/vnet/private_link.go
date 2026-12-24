@@ -295,9 +295,10 @@ func (*Handler) getPrivateEndpoint(w http.ResponseWriter, r *http.Request, rp az
 }
 
 //nolint:gocritic // rp is a request-scoped value
-func (*Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
+func (h *Handler) deletePrivateEndpoint(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath,
 	svc netdriver.AzurePrivateLink,
 ) {
+	h.removeEndpointRecords(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	svc.DeleteAzurePrivateEndpoint(r.Context(), rp.ResourceGroup, rp.ResourceName)
 	writeAcceptedAsync(w, r, rp.Subscription, "pe-delete-"+rp.ResourceName, nil)
 }
@@ -625,6 +626,7 @@ func (h *Handler) purgePrivateLink(ctx context.Context, resourceGroup string) {
 
 	pes := svc.ListAzurePrivateEndpoints(ctx, resourceGroup)
 	for i := range pes {
+		h.removeEndpointRecords(ctx, pes[i].ResourceGroup, pes[i].Name)
 		svc.DeleteAzurePrivateEndpoint(ctx, pes[i].ResourceGroup, pes[i].Name)
 	}
 

@@ -177,3 +177,60 @@ func TestSDKCreateVMSetsNICBackReference(t *testing.T) {
 		t.Errorf("re-attach freed nic to vm-3: %v", err)
 	}
 }
+
+// Effective routes come back only for a NIC on a running VM: an unattached NIC
+// and one on a deallocated VM are refused.
+func TestSDKEffectiveRoutesNeedRunningVM(t *testing.T) {
+	cloudP := cloudemu.NewAzure(config.WithAccountID("sub-1"))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, Network: cloudP.VNet}))
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-1")
+
+	ctx := context.Background()
+
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	routes := func() error {
+		p, rerr := nicClient.BeginGetEffectiveRouteTable(ctx, "rg-1", "nic-r", nil)
+		if rerr != nil {
+			return rerr
+		}
+
+		_, rerr = p.PollUntilDone(ctx, nil)
+
+		return rerr
+	}
+
+	nicID := createSDKNIC(t, nicClient, "nic-r", "10.0.1.60")
+
+	var re *azcore.ResponseError
+	if err := routes(); !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unattached NIC: want 400, got %v", err)
+	}
+
+	vmClient := newSDKClient(t, ts)
+	if _, err := createSDKVMWithNIC(t, vmClient, "vm-r", nicID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := routes(); err != nil {
+		t.Fatalf("NIC on a running VM: %v", err)
+	}
+
+	dp, err := vmClient.BeginDeallocate(ctx, "rg-1", "vm-r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dp.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := routes(); !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest {
+		t.Fatalf("NIC on a deallocated VM: want 400, got %v", err)
+	}
+}

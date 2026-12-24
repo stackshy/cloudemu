@@ -4,12 +4,16 @@ import (
 	"context"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/network/armnetwork"
+
+	"github.com/stackshy/cloudemu/v2"
+	azureserver "github.com/stackshy/cloudemu/v2/server/azure"
 )
 
 // A create answers 201 and a replace 200, both with Azure-AsyncOperation, for
@@ -201,7 +205,11 @@ func TestSDKPeeringOverlapRefused(t *testing.T) {
 // The effective route table lists the VNet's system routes and the subnet's
 // user routes, the user default route overriding the Internet one.
 func TestSDKEffectiveRouteTable(t *testing.T) {
-	ts := newParityServer(t)
+	p := cloudemu.NewAzure()
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{Network: p.VNet, LB: p.LB}))
+	t.Cleanup(ts.Close)
+	ensureRG(t, ts, "sub-1", "rg-1")
+
 	ctx := context.Background()
 	opts := clientOpts(ts)
 	vnets, _ := armnetwork.NewVirtualNetworksClient("sub-1", fakeCred{}, opts)
@@ -256,6 +264,15 @@ func TestSDKEffectiveRouteTable(t *testing.T) {
 	}
 
 	if _, err := np.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := nics.BeginGetEffectiveRouteTable(ctx, "rg-1", "nic", nil); err == nil || errCode(t, err) != "BadRequest" {
+		t.Fatalf("effective routes of an unattached NIC: %v", err)
+	}
+
+	if err := p.VNet.AttachNetworkInterface(ctx, "rg-1", "nic",
+		"/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Compute/virtualMachines/vm"); err != nil {
 		t.Fatal(err)
 	}
 

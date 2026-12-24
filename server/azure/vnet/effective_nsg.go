@@ -67,32 +67,40 @@ func (h *Handler) nicPrimarySubnet(ctx context.Context, nic *netdriver.AzureNIC)
 	subnetID string, sub *netdriver.SubnetInfo, vnet *netdriver.VPCInfo,
 ) {
 	candidate := primaryIPConfigSubnetID(nic)
-	if candidate == "" {
+
+	sub, vnet = h.subnetByARMID(ctx, candidate)
+	if sub == nil {
 		return "", nil, nil
 	}
 
-	sp, ok := azurearm.ParsePath(candidate)
-	if !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
-		return "", nil, nil
+	return candidate, sub, vnet
+}
+
+// subnetByARMID resolves a subnet ARM id to the stored subnet and its VNet,
+// or nil when the id names no stored subnet.
+func (h *Handler) subnetByARMID(ctx context.Context, id string) (*netdriver.SubnetInfo, *netdriver.VPCInfo) {
+	sp, ok := azurearm.ParsePath(id)
+	if id == "" || !ok || sp.ResourceType != typeVNet || sp.SubResource != subResSubnets {
+		return nil, nil
 	}
 
 	vnet, err := findVNetByName(ctx, h.net, sp.ResourceName)
 	if err != nil {
-		return "", nil, nil
+		return nil, nil
 	}
 
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
-		return "", nil, nil
+		return nil, nil
 	}
 
 	for i := range subs {
 		if subs[i].VPCID == vnet.ID && tagOr(subs[i].Tags, armSubnetTag, "") == sp.SubResourceName {
-			return candidate, &subs[i], vnet
+			return &subs[i], vnet
 		}
 	}
 
-	return "", nil, nil
+	return nil, nil
 }
 
 // primaryIPConfigSubnetID returns the ARM subnet id of nic's primary

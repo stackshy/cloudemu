@@ -56,6 +56,11 @@ func (m *Mock) GetAzurePrivateEndpoint(
 
 // DeleteAzurePrivateEndpoint removes the endpoint, reporting whether it existed.
 func (m *Mock) DeleteAzurePrivateEndpoint(_ context.Context, resourceGroup, name string) bool {
+	// Serialized with the endpoint's other writers so a concurrent DNS zone
+	// group put cannot write a deleted endpoint back.
+	m.peMu.Lock()
+	defer m.peMu.Unlock()
+
 	return m.azurePrivateEndpoints.Delete(privateLinkKey(resourceGroup, name))
 }
 

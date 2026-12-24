@@ -3,6 +3,7 @@ package vnet
 import (
 	"context"
 	"errors"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -159,4 +160,92 @@ func TestNICInUseError(t *testing.T) {
 
 	err = m.DeleteNetworkInterface(ctx, "rg", "nic")
 	require.True(t, errors.As(err, &inUse))
+}
+
+func TestNSGRulesEnforcedByProvider(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vpc, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+	sg, err := m.CreateSecurityGroup(ctx, driver.SecurityGroupConfig{Name: "nsg", VPCID: vpc.ID})
+	require.NoError(t, err)
+
+	rule := func(name string, prio int) driver.AzureNSGRule {
+		return driver.AzureNSGRule{Name: name, Priority: prio, Direction: "Inbound", Access: "Allow", Protocol: "Tcp"}
+	}
+
+	var re *driver.AzureRuleError
+
+	err = m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100), rule("b", 100)}})
+	require.True(t, errors.As(err, &re))
+	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+
+	require.NoError(t, m.PutAzureNSGMetadata(ctx, sg.ID, driver.AzureNSGMetadata{SecurityRules: []driver.AzureNSGRule{rule("a", 100)}}))
+
+	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("b", 100))
+	require.True(t, errors.As(err, &re))
+	assert.Equal(t, driver.AzureCodeSecurityRuleConflict, re.Code)
+
+	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("c", 5000))
+	require.True(t, errors.As(err, &re))
+	assert.Equal(t, driver.AzureCodeSecurityRuleInvalidPriority, re.Code)
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	_, err = m.UpsertAzureNSGRule(ctx, sg.ID, rule("DenyAllInBound", 200))
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	got, err := m.UpsertAzureNSGRule(ctx, sg.ID, rule("a", 300))
+	require.NoError(t, err, "re-PUT of a rule may change its own priority")
+	assert.Len(t, got.SecurityRules, 1)
+}
+
+func TestPeeringOverlapEnforcedByProvider(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+
+	vpc, err := m.CreateVPC(ctx, driver.VPCConfig{CIDRBlock: "10.0.0.0/16"})
+	require.NoError(t, err)
+
+	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.0.128.0/17"}})
+
+	var re *driver.AzureRuleError
+	require.True(t, errors.As(err, &re))
+	assert.Equal(t, driver.AzureCodeVnetAddressSpacesOverlap, re.Code)
+	assert.Equal(t, []string{"10.0.0.0/16"}, re.Prefixes)
+
+	_, err = m.UpsertAzureVNetPeering(ctx, vpc.ID, driver.AzureVNetPeering{Name: "p", RemoteAddressSpace: []string{"10.1.0.0/16"}})
+	require.NoError(t, err)
+}
+
+// A zone group put racing an endpoint delete never writes the endpoint back.
+func TestPrivateEndpointDeleteRacesZoneGroupPut(t *testing.T) {
+	ctx := context.Background()
+	m := newTestMock()
+	group := driver.AzurePrivateDNSZoneGroup{Name: "g", Configs: []driver.AzurePrivateDNSZoneConfig{{Name: "a", PrivateDNSZoneID: "z"}}}
+
+	for range 200 {
+		m.PutAzurePrivateEndpoint(ctx, driver.AzurePrivateEndpoint{Name: "pe", ResourceGroup: "rg"})
+
+		var wg sync.WaitGroup
+
+		wg.Add(2)
+
+		go func() {
+			defer wg.Done()
+
+			_, _, _ = m.PutAzurePrivateDNSZoneGroup(ctx, "rg", "pe", group)
+		}()
+
+		go func() {
+			defer wg.Done()
+
+			m.DeleteAzurePrivateEndpoint(ctx, "rg", "pe")
+		}()
+
+		wg.Wait()
+
+		_, found := m.GetAzurePrivateEndpoint(ctx, "rg", "pe")
+		require.False(t, found, "a deleted endpoint came back")
+	}
 }

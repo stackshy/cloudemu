@@ -291,6 +291,11 @@ func TestSDKLBPutKeepsOmittedCollections(t *testing.T) {
 	}
 
 	put(&armnetwork.LoadBalancerPropertiesFormat{
+		FrontendIPConfigurations: []*armnetwork.FrontendIPConfiguration{{
+			Name: to.Ptr("fe"), Properties: &armnetwork.FrontendIPConfigurationPropertiesFormat{
+				PrivateIPAllocationMethod: to.Ptr(armnetwork.IPAllocationMethodDynamic),
+			},
+		}},
 		BackendAddressPools: []*armnetwork.BackendAddressPool{{Name: to.Ptr("pool")}},
 		Probes: []*armnetwork.Probe{{Name: to.Ptr("probe"), Properties: &armnetwork.ProbePropertiesFormat{
 			Port: to.Ptr[int32](80), Protocol: to.Ptr(armnetwork.ProbeProtocolTCP),
@@ -298,6 +303,10 @@ func TestSDKLBPutKeepsOmittedCollections(t *testing.T) {
 	}, "one")
 
 	kept := put(nil, "two")
+	if len(kept.Properties.FrontendIPConfigurations) != 1 {
+		t.Fatalf("frontends after a PUT without properties: %d", len(kept.Properties.FrontendIPConfigurations))
+	}
+
 	if len(kept.Properties.BackendAddressPools) != 1 || len(kept.Properties.Probes) != 1 || *kept.Tags["t"] != "two" {
 		t.Fatalf("after a PUT without children: pools %d probes %d", len(kept.Properties.BackendAddressPools), len(kept.Properties.Probes))
 	}
