@@ -69,6 +69,7 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	tenant := h.tenantForRequest(r)
 
 	appID := defaultAppID
+	audience := baseURL(r) + "/"
 
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, maxFormBytes)
@@ -78,10 +79,13 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if v := r.PostFormValue("client_id"); v != "" {
 			appID = v
 		}
+
+		if aud := requestedAudience(r.PostFormValue("scope"), r.PostFormValue("resource")); aud != "" {
+			audience = aud
+		}
 	}
 
 	now := h.clock.Now()
-	audience := baseURL(r) + "/"
 	access := signedJWT(&claims{
 		Audience:  audience,
 		Issuer:    "https://sts.windows.net/" + tenant + "/",
@@ -103,6 +107,35 @@ func (h *TokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		ExtExpiresIn: int(tokenLifetime.Seconds()),
 		AccessToken:  access,
 	})
+}
+
+// requestedAudience returns the aud claim Entra issues for a token request: the
+// resource of a v1 request, or the resource part of the first v2 scope that is
+// not an OpenID scope (https://storage.azure.com/.default gives
+// https://storage.azure.com). It returns "" when the request names neither, and
+// the caller then uses the emulator's own address.
+func requestedAudience(scope, resource string) string {
+	if resource = strings.TrimSpace(resource); resource != "" {
+		return resource
+	}
+
+	for _, s := range strings.Fields(scope) {
+		switch s {
+		case "openid", "profile", "email", "offline_access":
+			continue
+		}
+
+		// A v2 scope is {resource}/{permission}, for example /.default or
+		// /user_impersonation; the resource is everything before the last slash
+		// after the scheme.
+		if i := strings.LastIndex(s, "/"); i > strings.Index(s, "://")+2 {
+			return s[:i]
+		}
+
+		return s
+	}
+
+	return ""
 }
 
 // tenantForRequest returns the tenant GUID from the request path

@@ -233,7 +233,7 @@ func TestRestoreBackfillsPrimaryRegionFromARN(t *testing.T) {
 }
 
 func TestReplicaRegionNameValidated(t *testing.T) {
-	for _, region := range []string{"not-a-region", "eu-west", "EU-WEST-1", "euwest1", "eu-west-1 "} {
+	for _, region := range []string{"not-a-region", "eu-west", "EU-WEST-1", "euwest1", "eu-west-1 ", "xx-fake-1"} {
 		t.Run(region, func(t *testing.T) {
 			m := newTestMock()
 			ctx := context.Background()

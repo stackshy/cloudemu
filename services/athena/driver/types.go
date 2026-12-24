@@ -8,11 +8,15 @@ const (
 	WorkGroupStateDisabled = "DISABLED"
 )
 
-// Query-execution state values. A synchronous execution only ever reaches
-// SUCCEEDED or FAILED, so those are the states modeled here.
+// Query-execution state values. With async settling off an execution is born
+// SUCCEEDED or FAILED; with it on, it goes QUEUED, RUNNING, then its outcome, and
+// a stop moves a QUEUED or RUNNING one early.
 const (
+	QueryStateQueued    = "QUEUED"
+	QueryStateRunning   = "RUNNING"
 	QueryStateSucceeded = "SUCCEEDED"
 	QueryStateFailed    = "FAILED"
+	QueryStateCancelled = "CANCELLED" //nolint:misspell // the Athena API spells the state CANCELLED
 )
 
 // Statement-type values classified from the query text.
@@ -200,9 +204,18 @@ type QueryExecution struct {
 	Statistics            QueryExecutionStatistics
 	WorkGroup             string
 	EngineVersion         EngineVersion
+	// Settle drives the QUEUED, RUNNING, terminal progression under async
+	// settling. It is internal bookkeeping and not part of the wire shape.
+	Settle QuerySettle
 	// seq is an internal monotonic ordering key (most-recent-first listing); it
 	// is not part of the wire shape.
 	Seq int64
+}
+
+// QuerySettle records how an execution settles. Window is the total time from
+// submission to its outcome, zero when the execution settled at start.
+type QuerySettle struct {
+	Window time.Duration
 }
 
 // QueryExecutionStatus is the lifecycle status of a query execution.
@@ -268,9 +281,10 @@ const (
 // Data catalog status values. Creation and deletion settle synchronously, so
 // only the terminal values are modeled.
 const (
-	DataCatalogStatusCreateComplete = "CREATE_COMPLETE"
-	DataCatalogStatusCreateFailed   = "CREATE_FAILED"
-	DataCatalogStatusDeleteComplete = "DELETE_COMPLETE"
+	DataCatalogStatusCreateInProgress = "CREATE_IN_PROGRESS"
+	DataCatalogStatusCreateComplete   = "CREATE_COMPLETE"
+	DataCatalogStatusCreateFailed     = "CREATE_FAILED"
+	DataCatalogStatusDeleteComplete   = "DELETE_COMPLETE"
 )
 
 // DataCatalog is a registered data catalog. Status, ConnectionType and Error
@@ -283,6 +297,9 @@ type DataCatalog struct {
 	Status         string
 	ConnectionType string
 	Error          string
+	// ReadyAt is when a FEDERATED catalog still CREATE_IN_PROGRESS becomes
+	// CREATE_COMPLETE. Zero once settled. Not part of the wire shape.
+	ReadyAt time.Time
 }
 
 // CreateDataCatalogInput registers a data catalog.
@@ -330,4 +347,48 @@ type DataCatalogSummary struct {
 	Status         string
 	ConnectionType string
 	Error          string
+}
+
+// QueryRuntimeStatistics is the GetQueryRuntimeStatistics result.
+type QueryRuntimeStatistics struct {
+	Timeline    QueryRuntimeTimeline
+	Rows        QueryRuntimeRows
+	OutputStage *QueryStage
+}
+
+// QueryRuntimeTimeline is the timing breakdown of a query.
+type QueryRuntimeTimeline struct {
+	QueryQueueTimeInMillis           int64
+	QueryPlanningTimeInMillis        int64
+	EngineExecutionTimeInMillis      int64
+	ServicePreProcessingTimeInMillis int64
+	ServiceProcessingTimeInMillis    int64
+	TotalExecutionTimeInMillis       int64
+}
+
+// QueryRuntimeRows is the input and output volume of a query.
+type QueryRuntimeRows struct {
+	InputBytes  int64
+	InputRows   int64
+	OutputBytes int64
+	OutputRows  int64
+}
+
+// QueryStage is one stage of a query's execution plan.
+type QueryStage struct {
+	StageID       int64
+	State         string
+	ExecutionTime int64
+	InputBytes    int64
+	InputRows     int64
+	OutputBytes   int64
+	OutputRows    int64
+}
+
+// ExecutorSummary is one executor of a Spark session.
+type ExecutorSummary struct {
+	ExecutorID    string
+	ExecutorState string
+	ExecutorType  string
+	ExecutorSize  int64
 }

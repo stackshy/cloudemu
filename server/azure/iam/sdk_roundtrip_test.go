@@ -37,7 +37,14 @@ func newClientFactory(t *testing.T) (*armauthorization.ClientFactory, *httptest.
 	t.Helper()
 
 	cloudP := cloudemu.NewAzure()
-	srv := azureserver.New(azureserver.Drivers{IAM: cloudP.IAM})
+
+	return newClientFactoryFor(t, azureserver.New(azureserver.Drivers{IAM: cloudP.IAM}))
+}
+
+// newClientFactoryFor serves srv over TLS and returns an armauthorization
+// client factory pointed at it.
+func newClientFactoryFor(t *testing.T, srv http.Handler) (*armauthorization.ClientFactory, *httptest.Server) {
+	t.Helper()
 
 	ts := httptest.NewTLSServer(srv)
 	t.Cleanup(ts.Close)
@@ -199,7 +206,7 @@ func TestSDKAzureIAMRoleAssignmentLifecycle(t *testing.T) {
 
 	if _, err := roleDefs.CreateOrUpdate(ctx, testScope, roleDefID, armauthorization.RoleDefinition{
 		Properties: &armauthorization.RoleDefinitionProperties{
-			RoleName: to.Ptr("Reader"),
+			RoleName: to.Ptr("Lifecycle Reader"),
 			RoleType: to.Ptr("CustomRole"),
 		},
 	}, nil); err != nil {

@@ -1,0 +1,191 @@
+package secretmanager
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/secrets/driver"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func newClockMock() (*Mock, *config.FakeClock) {
+	clock := config.NewFakeClock(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+
+	return New(config.NewOptions(config.WithClock(clock), config.WithProjectID("p"))), clock
+}
+
+func TestCreateRejectsInvalidMetadata(t *testing.T) {
+	topics := []string{"projects/p/topics/t"}
+	manyLabels := map[string]string{}
+
+	for i := range maxLabels + 1 {
+		manyLabels["k"+strings.Repeat("x", i%50)+string(rune('a'+i%26))] = "v"
+	}
+
+	cases := map[string]driver.SecretConfig{
+		"label key uppercase":  {Tags: map[string]string{"BAD": "x"}},
+		"label value":          {Tags: map[string]string{"k": "A B"}},
+		"too many labels":      {Tags: manyLabels},
+		"annotation key":       {Annotations: map[string]string{"-x": "y"}},
+		"annotation size":      {Annotations: map[string]string{"k": strings.Repeat("v", maxAnnotationBytes)}},
+		"ttl negative":         {TTL: "-5s"},
+		"ttl unit":             {TTL: "1h"},
+		"ttl zero":             {TTL: "0s"},
+		"ttl and expireTime":   {TTL: "10s", ExpireTime: "2027-01-01T00:00:00Z"},
+		"expireTime past":      {ExpireTime: "2000-01-01T00:00:00Z"},
+		"topic name":           {Topics: []string{"junk"}},
+		"alias latest":         {VersionAliases: map[string]string{"latest": "1"}},
+		"alias start":          {VersionAliases: map[string]string{"1a": "1"}},
+		"alias target":         {VersionAliases: map[string]string{"prod": "x"}},
+		"destroy ttl short":    {VersionDestroyTTL: "60s"},
+		"rotation no topics":   {Rotation: &driver.GCPRotation{NextRotationTime: "2026-02-01T00:00:00Z"}},
+		"rotation period low":  {Topics: topics, Rotation: &driver.GCPRotation{RotationPeriod: "1s"}},
+		"rotation no next":     {Topics: topics, Rotation: &driver.GCPRotation{RotationPeriod: "3600s"}},
+		"rotation next soon":   {Topics: topics, Rotation: &driver.GCPRotation{NextRotationTime: "2026-01-01T00:01:00Z"}},
+		"replica empty":        {Replication: &driver.GCPReplication{UserManaged: []driver.GCPReplica{{}}}},
+		"replica duplicate":    {Replication: &driver.GCPReplication{UserManaged: []driver.GCPReplica{{Location: "a"}, {Location: "a"}}}},
+		"automatic cmek":       {Replication: &driver.GCPReplication{Automatic: true, AutomaticKMSKeyName: "key"}},
+		"replica cmek region":  {Replication: &driver.GCPReplication{UserManaged: []driver.GCPReplica{{Location: "us-east1", KMSKeyName: "projects/p/locations/global/keyRings/r/cryptoKeys/k"}}}},
+		"regional cmek format": {KMSKeyID: "nope"},
+	}
+
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			m, _ := newClockMock()
+			cfg.Name = "s"
+			_, err := m.CreateSecret(context.Background(), cfg, nil)
+			assert.True(t, cerrors.IsInvalidArgument(err), "got %v", err)
+		})
+	}
+}
+
+func TestPayloadRules(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	for _, value := range [][]byte{nil, make([]byte, maxPayloadBytes+1)} {
+		_, err = m.PutSecretValue(ctx, "s", value)
+		assert.True(t, cerrors.IsInvalidArgument(err), "len %d: %v", len(value), err)
+	}
+
+	zero := int64(0)
+	_, err = m.AddSecretVersion(ctx, "s", []byte("x"), &zero)
+	assert.True(t, cerrors.IsInvalidArgument(err), "explicit zero checksum must be verified: %v", err)
+
+	v, err := m.PutSecretValue(ctx, "s", make([]byte, maxPayloadBytes))
+	require.NoError(t, err)
+	assert.False(t, v.ClientSpecifiedChecksum)
+
+	_, err = m.GetSecretValue(ctx, "s", "9")
+	assert.True(t, cerrors.IsNotFound(err))
+}
+
+func TestExpiryDeletesSecret(t *testing.T) {
+	m, clock := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s", TTL: "60s"}, []byte("v"))
+	require.NoError(t, err)
+
+	clock.Advance(61 * time.Second)
+
+	list, err := m.ListSecrets(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, list)
+
+	_, err = m.GetSecret(ctx, "s")
+	assert.True(t, cerrors.IsNotFound(err))
+
+	_, err = m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+}
+
+func TestDelayedDestruction(t *testing.T) {
+	m, clock := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s", VersionDestroyTTL: "86400s"}, []byte("v"))
+	require.NoError(t, err)
+
+	v, err := m.DestroySecretVersion(ctx, "s", "1", "")
+	require.NoError(t, err)
+	assert.Equal(t, driver.VersionDisabled, v.State)
+	assert.NotEmpty(t, v.ScheduledDestroyTime)
+
+	// Enabling cancels the schedule.
+	v, err = m.EnableSecretVersion(ctx, "s", "1", "")
+	require.NoError(t, err)
+	assert.Empty(t, v.ScheduledDestroyTime)
+
+	_, err = m.DestroySecretVersion(ctx, "s", "1", "")
+	require.NoError(t, err)
+
+	clock.Advance(25 * time.Hour)
+
+	v, err = m.GetSecretVersion(ctx, "s", "1")
+	require.NoError(t, err)
+	assert.Equal(t, driver.VersionDestroyed, v.State)
+}
+
+func TestPatchValidatesAndIsAtomic(t *testing.T) {
+	m, clock := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{
+		Name:     "s",
+		Topics:   []string{"projects/p/topics/t"},
+		Rotation: &driver.GCPRotation{RotationPeriod: "3600s", NextRotationTime: "2026-01-02T00:00:00Z"},
+	}, nil)
+	require.NoError(t, err)
+
+	_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{
+		SetAnnotations: true, Annotations: map[string]string{"a": "b"},
+		SetLabels: true, Labels: map[string]string{"BAD": "x"},
+	})
+	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	got, err := m.GetSecret(ctx, "s")
+	require.NoError(t, err)
+	assert.Empty(t, got.Annotations, "a rejected patch changes nothing")
+
+	_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetTopics: true})
+	assert.True(t, cerrors.IsInvalidArgument(err), "rotation needs topics")
+
+	got, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{
+		SetRotationPeriod: true, Rotation: &driver.GCPRotation{RotationPeriod: "7200s"},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "2026-01-02T00:00:00Z", got.Rotation.NextRotationTime)
+
+	// A passed nextRotationTime does not block unrelated updates.
+	clock.Advance(48 * time.Hour)
+	_, err = m.PatchSecret(ctx, "s", driver.GCPSecretPatch{SetLabels: true, Labels: map[string]string{"a": "b"}})
+	require.NoError(t, err)
+}
+
+func TestIAMMemberValidation(t *testing.T) {
+	m, _ := newClockMock()
+	ctx := context.Background()
+	_, err := m.CreateSecret(ctx, driver.SecretConfig{Name: "s"}, nil)
+	require.NoError(t, err)
+
+	set := func(member string) error {
+		_, err := m.SetSecretIAMPolicy(ctx, "s", driver.GCPIAMPolicy{
+			Bindings: []driver.GCPIAMBinding{{Role: "roles/viewer", Members: []string{member}}},
+		})
+
+		return err
+	}
+
+	for _, bad := range []string{"bogus", "user:", "robot:x", "principal:x"} {
+		assert.True(t, cerrors.IsInvalidArgument(set(bad)), bad)
+	}
+
+	for _, good := range []string{"allUsers", "serviceAccount:a@p.iam.gserviceaccount.com", "deleted:user:a@b.c?uid=1"} {
+		assert.NoError(t, set(good), good)
+	}
+}

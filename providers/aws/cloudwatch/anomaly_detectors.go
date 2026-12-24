@@ -96,6 +96,10 @@ func (m *Mock) PutAnomalyDetector(_ context.Context, d driver.AnomalyDetector) e
 		return errors.Newf(errors.InvalidArgument, "a detector needs a namespace, metric name and stat, or metrics")
 	}
 
+	if err := validateMetricMath(d.Metrics, metricmath.ValidateOptions{Detector: true}); err != nil {
+		return err
+	}
+
 	m.alarmMu.Lock()
 	defer m.alarmMu.Unlock()
 

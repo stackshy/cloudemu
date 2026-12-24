@@ -7,6 +7,7 @@ package driver
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -299,8 +300,11 @@ type ModifyInstanceInput struct {
 	RestrictOutboundNetworkAccess string
 	// The fields below are AWS RDS ModifyDBInstance attributes; empty / zero /
 	// nil means "no change". NewInstanceID renames the instance (and its ARN).
-	NewInstanceID              string
-	BackupRetentionPeriod      int
+	NewInstanceID         string
+	BackupRetentionPeriod int
+	// BackupRetentionPeriodSet distinguishes an explicit 0 (disable automated
+	// backups) from an omitted BackupRetentionPeriod on ModifyInstance.
+	BackupRetentionPeriodSet   bool
 	PreferredBackupWindow      string
 	PreferredMaintenanceWindow string
 	StorageType                string
@@ -385,6 +389,32 @@ type ModifyInstanceInput struct {
 	// are recorded in Instance.PendingModifiedValues and the current values stay
 	// unchanged until the next maintenance window. Non-AWS engines ignore it.
 	ApplyImmediately bool
+	// AllowMajorVersionUpgrade (AWS RDS ModifyDBInstance / ModifyDBCluster)
+	// permits an EngineVersion change to a different major version. Without it
+	// a major upgrade is rejected with ErrInvalidParameterCombination.
+	AllowMajorVersionUpgrade bool
+}
+
+// ErrInvalidParameterCombination marks a request whose parameters are valid
+// individually but not together (AWS InvalidParameterCombination, HTTP 400).
+// Use errors.Is to detect it.
+var ErrInvalidParameterCombination = errors.New("InvalidParameterCombination")
+
+// ParameterCombinationError carries the human-readable message of an
+// ErrInvalidParameterCombination failure.
+type ParameterCombinationError struct{ Message string }
+
+// NewParameterCombinationError returns an error matching
+// ErrInvalidParameterCombination under errors.Is.
+func NewParameterCombinationError(msg string) error {
+	return &ParameterCombinationError{Message: msg}
+}
+
+func (e *ParameterCombinationError) Error() string { return e.Message }
+
+// Is reports whether target is ErrInvalidParameterCombination.
+func (*ParameterCombinationError) Is(target error) bool {
+	return target == ErrInvalidParameterCombination
 }
 
 // MaskedPassword is the placeholder RDS echoes for a pending master-password
@@ -403,7 +433,7 @@ type PendingModifiedValues struct {
 	// MasterUserPassword is always MaskedPassword ("****") when a password
 	// change is pending; the plaintext is never echoed.
 	MasterUserPassword    string
-	BackupRetentionPeriod int
+	BackupRetentionPeriod *int
 	MultiAZ               *bool
 	Iops                  int
 	StorageType           string
@@ -413,7 +443,29 @@ type PendingModifiedValues struct {
 // a nil PendingModifiedValues (which reads as absent) instead of an empty one.
 func (p *PendingModifiedValues) IsEmpty() bool {
 	return p.InstanceClass == "" && p.AllocatedStorage == 0 && p.EngineVersion == "" &&
-		p.MasterUserPassword == "" && p.BackupRetentionPeriod == 0 && p.MultiAZ == nil &&
+		p.MasterUserPassword == "" && p.BackupRetentionPeriod == nil && p.MultiAZ == nil &&
+		p.Iops == 0 && p.StorageType == ""
+}
+
+// ClusterPendingModifiedValues records the deferrable ModifyDBCluster changes
+// that are scheduled but not yet applied (ApplyImmediately=false). It is an
+// AWS RDS concept; other engines leave it nil.
+type ClusterPendingModifiedValues struct {
+	EngineVersion                    string
+	MasterUserPassword               string
+	DBClusterIdentifier              string
+	AllocatedStorage                 int
+	BackupRetentionPeriod            int
+	IAMDatabaseAuthenticationEnabled *bool
+	Iops                             int
+	StorageType                      string
+}
+
+// IsEmpty reports whether no deferrable cluster change is pending.
+func (p *ClusterPendingModifiedValues) IsEmpty() bool {
+	return p.EngineVersion == "" && p.MasterUserPassword == "" &&
+		p.DBClusterIdentifier == "" && p.AllocatedStorage == 0 &&
+		p.BackupRetentionPeriod == 0 && p.IAMDatabaseAuthenticationEnabled == nil &&
 		p.Iops == 0 && p.StorageType == ""
 }
 
@@ -576,6 +628,10 @@ type Cluster struct {
 	// DBCluster AssociatedRoles). Empty for non-AWS engines and clusters without
 	// role associations.
 	AssociatedRoles []DBClusterRole
+	// PendingModifiedValues holds deferrable ModifyDBCluster changes (such as
+	// EngineVersion) scheduled with ApplyImmediately=false until the next
+	// maintenance window. Nil when nothing is pending (AWS RDS DBCluster).
+	PendingModifiedValues *ClusterPendingModifiedValues
 	// Scope records where an Azure SQL logical server lives (subscription/
 	// resource group). Zero for AWS/GCP and unscoped portable callers.
 	Scope scope.Scope
@@ -1750,9 +1806,26 @@ type ModifyEventSubscriptionInput struct {
 type Event struct {
 	SourceIdentifier string
 	SourceType       string
+	SourceARN        string
 	Message          string
 	EventCategories  []string
 	Date             time.Time
+}
+
+// DescribeEventsInput holds the DescribeEvents filters. Zero values mean "not
+// supplied": with no StartTime/EndTime/Duration the window is the past 60
+// minutes, MaxRecords defaults to 100, and an empty Marker starts at the first
+// record.
+type DescribeEventsInput struct {
+	SourceType       string
+	SourceIdentifier string
+	EventCategories  []string
+	StartTime        time.Time
+	EndTime          time.Time
+	// Duration is the window length in minutes ending at EndTime (or now).
+	Duration   int
+	MaxRecords int
+	Marker     string
 }
 
 // EventCategoryGroup lists the event categories available for a source type.
@@ -1768,7 +1841,8 @@ type EventSubscriptions interface {
 	DescribeEventSubscriptions(ctx context.Context, names []string) ([]EventSubscription, error)
 	ModifyEventSubscription(ctx context.Context, name string, input ModifyEventSubscriptionInput) (*EventSubscription, error)
 	DeleteEventSubscription(ctx context.Context, name string) (*EventSubscription, error)
-	DescribeEvents(ctx context.Context, sourceType, sourceIdentifier string, categories []string) ([]Event, error)
+	// DescribeEvents returns matching events oldest first plus the next-page Marker.
+	DescribeEvents(ctx context.Context, input DescribeEventsInput) ([]Event, string, error)
 	DescribeEventCategories(ctx context.Context, sourceType string) ([]EventCategoryGroup, error)
 }
 

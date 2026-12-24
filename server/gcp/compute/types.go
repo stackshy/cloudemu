@@ -56,6 +56,7 @@ type instanceRequest struct {
 	Metadata           metadataBlock      `json:"metadata,omitempty"`
 	ServiceAccounts    []serviceAccount   `json:"serviceAccounts,omitempty"`
 	DeletionProtection bool               `json:"deletionProtection,omitempty"`
+	instanceExtras
 	// Scheduling and ShieldedInstanceConfig are pointers: nil means unset.
 	Scheduling             *scheduling             `json:"scheduling,omitempty"`
 	ShieldedInstanceConfig *shieldedInstanceConfig `json:"shieldedInstanceConfig,omitempty"`
@@ -81,7 +82,7 @@ type metadataItem struct {
 type attachedDisk struct {
 	Kind             string                `json:"kind,omitempty"`
 	Boot             bool                  `json:"boot,omitempty"`
-	AutoDelete       bool                  `json:"autoDelete,omitempty"`
+	AutoDelete       bool                  `json:"autoDelete"`
 	DeviceName       string                `json:"deviceName,omitempty"`
 	Index            int                   `json:"index,omitempty"`
 	Source           string                `json:"source,omitempty"`
@@ -100,12 +101,15 @@ type diskInitializeParams struct {
 }
 
 type networkInterface struct {
-	Name          string         `json:"name,omitempty"`
-	Network       string         `json:"network,omitempty"`
-	Subnetwork    string         `json:"subnetwork,omitempty"`
-	NetworkIP     string         `json:"networkIP,omitempty"`
-	StackType     string         `json:"stackType,omitempty"`
-	AccessConfigs []accessConfig `json:"accessConfigs,omitempty"`
+	Name        string `json:"name,omitempty"`
+	Network     string `json:"network,omitempty"`
+	Subnetwork  string `json:"subnetwork,omitempty"`
+	NetworkIP   string `json:"networkIP,omitempty"`
+	StackType   string `json:"stackType,omitempty"`
+	Fingerprint string `json:"fingerprint,omitempty"`
+	// AliasIPRanges round-trips verbatim.
+	AliasIPRanges json.RawMessage `json:"aliasIpRanges,omitempty"`
+	AccessConfigs []accessConfig  `json:"accessConfigs,omitempty"`
 }
 
 // accessConfig models compute#accessConfig, the external-IP mapping on a
@@ -119,6 +123,9 @@ type accessConfig struct {
 	Name        string `json:"name,omitempty"`
 	NatIP       string `json:"natIP,omitempty"`
 	NetworkTier string `json:"networkTier,omitempty"`
+
+	SetPublicPtr        bool   `json:"setPublicPtr,omitempty"`
+	PublicPtrDomainName string `json:"publicPtrDomainName,omitempty"`
 }
 
 type tagsBlock struct {
@@ -160,6 +167,7 @@ type shieldedInstanceConfig struct {
 
 // instanceResponse is the outbound shape for GET single, GET list element.
 type instanceResponse struct {
+	instanceExtras
 	Kind                   string                  `json:"kind"`
 	ID                     string                  `json:"id"`
 	Name                   string                  `json:"name"`

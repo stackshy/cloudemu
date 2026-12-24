@@ -252,9 +252,44 @@ func (s *Session) identify(r *Resource, m map[string]any) error {
 		return scopeErr
 	}
 
+	if r.ResourceGroup == "" && !subscriptionLevelType(typ) {
+		return invalid("The resource type " + quote(typ) + " cannot be deployed at subscription scope without a resource group. " +
+			"Add a 'resourceGroup' property to the resource or deploy it with a nested deployment into a resource group.")
+	}
+
 	r.ID, err = buildID(r.Subscription, r.ResourceGroup, typ, name)
 
 	return err
+}
+
+const (
+	typeResourceGroups = "Microsoft.Resources/resourceGroups"
+	typeDeployments    = "Microsoft.Resources/deployments"
+)
+
+// subscriptionLevelTypes are the resource types, besides resource groups and
+// deployments, that exist directly under a subscription.
+var subscriptionLevelTypes = []string{ //nolint:gochecknoglobals // read-only lookup table
+	"Microsoft.Authorization/", "Microsoft.Management/", "Microsoft.Security/", "Microsoft.Consumption/",
+	"Microsoft.Insights/diagnosticSettings", "Microsoft.Resources/tags", "Microsoft.Resources/policy",
+}
+
+// subscriptionLevelType reports whether a resource of typ can deploy at
+// subscription scope without a resource group.
+func subscriptionLevelType(typ string) bool {
+	if strings.EqualFold(typ, typeResourceGroups) || strings.EqualFold(typ, typeDeployments) {
+		return true
+	}
+
+	lower := strings.ToLower(typ)
+
+	for _, p := range subscriptionLevelTypes {
+		if strings.HasPrefix(lower, strings.ToLower(p)) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // scope sets the subscription and resource group a resource deploys to: the
@@ -295,7 +330,14 @@ func buildID(sub, rg, typ, name string) (string, error) {
 
 	var b strings.Builder
 
-	b.WriteString("/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/" + typeParts[0])
+	switch {
+	case strings.EqualFold(typ, typeResourceGroups):
+		return "/subscriptions/" + sub + "/resourceGroups/" + name, nil
+	case rg == "":
+		b.WriteString("/subscriptions/" + sub + "/providers/" + typeParts[0])
+	default:
+		b.WriteString("/subscriptions/" + sub + "/resourceGroups/" + rg + "/providers/" + typeParts[0])
+	}
 
 	for i, n := range nameParts {
 		b.WriteString("/" + typeParts[i+1] + "/" + n)

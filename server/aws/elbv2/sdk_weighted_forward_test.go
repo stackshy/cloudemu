@@ -193,13 +193,15 @@ func TestSDKELBWeightedMissingSecondaryTG(t *testing.T) {
 // begins advancing to healthy once a listener routes to it.
 func TestSDKELBUnusedHealthUntilAttached(t *testing.T) {
 	client := newSDKClient(t)
+
+	ids := launchInstances(t, client, 2)
 	ctx := context.Background()
 
 	tgARN := mkTG(t, client, "unattached-tg")
 
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}

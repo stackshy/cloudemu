@@ -3,23 +3,28 @@
 
 AWS's `timestreamwrite` service · portable interface `driver.Timestream` · [AWS index](./README.md)
 
-## Operations (13)
+## Operations (18)
 
 | Operation | Description |
 | --- | --- |
+| `CreateBatchLoadTask` |  |
 | `CreateDatabase` |  |
 | `CreateTable` |  |
 | `DeleteDatabase` |  |
 | `DeleteTable` |  |
+| `DescribeBatchLoadTask` |  |
 | `DescribeDatabase` |  |
 | `DescribeTable` |  |
+| `ListBatchLoadTasks` |  |
 | `ListDatabases` |  |
 | `ListTables` |  |
 | `ListTagsForResource` |  |
+| `ResumeBatchLoadTask` |  |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateDatabase` |  |
 | `UpdateTable` |  |
+| `WriteRecords` |  |
 
 ## Not in scope
 

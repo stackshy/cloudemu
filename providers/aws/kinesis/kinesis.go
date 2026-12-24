@@ -63,15 +63,23 @@ type streamData struct {
 	shards    []*shardState
 	consumers map[string]*driver.Consumer
 	tags      map[string]string
-	policy    string
-	maxRecKiB int32
-	warmMiBps int32
-	seq       int64 // per-stream monotonic sequence counter
+	// consumerTags holds tags on stream consumers, keyed by consumer name.
+	consumerTags map[string]map[string]string
+	// lastSubscribe is when each consumer+shard last opened a fresh
+	// SubscribeToShard subscription (transient, not snapshotted).
+	lastSubscribe map[string]time.Time
+	policy        string
+	maxRecKiB     int32
+	warmMiBps     int32
+	seq           int64 // per-stream monotonic sequence counter
 	// createWin overlays CREATING on the stored ACTIVE status for the settle
 	// window after CreateStream; deleteWin (with deleting set) reports DELETING
 	// until the stream is purged. Both are inactive unless config.AsyncSettle
 	// is on, and are transient (not snapshotted), like every settle window.
 	createWin settle.Window
+	// updateWin overlays UPDATING after a reshard, encryption change or
+	// warm-throughput change under AsyncSettle.
+	updateWin settle.Window
 	deleteWin settle.Window
 	deleting  bool
 	mu        sync.RWMutex

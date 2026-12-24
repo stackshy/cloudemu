@@ -15,6 +15,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/appsync/driver"
 )
 
@@ -33,6 +34,8 @@ type apiData struct {
 	schemaSet    bool
 	schemaStatus driver.SchemaStatus
 	resolvers    map[string]driver.Resolver
+	functions    map[string]driver.Function
+	cache        *driver.APICache
 	mu           sync.RWMutex
 }
 
@@ -40,13 +43,24 @@ type apiData struct {
 type Mock struct {
 	apis *memstore.Store[*apiData]
 	opts *config.Options
+	// cacheSettle holds the transient CREATING/MODIFYING/DELETING window of an
+	// API cache under AsyncSettle, keyed by apiId.
+	cacheSettle *settle.Set
+	// domains are the custom domain names; assocSettle holds the PROCESSING
+	// window of a domain API association, keyed by domain name.
+	domains     *memstore.Store[*domainData]
+	assocSettle *settle.Set
+	certs       CertificateResolver
 }
 
 // New creates a new AppSync mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		apis: memstore.New[*apiData](),
-		opts: opts,
+		apis:        memstore.New[*apiData](),
+		opts:        opts,
+		cacheSettle: settle.NewSet(),
+		domains:     memstore.New[*domainData](),
+		assocSettle: settle.NewSet(),
 	}
 }
 

@@ -84,6 +84,11 @@ type Route struct {
 	AuthorizationScopes []string
 	OperationName       string
 	APIGatewayManaged   bool
+
+	RouteResponseSelectionExpression string
+	ModelSelectionExpression         string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // JWTConfiguration is the configuration of a JWT authorizer.
@@ -125,6 +130,11 @@ type Integration struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression string
 	PassthroughBehavior         string
+
+	ConnectionID            string
+	ContentHandlingStrategy string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // Stage is a named deployment stage of an API (e.g. "$default", "prod").
@@ -141,6 +151,7 @@ type Stage struct {
 	APIGatewayManaged    bool
 
 	LastDeploymentStatusMessage string
+	AccessLogSettings           *AccessLogSettings
 }
 
 // Deployment is an immutable snapshot of an API's routes and integrations
@@ -220,6 +231,11 @@ type CreateRouteInput struct {
 	AuthorizerID        string
 	AuthorizationScopes []string
 	OperationName       string
+
+	RouteResponseSelectionExpression string
+	ModelSelectionExpression         string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // UpdateRouteInput carries the mutable fields UpdateRoute accepts. A nil
@@ -232,6 +248,11 @@ type UpdateRouteInput struct {
 	AuthorizerID        *string
 	OperationName       *string
 	AuthorizationScopes []string
+
+	RouteResponseSelectionExpression *string
+	ModelSelectionExpression         *string
+	RequestModels                    map[string]string
+	RequestParameters                map[string]ParamConstraint
 }
 
 // CreateAuthorizerInput carries the fields CreateAuthorizer accepts.
@@ -278,6 +299,11 @@ type CreateIntegrationInput struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression string
 	PassthroughBehavior         string
+
+	ConnectionID            string
+	ContentHandlingStrategy string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      string
 }
 
 // UpdateIntegrationInput carries the mutable fields UpdateIntegration accepts.
@@ -295,6 +321,11 @@ type UpdateIntegrationInput struct {
 	RequestTemplates            map[string]string
 	TemplateSelectionExpression *string
 	PassthroughBehavior         *string
+
+	ConnectionID            *string
+	ContentHandlingStrategy *string
+	TLSConfig               *TLSConfig
+	IntegrationSubtype      *string
 }
 
 // CreateStageInput carries the fields CreateStage accepts.
@@ -306,6 +337,7 @@ type CreateStageInput struct {
 	StageVariables       map[string]string
 	DefaultRouteSettings *RouteSettings
 	Tags                 map[string]string
+	AccessLogSettings    *AccessLogSettings
 }
 
 // UpdateStageInput carries the mutable fields UpdateStage accepts.
@@ -315,11 +347,40 @@ type UpdateStageInput struct {
 	DeploymentID         *string
 	StageVariables       map[string]string
 	DefaultRouteSettings *RouteSettings
+	AccessLogSettings    *AccessLogSettings
 }
 
-// APIGatewayV2 is the apigatewayv2 control-plane contract: API CRUD plus its
+// InvokeInput is one request to an API's execute-api endpoint. Path is the raw
+// request path as sent by the client (including any stage prefix) and
+// RawQuery the undecoded query string.
+type InvokeInput struct {
+	APIID     string
+	Method    string
+	Path      string
+	RawQuery  string
+	Headers   map[string][]string
+	Body      []byte
+	SourceIP  string
+	Host      string
+	Protocol  string
+	UserAgent string
+
+	// Stage, when set, is the stage a custom domain mapping selected and Path is
+	// already relative to it.
+	Stage string
+}
+
+// InvokeOutput is the HTTP response API Gateway returns to the caller.
+type InvokeOutput struct {
+	StatusCode int
+	Headers    map[string][]string
+	Body       []byte
+}
+
+// APIGatewayV2 is the apigatewayv2 contract: the control plane (API CRUD plus its
 // Route, Integration, Authorizer, Stage and Deployment sub-collections, and resource
-// tagging. Every list returns one page plus the next token ("" on the last).
+// tagging; every list returns one page plus the next token, "" on the last) and the
+// InvokeAPI data-plane entry point for HTTP APIs.
 type APIGatewayV2 interface {
 	CreateAPI(ctx context.Context, in *CreateAPIInput) (*API, error)
 	GetAPI(ctx context.Context, apiID string) (*API, error)
@@ -360,4 +421,9 @@ type APIGatewayV2 interface {
 	TagResource(ctx context.Context, resourceARN string, tags map[string]string) error
 	UntagResource(ctx context.Context, resourceARN string, tagKeys []string) error
 	GetTags(ctx context.Context, resourceARN string) (map[string]string, error)
+
+	// InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and
+	// route selection, CORS, authorization and the integration. Data-plane
+	// failures are returned as HTTP responses, not Go errors.
+	InvokeAPI(ctx context.Context, in *InvokeInput) (*InvokeOutput, error)
 }

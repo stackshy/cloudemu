@@ -133,7 +133,7 @@ func cloneMeta(meta *driver.Meta) driver.Meta {
 }
 
 // applyUpdate applies a mutation to the stored resource identified by name,
-// bumping UpdateTime, and returns a clone. It reports notFound when the resource
+// bumping UpdateTime, and returns a clone. It fails with missing when the resource
 // is absent. getMeta yields the embedded Meta pointer for the concrete type.
 func applyUpdate[T any](
 	m *Mock,
@@ -153,7 +153,7 @@ func applyUpdate[T any](
 		return v
 	})
 	if !ok {
-		return nil, notFound(kind, name)
+		return nil, missing(kind, name)
 	}
 
 	got, _ := store.Get(name)
@@ -162,11 +162,11 @@ func applyUpdate[T any](
 	return &out, nil
 }
 
-// describeEntity returns a clone of the stored resource, or notFound.
+// describeEntity returns a clone of the stored resource, or fails with missing.
 func describeEntity[T any](store *memstore.Store[T], kind, name string, clone func(*T) T) (*T, error) {
 	v, ok := store.Get(name)
 	if !ok {
-		return nil, notFound(kind, name)
+		return nil, missing(kind, name)
 	}
 
 	out := clone(&v)
@@ -174,10 +174,10 @@ func describeEntity[T any](store *memstore.Store[T], kind, name string, clone fu
 	return &out, nil
 }
 
-// deleteEntity removes the named resource, or reports notFound.
+// deleteEntity removes the named resource, or fails with missing.
 func deleteEntity[T any](store *memstore.Store[T], kind, name string) error {
 	if !store.Delete(name) {
-		return notFound(kind, name)
+		return missing(kind, name)
 	}
 
 	return nil

@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	bedrockdriver "github.com/stackshy/cloudemu/v2/services/bedrock/driver"
 	badriver "github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 	serverlessdriver "github.com/stackshy/cloudemu/v2/services/serverless/driver"
-	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // ControlPlane is the part of the bedrock-agent control plane the runtime
@@ -180,6 +180,4 @@ type promptOverrideJSON struct {
 }
 
 // ObjectReader is the part of S3 the runtime reads external sources from.
-type ObjectReader interface {
-	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
-}
+type ObjectReader = objstore.Reader

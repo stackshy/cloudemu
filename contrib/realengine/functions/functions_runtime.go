@@ -21,12 +21,13 @@ var (
 const frameworkHTTP = "http"
 
 // runtime describes how to execute a supported language runtime family: which
-// interpreter to spawn, the source-file extension for the handler, the default
-// source file used for a bare (dotless) HTTP entrypoint, and the bootstrap
-// script that loads the handler and runs it against the event.
+// interpreter to spawn, the source-file extensions tried for the handler (first
+// match wins), the default source file used for a bare (dotless) HTTP
+// entrypoint, and the bootstrap script that loads the handler and runs it
+// against the event.
 type runtime struct {
 	interpreter string
-	ext         string
+	exts        []string
 	runnerName  string
 	runnerSrc   string
 	defaultFile string // source file for a bare HTTP entrypoint (no file part)
@@ -41,7 +42,7 @@ func runtimeFor(id, framework string) (runtime, error) {
 
 	switch {
 	case strings.HasPrefix(lower, "python"):
-		rt := runtime{interpreter: "python3", ext: ".py", runnerName: "_cloudemu_runner.py", defaultFile: "main"}
+		rt := runtime{interpreter: "python3", exts: []string{".py"}, runnerName: "_cloudemu_runner.py", defaultFile: "main"}
 		if framework == frameworkHTTP {
 			rt.runnerSrc = pythonHTTPRunner
 		} else {
@@ -57,7 +58,9 @@ func runtimeFor(id, framework string) (runtime, error) {
 			return runtime{}, errNodeHTTPUnsupported
 		}
 
-		return runtime{interpreter: "node", ext: ".js", runnerName: "_cloudemu_runner.js",
+		// Lambda's Node runtimes accept CommonJS (.js, .cjs) and ES module
+		// (.mjs) handler files.
+		return runtime{interpreter: "node", exts: []string{".js", ".mjs", ".cjs"}, runnerName: "_cloudemu_runner.js",
 			runnerSrc: nodeRunner, defaultFile: "index"}, nil
 	default:
 		return runtime{}, fmt.Errorf("%q: %w", id, errUnsupportedRuntime)
@@ -85,7 +88,7 @@ def _run():
         result = fn(event, None)
         out = {"error": "", "payload": json.dumps(result)}
     except Exception as e:
-        out = {"error": "%s: %s" % (type(e).__name__, e), "payload": ""}
+        out = {"error": "%s: %s" % (type(e).__name__, e), "errorType": type(e).__name__, "payload": ""}
 
     with open(result_file, "w") as f:
         json.dump(out, f)
@@ -98,18 +101,38 @@ _run()
 // object built here with the stdlib only (no Flask dependency) and returns a
 // Flask-coercible value (dict→JSON, str, or a (body, ...) tuple). The event
 // bytes arrive on stdin as the request body; get_json() parses them, .data
-// exposes the raw bytes, and .args/.headers are empty. The return value is
+// exposes the raw bytes, and .method, .path, .args and .headers describe the
+// HTTP request (POST / with none when invoked directly). The return value is
 // JSON-encoded into payload the way Flask would coerce it; a raised exception
 // becomes the function-error path.
 const pythonHTTPRunner = `import sys, os, json, importlib.util
+from urllib.parse import parse_qsl
+
+class _Headers(dict):
+    def __init__(self, items):
+        super().__init__((k.lower(), ", ".join(v)) for k, v in items.items())
+
+    def __getitem__(self, key):
+        return super().__getitem__(key.lower())
+
+    def __contains__(self, key):
+        return super().__contains__(key.lower())
+
+    def get(self, key, default=None):
+        return super().get(key.lower(), default)
 
 class _Request:
     def __init__(self, raw):
         self._raw = raw
         self.data = raw.encode("utf-8")
+        req = json.loads(os.environ.get("_CLOUDEMU_HTTP_REQUEST") or "{}")
+        self.method = req.get("method") or "POST"
+        self.path = req.get("path") or "/"
+        self.query_string = req.get("rawQuery", "").encode("utf-8")
         self.args = {}
-        self.headers = {}
-        self.method = "POST"
+        for k, v in parse_qsl(req.get("rawQuery", ""), keep_blank_values=True):
+            self.args.setdefault(k, v)
+        self.headers = _Headers(req.get("headers") or {})
 
     def get_json(self, silent=False, force=False):
         if not self._raw.strip():
@@ -149,7 +172,7 @@ def _run():
             raise ValueError("function returned None (no response)")
         out = {"error": "", "payload": _encode(result)}
     except Exception as e:
-        out = {"error": "%s: %s" % (type(e).__name__, e), "payload": ""}
+        out = {"error": "%s: %s" % (type(e).__name__, e), "errorType": type(e).__name__, "payload": ""}
 
     with open(result_file, "w") as f:
         json.dump(out, f)
@@ -157,9 +180,26 @@ def _run():
 _run()
 `
 
-// nodeRunner mirrors pythonRunner for Node: require the handler module, await
-// handler(event, ctx), and write {error, payload}.
+// nodeRunner mirrors pythonRunner for Node: load the handler module, await
+// handler(event, ctx), and write {error, errorType, payload}. A .mjs file (or a
+// .js file in a "type": "module" package) is an ES module and is loaded with
+// import(); everything else uses require().
 const nodeRunner = `const fs = require("fs");
+const { pathToFileURL } = require("url");
+
+async function load(file) {
+  if (file.endsWith(".mjs")) {
+    return import(pathToFileURL(file).href);
+  }
+  try {
+    return require(file);
+  } catch (e) {
+    if (e && e.code === "ERR_REQUIRE_ESM") {
+      return import(pathToFileURL(file).href);
+    }
+    throw e;
+  }
+}
 
 async function run() {
   const handlerFile = process.env._CLOUDEMU_HANDLER_FILE;
@@ -171,8 +211,8 @@ async function run() {
 
   let out;
   try {
-    const mod = require(handlerFile);
-    const fn = mod[funcName];
+    const mod = await load(handlerFile);
+    const fn = typeof mod[funcName] === "function" ? mod[funcName] : (mod.default || {})[funcName];
     if (typeof fn !== "function") {
       throw new Error("handler '" + funcName + "' is not an exported function");
     }
@@ -181,7 +221,7 @@ async function run() {
   } catch (e) {
     const name = e && e.name ? e.name : "Error";
     const msg = e && e.message ? e.message : String(e);
-    out = { error: name + ": " + msg, payload: "" };
+    out = { error: name + ": " + msg, errorType: name, payload: "" };
   }
 
   fs.writeFileSync(resultFile, JSON.stringify(out));

@@ -2,15 +2,14 @@ package kubernetes
 
 import (
 	"fmt"
-	"io"
 	"math"
 	"net/http"
 
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/util/intstr"
 )
 
 // subresourceEviction is the pods subresource a real apiserver serves at
@@ -29,12 +28,6 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	// The Eviction body (policy/v1 Eviction, carrying only ObjectMeta and
-	// optional DeleteOptions) adds nothing this handler needs (namespace and
-	// name already come from the URL), but real clients send one, so it must
-	// be drained rather than left to leak the connection.
-	_, _ = io.Copy(io.Discard, r.Body)
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -47,31 +40,111 @@ func (s *ClusterState) evictPod(w http.ResponseWriter, r *http.Request, namespac
 		return
 	}
 
-	if status := s.checkPDBAllowsEvictionLocked(namespace, pod); status != nil {
-		writeJSON(w, http.StatusTooManyRequests, status)
+	if !checkPreconditions(w, r, "Pod", pod) {
+		return
+	}
+
+	// A Pod that no longer counts towards any budget is simply deleted.
+	if !canIgnorePDB(pod) {
+		if status := s.checkPDBAllowsEvictionLocked(namespace, pod, isDryRun(r)); status != nil {
+			writeJSON(w, int(status.Code), status)
+
+			return
+		}
+	}
+
+	if !isDryRun(r) {
+		s.setDisruptionTargetLocked(pod)
+		s.deletePodRequestLocked(r, pod)
+	}
+
+	writeJSON(w, http.StatusCreated, &metav1.Status{
+		TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
+		Status:   metav1.StatusSuccess,
+		Code:     http.StatusCreated,
+	})
+}
+
+func canIgnorePDB(pod *corev1.Pod) bool {
+	return podTerminal(pod) || pod.Status.Phase == corev1.PodPending || pod.DeletionTimestamp != nil
+}
+
+// checkPDBAllowsEvictionLocked returns a non-nil Status when the eviction is
+// refused: 429 when the matching PodDisruptionBudget has no disruption left,
+// 500 when more than one matches. Callers hold s.mu.
+func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod, dryRun bool) *metav1.Status {
+	matching := s.matchingPDBsLocked(namespace, pod)
+
+	switch {
+	case len(matching) == 0:
+		return nil
+	case len(matching) > 1:
+		return &metav1.Status{
+			TypeMeta: metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1},
+			Status:   metav1.StatusFailure,
+			Code:     http.StatusInternalServerError,
+			Message:  "This pod has more than one PodDisruptionBudget, which the eviction subresource does not support.",
+		}
+	}
+
+	pdb := matching[0]
+
+	var c disruptionCounts
+	if dryRun {
+		c = s.disruptionCountsLocked(pdb)
+	} else {
+		c = s.refreshPDBStatusLocked(pdb)
+	}
+
+	if !podReady(pod) && unhealthyEvictable(pdb, c.healthy, c.desired) {
+		return nil
+	}
+
+	if c.allowed == 0 {
+		return pdbBlockedStatus(pdb.Name, c.desired, c.healthy)
+	}
+
+	return nil
+}
+
+// setDisruptionTargetLocked records why pod is going away, once. Callers hold
+// s.mu.
+func (s *ClusterState) setDisruptionTargetLocked(pod *corev1.Pod) {
+	condition := corev1.PodCondition{
+		Type: corev1.DisruptionTarget, Status: corev1.ConditionTrue, LastTransitionTime: s.now(),
+		Reason: "EvictionByEvictionAPI", Message: "Eviction API: evicting",
+	}
+
+	for i := range pod.Status.Conditions {
+		current := &pod.Status.Conditions[i]
+		if current.Type != condition.Type {
+			continue
+		}
+
+		if current.Status != condition.Status || current.Reason != condition.Reason {
+			*current = condition
+			pod.ResourceVersion = s.nextClusterRVLocked()
+		}
 
 		return
 	}
 
-	delete(s.pods, key)
-	s.resyncEndpointsForNamespaceLocked(namespace)
-	s.wPods.publish(EventDeleted, namespace, *pod.DeepCopy())
-
-	writeJSON(w, http.StatusOK, &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusSuccess,
-		Code:     http.StatusOK,
-		Message:  "eviction complete",
-	})
+	pod.Status.Conditions = append(pod.Status.Conditions, condition)
+	pod.ResourceVersion = s.nextClusterRVLocked()
 }
 
-// checkPDBAllowsEvictionLocked returns a non-nil 429 Status if evicting pod
-// would violate a PodDisruptionBudget in namespace whose selector matches it.
-// Every matching PDB's status is refreshed with the current observed counts
-// regardless of the outcome, mirroring what the (absent) disruption
-// controller would compute. Callers hold s.mu.
-func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev1.Pod) *metav1.Status {
-	var blocked *metav1.Status
+// unhealthyEvictable reports whether a Pod that is not Ready may be evicted
+// without spending the budget.
+func unhealthyEvictable(pdb *policyv1.PodDisruptionBudget, healthy, desiredHealthy int) bool {
+	if p := pdb.Spec.UnhealthyPodEvictionPolicy; p != nil && *p == policyv1.AlwaysAllow {
+		return true
+	}
+
+	return desiredHealthy > 0 && healthy >= desiredHealthy
+}
+
+func (s *ClusterState) matchingPDBsLocked(namespace string, pod *corev1.Pod) []*policyv1.PodDisruptionBudget {
+	var out []*policyv1.PodDisruptionBudget
 
 	for _, pdb := range s.pdbs {
 		if pdb.Namespace != namespace || pdb.Spec.Selector == nil {
@@ -79,45 +152,12 @@ func (s *ClusterState) checkPDBAllowsEvictionLocked(namespace string, pod *corev
 		}
 
 		sel, err := metav1.LabelSelectorAsSelector(pdb.Spec.Selector)
-		if err != nil || !sel.Matches(labels.Set(pod.Labels)) {
-			continue
-		}
-
-		expected, healthy := s.matchingPodCountsLocked(namespace, sel)
-		desiredHealthy, allowed := disruptionBudget(pdb, expected, healthy)
-
-		updatePDBStatusLocked(pdb, healthy, desiredHealthy, allowed, expected)
-
-		if allowed <= 0 && blocked == nil {
-			blocked = pdbBlockedStatus(pdb.Name, desiredHealthy, healthy)
+		if err == nil && sel.Matches(labels.Set(pod.Labels)) {
+			out = append(out, pdb)
 		}
 	}
 
-	return blocked
-}
-
-// matchingPodCountsLocked returns, among namespace's non-terminal Pods
-// matching sel: expected (the total count) and healthy (those Running and
-// Ready), the inputs a PodDisruptionBudget's status is computed from.
-// Callers hold s.mu.
-func (s *ClusterState) matchingPodCountsLocked(namespace string, sel labels.Selector) (expected, healthy int) {
-	for _, p := range s.pods {
-		if p.Namespace != namespace || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-
-		if !sel.Matches(labels.Set(p.Labels)) {
-			continue
-		}
-
-		expected++
-
-		if p.Status.Phase == corev1.PodRunning && podReady(p) {
-			healthy++
-		}
-	}
-
-	return expected, healthy
+	return out
 }
 
 func podReady(p *corev1.Pod) bool {
@@ -130,40 +170,13 @@ func podReady(p *corev1.Pod) bool {
 	return false
 }
 
-// disruptionBudget resolves a PDB's minAvailable/maxUnavailable (int or
-// percent of expected) into the desired healthy count and how many further
-// disruptions are currently allowed against it.
-func disruptionBudget(pdb *policyv1.PodDisruptionBudget, expected, healthy int) (desiredHealthy, allowed int) {
-	switch {
-	case pdb.Spec.MinAvailable != nil:
-		v, err := intstr.GetScaledValueFromIntOrPercent(pdb.Spec.MinAvailable, expected, true)
-		if err != nil {
-			v = expected
-		}
-
-		desiredHealthy = v
-	case pdb.Spec.MaxUnavailable != nil:
-		v, err := intstr.GetScaledValueFromIntOrPercent(pdb.Spec.MaxUnavailable, expected, false)
-		if err != nil {
-			v = 0
-		}
-
-		desiredHealthy = expected - v
-	default:
-		desiredHealthy = 0
-	}
-
-	return desiredHealthy, healthy - desiredHealthy
-}
-
-// updatePDBStatusLocked mirrors the observed counts onto the PDB's status, the
-// same fields the (absent) disruption controller would keep in sync. Callers
-// hold s.mu.
-func updatePDBStatusLocked(pdb *policyv1.PodDisruptionBudget, healthy, desiredHealthy, allowed, expected int) {
-	pdb.Status.CurrentHealthy = int32(healthy)        //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.DesiredHealthy = int32(desiredHealthy) //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.ExpectedPods = int32(expected)         //nolint:gosec // pod counts are far below int32 range
-	pdb.Status.DisruptionsAllowed = clampToInt32(allowed)
+// updatePDBStatusLocked mirrors the computed counts onto the PDB's status.
+// Callers hold s.mu.
+func updatePDBStatusLocked(pdb *policyv1.PodDisruptionBudget, c disruptionCounts) {
+	pdb.Status.CurrentHealthy = clampToInt32(c.healthy)
+	pdb.Status.DesiredHealthy = clampToInt32(c.desired)
+	pdb.Status.ExpectedPods = clampToInt32(c.expected)
+	pdb.Status.DisruptionsAllowed = clampToInt32(c.allowed)
 	pdb.Status.ObservedGeneration = pdb.Generation
 }
 
@@ -189,16 +202,18 @@ func clampToInt32(v int) int32 {
 // pdbBlockedStatus builds the 429 Status a real apiserver returns when an
 // eviction would violate a PodDisruptionBudget.
 func pdbBlockedStatus(pdbName string, desiredHealthy, healthy int) *metav1.Status {
-	msg := fmt.Sprintf(
-		"Cannot evict pod as it would violate the pod's disruption budget %q: needs %d healthy pods, has %d",
-		pdbName, desiredHealthy, healthy,
-	)
+	status := apierrors.NewTooManyRequests("Cannot evict pod as it would violate the pod's disruption budget.", 0).ErrStatus
+	status.TypeMeta = metav1.TypeMeta{Kind: kindStatus, APIVersion: apiVersionV1}
 
-	return &metav1.Status{
-		TypeMeta: metav1.TypeMeta{Kind: "Status", APIVersion: "v1"},
-		Status:   metav1.StatusFailure,
-		Code:     http.StatusTooManyRequests,
-		Reason:   metav1.StatusReasonTooManyRequests,
-		Message:  msg,
+	if status.Details == nil {
+		status.Details = &metav1.StatusDetails{}
 	}
+
+	status.Details.Causes = append(status.Details.Causes, metav1.StatusCause{
+		Type: policyv1.DisruptionBudgetCause,
+		Message: fmt.Sprintf("The disruption budget %s needs %d healthy pods and has %d currently",
+			pdbName, desiredHealthy, healthy),
+	})
+
+	return &status
 }

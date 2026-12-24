@@ -878,6 +878,10 @@
         "name": "GetTags"
       },
       {
+        "name": "InvokeAPI",
+        "doc": "InvokeAPI serves a request to an HTTP API's execute-api endpoint: stage and"
+      },
+      {
         "name": "TagResource"
       },
       {
@@ -900,6 +904,153 @@
       },
       {
         "name": "UpdateStage"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "DomainNames",
+        "doc": "DomainNames is the custom domain name and API mapping sub-API.",
+        "operations": [
+          {
+            "name": "CreateAPIMapping"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteAPIMapping"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "GetAPIMapping"
+          },
+          {
+            "name": "GetAPIMappings"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "GetDomainNames"
+          },
+          {
+            "name": "UpdateAPIMapping"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
+      {
+        "name": "DomainResolver",
+        "doc": "DomainResolver maps a request Host and path to the API stage a custom domain",
+        "operations": [
+          {
+            "name": "HasDomain",
+            "doc": "HasDomain reports whether host is a registered custom domain."
+          },
+          {
+            "name": "ResolveDomain"
+          }
+        ]
+      },
+      {
+        "name": "ImportExport",
+        "doc": "ImportExport is the OpenAPI import and export sub-API for HTTP APIs.",
+        "operations": [
+          {
+            "name": "ExportAPI"
+          },
+          {
+            "name": "ImportAPI"
+          },
+          {
+            "name": "ReimportAPI"
+          }
+        ]
+      },
+      {
+        "name": "Models",
+        "doc": "Models is the model sub-API.",
+        "operations": [
+          {
+            "name": "CreateModel"
+          },
+          {
+            "name": "DeleteModel"
+          },
+          {
+            "name": "GetModel"
+          },
+          {
+            "name": "GetModelTemplate"
+          },
+          {
+            "name": "GetModels"
+          },
+          {
+            "name": "UpdateModel"
+          }
+        ]
+      },
+      {
+        "name": "Responses",
+        "doc": "Responses is the route response and integration response sub-API.",
+        "operations": [
+          {
+            "name": "CreateIntegrationResponse"
+          },
+          {
+            "name": "CreateRouteResponse"
+          },
+          {
+            "name": "DeleteIntegrationResponse"
+          },
+          {
+            "name": "DeleteRouteResponse"
+          },
+          {
+            "name": "GetIntegrationResponse"
+          },
+          {
+            "name": "GetIntegrationResponses"
+          },
+          {
+            "name": "GetRouteResponse"
+          },
+          {
+            "name": "GetRouteResponses"
+          },
+          {
+            "name": "UpdateIntegrationResponse"
+          },
+          {
+            "name": "UpdateRouteResponse"
+          }
+        ]
+      },
+      {
+        "name": "VpcLinks",
+        "doc": "VpcLinks is the VPC link sub-API of API Gateway v2.",
+        "operations": [
+          {
+            "name": "CreateVpcLink"
+          },
+          {
+            "name": "DeleteVpcLink"
+          },
+          {
+            "name": "GetVpcLink"
+          },
+          {
+            "name": "GetVpcLinks"
+          },
+          {
+            "name": "UpdateVpcLink"
+          }
+        ]
       }
     ],
     "providers": {
@@ -1307,10 +1458,22 @@
     "interface": "AppSync",
     "operations": [
       {
+        "name": "AssociateAPI"
+      },
+      {
+        "name": "CreateAPICache"
+      },
+      {
         "name": "CreateAPIKey"
       },
       {
         "name": "CreateDataSource"
+      },
+      {
+        "name": "CreateDomainName"
+      },
+      {
+        "name": "CreateFunction"
       },
       {
         "name": "CreateGraphqlAPI"
@@ -1322,10 +1485,19 @@
         "name": "CreateType"
       },
       {
+        "name": "DeleteAPICache"
+      },
+      {
         "name": "DeleteAPIKey"
       },
       {
         "name": "DeleteDataSource"
+      },
+      {
+        "name": "DeleteDomainName"
+      },
+      {
+        "name": "DeleteFunction"
       },
       {
         "name": "DeleteGraphqlAPI"
@@ -1337,7 +1509,25 @@
         "name": "DeleteType"
       },
       {
+        "name": "DisassociateAPI"
+      },
+      {
+        "name": "FlushAPICache"
+      },
+      {
+        "name": "GetAPIAssociation"
+      },
+      {
+        "name": "GetAPICache"
+      },
+      {
         "name": "GetDataSource"
+      },
+      {
+        "name": "GetDomainName"
+      },
+      {
+        "name": "GetFunction"
       },
       {
         "name": "GetGraphqlAPI"
@@ -1359,6 +1549,12 @@
       },
       {
         "name": "ListDataSources"
+      },
+      {
+        "name": "ListDomainNames"
+      },
+      {
+        "name": "ListFunctions"
       },
       {
         "name": "ListGraphqlAPIs"
@@ -1385,10 +1581,19 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateAPICache"
+      },
+      {
         "name": "UpdateAPIKey"
       },
       {
         "name": "UpdateDataSource"
+      },
+      {
+        "name": "UpdateDomainName"
+      },
+      {
+        "name": "UpdateFunction"
       },
       {
         "name": "UpdateGraphqlAPI"
@@ -1401,6 +1606,72 @@
       }
     ],
     "optionalCapabilities": [
+      {
+        "name": "Domains",
+        "doc": "Domains is the custom-domain-name surface of AppSync.",
+        "operations": [
+          {
+            "name": "AssociateAPI"
+          },
+          {
+            "name": "CreateDomainName"
+          },
+          {
+            "name": "DeleteDomainName"
+          },
+          {
+            "name": "DisassociateAPI"
+          },
+          {
+            "name": "GetAPIAssociation"
+          },
+          {
+            "name": "GetDomainName"
+          },
+          {
+            "name": "ListDomainNames"
+          },
+          {
+            "name": "UpdateDomainName"
+          }
+        ]
+      },
+      {
+        "name": "FunctionsAndCache",
+        "doc": "FunctionsAndCache is the pipeline-function and API-cache surface of AppSync.",
+        "operations": [
+          {
+            "name": "CreateAPICache"
+          },
+          {
+            "name": "CreateFunction"
+          },
+          {
+            "name": "DeleteAPICache"
+          },
+          {
+            "name": "DeleteFunction"
+          },
+          {
+            "name": "FlushAPICache"
+          },
+          {
+            "name": "GetAPICache"
+          },
+          {
+            "name": "GetFunction"
+          },
+          {
+            "name": "ListFunctions"
+          },
+          {
+            "name": "UpdateAPICache"
+          },
+          {
+            "name": "UpdateFunction"
+          }
+        ]
+      },
       {
         "name": "SchemaAndResolvers",
         "doc": "SchemaAndResolvers is the GraphQL schema and resolver surface of AppSync.",
@@ -1527,6 +1798,48 @@
     }
   },
   {
+    "service": "aro",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "CreateOrUpdateCluster"
+      },
+      {
+        "name": "DeleteCluster"
+      },
+      {
+        "name": "Error"
+      },
+      {
+        "name": "GetCluster"
+      },
+      {
+        "name": "Kubeconfig"
+      },
+      {
+        "name": "ListAllClusters"
+      },
+      {
+        "name": "ListClusters"
+      },
+      {
+        "name": "ListClustersByResourceGroup"
+      },
+      {
+        "name": "PurgeResourceGroup"
+      },
+      {
+        "name": "Unwrap"
+      },
+      {
+        "name": "UpdateCluster"
+      }
+    ],
+    "providers": {
+      "azure": "ARO"
+    }
+  },
+  {
     "service": "athena",
     "interface": "Athena",
     "operations": [
@@ -1595,6 +1908,10 @@
         "doc": "GetQueryResults returns the result rows for a SUCCEEDED execution. DDL and"
       },
       {
+        "name": "GetQueryRuntimeStatistics",
+        "doc": "GetQueryRuntimeStatistics returns the timeline, row counts and output stage"
+      },
+      {
         "name": "GetTableMetadata",
         "doc": "GetTableMetadata returns a table's metadata, or an error tagged"
       },
@@ -1608,6 +1925,14 @@
       },
       {
         "name": "ListDatabases"
+      },
+      {
+        "name": "ListEngineVersions",
+        "doc": "ListEngineVersions lists the engine versions a workgroup can select."
+      },
+      {
+        "name": "ListExecutors",
+        "doc": "ListExecutors lists a Spark session's executors. Sessions are not emulated,"
       },
       {
         "name": "ListNamedQueries",
@@ -1638,7 +1963,7 @@
       },
       {
         "name": "StopQueryExecution",
-        "doc": "StopQueryExecution is a no-op on an already-terminal execution; it errors"
+        "doc": "StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is"
       },
       {
         "name": "TagResource"
@@ -3980,6 +4305,39 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccessControl",
+        "doc": "AccessControl is an OPTIONAL AWS-only capability, discovered by type assertion, for RBAC users and groups.",
+        "operations": [
+          {
+            "name": "CreateUser"
+          },
+          {
+            "name": "CreateUserGroup"
+          },
+          {
+            "name": "DeleteUser"
+          },
+          {
+            "name": "DeleteUserGroup"
+          },
+          {
+            "name": "DescribeUserGroups"
+          },
+          {
+            "name": "DescribeUsers"
+          },
+          {
+            "name": "ModifyReplicationGroupUserGroups"
+          },
+          {
+            "name": "ModifyUser"
+          },
+          {
+            "name": "ModifyUserGroup"
+          }
+        ]
+      },
+      {
         "name": "AccessKeys",
         "doc": "AccessKeys is an OPTIONAL capability, discovered by type assertion. Azure",
         "operations": [
@@ -3990,6 +4348,15 @@
           {
             "name": "RegenerateCacheKey",
             "doc": "RegenerateCacheKey rotates the requested key (\"Primary\" or \"Secondary\")"
+          }
+        ]
+      },
+      {
+        "name": "EventLog",
+        "doc": "EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.",
+        "operations": [
+          {
+            "name": "DescribeEvents"
           }
         ]
       },
@@ -4028,6 +4395,36 @@
         ]
       },
       {
+        "name": "RedisInstanceOps",
+        "doc": "RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for",
+        "operations": [
+          {
+            "name": "AuthString",
+            "doc": "AuthString returns the AUTH string, empty when AUTH is disabled."
+          },
+          {
+            "name": "ExportCache",
+            "doc": "ExportCache writes the instance data to a gs://bucket/object URI."
+          },
+          {
+            "name": "FailoverCache",
+            "doc": "FailoverCache swaps the primary of a STANDARD_HA instance. An empty"
+          },
+          {
+            "name": "ImportCache",
+            "doc": "ImportCache replaces the instance data with the gs://bucket/object file."
+          },
+          {
+            "name": "RescheduleMaintenance",
+            "doc": "RescheduleMaintenance moves the instance's pending maintenance. scheduleTime"
+          },
+          {
+            "name": "UpgradeRedisVersion",
+            "doc": "UpgradeRedisVersion moves an instance to a newer Redis version. A version"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroups",
         "doc": "ReplicationGroups is an OPTIONAL capability, discovered by type assertion.",
         "operations": [
@@ -4042,6 +4439,54 @@
           },
           {
             "name": "ModifyReplicationGroup"
+          }
+        ]
+      },
+      {
+        "name": "ServerlessCaches",
+        "doc": "ServerlessCaches is an OPTIONAL AWS-only capability, discovered by type assertion, for serverless caches.",
+        "operations": [
+          {
+            "name": "CopyServerlessCacheSnapshot"
+          },
+          {
+            "name": "CreateServerlessCache"
+          },
+          {
+            "name": "CreateServerlessCacheSnapshot"
+          },
+          {
+            "name": "DeleteServerlessCache"
+          },
+          {
+            "name": "DeleteServerlessCacheSnapshot"
+          },
+          {
+            "name": "DescribeServerlessCacheSnapshots"
+          },
+          {
+            "name": "DescribeServerlessCaches"
+          },
+          {
+            "name": "ExportServerlessCacheSnapshot"
+          },
+          {
+            "name": "ModifyServerlessCache"
+          }
+        ]
+      },
+      {
+        "name": "ShardManager",
+        "doc": "ShardManager is an OPTIONAL AWS-only capability, discovered by type assertion, for shards, replica scaling and failover.",
+        "operations": [
+          {
+            "name": "ModifyReplicationGroupShardConfiguration"
+          },
+          {
+            "name": "SetReplicaCount"
+          },
+          {
+            "name": "TestFailover"
           }
         ]
       },
@@ -4434,6 +4879,13 @@
         "doc": "Distributions."
       },
       {
+        "name": "CreateEntity",
+        "doc": "Tags (ARN-keyed)."
+      },
+      {
+        "name": "CreateFunction"
+      },
+      {
         "name": "CreateInvalidation",
         "doc": "Invalidations (synchronous: every invalidation is Completed immediately)."
       },
@@ -4454,6 +4906,12 @@
         "name": "DeleteDistribution"
       },
       {
+        "name": "DeleteEntity"
+      },
+      {
+        "name": "DeleteFunction"
+      },
+      {
         "name": "DeleteOriginAccessControl"
       },
       {
@@ -4463,10 +4921,16 @@
         "name": "DeleteResponseHeadersPolicy"
       },
       {
+        "name": "DescribeFunction"
+      },
+      {
         "name": "GetCachePolicy"
       },
       {
         "name": "GetDistribution"
+      },
+      {
+        "name": "GetEntity"
       },
       {
         "name": "GetInvalidation"
@@ -4484,7 +4948,17 @@
         "name": "ListCachePolicies"
       },
       {
+        "name": "ListDistributionIDsByRef",
+        "doc": "ListDistributionIDsByRef returns the ids of the distributions whose"
+      },
+      {
         "name": "ListDistributions"
+      },
+      {
+        "name": "ListEntities"
+      },
+      {
+        "name": "ListFunctions"
       },
       {
         "name": "ListInvalidations"
@@ -4500,11 +4974,16 @@
         "name": "ListResponseHeadersPolicies"
       },
       {
-        "name": "ListTagsForResource",
-        "doc": "Tags (ARN-keyed)."
+        "name": "ListTagsForResource"
+      },
+      {
+        "name": "PublishFunction"
       },
       {
         "name": "TagResource"
+      },
+      {
+        "name": "TestFunction"
       },
       {
         "name": "UntagResource"
@@ -4514,6 +4993,12 @@
       },
       {
         "name": "UpdateDistribution"
+      },
+      {
+        "name": "UpdateEntity"
+      },
+      {
+        "name": "UpdateFunction"
       },
       {
         "name": "UpdateOriginAccessControl"
@@ -4562,6 +5047,10 @@
     "interface": "CloudRun",
     "operations": [
       {
+        "name": "CancelExecution",
+        "doc": "CancelExecution cancels the tasks of the named execution that have not"
+      },
+      {
         "name": "CreateJob",
         "doc": "CreateJob stores a job spec. It does not run anything; RunJob does."
       },
@@ -4570,8 +5059,16 @@
         "doc": "CreateService stores a service spec and materializes its first Revision,"
       },
       {
+        "name": "DeleteExecution",
+        "doc": "DeleteExecution removes an execution and returns the removed value."
+      },
+      {
         "name": "DeleteJob",
         "doc": "DeleteJob removes a job and stops any container workloads its executions"
+      },
+      {
+        "name": "DeleteJobWithOptions",
+        "doc": "DeleteJobWithOptions is DeleteJob with an etag precondition and"
       },
       {
         "name": "DeleteRevision",
@@ -4580,6 +5077,10 @@
       {
         "name": "DeleteService",
         "doc": "DeleteService removes a service and its revisions."
+      },
+      {
+        "name": "DeleteServiceWithOptions",
+        "doc": "DeleteServiceWithOptions is DeleteService with an etag precondition and"
       },
       {
         "name": "GetExecution",
@@ -4596,6 +5097,10 @@
       {
         "name": "GetService",
         "doc": "GetService returns a service by name (bare service id or a fully"
+      },
+      {
+        "name": "GetTask",
+        "doc": "GetTask returns a task by name (bare task id {execution}-{index} or a"
       },
       {
         "name": "Invoke",
@@ -4618,12 +5123,20 @@
         "doc": "ListServices returns every stored service."
       },
       {
+        "name": "ListTasks",
+        "doc": "ListTasks returns the tasks of the named execution."
+      },
+      {
         "name": "RegisterHandler",
         "doc": "RegisterHandler plugs a Go handler in for the named service (bare id),"
       },
       {
         "name": "RunJob",
         "doc": "RunJob creates and runs one Execution of the named job, blocking until"
+      },
+      {
+        "name": "RunJobWithOptions",
+        "doc": "RunJobWithOptions is RunJob with the per-run overrides (task count,"
       },
       {
         "name": "UpdateJob",
@@ -5128,6 +5641,180 @@
         "name": "UpdateRepository"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "Access",
+        "doc": "Access is the optional capability behind `aws codeartifact login`.",
+        "operations": [
+          {
+            "name": "GetAuthorizationToken",
+            "doc": "GetAuthorizationToken issues a bearer token for a domain; a zero durationSeconds means the default lifetime."
+          },
+          {
+            "name": "GetRepositoryEndpoint",
+            "doc": "GetRepositoryEndpoint returns the URL of a repository for one package format (\"\", \"ipv4\" or \"dualstack\" endpoint type)."
+          }
+        ]
+      },
+      {
+        "name": "PackageGroups",
+        "doc": "PackageGroups is the optional capability for package groups.",
+        "operations": [
+          {
+            "name": "CreatePackageGroup",
+            "doc": "CreatePackageGroup creates a package group."
+          },
+          {
+            "name": "DeletePackageGroup",
+            "doc": "DeletePackageGroup deletes a group; its children move up to its parent."
+          },
+          {
+            "name": "DescribePackageGroup",
+            "doc": "DescribePackageGroup returns a package group with its parent and effective restrictions."
+          },
+          {
+            "name": "GetAssociatedPackageGroup",
+            "doc": "GetAssociatedPackageGroup returns the group a package coordinate belongs to and how strongly."
+          },
+          {
+            "name": "ListAllowedRepositoriesForGroup",
+            "doc": "ListAllowedRepositoriesForGroup lists the allowed repositories of one restriction type."
+          },
+          {
+            "name": "ListAssociatedPackages",
+            "doc": "ListAssociatedPackages lists the packages whose most specific group is the given one."
+          },
+          {
+            "name": "ListPackageGroups",
+            "doc": "ListPackageGroups lists a domain's package groups."
+          },
+          {
+            "name": "ListSubPackageGroups",
+            "doc": "ListSubPackageGroups lists the direct children of a package group."
+          },
+          {
+            "name": "UpdatePackageGroup",
+            "doc": "UpdatePackageGroup changes the contact info and description of a group."
+          },
+          {
+            "name": "UpdatePackageGroupOriginConfiguration",
+            "doc": "UpdatePackageGroupOriginConfiguration sets restriction modes and edits the allowed repository lists."
+          }
+        ]
+      },
+      {
+        "name": "PackageVersions",
+        "doc": "PackageVersions is the optional capability for package versions and their assets.",
+        "operations": [
+          {
+            "name": "CopyPackageVersions",
+            "doc": "CopyPackageVersions copies versions between two repositories of one domain."
+          },
+          {
+            "name": "DeletePackageVersions",
+            "doc": "DeletePackageVersions removes versions and their assets."
+          },
+          {
+            "name": "DescribePackageVersion",
+            "doc": "DescribePackageVersion returns the description of one package version."
+          },
+          {
+            "name": "DisposePackageVersions",
+            "doc": "DisposePackageVersions deletes the assets of versions and marks them Disposed."
+          },
+          {
+            "name": "GetPackageVersionAsset",
+            "doc": "GetPackageVersionAsset returns the bytes of one asset."
+          },
+          {
+            "name": "GetPackageVersionReadme",
+            "doc": "GetPackageVersionReadme returns the identity of a version; generic versions have no readme text."
+          },
+          {
+            "name": "ListPackageVersionAssets",
+            "doc": "ListPackageVersionAssets lists the assets of a package version."
+          },
+          {
+            "name": "ListPackageVersionDependencies",
+            "doc": "ListPackageVersionDependencies returns the identity of a version; generic versions have no dependencies."
+          },
+          {
+            "name": "ListPackageVersions",
+            "doc": "ListPackageVersions lists the versions of a package, newest published first."
+          },
+          {
+            "name": "PublishPackageVersion",
+            "doc": "PublishPackageVersion adds an asset to a generic package version, creating the version when needed."
+          },
+          {
+            "name": "UpdatePackageVersionsStatus",
+            "doc": "UpdatePackageVersionsStatus moves versions to Archived, Published or Unlisted."
+          }
+        ]
+      },
+      {
+        "name": "Packages",
+        "doc": "Packages is the optional capability for package records and their origin controls.",
+        "operations": [
+          {
+            "name": "DeletePackage",
+            "doc": "DeletePackage deletes a package with all its versions and assets."
+          },
+          {
+            "name": "DescribePackage",
+            "doc": "DescribePackage returns a package record."
+          },
+          {
+            "name": "ListPackages",
+            "doc": "ListPackages lists the packages of a repository."
+          },
+          {
+            "name": "PutPackageOriginConfiguration",
+            "doc": "PutPackageOriginConfiguration sets a package's origin controls, creating an empty record when it does not exist."
+          }
+        ]
+      },
+      {
+        "name": "Policies",
+        "doc": "Policies is the optional capability for domain and repository permissions policies.",
+        "operations": [
+          {
+            "name": "DeleteDomainPermissionsPolicy",
+            "doc": "DeleteDomainPermissionsPolicy removes the resource policy from a domain."
+          },
+          {
+            "name": "DeleteRepositoryPermissionsPolicy",
+            "doc": "DeleteRepositoryPermissionsPolicy removes the resource policy from a repository."
+          },
+          {
+            "name": "GetDomainPermissionsPolicy",
+            "doc": "GetDomainPermissionsPolicy returns the resource policy on a domain."
+          },
+          {
+            "name": "GetRepositoryPermissionsPolicy",
+            "doc": "GetRepositoryPermissionsPolicy returns the resource policy on a repository."
+          },
+          {
+            "name": "PutDomainPermissionsPolicy",
+            "doc": "PutDomainPermissionsPolicy sets the resource policy on a domain."
+          },
+          {
+            "name": "PutRepositoryPermissionsPolicy",
+            "doc": "PutRepositoryPermissionsPolicy sets the resource policy on a repository."
+          }
+        ]
+      },
+      {
+        "name": "RepositoryAdministratorLister",
+        "doc": "RepositoryAdministratorLister is the optional capability behind the administrator-account filter of",
+        "operations": [
+          {
+            "name": "ListRepositoriesInDomainByAdministrator",
+            "doc": "ListRepositoriesInDomainByAdministrator lists a domain's repositories administered by one account."
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "CodeArtifact"
     }
@@ -5558,6 +6245,73 @@
         ]
       },
       {
+        "name": "AzureCapacityReservations",
+        "doc": "AzureCapacityReservations is an optional Azure-only capability for capacity",
+        "operations": [
+          {
+            "name": "DeleteCapacityReservation"
+          },
+          {
+            "name": "DeleteCapacityReservationGroup",
+            "doc": "DeleteCapacityReservationGroup is FailedPrecondition while the group"
+          },
+          {
+            "name": "GetCapacityReservation"
+          },
+          {
+            "name": "GetCapacityReservationGroup"
+          },
+          {
+            "name": "ListCapacityReservationGroups"
+          },
+          {
+            "name": "ListCapacityReservations"
+          },
+          {
+            "name": "PutCapacityReservation",
+            "doc": "PutCapacityReservation creates or replaces a reservation. The group"
+          },
+          {
+            "name": "PutCapacityReservationGroup",
+            "doc": "PutCapacityReservationGroup creates or replaces a group. A change to"
+          }
+        ]
+      },
+      {
+        "name": "AzureDedicatedHosts",
+        "doc": "AzureDedicatedHosts is an optional Azure-only capability for dedicated host",
+        "operations": [
+          {
+            "name": "DeleteDedicatedHost"
+          },
+          {
+            "name": "DeleteDedicatedHostGroup",
+            "doc": "DeleteDedicatedHostGroup is FailedPrecondition while the group still"
+          },
+          {
+            "name": "GetDedicatedHost"
+          },
+          {
+            "name": "GetDedicatedHostGroup"
+          },
+          {
+            "name": "ListDedicatedHostGroups",
+            "doc": "ListDedicatedHostGroups lists the groups of a subscription, narrowed to"
+          },
+          {
+            "name": "ListDedicatedHosts"
+          },
+          {
+            "name": "PutDedicatedHost",
+            "doc": "PutDedicatedHost creates or replaces a host. The group must exist"
+          },
+          {
+            "name": "PutDedicatedHostGroup",
+            "doc": "PutDedicatedHostGroup creates or replaces a group. A fault domain count"
+          }
+        ]
+      },
+      {
         "name": "AzureDiskAccessor",
         "doc": "AzureDiskAccessor is an optional Azure-only capability for the managed-disk",
         "operations": [
@@ -5612,6 +6366,53 @@
         ]
       },
       {
+        "name": "AzureGalleries",
+        "doc": "AzureGalleries is an optional Azure-only capability for Azure Compute",
+        "operations": [
+          {
+            "name": "DeleteGallery",
+            "doc": "DeleteGallery is FailedPrecondition while the gallery has image"
+          },
+          {
+            "name": "DeleteGalleryImage",
+            "doc": "DeleteGalleryImage is FailedPrecondition while the definition has"
+          },
+          {
+            "name": "DeleteGalleryImageVersion"
+          },
+          {
+            "name": "GetGallery"
+          },
+          {
+            "name": "GetGalleryImage"
+          },
+          {
+            "name": "GetGalleryImageVersion"
+          },
+          {
+            "name": "ListGalleries"
+          },
+          {
+            "name": "ListGalleryImageVersions"
+          },
+          {
+            "name": "ListGalleryImages"
+          },
+          {
+            "name": "PutGallery",
+            "doc": "PutGallery creates or replaces a gallery. An invalid name is"
+          },
+          {
+            "name": "PutGalleryImage",
+            "doc": "PutGalleryImage creates or replaces an image definition. The gallery"
+          },
+          {
+            "name": "PutGalleryImageVersion",
+            "doc": "PutGalleryImageVersion creates or replaces a version. The image"
+          }
+        ]
+      },
+      {
         "name": "AzureProximityPlacementGroups",
         "doc": "AzureProximityPlacementGroups is an optional Azure-only capability for",
         "operations": [
@@ -5647,6 +6448,24 @@
           {
             "name": "UpdateKeyPair",
             "doc": "UpdateKeyPair updates the public key and/or tags of an existing key pair."
+          }
+        ]
+      },
+      {
+        "name": "AzureSnapshotController",
+        "doc": "AzureSnapshotController is an optional Azure-only capability for the managed",
+        "operations": [
+          {
+            "name": "GrantSnapshotAccess",
+            "doc": "GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot."
+          },
+          {
+            "name": "RevokeSnapshotAccess",
+            "doc": "RevokeSnapshotAccess revokes any SAS previously granted on the snapshot."
+          },
+          {
+            "name": "UpdateSnapshot",
+            "doc": "UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows"
           }
         ]
       },
@@ -6672,6 +7491,15 @@
         "name": "GetDimensionValues"
       },
       {
+        "name": "GetSavingsPlansCoverage"
+      },
+      {
+        "name": "GetSavingsPlansUtilization"
+      },
+      {
+        "name": "GetSavingsPlansUtilizationDetails"
+      },
+      {
         "name": "GetTags"
       }
     ],
@@ -7678,6 +8506,92 @@
         "doc": "UpdateZone applies the mutable fields (tags) of an existing zone,"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is the optional GCP Cloud DNS surface beyond the cross-cloud DNS",
+        "operations": [
+          {
+            "name": "AppendChange",
+            "doc": "AppendChange appends a change to the zone's log and assigns its id, the"
+          },
+          {
+            "name": "ApplyChange",
+            "doc": "ApplyChange deletes and then adds record sets as one unit: every"
+          },
+          {
+            "name": "CreatePolicy"
+          },
+          {
+            "name": "CreateResponsePolicy"
+          },
+          {
+            "name": "CreateResponsePolicyRule"
+          },
+          {
+            "name": "DeletePolicy",
+            "doc": "DeletePolicy fails while the policy is still attached to a network."
+          },
+          {
+            "name": "DeleteResponsePolicy",
+            "doc": "DeleteResponsePolicy fails while the policy has rules or networks."
+          },
+          {
+            "name": "DeleteResponsePolicyRule"
+          },
+          {
+            "name": "GetPolicy"
+          },
+          {
+            "name": "GetResponsePolicy"
+          },
+          {
+            "name": "GetResponsePolicyRule"
+          },
+          {
+            "name": "GetZoneOperation"
+          },
+          {
+            "name": "ListChanges",
+            "doc": "ListChanges returns the zone's changes, oldest first."
+          },
+          {
+            "name": "ListDNSKeys",
+            "doc": "ListDNSKeys returns the zone's DNSSEC keys: empty unless DNSSEC is on or"
+          },
+          {
+            "name": "ListPolicies"
+          },
+          {
+            "name": "ListResponsePolicies"
+          },
+          {
+            "name": "ListResponsePolicyRules"
+          },
+          {
+            "name": "ListZoneOperations"
+          },
+          {
+            "name": "RecordZoneOperation",
+            "doc": "RecordZoneOperation appends an operation to the zone's log and assigns its id."
+          },
+          {
+            "name": "UpdatePolicy",
+            "doc": "UpdatePolicy replaces the stored policy of the same name with p."
+          },
+          {
+            "name": "UpdateResponsePolicy"
+          },
+          {
+            "name": "UpdateResponsePolicyRule"
+          },
+          {
+            "name": "ValidateRecordSet",
+            "doc": "ValidateRecordSet applies Cloud DNS's record set rules (type, rrdata"
+          }
+        ]
+      }
+    ],
     "providers": {
       "aws": "Route53",
       "azure": "DNS",
@@ -8210,7 +9124,7 @@
   },
   {
     "service": "emr",
-    "interface": "provider-native",
+    "interface": "EMR",
     "operations": [
       {
         "name": "AddInstanceGroups"
@@ -8397,6 +9311,38 @@
       {
         "name": "UpdateEventBus",
         "doc": "UpdateEventBus replaces the mutable fields (tags) of an existing"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "EventarcResources",
+        "doc": "EventarcResources serves GCP Eventarc's channels and Advanced resources.",
+        "operations": [
+          {
+            "name": "CreateEventarcResource",
+            "doc": "CreateEventarcResource validates and stores a resource."
+          },
+          {
+            "name": "DeleteEventarcResource",
+            "doc": "DeleteEventarcResource removes a resource and returns it."
+          },
+          {
+            "name": "EventarcProviders",
+            "doc": "EventarcProviders lists the event providers, ordered by id."
+          },
+          {
+            "name": "GetEventarcResource",
+            "doc": "GetEventarcResource returns one resource."
+          },
+          {
+            "name": "ListEventarcResources",
+            "doc": "ListEventarcResources lists one kind in a project and location."
+          },
+          {
+            "name": "UpdateEventarcResource",
+            "doc": "UpdateEventarcResource applies a field-masked update."
+          }
+        ]
       }
     ],
     "providers": {
@@ -8632,6 +9578,9 @@
         "name": "RollbackNodePool"
       },
       {
+        "name": "SetAddons"
+      },
+      {
         "name": "SetClusterLogging"
       },
       {
@@ -8639,6 +9588,9 @@
       },
       {
         "name": "SetLegacyAbac"
+      },
+      {
+        "name": "SetLocations"
       },
       {
         "name": "SetMaintenancePolicy"
@@ -8668,7 +9620,13 @@
         "name": "UpdateCluster"
       },
       {
+        "name": "UpdateMaster"
+      },
+      {
         "name": "UpdateNodePool"
+      },
+      {
+        "name": "Zones"
       }
     ],
     "providers": {
@@ -10330,6 +11288,45 @@
         ]
       },
       {
+        "name": "GCPExtras",
+        "doc": "GCPExtras is an optional capability for GCP-only IAM operations.",
+        "operations": [
+          {
+            "name": "AccessKeyDisabled"
+          },
+          {
+            "name": "DeletedRole"
+          },
+          {
+            "name": "DeletedRoles"
+          },
+          {
+            "name": "SetAccessKeyDisabled"
+          },
+          {
+            "name": "SetUserDisabled"
+          },
+          {
+            "name": "UndeleteRole"
+          },
+          {
+            "name": "UndeleteUser"
+          },
+          {
+            "name": "UpdateRole"
+          },
+          {
+            "name": "UpdateUser"
+          },
+          {
+            "name": "UserByUniqueID"
+          },
+          {
+            "name": "UserDisabled"
+          }
+        ]
+      },
+      {
         "name": "PermissionEvaluator",
         "doc": "PermissionEvaluator is an optional capability: an IAM implementation that",
         "operations": [
@@ -11681,6 +12678,15 @@
     ],
     "optionalCapabilities": [
       {
+        "name": "AccountLimitsDescriber",
+        "doc": "AccountLimitsDescriber is implemented by drivers that report the account",
+        "operations": [
+          {
+            "name": "DescribeAccountLimits"
+          }
+        ]
+      },
+      {
         "name": "AzureLoadBalancers",
         "doc": "AzureLoadBalancers is an OPTIONAL, type-asserted capability. The Azure",
         "operations": [
@@ -11751,6 +12757,16 @@
         ]
       },
       {
+        "name": "GCPBodyValidator",
+        "doc": "GCPBodyValidator is an OPTIONAL, type-asserted capability implemented only by",
+        "operations": [
+          {
+            "name": "ValidateGCPBody",
+            "doc": "ValidateGCPBody rejects a request body with an invalid name or enum value."
+          }
+        ]
+      },
+      {
         "name": "GCPComputeResourceStore",
         "doc": "GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -11782,6 +12798,39 @@
         "operations": [
           {
             "name": "PatchGCPForwardingRule"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetworkEndpointStore",
+        "doc": "GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AttachGCPNetworkEndpoints"
+          },
+          {
+            "name": "DetachGCPNetworkEndpoints"
+          },
+          {
+            "name": "ListGCPNetworkEndpoints"
+          }
+        ]
+      },
+      {
+        "name": "GCPSecurityPolicyRules",
+        "doc": "GCPSecurityPolicyRules is an OPTIONAL, type-asserted capability implemented",
+        "operations": [
+          {
+            "name": "AddGCPSecurityPolicyRule"
+          },
+          {
+            "name": "GetGCPSecurityPolicyRule"
+          },
+          {
+            "name": "PatchGCPSecurityPolicyRule"
+          },
+          {
+            "name": "RemoveGCPSecurityPolicyRule"
           }
         ]
       },
@@ -11907,6 +12956,15 @@
           },
           {
             "name": "SetRulePriorities"
+          }
+        ]
+      },
+      {
+        "name": "SSLPolicyDescriber",
+        "doc": "SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2",
+        "operations": [
+          {
+            "name": "DescribeSSLPolicies"
           }
         ]
       },
@@ -12249,13 +13307,25 @@
             "name": "CreateBucket"
           },
           {
+            "name": "CreateExclusion"
+          },
+          {
             "name": "CreateLogMetric"
           },
           {
             "name": "CreateSink"
           },
           {
+            "name": "CreateView"
+          },
+          {
             "name": "DeleteBucket"
+          },
+          {
+            "name": "DeleteExclusion"
+          },
+          {
+            "name": "DeleteLog"
           },
           {
             "name": "DeleteLogMetric"
@@ -12264,7 +13334,13 @@
             "name": "DeleteSink"
           },
           {
+            "name": "DeleteView"
+          },
+          {
             "name": "GetBucket"
+          },
+          {
+            "name": "GetExclusion"
           },
           {
             "name": "GetLogMetric"
@@ -12273,22 +13349,46 @@
             "name": "GetSink"
           },
           {
+            "name": "GetView"
+          },
+          {
             "name": "ListBuckets"
+          },
+          {
+            "name": "ListEntries"
+          },
+          {
+            "name": "ListExclusions"
           },
           {
             "name": "ListLogMetrics"
           },
           {
+            "name": "ListLogNames"
+          },
+          {
             "name": "ListSinks"
           },
           {
+            "name": "ListViews"
+          },
+          {
             "name": "UpdateBucket"
+          },
+          {
+            "name": "UpdateExclusion"
           },
           {
             "name": "UpdateLogMetric"
           },
           {
             "name": "UpdateSink"
+          },
+          {
+            "name": "UpdateView"
+          },
+          {
+            "name": "WriteEntries"
           }
         ]
       },
@@ -12999,6 +14099,35 @@
           },
           {
             "name": "RecordActivityLogEvent"
+          }
+        ]
+      },
+      {
+        "name": "GCPMonitoring",
+        "doc": "GCPMonitoring is the optional Cloud Monitoring surface of a monitoring",
+        "operations": [
+          {
+            "name": "GCPCreate",
+            "doc": "GCPCreate creates a resource under parent (projects/{p}, or a service"
+          },
+          {
+            "name": "GCPDelete"
+          },
+          {
+            "name": "GCPGet"
+          },
+          {
+            "name": "GCPList"
+          },
+          {
+            "name": "GCPListTimeSeries"
+          },
+          {
+            "name": "GCPUpdate",
+            "doc": "GCPUpdate applies doc to the named resource. An empty mask replaces it."
+          },
+          {
+            "name": "GCPWriteTimeSeries"
           }
         ]
       }
@@ -13931,6 +15060,82 @@
         ]
       },
       {
+        "name": "GCPNetResourceStore",
+        "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
+        "operations": [
+          {
+            "name": "AddGCPPolicyAssociation"
+          },
+          {
+            "name": "AddGCPPolicyRule"
+          },
+          {
+            "name": "CloneGCPPolicyRules"
+          },
+          {
+            "name": "CreateGCPNetResource",
+            "doc": "CreateGCPNetResource validates body, fills the server-assigned fields and"
+          },
+          {
+            "name": "DeleteGCPNetResource",
+            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+          },
+          {
+            "name": "GCPEffectivePolicies",
+            "doc": "GCPEffectivePolicies returns the network firewall policies that apply to"
+          },
+          {
+            "name": "GCPNetworkUser",
+            "doc": "GCPNetworkUser returns the path of the first VPN gateway, packet"
+          },
+          {
+            "name": "GCPVPNGatewayStatus",
+            "doc": "GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by"
+          },
+          {
+            "name": "GetGCPNetResource"
+          },
+          {
+            "name": "GetGCPPolicyAssociation"
+          },
+          {
+            "name": "GetGCPPolicyRule"
+          },
+          {
+            "name": "ListGCPNetResources",
+            "doc": "ListGCPNetResources returns a collection ordered by scope then name. An"
+          },
+          {
+            "name": "ListGCPPolicyAssociations",
+            "doc": "ListGCPPolicyAssociations returns the associations of the organization"
+          },
+          {
+            "name": "MoveGCPFirewallPolicy",
+            "doc": "MoveGCPFirewallPolicy gives an organization firewall policy a new parent."
+          },
+          {
+            "name": "PatchGCPNetResource",
+            "doc": "PatchGCPNetResource merges patch into the resource. A stale fingerprint"
+          },
+          {
+            "name": "PatchGCPPolicyRule"
+          },
+          {
+            "name": "PutGCPNetResource",
+            "doc": "PutGCPNetResource stores body as given, replacing any resource under key."
+          },
+          {
+            "name": "RemoveGCPPolicyAssociation"
+          },
+          {
+            "name": "RemoveGCPPolicyRule"
+          },
+          {
+            "name": "SetGCPNetResourceLabels"
+          }
+        ]
+      },
+      {
         "name": "IPAM",
         "doc": "IPAM is an OPTIONAL AWS capability (type-asserted on the vpc driver).",
         "operations": [
@@ -14303,6 +15508,15 @@
         ]
       },
       {
+        "name": "NetworkingUnwrapper",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "operations": [
+          {
+            "name": "UnwrapNetworking"
+          }
+        ]
+      },
+      {
         "name": "PrefixLists",
         "doc": "PrefixLists is an OPTIONAL AWS capability (type-asserted).",
         "operations": [
@@ -14663,6 +15877,18 @@
       "azure": "NotificationHubs",
       "gcp": "FCM",
       "oci": "Notifications"
+    }
+  },
+  {
+    "service": "oauth",
+    "interface": "provider-native",
+    "operations": [
+      {
+        "name": "Token"
+      }
+    ],
+    "providers": {
+      "gcp": "OAuth"
     }
   },
   {
@@ -15947,7 +17173,8 @@
             "name": "DescribeEventSubscriptions"
           },
           {
-            "name": "DescribeEvents"
+            "name": "DescribeEvents",
+            "doc": "DescribeEvents returns matching events oldest first plus the next-page Marker."
           },
           {
             "name": "ModifyEventSubscription"
@@ -16149,6 +17376,18 @@
           },
           {
             "name": "ResetDBParameterGroup"
+          }
+        ]
+      },
+      {
+        "name": "PendingMaintenanceActions",
+        "doc": "PendingMaintenanceActions is an optional capability implemented by",
+        "operations": [
+          {
+            "name": "ApplyPendingMaintenanceAction"
+          },
+          {
+            "name": "DescribePendingMaintenanceActions"
           }
         ]
       },
@@ -18386,6 +19625,14 @@
         "doc": "GCPSecrets is the GCP Secret Manager-specific surface kept off the shared",
         "operations": [
           {
+            "name": "AddSecretVersion",
+            "doc": "AddSecretVersion adds a version, verifying the caller's CRC32C checksum of"
+          },
+          {
+            "name": "DeleteSecretWithEtag",
+            "doc": "DeleteSecretWithEtag deletes a secret; a non-empty etag must match."
+          },
+          {
             "name": "DestroySecretVersion",
             "doc": "DestroySecretVersion moves a version to DESTROYED, wipes its payload, and"
           },
@@ -18402,6 +19649,14 @@
             "doc": "GetSecretIAMPolicy returns the secret's stored IAM policy (an empty"
           },
           {
+            "name": "GetSecretVersion",
+            "doc": "GetSecretVersion returns a version's metadata, resolving \"latest\" (empty"
+          },
+          {
+            "name": "ListSecretLocations",
+            "doc": "ListSecretLocations returns the locations of the request project."
+          },
+          {
             "name": "PatchSecret",
             "doc": "PatchSecret applies a partial update (labels, annotations, topics, version"
           },
@@ -18416,9 +19671,48 @@
         ]
       },
       {
+        "name": "KeyVaultCertificateConfig",
+        "doc": "KeyVaultCertificateConfig is the Azure Key Vault certificate issuer and",
+        "operations": [
+          {
+            "name": "DeleteCertificateContacts"
+          },
+          {
+            "name": "DeleteCertificateIssuer"
+          },
+          {
+            "name": "GetCertificateContacts",
+            "doc": "GetCertificateContacts fails with NotFound when no contacts are set."
+          },
+          {
+            "name": "GetCertificateIssuer"
+          },
+          {
+            "name": "ListCertificateIssuers",
+            "doc": "ListCertificateIssuers returns issuers ordered by name."
+          },
+          {
+            "name": "SetCertificateContacts",
+            "doc": "SetCertificateContacts replaces the vault's contact list."
+          },
+          {
+            "name": "SetCertificateIssuer",
+            "doc": "SetCertificateIssuer creates or replaces an issuer."
+          }
+        ]
+      },
+      {
         "name": "KeyVaultCertificates",
         "doc": "KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane",
         "operations": [
+          {
+            "name": "BackupCertificate",
+            "doc": "BackupCertificate returns an opaque blob of the certificate, key and secret."
+          },
+          {
+            "name": "CancelCertificateOperation",
+            "doc": "CancelCertificateOperation records a cancellation request on the latest"
+          },
           {
             "name": "CreateCertificate"
           },
@@ -18430,6 +19724,10 @@
           },
           {
             "name": "GetDeletedCertificate"
+          },
+          {
+            "name": "ImportCertificate",
+            "doc": "ImportCertificate stores a PKCS#12 or PEM certificate as a new version."
           },
           {
             "name": "ListCertificateVersions"
@@ -18445,6 +19743,18 @@
           },
           {
             "name": "RecoverDeletedCertificate"
+          },
+          {
+            "name": "RestoreCertificate",
+            "doc": "RestoreCertificate recreates a certificate, key and secret from a backup."
+          },
+          {
+            "name": "UpdateCertificate",
+            "doc": "UpdateCertificate changes the attributes, tags and policy of a version."
+          },
+          {
+            "name": "UpdateCertificatePolicy",
+            "doc": "UpdateCertificatePolicy merges policy members into the stored policy."
           }
         ]
       },
@@ -18452,6 +19762,10 @@
         "name": "KeyVaultKeys",
         "doc": "KeyVaultKeys is the Azure Key Vault keys data-plane surface: key lifecycle",
         "operations": [
+          {
+            "name": "BackupKey",
+            "doc": "BackupKey returns an opaque blob holding every version of a live key,"
+          },
           {
             "name": "CreateKey"
           },
@@ -18490,6 +19804,9 @@
           },
           {
             "name": "RecoverDeletedKey"
+          },
+          {
+            "name": "RestoreKey"
           },
           {
             "name": "RotateKey"
@@ -18561,6 +19878,14 @@
         "doc": "KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface",
         "operations": [
           {
+            "name": "CheckManagedHSMNameAvailability",
+            "doc": "CheckManagedHSMNameAvailability does the same for a Managed HSM name."
+          },
+          {
+            "name": "CheckVaultNameAvailability",
+            "doc": "CheckVaultNameAvailability reports whether a vault name is valid and"
+          },
+          {
             "name": "CreateOrUpdateVault",
             "doc": "CreateOrUpdateVault creates a vault, or replaces the properties/tags of an"
           },
@@ -18615,6 +19940,10 @@
     "interface": "SecureSourceManager",
     "operations": [
       {
+        "name": "CreateBranchRule",
+        "doc": "CreateBranchRule creates a branch rule under an existing repository"
+      },
+      {
         "name": "CreateInstance",
         "doc": "CreateInstance provisions a new instance and returns its completed LRO."
       },
@@ -18623,12 +19952,20 @@
         "doc": "CreateRepository provisions a new repository and returns its completed LRO."
       },
       {
+        "name": "DeleteBranchRule",
+        "doc": "DeleteBranchRule removes a branch rule; a missing one is NotFound unless"
+      },
+      {
         "name": "DeleteInstance",
         "doc": "DeleteInstance removes an instance and returns its completed LRO. While"
       },
       {
         "name": "DeleteRepository",
         "doc": "DeleteRepository removes a repository and returns its completed LRO."
+      },
+      {
+        "name": "GetBranchRule",
+        "doc": "GetBranchRule returns a branch rule by identity."
       },
       {
         "name": "GetInstance",
@@ -18643,12 +19980,20 @@
         "doc": "GetRepository returns a repository by identity."
       },
       {
+        "name": "ListBranchRules",
+        "doc": "ListBranchRules returns the branch rules of one repository."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project+location."
       },
       {
         "name": "ListRepositories",
         "doc": "ListRepositories returns every repository in a project+location."
+      },
+      {
+        "name": "PatchBranchRule",
+        "doc": "PatchBranchRule applies a masked update. A body etag that differs from the"
       },
       {
         "name": "PatchRepository",
@@ -19421,6 +20766,18 @@
     "interface": "Spanner",
     "operations": [
       {
+        "name": "ApplyDatabaseDdl",
+        "doc": "ApplyDatabaseDdl is UpdateDatabaseDdl with a caller-chosen operation id."
+      },
+      {
+        "name": "CopyBackup",
+        "doc": "CopyBackup copies a backup (returns a completed LRO)."
+      },
+      {
+        "name": "CreateBackup",
+        "doc": "CreateBackup backs up a database (returns a completed LRO)."
+      },
+      {
         "name": "CreateDatabase",
         "doc": "CreateDatabase provisions a database under an instance (returns a completed LRO)."
       },
@@ -19429,12 +20786,20 @@
         "doc": "CreateInstance provisions a new instance (returns a completed LRO)."
       },
       {
+        "name": "DeleteBackup",
+        "doc": "DeleteBackup deletes a backup."
+      },
+      {
         "name": "DeleteInstance",
-        "doc": "DeleteInstance removes an instance and its databases (synchronous)."
+        "doc": "DeleteInstance removes an instance and its databases (synchronous). It"
       },
       {
         "name": "DropDatabase",
-        "doc": "DropDatabase deletes a database (synchronous)."
+        "doc": "DropDatabase deletes a database (synchronous). It fails while drop"
+      },
+      {
+        "name": "GetBackup",
+        "doc": "GetBackup returns a backup by full resource name."
       },
       {
         "name": "GetDatabase",
@@ -19449,16 +20814,48 @@
         "doc": "GetInstance returns an instance by full resource name."
       },
       {
+        "name": "GetInstanceConfig",
+        "doc": "GetInstanceConfig returns one instance configuration by full name."
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation resolves a (done) long-running operation by name."
+      },
+      {
+        "name": "ListBackups",
+        "doc": "ListBackups returns every backup under an instance (parent)."
+      },
+      {
+        "name": "ListDatabaseRoles",
+        "doc": "ListDatabaseRoles returns the role names of a database."
       },
       {
         "name": "ListDatabases",
         "doc": "ListDatabases returns every database under an instance (parent)."
       },
       {
+        "name": "ListInstanceConfigs",
+        "doc": "ListInstanceConfigs returns the built-in instance configurations."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "RestoreDatabase",
+        "doc": "RestoreDatabase creates a database from a backup (returns a completed LRO)."
+      },
+      {
+        "name": "UpdateBackupExpireTime",
+        "doc": "UpdateBackupExpireTime moves a backup's expiration."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase updates database settings (returns a completed LRO)."
       },
       {
         "name": "UpdateDatabaseDdl",
@@ -20787,6 +22184,9 @@
     "interface": "Timestream",
     "operations": [
       {
+        "name": "CreateBatchLoadTask"
+      },
+      {
         "name": "CreateDatabase"
       },
       {
@@ -20799,10 +22199,16 @@
         "name": "DeleteTable"
       },
       {
+        "name": "DescribeBatchLoadTask"
+      },
+      {
         "name": "DescribeDatabase"
       },
       {
         "name": "DescribeTable"
+      },
+      {
+        "name": "ListBatchLoadTasks"
       },
       {
         "name": "ListDatabases"
@@ -20812,6 +22218,9 @@
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ResumeBatchLoadTask"
       },
       {
         "name": "TagResource"
@@ -20824,6 +22233,9 @@
       },
       {
         "name": "UpdateTable"
+      },
+      {
+        "name": "WriteRecords"
       }
     ],
     "providers": {
@@ -21952,6 +23364,9 @@
       },
       {
         "name": "GetRuleGroup"
+      },
+      {
+        "name": "GetSampledRequests"
       },
       {
         "name": "GetWebACL"

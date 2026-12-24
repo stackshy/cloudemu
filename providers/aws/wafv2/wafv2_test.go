@@ -244,7 +244,7 @@ func TestCheckCapacity(t *testing.T) {
 	// Two rules, one with a rate-based statement and one with a managed group.
 	rules := json.RawMessage(`[
 		{"Statement":{"RateBasedStatement":{}}},
-		{"Statement":{"ManagedRuleGroupStatement":{}}}
+		{"Statement":{"ManagedRuleGroupStatement":{"VendorName":"AWS","Name":"AWSManagedRulesCommonRuleSet"}}}
 	]`)
 
 	capacity, err := m.CheckCapacity(ctx, driver.ScopeRegional, rules)
@@ -252,9 +252,9 @@ func TestCheckCapacity(t *testing.T) {
 		t.Fatalf("CheckCapacity: %v", err)
 	}
 
-	// 1+2 (rate) + 1+10 (managed) = 14.
-	if capacity != 14 {
-		t.Fatalf("want capacity 14, got %d", capacity)
+	// 2 (rate) + 700 (common rule set) = 702.
+	if capacity != 702 {
+		t.Fatalf("want capacity 702, got %d", capacity)
 	}
 
 	if _, err := m.CheckCapacity(ctx, "", rules); !cerrors.IsInvalidArgument(err) {
@@ -310,17 +310,17 @@ func TestPermissionPolicyLifecycle(t *testing.T) {
 
 	grp, _ := m.CreateRuleGroup(ctx, driver.CreateRuleGroupInput{Name: "polrg", Scope: driver.ScopeRegional, Capacity: 5})
 
-	// Policy on a non-rule-group ARN fails.
-	if err := m.PutPermissionPolicy(ctx, "arn:aws:wafv2:x:0:regional/rulegroup/none/z", `{"a":1}`); !cerrors.IsNotFound(err) {
+	missing := "arn:aws:wafv2:us-east-1:" + m.opts.AccountID + ":regional/rulegroup/none/z"
+	if err := m.PutPermissionPolicy(ctx, missing, validPolicy); !cerrors.IsNotFound(err) {
 		t.Fatalf("policy on missing rule group: want not found, got %v", err)
 	}
 
-	if err := m.PutPermissionPolicy(ctx, grp.ARN, `{"Version":"2012-10-17"}`); err != nil {
+	if err := m.PutPermissionPolicy(ctx, grp.ARN, validPolicy); err != nil {
 		t.Fatalf("PutPermissionPolicy: %v", err)
 	}
 
 	policy, err := m.GetPermissionPolicy(ctx, grp.ARN)
-	if err != nil || policy != `{"Version":"2012-10-17"}` {
+	if err != nil || policy != validPolicy {
 		t.Fatalf("GetPermissionPolicy: policy=%q err=%v", policy, err)
 	}
 

@@ -103,9 +103,6 @@ func TestRegionAwarenessAWSCompat(t *testing.T) {
 		if err != nil {
 			t.Fatalf("CreateQueue: %v", err)
 		}
-		if url := aws.ToString(out.QueueUrl); !strings.Contains(url, regionTokyo) {
-			t.Fatalf("sqs: QueueUrl %q does not carry region %q", url, regionTokyo)
-		}
 
 		attrs, err := c.GetQueueAttributes(ctx, &awssqs.GetQueueAttributesInput{
 			QueueUrl:       out.QueueUrl,

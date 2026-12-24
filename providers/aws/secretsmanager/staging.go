@@ -329,6 +329,7 @@ func (m *Mock) RestoreSecret(_ context.Context, name string) (*driver.SecretInfo
 	defer sd.mu.Unlock()
 
 	sd.deletedAt = time.Time{}
+	m.touch(sd)
 
 	result := sd.info
 
@@ -443,6 +444,7 @@ func (m *Mock) CancelRotateSecret(_ context.Context, name string) (*driver.Secre
 	}
 
 	sd.rotationEnabled = false
+	m.touch(sd)
 
 	info := sd.info
 	versionID := sd.stages[stageCurrent]

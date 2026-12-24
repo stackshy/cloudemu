@@ -42,22 +42,13 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 		"GetView", "ListIndexes", "ListResources", "ListViews", "Search",
 	},
 	"aws/costexplorer": {
-		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetTags",
+		"GetCostAndUsage", "GetCostForecast", "GetDimensionValues", "GetSavingsPlansCoverage", "GetSavingsPlansUtilization",
+		"GetSavingsPlansUtilizationDetails", "GetTags",
 	},
 	"aws/servicequotas": {
 		"GetAWSDefaultServiceQuota", "GetServiceQuota", "ListAWSDefaultServiceQuotas",
 		"ListRequestedServiceQuotaChangeHistory", "ListServiceQuotas",
 		"RequestServiceQuotaIncrease",
-	},
-	"aws/emr": {
-		"AddInstanceGroups", "AddJobFlowSteps", "AddTags", "CancelSteps",
-		"CreateSecurityConfiguration", "DeleteSecurityConfiguration", "DescribeCluster",
-		"DescribeSecurityConfiguration", "DescribeStep", "GetAutoTerminationPolicy",
-		"ListBootstrapActions", "ListClusters", "ListInstanceGroups", "ListInstances",
-		"ListSecurityConfigurations", "ListSteps", "ModifyInstanceGroups",
-		"PutAutoTerminationPolicy", "RemoveAutoTerminationPolicy", "RemoveTags", "RunJobFlow",
-		"SetKeepJobFlowAliveWhenNoSteps", "SetTerminationProtection", "SetUnhealthyNodeReplacement",
-		"SetVisibleToAllUsers", "TerminateJobFlows",
 	},
 	"aws/s3control": {
 		opListTagsForResource, opTagResource, opUntagResource,
@@ -154,6 +145,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	},
 	"gcp/lro": {
 		"GetOperation",
+	},
+	"gcp/oauth": {
+		"Token",
 	},
 	"gcp/servicenetworking": {
 		"CreateConnection", "DeleteConnection", "ListConnections",

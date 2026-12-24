@@ -13,6 +13,7 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	providerlb "github.com/stackshy/cloudemu/v2/providers/gcp/loadbalancer"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcpiam"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -25,7 +26,8 @@ import (
 func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	var req backendServiceRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	raw, ok := h.decodeWithRaw(w, r, resourceBackendServices, true, &req)
+	if !ok {
 		return
 	}
 
@@ -49,6 +51,8 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	}
 
 	tags := backendServiceTags(&req)
+	mergeBackendServiceExtras(tags, raw)
+
 	tags[bsCreationTag] = time.Now().UTC().Format(time.RFC3339)
 	tags[bsNameTag] = req.Name
 	tags[bsScopeTag] = scopeKeyOf(rp)
@@ -78,13 +82,21 @@ func (h *Handler) insertBackendService(w http.ResponseWriter, r *http.Request, r
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
 
-// patchBackendService applies compute.backendServices.patch/update: it merges
-// the request's non-empty fields onto the existing backend service and returns
-// a DONE Operation. Without it, Terraform's google_compute_backend_service,
-// which patches on every change, leaves the resource read-only after create.
+// patchBackendService applies compute.backendServices.patch: it merges the
+// request's members onto the existing backend service and returns a DONE
+// Operation.
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) patchBackendService(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
+	h.writeBackendServiceChange(w, r, rp, opPatch, applyBackendServicePatch)
+}
+
+// writeBackendServiceChange runs a patch or update through the provider.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) writeBackendServiceChange(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, opType string,
+	change func(*lbdriver.TargetGroupInfo, *backendServiceRequest, map[string]any) bool,
+) {
 	patcher, ok := h.lb.(lbdriver.GCPBackendServicePatcher)
 	if !ok {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver cannot patch backend services")
@@ -92,7 +104,14 @@ func (h *Handler) patchBackendService(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	var req backendServiceRequest
-	if !gcprest.DecodeJSON(w, r, &req) {
+
+	raw, ok := h.decodeWithRaw(w, r, resourceBackendServices, false, &req)
+	if !ok {
+		return
+	}
+
+	if opType == opUpdate && req.Fingerprint == "" {
+		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
 		return
 	}
 
@@ -104,17 +123,12 @@ func (h *Handler) patchBackendService(w http.ResponseWriter, r *http.Request, rp
 	stale := false
 
 	err := patcher.PatchGCPBackendService(r.Context(), scopedDriverName(rp, rp.ResourceName), func(tg *lbdriver.TargetGroupInfo) {
-		stale = applyBackendServicePatch(tg, &req)
+		stale = change(tg, &req, raw)
 	})
 
 	switch {
-	case cerrors.IsNotFound(err):
-		// The provider names the scope-qualified store key; answer with the
-		// client-facing name, as GET does.
-		gcprest.WriteCErr(w, cerrors.Newf(cerrors.NotFound, "backend service %q not found", rp.ResourceName))
-		return
 	case err != nil:
-		gcprest.WriteCErr(w, err)
+		writeBackendServiceErr(w, rp, err)
 		return
 	case stale:
 		writeConditionNotMet(w, "Fingerprint either invalid or resource has changed")
@@ -122,7 +136,7 @@ func (h *Handler) patchBackendService(w http.ResponseWriter, r *http.Request, rp
 	}
 
 	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName,
-		resourceBackendServices, rp.ResourceName, "patch")
+		resourceBackendServices, rp.ResourceName, opType)
 
 	gcprest.WriteJSON(w, http.StatusOK, op)
 }
@@ -142,8 +156,8 @@ func (h *Handler) validateBackendServicePatch(ctx context.Context, rp gcprest.Re
 
 // applyBackendServicePatch merges req onto tg and bumps its generation. It
 // reports true, leaving tg untouched, when req carries a stale fingerprint.
-func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest) bool {
-	if req.Fingerprint != "" && req.Fingerprint != generationFingerprint(tg.Name, tg.Tags, bsGenerationTag) {
+func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceRequest, raw map[string]any) bool {
+	if req.Fingerprint != "" && !providerlb.SameFingerprint(req.Fingerprint, generationFingerprint(tg.Name, tg.Tags, bsGenerationTag)) {
 		return true
 	}
 
@@ -160,6 +174,7 @@ func applyBackendServicePatch(tg *lbdriver.TargetGroupInfo, req *backendServiceR
 	}
 
 	mergeBackendServiceTags(tg.Tags, req)
+	mergeBackendServiceExtras(tg.Tags, raw)
 	bumpGeneration(tg.Tags, bsGenerationTag)
 
 	return false
@@ -173,7 +188,7 @@ func (h *Handler) getBackendService(w http.ResponseWriter, r *http.Request, rp g
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, toBackendServiceResponse(tg, rp, hostOf(r)))
+	gcprest.WriteJSON(w, http.StatusOK, backendServiceJSON(tg, rp, hostOf(r)))
 }
 
 // getBackendServiceHealth serves compute.backendServices.getHealth: POST
@@ -210,12 +225,12 @@ func (h *Handler) getBackendServiceHealth(w http.ResponseWriter, r *http.Request
 func (h *Handler) groupHealthStatus(ctx context.Context, group string) []healthStatus {
 	members := h.instanceGroupMembers(ctx, group)
 	if len(members) == 0 {
-		return []healthStatus{{HealthState: "HEALTHY", Instance: group}}
+		return []healthStatus{{HealthState: healthStateHealthy, Instance: group}}
 	}
 
 	out := make([]healthStatus, 0, len(members))
 	for _, m := range members {
-		out = append(out, healthStatus{HealthState: "HEALTHY", Instance: m})
+		out = append(out, healthStatus{HealthState: healthStateHealthy, Instance: m})
 	}
 
 	return out
@@ -231,7 +246,7 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 	}
 
 	collection, scope, name := parseGroupRef(group)
-	if collection == "" || !refInProject(group, projectctx.ProjectOr(ctx, "")) {
+	if collection == "" || collection == resourceNEGs || !refInProject(group, projectctx.ProjectOr(ctx, "")) {
 		return nil
 	}
 
@@ -243,27 +258,30 @@ func (h *Handler) instanceGroupMembers(ctx context.Context, group string) []stri
 	return sortedMembers(membersOf(res.Body))
 }
 
-// parseGroupRef splits an instance-group reference into (collection, scope,
+// parseGroupRef splits a backend group reference into (collection, scope,
 // name). A ".../zones/{z}/instanceGroups/{n}" reference maps to the zonal
-// instanceGroups collection scoped by zone; ".../regions/{r}/instanceGroups/{n}"
-// to regionInstanceGroups scoped by region. The segment immediately before the
-// name must literally be "instanceGroups": a NEG self-link
-// (".../zones/{z}/networkEndpointGroups/{n}", the standard backends[].group for
-// Cloud Run/Functions behind an HTTPS LB) also carries a zones/regions scope
-// segment but must NOT be misclassified as an instance group. Any other shape
-// returns "".
+// instanceGroups collection, ".../regions/{r}/instanceGroups/{n}" to
+// regionInstanceGroups, and a ".../networkEndpointGroups/{n}" reference in any
+// scope to networkEndpointGroups. Any other shape returns "".
 func parseGroupRef(ref string) (collection, scope, name string) {
 	parts := strings.Split(ref, "/")
 
-	for i := 0; i+3 < len(parts); i++ {
-		if parts[i+2] != "instanceGroups" {
+	for i := 0; i+2 < len(parts); i++ {
+		if parts[i] == gcprest.ScopeGlobal && parts[i+1] == resourceNEGs {
+			return resourceNEGs, gcprest.ScopeGlobal, parts[i+2]
+		}
+
+		if i+3 >= len(parts) || (parts[i] != gcprest.ScopeZones && parts[i] != gcprest.ScopeRegions) {
 			continue
 		}
 
-		switch parts[i] {
-		case gcprest.ScopeZones:
+		switch {
+		case parts[i+2] == resourceNEGs:
+			return resourceNEGs, parts[i+1], parts[i+3]
+		case parts[i+2] != resourceInstanceGroups:
+		case parts[i] == gcprest.ScopeZones:
 			return resourceInstanceGroups, parts[i+1], parts[i+3]
-		case gcprest.ScopeRegions:
+		default:
 			return resourceRegionInstanceGroups, parts[i+1], parts[i+3]
 		}
 	}
@@ -281,7 +299,7 @@ func (h *Handler) listBackendServices(w http.ResponseWriter, r *http.Request, rp
 
 	host := hostOf(r)
 	scopeKey := scopeKeyOf(rp)
-	items := make([]backendServiceResponse, 0, len(tgs))
+	items := make([]map[string]any, 0, len(tgs))
 
 	for i := range tgs {
 		// A global list must not leak regional backend services (and vice versa),
@@ -290,10 +308,10 @@ func (h *Handler) listBackendServices(w http.ResponseWriter, r *http.Request, rp
 			continue
 		}
 
-		items = append(items, toBackendServiceResponse(&tgs[i], rp, host))
+		items = append(items, backendServiceJSON(&tgs[i], rp, host))
 	}
 
-	page, next, ok := gcplist.FilterPage(w, r, items, func(b backendServiceResponse) string { return b.Name })
+	page, next, ok := gcplist.FilterPage(w, r, items, nameOfItem)
 	if !ok {
 		return
 	}
@@ -347,7 +365,7 @@ func (h *Handler) deleteBackendService(w http.ResponseWriter, r *http.Request, r
 func (h *Handler) insertForwardingRule(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	var req forwardingRuleRequest
 
-	if !gcprest.DecodeJSON(w, r, &req) {
+	if _, ok := h.decodeWithRaw(w, r, resourceForwardingRules, true, &req); !ok {
 		return
 	}
 
@@ -826,6 +844,14 @@ func (h *Handler) backendServiceInUse(ctx context.Context, rp gcprest.ResourcePa
 		return fr
 	}
 
+	proxies := []string{resourceTargetTCPProxies, resourceTargetSSLProxies}
+	proxyPath := rp
+	proxyPath.ResourceName = bsName
+
+	if proxy := h.opaqueRefsField(ctx, proxyPath, proxies, fieldService); proxy != "" {
+		return proxy
+	}
+
 	return h.urlMapRefBackendService(ctx, rp, bsName)
 }
 
@@ -898,7 +924,9 @@ func bodyRefsBackendService(v any, bsName, project string) bool {
 // recurses into its members.
 func mapRefsBackendService(m map[string]any, bsName, project string) bool {
 	for k, val := range m {
-		if k == "service" || k == "defaultService" {
+		// backendService is the member of weightedBackendServices and
+		// requestMirrorPolicy.
+		if k == fieldService || k == fieldDefaultService || k == "backendService" {
 			if s, ok := val.(string); ok && backendServiceName(s) == bsName && refInProject(s, project) {
 				return true
 			}

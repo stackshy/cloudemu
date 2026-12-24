@@ -13,7 +13,8 @@
 //
 // Repositories are a top-level location-scoped collection that reference an
 // instance by its full resource name (the `instance` body field, which must name an existing instance), not a nested
-// sub-collection of instances. Branch rules, hooks, and any
+// sub-collection of instances. Branch rules are a sub-collection of a repository
+// (projects/{p}/locations/{l}/repositories/{r}/branchRules/{id}). Hooks and any
 // real git hosting (the data plane) are out of scope (see BUILDOUT_BACKLOG.md).
 //
 // The identity + computed fields (name, createTime, updateTime) are derived at
@@ -31,8 +32,14 @@ package driver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 )
+
+// ErrBranchRuleEtagMismatch is returned by PatchBranchRule when the etag sent in
+// the request body differs from the stored branch rule's current etag. The wire
+// layer renders it as HTTP 409 ABORTED.
+var ErrBranchRuleEtagMismatch = errors.New("etag does not match the current branch rule; re-read and retry")
 
 // Resource is one Secure Source Manager control-plane resource (an instance or a
 // repository). Name components are stored separately so the full resource name
@@ -42,8 +49,11 @@ import (
 // seeded once at create (an instance's state + hostConfig, a repository's uid +
 // uris), which then round-trips as a stable passthrough value.
 type Resource struct {
-	Project    string
-	Location   string
+	Project  string
+	Location string
+	// Repository is the id of the parent repository for a branch rule; empty
+	// for instances and repositories.
+	Repository string
 	ID         string
 	CreateTime time.Time
 	UpdateTime time.Time
@@ -56,8 +66,10 @@ type Resource struct {
 type Config struct {
 	Project  string
 	Location string
-	ID       string
-	Fields   map[string]json.RawMessage
+	// Repository is the parent repository id of a branch rule create/patch.
+	Repository string
+	ID         string
+	Fields     map[string]json.RawMessage
 }
 
 // Operation is a completed long-running operation. Every CloudEmu mutation
@@ -98,6 +110,21 @@ type SecureSourceManager interface {
 	PatchRepository(ctx context.Context, cfg *Config, mask []string) (*Resource, *Operation, error)
 	// DeleteRepository removes a repository and returns its completed LRO.
 	DeleteRepository(ctx context.Context, project, location, id string) (*Operation, error)
+
+	// CreateBranchRule creates a branch rule under an existing repository
+	// (cfg.Repository) and returns its completed LRO.
+	CreateBranchRule(ctx context.Context, cfg *Config) (*Resource, *Operation, error)
+	// GetBranchRule returns a branch rule by identity.
+	GetBranchRule(ctx context.Context, project, location, repository, id string) (*Resource, error)
+	// ListBranchRules returns the branch rules of one repository.
+	ListBranchRules(ctx context.Context, project, location, repository string) ([]Resource, error)
+	// PatchBranchRule applies a masked update. A body etag that differs from the
+	// stored one fails with ErrBranchRuleEtagMismatch. With validateOnly the
+	// change is validated but not persisted.
+	PatchBranchRule(ctx context.Context, cfg *Config, mask []string, validateOnly bool) (*Resource, *Operation, error)
+	// DeleteBranchRule removes a branch rule; a missing one is NotFound unless
+	// allowMissing is set.
+	DeleteBranchRule(ctx context.Context, project, location, repository, id string, allowMissing bool) (*Operation, error)
 
 	// GetOperation resolves a (done) long-running operation by name, for a
 	// standalone package server's own operations poll.

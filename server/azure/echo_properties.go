@@ -498,13 +498,15 @@ func captureUnmodeled(
 // request-capture path and are correctly left alone.
 //
 // 2. Exact-match keys: the Notification Hubs PNS credential blocks, which
-// carry secrets but do not end in the suffixes, the Container Apps storage
-// accountKey, and the API Management delegation validationKey (served only by its listSecrets action). toHubJSON (notificationhubs)
-// models only name/registrationTtl and drops these; real Azure serves them only
+// carry secrets but do not end in the suffixes, and the API Management
+// delegation validationKey (served only by its listSecrets action). toHubJSON
+// (notificationhubs) models only name/registrationTtl and drops these; real Azure serves them only
 // via GetPnsCredentials, never the generic hub GET. Each is an object, so
 // denylisting the key skips the whole credential subtree.
 //
-// 3. Path-aware rule: a bare "value" key is write-only only when its immediate
+// 3. Path-aware rules: azureFile.accountKey (Container Apps environment
+// storages) is write-only only under an azureFile parent, so an accountKey on
+// any other resource round-trips. A bare "value" key is write-only only when its immediate
 // containing key is "secrets": Container Apps configuration.secrets[].value,
 // the one secret input whose owning handler models the secret (echoing its name)
 // but omits the value on read, exactly as real Azure does (values are served
@@ -530,15 +532,19 @@ func writeOnlyProperty(parent, key string) bool {
 		return true
 	}
 
+	// accountKey is write-only only inside the Container Apps environment
+	// storage's azureFile block; a modeled or unmodeled accountKey anywhere else
+	// (a Cosmos or Storage resource echoing a name, say) is ordinary data.
+	if lower == "accountkey" && strings.EqualFold(parent, "azureFile") {
+		return true
+	}
+
 	switch lower {
 	case "gcmcredential", "apnscredential", "wnscredential",
 		"admcredential", "baiducredential", "mpnscredential",
 		// API Management delegation settings: the validation key is accepted on
 		// PUT and served only by portalsettings/delegation/listSecrets.
 		"validationkey",
-		// Container Apps environment storages: azureFile.accountKey is accepted
-		// on PUT and never returned.
-		"accountkey",
 		// VM extensions: protectedSettings is accepted on PUT and never returned.
 		"protectedsettings":
 		return true

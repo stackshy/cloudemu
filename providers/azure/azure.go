@@ -17,6 +17,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/applicationgateway"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
+	"github.com/stackshy/cloudemu/v2/providers/azure/aro"
 	"github.com/stackshy/cloudemu/v2/providers/azure/bastion"
 	"github.com/stackshy/cloudemu/v2/providers/azure/batch"
 	"github.com/stackshy/cloudemu/v2/providers/azure/blobstorage"
@@ -37,6 +38,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/firewall"
 	"github.com/stackshy/cloudemu/v2/providers/azure/frontdoor"
 	"github.com/stackshy/cloudemu/v2/providers/azure/functions"
+	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
 	"github.com/stackshy/cloudemu/v2/providers/azure/healthcareapis"
 	"github.com/stackshy/cloudemu/v2/providers/azure/iam"
 	"github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
@@ -189,6 +191,7 @@ type Provider struct {
 	PostgresFlex       *postgresflex.Mock
 	MySQLFlex          *mysqlflex.Mock
 	AKS                *aks.Mock
+	ARO                *aro.Mock
 	Databricks         *databricks.Mock
 	DataFactory        *datafactory.Mock
 	AI                 *ai.Mock
@@ -206,6 +209,7 @@ type Provider struct {
 	ManagementLocks    *managementlocks.Mock
 	ARMDeployments     *armdeployments.Mock
 	ScopeTags          *tagsatscope.Mock
+	HandlerState       *handlerstate.Mock
 	DevCenter          *devcenter.Mock
 	Purview            *purview.Mock
 	ChaosStudio        *chaosstudio.Mock
@@ -279,6 +283,7 @@ func New(opts ...config.Option) *Provider {
 		PostgresFlex:       postgresflex.New(o),
 		MySQLFlex:          mysqlflex.New(o),
 		AKS:                aks.New(o),
+		ARO:                aro.New(o),
 		Databricks:         databricks.New(o),
 		DataFactory:        datafactory.New(o),
 		AI:                 ai.New(o),
@@ -296,6 +301,7 @@ func New(opts ...config.Option) *Provider {
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.New(),
+		HandlerState:       handlerstate.New(),
 		DevCenter:          devcenter.New(o),
 		Purview:            purview.New(o),
 		ChaosStudio:        chaosstudio.New(o),
@@ -348,10 +354,12 @@ func New(opts ...config.Option) *Provider {
 				managedIdentityDiscovery{p.ManagedIdentity},
 				sqlVirtualMachineDiscovery{p.SQLVirtualMachine},
 				computePlacementDiscovery{p.VirtualMachines},
+				computeHostGalleryDiscovery{p.VirtualMachines},
 				containerAppsDiscovery{p.ContainerApps},
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},
 				webPubSubDiscovery{p.WebPubSub},
+				aroDiscovery{p.ARO},
 				communicationDiscovery{p.Communication},
 				digitalTwinsDiscovery{p.DigitalTwins},
 				managedGrafanaDiscovery{p.ManagedGrafana},

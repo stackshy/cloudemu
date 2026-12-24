@@ -82,18 +82,18 @@ func TestMathAlarmPutMetricDataReevaluates(t *testing.T) {
 	assertEqual(t, stateAlarm, state)
 }
 
-// An expression outside the supported syntax evaluates to no data.
+// An expression that is not valid metric math is rejected when the alarm is
+// put, as AWS does.
 func TestMathAlarmUnsupportedExpression(t *testing.T) {
 	m, fc, _ := newClockMock()
 	ctx := context.Background()
 
 	putMath(t, m, fc, "Errors", 30)
 
-	cfg := rateAlarm("fill")
-	cfg.Metrics[2].Expression = "FILL(err, 0)"
+	cfg := rateAlarm("bad")
+	cfg.Metrics[2].Expression = "NOSUCH(err, 0)"
 
-	requireNoError(t, m.CreateAlarm(ctx, cfg))
-	assertEqual(t, stateInsufficientData, stateOf(t, m, "fill"))
+	assertError(t, m.CreateAlarm(ctx, cfg), true)
 }
 
 // The state change event lists the math alarm's queries.

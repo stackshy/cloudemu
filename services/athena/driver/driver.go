@@ -21,6 +21,7 @@ type Athena interface {
 	namedQueryAPI
 	preparedStatementAPI
 	queryExecutionAPI
+	engineAPI
 	catalogAPI
 	tagAPI
 }
@@ -78,8 +79,9 @@ type preparedStatementAPI interface {
 	BatchGetPreparedStatement(ctx context.Context, workGroup string, names []string) ([]PreparedStatement, []UnprocessedID, error)
 }
 
-// queryExecutionAPI covers query executions. Executions settle to SUCCEEDED
-// synchronously; a CREATE/DROP DATABASE DDL statement mutates the catalog.
+// queryExecutionAPI covers query executions. Executions settle to their outcome
+// at once, or through QUEUED and RUNNING under async settling; a CREATE/DROP
+// DATABASE DDL statement mutates the catalog.
 type queryExecutionAPI interface {
 	// StartQueryExecution runs a query and returns its id. Re-issuing with the
 	// same non-empty ClientRequestToken returns the original id (idempotency).
@@ -92,9 +94,13 @@ type queryExecutionAPI interface {
 	// BatchGetQueryExecution returns the executions found, and lists every id it
 	// could not return in the unprocessed slice (1-50 ids).
 	BatchGetQueryExecution(ctx context.Context, ids []string) ([]QueryExecution, []UnprocessedID, error)
-	// StopQueryExecution is a no-op on an already-terminal execution; it errors
-	// only when the id is unknown.
+	// StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is
+	// a no-op on an already-terminal execution and errors only when the id is
+	// unknown.
 	StopQueryExecution(ctx context.Context, id string) error
+	// GetQueryRuntimeStatistics returns the timeline, row counts and output stage
+	// of a query. An unknown id is an InvalidRequestException.
+	GetQueryRuntimeStatistics(ctx context.Context, id string) (*QueryRuntimeStatistics, error)
 	// ListQueryExecutions returns execution ids in the given workgroup
 	// (default "primary"), most-recent first.
 	ListQueryExecutions(ctx context.Context, workGroup string, page Pagination) ([]string, string, error)
@@ -128,6 +134,15 @@ type catalogAPI interface {
 	// DeleteDataCatalog removes a catalog and returns it. AwsDataCatalog cannot
 	// be deleted. deleteCatalogOnly is only valid for FEDERATED catalogs.
 	DeleteDataCatalog(ctx context.Context, name string, deleteCatalogOnly bool) (*DataCatalog, error)
+}
+
+// engineAPI covers the engine-version and Spark-executor listings.
+type engineAPI interface {
+	// ListEngineVersions lists the engine versions a workgroup can select.
+	ListEngineVersions(ctx context.Context, page Pagination) ([]EngineVersion, string, error)
+	// ListExecutors lists a Spark session's executors. Sessions are not emulated,
+	// so every session id is a ResourceNotFoundException.
+	ListExecutors(ctx context.Context, sessionID string, page Pagination) ([]ExecutorSummary, string, error)
 }
 
 // tagAPI covers resource tagging, keyed by the resource ARN the caller supplies.

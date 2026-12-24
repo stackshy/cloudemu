@@ -461,6 +461,8 @@ func TestSDKTargetHealthDefaultsToHealthy(t *testing.T) {
 	client := newSDKClient(t)
 	ctx := context.Background()
 
+	ids := launchInstances(t, client, 2)
+
 	tgOut, err := client.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
 		Name:     aws.String("th-tg"),
 		Protocol: elbtypes.ProtocolEnumHttp,
@@ -478,7 +480,7 @@ func TestSDKTargetHealthDefaultsToHealthy(t *testing.T) {
 
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}
@@ -499,7 +501,7 @@ func TestSDKTargetHealthDefaultsToHealthy(t *testing.T) {
 	// default.
 	if _, err := client.DeregisterTargets(ctx, &elb.DeregisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("DeregisterTargets: %v", err)
 	}
@@ -525,6 +527,8 @@ func TestSDKDescribeTargetHealthUnregisteredTarget(t *testing.T) {
 	client := newSDKClient(t)
 	ctx := context.Background()
 
+	ids := launchInstances(t, client, 2)
+
 	tgOut, err := client.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
 		Name:     aws.String("nr-tg"),
 		Protocol: elbtypes.ProtocolEnumHttp,
@@ -542,7 +546,7 @@ func TestSDKDescribeTargetHealthUnregisteredTarget(t *testing.T) {
 
 	if _, err := client.RegisterTargets(ctx, &elb.RegisterTargetsInput{
 		TargetGroupArn: aws.String(tgARN),
-		Targets:        []elbtypes.TargetDescription{{Id: aws.String("i-1"), Port: aws.Int32(80)}},
+		Targets:        []elbtypes.TargetDescription{{Id: aws.String(ids[0]), Port: aws.Int32(80)}},
 	}); err != nil {
 		t.Fatalf("RegisterTargets: %v", err)
 	}
@@ -551,7 +555,7 @@ func TestSDKDescribeTargetHealthUnregisteredTarget(t *testing.T) {
 	out, err := client.DescribeTargetHealth(ctx, &elb.DescribeTargetHealthInput{
 		TargetGroupArn: aws.String(tgARN),
 		Targets: []elbtypes.TargetDescription{
-			{Id: aws.String("i-1"), Port: aws.Int32(80)},
+			{Id: aws.String(ids[0]), Port: aws.Int32(80)},
 			{Id: aws.String("i-missing"), Port: aws.Int32(80)},
 		},
 	})
@@ -568,7 +572,7 @@ func TestSDKDescribeTargetHealthUnregisteredTarget(t *testing.T) {
 		byID[aws.ToString(d.Target.Id)] = d
 	}
 
-	reg, ok := byID["i-1"]
+	reg, ok := byID[ids[0]]
 	if !ok {
 		t.Fatal("registered target i-1 missing from response")
 	}
@@ -602,7 +606,7 @@ func TestSDKDescribeTargetHealthUnregisteredTarget(t *testing.T) {
 		t.Fatalf("no-filter descriptions = %d, want 1", len(all.TargetHealthDescriptions))
 	}
 
-	if got := aws.ToString(all.TargetHealthDescriptions[0].Target.Id); got != "i-1" {
+	if got := aws.ToString(all.TargetHealthDescriptions[0].Target.Id); got != ids[0] {
 		t.Errorf("no-filter target = %q, want i-1", got)
 	}
 }

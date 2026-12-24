@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/projectctx"
 	gcecompute "github.com/stackshy/cloudemu/v2/providers/gcp/compute"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcplist"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
@@ -31,31 +32,32 @@ type imageRequest struct {
 	Family         string            `json:"family,omitempty"`
 	DiskSizeGb     flexInt           `json:"diskSizeGb,omitempty"`
 	Labels         map[string]string `json:"labels,omitempty"`
+
+	SourceImage string        `json:"sourceImage,omitempty"`
+	RawDisk     *imageRawDisk `json:"rawDisk,omitempty"`
+	Description string        `json:"description,omitempty"`
+}
+
+type imageRawDisk struct {
+	Source string `json:"source,omitempty"`
 }
 
 type imageResponse struct {
-	Kind              string            `json:"kind"`
-	ID                string            `json:"id"`
-	Name              string            `json:"name"`
-	Status            string            `json:"status"`
-	SelfLink          string            `json:"selfLink"`
-	SourceDisk        string            `json:"sourceDisk,omitempty"`
-	SourceDiskID      string            `json:"sourceDiskId,omitempty"`
-	SourceSnapshot    string            `json:"sourceSnapshot,omitempty"`
-	Family            string            `json:"family,omitempty"`
-	DiskSizeGb        string            `json:"diskSizeGb,omitempty"`
-	Labels            map[string]string `json:"labels,omitempty"`
-	LabelFingerprint  string            `json:"labelFingerprint,omitempty"`
-	CreationTimestamp string            `json:"creationTimestamp,omitempty"`
-	Description       string            `json:"description,omitempty"`
-	Deprecated        *imageDeprecation `json:"deprecated,omitempty"`
-}
-
-// imageDeprecation is compute#deprecationStatus on an image a family has moved
-// past.
-type imageDeprecation struct {
-	State       string `json:"state"`
-	Replacement string `json:"replacement,omitempty"`
+	Kind              string                       `json:"kind"`
+	ID                string                       `json:"id"`
+	Name              string                       `json:"name"`
+	Status            string                       `json:"status"`
+	SelfLink          string                       `json:"selfLink"`
+	SourceDisk        string                       `json:"sourceDisk,omitempty"`
+	SourceDiskID      string                       `json:"sourceDiskId,omitempty"`
+	SourceSnapshot    string                       `json:"sourceSnapshot,omitempty"`
+	Family            string                       `json:"family,omitempty"`
+	DiskSizeGb        string                       `json:"diskSizeGb,omitempty"`
+	Labels            map[string]string            `json:"labels,omitempty"`
+	LabelFingerprint  string                       `json:"labelFingerprint,omitempty"`
+	CreationTimestamp string                       `json:"creationTimestamp,omitempty"`
+	Description       string                       `json:"description,omitempty"`
+	Deprecated        *gcecompute.ImageDeprecation `json:"deprecated,omitempty"`
 }
 
 type imageListResponse struct {
@@ -92,6 +94,11 @@ func (h *Handler) insertImage(w http.ResponseWriter, r *http.Request, rp gcprest
 	// source instance (that is EC2's model). Pass an empty InstanceID so the
 	// driver takes the source-based path; record the source in the description
 	// so a read reflects what it was built from.
+	if err := h.validateImage(r.Context(), &req, rp.Project); err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
 	cfg := computedriver.ImageConfig{
 		Name:        req.Name,
 		Description: imageSourceDescription(&req),
@@ -151,7 +158,7 @@ func (h *Handler) listImages(w http.ResponseWriter, r *http.Request, rp gcprest.
 	})
 }
 
-//nolint:gocritic // rp is a request-scoped value
+//nolint:gocritic,dupl // rp is a request-scoped value; delete/setLabels shape is duplicate-by-design across resources
 func (h *Handler) deleteImage(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
 	img, err := findImageByName(r.Context(), h.compute, rp.ResourceName)
 	if err != nil {
@@ -251,6 +258,8 @@ func toImageResponse(img *computedriver.ImageInfo, rp gcprest.ResourcePath, host
 		Labels:            userLabels(img.Tags),
 		LabelFingerprint:  labelFingerprintFor(userLabels(img.Tags)),
 		CreationTimestamp: img.CreatedAt,
+		Description:       img.Tags[gcpImageDescriptionTag],
+		Deprecated:        gcecompute.ImageDeprecationOf(img.Tags),
 	}
 
 	if sourceDisk != "" {
@@ -276,6 +285,7 @@ func (h *Handler) mergeImageTags(ctx context.Context, in map[string]string, req 
 	putIfSet(out, gcpImageSourceDiskTag, req.SourceDisk)
 	putIfSet(out, gcpImageSourceSnapshotTag, req.SourceSnapshot)
 	putIfSet(out, gcecompute.ImageFamilyTag, req.Family)
+	putIfSet(out, gcpImageDescriptionTag, req.Description)
 
 	if size := h.imageDiskSizeGb(ctx, req); size != "" {
 		out[gcpImageDiskSizeGbTag] = size
@@ -291,11 +301,25 @@ func (h *Handler) imageDiskSizeGb(ctx context.Context, req *imageRequest) string
 		return strconv.Itoa(int(req.DiskSizeGb))
 	}
 
+	if req.SourceSnapshot != "" {
+		if size, err := h.sourceSnapshotSizeGb(ctx, "", req.SourceSnapshot); err == nil {
+			return strconv.Itoa(size)
+		}
+	}
+
+	if req.SourceImage != "" {
+		if size, err := h.sourceImageSizeGb(ctx, projectctx.ProjectOr(ctx, ""), req.SourceImage); err == nil && size > 0 {
+			return strconv.Itoa(size)
+		}
+	}
+
 	if req.SourceDisk == "" {
 		return ""
 	}
 
-	if vol, err := findDiskByName(ctx, h.compute, lastSegment(req.SourceDisk), zoneFromDiskURL(req.SourceDisk)); err == nil {
+	diskCtx, _ := refScope(ctx, projectctx.ProjectOr(ctx, ""), req.SourceDisk)
+
+	if vol, err := findDiskByName(diskCtx, h.compute, lastSegment(req.SourceDisk), zoneFromDiskURL(req.SourceDisk)); err == nil {
 		return strconv.Itoa(vol.Size)
 	}
 

@@ -130,7 +130,7 @@ func (h *CertsHandler) getCertificatePolicy(w http.ResponseWriter, r *http.Reque
 }
 
 // getCertificateOperation reports the create operation for name as completed,
-// since self-signed issuance is synchronous.
+// since issuance is synchronous. The issuer is the policy's issuer.
 func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
 	cert, err := h.kv.GetCertificate(r.Context(), vaultFromRequest(r), name, "")
 	if err != nil {
@@ -138,13 +138,58 @@ func (h *CertsHandler) getCertificateOperation(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, certOperationJSON{
-		ID:            certID(r, name, pendingSeg),
-		Issuer:        defaultIssuer,
-		Status:        "completed",
-		StatusDetails: "self-signed certificate issued",
-		Target:        certID(r, cert.Name, cert.Version),
-	})
+	writeJSON(w, certOperation(r, cert))
+}
+
+// updateCertificateOperation handles PATCH /certificates/{name}/pending
+// (UpdateCertificateOperation). Issuance has already completed, so the
+// operation stays completed and only records the cancellation request.
+func (h *CertsHandler) updateCertificateOperation(w http.ResponseWriter, r *http.Request, name string) {
+	var req struct {
+		CancellationRequested *bool `json:"cancellation_requested"`
+	}
+
+	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	if req.CancellationRequested == nil {
+		writeErr(w, http.StatusBadRequest, "BadParameter", "cancellation_requested is required")
+		return
+	}
+
+	cert, err := h.kv.CancelCertificateOperation(r.Context(), vaultFromRequest(r), name, *req.CancellationRequested)
+	if err != nil {
+		writeCertErr(w, err)
+		return
+	}
+
+	writeJSON(w, certOperation(r, cert))
+}
+
+// certOperation is the completed create operation of cert.
+func certOperation(r *http.Request, cert *secretsdriver.KVCertificate) certOperationJSON {
+	return certOperationJSON{
+		ID:                    certID(r, cert.Name, pendingSeg),
+		Issuer:                policyIssuer(cert.PolicyRaw),
+		CancellationRequested: cert.CancellationRequested,
+		Status:                "completed",
+		StatusDetails:         "certificate issued",
+		Target:                certID(r, cert.Name, cert.Version),
+	}
+}
+
+// policyIssuer returns the policy's issuer parameters, Self when it names none.
+func policyIssuer(policy []byte) json.RawMessage {
+	var p struct {
+		Issuer json.RawMessage `json:"issuer"`
+	}
+
+	if json.Unmarshal(policy, &p) == nil && len(p.Issuer) > 0 && string(p.Issuer) != "null" {
+		return p.Issuer
+	}
+
+	return defaultIssuer
 }
 
 func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) {
@@ -154,12 +199,17 @@ func (h *CertsHandler) listCertificates(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	certs, next, ok := pageOf(w, r, certs)
+	if !ok {
+		return
+	}
+
 	items := make([]certItemJSON, 0, len(certs))
 	for i := range certs {
 		items = append(items, toCertItem(r, &certs[i]))
 	}
 
-	writeJSON(w, certListResponseJSON{Value: items})
+	writeJSON(w, certListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) listCertificateVersions(w http.ResponseWriter, r *http.Request, name string) {
@@ -169,12 +219,17 @@ func (h *CertsHandler) listCertificateVersions(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	versions, next, ok := pageOf(w, r, versions)
+	if !ok {
+		return
+	}
+
 	items := make([]certItemJSON, 0, len(versions))
 	for i := range versions {
 		items = append(items, toCertItem(r, &versions[i]))
 	}
 
-	writeJSON(w, certListResponseJSON{Value: items})
+	writeJSON(w, certListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) deleteCertificate(w http.ResponseWriter, r *http.Request, name string) {
@@ -194,12 +249,17 @@ func (h *CertsHandler) listDeletedCertificates(w http.ResponseWriter, r *http.Re
 		return
 	}
 
+	deleted, next, ok := pageOf(w, r, deleted)
+	if !ok {
+		return
+	}
+
 	items := make([]deletedCertItemJSON, 0, len(deleted))
 	for i := range deleted {
 		items = append(items, toDeletedCertItem(r, &deleted[i]))
 	}
 
-	writeJSON(w, deletedCertListResponseJSON{Value: items})
+	writeJSON(w, deletedCertListResponseJSON{Value: items, NextLink: next})
 }
 
 func (h *CertsHandler) getDeletedCertificate(w http.ResponseWriter, r *http.Request, name string) {

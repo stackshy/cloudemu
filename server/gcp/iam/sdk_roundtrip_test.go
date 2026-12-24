@@ -201,7 +201,7 @@ func TestSDKGCPIAMNotFoundIsTyped(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := svc.Projects.ServiceAccounts.Get(
-		"projects/-/serviceAccounts/ghost@demo-project.iam.gserviceaccount.com",
+		"projects/demo-project/serviceAccounts/ghost@demo-project.iam.gserviceaccount.com",
 	).Context(ctx).Do()
 	if err == nil {
 		t.Fatalf("Get on missing SA: expected error, got nil")

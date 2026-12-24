@@ -1,0 +1,121 @@
+package compute_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+const zonesBase = "/compute/v1/projects/p1/zones/us-central1-a"
+
+const globalBase = "/compute/v1/projects/p1/global"
+
+func restCall(t *testing.T, ts *httptest.Server, method, path, body string) (int, map[string]any) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer resp.Body.Close()
+
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	out := map[string]any{}
+	_ = json.Unmarshal(raw, &out)
+
+	return resp.StatusCode, out
+}
+
+func TestGCEDiskValidationAndSizes(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	t.Cleanup(ts.Close)
+
+	for body, want := range map[string]int{
+		`{"name":"d1","type":"zones/us-central1-a/diskTypes/pd-bogus"}`: 404,
+		`{"name":"D_BAD"}`: 400,
+		`{"name":"d1","sourceImage":"global/images/nope"}`:       404,
+		`{"name":"d1","sourceSnapshot":"global/snapshots/nope"}`: 404,
+		`{"name":"blank"}`: 200,
+		`{"name":"ssd","type":"zones/us-central1-a/diskTypes/pd-ssd"}`:                                          200,
+		`{"name":"win","sourceImage":"projects/windows-cloud/global/images/family/windows-2022"}`:               200,
+		`{"name":"tiny","sizeGb":"1","sourceImage":"projects/windows-cloud/global/images/family/windows-2022"}`: 400,
+	} {
+		if code, out := restCall(t, ts, http.MethodPost, zonesBase+"/disks", body); code != want {
+			t.Errorf("%s: code=%d want %d (%v)", body, code, want, out)
+		}
+	}
+
+	for disk, size := range map[string]string{"blank": "500", "ssd": "100", "win": "50"} {
+		if _, out := restCall(t, ts, http.MethodGet, zonesBase+"/disks/"+disk, ""); out["sizeGb"] != size {
+			t.Errorf("%s sizeGb=%v want %s", disk, out["sizeGb"], size)
+		}
+	}
+
+	restCall(t, ts, http.MethodPost, zonesBase+"/disks/ssd/createSnapshot", `{"name":"snap1"}`)
+	restCall(t, ts, http.MethodPost, zonesBase+"/disks",
+		`{"name":"from-snap","sourceSnapshot":"global/snapshots/snap1"}`)
+
+	_, out := restCall(t, ts, http.MethodGet, zonesBase+"/disks/from-snap", "")
+	if out["sizeGb"] != "100" || out["sourceSnapshot"] != "global/snapshots/snap1" {
+		t.Errorf("from-snap=%v", out)
+	}
+}
+
+func TestGCEImageValidationDeprecateAndPatch(t *testing.T) {
+	cloud := cloudemu.NewGCP()
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Compute: cloud.GCE, Networking: cloud.VPC}))
+	t.Cleanup(ts.Close)
+
+	restCall(t, ts, http.MethodPost, zonesBase+"/disks", `{"name":"src","sizeGb":"20"}`)
+
+	for body, want := range map[string]int{
+		`{"name":"none"}`: 400,
+		`{"name":"gone","sourceDisk":"zones/us-central1-a/disks/nope"}`:                                   404,
+		`{"name":"img1","family":"fam","description":"one","sourceDisk":"zones/us-central1-a/disks/src"}`: 200,
+	} {
+		if code, out := restCall(t, ts, http.MethodPost, globalBase+"/images", body); code != want {
+			t.Errorf("%s: code=%d want %d (%v)", body, code, want, out)
+		}
+	}
+
+	if code, out := restCall(t, ts, http.MethodPatch, globalBase+"/images/img1", `{"description":"two"}`); code != 200 {
+		t.Fatalf("patch: %d %v", code, out)
+	}
+
+	_, out := restCall(t, ts, http.MethodGet, globalBase+"/images/family/fam", "")
+	if out["name"] != "img1" || out["description"] != "two" || out["diskSizeGb"] != "20" {
+		t.Errorf("family image=%v", out)
+	}
+
+	if code, out := restCall(t, ts, http.MethodPost, globalBase+"/images/img1/deprecate", `{"state":"DEPRECATED"}`); code != 200 {
+		t.Fatalf("deprecate: %d %v", code, out)
+	}
+
+	if code, _ := restCall(t, ts, http.MethodGet, globalBase+"/images/family/fam", ""); code != 404 {
+		t.Errorf("deprecated family code=%d want 404", code)
+	}
+
+	restCall(t, ts, http.MethodPost, globalBase+"/images/img1/deprecate", `{}`)
+
+	if code, _ := restCall(t, ts, http.MethodGet, globalBase+"/images/family/fam", ""); code != 200 {
+		t.Errorf("undeprecated family code=%d want 200", code)
+	}
+}

@@ -30,10 +30,11 @@ const (
 	adminName        = "Admins"
 )
 
-// Compile-time checks that the OCI Identity mock carries the three optional
+// Compile-time checks that the OCI Identity mock carries the four optional
 // capabilities the handler discovers by type assertion.
 var (
 	_ identity.Compartments      = (*ociidentity.Mock)(nil)
+	_ identity.DynamicGroups     = (*ociidentity.Mock)(nil)
 	_ identity.OCIIdentity       = (*ociidentity.Mock)(nil)
 	_ identity.StatementPolicies = (*ociidentity.Mock)(nil)
 )
@@ -109,6 +110,8 @@ func TestMatches(t *testing.T) {
 		{name: "single user", path: usersPath + "/ocid1.user.oc1..aaa", want: true},
 		{name: "groups", path: "/20160918/groups", want: true},
 		{name: "memberships", path: "/20160918/userGroupMemberships", want: true},
+		{name: "dynamic groups", path: dynamicGroupsPath, want: true},
+		{name: "single dynamic group", path: dynamicGroupsPath + "/ocid1.dynamicgroup.oc1..aaa", want: true},
 		{name: "policies", path: "/20160918/policies", want: true},
 		{name: "compartments", path: "/20160918/compartments", want: true},
 		{name: "trailing slash", path: "/20160918/policies/", want: true},
@@ -118,7 +121,6 @@ func TestMatches(t *testing.T) {
 		{name: "core instances", path: "/20160918/instances"},
 		{name: "core vcns", path: "/20160918/vcns"},
 		{name: "work requests", path: "/20160918/workRequests"},
-		{name: "dynamic groups are not served", path: "/20160918/dynamicGroups"},
 		{name: "another API version", path: "/20181201/users"},
 		{name: "object storage", path: "/n/tenancy/b/bucket/o/key"},
 		{name: "root", path: "/"},
@@ -237,6 +239,14 @@ func TestErrorResponses(t *testing.T) {
 			status: http.StatusBadRequest, code: "InvalidParameter",
 		},
 		{
+			name: "create compartment without a description", method: http.MethodPost, path: "/20160918/compartments",
+			body: `{"compartmentId":"` + tenancy + `","name":"nodesc"}`, status: http.StatusBadRequest, code: "InvalidParameter",
+		},
+		{
+			name: "create compartment with a blank description", method: http.MethodPost, path: "/20160918/compartments",
+			body: `{"compartmentId":"` + tenancy + `","name":"blankdesc","description":"   "}`, status: http.StatusBadRequest, code: "InvalidParameter",
+		},
+		{
 			name: "unknown compartment", method: http.MethodGet,
 			path:   "/20160918/compartments/ocid1.compartment.oc1..missing",
 			status: http.StatusNotFound, code: "NotAuthorizedOrNotFound",
@@ -278,7 +288,7 @@ func TestListsAreScopedToOneCompartment(t *testing.T) {
 	ts := newServer(t)
 
 	status, _, raw := call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+tenancy+`","name":"dev"}`)
+		`{"compartmentId":"`+tenancy+`","name":"dev","description":"development"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	dev, _ := decode[map[string]any](t, raw)["id"].(string)
@@ -345,7 +355,7 @@ func TestPolicyEndpoints(t *testing.T) {
 
 	created := decode[map[string]any](t, raw)
 	assert.Len(t, created["statements"], 1)
-	assert.NotEmpty(t, created["versionDate"])
+	assert.Nil(t, created["versionDate"], "no versionDate was given, so none is reported")
 
 	id, _ := created["id"].(string)
 
@@ -363,6 +373,88 @@ func TestPolicyEndpoints(t *testing.T) {
 	assert.Equal(t, http.StatusNoContent, status)
 }
 
+// TestPolicyVersionDateWire covers versionDate on the wire: OCI types it as a
+// YYYY-MM-DD date, takes it on create and update, and reports null when unset.
+func TestPolicyVersionDateWire(t *testing.T) {
+	ts := newServer(t)
+
+	const stmt = `"statements":["Allow group Admins to manage all-resources in tenancy"]`
+
+	status, _, raw := call(t, ts, http.MethodPost, "/20160918/policies",
+		`{"compartmentId":"`+tenancy+`","name":"dated","description":"d",`+stmt+`,"versionDate":"2016-08-25"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	created := decode[map[string]any](t, raw)
+	assert.Equal(t, "2016-08-25", created["versionDate"])
+
+	id, _ := created["id"].(string)
+
+	versionDateAfter := func(t *testing.T, body string) any {
+		t.Helper()
+
+		status, _, raw := call(t, ts, http.MethodPut, "/20160918/policies/"+id, body)
+		require.Equal(t, http.StatusOK, status, string(raw))
+
+		return decode[map[string]any](t, raw)["versionDate"]
+	}
+
+	assert.Equal(t, "2016-08-25", versionDateAfter(t, `{"description":"changed"}`), "absent leaves it alone")
+	assert.Equal(t, "2016-08-25", versionDateAfter(t, `{"versionDate":null}`), "null leaves it alone")
+	assert.Equal(t, "2016-08-25",
+		versionDateAfter(t, `{"statements":["Allow group Admins to read buckets in tenancy"]}`),
+		"a statement change does not restamp it")
+	assert.Equal(t, "2020-02-29", versionDateAfter(t, `{"versionDate":"2020-02-29"}`))
+	assert.Nil(t, versionDateAfter(t, `{"versionDate":""}`), "an empty string clears it")
+
+	status, _, raw = call(t, ts, http.MethodGet, "/20160918/policies/"+id, "")
+	require.Equal(t, http.StatusOK, status)
+	assert.Nil(t, decode[map[string]any](t, raw)["versionDate"])
+
+	bad := []struct {
+		name   string
+		method string
+		path   string
+		body   string
+	}{
+		{"create with a timestamp", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"ts",` + stmt + `,"versionDate":"2016-08-25T00:00:00Z"}`},
+		{"create with an impossible date", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"feb30",` + stmt + `,"versionDate":"2016-02-30"}`},
+		{"create with a number", http.MethodPost, "/20160918/policies",
+			`{"compartmentId":"` + tenancy + `","name":"num",` + stmt + `,"versionDate":20160825}`},
+		{"update with a timestamp", http.MethodPut, "/20160918/policies/" + id,
+			`{"description":"nope","versionDate":"2016-08-25T00:00:00Z"}`},
+		{"update with a good date but a bad statement", http.MethodPut, "/20160918/policies/" + id,
+			`{"description":"nope","versionDate":"2016-08-25","statements":["do whatever you like"]}`},
+	}
+
+	for _, tc := range bad {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, raw := call(t, ts, tc.method, tc.path, tc.body)
+			require.Equal(t, http.StatusBadRequest, status, string(raw))
+			assert.Equal(t, "InvalidParameter", decode[map[string]any](t, raw)["code"])
+		})
+	}
+
+	status, _, raw = call(t, ts, http.MethodGet, "/20160918/policies?compartmentId="+tenancy, "")
+	require.Equal(t, http.StatusOK, status)
+
+	listed := decode[[]map[string]any](t, raw)
+	require.Len(t, listed, 1, "rejected creates store nothing")
+	assert.Equal(t, "changed", listed[0]["description"], "the rejected updates changed nothing")
+	assert.Nil(t, listed[0]["versionDate"])
+	assert.Equal(t, []any{"Allow group Admins to read buckets in tenancy"}, listed[0]["statements"])
+
+	for _, tc := range []struct{ name, value string }{{"null", "null"}, {"empty", `""`}} {
+		t.Run("create with "+tc.name+" stores no date", func(t *testing.T) {
+			status, _, raw := call(t, ts, http.MethodPost, "/20160918/policies",
+				`{"compartmentId":"`+tenancy+`","name":"none-`+tc.name+`",`+stmt+`,"versionDate":`+tc.value+`}`)
+			require.Equal(t, http.StatusOK, status, string(raw))
+			assert.Nil(t, decode[map[string]any](t, raw)["versionDate"])
+		})
+	}
+}
+
 func TestCompartmentEndpoints(t *testing.T) {
 	ts := newServer(t)
 
@@ -378,7 +470,7 @@ func TestCompartmentEndpoints(t *testing.T) {
 	devID, _ := dev["id"].(string)
 
 	status, _, raw = call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+devID+`","name":"team"}`)
+		`{"compartmentId":"`+devID+`","name":"team","description":"the team"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	status, _, raw = call(t, ts, http.MethodGet, "/20160918/compartments?compartmentId="+tenancy, "")
@@ -439,13 +531,13 @@ func TestRequestIDIsEchoed(t *testing.T) {
 }
 
 func TestDriverWithoutTheOCICapabilities(t *testing.T) {
-	// The GCP IAM mock satisfies driver.IAM but models neither compartments nor
-	// statement policies, so every endpoint answers 501 rather than a wrong shape.
+	// The GCP IAM mock satisfies driver.IAM but models none of the OCI-shaped
+	// capabilities, so every endpoint answers 501 rather than a wrong shape.
 	ts := httptest.NewServer(newHandler(gcpiam.New(config.NewOptions())))
 	defer ts.Close()
 
 	for _, path := range []string{usersPath, "/20160918/groups", "/20160918/userGroupMemberships",
-		"/20160918/policies", "/20160918/compartments"} {
+		dynamicGroupsPath, "/20160918/policies", "/20160918/compartments"} {
 		status, _, raw := call(t, ts, http.MethodGet, path+"?compartmentId="+tenancy, "")
 		assert.Equal(t, http.StatusNotImplemented, status, path)
 		assert.Equal(t, "NotImplemented", decode[ocirest.ErrorBody](t, raw).Code)
@@ -457,7 +549,7 @@ func TestRegisteredInTheOCIServer(t *testing.T) {
 	defer ts.Close()
 
 	status, header, raw := call(t, ts, http.MethodPost, "/20160918/compartments",
-		`{"compartmentId":"`+tenancy+`","name":"dev"}`)
+		`{"compartmentId":"`+tenancy+`","name":"dev","description":"development"}`)
 	require.Equal(t, http.StatusOK, status, string(raw))
 
 	// The shared poller, registered ahead of every service, answers the work
@@ -521,4 +613,144 @@ func TestMalformedPathIsRejected(t *testing.T) {
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/20160918/users/a/b", nil))
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestListCompartmentsFilters(t *testing.T) {
+	ts := newServer(t)
+
+	ids := make(map[string]string)
+
+	for _, name := range []string{"alpha", "beta"} {
+		status, _, raw := call(t, ts, http.MethodPost, compartmentsPath,
+			`{"compartmentId":"`+tenancy+`","name":"`+name+`","description":"d"}`)
+		require.Equal(t, http.StatusOK, status, string(raw))
+
+		ids[name] = decode[map[string]any](t, raw)["id"].(string)
+	}
+
+	status, _, raw := call(t, ts, http.MethodPost, compartmentsPath,
+		`{"compartmentId":"`+ids["alpha"]+`","name":"gamma","description":"d"}`)
+	require.Equal(t, http.StatusOK, status, string(raw))
+
+	tests := []struct {
+		name  string
+		query string
+		want  []string
+	}{
+		{name: "name exact", query: "&name=alpha", want: []string{"alpha"}},
+		{name: "name is exact, not case-insensitive", query: "&name=ALPHA", want: []string{}},
+		{name: "name no match", query: "&name=gamma", want: []string{}},
+		{name: "lifecycleState match", query: "&lifecycleState=ACTIVE", want: []string{"alpha", "beta"}},
+		{name: "lifecycleState no match", query: "&lifecycleState=DELETED", want: []string{}},
+		{name: "both filters", query: "&name=alpha&lifecycleState=ACTIVE", want: []string{"alpha"}},
+		{name: "both filters no match", query: "&name=alpha&lifecycleState=DELETED", want: []string{}},
+		{name: "filter before pagination", query: "&name=beta&limit=1", want: []string{"beta"}},
+		{name: "subtree filter", query: "&compartmentIdInSubtree=true&name=gamma", want: []string{"gamma"}},
+		{name: "nested compartment hidden without subtree", query: "&name=gamma", want: []string{}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			status, _, raw := call(t, ts, http.MethodGet,
+				compartmentsPath+"?compartmentId="+tenancy+tc.query, "")
+			require.Equal(t, http.StatusOK, status, string(raw))
+
+			got := make([]string, 0)
+			for _, c := range decode[[]map[string]any](t, raw) {
+				got = append(got, c["name"].(string))
+			}
+
+			assert.ElementsMatch(t, tc.want, got)
+		})
+	}
+
+	// Filtering happens before pagination, so a filtered single result
+	// must not advertise a next page.
+	status, header, raw := call(t, ts, http.MethodGet,
+		compartmentsPath+"?compartmentId="+tenancy+"&name=beta&limit=1", "")
+	require.Equal(t, http.StatusOK, status, string(raw))
+	assert.Empty(t, header.Get(ocirest.HeaderNextPage))
+
+	status, _, raw = call(t, ts, http.MethodGet,
+		compartmentsPath+"?compartmentId="+tenancy+"&lifecycleState=BOGUS", "")
+	require.Equal(t, http.StatusBadRequest, status, string(raw))
+	assert.Equal(t, "InvalidParameter", decode[ocirest.ErrorBody](t, raw).Code)
+}
+
+func TestListNameFilters(t *testing.T) {
+	collections := []struct {
+		name string
+		path string
+		body func(name string) string
+	}{
+		{
+			name: "users", path: usersPath,
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name + `","description":"d"}`
+			},
+		},
+		{
+			name: "groups", path: "/20160918/groups",
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name + `","description":"d"}`
+			},
+		},
+		{
+			name: "dynamic groups", path: dynamicGroupsPath,
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name +
+					`","description":"d","matchingRule":"` + instanceRule + `"}`
+			},
+		},
+		{
+			name: "policies", path: "/20160918/policies",
+			body: func(name string) string {
+				return `{"compartmentId":"` + tenancy + `","name":"` + name +
+					`","description":"d","statements":["Allow group g to read buckets in tenancy"]}`
+			},
+		},
+	}
+
+	for _, coll := range collections {
+		t.Run(coll.name, func(t *testing.T) {
+			// A fresh server per collection: groups and dynamic groups share
+			// one name namespace, so reusing names across them would collide.
+			ts := newServer(t)
+
+			for _, name := range []string{"alpha", "beta"} {
+				status, _, raw := call(t, ts, http.MethodPost, coll.path, coll.body(name))
+				require.Equal(t, http.StatusOK, status, string(raw))
+			}
+
+			tests := []struct {
+				name  string
+				query string
+				want  []string
+			}{
+				{name: "name exact", query: "&name=alpha", want: []string{"alpha"}},
+				{name: "name is exact, not case-insensitive", query: "&name=ALPHA", want: []string{}},
+				{name: "name no match", query: "&name=gamma", want: []string{}},
+				{name: "filter before pagination", query: "&name=beta&limit=1", want: []string{"beta"}},
+			}
+
+			for _, tc := range tests {
+				t.Run(tc.name, func(t *testing.T) {
+					status, header, raw := call(t, ts, http.MethodGet,
+						coll.path+"?compartmentId="+tenancy+tc.query, "")
+					require.Equal(t, http.StatusOK, status, string(raw))
+
+					got := make([]string, 0)
+					for _, item := range decode[[]map[string]any](t, raw) {
+						got = append(got, item["name"].(string))
+					}
+
+					assert.ElementsMatch(t, tc.want, got)
+
+					if tc.name == "filter before pagination" {
+						assert.Empty(t, header.Get(ocirest.HeaderNextPage))
+					}
+				})
+			}
+		})
+	}
 }

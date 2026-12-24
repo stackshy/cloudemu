@@ -13,10 +13,19 @@ import (
 	tstypes "github.com/aws/aws-sdk-go-v2/service/timestreamwrite/types"
 
 	"github.com/stackshy/cloudemu/v2"
+	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
 )
 
 func newClient(t *testing.T) *awsts.Client {
+	t.Helper()
+
+	c, _ := newClientWithCloud(t)
+
+	return c
+}
+
+func newClientWithCloud(t *testing.T) (*awsts.Client, *awsprovider.Provider) {
 	t.Helper()
 
 	cloud := cloudemu.NewAWS()
@@ -37,7 +46,7 @@ func newClient(t *testing.T) *awsts.Client {
 	// discovery and hit the handler directly, mirroring terraform-provider-aws.
 	return awsts.NewFromConfig(cfg, func(o *awsts.Options) {
 		o.BaseEndpoint = aws.String(ts.URL)
-	})
+	}), cloud
 }
 
 func TestSDKDatabaseAndTableLifecycle(t *testing.T) {

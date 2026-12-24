@@ -60,6 +60,8 @@ func (h *Handler) serveQuery(w http.ResponseWriter, r *http.Request, action stri
 		h.queryGetMetricStatistics(w, r)
 	case opGetMetricData:
 		h.queryGetMetricData(w, r)
+	case opGetMetricWidgetImage:
+		h.queryGetMetricWidgetImage(w, r)
 	case opDescribeAlarmsForMetric:
 		h.queryDescribeAlarmsForMetric(w, r)
 	case opPutMetricAlarm:
@@ -867,7 +869,7 @@ func writeQueryDriverErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		code, status = "ResourceNotFound", http.StatusNotFound
+		code, status = errResourceNotFound, http.StatusNotFound
 	case cerrors.IsInvalidArgument(err):
 		code, status = "InvalidParameterValue", http.StatusBadRequest
 	}

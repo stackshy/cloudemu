@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	wafdriver "github.com/stackshy/cloudemu/v2/services/wafv2/driver"
@@ -117,8 +118,28 @@ func (h *Handler) getRateBasedStatementManagedKeys(w http.ResponseWriter, r *htt
 }
 
 func (h *Handler) getSampledRequests(w http.ResponseWriter, r *http.Request) {
-	dispatch(h, w, r, func(_ *Handler, _ context.Context, req *getSampledRequestsRequest) (any, error) {
-		return getSampledRequestsResponse{SampledRequests: emptyRaw(), TimeWindow: req.TimeWindow}, nil
+	dispatch(h, w, r, func(h *Handler, ctx context.Context, req *getSampledRequestsRequest) (any, error) {
+		in := wafdriver.GetSampledRequestsInput{
+			WebACLARN: req.WebACLArn, RuleMetricName: req.RuleMetricName, Scope: req.Scope, MaxItems: req.MaxItems,
+		}
+
+		if req.TimeWindow != nil {
+			in.StartTime = epochToTime(req.TimeWindow.StartTime)
+			in.EndTime = epochToTime(req.TimeWindow.EndTime)
+		}
+
+		out, err := h.waf.GetSampledRequests(ctx, in)
+		if err != nil {
+			return nil, err
+		}
+
+		return getSampledRequestsResponse{
+			PopulationSize:  out.PopulationSize,
+			SampledRequests: emptyRaw(),
+			TimeWindow: sampledTimeWindow{
+				StartTime: timeToEpoch(out.StartTime), EndTime: timeToEpoch(out.EndTime),
+			},
+		}, nil
 	})
 }
 
@@ -158,4 +179,16 @@ func (h *Handler) deleteFirewallManagerRuleGroups(w http.ResponseWriter, r *http
 		// remove, so echo back the presented lock token as the next token.
 		return deleteFirewallManagerRuleGroupsResponse{NextWebACLLockToken: req.WebACLLockToken}, nil
 	})
+}
+
+func epochToTime(sec float64) time.Time {
+	if sec == 0 {
+		return time.Time{}
+	}
+
+	return time.Unix(0, int64(sec*float64(time.Second))).UTC()
+}
+
+func timeToEpoch(t time.Time) float64 {
+	return float64(t.UnixNano()) / float64(time.Second)
 }

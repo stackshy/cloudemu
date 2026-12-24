@@ -141,11 +141,11 @@ func (m *Mock) DeleteResolverRule(_ context.Context, id string) (*driver.Resolve
 	return &out, nil
 }
 
-func (m *Mock) ListResolverRules(_ context.Context) ([]driver.ResolverRule, error) {
+func (m *Mock) ListResolverRules(_ context.Context, o driver.ListOptions) ([]driver.ResolverRule, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.rules.All(), cloneRule), nil
+	return listPage(sortedValues(m.rules.All(), cloneRule), o, boundsDefault, ruleFilters)
 }
 
 func (m *Mock) AssociateResolverRule(
@@ -222,11 +222,13 @@ func (m *Mock) GetResolverRuleAssociation(_ context.Context, assocID string) (*d
 	return &out, nil
 }
 
-func (m *Mock) ListResolverRuleAssociations(_ context.Context) ([]driver.ResolverRuleAssociation, error) {
+func (m *Mock) ListResolverRuleAssociations(
+	_ context.Context, o driver.ListOptions,
+) ([]driver.ResolverRuleAssociation, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.ruleAssocs.All(), cloneAssoc), nil
+	return listPage(sortedValues(m.ruleAssocs.All(), cloneAssoc), o, boundsDefault, ruleAssocFilters)
 }
 
 func (m *Mock) PutResolverRulePolicy(_ context.Context, arn, policy string) error {

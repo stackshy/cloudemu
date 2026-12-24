@@ -68,6 +68,22 @@ func instanceConfigFromForm(form url.Values) rdsdriver.InstanceConfig {
 // omits the parameter entirely.
 const defaultBackupRetentionPeriod = 1
 
+const invalidBackupRetentionIntMsg = "Invalid integer value for BackupRetentionPeriod"
+
+func parseBackupRetentionParam(form url.Values, defaultVal int) (val int, set, ok bool) {
+	raw := form.Get("BackupRetentionPeriod")
+	if raw == "" {
+		return defaultVal, false, true
+	}
+
+	n, err := strconv.Atoi(raw)
+	if err != nil {
+		return 0, false, false
+	}
+
+	return n, true, true
+}
+
 // autoMinorVersionUpgradeFromForm mirrors real CreateDBInstance: the parameter
 // defaults to true when the caller omits it entirely, and to the explicit
 // value otherwise. Terraform always sends it (its own schema default is
@@ -123,7 +139,14 @@ func tagsByPrefix(form url.Values, prefix string) map[string]string {
 }
 
 func (h *Handler) createDBInstance(w http.ResponseWriter, r *http.Request) {
+	ret, _, ok := parseBackupRetentionParam(r.Form, defaultBackupRetentionPeriod)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		return
+	}
+
 	cfg := instanceConfigFromForm(r.Form)
+	cfg.BackupRetentionPeriod = ret
 
 	inst, err := h.db.CreateInstance(r.Context(), cfg)
 	if err != nil {
@@ -293,6 +316,12 @@ func containsString(values []string, want string) bool {
 func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	ret, retSet, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		return
+	}
+
 	id := form.Get("DBInstanceIdentifier")
 
 	input := rdsdriver.ModifyInstanceInput{
@@ -303,12 +332,14 @@ func (h *Handler) modifyDBInstance(w http.ResponseWriter, r *http.Request) {
 		DBParameterGroupName:       form.Get("DBParameterGroupName"),
 		OptionGroupName:            form.Get("OptionGroupName"),
 		NewInstanceID:              form.Get("NewDBInstanceIdentifier"),
-		BackupRetentionPeriod:      formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:      ret,
+		BackupRetentionPeriodSet:   retSet,
 		PreferredBackupWindow:      form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow: form.Get("PreferredMaintenanceWindow"),
 		StorageType:                form.Get("StorageType"),
 		Iops:                       formInt(form.Get("Iops")),
 		ApplyImmediately:           formBool(form.Get("ApplyImmediately")),
+		AllowMajorVersionUpgrade:   formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                       parseRDSTags(form),
 	}
 
@@ -479,6 +510,12 @@ func (h *Handler) rebootDBInstance(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) createDBCluster(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	ret, _, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		return
+	}
+
 	cfg := rdsdriver.ClusterConfig{
 		ID:                               form.Get("DBClusterIdentifier"),
 		Engine:                           form.Get("Engine"),
@@ -490,7 +527,7 @@ func (h *Handler) createDBCluster(w http.ResponseWriter, r *http.Request) {
 		VPCSecurityGroups:                awsquery.ListStrings(form, "VpcSecurityGroupIds.VpcSecurityGroupId"),
 		SubnetGroupName:                  form.Get("DBSubnetGroupName"),
 		DBClusterParameterGroupName:      form.Get("DBClusterParameterGroupName"),
-		BackupRetentionPeriod:            formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:            ret,
 		PreferredBackupWindow:            form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:       form.Get("PreferredMaintenanceWindow"),
 		EngineMode:                       form.Get("EngineMode"),
@@ -549,15 +586,24 @@ func (h *Handler) describeDBClusters(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) modifyDBCluster(w http.ResponseWriter, r *http.Request) {
 	form := r.Form
 
+	ret, retSet, ok := parseBackupRetentionParam(form, 0)
+	if !ok {
+		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", invalidBackupRetentionIntMsg)
+		return
+	}
+
 	id := form.Get("DBClusterIdentifier")
 
 	input := rdsdriver.ModifyInstanceInput{
 		EngineVersion:               form.Get("EngineVersion"),
 		MasterUserPassword:          form.Get("MasterUserPassword"),
 		DBClusterParameterGroupName: form.Get("DBClusterParameterGroupName"),
-		BackupRetentionPeriod:       formInt(form.Get("BackupRetentionPeriod")),
+		BackupRetentionPeriod:       ret,
+		BackupRetentionPeriodSet:    retSet,
 		PreferredBackupWindow:       form.Get("PreferredBackupWindow"),
 		PreferredMaintenanceWindow:  form.Get("PreferredMaintenanceWindow"),
+		ApplyImmediately:            formBool(form.Get("ApplyImmediately")),
+		AllowMajorVersionUpgrade:    formBool(form.Get("AllowMajorVersionUpgrade")),
 		Tags:                        parseRDSTags(form),
 	}
 

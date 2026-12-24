@@ -125,6 +125,17 @@ type Execution struct {
 	// and RedriveDate the most recent redrive (zero until the first).
 	RedriveCount int32
 	RedriveDate  time.Time
+	// FailedState and FailedStateInput name the top-level state that ended the
+	// run abnormally and the input it received: the point RedriveExecution
+	// resumes from. Empty when unknown (resume from StartAt).
+	FailedState      string
+	FailedStateInput string
+	// FailedStatePartial is the JSON array of branch/iteration outputs that had
+	// completed when a Parallel/Map state failed; a redrive re-runs only the rest.
+	FailedStatePartial string
+	// Definition is the state machine definition the execution started with,
+	// which a redrive runs again. Empty in snapshots from before it was kept.
+	Definition string
 	// History is the full per-state event list the interpreter produced, stored
 	// on the execution so it round-trips through snapshot/persist for free.
 	History []HistoryEvent

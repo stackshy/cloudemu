@@ -29,6 +29,8 @@ var (
 	_ driver.TargetGroupAttributeStore = (*Mock)(nil)
 	_ driver.ListenerAttributeStore    = (*Mock)(nil)
 	_ driver.ListenerCertificateStore  = (*Mock)(nil)
+	_ driver.SSLPolicyDescriber        = (*Mock)(nil)
+	_ driver.AccountLimitsDescriber    = (*Mock)(nil)
 )
 
 // defaultIdleTimeoutSec is the default idle timeout for load balancers in seconds.
@@ -123,6 +125,12 @@ type Mock struct {
 
 	// sampler publishes the AWS/ApplicationELB and AWS/NetworkELB metrics.
 	sampler metricsSampler
+
+	// instanceResolver and functionResolver check instance and lambda targets.
+	instanceResolver InstanceResolver
+	functionResolver FunctionResolver
+
+	sslPolicies []driver.SSLPolicy
 }
 
 // New creates a new ELB mock with the given configuration options.
@@ -143,6 +151,7 @@ func New(opts *config.Options) *Mock {
 		listenerAttrs: make(map[string]map[string]string),
 		listenerCerts: make(map[string][]string),
 		sampler:       metricsSampler{lastSample: make(map[string]time.Time)},
+		sslPolicies:   loadSSLPolicies(),
 	}
 }
 
@@ -176,7 +185,7 @@ func (m *Mock) CreateLoadBalancer(ctx context.Context, cfg driver.LBConfig) (*dr
 	// CloudWatch dimensions and Terraform's arn_suffix come from that suffix.
 	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID,
 		"loadbalancer/"+lbTypeSegment(cfg.Type)+"/"+cfg.Name+"/"+arnID())
-	dnsName := fmt.Sprintf("%s.%s.elb.amazonaws.com", cfg.Name, m.opts.Region)
+	dnsName := lbDNSName(&cfg, m.opts.Region)
 
 	subnets := make([]string, len(cfg.Subnets))
 	copy(subnets, cfg.Subnets)
@@ -455,7 +464,7 @@ const (
 // isHTTPProtocol reports whether p is an HTTP-family protocol (which carries a
 // path and an HTTP matcher on its health check).
 func isHTTPProtocol(p string) bool {
-	return p == protocolHTTP || p == "HTTPS"
+	return p == protocolHTTP || p == protocolHTTPS
 }
 
 // defaultHealthCheckProtocol reports the HealthCheckProtocol ELBv2 defaults to
@@ -769,9 +778,13 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 	// A listener ARN embeds the load balancer's resource path plus a unique
 	// listener id, never the full load balancer ARN (which would nest a second
 	// "arn:" inside the value and break ARN parsers).
-	listenerID := idgen.GenerateID("")
 	arn := idgen.AWSARN("elasticloadbalancing", m.opts.Region, m.opts.AccountID,
-		fmt.Sprintf("listener/%s/%s", lb.Name, listenerID))
+		fmt.Sprintf("listener/%s/%s/%s/%s", lbTypeSegment(lb.Type), lb.Name, lbARNID(lb.ARN), arnID()))
+
+	sslPolicy, err := m.resolveSSLPolicy(lb.Type, cfg.Protocol, cfg.SslPolicy)
+	if err != nil {
+		return nil, err
+	}
 
 	li := driver.ListenerInfo{
 		ARN:            arn,
@@ -779,7 +792,7 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 		Protocol:       cfg.Protocol,
 		Port:           cfg.Port,
 		DefaultActions: cloneActions(cfg.DefaultActions),
-		SslPolicy:      cfg.SslPolicy,
+		SslPolicy:      sslPolicy,
 		Certificates:   cloneCertificates(cfg.Certificates),
 		Tags:           copyStringMap(cfg.Tags),
 	}
@@ -965,11 +978,11 @@ func (m *Mock) CreateRule(_ context.Context, cfg driver.RuleConfig) (*driver.Rul
 }
 
 // ruleARN builds a rule ARN from the listener's resource path so it reads
-// arn:aws:elasticloadbalancing:REGION:ACCT:listener-rule/<lb>/<listener-id>/<rule-id>,
+// arn:aws:elasticloadbalancing:REGION:ACCT:listener-rule/<app|net|gwy>/<lb>/<lb-id>/<listener-id>/<rule-id>,
 // using resource type "listener-rule" with a single "arn:" prefix, never nesting
 // the full listener ARN inside the value (which breaks ARN parsers).
 func (m *Mock) ruleARN(listenerARN string) string {
-	ruleID := idgen.GenerateID("")
+	ruleID := arnID()
 	resource := "listener-rule/" + ruleID
 
 	if idx := strings.Index(listenerARN, ":listener/"); idx != -1 {
@@ -1038,7 +1051,12 @@ func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInpu
 	}
 
 	if input.SslPolicy != "" {
-		li.SslPolicy = input.SslPolicy
+		policy, err := m.resolveSSLPolicy(m.lbType(li.LBARN), li.Protocol, input.SslPolicy)
+		if err != nil {
+			return err
+		}
+
+		li.SslPolicy = policy
 	}
 
 	if len(input.Certificates) > 0 {
@@ -1800,4 +1818,42 @@ func (m *Mock) setTargetHealth(targetGroupARN, targetID, state string) error {
 	}
 
 	return nil
+}
+
+// lbARNID returns the 16-hex id that ends a load balancer ARN
+// (loadbalancer/app/<name>/<id>), or "" for a malformed ARN.
+func lbARNID(lbARN string) string {
+	i := strings.LastIndex(lbARN, "/")
+	if i < 0 {
+		return ""
+	}
+
+	return lbARN[i+1:]
+}
+
+// dnsSuffixDigits is the length of the numeric suffix of an ALB DNS name.
+const dnsSuffixDigits = 10
+
+// lbDNSName builds the DNS name a real load balancer gets: an ALB is
+// [internal-]<name>-<10 digits>.<region>.elb.amazonaws.com, an NLB is
+// <name>-<16 hex>.elb.<region>.amazonaws.com whatever its scheme.
+func lbDNSName(cfg *driver.LBConfig, region string) string {
+	if cfg.Type == lbTypeNetwork {
+		return fmt.Sprintf("%s-%s.elb.%s.amazonaws.com", cfg.Name, arnID(), region)
+	}
+
+	prefix := ""
+	if cfg.Scheme == "internal" && cfg.Type != lbTypeGateway {
+		prefix = "internal-"
+	}
+
+	hexID := arnID()
+	digits := make([]byte, dnsSuffixDigits)
+
+	for i := range digits {
+		v, _ := strconv.ParseUint(hexID[i:i+1], 16, 8)
+		digits[i] = byte('0' + v%10)
+	}
+
+	return fmt.Sprintf("%s%s-%s.%s.elb.amazonaws.com", prefix, cfg.Name, digits, region)
 }

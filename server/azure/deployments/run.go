@@ -3,11 +3,14 @@ package deployments
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/server/azure/deployments/template"
+	"github.com/stackshy/cloudemu/v2/server/azure/subscriptions"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 )
 
@@ -27,6 +30,7 @@ const (
 
 // deploymentRequest is the body of PUT, validate and whatIf.
 type deploymentRequest struct {
+	Location   string             `json:"location"`
 	Tags       map[string]string  `json:"tags"`
 	Properties *requestProperties `json:"properties"`
 }
@@ -48,7 +52,7 @@ func present(raw json.RawMessage) bool {
 // error response and returns false on a bad request.
 func decode(w http.ResponseWriter, r *http.Request) (*deploymentRequest, bool) {
 	var req deploymentRequest
-	if !azurearm.DecodeJSON(w, r, &req) {
+	if !decodeBody(w, r, &req) {
 		return nil, false
 	}
 
@@ -60,6 +64,35 @@ func decode(w http.ResponseWriter, r *http.Request) (*deploymentRequest, bool) {
 	}
 
 	return &req, true
+}
+
+// unquotedTemplateKey matches the bare `template:` key az CLI writes when it
+// splices the template into the request body to keep its whitespace. Real ARM
+// reads it because its JSON parser accepts unquoted property names.
+var unquotedTemplateKey = regexp.MustCompile(`([,{]\s*)template(\s*:)`)
+
+// decodeBody reads a deployment request body, accepting the unquoted
+// `template:` key az CLI sends. It writes the error response on failure.
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, azurearm.MaxBodyBytes))
+	if err != nil {
+		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+		return false
+	}
+
+	err = json.Unmarshal(raw, v)
+	if err != nil {
+		fixed := unquotedTemplateKey.ReplaceAll(raw, []byte(`${1}"template"${2}`))
+		if json.Unmarshal(fixed, v) == nil {
+			return true
+		}
+
+		azurearm.WriteError(w, http.StatusBadRequest, codeInvalidContent, err.Error())
+
+		return false
+	}
+
+	return true
 }
 
 // apiError is a request-level failure, written as an ARM error with optional
@@ -90,6 +123,8 @@ type prepared struct {
 	template *template.Template
 	session  *template.Session
 	plan     []*template.Resource
+	// location is the canonical region of a subscription-scope deployment.
+	location string
 }
 
 // checkRequest rejects the request shapes cloudemu does not deploy and the
@@ -141,7 +176,21 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		return nil, invalidTemplate(rt, err)
 	}
 
-	group := h.resourceGroupInfo(r, rt)
+	var group *groupInfo
+
+	location := ""
+
+	if rt.subscriptionScope() {
+		var locErr *apiError
+
+		if location, locErr = h.deploymentLocation(rt, req); locErr != nil {
+			return nil, locErr
+		}
+
+		group = &groupInfo{Location: location}
+	} else {
+		group = h.resourceGroupInfo(r, rt)
+	}
 
 	sess, err := tpl.NewSession(&template.Env{
 		Subscription:   rt.sub,
@@ -163,7 +212,7 @@ func (h *Handler) prepare(r *http.Request, rt *route, req *deploymentRequest) (*
 		return nil, invalidTemplate(rt, err)
 	}
 
-	return &prepared{req: req, template: tpl, session: sess, plan: plan}, nil
+	return &prepared{req: req, template: tpl, session: sess, plan: plan, location: location}, nil
 }
 
 // invalidTemplate wraps a template failure in the InvalidTemplateDeployment
@@ -262,6 +311,7 @@ func (h *Handler) execute(r *http.Request, rt *route, p *prepared) *armdeploymen
 		Subscription:       rt.sub,
 		ResourceGroup:      rt.rg,
 		Name:               rt.name,
+		Location:           p.location,
 		Tags:               p.req.Tags,
 		Template:           p.req.Properties.Template,
 		ResolvedParameters: map[string]armdeployments.Parameter{},
@@ -459,4 +509,33 @@ func failedState(body []byte) (code, msg string) {
 	}
 
 	return code, msg
+}
+
+// deploymentLocation checks the location a subscription-scope deployment is
+// stored in: it is required, must be a region, and cannot change once the
+// deployment name has been used.
+func (h *Handler) deploymentLocation(rt *route, req *deploymentRequest) (string, *apiError) {
+	loc := strings.TrimSpace(req.Location)
+	if loc == "" {
+		return "", newAPIError(http.StatusBadRequest, codeInvalidContent,
+			"The deployment location must be specified for subscription level deployments. "+
+				"The request content was invalid: 'Required property 'location' not found in JSON.'.")
+	}
+
+	if !subscriptions.IsRegion(loc) {
+		return "", newAPIError(http.StatusBadRequest, "LocationNotAvailableForResourceGroup",
+			"The provided location '"+loc+"' is not available for resource group. "+
+				"List of available regions can be found at the locations API.")
+	}
+
+	canonical := subscriptions.CanonicalLocation(loc)
+
+	if prev, ok := h.store.Get(rt.sub, rt.rg, rt.name); ok && prev.Location != "" &&
+		subscriptions.NormalizeLocation(prev.Location) != subscriptions.NormalizeLocation(canonical) {
+		return "", newAPIError(http.StatusBadRequest, "InvalidDeploymentLocation",
+			"Invalid deployment location '"+canonical+"'. The deployment '"+rt.name+"' already exists in location '"+
+				prev.Location+"'.")
+	}
+
+	return canonical, nil
 }

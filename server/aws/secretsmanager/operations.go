@@ -2,16 +2,31 @@ package secretsmanager
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 
 	"github.com/stackshy/cloudemu/v2/server/wire"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 )
 
+const maxSecretNameLen = 512
+
+var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9/_+=.@-]+$`)
+
 func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 	var req createSecretRequest
 	if !wire.DecodeJSON(w, r, &req) {
+		return
+	}
+
+	// Apply the public API rule here: internal services such as EventBridge
+	// create their own secrets with names containing "!" through the driver.
+	if len(req.Name) > maxSecretNameLen || !secretNamePattern.MatchString(req.Name) {
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException",
+			fmt.Sprintf("Invalid name. Use 1-%d characters: letters, digits, and /_+=.@-.", maxSecretNameLen))
+
 		return
 	}
 
@@ -283,30 +298,13 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := validateListSecrets(&req); err != nil {
-		writeValidation(w, err)
-		return
-	}
-
-	infos, err := h.listSecretInfos(r, req.IncludePlannedDeletion)
+	res, err := h.listPage(r, listOptions(&req))
 	if err != nil {
-		writeErr(w, err)
+		writeListErr(w, err)
 		return
 	}
 
-	filtered := infos[:0:0]
-
-	for i := range infos {
-		if matchesSecretFilters(&infos[i], req.Filters) {
-			filtered = append(filtered, infos[i])
-		}
-	}
-
-	page, next, err := listSecretsPage(filtered, &req)
-	if err != nil {
-		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidNextTokenException", msgInvalidNextToken)
-		return
-	}
+	page, next := res.Secrets, res.NextToken
 
 	entries := make([]secretListEntryJSON, 0, len(page))
 
@@ -338,17 +336,6 @@ func (h *Handler) listEntry(r *http.Request, info *secretsdriver.SecretInfo) sec
 	}
 
 	return entry
-}
-
-// listSecretInfos returns the secrets ListSecrets considers: active secrets,
-// plus those scheduled for deletion when includePlannedDeletion is set and the
-// driver supports it (the AWS provider does).
-func (h *Handler) listSecretInfos(r *http.Request, includePlannedDeletion bool) ([]secretsdriver.SecretInfo, error) {
-	if rep, ok := h.secrets.(secretReplicator); ok {
-		return rep.ListSecretsWithOptions(r.Context(), includePlannedDeletion)
-	}
-
-	return h.secrets.ListSecrets(r.Context())
 }
 
 func (h *Handler) getSecretValue(w http.ResponseWriter, r *http.Request) {

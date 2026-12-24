@@ -56,8 +56,15 @@ func (m *Mock) CreateGrant(_ context.Context, in driver.CreateGrantInput) (strin
 		return "", "", errors.New(errors.InvalidArgument, "at least one grant operation is required")
 	}
 
-	grantID := idgen.GenerateID("")
-	token := "grant-token-" + idgen.GenerateID("")
+	grantID, err := idgen.KMSGrantID()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant id: %v", err)
+	}
+
+	token, err := idgen.KMSGrantToken()
+	if err != nil {
+		return "", "", errors.Newf(errors.Internal, "generate grant token: %v", err)
+	}
 
 	kd.mu.RLock()
 	keyID := kd.meta.KeyID

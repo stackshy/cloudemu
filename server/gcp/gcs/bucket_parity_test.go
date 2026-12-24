@@ -1,0 +1,188 @@
+package gcs_test
+
+import (
+	"context"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"cloud.google.com/go/iam"
+	"cloud.google.com/go/storage"
+)
+
+func TestSDKBucketMetagenerationPreconditions(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newParityClient(t)
+	b := parityBucket(t, c, "meta-bkt", nil)
+
+	_, err := b.If(storage.BucketConditions{MetagenerationMatch: 9}).Attrs(ctx)
+	wantAPIError(t, err, http.StatusPreconditionFailed, "conditionNotMet")
+
+	err = b.If(storage.BucketConditions{MetagenerationMatch: 9}).Delete(ctx)
+	wantAPIError(t, err, http.StatusPreconditionFailed, "conditionNotMet")
+
+	if err := b.If(storage.BucketConditions{MetagenerationMatch: 1}).Delete(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSDKBucketSettingsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newParityClient(t)
+	b := parityBucket(t, c, "set-bkt", nil)
+
+	attrs, err := b.Update(ctx, storage.BucketAttrsToUpdate{
+		Website: &storage.BucketWebsite{MainPageSuffix: "index.html"}, DefaultEventBasedHold: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if attrs.Website == nil || attrs.Website.MainPageSuffix != "index.html" || !attrs.DefaultEventBasedHold {
+		t.Fatalf("attrs = %+v", attrs)
+	}
+
+	held := write(t, b.Object("k"), "v")
+	if !held.EventBasedHold {
+		t.Fatal("new object must get the default event-based hold")
+	}
+
+	wantAPIError(t, b.Object("k").Delete(ctx), http.StatusForbidden, "objectUnderActiveHold")
+
+	attrs, err = b.Update(ctx, storage.BucketAttrsToUpdate{Website: &storage.BucketWebsite{}, DefaultEventBasedHold: false})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if attrs.Website != nil || attrs.DefaultEventBasedHold || attrs.Created.IsZero() {
+		t.Fatalf("after update = %+v", attrs)
+	}
+}
+
+func TestSDKPublicAccessPrevention(t *testing.T) {
+	ctx := context.Background()
+	c, _ := newParityClient(t)
+	b := parityBucket(t, c, "pap-bkt", &storage.BucketAttrs{PublicAccessPrevention: storage.PublicAccessPreventionEnforced})
+	write(t, b.Object("k"), "v")
+
+	policy, err := b.IAM().Policy(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	policy.Add(iam.AllUsers, "roles/storage.objectViewer")
+	wantAPIError(t, b.IAM().SetPolicy(ctx, policy), http.StatusPreconditionFailed, "conditionNotMet")
+
+	wantAPIError(t, b.Object("k").ACL().Set(ctx, storage.AllUsers, storage.RoleReader),
+		http.StatusPreconditionFailed, "conditionNotMet")
+}
+
+func rawStatus(t *testing.T, method, url, body string, header map[string]string) (int, string, http.Header) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for k, v := range header {
+		req.Header.Set(k, v)
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer resp.Body.Close()
+
+	data, _ := io.ReadAll(resp.Body)
+
+	return resp.StatusCode, string(data), resp.Header
+}
+
+func TestRawParityRoutes(t *testing.T) {
+	ctx := context.Background()
+	c, url := newParityClient(t)
+	b := parityBucket(t, c, "raw-bkt", nil)
+	write(t, b.Object("a.txt"), "hello")
+
+	if _, err := b.Update(ctx, storage.BucketAttrsToUpdate{CORS: []storage.CORS{
+		{Origins: []string{"http://x"}, Methods: []string{"GET"}, ResponseHeaders: []string{"Content-Type"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	code, body, _ := rawStatus(t, http.MethodGet, url+"/download/storage/v1/b/raw-bkt/o/a.txt?alt=media", "", nil)
+	if code != http.StatusOK || body != "hello" {
+		t.Errorf("download route = %d %q", code, body)
+	}
+
+	// Well-formed names the resource does not have are just absent; only an
+	// unparsable selector is rejected.
+	for fields, want := range map[string]int{
+		"owner":                 http.StatusOK,
+		"satisfiesPZS,ipFilter": http.StatusOK,
+		"hierarchicalNamespace": http.StatusOK,
+		"customPlacementConfig": http.StatusOK,
+		"name,nope":             http.StatusOK,
+		"items(":                http.StatusBadRequest,
+	} {
+		if code, body, _ := rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt?fields="+fields, "", nil); code != want {
+			t.Errorf("bucket fields=%s: %d %s", fields, code, body)
+		}
+	}
+
+	// The selector gcloud storage rsync sends.
+	rsync := "items/name,items/size,items/kmsKeyName,items/customerEncryption,items/metadata,items/crc32c,nextPageToken"
+	code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/o?fields="+rsync, "", nil)
+	if code != http.StatusOK || !strings.Contains(body, `"name":"a.txt"`) {
+		t.Errorf("rsync selector = %d %s", code, body)
+	}
+
+	q := &storage.Query{}
+	if err := q.SetAttrSelection([]string{"Name", "Owner", "CustomTime", "KMSKeyName", "Contexts"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if a, err := b.Objects(ctx, q).Next(); err != nil || a.Name != "a.txt" {
+		t.Errorf("SetAttrSelection list = %+v %v", a, err)
+	}
+
+	code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/managedFolders", "", nil)
+	if code != http.StatusOK || !strings.Contains(body, "storage#managedFolders") {
+		t.Errorf("managedFolders = %d %s", code, body)
+	}
+
+	// gcloud sends booleans capitalized.
+	code, body, _ = rawStatus(t, http.MethodGet, url+"/storage/v1/b/raw-bkt/o?softDeleted=True", "", nil)
+	if code != http.StatusOK || strings.Contains(body, `"items"`) {
+		t.Errorf("softDeleted=True = %d %s", code, body)
+	}
+
+	srcs := strings.Repeat(`{"name":"a.txt"},`, 33)
+	code, body, _ = rawStatus(t, http.MethodPost, url+"/storage/v1/b/raw-bkt/o/c/compose",
+		`{"sourceObjects":[`+strings.TrimSuffix(srcs, ",")+`]}`, nil)
+	if code != http.StatusBadRequest || !strings.Contains(body, "exceeds the maximum (32)") {
+		t.Errorf("33 sources = %d %s", code, body)
+	}
+
+	_, _, hdr := rawStatus(t, http.MethodPost, url+"/upload/storage/v1/b/raw-bkt/o?uploadType=resumable&name=r", "{}", nil)
+	session := hdr.Get("Location")
+
+	code, _, hdr = rawStatus(t, http.MethodPut, session, "", map[string]string{"Content-Range": "bytes */*"})
+	if code != http.StatusPermanentRedirect || hdr.Get("Range") != "" {
+		t.Errorf("empty status probe = %d Range %q", code, hdr.Get("Range"))
+	}
+
+	if code, _, _ = rawStatus(t, http.MethodDelete, session, "", nil); code != 499 {
+		t.Errorf("cancel = %d, want 499", code)
+	}
+
+	_, _, hdr = rawStatus(t, http.MethodOptions, url+"/raw-bkt/a.txt", "",
+		map[string]string{"Origin": "http://x", "Access-Control-Request-Method": "GET"})
+	if hdr.Get("Access-Control-Allow-Origin") != "http://x" {
+		t.Errorf("preflight headers = %v", hdr)
+	}
+}

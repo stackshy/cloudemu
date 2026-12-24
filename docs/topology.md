@@ -2,11 +2,11 @@
 
 ## What It Is
 
-The topology engine is a network simulation layer on top of the compute, networking and DNS mocks. It reads their current state (VPCs, subnets, security groups, route tables, network ACLs, peering connections, NAT gateways, internet gateways and DNS records) and answers reachability questions such as "Can instance A talk to instance B on port 443?" or "What path does a packet take from this subnet to the internet?" You can use it in integration tests to check a network design without deploying anything.
+The topology engine is a network simulation layer on top of the compute, networking and DNS backends. It reads their current state (VPCs, subnets, security groups, route tables, network ACLs, peering connections, NAT gateways, internet gateways and DNS records) and answers reachability questions such as "Can instance A talk to instance B on port 443?" or "What path does a packet take from this subnet to the internet?" You can use it in integration tests to check a network design without deploying anything.
 
 ## Why it exists
 
-A plain CRUD mock lets you create a VPC and list it back, but it doesn't know that two instances in different VPCs can't reach each other without a peering connection. The topology engine evaluates security group rules, network ACLs, route tables and peering state, so tests can catch a misconfigured security group, a missing route or a broken peering connection before the code reaches a real cloud.
+A plain CRUD emulator lets you create a VPC and list it back, but it doesn't know that two instances in different VPCs can't reach each other without a peering connection. The topology engine evaluates security group rules, network ACLs, route tables and peering state, so tests can catch a misconfigured security group, a missing route or a broken peering connection before the code reaches a real cloud.
 
 ## Architecture
 
@@ -32,7 +32,7 @@ A plain CRUD mock lets you create a VPC and list it back, but it doesn't know th
   └─────────┘   └──────────┘   └─────────┘
 ```
 
-The topology engine does not store its own state. It reads from the existing mock services on every call, so connectivity results always reflect the current configuration.
+The topology engine does not store its own state. It reads from the existing service backends on every call, so connectivity results always reflect the current configuration.
 
 ## CanConnect Flow
 
@@ -92,7 +92,7 @@ hops, err := engine.TraceRoute(ctx, "i-abc123", "10.0.2.50")
 
 ### Resolve
 
-Resolves a DNS name to IP addresses using the mock DNS service.
+Resolves a DNS name to IP addresses using the emulated DNS service.
 
 ```go
 ips, err := engine.Resolve(ctx, "api.example.com")

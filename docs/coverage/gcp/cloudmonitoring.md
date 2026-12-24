@@ -20,6 +20,24 @@ GCP's `monitoring` service · portable interface `driver.Monitoring` · [GCP ind
 | `PutMetricData` |  |
 | `SetAlarmState` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### GCPMonitoring
+
+GCPMonitoring is the optional Cloud Monitoring surface of a monitoring
+
+| Operation | Description |
+| --- | --- |
+| `GCPCreate` | GCPCreate creates a resource under parent (projects/{p}, or a service |
+| `GCPDelete` |  |
+| `GCPGet` |  |
+| `GCPList` |  |
+| `GCPListTimeSeries` |  |
+| `GCPUpdate` | GCPUpdate applies doc to the named resource. An empty mask replaces it. |
+| `GCPWriteTimeSeries` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

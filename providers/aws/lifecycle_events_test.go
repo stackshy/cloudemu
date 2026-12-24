@@ -12,8 +12,10 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/ec2"
 	smmock "github.com/stackshy/cloudemu/v2/providers/aws/sagemaker"
 	"github.com/stackshy/cloudemu/v2/providers/aws/ssm"
+	cadriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
 	gluedriver "github.com/stackshy/cloudemu/v2/services/glue/driver"
@@ -423,9 +425,10 @@ func TestStepFunctionsRedriveEvents(t *testing.T) {
 	drain := captureEvents(t, p, `{"source":["aws.states"]}`)
 
 	smArn, _, _, err := p.SFN.CreateStateMachine(ctx, sfndriver.CreateStateMachineInput{
-		Name:       "flaky",
-		Definition: `{"StartAt":"Boom","States":{"Boom":{"Type":"Fail","Error":"Bad","Cause":"broken"}}}`,
-		RoleArn:    "arn:aws:iam::123456789012:role/sfn",
+		Name: "flaky",
+		Definition: `{"StartAt":"Put","States":{"Put":{"Type":"Task","Resource":"arn:aws:states:::dynamodb:putItem",
+			"Parameters":{"TableName":"flaky","Item":{"pk":{"S":"a"}}},"End":true}}}`,
+		RoleArn: "arn:aws:iam::123456789012:role/sfn",
 	})
 	if err != nil {
 		t.Fatalf("CreateStateMachine: %v", err)
@@ -441,12 +444,18 @@ func TestStepFunctionsRedriveEvents(t *testing.T) {
 		t.Fatalf("got %d events, want 2 (RUNNING, FAILED)", len(first))
 	}
 
+	// The table the Task writes does not exist yet, so the run fails; creating
+	// it before the redrive lets the re-run of the failed state succeed.
 	failed := detailOf(t, &first[1])
-	if failed["status"] != "FAILED" || failed["error"] != "Bad" {
+	if failed["status"] != "FAILED" || failed["error"] != "DynamoDB.ResourceNotFoundException" {
 		t.Fatalf("FAILED event = %v", failed)
 	}
 
 	requireRedrive(t, failed, 0, "REDRIVABLE", nil)
+
+	if err := p.DynamoDB.CreateTable(ctx, dbdriver.TableConfig{Name: "flaky", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
 
 	if _, err := p.SFN.RedriveExecution(ctx, exec.ARN); err != nil {
 		t.Fatalf("RedriveExecution: %v", err)
@@ -968,9 +977,10 @@ func TestStepFunctionsRedriveFirstObservationKeepsOriginalFailure(t *testing.T) 
 		`{"source":["aws.states"],"detail-type":["Step Functions Execution Status Change"]}`)
 
 	smArn, _, _, err := p.SFN.CreateStateMachine(ctx, sfndriver.CreateStateMachineInput{
-		Name:       "flaky",
-		Definition: `{"StartAt":"F","States":{"F":{"Type":"Fail","Error":"Boom"}}}`,
-		RoleArn:    "arn:aws:iam::123456789012:role/sfn",
+		Name: "flaky",
+		Definition: `{"StartAt":"Put","States":{"Put":{"Type":"Task","Resource":"arn:aws:states:::dynamodb:putItem",
+			"Parameters":{"TableName":"flaky2","Item":{"pk":{"S":"a"}}},"End":true}}}`,
+		RoleArn: "arn:aws:iam::123456789012:role/sfn",
 	})
 	if err != nil {
 		t.Fatalf("CreateStateMachine: %v", err)
@@ -982,6 +992,10 @@ func TestStepFunctionsRedriveFirstObservationKeepsOriginalFailure(t *testing.T) 
 	}
 
 	clock.Advance(10 * time.Minute)
+
+	if err = p.DynamoDB.CreateTable(ctx, dbdriver.TableConfig{Name: "flaky2", PartitionKey: "pk"}); err != nil {
+		t.Fatalf("CreateTable: %v", err)
+	}
 
 	if _, err = p.SFN.RedriveExecution(ctx, exec.ARN); err != nil {
 		t.Fatalf("RedriveExecution: %v", err)
@@ -1333,5 +1347,67 @@ func TestSageMakerEvents_UnsetTrainingTimesAreOmitted(t *testing.T) {
 
 	if d["CreationTime"] == nil || d["CreationTime"] == "0" {
 		t.Fatalf("CreationTime = %v, want the creation time in epoch milliseconds", d["CreationTime"])
+	}
+}
+
+// TestCodeArtifactPackageVersionEvents pins that publishing, archiving and
+// deleting a package version reach a rule target through the real EventBridge
+// bus with the documented envelope and detail.
+func TestCodeArtifactPackageVersionEvents(t *testing.T) {
+	p := aws.New()
+	ctx := context.Background()
+	drain := captureEvents(t, p, `{"source":["aws.codeartifact"],"detail-type":["CodeArtifact Package Version State Change"]}`)
+
+	if _, err := p.CodeArtifact.CreateDomain(ctx, &cadriver.CreateDomainInput{Name: "dom"}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := p.CodeArtifact.CreateRepository(ctx, &cadriver.CreateRepositoryInput{Domain: "dom", Repository: "repo"}); err != nil {
+		t.Fatal(err)
+	}
+
+	ref := cadriver.PackageRef{Domain: "dom", Repository: "repo", Format: "generic", Namespace: "ns", Package: "pkg"}
+	content := []byte("x")
+
+	if _, err := p.CodeArtifact.PublishPackageVersion(ctx, &cadriver.PublishInput{
+		Ref: ref, Version: "1.0.0", AssetName: "f",
+		SHA256: "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881", Content: content,
+	}); err != nil {
+		t.Fatalf("PublishPackageVersion: %v", err)
+	}
+
+	if _, err := p.CodeArtifact.UpdatePackageVersionsStatus(ctx, &cadriver.UpdateStatusInput{
+		VersionsInput: cadriver.VersionsInput{Ref: ref, Versions: []string{"1.0.0"}}, TargetStatus: cadriver.VersionStatusArchived,
+	}); err != nil {
+		t.Fatalf("UpdatePackageVersionsStatus: %v", err)
+	}
+
+	if _, err := p.CodeArtifact.DeletePackageVersions(ctx, &cadriver.VersionsInput{Ref: ref, Versions: []string{"1.0.0"}}); err != nil {
+		t.Fatalf("DeletePackageVersions: %v", err)
+	}
+
+	evs := drain()
+	if len(evs) != 3 {
+		t.Fatalf("events = %d, want 3", len(evs))
+	}
+
+	requireEnvelope(t, &evs[0], "aws.codeartifact", "CodeArtifact Package Version State Change")
+
+	if want := "arn:aws:codeartifact:us-east-1:" + testAccountID + ":package/dom/repo/generic/ns/pkg"; len(evs[0].Resources) != 1 || evs[0].Resources[0] != want {
+		t.Fatalf("resources = %v, want [%s]", evs[0].Resources, want)
+	}
+
+	wantOps := []struct{ op, state string }{{"Created", "Published"}, {"Updated", "Archived"}, {"Deleted", "Archived"}}
+
+	for i, w := range wantOps {
+		d := detailOf(t, &evs[i])
+		if d["operationType"] != w.op || d["packageVersionState"] != w.state || d["packageName"] != "pkg" ||
+			d["domainOwner"] != testAccountID || d["repositoryAdministrator"] != testAccountID {
+			t.Errorf("event %d detail = %s", i, evs[i].Detail)
+		}
+
+		if seq, _ := d["sequenceNumber"].(float64); int(seq) != i+1 {
+			t.Errorf("event %d sequenceNumber = %v, want %d", i, d["sequenceNumber"], i+1)
+		}
 	}
 }

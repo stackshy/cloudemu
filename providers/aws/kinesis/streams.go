@@ -49,6 +49,7 @@ func (*Mock) buildShards(count int32, startIndex int, startSeq string, createdAt
 const (
 	settleStreamCreate = 2 * time.Second // CREATING -> ACTIVE
 	settleStreamDelete = 2 * time.Second // DELETING -> gone
+	settleStreamUpdate = 2 * time.Second // UPDATING -> ACTIVE
 )
 
 // lookup returns the named stream, first purging it if its DELETING window has
@@ -124,7 +125,16 @@ func (m *Mock) statusOf(sd *streamData) string {
 		return driver.StatusDeleting
 	}
 
-	return sd.createWin.Observe(m.now(), sd.desc.StreamStatus)
+	now := m.now()
+
+	return sd.createWin.Observe(now, sd.updateWin.Observe(now, sd.desc.StreamStatus))
+}
+
+// beginUpdate moves the stream to UPDATING for the settle window, as real
+// Kinesis does after a reshard, encryption change or warm-throughput change.
+// A no-op without AsyncSettle. Caller holds sd.mu.
+func (m *Mock) beginUpdate(sd *streamData) {
+	sd.updateWin = settle.Pending(driver.StatusUpdating, m.now(), m.opts.SettleDuration(settleStreamUpdate))
 }
 
 // requireActive returns the ResourceInUseException real Kinesis raises when a
@@ -478,6 +488,7 @@ func (m *Mock) UpdateShardCount(
 	linkChildren(children, parents)
 
 	sd.shards = append(sd.shards, children...)
+	m.beginUpdate(sd)
 
 	return before, targetCount, nil
 }
@@ -597,6 +608,8 @@ func (m *Mock) setEncryption(name, arn, encryptionType, keyID string, on bool) e
 		sd.desc.KeyID = ""
 	}
 
+	m.beginUpdate(sd)
+
 	return nil
 }
 
@@ -609,6 +622,10 @@ func (m *Mock) UpdateMaxRecordSize(_ context.Context, name, arn string, maxRecor
 
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
+
+	if err := m.requireActive(sd); err != nil {
+		return err
+	}
 
 	sd.maxRecKiB = maxRecordSizeInKiB
 
@@ -625,7 +642,12 @@ func (m *Mock) UpdateStreamWarmThroughput(_ context.Context, name, arn string, w
 	sd.mu.Lock()
 	defer sd.mu.Unlock()
 
+	if err := m.requireActive(sd); err != nil {
+		return err
+	}
+
 	sd.warmMiBps = warmThroughputMiBps
+	m.beginUpdate(sd)
 
 	return nil
 }

@@ -2,6 +2,7 @@ package cloudwatch
 
 import (
 	"context"
+	"math"
 	"sort"
 	"strconv"
 	"time"
@@ -64,6 +65,11 @@ func (h *Handler) getMetricDataCore(ctx context.Context, in *getMetricDataInput)
 	}
 
 	queries := toDriverQueries(in.MetricDataQueries)
+
+	if err := validateMetricDataQueries(queries); err != nil {
+		return getMetricDataResult{}, err
+	}
+
 	eval := h.metricDataEvaluator(ctx, queries, timeOrZero(in.StartTime), timeOrZero(in.EndTime))
 	rows := make([]metricDataRow, 0, len(in.MetricDataQueries))
 
@@ -86,6 +92,25 @@ func (h *Handler) getMetricDataCore(ctx context.Context, in *getMetricDataInput)
 	page, next := pageMetricData(rows, offset, in.MaxDatapoints, descending)
 
 	return getMetricDataResult{Rows: page, NextToken: next}, nil
+}
+
+// maxMetricDataQueries is the most MetricDataQuery entries one GetMetricData
+// call takes.
+const maxMetricDataQueries = 500
+
+// validateMetricDataQueries rejects the whole request when it has too many
+// entries or an expression that does not parse or type check.
+func validateMetricDataQueries(queries []mondriver.MetricDataQuery) error {
+	if len(queries) > maxMetricDataQueries {
+		return newWireError(errValidation, "1 validation error detected: Value at 'metricDataQueries' failed to satisfy "+
+			"constraint: Member must have length less than or equal to "+strconv.Itoa(maxMetricDataQueries))
+	}
+
+	if err := metricmath.Validate(queries, metricmath.ValidateOptions{}); err != nil {
+		return newWireError(errValidation, err.Error())
+	}
+
+	return nil
 }
 
 // periodValidator is the AWS-local capability that checks a metric Period.
@@ -116,9 +141,39 @@ func (h *Handler) validateQueryPeriods(queries []metricDataQueryCBR) error {
 				return invalidParameterError(err)
 			}
 		}
+
+		if err := validateSearchPeriods(v, queries[i].Expression); err != nil {
+			return err
+		}
 	}
 
 	return nil
+}
+
+// validateSearchPeriods checks the period argument of each SEARCH call the
+// way GetMetricStatistics checks Period. Reading a found metric already does
+// this, so the check makes a search that finds nothing fail the same way.
+func validateSearchPeriods(v periodValidator, expr string) error {
+	for _, p := range metricmath.SearchPeriods(expr) {
+		if err := v.ValidatePeriod("Period", periodInt(p)); err != nil {
+			return invalidParameterError(err)
+		}
+	}
+
+	return nil
+}
+
+// periodInt converts a period argument to an int, clamping values past the
+// int range so the conversion is the same on every platform.
+func periodInt(p float64) int {
+	switch {
+	case p >= math.MaxInt64:
+		return math.MaxInt64
+	case p <= math.MinInt64:
+		return math.MinInt64
+	default:
+		return int(p)
+	}
 }
 
 // invalidParameterError maps a driver InvalidArgument error to the
@@ -148,11 +203,36 @@ func (h *Handler) metricDataEvaluator(
 		cfg.Excluded = src.BandExclusions
 	}
 
-	return metricmath.New(queries, h.metricFetcher(ctx, start, end)).WithBand(cfg)
+	// Several SEARCH expressions in one request list the metrics once.
+	var (
+		listed []mondriver.MetricIdentifier
+		lerr   error
+		done   bool
+	)
+
+	search := func() ([]mondriver.MetricIdentifier, error) {
+		if !done {
+			listed, lerr = h.allMetricRows(ctx, searchActiveWindow)
+			done = true
+		}
+
+		return listed, lerr
+	}
+
+	return metricmath.New(queries, h.metricFetcher(ctx, start, end)).
+		WithBand(cfg).
+		WithWindow(start, end).
+		WithSearch(search)
 }
 
+// searchActiveWindow is how recently a metric must have reported data for
+// SEARCH to find it.
+const searchActiveWindow = 14 * 24 * time.Hour
+
 // metricDataRows returns the result rows of one query. A band returns two
-// rows with the query's Id, the lower edge and then the upper edge.
+// rows with the query's Id, the lower edge and then the upper edge. An array
+// of series, such as METRICS() or SEARCH(), returns one row per series, all
+// with the query's Id.
 func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descending bool) ([]metricDataRow, error) {
 	band, isBand, err := eval.Band(q.ID)
 	if err != nil {
@@ -166,12 +246,23 @@ func metricDataRows(eval *metricmath.Evaluator, q *metricDataQueryCBR, descendin
 		return []metricDataRow{buildMetricDataRow(q, lower, descending), buildMetricDataRow(q, upper, descending)}, nil
 	}
 
-	series, err := eval.Resolve(q.ID)
+	all, err := eval.ResolveAll(q.ID)
 	if err != nil {
 		return nil, err
 	}
 
-	return []metricDataRow{buildMetricDataRow(q, series, descending)}, nil
+	rows := make([]metricDataRow, 0, len(all))
+
+	for _, ls := range all {
+		row := buildMetricDataRow(q, ls.Series, descending)
+		if ls.Label != "" {
+			row.Label = ls.Label
+		}
+
+		rows = append(rows, row)
+	}
+
+	return rows, nil
 }
 
 // metricFetcher reads one metric from the monitoring driver over [start, end).

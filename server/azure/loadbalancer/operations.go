@@ -127,6 +127,14 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 		return
 	}
 
+	if nic := h.nicUsingLB(r.Context(), rp); nic != "" {
+		azurearm.WriteError(w, http.StatusBadRequest, "InUseLoadBalancerCannotBeDeleted",
+			"Load balancer "+rp.ResourceName+" is in use by network interface "+nic+
+				" through a backend address pool. Remove the association before deleting the load balancer.")
+
+		return
+	}
+
 	if derr := az.DeleteAzureLoadBalancer(r.Context(), rp.ResourceGroup, rp.ResourceName); derr != nil {
 		azurearm.WriteCErr(w, derr)
 		return
@@ -137,6 +145,35 @@ func (h *Handler) deleteLoadBalancer(w http.ResponseWriter, r *http.Request, rp 
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// nicUsingLB returns the name of a network interface whose ipConfiguration
+// still references a backend address pool of the load balancer, or "" when none
+// does (or no NIC resolver is wired).
+func (h *Handler) nicUsingLB(ctx context.Context, rp *azurearm.ResourcePath) string {
+	if h.nics == nil {
+		return ""
+	}
+
+	nics, err := h.nics.ListNetworkInterfaces(ctx, "")
+	if err != nil {
+		return ""
+	}
+
+	prefix := strings.ToLower(azurearm.BuildResourceID(
+		rp.Subscription, rp.ResourceGroup, providerName, typeLBs, rp.ResourceName)) + "/"
+
+	for i := range nics {
+		for j := range nics[i].IPConfigs {
+			for _, poolID := range nics[i].IPConfigs[j].LBBackendPoolIDs {
+				if strings.HasPrefix(strings.ToLower(poolID), prefix) {
+					return nics[i].Name
+				}
+			}
+		}
+	}
+
+	return ""
 }
 
 // PurgePhase orders this purger in the resource-group cascade: load balancers

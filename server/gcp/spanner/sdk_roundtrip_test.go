@@ -180,7 +180,7 @@ func TestCloudSQLCoexistence(t *testing.T) {
 	// A Spanner instance with a distinct id.
 	if _, err := spSvc.Projects.Instances.Create("projects/"+project, &sp.CreateInstanceRequest{
 		InstanceId: "spanner-orders",
-		Instance:   &sp.Instance{Config: cfgURL, NodeCount: 1},
+		Instance:   &sp.Instance{Config: cfgURL, DisplayName: "Spanner orders", NodeCount: 1},
 	}).Do(); err != nil {
 		t.Fatalf("Spanner Create alongside Cloud SQL: %v", err)
 	}

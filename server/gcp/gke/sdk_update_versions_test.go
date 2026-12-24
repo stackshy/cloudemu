@@ -12,7 +12,7 @@ import (
 )
 
 func TestSDKGKEUpdateVersionsResolvedAndValidated(t *testing.T) {
-	svc, name, _ := createFeatureCluster(t, &container.Cluster{Name: "uv"})
+	svc, name, _ := createFeatureCluster(t, &container.Cluster{Name: "uv", InitialClusterVersion: "1.28"})
 	ctx := context.Background()
 
 	for _, upd := range []*container.ClusterUpdate{
@@ -36,7 +36,7 @@ func TestSDKGKEUpdateVersionsResolvedAndValidated(t *testing.T) {
 		t.Fatalf("get: %v", err)
 	}
 
-	if got.CurrentMasterVersion != "1.29.0-gke.0" || got.CurrentNodeVersion != "1.30.0-gke.0" {
+	if got.CurrentMasterVersion != "1.29.0-gke.0" || got.CurrentNodeVersion != "1.31.1-gke.0" {
 		t.Fatalf("master/node = %q/%q", got.CurrentMasterVersion, got.CurrentNodeVersion)
 	}
 

@@ -3,7 +3,7 @@
 
 AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./README.md)
 
-## Operations (35)
+## Operations (38)
 
 | Operation | Description |
 | --- | --- |
@@ -24,10 +24,13 @@ AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./RE
 | `GetPreparedStatement` | GetPreparedStatement returns a statement, or a ResourceNotFoundException. |
 | `GetQueryExecution` |  |
 | `GetQueryResults` | GetQueryResults returns the result rows for a SUCCEEDED execution. DDL and |
+| `GetQueryRuntimeStatistics` | GetQueryRuntimeStatistics returns the timeline, row counts and output stage |
 | `GetTableMetadata` | GetTableMetadata returns a table's metadata, or an error tagged |
 | `GetWorkGroup` | GetWorkGroup returns a deep copy of a workgroup, or an error tagged |
 | `ListDataCatalogs` | ListDataCatalogs lists every catalog, AwsDataCatalog included, by name. |
 | `ListDatabases` |  |
+| `ListEngineVersions` | ListEngineVersions lists the engine versions a workgroup can select. |
+| `ListExecutors` | ListExecutors lists a Spark session's executors. Sessions are not emulated, |
 | `ListNamedQueries` | ListNamedQueries returns the ids of saved queries in the given workgroup |
 | `ListPreparedStatements` | ListPreparedStatements lists a workgroup's statements by name. |
 | `ListQueryExecutions` | ListQueryExecutions returns execution ids in the given workgroup |
@@ -35,7 +38,7 @@ AWS's `athena` service · portable interface `driver.Athena` · [AWS index](./RE
 | `ListTagsForResource` |  |
 | `ListWorkGroups` | ListWorkGroups returns workgroup summaries in a deterministic order. |
 | `StartQueryExecution` | StartQueryExecution runs a query and returns its id. Re-issuing with the |
-| `StopQueryExecution` | StopQueryExecution is a no-op on an already-terminal execution; it errors |
+| `StopQueryExecution` | StopQueryExecution moves a QUEUED or RUNNING execution early, ending it as stopped. It is |
 | `TagResource` |  |
 | `UntagResource` |  |
 | `UpdateDataCatalog` | UpdateDataCatalog changes a catalog's type, description or parameters. |

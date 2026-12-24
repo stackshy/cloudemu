@@ -159,6 +159,7 @@ func TestSDKGen1FieldRoundTrip(t *testing.T) {
 		Description:  "handles orders",
 		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
 		MaxInstances: 5,
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}
@@ -196,6 +197,7 @@ func TestSDKGen1UpdateMaskClears(t *testing.T) {
 		Runtime:      "go121",
 		Description:  "keep me",
 		VpcConnector: "projects/demo/locations/us-central1/connectors/vpc",
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

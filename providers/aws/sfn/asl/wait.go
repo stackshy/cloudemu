@@ -43,7 +43,7 @@ func (it *interp) waitDuration(st *State, raw any) (time.Duration, error) {
 	case st.TimestampPath != "":
 		return it.timestampFromPath(st.TimestampPath, raw)
 	default:
-		return 0, &stateError{Code: "States.Runtime",
+		return 0, &stateError{Code: errRuntime,
 			Cause: fmt.Sprintf("Wait state %q has no Seconds/SecondsPath/Timestamp/TimestampPath", st.name)}
 	}
 }
@@ -56,7 +56,7 @@ func (it *interp) secondsFromPath(path string, raw any) (time.Duration, error) {
 
 	secs, ok := toFloat(v)
 	if !present || !ok {
-		return 0, &stateError{Code: "States.Runtime",
+		return 0, &stateError{Code: errRuntime,
 			Cause: fmt.Sprintf("SecondsPath %q did not resolve to a number", path)}
 	}
 
@@ -71,7 +71,7 @@ func (it *interp) timestampFromPath(path string, raw any) (time.Duration, error)
 
 	ts, ok := v.(string)
 	if !present || !ok {
-		return 0, &stateError{Code: "States.Runtime",
+		return 0, &stateError{Code: errRuntime,
 			Cause: fmt.Sprintf("TimestampPath %q did not resolve to a timestamp", path)}
 	}
 
@@ -81,7 +81,7 @@ func (it *interp) timestampFromPath(path string, raw any) (time.Duration, error)
 func (it *interp) untilTimestamp(ts string) (time.Duration, error) {
 	target, err := time.Parse(time.RFC3339, ts)
 	if err != nil {
-		return 0, &stateError{Code: "States.Runtime", Cause: fmt.Sprintf("invalid Wait timestamp %q", ts)}
+		return 0, &stateError{Code: errRuntime, Cause: fmt.Sprintf("invalid Wait timestamp %q", ts)}
 	}
 
 	d := target.Sub(it.baseTime.Add(it.offset))

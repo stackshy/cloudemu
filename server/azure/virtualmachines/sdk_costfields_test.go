@@ -57,11 +57,13 @@ func TestSDKVMCostFields(t *testing.T) {
 	poller, err := client.BeginCreateOrUpdate(ctx, "rg-1", "cost-vm", armcompute.VirtualMachine{
 		Location: to.Ptr("eastus"),
 		Zones:    []*string{to.Ptr("1")},
-		Properties: &armcompute.VirtualMachineProperties{
+		Properties: &armcompute.VirtualMachineProperties{OSProfile: &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+			NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 			HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3)},
 			Priority:        to.Ptr(armcompute.VirtualMachinePriorityTypesSpot),
 			LicenseType:     to.Ptr("Windows_Server"),
-			StorageProfile: &armcompute.StorageProfile{
+			StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")},
 				OSDisk: &armcompute.OSDisk{
 					OSType:       to.Ptr(armcompute.OperatingSystemTypesWindows),
 					CreateOption: to.Ptr(armcompute.DiskCreateOptionTypesFromImage),

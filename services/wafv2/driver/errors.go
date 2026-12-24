@@ -11,6 +11,8 @@ const (
 	ExUnavailableEntity = "WAFUnavailableEntityException"
 	ExAssociatedItem    = "WAFAssociatedItemException"
 	ExLimitsExceeded    = "WAFLimitsExceededException"
+
+	ExInvalidPermissionPolicy = "WAFInvalidPermissionPolicyException"
 )
 
 // APIError tags a canonical cloudemu error with the WAFv2 exception name it

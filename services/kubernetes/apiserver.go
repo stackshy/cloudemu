@@ -60,6 +60,17 @@ type APIServer struct {
 	// seeds (see SetNodeCount). Default 0 is treated as 1 (single node). >1 opts
 	// clusters into the multi-node first-fit scheduler.
 	nodeCount int
+
+	// restoreHooks run after Restore has installed the snapshot (see OnRestore).
+	restoreHooks []func()
+}
+
+// OnRestore registers fn to run after each successful Restore, so a control
+// plane can bring the restored data plane in line with its own state.
+func (s *APIServer) OnRestore(fn func()) {
+	s.mu.Lock()
+	s.restoreHooks = append(s.restoreHooks, fn)
+	s.mu.Unlock()
 }
 
 // NewAPIServer returns an empty APIServer with no registered clusters.
@@ -83,11 +94,20 @@ func (s *APIServer) SetClock(c config.Clock) {
 // RegisterCluster allocates fresh state for a new cluster and returns its
 // generated UID. The UID is the path segment that goes into the kubeconfig's
 // server URL: kubeconfig "server" becomes "<base>/k8s/<uid>".
+// This is what the EKS/AKS/GKE control planes call.
 func (s *APIServer) RegisterCluster() (string, *ClusterState) {
+	return s.RegisterClusterWithFlavor(FlavorKubernetes)
+}
+
+// RegisterClusterWithFlavor allocates fresh state for a new cluster of the given
+// flavor. FlavorOpenShift additionally serves the *.openshift.io groups and
+// seeds the OpenShift identity singletons — the ROSA/ARO control planes call
+// this to back an OpenShift cluster with the same shared data plane.
+func (s *APIServer) RegisterClusterWithFlavor(flavor Flavor) (string, *ClusterState) {
 	uid := newUID()
 
 	s.mu.Lock()
-	state := newClusterState(s.clock, s.admissionEnabled, s.admissionClient, s.lifecycleProgression, s.nodeCount)
+	state := newClusterState(s.clock, s.admissionEnabled, s.admissionClient, s.lifecycleProgression, s.nodeCount, flavor)
 	s.clusters[uid] = state
 	s.mu.Unlock()
 
@@ -120,10 +140,12 @@ func (s *APIServer) SetNodeCount(n int) {
 	s.mu.Unlock()
 }
 
-// TickAll advances the staged Pod lifecycle for every registered cluster. It
+// TickAll advances time-driven behavior for every registered cluster: the staged
+// Pod lifecycle and CronJob firing (both gated on progression) and NoExecute
+// taint-eviction expiry (always on). It
 // snapshots the cluster set under RLock, then Ticks each. The real-time serve
-// ticker calls this on an interval. A no-op for clusters without progression
-// enabled. It returns true when any cluster actually advanced a Pod this tick, so
+// ticker calls this on an interval; without progression only the taint-eviction
+// part does work. It returns true when any cluster actually changed this tick, so
 // the serve ticker can mark persistence state dirty only on a real change.
 func (s *APIServer) TickAll() bool {
 	s.mu.RLock()
@@ -144,6 +166,14 @@ func (s *APIServer) TickAll() bool {
 		st.TickCronJobs()
 
 		if st.Tick() {
+			changed = true
+		}
+
+		if st.TickTaintEviction() {
+			changed = true
+		}
+
+		if st.settle() {
 			changed = true
 		}
 	}
@@ -218,6 +248,17 @@ func (*APIServer) Matches(r *http.Request) bool {
 	return strings.HasPrefix(r.URL.Path, pathPrefix)
 }
 
+// openAPIVersion is the version the OpenAPI document reports: the addressed
+// cluster's when the path names one, the default otherwise.
+func (s *APIServer) openAPIVersion(path string) string {
+	uid, _, _ := strings.Cut(strings.TrimPrefix(path, pathPrefix), "/")
+	if state := s.Lookup(uid); state != nil {
+		return state.ServerVersion().GitVersion
+	}
+
+	return defaultServerVersion().GitVersion
+}
+
 // ServeHTTP peels off /k8s/{uid} and dispatches the remainder of the URL
 // into the matching ClusterState's handler. Unknown UIDs return 404 in the
 // Kubernetes Status shape so client-go decodes the error correctly.
@@ -225,7 +266,7 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// OpenAPI is cluster-independent and its v3 serverRelativeURL follow-ups
 	// arrive without the /k8s/<uid> prefix, so answer them here before the UID
 	// dispatch (which would 404 on the missing cluster segment).
-	if serveOpenAPI(w, r) {
+	if serveOpenAPI(w, r, s.openAPIVersion(r.URL.Path)) {
 		return
 	}
 
@@ -247,11 +288,35 @@ func (s *APIServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	state.settleVersion()
+
 	// Rewrite the request URL so downstream handlers see the standard
 	// Kubernetes paths (/api/v1/..., /apis/apps/v1/...) without the cluster
 	// prefix.
 	r.URL.Path = rest[slash:]
+
+	// The OpenShift OAuth server (oc login) needs the cluster's ABSOLUTE URL to
+	// advertise its endpoints, so it is dispatched here — where the host and UID
+	// are still known — rather than from ClusterState, which only sees the
+	// stripped path.
+	if state.flavor == FlavorOpenShift && isOpenShiftOAuthPath(r.URL.Path) {
+		state.serveOAuth(w, r, requestScheme(r)+"://"+r.Host+pathPrefix+uid)
+
+		return
+	}
+
 	state.ServeHTTP(w, r)
+}
+
+// requestScheme returns "https" when the request arrived over TLS, else "http".
+// The OAuth metadata endpoints must be absolute and scheme-correct so oc follows
+// them back to the same server.
+func requestScheme(r *http.Request) string {
+	if r.TLS != nil {
+		return "https"
+	}
+
+	return "http"
 }
 
 // newUID returns a fresh 32-char lowercase hex string used as the cluster's

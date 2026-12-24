@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/services/bedrockagent/driver"
 	iamdriver "github.com/stackshy/cloudemu/v2/services/iam/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -32,10 +33,7 @@ const (
 var textExtensions = map[string]bool{".txt": true, ".md": true, ".html": true, ".htm": true, ".csv": true, ".json": true}
 
 // ObjectReader is the part of S3 a knowledge-base sync reads.
-type ObjectReader interface {
-	ListObjects(ctx context.Context, bucket string, opts storagedriver.ListOptions) (*storagedriver.ListResult, error)
-	GetObject(ctx context.Context, bucket, key string) (*storagedriver.Object, error)
-}
+type ObjectReader = objstore.ReadLister
 
 // SetObjectStore links the mock to S3, so ingestion jobs over S3 data sources
 // index the bucket's objects and S3 documents ingested directly are read.

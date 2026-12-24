@@ -16,7 +16,14 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // to json.Marshal), so it is promoted to an exported apiSnapshot keyed by
 // apiId. The per-API mutex and the wired opts are intentionally not serialized.
 type appsyncSnapshot struct {
-	APIs map[string]*apiSnapshot `json:"apis,omitempty"`
+	APIs    map[string]*apiSnapshot    `json:"apis,omitempty"`
+	Domains map[string]*domainSnapshot `json:"domains,omitempty"`
+}
+
+// domainSnapshot is the exported form of domainData.
+type domainSnapshot struct {
+	Config      driver.DomainName      `json:"config"`
+	Association *driver.APIAssociation `json:"association,omitempty"`
 }
 
 // apiSnapshot is the exported form of apiData.
@@ -29,13 +36,19 @@ type apiSnapshot struct {
 	SchemaSet    bool                       `json:"schemaSet,omitempty"`
 	SchemaStatus driver.SchemaStatus        `json:"schemaStatus,omitempty"`
 	Resolvers    map[string]driver.Resolver `json:"resolvers,omitempty"`
+	Functions    map[string]driver.Function `json:"functions,omitempty"`
+	Cache        *driver.APICache           `json:"cache,omitempty"`
 }
 
 // Snapshot captures the mock's entire state as JSON. includeAssets is unused. AppSync is
 // control-plane only and holds no bulk object bodies.
 func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
-	if m.apis.Len() == 0 {
-		return json.Marshal(appsyncSnapshot{})
+	domains := make(map[string]*domainSnapshot, m.domains.Len())
+
+	for name, dd := range m.domains.All() {
+		dd.mu.RLock()
+		domains[name] = &domainSnapshot{Config: dd.cfg, Association: dd.assoc}
+		dd.mu.RUnlock()
 	}
 
 	out := make(map[string]*apiSnapshot, m.apis.Len())
@@ -51,11 +64,13 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 			SchemaSet:    ad.schemaSet,
 			SchemaStatus: ad.schemaStatus,
 			Resolvers:    ad.resolvers,
+			Functions:    ad.functions,
+			Cache:        ad.cache,
 		}
 		ad.mu.RUnlock()
 	}
 
-	b, err := json.Marshal(appsyncSnapshot{APIs: out})
+	b, err := json.Marshal(appsyncSnapshot{APIs: out, Domains: domains})
 	if err != nil {
 		return nil, fmt.Errorf("appsync: snapshot: %w", err)
 	}
@@ -82,10 +97,16 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 			schemaSet:    as.SchemaSet,
 			schemaStatus: as.SchemaStatus,
 			resolvers:    as.Resolvers,
+			functions:    as.Functions,
+			cache:        as.Cache,
 		}
 
 		if ad.resolvers == nil {
 			ad.resolvers = map[string]driver.Resolver{}
+		}
+
+		if ad.functions == nil {
+			ad.functions = map[string]driver.Function{}
 		}
 
 		if ad.dataSrcs == nil {
@@ -97,6 +118,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 
 		m.apis.Set(apiID, ad)
+	}
+
+	for name, ds := range snap.Domains {
+		m.domains.Set(name, &domainData{cfg: ds.Config, assoc: ds.Association})
 	}
 
 	return nil

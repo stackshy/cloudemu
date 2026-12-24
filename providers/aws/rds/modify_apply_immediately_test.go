@@ -87,9 +87,10 @@ func TestModifyInstanceApplyImmediatelyFalse(t *testing.T) {
 	assertEqual(t, 50, got.PendingModifiedValues.AllocatedStorage)
 }
 
-// TestModifyInstancePendingPasswordMasked: a deferred password change is stored
-// masked and the plaintext is never exposed anywhere.
-func TestModifyInstancePendingPasswordMasked(t *testing.T) {
+// TestModifyInstancePasswordAppliesRegardlessOfApplyImmediately: real RDS
+// applies MasterUserPassword as soon as possible regardless of ApplyImmediately
+// (it is not held until the maintenance window), and never leaks the plaintext.
+func TestModifyInstancePasswordAppliesRegardlessOfApplyImmediately(t *testing.T) {
 	m := newTestMock()
 	seedModifyInstance(t, m)
 
@@ -97,22 +98,16 @@ func TestModifyInstancePendingPasswordMasked(t *testing.T) {
 
 	out, err := m.ModifyInstance(context.Background(), "db1", rdsdriver.ModifyInstanceInput{
 		MasterUserPassword: secret,
+		ApplyImmediately:   false,
 	})
 	requireNoError(t, err)
 
-	if out.PendingModifiedValues == nil {
-		t.Fatal("expected PendingModifiedValues for a deferred password change")
+	if out.PendingModifiedValues != nil {
+		t.Fatalf("expected nil PendingModifiedValues after password change, got %+v", out.PendingModifiedValues)
 	}
 
-	assertEqual(t, rdsdriver.MaskedPassword, out.PendingModifiedValues.MasterUserPassword)
-
-	if out.PendingModifiedValues.MasterUserPassword == secret {
-		t.Fatal("plaintext password leaked into PendingModifiedValues")
-	}
-
-	// A deferred change must not rotate the stored engine credential.
-	if pw, ok := m.rootPasswords["db1"]; ok && pw == secret {
-		t.Fatal("deferred password change unexpectedly rotated the engine credential")
+	if m.rootPasswords["db1"] != secret {
+		t.Fatalf("expected MasterUserPassword to rotate immediately, got %q", m.rootPasswords["db1"])
 	}
 }
 

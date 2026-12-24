@@ -48,6 +48,7 @@ func TestCloudFunctionsCompat(t *testing.T) {
 		op, err := svcClient.Projects.Locations.Functions.Create(parent, &cf.CloudFunction{
 			Name:              name,
 			Runtime:           runtime,
+			HttpsTrigger:      &cf.HttpsTrigger{},
 			EntryPoint:        "Hello",
 			AvailableMemoryMb: memoryA,
 			Timeout:           "60s",

@@ -4,11 +4,8 @@
 // cluster/step lifecycle runs against an in-memory backend.
 //
 // EMR uses the AWS JSON 1.1 wire shape (POST + JSON body dispatched on the
-// X-Amz-Target header, prefix "ElasticMapReduce."). Cluster and step state live
-// only in the wire server (no portable driver interface represents them), so
-// the handler owns a self-contained thread-safe store rather than a three-layer
-// provider driver. Clusters are created WAITING by RunJobFlow and moved to
-// TERMINATED by TerminateJobFlows; steps execute instantly and land COMPLETED.
+// X-Amz-Target header, prefix "ElasticMapReduce."). The provider owns all state;
+// the handler translates requests, responses, and errors.
 package emr
 
 import (
@@ -19,21 +16,28 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	emrprovider "github.com/stackshy/cloudemu/v2/providers/aws/emr"
 	"github.com/stackshy/cloudemu/v2/server/wire"
+	"github.com/stackshy/cloudemu/v2/services/emr/driver"
 )
 
 const targetPrefix = "ElasticMapReduce."
 
 // Handler serves EMR JSON-RPC requests backed by an in-memory cluster store.
 type Handler struct {
-	store  *store
+	store  driver.EMR
 	routes map[string]http.HandlerFunc
 }
 
 // New returns an EMR handler. accountID and region shape generated cluster ARNs;
 // clock (nil = real clock) drives the lifecycle timeline for deterministic tests.
 func New(accountID, region string, clock config.Clock) *Handler {
-	h := &Handler{store: newStore(accountID, region, clock)}
+	return NewWithDriver(emrprovider.New(&config.Options{AccountID: accountID, Region: region, Clock: clock}))
+}
+
+// NewWithDriver returns a handler backed by the supplied EMR driver.
+func NewWithDriver(d driver.EMR) *Handler {
+	h := &Handler{store: d}
 	h.routes = map[string]http.HandlerFunc{
 		"RunJobFlow":                     h.runJobFlow,
 		"DescribeCluster":                h.describeCluster,
@@ -114,11 +118,11 @@ func dispatch[Req any](
 func writeErr(w http.ResponseWriter, err error) {
 	msg := cerrors.Message(err)
 
-	var verr *validationError
+	var verr *driver.ValidationError
 
 	switch {
 	case errors.As(err, &verr):
-		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", verr.msg)
+		wire.WriteJSONError(w, http.StatusBadRequest, "ValidationException", verr.Error())
 	case cerrors.IsInvalidArgument(err), cerrors.IsFailedPrecondition(err):
 		wire.WriteJSONError(w, http.StatusBadRequest, "InvalidRequestException", msg)
 	default:

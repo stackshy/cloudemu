@@ -30,7 +30,7 @@ func sampleCount(t *testing.T, cw *cloudwatch.Mock, name string, dims map[string
 
 // TestMetricsPublishedOnTick checks AWS/EFS metrics are published by the
 // scheduler, not by API calls: nothing on create, then StorageBytes every 15
-// minutes and PermittedThroughput (provisioned only) once a minute, whatever
+// minutes and PermittedThroughput once a minute, whatever
 // the request traffic.
 func TestMetricsPublishedOnTick(t *testing.T) {
 	ctx := context.Background()
@@ -90,9 +90,13 @@ func TestMetricsPublishedOnTick(t *testing.T) {
 		t.Fatalf("PermittedThroughput = %+v, %v; want 10 MiB/s in Bytes/Second", res, err)
 	}
 
-	if got := sampleCount(t, cw, "PermittedThroughput",
-		map[string]string{"FileSystemId": burst.FileSystemID}, start, end); len(got) != 0 {
-		t.Fatalf("bursting file system published PermittedThroughput: %v", got)
+	res, err = cw.GetMetricData(ctx, mondriver.GetMetricInput{
+		Namespace: "AWS/EFS", MetricName: "PermittedThroughput",
+		Dimensions: map[string]string{"FileSystemId": burst.FileSystemID},
+		StartTime:  start, EndTime: start.Add(time.Minute), Period: 60, Stat: "Maximum",
+	})
+	if err != nil || len(res.Values) != 1 || res.Values[0] != 100*(1<<20) {
+		t.Fatalf("bursting PermittedThroughput = %+v, %v; want the 100 MiB/s burst minimum", res, err)
 	}
 
 	for _, class := range []string{"Total", "Standard", "IA"} {
@@ -178,6 +182,10 @@ func TestProtectionRejectedInReplication(t *testing.T) {
 
 	src, _ := m.CreateFileSystem(ctx, driver.CreateFileSystemInput{CreationToken: "src"})
 	dst, _ := m.CreateFileSystem(ctx, driver.CreateFileSystemInput{CreationToken: "dst"})
+
+	if _, err := m.UpdateFileSystemProtection(ctx, dst.FileSystemID, driver.ProtectionDisabled); err != nil {
+		t.Fatalf("disable protection: %v", err)
+	}
 
 	if _, err := m.CreateReplicationConfiguration(ctx, src.FileSystemID,
 		[]driver.DestinationToCreate{{FileSystemID: dst.FileSystemID}}); err != nil {

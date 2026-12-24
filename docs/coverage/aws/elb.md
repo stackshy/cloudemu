@@ -31,6 +31,14 @@ AWS's `loadbalancer` service · portable interface `driver.LoadBalancer` · [AWS
 
 Discovered by type assertion; only some providers implement these.
 
+### AccountLimitsDescriber
+
+AccountLimitsDescriber is implemented by drivers that report the account
+
+| Operation | Description |
+| --- | --- |
+| `DescribeAccountLimits` |  |
+
 ### IPAddressTypeSetter
 
 IPAddressTypeSetter is implemented by drivers that can change the IP address
@@ -99,6 +107,14 @@ RuleModifier is implemented by drivers that can modify a listener rule's
 | --- | --- |
 | `ModifyRule` |  |
 | `SetRulePriorities` |  |
+
+### SSLPolicyDescriber
+
+SSLPolicyDescriber is implemented by drivers that serve the predefined ELBv2
+
+| Operation | Description |
+| --- | --- |
+| `DescribeSSLPolicies` |  |
 
 ### TargetGroupAttributeStore
 

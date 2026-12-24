@@ -51,6 +51,14 @@ GCPBackendServicePatcher is an OPTIONAL, type-asserted capability implemented
 | --- | --- |
 | `PatchGCPBackendService` | PatchGCPBackendService looks up the target group by its GCP name and |
 
+### GCPBodyValidator
+
+GCPBodyValidator is an OPTIONAL, type-asserted capability implemented only by
+
+| Operation | Description |
+| --- | --- |
+| `ValidateGCPBody` | ValidateGCPBody rejects a request body with an invalid name or enum value. |
+
 ### GCPComputeResourceStore
 
 GCPComputeResourceStore is an OPTIONAL, type-asserted capability implemented
@@ -70,6 +78,27 @@ GCPForwardingRulePatcher is an OPTIONAL, type-asserted capability implemented
 | Operation | Description |
 | --- | --- |
 | `PatchGCPForwardingRule` |  |
+
+### GCPNetworkEndpointStore
+
+GCPNetworkEndpointStore is an OPTIONAL, type-asserted capability implemented
+
+| Operation | Description |
+| --- | --- |
+| `AttachGCPNetworkEndpoints` |  |
+| `DetachGCPNetworkEndpoints` |  |
+| `ListGCPNetworkEndpoints` |  |
+
+### GCPSecurityPolicyRules
+
+GCPSecurityPolicyRules is an OPTIONAL, type-asserted capability implemented
+
+| Operation | Description |
+| --- | --- |
+| `AddGCPSecurityPolicyRule` |  |
+| `GetGCPSecurityPolicyRule` |  |
+| `PatchGCPSecurityPolicyRule` |  |
+| `RemoveGCPSecurityPolicyRule` |  |
 
 ### GCPServiceAttachmentStore
 

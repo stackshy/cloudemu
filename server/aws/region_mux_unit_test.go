@@ -152,3 +152,41 @@ func TestMuxEnumeratesLiveRegions(t *testing.T) {
 		t.Error(`GetOrCreate("") did not return the default-region provider`)
 	}
 }
+
+// TestMuxRegistryHostRouting proves an unsigned request to an ECR registry
+// Host (docker push/pull) routes to the Host's region, that a SigV4 scope
+// still wins over the Host, and that any other Host keeps the default region.
+func TestMuxRegistryHostRouting(t *testing.T) {
+	mux := awsserver.NewRegionMux(regionEast,
+		awsserver.RegionEntry{Server: regionHandler(regionEast)},
+		func(region string) awsserver.RegionEntry { return awsserver.RegionEntry{Server: regionHandler(region)} },
+	)
+
+	cases := []struct {
+		name, host string
+		signed     bool
+		want       string
+	}{
+		{"registry host", "000000000000.dkr.ecr.eu-central-1.amazonaws.com", false, "eu-central-1"},
+		{"registry host with port", "000000000000.dkr.ecr.ap-south-1.amazonaws.com:4566", false, "ap-south-1"},
+		{"sigv4 scope wins", "000000000000.dkr.ecr.eu-central-1.amazonaws.com", true, regionWest},
+		{"localhost", "localhost:4566", false, regionEast},
+		{"other amazonaws host", "ecr.eu-central-1.amazonaws.com", false, regionEast},
+	}
+
+	for _, tc := range cases {
+		req := httptest.NewRequest(http.MethodGet, "/v2/", nil)
+		if tc.signed {
+			req = signedFor(regionWest)
+		}
+
+		req.Host = tc.host
+
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+
+		if rec.Body.String() != tc.want {
+			t.Errorf("%s: routed to %q, want %q", tc.name, rec.Body.String(), tc.want)
+		}
+	}
+}

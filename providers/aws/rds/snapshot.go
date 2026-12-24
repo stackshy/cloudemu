@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
+	rdsdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 )
 
 var _ snapshot.Snapshottable = (*Mock)(nil)
@@ -15,7 +16,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // generic memstore helper keyed by its resource id. The mu-guarded maps carry
 // state that lives beside the stores: clusterCreds (unexported value type, so
 // promoted), groupTags, and rootPasswords. The in-flight settle overlays
-// (instSettle/snapSettle) and the wired deps (opts, subnetResolver, monitoring)
+// (instSettle/snapSettle), the transient lastSample metric clock, the pending
+// notification queue and the wired deps (opts, subnetResolver, monitoring)
 // are intentionally not serialized. A restored record reports its stored state.
 type rdsSnapshot struct {
 	Instances          json.RawMessage `json:"instances,omitempty"`
@@ -31,9 +33,12 @@ type rdsSnapshot struct {
 	ClusterEndpoints   json.RawMessage `json:"clusterEndpoints,omitempty"`
 	GlobalClusters     json.RawMessage `json:"globalClusters,omitempty"`
 
-	ClusterCreds  map[string]clusterCredSnapshot `json:"clusterCreds,omitempty"`
-	GroupTags     map[string]map[string]string   `json:"groupTags,omitempty"`
-	RootPasswords map[string]string              `json:"rootPasswords,omitempty"`
+	ClusterCreds    map[string]clusterCredSnapshot     `json:"clusterCreds,omitempty"`
+	GroupTags       map[string]map[string]string       `json:"groupTags,omitempty"`
+	RootPasswords   map[string]string                  `json:"rootPasswords,omitempty"`
+	PendingModSched map[string]pendingModEntry         `json:"pendingModSchedule,omitempty"`
+	PendingMaint    map[string]pendingMaintenanceEntry `json:"pendingMaint,omitempty"`
+	Events          []eventRecord                      `json:"events,omitempty"`
 }
 
 // clusterCredSnapshot is the exported form of clusterCred (whose fields are
@@ -103,6 +108,38 @@ func (m *Mock) snapshotScalarState(snap *rdsSnapshot) {
 
 	snap.GroupTags = m.groupTags
 	snap.RootPasswords = m.rootPasswords
+
+	m.snapshotPendingStateLocked(snap)
+
+	m.events.mu.Lock()
+	snap.Events = append([]eventRecord(nil), m.events.log...)
+	m.events.mu.Unlock()
+}
+
+func (m *Mock) snapshotPendingStateLocked(snap *rdsSnapshot) {
+	if len(m.pendingModSchedule) > 0 {
+		pms := make(map[string]pendingModEntry, len(m.pendingModSchedule))
+
+		for k, v := range m.pendingModSchedule {
+			if v != nil {
+				pms[k] = *v
+			}
+		}
+
+		snap.PendingModSched = pms
+	}
+
+	if len(m.pendingMaint) > 0 {
+		pm := make(map[string]pendingMaintenanceEntry, len(m.pendingMaint))
+
+		for k, v := range m.pendingMaint {
+			if v != nil {
+				pm[k] = *v
+			}
+		}
+
+		snap.PendingMaint = pm
+	}
 }
 
 // Restore rebuilds the mock's state under the original identities: every
@@ -176,5 +213,105 @@ func (m *Mock) restoreScalarState(snap *rdsSnapshot) {
 
 	if snap.RootPasswords != nil {
 		m.rootPasswords = snap.RootPasswords
+	}
+
+	m.restorePendingStateLocked(snap)
+
+	if snap.Events != nil {
+		m.events.mu.Lock()
+		m.events.log = append([]eventRecord(nil), snap.Events...)
+		m.events.mu.Unlock()
+	}
+}
+
+func (m *Mock) restorePendingStateLocked(snap *rdsSnapshot) {
+	if snap.PendingModSched != nil {
+		pms := make(map[string]*pendingModEntry, len(snap.PendingModSched))
+
+		for k := range snap.PendingModSched {
+			entry := snap.PendingModSched[k]
+			pms[k] = &entry
+		}
+
+		m.pendingModSchedule = pms
+	} else {
+		m.pendingModSchedule = map[string]*pendingModEntry{}
+	}
+
+	if snap.PendingMaint != nil {
+		pm := make(map[string]*pendingMaintenanceEntry, len(snap.PendingMaint))
+
+		for k := range snap.PendingMaint {
+			entry := snap.PendingMaint[k]
+			pm[k] = &entry
+		}
+
+		m.pendingMaint = pm
+	} else {
+		m.pendingMaint = map[string]*pendingMaintenanceEntry{}
+	}
+
+	m.rebuildMissingPendingModScheduleLocked()
+}
+
+func (m *Mock) rebuildMissingPendingModScheduleLocked() {
+	m.rebuildInstancePendingModScheduleLocked()
+	m.rebuildClusterPendingModScheduleLocked()
+}
+
+func (m *Mock) rebuildInstancePendingModScheduleLocked() {
+	allInst := m.instances.All()
+	for id := range allInst {
+		inst := allInst[id]
+		if inst.PendingModifiedValues == nil {
+			continue
+		}
+
+		if m.normalizeLegacyPendingMod(&inst) {
+			m.instances.Set(id, inst)
+		}
+
+		if inst.PendingModifiedValues == nil || inst.PendingModifiedValues.IsEmpty() {
+			continue
+		}
+
+		if m.pendingModSchedule[inst.ARN] == nil {
+			m.schedulePendingModLocked(inst.ARN, inst.ID, maintKindInstance, inst.PreferredMaintenanceWindow, false)
+		}
+	}
+}
+
+// normalizeLegacyPendingMod drops a BackupRetentionPeriod=0 artifact decoded
+// from old-release snapshots (plain int without omitempty; old code never
+// deferred 0) when the row has no pendingModSchedule entry.
+func (m *Mock) normalizeLegacyPendingMod(inst *rdsdriver.Instance) bool {
+	if m.pendingModSchedule[inst.ARN] != nil {
+		return false
+	}
+
+	pmv := inst.PendingModifiedValues
+	if pmv.BackupRetentionPeriod == nil || *pmv.BackupRetentionPeriod != 0 {
+		return false
+	}
+
+	pmv.BackupRetentionPeriod = nil
+	if pmv.IsEmpty() {
+		inst.PendingModifiedValues = nil
+	}
+
+	return true
+}
+
+func (m *Mock) rebuildClusterPendingModScheduleLocked() {
+	allClusters := m.clusters.All()
+	for id := range allClusters {
+		cl := allClusters[id]
+		if cl.PendingModifiedValues == nil || cl.PendingModifiedValues.IsEmpty() {
+			continue
+		}
+
+		if m.pendingModSchedule[cl.ARN] == nil {
+			m.schedulePendingModLocked(cl.ARN, cl.ID, maintKindCluster, cl.PreferredMaintenanceWindow, false)
+		}
 	}
 }

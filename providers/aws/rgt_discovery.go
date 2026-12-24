@@ -8,6 +8,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	acmdriver "github.com/stackshy/cloudemu/v2/services/acm/driver"
 	cloudtraildriver "github.com/stackshy/cloudemu/v2/services/cloudtrail/driver"
+	cadriver "github.com/stackshy/cloudemu/v2/services/codeartifact/driver"
 	configservicedriver "github.com/stackshy/cloudemu/v2/services/configservice/driver"
 	ecsdriver "github.com/stackshy/cloudemu/v2/services/ecs/driver"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
@@ -50,7 +51,7 @@ func (d taggedDiscovery) collectors() []func(context.Context) ([]resourcediscove
 		d.discoverSFN, d.discoverSSM, d.discoverKMS, d.discoverKinesis,
 		d.discoverGuardDuty, d.discoverCloudTrail, d.discoverConfig, d.discoverWAFv2,
 		d.discoverNetworkFirewall, d.discoverSESv2, d.discoverVPCLattice, d.discoverMemoryDB,
-		d.discoverKeyspaces, d.discoverResolver, d.discoverEventBridge, d.discoverACM,
+		d.discoverKeyspaces, d.discoverResolver, d.discoverEventBridge, d.discoverACM, d.discoverCodeArtifact,
 	}
 }
 
@@ -284,15 +285,42 @@ func (d taggedDiscovery) discoverKeyspaces(ctx context.Context) ([]resourcedisco
 }
 
 func (d taggedDiscovery) discoverResolver(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
-	endpoints, err := d.p.Route53Resolver.ListResolverEndpoints(ctx)
-	if err != nil {
-		return nil, err
+	var endpoints []r53rdriver.ResolverEndpoint
+
+	for opts := (r53rdriver.ListOptions{}); ; {
+		page, next, err := d.p.Route53Resolver.ListResolverEndpoints(ctx, opts)
+		if err != nil {
+			return nil, err
+		}
+
+		endpoints = append(endpoints, page...)
+
+		if next == "" {
+			break
+		}
+
+		opts.NextToken = next
 	}
 
 	return project(ctx, endpoints, func(ctx context.Context, e r53rdriver.ResolverEndpoint) (resourcediscovery.DiscoveredResource, error) {
-		tags, err := d.p.Route53Resolver.ListTagsForResource(ctx, e.ARN)
+		var tags []r53rdriver.Tag
 
-		return row("route53resolver", "resolver-endpoint", e.ID, e.ARN, tagsToMap(tags, r53rKV)), err
+		for opts := (r53rdriver.ListOptions{}); ; {
+			page, next, err := d.p.Route53Resolver.ListTagsForResource(ctx, e.ARN, opts)
+			if err != nil {
+				return resourcediscovery.DiscoveredResource{}, err
+			}
+
+			tags = append(tags, page...)
+
+			if next == "" {
+				break
+			}
+
+			opts.NextToken = next
+		}
+
+		return row("route53resolver", "resolver-endpoint", e.ID, e.ARN, tagsToMap(tags, r53rKV)), nil
 	})
 }
 
@@ -318,6 +346,67 @@ func (d taggedDiscovery) discoverACM(ctx context.Context) ([]resourcediscovery.D
 	return project(ctx, certs, func(_ context.Context, c acmdriver.Certificate) (resourcediscovery.DiscoveredResource, error) {
 		return row("acm", "certificate", c.DomainName, c.ARN, c.Tags), nil
 	})
+}
+
+// discoverCodeArtifact lists CodeArtifact domains, repositories and package
+// groups, following every page. Each carries its tags in the same store the
+// tagger mutates.
+func (d taggedDiscovery) discoverCodeArtifact(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {
+	ca := d.p.CodeArtifact
+
+	domains, err := allPages(func(token string) ([]*cadriver.Domain, string, error) {
+		return ca.ListDomains(ctx, cadriver.Page{NextToken: token, MaxResults: pageLimit})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out, err := project(ctx, domains, func(_ context.Context, dom *cadriver.Domain) (resourcediscovery.DiscoveredResource, error) {
+		return row("codeartifact", "domain", dom.Name, dom.Arn, dom.Tags), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	repos, err := allPages(func(token string) ([]*cadriver.Repository, string, error) {
+		return ca.ListRepositories(ctx, "", cadriver.Page{NextToken: token, MaxResults: pageLimit})
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	rows, err := project(ctx, repos, func(_ context.Context, r *cadriver.Repository) (resourcediscovery.DiscoveredResource, error) {
+		return row("codeartifact", "repository", r.Name, r.Arn, r.Tags), nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	out = append(out, rows...)
+
+	for _, dom := range domains {
+		ref := cadriver.DomainRef{Domain: dom.Name}
+
+		groups, gerr := allPages(func(token string) ([]*cadriver.PackageGroup, string, error) {
+			return ca.ListPackageGroups(ctx, ref, "", cadriver.Page{NextToken: token, MaxResults: pageLimit})
+		})
+		if gerr != nil {
+			return nil, gerr
+		}
+
+		rows, err = project(ctx, groups, func(ctx context.Context, g *cadriver.PackageGroup) (resourcediscovery.DiscoveredResource, error) {
+			tags, terr := ca.ListTagsForResource(ctx, g.Arn)
+
+			return row("codeartifact", "package-group", g.Pattern, g.Arn, tags), terr
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		out = append(out, rows...)
+	}
+
+	return out, nil
 }
 
 func (d taggedDiscovery) discoverCloudTrail(ctx context.Context) ([]resourcediscovery.DiscoveredResource, error) {

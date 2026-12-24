@@ -31,10 +31,12 @@ type streamDataSnapshot struct {
 	Shards    []*shardStateSnapshot       `json:"shards,omitempty"`
 	Consumers map[string]*driver.Consumer `json:"consumers,omitempty"`
 	Tags      map[string]string           `json:"tags,omitempty"`
-	Policy    string                      `json:"policy,omitempty"`
-	MaxRecKiB int32                       `json:"maxRecKiB,omitempty"`
-	WarmMiBps int32                       `json:"warmMiBps,omitempty"`
-	Seq       int64                       `json:"seq,omitempty"`
+	// ConsumerTags holds tags on stream consumers, keyed by consumer name.
+	ConsumerTags map[string]map[string]string `json:"consumerTags,omitempty"`
+	Policy       string                       `json:"policy,omitempty"`
+	MaxRecKiB    int32                        `json:"maxRecKiB,omitempty"`
+	WarmMiBps    int32                        `json:"warmMiBps,omitempty"`
+	Seq          int64                        `json:"seq,omitempty"`
 }
 
 // shardStateSnapshot mirrors shardState, promoting its stored records and
@@ -96,7 +98,7 @@ func (m *Mock) snapshotStreams() map[string]*streamDataSnapshot {
 
 		out[name] = &streamDataSnapshot{
 			Desc: sd.desc, Shards: snapshotShards(sd.shards), Consumers: sd.consumers,
-			Tags: sd.tags, Policy: sd.policy, MaxRecKiB: sd.maxRecKiB,
+			Tags: sd.tags, ConsumerTags: sd.consumerTags, Policy: sd.policy, MaxRecKiB: sd.maxRecKiB,
 			WarmMiBps: sd.warmMiBps, Seq: sd.seq,
 		}
 		sd.mu.RUnlock()
@@ -161,7 +163,7 @@ func restoreStream(s *streamDataSnapshot) *streamData {
 
 	return &streamData{
 		desc: s.Desc, shards: restoreShards(s.Shards), consumers: consumers,
-		tags: tags, policy: s.Policy, maxRecKiB: s.MaxRecKiB,
+		tags: tags, consumerTags: s.ConsumerTags, policy: s.Policy, maxRecKiB: s.MaxRecKiB,
 		warmMiBps: s.WarmMiBps, seq: s.Seq,
 	}
 }

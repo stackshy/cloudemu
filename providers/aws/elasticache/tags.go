@@ -48,8 +48,32 @@ func (m *Mock) taggableResource(arn string, write bool) error {
 
 		return snapshotNotFound(name)
 	default:
+		return m.taggableAccessOrServerless(arn, name)
+	}
+}
+
+// taggableAccessOrServerless resolves the user, user group and serverless ARNs.
+func (m *Mock) taggableAccessOrServerless(arn, name string) error {
+	switch {
+	case strings.Contains(arn, ":user:"):
+		return existsOr(m.users.Has(name), userNotFound(name))
+	case strings.Contains(arn, ":usergroup:"):
+		return existsOr(m.userGroups.Has(name), userGroupNotFound(name))
+	case strings.Contains(arn, ":serverlesscache:"):
+		return existsOr(m.serverless.Has(name), serverlessNotFound(name))
+	case strings.Contains(arn, ":serverlesscachesnapshot:"):
+		return existsOr(m.serverlessSnaps.Has(name), serverlessSnapshotNotFound(name))
+	default:
 		return newFault(cerrors.NotFound, FaultCacheClusterNotFound, "cache resource %q not found", arn)
 	}
+}
+
+func existsOr(ok bool, notFound error) error {
+	if ok {
+		return nil
+	}
+
+	return notFound
 }
 
 // canonicalTagARN folds the name in a snapshot ARN to lowercase, as

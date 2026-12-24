@@ -21,6 +21,9 @@ type deploymentRecord struct {
 	Deployment   driver.Deployment              `json:"deployment"`
 	Routes       map[string]*driver.Route       `json:"routes,omitempty"`
 	Integrations map[string]*driver.Integration `json:"integrations,omitempty"`
+	// Authorizers is what the stage serves at request time; always non-nil so a
+	// restored snapshot can tell it from a deployment that predates the field.
+	Authorizers map[string]*driver.Authorizer `json:"authorizers"`
 }
 
 // newDeployment freezes the API's current routes and integrations into a new
@@ -33,6 +36,7 @@ func (m *Mock) newDeployment(ad *apiData, description string, auto bool) *deploy
 		},
 		Routes:       make(map[string]*driver.Route, len(ad.routes)),
 		Integrations: make(map[string]*driver.Integration, len(ad.integrations)),
+		Authorizers:  make(map[string]*driver.Authorizer, len(ad.authorizers)),
 	}
 
 	for id, rt := range ad.routes {
@@ -43,6 +47,11 @@ func (m *Mock) newDeployment(ad *apiData, description string, auto bool) *deploy
 	for id, ig := range ad.integrations {
 		cp := copyIntegration(ig)
 		rec.Integrations[id] = &cp
+	}
+
+	for id, az := range ad.authorizers {
+		cp := copyAuthorizer(az)
+		rec.Authorizers[id] = &cp
 	}
 
 	ad.deployments[rec.Deployment.DeploymentID] = rec
@@ -229,6 +238,15 @@ func copyDeploymentRecord(rec *deploymentRecord) *deploymentRecord {
 		Deployment:   rec.Deployment,
 		Routes:       make(map[string]*driver.Route, len(rec.Routes)),
 		Integrations: make(map[string]*driver.Integration, len(rec.Integrations)),
+	}
+
+	if rec.Authorizers != nil {
+		out.Authorizers = make(map[string]*driver.Authorizer, len(rec.Authorizers))
+
+		for id, az := range rec.Authorizers {
+			cp := copyAuthorizer(az)
+			out.Authorizers[id] = &cp
+		}
 	}
 
 	for id, rt := range rec.Routes {

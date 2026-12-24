@@ -5,12 +5,16 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/version"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -135,11 +139,40 @@ type ClusterState struct {
 	// string->string map so it snapshots cleanly for #868.
 	eventIndex map[string]string
 
+	// taintEvictions holds, per bound Pod UID, the cluster-clock time its
+	// NoExecute toleration expires (tolerationSeconds), the stand-in for the
+	// taint-eviction controller's in-memory timers. Entries drop when the taint
+	// is removed, the Pod leaves the node, or the Pod is evicted. Not persisted:
+	// after a restore the timers restart.
+	taintEvictions map[types.UID]time.Time
+
+	// While holdNodes is set by a scheduling sweep, heldNodes keeps the parsed
+	// node set.
+	holdNodes bool
+	heldNodes []schedNode
+
 	// admissionEnabled and admissionClient configure the opt-in admission
 	// webhook chain (see APIServer.SetAdmissionEnabled and admission.go).
 	// Set once at registration; admissionClient is never nil.
 	admissionEnabled bool
 	admissionClient  *http.Client
+
+	// graceMayPend and foregroundMayPend are set when a deletion starts waiting
+	// on time or on dependents, so settle scans only while one may be waiting.
+	graceMayPend      atomic.Bool
+	foregroundMayPend atomic.Bool
+	// gc is the ownership graph the garbage collector works from.
+	gc *gcIndex
+
+	// flavor selects the served API surface. FlavorOpenShift additionally
+	// registers the *.openshift.io groups and seeds the OpenShift identity
+	// singletons; FlavorKubernetes (the default) serves only upstream groups.
+	flavor Flavor
+
+	// oauthTokens maps a minted OAuth access token to the username it was
+	// issued for, so `oc whoami` (GET users/~) can resolve the caller. Only
+	// written by the OpenShift OAuth server (openshift_oauth.go). Guarded by mu.
+	oauthTokens map[string]string
 
 	// Per-resource Watch broadcasters. Handlers publish on Create/Update/
 	// Patch/Delete; ?watch=true requests subscribe via streamWatch.
@@ -165,6 +198,7 @@ const firstClusterIPOffset uint32 = 1
 // cluster.
 func newClusterState(
 	clock config.Clock, admissionEnabled bool, admissionClient *http.Client, lifecycleProgression bool, nodeCount int,
+	flavor Flavor,
 ) *ClusterState {
 	if clock == nil {
 		clock = config.RealClock{}
@@ -178,8 +212,16 @@ func newClusterState(
 		nodeCount = 1
 	}
 
+	// OpenShift is a superset: it serves the upstream groups plus the
+	// *.openshift.io groups. Kubernetes clusters get only the upstream set.
+	defs := registeredResources()
+	if flavor == FlavorOpenShift {
+		defs = concat(defs, openshiftRegistryDefs())
+	}
+
 	s := &ClusterState{
 		clock:                clock,
+		flavor:               flavor,
 		lifecycleProgression: lifecycleProgression,
 		nodeCount:            nodeCount,
 		serverVersion:        defaultServerVersion(),
@@ -193,11 +235,13 @@ func newClusterState(
 		pdbs:                 make(map[string]*policyv1.PodDisruptionBudget),
 		endpoints:            make(map[string]*corev1.Endpoints),
 		eventIndex:           make(map[string]string),
+		taintEvictions:       make(map[types.UID]time.Time),
 		nextClusterIP:        firstClusterIPOffset,
 		nextPodIP:            1,
-		reg:                  newRegistry(registeredResources()),
+		reg:                  newRegistry(defs),
 		admissionEnabled:     admissionEnabled,
 		admissionClient:      admissionClient,
+		oauthTokens:          make(map[string]string),
 		wNamespaces:          newBroadcaster(),
 		wConfigMaps:          newBroadcaster(),
 		wPods:                newBroadcaster(),
@@ -207,6 +251,8 @@ func newClusterState(
 		wDeployments:         newBroadcaster(),
 		wEndpoints:           newBroadcaster(),
 	}
+
+	s.watchOwnership()
 
 	for _, name := range []string{"default", "kube-system", "kube-public", "kube-node-lease"} {
 		s.namespaces[name] = s.newNamespaceObject(name)
@@ -237,7 +283,29 @@ func newClusterState(
 	// kube-proxy DaemonSet) so a fresh cluster looks managed, not empty.
 	s.seedKubeSystemLocked()
 
+	// OpenShift-flavored clusters boot with the identity singletons a real
+	// cluster always has (ClusterVersion "version", Infrastructure "cluster").
+	if flavor == FlavorOpenShift {
+		s.seedOpenShiftSingletonsLocked()
+		s.backfillProjectsLocked()
+	}
+
 	return s
+}
+
+// watchOwnership feeds the garbage collector's index from the broadcasters.
+func (s *ClusterState) watchOwnership() {
+	s.gc = newGCIndex()
+
+	for kind, b := range map[string]*broadcaster{
+		kindNamespace: s.wNamespaces, kindConfigMap: s.wConfigMaps, kindPod: s.wPods, kindSecret: s.wSecrets,
+		kindServiceAccount: s.wServiceAccounts, kindService: s.wServices, kindEndpoints: s.wEndpoints,
+	} {
+		b.observe = s.gc.hook(schema.GroupKind{Kind: kind})
+	}
+
+	s.wDeployments.observe = s.gc.hook(schema.GroupKind{Group: apiGroupApps, Kind: hpaTargetKindDeployment})
+	s.reg.setObserver(s.gc.hook(schema.GroupKind{}))
 }
 
 // now returns the current time from the cluster's clock as a metav1.Time. Every
@@ -295,6 +363,25 @@ func (s *ClusterState) stampRegistryRVLocked(obj *unstructured.Unstructured) {
 // prefix by APIServer.ServeHTTP, so r.URL.Path here starts with /api/v1/...
 // or /apis/<group>/<version>/...
 func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	// OpenShift-only pseudo-endpoints (whoami, project requests, build
+	// instantiate, processed templates, authorization reviews) have no registry
+	// store or Route shape, so they are intercepted before discovery/routing.
+	if s.serveOpenShiftIntercept(w, r) {
+		return
+	}
+
+	if !validWriteDryRun(w, r) {
+		return
+	}
+
+	// Deletions whose grace period ran out, or whose dependents are now gone,
+	// complete before the request reads or after it writes.
+	s.settle()
+
+	if r.Method != http.MethodGet {
+		defer s.settle()
+	}
+
 	// Discovery first: /api, /apis and the group-version lists are not
 	// resource paths and parseRoute cannot represent them.
 	if s.serveDiscovery(w, r) {
@@ -325,6 +412,13 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if r.Method == http.MethodDelete || route.Subresource == subresourceEviction {
+		var ok bool
+		if r, ok = withDeleteOptions(w, r, route); !ok {
+			return
+		}
+	}
+
 	// Subresources (/status, /scale, …) are handled separately so the object
 	// handlers below never mis-parse them as a write against the parent.
 	// Registry-backed kinds serve their own subresources; typed kinds go
@@ -350,6 +444,12 @@ func (s *ClusterState) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 //
 //nolint:gocyclo // flat per-resource dispatch switch; one arm per typed kind.
 func (s *ClusterState) dispatchResource(w http.ResponseWriter, r *http.Request, route *Route) {
+	if s.isDeleteCollection(r, route) {
+		s.deleteCollection(w, r, route)
+
+		return
+	}
+
 	switch route.Resource {
 	case "namespaces":
 		s.serveNamespaces(w, r, route)

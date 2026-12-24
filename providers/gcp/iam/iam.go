@@ -16,10 +16,20 @@ import (
 	"github.com/stackshy/cloudemu/v2/services/iam/driver"
 )
 
-const timeFormat = "2006-01-02T15:04:05Z"
+const (
+	timeFormat = "2006-01-02T15:04:05Z"
+
+	keyStatusActive = "Active"
+)
 
 // Compile-time check that Mock implements driver.IAM.
 var _ driver.IAM = (*Mock)(nil)
+
+// Compile-time check that Mock can store caller-minted key material.
+var _ driver.AccessKeyImporter = (*Mock)(nil)
+
+// Compile-time check that Mock provides the GCP-only operations.
+var _ driver.GCPExtras = (*Mock)(nil)
 
 // Mock is an in-memory mock implementation of the GCP IAM service.
 type Mock struct {
@@ -29,6 +39,15 @@ type Mock struct {
 	groups           *memstore.Store[*groupData]
 	accessKeys       *memstore.Store[*accessKeyData]
 	instanceProfiles *memstore.Store[*driver.InstanceProfileInfo]
+
+	// Soft-deleted accounts and roles, and how often each email was deleted.
+	deletedUsers *memstore.Store[*deletedUser]
+	deletedRoles *memstore.Store[*deletedRole]
+	generations  *memstore.Store[int]
+
+	// life serializes account, role and key lifecycle changes. It is taken
+	// before mu.
+	life sync.Mutex
 
 	mu           sync.RWMutex
 	userPolicies map[string]map[string]bool
@@ -45,6 +64,7 @@ type userData struct {
 	Path      string
 	Tags      map[string]string
 	CreatedAt string
+	Disabled  bool
 }
 
 type roleData struct {
@@ -98,6 +118,9 @@ func New(opts *config.Options) *Mock {
 		groups:           memstore.New[*groupData](),
 		accessKeys:       memstore.New[*accessKeyData](),
 		instanceProfiles: memstore.New[*driver.InstanceProfileInfo](),
+		deletedUsers:     memstore.New[*deletedUser](),
+		deletedRoles:     memstore.New[*deletedRole](),
+		generations:      memstore.New[int](),
 		userPolicies:     make(map[string]map[string]bool),
 		rolePolicies:     make(map[string]map[string]bool),
 		groupUsers:       make(map[string]map[string]bool),
@@ -111,6 +134,9 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "service account name is required")
 	}
 
+	m.life.Lock()
+	defer m.life.Unlock()
+
 	if m.users.Has(cfg.Name) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "service account %q already exists", cfg.Name)
 	}
@@ -120,7 +146,7 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 		path = "/"
 	}
 
-	id := idgen.GenerateID("sa-")
+	id := uniqueID(cfg.Name, m.generation(cfg.Name))
 	arn := fmt.Sprintf("projects/%s/serviceAccounts/%s@%s.iam.gserviceaccount.com",
 		m.opts.ProjectID, cfg.Name, m.opts.ProjectID)
 
@@ -141,17 +167,10 @@ func (m *Mock) CreateUser(_ context.Context, cfg driver.UserConfig) (*driver.Use
 	return &info, nil
 }
 
-// DeleteUser deletes the IAM service account with the given name.
+// DeleteUser deletes the IAM service account with the given name. It stays
+// recoverable through UndeleteUser.
 func (m *Mock) DeleteUser(_ context.Context, name string) error {
-	if !m.users.Delete(name) {
-		return cerrors.Newf(cerrors.NotFound, "service account %q not found", name)
-	}
-
-	m.mu.Lock()
-	delete(m.userPolicies, name)
-	m.mu.Unlock()
-
-	return nil
+	return m.softDeleteUser(name)
 }
 
 // GetUser returns the IAM service account with the given name.
@@ -192,7 +211,17 @@ func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.R
 		return nil, cerrors.Newf(cerrors.InvalidArgument, "role name is required")
 	}
 
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	m.pruneTombstones()
+
 	key := m.roleKey(ctx, cfg.Name)
+	if m.deletedRoles.Has(key) {
+		return nil, cerrors.Newf(cerrors.FailedPrecondition,
+			"You can't create a role_id (%s) where there is an existing role with that role_id in a deleted state.", cfg.Name)
+	}
+
 	if m.roles.Has(key) {
 		return nil, cerrors.Newf(cerrors.AlreadyExists, "role %q already exists", cfg.Name)
 	}
@@ -222,18 +251,10 @@ func (m *Mock) CreateRole(ctx context.Context, cfg driver.RoleConfig) (*driver.R
 	return &info, nil
 }
 
-// DeleteRole deletes the IAM custom role with the given name.
+// DeleteRole deletes the IAM custom role with the given name. It stays
+// recoverable through UndeleteRole.
 func (m *Mock) DeleteRole(ctx context.Context, name string) error {
-	key := m.roleKey(ctx, name)
-	if !m.roles.Delete(key) {
-		return cerrors.Newf(cerrors.NotFound, "role %q not found", name)
-	}
-
-	m.mu.Lock()
-	delete(m.rolePolicies, key)
-	m.mu.Unlock()
-
-	return nil
+	return m.softDeleteRole(ctx, name)
 }
 
 // GetRole returns the IAM custom role with the given name.
@@ -960,11 +981,18 @@ func (m *Mock) CreateAccessKey(
 		)
 	}
 
+	m.life.Lock()
+	defer m.life.Unlock()
+
 	if !m.users.Has(cfg.UserName) {
 		return nil, cerrors.Newf(
 			cerrors.NotFound,
 			"service account %q not found", cfg.UserName,
 		)
+	}
+
+	if err := m.checkKeyQuota(cfg.UserName); err != nil {
+		return nil, err
 	}
 
 	keyID := fmt.Sprintf("gcp-key-%s", idgen.GenerateID(""))
@@ -978,7 +1006,7 @@ func (m *Mock) CreateAccessKey(
 		AccessKeyID:     keyID,
 		SecretAccessKey: secret,
 		UserName:        cfg.UserName,
-		Status:          "Active",
+		Status:          keyStatusActive,
 		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
 	}
 	m.accessKeys.Set(keyID, ak)
@@ -986,6 +1014,40 @@ func (m *Mock) CreateAccessKey(
 	info := toAccessKeyInfo(ak)
 
 	return &info, nil
+}
+
+// ImportAccessKey registers an Active service account key with a caller-chosen
+// id and secret. The wire handler uses it to store the private key it minted,
+// so the key material lives in (and is persisted with) the driver.
+func (m *Mock) ImportAccessKey(_ context.Context, userName, accessKeyID, secretAccessKey string) error {
+	if accessKeyID == "" || secretAccessKey == "" {
+		return cerrors.Newf(cerrors.InvalidArgument, "access key id and secret are required")
+	}
+
+	m.life.Lock()
+	defer m.life.Unlock()
+
+	if !m.users.Has(userName) {
+		return cerrors.Newf(cerrors.NotFound, "service account %q not found", userName)
+	}
+
+	if !strings.Contains(secretAccessKey, systemKeyMarker) {
+		if err := m.checkKeyQuota(userName); err != nil {
+			return err
+		}
+	}
+
+	if !m.accessKeys.SetIfAbsent(accessKeyID, &accessKeyData{
+		AccessKeyID:     accessKeyID,
+		SecretAccessKey: secretAccessKey,
+		UserName:        userName,
+		Status:          keyStatusActive,
+		CreatedAt:       m.opts.Clock.Now().UTC().Format(timeFormat),
+	}) {
+		return cerrors.Newf(cerrors.AlreadyExists, "access key %q already exists", accessKeyID)
+	}
+
+	return nil
 }
 
 // DeleteAccessKey deletes a service account key.

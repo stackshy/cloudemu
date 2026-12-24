@@ -119,6 +119,7 @@ func (h *Handler) pushSubscription(ctx context.Context, es *awseventstream.Write
 			ShardID:                shardID,
 			StartingPositionType:   kinesisdriver.IteratorAfterSequenceNumber,
 			StartingSequenceNumber: cont,
+			Renewal:                true,
 		})
 		if err != nil {
 			writeException(es, err)

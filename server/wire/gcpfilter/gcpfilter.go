@@ -79,10 +79,16 @@ type cmpNode struct {
 	value string
 	// re is the compiled eq/ne regex, or the '*' wildcard form of = and !=.
 	re *regexp.Regexp
+	// typed orders timestamps and numbers by value rather than as text.
+	typed bool
 }
 
 // Compile parses expr. An empty expression compiles to a nil Filter.
 func Compile(expr string) (*Filter, error) {
+	return compile(expr, false)
+}
+
+func compile(expr string, aip bool) (*Filter, error) {
 	expr = strings.TrimSpace(expr)
 	if expr == "" {
 		return nil, nil
@@ -92,7 +98,7 @@ func Compile(expr string) (*Filter, error) {
 		return nil, ErrInvalid
 	}
 
-	p := &parser{src: expr}
+	p := &parser{src: expr, aip: aip}
 
 	root, err := p.parseAnd(0)
 	if err != nil {
@@ -134,6 +140,9 @@ func (f *Filter) Match(item any) bool {
 type parser struct {
 	src string
 	pos int
+	// aip adds what the AIP-160 style admin APIs accept: the NOT keyword,
+	// field names in either case style, and matching without regard to case.
+	aip bool
 }
 
 func (p *parser) skipSpace() {
@@ -233,6 +242,10 @@ func (p *parser) parseTerm(depth int) (node, error) {
 		return nil, ErrInvalid
 	}
 
+	if p.aip && p.keyword("NOT") {
+		return p.parseNot(depth)
+	}
+
 	if p.src[p.pos] == '-' {
 		p.pos++
 
@@ -248,6 +261,11 @@ func (p *parser) parseTerm(depth int) (node, error) {
 		return p.parseComparison()
 	}
 
+	return p.parseGroup(depth)
+}
+
+// parseGroup reads a parenthesized expression.
+func (p *parser) parseGroup(depth int) (node, error) {
 	if depth >= maxDepth {
 		return nil, ErrInvalid
 	}
@@ -268,6 +286,20 @@ func (p *parser) parseTerm(depth int) (node, error) {
 	p.pos++
 
 	return inner, nil
+}
+
+// parseNot reads the term after a NOT keyword.
+func (p *parser) parseNot(depth int) (node, error) {
+	if depth >= maxDepth {
+		return nil, ErrInvalid
+	}
+
+	inner, err := p.parseTerm(depth + 1)
+	if err != nil {
+		return nil, err
+	}
+
+	return notNode{inner}, nil
 }
 
 // scan consumes bytes up to the next space or a byte in stop.
@@ -307,7 +339,15 @@ func (p *parser) parseComparison() (node, error) {
 		return nil, err
 	}
 
-	return &cmpNode{path: strings.Split(field, "."), op: op, value: value, re: re}, nil
+	if p.aip {
+		field, value = foldField(field), strings.ToLower(value)
+
+		if re, err = compilePattern(op, value); err != nil {
+			return nil, err
+		}
+	}
+
+	return &cmpNode{path: strings.Split(field, "."), op: op, value: value, re: re, typed: p.aip}, nil
 }
 
 // compilePattern returns the RE2 full-match regex for eq/ne, the wildcard
@@ -538,7 +578,9 @@ func (c *cmpNode) has(v any) bool {
 func (c *cmpNode) ordered(v any) bool {
 	var cmp int
 
-	if n, ok := v.(float64); ok {
+	if t, ok := c.compareTyped(v); ok {
+		cmp = t
+	} else if n, ok := v.(float64); ok {
 		f, err := strconv.ParseFloat(c.value, 64)
 		if err != nil {
 			return false

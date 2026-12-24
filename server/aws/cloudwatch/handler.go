@@ -62,6 +62,7 @@ const (
 	opEnableAlarmActions       = "EnableAlarmActions"
 	opDisableAlarmActions      = "DisableAlarmActions"
 	opGetMetricData            = "GetMetricData"
+	opGetMetricWidgetImage     = "GetMetricWidgetImage"
 	opDescribeAlarmsForMetric  = "DescribeAlarmsForMetric"
 	opPutAnomalyDetector       = "PutAnomalyDetector"
 	opDescribeAnomalyDetectors = "DescribeAnomalyDetectors"
@@ -179,6 +180,8 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, op string, bo
 		h.getMetricStatistics(w, r, body)
 	case opGetMetricData:
 		h.getMetricData(w, r, body)
+	case opGetMetricWidgetImage:
+		h.getMetricWidgetImage(w, r, body)
 	case opListMetrics:
 		h.listMetrics(w, r, body)
 	case opPutMetricAlarm:
@@ -248,20 +251,29 @@ func extractOperation(path string) string {
 }
 
 // writeCBORError writes an rpc-v2-cbor error response, or the awsJson1_0
-// error when w is the writer of a JSON request.
-func writeCBORError(w http.ResponseWriter, status int, errType, msg string) {
+// error when w is the writer of a JSON request. code is the query error code;
+// the model shape goes in __type.
+func writeCBORError(w http.ResponseWriter, status int, code, msg string) {
+	writeErrorShape(w, status, code, errorShape(code), msg)
+}
+
+// writeErrorShape writes an error with an explicit model shape. CloudWatch is
+// awsQueryCompatible: the SDK picks the typed error from the shape in __type
+// and takes ErrorCode() from the X-Amzn-Query-Error header.
+func writeErrorShape(w http.ResponseWriter, status int, code, shape, msg string) {
 	if jw, ok := w.(*jsonWriter); ok {
-		jw.writeError(status, errType, msg)
+		jw.writeError(status, code, shape, msg)
 		return
 	}
 
 	payload := map[string]any{
-		"__type":  errType,
-		"message": msg,
+		errTypeKey:    shape,
+		errMessageKey: msg,
 	}
 
 	body, _ := cbor.Marshal(payload)
 
+	w.Header().Set(queryErrorHeader, queryErrorValue(code, status))
 	w.Header().Set(protocolHeader, protocolValue)
 	w.Header().Set("Content-Type", cborContentType)
 	w.WriteHeader(status)
@@ -292,7 +304,7 @@ func writeCBORResponse(w http.ResponseWriter, payload any) {
 
 	body, err := smithyEncMode.Marshal(payload)
 	if err != nil {
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeCBORError(w, http.StatusInternalServerError, errInternal, err.Error())
 		return
 	}
 
@@ -305,20 +317,26 @@ func writeCBORResponse(w http.ResponseWriter, payload any) {
 // writeDriverErr maps CloudEmu errors to CloudWatch error responses.
 func writeDriverErr(w http.ResponseWriter, err error) {
 	if we, ok := asWireError(err); ok {
-		writeCBORError(w, we.status, we.code, we.msg)
+		shape := we.shape
+		if shape == "" {
+			shape = errorShape(we.code)
+		}
+
+		writeErrorShape(w, we.status, we.code, shape, we.msg)
+
 		return
 	}
 
 	switch {
 	case cerrors.IsNotFound(err):
 		// ResourceNotFound is a 404 in the CloudWatch API model.
-		writeCBORError(w, http.StatusNotFound, "ResourceNotFound", err.Error())
+		writeCBORError(w, http.StatusNotFound, errResourceNotFound, err.Error())
 	case cerrors.IsAlreadyExists(err):
 		writeCBORError(w, http.StatusBadRequest, "ResourceAlreadyExists", err.Error())
 	case cerrors.IsInvalidArgument(err):
 		writeCBORError(w, http.StatusBadRequest, "InvalidParameterValue", err.Error())
 	default:
-		writeCBORError(w, http.StatusInternalServerError, "InternalError", err.Error())
+		writeCBORError(w, http.StatusInternalServerError, errInternal, err.Error())
 	}
 }
 

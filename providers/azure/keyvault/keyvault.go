@@ -59,6 +59,13 @@ type vaultData struct {
 	secrets *memstore.Store[*secretData]
 	keys    *memstore.Store[*keyData]
 	certs   *memstore.Store[*certData]
+	// issuers and contacts are the certificate issuer and contact
+	// configuration (certificates/issuers, certificates/contacts).
+	issuers  *memstore.Store[*driver.KVCertificateIssuer]
+	contacts *memstore.Store[*[]driver.KVCertificateContact]
+	// certMu serializes certificate writes (create, import, restore, delete,
+	// purge) so a certificate and its managed key and secret change together.
+	certMu sync.Mutex
 }
 
 func newVaultData() *vaultData {
@@ -66,6 +73,9 @@ func newVaultData() *vaultData {
 		secrets: memstore.New[*secretData](),
 		keys:    memstore.New[*keyData](),
 		certs:   memstore.New[*certData](),
+
+		issuers:  memstore.New[*driver.KVCertificateIssuer](),
+		contacts: memstore.New[*[]driver.KVCertificateContact](),
 	}
 }
 
@@ -107,7 +117,9 @@ func New(opts *config.Options) *Mock {
 	keys := memstore.New[*keyData]()
 
 	vaults := memstore.New[*vaultData]()
-	vaults.Set(defaultVault, &vaultData{secrets: secrets, keys: keys, certs: memstore.New[*certData]()})
+	dv := newVaultData()
+	dv.secrets, dv.keys = secrets, keys
+	vaults.Set(defaultVault, dv)
 
 	return &Mock{
 		secrets:       secrets,
@@ -196,7 +208,7 @@ func (m *Mock) CreateSecret(_ context.Context, cfg driver.SecretConfig, value []
 	sd := &secretData{
 		info: info,
 		versions: []secretVersion{{
-			versionID: idgen.GenerateID("ver-"),
+			versionID: hexVersion(),
 			value:     copyBytes(value),
 			tags:      copyTags(cfg.Tags),
 			enabled:   true,
@@ -327,7 +339,7 @@ func (m *Mock) appendVersionLocked(sd *secretData, params driver.KVSetParams, up
 	enabled := params.Attributes.Enabled
 
 	v := secretVersion{
-		versionID:   idgen.GenerateID("ver-"),
+		versionID:   hexVersion(),
 		value:       copyBytes(params.Value),
 		contentType: params.ContentType,
 		tags:        copyTags(params.Tags),

@@ -241,8 +241,8 @@ func TestSDKCheckCapacity(t *testing.T) {
 		t.Fatalf("CheckCapacity: %v", err)
 	}
 
-	if out.Capacity != 3 {
-		t.Fatalf("want capacity 3 for one rate-based rule, got %d", out.Capacity)
+	if out.Capacity != 2 {
+		t.Fatalf("want capacity 2 for one rate-based rule, got %d", out.Capacity)
 	}
 }
 
@@ -305,7 +305,8 @@ func TestSDKPermissionPolicy(t *testing.T) {
 	}
 
 	arn := aws.ToString(rg.Summary.ARN)
-	policy := `{"Version":"2012-10-17","Statement":[]}`
+	policy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":"arn:aws:iam::111122223333:root"},` +
+		`"Action":["wafv2:CreateWebACL","wafv2:UpdateWebACL","wafv2:PutFirewallManagerRuleGroups"]}]}`
 
 	if _, err := c.PutPermissionPolicy(ctx, &awswaf.PutPermissionPolicyInput{
 		ResourceArn: aws.String(arn), Policy: aws.String(policy),

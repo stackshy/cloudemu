@@ -216,11 +216,11 @@ func (m *Mock) DeleteResolverEndpoint(_ context.Context, id string) (*driver.Res
 	return &out, nil
 }
 
-func (m *Mock) ListResolverEndpoints(_ context.Context) ([]driver.ResolverEndpoint, error) {
+func (m *Mock) ListResolverEndpoints(_ context.Context, o driver.ListOptions) ([]driver.ResolverEndpoint, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return sortedValues(m.endpoints.All(), cloneEndpoint), nil
+	return listPage(sortedValues(m.endpoints.All(), cloneEndpoint), o, boundsDefault, endpointFilters)
 }
 
 func (m *Mock) AssociateResolverEndpointIPAddress(
@@ -300,14 +300,16 @@ func (m *Mock) DisassociateResolverEndpointIPAddress(
 	return &out, nil
 }
 
-func (m *Mock) ListResolverEndpointIPAddresses(_ context.Context, id string) ([]driver.IPAddress, error) {
+func (m *Mock) ListResolverEndpointIPAddresses(
+	_ context.Context, id string, o driver.ListOptions,
+) ([]driver.IPAddress, string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	e, ok := m.endpoints.Get(id)
 	if !ok {
-		return nil, notFound(id)
+		return nil, "", notFound(id)
 	}
 
-	return append([]driver.IPAddress(nil), e.IPAddresses...), nil
+	return paginate(append([]driver.IPAddress(nil), e.IPAddresses...), o, boundsDefault)
 }

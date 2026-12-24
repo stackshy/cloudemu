@@ -3,13 +3,16 @@
 
 provider-native `costexplorer` wire service (AWS-only) · no portable driver · [AWS index](./README.md)
 
-## Operations (4)
+## Operations (7)
 
 | Operation | Description |
 | --- | --- |
 | `GetCostAndUsage` |  |
 | `GetCostForecast` |  |
 | `GetDimensionValues` |  |
+| `GetSavingsPlansCoverage` |  |
+| `GetSavingsPlansUtilization` |  |
+| `GetSavingsPlansUtilizationDetails` |  |
 | `GetTags` |  |
 
 ## Not in scope

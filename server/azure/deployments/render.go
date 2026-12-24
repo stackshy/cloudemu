@@ -12,9 +12,11 @@ const timeLayout = "2006-01-02T15:04:05.0000000Z"
 
 // resourceBody is the Microsoft.Resources/deployments resource.
 type resourceBody struct {
-	ID         string            `json:"id"`
-	Name       string            `json:"name"`
-	Type       string            `json:"type"`
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
+	// Location is where a subscription-scope deployment's data is stored.
+	Location   string            `json:"location,omitempty"`
 	Tags       map[string]string `json:"tags,omitempty"`
 	Properties propertiesBody    `json:"properties"`
 	// Error is set only on the response to the PUT of a failed deployment, where
@@ -117,8 +119,7 @@ type page[T any] struct {
 }
 
 func deploymentID(d *armdeployments.Deployment) string {
-	return "/subscriptions/" + d.Subscription + "/resourceGroups/" + d.ResourceGroup +
-		"/providers/Microsoft.Resources/deployments/" + d.Name
+	return scopePath(d.Subscription, d.ResourceGroup, "resourceGroups") + "/providers/" + deploymentType + "/" + d.Name
 }
 
 // duration formats milliseconds as the ISO 8601 duration ARM reports.
@@ -156,6 +157,7 @@ func render(d *armdeployments.Deployment) resourceBody {
 		ID:         deploymentID(d),
 		Name:       d.Name,
 		Type:       deploymentType,
+		Location:   d.Location,
 		Tags:       d.Tags,
 		Properties: props,
 	}

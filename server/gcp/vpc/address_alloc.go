@@ -46,6 +46,10 @@ func (h *Handler) assignAddress(ctx context.Context, rp gcprest.ResourcePath, ho
 
 	ip, _ := body["address"].(string)
 
+	if body["purpose"] == purposeVPCPeering && ip == "" {
+		return h.assignPeeringRange(ctx, rp.Project, body)
+	}
+
 	if addrType == addressTypeExternal {
 		if tier, _ := body["networkTier"].(string); tier == "" {
 			body["networkTier"] = defaultNetworkTier
@@ -82,6 +86,26 @@ func lockAddressSubnet(rp gcprest.ResourcePath, body map[string]any) func() {
 	region, name := subnetRefParts(subnetRef, rp.ScopeName)
 
 	return ipalloc.LockSubnet(refProject(subnetRef, rp.Project), region, name)
+}
+
+// lockAddressAlloc serializes the allocation of an address: the subnetwork's
+// lock for an INTERNAL regional address, and the project-wide range lock for a
+// VPC_PEERING one, so concurrent reservations never share an IP or a range.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) lockAddressAlloc(rp gcprest.ResourcePath, body map[string]any) func() {
+	unlockSubnet := lockAddressSubnet(rp, body)
+
+	if body["purpose"] != purposeVPCPeering {
+		return unlockSubnet
+	}
+
+	h.addrMu.Lock()
+
+	return func() {
+		h.addrMu.Unlock()
+		unlockSubnet()
+	}
 }
 
 // assignInternal gives an INTERNAL address a free IP of its subnetwork's
@@ -159,18 +183,44 @@ func (h *Handler) usedIPsInSubnet(ctx context.Context, project, name, region str
 		}
 	}
 
-	for _, raw := range h.addresses.list(ctx, project, region) {
-		var a struct {
-			Address    string `json:"address"`
-			Subnetwork string `json:"subnetwork"`
-		}
-
-		if json.Unmarshal(raw, &a) == nil && a.Address != "" && lastSegment(a.Subnetwork) == name {
+	for _, a := range h.subnetAddresses(ctx, project, name, region) {
+		if a.Address != "" {
 			used[a.Address] = true
 		}
 	}
 
 	return used
+}
+
+// subnetAddress is a reserved address held in a subnetwork, with the project
+// that owns the address.
+type subnetAddress struct {
+	Name       string `json:"name"`
+	Address    string `json:"address"`
+	Subnetwork string `json:"subnetwork"`
+	SelfLink   string `json:"selfLink"`
+	project    string
+}
+
+// subnetAddresses returns the addresses reserved in a subnetwork. Every
+// project is scanned, because a Shared VPC service project can reserve an
+// address in a host project's subnet.
+func (h *Handler) subnetAddresses(ctx context.Context, project, name, region string) []subnetAddress {
+	var out []subnetAddress
+
+	for _, raw := range h.addresses.list(ctx, "", region) {
+		var a subnetAddress
+		if json.Unmarshal(raw, &a) != nil || a.Subnetwork == "" || !subnetRefMatches(a.Subnetwork, name, region) {
+			continue
+		}
+
+		a.project = refProject(a.SelfLink, project)
+		if refProject(a.Subnetwork, a.project) == project {
+			out = append(out, a)
+		}
+	}
+
+	return out
 }
 
 // instanceIPsInSubnet collects the private IPs of instances in a subnetwork.

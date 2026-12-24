@@ -77,7 +77,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*sagemaker.Handler": "sagemaker", "*s3.Handler": "s3", "*s3control.Handler": "s3", "*lambda.Handler": "lambda",
 		"*route53.Handler": "route53", "*cloudfront.Handler": "cloudfront",
 		// Tier 0: REST, service level.
-		"*apigateway.Handler": "apigateway", "*apigatewayv2.Handler": "apigateway", "*eks.Handler": "eks",
+		"*apigateway.Handler": "apigateway", "*apigatewayv2.Handler": "apigateway", "*apigatewayv2.DataPlane": "execute-api", "*eks.Handler": "eks",
 		"*efs.Handler": "elasticfilesystem", "*batch.Handler": "batch",
 		"*sesv2.Handler": "ses", "*opensearch.Handler": "es", "*appsync.Handler": "appsync", "*appflow.Handler": "appflow",
 		"*mwaa.Handler": "airflow", "*mq.Handler": "mq", "*codeartifact.Handler": "codeartifact", "*backup.Handler": "backup",
@@ -92,6 +92,7 @@ func TestHandlerIAMServicesMatchTable(t *testing.T) {
 		"*cloudtrail.Handler": "cloudtrail", "*glue.Handler": "glue", "*aoss.Handler": "aoss", "*kendra.Handler": "kendra",
 		"*athena.Handler": "athena", "*cognito.Handler": "cognito-idp", "*cognito.WellKnown": "cognito-idp", "*configservice.Handler": "config",
 		"*wafv2.Handler": "wafv2", "*ecs.Handler": "ecs", "*ecr.Handler": "ecr", "*route53resolver.Handler": "route53resolver",
+		"*ecr.DataPlane":       "ecr",
 		"*eventbridge.Handler": "events", "*cloudwatchlogs.Handler": "logs", "*secretsmanager.Handler": "secretsmanager",
 		"*keyspaces.Handler": "cassandra", "*keyspaces.CBORHandler": "cassandra", "*memorydb.Handler": "memorydb", "*networkfirewall.Handler": "network-firewall",
 		"*resourcegroupstaggingapi.Handler": "tag", "*transfer.Handler": "transfer", "*timestreamwrite.Handler": "timestream",

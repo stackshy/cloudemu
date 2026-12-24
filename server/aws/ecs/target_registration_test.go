@@ -17,7 +17,22 @@ import (
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	provecs "github.com/stackshy/cloudemu/v2/providers/aws/ecs"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
+
+// launchEC2 starts a running EC2 instance and returns its id. ELBv2 only
+// accepts real, running instances as targets.
+func launchEC2(t *testing.T, cloud *awsprovider.Provider) string {
+	t.Helper()
+
+	insts, err := cloud.EC2.RunInstances(context.Background(),
+		computedriver.InstanceConfig{ImageID: "ami-12345", InstanceType: "t2.micro"}, 1)
+	if err != nil {
+		t.Fatalf("RunInstances: %v", err)
+	}
+
+	return insts[0].ID
+}
 
 // newECSAndELBServer wires both the ECS and ELBv2 wire handlers to the same
 // cloud provider on one httptest server, so the cross-service target
@@ -81,8 +96,10 @@ func TestSDKServiceRegistersTargetsWithELBv2(t *testing.T) {
 	// Seed two instances, each with capacity for exactly one task, so the
 	// service's first-fit placement spreads the two tasks across both instances
 	// (rather than stacking them on one) and registration must be keyed per task.
-	cloud.ECS.SeedContainerInstance("prod", "i-web1", provecs.WithCapacity(128, 256))
-	cloud.ECS.SeedContainerInstance("prod", "i-web2", provecs.WithCapacity(128, 256))
+	web1 := launchEC2(t, cloud)
+	web2 := launchEC2(t, cloud)
+	cloud.ECS.SeedContainerInstance("prod", web1, provecs.WithCapacity(128, 256))
+	cloud.ECS.SeedContainerInstance("prod", web2, provecs.WithCapacity(128, 256))
 
 	tg, err := elbClient.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
 		Name:       aws.String("web-tg"),
@@ -133,8 +150,8 @@ func TestSDKServiceRegistersTargetsWithELBv2(t *testing.T) {
 		id := aws.ToString(th.Target.Id)
 		registeredIDs[id] = true
 
-		if id != "i-web1" && id != "i-web2" {
-			t.Fatalf("registered target id = %q, want i-web1 or i-web2", id)
+		if id != web1 && id != web2 {
+			t.Fatalf("registered target id = %q, want %s or %s", id, web1, web2)
 		}
 
 		port := aws.ToInt32(th.Target.Port)
@@ -250,7 +267,8 @@ func TestSDKServiceRegistersBothTasksOnSameInstance(t *testing.T) {
 	// A single instance sized for exactly two tasks, so both of the
 	// service's desired tasks are placed on it and register against ELBv2
 	// under the same instance ID with two distinct dynamic host ports.
-	cloud.ECS.SeedContainerInstance("prod", "i-web1", provecs.WithCapacity(256, 512))
+	web1 := launchEC2(t, cloud)
+	cloud.ECS.SeedContainerInstance("prod", web1, provecs.WithCapacity(256, 512))
 
 	tg, err := elbClient.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
 		Name:       aws.String("web-tg"),
@@ -290,7 +308,7 @@ func TestSDKServiceRegistersBothTasksOnSameInstance(t *testing.T) {
 	}
 
 	// The regression: without the (id, port) composite key, the second
-	// RegisterTargets for i-web1 overwrites the first and only one target
+	// RegisterTargets for the instance overwrites the first and only one target
 	// survives.
 	if len(health.TargetHealthDescriptions) != 2 {
 		t.Fatalf("DescribeTargetHealth registered = %d, want 2 (same instance, two ports): %+v",
@@ -301,8 +319,8 @@ func TestSDKServiceRegistersBothTasksOnSameInstance(t *testing.T) {
 
 	for _, th := range health.TargetHealthDescriptions {
 		id := aws.ToString(th.Target.Id)
-		if id != "i-web1" {
-			t.Fatalf("registered target id = %q, want i-web1 (both tasks on the same instance)", id)
+		if id != web1 {
+			t.Fatalf("registered target id = %q, want %s (both tasks on the same instance)", id, web1)
 		}
 
 		port := aws.ToInt32(th.Target.Port)
@@ -333,5 +351,59 @@ func TestSDKServiceRegistersBothTasksOnSameInstance(t *testing.T) {
 	if len(healthAfter.TargetHealthDescriptions) != 0 {
 		t.Fatalf("DescribeTargetHealth after scale to 0 = %d, want 0: %+v",
 			len(healthAfter.TargetHealthDescriptions), healthAfter.TargetHealthDescriptions)
+	}
+}
+
+// TestSDKServiceFakeInstanceIDIsNotRegistered pins that a container instance
+// whose EC2 instance does not exist never lands in the target group: ELBv2
+// rejects the unknown id with InvalidTarget and the scheduler drops the error.
+func TestSDKServiceFakeInstanceIDIsNotRegistered(t *testing.T) {
+	ecsClient, elbClient, cloud := newECSAndELBServer(t)
+	ctx := context.Background()
+
+	if _, err := ecsClient.CreateCluster(ctx, &awsecs.CreateClusterInput{ClusterName: aws.String("prod")}); err != nil {
+		t.Fatalf("CreateCluster: %v", err)
+	}
+
+	if _, err := ecsClient.RegisterTaskDefinition(ctx, &awsecs.RegisterTaskDefinitionInput{
+		Family: aws.String("web"),
+		ContainerDefinitions: []ecstypes.ContainerDefinition{{
+			Name: aws.String("nginx"), Image: aws.String("nginx:latest"), Cpu: 128, Memory: aws.Int32(256),
+			Essential:    aws.Bool(true),
+			PortMappings: []ecstypes.PortMapping{{ContainerPort: aws.Int32(80)}},
+		}},
+	}); err != nil {
+		t.Fatalf("RegisterTaskDefinition: %v", err)
+	}
+
+	cloud.ECS.SeedContainerInstance("prod", "i-doesnotexist", provecs.WithCapacity(128, 256))
+
+	tg, err := elbClient.CreateTargetGroup(ctx, &elb.CreateTargetGroupInput{
+		Name: aws.String("web-tg"), Protocol: elbtypes.ProtocolEnumHttp, Port: aws.Int32(80),
+		VpcId: aws.String("vpc-123"), TargetType: elbtypes.TargetTypeEnumInstance,
+	})
+	if err != nil {
+		t.Fatalf("CreateTargetGroup: %v", err)
+	}
+
+	tgARN := aws.ToString(tg.TargetGroups[0].TargetGroupArn)
+
+	if _, err := ecsClient.CreateService(ctx, &awsecs.CreateServiceInput{
+		Cluster: aws.String("prod"), ServiceName: aws.String("web-svc"), TaskDefinition: aws.String("web"),
+		DesiredCount: aws.Int32(1),
+		LoadBalancers: []ecstypes.LoadBalancer{{
+			TargetGroupArn: aws.String(tgARN), ContainerName: aws.String("nginx"), ContainerPort: aws.Int32(80),
+		}},
+	}); err != nil {
+		t.Fatalf("CreateService: %v", err)
+	}
+
+	health, err := elbClient.DescribeTargetHealth(ctx, &elb.DescribeTargetHealthInput{TargetGroupArn: aws.String(tgARN)})
+	if err != nil {
+		t.Fatalf("DescribeTargetHealth: %v", err)
+	}
+
+	if n := len(health.TargetHealthDescriptions); n != 0 {
+		t.Fatalf("registered targets = %d, want 0 for a nonexistent instance", n)
 	}
 }

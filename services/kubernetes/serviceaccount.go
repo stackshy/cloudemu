@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -76,12 +75,8 @@ func (s *ClusterState) serveServiceAccountCollection(w http.ResponseWriter, r *h
 }
 
 func (s *ClusterState) watchServiceAccounts(w http.ResponseWriter, r *http.Request, namespace string) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wServiceAccounts, namespace, "v1", "ServiceAccount",
-		func() []corev1.ServiceAccount { return s.collectServiceAccountsLocked(namespace) },
-		func(sa corev1.ServiceAccount) bool {
-			return sel.Matches(labels.Set(sa.Labels)) && metaFieldsMatch(sa.Name, sa.Namespace, fields)
-		})
+		func() []corev1.ServiceAccount { return s.collectServiceAccountsLocked(namespace) })
 }
 
 func (s *ClusterState) serveServiceAccountItem(w http.ResponseWriter, r *http.Request, namespace, name string) {
@@ -108,6 +103,10 @@ func (s *ClusterState) createServiceAccount(w http.ResponseWriter, r *http.Reque
 	if in.Name == "" {
 		writeBadRequest(w, "k8s api: serviceaccount: metadata.name is required")
 
+		return
+	}
+
+	if rejectURLMismatch(w, "", in.Namespace, "", namespace) {
 		return
 	}
 
@@ -143,7 +142,7 @@ func (s *ClusterState) listServiceAccounts(w http.ResponseWriter, r *http.Reques
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectServiceAccountsLocked(namespace), w, r)
+	items, cont, ok := listPage(s, s.collectServiceAccountsLocked(namespace), w, r)
 	if !ok {
 		return
 	}
@@ -159,7 +158,7 @@ func (s *ClusterState) listServiceAccountsAllNamespaces(w http.ResponseWriter, r
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	items, cont, ok := listPage(s.collectServiceAccountsLocked(""), w, r)
+	items, cont, ok := listPage(s, s.collectServiceAccountsLocked(""), w, r)
 	if !ok {
 		return
 	}
@@ -210,9 +209,9 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: serviceaccount name in body does not match URL")
-
+	// The body must carry exactly the URL's name, and a set namespace must
+	// match (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, in.Namespace, name, namespace) {
 		return
 	}
 
@@ -233,6 +232,11 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	in.CreationTimestamp = cur.CreationTimestamp
 	in.ResourceVersion = s.rvForRequestLocked(r)
 	in.TypeMeta = cur.TypeMeta
+	in.DeletionTimestamp, in.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, "", "ServiceAccount", cur, &in) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, &in)
@@ -241,6 +245,14 @@ func (s *ClusterState) updateServiceAccount(w http.ResponseWriter, r *http.Reque
 	}
 
 	sa := in
+	if finalizersDrained(&sa.ObjectMeta) {
+		delete(s.serviceAccounts, key)
+		s.wServiceAccounts.publish(EventDeleted, namespace, *sa.DeepCopy())
+		writeJSON(w, http.StatusOK, &sa)
+
+		return
+	}
+
 	s.serviceAccounts[key] = &sa
 	s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
 	writeJSON(w, http.StatusOK, &sa)
@@ -266,9 +278,27 @@ func (s *ClusterState) patchServiceAccount(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, patched.Namespace, name, namespace) {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
+	patched.DeletionTimestamp, patched.DeletionGracePeriodSeconds = cur.DeletionTimestamp, cur.DeletionGracePeriodSeconds
+
+	if rejectNewFinalizers(w, "", "ServiceAccount", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, patched)
+
+		return
+	}
+
+	if finalizersDrained(&patched.ObjectMeta) {
+		delete(s.serviceAccounts, key)
+		s.wServiceAccounts.publish(EventDeleted, namespace, *patched.DeepCopy())
 		writeJSON(w, http.StatusOK, patched)
 
 		return
@@ -292,7 +322,21 @@ func (s *ClusterState) deleteServiceAccount(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if !checkPreconditions(w, r, "ServiceAccount", sa) {
+		return
+	}
+
 	if isDryRun(r) {
+		writeJSON(w, http.StatusOK, sa.DeepCopy())
+
+		return
+	}
+
+	s.applyPropagationLocked(r, "", "ServiceAccount", sa)
+
+	if s.markForDeletion(&sa.ObjectMeta) {
+		sa.ResourceVersion = s.nextClusterRVLocked()
+		s.wServiceAccounts.publish(EventModified, namespace, *sa.DeepCopy())
 		writeJSON(w, http.StatusOK, sa.DeepCopy())
 
 		return

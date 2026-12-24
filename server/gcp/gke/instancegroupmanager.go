@@ -40,32 +40,38 @@ func migName(location, cluster, pool string) string {
 	return "gke-" + cluster + "-" + pool + "-" + strconv.FormatUint(uint64(h.Sum32()), 16) + "-grp"
 }
 
-// syncNodePoolMIG upserts the node pool's backing MIG with targetSize equal to
-// the pool's node count, in the pool's location (its zone). A no-op when no
-// compute registrar is wired. project is the project the request addressed.
+// syncNodePoolMIG upserts the node pool's backing MIG in each zone the pool runs
+// in, every one with targetSize equal to the pool's node count (GKE's node count
+// is per zone). A no-op when no compute registrar is wired. project is the
+// project the request addressed.
 func (h *Handler) syncNodePoolMIG(project string, np *gke.NodePool) {
 	if h.migs == nil || np == nil {
 		return
 	}
 
 	name := migName(np.Location, np.ClusterName, np.Name)
-	h.migs.UpsertInstanceGroupManagerGCP(gcecompute.InstanceGroupManager{
-		Project:          project,
-		Name:             name,
-		Zone:             np.Location,
-		TargetSize:       int(np.NodeCount),
-		BaseInstanceName: "gke-" + np.ClusterName + "-" + np.Name,
-	})
+
+	for _, zone := range np.Zones() {
+		h.migs.UpsertInstanceGroupManagerGCP(gcecompute.InstanceGroupManager{
+			Project:          project,
+			Name:             name,
+			Zone:             zone,
+			TargetSize:       int(np.NodeCount),
+			BaseInstanceName: "gke-" + np.ClusterName + "-" + np.Name,
+		})
+	}
 }
 
-// removeNodePoolMIG deletes a node pool's backing MIG. A no-op when no registrar
-// is wired.
-func (h *Handler) removeNodePoolMIG(project, location, cluster, pool string) {
+// removeNodePoolMIG deletes a node pool's backing MIG from each of zones. A
+// no-op when no registrar is wired.
+func (h *Handler) removeNodePoolMIG(project string, zones []string, location, cluster, pool string) {
 	if h.migs == nil {
 		return
 	}
 
-	_ = h.migs.DeleteInstanceGroupManagerGCP(project, location, migName(location, cluster, pool))
+	for _, zone := range zones {
+		_ = h.migs.DeleteInstanceGroupManagerGCP(project, zone, migName(location, cluster, pool))
+	}
 }
 
 // reconcileClusterMIGs upserts a backing MIG for every node pool in a cluster.
@@ -99,27 +105,82 @@ func (h *Handler) removeClusterMIGs(ctx context.Context, project, location, clus
 	}
 
 	for i := range pools {
-		h.removeNodePoolMIG(project, pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.removeNodePoolMIG(project, pools[i].Zones(), pools[i].Location, pools[i].ClusterName, pools[i].Name)
 	}
 }
 
-// instanceGroupUrls returns the node pool's instanceGroupUrls, pointing at its
-// backing zonal MIG. Terraform reads node_count off the targetSize of the MIG
-// these URLs resolve to. Empty when no compute registrar is wired (so no MIG
-// exists to resolve). host is the request scheme+host; the host prefix is
-// irrelevant to the provider's regex match (it keys on the
-// projects/.../instanceGroupManagers/<name> substring), but a real absolute URL
-// is emitted for fidelity.
-func (h *Handler) instanceGroupUrls(host, project, location, cluster, pool string) []string {
+// poolZones records, per node pool of the addressed cluster, the zones its MIGs
+// live in, so a later location change can drop the ones that went away.
+func (h *Handler) poolZones(ctx context.Context, p *gkePath) map[string][]string {
 	if h.migs == nil {
 		return nil
 	}
 
-	name := migName(location, cluster, pool)
-
-	return []string{
-		host + "/compute/v1/projects/" + project + "/zones/" + location + "/instanceGroupManagers/" + name,
+	pools, err := h.gke.ListNodePools(ctx, p.location, p.name)
+	if err != nil {
+		return nil
 	}
+
+	out := make(map[string][]string, len(pools))
+	for i := range pools {
+		out[pools[i].Name] = pools[i].Zones()
+	}
+
+	return out
+}
+
+// resyncPoolMIGs brings the cluster's MIGs in line with its pools after a change
+// that may have moved them: zones that left are deleted, current ones upserted.
+func (h *Handler) resyncPoolMIGs(ctx context.Context, p *gkePath, before map[string][]string) {
+	if h.migs == nil {
+		return
+	}
+
+	pools, err := h.gke.ListNodePools(ctx, p.location, p.name)
+	if err != nil {
+		return
+	}
+
+	for i := range pools {
+		now := map[string]bool{}
+		for _, z := range pools[i].Zones() {
+			now[z] = true
+		}
+
+		var gone []string
+
+		for _, z := range before[pools[i].Name] {
+			if !now[z] {
+				gone = append(gone, z)
+			}
+		}
+
+		h.removeNodePoolMIG(p.project, gone, pools[i].Location, pools[i].ClusterName, pools[i].Name)
+		h.syncNodePoolMIG(p.project, &pools[i])
+	}
+}
+
+// instanceGroupUrls returns the node pool's instanceGroupUrls, one per zone,
+// each pointing at the pool's backing zonal MIG. Terraform reads node_count off
+// the targetSize of the MIGs these URLs resolve to. Empty when no compute
+// registrar is wired (so no MIG exists to resolve). host is the request
+// scheme+host; the host prefix is irrelevant to the provider's regex match (it
+// keys on the projects/.../instanceGroupManagers/<name> substring), but a real
+// absolute URL is emitted for fidelity.
+func (h *Handler) instanceGroupUrls(host, project string, np *gke.NodePool) []string {
+	if h.migs == nil {
+		return nil
+	}
+
+	name := migName(np.Location, np.ClusterName, np.Name)
+	zones := np.Zones()
+	out := make([]string, 0, len(zones))
+
+	for _, zone := range zones {
+		out = append(out, host+"/compute/v1/projects/"+project+"/zones/"+zone+"/instanceGroupManagers/"+name)
+	}
+
+	return out
 }
 
 // igmURLsFunc returns a closure that builds a node pool's instanceGroupUrls,
@@ -127,7 +188,7 @@ func (h *Handler) instanceGroupUrls(host, project, location, cluster, pool strin
 // embedded node pool carries its backing MIG URL.
 func (h *Handler) igmURLsFunc(host, project string) func(np *gke.NodePool) []string {
 	return func(np *gke.NodePool) []string {
-		return h.instanceGroupUrls(host, project, np.Location, np.ClusterName, np.Name)
+		return h.instanceGroupUrls(host, project, np)
 	}
 }
 

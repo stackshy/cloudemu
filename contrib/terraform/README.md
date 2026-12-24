@@ -26,6 +26,13 @@ AWS service CloudEmu serves (the list is checked against `server/aws/aws.go` by
 `wrapper_test.go`), so no call goes to real AWS. Two CloudEmu services have no
 provider key and are not listed: Bedrock Agent Runtime and Savings Plans.
 
+Credentials: if `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` are set (with
+`AWS_SESSION_TOKEN` if needed), or `AWS_PROFILE` (with
+`AWS_SHARED_CREDENTIALS_FILE` / `AWS_CONFIG_FILE`), the wrapper uses them as-is,
+so it works against `cloudemu serve --enforce-auth`. No secret is written to the
+override file. With none of them set it uses `test` / `test`. The override file
+is created owner-only (0600) and is safe to delete.
+
 To write the provider block by hand, use:
 
 ```hcl

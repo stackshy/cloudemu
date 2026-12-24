@@ -204,6 +204,10 @@ type SubscribeToShardInput struct {
 	StartingPositionType   string
 	StartingSequenceNumber string
 	StartingTimestamp      time.Time
+	// Renewal marks a call that continues a live subscription the server is
+	// already holding open (the push loop re-reading the shard). Only a fresh
+	// subscription is subject to the 5-second same-consumer-and-shard rule.
+	Renewal bool
 }
 
 // SubscribeToShardResult carries one enhanced fan-out event's worth of records
@@ -295,7 +299,7 @@ type Kinesis interface {
 	ListShards(ctx context.Context, in ListShardsInput) (*ListShardsOutput, error)
 
 	// Enhanced fan-out consumers.
-	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string) (*Consumer, error)
+	RegisterStreamConsumer(ctx context.Context, streamARN, consumerName string, tags map[string]string) (*Consumer, error)
 	DeregisterStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) error
 	DescribeStreamConsumer(ctx context.Context, streamARN, consumerName, consumerARN string) (*Consumer, error)
 	ListStreamConsumers(ctx context.Context, streamARN, nextToken string, maxResults int32) ([]Consumer, string, error)

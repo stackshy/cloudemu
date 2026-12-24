@@ -16,3 +16,8 @@ services:
       - "4570:4570" # Kubernetes data-plane
       # - "4571:4571" # OCI — only served with: command: ["serve","--host","0.0.0.0","--providers","aws,azure,gcp,oci"]
     # command: ["serve", "--host", "0.0.0.0", "--admin=false"]  # disable the control plane
+    # Docker-backed engines (the :engines image with --db=mysql|both,
+    # --compute=docker or --containers=docker) need the host Docker socket;
+    # without it they fall back to in-memory:
+    # volumes:
+    #   - /var/run/docker.sock:/var/run/docker.sock

@@ -489,3 +489,60 @@ func TestFullyImplementedProvidersHaveServices(t *testing.T) {
 		}
 	}
 }
+
+func TestEMRCoverageMatchesAWSOperations(t *testing.T) {
+	if _, stale := nativeWireOperations["aws/emr"]; stale {
+		t.Errorf("nativeWireOperations still contains stale \"aws/emr\" entry")
+	}
+
+	services := loadAllServices(t)
+
+	svc, ok := services["emr"]
+	if !ok {
+		t.Fatal("service \"emr\" not found")
+	}
+
+	got := map[string]bool{}
+	for _, op := range svc.Operations {
+		got[op.Name] = true
+	}
+
+	want := []string{
+		"AddInstanceGroups",
+		"AddJobFlowSteps",
+		"AddTags",
+		"CancelSteps",
+		"CreateSecurityConfiguration",
+		"DeleteSecurityConfiguration",
+		"DescribeCluster",
+		"DescribeSecurityConfiguration",
+		"DescribeStep",
+		"GetAutoTerminationPolicy",
+		"ListBootstrapActions",
+		"ListClusters",
+		"ListInstanceGroups",
+		"ListInstances",
+		"ListSecurityConfigurations",
+		"ListSteps",
+		"ModifyInstanceGroups",
+		"PutAutoTerminationPolicy",
+		"RemoveAutoTerminationPolicy",
+		"RemoveTags",
+		"RunJobFlow",
+		"SetKeepJobFlowAliveWhenNoSteps",
+		"SetTerminationProtection",
+		"SetUnhealthyNodeReplacement",
+		"SetVisibleToAllUsers",
+		"TerminateJobFlows",
+	}
+
+	if len(got) != len(want) {
+		t.Errorf("emr operation count = %d, want %d; got=%v", len(got), len(want), svc.Operations)
+	}
+
+	for _, op := range want {
+		if !got[op] {
+			t.Errorf("emr coverage missing AWS operation %q", op)
+		}
+	}
+}

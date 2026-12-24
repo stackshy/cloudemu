@@ -150,15 +150,11 @@ func (m *Mock) ListResolversByFunction(_ context.Context, apiID, functionID stri
 	ad.mu.RLock()
 	defer ad.mu.RUnlock()
 
-	return pageResolvers(ad, page, func(r *driver.Resolver) bool {
-		for _, f := range r.PipelineFunctions {
-			if f == functionID {
-				return true
-			}
-		}
+	if _, ok := ad.functions[functionID]; !ok {
+		return nil, "", notFound("Function %s not found", functionID)
+	}
 
-		return false
-	})
+	return pageResolvers(ad, page, func(r *driver.Resolver) bool { return usesFunction(r, functionID) })
 }
 
 func pageResolvers(ad *apiData, page driver.Page, match func(*driver.Resolver) bool) ([]driver.Resolver, string, error) {
@@ -272,6 +268,12 @@ func checkResolverShape(ad *apiData, in *driver.ResolverInput) error {
 
 		if len(in.PipelineFunctions) == 0 {
 			return badRequest("a PIPELINE resolver must list at least one function in pipelineConfig")
+		}
+
+		for _, id := range in.PipelineFunctions {
+			if _, ok := ad.functions[id]; !ok {
+				return notFound("Function %s not found", id)
+			}
 		}
 
 		return nil
