@@ -177,7 +177,7 @@ func (h *Handler) modifyCacheCluster(w http.ResponseWriter, r *http.Request) {
 // ModifyCache it is not part of the portable Cache driver, so the handler
 // type-asserts for it.
 type cacheRebooter interface {
-	RebootCache(ctx context.Context, name string) (*cachedriver.CacheInfo, error)
+	RebootCache(ctx context.Context, name string, nodeIDs []string) (*cachedriver.CacheInfo, error)
 }
 
 func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +187,9 @@ func (h *Handler) rebootCacheCluster(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"))
+	nodeIDs := awsquery.ListStrings(r.Form, "CacheNodeIdsToReboot.CacheNodeId")
+
+	info, err := rebooter.RebootCache(r.Context(), r.Form.Get("CacheClusterId"), nodeIDs)
 	if err != nil {
 		writeErr(w, err)
 		return

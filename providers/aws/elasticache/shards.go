@@ -315,13 +315,7 @@ func (m *Mock) SetReplicaCount(
 		return nil, err
 	}
 
-	for _, r := range removed {
-		m.recordEvent(sourceCacheCluster, r.ClusterID, "Removed cache node "+r.NodeID+" in availability zone "+r.AvailabilityZone)
-	}
-
-	for _, a := range added {
-		m.recordEvent(sourceCacheCluster, a.ClusterID, "Added cache node "+a.NodeID+" in availability zone "+a.AvailabilityZone)
-	}
+	m.recordMemberChanges(added, removed)
 
 	out := m.commitGroupChange(&rg)
 	m.recordEvent(sourceReplicationGroup, id,
