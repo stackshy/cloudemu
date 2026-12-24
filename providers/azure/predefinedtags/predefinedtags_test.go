@@ -1,0 +1,97 @@
+package predefinedtags
+
+import (
+	"context"
+	"testing"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
+
+func TestCreateAndDeleteName(t *testing.T) {
+	m := New()
+
+	if _, created, err := m.CreateName("s", "env"); err != nil || !created {
+		t.Fatalf("CreateName = %v, %v, want created", created, err)
+	}
+
+	if n, created, err := m.CreateName("s", "ENV"); err != nil || created || n.Name != "env" {
+		t.Fatalf("second CreateName = %+v, %v, %v, want the existing name", n, created, err)
+	}
+
+	for _, bad := range []string{"", "microsoftThing", "Azure-x", "windowsy"} {
+		if _, _, err := m.CreateName("s", bad); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CreateName(%q) err = %v, want InvalidArgument", bad, err)
+		}
+	}
+
+	if _, err := m.DeleteName("s", "env", true); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("DeleteName in use err = %v, want FailedPrecondition", err)
+	}
+
+	if existed, err := m.DeleteName("s", "env", false); err != nil || !existed {
+		t.Fatalf("DeleteName = %v, %v", existed, err)
+	}
+
+	if existed, err := m.DeleteName("s", "env", false); err != nil || existed {
+		t.Fatalf("DeleteName of a missing name = %v, %v, want false nil", existed, err)
+	}
+}
+
+func TestValues(t *testing.T) {
+	m := New()
+
+	if n, created, err := m.CreateValue("s", "env", "prod"); err != nil || !created || len(n.Values) != 1 {
+		t.Fatalf("CreateValue = %+v, %v, %v", n, created, err)
+	}
+
+	if _, created, _ := m.CreateValue("s", "env", "prod"); created {
+		t.Fatal("a repeated value is not new")
+	}
+
+	if _, err := m.DeleteName("s", "env", false); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("DeleteName with values err = %v, want FailedPrecondition", err)
+	}
+
+	if _, err := m.DeleteValue("s", "env", "prod", true); !cerrors.IsFailedPrecondition(err) {
+		t.Fatalf("DeleteValue in use err = %v, want FailedPrecondition", err)
+	}
+
+	if existed, err := m.DeleteValue("s", "env", "prod", false); err != nil || !existed {
+		t.Fatalf("DeleteValue = %v, %v", existed, err)
+	}
+
+	if existed, _ := m.DeleteValue("s", "env", "prod", false); existed {
+		t.Fatal("deleting a missing value reports false")
+	}
+
+	long := make([]byte, maxValueLen+1)
+	if _, _, err := m.CreateValue("s", "env", string(long)); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("long value err = %v", err)
+	}
+}
+
+func TestSnapshotRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	m := New()
+	_, _, _ = m.CreateValue("s", "env", "prod")
+	_, _, _ = m.CreateName("other", "team")
+
+	data, err := m.Snapshot(ctx, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	r := New()
+	if err := r.Restore(ctx, data); err != nil {
+		t.Fatal(err)
+	}
+
+	got := r.List("s")
+	if len(got) != 1 || got[0].Name != "env" || len(got[0].Values) != 1 || got[0].Values[0] != "prod" {
+		t.Fatalf("restored = %+v", got)
+	}
+
+	if len(r.List("other")) != 1 {
+		t.Fatal("names are per subscription")
+	}
+}

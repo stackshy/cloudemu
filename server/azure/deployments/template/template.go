@@ -208,7 +208,7 @@ func (t *Template) NewSession(env *Env, provided map[string]any) (*Session, erro
 		return nil, err
 	}
 
-	names := make([]string, 0, len(t.varDefs)+len(t.varCopies))
+	names := make([]string, 0, len(t.varDefs))
 	for k := range t.varDefs {
 		names = append(names, k)
 	}

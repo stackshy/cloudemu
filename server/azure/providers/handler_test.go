@@ -122,7 +122,7 @@ func TestProviderRegisterUnregisterSDK(t *testing.T) {
 	unreg, err := client.Unregister(ctx, "Microsoft.KeyVault", nil)
 	require.NoError(t, err)
 	require.NotNil(t, unreg.RegistrationState)
-	assert.Equal(t, "NotRegistered", *unreg.RegistrationState)
+	assert.Equal(t, "Unregistered", *unreg.RegistrationState)
 }
 
 func TestProviderGetUnknownNamespace(t *testing.T) {
