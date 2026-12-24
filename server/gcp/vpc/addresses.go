@@ -289,7 +289,20 @@ func (h *Handler) listAddresses(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, rawListResponse{Kind: "compute#addressList", Items: page, NextPageToken: next})
+	scopePath := gcprest.ScopeGlobal
+	if rp.Scope == gcprest.ScopeRegions {
+		scopePath = gcprest.ScopeRegions + "/" + rp.ScopeName
+	}
+
+	id := "projects/" + rp.Project + "/" + scopePath + "/" + resourceAddresses
+
+	gcprest.WriteJSON(w, http.StatusOK, rawListResponse{
+		Kind:          "compute#addressList",
+		ID:            id,
+		Items:         page,
+		NextPageToken: next,
+		SelfLink:      hostOf(r) + gcprest.BasePrefix + id,
+	})
 }
 
 //nolint:gocritic // rp is a request-scoped value
