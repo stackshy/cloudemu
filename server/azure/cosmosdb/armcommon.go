@@ -173,12 +173,11 @@ func armListDatabases(h *Handler, w http.ResponseWriter, r *http.Request, rp *az
 
 // databasesInAccount returns the sorted database names owned by account.
 func databasesInAccount(h *Handler, account string) []string {
-	h.dbMu.RLock()
-	defer h.dbMu.RUnlock()
-
 	names := make([]string, 0)
 
-	for key := range h.databases {
+	// Only this account's namespace: the default account's keys ("{db}") must
+	// not leak into a named account and vice versa.
+	for _, key := range h.meta.DatabaseKeys() {
 		if id, ok := accountDBName(key, account); ok {
 			names = append(names, id)
 		}
@@ -199,7 +198,7 @@ func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *a
 		Properties: &armDatabaseGetProps{
 			Resource: &armDatabaseGetResource{
 				ID:    db,
-				RID:   "rid-" + dbNS(rp.ResourceName, db),
+				RID:   resourceRID(dbNS(rp.ResourceName, db)),
 				TS:    h.clock.Now().Unix(),
 				ETag:  azurearm.ETag(id),
 				Colls: spec.databaseColls,
@@ -212,17 +211,15 @@ func armRenderDatabase(h *Handler, rp *azurearm.ResourcePath, db string, spec *a
 // Child resource skeletons (shared) -------------------------------------------
 
 // singleChildOps supplies the API-specific behavior for a single child resource
-// (SQL container / Mongo collection): PUT create-or-update, GET render, and the
-// extra out-of-driver bookkeeping to drop on DELETE.
+// (SQL container / Mongo collection): PUT create-or-update and GET render.
 type singleChildOps struct {
-	put     func(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, child string)
-	render  func(ctx context.Context, rp *azurearm.ResourcePath, db, child string) (any, error)
-	cleanup func(table string)
+	put    func(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, child string)
+	render func(ctx context.Context, rp *azurearm.ResourcePath, db, child string) (any, error)
 }
 
 // armServeChild serves GET/PUT/DELETE on one child resource. DELETE is
 // idempotent (absence is a no-op that still answers 204 so BeginDelete
-// terminates) and drops the child's table, offer, and API-specific attrs.
+// terminates) and drops the child's table and everything recorded beside it.
 func armServeChild(
 	h *Handler, w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, child string, ops singleChildOps,
 ) {
@@ -240,8 +237,7 @@ func armServeChild(
 	case http.MethodDelete:
 		table := qualify(rp.ResourceName, db, child)
 		_ = h.db.DeleteTable(r.Context(), table)
-		h.deleteOffer(table)
-		ops.cleanup(table)
+		h.dropContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
