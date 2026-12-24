@@ -44,6 +44,7 @@ const (
 	defaultLoadDistribution = "Default" // loadBalancingRule loadDistribution
 	defaultProbeIntervalSec = 15        // probe intervalInSeconds
 	defaultProbeCount       = 2         // probe numberOfProbes
+	defaultProbeThreshold   = 1         // probe probeThreshold
 )
 
 // subResource is Azure's {"id": "..."} reference shape.
@@ -121,6 +122,7 @@ type probeProps struct {
 	RequestPath       string `json:"requestPath,omitempty"`
 	IntervalInSeconds int32  `json:"intervalInSeconds,omitempty"`
 	NumberOfProbes    int32  `json:"numberOfProbes,omitempty"`
+	ProbeThreshold    int32  `json:"probeThreshold,omitempty"`
 	ProvisioningState string `json:"provisioningState,omitempty"`
 }
 

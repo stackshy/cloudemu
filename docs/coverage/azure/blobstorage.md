@@ -169,6 +169,14 @@ AzureSoftDeleteBlob is an OPTIONAL Azure-specific capability, discovered by
 | `SoftDeleteEnabled` | SoftDeleteEnabled reports whether soft delete is currently in effect for |
 | `UndeleteBlob` | UndeleteBlob restores a soft-deleted blob to active (PUT ?comp=undelete). |
 
+### AzureStorageAccountMover
+
+AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `MoveStorageAccount` | MoveStorageAccount re-homes the named account into sub/rg. It returns a |
+
 ### AzureStorageAccounts
 
 AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type

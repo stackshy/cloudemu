@@ -13,24 +13,30 @@ import (
 // maxPolicyVersions caps the revisions kept for one policy.
 const maxPolicyVersions = 5
 
-// PolicySpec describes a statement policy to create.
+// PolicySpec describes a statement policy to create. VersionDate is the
+// YYYY-MM-DD date OCI evaluates the policy as of; empty means none, so the
+// policy follows current service behavior.
 type PolicySpec struct {
 	CompartmentID string
 	Name          string
 	Description   string
 	Statements    []string
+	VersionDate   string
 	FreeformTags  map[string]string
 }
 
 // PolicyUpdate carries the mutable fields of a statement policy. Nil Statements
-// leaves the stored statements alone.
+// leaves the stored statements alone. Nil VersionDate leaves the stored
+// version date alone and an empty one clears it.
 type PolicyUpdate struct {
 	Description  string
 	Statements   []string
+	VersionDate  *string
 	FreeformTags map[string]string
 }
 
-// StatementPolicyInfo describes a statement policy.
+// StatementPolicyInfo describes a statement policy. VersionDate is the
+// caller-set YYYY-MM-DD evaluation date, or empty when none was set.
 type StatementPolicyInfo struct {
 	ID             string
 	CompartmentID  string
@@ -104,6 +110,10 @@ func (m *Mock) createPolicy(spec *PolicySpec) (*StatementPolicyInfo, error) {
 		return nil, err
 	}
 
+	if err := validateVersionDate(spec.VersionDate); err != nil {
+		return nil, err
+	}
+
 	compartmentID := m.compartmentOr(spec.CompartmentID)
 	if _, found := m.policyNamed(compartmentID, spec.Name); found {
 		return nil, cerrors.Newf(cerrors.AlreadyExists,
@@ -117,7 +127,7 @@ func (m *Mock) createPolicy(spec *PolicySpec) (*StatementPolicyInfo, error) {
 		Description:  spec.Description,
 		Statements:   copyStrings(spec.Statements),
 		TimeCreated:  now,
-		VersionDate:  now,
+		VersionDate:  spec.VersionDate,
 		Scope:        scope.Scope{Compartment: compartmentID},
 		FreeformTags: copyTags(spec.FreeformTags),
 		parsed:       parsed,
@@ -177,6 +187,14 @@ func (m *Mock) UpdateStatementPolicy(
 		return nil, policyNotFound(id)
 	}
 
+	// Validate before touching anything so a bad date never leaves a
+	// half-applied update behind.
+	if upd.VersionDate != nil {
+		if err := validateVersionDate(*upd.VersionDate); err != nil {
+			return nil, err
+		}
+	}
+
 	if upd.Statements != nil {
 		parsed, err := parseStatements(upd.Statements)
 		if err != nil {
@@ -185,10 +203,13 @@ func (m *Mock) UpdateStatementPolicy(
 
 		now := m.now()
 		p.parsed = parsed
-		p.VersionDate = now
 		p.Statements = copyStrings(upd.Statements)
 
 		p.addRevision(upd.Statements, now, true)
+	}
+
+	if upd.VersionDate != nil {
+		p.VersionDate = *upd.VersionDate
 	}
 
 	if upd.Description != "" {

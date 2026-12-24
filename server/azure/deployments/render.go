@@ -277,8 +277,13 @@ func renderDependencies(deps []armdeployments.Dependency) []dependencyBody {
 
 // renderOperation builds one DeploymentOperation.
 func renderOperation(d *armdeployments.Deployment, op *armdeployments.Operation) operationBody {
+	provisioning := op.ProvisioningOperation
+	if provisioning == "" {
+		provisioning = provisioningCreate
+	}
+
 	props := operationPropsBody{
-		ProvisioningOperation: "Create",
+		ProvisioningOperation: provisioning,
 		ProvisioningState:     op.State,
 		Timestamp:             op.Timestamp.UTC().Format(timeLayout),
 		Duration:              duration(op.DurationMillis),

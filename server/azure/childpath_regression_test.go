@@ -151,8 +151,8 @@ func TestDeferredChildrenNeverReachTheParent(t *testing.T) {
 			{http.MethodGet, "/connectionPolicies/other", http.StatusNotFound, ""},
 		}},
 		{"W1-D8", pe, nil, []cpExpect{
-			{http.MethodGet, "/privateDnsZoneGroups", http.StatusOK, `"value":[]`},
-			{http.MethodPut, "/privateDnsZoneGroups/g1", http.StatusNotImplemented, ""},
+			{http.MethodGet, "/privateDnsZoneGroups", http.StatusNotFound, "ResourceNotFound"},
+			{http.MethodPut, "/privateDnsZoneGroups/g1", http.StatusNotFound, "ParentResourceNotFound"},
 		}},
 	}
 

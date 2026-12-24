@@ -52,6 +52,16 @@ type ContainerEncryptionScope struct {
 	DenyEncryptionScopeOverride bool
 }
 
+// AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
+// type assertion, backing the ARM moveResources action. Account names are
+// global, so a move only re-records the owning subscription and resource
+// group; the account's containers, blobs, keys and settings stay with it.
+type AzureStorageAccountMover interface {
+	// MoveStorageAccount re-homes the named account into sub/rg. It returns a
+	// NotFound error when the account does not exist.
+	MoveStorageAccount(ctx context.Context, name, sub, rg string) error
+}
+
 // AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 // assertion. It models storage accounts as a namespace of their own: an
 // account is not a container, and each account holds its own containers. The

@@ -2,6 +2,7 @@ package vnet
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 
@@ -31,7 +32,7 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if !cidrWithinAny(candidate, h.vnetAddressPrefixesByID(ctx, vpcID)) {
-		return azurearmSubnetError(netcfgSubnetRangeOutsideVnetCode,
+		return armCodeError(netcfgSubnetRangeOutsideVnetCode,
 			"Subnet '"+subnetName+"' is not valid because its IP address range is outside the IP address range of the virtual network.")
 	}
 
@@ -41,7 +42,7 @@ func (h *Handler) validateSubnetCIDR(ctx context.Context, vpcID, subnetName, cid
 	}
 
 	if overlapsSiblingSubnet(candidate, subs, vpcID, subnetName) {
-		return azurearmSubnetError(netcfgSubnetRangesOverlapCode,
+		return armCodeError(netcfgSubnetRangesOverlapCode,
 			"Subnet '"+subnetName+"' is not valid because its IP address range overlaps with that of an existing subnet in the virtual network.")
 	}
 
@@ -87,27 +88,32 @@ func overlapsSiblingSubnet(candidate *net.IPNet, subs []netdriver.SubnetInfo, vp
 	return false
 }
 
-// azurearmSubnetErr is a plain error carrying the ARM code and message of a
+// armCodeErr is a plain error carrying the ARM code and message of a
 // subnet CIDR violation; the server layer maps it to the wire response via
 // writeSubnetValidationError since cerrors has no ARM-code-carrying variant.
-type azurearmSubnetErr struct {
+type armCodeErr struct {
 	code string
 	msg  string
 }
 
-func (e *azurearmSubnetErr) Error() string { return e.msg }
+func (e *armCodeErr) Error() string { return e.msg }
 
-func azurearmSubnetError(code, msg string) error {
-	return &azurearmSubnetErr{code: code, msg: msg}
+func armCodeError(code, msg string) error {
+	return &armCodeErr{code: code, msg: msg}
 }
 
-// writeSubnetValidationError renders a subnet-CIDR validation failure as the
-// real ARM 400 with its specific code, falling back to the generic
-// canonical-error mapping for anything else (so callers can pass any error from
-// validateSubnetCIDR straight through).
-func writeSubnetValidationError(w http.ResponseWriter, err error) {
-	if se, ok := err.(*azurearmSubnetErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
+// writeARMCodeError renders an armCodeErr as the real ARM 400 with its
+// specific code, falling back to the generic canonical-error mapping for
+// anything else (so callers can pass any validation error straight through).
+func writeARMCodeError(w http.ResponseWriter, err error) {
+	if se, ok := err.(*armCodeErr); ok { //nolint:errorlint // sentinel-free local type, never wrapped
 		azurearm.WriteError(w, http.StatusBadRequest, se.code, se.msg)
+		return
+	}
+
+	var re *netdriver.AzureRuleError
+	if errors.As(err, &re) {
+		azurearm.WriteError(w, http.StatusBadRequest, re.Code, re.Message)
 		return
 	}
 
@@ -332,4 +338,73 @@ func addHostOffset(base net.IP, n int) net.IP {
 type ipAddressAvailabilityResult struct {
 	Available            bool     `json:"available"`
 	AvailableIPAddresses []string `json:"availableIPAddresses,omitempty"`
+}
+
+// namedPrefix is one subnet prefix with the subnet's name, for error messages.
+type namedPrefix struct{ name, cidr string }
+
+// subnetsToKeep lists the prefixes of the subnets a VNet PUT leaves in place:
+// the inline subnets, or the stored ones when the body has none.
+func (h *Handler) subnetsToKeep(ctx context.Context, rg, vnetName string, subs []subnetRequest) ([]namedPrefix, error) {
+	var keep []namedPrefix
+
+	if subs != nil {
+		for i := range subs {
+			for _, p := range subs[i].Properties.addressPrefixList() {
+				keep = append(keep, namedPrefix{subs[i].Name, p})
+			}
+		}
+
+		return keep, nil
+	}
+
+	existing, err := findVNetInGroup(ctx, h.net, rg, vnetName)
+	if err != nil {
+		return nil, nil //nolint:nilerr // a VNet that does not exist yet keeps no subnets
+	}
+
+	stored, err := h.net.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	for i := range stored {
+		if stored[i].VPCID == existing.ID {
+			keep = append(keep, namedPrefix{tagOr(stored[i].Tags, armSubnetTag, ""), stored[i].CIDRBlock})
+		}
+	}
+
+	return keep, nil
+}
+
+// validateSubnetsInSpace checks, before a VNet PUT changes anything, that every
+// subnet the VNet will keep fits the requested address space: the inline
+// subnets of the body, or, when the body leaves properties.subnets out, the
+// subnets already stored. ARM refuses the whole PUT with
+// NetcfgSubnetRangeOutsideVnet when one would fall outside.
+func (h *Handler) validateSubnetsInSpace(ctx context.Context, rg, vnetName string, prefixes []string,
+	subs []subnetRequest,
+) error {
+	if len(prefixes) == 0 {
+		return nil
+	}
+
+	keep, err := h.subnetsToKeep(ctx, rg, vnetName, subs)
+	if err != nil {
+		return err
+	}
+
+	for _, k := range keep {
+		_, candidate, err := net.ParseCIDR(k.cidr)
+		if err != nil {
+			continue
+		}
+
+		if !cidrWithinAny(candidate, prefixes) {
+			return armCodeError(netcfgSubnetRangeOutsideVnetCode, "Subnet '"+k.name+
+				"' is not valid because its IP address range is outside the IP address range of virtual network '"+vnetName+"'.")
+		}
+	}
+
+	return nil
 }

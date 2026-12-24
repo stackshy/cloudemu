@@ -1,11 +1,13 @@
 package virtualmachines
 
 import (
+	"errors"
 	"net/http"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Shared wire bits of the host group, capacity reservation and gallery
@@ -93,4 +95,21 @@ func childID(subscription, resourceGroup, parentType, parentName string, segs ..
 	}
 
 	return id
+}
+
+// writeVMPutErr answers a failed VM create or update. A network interface
+// already attached to another VM is ARM's 400 NicInUse; anything else maps by
+// its canonical code.
+func writeVMPutErr(w http.ResponseWriter, subscription string, err error) {
+	var inUse *netdriver.AzureNICInUseError
+	if errors.As(err, &inUse) {
+		nicID := azurearm.BuildResourceID(subscription, inUse.ResourceGroup, "Microsoft.Network", "networkInterfaces", inUse.Name)
+		azurearm.WriteError(w, http.StatusBadRequest, "NicInUse", "Network Interface "+nicID+
+			" is used by existing resource "+inUse.VMID+". In order to delete the network interface, it must be"+
+			" dissociated from the resource. To learn more, see aka.ms/deletenic.")
+
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
 }
