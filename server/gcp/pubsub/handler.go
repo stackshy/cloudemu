@@ -527,9 +527,10 @@ func maskFromRequest(r *http.Request, bodyMask, resource string, isField func(na
 		mask = r.URL.Query().Get("updateMask")
 	}
 
-	var out []string
+	parts := strings.Split(mask, ",")
+	out := make([]string, 0, len(parts))
 
-	for _, raw := range strings.Split(mask, ",") {
+	for _, raw := range parts {
 		raw = strings.TrimSpace(raw)
 		if raw == "" {
 			continue
