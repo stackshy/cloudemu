@@ -134,8 +134,13 @@ func (m *Mock) emitClusterMetrics(clusterName string) {
 // write lock.
 func (m *Mock) recordClusterEvent(clusterName, message string) {
 	m.events = append(m.events, mdbdriver.Event{
-		SourceName: clusterName, SourceType: "cluster", Message: message, Date: m.opts.Clock.Now().UTC(),
+		SourceName: clusterName, SourceType: mdbdriver.SourceTypeCluster, Message: message, Date: m.opts.Clock.Now().UTC(),
 	})
+}
+
+// inUse is the error for deleting a resource that others still use.
+func inUse(fault, format string, args ...any) error {
+	return &mdbdriver.APIError{Fault: fault, Err: cerrors.Newf(cerrors.FailedPrecondition, format, args...)}
 }
 
 // describeByName returns all values (when names is empty) or the named ones,
@@ -295,12 +300,4 @@ func (*Mock) DescribeEngineVersions(_ context.Context, engine, version string) (
 	}
 
 	return out, nil
-}
-
-// DescribeEvents returns the lifecycle event log.
-func (m *Mock) DescribeEvents(_ context.Context) ([]mdbdriver.Event, error) {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-
-	return append([]mdbdriver.Event(nil), m.events...), nil
 }

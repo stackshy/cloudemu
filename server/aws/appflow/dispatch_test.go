@@ -28,6 +28,16 @@ func TestMatches(t *testing.T) {
 		{http.MethodPost, "/create-connector-profile", true},
 		{http.MethodPost, "/describe-connector-profiles", true},
 		{http.MethodPost, "/delete-connector-profile", true},
+		{http.MethodPost, "/cancel-flow-executions", true},
+		{http.MethodPost, "/register-connector", true},
+		{http.MethodPost, "/unregister-connector", true},
+		{http.MethodPost, "/update-connector-registration", true},
+		{http.MethodPost, "/list-connectors", true},
+		{http.MethodPost, "/describe-connectors", true},
+		{http.MethodPost, "/describe-connector", true},
+		{http.MethodPost, "/list-connector-entities", true},
+		{http.MethodPost, "/describe-connector-entity", true},
+		{http.MethodGet, "/list-connectors", false},                                    // GET on bucket "list-connectors"
 		{http.MethodGet, "/tags/arn:aws:appflow:us-east-1:1:flow%2Fmy-flow", true},     // ListTagsForResource
 		{http.MethodPost, "/tags/arn:aws:appflow:us-east-1:1:flow%2Fmy-flow", true},    // TagResource
 		{http.MethodGet, "/tags/arn:aws:vpc-lattice:us-east-1:1:service%2Fsvc", false}, // other-service ARN

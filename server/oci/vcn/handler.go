@@ -432,19 +432,27 @@ func parsePath(urlPath string) (route, bool) {
 }
 
 // paginate applies OCI's limit and opaque page cursor, stamping the cursor for
-// the next page. The cursor is the offset the next page starts at.
-func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) []T {
+// the next page. The cursor is the offset the next page starts at. A cursor
+// this handler never issued is a 400, not a silent restart from page one, so
+// a client holding a corrupted cursor cannot loop forever.
+func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) ([]T, bool) {
 	start := 0
 
 	if token := ocirest.Page(r); token != "" {
-		if n, err := strconv.Atoi(token); err == nil && n > 0 {
-			start = n
+		n, err := strconv.Atoi(token)
+		if err != nil || n < 0 {
+			ocirest.WriteError(w, r, http.StatusBadRequest, codeInvalidParameter,
+				"page "+strconv.Quote(token)+" is not a page token this listing issued")
+
+			return nil, false
 		}
+
+		start = n
 	}
 
 	// items[:0] rather than nil: an empty page is [] on the wire, not null.
 	if start >= len(items) {
-		return items[:0]
+		return items[:0], true
 	}
 
 	end := min(start+ocirest.Limit(r), len(items))
@@ -452,7 +460,7 @@ func paginate[T any](w http.ResponseWriter, r *http.Request, items []T) []T {
 		ocirest.SetNextPage(w, strconv.Itoa(end))
 	}
 
-	return items[start:end]
+	return items[start:end], true
 }
 
 // methodNotAllowed is the response for a verb a collection does not serve.
@@ -484,5 +492,10 @@ func scopedList[T, R any](
 		out = append(out, render(&items[i]))
 	}
 
-	ocirest.WriteJSON(w, r, http.StatusOK, paginate(w, r, out))
+	page, ok := paginate(w, r, out)
+	if !ok {
+		return
+	}
+
+	ocirest.WriteJSON(w, r, http.StatusOK, page)
 }

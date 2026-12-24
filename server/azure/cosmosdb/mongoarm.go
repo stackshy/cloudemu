@@ -177,6 +177,13 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 		return
 	}
 
+	// The stored name is the one in the URL path, so check it as well as the
+	// body id: a client can send a valid body id with an invalid path name.
+	if !validResourceID(res.ID) || !validResourceID(coll) {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", invalidResourceIDMessage)
+		return
+	}
+
 	table := qualify(rp.ResourceName, db, coll)
 	pkAttr := shardKeyAttribute(res.ShardKey)
 

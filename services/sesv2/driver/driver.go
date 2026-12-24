@@ -135,7 +135,59 @@ type Account struct {
 	SentLast24Hours         float64
 	SuppressedReasons       []string
 	EnforcementStatus       string
+
+	// Details is nil until PutAccountDetails is called.
+	Details *AccountDetails
+	// Saved files keep these two apart from the account.
+	Vdm                   VdmAttributes `json:"-"`
+	DedicatedIPAutoWarmup bool          `json:"-"`
 }
+
+// Mail types and contact languages of the account details.
+const (
+	MailTypeMarketing     = "MARKETING"
+	MailTypeTransactional = "TRANSACTIONAL"
+
+	ContactLanguageEnglish  = "EN"
+	ContactLanguageJapanese = "JA"
+)
+
+// AccountDetails is what an account submits to request production access.
+type AccountDetails struct {
+	MailType                        string
+	WebsiteURL                      string
+	ContactLanguage                 string
+	UseCaseDescription              string
+	AdditionalContactEmailAddresses []string
+}
+
+// PutAccountDetailsInput updates the account details. Omitted optional fields
+// keep their stored value.
+type PutAccountDetailsInput struct {
+	AccountDetails
+	ProductionAccessEnabled *bool
+}
+
+// Feature statuses.
+const (
+	FeatureEnabled  = "ENABLED"
+	FeatureDisabled = "DISABLED"
+)
+
+// VdmAttributes is the account-wide Virtual Deliverability Manager
+// configuration. All but Status are empty when not set.
+type VdmAttributes struct {
+	Status                  string
+	EngagementMetrics       string
+	OptimizedSharedDelivery string
+	GuardianActionMode      string
+}
+
+// Guardian action modes.
+const (
+	ActionModeManual = "MANUAL"
+	ActionModeAuto   = "AUTO"
+)
 
 // CreateIdentityInput describes an identity to create.
 type CreateIdentityInput struct {
@@ -316,8 +368,8 @@ type SESV2 interface {
 	ListRecommendations(ctx context.Context) ([]string, error)
 
 	// Account extras.
-	PutAccountDetails(ctx context.Context, mailType, website string, productionAccess bool) error
-	PutAccountVdmAttributes(ctx context.Context, enabled bool) error
+	PutAccountDetails(ctx context.Context, in PutAccountDetailsInput) error
+	PutAccountVdmAttributes(ctx context.Context, attrs VdmAttributes) error
 	PutAccountPricingAttributes(ctx context.Context) error
 
 	// Tenants.

@@ -95,8 +95,9 @@ func messageRejected(format string, args ...any) error {
 }
 
 // SendBulkEmail sends one templated message per entry, validating the shared
-// from-identity, template, and configuration set once, then recording an
-// accepted message per entry and returning the per-entry result.
+// from-identity, template, and configuration set once, then recording a message
+// per entry and returning the per-entry result. An entry without a recipient is
+// rejected on its own.
 //
 //nolint:gocritic // in is a large value struct; kept by value to match the driver interface.
 func (m *Mock) SendBulkEmail(_ context.Context, in driver.SendBulkEmailInput) ([]driver.BulkEmailResult, error) {
@@ -128,6 +129,10 @@ func (m *Mock) SendBulkEmail(_ context.Context, in driver.SendBulkEmailInput) ([
 }
 
 func (m *Mock) recordBulkEntry(in *driver.SendBulkEmailInput, e *driver.BulkEmailEntry) driver.BulkEmailResult {
+	if len(e.ToAddresses)+len(e.CcAddresses)+len(e.BccAddresses) == 0 {
+		return driver.BulkEmailResult{Status: driver.BulkStatusInvalidParameter, Error: "There are no recipients specified"}
+	}
+
 	msgID := idgen.GenerateID("")
 
 	m.sentMu.Lock()
@@ -143,7 +148,7 @@ func (m *Mock) recordBulkEntry(in *driver.SendBulkEmailInput, e *driver.BulkEmai
 	})
 	m.sentMu.Unlock()
 
-	return driver.BulkEmailResult{Status: "SUCCESS", MessageID: msgID}
+	return driver.BulkEmailResult{Status: driver.BulkStatusSuccess, MessageID: msgID}
 }
 
 // ListSentMessages returns a copy of all recorded sent messages.

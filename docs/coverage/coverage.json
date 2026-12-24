@@ -1221,6 +1221,10 @@
     "interface": "AppFlow",
     "operations": [
       {
+        "name": "CancelFlowExecutions",
+        "doc": "CancelFlowExecutions cancels a flow's in-progress runs, or only the given"
+      },
+      {
         "name": "CreateConnectorProfile"
       },
       {
@@ -1233,7 +1237,17 @@
         "name": "DeleteFlow"
       },
       {
+        "name": "DescribeConnector"
+      },
+      {
+        "name": "DescribeConnectorEntity"
+      },
+      {
         "name": "DescribeConnectorProfiles"
+      },
+      {
+        "name": "DescribeConnectors",
+        "doc": "DescribeConnectors describes the connectors AppFlow itself provides."
       },
       {
         "name": "DescribeFlow"
@@ -1242,10 +1256,20 @@
         "name": "DescribeFlowExecutionRecords"
       },
       {
+        "name": "ListConnectorEntities"
+      },
+      {
+        "name": "ListConnectors",
+        "doc": "ListConnectors lists the custom connectors registered in the account."
+      },
+      {
         "name": "ListFlows"
       },
       {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "RegisterConnector"
       },
       {
         "name": "StartFlow"
@@ -1257,10 +1281,16 @@
         "name": "TagResource"
       },
       {
+        "name": "UnregisterConnector"
+      },
+      {
         "name": "UntagResource"
       },
       {
         "name": "UpdateConnectorProfile"
+      },
+      {
+        "name": "UpdateConnectorRegistration"
       },
       {
         "name": "UpdateFlow"
@@ -10787,10 +10817,33 @@
     "interface": "Grafana",
     "operations": [
       {
+        "name": "AssociateLicense"
+      },
+      {
         "name": "CreateWorkspace"
       },
       {
+        "name": "CreateWorkspaceAPIKey",
+        "doc": "CreateWorkspaceAPIKey returns the secret key, which cannot be read back."
+      },
+      {
+        "name": "CreateWorkspaceServiceAccount"
+      },
+      {
+        "name": "CreateWorkspaceServiceAccountToken",
+        "doc": "CreateWorkspaceServiceAccountToken returns the secret key, which cannot be read back."
+      },
+      {
         "name": "DeleteWorkspace"
+      },
+      {
+        "name": "DeleteWorkspaceAPIKey"
+      },
+      {
+        "name": "DeleteWorkspaceServiceAccount"
+      },
+      {
+        "name": "DeleteWorkspaceServiceAccountToken"
       },
       {
         "name": "DescribeWorkspace"
@@ -10802,7 +10855,23 @@
         "name": "DescribeWorkspaceConfiguration"
       },
       {
+        "name": "DisassociateLicense"
+      },
+      {
+        "name": "ListPermissions"
+      },
+      {
         "name": "ListTagsForResource"
+      },
+      {
+        "name": "ListVersions",
+        "doc": "ListVersions lists the versions to create, or to upgrade a given workspace to."
+      },
+      {
+        "name": "ListWorkspaceServiceAccountTokens"
+      },
+      {
+        "name": "ListWorkspaceServiceAccounts"
       },
       {
         "name": "ListWorkspaces"
@@ -10812,6 +10881,9 @@
       },
       {
         "name": "UntagResource"
+      },
+      {
+        "name": "UpdatePermissions"
       },
       {
         "name": "UpdateWorkspace"
