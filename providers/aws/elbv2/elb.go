@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/internal/objstore"
 	"github.com/stackshy/cloudemu/v2/internal/settle"
 	"github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 )
@@ -131,6 +132,16 @@ type Mock struct {
 	functionResolver FunctionResolver
 
 	sslPolicies []driver.SSLPolicy
+
+	// tsMu guards trust stores and capacity reservations, and is held across a
+	// listener's mutual-authentication check and store so a trust store cannot be
+	// deleted in between. Lock order: tsMu, then the memstore locks.
+	tsMu        sync.Mutex
+	trustStores map[string]*trustStoreRec // trust store ARN -> record
+	capacity    map[string]*capacityRec   // load balancer ARN -> reservation
+	trustSettle *settle.Set               // trust store CREATING->ACTIVE windows
+	capSettle   *settle.Set               // capacity reservation pending->provisioned windows
+	objects     objstore.Reader           // S3 reader for CA bundles and CRLs; nil until SetObjectStore
 }
 
 // New creates a new ELB mock with the given configuration options.
@@ -152,6 +163,10 @@ func New(opts *config.Options) *Mock {
 		listenerCerts: make(map[string][]string),
 		sampler:       metricsSampler{lastSample: make(map[string]time.Time)},
 		sslPolicies:   loadSSLPolicies(),
+		trustStores:   make(map[string]*trustStoreRec),
+		capacity:      make(map[string]*capacityRec),
+		trustSettle:   settle.NewSet(),
+		capSettle:     settle.NewSet(),
 	}
 }
 
@@ -301,6 +316,7 @@ func (m *Mock) DeleteLoadBalancer(ctx context.Context, arn string) error {
 
 	m.lbs.Delete(arn)
 	m.lbSettle.Delete(arn)
+	m.deleteCapacity(arn)
 
 	if existed {
 		defer m.emitLBDeleted(ctx, &deleted, deletedTGs, m.opts.Clock.Now())
@@ -786,6 +802,17 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 		return nil, err
 	}
 
+	unlock := m.lockForMutualAuth(cfg.MutualAuth)
+	defer unlock()
+
+	var mutualAuth *driver.MutualAuth
+
+	if cfg.MutualAuth != nil {
+		if mutualAuth, err = m.resolveMutualAuth(&lb, cfg.Protocol, arn, cfg.MutualAuth); err != nil {
+			return nil, err
+		}
+	}
+
 	li := driver.ListenerInfo{
 		ARN:            arn,
 		LBARN:          cfg.LBARN,
@@ -795,6 +822,7 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 		SslPolicy:      sslPolicy,
 		Certificates:   cloneCertificates(cfg.Certificates),
 		Tags:           copyStringMap(cfg.Tags),
+		MutualAuth:     mutualAuth,
 	}
 
 	m.listeners.Set(arn, li)
@@ -804,6 +832,7 @@ func (m *Mock) CreateListener(ctx context.Context, cfg driver.ListenerConfig) (*
 	m.emitLB(ctx, cfg.LBARN)
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
 }
@@ -911,6 +940,7 @@ func (m *Mock) GetListener(_ context.Context, listenerARN string) (*driver.Liste
 	}
 
 	result := li
+	result.MutualAuth = cloneMutualAuth(li.MutualAuth)
 
 	return &result, nil
 }
@@ -921,9 +951,15 @@ func (m *Mock) DescribeListeners(_ context.Context, lbARN string) ([]driver.List
 		return nil, errors.Newf(errors.NotFound, "load balancer %q not found", lbARN)
 	}
 
-	return filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
+	out := filterToSlice(m.listeners, func(_ string, li driver.ListenerInfo) bool {
 		return li.LBARN == lbARN
-	}), nil
+	})
+
+	for i := range out {
+		out[i].MutualAuth = cloneMutualAuth(out[i].MutualAuth)
+	}
+
+	return out, nil
 }
 
 // CreateRule creates a new listener rule.
@@ -1029,6 +1065,11 @@ func (m *Mock) DescribeRules(_ context.Context, listenerARN string) ([]driver.Ru
 //
 //nolint:gocritic // hugeParam: interface method signature is fixed.
 func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInput) error {
+	// Always take tsMu: the listener is read and written back whole, so even a
+	// port-only change must not interleave with DeleteTrustStore's in-use scan.
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
 	li, ok := m.listeners.Get(input.ListenerARN)
 	if !ok {
 		return errors.Newf(errors.NotFound, "listener %q not found", input.ListenerARN)
@@ -1065,6 +1106,10 @@ func (m *Mock) ModifyListener(_ context.Context, input driver.ModifyListenerInpu
 
 	// Check the merged listener, so a switch to HTTPS without a certificate fails.
 	if err := validateModifiedListener(m.lbType(li.LBARN), &li, len(input.Certificates)); err != nil {
+		return err
+	}
+
+	if err := m.applyModifiedMutualAuth(&li, input.MutualAuth); err != nil {
 		return err
 	}
 

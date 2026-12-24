@@ -142,7 +142,7 @@ func (h *Handler) matchesItem(r *http.Request, parts []string) bool {
 	const idxInstanceID = 2
 
 	instanceID, _, _ := strings.Cut(parts[idxInstanceID], ":")
-	if instanceID == "" {
+	if instanceID == "" || (h.shared && !spannerShape(parts)) {
 		return false
 	}
 

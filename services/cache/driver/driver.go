@@ -63,6 +63,11 @@ type CacheInfo struct {
 	NumCacheNodes   int
 	SubnetGroupName string
 
+	// CacheNodeIDs are a Memcached cluster's node ids once a resize has made
+	// them other than "0001".."NNNN"; nil means that default numbering.
+	// AWS-only.
+	CacheNodeIDs []string
+
 	// ReplicationGroupID is set on a cache cluster that is a member node of an
 	// AWS ElastiCache replication group ("<groupId>-001", "<groupId>-002", …);
 	// empty for a standalone cluster. Real ElastiCache exposes each member as a
@@ -247,6 +252,10 @@ type ModifyCacheConfig struct {
 	// NumCacheNodes rescales a Memcached cluster; zero leaves the node count
 	// unchanged. The backend re-validates it against the cluster's engine.
 	NumCacheNodes int
+
+	// CacheNodeIDsToRemove names the nodes a Memcached scale-down removes
+	// (CacheNodeIdsToRemove); empty removes the highest-numbered ones.
+	CacheNodeIDsToRemove []string
 
 	// AutoMinorVersionUpgrade updates the automatic-minor-upgrade flag; nil
 	// leaves the stored value unchanged.

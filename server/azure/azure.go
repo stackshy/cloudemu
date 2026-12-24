@@ -141,6 +141,7 @@ import (
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -1377,11 +1378,32 @@ func New(d Drivers) http.Handler {
 
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
+	// The same handler list backs moveResources: every handler that implements
+	// ResourceMover can re-scope its resources into another group.
+	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
+	rgHandler.SetLockChecker(locksHandler)
 
 	ops := newAsyncOps(srv, config.RealClock{})
 	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
-	router := echoUnmodeledProperties(ops, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	overlay := newPropertyOverlay(d.PropertyOverlay)
+
+	// A moved resource takes what the server keeps by its id along: its
+	// unmodeled properties, its management locks and its scope tags.
+	// Every handler that implements IDRekeyer (locks, diagnostic settings)
+	// joins automatically.
+	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
+
+	rgHandler.SetMoveObserver(func(mv scope.Move) {
+		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
+
+		for _, k := range rekeyers {
+			k.MoveTree(mv)
+		}
+	})
+
+	router := echoUnmodeledProperties(ops, overlay, scopeTags)
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.

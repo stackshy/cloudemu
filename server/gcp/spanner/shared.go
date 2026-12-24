@@ -13,6 +13,7 @@ import (
 // paths. When both are mounted, Spanner claims a list only when it is hinted,
 // paged the Spanner way, or Spanner owns an instance in the project, and an item
 // only when it owns the instance or the path shape exists only on Spanner.
+// Paths below an instance that only Cloud SQL has are never Spanner's.
 
 const (
 	pageSizeParam   = "pageSize"   // Spanner's page size
@@ -52,12 +53,10 @@ func spannerOnlySub(r *http.Request, parts []string) bool {
 		return false
 	}
 
-	switch parts[idxSub] {
-	case segOperations, segBackups, "backups:copy", "backupOperations", "databaseOperations",
-		"instancePartitions", "instancePartitionOperations", "databases:restore":
+	switch {
+	case spannerOnlySegment(parts[idxSub]):
 		return true
-	case segDatabases:
-	default:
+	case parts[idxSub] != segDatabases:
 		return false
 	}
 
@@ -69,6 +68,32 @@ func spannerOnlySub(r *http.Request, parts []string) bool {
 	}
 
 	return len(parts) == idxSub+1 && r.Method == http.MethodPost && bodyHasCreateStatement(r)
+}
+
+// spannerOnlySegment reports whether seg, the collection right below
+// instances/{i}, exists on Spanner but not on Cloud SQL.
+func spannerOnlySegment(seg string) bool {
+	switch seg {
+	case segOperations, segBackups, segBackupsCopy, segBackupOps, segDatabaseOps,
+		"instancePartitions", segPartitionOps, segDatabasesRestore:
+		return true
+	}
+
+	return false
+}
+
+// spannerShape reports whether the path below /v1/projects/ has a shape Spanner
+// serves under instances/{i}. Cloud SQL's own sub-resources (users, sslCerts,
+// connectSettings, restart, ...) do not, so they reach Cloud SQL even when a
+// Spanner instance has the same ID.
+func spannerShape(parts []string) bool {
+	const idxInstance, idxSub = 2, 3
+
+	if len(parts) <= idxSub || strings.Contains(parts[idxInstance], ":") {
+		return true
+	}
+
+	return parts[idxSub] == segDatabases || spannerOnlySegment(parts[idxSub])
 }
 
 // bodyHasCreateStatement reports whether a databases POST body is a Spanner

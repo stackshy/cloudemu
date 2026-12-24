@@ -37,6 +37,7 @@ import (
 
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 const (
@@ -329,4 +330,10 @@ func normalizeScope(raw string) string {
 // defines.
 func isAtScopeFilter(filter string) bool {
 	return strings.EqualFold(strings.ReplaceAll(filter, " ", ""), "atScope()")
+}
+
+// MoveTree moves the locks on a resource that moved to another resource group,
+// and on anything nested under it, along with it (resourcegroups.IDRekeyer).
+func (h *Handler) MoveTree(mv scope.Move) {
+	h.store.MoveTree(mv)
 }

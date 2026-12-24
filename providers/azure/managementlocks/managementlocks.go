@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Lock is one management lock. Scope and Name preserve their original casing so
@@ -59,7 +60,7 @@ func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
 // PutChecked is Put with Azure's validation: the level must be CanNotDelete or
 // ReadOnly in any case and is stored in the enum's casing, and the name and
 // notes must be valid. An invalid lock is InvalidArgument and stores nothing.
-func (m *Mock) PutChecked(scope, name, level, notes string) (Lock, bool, error) {
+func (m *Mock) PutChecked(lockScope, name, level, notes string) (Lock, bool, error) {
 	canonical, err := CanonicalLevel(level)
 	if err != nil {
 		return Lock{}, false, err
@@ -69,7 +70,7 @@ func (m *Mock) PutChecked(scope, name, level, notes string) (Lock, bool, error) 
 		return Lock{}, false, err
 	}
 
-	l, created := m.Put(scope, name, canonical, notes)
+	l, created := m.Put(lockScope, name, canonical, notes)
 
 	return l, created, nil
 }
@@ -128,4 +129,25 @@ func (m *Mock) List(scope string) []Lock {
 	})
 
 	return out
+}
+
+// MoveTree moves every lock on a resource that moved to another resource
+// group, or on a scope nested under it, into the new group: a lock on a
+// resource is an extension of it and moves with it. Only the group root of
+// each scope changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for k, l := range m.store.All() {
+		moved, ok := mv.Apply(l.Scope)
+		if !ok || moved == l.Scope {
+			continue
+		}
+
+		m.store.Delete(k)
+
+		l.Scope = moved
+		m.store.Set(key(l.Scope, l.Name), l)
+	}
 }

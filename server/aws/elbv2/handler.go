@@ -71,6 +71,21 @@ var elbActions = map[string]struct{}{ //nolint:gochecknoglobals // static lookup
 	"RegisterTargets":                {},
 	"DeregisterTargets":              {},
 	"DescribeTargetHealth":           {},
+
+	opDescribeCapacityReservation:  {},
+	opModifyCapacityReservation:    {},
+	opCreateTrustStore:             {},
+	opDescribeTrustStores:          {},
+	opModifyTrustStore:             {},
+	opDeleteTrustStore:             {},
+	opGetTrustStoreBundle:          {},
+	opAddTrustStoreRevocations:     {},
+	opRemoveTrustStoreRevocations:  {},
+	opDescribeTrustStoreRevocation: {},
+	opGetTrustStoreRevocation:      {},
+	opDescribeTrustStoreAssoc:      {},
+	opDeleteSharedTrustStoreAssoc:  {},
+	opGetResourcePolicy:            {},
 }
 
 // Handler serves ELBv2 query-protocol requests.
@@ -88,8 +103,11 @@ func New(lb lbdriver.LoadBalancer) *Handler {
 //
 //nolint:gochecknoglobals // read-only lookup table
 var sharedQueryActions = map[string]struct{}{
-	"DescribeTags":          {},
-	opDescribeAccountLimits: {},
+	"DescribeTags":                {},
+	opDescribeAccountLimits:       {},
+	opModifyCapacityReservation:   {},
+	opDescribeCapacityReservation: {},
+	opGetResourcePolicy:           {},
 }
 
 // Matches returns true if the request looks like an AWS ELBv2 query-protocol
@@ -121,10 +139,13 @@ func (*Handler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	// DescribeTags (shared with EC2) and DescribeAccountLimits (shared with
-	// CloudFormation) are query verbs other services use too. Claim them only when
-	// the SigV4 credential scope names elbv2, so the other service's handler gets
-	// its own calls.
+	// DescribeTags and the capacity reservation verbs (shared with EC2),
+	// DescribeAccountLimits (CloudFormation) and GetResourcePolicy (Redshift) are
+	// query verbs other services use too. Claim them only when the SigV4 credential
+	// scope names elbv2, so the other service's handler gets its own calls. An
+	// unsigned call has no scope and falls through to the other service: real AWS
+	// tells the services apart by endpoint host and rejects unsigned ELBv2 calls
+	// anyway, so on the shared port only the scope can decide.
 	if _, shared := sharedQueryActions[action]; shared {
 		return awsquery.CredentialScopeService(r.Header.Get("Authorization")) == "elasticloadbalancing"
 	}
@@ -205,6 +226,34 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.describeSSLPolicies(w, r)
 	case opDescribeAccountLimits:
 		h.describeAccountLimits(w, r)
+	case opCreateTrustStore:
+		h.createTrustStore(w, r)
+	case opDescribeTrustStores:
+		h.describeTrustStores(w, r)
+	case opModifyTrustStore:
+		h.modifyTrustStore(w, r)
+	case opDeleteTrustStore:
+		h.deleteTrustStore(w, r)
+	case opGetTrustStoreBundle:
+		h.getTrustStoreBundle(w, r)
+	case opAddTrustStoreRevocations:
+		h.addTrustStoreRevocations(w, r)
+	case opRemoveTrustStoreRevocations:
+		h.removeTrustStoreRevocations(w, r)
+	case opDescribeTrustStoreRevocation:
+		h.describeTrustStoreRevocations(w, r)
+	case opGetTrustStoreRevocation:
+		h.getTrustStoreRevocationContent(w, r)
+	case opDescribeTrustStoreAssoc:
+		h.describeTrustStoreAssociations(w, r)
+	case opDeleteSharedTrustStoreAssoc:
+		h.deleteSharedTrustStoreAssociation(w, r)
+	case opGetResourcePolicy:
+		h.getResourcePolicy(w, r)
+	case opDescribeCapacityReservation:
+		h.describeCapacityReservation(w, r)
+	case opModifyCapacityReservation:
+		h.modifyCapacityReservation(w, r)
 	case "RegisterTargets":
 		h.registerTargets(w, r)
 	case "DeregisterTargets":
