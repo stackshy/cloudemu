@@ -67,6 +67,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/aws/opensearch"
 	"github.com/stackshy/cloudemu/v2/providers/aws/rds"
 	"github.com/stackshy/cloudemu/v2/providers/aws/redshift"
+	"github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53"
 	"github.com/stackshy/cloudemu/v2/providers/aws/route53resolver"
 	"github.com/stackshy/cloudemu/v2/providers/aws/s3"
@@ -233,6 +234,7 @@ type Provider struct {
 	APIGatewayV2        *apigatewayv2.Mock
 	CloudFormation      *cloudformation.Mock
 	CloudFront          *cloudfront.Mock
+	ResourceExplorer2   *resourceexplorer2.Mock
 	ResourceDiscovery   *resourcediscovery.Engine
 	AccountID           string
 	Region              string
@@ -270,6 +272,8 @@ type GlobalServices struct {
 	CloudFront        *cloudfront.Mock
 	GlobalAccelerator *globalaccelerator.Mock
 	S3Names           *s3.NameReservation
+	// ResourceExplorer holds every region's Resource Explorer indexes and views.
+	ResourceExplorer *resourceexplorer2.Registry
 }
 
 // newGlobalServices constructs a fresh set of shared global services. Called
@@ -282,6 +286,7 @@ func newGlobalServices(o *config.Options) *GlobalServices {
 		CloudFront:        cloudfront.New(o),
 		GlobalAccelerator: globalaccelerator.New(o),
 		S3Names:           s3.NewNameReservation(),
+		ResourceExplorer:  resourceexplorer2.NewRegistry(),
 	}
 }
 
@@ -294,6 +299,7 @@ func (p *Provider) Globals() *GlobalServices {
 		CloudFront:        p.CloudFront,
 		GlobalAccelerator: p.GlobalAccelerator,
 		S3Names:           p.S3.NameReservation(),
+		ResourceExplorer:  p.ResourceExplorer2.Registry(),
 	}
 }
 
@@ -388,6 +394,7 @@ func newProviderMocks(o *config.Options, g *GlobalServices) *Provider {
 		APIGateway:          apigateway.New(o),
 		APIGatewayV2:        apigatewayv2.New(o),
 		CloudFront:          g.CloudFront,
+		ResourceExplorer2:   resourceexplorer2.New(o, g.ResourceExplorer),
 		AccountID:           o.AccountID,
 		Region:              o.Region,
 		EnforceAuth:         o.EnforceAuth,
@@ -574,6 +581,7 @@ func newProvider(o *config.Options, shared *GlobalServices) *Provider {
 	p.ResourceDiscovery = resourcediscovery.New(
 		resourcediscovery.ProviderAWS, o.AccountID, o.Region, awsDrivers(p),
 	)
+	p.ResourceExplorer2.SetInventory(p.ResourceDiscovery)
 
 	return p
 }
@@ -735,6 +743,7 @@ var globalSnapshotKeys = map[string]struct{}{
 	"route53":           {},
 	"cloudfront":        {},
 	"globalaccelerator": {},
+	"resourceexplorer2": {},
 }
 
 // GlobalSnapshotServices returns only the shared global services' snapshotters,

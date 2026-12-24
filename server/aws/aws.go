@@ -13,6 +13,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/features/quota"
 	awsprovider "github.com/stackshy/cloudemu/v2/providers/aws"
 	eksdriver "github.com/stackshy/cloudemu/v2/providers/aws/eks/driver"
+	rex2provider "github.com/stackshy/cloudemu/v2/providers/aws/resourceexplorer2"
 	"github.com/stackshy/cloudemu/v2/server"
 	acmsrv "github.com/stackshy/cloudemu/v2/server/aws/acm"
 	aosssrv "github.com/stackshy/cloudemu/v2/server/aws/aoss"
@@ -152,6 +153,7 @@ import (
 	ssmdriver "github.com/stackshy/cloudemu/v2/services/parameterstore/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	rex2driver "github.com/stackshy/cloudemu/v2/services/resourceexplorer2/driver"
 	route53resolverdriver "github.com/stackshy/cloudemu/v2/services/route53resolver/driver"
 	sagemakerdriver "github.com/stackshy/cloudemu/v2/services/sagemaker/driver"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
@@ -415,9 +417,11 @@ type Drivers struct {
 	OCM server.Handler
 	// ResourceDiscovery is the cross-service inventory engine. Required to
 	// serve Resource Explorer 2 and Resource Groups Tagging API requests.
-	// Leave nil to omit both handlers. AccountID and Region are needed for
-	// Resource Explorer to construct view/index ARNs.
+	// Leave nil to omit both handlers.
 	ResourceDiscovery *resourcediscovery.Engine
+	// ResourceExplorer2 holds the Resource Explorer indexes and views. Leave nil
+	// to serve a fresh one over ResourceDiscovery, for AccountID and Region.
+	ResourceExplorer2 rex2driver.ResourceExplorer2
 	// ServiceQuotas serves the AWS Service Quotas JSON 1.1 protocol (X-Amz-Target
 	// prefix "ServiceQuotasV20190624.") against a provider-agnostic quota registry
 	// (features/quota). It reports quota values and increase-request history only;
@@ -493,6 +497,23 @@ type Drivers struct {
 	// ECRServeBlobsDirectly makes the ECR registry answer a blob GET with the
 	// bytes (200). The default, like real ECR, is a 307 to a presigned S3 URL.
 	ECRServeBlobsDirectly bool
+}
+
+// resourceExplorer returns the Resource Explorer backend New serves: svc, or a
+// fresh one when it is nil. It queries the cross-region aggregator when the
+// region mux injected one.
+func resourceExplorer(svc rex2driver.ResourceExplorer2, d *Drivers) rex2driver.ResourceExplorer2 {
+	if svc == nil {
+		m := rex2provider.New(config.NewOptions(config.WithAccountID(d.AccountID), config.WithRegion(d.Region)), nil)
+		m.SetInventory(d.ResourceDiscovery)
+		svc = m
+	}
+
+	if m, ok := svc.(*rex2provider.Mock); ok && d.ResourceExplorerLister != nil {
+		return m.WithInventory(d.ResourceExplorerLister)
+	}
+
+	return svc
 }
 
 // DriversFrom builds a Drivers bundle wiring every service handler to the
@@ -576,6 +597,7 @@ func DriversFrom(p *awsprovider.Provider) Drivers {
 		SavingsPlans:        true,
 		K8sAPI:              nil, // injected by the caller when a shared cluster is desired
 		ResourceDiscovery:   p.ResourceDiscovery,
+		ResourceExplorer2:   p.ResourceExplorer2,
 		CostExplorer:        p.ResourceDiscovery,
 		ServiceQuotas:       quota.NewAWSDefaults(p.Clock),
 		AccountID:           p.AccountID,
@@ -1290,14 +1312,7 @@ func newServer(d Drivers) (*server.Server, authzSets) {
 	// its own ARNs. Must register before S3's catch-all and before EKS, whose
 	// Matches claims every /tags request.
 	if d.ResourceDiscovery != nil {
-		// Prefer the cross-region aggregator when the mux injected one (so Search
-		// spans every live region); otherwise query the per-region engine.
-		var rxLister resourceexplorer2.ResourceLister = d.ResourceDiscovery
-		if d.ResourceExplorerLister != nil {
-			rxLister = d.ResourceExplorerLister
-		}
-
-		srv.Register(resourceexplorer2.New(rxLister, d.AccountID, d.Region))
+		srv.Register(resourceexplorer2.New(resourceExplorer(d.ResourceExplorer2, &d)))
 	}
 
 	// before S3 because S3 is the permissive REST fallback that would

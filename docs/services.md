@@ -2656,20 +2656,20 @@ It behaves like a tiny always-converged cluster (minikube-like) rather than a ba
 
 **Engine:** `services/resourcediscovery/`, a cross-service inventory engine that walks the Compute, Networking, Storage, Database, Serverless, Databricks, Kubernetes, and Relational Database drivers of any provider and returns a normalized `Resource` view (provider, service, type, ID, ARN/URN, region, tags, created-at). Auto-wired by every provider factory and exposed as `Provider.ResourceDiscovery`.
 
-**SDK-compat handlers:** AWS Resource Explorer Two + Resource Groups Tagging API, Azure Resource Graph, and GCP Cloud Asset Inventory. All three sit on top of the same engine, so a tag written through any one path is visible through the others.
+**SDK-compat handlers:** AWS Resource Explorer 2 + Resource Groups Tagging API, Azure Resource Graph, and GCP Cloud Asset Inventory. All three sit on top of the same engine, so a tag written through any one path is visible through the others.
 
 **Surfaced resource types** (portable `service/Type` → per-provider inventory string):
 
 | Portable | AWS RE2 | Azure Resource Graph | GCP Cloud Asset |
 |---|---|---|---|
-| `compute/Instance` | `compute:instance` | `microsoft.compute/virtualmachines` | `compute.googleapis.com/Instance` |
-| `networking/VPC` · `Subnet` · `SecurityGroup` · `NetworkInterface` · `ElasticIP` | `networking:*` | `microsoft.network/*` | `compute.googleapis.com/*` |
-| `storage/Bucket` | `storage:bucket` | `microsoft.storage/storageaccounts` | `storage.googleapis.com/Bucket` |
-| `database/Table` | `database:table` | `microsoft.documentdb/databaseaccounts` | `firestore.googleapis.com/Database` |
-| `serverless/Function` | `serverless:function` | `microsoft.web/sites` | `cloudfunctions.googleapis.com/Function` |
+| `compute/Instance` | `ec2:instance` | `microsoft.compute/virtualmachines` | `compute.googleapis.com/Instance` |
+| `networking/VPC` · `Subnet` · `SecurityGroup` · `NetworkInterface` · `ElasticIP` | `ec2:vpc` · `ec2:subnet` · `ec2:security-group` · `ec2:network-interface` · `ec2:elastic-ip` | `microsoft.network/*` | `compute.googleapis.com/*` |
+| `storage/Bucket` | `s3:bucket` | `microsoft.storage/storageaccounts` | `storage.googleapis.com/Bucket` |
+| `database/Table` | `dynamodb:table` | `microsoft.documentdb/databaseaccounts` | `firestore.googleapis.com/Database` |
+| `serverless/Function` | `lambda:function` | `microsoft.web/sites` | `cloudfunctions.googleapis.com/Function` |
 | `databricks/Workspace` | - | `microsoft.databricks/workspaces` | - |
-| `kubernetes/Cluster` | `kubernetes:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
-| `kubernetes/NodeGroup` | `kubernetes:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
+| `kubernetes/Cluster` | `eks:cluster` | `microsoft.containerservice/managedclusters` | `container.googleapis.com/Cluster` |
+| `kubernetes/NodeGroup` | `eks:nodegroup` | `microsoft.containerservice/managedclusters/agentpools` | `container.googleapis.com/NodePool` |
 
 Kubernetes clusters (EKS/GKE/AKS) and their node groups (nodegroups / node pools / agent pools) are surfaced via a `KubernetesClusters` discovery adapter each provider wires in over its cluster backend.
 
@@ -2692,7 +2692,12 @@ Relational databases follow the same pattern via a `RelationalDatabases` adapter
 
 | Operation | Notes |
 |-----------|-------|
-| `Search` | Free-text + filter expression over the unified inventory; returns ARN, resource type, region, owning account, tags |
+| `Search`, `ListResources`, `ListSupportedResourceTypes` | The AWS query language (keywords, quoted phrases, `*` prefixes, `-` negation, every documented filter) over the unified inventory, through a view or the Region's default view |
+| `CreateIndex`, `GetIndex`, `ListIndexes`, `UpdateIndexType`, `DeleteIndex`, `ListIndexesForMembers` | One index per Region and one `AGGREGATOR` per account. A Region starts with an index, which the first `CreateIndex` takes over |
+| `CreateView`, `GetView`, `BatchGetView`, `ListViews`, `UpdateView`, `DeleteView`, `AssociateDefaultView`, `DisassociateDefaultView`, `GetDefaultView` | Views filter searches and control whether tags are returned |
+| `CreateResourceExplorerSetup`, `GetResourceExplorerSetup`, `DeleteResourceExplorerSetup` | Indexes and views in several Regions at once |
+| `TagResource`, `UntagResource`, `ListTagsForResource` | Tags on indexes and views |
+| `GetAccountLevelServiceConfiguration`, `GetServiceIndex`, `ListServiceIndexes`, `GetServiceView`, `ListServiceViews`, `GetManagedView`, `ListManagedViews`, `ListStreamingAccessForServices` | Account and service-managed views; see [non-goals](coverage/aws/resourceexplorer2.md#not-in-scope) |
 
 ### AWS: Resource Groups Tagging API (`server/aws/resourcegroupstaggingapi`)
 
@@ -2752,7 +2757,7 @@ and Kubernetes walkers) for the net-new plan/scale-set resources.
 | Operations | `operations.get`: fetches cached `exportAssets` results |
 | Batch | `batchGetAssetsHistory` |
 
-Operations: **Engine 8** + **AWS Resource Explorer 1** + **AWS Resource Groups Tagging 5** + **Azure Resource Graph 1** + **GCP Cloud Asset 11** = **26**
+Operations: **Engine 8** + **AWS Resource Explorer 32** + **AWS Resource Groups Tagging 5** + **Azure Resource Graph 1** + **GCP Cloud Asset 11** = **57**
 
 ---
 

@@ -17671,13 +17671,19 @@
   },
   {
     "service": "resourceexplorer2",
-    "interface": "provider-native",
+    "interface": "ResourceExplorer2",
     "operations": [
       {
         "name": "AssociateDefaultView"
       },
       {
+        "name": "BatchGetView"
+      },
+      {
         "name": "CreateIndex"
+      },
+      {
+        "name": "CreateResourceExplorerSetup"
       },
       {
         "name": "CreateView"
@@ -17686,10 +17692,16 @@
         "name": "DeleteIndex"
       },
       {
+        "name": "DeleteResourceExplorerSetup"
+      },
+      {
         "name": "DeleteView"
       },
       {
         "name": "DisassociateDefaultView"
+      },
+      {
+        "name": "GetAccountLevelServiceConfiguration"
       },
       {
         "name": "GetDefaultView"
@@ -17698,13 +17710,43 @@
         "name": "GetIndex"
       },
       {
+        "name": "GetManagedView"
+      },
+      {
+        "name": "GetResourceExplorerSetup"
+      },
+      {
+        "name": "GetServiceIndex"
+      },
+      {
+        "name": "GetServiceView"
+      },
+      {
         "name": "GetView"
       },
       {
         "name": "ListIndexes"
       },
       {
+        "name": "ListIndexesForMembers"
+      },
+      {
+        "name": "ListManagedViews"
+      },
+      {
         "name": "ListResources"
+      },
+      {
+        "name": "ListServiceIndexes"
+      },
+      {
+        "name": "ListServiceViews"
+      },
+      {
+        "name": "ListStreamingAccessForServices"
+      },
+      {
+        "name": "ListSupportedResourceTypes"
       },
       {
         "name": "ListTagsForResource"
@@ -17722,11 +17764,25 @@
         "name": "UntagResource"
       },
       {
+        "name": "UpdateIndexType"
+      },
+      {
         "name": "UpdateView"
       }
     ],
+    "optionalCapabilities": [
+      {
+        "name": "Inventory",
+        "doc": "Inventory is the resource catalog searches run over. A single-Region",
+        "operations": [
+          {
+            "name": "List"
+          }
+        ]
+      }
+    ],
     "providers": {
-      "aws": "Resourceexplorer2"
+      "aws": "ResourceExplorer2"
     }
   },
   {

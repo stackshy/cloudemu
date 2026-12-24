@@ -282,25 +282,25 @@ func TestSDKResourceExplorer2_KubernetesIndexing(t *testing.T) {
 		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("")})
 		require.NoError(t, err)
 		assert.GreaterOrEqual(t, len(out.Resources), 3, "control bucket + EKS cluster + node group")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:cluster"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:cluster"),
 			"EKS cluster must be indexed")
-		assert.True(t, rexHasResourceType(out.Resources, "kubernetes:nodegroup"),
+		assert.True(t, rexHasResourceType(out.Resources, "eks:nodegroup"),
 			"EKS node group must be indexed")
 	})
 
-	t.Run("service:kubernetes narrows to the EKS resources", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+	t.Run("service:eks narrows to the EKS resources", func(t *testing.T) {
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 		assert.Len(t, out.Resources, 2, "cluster + node group, not the bucket")
 	})
 
 	t.Run("cluster ARN is EKS-shaped", func(t *testing.T) {
-		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:kubernetes")})
+		out, err := client.Search(ctx, &rex.SearchInput{QueryString: aws.String("service:eks")})
 		require.NoError(t, err)
 
 		var clusterARN string
 		for _, r := range out.Resources {
-			if aws.ToString(r.ResourceType) == "kubernetes:cluster" {
+			if aws.ToString(r.ResourceType) == "eks:cluster" {
 				clusterARN = aws.ToString(r.Arn)
 			}
 		}
