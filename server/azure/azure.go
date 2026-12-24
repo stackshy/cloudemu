@@ -467,9 +467,10 @@ func New(d Drivers) http.Handler {
 	// if a future caller ever wires in some other iamdriver.IAM.
 	var iamHandler *iam.Handler
 
-	// The Azure Monitor handlers read other resources (a diagnostic setting's
-	// target and destinations, a metric's resource region) through the router.
-	var monitorRouted []interface{ SetRouter(router http.Handler) }
+	// Handlers that read other resources through the router: Azure Monitor (a
+	// diagnostic setting's target and destinations, a metric's resource region)
+	// and Event Grid (an extension subscription's scope, a system topic source).
+	var routed []interface{ SetRouter(router http.Handler) }
 
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
@@ -819,7 +820,7 @@ func New(d Drivers) http.Handler {
 		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
 		srv.Register(diagSettings)
 
-		monitorRouted = append(monitorRouted, metricsHandler, diagSettings)
+		routed = append(routed, metricsHandler, diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -954,9 +955,17 @@ func New(d Drivers) http.Handler {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
 		srv.Register(egHandler)
+		routed = append(routed, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.
-		srv.Register(eventgridsrv.NewPublishHandler(d.EventGrid))
+		publish := eventgridsrv.NewPublishHandler(d.EventGrid)
+		publish.SetKeySource(egHandler)
+		srv.Register(publish)
+		// Namespace (v2) data plane: publish to a namespace topic and pull from
+		// its queue subscriptions, addressed by the namespace host.
+		if nsData := eventgridsrv.NewNamespaceDataPlaneHandler(d.EventGrid); nsData != nil {
+			srv.Register(nsData)
+		}
 	}
 
 	// Log Analytics matches on Microsoft.OperationalInsights/workspaces: a
@@ -990,7 +999,7 @@ func New(d Drivers) http.Handler {
 		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
 		srv.Register(monitorHandler)
 
-		monitorRouted = append(monitorRouted, monitorHandler)
+		routed = append(routed, monitorHandler)
 	}
 
 	if d.Functions != nil {
@@ -1428,7 +1437,9 @@ func New(d Drivers) http.Handler {
 		}
 	})
 
-	router := echoUnmodeledProperties(ops, overlay, scopeTags)
+	handlers := srv.Handlers()
+	router := echoUnmodeledProperties(ops, overlay, append([]treeEvicter{scopeTags}, collectTreeEvicters(handlers)...),
+		collectWriteObservers(handlers))
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
@@ -1446,7 +1457,7 @@ func New(d Drivers) http.Handler {
 		iamHandler.SetRouter(router)
 	}
 
-	for _, h := range monitorRouted {
+	for _, h := range routed {
 		h.SetRouter(router)
 	}
 

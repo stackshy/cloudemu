@@ -155,6 +155,21 @@ type Event struct {
 	// Grid topic resource the subscription hangs off. Empty for AWS and GCP and
 	// for a custom-topic publish, where delivery falls back to the bus's own ARN.
 	Topic string
+	// CloudEvent holds the CloudEvents v1.0 attributes of an event published to
+	// an Azure Event Grid topic whose input schema is CloudEventSchemaV1_0 (the
+	// type, id, subject and time map to DetailType, ID, Subject and Time). Nil
+	// for every other event.
+	CloudEvent *CloudEventAttributes `json:",omitempty"`
+}
+
+// CloudEventAttributes are the CloudEvents v1.0 attributes that have no
+// counterpart on Event.
+type CloudEventAttributes struct {
+	Source          string
+	DataContentType string         `json:",omitempty"`
+	DataSchema      string         `json:",omitempty"`
+	DataBase64      string         `json:",omitempty"`
+	Extensions      map[string]any `json:",omitempty"`
 }
 
 // PublishResult is the result of publishing events.

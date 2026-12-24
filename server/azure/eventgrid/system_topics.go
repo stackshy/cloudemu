@@ -125,6 +125,11 @@ func (h *Handler) createOrUpdateSystemTopic(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	if body.Properties != nil && isResourceScoped(body.Properties.Source) &&
+		h.writeIfResourceMissing(w, r, body.Properties.Source) {
+		return
+	}
+
 	loc := body.Location
 	if loc == "" {
 		loc = defaultSystemTopicLocation
