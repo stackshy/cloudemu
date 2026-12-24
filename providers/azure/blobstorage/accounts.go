@@ -124,6 +124,7 @@ func (m *Mock) DeleteStorageAccount(ctx context.Context, name string) error {
 	m.blobServiceProps.Delete(name)
 	m.deleteAccountSettings(name)
 	m.accountEncryption.Delete(name)
+	m.deleteEncryptionScopes(name)
 	m.bucketAttrs.Delete(name)
 	m.accounts.Delete(name)
 

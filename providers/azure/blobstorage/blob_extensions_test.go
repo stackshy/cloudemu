@@ -2,9 +2,9 @@ package blobstorage
 
 import (
 	"context"
+	"net/http"
 	"testing"
 
-	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,8 +121,11 @@ func TestCommitBlockListMissingBlock(t *testing.T) {
 	require.NoError(t, m.StageBlock(ctx, "c1", "k1", "b1", []byte("foo")))
 
 	_, err := m.CommitBlockList(ctx, "c1", "k1", latestBlocks("b1", "missing"), "", nil, nil)
-	require.Error(t, err)
-	assert.True(t, cerrors.IsInvalidArgument(err))
+
+	var opErr *driver.BlobOpError
+	require.ErrorAs(t, err, &opErr)
+	assert.Equal(t, "InvalidBlockList", opErr.Code)
+	assert.Equal(t, http.StatusBadRequest, opErr.Status)
 }
 
 func TestSetBlobMetadataPreservesContent(t *testing.T) {
@@ -151,8 +154,11 @@ func TestAppendBlockRequiresAppendBlob(t *testing.T) {
 	require.NoError(t, m.PutObject(ctx, "c1", "k1", []byte("block"), "text/plain", nil))
 
 	_, _, _, err := m.AppendBlock(ctx, "c1", "k1", []byte("more"))
-	require.Error(t, err)
-	assert.True(t, cerrors.IsFailedPrecondition(err))
+
+	var opErr *driver.BlobOpError
+	require.ErrorAs(t, err, &opErr)
+	assert.Equal(t, "InvalidBlobType", opErr.Code)
+	assert.Equal(t, http.StatusConflict, opErr.Status)
 }
 
 func TestAppendBlobLifecycle(t *testing.T) {
