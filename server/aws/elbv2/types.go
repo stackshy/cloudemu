@@ -2,6 +2,8 @@ package elbv2
 
 import (
 	"encoding/xml"
+	"net/url"
+	"strings"
 	"time"
 
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
@@ -206,6 +208,16 @@ type listenerXML struct {
 	SslPolicy       string           `xml:"SslPolicy,omitempty"`
 	Certificates    *certificatesXML `xml:"Certificates,omitempty"`
 	DefaultActions  *actionsXML      `xml:"DefaultActions,omitempty"`
+
+	MutualAuthentication *mutualAuthXML `xml:"MutualAuthentication,omitempty"`
+}
+
+type mutualAuthXML struct {
+	Mode                          string `xml:"Mode"`
+	TrustStoreArn                 string `xml:"TrustStoreArn,omitempty"`
+	IgnoreClientCertificateExpiry bool   `xml:"IgnoreClientCertificateExpiry"`
+	AdvertiseTrustStoreCaNames    string `xml:"AdvertiseTrustStoreCaNames,omitempty"`
+	TrustStoreAssociationStatus   string `xml:"TrustStoreAssociationStatus,omitempty"`
 }
 
 type listenersXML struct {
@@ -465,6 +477,44 @@ func toListenerXML(li *lbdriver.ListenerInfo) listenerXML {
 		SslPolicy:       li.SslPolicy,
 		Certificates:    toCertificatesXML(li.Certificates),
 		DefaultActions:  toActionsXML(li.DefaultActions),
+
+		MutualAuthentication: toMutualAuthXML(li.MutualAuth),
+	}
+}
+
+func toMutualAuthXML(ma *lbdriver.MutualAuth) *mutualAuthXML {
+	if ma == nil {
+		return nil
+	}
+
+	return &mutualAuthXML{
+		Mode: ma.Mode, TrustStoreArn: ma.TrustStoreARN, IgnoreClientCertificateExpiry: ma.IgnoreClientCertificateExpiry,
+		AdvertiseTrustStoreCaNames: ma.AdvertiseCANames, TrustStoreAssociationStatus: ma.AssociationStatus,
+	}
+}
+
+// parseMutualAuth reads a MutualAuthentication.* block, or nil when absent.
+func parseMutualAuth(form url.Values) *lbdriver.MutualAuth {
+	const p = "MutualAuthentication."
+
+	var present bool
+
+	for k := range form {
+		if strings.HasPrefix(k, p) {
+			present = true
+			break
+		}
+	}
+
+	if !present {
+		return nil
+	}
+
+	return &lbdriver.MutualAuth{
+		Mode:                          form.Get(p + "Mode"),
+		TrustStoreARN:                 form.Get(p + "TrustStoreArn"),
+		IgnoreClientCertificateExpiry: form.Get(p+"IgnoreClientCertificateExpiry") == formTrue,
+		AdvertiseCANames:              form.Get(p + "AdvertiseTrustStoreCaNames"),
 	}
 }
 

@@ -1,6 +1,9 @@
 package kusto
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
@@ -12,9 +15,10 @@ func TestClusterFromHost(t *testing.T) {
 		"":                defaultCluster,
 		"127.0.0.1:54321": defaultCluster,
 		"localhost":       defaultCluster,
-		"testadxcluster.eastus.kusto.windows.net":        "testadxcluster",
-		"TestAdx.eastus.kusto.windows.net":               "testadx",
-		"ingest-testadxcluster.eastus.kusto.windows.net": "testadxcluster",
+		"testadxcluster.eastus.kusto.windows.net":        "testadxcluster.eastus",
+		"TestAdx.eastus.kusto.windows.net":               "testadx.eastus",
+		"ingest-testadxcluster.eastus.kusto.windows.net": "testadxcluster.eastus",
+		"testadxcluster.westus.kusto.windows.net":        "testadxcluster.westus",
 		"cluster1.kusto.windows.net:443":                 "cluster1",
 	}
 
@@ -190,4 +194,32 @@ func mustExec(t *testing.T, store *tableStore, csl string) []kql.Table {
 	}
 
 	return tables
+}
+
+// TestDataPlaneSeparatesRegions checks that same-named clusters in two regions
+// keep their own tables: their query hosts differ only in the region label.
+func TestDataPlaneSeparatesRegions(t *testing.T) {
+	h := NewDataPlane()
+
+	mgmt := func(host, csl string) (int, string) {
+		body := strings.NewReader(`{"db":"db1","csl":"` + csl + `"}`)
+		req := httptest.NewRequest(http.MethodPost, "/v1/rest/mgmt", body)
+		req.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		return rec.Code, rec.Body.String()
+	}
+
+	if code, out := mgmt("adx.eastus.kusto.windows.net", ".create table Events (id:string)"); code != http.StatusOK {
+		t.Fatalf("create in eastus = %d %s", code, out)
+	}
+
+	if code, out := mgmt("ingest-adx.eastus.kusto.windows.net", ".create table Events (id:string)"); code == http.StatusOK {
+		t.Fatalf("ingest host of the same cluster must see the table, create again = %d %s", code, out)
+	}
+
+	if code, out := mgmt("adx.westus.kusto.windows.net", ".create table Events (id:string)"); code != http.StatusOK {
+		t.Fatalf("create in westus = %d %s, want a separate table set", code, out)
+	}
 }

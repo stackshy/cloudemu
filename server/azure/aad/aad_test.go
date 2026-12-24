@@ -71,8 +71,10 @@ func TestMetadataDocumentSelfReferential(t *testing.T) {
 		t.Error("name must be non-empty")
 	}
 
-	if doc.ResourceManager != wantBase+"/" {
-		t.Errorf("resourceManager = %q, want %q", doc.ResourceManager, wantBase+"/")
+	// No trailing slash: go-azure-sdk joins it with "/subscriptions/...", and
+	// a doubled slash makes its delete poller drop the resource name.
+	if doc.ResourceManager != wantBase {
+		t.Errorf("resourceManager = %q, want %q", doc.ResourceManager, wantBase)
 	}
 
 	if doc.MicrosoftGraphResourceID == "" {
@@ -113,7 +115,7 @@ func TestMetadataBaseURLSchemeFromTLS(t *testing.T) {
 		t.Fatalf("decode: %v", err)
 	}
 
-	if doc.ResourceManager != "http://example:1234/" {
+	if doc.ResourceManager != "http://example:1234" {
 		t.Errorf("resourceManager = %q, want http scheme", doc.ResourceManager)
 	}
 }

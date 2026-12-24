@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // propertyOverlay remembers the request properties an ARM handler did not model
@@ -30,6 +31,7 @@ type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
 	EvictTree(id string)
+	MoveTree(mv scope.Move)
 }
 
 // newPropertyOverlay returns an overlay over store; a nil store gets a private
@@ -99,6 +101,14 @@ func (o *propertyOverlay) evictTree(id string) {
 	o.store.EvictTree(id)
 }
 
+// moveTree re-keys the entries of a resource that moved to another group, so
+// its unmodeled properties answer at the new id. The new root is normalized
+// the way capture keys entries.
+func (o *propertyOverlay) moveTree(mv scope.Move) {
+	mv.NewRoot = normalizeOverlayKey(mv.NewRoot)
+	o.store.MoveTree(mv)
+}
+
 // echoUnmodeledProperties wraps next so that unmodeled properties on ARM
 // resource requests survive into the response. It only engages for ARM resource
 // paths (which begin with /subscriptions/) so the storage/table/queue
@@ -125,7 +135,8 @@ type overlayHandler struct {
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
+		isGenericResourceListing(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}

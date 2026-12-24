@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -213,13 +214,26 @@ type Mock struct {
 	// proximityPlacementGroups and diskEncryptionSets are keyed the same way.
 	proximityPlacementGroups *memstore.Store[*driver.AzureProximityPlacementGroup]
 	diskEncryptionSets       *memstore.Store[*driver.AzureDiskEncryptionSet]
-	sm                       *statemachine.Machine
-	opts                     *config.Options
-	ipCounter                atomic.Int64
-	volCounter               atomic.Int64
-	snapCounter              atomic.Int64
-	imgCounter               atomic.Int64
-	monitoring               mondriver.Monitoring
+	// hostGroups, reservationGroups and galleries are keyed the same way;
+	// their children add the parent's name before their own.
+	hostGroups           *memstore.Store[*driver.AzureDedicatedHostGroup]
+	dedicatedHosts       *memstore.Store[*driver.AzureDedicatedHost]
+	reservationGroups    *memstore.Store[*driver.AzureCapacityReservationGroup]
+	capacityReservations *memstore.Store[*driver.AzureCapacityReservation]
+	galleries            *memstore.Store[*driver.AzureGallery]
+	galleryImages        *memstore.Store[*driver.AzureGalleryImage]
+	galleryImageVersions *memstore.Store[*driver.AzureGalleryImageVersion]
+	// treeMu makes each parent/child check and its write one step for host
+	// groups, reservation groups and galleries, so a child create cannot land
+	// in a parent that a concurrent delete has just found empty.
+	treeMu      sync.Mutex
+	sm          *statemachine.Machine
+	opts        *config.Options
+	ipCounter   atomic.Int64
+	volCounter  atomic.Int64
+	snapCounter atomic.Int64
+	imgCounter  atomic.Int64
+	monitoring  mondriver.Monitoring
 	// nicAttacher keeps a network interface's virtualMachine back-reference in
 	// sync with the VM lifecycle (attach on create, detach on terminate). nil
 	// until wired by the provider factory, in which case NIC attachment is
@@ -332,8 +346,17 @@ func New(opts *config.Options) *Mock {
 
 		proximityPlacementGroups: memstore.New[*driver.AzureProximityPlacementGroup](),
 		diskEncryptionSets:       memstore.New[*driver.AzureDiskEncryptionSet](),
-		sm:                       statemachine.New(compute.VMTransitions()),
-		opts:                     opts,
+
+		hostGroups:           memstore.New[*driver.AzureDedicatedHostGroup](),
+		dedicatedHosts:       memstore.New[*driver.AzureDedicatedHost](),
+		reservationGroups:    memstore.New[*driver.AzureCapacityReservationGroup](),
+		capacityReservations: memstore.New[*driver.AzureCapacityReservation](),
+		galleries:            memstore.New[*driver.AzureGallery](),
+		galleryImages:        memstore.New[*driver.AzureGalleryImage](),
+		galleryImageVersions: memstore.New[*driver.AzureGalleryImageVersion](),
+
+		sm:   statemachine.New(compute.VMTransitions()),
+		opts: opts,
 	}
 }
 

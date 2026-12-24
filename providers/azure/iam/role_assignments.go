@@ -270,6 +270,21 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, subscription, resourceGroup
 	return nil
 }
 
+// DeleteRoleAssignmentsUnder removes every role assignment scoped at id or
+// under it. A resource that moves to another resource group leaves its role
+// assignments behind as orphans, which Azure deletes; this does the same so a
+// new resource at the old id does not inherit them.
+func (m *Mock) DeleteRoleAssignmentsUnder(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for k, a := range m.roleAssignments {
+		if _, ok := scope.MovedID(a.Scope, id, id); ok {
+			delete(m.roleAssignments, k)
+		}
+	}
+}
+
 // ListRoleAssignments returns every stored role assignment, ordered by id for
 // deterministic listing. Scope narrowing and $filter evaluation are ARM/REST
 // query concerns handled by the wire layer (server/azure/iam).

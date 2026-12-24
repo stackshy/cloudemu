@@ -235,7 +235,7 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 	armDo(t, srcSrv.URL, http.MethodPut, rgURL, `{"location":"westeurope","tags":{"env":"prod"}}`, http.StatusCreated)
 	armDo(t, srcSrv.URL, http.MethodPut, uai, `{"location":"westeurope"}`, http.StatusCreated)
 	armDo(t, srcSrv.URL, http.MethodPut, vnet, `{"location":"westeurope","properties":{"addressSpace":`+
-		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusOK)
+		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusCreated)
 	wantRG := armDo(t, srcSrv.URL, http.MethodGet, rgURL, "", http.StatusOK)
 
 	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})

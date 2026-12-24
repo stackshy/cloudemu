@@ -50,6 +50,8 @@ func DriversFrom(p *azureprovider.Provider) Drivers {
 		ManagementLocks:    p.ManagementLocks,
 		ARMDeployments:     p.ARMDeployments,
 		ScopeTags:          p.ScopeTags,
+		PredefinedTags:     p.PredefinedTags,
+		RPRegistration:     p.RPRegistration,
 		HandlerState:       p.HandlerState,
 		DevCenter:          p.DevCenter,
 		Purview:            p.Purview,

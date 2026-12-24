@@ -72,6 +72,32 @@ func TestSQLAdminV1ListNotSpanner(t *testing.T) {
 	}
 }
 
+// TestCloudSQLSubpathsWithSameNamedSpannerInstance: a Cloud SQL instance and a
+// Spanner instance with the same ID; Cloud SQL-only sub-resources still reach
+// Cloud SQL.
+func TestCloudSQLSubpathsWithSameNamedSpannerInstance(t *testing.T) {
+	ts := fullServer(t)
+
+	code, body := do(t, ts, http.MethodPost, "/v1/projects/demo/instances",
+		`{"name":"shared","databaseVersion":"POSTGRES_15","settings":{"tier":"db-f1-micro"}}`)
+	wantCode(t, "Cloud SQL create", code, body, http.StatusOK, "")
+
+	code, body = do(t, ts, http.MethodPost, "/v1/projects/demo/instances",
+		`{"instanceId":"shared","instance":{"config":"projects/demo/instanceConfigs/regional-us-central1",`+
+			`"displayName":"shared spanner","nodeCount":1}}`)
+	wantCode(t, "Spanner create", code, body, http.StatusOK, "")
+
+	for _, sub := range []string{"users", "connectSettings", "listServerCas", "sslCerts"} {
+		code, body = do(t, ts, http.MethodGet, "/v1/projects/demo/instances/shared/"+sub, "")
+		wantCode(t, "Cloud SQL "+sub, code, body, http.StatusOK, "sql#")
+	}
+
+	code, body = do(t, ts, http.MethodGet, "/v1/projects/demo/instances/shared/backups", "")
+	if code != http.StatusOK || strings.Contains(body, "sql#") {
+		t.Fatalf("Spanner backups: code=%d body=%.300s", code, body)
+	}
+}
+
 // TestSpannerMissingInstance404 (GSPN-05): Spanner-only shapes on a missing
 // instance get Spanner's 404, not a Cloud SQL error.
 func TestSpannerMissingInstance404(t *testing.T) {

@@ -29,6 +29,9 @@ type AzureLBProbe struct {
 	RequestPath       string
 	IntervalInSeconds int
 	NumberOfProbes    int
+	// ProbeThreshold is how many consecutive probes must pass or fail before
+	// the backend's state changes.
+	ProbeThreshold int
 }
 
 // AzureLBRule is one loadBalancingRule, keeping its own name and independent

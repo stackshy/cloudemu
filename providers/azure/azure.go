@@ -58,11 +58,13 @@ import (
 	"github.com/stackshy/cloudemu/v2/providers/azure/mysqlflex"
 	"github.com/stackshy/cloudemu/v2/providers/azure/notificationhubs"
 	"github.com/stackshy/cloudemu/v2/providers/azure/postgresflex"
+	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
 	"github.com/stackshy/cloudemu/v2/providers/azure/privatedns"
 	"github.com/stackshy/cloudemu/v2/providers/azure/purview"
 	"github.com/stackshy/cloudemu/v2/providers/azure/recoveryservices"
 	"github.com/stackshy/cloudemu/v2/providers/azure/redisenterprise"
 	"github.com/stackshy/cloudemu/v2/providers/azure/rgstore"
+	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/search"
 	"github.com/stackshy/cloudemu/v2/providers/azure/servicebus"
 	"github.com/stackshy/cloudemu/v2/providers/azure/signalr"
@@ -209,6 +211,8 @@ type Provider struct {
 	ManagementLocks    *managementlocks.Mock
 	ARMDeployments     *armdeployments.Mock
 	ScopeTags          *tagsatscope.Mock
+	PredefinedTags     *predefinedtags.Mock
+	RPRegistration     *rpregistration.Mock
 	HandlerState       *handlerstate.Mock
 	DevCenter          *devcenter.Mock
 	Purview            *purview.Mock
@@ -301,6 +305,8 @@ func New(opts ...config.Option) *Provider {
 		ManagementLocks:    managementlocks.New(),
 		ARMDeployments:     armdeployments.New(),
 		ScopeTags:          tagsatscope.New(),
+		PredefinedTags:     predefinedtags.New(),
+		RPRegistration:     rpregistration.New(),
 		HandlerState:       handlerstate.New(),
 		DevCenter:          devcenter.New(o),
 		Purview:            purview.New(o),
@@ -354,6 +360,7 @@ func New(opts ...config.Option) *Provider {
 				managedIdentityDiscovery{p.ManagedIdentity},
 				sqlVirtualMachineDiscovery{p.SQLVirtualMachine},
 				computePlacementDiscovery{p.VirtualMachines},
+				computeHostGalleryDiscovery{p.VirtualMachines},
 				containerAppsDiscovery{p.ContainerApps},
 				loadTestDiscovery{p.LoadTesting},
 				signalRDiscovery{p.SignalR},

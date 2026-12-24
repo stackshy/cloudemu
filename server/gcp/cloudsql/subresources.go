@@ -437,7 +437,7 @@ func (h *Handler) cloneInstance(w http.ResponseWriter, r *http.Request, p *sqlPa
 	}
 
 	if _, err := c.CloneInstance(r.Context(), p.name, body.CloneContext.DestinationInstanceName); err != nil {
-		writeErr(w, err)
+		writeInstanceErr(w, err)
 		return
 	}
 

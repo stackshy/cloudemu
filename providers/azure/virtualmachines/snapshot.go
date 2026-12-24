@@ -33,6 +33,13 @@ type vmSnapshot struct {
 	AvailSets    json.RawMessage              `json:"availabilitySets,omitempty"`
 	PPGs         json.RawMessage              `json:"proximityPlacementGroups,omitempty"`
 	DESs         json.RawMessage              `json:"diskEncryptionSets,omitempty"`
+	HostGroups   json.RawMessage              `json:"hostGroups,omitempty"`
+	Hosts        json.RawMessage              `json:"dedicatedHosts,omitempty"`
+	ResGroups    json.RawMessage              `json:"capacityReservationGroups,omitempty"`
+	Reservations json.RawMessage              `json:"capacityReservations,omitempty"`
+	Galleries    json.RawMessage              `json:"galleries,omitempty"`
+	GalleryImgs  json.RawMessage              `json:"galleryImages,omitempty"`
+	GalleryVers  json.RawMessage              `json:"galleryImageVersions,omitempty"`
 	ASGs         map[string]*asgSnapshot      `json:"asgs,omitempty"`
 	Counters     countersSnapshot             `json:"counters"`
 }
@@ -135,6 +142,13 @@ func (m *Mock) snapshotStores(snap *vmSnapshot) error {
 		{&snap.AvailSets, m.availabilitySets.Snapshot},
 		{&snap.PPGs, m.proximityPlacementGroups.Snapshot},
 		{&snap.DESs, m.diskEncryptionSets.Snapshot},
+		{&snap.HostGroups, m.hostGroups.Snapshot},
+		{&snap.Hosts, m.dedicatedHosts.Snapshot},
+		{&snap.ResGroups, m.reservationGroups.Snapshot},
+		{&snap.Reservations, m.capacityReservations.Snapshot},
+		{&snap.Galleries, m.galleries.Snapshot},
+		{&snap.GalleryImgs, m.galleryImages.Snapshot},
+		{&snap.GalleryVers, m.galleryImageVersions.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -241,6 +255,13 @@ func (m *Mock) restoreStores(snap *vmSnapshot) error {
 		{snap.AvailSets, m.availabilitySets.LoadSnapshot},
 		{snap.PPGs, m.proximityPlacementGroups.LoadSnapshot},
 		{snap.DESs, m.diskEncryptionSets.LoadSnapshot},
+		{snap.HostGroups, m.hostGroups.LoadSnapshot},
+		{snap.Hosts, m.dedicatedHosts.LoadSnapshot},
+		{snap.ResGroups, m.reservationGroups.LoadSnapshot},
+		{snap.Reservations, m.capacityReservations.LoadSnapshot},
+		{snap.Galleries, m.galleries.LoadSnapshot},
+		{snap.GalleryImgs, m.galleryImages.LoadSnapshot},
+		{snap.GalleryVers, m.galleryImageVersions.LoadSnapshot},
 	}
 
 	for _, l := range loads {

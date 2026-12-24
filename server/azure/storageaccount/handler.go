@@ -109,15 +109,16 @@ type attrBackend interface {
 // storage bucket driver.
 type Handler struct {
 	bucket     storagedriver.Bucket
-	accounts   storagedriver.AzureStorageAccounts    // nil when the driver doesn't model accounts
-	containers containerBackend                      // nil when the driver doesn't expose container properties
-	attrs      attrBackend                           // nil when the driver doesn't expose account attributes
-	keys       storagedriver.StorageAccountKeys      // nil when the driver doesn't expose access keys
-	blobSvc    storagedriver.BlobServiceConfig       // nil when the driver doesn't expose blob service properties
-	encryption storagedriver.AccountEncryptionConfig // nil when the driver doesn't expose account encryption
-	settings   storagedriver.AccountServiceSettings  // nil when the driver doesn't keep account settings
-	queues     mqdriver.MessageQueue                 // nil unless WithQueues wires the Queue Storage plane
-	tables     tabledriver.TableStorage              // nil unless WithTables wires the Table Storage plane
+	accounts   storagedriver.AzureStorageAccounts     // nil when the driver doesn't model accounts
+	mover      storagedriver.AzureStorageAccountMover // nil when the driver can't move accounts
+	containers containerBackend                       // nil when the driver doesn't expose container properties
+	attrs      attrBackend                            // nil when the driver doesn't expose account attributes
+	keys       storagedriver.StorageAccountKeys       // nil when the driver doesn't expose access keys
+	blobSvc    storagedriver.BlobServiceConfig        // nil when the driver doesn't expose blob service properties
+	encryption storagedriver.AccountEncryptionConfig  // nil when the driver doesn't expose account encryption
+	settings   storagedriver.AccountServiceSettings   // nil when the driver doesn't keep account settings
+	queues     mqdriver.MessageQueue                  // nil unless WithQueues wires the Queue Storage plane
+	tables     tabledriver.TableStorage               // nil unless WithTables wires the Table Storage plane
 }
 
 // New returns a storage-account handler backed by b.
@@ -125,6 +126,10 @@ func New(b storagedriver.Bucket) *Handler {
 	h := &Handler{bucket: b}
 	if a, ok := b.(storagedriver.AzureStorageAccounts); ok {
 		h.accounts = a
+	}
+
+	if mv, ok := b.(storagedriver.AzureStorageAccountMover); ok {
+		h.mover = mv
 	}
 
 	if c, ok := b.(containerBackend); ok {

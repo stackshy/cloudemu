@@ -95,11 +95,7 @@ func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedr
 
 	delete(m.rgRes, rg.ID)
 	m.replicationGroups.Set(rg.ID, *rg)
-	m.recordEvent(sourceReplicationGroup, rg.ID, "Replication group created")
-
-	for _, member := range rg.MemberClusters {
-		m.recordEvent(sourceCacheCluster, member, "Cache cluster created")
-	}
+	m.recordGroupCreated(rg)
 
 	// Under AsyncSettle a fresh group reports creating until the window elapses
 	// (CreateReplicationGroup → creating → available); a no-op when settle is off.
@@ -467,8 +463,7 @@ func (m *Mock) ModifyReplicationGroup(
 		}
 
 		if len(rg.NodeGroups) > 0 {
-			resizeReplicas(&rg, &rg.NodeGroups[0], numCacheNodes-1, nil, arnRegion(rg.ARN, m.opts.Region))
-			syncShape(&rg)
+			m.resizeGroup(&rg, numCacheNodes)
 		}
 	}
 
@@ -483,6 +478,18 @@ func (m *Mock) ModifyReplicationGroup(
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil
+}
+
+// resizeGroup sets the node count of a cluster-mode-disabled group's only shard
+// and logs the member clusters it adds or removes. The caller holds mu.
+func (m *Mock) resizeGroup(rg *cachedriver.ReplicationGroup, numCacheNodes int) {
+	before := slices.Clone(rg.NodeGroups[0].Members)
+
+	resizeReplicas(rg, &rg.NodeGroups[0], numCacheNodes-1, nil, arnRegion(rg.ARN, m.opts.Region))
+	syncShape(rg)
+
+	after := rg.NodeGroups[0].Members
+	m.recordMemberChanges(membersNotIn(after, before), membersNotIn(before, after))
 }
 
 // ModifyReplicationGroupDescription replaces a replication group's
@@ -552,7 +559,7 @@ func (m *Mock) DeleteReplicationGroup(
 	}
 
 	m.mu.Lock()
-	m.recordEvent(sourceReplicationGroup, id, "Replication group deleted")
+	m.recordEvent(sourceReplicationGroup, id, fmt.Sprintf(msgRGDeleted, id))
 	m.mu.Unlock()
 
 	retained := ""
