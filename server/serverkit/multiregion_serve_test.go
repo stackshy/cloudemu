@@ -171,8 +171,8 @@ func TestAdminResetClearsAllRegions(t *testing.T) {
 
 	west := mrDynamo(t, ts.URL, mrWest)
 	east := mrDynamo(t, ts.URL, mrEast)
-	mrCreateTable(t, west, "w")
-	mrCreateTable(t, east, "e")
+	mrCreateTable(t, west, "wtab")
+	mrCreateTable(t, east, "etab")
 
 	resp, err := http.Post(ts.URL+admin.Prefix+"reset", "application/json", nil)
 	if err != nil {
