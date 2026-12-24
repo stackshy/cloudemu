@@ -3423,7 +3423,10 @@ re-issues fresh material.
 Certificate identifiers are ARNs. DNS-validation requests expose the CNAME
 validation record real clients read. Domain validation is auto-completed in the
 emulator (no real DNS/email round-trip), which is the local-dev analog of a
-validated public certificate.
+validated public certificate. With `--async-settle` a requested certificate is
+`PENDING_VALIDATION` first for a short window: only then does
+`ResendValidationEmail` succeed, and `GetCertificate` and `RenewCertificate`
+answer `RequestInProgressException`.
 
 **Total: 17 operations.**
 
