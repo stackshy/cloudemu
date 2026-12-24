@@ -147,12 +147,18 @@ func TestSDKACLsAndUsers(t *testing.T) {
 		t.Fatalf("expected acl with 1 user, got %+v", got.ACLs)
 	}
 
-	// Deleting a user still attached to an ACL must fail.
-	_, err = client.DeleteUser(ctx, &awsmemorydb.DeleteUserInput{UserName: aws.String("app")})
+	// Deleting a user also removes it from its ACLs.
+	if _, err := client.DeleteUser(ctx, &awsmemorydb.DeleteUserInput{UserName: aws.String("app")}); err != nil {
+		t.Fatalf("DeleteUser: %v", err)
+	}
 
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorCode() != "InvalidParameterValueException" {
-		t.Fatalf("DeleteUser in-use: got %v, want InvalidParameterValueException", err)
+	got, err = client.DescribeACLs(ctx, &awsmemorydb.DescribeACLsInput{ACLName: aws.String("app-acl")})
+	if err != nil {
+		t.Fatalf("DescribeACLs: %v", err)
+	}
+
+	if len(got.ACLs) != 1 || len(got.ACLs[0].UserNames) != 0 {
+		t.Fatalf("expected acl without users, got %+v", got.ACLs)
 	}
 }
 

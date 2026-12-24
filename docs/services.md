@@ -1420,7 +1420,7 @@ rather than reusing `services/cache`. Served as AWS JSON 1.1 on the
 | `UntagResource` | `(ctx, arn, keys) ([]Tag, error)` |
 | `ListTags` | `(ctx, arn) ([]Tag, error)` |
 | `DescribeEngineVersions` | `(ctx, engine, version) ([]EngineVersionInfo, error)` |
-| `DescribeEvents` | `(ctx) ([]Event, error)` |
+| `DescribeEvents` | `(ctx, EventFilter) ([]Event, error)` |
 
 ### Multi-Region Clusters (optional capability: `MultiRegion`)
 
