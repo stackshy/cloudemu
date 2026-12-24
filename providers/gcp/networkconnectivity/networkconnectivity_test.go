@@ -3,6 +3,7 @@ package networkconnectivity
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -90,6 +91,10 @@ func TestHubCRUD(t *testing.T) {
 func TestSpokePatchMasked(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
+
+	if _, _, err := m.CreateHub(ctx, &nccdriver.Config{Project: "p", Location: "global", ID: "h1"}); err != nil {
+		t.Fatalf("CreateHub: %v", err)
+	}
 
 	created, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
 		Project: "p", Location: "us-central1", ID: "s",
@@ -202,5 +207,112 @@ func TestMissingIDRejected(t *testing.T) {
 	if _, _, err := m.CreateHub(context.Background(),
 		&nccdriver.Config{Project: "p", Location: "global"}); !cerrors.IsInvalidArgument(err) {
 		t.Fatalf("empty id err = %v, want InvalidArgument", err)
+	}
+}
+
+func TestSpokeRequiresExistingHub(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s",
+		Fields: fields(map[string]string{"hub": "missing"}),
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("CreateSpoke against missing hub: err = %v, want NotFound", err)
+	}
+
+	want := `hubs "projects/p/locations/global/hubs/missing" not found`
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("missing bare hub message = %v, want it to contain %q", err, want)
+	}
+}
+
+func TestSpokeHubFullNameForms(t *testing.T) {
+	ctx := context.Background()
+
+	tests := []struct {
+		name    string
+		hubProj string // project of the hub that exists
+		ref     string // hub field sent by the spoke
+		wantOK  bool
+	}{
+		{"full name by project id", "p", "projects/p/locations/global/hubs/h1", true},
+		{"project number resolves to spoke project", "p", "projects/123456789012/locations/global/hubs/h1", true},
+		{"cross-project full name", "other", "projects/other/locations/global/hubs/h1", true},
+		{"project number, hub in other project", "other", "projects/123456789012/locations/global/hubs/h1", false},
+		{"nested project path is rejected", "p", "projects/p/locations/global/hubs/projects/p/locations/global/hubs/h1", false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newMock(t)
+
+			if _, _, err := m.CreateHub(ctx, &nccdriver.Config{
+				Project: tc.hubProj, Location: "global", ID: "h1",
+			}); err != nil {
+				t.Fatalf("CreateHub: %v", err)
+			}
+
+			_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+				Project: "p", Location: "us-central1", ID: "s",
+				Fields: fields(map[string]string{"hub": tc.ref}),
+			})
+
+			if tc.wantOK && err != nil {
+				t.Errorf("CreateSpoke(hub=%q): err = %v, want success", tc.ref, err)
+			}
+
+			if !tc.wantOK && !cerrors.IsNotFound(err) {
+				t.Errorf("CreateSpoke(hub=%q): err = %v, want NotFound", tc.ref, err)
+			}
+		})
+	}
+}
+
+func TestSpokeHubNotFoundMessageUsesResolvedKey(t *testing.T) {
+	m := newMock(t)
+
+	_, _, err := m.CreateSpoke(context.Background(), &nccdriver.Config{
+		Project: "fake-proj", Location: "us-central1", ID: "s",
+		Fields: fields(map[string]string{"hub": "projects/other/locations/global/hubs/nope"}),
+	})
+
+	want := `hubs "projects/other/locations/global/hubs/nope" not found`
+	if err == nil || !strings.Contains(err.Error(), want) || strings.Count(err.Error(), "projects/") != 1 {
+		t.Errorf("err = %v, want message containing %q once", err, want)
+	}
+}
+
+func TestSpokeHubRealProjectNumber(t *testing.T) {
+	ctx := context.Background()
+	m := newMock(t)
+	m.SetProjectNumberResolver(func(number string) (string, bool) {
+		if number == "549260000001" {
+			return "real-proj-3", true
+		}
+
+		return "", false
+	})
+
+	if _, _, err := m.CreateHub(ctx, &nccdriver.Config{
+		Project: "real-proj-3", Location: "global", ID: "rh",
+	}); err != nil {
+		t.Fatalf("CreateHub: %v", err)
+	}
+
+	if _, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s",
+		Fields: fields(map[string]string{"hub": "projects/549260000001/locations/global/hubs/rh"}),
+	}); err != nil {
+		t.Errorf("CreateSpoke with real project number: err = %v, want success", err)
+	}
+
+	_, _, err := m.CreateSpoke(ctx, &nccdriver.Config{
+		Project: "p", Location: "us-central1", ID: "s2",
+		Fields: fields(map[string]string{"hub": "projects/549260000002/locations/global/hubs/rh"}),
+	})
+	if !cerrors.IsNotFound(err) {
+		t.Errorf("CreateSpoke with unknown project number: err = %v, want NotFound", err)
 	}
 }
