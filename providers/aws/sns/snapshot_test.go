@@ -69,3 +69,35 @@ func TestSnapshotEmpty(t *testing.T) {
 
 	assert.True(t, bytes.Equal(data, data2))
 }
+
+// TestSnapshotKeepsPendingTokenAndDataProtectionPolicy proves the pending
+// http(s) confirmation token and the data protection policy survive a restore,
+// so a confirmation issued before a snapshot can still be completed after it.
+func TestSnapshotKeepsPendingTokenAndDataProtectionPolicy(t *testing.T) {
+	ctx := context.Background()
+	src := newTestMock()
+
+	_, err := src.CreateTopic(ctx, driver.TopicConfig{Name: "web"})
+	require.NoError(t, err)
+
+	sub, err := src.Subscribe(ctx, driver.SubscriptionConfig{TopicID: "web", Protocol: "http", Endpoint: "http://127.0.0.1:1/x"})
+	require.NoError(t, err)
+	require.NotEmpty(t, sub.ConfirmationToken)
+
+	policy := `{"Name":"p","Version":"2021-06-01","Statement":[{}]}`
+	require.NoError(t, src.PutDataProtectionPolicy(ctx, "web", policy))
+
+	data, err := src.Snapshot(ctx, true)
+	require.NoError(t, err)
+
+	dst := newTestMock()
+	require.NoError(t, dst.Restore(ctx, data))
+
+	got, err := dst.GetDataProtectionPolicy(ctx, "web")
+	require.NoError(t, err)
+	assert.Equal(t, policy, got)
+
+	confirmed, err := dst.ConfirmSubscription(ctx, "web", sub.ConfirmationToken)
+	require.NoError(t, err)
+	assert.Equal(t, "confirmed", confirmed.Status)
+}

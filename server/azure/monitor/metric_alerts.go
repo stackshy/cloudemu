@@ -266,7 +266,7 @@ func mapOperator(op string) string {
 // mapAggregation maps an Azure timeAggregation to a driver statistic.
 func mapAggregation(agg string) string {
 	switch agg {
-	case "Total":
+	case aggTotal:
 		return "Sum"
 	case "Count":
 		return "SampleCount"

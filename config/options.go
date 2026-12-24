@@ -77,9 +77,10 @@ type Options struct {
 	// request's Bearer token claims (audience, expiry, principal) and rejects
 	// missing/malformed/expired/wrong-audience tokens with 401. The token
 	// signature is NOT verified, because cloudemu has no Azure AD signing key, so
-	// Azure enforcement is claims-based authentication only. See WithEnforceAuth
-	// for the exact scope and limitations. Default false, which accepts any
-	// credentials as before (the historical behavior).
+	// Azure enforcement is claims-based authentication only. GCP requires a
+	// bearer token the emulator issued (or the admin token), authentication only.
+	// See WithEnforceAuth for the exact scope and limitations. Default false,
+	// which accepts any credentials as before (the historical behavior).
 	EnforceAuth bool
 }
 
@@ -218,6 +219,16 @@ func WithAsyncSettle() Option {
 //     IAM policies defined. A valid IAM user or role with NO policies is left
 //     unrestricted here (real AWS implicit-denies a policy-less principal), and
 //     the account-admin/root and ASIA bootstrap identities are always allowed.
+//
+// GCP: bearer authentication. Each request needs an "Authorization: Bearer"
+// token that is an access token the emulator issued (from its /token endpoint,
+// which takes the jwt-bearer grant with a service-account key created by
+// keys.create, or from generateAccessToken), a JWT self-signed with such a key,
+// or the serve admin token. Anything else gets Google's 401 UNAUTHENTICATED.
+// The token endpoint, API discovery, GCS signed URLs and /_cloudemu need no
+// token.
+//   - This is authentication only: project IAM roles are not evaluated, and API
+//     keys (?key=) are refused.
 //
 // Azure: claims-based bearer authentication. The wire server requires an
 // "Authorization: Bearer <jwt>" on each request, validates the token's claims

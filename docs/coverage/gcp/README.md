@@ -20,7 +20,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [CloudIDS](./cloudids.md) | `cloudids` | 6 |
 | [CloudLogging](./cloudlogging.md) | `logging` | 17 |
 | [CloudMonitoring](./cloudmonitoring.md) | `monitoring` | 12 |
-| [CloudRun](./cloudrun.md) | `cloudrun` | 18 |
+| [CloudRun](./cloudrun.md) | `cloudrun` | 25 |
 | [CloudSQL](./cloudsql.md) | (provider-native) | 21 |
 | [CloudTasks](./cloudtasks.md) | `cloudtasks` | 16 |
 | [Cloudasset](./cloudasset.md) | (provider-native) | 11 |
@@ -38,7 +38,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Firestore](./firestore.md) | `database` | 24 |
 | [GCE](./gce.md) | `compute` | 37 |
 | [GCS](./gcs.md) | `storage` | 35 |
-| [GKE](./gke.md) | (provider-native) | 28 |
+| [GKE](./gke.md) | (provider-native) | 32 |
 | [GKEBackup](./gkebackup.md) | `gkebackup` | 11 |
 | [GKEHub](./gkehub.md) | `gkehub` | 16 |
 | [IAM](./iam.md) | `iam` | 40 |
@@ -49,6 +49,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [Memorystore](./memorystore.md) | `cache` | 17 |
 | [Metastore](./metastore.md) | `metastore` | 6 |
 | [NetworkConnectivity](./networkconnectivity.md) | `networkconnectivity` | 11 |
+| [OAuth](./oauth.md) | (provider-native) | 1 |
 | [PrivateCA](./privateca.md) | `privateca` | 26 |
 | [PubSub](./pubsub.md) | `messagequeue` | 14 |
 | [ResourceManager](./resourcemanager.md) | (provider-native) | 13 |
@@ -57,7 +58,7 @@ Services cloudemu emulates for GCP, by native name. Back to the [cross-provider 
 | [SecureSourceManager](./securesourcemanager.md) | `securesourcemanager` | 15 |
 | [ServiceDirectory](./servicedirectory.md) | `servicedirectory` | 15 |
 | [Servicenetworking](./servicenetworking.md) | (provider-native) | 3 |
-| [Spanner](./spanner.md) | `spanner` | 12 |
+| [Spanner](./spanner.md) | `spanner` | 25 |
 | [VPC](./vpc.md) | `networking` | 57 |
 | [VPCAccess](./vpcaccess.md) | `vpcaccess` | 6 |
 | [VertexAI](./vertexai.md) | `vertexai` | 127 |

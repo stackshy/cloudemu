@@ -254,6 +254,13 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp azur
 		size = h.sourceSize(r.Context(), sourceID)
 	}
 
+	if createOption == createOptionEmpty && size == 0 {
+		azurearm.WriteError(w, http.StatusBadRequest, "InvalidParameter",
+			"Required parameter 'diskSizeGB' is missing (null). It is required when creationData.createOption is 'Empty'.")
+
+		return
+	}
+
 	cfg := computedriver.VolumeConfig{
 		Size:             size,
 		VolumeType:       skuName(req.SKU),
@@ -323,7 +330,10 @@ func (h *Handler) writeDiskCreateResponse(
 	}
 
 	body := h.toDiskResponse(r.Context(), vol, rp, location)
-	body.SKU = req.SKU
+	if req.SKU != nil {
+		// Echo the sku the way ARM stores it: the name in canonical case.
+		body.SKU = &diskSKU{Name: vol.VolumeType, Tier: req.SKU.Tier}
+	}
 
 	writeDiskAsync(w, r, rp.Subscription, "disk-create-"+rp.ResourceName, body)
 }

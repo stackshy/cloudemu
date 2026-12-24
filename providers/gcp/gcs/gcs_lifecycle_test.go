@@ -90,7 +90,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 		require.NoError(t, getErr, "GetObject(%q)", o.key)
 		assert.Equal(t, o.data, got.Data, "data mismatch for %q", o.key)
 		assert.Equal(t, o.contentType, got.Info.ContentType)
-		assert.Equal(t, sha256Hex(o.data), got.Info.ETag)
+		assert.Equal(t, objectETag(got.Info.Generation, 1), got.Info.ETag)
 		assert.Equal(t, int64(len(o.data)), got.Info.Size)
 
 		for k, v := range o.metadata {
@@ -112,7 +112,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 	info, err := m.HeadObject(ctx, bucket, "media/big.blob")
 	require.NoError(t, err)
 	assert.Equal(t, int64(len(bigPayload)), info.Size)
-	assert.Equal(t, sha256Hex(bigPayload), info.ETag)
+	assert.Equal(t, objectETag(info.Generation, 1), info.ETag)
 	assert.Equal(t, "large", info.Metadata["size-class"])
 
 	// Overwrite replaces everything, including tags and ETag.
@@ -124,7 +124,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte("v2 body"), got.Data)
 	assert.Equal(t, "text/markdown", got.Info.ContentType)
-	assert.Equal(t, sha256Hex([]byte("v2 body")), got.Info.ETag)
+	assert.Equal(t, objectETag(got.Info.Generation, 1), got.Info.ETag)
 
 	tags, err := m.GetObjectTagging(ctx, bucket, "docs/readme.txt")
 	require.NoError(t, err)
@@ -167,7 +167,7 @@ func TestFullObjectLifecycle(t *testing.T) {
 	cp, err := m.GetObject(ctx, dstBucket, "backup/big.blob")
 	require.NoError(t, err)
 	assert.Equal(t, bigPayload, cp.Data)
-	assert.Equal(t, srcInfo.ETag, cp.Info.ETag, "copy must preserve ETag")
+	assert.NotEqual(t, srcInfo.ETag, cp.Info.ETag, "a copy is a new generation with its own etag")
 	assert.Equal(t, srcInfo.ContentType, cp.Info.ContentType)
 	assert.Equal(t, "large", cp.Info.Metadata["size-class"])
 	assert.NotEqual(t, srcInfo.LastModified, cp.Info.LastModified,
@@ -472,7 +472,7 @@ func TestMultipartLifecycle(t *testing.T) {
 	assert.Equal(t, append(append([]byte{}, part2...), part1...), obj.Data,
 		"GCS mock concatenates parts in caller order")
 	assert.Equal(t, "application/octet-stream", obj.Info.ContentType)
-	assert.Equal(t, sha256Hex(obj.Data), obj.Info.ETag)
+	assert.Equal(t, objectETag(obj.Info.Generation, 1), obj.Info.ETag)
 	assert.NotNil(t, obj.Info.Metadata, "completed multipart object has non-nil metadata")
 
 	// Upload is consumed by Complete: further ops on it are NotFound.

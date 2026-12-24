@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -50,10 +51,18 @@ func TestSDKContainerNameValidation(t *testing.T) {
 	ctx := context.Background()
 	client := newSoftDeleteClient(t, storagedriver.BlobServiceProperties{})
 
-	for _, name := range []string{"Bad_Name", "ab", "-lead", "dou--ble"} {
+	for _, name := range []string{"Bad_Name", "-lead", "dou--ble"} {
 		_, err := client.CreateContainer(ctx, name, nil)
 		if !bloberror.HasCode(err, "InvalidResourceName") {
 			t.Errorf("create container %q: want InvalidResourceName, got %v", name, err)
+		}
+	}
+
+	// A length violation is OutOfRangeInput, not InvalidResourceName.
+	for _, name := range []string{"ab", strings.Repeat("a", 64)} {
+		_, err := client.CreateContainer(ctx, name, nil)
+		if !bloberror.HasCode(err, bloberror.OutOfRangeInput) {
+			t.Errorf("create container %q: want OutOfRangeInput, got %v", name, err)
 		}
 	}
 
@@ -102,7 +111,7 @@ func TestSDKUploadAccessTierReported(t *testing.T) {
 	_, err = client.UploadStream(ctx, "tiers", "bad.txt", bytes.NewReader([]byte("x")), &azblob.UploadStreamOptions{AccessTier: &bad})
 
 	var respErr *azcore.ResponseError
-	if !errors.As(err, &respErr) || respErr.StatusCode != 400 {
-		t.Errorf("invalid tier: want 400, got %v", err)
+	if !errors.As(err, &respErr) || respErr.StatusCode != 400 || respErr.ErrorCode != "InvalidHeaderValue" {
+		t.Errorf("invalid tier: want 400 InvalidHeaderValue, got %v", err)
 	}
 }

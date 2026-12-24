@@ -3,6 +3,7 @@ package sfn
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"time"
 
@@ -56,13 +57,39 @@ func (m *Mock) runExecution(ctx context.Context, in driver.StartExecutionInput, 
 	arn := m.execARN(arnRegion(in.StateMachineArn, m.opts.Region), smName, name)
 	now := m.now()
 
-	res := interpret(ctx, definition, &asl.RunInput{
+	spec := &runSpec{definition: definition, input: asl.RunInput{
 		Input: in.Input, ExecArn: arn, ExecName: name, SMArn: in.StateMachineArn,
 		SMName: smName, RoleArn: roleArn, StartTime: now, SettleBase: settle.DefaultExecutionSettle,
 		InvokeLambda: m.lambdaInvoker(),
-	})
+	}}
 
-	exec := execFromResult(arn, name, in, now, res)
+	// A STANDARD run that can park on a callback, activity or .sync wait runs on
+	// a goroutine; everything else completes inline.
+	if async && smType == driver.TypeStandard && needsBackground(definition) {
+		spec.input.SettleBase = 0
+
+		return m.startBackground(ctx, &in, spec, arn, name, now)
+	}
+
+	spec.input.Integrations = m.integrations()
+	if !async || smType != driver.TypeStandard {
+		spec.input.Integrations = expressIntegrations{m.integrations()}
+	}
+
+	res := interpret(ctx, definition, &spec.input)
+
+	return m.storeInline(ctx, &in, spec, smType, async, res)
+}
+
+// storeInline records an execution the interpreter completed inline and
+// publishes its start/close side effects.
+func (m *Mock) storeInline(
+	ctx context.Context, in *driver.StartExecutionInput, spec *runSpec, smType string, async bool, res *asl.RunResult,
+) (*driver.Execution, error) {
+	now := m.now()
+	arn, name := spec.input.ExecArn, spec.input.ExecName
+	exec := execFromResult(arn, name, *in, now, res)
+	exec.Definition = spec.definition
 
 	// A synchronous execution (StartSyncExecution) returns its terminal result
 	// immediately, so it carries no settle window; only the asynchronous
@@ -118,11 +145,11 @@ func interpret(ctx context.Context, definition string, in *asl.RunInput) *asl.Ru
 	def, err := asl.Parse(definition)
 	if err != nil {
 		return &asl.RunResult{
-			Status: driver.ExecStatusFailed, Error: "States.Runtime", Cause: err.Error(),
+			Status: driver.ExecStatusFailed, Error: errStatesRuntime, Cause: err.Error(),
 			History: []driver.HistoryEvent{
 				{ID: 1, Type: "ExecutionStarted", Timestamp: in.StartTime, Input: emptyOr(in.Input)},
 				{ID: 2, PreviousEventID: 1, Type: "ExecutionFailed", Timestamp: in.StartTime,
-					Error: "States.Runtime", Cause: err.Error()},
+					Error: errStatesRuntime, Cause: err.Error()},
 			},
 		}
 	}
@@ -139,6 +166,7 @@ func execFromResult(
 		Status: res.Status, Input: in.Input, Output: res.Output,
 		Error: res.Error, Cause: res.Cause,
 		StartDate: now, StopDate: now, History: res.History,
+		FailedState: res.FailedState, FailedStateInput: res.FailedInput, FailedStatePartial: res.FailedPartial,
 	}
 }
 
@@ -326,6 +354,26 @@ func (m *Mock) abortExecution(ed *execData, errCode, cause string) (time.Time, *
 
 	now := m.now()
 
+	// A run parked on a callback/activity/.sync wait is stopped for real: its
+	// interpreter is canceled and the execution closes ABORTED with the caller's
+	// error/cause. The parked state is kept as the redrive resume point.
+	if ed.running && ed.exec.Status == driver.ExecStatusRunning {
+		ed.exec.Status = driver.ExecStatusAborted
+		ed.exec.StopDate = now
+		ed.exec.Error, ed.exec.Cause = errCode, cause
+		ed.exec.History = abortHistory(ed.exec.History, lastEventTime(ed.exec.History, now), errCode, cause)
+		ed.closeEmitted = true
+		ed.running = false
+
+		if ed.run != nil {
+			ed.run.cancel(nil)
+		}
+
+		aborted := ed.exec
+
+		return now, &aborted
+	}
+
 	// Pinned: StopExecution on an already-closed execution returns 200 with the
 	// stored stop date and changes nothing. The API reference documents no
 	// error for this case and the behavior is not verified against live AWS.
@@ -352,6 +400,19 @@ func (m *Mock) abortExecution(ed *execData, errCode, cause string) (time.Time, *
 	return ed.exec.StopDate, nil
 }
 
+// lastEventTime is now, or the time of the latest event when that is later. A
+// run stamps its events with a settle offset, and those of a run that is being
+// stopped have happened: none may be cut from the history.
+func lastEventTime(events []driver.HistoryEvent, now time.Time) time.Time {
+	for i := range events {
+		if events[i].Timestamp.After(now) {
+			now = events[i].Timestamp
+		}
+	}
+
+	return now
+}
+
 // abortHistory trims an execution's history to the events already observable at
 // now (those whose Timestamp has elapsed) and appends a terminal ExecutionAborted
 // event, so an aborted run's history never shows its would-be terminal success.
@@ -370,7 +431,7 @@ func abortHistory(events []driver.HistoryEvent, now time.Time, errCode, cause st
 	}
 
 	return append(visible, driver.HistoryEvent{
-		ID: prev + 1, PreviousEventID: prev, Type: "ExecutionAborted",
+		ID: prev + 1, PreviousEventID: prev, Type: evAborted,
 		Timestamp: now, Error: errCode, Cause: cause,
 	})
 }
@@ -458,11 +519,15 @@ func (m *Mock) GetExecutionHistory(ctx context.Context, arn string, reverse bool
 	return events, nil
 }
 
-// RedriveExecution restarts a FAILED, ABORTED or TIMED_OUT STANDARD execution,
-// as real Step Functions does. The emulator does not re-run the workflow: the
-// redriven run succeeds, is counted in redriveCount, stamps redriveDate, and
-// publishes its RUNNING -> SUCCEEDED status changes. A RUNNING or SUCCEEDED
-// execution, or any EXPRESS one, is rejected with ExecutionNotRedrivable.
+// RedriveExecution restarts a FAILED, ABORTED or TIMED_OUT STANDARD execution
+// from the state that failed, with that state's original input, as real Step
+// Functions does: earlier steps are not re-run, the prior error/cause are
+// cleared, redriveCount/redriveDate are updated and an ExecutionRedriven event
+// is appended to the same history. A RUNNING or SUCCEEDED execution, or any
+// EXPRESS one, is rejected with ExecutionNotRedrivable. A Parallel/Map failure
+// resumes at the whole top-level state (not just the failed branches), and an
+// execution aborted while still inside its AsyncSettle window has no recorded
+// failing state and so resumes from StartAt.
 func (m *Mock) RedriveExecution(ctx context.Context, arn string) (*driver.RedriveResult, error) {
 	ed, err := m.getExec(arn)
 	if err != nil {
@@ -482,41 +547,133 @@ func (m *Mock) RedriveExecution(ctx context.Context, arn string) (*driver.Redriv
 	// so the original failure is not lost behind the redrive.
 	m.settleClose(ctx, ed, m.now())
 
-	redriven, err := m.redrive(ed)
+	if werr := awaitRunExit(ctx, ed); werr != nil {
+		return nil, werr
+	}
+
+	redriven, background, err := m.redrive(ctx, ed)
 	if err != nil {
 		return nil, err
 	}
 
-	m.executionClosed(ctx, &redriven, redrivenPrefix)
-	m.emitExecutionStarted(ctx, &redriven, true)
+	// A parked redrive publishes its close when its goroutine ends, a stopped one
+	// when StopExecution closed it.
+	if !background {
+		m.executionClosed(ctx, &redriven, redrivenPrefix)
+		m.emitExecutionStatus(ctx, &redriven, redriven.Status)
+	}
 
 	return &driver.RedriveResult{RedriveDate: redriven.RedriveDate}, nil
 }
 
 // redrive is RedriveExecution's locked core. It checks redrivability against
-// the execution's observed status (a still-settling run is RUNNING) and returns
-// the redriven record.
-func (m *Mock) redrive(ed *execData) (driver.Execution, error) {
+// the execution's observed status (a still-settling run is RUNNING), re-runs the
+// interpreter from the failed state with the definition the execution started
+// with, and returns the redriven record. The run itself does not hold ed.mu: a
+// Lambda function it calls may read or stop this execution. background is true
+// when the run's close is published elsewhere, because it continues on a
+// goroutine or because StopExecution closed it meanwhile.
+func (m *Mock) redrive(ctx context.Context, ed *execData) (out driver.Execution, background bool, err error) {
 	ed.mu.Lock()
-	defer ed.mu.Unlock()
 
 	now := m.now()
 
 	observed := observedExec(&ed.exec, ed.settle, now).Status
 	if status, reason := driver.ExecutionRedriveStatus(observed); status != driver.RedriveStatusRedrivable {
-		return driver.Execution{}, execNotRedrivable("%s", reason)
+		ed.mu.Unlock()
+		return driver.Execution{}, false, execNotRedrivable("%s", reason)
 	}
 
-	ed.exec.Status = driver.ExecStatusSucceeded
-	ed.exec.StopDate = now
-	ed.closeEmitted = true
-	// The redriven run succeeded, so the prior failure's error/cause no longer
-	// describe the execution.
-	ed.exec.Error, ed.exec.Cause = "", ""
+	sd, err := m.getSM(ed.exec.StateMachineArn)
+	if err != nil {
+		ed.mu.Unlock()
+		return driver.Execution{}, false, err
+	}
+
+	sd.mu.RLock()
+	smName, definition, roleArn := sd.sm.Name, sd.sm.Definition, sd.sm.RoleArn
+	sd.mu.RUnlock()
+
+	if ed.exec.Definition != "" {
+		definition = ed.exec.Definition
+	}
+
+	spec := &runSpec{definition: definition, input: asl.RunInput{
+		Input: ed.exec.Input, ExecArn: ed.exec.ARN, ExecName: ed.exec.Name, SMArn: ed.exec.StateMachineArn,
+		SMName: smName, RoleArn: roleArn, StartTime: ed.exec.StartDate, ResumeTime: now, SettleBase: settle.DefaultExecutionSettle,
+		InvokeLambda: m.lambdaInvoker(), Integrations: m.integrations(),
+		Redrive: true, ResumeAt: ed.exec.FailedState, ResumeInput: ed.exec.FailedStateInput, ResumePartial: ed.exec.FailedStatePartial,
+		PrevHistory: append([]driver.HistoryEvent(nil), ed.exec.History...),
+	}}
+
 	ed.exec.RedriveCount++
 	ed.exec.RedriveDate = now
+	ed.exec.Error, ed.exec.Cause = "", ""
+	ed.closeEmitted = true
 
-	return ed.exec, nil
+	h := m.newRun(ctx)
+	ed.exec.Status, ed.exec.StopDate, ed.exec.Output = driver.ExecStatusRunning, time.Time{}, ""
+	ed.running, ed.run, ed.settle = true, h, settle.Window{}
+	out = ed.exec
+
+	parks := needsBackground(definition)
+
+	runCtx := h.ctx
+	if !parks {
+		runCtx = h.callerContext(ctx)
+	}
+
+	ed.mu.Unlock()
+
+	if parks {
+		spec.input.SettleBase = 0
+		<-m.launch(ctx, ed, h, spec, redrivenPrefix)
+
+		return out, true, nil
+	}
+
+	if closed, ok := m.redriveInline(runCtx, ed, h, spec); ok {
+		return closed, false, nil
+	}
+
+	return out, true, nil
+}
+
+// redriveInline runs a redrive that cannot park to its end and records the
+// outcome. ok is false when the execution was stopped, or the mock closed,
+// while it ran.
+func (m *Mock) redriveInline(ctx context.Context, ed *execData, h *runHandle, spec *runSpec) (out driver.Execution, ok bool) {
+	defer h.set.wg.Done()
+	defer h.finish()
+	defer h.cancel(nil)
+
+	announce := m.streamHistory(context.WithoutCancel(ctx), ed, h, &spec.input, func() {})
+	res := interpret(ctx, spec.definition, &spec.input)
+
+	announce()
+
+	ed.mu.Lock()
+	defer ed.mu.Unlock()
+
+	if ed.run != h || errors.Is(context.Cause(h.ctx), errMockClosed) {
+		return driver.Execution{}, false
+	}
+
+	ed.recordResumePoint(res)
+
+	if ed.exec.Status != driver.ExecStatusRunning {
+		return driver.Execution{}, false
+	}
+
+	redriven := spec.input.ResumeTime
+
+	ed.exec.Status, ed.exec.Output, ed.exec.Error, ed.exec.Cause = res.Status, res.Output, res.Error, res.Cause
+	ed.exec.History = res.History
+	ed.exec.StopDate = redriven
+	ed.running = false
+	ed.settle = settle.Pending(driver.ExecStatusRunning, redriven, m.opts.SettleDuration(settle.DefaultExecutionSettle+res.WaitTotal))
+
+	return ed.exec, true
 }
 
 func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn string) (*driver.StateMachine, error) {
@@ -530,4 +687,35 @@ func (m *Mock) DescribeStateMachineForExecution(_ context.Context, executionArn 
 	ed.mu.RUnlock()
 
 	return m.DescribeStateMachine(context.Background(), smArn)
+}
+
+// redriveExitWait bounds how long a redrive waits for the stopped run's
+// goroutine to exit, so its resume point is recorded before it is read.
+const redriveExitWait = 2 * time.Second
+
+// awaitRunExit waits (bounded) for the previous run of a closed execution to
+// finish unwinding, so its resume point is recorded before a redrive reads it.
+// A RUNNING execution needs no wait (the redrive rejects it). If the old run does
+// not exit in time the redrive is refused, retryably, rather than resuming from a
+// stale point.
+func awaitRunExit(ctx context.Context, ed *execData) error {
+	ed.mu.RLock()
+	h, status := ed.run, ed.exec.Status
+	ed.mu.RUnlock()
+
+	if h == nil || status == driver.ExecStatusRunning {
+		return nil
+	}
+
+	t := time.NewTimer(redriveExitWait)
+	defer t.Stop()
+
+	select {
+	case <-h.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return execNotRedrivable("Execution %s is still closing; retry the redrive shortly", ed.exec.ARN)
+	}
 }

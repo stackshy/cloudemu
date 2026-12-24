@@ -62,17 +62,17 @@ func TestSDKFirewallPatchAndUpdateMutableFields(t *testing.T) {
 			TargetTags:   []string{"db"},
 			Disabled:     ptrBool(true),
 			LogConfig:    &computepb.FirewallLogConfig{Enable: ptrBool(true)},
-			Denied:       []*computepb.Denied{{IPProtocol: ptrStr("udp")}},
+			Allowed:      []*computepb.Allowed{{IPProtocol: ptrStr("udp")}},
 		},
 	})
 	waitFwOp(t, ctx, op, err)
 
 	got := getFw(t, ctx, client, "fw-mut")
 	if got.GetDescription() != "d-b" || got.GetPriority() != 900 || !got.GetDisabled() ||
-		!got.GetLogConfig().GetEnable() || len(got.GetDenied()) != 1 ||
+		!got.GetLogConfig().GetEnable() || len(got.GetDenied()) != 0 ||
 		len(got.GetSourceRanges()) != 1 || got.GetSourceRanges()[0] != "192.168.0.0/16" ||
 		len(got.GetTargetTags()) != 1 || got.GetTargetTags()[0] != "db" ||
-		len(got.GetAllowed()) != 1 {
+		len(got.GetAllowed()) != 1 || got.GetAllowed()[0].GetIPProtocol() != "udp" {
 		t.Fatalf("patched firewall = %+v", got)
 	}
 

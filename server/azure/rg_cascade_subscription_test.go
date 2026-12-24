@@ -23,7 +23,7 @@ func TestResourceGroupDeleteStaysInSubscription(t *testing.T) {
 		c.mustPut(disk, `{"location":"eastus","properties":{"creationData":{"createOption":"Empty"},"diskSizeGB":4}}`)
 
 		vm := res(sub, "Microsoft.Compute/virtualMachines", "vm"+suffix)
-		c.mustPut(vm, `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`)
+		c.mustPut(vm, `{"location":"eastus","properties":{`+vmCore+`}}`)
 
 		key := res(sub, "Microsoft.Compute/sshPublicKeys", "k"+suffix)
 		c.mustPut(key, `{"location":"eastus","properties":{"publicKey":"`+casSSHPK+`"}}`)

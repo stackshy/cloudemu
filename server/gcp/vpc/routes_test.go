@@ -14,6 +14,7 @@ import (
 func TestSDKRouteRoundTrip(t *testing.T) {
 	ts := newGCPNetServer(t)
 	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "default")
 
 	client, err := gcpcompute.NewRoutesRESTClient(ctx,
 		option.WithEndpoint(ts.URL),

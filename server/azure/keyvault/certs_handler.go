@@ -10,11 +10,19 @@
 // Coverage (Key Vault 7.x REST shapes):
 //
 //	POST   /certificates/{name}/create           : create (self-signed) certificate
+//	POST   /certificates/{name}/import           : import a PKCS#12 or PEM certificate
+//	PATCH  /certificates/{name}[/{version}]       : update attributes, tags and policy
+//	PATCH  /certificates/{name}/policy            : update certificate policy
+//	POST   /certificates/{name}/backup            : back up certificate (all versions, key and secret)
+//	POST   /certificates/restore                  : restore certificate from a backup
 //	GET    /certificates/{name}[/{version}]       : get current or specific version
 //	GET    /certificates/{name}/versions          : list versions
 //	GET    /certificates/{name}/policy            : get certificate policy
 //	GET    /certificates/{name}/pending           : get (completed) create operation
+//	PATCH  /certificates/{name}/pending           : request cancellation (the operation is already complete)
 //	GET    /certificates                          : list certificates
+//	PUT    /certificates/issuers/{name}           : set issuer (also GET, PATCH, DELETE); GET /certificates/issuers lists
+//	PUT    /certificates/contacts                 : set contacts (also GET, DELETE)
 //	DELETE /certificates/{name}                   : soft-delete certificate
 //	GET    /deletedcertificates                   : list deleted certificates
 //	GET    /deletedcertificates/{name}            : get deleted certificate
@@ -34,12 +42,14 @@ const (
 	deletedCertsPrefix = "/deletedcertificates"
 	pendingSeg         = "pending"
 	policySeg          = "policy"
+	importSeg          = "import"
 )
 
 // CertsHandler serves the Key Vault certificates data-plane API against a
 // backend that implements the Azure-specific KeyVaultCertificates surface.
 type CertsHandler struct {
-	kv secretsdriver.KeyVaultCertificates
+	kv  secretsdriver.KeyVaultCertificates
+	cfg secretsdriver.KeyVaultCertificateConfig
 }
 
 // NewCerts returns a certificates handler backed by s. s must implement the
@@ -47,8 +57,9 @@ type CertsHandler struct {
 // backend that does not is served 500 on every certificates data-plane call.
 func NewCerts(s secretsdriver.Secrets) *CertsHandler {
 	kv, _ := s.(secretsdriver.KeyVaultCertificates)
+	cfg, _ := s.(secretsdriver.KeyVaultCertificateConfig)
 
-	return &CertsHandler{kv: kv}
+	return &CertsHandler{kv: kv, cfg: cfg}
 }
 
 // Matches claims /certificates and /deletedcertificates data-plane requests.
@@ -80,6 +91,24 @@ func (h *CertsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *CertsHandler) routeCerts(w http.ResponseWriter, r *http.Request, tail string) {
+	// issuers and contacts are vault-level configuration, not certificate names.
+	switch {
+	case tail == issuersSeg:
+		h.routeIssuers(w, r, "")
+		return
+	case strings.HasPrefix(tail, issuersSeg+"/") && !strings.Contains(tail[len(issuersSeg)+1:], "/"):
+		h.routeIssuers(w, r, tail[len(issuersSeg)+1:])
+		return
+	case tail == contactsSeg:
+		h.routeContacts(w, r)
+		return
+	}
+
+	if tail == restoreSeg && r.Method == http.MethodPost {
+		h.restoreCertificate(w, r)
+		return
+	}
+
 	if tail == "" {
 		if r.Method == http.MethodGet {
 			h.listCertificates(w, r)
@@ -107,13 +136,16 @@ func (h *CertsHandler) routeBareCert(w http.ResponseWriter, r *http.Request, nam
 		h.getCertificate(w, r, name, "")
 	case http.MethodDelete:
 		h.deleteCertificate(w, r, name)
+	case http.MethodPatch:
+		h.updateCertificate(w, r, name, "")
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
 	}
 }
 
 // routeNamedCert dispatches /certificates/{name}/{sub} requests. sub is a
-// reserved segment (create/versions/policy/pending) or a certificate version.
+// reserved segment (create/import/backup/versions/policy/pending) or a
+// certificate version.
 func (h *CertsHandler) routeNamedCert(w http.ResponseWriter, r *http.Request, name, sub string) {
 	if h.routeReservedCertSub(w, r, name, sub) {
 		return
@@ -124,24 +156,47 @@ func (h *CertsHandler) routeNamedCert(w http.ResponseWriter, r *http.Request, na
 		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
 	case r.Method == http.MethodGet:
 		h.getCertificate(w, r, name, sub)
+	case r.Method == http.MethodPatch:
+		h.updateCertificate(w, r, name, sub)
 	default:
 		writeErr(w, http.StatusMethodNotAllowed, "BadRequest", "unsupported Key Vault operation")
 	}
 }
 
 // routeReservedCertSub handles the reserved sub-segments of
-// /certificates/{name} (create/versions/policy/pending), returning true when it
-// served the request.
+// /certificates/{name}, returning true when it served the request.
 func (h *CertsHandler) routeReservedCertSub(w http.ResponseWriter, r *http.Request, name, sub string) bool {
+	if r.Method == http.MethodPost {
+		return h.routeCertAction(w, r, name, sub)
+	}
+
 	switch {
-	case sub == createSeg && r.Method == http.MethodPost:
-		h.createCertificate(w, r, name)
 	case sub == versionsSeg && r.Method == http.MethodGet:
 		h.listCertificateVersions(w, r, name)
 	case sub == policySeg && r.Method == http.MethodGet:
 		h.getCertificatePolicy(w, r, name)
+	case sub == policySeg && r.Method == http.MethodPatch:
+		h.updateCertificatePolicy(w, r, name)
 	case sub == pendingSeg && r.Method == http.MethodGet:
 		h.getCertificateOperation(w, r, name)
+	case sub == pendingSeg && r.Method == http.MethodPatch:
+		h.updateCertificateOperation(w, r, name)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// routeCertAction handles POST /certificates/{name}/{create|import|backup}.
+func (h *CertsHandler) routeCertAction(w http.ResponseWriter, r *http.Request, name, sub string) bool {
+	switch sub {
+	case createSeg:
+		h.createCertificate(w, r, name)
+	case importSeg:
+		h.importCertificate(w, r, name)
+	case backupSeg:
+		h.backupCertificate(w, r, name)
 	default:
 		return false
 	}

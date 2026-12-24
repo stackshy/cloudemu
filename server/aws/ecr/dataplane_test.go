@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,6 @@ import (
 	"github.com/stackshy/cloudemu/v2"
 	"github.com/stackshy/cloudemu/v2/config"
 	awsserver "github.com/stackshy/cloudemu/v2/server/aws"
-	"github.com/stackshy/cloudemu/v2/server/aws/ecr"
 	crdriver "github.com/stackshy/cloudemu/v2/services/containerregistry/driver"
 )
 
@@ -339,6 +339,60 @@ func assertDescribed(t *testing.T, r *registry, digest string, size int64) {
 	if got := aws.ToInt64(desc.ImageDetails[0].ImageSizeInBytes); got != size {
 		t.Fatalf("imageSizeInBytes = %d, want %d", got, size)
 	}
+}
+
+// TestRegistryV2ManifestAcceptNegotiation checks GET and HEAD honour Accept.
+func TestRegistryV2ManifestAcceptNegotiation(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "team/app", "")
+
+	layer := []byte("layer")
+	config := []byte(`{"architecture":"amd64","os":"linux"}`)
+	layerDigest := r.pushMonolithic(t, "team/app", layer)
+	configDigest := r.pushMonolithic(t, "team/app", config)
+	manifest := imageManifest(configDigest, len(config), map[string]int{layerDigest: len(layer)})
+
+	put := putManifest(t, r, "team/app", "v1", manifest, ociManifestType)
+	wantStatus(t, "PUT manifest", put, http.StatusCreated)
+
+	accepted := []string{
+		"",
+		ociManifestType,
+		ociManifestType + ";q=0.9",
+		"application/*",
+		"*/*",
+		"application/vnd.docker.distribution.manifest.v2+json, " + ociManifestType,
+	}
+
+	for _, accept := range accepted {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "GET Accept "+strconv.Quote(accept), get, http.StatusOK)
+
+		if get.header.Get("Content-Type") != ociManifestType || !bytes.Equal(get.body, manifest) {
+			t.Fatalf("GET Accept %q: Content-Type %q, body %s", accept, get.header.Get("Content-Type"), get.body)
+		}
+	}
+
+	rejected := []string{
+		"application/vnd.docker.distribution.manifest.v2+json",
+		"application/vnd.docker.distribution.manifest.v1+prettyjws",
+		"application/vnd.docker.distribution.manifest.v1+json, application/vnd.docker.distribution.manifest.v1+prettyjws",
+		ociManifestType + ";q=0",
+		"text/html",
+	}
+
+	digest := put.header.Get("Docker-Content-Digest")
+	for _, accept := range rejected {
+		get := r.do(t, http.MethodGet, "/v2/team/app/manifests/"+digest, nil, map[string]string{"Accept": accept})
+		wantOCIError(t, "digest GET Accept "+strconv.Quote(accept), get, http.StatusNotFound, "MANIFEST_UNKNOWN")
+
+		tag := r.do(t, http.MethodGet, "/v2/team/app/manifests/v1", nil, map[string]string{"Accept": accept})
+		wantStatus(t, "tag GET Accept "+strconv.Quote(accept), tag, http.StatusOK)
+	}
+
+	head := r.do(t, http.MethodHead, "/v2/team/app/manifests/"+digest, nil,
+		map[string]string{"Accept": "application/vnd.docker.distribution.manifest.v2+json"})
+	wantStatus(t, "HEAD unacceptable Accept", head, http.StatusNotFound)
 }
 
 // TestRegistryV2DeleteManifest deletes an image by digest over v2.
@@ -684,37 +738,44 @@ func TestRegistryV2BlobGETRedirectsToPresignedS3URL(t *testing.T) {
 	wantStatus(t, "PUT starport path", putStarport, http.StatusMethodNotAllowed)
 }
 
-// TestRegistryV2BlobDirectOption checks WithBlobRedirect(false) serves 200
-// directly without redirecting, for callers that opt out of 307 redirects.
+// TestRegistryV2BlobDirectOption checks that Drivers.ECRServeBlobsDirectly turns
+// the 307 redirect off: the blob comes back with 200 OK.
 func TestRegistryV2BlobDirectOption(t *testing.T) {
 	cloud := cloudemu.NewAWS(config.WithClock(config.NewFakeClock(registryNow)))
-	dp, ok := ecr.NewDataPlane(cloud.ECR, ecr.WithBlobRedirect(false))
-	if !ok {
-		t.Fatal("NewDataPlane = false")
-	}
-
-	srv := awsserver.New(awsserver.Drivers{ECR: cloud.ECR})
-	// Register direct DataPlane ahead of the default server in a standalone server.
-	_ = srv
-
-	ts := httptest.NewServer(dp)
+	ts := httptest.NewServer(awsserver.New(awsserver.Drivers{ECR: cloud.ECR, ECRServeBlobsDirectly: true}))
 	t.Cleanup(ts.Close)
 
 	if _, err := cloud.ECR.CreateRepository(context.Background(), crdriver.RepositoryConfig{Name: "direct"}); err != nil {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 
-	payload := []byte("direct-blob-bytes")
-	digest := digestOf(payload)
-	if _, err := cloud.ECR.PutBlob(context.Background(), "direct", digest, payload); err != nil {
-		t.Fatalf("PutBlob: %v", err)
-	}
-
 	r := &registry{url: ts.URL}
+	payload := []byte("direct-blob-bytes")
+	digest := r.pushMonolithic(t, "direct", payload)
+
 	direct := r.doNoRedirect(t, http.MethodGet, "/v2/direct/blobs/"+digest, nil)
 	wantStatus(t, "direct GET blob", direct, http.StatusOK)
 
 	if direct.header.Get("Location") != "" || !bytes.Equal(direct.body, payload) {
 		t.Fatalf("direct GET = loc %q body %q, want empty loc and %q", direct.header.Get("Location"), direct.body, payload)
+	}
+}
+
+// TestRegistryV2RedirectScheme checks the redirect keeps the scheme the client
+// used, also behind a chain of TLS-terminating proxies.
+func TestRegistryV2RedirectScheme(t *testing.T) {
+	r := newRegistry(t)
+	r.createRepo(t, "scheme", "")
+	path := "/v2/scheme/blobs/" + r.pushMonolithic(t, "scheme", []byte("scheme-blob"))
+
+	for forwarded, want := range map[string]string{
+		"": "http://", "https": "https://", "https, http": "https://", "HTTPS,http": "https://", "http, https": "http://",
+	} {
+		rep := r.doNoRedirect(t, http.MethodGet, path, map[string]string{"X-Forwarded-Proto": forwarded})
+		wantStatus(t, "GET blob", rep, http.StatusTemporaryRedirect)
+
+		if loc := rep.header.Get("Location"); !strings.HasPrefix(loc, want) {
+			t.Errorf("X-Forwarded-Proto %q: Location = %q, want %s", forwarded, loc, want)
+		}
 	}
 }

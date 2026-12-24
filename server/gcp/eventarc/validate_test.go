@@ -2,6 +2,7 @@ package eventarc_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http/httptest"
 	"strings"
@@ -16,6 +17,7 @@ import (
 	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
 	crdriver "github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
+	wfdriver "github.com/stackshy/cloudemu/v2/services/workflows/driver"
 )
 
 // newFullEventarcService boots a server with Eventarc, Cloud Functions and
@@ -151,14 +153,17 @@ func TestSDKEventarcDestinationCloudRunNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "ghost-run", Region: testLocation}},
 	}
 
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-run").Context(ctx).Do()
 	wantGoogleAPIError(t, err, 404, "ghost-run")
 
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "ghost-run", Location: testLocation}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "ghost-run", Location: testLocation,
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 
@@ -174,14 +179,14 @@ func TestSDKEventarcDestinationCloudFunctionNotFound(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudFunction: "ghost-fn"},
 	}
 
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-fn").Context(ctx).Do()
 	wantGoogleAPIError(t, err, 404, "ghost-fn")
 
-	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn"}); err != nil {
+	if _, err := cloud.CloudFunctions.CreateFunction(ctx, sdrv.FunctionConfig{Name: "ghost-fn", Runtime: "go121"}); err != nil {
 		t.Fatalf("CloudFunctions.CreateFunction: %v", err)
 	}
 
@@ -199,12 +204,15 @@ func TestSDKEventarcPatchValidation(t *testing.T) {
 	svc, cloud := newFullEventarcService(t)
 	ctx := context.Background()
 
-	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{Name: "live", Location: testLocation}); err != nil {
+	if _, err := cloud.CloudRun.CreateService(ctx, crdriver.ServiceConfig{
+		Name: "live", Location: testLocation,
+		Containers: []crdriver.Container{{Image: "us-docker.pkg.dev/cloudrun/container/hello"}},
+	}); err != nil {
 		t.Fatalf("CloudRun.CreateService: %v", err)
 	}
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "live", Region: testLocation}},
 	}
 
@@ -255,21 +263,57 @@ func TestSDKEventarcPatchValidation(t *testing.T) {
 	}
 }
 
-// TestSDKEventarcWorkflowDestinationUnvalidated: a Workflow destination isn't
-// backed by a driver, so it is accepted unchecked even on the full server,
-// documenting the deliberate scope limit rather than silently 404ing every
-// workflow trigger.
-func TestSDKEventarcWorkflowDestinationUnvalidated(t *testing.T) {
-	svc, _ := newFullEventarcService(t)
+func TestSDKEventarcDestinationWorkflow(t *testing.T) {
+	svc, cloud := newFullEventarcService(t)
 	ctx := context.Background()
+	wf := parent() + "/workflows/wf"
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
-		Destination:  &eventarc.Destination{Workflow: "projects/demo/locations/us-central1/workflows/ghost"},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
+		Destination:  &eventarc.Destination{Workflow: wf},
 	}
 
-	if _, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).
-		TriggerId("wf-dest").Context(ctx).Do(); err != nil {
-		t.Fatalf("Create with an unmodeled Workflow destination: %v", err)
+	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-wf").Context(ctx).Do()
+	wantGoogleAPIError(t, err, 404, wf)
+
+	if _, _, err := cloud.Workflows.CreateWorkflow(ctx, &wfdriver.Config{
+		Project: testProject, Location: testLocation, ID: "wf",
+		Fields: map[string]json.RawMessage{"sourceContents": json.RawMessage(`"main:\n  steps: []"`)},
+	}); err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+
+	if _, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-wf").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create after the workflow exists: %v", err)
+	}
+
+	trigger.Destination.Workflow = "wf"
+	_, err = svc.Projects.Locations.Triggers.Create(parent(), trigger).TriggerId("dest-wf-short").Context(ctx).Do()
+	wantGoogleAPIError(t, err, 400, "destination.workflow")
+}
+
+func TestSDKEventarcFilterOperator(t *testing.T) {
+	svc := newEventarcService(t)
+	ctx := context.Background()
+	dest := &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "svc"}}
+
+	for _, filters := range [][]*eventarc.EventFilter{
+		{{Attribute: "type", Value: "t", Operator: "match-path-pattern"}},
+		{{Attribute: "type", Value: "t"}, {Attribute: "document", Value: "users/*", Operator: "prefix"}},
+	} {
+		_, err := svc.Projects.Locations.Triggers.Create(parent(), &eventarc.Trigger{EventFilters: filters, Destination: dest}).
+			TriggerId("op").Context(ctx).Do()
+		wantGoogleAPIError(t, err, 400, "operator")
+	}
+
+	if _, err := svc.Projects.Locations.Triggers.Create(parent(), &eventarc.Trigger{
+		EventFilters: []*eventarc.EventFilter{
+			{Attribute: "type", Value: "google.cloud.firestore.document.v1.written"},
+			{Attribute: "database", Value: "(default)"},
+			{Attribute: "document", Value: "users/{id}", Operator: "match-path-pattern"},
+		},
+		Destination: dest,
+	}).TriggerId("op").Context(ctx).Do(); err != nil {
+		t.Fatalf("Create with a path pattern: %v", err)
 	}
 }

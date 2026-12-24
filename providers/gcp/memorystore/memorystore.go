@@ -8,6 +8,7 @@ import (
 	"maps"
 	"path"
 	"strconv"
+	"sync"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -37,6 +38,11 @@ const (
 // are derived from the instance name so Get/List report a stable address. Host
 // is placed at the .3 offset of a /29 block, mirroring GCP's allocation.
 func privateHostIP(name string) string {
+	return privateBlock(name) + ".3"
+}
+
+// privateBlock is the 10.x.y prefix derived from an instance name.
+func privateBlock(name string) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(name))
 	sum := h.Sum32()
@@ -46,7 +52,7 @@ func privateHostIP(name string) string {
 	second := (sum >> 16) & octetMask
 	third := (sum >> 8) & octetMask
 
-	return fmt.Sprintf("10.%d.%d.3", second, third)
+	return fmt.Sprintf("10.%d.%d", second, third)
 }
 
 // Compile-time check that Mock implements driver.Cache.
@@ -65,6 +71,10 @@ type cacheData struct {
 
 // Mock is an in-memory mock implementation of GCP Memorystore.
 type Mock struct {
+	// mu guards the info held by each cache, which updates and instance verbs
+	// rewrite in place.
+	mu sync.RWMutex
+
 	caches *memstore.Store[*cacheData]
 
 	// instSettle overlays a transient CREATING / UPDATING window (keyed by the
@@ -74,8 +84,12 @@ type Mock struct {
 	// inactive window → historical synchronous behavior). The Set has its own lock.
 	instSettle *settle.Set
 
+	// creating holds the names of creates in flight. Guarded by mu.
+	creating map[string]struct{}
+
 	opts       *config.Options
 	monitoring mondriver.Monitoring
+	storage    objectStore
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -106,6 +120,7 @@ func New(opts *config.Options) *Mock {
 	return &Mock{
 		caches:     memstore.New[*cacheData](),
 		instSettle: settle.NewSet(),
+		creating:   map[string]struct{}{},
 		opts:       opts,
 	}
 }
@@ -117,24 +132,73 @@ func (m *Mock) settleStatus(selfLink, final string) string {
 	return m.instSettle.State(selfLink, m.opts.Clock.Now(), final)
 }
 
+// reserve claims a name for a create in flight.
+func (m *Mock) reserve(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if _, busy := m.creating[name]; busy || m.caches.Has(name) {
+		return errors.Newf(errors.AlreadyExists, "cache %q already exists", name)
+	}
+
+	m.creating[name] = struct{}{}
+
+	return nil
+}
+
+func (m *Mock) unreserve(name string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	delete(m.creating, name)
+}
+
 // CreateCache creates a new Memorystore instance.
 func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "cache name is required")
 	}
 
-	if m.caches.Has(cfg.Name) {
-		return nil, errors.Newf(errors.AlreadyExists, "cache %q already exists", cfg.Name)
+	// Hold the name while the engine starts so a concurrent create of the same
+	// name fails before it provisions anything.
+	if err := m.reserve(cfg.Name); err != nil {
+		return nil, err
 	}
+
+	defer m.unreserve(cfg.Name)
 
 	engine := cfg.Engine
 	if engine == "" {
-		engine = "redis"
+		engine = engineRedis
 	}
 
-	nodeType := cfg.NodeType
-	if nodeType == "" {
-		nodeType = "M1"
+	tier := cfg.NodeType
+	if tier == "" {
+		tier = tierBasic
+	}
+
+	version := cfg.EngineVersion
+	if version == "" && engine == engineRedis {
+		version = defaultRedisVersion
+	}
+
+	if err := validateInstance(tier, version, engine); err != nil {
+		return nil, err
+	}
+
+	policy, err := m.maintenancePolicy(cfg.MaintenancePolicy, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	var spec *driver.RedisSpec
+
+	if engine == engineRedis {
+		if spec, err = resolveSpec(cfg.Redis, nil, tier, version, m.opts.Clock.Now()); err != nil {
+			return nil, err
+		}
+
+		allocateSecondaryRange(spec, cfg.Name)
 	}
 
 	selfLink := idgen.GCPID(m.opts.ProjectID, "instances", cfg.Name)
@@ -146,15 +210,21 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	}
 
 	info := driver.CacheInfo{
-		Name:      selfLink,
-		Scope:     cfg.Scope,
-		NodeType:  nodeType,
-		Engine:    engine,
-		Status:    stateReady,
-		Endpoint:  endpoint,
-		CreatedAt: m.opts.Clock.Now().UTC().Format(time.RFC3339),
-		Tags:      tags,
+		Name:          selfLink,
+		EngineVersion: version,
+		Scope:         cfg.Scope,
+		NodeType:      tier,
+		Engine:        engine,
+		Status:        stateReady,
+		Endpoint:      endpoint,
+		CreatedAt:     m.opts.Clock.Now().UTC().Format(time.RFC3339),
+		Tags:          tags,
+
+		MaintenancePolicy: policy,
+		Redis:             spec,
 	}
+
+	setAuth(&info, cfg.AuthEnabled)
 
 	// Opt-in: back the cache with a real Redis, replacing the synthetic endpoint
 	// with the real host:port a client connects to.
@@ -167,6 +237,9 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		items: memstore.New[cacheItem](),
 	}
 
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	m.caches.Set(cfg.Name, cd)
 
 	// Under AsyncSettle a fresh instance reports CREATING until the window
@@ -176,14 +249,14 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 	m.instSettle.Begin(selfLink, stateCreating, m.opts.Clock.Now(),
 		m.opts.SettleDuration(settle.DefaultCacheSettle))
 
-	result := info
-	result.Status = m.settleStatus(selfLink, result.Status)
-
-	return &result, nil
+	return m.view(cd), nil
 }
 
 // DeleteCache deletes a Memorystore instance by name.
 func (m *Mock) DeleteCache(ctx context.Context, name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
 	cd, ok := m.caches.Get(name)
 	if !ok {
 		return errors.Newf(errors.NotFound, "cache %q not found", name)
@@ -202,19 +275,33 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 
 // GetCache retrieves information about a Memorystore instance.
 func (m *Mock) GetCache(_ context.Context, name string) (*driver.CacheInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	cd, ok := m.caches.Get(name)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", name)
 	}
 
+	return m.view(cd), nil
+}
+
+// view returns a copy of a cache's info with the settle window applied. The
+// caller holds mu.
+func (m *Mock) view(cd *cacheData) *driver.CacheInfo {
 	result := cd.info
 	result.Status = m.settleStatus(cd.info.Name, result.Status)
+	result.MaintenancePolicy = clonePolicy(cd.info.MaintenancePolicy)
+	result.Redis = cloneSpec(cd.info.Redis)
 
-	return &result, nil
+	return &result
 }
 
 // ListCaches lists all Memorystore instances.
 func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.CacheInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+
 	all := m.caches.SortedValues()
 
 	caches := make([]driver.CacheInfo, 0, len(all))
@@ -223,9 +310,7 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 			continue
 		}
 
-		info := cd.info
-		info.Status = m.settleStatus(cd.info.Name, info.Status)
-		caches = append(caches, info)
+		caches = append(caches, *m.view(cd))
 	}
 
 	return caches, nil
@@ -235,33 +320,57 @@ func (m *Mock) ListCaches(_ context.Context, filter scope.Scope) ([]driver.Cache
 // CreateOrUpdate-on-existing semantics (node type and tags come from the
 // request; identity, endpoint, and CreatedAt are preserved).
 func (m *Mock) UpdateCache(_ context.Context, cfg driver.CacheConfig) (*driver.CacheInfo, error) {
-	cd, ok := m.caches.Get(cfg.Name)
-	if !ok {
-		return nil, errors.Newf(errors.NotFound, "cache %q not found", cfg.Name)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	cd, err := m.instanceCache(cfg.Name)
+	if err != nil {
+		return nil, err
 	}
 
-	if cfg.NodeType != "" {
-		cd.info.NodeType = cfg.NodeType
+	// Validate everything before changing anything.
+	if cfg.NodeType != "" && cfg.NodeType != cd.info.NodeType {
+		return nil, errors.Newf(errors.InvalidArgument,
+			"tier cannot be changed from %s to %s", cd.info.NodeType, cfg.NodeType)
 	}
+
+	spec := cd.info.Redis
+	if cd.info.Engine == engineRedis && (cfg.Redis != nil || spec == nil) {
+		if spec, err = resolveSpec(cfg.Redis, cd.info.Redis, cd.info.NodeType, effectiveVersion(&cd.info),
+			m.opts.Clock.Now()); err != nil {
+			return nil, err
+		}
+
+		allocateSecondaryRange(spec, cfg.Name)
+	}
+
+	if cfg.MaintenancePolicy != nil {
+		policy, err := m.maintenancePolicy(cfg.MaintenancePolicy, cd.info.MaintenancePolicy)
+		if err != nil {
+			return nil, err
+		}
+
+		cd.info.MaintenancePolicy = policy
+	}
+
+	cd.info.Redis = spec
+
 	if cfg.Tags != nil {
 		cd.info.Tags = maps.Clone(cfg.Tags)
 	}
+
 	if !cfg.Scope.IsZero() {
 		cd.info.Scope = cfg.Scope
 	}
 
-	m.caches.Set(cfg.Name, cd)
+	setAuth(&cd.info, cfg.AuthEnabled)
 
 	// Under AsyncSettle an updated instance briefly reports UPDATING before
 	// settling back to READY, matching real Memorystore (instances.patch →
 	// UPDATING → READY); a no-op when settle is off.
-	m.instSettle.Begin(cd.info.Name, stateUpdating, m.opts.Clock.Now(),
-		m.opts.SettleDuration(settle.DefaultCacheModifySettle))
+	m.beginTransition(cd, stateUpdating)
 
-	result := cd.info
-	result.Status = m.settleStatus(cd.info.Name, result.Status)
-
-	return &result, nil
+	return m.view(cd), nil
 }
 
 // Set stores a value in the cache with an optional TTL.

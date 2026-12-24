@@ -160,7 +160,7 @@ func TestMatches(t *testing.T) {
 			path:   "/20180608/secrets/ocid1.vaultsecret.oc1.iad.a/version/2/actions/scheduleDeletion",
 			expect: true,
 		},
-		{name: "crypto endpoint is claimed to disclose it", path: "/20180608/encrypt", expect: true},
+		{name: "crypto endpoint", path: "/20180608/encrypt", expect: true},
 		{name: "sign is claimed to disclose it", path: "/20180608/sign", expect: true},
 
 		// The retrieval prefix.
@@ -813,18 +813,6 @@ func TestChangeCompartmentRecordsAWorkRequest(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, bad.Code)
 }
 
-// The KMS crypto endpoint shares the management prefix; CloudEmu stores no key
-// material, so it says so rather than inventing a ciphertext.
-func TestCryptoEndpointIsDisclosed(t *testing.T) {
-	f := newFixture(t)
-
-	for _, op := range []string{"encrypt", "decrypt", "sign", "verify", "generateDataEncryptionKey", "exportKey"} {
-		w := f.do(http.MethodPost, "/20180608/"+op, map[string]any{})
-		assert.Equal(t, http.StatusNotImplemented, w.Code, op)
-		assert.Contains(t, w.Body.String(), "stores no key material", op)
-	}
-}
-
 // portableOnly implements the portable driver and nothing else.
 type portableOnly struct{}
 
@@ -938,6 +926,19 @@ func TestUnsupportedVerbsAndUnservedShapes(t *testing.T) {
 			target: "/20180608/keys/" + keyID + "/actions/rotate", expect: http.StatusNotFound,
 		},
 		{
+			name: "unknown key version action", method: http.MethodPost,
+			target: "/20180608/keys/" + keyID + "/keyVersions/x/actions/enable", expect: http.StatusNotFound,
+		},
+		{
+			name: "get a key version action", method: http.MethodGet,
+			target: "/20180608/keys/" + keyID + "/keyVersions/x/actions/scheduleDeletion",
+			expect: http.StatusMethodNotAllowed,
+		},
+		{
+			name: "key version sub-shape that is not an action", method: http.MethodGet,
+			target: "/20180608/keys/" + keyID + "/keyVersions/x/rotate/now", expect: http.StatusNotFound,
+		},
+		{
 			name: "unknown secret action", method: http.MethodPost,
 			target: "/20180608/secrets/" + secretID + "/actions/rotate", expect: http.StatusNotFound,
 		},
@@ -1016,14 +1017,16 @@ func (failingExtras) UpdateVault(string, vaultprovider.Update) (*vaultprovider.V
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleVaultDeletion(string, string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) ScheduleVaultDeletion(string, string, string) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelVaultDeletion(string) (*vaultprovider.VaultInfo, error) {
+func (failingExtras) CancelVaultDeletion(string, string) (*vaultprovider.VaultInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeVaultCompartment(string, string) error { return errDriver }
-func (failingExtras) VaultIDByLabel(string) (string, bool)        { return "", false }
+func (failingExtras) ChangeVaultCompartment(string, string, string) (string, error) {
+	return "", errDriver
+}
+func (failingExtras) VaultIDByLabel(string) (string, bool) { return "", false }
 func (failingExtras) CreateKey(*vaultprovider.KeySpec) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
@@ -1036,13 +1039,28 @@ func (failingExtras) UpdateKey(string, vaultprovider.Update) (*vaultprovider.Key
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleKeyDeletion(string, string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) ScheduleKeyDeletion(string, string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelKeyDeletion(string) (*vaultprovider.KeyInfo, error) {
+func (failingExtras) CancelKeyDeletion(string, string) (*vaultprovider.KeyInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeKeyCompartment(string, string) error { return errDriver }
+func (failingExtras) ChangeKeyCompartment(string, string, string) (string, error) {
+	return "", errDriver
+}
+func (failingExtras) EnableKey(string, string) (*vaultprovider.KeyInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) DisableKey(string, string) (*vaultprovider.KeyInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) ScheduleKeyVersionDeletion(string, string, string, string) (
+	*vaultprovider.KeyVersionInfo, error) {
+	return nil, errDriver
+}
+func (failingExtras) CancelKeyVersionDeletion(string, string, string) (*vaultprovider.KeyVersionInfo, error) {
+	return nil, errDriver
+}
 func (failingExtras) CreateKeyVersion(string) (*vaultprovider.KeyVersionInfo, error) {
 	return nil, errDriver
 }
@@ -1067,14 +1085,16 @@ func (failingExtras) UpdateOCISecret(string, *vaultprovider.SecretUpdate) (
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleOCISecretDeletion(string, string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) ScheduleOCISecretDeletion(string, string, string) (*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) CancelOCISecretDeletion(string) (*vaultprovider.SecretInfo, error) {
+func (failingExtras) CancelOCISecretDeletion(string, string) (*vaultprovider.SecretInfo, error) {
 	return nil, errDriver
 }
-func (failingExtras) ChangeSecretCompartment(string, string) error { return errDriver }
-func (failingExtras) SecretCompartment(string) string              { return "" }
+func (failingExtras) ChangeSecretCompartment(string, string, string) (string, error) {
+	return "", errDriver
+}
+func (failingExtras) SecretCompartment(string) string { return "" }
 func (failingExtras) ListOCISecretVersions(string) ([]vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
@@ -1083,12 +1103,12 @@ func (failingExtras) GetOCISecretVersion(string, int64) (*vaultprovider.SecretVe
 	return nil, errDriver
 }
 
-func (failingExtras) ScheduleSecretVersionDeletion(string, int64, string) (
+func (failingExtras) ScheduleSecretVersionDeletion(string, int64, string, string) (
 	*vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
 
-func (failingExtras) CancelSecretVersionDeletion(string, int64) (
+func (failingExtras) CancelSecretVersionDeletion(string, int64, string) (
 	*vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
@@ -1106,6 +1126,24 @@ func (failingExtras) GetSecretBundleByName(string, string, vaultprovider.BundleS
 func (failingExtras) ListSecretBundleVersions(string) ([]vaultprovider.SecretVersionInfo, error) {
 	return nil, errDriver
 }
+
+func (failingExtras) Encrypt(*vaultprovider.EncryptInput) (*vaultprovider.EncryptedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Decrypt(*vaultprovider.DecryptInput) (*vaultprovider.DecryptedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) GenerateDataKey(*vaultprovider.DataKeyInput) (*vaultprovider.DataKey, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Sign(*vaultprovider.SignInput) (*vaultprovider.SignedData, error) {
+	return nil, errDriver
+}
+
+func (failingExtras) Verify(*vaultprovider.SignInput, []byte) (bool, error) { return false, errDriver }
 
 // Every route surfaces a driver failure rather than swallowing it or writing a
 // half-formed success.
@@ -1146,9 +1184,28 @@ func TestDriverErrorsAreSurfaced(t *testing.T) {
 		{name: "change key compartment", method: http.MethodPost,
 			target: "/20180608/keys/k1/actions/changeCompartment",
 			body:   map[string]any{"compartmentId": otherCompartment}},
+		{name: "enable key", method: http.MethodPost, target: "/20180608/keys/k1/actions/enable"},
+		{name: "disable key", method: http.MethodPost, target: "/20180608/keys/k1/actions/disable"},
+		{name: "schedule key version deletion", method: http.MethodPost,
+			target: "/20180608/keys/k1/keyVersions/kv1/actions/scheduleDeletion"},
+		{name: "cancel key version deletion", method: http.MethodPost,
+			target: "/20180608/keys/k1/keyVersions/kv1/actions/cancelDeletion"},
 		{name: "create key version", method: http.MethodPost, target: "/20180608/keys/k1/keyVersions"},
 		{name: "list key versions", method: http.MethodGet, target: "/20180608/keys/k1/keyVersions"},
 		{name: "get key version", method: http.MethodGet, target: "/20180608/keys/k1/keyVersions/kv1"},
+
+		{name: "encrypt", method: http.MethodPost, target: "/20180608/encrypt",
+			body: map[string]any{"keyId": "k1", "plaintext": "dg=="}},
+		{name: "decrypt", method: http.MethodPost, target: "/20180608/decrypt",
+			body: map[string]any{"keyId": "k1", "ciphertext": "dg=="}},
+		{name: "generate data key", method: http.MethodPost, target: "/20180608/generateDataEncryptionKey",
+			body: map[string]any{"keyId": "k1", "includePlaintextKey": true,
+				"keyShape": map[string]any{"algorithm": "AES", "length": 32}}},
+		{name: "sign", method: http.MethodPost, target: "/20180608/sign",
+			body: map[string]any{"keyId": "k1", "message": "dg==", "signingAlgorithm": "ECDSA_SHA_256"}},
+		{name: "verify", method: http.MethodPost, target: "/20180608/verify",
+			body: map[string]any{"keyId": "k1", "keyVersionId": "kv1", "message": "dg==", "signature": "dg==",
+				"signingAlgorithm": "ECDSA_SHA_256"}},
 
 		{name: "create secret", method: http.MethodPost, target: "/20180608/secrets",
 			body: map[string]any{"compartmentId": compartment, "vaultId": "v1", "keyId": "k1",

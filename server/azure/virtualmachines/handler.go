@@ -25,6 +25,7 @@ package virtualmachines
 import (
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
@@ -45,6 +46,9 @@ const resourceTypeScaleSets = "virtualMachineScaleSets"
 // resourceTypeLocations is the resource type used for async operation
 // status endpoints (Microsoft.Compute/locations/{loc}/operationStatuses/{id}).
 const resourceTypeLocations = "locations"
+
+// resourceTypeSKUs is the subscription-scoped Microsoft.Compute/skus listing.
+const resourceTypeSKUs = "skus"
 
 // Power-action verbs shared by the single-VM sub-resource dispatch and the
 // whole-VMSS power dispatch. Compared case-insensitively (ARM action segments
@@ -95,7 +99,8 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	switch rp.ResourceType {
 	case resourceType, resourceTypeScaleSets, resourceTypeLocations, resourceTypeAvailabilitySets,
-		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets:
+		resourceTypeProximityPlacementGroups, resourceTypeDiskEncryptionSets, resourceTypeSKUs,
+		resourceTypeHostGroups, resourceTypeCapacityReservationGroups, resourceTypeGalleries:
 		return true
 	}
 
@@ -112,8 +117,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if rp.ResourceType == resourceTypeLocations && rp.SubResource == "operationStatuses" {
-		serveOperationStatus(w, r, rp)
+	if rp.ResourceType == resourceTypeLocations {
+		serveLocation(w, r, rp)
+		return
+	}
+
+	if rp.ResourceType == resourceTypeSKUs {
+		serveSKUs(w, r)
 		return
 	}
 
@@ -132,6 +142,15 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case resourceTypeDiskEncryptionSets:
 		h.serveDiskEncryptionSet(w, r, rp)
 		return
+	case resourceTypeHostGroups:
+		h.serveHostGroup(w, r, rp)
+		return
+	case resourceTypeCapacityReservationGroups:
+		h.serveCapacityReservationGroup(w, r, rp)
+		return
+	case resourceTypeGalleries:
+		h.serveGallery(w, r, rp)
+		return
 	}
 
 	switch {
@@ -142,6 +161,39 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.serveCollection(w, r, rp)
 	}
+}
+
+// serveLocation routes the Microsoft.Compute/locations/{l}/... endpoints:
+// async operation status/results, the per-location vmSizes listing and the
+// marketplace VM image catalog.
+//
+//nolint:gocritic // rp is a request-scoped value
+func serveLocation(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	switch strings.ToLower(rp.SubResource) {
+	case "operationstatuses":
+		serveOperationStatus(w, r, rp)
+	case resultSegment:
+		serveOperationResult(w, rp.SubResourceName)
+	case "vmsizes":
+		serveLocationVMSizes(w, r)
+	case "publishers":
+		serveImageCatalog(w, r, rp.Subscription, rp.ResourceName, catalogSegments(r.URL.Path))
+	default:
+		writeNotImplemented(w, r.Method+" "+r.URL.Path)
+	}
+}
+
+// catalogSegments returns the path segments following ".../publishers".
+func catalogSegments(urlPath string) []string {
+	parts := strings.Split(strings.Trim(urlPath, "/"), "/")
+
+	for i, p := range parts {
+		if strings.EqualFold(p, "publishers") {
+			return parts[i+1:]
+		}
+	}
+
+	return nil
 }
 
 // serveOperationStatus answers the async-operation polling endpoint that the
@@ -155,11 +207,18 @@ func serveOperationStatus(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 		return
 	}
 
+	end := time.Now().UTC()
+
+	start, ok := azurearm.OperationStart(r.Context())
+	if !ok {
+		start = end
+	}
+
 	azurearm.WriteJSON(w, http.StatusOK, map[string]string{
 		"name":      rp.SubResourceName,
-		"status":    "Succeeded",
-		"startTime": "2024-01-01T00:00:00Z",
-		"endTime":   "2024-01-01T00:00:01Z",
+		"status":    provisioningSucceeded,
+		"startTime": start.Format(time.RFC3339),
+		"endTime":   end.Format(time.RFC3339),
 	})
 }
 
@@ -200,6 +259,17 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp azurear
 	// lifecycle/retrieve actions.
 	if strings.EqualFold(rp.SubResource, "bootDiagnostics") {
 		h.serveBootDiagnostics(w, r, rp)
+		return
+	}
+
+	if strings.EqualFold(rp.SubResource, "vmSizes") {
+		if r.Method != http.MethodGet {
+			writeNotImplemented(w, r.Method+" "+r.URL.Path)
+			return
+		}
+
+		h.vmSizes(w, r, rp)
+
 		return
 	}
 
@@ -246,6 +316,24 @@ func (h *Handler) servePostAction(w http.ResponseWriter, r *http.Request, rp azu
 		h.capture(w, r, rp)
 	case "retrievebootdiagnosticsdata":
 		h.retrieveBootDiagnosticsData(w, r, rp)
+	default:
+		h.serveGuestAction(w, r, rp)
+	}
+}
+
+// serveGuestAction dispatches the guest-agent and maintenance POST actions.
+//
+//nolint:gocritic // rp travels through the dispatch chain once per request
+func (h *Handler) serveGuestAction(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
+	switch strings.ToLower(rp.SubResource) {
+	case "runcommand":
+		h.runCommand(w, r, rp)
+	case "reapply":
+		h.reapply(w, r, rp)
+	case "assesspatches":
+		h.assessPatches(w, r, rp)
+	case "simulateeviction":
+		h.simulateEviction(w, r, rp)
 	default:
 		writeNotImplemented(w, "action: "+rp.SubResource)
 	}

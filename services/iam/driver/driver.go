@@ -223,7 +223,8 @@ type AccessKeyResolver interface {
 // register an access key whose id and secret the caller chooses. The seed
 // fixtures use it so the first IAM user under --enforce-auth gets a key the
 // operator already knows (CreateAccessKey would need a signed request, and
-// there is no key to sign it with yet). AWS-only, like AccessKeyResolver.
+// there is no key to sign it with yet), and the GCP wire handler uses it to
+// store the RSA private key it mints for a service-account key.
 type AccessKeyImporter interface {
 	ImportAccessKey(ctx context.Context, userName, accessKeyID, secretAccessKey string) error
 }

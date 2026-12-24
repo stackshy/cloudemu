@@ -348,6 +348,82 @@ type BlobLeaseResult struct {
 	LastModified string
 }
 
+// LeaseProperties is a blob's or container's lease as Get Blob Properties,
+// Get Container Properties and the List operations report it. Status is
+// "locked" or "unlocked"; State is "available", "leased", "expired",
+// "breaking" or "broken"; Duration is "infinite" or "fixed" while leased and
+// empty otherwise.
+type LeaseProperties struct {
+	Status   string
+	State    string
+	Duration string
+}
+
+// AzureLeases is an OPTIONAL Azure-specific capability, discovered by type
+// assertion, covering Lease Container (?restype=container&comp=lease) and the
+// lease state reads of blobs and containers. The container lease actions
+// follow the same state machine as Lease Blob.
+type AzureLeases interface {
+	AcquireContainerLease(ctx context.Context, container string, durationSeconds int32, proposedLeaseID string) (*BlobLeaseResult, error)
+	RenewContainerLease(ctx context.Context, container, leaseID string) (*BlobLeaseResult, error)
+	ChangeContainerLease(ctx context.Context, container, leaseID, proposedLeaseID string) (*BlobLeaseResult, error)
+	ReleaseContainerLease(ctx context.Context, container, leaseID string) (*BlobLeaseResult, error)
+	BreakContainerLease(ctx context.Context, container string, breakPeriod *int32) (leaseTimeSeconds int32, err error)
+	// CheckContainerLease validates a container operation's x-ms-lease-id
+	// against the container's lease, returning a 412 *BlobOpError when it does
+	// not match. requireID is true for Delete Container, which must name the
+	// lease while the container is leased.
+	CheckContainerLease(ctx context.Context, container, headerLeaseID string, requireID bool) error
+	// DeleteLeasedContainer is Delete Container: it checks headerLeaseID
+	// against the lease and deletes the container with its blobs as one step,
+	// so a lease acquired concurrently cannot be bypassed.
+	DeleteLeasedContainer(ctx context.Context, container, headerLeaseID string) error
+	ContainerLease(ctx context.Context, container string) (LeaseProperties, error)
+	BlobLease(ctx context.Context, container, blob string) (LeaseProperties, error)
+}
+
+// AppendBlockConditions are the Append Block x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos headers. A nil field was not sent.
+type AppendBlockConditions struct {
+	MaxSize        *int64
+	AppendPosition *int64
+}
+
+// AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered
+// by type assertion: Append Block with its size and position preconditions,
+// checked atomically with the append. A failed condition is a 412
+// *BlobOpError (MaxBlobSizeConditionNotMet / AppendPositionConditionNotMet).
+type AzureAppendConditions interface {
+	AppendBlockWithConditions(
+		ctx context.Context, container, blob string, data []byte, cond AppendBlockConditions,
+	) (offset int64, committedBlocks int, info *ObjectInfo, err error)
+}
+
+// EncryptionScope is a storage account encryption scope
+// (Microsoft.Storage/storageAccounts/encryptionScopes). Source is
+// "Microsoft.Storage" or "Microsoft.KeyVault" (then KeyURI is set); State is
+// "Enabled" or "Disabled". Times are RFC3339, set by the provider.
+type EncryptionScope struct {
+	Name                            string
+	Source                          string
+	State                           string
+	KeyURI                          string
+	RequireInfrastructureEncryption bool
+	CreationTime                    string
+	LastModifiedTime                string
+}
+
+// AzureEncryptionScopes is an OPTIONAL Azure-specific capability, discovered by
+// type assertion, holding a storage account's encryption scopes. Real Azure has
+// no delete for an encryption scope: it is disabled instead.
+type AzureEncryptionScopes interface {
+	// PutEncryptionScope creates or replaces a scope, applying the defaults
+	// (Microsoft.Storage, Enabled). created reports whether it was new.
+	PutEncryptionScope(ctx context.Context, account string, scope *EncryptionScope) (out EncryptionScope, created bool, err error)
+	GetEncryptionScope(ctx context.Context, account, name string) (EncryptionScope, error)
+	ListEncryptionScopes(ctx context.Context, account string) ([]EncryptionScope, error)
+}
+
 // SignedIdentifier is one stored access policy entry on a container (Set/Get
 // Container ACL, ?restype=container&comp=acl). Start/Expiry are RFC3339
 // timestamps, empty when unset.
@@ -747,6 +823,13 @@ type ObjectInfo struct {
 	// restore was requested or the restored copy has expired. Providers that
 	// don't model archive storage classes leave it nil.
 	Restore *ObjectRestoreStatus
+	// The fields below are GCS-only; other providers leave them zero.
+	ComponentCount    int
+	CustomerKeySHA256 string
+	RetentionMode     string
+	RetainUntilTime   string
+	SoftDeleteTime    string
+	HardDeleteTime    string
 }
 
 // Object is an object with its data.
@@ -766,6 +849,13 @@ type ListOptions struct {
 	// fresh listing (no PageToken); on a resumed page S3 ignores it. Providers
 	// that do not model start-after ignore this field.
 	StartAfter string
+	// MaxKeysSet marks MaxKeys as an explicit request, so that 0 means "return
+	// nothing" (S3 max-keys=0) and not "use the default page size".
+	MaxKeysSet bool
+	// KeyMarker and VersionIDMarker resume ListObjectVersions strictly after
+	// that key, or after that version of the key when both are set.
+	KeyMarker       string
+	VersionIDMarker string
 }
 
 // ListResult is the result of a list operation.
@@ -797,6 +887,12 @@ type ObjectVersion struct {
 type VersionListResult struct {
 	Versions       []ObjectVersion
 	CommonPrefixes []string
+	// IsTruncated, NextKeyMarker and NextVersionIDMarker describe a cut page.
+	// The markers name the last item returned; NextVersionIDMarker is empty
+	// when that item is a common prefix.
+	IsTruncated         bool
+	NextKeyMarker       string
+	NextVersionIDMarker string
 }
 
 // VersionedBucket is an optional extension a storage provider implements when
@@ -1290,6 +1386,16 @@ type GCSObjectUpdate struct {
 	// eventBasedHold (true→false) resets the object's retention clock.
 	TemporaryHold  *bool
 	EventBasedHold *bool
+	// Replace selects Objects: update (PUT) semantics: every mutable property the
+	// request omits is cleared instead of left unchanged, and Metadata replaces
+	// the stored map. ContentType is kept when omitted.
+	Replace bool
+	// Retention sets the object's retention configuration; RemoveRetention
+	// clears it. OverrideUnlockedRetention allows shortening or removing an
+	// Unlocked configuration.
+	Retention                 *GCSObjectRetention
+	RemoveRetention           bool
+	OverrideUnlockedRetention bool
 }
 
 // GCSObjectAttrs carries the object system properties settable at INSERT time
@@ -1301,6 +1407,19 @@ type GCSObjectAttrs struct {
 	ContentDisposition string
 	ContentLanguage    string
 	StorageClass       string
+	// ExpectedMD5 / ExpectedCRC32C are the base64 digests the client declared
+	// for the upload; a mismatch rejects the write.
+	ExpectedMD5    string
+	ExpectedCRC32C string
+	// CustomerKeySHA256 is the base64 SHA-256 of the customer-supplied
+	// encryption key protecting the object, empty for Google-managed encryption.
+	CustomerKeySHA256 string
+	// Retention is the object's own retention configuration.
+	Retention *GCSObjectRetention
+	// TemporaryHold places a temporary hold on the new object; a nil
+	// EventBasedHold takes the bucket's default.
+	TemporaryHold  bool
+	EventBasedHold *bool
 	// PredefinedACL is the objects.insert predefinedAcl query value; ACLJSON is
 	// the request body's `acl` array verbatim. Both empty keeps the bucket's
 	// default object ACL.
@@ -1325,6 +1444,9 @@ type GCSRetentionPolicy struct {
 type GCSComposeSource struct {
 	Key        string
 	Generation *int64
+	// IfGenerationMatch requires the source to be at this generation
+	// (objectPreconditions.ifGenerationMatch).
+	IfGenerationMatch *int64
 }
 
 // GCSBucketMeta are the GCS-specific bucket attributes the shared BucketInfo
@@ -1446,4 +1568,64 @@ type GCSNotificationConfig struct {
 	ObjectNamePrefix string
 	// Etag mirrors the id, as real GCS returns.
 	Etag string
+}
+
+// GCSObjectRetention is an object retention configuration. Mode is "Unlocked"
+// or "Locked"; RetainUntilTime is RFC3339.
+type GCSObjectRetention struct {
+	Mode            string
+	RetainUntilTime string
+}
+
+// GCSAPIError is a Cloud Storage failure that needs a specific HTTP status and
+// error reason the canonical error codes cannot express. Unwrap yields the
+// canonical error so portable callers still classify it.
+type GCSAPIError struct {
+	Status  int
+	Reason  string
+	Message string
+	Cause   error
+}
+
+func (e *GCSAPIError) Error() string { return e.Message }
+
+// Unwrap returns the canonical error for the failure.
+func (e *GCSAPIError) Unwrap() error { return e.Cause }
+
+// GCSRewriteRequest describes an Objects: rewrite (or legacy copy).
+type GCSRewriteRequest struct {
+	SrcBucket, SrcKey string
+	DstBucket, DstKey string
+	// SourceGeneration selects a source revision; nil is the live object.
+	SourceGeneration *int64
+	SourcePre        GCSPrecondition
+	DestinationPre   GCSPrecondition
+	// Override replaces the source's editable metadata when non-nil.
+	Override    *GCSObjectAttrs
+	ContentType string
+	Metadata    map[string]string
+	// Holds, Retention and ACLJSON are never copied from the source; they apply
+	// only when the request body carries them.
+	TemporaryHold  bool
+	EventBasedHold *bool
+	Retention      *GCSObjectRetention
+	ACLJSON        []byte
+	// StorageClass sets the destination class; empty keeps the source's.
+	StorageClass string
+	// SourceKeySHA256 / DestinationKeySHA256 are customer-supplied key hashes.
+	SourceKeySHA256      string
+	DestinationKeySHA256 string
+	// MaxBytesPerCall caps the bytes rewritten per call across locations or
+	// storage classes (0 = unlimited); Offset is the bytes already rewritten.
+	MaxBytesPerCall int64
+	Offset          int64
+}
+
+// GCSRewriteResult is the outcome of one rewrite call. Object is nil until Done.
+type GCSRewriteResult struct {
+	Done             bool
+	BytesRewritten   int64
+	ObjectSize       int64
+	SourceGeneration int64
+	Object           *ObjectInfo
 }

@@ -30,6 +30,10 @@ func normalizeScheduling(in *scheduling) (*scheduling, error) {
 		s = *in
 	}
 
+	if s.NodeAffinities != nil {
+		s.NodeAffinities = dropNullElements(s.NodeAffinities)
+	}
+
 	if err := validateSchedulingEnums(&s); err != nil {
 		return nil, err
 	}
@@ -167,8 +171,8 @@ func decodeShieldedConfig(tags map[string]string) *shieldedInstanceConfig {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	var body scheduling
-	if !gcprest.DecodeJSON(w, r, &body) {
+	var raw json.RawMessage
+	if !gcprest.DecodeJSON(w, r, &raw) {
 		return
 	}
 
@@ -178,7 +182,15 @@ func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
-	sched, err := normalizeScheduling(&body)
+	current := decodeScheduling(inst.Tags)
+
+	merged, err := mergeScheduling(current, raw)
+	if err != nil {
+		gcprest.WriteCErr(w, err)
+		return
+	}
+
+	sched, err := normalizeScheduling(merged)
 	if err != nil {
 		gcprest.WriteCErr(w, err)
 		return
@@ -186,9 +198,7 @@ func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	// automaticRestart and onHostMaintenance can be changed live, but moving
 	// between preemptible/SPOT and STANDARD needs the instance stopped.
-	current := decodeScheduling(inst.Tags)
-	if gcpStatusFor(inst.State) != statusTerminated &&
-		(sched.Preemptible != current.Preemptible || sched.ProvisioningModel != current.ProvisioningModel) {
+	if gcpStatusFor(inst.State) != statusTerminated && changesPreemption(current, sched) {
 		gcprest.WriteError(w, http.StatusBadRequest, "conditionNotMet",
 			"Instance "+rp.ResourceName+" must be stopped before its preemptibility or provisioning model can be changed.")
 
@@ -197,6 +207,33 @@ func (h *Handler) setScheduling(w http.ResponseWriter, r *http.Request, rp gcpre
 
 	h.applyMutation(w, r, rp, inst.ID, "setScheduling",
 		map[string]string{keyScheduling: encodeJSON(sched)}, nil, "")
+}
+
+// mergeScheduling overlays a setScheduling body on the current block, so an
+// omitted field keeps its value. A change of provisioning model or
+// preemptibility drops the current block first, since its restart, maintenance
+// and termination settings belong to the old model.
+func mergeScheduling(current *scheduling, body json.RawMessage) (*scheduling, error) {
+	var requested scheduling
+	if err := json.Unmarshal(body, &requested); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid scheduling: %v", err)
+	}
+
+	merged := *current
+	if (requested.ProvisioningModel != "" && requested.ProvisioningModel != current.ProvisioningModel) ||
+		(requested.Preemptible && !current.Preemptible) {
+		merged = scheduling{}
+	}
+
+	if err := json.Unmarshal(body, &merged); err != nil {
+		return nil, cerrors.Newf(cerrors.InvalidArgument, "Invalid scheduling: %v", err)
+	}
+
+	return &merged, nil
+}
+
+func changesPreemption(a, b *scheduling) bool {
+	return a.Preemptible != b.Preemptible || a.ProvisioningModel != b.ProvisioningModel
 }
 
 // updateShieldedInstanceConfig handles POST

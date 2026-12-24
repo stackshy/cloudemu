@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"slices"
 	"strconv"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
@@ -38,13 +39,23 @@ type lambdaSnapshot struct {
 // the mock does not retain, so republished code is still identified after a
 // restore; aliases are captured by name.
 type funcSnapshot struct {
-	Info         driver.FunctionInfo                              `json:"info"`
-	EngineBacked bool                                             `json:"engineBacked,omitempty"`
-	Versions     []*versionSnapshot                               `json:"versions,omitempty"`
-	NextVersion  int                                              `json:"nextVersion,omitempty"`
-	Aliases      map[string]driver.Alias                          `json:"aliases,omitempty"`
-	Concurrency  *driver.ConcurrencyConfig                        `json:"concurrency,omitempty"`
-	Policies     map[string]map[string]driver.PermissionStatement `json:"policies,omitempty"`
+	Info         driver.FunctionInfo `json:"info"`
+	EngineBacked bool                `json:"engineBacked,omitempty"`
+	// EngineName is the engine key the function's current code is deployed under
+	// when it is not the function name (a code update under AsyncSettle).
+	EngineName  string                                           `json:"engineName,omitempty"`
+	Versions    []*versionSnapshot                               `json:"versions,omitempty"`
+	NextVersion int                                              `json:"nextVersion,omitempty"`
+	Aliases     map[string]driver.Alias                          `json:"aliases,omitempty"`
+	Concurrency *driver.ConcurrencyConfig                        `json:"concurrency,omitempty"`
+	Policies    map[string]map[string]driver.PermissionStatement `json:"policies,omitempty"`
+
+	// RetiredEngineNames are engine keys the function still holds a deployment
+	// under but no longer serves (see funcData.retired). The prior revision's
+	// key and those still draining are folded in, since neither is persisted.
+	// They are removed at the next code update or on delete.
+	RetiredEngineNames []string `json:"retiredEngineNames,omitempty"`
+
 	// URLConfigs is the Function URL config per qualifier (see funcData.urlConfigs).
 	URLConfigs map[string]*driver.FunctionURLConfig `json:"urlConfigs,omitempty"`
 	// URLConfig is the legacy single-URL shape a snapshot taken before Function
@@ -117,7 +128,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 				continue
 			}
 
-			snap.Funcs[name] = snapshotFunc(&fd)
+			snap.Funcs[name] = snapshotFunc(&fd, m.drainingKeys(name))
 		}
 	}
 
@@ -176,13 +187,14 @@ func snapshotLayerPermissions(ld *layerData) map[string]*layerVersionPolicySnaps
 	return out
 }
 
-func snapshotFunc(fd *funcData) *funcSnapshot {
+func snapshotFunc(fd *funcData, draining []string) *funcSnapshot {
 	fs := &funcSnapshot{
-		Info: fd.info, EngineBacked: fd.engineBacked, NextVersion: fd.nextVersion,
+		Info: fd.info, EngineBacked: fd.engineBacked, EngineName: fd.engineName, NextVersion: fd.nextVersion,
 		Concurrency: fd.concurrency, Policies: fd.policies, URLConfigs: fd.urlConfigs,
 		AWSConfig: fd.awsConfig, EventInvokeConfigs: fd.eventInvokeConfigs,
 		ProvisionedConcurrencyConfigs: fd.provisionedConcurrencyConfigs,
 		CodeSigningConfigARN:          fd.codeSigningConfigARN,
+		RetiredEngineNames:            fd.retiredForSnapshot(draining),
 	}
 
 	for _, v := range fd.versions {
@@ -283,7 +295,8 @@ func restoreLayerData(ls *layerSnapshot) (*layerData, error) {
 
 func (m *Mock) restoreFunc(name string, fs *funcSnapshot) funcData {
 	fd := funcData{
-		info: fs.Info, engineBacked: fs.EngineBacked, nextVersion: fs.NextVersion,
+		info: fs.Info, engineBacked: fs.EngineBacked, engineName: fs.EngineName, nextVersion: fs.NextVersion,
+		retired: slices.Clone(fs.RetiredEngineNames),
 		aliases: memstore.New[*aliasData](), concurrency: fs.Concurrency,
 		policies: fs.Policies, urlConfigs: legacyURLConfigs(fs), awsConfig: fs.AWSConfig,
 		eventInvokeConfigs:            fs.EventInvokeConfigs,

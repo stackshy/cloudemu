@@ -84,7 +84,7 @@ func (h *Handler) addReservedInternalIPs(ctx context.Context, subnetRef, zone st
 		}
 	}
 
-	store, ok := h.net.(netdriver.GCPAddressStore)
+	store, ok := netdriver.NetworkingAs[netdriver.GCPAddressStore](h.net)
 	if !ok {
 		return
 	}

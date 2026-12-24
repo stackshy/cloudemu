@@ -187,3 +187,18 @@ func TestSnapshotRestore(t *testing.T) {
 		t.Fatalf("restored store accepted a stale etag: %v", err)
 	}
 }
+
+func TestAuditOnlyWriteKeepsConditionalBindings(t *testing.T) {
+	m := New()
+	cond := []Binding{{Role: "roles/viewer", Members: []string{"user:a"}, Condition: &Expr{Expression: "true"}}}
+
+	first, err := m.Set(res, Policy{Version: 3, Bindings: cond}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := m.Set(res, Policy{Version: 1, Etag: first.Etag}, "auditConfigs")
+	if err != nil || got.Version != 3 || len(got.Bindings) != 1 || got.Bindings[0].Condition == nil {
+		t.Fatalf("audit-only write = %+v, %v", got, err)
+	}
+}

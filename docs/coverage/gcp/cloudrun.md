@@ -3,26 +3,33 @@
 
 GCP's `cloudrun` service · portable interface `driver.CloudRun` · [GCP index](./README.md)
 
-## Operations (18)
+## Operations (25)
 
 | Operation | Description |
 | --- | --- |
+| `CancelExecution` | CancelExecution cancels the tasks of the named execution that have not |
 | `CreateJob` | CreateJob stores a job spec. It does not run anything; RunJob does. |
 | `CreateService` | CreateService stores a service spec and materializes its first Revision, |
+| `DeleteExecution` | DeleteExecution removes an execution and returns the removed value. |
 | `DeleteJob` | DeleteJob removes a job and stops any container workloads its executions |
+| `DeleteJobWithOptions` | DeleteJobWithOptions is DeleteJob with an etag precondition and |
 | `DeleteRevision` | DeleteRevision removes a single revision of a service. |
 | `DeleteService` | DeleteService removes a service and its revisions. |
+| `DeleteServiceWithOptions` | DeleteServiceWithOptions is DeleteService with an etag precondition and |
 | `GetExecution` | GetExecution returns an execution by name (bare execution id or a fully |
 | `GetJob` | GetJob returns a job by name. name may be the bare job id or a fully |
 | `GetRevision` | GetRevision returns a revision by name (bare revision id or a fully |
 | `GetService` | GetService returns a service by name (bare service id or a fully |
+| `GetTask` | GetTask returns a task by name (bare task id {execution}-{index} or a |
 | `Invoke` | Invoke executes the named service (bare id or fully qualified name) |
 | `ListExecutions` | ListExecutions returns every stored execution of the named job. |
 | `ListJobs` | ListJobs returns every stored job. |
 | `ListRevisions` | ListRevisions returns every stored revision of the named service. |
 | `ListServices` | ListServices returns every stored service. |
+| `ListTasks` | ListTasks returns the tasks of the named execution. |
 | `RegisterHandler` | RegisterHandler plugs a Go handler in for the named service (bare id), |
 | `RunJob` | RunJob creates and runs one Execution of the named job, blocking until |
+| `RunJobWithOptions` | RunJobWithOptions is RunJob with the per-run overrides (task count, |
 | `UpdateJob` | UpdateJob applies an in-place update to an existing job, bumping its |
 | `UpdateService` | UpdateService applies an in-place update, materializing a new Revision |
 

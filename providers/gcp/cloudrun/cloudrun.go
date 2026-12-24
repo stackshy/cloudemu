@@ -58,6 +58,11 @@ type Mock struct {
 	handlersMu sync.RWMutex
 	handlers   map[string]driver.HandlerFunc
 	opts       *config.Options
+	// secrets resolves secret env refs for engine-backed executions; nil
+	// leaves them empty.
+	secrets SecretSource
+	// functions runs function-backed services; nil leaves them on the stub.
+	functions FunctionInvoker
 }
 
 // New creates a Cloud Run mock with the given options. opts.ContainerEngine,
@@ -83,21 +88,34 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		return nil, cerrors.New(cerrors.InvalidArgument, "job name is required")
 	}
 
+	if err := validateJobID(name); err != nil {
+		return nil, err
+	}
+
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
 	taskCount := cfg.TaskCount
 	if taskCount <= 0 {
 		taskCount = defaultTaskCount
 	}
 
+	applyJobDefaults(&cfg)
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	if m.jobs.Has(name) {
-		return nil, cerrors.Newf(cerrors.AlreadyExists, "job %q already exists", name)
+		return nil, cerrors.Newf(cerrors.AlreadyExists, "Resource '%s' already exists.", name)
 	}
 
 	now := m.opts.Clock.Now()
 	job := &driver.Job{
 		Name:                 name,
+		Location:             regionOrDefault(cfg.Location),
+		LocationDefaulted:    cfg.Location == "",
+		Project:              cfg.Project,
 		UID:                  newID(uidBytes),
 		Generation:           1,
 		ObservedGeneration:   1,
@@ -119,7 +137,9 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		Etag:                 newEtag(now, 1),
 	}
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
 	return cloneJob(job), nil
 }
@@ -144,8 +164,21 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 
 	job, ok := m.jobs.Get(name)
 	if !ok {
-		return nil, cerrors.Newf(cerrors.NotFound, "job %q not found", name)
+		return nil, notFound("job", name)
 	}
+
+	if err := checkEtag(cfg.Etag, job.Etag); err != nil {
+		return nil, err
+	}
+
+	applyJobDefaults(&cfg)
+
+	if err := validateJobConfig(&cfg); err != nil {
+		return nil, err
+	}
+
+	// Work on a copy so a validate-only update persists nothing.
+	job = cloneJob(job)
 
 	now := m.opts.Clock.Now()
 	job.Generation++
@@ -163,7 +196,9 @@ func (m *Mock) UpdateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 	job.Annotations = cloneMap(cfg.Annotations)
 	job.Etag = newEtag(now, job.Generation)
 
-	m.jobs.Set(name, job)
+	if !cfg.ValidateOnly {
+		m.jobs.Set(name, job)
+	}
 
 	return cloneJob(job), nil
 }
@@ -227,14 +262,38 @@ func (m *Mock) ListJobs(_ context.Context) ([]driver.Job, error) {
 // DeleteJob removes a job, its executions, and stops any real containers those
 // executions started on a configured ContainerEngine.
 func (m *Mock) DeleteJob(ctx context.Context, name string) error {
+	_, err := m.DeleteJobWithOptions(ctx, name, driver.DeleteOptions{})
+
+	return err
+}
+
+// DeleteJobWithOptions is DeleteJob with an etag precondition and validateOnly.
+func (m *Mock) DeleteJobWithOptions(
+	ctx context.Context, name string, opts driver.DeleteOptions,
+) (*driver.Job, error) {
 	id := lastSegment(name)
 
 	m.mu.Lock()
 
-	if !m.jobs.Has(id) {
+	job, ok := m.jobs.Get(id)
+	if !ok {
 		m.mu.Unlock()
 
-		return cerrors.Newf(cerrors.NotFound, "job %q not found", id)
+		return nil, notFound("job", id)
+	}
+
+	if err := checkEtag(opts.Etag, job.Etag); err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
+	removed := cloneJob(job)
+
+	if opts.ValidateOnly {
+		m.mu.Unlock()
+
+		return removed, nil
 	}
 
 	handles, _ := m.engineHandles.Get(id)
@@ -252,7 +311,7 @@ func (m *Mock) DeleteJob(ctx context.Context, name string) error {
 
 	m.stopHandles(ctx, handles)
 
-	return nil
+	return removed, nil
 }
 
 // GetExecution returns an execution by id or fully qualified name.

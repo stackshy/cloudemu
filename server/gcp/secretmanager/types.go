@@ -66,6 +66,9 @@ type secretJSON struct {
 	Topics         []topicJSON       `json:"topics,omitempty"`
 	VersionAliases map[string]string `json:"versionAliases,omitempty"`
 	Etag           string            `json:"etag,omitempty"`
+
+	VersionDestroyTTL         string                         `json:"versionDestroyTtl,omitempty"`
+	CustomerManagedEncryption *customerManagedEncryptionJSON `json:"customerManagedEncryption,omitempty"`
 }
 
 type versionResourceJSON struct {
@@ -75,6 +78,9 @@ type versionResourceJSON struct {
 	State             string                 `json:"state"`
 	ReplicationStatus *replicationStatusJSON `json:"replicationStatus,omitempty"`
 	Etag              string                 `json:"etag,omitempty"`
+
+	ScheduledDestroyTime           string `json:"scheduledDestroyTime,omitempty"`
+	ClientSpecifiedPayloadChecksum bool   `json:"clientSpecifiedPayloadChecksum,omitempty"`
 }
 
 // payloadJSON carries the secret bytes; encoding/json renders []byte as the
@@ -87,6 +93,9 @@ type payloadJSON struct {
 
 // createSecretRequest is the secrets.create body (the Secret resource).
 type createSecretRequest struct {
+	VersionDestroyTTL         string                         `json:"versionDestroyTtl"`
+	CustomerManagedEncryption *customerManagedEncryptionJSON `json:"customerManagedEncryption"`
+
 	Replication    *replicationJSON  `json:"replication"`
 	Labels         map[string]string `json:"labels"`
 	Annotations    map[string]string `json:"annotations"`
@@ -101,6 +110,9 @@ type createSecretRequest struct {
 // fields to apply. Etag is a top-level optimistic-concurrency precondition,
 // not gated by the update mask, honored whenever the caller supplies one.
 type patchSecretRequest struct {
+	VersionDestroyTTL         string                         `json:"versionDestroyTtl"`
+	CustomerManagedEncryption *customerManagedEncryptionJSON `json:"customerManagedEncryption"`
+
 	Labels         map[string]string `json:"labels"`
 	Annotations    map[string]string `json:"annotations"`
 	TTL            string            `json:"ttl"`
@@ -112,7 +124,22 @@ type patchSecretRequest struct {
 }
 
 type addVersionRequest struct {
-	Payload payloadJSON `json:"payload"`
+	Payload struct {
+		Data []byte `json:"data"`
+		// DataCrc32c is a pointer so an explicit "0" is still verified.
+		DataCrc32c *int64 `json:"dataCrc32c,string"`
+	} `json:"payload"`
+}
+
+type locationJSON struct {
+	Name        string `json:"name"`
+	LocationID  string `json:"locationId"`
+	DisplayName string `json:"displayName,omitempty"`
+}
+
+type listLocationsResponse struct {
+	Locations     []locationJSON `json:"locations"`
+	NextPageToken string         `json:"nextPageToken,omitempty"`
 }
 
 // lifecycleVerbRequest is the body of the version enable/disable/destroy
@@ -296,7 +323,7 @@ func toSecretJSON(project string, info *secretsdriver.SecretInfo) secretJSON {
 		rep = &r
 	}
 
-	return secretJSON{
+	out := secretJSON{
 		Name:           secretName(project, info.Name),
 		Replication:    rep,
 		CreateTime:     info.CreatedAt,
@@ -307,7 +334,15 @@ func toSecretJSON(project string, info *secretsdriver.SecretInfo) secretJSON {
 		Topics:         topicsToJSON(info.Topics),
 		VersionAliases: info.VersionAliases,
 		Etag:           info.Etag,
+
+		VersionDestroyTTL: info.VersionDestroyTTL,
 	}
+
+	if info.KMSKeyID != "" {
+		out.CustomerManagedEncryption = &customerManagedEncryptionJSON{KmsKeyName: info.KMSKeyID}
+	}
+
+	return out
 }
 
 func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *secretsdriver.GCPReplication) versionResourceJSON {
@@ -322,6 +357,9 @@ func toVersionJSON(project, id string, ver *secretsdriver.SecretVersion, rep *se
 		DestroyTime: ver.DestroyTime,
 		State:       state,
 		Etag:        ver.Etag,
+
+		ScheduledDestroyTime:           ver.ScheduledDestroyTime,
+		ClientSpecifiedPayloadChecksum: ver.ClientSpecifiedChecksum,
 	}
 
 	if !isRegional(project) {

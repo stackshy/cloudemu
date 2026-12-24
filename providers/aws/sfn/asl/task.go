@@ -41,26 +41,83 @@ func taskHandler(ctx context.Context, it *interp, st *State, raw any) (out any, 
 	return out, st.Next, st.End, nil
 }
 
-// runTaskOnce is one Task attempt: it runs the input pipeline, resolves and
-// invokes the Lambda through the recursion-guarded seam, then runs the result
-// pipeline. Every failure (I/O or invoke) is a *stateError so Retry/Catch see it.
+// runTaskOnce is one Task attempt: it classifies the Resource, parks a callback
+// token first when the integration needs one (so $$.Task.Token resolves inside
+// Parameters), runs the input pipeline, performs the integration, then runs the
+// result pipeline. Every failure is a *stateError so Retry/Catch see it.
 func (it *interp) runTaskOnce(ctx context.Context, st *State, raw any) (any, *stateError) {
+	tgt, ok := parseTarget(st.Resource)
+	if !ok {
+		return nil, &stateError{Code: errRuntime,
+			Cause: fmt.Sprintf("unsupported Task Resource %q", st.Resource)}
+	}
+
+	if se := it.taskTimeouts(st, raw); se != nil {
+		return nil, se
+	}
+
+	var pending PendingTask
+
+	if tgt.pattern == patternWaitToken && tgt.kind != kindActivity {
+		var se *stateError
+
+		if pending, se = it.parkToken(st); se != nil {
+			return nil, se
+		}
+
+		defer it.clearTaskToken()
+	}
+
 	input, se := it.stateInput(st, raw)
 	if se != nil {
 		return nil, se
 	}
 
-	funcRef, payload, err := resolveLambdaCall(st, input)
-	if err != nil {
-		return nil, asStateError(err)
-	}
-
-	result, se := it.invokeLambdaTask(ctx, st, funcRef, payload)
+	result, se := it.dispatchTask(ctx, st, &tgt, input, pending)
 	if se != nil {
 		return nil, se
 	}
 
 	return it.resultPipeline(st, raw, result)
+}
+
+// dispatchTask performs the integration the parsed target names.
+func (it *interp) dispatchTask(
+	ctx context.Context, st *State, tgt *taskTarget, input any, pending PendingTask,
+) (any, *stateError) {
+	switch tgt.kind {
+	case kindLambdaARN:
+		return it.invokeLambdaTask(ctx, st, st.Resource, valueToBytes(input))
+	case kindLambdaInvoke:
+		funcRef, payload, err := optimizedLambdaCall(input)
+		if err != nil {
+			return nil, asStateError(err)
+		}
+
+		if pending != nil {
+			return it.lambdaCallback(ctx, st, funcRef, payload, pending)
+		}
+
+		return it.invokeLambdaTask(ctx, st, funcRef, payload)
+	case kindActivity:
+		return it.runActivity(ctx, st, input)
+	case kindService:
+		return it.runService(ctx, st, tgt, input, pending)
+	}
+
+	return nil, &stateError{Code: errRuntime, Cause: "unknown Task kind"}
+}
+
+// lambdaCallback invokes the function (the token travels in Payload) and then
+// parks until the callback arrives; the invoke result itself is discarded.
+func (it *interp) lambdaCallback(
+	ctx context.Context, st *State, funcRef string, payload []byte, pending PendingTask,
+) (any, *stateError) {
+	if _, se := it.invokeLambdaTask(ctx, st, funcRef, payload); se != nil {
+		return nil, se
+	}
+
+	return it.awaitPending(ctx, st, pending, false)
 }
 
 // invokeLambdaTask performs one Lambda invocation attempt, emitting the
@@ -77,7 +134,21 @@ func (it *interp) invokeLambdaTask(ctx context.Context, st *State, funcRef strin
 		return result, nil
 	}
 
-	outBytes, funcErr, err := it.invokeLambda(ctx, funcRef, payload)
+	type lambdaResult struct {
+		out     []byte
+		funcErr string
+		err     error
+	}
+
+	lr, expired := callWithTimeout(ctx, it.taskTimeout, func(c context.Context) lambdaResult {
+		o, f, e := it.invokeLambda(c, funcRef, payload)
+		return lambdaResult{o, f, e}
+	})
+	if expired {
+		return nil, it.timedOut("LambdaFunctionTimedOut", st.Resource)
+	}
+
+	outBytes, funcErr, err := lr.out, lr.funcErr, lr.err
 	if se := taskFailure(err, funcErr); se != nil {
 		it.emit(historyLambdaFailed(se))
 
@@ -95,28 +166,11 @@ func (it *interp) invokeLambdaTask(ctx context.Context, st *State, funcRef strin
 func taskFailure(err error, funcErr string) *stateError {
 	switch {
 	case err != nil:
-		return &stateError{Code: "States.TaskFailed", Cause: err.Error()}
+		return &stateError{Code: errTaskFailed, Cause: err.Error()}
 	case funcErr != "":
-		return &stateError{Code: "States.TaskFailed", Cause: funcErr}
+		return &stateError{Code: errTaskFailed, Cause: funcErr}
 	default:
 		return nil
-	}
-}
-
-// resolveLambdaCall parses the Task Resource, returning the target function
-// reference and the payload to deliver. It supports the optimized
-// arn:aws:states:::lambda:invoke integration (payload from Parameters.Payload)
-// and the bare Lambda-function-ARN form (payload is the effective input). Any
-// other Resource fails loudly, feeding Retry/Catch rather than panicking.
-func resolveLambdaCall(st *State, params any) (funcRef string, payload []byte, err error) {
-	switch {
-	case st.Resource == lambdaInvokeResource:
-		return optimizedLambdaCall(params)
-	case isLambdaFunctionARN(st.Resource):
-		return st.Resource, valueToBytes(params), nil
-	default:
-		return "", nil, &stateError{Code: "States.Runtime",
-			Cause: fmt.Sprintf("unsupported Task Resource %q (only Lambda is supported)", st.Resource)}
 	}
 }
 
@@ -125,13 +179,13 @@ func resolveLambdaCall(st *State, params any) (funcRef string, payload []byte, e
 func optimizedLambdaCall(params any) (funcRef string, payload []byte, err error) {
 	m, ok := params.(map[string]any)
 	if !ok {
-		return "", nil, &stateError{Code: "States.Runtime",
+		return "", nil, &stateError{Code: errRuntime,
 			Cause: "lambda:invoke Task requires Parameters with FunctionName"}
 	}
 
 	fn, _ := m["FunctionName"].(string)
 	if fn == "" {
-		return "", nil, &stateError{Code: "States.Runtime",
+		return "", nil, &stateError{Code: errRuntime,
 			Cause: "lambda:invoke Task Parameters is missing FunctionName"}
 	}
 
@@ -143,7 +197,7 @@ func optimizedLambdaCall(params any) (funcRef string, payload []byte, err error)
 // envelope, while the bare-ARN form yields the function output directly.
 func wrapTaskResult(st *State, outBytes []byte) any {
 	out := bytesToValue(outBytes)
-	if st.Resource == lambdaInvokeResource {
+	if st.Resource == lambdaInvokeResource || st.Resource == lambdaInvokeResource+suffixWaitToken {
 		return map[string]any{"ExecutedVersion": "$LATEST", "Payload": out, "StatusCode": float64(lambdaOKStatus)}
 	}
 

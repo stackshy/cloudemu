@@ -55,85 +55,6 @@ const (
 	fieldSslCertificates = "sslCertificates"
 )
 
-// routeL7Resource dispatches the L7 front-end resources: the POST action verbs
-// (setUrlMap, setSslCertificates, addInstances, removeInstances, listInstances)
-// on a named resource, and otherwise the shared opaque-resource CRUD.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) routeL7Resource(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	if rp.ResourceName != "" && rp.Action != "" && r.Method == http.MethodPost {
-		switch rp.Action {
-		case actionSetURLMap:
-			h.setProxyField(w, r, rp, fieldURLMap, false)
-		case actionSetSslCertificates:
-			h.setProxyField(w, r, rp, fieldSslCertificates, true)
-		case actionAddInstances:
-			h.mutateInstanceGroupMembers(w, r, rp, true)
-		case actionRemoveInstances:
-			h.mutateInstanceGroupMembers(w, r, rp, false)
-		case actionListInstances:
-			h.listInstanceGroupInstances(w, r, rp)
-		default:
-			gcprest.WriteError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-		}
-
-		return
-	}
-
-	h.routeGCPResource(w, r, rp)
-}
-
-// setProxyRequest is the union of the two proxy set-* action bodies: a single
-// urlMap reference (setUrlMap) or a list of certificate URLs (setSslCertificates).
-type setProxyRequest struct {
-	URLMap          string   `json:"urlMap,omitempty"`
-	SslCertificates []string `json:"sslCertificates,omitempty"`
-}
-
-// setProxyField applies compute.targetHttp(s)Proxies.setUrlMap /
-// setSslCertificates: it stores the reference onto the proxy's body so a
-// subsequent Get reflects it and the chain resolves. list selects between the
-// scalar urlMap and the sslCertificates list.
-//
-//nolint:gocritic // rp is a request-scoped value
-func (h *Handler) setProxyField(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath, field string, list bool) {
-	store, ok := h.gcpStore()
-	if !ok {
-		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented", "load balancer driver has no GCP resource store")
-		return
-	}
-
-	var req setProxyRequest
-	if !gcprest.DecodeJSON(w, r, &req) {
-		return
-	}
-
-	if err := h.validateProxySetRequest(r.Context(), rp, &req, list); err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	err := store.UpdateGCPResource(r.Context(), rp.ResourceType, scopeKeyOf(rp), rp.ResourceName,
-		func(res *lbdriver.GCPResource) {
-			if res.Body == nil {
-				res.Body = map[string]any{}
-			}
-
-			if list {
-				res.Body[field] = toAnySlice(req.SslCertificates)
-			} else {
-				res.Body[field] = req.URLMap
-			}
-		})
-	if err != nil {
-		gcprest.WriteCErr(w, err)
-		return
-	}
-
-	op := h.ops.RecordDone(hostOf(r), rp.Project, rp.Scope, rp.ScopeName, rp.ResourceType, rp.ResourceName, rp.Action)
-	gcprest.WriteJSON(w, http.StatusOK, op)
-}
-
 // instanceRef is one entry of an addInstances/removeInstances body's instances[].
 type instanceRef struct {
 	Instance string `json:"instance,omitempty"`
@@ -313,24 +234,23 @@ func toAnySlice(in []string) []any {
 // "targetHttpProxies" → "target_http_proxy"), matching real GCP's
 // resourceInUseByAnotherResource phrasing.
 func singularOf(collection string) string {
-	switch collection {
-	case resourceHealthChecks:
-		return "health_check"
-	case resourceURLMaps:
-		return "url_map"
-	case resourceBackendBuckets:
-		return "backend_bucket"
-	case resourceSslCertificates:
-		return "ssl_certificate"
-	case resourceTargetHTTPProxies:
-		return "target_http_proxy"
-	case resourceTargetHTTPSProxies:
-		return "target_https_proxy"
-	case resourceInstanceGroups, resourceRegionInstanceGroups:
-		return "instance_group"
-	default:
-		return strings.TrimSuffix(collection, "s")
+	const groupNoun = "instance_group"
+
+	nouns := map[string]string{
+		resourceHealthChecks: "health_check", resourceURLMaps: "url_map", resourceBackendBuckets: "backend_bucket",
+		resourceSslCertificates: "ssl_certificate", resourceTargetHTTPProxies: "target_http_proxy",
+		resourceTargetHTTPSProxies: "target_https_proxy", resourceInstanceGroups: groupNoun,
+		resourceRegionInstanceGroups: groupNoun, resourceNEGs: "network_endpoint_group",
+		resourceSecurityPolicies: "security_policy", resourceSslPolicies: "ssl_policy",
+		resourceTargetTCPProxies: "target_tcp_proxy", resourceTargetSSLProxies: "target_ssl_proxy",
+		resourceTargetGRPCProxies: "target_grpc_proxy", resourceHTTPHealthChecks: "http_health_check",
+		resourceHTTPSHealthChecks: "https_health_check",
 	}
+	if n, ok := nouns[collection]; ok {
+		return n
+	}
+
+	return strings.TrimSuffix(collection, "s")
 }
 
 // gcpResourceInUse returns the name of a resource still referencing the opaque
@@ -339,20 +259,114 @@ func singularOf(collection string) string {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) gcpResourceInUse(ctx context.Context, rp gcprest.ResourcePath) string {
+	https, ssl := resourceTargetHTTPSProxies, resourceTargetSSLProxies
+
 	switch rp.ResourceType {
 	case resourceHealthChecks:
 		return h.healthCheckInUse(ctx, rp)
+	case resourceHTTPHealthChecks:
+		return h.targetPoolRefHealthCheck(ctx, rp)
 	case resourceURLMaps:
-		return h.opaqueRefsField(ctx, rp, []string{resourceTargetHTTPProxies, resourceTargetHTTPSProxies}, fieldURLMap)
+		return h.opaqueRefsField(ctx, rp,
+			[]string{resourceTargetHTTPProxies, https, resourceTargetGRPCProxies}, fieldURLMap)
 	case resourceSslCertificates:
-		return h.opaqueRefsField(ctx, rp, []string{resourceTargetHTTPSProxies}, fieldSslCertificates)
-	case resourceTargetHTTPProxies, resourceTargetHTTPSProxies:
-		return h.forwardingRuleRefTarget(ctx, rp.ResourceName)
-	case resourceInstanceGroups, resourceRegionInstanceGroups:
+		return h.opaqueRefsField(ctx, rp, []string{https, ssl}, fieldSslCertificates)
+	case resourceSslPolicies:
+		return h.opaqueRefsField(ctx, rp, []string{https, ssl}, fieldSslPolicy)
+	case resourceSecurityPolicies:
+		return h.securityPolicyInUse(ctx, rp)
+	case resourceTargetPools:
+		return h.targetPoolInUse(ctx, rp)
+	case resourceTargetHTTPProxies, https, resourceTargetTCPProxies, ssl, resourceTargetGRPCProxies,
+		resourceTargetInstances:
+		return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
+	case resourceInstanceGroups, resourceRegionInstanceGroups, resourceNEGs:
 		return h.backendServiceRefGroup(ctx, rp)
 	default:
 		return ""
 	}
+}
+
+// targetPoolInUse returns the pool using this one as its backup, or the
+// forwarding rule targeting it.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) targetPoolInUse(ctx context.Context, rp gcprest.ResourcePath) string {
+	if pool := h.opaqueRefsField(ctx, rp, []string{resourceTargetPools}, "backupPool"); pool != "" {
+		return pool
+	}
+
+	return h.forwardingRuleRefTarget(ctx, rp.ResourceType, rp.ResourceName)
+}
+
+// securityPolicyInUse returns the backend service or backend bucket the policy
+// is attached to.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) securityPolicyInUse(ctx context.Context, rp gcprest.ResourcePath) string {
+	tgs, err := h.lb.DescribeTargetGroups(ctx, nil)
+	if err != nil {
+		return ""
+	}
+
+	for i := range tgs {
+		tags := tgs[i].Tags
+		if tags[bsScopeTag] != scopeKeyOf(rp) {
+			continue
+		}
+
+		for _, ref := range []string{tags[bsSecurityPolicyTag], tags[bsEdgePolicyTag]} {
+			if ref != "" && lastPathSegment(ref) == rp.ResourceName {
+				return displayName(tags, bsNameTag, tgs[i].Name)
+			}
+		}
+	}
+
+	return h.backendBucketRefPolicy(ctx, rp)
+}
+
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) backendBucketRefPolicy(ctx context.Context, rp gcprest.ResourcePath) string {
+	store, ok := h.backendBucketStore()
+	if !ok || rp.Scope != gcprest.ScopeGlobal {
+		return ""
+	}
+
+	buckets, err := store.ListGCPBackendBuckets(ctx)
+	if err != nil {
+		return ""
+	}
+
+	for i := range buckets {
+		if bodyFieldRefs(buckets[i].Body[fieldEdgeSecurityPolicy], rp.ResourceName) {
+			return buckets[i].Name
+		}
+	}
+
+	return ""
+}
+
+// targetPoolRefHealthCheck returns a target pool using the legacy health check.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) targetPoolRefHealthCheck(ctx context.Context, rp gcprest.ResourcePath) string {
+	store, ok := h.gcpStore()
+	if !ok {
+		return ""
+	}
+
+	pools, err := store.ListGCPResources(ctx, resourceTargetPools, "")
+	if err != nil {
+		return ""
+	}
+
+	for i := range pools {
+		if bodyFieldRefs(pools[i].Body[fieldHealthChecks], rp.ResourceName) {
+			return pools[i].Name
+		}
+	}
+
+	return ""
 }
 
 // opaqueRefsField returns the name of a same-scope opaque resource (in any of
@@ -407,15 +421,16 @@ func bodyFieldRefs(v any, name string) bool {
 }
 
 // forwardingRuleRefTarget returns the name of a forwarding rule whose target
-// resolves to proxyName, or "" when none does.
-func (h *Handler) forwardingRuleRefTarget(ctx context.Context, proxyName string) string {
+// is the named resource of collection, or "" when none does.
+func (h *Handler) forwardingRuleRefTarget(ctx context.Context, collection, name string) string {
 	lbs, err := h.lb.DescribeLoadBalancers(ctx, nil)
 	if err != nil {
 		return ""
 	}
 
 	for i := range lbs {
-		if lastPathSegment(lbs[i].Tags[frTargetTag]) == proxyName {
+		target := lbs[i].Tags[frTargetTag]
+		if lastPathSegment(target) == name && (!strings.Contains(target, "/") || strings.Contains(target, collection+"/")) {
 			return displayName(lbs[i].Tags, frNameTag, lbs[i].Name)
 		}
 	}
@@ -446,8 +461,8 @@ func (h *Handler) backendServiceRefGroup(ctx context.Context, rp gcprest.Resourc
 			// Match the group's scope AND name, not just the trailing name: a
 			// same-named instance group in a different zone/region must not be
 			// falsely reported as in use.
-			_, scope, name := parseGroupRef(backends[j].Group)
-			if name == rp.ResourceName && scope == rp.ScopeName {
+			coll, scope, name := parseGroupRef(backends[j].Group)
+			if coll == rp.ResourceType && name == rp.ResourceName && scope == scopeKeyOf(rp) {
 				return displayName(tgs[i].Tags, bsNameTag, tgs[i].Name)
 			}
 		}

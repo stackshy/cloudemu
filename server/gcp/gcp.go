@@ -7,6 +7,7 @@
 package gcp
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/stackshy/cloudemu/v2/config"
@@ -60,6 +61,7 @@ import (
 	metastoresrv "github.com/stackshy/cloudemu/v2/server/gcp/metastore"
 	"github.com/stackshy/cloudemu/v2/server/gcp/monitoring"
 	networkconnectivitysrv "github.com/stackshy/cloudemu/v2/server/gcp/networkconnectivity"
+	"github.com/stackshy/cloudemu/v2/server/gcp/oauth"
 	privatecasrv "github.com/stackshy/cloudemu/v2/server/gcp/privateca"
 	"github.com/stackshy/cloudemu/v2/server/gcp/pubsub"
 	"github.com/stackshy/cloudemu/v2/server/gcp/resourcemanager"
@@ -68,7 +70,6 @@ import (
 	securesourcemanagersrv "github.com/stackshy/cloudemu/v2/server/gcp/securesourcemanager"
 	servicedirectorysrv "github.com/stackshy/cloudemu/v2/server/gcp/servicedirectory"
 	"github.com/stackshy/cloudemu/v2/server/gcp/servicenetworking"
-	"github.com/stackshy/cloudemu/v2/server/gcp/sharedpath"
 	spannersrv "github.com/stackshy/cloudemu/v2/server/gcp/spanner"
 	vertexaisrv "github.com/stackshy/cloudemu/v2/server/gcp/vertexai"
 	"github.com/stackshy/cloudemu/v2/server/gcp/vpc"
@@ -391,6 +392,17 @@ type Drivers struct {
 	// recorder). Leave nil to use the real clock; set it to the provider's clock
 	// so a FakeClock makes audit timestamps deterministic in tests.
 	Clock config.Clock
+	// EnforceAuth turns on GCP request authentication: every request except the
+	// token endpoint, API discovery, signed URLs and /_cloudemu needs a valid
+	// bearer token, and the rest are rejected with Google's 401. The OAuth2 token
+	// endpoint is served either way. It needs IAM, which holds the service-account
+	// keys. The gRPC transport is not covered (real *_EMULATOR_HOST clients send
+	// no credentials).
+	EnforceAuth bool
+	// AdminToken is the bearer token that authenticates as the admin bootstrap
+	// identity under EnforceAuth, so the first service account and key can be
+	// created. Empty leaves service-account tokens as the only way in.
+	AdminToken string
 }
 
 // New returns a server that speaks GCP's REST JSON wire protocol for every
@@ -408,7 +420,6 @@ func New(d Drivers) *server.Server {
 
 	// An opt-in /<api>.googleapis.com/ path alias names the API for paths more
 	// than one service serves (see sharedpath). Any other path is untouched.
-	srv.SetPreDispatch(sharedpath.Rewrite)
 	srv.SetNotImplemented(func(w http.ResponseWriter, r *http.Request) {
 		gcprest.WriteError(w, http.StatusNotImplemented, "notImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
@@ -418,6 +429,21 @@ func New(d Drivers) *server.Server {
 	if iamStore == nil {
 		iamStore = resourceiam.New()
 	}
+
+	// Authentication: the token endpoint registers first (a bare /token or
+	// /oauth2/v4/token would otherwise fall to a catch-all), and the opt-in gate
+	// only exists under EnforceAuth. Both resolve keys through the IAM handler.
+	var iamH *iam.Handler
+
+	tokens := oauth.NewStore(d.Clock)
+
+	if d.IAM != nil {
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH.SetIAMStore(iamStore)
+		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
+	}
+
+	srv.SetPreDispatch(newPreDispatch(&d, tokens, iamH))
 
 	// Cloud Resource Manager (cloudresourcemanager.googleapis.com): v1 and v3
 	// project lifecycle plus project/organization IAM policy. It registers
@@ -599,6 +625,12 @@ func New(d Drivers) *server.Server {
 		cfHandler = cloudfunctions.New(d.CloudFunctions, cfOpts...)
 		cfHandler.SetOperationRegistry(opsReg)
 		cfHandler.SetIAMStore(iamStore)
+
+		if d.CloudRun != nil {
+			// A 2nd gen function deploys a Cloud Run service.
+			cfHandler.SetRunServices(d.CloudRun)
+		}
+
 		srv.Register(cfHandler)
 	}
 
@@ -610,6 +642,15 @@ func New(d Drivers) *server.Server {
 		crH := cloudrunsrv.New(d.CloudRun)
 		crH.SetOperationRegistry(opsReg)
 		crH.SetIAMStore(iamStore)
+
+		if ms := d.Metastore; ms != nil {
+			crH.SetServiceIAMRival(func(ctx context.Context, project, location, id string) bool {
+				_, err := ms.GetService(ctx, project, location, id)
+
+				return err == nil
+			})
+		}
+
 		srv.Register(crH)
 	}
 
@@ -819,6 +860,11 @@ func New(d Drivers) *server.Server {
 	if d.VPCAccess != nil {
 		vpcaccessH := vpcaccesssrv.New(d.VPCAccess)
 		vpcaccessH.SetOperationRegistry(opsReg)
+
+		if d.Networking != nil {
+			vpcaccessH.SetNetworkChecker(vpc.ConnectorNetworkChecker(d.Networking))
+		}
+
 		srv.Register(vpcaccessH)
 	}
 
@@ -997,8 +1043,8 @@ func New(d Drivers) *server.Server {
 	// CloudSQL / GKE / CloudAsset, so registration order is unconstrained
 	// among the /v1/projects/ family. Registered before Firestore for
 	// consistency with the pattern above.
-	if d.IAM != nil {
-		srv.Register(iam.New(d.IAM))
+	if iamH != nil {
+		srv.Register(iamH)
 	}
 
 	// Artifact Registry matches /v1/projects/{p}/locations/{l}/repositories[/…],
@@ -1018,13 +1064,16 @@ func New(d Drivers) *server.Server {
 		srv.Register(secretmanagersrv.New(d.SecretManager))
 	}
 
-	// Eventarc matches /v1/projects/{p}/locations/{l}/triggers[/…], a
-	// resource-type guard disjoint from IAM, Artifact Registry, Secret Manager,
-	// GKE, and the rest of the /v1/projects/ family. Registered before
-	// Firestore's catch-all.
+	// Eventarc matches /v1/projects/{p}/locations/{l}/{triggers|channels|
+	// messageBuses|…}, collections no other /v1/projects/ handler serves.
+	// Registered before Firestore's catch-all.
+	var eaH *eventarc.Handler
+
 	if d.Eventarc != nil {
-		eaH := eventarc.New(d.Eventarc)
+		eaH = eventarc.New(d.Eventarc)
 		eaH.SetOperationRegistry(opsReg)
+		eaH.SetIAMStore(iamStore)
+		eaH.SetClock(d.Clock)
 
 		// Destination validation: a trigger create/patch is rejected when it
 		// names a Cloud Function / Cloud Run service that doesn't exist,
@@ -1037,6 +1086,17 @@ func New(d Drivers) *server.Server {
 
 		if d.CloudRun != nil {
 			eaH.SetCloudRunResolver(d.CloudRun)
+		}
+
+		if d.Workflows != nil {
+			eaH.SetWorkflowResolver(d.Workflows)
+		}
+
+		// Pub/Sub carries trigger events: triggers get real topics and
+		// subscriptions, and a publish reaches their destinations.
+		if pubsubHandler != nil {
+			eaH.SetTransport(pubsubHandler)
+			pubsubHandler.SetTriggerDeliverer(eaH)
 		}
 
 		srv.Register(eaH)
@@ -1171,12 +1231,13 @@ func New(d Drivers) *server.Server {
 		// and defers .../documents to the data plane. First-match-wins keeps the
 		// two disjoint on one server (google_firestore_database provisions via the
 		// admin handler; app document reads/writes hit the data plane).
-		srv.Register(firestore.NewAdmin())
-		srv.Register(firestore.New(d.Firestore))
+		data := firestore.New(d.Firestore, firestore.WithClock(d.Clock))
+		srv.Register(firestore.NewAdmin(firestore.WithData(data), firestore.WithObjectStore(d.Storage)))
+		srv.Register(data)
 	}
 
 	if d.Monitoring != nil {
-		srv.Register(monitoring.New(d.Monitoring, d.ProjectID))
+		srv.Register(monitoring.New(d.Monitoring))
 	}
 
 	// Kubernetes data-plane API. Matches /k8s/{uid}/..., disjoint from every
@@ -1198,8 +1259,18 @@ func New(d Drivers) *server.Server {
 		// function whose storage eventTrigger is bound directly to the bucket,
 		// the Eventarc-backed delivery a real gen2 storage trigger uses, separate
 		// from (and requiring no) notificationConfig/topic.
+		// The same object events reach Eventarc triggers filtering on them.
+		var objectEvents objectInvokers
 		if cfHandler != nil {
-			gcsHandler.SetFunctionInvoker(cfHandler)
+			objectEvents = append(objectEvents, cfHandler)
+		}
+
+		if eaH != nil {
+			objectEvents = append(objectEvents, eaH)
+		}
+
+		if len(objectEvents) > 0 {
+			gcsHandler.SetFunctionInvoker(objectEvents)
 		}
 
 		srv.Register(gcsHandler)
@@ -1209,22 +1280,35 @@ func New(d Drivers) *server.Server {
 	// Cloud Audit Log Admin Activity entry for mutating operations, so the audit
 	// trail reflects real API activity. This is the GCP analog of the AWS
 	// CloudTrail observer.
-	installAuditObserver(srv, d.CloudLogging, d.Clock)
+	installAuditObserver(srv, &d)
 
 	return srv
 }
 
-// installAuditObserver wires the Cloud Audit Log observer when Cloud Logging is
-// present. A nil sink leaves the server's request path unchanged; a nil clock
-// falls back to the real clock.
-func installAuditObserver(srv *server.Server, logs logdriver.Logging, clock config.Clock) {
-	if logs == nil {
+// installAuditObserver wires the Cloud Audit Log recorder when Cloud Logging
+// is present. A nil sink leaves the server's request path unchanged; a nil
+// clock falls back to the real clock.
+func installAuditObserver(srv *server.Server, d *Drivers) {
+	logs, ok := d.CloudLogging.(logdriver.GCPLogging)
+	if !ok {
 		return
 	}
 
-	if clock == nil {
-		clock = config.RealClock{}
+	a := &auditor{logs: logs, defaultProject: d.ProjectID, clock: d.Clock}
+	if a.clock == nil {
+		a.clock = config.RealClock{}
 	}
 
-	srv.SetObserver(func(r *http.Request) { recordAuditLogEvent(logs, r, clock) })
+	a.buckets, _ = d.Storage.(bucketProjects)
+
+	srv.SetAround(a.serve)
+}
+
+// objectInvokers fans a Cloud Storage object event out to each consumer.
+type objectInvokers []gcs.FunctionInvoker
+
+func (o objectInvokers) InvokeForObjectEvent(ctx context.Context, bucket, eventType string, resource []byte) {
+	for _, inv := range o {
+		inv.InvokeForObjectEvent(ctx, bucket, eventType, resource)
+	}
 }

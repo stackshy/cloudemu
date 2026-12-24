@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
@@ -27,14 +28,16 @@ type containerAttrs struct {
 	indexingPolicy map[string]any
 }
 
-// attrsStore tracks containerAttrs plus the per-item TTL bookkeeping needed to
-// honor it (expiry is computed at write time from the container's default and
-// any item-level "ttl" override, since the wire layer (unlike the generic
-// driver) has no absolute-timestamp TTL attribute to reuse: Cosmos TTL is
-// seconds-since-last-write, not an absolute epoch).
+// attrsStore reads and writes containerAttrs through the provider's resource
+// store (so they are part of the snapshot) and keeps the per-item TTL
+// bookkeeping needed to honor them (expiry is computed at write time from the
+// container's default and any item-level "ttl" override, since the wire layer
+// (unlike the generic driver) has no absolute-timestamp TTL attribute to reuse:
+// Cosmos TTL is seconds-since-last-write, not an absolute epoch).
 type attrsStore struct {
-	mu    sync.RWMutex
-	attrs map[string]containerAttrs
+	meta *cosmosprov.Meta
+
+	mu sync.RWMutex
 	// expiry maps an item identity (table|partitionValue|id) to its computed
 	// expiry time. An item absent here never expires.
 	expiry map[string]time.Time
@@ -44,37 +47,41 @@ type attrsStore struct {
 	clock config.Clock
 }
 
-func newAttrsStore(clock config.Clock) *attrsStore {
-	return &attrsStore{attrs: make(map[string]containerAttrs), expiry: make(map[string]time.Time), clock: clock}
+func newAttrsStore(clock config.Clock, meta *cosmosprov.Meta) *attrsStore {
+	return &attrsStore{meta: meta, expiry: make(map[string]time.Time), clock: clock}
 }
 
 func (s *attrsStore) set(table string, ttl *int32, uk *uniqueKeyPolicy, indexing map[string]any) {
-	var keys []uniqueKeyDef
+	settings := cosmosprov.ContainerSettings{DefaultTTL: ttl, IndexingPolicy: indexing}
+
 	if uk != nil {
-		keys = uk.UniqueKeys
+		for _, k := range uk.UniqueKeys {
+			settings.UniqueKeys = append(settings.UniqueKeys, k.Paths)
+		}
 	}
 
-	s.mu.Lock()
-	s.attrs[table] = containerAttrs{defaultTTL: ttl, uniqueKeys: keys, indexingPolicy: indexing}
-	s.mu.Unlock()
+	s.meta.SetContainerSettings(table, settings)
 }
 
 func (s *attrsStore) get(table string) containerAttrs {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	settings := s.meta.ContainerSettings(table)
+	out := containerAttrs{defaultTTL: settings.DefaultTTL, indexingPolicy: settings.IndexingPolicy}
 
-	return s.attrs[table]
+	for _, paths := range settings.UniqueKeys {
+		out.uniqueKeys = append(out.uniqueKeys, uniqueKeyDef{Paths: paths})
+	}
+
+	return out
 }
 
-// delete removes a container's attrs and every tracked item expiry under it,
-// called when the container (or its owning database) is deleted.
+// delete removes every tracked item expiry under a container, called when the
+// container (or its owning database) is deleted. Its settings are dropped
+// with the rest of its provider record (see Handler.dropContainer).
 func (s *attrsStore) delete(table string) {
 	prefix := table + "|"
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	delete(s.attrs, table)
 
 	for k := range s.expiry {
 		if strings.HasPrefix(k, prefix) {

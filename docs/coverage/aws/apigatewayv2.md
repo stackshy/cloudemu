@@ -42,6 +42,88 @@ AWS's `apigatewayv2` service · portable interface `driver.APIGatewayV2` · [AWS
 | `UpdateRoute` |  |
 | `UpdateStage` |  |
 
+## Optional capabilities
+
+Discovered by type assertion; only some providers implement these.
+
+### DomainNames
+
+DomainNames is the custom domain name and API mapping sub-API.
+
+| Operation | Description |
+| --- | --- |
+| `CreateAPIMapping` |  |
+| `CreateDomainName` |  |
+| `DeleteAPIMapping` |  |
+| `DeleteDomainName` |  |
+| `GetAPIMapping` |  |
+| `GetAPIMappings` |  |
+| `GetDomainName` |  |
+| `GetDomainNames` |  |
+| `UpdateAPIMapping` |  |
+| `UpdateDomainName` |  |
+
+### DomainResolver
+
+DomainResolver maps a request Host and path to the API stage a custom domain
+
+| Operation | Description |
+| --- | --- |
+| `HasDomain` | HasDomain reports whether host is a registered custom domain. |
+| `ResolveDomain` |  |
+
+### ImportExport
+
+ImportExport is the OpenAPI import and export sub-API for HTTP APIs.
+
+| Operation | Description |
+| --- | --- |
+| `ExportAPI` |  |
+| `ImportAPI` |  |
+| `ReimportAPI` |  |
+
+### Models
+
+Models is the model sub-API.
+
+| Operation | Description |
+| --- | --- |
+| `CreateModel` |  |
+| `DeleteModel` |  |
+| `GetModel` |  |
+| `GetModelTemplate` |  |
+| `GetModels` |  |
+| `UpdateModel` |  |
+
+### Responses
+
+Responses is the route response and integration response sub-API.
+
+| Operation | Description |
+| --- | --- |
+| `CreateIntegrationResponse` |  |
+| `CreateRouteResponse` |  |
+| `DeleteIntegrationResponse` |  |
+| `DeleteRouteResponse` |  |
+| `GetIntegrationResponse` |  |
+| `GetIntegrationResponses` |  |
+| `GetRouteResponse` |  |
+| `GetRouteResponses` |  |
+| `UpdateIntegrationResponse` |  |
+| `UpdateRouteResponse` |  |
+
+### VpcLinks
+
+VpcLinks is the VPC link sub-API of API Gateway v2.
+
+| Operation | Description |
+| --- | --- |
+| `CreateVpcLink` |  |
+| `DeleteVpcLink` |  |
+| `GetVpcLink` |  |
+| `GetVpcLinks` |  |
+| `UpdateVpcLink` |  |
+
 ## Not in scope
 
 _Not documented yet. See the [emulator boundary](../../../README.md) for cloudemu-wide non-goals._

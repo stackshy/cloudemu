@@ -29,6 +29,11 @@ func applyTransforms(base, existing map[string]any, transforms []fieldTransform,
 		}
 
 		setNestedPath(base, segs, res)
+		// Array transforms report null as their result.
+		if ft.AppendMissingElements != nil || ft.RemoveAllFromArray != nil {
+			res = nil
+		}
+
 		results = append(results, goValueToFirestore(res))
 	}
 

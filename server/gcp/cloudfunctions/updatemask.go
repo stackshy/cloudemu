@@ -3,6 +3,7 @@ package cloudfunctions
 import (
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 // updateMask is the parsed FieldMask from a PATCH ?updateMask= query parameter.
@@ -29,7 +30,7 @@ func parseUpdateMask(q url.Values) updateMask {
 
 	for _, p := range strings.Split(raw, ",") {
 		if p = strings.TrimSpace(p); p != "" {
-			paths[p] = struct{}{}
+			paths[lowerCamel(p)] = struct{}{}
 		}
 	}
 
@@ -38,6 +39,29 @@ func parseUpdateMask(q url.Values) updateMask {
 	}
 
 	return updateMask{paths: paths}
+}
+
+// lowerCamel converts a field mask path to the JSON field names. A FieldMask
+// may name fields in either form, and gcloud sends service_config.available_memory.
+func lowerCamel(path string) string {
+	var b strings.Builder
+
+	upper := false
+
+	for _, r := range path {
+		switch {
+		case r == '_':
+			upper = true
+		case upper:
+			b.WriteRune(unicode.ToUpper(r))
+
+			upper = false
+		default:
+			b.WriteRune(r)
+		}
+	}
+
+	return b.String()
 }
 
 // covers reports whether field should be written under this mask: either no mask

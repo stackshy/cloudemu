@@ -37,6 +37,10 @@ func (h *Handler) createConnector(w http.ResponseWriter, r *http.Request, rt rou
 		return
 	}
 
+	if !h.checkConnectorNetwork(w, r, rt, fields) {
+		return
+	}
+
 	seedConnector(fields)
 
 	res, op, err := h.db.CreateConnector(r.Context(), &vpcdriver.Config{
@@ -189,4 +193,29 @@ func pageSize(r *http.Request) int {
 	}
 
 	return n
+}
+
+// checkConnectorNetwork runs the compute-network cross-check for a connector
+// that names a network. A connector built on a subnet takes both from the
+// subnet and is not checked here.
+func (h *Handler) checkConnectorNetwork(w http.ResponseWriter, r *http.Request, rt route, fields map[string]json.RawMessage) bool {
+	if h.checkNetwork == nil {
+		return true
+	}
+
+	var network, cidr string
+
+	_ = json.Unmarshal(fields["network"], &network)
+	_ = json.Unmarshal(fields["ipCidrRange"], &cidr)
+
+	if network == "" {
+		return true
+	}
+
+	if err := h.checkNetwork(r.Context(), rt.project, network, cidr); err != nil {
+		gcprest.WriteCErr(w, err)
+		return false
+	}
+
+	return true
 }

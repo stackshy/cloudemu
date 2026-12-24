@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -109,7 +108,7 @@ func (h *Handler) runAggregationQuery(w http.ResponseWriter, r *http.Request, ba
 
 	writeJSON(w, http.StatusOK, []aggregationResponseEntry{{
 		Result:   aggregationResultBody{AggregateFields: fields},
-		ReadTime: time.Now().UTC().Format(time.RFC3339Nano),
+		ReadTime: h.readTime(),
 	}})
 }
 
@@ -123,6 +122,14 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 	p, perr := parseFirestorePath(base)
 	if perr != nil {
 		return nil, cerrors.New(cerrors.InvalidArgument, perr.Error())
+	}
+
+	if aerr := validateQuery(q); aerr != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
+	}
+
+	if aerr := validateNameRefs(q, p); aerr != nil {
+		return nil, cerrors.New(cerrors.InvalidArgument, aerr.msg)
 	}
 
 	node, ferr := buildFilterNode(q.Where)
@@ -144,6 +151,7 @@ func (h *Handler) aggregationMatches(r *http.Request, base string, q *structured
 		p.collection = joinPath(p.parentPath(), q.From[0].CollectionID)
 		p.documentID = ""
 		items, serr = h.scanCollectionItems(r.Context(), p.tableKey())
+		items = tagItems(items, p.collection)
 	}
 
 	if serr != nil {

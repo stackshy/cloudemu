@@ -38,6 +38,7 @@ func TestSDKCloudFunctionsErrorMessagesOmitCodePrefix(t *testing.T) {
 			EntryPoint:        "Hello",
 			AvailableMemoryMb: 128,
 			Timeout:           "60s",
+			HttpsTrigger:      &cloudfunctions.HttpsTrigger{},
 		}
 
 		if _, err := svc.Projects.Locations.Functions.Create(parent, fn).Context(ctx).Do(); err != nil {

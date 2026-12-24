@@ -137,6 +137,17 @@ AzureNetworkMetadata is an OPTIONAL, type-asserted capability. The Azure
 | `UpsertAzureRoute` | UpsertAzureRoute creates or replaces a single route by name in the route |
 | `UpsertAzureVNetPeering` | UpsertAzureVNetPeering creates or replaces a single virtualNetworkPeerings |
 
+### AzureNetworkResources
+
+AzureNetworkResources is the Azure-only store for those resource types.
+
+| Operation | Description |
+| --- | --- |
+| `DeleteAzureNetworkResource` | DeleteAzureNetworkResource removes one resource, or returns NotFound. |
+| `GetAzureNetworkResource` | GetAzureNetworkResource returns one resource, or NotFound. |
+| `ListAzureNetworkResources` | ListAzureNetworkResources returns the resources of one type in a |
+| `PutAzureNetworkResource` | PutAzureNetworkResource validates res, applies the type's defaults and |
+
 ### AzureNetworkTagReplacer
 
 AzureNetworkTagReplacer replaces the entire stored tag collection on the core
@@ -148,6 +159,17 @@ AzureNetworkTagReplacer replaces the entire stored tag collection on the core
 | `ReplaceNetworkInterfaceTags` | ReplaceNetworkInterfaceTags sets the network interface's tags, keyed by the |
 | `ReplaceSecurityGroupTags` | ReplaceSecurityGroupTags sets the network security group's tags, keyed by |
 | `ReplaceVPCTags` | ReplaceVPCTags sets the virtual network's tags, keyed by its driver id. |
+
+### AzurePrivateDNSZoneGroups
+
+AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a
+
+| Operation | Description |
+| --- | --- |
+| `DeleteAzurePrivateDNSZoneGroup` | DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound. |
+| `GetAzurePrivateDNSZoneGroup` | GetAzurePrivateDNSZoneGroup returns one group, or NotFound. |
+| `ListAzurePrivateDNSZoneGroups` | ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order. |
+| `PutAzurePrivateDNSZoneGroup` | PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint, |
 
 ### AzurePrivateLink
 

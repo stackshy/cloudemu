@@ -49,7 +49,9 @@ func TestMonitoringBreachPublishesToPubSubChannel(t *testing.T) {
 
 	doRequest(t, srv, http.MethodPost,
 		"/v3/projects/"+project+"/alertPolicies",
-		`{"displayName":"p","notificationChannels":["`+ch.Name+`"]}`).Body.Close()
+		`{"displayName":"p","combiner":"OR",`+
+			`"conditions":[{"displayName":"c","conditionMatchedLog":{"filter":"severity>=ERROR"}}],`+
+			`"notificationChannels":["`+ch.Name+`"]}`).Body.Close()
 
 	// Breach the (server-created) driver alarm: a "gcp"/"metric" datum above 0.
 	if err := cloud.CloudMonitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{

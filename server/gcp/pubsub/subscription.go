@@ -2,8 +2,8 @@ package pubsub
 
 import (
 	"net/http"
+	"slices"
 	"sort"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
@@ -99,6 +99,11 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 
 	applySubscriptionDefaults(&body)
 
+	if err := h.checkSubscription(project, &body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	filter, err := parseFilter(body.Filter)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, reasonInvalidArgument, "invalid filter: "+cerrors.Message(err))
@@ -120,6 +125,7 @@ func (h *Handler) createSubscription(w http.ResponseWriter, r *http.Request, pro
 	}
 
 	h.newSub(key, h.keyFor(topicProject, topicShort), &cfg, filter)
+	cfg = h.subViewLocked(h.subs[key])
 	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, cfg)
@@ -160,27 +166,70 @@ func (h *Handler) patchSubscription(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 
-	h.mu.Lock()
-
-	sub, ok := h.subs[h.key(r, name)]
-	if !ok {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
-
+	cfg, err := h.updateSubscription(r, name, &req.Subscription, masks)
+	if err != nil {
+		writeErr(w, err)
 		return
 	}
-
-	if err := applySubMask(&sub.cfg, &req.Subscription, masks); err != nil {
-		h.mu.Unlock()
-		writeError(w, http.StatusBadRequest, reasonInvalidArgument, cerrors.Message(err))
-
-		return
-	}
-
-	cfg := sub.cfg
-	h.mu.Unlock()
 
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+// updateSubscription applies the masked fields to a copy, validates the result
+// and only then stores it.
+func (h *Handler) updateSubscription(r *http.Request, name string, src *subscription, masks []string) (subscription, error) {
+	key := h.key(r, name)
+
+	h.mu.RLock()
+	sub, ok := h.subs[key]
+
+	var next subscription
+	if ok {
+		next = sub.cfg
+	}
+	h.mu.RUnlock()
+
+	if !ok {
+		return next, cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
+	}
+
+	if err := applySubMask(&next, src, masks); err != nil {
+		return next, err
+	}
+
+	// A dead letter topic deleted since it was set must not block other updates.
+	checked := next
+	if !slices.Contains(masks, "deadLetterPolicy") {
+		checked.DeadLetterPolicy = nil
+	}
+
+	if err := h.checkSubscription(projectctx.ProjectOr(r.Context(), h.defaultProject), &checked); err != nil {
+		return next, err
+	}
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	if sub, ok = h.subs[key]; !ok {
+		return next, cerrors.Newf(cerrors.NotFound, "subscription %s not found", name)
+	}
+
+	if err := applySubMask(&sub.cfg, src, masks); err != nil {
+		return next, err
+	}
+
+	return h.subViewLocked(sub), nil
+}
+
+// subViewLocked is the subscription as reported, including the output-only
+// topicMessageRetentionDuration. The caller holds h.mu.
+func (h *Handler) subViewLocked(s *subState) subscription {
+	cfg := s.cfg
+	if ts, ok := h.topics[s.topic]; ok && s.end == nil {
+		cfg.TopicMessageRetentionDuration = ts.msgRetentionDuration
+	}
+
+	return cfg
 }
 
 // applySubMask merges the masked fields of src into dst. filter, topic and name
@@ -223,19 +272,19 @@ func validAckDeadline(s int) bool {
 // copies that one field from the request into the stored config.
 func subMaskSetters() map[string]func(dst, src *subscription) {
 	return map[string]func(dst, src *subscription){
-		"ackDeadlineSeconds":       func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
-		"retryPolicy":              func(d, s *subscription) { d.RetryPolicy = s.RetryPolicy },
-		"deadLetterPolicy":         func(d, s *subscription) { d.DeadLetterPolicy = s.DeadLetterPolicy },
-		"pushConfig":               func(d, s *subscription) { d.PushConfig = s.PushConfig },
-		"bigqueryConfig":           func(d, s *subscription) { d.BigqueryConfig = s.BigqueryConfig },
-		"cloudStorageConfig":       func(d, s *subscription) { d.CloudStorageConfig = s.CloudStorageConfig },
-		"bigtableConfig":           func(d, s *subscription) { d.BigtableConfig = s.BigtableConfig },
-		"labels":                   func(d, s *subscription) { d.Labels = s.Labels },
-		"messageRetentionDuration": func(d, s *subscription) { d.MessageRetentionDuration = s.MessageRetentionDuration },
-		"expirationPolicy":         func(d, s *subscription) { d.ExpirationPolicy = s.ExpirationPolicy },
-		"retainAckedMessages":      func(d, s *subscription) { d.RetainAckedMessages = s.RetainAckedMessages },
-		"enableMessageOrdering":    func(d, s *subscription) { d.EnableMessageOrdering = s.EnableMessageOrdering },
-		"detached":                 func(d, s *subscription) { d.Detached = s.Detached },
+		"ackDeadlineSeconds":    func(d, s *subscription) { d.AckDeadlineSeconds = s.AckDeadlineSeconds },
+		"retryPolicy":           func(d, s *subscription) { d.RetryPolicy = s.RetryPolicy },
+		"deadLetterPolicy":      func(d, s *subscription) { d.DeadLetterPolicy = s.DeadLetterPolicy },
+		"pushConfig":            func(d, s *subscription) { d.PushConfig = s.PushConfig },
+		"bigqueryConfig":        func(d, s *subscription) { d.BigqueryConfig = s.BigqueryConfig },
+		"cloudStorageConfig":    func(d, s *subscription) { d.CloudStorageConfig = s.CloudStorageConfig },
+		"bigtableConfig":        func(d, s *subscription) { d.BigtableConfig = s.BigtableConfig },
+		maskLabels:              func(d, s *subscription) { d.Labels = s.Labels },
+		maskMessageRetention:    func(d, s *subscription) { d.MessageRetentionDuration = s.MessageRetentionDuration },
+		"expirationPolicy":      func(d, s *subscription) { d.ExpirationPolicy = s.ExpirationPolicy },
+		"retainAckedMessages":   func(d, s *subscription) { d.RetainAckedMessages = s.RetainAckedMessages },
+		"enableMessageOrdering": func(d, s *subscription) { d.EnableMessageOrdering = s.EnableMessageOrdering },
+		"detached":              func(d, s *subscription) { d.Detached = s.Detached },
 		"enableExactlyOnceDelivery": func(d, s *subscription) {
 			d.EnableExactlyOnceDelivery = s.EnableExactlyOnceDelivery
 		},
@@ -248,7 +297,7 @@ func (h *Handler) getSubscription(w http.ResponseWriter, project, name string) {
 
 	meta, ok := h.subs[h.keyFor(project, name)]
 	if ok {
-		cfg = meta.cfg
+		cfg = h.subViewLocked(meta)
 	}
 	h.mu.RUnlock()
 
@@ -310,7 +359,7 @@ func (h *Handler) listSubscriptions(w http.ResponseWriter, r *http.Request, proj
 			continue
 		}
 
-		items = append(items, meta.cfg)
+		items = append(items, h.subViewLocked(meta))
 	}
 	h.mu.RUnlock()
 
@@ -331,7 +380,7 @@ func (h *Handler) listTopicSubscriptions(w http.ResponseWriter, r *http.Request,
 	topicKey := h.keyFor(project, topicShort)
 
 	for subKey, meta := range h.subs {
-		if meta.topic == topicKey {
+		if meta.topic == topicKey && meta.end == nil {
 			subProject, subName, _ := projectctx.Split(subKey)
 			names = append(names, subscriptionName(subProject, subName))
 		}
@@ -365,6 +414,8 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 
+	h.expireDeadLetters(r.Context(), h.now())
+
 	h.mu.Lock()
 
 	sub, err := h.resolveSubForPull(r, name)
@@ -384,8 +435,11 @@ func (h *Handler) pull(w http.ResponseWriter, r *http.Request, name string) {
 		return
 	}
 
+	h.pruneLocked(sub.topic)
 	msgs := h.deliver(sub, req.MaxMessages)
 	h.mu.Unlock()
+
+	h.flushDeadLetters(r.Context())
 
 	writeJSON(w, http.StatusOK, pullResponse{ReceivedMessages: msgs})
 }
@@ -404,92 +458,10 @@ func (h *Handler) resolveSubForPull(r *http.Request, name string) (*subState, er
 		return nil, err
 	}
 
-	sub := &subState{
-		cfg:              subscription{AckDeadlineSeconds: defaultAckDeadlineSeconds},
-		topic:            key,
-		createTime:       time.Now().UTC(),
-		acked:            make(map[int]bool),
-		outstanding:      make(map[string]*lease),
-		deliveryAttempts: make(map[int]int),
-	}
+	sub := h.emptySub(key, &subscription{AckDeadlineSeconds: defaultAckDeadlineSeconds}, nil)
 	h.subs[key] = sub
 
 	return sub, nil
-}
-
-func (h *Handler) acknowledge(w http.ResponseWriter, r *http.Request, name string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	var req acknowledgeRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	h.mu.Lock()
-	sub, ok := h.subs[h.key(r, name)]
-
-	if ok {
-		for _, ack := range req.AckIDs {
-			if l, has := sub.outstanding[ack]; has {
-				sub.acked[l.msgIdx] = true
-				delete(sub.outstanding, ack)
-			}
-		}
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
-}
-
-func (h *Handler) modifyAckDeadline(w http.ResponseWriter, r *http.Request, name string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, reasonMethodNotAllowed, "method not allowed")
-		return
-	}
-
-	var req modifyAckDeadlineRequest
-	if !decodeJSON(w, r, &req) {
-		return
-	}
-
-	h.mu.Lock()
-	sub, ok := h.subs[h.key(r, name)]
-
-	if ok {
-		deadline := time.Now().UTC().Add(time.Duration(req.AckDeadlineSeconds) * time.Second)
-
-		for _, ack := range req.AckIDs {
-			l, has := sub.outstanding[ack]
-			if !has {
-				continue
-			}
-
-			// ackDeadlineSeconds == 0 nacks the message: drop the lease so the
-			// next pull redelivers it immediately.
-			if req.AckDeadlineSeconds <= 0 {
-				delete(sub.outstanding, ack)
-				continue
-			}
-
-			l.deadline = deadline
-		}
-	}
-	h.mu.Unlock()
-
-	if !ok {
-		writeError(w, http.StatusNotFound, reasonNotFound, "subscription "+name+" not found")
-		return
-	}
-
-	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
 func (h *Handler) modifyPushConfig(w http.ResponseWriter, r *http.Request, name string) {

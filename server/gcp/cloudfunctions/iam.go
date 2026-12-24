@@ -79,7 +79,7 @@ func (h *Handler) serveTestIamPermissions(w http.ResponseWriter, r *http.Request
 // gen2Exists reports whether a gen2 function is stored under key.
 func (h *Handler) gen2Exists(key string) bool {
 	h.mu.RLock()
-	_, ok := h.gen2[key]
+	ok := h.loadGen2(key) != nil
 	h.mu.RUnlock()
 
 	return ok

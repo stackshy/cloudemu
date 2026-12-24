@@ -40,6 +40,11 @@ func newCasClient(t *testing.T) *casClient {
 func (c *casClient) do(method, path, body string) (int, map[string]any) {
 	c.t.Helper()
 
+	if strings.Contains(body, nicPlaceholder) {
+		nicID := c.ensureVMNIC(path)
+		body = strings.ReplaceAll(body, nicPlaceholder, nicID)
+	}
+
 	if !strings.Contains(path, "?") {
 		path += casAPI
 	}
@@ -63,6 +68,29 @@ func (c *casClient) do(method, path, body string) (int, map[string]any) {
 	_ = json.Unmarshal(data, &out)
 
 	return resp.StatusCode, out
+}
+
+// nicPlaceholder stands for the network interface a VM body references; do
+// swaps in a real NIC created next to the VM, as real Compute requires.
+const nicPlaceholder = "{{NIC}}"
+
+// ensureVMNIC creates the NIC "nic-<vm>" beside the VM at vmPath and returns its id.
+func (c *casClient) ensureVMNIC(vmPath string) string {
+	c.t.Helper()
+
+	i := strings.LastIndex(vmPath, "/Microsoft.Compute/virtualMachines/")
+	if i < 0 {
+		c.t.Fatalf("not a VM path: %s", vmPath)
+	}
+
+	name := strings.SplitN(vmPath[i+len("/Microsoft.Compute/virtualMachines/"):], "?", 2)[0]
+	nic := vmPath[:i] + "/Microsoft.Network/networkInterfaces/nic-" + name
+
+	if code, _ := c.do(http.MethodGet, nic, ""); code == http.StatusNotFound {
+		c.mustPut(nic, `{"location":"eastus","properties":{"ipConfigurations":[{"name":"ip","properties":{"primary":true}}]}}`)
+	}
+
+	return nic
 }
 
 func (c *casClient) mustPut(path, body string) {
@@ -107,7 +135,7 @@ func seedAzureRMFamilies(c *casClient, rg string) []string {
 	c.mustPut(key, `{"location":"eastus","properties":{"publicKey":"`+casSSHPK+`"}}`)
 
 	vm := resPath(rg, "Microsoft.Compute/virtualMachines", "vm1")
-	c.mustPut(vm, `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`)
+	c.mustPut(vm, `{"location":"eastus","properties":{`+vmCore+`}}`)
 
 	zone := resPath(rg, "Microsoft.Network/dnsZones", "cas.example.com")
 	c.mustPut(zone, `{"location":"global"}`)
@@ -198,9 +226,11 @@ func TestVMDeleteRemovesInventoryRow(t *testing.T) {
 	c.mustPut(rgPath("v1"), `{"location":"eastus"}`)
 
 	vm := resPath("v1", "Microsoft.Compute/virtualMachines", "ghost")
-	c.mustPut(vm, `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`)
+	c.mustPut(vm, `{"location":"eastus","properties":{`+vmCore+`}}`)
 	c.wantStatus(http.MethodDelete, vm, http.StatusAccepted)
 	c.wantStatus(http.MethodGet, vm, http.StatusNotFound)
+	// The VM's NIC is a separate resource and outlives it, as in real Azure.
+	c.wantStatus(http.MethodDelete, resPath("v1", "Microsoft.Network/networkInterfaces", "nic-ghost"), http.StatusAccepted)
 
 	if _, out := c.do(http.MethodGet, rgPath("v1")+"/resources", ""); len(asList(out["value"])) != 0 {
 		t.Errorf("deleted VM still listed in the group's resources: %v", out["value"])

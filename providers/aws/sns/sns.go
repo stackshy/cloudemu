@@ -4,6 +4,7 @@ package sns
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -18,6 +19,7 @@ import (
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/internal/regionctx"
+	qdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 	"github.com/stackshy/cloudemu/v2/services/notification/driver"
 	"github.com/stackshy/cloudemu/v2/services/scope"
@@ -111,7 +113,11 @@ type SQSDeliverer interface {
 	DeliverExternalFIFO(ctx context.Context, queueARN, body, groupID, dedupID string) error
 	// DeliverFromService is DeliverExternalFIFO on behalf of an AWS service
 	// principal; the queue's resource policy is enforced under EnforceAuth.
-	DeliverFromService(ctx context.Context, queueARN, body, groupID, dedupID, service, sourceARN string) error
+	// attrs carries the publish's message attributes for a raw-delivery subscription.
+	DeliverFromService(
+		ctx context.Context, queueARN, body, groupID, dedupID, service, sourceARN string,
+		attrs map[string]qdriver.MessageAttributeValue,
+	) error
 }
 
 // LambdaInvoker asynchronously invokes a Lambda function by ARN with an SNS event
@@ -127,6 +133,7 @@ type Mock struct {
 	monitoring mondriver.Monitoring
 	sqs        SQSDeliverer
 	lambda     LambdaInvoker
+	httpState
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -159,8 +166,9 @@ func (m *Mock) emitMetric(metricName string, value float64, unit string, dims ma
 // New creates a new SNS mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		topics: memstore.New[*topicData](),
-		opts:   opts,
+		topics:    memstore.New[*topicData](),
+		opts:      opts,
+		httpState: newHTTPState(),
 	}
 }
 
@@ -410,24 +418,17 @@ func applyUpdateFeedbackAttrs(info *driver.TopicInfo, cfg *driver.TopicConfig) {
 }
 
 // Subscribe creates a subscription to an SNS topic.
-func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
+func (m *Mock) Subscribe(ctx context.Context, cfg driver.SubscriptionConfig) (*driver.SubscriptionInfo, error) {
 	td, ok := m.topics.Get(cfg.TopicID)
 	if !ok {
 		return nil, errors.Newf(errors.NotFound, "topic %q not found", cfg.TopicID)
 	}
 
-	if cfg.Protocol == "" {
-		return nil, errors.New(errors.InvalidArgument, "protocol is required")
+	if err := validateSubscribe(&cfg); err != nil {
+		return nil, err
 	}
 
-	if !isValidProtocol(cfg.Protocol) {
-		return nil, errors.Newf(errors.InvalidArgument,
-			"Invalid parameter: Protocol Reason: %s protocol is not supported", cfg.Protocol)
-	}
-
-	if cfg.Endpoint == "" {
-		return nil, errors.New(errors.InvalidArgument, "endpoint is required")
-	}
+	base := baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region))
 
 	// Subscribe is idempotent on (TopicArn, Protocol, Endpoint): real SNS
 	// returns the existing subscription (pending or confirmed) instead of
@@ -439,19 +440,61 @@ func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*dri
 
 	for _, s := range td.subscriptions.All() {
 		if s.Protocol == cfg.Protocol && s.Endpoint == cfg.Endpoint {
+			// Re-subscribing a still-pending http(s) endpoint resends the confirmation.
+			if isHTTPProtocol(s.Protocol) && s.Status == statusPending {
+				m.controlMessage(td, &s, msgTypeSubscribe, base)
+			}
+
 			result := s
 
 			return &result, nil
 		}
 	}
 
+	sub, err := m.newSubscription(td, &cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	td.subscriptions.Set(sub.ID, sub)
+
+	if isHTTPProtocol(sub.Protocol) {
+		m.controlMessage(td, &sub, msgTypeSubscribe, base)
+	}
+
+	result := sub
+
+	return &result, nil
+}
+
+// validateSubscribe checks the Subscribe request's protocol and endpoint.
+func validateSubscribe(cfg *driver.SubscriptionConfig) error {
+	if cfg.Protocol == "" {
+		return errors.New(errors.InvalidArgument, "protocol is required")
+	}
+
+	if !isValidProtocol(cfg.Protocol) {
+		return errors.Newf(errors.InvalidArgument,
+			"Invalid parameter: Protocol Reason: %s protocol is not supported", cfg.Protocol)
+	}
+
+	if cfg.Endpoint == "" {
+		return errors.New(errors.InvalidArgument, "endpoint is required")
+	}
+
+	if isHTTPProtocol(cfg.Protocol) && !hasHTTPScheme(cfg.Protocol, cfg.Endpoint) {
+		return errors.Newf(errors.InvalidArgument,
+			"Invalid parameter: Endpoint Reason: Endpoint must match the specified protocol (%s://)", cfg.Protocol)
+	}
+
+	return nil
+}
+
+// newSubscription builds a new subscription for cfg, pending with a confirmation
+// token when the protocol requires confirmation.
+func (m *Mock) newSubscription(td *topicData, cfg *driver.SubscriptionConfig) (driver.SubscriptionInfo, error) {
 	subID := idgen.GenerateID("sub-")
 	arn := idgen.AWSARN("sns", arnRegion(td.info.ResourceID, m.opts.Region), m.opts.AccountID, cfg.TopicID+":"+subID)
-
-	attrs := make(map[string]string, len(cfg.Attributes))
-	for k, v := range cfg.Attributes {
-		attrs[k] = v
-	}
 
 	sub := driver.SubscriptionInfo{
 		ID:         arn,
@@ -459,39 +502,47 @@ func (m *Mock) Subscribe(_ context.Context, cfg driver.SubscriptionConfig) (*dri
 		Protocol:   cfg.Protocol,
 		Endpoint:   cfg.Endpoint,
 		Status:     statusConfirmed,
-		Attributes: attrs,
+		Attributes: maps.Clone(cfg.Attributes),
+	}
+
+	if sub.Attributes == nil {
+		sub.Attributes = map[string]string{}
 	}
 
 	if requiresConfirmation(cfg.Protocol) {
-		sub.Status = statusPending
-
 		token, err := idgen.SNSConfirmationToken()
 		if err != nil {
-			return nil, errors.Newf(errors.Internal, "generate confirmation token: %v", err)
+			return sub, errors.Newf(errors.Internal, "generate confirmation token: %v", err)
 		}
 
+		sub.Status = statusPending
 		sub.ConfirmationToken = token
 	}
 
-	td.subscriptions.Set(arn, sub)
-
-	result := sub
-
-	return &result, nil
+	return sub, nil
 }
 
-// Unsubscribe removes a subscription from an SNS topic.
-func (m *Mock) Unsubscribe(_ context.Context, subscriptionID string) error {
+// Unsubscribe removes a subscription from an SNS topic. A confirmed http(s)
+// subscriber is sent an UnsubscribeConfirmation, as real SNS does.
+func (m *Mock) Unsubscribe(ctx context.Context, subscriptionID string) error {
 	all := m.topics.All()
 
 	for _, td := range all {
-		if td.subscriptions.Delete(subscriptionID) {
-			td.mu.Lock()
-			td.deleted++
-			td.mu.Unlock()
-
-			return nil
+		sub, found := td.subscriptions.Get(subscriptionID)
+		if !found || !td.subscriptions.Delete(subscriptionID) {
+			continue
 		}
+
+		td.mu.Lock()
+		td.deleted++
+		td.mu.Unlock()
+
+		if isHTTPProtocol(sub.Protocol) && sub.Status == statusConfirmed {
+			m.controlMessage(td, &sub, msgTypeUnsubscribe,
+				baseURL(ctx, arnRegion(td.info.ResourceID, m.opts.Region)))
+		}
+
+		return nil
 	}
 
 	return errors.Newf(errors.NotFound, "subscription %q not found", subscriptionID)
@@ -569,6 +620,7 @@ func (m *Mock) Publish(ctx context.Context, input driver.PublishInput) (*driver.
 
 	m.fanOutToSQS(ctx, td, msgID, &input)
 	m.fanOutToLambda(ctx, td, msgID, &input)
+	m.fanOutToHTTP(ctx, td, msgID, &input)
 
 	dims := map[string]string{"TopicName": input.TopicID}
 	m.emitMetric("NumberOfMessagesPublished", 1, "Count", dims)
@@ -725,7 +777,11 @@ func (m *Mock) fanOutToSQS(ctx context.Context, td *topicData, msgID string, inp
 		// the published message body as-is instead of the Notification envelope.
 		body := message
 
-		if !rawDeliveryEnabled(&sub) {
+		var attrs map[string]qdriver.MessageAttributeValue
+
+		if rawDeliveryEnabled(&sub) {
+			attrs = sqsMessageAttributes(input)
+		} else {
 			envelope, err := m.notificationEnvelope(td, msgID, input, message, sub.ID)
 			if err != nil {
 				continue
@@ -734,7 +790,7 @@ func (m *Mock) fanOutToSQS(ctx context.Context, td *topicData, msgID string, inp
 			body = envelope
 		}
 
-		m.deliverToSQS(ctx, sub.Endpoint, body, td.info.ResourceID, input)
+		m.deliverToSQS(ctx, sub.Endpoint, body, td.info.ResourceID, input, attrs)
 	}
 }
 
@@ -796,9 +852,12 @@ func (m *Mock) deliverToLambda(ctx context.Context, functionARN string, payload 
 // publish's FIFO group/dedup ids so a FIFO queue accepts it. A delivery failure
 // is recorded as an SNS metric rather than swallowed, so a real misconfiguration
 // (e.g. a FIFO target without a group id) is observable instead of a silent drop.
-func (m *Mock) deliverToSQS(ctx context.Context, queueARN, body, topicARN string, input *driver.PublishInput) {
+func (m *Mock) deliverToSQS(
+	ctx context.Context, queueARN, body, topicARN string, input *driver.PublishInput,
+	attrs map[string]qdriver.MessageAttributeValue,
+) {
 	err := m.sqs.DeliverFromService(
-		ctx, queueARN, body, input.MessageGroupID, input.MessageDeduplicationID, snsServicePrincipal, topicARN)
+		ctx, queueARN, body, input.MessageGroupID, input.MessageDeduplicationID, snsServicePrincipal, topicARN, attrs)
 
 	metric := metricNotificationsDelivered
 	if err != nil {
@@ -896,4 +955,47 @@ func defaultDataType(dt string) string {
 	}
 
 	return dt
+}
+
+// sqsMessageAttributes maps the publish's message attributes onto SQS message
+// attributes for a raw-delivery subscription, as real SNS does: String, Number
+// and Binary keep their DataType (a Binary value arrives base64-encoded and is
+// delivered as bytes). It prefers the typed entries and falls back to the flat
+// string attributes as String. nil when the publish carried none.
+func sqsMessageAttributes(input *driver.PublishInput) map[string]qdriver.MessageAttributeValue {
+	if len(input.AttributeEntries) > 0 {
+		out := make(map[string]qdriver.MessageAttributeValue, len(input.AttributeEntries))
+
+		for k, e := range input.AttributeEntries {
+			out[k] = toSQSAttribute(e)
+		}
+
+		return out
+	}
+
+	if len(input.Attributes) == 0 {
+		return nil
+	}
+
+	out := make(map[string]qdriver.MessageAttributeValue, len(input.Attributes))
+	for k, v := range input.Attributes {
+		out[k] = qdriver.MessageAttributeValue{DataType: messageAttrTypeString, StringValue: v}
+	}
+
+	return out
+}
+
+func toSQSAttribute(e driver.MessageAttribute) qdriver.MessageAttributeValue {
+	dt := defaultDataType(e.DataType)
+
+	if strings.HasPrefix(dt, "Binary") {
+		raw, err := base64.StdEncoding.DecodeString(e.Value)
+		if err != nil {
+			raw = []byte(e.Value)
+		}
+
+		return qdriver.MessageAttributeValue{DataType: dt, BinaryValue: raw}
+	}
+
+	return qdriver.MessageAttributeValue{DataType: dt, StringValue: e.Value}
 }

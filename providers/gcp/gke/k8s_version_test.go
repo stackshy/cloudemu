@@ -45,7 +45,7 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 		t.Fatalf("after create: gitVersion %q minor %q, want v%s / 30+", git, minor, StubMasterVer)
 	}
 
-	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{MasterVersion: "1.31.4-gke.1256000"}); err != nil {
+	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", &UpdateClusterInput{MasterVersion: "1.31.4-gke.1256000"}); err != nil {
 		t.Fatalf("UpdateCluster: %v", err)
 	}
 
@@ -54,7 +54,7 @@ func TestK8sVersion_FollowsMasterVersion(t *testing.T) {
 	}
 
 	// An update that leaves the master alone keeps /version.
-	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", UpdateClusterInput{LoggingService: "none"}); err != nil {
+	if _, err := m.UpdateCluster(ctx, "us-central1", "c1", &UpdateClusterInput{LoggingService: "none"}); err != nil {
 		t.Fatalf("UpdateCluster logging: %v", err)
 	}
 

@@ -2,10 +2,14 @@ package virtualmachines_test
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
 	"github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/compute/armcompute/v5"
@@ -57,11 +61,12 @@ func createSDKVMWithNIC(
 	poller, err := client.BeginCreateOrUpdate(context.Background(), "rg-1", name,
 		armcompute.VirtualMachine{
 			Location: to.Ptr("eastus"),
-			Properties: &armcompute.VirtualMachineProperties{
+			Properties: &armcompute.VirtualMachineProperties{OSProfile: &armcompute.OSProfile{ComputerName: to.Ptr("vm"), AdminUsername: to.Ptr("azureuser")},
+
 				HardwareProfile: &armcompute.HardwareProfile{
 					VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 				},
-				StorageProfile: &armcompute.StorageProfile{
+				StorageProfile: &armcompute.StorageProfile{ImageReference: &armcompute.ImageReference{Publisher: to.Ptr("Canonical"), Offer: to.Ptr("UbuntuServer"), SKU: to.Ptr("22.04-LTS"), Version: to.Ptr("latest")},
 					OSDisk: &armcompute.OSDisk{OSType: to.Ptr(armcompute.OperatingSystemTypesLinux)},
 				},
 				NetworkProfile: &armcompute.NetworkProfile{
@@ -140,8 +145,12 @@ func TestSDKCreateVMSetsNICBackReference(t *testing.T) {
 	}
 
 	// A second VM cannot attach the same, already-attached NIC.
-	if _, err := createSDKVMWithNIC(t, vmClient, "vm-2", nicID); err == nil {
-		t.Fatal("expected creating a second VM with an already-attached NIC to fail")
+	_, err = createSDKVMWithNIC(t, vmClient, "vm-2", nicID)
+
+	var re *azcore.ResponseError
+	if !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest || re.ErrorCode != "NicInUse" ||
+		!strings.Contains(err.Error(), "is used by existing resource "+vmID) {
+		t.Fatalf("second VM with an attached NIC: want 400 NicInUse naming %s, got %v", vmID, err)
 	}
 
 	// Deleting the owning VM must clear the NIC's back-reference.
@@ -166,5 +175,62 @@ func TestSDKCreateVMSetsNICBackReference(t *testing.T) {
 	// The NIC is now unattached and can be attached to a fresh VM.
 	if _, err := createSDKVMWithNIC(t, vmClient, "vm-3", nicID); err != nil {
 		t.Errorf("re-attach freed nic to vm-3: %v", err)
+	}
+}
+
+// Effective routes come back only for a NIC on a running VM: an unattached NIC
+// and one on a deallocated VM are refused.
+func TestSDKEffectiveRoutesNeedRunningVM(t *testing.T) {
+	cloudP := cloudemu.NewAzure(config.WithAccountID("sub-1"))
+	ts := httptest.NewTLSServer(azureserver.New(azureserver.Drivers{VirtualMachines: cloudP.VirtualMachines, Network: cloudP.VNet}))
+	t.Cleanup(ts.Close)
+
+	ensureRG(t, ts, "sub-1", "rg-1")
+
+	ctx := context.Background()
+
+	nicClient, err := armnetwork.NewInterfacesClient("sub-1", fakeCred{}, sdkClientOptions(ts))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	routes := func() error {
+		p, rerr := nicClient.BeginGetEffectiveRouteTable(ctx, "rg-1", "nic-r", nil)
+		if rerr != nil {
+			return rerr
+		}
+
+		_, rerr = p.PollUntilDone(ctx, nil)
+
+		return rerr
+	}
+
+	nicID := createSDKNIC(t, nicClient, "nic-r", "10.0.1.60")
+
+	var re *azcore.ResponseError
+	if err := routes(); !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest {
+		t.Fatalf("unattached NIC: want 400, got %v", err)
+	}
+
+	vmClient := newSDKClient(t, ts)
+	if _, err := createSDKVMWithNIC(t, vmClient, "vm-r", nicID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := routes(); err != nil {
+		t.Fatalf("NIC on a running VM: %v", err)
+	}
+
+	dp, err := vmClient.BeginDeallocate(ctx, "rg-1", "vm-r", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := dp.PollUntilDone(ctx, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := routes(); !errors.As(err, &re) || re.StatusCode != http.StatusBadRequest {
+		t.Fatalf("NIC on a deallocated VM: want 400, got %v", err)
 	}
 }

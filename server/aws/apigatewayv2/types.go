@@ -121,6 +121,11 @@ type routeRequest struct {
 	AuthorizerID        string   `json:"authorizerId"`
 	AuthorizationScopes []string `json:"authorizationScopes"`
 	OperationName       string   `json:"operationName"`
+
+	RouteResponseSelectionExpression string               `json:"routeResponseSelectionExpression"`
+	ModelSelectionExpression         string               `json:"modelSelectionExpression"`
+	RequestModels                    map[string]string    `json:"requestModels"`
+	RequestParameters                map[string]paramWire `json:"requestParameters"`
 }
 
 // updateRouteRequest is the UpdateRoute (PATCH) request body.
@@ -132,6 +137,11 @@ type updateRouteRequest struct {
 	AuthorizerID        *string  `json:"authorizerId"`
 	OperationName       *string  `json:"operationName"`
 	AuthorizationScopes []string `json:"authorizationScopes"`
+
+	RouteResponseSelectionExpression *string              `json:"routeResponseSelectionExpression"`
+	ModelSelectionExpression         *string              `json:"modelSelectionExpression"`
+	RequestModels                    map[string]string    `json:"requestModels"`
+	RequestParameters                map[string]paramWire `json:"requestParameters"`
 }
 
 // routeResponse is the Route wire object.
@@ -145,6 +155,11 @@ type routeResponse struct {
 	AuthorizationScopes []string `json:"authorizationScopes,omitempty"`
 	OperationName       string   `json:"operationName,omitempty"`
 	APIGatewayManaged   bool     `json:"apiGatewayManaged,omitempty"`
+
+	RouteResponseSelectionExpression string               `json:"routeResponseSelectionExpression,omitempty"`
+	ModelSelectionExpression         string               `json:"modelSelectionExpression,omitempty"`
+	RequestModels                    map[string]string    `json:"requestModels,omitempty"`
+	RequestParameters                map[string]paramWire `json:"requestParameters,omitempty"`
 }
 
 func toRouteResponse(r *driver.Route) routeResponse {
@@ -153,6 +168,10 @@ func toRouteResponse(r *driver.Route) routeResponse {
 		AuthorizationType: r.AuthorizationType, APIKeyRequired: r.APIKeyRequired,
 		AuthorizerID: r.AuthorizerID, AuthorizationScopes: r.AuthorizationScopes,
 		OperationName: r.OperationName, APIGatewayManaged: r.APIGatewayManaged,
+
+		RouteResponseSelectionExpression: r.RouteResponseSelectionExpression,
+		ModelSelectionExpression:         r.ModelSelectionExpression,
+		RequestModels:                    r.RequestModels, RequestParameters: paramsFromDriver(r.RequestParameters),
 	}
 }
 
@@ -171,6 +190,32 @@ type integrationRequest struct {
 	RequestTemplates            map[string]string `json:"requestTemplates"`
 	TemplateSelectionExpression string            `json:"templateSelectionExpression"`
 	PassthroughBehavior         string            `json:"passthroughBehavior"`
+
+	ConnectionID            string   `json:"connectionId"`
+	ContentHandlingStrategy string   `json:"contentHandlingStrategy"`
+	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      string   `json:"integrationSubtype"`
+}
+
+// tlsWire is the integration TLS configuration wire object.
+type tlsWire struct {
+	ServerNameToVerify string `json:"serverNameToVerify,omitempty"`
+}
+
+func tlsToDriver(t *tlsWire) *driver.TLSConfig {
+	if t == nil {
+		return nil
+	}
+
+	return &driver.TLSConfig{ServerNameToVerify: t.ServerNameToVerify}
+}
+
+func tlsFromDriver(t *driver.TLSConfig) *tlsWire {
+	if t == nil {
+		return nil
+	}
+
+	return &tlsWire{ServerNameToVerify: t.ServerNameToVerify}
 }
 
 // updateIntegrationRequest is the UpdateIntegration (PATCH) request body.
@@ -188,6 +233,11 @@ type updateIntegrationRequest struct {
 	RequestTemplates            map[string]string `json:"requestTemplates"`
 	TemplateSelectionExpression *string           `json:"templateSelectionExpression"`
 	PassthroughBehavior         *string           `json:"passthroughBehavior"`
+
+	ConnectionID            *string  `json:"connectionId"`
+	ContentHandlingStrategy *string  `json:"contentHandlingStrategy"`
+	TLSConfig               *tlsWire `json:"tlsConfig"`
+	IntegrationSubtype      *string  `json:"integrationSubtype"`
 }
 
 // integrationResponse is the Integration wire object.
@@ -207,6 +257,11 @@ type integrationResponse struct {
 	RequestTemplates            map[string]string `json:"requestTemplates,omitempty"`
 	TemplateSelectionExpression string            `json:"templateSelectionExpression,omitempty"`
 	PassthroughBehavior         string            `json:"passthroughBehavior,omitempty"`
+
+	ConnectionID            string   `json:"connectionId,omitempty"`
+	ContentHandlingStrategy string   `json:"contentHandlingStrategy,omitempty"`
+	TLSConfig               *tlsWire `json:"tlsConfig,omitempty"`
+	IntegrationSubtype      string   `json:"integrationSubtype,omitempty"`
 }
 
 func toIntegrationResponse(i *driver.Integration) integrationResponse {
@@ -221,6 +276,9 @@ func toIntegrationResponse(i *driver.Integration) integrationResponse {
 		RequestTemplates:            i.RequestTemplates,
 		TemplateSelectionExpression: i.TemplateSelectionExpression,
 		PassthroughBehavior:         i.PassthroughBehavior,
+
+		ConnectionID: i.ConnectionID, ContentHandlingStrategy: i.ContentHandlingStrategy,
+		TLSConfig: tlsFromDriver(i.TLSConfig), IntegrationSubtype: i.IntegrationSubtype,
 	}
 }
 
@@ -266,6 +324,29 @@ type stageRequest struct {
 	StageVariables       map[string]string  `json:"stageVariables"`
 	DefaultRouteSettings *routeSettingsWire `json:"defaultRouteSettings"`
 	Tags                 map[string]string  `json:"tags"`
+	AccessLogSettings    *accessLogWire     `json:"accessLogSettings"`
+}
+
+// accessLogWire is the stage access log settings wire object.
+type accessLogWire struct {
+	DestinationARN string `json:"destinationArn,omitempty"`
+	Format         string `json:"format,omitempty"`
+}
+
+func accessLogToDriver(a *accessLogWire) *driver.AccessLogSettings {
+	if a == nil {
+		return nil
+	}
+
+	return &driver.AccessLogSettings{DestinationARN: a.DestinationARN, Format: a.Format}
+}
+
+func accessLogFromDriver(a *driver.AccessLogSettings) *accessLogWire {
+	if a == nil {
+		return nil
+	}
+
+	return &accessLogWire{DestinationARN: a.DestinationARN, Format: a.Format}
 }
 
 // updateStageRequest is the UpdateStage (PATCH) request body.
@@ -275,6 +356,7 @@ type updateStageRequest struct {
 	DeploymentID         *string            `json:"deploymentId"`
 	StageVariables       map[string]string  `json:"stageVariables"`
 	DefaultRouteSettings *routeSettingsWire `json:"defaultRouteSettings"`
+	AccessLogSettings    *accessLogWire     `json:"accessLogSettings"`
 }
 
 // stageResponse is the Stage wire object.
@@ -290,7 +372,8 @@ type stageResponse struct {
 	Tags                 map[string]string  `json:"tags"`
 	APIGatewayManaged    bool               `json:"apiGatewayManaged,omitempty"`
 
-	LastDeploymentStatusMessage string `json:"lastDeploymentStatusMessage,omitempty"`
+	LastDeploymentStatusMessage string         `json:"lastDeploymentStatusMessage,omitempty"`
+	AccessLogSettings           *accessLogWire `json:"accessLogSettings,omitempty"`
 }
 
 func toStageResponse(s *driver.Stage) stageResponse {
@@ -302,6 +385,7 @@ func toStageResponse(s *driver.Stage) stageResponse {
 		Tags: tagsOrEmpty(s.Tags), APIGatewayManaged: s.APIGatewayManaged,
 
 		LastDeploymentStatusMessage: s.LastDeploymentStatusMessage,
+		AccessLogSettings:           accessLogFromDriver(s.AccessLogSettings),
 	}
 }
 

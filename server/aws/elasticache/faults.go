@@ -22,6 +22,11 @@ func faultStatus(code string) int {
 	switch code {
 	case ecprovider.FaultCacheClusterNotFound,
 		ecprovider.FaultReplicationGroupNotFound,
+		ecprovider.FaultNodeGroupNotFound,
+		ecprovider.FaultUserNotFound,
+		ecprovider.FaultUserGroupNotFound,
+		ecprovider.FaultServerlessCacheNotFound,
+		ecprovider.FaultServerlessSnapshotNotFound,
 		ecprovider.FaultCacheParameterGroupNotFound,
 		ecprovider.FaultSnapshotNotFound:
 		return http.StatusNotFound

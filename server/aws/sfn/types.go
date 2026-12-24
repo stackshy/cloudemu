@@ -443,6 +443,27 @@ type lambdaFunctionFailedDetails struct {
 	Cause string `json:"cause,omitempty"`
 }
 
+// taskEventDetails is the shared shape of the Task* integration events
+// (taskScheduled/Started/Submitted/Succeeded/Failed/TimedOut).
+type taskEventDetails struct {
+	ResourceType string `json:"resourceType"`
+	Resource     string `json:"resource"`
+	Region       string `json:"region,omitempty"`
+	Parameters   string `json:"parameters,omitempty"`
+	Output       string `json:"output,omitempty"`
+	Error        string `json:"error,omitempty"`
+	Cause        string `json:"cause,omitempty"`
+}
+
+// activityEventDetails is the shared shape of the Activity* events.
+type activityEventDetails struct {
+	Resource string `json:"resource,omitempty"`
+	Input    string `json:"input,omitempty"`
+	Output   string `json:"output,omitempty"`
+	Error    string `json:"error,omitempty"`
+	Cause    string `json:"cause,omitempty"`
+}
+
 type historyEvent struct {
 	ID                             int64                           `json:"id"`
 	PreviousEventID                int64                           `json:"previousEventId"`
@@ -458,6 +479,19 @@ type historyEvent struct {
 	LambdaFunctionStartedDetails   *lambdaFunctionStartedDetails   `json:"lambdaFunctionStartedEventDetails,omitempty"`
 	LambdaFunctionSucceededDetails *lambdaFunctionSucceededDetails `json:"lambdaFunctionSucceededEventDetails,omitempty"`
 	LambdaFunctionFailedDetails    *lambdaFunctionFailedDetails    `json:"lambdaFunctionFailedEventDetails,omitempty"`
+
+	TaskScheduledDetails *taskEventDetails `json:"taskScheduledEventDetails,omitempty"`
+	TaskStartedDetails   *taskEventDetails `json:"taskStartedEventDetails,omitempty"`
+	TaskSubmittedDetails *taskEventDetails `json:"taskSubmittedEventDetails,omitempty"`
+	TaskSucceededDetails *taskEventDetails `json:"taskSucceededEventDetails,omitempty"`
+	TaskFailedDetails    *taskEventDetails `json:"taskFailedEventDetails,omitempty"`
+	TaskTimedOutDetails  *taskEventDetails `json:"taskTimedOutEventDetails,omitempty"`
+
+	ActivityScheduledDetails *activityEventDetails `json:"activityScheduledEventDetails,omitempty"`
+	ActivityStartedDetails   *activityEventDetails `json:"activityStartedEventDetails,omitempty"`
+	ActivitySucceededDetails *activityEventDetails `json:"activitySucceededEventDetails,omitempty"`
+	ActivityFailedDetails    *activityEventDetails `json:"activityFailedEventDetails,omitempty"`
+	ActivityTimedOutDetails  *activityEventDetails `json:"activityTimedOutEventDetails,omitempty"`
 }
 
 type getExecutionHistoryResponse struct {

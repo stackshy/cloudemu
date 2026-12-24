@@ -393,12 +393,18 @@ func TestCosmosWriteDivergences(t *testing.T) {
 		t.Errorf("rev=%v want 2 (stale-etag replace must not apply)", got["rev"])
 	}
 
-	// DIVERGENCE: PATCH is not routed by the handler → 405 (real Cosmos
-	// supports partial document updates).
+	// PATCH applies a partial update (see patch_sdk_test.go for the full
+	// operation set).
 	patch := azcosmos.PatchOperations{}
 	patch.AppendSet("/name", "Patched")
-	_, patchErr := cc.PatchItem(ctx, pk, "u1", patch, nil)
-	wantRespErr(t, patchErr, 405, "PatchItem (unrouted PATCH)")
+
+	if _, patchErr := cc.PatchItem(ctx, pk, "u1", patch, nil); patchErr != nil {
+		t.Fatalf("PatchItem: %v", patchErr)
+	}
+
+	if got := readDoc(ctx, t, cc, "team-a", "u1"); got["name"] != "Patched" {
+		t.Errorf("name=%v want Patched", got["name"])
+	}
 
 	// Deleting a document that does not exist is a 404, matching real Cosmos.
 	_, missErr := cc.DeleteItem(ctx, pk, "never-existed", nil)
@@ -522,7 +528,7 @@ func TestCosmosQueryAndPagination(t *testing.T) {
 			expected[id] = false
 		}
 
-		createDoc(ctx, t, cc, part, map[string]any{"id": id, "pk": id, "part": part, "n": i})
+		createDoc(ctx, t, cc, id, map[string]any{"id": id, "pk": id, "part": part, "n": i})
 	}
 
 	// The WHERE clause is honored: exactly the 15 part-a documents come back.

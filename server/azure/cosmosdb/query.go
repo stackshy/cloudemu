@@ -121,7 +121,6 @@ func projectCosmos(items []map[string]any, proj cosmossql.Projection) []any {
 	for _, item := range items {
 		switch proj.Kind {
 		case cosmossql.ProjStar:
-			addSystemProps(item)
 			out = append(out, item)
 		case cosmossql.ProjFields:
 			out = append(out, projectFields(item, proj.Fields))

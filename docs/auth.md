@@ -22,9 +22,27 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 
 | Cloud | Authentication | Authorization |
 |---|---|---|
-| AWS | SigV4 signature from a registered IAM access key or an STS temporary (`ASIA`) credential. Unknown or expired sessions are rejected, as are requests outside a 5-minute clock skew. Returns `403`. | IAM policies, explicit deny overriding allow. Per operation for query and JSON-RPC services; per resource for S3 (bucket and object ARNs), Lambda (including resource-based policies and function URLs), Route 53 and CloudFront; service level for other REST services. |
+| AWS | SigV4 signature from a registered IAM access key or an STS temporary (`ASIA`) credential. Unknown or expired sessions are rejected, as are requests outside a 5-minute clock skew. Returns `403`. | IAM policies, explicit deny overriding allow. Per operation for query and JSON-RPC services; per resource for S3 (bucket and object ARNs), Lambda (including resource-based policies and function URLs), Route 53, CloudFront and invokes of API Gateway REST methods with `AWS_IAM`; service level for other REST services. |
 | Azure | `Authorization: Bearer` token with an accepted audience, unexpired `exp` and a principal claim. Returns `401`. | Not enforced (no RBAC). |
-| GCP, OCI, Kubernetes | Not enforced. | Not enforced. |
+| GCP | `Authorization: Bearer` token: an access token from the emulator's `/token` endpoint or `generateAccessToken`, a self-signed service-account JWT, or the admin token. Returns `401` with Google's `UNAUTHENTICATED` body. | Not enforced yet (no IAM role checks). |
+| OCI, Kubernetes | Not enforced. | Not enforced. |
+
+## GCP service-account keys
+
+Under `--enforce-auth` the first GCP request has to use the admin token as its bearer, which lets you create a service account and a key:
+
+```bash
+curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts \
+  -H "Authorization: Bearer devtoken" -H "Content-Type: application/json" \
+  -d '{"accountId":"app-account"}'
+curl -X POST http://localhost:4569/v1/projects/my-proj/serviceAccounts/app-account@my-proj.iam.gserviceaccount.com/keys \
+  -H "Authorization: Bearer devtoken" | jq -r .privateKeyData | base64 -d > key.json
+export GOOGLE_APPLICATION_CREDENTIALS=key.json
+```
+
+`keys.create` mints a real RSA key. The key file's `token_uri` points back at the emulator's own `/token` endpoint, so Google SDKs, `gcloud auth activate-service-account` and the `google` Terraform provider sign in the normal way. Snapshots carry these private keys.
+
+`/token` (also `/oauth2/v4/token`) is served with or without `--enforce-auth`. It accepts the `jwt-bearer` grant only and answers Google's `invalid_grant` errors for a bad signature, an assertion older than an hour, a disabled key or a deleted service account. `generateAccessToken` returns a token that works against the other APIs.
 
 `AssumeRole` follows the role's trust policy. Signed `AssumeRoleWithWebIdentity` and `AssumeRoleWithSAML` calls are refused. The `/_cloudemu` admin endpoints, except `health`, require the admin token.
 
@@ -34,4 +52,8 @@ Access key IDs must be `AKIA` followed by 16 uppercase letters or digits. Then u
 - REST services without per-operation checks only accept a service-wide grant such as `eks:*`.
 - Azure token signatures are not verified, because cloudemu does not hold Azure AD's signing keys.
 - Accepted Azure audiences are the Resource Manager and Graph audiences, Azure data-plane hosts, and the emulator's own address (host and port of the request). cloudemu's token endpoint sets `aud` from the requested `scope` or `resource`, as Entra does (`https://storage.azure.com/.default` gives `https://storage.azure.com`), and uses its own address when the request names neither. So `az login` and the `azurerm` provider keep working with `--enforce-auth`, and a storage or Key Vault token is accepted on a storage account or vault host. The Azure metadata, OpenID discovery and token endpoints stay open without a token. The device code, authorize and logout endpoints answer a JSON `invalid_request` error, because only the client credentials flow is emulated.
+- GCP checks authentication only. Roles and project IAM bindings are not evaluated, so any authenticated caller can do anything.
+- GCP API keys (`?key=`) are not supported under `--enforce-auth` and get `401`. Public objects (`allUsers`) are not honoured either.
+- GCP token endpoint (POST), API discovery and `/_cloudemu` are reachable without a token. GCS signed URLs are not verified, so under `--enforce-auth` they need a bearer token too. Deleting or disabling a service account stops its issued tokens at once. User credentials (`authorized_user`), workload identity federation and ID tokens are not emulated, and `signBlob` / `signJwt` do not yet sign with the account's key.
+- The GCP gRPC transport (the Bigtable emulator port) does not check credentials, as real `*_EMULATOR_HOST` clients send none.
 - `--enforce-auth` is for testing auth behavior locally. It is not a security boundary.

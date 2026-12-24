@@ -6,8 +6,10 @@
 // and records the per-state event list GetExecutionHistory returns. Execution is
 // synchronous; the settle overlay keeps RUNNING observable under AsyncSettle.
 // ctx is threaded end-to-end so the Task->Lambda seam carries recursionguard
-// depth. Pass, Choice, Wait, Succeed, Fail, Task (Lambda, with Retry/Catch),
-// Parallel and Map are all supported.
+// depth. Pass, Choice, Wait, Succeed, Fail, Task (Lambda, SQS/SNS/DynamoDB/Step
+// Functions integrations, callbacks and activities, with Retry/Catch), Parallel
+// and Map are all supported. An execution that can park on a callback, activity
+// or .sync wait runs on a goroutine and streams its history live.
 package sfn
 
 import (
@@ -62,8 +64,26 @@ type Mock struct {
 	aliases    *memstore.Store[*aliasData]
 	mapRuns    *memstore.Store[*mapRunData]
 
-	tasksMu sync.RWMutex
-	tasks   map[string]string // taskToken -> executionArn (activity task bookkeeping)
+	// tasksMu guards the callback/activity bookkeeping: live tokens, closed
+	// tokens (token -> execution, so a late answer is TaskTimedOut), the
+	// per-activity poll queues and the broadcast channel that wakes pollers.
+	tasksMu       sync.RWMutex
+	pending       map[string]*pendingTask
+	closedTokens  map[string]closedToken
+	activityQueue map[string][]*pendingTask
+	wake          chan struct{}
+	activityPoll  time.Duration
+
+	// runMu guards runs, the set of background interpreter goroutines. Close and
+	// Restore cancel and drain it.
+	runMu sync.Mutex
+	runs  *runSet
+
+	// queues, topics and items are the Task->SQS/SNS/DynamoDB seams; nil until
+	// the provider factory wires them.
+	queues QueueSender
+	topics TopicPublisher
+	items  ItemStore
 
 	// lambdaSync is the Task->Lambda seam; nil until SetLambdaSyncInvoker wires
 	// the Lambda backend (library-only construction leaves Task echoing input).
@@ -104,7 +124,14 @@ type execData struct {
 	// were published once, at the first observation of the settled
 	// run (or at start for a run that is already closed). Guarded by mu.
 	closeEmitted bool
-	mu           sync.RWMutex
+	// running marks an execution whose interpreter goroutine is still parked on
+	// a callback/activity/.sync wait; done closes when it finishes (nil for runs
+	// completed inline) and cancel stops it. Guarded by mu.
+	// run is the live interpreter generation; a redrive replaces it, and an
+	// older generation finishing late is ignored. Guarded by mu.
+	running bool
+	run     *runHandle
+	mu      sync.RWMutex
 }
 
 // actData is an activity plus its own lock.
@@ -128,13 +155,18 @@ type mapRunData struct {
 // New creates a new Step Functions mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		machines:   memstore.New[*smData](),
-		executions: memstore.New[*execData](),
-		activities: memstore.New[*actData](),
-		aliases:    memstore.New[*aliasData](),
-		mapRuns:    memstore.New[*mapRunData](),
-		tasks:      make(map[string]string),
-		opts:       opts,
+		machines:      memstore.New[*smData](),
+		executions:    memstore.New[*execData](),
+		activities:    memstore.New[*actData](),
+		aliases:       memstore.New[*aliasData](),
+		mapRuns:       memstore.New[*mapRunData](),
+		pending:       make(map[string]*pendingTask),
+		closedTokens:  make(map[string]closedToken),
+		activityQueue: make(map[string][]*pendingTask),
+		wake:          make(chan struct{}),
+		runs:          newRunSet(),
+		activityPoll:  defaultActivityPoll,
+		opts:          opts,
 	}
 }
 

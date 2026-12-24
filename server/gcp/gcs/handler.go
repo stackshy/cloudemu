@@ -37,6 +37,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
@@ -56,6 +57,9 @@ const (
 	uploadTypeMultipart = "multipart"
 	// uploadTypeResumable is a session-based chunked upload (Content-Range PUTs).
 	uploadTypeResumable = "resumable"
+
+	kindObjects = "storage#objects"
+	altMedia    = "media"
 
 	// statusResumeIncomplete (308) tells a resumable client the server has the
 	// bytes so far and expects more chunks.
@@ -90,6 +94,7 @@ const (
 	// (leaving the bucket non-empty) if that call errors instead of returning a
 	// list.
 	subresAnywhereCaches = "anywhereCaches"
+	subresManagedFolders = "managedFolders"
 	// defaultLocation / defaultStorageClass are the GCS defaults a bucket reads
 	// back when none was set at create.
 	defaultLocation     = "US"
@@ -144,6 +149,15 @@ type Handler struct {
 	// used to scope buckets.list. nil lists every bucket under any project.
 	owner bucketOwner
 
+	// softDelete, rewriter, composer, settings and keys are optional
+	// capabilities for soft delete, rewrite, compose properties, extra bucket
+	// settings and customer-supplied keys.
+	softDelete softDeleteStore
+	rewriter   objectRewriter
+	composer   attrComposer
+	settings   settingsStore
+	keys       keyVerifier
+
 	// publisher emits object-change events to Pub/Sub for matching bucket
 	// notification configs. Nil (the default) makes object events a no-op, so
 	// object writes/deletes still succeed without Pub/Sub wired.
@@ -175,6 +189,8 @@ type resumableSession struct {
 	contentType string
 	metadata    map[string]string
 	attrs       *storagedriver.GCSObjectAttrs
+	// pre holds the write preconditions sent when the session was started.
+	pre storagedriver.GCSPrecondition
 
 	mu  sync.Mutex
 	buf []byte
@@ -190,7 +206,19 @@ func New(b storagedriver.Bucket) *Handler {
 	acl, _ := b.(aclStore)
 	owner, _ := b.(bucketOwner)
 
+	softDelete, _ := b.(softDeleteStore)
+	rewriter, _ := b.(objectRewriter)
+	composer, _ := b.(attrComposer)
+	settings, _ := b.(settingsStore)
+	keys, _ := b.(keyVerifier)
+
 	return &Handler{
+		softDelete: softDelete,
+		rewriter:   rewriter,
+		composer:   composer,
+		settings:   settings,
+		keys:       keys,
+
 		bucket:    b,
 		ext:       ext,
 		lifecycle: lifecycle,
@@ -213,6 +241,10 @@ func uploadPath(p string) (rest string, ok bool) {
 // /{bucket}/{object} media URLs (used by Reader.NewRangeReader).
 func (*Handler) Matches(r *http.Request) bool {
 	p := r.URL.Path
+
+	if strings.HasPrefix(p, downloadAPIPrefix) {
+		return true
+	}
 
 	if _, isUpload := uploadPath(p); isUpload || strings.HasPrefix(p, jsonAPIPrefix) {
 		return true
@@ -268,6 +300,7 @@ func isVersionToken(seg string) bool {
 // ServeHTTP routes the request based on URL path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	r = r.WithContext(withDeliveryDepth(r))
+	r = fromDownloadPath(r)
 
 	if rest, ok := uploadPath(r.URL.Path); ok {
 		h.upload(w, r, rest)
@@ -322,7 +355,9 @@ func (h *Handler) serveBucketSubcollection(w http.ResponseWriter, r *http.Reques
 	case subresNotificationConfigs:
 		h.notificationCollection(w, r, parts[1])
 	case subresAnywhereCaches:
-		h.listAnywhereCaches(w, r, parts[1])
+		h.listEmptyCollection(w, r, parts[1], "storage#anywhereCaches")
+	case subresManagedFolders:
+		h.listEmptyCollection(w, r, parts[1], "storage#managedFolders")
 	case subresACL:
 		h.aclCollection(w, r, aclTarget{bucket: parts[1], scope: aclScopeBucket})
 	case subresDefaultObjectACL:
@@ -392,7 +427,9 @@ func (h *Handler) serveBucketSubresource(w http.ResponseWriter, r *http.Request,
 		// The Go storage client appends a trailing slash to the list URL
 		// (b/{bucket}/anywhereCaches/), which splits into a trailing empty
 		// segment; route it to the same empty-list handler.
-		h.listAnywhereCaches(w, r, parts[1])
+		h.listEmptyCollection(w, r, parts[1], "storage#anywhereCaches")
+	case parts[2] == subresManagedFolders && parts[3] == "":
+		h.listEmptyCollection(w, r, parts[1], "storage#managedFolders")
 	case parts[2] == subresNotificationConfigs:
 		h.notificationResourceOp(w, r, parts[1], parts[3])
 	case parts[2] == subresACL && len(parts) == pathACLEntity:
@@ -428,15 +465,31 @@ func (h *Handler) bucketResource(w http.ResponseWriter, r *http.Request, name st
 	}
 }
 
-func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
+// decodeCreateBucket validates a buckets.insert request: the required project
+// query parameter, a JSON body and a bucket name.
+func decodeCreateBucket(w http.ResponseWriter, r *http.Request) (bucketResource, bool) {
 	var body bucketResource
 
+	if r.URL.Query().Get("project") == "" {
+		writeError(w, http.StatusBadRequest, "required", "Required parameter: project")
+		return body, false
+	}
+
 	if !decodeJSON(w, r, &body) {
-		return
+		return body, false
 	}
 
 	if body.Name == "" {
 		writeError(w, http.StatusBadRequest, "invalid", "bucket name required")
+		return body, false
+	}
+
+	return body, true
+}
+
+func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
+	body, ok := decodeCreateBucket(w, r)
+	if !ok {
 		return
 	}
 
@@ -470,20 +523,17 @@ func (h *Handler) createBucket(w http.ResponseWriter, r *http.Request) {
 		_ = h.putCORS(r.Context(), body.Name, body.Cors)
 	}
 
-	_ = h.applyIAMConfig(r.Context(), body.Name, body.IamConfiguration)
-	_ = h.applyRetention(r.Context(), body.Name, body.RetentionPolicy)
-
-	// A rejected ACL (bad predefinedAcl, or any ACL on a UBLA bucket) fails the
-	// whole insert, so the half-created bucket is removed.
-	if err := h.applyBucketACLs(r, body.Name, &body); err != nil {
+	// A rejected setting or ACL (bad value, bad predefinedAcl, any ACL on a UBLA
+	// bucket) fails the whole insert, so the half-created bucket is removed.
+	if err := h.applyCreateSettings(r, &body); err != nil {
 		_ = h.bucket.DeleteBucket(r.Context(), body.Name)
 
-		writeErr(w, err)
+		writePreconditionOrErr(w, err)
 
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
+	writeResource(w, r, h.bucketView(r, body.Name, time.Now().UTC().Format(time.RFC3339)))
 }
 
 // defaultMaxBuckets is the buckets.list page size when maxResults is unset.
@@ -528,7 +578,7 @@ func (h *Handler) listBuckets(w http.ResponseWriter, r *http.Request) {
 		out.Items = append(out.Items, h.bucketView(r, b.Name, b.CreatedAt))
 	}
 
-	writeJSON(w, http.StatusOK, out)
+	writeResource(w, r, out)
 }
 
 // ownedBy reports whether bucket name belongs to project. A backend without
@@ -552,7 +602,12 @@ func (h *Handler) getBucket(w http.ResponseWriter, r *http.Request, name string)
 
 	for _, b := range buckets {
 		if b.Name == name {
-			writeJSON(w, http.StatusOK, h.bucketView(r, b.Name, b.CreatedAt))
+			if status, short := h.bucketReadPrecondition(r, name); short {
+				writeConditionalRead(w, status)
+				return
+			}
+
+			writeResource(w, r, h.bucketView(r, b.Name, b.CreatedAt))
 			return
 		}
 	}
@@ -577,13 +632,14 @@ func (h *Handler) bucketView(r *http.Request, name, created string) bucketResour
 		LocationType:     locationType(location),
 		StorageClass:     storageClass,
 		Metageneration:   strconv.FormatInt(metageneration, 10),
-		Etag:             name + "/" + strconv.FormatInt(metageneration, 10),
+		Etag:             bucketETag(metageneration),
 		TimeCreated:      created,
 		Updated:          updated,
 		IamConfiguration: h.iamConfigView(r.Context(), name),
 	}
 
 	h.withBucketACLs(r, &res)
+	h.withBucketSettings(r.Context(), name, &res)
 
 	if v := h.versioningView(r.Context(), name); v != nil {
 		res.Versioning = v
@@ -698,12 +754,19 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		return
 	}
 
-	if err := h.applyLabelPatch(r.Context(), name, raw); err != nil {
+	applyExplicitNulls(r.Method, raw, &body)
+
+	if err := h.applyBucketLabels(r, name, &body, raw); err != nil {
 		writeErr(w, err)
 		return
 	}
 
 	if err := h.applyBucketConfig(r.Context(), name, &body); err != nil {
+		writePreconditionOrErr(w, err)
+		return
+	}
+
+	if err := h.applyBucketSettings(r, name, &body, raw); err != nil {
 		writePreconditionOrErr(w, err)
 		return
 	}
@@ -721,7 +784,42 @@ func (h *Handler) patchBucket(w http.ResponseWriter, r *http.Request, name strin
 		_ = h.ext.TouchBucket(r.Context(), name)
 	}
 
-	writeJSON(w, http.StatusOK, h.bucketView(r, name, ""))
+	writeResource(w, r, h.bucketView(r, name, h.bucketCreated(r.Context(), name)))
+}
+
+// applyBucketLabels updates labels for a buckets.patch (merge) or, for PUT, a
+// buckets.update (replace, see resetForUpdate).
+func (h *Handler) applyBucketLabels(r *http.Request, name string, body *bucketResource, raw []byte) error {
+	if r.Method == http.MethodPut {
+		return h.resetForUpdate(r.Context(), name, body)
+	}
+
+	return h.applyLabelPatch(r.Context(), name, raw)
+}
+
+// resetForUpdate gives Buckets.update (PUT) replace semantics for the
+// configuration cloudemu stores: labels are replaced by the body's labels and
+// versioning, lifecycle and CORS that the body omits revert to unset. The
+// retention policy and iamConfiguration are left alone, as a locked policy
+// cannot be removed by an update.
+func (h *Handler) resetForUpdate(ctx context.Context, name string, body *bucketResource) error {
+	if err := h.bucket.PutBucketTagging(ctx, name, body.Labels); err != nil {
+		return err
+	}
+
+	if body.Versioning == nil {
+		body.Versioning = &bucketVersioning{}
+	}
+
+	if body.Lifecycle == nil {
+		body.Lifecycle = &bucketLifecycle{}
+	}
+
+	if body.Cors == nil {
+		body.Cors = []corsRule{}
+	}
+
+	return nil
 }
 
 // applyLabelPatch merges the labels field of a Buckets.patch body into the
@@ -879,6 +977,13 @@ func (h *Handler) applyBucketConfig(ctx context.Context, name string, body *buck
 }
 
 func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name string) {
+	if h.bucketExists(r, name) {
+		if err := h.checkBucketMetagenerationPrecondition(r, name); err != nil {
+			writePreconditionOrErr(w, err)
+			return
+		}
+	}
+
 	if err := h.bucket.DeleteBucket(r.Context(), name); err != nil {
 		// Real GCS answers a non-empty-bucket delete with 409 reason "notEmpty"
 		// and a fixed human message, not the generic "conflict" reason writeErr
@@ -896,23 +1001,22 @@ func (h *Handler) deleteBucket(w http.ResponseWriter, r *http.Request, name stri
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// listAnywhereCaches serves GET /b/{bucket}/anywhereCaches. cloudemu does not
-// model Anywhere Cache instances, so it always reports an empty list, the
-// correct response for a bucket that has no caches, and enough for the Terraform
-// google provider's force_destroy path (which lists caches before deleting a
-// bucket's objects and aborts that cleanup if the call errors) to proceed.
-func (h *Handler) listAnywhereCaches(w http.ResponseWriter, r *http.Request, name string) {
+// listEmptyCollection serves the list of a bucket sub-collection cloudemu does
+// not model (Anywhere Caches, managed folders). Terraform force_destroy and
+// `gcloud storage rm -r` list these before deleting a bucket, so an empty 200
+// lets them finish.
+func (h *Handler) listEmptyCollection(w http.ResponseWriter, r *http.Request, bucket, kind string) {
 	if r.Method != http.MethodGet {
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 		return
 	}
 
-	if !h.bucketExists(r, name) {
-		writeError(w, http.StatusNotFound, "notFound", "bucket "+name+" not found")
+	if !h.bucketExists(r, bucket) {
+		writeError(w, http.StatusNotFound, "notFound", "bucket "+bucket+" not found")
 		return
 	}
 
-	writeJSON(w, http.StatusOK, anywhereCachesListResponse{Kind: "storage#anywhereCaches"})
+	writeJSON(w, http.StatusOK, emptyListResponse{Kind: kind})
 }
 
 // bucketIAM serves /b/{bucket}/iam: GET returns the bucket's IAM policy (a
@@ -1072,6 +1176,11 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request, rest string) {
 	// Content-Range). Route those to the chunk handler before dispatching on
 	// uploadType (which the client echoes as "resumable").
 	if uploadID := q.Get("upload_id"); uploadID != "" {
+		if r.Method == http.MethodDelete {
+			h.cancelResumable(w, uploadID)
+			return
+		}
+
 		h.uploadResumableChunk(w, r, uploadID)
 		return
 	}
@@ -1111,19 +1220,20 @@ func (h *Handler) initResumable(w http.ResponseWriter, r *http.Request, bucket s
 
 	sessionID := idgen.GenerateID("resumable-")
 
+	attrs := uploadAttrs(&meta)
+	if err := withCustomerKey(r, attrs); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	h.resumableMu.Lock()
 	h.resumable[sessionID] = &resumableSession{
 		bucket:      bucket,
 		name:        name,
 		contentType: contentType,
 		metadata:    meta.Metadata,
-		attrs: objectACLAttrs(&storagedriver.GCSObjectAttrs{
-			CacheControl:       meta.CacheControl,
-			ContentEncoding:    meta.ContentEncoding,
-			ContentDisposition: meta.ContentDisposition,
-			ContentLanguage:    meta.ContentLanguage,
-			StorageClass:       meta.StorageClass,
-		}, r.URL.Query().Get("predefinedAcl"), meta.ACL),
+		attrs:       objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL),
+		pre:         parsePrecondition(r.URL.Query()),
 	}
 	h.resumableMu.Unlock()
 
@@ -1225,7 +1335,10 @@ func (s *resumableSession) appendChunk(start int64, data []byte) (buffered int64
 // server to convey this as a 200 carrying an "X-Http-Status-Code-Override: 308"
 // header (some HTTP stacks mishandle a bare 308); otherwise a real 308 is sent.
 func writeResumeIncomplete(w http.ResponseWriter, r *http.Request, buffered int64) {
-	w.Header().Set("Range", "bytes=0-"+strconv.FormatInt(maxInt64(buffered-1, 0), 10))
+	// No Range header means nothing has been stored yet.
+	if buffered > 0 {
+		w.Header().Set("Range", "bytes=0-"+strconv.FormatInt(buffered-1, 10))
+	}
 
 	if strings.EqualFold(r.Header.Get("X-Guploader-No-308"), "yes") {
 		w.Header().Set("X-Http-Status-Code-Override", "308")
@@ -1248,7 +1361,10 @@ func (h *Handler) commitResumable(w http.ResponseWriter, r *http.Request, sessio
 	data := sess.buf
 	sess.mu.Unlock()
 
-	h.storeObject(w, r, sess.bucket, sess.name, sess.contentType, data, sess.metadata, sess.attrs)
+	attrs := *sess.attrs
+	withDeclaredHashes(r, &attrs)
+
+	h.storeObject(w, r, sess.bucket, sess.name, sess.contentType, data, sess.metadata, &attrs, sess.pre)
 }
 
 // parseContentRange parses a resumable-upload Content-Range: "bytes start-end/
@@ -1318,14 +1434,6 @@ func firstNonEmpty(vals ...string) string {
 	}
 
 	return ""
-}
-
-func maxInt64(a, b int64) int64 {
-	if a > b {
-		return a
-	}
-
-	return b
 }
 
 // parsePrecondition extracts the GCS write preconditions from the request query
@@ -1455,15 +1563,17 @@ func writePreconditionOrErr(w http.ResponseWriter, err error) {
 // falls back to the plain Bucket.PutObject.
 func (h *Handler) storeObject(
 	w http.ResponseWriter, r *http.Request, bucket, name, contentType string,
-	data []byte, metadata map[string]string, attrs *storagedriver.GCSObjectAttrs,
+	data []byte, metadata map[string]string, attrs *storagedriver.GCSObjectAttrs, pre storagedriver.GCSPrecondition,
 ) {
 	var (
 		info *storagedriver.ObjectInfo
 		err  error
 	)
 
+	prev, replaced := h.objectResourceForEvent(r, bucket, name, nil)
+
 	if h.ext != nil {
-		info, err = h.ext.PutObjectGCS(r.Context(), bucket, name, data, contentType, metadata, attrs, parsePrecondition(r.URL.Query()))
+		info, err = h.ext.PutObjectGCS(r.Context(), bucket, name, data, contentType, metadata, attrs, pre)
 		if err != nil {
 			writePreconditionOrErr(w, err)
 			return
@@ -1482,11 +1592,10 @@ func (h *Handler) storeObject(
 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
-	writeJSON(w, http.StatusOK, resource)
+	showHashes(&resource, info)
+	writeResource(w, r, resource)
 
-	// A successful create/overwrite is an OBJECT_FINALIZE event; emit it to any
-	// matching bucket notification config (best-effort, never fails the write).
-	h.emitObjectEvent(r, bucket, &resource, eventTypeObjectFinalize)
+	h.emitWritten(r, bucket, &resource, &prev, replaced)
 }
 
 func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, name string) {
@@ -1508,8 +1617,16 @@ func (h *Handler) uploadMedia(w http.ResponseWriter, r *http.Request, bucket, na
 		contentType = contentTypeBinary
 	}
 
+	attrs := &storagedriver.GCSObjectAttrs{}
+	if err := withCustomerKey(r, attrs); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	withDeclaredHashes(r, attrs)
+
 	h.storeObject(w, r, bucket, name, contentType, data, nil,
-		objectACLAttrs(nil, r.URL.Query().Get("predefinedAcl"), nil))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), nil), parsePrecondition(r.URL.Query()))
 }
 
 // uploadMultipart parses a multipart/related body where the first part is a
@@ -1554,16 +1671,16 @@ func (h *Handler) uploadMultipart(w http.ResponseWriter, r *http.Request, bucket
 		payloadCT = contentTypeBinary
 	}
 
-	attrs := &storagedriver.GCSObjectAttrs{
-		CacheControl:       meta.CacheControl,
-		ContentEncoding:    meta.ContentEncoding,
-		ContentDisposition: meta.ContentDisposition,
-		ContentLanguage:    meta.ContentLanguage,
-		StorageClass:       meta.StorageClass,
+	attrs := uploadAttrs(&meta)
+	if err := withCustomerKey(r, attrs); err != nil {
+		writeErr(w, err)
+		return
 	}
 
+	withDeclaredHashes(r, attrs)
+
 	h.storeObject(w, r, bucket, name, payloadCT, payload, meta.Metadata,
-		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL))
+		objectACLAttrs(attrs, r.URL.Query().Get("predefinedAcl"), meta.ACL), parsePrecondition(r.URL.Query()))
 }
 
 func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket string) {
@@ -1589,10 +1706,15 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 		PageToken: q.Get("pageToken"),
 	}
 
+	if queryBool(q, "softDeleted") {
+		h.listSoftDeleted(w, r, bucket, &opts)
+		return
+	}
+
 	// versions=true lists every generation (current + archived), not just the
 	// live objects. Real GCS retains prior generations on a versioned bucket.
 	listFn := h.bucket.ListObjects
-	if q.Get("versions") == "true" && h.ext != nil {
+	if queryBool(q, "versions") && h.ext != nil {
 		listFn = h.ext.ListObjectGenerations
 	}
 
@@ -1603,7 +1725,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 	}
 
 	out := objectsListResponse{
-		Kind:          "storage#objects",
+		Kind:          kindObjects,
 		Prefixes:      result.CommonPrefixes,
 		NextPageToken: result.NextPageToken,
 	}
@@ -1612,7 +1734,7 @@ func (h *Handler) listObjects(w http.ResponseWriter, r *http.Request, bucket str
 		out.Items = append(out.Items, toObjectResourceFromInfo(&result.Objects[i], bucket, r))
 	}
 
-	writeJSON(w, http.StatusOK, out)
+	writeResource(w, r, out)
 }
 
 func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAndRest string) {
@@ -1623,26 +1745,19 @@ func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAn
 		return
 	}
 
-	parts := strings.Split(objAndRest, "/")
+	if verb, ok := objectVerbRoute(r); ok {
+		h.serveObjectVerb(w, r, bucket, verb)
+		return
+	}
 
-	for i, p := range parts {
-		if i == 0 {
-			continue // the object key itself is never a sub-resource verb
-		}
-
-		switch p {
-		case "rewriteTo", "copyTo":
-			h.copyObject(w, r, bucket, strings.Join(parts[:i], "/"), parts[i+1:])
-			return
-		case "compose":
-			h.composeObject(w, r, bucket, strings.Join(parts[:i], "/"))
-			return
-		}
+	if r.Method == http.MethodGet && queryBool(r.URL.Query(), "softDeleted") {
+		h.getSoftDeleted(w, r, bucket, objAndRest)
+		return
 	}
 
 	switch r.Method {
 	case http.MethodGet:
-		if r.URL.Query().Get("alt") == "media" {
+		if r.URL.Query().Get("alt") == altMedia {
 			h.downloadObject(w, r, bucket, objAndRest)
 			return
 		}
@@ -1654,6 +1769,18 @@ func (h *Handler) objectOp(w http.ResponseWriter, r *http.Request, bucket, objAn
 		h.deleteObject(w, r, bucket, objAndRest)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
+	}
+}
+
+// serveObjectVerb dispatches compose, restore, rewriteTo and copyTo.
+func (h *Handler) serveObjectVerb(w http.ResponseWriter, r *http.Request, bucket string, verb objectVerb) {
+	switch verb.name {
+	case verbCompose:
+		h.composeObject(w, r, bucket, verb.object)
+	case verbRestore:
+		h.restoreObject(w, r, bucket, verb.object)
+	default:
+		h.copyObject(w, r, bucket, verb.object, verb.tail, verb.name == verbRewriteTo)
 	}
 }
 
@@ -1670,7 +1797,7 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		return
 	}
 
-	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, storagedriver.GCSObjectUpdate{
+	upd := storagedriver.GCSObjectUpdate{
 		ContentType:        body.ContentType,
 		CacheControl:       body.CacheControl,
 		ContentEncoding:    body.ContentEncoding,
@@ -1679,7 +1806,15 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 		Metadata:           body.Metadata,
 		TemporaryHold:      body.TemporaryHold,
 		EventBasedHold:     body.EventBasedHold,
-	}, parsePrecondition(r.URL.Query()))
+		Replace:            r.Method == http.MethodPut,
+	}
+
+	if err := withRetentionPatch(&upd, body.Retention, queryBool(r.URL.Query(), "overrideUnlockedRetention")); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+
+	info, err := h.ext.UpdateObjectGCS(r.Context(), bucket, key, upd, parsePrecondition(r.URL.Query()))
 	if err != nil {
 		writePreconditionOrErr(w, err)
 		return
@@ -1693,75 +1828,8 @@ func (h *Handler) updateObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
-	writeJSON(w, http.StatusOK, resource)
-}
-
-// composeObject handles POST /b/{bucket}/o/{dst}/compose, concatenating the
-// named source objects' bytes into the destination.
-func (h *Handler) composeObject(w http.ResponseWriter, r *http.Request, bucket, dstKey string) {
-	if r.Method != http.MethodPost {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
-		return
-	}
-
-	if h.ext == nil {
-		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "compose not supported")
-		return
-	}
-
-	var body composeRequest
-	if !decodeJSON(w, r, &body) {
-		return
-	}
-
-	srcs := make([]storagedriver.GCSComposeSource, 0, len(body.SourceObjects))
-
-	for _, s := range body.SourceObjects {
-		var gen *int64
-
-		if s.Generation != 0 {
-			g := s.Generation
-			gen = &g
-		}
-
-		srcs = append(srcs, storagedriver.GCSComposeSource{Key: s.Name, Generation: gen})
-	}
-
-	contentType := ""
-	if body.Destination != nil {
-		contentType = body.Destination.ContentType
-	}
-
-	if aclErr := h.checkDestinationACL(r, bucket); aclErr != nil {
-		writeErr(w, aclErr)
-		return
-	}
-
-	info, err := h.ext.ComposeObjectGCS(
-		r.Context(), bucket, dstKey, srcs, contentType, destinationMetadata(body.Destination), parsePrecondition(r.URL.Query()),
-	)
-	if err != nil {
-		writePreconditionOrErr(w, err)
-		return
-	}
-
-	if aclErr := h.applyACLRequest(r.Context(), aclTarget{bucket: bucket, scope: aclScopeObject, object: dstKey},
-		r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
-		writeErr(w, aclErr)
-		return
-	}
-
-	resource := toObjectResource(info, bucket, r)
-	h.withObjectACL(r, &resource)
-	writeJSON(w, http.StatusOK, resource)
-}
-
-func destinationMetadata(dst *objectResource) map[string]string {
-	if dst == nil {
-		return nil
-	}
-
-	return dst.Metadata
+	writeResource(w, r, resource)
+	h.emitObjectEvent(r, bucket, &resource, eventTypeObjectMetadataUpdate, nil)
 }
 
 func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1780,7 +1848,18 @@ func (h *Handler) getObjectMetadata(w http.ResponseWriter, r *http.Request, buck
 
 	resource := toObjectResource(info, bucket, r)
 	h.withObjectACL(r, &resource)
-	writeJSON(w, http.StatusOK, resource)
+
+	// The key is optional on a metadata read; with the right one the hashes show.
+	if key := customerKeySHA(r); key != "" {
+		if err := h.verifyKey(info.CustomerKeySHA256, key); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		showHashes(&resource, info)
+	}
+
+	writeResource(w, r, resource)
 }
 
 func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket, key string) {
@@ -1797,6 +1876,11 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 		return
 	}
 
+	if err := h.verifyKey(obj.Info.CustomerKeySHA256, customerKeySHA(r)); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if rangeHeader := r.Header.Get("Range"); rangeHeader != "" {
 		h.writeRangedObject(w, obj, rangeHeader)
 		return
@@ -1804,10 +1888,42 @@ func (h *Handler) downloadObject(w http.ResponseWriter, r *http.Request, bucket,
 
 	w.Header().Set("Content-Type", obj.Info.ContentType)
 	w.Header().Set("Content-Length", strconv.FormatInt(int64(len(obj.Data)), 10))
-	w.Header().Set("ETag", obj.Info.ETag)
+	setObjectHeaders(w, &obj.Info)
 	w.Header().Set("Accept-Ranges", "bytes")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
+}
+
+// setObjectHeaders writes the object identity headers real GCS sends on a
+// download: etag, the x-goog-hash digests, generation, metageneration and the
+// stored (pre-decompression) length and content encoding.
+func setObjectHeaders(w http.ResponseWriter, info *storagedriver.ObjectInfo) {
+	h := w.Header()
+	h.Set("ETag", info.ETag)
+
+	var hashes []string
+	if info.CRC32C != "" {
+		hashes = append(hashes, "crc32c="+info.CRC32C)
+	}
+
+	if info.MD5 != "" {
+		hashes = append(hashes, "md5="+info.MD5)
+	}
+
+	if len(hashes) > 0 {
+		h.Set("X-Goog-Hash", strings.Join(hashes, ","))
+	}
+
+	h.Set("X-Goog-Generation", strconv.FormatInt(max(info.Generation, 1), 10))
+	h.Set("X-Goog-Metageneration", strconv.FormatInt(max(info.Metageneration, 1), 10))
+	h.Set("X-Goog-Stored-Content-Length", strconv.FormatInt(info.Size, 10))
+
+	encoding := info.ContentEncoding
+	if encoding == "" {
+		encoding = "identity"
+	}
+
+	h.Set("X-Goog-Stored-Content-Encoding", encoding)
 }
 
 // writeRangedObject serves an alt=media download carrying a Range header: 206
@@ -1825,7 +1941,7 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, obj *storagedriver.Obje
 	case rangeOK:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(end-start+1, 10))
-		w.Header().Set("ETag", obj.Info.ETag)
+		setObjectHeaders(w, &obj.Info)
 		w.Header().Set("Content-Range", "bytes "+strconv.FormatInt(start, 10)+"-"+
 			strconv.FormatInt(end, 10)+"/"+strconv.FormatInt(total, 10))
 		w.Header().Set("Accept-Ranges", "bytes")
@@ -1834,7 +1950,7 @@ func (*Handler) writeRangedObject(w http.ResponseWriter, obj *storagedriver.Obje
 	case rangeIgnore:
 		w.Header().Set("Content-Type", obj.Info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(total, 10))
-		w.Header().Set("ETag", obj.Info.ETag)
+		setObjectHeaders(w, &obj.Info)
 		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(obj.Data) //nolint:gosec // raw object bytes
@@ -1964,9 +2080,16 @@ func (h *Handler) deleteObject(w http.ResponseWriter, r *http.Request, bucket, k
 
 	w.WriteHeader(http.StatusNoContent)
 
-	if haveRes {
-		h.emitObjectEvent(r, bucket, &deletedRes, eventTypeObjectDelete)
+	if !haveRes {
+		return
 	}
+
+	event := eventTypeObjectDelete
+	if gen == nil && h.versioningEnabled(r.Context(), bucket) {
+		event = eventTypeObjectArchive
+	}
+
+	h.emitObjectEvent(r, bucket, &deletedRes, event, nil)
 }
 
 // objectResourceForEvent reads the object's current metadata as an
@@ -1995,6 +2118,8 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 	bucket, key := parts[0], parts[1]
 
 	switch r.Method {
+	case http.MethodOptions:
+		h.corsPreflight(w, r, bucket)
 	case http.MethodGet:
 		h.downloadObject(w, r, bucket, key)
 	case http.MethodHead:
@@ -2004,65 +2129,18 @@ func (h *Handler) directMedia(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		if err := h.hideHashesWithoutKey(r, info); err != nil {
+			writeErr(w, err)
+			return
+		}
+
 		w.Header().Set("Content-Type", info.ContentType)
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size, 10))
+		setObjectHeaders(w, info)
 		w.WriteHeader(http.StatusOK)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "methodNotAllowed", "method not allowed")
 	}
-}
-
-// copyObject handles /b/{src}/o/{srcObj}/{rewriteTo|copyTo}/b/{dst}/o/{dstObj}.
-func (h *Handler) copyObject(w http.ResponseWriter, r *http.Request, srcBucket, srcKey string, tail []string) {
-	if len(tail) < pathBOObj || tail[0] != "b" || tail[2] != "o" {
-		writeError(w, http.StatusBadRequest, "invalid", "malformed copy target")
-		return
-	}
-
-	dstBucket := tail[1]
-	dstKey := strings.Join(tail[3:], "/")
-
-	if aclErr := h.checkDestinationACL(r, dstBucket); aclErr != nil {
-		writeErr(w, aclErr)
-		return
-	}
-
-	if err := h.bucket.CopyObject(r.Context(), dstBucket, dstKey, storagedriver.CopySource{
-		Bucket: srcBucket, Key: srcKey,
-	}); err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	info, err := h.bucket.HeadObject(r.Context(), dstBucket, dstKey)
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	if aclErr := h.applyACLRequest(r.Context(), aclTarget{bucket: dstBucket, scope: aclScopeObject, object: dstKey},
-		r.URL.Query().Get("destinationPredefinedAcl"), nil); aclErr != nil {
-		writeErr(w, aclErr)
-		return
-	}
-
-	resource := toObjectResource(info, dstBucket, r)
-	h.withObjectACL(r, &resource)
-
-	// rewriteTo response shape includes a "done" flag and the resource.
-	if strings.Contains(r.URL.Path, "/rewriteTo/") {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"kind":                "storage#rewriteResponse",
-			"totalBytesRewritten": strconv.FormatInt(info.Size, 10),
-			"objectSize":          strconv.FormatInt(info.Size, 10),
-			"done":                true,
-			"resource":            resource,
-		})
-
-		return
-	}
-
-	writeJSON(w, http.StatusOK, resource)
 }
 
 func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
@@ -2091,7 +2169,7 @@ func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Req
 		created = info.LastModified
 	}
 
-	return objectResource{
+	res := objectResource{
 		Kind:                    "storage#object",
 		ID:                      bucket + "/" + info.Key + "/" + genStr,
 		Name:                    info.Key,
@@ -2117,7 +2195,23 @@ func toObjectResource(info *storagedriver.ObjectInfo, bucket string, r *http.Req
 		RetentionExpirationTime: info.RetentionExpiration,
 		SelfLink:                selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key),
 		MediaLink:               selfLink(r, "/storage/v1/b/"+bucket+"/o/"+info.Key+"?alt=media"),
+		ComponentCount:          info.ComponentCount,
+		SoftDeleteTime:          info.SoftDeleteTime,
+		HardDeleteTime:          info.HardDeleteTime,
 	}
+
+	if info.RetentionMode != "" {
+		res.Retention = &retentionConfig{Mode: info.RetentionMode, RetainUntilTime: info.RetainUntilTime}
+	}
+
+	// Hashes of a customer-encrypted object are only shown to a request that
+	// carries the key (showHashes).
+	if info.CustomerKeySHA256 != "" {
+		res.CustomerEncryption = &customerEncryption{EncryptionAlgorithm: encryptionAES256, KeySha256: info.CustomerKeySHA256}
+		res.MD5Hash, res.CRC32C = "", ""
+	}
+
+	return res
 }
 
 func toObjectResourceFromInfo(info *storagedriver.ObjectInfo, bucket string, r *http.Request) objectResource {
@@ -2151,6 +2245,7 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 }
 
 func writeError(w http.ResponseWriter, status int, reason, msg string) {
+	gcprest.NoteError(w, reason, msg)
 	writeJSON(w, status, errorEnvelope{
 		Error: errorBody{
 			Code:    status,
@@ -2166,6 +2261,12 @@ func writeError(w http.ResponseWriter, status int, reason, msg string) {
 }
 
 func writeErr(w http.ResponseWriter, err error) {
+	var apiErr *storagedriver.GCSAPIError
+	if errors.As(err, &apiErr) {
+		writeError(w, apiErr.Status, apiErr.Reason, apiErr.Message)
+		return
+	}
+
 	msg := cerrors.Message(err)
 
 	switch {
@@ -2221,6 +2322,11 @@ type uploadMetadata struct {
 	StorageClass       string            `json:"storageClass,omitempty"`
 	Metadata           map[string]string `json:"metadata,omitempty"`
 	ACL                []aclResource     `json:"acl,omitempty"`
+	MD5Hash            string            `json:"md5Hash,omitempty"`
+	CRC32C             string            `json:"crc32c,omitempty"`
+	Retention          *retentionConfig  `json:"retention,omitempty"`
+	TemporaryHold      bool              `json:"temporaryHold,omitempty"`
+	EventBasedHold     *bool             `json:"eventBasedHold,omitempty"`
 }
 
 // parseMultipart extracts metadata, payload, and payload content-type from a
@@ -2266,4 +2372,18 @@ func parseMultipart(raw []byte, boundary string) (
 	}
 
 	return meta, payload, payloadContentType, true
+}
+
+// writeResource writes a 200 JSON resource, honoring the `fields`
+// partial-response query parameter.
+func writeResource(w http.ResponseWriter, r *http.Request, v any) {
+	raw, err := gcprest.FilterFields(v, r.URL.Query().Get("fields"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid", "Invalid field selection "+r.URL.Query().Get("fields"))
+		return
+	}
+
+	w.Header().Set("Content-Type", contentTypeJSON)
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(append(raw, '\n')) //nolint:gosec // JSON-encoded API resource, not HTML
 }

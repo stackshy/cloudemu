@@ -17,9 +17,12 @@
 //	DELETE .../databaseAccounts/{name}                        : delete
 //	GET    .../databaseAccounts                               : list (byRG/subscription)
 //	POST   .../databaseAccounts/{name}/listKeys              : read-write + read-only keys
+//	GET    .../databaseAccounts/{name}/readonlykeys         : read-only keys
 //	POST   .../databaseAccounts/{name}/readonlykeys         : read-only keys
 //	POST   .../databaseAccounts/{name}/listConnectionStrings : connection strings
 //	POST   .../databaseAccounts/{name}/regenerateKey        : rotate a key
+//	*      .../databaseAccounts/{name}/sqlRoleDefinitions[/{id}] : SQL RBAC role definitions
+//	*      .../databaseAccounts/{name}/sqlRoleAssignments[/{id}] : SQL RBAC role assignments
 //
 // Create is a long-running operation in real Azure; the emulator completes it
 // synchronously by returning 200 with the resource body inline so the SDK's LRO
@@ -33,6 +36,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -85,15 +89,26 @@ type Handler struct {
 	db     dbdriver.Database
 	attrs  attrBackend   // nil when the driver doesn't expose account attributes
 	purger AccountPurger // tears down an account's data-plane footprint on delete
+	meta   *cosmosprov.Meta
+}
+
+// metaProvider is the optional capability the Azure cosmos provider exposes to
+// share its Cosmos resource store (RBAC lives there).
+type metaProvider interface {
+	Meta() *cosmosprov.Meta
 }
 
 // New returns a Cosmos-account handler backed by db. purger is the cosmos
 // data-plane handler, to which account DELETE is delegated so an account is torn
 // down fully (tables, attributes and data-plane bookkeeping), not shallowly.
 func New(db dbdriver.Database, purger AccountPurger) *Handler {
-	h := &Handler{db: db, purger: purger}
+	h := &Handler{db: db, purger: purger, meta: cosmosprov.NewMeta()}
 	if a, ok := db.(attrBackend); ok {
 		h.attrs = a
+	}
+
+	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
+		h.meta = mp.Meta()
 	}
 
 	return h
@@ -127,6 +142,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if isRBACSubResource(rp.SubResource) {
+		h.serveRBAC(w, r, &rp)
+		return
+	}
+
 	// POST action sub-resources: listKeys, listConnectionStrings, regenerateKey…
 	if rp.SubResource != "" {
 		h.serveAction(w, r, &rp)
@@ -149,7 +169,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // serveAction dispatches the POST action sub-resources hung off an account.
 func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	if r.Method != http.MethodPost {
+	action := strings.ToLower(rp.SubResource)
+
+	// readonlykeys is the one action real Azure serves on GET as well
+	// (GetReadOnlyKeys); every other action is POST only.
+	if r.Method != http.MethodPost && (r.Method != http.MethodGet || action != actionReadOnlyKeys) {
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 		return
 	}
@@ -158,22 +182,17 @@ func (h *Handler) serveAction(w http.ResponseWriter, r *http.Request, rp *azurea
 		return
 	}
 
-	switch strings.ToLower(rp.SubResource) {
+	keys := h.keyVersions(r, rp.ResourceName)
+
+	switch action {
 	case "listkeys":
-		azurearm.WriteJSON(w, http.StatusOK, listKeysResult(rp.ResourceName))
-	case "readonlykeys":
-		azurearm.WriteJSON(w, http.StatusOK, readOnlyKeysResult(rp.ResourceName))
+		azurearm.WriteJSON(w, http.StatusOK, listKeysResult(rp.ResourceName, keys))
+	case actionReadOnlyKeys:
+		azurearm.WriteJSON(w, http.StatusOK, readOnlyKeysResult(rp.ResourceName, keys))
 	case "listconnectionstrings":
-		azurearm.WriteJSON(w, http.StatusOK, connectionStringsResult(requestBaseURL(r), rp.ResourceName))
+		azurearm.WriteJSON(w, http.StatusOK, connectionStringsResult(requestBaseURL(r), rp.ResourceName, keys))
 	case "regeneratekey":
-		var body armRegenerateKey
-		if !azurearm.DecodeJSON(w, r, &body) {
-			return
-		}
-		// Regeneration is a long-running op in real Azure; complete it
-		// synchronously with an empty 200 so the SDK's poller terminates. Keys
-		// are deterministic per account, so there is nothing to persist.
-		w.WriteHeader(http.StatusOK)
+		h.regenerateKey(w, r, rp)
 	case "failoverprioritychange":
 		h.failoverPriorityChange(w, r, rp)
 	default:
@@ -229,7 +248,15 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		Kind:          body.Kind,
 		Location:      location,
 		ResourceGroup: rp.ResourceGroup,
+		Subscription:  rp.Subscription,
 		Tags:          body.Tags,
+	}
+
+	// A re-PUT keeps the keys the account already has.
+	if h.attrs != nil {
+		if prev, err := h.attrs.TableAttributes(r.Context(), name); err == nil {
+			attrs.KeyVersions = prev.KeyVersions
+		}
 	}
 	if body.Properties != nil {
 		attrs.OfferType = body.Properties.DatabaseAccountOfferType
@@ -239,6 +266,7 @@ func (h *Handler) createOrUpdate(w http.ResponseWriter, r *http.Request, rp *azu
 		attrs.EnableMultipleWriteLocations = body.Properties.EnableMultipleWriteLocations
 		attrs.EnableAutomaticFailover = body.Properties.EnableAutomaticFailover
 		attrs.PublicNetworkAccess = body.Properties.PublicNetworkAccess
+		attrs.DisableKeyBasedMetadataWriteAccess = body.Properties.DisableKeyBasedMetadataWriteAccess
 
 		if cp := body.Properties.ConsistencyPolicy; cp != nil {
 			attrs.ConsistencyPolicy = dbdriver.ConsistencyPolicy{
@@ -344,6 +372,10 @@ func applyAccountUpdate(cur *dbdriver.AccountAttributes, body *armAccountUpdate)
 		cur.PublicNetworkAccess = *p.PublicNetworkAccess
 	}
 
+	if p.DisableKeyBasedMetadataWriteAccess != nil {
+		cur.DisableKeyBasedMetadataWriteAccess = *p.DisableKeyBasedMetadataWriteAccess
+	}
+
 	if p.ConsistencyPolicy != nil {
 		cur.ConsistencyPolicy = dbdriver.ConsistencyPolicy{
 			DefaultConsistencyLevel: p.ConsistencyPolicy.DefaultConsistencyLevel,
@@ -374,7 +406,12 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 			continue
 		}
 
-		// ListByResourceGroup filters to the requested group.
+		// List is per subscription; ListByResourceGroup also filters to the
+		// requested group.
+		if attrs.Subscription != "" && !strings.EqualFold(attrs.Subscription, rp.Subscription) {
+			continue
+		}
+
 		if rp.ResourceGroup != "" && !strings.EqualFold(attrs.ResourceGroup, rp.ResourceGroup) {
 			continue
 		}
@@ -387,18 +424,24 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, rp *azurearm.Reso
 
 // PurgeResourceGroup deletes every account recorded under the resource group,
 // with its SQL and Mongo databases, containers and collections, backing the
-// resource-group cascade. Accounts record only their resource group, so the
-// match is on that alone (the emulator serves a single estate).
-func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup string) error {
+// resource-group cascade. An account recorded without a subscription is
+// matched on its group alone.
+func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resourceGroup string) error {
 	if h.attrs == nil || h.purger == nil {
 		return cerrors.Newf(cerrors.Unimplemented, "cosmos driver %T cannot purge a resource group", h.db)
 	}
 
 	for _, name := range h.attrs.AccountTables() {
 		attrs, err := h.attrs.TableAttributes(ctx, name)
-		if err == nil && attrs.ResourceGroup != "" && strings.EqualFold(attrs.ResourceGroup, resourceGroup) {
-			h.purger.PurgeAccount(ctx, name)
+		if err != nil || attrs.ResourceGroup == "" || !strings.EqualFold(attrs.ResourceGroup, resourceGroup) {
+			continue
 		}
+
+		if attrs.Subscription != "" && !strings.EqualFold(attrs.Subscription, subscription) {
+			continue
+		}
+
+		h.purger.PurgeAccount(ctx, name)
 	}
 
 	return nil
@@ -437,15 +480,25 @@ func (h *Handler) deleteAccount(w http.ResponseWriter, r *http.Request, rp *azur
 }
 
 // ownedElsewhere reports whether an account of this name exists under a
-// different resource group than the request path names.
+// different subscription or resource group than the request path names.
+// Account names are global DNS labels, so the same name in another
+// subscription is a different owner too. An account recorded without a
+// subscription (created before it was stored) is matched on its group alone.
 func (h *Handler) ownedElsewhere(ctx context.Context, rp *azurearm.ResourcePath) bool {
 	if h.attrs == nil {
 		return false
 	}
 
 	attrs, err := h.attrs.TableAttributes(ctx, rp.ResourceName)
+	if err != nil {
+		return false
+	}
 
-	return err == nil && attrs.ResourceGroup != "" && !strings.EqualFold(attrs.ResourceGroup, rp.ResourceGroup)
+	if attrs.Subscription != "" && !strings.EqualFold(attrs.Subscription, rp.Subscription) {
+		return true
+	}
+
+	return attrs.ResourceGroup != "" && !strings.EqualFold(attrs.ResourceGroup, rp.ResourceGroup)
 }
 
 // accountInScope writes 404 and reports false unless the account exists under
@@ -529,6 +582,8 @@ func renderAccount(subscription, base, name string, attrs dbdriver.AccountAttrib
 			WriteLocations:               writeLocs,
 			FailoverPolicies:             toFailoverPolicies(name, locations),
 			ConsistencyPolicy:            renderConsistencyPolicy(attrs.ConsistencyPolicy),
+
+			DisableKeyBasedMetadataWriteAccess: attrs.DisableKeyBasedMetadataWriteAccess,
 		},
 	}
 }

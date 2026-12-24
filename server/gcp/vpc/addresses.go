@@ -26,7 +26,7 @@ type addressStore struct {
 }
 
 func newAddressStore(n netdriver.Networking) *addressStore {
-	s, _ := n.(netdriver.GCPAddressStore)
+	s, _ := netdriver.NetworkingAs[netdriver.GCPAddressStore](n)
 
 	return &addressStore{store: s}
 }
@@ -182,8 +182,8 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		Name string `json:"name"`
 	}
 
-	if err := json.Unmarshal(raw, &named); err != nil || named.Name == "" {
-		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "name is required")
+	if err := json.Unmarshal(raw, &named); err != nil {
+		gcprest.WriteError(w, http.StatusBadRequest, "invalid", "malformed address body")
 		return
 	}
 
@@ -205,9 +205,13 @@ func (h *Handler) insertAddress(w http.ResponseWriter, r *http.Request, rp gcpre
 		return
 	}
 
+	if !checkAddressBody(w, named.Name, body) {
+		return
+	}
+
 	// Hold the subnet's allocation lock from picking the IP until the address
 	// is stored, so concurrent reservations never share an IP.
-	unlock := lockAddressSubnet(rp, body)
+	unlock := h.lockAddressAlloc(rp, body)
 	defer unlock()
 
 	if err := h.assignAddress(r.Context(), rp, hostOf(r), named.Name, body); err != nil {
@@ -320,7 +324,7 @@ func (h *Handler) aggregatedListAddresses(w http.ResponseWriter, r *http.Request
 	// GCP always includes a global bucket, warned when it holds nothing.
 	if _, ok := items[gcprest.ScopeGlobal]; !ok {
 		items[gcprest.ScopeGlobal] = addressesScopedList{
-			Warning: &scopedWarning{Code: noResultsOnPageStr, Message: "There are no results for scope 'global' on this page."},
+			Warning: &scopedWarning{Code: noResultsOnPageStr, Message: noGlobalResultsMsg},
 		}
 	}
 

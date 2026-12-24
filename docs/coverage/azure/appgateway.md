@@ -3,7 +3,7 @@
 
 Azure's `applicationgateway` service · portable interface `driver.AzureApplicationGateways` · [Azure index](./README.md)
 
-## Operations (4)
+## Operations (5)
 
 | Operation | Description |
 | --- | --- |
@@ -11,6 +11,7 @@ Azure's `applicationgateway` service · portable interface `driver.AzureApplicat
 | `DeleteAzureApplicationGateway` | DeleteAzureApplicationGateway removes the gateway, returning NotFound if it |
 | `GetAzureApplicationGateway` | GetAzureApplicationGateway returns the gateway identified by |
 | `ListAzureApplicationGateways` | ListAzureApplicationGateways returns the gateways in rg, or all when rg is |
+| `SetAzureApplicationGatewayOperationalState` | SetAzureApplicationGatewayOperationalState applies the stop or start |
 
 ## Not in scope
 

@@ -71,7 +71,7 @@ func TestSDKMetricAlertCreateOrUpdateReturns200(t *testing.T) {
 	}
 
 	ctx := context.Background()
-	rule := metricAlertResource(80)
+	rule := metricAlertResource(3)
 
 	// First-time create.
 	created, err := client.CreateOrUpdate(ctx, "rg-1", "cpu-alert", rule, nil)
@@ -84,7 +84,7 @@ func TestSDKMetricAlertCreateOrUpdateReturns200(t *testing.T) {
 	}
 
 	// Idempotent re-PUT (update in place).
-	rule2 := metricAlertResource(90)
+	rule2 := metricAlertResource(4)
 	if _, err := client.CreateOrUpdate(ctx, "rg-1", "cpu-alert", rule2, nil); err != nil {
 		t.Fatalf("CreateOrUpdate (update): %v", err)
 	}
@@ -94,8 +94,8 @@ func TestSDKMetricAlertCreateOrUpdateReturns200(t *testing.T) {
 		t.Fatalf("Get: %v", err)
 	}
 
-	if got.Properties == nil || got.Properties.Severity == nil || *got.Properties.Severity != 90 {
-		t.Fatalf("severity after update = %v, want 90 (update did not apply)", got.Properties.Severity)
+	if got.Properties == nil || got.Properties.Severity == nil || *got.Properties.Severity != 4 {
+		t.Fatalf("severity after update = %v, want 4 (update did not apply)", got.Properties.Severity)
 	}
 
 	pager := client.NewListByResourceGroupPager("rg-1", nil)
@@ -168,7 +168,8 @@ func putSDKVM(t *testing.T, client *armcompute.VirtualMachinesClient, name strin
 
 	poller, err := client.BeginCreateOrUpdate(context.Background(), "rg-1", name, armcompute.VirtualMachine{
 		Location: to.Ptr("eastus"),
-		Properties: &armcompute.VirtualMachineProperties{
+		Properties: &armcompute.VirtualMachineProperties{NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 			HardwareProfile: &armcompute.HardwareProfile{VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardB1S)},
 			StorageProfile: &armcompute.StorageProfile{
 				ImageReference: &armcompute.ImageReference{

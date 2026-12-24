@@ -85,6 +85,7 @@ type keyVersionResponse struct {
 	CompartmentID  string `json:"compartmentId"`
 	LifecycleState string `json:"lifecycleState"`
 	TimeCreated    string `json:"timeCreated"`
+	TimeOfDeletion string `json:"timeOfDeletion,omitempty"`
 }
 
 // secretContent is the base64 payload a create or update writes as a new
@@ -163,4 +164,78 @@ type deletionRequest struct {
 // changeCompartmentRequest is the body of every changeCompartment action.
 type changeCompartmentRequest struct {
 	CompartmentID string `json:"compartmentId"`
+}
+
+// KMS crypto endpoint shapes. Every plaintext, ciphertext, message and
+// signature is base64. loggingContext, which only annotates OCI's audit log, is
+// accepted and has no effect.
+
+type encryptRequest struct {
+	KeyID               string            `json:"keyId"`
+	KeyVersionID        string            `json:"keyVersionId"`
+	Plaintext           *string           `json:"plaintext"`
+	AssociatedData      map[string]string `json:"associatedData"`
+	EncryptionAlgorithm string            `json:"encryptionAlgorithm"`
+}
+
+type encryptedDataResponse struct {
+	Ciphertext          string `json:"ciphertext"`
+	KeyID               string `json:"keyId"`
+	KeyVersionID        string `json:"keyVersionId"`
+	EncryptionAlgorithm string `json:"encryptionAlgorithm"`
+}
+
+type decryptRequest struct {
+	KeyID               string            `json:"keyId"`
+	KeyVersionID        string            `json:"keyVersionId"`
+	Ciphertext          *string           `json:"ciphertext"`
+	AssociatedData      map[string]string `json:"associatedData"`
+	EncryptionAlgorithm string            `json:"encryptionAlgorithm"`
+}
+
+type decryptedDataResponse struct {
+	Plaintext           string `json:"plaintext"`
+	PlaintextChecksum   string `json:"plaintextChecksum"`
+	KeyID               string `json:"keyId"`
+	KeyVersionID        string `json:"keyVersionId"`
+	EncryptionAlgorithm string `json:"encryptionAlgorithm"`
+}
+
+type generateKeyRequest struct {
+	KeyID               string            `json:"keyId"`
+	KeyShape            *keyShape         `json:"keyShape"`
+	IncludePlaintextKey *bool             `json:"includePlaintextKey"`
+	AssociatedData      map[string]string `json:"associatedData"`
+}
+
+// generatedKeyResponse carries the plaintext only when the request asks for it.
+type generatedKeyResponse struct {
+	Ciphertext        string `json:"ciphertext"`
+	Plaintext         string `json:"plaintext,omitempty"`
+	PlaintextChecksum string `json:"plaintextChecksum,omitempty"`
+}
+
+type signRequest struct {
+	KeyID            string  `json:"keyId"`
+	KeyVersionID     string  `json:"keyVersionId"`
+	Message          *string `json:"message"`
+	MessageType      string  `json:"messageType"`
+	SigningAlgorithm string  `json:"signingAlgorithm"`
+}
+
+type signedDataResponse struct {
+	KeyID            string `json:"keyId"`
+	KeyVersionID     string `json:"keyVersionId"`
+	Signature        string `json:"signature"`
+	SigningAlgorithm string `json:"signingAlgorithm"`
+}
+
+type verifyRequest struct {
+	signRequest
+
+	Signature *string `json:"signature"`
+}
+
+type verifiedDataResponse struct {
+	IsSignatureValid bool `json:"isSignatureValid"`
 }

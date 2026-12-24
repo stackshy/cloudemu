@@ -307,7 +307,7 @@ func aggFunc(reduce func([]float64) float64) funcSpec {
 			}
 
 			if r.kind == tArray {
-				return seriesResult(atEachTime(r.items, reduce)), nil
+				return seriesResult(atEachTime(r.items, reduce)).withPeriod(r.period), nil
 			}
 
 			return scalarResult(reduce(r.first().Values)), nil
@@ -346,7 +346,7 @@ func countFunc() funcSpec {
 					out.Values = append(out.Values, float64(n))
 				}
 
-				return seriesResult(out), nil
+				return seriesResult(out).withPeriod(r.period), nil
 			}
 
 			return scalarResult(float64(len(r.first().Values))), nil
@@ -383,14 +383,14 @@ func pickFunc(last bool) funcSpec {
 		eval: func(s scope, args []node) (result, error) {
 			r, err := evalOne(s, args)
 			if err != nil || len(r.items) == 0 {
-				return seriesResult(emptySeries()), err
+				return seriesResult(emptySeries()).withPeriod(r.period), err
 			}
 
 			if last {
-				return seriesResult(r.items[len(r.items)-1].Series), nil
+				return seriesResult(r.items[len(r.items)-1].Series).withPeriod(r.period), nil
 			}
 
-			return seriesResult(r.items[0].Series), nil
+			return seriesResult(r.items[0].Series).withPeriod(r.period), nil
 		},
 	}
 }
@@ -413,7 +413,7 @@ func removeEmptyFunc() funcSpec {
 				}
 			}
 
-			return arrayResult(out), nil
+			return arrayResult(out).withPeriod(r.period), nil
 		},
 	}
 }
@@ -513,7 +513,7 @@ func evalSort(s scope, args []node) (result, error) {
 		out = out[:min(len(out), max(int(limit), 0))]
 	}
 
-	return arrayResult(out), nil
+	return arrayResult(out).withPeriod(r.period), nil
 }
 
 // scalarArg evaluates an argument that must be a number.
@@ -568,7 +568,7 @@ func sliceFunc() funcSpec {
 			lo := min(max(int(from), 0), len(r.items))
 			hi := min(max(int(to), lo), len(r.items))
 
-			return arrayResult(append([]LabeledSeries{}, r.items[lo:hi]...)), nil
+			return arrayResult(append([]LabeledSeries{}, r.items[lo:hi]...)).withPeriod(r.period), nil
 		},
 	}
 }
@@ -614,6 +614,16 @@ func smallestGap(ser Series) int {
 
 // defaultGridPeriod is the step when nothing says otherwise.
 const defaultGridPeriod = 60
+
+// gridOf is the scope to lay out the timestamps of r with. SEARCH results
+// use the period SEARCH read them at.
+func (s scope) gridOf(r result) scope {
+	if r.period > 0 {
+		s.period = r.period
+	}
+
+	return s
+}
 
 // gridTimes lists the timestamps a series has when it has no gaps: every
 // period step, lined up with its own points, across the evaluator's window.
@@ -686,12 +696,12 @@ func dateFunc(f func(time.Time) float64) funcSpec {
 
 			out := emptySeries()
 
-			for _, ts := range s.e.gridTimes(s, r.first()) {
+			for _, ts := range s.e.gridTimes(s.gridOf(r), r.first()) {
 				out.Timestamps = append(out.Timestamps, ts)
 				out.Values = append(out.Values, f(ts.UTC()))
 			}
 
-			return seriesResult(out), nil
+			return seriesResult(out).withPeriod(r.period), nil
 		},
 	}
 }
@@ -818,7 +828,8 @@ func evalIf(s scope, args []node) (result, error) {
 		}
 	}
 
-	return seriesResult(ifPoints(cond.first(), a, b, hasElse)), nil
+	// The points of the result are those of the condition.
+	return seriesResult(ifPoints(cond.first(), a, b, hasElse)).withPeriod(cond.period), nil
 }
 
 // ifPoints picks a value for each point of the condition series. A point the
@@ -896,8 +907,10 @@ func evalFill(s scope, args []node) (result, error) {
 		return result{}, err
 	}
 
+	grid := s.gridOf(r)
+
 	return r.mapItems(func(it LabeledSeries) LabeledSeries {
-		return LabeledSeries{Series: fillSeries(s, it.Series, filler), Label: it.Label}
+		return LabeledSeries{Series: fillSeries(grid, it.Series, filler), Label: it.Label}
 	}), nil
 }
 

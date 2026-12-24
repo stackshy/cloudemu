@@ -8,13 +8,18 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
-	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 	"github.com/stackshy/cloudemu/v2/services/storage/storageengine"
+)
+
+// Blob service error codes shared by several operations.
+const (
+	codeInvalidHeaderValue = "InvalidHeaderValue"
+	codeInvalidBlobType    = "InvalidBlobType"
+	msgInvalidBlobType     = "The blob type is invalid for this operation."
 )
 
 const (
@@ -157,8 +162,10 @@ func assembleBlocks(
 	for _, e := range entries {
 		block, ok := resolveBlock(e, staged, committed)
 		if !ok {
-			return nil, nil, nil, cerrors.Newf(cerrors.InvalidArgument,
-				"block %q (%s) not found for blob %q", e.ID, e.List, blob)
+			return nil, nil, nil, &driver.BlobOpError{
+				Status: http.StatusBadRequest, Code: "InvalidBlockList",
+				Message: fmt.Sprintf("The specified block list is invalid: block %q (%s) not found for blob %q.", e.ID, e.List, blob),
+			}
 		}
 
 		data = append(data, block...)
@@ -268,8 +275,7 @@ func (m *Mock) SetBlobProperties(_ context.Context, container, blob string, prop
 // https://learn.microsoft.com/en-us/rest/api/storageservices/set-blob-tier
 func (m *Mock) SetBlobTier(_ context.Context, container, blob, tier string) (int, error) {
 	if !validAccessTier(tier) {
-		return 0, cerrors.Newf(cerrors.InvalidArgument,
-			"invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier)
+		return 0, invalidTierError(tier)
 	}
 
 	obj, err := m.getBlobObject(container, blob)
@@ -300,6 +306,15 @@ func validAccessTier(tier string) bool {
 		return true
 	default:
 		return false
+	}
+}
+
+// invalidTierError is the 400 InvalidHeaderValue real Azure returns for an
+// x-ms-access-tier value it does not know.
+func invalidTierError(tier string) error {
+	return &driver.BlobOpError{
+		Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
+		Message: fmt.Sprintf("invalid x-ms-access-tier %q: must be one of Hot, Cool, Cold, Archive", tier),
 	}
 }
 
@@ -396,7 +411,16 @@ func (m *Mock) CreateAppendBlob(
 
 // AppendBlock appends a block to the end of an append blob.
 func (m *Mock) AppendBlock(
-	_ context.Context, container, blob string, data []byte,
+	ctx context.Context, container, blob string, data []byte,
+) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
+	return m.AppendBlockWithConditions(ctx, container, blob, data, driver.AppendBlockConditions{})
+}
+
+// AppendBlockWithConditions appends a block after checking the Append Block
+// size and position preconditions under the blob lock. See
+// https://learn.microsoft.com/en-us/rest/api/storageservices/append-block.
+func (m *Mock) AppendBlockWithConditions(
+	_ context.Context, container, blob string, data []byte, cond driver.AppendBlockConditions,
 ) (offset int64, committedBlocks int, info *driver.ObjectInfo, err error) {
 	ctr, obj, err := m.getContainerBlob(container, blob)
 	if err != nil {
@@ -404,7 +428,9 @@ func (m *Mock) AppendBlock(
 	}
 
 	if obj.BlobType != blobTypeAppend {
-		return 0, 0, nil, cerrors.Newf(cerrors.FailedPrecondition, "blob %q is not an append blob", blob)
+		return 0, 0, nil, &driver.BlobOpError{
+			Status: http.StatusConflict, Code: codeInvalidBlobType, Message: msgInvalidBlobType,
+		}
 	}
 
 	obj.mu.Lock()
@@ -413,6 +439,10 @@ func (m *Mock) AppendBlock(
 	// Immutable storage (WORM): appending to a protected append blob is blocked.
 	if berr := immutabilityBlock(obj, m.opts.Clock.Now().UTC()); berr != nil {
 		return 0, 0, nil, berr
+	}
+
+	if cerr := checkAppendConditions(obj.Size, int64(len(data)), cond); cerr != nil {
+		return 0, 0, nil, cerr
 	}
 
 	offset = obj.Size
@@ -429,6 +459,26 @@ func (m *Mock) AppendBlock(
 	out := objectInfo(obj)
 
 	return offset, obj.appendBlocks, &out, nil
+}
+
+// checkAppendConditions applies x-ms-blob-condition-maxsize and
+// x-ms-blob-condition-appendpos to an append of n bytes onto a blob of size.
+func checkAppendConditions(size, n int64, cond driver.AppendBlockConditions) error {
+	if cond.MaxSize != nil && size+n > *cond.MaxSize {
+		return &driver.BlobOpError{
+			Status: http.StatusPreconditionFailed, Code: "MaxBlobSizeConditionNotMet",
+			Message: "The max blob size condition specified was not met.",
+		}
+	}
+
+	if cond.AppendPosition != nil && size != *cond.AppendPosition {
+		return &driver.BlobOpError{
+			Status: http.StatusPreconditionFailed, Code: "AppendPositionConditionNotMet",
+			Message: "The append position condition specified was not met.",
+		}
+	}
+
+	return nil
 }
 
 // SetContainerMetadata replaces a container's metadata.
@@ -524,349 +574,6 @@ func (m *Mock) GetBlockList(_ context.Context, container, blob string) (committe
 	}
 
 	return committed, uncommitted, nil
-}
-
-// effectiveLeaseState computes a blob's current lease state, lazily applying
-// the leased->expired and breaking->broken transitions that real Azure ties
-// to elapsed time rather than to an explicit call. Pure: callers persist any
-// resulting transition themselves when they need to (lease-management calls
-// do; read-only checks don't need to).
-func effectiveLeaseState(obj *blobObject, now time.Time) string {
-	switch obj.leaseState {
-	case leaseStateLeased:
-		if !obj.leaseExpiresAt.IsZero() && !now.Before(obj.leaseExpiresAt) {
-			return leaseStateExpired
-		}
-
-		return leaseStateLeased
-	case leaseStateBreaking:
-		if !obj.leaseBreakAt.IsZero() && !now.Before(obj.leaseBreakAt) {
-			return leaseStateBroken
-		}
-
-		return leaseStateBreaking
-	case leaseStateBroken:
-		return leaseStateBroken
-	default:
-		return leaseStateAvailable
-	}
-}
-
-// carryOverLease copies an existing blob's lease bookkeeping onto the
-// replacement object built by an overwrite (Put Blob / Commit Block List /
-// Copy Blob), so an authorized write does not silently clear an active lease.
-// Real Azure keeps a fixed or infinite lease active across writes made with
-// the correct lease id; without this the lease evaporates after the first
-// write and any no-lease writer can then overwrite the blob.
-func (m *Mock) carryOverLease(ctr *containerMeta, key string, next *blobObject) {
-	prev, ok := ctr.objects.Get(key)
-	if !ok {
-		return
-	}
-
-	prev.mu.Lock()
-	defer prev.mu.Unlock()
-
-	next.leaseState = prev.leaseState
-	next.leaseID = prev.leaseID
-	next.leaseDurationSec = prev.leaseDurationSec
-	next.leaseExpiresAt = prev.leaseExpiresAt
-	next.leaseBreakAt = prev.leaseBreakAt
-	next.leaseModTimeAtAcquire = prev.leaseModTimeAtAcquire
-
-	// A write authorized under an active lease advances the blob's
-	// last-modified; record it as the lease's reference time so a later renew
-	// of that same lease (after it expires) still treats the blob as
-	// unmodified by anyone else.
-	if s := effectiveLeaseState(prev, m.opts.Clock.Now().UTC()); s == leaseStateLeased || s == leaseStateBreaking {
-		next.leaseModTimeAtAcquire = next.LastModified
-	}
-}
-
-// resetLease clears a blob's lease state entirely (Available, no lease id).
-func resetLease(obj *blobObject) {
-	obj.leaseState = leaseStateAvailable
-	obj.leaseID = ""
-	obj.leaseDurationSec = 0
-	obj.leaseExpiresAt = time.Time{}
-	obj.leaseBreakAt = time.Time{}
-	obj.leaseModTimeAtAcquire = ""
-}
-
-// grantLease puts a blob into the Leased state under leaseID for
-// durationSeconds, starting from now.
-func grantLease(obj *blobObject, now time.Time, leaseID string, durationSeconds int32) {
-	obj.leaseState = leaseStateLeased
-	obj.leaseID = leaseID
-	obj.leaseDurationSec = durationSeconds
-
-	if durationSeconds == leaseDurationInfinite {
-		obj.leaseExpiresAt = time.Time{}
-	} else {
-		obj.leaseExpiresAt = now.Add(time.Duration(durationSeconds) * time.Second)
-	}
-
-	obj.leaseBreakAt = time.Time{}
-	obj.leaseModTimeAtAcquire = obj.LastModified
-}
-
-// leaseManagementError builds the 409 Conflict cloudemu returns for a
-// lease-management call (acquire/renew/change/release/break) that cannot
-// proceed given the blob's current lease state.
-func leaseManagementError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusConflict, Code: code, Message: msg}
-}
-
-// AcquireLease acquires a lease on a blob. See
-// https://learn.microsoft.com/en-us/rest/api/storageservices/lease-blob for
-// the full acquire-outcome table this follows.
-func (m *Mock) AcquireLease(
-	_ context.Context, container, blob string, durationSeconds int32, proposedLeaseID string,
-) (*driver.BlobLeaseResult, error) {
-	if durationSeconds != leaseDurationInfinite &&
-		(durationSeconds < leaseDurationMinSec || durationSeconds > leaseDurationMaxSec) {
-		return nil, cerrors.Newf(cerrors.InvalidArgument,
-			"x-ms-lease-duration must be -1 or between %d and %d seconds", leaseDurationMinSec, leaseDurationMaxSec)
-	}
-
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	switch state {
-	case leaseStateBreaking:
-		return nil, leaseManagementError("LeaseAlreadyPresent", "there is already a lease present")
-	case leaseStateLeased:
-		if proposedLeaseID == "" || proposedLeaseID != obj.leaseID {
-			return nil, leaseManagementError("LeaseAlreadyPresent", "there is already a lease present")
-		}
-	}
-
-	leaseID := proposedLeaseID
-	if leaseID == "" {
-		leaseID = idgen.SyntheticGUID(idgen.GenerateID("lease-"))
-	}
-
-	grantLease(obj, now, leaseID, durationSeconds)
-
-	return &driver.BlobLeaseResult{LeaseID: leaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// RenewLease renews the blob's current lease, resetting its duration clock.
-func (m *Mock) RenewLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state == leaseStateAvailable || state == leaseStateBroken || state == leaseStateBreaking {
-		return nil, leaseManagementError("LeaseNotPresentWithLeaseOperation", "there is currently no lease on the blob")
-	}
-
-	if leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	// A lease that has merely expired (not released) can still be renewed with
-	// its old id, but only if the blob hasn't changed since: otherwise someone
-	// else has taken and released the blob in between.
-	if state == leaseStateExpired && obj.leaseModTimeAtAcquire != obj.LastModified {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the blob has been modified since the lease was last active")
-	}
-
-	grantLease(obj, now, obj.leaseID, obj.leaseDurationSec)
-
-	return &driver.BlobLeaseResult{LeaseID: obj.leaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// ChangeLease changes the blob's lease id from leaseID to proposedLeaseID.
-func (m *Mock) ChangeLease(
-	_ context.Context, container, blob, leaseID, proposedLeaseID string,
-) (*driver.BlobLeaseResult, error) {
-	if proposedLeaseID == "" {
-		return nil, cerrors.New(cerrors.InvalidArgument, "x-ms-proposed-lease-id is required for change")
-	}
-
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state != leaseStateLeased || leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	obj.leaseID = proposedLeaseID
-
-	return &driver.BlobLeaseResult{LeaseID: proposedLeaseID, ETag: obj.ETag, LastModified: obj.LastModified}, nil
-}
-
-// ReleaseLease releases the blob's current lease, making it immediately
-// available for a new Acquire.
-func (m *Mock) ReleaseLease(_ context.Context, container, blob, leaseID string) (*driver.BlobLeaseResult, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return nil, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	if state == leaseStateAvailable || leaseID == "" || leaseID != obj.leaseID {
-		return nil, leaseManagementError("LeaseIdMismatchWithLeaseOperation",
-			"the lease id specified did not match the lease id for the blob")
-	}
-
-	etag, lastModified := obj.ETag, obj.LastModified
-	resetLease(obj)
-
-	return &driver.BlobLeaseResult{ETag: etag, LastModified: lastModified}, nil
-}
-
-// BreakLease breaks the blob's current lease. When breakPeriod is nil, a
-// fixed-duration lease breaks after its remaining time and an infinite lease
-// breaks immediately; when set, it caps (but for an already-breaking lease,
-// can only shorten) the wait.
-func (m *Mock) BreakLease(_ context.Context, container, blob string, breakPeriod *int32) (int32, error) {
-	obj, err := m.getBlobObject(container, blob)
-	if err != nil {
-		return 0, err
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	now := m.opts.Clock.Now().UTC()
-	state := effectiveLeaseState(obj, now)
-
-	switch state {
-	case leaseStateAvailable:
-		return 0, leaseManagementError("LeaseNotPresentWithLeaseOperation", "there is currently no lease on the blob")
-	case leaseStateBroken:
-		return 0, nil // idempotent: breaking an already-broken lease succeeds as a no-op.
-	case leaseStateExpired:
-		obj.leaseState = leaseStateBroken
-		obj.leaseBreakAt = time.Time{}
-
-		return 0, nil
-	}
-
-	breakAfter := computeBreakAfter(obj, now, breakPeriod)
-	if state == leaseStateBreaking {
-		if remaining := obj.leaseBreakAt.Sub(now); remaining > 0 && breakAfter > remaining {
-			breakAfter = remaining
-		}
-	}
-
-	if breakAfter <= 0 {
-		obj.leaseState = leaseStateBroken
-		obj.leaseBreakAt = time.Time{}
-
-		return 0, nil
-	}
-
-	obj.leaseState = leaseStateBreaking
-	obj.leaseBreakAt = now.Add(breakAfter)
-
-	return int32(breakAfter.Seconds()), nil
-}
-
-// computeBreakAfter resolves how long from now a Leased/Breaking lease should
-// take to break, applying the break-period cap described in the Lease Blob
-// remarks: a break period only shortens a fixed-duration lease's remaining
-// time, never lengthens it, and an infinite lease with no period breaks
-// immediately.
-func computeBreakAfter(obj *blobObject, now time.Time, breakPeriod *int32) time.Duration {
-	var remaining time.Duration
-	if obj.leaseDurationSec != leaseDurationInfinite && !obj.leaseExpiresAt.IsZero() {
-		if remaining = obj.leaseExpiresAt.Sub(now); remaining < 0 {
-			remaining = 0
-		}
-	}
-
-	if breakPeriod == nil {
-		return remaining // infinite lease: 0 (immediate); fixed lease: its remaining time.
-	}
-
-	candidate := time.Duration(*breakPeriod) * time.Second
-
-	if obj.leaseDurationSec != leaseDurationInfinite && candidate > remaining {
-		return remaining
-	}
-
-	return candidate
-}
-
-// writeLeaseError builds the write-gating error a blob operation that
-// requires a lease id returns. Real Azure always answers 412 here (see the
-// Delete Blob / Put Blob docs), unlike the 409s lease-management calls use.
-// https://learn.microsoft.com/en-us/rest/api/storageservices/delete-blob
-func writeLeaseError(code, msg string) error {
-	return &driver.BlobOpError{Status: http.StatusPreconditionFailed, Code: code, Message: msg}
-}
-
-// CheckBlobLease validates a write/delete request's x-ms-lease-id header
-// against any active lease on the blob.
-func (m *Mock) CheckBlobLease(_ context.Context, container, blob, headerLeaseID string) error {
-	ctr, ok := m.containers.Get(container)
-	if !ok {
-		return nil // let the caller's own existence check surface NotFound.
-	}
-
-	obj, ok := ctr.objects.Get(blob)
-	if !ok {
-		return nil
-	}
-
-	obj.mu.Lock()
-	defer obj.mu.Unlock()
-
-	state := effectiveLeaseState(obj, m.opts.Clock.Now().UTC())
-
-	switch state {
-	case leaseStateLeased, leaseStateBreaking:
-		if headerLeaseID == "" {
-			return writeLeaseError("LeaseIdMissing", "there is currently a lease on the blob and no lease id was specified")
-		}
-
-		if headerLeaseID != obj.leaseID {
-			return writeLeaseError("LeaseIdMismatchWithBlobOperation",
-				"the lease id specified did not match the lease id for the blob")
-		}
-
-		return nil
-	default: // Available, Broken, Expired: any lease id supplied here is stale/invalid.
-		if headerLeaseID != "" {
-			return writeLeaseError("LeaseNotPresentWithBlobOperation", "there is currently no lease on the blob")
-		}
-
-		return nil
-	}
 }
 
 // DeleteBlobSnapshots applies the Azure delete-snapshots directive ahead of a

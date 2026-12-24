@@ -1,15 +1,19 @@
 package cloudfunctions
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cfprov "github.com/stackshy/cloudemu/v2/providers/gcp/cloudfunctions"
 	"github.com/stackshy/cloudemu/v2/server/gcp/lro"
 )
 
@@ -32,6 +36,7 @@ type gen2Function struct {
 	BuildConfig   *gen2BuildConfig   `json:"buildConfig,omitempty"`
 	ServiceConfig *gen2ServiceConfig `json:"serviceConfig,omitempty"`
 	EventTrigger  *gen2EventTrigger  `json:"eventTrigger,omitempty"`
+	KMSKeyName    string             `json:"kmsKeyName,omitempty"`
 
 	// revisionSeq tracks the deployed-revision generation so a patch cuts a fresh
 	// serviceConfig.revision, matching a real gen2 redeploy. Not serialized.
@@ -46,6 +51,8 @@ type gen2BuildConfig struct {
 	DockerRegistry       string            `json:"dockerRegistry,omitempty"`
 	DockerRepository     string            `json:"dockerRepository,omitempty"`
 	EnvironmentVariables map[string]string `json:"environmentVariables,omitempty"`
+	ServiceAccount       string            `json:"serviceAccount,omitempty"`
+	WorkerPool           string            `json:"workerPool,omitempty"`
 }
 
 type gen2Source struct {
@@ -85,6 +92,30 @@ type gen2ServiceConfig struct {
 	// unchanged. It is not omitempty. After defaulting, the pointer is always non-nil,
 	// so the field always serializes as a real bool (never null).
 	AllTrafficOnLatestRevision *bool `json:"allTrafficOnLatestRevision"`
+
+	SecretEnvironmentVariables []gen2SecretEnv    `json:"secretEnvironmentVariables,omitempty"`
+	SecretVolumes              []gen2SecretVolume `json:"secretVolumes,omitempty"`
+	VPCConnector               string             `json:"vpcConnector,omitempty"`
+	VPCConnectorEgressSettings string             `json:"vpcConnectorEgressSettings,omitempty"`
+}
+
+// gen2SecretEnv is one serviceConfig.secretEnvironmentVariables entry.
+type gen2SecretEnv struct {
+	Key       string `json:"key,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Secret    string `json:"secret,omitempty"`
+	Version   string `json:"version,omitempty"`
+}
+
+// gen2SecretVolume is one serviceConfig.secretVolumes entry.
+type gen2SecretVolume struct {
+	MountPath string `json:"mountPath,omitempty"`
+	ProjectID string `json:"projectId,omitempty"`
+	Secret    string `json:"secret,omitempty"`
+	Versions  []struct {
+		Version string `json:"version,omitempty"`
+		Path    string `json:"path,omitempty"`
+	} `json:"versions,omitempty"`
 }
 
 type gen2EventTrigger struct {
@@ -132,6 +163,7 @@ type v2Path struct {
 	name        string
 	action      string
 	isOperation bool
+	isRuntimes  bool
 }
 
 func (p v2Path) fullName() string {
@@ -183,6 +215,10 @@ func parseV2Path(path string) (v2Path, bool) {
 	out := v2Path{project: parts[idxProject], location: parts[idxLocation]}
 
 	switch parts[idxType] {
+	case runtimesSeg:
+		out.isRuntimes = true
+
+		return out, len(parts) == idxName
 	case operationsSeg:
 		if len(parts) <= idxName {
 			return v2Path{}, false
@@ -194,12 +230,7 @@ func parseV2Path(path string) (v2Path, bool) {
 		return out, true
 	case functionsSeg:
 		if len(parts) > idxName {
-			nameWithAction := strings.Join(parts[idxName:], "/")
-			if base, action, ok := splitColon(nameWithAction); ok {
-				out.name, out.action = base, action
-			} else {
-				out.name = nameWithAction
-			}
+			out.name, out.action = splitNameAction(strings.Join(parts[idxName:], "/"))
 		}
 
 		return out, true
@@ -213,6 +244,13 @@ func parseV2Path(path string) (v2Path, bool) {
 	}
 }
 
+// splitNameAction splits "{name}:{action}"; the action is empty without one.
+func splitNameAction(s string) (name, action string) {
+	name, action, _ = splitColon(s)
+
+	return name, action
+}
+
 // serveV2 routes a v2 Cloud Functions request by URL shape.
 func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 	p, ok := parseV2Path(r.URL.Path)
@@ -223,6 +261,11 @@ func (h *Handler) serveV2(w http.ResponseWriter, r *http.Request) {
 
 	if p.isOperation {
 		h.serveV2Operation(w, r, p)
+		return
+	}
+
+	if p.isRuntimes {
+		h.listRuntimes(w, r)
 		return
 	}
 
@@ -304,6 +347,11 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	p.name = name
 	key := p.fullName()
 
+	if err := validateGen2(&body); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	fn := body
 	fn.revisionSeq = 1
 	computeGen2Outputs(&fn, p, true)
@@ -317,8 +365,16 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
+	if err := h.deployRunService(r.Context(), p, &fn); err != nil {
+		_ = h.fn.DeleteFunction(r.Context(), name)
+
+		writeDeployErr(w, err)
+
+		return
+	}
+
 	h.mu.Lock()
-	if _, exists := h.gen2[key]; exists {
+	if h.loadGen2(key) != nil {
 		h.mu.Unlock()
 		// The driver guards uniqueness, so this is unreachable in practice; roll
 		// back the driver registration to keep the two stores consistent.
@@ -328,16 +384,16 @@ func (h *Handler) createV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.gen2[key] = &fn
-	resp := cloneGen2(&fn)
+	h.saveGen2(key, &fn)
+	resp := h.loadGen2(key)
 	h.mu.Unlock()
 
-	h.finishV2LRO(w, p, resp)
+	h.finishV2LRO(w, p, resp, opCreate())
 }
 
 func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
 	h.mu.RLock()
-	fn := cloneGen2(h.gen2[p.fullName()])
+	fn := h.loadGen2(p.fullName())
 	h.mu.RUnlock()
 
 	if fn == nil {
@@ -349,16 +405,23 @@ func (h *Handler) getV2(w http.ResponseWriter, p v2Path) {
 }
 
 func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
-	h.mu.RLock()
-	fns := make([]gen2Function, 0, len(h.gen2))
+	filter, ok := compileFilter(w, r)
+	if !ok {
+		return
+	}
 
-	prefix := "projects/" + p.project + "/locations/" + p.location + "/functions/"
-	for name, fn := range h.gen2 {
-		if strings.HasPrefix(name, prefix) {
-			fns = append(fns, *cloneGen2(fn))
+	h.mu.RLock()
+
+	var fns []gen2Function
+
+	for _, name := range h.gen2Names() {
+		if fn := h.loadGen2(name); fn != nil && inListScope(name, p) {
+			fns = append(fns, *fn)
 		}
 	}
 	h.mu.RUnlock()
+
+	fns = slices.DeleteFunc(fns, func(fn gen2Function) bool { return !filter.Match(fn) })
 
 	sort.Slice(fns, func(i, j int) bool { return fns[i].Name < fns[j].Name })
 
@@ -370,32 +433,25 @@ func (h *Handler) listV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	})
 }
 
+// inListScope reports whether the function named name belongs to the project
+// and location a list asks for. Location "-" spans every location.
+func inListScope(name string, p v2Path) bool {
+	rest, ok := strings.CutPrefix(name, "projects/"+p.project+"/locations/")
+
+	return ok && (p.location == "-" || strings.HasPrefix(rest, p.location+"/"))
+}
+
 func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 	var body gen2Function
 	if !decodeJSON(w, r, &body, gen2FunctionEnums) {
 		return
 	}
 
-	key := p.fullName()
-
-	h.mu.Lock()
-
-	fn := h.gen2[key]
-	if fn == nil {
-		h.mu.Unlock()
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
-
+	updated, err := h.redeployGen2(r.Context(), p, &body, parseUpdateMask(r.URL.Query()))
+	if err != nil {
+		writeDeployErr(w, err)
 		return
 	}
-
-	fn.revisionSeq++
-
-	mergeGen2(fn, &body, parseUpdateMask(r.URL.Query()))
-	computeGen2Outputs(fn, p, false)
-
-	updated := cloneGen2(fn)
-
-	h.mu.Unlock()
 
 	// Keep the driver-backed function in sync so a later :call / event delivery
 	// runs the patched runtime, env and (if the patch carried new source) code.
@@ -404,7 +460,59 @@ func (h *Handler) patchV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 		return
 	}
 
-	h.finishV2LRO(w, p, updated)
+	h.finishV2LRO(w, p, updated, opUpdate())
+}
+
+// redeployGen2 merges a patch onto a copy of the function and stores it only
+// once the rules and Cloud Run accept it, so a rejected patch changes nothing.
+func (h *Handler) redeployGen2(
+	ctx context.Context, p v2Path, body *gen2Function, mask updateMask,
+) (*gen2Function, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+
+	key := p.fullName()
+
+	fn := h.loadGen2(key)
+	if fn == nil {
+		return nil, cerrors.Newf(cerrors.NotFound, "function %s not found", p.name)
+	}
+
+	fn.revisionSeq++
+
+	mergeGen2(fn, body, mask)
+
+	if err := validateGen2(fn); err != nil {
+		return nil, err
+	}
+
+	computeGen2Outputs(fn, p, false)
+
+	if err := h.deployRunService(ctx, p, fn); err != nil {
+		return nil, err
+	}
+
+	h.saveGen2(key, fn)
+
+	return fn, nil
+}
+
+// validateGen2 applies the v2 deploy rules to a function.
+func validateGen2(fn *gen2Function) error {
+	var runtime string
+	if fn.BuildConfig != nil {
+		runtime = fn.BuildConfig.Runtime
+	}
+
+	if err := cfprov.ValidateRuntime("function.build_config.runtime", runtime); err != nil {
+		return err
+	}
+
+	if fn.EventTrigger != nil {
+		return cfprov.ValidateGen2EventTrigger(fn.EventTrigger.EventType)
+	}
+
+	return nil
 }
 
 func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
@@ -412,25 +520,28 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 
 	h.mu.Lock()
 
-	_, ok := h.gen2[key]
-	if ok {
-		delete(h.gen2, key)
-	}
+	fn := h.loadGen2(key)
+	h.docs.DeleteDocument(gen2DocPrefix + key)
 
 	h.mu.Unlock()
 
-	if !ok {
+	if fn == nil {
 		writeError(w, http.StatusNotFound, "NOT_FOUND", "function "+p.name+" not found")
 		return
 	}
 
 	h.iam.Delete(key)
 
+	if err := h.deleteRunService(r.Context(), p); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	// Drop the driver-backed function too so the invoke path no longer resolves
 	// it. Best-effort: a missing driver entry is not an error.
 	_ = h.fn.DeleteFunction(r.Context(), p.name)
 
-	op := h.mintV2Operation(p, emptyResponse())
+	op := h.mintV2Operation(p, emptyResponse(), operationMetadata(p, fn, opDelete()))
 	writeJSON(w, http.StatusOK, op)
 }
 
@@ -438,19 +549,62 @@ func (h *Handler) deleteV2(w http.ResponseWriter, r *http.Request, p v2Path) {
 // deploys are long-running; the emulator reconciles synchronously and returns
 // done=true with the function so a client's first poll (or the inline response)
 // already sees ACTIVE.
-func (h *Handler) finishV2LRO(w http.ResponseWriter, p v2Path, fn *gen2Function) {
-	op := h.mintV2Operation(p, resourceAsResponseV2(fn))
+func (h *Handler) finishV2LRO(w http.ResponseWriter, p v2Path, fn *gen2Function, kind opKind) {
+	op := h.mintV2Operation(p, resourceAsResponseV2(fn), operationMetadata(p, fn, kind))
 	writeJSON(w, http.StatusOK, op)
 }
 
 // mintV2Operation builds a done=true operation with a gen2-prefixed name and
 // records it so a later Operations.Get poll returns the same result.
-func (h *Handler) mintV2Operation(p v2Path, response map[string]any) operation {
+func (h *Handler) mintV2Operation(p v2Path, response, metadata map[string]any) operation {
 	opName := "projects/" + p.project + "/locations/" + p.location + "/operations/" + gen2OpPrefix + randomToken()
 
-	h.ops.Register(opName, response)
+	h.ops.RegisterWithMetadata(opName, response, metadata)
 
-	return operation{Name: opName, Done: true, Response: response}
+	return operation{Name: opName, Done: true, Response: response, Metadata: metadata}
+}
+
+// opKind is the verb and operationType of a gen2 operation.
+type opKind struct{ verb, operationType string }
+
+func opCreate() opKind { return opKind{verb: "create", operationType: "CREATE_FUNCTION"} }
+
+func opUpdate() opKind { return opKind{verb: "update", operationType: "UPDATE_FUNCTION"} }
+
+func opDelete() opKind { return opKind{verb: "delete", operationType: "DELETE_FUNCTION"} }
+
+// operationStage is one OperationMetadata.stages entry.
+type operationStage struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
+
+// operationMetadata builds the v2 OperationMetadata with every deploy stage
+// complete. gcloud reads the stages to draw its progress display and fails on
+// an operation that has none.
+func operationMetadata(p v2Path, fn *gen2Function, kind opKind) map[string]any {
+	names := []string{"BUILD", "SERVICE"}
+	if fn.EventTrigger != nil {
+		names = append(names, "TRIGGER")
+	}
+
+	stages := make([]operationStage, 0, len(names))
+	for _, n := range names {
+		stages = append(stages, operationStage{Name: n, State: "COMPLETE"})
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339)
+
+	return map[string]any{
+		anyTypeKey:      "type.googleapis.com/google.cloud.functions.v2.OperationMetadata",
+		"apiVersion":    "v2",
+		"createTime":    now,
+		"endTime":       now,
+		"target":        p.fullName(),
+		"verb":          kind.verb,
+		"operationType": kind.operationType,
+		"stages":        stages,
+	}
 }
 
 func (h *Handler) serveV2Operation(w http.ResponseWriter, r *http.Request, p v2Path) {
@@ -503,7 +657,7 @@ func (h *Handler) generateDownloadURLV2(w http.ResponseWriter, r *http.Request, 
 	}
 
 	h.mu.RLock()
-	_, ok := h.gen2[p.fullName()]
+	ok := h.loadGen2(p.fullName()) != nil
 	h.mu.RUnlock()
 
 	if !ok {
@@ -538,7 +692,13 @@ func mergeGen2(dst, src *gen2Function, mask updateMask) {
 	}
 
 	if src.EventTrigger != nil && mask.covers("eventTrigger") {
+		trigger := ""
+		if dst.EventTrigger != nil {
+			trigger = dst.EventTrigger.Trigger
+		}
+
 		dst.EventTrigger = src.EventTrigger
+		dst.EventTrigger.Trigger = trigger
 	}
 }
 
@@ -554,6 +714,8 @@ func mergeBuildConfig(dst *gen2Function, bc *gen2BuildConfig, mask updateMask) {
 	applyMaskedStr(mask, "buildConfig.entryPoint", &d.EntryPoint, bc.EntryPoint)
 	applyMaskedStr(mask, "buildConfig.dockerRegistry", &d.DockerRegistry, bc.DockerRegistry)
 	applyMaskedStr(mask, "buildConfig.dockerRepository", &d.DockerRepository, bc.DockerRepository)
+	applyMaskedStr(mask, "buildConfig.serviceAccount", &d.ServiceAccount, bc.ServiceAccount)
+	applyMaskedStr(mask, "buildConfig.workerPool", &d.WorkerPool, bc.WorkerPool)
 
 	if mask.covers("buildConfig.environmentVariables") && (mask.explicit() || bc.EnvironmentVariables != nil) {
 		d.EnvironmentVariables = bc.EnvironmentVariables
@@ -570,6 +732,8 @@ func mergeServiceConfig(dst *gen2Function, sc *gen2ServiceConfig, mask updateMas
 	}
 
 	d := dst.ServiceConfig
+	resetDefaultCPU(d, sc, mask)
+	mergeConnections(d, sc, mask)
 	applyMaskedStr(mask, "serviceConfig.serviceAccountEmail", &d.ServiceAccountEmail, sc.ServiceAccountEmail)
 	applyMaskedStr(mask, "serviceConfig.availableMemory", &d.AvailableMemory, sc.AvailableMemory)
 	applyMaskedStr(mask, "serviceConfig.availableCpu", &d.AvailableCPU, sc.AvailableCPU)
@@ -582,6 +746,75 @@ func mergeServiceConfig(dst *gen2Function, sc *gen2ServiceConfig, mask updateMas
 
 	if mask.covers("serviceConfig.environmentVariables") && (mask.explicit() || sc.EnvironmentVariables != nil) {
 		d.EnvironmentVariables = sc.EnvironmentVariables
+	}
+}
+
+// resetDefaultCPU drops a CPU that was derived from the old memory size when a
+// patch changes memory and says nothing about CPU, so it is derived again.
+func resetDefaultCPU(dst, src *gen2ServiceConfig, mask updateMask) {
+	if src.AvailableMemory == "" || src.AvailableCPU != "" || !mask.covers("serviceConfig.availableMemory") {
+		return
+	}
+
+	if dst.AvailableCPU == defaultCPUFor(dst.AvailableMemory) {
+		dst.AvailableCPU = ""
+	}
+}
+
+// defaultCPUFor is the CPU a function gets for its memory size when none is
+// set, following the memory and CPU tiers Cloud Functions publishes.
+func defaultCPUFor(memory string) string {
+	size, ok := memoryBytes(memory)
+	if !ok {
+		return gen2DefaultCPU
+	}
+
+	for _, tier := range []struct {
+		upTo float64
+		cpu  string
+	}{
+		{150 * mebibyte, "0.083"},
+		{300 * mebibyte, gen2DefaultCPU},
+		{600 * mebibyte, "0.333"},
+		{1100 * mebibyte, "0.583"},
+		{2200 * mebibyte, "1"},
+		{8800 * mebibyte, "2"},
+		{17600 * mebibyte, "4"},
+	} {
+		if size <= tier.upTo {
+			return tier.cpu
+		}
+	}
+
+	return "8"
+}
+
+// memoryBytes parses a Kubernetes memory quantity such as 256M or 1Gi.
+func memoryBytes(v string) (float64, bool) {
+	cut := strings.IndexFunc(v, func(r rune) bool { return (r < '0' || r > '9') && r != '.' })
+	if cut < 0 {
+		cut = len(v)
+	}
+
+	units := map[string]float64{"": 1, "k": 1e3, "M": 1e6, "G": 1e9, "Ki": 1 << 10, "Mi": mebibyte, "Gi": 1 << 30}
+	unit, known := units[v[cut:]]
+	n, err := strconv.ParseFloat(v[:cut], 64)
+
+	return n * unit, known && err == nil
+}
+
+// mergeConnections merges the serviceConfig connector and secret fields.
+func mergeConnections(dst, src *gen2ServiceConfig, mask updateMask) {
+	applyMaskedStr(mask, "serviceConfig.vpcConnector", &dst.VPCConnector, src.VPCConnector)
+	applyMaskedStr(mask, "serviceConfig.vpcConnectorEgressSettings",
+		&dst.VPCConnectorEgressSettings, src.VPCConnectorEgressSettings)
+
+	if mask.covers("serviceConfig.secretEnvironmentVariables") && (mask.explicit() || src.SecretEnvironmentVariables != nil) {
+		dst.SecretEnvironmentVariables = src.SecretEnvironmentVariables
+	}
+
+	if mask.covers("serviceConfig.secretVolumes") && (mask.explicit() || src.SecretVolumes != nil) {
+		dst.SecretVolumes = src.SecretVolumes
 	}
 }
 
@@ -616,10 +849,39 @@ func computeGen2Outputs(fn *gen2Function, p v2Path, create bool) {
 
 	applyServiceConfigDefaults(fn.ServiceConfig, p)
 
-	fn.ServiceConfig.Service = "projects/" + p.project + "/locations/" + p.location + "/services/" + p.name
-	fn.ServiceConfig.Revision = p.name + "-" + revisionSuffix(fn.revisionSeq)
-	fn.ServiceConfig.URI = gen2URI(p)
-	fn.URL = fn.ServiceConfig.URI
+	completeEventTrigger(fn, p)
+
+	// The uri is minted once. With Cloud Run wired the service supplies these.
+	sc := fn.ServiceConfig
+	sc.Service = "projects/" + p.project + "/locations/" + p.location + "/services/" + runServiceID(p.name)
+	sc.Revision = runServiceID(p.name) + "-" + revisionSuffix(fn.revisionSeq)
+
+	if sc.URI == "" || create {
+		sc.URI = gen2URI(p)
+	}
+
+	fn.URL = sc.URI
+}
+
+// completeEventTrigger fills the fields Eventarc reports back on a trigger.
+func completeEventTrigger(fn *gen2Function, p v2Path) {
+	et := fn.EventTrigger
+	if et == nil {
+		return
+	}
+
+	if et.TriggerRegion == "" {
+		et.TriggerRegion = p.location
+	}
+
+	if et.ServiceAccountEmail == "" {
+		et.ServiceAccountEmail = gen2ServiceAccount(p.project)
+	}
+
+	if et.Trigger == "" {
+		et.Trigger = "projects/" + p.project + "/locations/" + et.TriggerRegion + "/triggers/" +
+			runServiceID(p.name) + "-" + randomToken()[:triggerSuffixLen]
+	}
 }
 
 func applyServiceConfigDefaults(sc *gen2ServiceConfig, p v2Path) {
@@ -632,7 +894,7 @@ func applyServiceConfigDefaults(sc *gen2ServiceConfig, p v2Path) {
 	}
 
 	if sc.AvailableCPU == "" {
-		sc.AvailableCPU = gen2DefaultCPU
+		sc.AvailableCPU = defaultCPUFor(sc.AvailableMemory)
 	}
 
 	if sc.TimeoutSeconds == 0 {
@@ -681,75 +943,6 @@ func resourceAsResponseV2(fn *gen2Function) map[string]any {
 	_ = json.Unmarshal(b, &fields)
 
 	for k, v := range fields {
-		out[k] = v
-	}
-
-	return out
-}
-
-// cloneGen2 returns a deep copy of fn: the nested BuildConfig/ServiceConfig/
-// EventTrigger structs and every map are cloned, so the copy shares no mutable
-// state with the stored function. Readers clone under the lock and then marshal
-// the copy after releasing it, so a concurrent patchV2 (which mutates the stored
-// serviceConfig in place and reassigns nested pointers) can never be observed
-// mid-write. A shallow struct copy is not enough: it still aliases the nested
-// pointers and maps.
-func cloneGen2(fn *gen2Function) *gen2Function {
-	if fn == nil {
-		return nil
-	}
-
-	out := *fn
-	out.Labels = cloneStringMap(fn.Labels)
-
-	if fn.BuildConfig != nil {
-		bc := *fn.BuildConfig
-		bc.EnvironmentVariables = cloneStringMap(fn.BuildConfig.EnvironmentVariables)
-
-		if fn.BuildConfig.Source != nil {
-			src := *fn.BuildConfig.Source
-
-			if fn.BuildConfig.Source.StorageSource != nil {
-				ss := *fn.BuildConfig.Source.StorageSource
-				src.StorageSource = &ss
-			}
-
-			bc.Source = &src
-		}
-
-		out.BuildConfig = &bc
-	}
-
-	if fn.ServiceConfig != nil {
-		sc := *fn.ServiceConfig
-		sc.EnvironmentVariables = cloneStringMap(fn.ServiceConfig.EnvironmentVariables)
-
-		if fn.ServiceConfig.AllTrafficOnLatestRevision != nil {
-			sc.AllTrafficOnLatestRevision = boolPtr(*fn.ServiceConfig.AllTrafficOnLatestRevision)
-		}
-
-		out.ServiceConfig = &sc
-	}
-
-	if fn.EventTrigger != nil {
-		et := *fn.EventTrigger
-		if fn.EventTrigger.EventFilters != nil {
-			et.EventFilters = append([]gen2EventFilter(nil), fn.EventTrigger.EventFilters...)
-		}
-
-		out.EventTrigger = &et
-	}
-
-	return &out
-}
-
-func cloneStringMap(m map[string]string) map[string]string {
-	if m == nil {
-		return nil
-	}
-
-	out := make(map[string]string, len(m))
-	for k, v := range m {
 		out[k] = v
 	}
 

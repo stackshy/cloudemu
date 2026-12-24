@@ -133,7 +133,7 @@ func (*Handler) Matches(r *http.Request) bool {
 
 	_, ok := elastiCacheActions[action]
 	if !ok {
-		return false
+		return claimsExtendedOp(r, action)
 	}
 
 	// The tag verbs are shared with RDS/SNS on the same query wire. Claim them
@@ -237,6 +237,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case actionDescribeEvents:
 		h.describeEvents(w, r)
 	default:
+		if op, ok := extendedOps[r.Form.Get("Action")]; ok {
+			op.serve(h, w, r)
+			return
+		}
+
 		awsquery.WriteXMLError(w, http.StatusBadRequest,
 			"InvalidAction", "unknown ElastiCache action: "+r.Form.Get("Action"))
 	}

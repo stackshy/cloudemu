@@ -27,6 +27,7 @@ package lro
 
 import (
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 
@@ -94,6 +95,30 @@ func (r *Registry) RegisterWithMetadata(name string, response, metadata any) {
 	defer r.mu.Unlock()
 
 	r.ops[name] = entry{response: response, metadata: metadata}
+}
+
+// List returns the Operation envelopes registered under parent (a
+// "projects/{p}/locations/{l}" prefix) that keep accepts, ordered by name.
+func (r *Registry) List(parent string, keep func(response any) bool) []map[string]any {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	var names []string
+
+	for name, e := range r.ops {
+		if strings.HasPrefix(name, parent+"/operations/") && keep(e.response) {
+			names = append(names, name)
+		}
+	}
+
+	slices.Sort(names)
+
+	out := make([]map[string]any, 0, len(names))
+	for _, name := range names {
+		out = append(out, envelope(name, r.ops[name], r.ops[name].canceled))
+	}
+
+	return out
 }
 
 // lookup returns the recorded entry for name and whether it was registered.
@@ -270,11 +295,16 @@ func writeLegacy(w http.ResponseWriter, name string, cancel bool, method string)
 	writeDone(w, name, entry{}, false)
 }
 
-// writeDone writes a completed operation. It returns a superset that satisfies
+// writeDone writes a completed operation.
+func writeDone(w http.ResponseWriter, name string, e entry, canceled bool) {
+	gcprest.WriteJSON(w, http.StatusOK, envelope(name, e, canceled))
+}
+
+// envelope builds a completed operation. It returns a superset that satisfies
 // both operation schemas served here: google.longrunning.Operation reads `done`
 // (artifactregistry, eventarc, memorystore, alloydb) while GKE's
 // container.Operation reads `status`.
-func writeDone(w http.ResponseWriter, name string, e entry, canceled bool) {
+func envelope(name string, e entry, canceled bool) map[string]any {
 	body := map[string]any{
 		"name":   name,
 		"done":   true,
@@ -292,7 +322,7 @@ func writeDone(w http.ResponseWriter, name string, e entry, canceled bool) {
 		body["response"] = e.response
 	}
 
-	gcprest.WriteJSON(w, http.StatusOK, body)
+	return body
 }
 
 // parse splits /v1/projects/{p}/locations/{l}/operations/{op}[:cancel].

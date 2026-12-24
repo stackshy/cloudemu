@@ -124,3 +124,19 @@ func conflict(format string, args ...any) error {
 func validationErr(format string, args ...any) error {
 	return &driver.APIError{Exception: driver.ExValidation, Err: errors.Newf(errors.InvalidArgument, format, args...)}
 }
+
+// taskTimedOut builds a TaskTimedOut-tagged error: the token's task already
+// closed (answered, timed out or its execution stopped).
+func taskTimedOut(format string, args ...any) error {
+	return &driver.APIError{Exception: driver.ExTaskTimedOut, Err: errors.Newf(errors.FailedPrecondition, format, args...)}
+}
+
+// taskDoesNotExist builds a TaskDoesNotExist-tagged error.
+func taskDoesNotExist(format string, args ...any) error {
+	return &driver.APIError{Exception: driver.ExTaskDoesNotExist, Err: errors.Newf(errors.NotFound, format, args...)}
+}
+
+// invalidOutput builds an InvalidOutput-tagged error.
+func invalidOutput(msg string) error {
+	return &driver.APIError{Exception: driver.ExInvalidOutput, Err: errors.New(errors.InvalidArgument, msg)}
+}

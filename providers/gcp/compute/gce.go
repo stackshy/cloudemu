@@ -30,7 +30,27 @@ const (
 	ipSegmentSize  = 256
 	stateAvailable = "available"
 	stateInUse     = "in-use"
+
+	// GCE-only instance states: suspend/resume. A resumed instance passes
+	// through "resuming" (not "pending") so instances.start still rejects a
+	// SUSPENDED instance, as real GCE does.
+	stateSuspending = "suspending"
+	stateSuspended  = "suspended"
+	stateResuming   = "resuming"
 )
+
+// gcpTransitions is the shared VM state machine plus GCE's suspend/resume
+// edges.
+func gcpTransitions() []statemachine.Transition {
+	return append(compute.VMTransitions(),
+		statemachine.Transition{From: compute.StateRunning, To: stateSuspending},
+		statemachine.Transition{From: stateSuspending, To: stateSuspended},
+		statemachine.Transition{From: stateSuspended, To: stateResuming},
+		statemachine.Transition{From: stateResuming, To: compute.StateRunning},
+		statemachine.Transition{From: stateSuspended, To: compute.StateStopping},
+		statemachine.Transition{From: stateSuspended, To: compute.StateShuttingDown},
+	)
+}
 
 type lifecycleTransition struct {
 	intermediateState string
@@ -68,6 +88,18 @@ var (
 		finalState:        compute.StateRunning,
 		metricValues:      runningMetricValues,
 		errVerb:           "reboot",
+	}
+	suspendTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
+		intermediateState: stateSuspending,
+		finalState:        stateSuspended,
+		metricValues:      zeroMetricValues,
+		errVerb:           "suspend",
+	}
+	resumeTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
+		intermediateState: stateResuming,
+		finalState:        compute.StateRunning,
+		metricValues:      runningMetricValues,
+		errVerb:           "resume",
 	}
 	terminateTransition = lifecycleTransition{ //nolint:gochecknoglobals // package-level config
 		intermediateState: compute.StateShuttingDown,
@@ -112,13 +144,16 @@ type Mock struct {
 	keyPairs      *memstore.Store[*driver.KeyPairInfo]
 	migs          *memstore.Store[InstanceGroupManager]
 	instTemplates *memstore.Store[InstanceTemplate]
-	sm            *statemachine.Machine
-	opts          *config.Options
-	ipCounter     atomic.Int64
-	volCounter    atomic.Int64
-	snapCounter   atomic.Int64
-	imgCounter    atomic.Int64
-	monitoring    mondriver.Monitoring
+	// projectSettings holds the per-project common instance metadata and
+	// default network tier, keyed by project id.
+	projectSettings *memstore.Store[*ProjectSettings]
+	sm              *statemachine.Machine
+	opts            *config.Options
+	ipCounter       atomic.Int64
+	volCounter      atomic.Int64
+	snapCounter     atomic.Int64
+	imgCounter      atomic.Int64
+	monitoring      mondriver.Monitoring
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.
@@ -238,18 +273,19 @@ func (m *Mock) emitLifecycleMetrics(ctx context.Context, instanceID string, tags
 // New creates a new GCE mock.
 func New(opts *config.Options) *Mock {
 	return &Mock{
-		instances:     memstore.New[*instanceData](),
-		asgs:          memstore.New[*asgData](),
-		spotRequests:  memstore.New[*driver.SpotInstanceRequest](),
-		templates:     memstore.New[*driver.LaunchTemplate](),
-		volumes:       memstore.New[*driver.VolumeInfo](),
-		snapshots:     memstore.New[*driver.SnapshotInfo](),
-		images:        memstore.New[*driver.ImageInfo](),
-		keyPairs:      memstore.New[*driver.KeyPairInfo](),
-		migs:          memstore.New[InstanceGroupManager](),
-		instTemplates: memstore.New[InstanceTemplate](),
-		sm:            statemachine.New(compute.VMTransitions()),
-		opts:          opts,
+		instances:       memstore.New[*instanceData](),
+		asgs:            memstore.New[*asgData](),
+		spotRequests:    memstore.New[*driver.SpotInstanceRequest](),
+		templates:       memstore.New[*driver.LaunchTemplate](),
+		volumes:         memstore.New[*driver.VolumeInfo](),
+		snapshots:       memstore.New[*driver.SnapshotInfo](),
+		images:          memstore.New[*driver.ImageInfo](),
+		keyPairs:        memstore.New[*driver.KeyPairInfo](),
+		migs:            memstore.New[InstanceGroupManager](),
+		instTemplates:   memstore.New[InstanceTemplate](),
+		projectSettings: memstore.New[*ProjectSettings](),
+		sm:              statemachine.New(gcpTransitions()),
+		opts:            opts,
 	}
 }
 
@@ -428,6 +464,44 @@ func (m *Mock) StopInstances(ctx context.Context, instanceIDs []string) error {
 
 func (m *Mock) RebootInstances(ctx context.Context, instanceIDs []string) error {
 	return m.transitionInstances(ctx, instanceIDs, &rebootTransition)
+}
+
+// SuspendInstancesGCP suspends RUNNING instances (RUNNING -> SUSPENDING ->
+// SUSPENDED). Any other state is a FailedPrecondition. GCP-specific; reached via
+// a type assertion from the GCE handler.
+func (m *Mock) SuspendInstancesGCP(ctx context.Context, instanceIDs []string) error {
+	return m.transitionInstances(ctx, instanceIDs, &suspendTransition)
+}
+
+// ResumeInstancesGCP resumes SUSPENDED instances back to RUNNING. Any other
+// state is a FailedPrecondition. GCP-specific; reached via a type assertion
+// from the GCE handler.
+func (m *Mock) ResumeInstancesGCP(ctx context.Context, instanceIDs []string) error {
+	return m.transitionInstances(ctx, instanceIDs, &resumeTransition)
+}
+
+// SetDiskAutoDeleteGCP flips the autoDelete flag of the disk attached to
+// instanceID, which instances.delete then honors. GCP-specific; reached via a
+// type assertion from the GCE handler.
+func (m *Mock) SetDiskAutoDeleteGCP(volumeID, instanceID string, autoDelete bool) error {
+	var opErr error
+
+	found := m.volumes.Update(volumeID, func(old *driver.VolumeInfo) *driver.VolumeInfo {
+		if old.State != stateInUse || old.AttachedTo != instanceID {
+			opErr = cerrors.Newf(cerrors.FailedPrecondition, "disk %q is not attached to instance %q", volumeID, instanceID)
+			return old
+		}
+
+		clone := *old
+		clone.DeleteOnTermination = autoDelete
+
+		return &clone
+	})
+	if !found {
+		return cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
+	}
+
+	return opErr
 }
 
 func (m *Mock) TerminateInstances(ctx context.Context, instanceIDs []string) error {

@@ -228,7 +228,8 @@ func assertSystemAssignedIdentity(t *testing.T, step string, id *armcompute.Virt
 }
 
 func minimalVMProperties() *armcompute.VirtualMachineProperties {
-	return &armcompute.VirtualMachineProperties{
+	return &armcompute.VirtualMachineProperties{NetworkProfile: &armcompute.NetworkProfile{NetworkInterfaces: []*armcompute.NetworkInterfaceReference{{ID: to.Ptr("/subscriptions/sub-1/resourceGroups/rg-1/providers/Microsoft.Network/networkInterfaces/fixture-nic")}}},
+
 		HardwareProfile: &armcompute.HardwareProfile{
 			VMSize: to.Ptr(armcompute.VirtualMachineSizeTypesStandardD2SV3),
 		},

@@ -2,7 +2,7 @@ package eventgrid
 
 import (
 	"context"
-	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,11 +17,22 @@ import (
 // https://{topic}.{region}-1.eventgrid.azure.net/api/events.
 const publishPath = "/api/events"
 
+// maxPublishBytes is the largest publish batch Event Grid accepts (1 MB).
+const maxPublishBytes = 1 << 20
+
 // PublishHandler serves the Event Grid data-plane publish endpoint. The topic
 // is taken from the request Host's leftmost label ({topic}.{region}-1.
 // eventgrid.azure.net), matching how a real publisher addresses a topic.
 type PublishHandler struct {
-	bus ebdriver.EventBus
+	bus  ebdriver.EventBus
+	keys publishKeySource
+}
+
+// publishKeySource returns the shared access keys of the topic info describes.
+// The ARM Handler implements it; without one, publish requests are not
+// authenticated.
+type publishKeySource interface {
+	topicPublishKeys(info *ebdriver.EventBusInfo) []string
 }
 
 // NewPublishHandler returns the Event Grid data-plane publish handler backed by b.
@@ -29,20 +40,15 @@ func NewPublishHandler(b ebdriver.EventBus) *PublishHandler {
 	return &PublishHandler{bus: b}
 }
 
+// SetKeySource makes the handler authenticate publishers against the topic
+// keys the ARM handler h reports.
+func (p *PublishHandler) SetKeySource(h *Handler) {
+	p.keys = h
+}
+
 // Matches claims POST requests to the /api/events publish path.
 func (*PublishHandler) Matches(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == publishPath
-}
-
-// eventGridEvent is the EventGridEvent schema a publisher posts.
-type eventGridEvent struct {
-	ID          string          `json:"id"`
-	Topic       string          `json:"topic"`
-	Subject     string          `json:"subject"`
-	EventType   string          `json:"eventType"`
-	EventTime   string          `json:"eventTime"`
-	Data        json.RawMessage `json:"data"`
-	DataVersion string          `json:"dataVersion"`
 }
 
 // topicFromHost extracts the topic name from an Event Grid topic host of the
@@ -64,8 +70,8 @@ func topicFromHost(host string) string {
 	return label
 }
 
-// ServeHTTP decodes the EventGridEvent array and publishes it to the topic
-// named by the request Host.
+// ServeHTTP authenticates the publisher, decodes the batch in the topic's input
+// schema and publishes it to the topic named by the request Host.
 func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	topic := topicFromHost(r.Host)
 	if topic == "" {
@@ -77,36 +83,67 @@ func (h *PublishHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	ctx := withDeliveryDepth(r)
 
-	if _, err := h.bus.GetEventBus(ctx, topic); err != nil {
-		azurearm.WriteError(w, http.StatusNotFound, "TopicNotFound", "topic "+topic+" not found")
+	info, err := h.bus.GetEventBus(ctx, topic)
+	if err != nil {
+		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "The topic "+topic+" was not found.")
 		return
 	}
 
-	var events []eventGridEvent
-	if !azurearm.DecodeJSON(w, r, &events) {
+	if h.keys != nil && !publishAuthorized(r, h.keys.topicPublishKeys(info), time.Now()) {
+		writePublishUnauthorized(w)
 		return
 	}
 
-	drvEvents := make([]ebdriver.Event, 0, len(events))
-	for i := range events {
-		drvEvents = append(drvEvents, ebdriver.Event{
-			ID:          events[i].ID,
-			Source:      topic,
-			DetailType:  events[i].EventType,
-			Detail:      string(events[i].Data),
-			Time:        parseEventTime(events[i].EventTime),
-			EventBus:    topic,
-			Subject:     events[i].Subject,
-			DataVersion: events[i].DataVersion,
-		})
+	if strings.EqualFold(info.PublicNetworkAccess, "Disabled") {
+		azurearm.WriteError(w, http.StatusForbidden, "Forbidden", "Publishing to "+topic+
+			" is rejected because public network access is disabled for the topic.")
+
+		return
 	}
 
-	if _, err := h.bus.PutEvents(ctx, drvEvents); err != nil {
+	body, ok := readPublishBody(w, r)
+	if !ok {
+		return
+	}
+
+	events, msg := decodePublishedEvents(info.InputSchema, body, topic)
+	if msg != "" {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", msg)
+		return
+	}
+
+	if _, err := h.bus.PutEvents(ctx, events); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// writePublishUnauthorized answers a publish request that carries no valid
+// credential, with Event Grid's message.
+func writePublishUnauthorized(w http.ResponseWriter) {
+	azurearm.WriteError(w, http.StatusUnauthorized, "Unauthorized",
+		"Request must contain one of the following authorization signature: aeg-sas-token, aeg-sas-key.")
+}
+
+// readPublishBody reads at most maxPublishBytes. A larger batch is answered 413,
+// as Event Grid does for a batch over 1 MB.
+func readPublishBody(w http.ResponseWriter, r *http.Request) ([]byte, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, maxPublishBytes+1))
+	if err != nil {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest", "could not read the request body")
+		return nil, false
+	}
+
+	if len(body) > maxPublishBytes {
+		azurearm.WriteError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge",
+			"The maximum size ("+strconv.Itoa(maxPublishBytes)+") has been exceeded.")
+
+		return nil, false
+	}
+
+	return body, true
 }
 
 // withDeliveryDepth seeds the request context with the re-entrant delivery

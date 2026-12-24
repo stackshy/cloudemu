@@ -32,6 +32,21 @@ func defaultDeploymentStrategy(dep *appsv1.Deployment) {
 	}
 }
 
+// defaultDeploymentSpec applies the apiserver defaults for the Deployment
+// fields the rollout logic reads: revisionHistoryLimit 10 and
+// progressDeadlineSeconds 600.
+func defaultDeploymentSpec(dep *appsv1.Deployment) {
+	if dep.Spec.RevisionHistoryLimit == nil {
+		limit := int32(defaultRevisionKeep)
+		dep.Spec.RevisionHistoryLimit = &limit
+	}
+
+	if dep.Spec.ProgressDeadlineSeconds == nil {
+		deadline := int32(defaultProgressDeadlineSeconds)
+		dep.Spec.ProgressDeadlineSeconds = &deadline
+	}
+}
+
 func defaultStatefulSetStrategy(obj *unstructured.Unstructured) {
 	t, found, _ := unstructured.NestedString(obj.Object, "spec", "updateStrategy", "type")
 	if !found || t == "" {

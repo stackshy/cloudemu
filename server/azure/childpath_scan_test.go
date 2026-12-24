@@ -4,6 +4,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -34,42 +35,41 @@ func childPathNoChildren() map[string]string {
 	return noChildren
 }
 
+const azurearmImportPath = "github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+
 // parsePathPackages returns the server/azure subpackages whose non-test files
-// call azurearm.ParsePath.
+// call azurearm.ParsePath. The walk covers nested packages (attributed to their
+// top-level directory) and the call is recognised under whatever name the file
+// imports the package by: an alias, or a dot import.
 func parsePathPackages(t *testing.T) []string {
 	t.Helper()
-
-	files, err := filepath.Glob(filepath.Join("*", "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
 
 	seen := map[string]bool{}
 	fset := token.NewFileSet()
 
-	for _, f := range files {
-		pkg := filepath.Dir(f)
-		if strings.HasSuffix(f, "_test.go") || seen[pkg] {
-			continue
-		}
-
-		file, err := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
+	err := filepath.WalkDir(".", func(f string, d fs.DirEntry, err error) error {
 		if err != nil {
-			t.Fatalf("parse %s: %v", f, err)
+			return err
 		}
 
-		ast.Inspect(file, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok || sel.Sel.Name != "ParsePath" {
-				return true
-			}
+		pkg, _, nested := strings.Cut(filepath.ToSlash(f), "/")
+		if d.IsDir() || !nested || !strings.HasSuffix(f, ".go") || strings.HasSuffix(f, "_test.go") || seen[pkg] {
+			return nil
+		}
 
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "azurearm" {
-				seen[pkg] = true
-			}
+		file, perr := parser.ParseFile(fset, f, nil, parser.SkipObjectResolution)
+		if perr != nil {
+			t.Fatalf("parse %s: %v", f, perr)
+		}
 
-			return true
-		})
+		if callsParsePath(file) {
+			seen[pkg] = true
+		}
+
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	out := make([]string, 0, len(seen))
@@ -80,6 +80,46 @@ func parsePathPackages(t *testing.T) []string {
 	sort.Strings(out)
 
 	return out
+}
+
+// callsParsePath reports whether file refers to azurearm.ParsePath, resolving
+// the local name the file gives the azurearm import.
+func callsParsePath(file *ast.File) bool {
+	local, dot := "", false
+
+	for _, imp := range file.Imports {
+		if strings.Trim(imp.Path.Value, `"`) != azurearmImportPath {
+			continue
+		}
+
+		switch {
+		case imp.Name == nil:
+			local = "azurearm"
+		case imp.Name.Name == ".":
+			dot = true
+		default:
+			local = imp.Name.Name
+		}
+	}
+
+	found := false
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		switch x := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := x.X.(*ast.Ident); ok && local != "" && id.Name == local && x.Sel.Name == "ParsePath" {
+				found = true
+			}
+		case *ast.Ident:
+			if dot && x.Name == "ParsePath" {
+				found = true
+			}
+		}
+
+		return !found
+	})
+
+	return found
 }
 
 // TestChildPathRowsCoverEveryParsePathPackage is the drift guard: a new
@@ -119,5 +159,35 @@ func TestChildPathRowsCoverEveryParsePathPackage(t *testing.T) {
 		if !found[pkg] {
 			t.Errorf("childPathNoChildren lists %s, which no longer calls azurearm.ParsePath", pkg)
 		}
+	}
+}
+
+// TestCallsParsePathSeesAliasesAndDotImports pins that the scan is not fooled by
+// importing azurearm under another name.
+func TestCallsParsePathSeesAliasesAndDotImports(t *testing.T) {
+	const imp = `"` + azurearmImportPath + `"`
+
+	tests := []struct {
+		name, src string
+		want      bool
+	}{
+		{"plain", `package p; import ` + imp + `; var _ = azurearm.ParsePath`, true},
+		{"alias", `package p; import arm ` + imp + `; var _ = arm.ParsePath`, true},
+		{"dot import", `package p; import . ` + imp + `; var _ = ParsePath`, true},
+		{"other package named azurearm", `package p; import azurearm "example.com/other"; var _ = azurearm.ParsePath`, false},
+		{"no call", `package p; import ` + imp + `; var _ = azurearm.WriteJSON`, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			file, err := parser.ParseFile(token.NewFileSet(), "x.go", tt.src, parser.SkipObjectResolution)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := callsParsePath(file); got != tt.want {
+				t.Errorf("callsParsePath = %v, want %v", got, tt.want)
+			}
+		})
 	}
 }

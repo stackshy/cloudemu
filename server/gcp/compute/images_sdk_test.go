@@ -149,7 +149,8 @@ func TestSDKImageRoundTripGCP(t *testing.T) {
 	insertOp, err := imgClient.Insert(ctx, &computepb.InsertImageRequest{
 		Project: testProject,
 		ImageResource: &computepb.Image{
-			Name: ptrStr("img-1"),
+			Name:    ptrStr("img-1"),
+			RawDisk: &computepb.RawDisk{Source: ptrStr("https://storage.googleapis.com/b/disk.tar.gz")},
 		},
 	})
 	if err != nil {

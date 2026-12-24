@@ -7,7 +7,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/types"
 )
 
@@ -62,12 +61,8 @@ func (s *ClusterState) serveNamespaceItem(w http.ResponseWriter, r *http.Request
 }
 
 func (s *ClusterState) watchNamespaces(w http.ResponseWriter, r *http.Request) {
-	sel, fields := parseListSelectors(r)
 	serveWatch(s, w, r, s.wNamespaces, "", "v1", "Namespace",
-		s.collectNamespacesLocked,
-		func(n corev1.Namespace) bool {
-			return sel.Matches(labels.Set(n.Labels)) && metaFieldsMatch(n.Name, n.Namespace, fields)
-		})
+		s.collectNamespacesLocked)
 }
 
 // collectNamespacesLocked snapshots all namespaces. Callers hold s.mu.
@@ -143,7 +138,7 @@ func (s *ClusterState) listNamespaces(w http.ResponseWriter, r *http.Request) {
 		items = append(items, *s.namespaces[n].DeepCopy())
 	}
 
-	items, cont, ok := listPage(items, w, r)
+	items, cont, ok := listPage(s, items, w, r)
 	if !ok {
 		return
 	}
@@ -175,9 +170,8 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 		return
 	}
 
-	if in.Name != name {
-		writeBadRequest(w, "k8s api: namespace name in body does not match URL")
-
+	// The body must carry exactly the URL's name (upstream checkName).
+	if rejectUpdateMismatch(w, in.Name, "", name, "") {
 		return
 	}
 
@@ -201,6 +195,10 @@ func (s *ClusterState) updateNamespace(w http.ResponseWriter, r *http.Request, n
 
 	if in.Status.Phase == "" {
 		in.Status.Phase = corev1.NamespaceActive
+	}
+
+	if rejectNewFinalizers(w, "", "Namespace", cur, &in) {
+		return
 	}
 
 	if isDryRun(r) {
@@ -238,6 +236,11 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 		return
 	}
 
+	// A patch cannot rename the object or move it (upstream checkName).
+	if rejectUpdateMismatch(w, patched.Name, "", name, "") {
+		return
+	}
+
 	patched.ResourceVersion = s.rvForRequestLocked(r)
 	// Server-owned metadata: a merge-patch nulling deletionTimestamp (RFC 7396)
 	// must not resurrect a Terminating namespace, so carry it (and uid/creation)
@@ -245,6 +248,10 @@ func (s *ClusterState) patchNamespace(w http.ResponseWriter, r *http.Request, na
 	patched.DeletionTimestamp = cur.DeletionTimestamp
 	patched.UID = cur.UID
 	patched.CreationTimestamp = cur.CreationTimestamp
+
+	if rejectNewFinalizers(w, "", "Namespace", cur, patched) {
+		return
+	}
 
 	if isDryRun(r) {
 		writeJSON(w, http.StatusOK, patched)
@@ -274,6 +281,10 @@ func (s *ClusterState) deleteNamespace(w http.ResponseWriter, r *http.Request, n
 	if !ok {
 		writeNotFound(w, "k8s api: namespace not found: "+name)
 
+		return
+	}
+
+	if !checkPreconditions(w, r, kindNamespace, ns) {
 		return
 	}
 
@@ -329,7 +340,7 @@ func (s *ClusterState) deleteNamespaceLocked(ns *corev1.Namespace) {
 // finalizer-bearing objects go Terminating and the rest are removed with a DELETED
 // event). Cluster-scoped registry objects (PVs, Nodes, CRDs) carry an empty
 // namespace and never match. Callers hold s.mu, and the set of stores only changes
-// under s.mu, so ranging s.reg.stores directly is safe (see garbageCollectLocked).
+// under s.mu, so ranging s.reg.stores directly is safe (see collectGarbageLocked).
 func (s *ClusterState) cascadeRegistryStoresLocked(namespace string) {
 	prefix := namespace + "/"
 

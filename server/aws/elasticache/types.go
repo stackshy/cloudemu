@@ -133,6 +133,7 @@ type cacheClustersXML struct {
 }
 
 type describeCacheClustersResult struct {
+	Marker        string           `xml:"Marker,omitempty"`
 	CacheClusters cacheClustersXML `xml:"CacheClusters"`
 }
 
@@ -285,6 +286,16 @@ func splitEndpoint(endpoint string) *endpointXML {
 // A Memcached cluster reports NumCacheNodes nodes (Redis reports 1); a
 // CacheNode carrying the endpoint is emitted per node. DescribeCacheClusters
 // omits these nodes unless ShowCacheNodeInfo is true.
+// cacheNodeIDAt is the id of the i-th (1-based) node: the stored id after a
+// Memcached resize, else the default "0001".."NNNN" numbering.
+func cacheNodeIDAt(info *cachedriver.CacheInfo, i, numNodes int) string {
+	if len(info.CacheNodeIDs) == numNodes {
+		return info.CacheNodeIDs[i-1]
+	}
+
+	return fmt.Sprintf("%04d", i)
+}
+
 func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 	numNodes := info.NumCacheNodes
 	if numNodes < 1 {
@@ -356,7 +367,7 @@ func toCacheClusterXML(info *cachedriver.CacheInfo) cacheClusterXML {
 		nodes := make([]cacheNodeXML, 0)
 		for i := 1; i <= numNodes; i++ {
 			nodes = append(nodes, cacheNodeXML{
-				CacheNodeID:              fmt.Sprintf("%04d", i),
+				CacheNodeID:              cacheNodeIDAt(info, i, numNodes),
 				CacheNodeStatus:          info.Status,
 				CacheNodeCreateTime:      info.CreatedAt,
 				Endpoint:                 ep,

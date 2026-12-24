@@ -311,8 +311,8 @@ func TestDeleteIdempotent(t *testing.T) {
 	srv := newServer(t)
 	createCluster(t, srv)
 
-	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusOK {
-		t.Errorf("first delete = %d, want 200", code)
+	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusNoContent {
+		t.Errorf("first delete = %d, want 204", code)
 	}
 
 	if code, _ := do(t, srv, http.MethodDelete, clusterBase+"mongo1"+apiVer, ""); code != http.StatusNoContent {

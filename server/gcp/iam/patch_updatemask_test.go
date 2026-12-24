@@ -156,7 +156,7 @@ func TestOrgRolePatchUpdateMaskKeepsFields(t *testing.T) {
 
 	if _, err := svc.Organizations.Roles.Create(org, &iamv1.CreateRoleRequest{
 		RoleId: "maskOrg",
-		Role:   &iamv1.Role{Title: "t", IncludedPermissions: []string{"org.perm"}, Stage: "GA"},
+		Role:   &iamv1.Role{Title: "t", IncludedPermissions: []string{"storage.objects.get"}, Stage: "GA"},
 	}).Do(); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -166,7 +166,7 @@ func TestOrgRolePatchUpdateMaskKeepsFields(t *testing.T) {
 		t.Fatalf("patch: %v", err)
 	}
 
-	if got.Title != "t2" || got.Stage != "GA" || !reflect.DeepEqual(got.IncludedPermissions, []string{"org.perm"}) {
+	if got.Title != "t2" || got.Stage != "GA" || !reflect.DeepEqual(got.IncludedPermissions, []string{"storage.objects.get"}) {
 		t.Fatalf("org role lost fields: %+v", got)
 	}
 }

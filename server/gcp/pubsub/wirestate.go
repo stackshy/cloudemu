@@ -32,9 +32,11 @@ type wireMessage struct {
 	Attributes  map[string]string `json:"attributes,omitempty"`
 	OrderingKey string            `json:"orderingKey,omitempty"`
 	PublishTime time.Time         `json:"publishTime"`
+	Routed      bool              `json:"routed,omitempty"`
 }
 
 type wireTopic struct {
+	Base                 int               `json:"base,omitempty"`
 	Messages             []wireMessage     `json:"messages,omitempty"`
 	IAM                  *iamPolicy        `json:"iam,omitempty"`
 	Labels               map[string]string `json:"labels,omitempty"`
@@ -53,6 +55,11 @@ type wireSub struct {
 	Acked            map[int]bool `json:"acked,omitempty"`
 	DeliveryAttempts map[int]int  `json:"deliveryAttempts,omitempty"`
 	IAM              *iamPolicy   `json:"iam,omitempty"`
+
+	NotBefore map[int]time.Time `json:"notBefore,omitempty"`
+	Start     int               `json:"start,omitempty"`
+	End       *int              `json:"end,omitempty"`
+	Trigger   string            `json:"trigger,omitempty"`
 }
 
 type wireSnap struct {
@@ -80,7 +87,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 
 	for k, ts := range h.topics {
 		wt := &wireTopic{
-			IAM: ts.iam, Labels: ts.labels, LabelsSet: ts.labelsSet,
+			Base: ts.base, IAM: ts.iam, Labels: ts.labels, LabelsSet: ts.labelsSet,
 			MsgRetentionDuration: ts.msgRetentionDuration, SchemaSettings: ts.schemaSettings,
 			KmsKeyName: ts.kmsKeyName, MessageStoragePolicy: ts.messageStoragePolicy, SatisfiesPzs: ts.satisfiesPzs,
 		}
@@ -89,6 +96,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 			m := &ts.messages[i]
 			wt.Messages = append(wt.Messages, wireMessage{
 				ID: m.id, Body: m.body, Attributes: m.attributes, OrderingKey: m.orderingKey, PublishTime: m.publishTime,
+				Routed: m.routed,
 			})
 		}
 
@@ -99,6 +107,7 @@ func (h *Handler) ExportWire() (json.RawMessage, error) {
 		ws.Subs[k] = &wireSub{
 			Config: s.cfg, Topic: s.topic, CreateTime: s.createTime,
 			Acked: s.acked, DeliveryAttempts: s.deliveryAttempts, IAM: s.iam,
+			NotBefore: s.notBefore, Start: s.start, End: s.end, Trigger: s.trigger,
 		}
 	}
 
@@ -122,7 +131,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 
 	for k, wt := range ws.Topics {
 		ts := &topicState{
-			iam: wt.IAM, labels: wt.Labels, labelsSet: wt.LabelsSet,
+			base: wt.Base, iam: wt.IAM, labels: wt.Labels, labelsSet: wt.LabelsSet,
 			msgRetentionDuration: wt.MsgRetentionDuration, schemaSettings: wt.SchemaSettings,
 			kmsKeyName: wt.KmsKeyName, messageStoragePolicy: wt.MessageStoragePolicy, satisfiesPzs: wt.SatisfiesPzs,
 		}
@@ -130,6 +139,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		for _, m := range wt.Messages {
 			ts.messages = append(ts.messages, storedMessage{
 				id: m.ID, body: m.Body, attributes: m.Attributes, orderingKey: m.OrderingKey, publishTime: m.PublishTime,
+				routed: m.Routed,
 			})
 		}
 
@@ -146,7 +156,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 		subs[k] = &subState{
 			cfg: s.Config, topic: s.Topic, createTime: s.CreateTime, iam: s.IAM, filter: filter,
 			acked: orEmpty(s.Acked), deliveryAttempts: orEmpty(s.DeliveryAttempts),
-			outstanding: make(map[string]*lease),
+			outstanding: make(map[string]*lease), notBefore: orEmpty(s.NotBefore), start: s.Start, end: s.End, trigger: s.Trigger,
 		}
 	}
 
@@ -159,6 +169,7 @@ func (h *Handler) ImportWire(data json.RawMessage) error {
 	}
 
 	h.mu.Lock()
+	h.stopTriggersLocked()
 	h.topics, h.subs, h.snapshots = topics, subs, snaps
 	h.schemas = importSchemas(ws.Schemas)
 	h.ackCounter.Store(ws.Counter)

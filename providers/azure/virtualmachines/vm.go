@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -213,13 +214,26 @@ type Mock struct {
 	// proximityPlacementGroups and diskEncryptionSets are keyed the same way.
 	proximityPlacementGroups *memstore.Store[*driver.AzureProximityPlacementGroup]
 	diskEncryptionSets       *memstore.Store[*driver.AzureDiskEncryptionSet]
-	sm                       *statemachine.Machine
-	opts                     *config.Options
-	ipCounter                atomic.Int64
-	volCounter               atomic.Int64
-	snapCounter              atomic.Int64
-	imgCounter               atomic.Int64
-	monitoring               mondriver.Monitoring
+	// hostGroups, reservationGroups and galleries are keyed the same way;
+	// their children add the parent's name before their own.
+	hostGroups           *memstore.Store[*driver.AzureDedicatedHostGroup]
+	dedicatedHosts       *memstore.Store[*driver.AzureDedicatedHost]
+	reservationGroups    *memstore.Store[*driver.AzureCapacityReservationGroup]
+	capacityReservations *memstore.Store[*driver.AzureCapacityReservation]
+	galleries            *memstore.Store[*driver.AzureGallery]
+	galleryImages        *memstore.Store[*driver.AzureGalleryImage]
+	galleryImageVersions *memstore.Store[*driver.AzureGalleryImageVersion]
+	// treeMu makes each parent/child check and its write one step for host
+	// groups, reservation groups and galleries, so a child create cannot land
+	// in a parent that a concurrent delete has just found empty.
+	treeMu      sync.Mutex
+	sm          *statemachine.Machine
+	opts        *config.Options
+	ipCounter   atomic.Int64
+	volCounter  atomic.Int64
+	snapCounter atomic.Int64
+	imgCounter  atomic.Int64
+	monitoring  mondriver.Monitoring
 	// nicAttacher keeps a network interface's virtualMachine back-reference in
 	// sync with the VM lifecycle (attach on create, detach on terminate). nil
 	// until wired by the provider factory, in which case NIC attachment is
@@ -332,8 +346,17 @@ func New(opts *config.Options) *Mock {
 
 		proximityPlacementGroups: memstore.New[*driver.AzureProximityPlacementGroup](),
 		diskEncryptionSets:       memstore.New[*driver.AzureDiskEncryptionSet](),
-		sm:                       statemachine.New(compute.VMTransitions()),
-		opts:                     opts,
+
+		hostGroups:           memstore.New[*driver.AzureDedicatedHostGroup](),
+		dedicatedHosts:       memstore.New[*driver.AzureDedicatedHost](),
+		reservationGroups:    memstore.New[*driver.AzureCapacityReservationGroup](),
+		capacityReservations: memstore.New[*driver.AzureCapacityReservation](),
+		galleries:            memstore.New[*driver.AzureGallery](),
+		galleryImages:        memstore.New[*driver.AzureGalleryImage](),
+		galleryImageVersions: memstore.New[*driver.AzureGalleryImageVersion](),
+
+		sm:   statemachine.New(compute.VMTransitions()),
+		opts: opts,
 	}
 }
 
@@ -1142,9 +1165,13 @@ func (m *Mock) CreateVolume(_ context.Context, cfg driver.VolumeConfig) (*driver
 	id := fmt.Sprintf("/subscriptions/sub/resourceGroups/rg/providers/Microsoft.Compute/disks/disk-%d",
 		m.volCounter.Add(1))
 
-	volType := cfg.VolumeType
+	volType, err := canonicalDiskSKU(cfg.VolumeType)
+	if err != nil {
+		return nil, err
+	}
+
 	if volType == "" {
-		volType = "Premium_LRS"
+		volType = skuPremiumLRS
 	}
 
 	vol := &driver.VolumeInfo{
@@ -1179,12 +1206,21 @@ func (m *Mock) UpdateVolume(_ context.Context, id string, cfg driver.VolumeConfi
 		return nil, cerrors.Newf(cerrors.NotFound, "disk %q not found", id)
 	}
 
+	if err := validateDiskResize(vol.Size, cfg.Size); err != nil {
+		return nil, err
+	}
+
+	volType, err := canonicalDiskSKU(cfg.VolumeType)
+	if err != nil {
+		return nil, err
+	}
+
 	if cfg.Size != 0 {
 		vol.Size = cfg.Size
 	}
 
-	if cfg.VolumeType != "" {
-		vol.VolumeType = cfg.VolumeType
+	if volType != "" {
+		vol.VolumeType = volType
 	}
 
 	if cfg.Tier != "" {
@@ -1316,19 +1352,7 @@ func (m *Mock) GrantDiskAccess(_ context.Context, volumeID, access string, durat
 		return "", cerrors.Newf(cerrors.NotFound, "disk %q not found", volumeID)
 	}
 
-	now := m.opts.Clock.Now().UTC()
-
-	sum := sha256.Sum256([]byte(vol.ID))
-	host := "md-" + hex.EncodeToString(sum[:6])
-	token := hex.EncodeToString(sum[6:12])
-
-	sas := fmt.Sprintf(
-		"https://%s.blob.storage.azure.net/%s/abcd?sv=2018-03-28&sr=b&si=&sig=cloudemu&st=%s&se=%s&sp=%s",
-		host, token,
-		now.Format("2006-01-02T15:04:05Z"),
-		now.Add(time.Duration(durationSeconds)*time.Second).Format("2006-01-02T15:04:05Z"),
-		sasPermission(access),
-	)
+	sas := m.issueSAS(vol.ID, access, durationSeconds)
 
 	m.diskAccess.Set(volumeID, sas)
 
@@ -1345,6 +1369,24 @@ func (m *Mock) RevokeDiskAccess(_ context.Context, volumeID string) error {
 	m.diskAccess.Delete(volumeID)
 
 	return nil
+}
+
+// issueSAS builds a time-bounded blob-style SAS URI for a managed disk or
+// snapshot, keyed deterministically by the resource id.
+func (m *Mock) issueSAS(id, access string, durationSeconds int) string {
+	now := m.opts.Clock.Now().UTC()
+
+	sum := sha256.Sum256([]byte(id))
+	host := "md-" + hex.EncodeToString(sum[:6])
+	token := hex.EncodeToString(sum[6:12])
+
+	return fmt.Sprintf(
+		"https://%s.blob.storage.azure.net/%s/abcd?sv=2018-03-28&sr=b&si=&sig=cloudemu&st=%s&se=%s&sp=%s",
+		host, token,
+		now.Format("2006-01-02T15:04:05Z"),
+		now.Add(time.Duration(durationSeconds)*time.Second).Format("2006-01-02T15:04:05Z"),
+		sasPermission(access),
+	)
 }
 
 // sasPermission maps an Azure disk AccessLevel to the SAS signed-permission
@@ -1382,6 +1424,8 @@ func (m *Mock) DeleteSnapshot(_ context.Context, id string) error {
 	if !m.snapshots.Delete(id) {
 		return cerrors.Newf(cerrors.NotFound, "snapshot %q not found", id)
 	}
+
+	m.diskAccess.Delete(id)
 
 	return nil
 }

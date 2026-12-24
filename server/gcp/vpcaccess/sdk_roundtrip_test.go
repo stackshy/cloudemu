@@ -2,6 +2,7 @@ package vpcaccess_test
 
 import (
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -30,7 +31,38 @@ func newSDKClient(t *testing.T) (*vpcaccess.Service, string) {
 		t.Fatalf("vpcaccess.NewService: %v", err)
 	}
 
+	// A connector needs a real compute network to attach to.
+	post(t, ts.URL+"/compute/v1/projects/mock-project/global/networks", `{"name":"default","autoCreateSubnetworks":false}`)
+
+	endpoints[svc] = ts.URL
+
 	return svc, "mock-project"
+}
+
+// endpoints remembers each client's emulator URL for tests that also call
+// the compute API.
+var endpoints = map[*vpcaccess.Service]string{} //nolint:gochecknoglobals // test-only registry
+
+func svcHost(t *testing.T, svc *vpcaccess.Service) string {
+	t.Helper()
+
+	return strings.TrimPrefix(endpoints[svc], "http://")
+}
+
+// post sends a JSON body to the emulator and fails the test on a non-200.
+func post(t *testing.T, url, body string) {
+	t.Helper()
+
+	resp, err := http.Post(url, "application/json", strings.NewReader(body)) //nolint:gosec,noctx // local test server
+	if err != nil {
+		t.Fatalf("POST %s: %v", url, err)
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST %s: status %d", url, resp.StatusCode)
+	}
 }
 
 // TestSDKConnectorLifecycle drives the full connector lifecycle through the real
@@ -210,5 +242,56 @@ func TestSDKConnectorNotFoundAndDuplicate(t *testing.T) {
 
 	if _, err := svc.Projects.Locations.Connectors.Create(parent, c).ConnectorId("dup").Do(); err == nil {
 		t.Fatalf("expected ALREADY_EXISTS on duplicate create")
+	}
+}
+
+func TestSDKConnectorValidation(t *testing.T) {
+	svc, project := newSDKClient(t)
+	parent := "projects/" + project + "/locations/us-central1"
+
+	create := func(id string, c *vpcaccess.Connector) error {
+		_, err := svc.Projects.Locations.Connectors.Create(parent, c).ConnectorId(id).Do()
+		return err
+	}
+
+	tests := []struct {
+		name string
+		id   string
+		c    *vpcaccess.Connector
+		code string
+	}{
+		{"bad id", "BadId_", &vpcaccess.Connector{Network: "default", IpCidrRange: "10.8.0.0/28"}, "400"},
+		{"slash 27", "c27", &vpcaccess.Connector{Network: "default", IpCidrRange: "10.8.0.0/27"}, "400"},
+		{"missing network", "c-nonet", &vpcaccess.Connector{Network: "ghost", IpCidrRange: "10.8.0.0/28"}, "404"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := create(tt.id, tt.c)
+			if err == nil || !strings.Contains(err.Error(), "Error "+tt.code) {
+				t.Fatalf("err = %v, want HTTP %s", err, tt.code)
+			}
+		})
+	}
+
+	if err := create("conn-a", &vpcaccess.Connector{Network: "default", IpCidrRange: "10.8.0.0/28"}); err != nil {
+		t.Fatalf("valid create: %v", err)
+	}
+
+	if err := create("conn-b", &vpcaccess.Connector{Network: "default", IpCidrRange: "10.8.0.0/28"}); err == nil {
+		t.Fatal("overlapping connector range was accepted")
+	}
+}
+
+func TestSDKConnectorRangeOverlapsSubnetwork(t *testing.T) {
+	svc, project := newSDKClient(t)
+	parent := "projects/" + project + "/locations/us-central1"
+
+	post(t, "http://"+svcHost(t, svc)+"/compute/v1/projects/"+project+"/regions/us-central1/subnetworks",
+		`{"name":"sub","network":"global/networks/default","ipCidrRange":"10.20.0.0/24"}`)
+
+	c := &vpcaccess.Connector{Network: "default", IpCidrRange: "10.20.0.0/28"}
+	if _, err := svc.Projects.Locations.Connectors.Create(parent, c).ConnectorId("conn-x").Do(); err == nil {
+		t.Fatal("a connector range inside a subnetwork range was accepted")
 	}
 }

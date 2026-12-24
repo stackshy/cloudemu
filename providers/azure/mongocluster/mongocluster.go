@@ -1,9 +1,9 @@
 // Package mongocluster provides an in-memory mock of Azure Cosmos DB for MongoDB
 // (vCore), the Microsoft.DocumentDB/mongoClusters ARM control plane only. It
 // manages the mongo-cluster lifecycle (create/update/get/delete/list) plus the
-// listConnectionStrings POST action. The MongoDB data plane (a running mongod
-// endpoint, wire-protocol traffic), firewall rules, private endpoints and
-// geo-replica (replica) linking are out of scope.
+// listConnectionStrings POST action and the cluster's firewall rules. The MongoDB
+// data plane (a running mongod endpoint, wire-protocol traffic), private
+// endpoints and geo-replica (replica) linking are out of scope.
 //
 // This is distinct from the Cosmos DB core service (Microsoft.DocumentDB/
 // databaseAccounts) served by the cosmosdb service: mongoClusters is a separate
@@ -154,11 +154,13 @@ type ClusterInput struct {
 type Mock struct {
 	mu       sync.RWMutex
 	clusters *memstore.Store[*Cluster]
+	// firewall holds every cluster's firewall rules, keyed by firewallKey.
+	firewall map[string]FirewallRule
 }
 
 // New creates an empty mongo-cluster mock.
 func New(_ *config.Options) *Mock {
-	return &Mock{clusters: memstore.New[*Cluster]()}
+	return &Mock{clusters: memstore.New[*Cluster](), firewall: make(map[string]FirewallRule)}
 }
 
 // clusterKey is the case-insensitive store key for a cluster.
@@ -235,7 +237,10 @@ func (m *Mock) DeleteCluster(_ context.Context, sub, rg, name string) (bool, err
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	return m.clusters.Delete(clusterKey(sub, rg, name)), nil
+	k := clusterKey(sub, rg, name)
+	m.dropClusterRules(k)
+
+	return m.clusters.Delete(k), nil
 }
 
 // ListClustersByResourceGroup returns every cluster in the group, sorted by name.
@@ -285,6 +290,7 @@ func (m *Mock) PurgeResourceGroup(_ context.Context, sub, rg string) error {
 
 	for k, c := range m.clusters.All() {
 		if strings.EqualFold(c.Subscription, sub) && strings.EqualFold(c.ResourceGroup, rg) {
+			m.dropClusterRules(k)
 			m.clusters.Delete(k)
 		}
 	}

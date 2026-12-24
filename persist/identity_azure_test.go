@@ -156,12 +156,12 @@ func TestRoleAssignmentsSurviveRestoreAzure(t *testing.T) {
 	}
 
 	const (
-		assignmentID = "assignment-restore-test"
+		assignmentID = "a551a551-0000-0000-0000-000000000001"
 		principalID  = "principal-restore-test"
 		scope        = "/subscriptions/11111111-1111-1111-1111-111111111111"
 	)
 
-	if _, err := src.IAM.CreateRoleAssignment(ctx, azureiam.RoleAssignmentConfig{
+	if _, _, err := src.IAM.PutRoleAssignment(ctx, &azureiam.RoleAssignmentConfig{
 		ID:               assignmentID,
 		RoleDefinitionID: roleDefID,
 		PrincipalID:      principalID,
@@ -235,7 +235,7 @@ func TestResourceGroupsSurviveRestoreAzure(t *testing.T) {
 	armDo(t, srcSrv.URL, http.MethodPut, rgURL, `{"location":"westeurope","tags":{"env":"prod"}}`, http.StatusCreated)
 	armDo(t, srcSrv.URL, http.MethodPut, uai, `{"location":"westeurope"}`, http.StatusCreated)
 	armDo(t, srcSrv.URL, http.MethodPut, vnet, `{"location":"westeurope","properties":{"addressSpace":`+
-		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusOK)
+		`{"addressPrefixes":["10.40.0.0/16"]},"privateEndpointVNetPolicies":"Disabled"}}`, http.StatusCreated)
 	wantRG := armDo(t, srcSrv.URL, http.MethodGet, rgURL, "", http.StatusOK)
 
 	snap, err := persist.ExportAll(ctx, map[string]persist.Services{"azure": src.SnapshotServices()}, persist.Options{})

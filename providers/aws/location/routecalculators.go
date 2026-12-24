@@ -11,6 +11,7 @@ func routeCalculatorMeta(c *driver.RouteCalculatorInfo) *driver.Meta { return &c
 func cloneRouteCalculator(c *driver.RouteCalculatorInfo) driver.RouteCalculatorInfo {
 	out := *c
 	out.Meta = cloneMeta(&c.Meta)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
 
 	return out
 }
@@ -19,12 +20,16 @@ func cloneRouteCalculator(c *driver.RouteCalculatorInfo) driver.RouteCalculatorI
 func (m *Mock) CreateRouteCalculator(
 	_ context.Context, in *driver.CreateRouteCalculatorInput,
 ) (*driver.RouteCalculatorInfo, error) {
-	if in.CalculatorName == "" {
-		return nil, validation("CalculatorName is required")
+	if err := validateName("CalculatorName", in.CalculatorName); err != nil {
+		return nil, err
 	}
 
-	if in.DataSource == "" {
-		return nil, validation("DataSource is required")
+	if err := validateDataSource(in.DataSource); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(in.PricingPlan); err != nil {
+		return nil, err
 	}
 
 	if m.calculators.Has(in.CalculatorName) {
@@ -32,9 +37,8 @@ func (m *Mock) CreateRouteCalculator(
 	}
 
 	info := driver.RouteCalculatorInfo{
-		Meta:        m.newMeta(kindRouteCalculator, in.CalculatorName, in.Description, in.Tags),
-		DataSource:  in.DataSource,
-		PricingPlan: in.PricingPlan,
+		Meta:       m.newMeta(kindRouteCalculator, in.CalculatorName, in.Description, in.Tags),
+		DataSource: in.DataSource,
 	}
 
 	m.calculators.Set(in.CalculatorName, info)
@@ -49,19 +53,19 @@ func (m *Mock) DescribeRouteCalculator(_ context.Context, name string) (*driver.
 	return describeEntity(m.calculators, "RouteCalculator", name, cloneRouteCalculator)
 }
 
-// UpdateRouteCalculator applies description/pricing-plan changes and bumps
+// UpdateRouteCalculator applies description changes and bumps
 // UpdateTime.
 func (m *Mock) UpdateRouteCalculator(
 	_ context.Context, in *driver.UpdateRouteCalculatorInput,
 ) (*driver.RouteCalculatorInfo, error) {
+	if err := validatePricingPlan(deref(in.PricingPlan)); err != nil {
+		return nil, err
+	}
+
 	return applyUpdate(m, m.calculators, "RouteCalculator", in.CalculatorName, routeCalculatorMeta,
 		func(info *driver.RouteCalculatorInfo) {
 			if in.Description != nil {
 				info.Description = *in.Description
-			}
-
-			if in.PricingPlan != nil {
-				info.PricingPlan = *in.PricingPlan
 			}
 		}, cloneRouteCalculator)
 }

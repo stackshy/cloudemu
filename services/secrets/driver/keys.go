@@ -179,6 +179,12 @@ type KeyVaultKeys interface {
 	ListDeletedKeys(ctx context.Context, vault string) ([]KVDeletedKey, error)
 	RecoverDeletedKey(ctx context.Context, vault, name string) (*KVKey, error)
 	PurgeDeletedKey(ctx context.Context, vault, name string) error
+	// BackupKey returns an opaque blob holding every version of a live key,
+	// including its key material. RestoreKey recreates the key from it under its
+	// original name and version ids; a name that already exists (live or
+	// soft-deleted) fails with AlreadyExists.
+	BackupKey(ctx context.Context, vault, name string) ([]byte, error)
+	RestoreKey(ctx context.Context, vault string, backup []byte) (*KVKey, error)
 
 	EncryptKey(ctx context.Context, vault, name, version string, params KVCryptoParams) (*KVCryptoResult, error)
 	DecryptKey(ctx context.Context, vault, name, version string, params KVCryptoParams) (*KVCryptoResult, error)

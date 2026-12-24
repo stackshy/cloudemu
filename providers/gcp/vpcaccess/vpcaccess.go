@@ -77,12 +77,21 @@ func (m *Mock) CreateConnector(_ context.Context, cfg *vpcdriver.Config) (
 		return nil, nil, cerrors.New(cerrors.InvalidArgument, "location is required")
 	}
 
+	if !validConnectorID(cfg.ID) {
+		return nil, nil, cerrors.Newf(cerrors.InvalidArgument,
+			"connector id %q is invalid: it must match ^[a-z][-a-z0-9]{0,23}[a-z0-9]$", cfg.ID)
+	}
+
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	key := resourceName(cfg.Project, cfg.Location, cfg.ID)
 	if m.connectors.Has(key) {
 		return nil, nil, cerrors.Newf(cerrors.AlreadyExists, "connector %q already exists", cfg.ID)
+	}
+
+	if err := m.checkConnectorRange(cfg); err != nil {
+		return nil, nil, err
 	}
 
 	now := m.opts.Clock.Now().UTC()

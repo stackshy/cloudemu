@@ -3,9 +3,14 @@ package elasticache
 import (
 	"encoding/xml"
 	"net/http"
+	"net/url"
 	"strconv"
+	"time"
 
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	ecprovider "github.com/stackshy/cloudemu/v2/providers/aws/elasticache"
 	"github.com/stackshy/cloudemu/v2/server/wire/awsquery"
+	cachedriver "github.com/stackshy/cloudemu/v2/services/cache/driver"
 )
 
 const (
@@ -50,22 +55,98 @@ type describeEventsResponse struct {
 }
 
 type eventsResult struct {
+	Marker string     `xml:"Marker,omitempty"`
 	Events []eventXML `xml:"Events>Event"`
 }
 
-// describeEvents checks the inputs and returns an empty event list.
-// cloudemu does not record ElastiCache events yet, same as RDS.
-func (*Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
+// describeEvents checks the inputs and returns the events the driver recorded.
+func (h *Handler) describeEvents(w http.ResponseWriter, r *http.Request) {
 	if msg := validateDescribeEvents(r); msg != "" {
 		awsquery.WriteXMLError(w, http.StatusBadRequest, "InvalidParameterValue", msg)
 		return
 	}
 
+	filter, err := parseEventFilter(r.Form)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	var events []cachedriver.Event
+
+	if log, ok := h.cache.(cachedriver.EventLog); ok {
+		if events, err = log.DescribeEvents(r.Context(), &filter); err != nil {
+			writeErr(w, err)
+			return
+		}
+	}
+
+	events, marker, err := pageOf(r.Form, events)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	out := make([]eventXML, 0, len(events))
+	for _, e := range events {
+		out = append(out, eventXML{
+			SourceIdentifier: e.SourceID, SourceType: e.SourceType, Message: e.Message,
+			Date: e.Date.UTC().Format(time.RFC3339),
+		})
+	}
+
 	awsquery.WriteXMLResponse(w, describeEventsResponse{
 		Xmlns:    Namespace,
-		Result:   eventsResult{Events: []eventXML{}},
+		Result:   eventsResult{Marker: marker, Events: out},
 		Metadata: responseMetadata{RequestID: awsquery.RequestID},
 	})
+}
+
+// parseEventFilter reads the DescribeEvents filters. Duration is a look-back in
+// minutes and cannot be combined with StartTime/EndTime.
+func parseEventFilter(form url.Values) (cachedriver.EventFilter, error) {
+	// SourceIdentifier alone is accepted: the ElastiCache reference, unlike the
+	// RDS one, does not require SourceType with it.
+	f := cachedriver.EventFilter{SourceID: form.Get("SourceIdentifier"), SourceType: form.Get("SourceType")}
+
+	if d := form.Get("Duration"); d != "" {
+		if form.Has("StartTime") || form.Has("EndTime") {
+			return f, ecprovider.NewFault(cerrors.InvalidArgument, ecprovider.FaultInvalidParameterCombination,
+				"Duration cannot be combined with StartTime or EndTime")
+		}
+
+		mins, _ := strconv.Atoi(d)
+		f.Window = time.Duration(mins) * time.Minute
+	}
+
+	var err error
+	if f.Start, err = parseTimeParam(form, "StartTime"); err != nil {
+		return f, err
+	}
+
+	if f.End, err = parseTimeParam(form, "EndTime"); err != nil {
+		return f, err
+	}
+
+	if !f.Start.IsZero() && !f.End.IsZero() && f.Start.After(f.End) {
+		return f, paramValueError("StartTime must be before EndTime")
+	}
+
+	return f, nil
+}
+
+func parseTimeParam(form url.Values, key string) (time.Time, error) {
+	raw := form.Get(key)
+	if raw == "" {
+		return time.Time{}, nil
+	}
+
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}, paramValueError("Invalid %s: %s", key, raw)
+	}
+
+	return t, nil
 }
 
 // validateDescribeEvents returns an error message, or "" when the input is valid.

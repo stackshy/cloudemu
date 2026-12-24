@@ -23,12 +23,13 @@ package cosmosdb
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
-	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
@@ -69,36 +70,32 @@ type mongoCollAttrs struct {
 	analyticalStorageTTL *int32
 }
 
-// mongoAttrStore tracks mongoCollAttrs keyed by the collection's qualified
-// table name (see qualify), mirroring how offers.go and container_attrs.go
-// track out-of-driver container state.
-type mongoAttrStore struct {
-	mu    sync.RWMutex
-	attrs map[string]mongoCollAttrs
+// setMongoAttrs records a collection's attrs in the provider's resource store,
+// keyed by the collection's qualified table name (see qualify).
+func (h *Handler) setMongoAttrs(table string, a *mongoCollAttrs) {
+	var indexes json.RawMessage
+	if a.indexes != nil {
+		indexes, _ = json.Marshal(a.indexes)
+	}
+
+	h.meta.SetMongoSettings(table, cosmosprov.MongoCollectionSettings{
+		ShardKey: a.shardKey, Indexes: indexes, AnalyticalStorageTTL: a.analyticalStorageTTL,
+	})
 }
 
-func newMongoAttrStore() *mongoAttrStore {
-	return &mongoAttrStore{attrs: make(map[string]mongoCollAttrs)}
-}
+// mongoAttrs returns a collection's recorded attrs.
+func (h *Handler) mongoAttrs(table string) mongoCollAttrs {
+	st, ok := h.meta.MongoSettings(table)
+	if !ok {
+		return mongoCollAttrs{}
+	}
 
-func (s *mongoAttrStore) set(table string, a mongoCollAttrs) {
-	s.mu.Lock()
-	s.attrs[table] = a
-	s.mu.Unlock()
-}
+	a := mongoCollAttrs{shardKey: st.ShardKey, analyticalStorageTTL: st.AnalyticalStorageTTL}
+	if len(st.Indexes) > 0 {
+		_ = json.Unmarshal(st.Indexes, &a.indexes)
+	}
 
-func (s *mongoAttrStore) get(table string) (mongoCollAttrs, bool) {
-	s.mu.RLock()
-	a, ok := s.attrs[table]
-	s.mu.RUnlock()
-
-	return a, ok
-}
-
-func (s *mongoAttrStore) delete(table string) {
-	s.mu.Lock()
-	delete(s.attrs, table)
-	s.mu.Unlock()
+	return a
 }
 
 // MongoARMHandler ------------------------------------------------------------
@@ -151,9 +148,8 @@ func (m *MongoARMHandler) collectionResource(
 	w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath, db, coll string,
 ) {
 	armServeChild(m.h, w, r, rp, db, coll, singleChildOps{
-		put:     m.createOrUpdateCollection,
-		render:  m.renderCollectionAny,
-		cleanup: m.h.mongoAttrs.delete,
+		put:    m.createOrUpdateCollection,
+		render: m.renderCollectionAny,
 	})
 }
 
@@ -197,7 +193,7 @@ func (m *MongoARMHandler) createOrUpdateCollection(
 		return
 	}
 
-	m.h.mongoAttrs.set(table, mongoCollAttrs{
+	m.h.setMongoAttrs(table, &mongoCollAttrs{
 		shardKey:             res.ShardKey,
 		indexes:              res.Indexes,
 		analyticalStorageTTL: res.AnalyticalStorageTTL,
@@ -230,7 +226,7 @@ func (m *MongoARMHandler) renderCollection(
 		return armMongoCollectionGetResults{}, err
 	}
 
-	attrs, _ := m.h.mongoAttrs.get(table)
+	attrs := m.h.mongoAttrs(table)
 
 	// A collection created through the ARM plane carries its shard key in the
 	// attrs store; one materialized only through the driver falls back to the
@@ -252,7 +248,7 @@ func (m *MongoARMHandler) renderCollection(
 				ShardKey:             shardKey,
 				Indexes:              attrs.indexes,
 				AnalyticalStorageTTL: attrs.analyticalStorageTTL,
-				RID:                  containerRID(table),
+				RID:                  resourceRID(table),
 				TS:                   m.h.clock.Now().Unix(),
 				ETag:                 azurearm.ETag(id),
 			},

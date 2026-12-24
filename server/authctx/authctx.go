@@ -2,11 +2,13 @@
 //
 // The AWS SigV4 authentication gate populates an AWS Principal after it verifies
 // a request signature; the Azure claims-auth gate populates an AzurePrincipal
-// after it validates a bearer token's claims. Handlers that need to know who is
-// calling read the value back with PrincipalFrom / AzurePrincipalFrom. When
+// after it validates a bearer token's claims; the GCP gate populates a GCPPrincipal after it
+// resolves a bearer token. Handlers that need to know who is
+// calling read the value back with PrincipalFrom / AzurePrincipalFrom /
+// GCPPrincipalFrom. When
 // authentication is disabled (the default) no principal is stored and the
-// accessors report ok=false. The two principal types use distinct context keys,
-// so the AWS and Azure gates never collide.
+// accessors report ok=false. The principal types use distinct context keys,
+// so the gates never collide.
 package authctx
 
 import "context"
@@ -67,5 +69,39 @@ func WithAzurePrincipal(ctx context.Context, p AzurePrincipal) context.Context {
 // the request was not authenticated.
 func AzurePrincipalFrom(ctx context.Context) (AzurePrincipal, bool) {
 	p, ok := ctx.Value(azurePrincipalKey{}).(AzurePrincipal)
+	return p, ok
+}
+
+// GCPPrincipalKind says how a GCP caller authenticated.
+type GCPPrincipalKind string
+
+const (
+	// GCPServiceAccount is a service account, identified by its email.
+	GCPServiceAccount GCPPrincipalKind = "serviceAccount"
+	// GCPAdmin is the serve admin-token bootstrap identity. It is not a service
+	// account, so it has no email.
+	GCPAdmin GCPPrincipalKind = "admin"
+)
+
+// GCPPrincipal is the caller resolved from a verified GCP bearer token: an
+// emulator-issued access token, a self-signed service-account JWT, or the admin
+// token.
+type GCPPrincipal struct {
+	Kind GCPPrincipalKind
+	// Email is the service account email, empty for GCPAdmin.
+	Email string
+}
+
+type gcpPrincipalKey struct{}
+
+// WithGCPPrincipal returns a copy of ctx carrying p.
+func WithGCPPrincipal(ctx context.Context, p GCPPrincipal) context.Context {
+	return context.WithValue(ctx, gcpPrincipalKey{}, p)
+}
+
+// GCPPrincipalFrom returns the GCP principal stored on ctx, or ok=false when the
+// request was not authenticated.
+func GCPPrincipalFrom(ctx context.Context) (GCPPrincipal, bool) {
+	p, ok := ctx.Value(gcpPrincipalKey{}).(GCPPrincipal)
 	return p, ok
 }

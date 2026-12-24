@@ -240,8 +240,16 @@ type Mock struct {
 	cacheSettle *settle.Set
 	rgSettle    *settle.Set
 
-	// tagsByARN is guarded by mu like the stores above.
+	// tagsByARN, events and failovers are guarded by mu like the stores above.
 	tagsByARN map[string]map[string]string
+	events    []driver.Event
+	failovers []time.Time
+
+	users            *memstore.Store[driver.User]
+	userGroups       *memstore.Store[driver.UserGroup]
+	serverless       *memstore.Store[driver.ServerlessCache]
+	serverlessSnaps  *memstore.Store[driver.ServerlessCacheSnapshot]
+	serverlessSettle *settle.Set
 }
 
 // ParameterGroup is an ElastiCache cache parameter group, a named, engine-family
@@ -258,23 +266,6 @@ type ParameterGroup struct {
 	Overrides   map[string]string
 }
 
-// SetMonitoring sets the monitoring backend for auto-metric generation.
-func (m *Mock) SetMonitoring(mon mondriver.Monitoring) {
-	m.monitoring = mon
-}
-
-//nolint:unparam // value is always 1 today but kept for future metrics like evictions or replication lag.
-func (m *Mock) emitMetric(metricName string, value float64, dims map[string]string) {
-	if m.monitoring == nil {
-		return
-	}
-
-	_ = m.monitoring.PutMetricData(context.Background(), []mondriver.MetricDatum{{
-		Namespace: "AWS/ElastiCache", MetricName: metricName, Value: value, Unit: "Count",
-		Dimensions: dims, Timestamp: m.opts.Clock.Now(),
-	}})
-}
-
 // New creates a new ElastiCache mock with the given configuration options.
 func New(opts *config.Options) *Mock {
 	return &Mock{
@@ -288,6 +279,11 @@ func New(opts *config.Options) *Mock {
 		cacheRes:          make(map[string]*reservation[driver.CacheInfo]),
 		rgRes:             make(map[string]*reservation[driver.ReplicationGroup]),
 		tagsByARN:         make(map[string]map[string]string),
+		users:             newUserStore(),
+		userGroups:        memstore.New[driver.UserGroup](),
+		serverless:        memstore.New[driver.ServerlessCache](),
+		serverlessSnaps:   memstore.New[driver.ServerlessCacheSnapshot](),
+		serverlessSettle:  settle.NewSet(),
 		opts:              opts,
 	}
 }
@@ -332,7 +328,10 @@ func (m *Mock) CreateCache(ctx context.Context, cfg driver.CacheConfig) (*driver
 		return nil, err
 	}
 
-	return m.commitCache(&info), nil
+	out := m.commitCache(&info)
+	m.emitClusterMetrics(info.Name, true)
+
+	return out, nil
 }
 
 // cacheIDTaken reports whether name is already used by a cluster, a pending
@@ -396,6 +395,7 @@ func (m *Mock) commitCache(info *driver.CacheInfo) *driver.CacheInfo {
 	defer m.mu.Unlock()
 
 	delete(m.cacheRes, info.Name)
+	m.recordClusterCreated(info.Name, m.clusterAZ(info.ARN), info.NumCacheNodes)
 
 	m.caches.Set(info.Name, &cacheData{info: *info, items: memstore.New[cacheItem]()})
 	m.seedTags(info.ARN, info.Tags)
@@ -533,7 +533,17 @@ func (m *Mock) ModifyCache(ctx context.Context, cfg driver.ModifyCacheConfig) (*
 		return nil, err
 	}
 
+	change, err := planNodeChange(nodeIDsOf(&cd.info), cfg.NumCacheNodes, cfg.CacheNodeIDsToRemove)
+	if err != nil {
+		return nil, err
+	}
+
 	applyCacheModify(&cd.info, &cfg)
+
+	if len(change.added)+len(change.removed) > 0 {
+		cd.info.CacheNodeIDs = change.next
+		m.recordNodeCountChange(cfg.Name, m.clusterAZ(cd.info.ARN), &change)
+	}
 
 	// Under AsyncSettle a modified cluster briefly reports modifying before
 	// settling back to available (ModifyCacheCluster → modifying → available); a
@@ -587,7 +597,11 @@ func applyCacheModify(info *driver.CacheInfo, cfg *driver.ModifyCacheConfig) {
 // path real deployments use to apply pending parameter-group changes. The
 // cluster stays available in the emulator; a reboot metric is emitted to mirror
 // the lifecycle event, after mu is released since monitoring is another service.
-func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, error) {
+//
+// nodeIDs are the CacheNodeIdsToReboot; none reboots every node, which keeps
+// the original two-argument call working. Duplicates are ignored and an id the
+// cluster does not have is an InvalidParameterValue.
+func (m *Mock) RebootCache(_ context.Context, name string, nodeIDs ...string) (*driver.CacheInfo, error) {
 	m.mu.Lock()
 
 	cd, err := m.mutableCache(name)
@@ -597,11 +611,20 @@ func (m *Mock) RebootCache(_ context.Context, name string) (*driver.CacheInfo, e
 		return nil, err
 	}
 
+	nodes, err := rebootNodes(nodeIDsOf(&cd.info), nodeIDs)
+	if err != nil {
+		m.mu.Unlock()
+
+		return nil, err
+	}
+
 	result := cd.info
 	result.Tags = cloneTags(cd.info.Tags)
+
+	m.recordReboot(name, nodes)
 	m.mu.Unlock()
 
-	m.emitMetric("Reboots", 1, map[string]string{"CacheClusterId": name})
+	m.emitClusterMetrics(name, true)
 
 	return &result, nil
 }
@@ -634,15 +657,21 @@ func (m *Mock) DeleteCache(ctx context.Context, name string) error {
 	derr := cacheengine.Deprovision(ctx, m.opts.CacheEngine, &cd.info)
 
 	m.mu.Lock()
-	defer m.mu.Unlock()
-
 	delete(m.cacheRes, name)
 
 	if derr != nil {
 		m.caches.Set(name, cd)
+		m.mu.Unlock()
 
 		return derr
 	}
+
+	m.recordEvent(sourceCacheCluster, name, "Cache cluster deleted")
+	m.mu.Unlock()
+
+	// Monitoring is another service, so the stopped-node readings go out with mu
+	// released.
+	m.emitClusterMetrics(name, false)
 
 	return nil
 }
@@ -855,7 +884,7 @@ func (m *Mock) Set(_ context.Context, cacheName, key string, value []byte, ttl t
 
 	cd.items.Set(key, item)
 
-	m.emitMetric("SetCommands", 1, map[string]string{"CacheClusterId": cacheName})
+	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
@@ -867,12 +896,9 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 		return nil, errors.Newf(errors.NotFound, "cache %q not found", cacheName)
 	}
 
-	dims := map[string]string{"CacheClusterId": cacheName}
-
 	item, ok := cd.items.Get(key)
 	if !ok {
-		m.emitMetric("CacheMisses", 1, dims)
-		m.emitMetric("GetCommands", 1, dims)
+		m.emitDataMetric("CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
@@ -881,14 +907,12 @@ func (m *Mock) Get(_ context.Context, cacheName, key string) (*driver.Item, erro
 	now := m.opts.Clock.Now()
 	if item.HasTTL && now.After(item.ExpiresAt) {
 		cd.items.Delete(key)
-		m.emitMetric("CacheMisses", 1, dims)
-		m.emitMetric("GetCommands", 1, dims)
+		m.emitDataMetric("CacheMisses", 1, cacheName)
 
 		return nil, errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric("CacheHits", 1, dims)
-	m.emitMetric("GetCommands", 1, dims)
+	m.emitDataMetric("CacheHits", 1, cacheName)
 
 	data := make([]byte, len(item.Value))
 	copy(data, item.Value)
@@ -917,7 +941,7 @@ func (m *Mock) Delete(_ context.Context, cacheName, key string) error {
 		return errors.Newf(errors.NotFound, "key %q not found in cache %q", key, cacheName)
 	}
 
-	m.emitMetric("DeleteCommands", 1, map[string]string{"CacheClusterId": cacheName})
+	m.emitDataMetric("CurrItems", float64(cd.items.Len()), cacheName)
 
 	return nil
 }
@@ -1046,8 +1070,6 @@ func (m *Mock) IncrBy(_ context.Context, cacheName, key string, delta int64) (in
 		return 0, err
 	}
 
-	m.emitMetric("IncrCommands", 1, map[string]string{"CacheClusterId": cacheName})
-
 	return newVal, nil
 }
 
@@ -1067,8 +1089,6 @@ func (m *Mock) DecrBy(_ context.Context, cacheName, key string, delta int64) (in
 	if err != nil {
 		return 0, err
 	}
-
-	m.emitMetric("DecrCommands", 1, map[string]string{"CacheClusterId": cacheName})
 
 	return newVal, nil
 }

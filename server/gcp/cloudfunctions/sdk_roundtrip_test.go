@@ -45,6 +45,7 @@ func TestSDKCloudFunctionsCreateGetListDelete(t *testing.T) {
 		EntryPoint:        "Hello",
 		AvailableMemoryMb: 128,
 		Timeout:           "60s",
+		HttpsTrigger:      &cloudfunctions.HttpsTrigger{},
 	}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("Create: %v", err)
@@ -175,8 +176,9 @@ func TestSDKCloudFunctionsCall(t *testing.T) {
 	parent := "projects/demo/locations/us-central1"
 
 	if _, err := svc.Projects.Locations.Functions.Create(parent, &cloudfunctions.CloudFunction{
-		Name:    parent + "/functions/echo",
-		Runtime: "go121",
+		Name:         parent + "/functions/echo",
+		Runtime:      "go121",
+		HttpsTrigger: &cloudfunctions.HttpsTrigger{},
 	}).Context(context.Background()).Do(); err != nil {
 		t.Fatalf("Create: %v", err)
 	}

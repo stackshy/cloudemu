@@ -28,6 +28,7 @@
 package vpcaccess
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -62,10 +63,21 @@ type Handler struct {
 	// names 404). Nil in a standalone package server, where this handler serves
 	// its own /operations/ poll.
 	ops *lro.Registry
+
+	// checkNetwork, when set, verifies that a connector's network exists in the
+	// compute networking store and that its range is free of subnetwork ranges.
+	checkNetwork func(ctx context.Context, project, network, cidr string) error
 }
 
 // New returns a Serverless VPC Access handler backed by db.
 func New(db vpcdriver.VPCAccess) *Handler { return &Handler{db: db} }
+
+// SetNetworkChecker wires the cross-check against the compute networks: a
+// connector naming a network that does not exist, or a range overlapping one of
+// its subnetworks, is rejected.
+func (h *Handler) SetNetworkChecker(fn func(ctx context.Context, project, network, cidr string) error) {
+	h.checkNetwork = fn
+}
 
 // SetOperationRegistry wires the shared LRO poller so created operations are
 // resolvable (with their response) through the full server's operations host.

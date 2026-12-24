@@ -39,7 +39,7 @@ func (h *Handler) findBlobsByTags(w http.ResponseWriter, r *http.Request, accoun
 
 	blobs, err := page.FindBlobsByTags(r.Context(), scope, match)
 	if err != nil {
-		writeErr(w, err)
+		h.writeBlobErr(w, r, scope, err)
 		return
 	}
 

@@ -52,6 +52,16 @@ type ContainerEncryptionScope struct {
 	DenyEncryptionScopeOverride bool
 }
 
+// AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
+// type assertion, backing the ARM moveResources action. Account names are
+// global, so a move only re-records the owning subscription and resource
+// group; the account's containers, blobs, keys and settings stay with it.
+type AzureStorageAccountMover interface {
+	// MoveStorageAccount re-homes the named account into sub/rg. It returns a
+	// NotFound error when the account does not exist.
+	MoveStorageAccount(ctx context.Context, name, sub, rg string) error
+}
+
 // AzureStorageAccounts is an OPTIONAL Azure-only capability, discovered by type
 // assertion. It models storage accounts as a namespace of their own: an
 // account is not a container, and each account holds its own containers. The
@@ -147,6 +157,14 @@ var (
 	queueNamePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9]|-[a-z0-9])+$`)
 	tableNamePattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{2,62}$`)
 )
+
+// AzureStorageNameLengthOK reports whether a container or queue name has a
+// legal length (3-63 characters). Real Azure answers a length violation with
+// OutOfRangeInput and a bad character with InvalidResourceName, so the wire
+// handlers check the length first.
+func AzureStorageNameLengthOK(name string) bool {
+	return len(name) >= minAzureContainerNameLen && len(name) <= maxAzureContainerNameLen
+}
 
 // ValidAzureQueueName reports whether name is a legal Azure queue name.
 func ValidAzureQueueName(name string) bool {

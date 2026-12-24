@@ -30,6 +30,8 @@ type elbSnapshot struct {
 	TGAttrs      map[string]map[string]string      `json:"tgAttrs,omitempty"`
 	ListenerAttr map[string]map[string]string      `json:"listenerAttrs,omitempty"`
 	ListenerCert map[string][]string               `json:"listenerCerts,omitempty"`
+	TrustStores  map[string]*trustStoreRec         `json:"trustStores,omitempty"`
+	Capacity     map[string]*capacityRec           `json:"capacity,omitempty"`
 }
 
 // targetHealthSnapshot promotes one (targetKey -> *TargetHealth) entry to an
@@ -147,6 +149,25 @@ func (m *Mock) snapshotAttrs(snap *elbSnapshot) {
 		}
 	}
 	m.listenerCertsMu.RUnlock()
+
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	if len(m.trustStores) > 0 {
+		snap.TrustStores = make(map[string]*trustStoreRec, len(m.trustStores))
+		for k, v := range m.trustStores {
+			snap.TrustStores[k] = cloneTrustStoreRec(v)
+		}
+	}
+
+	if len(m.capacity) > 0 {
+		snap.Capacity = make(map[string]*capacityRec, len(m.capacity))
+
+		for k, v := range m.capacity {
+			c := *v
+			snap.Capacity[k] = &c
+		}
+	}
 }
 
 // Restore rebuilds the mock's state under the original identities: every ARN and
@@ -235,6 +256,8 @@ func (m *Mock) restoreAttrs(snap *elbSnapshot) {
 		m.listenerAttrsMu.Unlock()
 	}
 
+	m.restoreTrustStores(snap)
+
 	if len(snap.ListenerCert) > 0 {
 		m.listenerCertsMu.Lock()
 		for k, v := range snap.ListenerCert {
@@ -242,4 +265,37 @@ func (m *Mock) restoreAttrs(snap *elbSnapshot) {
 		}
 		m.listenerCertsMu.Unlock()
 	}
+}
+
+// restoreTrustStores reinstates trust stores and capacity reservations. A
+// restored trust store reports ACTIVE immediately.
+func (m *Mock) restoreTrustStores(snap *elbSnapshot) {
+	m.tsMu.Lock()
+	defer m.tsMu.Unlock()
+
+	for k, v := range snap.TrustStores {
+		if v.Revocations == nil {
+			v.Revocations = map[int64]*revocationRec{}
+		}
+
+		m.trustStores[k] = v
+	}
+
+	for k, v := range snap.Capacity {
+		m.capacity[k] = v
+	}
+}
+
+// cloneTrustStoreRec deep-copies a record so a snapshot never aliases live state.
+func cloneTrustStoreRec(r *trustStoreRec) *trustStoreRec {
+	c := *r
+	c.Info.Tags = copyStringMap(r.Info.Tags)
+	c.Revocations = make(map[int64]*revocationRec, len(r.Revocations))
+
+	for id, rev := range r.Revocations {
+		rc := *rev
+		c.Revocations[id] = &rc
+	}
+
+	return &c
 }

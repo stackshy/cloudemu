@@ -405,7 +405,7 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 
 	for key := range bkt.versions {
 		liveExists := bkt.objects.Has(key)
-		deleted = append(deleted, pruneKeyVersions(bkt, key, liveExists, doc.Rule, now)...)
+		deleted = append(deleted, m.pruneKeyVersions(bkt, key, liveExists, doc.Rule, now)...)
 	}
 
 	sort.Strings(deleted)
@@ -416,7 +416,7 @@ func (m *Mock) ApplyLifecycleGCS(_ context.Context, bucket string) ([]string, er
 // pruneKeyVersions deletes the noncurrent versions of one key that match a
 // Delete rule, keeping the survivors in archival order. bkt.mu is held by the
 // caller.
-func pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, rules []gcsLifecycleRule, now time.Time) []string {
+func (m *Mock) pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, rules []gcsLifecycleRule, now time.Time) []string {
 	versions := bkt.versions[key]
 	total := len(versions)
 
@@ -435,6 +435,7 @@ func pruneKeyVersions(bkt *bucketMeta, key string, liveExists bool, rules []gcsL
 		newer := (total - 1 - i) + live
 		if noncurrentVersionMatches(v, rules, newer, now) {
 			deleted = append(deleted, key+"#"+strconv.FormatInt(v.Generation, 10))
+			m.softDeleteLocked(bkt, v)
 
 			continue
 		}

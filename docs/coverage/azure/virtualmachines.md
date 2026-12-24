@@ -60,6 +60,36 @@ AzureAvailabilitySets is an optional Azure-only capability for availability
 | `ListAvailabilitySets` | ListAvailabilitySets lists the sets of a subscription, narrowed to one |
 | `PutAvailabilitySet` | PutAvailabilitySet creates or replaces the set. Out-of-range domain |
 
+### AzureCapacityReservations
+
+AzureCapacityReservations is an optional Azure-only capability for capacity
+
+| Operation | Description |
+| --- | --- |
+| `DeleteCapacityReservation` |  |
+| `DeleteCapacityReservationGroup` | DeleteCapacityReservationGroup is FailedPrecondition while the group |
+| `GetCapacityReservation` |  |
+| `GetCapacityReservationGroup` |  |
+| `ListCapacityReservationGroups` |  |
+| `ListCapacityReservations` |  |
+| `PutCapacityReservation` | PutCapacityReservation creates or replaces a reservation. The group |
+| `PutCapacityReservationGroup` | PutCapacityReservationGroup creates or replaces a group. A change to |
+
+### AzureDedicatedHosts
+
+AzureDedicatedHosts is an optional Azure-only capability for dedicated host
+
+| Operation | Description |
+| --- | --- |
+| `DeleteDedicatedHost` |  |
+| `DeleteDedicatedHostGroup` | DeleteDedicatedHostGroup is FailedPrecondition while the group still |
+| `GetDedicatedHost` |  |
+| `GetDedicatedHostGroup` |  |
+| `ListDedicatedHostGroups` | ListDedicatedHostGroups lists the groups of a subscription, narrowed to |
+| `ListDedicatedHosts` |  |
+| `PutDedicatedHost` | PutDedicatedHost creates or replaces a host. The group must exist |
+| `PutDedicatedHostGroup` | PutDedicatedHostGroup creates or replaces a group. A fault domain count |
+
 ### AzureDiskAccessor
 
 AzureDiskAccessor is an optional Azure-only capability for the managed-disk
@@ -96,6 +126,25 @@ AzureDiskUpdater is an optional Azure-only capability for an in-place managed
 | --- | --- |
 | `UpdateVolume` | UpdateVolume mutates the existing volume id in place from cfg (size, sku/ |
 
+### AzureGalleries
+
+AzureGalleries is an optional Azure-only capability for Azure Compute
+
+| Operation | Description |
+| --- | --- |
+| `DeleteGallery` | DeleteGallery is FailedPrecondition while the gallery has image |
+| `DeleteGalleryImage` | DeleteGalleryImage is FailedPrecondition while the definition has |
+| `DeleteGalleryImageVersion` |  |
+| `GetGallery` |  |
+| `GetGalleryImage` |  |
+| `GetGalleryImageVersion` |  |
+| `ListGalleries` |  |
+| `ListGalleryImageVersions` |  |
+| `ListGalleryImages` |  |
+| `PutGallery` | PutGallery creates or replaces a gallery. An invalid name is |
+| `PutGalleryImage` | PutGalleryImage creates or replaces an image definition. The gallery |
+| `PutGalleryImageVersion` | PutGalleryImageVersion creates or replaces a version. The image |
+
 ### AzureProximityPlacementGroups
 
 AzureProximityPlacementGroups is an optional Azure-only capability for
@@ -122,6 +171,16 @@ AzureSSHKeyUpdater is an optional Azure-only capability for the sshPublicKeys
 | Operation | Description |
 | --- | --- |
 | `UpdateKeyPair` | UpdateKeyPair updates the public key and/or tags of an existing key pair. |
+
+### AzureSnapshotController
+
+AzureSnapshotController is an optional Azure-only capability for the managed
+
+| Operation | Description |
+| --- | --- |
+| `GrantSnapshotAccess` | GrantSnapshotAccess issues a time-bounded SAS URI for the snapshot. |
+| `RevokeSnapshotAccess` | RevokeSnapshotAccess revokes any SAS previously granted on the snapshot. |
+| `UpdateSnapshot` | UpdateSnapshot replaces the snapshot's tags when tags is non-nil and grows |
 
 ### AzureVMController
 

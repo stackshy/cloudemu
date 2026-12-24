@@ -100,6 +100,15 @@ type KVDeletedVault struct {
 	ScheduledPurgeDate time.Time
 }
 
+// KVNameAvailability is the result of a vault name check
+// (Microsoft.KeyVault/checkNameAvailability). Reason is AccountNameInvalid or
+// AlreadyExists and is empty when the name is available.
+type KVNameAvailability struct {
+	Available bool
+	Reason    string
+	Message   string
+}
+
 // KeyVaultVaults is the Azure Key Vault control-plane (ARM) surface
 // (Microsoft.KeyVault/vaults), kept off the shared Secrets interface as a
 // type-asserted optional interface, so only the Azure provider models the vault
@@ -144,4 +153,10 @@ type KeyVaultVaults interface {
 	// (TenantID, ObjectID, ApplicationID); nothing else on the vault changes.
 	UpdateVaultAccessPolicies(ctx context.Context, name string, kind KVAccessPolicyUpdateKind,
 		entries []KVAccessPolicy) ([]KVAccessPolicy, error)
+	// CheckVaultNameAvailability reports whether a vault name is valid and
+	// unused. A live or soft-deleted vault of that name makes it unavailable.
+	CheckVaultNameAvailability(ctx context.Context, name string) KVNameAvailability
+	// CheckManagedHSMNameAvailability does the same for a Managed HSM name.
+	// Managed HSMs are not modeled, so a well-formed name is always available.
+	CheckManagedHSMNameAvailability(ctx context.Context, name string) KVNameAvailability
 }

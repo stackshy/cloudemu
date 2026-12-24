@@ -212,8 +212,8 @@ func scaleSetVMInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	azurearm.WriteJSON(w, http.StatusOK, instanceView{
 		Statuses: []instanceViewStatus{
-			{Code: "ProvisioningState/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded"},
-			{Code: "PowerState/" + power, Level: "Info", DisplayStatus: "VM " + power},
+			succeededStatus(),
+			{Code: "PowerState/" + power, Level: statusLevelInfo, DisplayStatus: "VM " + power},
 		},
 	})
 }
@@ -241,7 +241,7 @@ func scaleSetInstanceView(w http.ResponseWriter, r *http.Request, rp azurearm.Re
 	azurearm.WriteJSON(w, http.StatusOK, vmssInstanceViewResponse{
 		VirtualMachine: &vmssVMStatusesSummary{StatusesSummary: summary},
 		Statuses: []instanceViewStatus{
-			{Code: "ProvisioningState/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded"},
+			succeededStatus(),
 		},
 	})
 }
@@ -283,7 +283,7 @@ func toVMSSVMResponse(rp azurearm.ResourcePath, vm providervm.ScaleSetVM, locati
 			ProvisioningState: defaultIfEmpty(vm.ProvisioningState, "Succeeded"),
 			InstanceView: &instanceView{
 				Statuses: []instanceViewStatus{
-					{Code: "ProvisioningState/succeeded", Level: "Info", DisplayStatus: "Provisioning succeeded"},
+					succeededStatus(),
 					{Code: "PowerState/" + power, Level: "Info", DisplayStatus: "VM " + power},
 				},
 			},

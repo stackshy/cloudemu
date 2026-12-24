@@ -1,0 +1,175 @@
+package cloudrun
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stackshy/cloudemu/v2/config"
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
+)
+
+func newMockWithJob(t *testing.T) *Mock {
+	t.Helper()
+
+	m := New(config.NewOptions())
+
+	_, err := m.CreateJob(context.Background(), driver.JobConfig{
+		Name: "j", TaskCount: 2, Containers: []driver.Container{{Name: "c", Image: "img", Args: []string{"x"}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return m
+}
+
+func TestCancelExecutionCancelsUnfinishedTasks(t *testing.T) {
+	m := newMockWithJob(t)
+	ctx := context.Background()
+
+	exec, err := m.RunJob(ctx, "j")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate an in-flight execution: one task done, one still running.
+	m.mu.Lock()
+	stored, _ := m.executions.Get(exec.Name)
+	stored.Tasks[1].State = taskRunning
+	stored.SucceededCount, stored.RunningCount = 1, 1
+	m.mu.Unlock()
+
+	got, err := m.CancelExecution(ctx, exec.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.CancelledCount != 1 || got.RunningCount != 0 || got.SucceededCount != 1 ||
+		got.Tasks[1].State != taskCanceled || got.Tasks[0].State != taskSucceeded ||
+		got.Conditions[0].State != stateFailed || got.Conditions[0].Reason != reasonCancel {
+		t.Fatalf("canceled execution = %+v", got)
+	}
+
+	if _, err := m.CancelExecution(ctx, "nope"); !cerrors.IsNotFound(err) {
+		t.Fatalf("cancel missing = %v, want NotFound", err)
+	}
+}
+
+func TestTasksAndDeleteExecution(t *testing.T) {
+	m := newMockWithJob(t)
+	ctx := context.Background()
+
+	exec, _ := m.RunJob(ctx, "j")
+
+	tasks, err := m.ListTasks(ctx, exec.Name)
+	if err != nil || len(tasks) != 2 || tasks[1].Name != exec.Name+"-1" || tasks[1].Job != "j" {
+		t.Fatalf("tasks = %+v err=%v", tasks, err)
+	}
+
+	task, err := m.GetTask(ctx, "projects/p/locations/l/jobs/j/executions/"+exec.Name+"/tasks/"+exec.Name+"-0")
+	if err != nil || task.Index != 0 {
+		t.Fatalf("task = %+v err=%v", task, err)
+	}
+
+	for _, bad := range []string{exec.Name + "-7", exec.Name + "-x", "zzz", "nojob-1"} {
+		if _, err := m.GetTask(ctx, bad); !cerrors.IsNotFound(err) {
+			t.Errorf("GetTask(%q) = %v, want NotFound", bad, err)
+		}
+	}
+
+	if _, err := m.DeleteExecution(ctx, exec.Name); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := m.ListTasks(ctx, exec.Name); !cerrors.IsNotFound(err) {
+		t.Fatalf("tasks after delete = %v, want NotFound", err)
+	}
+
+	if _, err := m.DeleteExecution(ctx, exec.Name); !cerrors.IsNotFound(err) {
+		t.Fatalf("second delete = %v, want NotFound", err)
+	}
+}
+
+func TestRunJobWithOptions(t *testing.T) {
+	m := newMockWithJob(t)
+	ctx := context.Background()
+
+	exec, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{
+		TaskCount:          4,
+		Timeout:            "5s",
+		ContainerOverrides: []driver.ContainerOverride{{ClearArgs: true, Env: []driver.EnvVar{{Name: "K", Value: "V"}}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c := exec.Containers[0]
+	if exec.TaskCount != 4 || len(exec.Tasks) != 4 || exec.Timeout != "5s" || len(c.Args) != 0 || len(c.Env) != 1 {
+		t.Fatalf("execution = %+v", exec)
+	}
+
+	job, _ := m.GetJob(ctx, "j")
+	if job.TaskCount != 2 || len(job.Containers[0].Args) != 1 {
+		t.Fatalf("job mutated: %+v", job)
+	}
+
+	before := job.ExecutionCount
+
+	if _, err := m.RunJobWithOptions(ctx, "j", driver.RunOptions{ValidateOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+
+	if job, _ = m.GetJob(ctx, "j"); job.ExecutionCount != before {
+		t.Fatal("validateOnly run counted as an execution")
+	}
+
+	bad := []driver.RunOptions{
+		{TaskCount: -1},
+		{TaskCount: maxTaskCount + 1},
+		{ContainerOverrides: []driver.ContainerOverride{{Name: "ghost"}}},
+	}
+	for _, o := range bad {
+		if _, err := m.RunJobWithOptions(ctx, "j", o); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("RunJobWithOptions(%+v) = %v, want InvalidArgument", o, err)
+		}
+	}
+}
+
+func TestValidationRejectsBadInput(t *testing.T) {
+	m := New(config.NewOptions())
+	ctx := context.Background()
+	ok := []driver.Container{{Image: "i"}}
+
+	jobs := []driver.JobConfig{
+		{Name: "Bad", Containers: ok},
+		{Name: "9lives", Containers: ok},
+		{Name: "trail-", Containers: ok},
+		{Name: "j", Containers: ok, TaskCount: -1},
+		{Name: "j", Containers: ok, TaskCount: maxTaskCount + 1},
+		{Name: "j", Containers: ok, Parallelism: -1},
+		{Name: "j"},
+		{Name: "j", Containers: []driver.Container{{Name: "x"}}},
+	}
+	for _, cfg := range jobs {
+		if _, err := m.CreateJob(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CreateJob(%+v) = %v, want InvalidArgument", cfg, err)
+		}
+	}
+
+	svcs := []driver.ServiceConfig{
+		{Name: "Bad_Name", Containers: ok},
+		{Name: "a" + strings.Repeat("b", 49), Containers: ok},
+		{Name: "s"},
+	}
+	for _, cfg := range svcs {
+		if _, err := m.CreateService(ctx, cfg); !cerrors.IsInvalidArgument(err) {
+			t.Errorf("CreateService(%q) = %v, want InvalidArgument", cfg.Name, err)
+		}
+	}
+
+	if _, err := m.CreateJob(ctx, driver.JobConfig{Name: "ok-1", Containers: ok}); err != nil {
+		t.Fatalf("valid job: %v", err)
+	}
+}

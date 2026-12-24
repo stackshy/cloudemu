@@ -3,6 +3,7 @@ package firestore
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"strconv"
@@ -59,6 +60,9 @@ type Mock struct {
 	collections map[string]*collectionData
 	opts        *config.Options
 	monitoring  mondriver.Monitoring
+	databases   map[string]bool // named databases, keyed by project and id
+	admin       AdminState
+	adminBlob   json.RawMessage // restored admin records awaiting registration
 }
 
 // SetMonitoring sets the monitoring backend for auto-metric generation.

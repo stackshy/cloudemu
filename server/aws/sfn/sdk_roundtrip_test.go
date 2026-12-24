@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awsconfig "github.com/aws/aws-sdk-go-v2/config"
@@ -245,41 +246,68 @@ func TestSDKActivities(t *testing.T) {
 func TestSDKRedriveExecution(t *testing.T) {
 	ctx := context.Background()
 	c := newSFNClient(t)
+
+	act, err := c.CreateActivity(ctx, &awssfn.CreateActivityInput{Name: aws.String("redrive-worker")})
+	if err != nil {
+		t.Fatalf("CreateActivity: %v", err)
+	}
+
 	sm, err := c.CreateStateMachine(ctx, &awssfn.CreateStateMachineInput{
-		Name:       aws.String("redrive"),
-		Definition: aws.String(`{"StartAt":"Boom","States":{"Boom":{"Type":"Fail","Error":"Bad","Cause":"broken"}}}`),
-		RoleArn:    aws.String("arn:aws:iam::123456789012:role/svc"),
+		Name: aws.String("redrive"),
+		Definition: aws.String(`{"StartAt":"Work","States":{"Work":{"Type":"Task","Resource":"` +
+			aws.ToString(act.ActivityArn) + `","End":true}}}`),
+		RoleArn: aws.String("arn:aws:iam::123456789012:role/svc"),
 	})
 	if err != nil {
 		t.Fatalf("CreateStateMachine: %v", err)
 	}
 
 	start, err := c.StartExecution(ctx, &awssfn.StartExecutionInput{
-		StateMachineArn: sm.StateMachineArn, Name: aws.String("r1"),
+		StateMachineArn: sm.StateMachineArn, Name: aws.String("r1"), Input: aws.String(`{"n":1}`),
 	})
 	if err != nil {
 		t.Fatalf("StartExecution: %v", err)
 	}
 
-	out, err := c.RedriveExecution(ctx, &awssfn.RedriveExecutionInput{ExecutionArn: start.ExecutionArn})
-	if err != nil {
-		t.Fatalf("RedriveExecution of a FAILED execution: %v", err)
-	}
-
-	if out.RedriveDate == nil {
-		t.Fatal("RedriveExecution: expected a redriveDate")
-	}
-
-	desc, err := c.DescribeExecution(ctx, &awssfn.DescribeExecutionInput{ExecutionArn: start.ExecutionArn})
-	if err != nil || desc.RedriveCount == nil || *desc.RedriveCount != 1 || desc.RedriveStatus != "NOT_REDRIVABLE" {
-		t.Fatalf("DescribeExecution after redrive = %+v (%v)", desc, err)
-	}
-
-	// The redriven execution SUCCEEDED, so a second redrive is the typed
-	// ExecutionNotRedrivable error.
+	// A RUNNING execution is not redrivable.
 	_, err = c.RedriveExecution(ctx, &awssfn.RedriveExecutionInput{ExecutionArn: start.ExecutionArn})
 
 	var notRedrivable *sfntypes.ExecutionNotRedrivable
+	if !errors.As(err, &notRedrivable) {
+		t.Fatalf("RedriveExecution of a RUNNING execution = %v, want ExecutionNotRedrivable", err)
+	}
+
+	if _, err = c.StopExecution(ctx, &awssfn.StopExecutionInput{
+		ExecutionArn: start.ExecutionArn, Error: aws.String("Oops"), Cause: aws.String("stopped"),
+	}); err != nil {
+		t.Fatalf("StopExecution: %v", err)
+	}
+
+	out, err := c.RedriveExecution(ctx, &awssfn.RedriveExecutionInput{ExecutionArn: start.ExecutionArn})
+	if err != nil || out.RedriveDate == nil {
+		t.Fatalf("RedriveExecution of an ABORTED execution: %v %+v", err, out)
+	}
+
+	// The redrive resumed at Work, which is parked on the activity again.
+	task, err := c.GetActivityTask(ctx, &awssfn.GetActivityTaskInput{ActivityArn: act.ActivityArn})
+	if err != nil || aws.ToString(task.TaskToken) == "" || aws.ToString(task.Input) != `{"n":1}` {
+		t.Fatalf("GetActivityTask = %+v (%v), want the original input", task, err)
+	}
+
+	if _, err = c.SendTaskSuccess(ctx, &awssfn.SendTaskSuccessInput{
+		TaskToken: task.TaskToken, Output: aws.String(`{"done":true}`),
+	}); err != nil {
+		t.Fatalf("SendTaskSuccess: %v", err)
+	}
+
+	desc := awaitStatus(t, c, start.ExecutionArn, sfntypes.ExecutionStatusSucceeded)
+	if desc.RedriveCount == nil || *desc.RedriveCount != 1 || aws.ToString(desc.Output) != `{"done":true}` ||
+		desc.Error != nil || desc.Cause != nil || desc.RedriveStatus != "NOT_REDRIVABLE" {
+		t.Fatalf("DescribeExecution after redrive = %+v", desc)
+	}
+
+	// The redriven execution SUCCEEDED, so a second redrive is the typed error.
+	_, err = c.RedriveExecution(ctx, &awssfn.RedriveExecutionInput{ExecutionArn: start.ExecutionArn})
 	if !errors.As(err, &notRedrivable) {
 		t.Fatalf("second RedriveExecution = %v, want *types.ExecutionNotRedrivable", err)
 	}
@@ -731,4 +759,28 @@ func TestSDKGetExecutionHistoryStateDetails(t *testing.T) {
 	if !sawEntered || !sawExited {
 		t.Fatalf("missing populated StateEntered/StateExited details (entered=%v exited=%v)", sawEntered, sawExited)
 	}
+}
+
+// awaitStatus polls DescribeExecution until the execution reaches want.
+func awaitStatus(t *testing.T, c *awssfn.Client, arn *string, want sfntypes.ExecutionStatus) *awssfn.DescribeExecutionOutput {
+	t.Helper()
+
+	var desc *awssfn.DescribeExecutionOutput
+
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		var err error
+
+		desc, err = c.DescribeExecution(context.Background(), &awssfn.DescribeExecutionInput{ExecutionArn: arn})
+		if err != nil {
+			t.Fatalf("DescribeExecution: %v", err)
+		}
+
+		if desc.Status == want {
+			return desc
+		}
+	}
+
+	t.Fatalf("execution never reached %s (last %s)", want, desc.Status)
+
+	return nil
 }

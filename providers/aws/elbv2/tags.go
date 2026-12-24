@@ -16,6 +16,8 @@ func (m *Mock) AddResourceTags(_ context.Context, arn string, tags map[string]st
 	case addTagsToStore(m.tgs, arn, tags, tgTagsGet, tgTagsSet):
 	case addTagsToStore(m.listeners, arn, tags, listenerTagsGet, listenerTagsSet):
 	case addTagsToStore(m.rules, arn, tags, ruleTagsGet, ruleTagsSet):
+	default:
+		m.addTrustStoreTags(arn, tags)
 	}
 
 	return nil
@@ -29,6 +31,8 @@ func (m *Mock) RemoveResourceTags(_ context.Context, arn string, keys []string) 
 	case removeTagsFromStore(m.tgs, arn, keys, tgTagsGet):
 	case removeTagsFromStore(m.listeners, arn, keys, listenerTagsGet):
 	case removeTagsFromStore(m.rules, arn, keys, ruleTagsGet):
+	default:
+		m.removeTrustStoreTags(arn, keys)
 	}
 
 	return nil

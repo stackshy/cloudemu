@@ -176,6 +176,7 @@ func matchesQueueOp(method, comp string) bool {
 // ServeHTTP routes on the parsed path shape.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Ms-Version", xmsVersion)
+	azurearm.SetStorageRequestIDs(w, r)
 
 	account, path := h.resolve(r)
 	queue, sub, msgID := parseQueuePath(path)
@@ -276,9 +277,7 @@ func getQueueMetadata(w http.ResponseWriter, r *http.Request, svc mqdriver.Azure
 
 	w.Header().Set("x-ms-approximate-messages-count", strconv.Itoa(meta.ApproximateMessageCount))
 
-	for k, v := range meta.Metadata {
-		w.Header().Set("x-ms-meta-"+k, v)
-	}
+	azurearm.WriteStorageMetadata(w, meta.Metadata)
 
 	w.WriteHeader(http.StatusOK)
 }
@@ -294,7 +293,13 @@ func setQueueMetadata(w http.ResponseWriter, r *http.Request, svc mqdriver.Azure
 
 func (h *Handler) createQueue(w http.ResponseWriter, r *http.Request, queue string) {
 	if _, name := storagedriver.SplitAzureContainerKey(queue); !storagedriver.ValidAzureQueueName(name) {
+		if !storagedriver.AzureStorageNameLengthOK(name) {
+			writeError(w, http.StatusBadRequest, "OutOfRangeInput", "The specified resource name length is not within the permissible limits.")
+			return
+		}
+
 		writeError(w, http.StatusBadRequest, "InvalidResourceName", "The specified resource name contains invalid characters.")
+
 		return
 	}
 
@@ -360,26 +365,6 @@ func (h *Handler) deleteQueue(w http.ResponseWriter, r *http.Request, queue stri
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (h *Handler) listQueues(w http.ResponseWriter, r *http.Request, account string) {
-	prefix := r.URL.Query().Get("prefix")
-
-	queues, err := h.mq.ListQueues(r.Context(), "")
-	if err != nil {
-		writeErr(w, err)
-		return
-	}
-
-	out := listQueuesResult{Prefix: prefix}
-
-	for _, qi := range queues {
-		if name, ok := inAccount(qi.Name, account); ok && strings.HasPrefix(name, prefix) {
-			out.Queues.Queues = append(out.Queues.Queues, queueXML{Name: name})
-		}
-	}
-
-	writeXML(w, http.StatusOK, out)
-}
-
 // messagesOp handles POST (enqueue) and GET (dequeue) on /{queue}/messages.
 func (h *Handler) messagesOp(w http.ResponseWriter, r *http.Request, queue string) {
 	switch r.Method {
@@ -442,7 +427,7 @@ func (h *Handler) enqueue(w http.ResponseWriter, r *http.Request, queue string) 
 		MessageID:       out.MessageID,
 		InsertionTime:   now.Format(http.TimeFormat),
 		ExpirationTime:  displayExpiry(out.ExpiresAt).UTC().Format(http.TimeFormat),
-		PopReceipt:      out.PopReceipt,
+		PopReceipt:      encodePopReceipt(out.PopReceipt),
 		TimeNextVisible: now.Add(time.Duration(visTimeout) * time.Second).Format(http.TimeFormat),
 	}}}
 
@@ -488,7 +473,7 @@ func (h *Handler) dequeue(w http.ResponseWriter, r *http.Request, queue string) 
 			MessageID:       m.MessageID,
 			InsertionTime:   m.InsertedAt.UTC().Format(http.TimeFormat),
 			ExpirationTime:  displayExpiry(m.ExpiresAt).UTC().Format(http.TimeFormat),
-			PopReceipt:      m.ReceiptHandle,
+			PopReceipt:      encodePopReceipt(m.ReceiptHandle),
 			TimeNextVisible: timeNextVisible,
 			DequeueCount:    int64(m.ReceiveCount),
 			MessageText:     m.Body,
@@ -594,7 +579,7 @@ func (h *Handler) deleteMessage(w http.ResponseWriter, r *http.Request, queue st
 		return
 	}
 
-	if err := h.mq.DeleteMessage(r.Context(), url, popReceipt); err != nil {
+	if err := h.mq.DeleteMessage(r.Context(), url, decodePopReceipt(popReceipt)); err != nil {
 		// The queue was already resolved, so a NotFound here means the message or
 		// its pop receipt did not match: Azure returns 404 MessageNotFound.
 		if cerrors.IsNotFound(err) {
@@ -645,7 +630,7 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 		return
 	}
 
-	res, err := svc.UpdateMessage(r.Context(), url, msgID, popReceipt, visTimeout, body)
+	res, err := svc.UpdateMessage(r.Context(), url, msgID, decodePopReceipt(popReceipt), visTimeout, body)
 	if err != nil {
 		// The queue was already resolved, so a NotFound here means the message
 		// or its pop receipt did not match.
@@ -659,7 +644,7 @@ func (h *Handler) updateMessage(w http.ResponseWriter, r *http.Request, queue, m
 		return
 	}
 
-	w.Header().Set("x-ms-popreceipt", res.PopReceipt)
+	w.Header().Set("X-Ms-Popreceipt", encodePopReceipt(res.PopReceipt))
 	w.Header().Set("x-ms-time-next-visible", res.TimeNextVisible.UTC().Format(http.TimeFormat))
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -798,19 +783,7 @@ func readMessageText(w http.ResponseWriter, r *http.Request) (*string, error) {
 
 // metadataFromHeaders collects x-ms-meta-{name} request headers into a map.
 func metadataFromHeaders(h http.Header) map[string]string {
-	const prefix = "X-Ms-Meta-"
-
-	out := make(map[string]string)
-
-	for k, vals := range h {
-		if len(vals) == 0 || !strings.HasPrefix(k, prefix) {
-			continue
-		}
-
-		out[strings.TrimPrefix(k, prefix)] = vals[0]
-	}
-
-	return out
+	return azurearm.StorageMetadata(h)
 }
 
 func writeXML(w http.ResponseWriter, status int, v any) {

@@ -3,6 +3,7 @@ package keyvault
 import (
 	"context"
 	"math/big"
+	"sort"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/errors"
@@ -128,6 +129,8 @@ func (m *Mock) ListKeys(_ context.Context, vault string) ([]driver.KVKey, error)
 		kd.mu.RUnlock()
 	}
 
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
+
 	return out, nil
 }
 
@@ -195,8 +198,6 @@ func applyKeyPatch(v *keyVersion, patch driver.KVKeyPatch) {
 }
 
 // DeleteKey soft-deletes a key and returns its deleted view.
-//
-//nolint:dupl // parallel certificate/key soft-delete; the shared shape is intentional
 func (m *Mock) DeleteKey(_ context.Context, vault, name string) (*driver.KVDeletedKey, error) {
 	kd := liveKey(m.vault(vault).keys, name)
 	if kd == nil {
@@ -261,6 +262,8 @@ func (m *Mock) ListDeletedKeys(_ context.Context, vault string) ([]driver.KVDele
 		}
 		kd.mu.RUnlock()
 	}
+
+	sort.Slice(out, func(a, b int) bool { return out[a].Name < out[b].Name })
 
 	return out, nil
 }

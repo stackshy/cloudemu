@@ -9,6 +9,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/providers/azure/armoverlay"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // propertyOverlay remembers the request properties an ARM handler did not model
@@ -30,6 +31,7 @@ type PropertyStore interface {
 	Capture(id string, props map[string]any)
 	Lookup(id string) map[string]any
 	EvictTree(id string)
+	MoveTree(mv scope.Move)
 }
 
 // newPropertyOverlay returns an overlay over store; a nil store gets a private
@@ -99,21 +101,69 @@ func (o *propertyOverlay) evictTree(id string) {
 	o.store.EvictTree(id)
 }
 
+// moveTree re-keys the entries of a resource that moved to another group, so
+// its unmodeled properties answer at the new id. The new root is normalized
+// the way capture keys entries.
+func (o *propertyOverlay) moveTree(mv scope.Move) {
+	mv.NewRoot = normalizeOverlayKey(mv.NewRoot)
+	o.store.MoveTree(mv)
+}
+
 // echoUnmodeledProperties wraps next so that unmodeled properties on ARM
 // resource requests survive into the response. It only engages for ARM resource
 // paths (which begin with /subscriptions/) so the storage/table/queue
 // data-plane handlers (which return XML or binary) are never buffered or
 // rewritten. Non-JSON responses, error responses, and responses without a
 // top-level id/properties pair pass through untouched. A successful DELETE also
-// clears the tags-at-scope sets of the deleted resource and everything under
-// it, so a resource recreated with the same id starts without stale tags.
-func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, scopeTags treeEvicter) http.Handler {
-	return &overlayHandler{next: next, overlay: overlay, scopeTags: scopeTags}
+// clears what the evicters keep at and under the deleted id (the tags-at-scope
+// sets, Event Grid extension subscriptions), so a resource recreated with the
+// same id starts clean. Every successful write is reported to observers.
+func echoUnmodeledProperties(next http.Handler, overlay *propertyOverlay, evicters []treeEvicter,
+	observers []resourceWriteObserver,
+) http.Handler {
+	return &overlayHandler{next: next, overlay: overlay, evicters: evicters, observers: observers}
 }
 
-// treeEvicter drops every entry at or under an ARM id.
+// treeEvicter drops every entry at or under an ARM id. Handlers that keep state
+// attached to other resources by id (Event Grid extension subscriptions)
+// implement it so that state goes away with the resource.
 type treeEvicter interface {
 	EvictTree(id string)
+}
+
+// resourceWriteObserver is told about every ARM write (PUT, PATCH, DELETE,
+// POST) the server answered with a 2xx. Event Grid implements it to publish
+// Resource Manager events.
+type resourceWriteObserver interface {
+	ObserveResourceWrite(r *http.Request)
+}
+
+// collectTreeEvicters returns the handlers that implement treeEvicter, in
+// registration order.
+func collectTreeEvicters[H any](handlers []H) []treeEvicter {
+	var out []treeEvicter
+
+	for _, h := range handlers {
+		if e, ok := any(h).(treeEvicter); ok {
+			out = append(out, e)
+		}
+	}
+
+	return out
+}
+
+// collectWriteObservers returns the handlers that implement
+// resourceWriteObserver, in registration order.
+func collectWriteObservers[H any](handlers []H) []resourceWriteObserver {
+	var out []resourceWriteObserver
+
+	for _, h := range handlers {
+		if o, ok := any(h).(resourceWriteObserver); ok {
+			out = append(out, o)
+		}
+	}
+
+	return out
 }
 
 // overlayHandler is the handler echoUnmodeledProperties returns: next wrapped
@@ -121,11 +171,13 @@ type treeEvicter interface {
 type overlayHandler struct {
 	next      http.Handler
 	overlay   *propertyOverlay
-	scopeTags treeEvicter
+	evicters  []treeEvicter
+	observers []resourceWriteObserver
 }
 
 func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) {
+	if !strings.HasPrefix(r.URL.Path, "/subscriptions/") || isTagsAtScope(r.URL.Path) || isDeployment(r.URL.Path) ||
+		isGenericResourceListing(r.URL.Path) {
 		h.next.ServeHTTP(w, r)
 		return
 	}
@@ -142,12 +194,22 @@ func (h *overlayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rec := &captureWriter{ResponseWriter: w}
 	h.next.ServeHTTP(rec, r)
 
-	if r.Method == http.MethodDelete && rec.status >= 200 && rec.status < 300 {
+	succeeded := rec.status >= 200 && rec.status < 300
+
+	if r.Method == http.MethodDelete && succeeded {
 		id := deletedIDFromPath(r.URL.Path)
 		h.overlay.evictTree(id)
 
-		if h.scopeTags != nil && id != "" {
-			h.scopeTags.EvictTree(id)
+		if id != "" {
+			for _, e := range h.evicters {
+				e.EvictTree(id)
+			}
+		}
+	}
+
+	if succeeded && r.Method != http.MethodGet && r.Method != http.MethodHead {
+		for _, o := range h.observers {
+			o.ObserveResourceWrite(r)
 		}
 	}
 
@@ -498,13 +560,15 @@ func captureUnmodeled(
 // request-capture path and are correctly left alone.
 //
 // 2. Exact-match keys: the Notification Hubs PNS credential blocks, which
-// carry secrets but do not end in the suffixes, the Container Apps storage
-// accountKey, and the API Management delegation validationKey (served only by its listSecrets action). toHubJSON (notificationhubs)
-// models only name/registrationTtl and drops these; real Azure serves them only
+// carry secrets but do not end in the suffixes, and the API Management
+// delegation validationKey (served only by its listSecrets action). toHubJSON
+// (notificationhubs) models only name/registrationTtl and drops these; real Azure serves them only
 // via GetPnsCredentials, never the generic hub GET. Each is an object, so
 // denylisting the key skips the whole credential subtree.
 //
-// 3. Path-aware rule: a bare "value" key is write-only only when its immediate
+// 3. Path-aware rules: azureFile.accountKey (Container Apps environment
+// storages) is write-only only under an azureFile parent, so an accountKey on
+// any other resource round-trips. A bare "value" key is write-only only when its immediate
 // containing key is "secrets": Container Apps configuration.secrets[].value,
 // the one secret input whose owning handler models the secret (echoing its name)
 // but omits the value on read, exactly as real Azure does (values are served
@@ -530,15 +594,19 @@ func writeOnlyProperty(parent, key string) bool {
 		return true
 	}
 
+	// accountKey is write-only only inside the Container Apps environment
+	// storage's azureFile block; a modeled or unmodeled accountKey anywhere else
+	// (a Cosmos or Storage resource echoing a name, say) is ordinary data.
+	if lower == "accountkey" && strings.EqualFold(parent, "azureFile") {
+		return true
+	}
+
 	switch lower {
 	case "gcmcredential", "apnscredential", "wnscredential",
 		"admcredential", "baiducredential", "mpnscredential",
 		// API Management delegation settings: the validation key is accepted on
 		// PUT and served only by portalsettings/delegation/listSecrets.
 		"validationkey",
-		// Container Apps environment storages: azureFile.accountKey is accepted
-		// on PUT and never returned.
-		"accountkey",
 		// VM extensions: protectedSettings is accepted on PUT and never returned.
 		"protectedsettings":
 		return true

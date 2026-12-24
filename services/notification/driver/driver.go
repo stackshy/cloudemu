@@ -96,6 +96,10 @@ type TopicInfo struct {
 	FifoTopic                 bool
 	ContentBasedDeduplication bool
 
+	// DataProtectionPolicy is the JSON data protection policy stored by AWS SNS
+	// PutDataProtectionPolicy; empty when none is set.
+	DataProtectionPolicy string
+
 	// SignatureVersion, TracingConfig, ArchivePolicy, and the delivery-status
 	// feedback family mirror the TopicConfig fields of the same name; see
 	// there for what each means. Empty means unset; GetTopicAttributes omits an

@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
+	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 )
 
 var (
@@ -188,6 +189,8 @@ func (fn *deployedFunc) run(ctx context.Context, event []byte) (config.FunctionR
 
 	handlerFile := fn.handlerPath(file)
 	cmd, logs := fn.buildCmd(runCtx, fn.runnerPath, handlerFile, function, resultPath, event)
+	addHTTPRequest(ctx, cmd)
+
 	runErr := cmd.Run()
 
 	res, readErr := readRunResult(resultPath)
@@ -204,6 +207,19 @@ func (fn *deployedFunc) run(ctx context.Context, event []byte) (config.FunctionR
 		FunctionError: res.Error,
 		ErrorType:     res.ErrorType,
 	}, nil
+}
+
+// addHTTPRequest hands the runner the method, path, query and headers of an
+// invocation that came over HTTP.
+func addHTTPRequest(ctx context.Context, cmd *exec.Cmd) {
+	req, ok := sdrv.HTTPRequestFrom(ctx)
+	if !ok {
+		return
+	}
+
+	if raw, err := json.Marshal(req); err == nil {
+		cmd.Env = append(cmd.Env, "_CLOUDEMU_HTTP_REQUEST="+string(raw))
+	}
 }
 
 // handlerPath returns the handler source file for file (a path without an

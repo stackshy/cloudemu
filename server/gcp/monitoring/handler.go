@@ -1,122 +1,167 @@
 // Package monitoring implements the GCP Cloud Monitoring REST API surface.
-// cloud.google.com/go/monitoring uses gRPC by default; this handler covers the
-// REST equivalent (google.golang.org/api/monitoring/v3) for HTTP-level testing.
+// cloud.google.com/go/monitoring uses gRPC, which is not served; this handler
+// covers the REST equivalent (google.golang.org/api/monitoring/v3, gcloud and
+// Terraform).
 //
-// Supported collections under /v3/projects/{p}/:
-//
-//	alertPolicies         : create/get/list/patch/delete
-//	timeSeries            : list (read metric points) / create (ingest points)
-//	metricDescriptors     : list/get/create
-//	notificationChannels  : create/list/get/delete
+// Served under /v3/projects/{p}/: alertPolicies, timeSeries, metricDescriptors,
+// monitoredResourceDescriptors, notificationChannels,
+// notificationChannelDescriptors, uptimeCheckConfigs, groups, services (and
+// their serviceLevelObjectives) and snoozes.
 package monitoring
 
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mondriver "github.com/stackshy/cloudemu/v2/services/monitoring/driver"
 )
 
 const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 1 << 20
+
+	statusInvalid = "INVALID_ARGUMENT"
+	statusMissing = "NOT_FOUND"
+	statusMethod  = "METHOD_NOT_ALLOWED"
+
+	collTimeSeries = "timeSeries"
+	segMembers     = "members"
 )
 
-// Handler serves GCP Cloud Monitoring REST requests.
-//
-// The portable monitoring driver models a threshold Alarm, not GCP's richer
-// alert-policy shape (conditions, combiner, notificationChannels, userLabels).
-// To avoid dropping those on read, the full policy is held here keyed by its
-// opaque numeric id; the driver alarm is kept as an existence marker. Custom
-// metric descriptors created via metricDescriptors.create are held here too.
-//
-// Each project is its own metrics scope: policies and descriptors are keyed by
-// projectctx.Key(project, id), and time series carry their project in the
-// project_id label.
+// Handler serves GCP Cloud Monitoring REST requests. All state and rules live
+// in the monitoring backend.
 type Handler struct {
 	mon mondriver.Monitoring
-	// defaultProject owns series emitted without a project_id label.
-	defaultProject string
-
-	mu          sync.RWMutex
-	policies    map[string]alertPolicy      // keyed by project and opaque policy id
-	descriptors map[string]metricDescriptor // custom descriptors keyed by project and metric type
-	seq         atomic.Uint64
 }
 
-// New returns a Cloud Monitoring handler. defaultProject owns series emitted
-// without a project_id label.
-func New(m mondriver.Monitoring, defaultProject string) *Handler {
-	return &Handler{
-		mon:            m,
-		defaultProject: defaultProject,
-		policies:       make(map[string]alertPolicy),
-		descriptors:    make(map[string]metricDescriptor),
+// New returns a Cloud Monitoring handler.
+func New(m mondriver.Monitoring) *Handler {
+	return &Handler{mon: m}
+}
+
+func collections() []string {
+	return []string{
+		collTimeSeries, mondriver.GCPAlertPolicies, mondriver.GCPMetricDescriptors, mondriver.GCPNotificationChannels,
+		mondriver.GCPChannelDescriptors, mondriver.GCPMonitoredResourceDescriptors, mondriver.GCPUptimeCheckConfigs,
+		mondriver.GCPGroups, mondriver.GCPServices, mondriver.GCPSnoozes,
 	}
-}
-
-// monitoringCollections is the set of Cloud Monitoring collection segments this
-// handler serves under /v3/projects/{p}/.
-func monitoringCollections() []string {
-	return []string{"alertPolicies", "timeSeries", "metricDescriptors", "notificationChannels"}
 }
 
 // Matches returns true for the Cloud Monitoring collections under /v3/projects/.
 func (*Handler) Matches(r *http.Request) bool {
-	p := r.URL.Path
-	if !strings.HasPrefix(p, "/v3/projects/") {
+	rest, ok := strings.CutPrefix(r.URL.Path, "/v3/projects/")
+	if !ok {
 		return false
 	}
 
-	for _, c := range monitoringCollections() {
-		if strings.Contains(p, "/"+c) {
-			return true
-		}
-	}
+	parts := strings.Split(rest, "/")
 
-	return false
+	return len(parts) > 1 && slices.Contains(collections(), parts[1])
 }
 
-// ServeHTTP routes by the collection segment, then by method/resource shape.
-func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	parts := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+// route is a parsed resource path: the collection under parent and the
+// resource id, empty for the collection itself.
+type route struct {
+	parent string
+	kind   string
+	id     string
+	// members marks groups/{id}/members.
+	members bool
+}
 
+func (rt route) name() string {
+	return rt.parent + "/" + rt.kind + "/" + rt.id
+}
+
+func parseRoute(path string) (route, bool) {
 	const (
-		minParts   = 4 // v3 / projects / {p} / {collection}
-		idxProject = 2
-		idxColl    = 3
-		idxRest    = 4
+		idxKind = 3
+		idxID   = 4
+		minLen  = 4
 	)
 
-	if len(parts) < minParts {
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown path")
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) < minLen {
+		return route{}, false
+	}
+
+	rt := route{parent: parts[1] + "/" + parts[2], kind: parts[idxKind]}
+	if len(parts) == minLen {
+		return rt, true
+	}
+
+	// Metric types contain slashes.
+	if rt.kind == mondriver.GCPMetricDescriptors {
+		rt.id = strings.Join(parts[idxID:], "/")
+
+		return rt, true
+	}
+
+	rt.id = parts[idxID]
+
+	return subRoute(rt, parts[idxID+1:])
+}
+
+// subRoute resolves the segments after a resource id: group members, or a
+// service's objectives.
+func subRoute(rt route, rest []string) (route, bool) {
+	switch {
+	case len(rest) == 0:
+		return rt, true
+	case rt.kind == mondriver.GCPGroups && len(rest) == 1 && rest[0] == segMembers:
+		rt.members = true
+
+		return rt, true
+	case rt.kind != mondriver.GCPServices || rest[0] != mondriver.GCPServiceObjectives:
+		return route{}, false
+	}
+
+	sub := route{parent: rt.name(), kind: rest[0]}
+
+	// What is left is the collection, optionally followed by an objective id.
+	if len(rest) > 1 {
+		sub.id = strings.Join(rest[1:], "/")
+	}
+
+	return sub, !strings.Contains(sub.id, "/")
+}
+
+// ServeHTTP routes by resource path and method.
+func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	rt, ok := parseRoute(r.URL.Path)
+	if !ok {
+		writeError(w, http.StatusNotFound, statusMissing, "unknown path")
 		return
 	}
 
-	project := parts[idxProject]
-	rest := parts[idxRest:]
+	gcp, ok := h.mon.(mondriver.GCPMonitoring)
+	if !ok {
+		writeError(w, http.StatusNotImplemented, "UNIMPLEMENTED", "Cloud Monitoring is not supported by this backend")
+		return
+	}
 
-	switch parts[idxColl] {
-	case "alertPolicies":
-		h.serveAlertPolicies(w, r, project, rest)
-	case "timeSeries":
-		h.serveTimeSeries(w, r, project)
-	case "metricDescriptors":
-		h.serveMetricDescriptors(w, r, project, rest)
-	case "notificationChannels":
-		h.serveNotificationChannels(w, r, project, rest)
+	switch {
+	case rt.kind == collTimeSeries:
+		serveTimeSeries(w, r, gcp, rt)
+	case rt.members:
+		listGroupMembers(w, r, gcp, rt)
+	case rt.id == "":
+		serveCollection(w, r, gcp, rt)
 	default:
-		writeError(w, http.StatusNotFound, "NOT_FOUND", "unknown path")
+		serveResource(w, r, gcp, rt)
 	}
 }
 
-func nowRFC3339() string {
-	return time.Now().UTC().Format(time.RFC3339)
+func readOnly(kind string) bool {
+	return kind == mondriver.GCPChannelDescriptors || kind == mondriver.GCPMonitoredResourceDescriptors
+}
+
+func methodNotAllowed(w http.ResponseWriter) {
+	writeError(w, http.StatusMethodNotAllowed, statusMethod, "method not allowed")
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
@@ -125,7 +170,22 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	_ = json.NewEncoder(w).Encode(v)
 }
 
+func decodeBody(w http.ResponseWriter, r *http.Request, v any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
+
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber()
+
+	if err := dec.Decode(v); err != nil {
+		writeError(w, http.StatusBadRequest, statusInvalid, "Invalid JSON payload received: "+err.Error())
+		return false
+	}
+
+	return true
+}
+
 func writeError(w http.ResponseWriter, status int, statusCode, msg string) {
+	gcprest.NoteError(w, statusCode, msg)
 	writeJSON(w, status, errorEnvelope{
 		Error: errorBody{Code: status, Message: msg, Status: statusCode},
 	})
@@ -136,11 +196,13 @@ func writeErr(w http.ResponseWriter, err error) {
 
 	switch {
 	case cerrors.IsNotFound(err):
-		writeError(w, http.StatusNotFound, "NOT_FOUND", msg)
+		writeError(w, http.StatusNotFound, statusMissing, msg)
 	case cerrors.IsAlreadyExists(err):
 		writeError(w, http.StatusConflict, "ALREADY_EXISTS", msg)
 	case cerrors.IsInvalidArgument(err):
-		writeError(w, http.StatusBadRequest, "INVALID_ARGUMENT", msg)
+		writeError(w, http.StatusBadRequest, statusInvalid, msg)
+	case cerrors.IsFailedPrecondition(err):
+		writeError(w, http.StatusBadRequest, "FAILED_PRECONDITION", msg)
 	default:
 		writeError(w, http.StatusInternalServerError, "INTERNAL", msg)
 	}

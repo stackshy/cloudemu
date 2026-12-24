@@ -29,6 +29,30 @@ AWS's `cache` service · portable interface `driver.Cache` · [AWS index](./READ
 
 Discovered by type assertion; only some providers implement these.
 
+### AccessControl
+
+AccessControl is an OPTIONAL AWS-only capability, discovered by type assertion, for RBAC users and groups.
+
+| Operation | Description |
+| --- | --- |
+| `CreateUser` |  |
+| `CreateUserGroup` |  |
+| `DeleteUser` |  |
+| `DeleteUserGroup` |  |
+| `DescribeUserGroups` |  |
+| `DescribeUsers` |  |
+| `ModifyReplicationGroupUserGroups` |  |
+| `ModifyUser` |  |
+| `ModifyUserGroup` |  |
+
+### EventLog
+
+EventLog is an OPTIONAL AWS-only capability serving DescribeEvents.
+
+| Operation | Description |
+| --- | --- |
+| `DescribeEvents` |  |
+
 ### ReplicationGroups
 
 ReplicationGroups is an OPTIONAL capability, discovered by type assertion.
@@ -39,6 +63,32 @@ ReplicationGroups is an OPTIONAL capability, discovered by type assertion.
 | `DeleteReplicationGroup` |  |
 | `DescribeReplicationGroups` |  |
 | `ModifyReplicationGroup` |  |
+
+### ServerlessCaches
+
+ServerlessCaches is an OPTIONAL AWS-only capability, discovered by type assertion, for serverless caches.
+
+| Operation | Description |
+| --- | --- |
+| `CopyServerlessCacheSnapshot` |  |
+| `CreateServerlessCache` |  |
+| `CreateServerlessCacheSnapshot` |  |
+| `DeleteServerlessCache` |  |
+| `DeleteServerlessCacheSnapshot` |  |
+| `DescribeServerlessCacheSnapshots` |  |
+| `DescribeServerlessCaches` |  |
+| `ExportServerlessCacheSnapshot` |  |
+| `ModifyServerlessCache` |  |
+
+### ShardManager
+
+ShardManager is an OPTIONAL AWS-only capability, discovered by type assertion, for shards, replica scaling and failover.
+
+| Operation | Description |
+| --- | --- |
+| `ModifyReplicationGroupShardConfiguration` |  |
+| `SetReplicaCount` |  |
+| `TestFailover` |  |
 
 ### Snapshots
 

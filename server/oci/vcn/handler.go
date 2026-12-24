@@ -7,7 +7,7 @@
 //
 //	POST/GET             /20160918/vcns                      create, list
 //	GET/PUT/DELETE       /20160918/vcns/{id}                 get, update, delete
-//	POST                 /20160918/vcns/{id}/actions/{addVcnCidr,removeVcnCidr}
+//	POST                 /20160918/vcns/{id}/actions/{addCidr,removeCidr}
 //	POST                 /20160918/{collection}/{id}/actions/changeCompartment
 //	POST/GET             /20160918/subnets                   create, list (by vcnId)
 //	GET/PUT/DELETE       /20160918/subnets/{id}
@@ -31,7 +31,7 @@
 // Not emulated: /drgs, /drgAttachments and /remotePeeringConnections, which
 // the networking driver has no shape for (the handler claims them anyway so a
 // caller gets a 501 naming the gap rather than a bare 404), and
-// /vcns/{id}/actions/modifyVcnCidr, which addVcnCidr and removeVcnCidr cover
+// /vcns/{id}/actions/modifyCidr, which addCidr and removeCidr cover
 // between them. Resources report AVAILABLE from the moment they are created:
 // every CloudEmu mutation is synchronous, so the PROVISIONING and TERMINATING
 // states an SDK waiter may poll for are never observable.
@@ -88,8 +88,8 @@ const (
 	actionAddRules          = "addSecurityRules"
 	actionRemoveRules       = "removeSecurityRules"
 	actionUpdateRules       = "updateSecurityRules"
-	actionAddVCNCIDR        = "addVcnCidr"
-	actionRemoveVCNCIDR     = "removeVcnCidr"
+	actionAddVCNCIDR        = "addCidr"
+	actionRemoveVCNCIDR     = "removeCidr"
 	actionConnect           = "connect"
 )
 

@@ -1,0 +1,279 @@
+package vpc_test
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// rawCall sends a JSON request to the emulator's compute API and returns the
+// status code and decoded body.
+func rawCall(t *testing.T, ts *httptest.Server, method, path, body string) (int, map[string]any) {
+	t.Helper()
+
+	req, err := http.NewRequest(method, ts.URL+"/compute/v1/projects/"+testProject+"/"+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+
+	defer resp.Body.Close()
+
+	raw, _ := io.ReadAll(resp.Body)
+
+	var out map[string]any
+
+	_ = json.Unmarshal(raw, &out)
+
+	return resp.StatusCode, out
+}
+
+func errMessage(body map[string]any) string {
+	e, _ := body["error"].(map[string]any)
+	m, _ := e["message"].(string)
+
+	return m
+}
+
+func wantCode(t *testing.T, name string, got, want int, body map[string]any) {
+	t.Helper()
+
+	if got != want {
+		t.Fatalf("%s: status = %d, want %d (%s)", name, got, want, errMessage(body))
+	}
+}
+
+func TestResourceNameValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	if st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`); st != 200 {
+		t.Fatalf("seed network: %d %v", st, b)
+	}
+
+	bad := []string{"BadName", "1abc", "a_b", "-abc", "abc-", strings.Repeat("a", 64), "a.b"}
+
+	targets := []struct{ path, body string }{
+		{"global/networks", `{"name":"%s"}`},
+		{"regions/us-central1/subnetworks", `{"name":"%s","network":"global/networks/n1","ipCidrRange":"10.9.0.0/24"}`},
+		{"global/firewalls", `{"name":"%s","network":"global/networks/n1","allowed":[{"IPProtocol":"tcp"}]}`},
+		{"global/routes", `{"name":"%s","network":"global/networks/n1","destRange":"10.0.0.0/8","nextHopGateway":"default-internet-gateway"}`},
+		{"regions/us-central1/routers", `{"name":"%s","network":"global/networks/n1"}`},
+		{"global/addresses", `{"name":"%s"}`},
+	}
+
+	for _, tg := range targets {
+		for _, name := range bad {
+			st, b := rawCall(t, ts, "POST", tg.path, strings.ReplaceAll(tg.body, "%s", name))
+			if st != 400 || !strings.Contains(errMessage(b), "resource.name") {
+				t.Errorf("%s name %q: status %d msg %q, want 400 naming resource.name", tg.path, name, st, errMessage(b))
+			}
+		}
+	}
+
+	good := strings.Repeat("a", 63)
+	if st, b := rawCall(t, ts, "POST", "global/firewalls",
+		`{"name":"`+good+`","network":"global/networks/n1","allowed":[{"IPProtocol":"tcp"}]}`); st != 200 {
+		t.Errorf("63-char name rejected: %d %s", st, errMessage(b))
+	}
+}
+
+func TestNetworkMtuAndModeValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, mtu := range []string{"100", "1299", "8897", "9000"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n-bad","mtu":`+mtu+`}`)
+		wantCode(t, "mtu "+mtu, st, 400, b)
+	}
+
+	for _, mtu := range []string{"1300", "1460", "8896"} {
+		st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n-`+mtu+`","autoCreateSubnetworks":false,"mtu":`+mtu+`}`)
+		wantCode(t, "mtu "+mtu, st, 200, b)
+	}
+
+	st, b := rawCall(t, ts, "PATCH", "global/networks/n-1300", `{"mtu":9000}`)
+	wantCode(t, "patch mtu", st, 400, b)
+
+	st, b = rawCall(t, ts, "PATCH", "global/networks/n-1300", `{"routingConfig":{"routingMode":"BOGUS"}}`)
+	wantCode(t, "routing mode", st, 400, b)
+
+	// The subnet mode is immutable through PATCH.
+	st, b = rawCall(t, ts, "PATCH", "global/networks/n-1300", `{"autoCreateSubnetworks":true}`)
+	wantCode(t, "patch autoCreate", st, 400, b)
+
+	st, b = rawCall(t, ts, "PATCH", "global/networks/n-1300", `{"autoCreateSubnetworks":false,"mtu":1500}`)
+	wantCode(t, "patch same mode", st, 200, b)
+}
+
+func TestSubnetRangeValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	for _, n := range []string{"n1", "n2"} {
+		if st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"`+n+`","autoCreateSubnetworks":false}`); st != 200 {
+			t.Fatalf("seed %s: %d %v", n, st, b)
+		}
+	}
+
+	sub := func(name, net, region, cidr string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", "regions/"+region+"/subnetworks",
+			`{"name":"`+name+`","network":"global/networks/`+net+`","ipCidrRange":"`+cidr+`"}`)
+	}
+
+	if st, b := sub("s1", "n1", "us-central1", "10.1.0.0/16"); st != 200 {
+		t.Fatalf("seed subnet: %d %s", st, errMessage(b))
+	}
+
+	cases := []struct {
+		name, net, region, cidr string
+		want                    int
+	}{
+		{"bogus", "n1", "us-central1", "bogus", 400},
+		{"unaligned host bits", "n1", "us-central1", "10.2.0.1/24", 400},
+		{"inside sibling", "n1", "us-central1", "10.1.5.0/24", 400},
+		{"inside sibling other region", "n1", "europe-west1", "10.1.5.0/24", 400},
+		{"covers sibling", "n1", "us-central1", "10.0.0.0/8", 400},
+		{"same range other network", "n2", "us-central1", "10.1.0.0/16", 200},
+		{"disjoint", "n1", "us-central1", "10.2.0.0/24", 200},
+	}
+
+	for i, c := range cases {
+		st, b := sub("s-"+string(rune('a'+i)), c.net, c.region, c.cidr)
+		wantCode(t, c.name, st, c.want, b)
+
+		if c.want == 400 && !strings.Contains(strings.ToLower(errMessage(b)), "ipcidrrange") {
+			t.Errorf("%s: message %q", c.name, errMessage(b))
+		}
+	}
+
+	// Secondary ranges join the overlap check.
+	st, b := rawCall(t, ts, "POST", "regions/us-central1/subnetworks",
+		`{"name":"s-sec","network":"global/networks/n1","ipCidrRange":"10.3.0.0/24",`+
+			`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"10.1.9.0/24"}]}`)
+	wantCode(t, "secondary inside sibling", st, 400, b)
+
+	st, b = rawCall(t, ts, "POST", "regions/us-central1/subnetworks",
+		`{"name":"s-sec2","network":"global/networks/n1","ipCidrRange":"10.3.0.0/24",`+
+			`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"192.168.0.0/20"}]}`)
+	wantCode(t, "disjoint secondary", st, 200, b)
+
+	st, b = rawCall(t, ts, "POST", "regions/us-central1/subnetworks",
+		`{"name":"s-sec3","network":"global/networks/n1","ipCidrRange":"10.4.0.0/24",`+
+			`"secondaryIpRanges":[{"rangeName":"pods","ipCidrRange":"192.168.8.0/24"}]}`)
+	wantCode(t, "secondary inside other secondary", st, 400, b)
+
+	// expandIpCidrRange may not swallow a sibling either.
+	st, b = rawCall(t, ts, "POST", "regions/us-central1/subnetworks/s-g/expandIpCidrRange", `{"ipCidrRange":"10.0.0.0/14"}`)
+	wantCode(t, "expand over sibling", st, 400, b)
+}
+
+func TestFirewallRuleKindValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	if st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`); st != 200 {
+		t.Fatalf("seed: %d %v", st, b)
+	}
+
+	fw := func(name, rules string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", "global/firewalls", `{"name":"`+name+`","network":"global/networks/n1"`+rules+`}`)
+	}
+
+	st, b := fw("none", "")
+	wantCode(t, "neither", st, 400, b)
+
+	st, b = fw("both", `,"allowed":[{"IPProtocol":"tcp"}],"denied":[{"IPProtocol":"udp"}]`)
+	wantCode(t, "both", st, 400, b)
+
+	st, b = fw("allow", `,"allowed":[{"IPProtocol":"tcp"}]`)
+	wantCode(t, "allowed", st, 200, b)
+
+	st, b = fw("deny", `,"denied":[{"IPProtocol":"udp"}]`)
+	wantCode(t, "denied", st, 200, b)
+
+	// A patch that leaves both kinds set is rejected, one that swaps is not.
+	st, b = rawCall(t, ts, "PATCH", "global/firewalls/allow", `{"denied":[{"IPProtocol":"udp"}]}`)
+	wantCode(t, "patch to both", st, 400, b)
+
+	st, b = rawCall(t, ts, "PUT", "global/firewalls/allow", `{"name":"allow","network":"global/networks/n1"}`)
+	wantCode(t, "put neither", st, 400, b)
+
+	// The network reads back as a full self-link.
+	st, b = rawCall(t, ts, "GET", "global/firewalls/allow", "")
+	wantCode(t, "get", st, 200, b)
+
+	if n, _ := b["network"].(string); !strings.HasPrefix(n, "http") || !strings.HasSuffix(n, "/projects/"+testProject+"/global/networks/n1") {
+		t.Errorf("network = %q, want full self-link", n)
+	}
+}
+
+func TestRouteValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	if st, b := rawCall(t, ts, "POST", "global/networks", `{"name":"n1","autoCreateSubnetworks":false}`); st != 200 {
+		t.Fatalf("seed: %d %v", st, b)
+	}
+
+	route := func(name, fields string) (int, map[string]any) {
+		return rawCall(t, ts, "POST", "global/routes", `{"name":"`+name+`"`+fields+`}`)
+	}
+
+	const net = `,"network":"global/networks/n1"`
+
+	cases := []struct {
+		name, fields string
+		want         int
+	}{
+		{"no next hop", net + `,"destRange":"10.0.0.0/8"`, 400},
+		{"two next hops", net + `,"destRange":"10.0.0.0/8","nextHopIp":"10.1.1.1","nextHopGateway":"default-internet-gateway"`, 400},
+		{"bogus destRange", net + `,"destRange":"bogus","nextHopGateway":"default-internet-gateway"`, 400},
+		{"missing destRange", net + `,"nextHopGateway":"default-internet-gateway"`, 400},
+		{"bad nextHopIp", net + `,"destRange":"10.0.0.0/8","nextHopIp":"nope"`, 400},
+		{"priority range", net + `,"destRange":"10.0.0.0/8","nextHopIp":"10.1.1.1","priority":70000`, 400},
+		{"missing network", `,"destRange":"10.0.0.0/8","nextHopIp":"10.1.1.1"`, 400},
+		{"unknown network", `,"network":"global/networks/ghost","destRange":"10.0.0.0/8","nextHopIp":"10.1.1.1"`, 404},
+		{"missing instance", net + `,"destRange":"10.0.0.0/8","nextHopInstance":"projects/` + testProject +
+			`/zones/us-central1-a/instances/ghost"`, 404},
+		{"valid ip", net + `,"destRange":"10.0.0.0/8","nextHopIp":"10.1.1.1"`, 200},
+		{"valid gateway", net + `,"destRange":"0.0.0.0/0","nextHopGateway":"default-internet-gateway"`, 200},
+	}
+
+	for i, c := range cases {
+		st, b := route("r"+string(rune('a'+i)), c.fields)
+		wantCode(t, c.name, st, c.want, b)
+	}
+}
+
+func TestAddressEnumValidation(t *testing.T) {
+	ts := newGCPNetServer(t)
+
+	bad := []string{
+		`{"name":"a1","addressType":"SIDEWAYS"}`,
+		`{"name":"a2","networkTier":"GOLD"}`,
+		`{"name":"a3","purpose":"NOPE"}`,
+		`{"name":"a4","ipVersion":"IPV5"}`,
+		`{"name":"a5","purpose":"VPC_PEERING","addressType":"INTERNAL","prefixLength":16}`,
+		`{"name":"a6","purpose":"VPC_PEERING","addressType":"INTERNAL","network":"global/networks/n1"}`,
+	}
+
+	for _, body := range bad {
+		if st, b := rawCall(t, ts, "POST", "global/addresses", body); st != 400 {
+			t.Errorf("%s: status %d (%s), want 400", body, st, errMessage(b))
+		}
+	}
+
+	for _, body := range []string{
+		`{"name":"ok1","addressType":"EXTERNAL","networkTier":"STANDARD"}`,
+		`{"name":"ok2","addressType":"INTERNAL","purpose":"GCE_ENDPOINT"}`,
+	} {
+		if st, b := rawCall(t, ts, "POST", "global/addresses", body); st != 200 {
+			t.Errorf("%s: status %d (%s)", body, st, errMessage(b))
+		}
+	}
+}

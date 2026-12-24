@@ -2,6 +2,7 @@ package eventgrid_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -170,4 +171,83 @@ func TestSDKAzureEventGridErrors(t *testing.T) {
 	if !errors.As(err, &respErr) || respErr.StatusCode != 404 {
 		t.Fatalf("Get(missing): got %v, want 404", err)
 	}
+}
+
+// putARM PUTs body to an ARM path and fails the test unless it answers 200/201.
+func putARM(t *testing.T, ts *httptest.Server, path, body string) {
+	t.Helper()
+
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPut, ts.URL+path, strings.NewReader(body))
+	if err != nil {
+		t.Fatalf("putARM new request: %v", err)
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatalf("putARM PUT %s: %v", path, err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
+
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("putARM %s: unexpected status %d", path, resp.StatusCode)
+	}
+}
+
+// ensureStorageAccount creates a storage account in testSub/testRG, the source
+// a storage system topic or extension subscription needs to exist.
+func ensureStorageAccount(t *testing.T, ts *httptest.Server, name string) {
+	t.Helper()
+
+	putARM(t, ts, "/subscriptions/"+testSub+"/resourceGroups/"+testRG+
+		"/providers/Microsoft.Storage/storageAccounts/"+name+"?api-version=2023-05-01",
+		`{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`)
+}
+
+// setTopicKey lists the shared access keys of topic in testSub/testRG and sets
+// key1 as the request's aeg-sas-key, the way a real publisher authenticates.
+func setTopicKey(t *testing.T, ts *httptest.Server, req *http.Request, topic string) {
+	t.Helper()
+
+	url := ts.URL + "/subscriptions/" + testSub + "/resourceGroups/" + testRG +
+		"/providers/Microsoft.EventGrid/topics/" + topic + "/listKeys?api-version=2025-02-15"
+
+	keyReq, err := http.NewRequestWithContext(context.Background(), http.MethodPost, url, http.NoBody)
+	if err != nil {
+		t.Fatalf("listKeys new request: %v", err)
+	}
+
+	resp, err := ts.Client().Do(keyReq)
+	if err != nil {
+		t.Fatalf("listKeys: %v", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck // test cleanup
+
+	var keys struct {
+		Key1 string `json:"key1"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&keys); err != nil || keys.Key1 == "" {
+		t.Fatalf("listKeys decode: %v (status %d)", err, resp.StatusCode)
+	}
+
+	req.Header.Set("aeg-sas-key", keys.Key1)
+}
+
+// hostRewriter is an azcore transport that sends every request to the test
+// server while keeping the original host in the Host header, so an SDK client
+// built for {name}.blob.core.windows.net or {name}.eastus-1.eventgrid.azure.net
+// reaches the emulator the way a real client reaches Azure.
+type hostRewriter struct {
+	ts *httptest.Server
+}
+
+func (h hostRewriter) Do(req *http.Request) (*http.Response, error) {
+	out := req.Clone(req.Context())
+	out.Host = req.URL.Host
+	out.URL.Scheme = "https"
+	out.URL.Host = strings.TrimPrefix(h.ts.URL, "https://")
+
+	return h.ts.Client().Do(out)
 }

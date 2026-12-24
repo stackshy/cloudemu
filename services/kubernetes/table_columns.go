@@ -5,15 +5,18 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/util/duration"
 )
 
 // Server-side Table column sets (#871). These mirror real kubectl output column
 // for column; reviewers diff them against a real cluster. Priority-0 columns
 // print by default, Priority-1 ("wide") only under `kubectl get -o wide`. The
-// typed kinds (Pod, Deployment, Service, Namespace) resolve here via
+// typed kinds resolve here via
 // projectorForKind; registry-backed kinds attach their projector in
 // registry_defs.go so a new kind carries its columns with it.
 
@@ -29,7 +32,7 @@ const (
 )
 
 // projectorForKind returns the built-in Table projector for a hand-written typed
-// kind (Pod, Deployment, Service, Namespace live in their own files). Registry-
+// kind. Registry-
 // backed kinds attach their projector via resourceDef.tableColumns instead, so
 // this returns nil for them and the generic NAME/AGE fallback never applies to a
 // kind that actually declared columns.
@@ -43,6 +46,16 @@ func projectorForKind(kind string) *tableProjector {
 		return serviceTableProjector()
 	case "Namespace":
 		return namespaceTableProjector()
+	case kindConfigMap:
+		return configMapTableProjector()
+	case kindSecret:
+		return secretTableProjector()
+	case kindServiceAccount:
+		return serviceAccountTableProjector()
+	case kindEndpoints:
+		return endpointsTableProjector()
+	case kindPDB:
+		return pdbTableProjector()
 	default:
 		return nil
 	}
@@ -173,7 +186,11 @@ func daemonSetTableProjector() *tableProjector {
 			col("Ready", "integer"),
 			col("Up-to-date", "integer"),
 			col("Available", "integer"),
+			col("Node Selector", "string"),
 			ageCol(),
+			wideCol("Containers"),
+			wideCol("Images"),
+			wideCol("Selector"),
 		},
 		cells: func(u *unstructured.Unstructured, age string) []any {
 			return []any{
@@ -183,7 +200,8 @@ func daemonSetTableProjector() *tableProjector {
 				uint64at(u, "status", "numberReady"),
 				uint64at(u, "status", "updatedNumberScheduled"),
 				uint64at(u, "status", "numberAvailable"),
-				age,
+				orNone(nodeSelectorCell(u)), age,
+				containerNames(u), containerImages(u), selectorString(u),
 			}
 		},
 	}
@@ -256,8 +274,9 @@ func jobTableProjector() *tableProjector {
 			ageCol(),
 			wideCol("Containers"),
 			wideCol("Images"),
+			wideCol("Selector"),
 		},
-		cells: func(u *unstructured.Unstructured, age string) []any {
+		cellsAt: func(u *unstructured.Unstructured, now int64) []any {
 			completions := ustr(u, "spec", "completions")
 			if completions == "" {
 				completions = "1"
@@ -265,7 +284,10 @@ func jobTableProjector() *tableProjector {
 
 			ratio := fmt.Sprintf("%d/%s", uint64at(u, "status", "succeeded"), completions)
 
-			return []any{u.GetName(), jobStatus(u), ratio, jobDuration(u), age, containerNames(u), containerImages(u)}
+			return []any{
+				u.GetName(), jobStatus(u), ratio, jobDuration(u, now), ageOf(u, now), containerNames(u), containerImages(u),
+				selectorString(u),
+			}
 		},
 	}
 }
@@ -743,36 +765,50 @@ func jobStatus(u *unstructured.Unstructured) string {
 	return "Running"
 }
 
-func jobDuration(u *unstructured.Unstructured) string {
-	start := ustr(u, "status", "startTime")
-	end := ustr(u, "status", "completionTime")
-
-	if start == "" || end == "" {
-		return cellNone
+// jobDuration is how long the Job ran, or has been running.
+func jobDuration(u *unstructured.Unstructured, nowUnixNano int64) string {
+	start, err := time.Parse(time.RFC3339, ustr(u, "status", "startTime"))
+	if err != nil {
+		return ""
 	}
 
-	return ""
+	end := time.Unix(0, nowUnixNano)
+	if done, err := time.Parse(time.RFC3339, ustr(u, "status", "completionTime")); err == nil {
+		end = done
+	}
+
+	return duration.HumanDuration(end.Sub(start))
+}
+
+// nodeSelectorCell renders the pod template's nodeSelector as k=v,k=v.
+func nodeSelectorCell(u *unstructured.Unstructured) string {
+	selector, _, _ := unstructured.NestedStringMap(u.Object, "spec", "template", "spec", "nodeSelector")
+
+	return labels.Set(selector).String()
 }
 
 func accessModesShort(u *unstructured.Unstructured) string {
 	modes, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "accessModes")
 
-	var out []string
-
+	out := make([]string, 0, len(modes))
 	for _, m := range modes {
-		switch m {
-		case "ReadWriteOnce":
-			out = append(out, "RWO")
-		case "ReadOnlyMany":
-			out = append(out, "ROX")
-		case "ReadWriteMany":
-			out = append(out, "RWX")
-		case "ReadWriteOncePod":
-			out = append(out, "RWOP")
-		default:
-			out = append(out, m)
-		}
+		out = append(out, shortAccessMode(m))
 	}
 
 	return strings.Join(out, ",")
+}
+
+func shortAccessMode(mode string) string {
+	switch mode {
+	case "ReadWriteOnce":
+		return "RWO"
+	case "ReadOnlyMany":
+		return "ROX"
+	case "ReadWriteMany":
+		return "RWX"
+	case "ReadWriteOncePod":
+		return "RWOP"
+	default:
+		return mode
+	}
 }

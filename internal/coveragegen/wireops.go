@@ -146,6 +146,9 @@ var nativeWireOperations = map[string][]string{ //nolint:gochecknoglobals // gen
 	"gcp/lro": {
 		"GetOperation",
 	},
+	"gcp/oauth": {
+		"Token",
+	},
 	"gcp/servicenetworking": {
 		"CreateConnection", "DeleteConnection", "ListConnections",
 	},

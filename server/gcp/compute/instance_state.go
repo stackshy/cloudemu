@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	computedriver "github.com/stackshy/cloudemu/v2/services/compute/driver"
 )
 
 // GCP-specific instance state that the portable compute driver model does not
@@ -164,6 +166,28 @@ func fingerprint(parts ...string) string {
 	binary.BigEndian.PutUint64(buf[:], h.Sum64())
 
 	return base64.StdEncoding.EncodeToString(buf[:])
+}
+
+// instanceFingerprint hashes everything a request can change on an instance, so
+// instances.update rejects a body read before any other modification.
+func instanceFingerprint(inst *computedriver.Instance) string {
+	keys := make([]string, 0, len(inst.Tags))
+	for k := range inst.Tags {
+		keys = append(keys, k)
+	}
+
+	sort.Strings(keys)
+
+	const fixedParts = 5
+
+	parts := make([]string, 0, fixedParts+2*len(keys))
+	parts = append(parts, inst.ID, inst.InstanceType, inst.State, inst.SubnetID, inst.PrivateIP)
+
+	for _, k := range keys {
+		parts = append(parts, k, inst.Tags[k])
+	}
+
+	return fingerprint(parts...)
 }
 
 // userLabels returns the user-visible labels: the tag map with all internal

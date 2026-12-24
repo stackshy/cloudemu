@@ -36,20 +36,34 @@ GCPLogging is an optional interface implemented by the GCP logging backend for
 | Operation | Description |
 | --- | --- |
 | `CreateBucket` |  |
+| `CreateExclusion` |  |
 | `CreateLogMetric` |  |
 | `CreateSink` |  |
+| `CreateView` |  |
 | `DeleteBucket` |  |
+| `DeleteExclusion` |  |
+| `DeleteLog` |  |
 | `DeleteLogMetric` |  |
 | `DeleteSink` |  |
+| `DeleteView` |  |
 | `GetBucket` |  |
+| `GetExclusion` |  |
 | `GetLogMetric` |  |
 | `GetSink` |  |
+| `GetView` |  |
 | `ListBuckets` |  |
+| `ListEntries` |  |
+| `ListExclusions` |  |
 | `ListLogMetrics` |  |
+| `ListLogNames` |  |
 | `ListSinks` |  |
+| `ListViews` |  |
 | `UpdateBucket` |  |
+| `UpdateExclusion` |  |
 | `UpdateLogMetric` |  |
 | `UpdateSink` |  |
+| `UpdateView` |  |
+| `WriteEntries` |  |
 
 ## Not in scope
 

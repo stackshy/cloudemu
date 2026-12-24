@@ -10,6 +10,9 @@
 //	GET    /v1/projects/{p}/locations/{l}/clusters/{c}
 //	PUT    /v1/projects/{p}/locations/{l}/clusters/{c}
 //	DELETE /v1/projects/{p}/locations/{l}/clusters/{c}
+//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:updateMaster
+//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:setAddons
+//	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:setLocations
 //	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:setLogging
 //	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:setMonitoring
 //	POST   /v1/projects/{p}/locations/{l}/clusters/{c}:setMasterAuth
@@ -32,6 +35,11 @@
 //	GET    /v1/projects/{p}/locations/{l}/operations/{op}
 //	POST   /v1/projects/{p}/locations/{l}/operations/{op}:cancel
 //
+// The same routes are served under /v1beta1/ (google-beta Terraform) and, for the
+// legacy zonal API older gcloud and clients use, as /v1/projects/{p}/zones/{z}/
+// {clusters[/{c}[/nodePools/{n}]]|operations|serverconfig} with that API's verb
+// path segments (update, master, addons, locations, logging, ...).
+//
 // All mutating endpoints return Operation envelopes with status=DONE so SDK
 // pollers terminate on the first response. Cluster.Endpoint and
 // MasterAuth.ClusterCaCertificate carry stub values: see provider/gcp/gke
@@ -52,6 +60,9 @@ import (
 
 const (
 	pathPrefix      = "/v1/projects/"
+	betaPathPrefix  = "/v1beta1/projects/"
+	versionV1       = "v1"
+	versionV1Beta1  = "v1beta1"
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 1 << 20
 
@@ -60,6 +71,7 @@ const (
 	resourceOperations   = "operations"
 	resourceServerConfig = "serverConfig"
 	locationsSeg         = "locations"
+	zonesSeg             = "zones"
 
 	// Cluster sub-resources. Any other segment after clusters/{c} is not a GKE
 	// path, so it fails to parse and falls through.
@@ -103,7 +115,7 @@ func New(m *gke.Mock) *Handler {
 // ahead of the LRO poller and return GKE's richer operation shape for its own
 // ops without shadowing everyone else's.
 func (h *Handler) Matches(r *http.Request) bool {
-	if !strings.HasPrefix(r.URL.Path, pathPrefix) {
+	if !strings.HasPrefix(r.URL.Path, pathPrefix) && !strings.HasPrefix(r.URL.Path, betaPathPrefix) {
 		return false
 	}
 
@@ -126,7 +138,13 @@ func (h *Handler) Matches(r *http.Request) bool {
 			return h.gke.HasOperation(p.name)
 		}
 
-		// Unnamed collection GET (operations.list) stays with GKE.
+		// Unnamed collection GET (operations.list) stays with GKE on /v1. Every
+		// /v1beta1 service serves the same locations/{l}/operations path, so GKE
+		// claims it there only when the request is addressed to container.
+		if p.version == versionV1Beta1 {
+			return sharedpath.Is(r, sharedpath.Container)
+		}
+
 		return true
 	default:
 		return false
@@ -135,6 +153,8 @@ func (h *Handler) Matches(r *http.Request) bool {
 
 // gkePath holds the parsed components of a GKE URL.
 type gkePath struct {
+	version   string // "v1" or "v1beta1"
+	legacy    bool   // true for the zonal /v1/projects/{p}/zones/{z}/... form
 	project   string
 	location  string
 	resource  string // "clusters" or "operations"
@@ -146,10 +166,15 @@ type gkePath struct {
 }
 
 // parsePath splits a GKE URL into a gkePath. Returns ok=false on malformed.
-//
-
+// Both the location form (/v1/projects/{p}/locations/{l}/...) and the legacy
+// zonal form (/v1/projects/{p}/zones/{z}/...) parse, as do their /v1beta1/
+// twins; the legacy form is normalized onto the same fields (the zone becomes
+// the location, its verb suffixes become the :action names).
 func parsePath(urlPath string) (gkePath, bool) {
-	rest := strings.TrimPrefix(urlPath, pathPrefix)
+	version, rest := versionVariant(urlPath)
+	if version == "" {
+		return gkePath{}, false
+	}
 
 	parts := strings.Split(rest, "/")
 
@@ -164,11 +189,20 @@ func parsePath(urlPath string) (gkePath, bool) {
 		idxSubName  = 6
 	)
 
-	if len(parts) < minParts || parts[idxScope] != locationsSeg {
+	if len(parts) < minParts {
+		return gkePath{}, false
+	}
+
+	if parts[idxScope] == zonesSeg {
+		return parseLegacyPath(version, parts)
+	}
+
+	if parts[idxScope] != locationsSeg {
 		return gkePath{}, false
 	}
 
 	out := gkePath{
+		version:  version,
 		project:  parts[idxProject],
 		location: parts[idxLocation],
 		resource: parts[idxResource],
@@ -198,6 +232,129 @@ func parsePath(urlPath string) (gkePath, bool) {
 	}
 
 	return out, true
+}
+
+// versionVariant strips the API version prefix and returns the version with the
+// remaining {project}/... path; version is empty when the path is neither form.
+func versionVariant(urlPath string) (version, rest string) {
+	switch {
+	case strings.HasPrefix(urlPath, pathPrefix):
+		return versionV1, strings.TrimPrefix(urlPath, pathPrefix)
+	case strings.HasPrefix(urlPath, betaPathPrefix):
+		return versionV1Beta1, strings.TrimPrefix(urlPath, betaPathPrefix)
+	default:
+		return "", ""
+	}
+}
+
+// Cluster and node pool action names (the :verb suffix of a location-form URL).
+const (
+	actUpdate               = "update"
+	actUpdateMaster         = "updateMaster"
+	actSetAddons            = "setAddons"
+	actSetLocations         = "setLocations"
+	actSetLogging           = "setLogging"
+	actSetMonitoring        = "setMonitoring"
+	actSetMasterAuth        = "setMasterAuth"
+	actSetLegacyAbac        = "setLegacyAbac"
+	actSetNetworkPolicy     = "setNetworkPolicy"
+	actSetMaintenancePolicy = "setMaintenancePolicy"
+	actSetResourceLabels    = "setResourceLabels"
+	actStartIPRotation      = "startIpRotation"
+	actCompleteIPRotation   = "completeIpRotation"
+	actSetSize              = "setSize"
+	actSetAutoscaling       = "setAutoscaling"
+	actSetManagement        = "setManagement"
+	actRollback             = "rollback"
+)
+
+// legacyClusterActions maps the zonal API's cluster verb segments to action names.
+var legacyClusterActions = map[string]string{ //nolint:gochecknoglobals // read-only table.
+	actUpdate: actUpdate, "logging": actSetLogging, "monitoring": actSetMonitoring, "addons": actSetAddons,
+	"locations": actSetLocations, "master": actUpdateMaster, "legacyAbac": actSetLegacyAbac,
+	"resourceLabels": actSetResourceLabels, actSetNetworkPolicy: actSetNetworkPolicy,
+	actSetMaintenancePolicy: actSetMaintenancePolicy, actSetMasterAuth: actSetMasterAuth,
+	actStartIPRotation: actStartIPRotation, actCompleteIPRotation: actCompleteIPRotation,
+}
+
+// legacyNodePoolActions maps the zonal API's node pool verb segments.
+var legacyNodePoolActions = map[string]string{ //nolint:gochecknoglobals // read-only table.
+	actUpdate: actUpdate, "autoscaling": actSetAutoscaling, actSetManagement: actSetManagement,
+	actSetSize: actSetSize, actRollback: actRollback,
+}
+
+// parseLegacyPath parses /{project}/zones/{zone}/{clusters|operations|serverconfig}/...
+func parseLegacyPath(version string, parts []string) (gkePath, bool) {
+	const (
+		idxResource = 3
+		idxName     = 4
+		idxSub      = 5
+		idxSubName  = 6
+		idxSubVerb  = 7
+	)
+
+	out := gkePath{
+		version:  version,
+		legacy:   true,
+		project:  parts[0],
+		location: parts[2],
+		resource: parts[idxResource],
+	}
+
+	switch out.resource {
+	case "serverconfig", resourceServerConfig:
+		out.resource = resourceServerConfig
+		return out, len(parts) == idxName
+	case resourceClusters, resourceOperations:
+	default:
+		return gkePath{}, false
+	}
+
+	if len(parts) > idxName {
+		parseNameSegment(&out, parts[idxName])
+	}
+
+	if len(parts) <= idxSub {
+		return out, true
+	}
+
+	if out.resource != resourceClusters {
+		return gkePath{}, false
+	}
+
+	return parseLegacySub(&out, parts[idxSub:], idxSubName-idxSub, idxSubVerb-idxSub)
+}
+
+// parseLegacySub parses what follows clusters/{c} in the zonal form: a verb
+// segment, or nodePools[/{n}[/{verb}]].
+func parseLegacySub(out *gkePath, rest []string, idxName, idxVerb int) (gkePath, bool) {
+	if rest[0] != resourceNodePools {
+		action, ok := legacyClusterActions[rest[0]]
+		if !ok || len(rest) > 1 {
+			return gkePath{}, false
+		}
+
+		out.action, out.actionRes = action, actionResCluster
+
+		return *out, true
+	}
+
+	out.subRes = resourceNodePools
+
+	if len(rest) > idxName {
+		parseSubNameSegment(out, rest[idxName])
+	}
+
+	if len(rest) > idxVerb {
+		action, ok := legacyNodePoolActions[rest[idxVerb]]
+		if !ok || len(rest) > idxVerb+1 {
+			return gkePath{}, false
+		}
+
+		out.action, out.actionRes = action, actionResNodePool
+	}
+
+	return *out, true
 }
 
 // knownClusterSub reports whether sub is a GKE sub-resource of a cluster. The
@@ -386,7 +543,7 @@ func (h *Handler) serveOperations(w http.ResponseWriter, r *http.Request, p *gke
 		return
 	}
 
-	writeJSON(w, http.StatusOK, toOperationResource(op, p.project))
+	writeJSON(w, http.StatusOK, toOperationResource(op, p.ref()))
 }
 
 func (h *Handler) cancelOperation(w http.ResponseWriter, r *http.Request, p *gkePath) {
@@ -417,12 +574,17 @@ func (h *Handler) listOperations(w http.ResponseWriter, r *http.Request, p *gkeP
 
 	out := listOperationsResp{Operations: make([]gkeOperation, 0, len(ops))}
 	for i := range ops {
-		out.Operations = append(out.Operations, toOperationResource(&ops[i], p.project))
+		out.Operations = append(out.Operations, toOperationResource(&ops[i], p.ref()))
 	}
 
 	writeJSON(w, http.StatusOK, out)
 }
 
+// writeMethodNotAllowed answers 405 with google.rpc.Code UNIMPLEMENTED, the code
+// Google's gRPC-gateway maps an unsupported HTTP method to.
 func writeMethodNotAllowed(w http.ResponseWriter) {
-	writeError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "method not allowed")
+	writeError(w, http.StatusMethodNotAllowed, "UNIMPLEMENTED", "Method not allowed.")
 }
+
+// ref returns the project and API version a response's links are built from.
+func (p *gkePath) ref() apiRef { return apiRef{project: p.project, version: p.version} }

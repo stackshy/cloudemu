@@ -5,7 +5,14 @@ import (
 	"testing"
 )
 
-const vmBody = `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_B1s"}}}`
+// vmCore is the property set real Compute requires on a VM PUT: size, an
+// image-based storage profile, an osProfile and one network interface.
+const vmCore = `"hardwareProfile":{"vmSize":"Standard_B1s"},` +
+	`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"ubuntu","sku":"22_04-lts","version":"latest"}},` +
+	`"osProfile":{"computerName":"vm","adminUsername":"azureuser"},` +
+	`"networkProfile":{"networkInterfaces":[{"id":"{{NIC}}"}]}`
+
+const vmBody = `{"location":"eastus","properties":{` + vmCore + `}}`
 
 // TestVMExtensionLifecycle covers azurerm_virtual_machine_extension: CRUD under
 // the VM, protectedSettings never read back, and removal with the VM and with
@@ -161,12 +168,12 @@ func TestAvailabilitySets(t *testing.T) {
 
 	missing := resPath("rg1", "Microsoft.Compute/availabilitySets", "nope")
 	if code, _ := c.do(http.MethodPut, resPath("rg1", "Microsoft.Compute/virtualMachines", "vmx"),
-		`{"location":"eastus","properties":{"availabilitySet":{"id":"`+missing+`"}}}`); code != http.StatusNotFound {
+		`{"location":"eastus","properties":{`+vmCore+`,"availabilitySet":{"id":"`+missing+`"}}}`); code != http.StatusNotFound {
 		t.Errorf("VM in a missing availability set = %d, want 404", code)
 	}
 
 	c.mustPut(resPath("rg1", "Microsoft.Compute/virtualMachines", "vm1"),
-		`{"location":"eastus","properties":{"availabilitySet":{"id":"`+as+`"}}}`)
+		`{"location":"eastus","properties":{`+vmCore+`,"availabilitySet":{"id":"`+as+`"}}}`)
 
 	_, out := c.do(http.MethodGet, as, "")
 	props, _ := out["properties"].(map[string]any)

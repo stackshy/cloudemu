@@ -57,6 +57,7 @@ var rgPurgeExempt = map[string]exemption{
 	"server/azure/cosmosdb.ARMHandler":                  {Reason: cosmosChild, PurgedBy: cosmosPurger},
 	"server/azure/cosmosdb.MongoARMHandler":             {Reason: cosmosChild, PurgedBy: cosmosPurger},
 	"server/azure/eventgrid.PublishHandler":             {Reason: "event publish data plane"},
+	"server/azure/eventgrid.NamespaceDataPlaneHandler":  {Reason: "namespace publish and receive data plane", PurgedBy: "server/azure/eventgrid.Handler"},
 	"server/azure/notificationhubs.RegistrationHandler": {Reason: "device registration data plane"},
 	"server/azure/kusto.DataPlaneHandler":               {Reason: "query data plane is a separate instance (deferred, plan A.9)"},
 	"server/azure/databricks.DataPlaneHandler":          {Reason: databricksDP},
@@ -128,9 +129,14 @@ func assembledServer(t *testing.T, d Drivers) *server.Server {
 		t.Fatal("New no longer returns the overlay handler")
 	}
 
-	srv, ok := oh.next.(*server.Server)
+	next := oh.next
+	if ops, isOps := next.(*asyncOps); isOps {
+		next = ops.next
+	}
+
+	srv, ok := next.(*server.Server)
 	if !ok {
-		t.Fatalf("overlay wraps %T, want *server.Server", oh.next)
+		t.Fatalf("overlay wraps %T, want *server.Server", next)
 	}
 
 	return srv

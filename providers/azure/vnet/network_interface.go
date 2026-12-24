@@ -9,16 +9,12 @@ import (
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/internal/ipalloc"
 	"github.com/stackshy/cloudemu/v2/services/networking/driver"
 )
 
 // Compile-time check that Mock serves the Azure network-interface surface.
 var _ driver.AzureNetworkInterfaces = (*Mock)(nil)
-
-// Azure reserves the first four host addresses of every subnet (the network
-// address, the default gateway, and two for Azure-internal use), so the first
-// assignable private IP is the fourth host. (Azure VNet subnet-address FAQ.)
-const azureReservedHosts = 4
 
 // Allocation methods for an ipConfiguration's private IP.
 const (
@@ -69,7 +65,12 @@ func (m *Mock) CreateOrUpdateNetworkInterface(
 	key := nicKey(resourceGroup, name)
 	existing, isUpdate := m.nics.Get(key)
 
-	ipConfigs, err := m.resolveIPConfigs(cfg.IPConfigs, key)
+	requested := cfg.IPConfigs
+	if isUpdate {
+		requested = keepDynamicIPs(requested, existing.IPConfigs)
+	}
+
+	ipConfigs, err := m.resolveIPConfigs(requested, key)
 	if err != nil {
 		return nil, err
 	}
@@ -119,7 +120,7 @@ func (m *Mock) GetNetworkInterface(_ context.Context, resourceGroup, name string
 }
 
 // DeleteNetworkInterface removes a NIC. A NIC attached to a VM cannot be
-// deleted, matching ARM's InUseNetworkInterfaceCannotBeDeleted.
+// deleted, matching ARM's 400 NicInUse.
 func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name string) error {
 	m.nicMu.Lock()
 	defer m.nicMu.Unlock()
@@ -132,8 +133,7 @@ func (m *Mock) DeleteNetworkInterface(_ context.Context, resourceGroup, name str
 	}
 
 	if nic.VirtualMachineID != "" {
-		return cerrors.Newf(cerrors.FailedPrecondition,
-			"network interface %q cannot be deleted because it is attached to %q", name, nic.VirtualMachineID)
+		return &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
 	}
 
 	m.nics.Delete(key)
@@ -155,8 +155,7 @@ func (m *Mock) AttachNetworkInterface(_ context.Context, resourceGroup, name, vm
 
 	found := m.nics.Update(nicKey(resourceGroup, name), func(nic *nicData) *nicData {
 		if nic.VirtualMachineID != "" && nic.VirtualMachineID != vmID {
-			opErr = cerrors.Newf(cerrors.FailedPrecondition,
-				"network interface %q is already attached to %q", name, nic.VirtualMachineID)
+			opErr = &driver.AzureNICInUseError{ResourceGroup: resourceGroup, Name: name, VMID: nic.VirtualMachineID}
 
 			return nic
 		}
@@ -269,6 +268,33 @@ func (m *Mock) resolveIPConfigs(configs []driver.AzureIPConfig, selfKey string) 
 	return out, nil
 }
 
+// keepDynamicIPs gives each Dynamic ipConfiguration of an update the private
+// IP it already holds in the same subnet: Azure keeps a dynamic address for
+// the life of the configuration, so an update does not move it, and an
+// address held from before (one restored from an older snapshot, say) is kept
+// rather than checked against the current allocation rules.
+func keepDynamicIPs(requested, current []driver.AzureIPConfig) []driver.AzureIPConfig {
+	out := make([]driver.AzureIPConfig, len(requested))
+	copy(out, requested)
+
+	for i := range out {
+		c := &out[i]
+		if c.PrivateIP != "" || (c.AllocationMethod != "" && c.AllocationMethod != allocationDynamic) {
+			continue
+		}
+
+		for j := range current {
+			prev := current[j]
+			if prev.Name == c.Name && prev.SubnetID == c.SubnetID && prev.PrivateIP != "" {
+				c.PrivateIP = prev.PrivateIP
+				break
+			}
+		}
+	}
+
+	return out
+}
+
 // enforcePrimary applies Azure's primary-ipConfiguration invariant to configs
 // in place. A NIC with a single ipConfiguration always has it as primary,
 // regardless of what the caller submitted: real Azure forces this rather
@@ -303,31 +329,20 @@ func enforcePrimary(configs []driver.AzureIPConfig) error {
 	}
 }
 
-// allocatePrivateIP returns the lowest free host in cidr (starting past Azure's
-// reserved addresses) that no other NIC's ipConfiguration in the same subnet
-// already holds.
+// allocatePrivateIP returns the lowest free host in cidr (past Azure's reserved
+// addresses and short of the broadcast one) that no other NIC's
+// ipConfiguration in the same subnet already holds.
 func (m *Mock) allocatePrivateIP(subnetID, cidr, selfKey string) (string, error) {
-	baseIP, ipNet, err := net.ParseCIDR(cidr)
-	if err != nil {
+	if _, _, err := net.ParseCIDR(cidr); err != nil {
 		return "", cerrors.Newf(cerrors.InvalidArgument, "invalid subnet CIDR %q: %v", cidr, err)
 	}
 
-	used := m.usedPrivateIPs(subnetID, selfKey)
-
-	candidate := make(net.IP, len(baseIP.To4()))
-	copy(candidate, baseIP.To4())
-
-	for host := azureReservedHosts; ; host++ {
-		ip := addHost(candidate, host)
-		if !ipNet.Contains(ip) {
-			return "", cerrors.Newf(cerrors.ResourceExhausted, "subnet %q has no free private IP", subnetID)
-		}
-
-		s := ip.String()
-		if !used[s] {
-			return s, nil
-		}
+	ip := ipalloc.FirstFree(cidr, m.usedPrivateIPs(subnetID, selfKey))
+	if ip == "" {
+		return "", cerrors.Newf(cerrors.ResourceExhausted, "subnet %q has no free private IP", subnetID)
 	}
+
+	return ip, nil
 }
 
 // usedPrivateIPs collects the private IPs already assigned in subnetID across
@@ -349,22 +364,6 @@ func (m *Mock) usedPrivateIPs(subnetID, selfKey string) map[string]bool {
 	}
 
 	return used
-}
-
-// addHost returns base (an IPv4 network address) plus n host addresses.
-func addHost(base net.IP, n int) net.IP {
-	v4 := base.To4()
-	out := make(net.IP, len(v4))
-	copy(out, v4)
-
-	carry := n
-	for i := len(out) - 1; i >= 0 && carry > 0; i-- {
-		sum := int(out[i]) + carry
-		out[i] = byte(sum % maxOctetValue) //nolint:gosec // sum % 256 is always within byte range
-		carry = sum / maxOctetValue
-	}
-
-	return out
 }
 
 func toAzureNIC(n *nicData) driver.AzureNIC {

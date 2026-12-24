@@ -1211,7 +1211,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := client.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		KeySchema: []ddbtypes.KeySchemaElement{
 			{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
 		},
@@ -1223,7 +1223,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Item: map[string]ddbtypes.AttributeValue{
 			"id":   &ddbtypes.AttributeValueMemberS{Value: "k1"},
 			"temp": &ddbtypes.AttributeValueMemberS{Value: "delete-me"},
@@ -1233,7 +1233,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = client.UpdateItem(ctx, &dynamodb.UpdateItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Key: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "k1"},
 		},
@@ -1242,7 +1242,7 @@ func TestDDBUpdateItemRemove(t *testing.T) {
 	require.NoError(t, err)
 
 	got, err := client.GetItem(ctx, &dynamodb.GetItemInput{
-		TableName: aws.String("rm"),
+		TableName: aws.String("rm_tbl"),
 		Key: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "k1"},
 		},

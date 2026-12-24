@@ -25,10 +25,14 @@ GCPSecrets is the GCP Secret Manager-specific surface kept off the shared
 
 | Operation | Description |
 | --- | --- |
+| `AddSecretVersion` | AddSecretVersion adds a version, verifying the caller's CRC32C checksum of |
+| `DeleteSecretWithEtag` | DeleteSecretWithEtag deletes a secret; a non-empty etag must match. |
 | `DestroySecretVersion` | DestroySecretVersion moves a version to DESTROYED, wipes its payload, and |
 | `DisableSecretVersion` | DisableSecretVersion moves a version to DISABLED. It fails on a DESTROYED |
 | `EnableSecretVersion` | EnableSecretVersion moves a version to ENABLED. It is idempotent on an |
 | `GetSecretIAMPolicy` | GetSecretIAMPolicy returns the secret's stored IAM policy (an empty |
+| `GetSecretVersion` | GetSecretVersion returns a version's metadata, resolving "latest" (empty |
+| `ListSecretLocations` | ListSecretLocations returns the locations of the request project. |
 | `PatchSecret` | PatchSecret applies a partial update (labels, annotations, topics, version |
 | `SetSecretIAMPolicy` | SetSecretIAMPolicy stores the secret's IAM policy and returns it with a |
 | `TestSecretIAMPermissions` | TestSecretIAMPermissions returns the subset of permissions the caller |

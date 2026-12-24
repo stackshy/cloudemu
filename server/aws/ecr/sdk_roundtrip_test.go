@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -307,11 +309,22 @@ func TestSDKECRGetDownloadUrlForLayer(t *testing.T) {
 
 	payload := []byte("layer-download-url-payload")
 	digest := r.pushMonolithic(t, "dl-repo", payload)
+	in := &awsecr.GetDownloadUrlForLayerInput{RepositoryName: aws.String("dl-repo"), LayerDigest: aws.String(digest)}
 
-	out, err := r.client.GetDownloadUrlForLayer(ctx, &awsecr.GetDownloadUrlForLayerInput{
-		RepositoryName: aws.String("dl-repo"),
-		LayerDigest:    aws.String(digest),
-	})
+	// An uploaded layer that no image references yet has no download URL, but a
+	// registry client can still read it.
+	_, err := r.client.GetDownloadUrlForLayer(ctx, in)
+
+	var inaccessible *ecrtypes.LayerInaccessibleException
+	if !errors.As(err, &inaccessible) {
+		t.Fatalf("unreferenced layer err = %v, want LayerInaccessibleException", err)
+	}
+
+	wantStatus(t, "v2 GET of an unreferenced layer", r.do(t, http.MethodGet, "/v2/dl-repo/blobs/"+digest, nil, nil), http.StatusOK)
+
+	putLayerImage(t, r.client, "dl-repo", digest)
+
+	out, err := r.client.GetDownloadUrlForLayer(ctx, in)
 	if err != nil {
 		t.Fatalf("GetDownloadUrlForLayer: %v", err)
 	}
@@ -356,6 +369,20 @@ func TestSDKECRGetDownloadUrlForLayer(t *testing.T) {
 	var invalid *ecrtypes.InvalidParameterException
 	if !errors.As(err, &invalid) {
 		t.Fatalf("invalid digest err = %v, want InvalidParameterException", err)
+	}
+}
+
+// putLayerImage stores an image whose manifest references the layer digest.
+func putLayerImage(t *testing.T, client *awsecr.Client, repo, digest string) {
+	t.Helper()
+
+	manifest := fmt.Sprintf(`{"schemaVersion":2,"mediaType":%q,"layers":[{"mediaType":%q,"digest":%q,"size":1}]}`,
+		ociManifestType, ociLayerType, digest)
+
+	if _, err := client.PutImage(context.Background(), &awsecr.PutImageInput{
+		RepositoryName: aws.String(repo), ImageManifest: aws.String(manifest), ImageTag: aws.String("v1"),
+	}); err != nil {
+		t.Fatalf("PutImage: %v", err)
 	}
 }
 

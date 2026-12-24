@@ -44,6 +44,10 @@ const (
 	PositionFilteringAccuracyBased = "AccuracyBased"
 )
 
+// PricingPlanRequestBasedUsage is the only pricing plan the service still
+// accepts, and the one it always returns.
+const PricingPlanRequestBasedUsage = "RequestBasedUsage"
+
 // Meta is the state every Location resource shares: its name, its computed ARN,
 // an optional description, the create/update timestamps and its tags. The ARN
 // and CreateTime are minted once at create and never change; UpdateTime is

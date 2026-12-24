@@ -112,7 +112,10 @@ func TestVMListResourceGroupScope(t *testing.T) {
 	_ = putVM(t, ts, "vm-a")
 
 	// Create a VM in a different resource group.
-	body := `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"}}}`
+	body := `{"location":"eastus","properties":{"hardwareProfile":{"vmSize":"Standard_D2s_v3"},` +
+		`"storageProfile":{"imageReference":{"publisher":"Canonical","offer":"UbuntuServer","sku":"22.04-LTS","version":"latest"}},` +
+		`"osProfile":{"computerName":"vm-b","adminUsername":"azureuser"},` +
+		`"networkProfile":{"networkInterfaces":[{"id":"/subscriptions/sub-1/resourceGroups/rg-2/providers/Microsoft.Network/networkInterfaces/vm-b-nic"}]}}}`
 
 	req, _ := http.NewRequest(http.MethodPut,
 		ts.URL+"/subscriptions/sub-1/resourceGroups/rg-2/providers/Microsoft.Compute/virtualMachines/vm-b"+apiVersion,

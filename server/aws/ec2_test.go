@@ -847,7 +847,7 @@ func TestEC2DoesNotStealDynamoDBRequests(t *testing.T) {
 	ctx := context.Background()
 
 	_, err := ddbc.CreateTable(ctx, &dynamodb.CreateTableInput{
-		TableName: aws.String("xt"),
+		TableName: aws.String("xt_tbl"),
 		KeySchema: []ddbtypes.KeySchemaElement{
 			{AttributeName: aws.String("id"), KeyType: ddbtypes.KeyTypeHash},
 		},
@@ -859,7 +859,7 @@ func TestEC2DoesNotStealDynamoDBRequests(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = ddbc.PutItem(ctx, &dynamodb.PutItemInput{
-		TableName: aws.String("xt"),
+		TableName: aws.String("xt_tbl"),
 		Item: map[string]ddbtypes.AttributeValue{
 			"id": &ddbtypes.AttributeValueMemberS{Value: "1"},
 		},

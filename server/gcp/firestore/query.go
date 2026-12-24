@@ -41,6 +41,10 @@ var firestoreCompareOps = map[fieldOp]string{
 
 func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
 	path := fieldPathToOperand(ff.Field.FieldPath)
+	if ff.Field.FieldPath == fieldName {
+		path = &expr.PathOperand{Parts: []expr.PathPart{{Name: fieldNameKey}}}
+		ff = nameFilter(ff)
+	}
 
 	if ff.Op == "NOT_EQUAL" {
 		return notEqualNode(path, valueOperand(ff.Value)), nil
@@ -54,7 +58,7 @@ func fieldFilterNode(ff *fieldFilter) (expr.Node, error) {
 		return arrayContainsNode(path, &expr.Contains{Path: path, Operand: valueOperand(ff.Value)}), nil
 	}
 
-	return listFilterNode(ff)
+	return listFilterNode(path, ff)
 }
 
 // notEqualNode matches documents whose field is present, non-null, and not
@@ -69,9 +73,7 @@ func notEqualNode(path *expr.PathOperand, val *expr.ValueOperand) expr.Node {
 
 // listFilterNode handles the array-operand operators IN, NOT_IN and
 // ARRAY_CONTAINS_ANY, whose value is a (non-empty) array.
-func listFilterNode(ff *fieldFilter) (expr.Node, error) {
-	path := fieldPathToOperand(ff.Field.FieldPath)
-
+func listFilterNode(path *expr.PathOperand, ff *fieldFilter) (expr.Node, error) {
 	members, err := arrayMembers(ff.Value)
 	if err != nil {
 		return nil, err

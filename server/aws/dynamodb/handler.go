@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -183,6 +184,7 @@ type conditionalWriter interface {
 		ctx context.Context, input dbdriver.UpdateItemInput, cond dbdriver.Condition,
 	) (updated, old map[string]any, err error)
 	TransactWrite(ctx context.Context, ops []dbdriver.TransactOp, clientRequestToken string) error
+	ValidateBatchWrite(ctx context.Context, table string, puts, deletes []map[string]any) error
 }
 
 // Handler serves DynamoDB JSON-RPC requests against a database.Database driver.
@@ -362,6 +364,14 @@ func (h *Handler) createTable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// CreateTable accepts the table ARN in place of the name; keep only the name.
+	req.TableName = tableNameFromARN(req.TableName)
+
+	if err := validateTableName(req.TableName); err != nil {
+		writeErr(w, err)
+		return
+	}
+
 	if err := validateCreateTableSchema(&req); err != nil {
 		writeErr(w, err)
 		return
@@ -445,6 +455,50 @@ func buildCreateConfig(req *createTableRequest) dbdriver.TableConfig {
 	}
 
 	return cfg
+}
+
+// Real DynamoDB allows table names of 3 to 255 characters from [a-zA-Z0-9_.-].
+const (
+	minTableNameLength = 3
+	maxTableNameLength = 255
+)
+
+var tableNamePattern = regexp.MustCompile(`^[a-zA-Z0-9_.-]+$`)
+
+// tableNameFromARN returns the table name of a DynamoDB table ARN
+// (arn:aws:dynamodb:<region>:<account>:table/<name>); any other value comes
+// back unchanged.
+func tableNameFromARN(name string) string {
+	if !strings.HasPrefix(name, "arn:") {
+		return name
+	}
+
+	if i := strings.Index(name, ":table/"); i >= 0 {
+		return name[i+len(":table/"):]
+	}
+
+	return name
+}
+
+// validateTableName rejects a CreateTable name DynamoDB would, with the wording
+// of its ValidationException.
+func validateTableName(name string) error {
+	switch {
+	case len(name) < minTableNameLength:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length greater than or equal to %d", name, minTableNameLength)
+	case len(name) > maxTableNameLength:
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must have length less than or equal to %d", name, maxTableNameLength)
+	case !tableNamePattern.MatchString(name):
+		return cerrors.Newf(cerrors.InvalidArgument,
+			"1 validation error detected: Value '%s' at 'tableName' failed to satisfy constraint: "+
+				"Member must satisfy regular expression pattern: [a-zA-Z0-9_.-]+", name)
+	}
+
+	return nil
 }
 
 // validateCreateTableSchema enforces the DynamoDB cross-check between KeySchema
@@ -926,15 +980,25 @@ type writeItemRequest struct {
 	ReturnConsumedCapacity    string            `json:"ReturnConsumedCapacity"`
 
 	ReturnValuesOnConditionCheckFailure string `json:"ReturnValuesOnConditionCheckFailure"`
+	legacyExpected
 }
 
-// condition builds the driver Condition carried down for atomic evaluation.
-func (req *writeItemRequest) condition() dbdriver.Condition {
+// condition builds the driver Condition carried down for atomic evaluation, from
+// either ConditionExpression or the legacy Expected map.
+func (req *writeItemRequest) condition() (dbdriver.Condition, error) {
+	if err := checkParameterMix(false, req.Expected != nil, false, req.ConditionExpression != ""); err != nil {
+		return dbdriver.Condition{}, err
+	}
+
+	if req.Expected != nil {
+		return req.legacyExpected.condition()
+	}
+
 	return dbdriver.Condition{
 		Expression: req.ConditionExpression,
 		Names:      req.ExpressionAttributeNames,
 		Values:     fromWireItem(req.ExpressionAttributeValues),
-	}
+	}, nil
 }
 
 // writeConditionalResult writes the response shared by PutItem and DeleteItem: it
@@ -964,7 +1028,13 @@ func (h *Handler) putItem(w http.ResponseWriter, r *http.Request) {
 	// The condition is evaluated and the write applied atomically inside the
 	// provider (single lock hold), so two concurrent conditional puts on one key
 	// cannot both succeed.
-	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), req.condition())
+	cond, err := req.condition()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	old, err := h.writer().PutItemConditional(r.Context(), req.TableName, fromWireItem(req.Item), cond)
 	writeConditionalResult(w, &req, old, err)
 }
 
@@ -1045,7 +1115,13 @@ func (h *Handler) deleteItem(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Condition eval + delete are atomic inside the provider (single lock hold).
-	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), req.condition())
+	cond, err := req.condition()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	old, err := h.writer().DeleteItemConditional(r.Context(), req.TableName, fromWireItem(req.Key), cond)
 	writeConditionalResult(w, &req, old, err)
 }
 

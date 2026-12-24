@@ -2,6 +2,7 @@ package gke
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -104,7 +105,7 @@ func TestGetListUpdateDeleteCluster(t *testing.T) {
 	requireNoError(t, err)
 	assertEqual(t, 1, len(clusters))
 
-	_, err = m.UpdateCluster(ctx, "us-central1", "alpha", UpdateClusterInput{
+	_, err = m.UpdateCluster(ctx, "us-central1", "alpha", &UpdateClusterInput{
 		LoggingService: "none",
 		ResourceLabels: map[string]string{"env": "prod"},
 	})
@@ -146,11 +147,11 @@ func TestClusterSetters(t *testing.T) {
 		t.Fatalf("SetLegacyAbac: %v", err)
 	}
 
-	if _, err := m.SetNetworkPolicy(ctx, loc, name, true); err != nil {
+	if _, err := m.SetNetworkPolicy(ctx, loc, name, NetworkPolicy{Provider: "CALICO", Enabled: true}); err != nil {
 		t.Fatalf("SetNetworkPolicy: %v", err)
 	}
 
-	if _, err := m.SetMaintenancePolicy(ctx, loc, name, "03:00"); err != nil {
+	if _, err := m.SetMaintenancePolicy(ctx, loc, name, json.RawMessage(`{"window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`)); err != nil {
 		t.Fatalf("SetMaintenancePolicy: %v", err)
 	}
 
@@ -164,8 +165,9 @@ func TestClusterSetters(t *testing.T) {
 
 	got, _ := m.GetCluster(ctx, loc, name)
 	assertEqual(t, true, got.LegacyAbacEnabled)
-	assertEqual(t, true, got.NetworkPolicy)
-	assertEqual(t, "03:00", got.MaintenanceWindow)
+	assertEqual(t, `{"enabled":true,"provider":"CALICO"}`, normalizeJSON(t, got.Extra["networkPolicy"]))
+	assertEqual(t, `{"resourceVersion":"e3b0c442","window":{"dailyMaintenanceWindow":{"startTime":"03:00"}}}`,
+		normalizeJSON(t, got.Extra["maintenancePolicy"]))
 	assertEqual(t, "admin", got.MasterUsername)
 	assertEqual(t, "core", got.ResourceLabels["team"])
 	assertEqual(t, true, got.IPRotationActive)
@@ -233,7 +235,7 @@ func TestNodePoolLifecycle(t *testing.T) {
 	assertEqual(t, false, pool.AutoUpgrade)
 	assertEqual(t, false, pool.AutoRepair)
 
-	if _, err := m.UpdateNodePool(ctx, loc, cName, "extra", UpdateNodePoolInput{
+	if _, err := m.UpdateNodePool(ctx, loc, cName, "extra", &UpdateNodePoolInput{
 		NodeVersion: "1.31.0-gke.0",
 		MachineType: "e2-standard-8",
 	}); err != nil {
@@ -426,7 +428,7 @@ func TestUpdateClusterNodeVersionPropagatesToPools(t *testing.T) {
 	requireNoError(t, err)
 
 	// No NodePoolID rolls every pool.
-	_, err = m.UpdateCluster(ctx, loc, cName, UpdateClusterInput{NodeVersion: "1.29.0-gke.0"})
+	_, err = m.UpdateCluster(ctx, loc, cName, &UpdateClusterInput{NodeVersion: "1.29.0-gke.0"})
 	requireNoError(t, err)
 
 	for _, name := range []string{"default-pool", "extra"} {
@@ -436,7 +438,7 @@ func TestUpdateClusterNodeVersionPropagatesToPools(t *testing.T) {
 	}
 
 	// A NodePoolID scopes the roll to one pool.
-	_, err = m.UpdateCluster(ctx, loc, cName, UpdateClusterInput{NodeVersion: "1.28.0-gke.0", NodePoolID: "extra"})
+	_, err = m.UpdateCluster(ctx, loc, cName, &UpdateClusterInput{NodeVersion: "1.28.0-gke.0", NodePoolID: "extra"})
 	requireNoError(t, err)
 
 	extra, err := m.GetNodePool(ctx, loc, cName, "extra")
@@ -475,4 +477,21 @@ func assertEqual(t *testing.T, expected, actual any) {
 	if expected != actual {
 		t.Errorf("expected %v, got %v", expected, actual)
 	}
+}
+
+// normalizeJSON re-encodes raw with sorted keys so comparisons ignore key order.
+func normalizeJSON(t *testing.T, raw json.RawMessage) string {
+	t.Helper()
+
+	var v any
+	if err := json.Unmarshal(raw, &v); err != nil {
+		t.Fatalf("unmarshal %q: %v", raw, err)
+	}
+
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	return string(b)
 }

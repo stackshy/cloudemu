@@ -48,7 +48,10 @@ func (m *Mock) CreateReplicationGroup(
 		return nil, err
 	}
 
-	return m.commitReplicationGroup(&rg), nil
+	out := m.commitReplicationGroup(&rg)
+	m.emitMemberMetrics(out, nil)
+
+	return out, nil
 }
 
 // reserveReplicationGroup validates a create under mu, builds the group, and
@@ -92,6 +95,7 @@ func (m *Mock) commitReplicationGroup(rg *cachedriver.ReplicationGroup) *cachedr
 
 	delete(m.rgRes, rg.ID)
 	m.replicationGroups.Set(rg.ID, *rg)
+	m.recordGroupCreated(rg)
 
 	// Under AsyncSettle a fresh group reports creating until the window elapses
 	// (CreateReplicationGroup → creating → available); a no-op when settle is off.
@@ -111,6 +115,8 @@ func cloneReplicationGroup(rg *cachedriver.ReplicationGroup) cachedriver.Replica
 	out.MemberClusters = append([]string(nil), rg.MemberClusters...)
 	out.LogDeliveryConfigurations = append([]cachedriver.LogDeliveryConfiguration(nil), rg.LogDeliveryConfigurations...)
 	out.SecurityGroupIDs = slices.Clone(rg.SecurityGroupIDs)
+	out.UserGroupIDs = slices.Clone(rg.UserGroupIDs)
+	out.NodeGroups = cloneNodeGroups(rg.NodeGroups)
 
 	return out
 }
@@ -131,44 +137,78 @@ func (m *Mock) buildReplicationGroup(
 		engine = defaultEngine
 	}
 
-	if err := validateEngine(engine, true); err != nil {
+	if err := m.validateReplicationGroupCreate(cfg, engine); err != nil {
 		return cachedriver.ReplicationGroup{}, err
+	}
+
+	mode, err := resolveClusterMode(cfg)
+	if err != nil {
+		return cachedriver.ReplicationGroup{}, err
+	}
+
+	plans, err := planShards(cfg, mode)
+	if err != nil {
+		return cachedriver.ReplicationGroup{}, err
+	}
+
+	if ferr := validateFailoverAndMultiAZ(cfg, plans, mode == clusterModeEnabled); ferr != nil {
+		return cachedriver.ReplicationGroup{}, ferr
+	}
+
+	rg := m.assembleReplicationGroup(regionctx.RegionOr(ctx, m.opts.Region), cfg, engine, mode, plans)
+
+	if len(rg.MemberClusters) > maxClusterNodes {
+		return cachedriver.ReplicationGroup{}, newFault(cerrors.InvalidArgument, FaultNodeQuotaForClusterExceeded,
+			"the requested node count (%d) exceeds the limit of %d nodes per cluster", len(rg.MemberClusters), maxClusterNodes)
+	}
+
+	return rg, nil
+}
+
+// validateReplicationGroupCreate checks the create inputs that do not depend on
+// the shard layout. The caller holds mu.
+func (m *Mock) validateReplicationGroupCreate(cfg *cachedriver.ReplicationGroupConfig, engine string) error {
+	if err := validateEngine(engine, true); err != nil {
+		return err
 	}
 
 	if err := validateReplicationNodeCount(cfg.NumCacheNodes); err != nil {
-		return cachedriver.ReplicationGroup{}, err
+		return err
 	}
 
 	if err := m.requireParameterGroup(cfg.ParameterGroupName); err != nil {
-		return cachedriver.ReplicationGroup{}, err
+		return err
 	}
 
 	if err := validateRGSettings(cfg); err != nil {
-		return cachedriver.ReplicationGroup{}, err
+		return err
 	}
 
+	return m.requireUserGroups(cfg.UserGroupIDs, engine, cfg.TransitEncryptionEnabled)
+}
+
+// assembleReplicationGroup builds the group record from a validated create.
+func (m *Mock) assembleReplicationGroup(
+	region string, cfg *cachedriver.ReplicationGroupConfig, engine, mode string, plans []shardPlan,
+) cachedriver.ReplicationGroup {
 	nodeType := cfg.NodeType
 	if nodeType == "" {
 		nodeType = defaultNodeType
 	}
-
-	nodes := max(cfg.NumCacheNodes, 1)
 
 	engineVersion := cfg.EngineVersion
 	if engineVersion == "" {
 		engineVersion = defaultEngineVersion(engine)
 	}
 
-	region := regionctx.RegionOr(ctx, m.opts.Region)
-
-	return cachedriver.ReplicationGroup{
+	clustered := mode == clusterModeEnabled
+	rg := cachedriver.ReplicationGroup{
 		ID:            cfg.ID,
 		Description:   cfg.Description,
 		Status:        statusAvailable,
 		Engine:        engine,
 		EngineVersion: engineVersion,
 		NodeType:      nodeType,
-		NumCacheNodes: nodes,
 		// Callers read the primary endpoint to build a connection string; a
 		// group without one is indistinguishable from a broken provision.
 		PrimaryAddress: fmt.Sprintf("%s.%s.cache.amazonaws.com", cfg.ID, region),
@@ -176,8 +216,11 @@ func (m *Mock) buildReplicationGroup(
 		// The reader endpoint lets clients scale reads across the replicas.
 		ReaderAddress:      fmt.Sprintf("%s-ro.%s.cache.amazonaws.com", cfg.ID, region),
 		ReaderPort:         defaultRedisPort,
-		MemberClusters:     memberClusters(cfg.ID, nodes),
 		AutomaticFailover:  failoverStatus(cfg.AutomaticFailoverEnabled),
+		MultiAZ:            failoverStatus(cfg.MultiAZEnabled),
+		ClusterMode:        mode,
+		ClusterEnabled:     clustered,
+		NodeGroups:         buildNodeGroups(cfg.ID, region, clustered, plans),
 		SubnetGroupName:    cfg.SubnetGroupName,
 		ParameterGroupName: cfg.ParameterGroupName,
 		ARN:                "arn:aws:elasticache:" + region + ":" + m.opts.AccountID + ":replicationgroup:" + cfg.ID,
@@ -190,37 +233,49 @@ func (m *Mock) buildReplicationGroup(
 		SnapshotWindow:            cfg.SnapshotWindow,
 		LogDeliveryConfigurations: applyLogDelivery(nil, cfg.LogDelivery),
 		SecurityGroupIDs:          slices.Clone(cfg.SecurityGroupIDs),
-	}, nil
+		UserGroupIDs:              slices.Clone(cfg.UserGroupIDs),
+	}
+
+	if clustered {
+		// A cluster-mode-enabled group is reached through its configuration
+		// endpoint; its shards expose no primary/reader endpoint.
+		rg.ConfigurationAddress = fmt.Sprintf("clustercfg.%s.%s.cache.amazonaws.com", cfg.ID, region)
+		rg.ConfigurationPort = defaultRedisPort
+		rg.PrimaryAddress, rg.ReaderAddress, rg.PrimaryPort, rg.ReaderPort = "", "", 0, 0
+	}
+
+	syncShape(&rg)
+
+	return rg
 }
 
-// maxReplicationGroupNodes bounds the member-cluster count a replication group
-// can synthesize. Real ElastiCache tops out well below this (a node group holds
-// a primary plus at most 5 replicas, and the default per-group node cap is far
-// smaller); the ceiling exists only so a pathological NumCacheNodes cannot drive
-// an unbounded allocation. Valid provisions stay far under it.
-const maxReplicationGroupNodes = 500
+// maxClusterNodes is the per-replication-group node ceiling of ElastiCache.
+const maxClusterNodes = 500
 
-// memberClusters synthesizes the cache cluster ids that make up a replication
-// group, matching the "<id>-001", "<id>-002", … naming real ElastiCache assigns.
-func memberClusters(id string, nodes int) []string {
-	if nodes < 0 {
-		nodes = 0
+// validateFailoverAndMultiAZ applies the failover and Multi-AZ preconditions:
+// automatic failover needs a replica to fail over to (cluster mode enabled may
+// run with none), and Multi-AZ needs failover and a replica in every shard.
+func validateFailoverAndMultiAZ(cfg *cachedriver.ReplicationGroupConfig, plans []shardPlan, clustered bool) error {
+	minReplicas := plans[0].replicas
+	for i := range plans {
+		minReplicas = min(minReplicas, plans[i].replicas)
 	}
 
-	// Defensive clamp: the count originates from caller input (NumCacheNodes), so
-	// bound it with an explicit comparison immediately before the allocation it
-	// sizes, regardless of the call path. Valid provisions stay far under the
-	// ceiling, so this is a no-op for them.
-	if nodes > maxReplicationGroupNodes {
-		nodes = maxReplicationGroupNodes
+	if cfg.AutomaticFailoverEnabled && !clustered && minReplicas < 1 {
+		return invalidCombination("Automatic failover requires at least 2 cache clusters (NumCacheClusters)")
 	}
 
-	members := make([]string, 0, nodes)
-	for i := 1; i <= nodes; i++ {
-		members = append(members, fmt.Sprintf("%s-%03d", id, i))
+	if cfg.MultiAZEnabled {
+		if !cfg.AutomaticFailoverEnabled {
+			return invalidCombination("Multi-AZ requires automatic failover to be enabled")
+		}
+
+		if minReplicas < 1 {
+			return invalidCombination("Multi-AZ requires at least one replica in every node group")
+		}
 	}
 
-	return members
+	return nil
 }
 
 // failoverStatus maps the requested AutomaticFailoverEnabled flag to the
@@ -238,6 +293,10 @@ func failoverStatus(enabled bool) string {
 // with the real host:port a Redis client connects to. It is a no-op when no
 // engine is configured or the engine is not Redis-family.
 func (m *Mock) provisionPrimaryEndpoint(ctx context.Context, rg *cachedriver.ReplicationGroup) error {
+	if rg.ClusterEnabled {
+		return m.provisionConfigurationEndpoint(ctx, rg)
+	}
+
 	info := cachedriver.CacheInfo{
 		Name:     rg.ID,
 		Engine:   rg.Engine,
@@ -255,6 +314,31 @@ func (m *Mock) provisionPrimaryEndpoint(ctx context.Context, rg *cachedriver.Rep
 
 	rg.PrimaryAddress = host
 	rg.PrimaryPort = port
+
+	return nil
+}
+
+// provisionConfigurationEndpoint backs a cluster-mode-enabled group's
+// configuration endpoint with the configured engine (a single server serves all
+// shards).
+func (m *Mock) provisionConfigurationEndpoint(ctx context.Context, rg *cachedriver.ReplicationGroup) error {
+	info := cachedriver.CacheInfo{
+		Name:     rg.ID,
+		Engine:   rg.Engine,
+		Endpoint: net.JoinHostPort(rg.ConfigurationAddress, strconv.Itoa(rg.ConfigurationPort)),
+	}
+
+	if err := cacheengine.Provision(ctx, m.opts.CacheEngine, &info); err != nil {
+		return err
+	}
+
+	host, port, err := splitEndpoint(info.Endpoint)
+	if err != nil {
+		return err
+	}
+
+	rg.ConfigurationAddress = host
+	rg.ConfigurationPort = port
 
 	return nil
 }
@@ -370,9 +454,17 @@ func (m *Mock) ModifyReplicationGroup(
 		return nil, err
 	}
 
+	rg = cloneReplicationGroup(&rg)
+
 	if numCacheNodes > 0 {
-		rg.NumCacheNodes = numCacheNodes
-		rg.MemberClusters = memberClusters(id, numCacheNodes)
+		if rg.ClusterEnabled {
+			return nil, invalidCombination("the node count of a cluster mode enabled replication group " +
+				"changes through ModifyReplicationGroupShardConfiguration and Increase/DecreaseReplicaCount")
+		}
+
+		if len(rg.NodeGroups) > 0 {
+			m.resizeGroup(&rg, numCacheNodes)
+		}
 	}
 
 	m.replicationGroups.Set(id, rg)
@@ -386,6 +478,18 @@ func (m *Mock) ModifyReplicationGroup(
 	result.Status = m.settleRGStatus(id, result.Status)
 
 	return &result, nil
+}
+
+// resizeGroup sets the node count of a cluster-mode-disabled group's only shard
+// and logs the member clusters it adds or removes. The caller holds mu.
+func (m *Mock) resizeGroup(rg *cachedriver.ReplicationGroup, numCacheNodes int) {
+	before := slices.Clone(rg.NodeGroups[0].Members)
+
+	resizeReplicas(rg, &rg.NodeGroups[0], numCacheNodes-1, nil, arnRegion(rg.ARN, m.opts.Region))
+	syncShape(rg)
+
+	after := rg.NodeGroups[0].Members
+	m.recordMemberChanges(membersNotIn(after, before), membersNotIn(before, after))
 }
 
 // ModifyReplicationGroupDescription replaces a replication group's
@@ -449,13 +553,47 @@ func (m *Mock) ModifyReplicationGroupParameterGroup(
 func (m *Mock) DeleteReplicationGroup(
 	ctx context.Context, id string, opts cachedriver.DeleteReplicationGroupOptions,
 ) error {
+	rg, err := m.deleteReplicationGroup(ctx, id, opts)
+	if err != nil {
+		return err
+	}
+
+	m.mu.Lock()
+	m.recordEvent(sourceReplicationGroup, id, fmt.Sprintf(msgRGDeleted, id))
+	m.mu.Unlock()
+
+	retained := ""
+	if opts.RetainPrimaryCluster {
+		retained = id
+	}
+
+	for i := range rg.NodeGroups {
+		for _, mem := range rg.NodeGroups[i].Members {
+			if mem.ClusterID != retained {
+				m.putNodeMetrics(mem.ClusterID, mem.NodeID, mem.Role == roleReplica, false)
+			}
+		}
+	}
+
+	return nil
+}
+
+func (m *Mock) deleteReplicationGroup(
+	ctx context.Context, id string, opts cachedriver.DeleteReplicationGroupOptions,
+) (cachedriver.ReplicationGroup, error) {
 	m.mu.Lock()
 
 	rg, err := m.mutableReplicationGroup(id)
 	if err != nil {
 		m.mu.Unlock()
 
-		return err
+		return rg, err
+	}
+
+	if opts.RetainPrimaryCluster && rg.ClusterEnabled {
+		m.mu.Unlock()
+
+		return rg, invalidCombination("RetainPrimaryCluster is not supported for cluster mode enabled replication groups")
 	}
 
 	if opts.FinalSnapshotIdentifier != "" {
@@ -465,7 +603,7 @@ func (m *Mock) DeleteReplicationGroup(
 		}); err != nil {
 			m.mu.Unlock()
 
-			return err
+			return rg, err
 		}
 	}
 
@@ -476,7 +614,7 @@ func (m *Mock) DeleteReplicationGroup(
 		m.retainPrimaryCluster(&rg)
 		m.mu.Unlock()
 
-		return nil
+		return rg, nil
 	}
 
 	last := cloneReplicationGroup(&rg)
@@ -495,10 +633,10 @@ func (m *Mock) DeleteReplicationGroup(
 	if derr != nil {
 		m.replicationGroups.Set(id, rg)
 
-		return derr
+		return rg, derr
 	}
 
-	return nil
+	return rg, nil
 }
 
 // retainPrimaryCluster keeps the primary node group of a deleted replication

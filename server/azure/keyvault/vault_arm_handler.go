@@ -16,7 +16,10 @@
 //	PATCH  .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Update (partial merge, not a full replace)
 //	DELETE .../providers/Microsoft.KeyVault/vaults/{name}   : Vaults.Delete
 //	GET    .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}       : Vaults.GetDeleted
+//	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkNameAvailability : Vaults.CheckNameAvailability
+//	POST   .../subscriptions/{sub}/providers/Microsoft.KeyVault/checkMhsmNameAvailability : same, for Managed HSM names
 //	GET    .../providers/Microsoft.KeyVault/deletedVaults                         : Vaults.ListDeleted
+//	GET    .../providers/Microsoft.KeyVault/deletedManagedHSMs                    : always empty (no Managed HSM)
 //	POST   .../providers/Microsoft.KeyVault/locations/{l}/deletedVaults/{n}/purge : Vaults.BeginPurgeDeleted
 //	GET    .../resourceGroups/{rg}/providers/Microsoft.KeyVault/vaults : Vaults.ListByResourceGroup
 //	GET    .../subscriptions/{sub}/providers/Microsoft.KeyVault/vaults  : Vaults.ListBySubscription
@@ -56,7 +59,8 @@ func (*VaultARMHandler) Matches(r *http.Request) bool {
 		return false
 	}
 
-	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp))
+	return rp.Provider == vaultProviderName && (rp.ResourceType == vaultResourceType || isDeletedVaultsPath(&rp) ||
+		isDeletedHSMPath(&rp) || isNameCheckPath(&rp))
 }
 
 // ServeHTTP routes on the parsed path shape and method.
@@ -67,8 +71,7 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isDeletedVaultsPath(&rp) {
-		h.serveDeletedVaults(w, r, &rp)
+	if h.serveSubscriptionLevel(w, r, &rp) {
 		return
 	}
 
@@ -84,14 +87,7 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if isAccessPolicyPath(&rp) {
-		h.serveAccessPolicy(w, r, &rp)
-		return
-	}
-
-	// Real Key Vault has these vault children; cloudemu does not model them
-	// over ARM, so they never reach (and never overwrite) the vault.
-	if azurearm.GuardLeaf(w, r, &rp, "secrets", "keys", "privateEndpointConnections") {
+	if h.serveVaultChild(w, r, &rp) {
 		return
 	}
 
@@ -107,4 +103,33 @@ func (h *VaultARMHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	default:
 		azurearm.WriteError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
 	}
+}
+
+// serveSubscriptionLevel handles the vault-less paths (name checks and the
+// deleted-vault surface), returning true when it served the request.
+func (h *VaultARMHandler) serveSubscriptionLevel(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	switch {
+	case isNameCheckPath(rp):
+		h.checkNameAvailability(w, r, rp.ResourceType)
+	case isDeletedVaultsPath(rp):
+		h.serveDeletedVaults(w, r, rp)
+	case isDeletedHSMPath(rp):
+		h.serveDeletedHSMs(w, r, rp)
+	default:
+		return false
+	}
+
+	return true
+}
+
+// serveVaultChild handles the sub-resources of a vault (access policies and the
+// vault children cloudemu does not model over ARM, which must never reach or
+// overwrite the vault), returning true when it served the request.
+func (h *VaultARMHandler) serveVaultChild(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) bool {
+	if isAccessPolicyPath(rp) {
+		h.serveAccessPolicy(w, r, rp)
+		return true
+	}
+
+	return azurearm.GuardLeaf(w, r, rp, "secrets", "keys", "privateEndpointConnections")
 }

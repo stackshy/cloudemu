@@ -9,6 +9,7 @@ package driver
 
 import (
 	"context"
+	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 )
@@ -49,9 +50,9 @@ type QueryOptions struct {
 	Top int
 	// Select is a raw comma-separated $select property-name list restricting
 	// which properties each returned entity carries. Empty means no
-	// projection: every stored property is returned. PartitionKey, RowKey,
-	// Timestamp and odata.etag are always included regardless of Select,
-	// matching the real Table service.
+	// projection: every stored property is returned. Only the named
+	// properties (and odata.etag) are returned otherwise, as in the real Table
+	// service: PartitionKey, RowKey and Timestamp only when selected.
 	Select string
 	// NextPartitionKey/NextRowKey are the continuation position from a prior
 	// page; results resume strictly after this (PartitionKey, RowKey).
@@ -145,4 +146,33 @@ func (e *BatchError) Error() string {
 // Unwrap exposes the underlying cause so cerrors classification still works.
 func (e *BatchError) Unwrap() error {
 	return e.Err
+}
+
+// ProjectEntity applies an OData $select list to e: only the named
+// properties, their "<name>@odata.type" annotations and odata.etag are kept.
+// An empty list returns e unchanged. See
+// https://learn.microsoft.com/en-us/rest/api/storageservices/querying-tables-and-entities.
+func ProjectEntity(e Entity, selectRaw string) Entity {
+	if strings.TrimSpace(selectRaw) == "" {
+		return e
+	}
+
+	keep := map[string]bool{"odata.etag": true}
+
+	for _, name := range strings.Split(selectRaw, ",") {
+		if name = strings.TrimSpace(name); name != "" {
+			keep[name] = true
+			keep[name+"@odata.type"] = true
+		}
+	}
+
+	out := make(Entity, len(keep))
+
+	for k, v := range e {
+		if keep[k] {
+			out[k] = v
+		}
+	}
+
+	return out
 }

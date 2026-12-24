@@ -13,6 +13,7 @@ const (
 	ExAssociatedEndpointGroup    = "AssociatedEndpointGroupFoundException"
 	ExEndpointGroupAlreadyExists = "EndpointGroupAlreadyExistsException"
 	ExInvalidArgument            = "InvalidArgumentException"
+	ExInvalidPortRange           = "InvalidPortRangeException"
 	ExLimitExceeded              = "LimitExceededException"
 	ExInternalService            = "InternalServiceErrorException"
 )

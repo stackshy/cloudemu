@@ -142,11 +142,12 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 		FreeformTags:  req.FreeformTags,
 	})
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.accept(w, opCreateSecret, info.CompartmentID, entitySecret, workrequest.ActionCreated, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretResponse(info))
 }
 
@@ -154,18 +155,18 @@ func (h *Handler) createSecret(w http.ResponseWriter, r *http.Request) {
 // with headers only: 204 and no body, unlike the key and vault equivalents,
 // which are 200 carrying the entity. The asymmetry is real OCI's — secrets
 // management and KMS are separate services that merely share the /20180608
-// prefix, and the SDK's ScheduleSecretDeletionResponse carries only
-// opc-request-id and opc-work-request-id where ScheduleKeyDeletionResponse
-// carries a Key.
+// prefix, and the SDK's ScheduleSecretDeletionResponse carries only headers
+// where ScheduleKeyDeletionResponse carries a Key.
 func (h *Handler) writeSecretAction(
 	w http.ResponseWriter, r *http.Request, info *vaultprovider.SecretInfo, err error, operation string,
 ) {
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.accept(w, operation, info.CompartmentID, entitySecret, workrequest.ActionUpdated, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
@@ -185,7 +186,7 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 
 	infos, err := h.extras.ListOCISecrets(compartmentID, vaultIDOf(r), r.URL.Query().Get("name"))
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -195,10 +196,11 @@ func (h *Handler) listSecrets(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) getSecret(w http.ResponseWriter, r *http.Request, id string) {
 	info, err := h.extras.GetOCISecret(id)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretResponse(info))
 }
 
@@ -223,6 +225,7 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 		Description:          req.Description,
 		CurrentVersionNumber: req.CurrentVersionNumber,
 		FreeformTags:         req.FreeformTags,
+		IfMatch:              ifMatch(r),
 	}
 
 	if req.SecretContent != nil {
@@ -239,11 +242,12 @@ func (h *Handler) updateSecret(w http.ResponseWriter, r *http.Request, id string
 
 	info, err := h.extras.UpdateOCISecret(id, upd)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.accept(w, opUpdateSecret, info.CompartmentID, entitySecret, workrequest.ActionUpdated, info.ID)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretResponse(info))
 }
 
@@ -255,13 +259,13 @@ func (h *Handler) scheduleSecretDeletion(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	info, err := h.extras.ScheduleOCISecretDeletion(id, at)
+	info, err := h.extras.ScheduleOCISecretDeletion(id, at, ifMatch(r))
 
 	h.writeSecretAction(w, r, info, err, opScheduleSecretDeletion)
 }
 
 func (h *Handler) cancelSecretDeletion(w http.ResponseWriter, r *http.Request, id string) {
-	info, err := h.extras.CancelOCISecretDeletion(id)
+	info, err := h.extras.CancelOCISecretDeletion(id, ifMatch(r))
 
 	h.writeSecretAction(w, r, info, err, opCancelSecretDeletion)
 }
@@ -276,7 +280,7 @@ func (h *Handler) listSecretVersions(w http.ResponseWriter, r *http.Request, sec
 
 	infos, err := h.extras.ListOCISecretVersions(secretID)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
@@ -296,10 +300,11 @@ func (h *Handler) getSecretVersion(w http.ResponseWriter, r *http.Request, secre
 
 	info, err := h.extras.GetOCISecretVersion(secretID, number)
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusOK, toSecretVersionResponse(info))
 }
 
@@ -331,24 +336,26 @@ func (h *Handler) scheduleSecretVersionDeletion(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	info, err := h.extras.ScheduleSecretVersionDeletion(secretID, n, at)
+	info, err := h.extras.ScheduleSecretVersionDeletion(secretID, n, at, ifMatch(r))
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.acceptVersion(w, opScheduleSecretVersionDeleted, secretID, info.VersionNumber)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 
 func (h *Handler) cancelSecretVersionDeletion(w http.ResponseWriter, r *http.Request, secretID string, n int64) {
-	info, err := h.extras.CancelSecretVersionDeletion(secretID, n)
+	info, err := h.extras.CancelSecretVersionDeletion(secretID, n, ifMatch(r))
 	if err != nil {
-		ocirest.WriteDriverError(w, r, err)
+		writeDriverError(w, r, err)
 		return
 	}
 
 	h.acceptVersion(w, opCancelSecretVersionDeleted, secretID, info.VersionNumber)
+	setEtag(w, info.Etag)
 	ocirest.WriteJSON(w, r, http.StatusNoContent, nil)
 }
 

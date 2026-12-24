@@ -20,10 +20,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // captured in order. The mutex, the wired webhook deliverer and Pub/Sub
 // publisher, and *config.Options are intentionally not captured.
 type monitoringSnapshot struct {
-	Metrics  []metricEntrySnapshot      `json:"metrics,omitempty"`
-	Alarms   json.RawMessage            `json:"alarms,omitempty"`
-	Channels json.RawMessage            `json:"channels,omitempty"`
-	History  []driver.AlarmHistoryEntry `json:"history,omitempty"`
+	Metrics  []metricEntrySnapshot `json:"metrics,omitempty"`
+	Alarms   json.RawMessage       `json:"alarms,omitempty"`
+	Channels json.RawMessage       `json:"channels,omitempty"`
+	// Resources holds the Cloud Monitoring documents (policies, descriptors,
+	// uptime checks, groups, services, snoozes, channel details).
+	Resources json.RawMessage            `json:"resources,omitempty"`
+	History   []driver.AlarmHistoryEntry `json:"history,omitempty"`
 }
 
 // metricEntrySnapshot promotes one (metricKey -> datapoints) entry to an
@@ -93,6 +96,7 @@ func (m *Mock) snapshotStores(snap *monitoringSnapshot) error {
 	}{
 		{&snap.Alarms, m.alarms.Snapshot},
 		{&snap.Channels, m.channels.Snapshot},
+		{&snap.Resources, m.resources.Snapshot},
 	}
 
 	for _, d := range dumps {
@@ -119,6 +123,7 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	m.mu.Lock()
 	for _, e := range snap.Metrics {
 		m.metrics[e.Key] = e.Data
+		delete(m.latest, e.Key)
 	}
 
 	if len(snap.History) > 0 {
@@ -139,6 +144,7 @@ func (m *Mock) restoreStores(snap *monitoringSnapshot) error {
 	}{
 		{snap.Alarms, m.alarms.LoadSnapshot},
 		{snap.Channels, m.channels.LoadSnapshot},
+		{snap.Resources, m.resources.LoadSnapshot},
 	}
 
 	for _, l := range loads {

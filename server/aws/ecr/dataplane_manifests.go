@@ -68,7 +68,10 @@ func (d *DataPlane) serveManifest(w http.ResponseWriter, r *http.Request, rt rou
 
 // getManifest serves GET and HEAD. GET is the image pull, so it goes through
 // GetImage and records a RepositoryPullCount; HEAD only probes and does not.
-// The stored media type is returned as is (Accept negotiation is #1714).
+// Accept is honored on pulls by digest, which get no conversion. Tag pulls
+// serve the stored manifest as is: ECR converts it there (OCI and schema 2,
+// and schema 2 to schema 1) when the client doesn't accept it; neither
+// conversion is implemented.
 func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route) {
 	if !validReference(rt.ref) {
 		writeOCIError(w, http.StatusBadRequest, codeManifestInvalid, "invalid manifest reference "+strconv.Quote(rt.ref), nil)
@@ -76,13 +79,23 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 	}
 
 	img, err := d.reg.LookupImage(r.Context(), rt.name, rt.ref)
-	if err == nil && r.Method == http.MethodGet {
-		img, err = d.reg.GetImage(r.Context(), rt.name, rt.ref)
-	}
-
 	if err != nil {
 		writeBackendErr(w, err)
 		return
+	}
+
+	if digestPattern.MatchString(rt.ref) && !acceptsManifest(r.Header.Values(headerAccept), img.MediaType) {
+		writeOCIError(w, http.StatusNotFound, codeManifestUnknown, "manifest "+strconv.Quote(rt.ref)+
+			" has media type "+strconv.Quote(img.MediaType)+", which is not accepted by the request", nil)
+		return
+	}
+
+	if r.Method == http.MethodGet {
+		img, err = d.reg.GetImage(r.Context(), rt.name, rt.ref)
+		if err != nil {
+			writeBackendErr(w, err)
+			return
+		}
 	}
 
 	body := []byte(img.Manifest)
@@ -99,6 +112,48 @@ func (d *DataPlane) getManifest(w http.ResponseWriter, r *http.Request, rt route
 	}
 }
 
+// acceptsManifest reports whether the Accept header values accept mediaType.
+// No Accept header accepts any media type; an entry with q=0 is not accepted.
+func acceptsManifest(acceptable []string, mediaType string) bool {
+	sawEntry := false
+
+	for _, header := range acceptable {
+		for entry := range strings.SplitSeq(header, ",") {
+			entry = strings.TrimSpace(entry)
+			if entry == "" {
+				continue
+			}
+
+			sawEntry = true
+
+			if acceptEntryMatches(entry, mediaType) {
+				return true
+			}
+		}
+	}
+
+	return !sawEntry
+}
+
+// acceptEntryMatches reports whether one Accept entry matches mediaType.
+func acceptEntryMatches(entry, mediaType string) bool {
+	accepted, params, err := mime.ParseMediaType(entry)
+	if err != nil {
+		return false
+	}
+
+	if q, ok := params["q"]; ok {
+		if weight, err := strconv.ParseFloat(q, 64); err != nil || weight == 0 {
+			return false
+		}
+	}
+
+	kind, _, _ := strings.Cut(mediaType, "/")
+
+	return accepted == "*/*" || strings.EqualFold(accepted, mediaType) ||
+		strings.EqualFold(accepted, kind+"/*")
+}
+
 // putManifest serves PUT, the last step of a push. The manifest must be a
 // schema 2 image manifest or index whose referenced blobs (or child
 // manifests) are already in the repository; it is stored under its sha256
@@ -112,6 +167,10 @@ func (d *DataPlane) putManifest(w http.ResponseWriter, r *http.Request, rt route
 
 	if len(body) > maxManifestBytes {
 		writeOCIError(w, http.StatusRequestEntityTooLarge, codeSizeInvalid, "manifest exceeds the 4 MiB limit", nil)
+		return
+	}
+
+	if !d.createOnPush(w, r, rt.name) {
 		return
 	}
 

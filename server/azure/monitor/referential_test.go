@@ -35,7 +35,7 @@ func TestMetricAlertRejectsUnknownActionGroup(t *testing.T) {
 
 	const missingAgID = "/subscriptions/sub-1/resourceGroups/rg-1/providers/microsoft.insights/actionGroups/does-not-exist"
 
-	rule := metricAlertResource(80)
+	rule := metricAlertResource(3)
 	rule.Properties.Actions = []*armmonitor.MetricAlertAction{{ActionGroupID: to.Ptr(missingAgID)}}
 
 	_, err := client.CreateOrUpdate(ctx, "rg-1", "cpu-alert", rule, nil)
@@ -60,7 +60,7 @@ func TestMetricAlertPatchRejectsUnknownActionGroup(t *testing.T) {
 	client := newInsightsServer(t).metricAlerts(t)
 	ctx := context.Background()
 
-	if _, err := client.CreateOrUpdate(ctx, "rg-1", "cpu-alert", metricAlertResource(80), nil); err != nil {
+	if _, err := client.CreateOrUpdate(ctx, "rg-1", "cpu-alert", metricAlertResource(3), nil); err != nil {
 		t.Fatalf("CreateOrUpdate: %v", err)
 	}
 
@@ -104,7 +104,7 @@ func TestMetricAlertAcceptsCaseInsensitiveActionGroupRef(t *testing.T) {
 	// actionGroups name segments of the ARM id.
 	const differentCaseAgID = "/subscriptions/sub-1/resourceGroups/RG-1/providers/microsoft.insights/actionGroups/AG1"
 
-	rule := metricAlertResource(80)
+	rule := metricAlertResource(3)
 	rule.Properties.Actions = []*armmonitor.MetricAlertAction{{ActionGroupID: to.Ptr(differentCaseAgID)}}
 
 	alertClient := srv.metricAlerts(t)
@@ -133,7 +133,7 @@ func TestMetricAlertPatchAcceptsCaseInsensitiveActionGroupRef(t *testing.T) {
 
 	alertClient := srv.metricAlerts(t)
 
-	if _, err := alertClient.CreateOrUpdate(ctx, "rg-1", "cpu-alert", metricAlertResource(80), nil); err != nil {
+	if _, err := alertClient.CreateOrUpdate(ctx, "rg-1", "cpu-alert", metricAlertResource(3), nil); err != nil {
 		t.Fatalf("CreateOrUpdate: %v", err)
 	}
 
@@ -170,7 +170,7 @@ func TestActionGroupDeleteGuardedByMetricAlert(t *testing.T) {
 
 	alertClient := srv.metricAlerts(t)
 
-	rule := metricAlertResource(80)
+	rule := metricAlertResource(3)
 	rule.Properties.Actions = []*armmonitor.MetricAlertAction{{ActionGroupID: to.Ptr(agID)}}
 
 	if _, err := alertClient.CreateOrUpdate(ctx, "rg-1", "cpu-alert", rule, nil); err != nil {

@@ -376,25 +376,8 @@ func firstParamIsContext(fn *ast.FuncDecl) bool {
 // dedicated provider mock field, upper-casing known acronyms and otherwise
 // title-casing the package name.
 func displayName(pkg string) string {
-	switch pkg {
-	case "sts":
-		return "STS"
-	case "lro":
-		return "LRO"
-	case "kms":
-		return "KMS"
-	case "filestore":
-		return "Filestore"
-	case "costexplorer":
-		return "CostExplorer"
-	case "servicequotas":
-		return "ServiceQuotas"
-	case "emr":
-		return "EMR"
-	case "savingsplans":
-		return "SavingsPlans"
-	case "s3control":
-		return "S3Control"
+	if d, ok := knownDisplayNames[pkg]; ok {
+		return d
 	}
 
 	if pkg == "" {
@@ -402,6 +385,22 @@ func displayName(pkg string) string {
 	}
 
 	return strings.ToUpper(pkg[:1]) + pkg[1:]
+}
+
+// knownDisplayNames holds the package names that don't title-case cleanly.
+//
+//nolint:gochecknoglobals // static lookup table
+var knownDisplayNames = map[string]string{
+	"sts":           "STS",
+	"lro":           "LRO",
+	"oauth":         "OAuth",
+	"kms":           "KMS",
+	"filestore":     "Filestore",
+	"costexplorer":  "CostExplorer",
+	"servicequotas": "ServiceQuotas",
+	"emr":           "EMR",
+	"savingsplans":  "SavingsPlans",
+	"s3control":     "S3Control",
 }
 
 func lastSegment(path string) string {

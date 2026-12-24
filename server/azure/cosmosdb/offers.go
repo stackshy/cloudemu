@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 )
 
 // offerState is the provisioned throughput recorded for a container.
@@ -15,53 +17,67 @@ type offerState struct {
 	autoscale        bool
 }
 
-// containerRID mirrors the "_rid" makeContainerResource assigns a container, so
-// the offer store and the SDK (which reads a container's _rid, then queries the
-// offer by that resource id) agree on the key.
-func containerRID(coll string) string {
-	return "rid-" + coll
+// resourceRID is the "_rid" of the database or container named by key (a
+// dbNS or a qualified table name). Real Cosmos rids are short base64 tokens
+// with '-' in place of '/'; this one is derived from the key so it is stable
+// across restarts and unique per account. The SDK reads a container's _rid,
+// then queries /offers by it, so the offer lookup resolves rids back to keys.
+func resourceRID(key string) string {
+	return encodeRID(sha256Prefix(key, ridResourceBytes))
 }
 
 // recordOffer captures the throughput a container was created with. Real Cosmos
 // only materializes a dedicated offer when throughput is provisioned on the
 // container; a container created without it (shared/serverless) has no offer,
 // so ReadThroughput 404s, which the empty-store path reproduces.
-func (h *Handler) recordOffer(coll string, r *http.Request) {
+func (h *Handler) recordOffer(key string, r *http.Request) {
 	st, ok := parseOfferHeaders(r)
 	if !ok {
 		return
 	}
 
-	h.offerMu.Lock()
-	h.offers[containerRID(coll)] = st
-	h.offerMu.Unlock()
-}
-
-func (h *Handler) deleteOffer(coll string) {
-	h.offerMu.Lock()
-	delete(h.offers, containerRID(coll))
-	h.offerMu.Unlock()
+	h.meta.SetOffer(key, st.toOffer())
 }
 
 // setOffer stores the provisioned throughput for the resource named by key (a
-// container's qualified table name, or a database's dbNS), under the same
-// containerRID-derived key the data plane and the SDK's /offers lookup use. This
-// is how the ARM control plane's throughput write becomes visible to the data
-// plane and vice versa: both planes share the one offers map.
+// container's qualified table name, or a database's dbNS). This is how the ARM
+// control plane's throughput write becomes visible to the data plane and vice
+// versa: both planes share the one offer store.
 func (h *Handler) setOffer(key string, st offerState) {
-	h.offerMu.Lock()
-	h.offers[containerRID(key)] = st
-	h.offerMu.Unlock()
+	h.meta.SetOffer(key, st.toOffer())
 }
 
 // getOffer returns the provisioned throughput for the resource named by key, or
 // ok=false when none is provisioned (a shared/serverless resource).
 func (h *Handler) getOffer(key string) (offerState, bool) {
-	h.offerMu.RLock()
-	st, ok := h.offers[containerRID(key)]
-	h.offerMu.RUnlock()
+	o, ok := h.meta.Offer(key)
 
-	return st, ok
+	return offerState{manualThroughput: o.Throughput, autoscaleMax: o.AutoscaleMax, autoscale: o.Autoscale}, ok
+}
+
+// offerKeyByRID resolves an offer's resource id back to the resource key.
+func (h *Handler) offerKeyByRID(rid string) (string, bool) {
+	for _, key := range h.meta.OfferKeys() {
+		if resourceRID(key) == rid {
+			return key, true
+		}
+	}
+
+	return "", false
+}
+
+// offerByID returns the offer of the resource whose _rid is rid.
+func (h *Handler) offerByID(rid string) (offerState, bool) {
+	key, ok := h.offerKeyByRID(rid)
+	if !ok {
+		return offerState{}, false
+	}
+
+	return h.getOffer(key)
+}
+
+func (st offerState) toOffer() cosmosprov.Offer {
+	return cosmosprov.Offer{Throughput: st.manualThroughput, AutoscaleMax: st.autoscaleMax, Autoscale: st.autoscale}
 }
 
 // parseOfferHeaders reads the manual (x-ms-offer-throughput) or autoscale
@@ -91,7 +107,7 @@ func parseOfferHeaders(r *http.Request) (offerState, bool) {
 // offer query the SDK fires to locate a container's offer; GET/PUT /offers/{id}
 // read and replace it. path is the request path with any /{account} prefix
 // already peeled off; the offer id itself encodes the account (see
-// containerRID / qualify), so offers need no separate account dimension.
+// resourceRID / qualify), so offers need no separate account dimension.
 func (h *Handler) serveOffers(w http.ResponseWriter, r *http.Request, path string) {
 	if path == offersPath {
 		if r.Method != http.MethodPost {
@@ -131,11 +147,7 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 	offers := []map[string]any{}
 
 	if rid != "" {
-		h.offerMu.RLock()
-		st, found := h.offers[rid]
-		h.offerMu.RUnlock()
-
-		if found {
+		if st, found := h.offerByID(rid); found {
 			offers = append(offers, offerDocument(rid, st))
 		}
 	}
@@ -148,10 +160,7 @@ func (h *Handler) queryOffers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
-	h.offerMu.RLock()
-	st, found := h.offers[rid]
-	h.offerMu.RUnlock()
-
+	st, found := h.offerByID(rid)
 	if !found {
 		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
 		return
@@ -161,10 +170,7 @@ func (h *Handler) readOffer(w http.ResponseWriter, rid string) {
 }
 
 func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid string) {
-	h.offerMu.RLock()
-	_, found := h.offers[rid]
-	h.offerMu.RUnlock()
-
+	key, found := h.offerKeyByRID(rid)
 	if !found {
 		writeError(w, http.StatusNotFound, "NotFound", "offer not found")
 		return
@@ -177,9 +183,7 @@ func (h *Handler) replaceOffer(w http.ResponseWriter, r *http.Request, rid strin
 
 	st := offerFromBody(item)
 
-	h.offerMu.Lock()
-	h.offers[rid] = st
-	h.offerMu.Unlock()
+	h.meta.SetOffer(key, st.toOffer())
 
 	writeJSON(w, http.StatusOK, offerDocument(rid, st))
 }
@@ -233,7 +237,7 @@ func offerDocument(rid string, st offerState) map[string]any {
 
 // offerResourceIDFromQuery extracts the value bound to offerResourceId in the
 // SDK's offer lookup query, e.g. SELECT * FROM c WHERE c.offerResourceId =
-// 'rid-users'. Returns "" when the clause is absent.
+// 'AbCdEfGhIjk='. Returns "" when the clause is absent.
 func offerResourceIDFromQuery(query string) string {
 	const marker = "offerResourceId"
 

@@ -64,6 +64,8 @@ type subscriptionDestination struct {
 	EndpointURL  string // WebHook
 	ResourceID   string // ServiceBusQueue/Topic, EventHub, AzureFunction; storage account for StorageQueue
 	QueueName    string // StorageQueue: the queue name under ResourceID's storage account
+	// DeliverySchema is the subscription's eventDeliverySchema.
+	DeliverySchema string
 }
 
 // parseSubscriptionDestination extracts the "destination" object from a raw
@@ -74,7 +76,8 @@ func parseSubscriptionDestination(rawProperties string) subscriptionDestination 
 	}
 
 	var body struct {
-		Destination struct {
+		EventDeliverySchema string `json:"eventDeliverySchema"`
+		Destination         struct {
 			EndpointType string `json:"endpointType"`
 			Properties   struct {
 				EndpointURL string `json:"endpointUrl"`
@@ -93,6 +96,8 @@ func parseSubscriptionDestination(rawProperties string) subscriptionDestination 
 		EndpointURL:  body.Destination.Properties.EndpointURL,
 		ResourceID:   body.Destination.Properties.ResourceID,
 		QueueName:    body.Destination.Properties.QueueName,
+
+		DeliverySchema: body.EventDeliverySchema,
 	}
 }
 
@@ -143,24 +148,18 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 		topic = topicARN
 	}
 
-	payload := deliveryEvent{
-		ID:              event.ID,
-		Topic:           topic,
-		Subject:         event.Subject,
-		EventType:       event.DetailType,
-		EventTime:       event.Time.UTC().Format(time.RFC3339Nano),
-		Data:            eventDataOrEmpty(event.Detail),
-		DataVersion:     dataVersionOrDefault(event.DataVersion),
-		MetadataVersion: metadataVersion,
-	}
-
-	body, err := json.Marshal([]deliveryEvent{payload})
-	if err != nil {
+	egBody, ceBody := renderEventGridBody(event, topic), renderCloudEventBody(event, topic)
+	if egBody == nil || ceBody == nil {
 		return
 	}
 
 	for _, rd := range matched {
-		m.dispatchDestination(dctx, rd.dest, body)
+		if event.CloudEvent != nil || rd.dest.DeliverySchema == cloudEventSchema {
+			m.dispatchDestination(dctx, &rd.dest, ceBody, cloudEventContentType)
+			continue
+		}
+
+		m.dispatchDestination(dctx, &rd.dest, egBody, eventGridContentType)
 	}
 }
 
@@ -170,10 +169,10 @@ func (m *Mock) deliverToTargets(ctx context.Context, matched []*ruleData, event 
 // how EventBridge's dispatchTarget silently ignores an unwired sink. Each
 // endpointType's dispatch is split into its own small method to keep this
 // switch's cyclomatic complexity low.
-func (m *Mock) dispatchDestination(ctx context.Context, dest subscriptionDestination, body []byte) {
+func (m *Mock) dispatchDestination(ctx context.Context, dest *subscriptionDestination, body []byte, contentType string) {
 	switch dest.EndpointType {
 	case endpointTypeWebHook:
-		m.dispatchWebHook(ctx, dest, body)
+		m.dispatchWebHook(ctx, dest, body, contentType)
 	case endpointTypeServiceBusQueue, endpointTypeServiceBusTopic:
 		m.dispatchServiceBus(ctx, dest, body)
 	case endpointTypeAzureFunction:
@@ -183,13 +182,13 @@ func (m *Mock) dispatchDestination(ctx context.Context, dest subscriptionDestina
 	}
 }
 
-func (m *Mock) dispatchWebHook(ctx context.Context, dest subscriptionDestination, body []byte) {
+func (m *Mock) dispatchWebHook(ctx context.Context, dest *subscriptionDestination, body []byte, contentType string) {
 	if dest.EndpointURL != "" {
-		m.postWebhook(ctx, dest.EndpointURL, body)
+		m.postWebhook(ctx, dest.EndpointURL, body, contentType)
 	}
 }
 
-func (m *Mock) dispatchServiceBus(ctx context.Context, dest subscriptionDestination, body []byte) {
+func (m *Mock) dispatchServiceBus(ctx context.Context, dest *subscriptionDestination, body []byte) {
 	if m.serviceBus == nil {
 		return
 	}
@@ -199,7 +198,7 @@ func (m *Mock) dispatchServiceBus(ctx context.Context, dest subscriptionDestinat
 	}
 }
 
-func (m *Mock) dispatchAzureFunction(ctx context.Context, dest subscriptionDestination, body []byte) {
+func (m *Mock) dispatchAzureFunction(ctx context.Context, dest *subscriptionDestination, body []byte) {
 	if m.functions == nil {
 		return
 	}
@@ -212,7 +211,7 @@ func (m *Mock) dispatchAzureFunction(ctx context.Context, dest subscriptionDesti
 // dispatchStorageQueue delivers to a StorageQueue destination, resolved by
 // dest.QueueName (the queue's own name) rather than dest.ResourceID (which
 // addresses the containing storage account, not the queue).
-func (m *Mock) dispatchStorageQueue(ctx context.Context, dest subscriptionDestination, body []byte) {
+func (m *Mock) dispatchStorageQueue(ctx context.Context, dest *subscriptionDestination, body []byte) {
 	if m.storageQueue == nil {
 		return
 	}
@@ -280,7 +279,7 @@ func functionAppName(resourceID string) string {
 // unbounded self-referential chain would tie up one blocked goroutine per
 // level. Once the depth reaches recursionguard.MaxDepth, mirroring
 // lambda.InvokeExternal, the delivery is dropped instead of recursing further.
-func (m *Mock) postWebhook(ctx context.Context, url string, body []byte) {
+func (m *Mock) postWebhook(ctx context.Context, url string, body []byte, contentType string) {
 	depth := recursionguard.Depth(ctx)
 	if depth >= recursionguard.MaxDepth {
 		return
@@ -294,7 +293,7 @@ func (m *Mock) postWebhook(ctx context.Context, url string, body []byte) {
 		return
 	}
 
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	req.Header.Set("Content-Type", contentType)
 	req.Header.Set("Aeg-Event-Type", "Notification")
 	// Carry the incremented depth across the webhook round-trip so a publish
 	// endpoint that re-enters PutEvents keeps counting toward the cap.

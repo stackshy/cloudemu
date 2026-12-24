@@ -18,6 +18,10 @@ func (m *Mock) CreateOrUpdateVault(_ context.Context, cfg driver.KVVaultConfig) 
 		return nil, errors.New(errors.InvalidArgument, "vault name is required")
 	}
 
+	if cfg.Properties.TenantID == "" {
+		return nil, errors.New(errors.InvalidArgument, "the property 'tenantId' is required in the vault properties")
+	}
+
 	m.expireDeletedVaults()
 
 	recovered, err := m.takeDeletedForCreate(&cfg)

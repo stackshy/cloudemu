@@ -78,9 +78,10 @@ func TestConnectorListScoping(t *testing.T) {
 	m := newMock(t)
 	ctx := context.Background()
 
-	for _, id := range []string{"a", "b"} {
+	for i, id := range []string{"conn-a", "conn-b"} {
 		if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
 			Project: "p", Location: "us-central1", ID: id,
+			Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8." + string(rune('0'+i)) + ".0/28"}),
 		}); err != nil {
 			t.Fatalf("create %s: %v", id, err)
 		}
@@ -88,7 +89,8 @@ func TestConnectorListScoping(t *testing.T) {
 
 	// A connector in a different region must not leak into the scope.
 	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
-		Project: "p", Location: "europe-west1", ID: "c",
+		Project: "p", Location: "europe-west1", ID: "conn-c",
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.9.0.0/28"}),
 	}); err != nil {
 		t.Fatalf("create c: %v", err)
 	}
@@ -109,7 +111,7 @@ func TestConnectorPatchMasked(t *testing.T) {
 
 	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
 		Project: "p", Location: "us-central1", ID: "conn",
-		Fields: rawFields(map[string]string{"network": "default", "machineType": "e2-micro"}),
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28", "machineType": "e2-micro"}),
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -151,6 +153,7 @@ func TestConnectorDeleteAndNotFound(t *testing.T) {
 
 	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
 		Project: "p", Location: "us-central1", ID: "conn",
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28"}),
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -179,7 +182,7 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if _, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
 		Project: "p", Location: "us-central1", ID: "conn",
-		Fields: rawFields(map[string]string{"network": "default"}),
+		Fields: rawFields(map[string]string{"network": "default", "ipCidrRange": "10.8.0.0/28"}),
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -201,5 +204,75 @@ func TestSnapshotRestoreRoundTrip(t *testing.T) {
 
 	if string(got.Fields["network"]) != `"default"` {
 		t.Fatalf("restored connector missing network: %s", got.Fields["network"])
+	}
+}
+
+func TestConnectorValidation(t *testing.T) {
+	ctx := context.Background()
+	body := func(network, cidr string) map[string]json.RawMessage {
+		return rawFields(map[string]string{"network": network, "ipCidrRange": cidr})
+	}
+
+	tests := []struct {
+		name   string
+		id     string
+		fields map[string]json.RawMessage
+		bad    bool
+	}{
+		{"ok", "conn-1", body("default", "10.8.0.0/28"), false},
+		{"uppercase id", "BadId", body("default", "10.8.0.0/28"), true},
+		{"underscore id", "bad_id", body("default", "10.8.0.0/28"), true},
+		{"single char id", "a", body("default", "10.8.0.0/28"), true},
+		{"too long id", "a1234567890123456789012345", body("default", "10.8.0.0/28"), true},
+		{"slash 27", "conn-1", body("default", "10.8.0.0/27"), true},
+		{"bogus cidr", "conn-1", body("default", "bogus"), true},
+		{"unaligned cidr", "conn-1", body("default", "10.8.0.1/28"), true},
+		{"no network", "conn-1", rawFields(map[string]string{"ipCidrRange": "10.8.0.0/28"}), true},
+		{"no range", "conn-1", rawFields(map[string]string{"network": "default"}), true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, _, err := newMock(t).CreateConnector(ctx, &vpcdriver.Config{
+				Project: "p", Location: "us-central1", ID: tt.id, Fields: tt.fields,
+			})
+			if tt.bad && !cerrors.IsInvalidArgument(err) {
+				t.Fatalf("err = %v, want InvalidArgument", err)
+			}
+
+			if !tt.bad && err != nil {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+func TestConnectorRangeOverlap(t *testing.T) {
+	m := newMock(t)
+	ctx := context.Background()
+
+	create := func(id, network, cidr string) error {
+		_, _, err := m.CreateConnector(ctx, &vpcdriver.Config{
+			Project: "p", Location: "us-central1", ID: id,
+			Fields: rawFields(map[string]string{"network": network, "ipCidrRange": cidr}),
+		})
+
+		return err
+	}
+
+	if err := create("conn-a", "default", "10.8.0.0/28"); err != nil {
+		t.Fatalf("first: %v", err)
+	}
+
+	if err := create("conn-b", "projects/p/global/networks/default", "10.8.0.0/28"); !cerrors.IsInvalidArgument(err) {
+		t.Fatalf("same range on same network: err = %v, want InvalidArgument", err)
+	}
+
+	if err := create("conn-c", "other", "10.8.0.0/28"); err != nil {
+		t.Fatalf("same range on a different network must be allowed: %v", err)
+	}
+
+	if err := create("conn-d", "default", "10.8.0.16/28"); err != nil {
+		t.Fatalf("disjoint range: %v", err)
 	}
 }
