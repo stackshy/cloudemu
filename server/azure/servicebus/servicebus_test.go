@@ -302,6 +302,10 @@ func doRequest(t *testing.T, srv *httptest.Server, method, path, body string, he
 	for _, hs := range headers {
 		for k, v := range hs {
 			req.Header.Set(k, v)
+
+			if k == "Host" {
+				req.Host = v
+			}
 		}
 	}
 

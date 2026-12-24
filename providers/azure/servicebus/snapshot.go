@@ -3,6 +3,7 @@ package servicebus
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/internal/snapshot"
@@ -60,6 +61,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	return json.Marshal(snap)
 }
 
+// snapshotQueue copies a store's state under its lock. The caller marshals the
+// result after the lock is released, so nothing in it may be shared with the
+// live store. A stored message's attribute maps are never written again, so
+// copying the message struct is enough.
 func snapshotQueue(qd *queueData) *queueSnapshot {
 	qd.mu.Lock()
 	defer qd.mu.Unlock()
@@ -68,19 +73,38 @@ func snapshotQueue(qd *queueData) *queueSnapshot {
 		Info: qd.info, DelaySeconds: qd.delaySeconds, VisibilityTimeout: qd.visibilityTimeout,
 		MaxMessageSize: qd.maxMessageSize, MessageRetention: qd.messageRetention,
 		CreatedAt: qd.createdAt, LastModifiedAt: qd.lastModifiedAt,
-		DeduplicationIndex: qd.deduplicationIndex, RequiresDupDetection: qd.requiresDupDetection,
-		DupDetectionWindow: qd.dupDetectionWindow, DedupByMessageID: qd.dedupByMessageID,
-		DLQConfig: qd.dlqConfig, DeadLetterOnExpiration: qd.deadLetterOnExpiration,
-		Metadata: qd.metadata, RequiresSession: qd.requiresSession, Sessions: qd.sessions,
+		DeduplicationIndex: maps.Clone(qd.deduplicationIndex), RequiresDupDetection: qd.requiresDupDetection,
+		DupDetectionWindow: qd.dupDetectionWindow, DedupByMessageID: maps.Clone(qd.dedupByMessageID),
+		DLQConfig: cloneDeadLetterConfig(qd.dlqConfig), DeadLetterOnExpiration: qd.deadLetterOnExpiration,
+		Metadata: maps.Clone(qd.metadata), RequiresSession: qd.requiresSession, Sessions: cloneSessions(qd.sessions),
 		LastSequence: qd.lastSequence,
 	}
 
 	if len(qd.messages) > 0 {
 		qs.Messages = make([]*sbMessage, len(qd.messages))
-		copy(qs.Messages, qd.messages)
+
+		for i, msg := range qd.messages {
+			c := *msg
+			qs.Messages[i] = &c
+		}
 	}
 
 	return qs
+}
+
+func cloneSessions(in map[string]*sessionState) map[string]*sessionState {
+	if in == nil {
+		return nil
+	}
+
+	out := make(map[string]*sessionState, len(in))
+
+	for id, s := range in {
+		c := *s
+		out[id] = &c
+	}
+
+	return out
 }
 
 // Restore rebuilds every queue under its original URL with its messages,
@@ -91,8 +115,15 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		return err
 	}
 
+	restored := make(map[string]*queueData, len(snap.Queues))
 	for url, qs := range snap.Queues {
-		m.queues.Set(url, restoreQueue(qs))
+		restored[url] = restoreQueue(qs)
+		m.queues.Set(url, restored[url])
+	}
+
+	// Dead-letter links are derived, so older snapshots get them too.
+	for _, qd := range restored {
+		m.linkDeadLetter(qd)
 	}
 
 	return nil

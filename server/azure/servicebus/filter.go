@@ -1,6 +1,7 @@
 package servicebus
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -911,6 +912,10 @@ func dupDetectionWindow(s string) time.Duration {
 // a Duration for the data-plane dedup window passed to the backing store.
 const defaultDupDetectionWindowDuration = 10 * time.Minute
 
+// maxDurationSeconds is the longest time.Duration in whole seconds. A longer TTL
+// never runs out.
+const maxDurationSeconds = int(math.MaxInt64 / time.Second)
+
 // secondsPerDay is the whole-seconds length of the ISO-8601 date component "D".
 const secondsPerDay = 86400
 
@@ -944,7 +949,7 @@ func ttlSecondsFromISO(s string) int {
 		return 0
 	}
 
-	total := days*secondsPerDay + secs
+	total := min(min(days, maxDurationSeconds)*secondsPerDay+secs, maxDurationSeconds)
 	if total <= 0 {
 		return 0
 	}
@@ -971,7 +976,7 @@ func scanTimeComponents(timePart string) (int, bool) {
 			return 0, false
 		}
 
-		total += n * unit.mult
+		total += min(n, maxDurationSeconds) * unit.mult
 		timePart = timePart[idx+1:]
 	}
 

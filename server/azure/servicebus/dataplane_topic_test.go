@@ -140,16 +140,16 @@ func TestDataPlaneSendToSubscriptionRejected(t *testing.T) {
 	}
 }
 
-// TestDataPlaneSubscriptionNotFound confirms a missing subscription reports 404
-// rather than a misleading "queue not found".
+// TestDataPlaneSubscriptionNotFound confirms a receive from a missing
+// subscription reports 410, the documented status, naming the subscription.
 func TestDataPlaneSubscriptionNotFound(t *testing.T) {
 	srv, _ := newTestServer(t)
 	seedNamespace(t, srv)
 	seedTopicSub(t, srv, "events")
 
 	r := doRequest(t, srv, http.MethodDelete, "/"+nsName+"/events/subscriptions/ghost/messages/head", "")
-	if r.StatusCode != http.StatusNotFound {
-		t.Fatalf("missing subscription = %d, want 404", r.StatusCode)
+	if body := readBody(t, r); r.StatusCode != http.StatusGone || !strings.Contains(body, "events/subscriptions/ghost") {
+		t.Fatalf("missing subscription = %d %s, want 410", r.StatusCode, body)
 	}
 }
 

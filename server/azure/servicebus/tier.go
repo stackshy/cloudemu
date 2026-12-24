@@ -34,6 +34,9 @@ const (
 	sbResourceMgrHelpLink = " To know more visit https://aka.ms/sbResourceMgrExceptions."
 )
 
+// basicMaxTTL is the default and longest message TTL on the Basic tier.
+const basicMaxTTL = "P14D"
+
 // invalidNamespaceMsg explains the namespace naming rules.
 const invalidNamespaceMsg = "The specified service namespace is invalid. The name must be 6 to 50 characters long, " +
 	"contain only letters, numbers and hyphens, start with a letter, end with a letter or number, " +
@@ -256,12 +259,37 @@ func checkQueueTier(ns *namespaceState, p *queueProperties) error {
 		}
 	}
 
+	if err := resolveBasicTTL(ns, &p.DefaultMessageTimeToLive); err != nil {
+		return err
+	}
+
 	kb, err := resolveMaxMessageSize(ns, p.MaxMessageSizeInKilobytes)
 	if err != nil {
 		return err
 	}
 
 	p.MaxMessageSizeInKilobytes = kb
+
+	return nil
+}
+
+// resolveBasicTTL applies the Basic tier's message expiration, which is 14 days
+// by default and at most. Other tiers have no limit.
+// https://learn.microsoft.com/azure/service-bus-messaging/message-expiration
+func resolveBasicTTL(ns *namespaceState, ttl *string) error {
+	if ns.SKU.Name != tierBasic {
+		return nil
+	}
+
+	if *ttl == "" {
+		*ttl = basicMaxTTL
+		return nil
+	}
+
+	if secs := ttlSecondsFromISO(*ttl); secs == 0 || secs > ttlSecondsFromISO(basicMaxTTL) {
+		return badRequest("The value '%s' is not valid for defaultMessageTimeToLive: the maximum on the '%s' tier is 14 days.",
+			*ttl, tierBasic)
+	}
 
 	return nil
 }

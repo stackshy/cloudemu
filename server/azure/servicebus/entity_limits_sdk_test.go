@@ -127,3 +127,59 @@ func TestSDKNamespaceSKUChange(t *testing.T) {
 	}, nil)
 	wantStatus(t, err, http.StatusBadRequest)
 }
+
+// TestSDKNamespaceNameRules covers the length, character and suffix rules.
+func TestSDKNamespaceNameRules(t *testing.T) {
+	c := newClientFactory(t, pubsubServer(t)).NewNamespacesClient()
+	ctx := context.Background()
+
+	for _, name := range []string{
+		"short", strings.Repeat("a", 51), "1abcdef", "abcdef-", "abcdef-sb", "abcdef-mgmt", "ABCDEF-SB", "abc_def", "abc.defg",
+	} {
+		_, err := createNSWith(ctx, c, name, armservicebus.SBNamespace{})
+		if err == nil {
+			t.Fatalf("%q accepted", name)
+		}
+
+		wantStatus(t, err, http.StatusBadRequest)
+	}
+
+	for _, name := range []string{"abcdef", strings.Repeat("a", 50), "Abc-123", "abcdefsb"} {
+		if _, err := createNSWith(ctx, c, name, armservicebus.SBNamespace{}); err != nil {
+			t.Fatalf("%q refused: %v", name, err)
+		}
+	}
+}
+
+// TestSDKBasicTierTTL checks a Basic queue's message TTL is 14 days by default
+// and at most.
+func TestSDKBasicTierTTL(t *testing.T) {
+	cf := newClientFactory(t, pubsubServer(t))
+	ctx := context.Background()
+
+	if _, err := createNSWith(ctx, cf.NewNamespacesClient(), "ns-basic", armservicebus.SBNamespace{
+		SKU: &armservicebus.SBSKU{Name: to.Ptr(armservicebus.SKUNameBasic)},
+	}); err != nil {
+		t.Fatalf("create namespace: %v", err)
+	}
+
+	put := func(ttl *string) (armservicebus.QueuesClientCreateOrUpdateResponse, error) {
+		return cf.NewQueuesClient().CreateOrUpdate(ctx, rgName, "ns-basic", "q", armservicebus.SBQueue{
+			Properties: &armservicebus.SBQueueProperties{DefaultMessageTimeToLive: ttl},
+		}, nil)
+	}
+
+	got, err := put(nil)
+	if err != nil || *got.Properties.DefaultMessageTimeToLive != "P14D" {
+		t.Fatalf("default TTL: %v %v", err, got.Properties)
+	}
+
+	if _, err := put(to.Ptr("P7D")); err != nil {
+		t.Fatalf("7 days: %v", err)
+	}
+
+	for _, ttl := range []string{"P15D", "P10675199DT2H48M5.4775807S"} {
+		_, err := put(&ttl)
+		wantStatus(t, err, http.StatusBadRequest)
+	}
+}

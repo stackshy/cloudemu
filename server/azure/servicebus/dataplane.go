@@ -136,10 +136,10 @@ func parseEntityScope(segs []string, mi int) dataPlaneTarget {
 
 	switch {
 	case end > subPathTail && strings.EqualFold(segs[end-subPathTail], segSubs):
-		tgt = dataPlaneTarget{
-			namespace: segs[end-subPathTail-2],
-			entity:    segs[end-subPathTail-1],
-			sub:       segs[end-1],
+		tgt = dataPlaneTarget{entity: segs[end-subPathTail-1], sub: segs[end-1]}
+		// The namespace is absent from the path when the host names it.
+		if end > subPathTail+1 {
+			tgt.namespace = segs[end-subPathTail-2]
 		}
 	default:
 		tgt = dataPlaneTarget{entity: segs[end-1]}
@@ -184,7 +184,7 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 
 	targets, limit, ok := h.resolveTopicSubURLs(tgt.namespace, tgt.entity)
 	if !ok {
-		writeEntityNotFound(w, r, tgt.namespace, tgt.entity)
+		writeEntityNotFound(w, tgt, tgt.entity)
 		return
 	}
 
@@ -205,7 +205,7 @@ func (h *Handler) serveEntityData(w http.ResponseWriter, r *http.Request, tgt *d
 func (h *Handler) serveSubscriptionData(w http.ResponseWriter, r *http.Request, tgt *dataPlaneTarget) {
 	cfg, ok := h.resolveSubscription(tgt.namespace, tgt.entity, tgt.sub)
 	if !ok {
-		writeEntityNotFound(w, r, tgt.namespace, tgt.entity+"/"+segSubs+"/"+tgt.sub)
+		writeEntityNotFound(w, tgt, tgt.entity+"/"+segSubs+"/"+tgt.sub)
 		return
 	}
 
@@ -375,9 +375,10 @@ func (h *Handler) resolveTopicSubURLs(namespace, topic string) (targets []topicS
 			}
 
 			targets = append(targets, topicSubTarget{
-				url:     sub.DriverURL,
-				ttlSecs: ttlSecondsFromISO(sub.Props.DefaultMessageTimeToLive),
-				rules:   rules,
+				url: sub.DriverURL,
+				ttlSecs: shorterTTL(ttlSecondsFromISO(t.Props.DefaultMessageTimeToLive),
+					ttlSecondsFromISO(sub.Props.DefaultMessageTimeToLive)),
+				rules: rules,
 			})
 		}
 
@@ -508,6 +509,7 @@ type wireBrokerProps struct {
 	ReplyToSessionID        string  `json:"ReplyToSessionId,omitempty"`
 	ContentType             string  `json:"ContentType,omitempty"`
 	TimeToLive              float64 `json:"TimeToLive,omitempty"`
+	PartitionKey            string  `json:"PartitionKey,omitempty"`
 	ScheduledEnqueueTimeUtc string  `json:"ScheduledEnqueueTimeUtc,omitempty"`
 }
 
@@ -540,8 +542,29 @@ func (b *wireBrokerProps) filterProps(custom map[string]string) messageProps {
 		SessionID:        b.SessionID,
 		ReplyToSessionID: b.ReplyToSessionID,
 		ContentType:      b.ContentType,
-		Custom:           custom,
+		Custom:           unquoteProps(custom),
 	}
+}
+
+// unquoteProps returns the custom properties as a filter sees them. A string
+// property travels double-quoted, and the quotes are not part of its value.
+// https://learn.microsoft.com/azure/service-bus-messaging/service-bus-rest-message-properties
+func unquoteProps(custom map[string]string) map[string]string {
+	out := make(map[string]string, len(custom))
+
+	for k, v := range custom {
+		if isQuoted(v) {
+			v = strings.ReplaceAll(v[1:len(v)-1], `\"`, `"`)
+		}
+
+		out[k] = v
+	}
+
+	return out
+}
+
+func isQuoted(v string) bool {
+	return len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"'
 }
 
 // customHeaderProps extracts the sender's custom application properties from a
@@ -600,6 +623,10 @@ func isReservedHeader(name string) bool {
 func (b *wireBrokerProps) systemProperties() map[string]string {
 	m := map[string]string{}
 
+	if at := parseScheduledEnqueueTime(b.ScheduledEnqueueTimeUtc); !at.IsZero() {
+		m["ScheduledEnqueueTimeUtc"] = httpDate(at)
+	}
+
 	for k, v := range map[string]string{
 		"MessageId":        b.MessageID,
 		"CorrelationId":    b.CorrelationID,
@@ -609,6 +636,7 @@ func (b *wireBrokerProps) systemProperties() map[string]string {
 		"To":               b.To,
 		"ReplyToSessionId": b.ReplyToSessionID,
 		"ContentType":      b.ContentType,
+		"PartitionKey":     b.PartitionKey,
 	} {
 		if v != "" {
 			m[k] = v
@@ -623,8 +651,10 @@ func (b *wireBrokerProps) systemProperties() map[string]string {
 }
 
 // sendInput builds the driver send input for a message: it persists the
-// sender's system properties, resolves the effective TTL (a per-message
-// TimeToLive overrides the entity default), and converts ScheduledEnqueueTimeUtc
+// sender's system properties, resolves the effective TTL (the shorter of the
+// message's TimeToLive and the entity default, which is also a ceiling:
+// https://learn.microsoft.com/azure/service-bus-messaging/message-expiration),
+// and converts ScheduledEnqueueTimeUtc
 // into a delivery delay.
 func (b *wireBrokerProps) sendInput(url, body string, defaultTTLSecs int) mqdriver.SendMessageInput {
 	in := mqdriver.SendMessageInput{
@@ -633,18 +663,33 @@ func (b *wireBrokerProps) sendInput(url, body string, defaultTTLSecs int) mqdriv
 		SystemProperties: b.systemProperties(),
 	}
 
-	ttl := defaultTTLSecs
-	if b.TimeToLive > 0 {
-		ttl = int(b.TimeToLive)
-	}
-
-	if ttl > 0 {
+	if ttl := shorterTTL(b.ttlSeconds(), defaultTTLSecs); ttl > 0 {
 		in.MessageTTLSeconds = &ttl
 	}
 
 	in.ScheduledEnqueueTime = parseScheduledEnqueueTime(b.ScheduledEnqueueTimeUtc)
 
 	return in
+}
+
+// ttlSeconds is the message's TimeToLive in whole seconds, rounded up, or 0 for
+// none. TimeSpan.MaxValue, which a receive reports for a message that never
+// expires, is longer than a Duration holds and also means none.
+func (b *wireBrokerProps) ttlSeconds() int {
+	if b.TimeToLive <= 0 || b.TimeToLive >= float64(maxDurationSeconds) {
+		return 0
+	}
+
+	return int(math.Ceil(b.TimeToLive))
+}
+
+// shorterTTL returns the shorter of two TTLs in seconds, where 0 is no TTL.
+func shorterTTL(a, b int) int {
+	if a == 0 || b == 0 {
+		return max(a, b)
+	}
+
+	return min(a, b)
 }
 
 // parseScheduledEnqueueTime reads ScheduledEnqueueTimeUtc. The Service Bus REST
@@ -860,7 +905,7 @@ func writeCustomProperties(h http.Header, attrs map[string]string) {
 }
 
 func customHeaderValue(v string) string {
-	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+	if isQuoted(v) {
 		return v
 	}
 
@@ -876,18 +921,21 @@ func customHeaderValue(v string) string {
 }
 
 // writeEntityNotFound answers a data-plane request for a queue, topic or
-// subscription the namespace does not hold the way the Service Bus REST plane
-// does: 404 with an XML Error body naming the sb:// entity address.
+// subscription that does not exist with an XML Error body naming the sb://
+// entity address. The status is 404 for a send and 410 for the receive, peek-lock
+// and lock operations, where 404 means a lost lock.
 // https://learn.microsoft.com/rest/api/servicebus/send-message-to-queue
-func writeEntityNotFound(w http.ResponseWriter, r *http.Request, namespace, entity string) {
-	if namespace == "" {
-		namespace = hostNamespace(r.Host)
+// https://learn.microsoft.com/rest/api/servicebus/delete-message
+func writeEntityNotFound(w http.ResponseWriter, tgt *dataPlaneTarget, entity string) {
+	status := http.StatusNotFound
+	if tgt.head || len(tgt.lock) > 0 {
+		status = http.StatusGone
 	}
 
-	detail := "The messaging entity 'sb://" + strings.ToLower(namespace) + sbHost + "/" + strings.ToLower(entity) +
+	detail := "The messaging entity 'sb://" + strings.ToLower(tgt.namespace) + sbHost + "/" + strings.ToLower(entity) +
 		"' could not be found. To know more visit https://aka.ms/sbResourceMgrExceptions."
 
-	writeDataPlaneError(w, http.StatusNotFound, detail)
+	writeDataPlaneError(w, status, detail)
 }
 
 // writeDataPlaneError writes the XML Error body of the Service Bus REST plane.

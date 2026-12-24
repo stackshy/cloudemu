@@ -227,8 +227,8 @@ func (h *Handler) holdsNamespace(name string) bool {
 
 // isStorageRequest reports whether a request carries the version marker every
 // Azure Storage client sends (x-ms-version, or sv in a SAS query). Service Bus
-// has neither, so a storage account that shares a namespace's name keeps its
-// path-style queues.
+// has neither, so a storage queue keeps its messages when a namespace or a
+// Service Bus entity shares its name.
 func isStorageRequest(r *http.Request) bool {
 	return r.Header.Get("X-Ms-Version") != "" || r.URL.Query().Has("sv")
 }
@@ -249,7 +249,15 @@ func (h *Handler) claimsDataPlane(r *http.Request) bool {
 		return false
 	}
 
-	if hostNamespace(r.Host) != "" || (tgt.namespace != "" && h.holdsNamespace(tgt.namespace) && !isStorageRequest(r)) {
+	if hostNamespace(r.Host) != "" {
+		return true
+	}
+
+	if isStorageRequest(r) {
+		return false
+	}
+
+	if tgt.namespace != "" && h.holdsNamespace(tgt.namespace) {
 		return true
 	}
 

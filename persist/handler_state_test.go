@@ -377,3 +377,38 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 		}
 	}
 }
+
+// TestServiceBusSurvivesRestore checks namespaces and their entities, which
+// live in the wire handler, come back with the messages in their stores.
+func TestServiceBusSurvivesRestore(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ab/resourceGroups/rg1"
+		ns     = rg + "/providers/Microsoft.ServiceBus/namespaces/sbpersist"
+		apiVer = "?api-version=2024-01-01"
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		{http.MethodPut, rg + apiVer, `{"location":"eastus"}`},
+		{http.MethodPut, ns + apiVer, `{"location":"eastus","sku":{"name":"Standard"}}`},
+		{http.MethodPut, ns + "/queues/q" + apiVer, `{"properties":{"maxDeliveryCount":4}}`},
+		{http.MethodPut, ns + "/topics/t" + apiVer, `{}`},
+		{http.MethodPut, ns + "/topics/t/subscriptions/s" + apiVer, `{}`},
+		{http.MethodPost, "/sbpersist/q/messages", "kept"},
+	})
+
+	dst := cloudemu.NewAzure()
+	dstSrv := azureserver.NewFromProvider(dst)
+	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+	assertSameReads(t, srcSrv, dstSrv, []string{
+		ns + apiVer, ns + "/queues/q" + apiVer, ns + "/topics/t/subscriptions/s" + apiVer,
+	})
+
+	code, body := doWire(t, dstSrv, wireCall{http.MethodDelete, "/sbpersist/q/messages/head", ""})
+	if code != http.StatusOK || body != "kept" {
+		t.Fatalf("receive after restore = %d %q, want the sent message", code, body)
+	}
+}
