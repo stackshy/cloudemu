@@ -321,6 +321,7 @@ type Execution struct {
 // tasks; each runs the execution's containers to completion.
 type Task struct {
 	Name       string // {execution}-{index}
+	UID        string
 	Execution  string // parent execution id
 	Job        string // parent job id
 	Index      int

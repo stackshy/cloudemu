@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -98,11 +99,16 @@ func mergeEnv(base, add []driver.EnvVar) []driver.EnvVar {
 	return base
 }
 
-// nameTasks stamps each task with its resource id and parents.
+// nameTasks stamps each task with its resource id, uid and parents. A task that
+// already has a uid keeps it.
 func nameTasks(exec *driver.Execution) {
 	for i := range exec.Tasks {
 		t := &exec.Tasks[i]
 		t.Name = exec.Name + "-" + strconv.Itoa(t.Index)
+		if t.UID == "" {
+			t.UID = idgen.UUID()
+		}
+
 		t.Execution = exec.Name
 		t.Job = exec.JobName
 	}

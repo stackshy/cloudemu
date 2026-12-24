@@ -7,6 +7,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 	"github.com/stackshy/cloudemu/v2/services/container/containerengine"
 )
@@ -60,7 +61,7 @@ func (m *Mock) RunJobWithOptions(ctx context.Context, name string, opts driver.R
 	exec := &driver.Execution{
 		Name:       jobName + "-" + newID(execSuffixBytes),
 		JobName:    jobName,
-		UID:        newID(uidBytes),
+		UID:        idgen.UUID(),
 		Generation: 1,
 		CreateTime: now,
 		StartTime:  now,

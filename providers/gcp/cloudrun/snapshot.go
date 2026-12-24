@@ -92,5 +92,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 	}
 
+	// A snapshot written before tasks stored their uid carries none.
+	for _, exec := range m.executions.All() {
+		nameTasks(exec)
+	}
+
 	return nil
 }

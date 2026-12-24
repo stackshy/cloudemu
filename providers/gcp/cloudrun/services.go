@@ -9,6 +9,7 @@ import (
 	"time"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
 
@@ -51,7 +52,7 @@ func (m *Mock) createServiceLocked(name string, cfg *driver.ServiceConfig) (*dri
 	now := m.opts.Clock.Now()
 	svc := &driver.Service{
 		Name:       name,
-		UID:        newID(uidBytes),
+		UID:        idgen.UUID(),
 		Generation: 1,
 		CreateTime: now,
 		Location:   regionOrDefault(cfg.Location),
@@ -652,7 +653,7 @@ func buildRevision(svc *driver.Service, now time.Time) *driver.Revision {
 
 	rev := &driver.Revision{
 		Name:                 revName,
-		UID:                  newID(uidBytes),
+		UID:                  idgen.UUID(),
 		Generation:           svc.Generation,
 		Service:              svc.Name,
 		CreateTime:           now,
@@ -724,7 +725,7 @@ func regionOrDefault(region string) string {
 
 // serviceURI returns the stable *.run.app URL Cloud Run assigns a service.
 func serviceURI(svc *driver.Service, region string) string {
-	hash := svc.UID
+	hash := strings.ReplaceAll(svc.UID, "-", "")
 	if len(hash) > uriHashLen {
 		hash = hash[:uriHashLen]
 	}

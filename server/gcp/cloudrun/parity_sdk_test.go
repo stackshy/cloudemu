@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -226,3 +227,69 @@ func TestSDKRunOverridesTasksCancelDelete(t *testing.T) {
 }
 
 func lastSeg(s string) string { return s[strings.LastIndex(s, "/")+1:] }
+
+func TestResourceUIDsAreUUID4(t *testing.T) {
+	uuid4 := regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+
+	check := func(kind, uid string) {
+		t.Helper()
+
+		if !uuid4.MatchString(uid) {
+			t.Errorf("%s uid = %q, want RFC 4122 UUID4", kind, uid)
+		}
+	}
+
+	svc := newRun(t, nil)
+	ctx := context.Background()
+
+	if _, err := svc.Projects.Locations.Services.Create(parent, sdkService()).ServiceId("uid-svc").Context(ctx).Do(); err != nil {
+		t.Fatalf("create service: %v", err)
+	}
+
+	gotSvc, err := svc.Projects.Locations.Services.Get(parent + "/services/uid-svc").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get service: %v", err)
+	}
+
+	check("service", gotSvc.Uid)
+
+	hash, _, _ := strings.Cut(strings.TrimPrefix(gotSvc.Uri, "https://uid-svc-"), ".")
+	if strings.Contains(hash, "-") || len(hash) != 10 {
+		t.Errorf("service uri hash = %q (uri %q), want 10 hex chars without hyphen", hash, gotSvc.Uri)
+	}
+
+	revs, err := svc.Projects.Locations.Services.Revisions.List(parent + "/services/uid-svc").Context(ctx).Do()
+	if err != nil || len(revs.Revisions) != 1 {
+		t.Fatalf("list revisions: %v %+v", err, revs)
+	}
+
+	check("revision", revs.Revisions[0].Uid)
+
+	if _, err := svc.Projects.Locations.Jobs.Create(parent, jobWith(1, 0, "busybox")).JobId("uid-job").Context(ctx).Do(); err != nil {
+		t.Fatalf("create job: %v", err)
+	}
+
+	gotJob, err := svc.Projects.Locations.Jobs.Get(parent + "/jobs/uid-job").Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("get job: %v", err)
+	}
+
+	check("job", gotJob.Uid)
+
+	runOp, err := svc.Projects.Locations.Jobs.Run(parent+"/jobs/uid-job", &run.GoogleCloudRunV2RunJobRequest{}).Context(ctx).Do()
+	if err != nil {
+		t.Fatalf("run job: %v", err)
+	}
+
+	var exec run.GoogleCloudRunV2Execution
+	decodeOpResponse(t, runOp, &exec)
+
+	check("execution", exec.Uid)
+
+	tasks, err := svc.Projects.Locations.Jobs.Executions.Tasks.List(exec.Name).Context(ctx).Do()
+	if err != nil || len(tasks.Tasks) != 1 {
+		t.Fatalf("list tasks: %v %+v", err, tasks)
+	}
+
+	check("task", tasks.Tasks[0].Uid)
+}

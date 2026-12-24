@@ -21,6 +21,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
 	"github.com/stackshy/cloudemu/v2/services/cloudrun/driver"
 )
@@ -38,7 +39,6 @@ const (
 	taskFailed       = "Failed"
 	defaultTaskCount = 1
 	execSuffixBytes  = 4 // 8 hex chars, matching Cloud Run's execution id suffix
-	uidBytes         = 16
 )
 
 // Mock is an in-memory Cloud Run Jobs backend.
@@ -116,7 +116,7 @@ func (m *Mock) CreateJob(_ context.Context, cfg driver.JobConfig) (*driver.Job, 
 		Location:             regionOrDefault(cfg.Location),
 		LocationDefaulted:    cfg.Location == "",
 		Project:              cfg.Project,
-		UID:                  newID(uidBytes),
+		UID:                  idgen.UUID(),
 		Generation:           1,
 		ObservedGeneration:   1,
 		CreateTime:           now,

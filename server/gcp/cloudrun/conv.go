@@ -316,7 +316,7 @@ func toTaskResource(t *driver.Task, e *driver.Execution, p *crPath) taskResource
 
 	res := taskResource{
 		Name:               execName + "/tasks/" + t.Name,
-		UID:                e.UID + "-" + strconv.Itoa(t.Index),
+		UID:                t.UID,
 		Generation:         "1",
 		ObservedGeneration: "1",
 		CreateTime:         formatTime(e.CreateTime),
