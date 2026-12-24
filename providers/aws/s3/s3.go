@@ -2344,6 +2344,10 @@ func (m *Mock) DeleteBucketConfig(_ context.Context, bucket, name string) error 
 
 // PutBucketTagging sets tags on a bucket.
 func (m *Mock) PutBucketTagging(_ context.Context, bucket string, tags map[string]string) error {
+	if err := validateBucketTags(tags, putBucketTaggingReservedTagMessage); err != nil {
+		return err
+	}
+
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
 		return cerrors.Newf(cerrors.NotFound, "bucket %q not found", bucket)
