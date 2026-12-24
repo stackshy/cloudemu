@@ -2,6 +2,7 @@ package postgresflex
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -314,3 +315,43 @@ func (*fixedEngine) Provision(context.Context, config.ProvisionRequest) (config.
 }
 
 func (*fixedEngine) Deprovision(context.Context, string) error { return nil }
+
+type rotatingEngine struct {
+	fixedEngine
+	port int
+	err  error
+}
+
+func (e *rotatingEngine) Provision(context.Context, config.ProvisionRequest) (config.ProvisionResult, error) {
+	return config.ProvisionResult{Host: "127.0.0.1", Port: e.port}, e.err
+}
+
+// An update that the engine refuses changes nothing. One that it accepts takes
+// the address the engine returns.
+func TestPasswordChangeFollowsEngine(t *testing.T) {
+	ctx := context.Background()
+	eng := &rotatingEngine{port: 55432}
+	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
+
+	_, err := m.CreateInstance(ctx, rdsdriver.InstanceConfig{ID: "srv", AllocatedStorage: 32})
+	requireNoError(t, err)
+
+	input := rdsdriver.ModifyInstanceInput{MasterUserPassword: "new", AllocatedStorage: 64}
+	eng.port, eng.err = 55433, errors.New("engine is down")
+
+	if _, err := m.ModifyInstance(ctx, "srv", input); err == nil {
+		t.Error("the update succeeded without its engine")
+	}
+
+	got, err := m.DescribeInstances(ctx, []string{"srv"})
+	requireNoError(t, err)
+	assertEqual(t, 32, got[0].AllocatedStorage)
+	assertEqual(t, 55432, got[0].Port)
+
+	eng.err = nil
+
+	changed, err := m.ModifyInstance(ctx, "srv", input)
+	requireNoError(t, err)
+	assertEqual(t, 64, changed.AllocatedStorage)
+	assertEqual(t, 55433, changed.Port)
+}
