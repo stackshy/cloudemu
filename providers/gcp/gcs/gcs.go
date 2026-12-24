@@ -688,9 +688,10 @@ func (m *Mock) DeleteObject(ctx context.Context, bucket, key string) error {
 }
 
 // deleteObject is the shared delete path. Preconditions are evaluated against
-// the live object. A generation-addressed delete is always permanent; a live
-// delete on a versioning-enabled bucket archives the current generation as
-// noncurrent instead of removing it.
+// the generation being deleted (the live object when none is given). A
+// generation-addressed delete is always permanent; a live delete on a
+// versioning-enabled bucket archives the current generation as noncurrent
+// instead of removing it.
 func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation *int64, pre driver.GCSPrecondition) error {
 	bkt, ok := m.buckets.Get(bucket)
 	if !ok {
@@ -701,7 +702,7 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	defer bkt.writeMu.Unlock()
 
 	current, exists := bkt.objects.Get(key)
-	if err := checkPrecondition(pre, current, exists); err != nil {
+	if err := checkDeletePrecondition(bkt, key, generation, pre); err != nil {
 		return err
 	}
 
@@ -749,6 +750,34 @@ func (m *Mock) deleteObject(ctx context.Context, bucket, key string, generation 
 	m.emitMetric(ctx, "api/request_count", 1, map[string]string{"bucket_name": bucket})
 
 	return nil
+}
+
+// checkDeletePrecondition evaluates a delete's preconditions against the
+// generation it targets. A zero ifGenerationMatch or ifGenerationNotMatch asks
+// whether a live version exists, so it always looks at the live object.
+func checkDeletePrecondition(bkt *bucketMeta, key string, generation *int64, pre driver.GCSPrecondition) error {
+	live, liveExists := bkt.objects.Get(key)
+	if generation == nil {
+		return checkPrecondition(pre, live, liveExists)
+	}
+
+	var livePre driver.GCSPrecondition
+
+	if want := pre.IfGenerationMatch; want != nil && *want == 0 {
+		livePre.IfGenerationMatch, pre.IfGenerationMatch = want, nil
+	}
+
+	if want := pre.IfGenerationNotMatch; want != nil && *want == 0 {
+		livePre.IfGenerationNotMatch, pre.IfGenerationNotMatch = want, nil
+	}
+
+	if err := checkPrecondition(livePre, live, liveExists); err != nil {
+		return err
+	}
+
+	target, exists := findGeneration(bkt, key, generation)
+
+	return checkPrecondition(pre, target, exists)
 }
 
 // DeleteObjectGCS deletes an object honoring pre and optional generation
