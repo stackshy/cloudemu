@@ -1,0 +1,91 @@
+package memorystore
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
+	"github.com/stackshy/cloudemu/v2/services/cache/driver"
+)
+
+// Tags older snapshots kept the instance settings in, before the backend
+// stored them.
+const (
+	legacyVersionTag      = "cloudemu:gcpRedisVersion"
+	legacyMemoryTag       = "cloudemu:gcpMemorySizeGb"
+	legacyReplicaCountTag = "cloudemu:gcpReplicaCount"
+	legacyReadReplicasTag = "cloudemu:gcpReadReplicasMode"
+	legacyConfigsTag      = "cloudemu:gcpRedisConfigs"
+	legacyAuthTag         = "cloudemu:gcpAuthEnabled"
+)
+
+// migrateLegacy moves an instance from an older snapshot onto the fields the
+// backend checks today, keeping what the instance reported. Settings the old
+// build accepted but the API does not, such as two replicas without read
+// replicas, are kept as they are: updates only check the fields they change.
+func migrateLegacy(info *driver.CacheInfo) {
+	// Older snapshots stored a capacity tier such as "M1" as the node type.
+	if validateTier(info.NodeType) != nil {
+		info.NodeType = tierBasic
+	}
+
+	if info.Engine != engineRedis || info.Redis != nil {
+		return
+	}
+
+	tags := info.Tags
+
+	if info.EngineVersion == "" {
+		info.EngineVersion = legacyRedisVersion
+		if v := tags[legacyVersionTag]; v != "" {
+			info.EngineVersion = v
+		}
+	}
+
+	info.Redis = legacySpec(info.NodeType, tags)
+
+	if on, _ := strconv.ParseBool(tags[legacyAuthTag]); on && !info.AuthTokenEnabled {
+		info.AuthTokenEnabled = true
+		info.PrimaryKey = idgen.UUID()
+	}
+
+	for _, k := range []string{
+		legacyVersionTag, legacyMemoryTag, legacyReplicaCountTag, legacyReadReplicasTag, legacyConfigsTag, legacyAuthTag,
+	} {
+		delete(tags, k)
+	}
+}
+
+func legacySpec(tier string, tags map[string]string) *driver.RedisSpec {
+	spec := &driver.RedisSpec{
+		MemorySizeGB:     legacyMemory(tags[legacyMemoryTag]),
+		ReadReplicasMode: readReplicasDisabled,
+		Persistence:      &driver.RedisPersistence{Mode: persistenceDisabled},
+	}
+
+	if tags[legacyReadReplicasTag] == readReplicasEnabled {
+		spec.ReadReplicasMode = readReplicasEnabled
+	}
+
+	count, err := strconv.Atoi(tags[legacyReplicaCountTag])
+	if err != nil || count <= 0 {
+		count, _, _ = replicaRange(tier, spec.ReadReplicasMode)
+	}
+
+	spec.ReplicaCount = count
+
+	if raw := tags[legacyConfigsTag]; raw != "" {
+		_ = json.Unmarshal([]byte(raw), &spec.RedisConfigs)
+	}
+
+	return spec
+}
+
+func legacyMemory(raw string) int {
+	n, err := strconv.Atoi(raw)
+	if err != nil || n < minMemoryGB {
+		return minMemoryGB
+	}
+
+	return n
+}

@@ -36,9 +36,10 @@ func TestObjectNameValidation(t *testing.T) {
 	}
 
 	for _, tc := range tests {
-		_, sErr := m.SetKeyVaultSecret(ctx, "v", tc.name, enabledSecret())
-		_, kErr := m.CreateKey(ctx, "v", tc.name, &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-256"})
-		_, cErr := m.CreateCertificate(ctx, "v", tc.name, createParams())
+		// Separate vaults: a certificate cannot share its name with a secret or key.
+		_, sErr := m.SetKeyVaultSecret(ctx, "vs", tc.name, enabledSecret())
+		_, kErr := m.CreateKey(ctx, "vk", tc.name, &driver.KVCreateKeyParams{Kty: "EC", Curve: "P-256"})
+		_, cErr := m.CreateCertificate(ctx, "vc", tc.name, createParams())
 
 		for _, err := range []error{sErr, kErr, cErr} {
 			if tc.ok {

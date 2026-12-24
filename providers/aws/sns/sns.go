@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -46,6 +47,12 @@ const (
 
 // fifoSuffix is the mandatory topic-name suffix for a FIFO SNS topic.
 const fifoSuffix = ".fifo"
+
+// maxTopicNameLen is the longest topic name SNS accepts, including a .fifo suffix.
+const maxTopicNameLen = 256
+
+// topicNamePattern matches the characters SNS allows in a topic name, before any .fifo suffix.
+var topicNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // SNS delivery-outcome metric names.
 const (
@@ -189,6 +196,20 @@ func arnRegion(arn, fallback string) string {
 	return parts[regionField]
 }
 
+// validTopicName reports whether name is 1-256 characters of letters, digits, hyphens and
+// underscores, with the .fifo suffix allowed only for FIFO topics.
+func validTopicName(name string, fifo bool) bool {
+	if len(name) > maxTopicNameLen {
+		return false
+	}
+
+	if fifo {
+		name = strings.TrimSuffix(name, fifoSuffix)
+	}
+
+	return topicNamePattern.MatchString(name)
+}
+
 func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver.TopicInfo, error) {
 	if cfg.Name == "" {
 		return nil, errors.New(errors.InvalidArgument, "topic name is required")
@@ -197,6 +218,10 @@ func (m *Mock) CreateTopic(ctx context.Context, cfg driver.TopicConfig) (*driver
 	if cfg.FifoTopic && !strings.HasSuffix(cfg.Name, fifoSuffix) {
 		return nil, errors.New(errors.InvalidArgument,
 			"Invalid parameter: Name Reason: FIFO Topic Names must end with .fifo")
+	}
+
+	if !validTopicName(cfg.Name, cfg.FifoTopic) {
+		return nil, errors.New(errors.InvalidArgument, "Invalid parameter: Topic Name")
 	}
 
 	if m.topics.Has(cfg.Name) {

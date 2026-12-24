@@ -1,0 +1,171 @@
+package cosmosdb
+
+// Data-plane server-side scripts: stored procedures (/sprocs), triggers
+// (/triggers) and user-defined functions (/udfs) under a container. They are
+// stored and served like any other Cosmos resource; their JavaScript is not
+// run (see https://learn.microsoft.com/rest/api/cosmos-db/stored-procedures).
+
+import (
+	"net/http"
+	"strconv"
+
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
+)
+
+// scriptFamily maps a data-plane path segment to its script kind and the
+// name of the list envelope's array.
+type scriptFamily struct {
+	kind     cosmosprov.ScriptKind
+	listName string
+}
+
+func scriptFamilyFor(seg string) (scriptFamily, bool) {
+	switch seg {
+	case segSprocs:
+		return scriptFamily{cosmosprov.ScriptStoredProcedure, "StoredProcedures"}, true
+	case segTriggers:
+		return scriptFamily{cosmosprov.ScriptTrigger, "Triggers"}, true
+	case segUDFs:
+		return scriptFamily{cosmosprov.ScriptUDF, "UserDefinedFunctions"}, true
+	default:
+		return scriptFamily{}, false
+	}
+}
+
+type scriptBody struct {
+	ID               string `json:"id"`
+	Body             string `json:"body"`
+	TriggerType      string `json:"triggerType,omitempty"`
+	TriggerOperation string `json:"triggerOperation,omitempty"`
+}
+
+// serveScripts routes /dbs/{db}/colls/{coll}/{sprocs|triggers|udfs}[/{id}].
+// id is empty for the collection path.
+func (h *Handler) serveScripts(w http.ResponseWriter, r *http.Request, table, seg, id string) {
+	fam, _ := scriptFamilyFor(seg)
+
+	if _, err := h.db.DescribeTable(r.Context(), table); err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	if id == "" {
+		h.scriptCollection(w, r, table, seg, fam)
+		return
+	}
+
+	switch r.Method {
+	case http.MethodGet:
+		sc, err := h.meta.GetScript(table, fam.kind, id)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		h.writeScript(w, http.StatusOK, table, seg, &sc)
+	case http.MethodPut:
+		h.writeScriptRequest(w, r, table, seg, fam, id)
+	case http.MethodDelete:
+		if err := h.meta.DeleteScript(table, fam.kind, id); err != nil {
+			writeErr(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	case http.MethodPost:
+		writeError(w, http.StatusNotImplemented, "NotImplemented",
+			"Executing server-side scripts is not supported by the emulator.")
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	}
+}
+
+func (h *Handler) scriptCollection(w http.ResponseWriter, r *http.Request, table, seg string, fam scriptFamily) {
+	switch {
+	case r.Method == http.MethodGet || (r.Method == http.MethodPost && isQuery(r)):
+		if r.Method == http.MethodPost {
+			_, _ = decodeQueryBody(w, r)
+		}
+
+		scripts := h.meta.ListScripts(table, fam.kind)
+		out := make([]map[string]any, 0, len(scripts))
+
+		for i := range scripts {
+			out = append(out, h.scriptDocument(table, seg, &scripts[i]))
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{sysRID: resourceRID(table), fam.listName: out, sysCount: len(out)})
+	case r.Method == http.MethodPost:
+		h.writeScriptRequest(w, r, table, seg, fam, "")
+	default:
+		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
+	}
+}
+
+// writeScriptRequest handles a create (POST, urlID empty, upsert when the
+// is-upsert header is set) or a replace (PUT .../{urlID}).
+func (h *Handler) writeScriptRequest(
+	w http.ResponseWriter, r *http.Request, table, seg string, fam scriptFamily, urlID string,
+) {
+	var body scriptBody
+	if !decodeJSON(w, r, &body) {
+		return
+	}
+
+	mode := cosmosprov.ScriptCreate
+	if isUpsert(r) {
+		mode = cosmosprov.ScriptUpsert
+	}
+
+	if urlID != "" {
+		mode = cosmosprov.ScriptReplace
+
+		if body.ID != urlID {
+			writeError(w, http.StatusBadRequest, "BadRequest", "The id in the body must match the id in the request URI.")
+			return
+		}
+	}
+
+	sc, created, err := h.meta.PutScript(table, fam.kind, &cosmosprov.Script{
+		ID: body.ID, Body: body.Body, TriggerType: body.TriggerType, TriggerOperation: body.TriggerOperation,
+	}, mode, h.clock.Now().Unix())
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+
+	status := http.StatusOK
+	if created {
+		status = http.StatusCreated
+	}
+
+	h.writeScript(w, status, table, seg, &sc)
+}
+
+func (h *Handler) writeScript(w http.ResponseWriter, status int, table, seg string, sc *cosmosprov.Script) {
+	doc := h.scriptDocument(table, seg, sc)
+	etag, _ := doc[sysEtag].(string)
+	w.Header().Set("ETag", etag)
+	writeJSON(w, status, doc)
+}
+
+func (*Handler) scriptDocument(table, seg string, sc *cosmosprov.Script) map[string]any {
+	loc := newDocLocation(table, nil)
+	rid := encodeRID(sha256Prefix(table+"|"+seg+"|"+sc.ID, ridDocumentBytes))
+
+	doc := map[string]any{
+		idAttr:  sc.ID,
+		"body":  sc.Body,
+		sysRID:  rid,
+		sysSelf: segDBs + "/" + resourceRID(loc.dbKey) + "/colls/" + resourceRID(table) + "/" + seg + "/" + rid + "/",
+		sysEtag: `"` + rid + "-" + strconv.FormatInt(sc.Version, 10) + `"`,
+		sysTS:   sc.TS,
+	}
+
+	if sc.TriggerType != "" {
+		doc["triggerType"] = sc.TriggerType
+		doc["triggerOperation"] = sc.TriggerOperation
+	}
+
+	return doc
+}

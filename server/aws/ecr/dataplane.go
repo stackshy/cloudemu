@@ -45,6 +45,7 @@ const (
 	headerContentRange  = "Content-Range"
 	headerContentType   = "Content-Type"
 	headerContentLength = "Content-Length"
+	headerAccept        = "Accept"
 	headerAuthenticate  = "WWW-Authenticate"
 	headerLink          = "Link"
 	headerETag          = "ETag"

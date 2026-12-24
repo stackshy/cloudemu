@@ -91,7 +91,7 @@ func TestCreateInstanceSkipsEngineForUnsupportedFamily(t *testing.T) {
 	eng := &recordingEngine{host: "127.0.0.1", port: 55432}
 	m := New(config.NewOptions(config.WithDatabaseEngine(eng)))
 
-	inst, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "ss1", Engine: "SQLSERVER_2019"})
+	inst, err := m.CreateInstance(context.Background(), rdsdriver.InstanceConfig{ID: "ss1", Engine: "SQLSERVER_2019_STANDARD"})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)
 	}

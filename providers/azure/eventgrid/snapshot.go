@@ -26,6 +26,9 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 type egSnapshot struct {
 	Buses       map[string]*busSnapshot `json:"buses,omitempty"`
 	SystemBuses map[string]*busSnapshot `json:"systemBuses,omitempty"`
+	// Namespaces holds the Event Grid namespaces (v2) with their topics,
+	// subscriptions and queued events, keyed like the store.
+	Namespaces map[string]*Namespace `json:"namespaces,omitempty"`
 }
 
 // busSnapshot mirrors busData, promoting its nested rule store and its buffered
@@ -56,7 +59,10 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 		return nil, err
 	}
 
-	return json.Marshal(egSnapshot{Buses: buses, SystemBuses: systemBuses})
+	m.namespaces.mu.RLock()
+	defer m.namespaces.mu.RUnlock()
+
+	return json.Marshal(egSnapshot{Buses: buses, SystemBuses: systemBuses, Namespaces: m.namespaces.byID})
 }
 
 func snapshotBuses(store *memstore.Store[*busData]) (map[string]*busSnapshot, error) {
@@ -117,6 +123,15 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	if err := restoreBuses(m.buses, snap.Buses); err != nil {
 		return err
 	}
+
+	namespaces := snap.Namespaces
+	if namespaces == nil {
+		namespaces = map[string]*Namespace{}
+	}
+
+	m.namespaces.mu.Lock()
+	m.namespaces.byID = namespaces
+	m.namespaces.mu.Unlock()
 
 	return restoreBuses(m.systemBuses, snap.SystemBuses)
 }

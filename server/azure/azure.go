@@ -13,8 +13,11 @@ import (
 	"github.com/stackshy/cloudemu/v2/config"
 	armdeployprov "github.com/stackshy/cloudemu/v2/providers/azure/armdeployments"
 	"github.com/stackshy/cloudemu/v2/providers/azure/handlerstate"
+	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 	aiprov "github.com/stackshy/cloudemu/v2/providers/azure/insightscomponents"
 	lockprov "github.com/stackshy/cloudemu/v2/providers/azure/managementlocks"
+	"github.com/stackshy/cloudemu/v2/providers/azure/predefinedtags"
+	"github.com/stackshy/cloudemu/v2/providers/azure/rpregistration"
 	"github.com/stackshy/cloudemu/v2/providers/azure/tagsatscope"
 	"github.com/stackshy/cloudemu/v2/server"
 	"github.com/stackshy/cloudemu/v2/server/azure/aad"
@@ -139,6 +142,7 @@ import (
 	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 	rdbdriver "github.com/stackshy/cloudemu/v2/services/relationaldb/driver"
 	"github.com/stackshy/cloudemu/v2/services/resourcediscovery"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 	secretsdriver "github.com/stackshy/cloudemu/v2/services/secrets/driver"
 	sdrv "github.com/stackshy/cloudemu/v2/services/serverless/driver"
 	storagedriver "github.com/stackshy/cloudemu/v2/services/storage/driver"
@@ -199,7 +203,17 @@ type Drivers struct {
 	// gives that handler a private, unpersisted one.
 	AppInsights     *aiprov.Mock
 	ManagementLocks *lockprov.Mock
-	ScopeTags       *tagsatscope.Mock
+	// Insights is the persisted store behind the Azure Monitor ARM resources
+	// (alerts, action groups, autoscale, query rules, data collection rules, web
+	// tests, solutions) and diagnostic settings. Nil gives a private one.
+	Insights  *insightsprov.Mock
+	ScopeTags *tagsatscope.Mock
+	// PredefinedTags holds the subscription's predefined tag names and values
+	// (PUT/DELETE tagNames). Nil gives the handler a private store.
+	PredefinedTags *predefinedtags.Mock
+	// RPRegistration holds each subscription's resource-provider registration
+	// state. Nil gives the providers handler a private store.
+	RPRegistration *rpregistration.Mock
 	// HandlerState persists the state of the handlers with no driver of their own
 	// (Kusto, diagnostic settings, Event Grid system topics and domains, alerts).
 	// Nil leaves that state in memory only.
@@ -393,12 +407,13 @@ func New(d Drivers) http.Handler {
 
 	// Resource-provider registration (Microsoft.Resources "providers" surface):
 	// the bare /subscriptions/{sub}/providers list, a single-namespace get, and
-	// the register / unregister actions CLIs and IaC tools call at startup. It
-	// has no driver: the emulator holds registration state in memory. Registered
+	// the register / unregister actions CLIs and IaC tools call at startup. The
+	// registration state persists in providers/azure/rpregistration. Registered
 	// early so its strict path match wins; its Matches never claims the deeper
 	// /providers/{namespace}/{resourceType}/... paths owned by the service
 	// handlers, so it does not shadow them.
-	srv.Register(providerssrv.New())
+	providersHandler := providerssrv.New(d.RPRegistration)
+	srv.Register(providersHandler)
 
 	// AAD bootstrap endpoints so an unmodified Terraform azurerm provider (and
 	// other SDKs resolving a custom cloud via ARM_METADATA_HOSTNAME) can discover
@@ -452,6 +467,11 @@ func New(d Drivers) http.Handler {
 	// if a future caller ever wires in some other iamdriver.IAM.
 	var iamHandler *iam.Handler
 
+	// Handlers that read other resources through the router: Azure Monitor (a
+	// diagnostic setting's target and destinations, a metric's resource region)
+	// and Event Grid (an extension subscription's scope, a system topic source).
+	var routed []interface{ SetRouter(router http.Handler) }
+
 	if d.IAM != nil {
 		drv, ok := d.IAM.(iam.Driver)
 		if !ok {
@@ -492,6 +512,10 @@ func New(d Drivers) http.Handler {
 
 	if d.Network != nil {
 		vnetHandler = vnet.New(d.Network)
+
+		if vmHandler != nil {
+			vnetHandler.SetVMPowerResolver(vmHandler.PowerState)
+		}
 	}
 
 	if d.LB != nil {
@@ -543,6 +567,10 @@ func New(d Drivers) http.Handler {
 	// cascade. Registered further below.
 	if d.PrivateDNS != nil {
 		privateDNS = privatednssrv.New(d.PrivateDNS)
+
+		if vnetHandler != nil {
+			vnetHandler.SetPrivateDNS(d.PrivateDNS)
+		}
 
 		if vnetHandler != nil {
 			privateDNS.SetVNetResolver(vnetHandler.VNetExists)
@@ -783,10 +811,16 @@ func New(d Drivers) http.Handler {
 	// diagnosticSettings) hang off an arbitrary resource URI, so they must claim
 	// those paths before the underlying resource's own handler. Registered first.
 	if d.Monitor != nil {
-		srv.Register(monitor.NewMetricsHandler(d.Monitor))
-		diagSettings := monitor.NewDiagnosticSettingsHandler()
+		metricsHandler := monitor.NewMetricsHandler(d.Monitor)
+		srv.Register(metricsHandler)
+
+		diagSettings := monitor.NewDiagnosticSettingsHandler(d.Insights)
+		// Settings persist in the insights store; the handler stays registered
+		// so snapshots from before that still load.
 		persistHandlerState(d.HandlerState, "azure/diagnosticsettings", diagSettings)
 		srv.Register(diagSettings)
+
+		routed = append(routed, metricsHandler, diagSettings)
 		// Activity Log read API, registered only when the monitoring backend
 		// supports the recorder capability, so its suffix match wins over any
 		// resource handler for .../eventtypes/management/values.
@@ -921,9 +955,17 @@ func New(d Drivers) http.Handler {
 		egHandler := eventgridsrv.New(d.EventGrid)
 		persistHandlerState(d.HandlerState, "azure/eventgrid", egHandler)
 		srv.Register(egHandler)
+		routed = append(routed, egHandler)
 		// Data-plane publish endpoint (POST /api/events, topic taken from the
 		// request Host). Registered before the BlobStorage fallback.
-		srv.Register(eventgridsrv.NewPublishHandler(d.EventGrid))
+		publish := eventgridsrv.NewPublishHandler(d.EventGrid)
+		publish.SetKeySource(egHandler)
+		srv.Register(publish)
+		// Namespace (v2) data plane: publish to a namespace topic and pull from
+		// its queue subscriptions, addressed by the namespace host.
+		if nsData := eventgridsrv.NewNamespaceDataPlaneHandler(d.EventGrid); nsData != nil {
+			srv.Register(nsData)
+		}
 	}
 
 	// Log Analytics matches on Microsoft.OperationalInsights/workspaces: a
@@ -953,9 +995,11 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.Monitor != nil {
-		monitorHandler := monitor.New(d.Monitor)
+		monitorHandler := monitor.New(d.Monitor, d.Insights)
 		persistHandlerState(d.HandlerState, "azure/monitor", monitorHandler)
 		srv.Register(monitorHandler)
+
+		routed = append(routed, monitorHandler)
 	}
 
 	if d.Functions != nil {
@@ -963,7 +1007,9 @@ func New(d Drivers) http.Handler {
 	}
 
 	if d.ServiceBus != nil {
-		srv.Register(servicebus.New(d.ServiceBus))
+		sbHandler := servicebus.New(d.ServiceBus)
+		persistHandlerState(d.HandlerState, "azure/servicebus", sbHandler)
+		srv.Register(sbHandler)
 	}
 
 	// Event Hubs claims Microsoft.EventHub/namespaces (and their eventhubs,
@@ -1106,7 +1152,11 @@ func New(d Drivers) http.Handler {
 		resourcesHandler := resourcegraph.NewResources(d.ResourceDiscovery, d.SubscriptionID)
 		resourcesHandler.SetResourceGroupChecker(rgHandler.Exists)
 		resourcesHandler.SetResourceGroupTags(rgHandler.Tags)
+		resourcesHandler.SetPredefinedTags(d.PredefinedTags)
 		srv.Register(resourcesHandler)
+		// Unregister is refused while the subscription has resources of the
+		// namespace.
+		providersHandler.SetInventory(resourcesHandler.HasNamespace)
 		// Cost Management query matches any scope ending in
 		// /providers/Microsoft.CostManagement/query: a distinct ARM provider
 		// name from every other handler, so registration order is unconstrained.
@@ -1350,7 +1400,9 @@ func New(d Drivers) http.Handler {
 		azurearm.WriteError(w, http.StatusNotImplemented, "NotImplemented",
 			"cloudemu does not implement "+r.Method+" "+r.URL.Path+".")
 	})
-	srv.SetPreDispatch(composePreDispatch(authGate, newResourceGroupGate(rgHandler), newLockGate(locksHandler)))
+	srv.SetPreDispatch(composePreDispatch(authGate, newAPIVersionGate(config.RealClock{}),
+		newRegistrationGate(providersHandler), newResourceGroupGate(rgHandler),
+		newLockGate(locksHandler)))
 
 	// When the monitoring backend can record Activity Log events, observe every
 	// served ARM request and log a management event so the Activity Log API
@@ -1362,21 +1414,53 @@ func New(d Drivers) http.Handler {
 
 	// Every handler is registered now, so collect the resource-group purgers.
 	rgHandler.SetPurgers(resourcegroups.CollectPurgers(srv.Handlers()))
+	// The same handler list backs moveResources: every handler that implements
+	// ResourceMover can re-scope its resources into another group.
+	rgHandler.SetMovers(resourcegroups.CollectMovers(srv.Handlers()))
+	rgHandler.SetLockChecker(locksHandler)
 
 	ops := newAsyncOps(srv, config.RealClock{})
 	persistHandlerState(d.HandlerState, "azure/asyncops", ops)
 
-	router := echoUnmodeledProperties(ops, newPropertyOverlay(d.PropertyOverlay), scopeTags)
+	overlay := newPropertyOverlay(d.PropertyOverlay)
+
+	// A moved resource takes what the server keeps by its id along: its
+	// unmodeled properties, its management locks and its scope tags.
+	// Every handler that implements IDRekeyer (locks, diagnostic settings)
+	// joins automatically.
+	rekeyers := resourcegroups.CollectRekeyers(srv.Handlers())
+
+	rgHandler.SetMoveObserver(func(mv scope.Move) {
+		overlay.moveTree(mv)
+		scopeTags.MoveTree(mv)
+
+		for _, k := range rekeyers {
+			k.MoveTree(mv)
+		}
+	})
+
+	handlers := srv.Handlers()
+	router := echoUnmodeledProperties(ops, overlay, append([]treeEvicter{scopeTags}, collectTreeEvicters(handlers)...),
+		collectWriteObservers(handlers))
 
 	// The Tags API reads and writes resource and resource-group tags on the
 	// resource itself, through the full router so locks and overlays apply.
 	tagsHandler.SetRouter(router)
 	deploymentsHandler.SetRouter(router)
+	deploymentsHandler.SetRegistrar(providersHandler.Register)
+	deploymentsHandler.SetLockCheck(func(id string) bool {
+		_, _, blocked := locksHandler.Enforce(id, http.MethodDelete)
+		return blocked
+	})
 
 	// Role assignments confirm their scope resource exists by reading it through
 	// the same router, so every resource type the server serves is covered.
 	if iamHandler != nil {
 		iamHandler.SetRouter(router)
+	}
+
+	for _, h := range routed {
+		h.SetRouter(router)
 	}
 
 	return router

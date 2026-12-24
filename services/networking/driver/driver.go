@@ -1,7 +1,11 @@
 // Package driver defines the interface for networking service implementations.
 package driver
 
-import "context"
+import (
+	"context"
+
+	cerrors "github.com/stackshy/cloudemu/v2/errors"
+)
 
 // VPCConfig describes a VPC to create.
 type VPCConfig struct {
@@ -489,6 +493,26 @@ type AzureNIC struct {
 	ProvisioningState      string
 	ETag                   string
 	VirtualMachineID       string // set while attached to a VM
+}
+
+// AzureNICInUseError reports a network interface that is attached to a VM
+// other than the caller, on an attach to a second VM or on a delete. It
+// unwraps to a FailedPrecondition cerrors value, so code that only checks the
+// canonical code keeps working; ARM wire handlers match the type to answer
+// 400 NicInUse.
+type AzureNICInUseError struct {
+	ResourceGroup string
+	Name          string
+	VMID          string // ARM id of the VM holding the interface
+}
+
+func (e *AzureNICInUseError) Error() string {
+	return "network interface " + e.Name + " is used by existing resource " + e.VMID
+}
+
+// Unwrap exposes the canonical FailedPrecondition code.
+func (e *AzureNICInUseError) Unwrap() error {
+	return cerrors.New(cerrors.FailedPrecondition, e.Error())
 }
 
 // AzureNetworkInterfaces is the Azure-specific network-interface surface,

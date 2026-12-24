@@ -18,11 +18,13 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // container keyed by name (with its config, items, TTL/change-feed
 // configuration, feed records, sequence counter, and tags), plus the
 // Cosmos-account cost attributes seeded for the TableAttributes discovery
-// capability. Items are keyed by their internal store key so they restore under
+// capability, and the Meta store (databases, offers, container settings, RBAC,
+// scripts). Items are keyed by their internal store key so they restore under
 // the same identity.
 type cosmosSnapshot struct {
 	Tables       map[string]*tableSnapshot           `json:"tables,omitempty"`
 	AccountAttrs map[string]driver.AccountAttributes `json:"accountAttrs,omitempty"`
+	Meta         *metaSnapshot                       `json:"meta,omitempty"`
 }
 
 type tableSnapshot struct {
@@ -41,7 +43,7 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 
-	snap := cosmosSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables))}
+	snap := cosmosSnapshot{Tables: make(map[string]*tableSnapshot, len(m.tables)), Meta: m.meta.snapshot()}
 
 	for name, td := range m.tables {
 		snap.Tables[name] = &tableSnapshot{
@@ -99,6 +101,10 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 		}
 
 		maps.Copy(m.accountAttrs, snap.AccountAttrs)
+	}
+
+	if snap.Meta != nil {
+		m.meta.restore(snap.Meta)
 	}
 
 	return nil

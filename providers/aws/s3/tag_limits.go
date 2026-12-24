@@ -57,16 +57,22 @@ func validateObjectTags(tags map[string]string) error {
 	return nil
 }
 
-// validateCreateBucketTags checks the tag set sent in a CreateBucket
-// configuration: no aws: key prefix and the key/value length limits.
-func validateCreateBucketTags(tags map[string]string) error {
+// Messages S3 uses for an aws:-prefixed bucket tag key, per operation:
+// CreateBucket configuration tags get the longer wording, PutBucketTagging
+// the system-tags one.
+const (
+	createBucketReservedTagMessage = `User-defined tag keys can't start with "aws:". ` +
+		`This prefix is reserved for system tags. Remove "aws:" from your tag keys and try again.`
+	putBucketTaggingReservedTagMessage = "System tags cannot be added/updated by requester"
+)
+
+// validateBucketTags checks a bucket tag set (CreateBucket configuration
+// or PutBucketTagging): no aws: key prefix and the key/value length limits.
+// reservedTagMessage is the operation's wording for an aws: key.
+func validateBucketTags(tags map[string]string, reservedTagMessage string) error {
 	for k, v := range tags {
 		if strings.HasPrefix(k, reservedTagPrefix) {
-			return &driver.TagError{
-				Code: tagErrInvalidTag,
-				Message: `User-defined tag keys can't start with "aws:". This prefix is reserved for system tags. ` +
-					`Remove "aws:" from your tag keys and try again.`,
-			}
+			return &driver.TagError{Code: tagErrInvalidTag, Message: reservedTagMessage}
 		}
 
 		if err := checkTagLengths(k, v); err != nil {
@@ -99,7 +105,7 @@ func utf16Len(s string) int {
 // CreateBucketConfiguration tag set, creates the bucket in opts.Region, and
 // stores the tags, so an invalid tag set never leaves a bucket behind.
 func (m *Mock) CreateBucketWithOptions(ctx context.Context, name string, opts driver.CreateBucketOptions) error {
-	if err := validateCreateBucketTags(opts.Tags); err != nil {
+	if err := validateBucketTags(opts.Tags, createBucketReservedTagMessage); err != nil {
 		return err
 	}
 

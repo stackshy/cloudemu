@@ -1,6 +1,7 @@
 package eventgrid
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -195,13 +196,33 @@ func topicID(rp *azurearm.ResourcePath) string {
 	return azurearm.BuildResourceID(rp.Subscription, rp.ResourceGroup, providerName, typeTopics, rp.ResourceName)
 }
 
-func toEventSubscriptionJSON(rp *azurearm.ResourcePath, rule *ebdriver.Rule) eventSubscriptionJSON {
-	return eventSubscriptionJSON{
+// extensionFormKey marks a request that addressed a topic event subscription
+// through the extension form {topic}/providers/Microsoft.EventGrid/eventSubscriptions.
+type extensionFormKey struct{}
+
+// withExtensionForm marks r as an extension-form request.
+func withExtensionForm(r *http.Request) *http.Request {
+	return r.WithContext(context.WithValue(r.Context(), extensionFormKey{}, true))
+}
+
+// toEventSubscriptionJSON renders a topic event subscription. Real Azure answers
+// the direct form (.../topics/{t}/eventSubscriptions/{s}) with that id and type
+// Microsoft.EventGrid/topics/eventSubscriptions, and the extension form with the
+// extension id and type Microsoft.EventGrid/eventSubscriptions.
+func toEventSubscriptionJSON(r *http.Request, rp *azurearm.ResourcePath, rule *ebdriver.Rule) eventSubscriptionJSON {
+	out := eventSubscriptionJSON{
 		ID:         subscriptionID(rp),
 		Name:       rp.SubResourceName,
 		Type:       subscriptionResourceType,
 		Properties: enrichSubscriptionProperties([]byte(rule.Description), topicID(rp)),
 	}
+
+	if ext, _ := r.Context().Value(extensionFormKey{}).(bool); ext {
+		out.ID = topicID(rp) + "/providers/" + providerName + "/" + subEventSubscriptions + "/" + rp.SubResourceName
+		out.Type = scopedSubscriptionResourceType
+	}
+
+	return out
 }
 
 // createOrUpdateEventSubscription maps TopicEventSubscriptions.CreateOrUpdate
@@ -229,7 +250,7 @@ func (h *Handler) createOrUpdateEventSubscription(w http.ResponseWriter, r *http
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusCreated, toEventSubscriptionJSON(rp, rule))
+	azurearm.WriteJSON(w, http.StatusCreated, toEventSubscriptionJSON(r, rp, rule))
 }
 
 // mergeRawProperties overlays the top-level keys of patch onto existing,
@@ -303,7 +324,7 @@ func (h *Handler) updateEventSubscription(w http.ResponseWriter, r *http.Request
 
 	// The armeventgrid Update LRO poller accepts only 201 for event
 	// subscriptions; the terminal provisioningState completes it inline.
-	azurearm.WriteJSON(w, http.StatusCreated, toEventSubscriptionJSON(rp, rule))
+	azurearm.WriteJSON(w, http.StatusCreated, toEventSubscriptionJSON(r, rp, rule))
 }
 
 func (h *Handler) getEventSubscription(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
@@ -313,7 +334,7 @@ func (h *Handler) getEventSubscription(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	azurearm.WriteJSON(w, http.StatusOK, toEventSubscriptionJSON(rp, rule))
+	azurearm.WriteJSON(w, http.StatusOK, toEventSubscriptionJSON(r, rp, rule))
 }
 
 // deleteEventSubscription removes the subscription. Delete is idempotent,
@@ -341,8 +362,25 @@ func (h *Handler) listEventSubscriptions(w http.ResponseWriter, r *http.Request,
 	for i := range rules {
 		sub := *rp
 		sub.SubResourceName = rules[i].Name
-		out = append(out, toEventSubscriptionJSON(&sub, &rules[i]))
+		out = append(out, toEventSubscriptionJSON(r, &sub, &rules[i]))
 	}
 
 	azurearm.WriteJSON(w, http.StatusOK, eventSubscriptionListResult{Value: out})
+}
+
+// topicPublishKeys returns the current shared access keys of the topic info
+// describes, for the data-plane publish endpoint.
+func (h *Handler) topicPublishKeys(info *ebdriver.EventBusInfo) []string {
+	rp, ok := azurearm.ParsePath(info.ARN)
+	if !ok {
+		rp = azurearm.ResourcePath{ResourceName: info.Name}
+	}
+
+	rp.ResourceName = info.Name
+
+	h.mu.RLock()
+	keys := h.topicKeysFor(&rp)
+	h.mu.RUnlock()
+
+	return []string{keys.Key1, keys.Key2}
 }

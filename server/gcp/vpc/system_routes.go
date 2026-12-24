@@ -211,7 +211,7 @@ func (h *Handler) deleteSystemRoute(w http.ResponseWriter, r *http.Request, rp g
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) allRoutes(ctx context.Context, rp gcprest.ResourcePath, host string) []json.RawMessage {
-	out := h.routes.list(rp.Project)
+	out := h.routes.list(rp.Project, gcprest.ScopeGlobal)
 
 	for _, sr := range h.systemRoutes(projectctx.WithProject(ctx, rp.Project), rp, host) {
 		out = append(out, sr.body)

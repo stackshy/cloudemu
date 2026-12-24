@@ -32,6 +32,10 @@ const (
 	// defaultMaxResults caps a page when the caller requests none.
 	defaultMaxResults = 100
 
+	// maxTagsPerResource caps the tags of a stream or channel, and the keys of
+	// one untag request.
+	maxTagsPerResource = 50
+
 	// versionBytes is the number of random bytes rendered into a Version token
 	// (16 hex characters), matching real Kinesis Video's opaque version string.
 	versionBytes = 8

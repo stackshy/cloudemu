@@ -3,11 +3,13 @@ package monitor
 import (
 	"encoding/json"
 	"fmt"
+
+	insightsprov "github.com/stackshy/cloudemu/v2/providers/azure/insights"
 )
 
-// storedResource is one alert, action group or autoscale setting with the key
-// fields a JSON object key cannot carry.
-type storedResource struct {
+// legacyResource is one alert, action group or autoscale setting as snapshots
+// taken before the insights store kept them.
+type legacyResource struct {
 	Subscription  string            `json:"subscription"`
 	ResourceGroup string            `json:"resourceGroup"`
 	Kind          string            `json:"kind"`
@@ -17,97 +19,50 @@ type storedResource struct {
 	Properties    map[string]any    `json:"properties,omitempty"`
 }
 
-// ExportState captures every stored alert, action group and autoscale setting.
-func (h *Handler) ExportState() (json.RawMessage, error) {
-	h.store.mu.RLock()
-	defer h.store.mu.RUnlock()
-
-	out := make([]storedResource, 0, len(h.store.m))
-
-	for k, v := range h.store.m {
-		out = append(out, storedResource{
-			Subscription: k.subscription, ResourceGroup: k.resourceGroup, Kind: k.kind, Name: k.name,
-			Location: v.Location, Tags: v.Tags, Properties: v.Properties,
-		})
-	}
-
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return nil, fmt.Errorf("monitor: export resources: %w", err)
-	}
-
-	return raw, nil
+// ExportState writes nothing: the resources are persisted by the insights
+// store. The handler stays registered so older snapshots still load.
+func (*Handler) ExportState() (json.RawMessage, error) {
+	return json.RawMessage("[]"), nil
 }
 
-// ImportState replaces the stored resources with the exported set. Alarms the
-// alerts registered with the monitoring driver are restored with the driver.
+// ImportState loads resources from a snapshot taken when this handler kept
+// them, adding them to the insights store.
 func (h *Handler) ImportState(raw json.RawMessage) error {
-	var in []storedResource
+	var in []legacyResource
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return fmt.Errorf("monitor: import resources: %w", err)
 	}
 
-	h.store.mu.Lock()
-	defer h.store.mu.Unlock()
-
-	h.store.m = make(map[resourceKey]*armResource, len(in))
+	out := make([]*insightsprov.Resource, 0, len(in))
 
 	for i := range in {
 		r := &in[i]
-		h.store.m[resourceKey{subscription: r.Subscription, resourceGroup: r.ResourceGroup, kind: r.Kind, name: r.Name}] =
-			&armResource{Location: r.Location, Tags: r.Tags, Properties: r.Properties}
+		out = append(out, &insightsprov.Resource{
+			Subscription: r.Subscription, ResourceGroup: r.ResourceGroup, Type: r.Kind, Name: r.Name,
+			Location: r.Location, Tags: r.Tags, Properties: r.Properties,
+		})
 	}
+
+	h.store.Import(out, nil)
 
 	return nil
 }
 
-// persistedDiagSetting is one diagnostic setting on one target resource.
-type persistedDiagSetting struct {
-	ResourceURI string         `json:"resourceUri"`
-	Name        string         `json:"name"`
-	Properties  map[string]any `json:"properties"`
+// ExportState writes nothing: diagnostic settings are persisted by the insights
+// store. The handler stays registered so older snapshots still load.
+func (*DiagnosticSettingsHandler) ExportState() (json.RawMessage, error) {
+	return json.RawMessage("[]"), nil
 }
 
-// ExportState captures every diagnostic setting.
-func (h *DiagnosticSettingsHandler) ExportState() (json.RawMessage, error) {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-
-	var out []persistedDiagSetting
-
-	for uri, byName := range h.m {
-		for name, props := range byName {
-			out = append(out, persistedDiagSetting{ResourceURI: uri, Name: name, Properties: props})
-		}
-	}
-
-	raw, err := json.Marshal(out)
-	if err != nil {
-		return nil, fmt.Errorf("monitor: export diagnostic settings: %w", err)
-	}
-
-	return raw, nil
-}
-
-// ImportState replaces the diagnostic settings with the exported set.
+// ImportState loads diagnostic settings from a snapshot taken when this
+// handler kept them.
 func (h *DiagnosticSettingsHandler) ImportState(raw json.RawMessage) error {
-	var in []persistedDiagSetting
+	var in []*insightsprov.DiagnosticSetting
 	if err := json.Unmarshal(raw, &in); err != nil {
 		return fmt.Errorf("monitor: import diagnostic settings: %w", err)
 	}
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-
-	h.m = make(map[string]map[string]map[string]any)
-
-	for _, s := range in {
-		if h.m[s.ResourceURI] == nil {
-			h.m[s.ResourceURI] = make(map[string]map[string]any)
-		}
-
-		h.m[s.ResourceURI][s.Name] = s.Properties
-	}
+	h.store.Import(nil, in)
 
 	return nil
 }

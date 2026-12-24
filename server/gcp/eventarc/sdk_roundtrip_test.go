@@ -95,6 +95,7 @@ func TestSDKEventarcTriggerLifecycle(t *testing.T) {
 	trigger := &eventarc.Trigger{
 		EventFilters: []*eventarc.EventFilter{
 			{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"},
+			{Attribute: "bucket", Value: "b"},
 		},
 		Destination: &eventarc.Destination{
 			CloudRun: &eventarc.CloudRun{Service: "my-service", Region: testLocation},
@@ -120,8 +121,8 @@ func TestSDKEventarcTriggerLifecycle(t *testing.T) {
 		t.Fatalf("trigger name = %q, want .../triggers/obj-created", got.Name)
 	}
 
-	if len(got.EventFilters) != 1 || got.EventFilters[0].Value != "google.cloud.storage.object.v1.finalized" {
-		t.Fatalf("event filters = %+v, want one storage-finalized filter", got.EventFilters)
+	if len(got.EventFilters) != 2 || got.EventFilters[0].Value != "google.cloud.storage.object.v1.finalized" {
+		t.Fatalf("event filters = %+v, want the storage-finalized and bucket filters", got.EventFilters)
 	}
 
 	if got.Destination == nil || got.Destination.CloudRun == nil || got.Destination.CloudRun.Service != "my-service" {
@@ -178,7 +179,7 @@ func TestSDKEventarcErrors(t *testing.T) {
 
 	// Duplicate create is a conflict.
 	tr := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "s"}},
 	}
 
@@ -199,7 +200,7 @@ func TestSDKEventarcMissingDestination(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 	}
 
 	_, err := svc.Projects.Locations.Triggers.Create(parent(), trigger).
@@ -218,7 +219,7 @@ func TestSDKEventarcServerFields(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "svc", Region: testLocation}},
 	}
 
@@ -252,7 +253,7 @@ func TestSDKEventarcPatch(t *testing.T) {
 	ctx := context.Background()
 
 	trigger := &eventarc.Trigger{
-		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+		EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 		Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "old", Region: testLocation}},
 	}
 
@@ -304,7 +305,7 @@ func TestSDKEventarcListPagination(t *testing.T) {
 
 	for _, id := range []string{"a", "b", "c"} {
 		tr := &eventarc.Trigger{
-			EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}},
+			EventFilters: []*eventarc.EventFilter{{Attribute: "type", Value: "google.cloud.storage.object.v1.finalized"}, {Attribute: "bucket", Value: "b"}},
 			Destination:  &eventarc.Destination{CloudRun: &eventarc.CloudRun{Service: "s", Region: testLocation}},
 		}
 		if _, err := svc.Projects.Locations.Triggers.Create(parent(), tr).TriggerId(id).Context(ctx).Do(); err != nil {

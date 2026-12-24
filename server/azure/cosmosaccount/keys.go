@@ -3,6 +3,13 @@ package cosmosaccount
 import (
 	"crypto/sha256"
 	"encoding/base64"
+	"maps"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
+	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 )
 
 // Key roles used to derive the four deterministic master keys an account
@@ -16,28 +23,102 @@ const (
 	roleSecondaryReadonly = "secondary-readonly"
 )
 
+// keyRole maps the regenerateKey keyKind values to key roles.
+func keyRole(kind string) (string, bool) {
+	switch strings.ToLower(kind) {
+	case "primary":
+		return rolePrimary, true
+	case "secondary":
+		return roleSecondary, true
+	case "primaryreadonly":
+		return rolePrimaryReadonly, true
+	case "secondaryreadonly":
+		return roleSecondaryReadonly, true
+	default:
+		return "", false
+	}
+}
+
 // accountKey derives a stable, base64 pseudo-key for one role of an account.
-func accountKey(name, role string) string {
-	sum := sha256.Sum256([]byte(name + ":" + role))
+// version is how often the key was regenerated; version 0 is the original.
+func accountKey(name, role string, versions map[string]int) string {
+	seed := name + ":" + role
+	if v := versions[role]; v > 0 {
+		seed += ":" + strconv.Itoa(v)
+	}
+
+	sum := sha256.Sum256([]byte(seed))
 
 	return base64.StdEncoding.EncodeToString(sum[:])
 }
 
+// keyVersions returns the account's key regeneration counts.
+func (h *Handler) keyVersions(r *http.Request, name string) map[string]int {
+	if h.attrs == nil {
+		return nil
+	}
+
+	attrs, err := h.attrs.TableAttributes(r.Context(), name)
+	if err != nil {
+		return nil
+	}
+
+	return attrs.KeyVersions
+}
+
+// regenerateKey rotates one of the account's four keys. Real Azure runs it as
+// a long-running operation; the emulator completes it inline with an empty
+// 200 so the SDK poller finishes on the first response.
+func (h *Handler) regenerateKey(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
+	var body armRegenerateKey
+	if !azurearm.DecodeJSON(w, r, &body) {
+		return
+	}
+
+	role, ok := keyRole(body.KeyKind)
+	if !ok {
+		azurearm.WriteError(w, http.StatusBadRequest, "BadRequest",
+			"Invalid keyKind '"+body.KeyKind+"'. Valid values are primary, secondary, primaryReadonly and secondaryReadonly.")
+
+		return
+	}
+
+	if h.attrs != nil {
+		if _, err := h.attrs.UpdateTableAttributes(r.Context(), rp.ResourceName,
+			func(cur dbdriver.AccountAttributes) dbdriver.AccountAttributes {
+				next := maps.Clone(cur.KeyVersions)
+				if next == nil {
+					next = make(map[string]int, 1)
+				}
+
+				next[role]++
+				cur.KeyVersions = next
+
+				return cur
+			}); err != nil {
+			azurearm.WriteCErr(w, err)
+			return
+		}
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
 // listKeysResult builds the DatabaseAccountListKeysResult (all four keys).
-func listKeysResult(name string) armListKeysResult {
+func listKeysResult(name string, v map[string]int) armListKeysResult {
 	return armListKeysResult{
-		PrimaryMasterKey:           accountKey(name, rolePrimary),
-		SecondaryMasterKey:         accountKey(name, roleSecondary),
-		PrimaryReadonlyMasterKey:   accountKey(name, rolePrimaryReadonly),
-		SecondaryReadonlyMasterKey: accountKey(name, roleSecondaryReadonly),
+		PrimaryMasterKey:           accountKey(name, rolePrimary, v),
+		SecondaryMasterKey:         accountKey(name, roleSecondary, v),
+		PrimaryReadonlyMasterKey:   accountKey(name, rolePrimaryReadonly, v),
+		SecondaryReadonlyMasterKey: accountKey(name, roleSecondaryReadonly, v),
 	}
 }
 
 // readOnlyKeysResult builds the DatabaseAccountListReadOnlyKeysResult.
-func readOnlyKeysResult(name string) armReadOnlyKeysResult {
+func readOnlyKeysResult(name string, v map[string]int) armReadOnlyKeysResult {
 	return armReadOnlyKeysResult{
-		PrimaryReadonlyMasterKey:   accountKey(name, rolePrimaryReadonly),
-		SecondaryReadonlyMasterKey: accountKey(name, roleSecondaryReadonly),
+		PrimaryReadonlyMasterKey:   accountKey(name, rolePrimaryReadonly, v),
+		SecondaryReadonlyMasterKey: accountKey(name, roleSecondaryReadonly, v),
 	}
 }
 
@@ -45,7 +126,7 @@ func readOnlyKeysResult(name string) armReadOnlyKeysResult {
 // key kind, matching the DatabaseAccountListConnectionStringsResult shape. base
 // is the emulator's scheme://host, so the embedded AccountEndpoint resolves back
 // to the emulator (see documentEndpoint).
-func connectionStringsResult(base, name string) armConnectionStringsResult {
+func connectionStringsResult(base, name string, v map[string]int) armConnectionStringsResult {
 	entry := func(desc, key, kind string) armConnectionString {
 		return armConnectionString{
 			ConnectionString: "AccountEndpoint=" + documentEndpoint(base, name) + ";AccountKey=" + key + ";",
@@ -57,10 +138,10 @@ func connectionStringsResult(base, name string) armConnectionStringsResult {
 
 	return armConnectionStringsResult{
 		ConnectionStrings: []armConnectionString{
-			entry("Primary SQL Connection String", accountKey(name, rolePrimary), "Primary"),
-			entry("Secondary SQL Connection String", accountKey(name, roleSecondary), "Secondary"),
-			entry("Primary Read-Only SQL Connection String", accountKey(name, rolePrimaryReadonly), "PrimaryReadonly"),
-			entry("Secondary Read-Only SQL Connection String", accountKey(name, roleSecondaryReadonly), "SecondaryReadonly"),
+			entry("Primary SQL Connection String", accountKey(name, rolePrimary, v), "Primary"),
+			entry("Secondary SQL Connection String", accountKey(name, roleSecondary, v), "Secondary"),
+			entry("Primary Read-Only SQL Connection String", accountKey(name, rolePrimaryReadonly, v), "PrimaryReadonly"),
+			entry("Secondary Read-Only SQL Connection String", accountKey(name, roleSecondaryReadonly, v), "SecondaryReadonly"),
 		},
 	}
 }

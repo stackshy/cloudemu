@@ -73,13 +73,13 @@ func (m *Mock) DequeueMessages(
 // specify a TTL (Service Bus queues never set this field, so they keep their
 // existing no-expiry behavior); a negative value is Azure's "never expire"
 // sentinel. Both map to the zero time.Time, the internal "does not expire"
-// marker isMessageExpired checks for.
+// marker isMessageExpired checks for, as does a TTL beyond the longest Duration.
 func computeExpiry(now time.Time, ttlSeconds *int) time.Time {
-	if ttlSeconds == nil || *ttlSeconds < 0 {
+	if ttlSeconds == nil || *ttlSeconds < 0 || *ttlSeconds >= maxDurationSeconds {
 		return time.Time{}
 	}
 
-	return now.Add(time.Duration(*ttlSeconds) * time.Second)
+	return now.Add(seconds(*ttlSeconds))
 }
 
 // isMessageExpired reports whether msg's TTL has elapsed. A zero ExpiresAt
@@ -170,8 +170,8 @@ func (m *Mock) UpdateMessage(
 			msg.Body = *body
 		}
 
-		msg.VisibleAt = now.Add(time.Duration(visibilityTimeout) * time.Second)
-		msg.ReceiptHandle = idgen.GenerateID("sb-lock-")
+		msg.VisibleAt = now.Add(seconds(visibilityTimeout))
+		msg.ReceiptHandle = idgen.SyntheticGUID(idgen.GenerateID("sb-lock-"))
 
 		return driver.AzureUpdateMessageResult{
 			PopReceipt:      msg.ReceiptHandle,

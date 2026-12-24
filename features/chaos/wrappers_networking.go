@@ -20,6 +20,10 @@ func WrapNetworking(inner netdriver.Networking, engine *Engine) netdriver.Networ
 	return &chaosNetworking{Networking: inner, engine: engine}
 }
 
+// UnwrapNetworking returns the wrapped driver, so callers can reach the
+// optional capabilities it implements.
+func (c *chaosNetworking) UnwrapNetworking() netdriver.Networking { return c.Networking }
+
 func (c *chaosNetworking) CreateVPC(
 	ctx context.Context, cfg netdriver.VPCConfig,
 ) (*netdriver.VPCInfo, error) {

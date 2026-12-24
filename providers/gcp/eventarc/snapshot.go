@@ -21,7 +21,8 @@ var _ snapshot.Snapshottable = (*Mock)(nil)
 // Cloud Run deliverers, the HTTP client, the monitoring backend, and
 // *config.Options are intentionally not captured.
 type eventarcSnapshot struct {
-	Buses map[string]*busSnapshot `json:"buses,omitempty"`
+	Buses     map[string]*busSnapshot `json:"buses,omitempty"`
+	Resources json.RawMessage         `json:"resources,omitempty"`
 }
 
 // busSnapshot mirrors busData, promoting its nested rule store and its buffered
@@ -54,6 +55,15 @@ func (m *Mock) Snapshot(_ context.Context, _ bool) (json.RawMessage, error) {
 
 	if len(snap.Buses) == 0 {
 		snap.Buses = nil
+	}
+
+	if m.resources.Len() > 0 {
+		res, err := m.resources.Snapshot()
+		if err != nil {
+			return nil, fmt.Errorf("eventarc: snapshot resources: %w", err)
+		}
+
+		snap.Resources = res
 	}
 
 	return json.Marshal(snap)
@@ -92,6 +102,12 @@ func (m *Mock) Restore(_ context.Context, data json.RawMessage) error {
 	var snap eventarcSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("eventarc: parse snapshot: %w", err)
+	}
+
+	if len(snap.Resources) > 0 {
+		if err := m.resources.LoadSnapshot(snap.Resources); err != nil {
+			return fmt.Errorf("eventarc: restore resources: %w", err)
+		}
 	}
 
 	for name, bs := range snap.Buses {

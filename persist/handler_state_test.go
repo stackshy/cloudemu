@@ -293,7 +293,10 @@ func TestAzureDriverlessHandlerStateSurvivesRestore(t *testing.T) {
 			`{"location":"eastus","sku":{"name":"Dev(No SLA)_Standard_E2a_v4","tier":"Basic","capacity":1},"tags":{"a":"b"}}`},
 		{http.MethodPut, prov + "Microsoft.Kusto/clusters/kc1/databases/db1" + apiVer,
 			`{"location":"eastus","kind":"ReadWrite","properties":{"softDeletePeriod":"P7D"}}`},
-		{http.MethodPut, diag + apiVer, `{"properties":{"workspaceId":"w1","logs":[{"category":"StorageRead","enabled":true}]}}`},
+		{http.MethodPut, prov + "Microsoft.Storage/storageAccounts/sa1" + apiVer,
+			`{"location":"eastus","kind":"StorageV2","sku":{"name":"Standard_LRS"}}`},
+		{http.MethodPut, diag + apiVer, `{"properties":{"marketplacePartnerId":"` + rg + `/providers/Microsoft.Datadog/monitors/dd1",` +
+			`"metrics":[{"category":"Transaction","enabled":true}]}}`},
 		{http.MethodPut, prov + "Microsoft.EventGrid/systemTopics/st1" + apiVer,
 			`{"location":"global","properties":{"source":"` + rg + `","topicType":"Microsoft.Resources.ResourceGroups"}}`},
 		{http.MethodPut, prov + "Microsoft.EventGrid/domains/dom1" + apiVer, `{"location":"eastus"}`},
@@ -372,5 +375,40 @@ func TestAzureOperationPollSurvivesRestore(t *testing.T) {
 		if code, _ := doWire(t, dstSrv, wireCall{method: http.MethodGet, path: bogus}); code != http.StatusNotFound {
 			t.Errorf("%s: unknown poll = %d, want 404", order, code)
 		}
+	}
+}
+
+// TestServiceBusSurvivesRestore checks namespaces and their entities, which
+// live in the wire handler, come back with the messages in their stores.
+func TestServiceBusSurvivesRestore(t *testing.T) {
+	const (
+		rg     = "/subscriptions/00000000-0000-0000-0000-0000000000ab/resourceGroups/rg1"
+		ns     = rg + "/providers/Microsoft.ServiceBus/namespaces/sbpersist"
+		apiVer = "?api-version=2024-01-01"
+	)
+
+	src := cloudemu.NewAzure()
+	srcSrv := azureserver.NewFromProvider(src)
+
+	mustWire(t, srcSrv, []wireCall{
+		{http.MethodPut, rg + apiVer, `{"location":"eastus"}`},
+		{http.MethodPut, ns + apiVer, `{"location":"eastus","sku":{"name":"Standard"}}`},
+		{http.MethodPut, ns + "/queues/q" + apiVer, `{"properties":{"maxDeliveryCount":4}}`},
+		{http.MethodPut, ns + "/topics/t" + apiVer, `{}`},
+		{http.MethodPut, ns + "/topics/t/subscriptions/s" + apiVer, `{}`},
+		{http.MethodPost, "/sbpersist/q/messages", "kept"},
+	})
+
+	dst := cloudemu.NewAzure()
+	dstSrv := azureserver.NewFromProvider(dst)
+	roundTrip(t, "azure", src.SnapshotServices(), dst.SnapshotServices())
+
+	assertSameReads(t, srcSrv, dstSrv, []string{
+		ns + apiVer, ns + "/queues/q" + apiVer, ns + "/topics/t/subscriptions/s" + apiVer,
+	})
+
+	code, body := doWire(t, dstSrv, wireCall{http.MethodDelete, "/sbpersist/q/messages/head", ""})
+	if code != http.StatusOK || body != "kept" {
+		t.Fatalf("receive after restore = %d %q, want the sent message", code, body)
 	}
 }

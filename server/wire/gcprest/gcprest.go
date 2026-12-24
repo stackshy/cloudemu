@@ -219,6 +219,18 @@ func (reg *OperationRegistry) RecordDoneTarget(
 	return op
 }
 
+// Record stores an operation the caller built, for services whose operation
+// names are not the generated ones.
+func (reg *OperationRegistry) Record(project, scope, scopeName string, op *Operation) {
+	if reg == nil {
+		return
+	}
+
+	reg.mu.Lock()
+	reg.store(project, scope, scopeName, op)
+	reg.mu.Unlock()
+}
+
 // ContentType is the JSON content type used by all REST responses.
 const ContentType = "application/json"
 

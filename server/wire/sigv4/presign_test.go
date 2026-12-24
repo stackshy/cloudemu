@@ -149,3 +149,45 @@ func TestVerifyRejectsUnsignedAmzHeaders(t *testing.T) {
 		}
 	})
 }
+
+// Only S3 presigns with UNSIGNED-PAYLOAD; every other service signs the hash
+// of the body, so another body does not verify.
+func TestVerifyPresignedPayloadHash(t *testing.T) {
+	signingTime := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	creds := aws.Credentials{AccessKeyID: testAKID, SecretAccessKey: testSecret}
+	hash := func(body string) string {
+		sum := sha256.Sum256([]byte(body))
+
+		return hex.EncodeToString(sum[:])
+	}
+
+	for _, tc := range []struct {
+		service, payloadHash, body string
+		ok                         bool
+	}{
+		{"execute-api", hash(""), "", true},
+		{"execute-api", hash("a"), "a", true},
+		{"execute-api", hash("a"), "b", false},
+		{"execute-api", "UNSIGNED-PAYLOAD", "", false},
+		{"s3", "UNSIGNED-PAYLOAD", "b", true},
+	} {
+		req, err := http.NewRequest(http.MethodPost, "http://example.local/prod/pets?X-Amz-Expires=60", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		uri, _, err := v4.NewSigner().PresignHTTP(req.Context(), creds, req, tc.payloadHash, tc.service, "us-east-1", signingTime)
+		if err != nil {
+			t.Fatalf("presign: %v", err)
+		}
+
+		if req, err = http.NewRequest(http.MethodPost, uri, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		_, aerr := Verify(req, []byte(tc.body), lookupOK(testSecret), config.NewFakeClock(signingTime))
+		if (aerr == nil) != tc.ok {
+			t.Errorf("%s, body %q signed as %s: %v, want ok %v", tc.service, tc.body, tc.payloadHash, aerr, tc.ok)
+		}
+	}
+}

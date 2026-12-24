@@ -3,20 +3,33 @@
 
 GCP's `spanner` service · portable interface `driver.Spanner` · [GCP index](./README.md)
 
-## Operations (12)
+## Operations (25)
 
 | Operation | Description |
 | --- | --- |
+| `ApplyDatabaseDdl` | ApplyDatabaseDdl is UpdateDatabaseDdl with a caller-chosen operation id. |
+| `CopyBackup` | CopyBackup copies a backup (returns a completed LRO). |
+| `CreateBackup` | CreateBackup backs up a database (returns a completed LRO). |
 | `CreateDatabase` | CreateDatabase provisions a database under an instance (returns a completed LRO). |
 | `CreateInstance` | CreateInstance provisions a new instance (returns a completed LRO). |
-| `DeleteInstance` | DeleteInstance removes an instance and its databases (synchronous). |
-| `DropDatabase` | DropDatabase deletes a database (synchronous). |
+| `DeleteBackup` | DeleteBackup deletes a backup. |
+| `DeleteInstance` | DeleteInstance removes an instance and its databases (synchronous). It |
+| `DropDatabase` | DropDatabase deletes a database (synchronous). It fails while drop |
+| `GetBackup` | GetBackup returns a backup by full resource name. |
 | `GetDatabase` | GetDatabase returns a database by full resource name. |
 | `GetDatabaseDdl` | GetDatabaseDdl returns a database's accumulated DDL statements. |
 | `GetInstance` | GetInstance returns an instance by full resource name. |
+| `GetInstanceConfig` | GetInstanceConfig returns one instance configuration by full name. |
 | `GetOperation` | GetOperation resolves a (done) long-running operation by name. |
+| `ListBackups` | ListBackups returns every backup under an instance (parent). |
+| `ListDatabaseRoles` | ListDatabaseRoles returns the role names of a database. |
 | `ListDatabases` | ListDatabases returns every database under an instance (parent). |
+| `ListInstanceConfigs` | ListInstanceConfigs returns the built-in instance configurations. |
 | `ListInstances` | ListInstances returns every instance in a project. |
+| `ListOperations` | ListOperations returns every operation on the resource named parent or |
+| `RestoreDatabase` | RestoreDatabase creates a database from a backup (returns a completed LRO). |
+| `UpdateBackupExpireTime` | UpdateBackupExpireTime moves a backup's expiration. |
+| `UpdateDatabase` | UpdateDatabase updates database settings (returns a completed LRO). |
 | `UpdateDatabaseDdl` | UpdateDatabaseDdl appends DDL statements to a database (returns a completed LRO). |
 | `UpdateInstance` | UpdateInstance applies a masked update to an instance (returns a completed LRO). |
 

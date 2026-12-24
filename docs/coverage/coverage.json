@@ -610,6 +610,15 @@
         ]
       },
       {
+        "name": "InvokeAuthorizer",
+        "doc": "InvokeAuthorizer is the optional method authorization lookup capability.",
+        "operations": [
+          {
+            "name": "InvokeAuthorization"
+          }
+        ]
+      },
+      {
         "name": "Models",
         "doc": "Models is the optional model capability.",
         "operations": [
@@ -1307,6 +1316,10 @@
       {
         "name": "ListAzureApplicationGateways",
         "doc": "ListAzureApplicationGateways returns the gateways in rg, or all when rg is"
+      },
+      {
+        "name": "SetAzureApplicationGatewayOperationalState",
+        "doc": "SetAzureApplicationGatewayOperationalState applies the stop or start"
       }
     ],
     "providers": {
@@ -4395,6 +4408,36 @@
         ]
       },
       {
+        "name": "RedisInstanceOps",
+        "doc": "RedisInstanceOps is an OPTIONAL capability, discovered by type assertion, for",
+        "operations": [
+          {
+            "name": "AuthString",
+            "doc": "AuthString returns the AUTH string, empty when AUTH is disabled."
+          },
+          {
+            "name": "ExportCache",
+            "doc": "ExportCache writes the instance data to a gs://bucket/object URI."
+          },
+          {
+            "name": "FailoverCache",
+            "doc": "FailoverCache swaps the primary of a STANDARD_HA instance. An empty"
+          },
+          {
+            "name": "ImportCache",
+            "doc": "ImportCache replaces the instance data with the gs://bucket/object file."
+          },
+          {
+            "name": "RescheduleMaintenance",
+            "doc": "RescheduleMaintenance moves the instance's pending maintenance. scheduleTime"
+          },
+          {
+            "name": "UpgradeRedisVersion",
+            "doc": "UpgradeRedisVersion moves an instance to a newer Redis version. A version"
+          }
+        ]
+      },
+      {
         "name": "ReplicationGroups",
         "doc": "ReplicationGroups is an OPTIONAL capability, discovered by type assertion.",
         "operations": [
@@ -6215,6 +6258,73 @@
         ]
       },
       {
+        "name": "AzureCapacityReservations",
+        "doc": "AzureCapacityReservations is an optional Azure-only capability for capacity",
+        "operations": [
+          {
+            "name": "DeleteCapacityReservation"
+          },
+          {
+            "name": "DeleteCapacityReservationGroup",
+            "doc": "DeleteCapacityReservationGroup is FailedPrecondition while the group"
+          },
+          {
+            "name": "GetCapacityReservation"
+          },
+          {
+            "name": "GetCapacityReservationGroup"
+          },
+          {
+            "name": "ListCapacityReservationGroups"
+          },
+          {
+            "name": "ListCapacityReservations"
+          },
+          {
+            "name": "PutCapacityReservation",
+            "doc": "PutCapacityReservation creates or replaces a reservation. The group"
+          },
+          {
+            "name": "PutCapacityReservationGroup",
+            "doc": "PutCapacityReservationGroup creates or replaces a group. A change to"
+          }
+        ]
+      },
+      {
+        "name": "AzureDedicatedHosts",
+        "doc": "AzureDedicatedHosts is an optional Azure-only capability for dedicated host",
+        "operations": [
+          {
+            "name": "DeleteDedicatedHost"
+          },
+          {
+            "name": "DeleteDedicatedHostGroup",
+            "doc": "DeleteDedicatedHostGroup is FailedPrecondition while the group still"
+          },
+          {
+            "name": "GetDedicatedHost"
+          },
+          {
+            "name": "GetDedicatedHostGroup"
+          },
+          {
+            "name": "ListDedicatedHostGroups",
+            "doc": "ListDedicatedHostGroups lists the groups of a subscription, narrowed to"
+          },
+          {
+            "name": "ListDedicatedHosts"
+          },
+          {
+            "name": "PutDedicatedHost",
+            "doc": "PutDedicatedHost creates or replaces a host. The group must exist"
+          },
+          {
+            "name": "PutDedicatedHostGroup",
+            "doc": "PutDedicatedHostGroup creates or replaces a group. A fault domain count"
+          }
+        ]
+      },
+      {
         "name": "AzureDiskAccessor",
         "doc": "AzureDiskAccessor is an optional Azure-only capability for the managed-disk",
         "operations": [
@@ -6265,6 +6375,53 @@
           {
             "name": "UpdateVolume",
             "doc": "UpdateVolume mutates the existing volume id in place from cfg (size, sku/"
+          }
+        ]
+      },
+      {
+        "name": "AzureGalleries",
+        "doc": "AzureGalleries is an optional Azure-only capability for Azure Compute",
+        "operations": [
+          {
+            "name": "DeleteGallery",
+            "doc": "DeleteGallery is FailedPrecondition while the gallery has image"
+          },
+          {
+            "name": "DeleteGalleryImage",
+            "doc": "DeleteGalleryImage is FailedPrecondition while the definition has"
+          },
+          {
+            "name": "DeleteGalleryImageVersion"
+          },
+          {
+            "name": "GetGallery"
+          },
+          {
+            "name": "GetGalleryImage"
+          },
+          {
+            "name": "GetGalleryImageVersion"
+          },
+          {
+            "name": "ListGalleries"
+          },
+          {
+            "name": "ListGalleryImageVersions"
+          },
+          {
+            "name": "ListGalleryImages"
+          },
+          {
+            "name": "PutGallery",
+            "doc": "PutGallery creates or replaces a gallery. An invalid name is"
+          },
+          {
+            "name": "PutGalleryImage",
+            "doc": "PutGalleryImage creates or replaces an image definition. The gallery"
+          },
+          {
+            "name": "PutGalleryImageVersion",
+            "doc": "PutGalleryImageVersion creates or replaces a version. The image"
           }
         ]
       },
@@ -9167,6 +9324,38 @@
       {
         "name": "UpdateEventBus",
         "doc": "UpdateEventBus replaces the mutable fields (tags) of an existing"
+      }
+    ],
+    "optionalCapabilities": [
+      {
+        "name": "EventarcResources",
+        "doc": "EventarcResources serves GCP Eventarc's channels and Advanced resources.",
+        "operations": [
+          {
+            "name": "CreateEventarcResource",
+            "doc": "CreateEventarcResource validates and stores a resource."
+          },
+          {
+            "name": "DeleteEventarcResource",
+            "doc": "DeleteEventarcResource removes a resource and returns it."
+          },
+          {
+            "name": "EventarcProviders",
+            "doc": "EventarcProviders lists the event providers, ordered by id."
+          },
+          {
+            "name": "GetEventarcResource",
+            "doc": "GetEventarcResource returns one resource."
+          },
+          {
+            "name": "ListEventarcResources",
+            "doc": "ListEventarcResources lists one kind in a project and location."
+          },
+          {
+            "name": "UpdateEventarcResource",
+            "doc": "UpdateEventarcResource applies a field-masked update."
+          }
+        ]
       }
     ],
     "providers": {
@@ -12545,6 +12734,18 @@
         ]
       },
       {
+        "name": "CapacityReservationManager",
+        "doc": "CapacityReservationManager is implemented by drivers that support ELBv2",
+        "operations": [
+          {
+            "name": "DescribeCapacityReservation"
+          },
+          {
+            "name": "ModifyCapacityReservation"
+          }
+        ]
+      },
+      {
         "name": "GCPBackendBucketStore",
         "doc": "GCPBackendBucketStore is an OPTIONAL, type-asserted capability implemented",
         "operations": [
@@ -12810,6 +13011,48 @@
         "operations": [
           {
             "name": "ModifyTargetGroup"
+          }
+        ]
+      },
+      {
+        "name": "TrustStoreManager",
+        "doc": "TrustStoreManager is implemented by drivers that support ELBv2 trust stores",
+        "operations": [
+          {
+            "name": "AddTrustStoreRevocations"
+          },
+          {
+            "name": "CreateTrustStore"
+          },
+          {
+            "name": "DeleteSharedTrustStoreAssociation"
+          },
+          {
+            "name": "DeleteTrustStore"
+          },
+          {
+            "name": "DescribeTrustStoreAssociations"
+          },
+          {
+            "name": "DescribeTrustStoreRevocations"
+          },
+          {
+            "name": "DescribeTrustStores"
+          },
+          {
+            "name": "GetResourcePolicy"
+          },
+          {
+            "name": "GetTrustStoreBundle"
+          },
+          {
+            "name": "GetTrustStoreRevocationContent"
+          },
+          {
+            "name": "ModifyTrustStore"
+          },
+          {
+            "name": "RemoveTrustStoreRevocations"
           }
         ]
       }
@@ -13845,13 +14088,22 @@
         "name": "CreateOrUpdateCluster"
       },
       {
+        "name": "CreateOrUpdateFirewallRule"
+      },
+      {
         "name": "DeleteCluster"
+      },
+      {
+        "name": "DeleteFirewallRule"
       },
       {
         "name": "DiscoverClusters"
       },
       {
         "name": "GetCluster"
+      },
+      {
+        "name": "GetFirewallRule"
       },
       {
         "name": "ListClustersByResourceGroup"
@@ -13861,6 +14113,9 @@
       },
       {
         "name": "ListConnectionStrings"
+      },
+      {
+        "name": "ListFirewallRules"
       },
       {
         "name": "PurgeResourceGroup"
@@ -14693,6 +14948,28 @@
         ]
       },
       {
+        "name": "AzureNetworkResources",
+        "doc": "AzureNetworkResources is the Azure-only store for those resource types.",
+        "operations": [
+          {
+            "name": "DeleteAzureNetworkResource",
+            "doc": "DeleteAzureNetworkResource removes one resource, or returns NotFound."
+          },
+          {
+            "name": "GetAzureNetworkResource",
+            "doc": "GetAzureNetworkResource returns one resource, or NotFound."
+          },
+          {
+            "name": "ListAzureNetworkResources",
+            "doc": "ListAzureNetworkResources returns the resources of one type in a"
+          },
+          {
+            "name": "PutAzureNetworkResource",
+            "doc": "PutAzureNetworkResource validates res, applies the type's defaults and"
+          }
+        ]
+      },
+      {
         "name": "AzureNetworkTagReplacer",
         "doc": "AzureNetworkTagReplacer replaces the entire stored tag collection on the core",
         "operations": [
@@ -14715,6 +14992,28 @@
           {
             "name": "ReplaceVPCTags",
             "doc": "ReplaceVPCTags sets the virtual network's tags, keyed by its driver id."
+          }
+        ]
+      },
+      {
+        "name": "AzurePrivateDNSZoneGroups",
+        "doc": "AzurePrivateDNSZoneGroups is the privateDnsZoneGroups child surface of a",
+        "operations": [
+          {
+            "name": "DeleteAzurePrivateDNSZoneGroup",
+            "doc": "DeleteAzurePrivateDNSZoneGroup removes one group, or returns NotFound."
+          },
+          {
+            "name": "GetAzurePrivateDNSZoneGroup",
+            "doc": "GetAzurePrivateDNSZoneGroup returns one group, or NotFound."
+          },
+          {
+            "name": "ListAzurePrivateDNSZoneGroups",
+            "doc": "ListAzurePrivateDNSZoneGroups returns an endpoint's groups in order."
+          },
+          {
+            "name": "PutAzurePrivateDNSZoneGroup",
+            "doc": "PutAzurePrivateDNSZoneGroup creates or replaces a group on an endpoint,"
           }
         ]
       },
@@ -14880,6 +15179,82 @@
           {
             "name": "SetGCPAddressLabels",
             "doc": "SetGCPAddressLabels replaces the address's whole label set (an empty set"
+          }
+        ]
+      },
+      {
+        "name": "GCPNetResourceStore",
+        "doc": "GCPNetResourceStore is the GCP-only networking resource surface.",
+        "operations": [
+          {
+            "name": "AddGCPPolicyAssociation"
+          },
+          {
+            "name": "AddGCPPolicyRule"
+          },
+          {
+            "name": "CloneGCPPolicyRules"
+          },
+          {
+            "name": "CreateGCPNetResource",
+            "doc": "CreateGCPNetResource validates body, fills the server-assigned fields and"
+          },
+          {
+            "name": "DeleteGCPNetResource",
+            "doc": "DeleteGCPNetResource removes the resource, or returns FailedPrecondition"
+          },
+          {
+            "name": "GCPEffectivePolicies",
+            "doc": "GCPEffectivePolicies returns the network firewall policies that apply to"
+          },
+          {
+            "name": "GCPNetworkUser",
+            "doc": "GCPNetworkUser returns the path of the first VPN gateway, packet"
+          },
+          {
+            "name": "GCPVPNGatewayStatus",
+            "doc": "GCPVPNGatewayStatus returns the tunnels of a HA VPN gateway, grouped by"
+          },
+          {
+            "name": "GetGCPNetResource"
+          },
+          {
+            "name": "GetGCPPolicyAssociation"
+          },
+          {
+            "name": "GetGCPPolicyRule"
+          },
+          {
+            "name": "ListGCPNetResources",
+            "doc": "ListGCPNetResources returns a collection ordered by scope then name. An"
+          },
+          {
+            "name": "ListGCPPolicyAssociations",
+            "doc": "ListGCPPolicyAssociations returns the associations of the organization"
+          },
+          {
+            "name": "MoveGCPFirewallPolicy",
+            "doc": "MoveGCPFirewallPolicy gives an organization firewall policy a new parent."
+          },
+          {
+            "name": "PatchGCPNetResource",
+            "doc": "PatchGCPNetResource merges patch into the resource. A stale fingerprint"
+          },
+          {
+            "name": "PatchGCPPolicyRule"
+          },
+          {
+            "name": "PutGCPNetResource",
+            "doc": "PutGCPNetResource stores body as given, replacing any resource under key."
+          },
+          {
+            "name": "RemoveGCPPolicyAssociation"
+          },
+          {
+            "name": "RemoveGCPPolicyRule"
+          },
+          {
+            "name": "SetGCPNetResourceLabels"
           }
         ]
       },
@@ -15252,6 +15627,15 @@
           },
           {
             "name": "UpdateResourceTags"
+          }
+        ]
+      },
+      {
+        "name": "NetworkingUnwrapper",
+        "doc": "NetworkingUnwrapper is implemented by a driver that wraps another one, such",
+        "operations": [
+          {
+            "name": "UnwrapNetworking"
           }
         ]
       },
@@ -19445,6 +19829,14 @@
         "doc": "KeyVaultCertificates is the Azure Key Vault-specific certificate data-plane",
         "operations": [
           {
+            "name": "BackupCertificate",
+            "doc": "BackupCertificate returns an opaque blob of the certificate, key and secret."
+          },
+          {
+            "name": "CancelCertificateOperation",
+            "doc": "CancelCertificateOperation records a cancellation request on the latest"
+          },
+          {
             "name": "CreateCertificate"
           },
           {
@@ -19455,6 +19847,10 @@
           },
           {
             "name": "GetDeletedCertificate"
+          },
+          {
+            "name": "ImportCertificate",
+            "doc": "ImportCertificate stores a PKCS#12 or PEM certificate as a new version."
           },
           {
             "name": "ListCertificateVersions"
@@ -19470,6 +19866,18 @@
           },
           {
             "name": "RecoverDeletedCertificate"
+          },
+          {
+            "name": "RestoreCertificate",
+            "doc": "RestoreCertificate recreates a certificate, key and secret from a backup."
+          },
+          {
+            "name": "UpdateCertificate",
+            "doc": "UpdateCertificate changes the attributes, tags and policy of a version."
+          },
+          {
+            "name": "UpdateCertificatePolicy",
+            "doc": "UpdateCertificatePolicy merges policy members into the stored policy."
           }
         ]
       },
@@ -20481,6 +20889,18 @@
     "interface": "Spanner",
     "operations": [
       {
+        "name": "ApplyDatabaseDdl",
+        "doc": "ApplyDatabaseDdl is UpdateDatabaseDdl with a caller-chosen operation id."
+      },
+      {
+        "name": "CopyBackup",
+        "doc": "CopyBackup copies a backup (returns a completed LRO)."
+      },
+      {
+        "name": "CreateBackup",
+        "doc": "CreateBackup backs up a database (returns a completed LRO)."
+      },
+      {
         "name": "CreateDatabase",
         "doc": "CreateDatabase provisions a database under an instance (returns a completed LRO)."
       },
@@ -20489,12 +20909,20 @@
         "doc": "CreateInstance provisions a new instance (returns a completed LRO)."
       },
       {
+        "name": "DeleteBackup",
+        "doc": "DeleteBackup deletes a backup."
+      },
+      {
         "name": "DeleteInstance",
-        "doc": "DeleteInstance removes an instance and its databases (synchronous)."
+        "doc": "DeleteInstance removes an instance and its databases (synchronous). It"
       },
       {
         "name": "DropDatabase",
-        "doc": "DropDatabase deletes a database (synchronous)."
+        "doc": "DropDatabase deletes a database (synchronous). It fails while drop"
+      },
+      {
+        "name": "GetBackup",
+        "doc": "GetBackup returns a backup by full resource name."
       },
       {
         "name": "GetDatabase",
@@ -20509,16 +20937,48 @@
         "doc": "GetInstance returns an instance by full resource name."
       },
       {
+        "name": "GetInstanceConfig",
+        "doc": "GetInstanceConfig returns one instance configuration by full name."
+      },
+      {
         "name": "GetOperation",
         "doc": "GetOperation resolves a (done) long-running operation by name."
+      },
+      {
+        "name": "ListBackups",
+        "doc": "ListBackups returns every backup under an instance (parent)."
+      },
+      {
+        "name": "ListDatabaseRoles",
+        "doc": "ListDatabaseRoles returns the role names of a database."
       },
       {
         "name": "ListDatabases",
         "doc": "ListDatabases returns every database under an instance (parent)."
       },
       {
+        "name": "ListInstanceConfigs",
+        "doc": "ListInstanceConfigs returns the built-in instance configurations."
+      },
+      {
         "name": "ListInstances",
         "doc": "ListInstances returns every instance in a project."
+      },
+      {
+        "name": "ListOperations",
+        "doc": "ListOperations returns every operation on the resource named parent or"
+      },
+      {
+        "name": "RestoreDatabase",
+        "doc": "RestoreDatabase creates a database from a backup (returns a completed LRO)."
+      },
+      {
+        "name": "UpdateBackupExpireTime",
+        "doc": "UpdateBackupExpireTime moves a backup's expiration."
+      },
+      {
+        "name": "UpdateDatabase",
+        "doc": "UpdateDatabase updates database settings (returns a completed LRO)."
       },
       {
         "name": "UpdateDatabaseDdl",
@@ -20827,6 +21287,15 @@
         ]
       },
       {
+        "name": "AzureAppendConditions",
+        "doc": "AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered",
+        "operations": [
+          {
+            "name": "AppendBlockWithConditions"
+          }
+        ]
+      },
+      {
         "name": "AzureBlobExtensions",
         "doc": "AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,",
         "operations": [
@@ -20921,6 +21390,22 @@
         ]
       },
       {
+        "name": "AzureEncryptionScopes",
+        "doc": "AzureEncryptionScopes is an OPTIONAL Azure-specific capability, discovered by",
+        "operations": [
+          {
+            "name": "GetEncryptionScope"
+          },
+          {
+            "name": "ListEncryptionScopes"
+          },
+          {
+            "name": "PutEncryptionScope",
+            "doc": "PutEncryptionScope creates or replaces a scope, applying the defaults"
+          }
+        ]
+      },
+      {
         "name": "AzureFindBlobsByTags",
         "doc": "AzureFindBlobsByTags is an OPTIONAL Azure-specific capability, discovered by",
         "operations": [
@@ -20948,6 +21433,41 @@
           {
             "name": "SetBlobLegalHold",
             "doc": "SetBlobLegalHold sets or clears the blob's legal hold."
+          }
+        ]
+      },
+      {
+        "name": "AzureLeases",
+        "doc": "AzureLeases is an OPTIONAL Azure-specific capability, discovered by type",
+        "operations": [
+          {
+            "name": "AcquireContainerLease"
+          },
+          {
+            "name": "BlobLease"
+          },
+          {
+            "name": "BreakContainerLease"
+          },
+          {
+            "name": "ChangeContainerLease"
+          },
+          {
+            "name": "CheckContainerLease",
+            "doc": "CheckContainerLease validates a container operation's x-ms-lease-id"
+          },
+          {
+            "name": "ContainerLease"
+          },
+          {
+            "name": "DeleteLeasedContainer",
+            "doc": "DeleteLeasedContainer is Delete Container: it checks headerLeaseID"
+          },
+          {
+            "name": "ReleaseContainerLease"
+          },
+          {
+            "name": "RenewContainerLease"
           }
         ]
       },
@@ -20988,6 +21508,16 @@
           {
             "name": "UndeleteBlob",
             "doc": "UndeleteBlob restores a soft-deleted blob to active (PUT ?comp=undelete)."
+          }
+        ]
+      },
+      {
+        "name": "AzureStorageAccountMover",
+        "doc": "AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by",
+        "operations": [
+          {
+            "name": "MoveStorageAccount",
+            "doc": "MoveStorageAccount re-homes the named account into sub/rg. It returns a"
           }
         ]
       },

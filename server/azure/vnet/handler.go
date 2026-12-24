@@ -29,10 +29,12 @@ import (
 	"sync"
 
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	"github.com/stackshy/cloudemu/v2/server/azure/resourcegroups"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	lbdriver "github.com/stackshy/cloudemu/v2/services/loadbalancer/driver"
 	netdriver "github.com/stackshy/cloudemu/v2/services/networking/driver"
+	pddriver "github.com/stackshy/cloudemu/v2/services/privatedns/driver"
 )
 
 const (
@@ -127,6 +129,18 @@ type Handler struct {
 	patchMu sync.Mutex
 	net     netdriver.Networking
 	lbs     lbdriver.AzureLoadBalancers
+	vmPower VMPowerResolver
+	pdns    pddriver.PrivateDNS
+}
+
+// VMPowerResolver reports the power state of the VM with an ARM id, and
+// whether that VM exists.
+type VMPowerResolver func(ctx context.Context, vmID string) (string, bool)
+
+// SetVMPowerResolver wires the VM lookup effectiveRouteTable needs: Azure
+// returns effective routes only for a NIC attached to a running VM.
+func (h *Handler) SetVMPowerResolver(f VMPowerResolver) {
+	h.vmPower = f
 }
 
 // New returns a network handler.
@@ -153,7 +167,7 @@ func (*Handler) Matches(r *http.Request) bool {
 		return true
 	}
 
-	return false
+	return isNetResourceType(rp.ResourceType)
 }
 
 // ServeHTTP routes the request based on path shape.
@@ -165,6 +179,18 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if serveLocationsOperationStatus(w, rp) {
+		return
+	}
+
+	if r.Method == http.MethodPut && rp.ResourceName != "" {
+		// The Network resource provider answers 201 on create and 200 on
+		// replace, each with Azure-AsyncOperation.
+		azurearm.ServePut(w, r, rp, azurearm.PutTarget{Provider: providerName, DefaultLocation: defaultLoc, OperationID: idgen.UUID},
+			func(pw http.ResponseWriter, pr *http.Request) {
+				prp, _ := azurearm.ParsePath(pr.URL.Path)
+				h.routeByResourceType(pw, pr, prp)
+			})
+
 		return
 	}
 
@@ -212,7 +238,8 @@ func (h *Handler) routeByResourceType(w http.ResponseWriter, r *http.Request, rp
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) routeOptionalResourceType(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) bool {
-	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp)
+	return h.routeGatewayResourceType(w, r, rp) || h.routePrivateLinkResourceType(w, r, rp) ||
+		h.routeNetResource(w, r, rp)
 }
 
 // routeGatewayResourceType dispatches the site-to-site VPN resource types
@@ -353,7 +380,12 @@ func (h *Handler) routeNSG(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	if azurearm.GuardLeaf(w, r, &rp, "defaultSecurityRules") {
+	if strings.EqualFold(rp.SubResource, subResDefaultSecurityRules) {
+		h.serveDefaultSecurityRules(w, r, rp)
+		return
+	}
+
+	if azurearm.GuardLeaf(w, r, &rp) {
 		return
 	}
 
@@ -393,6 +425,17 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 		return
 	}
 
+	if verr := h.validateSubnetsInSpace(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes,
+		req.Properties.Subnets); verr != nil {
+		writeARMCodeError(w, verr)
+		return
+	}
+
+	if verr := h.checkOmittedSubnetsFree(r.Context(), rp, req.Properties.Subnets); verr != nil {
+		writeARMCodeError(w, verr)
+		return
+	}
+
 	info, err := h.upsertVNet(r.Context(), rp.ResourceGroup, rp.ResourceName, prefixes, req.Tags)
 	if err != nil {
 		azurearm.WriteCErr(w, err)
@@ -412,16 +455,8 @@ func (h *Handler) createVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	// Materialize any inline subnets so they become real, addressable children
 	// (Subnets.Get resolves them) rather than a body-only echo, and make this
 	// PUT authoritative over the whole subnets collection.
-	if err := h.materializeSubnets(r.Context(), info.ID, req.Properties.Subnets); err != nil {
-		// A subnet this PUT's body omits but that's still in use by a NIC: ARM
-		// answers 400 InUseSubnetCannotBeDeleted, not the generic 409 WriteCErr
-		// would emit for FailedPrecondition.
-		if cerrors.IsFailedPrecondition(err) {
-			azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted", cerrors.Message(err))
-			return
-		}
-
-		writeSubnetValidationError(w, err)
+	if err := h.materializeSubnets(r.Context(), rp.Subscription, info.ID, req.Properties.Subnets); err != nil {
+		writeARMCodeError(w, err)
 
 		return
 	}
@@ -566,7 +601,7 @@ func (h *Handler) upsertVNet(ctx context.Context, rg, name string, prefixes []st
 // empty array, by contrast, is a request to delete every subnet; nil vs.
 // non-nil is exactly what encoding/json's Unmarshal already distinguishes for
 // a JSON array field, so no extra presence-tracking is needed here.
-func (h *Handler) materializeSubnets(ctx context.Context, vpcID string, subs []subnetRequest) error {
+func (h *Handler) materializeSubnets(ctx context.Context, subscription, vpcID string, subs []subnetRequest) error {
 	if subs == nil {
 		return nil
 	}
@@ -589,7 +624,7 @@ func (h *Handler) materializeSubnets(ctx context.Context, vpcID string, subs []s
 		return err
 	}
 
-	return h.deleteOmittedSubnets(ctx, haveByName, wanted)
+	return h.deleteOmittedSubnets(ctx, subscription, haveByName, wanted)
 }
 
 // upsertWantedSubnets creates every named subnet in subs that isn't already in
@@ -709,15 +744,16 @@ func inlineSubnetTags(sub *subnetRequest) map[string]string {
 // deleteOmittedSubnets removes every previously-existing subnet whose name
 // isn't in wanted, refusing (without deleting anything further) the first one
 // still in use by a NIC: the same guard deleteSubnet applies standalone.
-func (h *Handler) deleteOmittedSubnets(ctx context.Context, haveByName map[string]netdriver.SubnetInfo, wanted map[string]struct{}) error {
+func (h *Handler) deleteOmittedSubnets(ctx context.Context, subscription string, haveByName map[string]netdriver.SubnetInfo,
+	wanted map[string]struct{},
+) error {
 	for name, info := range haveByName {
 		if _, ok := wanted[name]; ok {
 			continue
 		}
 
-		if h.subnetInUseByNICs(ctx, info.ID) {
-			return cerrors.Newf(cerrors.FailedPrecondition,
-				"subnet %q is in use by a network interface and cannot be deleted", name)
+		if err := h.subnetFree(ctx, subscription, name, info.ID); err != nil {
+			return err
 		}
 
 		if err := h.net.DeleteSubnet(ctx, info.ID); err != nil {
@@ -747,7 +783,7 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 		return
 	}
 
-	out := vnetListResponse{}
+	out := vnetListResponse{Value: []vnetResponse{}}
 
 	for i := range infos {
 		// Skip anchors fabricated only to satisfy the driver's mandatory VPCID
@@ -777,11 +813,22 @@ func (h *Handler) listVNets(w http.ResponseWriter, r *http.Request, rp azurearm.
 	azurearm.WriteJSON(w, http.StatusOK, out)
 }
 
+// writeDeleteErr writes the answer to a failed delete. ARM deletes are
+// idempotent: a resource that is already gone answers 204, not 404.
+func writeDeleteErr(w http.ResponseWriter, err error) {
+	if cerrors.IsNotFound(err) {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
+	azurearm.WriteCErr(w, err)
+}
+
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findVNetInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -801,7 +848,7 @@ func (h *Handler) deleteVNet(w http.ResponseWriter, r *http.Request, rp azurearm
 	// DeleteVPC cascade-deletes the child subnets at the driver layer (the single
 	// source of truth), so they stop being globally addressable with their parent.
 	if err := h.net.DeleteVPC(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -848,6 +895,7 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, _, resourceGroup strin
 	h.purgePublicIPPrefixes(ctx, resourceGroup)
 	h.purgeNetworkGateways(ctx, resourceGroup)
 	h.purgePrivateLink(ctx, resourceGroup)
+	h.purgeNetResources(ctx, resourceGroup)
 
 	return firstErr
 }
@@ -1055,7 +1103,7 @@ func (h *Handler) createSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	prefixes := req.Properties.addressPrefixList()
 
 	if verr := h.validateSubnetCIDRs(r.Context(), vnet.ID, rp.SubResourceName, prefixes); verr != nil {
-		writeSubnetValidationError(w, verr)
+		writeARMCodeError(w, verr)
 		return
 	}
 
@@ -1325,7 +1373,7 @@ func (h *Handler) listSubnets(w http.ResponseWriter, r *http.Request, rp azurear
 		return
 	}
 
-	out := subnetListResponse{}
+	out := subnetListResponse{Value: []subnetResponse{}}
 
 	for i := range infos {
 		if infos[i].VPCID != vnet.ID {
@@ -1357,10 +1405,8 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	// A subnet still bound to a NIC ipConfiguration cannot be deleted; real
 	// ARM answers 400 InUseSubnetCannotBeDeleted (verified against the real
 	// error: https://learn.microsoft.com/en-us/troubleshoot/azure/azure-kubernetes/error-codes/publicipaddr-inusesubnet-netsecgrp-error).
-	if h.subnetInUseByNICs(r.Context(), info.ID) {
-		azurearm.WriteError(w, http.StatusBadRequest, "InUseSubnetCannotBeDeleted",
-			"subnet "+rp.SubResourceName+" is in use by a network interface and cannot be deleted")
-
+	if ferr := h.subnetFree(r.Context(), rp.Subscription, rp.SubResourceName, info.ID); ferr != nil {
+		writeARMCodeError(w, ferr)
 		return
 	}
 
@@ -1372,34 +1418,86 @@ func (h *Handler) deleteSubnet(w http.ResponseWriter, r *http.Request, rp azurea
 	writeAcceptedAsync(w, r, rp.Subscription, "subnet-delete-"+rp.SubResourceName, nil)
 }
 
-// subnetInUseByNICs reports whether any network interface's ipConfiguration
-// references the subnet with the given driver id, resolving each NIC's
-// ARM subnet reference the same way subnetCIDR does.
-func (h *Handler) subnetInUseByNICs(ctx context.Context, subnetDriverID string) bool {
+// subnetFree returns ARM's InUseSubnetCannotBeDeleted error when a NIC
+// ipConfiguration still uses the subnet, and nil otherwise.
+func (h *Handler) subnetFree(ctx context.Context, subscription, subnetName, subnetDriverID string) error {
+	nic, ipConfig, inUse := h.subnetUser(ctx, subnetDriverID)
+	if !inUse {
+		return nil
+	}
+
+	ipcID := azurearm.BuildResourceID(subscription, nic.ResourceGroup, providerName, typeNIC, nic.Name) +
+		"/" + subResIPConfigs + "/" + ipConfig
+
+	return armCodeError("InUseSubnetCannotBeDeleted", "Subnet "+subnetName+" is in use by "+ipcID+
+		" and cannot be deleted. In order to delete the subnet, delete all the resources within the subnet. See aka.ms/deletesubnet.")
+}
+
+// checkOmittedSubnetsFree refuses, before a VNet PUT changes anything, a body
+// whose subnets list leaves out a subnet a NIC still uses.
+//
+//nolint:gocritic // rp is a request-scoped value
+func (h *Handler) checkOmittedSubnetsFree(ctx context.Context, rp azurearm.ResourcePath, subs []subnetRequest) error {
+	if subs == nil {
+		return nil
+	}
+
+	vnet, err := findVNetInGroup(ctx, h.net, rp.ResourceGroup, rp.ResourceName)
+	if err != nil {
+		return nil //nolint:nilerr // a VNet that does not exist yet has no subnets to drop
+	}
+
+	wanted := make(map[string]bool, len(subs))
+	for i := range subs {
+		wanted[subs[i].Name] = true
+	}
+
+	stored, err := h.net.DescribeSubnets(ctx, nil)
+	if err != nil {
+		return err
+	}
+
+	for i := range stored {
+		name := tagOr(stored[i].Tags, armSubnetTag, "")
+		if stored[i].VPCID != vnet.ID || wanted[name] {
+			continue
+		}
+
+		if ferr := h.subnetFree(ctx, rp.Subscription, name, stored[i].ID); ferr != nil {
+			return ferr
+		}
+	}
+
+	return nil
+}
+
+// subnetUser returns the first network interface ipConfiguration bound to the
+// subnet: the NIC's resource group and name and the ipConfiguration name.
+func (h *Handler) subnetUser(ctx context.Context, subnetDriverID string) (nic *netdriver.AzureNIC, ipConfig string, ok bool) {
 	svc, ok := h.net.(netdriver.AzureNetworkInterfaces)
 	if !ok {
-		return false
+		return nil, "", false
 	}
 
 	nics, err := svc.ListNetworkInterfaces(ctx, "")
 	if err != nil {
-		return false
+		return nil, "", false
 	}
 
 	subs, err := h.net.DescribeSubnets(ctx, nil)
 	if err != nil {
-		return false
+		return nil, "", false
 	}
 
 	for i := range nics {
 		for j := range nics[i].IPConfigs {
 			if resolveSubnetDriverID(ctx, h.net, subs, nics[i].IPConfigs[j].SubnetID) == subnetDriverID {
-				return true
+				return &nics[i], nics[i].IPConfigs[j].Name, true
 			}
 		}
 	}
 
-	return false
+	return nil, "", false
 }
 
 // resolveSubnetDriverID maps an ARM subnet resource id
@@ -1442,8 +1540,8 @@ func (h *Handler) createNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 
 	rules := toAzureNSGRules(req.Properties.SecurityRules)
 
-	if verr := validateSecurityRuleBatch(rules); verr != nil {
-		azurearm.WriteCErr(w, verr)
+	if verr := netdriver.ValidateAzureNSGRules(rules); verr != nil {
+		writeARMCodeError(w, verr)
 		return
 	}
 
@@ -1530,7 +1628,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 		return
 	}
 
-	out := nsgListResponse{}
+	out := nsgListResponse{Value: []nsgResponse{}}
 
 	for i := range infos {
 		itemRG := tagOr(infos[i].Tags, armNSGRGTag, "")
@@ -1557,7 +1655,7 @@ func (h *Handler) listNSGs(w http.ResponseWriter, r *http.Request, rp azurearm.R
 func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.ResourcePath) {
 	info, err := findNSGInGroup(r.Context(), h.net, rp.ResourceGroup, rp.ResourceName)
 	if err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -1586,7 +1684,7 @@ func (h *Handler) deleteNSG(w http.ResponseWriter, r *http.Request, rp azurearm.
 	}
 
 	if err := h.net.DeleteSecurityGroup(r.Context(), info.ID); err != nil {
-		azurearm.WriteCErr(w, err)
+		writeDeleteErr(w, err)
 		return
 	}
 
@@ -1781,7 +1879,7 @@ func (h *Handler) listPublicIPs(w http.ResponseWriter, r *http.Request, rp azure
 		return
 	}
 
-	out := publicIPListResponse{}
+	out := publicIPListResponse{Value: []publicIPResponse{}}
 
 	for i := range infos {
 		if rp.ResourceGroup != "" && !strings.EqualFold(tagOr(infos[i].Tags, armPublicIPRGTag, ""), rp.ResourceGroup) {

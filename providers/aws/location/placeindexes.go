@@ -11,6 +11,7 @@ func placeIndexMeta(p *driver.PlaceIndexInfo) *driver.Meta { return &p.Meta }
 func clonePlaceIndex(p *driver.PlaceIndexInfo) driver.PlaceIndexInfo {
 	out := *p
 	out.Meta = cloneMeta(&p.Meta)
+	out.PricingPlan = driver.PricingPlanRequestBasedUsage
 
 	return out
 }
@@ -18,12 +19,20 @@ func clonePlaceIndex(p *driver.PlaceIndexInfo) driver.PlaceIndexInfo {
 // CreatePlaceIndex provisions a place index. DataSource is required; an absent
 // IntendedUse defaults to SingleUse, matching the real service.
 func (m *Mock) CreatePlaceIndex(_ context.Context, in *driver.CreatePlaceIndexInput) (*driver.PlaceIndexInfo, error) {
-	if in.IndexName == "" {
-		return nil, validation("IndexName is required")
+	if err := validateName("IndexName", in.IndexName); err != nil {
+		return nil, err
 	}
 
-	if in.DataSource == "" {
-		return nil, validation("DataSource is required")
+	if err := validateDataSource(in.DataSource); err != nil {
+		return nil, err
+	}
+
+	if err := validateIntendedUse(in.DataSourceConfiguration.IntendedUse); err != nil {
+		return nil, err
+	}
+
+	if err := validatePricingPlan(in.PricingPlan); err != nil {
+		return nil, err
 	}
 
 	if m.indexes.Has(in.IndexName) {
@@ -39,7 +48,6 @@ func (m *Mock) CreatePlaceIndex(_ context.Context, in *driver.CreatePlaceIndexIn
 		Meta:                    m.newMeta(kindPlaceIndex, in.IndexName, in.Description, in.Tags),
 		DataSource:              in.DataSource,
 		DataSourceConfiguration: cfg,
-		PricingPlan:             in.PricingPlan,
 	}
 
 	m.indexes.Set(in.IndexName, info)
@@ -54,9 +62,19 @@ func (m *Mock) DescribePlaceIndex(_ context.Context, name string) (*driver.Place
 	return describeEntity(m.indexes, "PlaceIndex", name, clonePlaceIndex)
 }
 
-// UpdatePlaceIndex applies description/config/pricing-plan changes and bumps
+// UpdatePlaceIndex applies description/config changes and bumps
 // UpdateTime.
 func (m *Mock) UpdatePlaceIndex(_ context.Context, in *driver.UpdatePlaceIndexInput) (*driver.PlaceIndexInfo, error) {
+	if err := validatePricingPlan(deref(in.PricingPlan)); err != nil {
+		return nil, err
+	}
+
+	if in.DataSourceConfiguration != nil {
+		if err := validateIntendedUse(in.DataSourceConfiguration.IntendedUse); err != nil {
+			return nil, err
+		}
+	}
+
 	return applyUpdate(m, m.indexes, "PlaceIndex", in.IndexName, placeIndexMeta, func(info *driver.PlaceIndexInfo) {
 		if in.Description != nil {
 			info.Description = *in.Description
@@ -69,10 +87,6 @@ func (m *Mock) UpdatePlaceIndex(_ context.Context, in *driver.UpdatePlaceIndexIn
 			}
 
 			info.DataSourceConfiguration = cfg
-		}
-
-		if in.PricingPlan != nil {
-			info.PricingPlan = *in.PricingPlan
 		}
 	}, clonePlaceIndex)
 }

@@ -37,6 +37,8 @@ const (
 	respDefault4xx     = "DEFAULT_4XX"
 	respDefault5xx     = "DEFAULT_5XX"
 	respMissingToken   = "MISSING_AUTHENTICATION_TOKEN"
+	respExpiredToken   = "EXPIRED_TOKEN"
+	respBadSignature   = "INVALID_SIGNATURE"
 	respInvalidKey     = "INVALID_API_KEY"
 	respThrottled      = "THROTTLED"
 	respQuotaExceeded  = "QUOTA_EXCEEDED"

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stackshy/cloudemu/v2/internal/idgen"
 	ebdriver "github.com/stackshy/cloudemu/v2/services/eventbus/driver"
+	"github.com/stackshy/cloudemu/v2/services/storage/driver"
 )
 
 // Blob event types and the api operation names real Azure Blob Storage stamps
@@ -57,12 +58,24 @@ type blobEventFacts struct {
 	blobType      string
 }
 
-// storageAccountID builds the ARM resource id of the storage account the blob
-// data plane models, the "topic" real Azure stamps on a Blob Storage event
-// (its source resource), distinct from the Event Grid topic the subscription
-// hangs off. The resource group comes from the account's ARM attributes when it
-// was created through the storage-account ARM surface, else a stable default.
-func (m *Mock) storageAccountID() string {
+// storageAccountID builds the ARM resource id of the storage account that owns
+// a container, the "topic" real Azure stamps on a Blob Storage event (its source
+// resource), distinct from the Event Grid topic the subscription hangs off. A
+// named account (created through ARM) reports its own subscription and group;
+// the default account takes its group from its ARM attributes, else a stable
+// default.
+func (m *Mock) storageAccountID(account string) string {
+	if !isDefaultAccount(account) {
+		if a, ok := m.accounts.Get(account); ok {
+			sub := a.Subscription
+			if sub == "" {
+				sub = m.opts.AccountID
+			}
+
+			return idgen.AzureID(sub, a.ResourceGroup, storageProvider, storageResourceType, account)
+		}
+	}
+
 	rg := defaultResourceGroup
 	if attrs, ok := m.bucketAttrs.Get(AccountName); ok && attrs.ResourceGroup != "" {
 		rg = attrs.ResourceGroup
@@ -106,16 +119,24 @@ func (m *Mock) emitBlobEvent(ctx context.Context, eventType, api string, f *blob
 	}
 
 	sequencer := fmt.Sprintf("%016X", m.blobEventSeq.Add(1))
-	accountID := m.storageAccountID()
+
+	// A named account's containers are keyed "{account}/{container}"; its events
+	// go to the delivery bus named for that account.
+	account, container := driver.SplitAzureContainerKey(f.container)
+	if account == "" {
+		account = AccountName
+	}
+
+	accountID := m.storageAccountID(account)
 
 	event := ebdriver.Event{
 		Source:      accountID,
 		Topic:       accountID,
 		DetailType:  eventType,
-		Subject:     fmt.Sprintf("/blobServices/default/containers/%s/blobs/%s", f.container, f.key),
+		Subject:     fmt.Sprintf("/blobServices/default/containers/%s/blobs/%s", container, f.key),
 		Detail:      m.blobEventData(eventType, api, sequencer, f),
 		DataVersion: blobEventDataVersion,
-		EventBus:    AccountName,
+		EventBus:    account,
 		Time:        m.opts.Clock.Now().UTC(),
 	}
 
@@ -133,13 +154,18 @@ func (m *Mock) blobEventData(eventType, api, sequencer string, f *blobEventFacts
 
 	requestID := m.blobEventRequestID(sequencer, f)
 
+	account, container := driver.SplitAzureContainerKey(f.container)
+	if account == "" {
+		account = AccountName
+	}
+
 	data := map[string]any{
 		"api":         api,
 		"requestId":   requestID,
 		"contentType": f.contentType,
 		"blobType":    blobType,
 		"url": fmt.Sprintf(
-			"https://%s.blob.core.windows.net/%s/%s", AccountName, f.container, f.key,
+			"https://%s.blob.core.windows.net/%s/%s", account, container, f.key,
 		),
 		"sequencer":          sequencer,
 		"storageDiagnostics": map[string]any{"batchId": requestID},

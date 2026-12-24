@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 	"sync"
 	"time"
@@ -80,6 +81,20 @@ type Mock struct {
 type WireState interface {
 	ExportWire() (json.RawMessage, error)
 	ImportWire(data json.RawMessage) error
+}
+
+// Close stops the background work of the attached handler, such as Eventarc
+// trigger deliveries, when this state is replaced or shut down.
+func (m *Mock) Close() error {
+	m.mu.RLock()
+	c, ok := m.wire.(io.Closer)
+	m.mu.RUnlock()
+
+	if !ok {
+		return nil
+	}
+
+	return c.Close()
 }
 
 // AttachWireState registers the handler whose native state Snapshot and Restore

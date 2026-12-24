@@ -66,7 +66,7 @@ func TestDataPlanePublish(t *testing.T) {
 
 	req.Host = "orders.eastus-1.eventgrid.azure.net"
 	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("aeg-sas-key", "ignored")
+	setTopicKey(t, ts, req, "orders")
 
 	resp, err := ts.Client().Do(req)
 	if err != nil {

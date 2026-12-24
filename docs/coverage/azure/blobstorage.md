@@ -66,6 +66,14 @@ AccountServiceSettings is an OPTIONAL Azure-specific capability, discovered
 | `DeleteAccountSetting` | DeleteAccountSetting removes the document and reports whether it existed. |
 | `SetAccountSetting` | SetAccountSetting replaces the account's kind document and stamps its |
 
+### AzureAppendConditions
+
+AzureAppendConditions is an OPTIONAL Azure-specific capability, discovered
+
+| Operation | Description |
+| --- | --- |
+| `AppendBlockWithConditions` |  |
+
 ### AzureBlobExtensions
 
 AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
@@ -95,6 +103,16 @@ AzureBlobExtensions is an OPTIONAL Azure-specific blob data-plane capability,
 | `SetContainerMetadata` | SetContainerMetadata replaces a container's metadata (Set Container |
 | `StageBlock` | StageBlock buffers an uncommitted block (Put Block, ?comp=block) for a blob |
 
+### AzureEncryptionScopes
+
+AzureEncryptionScopes is an OPTIONAL Azure-specific capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `GetEncryptionScope` |  |
+| `ListEncryptionScopes` |  |
+| `PutEncryptionScope` | PutEncryptionScope creates or replaces a scope, applying the defaults |
+
 ### AzureFindBlobsByTags
 
 AzureFindBlobsByTags is an OPTIONAL Azure-specific capability, discovered by
@@ -113,6 +131,22 @@ AzureImmutableBlob is an OPTIONAL Azure-specific capability, discovered by
 | `DeleteBlobImmutabilityPolicy` | DeleteBlobImmutabilityPolicy removes the blob's immutability policy |
 | `SetBlobImmutabilityPolicy` | SetBlobImmutabilityPolicy sets (or updates) the blob's time-based |
 | `SetBlobLegalHold` | SetBlobLegalHold sets or clears the blob's legal hold. |
+
+### AzureLeases
+
+AzureLeases is an OPTIONAL Azure-specific capability, discovered by type
+
+| Operation | Description |
+| --- | --- |
+| `AcquireContainerLease` |  |
+| `BlobLease` |  |
+| `BreakContainerLease` |  |
+| `ChangeContainerLease` |  |
+| `CheckContainerLease` | CheckContainerLease validates a container operation's x-ms-lease-id |
+| `ContainerLease` |  |
+| `DeleteLeasedContainer` | DeleteLeasedContainer is Delete Container: it checks headerLeaseID |
+| `ReleaseContainerLease` |  |
+| `RenewContainerLease` |  |
 
 ### AzurePageBlob
 
@@ -134,6 +168,14 @@ AzureSoftDeleteBlob is an OPTIONAL Azure-specific capability, discovered by
 | `ListDeletedBlobs` | ListDeletedBlobs returns the soft-deleted blobs matching opts, so a List |
 | `SoftDeleteEnabled` | SoftDeleteEnabled reports whether soft delete is currently in effect for |
 | `UndeleteBlob` | UndeleteBlob restores a soft-deleted blob to active (PUT ?comp=undelete). |
+
+### AzureStorageAccountMover
+
+AzureStorageAccountMover is an OPTIONAL Azure-only capability, discovered by
+
+| Operation | Description |
+| --- | --- |
+| `MoveStorageAccount` | MoveStorageAccount re-homes the named account into sub/rg. It returns a |
 
 ### AzureStorageAccounts
 
@@ -201,3 +243,9 @@ StorageAccountKeys is an OPTIONAL Azure-specific capability, discovered by
 
 - Azure: on the bare emulator host (such as `https://127.0.0.1:4568/`), Blob, Queue and Table share one endpoint, and the account-root calls (`GET /?comp=list`, `?restype=service`, `?restype=account`) look the same for each service. They go to Blob unless the User-Agent carries an Azure SDK Queue or Table product token (`azsdk-go-azqueue`, `azsdk-python-storage-queue`, `azsdk-java-azure-storage-queue`, `azsdk-js-storage-queue`, `azsdk-net-Storage.Queues`, and the matching `data-tables` clients). Other Queue and Table clients should use the `{account}.queue.core.windows.net` or `{account}.table.core.windows.net` host, or the path-style `/{account}/` form.
 - Azure: Queue and Table Set Service Properties validate the request and return 202, but do not store logging, metrics or CORS settings. Get Service Stats and Get User Delegation Key are not served.
+- Azure: the storage account name `cloudemu` is reserved for the default account that serves the bare emulator host. A storage account of that name cannot be created through ARM, and `cloudemu.blob.core.windows.net` always addresses the default account.
+- Azure: on the bare emulator host, a path-style request `/{name}/...` is read as account `{name}` only when an ARM storage account of that name exists and the default account has no container called `{name}`. A default-account container of the same name shadows the account, so its existing URLs keep working.
+- Azure: a snapshot written before storage accounts became their own resource, holding an ARM account named `cloudemu`, restores without that account record: the reserved default account takes the name. Its containers stay in the default account.
+- Azure: metadata names are stored and returned lower-case. Go's HTTP server canonicalises request header names, so the case a client sent is lost; `x-ms-meta-createdBy` comes back as `createdby`. Real Azure keeps the case it was sent, which matters only for mixed-case names, and Azure matches metadata names case-insensitively.
+- Azure: SAS tokens are checked for permissions and expiry, but their signature is not verified, in line with the emulator accepting any credential. `ListAccountSas` and `ListServiceSas` sign with the account key so the tokens are well formed.
+- Azure: encryption scopes are stored and reported, but blobs are not encrypted with them, and Key Vault key rotation is not modeled.

@@ -44,7 +44,7 @@ func (m *Mock) CreatePageBlob(
 
 	if size < 0 || size%pageSize != 0 {
 		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: "InvalidHeaderValue",
+			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
 			Message: "x-ms-blob-content-length must be a non-negative multiple of 512",
 		}
 	}
@@ -53,7 +53,7 @@ func (m *Mock) CreatePageBlob(
 	// cannot drive an unbounded allocation with a huge content-length header.
 	if size > maxPageBlobBytes {
 		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: "InvalidHeaderValue",
+			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
 			Message: "x-ms-blob-content-length exceeds the maximum page-blob size",
 		}
 	}
@@ -111,7 +111,7 @@ func (m *Mock) PutPage(
 
 	if int64(len(data)) != end-start+1 {
 		return nil, &driver.BlobOpError{
-			Status: http.StatusBadRequest, Code: "InvalidHeaderValue",
+			Status: http.StatusBadRequest, Code: codeInvalidHeaderValue,
 			Message: "Content-Length does not match the x-ms-range span",
 		}
 	}
@@ -182,8 +182,8 @@ func (m *Mock) pageBlob(container, blob string) (*containerMeta, *blobObject, er
 
 	if obj.BlobType != blobTypePage {
 		return nil, nil, &driver.BlobOpError{
-			Status: http.StatusConflict, Code: "InvalidBlobType",
-			Message: "The blob type is invalid for this operation.",
+			Status: http.StatusConflict, Code: codeInvalidBlobType,
+			Message: msgInvalidBlobType,
 		}
 	}
 

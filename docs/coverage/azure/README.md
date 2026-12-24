@@ -12,7 +12,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [ARO](./aro.md) | (provider-native) | 11 |
 | [Aad](./aad.md) | (provider-native) | 2 |
 | [AppConfiguration](./appconfiguration.md) | (provider-native) | 9 |
-| [AppGateway](./appgateway.md) | `applicationgateway` | 4 |
+| [AppGateway](./appgateway.md) | `applicationgateway` | 5 |
 | [Appinsights](./appinsights.md) | (provider-native) | 6 |
 | [Bastion](./bastion.md) | `bastion` | 4 |
 | [Batch](./batch.md) | (provider-native) | 17 |
@@ -54,7 +54,7 @@ Services cloudemu emulates for Azure, by native name. Back to the [cross-provide
 | [ManagedGrafana](./managedgrafana.md) | (provider-native) | 8 |
 | [ManagedIdentity](./managedidentity.md) | (provider-native) | 12 |
 | [ManagedLustre](./managedlustre.md) | (provider-native) | 12 |
-| [MongoCluster](./mongocluster.md) | (provider-native) | 9 |
+| [MongoCluster](./mongocluster.md) | (provider-native) | 13 |
 | [Monitor](./monitor.md) | `monitoring` | 12 |
 | [MySQLFlex](./mysqlflex.md) | `relationaldb` | 21 |
 | [NotificationHubs](./notificationhubs.md) | `notification` | 9 |

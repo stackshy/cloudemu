@@ -3,6 +3,7 @@ package vpc
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -67,6 +68,11 @@ type Mock struct {
 	// keyed project/scope/name; addressIPSeq is the synthetic IP allocator.
 	addresses    *memstore.Store[*driver.GCPAddress]
 	addressIPSeq atomic.Uint32
+	// netResources holds the GCP-only networking collections
+	// (driver.GCPNetResourceStore). netMu makes each reference check and the
+	// write that relies on it one step.
+	netResources *memstore.Store[*driver.GCPNetResource]
+	netMu        sync.Mutex
 	opts         *config.Options
 }
 
@@ -86,6 +92,7 @@ func New(opts *config.Options) *Mock {
 		rtAssocs:       memstore.New[*rtAssocData](),
 		endpoints:      memstore.New[*driver.VPCEndpoint](),
 		addresses:      memstore.New[*driver.GCPAddress](),
+		netResources:   memstore.New[*driver.GCPNetResource](),
 		opts:           opts,
 	}
 }
@@ -157,7 +164,20 @@ func (m *Mock) networkDependency(id string) (string, bool) {
 		}
 	}
 
-	return "", false
+	return m.netResourceDependency(id)
+}
+
+// netResourceDependency returns the VPN gateway, packet mirroring or firewall
+// policy association that still refers to the network with driver id.
+func (m *Mock) netResourceDependency(id string) (string, bool) {
+	path := m.networkPathOf(id)
+	if path == "" {
+		return "", false
+	}
+
+	user := m.GCPNetworkUser(context.Background(), path)
+
+	return user, user != ""
 }
 
 // DescribeVPCs returns VPCs matching the given IDs, or all VPCs if ids is empty.

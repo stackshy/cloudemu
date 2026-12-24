@@ -10,8 +10,8 @@
 // retention-in-days and tags carry across the driver; the Azure-only ARM fields
 // (provisioningState, customerId, sku, location) live in the wire handler's
 // per-workspace metadata. Workspace child resources (savedSearches, tables,
-// dataExports) and the sharedKeys action are served from the handler's own
-// in-memory stores: they have no portable equivalent.
+// dataExports) have no portable equivalent; they and the metadata live in the
+// Log Analytics provider's persisted ARM state.
 //
 // Microsoft.OperationalInsights is a distinct ARM provider name from every
 // other Azure handler (compute, network, DNS, sql, …), so registration order is
@@ -36,6 +36,7 @@ import (
 	"net/http"
 	"strings"
 
+	laprov "github.com/stackshy/cloudemu/v2/providers/azure/loganalytics"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	logdriver "github.com/stackshy/cloudemu/v2/services/logging/driver"
 )
@@ -60,14 +61,29 @@ const (
 // Handler serves Microsoft.OperationalInsights/workspaces ARM requests against
 // a logging driver.
 type Handler struct {
-	logs     logdriver.Logging
-	meta     *metaStore
-	children *childStore
+	logs logdriver.Logging
+	arm  *laprov.ARMState
 }
 
-// New returns an Azure Log Analytics handler backed by l.
+// armStateHolder is the Azure Log Analytics provider's persisted ARM state
+// (workspace metadata and child resources).
+type armStateHolder interface {
+	ARM() *laprov.ARMState
+}
+
+// New returns an Azure Log Analytics handler backed by l. When l is the Azure
+// Log Analytics provider, the workspace metadata and children persist with it;
+// any other logging driver gets private, unpersisted state.
 func New(l logdriver.Logging) *Handler {
-	return &Handler{logs: l, meta: newMetaStore(), children: newChildStore()}
+	h := &Handler{logs: l}
+
+	if holder, ok := l.(armStateHolder); ok && holder.ARM() != nil {
+		h.arm = holder.ARM()
+	} else {
+		h.arm = laprov.NewARMState()
+	}
+
+	return h
 }
 
 // isWorkspacesType reports whether the ARM resource type is workspaces,

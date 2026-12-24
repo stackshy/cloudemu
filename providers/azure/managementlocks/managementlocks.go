@@ -10,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/stackshy/cloudemu/v2/internal/memstore"
+	"github.com/stackshy/cloudemu/v2/services/scope"
 )
 
 // Lock is one management lock. Scope and Name preserve their original casing so
@@ -40,8 +41,9 @@ func key(scope, name string) string {
 	return strings.ToLower(scope) + "\x00" + strings.ToLower(name)
 }
 
-// Put creates or replaces a lock, returning the stored value and whether it was
-// newly created (true) versus updated in place (false).
+// Put creates or replaces a lock as given, returning the stored value and
+// whether it was newly created (true) versus updated in place (false). It does
+// not validate; PutChecked does.
 func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -53,6 +55,24 @@ func (m *Mock) Put(scope, name, level, notes string) (Lock, bool) {
 	m.store.Set(k, l)
 
 	return l, !existed
+}
+
+// PutChecked is Put with Azure's validation: the level must be CanNotDelete or
+// ReadOnly in any case and is stored in the enum's casing, and the name and
+// notes must be valid. An invalid lock is InvalidArgument and stores nothing.
+func (m *Mock) PutChecked(lockScope, name, level, notes string) (Lock, bool, error) {
+	canonical, err := CanonicalLevel(level)
+	if err != nil {
+		return Lock{}, false, err
+	}
+
+	if err := ValidateLock(name, notes); err != nil {
+		return Lock{}, false, err
+	}
+
+	l, created := m.Put(lockScope, name, canonical, notes)
+
+	return l, created, nil
 }
 
 // Get returns the lock at (scope, name), if present.
@@ -109,4 +129,25 @@ func (m *Mock) List(scope string) []Lock {
 	})
 
 	return out
+}
+
+// MoveTree moves every lock on a resource that moved to another resource
+// group, or on a scope nested under it, into the new group: a lock on a
+// resource is an extension of it and moves with it. Only the group root of
+// each scope changes (see scope.Move.Apply).
+func (m *Mock) MoveTree(mv scope.Move) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	for k, l := range m.store.All() {
+		moved, ok := mv.Apply(l.Scope)
+		if !ok || moved == l.Scope {
+			continue
+		}
+
+		m.store.Delete(k)
+
+		l.Scope = moved
+		m.store.Set(key(l.Scope, l.Name), l)
+	}
 }

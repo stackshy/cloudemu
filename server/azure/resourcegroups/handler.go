@@ -8,8 +8,9 @@
 // The handler models the real lifecycle a client depends on: a create returns
 // 201 (an update 200) and requires a location; lookups and updates are case-
 // insensitive on the group name; PATCH merges tags; delete is an async
-// long-running operation (202 + Location) the SDK polls; and exportTemplate
-// returns an ARM template skeleton.
+// long-running operation (202 + Location) the SDK polls; exportTemplate
+// returns an ARM template skeleton; and moveResources / validateMoveResources
+// re-scope resources into another group (see move.go).
 package resourcegroups
 
 import (
@@ -46,7 +47,7 @@ const resourceGroupType = "Microsoft.Resources/resourceGroups"
 const (
 	partsCollection = 3 // /subscriptions/{sub}/resourcegroups
 	partsGroup      = 4 // /subscriptions/{sub}/resourcegroups/{name}
-	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	partsExport     = 5 // /subscriptions/{sub}/resourcegroups/{name}/{exportTemplate|moveResources|validateMoveResources}
 	partsOperation  = 4 // /subscriptions/{sub}/operationresults/{id}
 )
 
@@ -137,6 +138,23 @@ type Handler struct {
 	engine *resourcediscovery.Engine
 	// purgers cascade a resource-group delete into the resources it contains.
 	purgers []ResourceGroupPurger
+	// movers re-scope the resources a moveResources request lists into the
+	// target group.
+	movers []ResourceMover
+	// moveObserver re-keys server-side state kept by resource id after a
+	// resource moves. Nil skips it.
+	moveObserver MoveObserver
+	// locks are the management locks a move checks on its target group (and,
+	// through it, the target subscription). Nil checks none.
+	locks LockChecker
+	// moveMu serializes move requests, so a move's check and re-scope see the
+	// same inventory, and a group delete waits for a move in progress. Unlike
+	// Azure, writes to resources inside the source and target groups are not
+	// held off during a move; a move runs in memory and is over in
+	// microseconds, and a write that does land in between can make a later
+	// resource of the move fail, which leaves the move partial as a provider
+	// failure does in Azure.
+	moveMu sync.RWMutex
 	// ops records the outcome of deletes for the Location poll.
 	opsMu sync.Mutex
 	ops   map[string]operation
@@ -176,11 +194,13 @@ func (h *Handler) SetPurgers(purgers []ResourceGroupPurger) {
 type routeKind int
 
 const (
-	kindNone       routeKind = iota
-	kindCollection           // /subscriptions/{sub}/resourcegroups
-	kindGroup                // /subscriptions/{sub}/resourcegroups/{name}
-	kindExport               // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
-	kindOperation            // /subscriptions/{sub}/operationresults/{id}
+	kindNone         routeKind = iota
+	kindCollection             // /subscriptions/{sub}/resourcegroups
+	kindGroup                  // /subscriptions/{sub}/resourcegroups/{name}
+	kindExport                 // /subscriptions/{sub}/resourcegroups/{name}/exportTemplate
+	kindOperation              // /subscriptions/{sub}/operationresults/{id}
+	kindMove                   // /subscriptions/{sub}/resourcegroups/{name}/moveResources
+	kindValidateMove           // /subscriptions/{sub}/resourcegroups/{name}/validateMoveResources
 )
 
 // parse classifies urlPath, case-insensitively on the collection segment
@@ -208,12 +228,24 @@ func parse(urlPath string) (kind routeKind, sub, name string) {
 	case partsGroup:
 		return kindGroup, sub, parts[3]
 	case partsExport:
-		if strings.EqualFold(parts[4], "exportTemplate") {
-			return kindExport, sub, parts[3]
-		}
+		return actionKind(parts[4]), sub, parts[3]
 	}
 
 	return kindNone, "", ""
+}
+
+// actionKind classifies the POST action segment after a resource group.
+func actionKind(action string) routeKind {
+	switch {
+	case strings.EqualFold(action, "exportTemplate"):
+		return kindExport
+	case strings.EqualFold(action, "moveResources"):
+		return kindMove
+	case strings.EqualFold(action, "validateMoveResources"):
+		return kindValidateMove
+	}
+
+	return kindNone
 }
 
 // Matches claims resource-group requests and the delete operation-result poll.
@@ -235,8 +267,14 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.serveGroup(w, r, sub, name)
 	case kindExport:
 		h.serveExport(w, r, sub, name)
+	case kindMove:
+		h.serveMove(w, r, sub, name, true)
+	case kindValidateMove:
+		h.serveMove(w, r, sub, name, false)
 	case kindOperation:
-		// The operation already ran synchronously; the poll is always terminal.
+		// The operation (a delete or a move) already ran synchronously; the
+		// poll is always terminal. A move's poll answers 204, as Azure
+		// documents.
 		h.pollOperation(w, sub, name)
 	case kindNone:
 		azurearm.WriteError(w, http.StatusNotFound, "NotFound", "unknown resource-group path")
@@ -405,16 +443,24 @@ func (h *Handler) list(w http.ResponseWriter, r *http.Request, sub string) {
 }
 
 func (h *Handler) remove(w http.ResponseWriter, r *http.Request, sub, name string) {
+	// A delete waits for a move in progress, and a move waits for the delete,
+	// the way Azure locks both groups for a move: otherwise a resource could
+	// be moved into a group being deleted and outlive it.
+	h.moveMu.RLock()
+	defer h.moveMu.RUnlock()
+
 	h.mu.Lock()
 	group, _ := h.store.Get(sub, name)
 	existed := h.store.Delete(sub, name)
 	h.mu.Unlock()
 
-	// Deleting a group that is already gone is the caller's desired end state,
-	// and a teardown retry must not fail on its second pass. There is nothing to
-	// poll, so answer synchronously.
+	// Real ARM answers a delete of a group that does not exist with 404
+	// ResourceGroupNotFound (az group delete fails with it); the SDK delete
+	// poller surfaces that as an error.
 	if !existed {
-		w.WriteHeader(http.StatusNoContent)
+		azurearm.WriteError(w, http.StatusNotFound, "ResourceGroupNotFound",
+			"Resource group '"+name+"' could not be found.")
+
 		return
 	}
 

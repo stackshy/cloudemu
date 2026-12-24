@@ -41,6 +41,12 @@ type Store interface {
 	ListClustersByResourceGroup(ctx context.Context, sub, rg string) ([]mongocluster.Cluster, error)
 	ListClustersBySubscription(ctx context.Context, sub string) ([]mongocluster.Cluster, error)
 	ListConnectionStrings(ctx context.Context, sub, rg, name string) ([]mongocluster.ConnectionStringEntry, error)
+	CreateOrUpdateFirewallRule(
+		ctx context.Context, sub, rg, cluster string, rule *mongocluster.FirewallRule,
+	) (mongocluster.FirewallRule, bool, error)
+	GetFirewallRule(ctx context.Context, sub, rg, cluster, name string) (mongocluster.FirewallRule, error)
+	ListFirewallRules(ctx context.Context, sub, rg, cluster string) ([]mongocluster.FirewallRule, error)
+	DeleteFirewallRule(ctx context.Context, sub, rg, cluster, name string) (bool, error)
 	PurgeResourceGroup(ctx context.Context, sub, rg string) error
 }
 
@@ -75,11 +81,16 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The only sub-resource in scope is the listConnectionStrings POST action;
-	// any other is unknown (firewall rules are out of scope).
+	// Sub-resources in scope: the listConnectionStrings POST action and the
+	// firewallRules collection; any other is unknown.
 	if rp.SubResource != "" {
 		if strings.EqualFold(rp.SubResource, actionListConnectionStrings) {
 			h.listConnectionStrings(w, r, &rp)
+			return
+		}
+
+		if strings.EqualFold(rp.SubResource, subFirewallRules) {
+			h.serveFirewallRules(w, r, &rp)
 			return
 		}
 
@@ -184,19 +195,14 @@ func (h *Handler) getCluster(w http.ResponseWriter, r *http.Request, rp *azurear
 }
 
 func (h *Handler) deleteCluster(w http.ResponseWriter, r *http.Request, rp *azurearm.ResourcePath) {
-	existed, err := h.store.DeleteCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName)
-	if err != nil {
+	if _, err := h.store.DeleteCluster(r.Context(), rp.Subscription, rp.ResourceGroup, rp.ResourceName); err != nil {
 		azurearm.WriteCErr(w, err)
 		return
 	}
 
-	// ARM DELETE is idempotent: a missing resource returns 204 No Content, a
-	// deleted one returns 200 OK. The armmongocluster client accepts both.
-	if existed {
-		w.WriteHeader(http.StatusOK)
-		return
-	}
-
+	// ARM DELETE is idempotent and the armmongocluster client accepts only 202
+	// or 204, so both a deleted and a missing cluster answer 204 No Content
+	// (the long-running delete completes inline).
 	w.WriteHeader(http.StatusNoContent)
 }
 

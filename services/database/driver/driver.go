@@ -330,6 +330,7 @@ type AccountAttributes struct {
 	Capabilities   []string          // e.g. EnableServerless (cost)
 	Location       string            // creation region (e.g. eastus), first/write location
 	ResourceGroup  string            // owning resource group (for byRG listing)
+	Subscription   string            // owning subscription; account names are global across subscriptions
 	Tags           map[string]string // user-supplied resource tags
 	// Locations is the full multi-region topology declared at create time (or
 	// last reordered by failoverPriorityChange). Locations/readLocations/
@@ -343,6 +344,9 @@ type AccountAttributes struct {
 	// true a single-write-region account fails over automatically to the next
 	// priority region. Default false.
 	EnableAutomaticFailover bool
+	// DisableKeyBasedMetadataWriteAccess mirrors the ARM property of the same
+	// name: when true, account keys cannot change databases or containers.
+	DisableKeyBasedMetadataWriteAccess bool
 	// PublicNetworkAccess mirrors the ARM property of the same name (Enabled /
 	// Disabled). Empty means the account uses Azure's Enabled default.
 	PublicNetworkAccess string
@@ -350,6 +354,10 @@ type AccountAttributes struct {
 	// BoundedStaleness, its staleness bounds). Empty DefaultConsistencyLevel
 	// means the account uses Cosmos's Session default.
 	ConsistencyPolicy ConsistencyPolicy
+	// KeyVersions counts how often each account key (primary, secondary,
+	// primaryReadonly, secondaryReadonly) was regenerated, so a regenerated key
+	// differs from the one it replaced. Absent means never regenerated.
+	KeyVersions map[string]int
 }
 
 // ConsistencyPolicy mirrors the ARM Cosmos `consistencyPolicy` shape: the

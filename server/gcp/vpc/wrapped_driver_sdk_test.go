@@ -1,0 +1,55 @@
+package vpc_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"testing"
+
+	compute "cloud.google.com/go/compute/apiv1"
+	"cloud.google.com/go/compute/apiv1/computepb"
+	"google.golang.org/protobuf/proto"
+
+	"github.com/stackshy/cloudemu/v2"
+	"github.com/stackshy/cloudemu/v2/config"
+	"github.com/stackshy/cloudemu/v2/features/chaos"
+	gcpserver "github.com/stackshy/cloudemu/v2/server/gcp"
+)
+
+// TestWrappedDriverKeepsGCPCollections runs the handler on a chaos-wrapped
+// networking driver: routers, routes, addresses and the GCP-only collections
+// must still reach the provider through the wrapper.
+func TestWrappedDriverKeepsGCPCollections(t *testing.T) {
+	cloudP := cloudemu.NewGCP()
+	wrapped := chaos.WrapNetworking(cloudP.VPC, chaos.New(config.RealClock{}))
+
+	ts := httptest.NewServer(gcpserver.New(gcpserver.Drivers{Networking: wrapped, Compute: cloudP.GCE}))
+	t.Cleanup(ts.Close)
+
+	ctx := context.Background()
+	insertNet(t, ctx, newNetClient(t, ts.URL, ts.Client()), "n1")
+
+	steps := []struct{ name, method, path, body string }{
+		{"router", "POST", "regions/us-central1/routers", `{"name":"rt","network":"global/networks/n1"}`},
+		{"route", "POST", "global/routes",
+			`{"name":"r1","network":"global/networks/n1","destRange":"10.9.0.0/24","nextHopGateway":"global/gateways/default-internet-gateway"}`},
+		{"address", "POST", "regions/us-central1/addresses", `{"name":"a1"}`},
+		{"router get", "GET", "regions/us-central1/routers/rt", ""},
+		{"route get", "GET", "global/routes/r1", ""},
+	}
+
+	for _, s := range steps {
+		st, b := rawCall(t, ts, s.method, s.path, s.body)
+		wantCode(t, s.name, st, 200, b)
+	}
+
+	gws, err := compute.NewVpnGatewaysRESTClient(ctx, netClientOpts(ts)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	op, err := gws.Insert(ctx, &computepb.InsertVpnGatewayRequest{
+		Project: testProject, Region: testRegion,
+		VpnGatewayResource: &computepb.VpnGateway{Name: proto.String("gw"), Network: proto.String("global/networks/n1")},
+	})
+	mustDo(t, "gateway through the wrapper", op, err)
+}

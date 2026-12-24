@@ -19,8 +19,8 @@ var _ driver.AzureSoftDeleteBlob = (*Mock)(nil)
 // enabled with a positive day count AND account versioning is off: with
 // versioning on, retained versions are the recovery mechanism, so a delete
 // leaves them intact instead of soft-deleting the base blob.
-func (m *Mock) softDeleteActive() (retentionDays int, active bool) {
-	props, _ := m.blobServiceProps.Get(AccountName)
+func (m *Mock) softDeleteActive(container string) (retentionDays int, active bool) {
+	props := m.serviceProps(container)
 
 	if !props.DeleteRetentionEnabled || props.DeleteRetentionDays <= 0 || props.IsVersioningEnabled {
 		return 0, false
@@ -31,7 +31,7 @@ func (m *Mock) softDeleteActive() (retentionDays int, active bool) {
 
 // SoftDeleteEnabled implements driver.AzureSoftDeleteBlob.
 func (m *Mock) SoftDeleteEnabled(_ context.Context) (bool, error) {
-	_, active := m.softDeleteActive()
+	_, active := m.softDeleteActive(AccountName)
 
 	return active, nil
 }

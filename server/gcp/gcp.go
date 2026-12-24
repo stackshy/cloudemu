@@ -438,7 +438,7 @@ func New(d Drivers) *server.Server {
 	tokens := oauth.NewStore(d.Clock)
 
 	if d.IAM != nil {
-		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens))
+		iamH = iam.New(d.IAM, iam.WithTokenStore(tokens), iam.WithClock(d.Clock))
 		iamH.SetIAMStore(iamStore)
 		srv.Register(oauth.NewHandler(tokens, iamH, d.Clock))
 	}
@@ -1064,13 +1064,16 @@ func New(d Drivers) *server.Server {
 		srv.Register(secretmanagersrv.New(d.SecretManager))
 	}
 
-	// Eventarc matches /v1/projects/{p}/locations/{l}/triggers[/…], a
-	// resource-type guard disjoint from IAM, Artifact Registry, Secret Manager,
-	// GKE, and the rest of the /v1/projects/ family. Registered before
-	// Firestore's catch-all.
+	// Eventarc matches /v1/projects/{p}/locations/{l}/{triggers|channels|
+	// messageBuses|…}, collections no other /v1/projects/ handler serves.
+	// Registered before Firestore's catch-all.
+	var eaH *eventarc.Handler
+
 	if d.Eventarc != nil {
-		eaH := eventarc.New(d.Eventarc)
+		eaH = eventarc.New(d.Eventarc)
 		eaH.SetOperationRegistry(opsReg)
+		eaH.SetIAMStore(iamStore)
+		eaH.SetClock(d.Clock)
 
 		// Destination validation: a trigger create/patch is rejected when it
 		// names a Cloud Function / Cloud Run service that doesn't exist,
@@ -1083,6 +1086,17 @@ func New(d Drivers) *server.Server {
 
 		if d.CloudRun != nil {
 			eaH.SetCloudRunResolver(d.CloudRun)
+		}
+
+		if d.Workflows != nil {
+			eaH.SetWorkflowResolver(d.Workflows)
+		}
+
+		// Pub/Sub carries trigger events: triggers get real topics and
+		// subscriptions, and a publish reaches their destinations.
+		if pubsubHandler != nil {
+			eaH.SetTransport(pubsubHandler)
+			pubsubHandler.SetTriggerDeliverer(eaH)
 		}
 
 		srv.Register(eaH)
@@ -1245,8 +1259,18 @@ func New(d Drivers) *server.Server {
 		// function whose storage eventTrigger is bound directly to the bucket,
 		// the Eventarc-backed delivery a real gen2 storage trigger uses, separate
 		// from (and requiring no) notificationConfig/topic.
+		// The same object events reach Eventarc triggers filtering on them.
+		var objectEvents objectInvokers
 		if cfHandler != nil {
-			gcsHandler.SetFunctionInvoker(cfHandler)
+			objectEvents = append(objectEvents, cfHandler)
+		}
+
+		if eaH != nil {
+			objectEvents = append(objectEvents, eaH)
+		}
+
+		if len(objectEvents) > 0 {
+			gcsHandler.SetFunctionInvoker(objectEvents)
 		}
 
 		srv.Register(gcsHandler)
@@ -1278,4 +1302,13 @@ func installAuditObserver(srv *server.Server, d *Drivers) {
 	a.buckets, _ = d.Storage.(bucketProjects)
 
 	srv.SetAround(a.serve)
+}
+
+// objectInvokers fans a Cloud Storage object event out to each consumer.
+type objectInvokers []gcs.FunctionInvoker
+
+func (o objectInvokers) InvokeForObjectEvent(ctx context.Context, bucket, eventType string, resource []byte) {
+	for _, inv := range o {
+		inv.InvokeForObjectEvent(ctx, bucket, eventType, resource)
+	}
 }

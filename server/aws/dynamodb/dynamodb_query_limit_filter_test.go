@@ -12,14 +12,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// seedLimitFilterTable creates a single-partition table "lf" with 10 items
+// seedLimitFilterTable creates a single-partition table "lf_tbl" with 10 items
 // (sk "0".."9", attribute n = index) for the Limit+FilterExpression cases.
 func seedLimitFilterTable(t *testing.T, client *dynamodb.Client) {
 	t.Helper()
 
-	suiteDDBCreateTable(t, client, "lf", "pk", "sk")
+	suiteDDBCreateTable(t, client, "lf_tbl", "pk", "sk")
 	for i := range 10 {
-		suiteDDBPut(t, client, "lf", map[string]ddbtypes.AttributeValue{
+		suiteDDBPut(t, client, "lf_tbl", map[string]ddbtypes.AttributeValue{
 			"pk": sAttr("p"),
 			"sk": sAttr(fmt.Sprintf("%d", i)),
 			"n":  nAttr(fmt.Sprintf("%d", i)),
@@ -43,7 +43,7 @@ func TestDDBQueryLimitFilterInteraction(t *testing.T) {
 
 	t.Run("no filter, Limit=3", func(t *testing.T) {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:                 aws.String("lf"),
+			TableName:                 aws.String("lf_tbl"),
 			KeyConditionExpression:    keyCond,
 			Limit:                     aws.Int32(3),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{":p": sAttr("p")},
@@ -56,7 +56,7 @@ func TestDDBQueryLimitFilterInteraction(t *testing.T) {
 
 	t.Run("filter n<2, Limit=3 keeps 2 of first 3 evaluated", func(t *testing.T) {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:              aws.String("lf"),
+			TableName:              aws.String("lf_tbl"),
 			KeyConditionExpression: keyCond,
 			FilterExpression:       aws.String("n < :two"),
 			Limit:                  aws.Int32(3),
@@ -72,7 +72,7 @@ func TestDDBQueryLimitFilterInteraction(t *testing.T) {
 
 	t.Run("filter n=9 only, Limit=3 -> empty page + LastEvaluatedKey", func(t *testing.T) {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:              aws.String("lf"),
+			TableName:              aws.String("lf_tbl"),
 			KeyConditionExpression: keyCond,
 			FilterExpression:       aws.String("n = :nine"),
 			Limit:                  aws.Int32(3),
@@ -107,7 +107,7 @@ func TestDDBQueryLimitFilterPagination(t *testing.T) {
 
 	for {
 		out, err := client.Query(ctx, &dynamodb.QueryInput{
-			TableName:              aws.String("lf"),
+			TableName:              aws.String("lf_tbl"),
 			KeyConditionExpression: aws.String("pk = :p"),
 			FilterExpression:       aws.String("n IN (:a, :b, :c, :d, :e)"),
 			Limit:                  aws.Int32(3),
@@ -146,7 +146,7 @@ func TestDDBScanLimitFilterInteraction(t *testing.T) {
 
 	t.Run("filter n=9 only, Limit=3 -> empty page + LastEvaluatedKey", func(t *testing.T) {
 		out, err := client.Scan(ctx, &dynamodb.ScanInput{
-			TableName:        aws.String("lf"),
+			TableName:        aws.String("lf_tbl"),
 			FilterExpression: aws.String("n = :nine"),
 			Limit:            aws.Int32(3),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{
@@ -161,7 +161,7 @@ func TestDDBScanLimitFilterInteraction(t *testing.T) {
 
 	t.Run("filter n<2, Limit=3", func(t *testing.T) {
 		out, err := client.Scan(ctx, &dynamodb.ScanInput{
-			TableName:        aws.String("lf"),
+			TableName:        aws.String("lf_tbl"),
 			FilterExpression: aws.String("n < :two"),
 			Limit:            aws.Int32(3),
 			ExpressionAttributeValues: map[string]ddbtypes.AttributeValue{

@@ -1296,6 +1296,16 @@ a fixed struct would silently drop whatever it had not been taught.
 | `GetTTL` | `(ctx, cacheName, key) (time.Duration, error)` |
 | `Persist` | `(ctx, cacheName, key) error` |
 
+### GCP Memorystore instance verbs
+
+The `redis.googleapis.com` v1 handler also serves `:upgrade`, `:failover`,
+`:export`, `:import`, `:rescheduleMaintenance` and `authString`, backed by the
+optional `RedisInstanceOps` driver interface. Export and import use the emulated
+Cloud Storage. An import can only read keys from a file that cloudemu exported;
+another RDB file is accepted and leaves the instance empty. cloudemu never
+schedules maintenance, so `rescheduleMaintenance` reports `FAILED_PRECONDITION`.
+Redis Cluster, Valkey and Memcached are not modeled.
+
 AWS ElastiCache `DescribeCacheClusters` returns `CacheNodes` only when
 `ShowCacheNodeInfo=true`; the Memcached `ConfigurationEndpoint` remains available
 without the flag, as shown in the [AWS API reference](https://docs.aws.amazon.com/AmazonElastiCache/latest/APIReference/API_DescribeCacheClusters.html).
@@ -3413,7 +3423,10 @@ re-issues fresh material.
 Certificate identifiers are ARNs. DNS-validation requests expose the CNAME
 validation record real clients read. Domain validation is auto-completed in the
 emulator (no real DNS/email round-trip), which is the local-dev analog of a
-validated public certificate.
+validated public certificate. With `--async-settle` a requested certificate is
+`PENDING_VALIDATION` first for a short window: only then does
+`ResendValidationEmail` succeed, and `GetCertificate` and `RenewCertificate`
+answer `RequestInProgressException`.
 
 **Total: 17 operations.**
 

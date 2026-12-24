@@ -30,11 +30,15 @@ func (h *Handler) PurgeResourceGroup(ctx context.Context, subscription, resource
 
 	h.mu.Lock()
 	rules := h.purgeSystemTopicsLocked(subscription, resourceGroup)
-	h.purgeHandlerStateLocked(subscription, resourceGroup)
+	scoped := h.purgeHandlerStateLocked(subscription, resourceGroup)
 	h.mu.Unlock()
 
 	for _, r := range rules {
 		h.unregisterSystemTopicSubscription(r.bus, r.name)
+	}
+
+	for _, rec := range scoped {
+		h.unregisterScopedSubscription(rec)
 	}
 
 	return nil
@@ -65,8 +69,11 @@ func (h *Handler) purgeSystemTopicsLocked(subscription, resourceGroup string) []
 }
 
 // purgeHandlerStateLocked drops the group's domains, scope-bound event
-// subscriptions and topic key generations. The caller holds h.mu.
-func (h *Handler) purgeHandlerStateLocked(subscription, resourceGroup string) {
+// subscriptions and topic key generations, returning the dropped scope-bound
+// subscriptions so their delivery rules can be removed. The caller holds h.mu.
+func (h *Handler) purgeHandlerStateLocked(subscription, resourceGroup string) []*scopedSubRecord {
+	var scoped []*scopedSubRecord
+
 	for k, rec := range h.domains {
 		if inGroup(rec.sub, rec.rg, subscription, resourceGroup) {
 			delete(h.domains, k)
@@ -75,6 +82,7 @@ func (h *Handler) purgeHandlerStateLocked(subscription, resourceGroup string) {
 
 	for k, rec := range h.scopedSubs {
 		if scope.IDInResourceGroup(rec.scope, subscription, resourceGroup) {
+			scoped = append(scoped, rec)
 			delete(h.scopedSubs, k)
 		}
 	}
@@ -86,4 +94,6 @@ func (h *Handler) purgeHandlerStateLocked(subscription, resourceGroup string) {
 			}
 		}
 	}
+
+	return scoped
 }

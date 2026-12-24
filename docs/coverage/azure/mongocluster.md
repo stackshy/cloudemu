@@ -3,18 +3,22 @@
 
 provider-native `mongocluster` wire service (Azure-only) · no portable driver · [Azure index](./README.md)
 
-## Operations (9)
+## Operations (13)
 
 | Operation | Description |
 | --- | --- |
 | `ARMID` |  |
 | `CreateOrUpdateCluster` |  |
+| `CreateOrUpdateFirewallRule` |  |
 | `DeleteCluster` |  |
+| `DeleteFirewallRule` |  |
 | `DiscoverClusters` |  |
 | `GetCluster` |  |
+| `GetFirewallRule` |  |
 | `ListClustersByResourceGroup` |  |
 | `ListClustersBySubscription` |  |
 | `ListConnectionStrings` |  |
+| `ListFirewallRules` |  |
 | `PurgeResourceGroup` |  |
 
 ## Not in scope

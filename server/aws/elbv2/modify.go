@@ -31,6 +31,7 @@ func (h *Handler) modifyListener(w http.ResponseWriter, r *http.Request) {
 		DefaultActions: parseActions(form, "DefaultActions.member"),
 		SslPolicy:      form.Get("SslPolicy"),
 		Certificates:   parseCertificates(form, "Certificates.member"),
+		MutualAuth:     parseMutualAuth(form),
 	}
 
 	if err := h.lb.ModifyListener(r.Context(), input); err != nil {

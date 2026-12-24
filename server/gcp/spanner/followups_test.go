@@ -41,7 +41,7 @@ func TestBackupsListThenDelete(t *testing.T) {
 	}{
 		{http.MethodGet, "/v1/projects/p/instances/known/backups", http.StatusOK, "{}\n"},
 		{http.MethodGet, "/v1/projects/p/instances/known/backups?filter=state%3AREADY", http.StatusOK, "{}\n"},
-		{http.MethodPost, "/v1/projects/p/instances/known/backups", http.StatusMethodNotAllowed, ""},
+		{http.MethodPut, "/v1/projects/p/instances/known/backups", http.StatusMethodNotAllowed, ""},
 		{http.MethodDelete, "/v1/projects/p/instances/known", http.StatusOK, ""},
 		{http.MethodGet, "/v1/projects/p/instances/known", http.StatusNotFound, ""},
 		{http.MethodGet, "/v1/projects/p/instances/known/backups", http.StatusNotFound, ""},

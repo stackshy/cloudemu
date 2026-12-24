@@ -243,6 +243,7 @@ func New(opts ...config.Option) *Provider {
 	p.CloudFunctions.SetLogSink(p.CloudLogging)
 	p.PubSub.SetMonitoring(p.CloudMonitoring)
 	p.Memorystore.SetMonitoring(p.CloudMonitoring)
+	p.Memorystore.SetStorage(p.GCS)
 	p.CloudLogging.SetMonitoring(p.CloudMonitoring)
 	p.CloudLogging.SetProjectNumbers(func(project string) string { return p.ResourceManager.Get(project).Number })
 	p.FCM.SetMonitoring(p.CloudMonitoring)
@@ -306,6 +307,11 @@ func (p *Provider) Tickables() []config.Tickable {
 // safe to call more than once, since engine Close is idempotent.
 func (p *Provider) Close() error {
 	var errs []error
+
+	// Pub/Sub delivers to Eventarc triggers in the background.
+	if err := p.PubSub.Close(); err != nil {
+		errs = append(errs, err)
+	}
 
 	for _, c := range p.engineClosers {
 		if err := c.Close(); err != nil {

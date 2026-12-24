@@ -60,6 +60,23 @@ const (
 	endpointHealthInitial      = "INITIAL"
 )
 
+// Listener protocols.
+const (
+	protocolTCP = "TCP"
+	protocolUDP = "UDP"
+)
+
+// Listener and endpoint-group limits from the Global Accelerator API reference.
+const (
+	maxPortRanges           = 10
+	minPort                 = 1
+	maxPort                 = 65535
+	fastHealthCheckInterval = 10
+	slowHealthCheckInterval = 30
+	minThresholdCount       = 1
+	maxThresholdCount       = 10
+)
+
 // dnsHexLen is the number of hex characters in an accelerator's DNS label.
 const dnsHexLen = 16
 

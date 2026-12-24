@@ -30,6 +30,7 @@ import (
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
 	"github.com/stackshy/cloudemu/v2/internal/pagination"
 	"github.com/stackshy/cloudemu/v2/internal/projectctx"
+	"github.com/stackshy/cloudemu/v2/internal/recursionguard"
 	"github.com/stackshy/cloudemu/v2/server/wire/gcprest"
 	mqdriver "github.com/stackshy/cloudemu/v2/services/messagequeue/driver"
 )
@@ -396,6 +397,7 @@ func (h *Handler) publish(w http.ResponseWriter, r *http.Request, project, name 
 			attributes:  req.Messages[i].Attributes,
 			orderingKey: req.Messages[i].OrderingKey,
 			publishTime: publishTime,
+			depth:       headerDepth(r),
 		}
 		id := h.appendMessageLocked(topicKey, &sm)
 		out.MessageIDs = append(out.MessageIDs, id)
@@ -429,6 +431,10 @@ func (h *Handler) PublishMessage(
 func (h *Handler) publishStored(ctx context.Context, project, topic string, sm *storedMessage) string {
 	sm.publishTime = h.now()
 	topicKey := h.keyFor(project, topic)
+
+	if sm.depth == 0 {
+		sm.depth = recursionguard.Depth(ctx)
+	}
 
 	h.mu.Lock()
 	ts := h.topicLog(topicKey)

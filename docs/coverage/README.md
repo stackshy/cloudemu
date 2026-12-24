@@ -22,7 +22,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `appconfiguration` | - | [AppConfiguration](./azure/appconfiguration.md) | - | - | 9 |
 | `appflow` | [AppFlow](./aws/appflow.md) | - | - | - | 15 |
 | `appinsights` | - | [Appinsights](./azure/appinsights.md) | - | - | 6 |
-| `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 4 |
+| `applicationgateway` | - | [AppGateway](./azure/appgateway.md) | - | - | 5 |
 | `apprunner` | [AppRunner](./aws/apprunner.md) | - | - | - | 27 |
 | `appsync` | [AppSync](./aws/appsync.md) | - | - | - | 49 |
 | `aps` | [APS](./aws/aps.md) | - | - | - | 21 |
@@ -128,7 +128,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `memorydb` | [MemoryDB](./aws/memorydb.md) | - | - | - | 33 |
 | `messagequeue` | [SQS](./aws/sqs.md) | [QueueStorage](./azure/queuestorage.md) | [PubSub](./gcp/pubsub.md) | - | 14 |
 | `metastore` | - | - | [Metastore](./gcp/metastore.md) | - | 6 |
-| `mongocluster` | - | [MongoCluster](./azure/mongocluster.md) | - | - | 9 |
+| `mongocluster` | - | [MongoCluster](./azure/mongocluster.md) | - | - | 13 |
 | `monitoring` | [CloudWatch](./aws/cloudwatch.md) | [Monitor](./azure/monitor.md) | [CloudMonitoring](./gcp/cloudmonitoring.md) | [Monitoring](./oci/monitoring.md) | 12 |
 | `mq` | [MQ](./aws/mq.md) | - | - | - | 19 |
 | `mwaa` | [MWAA](./aws/mwaa.md) | - | - | - | 10 |
@@ -169,7 +169,7 @@ code does not implement. Machine-readable: [`coverage.json`](./coverage.json).
 | `sfn` | [SFN](./aws/sfn.md) | - | - | - | 37 |
 | `signalr` | - | [SignalR](./azure/signalr.md) | - | - | 10 |
 | `snapshots` | - | [Snapshots](./azure/snapshots.md) | - | - | 5 |
-| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 12 |
+| `spanner` | - | - | [Spanner](./gcp/spanner.md) | - | 25 |
 | `sql` | - | [SQL](./azure/sql.md) | - | - | 21 |
 | `sqlvirtualmachine` | - | [SQLVirtualMachine](./azure/sqlvirtualmachine.md) | - | - | 9 |
 | `sshpublickeys` | - | [Sshpublickeys](./azure/sshpublickeys.md) | - | - | 7 |

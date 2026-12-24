@@ -162,7 +162,7 @@ type routerAggregatedListResponse struct {
 //
 //nolint:gocritic // rp is a request-scoped value
 func (h *Handler) aggregatedListRouters(w http.ResponseWriter, r *http.Request, rp gcprest.ResourcePath) {
-	bodies := h.routers.listProject(rp.Project)
+	bodies := h.routers.list(rp.Project, "")
 	all := make([]gcplist.Scoped[json.RawMessage], 0, len(bodies))
 
 	for _, body := range bodies {

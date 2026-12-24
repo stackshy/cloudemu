@@ -23,17 +23,19 @@ package cosmosdb
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
-	"sort"
+	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/stackshy/cloudemu/v2/config"
 	cerrors "github.com/stackshy/cloudemu/v2/errors"
+	cosmosprov "github.com/stackshy/cloudemu/v2/providers/azure/cosmosdb"
 	"github.com/stackshy/cloudemu/v2/server/wire/azurearm"
 	dbdriver "github.com/stackshy/cloudemu/v2/services/database/driver"
 	"github.com/stackshy/cloudemu/v2/services/database/driver/cosmossql"
@@ -42,6 +44,8 @@ import (
 const (
 	contentTypeJSON = "application/json"
 	maxBodyBytes    = 5 << 20
+	// maxDocumentBytes is Cosmos's maximum item size.
+	maxDocumentBytes = 2 << 20
 	// idAttr is the Cosmos document id attribute, which also serves as the
 	// driver sort key so a document's identity is (partition key, id).
 	idAttr = "id"
@@ -54,31 +58,20 @@ const (
 type Handler struct {
 	db dbdriver.Database
 
-	// offers holds the provisioned throughput declared at container-create time,
-	// keyed by the container's resource id ("_rid"). Throughput is a Cosmos-only
-	// concept with no generic driver method, so the wire handler tracks it.
-	offerMu sync.RWMutex
-	offers  map[string]offerState
+	// meta is the provider's Cosmos resource store: the databases that exist
+	// (keyed by their account-qualified identity, see dbNS), provisioned
+	// throughput keyed by resource id ("_rid"), container and collection
+	// settings, RBAC and scripts. The generic driver has a flat table namespace
+	// with no account or database grouping, so the handler records databases
+	// there and qualifies every container's driver-table name by its account
+	// and database (see qualify). Keeping it in the provider puts it in the
+	// snapshot.
+	meta *cosmosprov.Meta
 
-	// databases tracks the Cosmos databases that exist, keyed by their
-	// account-qualified identity (see dbNS). The generic driver has a flat table
-	// namespace with no account or database grouping, so the wire handler models
-	// both layers: it records which databases were created and qualifies every
-	// container's driver-table name by its account and database (see qualify),
-	// giving each account an isolated database/container namespace.
-	dbMu      sync.RWMutex
-	databases map[string]struct{}
-
-	// attrs tracks the Cosmos-only container properties the generic driver has
-	// no concept of (default TTL, unique key policy) plus the per-item TTL
-	// bookkeeping needed to enforce it. See container_attrs.go.
+	// attrs reads container settings (default TTL, unique keys, indexing
+	// policy) through meta and keeps the per-item TTL expiry bookkeeping. See
+	// container_attrs.go.
 	attrs *attrsStore
-
-	// mongoAttrs tracks the Mongo-API collection properties the generic driver
-	// has no concept of (shard key, indexes, analytical TTL), keyed by the
-	// collection's qualified table name, so the Mongo ARM control plane round-
-	// trips them on a collection read/list. See mongoarm.go.
-	mongoAttrs *mongoAttrStore
 
 	// writeMu serializes item mutations and TTL reaping per container. A create's
 	// uniqueness check and its insert must be one uninterruptible step (see
@@ -105,6 +98,12 @@ type clockProvider interface {
 	Clock() config.Clock
 }
 
+// metaProvider is the optional capability the Azure cosmos provider exposes to
+// share its Cosmos resource store. Other drivers get a private store.
+type metaProvider interface {
+	Meta() *cosmosprov.Meta
+}
+
 // New returns a Cosmos handler backed by db.
 func New(db dbdriver.Database) *Handler {
 	clock := config.Clock(config.RealClock{})
@@ -112,14 +111,17 @@ func New(db dbdriver.Database) *Handler {
 		clock = cp.Clock()
 	}
 
+	meta := cosmosprov.NewMeta()
+	if mp, ok := db.(metaProvider); ok && mp.Meta() != nil {
+		meta = mp.Meta()
+	}
+
 	return &Handler{
-		db:         db,
-		offers:     make(map[string]offerState),
-		databases:  make(map[string]struct{}),
-		attrs:      newAttrsStore(clock),
-		mongoAttrs: newMongoAttrStore(),
-		writeMu:    newKeyedMutex(),
-		clock:      clock,
+		db:      db,
+		meta:    meta,
+		attrs:   newAttrsStore(clock, meta),
+		writeMu: newKeyedMutex(),
+		clock:   clock,
 	}
 }
 
@@ -156,11 +158,7 @@ func dbNS(account, db string) string {
 
 // databaseExists reports whether database db has been created in account.
 func (h *Handler) databaseExists(account, db string) bool {
-	h.dbMu.RLock()
-	_, ok := h.databases[dbNS(account, db)]
-	h.dbMu.RUnlock()
-
-	return ok
+	return h.meta.DatabaseExists(dbNS(account, db))
 }
 
 // registerDatabase records that database (account, db) exists, returning false
@@ -169,18 +167,7 @@ func (h *Handler) databaseExists(account, db string) bool {
 // planes share this one databases set, so a database created through either is
 // visible to the other.
 func (h *Handler) registerDatabase(account, db string) bool {
-	key := dbNS(account, db)
-
-	h.dbMu.Lock()
-	defer h.dbMu.Unlock()
-
-	if _, exists := h.databases[key]; exists {
-		return false
-	}
-
-	h.databases[key] = struct{}{}
-
-	return true
+	return h.meta.RegisterDatabase(dbNS(account, db))
 }
 
 // cascadeDeleteDatabase removes database (account, db) and every container
@@ -212,18 +199,20 @@ func (h *Handler) cascadeDeleteDatabase(ctx context.Context, account, db string)
 			return derr
 		}
 
-		h.deleteOffer(t)
-		h.attrs.delete(t)
-		h.mongoAttrs.delete(t)
+		h.dropContainer(t)
 	}
 
-	h.deleteOffer(ns) // the database's own shared-throughput offer, if any
-
-	h.dbMu.Lock()
-	delete(h.databases, ns)
-	h.dbMu.Unlock()
+	// Forget the database and its own shared-throughput offer, if any.
+	h.meta.DeleteDatabase(ns)
 
 	return nil
+}
+
+// dropContainer forgets everything recorded beside a container's table: its
+// settings, offer, scripts and per-item TTL bookkeeping.
+func (h *Handler) dropContainer(table string) {
+	h.meta.DeleteContainer(table)
+	h.attrs.delete(table)
 }
 
 // splitAccount separates an optional leading /{account} segment from the Cosmos
@@ -334,6 +323,41 @@ func (h *Handler) isAccount(name string) bool {
 	return false
 }
 
+// unknownAccount returns the account name a Cosmos data-plane request
+// addresses through its leading /{account} segment when no such account is
+// registered, and "" otherwise. Only a request signed with the Cosmos auth
+// scheme counts, so blob paths that merely look similar are never claimed.
+func (h *Handler) unknownAccount(r *http.Request) string {
+	if !isCosmosAuth(r.Header.Get("Authorization")) {
+		return ""
+	}
+
+	segs := strings.Split(strings.Trim(r.URL.Path, "/"), "/")
+	if segs[0] == "" || segs[0] == segDBs || segs[0] == segOffers || h.isAccount(segs[0]) {
+		return ""
+	}
+
+	if len(segs) == 1 || segs[1] == segDBs || segs[1] == segOffers {
+		return segs[0]
+	}
+
+	return ""
+}
+
+// isCosmosAuth reports whether an Authorization header uses the Cosmos token
+// format ("type=master|resource|aad&ver=1.0&sig=...", usually URL-encoded),
+// which no Storage client sends.
+func isCosmosAuth(auth string) bool {
+	if decoded, err := url.QueryUnescape(auth); err == nil {
+		auth = decoded
+	}
+
+	auth = strings.ToLower(auth)
+
+	return strings.HasPrefix(auth, "type=master&") || strings.HasPrefix(auth, "type=resource&") ||
+		strings.HasPrefix(auth, "type=aad&")
+}
+
 // Matches returns true for the Cosmos data plane URLs we serve: the account
 // root probe (GET / or GET /{account}), the /dbs/... resource tree, and the
 // /offers throughput resource, each optionally under a /{account} prefix.
@@ -342,6 +366,10 @@ func (h *Handler) Matches(r *http.Request) bool {
 	// named "dbs" stays with the storage handlers.
 	if azurearm.IsStorageHost(r.Host) {
 		return false
+	}
+
+	if h.unknownAccount(r) != "" {
+		return true
 	}
 
 	account, rest := h.splitAccount(r.Host, r.URL.Path)
@@ -369,6 +397,11 @@ func (h *Handler) Matches(r *http.Request) bool {
 // ServeHTTP routes the request based on URL path shape, after peeling off the
 // optional /{account} prefix that scopes the data plane to one account.
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if name := h.unknownAccount(r); name != "" {
+		writeError(w, http.StatusNotFound, "NotFound", "The database account '"+name+"' does not exist.")
+		return
+	}
+
 	account, rest := h.splitAccount(r.Host, r.URL.Path)
 
 	if rest == "/" {
@@ -396,15 +429,40 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case pathContainerOrDocsCol:
 		// /dbs/{db}/colls/{coll}
 		h.containerResource(w, r, account, parts[1], parts[3])
-	case pathDocsCol:
-		// /dbs/{db}/colls/{coll}/docs
-		h.documentCollection(w, r, account, parts[1], parts[3])
-	case pathDocResource:
-		// /dbs/{db}/colls/{coll}/docs/{id}
-		h.documentResource(w, r, account, parts[1], parts[3], parts[5])
+	case pathDocsCol, pathDocResource:
+		// /dbs/{db}/colls/{coll}/{docs|sprocs|triggers|udfs}[/{id}]
+		h.serveContainerChild(w, r, account, parts)
 	default:
 		writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
 	}
+}
+
+// serveContainerChild routes the resources under a container: documents and
+// the three script families. Any other segment is not a Cosmos resource.
+func (h *Handler) serveContainerChild(w http.ResponseWriter, r *http.Request, account string, parts []string) {
+	db, coll, seg := parts[1], parts[3], parts[4]
+
+	id := ""
+	if len(parts) == pathDocResource {
+		id = parts[5]
+	}
+
+	if seg == "docs" {
+		if id == "" {
+			h.documentCollection(w, r, account, db, coll)
+		} else {
+			h.documentResource(w, r, account, db, coll, id)
+		}
+
+		return
+	}
+
+	if _, ok := scriptFamilyFor(seg); ok {
+		h.serveScripts(w, r, qualify(account, db, coll), seg, id)
+		return
+	}
+
+	writeError(w, http.StatusNotFound, "NotFound", "unsupported Cosmos path")
 }
 
 // Path-segment counts. Defined as constants so it's easy to reason about
@@ -505,32 +563,16 @@ func (h *Handler) createDatabase(w http.ResponseWriter, r *http.Request, account
 	}
 
 	// A database created with ThroughputProperties (shared, database-level
-	// provisioned throughput) gets its own offer, keyed by the same _rid
-	// makeDatabaseResource assigns it: recordOffer's containerRID(dbNS) derives
-	// exactly that "rid-{account-qualified-db}" key, so ReadThroughput round-trips
-	// without a container ever having been created.
+	// provisioned throughput) gets its own offer under its dbNS key, whose
+	// resourceRID is the _rid makeDatabaseResource assigns it, so
+	// ReadThroughput round-trips without a container ever having been created.
 	h.recordOffer(key, r)
 
 	writeJSON(w, http.StatusCreated, makeDatabaseResource(account, body.ID))
 }
 
 func (h *Handler) writeDatabaseList(w http.ResponseWriter, account string) {
-	h.dbMu.RLock()
-	names := make([]string, 0, len(h.databases))
-
-	for key := range h.databases {
-		// Only list databases in this account's namespace. The default account's
-		// keys ("{db}") must not leak into a named account and vice versa.
-		id, ok := accountDBName(key, account)
-		if !ok {
-			continue
-		}
-
-		names = append(names, id)
-	}
-
-	h.dbMu.RUnlock()
-	sort.Strings(names)
+	names := databasesInAccount(h, account)
 
 	list := databasesList{RID: "cloudemu", Databases: make([]databaseResource, 0, len(names))}
 	for _, name := range names {
@@ -608,35 +650,21 @@ func (h *Handler) PurgeAccount(ctx context.Context, account string) {
 		return
 	}
 
-	// Reap the offer + TTL/attrs bookkeeping for every container table in the
-	// account's namespace before the driver drops the tables underneath us.
+	// Reap the TTL bookkeeping for every container table in the account's
+	// namespace before the driver drops the tables underneath us.
 	prefix := nsPrefix(account)
 
 	if tables, err := h.db.ListTables(ctx); err == nil {
 		for _, t := range tables {
 			if strings.HasPrefix(t, prefix) {
-				h.deleteOffer(t)
 				h.attrs.delete(t)
-				h.mongoAttrs.delete(t)
 			}
 		}
 	}
 
-	// Drop the account's databases and each one's shared-throughput offer.
-	h.dbMu.Lock()
-	dbKeys := make([]string, 0)
-
-	for key := range h.databases {
-		if _, ok := accountDBName(key, account); ok {
-			dbKeys = append(dbKeys, key)
-			delete(h.databases, key)
-		}
-	}
-	h.dbMu.Unlock()
-
-	for _, key := range dbKeys {
-		h.deleteOffer(key)
-	}
+	// Drop the account's databases, container settings, offers, scripts and
+	// RBAC records in one step.
+	h.meta.PurgeAccount(account)
 
 	// Tear down the driver namespace in one step: the account's own table, its
 	// "{account}/…" container tables, and its discovery attributes.
@@ -770,8 +798,7 @@ func (h *Handler) containerResource(w http.ResponseWriter, r *http.Request, acco
 			return
 		}
 
-		h.deleteOffer(table)
-		h.attrs.delete(table)
+		h.dropContainer(table)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		writeError(w, http.StatusMethodNotAllowed, "MethodNotAllowed", "method not allowed")
@@ -799,7 +826,7 @@ func (h *Handler) documentCollection(w http.ResponseWriter, r *http.Request, acc
 }
 
 func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll string) {
-	item, ok := decodeAnyJSON(w, r)
+	item, ok := decodeDocument(w, r)
 	if !ok {
 		return
 	}
@@ -815,15 +842,30 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 		return
 	}
 
-	etag, err := h.insertDocument(r.Context(), coll, cfg, item, isUpsert(r))
+	if partitionKeyMismatch(r, cfg, item) {
+		writeError(w, http.StatusBadRequest, "BadRequest",
+			"PartitionKey extracted from document doesn't match the one specified in the header")
+
+		return
+	}
+
+	etag, created, err := h.insertDocument(r.Context(), coll, cfg, item, isUpsert(r))
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 
-	addSystemProps(item)
+	addSystemProps(item, newDocLocation(coll, cfg))
 	w.Header().Set("ETag", etag)
-	writeJSON(w, http.StatusCreated, item)
+
+	// An upsert that replaced an existing document answers 200; a create (or an
+	// upsert that created) answers 201.
+	status := http.StatusCreated
+	if !created {
+		status = http.StatusOK
+	}
+
+	writeJSON(w, status, item)
 }
 
 // insertDocument performs the duplicate-id check, unique-key check and PutItem
@@ -831,32 +873,35 @@ func (h *Handler) createDocument(w http.ResponseWriter, r *http.Request, coll st
 // creates carrying the same (partition, unique-key value) cannot both pass the
 // checks and both insert. On upsert the duplicate-id check is skipped (create
 // becomes create-or-replace). Conflicts are returned as AlreadyExists so the
-// wire layer maps them to a 409.
+// wire layer maps them to a 409. created reports whether no document with the
+// same identity existed before.
 func (h *Handler) insertDocument(
 	ctx context.Context, coll string, cfg *dbdriver.TableConfig, item map[string]any, upsert bool,
-) (string, error) {
+) (etag string, created bool, err error) {
 	unlock := h.writeMu.lock(coll)
 	defer unlock()
 
+	exists := h.documentExists(ctx, coll, cfg, item)
+
 	// A plain create (not an upsert) must fail if a document with the same
 	// (partition key, id) already exists, matching real Cosmos's 409 Conflict.
-	if !upsert && h.documentExists(ctx, coll, cfg, item) {
-		return "", cerrors.New(cerrors.AlreadyExists, "Resource with specified id or name already exists.")
+	if !upsert && exists {
+		return "", false, cerrors.New(cerrors.AlreadyExists, "Resource with specified id or name already exists.")
 	}
 
 	if err := h.checkUniqueKeys(ctx, coll, cfg, item); err != nil {
-		return "", err
+		return "", false, err
 	}
 
-	etag := h.stampWrite(item)
+	etag = h.stampWrite(item)
 
 	if err := h.db.PutItem(ctx, coll, item); err != nil {
-		return "", err
+		return "", false, err
 	}
 
 	h.attrs.recordWrite(coll, cfg, item)
 
-	return etag, nil
+	return etag, !exists, nil
 }
 
 // replaceDocument overwrites a document and refreshes its TTL bookkeeping under
@@ -882,6 +927,10 @@ func (h *Handler) replaceDocument(
 	// newer write.
 	if cerr := checkIfMatch(ifMatch, existing); cerr != nil {
 		return "", cerr
+	}
+
+	if uerr := h.checkUniqueKeys(ctx, coll, cfg, item); uerr != nil {
+		return "", uerr
 	}
 
 	etag := h.stampWrite(item)
@@ -997,7 +1046,7 @@ func (h *Handler) readDocument(w http.ResponseWriter, r *http.Request, coll stri
 		return
 	}
 
-	addSystemProps(item)
+	addSystemProps(item, newDocLocation(coll, cfg))
 
 	if etag, ok := item["_etag"].(string); ok {
 		w.Header().Set("ETag", etag)
@@ -1091,11 +1140,13 @@ func (h *Handler) listDocuments(w http.ResponseWriter, r *http.Request, coll str
 	}
 
 	items := h.dropExpired(r.Context(), coll, result.Items)
+	cfg, _ := h.db.DescribeTable(r.Context(), coll)
+	loc := newDocLocation(coll, cfg)
 
 	docs := make([]any, 0, len(items))
 
 	for i := range items {
-		addSystemProps(items[i])
+		addSystemProps(items[i], loc)
 		docs = append(docs, items[i])
 	}
 
@@ -1138,6 +1189,11 @@ func (h *Handler) queryDocuments(w http.ResponseWriter, r *http.Request, coll st
 	items := h.dropExpired(r.Context(), coll, result.Items)
 	items = scopeToPartition(r, cfg, items)
 
+	loc := newDocLocation(coll, cfg)
+	for _, it := range items {
+		addSystemProps(it, loc)
+	}
+
 	matched, ferr := cosmosFilter(items, stmt.Where)
 	if ferr != nil {
 		writeErr(w, ferr)
@@ -1172,7 +1228,7 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 		h.readDocument(w, r, coll, cfg, keyMap)
 	case http.MethodPut:
 		// Replace document.
-		item, ok := decodeAnyJSON(w, r)
+		item, ok := decodeDocument(w, r)
 		if !ok {
 			return
 		}
@@ -1200,9 +1256,11 @@ func (h *Handler) documentResource(w http.ResponseWriter, r *http.Request, accou
 			return
 		}
 
-		addSystemProps(item)
+		addSystemProps(item, newDocLocation(coll, cfg))
 		w.Header().Set("ETag", etag)
 		writeJSON(w, http.StatusOK, item)
+	case http.MethodPatch:
+		h.patchDocumentRequest(w, r, coll, cfg, keyMap)
 	case http.MethodDelete:
 		if err := h.deleteDocument(r.Context(), coll, cfg, keyMap, ifMatch(r)); err != nil {
 			writeErr(w, err)
@@ -1319,6 +1377,29 @@ func partitionKeyMutated(cfg *dbdriver.TableConfig, headerPK string, item map[st
 	return fmt.Sprintf("%v", bodyPK) != headerPK
 }
 
+// partitionKeyMismatch reports whether a create names one logical partition
+// in the x-ms-documentdb-partitionkey header while the body carries another
+// value at the partition-key path. Real Cosmos rejects that with 400 rather
+// than storing the document under either value. A request without the header,
+// or a body without the attribute, is not a mismatch.
+func partitionKeyMismatch(r *http.Request, cfg *dbdriver.TableConfig, item map[string]any) bool {
+	if r.Header.Get("X-Ms-Documentdb-Partitionkey") == "" {
+		return false
+	}
+
+	pkAttr := idAttr
+	if cfg != nil && cfg.PartitionKey != "" {
+		pkAttr = cfg.PartitionKey
+	}
+
+	bodyPK, ok := item[pkAttr]
+	if !ok {
+		return false
+	}
+
+	return fmt.Sprintf("%v", bodyPK) != docPartitionKey(r)
+}
+
 // isUpsert reports whether a document write carries the Cosmos upsert flag,
 // which turns a create (POST /docs) into a create-or-replace and suppresses the
 // duplicate-id conflict.
@@ -1348,10 +1429,10 @@ func defaultPartitionKey() *partitionKeyDef {
 
 func makeDatabaseResource(account, id string) databaseResource {
 	// The _rid doubles as the database's offer resource id (see createDatabase /
-	// containerRID). Qualifying by account keeps it unique across accounts so a
+	// resourceRID). Qualifying by account keeps it unique across accounts so a
 	// shared-throughput offer never collides between two accounts' same-named
 	// databases; the displayed id stays the bare database name.
-	rid := "rid-" + dbNS(account, id)
+	rid := resourceRID(dbNS(account, id))
 
 	return databaseResource{
 		resource: resource{
@@ -1373,7 +1454,7 @@ func makeContainerResource(
 	// The container's _rid doubles as its offer resource id: the SDK reads _rid
 	// off the container, then queries /offers by it. Qualifying by account and
 	// database keeps the offer key unique across both (see recordOffer / qualify).
-	rid := containerRID(qualify(account, db, id))
+	rid := resourceRID(qualify(account, db, id))
 
 	if pk == nil {
 		pk = defaultPartitionKey()
@@ -1383,7 +1464,7 @@ func makeContainerResource(
 		resource: resource{
 			ID:    id,
 			RID:   rid,
-			Self:  "dbs/cloudemu/colls/" + rid + "/",
+			Self:  "dbs/" + resourceRID(dbNS(account, db)) + "/colls/" + rid + "/",
 			ETag:  `"` + rid + `"`,
 			TS:    time.Now().Unix(),
 			Attac: "attachments/",
@@ -1412,20 +1493,19 @@ func uniqueKeyPolicyFromDef(keys []uniqueKeyDef) *uniqueKeyPolicy {
 	return &uniqueKeyPolicy{UniqueKeys: keys}
 }
 
-func addSystemProps(item map[string]any) {
+// addSystemProps sets a document's system properties for a response: the
+// rid-based _rid and _self are always derived from where the document lives
+// (a client-sent value is ignored, as in real Cosmos); _etag and _ts come from
+// the last write.
+func addSystemProps(item map[string]any, loc docLocation) {
 	if item == nil {
 		return
 	}
 
 	id, _ := item[idAttr].(string)
-
-	if _, ok := item["_rid"]; !ok {
-		item["_rid"] = "rid-" + id
-	}
-
-	if _, ok := item["_self"]; !ok {
-		item["_self"] = "dbs/cloudemu/colls/c/docs/" + id
-	}
+	rid := loc.documentRID(item)
+	item[sysRID] = rid
+	item["_self"] = loc.selfLink(rid)
 
 	if _, ok := item["_etag"]; !ok {
 		item["_etag"] = `"` + id + `"`
@@ -1453,6 +1533,29 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+// decodeDocument reads a document body, enforcing Cosmos's 2 MB item size
+// limit (413 RequestEntityTooLarge) before decoding it.
+func decodeDocument(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxDocumentBytes+1))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "BadRequest", "read body: "+err.Error())
+		return nil, false
+	}
+
+	if len(raw) > maxDocumentBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
+		return nil, false
+	}
+
+	out := map[string]any{}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		writeError(w, http.StatusBadRequest, "BadRequest", "invalid JSON: "+err.Error())
+		return nil, false
+	}
+
+	return out, true
+}
+
 func decodeAnyJSON(w http.ResponseWriter, r *http.Request) (map[string]any, bool) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBodyBytes)
 
@@ -1477,6 +1580,8 @@ func writeError(w http.ResponseWriter, status int, code, msg string) {
 
 func writeErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errDocumentTooLarge):
+		writeError(w, http.StatusRequestEntityTooLarge, "RequestEntityTooLarge", "Request size is too large")
 	case cerrors.IsNotFound(err):
 		writeError(w, http.StatusNotFound, "NotFound", cerrors.Message(err))
 	case cerrors.IsAlreadyExists(err):

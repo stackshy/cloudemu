@@ -31,17 +31,21 @@ type Output struct {
 
 // Operation records what a deployment did to one resource.
 type Operation struct {
-	OperationID      string
-	ResourceID       string
-	ResourceType     string
-	ResourceName     string
-	State            string
-	StatusCode       string
-	ErrorCode        string
-	ErrorMessage     string
-	Timestamp        time.Time
-	DurationMillis   int64
-	ServiceRequestID string
+	// ProvisioningOperation is what was done: Create (also when empty, as in
+	// records saved before the field existed) or Delete, for a resource a
+	// Complete-mode deployment removed.
+	ProvisioningOperation string
+	OperationID           string
+	ResourceID            string
+	ResourceType          string
+	ResourceName          string
+	State                 string
+	StatusCode            string
+	ErrorCode             string
+	ErrorMessage          string
+	Timestamp             time.Time
+	DurationMillis        int64
+	ServiceRequestID      string
 }
 
 // Dependency is one template resource and the template resources it waited on.
